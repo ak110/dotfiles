@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pathlib
-import subprocess
 import tempfile
 
 import pytest
@@ -12,7 +11,6 @@ from agent_toolkit._atk import worktree_stash
 from agent_toolkit._testing import git_repository
 
 _LABELS = ("alpha", "beta", "gamma")
-_ORIGINAL_RUN_GIT = worktree_stash._run_git
 
 
 def _repository(parent: pathlib.Path) -> pathlib.Path:
@@ -109,46 +107,3 @@ def test_two_worktrees_keep_distinct_refs_and_existing_stash(tmp_path: pathlib.P
     second_oid = git_repository.git_output(second, "rev-parse", "refs/worktree/second-worktree")
     assert main_oid != second_oid
     assert len(git_repository.git_output(repo, "stash", "list").splitlines()) == 1
-
-
-@pytest.mark.cpu_limit(
-    2.5,
-    reason=(
-        "途中失敗では既存stashを保ち、残ったOIDと固有refを復旧識別子"
-        + "として報告する。 実Gitの保存3段階の失敗で復旧OIDと既存"
-        + "stashを保持する最小構成。Linux CPU最大0.971秒。"
-    ),
-)
-@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(failure_stage=st.sampled_from(("stash-push", "update-ref", "stash-drop")))
-def test_save_failure_preserves_recovery_identifier_and_unrelated_stash(
-    failure_stage: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: pathlib.Path,
-) -> None:
-    """途中失敗では既存stashを保ち、残ったOIDと固有refを復旧識別子として報告する。"""
-    repo = _repository(tmp_path)
-    (repo / "tracked.txt").write_text("pending\n", encoding="utf-8")
-
-    def fail_selected(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        selected = (
-            (failure_stage == "stash-push" and args[:2] == ["stash", "push"])
-            or (failure_stage == "update-ref" and args[:2] == ["update-ref", "refs/worktree/failure"])
-            or (failure_stage == "stash-drop" and args[:3] == ["stash", "drop", "stash@{0}"])
-        )
-        if selected:
-            return subprocess.CompletedProcess(["git", *args], 1, "", f"forced {failure_stage}")
-        return _ORIGINAL_RUN_GIT(args, cwd)
-
-    with monkeypatch.context() as patcher:
-        patcher.setattr(worktree_stash, "_run_git", fail_selected)
-        assert worktree_stash.save("failure", cwd=repo) == 1
-    reported = capsys.readouterr().err
-    assert "stash_oid=" in reported
-    assert "ref=refs/worktree/failure" in reported
-    stash_lines = git_repository.git_output(repo, "stash", "list").splitlines()
-    assert any("pre-existing" in line for line in stash_lines)
-    ref_exists = bool(git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/worktree/failure"))
-    assert ref_exists is (failure_stage == "stash-drop")
-    assert len(stash_lines) == (1 if failure_stage == "stash-push" else 2)

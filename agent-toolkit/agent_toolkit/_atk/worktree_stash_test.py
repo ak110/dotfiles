@@ -12,6 +12,7 @@ import typing
 
 import pytest
 
+from agent_toolkit._atk import worktree_content  # noqa: E402
 from agent_toolkit._atk import worktree_stash as stash  # noqa: E402
 from agent_toolkit._common import file_lock as _file_lock  # noqa: E402
 from agent_toolkit._testing import git_repository
@@ -76,25 +77,27 @@ def test_two_worktrees_can_save_concurrently_and_restore_three_states(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Aのref記録後からdropまでBを排他し、各refから3状態を復元する。"""
     repo, first, second = _make_worktrees(tmp_path)
     _make_changes(first, "first")
     _make_changes(second, "second")
-    first_before_drop = threading.Event()
-    release_first_drop = threading.Event()
+    first_recorded = threading.Event()
+    release_first = threading.Event()
     second_lock_attempt = threading.Event()
-    second_push = threading.Event()
+    second_record = threading.Event()
     results: dict[str, int] = {}
-    original_run_git = stash._run_git  # noqa: SLF001
+    record, clear = worktree_content.record, worktree_content.clear
     original_acquire_lock = _file_lock.acquire_lock
 
-    def synchronized_run_git(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        if cwd == first and args == ["stash", "drop", "stash@{0}"]:
-            first_before_drop.set()
-            assert release_first_drop.wait(timeout=20)
-        if cwd == second and args == ["stash", "push", "--include-untracked"]:
-            second_push.set()
-        return original_run_git(args, cwd)
+    def observed_record(worktree: pathlib.Path, message: str) -> str | None:
+        if worktree == second:
+            second_record.set()
+        return record(worktree, message)
+
+    def synchronized_clear(worktree: pathlib.Path, oid: str) -> list[str]:
+        if worktree == first:
+            first_recorded.set()
+            assert release_first.wait(timeout=20)
+        return clear(worktree, oid)
 
     def observed_acquire_lock(lock_file: typing.IO) -> None:
         if threading.current_thread().name == "second-save":
@@ -104,24 +107,25 @@ def test_two_worktrees_can_save_concurrently_and_restore_three_states(
     def save(label: str, worktree: pathlib.Path) -> None:
         results[label] = stash.save(label, cwd=worktree)
 
-    monkeypatch.setattr(stash, "_run_git", synchronized_run_git)
+    monkeypatch.setattr(worktree_content, "record", observed_record)
+    monkeypatch.setattr(worktree_content, "clear", synchronized_clear)
     monkeypatch.setattr(_file_lock, "acquire_lock", observed_acquire_lock)
     first_thread = threading.Thread(target=save, args=("first-save", first), name="first-save")
     second_thread = threading.Thread(target=save, args=("second-save", second), name="second-save")
     first_thread.start()
-    assert first_before_drop.wait(timeout=20)
+    assert first_recorded.wait(timeout=20)
     second_thread.start()
     try:
         assert second_lock_attempt.wait(timeout=20)
-        assert not second_push.is_set()
+        assert not second_record.is_set()
     finally:
-        release_first_drop.set()
+        release_first.set()
         first_thread.join(timeout=20)
         second_thread.join(timeout=20)
     assert not first_thread.is_alive()
     assert not second_thread.is_alive()
     assert results == {"first-save": 0, "second-save": 0}
-    assert second_push.is_set()
+    assert second_record.is_set()
     assert git_repository.run_git(repo, "rev-parse", "--verify", "refs/stash", check=False).returncode != 0
 
     _assert_restored(first, "refs/worktree/first-save", "first")
@@ -172,7 +176,7 @@ def test_failed_save_does_not_offer_an_unrelated_stash(tmp_path: pathlib.Path) -
 
     assert result.returncode == 1
     assert unrelated not in result.stderr
-    assert "git stash push" in result.stderr
+    assert "作業ツリーは変えていない" in result.stderr
 
 
 @pytest.mark.parametrize("label", ["../bad", "", "-leading"])
@@ -262,45 +266,25 @@ def test_drop_refuses_queue_repository_worktree(
     assert git_repository.run_git(target_repository, "show-ref", "--verify", "--quiet", ref, check=False).returncode == 1
 
 
-@pytest.mark.parametrize("failure", ["update-ref", "drop"])
-def test_intermediate_failure_preserves_recovery_identifier(
+def test_save_that_cannot_be_recorded_leaves_the_worktree(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    failure: str,
 ) -> None:
-    """ref記録またはdrop失敗時に退避OIDと復旧refの情報を失わない。"""
     worktree = _make_repository(tmp_path)
     _make_changes(worktree, "failure")
-    ref = "refs/worktree/failure"
-    original_run = stash._run_git  # noqa: SLF001
+    before = git_repository.run_git(worktree, "status", "--porcelain=v1").stdout
+    monkeypatch.setattr(stash, "_update_refs", lambda *_arguments: "injected failure")
 
-    def fake_run(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        if (failure == "update-ref" and args[:2] == ["update-ref", ref]) or (
-            failure == "drop" and args == ["stash", "drop", "stash@{0}"]
-        ):
-            return subprocess.CompletedProcess(args, 1, "", "injected failure")
-        return original_run(args, cwd)
+    assert stash.save("failure", cwd=worktree) == 1
 
-    monkeypatch.setattr(stash, "_run_git", fake_run)
-    result = stash.save("failure", cwd=worktree)
-
-    assert result == 1
     error = capsys.readouterr().err
-    oid = git_repository.run_git(worktree, "rev-parse", "refs/stash").stdout.strip()
-    assert f"stash_oid={oid}" in error
-    assert ref in error
-    next_action = next(line for line in error.splitlines() if line.startswith("次の操作: "))
-    assert "git -C" in next_action
-    assert "stash list" in next_action
-    assert f"stash apply {oid}" in next_action
-    git_repository.run_git(worktree, "stash", "apply", "--index", oid)
+    assert "injected failure" in error
+    assert "作業ツリーは変えていない" in error
+    assert git_repository.run_git(worktree, "status", "--porcelain=v1").stdout == before
     assert git_repository.run_git(worktree, "show", ":state.txt").stdout == "failure-staged\n"
     assert (worktree / "untracked.txt").read_text(encoding="utf-8") == "failure-untracked\n"
-    if failure == "update-ref":
-        assert "共有refs/stashへ保持" in error
-    else:
-        assert "worktree固有refへ記録済み" in error
+    assert not git_repository.run_git(worktree, "for-each-ref", "refs/worktree", "refs/atk", "refs/stash").stdout
 
 
 def test_fixed_lock_file_is_reused(tmp_path: pathlib.Path) -> None:
@@ -433,24 +417,3 @@ def test_drop_partial_failure_can_retry_without_losing_protection(
     _assert_restored(first, ref, "linked")
     assert git_repository.run_git(repo, "rev-parse", "refs/stash").stdout.strip() == existing
     assert git_repository.run_git(repo, "show", "stash@{0}^3:existing.txt").stdout == "existing\n"
-
-
-def test_protection_failure_keeps_shared_stash(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """共有保護成立前に失敗した場合は、stash先頭をdropせずGC後も復旧できる。"""
-    repo, _first, second = _make_worktrees(tmp_path)
-    _make_changes(repo, "failure")
-    original_run = stash._run_git  # noqa: SLF001
-
-    def fail_protect(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        if args[0] == "update-ref" and args[1].startswith("refs/atk/worktree-stash/"):
-            return subprocess.CompletedProcess(args, 1, "", "injected protection failure")
-        return original_run(args, cwd)
-
-    with monkeypatch.context() as patcher:
-        patcher.setattr(stash, "_run_git", fail_protect)
-        assert stash.save("failure", cwd=repo) == 1
-    _gc(second)
-    _assert_restored(repo, "refs/stash", "failure")
