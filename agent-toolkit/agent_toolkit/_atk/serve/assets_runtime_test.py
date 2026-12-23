@@ -175,7 +175,6 @@ def test_run_initializes_logging_and_logs_startup(
     error_logger = logging.getLogger("hypercorn.error")
     with io.StringIO() as previous_output, monkeypatch.context() as patch:
         previous_handler = logging.StreamHandler(previous_output)
-        server_handler = logging.StreamHandler()
         # force付きの実初期化がpytest自身のハンドラーを閉じないよう、試験用の初期状態へ隔離する。
         patch.setattr(root, "handlers", [previous_handler])
         patch.setattr(root, "level", logging.WARNING)
@@ -186,8 +185,7 @@ def test_run_initializes_logging_and_logs_startup(
             patch.setattr(logger, "propagate", True)
 
             patch.setattr(logger, "_cache", {})
-        patch.setattr(serve.logger, "handlers", [])
-        patch.setattr(error_logger, "handlers", [server_handler])
+            patch.setattr(logger, "handlers", [])
         patch.setattr(_wi_sync, "ensure_environment", lambda home: tmp_path)
         patch.setattr(serve.asyncio, "run", lambda coro: coro.close())
         try:
@@ -198,7 +196,7 @@ def test_run_initializes_logging_and_logs_startup(
             assert output.count("試験用のサーバー診断") == 1
             assert not previous_output.getvalue()
         finally:
-            for handler in (*root.handlers, previous_handler, server_handler):
+            for handler in (*root.handlers, previous_handler):
                 handler.close()
             patch.undo()
             root.setLevel(root.level)

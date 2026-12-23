@@ -4,6 +4,7 @@ import pathlib
 import pytest
 import session_evidence_execution as execution
 import session_review_evidence as evidence
+from agent_toolkit._common import codex_execution_inputs
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import print_warnings
 
@@ -113,7 +114,7 @@ def test_bundle_classifies_executed_processing_only(tmp_path: pathlib.Path, caps
 def test_dynamic_command_is_retained_without_evaluation(argument: str) -> None:
     cell = f"await tools.exec_command({argument});"
     assert not execution.command_inputs("functions.exec", cell)
-    observations = execution.command_input_observations("functions.exec", cell)
+    observations = codex_execution_inputs.command_input_observations("functions.exec", cell)
     assert len(observations) == 1
     assert observations[0]["command"] is None and observations[0]["reason"]
     original_input = observations[0]["input"]

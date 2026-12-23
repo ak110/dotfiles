@@ -161,21 +161,6 @@ class NotificationEntry(_Entry):
     notice_path: typing.NotRequired[str]
 
 
-class QueueRow(typing.TypedDict):
-    filename: str
-    kind: str
-    state: str
-    ready: bool
-    merge_branch: bool
-    depends_on: object
-    cooldown_until: object
-    answered: bool | None
-    in_process_loop: bool
-    """どこかの場所のprocess-loopかその委譲先が処理中。  pyfltr: allow-comment"""
-    observation_only: bool
-    """反映後の観測だけが残る。  pyfltr: allow-comment"""
-
-
 class Detail(_OwnedEntry):
     referenced_wi_names: list[str]
     content: str

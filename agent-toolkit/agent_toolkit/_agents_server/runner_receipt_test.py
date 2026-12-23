@@ -3,22 +3,28 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import uuid
 from typing import Any
 
 import pytest
+from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    mcp_tools,
     runner_client,
     service_start_requests,
+    service_transport,
     session_errors,
     wait_journal,
 )
 from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import agents_db, delivery_class
+from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.delegation_flow_support import _wait
+from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, until
+from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -76,6 +82,67 @@ def test_wake_that_was_never_saved_cannot_arrive_after_the_receipt() -> None:
     with agents_db.connect() as connection:
         assert agents_db.message(connection, late)["consumed_at"] is not None
         assert agents_db.open_requests(connection, _ID) == []
+
+
+def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: pathlib.Path) -> None:
+    request_id = str(uuid.uuid4())
+    lost: Any = {"owner": "root-session", "digest": "d", "process": "1:0", "state": "unknown", "cwd": "/"}
+    assert service_start_requests._settle_from_runner(tmp_path / request_id, lost)["state"] == "unknown"
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id=runner_client.submitted_agent_id(request_id),
+            owner_root="root-session",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            cwd="/",
+            caller={},
+            plugin_root="/",
+            launch={},
+            row={"turn_seq": 1},
+        )
+    settled = service_start_requests._settle_from_runner(tmp_path / request_id, lost)
+    response = service_start_requests._response(request_id, settled).structured_content
+    assert response is not None and response["request_status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_submission_is_answered_after_the_agent_is_saved(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """受付済みと答えた直後に受付のプロセスが終わっても、担当が1つだけ動く。  pyfltr: allow-comment"""
+    request_id = str(uuid.uuid4())
+    requests = service_start_requests.StartRequests(tmp_path, service_transport.process_identity(os.getpid()))
+    arguments = {
+        "cwd": str(caller),
+        "prompt": _REQUEST,
+        "mode": "delegate",
+        "model_type": HAIKU,
+        "model_override": "user_instruction",
+    }
+    submission = CallToolRequestParams(name="start_submit", arguments={"request_id": request_id, "arguments": arguments})
+
+    async def start(params: CallToolRequestParams) -> Any:
+        return CallToolResult(content=[], structured_content=dict(await mcp_tools.start(**(params.arguments or {}))))
+
+    place.takes = False
+    async with conversation(tmp_path, monkeypatch):
+        receipt = await requests.call("root-session", submission, start)
+        assert receipt.structured_content is not None and receipt.structured_content["request_status"] == "pending"
+        agent_id = runner_client.submitted_agent_id(request_id)
+        assert agents_db.read(agent_id) is not None, "担当を保存する前に受付済みと答えた"
+        await requests.close()
+        path = requests.directory / request_id
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "process": "1:0"}), encoding="utf-8")
+        place.takes = True
+        place.release.set()
+        place.ensure()
+        await until(lambda: (agents_db.read(agent_id) or {})["status"] == "completed")
+        inquiry = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+        status = (await requests.call("root-session", inquiry, start)).structured_content
+        assert status is not None and (status["request_status"], status["session_id"]) == ("started", agent_id)
+    assert len(place.prompts) == 1
 
 
 @pytest.mark.parametrize("failed", [False, True])

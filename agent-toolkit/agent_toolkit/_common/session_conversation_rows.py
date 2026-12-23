@@ -55,7 +55,7 @@ _LISTED_UNDERSTANDING = re.compile(rf"発話の理解\n分類: {_CATEGORIES}\n- 
 
 
 def interpretation_categories(line: str) -> tuple[str, ...]:
-    """interpret-user-inputが定義する現行の分類行から値を取り出す。  pyfltr: allow-comment"""
+    """atk-modeが定義する現行の分類行から値を取り出す。  pyfltr: allow-comment"""
     match = _CLASSIFICATION_LINE.fullmatch(line.strip())
     return tuple(match[1].split("・")) if match is not None else ()
 

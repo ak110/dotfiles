@@ -70,7 +70,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
    公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
-   設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。
+   設定がないホストを含め、手動で除外するには`--skip-serve`か`--skip-agents-server`を使う。
    照会に失敗しただけのサービスは外さない。
    `agents_server`が未起動と表示されるのは、MCP接続を持つ会話がない間のアイドル終了のためであり、反映の未達とみなさない（次の接続で更新後の配布物から起動する）。
 5. Codexプラグインを更新した公開担当は、自分がCodex以外で作業していても、更新先の共有daemonを確認する。

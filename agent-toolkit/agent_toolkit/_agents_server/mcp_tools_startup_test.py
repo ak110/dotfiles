@@ -15,7 +15,7 @@ import pytest
 import agent_toolkit.agents_server_mcp as entry_script
 from agent_toolkit._agents_server import child_environment, launch_requests, logging_config, mcp_tools, service
 from agent_toolkit._agents_server import claude as claude_backend
-from agent_toolkit._common import mcp_environment, session_registry, state_paths
+from agent_toolkit._common import log_files, mcp_environment, session_registry, state_paths
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -88,7 +88,7 @@ def test_main_persists_startup_and_exit_diagnostics(monkeypatch: pytest.MonkeyPa
     assert "agents_serverを起動します: mode=check-dependencies" in content
     assert "agents_serverが正常終了しました: mode=check-dependencies" in content
     handlers = logging.getLogger("agent-toolkit.agents-server").handlers
-    assert not any(isinstance(handler, logging_config._LogFileHandler) for handler in handlers)  # noqa: SLF001
+    assert not any(isinstance(handler, log_files.LogFileHandler) for handler in handlers)
 
 
 @pytest.mark.asyncio

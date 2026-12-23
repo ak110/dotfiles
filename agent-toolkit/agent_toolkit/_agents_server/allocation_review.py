@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import json
 import logging
@@ -11,7 +12,7 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import retained_results, service_transport, turn_state
+from agent_toolkit._agents_server import retained_results, runner_client, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
 lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
@@ -45,7 +46,10 @@ def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None]
             return
         if not _auto_review_enabled():
             return
-        task = asyncio.create_task(_review(starts.process, dispatch))
+        # 要求IDは頼まれた担当のIDになるため、見直しの担当へ渡さない。  # pyfltr: allow-comment
+        context = contextvars.copy_context()
+        context.run(runner_client.REQUEST_ID.set, None)
+        task = asyncio.create_task(_review(starts.process, dispatch), context=context)
         starts.tasks.add(task)
         task.add_done_callback(starts.tasks.discard)
 

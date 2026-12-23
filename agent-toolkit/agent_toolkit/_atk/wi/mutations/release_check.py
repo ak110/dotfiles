@@ -74,7 +74,7 @@ def _body(name: str, original: str, procedure: str) -> str:
             f"実装と、確かめ終えた条件は`{name}`の`## 処理結果`にある。",
             "## 反映内容と反映先\n\n変更はない。\n"
             "不合格なら、結果と直す内容をこの節に書き、このAWIで直す"
-            "（手順は`agent-toolkit:process-wi/SKILL.md`「公開後の確認」）。",
+            "（手順は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」）。",
             f"## {RECHECK_PROCEDURE_HEADING}\n\n{procedure}",
             f"## 完成条件\n\n- `{name}`の実装を含む版で、「{RECHECK_PROCEDURE_HEADING}」の条件の全部を満たす。",
             *quoted,

@@ -150,6 +150,9 @@ def resolve_input_contracts(task_document: pathlib.Path) -> list[tuple[pathlib.P
     try:
         root = task_documents.document_plugin_root(task_document)
         contracts = list(dict.fromkeys(path for path, name in task_documents.launch_contract_documents(root) if name == role))
+        if not contracts and role in task_documents.SERVER_LAUNCHED_ROLES:
+            headings = [name for _token, name in parse_headings(task_document.read_text(encoding="utf-8"), 2)]
+            return [(task_document, "入力" if "入力" in headings else headings[0])]
         if not contracts:
             raise ValueError(f"{root}に{role}.subagent.mdを`起動対象:`に挙げる契約が無い")
         return [

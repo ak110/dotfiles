@@ -3,13 +3,9 @@
 from agent_toolkit._common import skill_modes
 from agent_toolkit._review import table_inputs
 from agent_toolkit._review.review_table_format import (
-    ACCEPTANCE_RESULT_LABEL,
-    CAUSE_AXES_LABEL,
-    DECISION_LABELS,
     DISPOSITION_VALUES,
-    LEGACY_RESPONSE_LABELS,
-    METHOD_REVIEW_LABELS,
     NO_RESPONSE_REASON_LABELS,
+    RESPONSE_LABELS,
 )
 
 
@@ -125,7 +121,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "利用場面: マージ用WIの取り込み直前。\n"
             "対象と出力: 指定した先端の完全OIDのpush・手動CIを確認する。作業ブランチがCI対象外で実行がなければ、取り込み先のpush CIが確認できるか、同等検証の記録があるかで判定する。\n"
             "前提: WIにtarget_repoとmerge_branchを記録し、そのブランチの先端を取得していること。\n"
-            "復元・後始末: WIとGitは変更しない。保留されていないマージ用WIでは、CIの失敗・未確認は取り込みを止めない（取り込みの判断はimplementスキルの「マージ用AWIの処理」）。"
+            "復元・後始末: WIとGitは変更しない。保留されていないマージ用WIでは、CIの失敗・未確認は取り込みを止めない（取り込みの判断は`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」）。"
         ),
         "epilog": "実行例:\n\n  atk wi verify-merge <WIのファイル名> --head <40桁のSHA>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only\n\n先端のOIDは取り込むブランチを取得してから `git rev-parse <取り込むブランチ>` で確認する。",
     },
@@ -308,7 +304,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop status": {
         "summary": "process-loopのスーパーバイザーの稼働と採用件数を表示する",
-        "description": "process-loopのスーパーバイザーの稼働と採用件数を表示する。\n\nこのホストと、設定`remote_hosts`の各場所のスーパーバイザーの稼働（稼働中・停止・応答なし）、今のオーケストレーター、直近3時間と30分の採用件数、リポジトリごとのWIの区分とレーンの使用数を示す。何も変えない。\n使う形: このホストだけなら`--local`、機械で読むなら`--json`（`--at`で時刻を指定）。場所の名前はそのまま`tell --to`に渡せる。\n注意: 応答なしは停止の根拠にならない。採用件数は、同期せずに手元の履歴から数える。",
+        "description": "process-loopのスーパーバイザーの稼働と採用件数を表示する。\n\nこのホストと、設定`remote_hosts`の各場所のスーパーバイザーの稼働（稼働中・停止・応答なし）、今のオーケストレーター、直近3時間と30分の採用件数（参考値）、放置されたWI（進められるのに担当がいない時間の合計が6時間以上の通常のAWI）、利用枠のために始められないWI、リポジトリごとのWIの区分とレーンの使用数を示す。何も変えない。\n使う形: このホストだけなら`--local`、機械で読むなら`--json`（`--at`で時刻を指定）。場所の名前はそのまま`tell --to`に渡せる。\n注意: 応答なしは停止の根拠にならない。採用件数は、同期せずに手元の履歴から数える。",
         "epilog": "実行例:\n\n  atk wi process-loop status\n  atk wi process-loop status --local\n  atk wi process-loop status --json",
     },
     "atk wi process-loop logs": {
@@ -326,12 +322,12 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop snapshot": {
         "summary": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する",
-        "description": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターのセッションを読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残（配送保留を除く）・確証待ちの配送と項目、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、次のリリースに入る採用済みAWI（origin/developだけに対応commitがあるもの）のファイル名と表題、キューのマージ用・hold・cooldown・未回答UWI件数、リポジトリと系統ごとのWIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち）の件数とレーン数（「使用中N/上限M（担当が動作中・担当停止・回収待ち）」。使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値）、このスーパーバイザーの稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合時検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターのセッションを読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残（配送保留を除く）・確証待ちの配送と項目、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数と、その要望・不具合・種別なしの内訳）・新規件数・交代回数、放置されたWI（進められるのに担当がいない時間の合計が6時間以上の通常のAWI）と枠待ちの件数、次のリリースに入る採用済みAWI（origin/developだけに対応commitがあるもの）のファイル名と表題、キューのマージ用・hold・cooldown・未回答UWI件数、リポジトリと系統ごとのWIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち）の件数とレーン数（「使用中N/上限M（担当が動作中・担当停止・回収待ち）」。使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値）、このスーパーバイザーの稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合時検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop snapshot\n  atk wi process-loop snapshot --json",
     },
     "atk wi process-loop candidates": {
-        "summary": "process-loopの未割当の選定候補を、前回の判断とともに1件1行で出す",
-        "description": "process-loopの未割当の選定候補を、前回の判断とともに1件1行で出す。\n\n目的: オーケストレーターが、交代の後も仕分けをやり直さず、古いものを含む候補から割り当てるWIを選ぶ。\n利用場面: オーケストレーターがキューを再判定するとき、レーンへ割り当てるWIを選ぶとき。\n対象と出力: 巡回の対象として登録したリポジトリと系統ごとに、見出しへWIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち）の件数を`atk status`などと同じ形で示し、まだ割り当てていない区分（未割当・再開・一括着手可・先行の処理待ち）の候補を`priority`の`high`・`normal`・`low`の順に、同じ優先度では古い順で出し、`high`と`low`はその語を付けて示す。1行に、ファイル名、登録からの日数、区別（UWI、マージ用、処理中から再開を待つもの、先行も未着手で1組で割り当てれば始められる「一括着手可」、先行が処理中の「先行の処理待ち」）、表題、印、前回の判断と時刻を載せる。印は、判断の記録がない〔新〕、判断の後に本文か区別が変わった〔変〕、どちらも変わっていない〔済〕の3つで、区別を変えないfrontmatterの変更は数えない。オーケストレーターのセッションで最初の表と、他のセッションからの表では、区別のない〔済〕のうち古い方から10件を超える分の表題を省き、同じ判断のWIを1行にまとめる。同じオーケストレーターの2回目からの表では、〔新〕〔変〕、区別が前の表から変わったもの、古い方から10件の〔済〕だけを出し、変わらない候補は件数を示す。`--all`は全件を表題付きで出す。レーンに割り当て済み・公開担当の取り込み待ちのWIは見出しの件数だけ、他のセッションが処理中のWIは件数とファイル名を示す。対象の一部でも取得できなければ失敗する。オーケストレーターのセッションから実行すると、表に出した時点の本文のダイジェストを状態ディレクトリの`selection.json`へ控え、候補でなくなったWIの判断を消す。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。`--pull`で取得してから表示する。\n復元・後始末: 不要。",
+        "summary": "process-loopの次の割り当てと、割り当ての順に並べた候補を出す",
+        "description": "process-loopの次の割り当てと、割り当ての順に並べた候補を出す。\n\n目的: オーケストレーターが順番を選び直さず、着手できるWIを古いものから割り当てる。\n利用場面: オーケストレーターがキューを再判定するとき、レーンへ割り当てるとき。\n対象と出力: 巡回の対象として登録したリポジトリと系統ごとに、WIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち）の件数を`atk status`などと同じ形で示す。続けて次を出す。\n「次の割り当て」は、列の先頭のWIと同じリポジトリ・系統のWIを列の順に12件まで集めたもので、実行できる`atk lane create`のコマンドを添える。8件に満たなければ追加を受けられるレーンへ足し、レーンの上限で始められない対象は列の次の対象へ進む。終了待ちの間は示さない。\n「すぐ処置するもの」は、列を待たない回答済みUWI、マージ用AWI、担当がいない処理中のWIである。\n「割り当ての列」は、全対象の始められる通常のAWIを`priority`の`high`・`normal`・`low`の順、同じ優先度では古い順に並べたもので、依存でつながる未着手のWIは、最も高い優先度と最も古い登録に合わせた1組にして先行から並べる。先行がこの場所のレーンで処理中なら「lane-02へ足す」とレーンを示し、別の場所や複数のレーンで処理中なら列に入れず「先行の処理待ち」の件数と先行だけを示す。\n`judgment selection`の判断を`別の場所に任せる`で始めたWIは、次のキューの再判定まで列から外して別に示す。\n候補の1行には、ファイル名、登録からの日数、対象、区別、表題、印、前回の判断と時刻を載せる。印は、判断の記録がない〔新〕、判断の後に本文か区別が変わった〔変〕、どちらも変わっていない〔済〕の3つで、区別を変えないfrontmatterの変更は数えない。オーケストレーターのセッションで最初の表と、他のセッションからの表では、区別のない〔済〕のうち先頭から10件を超える分の表題を省き、同じ判断のWIを1行にまとめる。同じオーケストレーターの2回目からの表では、〔新〕〔変〕、区別が前の表から変わったもの、先頭から10件の〔済〕だけを出し、変わらない候補は件数を示す。`--all`は全件を表題付きで出す。対象の一部でも取得できなければ失敗する。オーケストレーターのセッションから実行すると、表に出した時点の本文のダイジェストを状態ディレクトリの`selection.json`へ控え、候補でなくなったWIの判断を消す。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。`--pull`で取得してから表示する。\n復元・後始末: 不要。",
         "epilog": "実行例:\n\n  atk wi process-loop candidates --pull\n  atk wi process-loop candidates --all",
     },
     "atk wi process-loop tell": {
@@ -362,6 +358,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "1件のWIに結び付く判断はそのWIへ追記する。\n"
             "対象と出力: reportは直近20件を残す。lane-reasonは1件だけを持ち、後任へ引き継ぐ。"
             "selectionは、WI名をキー、60文字以内の判断を値とするJSONで複数件を一度に書く（最後に出したcandidatesの表にないWIがあれば何も書かない）。"
+            "判断を「別の場所に任せる」で始めたWIは、次のキューの再判定まで割り当ての列から外れる（1件1回。highなど任せられないものは断る）。"
             "\n"
             "前提: 現在のオーケストレーターのセッションから実行する。\n"
             "復元・後始末: lane-reasonは--clear、selectionは値を空にして消す。"
@@ -527,7 +524,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "単数形の3オプションと配列入力は併用できない。"
         "新しい指摘には問題と`検収:`を書く。2回目からは`区分:`も書く。"
         "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
-        "区分の意味は`agent-toolkit:exec-review-reviewer/SKILL.md`「主な手順」を参照する。"
+        "区分の意味は`agent-toolkit:exec-review/references/reviewer.md`「指摘の登録と再レビュー」を参照する。"
         "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
         "epilog": "実行例:\n\n  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>",
@@ -540,11 +537,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "採否の記録がなくても応答できる。記録済みなら採否と応答を一致させる。"
         "採用は`--response-file`、不採用・移管は`--no-response-reason-file`を使い、移管時だけ`移管先: <WIファイル名>`を1行添える。"
         "判定前に記録済みの採否と応答を訂正するときは、`--decision-file`と訂正後の応答を同時に指定する。"
-        "\n標準ラベル（採否の値以外は内容に応じて使う）: "
-        f"採否は{_labels(DECISION_LABELS)}、方式の見直しは{_labels(METHOD_REVIEW_LABELS)}、"
-        f"対応内容は{_labels((*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL, CAUSE_AXES_LABEL))}、"
-        f"対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
-        "詳細は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
+        "\n標準ラベル: "
+        f"対応内容は{_labels(RESPONSE_LABELS)}、対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
+        "詳細は`agent-toolkit:exec-review/references/fix.md`「採否と応答の記録」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"

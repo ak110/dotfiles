@@ -58,6 +58,13 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
             Path("skills/operate-ak110-projects/references/followup-ledger-reviews.md"),
             datetime.date(2026, 12, 16),
         ),
+        # pyfltr: allow-comment 小さい資料をoperate-ak110-projectsの本文へ移したため、旧ファイルを消す。
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/cross-project-followup.md"), datetime.date(2026, 12, 23)
+        ),
+        cleanup_paths.RemovedPath(
+            Path("skills/operate-ak110-projects/references/dependency-update.md"), datetime.date(2026, 12, 23)
+        ),
         # pyfltr: allow-comment 追従一覧をapply-followup-ledger/references/へ統合したため、分割スキルを配布先から削除する。
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-reviews"), datetime.date(2026, 12, 18)),
         cleanup_paths.RemovedPath(Path("skills/followup-ledger-testing"), datetime.date(2026, 12, 18)),

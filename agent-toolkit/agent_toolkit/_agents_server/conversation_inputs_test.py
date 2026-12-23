@@ -11,9 +11,9 @@ import uuid
 import pytest
 
 from agent_toolkit._agents_server import conversation_inputs
-from agent_toolkit._common import opencode_records, session_record_paths
+from agent_toolkit._common import message_format, opencode_records, session_record_paths
 
-_ASKED = f"依頼\n{conversation_inputs.marker(12)}"
+_ASKED = f"依頼\n{message_format.request_marker(12)}"
 
 
 def _lines(engine: str, text: str) -> list[object]:

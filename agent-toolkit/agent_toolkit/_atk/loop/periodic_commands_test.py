@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import subprocess
+import time
 import types
 from collections.abc import Callable, Sequence
 from os import getpid
@@ -17,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk import config_settings, git_sync_lock
+from agent_toolkit._atk import config_settings, config_usage_view, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import (
@@ -38,7 +39,6 @@ from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes
 NOW = 1_797_552_000.0
 SINCE = NOW - periodic.INTERVAL_SECONDS
 _REAL_ATK = children.atk
-_REAL_SHORTFALL = snapshot.shortfall_lines
 REPO = "github.com/example/app"
 
 
@@ -122,7 +122,8 @@ def test_dotfiles_update(
     monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
     attempts: list[set[str]] = []
 
-    def apply_update(_repo: pathlib.Path, *, attempted: set[str]) -> dotfiles_update.UpdateResult:
+    def apply_update(_repo: pathlib.Path, *, attempted: set[str], applied: str | None) -> dotfiles_update.UpdateResult:
+        del applied
         attempts.append(attempted)
         return update
 
@@ -169,15 +170,24 @@ class _Queue:
         self.entries: list[entry_index.IndexedEntry] = []
         self.readable = True
         self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}, "high": {}}
-        self.shortfall: list[str] = []
+        self.queue["neglect_candidates"] = {}
         self.reports = 0
         self.atk = atk
         monkeypatch.setattr(snapshot, "scan_entries", lambda _notes: self.entries if self.readable else None)
         monkeypatch.setattr(snapshot, "scan_queue", lambda *_args, **_kwargs: self.queue)
-        monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: self.shortfall)
+        monkeypatch.setattr(config_usage_view, "startable", lambda _stage: True)
         monkeypatch.setattr(snapshot, "queue_lines", lambda *_args: ["未割当の内訳"])
 
+    def neglect(self, name: str) -> None:
+        """5時間40分の間、担当がいないまま待っているWIを1件足す。  pyfltr: allow-comment"""
+        self.entries.append(_entry(name))
+        self.queue["neglect_candidates"][name] = listing_candidates.UNASSIGNED
+
     def run(self, context: periodic_commands.Context, *, reconcile: int = 0) -> Any:
+        if (waiting := self.queue["neglect_candidates"]) and not (context.directory / state_file.NAME).exists():
+            idle = {name: {"idle": 5 * 3600 + 40 * 60, "quota": 0.0} for name in waiting}
+            history = {"at": time.time() - 1800, "startable": True, "entries": idle}
+            (context.directory / state_file.NAME).write_text(json.dumps({"neglect": history}), encoding="utf-8")
         self.atk.reply("wi reconcile-remote", "", reconcile)
         self.atk.reply("status --pull --json", self.status)
         self.atk.reply("review-audit pending", {"counts": {"copilot": self.reports, "dependabot": 0}})
@@ -216,7 +226,7 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
     "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
     "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
-    "処理量の不足": lambda queue: queue.shortfall.append("  - 処理量: 3時間で10件"),
+    "進められるのに担当がいない時間が6時間以上": lambda queue: queue.neglect("idle.md"),
     "読めない": lambda queue: setattr(queue, "readable", False),
     "CopilotとDependabot": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
 }
@@ -487,14 +497,14 @@ def test_queue_does_not_turn_a_local_reference_into_an_observation_or_wake(
         json.dumps({"merge_wait": {"at": context.now - 1800, "entries": known}}), encoding="utf-8"
     )
     queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60)))
-    queue.shortfall.append("  - 処理量: 3時間で10件")
+    queue.neglect("idle.md")
     result = queue.run(context, reconcile=int(other_failure))
     assert result.handoff is other_failure
     assert result.merge_wait is None and not result.urgent
     assert "committed.md" in result.text
     assert "最古 waiting.md、経過 60分0秒（最初の未割当観測から）。今回は照会できず、前回の観測による" in result.text
     assert ("reconcile-remote" in result.text) is other_failure
-    for speculative in ("stale.md", "回答済みUWI", "due.md", "3時間で10件"):
+    for speculative in ("stale.md", "回答済みUWI", "due.md", "idle.md"):
         assert speculative not in result.text
     assert result.queue_counts["処理量"] is None and "未確認" in result.text
 
@@ -503,8 +513,6 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
     context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     notes = init_notes(context.notes.parent, int(context.now))
-    monkeypatch.setattr(snapshot, "shortfall_lines", _REAL_SHORTFALL)
-    queue.queue["backlog_regular"] = 0
     revision = git_repository.git_output(notes, "rev-parse", "HEAD")
     normal = queue.run(context).queue_counts
     assert normal["処理量"] == 2 and normal["観測時刻"] == int(context.now)
@@ -521,8 +529,8 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
     assert not locked.handoff and locked.merge_wait is None
     assert locked.queue_counts["処理量"] == normal["処理量"]
     assert locked.queue_counts["観測時刻"] == normal["観測時刻"]
-    assert locked.queue_counts.get("未達") is None
-    assert "非マージ採用 2件" in locked.text and "達否保留" in locked.text
+    assert "放置" not in locked.queue_counts and locked.neglect is None
+    assert "非マージ採用 2件" in locked.text
     monkeypatch.setattr(snapshot.process_loop_status, "_history_blobs", lambda *_: None)
     unreadable = queue.run(context)
     assert unreadable.queue_counts["処理量"] is None and "未確認" in unreadable.text
@@ -534,8 +542,15 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
 def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:
     queue.status["attention"] = [{"kind": "observation_deadline"}, {"kind": "processing_long"}]
     queue.queue["unassigned"].update({"通常": {"count": 7}, "マージ用": {"count": 4}})
-    queue.queue["backlog_regular"] = 6
-    assert queue.run(context).queue_counts == {"要対応": 2, "観測期限": 1, "未割当通常": 7, "未割当マージ用": 4, "積み残し": 6}
+    queue.neglect("idle.md")
+    assert queue.run(context).queue_counts == {
+        "要対応": 2,
+        "観測期限": 1,
+        "未割当通常": 7,
+        "未割当マージ用": 4,
+        "処理量": None,
+        "放置": 1,
+    }
 
 
 def test_queue_wakes_on_two_consecutive_allocation_review_failures_before_stop(

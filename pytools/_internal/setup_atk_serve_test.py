@@ -488,6 +488,7 @@ class TestRunCodeRevision:
             return answers.pop(0) if len(answers) > 1 else answers[0]
 
         monkeypatch.setattr(setup_atk_serve.serve_versions, "serve_running", serve_running)
+        monkeypatch.setattr(setup_atk_serve.serve_versions, "serves_without_revision", lambda _host, _port: False)
         return queried
 
     def test_restarts_when_running_code_differs_from_checkout(
@@ -531,6 +532,18 @@ class TestRunCodeRevision:
 
         assert result.failure is None
         assert calls[0]["restart_needed"] is False
+
+    def test_restarts_a_service_that_cannot_tell_its_code(
+        self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        del prepared
+        self._serve(monkeypatch, [None, self._HEAD])
+        monkeypatch.setattr(setup_atk_serve.serve_versions, "serves_without_revision", lambda _host, _port: True)
+        calls: list[dict[str, typing.Any]] = []
+        monkeypatch.setattr(systemd_user_unit, "setup", _recording_setup(calls))
+
+        assert setup_atk_serve.run().failure is None
+        assert calls[0]["restart_needed"] is True
 
     def test_reports_failure_when_restarted_service_keeps_old_code(
         self, prepared: pathlib.Path, monkeypatch: pytest.MonkeyPatch

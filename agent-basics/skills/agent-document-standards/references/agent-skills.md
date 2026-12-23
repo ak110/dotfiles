@@ -1,6 +1,6 @@
-# スキルの設定値とホストの仕様
+# スキルとサブエージェント定義のホスト仕様
 
-スキルの起動主体に応じたfrontmatter設定値と、Claude Codeのパス解決・fork実行の仕様を示す。
+スキルの起動主体に応じたfrontmatter設定値と、Claude Codeのパス解決・fork実行・サブエージェント定義の登録と配送の仕様を示す。
 
 ## YAML frontmatter
 
@@ -9,12 +9,6 @@
 | エージェント専用 | `user-invocable: false` |
 | ユーザーの手動起動専用（副作用の大きい作業など） | `disable-model-invocation: true`（Claude Code固有） |
 | エージェントとユーザーの双方 | どちらも設定しない |
-
-## 本文と資料の分離例
-
-保存前に検証する条件や失敗後に再開する条件は、起動時に判断へ要るため本文に置く。
-検証コマンドの引数一覧や入出力例は資料へ分けられる。
-起動時に本文として配送される役割文書と、作業中にパスから読み取る資料は、ファイル名ではなく配送方法で区別する。
 
 ## Claude Codeのパス解決とfork
 
@@ -27,3 +21,26 @@
 - `agent:` が `agents/` 配下の定義を指すときは、その定義のモデルとツール制限が適用される。
 
 ホストの資料: [forkの実行](https://code.claude.com/docs/en/skills#run-skills-in-a-subagent)、[入れ子の制限](https://code.claude.com/docs/en/sub-agents#let-subagents-spawn-their-own-subagents)。
+
+## サブエージェント定義の登録と配送
+
+`agents/`は再帰的に走査され、サブディレクトリのファイルも定義として登録される（プラグインでは`<plugin-name>:<サブディレクトリ名>:<name>`として公開される）。
+
+- `~/.claude/agents/`と`.claude/agents/`の定義は編集から数秒で次の委譲に反映される（[公式の定義ファイルの説明](https://code.claude.com/docs/en/sub-agents#write-subagent-files)）。
+  プラグインの`agents/`の変更反映には `/reload-plugins` が要り、`--add-dir`・`/add-dir`で追加した定義や`--disable-slash-commands`起動セッションでは再起動が要る。
+
+`Agent`ツールで`agents/`の定義から起動したサブエージェントは次の入力を受け取る。
+
+- 定義の本文と実行環境が付与する環境情報
+- 委譲元が組み立てた委譲プロンプト
+- 委譲元が読み込んでいるメモリー階層（`CLAUDE.md`やプロジェクトのルールなど）
+- 親セッション開始時点のGit状態（Gitリポジトリ外または`includeGitInstructions: false`では付かない）
+- `skills`で宣言したスキルの全文
+- セッション内で稼働中の他の名前付きエージェントの名簿（`tools`に`SendMessage`があり他エージェントがいる場合）
+
+役割文書は次のように分ける。
+
+| 読む担当 | 文書が持つ内容 |
+| --- | --- |
+| 委譲元 | 入力の確定、起動、待機、受領、検収、採否、統合 |
+| 委譲先 | 入力の宣言、実行の手順、出力の形式。冒頭で担当する責務を示す |

@@ -114,7 +114,7 @@ def test_every_command_counts_the_same_divisions_and_lanes(
     expected = f"{DIVISIONS}。レーン {LANES}"
 
     candidates = _run(tmp_path, capsys, "wi", "process-loop", "candidates")
-    assert f"## {REPO}: {DIVISIONS}\n" in candidates
+    assert f"\n{REPO}: {DIVISIONS}\n" in candidates
 
     monkeypatch.setenv("AI_AGENT", "1")
     structured = json.loads(_run(tmp_path, capsys, "status"))

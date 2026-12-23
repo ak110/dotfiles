@@ -19,7 +19,6 @@ from agent_toolkit._atk.serve.wi_presentation import Detail as Detail
 from agent_toolkit._atk.serve.wi_presentation import JsonObject as JsonObject
 from agent_toolkit._atk.serve.wi_presentation import ListEntry as ListEntry
 from agent_toolkit._atk.serve.wi_presentation import NotificationEntry as NotificationEntry
-from agent_toolkit._atk.serve.wi_presentation import QueueRow as QueueRow
 from agent_toolkit._atk.serve.wi_presentation import WebApiInputError as WebApiInputError
 from agent_toolkit._atk.serve.wi_presentation import _awaiting_observation as _awaiting_observation
 from agent_toolkit._atk.serve.wi_presentation import _branch_field as _branch_field
@@ -44,10 +43,8 @@ from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import deferred_merge as wi_deferred_merge
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
-from agent_toolkit._atk.wi import lease_owner as wi_lease_owner
 from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import repo as awi_repo
@@ -159,24 +156,6 @@ def _cached_entry(indexed: entry_index.IndexedEntry) -> _Entry:
         )
         indexed.derived[_LIST_ENTRY_KEY] = cached
     return cached[1]
-
-
-def queue_row(row: entry_index.IndexedEntry, ready: collections.abc.Collection[str]) -> QueueRow:
-    """`status`と`snapshot`が積み残しを同じ行から数えるため1か所に置く。  pyfltr: allow-comment"""
-    return {
-        "filename": row.path.name,
-        "kind": row.kind or "unknown",
-        "state": row.state,
-        "ready": row.path.name in ready,
-        "merge_branch": bool(row.metadata.get("merge_branch")),
-        "depends_on": row.metadata.get("depends_on"),
-        "cooldown_until": row.metadata.get("cooldown_until"),
-        "in_process_loop": row.state == wi_constants.WI_STATE_PROCESSING and wi_lease_owner.held_by_process_loop(row.metadata),
-        "observation_only": frontmatter.is_observation(row.metadata) or wi_deferred_merge.observation_only(row.text),
-        "answered": wi_uwi_scan.is_uwi_answered(row.text)
-        if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
-        else None,
-    }
 
 
 def state_counts(rows: list[ListEntry]) -> dict[str, int]:
@@ -377,20 +356,6 @@ class Operations:
 
     def scan_entries(self) -> tuple[list[entry_index.IndexedEntry], list[dict[str, str]]]:
         return self._entry_index.scan(wi_constants.WI_STATES)
-
-    def process_loop_queue(self) -> tuple[list[QueueRow], list[dict[str, str]]]:
-        entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
-        resolver_cache: dict[str, str | None] = {}
-        snapshot = wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache)
-        readiness = wi_readiness.calculate_readiness(
-            self.private_notes,
-            None,
-            snapshot=snapshot,
-            branch_settings=wi_branches.registry(),
-            resolver_cache=resolver_cache,
-        )
-        ready = listing_candidates.selection_names(snapshot, readiness)
-        return [queue_row(row, ready) for row in entries if row.state in wi_constants.WI_ACTIVE_STATES], warnings
 
     def entries_with_warnings(
         self,
