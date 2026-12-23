@@ -77,15 +77,15 @@ export function createPlanPreview({
     for (const link of preview.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
-    await (renderDiagrams(preview, generation));
-    if (generation !== previewGeneration) return;
+    renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
+    const mermaidNodes = preview.querySelectorAll(".mermaid-output");
+    // 待つ図がなければ、読み取りの終わりを待っている再同期が動く前に適用済みを記録し、同じ本文の描き直しを避ける。 pyfltr: allow-comment
+    if (mermaidNodes.length > 0) {
+      await (renderMermaidDiagrams(mermaidNodes, generation));
+      if (generation !== previewGeneration) return;
+    }
     appliedPreviewHtml = html;
     preview.closest("main").scrollTop = scrollTop;
-  }
-
-  async function renderDiagrams(preview, generation) {
-    renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
-    await (renderMermaidDiagrams(preview.querySelectorAll(".mermaid-output"), generation));
   }
 
   function loadMermaid() {
@@ -125,7 +125,6 @@ export function createPlanPreview({
   }
 
   async function renderMermaidDiagrams(nodes, generation) {
-    if (nodes.length === 0) return;
     let api;
     try {
       api = await (loadMermaid());

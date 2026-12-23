@@ -448,3 +448,41 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(
     gaps = await page.locator("#screen-plans .plan-actions").evaluate(_TOOLBAR_GAPS_SCRIPT)
     assert len(gaps) >= 2, gaps
     assert set(gaps) == {8}, gaps
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_resync_waiting_for_the_first_read_keeps_the_same_body(screen_harness: _ScreenHarness) -> None:
+    """最初の本文の取得中に再同期が重なっても、同じ本文を描き直さない。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.route("**/api/plans/events", lambda route: route.abort())
+    requested, release = asyncio.Event(), asyncio.Event()
+    responses = 0
+
+    async def hold_first(route: playwright.async_api.Route) -> None:
+        nonlocal responses
+        responses += 1
+        if responses == 1:
+            requested.set()
+            await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/plans/file?*", hold_first)
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await requested.wait()
+    async with page.expect_response("**/api/plans/files"):
+        await page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    # 再同期が最初の取得を待ち始めるのは一覧の応答を処理した後なので、画面の更新を2回待つ。  # pyfltr: allow-comment
+    await page.evaluate("() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    await page.evaluate(
+        """() => {
+            window.bodyReplacements = 0;
+            new MutationObserver(() => { window.bodyReplacements += 1; })
+                .observe(document.getElementById("preview"), {childList: true});
+        }"""
+    )
+    async with page.expect_response(lambda response: "/api/plans/file?" in response.url and responses == 2):
+        release.set()
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate("() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
+    assert await page.evaluate("window.bodyReplacements") == 1
