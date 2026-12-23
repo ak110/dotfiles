@@ -36,6 +36,7 @@ def test_efficiency_uses_only_headers(tmp_path: Path) -> None:
 
     add(1, "cooldown_count: 1", "inbox")
     add(2, "kind: bug\nmerge_branch: merge")
+    add(92, "kind: bug\nobserves: 20260101-000000-001.md")
     assert not report()["stalled"] and not report()["bugs_exceed_features"]
     add(3, "")
     assert report()["bugs_exceed_features"]

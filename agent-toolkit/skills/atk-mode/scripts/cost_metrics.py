@@ -240,7 +240,7 @@ def _queue_metrics(
                     state == "adopted"
                     and states.get(name) != "adopted"
                     and since <= timestamp <= until
-                    and not wi_frontmatter.has_merge_branch(metadata)
+                    and wi_frontmatter.is_counted_adoption(metadata)
                 ):
                     adopted[_week(timestamp)].add(name)
                 states[name] = state

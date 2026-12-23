@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
+    WI_OBSERVED_BY_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -94,6 +95,13 @@ def _update_transition_metadata(
         atomic_write_text(path, updated)
 
 
+def _unchecked(path: pathlib.Path) -> str | None:
+    """元のAWIだけを読んだ人にも、確かめ終えていないと分かる文を返す。  pyfltr: allow-comment"""
+    parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    observing = parsed[0].get(WI_OBSERVED_BY_KEY) if parsed is not None else None
+    return f"公開後にしか確かめられない完成条件が未確認で残る。`{observing}`で確かめる" if observing else None
+
+
 def _apply_transition(
     paths: list[pathlib.Path],
     *,
@@ -133,7 +141,10 @@ def _apply_transition(
                 outcome=destination_name,
                 now=now,
                 commit=commit_values[path],
-                note="\n- ".join(value for value in (note, answer_notes.get(path)) if value) or None,
+                note="\n- ".join(
+                    value for value in (_unchecked(path) if action == "adopt" else None, note, answer_notes.get(path)) if value
+                )
+                or None,
             )
         parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None

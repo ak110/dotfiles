@@ -169,7 +169,7 @@ def _history(
             metadata = parsed[0]
             if metadata.get("type") != "awi" or metadata.get("state") != "adopted":
                 del changed[name]
-            elif wi_filters.merge_branch("awi", metadata) is not None:
+            elif not wi_frontmatter.is_counted_adoption(metadata):
                 merges.add(name)
     return added, changed, frozenset(merges)
 

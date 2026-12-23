@@ -16,7 +16,7 @@
 | 委譲先の稼働状態・起動診断・通知 | 委譲先の状態ファイル、結果の回収と保留・自動再開、statusline、接続選択とAPI失敗・利用上限の待機、引き継ぎ起動、起動前確認、上り通知を扱う | [委譲先の実行時の状態と回復](design-agents-server-runtime.md) |
 | 現行の目的・要求と残工程 | 追加指示を現行の作業契約へ統合し、工程境界の再読と委譲先の記録を接続する | [design-work-contract.md](design-work-contract.md) |
 | 委譲の契約・起動・継続 | 委譲の共通契約、委譲プロンプトと役割文書、起動と分担、プロセス所有と即時通知、担当間の知識境界、継続と待機、多段工程の引き継ぎ記録を扱う | [design-delegation.md](design-delegation.md) |
-| 担当の責務と工程間の知識境界 | 選定・実装・統合の担当間で、入力と結果を渡す境界。レーンは並行して作業する担当単位。選定、レーンの配分と統合、処理中の追加と不良、工程別モデル、待機と終了を扱う | [委譲の設計](design-delegation.md)、[選定とレーン](design-lanes.md)、[反映後の観測と再開](design-release.md#反映後の観測と再開) |
+| 担当の責務と工程間の知識境界 | 選定・実装・統合の担当間で、入力と結果を渡す境界。レーンは並行して作業する担当単位。選定、レーンの配分と統合、処理中の追加と不良、工程別モデル、待機と終了を扱う | [委譲の設計](design-delegation.md)、[選定とレーン](design-lanes.md)、[公開後の確認](design-release.md#公開後の確認) |
 | ホスト間の規範配置と適用境界 | Claude Code・Codexなどの実行ホストへ、エージェントの指示を配置して適用する仕組み。pluginの生成物と導入、認証情報の扱い、ユーザーとの認識合わせ、規範の集約先と参照方向を扱う | [design-hosts.md](design-hosts.md) |
 | 振り返り・知見集約 | review-sessionは作業終了時の振り返り。候補の抽出、完了報告との関係、採用済み対策の効果確認、AWIなどから得た知見の集約、手動の費用指標を扱う | [design-session-review.md](design-session-review.md) |
 | 計画と実行レビューへの受け渡し | 処理対象WIの一覧の中身と保存、レビュー契約、複数レーンの統合を扱う | [design-planning.md](design-planning.md) |

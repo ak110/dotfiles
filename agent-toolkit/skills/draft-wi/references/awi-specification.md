@@ -43,7 +43,7 @@
 - 同じセッションでCLI・試験・ログから確かめられる結果を優先し、不要な手作業や文面審査だけの委譲を省く。
 - 環境の制約やユーザー専用の操作を理由に、人手の完成条件や個別のUWIを加えない。
   GUIの操作や配布後の挙動という分類だけで、人手の確認と決めない。
-  人手の観測と書かれた条件は、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」でユーザーに頼むものでなければ、`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の方法へ置き換える。
+  人手の観測と書かれた条件は、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」でユーザーに頼むものでなければ、`agent-toolkit:process-wi/SKILL.md`「公開後の確認」の方法へ置き換える。
 
 ## 採否と実現方式の確定
 

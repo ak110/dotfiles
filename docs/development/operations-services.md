@@ -40,7 +40,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `develop`を追跡する接続元以外のホストでは、先に`update-dotfiles logs`で、先頭の行の開始時刻と最後の行の`exit=`を読む。
    `exit=0`で、開始からそのホストの現在時刻まで3時間たっていなければ実行せず、「見送り（前回の開始 <時刻>）」と記録して手順4も行わない。
    ユーザーがそのホストへのすぐの反映を求めたとき、`exit=0`でないとき、ログで確かめられないときは、3時間を待たずに実行する。
-   見送ったホストでの反映後の観測は、次の反映まで待つ。
+   見送ったホストでの公開後の確認は、次の反映まで待つ。
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
    sthenoでのfetchもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
    process-loopは統合のたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
@@ -62,7 +62,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
    process-loopのオーケストレーター（スーパーバイザーが起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
    更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[process-loopの設計記録](design-process-loop.md#配布物の更新による交代)）。
-   公開担当が反映後に`atk`で観測する時（延期adoptの残る完成条件など）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
+   公開担当が反映後に`atk`で観測する時（公開後の確認のAWIなど）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
    `~/dotfiles/bin/atk`（Windowsでは`~/dotfiles/bin/atk.cmd`）はcwdが同じリポジトリの別の作業ツリーならその作業ツリーへ転送するため、dotfilesの作業ツリーの外（ホームディレクトリなど）をcwdにして起動する。
    版の文字列は別の内容のcheckoutでも同じになりうるため、次をすべて観測の結果に残す。
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。

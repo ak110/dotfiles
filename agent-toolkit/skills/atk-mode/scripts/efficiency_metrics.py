@@ -89,7 +89,7 @@ def metrics(
             value = waits.deferral_count(data)
             if value >= 2:
                 stalled.append({"wi": path.name, "state": status, "cooldown_count": value})
-        if status != "adopted" or frontmatter.has_merge_branch(data):
+        if status != "adopted" or not frontmatter.is_counted_adoption(data):
             continue
         try:
             at = datetime.datetime.fromisoformat(str(data["adopted_at"]))

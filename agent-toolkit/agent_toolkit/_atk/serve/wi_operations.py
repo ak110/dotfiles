@@ -172,7 +172,7 @@ def queue_row(row: entry_index.IndexedEntry, ready: collections.abc.Collection[s
         "depends_on": row.metadata.get("depends_on"),
         "cooldown_until": row.metadata.get("cooldown_until"),
         "in_process_loop": row.state == wi_constants.WI_STATE_PROCESSING and wi_lease_owner.held_by_process_loop(row.metadata),
-        "observation_only": wi_deferred_merge.observation_only(row.text),
+        "observation_only": frontmatter.is_observation(row.metadata) or wi_deferred_merge.observation_only(row.text),
         "answered": wi_uwi_scan.is_uwi_answered(row.text)
         if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
         else None,

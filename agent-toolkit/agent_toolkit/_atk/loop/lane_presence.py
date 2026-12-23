@@ -15,7 +15,7 @@ from typing import Any
 
 from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import snapshot
-from agent_toolkit._atk.wi import deferred_merge, lease_owner, listing_candidates
+from agent_toolkit._atk.wi import deferred_merge, frontmatter, lease_owner, listing_candidates
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes, session_registry
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
@@ -126,7 +126,11 @@ def from_queue(
     if rows is None:
         rows, incomplete = resources()
         unknown |= incomplete
-    ready = ready.difference(entry.path.name for entry in entries or [] if deferred_merge.observation_only(entry.text))
+    ready = ready.difference(
+        entry.path.name
+        for entry in entries or []
+        if frontmatter.is_observation(entry.metadata) or deferred_merge.observation_only(entry.text)
+    )
     running, idle = classify(rows, ready)
     if unknown:
         idle.append("レーンまたは割当の一部を照合できない")

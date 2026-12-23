@@ -21,6 +21,7 @@ from agent_toolkit._atk.loop import judgment, selection_low, state_file
 from agent_toolkit._atk.wi import filters, listing_candidates, sections, sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
+from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
@@ -275,6 +276,8 @@ def _row(
         labels.append("UWI")
     if filters.merge_branch(kind, parsed[0] if parsed is not None else {}) is not None:
         labels.append("マージ用")
+    if parsed is not None and is_observation(parsed[0]):
+        labels.append("公開後の確認")
     if state == "processing":
         labels.append("再開")
     if prerequisites is not None:

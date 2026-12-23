@@ -80,9 +80,10 @@ def test_weekly_metrics(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
             f"---\ntype: awi\nstate: adopted\n{source}{stamp}---\n# 依頼\n\n{result}", encoding="utf-8"
         )
     at = (start + datetime.timedelta(hours=9)).isoformat()
-    (root / f"{created}-005.md").write_text(
-        f"---\ntype: awi\nstate: adopted\nmerge_branch: work\nadopted_at: '{at}'\n---\n# 取り込み\n", encoding="utf-8"
-    )
+    for number, excluded in enumerate(("merge_branch: work", "observes: 20261201-000000-001.md"), 5):
+        (root / f"{created}-{number:03d}.md").write_text(
+            f"---\ntype: awi\nstate: adopted\n{excluded}\nadopted_at: '{at}'\n---\n# 数えない項目\n", encoding="utf-8"
+        )
     monkeypatch.setattr(sys, "argv", [*args, "--remote", json.dumps(remote), "--exclude", "offline", "接続不可"])
     metrics.main()
     report = json.loads(capsys.readouterr().out)

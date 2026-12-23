@@ -10,6 +10,8 @@
 
 ## AWI終了区分
 
+公開後の確認だけが残るWIは、`agent-toolkit:process-wi/SKILL.md`「公開後の確認」で確認を分けてから採用する。
+
 `processed_wis`に入れるWIは次の操作を`commands`へ置く。
 
 - 個別指定なし: `atk wi adopt`か`atk wi reject`。
@@ -22,5 +24,4 @@
 次のWIは`commands: []`で`processed_wis`に入れない。
 
 - `終了しない`: 今回は状態を変えず成果も送らない。
-- `延期adopt`: 統合前に`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の再開記録を保存する。
 - `途中成果を送って処理を続ける`: `WI:`付きcommitを含む統合ごとに`partial_continue: true`を付ける。
