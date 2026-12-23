@@ -604,3 +604,14 @@ def test_launch_keeps_the_regular_retry_when_a_limited_candidate_has_no_reset(tm
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     assert supervisor.step(NOW, "gen-1") == "continue"
     assert supervisor.state.launch_wait_until == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
+
+
+def test_launch_refused_by_a_model_quota_waits_for_that_quota(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """全体の枠に余りがあっても、起動を断ったモデル別の枠が戻るまで、起動の間隔を縮めない。  pyfltr: allow-comment"""
+    kind = "seven_day_overage_included"
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", f"429:{kind}"))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    for now in range(int(NOW), int(NOW) + 3 * 3600, 30):
+        supervisor.step(now, "gen-1")
+    assert len(ops.arguments) == 3 * 3600 // sv.USAGE_LIMIT_WAIT_SECONDS
+    assert {checked for checked, _ in ops.recovery_checks} == {kind}

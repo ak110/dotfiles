@@ -244,6 +244,13 @@ def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: fl
     return {engine: min(values, default=now + wait) for engine, values in times.items()}
 
 
+def claude_launch_limit(launch: Launch) -> str | None:
+    """起動が断られたClaudeの枠の種類を返す。候補により違うか、種類の分からない理由があればNone。  pyfltr: allow-comment"""
+    reasons = {item.reason for item in _launch_exclusions(launch) if item.engine == "claude" and item.quota}
+    status, _, kind = reasons.pop().partition(":") if len(reasons) == 1 else ("", "", "")
+    return kind if status == "429" and kind not in ("", "rate_limit") else None
+
+
 class WakeResult(enum.StrEnum):
     ACCEPTED = "accepted"
     RETRY = "not_delivered_retry"
