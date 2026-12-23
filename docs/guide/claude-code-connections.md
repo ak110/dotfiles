@@ -141,9 +141,11 @@ Modを読み込まないセッションでは値は伏せられず、伏せて�
 - 名前に`KEY`・`TOKEN`・`SECRET`・`PASSWORD`を含む環境変数の値
 - `atk config`に保存した資格情報と、ホームにある認証ファイル（Claude、Codex、Antigravity、GitHub CLI、GitLab CLI、npm、PyPI、Docker、Git、SSHの秘密鍵、`~/.env`）の資格情報の項目
 - OpenAI、Anthropic、GitHub、GitLab、Googleのキーの形をした文字列と、秘密鍵
+- Slack、Discord、Power Automate（TeamsのWorkflowsを含む）のWebhook URL
 
 `correcthorse`のような英字だけの語、数値、パスは、登録しない限り伏せない。
 `test`や`example`などを含むキーの形の文字列も、試験用とみなして伏せない。
+Webhook URLは、`/services/`や`/webhooks/`に続く部分（Power Automateでは`sig`の値）に、`test`や`example`などの語か`XXXX`を含むものを、説明用とみなして伏せない。
 8文字未満の値は、登録しても伏せない。
 
 ### 環境独自のキーを登録する
