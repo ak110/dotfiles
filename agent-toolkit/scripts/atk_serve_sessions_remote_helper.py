@@ -32,6 +32,7 @@ from agent_toolkit._atk import session_record_format  # noqa: E402
 from agent_toolkit._atk.serve import (  # noqa: E402
     agent_records,
     process_loop_drain,
+    process_loop_glatasks,
     process_loop_intervene,
     process_loop_remote,
     session_parents,
@@ -337,6 +338,8 @@ def _handle_request(
             return {"type": "response", "id": req_id, "ok": True, **process_loop_intervene.payload(op, req)}
         if op == process_loop_drain.OP:
             return {"type": "response", "id": req_id, "ok": True, **process_loop_drain.payload(req)}
+        if op == process_loop_glatasks.OP:
+            return {"type": "response", "id": req_id, "ok": True, **process_loop_glatasks.payload()}
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
     except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答の失敗情報へ変換する
         return {
@@ -430,7 +433,7 @@ def _serve() -> int:
                 queue = scans
             elif op == process_loop_remote.STATUS:
                 queue = collects
-            elif op in process_loop_intervene.OPS or op == process_loop_drain.OP:
+            elif op in process_loop_intervene.OPS or op in (process_loop_drain.OP, process_loop_glatasks.OP):
                 queue = interventions
             else:
                 queue = reads

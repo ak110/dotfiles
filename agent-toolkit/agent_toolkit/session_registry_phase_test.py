@@ -129,7 +129,7 @@ def _first_turn_collected(scene: _Scene) -> object:
 def _assignment(scene: _Scene) -> object:
     result = progress_evidence.Assignments(complete=True)
     live: dict[str, str | None] = {_ID: "lane"} if scene.resolution.phase is Phase.RUNNING else {}
-    scan = progress_evidence._AssignmentScan(result, "root", live, {}, 0.0, lambda *_a: None)
+    scan = progress_evidence._AssignmentScan(result, "root", live, {}, 0.0)
     progress_evidence._assigned_session(scan, _ID, {"owner_agent_id": "main"}, scene.root)
     return "終了" if result.terminal_sessions else "稼働" if result.complete else "不明"
 

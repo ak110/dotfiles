@@ -494,3 +494,16 @@ def test_commit_judges_verified_files_as_pyfltr_digest_does(
 
     assert bool(pyfltr_precommit.pyfltr.verification_sync.check(repo, staged=True)) is verified
     assert pyfltr_precommit._check_verification_records([changed]) == int(verified)
+
+
+def test_commit_checks_read_the_index_of_the_commit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`git commit -a`とパス指定のcommitは、標準と違うindexを`GIT_INDEX_FILE`でhookへ渡す。  pyfltr: allow-comment"""
+    repo = init_repository(tmp_path / "repo", files={"tracked.py": ""}, commit_message="基準")
+    (repo / "committed.py").touch()
+    monkeypatch.chdir(repo)
+    with monkeypatch.context() as scoped:
+        scoped.setenv("GIT_INDEX_FILE", str(tmp_path / "index"))
+        run_git(repo, "read-tree", "HEAD")
+        run_git(repo, "add", "committed.py")
+        assert pyfltr_precommit._staged_changes() == ["committed.py"]
+    assert pyfltr_precommit._staged_changes() == []

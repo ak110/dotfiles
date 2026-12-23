@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
+    _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import (
     _DETAIL_MUTATION_CASES,
@@ -196,7 +197,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
     await page.goto(f"{harness.base_url}/?filename=target.md")
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await _record_self_write_warnings(page)
     if case.mode_button is not None:
         await page.locator(case.mode_button).click()
@@ -282,7 +283,7 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
     await page.goto(f"{harness.base_url}/?filename=target.md")
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     if mode_button is not None:
         await detail.locator("#detail-more summary").click()
         await page.locator(mode_button).click()
@@ -544,7 +545,7 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
     result = page.locator("#detail-announcement" if operation == "answer" else "#operation-notice-message")
     watched = detail.locator("#detail-announcement" if operation == "answer" else "#detail-status")
     if watcher:
-        await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        await _wait_connected(page)
         await _record_self_write_warnings(page)
 
     async def lose_first_response(route: playwright.async_api.Route) -> None:

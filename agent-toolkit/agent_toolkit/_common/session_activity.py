@@ -558,7 +558,7 @@ def _scan(
         session_id = session_launchers.valid_launcher(path.stem)
         if session_id is None:
             continue
-        resolution = session_registry.resolve(session_id, state_root=root)
+        resolution = session_registry.resolve_conversation(session_id, state_root=root)
         if resolution.phase in session_registry.END_PHASES | session_registry.RELEASED_PHASES:
             records.pop(session_id, None)
             continue

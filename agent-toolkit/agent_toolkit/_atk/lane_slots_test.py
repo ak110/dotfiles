@@ -6,22 +6,15 @@ import pathlib
 import threading
 
 import pytest
-import yaml
 
 from agent_toolkit._atk import lane_create, lane_records
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke, allow_lanes
+from agent_toolkit._testing.lane_support import _create_in, _fixed, _invoke, allow_lanes, lane_wi, settle
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _NEW = "lane-20261201-100000-001"
 _LATER = "lane-20261201-110000-001"
-
-
-def _selection(path: pathlib.Path, states: dict[str, str]) -> None:
-    rows = [{"レーン": lane, "統合状態": state} for lane, state in states.items()]
-    document = {"選定": [], "レーン上限の候補数": 10 * len(rows), "レーン順序": rows}
-    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
 
 
 @pytest.mark.cpu_limit(
@@ -32,31 +25,29 @@ def test_reclaimed_number_goes_to_new_allocation_and_old_allocation_resumes_else
 ) -> None:
     allow_lanes(monkeypatch, 3)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected, {"lane-01": "統合済み", _NEW: "未統合", _LATER: "未統合"})
 
-    code, first, stderr = _create_in(capsys, monkeypatch, "owner", repo, selected)
+    code, first, stderr = _create_in(capsys, monkeypatch, "owner", repo)
     assert code == 0, stderr
-    code, second, stderr = _create_in(capsys, monkeypatch, "owner", repo, selected, lane_id=_NEW)
+    code, second, stderr = _create_in(capsys, monkeypatch, "owner", repo, lane_id=_NEW)
     assert code == 0, stderr
     assert (first["lane"], first["display_lane"]) == ("lane-01", "lane-01")
     assert (second["lane"], second["display_lane"]) == (_NEW, "lane-02")
     assert second["worktree"] == str(_fixed(repo, "lane-02"))
     assert pathlib.Path(second["record_path"]).name == f"{_NEW}.json"
 
+    settle(first)
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]
     assert pathlib.Path(second["worktree"]).is_dir()
 
-    code, reused, stderr = _create_in(capsys, monkeypatch, "owner", repo, selected, lane_id=_LATER)
+    code, reused, stderr = _create_in(capsys, monkeypatch, "owner", repo, lane_id=_LATER)
     assert code == 0, stderr
     assert (reused["lane"], reused["display_lane"]) == (_LATER, "lane-01")
     assert reused["worktree"] == str(_fixed(repo, "lane-01"))
     assert reused["branch"] != first["branch"]
 
-    _selection(selected, {"lane-01": "未統合", _NEW: "未統合", _LATER: "未統合"})
-    code, resumed, stderr = _create_in(capsys, monkeypatch, "owner", repo, selected)
+    code, resumed, stderr = _create_in(capsys, monkeypatch, "owner", repo)
     assert code == 0, stderr
     assert (resumed["lane"], resumed["display_lane"]) == ("lane-01", "lane-03")
     assert pathlib.Path(resumed["record_path"]).name == "lane-01.json"
@@ -67,11 +58,7 @@ def test_new_allocation_rejects_explicit_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected, {_NEW: "未統合"})
-    code, _result, stderr = _create_in(
-        capsys, monkeypatch, "owner", repo, selected, "--worktree", str(tmp_path / "wt"), lane_id=_NEW
-    )
+    code, _result, stderr = _create_in(capsys, monkeypatch, "owner", repo, "--worktree", str(tmp_path / "wt"), lane_id=_NEW)
     assert code != 0 and "--worktree" in stderr
 
 
@@ -80,8 +67,6 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
     monkeypatch.setenv(lane_records.SESSION_ENV, "owner")
     allow_lanes(monkeypatch, 2)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected, {_NEW: "未統合", _LATER: "未統合"})
     barrier = threading.Barrier(2)
     original = lane_create._free_slot
     results: dict[str, dict[str, object]] = {}
@@ -104,10 +89,9 @@ def test_concurrent_new_allocations_never_share_a_number(tmp_path: pathlib.Path,
             repo=repo,
             base_branch="main",
             lane=lane,
-            selection_file=selected,
             branch=None,
             worktree=None,
-            wi=None,
+            wi=[lane_wi(lane)],
             commands_file=None,
             timeout=lane_records.TIMEOUT,
         )

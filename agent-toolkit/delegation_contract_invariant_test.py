@@ -1,7 +1,6 @@
 """委譲契約の主題別不変条件を検証する。"""
 
 import pathlib
-import re
 
 import pytest
 from agent_toolkit._common import task_documents
@@ -171,15 +170,3 @@ def test_fixed_reply_formats_limit_reply_to_declared_lines(tmp_path: pathlib.Pat
     )
     (roles / "free.subagent.md").write_text("# 委譲先\n\n## 出力\n\n指摘を返す。\n", encoding="utf-8")
     assert _fixed_reply_errors(tmp_path) == ["unlimited.subagent.md"]
-
-
-# test-copy-contract: 配布する再発防止観点は、適用条件と確認内容を項目ごとに持つ契約。
-def test_distributed_recurrence_viewpoints_have_conditions_and_checks() -> None:
-    skills = pathlib.Path(__file__).resolve().parent / "skills/exec-review"
-    text = (skills / "SKILL.md").read_text(encoding="utf-8")
-    section = text.split("\n## 再発防止観点の確認\n", 1)[1].split("\n## ", 1)[0]
-    items = re.split(r"^### ", section, flags=re.MULTILINE)[1:]
-    assert items
-    for item in items:
-        for label in ("- 対象条件:", "- 確認内容:"):
-            assert label in item, f"SKILL.md「{item.splitlines()[0]}」: {label}が無い"

@@ -244,70 +244,55 @@ def _wrap_sqlite_error(error: sqlite3.Error) -> ValueError:
     return _DatabaseLockedError(message) if _is_transient_lock_error(error) else ValueError(message)
 
 
-def _open_read_only_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
+def _open_connection(
+    target: str | Path,
+    begin: Callable[[sqlite3.Connection], None],
+    *,
+    wait_seconds: float,
+    uri: bool = False,
+) -> sqlite3.Connection:
     deadline = time.monotonic() + max(0.0, wait_seconds)
+    while True:
+        attempt_timeout = min(_READ_ATTEMPT_TIMEOUT_SECONDS, max(0.0, deadline - time.monotonic()))
+        db: sqlite3.Connection | None = None
+        try:
+            db = sqlite3.connect(target, uri=uri, timeout=attempt_timeout)
+            db.row_factory = sqlite3.Row
+            begin(db)
+        except sqlite3.Error as error:
+            if db is not None:
+                with contextlib.suppress(sqlite3.Error):
+                    db.close()
+            if not _is_transient_lock_error(error) or time.monotonic() >= deadline:
+                raise _wrap_sqlite_error(error) from error
+            time.sleep(min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic())))
+        else:
+            return db
+
+
+def _begin_read(db: sqlite3.Connection) -> None:
+    db.execute("PRAGMA query_only=ON")
+    db.execute("BEGIN")
+    # DEFERREDのBEGINは初回読取までSHAREDロックを取らないため先に読んで確定する。  pyfltr: allow-comment
+    db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+
+
+def _open_read_only_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
     # 空DB生成を防ぎつつhot journal復旧を許すためmode=rwとquery_onlyを併用する。  pyfltr: allow-comment
     uri = path.absolute().as_uri() + "?mode=rw"
-    while True:
-        remaining = max(0.0, deadline - time.monotonic())
-        attempt_timeout = min(_READ_ATTEMPT_TIMEOUT_SECONDS, remaining)
-        try:
-            db = sqlite3.connect(uri, uri=True, timeout=attempt_timeout)
-        except sqlite3.Error as error:
-            if _is_transient_lock_error(error) and time.monotonic() < deadline:
-                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
-                if pause > 0:
-                    time.sleep(pause)
-                continue
-            raise _wrap_sqlite_error(error) from error
-        try:
-            db.row_factory = sqlite3.Row
-            db.execute("PRAGMA query_only=ON")
-            db.execute("BEGIN")
-            # DEFERREDのBEGINは初回読取までSHAREDロックを取らないため先に読んで確定する。  pyfltr: allow-comment
-            db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
-        except sqlite3.Error as error:
-            with contextlib.suppress(sqlite3.Error):
-                db.close()
-            if _is_transient_lock_error(error) and time.monotonic() < deadline:
-                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
-                if pause > 0:
-                    time.sleep(pause)
-                continue
-            raise _wrap_sqlite_error(error) from error
-        return db
+    return _open_connection(uri, _begin_read, wait_seconds=wait_seconds, uri=True)
+
+
+def _begin_write(db: sqlite3.Connection) -> None:
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("BEGIN IMMEDIATE")
 
 
 def _open_write_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
-    deadline = time.monotonic() + max(0.0, wait_seconds)
-    while True:
-        remaining = max(0.0, deadline - time.monotonic())
-        attempt_timeout = min(_READ_ATTEMPT_TIMEOUT_SECONDS, remaining) if wait_seconds > 0 else 0.0
-        try:
-            db = sqlite3.connect(path, timeout=attempt_timeout)
-        except sqlite3.Error as error:
-            if wait_seconds > 0 and _is_transient_lock_error(error) and time.monotonic() < deadline:
-                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
-                if pause > 0:
-                    time.sleep(pause)
-                continue
-            raise _wrap_sqlite_error(error) from error
-        try:
-            db.row_factory = sqlite3.Row
-            db.execute("PRAGMA foreign_keys=ON")
-            db.execute("BEGIN IMMEDIATE")
-        except sqlite3.Error as error:
-            with contextlib.suppress(sqlite3.Error):
-                db.close()
-            if wait_seconds > 0 and _is_transient_lock_error(error) and time.monotonic() < deadline:
-                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
-                if pause > 0:
-                    time.sleep(pause)
-                continue
-            raise _wrap_sqlite_error(error) from error
-        # commitは読み手の終わりを待つ。接続の試行ごとの短い待ちでは、長い読み取り1つで保存が失敗する。  pyfltr: allow-comment
-        db.execute(f"PRAGMA busy_timeout={round(wait_seconds * 1000)}")
-        return db
+    db = _open_connection(path, _begin_write, wait_seconds=wait_seconds)
+    # commitは読み手の終わりを待つ。接続の試行ごとの短い待ちでは、長い読み取り1つで保存が失敗する。  pyfltr: allow-comment
+    db.execute(f"PRAGMA busy_timeout={round(wait_seconds * 1000)}")
+    return db
 
 
 @contextmanager

@@ -23,7 +23,6 @@ _EVIDENCE_PREFIXES = (
     "状態: ",
     "続行できない区分:",
     "続行できない理由:",
-    "レビュー開始時点: ",
     "再レビュー: ",
     "レビューHEAD: ",
     "未解決の指摘数: ",
@@ -108,7 +107,6 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
     if (
         _field(lines, "状態") != "completed"
         or any(line.startswith(("続行できない区分:", "続行できない理由:")) for line in lines)
-        or not _OID.fullmatch(_field(lines, "レビュー開始時点"))
         or not _field(lines, "再レビュー").startswith(("要", "不要"))
     ):
         return None

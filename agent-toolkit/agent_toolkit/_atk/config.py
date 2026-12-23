@@ -69,6 +69,7 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_accounts, git_sync
+lazy from agent_toolkit._atk.serve import auth_store
 lazy from agent_toolkit._atk.wi import background_sync
 
 __all__ = [
@@ -122,6 +123,9 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
             except BaseException as error:
                 _loop_service.undo(restore, error)
                 raise
+    elif updates.get(auth_store.SETTING) == "true":
+        with auth_store.enabling():
+            changed = _save_mutable_settings(updates)
     else:
         changed = _save_mutable_settings(updates)
     if claude_code_mode.SETTING in updates:
@@ -422,6 +426,16 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     if config_defaults.is_default_value(args.key, value):
         following = f"（既定値と同じため保存値を外した）{config_verify.override_note(args.key)}"
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}{following}")
+    if args.key == auth_store.SETTING and value == "true":
+        _show_passkeys()
+
+
+def _show_passkeys() -> None:
+    """有効にした時に登録済みのパスキーを示し、覚えのない登録に気付けるようにする。  pyfltr: allow-comment"""
+    print("ログインできるパスキー（覚えのないものがあれば、atk serveの設定画面で削除する）:")
+    for item in auth_store.passkey_list()["items"]:
+        created = display_time.format_display_time(item["created_at"])
+        print(f"  {item['name']}（登録: {created}、開くURLのホスト名: {item['rp_id']}）")
 
 
 def _reject_stage_model_key(key: str) -> None:
@@ -585,6 +599,8 @@ def dispatch(
         next_action = (
             error.next_action
             if isinstance(error, _next_action.ActionableError)
+            else "理由に示された指定を直して再実行する。今の登録は`atk config repos list`で確かめる"
+            if sub == "repos"
             else "`atk config show`で現在値を確認し、`atk config set <KEY> <VALUE>`で不正な値を直して再実行する"
         )
         if sub == "repos" and getattr(args, "publisher", None) is not None:

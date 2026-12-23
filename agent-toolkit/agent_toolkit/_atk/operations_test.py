@@ -238,3 +238,35 @@ def test_process_loop_excludes_powershell_warnings_and_decodes_journal_messages(
     }
     assert "None" not in causes
     assert not any("ScriptBlock_Compile_Detail" in cause or "Command_Health" in cause for cause in causes)
+
+
+def test_serve_error_with_details_is_one_candidate_before_and_after_severity_is_recorded(tmp_path, monkeypatch):
+    monkeypatch.setattr(operations, "_journal_available", lambda _: True)
+    messages = [
+        "2026-12-23 09:00:00,000 hypercorn.error ERROR 要求を処理できない",
+        "Traceback (most recent call last):",
+        "ValueError: 要求の失敗",
+        "失敗: 同期できない",
+    ]
+    results = []
+    for priority in ("6", "3"):
+        journal = "\n".join(
+            json.dumps(
+                {
+                    "__REALTIME_TIMESTAMP": "99000000000",
+                    "PRIORITY": priority,
+                    "MESSAGE": message,
+                    "SYSLOG_IDENTIFIER": "atk-serve",
+                    "_TRANSPORT": "stdout",
+                }
+            )
+            for message in messages
+        )
+        monkeypatch.setattr(
+            operations, "_run", lambda argv, journal=journal: journal if "_SYSTEMD_USER_UNIT" in argv[2] else ""
+        )
+        root = tmp_path / priority
+        root.mkdir()
+        results.append(operations.check(root, [], 100000)[1]["candidates"])
+    assert results[0] == results[1]
+    assert [row["count"] for row in results[0]] == [1]

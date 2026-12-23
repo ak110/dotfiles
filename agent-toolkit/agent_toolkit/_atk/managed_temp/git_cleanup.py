@@ -6,16 +6,6 @@ from collections.abc import Callable
 from agent_toolkit._git import command as git_command
 
 _IN_PROGRESS = ("rebase-apply", "rebase-merge", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_START")
-_REPOSITORY_ENV = {
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_DIR",
-    "GIT_INDEX_FILE",
-    "GIT_NAMESPACE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_PREFIX",
-    "GIT_WORK_TREE",
-}
 
 
 def registered_gitdir(git_file: pathlib.Path, area: pathlib.Path) -> pathlib.Path | None:
@@ -50,7 +40,6 @@ def remove(worktree: pathlib.Path, gitdir: pathlib.Path, still_unused: Callable[
             text=True,
             check=check,
             timeout=10,
-            env={name: value for name, value in os.environ.items() if name not in _REPOSITORY_ENV},
             recover_stale_lock=False,
         )
 

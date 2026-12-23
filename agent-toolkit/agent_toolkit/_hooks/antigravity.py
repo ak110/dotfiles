@@ -38,15 +38,6 @@ NATIVE_SUBAGENTS = "antigravity_subagent_ids"
 _BACKGROUND_TASK_ID_RE = re.compile(r"^Tool is running as a background task with task id:\s*(\S+)", re.MULTILINE)
 
 
-def _decoded(value: Any) -> Any:
-    if isinstance(value, str):
-        try:
-            return json.loads(value)
-        except ValueError:
-            pass
-    return value
-
-
 def _native_launch_result(value: object) -> object:
     original = value
     if isinstance(value, str) and "Created the following subagent:" in value:
@@ -116,7 +107,7 @@ def normalize_payload(payload: dict[str, Any], event: str) -> NormalizedAgyPaylo
     call = payload.get("toolCall")
     call = call if isinstance(call, dict) else {}
     name, args = _tool_input(str(call.get("name", "")), call.get("args"))
-    result = _decoded(call.get("result", payload.get("toolResult")))
+    result = agy_records.decoded(call.get("result", payload.get("toolResult")))
     if call.get("name") == "invoke_subagent":
         result = _native_launch_result(result)
     if call.get("name") in {"run_command", "schedule"}:
@@ -286,18 +277,18 @@ def _native_subagent_context(payload: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(call, dict) or call.get("name") != "invoke_subagent":
         return None
     raw = call.get("args")
-    raw = _decoded(raw)
+    raw = agy_records.decoded(raw)
     if not isinstance(raw, dict):
         return None
     key = "Prompt" if "Prompt" in raw else "prompt"
-    prompt = _decoded(raw.get(key))
+    prompt = agy_records.decoded(raw.get(key))
     if not isinstance(prompt, str):
         return None
     module = importlib.import_module("agent_toolkit._hooks.rules_context")
     content = module.compose_subagent_start()
     rewritten = f"{prompt}\n\n{content}"
 
-    value = json.dumps(rewritten, ensure_ascii=False) if _decoded(raw[key]) != raw[key] else rewritten
+    value = json.dumps(rewritten, ensure_ascii=False) if agy_records.decoded(raw[key]) != raw[key] else rewritten
     return {key: value}
 
 

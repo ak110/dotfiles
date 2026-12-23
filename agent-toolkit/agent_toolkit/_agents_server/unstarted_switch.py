@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import typing
 
-from agent_toolkit._agents_server import configured_model, engine_availability, manager_start_lifecycle, state
+from agent_toolkit._agents_server import admission, configured_model, engine_availability, manager_start_lifecycle, state
 from agent_toolkit._agents_server.state import SessionState
 
 if typing.TYPE_CHECKING:
@@ -32,7 +32,10 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
     excluded = {**session.unstarted_switch_excluded, candidate: engine_availability.usage_limit_reason(session)}
     try:
         # 最初の応答より前のやり直しのため、Claudeの週次枠の保護は起動の時に決めた区分で判定する。  pyfltr: allow-comment
-        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(session.claude_quota_new_work):
+        with (
+            manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(session.claude_quota_new_work),
+            admission.REPLY_AWAITED.set(False),
+        ):
             response = await manager._start_with_admission(
                 session.model_type,
                 request.prompt,

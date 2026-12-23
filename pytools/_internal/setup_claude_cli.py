@@ -18,13 +18,39 @@ _COMMAND_TIMEOUT = 300.0
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    """未導入か実行できない時だけ、公式のClaude Codeを導入する。導入済みの更新は`update`が行う。  pyfltr: allow-comment"""
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    if is_usable():
+        setup_cli_common.prepend_path(_launcher_path().parent)
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def _launcher_path() -> Path:
+    return Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
+
+
+def is_installed() -> bool:
+    return _launcher_path().is_file()
+
+
+def is_usable() -> bool:
+    return setup_cli_common.is_usable(_launcher_path(), tag="claude")
+
+
+def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
     """公式のClaude Codeを導入または更新し、確認後にnpmで導入したCLIを案内する。
 
     取得・導入・更新と確認の失敗は警告を出力してスキップと数える。
     """
-    if dotfiles_mode.is_minimal():
-        return post_apply_outcome.PostApplyOutcome()
-    launcher = Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
+    launcher = _launcher_path()
     if running := setup_cli_common.find_windows_cli_processes("claude", native=(launcher,)):
         logger.warning(
             log_format.format_status(

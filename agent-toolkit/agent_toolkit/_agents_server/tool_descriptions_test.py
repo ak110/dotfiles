@@ -101,7 +101,7 @@ async def test_draft_review_guidance_example_reaches_assigned_review_on_first_se
     assert description is not None
     assert "`atk run-script delegation-prompt -- --kind inputs <役割名>`" in description
     response_file = tmp_path / "response.md"
-    response_file.write_text("扱い: 修正済み\n検収結果: 修正版の2節に元の検収手順を当てて続行できた\n", encoding="utf-8")
+    response_file.write_text("指摘1は2節を直し、元の手順で続行できた\n", encoding="utf-8")
     draft = tmp_path / "draft.md"
     request = tmp_path / "request.md"
     for path in (draft, request):

@@ -16,6 +16,7 @@ from typing import Any
 import yaml
 
 from agent_toolkit._agents_server import (
+    admission,
     progress_evidence,
     progress_evidence_lifecycle,
     progress_findings,
@@ -53,7 +54,6 @@ class Report:
     sessions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     freshness: dict[str, Any] = dataclasses.field(default_factory=dict)
     unconfirmed: list[dict[str, Any]] = dataclasses.field(default_factory=list)
-    priority_publications: list[dict[str, str]] = dataclasses.field(default_factory=list)
 
     def issue(self, kind: str, target: str | None = None, **facts: Any) -> None:
         self.attention.append({"kind": kind, **({"target": target} if target else {}), **facts})
@@ -152,8 +152,6 @@ def _repository(
             )
         if missing:
             report.unknown("duration", "経過の起点または比較できる実績がない", key, wis=missing)
-    for wi in progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
-        report.issue("integrated_not_published", key, wi=wi)
     _waiting_long(
         report,
         scope,
@@ -251,8 +249,6 @@ def _sessions(
                 "lane": lane.label,
                 "session_id": session,
                 "pending_wis": sorted(lane.pending),
-                "processed_wis": sorted(lane.processed),
-                "integrated": lane.integrated,
                 "worktree": str(worktree) if worktree else None,
                 "head": head,
                 "commit_progress": head != lane.initial_head if head and lane.initial_head else None,
@@ -295,7 +291,7 @@ def _head(worktree: pathlib.Path) -> str | None:
         text=True,
         capture_output=True,
         timeout=2,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     )
     return versions.full_oid(result.stdout.strip()) if not result.returncode else None
@@ -309,7 +305,12 @@ def _resources(report: Report, now: float) -> None:
                 "cpu_saturated",
                 load_1m=round(load[0], 2),
                 cores=load[1],
-                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る（担当の起動数は負荷だけでは減らさない）",
+                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る"
+                + (
+                    f"（新しい担当の起動は、負荷が論理CPU数の{admission.LOAD_FACTOR}倍を下回るまで自動で待つ。動いている担当は止めない）"
+                    if admission.gates_load()
+                    else ""
+                ),
             )
     else:
         report.unknown("cpu", "OSの負荷を確認できない")
@@ -572,7 +573,6 @@ def collect(
     pull: bool,
     home: pathlib.Path,
     now: float,
-    selection_files: tuple[pathlib.Path, ...] = (),
 ) -> Report:
     report = Report()
     if (state_paths.state_dir() / "services" / "agents-server" / loop_cgroup.SCOPE_FAILURE).is_file():
@@ -627,9 +627,6 @@ def collect(
     report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
     if not assigned.complete:
         report.unknown("sessions", "現在のオーケストレーター・稼働・受領記録を照合できない")
-    report.priority_publications, unreadable = progress_findings.priority_publications(progress, assigned, selection_files)
-    for path in unreadable:
-        report.unknown("priority_publication", f"先行群の選定原本を確認する: {path}")
     processing_times = cache(progress_history.processing_times)
     owners = listing.OwnerView(checked_at)
     lane_rows, lanes_unknown = lane_presence.resources() if progress.repositories else ([], False)
@@ -672,7 +669,6 @@ _LABELS = {
     "observation_unassigned": "反映後の観測担当なし",
     "observation_deadline": "反映後の観測の確認期限",
     "time_overrun": "見込み超過",
-    "integrated_not_published": "統合済み・未公開",
     "review_unresolved": "実行レビュー未収束",
     "handoff_pending": "完了返却・引き継ぎ待ち",
     "lane_stalled": "レーン停滞",
@@ -688,13 +684,7 @@ _LABELS = {
 
 
 def format_text(report: Report) -> str:
-    lines = []
-    if report.priority_publications:
-        lines.append("先行公開:")
-        for row in report.priority_publications:
-            stage = progress_findings.PRIORITY_PUBLICATION_STAGES[row["stage"]]
-            lines.append(f"- {row['target']} ({row['branch']}) {row['lane']} {row['wi']}: {stage}。{row['next_action']}")
-    lines.append(f"要対応: {len(report.attention)}件")
+    lines = [f"要対応: {len(report.attention)}件"]
     for item in report.attention:
         detail = " ".join(str(item[key]) for key in ("target", "wi", "session_id", "service", "description") if key in item)
         if item["kind"] == "time_overrun":
@@ -771,14 +761,6 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはremote URL。既定は全登録対象")
     parser.add_argument("--pull", action="store_true", help="候補の取得前にprivate-notesを同期する")
     parser.add_argument("--json", action="store_true", help="エージェント環境でなくてもJSONで出力する")
-    parser.add_argument(
-        "--selection-file",
-        action="append",
-        type=pathlib.Path,
-        default=[],
-        metavar="PATH",
-        help="先行公開を確認する選定原本のパス。複数の対象では繰り返し指定できる。",
-    )
 
 
 def run(args: argparse.Namespace, *, home: pathlib.Path, now: float) -> int:
@@ -791,7 +773,6 @@ def run(args: argparse.Namespace, *, home: pathlib.Path, now: float) -> int:
         pull=args.pull,
         home=home,
         now=now,
-        selection_files=tuple(args.selection_file),
     )
     print(
         json.dumps(dataclasses.asdict(report), ensure_ascii=False, separators=(",", ":"))

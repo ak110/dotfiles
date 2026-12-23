@@ -1,5 +1,5 @@
 ---
-verified-digest: 2baf7edeffcee874207146df36ef582b32dfab75512977c3ed900ed588b53465
+verified-digest: 13d316c193c5c19a057750eec2c73bb5ab6e3ed9e41c095a7429c0ee5fe0b8a4
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -11,7 +11,9 @@ description: >
 verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/audit_requests.py
   - agent-toolkit/agent_toolkit/_atk/loop/drain.py
+  - agent-toolkit/agent_toolkit/_atk/loop/glatasks_request.py
   - agent-toolkit/agent_toolkit/_atk/loop/merge_wait.py
+  - agent-toolkit/agent_toolkit/_atk/loop/neglect.py
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
@@ -39,12 +41,13 @@ verifies:
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちの性質15〜17の判定・変異・範囲は試験ファイルにある。
-検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
 dotfilesの作業ツリーのルートで実行する。
-モデルに選択肢か状態を足した時は、全範囲の前に`short`を実行し、従量課金なし・ありのどちらか一方でも点検の回数が本書「範囲と結果」の同じ設定の回数の1.5倍を超えていたら、調べる組を減らせるかを比べてから全範囲を実行する。
+モデルに選択肢か状態を足した時は、先に`short`を実行して所要と点検の回数を見て、全範囲が終わる見込みを確かめる。
+増え方が大きければ、調べる組を減らせるかを比べてから全範囲を実行する。
 
 ```bash
 AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
@@ -97,15 +100,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
-    未割当のマージ用AWIが30分を超えたら、定期の仕事と同じコマンドを前倒しして、現在も未割当の場合に急ぐ伝言として届ける。
-    進行中のturnには滞留の知らせだけを送信キューへ渡し、定期の配達時刻や公開の締切を進めない。
-    定期の伝言と同じ送信にまとめる場合も、滞留の知らせを含む送信は配送IDを保存する。
-    再起動後は最初に受理を照会する。
-    成否が不明な場合は同じ配送IDの予約に従って再提出し、受理の前後の中断を合成試験で区別する。
-    観測の途絶、再起動、前倒しの再試行と重複抑止は `merge_wait_test.py` と `supervisor_commands_test.py` の合成時刻で確かめる。
-    キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
-    配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
     仕事ごとの渡す条件は`periodic_*_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
+  - 未割当のマージ用AWIの滞留の知らせは、進行中のturnへ送信キューで渡し、定期の配達時刻や公開の締切を進めない。
+    滞留の知らせを含む送信は配送IDを保存し、再起動後は最初に受理を照会し、成否が不明なら同じ配送IDの予約に従って再提出する。
+    前倒しの条件、観測の途絶、再起動、再試行と重複の抑止は`merge_wait_test.py`と`supervisor_commands_test.py`で確かめる。
+  - キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
+    配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`World`に持たせる。
   - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
     状態照会はローカル記録を読み、受付世代がないときの点検も同じ試験ファイルで確かめる。
@@ -126,7 +126,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 ## 性質と害
 
-性質は`docs/development/design-process-loop.md`と、2026年12月9日・10日・11日の障害から導いた。
+性質は`docs/development/design-process-loop.md`と、過去の障害から導いた。
 
 | 性質 | 破れたときの害 |
 | --- | --- |
@@ -156,26 +156,18 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 網羅モデルで照会から判明するのは受理だけで、未配送の確定はモデル外である。
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
-## 範囲と結果
+## 範囲
 
-全範囲で違反はない。
-点検の回数は、従量課金なし・ありの順に次のとおりである。
-
-| 範囲 | 点検の回数の上限 | 出来事と失敗の数の上限 | 実行した点検 |
+| 範囲 | 点検の回数の上限 | 出来事と失敗の数の上限 | 終了待ちでの上限（点検・出来事と失敗） |
 | --- | ---: | ---: | --- |
-| `short` | 2 | 2 | 7312回・7182回 |
-| `wide` | 3 | 3 | 705347回・691842回 |
-| `deep` | 4 | 2 | 925768回・917758回 |
+| `short` | 2 | 2 | 2・1 |
+| `wide` | 3 | 3 | 調べない |
+| `failures` | 調べない | 調べない | 2・2 |
+| `deep` | 4 | 2 | 3・2 |
 
-終了待ち（`test_draining_place_stops_exactly_when_the_work_is_done`）の点検の回数は、同じ順に次のとおりである。
+終了待ちは`test_draining_place_stops_exactly_when_the_work_is_done`が調べる。
 
-| 範囲 | 点検の回数の上限 | 出来事と失敗の数の上限 | 実行した点検 |
-| --- | ---: | ---: | --- |
-| `short` | 2 | 1 | 5825回・5825回 |
-| `failures` | 2 | 2 | 40599回・39414回 |
-| `deep` | 3 | 2 | 67891回・66977回 |
-
-点検5回・出来事と失敗2個は8分で終わらないため範囲に入れない。
+点検5回・出来事と失敗2個は時間がかかりすぎるため、範囲に入れない。
 従量課金だけの起動へ移った後に従量課金を外す切替は、点検5回・出来事4個が要るためどの範囲も届かず、`supervisor_payg_test.py`が確かめる。
 利用上限に起因する停止が3回続く手順も範囲に入らず、休止の原因の判定は`supervisor_limits_test.py`が確かめる。
 
@@ -186,7 +178,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 `test_wake_deadline`は、送信前の失敗と未確定、899秒と900秒、従量課金の可否、途中の再点検の有無を組み合わせる。
 
-モデルは次を起こさないか固定するため、括弧内の試験が直接確かめる。
+次はモデルが起こさないか固定するか、モデルの外にあるため、括弧内の試験が直接確かめる。
 
 - 枠の見込み（`quota_pressed`）は偽に固定し、使用量の目安を超える会話は起こさない（`supervisor_delivery_test.py`、`process_loop_status_test.py`、`context_policy_test.py`）。
 - 実装候補の枯渇は起こさない（`supervisor_audit_test.py`、`supervisor_notices_test.py`）。
@@ -198,9 +190,6 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - 結果の保留（`result_held`）は起こさない。
   交代を求めた会話が保留を続けた時の起こしの再開と、停止を求められた時に止めることを含む（`supervisor_handoff_continuity_test.py`、`supervisor_delivery_test.py`）。
 - 代用は常に公開担当の場所を返す（`periodic_scope_test.py`、`supervisor_delivery_test.py`）。
-
-次もこの検査の外で、括弧内の試験が確かめる。
-
 - 定期の起こしの期限と再通知の間隔（`supervisor_delivery_test.py`、`supervisor_audit_test.py`）。
 - 知らせの種類ごとの扱いと交代の知らせ（`supervisor_batching_test.py`、`supervisor_test.py`、`supervisor_delivery_test.py`）。
 - 起こしの試行の照合と台帳の保存失敗（`supervisor_delivery_test.py`、`process_loop_scope_test.py`）。
@@ -208,13 +197,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - 作業契約の段取りと`judgment.json`の失敗時の案内（`supervisor_messages_test.py`）。
 - 出力の伏せ字と失敗の抜粋（`failure_redaction_test.py`、`runner_test.py`）。
 - UWIの実際の保存・応答喪失と復旧時の終了（`failure_questions_test.py`）。
+- その場で始めたGLATasksの取り込みの依頼（`glatasks_request.py`）と、定期の回・未配送の結果・終了待ち・途中の異常終了の重なり（`supervisor_commands_test.py`、`glatasks_cli_test.py`）。
 - 終了待ちで残る仕事の集め方（`drain_remains.py`）、CLI、レーンと着手の拒否、伝言の受け取り、起動し直し（`drain_test.py`、`supervisor_drain_test.py`）。
 - 待機記録の作り直し、受理を確かめている伝言の取り消しと置き換え、状態を読めない時の扱い（`supervisor_recovery_test.py`、`supervisor_journal_sweep_test.py`、`supervisor_messages_test.py`）。
-- 効率の点検のWI名の保存とキュー再判定への掲載（`snapshot_shortfall_test.py`）。
+- 効率の点検のWI名の保存とキュー再判定への掲載（`snapshot_queue_test.py`）。
 
 ## 検査が働く証拠
-
-変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 変異は、変数`AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
@@ -238,18 +226,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 候補の復帰を無視する変異は、呼出元の除外だけで待つ状態から始める2点検の試験で検出する。
 `uv run --frozen python scripts/run_interleaving_mutants.py stage-candidate-return-ignored`でこの変異だけを実行できる。
 
-## 欠陥と検証の誤りの区別
-
-反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-起こらない手順がある時に疑う検査の枠組みは、`World`と`events`である。
-作成時には、性質8が解除を待つ上限にも当たって失敗し、仕様に合わせて性質の側を直した。
-
 ## 追従
 
 - `periodic_notices.py`の題名・操作説明だけの変更は、`supervisor_delivery_test.py`と`supervisor_test.py`で配送と案内を確かめる。
   差分と試験から、仕事のキー・順序、期日、組み立て、配送の動作が変わらないと示せる場合だけ、網羅検査と記録の更新は不要とする。
   期日計算、状態遷移、網羅検査を移すときは移動先も`verifies`に含める。
-
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 起こらない手順がある時に疑う検査の枠組みは、`World`と`events`である。
 - 新しい外部の操作か待ちを足したときは、`World`の結果の選択肢か`events`へ加える。
   点検の間隔を空ける値を`State`の外に持たせたときは、枝の間で混ざらないよう`Explorer.step`で初期値へ戻す。

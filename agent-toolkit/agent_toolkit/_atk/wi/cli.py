@@ -15,6 +15,7 @@ lazy from agent_toolkit._atk import git_sync as _atk_git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.loop import cli as _loop_cli
+lazy from agent_toolkit._atk.loop import glatasks_cli as _loop_glatasks_cli
 lazy from agent_toolkit._atk.loop import tell_cli as _tell_cli
 lazy from agent_toolkit._atk.wi import add_cli
 lazy from agent_toolkit._atk.wi import add_validation as _add_validation
@@ -43,7 +44,11 @@ lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_c
 lazy from agent_toolkit._common import private_notes as _private_notes
 
 
-def build_parser(mq: argparse.ArgumentParser) -> None:
+def build_parser(mq: argparse.ArgumentParser, subcommand: str | None = None) -> None:
+    """`subcommand`を渡すと、`process-loop`と`glatasks`の引数は、それを使う時だけ登録する。  pyfltr: allow-comment
+
+    この2つの登録は、集計・従量課金・HTTPのモジュールを読み込み、他のサブコマンドの起動の大半を占めるためである。
+    """
     sub = _atk_help.add_subcommands(
         mq,
         dest="wi_subcommand",
@@ -56,9 +61,9 @@ def build_parser(mq: argparse.ArgumentParser) -> None:
         _add_mq_transition_parsers,
         _add_mq_edit_parsers,
         _add_mq_search_and_answer_parsers,
-        _add_mq_process_loop_parser,
     ):
         register(sub)
+    _add_mq_process_loop_parser(sub, subcommand)
     for name in ("attach", "attachments", "detach"):
         parser = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk wi {name}"])
         parser.add_argument("filename", help="保存済みWIのファイル名")
@@ -70,9 +75,10 @@ def build_parser(mq: argparse.ArgumentParser) -> None:
     merge.add_argument("filename", metavar="FILENAME", help="確認するマージ用WIのファイル名")
     merge.add_argument("--head", required=True, metavar="OID", help="取込み候補の取得済み完全OID")
     glatasks_parser = _atk_help.add_command(sub, "glatasks", **_atk_help.HELP["atk wi glatasks"])
-    from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415
+    if subcommand in {None, "glatasks"}:
+        from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415
 
-    _glatasks_cli.build_parser(glatasks_parser)
+        _glatasks_cli.build_parser(glatasks_parser)
 
 
 _BULK_TRANSITION_SUBCOMMANDS = (
@@ -139,7 +145,7 @@ def transition_argument_problem(subcommand: str, arguments: list[str]) -> str | 
 
 def transition_arguments(subcommand: str, arguments: list[str]) -> tuple[argparse.Namespace | None, str | None]:
     parser = argparse.ArgumentParser(prog="atk wi", add_help=False)
-    build_parser(parser)
+    build_parser(parser, subcommand)
     errors = io.StringIO()
     try:
         with contextlib.redirect_stderr(errors):
@@ -439,11 +445,17 @@ def dispatch(
             "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),
             "stop": lambda: _loop_cli.cmd_stop(args),
+            "glatasks": lambda: _loop_glatasks_cli.cmd_glatasks(),
         }
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()
         except (OSError, ValueError) as error:
-            _outcome.report_failure(str(error), next_action="process-loop statusで状態を確認し、原因を解消して再実行する")
+            _outcome.report_failure(
+                str(error),
+                next_action=(
+                    "理由に示された指定か状態を直して再実行する。稼働の状態が原因なら`atk wi process-loop status`で確かめる"
+                ),
+            )
             return 1
     if sub == "glatasks":
         from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415

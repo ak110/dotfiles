@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import pathlib
 import re
 import subprocess
@@ -141,7 +140,7 @@ def _same_content(work_dir: pathlib.Path, old_oid: str, new_oid: str, excluded: 
         *_without(excluded),
     )
     with tempfile.TemporaryDirectory() as directory:
-        environment = {**os.environ, "GIT_INDEX_FILE": str(pathlib.Path(directory) / "index")}
+        environment = git_command.repository_environment(GIT_INDEX_FILE=str(pathlib.Path(directory) / "index"))
         read_tree = git_command.run(
             ["--no-pager", "-C", str(work_dir), "read-tree", f"{new_oid}^"],
             capture_output=True,
@@ -246,7 +245,7 @@ def _retention_at(work_dir: pathlib.Path, oid: str, base: str) -> str:
         oid,
     )
     with tempfile.TemporaryDirectory(prefix="history-compare-index-") as directory:
-        environment = {**os.environ, "GIT_INDEX_FILE": str(pathlib.Path(directory) / "index")}
+        environment = git_command.repository_environment(GIT_INDEX_FILE=str(pathlib.Path(directory) / "index"))
 
         def apply(*args: str) -> int:
             result = git_command.run(

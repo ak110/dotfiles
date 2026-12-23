@@ -11,7 +11,7 @@ description: >
 ## 目的
 
 独立コンテキストでの検収・並列化・モデル使い分けの利点が引き継ぎ費用を上回る場面で作業を分担し、委譲元が認可・調整・終了回収・検収の責任を保って成果の品質と速度を高める（原則6・7）。
-待機は`agent-toolkit:delegate/references/wait.md`、継続と交代は`agent-toolkit:delegate/references/continuation.md`を参照する。
+待機・継続・交代・復旧は`agent-toolkit:delegate/references/wait.md`を参照する。
 委譲先の共通契約は`agent-toolkit:delegate/references/subagent.md`を参照する。
 
 ## 主な手順
@@ -24,7 +24,7 @@ description: >
 
 成果を個別に検証でき、書き込み先が競合しない単位で分ける。
 追加調査や修正は既に文脈を持つ担当の継続を優先する。
-既存不良の原因調査だけを切り出す役割`defect-investigation`の契約は`agent-toolkit:delegate/references/investigation-delegation.md`を参照する。
+既存不良の原因調査だけを切り出す役割`defect-investigation`の契約は`agent-toolkit:delegate/roles/defect-investigation.parent.md`を参照する。
 
 #### コンテキスト消費が大きい調査の切り出し
 
@@ -34,6 +34,7 @@ description: >
 
 標準では`agents_server`の`start`（役割ありは`task`、単発は`explore`・`shell`・`write`、自由本文は`delegate`）と終了待機の`atk agents wait`を使う。
 ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`）への代替は、`agents_server`非対応・全候補上限での`start`失敗・専用agent定義・ユーザー明示・fork条件充足時に限定する。
+組み込みの委譲で役割文書を渡す時は、共通の返却契約が届かないため、`agent-toolkit:delegate/references/subagent.md`も読むよう依頼文に書く。
 Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/null`等で標準入力を閉じる。
 
 ### 会話を引き継ぐ委譲
@@ -58,7 +59,13 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 
 #### `<役割名>.parent.md`を持つ委譲の起動
 
-起動準備では`<役割名>.parent.md`（または`atk run-script delegation-prompt -- --kind inputs <役割名>`）で入力を確認し、コンテキスト節約のため相手の`<役割名>.subagent.md`は先読みしない。
+起動の準備では、`<役割名>.parent.md`か契約を載せた手順書（または`atk run-script delegation-prompt -- --kind inputs <役割名>`）で入力を確かめる。
+コンテキストを節約するため、相手の`<役割名>.subagent.md`は先に読まず、形式の確認は`start`に任せる。
+`agents_server.start`に、役割名を書いた`subagent_md_path`と、契約の一覧にある役割固有の入力をまとめた`extra_params`を渡す。
+`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
+全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合だけ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す。
+
+定型の継続指示がない役割への再依頼は、変えた点だけを`prompt`で送り、初回の入力を再掲しない。
 
 #### 軽量の起動
 
@@ -66,34 +73,24 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 
 #### 日本語の起草と書き直し
 
-依頼元が内容を決め、`write`の担当が読者に伝わる日本語にする。
-次の日本語文面は原則として`write`に起草や改稿を任せる。
+次の日本語の文面は、依頼元が内容を決め、原則として`write`の担当に起草や改稿を任せる。
 誤字や数語の訂正、表やコード例だけの変更は依頼元が仕上げる。
 
 - 規範などのエージェント向け文書、設計記録などの開発文書、AWI・UWIの本文。
 - PR・MR・イシュー・Releaseを作成・編集するときの日本語本文（タイトルを除く）。
 - READMEや利用ガイドなどエンドユーザー向け文書の節の追加・節単位以上の改稿。
 
-コメント・レビューへの返信・チャット・メール・ユーザーが提出する申請や申告、コミットメッセージ・会話での報告は対象にしない。
-対象外で`write`を使うのは、役割・省略時・後任も含め、今回の作業でユーザーが`write_models`のモデルの利用を指定したときだけとする。
-工程`write`には候補列や上書きの区分を渡さず、候補外への代替も使わない。
+コメント・レビューへの返信・チャット・メール・ユーザーが提出する申請や申告、コミットメッセージ・会話での報告は対象外とし、今回の作業でユーザーが`write_models`のモデルの利用を指定したときだけ使う。
 
-1. 想定読者、求める判断や行動、要点とその根拠、変えない原文、書かないことをメモにまとめる。
-   `model_type`を省いた`start(mode=write)`へ、`cwd`（作業ツリー外の既存の一時ディレクトリ）、メモ、あれば下書き、`cwd`内の出力ファイル1つ、文章規範の絶対パスを渡す。
-   文章規範は`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`とする。
-   なければ`agent-basics:writing-standards/SKILL.md`と`agent-basics:writing-standards/references/tone-examples.md`とする。
-   規範を先に読み、事実を足さず、主張・数値・識別子・コマンド・条件・確度・逐語引用・リンク・コードを保ち、出力先だけに書くよう頼む。
-2. 依頼元が`agent-basics:review-standards/SKILL.md`「レビュー限定基準」に従い、返った文面を意図・根拠・原文と照合する。
-   意味の違いや抜けを直し、根拠のない追加を除いてから次へ進む。
-3. 対象に応じて文章チェックとレビュー（外部への文面は`agent-toolkit:review-external-writes`など）を経て保存する。
-   投稿の認可は別に確かめる。
-4. 設定内の執筆候補がすべて使えないときや返却を直しきれないときは、別のモデルを起動せず依頼元が仕上げ、手順2の照合から続ける。
-   自分で仕上げた理由を報告に残す。
+候補や上書きの指定を付けない`start(mode=write)`へ、読者と求める行動、要点と根拠、変えない原文、書かないこと、文章規範の絶対パス、出力ファイル1つ（`cwd`は作業ツリー外の一時ディレクトリ）を渡す。
+文章規範は`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`があればそれ、なければ`agent-basics:writing-standards/SKILL.md`とする。
+返った文は、依頼元が意図・根拠・原文と照合し、意味の違い、抜け、根拠のない追加を直してから、文章チェックとレビューを経て保存する。
+執筆の候補がすべて使えないときや返却を直しきれないときは、別のモデルを起動せず依頼元が仕上げ、その理由を報告に残す。
 
 ### 終了と報告内容の確認
 
 `atk agents wait`等の正式待機結果と`agent_message_path`全文から要求全件の充足・除外対象の保持・読み取り専用担当の無変更（`git status --porcelain=v1`）を実物で検収する。
-担当内で完遂できる途中終了は同じ担当へ継続させ、`context_handoff`は前任終了を確認して後任へ引き継ぐ（「継続と新規起動」は`agent-toolkit:delegate/references/continuation.md`参照）。
+担当内で完遂できる途中終了は同じ担当へ継続させ、`context_handoff`は前任終了を確認して後任へ引き継ぐ（`agent-toolkit:delegate/references/wait.md`「継続と新規起動」）。
 
 #### 受領後の扱い
 
@@ -114,14 +111,6 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
   正しい入力で対処を変えても同じ失敗が続き、別の視点で案を探す利点が読み直しや重複の費用を上回るときは、調査だけを分ける。
   調査担当には事実と問いを渡し、委譲元の仮説へ誘導しない。
 
-非同期の`start_submit`で`pending`は処理中だが、`unknown`は照会を繰り返しても成否が確定するとは限らない。
-起動を依頼したセッションで、同じ要求IDを`start_status`に渡す。
-`started`は起動の成立だけを示し、担当の今の状態は含まないため、返った`session_id`を`show`で確かめる。
-過去の受付を調べるときは、状態ディレクトリの`services/agents-server/start-requests/<要求ID>`と`agents-server.log`を照合する。
-全候補・全試行で初期化待ちを取り消し、所有タスクを回収したかを確かめる。
-一覧にないことや時間切れだけでは未作成とせず、`unknown`のままなら別IDで起動しない。
-委譲先は要求IDと診断を委譲元へ返し、最上位では当該の起動を保留して他の作業を続ける。
-
 ### 作業ツリーの保護
 
 同一worktreeで並列稼働する担当どうしは編集ファイルと生成物が重ならない範囲に限定し、commit・履歴操作・依存更新・全体整形は全担当の終了後に直列で行う。
@@ -129,30 +118,28 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 
 ### 工程別モデル設定
 
-作業の性質に応じ`agent-toolkit:delegate/references/model-settings.md`の`model_type`（`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`）を選ぶ。
+作業の性質に応じて`model_type`を選ぶ。
+
+| `model_type` | 対応する工程 |
+| --- | --- |
+| `execute` | WI選定、計画、実装・修正、原因分析、結論の統合 |
+| `chores` | 定型の追随作業、中規模の読取・要約・走査 |
+| `chores_fast` | 定型走査、軽微な作業、コマンド実行 |
+| `review` | 実行レビュー、UI/UXレビュー、WI原稿レビュー、読者別探索 |
+| `review_fast` | 小規模・定型レビュー |
+| `orchestrate` | オーケストレーターと`atk run-skill` |
+| `write` | 「日本語の起草と書き直し」の対象 |
+
 モデル別の特徴は`agent-toolkit:delegate/references/model-reputation.md`を参照する。
 役割`task`では役割宣言の工程が使われるため通常`model_type`を省き、設定候補外への切り替えはユーザー明示指定または全候補週間上限（`fallback_failure`）に限定する（`Agent`代替時は`atk config usage --json`の先頭`claude:`候補を使う）。
 
 #### 利用枠の配分
 
-`agents_server`が定期起動する`allocation-review`および`allocation-reset-check`が許可枠内で候補順と並行数を調整する。
-この2役の起動と返却を確認するときだけ`agent-toolkit:delegate/references/allocation.md`を読む。
-Claudeの従量課金の週予算がある場所では、サブスクリプションの週次枠を残さず先に使い切り、ペースの配分は従量課金の週予算に対して行う。
-ない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数で委譲し、それ以外の工程ではClaudeの候補を後ろへ並べる。
-ただし`chores`と`chores_fast`のSonnetとHaikuは後ろへ回さず、`chores`の先頭にSonnetを置く。
+候補の順と並行数は、`agents_server`が定期に起動する`allocation-review`が、許可された枠の中で決める（基準は`agent-toolkit:delegate/roles/allocation-review.subagent.md`「配分の基準」）。
+Claudeの従量課金の週予算がない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数で委譲する。
 
-着手済み作業の仕上げは`claude_quota_override`で完遂させる。
+着手済みの作業の仕上げは`claude_quota_override`で完遂させる。
 ペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除し、終了後に`clear`で戻す。
-
-agyはモデル系統別に判断し、Gemini Modelsの枠は日本語の執筆に残す。
-ほかの用途では別の系統を先に並べる。
-Gemini Heliumは、その工程の既定にあり、利用可能で執筆分を残しても余裕があるときだけ、ほかの用途にも少量使ってよい。
-工程別の`candidates`は、その工程の既定のモデル系列から選び、適用順に並べる。
-保存済みの初回候補と区別し、配布版の`agent_toolkit/_atk/config_settings.py`の`MODEL_DEFAULTS`で各工程の既定を、同じディレクトリの`config_resolution.py`の`model_family`で系列の比べ方を確かめる。
-agyはモデル名が一致するものから選ぶ。
-CLIの一覧にあるだけでは配分できない。
-一時的に枠を使い切った候補は、回復後に使えるよう末尾へ回す（特典で起動できるGemini系のagyの候補を除く）。
-期間配分で省いた既定の系列も、許可内で使えるものは起動時に末尾へ補われる。
 
 #### ユーザー指定による上書き
 

@@ -13,6 +13,8 @@ import pathlib
 import re
 import subprocess
 
+from agent_toolkit._common import json_file
+
 from pytools._internal import (
     common,
     desktop_commander_runtime,
@@ -108,11 +110,7 @@ def _migration_notice(current: dict[str, dict[str, object]]) -> str | None:
     if not legacy and not imported:
         return None
     missing = [name for name in _MIGRATION_SECRETS if not _has_content(directory / name)]
-    try:
-        store = json.loads((directory / "store.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        store = None
-    if not isinstance(store, dict):
+    if json_file.read_object(directory / "store.json") is None:
         missing.append("store.json")
     if not missing:
         return None

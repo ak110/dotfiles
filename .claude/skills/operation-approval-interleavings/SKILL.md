@@ -20,7 +20,7 @@ verifies:
 `agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py`は、操作承認の有界の網羅検査である。
 実際の`operation_permissions`と`operation_approvals`のコードで、同じセッションの2つの実行要求と1回の取消の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
-検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
@@ -29,11 +29,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 ```
 
 - 変数がないときは、取消を含まない10シナリオ（各10通り以下）だけを通常の試験（`make test`、CI）で実行し、取消を含む10シナリオは`skip`になる。
-  全20シナリオは約1,430通りで約20〜26秒（2026年11月24日、Linux、1つのプロセス）かかり、通常の試験のCPU警告ライン（1試験0.5秒）を超えるためである。
-  取消を含まない10シナリオは、通常の試験の設定で合計約2.5秒である。
-- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
-  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
-  ハングは手順ごとの上限（`step_timeout`、30秒）で検出する。
+  全シナリオは通常の試験のCPU警告ラインを超えるためである。
 - 出力はシナリオごとに、順序の数、所要、許可した件数と保存後の承認の状態（`state/remaining`）の分布、違反した性質、性質ごとの最初の反例（主体ごとの手順の列）である。
 
 ## 対応と前提
@@ -54,7 +50,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 ## 性質と害
 
 性質は`operation_permissions.py`の`pretooluse`・`_consume_uwi`・`revoke_permission`と、`operation_approvals.py`の`matches`・`consume`の契約から導いた。
-文面は、実装を担当していない実行レビュー担当が契約と照らして確定した。
 対象は直接回答と構造化UWIの承認で、通常のツール権限規則と旧形式のUWIは含めない。
 
 | 性質 | 破れたときの害 |
@@ -73,28 +68,16 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 性質2は取消の完了後に始まった要求と取消後の新しい要求の許可で、性質3は取消も保存の失敗もないときの許可の件数で判定する。
 性質4は、保存に失敗した要求の許可に加え、許可した要求ごとに、セッション状態の実行記録（`operation_permission_results`）があること、UWIの経路では消費のcommitが成功したことで判定する。
 
-## シナリオと結果
+## 範囲と保存失敗の扱い
 
-全シナリオで違反はない。
-
-| 承認 | 取消なし | 取消あり |
-| --- | --- | --- |
-| `direct-once` | 4通り。失敗の注入で3通り | 62通り。失敗の注入で61通り |
-| `direct-count2` | 4通り。失敗の注入で3通り | 80通り。失敗の注入で61通り |
-| `uwi-once` | 6通り。`session-write`で5通り、`uwi-commit`で4通り | 121通り。`session-write`で119通り、`uwi-commit`で41通り |
-| `uwi-count2` | 10通り。`session-write`で9通り、`uwi-commit`で4通り | 401通り。`session-write`で351通り、`uwi-commit`で81通り |
+承認4種（`direct-once`・`direct-count2`・`uwi-once`・`uwi-count2`）と、取消の有無、保存の失敗の注入（`session-write`、UWIでは`uwi-commit`も）を組み合わせる。
 
 - 保存の失敗を注入したシナリオでは、失敗した要求の分の承認が消費済みのまま残ることがある（例: `uwi-once-session-write`は5通りすべてで許可0件・`consumed`）。
   保存できないときに許可しない方向の振る舞いで、性質4の契約どおりである。
-- この検査の作成時に、`count:2`で並行する2件目の要求を拒否する反例（性質3）が見つかった。
-  直接回答とUWIのどちらの経路も、保存排他の中で読取時点の記録との完全一致を求めており、先の要求が残り回数を減らしただけで照合をやめていた。
-  `fix(operation-permissions): 並行する要求が回数付きの承認の残りを拒否しないようにする`で、同一性の照合を質問・回答・要求に限り、状態と残り回数を`consume`で判定する形に直した。
 
 `session_state.py`の状態ファイルの掃除が使う終了の判定はモデルの外で、`session_registry_phase_test.py`の「掃除: 状態ファイル」の行が全区分を直接確かめる。
 
 ## 検査が働く証拠
-
-変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 変異は、変数`AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
@@ -106,14 +89,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 - `revoke_permission`の直接回答の承認を`revoked`にする処理と、`pretooluse`の保留中の拒否の`revoked`の確認の片方だけを外す変異は、もう一方が取消を止める。
 - `matches`と`consume`の残り回数の照合を外す変異は、残り1回の消費で状態が`consumed`になり状態の照合が止めるため、違反にならない（等価な変異）。
 
-## 欠陥と検証の誤りの区別
-
-反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-反例の各行は、主体と、その主体が実行した手順の名前である。
-起こらない手順がある時に疑う検査の枠組みは、`_instrument`の差し替え、`_FakeStorage`、前提である。
-
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 反例の各行は、主体と、その主体が実行した手順の名前である。
+  起こらない手順がある時に疑う検査の枠組みは、`_instrument`の差し替え、`_FakeStorage`、前提である。
 - 永続状態への新しい読取・書込の経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
