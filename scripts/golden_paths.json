@@ -29,8 +29,8 @@
       "formal_verification": []
     },
     "process-loop-orchestration": {
-      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切・1時間ごとの監査役の伝言をオーケストレーターのturnの区切りで1回だけ届け、オーケストレーターのhandoffで後任へ引き継ぎ、execをスーパーバイザーの会話IDで実行する",
-      "entry": "atk wi process-loop tell / handoff / exec、agents_serverの待機記録",
+      "summary": "ユーザーの伝言（tell）・担当のturn終了・リリース便の締切・1時間ごとの監査役の伝言をオーケストレーターのturnの区切りで1回だけ届け、オーケストレーターのhandoffで後任へ引き継ぐ",
+      "entry": "atk wi process-loop tell / handoff、agents_serverの待機記録",
       "state": "private-notesのprocess-loop/messages/・marks/（tellの共有の受付と配達の印）、process-loop/supervisor/のstate.json（pending・読み位置・messages_done・オーケストレーターの世代・監査役）、handoff.json、handoffs/、audit/",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
