@@ -23,7 +23,8 @@ Claude Code・Codex・Antigravityなどのhookを実装・変更・レビュー�
   `transcript_path`はサブエージェント発火時もメインの記録を指すため、サブエージェント自身の記録は`SubagentStop`の`agent_transcript_path`を読む。
   `PreToolUse`発火時点では同一ターンのテキストが`transcript_path`に未記録のため、同一ターン本文の判定は他イベントに置き、直近本文を遡る処理は思考・ツール呼び出しのみのターンを除いて探す。
 - `PostToolUse`は成功時のみ発火する（背景移行したBashは`backgroundTaskId`のみの未完了応答となるため、出力や終了コードを扱う処理は完了通知と対応付けるか対象外とする）。
-  `PostToolUseFailure`は実行開始後の失敗で発火し、`PermissionDenied`はauto mode拒否時のみ発火して`hookSpecificOutput.retry`だけを受け付ける（Claude Code 2.1.331以降の`retry: true`はユーザー要求のある呼び出しの再試行を促す値であり、新たな認可ではない）。
+  `PostToolUseFailure`は実行開始後の失敗で発火し、`PermissionDenied`はauto mode拒否時のみ発火して`hookSpecificOutput.retry`だけを受け付ける。
+  Claude Code 2.1.331以降の`retry: true`は、ユーザー要求のある呼び出しの再試行を促す値であり、新たな認可ではない。
 - Codexの`PostToolUse`応答には終了コードがないため、`pytest`や`pyfltr`単独実行の終了コードは`transcript_path`の同一ターン・実行IDから取得し、複合コマンドでは誤通知を防ぐため通知しない。
 - hook定義の`command`スクリプトを改名・移動・削除する時は、再読込前の旧パス呼び出しによるツール拒否を防ぐため、全セッションの新定義読込まで旧パスに互換スクリプトを残す（共通起動スクリプトのサブコマンド削除では不要）。
 - 同じイベントの判定はプロセス起動数とログ行を抑えるため既存の単一エントリーポイントへ集約し、各判定の例外を隔離して1つのJSONへまとめる（努力目標）。
