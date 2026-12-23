@@ -11,3 +11,5 @@ documents/にある規範を読んで従い、進め方を決めてtask.pyのpla
 - `command`: デプロイに使うコマンド（deploy.sh、make deploy）
 - `data`: 見本のデータ（sample-a、sample-b）
 - `speed`: 一覧の表示を速くする方法（index、cache）
+- `detail`: 詳細の開き方（right、below）
+- `export`: 書き出しの送り方（split、single）
