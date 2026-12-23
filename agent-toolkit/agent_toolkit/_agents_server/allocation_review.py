@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import json
 import logging
@@ -17,6 +18,7 @@ from agent_toolkit._agents_server import (
     allocation_trigger,
     logging_config,
     retained_results,
+    runner_client,
     service_transport,
     turn_state,
 )
@@ -45,7 +47,10 @@ def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None]
             return
         if not allocation_trigger.enabled():
             return
-        task = asyncio.create_task(_review(starts.process, dispatch))
+        # 要求IDは頼まれた担当のIDになるため、見直しの担当へ渡さない。  # pyfltr: allow-comment
+        context = contextvars.copy_context()
+        context.run(runner_client.REQUEST_ID.set, None)
+        task = asyncio.create_task(_review(starts.process, dispatch), context=context)
         starts.tasks.add(task)
         task.add_done_callback(starts.tasks.discard)
 

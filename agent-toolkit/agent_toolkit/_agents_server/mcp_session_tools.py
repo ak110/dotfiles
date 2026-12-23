@@ -80,30 +80,6 @@ _QUOTA_DESCRIPTION = (
 )
 
 
-async def _classified_send[T](call: Awaitable[T]) -> T:
-    try:
-        return await call
-    except ActionableError as error:
-        delivery_class.annotate(error)
-        raise
-    except Exception as error:
-        classification = delivery_class.classify(error)
-        raise delivery_class.annotate(
-            delivery_class.mark(
-                ActionableError(
-                    str(error) or type(error).__name__,
-                    next_action=(
-                        "本文は未配送。拒否の理由が示す条件を解消してから、同じ内容で`send_message`を再実行する"
-                        if classification == delivery_class.RESENDABLE
-                        else "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
-                        "未配送と確かめられた場合だけ`send_message`を再送する"
-                    ),
-                ),
-                classification,
-            )
-        ) from error
-
-
 def nothing_to_collect() -> dict:
     """引き継いだ子がない時の応答。引き継ぎの記録から漏れた子の受け取り方も示す。  pyfltr: allow-comment"""
     return {
@@ -569,23 +545,21 @@ def register_session_tools(
         conversation = direct_context.current()
         agent_id = session_id
         if conversation is not None and not agents_db.is_agent_id(session_id):
-            agent_id = await _classified_send(conversation.adopt(session_id)) or session_id
+            agent_id = await delivery_class.classified(conversation.adopt(session_id)) or session_id
         if agents_db.is_agent_id(agent_id):
-            return await _classified_send(
-                runner_client.call(
-                    "send_message",
-                    {
-                        "session_id": agent_id,
-                        "prompt": prompt if prompt is not None else message,
-                        "timeout": timeout,
-                        "instruction": instruction,
-                        "extra_params": extra_params,
-                        "contract_changes": contract_changes,
-                        "supplement": supplement,
-                        "new_assignment": new_assignment,
-                        "delivery_id": delivery_id,
-                    },
-                )
+            return await runner_client.call(
+                "send_message",
+                {
+                    "session_id": agent_id,
+                    "prompt": prompt if prompt is not None else message,
+                    "timeout": timeout,
+                    "instruction": instruction,
+                    "extra_params": extra_params,
+                    "contract_changes": contract_changes,
+                    "supplement": supplement,
+                    "new_assignment": new_assignment,
+                    "delivery_id": delivery_id,
+                },
             )
         if message is not None:
             if prompt is not None:
@@ -602,7 +576,7 @@ def register_session_tools(
                 )
             prompt = message
         if conversation is not None:
-            return await _classified_send(
+            return await delivery_class.classified(
                 conversation.forward(
                     "send_message",
                     {
@@ -627,7 +601,7 @@ def register_session_tools(
             and not new_assignment
             and delivery_id is None
         ):
-            response = await _classified_send(_manager().send_message(session_id, prompt, timeout))
+            response = await delivery_class.classified(_manager().send_message(session_id, prompt, timeout))
         else:
             options: _ReplyOptions = {}
             if contract_changes is not None:
@@ -636,7 +610,7 @@ def register_session_tools(
                 options["new_assignment"] = True
             if delivery_id is not None:
                 options["delivery_id"] = delivery_id
-            response = await _classified_send(
+            response = await delivery_class.classified(
                 _manager().send_message(
                     session_id,
                     prompt,

@@ -90,7 +90,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    裏の同期の完了を待たないため、直後の送り先に投入のcommitがなければ、照会時点の未到達として扱う。
    到達が完成条件なら、まだ届いていない場合は`<sandbox> run <S> notes-sync atk wi commit`で隔離先への同期を指示する。
    `<sandbox> run <S> notes-log git -C <S>/notes-remote.git log`で投入のcommitを確認する。
-   `<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
+   続けて`<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
    保存では改行などが正規化されるため、原稿のバイト列を送り先で探さない。
    原稿の本文は`<S>/private-notes/<年>/<月>/<WI名>`の保存結果で改行を揃えて確かめ、送り先の保存本文がその保存結果と一致すれば到達とする。
    frontmatterの`target_repo`は識別用の値（`github.com/example/verify`）と一致すること、`target_commit`は`--target-repo`に渡す値が作業ツリーのパスかURLかで期待が異なることを確かめる。
@@ -307,8 +307,8 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
 2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
 3. 項目が無い時は、外されたとは判定せず未確認に残す。
    `show`は照会した時点の待ちだけを示し、登録を記録したhookが続けて振り返りのbatchを起動しうるため、登録された後に処理済みになった項目と区別できない。
-   付け替えた保存先の、子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）を見る。
-   `rules_context`の`review-session-request`の行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
+   付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があるかを見る。
+   行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
 4. 処理済み消化との混同を防ぐため実際の待ちへの非書込は起動前に確かめた隔離で示し、`show`の不在は非書込の証拠に使わない。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従い、検証記録は残して状態だけを分ける。

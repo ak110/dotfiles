@@ -14,8 +14,8 @@
 
 - 観測日: 2026年11月11日。
 - 確認した環境: Linux、Claude Code（モデルclaude-fable-5-2のセッション）、prek 0.5.9、agent-toolkitの作業ツリー。
-- ホストの時間上限: Claude Codeの`Bash`の入力仕様は、フォアグラウンドの`timeout`を最大600,000ミリ秒と定める。
-  `run_in_background`を指定した場合は、省略時が180万ミリ秒、最大が720万ミリ秒である（同セッションのツール定義で確認した）。
+- ホストの時間上限: Claude Codeの`Bash`の入力仕様は、フォアグラウンドの`timeout`を最大600000ミリ秒と定める。
+  `run_in_background`を指定した場合は省略時1800000ミリ秒、最大7200000ミリ秒である（同セッションのツール定義で確認した）。
   Claude Code以外のホストの値は確かめていない。
 - 観測1（変更前の起動側）: 隔離したリポジトリに、終わらないpre-commit hookと未ステージの変更を置いた。
   `atk run-script commit-with-timeout -- --timeout 660`を`run_in_background: true`、`timeout: 900000`で起動した。

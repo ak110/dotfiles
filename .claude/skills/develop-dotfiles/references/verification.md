@@ -10,8 +10,8 @@
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`、実物を読むテストは対象と同じか最も近い上位のディレクトリに置き、離れた配置の理由はcommit本文に残す。
 - 複数の領域にまたがる不変条件のテスト（横断テスト）は`*_invariant_test.py`として動作テストと分ける。
 - 共通ヘルパーは`pytools/_internal/_test_helpers.py`、直下の`_test_helpers.py`、`scripts/_scripts_test_helpers.py`に置き、モジュール名を重ねない。
-  `agent-toolkit/`のテストは`pytools/_internal/`を参照しない（配布境界の依存混入を防ぐため）。
-  共通処理は`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」の`_testing`パッケージに置く。
+  `agent-toolkit/`のテストは`pytools/_internal/`を参照しない。
+  配布境界の依存混入を防ぐため、共通処理は`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」の`_testing`パッケージに置く。
 - 隔離は`agent-toolkit/agent_toolkit/_testing/isolation.py`の共通の仕組みだけを使う。
   ホーム・設定・保存先はテストごとの一時ディレクトリを指すため、保存先の解決関数（`state_dir`など）の差し替えや`HOME`・XDG・`AGENT_TOOLKIT_PRIVATE_NOTES`の再設定は行わない（試験が用意した場所を入力として渡すときを除く）。
   裏の処理（private-notesの同期、掃引、利用枠の取り直し）は既定で止まっており、観測する試験だけが同モジュールの`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で許可する。
@@ -45,14 +45,15 @@
 - 重要経路の一覧（`scripts/golden_paths.json`）の`tests`はルートからの相対のnode IDのため、ルートをcwdにして実行する。
 - 手順を通す試験は`agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py`である。
   `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`を変えたら含める。
-  それが呼ぶ実装も同じ（`agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`）。
+  それが呼ぶ次の実装も同じ。
+  `agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`である。
   `agent-toolkit/skills/atk-mode/scripts/`の`check_selection*.py`・`selection_*.py`も含む。
 - 役割の新設では`scripts/sync_generated_files_test.py`、`start`の公開入力の受理条件の変更では`agent-toolkit/agent_toolkit/_agents_server`全体を含める。
   会話・委譲の環境変数入力の追加では`agent-toolkit/session_environment_invariant_test.py`を含める。
-- WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えた時の対象。
-  `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`を実行する。
+- WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、次を実行する。
+  `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`
   画面試験（`-m browser`）はこの実行に入らない。
-  統合時検証では、`_atk/serve/static/`の変更時に、対応する`browser_*_test.py`を自動実行する。
+  統合時検証では`_atk/serve/static/`変更時に対応する`browser_*_test.py`を自動実行する。
   選定は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証の実装と観測」にある。
   `_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」を行う。
 - 期待値を持つテスト: `agent-toolkit/agent_toolkit/_hooks/`のエンドユーザー向け通知を変えたら各hookの`<hook名>_test.py`を実行し、通知や復旧案内の撤去では生成関数名と旧文言の両方で別ファイルのmockと期待値も探す。
@@ -61,7 +62,8 @@
   参照コメントの撤去では、それだけが監査見出しを契約へ結び付けていないかを調べ、唯一なら接続を保ち、監査の限定テストで確かめる。
 - 別の構文で定義を読むテストは`pyfltr fast`の対象外のため個別に指定する。
   `.github/workflows/`のジョブ名・ステップ名やpytestの対象指定の変更では`ci_workflow_test.py`、`ci_workflow_ownership_test.py`、`ci_workflow_windows_test.py`を含める。
-  `agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録内容、`agent-toolkit/agent_toolkit/hook.py`、各イベント処理が読むモジュールの変更では`hook_test.py`を含める。
+  `agent-toolkit/hooks/hooks.json`・`hooks.codex.json`の登録内容を変えたら、`agent-toolkit/agent_toolkit/hook_test.py`を含める。
+  `agent-toolkit/agent_toolkit/hook.py`と各イベント処理が読むモジュールの変更でも同じ。
 - 共有契約の対象は`_common/`配下、`_hooks/`の通知の生成元で使う`source`や`kind`、`atk.py`のサブコマンド登録、2つ以上の`atk`サブコマンドが呼ぶ共通処理、`atk`のサブコマンドの終了コード・標準出力・標準エラーの約束である。
   `agents_server`のMCPツールと`atk agents wait`の公開レスポンスの項目も含み、コメントと空白だけの変更は除く。
   同じ契約を読む試験と呼び出し側（公開レスポンスならMCP層・CLIの待機処理・自動再開の後処理）は配置によらず追跡する。
