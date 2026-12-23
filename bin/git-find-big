@@ -6,12 +6,10 @@ objects=$(git cat-file --batch-all-objects --batch-check='%(objectsize) %(object
 names=$(git rev-list --all --objects)
 
 echo "All sizes are in kB's. The pack column is the size of the object as stored in the repository."
-{
-    echo "size,pack,SHA,location"
-    while read -r size stored sha; do
-        [ -n "$sha" ] || continue
-        # 参照のないオブジェクトは名前を持たない。
-        location=$(grep -m1 "^$sha" <<<"$names" || echo "$sha")
-        echo "$((size / 1024)),$((stored / 1024)),$location"
-    done <<<"$objects"
-} | column -t -s ', '
+printf '%-8s  %-8s  %-40s  %s\n' size pack SHA location
+while read -r size stored sha; do
+    [ -n "$sha" ] || continue
+    # 参照のないオブジェクトは名前を持たない。
+    location=$(grep -m1 "^$sha" <<<"$names" || echo "$sha")
+    printf '%-8s  %-8s  %s %s\n' "$((size / 1024))" "$((stored / 1024))" "$sha" "${location#"$sha"}"
+done <<<"$objects"
