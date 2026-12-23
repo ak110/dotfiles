@@ -7,6 +7,7 @@ import ntpath
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -412,6 +413,11 @@ def load_json_dict(
     return cast("dict[str, object]", data)
 
 
+def link_destination(path: Path) -> Path:
+    """利用者がリンクにしたファイルを、リンクのまま保って書き換えるための書き込み先を返す。  pyfltr: allow-comment"""
+    return path.resolve() if path.is_symlink() else path
+
+
 def read_settings(path: Path) -> tuple[str | None, dict]:
     """アプリの設定（コメント付きのJSON）を、元の文字列と内容で返す。  pyfltr: allow-comment
 
@@ -577,6 +583,9 @@ def write_settings_hybrid(
     preserve_bom: bool = False,
     check_source: bool = False,
 ) -> bool:
+    """利用者の設定を書き換える。リンクはリンク先へ書き、既存のファイルの権限とコメントを保つ。  pyfltr: allow-comment"""
+    path = link_destination(path)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
     expected = source.encode("utf-8") if source is not None else None
 
     def verify_source() -> None:
@@ -589,12 +598,12 @@ def write_settings_hybrid(
 
     def save(content: str) -> bool:
         if not check_source:
-            return atomic_write_bytes(path, content.encode("utf-8"), tag=tag)
+            return atomic_write_bytes(path, content.encode("utf-8"), mode=mode, tag=tag)
         return _atomic_write(
             path,
             lambda tmp: tmp.write(content.encode("utf-8")),
             binary=True,
-            mode=None,
+            mode=mode,
             tag=tag,
             before_replace=verify_source,
         )

@@ -470,3 +470,20 @@ def test_read_settings_names_the_file_to_fix(tmp_path: Path, content: str) -> No
     path.write_text(content, encoding="utf-8")
     with pytest.raises(ValueError, match=re.escape(str(path))):
         common.read_settings(path)
+
+
+@pytest.mark.parametrize("updated", [{"a": 2}, {"a": 1, "b": 2}], ids=["value", "key"])
+def test_write_settings_keeps_link_and_permissions(tmp_path: Path, updated: dict[str, int]) -> None:
+    target = tmp_path / "shared/settings.json"
+    target.parent.mkdir()
+    target.write_text('{"a": 1}\n', encoding="utf-8")
+    target.chmod(0o644)
+    link = tmp_path / "settings.json"
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"実リンク作成権限なし: {exc}")
+    assert common.write_settings_hybrid(link, {"a": 1}, updated)
+    assert link.is_symlink()
+    assert json.loads(target.read_text(encoding="utf-8")) == updated
+    assert sys.platform == "win32" or target.stat().st_mode & 0o777 == 0o644
