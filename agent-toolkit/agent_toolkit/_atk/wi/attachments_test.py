@@ -183,3 +183,13 @@ def test_unreadable_source_explains_reason(tmp_path: pathlib.Path, directory: bo
         source.mkdir()
     with pytest.raises(WebInputError, match=f"添付を読めない: {re.escape(str(source))}"):
         attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+
+
+def test_unusable_items_do_not_hide_attachments(tmp_path: pathlib.Path) -> None:
+    folder = tmp_path / "attachments" / _NAME.removesuffix(".md")
+    (folder / "__pycache__").mkdir(parents=True)
+    (folder / "work").mkdir()
+    (folder / "メモ.txt").write_text("手で置いたファイル", encoding="utf-8")
+    (folder / "log.txt").write_text("本文", encoding="utf-8")
+
+    assert [path.name for path in attachments.paths(tmp_path, _NAME)] == ["log.txt"]

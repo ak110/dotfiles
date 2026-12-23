@@ -74,12 +74,8 @@ def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
     folder = _directory(private_notes, filename)
     if not folder.exists():
         return []
-    result = []
-    for item in sorted(folder.iterdir()):
-        validate_name(item.name)
-        if _safe_stat(item) is not None:
-            result.append(item)
-    return result
+    # 添付の場所でPythonを動かすとできる`__pycache__`などは添付ではないため、数えない。  # pyfltr: allow-comment
+    return [item for item in sorted(folder.iterdir()) if _valid_name(item.name) and stat.S_ISREG(item.lstat().st_mode)]
 
 
 def paths_for_removal(private_notes: pathlib.Path, wi_paths: Iterable[pathlib.Path]) -> list[pathlib.Path]:
