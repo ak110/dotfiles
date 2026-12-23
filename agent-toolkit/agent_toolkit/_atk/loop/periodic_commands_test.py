@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import os
@@ -105,8 +106,8 @@ def test_an_unexpected_failure_is_handed_over(context: periodic_commands.Context
         (dotfiles_update.UpdateResult("up_to_date", candidate="a" * 40), False),
         (dotfiles_update.UpdateResult("no_candidate", selection="no_candidate"), False),
         (dotfiles_update.UpdateResult("no_candidate", selection="error"), True),
-        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="match"), False),
-        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="mismatch"), True),
+        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="match", seconds=1.0), True),
+        (dotfiles_update.UpdateResult("updated", candidate="a" * 40, versions="mismatch", seconds=1.0), True),
         (dotfiles_update.UpdateResult("failed", candidate="a" * 40, reason="終了1"), True),
     ],
     ids=lambda value: value if isinstance(value, bool) else f"{value.status}-{value.selection or value.versions}",
@@ -128,10 +129,62 @@ def test_dotfiles_update(
         return update
 
     monkeypatch.setattr(dotfiles_update, "apply_update", apply_update)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
     assert periodic_commands.execute("dotfiles-update", context).handoff is handoff
     periodic_commands.execute("dotfiles-update", context)
     again = {"a" * 40} if update.versions == "mismatch" else set()
     assert attempts == [set(), again], "不一致が残る候補の更新と再起動を繰り返さない"
+    assert bool(list((context.directory / "commands").glob("dotfiles-output-*"))) is (update.seconds is not None)
+
+
+def test_dotfiles_update_output_includes_the_step_times(
+    context: periodic_commands.Context, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """工程ごとの所要時間は保存ログにだけ出るので、画面の出力と合わせて残す。  pyfltr: allow-comment"""
+    (tmp_path / "dotfiles" / ".git").mkdir(parents=True)
+    monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
+    result = dotfiles_update.UpdateResult(
+        "updated", candidate="a" * 40, exit_code=0, versions="match", seconds=70.0, output="## 標準出力\n完了: 更新 1 件"
+    )
+    monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, **_known: result)
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "[1/2] 環境の準備 (68.6秒)\npassword=fake-log-credential\n", "")
+
+    real = dotfiles_update.saved_log
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda repo: real(repo, run=run, command="fixture-update"))
+    assert periodic_commands.execute("dotfiles-update", context).handoff
+    assert calls == [["fixture-update", "logs"]]
+    (path,) = (context.directory / "commands").glob("dotfiles-output-*.txt")
+    text = path.read_text(encoding="utf-8")
+    assert "完了: 更新 1 件" in text and "環境の準備 (68.6秒)" in text and "fake-log-credential" not in text
+
+
+def test_dotfiles_update_output_is_kept_for_comparison_with_earlier_runs(
+    context: periodic_commands.Context, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """成功した更新でも、出力の全文と、前の回と比べられる所要時間を渡す。  pyfltr: allow-comment"""
+    (tmp_path / "dotfiles" / ".git").mkdir(parents=True)
+    monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
+    texts = []
+    for turn in range(12):
+        result = dotfiles_update.UpdateResult(
+            "updated", candidate=f"{turn:040x}", exit_code=0, versions="match", seconds=100.0 + turn, output=f"警告: {turn}回目"
+        )
+        monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, result=result, **_known: result)
+        handed = periodic_commands.execute("dotfiles-update", dataclasses.replace(context, now=context.now + turn * 1800))
+        assert handed.handoff
+        texts.append(handed.text)
+    files = sorted((context.directory / "commands").glob("dotfiles-output-*.txt"))
+    assert len(files) == 10
+    assert "警告: 11回目\n" in files[-1].read_text(encoding="utf-8")
+    assert "- なし" in texts[0]
+    assert str(files[-1]) in texts[-1] and "所要111秒" in texts[-1]
+    assert [f"所要{100 + turn}秒" in texts[-1] for turn in range(12)] == [False] * 2 + [True] * 10
+    assert all(str(path) in texts[-1] for path in files)
 
 
 @pytest.mark.parametrize(

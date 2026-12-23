@@ -259,9 +259,13 @@ def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib
     (home / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: home)
     monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, **_known: result)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
     context = periodic_commands.Context(tmp_path / "loop", "supervisor", NOW, NOW, tmp_path / "notes")
     handed = periodic_commands.execute("dotfiles-update", context)
     assert handed.handoff
+    (saved,) = (context.directory / "commands").glob("dotfiles-output-*.txt")
+    output = saved.read_text(encoding="utf-8")
+    assert output.count("古い行") == 100 and "次の操作: 失敗理由を確認し" in output and _FAKE_SECRET not in output
 
     (host,) = hosts("local")
     opened: list[str] = []
@@ -580,13 +584,14 @@ def test_periodic_update_runs_once_for_a_candidate_whose_versions_cannot_always_
         return real_apply(path, run=run, command="fixture-update", version_probe=probe, **known)
 
     monkeypatch.setattr(dotfiles_update, "apply_update", apply)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
     for observed in (["mismatch", "match"], ["match"], ["error"], ["match"], ["error"]):
         probes[:] = observed
-        assert periodic_commands.execute("dotfiles-update", context).handoff is False and not probes
+        assert periodic_commands.execute("dotfiles-update", context).handoff is (len(observed) == 2) and not probes
     assert updates == [head]
     published[0] = old
     probes[:] = ["error", "match"]
-    assert periodic_commands.execute("dotfiles-update", context).handoff is False
+    assert periodic_commands.execute("dotfiles-update", context).handoff
     assert updates == [head, old], "まだ反映していない候補は、照合できなくても更新する"
 
 
