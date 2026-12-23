@@ -318,22 +318,26 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
     # 標準ロックが存在する間は、保持者（gitの一時的な操作を含む）の解放を待つ。
     # 待機せずに見送るのは、merge・rebaseなどの操作状態と、gitのプロセスを判定できない場合だけとする。  pyfltr: allow-comment
     wait_deadline = started + stale_lock.lock_wait_seconds(None if timeout is None else float(timeout))
-    lock_present = index.with_name(index.name + ".lock").exists()
-    operation = _git_state_operation() if lock_present else _git_operation_in_progress()
-    if operation is True and not lock_present:
-        operation = _wait_for_git_processes(wait_deadline)
-    if operation:
-        return _skip_git_update("既存のGit操作が進行中", operation)
+    lock = index.with_name(index.name + ".lock")
     try:
-        wait_seconds = max(0.0, wait_deadline - time.monotonic())
-        with _git_update_signals(), _locked_git_index(index, wait_seconds=wait_seconds):
-            operation = _git_operation_after_lock()
+        while True:
+            lock_present = lock.exists()
+            operation = _git_state_operation() if lock_present else _git_operation_in_progress()
+            if operation is True and not lock_present:
+                operation = _wait_for_git_processes(wait_deadline)
             if operation:
+                return _skip_git_update("既存のGit操作が進行中", operation)
+            wait_seconds = max(0.0, wait_deadline - time.monotonic())
+            with _git_update_signals(), _locked_git_index(index, wait_seconds=wait_seconds):
+                operation = _git_operation_after_lock()
+                if not operation:
+                    if published_head is not None:
+                        return _update_to_published_head(published_head)
+                    remaining = None if timeout is None else max(timeout - (time.monotonic() - started), 1.0)
+                    return _update_owned_git(step_no, total, timeout=remaining)
+            # 確認からロックまでの間に始まったgitは、他のgitを妨げないようロックを放してから待ち直す。  pyfltr: allow-comment
+            if isinstance(operation, str) or time.monotonic() >= wait_deadline:
                 return _skip_git_update("ロック取得前に開始したGit操作が進行中", operation)
-            if published_head is not None:
-                return _update_to_published_head(published_head)
-            remaining = None if timeout is None else max(timeout - (time.monotonic() - started), 1.0)
-            return _update_owned_git(step_no, total, timeout=remaining)
     except stale_lock.LockBusy as busy:
         diagnosis = busy.diagnosis
         guidance = "update-dotfiles logsで永続ログを確認し、所有者が終了していることを確かめてから再実行してください。"
