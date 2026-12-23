@@ -12,9 +12,11 @@ import re
 import typing
 
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk.lane_treatments import Row, Treatment
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._common import atomic_file
+
+if typing.TYPE_CHECKING:
+    from agent_toolkit._atk.lane_treatments import Row, Treatment
 
 _REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
 _OPERATIONS: dict[str, Treatment] = {"adopt": "adopt", "reject": "reject", "return-to-inbox": "return", "hold": "return"}

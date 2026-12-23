@@ -618,3 +618,14 @@ def _split_title(body: str) -> tuple[str, str]:
         return title, rest
     # 表題に収まらない1行目は、入力を失わないよう全文を本文の先頭に残す。  pyfltr: allow-comment
     return title[: _TITLE_LIMIT - 1] + "…", (title + "\n\n" + rest).strip("\n")
+
+
+def note_placeholder_problem(note: str) -> str | None:
+    found = unfilled_placeholders(note)
+    if not found:
+        return None
+    listed = "、".join(f"{number}行目の{text}" for number, text in found)
+    return (
+        f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
+        "実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
+    )

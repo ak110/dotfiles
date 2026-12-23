@@ -341,22 +341,11 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _reject_note_placeholders(args, parser)
 
 
-def note_placeholder_problem(note: str) -> str | None:
-    found = _add_validation.unfilled_placeholders(note)
-    if not found:
-        return None
-    listed = "、".join(f"{number}行目の{text}" for number, text in found)
-    return (
-        f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
-        "実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
-    )
-
-
 def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command != "wi" or getattr(args, "wi_subcommand", None) not in {"adopt", "reject"}:
         return
     note = getattr(args, "note", None)
-    if isinstance(note, str) and (problem := note_placeholder_problem(note)):
+    if isinstance(note, str) and (problem := _add_validation.note_placeholder_problem(note)):
         parser.error(Check.MISTAKE.explain(problem))
 
 
