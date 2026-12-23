@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import os
 import pathlib
@@ -38,6 +39,8 @@ def lower_after_grace() -> None:
             lower()
 
     signal.signal(signal.SIGALRM, check)
+    # 終了処理はハンドラーを既定へ戻すので、残ったタイマーの合図は、成功した集計をシグナルで終わらせる。  pyfltr: allow-comment
+    atexit.register(signal.setitimer, signal.ITIMER_REAL, 0)
     signal.setitimer(signal.ITIMER_REAL, _CHECK_INTERVAL_SECONDS, _CHECK_INTERVAL_SECONDS)
 
 

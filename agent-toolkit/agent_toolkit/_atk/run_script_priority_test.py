@@ -91,3 +91,22 @@ def test_work_in_threads_and_their_children_also_yields_after_the_grace(tmp_path
         timeout=60,
     )
     assert completed.stdout.split() == [str(background_priority.NICENESS)] * 4
+
+
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="優先度の引き下げはPOSIXだけで行う")
+def test_run_that_ends_before_the_grace_keeps_its_exit_code(tmp_path: pathlib.Path) -> None:
+    """終了処理に時間がかかる集計を、残ったタイマーの合図で終わらせない。  pyfltr: allow-comment"""
+    script = tmp_path / "short.py"
+    script.write_text(
+        "import time\n"
+        "from agent_toolkit._common import background_priority\n"
+        "background_priority._CHECK_INTERVAL_SECONDS = 0.01\n"
+        "class Slow:\n"
+        "    def __del__(self, sleep=time.sleep): sleep(0.1)\n"
+        "slow = Slow()\n"
+        "background_priority.lower_after_grace()\n",
+        encoding="utf-8",
+    )
+    environment = {**os.environ, "PYTHONPATH": str(run_script.PLUGIN_ROOT)}
+    completed = subprocess.run([sys.executable, str(script)], check=False, env=environment, timeout=60)
+    assert completed.returncode == 0
