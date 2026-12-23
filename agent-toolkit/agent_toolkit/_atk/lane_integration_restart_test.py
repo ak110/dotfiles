@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration
+from agent_toolkit._atk import lane_integration, run_command
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
@@ -340,3 +340,31 @@ def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     code, result, stderr = _invoke(capsys, *args)
 
     assert code == 2 and result["phase"] == "git-integrated", stderr
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitの統合と、private-notesへの採用の保存から、公開CLIで再開する状態列を通す。")
+def test_resume_completes_adoption_whose_result_was_not_recorded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """採用を保存した直後に統合のプロセスが止まっても、同じ引数の1回の再実行で終わる。  pyfltr: allow-comment"""
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
+    notes, _remote, item = _notes_with_remote(tmp_path)
+    head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
+    adopt = [sys.executable, "-m", "agent_toolkit.atk", "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(json.dumps({"plans": [], "wis": [{"name": _WI, "commands": [adopt]}]}), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    execute = run_command.execute
+
+    def stopped(*arguments: Any, **options: Any) -> Any:
+        execute(*arguments, **options)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(run_command, "execute", stopped)
+        _invoke(capsys, *args)
+    assert "state: adopted" in (notes / item).read_text(encoding="utf-8")
+
+    code, result, stderr = _invoke(capsys, *args)
+    assert code == 0 and result["phase"] == "finalized", stderr

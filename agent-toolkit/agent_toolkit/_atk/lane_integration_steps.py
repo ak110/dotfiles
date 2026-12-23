@@ -285,6 +285,10 @@ def integration_command(
         environment = {**(environment or {}), PREVIOUS_RECORD_ENV: narrow_from}
     else:
         narrow_from = None
+    if key.startswith("wis:"):
+        # 採否の保存の後、結果を記録する前に止まっても、再開で自分の操作と見分ける。  # pyfltr: allow-comment
+        state.setdefault("results", {}).setdefault(key, {"started": True})
+        _lane_records.save(pathlib.Path(record["record_path"]), record)
     observed, code, failure = run_command.execute(
         argv,
         cwd,
@@ -392,8 +396,8 @@ def prior_finalization(
 
 
 def _resumes_saved_transition(state: dict[str, typing.Any], key: str, argv: list[str]) -> bool:
-    # 前回の実行が非0で止まり、ローカルで既に目的の状態にある採否だけを、この統合が済ませた操作とみなす。  pyfltr: allow-comment
-    # 前回の記録がない場合は他の主体の操作と区別できないため、従来どおり実行して失敗させる。  pyfltr: allow-comment
+    # 前回の実行が非0か途中で止まり、既に目的の状態にある採否だけを、この統合が済ませた操作とみなす。  pyfltr: allow-comment
+    # 前回に始めた記録がない場合は他の主体の操作と区別できないため、従来どおり実行して失敗させる。  pyfltr: allow-comment
     previous = state.get("results", {}).get(key)
     group, _, rest = key.partition(":")
     if group != "wis" or not isinstance(previous, dict) or previous.get("child_exit_code") == 0:
