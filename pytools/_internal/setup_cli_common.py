@@ -109,6 +109,13 @@ def run_official_installer(
                     temp_path.unlink()
 
 
+def is_usable(launcher: Path | None, *, tag: str) -> bool:
+    if launcher is None or not launcher.is_file():
+        return False
+    result = common.run_subprocess([str(launcher), "--version"], timeout=30, tag=tag)
+    return result is not None and result.returncode == 0
+
+
 def prepend_path(path: Path) -> None:
     value = str(path)
     normalized = os.path.normcase(os.path.abspath(value))

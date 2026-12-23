@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import tempfile
 from pathlib import Path
 
@@ -91,7 +90,7 @@ def registered() -> list[Publisher]:
 def _candidate(notes: Path, tracked: str, head: str, owner: Publisher) -> str:
     # 同時に登録した別の場所が先に送信した場合に、負けた候補をローカルの履歴にも残さない。  # pyfltr: allow-comment
     with tempfile.TemporaryDirectory() as directory:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
+        env = git.repository_environment(GIT_INDEX_FILE=str(Path(directory) / "index"))
 
         def run(args: list[str], data: bytes | None = None) -> str:
             return git.run(args, notes, check=True, capture_output=True, input=data, env=env).stdout.decode().strip()

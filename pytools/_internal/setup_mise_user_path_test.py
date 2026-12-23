@@ -177,6 +177,7 @@ class TestNonInteractiveEnvInjection:
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{"version": "24"}]})
 
         _setup_mise.run()
+        _setup_mise.update()
 
         assert mise_stub.calls_for("trust"), "mise trust が呼ばれていない"
         assert mise_stub.calls_for("ls", "--global", "--json"), "mise ls が呼ばれていない"

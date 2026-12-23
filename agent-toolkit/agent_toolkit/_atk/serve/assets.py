@@ -98,6 +98,7 @@ SCRIPTS = {
         "session_event.js",
         "process_loop.js",
         "process_loop_drain.js",
+        "process_loop_glatasks.js",
         "process_loop_intervene.js",
         "agents.js",
         "settings.js",

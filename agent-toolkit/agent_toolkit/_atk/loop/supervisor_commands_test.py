@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import periodic, supervisor_commands
+from agent_toolkit._atk.loop import drain, glatasks_request, periodic, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import (
     IN_TURN_RETRY_SECONDS,
@@ -445,3 +445,72 @@ def test_one_lost_command_recovers_after_restart(tmp_path: pathlib.Path, ops: Fa
     restarted.step(_DUE + 60, "gen-1")
     assert len(_started_keys(ops, "queue")) == 2
     assert "queue" in _done(tmp_path) and not restarted.state.pending
+
+
+def _request(tmp_path: pathlib.Path, at: float) -> pathlib.Path:
+    directory = tmp_path / "supervisor"
+    glatasks_request.write(directory, glatasks_request.Request(at, "未完了タスクが1件ある"))
+    return directory / glatasks_request.FILE
+
+
+def test_a_requested_glatasks_round_wakes_at_the_turn_boundary_and_moves_the_next_round(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    at = NOW + 60
+    path = _request(tmp_path, at)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(at + 30, "gen-1")
+    ((_, text),) = ops.sent
+    assert "未完了タスクが1件ある" in text and not path.exists() and _done(tmp_path)["glatasks"] == at
+    interval = next(job.interval for job in periodic.JOBS if job.key == "glatasks")
+    supervisor.step(at + interval - 1, "gen-1")
+    assert not _started_keys(ops, "glatasks")
+    supervisor.step(at + interval, "gen-1")
+    assert _started_keys(ops, "glatasks") == [at]
+
+
+@pytest.mark.parametrize("found", [False, True])
+def test_a_request_during_the_periodic_round_is_not_delivered_twice(tmp_path: pathlib.Path, ops: FakeOps, found: bool) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    periodic.record_command(tmp_path / "supervisor", "glatasks", NOW - 24 * 3600)
+    ops.results["glatasks"] = CommandState.RUNNING
+    supervisor.step(NOW + 60, "gen-1")
+    path = _request(tmp_path, NOW + 70)
+    supervisor.step(NOW + 90, "gen-1")
+    assert path.exists() and not supervisor.state.pending
+    ops.results["glatasks"] = CommandResult(found, "定期の結果")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 120, "gen-1")
+    supervisor.step(NOW + 150, "gen-1")
+    ((_, text),) = ops.sent
+    assert text.count("GLATasksのタスク取り込み") == 1 and not path.exists()
+
+
+def test_a_request_survives_a_crash_without_being_repeated(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    path = _request(tmp_path, NOW + 10)
+
+    def crash(_directory: pathlib.Path) -> None:
+        raise Crash
+
+    with monkeypatch.context() as patch:
+        patch.setattr(glatasks_request, "remove", crash)
+        with pytest.raises(Crash):
+            supervisor.step(NOW + 30, "gen-1")
+    assert path.exists()
+    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
+    ops.status[orchestrator] = "completed"
+    restarted.step(NOW + 60, "gen-1")
+    assert len(ops.sent) == 1 and not path.exists() and not restarted.state.pending
+
+
+def test_a_draining_place_drops_the_request_without_recording_it(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    path = _request(tmp_path, NOW + 10)
+    drain.request(tmp_path / "supervisor", NOW + 20, ())
+    supervisor.step(NOW + 30, "gen-1")
+    assert not path.exists() and "glatasks" not in _done(tmp_path)
+    assert all(item.get("periodic") != "glatasks" for item in supervisor.state.pending)

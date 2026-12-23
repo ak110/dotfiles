@@ -88,6 +88,7 @@ CHECKS = (
             f"{_ATK}/wi/filenames.py",
             f"{_ATK}/wi/mutations/transition_preflight.py",
             "agent-toolkit/agent_toolkit/_git/command.py",
+            "agent-toolkit/agent_toolkit/_git/environment.py",
             f"{_ATK}/git_sync_interleaving_test.py",
             f"{_ATK}/git_sync_push_retry_bounded_test.py",
             f"{_ATK}/loop/message_box.py",
@@ -159,6 +160,7 @@ CHECKS = (
         targets=(
             f"{_ATK}/loop/audit_requests.py",
             f"{_ATK}/loop/drain.py",
+            f"{_ATK}/loop/glatasks_request.py",
             f"{_ATK}/loop/merge_wait.py",
             f"{_ATK}/loop/neglect.py",
             f"{_ATK}/loop/periodic.py",

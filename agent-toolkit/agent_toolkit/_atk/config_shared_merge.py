@@ -13,7 +13,6 @@ JSONの行単位の比較では、別々のキーの変更でも隣り合う行�
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import subprocess
 from collections.abc import Callable
@@ -170,7 +169,7 @@ def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], b
         try:
             git_command.run(
                 ["-c", "submodule.recurse=false", "rebase", "--continue"],
-                env={**os.environ, "GIT_EDITOR": "true"},
+                env=git_command.repository_environment(GIT_EDITOR="true"),
                 cwd=notes,
                 check=True,
                 capture_output=True,

@@ -300,7 +300,7 @@ def _head(worktree: pathlib.Path) -> str | None:
         text=True,
         capture_output=True,
         timeout=2,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     )
     return versions.full_oid(result.stdout.strip()) if not result.returncode else None

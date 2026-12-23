@@ -308,7 +308,7 @@ def test_post_apply_update_continues_with_new_warmup_version(
         return post_apply_outcome.PostApplyOutcome()
 
     def install() -> post_apply_outcome.PostApplyOutcome:
-        assert "Codex CLI の導入と更新" in reached
+        assert "Codex CLI の導入" in reached
         assert "Codex の Claude MCP 登録削除" in reached
         assert "warmup" not in reached
         return install_codex_plugins.run()
