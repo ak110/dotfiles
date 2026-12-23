@@ -145,7 +145,7 @@ class Drains(Handoffs):
             drain.mark_stopping(self.directory, at, stopping=False)
             st.drain.update(checked_at=now, working=[f"サービスを無効にできない（{failure}）"])
             self._save()
-            print(f"終了待ちで止まれない。サービスを無効にできない: {failure}", flush=True)
+            print(f"WARNING process-loop: 終了待ちで止まれない。サービスを無効にできない: {failure}", flush=True)
             return False
         if st.orchestrator is not None:
             self.ops.stop(st.orchestrator)

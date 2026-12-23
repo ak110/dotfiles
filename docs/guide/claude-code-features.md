@@ -40,7 +40,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 #### 週次分析と外部情報の調査
 
 週次ジョブ（`meta`・`research`・`architecture`・`ablation`）は、Claude週間上限リセットの12時間後に始まる1週間ごとに1回、`atk serve`常駐か`atk weekly install`で登録したOSスケジューラから起動する。
-未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する。
+未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する（見送りが1日以上続くと、UWIで1回だけ知らせる）。
 
 - 自動起動の切替（ホスト別設定。同じキューの複数ホストでは1台だけ残して止める）:
   - `weekly_meta_auto_start`: 初期値`true`（`session_review_auto_start`が`false`でも停止）

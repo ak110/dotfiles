@@ -104,6 +104,7 @@ class FailureStreaks:
         if not streak.get("logged"):
             streak["logged"] = True
             print(
+                "ERROR process-loop: "
                 f"{label}が{clock(since)}から{minutes}分、同じ理由（{reason}）で失敗し続けている。{hint}。"
                 f"最後の失敗: {detail or reason}",
                 flush=True,
@@ -115,7 +116,10 @@ class FailureStreaks:
                     try:
                         updated = recover(set(self.state.distribution_update_attempted))
                     except (Exception, SystemExit) as error:  # noqa: BLE001
-                        print(f"起動失敗時の配布物更新を確認できない: {redact_secrets(str(error))}", flush=True)
+                        print(
+                            f"WARNING process-loop: 起動失敗時の配布物更新を確認できない: {redact_secrets(str(error))}",
+                            flush=True,
+                        )
                         updated = None
                     if updated is not None:
                         streak["distribution_checked"] = True
@@ -151,7 +155,10 @@ class FailureStreaks:
                 try:
                     streak["uwi"] = self.ops.open_failure(str(streak["proposal"]), str(streak["title"]), context=context)
                 except (Exception, SystemExit) as error:  # noqa: BLE001
-                    print(f"失敗のUWIを保存できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
+                    print(
+                        f"WARNING process-loop: 失敗のUWIを保存できない。次の点検で再試行する: {redact_secrets(str(error))}",
+                        flush=True,
+                    )
                     return
             else:
                 self.state.pending.append({"id": ident, "note": f"{title}。{hint}。現在も続いていれば対処する。"})
@@ -174,7 +181,11 @@ class FailureStreaks:
             try:
                 self.ops.close_failure(proposal, name)
             except (Exception, SystemExit) as error:  # noqa: BLE001
-                print(f"復旧した操作のUWIを終了できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
+                print(
+                    "WARNING process-loop: "
+                    f"復旧した操作のUWIを終了できない。次の点検で再試行する: {redact_secrets(str(error))}",
+                    flush=True,
+                )
                 continue
             del self.state.recovered_failures[proposal]
             self._save()
