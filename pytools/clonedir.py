@@ -62,8 +62,11 @@ def clone(
         raise FileNotFoundError(
             f"転送元ディレクトリが存在しません: {src}。存在するディレクトリをsrcに指定して再実行してください。"
         )
-    if dst.is_relative_to(src) or src.is_relative_to(dst):
-        raise ValueError(f"転送元と転送先が重なっています: {src} と {dst}。互いに含まれないディレクトリを指定してください。")
+    if mirror and not top_only and dst in src.parents:
+        raise ValueError(
+            f"転送元が転送先の中にあるため、--mirrorでは転送元も削除されます: {src} と {dst}。"
+            "転送元を含まない転送先を指定してください。"
+        )
     if not dst.exists():
         logger.info("mkdir: %s", dst)
         if not dry_run:
