@@ -12,7 +12,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, allocation_review, mcp_tools
-from agent_toolkit._common import delivery_class
+from agent_toolkit._common import agents_db, delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -151,6 +151,24 @@ async def test_undelivered_message_can_be_sent_again_with_the_same_delivery_id(
         assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
         await ended(agent_id)
     assert len(place.prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_agent_that_never_started_is_shown_as_failed(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    place.start_error = RuntimeError("起動の失敗")
+    async with conversation(tmp_path, monkeypatch):
+        with pytest.raises(ActionableError):
+            await _ended_agent(caller, place)
+        with agents_db.connect() as connection:
+            (agent_id,) = connection.execute("SELECT id FROM agents").fetchone()
+        shown = json.loads((await _atk(capsys, "show", agent_id))[1])
+    assert shown["status"] == "failed" and "起動の失敗" in shown["error"]["message"]
 
 
 @pytest.mark.asyncio

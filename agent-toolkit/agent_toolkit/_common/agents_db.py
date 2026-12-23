@@ -657,6 +657,13 @@ def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[st
     )
     if selected["state"] == "active" and row.get("status") not in {"starting", "running"}:
         row["status"] = "running"
+    elif selected["state"] == "closed" and row.get("status") == "starting":
+        # 会話が始まる前に閉じた担当には終わったturnがないため、起動の返答から終わり方を示す。  # pyfltr: allow-comment
+        row["status"] = "interrupted" if stop_requested(connection, selected["id"]) else "failed"
+        opening = opening_request(connection, selected["id"])
+        response = None if opening is None else message(connection, opening)["response"]
+        if response is not None and (error := json.loads(response).get("error")) is not None:
+            row["error"] = {"message": error["message"]}
     return row
 
 
