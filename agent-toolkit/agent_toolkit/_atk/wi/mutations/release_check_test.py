@@ -8,6 +8,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.serve.entry_index import EntryIndex
 from agent_toolkit._atk.wi import frontmatter, readiness
 from agent_toolkit._atk.wi.constants import WI_STATES
+from agent_toolkit._atk.wi.mutations import release_check
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
 
 _NOW = datetime.datetime(2026, 12, 23, 14, 0, 0)
@@ -152,6 +153,38 @@ def test_check_postponed_without_a_known_time_does_not_wait_for_itself(notes: pa
     data |= {"cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_recheck": "1"}
     path.write_text(frontmatter.serialize_frontmatter(data, text), encoding="utf-8")
     assert _is_ready(notes, _NEW)
+
+
+@pytest.mark.parametrize("closing", ["adopt", "reject", "rm"])
+def test_reopened_entry_gets_a_new_check_after_the_old_one_ended(
+    notes: pathlib.Path, tmp_path: pathlib.Path, closing: str
+) -> None:
+    assert _split(tmp_path) == 0
+    assert _run(tmp_path, "adopt", "entry.md") == 0
+    assert _run(tmp_path, closing, _NEW) == 0
+    assert _run(tmp_path, "return-to-inbox", "entry.md", "--state", "adopted") == 0
+    # 分け直さずに採用した時は、終わった確認で確かめる予定があるように書かない。  pyfltr: allow-comment
+    assert _run(tmp_path, "adopt", "entry.md") == 0
+    assert f"`{_NEW}`で確かめる" not in _read(_find(notes, "entry.md"))[1]
+    assert _run(tmp_path, "return-to-inbox", "entry.md", "--state", "adopted") == 0
+
+    assert _split(tmp_path) == 0
+    created = str(_read(_find(notes, "entry.md"))[0]["observed_by"])
+    assert _read(_find(notes, created))[0]["state"] == "inbox"
+    assert _run(tmp_path, "adopt", "entry.md") == 0
+    assert f"`{created}`で確かめる" in _read(_find(notes, "entry.md"))[1]
+
+
+def test_retry_after_an_unfinished_save_points_to_the_save(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _split(tmp_path) == 0
+    for dirty in (False, True):
+        monkeypatch.setattr(release_check.git_sync, "is_worktree_dirty", lambda _notes, dirty=dirty: dirty)
+        capsys.readouterr()
+        assert _split(tmp_path) != 0
+        assert ("atk wi commit" in capsys.readouterr().err) == dirty
+    assert len(list(notes.rglob("20261223-*.md"))) == 1
 
 
 @pytest.mark.parametrize(

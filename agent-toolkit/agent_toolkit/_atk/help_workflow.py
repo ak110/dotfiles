@@ -252,7 +252,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi check-after-release": {
         "summary": "公開後にしか確かめられない完成条件を、期日付きの別のAWIに分ける",
-        "description": '公開後にしか確かめられない完成条件を、期日付きの別のAWIに分ける。\n\n目的: 実装を終えたAWIを統合の時に採用し、残る確認だけを期日に、選定と計画をやり直さずに行えるようにする。\n利用場面: 今できる確認を終え、公開後の確認だけが残る時に、採用か`atk lane handoff`の前に実行する。\n対象と出力: 確かめる条件と手段、元のAWIのユーザー発言の引用を写したAWIをinboxに作り、元のAWIに分けた先を記録して、1つのcommitでpushする。元のAWIを採用すると、処理結果に未確認の条件が残ることと分けた先が入る。`--recheck`で元のAWIの観測の結果を待つ後続は、依存を付けた順序によらず、分けたAWIが終わるまで待つ。\n前提: 元のAWIがinbox・processing・holdにあること。\n復元・後始末: 確かめる内容は`atk wi edit`で直す。不合格を同じAWIで直す時は、本文を直す内容へ変え、frontmatterに`observes: ""`と書いて保存する。',
+        "description": '公開後にしか確かめられない完成条件を、期日付きの別のAWIに分ける。\n\n目的: 実装を終えたAWIを統合の時に採用し、残る確認だけを期日に、選定と計画をやり直さずに行えるようにする。\n利用場面: 今できる確認を終え、公開後の確認だけが残る時に、採用か`atk lane handoff`の前に実行する。\n対象と出力: 確かめる条件と手段、元のAWIのユーザー発言の引用を写したAWIをinboxに作り、元のAWIに分けた先を記録して、1つのcommitでpushする。元のAWIを採用すると、処理結果に未確認の条件が残ることと分けた先が入る。`--recheck`で元のAWIの観測の結果を待つ後続は、依存を付けた順序によらず、分けたAWIが終わるまで待つ。\n前提: 元のAWIがinbox・processing・holdにあること。前に分けたAWIが終わっていなければ、分け直しは拒否する。\n復元・後始末: 確かめる内容は`atk wi edit`で直す。不合格を同じAWIで直す時は、本文を直す内容へ変え、frontmatterに`observes: ""`と書いて保存する。',
         "epilog": "実行例:\n\n  atk wi check-after-release <WIのファイル名> --body-file=<確かめる条件と手段のファイル> --at=2027-01-06T09:00:00+09:00",
     },
     "atk wi record-observation": {

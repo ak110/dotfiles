@@ -10,7 +10,7 @@ import argparse
 import datetime
 import pathlib
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import add, entries, filenames, frontmatter, lease, sections, sync, waits
 from agent_toolkit._atk.wi.constants import (
@@ -98,9 +98,16 @@ def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, n
                 "まだ確かめられないなら`atk wi return-to-inbox <ファイル名> --cooldown-until <次の期日> "
                 "--cooldown-reason <理由>`で期日を延ばす",
             )
-        if existing := data.get(WI_OBSERVED_BY_KEY):
+        existing = data.get(WI_OBSERVED_BY_KEY)
+        # 確認が終わった後に元のAWIへ戻った時は、新しい実装の確認を分け直せるようにする。  pyfltr: allow-comment
+        if isinstance(existing, str) and entries.is_active(private_notes, existing):
+            # 前回のcommitが失敗していると、確認のAWIがほかの場所へ届かないまま元のAWIだけが採用される。  pyfltr: allow-comment
+            save = (
+                "未commitの変更があるので、先に`atk wi commit`で保存する。" if git_sync.is_worktree_dirty(private_notes) else ""
+            )
             raise _rejected(
-                f"公開後の確認は`{existing}`へ分けてある: {path.name}", f"条件を足すなら`atk wi edit {existing}`で本文を直す"
+                f"公開後の確認は`{existing}`へ分けてある: {path.name}",
+                f"{save}条件を足すなら`atk wi edit {existing}`で本文を直す",
             )
         verify = lease.guard(private_notes, [path], claiming=False) if is_agent_environment() else None
         timestamp = now.strftime("%Y%m%d-%H%M%S")
