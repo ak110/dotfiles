@@ -30,7 +30,7 @@ def test_content_notice_references_only_the_required_documents(prompt: str) -> N
     bodies = posttooluse.content_notices(prompt, "notice-acquisition")
     assert len(bodies) == 1
     body = bodies[0]
-    assert "`agent-toolkit:interpret-user-input/references/resolve-user-input.md`" in body
+    assert "`agent-toolkit:atk-mode/SKILL.md`" in body
     assert "cat --" not in body and "Get-Content" not in body
 
 

@@ -49,12 +49,15 @@ class Stage:
 # chezmoiの軽い段の時間上限は、永続ログの`stage終了`記録（Linux、2026-10-27〜11-12の179回）の最大0.2秒に
 # 十分な余裕を持たせた値である。
 _TIMEOUT_CHEZMOI_LIGHT = 300
-# `chezmoi apply`はpost-applyを含む。遅いdotfilesユーザーの環境で正常に終わり、停止時に待たせすぎない値として、
-# Windows（stheno）の永続ログ（2026-09〜11月）の成功83回の最大492秒に50%の余裕を加えて10秒単位で切り上げた。
+# `chezmoi apply`はpost-applyを含む。導入済みのツールの更新は、post-applyがこの上限より前に見送る。  pyfltr: allow-comment
+# 残る工程が回線の遅いWindows機でも終わるよう、2026-12-23の朝の実績（配布物の生成173秒、  pyfltr: allow-comment
+# プラグインの導入216秒、ウォームアップ最大161秒の計約550秒）に50%の余裕を加え、10秒単位で切り上げた。  pyfltr: allow-comment
+# 別のWindows機の成功83回（2026-09〜11月、更新を含む）は最大492秒だった。  pyfltr: allow-comment
 # CIの正常所要（直近5回の成功で最大312秒）からの遅延は、ジョブの時間上限で検出する。
-# 時間切れでない失敗は1回再試行するため、この段のchezmoiの最長待ちは2試行と再試行前の待機の合計（1485秒）になる。
+# 時間切れでない失敗は1回再試行するため、この段のchezmoiの最長待ちは、2試行と  pyfltr: allow-comment
+# 再試行前の待機の合計（1665秒）になる。  pyfltr: allow-comment
 # post-applyの短縮（WI 20261118-173146-001）の後、OS別の実測から見直す。
-_TIMEOUT_CHEZMOI_APPLY = 740
+_TIMEOUT_CHEZMOI_APPLY = 830
 _TIMEOUT_PREPARE = 900
 _RETRY_WAIT = 5.0
 

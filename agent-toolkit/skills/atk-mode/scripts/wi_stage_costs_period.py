@@ -17,7 +17,6 @@ from wi_stage_costs_records import (
     _LANE_RUN_ROLE,
     _cached,
     _children,
-    _parse_time,
     _RecordSources,
     _Session,
     _Usage,
@@ -29,7 +28,6 @@ WEEKLY_TARGET = 900
 """1週間に処理し続ける採用の目標（マージ用を含む）。週の枠で続けられる1件あたりの費用の分母。
 
 2026年のW44〜W51に投入されたAWIの最多が週889件（W50）、落ち着いていたW44〜W47が351〜429件だったことから決めた。
-混んだ時にさばく速さの目標（`process_loop_status.TARGET_REGULAR_3H`）とは別の値である。
 pyfltr: allow-comment
 """
 
@@ -223,7 +221,7 @@ def period_price(
         if sid in lanes:
             positions: dict[str, list[dict[str, Any]]] = {"auto": [], "manual": [], "unknown": []}
             for event in usage.compactions:
-                moment = _parse_time(event.get("timestamp"))
+                moment = display_time.parse_or_utc(event.get("timestamp"))
                 if moment and since <= moment < until:
                     trigger = event.get("trigger")
                     positions[trigger if trigger in ("manual", "auto") else "unknown"].append(event)

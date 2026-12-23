@@ -149,10 +149,15 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
     unit_content = f"{_UNIT_CONTENT}# agent-toolkit version: {plugin_version}\n"
     # unitやランチャーに出ない差分があるため、稼働中のコミットOIDとHEADを比べる。  # pyfltr: allow-comment
+    # 未commitの変更がある間に始めたサービスは版を返さず、放置すると古いコードで動き続ける。  # pyfltr: allow-comment
     checkout_revision = serve_versions.startup_revision(dotfiles)
     address = _serve_address() if checkout_revision is not None else None
     running_revision = serve_versions.serve_running(*address) if address is not None else None
-    code_changed = running_revision is not None and running_revision != checkout_revision
+    code_changed = (
+        running_revision != checkout_revision
+        if running_revision is not None
+        else address is not None and serve_versions.serves_without_revision(*address)
+    )
     reasons = [
         reason
         for reason, needed in (

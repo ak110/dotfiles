@@ -8,7 +8,6 @@ import time
 from typing import Any, Literal
 
 import pytest
-import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, run_command
@@ -42,8 +41,8 @@ def _finalize_lane_for_cleanup(
     feature_name: str,
     feature_text: str,
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, str]:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / feature_name).write_text(feature_text, encoding="utf-8")
     head = git_repository.commit_all(worktree, feature_text)
@@ -69,54 +68,17 @@ def _integration_args(record: dict[str, Any], repo: pathlib.Path, manifest: path
     )
 
 
-def _plan_operation(capsys: pytest.CaptureFixture[str], script: str, *arguments: str, expected: int = 0) -> tuple[str, str]:
-    with pytest.raises(SystemExit) as ended:
-        atk.main(["run-script", script, "--", *arguments])
-    observed = capsys.readouterr()
-    assert ended.value.code == expected, observed.err
-    return observed.out, observed.err
-
-
-def _integration_selection(
-    path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, *, integrated: bool = False
-) -> None:
+def _integration_setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path) -> None:
     # WIの所属と統合先の識別子を揃え、模擬remoteへの外部fetchは行わない。
     git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
     git_repository.run_git(repo, "config", "remote.origin.skipFetchAll", "true")
-    notes = path.parent / "notes"
+    notes = tmp_path / "notes"
     wi_entry_files.entry_path(notes, "20261023-000000-001.md", state="processing").write_text(
         "---\ntype: awi\nstate: processing\nsource: test\ntarget_repo: github.com/test/repo\n---\n\n# 観測\n\n"
         "## 反映内容と反映先\n\n観測を保存する。\n\n## 完成条件\n\n観測を完了する。\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    document = {
-        "選定": [
-            {
-                "WI": "20261023-000000-001.md",
-                "レーン": "lane-01",
-                "鮮度": {"status": "current", "later_commit_count": 0},
-            }
-        ],
-        "見込みの補正": {"係数": 1, "参照した記録": [], "除外した記録": []},
-        "レーンの所要時間": [
-            {
-                "レーン": "lane-01",
-                "統合状態": "統合済み" if integrated else "未統合",
-                "実装秒数": 60,
-                "統合秒数": 60,
-                "補正前の実装秒数": 60,
-                "補正前の統合秒数": 60,
-                "根拠": "隔離した観測試験",
-            }
-        ],
-        "初回配分": {
-            "候補WI": ["20261023-000000-001.md"],
-            "レーン割当": {"20261023-000000-001.md": "lane-01"},
-            "不可分成分": [{"WI": ["20261023-000000-001.md"], "結合条件": []}],
-        },
-    }
-    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
 
 
 def prepare_lane_verification(
@@ -127,8 +89,8 @@ def prepare_lane_verification(
 ) -> list[str]:
     """共有実行枠の競合試験へ、公開createで準備したlane integrateのargvを渡す。"""
     tmp_path.mkdir(parents=True, exist_ok=True)
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     head = git_repository.git_output(pathlib.Path(record["worktree"]), "rev-parse", "HEAD")
     handoff = tmp_path / "handoff.md"
     handoff.write_text("共有実行枠の観測", encoding="utf-8")
@@ -176,8 +138,8 @@ def _merged_integration(
     *,
     failed: bool = False,
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, dict[str, Any], dict[str, Any]]:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("成果", encoding="utf-8")
     reviewed = git_repository.commit_all(worktree, "成果")
@@ -204,8 +166,8 @@ def _timed_integration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, rebased: bool
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, str, list[str]]:
     # 実Gitの準備の余裕は保ち、対象argvだけ準備通知後に短い期限を開始する。
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys, "--timeout", "5")
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys, "--timeout", "5")
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果")
@@ -243,28 +205,6 @@ def _timed_integration(
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     monkeypatch.setattr(run_command, "execute", timed_execute)
     return repo, record, handoff, head, argv
-
-
-def _selection_with(path: pathlib.Path, wis: list[str], *, integrated: bool = True) -> None:
-    path.write_text(
-        yaml.safe_dump(
-            {
-                "選定": [{"WI": name, "レーン": "lane-01", "鮮度": {}} for name in wis],
-                "レーン上限の候補数": len(wis),
-                "レーン順序": [{"レーン": "lane-01", "統合状態": "統合済み" if integrated else "未統合"}],
-            },
-            allow_unicode=True,
-        ),
-        encoding="utf-8",
-    )
-
-
-def _legacy(record: dict[str, Any]) -> None:
-    path = pathlib.Path(record["record_path"])
-    stored = json.loads(path.read_text(encoding="utf-8"))
-    stored.pop("selection", None)
-    path.write_text(json.dumps(stored), encoding="utf-8")
-    pathlib.Path(record["selection_file"]).unlink(missing_ok=True)
 
 
 _PLUGIN_ROOT = pathlib.Path(lane.__file__).resolve().parents[2]

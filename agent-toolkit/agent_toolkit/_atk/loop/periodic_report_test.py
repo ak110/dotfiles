@@ -19,15 +19,12 @@ from agent_toolkit._atk.loop import (
     snapshot,
 )
 from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
-    _QUEUE_CASES,
     NOW,
     REPO,
     SINCE,
     _Atk,
     _atk,
     _context,
-    _Queue,
-    _queue,
     _worktree,
 )
 from agent_toolkit._atk.loop.periodic_publication_test import _publication
@@ -115,15 +112,6 @@ def test_another_place_reports_only_its_own_starts_and_stops(
     _taken(context, reported, monkeypatch, host=host)
     result = periodic_commands.execute("report", context)
     assert result.handoff is handoff and ("着手" in result.text) is handoff
-
-
-def test_another_place_does_not_hand_over_the_shortfall(
-    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """3時間の採用と積み残しは全部の場所の合計なので、処理量の未達は公開担当の場所だけが伝える。  pyfltr: allow-comment"""
-    _QUEUE_CASES["処理量の不足"](queue)
-    _elsewhere(monkeypatch)
-    assert not queue.run(context).handoff
 
 
 def test_another_place_leaves_unpublished_commits_to_the_publisher(

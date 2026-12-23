@@ -10,7 +10,7 @@ import subprocess
 import tomllib
 import typing
 
-from agent_toolkit._atk import lane_deferred, lane_plan_save, outcome, run_command, verification_failures
+from agent_toolkit._atk import lane_deferred, outcome, run_command, verification_failures
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._atk.wi import layout as _wi_entry_layout
@@ -169,11 +169,10 @@ REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
 VALUE_REFERENCES = frozenset({"integrated_head_short", "completed_at", "lane_seconds"})
 
 
-def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str], *, key: str = "") -> list[str]:
+def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str]) -> list[str]:
     if values:
         argv = _expand_finalization_values(record, values, argv)
-    # 計画保存は証拠と照合するargvを保持し、実行時に現行CLIへ切り替える。  # pyfltr: allow-comment
-    if argv and lane_plan_save.arguments(key, argv) is None:
+    if argv:
         program = pathlib.Path(argv[0])
         if program.is_absolute() and program.parts[-2:] == ("scripts", "atk") and not program.exists():
             return atk_script(*argv[1:])
@@ -272,27 +271,22 @@ def integration_command(
     shared_slot: bool | None = None,
     narrow_from: str | None = None,
 ) -> None:
-    plan_args = lane_plan_save.arguments(key, argv)
-    if key in state["completed"] and plan_args is None:
+    if key in state["completed"]:
         return
-    recovered, environment, error = lane_plan_save.prepare(record, state, key, argv)
-    if error is not None:
-        raise IntegrationStepError(error, state, record["record_path"], key)
-    if recovered or key in state["completed"]:
-        return
-    if plan_args is None and _resumes_saved_transition(state, key, argv):
+    if _resumes_saved_transition(state, key, argv):
         _finish_saved_transition(record, state, key)
         return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
+    environment: dict[str, str] | None = None
     if is_verification and _lane_records.ci_fix_marker(pathlib.Path(record["record_path"])).exists():
-        environment = {**(environment or {}), delegated_session.SLOT_PRIORITY_ENV: "1"}
+        environment = {delegated_session.SLOT_PRIORITY_ENV: "1"}
     if narrow_from is not None and _same_conditions(narrow_from, environment):
         environment = {**(environment or {}), PREVIOUS_RECORD_ENV: narrow_from}
     else:
         narrow_from = None
     observed, code, failure = run_command.execute(
-        atk_script(*plan_args) if plan_args is not None else argv,
+        argv,
         cwd,
         timeout,
         verification=require_slot,
@@ -310,7 +304,7 @@ def integration_command(
     if code == 0 and (transition := _finalization_transition(key, argv)) is not None:
         observed["wi_transition"] = transition
     state.setdefault("results", {})[key] = observed
-    if code == 0 and plan_args is None:
+    if code == 0:
         state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
     unstable = ""
@@ -327,10 +321,6 @@ def integration_command(
         outcome.report_warning(
             f"統合の{key}: {unstable}", next_action="統合は続くため、示した試験の不安定さを別の作業として直す"
         )
-    if plan_args is not None:
-        evidence = pathlib.Path(state["plan_saves"][key]["evidence"])
-        if error := lane_plan_save.finish(record, state, key, plan_args, evidence, saved_state="local"):
-            raise IntegrationStepError(error, state, record["record_path"], key)
 
 
 _TRANSITION_STATES = {"adopt": "adopted", "reject": "rejected"}
@@ -371,19 +361,12 @@ def _prior_wi_transitions(prior: dict[str, typing.Any], name: str) -> list[dict[
 
 
 def prior_finalization(
-    record: dict[str, typing.Any],
     prior: dict[str, typing.Any],
     manifest: dict[str, typing.Any],
     *,
     attempted: typing.Container[str] = (),
-) -> tuple[dict[str, pathlib.Path], dict[str, dict[str, typing.Any]]]:
-    plans: dict[str, pathlib.Path] = {}
+) -> dict[str, dict[str, typing.Any]]:
     wis: dict[str, dict[str, typing.Any]] = {}
-    for row in manifest["plans"]:
-        for index, argv in enumerate(row["commands"]):
-            key = f"plans:{row['name']}:{index}"
-            if key not in attempted and (evidence := lane_plan_save.prior_save(record, prior, key, argv)) is not None:
-                plans[key] = evidence
     for row in manifest["wis"]:
         name = row["name"]
         for index, argv in enumerate(row["commands"]):
@@ -405,16 +388,7 @@ def prior_finalization(
                     )
                 )
             wis[key] = transition
-    return plans, wis
-
-
-def finish_prior_plan(
-    record: dict[str, typing.Any], state: dict[str, typing.Any], key: str, argv: list[str], evidence: pathlib.Path
-) -> None:
-    args = lane_plan_save.arguments(key, argv)
-    assert args is not None
-    if error := lane_plan_save.finish(record, state, key, args, evidence, saved_state="previous"):
-        raise IntegrationStepError(error, state, record["record_path"], key)
+    return wis
 
 
 def _resumes_saved_transition(state: dict[str, typing.Any], key: str, argv: list[str]) -> bool:

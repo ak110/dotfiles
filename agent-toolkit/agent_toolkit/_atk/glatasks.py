@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 
 from agent_toolkit._atk import config
-from agent_toolkit._common import storage_locations
+from agent_toolkit._common import json_file, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 
 AUTH_FILENAME = "glatasks-auth.json"
@@ -64,14 +64,7 @@ def auth_file_path() -> pathlib.Path:
 
 
 def load_auth() -> dict[str, Any] | None:
-    path = auth_file_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except OSError, ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+    return json_file.read_object(auth_file_path())
 
 
 def save_auth(data: dict[str, Any]) -> pathlib.Path:

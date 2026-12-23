@@ -34,6 +34,7 @@ from pytools._internal import (
     setup_cli_common,
     setup_desktop_commander_mcp,
     setup_mise,
+    setup_mise_tools,
     update_log,
 )
 
@@ -558,7 +559,14 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
         for path in paths:
             changed |= _remove(path)
         if not keep_node:
-            _command([str(mise), "prune", "-y"])
+            arguments = setup_mise_tools.prune_arguments(mise)
+            if arguments is None:
+                logger.warning(
+                    "miseの設定が選ぶ版を確かめられないため、使わない版を残した。"
+                    "`mise ls --current`の失敗を解消して`update-dotfiles`を再実行する"
+                )
+            else:
+                _command([str(mise), *arguments])
         _command([str(mise), "reshim", "--force"])
     except (OSError, ValueError, RuntimeError, psutil.Error) as error:
         return post_apply_outcome.PostApplyOutcome(

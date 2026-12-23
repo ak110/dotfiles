@@ -7,15 +7,7 @@ import pathlib
 import shlex
 import typing
 
-import yaml
-
-from agent_toolkit._atk import (
-    config_repositories,
-    config_settings,
-    lane_prepare_outputs,
-    selection_resume,
-    selection_validation,
-)
+from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
@@ -26,7 +18,7 @@ from agent_toolkit._common import worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as git_remote
-from agent_toolkit._plan import locations, selection
+from agent_toolkit._plan import locations
 
 
 def _initial_launch_time() -> str:
@@ -121,8 +113,8 @@ def _only_owned_branch(record: dict[str, typing.Any], state: _lane_records.Resou
     )
 
 
-def _has_pending(selection: dict[str, typing.Any]) -> bool:
-    return bool(set(selection["lane_wis"]) - set(selection["processed_wis"]))
+def _has_pending(current: dict[str, typing.Any]) -> bool:
+    return bool(set(current["lane_wis"]) - set(current["processed_wis"]))
 
 
 def _holds_slot(record: dict[str, typing.Any], common: str) -> bool:
@@ -208,7 +200,9 @@ def _require_current_merge_work(repo: pathlib.Path, base_branch: str, wis: set[s
     ]
     if obsolete:
         raise ValueError(
-            Check.MISTAKE.explain(f"統合済みで観測だけが残るWI（{', '.join(obsolete)}）。観測は元の担当で続け、選定を更新する")
+            Check.MISTAKE.explain(
+                f"統合済みで観測だけが残るWI（{', '.join(obsolete)}）。観測は元の担当で続け、そのWIを割り当てから外す"
+            )
         )
 
 
@@ -229,8 +223,7 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
             "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
             "統合を最終化した割当は公開前でも回収できる。"
             "延期adoptだけが残る最終化済みの割当は、先に延期のWIへ観測担当を記録する"
-            "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行い、"
-            "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`の後に回収する）"
+            "（`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行う）"
         )
     )
 
@@ -297,7 +290,6 @@ def _command_with_procedure(args: argparse.Namespace, procedure: pathlib.Path) -
         "integration_worktree",
         "base_branch",
         "lane",
-        "selection_file",
         "wi",
         "branch",
         "worktree",
@@ -324,28 +316,6 @@ def _require_toplevel(repo: pathlib.Path) -> None:
         )
 
 
-def _validate_selection(args: argparse.Namespace) -> None:
-    path = args.selection_file
-    try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, yaml.YAMLError) as error:
-        raise ValueError(f"選定原本を読み込めない: {path}: {error}") from error
-    selection_validation.drop_deprecated_fields(document)
-    errors, model_errors = selection_validation.saved_structure_errors(document, require_bound=False)
-    if not (errors or model_errors) and isinstance(document, dict):
-        items = typing.cast(list[dict[str, object]], selection.decisions(document) or [])
-        rows = selection.lane_costs(document) or []
-        errors.extend(error.reason for error in selection_resume.resume_plan_errors(items, check_plan_body=False))
-        errors.extend(error.reason for error in selection_validation.lane_stage_errors(document, items, rows))
-        if selection.INITIAL_ALLOCATION_KEY in document:
-            errors.extend(error.reason for error in selection_validation.allocation_errors(document))
-    if errors or model_errors:
-        details = "\n".join([*model_errors, *errors])
-        raise ValueError(
-            Check.MISTAKE.explain(f"選定結果の内容が不正: {path}\n{details}\n原本を直して、pick-wi-checkで検査する")
-        )
-
-
 def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool = False) -> dict[str, typing.Any]:
     force = bool(getattr(args, "force", False))
     reason = (getattr(args, "reason", None) or "").strip() or None
@@ -358,15 +328,13 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         raise ValueError(
             Check.MISTAKE.explain("lane-<先頭WIのID>の割当は固定作成先の空き番号を使うため、--worktreeと併用しない")
         )
-    for path in (args.repo, args.selection_file, args.worktree, args.commands_file):
+    for path in (args.repo, args.worktree, args.commands_file):
         if path is not None and not path.is_absolute():
-            raise ValueError(Check.MISTAKE.explain("repo・選定・作成先・手順は絶対パスで指定する"))
+            raise ValueError(Check.MISTAKE.explain("repo・作成先・手順は絶対パスで指定する"))
     repo = args.repo.resolve()
     _require_toplevel(repo)
     common = _lane_records.common(repo)
-    if args.selection_file is not None:
-        _validate_selection(args)
-    elif not args.wi or not all(DATED_NAME.fullmatch(name) for name in args.wi):
+    if not args.wi or not all(DATED_NAME.fullmatch(name) for name in args.wi):
         raise ValueError(Check.MISTAKE.explain("--wiには割り当てるWIのファイル名（YYYYMMDD-HHMMSS-NNN.md）を指定する"))
     commands = _lane_records.commands(args.commands_file)
     project_hook = worktree_hooks.configured(repo)
@@ -384,10 +352,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):
                 raise ValueError(Check.DATA.explain("既存レーンのrepoまたは統合先が入力と異なる。登録の入力で再実行する"))
+            _lane_records.drop_selection_file(existing)
             previous_wis = list(existing.get("wis", []))
-            allocated_before = set(previous_wis)
-            if existing.get("selection_file") and drain.refusing() is not None:
-                allocated_before |= set(_lane_records.allocation(existing)["lane_wis"])
             bypass_warnings: list[str] = []
             if _is_wi_shrink(existing, args):
                 wis_only = _validate_wi_shrink(existing, args, callers, force=force, reason=reason, warnings=bypass_warnings)
@@ -398,29 +364,24 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             else:
                 _lane_records.require_writable(existing, callers)
                 wis_only = _adds_wis_only(existing, args)
-            selection_file = None if args.selection_file is None else str(args.selection_file.resolve())
-            new_run = selection_file != existing.get("selection_file")
-            existing["selection_file"] = selection_file
-            if args.wi:
-                existing["wis"] = sorted(set(args.wi))
+            existing["wis"] = sorted(set(args.wi))
             # 再開した割当のWIは再び担当するため、前の回の返却を回収の根拠に残さない。  # pyfltr: allow-comment
             existing.pop(_lane_records.RETURNED_KEY, None)
             current = _lane_records.allocation(existing)
-            drain.require_assignable(set(current["lane_wis"]) - allocated_before)
-            saved = existing
+            drain.require_assignable(set(current["lane_wis"]) - set(previous_wis))
             with _lane_records.placement_locked(common, scope):
                 _require_current_merge_work(repo, args.base_branch, set(current["lane_wis"]) - set(previous_wis))
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
-                if args.wi:
-                    # 他の作成が同じWIを重ねないよう、割当のWIだけを排他の中で先に保存する。  # pyfltr: allow-comment
-                    saved = json.loads(path.read_text(encoding="utf-8"))
-                    saved["wis"] = existing["wis"]
-                    saved.pop(_lane_records.RETURNED_KEY, None)
-                    _lane_records.save(path, saved)
+                # 他の作成が同じWIを重ねないよう、割当のWIだけを排他の中で先に保存する。  # pyfltr: allow-comment
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                saved["wis"] = existing["wis"]
+                for key in ("selection_file", _lane_records.RETURNED_KEY):
+                    saved.pop(key, None)
+                _lane_records.save(path, saved)
             try:
-                claims = _claim(args, callers, current, requested=set(current["lane_wis"]) - set(previous_wis))
+                claims = _claim(callers, current, requested=set(current["lane_wis"]) - set(previous_wis))
             except BaseException as error:
-                if args.wi and (note := _restore_wis(common, scope, path, previous_wis, existing["wis"])):
+                if note := _restore_wis(common, scope, path, previous_wis, existing["wis"]):
                     raise ValueError(f"{str(error).rstrip('。')}。{note}") from error
                 raise
             if _drop_taken(existing, claims):
@@ -447,15 +408,12 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     scope=scope,
                     limit=limit,
                     bounded=bounded,
-                    new_run=new_run,
                     commands=commands,
                 )
             except BaseException as error:
                 _lane_claims.release(claims.started, callers)
-                if not args.wi:
-                    raise
                 notes = [_restore_wis(common, scope, path, previous_wis, existing["wis"])]
-                if not set(previous_wis) <= set(args.wi) and args.selection_file is None:
+                if not set(previous_wis) <= set(args.wi):
                     notes.append(
                         f"既存の割当（{len(previous_wis)}件）を全て--wiへ含めて足すと、branchを動かさずに割当だけを増やせる"
                     )
@@ -527,8 +485,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "branch": branch,
                 "worktree": str(worktree),
                 "managed_temp": None,
-                "selection_file": None if args.selection_file is None else str(args.selection_file.resolve()),
-                "wis": sorted(set(args.wi or [])),
+                "wis": sorted(set(args.wi)),
                 "commands": commands,
                 "procedure_timeout": args.timeout,
                 "initial_head": initial_head,
@@ -543,7 +500,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _require_unshared_wis(common, args.base_branch, path, allocated)
             _lane_records.save(path, record)
         try:
-            claims = _claim(args, callers, _lane_records.allocation(record), requested=set(allocated))
+            claims = _claim(callers, _lane_records.allocation(record), requested=set(allocated))
         except BaseException:
             # 着手できない割り当ての登録を残すと、番号と作成先を占有し続ける。  # pyfltr: allow-comment
             _lane_records.retire_record(path, lock)
@@ -558,12 +515,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         return dict(_lane_records.record_summary(record), record_path=str(path), reused=False, **claims.result())
 
 
-def _claim(
-    args: argparse.Namespace, callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]
-) -> _lane_claims.Claims:
-    """割り当ての未処置のWIに着手する。選定原本は書き換えられないため、外すWIがあれば失敗させる。  pyfltr: allow-comment"""
+def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
+    """割り当ての未処置のWIに着手する。  pyfltr: allow-comment"""
     pending = set(current["lane_wis"]) - set(current["processed_wis"])
-    return _lane_claims.claim(pending, callers, requested=requested & pending, partial=args.selection_file is None)
+    return _lane_claims.claim(pending, callers, requested=requested & pending)
 
 
 def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
@@ -585,7 +540,6 @@ def _reuse(
     scope: str | None,
     limit: int,
     bounded: bool,
-    new_run: bool,
     commands: dict[str, typing.Any],
 ) -> dict[str, typing.Any]:
     if args.commands_file is not None:
@@ -613,10 +567,6 @@ def _reuse(
         )
     if registered == existing["branch"]:
         refresh_finalized_lane(existing, current, callers)
-        if new_run and existing.get("integration", {}).get("phase") == "finalized" and not current["integrated"]:
-            existing["previous_integration"] = _lane_records.integration_receipt(existing.pop("integration"))
-            existing.pop("lane_started_at", None)
-            existing["initial_head"] = _lane_records.git(pathlib.Path(existing["worktree"]), "rev-parse", "HEAD")
         _record_start_if_missing(existing)
         _lane_records.save(path, existing)
         return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
@@ -627,8 +577,8 @@ _UNFINISHED_INTEGRATION = frozenset({"prepared", "merging", "verified", "git-int
 
 
 def _is_wi_shrink(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
-    """選定YAMLを使わない既存割当からWIを外す縮小の指定かを返す。  pyfltr: allow-comment"""
-    if not args.wi or args.selection_file is not None or existing.get("selection_file") or args.commands_file is not None:
+    """既存の割当からWIを外す縮小の指定かを返す。  pyfltr: allow-comment"""
+    if args.commands_file is not None:
         return False
     return set(args.wi) < set(existing.get("wis", []))
 
@@ -694,10 +644,13 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
     `atk lane integrate`が入力を保存してから最終化するまでの間は、統合の集合が変わるため足さずに止める。
     pyfltr: allow-comment
     """
-    if not args.wi or args.selection_file is not None or existing.get("selection_file") or args.commands_file is not None:
+    if args.commands_file is not None:
         return False
-    if not set(existing.get("wis", [])) < set(args.wi):
-        return False
+    return set(existing.get("wis", [])) < set(args.wi) and _keeps_branch(existing)
+
+
+def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
+    """WIを足す時に、branchを統合先へ進めずに済むか。統合の途中なら断る。  pyfltr: allow-comment"""
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
@@ -727,10 +680,25 @@ def _restore_wis(common: str, scope: str | None, path: pathlib.Path, previous: l
     return None
 
 
+def require_addable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
+    """準備を終えたレーンへWIを足せなければ、`atk lane create`と同じ条件で断る。  pyfltr: allow-comment"""
+    if _keeps_branch(record):
+        return
+    if _lane_records.worktrees(pathlib.Path(record["repo"])).get(record["worktree"]) != record["branch"]:
+        raise ValueError(Check.DATA.explain(f"レーンの作業ツリーが登録と一致しない: {record['worktree']}"))
+    _forward_base(record, _lane_records.allocation(dict(record)), callers)
+
+
 def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typing.Any], callers: frozenset[str]) -> None:
+    if (base := _forward_base(record, current, callers)) is not None:
+        _lane_records.git(pathlib.Path(record["worktree"]), "-c", "submodule.recurse=false", "merge", "--ff-only", base)
+
+
+def _forward_base(record: dict[str, typing.Any], current: dict[str, typing.Any], callers: frozenset[str]) -> str | None:
+    """最終化したレーンを早送りする先の統合先のcommit。早送りが要らなければNoneを返す。  pyfltr: allow-comment"""
     integration = record.get("integration", {})
     if integration.get("phase") != "finalized" or current["integrated"]:
-        return
+        return None
     worktree = pathlib.Path(record["worktree"])
     head = _lane_records.git(worktree, "rev-parse", "HEAD")
     base = _lane_records.git(pathlib.Path(record["repo"]), "rev-parse", f"refs/heads/{record['base_branch']}")
@@ -739,7 +707,7 @@ def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typ
             Check.DATA.explain("再開するレーンに最終化後の成果か未コミット変更がある。現在の担当へ戻して成果を検収する")
         )
     if head == base:
-        return
+        return None
     writers = _lane_activity.unowned_writers((worktree,), _lane_activity.caller_chain() | callers)
     if writers:
         raise ValueError(
@@ -749,10 +717,10 @@ def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typ
         )
     if not _lane_records.is_ancestor(worktree, head, base):
         if head == record.get("resumed_head") and _has_pending(current):
-            return
+            return None
         raise ValueError(
             Check.DATA.explain(
                 "統合先と再開レーンをfast-forwardで対応付けられない。保存済み成果と履歴を検収し、元レーンの資源を再準備する"
             )
         )
-    _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--ff-only", base)
+    return base

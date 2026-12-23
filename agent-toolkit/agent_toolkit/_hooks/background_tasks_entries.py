@@ -7,6 +7,7 @@ import pathlib
 import typing
 lazy import collections.abc
 
+from agent_toolkit._common import json_file
 lazy from agent_toolkit._common import state_paths
 lazy from agent_toolkit._common import transcript as _transcript
 lazy from agent_toolkit._common.atomic_file import atomic_write
@@ -240,12 +241,7 @@ def _collect_nested_agent_launches(
         return set(), {}
 
     cache_path = nested_launch_cache_directory() / f"{hashlib.sha256(transcript_path.encode()).hexdigest()[:32]}.json"
-    try:
-        cached = json.loads(cache_path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        cached = {}
-    if not isinstance(cached, dict):
-        cached = {}
+    cached = json_file.read_object(cache_path) or {}
     current: dict[str, _ChildLaunches] = {}
     launched: set[str] = set()
     task_id_map: dict[str, set[str]] = {}

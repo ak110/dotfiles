@@ -28,7 +28,7 @@ def _capture(tree: pathlib.Path, args: list[str], *, prefix: tuple[str, ...] = (
     result = git_command.run(
         ["--no-replace-objects", "-c", "advice.graftFileDeprecated=false", *prefix, *args],
         tree,
-        env={**os.environ, "GIT_GRAFT_FILE": os.devnull},
+        env=git_command.repository_environment(GIT_GRAFT_FILE=os.devnull),
         capture_output=True,
         text=True,
         check=False,

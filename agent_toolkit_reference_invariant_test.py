@@ -52,14 +52,6 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/session_review.py")),
     (f"{_PLUGIN_PREFIX}:session-review", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
-    (
-        f"{_PLUGIN_PREFIX}:session-review",
-        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
-    ),
-    (
-        f"{_PLUGIN_PREFIX}:session-review-batch",
-        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
-    ),
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/termination_evidence.py",
@@ -126,10 +118,7 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     if _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
         return f"{location} 廃止したスキル参照 {reference}。今あるスキルの`description`から移設先を選ぶ。"
     if reference == f"{_PLUGIN_PREFIX}/share/session-conversation-extraction.md":
-        return (
-            f"{location} 廃止した参照 {reference}。"
-            "agent-toolkit:work-contract/references/continuing-work.md「会話の少量取得」へ置き換える。"
-        )
+        return f"{location} 廃止した参照 {reference}。agent-toolkit:work-contract/SKILL.md「会話の少量取得」へ置き換える。"
     return f"{location} 参照先が存在しない: {reference}。現行のパスへ置き換える。"
 
 
@@ -182,7 +171,7 @@ def test_moved_root_resource_names_its_replacement(tmp_path: pathlib.Path) -> No
     assert _unresolved_references(tmp_path, [source]) == [(reference, source)]
     diagnostic = _reference_diagnostic(tmp_path, source, reference)
     assert diagnostic.startswith(f"{source}:3: 廃止した参照 {reference}。")
-    assert "work-contract/references/continuing-work.md「会話の少量取得」へ置き換える" in diagnostic
+    assert "work-contract/SKILL.md「会話の少量取得」へ置き換える" in diagnostic
 
 
 def test_existing_references_resolve(tmp_path: pathlib.Path) -> None:

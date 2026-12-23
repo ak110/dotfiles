@@ -7,7 +7,6 @@ import pathlib
 from typing import Any
 
 import pytest
-import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, config_repositories, lane, lane_claims, lane_records
@@ -142,28 +141,6 @@ def test_create_leaves_nothing_when_every_wi_is_held_elsewhere(
     assert code == 0, stderr
     code, _created, stderr = _create(capsys, repo, _FIRST, _SECOND)
     assert code == 2 and _assigned(repo) == [_SECOND]
-
-
-def test_selection_file_is_not_started_partially(
-    tmp_path: pathlib.Path, notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """選定原本の割り当ては書き換えられないため、外すWIがあれば何も着手せずに登録も残さない。  pyfltr: allow-comment"""
-    write_awi(notes, _FIRST)
-    write_awi(notes, _SECOND)
-    git_repository.commit_all(notes, "WI")
-    _start_elsewhere(notes, _SECOND)
-    git_repository.commit_all(notes, "別の場所の着手")
-    selected = tmp_path / "selection.yaml"
-    document = {
-        "選定": [{"WI": name, "レーン": _LANE, "鮮度": {}} for name in (_FIRST, _SECOND)],
-        "レーン順序": [{"レーン": _LANE, "統合状態": "未統合"}],
-    }
-    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-    code, _created, stderr = _invoke(
-        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", _LANE, "--selection-file", str(selected)
-    )
-    assert code == 2 and "別の会話か場所が処理中" in stderr
-    assert _states(notes, _FIRST) == ["inbox"] and not _record_path(repo).exists()
 
 
 def test_prepare_failure_returns_wis_and_retry_starts_them(

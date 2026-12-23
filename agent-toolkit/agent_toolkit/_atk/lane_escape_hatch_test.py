@@ -14,9 +14,9 @@ from agent_toolkit._atk.wi import lease as wi_lease
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
 )
-from agent_toolkit._testing.lane_support import _create, _invoke, hold_leases
+from agent_toolkit._testing.lane_support import _create, _invoke, hold_leases, lane_wi
 
 
 def _write_json(path: pathlib.Path, data: dict[str, Any]) -> pathlib.Path:
@@ -27,8 +27,8 @@ def _write_json(path: pathlib.Path, data: dict[str, Any]) -> pathlib.Path:
 def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     marker = tmp_path / "verify-called"
     checker = [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('1')", str(marker)]
@@ -63,8 +63,8 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
 def test_explicit_project_verification_even_with_force(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], exit_code: int | None
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     if exit_code is not None:
@@ -99,8 +99,8 @@ def test_explicit_project_verification_even_with_force(
 def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows_force(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
@@ -141,8 +141,8 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
 def test_integrate_force_bypasses_trailer_and_reviewed_head_but_keeps_dirty_tree_guard(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "a.txt").write_text("1", encoding="utf-8")
     first = git_repository.commit_all(worktree, "trailerなしのcommit")
@@ -178,11 +178,10 @@ def test_integrate_force_bypasses_trailer_and_reviewed_head_but_keeps_dirty_tree
 def test_manual_merge_then_report_force_allows_normal_lane_delete(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     wi = "20261023-000000-001.md"
-    notes = selected.parent / "notes"
-    selected.unlink()
+    notes = tmp_path / "notes"
     worktree = pathlib.Path(record["worktree"])
     (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
     head = git_repository.commit_all(worktree, f"手動統合\n\nWI: {wi}")
@@ -242,9 +241,8 @@ def test_manual_merge_then_report_force_allows_normal_lane_delete(
 def test_manual_integration_digest_before_next_check(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scenario: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
-    selected.unlink()
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
     (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
@@ -258,7 +256,14 @@ def test_manual_integration_digest_before_next_check(
             "head": head,
             "integrated_head": head,
             "summary": "手動統合",
-            "outcome": {"plans": [], "adopted": [], "rejected": [], "deferred": [], "agent_docs": [], "agent_docs_total": []},
+            "outcome": {
+                "plans": [],
+                "adopted": [lane_wi()],
+                "rejected": [],
+                "deferred": [],
+                "agent_docs": [],
+                "agent_docs_total": [],
+            },
         },
     )
     args = ("report", "--record", str(record_path), "--file", str(report), "--force")
@@ -295,7 +300,9 @@ def test_manual_integration_digest_before_next_check(
 
     (worktree / "next.txt").write_text("次の成果", encoding="utf-8")
     next_head = git_repository.commit_all(worktree, "次の成果")
-    manifest = _write_json(tmp_path / "manifest.json", {"plans": [], "wis": [], "verification": []})
+    manifest = _write_json(
+        tmp_path / "manifest.json", {"plans": [], "wis": [{"name": lane_wi(), "commands": []}], "verification": []}
+    )
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, next_head), "--check-only")
     assert code == 0 and result["passed"] and result["reviewed_head"] == next_head, stderr
     assert record_path.read_bytes() == record_bytes
@@ -306,8 +313,8 @@ def test_manual_integration_digest_before_next_check(
 def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_guard(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     record_path = pathlib.Path(record["record_path"])
     worktree = pathlib.Path(record["worktree"])
 
@@ -338,8 +345,8 @@ def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_gua
 def test_lane_delete_force_detach_preserves_unmerged_branch_without_discard(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("未統合成果", encoding="utf-8")
     git_repository.commit_all(worktree, "未統合成果")

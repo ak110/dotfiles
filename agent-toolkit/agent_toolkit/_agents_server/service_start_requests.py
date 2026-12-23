@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import pathlib
 import uuid
 from collections.abc import Awaitable, Callable, Collection
@@ -17,7 +18,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
-from agent_toolkit._agents_server.service_transport import process_alive
+from agent_toolkit._agents_server.service_transport import process_alive, process_identity
 from agent_toolkit._agents_server.session_errors import (
     START_FAILURE_KEY,
     START_NOT_CREATED_EXCEPTION_KEY,
@@ -31,7 +32,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import runner_client
+lazy from agent_toolkit._agents_server import admission, runner_client
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
@@ -405,10 +406,18 @@ class StartRequests:
             if not receipt.done():
                 receipt.set_exception(error)
             return
-        if not receipt.done():
-            receipt.set_result(record)
-        if created:
-            await self._run(path, record, params, start)
+
+        def accept(state: service_types.StartRecord = record) -> None:
+            if not receipt.done():
+                receipt.set_result(state)
+
+        if not created:
+            accept()
+            return
+        # 担当の行ができる前に答えると、答えた直後に受付のプロセスが終わった時に依頼が消える。  # pyfltr: allow-comment
+        with runner_client.ON_ACCEPTED.set(accept):
+            settled = await self._run(path, record, params, start)
+        accept(settled)
 
     def _reserve(
         self,
@@ -467,9 +476,9 @@ class StartRequests:
         record: service_types.StartRecord,
         params: CallToolRequestParams,
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
-    ) -> None:
+    ) -> service_types.StartRecord:
         try:
-            with runner_client.REQUEST_ID.set(path.name):
+            with runner_client.REQUEST_ID.set(path.name), admission.REPLY_AWAITED.set(False):
                 result = await start(params)
             if (settled := settle_failure(record, result)) is not None:
                 record = settled
@@ -484,6 +493,7 @@ class StartRequests:
             else:
                 _LOG.exception("非同期起動の成否を確定できません")
         await run_file_operation(atomic_write, path, json.dumps(record))
+        return record
 
     def _finished(self, task: asyncio.Task[Any]) -> None:
         self.tasks.discard(task)
@@ -503,6 +513,9 @@ def _settle_from_runner(path: pathlib.Path, record: service_types.StartRecord) -
         return record
     if (outcome := runner_client.submitted_outcome(path.name)) is None:
         return record
+    if not outcome:
+        # 担当は受付のプロセスと別に進むため、返答が書かれるまで起動中と答える。  # pyfltr: allow-comment
+        return cast("service_types.Pending", {**record, "state": "pending", "process": process_identity(os.getpid())})
     error = outcome.get("error")
     if error is None:
         record = service_types.started(record, cast("service_types.StartResult", outcome))
@@ -518,7 +531,8 @@ def _settle_from_runner(path: pathlib.Path, record: service_types.StartRecord) -
 async def _attempt(start: Callable[[CallToolRequestParams], Awaitable[Any]], request: CallToolRequestParams) -> Any:
     """起動の結果か誤りを値で返す。予約の後の誤りは同期の経路が記録へ書く。  pyfltr: allow-comment"""
     try:
-        return await start(request)
+        with admission.REPLY_AWAITED.set(False):
+            return await start(request)
     except Exception as error:  # noqa: BLE001 -- 予約の前の誤りは応答へ返し、後の誤りは記録が持つ
         return error
 

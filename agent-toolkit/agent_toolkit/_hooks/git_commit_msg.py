@@ -40,7 +40,7 @@ def _existing_hook(name: str, directory: pathlib.Path, original: dict[str, str])
         if command is None or command[0] != "init" or not git_dir.is_absolute() or not stat.S_ISDIR(git_dir.stat().st_mode):
             resolved.check_returncode()
         path = _initial_hook_path(git_dir, name, original)
-    return path if path.resolve().parent != directory.resolve() and _executable_hook(path) else None
+    return path if path.resolve().parent != directory.resolve() and commit_hook_environment.is_executable_hook(path) else None
 
 
 def _forward_existing(
@@ -55,13 +55,6 @@ def _forward_existing(
         input=stdin,
         check=False,
     ).returncode
-
-
-def _executable_hook(path: pathlib.Path) -> bool:
-    try:
-        return stat.S_ISREG(path.stat().st_mode) and os.access(path, os.X_OK)
-    except FileNotFoundError, NotADirectoryError:
-        return False
 
 
 def _initial_hook_path(git_dir: pathlib.Path, name: str, original: dict[str, str]) -> pathlib.Path:
@@ -316,7 +309,10 @@ def _repository_restricted(original: dict[str, str]) -> bool:
         return False
     try:
         worktree = _git_text(original, "rev-parse", "--show-toplevel").strip()
-        restriction = repository_protection.path_restriction(worktree, git_commit=True)
+        git_directory = _git_text(original, "rev-parse", "--absolute-git-dir").strip()
+        restriction = repository_protection.path_restriction(
+            worktree, git_options=("--git-dir", git_directory), git_commit=True
+        )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         outcome.report_warning(
             f"commitするリポジトリの編集の可否を確かめていません: {error}",

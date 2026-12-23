@@ -50,6 +50,7 @@ import psutil
 import pytest
 
 from agent_toolkit._common import isolated_environment, storage_locations
+from agent_toolkit._git import environment as git_environment_names
 lazy from agent_toolkit._agents_server import service_forward
 lazy from agent_toolkit._atk import usage_refresh
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
@@ -64,25 +65,6 @@ CONFIG_DIRECTORY_ENVIRONMENT_NAMES = isolated_environment.CONFIG_DIRECTORY_ENVIR
 is_development_session_name = isolated_environment.is_development_session_name
 _GIT_IDENTITY_NAME = "test"
 _GIT_IDENTITY_EMAIL = "test@example.invalid"
-# `git rev-parse --local-env-vars`が示す呼び出し元のGit指定を、設定の差し替えより先に解除する。
-# commit hookのGIT_DIRを残すと、一時repoのinitが元repoの設定を書き換える。
-_GIT_LOCAL_ENVIRONMENT_NAMES = (
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_CONFIG",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_IMPLICIT_WORK_TREE",
-    "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE",
-    "GIT_NO_REPLACE_OBJECTS",
-    "GIT_REPLACE_REF_BASE",
-    "GIT_PREFIX",
-    "GIT_SHALLOW_FILE",
-    "GIT_COMMON_DIR",
-)
 _VENV_ENVIRONMENT_NAMES = (
     "UV_PROJECT_ENVIRONMENT",
     "VIRTUAL_ENV",
@@ -218,7 +200,9 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     # miseは作業ディレクトリの祖先から設定を探す。テストの一時領域が実ホームの配下にあると、HOMEを差し替えた子プロセスの
     # miseが祖先の`~/.config/mise/config.toml`を未信頼のプロジェクト設定として読んで失敗するため、探索をテスト領域で止める。
     monkeypatch.setenv("MISE_CEILING_PATHS", str(tmp_path))
-    for name in _GIT_LOCAL_ENVIRONMENT_NAMES:
+    # 呼び出し元のGit指定を、設定の差し替えより先に解除する。  # pyfltr: allow-comment
+    # commit hookのGIT_DIRを残すと、一時repoのinitが元repoの設定を書き換える。  # pyfltr: allow-comment
+    for name in git_environment_names.LOCAL_NAMES:
         monkeypatch.delenv(name, raising=False)
     # 識別情報を環境変数で与え、global・system設定を遮断する。テストが生成した作業ツリーを所有者差で
     # 拒否しないよう、`safe.directory=*`をコマンドスコープの設定として与える。
@@ -681,7 +665,7 @@ def assert_development_state_isolated(tmp_path: pathlib.Path) -> None:
     assert tempfile.gettempdir() == str(tmp_path)
     assert os.environ["GIT_CONFIG_GLOBAL"] == os.devnull
     assert os.environ["GIT_CONFIG_SYSTEM"] == os.devnull
-    for name in _GIT_LOCAL_ENVIRONMENT_NAMES:
+    for name in git_environment_names.LOCAL_NAMES:
         if name != "GIT_CONFIG_COUNT":
             assert name not in os.environ, name
     assert not inherited_session_names()

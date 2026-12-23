@@ -5,6 +5,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import stat
 from collections.abc import Mapping, Sequence
 
 from agent_toolkit._common import atomic_file, delegated_session, host_homes, native_launch, storage_locations
@@ -403,3 +404,10 @@ def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bo
         return False
     atomic_file.atomic_write(path, generated)
     return True
+
+
+def is_executable_hook(path: pathlib.Path) -> bool:
+    try:
+        return stat.S_ISREG(path.stat().st_mode) and os.access(path, os.X_OK)
+    except FileNotFoundError, NotADirectoryError:
+        return False

@@ -3,6 +3,7 @@ import collections
 import dataclasses
 import datetime
 import json
+import logging
 import os
 import pathlib
 import threading
@@ -86,6 +87,7 @@ OPERATION_TIMEOUT_SEC = {
     "process-loop-intervene-targets": 30.0,
     "process-loop-intervene": 30.0,
     "process-loop-drain": 60.0,
+    "process-loop-glatasks": 60.0,
 }
 
 
@@ -102,6 +104,16 @@ BACKOFF_INITIAL_SEC = 1.0
 
 
 BACKOFF_MAX_SEC = 30.0
+SHOWN_FAILURES = 2
+"""定期の取得の失敗を、警告として記録し画面に示し始める連続回数。1回だけの失敗は次の取り直しで回復することが多い。
+
+WIのGit同期の失敗を示す回数（`static/wi.js`）とそろえる。
+pyfltr: allow-comment
+"""
+
+
+def failure_level(failures: int) -> int:
+    return logging.WARNING if failures >= SHOWN_FAILURES else logging.INFO
 
 
 # リモート側で実行する短いPython bootstrap。組み立ての制約は`_atk_serve_remote`が定める。

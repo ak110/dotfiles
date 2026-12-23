@@ -15,7 +15,7 @@ from agent_toolkit._testing.lane_integration_support import (
     _cleanup_integration_manifest,
     _finalize_lane_for_cleanup,
     _integration_args,
-    _integration_selection,
+    _integration_setup,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
 
@@ -85,8 +85,8 @@ def test_early_delete_hypothesis_cache(
     idle_lane: None,
     case: str,
 ) -> None:
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     assert worktree.resolve().is_relative_to(tmp_path.resolve())
     (worktree / ".gitignore").write_text("/.hypothesis/\n/another-cache/\n", encoding="utf-8")
@@ -182,7 +182,6 @@ def test_early_delete_hypothesis_cache(
         (worktree / "feature.txt").write_bytes(b"uncommitted")
     elif case == "pending":
         saved = json.loads(path.read_text(encoding="utf-8"))
-        saved["selection_file"] = None
         saved["wis"].append("20261023-000000-002.md")
         lane_records.save(path, saved)
     elif case == "live":
@@ -278,7 +277,7 @@ def test_early_delete_rejects_overrides(
     capsys: pytest.CaptureFixture[str],
     flag: str,
 ) -> None:
-    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    _repo, record = _create(tmp_path, monkeypatch, capsys)
     code, _, stderr = _invoke(capsys, "delete", "--early", "--record", record["record_path"], flag)
     assert pathlib.Path(record["record_path"]).exists()
     assert code == 2 and "--early" in stderr
