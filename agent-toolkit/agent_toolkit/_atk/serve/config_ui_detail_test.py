@@ -392,15 +392,18 @@ async function runCase(startOrder) {
     requests[kind] = loadEntries({announce: kind === 'user'});
     await Promise.resolve();
   }
-  const [kind] = startOrder;
-  if (Object.keys(resolvers).length !== 1) throw new Error('同じ一覧の取得は共有する');
-  resolvers[kind].resolve({
-    ok: true, status: 200, statusText: 'OK',
-    json: async () => ({
-      entries: [{kind: 'awi', state: 'inbox', filename: `${kind}.md`, summary: kind}],
-      warnings: []
-    })
-  });
+  if (Object.keys(resolvers).length !== 1) throw new Error('同じ一覧の取得を同時に送らない');
+  for (const kind of startOrder) {
+    // 後の取得は、先の応答に相乗りせず、先の応答の後に始まる。  // pyfltr: allow-comment
+    while (!resolvers[kind]) await new Promise(resolve => setImmediate(resolve));
+    resolvers[kind].resolve({
+      ok: true, status: 200, statusText: 'OK',
+      json: async () => ({
+        entries: [{kind: 'awi', state: 'inbox', filename: `${kind}.md`, summary: kind}],
+        warnings: []
+      })
+    });
+  }
   await Promise.all(Object.values(requests));
   return {
     status: elements['result-status'].textContent,
@@ -425,8 +428,8 @@ process.stdout.write(JSON.stringify({
 """
     )
     assert [case["status"] for case in result["cases"]] == ["1件を表示"] * 2
-    assert result["cases"][0]["rows"] == ["user.md"]
-    assert result["cases"][1]["rows"] == ["sse.md"]
+    assert result["cases"][0]["rows"] == ["sse.md"]
+    assert result["cases"][1]["rows"] == ["user.md"]
     assert result["sseOnlyStatus"] == "SSE前の通知"
 
 

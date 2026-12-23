@@ -540,6 +540,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
   wiState.detailOriginKey = entryKey(entry);
   clearDialogMessages('detail');
   wiState.detailRequestPending = true;
+  wiState.detailReloadDeferred = false;
   renderListLoading();
   const pendingKey = origin?.closest('.entry-row') ? entryKey(entry) : '';
   if (pendingKey) markDetailPending(pendingKey, 1);
@@ -568,6 +569,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
     if (requestIsCurrent()) {
       wiState.detailRequestPending = false;
       renderListLoading();
+      if (wiState.detailReloadDeferred) void reloadOpenDetailFromExternalChange();
     }
   }
 }
@@ -684,6 +686,11 @@ function deferDetailReloadWhileMutating() {
 }
 
 export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
+  // 開くための取得の間に届いた変更は、その応答に入っていないことがあるため、開いた後に読み直す。 pyfltr: allow-comment
+  if (wiState.detailRequestPending) {
+    wiState.detailReloadDeferred = true;
+    return;
+  }
   if (!byId('detail-dialog').open || !wiState.currentEntry) return;
   if (wiState.detailOriginKey !== entryKey(wiState.currentEntry)) return;
   if (deferDetailReloadWhileMutating()) return;

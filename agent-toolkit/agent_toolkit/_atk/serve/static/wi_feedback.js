@@ -35,8 +35,11 @@ export async function api(path, {timing = {}, ...options} = {}) {
     '/api/entries/return-to-inbox': 'inboxへ戻す'
   }[route] || '詳細取得・保存';
   const target = entryMatch ? entryMatch.slice(1).map(decodeURIComponent).join('/') : operation;
+  // 進行中の読み取りの応答には、始めた後の変更が入っていないことがあるため、相乗りせずに読み直す。 pyfltr: allow-comment
+  // 変更通知の読み直しだけを分けると、後から始めた読み取りが古い応答で上書きする。 pyfltr: allow-comment
   const request = {
     ...options,
+    ...(options.method ? {} : {fresh: true}),
     headers: {'Content-Type': 'application/json', ...(options.headers || {})}
   };
   try {
