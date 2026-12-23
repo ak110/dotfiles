@@ -399,6 +399,50 @@ class TestStashLifecycle:
         assert _git(local, "status", "--porcelain=v1") == before
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
 
+    @pytest.mark.parametrize("command", ["stash", "rebase", "reset"])
+    def test_interrupt_after_failed_pull_restores_or_guides(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: str
+    ) -> None:
+        """取得の失敗後の復元と競合の回復は、間に中断が届いても最後まで行う。  pyfltr: allow-comment"""
+        local, seed, _remote = _create_git_pair(tmp_path)
+        conflicting = command != "stash"
+        if conflicting:
+            (local / "tracked.txt").write_text("local commit\n", encoding="utf-8")
+            _git(local, "commit", "-am", "local")
+            (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
+            _git(seed, "commit", "-am", "upstream")
+            _git(seed, "push")
+        (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
+        before = _git(local, "status", "--porcelain=v1")
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        change = update_dotfiles_process.run_git_change
+        interrupted: list[str] = []
+
+        def pull(*_args: object, **_kwargs: object) -> int:
+            assert not conflicting or not change("pull", "--rebase")
+            return 1
+
+        def interrupted_change(*arguments: str) -> bool:
+            if arguments[0] == command:
+                interrupted.append(command)
+                signal.raise_signal(signal.SIGINT)
+            return change(*arguments)
+
+        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", pull)
+        monkeypatch.setattr(update_dotfiles_process, "run_git_change", interrupted_change)
+
+        with pytest.raises(KeyboardInterrupt):
+            _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
+
+        assert interrupted == [command]
+        if conflicting:
+            assert _git(local, "status", "--porcelain=v1") == ""
+            assert _git(local, "rev-parse", "HEAD") == _git(seed, "rev-parse", "HEAD")
+            saved = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
+            assert f"git stash apply --index {saved}" in capsys.readouterr().err
+        else:
+            assert _git(local, "status", "--porcelain=v1") == before
+
     @pytest.mark.windows
     @pytest.mark.parametrize("origin", ["restore-conflict", "drop-failure", "reclaim-failure"])
     def test_left_backup_is_announced_then_deleted_after_retention(
