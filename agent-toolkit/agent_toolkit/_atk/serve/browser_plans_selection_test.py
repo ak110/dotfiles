@@ -448,3 +448,33 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(
     gaps = await page.locator("#screen-plans .plan-actions").evaluate(_TOOLBAR_GAPS_SCRIPT)
     assert len(gaps) >= 2, gaps
     assert set(gaps) == {8}, gaps
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await page.locator("#preview h1").wait_for(state="visible")
+    read = asyncio.Event()
+    release = asyncio.Event()
+
+    async def list_files(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        files = await response.json()
+        if read.is_set():
+            await route.fulfill(json=[*files, {**files[0], "path": "added-later.md"}])
+            return
+        read.set()
+        await release.wait()
+        await route.fulfill(json=files)
+
+    await page.route("**/api/plans/files", list_files)
+    resync = "window.dispatchEvent(new Event('focus'))"
+    await page.evaluate(resync)
+    await read.wait()
+    # pyfltr: allow-comment 2回目の取り直しが一覧の要求まで進んでから、1回目の応答を返す。
+    async with page.expect_response("**/api/plans/root-status"):
+        await page.evaluate(resync)
+    await page.wait_for_timeout(100)
+    release.set()
+    await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
