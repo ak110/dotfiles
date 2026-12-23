@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import re
 from typing import Any
 
-from agent_toolkit._common import requirement_units
+from agent_toolkit._common import requirement_units, shell_segments, shell_tokens
 from session_evidence_extract import _HOOK_NOTICE_MARKER, _codex_text_blocks, _CollectedRecord, _launch_mode, _text_blocks
 from session_evidence_stats import _stats_summary_data
-from session_evidence_tool_calls_definitions import _expected_body_read
 from session_evidence_tool_calls_records import (
     _conversation_tool_calls,
     _persisted_result_metrics,
@@ -33,6 +33,32 @@ def _string_values(value: Any) -> list[str]:
     if isinstance(value, list):
         return [text for child in value for text in _string_values(child)]
     return []
+
+
+def _expected_body_read(tool: str, inputs: dict[str, Any]) -> bool:
+    name = tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    if name in {"Read", "read_file", "Skill", "read", "skill"}:
+        return True
+    if name not in {"Bash", "bash", "shell", "exec_command", "CommandExecution"}:
+        return False
+    command = inputs.get("command", inputs.get("cmd"))
+    if not isinstance(command, str):
+        return False
+    commands = shell_segments.split_bash_commands(command)
+    if len(commands) != 1:
+        return False
+    try:
+        words = shell_tokens.split_words(commands[0][1])
+    except ValueError:
+        return False
+
+    if any(word.redirection or set("()<>") & set(word.unquoted) for word in words):
+        return False
+    argv = list(words)
+    if not argv:
+        return False
+    executable = pathlib.PurePosixPath(argv[0]).name
+    return executable == "cat" or shell_tokens.is_atk_command(argv) and argv[1:2] == ["read-file"]
 
 
 def _input_component(name: str, inputs: dict[str, Any]) -> str:
