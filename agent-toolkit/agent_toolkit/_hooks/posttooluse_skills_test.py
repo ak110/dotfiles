@@ -1,9 +1,11 @@
 """posttooluse_skillsの契約テスト。"""
 
 import json
+import time
 
 import pytest
 
+from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._common import session_state, uwi_watch
 from agent_toolkit._hooks import posttooluse
 
@@ -82,3 +84,47 @@ class TestUwiCompletionNotice:
         assert unanswered not in context
         assert uwi_watch.awaiting(session_state.read_state(sid)) == [unanswered]
         assert not run(payload)
+
+    @pytest.mark.cpu_limit(2.5, reason="同じUWIへの回答4件を、実際の保存形式とhookの本体で順に届ける。")
+    def test_every_answer_to_the_same_uwi_is_delivered_once(self, tmp_path, monkeypatch, capsys):
+        """聞き直しの後の回答と、続けて投稿した回答も、文が前回と同じでも1回ずつ届く。  pyfltr: allow-comment"""
+        root = tmp_path / "private-notes"
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(root))
+        name = "20261224-000000-001.md"
+        path = root / "2026" / "12" / name
+        path.parent.mkdir(parents=True)
+        metadata = {"state": "inbox", "type": "uwi", "target_repo": "example.com/owner/repo", "question_type": "choice"}
+        question = uwi_thread.QuestionInput("方針は？", (uwi_thread.Choice("A"), uwi_thread.Choice("B")), "理由", "不要")
+        thread = uwi_thread.new_question_thread(question)
+
+        def post(*posts):
+            nonlocal thread
+            thread = thread.with_posts([*thread.posts, *posts])
+            path.write_text(frontmatter.serialize_frontmatter(metadata, thread.render()), encoding="utf-8")
+
+        sid = "uwi-repeated-answers"
+        assert uwi_watch.add(sid, [name])
+        payload = json.dumps({"session_id": sid, "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {}})
+
+        def notified():
+            capsys.readouterr()
+            assert posttooluse.main(payload) == 0
+            return "新たに回答されたUWI" in capsys.readouterr().out
+
+        post(uwi_thread.user_post("A"))
+        assert [notified(), notified()] == [True, False]
+        post(uwi_thread.question_post(question))
+        assert not notified()
+        post(uwi_thread.user_post("B"))
+        assert [notified(), notified()] == [True, False]
+        post(uwi_thread.user_post("やはりA"))
+        assert [notified(), notified()] == [True, False]
+
+        # 通知を出力する前にhookが止まった回答は、次に知らせ直す。  pyfltr: allow-comment
+        post(uwi_thread.user_post("Bに戻す"))
+        with monkeypatch.context() as killed:
+            killed.setattr(posttooluse, "emit_response", lambda _response: None)
+            assert not notified()
+        now = time.time() + 3600
+        monkeypatch.setattr(time, "time", lambda: now)
+        assert [notified(), notified()] == [True, False]
