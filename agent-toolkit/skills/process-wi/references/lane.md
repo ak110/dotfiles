@@ -4,7 +4,7 @@
 通常の経路はこの1本で進め、ほかの資料は次の条件に当たった時だけ読む。
 判断は次の9つの原則に従う（ここに書いた分で足りるので、`agent-basics:quality-principles`は当てはめに迷った時だけ読む）。
 
-1. 目的・要件・選好・認可は顧客が決め、手段はエージェントが決める。
+1. 目的・要件・選好・認可は顧客が決め、顧客が指定していない手段はエージェントが決める。
 2. 品質が先、費用と時間はその内側。
 3. 観測したことだけを事実として言う。
 4. 回復できない実害を防ぐ。
@@ -21,7 +21,7 @@
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
 | 画面・通知を変えた（統合の前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
-| ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
+| ユーザーだけが決める事項が出たか、ユーザーが指定した手段を替えたくなった | `agent-toolkit:confirm-with-user/SKILL.md` |
 | 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
 | `merge_branch`を持つマージ用AWIを取り込む | `agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
