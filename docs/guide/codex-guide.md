@@ -224,7 +224,9 @@ dotfiles環境では、`chezmoi apply`後の処理が公式インストーラー
 
 ### Windowsでの更新延期とnpm・pnpm版の扱い
 
-- WindowsでCodex実行中: 公式版の導入・更新・旧パッケージ整理を次回へ延期し、miseで導入した除去対象のCodexを実行中ならその除去だけを次回へ延期する（デスクトップアプリ、app-server daemon、npx起動は延期理由にしない。詳細は[Codex CLI本体の整理](../development/operations-codex.md#codex-cli本体の古いバージョンの整理)）。
+- Windowsで公式版のCodexを実行中: 公式版の導入・更新・旧パッケージ整理を次回へ延期する。
+  miseで導入した除去対象のCodexを実行中なら、その除去だけを次回へ延期する。
+  どちらも、デスクトップアプリ、app-server daemon、npxで起動したCodexは延期の理由にしない（詳細は[Codex CLI本体の整理](../development/operations-codex.md#codex-cli本体の古いバージョンの整理)）。
   除去を延期した起動ファイルが残るときは、除去対象の配置から起動したと確認できたプロセスを終了して表示された削除コマンドをPowerShellで実行する（PATHで先に見つかる間は`dotfiles\bin\codex.cmd`をフルパス指定する）
 - npm・pnpm版が残る場合: 自動削除しない（公式より先に見つかる間は警告の公式起動先をフルパス指定）。
   不要と確認できた場合だけ、次を順に実行する
@@ -244,5 +246,5 @@ dotfiles環境では、`chezmoi apply`後の処理が公式インストーラー
 prune-codex-packages
 ```
 
-現在・直前の選択先と稼働中のCodexが使用中のパッケージは保持する（Windowsでセッション実行中は次回へ延期。常駐daemonと更新処理は延期理由にしない）。
+現在・直前の選択先と稼働中のCodexが使用中のパッケージは保持する（Windowsでは、現在の版を含む公式版のCodexで会話を実行している間は、整理全体を次回へ延期する。デスクトップアプリ・常駐daemon・更新処理は延期理由にしない）。
 失敗時は表示された原因を解消して再実行する。
