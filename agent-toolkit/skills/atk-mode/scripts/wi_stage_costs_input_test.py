@@ -8,9 +8,9 @@ import pathlib
 import pytest
 import wi_stage_costs
 import wi_stage_costs_records
-from agent_toolkit._common import session_layout, session_record_paths
+from agent_toolkit._common import display_time, session_layout, session_record_paths
 from wi_stage_costs import main
-from wi_stage_costs_records import _parse_time, _RecordSources
+from wi_stage_costs_records import _RecordSources
 
 _SINCE = "2026-12-19T03:00:00+09:00"
 _UNTIL = "2026-12-19T04:00:00+09:00"
@@ -64,7 +64,7 @@ def test_period_accepts_offset_and_utc_for_the_same_instant(capsys: pytest.Captu
     assert actual[0] == actual[1]
     assert datetime.datetime.fromisoformat(actual[0]["since"]) == datetime.datetime.fromisoformat(_SINCE)
     assert datetime.datetime.fromisoformat(actual[0]["until"]) == datetime.datetime.fromisoformat(_UNTIL)
-    assert _parse_time("2026-12-18T18:00:00") == datetime.datetime.fromisoformat(_SINCE)
+    assert display_time.parse_or_utc("2026-12-18T18:00:00") == datetime.datetime.fromisoformat(_SINCE)
 
 
 def _touch(path: pathlib.Path) -> pathlib.Path:

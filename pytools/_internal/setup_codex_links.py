@@ -82,14 +82,14 @@ def _process_link(dest: Path, target: Path) -> bool:
 def sync_directory_link(dest: Path, target: Path) -> bool:
     """ディレクトリリンクを期待する参照先へ収束させる。"""
 
-    if _is_link_like(dest):
+    if common.is_link_like(dest):
         stored = dest.readlink()
         stored = stored if stored.is_absolute() else dest.parent / stored
         if _normalized_link_path(stored) == _normalized_link_path(target):
             return False
         if dest.resolve() == target.resolve():
             return False
-        _remove_link(dest)
+        common.remove_link_like(dest)
     elif dest.exists():
         raise FileExistsError(dest)
 
@@ -108,20 +108,6 @@ def _normalized_link_path(path: Path) -> str:
             value = value[4:]
         return ntpath.normcase(ntpath.normpath(value))
     return os.path.normpath(value)
-
-
-def _is_link_like(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    return path.is_junction()
-
-
-def _remove_link(path: Path) -> None:
-    if path.is_symlink():
-        path.unlink()
-        return
-
-    path.rmdir()
 
 
 def _create_link(dest: Path, target: Path) -> None:

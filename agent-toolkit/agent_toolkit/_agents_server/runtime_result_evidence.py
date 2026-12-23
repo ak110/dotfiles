@@ -6,22 +6,13 @@ import json
 from agent_toolkit._agents_server import record_paths
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import session_record_format
+from agent_toolkit._common import display_time
 
 MIN_EXCERPT_LENGTH = 24
 
 
-def _timestamp(value: object) -> datetime.datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
-
-
 def _current(value: object, started: datetime.datetime) -> bool:
-    observed = _timestamp(value)
+    observed = display_time.parse_aware(value)
     return observed is not None and observed >= started
 
 
@@ -33,7 +24,7 @@ def _quoted_excerpt(reason: str, output: str) -> bool:
 
 def has_runtime_evidence(session: SessionState, reason: str) -> bool:
     """当turn末の実障害か、再試行されていないツール結果の逐語引用があるかを返す。"""
-    started = _timestamp(session.started_at)
+    started = display_time.parse_aware(session.started_at)
     if started is None:
         return False
     if session.api_error and _current(session.api_error.get("first_at"), started):

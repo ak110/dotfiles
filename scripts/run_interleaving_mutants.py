@@ -21,14 +21,14 @@ import subprocess
 import sys
 import time
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import process_tree, short_pytest
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing.interleaving_mutants import APPLIED, MissingTarget
 from pyfltr.command import execution_slot
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TIMEOUT_SECONDS = 600
-"""共有枠を取得してから適用する変異1つの検査の上限。正常時の最長（実Gitを使う検査）は約10秒である。  pyfltr: allow-comment"""
+"""枠を取得してから適用する変異1つの検査の上限。正常時の最長（実Gitを使う検査）は約10秒である。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -407,12 +407,17 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         parser.error(Check.MISTAKE.explain(f"定義されていない変異: {', '.join(unknown)}"))
     selected = [mutant for mutant in MUTANTS if not names or mutant.name in names]
-    with execution_slot.hold(label="interleaving-mutants", on_wait=_notify_slot_wait):
+    if short_pytest.ancestor_slot_directory() is not None:
+        # 祖先の枠を持ったまま別の枠を待つと、その枠を使わずに塞ぐ。  # pyfltr: allow-comment
+        return _check_mutants(selected)
+    with short_pytest.hold(
+        label="interleaving-mutants", on_wait=_notify_slot_wait, directory=short_pytest.exhaustive_lock_dir()
+    ):
         return _check_mutants(selected)
 
 
 def _notify_slot_wait(_owner: execution_slot.SlotOwner | None) -> None:
-    print("共有の実行枠が空くまで待ちます。時間上限は変異の検査開始から数えます。", file=sys.stderr, flush=True)
+    print("網羅検査の実行枠が空くまで待ちます。時間上限は変異の検査開始から数えます。", file=sys.stderr, flush=True)
 
 
 def _check_mutants(selected: list[Mutant]) -> int:

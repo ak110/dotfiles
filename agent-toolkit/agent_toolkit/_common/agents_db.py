@@ -7,6 +7,7 @@ PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定�
 `agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
 例外は、引き受けのない起動の取り下げ（`withdraw`）と、終わった担当への追送（`post`）・交代（`request_replacement`）で、
 次のrunnerの始め方（`retry_at`と版。交代では呼出元と結果の届け先も）を決める列である。
+終わった会話の担当の引き取り（`take_over`）は、runnerが書かない所有者と起動元の列だけを替える。
 ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
 トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
 """
@@ -361,6 +362,39 @@ def request_replacement(
         return _insert(connection, agent_id, "replace", {"options": body, "previous": previous}, turn_seq=row["turn_seq"])
 
 
+def launched_by(connection: sqlite3.Connection, launchers: Iterable[str], agent_id: str | None = None) -> list[str]:
+    """会話が起動し、別の担当の子ではない、破棄していない担当のIDを返す。  pyfltr: allow-comment"""
+    names = sorted(set(launchers))
+    rows = connection.execute(
+        f"SELECT id FROM agents WHERE launcher IN ({','.join('?' * len(names))}) AND parent_id IS NULL AND state<>'closed'"  # noqa: S608
+        " ORDER BY created_at",
+        names,
+    )
+    return [row["id"] for row in rows if agent_id in {None, row["id"]}]
+
+
+def take_over(
+    connection: sqlite3.Connection,
+    launchers: Iterable[str],
+    agent_id: str | None = None,
+    *,
+    owner_root: str,
+    owner_writer: str,
+    launcher: str | None,
+) -> list[str]:
+    """終わった会話が起動した担当の、所有と結果の届け先を替える。担当の実行は止めない。  pyfltr: allow-comment
+
+    runnerはこの3列を書かず、結果は届け先を持たないので、受け取っていない結果も新しい届け先へ届く。
+    """
+    with transaction(connection):
+        taken = launched_by(connection, launchers, agent_id)
+        connection.executemany(
+            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=? WHERE id=?",
+            [(owner_root, owner_writer, launcher, identifier) for identifier in taken],
+        )
+    return taken
+
+
 def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None:
     """破棄と同じトランザクションで残りの依頼に返答し、受け取る相手のない依頼を残さない。  pyfltr: allow-comment
 
@@ -664,6 +698,13 @@ def read(agent_id: str, state_root: pathlib.Path | None = None) -> dict[str, Any
     with connect(state_root) as connection:
         selected = agent(connection, agent_id)
         return None if selected is None else public_row(connection, selected)
+
+
+def current_conversation(session_id: str) -> str:
+    """担当のIDなら、会話の記録を探せる今の会話のIDを返す。ほかのIDはそのまま返す。  pyfltr: allow-comment"""
+    if not is_agent_id(session_id):
+        return session_id
+    return (read(session_id) or {}).get("conversation_id") or session_id
 
 
 def working(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:

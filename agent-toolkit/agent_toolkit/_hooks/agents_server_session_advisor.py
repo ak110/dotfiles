@@ -37,11 +37,9 @@ import re
 from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, resolve_notice, set_warning_session_id, stage_delivery
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
-lazy from agent_toolkit._agents_server.result_contract import declared_result_heads, wait_statement_target
+lazy from agent_toolkit._agents_server.result_contract import wait_statement_target
 lazy from agent_toolkit._common import delegated_session as _delegated_session
-lazy from agent_toolkit._common import task_documents
 lazy from agent_toolkit._common.completion_exit import conversation_tool_blocks
-lazy from agent_toolkit._common.message_format import delegation_delivery_body
 lazy from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX, reference_path
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -65,21 +63,9 @@ _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 _TARGET_SEPARATOR_PATTERN = re.compile(r"[^0-9A-Za-z_-]+")
 
 
-def _declared_waiting_target_ids(last_assistant_message: object, entries: list[dict] | None = None) -> set[str]:
+def _declared_waiting_target_ids(last_assistant_message: object) -> set[str]:
     if not isinstance(last_assistant_message, str) or not (target := wait_statement_target(last_assistant_message)):
         return set()
-    for entry in entries or ():
-        prompt = turn_prompt(entry)
-        if not prompt:
-            continue
-        body = delegation_delivery_body(prompt) or prompt
-        document = task_documents.launched_task_document(body)
-        if document is not None:
-            if wait_statement_target(last_assistant_message, declared_result_heads(document)) is None:
-                return set()
-            break
-        if body != prompt:
-            break
     return {token for token in _TARGET_SEPARATOR_PATTERN.split(target) if token}
 
 
@@ -251,7 +237,7 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText |
         return None, {}
     observed = _observations.actively_waited_session_ids(pending_session_ids)
     if _continuation_owned(payload):
-        observed |= _declared_waiting_target_ids(payload.get("last_assistant_message"), entries) & set(pending_session_ids)
+        observed |= _declared_waiting_target_ids(payload.get("last_assistant_message")) & set(pending_session_ids)
     pending_session_ids = [item for item in pending_session_ids if item not in observed]
     wait_ids = _wait_ids(entries) if entries and pending_session_ids else set()
     notified = state.get(_REPLY_NOTICES)

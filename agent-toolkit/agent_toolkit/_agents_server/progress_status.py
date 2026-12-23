@@ -16,11 +16,11 @@ from typing import Any
 import yaml
 
 from agent_toolkit._agents_server import (
+    admission,
     progress_evidence,
     progress_evidence_lifecycle,
     progress_findings,
     progress_history,
-    runtime_version,
     shared_roots,
 )
 from agent_toolkit._atk import git_sync_lock, lane_records, status_resources
@@ -290,7 +290,7 @@ def _head(worktree: pathlib.Path) -> str | None:
         text=True,
         capture_output=True,
         timeout=2,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     )
     return versions.full_oid(result.stdout.strip()) if not result.returncode else None
@@ -304,7 +304,12 @@ def _resources(report: Report, now: float) -> None:
                 "cpu_saturated",
                 load_1m=round(load[0], 2),
                 cores=load[1],
-                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る（担当の起動数は負荷だけでは減らさない）",
+                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る"
+                + (
+                    f"（新しい担当の起動は、負荷が論理CPU数の{admission.LOAD_FACTOR}倍を下回るまで自動で待つ。動いている担当は止めない）"
+                    if admission.gates_load()
+                    else ""
+                ),
             )
     else:
         report.unknown("cpu", "OSの負荷を確認できない")
@@ -370,7 +375,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
             published_branch=branch,
             serve_revision=serve_revision,
             include_serve=True,
-            agents=runtime_version.observe(),
+            agents=(False, None),
         )
         for check in observed:
             if check.status == "mismatch":

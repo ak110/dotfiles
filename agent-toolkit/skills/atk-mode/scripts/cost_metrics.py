@@ -207,11 +207,12 @@ def _queue_metrics(
     """採用AWI数とレビュー表の集計を週へ入れる。
 
     `adopted_awi_count`は、private-notesのGit履歴で期間内に採用状態へ変わったAWIを、同名ファイルを週内で1件として数える。
-    初出から採用済みのAWIも数え、配置移行・本文編集・マージ用AWIは数えない。  pyfltr: allow-comment
+    初出から採用済みのAWIも数え、配置移行・本文編集と、複数のAWIを束ねた代表は数えない。  pyfltr: allow-comment
     """
     history = _history(repo)
     adopted: dict[str, set[str]] = collections.defaultdict(set)
     states: dict[str, str] = {}
+    headers: dict[str, dict[str, Any]] = {}
     for path, commit, timestamp in history:
         location = Path(path)
         # WI共通の列挙契約と同じ年月配置・旧状態配置だけを解析する。
@@ -236,16 +237,13 @@ def _queue_metrics(
                 except ActionableError as error:
                     raise ValueError(f"AWI履歴の状態が不正: {path} (commit={commit}): {error}") from error
                 name = location.name
-                if (
-                    state == "adopted"
-                    and states.get(name) != "adopted"
-                    and since <= timestamp <= until
-                    and not wi_frontmatter.has_merge_branch(metadata)
-                ):
+                if state == "adopted" and states.get(name) != "adopted" and since <= timestamp <= until:
                     adopted[_week(timestamp)].add(name)
                 states[name] = state
+                headers[name] = metadata
+    bundled = wi_frontmatter.bundled_adoptions({name: headers[name] for name, state in states.items() if state == "adopted"})
     for week, names in adopted.items():
-        weeks[week]["adopted_awi_count"] = len(names)
+        weeks[week]["adopted_awi_count"] = len(names - bundled)
 
     saved = saved_review_tables(repo, history, since, until)
     unique_saved_names = saved.unique_names()

@@ -103,7 +103,7 @@ def _git(repo: pathlib.Path, *args: str) -> str:
         check=True,
         text=True,
         timeout=5,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"},
+        env=git_command.repository_environment(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     ).stdout.strip()
 
@@ -200,7 +200,7 @@ def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> s
         capture_output=True,
         check=True,
         timeout=5,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git_command.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     ).stdout
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as package:
@@ -391,6 +391,18 @@ def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch
     return "mismatch" if any(check.status == "mismatch" for check in checks) else "match"
 
 
+def _checkout_status(repo: pathlib.Path, target: str | None) -> Literal["match", "mismatch"] | None:
+    """`atk serve`を動かさないホストでは、作業ツリーが公開commitを含むかで判定する。  pyfltr: allow-comment"""
+    try:
+        head = full_oid(_git(repo, "rev-parse", "--verify", "HEAD"))
+    except _GIT_ERRORS:
+        return None
+    if head is None or target is None:
+        return None
+    contained = True if head == target else _contains_published(repo, head, target)
+    return None if contained is None else "match" if contained else "mismatch"
+
+
 def show_versions(
     repo: pathlib.Path,
     *,
@@ -418,7 +430,7 @@ def show_versions(
         agents=agents,
     )
     if comparison_json:
-        match = _comparison_status(checks)
+        match = _comparison_status(checks) if checks else _checkout_status(repo, target)
         print(json.dumps({"status": match, "published": target, "branch": branch, "checkout": str(repo)}))
         return 0 if match is not None else 1
     print(f"公開バージョン: {revision_version(repo, target, branch) or '取得不能'}")
@@ -427,6 +439,14 @@ def show_versions(
         other = _matching_other_publication(repo, published, branch, check) if published is not None else None
         print(check.message(explain_serve_oid=True, other_publication=other))
         unresolved |= check.status != "match" and other is None
+    if not checks:
+        # 比べるサービスがないホストでも、反映の確認が何も比べずに成り立たないようにする。  # pyfltr: allow-comment
+        status = _checkout_status(repo, target)
+        labels = {"match": "公開commitを含む", "mismatch": "公開commitを含まない", None: "確認不能"}
+        print(f"作業ツリー（{repo}）: {labels[status]}")
+        if status != "match":
+            print("`update-dotfiles`で公開commitを反映した後に、同じコマンドで再確認してください。")
+            unresolved = True
     if published is not None and branch is not None:
         tracking = _publication_branch(_origin_tracking_ref(repo))
         if tracking != branch:
@@ -448,4 +468,4 @@ def show_versions(
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1
-    return 0
+    return 1 if unresolved else 0

@@ -256,7 +256,7 @@ def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> N
     after = (_frontmatter.parse_frontmatter(updated) or ({}, updated))[0]
     if before.get(key, absent) != after.get(key, absent):
         raise WebInputError(
-            Check.DATA.explain(f"{key}は予約キーのため変更できない"), next_action=_RESERVED_EDIT_KEY_NEXT_ACTIONS[key]
+            Check.MISTAKE.explain(f"{key}は予約キーのため変更できない"), next_action=_RESERVED_EDIT_KEY_NEXT_ACTIONS[key]
         )
 
 
@@ -585,7 +585,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
     for reserved_key, reserved_next_action in _RESERVED_EDIT_KEY_NEXT_ACTIONS.items():
         if reserved_key in updates and (reserved_key not in stored_data or updates[reserved_key] != stored_data[reserved_key]):
             raise WebInputError(
-                Check.DATA.explain(f"{reserved_key}は予約キーのため atk wi edit では指定できません"),
+                Check.MISTAKE.explain(f"{reserved_key}は予約キーのため atk wi edit では指定できません"),
                 next_action=(
                     f"{reserved_next_action}。frontmatterには変更する欄（merge_branchなど）だけを書く。"
                     "予約キーは保存済みと同じ値なら残してよい"

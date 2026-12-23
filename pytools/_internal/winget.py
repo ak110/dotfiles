@@ -39,6 +39,8 @@ def upgrade(package: str, *, tag: str, label: str, failure_hint: Callable[[str],
             timeout=UPGRADE_TIMEOUT,
             tag=tag,
         )
+    except common.DeadlineError:
+        raise
     except Exception as error:  # noqa: BLE001  # 更新失敗で後続のセットアップ全体を止めない
         logger.warning(log_format.format_status(tag, f"`winget upgrade` に失敗（処理は継続した）: {error}。{manual}"))
         return False

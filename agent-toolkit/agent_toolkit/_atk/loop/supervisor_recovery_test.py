@@ -269,7 +269,7 @@ def _exhausted(ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_an_unreadable_state_is_kept_and_read_again(tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.state.kept.append({"id": "msg-1", "text": "続けて守る指示", "at": NOW})
-    supervisor.record_service_scope("scope")
+    supervisor._save()  # noqa: SLF001
     path = tmp_path / "supervisor" / "state.json"
     before = path.read_text(encoding="utf-8")
     with monkeypatch.context() as patched:

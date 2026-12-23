@@ -27,6 +27,15 @@ LAUNCH_RESTORE_KEY = "AGENT_TOOLKIT_LAUNCH_RESTORE"
 VENV_BIN_DIR_NAMES: tuple[str, ...] = ("bin", "Scripts")
 
 
+def worker_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    previous = environment.get("PYTHONPATH")
+    root = str(pathlib.Path(__file__).resolve().parents[2])
+    environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
+    record_launch_value(environment, "PYTHONPATH", previous)
+    return environment
+
+
 def strip_inherited_venv(env: MutableMapping[str, str]) -> None:
     """起動元ツールのplugin仮想環境を渡された環境から取り除く。
 

@@ -46,7 +46,7 @@ def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
         assert published == "1" * 40
         assert published_branch is None
         assert serve_address is None
-        assert agents == (True, None)
+        assert agents == (False, None)
         assert isolated_agents is None
         return 1
 
@@ -94,8 +94,24 @@ def test_stopped_agents_server_is_not_a_version_failure(publication, monkeypatch
     result = command.dispatch(args, home=checkout, agents_version=lambda: (False, None))
     out = capsys.readouterr().out
     assert result == 0
-    assert "agents_server: 未起動" in out
+    assert "agents_server: 担当ごとに起動した時の版で動き" in out
     assert "バージョンを取得できません" not in out
+
+
+@pytest.mark.parametrize("applied", (True, False))
+def test_comparison_without_a_resident_service_uses_the_checkout(publication, monkeypatch, capsys, applied):
+    """`atk serve`を動かさないホストでも、自動更新が更新の要否を判定できる。  pyfltr: allow-comment"""
+    origin, checkout, published = publication
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", "false")
+    monkeypatch.setattr(versions, "comparison_checkout", lambda _cwd: checkout)
+    if not applied:
+        published = publish(origin, "1.0.1")
+        git(checkout, "fetch", "origin")
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    argv = ["versions", "--published", published, "--published-branch", "develop", "--comparison-json"]
+    assert command.dispatch(parser.parse_args(argv), home=checkout) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == ("match" if applied else "mismatch")
 
 
 @pytest.mark.parametrize("shared_status", ("match", "older", "unavailable"))
@@ -613,3 +629,21 @@ def test_versions_skips_generation_registry_when_not_for_people(publication, mon
         assert json.loads(output) == {"status": "match", "published": published, "branch": "develop", "checkout": str(checkout)}
     else:
         assert "共有索引" not in output
+
+
+@pytest.mark.parametrize("contained", [True, False])
+def test_a_host_without_services_is_checked_by_its_checkout(
+    publication, capsys: pytest.CaptureFixture[str], contained: bool
+) -> None:
+    """比べるサービスがないホストでも、公開commitを反映していなければ一致と答えない。  pyfltr: allow-comment"""
+    _origin, checkout, published = publication
+    if not contained:
+        git(checkout, "checkout", "--orphan", "older")
+        git(checkout, "commit", "--allow-empty", "-m", "older")
+    result = versions.show_versions(
+        checkout, published=published, published_branch="develop", serve_address=None, agents=(False, None)
+    )
+    assert result == (0 if contained else 1)
+    output = capsys.readouterr().out
+    assert ("公開commitを含む\n" in output) is contained
+    assert ("再確認してください" in output) is not contained

@@ -1,5 +1,5 @@
 ---
-verified-digest: 428fdd02f4dfe98e4333a0e3bc54a5617c9579708918290f779e4e3c0b4074f4
+verified-digest: 2492b5722ef3e15144184c2cac15e2790c8c7f530d25d40839cf7553becf7618
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -38,6 +38,9 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   動作中の担当の交代は断られるため、交代の場面は、担当が終わってから受け付けられるまで頼み直す。
   この場面は、起動したのと同じ会話が頼む交代だけを扱う。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
+  終わった会話の担当の引き取り（`agents_db.take_over`）も範囲の外である。
+  1回のトランザクションで、runnerが書かない所有者と起動元の列だけを替えるため、性質1〜5の書き込みとは重ならない。
+  結果が新しい届け先へ1回だけ届くことは`direct_test.py`が確かめる。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
@@ -54,7 +57,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。
-- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
+- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`・`runner_client_delivery_test.py`・`steward_test.py`が扱う。
 
 ## 性質と害
 

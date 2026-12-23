@@ -6,6 +6,8 @@ from typing import Literal, TypedDict
 from agent_toolkit._agents_server import delegation_ownership, result_contract, result_projection, shared_layout
 from agent_toolkit._common import session_registry, session_state, task_documents
 
+_REPLY_CLASSIFICATIONS = frozenset({"user_decision", "owner_input", "authorization"})
+
 
 def _current_waiting_response(
     session_id: str, state_root: pathlib.Path | None
@@ -39,12 +41,11 @@ def continuation_wait_snapshot(session_id: str, *, state_root: pathlib.Path | No
     declaration = task_documents.read_declaration(task)
     if isinstance(declaration, str) or not declaration.continuations:
         return None
-    head = result_contract.leading_head(lines[0], declaration.result_heads) or lines[0]
-    match head:
-        case "続行できない区分: user_decision" | "続行できない区分: owner_input" | "続行できない区分: authorization":
-            waiting = len(lines) > 1 and lines[1].startswith("続行できない理由: ")
-        case _:
-            waiting = False
+    message = "\n".join(lines)
+    finished = result_contract.has_completed_line(shown := result_projection.result_lines(message)) or any(
+        result_contract.leading_head(line, declaration.result_heads) for line in shown
+    )
+    waiting = not finished and not _REPLY_CLASSIFICATIONS.isdisjoint(result_projection.reported_classifications(message))
     seconds = result_projection.elapsed_seconds(info.session_updated_at) if waiting else None
     return (info.turn_seq, seconds) if seconds is not None else None
 

@@ -1,0 +1,95 @@
+"""「GLATasks連携」を、実ブラウザーで1回押して始め、結果と理由を読めることを確かめる。  pyfltr: allow-comment
+
+実際の`atk`は起動しない。
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import subprocess
+import threading
+import typing
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._atk import glatasks
+from agent_toolkit._atk.serve import process_loop_drain
+from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
+from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
+
+pytestmark = [pytest.mark.browser]
+
+
+class _Cli:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.calls = 0
+        self.error = ""
+        self.release = threading.Event()
+        monkeypatch.setattr(process_loop_drain, "run_with_timeout", self._run)
+
+    def _run(self, command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert command[-1] == "glatasks"
+        self.calls += 1
+        self.release.wait(20)
+        return subprocess.CompletedProcess(
+            command, 2 if self.error else 0, "成功: 未着手のタスク2件をオーケストレーターへ渡した", self.error
+        )
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_one_press_starts_once_and_shows_the_result(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    settings = ["https://tasks.example.com", ""]
+    monkeypatch.setattr(glatasks, "configured_settings", lambda: tuple(settings))
+    cli = _Cli(monkeypatch)
+    expect = playwright.async_api.expect
+
+    async def shot(name: str) -> None:
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-glatasks-{name}.png")
+
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        button = page.locator("#process-loop-glatasks-button")
+        result = page.locator("#process-loop-glatasks-result")
+        async with page.expect_response("**/api/glatasks/status"):
+            await page.locator("#process-loop-intervene-button").click()
+        await expect(page.locator("#process-loop-intervene-text")).to_be_visible()
+        await expect(button).to_be_hidden()
+
+        settings[1] = "AI依頼"
+        await page.locator("#process-loop-overview-button").click()
+        await page.locator("#process-loop-intervene-button").click()
+        await expect(button).to_have_text("GLATasks連携")
+        await button.focus()
+        await button.press("Enter")
+        await expect(button).to_have_attribute("aria-busy", "true")
+        await button.press("Enter")
+        cli.release.set()
+        await expect(result).to_have_text("未着手のタスク2件をオーケストレーターへ渡した。")
+        await expect(result).to_have_attribute("role", "status")
+        await expect(button).to_be_focused()
+        assert cli.calls == 1
+
+        cli.error = (
+            "失敗: GLATasksと未連携です\n"
+            "次の操作: aki@example-host (Linux)のatk serveの設定画面にある「GLATasks OAuth連携」で連携してから、やり直す"
+        )
+        for width, height, scheme in ((1280, 800, "light"), (1280, 600, "light"), (390, 664, "light"), (320, 640, "dark")):
+            await page.set_viewport_size({"width": width, "height": height})
+            await page.emulate_media(color_scheme=typing.cast(typing.Any, scheme))
+            await shot(f"ready-{width}x{height}")
+            await button.click()
+            await expect(result).to_have_attribute("role", "alert")
+            await expect(result).to_contain_text("始められませんでした: GLATasksと未連携です。aki@example-host")
+            await expect(result).to_contain_text("設定画面にある")
+            await expect(result).to_be_in_viewport(ratio=1)
+            await expect(button).to_be_focused()
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            await shot(f"failed-{width}x{height}")

@@ -181,7 +181,7 @@ async def test_cli_show_with_delivery_id_returns_delivery_receipt(
         manager._deliveries().settle(sid, "fwd-abc", "steered", stage="accepted", reason="応答で追送の受理を確認した")
 
         monkeypatch.setattr(
-            "agent_toolkit._agents_server.commands._show_session", lambda _sid, _root: {"session_id": sid, "status": "running"}
+            "agent_toolkit._agents_server.session_views._select", lambda _sid, _root: {"session_id": sid, "status": "running"}
         )
         with pytest.raises(SystemExit, match="0"):
             atk.main(["agents", "show", sid, "--delivery-id", "fwd-abc"])

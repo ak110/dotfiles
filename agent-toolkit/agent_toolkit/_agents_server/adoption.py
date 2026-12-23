@@ -61,7 +61,7 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
 
 
 def _take_over(session_id: str, state_root: pathlib.Path | None, owner: Mapping[str, Any]) -> str | None:
-    if not _released(session_id, session_registry.resolve(session_id, state_root=state_root), state_root):
+    if not released(session_id, session_registry.resolve(session_id, state_root=state_root), state_root):
         return None
     # 今の側の`claim_resume`・`claim_handoff`と同じロックで、同じ会話を両方の側で動かさない。  # pyfltr: allow-comment
     with session_registry.registry_lock(session_id, state_root=state_root):
@@ -83,7 +83,7 @@ def _take_over(session_id: str, state_root: pathlib.Path | None, owner: Mapping[
     return agent_id
 
 
-def _released(session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None) -> bool:
+def released(session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None = None) -> bool:
     """会話を持つ管理サービスに手放させる。持ち主が消えていれば、代わりに登録を閉じる。  pyfltr: allow-comment"""
     if resolution.phase in session_registry.RELEASED_PHASES:
         return True

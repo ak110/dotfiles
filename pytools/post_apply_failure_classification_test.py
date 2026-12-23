@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 from collections.abc import Callable
 from pathlib import Path
 
@@ -92,6 +93,11 @@ def _mise_install_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.setattr(setup_mise.setup_mise_binary, "ensure_mise_installed", lambda: False)
 
 
+def _mise_update_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: tmp_path / "mise")
+    monkeypatch.setattr(common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, stderr="network"))
+
+
 def _git_listing_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(setup_git_windows.shutil, "which", lambda *_args, **_kwargs: str(tmp_path / "winget"))
     monkeypatch.setattr(common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, stderr="network"))
@@ -117,6 +123,14 @@ def _claude_cli_installer_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 def _agy_cli_installer_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(setup_agy_cli, "_launcher_path", lambda: tmp_path / "agy")
     monkeypatch.setattr(setup_cli_common, "run_official_installer", lambda *_args, **_kwargs: (None, "取得に失敗"))
+
+
+def _agy_cli_update_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    launcher = tmp_path / "agy"
+    launcher.touch()
+    monkeypatch.setattr(setup_agy_cli, "_launcher_path", lambda: launcher)
+    monkeypatch.setattr(setup_agy_cli, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, stderr="network"))
 
 
 def _agy_web_guidance_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -261,7 +275,6 @@ def test_missing_current_dependency_lock_fails_after_later_step(monkeypatch, tmp
     lock.unlink()
     monkeypatch.setattr(warmup_agents_server, "_targets", lambda: [failed, other] if other_target else [failed])
     monkeypatch.setattr(warmup_agents_server.post_apply_cache, "matches", lambda *_args: False)
-    monkeypatch.setattr(warmup_agents_server.windows_security, "is_elevated_above_user_processes", lambda: False)
     monkeypatch.setattr(
         common, "run_subprocess", lambda command, **_kwargs: _completed(0, stdout=str(python) if "find" in command else "")
     )
@@ -579,16 +592,21 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "旧配布物の削除": [(_cleanup_removal_fails, 1)],
     "npm/pnpm サプライチェーン対策": [(_npm_config_write_fails, 1)],
     "mise セットアップ": [(_mise_install_fails, 0)],
+    "mise 管理ツールの更新": [(_mise_update_fails, 0)],
     "mise 管理ツールと重複する導入物の削除": [(_foreign_tools_mise_listing_fails, 0)],
     "pnpm サプライチェーン対策": [(_pnpm_config_write_fails, 1)],
-    "Codex CLI の導入と更新": [(_codex_cli_installer_fails, 0)],
+    "Codex CLI の導入": [(_codex_cli_installer_fails, 0)],
+    "Codex CLI の更新": [(_codex_cli_installer_fails, 0)],
     "Codex の Claude MCP 登録削除": [(_codex_claude_mcp_removal_fails, 1)],
-    "Claude Code CLI の導入と更新": [(_claude_cli_installer_fails, 0)],
+    "Claude Code CLI の導入": [(_claude_cli_installer_fails, 0)],
+    "Claude Code CLI の更新": [(_claude_cli_installer_fails, 0)],
     "Antigravity CLI の導入": [(_agy_cli_installer_fails, 0)],
+    "Antigravity CLI の更新": [(_agy_cli_update_fails, 0)],
     "Antigravity Web品質ガイド": [(_agy_web_guidance_fails, 0)],
     "OpenCode CLI の導入": [(_opencode_cli_installer_fails, 0)],
     "OpenCode toolkit の同期": [(_opencode_toolkit_cli_missing, 0), (_opencode_toolkit_write_fails, 1)],
-    "Herdr CLI の導入と更新": [(_herdr_cli_installer_fails, 0)],
+    "Herdr CLI の導入": [(_herdr_cli_installer_fails, 0)],
+    "Herdr CLI の更新": [(_herdr_cli_installer_fails, 0)],
     "Codex リンクの同期": [(_codex_link_blocked, 1)],
     "Codex 診断ログの通常ストレージ復元 (Linux)": [(_codex_logs_copy_fails, 1)],
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],

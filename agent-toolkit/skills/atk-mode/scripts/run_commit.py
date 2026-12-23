@@ -9,7 +9,6 @@ import os
 import pathlib
 import re
 import signal
-import stat
 import subprocess
 import sys
 import time
@@ -26,6 +25,7 @@ from agent_toolkit._common import (
     slot_wait_notice,
 )
 from agent_toolkit._git import command as git_command
+from agent_toolkit._git import environment as git_environment
 from pyfltr.command import execution_slot
 
 _INDEX_ONLY_OPTIONS = {
@@ -76,13 +76,6 @@ def _hooks_directory(root: pathlib.Path, env: dict[str, str]) -> pathlib.Path:
     return pathlib.Path(os.fsdecode(result.stdout.removesuffix(b"\n")))
 
 
-def _executable_hook(path: pathlib.Path) -> bool:
-    try:
-        return stat.S_ISREG(path.stat().st_mode) and os.access(path, os.X_OK)
-    except FileNotFoundError, NotADirectoryError:
-        return False
-
-
 def _has_fsmonitor_command(root: pathlib.Path, env: dict[str, str]) -> bool:
     configured = git_command.run(["config", "--get", "core.fsmonitor"], cwd=root, env=env, capture_output=True)
     if configured.returncode == 1:
@@ -106,7 +99,7 @@ def _skip_outer_slot(arguments: list[str], repository: pathlib.Path) -> bool:
         return False
     root_query = git_command.run(["rev-parse", "--show-toplevel"], cwd=repository, capture_output=True, check=True)
     root = pathlib.Path(os.fsdecode(root_query.stdout.removesuffix(b"\n")))
-    environment = dict(os.environ)
+    environment = git_command.repository_environment()
     directory = _hooks_directory(root, environment)
     if _has_fsmonitor_command(root, environment) or _has_configured_commit_hook(
         root, environment, amend="--amend" in arguments
@@ -118,7 +111,7 @@ def _skip_outer_slot(arguments: list[str], repository: pathlib.Path) -> bool:
         if name == "post-rewrite" and "--amend" not in arguments:
             continue
         hook = directory / name
-        if not _executable_hook(hook):
+        if not commit_hook_environment.is_executable_hook(hook):
             continue
         source = hook.read_text(encoding="utf-8")
         if commit_hook_environment.is_forwarder(name, directory, source):
@@ -130,7 +123,7 @@ def _skip_outer_slot(arguments: list[str], repository: pathlib.Path) -> bool:
                 if original_directory.resolve() == directory.resolve():
                     return False
             hook = original_directory / name
-            if not _executable_hook(hook):
+            if not commit_hook_environment.is_executable_hook(hook):
                 continue
             source = hook.read_text(encoding="utf-8")
         if name != "pre-commit":
@@ -353,13 +346,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     repository, target_line = resolved
     print(target_line, file=sys.stderr, flush=True)
+    # `-C`で選んだリポジトリだけを対象にし、呼び出し側が別のindexを選んだ時はそのindexからcommitする。  # pyfltr: allow-comment
+    index = os.environ.get("GIT_INDEX_FILE")
     previous = signal.signal(signal.SIGTERM, _term_as_interrupt)
 
     try:
         remaining = deadline - time.monotonic()
         if remaining > 0:
             try:
-                with git_command.timeout_scope(remaining):
+                with git_command.timeout_scope(remaining), git_environment.index_scope(index):
                     skip_outer_slot = _skip_outer_slot(arguments, repository)
             except OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, yaml.YAMLError, re.error:
                 skip_outer_slot = False
@@ -385,9 +380,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         with (
             slot,
+            git_environment.index_scope(index),
             process_tree.process_scope(
                 git_command.command_line(["commit", *arguments]),
                 cwd=repository,
+                env=git_command.repository_environment(),
                 start_new_session=True,
             ) as process,
         ):

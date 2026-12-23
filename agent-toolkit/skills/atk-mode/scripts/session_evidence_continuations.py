@@ -20,10 +20,10 @@ from typing import Any
 from agent_toolkit._agents_server.codex_providers import CONTINUE_PROMPT as _CODEX_PROVIDER_CONTINUE
 from agent_toolkit._agents_server.result_contract import (
     _VALID_CLASSIFICATIONS,
-    _visible_result_lines,
     has_completed_line,
     is_wait_statement,
 )
+from agent_toolkit._agents_server.result_projection import visible_result_lines
 from agent_toolkit._common import (
     background_priority,
     registry_index,
@@ -135,7 +135,7 @@ def return_state(text: str | None, role: Role) -> str:
         return "missing"
     if is_wait_statement(text, role.result_heads):
         return "wait"
-    visible = _visible_result_lines(text)
+    visible = visible_result_lines(text)
     lines = [line.strip() for line in visible if line.strip()]
     if not lines:
         return "unknown"

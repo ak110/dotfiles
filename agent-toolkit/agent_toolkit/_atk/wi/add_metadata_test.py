@@ -275,6 +275,8 @@ def test_flat_add_operation_rejects_reserved_metadata_atomically(
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
     disable_git_sync(monkeypatch)
+    if reserved_key == "scope" and entry_type == WI_TYPE_UWI:
+        reserved_value = '""'
     if reserved_key == "type" and entry_type == "awi":
         reserved_value = "uwi"
     message = (
@@ -414,6 +416,26 @@ def test_cli_add_outputs_missing_source_and_extra_frontmatter_as_none(
     output = capsys.readouterr().out
     assert "    source: なし\n" in output
     assert "    extra_frontmatter: なし\n" in output
+
+
+def test_uwi_uses_the_scope_in_the_body_when_the_option_is_omitted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = tmp_path / "private-notes"
+    disable_git_sync(monkeypatch)
+    [filename] = add_module.add_entries(
+        notes,
+        messages=["---\nscope: review\n---\n\nどちらを選ぶか。"],
+        target_repo="github.com/example/repo",
+        source=None,
+        now=_FIXED_DT,
+        entry_type=WI_TYPE_UWI,
+        question_type="choice",
+        choices="第一案, 第二案",
+    )
+    [saved] = notes.rglob(filename)
+    parsed = frontmatter.parse_frontmatter(saved.read_text(encoding="utf-8"))
+    assert parsed is not None and parsed[0]["scope"] == "review"
 
 
 @pytest.mark.parametrize("question_type", ["choice", "yes-no"])

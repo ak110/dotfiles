@@ -223,7 +223,7 @@ def test_run_skips_all_work_when_windows_process_is_running(monkeypatch, tmp_pat
     with httpx.Client(
         transport=httpx.MockTransport(lambda request: (_ for _ in ()).throw(AssertionError("取得してはならない")))
     ) as client:
-        assert not setup_codex_cli.run(client).changed
+        assert not setup_codex_cli.update(client).changed
 
 
 _DAEMON_EXE = r"C:\Users\Me\.codex\packages\app-server-daemon\releases\0.170.0-x86_64-pc-windows-msvc\bin\codex.exe"
@@ -340,7 +340,7 @@ def test_windows_defers_install_and_migration_separately(
     requests: list[httpx.Request] = []
 
     with caplog.at_level(logging.INFO), _make_client(requests) as client:
-        setup_codex_cli.run(client)
+        setup_codex_cli.update(client)
 
     assert bool(requests) is installed
     assert (
@@ -377,7 +377,7 @@ def test_windows_migration_deferral_shows_evidence_and_how_to_finish(
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
 
     with caplog.at_level(logging.INFO), _make_client() as client:
-        setup_codex_cli.run(client)
+        setup_codex_cli.update(client)
 
     removal = {
         "miseで導入したCodex": (Path("/usr/bin/mise").absolute(), "uninstall --all --yes npm:@openai/codex"),
@@ -404,7 +404,7 @@ def test_windows_install_deferral_shows_running_process(monkeypatch, tmp_path: P
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", run)
 
     with caplog.at_level(logging.INFO), _make_client() as client:
-        setup_codex_cli.run(client)
+        setup_codex_cli.update(client)
 
     session = codex_runtime.standalone_root() / "releases" / "0.170.0-x86_64-pc-windows-msvc" / "bin" / "codex.exe"
     assert f"導入と移行を次回へ延期: PID 0（{session}）でCodexを実行中" in caplog.text
@@ -437,7 +437,7 @@ def test_windows_installs_and_skips_migration_when_files_to_remove_cannot_be_lis
     requests: list[httpx.Request] = []
 
     with caplog.at_level(logging.INFO), _make_client(requests) as client:
-        outcomes = [setup_codex_cli.run(client) for _ in range(2)]
+        outcomes = [setup_codex_cli.update(client) for _ in range(2)]
 
     assert len(requests) == 2
     assert "導入と移行を次回へ延期" not in caplog.text
@@ -470,7 +470,7 @@ def test_run_retries_transient_failure(monkeypatch, tmp_path: Path, failure: int
     monkeypatch.setattr(http_retry.time, "sleep", lambda delay: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert len(requests) == 2
 
@@ -485,7 +485,7 @@ def test_run_does_not_retry_permanent_http_status(monkeypatch, tmp_path: Path) -
         return httpx.Response(400)
 
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
-        assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_codex_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
     assert len(requests) == 1
 
@@ -501,7 +501,7 @@ def test_run_stops_retrying_after_finite_attempts(monkeypatch, tmp_path: Path) -
 
     monkeypatch.setattr(http_retry.time, "sleep", lambda delay: None)
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
-        assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_codex_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
     assert len(requests) == 4
 
@@ -527,7 +527,7 @@ def test_run_removes_temporary_file_when_write_fails(monkeypatch, tmp_path: Path
 
     monkeypatch.setattr(setup_codex_cli.tempfile, "NamedTemporaryFile", lambda **kwargs: FailingTemporaryFile())
     with _make_client() as client:
-        assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_codex_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
     assert not temp_path.exists()
 
@@ -539,7 +539,7 @@ def test_run_keeps_old_versions_when_installer_fails(monkeypatch, tmp_path: Path
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, failing="installer"))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_codex_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
     assert len(calls) == 1
     assert not Path(calls[0][0][1]).exists()
@@ -552,7 +552,7 @@ def test_run_keeps_old_versions_when_launcher_is_missing(monkeypatch, tmp_path: 
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_codex_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
     assert len(calls) == 1
 
@@ -565,7 +565,7 @@ def test_run_keeps_old_versions_when_verification_fails(monkeypatch, tmp_path: P
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher, failing="version"))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_codex_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
     assert not any("uninstall" in command for command, _ in calls)
 
@@ -577,7 +577,7 @@ def test_run_skips_mise_removal_when_no_version_is_installed(monkeypatch, tmp_pa
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert not any(command[1] in {"uninstall", "reshim"} for command, _ in calls[2:])
 
@@ -593,7 +593,7 @@ def test_run_skips_mise_removal_when_listed_version_is_not_installed(monkeypatch
     )
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert not any(command[1] in {"uninstall", "reshim"} for command, _ in calls[2:])
 
@@ -618,7 +618,7 @@ def test_run_reshims_orphaned_mise_launcher(monkeypatch, tmp_path: Path) -> None
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", fake_run)
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert any(command[1:] == ["ls", "--json"] for command, _ in calls)
     assert calls[-1][0][1:] == ["reshim", "--force"]
@@ -644,7 +644,7 @@ def test_run_warns_without_deleting_orphaned_mise_launcher(
     )
 
     with _make_client() as client, caplog.at_level(logging.WARNING, logger="pytools._internal.setup_codex_cli"):
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert shim.is_file()
     assert any(f"mise管理外の中継を保持: {shim}" in message for message in caplog.messages)
@@ -662,7 +662,7 @@ def test_run_propagates_mise_failures(monkeypatch, tmp_path: Path, failing: str)
     )
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).failure is not None
+        assert setup_codex_cli.update(client).failure is not None
 
 
 def test_run_skips_mise_removal_when_mise_is_absent(monkeypatch, tmp_path: Path) -> None:
@@ -673,7 +673,7 @@ def test_run_skips_mise_removal_when_mise_is_absent(monkeypatch, tmp_path: Path)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert len(calls) == 2
 
@@ -693,7 +693,7 @@ def test_install_propagates_package_removal_failure(monkeypatch, tmp_path: Path)
 
     monkeypatch.setattr(prune_codex_packages.shutil, "rmtree", fail_remove)
     with _make_client() as client:
-        assert setup_codex_cli.run(client).failure is not None
+        assert setup_codex_cli.update(client).failure is not None
 
 
 @pytest.mark.skipif(os.name == "nt", reason="旧ランチャーのリンクを復元する処理はPOSIX専用")
@@ -764,6 +764,6 @@ def test_process_loop_host_without_admin_skills_is_told_how_to_create_it(
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run([]))
 
     with caplog.at_level(logging.INFO), _make_client() as client:
-        setup_codex_cli.run(client)
+        setup_codex_cli.update(client)
 
     assert (f"sudo mkdir -p {skills}" in caplog.text) is shown

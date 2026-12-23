@@ -11,6 +11,7 @@ import os
 import pathlib
 
 from agent_toolkit._common import delegated_session as _delegated_session
+from agent_toolkit._common import json_file
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 
 PROCESS_ROOT_SESSION_PREFIX = "mcp-"
@@ -61,11 +62,7 @@ def record_plan_owner(main_plan_path: pathlib.Path | str) -> pathlib.Path | None
 
 
 def read_owner_session_id(main_plan_path: pathlib.Path | str) -> str | None:
-    try:
-        record = json.loads(owner_record_path(main_plan_path).read_text(encoding="utf-8"))
-    except OSError, UnicodeDecodeError, json.JSONDecodeError:
-        return None
-    if not isinstance(record, dict):
+    if (record := json_file.read_object(owner_record_path(main_plan_path))) is None:
         return None
     session_id = record.get("session_id")
     if isinstance(session_id, str) and session_id:

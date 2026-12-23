@@ -7,7 +7,6 @@ import pathlib
 import re
 import socket
 import statistics
-import subprocess
 from typing import Any
 
 from agent_toolkit._atk import session_record_format as records
@@ -15,6 +14,7 @@ from agent_toolkit._atk.wi import filters, frontmatter, layout, uwi_thread
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
 from agent_toolkit._common import background_priority, host_homes, markdown_headings, private_notes, runtime_inserted, wi_layout
 from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
+from agent_toolkit._git import command as git_command
 
 DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホストで比較する。
 
@@ -22,7 +22,7 @@ DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホスト�
 入力日時で数える。自動挿入、非対話起動、引数なしの操作、再開時の転載を除く。
 どちらかの期間にセッション記録がないホストは両期間から外す。仕事の環境は含めない。
 会話に全状態のUWIのユーザー投稿を投稿日時で足し、全リポジトリの採用AWI数で割る。
-採用AWI・ユーザー起点・中央値に、マージ用AWI（merge_branchを持つAWI）を数えない。
+採用AWI・ユーザー起点・中央値に、implementが複数のAWIを束ねた代表は数えない（元のAWIを数える）。
 前週より前のGit記録ですでに採用済みのWIは採用日時がなくても除ける。
 採用はadopted_at、なければ処理結果の処理日時。ユーザー起点（source未設定、human、
 add-awi-by-user、implement、intervene、glatasks、process-user-comments、または
@@ -131,18 +131,11 @@ def conversations(bounds: Bounds) -> dict[str, Any]:
 
 
 def previously_adopted(root: pathlib.Path, before: datetime.datetime) -> set[str]:
-    git = ["git", "-C", str(root)]
-    revision = subprocess.run(
-        [*git, "rev-list", "-1", f"--before={int(before.timestamp()) - 1}", "HEAD"],
-        capture_output=True,
-        check=False,
-    )
+    revision = git_command.run(["rev-list", "-1", f"--before={int(before.timestamp()) - 1}", "HEAD"], root, capture_output=True)
     if revision.returncode or not revision.stdout.strip():
         return set()
-    snapshot = subprocess.run(
-        [*git, "grep", "-l", "^state: adopted$", revision.stdout.strip().decode("ascii"), "--", "*.md"],
-        capture_output=True,
-        check=False,
+    snapshot = git_command.run(
+        ["grep", "-l", "^state: adopted$", revision.stdout.strip().decode("ascii"), "--", "*.md"], root, capture_output=True
     )
     if snapshot.returncode:
         return set()
@@ -157,6 +150,7 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
     errors: list[OSError] = []
     earlier = None
     found = False
+    entries: dict[str, tuple[pathlib.Path, str, dict[str, Any], str]] = {}
     for path in layout.iter_entry_paths(root, on_error=errors.append):
         found = True
         text = path.read_text(encoding="utf-8")
@@ -173,9 +167,14 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
                         if index is not None:
                             posts[index] += 1
             continue
-        if kind != "awi" or metadata.get("state", path.parent.name) != "adopted" or frontmatter.has_merge_branch(metadata):
+        if kind != "awi" or metadata.get("state", path.parent.name) != "adopted":
             continue
-        at = filters.closed_timestamp(text, "adopted", kind)
+        entries[path.name] = (path, text, metadata, body)
+    bundled = frontmatter.bundled_adoptions({name: entry[2] for name, entry in entries.items()})
+    for name, (path, text, metadata, body) in entries.items():
+        if name in bundled:
+            continue
+        at = filters.closed_timestamp(text, "adopted", "awi")
         if at is None:
             if earlier is None:
                 earlier = previously_adopted(root, bounds[0])

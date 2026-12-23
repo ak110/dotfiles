@@ -1,13 +1,13 @@
 """追跡するコードとテストの行数を検査し、上限超過時だけ削減を求める。  pyfltr: allow-comment"""
 
 import argparse
-import io
 import os
 import pathlib
 import re
 import subprocess
 import sys
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
@@ -26,7 +26,9 @@ def _affects_all_paths(path: str) -> bool:
 
 
 def _git(root: pathlib.Path, *arguments: str, data: bytes | None = None) -> bytes:
-    result = git_command.run(["-C", str(root), *arguments], input=data, capture_output=True, check=False, timeout=60)
+    result = git_command.run(
+        ["-C", str(root), *arguments], input=data, env=os.environ, capture_output=True, check=False, timeout=60
+    )
     if result.returncode:
         decoded = subprocess.CompletedProcess(
             result.args, result.returncode, result.stdout.decode("utf-8", "replace"), result.stderr.decode("utf-8", "replace")
@@ -101,9 +103,7 @@ def check_repository(
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--integration-base", metavar="OID", help="統合先の完全OIDから変わらない超過だけを報告に分ける")
     parser.add_argument("files", nargs="*", type=pathlib.Path)

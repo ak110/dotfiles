@@ -190,8 +190,8 @@ def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypat
     assert report.sessions == [{"model": "model", "session_id": lane[1], "seconds_since_activity": 1880}]
 
 
-@pytest.mark.parametrize(("branch", "version"), [("develop", "1.2.3.1"), ("master", "1.2.3")])
-def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch, version):
+@pytest.mark.parametrize("branch", ["develop", "master"])
+def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch):
     repo_id = "github.com/ak110/dotfiles"
     checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch=branch)
     _setup_notes(tmp_path)
@@ -213,7 +213,6 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: published)
-    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
 
     with pytest.raises(SystemExit) as result:
         atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
@@ -226,8 +225,7 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
         for item in observed.values()
     )
     assert observed["atk serve"]["status"] == "match"
-    assert observed["agents_server"]["status"] == "mismatch"
-    assert observed["agents_server"]["published"].partition("/")[0] == version
+    assert "agents_server" not in observed
 
 
 def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys):
@@ -259,7 +257,6 @@ def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, 
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: applied)
-    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
 
     with pytest.raises(SystemExit) as result:
         atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
@@ -492,14 +489,17 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
     assert "再確認の待ち直しが続く（待ち続けるか取り下げるかを判断する） " in summary and "（待ち直し7回）" in summary
 
 
-def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("gated", [True, False])
+def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch, gated: bool) -> None:
     """CPUの飽和の要対応は、見送る処置を本文に示す。  pyfltr: allow-comment"""
     monkeypatch.setattr(progress_status.status_resources, "load_pressure", lambda: (25.0, 6))
     monkeypatch.setattr(progress_status.status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(progress_status.admission, "gates_load", lambda: gated)
     report = progress_status.Report()
     progress_status._resources(report, 0.0)
     [issue] = [item for item in report.attention if item["kind"] == "cpu_saturated"]
     assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
+    assert ("新しい担当の起動は、負荷が論理CPU数の1.5倍を下回るまで自動で待つ" in issue["description"]) == gated
     report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
     assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)
 

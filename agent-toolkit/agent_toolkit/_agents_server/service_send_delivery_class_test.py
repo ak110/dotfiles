@@ -90,7 +90,6 @@ async def test_service_rejection_of_send_message_carries_delivery_class(
 
     # pyfltr: allow-comment 同じ拒否文を`atk agents send-message`の出力として起こしの判定へ渡す。
     failed = subprocess.CompletedProcess([], 1, text, "")
-    monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: failed)
     operations = runner.AgentsOperations(tmp_path)
     monkeypatch.setattr(operations, "_wake_mark", lambda *_args: None)
@@ -125,7 +124,7 @@ def test_unsent_call_classifies_only_send_message(tool: str, expected: str | Non
 )
 def test_body_construction_input_defect_is_rejected(arguments: dict[str, Any]) -> None:
     with pytest.raises(ActionableError) as raised:
-        continuation_prompt("起動の指示", (), **arguments)
+        continuation_prompt("起動の指示", **arguments)
     assert delivery_class.classify(raised.value) == delivery_class.REJECTED
 
 
