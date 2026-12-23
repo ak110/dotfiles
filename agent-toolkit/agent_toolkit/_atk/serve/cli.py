@@ -4,14 +4,23 @@ import contextlib
 import logging
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
+import sys
+import traceback
 
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
 
-from agent_toolkit._atk.serve import versions
-from agent_toolkit._common import agents_generation_index, runtime_environment, service_distribution, storage_locations
+from agent_toolkit._atk.serve import log_file, versions
+from agent_toolkit._common import (
+    agents_generation_index,
+    log_files,
+    runtime_environment,
+    service_distribution,
+    storage_locations,
+)
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import next_action as _next_action
 lazy from agent_toolkit._atk import config as _config
@@ -25,7 +34,14 @@ lazy from agent_toolkit._atk.wi import sync as _wi_sync
 logger = logging.getLogger(__name__)
 
 
+def _journal_available() -> bool:
+    """systemdで起動していない環境（コンテナーなど）では、`journalctl`があってもサービスの記録がない。  pyfltr: allow-comment"""
+    return shutil.which("journalctl") is not None and pathlib.Path("/run/systemd/system").is_dir()
+
+
 def show_logs(*, follow: bool = False, since: str | None = None, priority: str | None = None) -> int:
+    if not _journal_available():
+        return _show_file_logs(follow=follow, since=since, priority=priority)
     command = [
         "journalctl",
         "--user",
@@ -40,17 +56,24 @@ def show_logs(*, follow: bool = False, since: str | None = None, priority: str |
         command.extend(["--priority", priority])
     if follow:
         command.append("-f")
+    return subprocess.run(command, check=False).returncode
+
+
+def _show_file_logs(*, follow: bool, since: str | None, priority: str | None) -> int:
     try:
-        return subprocess.run(command, check=False).returncode
+        log_file.show(follow=follow, since=since, priority=priority)
+    except ValueError as error:
+        _next_action.report(str(error), next_action="`journalctl`と同じ書式で--sinceか--priorityを指定する")
+        return 1
     except OSError as error:
         _next_action.report(
             f"atk serveのログを開けません: {error}",
-            next_action=(
-                "ログの表示にはsystemdのuser環境（journalctl）が必要。"
-                "使えない環境では`atk serve`を前景で起動し、標準エラーへ出るログを読む"
-            ),
+            next_action=f"このホストで`atk serve`を起動してから、もう一度実行する（保存先: {log_file.path()}）",
         )
         return 1
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 async def _serve(
@@ -93,6 +116,8 @@ async def _serve_with_state(
     hypercorn_config.bind = [f"{config.host}:{config.port}"]
 
     hypercorn_config.accesslog = None
+    # hypercornに専用の出力を作らせず、ほかの記録と同じ書式でコンソールとファイルへ1回ずつ書く。  # pyfltr: allow-comment
+    hypercorn_config.errorlog = logging.getLogger("hypercorn.error")
 
     hypercorn_config.graceful_timeout = 1.0
 
@@ -150,19 +175,33 @@ def run(
     agents_version: versions.AgentsVersion | None = None,
 ) -> None:
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-        force=True,
-    )
-
-    logging.getLogger("hypercorn.error").propagate = False
-    resolved_home = storage_locations.process_home() if home is None else home
-    private_notes = _wi_sync.ensure_environment(resolved_home)
-    config = _atk_serve_config.resolve_config(host=host, port=port)
-    logger.info("atk serveを http://%s:%s/ で配信します", config.host, config.port)
-    with _console_title.console_title(build_console_title()):
-        asyncio.run(_serve(private_notes, config, agent_listing, weekly=True, agents_version=agents_version))
+    logging.basicConfig(level=logging.INFO, format=log_file.FORMAT, force=True)
+    console = sys.stderr
+    journal = log_files.journal_connected(console)
+    if journal:
+        for output in logging.getLogger().handlers:
+            output.setFormatter(log_files.JournalFormatter(log_file.FORMAT))
+    handler = log_file.open_handler()
+    logging.getLogger().addHandler(handler)
+    try:
+        with contextlib.redirect_stderr(log_files.StderrRecorder(console, handler, journal=journal)):
+            resolved_home = storage_locations.process_home() if home is None else home
+            private_notes = _wi_sync.ensure_environment(resolved_home)
+            config = _atk_serve_config.resolve_config(host=host, port=port)
+            logger.info("atk serveを http://%s:%s/ で配信します", config.host, config.port)
+            with _console_title.console_title(build_console_title(), stream=console):
+                asyncio.run(_serve(private_notes, config, agent_listing, weekly=True, agents_version=agents_version))
+    except Exception:
+        # コンソールへは呼び出し元が示すため、ファイルにだけ残す。  # pyfltr: allow-comment
+        handler.handle(
+            logger.makeRecord(logger.name, logging.ERROR, __file__, 0, "atk serveが異常終了しました", (), sys.exc_info())
+        )
+        if journal:
+            print(log_files.journal_lines(traceback.format_exc().rstrip(), logging.ERROR), file=console, flush=True)
+        raise
+    finally:
+        logging.getLogger().removeHandler(handler)
+        handler.close()
 
 
 def _show_non_accepting_agents() -> None:

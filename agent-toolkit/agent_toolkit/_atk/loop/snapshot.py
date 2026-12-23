@@ -186,10 +186,19 @@ def _count_window(times: Sequence[float] | None, now: float, window: int) -> int
 
 
 def scan_entries(notes: pathlib.Path, *, cache_path: pathlib.Path | None = None) -> list[entry_index.IndexedEntry] | None:
+    """全WIを読む。本文の変わらないWIは、保存済みの解析結果を使う。  pyfltr: allow-comment
+
+    `cache_path`を省くと、`atk serve`と`atk wi list`が保存する解析結果を読む。照会だけの`snapshot`なども使うため、書き直さない。
+    """
     if not notes.is_dir():
         return None
     try:
-        index = entry_index.EntryIndex(notes, cache_path=cache_path, verify_content=True)
+        index = entry_index.EntryIndex(
+            notes,
+            cache_path=cache_path or entry_index.default_cache_path(),
+            verify_content=True,
+            save=cache_path is not None,
+        )
         entries, warnings = index.scan(wi_constants.WI_STATES)
     except OSError, ValueError:
         return None

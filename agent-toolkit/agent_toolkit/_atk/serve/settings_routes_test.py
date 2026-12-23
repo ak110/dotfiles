@@ -613,3 +613,53 @@ async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, 
     await observations.refresh("settings", "host", sample)
     assert sample.error is not None
     assert f"{stage}で時間切れ" in caplog.text and "private-input" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_single_periodic_failure_keeps_the_previous_settings(monkeypatch, caplog):
+    """前回の値があれば1回だけの失敗を示さず、2回続いた時に示し、回復したら新しい値にする。  pyfltr: allow-comment"""
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    app = quart.Quart(__name__)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    observations = settings_routes.retained.for_app(app)
+    sample = observations.samples["settings", "host"] = settings_routes.retained.Sample()
+    published = []
+
+    async def publish(kind, host):
+        published.append((kind, host))
+
+    monkeypatch.setattr(observations, "publish", publish)
+    client = app.test_client()
+    outcomes = iter(["old", None, None, "new"])
+
+    def snapshot(*_args, **_kwargs):
+        if (value := next(outcomes)) is None:
+            raise subprocess.TimeoutExpired(["ssh", "uname -s"], 5)
+        return {"settings": {"serve_host": {"saved": value}}}, None
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    caplog.set_level("INFO")
+    states = []
+    for _ in range(4):
+        published.clear()
+        await observations.refresh("settings", "host", sample)
+        assert published == [("settings", "host")]
+        data = await (await client.get("/api/settings?host=host&selection=1")).get_json()
+        states.append((data["settings_state"], data["settings"]["serve_host"]["saved"], list(data["automatic_errors"])))
+    assert states == [("ready", "old", []), ("ready", "old", []), ("error", "old", ["host"]), ("ready", "new", [])]
+    assert [record.levelname for record in caplog.records if "時間切れ" in record.getMessage()] == ["INFO", "WARNING"]
+
+
+@pytest.mark.asyncio
+async def test_refresh_after_a_hidden_failure_keeps_the_displayed_value(monkeypatch):
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    app = quart.Quart(__name__)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    observations = settings_routes.retained.for_app(app)
+    sample = settings_routes.retained.Sample(value={"settings": {}}, error=OSError("切断"), failures=1)
+    observations.samples["settings", "host"] = sample
+    client = app.test_client()
+    await client.post("/api/settings/refresh?host=host")
+    assert sample.wake.is_set()
+    data = await (await client.get("/api/settings?host=host&selection=1")).get_json()
+    assert data["settings_state"] == "ready"

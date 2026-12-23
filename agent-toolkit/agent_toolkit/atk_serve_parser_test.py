@@ -75,3 +75,28 @@ class TestServeParser:
         result = subprocess.run([sys.executable, "-c", code], check=False)
 
         assert result.returncode == 0
+
+    def test_wi_parser_loads_process_loop_and_glatasks_only_when_used(self) -> None:
+        """`atk wi show`などが起動のたびに、使わない集計・従量課金・HTTPのモジュールを読まない。  pyfltr: allow-comment"""
+        script_dir = pathlib.Path(atk.__file__).resolve().parent
+        code = (
+            "import sys; "
+            f"sys.path.insert(0, {str(script_dir)!r}); "
+            "import atk; "
+            "atk._build_parser('wi', 'show'); "
+            "heavy = {'agent_toolkit._atk.loop.cli', 'agent_toolkit._atk.glatasks', 'httpx'}; "
+            "print(sorted(heavy & set(sys.modules)))"
+        )
+
+        result = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True, encoding="utf-8")
+
+        assert result.stdout.strip() == "[]"
+
+    @pytest.mark.parametrize("arguments", [["process-loop", "status", "--local"], ["glatasks", "check", "--json"]])
+    def test_wi_parser_registers_the_requested_subcommand(self, arguments: list[str]) -> None:
+        requested = atk._build_parser("wi", arguments[0]).parse_args(["wi", *arguments])  # noqa: SLF001
+        complete = atk._build_parser().parse_args(["wi", *arguments])  # noqa: SLF001
+        ignored = {"subparser", "_help_parser"}
+        assert {k: v for k, v in vars(requested).items() if k not in ignored} == {
+            k: v for k, v in vars(complete).items() if k not in ignored
+        }

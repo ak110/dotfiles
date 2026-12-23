@@ -46,8 +46,7 @@ SUBAGENT_EMPTY_RESULT = NoticeText(
 
 # タスク起動と発話  # pyfltr: allow-comment
 VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:interpret-user-input/references/resolve-user-input.md`"
-    "「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
+    "応答の前に、`agent-toolkit:atk-mode/SKILL.md`「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
 )
 _UNDERSTAND_UTTERANCE_BODY = (
     "調査より先に「発話の理解」を伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。"
@@ -311,7 +310,7 @@ ASSEMBLY: dict[str, str] = {
     "EXAMPLE_SCOPE_MATERIAL": "貼り付け資料など（{span}行目）",
     "EXAMPLE_SCOPE_CANDIDATES": "同じ発話で対象の候補を探す範囲: {candidates}。\n",
     "EXAMPLE_SCOPE_BODY": "例示の文がある。例の外にも対象があるかを確かめ、狭めも広げもせず進めてください"
-    "（`agent-toolkit:interpret-user-input/references/resolve-user-input.md`「原文の保持と取り込み」）。"
+    "（`agent-toolkit:atk-mode/SKILL.md`「原文の保持と取り込み」）。"
     "例が対象そのものなら、そのまま続けてください。\n{sentences}\n",
     "QUEUED_UTTERANCE_BODY": "ターンの途中にユーザー発話が届いた（冒頭: {head}）。この発話にも、調査より先に「発話の理解」を"
     "伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。",

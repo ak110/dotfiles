@@ -53,15 +53,10 @@ GLATasksの取り込みで方針を確かめるUWIは、`agent-toolkit:confirm-w
 
 <!-- input-contract:uwi-question-review:start -->
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
-役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-
 - 必須入力名: `質問原稿`、`根拠の所在`
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
-  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
 <!-- input-contract:uwi-question-review:end -->
 
@@ -74,7 +69,7 @@ GLATasksの取り込みで方針を確かめるUWIは、`agent-toolkit:confirm-w
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.md「出力」。手動編集しない。 -->
 ### 質問の事前判定の返却契約
 
-起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に従い、次のいずれかの形式のみを返す。
+起動時に届いた「返却形式の受け渡し」に従い、次のいずれかの形式のみを返す。
 
 ```text
 判定: ask_user

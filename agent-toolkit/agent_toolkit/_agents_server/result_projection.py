@@ -64,7 +64,8 @@ _READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:delegate/roles/reader-fit-review.p
 _REVIEW_RECEIPT_DOCUMENTS = frozenset((_REVIEW_STANDARDS_DOCUMENT, _REVIEWEE_DOCUMENT, _READER_FIT_RECEIPT_DOCUMENT))
 _LEGACY_REVIEW_RECEIPT = (
     "レビューの指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
-    "`agent-basics:reviewee-standards/references/reviewee.md`に従って採否と修正を確定する。"
+    "`agent-basics:reviewee-standards/"
+    "references/reviewee.md`に従って採否と修正を確定する。"
     "ユーザーの合意を見送りの根拠にする場合は、合意を示すユーザー発話を特定してから根拠にする",
     "読者別探索の指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
     "`reader-fit-review.parent.md`「受領」に従って、指摘ごとの採否と根拠を確定する",

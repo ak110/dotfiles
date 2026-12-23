@@ -1,16 +1,19 @@
 """WI画面のAPI（一覧・詳細・同期・変更）のルートの登録と、要求の検証。"""
 
+import asyncio
 import base64
 import json
 import logging
 import math
 import re
+import time
 import typing
 
 import quart
 import werkzeug.exceptions
 
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import request_parts
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
@@ -389,8 +392,52 @@ async def _transition_request(runtime: _runtime.ServeRuntime, action: str, allow
     return quart.jsonify(filenames=result)
 
 
+_CLOCK_MARGIN_SECONDS = 5.0
+
+
+class _Creations:
+    """画面が応答を受け取れずに送り直した追加へ、1回目の結果を返す。  pyfltr: allow-comment
+
+    同じIDの追加は、処理中なら終わりを待ち、終わっていれば成否によらず同じ結果を返す。
+    IDの記録は再起動で消えるため、この起動より前に送り始めた追加は、行わずに確かめ方を返す。
+    """
+
+    _LIMIT = 200
+
+    def __init__(self) -> None:
+        self._tasks: dict[str, asyncio.Task[typing.Any]] = {}
+        self._started = time.monotonic()
+
+    async def run[**P, R](
+        self,
+        workers: _runtime.BoundedWorkers,
+        function: typing.Callable[P, R],
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> R:
+        request_id = quart.request.headers.get("X-Atk-Creation-Id")
+        if request_id is None:
+            return await workers.run(function, *args, **kwargs)
+        if (task := self._tasks.get(request_id)) is None:
+            age = quart.request.headers.get("X-Atk-Creation-Age", type=float)
+            if age is not None and time.monotonic() - self._started < age / 1000 + _CLOCK_MARGIN_SECONDS:
+                raise request_parts.RestartedError
+            task = self._tasks[request_id] = asyncio.create_task(workers.run(function, *args, **kwargs))
+            # 要求が切れて誰も結果を待たない時の例外は、`BoundedWorkers`が記録する。  # pyfltr: allow-comment
+            task.add_done_callback(lambda done: done.cancelled() or done.exception())
+            finished = [key for key, value in self._tasks.items() if value.done()]
+            for key in finished[: max(0, len(self._tasks) - self._LIMIT)]:
+                del self._tasks[key]
+        return await asyncio.shield(task)
+
+
 def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
     ops, workers = runtime.operations, runtime.workers
+    creations = _Creations()
+
+    @app.errorhandler(request_parts.RestartedError)
+    async def restarted(_error: request_parts.RestartedError) -> tuple[quart.Response, int]:
+        return quart.jsonify(request_parts.RESTARTED), 409
 
     @app.after_request
     async def log_wi_mutation(response: quart.Response) -> quart.Response:
@@ -517,7 +564,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if raw_text is not None and awi_batch.is_show_batch_format(raw_text):
             if attachment_changes is not None:
                 raise _wi_operations.WebApiInputError("一括登録では添付を保存できません。添付を外してください")
-            result = await workers.run(ops.add_batch, raw_text)
+            result = await creations.run(workers, ops.add_batch, raw_text)
             return quart.jsonify(batch=True, ignored_fields=_ignored_single_fields(data), **result), 201
         messages = _strings(data["messages"], "messages")
         if attachment_changes is not None and len(messages) != 1:
@@ -526,7 +573,8 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             if key in data and (not isinstance(data[key], str) or not data[key]):
                 raise _wi_operations.WebApiInputError(f"{key}は空でない文字列で指定してください")
         question_type = data.get("question_type")
-        filenames = await workers.run(
+        filenames = await creations.run(
+            workers,
             ops.add,
             messages,
             entry_type=data["type"],
@@ -545,7 +593,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         data = _json_object(await _request_json(), allowed={"text"}, required={"text"})
         if not isinstance(data["text"], str) or not data["text"].strip():
             raise _wi_operations.WebApiInputError("textは空でない文字列で指定してください")
-        result = await workers.run(ops.add_batch, data["text"])
+        result = await creations.run(workers, ops.add_batch, data["text"])
         return quart.jsonify(**result), 201
 
     @app.post("/api/entries/answer")
