@@ -12,6 +12,7 @@ import pytest
 import session_review_evidence
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import display_time
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
 from cost_metrics import _scan_sessions
@@ -394,6 +395,31 @@ def test_history_ignores_non_wi_yaml_and_keeps_prior_adoption(
     events = _run(dataset, capsys, "--since", "2026-10-12", "--until", "2026-10-19")
     assert events[0]["adopted_awi_count"] == 0
     assert events[-1]["kind"] == "cost-metrics-coverage"
+
+
+def test_wi_history_is_read_in_one_git_process(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, _, repo = dataset
+    folder = repo / "2026/10"
+    folder.mkdir(parents=True)
+    for state, time in (("inbox", "2026-10-06T13:00:00Z"), ("adopted", "2026-10-13T12:00:00Z")):
+        for number in range(5):
+            (folder / f"20261006-120000-00{number}.md").write_text(
+                f"---\ntype: awi\nstate: {state}\n---\n# 日本語の題名\n", encoding="utf-8"
+            )
+        _commit(repo, time)
+    calls: list[str] = []
+    original = git_command.run
+
+    def run(arguments: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(next(item for item in arguments if item in {"show", "cat-file", "log"}))
+        return original(arguments, *args, **kwargs)
+
+    monkeypatch.setattr(git_command, "run", run)
+    week = _run(dataset, capsys, "--since", "2026-10-12", "--until", "2026-10-19")[0]
+    assert week["adopted_awi_count"] == 5
+    assert calls == ["log", "cat-file"]
 
 
 @pytest.mark.parametrize("invalid", ["type: awi\nstate: `adopted`", "type: awi\nstate: broken"])

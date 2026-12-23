@@ -7,12 +7,15 @@ import collections
 import concurrent.futures
 import dataclasses
 import datetime
+import io
+import itertools
 import json
 import re
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +140,40 @@ def _history(repo: Path) -> list[tuple[str, str, datetime.datetime]]:
     return history
 
 
+def _wi_texts(
+    repo: Path, history: list[tuple[str, str, datetime.datetime]], since: datetime.datetime, until: datetime.datetime
+) -> Iterator[tuple[str, str, datetime.datetime, str]]:
+    """期間内に変更があったWIの版を、期間前の版も含めて履歴の順に返す。
+
+    期間内に変更がないWIは採用数に影響しない。WIの版は増え続けるため、版ごとにgitを起動せずまとめて読む。  pyfltr: allow-comment
+    """
+    # WI共通の列挙契約と同じ年月配置・旧状態配置だけを解析する。
+    entries = [
+        (path, commit, timestamp)
+        for path, commit, timestamp in history
+        if path.endswith(".md")
+        and (
+            len((location := Path(path)).parts) == 2
+            and location.parts[0] in WI_STATES
+            or len(location.parts) == 3
+            and location.match("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+        )
+    ]
+    changed = {Path(path).name for path, _, timestamp in entries if since <= timestamp <= until}
+    selected = (entry for entry in entries if Path(entry[0]).name in changed)
+    for batch in itertools.batched(selected, 256, strict=False):
+        queries = "".join(f"{commit}:{path}\n" for path, commit, _ in batch).encode()
+        result = git_command.run(["cat-file", "--batch"], cwd=repo, capture_output=True, input=queries, check=True)
+        stream = io.BytesIO(result.stdout)
+        for path, commit, timestamp in batch:
+            header = stream.readline().split()
+            if len(header) != 3 or header[1] != b"blob":
+                raise ValueError(f"WI履歴の本文を取得できない: {path} (commit={commit})")
+            text = stream.read(int(header[2])).decode("utf-8")
+            stream.read(1)
+            yield path, commit, timestamp, text.replace("\r\n", "\n")
+
+
 @dataclasses.dataclass(frozen=True)
 class SavedReviewTable:
     path: Path
@@ -212,18 +249,8 @@ def _queue_metrics(
     history = _history(repo)
     adopted: dict[str, set[str]] = collections.defaultdict(set)
     states: dict[str, str] = {}
-    for path, commit, timestamp in history:
+    for path, commit, timestamp, text in _wi_texts(repo, history, since, until):
         location = Path(path)
-        # WI共通の列挙契約と同じ年月配置・旧状態配置だけを解析する。
-        # 期間前の状態も必要なため、候補の履歴は全期間を解析する。
-        if not path.endswith(".md") or not (
-            len(location.parts) == 2
-            and location.parts[0] in WI_STATES
-            or len(location.parts) == 3
-            and location.match("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
-        ):
-            continue
-        text = _git(repo, "show", f"{commit}:{path}")
         if text.startswith("---\n") and "\n---" in text[4:]:
             frontmatter = text[4:].split("\n---", 1)[0]
             try:
