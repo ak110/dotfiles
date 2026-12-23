@@ -12,7 +12,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
 ```
 
 - 範囲: remoteの応答は、一時拒否を0〜5回続けて受理か認証の失敗で終わる12通りと、一時拒否が続く1通りとする。
-  一時拒否の理由には、GitHubが返す`cannot lock ref '<ref>': is at <OID> but expected <OID>`も入れる。
+  一時拒否の理由には、GitHubが返す`cannot lock ref '<ref>': is at <OID> but expected <OID>`と、Git 2.56.1が参照のロック中に返す`reference already exists`も入れる。
   上流が進んだ後の拒否は、標準のGitが返す`fetch first`と`failed to update ref`、GitHubの`cannot lock ref`を試行ごとに入れ替える。
   すべての拒否行で、自分のpushの試行の番号（0から数える）が偶数なら`]`の後を複数の空白で区切る形（省略したOIDの桁に揃えた形。2026年12月8日にprivate-notesで観測）、奇数なら空白1つで区切る形にする。
   他の主体のpushは、自分のfetch・pushの0〜9番目の直前に1回か2回、または起きない。
@@ -46,4 +46,4 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
   - 回数の上限`_REMOTE_PUSH_RETRY_DELAYS`の走査を`itertools.repeat(2.0)`へ替える: 上限超過。
   - `_retry_push`の「拒否の後に上流が手元のHEADを含めば成功」の分岐を削る: 追加のpush。
   - 送り直しを使い切った後の判定（4回目の取り直し）を削る: remoteがHEADを既に持つのに失敗。
-  - 一時的な拒否の理由から`cannot lock ref`の形を外す、拒否行の照合を空白1つだけにする、上流の前進の取り込みを1回に限る: 再送の機会を残して失敗。
+  - 送り直す拒否を`cannot lock ref`の形だけに限る、`! [remote rejected]`の拒否を送り直さない、上流の前進の取り込みを1回に限る: 再送の機会を残して失敗。
