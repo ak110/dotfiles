@@ -93,6 +93,10 @@ _WITHOUT_CREDENTIALS = (
 _WITHOUT_CREDENTIALS_NEXT = (
     "同じ値を持つセッションから`send_message`で同じ依頼を送り直す。値を持つセッションがなければ、新しい担当を起動する"
 )
+_ABSENT_VALUES = (
+    "起動した側が渡した次の環境変数は、この担当のプロセスに届いていない: {names}\n"
+    "その値が要る操作は実行せず、値を持つ会話からの追送が要ることを、変数名と一緒に結果へ書いて返す。ほかの作業は続ける。"
+)
 _DELIVERED = {"delivery": "reply_started", "label": ""}
 """会話の記録にある追送の返答。  pyfltr: allow-comment"""
 _LOST_START = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
@@ -147,17 +151,32 @@ class RunnerManager(AgentsServerManager):
         self.request_id: int | None = None
         """エンジンへ渡している依頼の番号。渡す本文の末尾にだけ印を付ける。  pyfltr: allow-comment"""
         self.on_started: Callable[[SessionState], None] | None = None
+        self.absent: tuple[str, ...] = ()
+        """起動した側が渡し、この実行に届いていない環境変数の名前。担当へ伝えたら空にする。  pyfltr: allow-comment"""
+        self._absent_logged = False
+
+    def _log_absent(self) -> None:
+        """会話を動かす時にだけ記録する。中断と破棄は値を使わない。  pyfltr: allow-comment"""
+        if self.absent and not self._absent_logged:
+            self._absent_logged = True
+            _LOG.warning("withheld_environment_absent agent=%s names=%s", self._agent_id, ",".join(self.absent))
 
     def _marked(self, prompt: str) -> str:
         return prompt if self.request_id is None else f"{prompt}\n{message_format.request_marker(self.request_id)}"
 
     @override
     async def _start_until_initialized(self, engine: str, prompt: str, *args: Any, **kwargs: Any) -> SessionState:
+        self._log_absent()
         return await super()._start_until_initialized(engine, self._marked(prompt), *args, **kwargs)
 
     @override
     async def _deliver_message(self, session_id: str, prompt: str, **kwargs: Any) -> manager_types.Delivered:
-        return await super()._deliver_message(session_id, self._marked(prompt), **kwargs)
+        self._log_absent()
+        if self.absent:
+            prompt = f"{prompt}\n\n{_ABSENT_VALUES.format(names='、'.join(self.absent))}"
+        delivered = await super()._deliver_message(session_id, self._marked(prompt), **kwargs)
+        self.absent = ()
+        return delivered
 
     @override
     async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:
@@ -239,6 +258,7 @@ class Runner:
         given = dict(withheld or {})
         self.absent = sorted(caller_credentials.required(caller).difference(given))
         """この実行に届いていない、Claudeの課金先を決める値の名前。  pyfltr: allow-comment"""
+        absent = sorted(set(caller.get("withheld", ())).difference(given))
         settings = given.pop(caller_credentials.SETTINGS, None) or caller.get("parent_settings")
         environment = {
             **caller["environment"],
@@ -249,6 +269,7 @@ class Runner:
         self.caller = runtime_environment.CallerContext(environment, pathlib.Path(caller["cwd"]), parent_settings=settings)
         self.manager = RunnerManager(agent, connection, environment)
         self.manager.on_started = self._started
+        self.manager.absent = tuple(absent)
         self.opening: int | None = None
         """今の会話を始めている依頼の番号。  pyfltr: allow-comment"""
         self.conv_id: str | None = agent["conv_id"]
@@ -903,9 +924,6 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
             agent = agents_db.begin_run(connection, agent_id, run_id)
             if agent is None:
                 return 0
-            if absent := sorted(set(json.loads(agent["caller"]).get("withheld", ())).difference(withheld or {})):
-                # 落ちた後の再開では、起動した側がもういないことがある。値がなくても会話を続ける。  # pyfltr: allow-comment
-                _LOG.warning("withheld_environment_absent agent=%s names=%s", agent_id, ",".join(absent))
             runner = Runner(connection, agent, run_id, withheld)
             asyncio.run(runner.run())
             agents_db.end_run(connection, agent_id)
