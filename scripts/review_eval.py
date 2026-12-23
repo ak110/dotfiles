@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi import add_reports, headings, sync
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import related_wis, review_contract
 
 _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュー担当の返却した指摘を期待と照合して採点する。
@@ -295,9 +296,7 @@ def _commit_range(commits_path: pathlib.Path) -> tuple[str, str]:
 
 
 def _run_git(repo: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
-    )
+    return git_command.run(args, repo, capture_output=True, text=True)
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -360,7 +359,7 @@ def _saved_text(notes: pathlib.Path, revision: str, path: str) -> str:
     try:
         _git(notes, "rev-parse", "--verify", f"{revision}^{{commit}}")
 
-        result = subprocess.run(["git", "-C", str(notes), "show", f"{revision}:{path}"], capture_output=True, check=False)
+        result = git_command.run(["show", f"{revision}:{path}"], notes, capture_output=True)
         if result.returncode:
             raise ValueError(result.stderr.decode("utf-8", errors="replace").strip())
         return result.stdout.decode("utf-8")

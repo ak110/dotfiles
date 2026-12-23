@@ -316,7 +316,10 @@ def _repository_restricted(original: dict[str, str]) -> bool:
         return False
     try:
         worktree = _git_text(original, "rev-parse", "--show-toplevel").strip()
-        restriction = repository_protection.path_restriction(worktree, git_commit=True)
+        git_directory = _git_text(original, "rev-parse", "--absolute-git-dir").strip()
+        restriction = repository_protection.path_restriction(
+            worktree, git_options=("--git-dir", git_directory), git_commit=True
+        )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         outcome.report_warning(
             f"commitするリポジトリの編集の可否を確かめていません: {error}",

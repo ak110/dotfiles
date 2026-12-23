@@ -27,6 +27,7 @@ import filelock
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import dotfiles_mode, process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._git.environment import REPOSITORY_NAMES
 
 from pytools import update_ssh_config
 from pytools._internal import (
@@ -499,6 +500,9 @@ def main(
         parser.error("--prune-onlyと--prune-only-if-minimalは同時に指定できません")
     dotfiles_mode.select(args.mode)
     if runner is None:
+        # どの工程も対象をcwdか`-C`で選ぶため、呼び出し元のリポジトリの指定を子へ渡さない。  # pyfltr: allow-comment
+        for name in REPOSITORY_NAMES:
+            os.environ.pop(name, None)
         root = common.find_dotfiles_root()
         if root is None:
             print(

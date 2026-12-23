@@ -264,6 +264,7 @@ def _worktree_changes(root: Path) -> dict[str, bytes | str | None]:
     status = git_command.run(
         ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
         root,
+        env=os.environ,
         check=True,
         stdout=subprocess.PIPE,
         timeout=30,
