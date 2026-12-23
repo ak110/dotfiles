@@ -72,6 +72,15 @@ def rename_to_hash(
         if file.name.lower() == new_name.lower():
             continue
         if new_path.exists():
+            # ハッシュ名を付けた後に編集したファイルは、名前と内容が一致しない。  pyfltr: allow-comment
+            if _md5_of_file(new_path) != digest:
+                failures += 1
+                logger.warning(
+                    "%s: 改名先の%sは名前と異なる内容を持つため、両方を保持して続行します。もう一度実行してください。",
+                    file,
+                    new_name,
+                )
+                continue
             logger.info("%s -> %s (既存を置換)", file.name, new_name)
             if not dry_run:
                 new_path.unlink()
