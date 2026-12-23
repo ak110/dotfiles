@@ -6,7 +6,7 @@
 ## 役割文書とサブエージェント定義
 
 委譲元と委譲先が互いの制約を誤適用しないよう、委譲元の起動・待機・受領・検収と、委譲先の入力宣言・実行・出力を分ける。
-Claude Codeでの登録と配送仕様は `agent-basics:agent-document-standards/references/sub-agents.md` にある。
+Claude Codeでの登録と配送仕様は `agent-basics:agent-document-standards/references/agent-skills.md` にある。
 
 ### ディレクトリ構成
 

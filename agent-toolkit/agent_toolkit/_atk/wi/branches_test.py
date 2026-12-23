@@ -16,7 +16,7 @@ from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import remote
 from agent_toolkit._testing import git_repository as git
-from agent_toolkit._testing.lane_support import _selection
+from agent_toolkit._testing.lane_support import lane_wi
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 
@@ -255,15 +255,13 @@ def test_lane_hook_names_differ_per_branch(
         json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [{"type": "command", "command": command}]}]}}), encoding="utf-8"
     )
     git.run_git(branch_repo.repo, "branch", "--quiet", "release", "origin/release")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected, integrated=False)
     worktrees = {}
     for name in ("release", "main"):
         monkeypatch.setenv(lane.SESSION_ENV, f"branch-session-{name}")
         capsys.readouterr()
         arguments = ["lane", "create", "--repo", str(branch_repo.repo), "--base-branch", name, "--lane", "lane-01"]
         with pytest.raises(SystemExit) as result:
-            atk.main([*arguments, "--selection-file", str(selected)])
+            atk.main([*arguments, "--wi", lane_wi()])
         output = capsys.readouterr()
         assert result.value.code == 0, output.err
         worktrees[name] = json.loads(output.out)["worktree"]

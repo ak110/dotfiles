@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import periodic, publication_scope, snapshot, supervisor_records
-from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.serve import entry_index, process_loop_status
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing.process_loop_snapshot_support import (
     configure_repository,
@@ -587,6 +587,27 @@ def test_unresolved_wake_is_not_an_overdue_unsent_item(tmp_path):
     ]
     state["wake_attempts"] = {}
     assert not snapshot._supervisor_summary(tmp_path, state, 100)["held_wakes"]
+
+
+def test_scan_reads_the_shared_analysis_without_writing_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`cache_path`を渡さなくても、`atk wi list`などが保存した解析結果を読み、照会では書かない。  pyfltr: allow-comment"""
+    cache = tmp_path / "state" / "wi-entry-index.json"
+    monkeypatch.setattr(entry_index, "default_cache_path", lambda: cache)
+    path = tmp_path / "2026" / "12" / "20261207-100000-001.md"
+    write_wi(path, frontmatter="type: awi\nstate: inbox", body="first")
+    os.utime(path, (1_796_640_000, 1_796_640_000))
+    with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
+        first = snapshot.scan_entries(tmp_path)
+        assert first is not None and parser.call_count == 1 and not cache.exists()
+        entry_index.EntryIndex(tmp_path, cache_path=cache).scan(("inbox",))
+        saved = cache.read_bytes()
+        parser.reset_mock()
+        again = snapshot.scan_entries(tmp_path)
+        assert again is not None and parser.call_count == 0
+        write_wi(path.with_name("20261207-100001-001.md"), frontmatter="type: awi\nstate: inbox", body="new")
+        added = snapshot.scan_entries(tmp_path)
+        assert added is not None and len(added) == 2 and parser.call_count == 1
+    assert again[0].text == first[0].text and cache.read_bytes() == saved
 
 
 def test_restart_reuses_only_intact_wi_analysis(tmp_path: pathlib.Path) -> None:

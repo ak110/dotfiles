@@ -368,18 +368,18 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 ### ツールの数と`start`への統合
 
 - 結果の待機: 終了の観測と結果本文の配送はMCPの公開ツールに置かず、`atk agents wait`へ一本化した（2026-09-14の`7a17eaaf5`で公開MCPツールの`wait`を外し、自動再開をmanagerへ集めた）。
+  結果をまとめて返す一本化は、2026年9月のユーザーの提案による。
 - `start`への統合: 統合前の`start`・`start_custom`・`start_explore`・`start_write`・`start_shell`は同じ非同期の開始で、違いは入力・起動区分・モデル・labelだけだった。
   このため`mode`で選ぶ1つの`start`へまとめた（まとめた方がよいという2026-10-01のユーザーの発話を受けた）。
   継続・中断・破棄・一覧・詳細は開始と異なる操作なので統合しない。
 - 平坦な引数: `mode`固有の入力を平坦な引数で持ち、欠落と混在を起動前に拒む。
   入れ子のオブジェクトや判別共用体にする案は委譲元が入れ子を組む工程を増やし既存の呼び方も変えるため、`<役割名>.subagent.md`の指定と自由本文の2ツールに分ける案（次点）は共通の説明と開始名の判定が2か所に残るため採らない。
-- 説明の分担: 引数の意味・書式・省略時・`mode`ごとの必須と禁止は引数の説明、`mode`の選び方と最小例・保存制約は`start`の説明、サーバー全体の関係は`instructions`が持つ。
-  `mode`ごとの必須と禁止は引数を選ぶ時点にも要るため、`start`の説明の表と引数の説明の両方に意図して重ねる。
+- 説明の分担: 引数の意味・書式・省略時・`mode`ごとの必須と禁止は各引数の説明、`mode`の選び方と委譲先へ届く内容は`mode`の引数の説明、呼び方の例と応答の読み方は`start`の説明、サーバー全体の関係は`instructions`が持つ。
   ホストが`instructions`を切り詰めたりスキーマだけを遅延取得したりすると引数を判断できなくなるため、引数の意味を`instructions`へ委ねない。
   説明本文はClaude Codeが初期送信で切り詰める4,096文字と、ツール検索で読む上限16,384文字の両方に収め、削る時は必須入力を持つ例を残して省略できる`label`の例示から減らす。
   典拠は[audit-records-mcp.md](audit-records-mcp.md)「agent-basics/skills/design-standards/references/runtime-services.md：設計の推奨とホスト固有の条件：2026年10月13日」にある。
-- 探索の保存: `explore`へ新しい保存モードや書き込み許可を加えず、`mode`の選び方の説明で誤った保存依頼を防ぐ。
-  引数説明との結合だけで伝える案は、説明本文しか読まない起動側へ制約が届かないため採らない。
+- 探索の保存: `explore`へ新しい保存モードを加えない。
+  書いてよいのは、起動の通知が示す自分の起動依頼・作業契約と、依頼が絶対パスで名指しした記録先だけとし、調べる対象は変更させない。
 - 応答の`label`: `start`と`send_message`の応答へ実際の宛先の`label`を返す。
   2026-10-07、ある要求の情報が別の担当へ追送され、配送応答が`delivery`と`root_session_id`だけだったため送信側が誤送を検出できなかった。
   送信前の照会を毎回求める案と、期待する担当名を必須入力にして不一致を拒む案は、照会か入力と誤りの箇所を増やすため採らない。
@@ -529,10 +529,10 @@ MCPの通常の応答は絶対時刻を持たず、更新・出力の時刻と�
 labelが`-review`で終わるsessionの`completed`結果には、受領者が採否を確定する前に基準を読む次の操作を載せる。
 2026年10月1日に、レビュー結果を受け取った主体が`agent-basics:review-standards`を起動しないまま採否を確定し、合意のない指摘を「承認済み」として見送ったためである。
 判定にlabelを使うのは、`start`のlabelの凡例と`<役割名>.subagent.md`から生成するlabelがレビュー目的のsessionへ`-review`の末尾を与え、新しい状態や入力なしに観測した事象を覆えるためである（凡例を外れたlabelでは案内が出ない）。
-`agent-basics:reviewee-standards/references/reviewee.md`へ合意の条文を足す案は、同書が既に合意の確認を求めており読まれなかったことが原因のため採らない。
+`agent-basics:reviewee-standards`へ合意の条文を足す案は、同スキルが既に合意の確認を求めており読まれなかったことが原因のため採らない。
 案内を消す案は採否確定前の見送りを再発させるため採らない。
 `reader-fit-review`の結果の案内は、レビュー担当向けの`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「受領」へ分ける。
-2026年10月13日に、レビュー担当へレビューイー向けの`agent-basics:reviewee-standards/references/reviewee.md`を案内し、役割分離と受領時の読み込み先が食い違ったためである。
+2026年10月13日に、レビュー担当へレビューイー向けの`agent-basics:reviewee-standards`を案内し、役割分離と受領時の読み込み先が食い違ったためである。
 
 ### `気付いた改善点:`の案内
 
@@ -554,7 +554,7 @@ labelが`-review`で終わるsessionの`completed`結果には、受領者が採
 
 ### `explore`と`delegate`の選び方の所在
 
-`explore`と`delegate`を選ぶ目安は`tool_descriptions.py`の`MODE_DESCRIPTION`だけが持ち、`1a80b6b65`でinstructionsとツールの説明を入出力の決まりに限ったとき共有定数`LIGHTWEIGHT_MODE_SELECTION`を除いた。
+`explore`と`delegate`を選ぶ目安は`tool_descriptions.py`の`MODE_DESCRIPTION`だけが持つ。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
 読了管理表・常設監視と本文の意味からの自動追送は足さず、探索の意味上の完了は委譲元が検収する。
 
@@ -582,7 +582,7 @@ Codexには`CODEX_HOME`側のグローバル指示だけを読ませない設定
 
 `atk agents wait`の`expired`の後も会話再開用の最小状態は残り、`send_message`がそこから暗黙に再開するため、保持期限の超過だけを継続不能の根拠にしない。
 `expired`を継続不能と扱う運用は再開できるthreadを捨てて規範・計画・対象コードの読み直しを生み、期限内に継続させる別の運用を規範へ足す案も暗黙再開が同じ結果を与えるため採らない。
-判定条件は`agent-toolkit:delegate/references/continuation.md`「継続と新規起動」にある。
+判定条件は`agent-toolkit:delegate/references/wait.md`「継続と新規起動」にある。
 
 ### 読者別探索と`write`の方式
 

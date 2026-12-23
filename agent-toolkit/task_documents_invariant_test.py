@@ -23,7 +23,7 @@ def test_distributed_frontmatter_is_valid(path: Path) -> None:
 def test_distributed_outputs_use_shared_result_contract(path: Path) -> None:
     """将来の役割も共通契約へ接続し、理由の区分欠落・集合外・インデント違反を検出する。"""
     body = role_body_with_output(path).split("## 出力", 1)[1]
-    assert "subagent.md" in body and "起動時に届いた「返却形式の受け渡し」" in body
+    assert "起動時に届いた「返却形式の受け渡し」" in body
     declaration = task_documents.read_declaration(path)
     assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
     session = state.SessionState(
@@ -38,8 +38,8 @@ def test_distributed_outputs_use_shared_result_contract(path: Path) -> None:
         examples = [examples[0].replace("<絶対パス>", str(path)).replace("<completed|blocked>", "completed")]
     if path.name == "ui-ux-review.subagent.md":
         session.prompt += '\n入力:\n変更画面: ["/settings"]'
-        rendering = examples[2].replace("<要素の番号>", "1")
-        examples = [examples[0].replace("判定: 合格 | 不合格 | 未確定", "判定: 合格") + examples[1] + rendering]
+        rendering = examples[1].replace("<要素の番号>", "1").replace("<キャプチャーの絶対パス>", str(path))
+        examples = [examples[0].replace("判定: 合格 | 不合格 | 未確定", "判定: 合格") + rendering]
     reasons = []
     for example in examples:
         example = example.replace("<共通契約の区分>", "owner_input")

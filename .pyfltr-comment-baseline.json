@@ -3606,7 +3606,7 @@
     "Claude Codeのセッション本体の記録を返す。 記録階層は深さ2（`<claude_home>/projects/<project>/<session-uuid>.jsonl`）をセッション本体とする。 サブエージェント記録は深さ4に置かれ、本体とは別に`claude_subagents`で解決する。": 1,
     "Claude Codeの記録からセッション名を返す。 `/rename`などで付けた名前（最後の`custom-title`の`customTitle`）を優先し、 なければClaude Codeが生成した題名（最後の`ai-title`の`aiTitle`）を使う。どちらもなければ`None`を返す。": 1,
     "Claude Codeの記録を表示モデルのイベント列とトークン集計へ変換する。": 1,
-    "Claude Code・Codex・Antigravityの保存済みセッション記録（JSON Lines）の形式の解釈。 記録の保存先の規約（接尾辞、Codexのロールアウトの接頭辞、ファイル名から取り出す識別子、サブエージェント記録の配置）と、 記録の行の解析、表示用のイベント列への変換を1か所に持つ。セッション画面、`atk agents`のログ出力、 process-wiの判定（`session_records`）、振り返りの証拠抽出とSSH先のリモートヘルパーがこのモジュールを使う。 保存先の規約は`agent-toolkit:query-session-records/references/session-records.md`が定める。 保存先を指定しない場合に使う各ホストのホームは`agent_toolkit._common.host_homes`が解決する。 リモートヘルパーはSSH先で標準ライブラリと`platformdirs`だけを与えて起動するため、本モジュールは それ以外のパッケージと`_atk`の他のモジュールに依存しない。": 1,
+    "Claude Code・Codex・Antigravityの保存済みセッション記録（JSON Lines）の形式の解釈。 記録の保存先の規約（接尾辞、Codexのロールアウトの接頭辞、ファイル名から取り出す識別子、サブエージェント記録の配置）と、 記録の行の解析、表示用のイベント列への変換を1か所に持つ。セッション画面、`atk agents`のログ出力、 process-wiの判定（`session_records`）、振り返りの証拠抽出とSSH先のリモートヘルパーがこのモジュールを使う。 保存先の規約は`agent-toolkit:query-session-records/SKILL.md`が定める。 保存先を指定しない場合に使う各ホストのホームは`agent_toolkit._common.host_homes`が解決する。 リモートヘルパーはSSH先で標準ライブラリと`platformdirs`だけを与えて起動するため、本モジュールは それ以外のパッケージと`_atk`の他のモジュールに依存しない。": 1,
     "Codexがthread名を保存する`<CODEX_HOME>`直下のファイル名。ロールアウトの記録はthread名を持たない。": 1,
     "Codexのロールアウトを表示モデルのイベント列とトークン集計へ変換する。": 1,
     "`<codex_home>/session_index.jsonl`から、thread IDが一致する最後の行の`thread_name`を返す。 ファイルがないか読めない場合と、一致する行がない場合は`None`を返す。 同じthreadの行は名前の変更ごとに追記されるため、最後の行を現在の名前とする。": 1,
@@ -5545,7 +5545,7 @@
     "アダプターが正規化したAntigravityの入力かを返す。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/message_format.py": {
-    "Claude Code agent-toolkit: コーディングエージェント宛てメッセージ整形共通モジュール。 LLMに行動を促すメッセージは用途に応じて出力先を使い分ける。 次のユーザー入力ターンまで待ってよい誘導は`hookSpecificOutput.additionalContext`へ優先して出力する。 Stop/SubagentStopでそのターンの継続を強制する誘導（必要なスキルの起動等、次のユーザー入力を待たず即時に続ける必要がある場面）は `decision: \"block\"`＋`reason`を採用する。 PostToolUseで`decision: \"block\"`を返す場合、ホストは`reason`をblock理由として直前のツール結果に添えてLLMへ渡す。 `systemMessage`はユーザー向けでLLMに届かない。 Claude Codeの最上位メインでは、エージェントに操作や是正を求める通知の写しを、 hookの入口（`agent_toolkit/hook.py`）が同じXML包装を保って同じ応答の`systemMessage`へ加える。 LLM宛て出力は生成主体、種別および配送単位を属性に持つXML要素で囲む。 包装の実装は`agent_toolkit._common.message_format`が持ち、本モジュールはhookから呼び出せるよう再公開する。 hook以外の呼び出し元も同じ実装を使うため、包装の実装を層の順序で最も前にある`_common`へ置く。 フィールドの詳細と規約の背景は `agent-basics:agent-hook-design/references/claude-hooks-block-warn.md`を参照する。": 1
+    "Claude Code agent-toolkit: コーディングエージェント宛てメッセージ整形共通モジュール。 LLMに行動を促すメッセージは用途に応じて出力先を使い分ける。 次のユーザー入力ターンまで待ってよい誘導は`hookSpecificOutput.additionalContext`へ優先して出力する。 Stop/SubagentStopでそのターンの継続を強制する誘導（必要なスキルの起動等、次のユーザー入力を待たず即時に続ける必要がある場面）は `decision: \"block\"`＋`reason`を採用する。 PostToolUseで`decision: \"block\"`を返す場合、ホストは`reason`をblock理由として直前のツール結果に添えてLLMへ渡す。 `systemMessage`はユーザー向けでLLMに届かない。 Claude Codeの最上位メインでは、エージェントに操作や是正を求める通知の写しを、 hookの入口（`agent_toolkit/hook.py`）が同じXML包装を保って同じ応答の`systemMessage`へ加える。 LLM宛て出力は生成主体、種別および配送単位を属性に持つXML要素で囲む。 包装の実装は`agent_toolkit._common.message_format`が持ち、本モジュールはhookから呼び出せるよう再公開する。 hook以外の呼び出し元も同じ実装を使うため、包装の実装を層の順序で最も前にある`_common`へ置く。 フィールドの詳細と規約の背景は `agent-basics:agent-hook-design/SKILL.md`「遮断と警告の選択」を参照する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/message_format_test.py": {
     "モデルの代役が報告をWI保存境界でcommitし、実際の待機・保存到達確認を通す。": 1,
@@ -5776,7 +5776,7 @@
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks.py": {
     "PreToolUse統合フックのBashコマンドに対する実害保護と手順支援。": 1,
-    "WindowsのGit BashでPATHへドライブ文字形式の要素を加えるコマンドへ警告本文を返す。 Git Bash（MSYS2）のPATHはコロン区切りでドライブ文字形式を変換しないため、`C:/x`は`C`と`/x`の2要素に分かれ、 意図したディレクトリが検索されない。その結果を根拠に結論を下す前に気付けるよう、実行の直前に判定する。 判定の結論は警告とする。根拠は`agent-basics:agent-hook-design/references/claude-hooks-block-warn.md` 「遮断と警告の選択」にある。誤ったPATHはコマンドを失敗させずに誤った結果を返し、 その結果が誤った結論の根拠になる。判定はコマンド文字列から機械的に確定でき、実行を止めないため誤検出の費用も小さい。 影響はそのコマンドのプロセス環境に閉じ、正しい形式で再実行すれば是正できるため遮断はしない。 反復しても母集団の欠落や工程の停止を招かないため、反復時の昇格もしない。 対象はWindows上のClaude CodeのBashツールに限る。CodexはPowerShell（PATHはセミコロン区切り）で シェルを実行し、Windows以外ではドライブ文字形式のパスが通常の操作で現れない。 継承した環境変数の展開、コマンド置換および別のBash呼び出しで代入した変数は、値をhookの入力から 確定できないため判定しない。": 1,
+    "WindowsのGit BashでPATHへドライブ文字形式の要素を加えるコマンドへ警告本文を返す。 Git Bash（MSYS2）のPATHはコロン区切りでドライブ文字形式を変換しないため、`C:/x`は`C`と`/x`の2要素に分かれ、 意図したディレクトリが検索されない。その結果を根拠に結論を下す前に気付けるよう、実行の直前に判定する。 判定の結論は警告とする。根拠は`agent-basics:agent-hook-design/SKILL.md` 「遮断と警告の選択」にある。誤ったPATHはコマンドを失敗させずに誤った結果を返し、 その結果が誤った結論の根拠になる。判定はコマンド文字列から機械的に確定でき、実行を止めないため誤検出の費用も小さい。 影響はそのコマンドのプロセス環境に閉じ、正しい形式で再実行すれば是正できるため遮断はしない。 反復しても母集団の欠落や工程の停止を招かないため、反復時の昇格もしない。 対象はWindows上のClaude CodeのBashツールに限る。CodexはPowerShell（PATHはセミコロン区切り）で シェルを実行し、Windows以外ではドライブ文字形式のパスが通常の操作で現れない。 継承した環境変数の展開、コマンド置換および別のBash呼び出しで代入した変数は、値をhookの入力から 確定できないため判定しない。": 1,
     "`atk wi process-loop`のうち常駐を起動せずに結果を返すサブコマンド。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_commit_inputs_test.py": {
@@ -6171,12 +6171,6 @@
     "選定した項目の列を持つ最上位の欄名。": 1,
     "選定結果の項目の列を新しい欄名へそろえて返す。 最上位が写像で、`選定`か旧欄名`decisions`の値が列の場合だけ列を返し、それ以外は`None`を返す。 写像である項目は旧欄名を新しい欄名へ置き換えた複製を返し、写像でない項目はそのまま返す。 同じ項目に新旧の欄名が並ぶ場合は新しい欄名の値を採用する。": 1
   },
-  "agent-toolkit/agent_toolkit/_plan/selection_estimate.py": {
-    "依存・資源を守る決定論的な構成の見込みを返す。最短性は保証しない。 `machine_limit`はagents_serverがマシン全体で同時に作業させる委譲先の上限で、モデルの同時数をこの値で頭打ちにする。 上限を超える分は起動の順番待ちになり、並行して進まないためである。Noneは上限なしを表す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_plan/selection_estimate_test.py": {
-    "選定のモデル同時数がマシン全体の上限を超える場合、超えた分は順番待ちとして見込む。": 1
-  },
   "agent-toolkit/agent_toolkit/_plan/structure/agent_basics_documents_test.py": {
     "判定は配置の型だけを見るため、実在しない架空のスキルで型ごとに確かめる。": 1
   },
@@ -6249,7 +6243,6 @@
     "保存済みの旧形式から`response-needed`列を除き、現行の7列へそろえる。 列数が8の行は`level`と`response-needed`の双方を持つ旧形式である。 列数が7の行は現行形式と、`level`を持たない旧形式のいずれかであり、5列目の値域で判別する。 5列目が`level`の正規値であれば現行形式、yes/noの値域であれば旧形式とする。 5列目が空の行は、残る2列が空であれば両解釈が同じ値へ帰着するため現行形式として扱い、 いずれかが埋まっていればlevelを空とする現行形式と確定する。": 1,
     "再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。": 1,
     "対応不十分・未対応の詳細は`recheck`が現在のroundへ登録する行に書くため、判定の行には根拠の文章を書かせず、": 1,
-    "応答本文の必須ラベル。各ラベルに書く内容は`agent-toolkit:exec-review/references/review-record-response.md`が定める。": 1,
     "書く欄は増えるほど記録が遅くなるため、類似見直しは文章でなく件数だけを書かせる。": 1,
     "登録した行の識別子だけを書く。登録先の行をレビュー担当に選ばせると、別の指摘の行を指しても収束と判定できたため、": 1,
     "登録はこのCLIだけが行い、登録した行へ元の指摘の識別子（`元の指摘: 行<row-id>`）を書く。": 1,
@@ -7693,24 +7686,6 @@
     "公開問い合わせを実行する。": 1,
     "曜日を公開問い合わせから返す課題。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection.py": {
-    "目標の設定は先行する`check`の呼び出しで検証済みのため、ここでは読込の失敗が起きない。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_allocation_test.py": {
-    "巨大成分と独立成分の配分も候補件数から決まる上限へそろえる。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_diagnostics_test.py": {
-    "選定入力の失敗診断を検証する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_integration_test.py": {
-    "mergeが読んだ後でmark-integratedを完了させ、実時間の待機なしで書込の順を固定する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_loading.py": {
-    "選定結果を読み、YAML構文、欄名、必須の欄および値の型を確かめて返す。 ファイルを開けない失敗はパスの誤りとして、読めた内容の誤りは選定結果の修正として、別の次の操作を付けて送出する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_transfer_test.py": {
-    "初回a.md（lane-01）と、追加b.md・c.md（lane-02）、追加d.md（lane-03）を持つ選定を保存する。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/compaction_record.py": {
     "一意なClaudeセッション記録だけを返し、不明な記録で圧縮を置き換えない。": 1,
     "公開modから受け取ったmain会話IDを、既存の原本記録へ解決する。": 1
@@ -7781,19 +7756,6 @@
   "agent-toolkit/skills/atk-mode/scripts/delegation_prompt_test.py": {
     "サーバー側の生成は全体作業契約の解決を前提とするため、実行環境の会話を探索せずに解決できるよう明示する。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/generate_selection_test.py": {
-    "wi listの公開JSON Linesが持つfilenameとstalenessの形を使う。": 1,
-    "個々の有限値の合計が非有限になっても保存前に拒否する。": 1,
-    "公開された選定操作で定型欄を生成して保存し、不正入力の拒否と追加時の履歴保持を確かめる。": 1,
-    "同じ公開生成から合流し、形式・係数・根拠の不整合で既存保存物を保全する。": 1,
-    "同じ既存レーンへ合流する公開操作の入力を組み立てる。": 1,
-    "意味判断の欠落は推測で埋めず、成功済み保存先を変更しない。": 1,
-    "新形式の型違反と工程別の積の不一致は、初回保存先を変更しない。": 1,
-    "未分離の総経過と未計測の待ちは、工程別実測へ置き換えず除外理由と待ちの推定を保存する。": 1,
-    "生成経路でも移転前の保存値を拒否し、所属修正後に同じ候補を保存できる。": 1,
-    "積は正しくても参照なしの非1係数は受理しない。": 1,
-    "隔離した実CLIで旧住所の未取得から編集・一覧・処理開始・完成条件取得まで進む。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/improvement_intake.py": {
     "受付結果と処置をJSONで返す。失敗時は記録の成功を返さない。": 1,
     "観測の受付とメインの処置結果を保存する。正式WIは生成しない。": 1
@@ -7819,16 +7781,6 @@
   "agent-toolkit/skills/atk-mode/scripts/run_commit_test.py": {
     "競合待機者がいてもhookを自己待機させず、commit終了後に次の検証へ枠を返す。": 1,
     "競合状態の故障注入を他の検証から分離し、このテストの子だけで同じ枠を共有する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/selection_contract.py": {
-    "候補情報と意味判断から選定の定型欄を生成し、既知の欄と型を確認する。本文との関係は呼出側が判定する。": 1,
-    "共有待ちの秒数を新しく確定する入力に、算定の区分がなければ送出する。 読取では算定のない保存済みの選定を受理するが、新しく生成する選定と追加の合流入力は未計測と実測を必ず区別させる。 追加側の待ちは合流後の全体の値になるため、区分が欠けると既存側の`実測`を引き継いで未計測を実測と取り違える。": 1,
-    "意味判断を保持し、候補情報と確定入力から定型欄を生成する。分類とモデルは推測しない。": 1,
-    "最終レーンへ渡す費用更新だけを受理する。省略は呼出側で判定する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/selection_merge_test.py": {
-    "公開された選定の統合操作が保存する結果と、失敗時に原本を保持することを検証する。": 1,
-    "追加後の件数やレーン名を初回の算定へ使わず、失敗時に保存先を保持する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_conversation.py": {
     "中ほどを省くユーザー発話と委譲元の依頼に残す、下限のUTF-8バイト数。": 1,
@@ -8429,7 +8381,7 @@
     "付け直す内容は「Base directory for this skill: <導入先の絶対パス>」の1行と、frontmatterを除いた本文である。": 1,
     "先頭の1行の分（約150文字）と余裕を引いた本文の文字数を上限にする。": 1
   },
-  "agent-toolkit/skills/commit-changes/references/history_rewrite_invariant_test.py": {
+  "agent-toolkit/skills/commit-changes/history_rewrite_invariant_test.py": {
     "手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。": 1
   },
   "agent-toolkit/skills/review-session/references/session_review_contract_invariant_test.py": {
@@ -10760,17 +10712,14 @@
     "BOM（U+FEFF）は chezmoi テンプレートで使われることがあるため除去してから判定する。": 1,
     "Claude Code PreToolUseフック: dotfiles個人環境専用チェック集。 汎用的なチェック（mojibake検出・PowerShell LF-only検出など）は`agent-toolkit` プラグインが担当する。本スクリプトはdotfiles個人環境を前提とする汎用性の 低いチェックをまとめる。 統合しているチェック: 1. PowerShellスクリプトの必須ディレクティブ欠落警告（warn、Writeのみ） 2. agent-toolkit配布物へのdotfiles固有名混入検出（warn） 本フックが扱う検査は、いずれも書き込んだファイルの再編集で結果を復元できるため遮断を用いない。 判定基準は`agent-basics:agent-hook-design/SKILL.md`「遮断と警告の選択」が定める。 各チェックの詳細仕様は対応する実装関数のdocstringを参照する。 検査対象は「新規に書き込まれる側」（`content`/`new_string`）のみとする。 本フックはPreToolUse登録matcherが`Write|Edit|MultiEdit`のみのため、`Bash`ツール呼び出し時は起動しない。 予期せぬ例外の処理は共通エントリポイント（`pytools/claude_hook/__init__.py`）が担う。 エージェント宛てのメッセージは日本語の事実と命令形の次の操作で記述する。 LLM宛て出力は`agent_toolkit._hooks.notice`の整形関数経由で整形する。 プレフィックス／サフィックス規約と出力先フィールド（`reason`・`additionalContext`）の詳細は `_message_format`モジュールのdocstringを参照する。 agent-toolkitはpytoolsの依存パッケージとして通常のimportで解決する。": 1,
     "PowerShell スクリプトの冒頭ディレクティブ欠落を検出したら警告本文を返す。 Edit / MultiEdit の `new_string` はファイル先頭を含まないことが多いため Write のみを対象とする。 LF/CRLF 改行のチェックは `agent-toolkit` プラグイン側で実施しているため重複させない。": 1,
-    "`agent-basics:agent-hook-design/references/claude-hooks-block-warn.md`": 1,
     "`pyproject.toml` の `[project.scripts]` キー名を返す。読み込み失敗時は空集合。": 1,
     "`pytools/` 直下のモジュール名（拡張子除去）を返す。`__init__.py` と `_internal/` は除外。": 1,
-    "「遮断と警告の選択」が復元できる結果へ警告を求めるため、遮断を用いない。": 1,
     "「関数/条件ブロック内に書かれている（＝スクリプト全体には適用されない）」ケースを検出する。": 1,
     "上書きできない。確認ダイアログの抑制が必要な経路は PermissionRequest フック": 1,
     "冒頭付近に必須のディレクティブ。両方が揃わなければ警告する。": 1,
     "分岐構造を取る場合に限り登録する。固有名と OSS 名のいずれからも除外され、": 1,
     "存在検査付きで参照することを許容する外部 CLI 名は固有名・OSS 名のいずれからも除外する。": 1,
     "想定外入力ではフックを無効化する（実処理の破損を避ける安全側の判定）。": 1,
-    "本フックが扱う検査は、いずれも書き込んだファイルの再編集で結果を復元できる。": 1,
     "本文と解消手段（warn通知の`fix`）の組を集める。": 1,
     "検査する先頭行数（コメントブロックを許容するため広めに取る）。": 1,
     "組み込みの ask ルール（`.claude/` 配下の確認ダイアログ等）は本フックの allow では": 1,

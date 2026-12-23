@@ -16,13 +16,14 @@
 
 | 条件 | 読む資料 |
 | --- | --- |
-| 複数のWIをまとめる計画か、方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」） | `agent-toolkit:write-plan/SKILL.md` |
+| WIを詳細化するか、方針確認の対象かを確かめる | `agent-toolkit:draft-wi/SKILL.md`（「詳細化と方針確認」「方針確認の印」） |
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
-| 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/references/conditions.md` |
+| 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
 | 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
+| `merge_branch`を持つマージ用AWIを取り込む | `agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
 
 ## 着手と詳細化
@@ -30,16 +31,34 @@
 1. 計画の前（計画を省く時は実装の前）に、未処置のWIを`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
    `inbox`のままなら`atk wi list`で待ち（冷却期限、未回答のUWI、別リポジトリの先行）を確かめる。
    待ちがあれば着手せず、割り当てに残して理由を委譲元へ伝える。
-2. 方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）は、方針の合意まで詳細化・分割・実装に進まない。
+2. 方針確認の対象は、方針の合意まで詳細化・分割・実装に進まない。
+   `confirm_plan: true`のWIは内容によらず対象で、印がなくても、エンドユーザーの観測する挙動の変更の範囲をエージェントが具体化したWIは対象になる（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
    未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
    保存前の独立検収（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」に当たる時に通す。
 3. `plan_ready`を報告し、返事を待たずに進む（実装のない計画は統合へ進む）。
 
+### 複数のWIの一覧を作る時
+
+複数のWIをまとめて追跡するか設計の整理が要る時だけ、処理対象WI一覧（計画）を作る（1件ならWIの本文を基準にし、作らない）。
+WIの本文と二重に管理しないよう、中身は次のfrontmatterとH1だけにする。
+
+```md
+---
+launch_route: <skillまたは起動経路>
+target_repo: /absolute/repository/path
+related_wis:
+  - 20260831-000000-001.md
+---
+
+# <計画の主題>
+```
+
+`atk run-script wi-processing-list-create -- --main-source <原稿> --name <名称> --work-dir <対象リポジトリ>`で作る。
+実行レビューの収束後に`atk wi-processing-lists commit <一覧の絶対パス>`で保存する。
+
 ## 実装
 
-- 常駐・定期の仕組みを足すか、仕組みの動く数・場所・主体を変える時は、実装の前に`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」を当てる。
-- 誤ると多くの呼び出し元に及ぶ判断は、実装の前に別の担当へ原要求と現物を渡し、案が誤りだと分かる入力を探させる。
-  前のレビューで同じ判断を確かめていれば再利用する。
+- 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の確認をする。
 - 不具合は、WIに`原因分析`があれば、現物と合うことを確かめて直す。
   原因分析がない時、現物と合わない時、直しても同じ失敗が続く時は、`agent-basics:bugfix`を読んで原因を確かめる。
   変更が原因の不具合は同じレーンで直し、範囲外のものは`atk agents notify --body-file <本文>`で委譲元へ伝える。
@@ -53,12 +72,12 @@
 
 ### 検証結果の書き方
 
-<!-- verify-changes:verification-result:start -->
-<!-- 生成元: agent-toolkit/skills/verify-changes/SKILL.md「検証結果の書き方」。手動編集しない。 -->
+<!-- exec-review:verification-result:start -->
+<!-- 生成元: agent-toolkit/skills/exec-review/SKILL.md「検証結果の書き方」。手動編集しない。 -->
 実行したコマンド・終了コード・対象HEADの完全OID（未commitなら差分の保存先）・ログの絶対パスを書く。
 実施していない項目は`未検証`、出力が欠けた項目は`判定不能`と理由を書く。
 不具合を直した時は、再発防止策も書く。
-<!-- verify-changes:verification-result:end -->
+<!-- exec-review:verification-result:end -->
 
 ## 実行レビュー
 
@@ -77,9 +96,9 @@ atk agents wait
 ```
 
 引き継ぎ記録先とモデルは省く（サーバーが用意し、設定の候補から選ぶ）。
-受け取ったら、`レビューHEAD`が対象HEADと一致し、`読者別探索`と`再発防止観点`が実施済みかを確かめる。
+受け取ったら、`レビューHEAD`が対象HEADと一致し、`読者別探索`に結果か省いた理由があることを確かめる。
 不具合を直した時は、不具合ごとの`残る経路`の行があることも確かめる。
-判定行は、全て`達成`か正当な区分（`agent-toolkit:exec-review/references/review-record.md`「条件別判定の区分」）であることを確かめる。
+完成条件とユーザーの要求の全部に判定があり、`達成`でない行には、未解決の指摘か、満たさなくてよい区分（`失効`・`割当外`・`延期`・`公開後`など）と理由があることを確かめる。
 `任意の判断材料`の動作確認は、ユーザーに操作も認可も求めず、未確認としてWIの`## 処理結果`に書いて先へ進む（`atk wi edit <WI> --append --body-file <追記>`）。
 未解決の指摘がなくなるまで次を繰り返す。
 
@@ -110,10 +129,14 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 採否のファイルは`採否: <採用|不採用|移管>`を1行とし、理由を別の行に書く。
 採用した指摘の応答には`採用する修正範囲:`と`検収結果: <修正後の短縮OID> <コマンドと結果>`を書く。
 不採用・移管の理由には`根拠の所在:`と`判断主体:`、移管ではさらに`移管先: <WI>`を書く。
-同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直す。
+同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直し、その結論と理由を書く。
 <!-- references:review-response:end -->
 
 ## 統合
+
+計画を作ったレーンは、統合か引き渡しの前に、`atk wi-processing-lists commit <計画の絶対パス>`で計画と指摘管理表を保存する（統合のコマンドは計画を保存しない）。
+保存した後に計画か表を変える時は、`atk wi-processing-lists checkout <private-notesに保存された計画の絶対パス>`で取り直して直し、もう一度`commit`する。
+計画を作ったディレクトリ（`~/.claude/plans`など）に変更済みの計画か表が残っていれば、取り直す前にそのディレクトリの外へ移し、要る差分だけを写す。
 
 固有指示に従い、指示がなければ`atk config repos list`で公開担当を、`atk wi process-loop status`で稼働を確かめる。
 次のどちらかなら「公開担当へ渡す」へ進み、ほかは統合する。
@@ -128,13 +151,12 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
    atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --check-only
    ```
 
-   採用しないWIか、保存済みの計画がある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
+   採用しないWIがある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
    WIは割当の全件を並べ、`processed_wis`には今回で採否を終えるものだけを入れる。
 
    - 不採用: `adopt`を`reject`に替える。
    - 手を付けていないWI、反映後の観測だけが残るWI: `"commands":[]`にし、`processed_wis`に入れない。
    - 途中成果のcommitを統合して続けるWI: 同じ形に`"partial_continue":true`を足す。
-   - 保存済みの計画: `"plans":[{"name":"<名前>","commands":[],"saved":"<絶対パス>"}]`を足す。
 
    ```sh
    echo '{"wis":[{"name":"<WI>","commands":[["atk","wi","adopt","<WI>","--note=<採用の根拠>"]]}],"processed_wis":["<WI>"]}' > <統合の入力>

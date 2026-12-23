@@ -3,13 +3,9 @@
 from agent_toolkit._common import skill_modes
 from agent_toolkit._review import table_inputs
 from agent_toolkit._review.review_table_format import (
-    ACCEPTANCE_RESULT_LABEL,
-    CAUSE_AXES_LABEL,
-    DECISION_LABELS,
     DISPOSITION_VALUES,
-    LEGACY_RESPONSE_LABELS,
-    METHOD_REVIEW_LABELS,
     NO_RESPONSE_REASON_LABELS,
+    RESPONSE_LABELS,
 )
 
 
@@ -51,7 +47,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": (
             "レビュー済みレーンを統合し最終化する。\n"
             "\n"
-            "目的: レーンの変更を統合先へ取り込み、計画の保存・WIの採否・選定の更新まで行う（止まっても再開できる）。"
+            "目的: レーンの変更を統合先へ取り込み、WIの採否・割当の記録の更新まで行う（止まっても再開できる）。"
             "\n"
             "利用場面: レーンのレビューと検証が終わったとき。--check-onlyは、レビューを頼む前と統合の直前に使う。"
             "公開担当の制限で統合できない場合はatk lane handoffで渡す。"
@@ -125,7 +121,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "利用場面: マージ用WIの取り込み直前。\n"
             "対象と出力: 指定した先端の完全OIDのpush・手動CIを確認する。作業ブランチがCI対象外で実行がなければ、取り込み先のpush CIが確認できるか、同等検証の記録があるかで判定する。\n"
             "前提: WIにtarget_repoとmerge_branchを記録し、そのブランチの先端を取得していること。\n"
-            "復元・後始末: WIとGitは変更しない。保留されていないマージ用WIでは、CIの失敗・未確認は取り込みを止めない（取り込みの判断はimplementスキルの「マージ用AWIの処理」）。"
+            "復元・後始末: WIとGitは変更しない。保留されていないマージ用WIでは、CIの失敗・未確認は取り込みを止めない（取り込みの判断は`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」）。"
         ),
         "epilog": "実行例:\n\n  atk wi verify-merge <WIのファイル名> --head <40桁のSHA>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only\n\n先端のOIDは取り込むブランチを取得してから `git rev-parse <取り込むブランチ>` で確認する。",
     },
@@ -458,7 +454,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "実行例:\n"
             "\n"
             "  atk lane create --integration-worktree <統合先の作業ツリー> --lane lane-<先頭のWIのID> --wi <WI1> --wi <WI2>\n"
-            "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-01 --selection-file <選定YAMLの絶対パス>"
+            "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-01 --wi <WI1> --wi <WI2>"
         ),
     },
     "atk lane merge-release": {
@@ -482,7 +478,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane recover": {
         "summary": "部分統合済みのレーンを中断して番号を空ける",
-        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当について、成果（branch）と所有登録・統合の記録を残したまま作業ツリーだけを外し、上限内の番号を空ける。\n利用場面: レーン数が満枠でCI修正や新しいレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にあるときは--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先を占有しない。`atk lane delete`は、保持の理由（未処置のWIなど）がある間は中断した登録を残し、全WIを処置して成果が統合先に入れば再開を待たずに旧登録と旧branchだけを回収する。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを同一ホストの別のセッションがリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更がないこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 未処置WIが残るレーンの再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --selection-file <同じ選定YAML>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
+        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当について、成果（branch）と所有登録・統合の記録を残したまま作業ツリーだけを外し、上限内の番号を空ける。\n利用場面: レーン数が満枠でCI修正や新しいレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にあるときは--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先を占有しない。`atk lane delete`は、保持の理由（未処置のWIなど）がある間は中断した登録を残し、全WIを処置して成果が統合先に入れば再開を待たずに旧登録と旧branchだけを回収する。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを同一ホストの別のセッションがリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更がないこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 未処置WIが残るレーンの再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --wi <割当の全件>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
         "epilog": "実行例:\n\n  atk lane recover --lane lane-01",
     },
     "atk lane report": {
@@ -523,7 +519,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "単数形の3オプションと配列入力は併用できない。"
         "新しい指摘には問題と`検収:`を書く。2回目からは`区分:`も書く。"
         "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
-        "区分の意味は`agent-toolkit:exec-review-reviewer/SKILL.md`「主な手順」を参照する。"
+        "区分の意味は`agent-toolkit:exec-review/references/reviewer.md`「指摘の登録と再レビュー」を参照する。"
         "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
         "epilog": "実行例:\n\n  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>",
@@ -536,11 +532,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "採否の記録がなくても応答できる。記録済みなら採否と応答を一致させる。"
         "採用は`--response-file`、不採用・移管は`--no-response-reason-file`を使い、移管時だけ`移管先: <WIファイル名>`を1行添える。"
         "判定前に記録済みの採否と応答を訂正するときは、`--decision-file`と訂正後の応答を同時に指定する。"
-        "\n標準ラベル（採否の値以外は内容に応じて使う）: "
-        f"採否は{_labels(DECISION_LABELS)}、方式の見直しは{_labels(METHOD_REVIEW_LABELS)}、"
-        f"対応内容は{_labels((*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL, CAUSE_AXES_LABEL))}、"
-        f"対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
-        "詳細は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
+        "\n標準ラベル: "
+        f"対応内容は{_labels(RESPONSE_LABELS)}、対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
+        "詳細は`agent-toolkit:exec-review/references/fix.md`「採否と応答の記録」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"

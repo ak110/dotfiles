@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
+from unittest import mock
 
 import pytest
 
 from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import cli, orchestrator_status, runner, service, state_file
-from agent_toolkit._atk.serve import process_loop_remote, process_loop_status
+from agent_toolkit._atk.serve import entry_index, process_loop_remote, process_loop_status
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import display_time, status_reader
+from agent_toolkit._testing.wi_entry_files import write_awi
 
 _START = "atk wi process-loop runで起動する"
 
@@ -118,6 +122,34 @@ def test_json_status_lists_every_place(
         {"place": "stheno", "local": False, "state": "unanswered", "remote_host": "stheno"},
         {"place": "helios", "local": False, "state": "stopped", "remote_host": "helios"},
     ]
+
+
+def test_json_status_does_not_parse_unchanged_items_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """2回目からは、変わったWIだけを解析する。以前は閉じたWIを含む全件を毎回解析していた。  pyfltr: allow-comment"""
+    notes = tmp_path / "notes"
+    paths = [write_awi(notes, f"20261207-10000{index}-001.md", state="adopted") for index in range(5)]
+    for path in paths:
+        os.utime(path, (1_796_640_000, 1_796_640_000))
+    supervisor = tmp_path / "supervisor"
+    supervisor.mkdir()
+    _status(supervisor, monkeypatch, running=False, answers={})
+    monkeypatch.setattr(entry_index, "default_cache_path", lambda: tmp_path / "wi-entry-index.json")
+    monkeypatch.setattr(cli.config_usage_view, "stage_models_view", list)
+    arguments = argparse.Namespace(at=None, previous=None, local=True)
+
+    def parsed() -> int:
+        with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
+            cli.print_status_json(notes, arguments)
+            assert json.loads(capsys.readouterr().out)["repositories"] == []
+        return parser.call_count
+
+    assert parsed() == 5
+    assert parsed() == 0
+    paths[0].write_text(paths[0].read_text(encoding="utf-8") + "追記\n", encoding="utf-8")
+    os.utime(paths[0], (1_796_640_001, 1_796_640_001))
+    assert parsed() == 1
 
 
 def test_a_place_behind_an_ssh_alias_is_named_as_an_address(

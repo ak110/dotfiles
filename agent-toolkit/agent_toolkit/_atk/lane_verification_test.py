@@ -12,10 +12,10 @@ from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_integration_steps
+from agent_toolkit._atk import lane
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _merged_integration,
     _timed_integration,
     _write_empty_finalization_manifest,
@@ -33,8 +33,8 @@ def test_integrate_manifest_timeout_reclaims_verification_descendants(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """上限を持たない検証へ内部の有限上限を渡し、子孫回収後の失敗を所有記録へ保存する。"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     manifest = _write_empty_finalization_manifest(tmp_path)
     marker = tmp_path / "verification-child.pid"
     program = (
@@ -141,14 +141,6 @@ def test_integrate_verification_is_not_limited_by_procedure_timeout(
 ) -> None:
     repo, record, handoff, head, argv = _timed_integration(tmp_path, monkeypatch, capsys, rebased=rebased)
 
-    script = lane_integration_steps.atk_script
-
-    def verification_only(*arguments: str) -> list[str]:
-        if arguments[:2] == ("run-script", "pick-wi-check"):
-            return [sys.executable, "-c", "pass"]
-        return script(*arguments)
-
-    monkeypatch.setattr(lane_integration_steps, "atk_script", verification_only)
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps(

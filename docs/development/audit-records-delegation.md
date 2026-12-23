@@ -2,77 +2,26 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/delegate/SKILL.md：依頼文と起動入力の形式：2026年9月27日
-
-2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>は通常のサブエージェントを独立文脈、forkを親の会話履歴の継承として区別する。
-Codex CLI 0.157.1の`spawn_agent`スキーマも`fork_turns`で渡す履歴を選べる。
-再検証は各ホストの通常起動と全履歴forkの入力契約を比較する。
-
-## agent-toolkit/skills/host-codex/SKILL.md：ツール名の読み替え：2026年9月21日
-
-2026年9月21日、Codex CLI 0.155.1で確認した。
-`spawn_agent`は`fork_turns`で会話履歴の引き継ぎ範囲を選ぶ。
-起動した委譲先は対象worktreeの`AGENTS.md`と`SubagentStart` hookの追加本文を別入力として受け取る。
-`send_message`は稼働中の主体への追加配送、`followup_task`は同じ主体の継続、`wait_agent`は終了待機、`interrupt_agent`は中断を担う。
-再検証では`codex --version`で対象バージョンを記録し、生成したCodex hook manifestの`SubagentStart`起動コマンドを実行して、委譲先へ追加される本文を確認する。
-
-## agent-toolkit/skills/host-codex/SKILL.md：ツール名の読み替え：2026年9月27日
-
-2026-09-27、Codex CLI 0.157.1の`spawn_agent`公開スキーマで`fork_turns`の`none`、`all`、正の整数文字列と、全履歴forkのモデル・reasoning effort継承を確認した。
-再検証は現行ホストのツールスキーマを取得し、`fork_turns`と上書き引数の相互制約を確かめる。
-
 ## agent-toolkit/skills/delegate/SKILL.md：会話を引き継ぐ委譲：2026年9月27日
 
-2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>「Fork the current conversation」で、forkが親の会話履歴、モデルおよびツールを引き継ぎ、背景の再説明を減らす場面と同じ起点から複数案を試す場面に適することを確認した。
-Codex CLI 0.157.1の`spawn_agent`公開スキーマでは`fork_turns="all"`が全履歴を渡し、モデルとeffortの上書きを受け付けない。
-再検証は両ホストの公開スキーマと公式資料を読み、通常起動と全履歴forkの入力・モデルの差を比較する。
-
-## agent-toolkit/skills/delegate/SKILL.md：modelとreasoning effort：2026年8月
-
-本項は軽量モデルへreasoning effort `max`を割り当てた大きな作業で自動コンパクションが10回発生し、所要時間が大幅に伸びた観測に基づく（2026年8月、ユーザーからの報告）。
-再検証は同じ組み合わせで同規模の作業を1件実行し、自動コンパクションの発生回数を観測することによる。
-
-## agent-toolkit/skills/delegate/SKILL.md：実行手段：2026年9月27日
-
-2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>で`Agent`の`fork`型を確認した。
-Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略または`"all"`の全履歴forkを示す。
-再検証は両ホストの起動スキーマを取得し、親のモデルとeffortの継承条件を確かめる。
+2026年9月27日、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>「Fork the current conversation」で、forkが親の会話履歴・モデル・ツールを引き継ぐことを確認した。
+Codex CLI 0.157.1の`spawn_agent`は、`fork_turns`の省略か`"all"`で全履歴を渡し、モデルとeffortの上書きを受け付けない。
+再検証は両ホストの公開スキーマと公式資料で、通常起動と全履歴forkの入力・モデルの差を比べる。
 
 ## agent-toolkit/skills/delegate/SKILL.md：実行手段：2026年12月1日
 
-2026-12-01、Codex CLI 0.172.0の`codex exec`で、合成依頼から`spawn_agent`を`fork_turns`の省略・`"none"`・`"all"`で1回ずつ呼ばせ、会話記録を読んだ。
-親の記録の`function_call`の`arguments`では、`task_name`と`fork_turns`は平文、`message`は`gAAAAA`で始まる暗号文だった。
-子へ届く`agent_message`の本文も同じ暗号文（`encrypted_content`）で、平文の依頼文はクライアントの記録のどこにもなかった。
-省略と`"all"`の子は記録の先頭に`forked_from_id`を持ち、`"none"`の子は`parent_thread_id`だけを持った。
-hookが未信頼で、PreToolUseが受け取る入力は記録できず、hookが依頼文から役割の起動の2つの形（`/atk-mode subagent <役割名>`と役割文書の絶対パス）を見分けられるかは確認できなかった。
-`fork_turns`だけでは正規のforkと区別できないため、起動前の遮断は置かない（WI `20261130-041509-001.md`、到達点B）。
-再検証はhookを信頼した状態で`AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`を指定して同じ合成依頼を`codex exec`で実行し、`spawn_agent`のPreToolUseの入力に平文の`message`と`fork_turns`があるかを確かめる。
-
-## agent-toolkit/skills/atk-mode/references/agent-documents.md：コンテキスト境界：2026年9月27日
-
-2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>とCodex CLI 0.157.1の`spawn_agent`公開スキーマで、通常起動とforkの履歴入力が異なることを確認した。
-再検証は同じ起動文で通常起動と全履歴forkを行い、委譲先に渡る会話履歴の有無を比較する。
+2026年12月1日、Codex CLI 0.172.0の`codex exec`で`spawn_agent`を呼ばせると、記録では`task_name`と`fork_turns`は平文、`message`は暗号文で、依頼文の平文はどこにもなかった。
+`fork_turns`だけでは役割の起動と正規のforkを区別できないため、起動前の遮断は置かない（WI `20261130-041509-001.md`）。
+再検証は、hookを信頼した状態で`AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`を指定して同じ呼び出しをさせ、PreToolUseの入力に平文の`message`があるかを確かめる。
 
 ## agent-toolkit/skills/delegate/SKILL.md：候補列と設定の確認・変更：2026年12月7日
 
-WI `20261207-162015-001.md`で、`orchestrate`・`execute`を使う役割と起動元のうち、下位の工程のモデルへ下げられるものを点検し、いずれも変えなかった。
-`execute`の`exec`・`defect-investigation`・`lane-integration`・`add-wi`は、実装・原因分析・競合解消・成立性の判断を担うため試さずに維持した。
-費用は`atk run-script wi-stage-costs`の総トークンとcacheを除くトークンで比べた。
+`orchestrate`・`execute`を使う役割を下位の工程のモデルへ下げる案を点検し、この時点ではいずれも変えなかった（WI `20261207-162015-001.md`）。
 
-- `copilot-review-audit`（`execute`のまま）: 判定済みのPR 76〜80のCopilot指摘8件とDependabotアラート5件を、返信と判定の記録を除き分類だけの依頼で3候補に渡した。
-  `execute`（`claude:opus[1m]/medium`）、`review`（`claude:sonnet[1m]/medium`）、`chores`（`claude:sonnet[1m]/low`）の判定は13件すべてで一致した（PR77・78の本文の指摘はインラインと同じ指摘として数えた）。
-  総トークン（cacheを除く分）は669002（66375）、528434（65079）、477864（53570）、所要は104秒、87秒、82秒だった。
-  Codexの候補は週の利用枠の保護（使用率95%）で起動できなかった。
-  未判定の指摘とアラートが0件で、変更後の役割文書での実監査を確かめられないため維持した。
-  次に未判定が出た監査で、`model_type: chores`に書き換えた写しを`subagent_md_path`へ渡して返却形式どおりに完了するかを確かめれば、切り替えを判断できる。
-- `publication`（`execute`のまま）: 公開はpushを伴い、隔離したworktreeでは実作業を確かめられない。
-  次の公開は5レーンを合成した大きな集約の公開で、公開担当の失敗はdevelopの全件の公開を遅らせ、節約できる費用に見合わないため、試行しなかった。
-- `atk run-skill`の3つの呼び出し元（`orchestrate`のまま）: `atk wi submit`の投入、週次の`review-session`、CLIの`atk run-skill`はモード別に工程を選べず、下位の工程の先頭候補のCodexは週の利用枠の保護で止まっていた。
-  隔離した起動はClaudeの候補だけを受け付け、`batch`と週次は隔離を受け付けないため、公開前に安全に実作業を確かめられない。
-  モード別の工程の選択や起動元の引数での切り替えを足す保守費に見合う根拠がなかった。
-- process-loopの常駐オーケストレーター（`orchestrate`のまま）: 2026-12-06 15:00〜12-07 19:00（JST）の集計で、役割別の総トークンが最大だった（32セッション・391 turn、約5.79億、cacheを除く約871万）。
-  下位のモデルでの品質を確かめる手段がないため維持した。
-  モデルの選択は技術とQCDで決め、ユーザーに尋ねない（2026-12-07 09:49のユーザーの指示）。
-- process-loopの定期の仕事のうち効率の点検（オーケストレーターのモデルのまま）: 完了の記録（`periodic-done`）はオーケストレーター自身のセッションIDでだけ記録でき、毎回別の担当へ切り出すと起動と初期読込の費用が増えるため維持した。
+- `copilot-review-audit`: 過去の指摘13件の分類は`execute`・`review`・`chores`の先頭候補で全て一致し、`chores`は総トークンが約3割少なかった。
+  未判定の指摘が0件で実際の監査を確かめられなかったため、維持した。
+- `publication`: 失敗が`develop`全体の公開を遅らせ、隔離した試行では確かめられないため維持した。
+  その後、12月16日に`chores`へ下げた（WI `20261215-191153-001.md`）。
+- `atk run-skill`の呼び出し元とprocess-loopのオーケストレーター: 下げた時の品質を確かめる手段がないため維持した。
 
-再検証はCodexの週の利用枠が戻った後に同じ入力（過去の指摘とアラート）を`review`と`chores`の先頭候補で分類させ、判定の一致と費用を比べる。
+再検証は、未判定の指摘がある監査で、`model_type: chores`にした役割文書の写しを使い、返却まで完了するかと費用を比べる。

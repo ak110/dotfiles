@@ -104,11 +104,7 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
 def test_capacity_needs_the_minimum_batch_while_lanes_run(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, waiting: int, running: bool, expected: int
 ) -> None:
-    """稼働中のレーンがある時は、8件に満たない未割当WIで新しいレーンを促さない。  pyfltr: allow-comment
-
-    選定原本に書き込み先の記録が無くても、件数で判定し「未確認」にしない。
-    pyfltr: allow-comment
-    """
+    """稼働中のレーンがある時は、8件に満たない未割当WIで新しいレーンを促さない。  pyfltr: allow-comment"""
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     lane = [f"20261218-100000-{n:03d}.md" for n in range(12)]
     others = [f"20261218-110000-{n:03d}.md" for n in range(waiting)]

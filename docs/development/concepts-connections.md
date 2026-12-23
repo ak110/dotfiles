@@ -55,4 +55,4 @@
   単発の明示指定はその設定より優先するが、いずれも接続の許可と予算は超えない。
 - PR・MR・イシュー・Releaseの日本語本文と、エンドユーザー向け文書の日本語の節の追加・改稿では、都度の指示がなくても執筆モデル（`write_models`）を使ってよい（2026年12月2日のユーザー回答。`20261202-160805-001.md`）。
 
-配分の手順は`agent-toolkit/skills/delegate/SKILL.md`「利用枠の配分」にある。
+配分の基準は`agent-toolkit/skills/delegate/roles/allocation-review.subagent.md`「配分の基準」にある。
