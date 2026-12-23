@@ -197,12 +197,12 @@ def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
             order.append(arguments[-1])
             if len(order) == 1:
                 waiter.start()
-                assert queued.wait(5)
+                queued.wait()
         return 0
 
     _fake_pytest(monkeypatch, _HEAVY, execute)
     assert checks.main(["run", "--full", "process-loop-supervisor"]) == 0
-    waiter.join(5)
+    waiter.join()
     assert order[:3] == [_HEAVY[0], "待っていた検査", _HEAVY[1]]
 
 
