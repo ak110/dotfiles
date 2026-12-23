@@ -11,6 +11,11 @@ optional_inputs:
 - 未解決事項
 - 比較資料
 writes_worktree: false
+startup_documents:
+- agent-basics:writing-standards/SKILL.md
+- document: agent-basics:agent-document-standards/SKILL.md
+  when:
+    種別: エージェント向け文書
 continuations:
 - instruction: 対象を更新して再レビューせよ
   required:
@@ -32,9 +37,17 @@ continuations:
 - 情報の充足と到達性: 初回から、変更が及ぶ範囲で読者の判断が分かれる条件ごとに、入口から参照先までたどる。
   目的と対象、誰が次に何をするかが本文と参照先で食い違わず、操作や検証に要る根拠の出所（作業メモ、処理中のWI一覧、セッションのログを含む）へ読者が到達できること。
 
+## 入力
+
+<!-- caller-input:start -->
+- `成果物`: 絶対パスのJSON配列
+- `比較資料`: 成果物が複数なら必須で、`{"repository":"<作業ツリー>","base":"<OID>","head":"<OID>","paths":["<成果物と同じファイルの相対パス>"]}`のJSON
+- `種別`: `エージェント向け文書`か`人が読む文書`のどちらか（文書の内訳は`読者像`へ書く）
+<!-- caller-input:end -->
+
 ## 出力
 
-起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に従い、以下の形式のみを返す。
+起動時に届いた「返却形式の受け渡し」に従い、以下の形式のみを返す。
 「未解決の指摘数」は本文に列挙した指摘の項目数と同じ値とし（複数成果物にまたがる同一指摘は全箇所を示して1件と数え、範囲外の仕様変更提案等は「新しい要件」へ分けて数えない）、「対象別の判定と証拠」には全入力成果物を同じ絶対パスで1回ずつ記載する。
 
 ```text

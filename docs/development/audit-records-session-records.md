@@ -17,7 +17,7 @@ codex-cli 0.154.0の記録2169件では、スキル名は一覧や注入され�
 観測はいずれも値を開かずに行った。
 公式文書の2つの節を取得して前掲の記述を確かめ、Codexの記録で`encrypted_content`を持つレコードの`payload.type`を数えて再検証する。
 
-## agent-toolkit/skills/query-session-records/references/session-records.md：Claude Codeの記録：2026年10月18日
+## agent-toolkit/skills/query-session-records/SKILL.md：本文の検索：2026年10月18日
 
 既存調査はClaude Code 2.1.301のリポジトリ外のセッション記録に、同じtool_use IDを持つ`assistant`と`api-request-blob`があると報告した。
 写しは`message`に会話と同じ形のcontentを持ち、timestampとuuidを持たない。

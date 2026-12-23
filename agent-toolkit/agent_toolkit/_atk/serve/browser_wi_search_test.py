@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _open_filters,
     _open_question,
+    _wait_connected,
     _wait_read_retry,
     _wait_screen_requests_consumed,
 )
@@ -273,7 +274,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(1)
     await playwright.async_api.expect(awi_row).to_be_visible()
     await playwright.async_api.expect(page.locator("#result-status")).to_have_text("1件を表示")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await playwright.async_api.expect(page.locator("#connection-status")).to_be_hidden()
     (_entry_path(harness.root, "sse.md")).write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: sse/repo\nsource: browser\n---\n\n編集対象の外部追加\n",
@@ -417,7 +418,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     )
     await page.set_viewport_size({"width": 320, "height": 800})
     await page.goto(browser_harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     await _open_filters(page)
@@ -608,7 +609,7 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
     await page.clock.install()
     await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await _open_filters(page)
     search = page.get_by_label("ワークアイテムを検索", exact=True)
     request_urls: list[str] = []
@@ -731,7 +732,7 @@ async def test_detail_focus_falls_back_after_answer_filter_and_delete(
     harness = browser_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await playwright.async_api.expect(page.locator("#connection-status")).to_be_hidden()
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
     await _open_filters(page)

@@ -158,10 +158,12 @@ def test_agents_list_rpc_warning_aggregates_timeout_streak(tmp_path, monkeypatch
         return '{"ok": true}'
 
     ctx = sessions_models.SessionsContext("local", tmp_path, tmp_path, ("host",), runner, state)
+    caplog.set_level("INFO")
     for _ in range(5):
         assert asyncio.run(sessions_remote._remote_call(ctx, "host", "agents-list", {})) == {"ok": True}
     assert len(started) == 5
-    assert caplog.text.count("セッション記録のRPCが時間切れ") == 2
+    levels = [record.levelname for record in caplog.records if "セッション記録のRPCが時間切れ" in record.getMessage()]
+    assert levels == ["INFO", "WARNING", "WARNING"]
     assert "5回（初回:" in caplog.text
 
 

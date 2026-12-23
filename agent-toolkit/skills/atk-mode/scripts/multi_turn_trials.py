@@ -513,6 +513,26 @@ def _run_subject(args: argparse.Namespace) -> int:
     return 2 if errors else 0
 
 
+_RECORD_FORMAT = """--dialogueと--executionに渡すJSONの書式
+
+共通: case、condition（省略時は課題の先頭条件）、document_version、model、settings（実設定のオブジェクト）、
+  sessions.candidate（実ID）、termination（submittedかerror）。
+  障害はexecution_errorsに文字列の配列で残す。
+
+--execution（単独課題）: engineとsettings.effortも書く。
+
+--dialogue（対話課題）: 次も書く。課題のprivate/trial.jsonは採点側だけが参照する。
+  turns: 初期依頼から順に、role（userとcandidateの交互）とtextの配列。
+    ユーザー役が応答したら、別の実IDをsessions.userに書く。
+    障害時以外は候補の返答で終え、上限到達時はterminationにturn-limitも使える。
+  disclosures: 開示した要求のrequirement（ID）、source、questionと直後のanswer
+    （各々1始まりのturnと逐語のquote）、matched（対応すればtrue）の配列。開示がなければ空の配列。
+  disclosure_audit: reviewed_user_turnsに初回を含む全ユーザー発話の番号、violationsに違反の文字列の配列。
+  behavior: 基準ごとに1件、criterion（ID）、verdict（適合・不適合・未判定）、reason、
+    evidence（role・turn・quoteを持つ根拠の空でない配列）の配列。
+"""
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="固定課題の準備と保存対話・成果物の採点")
     parser.add_argument("--list", action="store_true", help="課題名と開示条件をJSONで表示")
@@ -544,7 +564,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--model", help="モデル。省略時はCLIの既定")
     run.add_argument("--effort", help="推論強度。省略時はCLIの既定")
     run.add_argument("--timeout", type=float, default=1800, help="1ターンの上限秒数")
-    grade = commands.add_parser("grade", help="保存した対話と提出物を採点")
+    grade = commands.add_parser(
+        "grade",
+        help="保存した対話と提出物を採点",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_RECORD_FORMAT,
+    )
     grade.add_argument("--case", choices=CASES, required=True, help="--listで表示した固定課題名")
     grade.add_argument("--condition", help="開示条件。省略時は課題の最初の条件")
     grade.add_argument("--candidate", type=pathlib.Path, metavar="PATH", required=True, help="提出されたtask.pyのパス")

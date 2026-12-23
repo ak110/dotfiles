@@ -21,6 +21,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     SessionsState,
     SessionSummary,
     _isoformat,
+    failure_level,
 )
 from agent_toolkit._common import display_time, stream_lines
 
@@ -97,8 +98,9 @@ class RemoteSessionClient:
             except asyncio.CancelledError:
                 self._fail_pending(asyncio.CancelledError("session client cancelled"))
                 raise
-            except Exception as error:  # noqa: BLE001  # 常駐接続の失敗は警告に残し再接続する
-                logger.warning("セッション記録の常駐接続に失敗 host=%s: %s", self.host, error)
+            except Exception as error:  # noqa: BLE001  # 失敗を記録して再接続し、2回続いたら警告する
+                level = logging.WARNING if self._backoff > BACKOFF_INITIAL_SEC else logging.INFO
+                logger.log(level, "セッション記録の常駐接続に失敗 host=%s: %s", self.host, error)
                 await self._set_status("disconnected")
             finally:
                 self._fail_pending(ConnectionError(f"session helper disconnected: host={self.host}"))
@@ -211,8 +213,9 @@ async def read_remote(context: SessionsContext, host: str, op: str, args: dict[s
                 first, previous = context.state.rpc_timeouts.get(key, (time.time(), 0))
                 count = previous + 1
                 context.state.rpc_timeouts[key] = (first, count)
-                if count in {1, 5} or count % 20 == 0:
-                    logger.warning(
+                if count in {1, 2, 5} or count % 20 == 0:
+                    logger.log(
+                        failure_level(count),
                         "セッション記録のRPCが時間切れ host=%s op=%s: %d回（初回: %s）",
                         host,
                         op,
@@ -222,7 +225,7 @@ async def read_remote(context: SessionsContext, host: str, op: str, args: dict[s
                 if op in _NO_FALLBACK_ON_RPC_TIMEOUT:
                     raise
             else:
-                logger.warning("セッション記録のRPCに失敗 host=%s op=%s: %s（単発SSHへ）", host, op, error)
+                logger.info("セッション記録のRPCに失敗 host=%s op=%s: %s（単発SSHへ）", host, op, error)
         else:
             if response.get("ok"):
                 if previous_timeout := context.state.rpc_timeouts.pop(key, None):
