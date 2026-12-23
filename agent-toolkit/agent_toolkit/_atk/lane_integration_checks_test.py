@@ -11,7 +11,7 @@ from agent_toolkit._atk import lane_integration_checks
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -40,8 +40,8 @@ def _check_only(
     changed: str = "feature.py",
     options: tuple[str, ...] = (),
 ) -> tuple[dict[str, Any], str]:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "pyproject.toml").write_text(_policy(lister), encoding="utf-8")
     (worktree / changed).write_text("x = 1\n", encoding="utf-8")

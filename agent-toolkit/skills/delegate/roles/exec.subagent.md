@@ -15,7 +15,6 @@ required_inputs:
 - 引き継ぎ記録先
 - 書込担当一覧
 optional_inputs:
-- 選定結果の出力先ファイル
 - レーン識別子
 - 所有登録
 - 統合先worktree

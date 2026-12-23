@@ -16,12 +16,12 @@ from agent_toolkit._testing.lane_integration_support import (
     _caller,
     _finalization_manifest,
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _role_document,
     _running,
     _write_args,
 )
-from agent_toolkit._testing.lane_support import _create, _create_args, _invoke
+from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, lane_wi
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -40,8 +40,8 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 def test_integrate_does_not_count_non_writers_or_caller_chain(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     _caller(monkeypatch)
     if case == "non-writer-role":
@@ -83,8 +83,8 @@ def test_integrate_does_not_count_non_writers_or_caller_chain(
 def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("統合する成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "統合する成果")
@@ -115,10 +115,9 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert (repo / "feature.txt").read_text(encoding="utf-8") == "統合する成果"
     assert finalized.read_text(encoding="utf-8") == "finalized"
-    assert "統合済み" in selected.read_text(encoding="utf-8")
     persisted = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert "session_id" not in persisted
-    assert persisted["integration"]["phase"] == "finalized"
+    assert persisted["integration"]["phase"] == "finalized" and persisted["processed_wis"] == [lane_wi()]
 
 
 @pytest.mark.cpu_limit(
@@ -134,8 +133,8 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
 def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_merge: bool
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     nested = repo / ".claude/worktrees/other"
     git_repository.run_git(repo, "worktree", "add", "-b", "other", str(nested))
@@ -182,7 +181,6 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
     for excluded in ("caller", "main", "agreed", "finished", "elsewhere", "outside-reader", "target-writer"):
         assert f"session_id={excluded}," not in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
-    assert "統合済み" not in selected.read_text(encoding="utf-8")
     assert "integration" not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
 
     agreed = [value for session_id in counted for value in ("--writer-session", session_id)]
@@ -202,8 +200,8 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
 def test_integrate_rejects_unresolvable_registration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     _caller(monkeypatch)
     directory = session_registry.registry_directory()
     directory.mkdir(parents=True, exist_ok=True)
@@ -231,8 +229,8 @@ def test_integrate_passes_confirmed_values_to_every_consumer(
 ) -> None:
     started = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=100)
     monkeypatch.setattr(lane_create, "_initial_launch_time", started.isoformat)
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     _caller(monkeypatch)
     if not no_merge:
@@ -241,20 +239,21 @@ def test_integrate_passes_confirmed_values_to_every_consumer(
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
     template = tmp_path / "record-template.md"
     template.write_text("予測補正記録: {{integrated_head_short}} {{completed_at}} {{lane_seconds}} {{other}}", encoding="utf-8")
-    outputs = [tmp_path / name for name in ("plan-a", "plan-b", "awi-body")]
+    outputs = [tmp_path / name for name in ("first", "second", "awi-body")]
     copy = [sys.executable, "-c", "import shutil,sys;shutil.copy(sys.argv[1],sys.argv[2])"]
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps(
             {
-                "plans": [
-                    {"name": "a.md", "commands": [_write_args(outputs[0])]},
-                    {"name": "b.md", "commands": [_write_args(outputs[1])]},
-                ],
+                "plans": [],
                 "wis": [
                     {
                         "name": "20261023-000000-001.md",
-                        "commands": [[*copy, "{{expand-file:" + str(template) + "}}", str(outputs[2])]],
+                        "commands": [
+                            _write_args(outputs[0]),
+                            _write_args(outputs[1]),
+                            [*copy, "{{expand-file:" + str(template) + "}}", str(outputs[2])],
+                        ],
                     }
                 ],
                 "lane_started_at": started.isoformat(),
@@ -296,13 +295,13 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """途中失敗の再開では確定値を再計算せず、成功済み操作を繰り返さず、開始時刻の変更を拒否する。"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     _caller(monkeypatch)
     git_repository.commit_all(worktree, "成果")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    first, second, calls, permit = (tmp_path / name for name in ("plan-a", "plan-b", "calls", "permit"))
+    first, second, calls, permit = (tmp_path / name for name in ("first", "second", "calls", "permit"))
     count = [
         sys.executable,
         "-c",
@@ -324,8 +323,8 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
         path.write_text(
             json.dumps(
                 {
-                    "plans": [{"name": "a.md", "commands": [_write_args(first), count]}, {"name": "b.md", "commands": [gated]}],
-                    "wis": [{"name": "20261023-000000-001.md", "commands": []}],
+                    "plans": [],
+                    "wis": [{"name": "20261023-000000-001.md", "commands": [_write_args(first), count, gated]}],
                     "lane_started_at": lane_started_at,
                 }
             ),
@@ -338,7 +337,6 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
     assert code == 2 and "終了4" in stderr
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "git-integrated"
-    assert "統合済み" not in selected.read_text(encoding="utf-8")
     values = stored["integration"]["finalization_values"]
 
     other = (datetime.datetime.fromisoformat(started) - datetime.timedelta(hours=1)).isoformat()
@@ -391,20 +389,20 @@ def test_integrate_rejects_invalid_finalization_references(
     reason: str,
 ) -> None:
     """未知の参照、時差の無い開始時刻、未来の開始時刻、開始時刻の欠落、相対パスのテンプレートはGit統合前に拒否する。"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
     if not extra:
         owner = pathlib.Path(record["record_path"])
         saved = json.loads(owner.read_text(encoding="utf-8"))
         del saved["lane_started_at"]
         owner.write_text(json.dumps(saved), encoding="utf-8")
-    _integration_selection(selected, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo)
     _caller(monkeypatch)
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps(
             {
-                "plans": [{"name": "a.md", "commands": [["true", command]]}],
-                "wis": [{"name": "20261023-000000-001.md", "commands": []}],
+                "plans": [],
+                "wis": [{"name": "20261023-000000-001.md", "commands": [["true", command]]}],
                 **extra,
             }
         ),
@@ -418,7 +416,7 @@ def test_integrate_rejects_invalid_finalization_references(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
     if not extra:
         assert "atk lane create" in stderr
-        code, recovered, stderr = _invoke(capsys, *_create_args(repo, selected))
+        code, recovered, stderr = _invoke(capsys, *_create_args(repo))
         assert code == 0 and recovered["lane_started_at"], stderr
         tree = pathlib.Path(record["worktree"])
         (tree / "feature").write_text("成果", encoding="utf-8")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
@@ -10,11 +11,12 @@ import sys
 import time
 import typing
 
-from agent_toolkit._atk import lane_integration_steps, lane_plan_save, plans_save_evidence, run_command
+from agent_toolkit._atk import lane_integration_steps, run_command
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common import display_time
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._plan import locations, path_kinds, related_wis
 lazy from agent_toolkit._atk import lane_deferred
 
 
@@ -47,16 +49,16 @@ def _input_argvs(raw: object, label: str, issues: list[str]) -> list[list[str]]:
     return commands
 
 
-def _input_rows(manifest: dict[str, typing.Any], name: str, issues: list[str]) -> tuple[set[str] | None, list[list[str]]]:
-    rows = manifest.get(name)
+def _input_rows(manifest: dict[str, typing.Any], issues: list[str]) -> tuple[set[str] | None, list[list[str]]]:
+    rows = manifest.get("wis")
     if not isinstance(rows, list):
-        issues.append(f"manifestの{name}は順序付き配列で指定する")
+        issues.append("manifestのwisは順序付き配列で指定する")
         return None, []
     names: set[str] = set()
     names_complete = True
     commands = []
     for index, row in enumerate(rows, start=1):
-        label = f"{name}[{index}]"
+        label = f"wis[{index}]"
         if not isinstance(row, dict):
             issues.append(f"{label}はnameとcommandsを持つobjectで指定する")
             names_complete = False
@@ -66,30 +68,19 @@ def _input_rows(manifest: dict[str, typing.Any], name: str, issues: list[str]) -
             issues.append(f"{label}.nameは文字列で指定する")
             names_complete = False
         elif row_name in names:
-            issues.append(f"{name}の名前が重複している: {row_name}")
+            issues.append(f"wisの名前が重複している: {row_name}")
         else:
             names.add(row_name)
-        if unknown := set(row) - {"name", "commands", "saved", "no_merge", "partial_continue"}:
+        if unknown := set(row) - {"name", "commands", "no_merge", "partial_continue"}:
             issues.append(f"{label}の未対応の欄: {', '.join(sorted(unknown))}")
         if "no_merge" in row and not isinstance(row["no_merge"], bool):
             issues.append(f"{label}.no_mergeは真偽値で指定する")
         if "partial_continue" in row:
-            if name != "wis" or not isinstance(row["partial_continue"], bool):
-                issues.append(f"{label}.partial_continueはwisの行に真偽値で指定する")
+            if not isinstance(row["partial_continue"], bool):
+                issues.append(f"{label}.partial_continueは真偽値で指定する")
             elif row["partial_continue"] and row.get("commands"):
                 issues.append(f"{label}.partial_continueを真にするときはcommandsを空配列にする")
-        argvs = row.get("commands")
-        commands.extend(_input_argvs(argvs, f"{label}.commands", issues))
-        if name == "plans" and argvs == [] and isinstance(row_name, str):
-            saved = row.get("saved")
-            path = pathlib.Path(saved) if isinstance(saved, str) else None
-            if path is None or not path.is_absolute() or not path.is_file() or path.name != row_name:
-                issues.append(f"保存済み計画の所在をsavedへ絶対パスで指定する: {row_name}")
-            elif problem := plans_save_evidence.explicit_saved_problem(path):
-                issues.append(
-                    f"{label}.saved（{row_name}）: {problem}。正規の保存済み原本を指定するか、"
-                    "commandsでatk wi-processing-lists commitを実行する"
-                )
+        commands.extend(_input_argvs(row.get("commands"), f"{label}.commands", issues))
     return (names if names_complete else None), commands
 
 
@@ -111,27 +102,45 @@ def _check_finalization_references(commands: list[list[str]], *, has_started_at:
     if references and not has_started_at:
         issues.append(
             "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が登録と同じ"
-            "`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
+            "`--lane`・`--wi`・統合先を指定して`atk lane create`を再実行し、"
             "値が記録されたことを確かめてからmanifestに時刻を記さずに統合を再開する"
         )
 
 
-def check_initial_plan_paths(manifest: dict[str, typing.Any], *, reused: typing.Container[str]) -> None:
-    for row in manifest["plans"]:
-        for index, argv in enumerate(row["commands"]):
-            key = f"plans:{row['name']}:{index}"
-            if key in reused or (args := lane_plan_save.commit_arguments(key, argv)) is None:
-                continue
-            value = lane_plan_save.input_file(args)
-            if value is None or lane_integration_steps.REFERENCE.search(value):
-                continue
-            if problem := lane_plan_save.path_problem(value):
-                raise ValueError(
-                    Check.MISTAKE.explain(
-                        f"統合の{key}: 計画保存引数 {value!r}: {problem.reason}。"
-                        f"manifestのplans[].commandsの引数を指定し直す: {problem.next_action}"
-                    )
-                )
+def unsaved_plans(record: dict[str, typing.Any]) -> list[pathlib.Path]:
+    """レーンの割当のWIを扱い、作業先に残っている計画を返す。読めない計画は数えない。  pyfltr: allow-comment"""
+    assigned = set(_lane_records.allocation(record)["lane_wis"])
+    found = []
+    for directory in locations.PLAN_DIRECTORIES:
+        for path in sorted(locations.working_lists_root(None, directory).rglob("*.md")):
+            with contextlib.suppress(OSError, ValueError):
+                if path_kinds.is_plan_main_file(str(path)) and assigned & related_wis.plan_related_wis(
+                    path.read_text(encoding="utf-8"), path
+                ):
+                    found.append(path)
+    return found
+
+
+def _check_plans(record: dict[str, typing.Any], manifest: dict[str, typing.Any], reviewed: str, issues: list[str]) -> None:
+    """計画の保存を求める旧い入力を断る。旧い版が途中まで進めた統合の再開だけは、保存した入力と同じ計画を受け取る。
+
+    受け取った計画のコマンドは実行しない。保存していない計画は`unsaved_plans`が知らせる。
+    pyfltr: allow-comment
+    """
+    plans = manifest["plans"]
+    saved = record.get("integration") or {}
+    if plans == [] or (
+        saved
+        and (saved["phase"] != "finalized" or saved["input"]["reviewed_head"] == reviewed)
+        and plans == saved["input"]["manifest"].get("plans")
+    ):
+        return
+    rows = plans if isinstance(plans, list) else []
+    names = "、".join(str(row["name"]) for row in rows if isinstance(row, dict) and "name" in row) or "名前なし"
+    issues.append(
+        f"統合は計画を保存しないため、plansの計画（{names}）を受け付けない。未保存なら先に"
+        "`atk wi-processing-lists commit <作業用の計画の絶対パス>`で保存し、manifestからplansを外す"
+    )
 
 
 def _default_manifest(record: dict[str, typing.Any], reviewed: str) -> dict[str, typing.Any]:
@@ -228,8 +237,8 @@ def integration_input(
     verification = manifest.get("verification", [])
     _input_argvs(verification, "verification", issues)
 
-    _, plans = _input_rows(manifest, "plans", issues)
-    names, wis = _input_rows(manifest, "wis", issues)
+    _check_plans(record, manifest, reviewed, issues)
+    names, wis = _input_rows(manifest, issues)
     if "processed_wis" in manifest:
         processed = manifest["processed_wis"]
         if (
@@ -264,7 +273,7 @@ def integration_input(
         except ValueError as exc:
             issues.append(str(exc))
     _check_finalization_references(
-        [*plans, *wis], has_started_at="lane_started_at" in record or "lane_started_at" in manifest, issues=issues
+        wis, has_started_at="lane_started_at" in record or "lane_started_at" in manifest, issues=issues
     )
     lane_integration_steps.check_wi_transitions(manifest.get("wis"), issues)
     if names is not None:
@@ -275,7 +284,7 @@ def integration_input(
         if names != expected:
             resuming = (record.get("integration") or {}).get("phase") in _SAVED_INPUT_PHASES
             if not resuming or (not issues and not _continues_frozen_wis(args, record, manifest, names, expected)):
-                issues.append(_wi_set_mismatch(record, names, expected))
+                issues.append(_wi_set_mismatch(record["lane"], names, expected))
         if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
             _check_unprocessed_wis(manifest, issues)
     if requires_verification is not None and verification == [] and requires_verification(manifest):
@@ -289,22 +298,15 @@ def integration_input(
     return manifest
 
 
-def _wi_set_mismatch(record: dict[str, typing.Any], names: set[str], expected: set[str]) -> str:
-    selection_file = record.get("selection_file")
-    if selection_file is not None and pathlib.Path(selection_file).is_file():
-        source = f"選定原本{selection_file}のレーン{record['lane']}"
-    elif selection_file is not None:
-        source = f"選定原本{selection_file}が読めないため登録の割当のWI（wis）"
-    else:
-        source = "登録の割当のWI（wis）"
-    parts = [f"manifestのWI集合が選定の今回のレーン集合と一致しない（照らした集合: {source}）"]
+def _wi_set_mismatch(lane: str, names: set[str], expected: set[str]) -> str:
+    parts = [f"manifestのWI集合が{lane}の登録の割当のWI（wis）と一致しない"]
     if missing := sorted(expected - names):
         parts.append(
             f"足りないWI: {', '.join(missing)}。今回処理しないWIもcommands: []でwisへ並べ、"
             "今回処置したWIだけをprocessed_wisに入れる"
         )
     if extra := sorted(names - expected):
-        parts.append(f"余分なWI: {', '.join(extra)}。選定のレーンに無いWIはwisから外す")
+        parts.append(f"余分なWI: {', '.join(extra)}。割当に無いWIはwisから外す")
     return "。".join(parts)
 
 
@@ -325,7 +327,7 @@ def _check_unprocessed_wis(manifest: dict[str, typing.Any], issues: list[str]) -
         )
     else:
         issues.append(
-            "processed_wisを省略するとwisの全件を処置済みとして選定へ記録するが、"
+            "processed_wisを省略するとwisの全件を処置済みとして登録へ記録するが、"
             f"処置していない保留・未着手のWIがある: {', '.join(found)}。"
             "processed_wisに今回処置したWIだけを明示し、それらのWIを含めない"
         )
@@ -433,7 +435,7 @@ def implementation_adoptions(manifest: dict[str, typing.Any], *, reused: typing.
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
     expected = set(_lane_records.allocation(record)["lane_wis"])
     if missing := finalization_wis(manifest) - expected:
-        raise ValueError(Check.OWNER.explain(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}"))
+        raise ValueError(Check.OWNER.explain(f"今回最終化するWIがレーンの割当に無い: {sorted(missing)}"))
 
 
 def integration_started_at(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> datetime.datetime | None:
@@ -503,10 +505,6 @@ def amend_finalization(
             )
         )
     old, new = manifest_snapshot(previous["manifest"]), identity["manifest"]
-    if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
-        raise ValueError(
-            Check.MISTAKE.explain("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-        )
     if not force:
         if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
             raise ValueError(
@@ -521,29 +519,26 @@ def amend_finalization(
                     "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
                 )
             )
-        for group in ("plans", "wis"):
-            if [row["name"] for row in old[group]] != [row["name"] for row in new[group]]:
-                raise ValueError(
-                    Check.MISTAKE.explain(
-                        "最終化入力の補完では全計画・WIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
-                    )
+        if [row["name"] for row in old["wis"]] != [row["name"] for row in new["wis"]]:
+            raise ValueError(
+                Check.MISTAKE.explain(
+                    "最終化入力の補完ではWIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
                 )
-            for before, after in zip(old[group], new[group], strict=True):
-                if before.get("no_merge", False) != after.get("no_merge", False):
+            )
+        for before, after in zip(old["wis"], new["wis"], strict=True):
+            if before.get("no_merge", False) != after.get("no_merge", False):
+                raise ValueError(
+                    Check.MISTAKE.explain("最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する")
+                )
+            for index, argv in enumerate(before["commands"]):
+                key = f"wis:{before['name']}:{index}"
+                if key in state["completed"] and (index >= len(after["commands"]) or after["commands"][index] != argv):
                     raise ValueError(
                         Check.MISTAKE.explain(
-                            "最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する"
+                            f"成功済みの最終化操作を変更できない: {key}。"
+                            "このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
                         )
                     )
-                for index, argv in enumerate(before["commands"]):
-                    key = f"{group}:{before['name']}:{index}"
-                    if key in state["completed"] and (index >= len(after["commands"]) or after["commands"][index] != argv):
-                        raise ValueError(
-                            Check.MISTAKE.explain(
-                                f"成功済みの最終化操作を変更できない: {key}。"
-                                "このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
-                            )
-                        )
     state.update(previous_manifest=old, input=identity, input_digest=digest)
 
 
