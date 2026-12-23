@@ -13,7 +13,7 @@ import shutil
 from collections.abc import Iterable
 from pathlib import Path
 
-from pytools._internal import log_format
+from pytools._internal import common, log_format
 
 logger = logging.getLogger(__name__)
 
@@ -40,21 +40,6 @@ def _report_failure(failures: list[str] | None, message: str) -> None:
         failures.append(message)
 
 
-def _is_link_like(path: Path) -> bool:
-    """シンボリックリンクまたはWindowsのディレクトリジャンクションかを返す。"""
-    if path.is_symlink():
-        return True
-    return path.is_junction()
-
-
-def _remove_link_like(path: Path) -> None:
-    if path.is_symlink():
-        path.unlink()
-    else:
-        # Windowsのディレクトリジャンクションはrmdirで除去する。
-        path.rmdir()
-
-
 def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: list[str] | None = None) -> int:
     """`base_dir` 配下から `relative_paths` に列挙されたパスを安全に削除する。
 
@@ -71,7 +56,7 @@ def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: l
     for rel in relative_paths:
         target = base_dir / rel
         try:
-            is_link_like = _is_link_like(target)
+            is_link_like = common.is_link_like(target)
             if not target.exists() and not is_link_like:
                 logger.debug("%s は存在しないためスキップ", target)
                 continue
@@ -89,7 +74,7 @@ def cleanup_paths(base_dir: Path, relative_paths: Iterable[Path], *, failures: l
             continue
         try:
             if is_link_like:
-                _remove_link_like(target)
+                common.remove_link_like(target)
             elif target.is_dir():
                 shutil.rmtree(target)
             else:
@@ -114,7 +99,7 @@ def cleanup_empty_dirs(base_dir: Path, relative_dirs: Iterable[Path], *, failure
     for rel in relative_dirs:
         target = base_dir / rel
         try:
-            if _is_link_like(target) or not target.is_dir():
+            if common.is_link_like(target) or not target.is_dir():
                 continue
             target.resolve().relative_to(base_resolved)
         except ValueError:

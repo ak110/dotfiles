@@ -6,12 +6,11 @@
 """
 
 import errno
-import ntpath
 import os
 import stat
 import sys
 from collections.abc import Mapping
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 lazy from agent_toolkit._common import mcp_environment
 
@@ -56,16 +55,6 @@ def wrapper_launchers() -> set[Path]:
     return {root / "bin" / name for name in ("codex", "codex.cmd")} if root is not None else set()
 
 
-def _comparison_path(path: Path) -> PureWindowsPath:
-    """実体検証後のWindowsパスをnamespace表記に依存せず比較する。"""
-    value = str(path)
-    if value[:8].lower() == "\\\\?\\unc\\":
-        value = "\\\\" + value[8:]
-    elif value.startswith("\\\\?\\"):
-        value = value[4:]
-    return PureWindowsPath(ntpath.normpath(value))
-
-
 def find_standalone_launcher() -> Path | None:
     """管理対象の公式パッケージのランチャーを返す。
 
@@ -92,14 +81,14 @@ def _find_windows_standalone_launcher(root: Path) -> Path | None:
             if not stat.S_ISDIR(current.lstat().st_mode):
                 return None
             current = current.resolve(strict=True)
-            if _comparison_path(current.parent) != _comparison_path(root.resolve(strict=True)):
+            if common.windows_comparison_path(current.parent) != common.windows_comparison_path(root.resolve(strict=True)):
                 return None
         else:
             current = stored if stored.is_absolute() else current.parent / stored
             current = current.resolve(strict=True)
             releases = (root / "releases").resolve(strict=True)
-            selected_path = _comparison_path(current)
-            releases_path = _comparison_path(releases)
+            selected_path = common.windows_comparison_path(current)
+            releases_path = common.windows_comparison_path(releases)
             if not selected_path.is_relative_to(releases_path) or selected_path == releases_path:
                 return None
     except OSError as error:
@@ -111,9 +100,9 @@ def _find_windows_standalone_launcher(root: Path) -> Path | None:
     for candidate in (current / "bin/codex.exe", current / "codex.exe"):
         try:
             executable = candidate.resolve(strict=True)
-            if _comparison_path(executable).is_relative_to(_comparison_path(current)) and stat.S_ISREG(
-                executable.stat().st_mode
-            ):
+            if common.windows_comparison_path(executable).is_relative_to(
+                common.windows_comparison_path(current)
+            ) and stat.S_ISREG(executable.stat().st_mode):
                 return executable
         except OSError as error:
             if error.errno not in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
@@ -142,9 +131,11 @@ def _find_visible_windows_launcher() -> Path | None:
             launcher = _find_windows_standalone_launcher(root)
             if launcher is not None:
                 alias = root / "current" / "bin" if launcher.parent.name.lower() == "bin" else root / "current"
-                if _comparison_path(target) == _comparison_path(alias) or _comparison_path(
-                    target.resolve(strict=True)
-                ) == _comparison_path(launcher.parent):
+                if common.windows_comparison_path(target) == common.windows_comparison_path(
+                    alias
+                ) or common.windows_comparison_path(target.resolve(strict=True)) == common.windows_comparison_path(
+                    launcher.parent
+                ):
                     return launcher
             return None
     except OSError as error:

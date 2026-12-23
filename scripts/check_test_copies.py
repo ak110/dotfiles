@@ -26,7 +26,6 @@ import argparse
 import concurrent.futures
 import functools
 import gc
-import io
 import json
 import os
 import pathlib
@@ -36,6 +35,7 @@ import tokenize
 
 import _test_copies_foreign
 import _test_copies_python
+from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
@@ -149,9 +149,7 @@ def _inspect(root: pathlib.Path, path: pathlib.Path) -> tuple[dict[str, object],
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="*", type=pathlib.Path, help="root相対または絶対パス。未追跡ファイルも可")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.cwd(), help="既定の追跡母集団を得るGit作業ツリー")

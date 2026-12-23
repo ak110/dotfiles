@@ -9,10 +9,10 @@ from pathlib import Path
 from pytools._internal import (
     claude_plugin_references,
     codex_processes,
+    common,
     log_format,
     plugin_cache_versions,
     post_apply_outcome,
-    setup_codex_links,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,20 +31,7 @@ def valid_version_name(value: str) -> bool:
 
 
 def path_exists(path: Path) -> bool:
-    return path.exists() or path.is_symlink() or setup_codex_links._is_link_like(path)
-
-
-def is_link(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    return path.is_junction()
-
-
-def unlink(path: Path) -> None:
-    if path.is_symlink():
-        path.unlink()
-    else:
-        path.rmdir()
+    return path.exists() or path.is_symlink() or common.is_link_like(path)
 
 
 def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
@@ -54,13 +41,17 @@ def prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
     回収対象は`~removing`へ移してから削除する。Windowsで使用中のファイルを含むキャッシュは移せないため残す。
     移動後の削除が途中で止まっても、一部が欠けたキャッシュは元のパスに残らない。
     """
-    if is_link(cache_root) or is_link(cache_root.parent):
+    if common.is_link_like(cache_root) or common.is_link_like(cache_root.parent):
         return False
     for leftover in cache_root.glob(f"*{REMOVING_SUFFIX}"):
         remove_detached(leftover)
     if not cache_root.is_dir():
         return False
-    versions = [path for path in cache_root.iterdir() if valid_version_name(path.name) and not is_link(path) and path.is_dir()]
+    versions = [
+        path
+        for path in cache_root.iterdir()
+        if valid_version_name(path.name) and not common.is_link_like(path) and path.is_dir()
+    ]
     keep_paths = {(cache_root / name).resolve() for name in keep}
     retired = plugin_cache_versions.retired(versions, keep_paths, ".codex-plugin/plugin.json")
     if not retired:
@@ -110,12 +101,12 @@ def retire_shadowing_versions(cache_root: Path, version: str) -> tuple[str, ...]
     例えば`2.326.0.9995`から`2.326.0.10035`に更新しても、両方が残ると`2.326.0.9995`を選び続ける。
     稼働中のセッションのhookを保つため、参照されているキャッシュは残し、参照の終了後に回収する。
     """
-    if is_link(cache_root) or not cache_root.is_dir():
+    if common.is_link_like(cache_root) or not cache_root.is_dir():
         return ()
     shadowing = sorted(
         path
         for path in cache_root.iterdir()
-        if valid_version_name(path.name) and not is_link(path) and path.is_dir() and path.name > version
+        if valid_version_name(path.name) and not common.is_link_like(path) and path.is_dir() and path.name > version
     )
     if not shadowing:
         return ()
@@ -172,7 +163,7 @@ def snapshot_plugin_caches(cache_root: Path, saved_root: Path, target_version: s
         return
     saved_root.mkdir(parents=True, exist_ok=True)
     for path in cache_root.iterdir():
-        if not path.is_dir() or is_link(path) or not valid_version_name(path.name):
+        if not path.is_dir() or common.is_link_like(path) or not valid_version_name(path.name):
             continue
         if path.name != target_version:
             # Windowsでは使用中のファイルを含むディレクトリを移動できない。  # pyfltr: allow-comment
@@ -252,8 +243,8 @@ def complete_from_saved(source: Path, destination: Path) -> None:
 
 
 def remove_tree(path: Path) -> None:
-    if is_link(path):
-        unlink(path)
+    if common.is_link_like(path):
+        common.remove_link_like(path)
     else:
         shutil.rmtree(path)
 

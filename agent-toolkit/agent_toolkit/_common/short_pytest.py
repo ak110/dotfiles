@@ -10,13 +10,14 @@ from __future__ import annotations
 import collections.abc
 import contextlib
 import functools
-import json
 import os
 import pathlib
 import re
 
 import psutil
 from pyfltr.command import execution_slot
+
+from agent_toolkit._common import json_file
 
 MAX_TARGETS = 5
 MAX_RECORDED_SECONDS = 30.0
@@ -92,11 +93,7 @@ def launches_exhaustive_run(argv: collections.abc.Sequence[str], environment: co
 
 @functools.cache
 def _recorded_durations() -> dict[str, float]:
-    try:
-        loaded = json.loads(_DURATIONS.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
+    return json_file.read_object(_DURATIONS) or {}
 
 
 def _recorded_seconds(nodeid: str, *, whole_file: bool) -> float:

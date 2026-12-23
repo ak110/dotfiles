@@ -1,7 +1,6 @@
 """統合候補の検証が選んだmiseツールを用意し、同じ環境で検証する。pyfltr: allow-comment"""
 
 import argparse
-import io
 import json
 import os
 import pathlib
@@ -10,6 +9,7 @@ import shutil
 import subprocess
 import sys
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._common.process_tree import run_with_timeout
 from agent_toolkit._common.rejection import Check
@@ -110,9 +110,7 @@ def _prepare(specs: list[tuple[str, str]], cwd: pathlib.Path, environment: dict[
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tool", action="append", nargs=2, metavar=("MISE名", "実行名"), default=[])
     parser.add_argument("verification", nargs=argparse.REMAINDER)
