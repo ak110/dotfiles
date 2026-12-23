@@ -14,6 +14,7 @@ from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
 
 __all__ = [
+    "bundled_adoptions",
     "decode_entry_text",
     "has_merge_branch",
     "normalize_newlines",
@@ -42,6 +43,22 @@ def has_merge_branch(metadata: typing.Mapping[str, typing.Any]) -> bool:
     """
     value = metadata.get("merge_branch")
     return isinstance(value, str) and bool(value.strip())
+
+
+def bundled_adoptions(adopted: typing.Mapping[str, typing.Mapping[str, typing.Any]]) -> set[str]:
+    """採用済みAWI（名前と前付け）から、件数に数えないものを返す。束ねた元のAWIが別に数えられる代表である。
+
+    `merge_branch`は、引き渡しや単発の実装をした通常のAWIにも付くため、それだけでは除かない。
+    `implement`が先にあったAWIを代表へ束ねた時は、元のAWIが代表を`depends_on`に持つ。
+    pyfltr: allow-comment
+    """
+    return {
+        name
+        for origin, metadata in adopted.items()
+        if not has_merge_branch(metadata)
+        for name in metadata.get("depends_on") or ()
+        if origin < name and name in adopted and has_merge_branch(adopted[name]) and adopted[name].get("source") == "implement"
+    }
 
 
 def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:

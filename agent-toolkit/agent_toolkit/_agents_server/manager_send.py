@@ -218,7 +218,6 @@ class ManagerSend(manager_start.ManagerStart):
             prompt = await run_file_operation(
                 launch_requests.continuation_prompt,
                 current.prompt if current is not None else "",
-                current.followup_prompts if current is not None else (),
                 prompt=prompt,
                 instruction=instruction,
                 extra_params=extra_params,

@@ -110,10 +110,6 @@ class LaunchInputError(ActionableError):
     pass
 
 
-class ReviewFormatError(LaunchInputError):
-    pass
-
-
 class StartInputError(ActionableError):
     def __init__(
         self,

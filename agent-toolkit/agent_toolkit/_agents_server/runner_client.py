@@ -554,7 +554,6 @@ def _compose(agent_id: str, arguments: Mapping[str, Any]) -> str:
     resume = peer_sessions.decode_resume(agent)
     prompt = launch_requests.continuation_prompt(
         resume.prompt if resume is not None else json.loads(agent["row"])["prompt"],
-        resume.followup_prompts if resume is not None else (),
         prompt=arguments.get("prompt") if arguments.get("prompt") is not None else arguments.get("message"),
         instruction=arguments.get("instruction"),
         extra_params=arguments.get("extra_params"),

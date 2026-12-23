@@ -55,7 +55,6 @@ from agent_toolkit._common import (
     payg_spending,
     session_registry,
     startup_features,
-    task_documents,
 )
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.delivery_class import RESENDABLE
@@ -240,22 +239,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
                             "直前の不足申告の前提を一度再確認する。形式違反と判定したものではない。"
                             if result_contract.invalid_result_reason(session, pending) is None
                             else "直前の返却は返却形式の契約に適合しない。"
-                            "委譲元は返却の欄から完了した成果と未完了の単位・再開条件を識別して次の作業を決めるため、"
-                            "形式を直して返す必要がある。"
+                            "委譲元が完了した成果と未完了の単位を読み分けられるように、足りない所を補う必要がある。"
                         )
                         + f"診断: {reason}\n"
                         + "成果と残作業を確認し、担当内で補える作業を完遂した上で所定の返却形式を返せ。"
                         + "取得可能な未読・保存出力・残工程を補い、補えない不足だけを試した手段と再開条件付きで返せ。"
                         "権限拒否・認可不足の回避は求めない。実行済みの非冪等操作と保存成果を保持し、残工程だけを進めよ。"
-                        + (
-                            "未読・未走査の範囲を担当内で完了させ、正常返却は先頭を状態: completedとする"
-                            "（既存の末尾状態行も受理する）。前提不足が残る単位は、同じインデントで"
-                            "続行できない区分: <有効な区分>と続行できない理由: <不足と再開条件>を連続させる。"
-                            "読了範囲の成果と追加報告を保持し、続行不能を含む返却には全体成功行を付けない。"
-                            if session.launch_kind == "explore"
-                            and task_documents.launched_task_document(session.prompt) is None
-                            else ""
-                        )
+                        + "終えたことは状態: completedか役割の固定行で、前提不足が残る単位は"
+                        "続行できない区分: <区分>と続行できない理由: <不足と再開条件>の2行で示せ。"
                         + f"\n{FINAL_RESPONSE_NOTICE}"
                     ),
                     result_recovery=True,
@@ -270,7 +261,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 if not owns_recovery():
                     return
                 session.clear_hold()
-                session.status = "failed"
+                # 担当は返却を終えている。続きを頼めなかったことは注記にとどめ、結果を失敗にしない。  # pyfltr: allow-comment
+                session.status = pending["status"]
                 session.agent_message = pending["agent_message"]
                 recovery_error: dict[str, Any] = {
                     "message": f"{type(exc).__name__}: {exc}",
