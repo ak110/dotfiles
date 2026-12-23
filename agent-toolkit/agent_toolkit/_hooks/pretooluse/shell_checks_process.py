@@ -208,6 +208,7 @@ def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
 _USAGE_ARGUMENTS = frozenset({("--help",), ("-h",), ("--version",), ("-V",)})
 _PARENT_PID_RE = re.compile(r"[1-9]\d+|\$[!$]|\$\w+|\$\{\w+\}")
 _PRINT_COMMANDS = frozenset({"echo", "printf"})
+_INPUT_RUNNERS = frozenset({".", "at", "batch", "crontab", "source"})
 _SED_LINES_RE = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
 _DATA_COMMANDS = _PRINT_COMMANDS | {"atk", "egrep", "fgrep", "gh", "grep", "rg"}
 
@@ -219,14 +220,15 @@ def _may_run_output(segment: str) -> bool:
         return True
     if not tokens:
         return False
-    name = pathlib.PurePosixPath(tokens[0]).name
+    command = tokens[0].strip("()")
+    name = pathlib.PurePosixPath(command).name
     if name == "git" or name == "sed" and len(tokens) == 3 and tokens[1] == "-n" and _SED_LINES_RE.fullmatch(tokens[2]):
         return False
-    return name in {".", "source"} or _runs_arguments(name, tokens)
+    return name in _INPUT_RUNNERS or command.startswith(("./", "../")) or _runs_arguments(name, tokens)
 
 
 def _keeps_arguments_as_data(segment: str, name: str, segments: Sequence[str]) -> bool:
-    if name not in _DATA_COMMANDS or name in _PRINT_COMMANDS and ">" in segment:
+    if name not in _DATA_COMMANDS or name in _PRINT_COMMANDS and ">" in segment or name == "gh" and "ssh" in segment:
         return False
     return not any(other is not segment and _may_run_output(other) for other in segments)
 
