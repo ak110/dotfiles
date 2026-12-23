@@ -23,8 +23,10 @@ def _serve(monkeypatch: pytest.MonkeyPatch, respond: Any) -> list[tuple[str, dic
     monkeypatch.setattr(GenerationRegistry, "current", lambda _self: _TARGET)
     monkeypatch.setattr(GenerationRegistry, "generations", lambda _self: {})
 
-    def request_sync(target: dict[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float) -> Any:
-        assert target == _TARGET
+    def request_sync(
+        target: dict[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float, mark_unsent: bool
+    ) -> Any:
+        assert mark_unsent and target == _TARGET
         sent.append((operation, arguments, timeout))
         return respond(arguments)
 
@@ -173,6 +175,21 @@ def test_cli_reports_missing_service(monkeypatch: pytest.MonkeyPatch, capsys: py
     assert "MCPサーバーagents_serverへ接続" not in error
 
 
+@pytest.mark.parametrize("command", ["start", "send-message"])
+def test_cli_reports_service_that_ended_after_it_was_published(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """接続できなければ要求は届いていないため、成否が不明とは案内しない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(GenerationRegistry, "current", lambda _self: _TARGET | {"root": "/plugin"})
+    monkeypatch.setattr(GenerationRegistry, "generations", lambda _self: {})
+
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["agents", command, "--arguments", '{"session_id": "x"}'])
+
+    error = capsys.readouterr().err
+    assert "管理サービスが起動していない" in error and "確定できません" not in error
+
+
 @pytest.mark.parametrize("shared", [True, False])
 def test_cli_names_why_it_chose_an_isolated_service_and_where_to_send(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, shared: bool
@@ -253,8 +270,7 @@ def test_cli_falls_back_to_accepting_generation_when_owner_closed(
     monkeypatch.setattr(GenerationRegistry, "current", lambda _self: _TARGET)
     targets: list[str] = []
 
-    def request_sync(target: dict[str, Any], _operation: str, _arguments: dict[str, Any], *, timeout: float) -> Any:
-        del timeout
+    def request_sync(target: dict[str, Any], _operation: str, _arguments: dict[str, Any], **_options: Any) -> Any:
         targets.append(target["generation"])
         if target is owner:
             raise service_rpc.RequestNotSentError("closed")

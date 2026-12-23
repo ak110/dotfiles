@@ -99,17 +99,7 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         report_failure(str(error), next_action=error.next_action)
         return 4
     if current is None:
-        report_failure(
-            f"管理サービスが起動していないため、{tool}を実行していません。管理領域: {registry.directory}"
-            + _isolation_note(caller),
-            next_action=recover_from_failure(
-                component="管理サービス",
-                evidence=f"管理領域{registry.directory}のgenerations.jsonと世代ごとの<世代>.stderr.log",
-                first_step="generations.jsonで受付中の世代とそのプロセスの生存を確かめてください",
-                retry=f"管理サービスが受付を再開したら、同じ{tool}を1回だけ実行してください",
-            ),
-        )
-        return 1
+        return _report_absent(tool, registry, caller)
     payload = {
         "caller": {
             "environment": dict(caller.environment),
@@ -122,14 +112,21 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     }
     try:
         try:
-            result = service_rpc.request_sync(current, "public_call", payload, timeout=_response_timeout(arguments))
+            result = service_rpc.request_sync(
+                current, "public_call", payload, timeout=_response_timeout(arguments), mark_unsent=True
+            )
         except service_rpc.RequestNotSentError:
             # pyfltr: allow-comment 会話の状態を持つ世代が接続口を閉じていれば、未送信なので受付中の世代へ送り直せる。
             fallback = registry.current()
             if fallback is None or fallback["generation"] == current["generation"]:
                 raise
-            result = service_rpc.request_sync(fallback, "public_call", payload, timeout=_response_timeout(arguments))
+            result = service_rpc.request_sync(
+                fallback, "public_call", payload, timeout=_response_timeout(arguments), mark_unsent=True
+            )
     except service_rpc.RequestNotSentError as error:
+        published = registry.current()
+        if error.next_action is None and (published is None or not service_transport.process_alive(published["process"])):
+            return _report_absent(tool, registry, caller)
         print(service_rpc.unsent_call(tool, error).message)
         return 1
     except (OSError, EOFError, RuntimeError, TimeoutError) as error:
@@ -149,6 +146,19 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     if tool == "send_message" and not result.get("isError") and conversation:
         send_delivery_ids.release(conversation, "cli", arguments)
     return 1 if result.get("isError") else 0
+
+
+def _report_absent(tool: str, registry: GenerationRegistry, caller: runtime_environment.CallerContext) -> int:
+    report_failure(
+        f"管理サービスが起動していないため、{tool}を実行していません。管理領域: {registry.directory}" + _isolation_note(caller),
+        next_action=recover_from_failure(
+            component="管理サービス",
+            evidence=f"管理領域{registry.directory}のgenerations.jsonと世代ごとの<世代>.stderr.log",
+            first_step="generations.jsonで受付中の世代とそのプロセスの生存を確かめてください",
+            retry=f"管理サービスが受付を再開したら、同じ{tool}を1回だけ実行してください",
+        ),
+    )
+    return 1
 
 
 def _runner_call(tool: str, arguments: Mapping[str, Any]) -> int:
@@ -178,7 +188,9 @@ def _interrupt_managed(owner: Mapping[str, Any], arguments: Mapping[str, Any]) -
         "timeout": arguments.get("timeout", state.DEFAULT_KILL_TIMEOUT),
     }
     try:
-        result = service_rpc.request_sync(owner, managed_interrupt.OPERATION, payload, timeout=_response_timeout(arguments))
+        result = service_rpc.request_sync(
+            owner, managed_interrupt.OPERATION, payload, timeout=_response_timeout(arguments), mark_unsent=True
+        )
     except service_rpc.RequestNotSentError as error:
         print(service_rpc.unsent_call("kill", error).message)
         return 1

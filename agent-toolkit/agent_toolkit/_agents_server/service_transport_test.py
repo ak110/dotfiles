@@ -1,5 +1,6 @@
 # 生存判定の呼び出し元を網羅するため、各呼び出し元の内部状態を直接組み立てる。
 
+import argparse
 import ast
 import asyncio
 import contextlib
@@ -584,6 +585,16 @@ async def _conversation_generation(tmp_path: pathlib.Path, monkeypatch: pytest.M
     assert tool_commands._conversation_generation(registry, {"CLAUDE_CODE_SESSION_ID": session_id}) is None
 
 
+async def _cli_dispatch(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+    registry.reserve("reused", tmp_path, "1.0.0")
+    registry.publish("reused", endpoint="reused", process=_REUSED)
+    monkeypatch.setattr(service_transport, "namespace", lambda _caller: registry.directory)
+    monkeypatch.setattr(service_rpc, "request_sync", Mock(side_effect=service_rpc.RequestNotSentError("受付先は終了済み")))
+    arguments = argparse.Namespace(agents_subcommand="start", schema=False, arguments="{}", arguments_file=None)
+    assert tool_commands.dispatch(arguments, {}) == 1
+
+
 async def _publish_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     directory = tmp_path / "services/agents-server"
     monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
@@ -696,6 +707,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_prune._alive": _prune_alive,
     "service_prune._signal": _prune_signal,
     "tool_commands._conversation_generation": _conversation_generation,
+    "tool_commands.dispatch": _cli_dispatch,
 }
 
 
