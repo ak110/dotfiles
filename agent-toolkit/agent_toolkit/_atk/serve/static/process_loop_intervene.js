@@ -1,4 +1,4 @@
-import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, textWithIdentifiers} from "./common.js";
+import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, setBusy, textWithIdentifiers} from "./common.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
@@ -59,10 +59,14 @@ function setReason(message) {
   setSending(sending);
 }
 
-function setSending(value) {
+// pyfltr: allow-comment 押したボタンは無効にせず処理中の印を出し、フォーカスを保つ。もう一方だけを無効にする。
+function setSending(value, pressed = null) {
   sending = value;
-  submit.disabled = value || !launchable || switching;
-  tellSubmit.disabled = value || (switching && !keep.checked);
+  if (value && pressed) setBusy(pressed, true);
+  else if (!value) for (const button of [submit, tellSubmit]) setBusy(button, false);
+  const waiting = button => value && button.getAttribute("aria-busy") !== "true";
+  submit.disabled = waiting(submit) || !launchable || switching;
+  tellSubmit.disabled = waiting(tellSubmit) || (switching && !keep.checked);
 }
 
 // pyfltr: allow-comment levelはsuccess・warning・errorのどれか。
@@ -188,7 +192,7 @@ function showCheckError(entry, message) {
 function checkButton(entry) {
   const check = document.createElement("button");
   check.type = "button";
-  check.className = "button-text";
+  check.className = "button-secondary";
   check.textContent = "配達を確認";
   check.addEventListener("click", () => void checkDelivery(entry));
   return check;
@@ -197,7 +201,7 @@ function checkButton(entry) {
 async function checkDelivery(entry) {
   if (entry.checking) return;
   entry.checking = true;
-  entry.check.setAttribute("aria-busy", "true");
+  setBusy(entry.check, true);
   let status = null;
   let failure = null;
   try {
@@ -209,7 +213,7 @@ async function checkDelivery(entry) {
     failure = error.message;
   } finally {
     entry.checking = false;
-    entry.check.removeAttribute("aria-busy");
+    setBusy(entry.check, false);
   }
   // pyfltr: allow-comment 照会の間に結果の欄が別の伝言か別の操作の結果へ替わっていれば、古い応答を捨てる。
   if (shown !== entry) return;
@@ -260,14 +264,14 @@ async function send(event) {
     return;
   }
   const pressed = telling ? tellSubmit : submit;
-  setSending(true);
+  setSending(true, pressed);
   let next = null;
   try {
     next = await (telling ? tell() : launch());
   } finally {
     setSending(false);
   }
-  // pyfltr: allow-comment 押したボタンは送信中に無効になりフォーカスを失う。他へフォーカスを移していなければ、
+  // pyfltr: allow-comment 送信中に他へフォーカスを移していなければ、
   // pyfltr: allow-comment 送った伝言の「配達を確認」へ、それ以外は押したボタンへ戻す。
   if (document.activeElement === null || document.activeElement === document.body || document.activeElement === pressed) {
     (next ?? (pressed.hidden ? tellSubmit : pressed)).focus();

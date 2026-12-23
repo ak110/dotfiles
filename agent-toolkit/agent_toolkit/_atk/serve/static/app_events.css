@@ -6,11 +6,11 @@
   --tab-indicator-width: 3px;
 }
 /* 発話の面は文字の左端の外へ広げる。狭い幅では画面の端まで広げて角を丸めない。 pyfltr: allow-comment */
-.event-log { --event-gutter: var(--space-row); --event-radius: var(--radius-small); }
+.event-log { --event-gutter: var(--space-3); --event-radius: var(--radius-small); }
 /* 区画に置く時は、発話の面の外側に区画の白い余白を残す。 pyfltr: allow-comment */
 .event-log.ui-panel { padding: var(--space-3) calc(var(--event-gutter) + var(--space-3)); }
 @media (width <= 48rem) {
-  .event-log { --event-gutter: var(--space-3); --event-radius: 0; }
+  .event-log { --event-radius: 0; }
 }
 
 /* 発話の一覧。委譲元へ戻る操作とサブエージェントの一覧を先頭に置き、末尾に余白を取る。 pyfltr: allow-comment */
@@ -18,7 +18,7 @@
 .event-log > :is(.detail-back, .subagents) { margin-block: 0 var(--space-2); }
 .event-log > .session-omitted { margin-block: var(--space-2); text-align: center; }
 
-/* 1件の発話。文字の左端を本文の列とそろえ、ユーザーの発話だけを面の色で見分ける。開閉の印は見出しの文の後ろに置く。 pyfltr: allow-comment
+/* 1件の発話。文字の左端を本文の列とそろえ、ユーザーの発話だけを面の色で見分ける。開閉の印は文の左の余白に置く。 pyfltr: allow-comment
    開閉で見出しの行が動かないよう、見出しの寸法は開閉に依らず一定にする。 */
 .event {
   overflow: hidden;
@@ -26,7 +26,10 @@
   border-radius: var(--event-radius);
   scroll-margin-block-start: var(--space-2);
 }
+/* 面に色のある発話が続く時は、1つの塊に見えないよう間を空ける。 pyfltr: allow-comment */
+.event.kind-user + .event.kind-user { margin-block-start: var(--space-2); }
 .event > summary {
+  position: relative;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -39,13 +42,14 @@
 }
 .event > summary:hover { background: var(--color-normal-hover); }
 .event > summary:focus-visible { outline-offset: -2px; }
-.event > summary::after {
-  flex: none;
+.event > summary::before {
+  position: absolute;
+  inset-inline-start: calc(var(--event-gutter) - var(--disclosure-mark-width) - var(--space-1));
   border-block: var(--disclosure-mark-half-height) solid transparent;
   border-inline-start: var(--disclosure-mark-width) solid var(--color-secondary-text);
   content: "";
 }
-.event[open] > summary::after { transform: rotate(90deg); }
+.event[open] > summary::before { transform: rotate(90deg); }
 .event .event-time {
   flex: 0 0 auto;
   color: var(--color-secondary-text);

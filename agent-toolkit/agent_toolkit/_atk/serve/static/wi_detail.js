@@ -28,6 +28,7 @@ import {
   BASE_PATH, markUnedited, setUpdateError, setDisplayedReadError
 } from "./common.js";
 
+import {resetCopyButton} from "./copy_button.js";
 import {closeWiReferences, configureWiReferences, entryPageUrl, linkWiReferences, wiLink} from "./wi_reference.js";
 
 configureWiReferences(renderDetailView, entry => {
@@ -242,6 +243,7 @@ function showAnswerEditControl(content, entry) {
 }
 
 function renderDetailView(entry, part) {
+  if (part === byId && byId('detail-filename').textContent !== entry.filename) resetCopyButton(byId('detail-copy'));
   part('detail-filename').textContent = entry.filename;
   const status = part('detail-state');
   status.dataset.state = entry.state;
@@ -928,7 +930,7 @@ function enterAnswerEdit() {
 }
 
 function cancelAnswerEdit() {
-  if (answerInputChanged() && !window.confirm('入力した変更を破棄しますか？')) return;
+  if (answerInputChanged() && !window.confirm('変更した入力を破棄しますか？')) return;
   wiState.editingPostId = '';
   resetAnswerInput();
   setDetailMode('view');
@@ -964,7 +966,7 @@ function cancelDetailEdit() {
   const editing = !byId('edit-panel').hidden;
   const unsaved = editing ? editInputChanged() :
     byId('user-comment-input').value !== (entry.user_comment || '');
-  if (unsaved && !window.confirm('入力した変更を破棄しますか？')) return;
+  if (unsaved && !window.confirm('変更した入力を破棄しますか？')) return;
   clearDetailInputFailure(editing ? 'edit' : 'user-comment');
   if (editing && wiState.detailRefreshRequired) {
     setTextMessage('detail-alert', '外部で項目が更新されました。' + DETAIL_CONFLICT_RECOVERY);
@@ -976,6 +978,7 @@ function cancelDetailEdit() {
 }
 
 byId('cancel-decision-button').addEventListener('click', () => {
+  if (byId('decision-note').value !== '' && !window.confirm('変更した入力を破棄しますか？')) return;
   const action = byId('decision-panel').dataset.action;
   clearDetailInputFailure(`decide-${action}`);
   returnToView();

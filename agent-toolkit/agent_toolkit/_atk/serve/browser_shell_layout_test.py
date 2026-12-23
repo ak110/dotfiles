@@ -67,12 +67,16 @@ async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHar
 
     await expect(tooltip).to_be_hidden()
     await search.focus()
+    await expect(tooltip).to_be_visible()
+    # pyfltr: allow-comment 入力中は、結果や0件の文に重ねない。
     await search.fill("初回")
+    await expect(tooltip).to_be_hidden()
+    await page.keyboard.press("Escape")
+    await expect(search).to_have_value("")
     await expect(tooltip).to_be_visible()
     await page.keyboard.press("Escape")
     await expect(tooltip).to_be_hidden()
     await expect(search).to_be_focused()
-    await expect(search).to_have_value("初回")
     await expect(search).to_have_accessible_description("ファイル名・ホスト・本文")
 
     await page.keyboard.press("Tab")
@@ -218,7 +222,7 @@ async def test_plan_and_session_panes_share_the_768px_boundary(screen_harness: _
             await playwright.async_api.expect(plan_list).to_be_visible()
         await page.locator("#preview h1").wait_for(state="visible")
         copy = page.get_by_role("button", name="本文をコピー")
-        await playwright.async_api.expect(copy.locator("svg use")).to_have_attribute("href", "#icon-copy")
+        await playwright.async_api.expect(copy.locator("svg use[data-copy-ready]")).to_have_attribute("href", "#icon-copy")
         assert await page.locator("#plans-menu-btn").is_visible() is mobile
 
         toolbar = page.locator("#screen-plans .detail-toolbar")

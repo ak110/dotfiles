@@ -19,7 +19,15 @@ function screenNameFromUrl(url) {
 }
 
 const lastScreenUrls = new Map();
-let currentScreenUrl = location.href;
+// 戻る・進むを断る時に戻す、表示中のURL。各画面が選択をURLへ残す時も、`history`を通じて追う。 pyfltr: allow-comment
+let currentUrl = location.href;
+for (const method of ["pushState", "replaceState"]) {
+  const native = history[method].bind(history);
+  history[method] = (...args) => {
+    native(...args);
+    currentUrl = location.href;
+  };
+}
 
 export function focusScreenContent(name) {
   const skip = document.getElementById(`screen-${name}`)?.querySelector("a.skip-content");
@@ -27,7 +35,7 @@ export function focusScreenContent(name) {
 }
 
 function showScreen(name, focusContent = false) {
-  currentScreenUrl = location.href;
+  currentUrl = location.href;
   document.documentElement.dataset.screen = name;
   document.body.dataset.screen = name;
   const panel = document.getElementById(`screen-${name}`);
@@ -60,10 +68,11 @@ document.addEventListener("click", (event) => {
     document.getElementById(skip.hash.slice(1))?.focus();
     return;
   }
-  const link = event.target.closest("nav.app-nav a[href]");
+  const link = event.target.closest("nav.app-nav a[href], a[data-screen-link]");
   if (!link || !isSameOriginNavigation(link, event)) return;
   event.preventDefault();
-  navigateTo(link.href);
+  if (link.hasAttribute("data-screen-link")) openScreenTarget(link.href);
+  else navigateTo(link.href);
 });
 
 function restoreTooltip(event) {
@@ -75,8 +84,8 @@ document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
   const tooltip = document.querySelector("[data-tooltip]:focus-visible, [data-tooltip]:hover");
   if (!tooltip || tooltip.hasAttribute("data-tooltip-dismissed")) return;
+  // ダイアログを閉じる・検索を消す動きも同じ1回で行わせるため、既定の動作は止めない。 pyfltr: allow-comment
   tooltip.setAttribute("data-tooltip-dismissed", "");
-  event.preventDefault();
 });
 
 function navigateTo(href) {
@@ -89,7 +98,7 @@ function navigateTo(href) {
 }
 
 function canSwitchScreen(name) {
-  return document.dispatchEvent(new CustomEvent("atk-screen-will-change", {detail: name, cancelable: true}));
+  return name === document.body.dataset.screen || document.dispatchEvent(new CustomEvent("atk-screen-will-change", {detail: name, cancelable: true}));
 }
 
 // 各画面は閲覧だけのダイアログを閉じる。入力や操作の途中のダイアログが残れば通知の対象を開かずに断り、サービスワーカーが新しいウィンドウで開く。 pyfltr: allow-comment
@@ -110,21 +119,52 @@ function openNotificationTarget(href) {
   document.dispatchEvent(new CustomEvent("atk-notification-target-will-open", {detail: name}));
   if (document.querySelector("dialog[open]")) return false;
   // 画面を切り替えても各画面の入力は文書に残るため、離脱の確認は出さずに切り替える。 pyfltr: allow-comment
+  showScreenTarget(url, name);
+  return true;
+}
+
+// 開いているダイアログを上から順に、Escapeと同じ処理で閉じる。入力の破棄や送信中で閉じなければfalseを返す。 pyfltr: allow-comment
+function closeOpenDialogs() {
+  for (const dialog of [...document.querySelectorAll("dialog[open]")].reverse()) {
+    if (!dialog.open) continue;
+    if (dialog.dispatchEvent(new Event("cancel", {cancelable: true}))) dialog.close();
+    else if (dialog.open) return false;
+  }
+  return true;
+}
+
+// 特定の対象（会話・WIなど）を指すURLを、文書を読み直さずに開く。 pyfltr: allow-comment
+export function openScreenTarget(href) {
+  const url = new URL(href, location.href);
+  const name = screenNameFromUrl(url);
+  if (closeOpenDialogs() && canSwitchScreen(name)) showScreenTarget(url, name);
+}
+
+function showScreenTarget(url, name) {
   if (name !== document.body.dataset.screen) lastScreenUrls.set(document.body.dataset.screen, location.href);
   history.pushState({atkShell: true}, "", url.href);
   showScreen(name, true);
   // 各画面はURLから表示対象を復元する処理を戻る・進むの操作に登録しているため、同じ処理で対象を開く。 pyfltr: allow-comment
   window.dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
-  return true;
 }
 
-window.addEventListener("popstate", () => {
-  const name = screenNameFromUrl(location.href);
-  if (name !== document.body.dataset.screen && !canSwitchScreen(name)) {
-    history.pushState({atkShell: true}, "", currentScreenUrl);
+// 各画面の処理より先に登録し、断った時は移動先の対象を開かせない。 pyfltr: allow-comment
+window.addEventListener("popstate", event => {
+  const {href} = location;
+  const {state} = history;
+  const previousUrl = currentUrl;
+  const name = screenNameFromUrl(href);
+  const hadDialog = document.querySelector("dialog[open]") !== null;
+  const closed = closeOpenDialogs();
+  // 閉じる処理は今のURLから対象を外すことがあるため、移動先のURLへ戻す。 pyfltr: allow-comment
+  if (location.href !== href) history.replaceState(state, "", href);
+  if (!closed || !canSwitchScreen(name)) {
+    history.pushState({atkShell: true}, "", previousUrl);
+    event.stopImmediatePropagation();
     return;
   }
-  showScreen(name, true);
+  // 同じ画面でダイアログを閉じた時は、閉じる処理が戻したフォーカスを保つ。 pyfltr: allow-comment
+  showScreen(name, !hadDialog || name !== document.body.dataset.screen);
 });
 
 document.addEventListener("DOMContentLoaded", () => {
