@@ -630,8 +630,8 @@ def _record_served_requests(app: Any) -> None:
 async def press_usage_refresh(page: playwright.async_api.Page) -> None:
     """利用枠の「再取得」を、受け付けられる時に1回だけ押す。
 
-    画面は自動更新の間の押下を受け付けない。
-    `click()`は押せるかの確認と押下の間に自動更新が始まると、押下が失われたまま成功する。
+    画面は、最初の読み込みと、前の「再取得」が終わるまでの押下を受け付けない。
+    `click()`は、押せるかの確認と押下の間にその状態へ変わると、押下が失われたまま成功する。
 
     pyfltr: allow-comment
     """
