@@ -333,6 +333,7 @@ def _scan_sessions(
     *,
     extra_coverage: tuple[datetime.datetime, dict[str, Any]] | None = None,
     reuse_metadata: bool = False,
+    progress: bool = False,
 ) -> tuple[list[_Session], dict[str, tuple[Path, _Runtime]], dict[str, Any]]:
     sessions: list[_Session] = []
     paths: dict[str, list[tuple[Path, _Runtime]]] = collections.defaultdict(list)
@@ -345,7 +346,7 @@ def _scan_sessions(
             unknown_start_count=0,
         )
     for runtime, root in roots.items():
-        if reuse_metadata:
+        if progress:
             _ci_progress(f"セッション記録の索引を確認中: {runtime}")
         oldest: dict[datetime.datetime, datetime.datetime] = {}
         records = list(root.rglob("*.jsonl"))
@@ -438,6 +439,7 @@ def _session_metrics(
         codex_archive,
         extra_coverage=(since, current_coverage) if previous_ci is not None else None,
         reuse_metadata=True,
+        progress=ci_only,
     )
     coverage = scanned if previous_ci is None else current_coverage
     coverages = {since: coverage}
