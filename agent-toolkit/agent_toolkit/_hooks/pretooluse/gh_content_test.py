@@ -96,3 +96,86 @@ def test_option_arity(args: str, default: str, dest: str, tmp_path: Path, monkey
     monkeypatch.setattr(gh_content, "private_repository", lambda repo, _cwd: repo == "org/hidden")
     reason, _ = gh_content.check_posts("gh " + args.replace("DEST", dest), str(tmp_path))
     assert bool(reason) == (dest == "org/public")
+
+
+@pytest.fixture(name="public_post")
+def _public_post(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    (tmp_path / "ok.md").write_text("ok\n", encoding="utf8")
+    (tmp_path / "bad.md").write_text("Qz\n", encoding="utf8")
+    monkeypatch.setattr(gh_content, "saved_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(gh_content, "default_repo", lambda _cwd: "org/public")
+    monkeypatch.setattr(gh_content, "private_repository", lambda repo, _cwd: repo == "org/hidden")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'd=ROOT; gh pr create --title "$(head -1 $d/ok.md)" --body-file $d/NAME.md',
+        'gh pr create -t t --body "$(cat NAME.md)"',
+        'u=$(gh pr create -t t --body "$(cat NAME.md)")',
+        "cat NAME.md | gh pr create -t t -F -",
+        "gh pr create -t t -F - <<'E'\nNAME\nE",
+        "gh pr create -t t --body \"$(cat <<'E'\nNAME\nE\n)\"",
+        "cat > new.md <<'E'\nNAME\nE\ngh pr create -t t -F new.md",
+        'B=NAME; gh issue comment 1 -b "$B"',
+        "tail -n +1 NAME.md > part.md; gh pr create -t t -F part.md",
+        "gh gist create NAME.md",
+        "gh repo edit org/public --description NAME",
+        "gh label create NAME",
+    ],
+)
+def test_common_post_forms_are_read(command: str, public_post: Path) -> None:
+    command = command.replace("ROOT", str(public_post))
+    refusal, _ = gh_content.check_posts(command.replace("NAME.md", "bad.md").replace("NAME", "Qz"), str(public_post))
+    assert "'qz'" in refusal
+    assert gh_content.check_posts(command.replace("NAME.md", "ok.md").replace("NAME", "ok"), str(public_post)) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("command", "location"),
+    [
+        ('gh pr create -t t --body "$B"', "--body"),
+        ('gh pr create -t "$T" --body "$(cat ok.md)"', "-t"),
+        ("make-body | gh pr create -t t --body-file -", "--body-file -"),
+        ("gh pr create -t t --body-file $D/body.md", "--body-file"),
+        ("make-body > ok.md; gh pr create -t t -F ok.md", "-F"),
+        ("gh pr create -t t -F - <<E\n$B\nE", "-F -"),
+        ("gh api repos/org/public/issues -F body=@$F", "-F body"),
+    ],
+)
+def test_unread_post_is_reported_without_blocking(command: str, location: str, public_post: Path) -> None:
+    decision = dispatch._decide_bash_tool({"cwd": str(public_post)}, {"command": command}, "", is_codex=True)
+    assert decision.block is None
+    assert any("照合していません" in notice and f"`{location}`" in notice for notice in decision.notices)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr merge 1 --merge",
+        "gh issue close $N",
+        "gh pr view $N",
+        "gh api repos/org/public/actions/runs/$ID/rerun -X POST -f ref=$R",
+        "gh api graphql -f query='query{viewer{login}}'",
+        'gh pr create -R org/hidden -t t -b "$B"',
+    ],
+)
+def test_operation_without_unread_public_text_is_silent(command: str, public_post: Path) -> None:
+    assert gh_content.check_posts(command, str(public_post)) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked", "warned"),
+    [
+        ("gh issue create -t Qz -b x", True, False),
+        ("gh pr create -t t --body-file .\\bad.md", True, False),
+        ("gh pr create -t t --body-file .\\ok.md", False, False),
+        ("gh pr create -t t --body $body", False, True),
+    ],
+)
+def test_powershell_posts_are_checked(command: str, blocked: bool, warned: bool, public_post: Path) -> None:
+    payload = {"cwd": str(public_post)}
+    decision = dispatch._decide(payload, "PowerShell", {"command": command}, "", is_codex=False)
+    assert bool(decision.block) == blocked
+    assert any("照合していません" in notice for notice in decision.notices) == warned

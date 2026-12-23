@@ -1,48 +1,96 @@
-"""公開前に読める投稿内容だけをghの引数から取り出す。  pyfltr: allow-comment"""
+"""公開前にghの投稿内容を取り出して照合し、読めなかった内容は照合していないと知らせる。  pyfltr: allow-comment"""
 
 import codecs
 import contextlib
+import dataclasses
 import json
+import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from agent_toolkit._atk.config_settings import saved_private_terms
-from agent_toolkit._common.bash_invocations import is_unknown_word
+from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, BashInvocation
 from agent_toolkit._common.public_terms import Content, find_matches
 from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
+from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._git.public_destination import default_repo, private_repository
+from agent_toolkit._hooks.notice import NoticeText
+from agent_toolkit._hooks.notice_render import posted_content_not_checked
+from agent_toolkit._hooks.notice_text import PRIVATE_TERMS_UNAVAILABLE
 
 _ACTIONS = {
     "issue": {"create", "edit", "comment", "close", "reopen"},
     "pr": {"create", "edit", "comment", "review", "merge", "close", "reopen"},
     "release": {"create", "edit"},
+    "gist": {"create"},
+    "repo": {"create", "edit"},
+    "label": {"create", "edit"},
 }
 _FILE_FLAGS = {"--body-file", "--notes-file", "-F"}
 _FIELDS = {"--field", "--raw-field", "-f", "-F"}
 _TEXT_FLAGS = {"--title", "--body", "--notes", "--subject"}
+_PROSE_FIELDS = {"title", "body", "description", "name", "message", "query"}
+_FILE_READERS = {"cat", "head", "tail"}
+_GIST_FLAGS = {"--desc", "-d", "--filename", "-f"}
+_CD_COMMANDS = {"cd", "chdir", "sl", "pushd", "set-location", "push-location"}
 
 
-def _file_content(value: str, cwd: CwdResolution, *, payload: bool = False) -> Iterator[Content]:
-    if value == "-" or is_unknown_word(value):
-        return
+@dataclasses.dataclass(frozen=True)
+class _Post:
+    tokens: tuple[str, ...]
+    position: CwdResolution
+    stdin: tuple[Content, ...] | None = None
+    """標準入力の内容。読めなければ`None`。  pyfltr: allow-comment"""
+
+    substitutions: tuple[tuple[Content, ...], ...] = ()
+    """引数の`$(cat …)`などが読む内容。  pyfltr: allow-comment"""
+
+    written: Mapping[Path, tuple[Content, ...] | None] = dataclasses.field(default_factory=dict)
+    """同じコマンドで先に書き出すファイルの内容。読めなければ`None`。  pyfltr: allow-comment"""
+
+
+class _Unread(NamedTuple):
+    location: str
+
+
+def _known(location: str, text: str) -> Iterator[Content | _Unread]:
+    yield Content(location, text)
+    for _ in range(text.count(STATIC_UNKNOWN)):
+        yield _Unread(location)
+
+
+def _absolute(value: str, position: CwdResolution) -> Path | None:
+    if STATIC_UNKNOWN in value:
+        return None
     path = Path(value)
-    if not path.is_absolute():
-        if not cwd.resolved:
-            return
-        path = Path(cwd.path) / path
-    try:
-        if path.is_file():
-            raw = path.read_bytes()
-            encoding = "utf-16" if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8"
-            data = raw.decode(encoding, errors="replace")
-            if payload:
-                with contextlib.suppress(ValueError):
-                    data = json.dumps(json.loads(data), ensure_ascii=False)
-            for number, line in enumerate(data.splitlines(), 1):
-                yield Content(f"{value}:{number}", line)
-    except OSError:
+    if path.is_absolute():
+        return path
+    return Path(os.path.normpath(Path(position.path) / path)) if position.resolved else None
+
+
+def _file_content(flag: str, value: str, post: _Post, *, payload: bool = False) -> Iterator[Content | _Unread]:
+    if value == "-":
+        yield from post.stdin if post.stdin is not None else (_Unread(f"{flag} -"),)
         return
+    path = _absolute(value, post.position)
+    if path is None or path in post.written:
+        written = post.written.get(path) if path is not None else None
+        yield from written if written is not None else (_Unread(flag),)
+        return
+    try:
+        raw = path.read_bytes()
+    except OSError, ValueError:
+        yield _Unread(flag)
+        return
+    encoding = "utf-16" if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8"
+    data = raw.decode(encoding, errors="replace")
+    if payload:
+        with contextlib.suppress(ValueError):
+            data = json.dumps(json.loads(data), ensure_ascii=False)
+    for number, line in enumerate(data.splitlines(), 1):
+        yield Content(f"{value}:{number}", line)
 
 
 def _options(args: tuple[str, ...], names: set[str]) -> Iterator[tuple[str, str]]:
@@ -57,19 +105,18 @@ def _options(args: tuple[str, ...], names: set[str]) -> Iterator[tuple[str, str]
             yield token[:2], token[2:]
 
 
-def _api_content(args: tuple[str, ...], cwd: CwdResolution) -> Iterator[Content]:
-    values = list(_options(args, _FIELDS | {"--input", "--method", "-X"}))
-    method = next((v.upper() for k, v in values if k in {"--method", "-X"}), "POST")
-    if method in {"GET", "HEAD", "OPTIONS"}:
-        return
+def _api_content(post: _Post) -> Iterator[Content | _Unread]:
+    values = list(_options(post.tokens[1:], _FIELDS | {"--input", "--method", "-X"}))
     for key, value in values:
         if key == "--input":
-            yield from _file_content(value, cwd, payload=True)
+            yield from _file_content(key, value, post, payload=True)
         elif key in _FIELDS:
             field, _, text = value.partition("=")
             if key in {"-F", "--field"} and text.startswith("@"):
-                yield from _file_content(text[1:], cwd)
-            elif not is_unknown_word(text):
+                yield from _file_content(f"{key} {field}", text[1:], post)
+            elif field in _PROSE_FIELDS:
+                yield from _known(field, text)
+            else:
                 yield Content(field, text)
 
 
@@ -93,6 +140,23 @@ def _value_flags(positionals: list[str]) -> set[str]:
     flags = _TEXT_FLAGS | _FILE_FLAGS | {"--target", "--template", "--milestone", "--project"}
     if positionals[0] == "release":
         return flags | {"-n", "-t"}
+    if positionals[0] == "gist":
+        return _GIST_FLAGS
+    if positionals[0] in {"repo", "label"}:
+        return {
+            "--description",
+            "-d",
+            "--homepage",
+            "-h",
+            "--color",
+            "-c",
+            "--name",
+            "-n",
+            "--source",
+            "-s",
+            "--team",
+            "--clone",
+        }
     if positionals[1:2] in (["review"], ["merge"], ["comment"]):
         return flags | {"-b", "-t", "-A", "--author-email", "--match-head-commit"}
     if positionals[1:2] in (["close"], ["reopen"]):
@@ -123,6 +187,10 @@ def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
 
 
 def _destination(args: tuple[str, ...], repo: str | None, cwd: CwdResolution) -> str:
+    if args[0] == "gist":
+        return ""
+    if args[0] == "repo" and len(args) > 2:
+        return args[2]
     if args[0] == "api":
         match = re.match(r"^/?repos/([^/]+/[^/?]+)/", args[1] if len(args) > 1 else "")
         return match[1] if match else ""
@@ -138,9 +206,22 @@ def _destination(args: tuple[str, ...], repo: str | None, cwd: CwdResolution) ->
     return default_repo(Path(cwd.path)) if cwd.resolved else ""
 
 
-def _contents(args: tuple[str, ...], tokens: tuple[str, ...], position: CwdResolution) -> Iterator[Content]:
+def _contents(args: tuple[str, ...], post: _Post) -> Iterator[Content | _Unread]:
+    tokens = post.tokens[1:]
     if args[0] == "api":
-        yield from _api_content(tokens, position)
+        yield from _api_content(post)
+        return
+    if args[0] == "gist":
+        for flag, value in _options(tokens, _GIST_FLAGS):
+            yield from _known(flag, value)
+        for path in args[2:] or ("-",):
+            yield from _file_content("gist", path, post)
+        return
+    if args[0] in {"repo", "label"}:
+        for flag, value in _options(tokens, {"--description", "-d", "--name", "-n"}):
+            yield from _known(flag, value)
+        if args[1] == "create":
+            yield from (Content(args[0], name) for name in args[2:])
         return
     text = _TEXT_FLAGS | ({"-n", "-t"} if args[0] == "release" else {"-b", "-t"})
     if args[1] in {"close", "reopen"}:
@@ -149,36 +230,116 @@ def _contents(args: tuple[str, ...], tokens: tuple[str, ...], position: CwdResol
         if flag in {"--repo", "-R"}:
             continue
         if flag in _FILE_FLAGS:
-            yield from _file_content(value, position)
-        elif not is_unknown_word(value):
-            yield Content(flag, value)
+            yield from _file_content(flag, value, post)
+        else:
+            yield from _known(flag, value)
 
 
-def check_posts(command: str, cwd: str) -> tuple[str, str]:
-    for invocation, position in bash_invocation_cwds(command, cwd):
-        tokens = invocation.segment.tokens
-        if not tokens or Path(tokens[0]).name not in {"gh", "gh.exe"}:
+def _is_post(args: tuple[str, ...], post: _Post) -> bool:
+    if not args or "--help" in args:
+        return False
+    if args[0] != "api":
+        return (
+            len(args) > 1 and args[1] in _ACTIONS.get(args[0], set()) and not (args[0] == "repo" and "--private" in post.tokens)
+        )
+    options = list(_options(post.tokens[1:], _FIELDS | {"--method", "-X", "--input"}))
+    if not options or any(k in {"--method", "-X"} and v.upper() in {"GET", "HEAD", "OPTIONS"} for k, v in options):
+        return False
+    if "graphql" not in args:
+        return True
+    queries = [value for _, value in options if value.startswith("query=")]
+    return not queries or any("mutation" in _query_text(value, post) for value in queries)
+
+
+def _query_text(value: str, post: _Post) -> str:
+    text = value.removeprefix("query=")
+    if not text.startswith("@"):
+        return text
+    lines = []
+    for part in _file_content("query", text[1:], post):
+        if isinstance(part, _Unread):
+            return "mutation"
+        lines.append(part.text)
+    return "\n".join(lines)
+
+
+def _reader_content(
+    invocation: BashInvocation, position: CwdResolution, written: Mapping[Path, tuple[Content, ...] | None]
+) -> tuple[Content, ...] | None:
+    """`cat <ファイル>`などが出力しうる内容を返す。読むだけの操作でないか、内容を読めなければ`None`。  pyfltr: allow-comment"""
+    tokens = invocation.variable_tokens
+    if not tokens or tokens[0] not in _FILE_READERS:
+        return None
+    paths = [token for token in tokens[1:] if not re.fullmatch(r"-.*|\+?\d+", token)]
+    if not paths:
+        return _stdin_content(invocation)
+    parts = [part for path in paths for part in _file_content(path, path, _Post((), position, written=written))]
+    contents = tuple(part for part in parts if isinstance(part, Content))
+    return contents if len(contents) == len(parts) else None
+
+
+def _stdin_content(invocation: BashInvocation) -> tuple[Content, ...] | None:
+    text = invocation.stdin_text
+    if text is None or invocation.stdin_expands and re.search(r"(?<!\\)[$`]", text):
+        return None
+    return tuple(Content(f"stdin:{number}", line) for number, line in enumerate(text.splitlines(), 1))
+
+
+def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
+    captured: list[tuple[Content, ...]] = []
+    piped: tuple[Content, ...] | None = None
+    written: dict[Path, tuple[Content, ...] | None] = {}
+    for invocation, position in bash_invocation_cwds(command, cwd, effects=True):
+        tokens = invocation.variable_tokens
+        content = _reader_content(invocation, position, written)
+        if tokens and Path(tokens[0]).name in {"gh", "gh.exe"}:
+            stdin = piped if invocation.stdin_text is None else _stdin_content(invocation)
+            yield _Post(tokens, position, stdin, tuple(captured), dict(written))
+        elif invocation.captured:
+            captured.extend([content] if content is not None else [])
             continue
-        args, explicit_repo = _arguments(tokens[1:])
-        if not args or "--help" in args:
-            continue
-        if args[0] == "api":
-            options = list(_options(tokens[1:], _FIELDS | {"--method", "-X", "--input"}))
-            if not options or any(k in {"--method", "-X"} and v.upper() in {"GET", "HEAD", "OPTIONS"} for k, v in options):
-                continue
-            if "graphql" in args and any(v.startswith("query=") and "mutation" not in v for _, v in options):
-                continue
-        elif len(args) < 2 or args[1] not in _ACTIONS.get(args[0], set()):
+        output = invocation.variable_outputs[0]
+        if isinstance(output, str) and (path := _absolute(output, position)) is not None:
+            written[path] = content
+        captured = []
+        piped = content if invocation.output_pipe else None
+
+
+def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
+    """区切りごとの語で読む。`\\`はパスの区切りなので、エスケープと解釈しないよう`/`へ直す。  pyfltr: allow-comment"""
+    segments = extract_execution_segments(command.replace("\\", "/"))
+    moved = any(segment.tokens and segment.tokens[0].lower() in _CD_COMMANDS for segment in segments)
+    for segment in segments:
+        if segment.resolved and segment.tokens and Path(segment.tokens[0]).name.lower() in {"gh", "gh.exe"}:
+            tokens = tuple(
+                re.sub(r"\$[({]?[\w:]+[)}]?", STATIC_UNKNOWN, str(token)) if getattr(token, "expansion", False) else str(token)
+                for token in segment.tokens
+            )
+            yield _Post(tokens, CwdResolution(cwd, bool(cwd) and not moved))
+
+
+def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[str, NoticeText | None]:
+    notice = None
+    for post in (_powershell_posts if powershell else _bash_posts)(command, cwd):
+        args, explicit_repo = _arguments(post.tokens[1:])
+        if not _is_post(args, post):
             continue
         terms = saved_private_terms()
         if not terms:
-            return "", "非公開の語の一覧が空か読めないため、投稿内容を照合していません。"
-        matches = find_matches(_contents(args, tokens[1:], position), terms)
-        if not matches:
+            return "", PRIVATE_TERMS_UNAVAILABLE
+        parts = list(_contents(args, post))
+        # 値を読めない箇所が、内容を読めた置換の数に収まれば、全てを照合できている。  # pyfltr: allow-comment
+        unread = [part.location for part in parts if isinstance(part, _Unread)]
+        unread = list(dict.fromkeys(unread)) if len(unread) > len(post.substitutions) else []
+        contents = [part for part in parts if isinstance(part, Content)]
+        matches = find_matches([*contents, *(line for content in post.substitutions for line in content)], terms)
+        if not matches and not unread:
             continue
-        repo = _destination(args, explicit_repo, position)
+        repo = _destination(args, explicit_repo, post.position)
         if repo and private_repository(repo, Path(cwd)):
             continue
-        match = matches[0]
-        return f"{match.location}: 非公開の語 {match.term!r} を取り除いてから投稿してください。", ""
-    return "", ""
+        if matches:
+            match = matches[0]
+            return f"{match.location}: 非公開の語 {match.term!r} を取り除いてから投稿してください。", None
+        notice = notice or posted_content_not_checked(unread)
+    return "", notice

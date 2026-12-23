@@ -200,7 +200,10 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         command = tool_input.get("command")
         if isinstance(command, str) and (block := _check_subagent_kill(payload, command)):
             return Decision(block=block)
-        shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()
+        if tool_name == "Bash":
+            shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex)
+        else:
+            shell = _decide_gh_posts(str(command or ""), str(payload.get("cwd") or ""), powershell=True)
         if shell.block is not None:
             return shell
         if isinstance(command, str) and (message := check_shared_stash_creation(command)):
@@ -352,23 +355,22 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     drive_letter_path_warning = _warn_windows_drive_letter_path(command, is_codex=is_codex)
     if drive_letter_path_warning is not None:
         warnings.append(drive_letter_path_warning)
-    if "gh" in command:
-        refusal, notice = gh_content.check_posts(command, cwd)
-        if refusal:
-            return Decision(
-                block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET)
-            )
-        if notice:
-            warnings.append(
-                _llm_notice(
-                    notice,
-                    tag=_WARN_TAG,
-                    fix="設定画面で非公開の語の一覧を確認してください。",
-                    removable_cause=True,
-                    escalate_on_repeat=False,
-                )
-            )
+    posts = _decide_gh_posts(command, cwd)
+    if posts.block:
+        return posts
+    warnings.extend(posts.notices)
     return Decision(notices=tuple(warnings))
+
+
+def _decide_gh_posts(command: str, cwd: str, *, powershell: bool = False) -> Decision:
+    if "gh" not in command:
+        return Decision()
+    refusal, notice = gh_content.check_posts(command, cwd, powershell=powershell)
+    if refusal:
+        return Decision(block=_block_notice(refusal, fix="指摘された箇所を一般的な表現に直してください。", check=Check.SECRET))
+    if notice:
+        return Decision(notices=(_llm_notice(notice, tag=_WARN_TAG, removable_cause=True, escalate_on_repeat=False),))
+    return Decision()
 
 
 def _decide_edit_tool(tool_name: str, tool_input: dict, cwd: str) -> Decision:
