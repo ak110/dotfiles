@@ -161,7 +161,7 @@ _ENTRIES: tuple[_Entry, ...] = (
 
 # pyfltr: allow-comment 許容一覧。値は辺の先を読み込む関数と、起動部分・中継がそれを呼ばない根拠。
 _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
-    ("launch", "agent_toolkit._agents_server.plugin_root"): (
+    ("agent_toolkit._agents_server.launch_runtime", "agent_toolkit._agents_server.plugin_root"): (
         "`--agents-service`の分岐だけが読み込む。この版は管理サービスを起動しない"
     ),
     ("agent_toolkit._agents_server.logging_config", "psutil"): (
@@ -172,6 +172,12 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ),
     ("agent_toolkit._common.storage_locations", "platformdirs"): (
         "保存先の解決が呼出元の文脈も環境変数も無い時と、隔離の混在の判定だけが使う。判定は読み込めない保存先を数えない"
+    ),
+    ("agent_toolkit._common.windows_job", "agent_toolkit._common.process_identity"): (
+        "IndependentProcessだけが使う。launchはWindowsJobとstart_owned_processだけを使う"
+    ),
+    ("agent_toolkit._common.windows_job", "psutil"): (
+        "IndependentProcessだけが使う。launchはWindowsJobとstart_owned_processだけを使う"
     ),
     ("agent_toolkit._common.windows_powershell", "agent_toolkit._common.process_tree"): (
         "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・中継は呼ばない"

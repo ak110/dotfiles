@@ -84,15 +84,3 @@ def _user_entry(text: str) -> dict:
 
 def _text_block(text: str) -> dict:
     return {"type": "text", "text": text}
-
-
-def _system_entry(subtype: str = "turn_duration") -> dict:
-    return {"type": "system", "subtype": subtype}
-
-
-def _api_error_entry(text: str) -> dict:
-    return {
-        "type": "assistant",
-        "isApiErrorMessage": True,
-        "message": {"id": "err", "role": "assistant", "content": [_text_block(text)], "stop_reason": None},
-    }

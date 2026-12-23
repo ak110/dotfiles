@@ -26,20 +26,6 @@ export function automatedMessage(source: string, kind: string, body: string): st
     : `<atk-auto source="hook" kind="notice">\n${OVER_LIMIT}通知の配送標識が長すぎる。\n</atk-auto>`;
 }
 
-// 可変長の診断や一覧は末尾に置く。上限で省略しても次の操作を残すため。 pyfltr: allow-comment
-export const languageNotices = {
-  unavailable: ({ diagnostic }: { diagnostic: string }) =>
-    automatedMessage("response-language", "warn",
-      "記述言語を判定できず、元の操作を続けた。\n次の操作: 二重実行を防ぐため元の操作は再発行せず、診断を保全して検査スクリプトの配置と終了状態を調べてください。" +
-      "不具合なら agent-basics:bugfix で認可内の配布物・設定を修復し、不要な再操作を避けるため言語検査だけを確かめてください（正常なら修復は不要）。" +
-      "回復結果か、回復できない分の影響・試した手段・再開の条件を伝えてください。" +
-      `\n診断: ${diagnostic}。`),
-  englishInput: () => automatedMessage("response-language", "block",
-    "送信する入力本文を英語主体と判定し、表示を止めた。" +
-    "地の文が日本語主体でも、冒頭が`Now`・`Next`・`Then`などの英語の語で始まる本文は同じ判定になる。" +
-    "内容と引用・入力素材を保ち、説明を日本語で書き直して同じ呼び出しを再発行してください。"),
-};
-
 const COMPACT_RETRY = "圧縮が必要ならcompact_conversationを引数なしで再予約してください。";
 export const compactionRequestNotices = {
   requiresTerminal: "圧縮後の自動再開は、対話画面がある時だけ予約できます。圧縮だけが必要なら`compact_conversation`を引数なしで再実行してください。",

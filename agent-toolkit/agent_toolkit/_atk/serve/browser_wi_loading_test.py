@@ -80,6 +80,84 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server(browser_harness: _BrowserHarness) -> None:
+    """通常表示と判断待ちの両方を持っておき、切り替えた瞬間に表示してから裏で取り直す。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    async with page.expect_request_finished(lambda request: "/api/entries?view=waiting" in request.url):
+        await page.goto(browser_harness.base_url + "/")
+    normal = page.locator('.entry-select[data-key="awi.md"]')
+    waiting = page.locator('.entry-select[data-key="question.md"]')
+    await expect(normal).to_be_visible()
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/entries?*", functools.partial(_hold_route, started=started, release=release))
+    try:
+        for _ in range(2):
+            await page.get_by_role("radio", name="判断待ち", exact=True).check()
+            await expect(normal).to_have_count(0)
+            await expect(waiting).to_be_visible()
+            await expect(page.locator("#loading-indicator")).to_be_hidden()
+            await page.get_by_role("radio", name="通常表示", exact=True).check()
+            await expect(normal).to_be_visible()
+            await expect(page.locator("#wi-state-counts")).to_be_visible()
+        await started.wait()
+    finally:
+        release.set()
+
+
+@pytest.mark.cpu_limit(1.0, reason="同期か状態の変更の後に、2つの一覧を描画し直して往復する")
+@pytest.mark.parametrize("operation", ["sync", "hold"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_switching_does_not_wait_after_an_operation(browser_harness: _BrowserHarness, operation: str) -> None:
+    """同期や状態の変更の後も両方の一覧を持ち直し、切り替えを待たせない。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+
+    def waiting_list(request: playwright.async_api.Request) -> bool:
+        return "/api/entries?view=waiting" in request.url
+
+    async with page.expect_request_finished(waiting_list):
+        await page.goto(browser_harness.base_url + "/")
+    normal = page.locator('.entry-select[data-key="awi.md"]')
+    waiting = page.locator('.entry-select[data-key="question.md"]')
+    await expect(normal).to_be_visible()
+    async with page.expect_request_finished(waiting_list):
+        if operation == "sync":
+            await page.locator("#refresh-button").click()
+        else:
+            await normal.click()
+            await page.locator("#hold-button").click()
+    await expect(page.locator("#detail-dialog")).to_be_hidden()
+    await expect(page.locator("#loading-indicator")).to_be_hidden()
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/entries?*", functools.partial(_hold_route, started=started, release=release))
+    try:
+        await page.get_by_role("radio", name="判断待ち", exact=True).check()
+        await expect(normal).to_have_count(0)
+        await expect(waiting).to_be_visible()
+        await page.get_by_role("radio", name="通常表示", exact=True).check()
+        await expect(normal).to_be_visible()
+        await expect(page.locator("#wi-state-counts")).to_be_visible()
+        await started.wait()
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_proxy_page_instead_of_the_list_is_not_shown_as_an_empty_list(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    pattern = "**/api/entries?*"
+    await page.route(pattern, lambda route: route.fulfill(content_type="text/html", body="<!doctype html><title>login</title>"))
+    await page.goto(browser_harness.base_url + "/")
+    notice = page.locator("#update-status")
+    await expect(notice).to_contain_text("WI一覧を取得できません。", timeout=15_000)
+    await page.unroute(pattern)
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    await expect(notice).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_manual_sync_refreshes_work_items_without_page_reload(browser_harness: _BrowserHarness) -> None:
     """同期後の一覧取得で新着がページ再読込なしに現れる。"""
     page = browser_harness.page

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_integration_input
+from agent_toolkit._atk import lane_treatments
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
@@ -28,7 +28,7 @@ def _prepare(
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, pathlib.Path]:
     """2件のWIを割り当てたレーン、private-notes、計画の作業先を用意する。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     assign_wis(record, _WI, _OTHER_WI)
     remote = git_repository.init_bare_repository(tmp_path / "remote", initial_branch="main")
     notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
@@ -58,21 +58,10 @@ def _lists(capsys: pytest.CaptureFixture[str], *argv: object) -> None:
     assert ended.value.code == 0, observed.err
 
 
-def _transition(repo: pathlib.Path, operation: str, wi: str, *options: str) -> list[str]:
-    return [*_ATK, "wi", operation, wi, "--target-repo", str(repo), "--note=検収", *options]
-
-
 def _commit(record: dict[str, Any], wi: str) -> str:
     worktree = pathlib.Path(record["worktree"])
     (worktree / wi).touch()
     return git_repository.commit_all(worktree, f"成果\n\nWI: {wi}")
-
-
-def _write(tmp_path: pathlib.Path, commands: dict[str, list[list[str]]], processed: list[str], **extra: Any) -> pathlib.Path:
-    manifest = tmp_path / "integration.json"
-    rows = [{"name": wi, "commands": commands.get(wi, [])} for wi in (_WI, _OTHER_WI)]
-    manifest.write_text(json.dumps({"wis": rows, "processed_wis": processed, **extra}), encoding="utf-8")
-    return manifest
 
 
 @pytest.mark.parametrize("change", ["unchanged", "updated", "sync-failed"])
@@ -95,8 +84,7 @@ def test_lane_with_saved_plan_integrates_twice(
             review.write_text("second\n", encoding="utf-8")
             _lists(capsys, "commit", source)
         head = _commit(record, wi)
-        manifest = _write(tmp_path, {wi: [_transition(repo, "adopt", wi)]}, [wi])
-        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
         assert (code, result.get("phase")) == (0, "finalized"), stderr
         assert "計画" not in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
@@ -144,8 +132,7 @@ def test_findings_added_after_save_keep_earlier_findings(
         if lane == "plan":
             _lists(capsys, "commit", source)
         head = _commit(record, wi)
-        manifest = _write(tmp_path, {wi: [_transition(repo, "adopt", wi)]}, [wi])
-        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
         assert (code, result.get("phase")) == (0, "finalized"), stderr
     assert not table.exists()
     [saved] = notes.glob(f"plans/*/*/{table.name}")
@@ -164,7 +151,7 @@ def test_unsaved_plan_is_reported_without_stopping(
     unreadable.write_bytes(b"\xff")
     before = source.read_bytes(), review.read_bytes()
     head = _commit(record, _WI)
-    args = _integration_args(record, repo, _write(tmp_path, {_WI: [_transition(repo, "adopt", _WI)]}, [_WI]), head)
+    args = _integration_args(record, repo, head)
     before_review = [value for value in args if value not in {"--reviewed-head", head}]
     code, _, stderr = _invoke(capsys, *before_review, "--check-only")
     assert code == 0 and "計画が保存されずに残っている" not in stderr, "レビューの前は保存を求めない"
@@ -178,49 +165,37 @@ def test_unsaved_plan_is_reported_without_stopping(
     assert (source.read_bytes(), review.read_bytes()) == before
 
 
-def test_new_input_with_plans_is_rejected_before_git(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, record, notes, working = _prepare(tmp_path, monkeypatch, capsys)
-    source, _ = _working_plan(working, record["worktree"])
-    head = _commit(record, _WI)
-    plans = [{"name": _NAME, "commands": [[*_ATK, "wi-processing-lists", "commit", str(source)]]}]
-    manifest = _write(tmp_path, {}, [], plans=plans)
-    path = pathlib.Path(record["record_path"])
-    before = path.read_bytes(), git_repository.git_output(repo, "rev-parse", "HEAD")
-    notes_head = git_repository.git_output(notes, "rev-parse", "HEAD")
-    for options in (("--check-only",), ()):
-        code, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), *options)
-        assert code == 2 and f"plansの計画（{_NAME}）を受け付けない" in stderr
-        assert "atk wi-processing-lists commit <作業用の計画の絶対パス>" in stderr
-    assert (path.read_bytes(), git_repository.git_output(repo, "rev-parse", "HEAD")) == before
-    assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_head and source.is_file()
-
-
 @pytest.mark.parametrize("phase", ["verified", "git-integrated"])
-@pytest.mark.parametrize("form", ["same", "omitted", "without-plans"])
 @pytest.mark.cpu_limit(3.0, reason="旧い版が途中まで進めた統合の記録を、実Gitで最後まで進める。")
 def test_integration_started_by_old_version_finishes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str, form: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
 ) -> None:
-    """計画の保存で止まった旧い記録を、同じ入力・入力の省略・計画を外した入力のどれでも終えられる。  pyfltr: allow-comment"""
+    """計画の保存で止まった旧い記録を、入力を渡さずに終えられる。  pyfltr: allow-comment"""
     repo, record, notes, working = _prepare(tmp_path, monkeypatch, capsys)
     source, _ = _working_plan(working, record["worktree"])
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     head = _commit(record, _WI)
     save = [*_ATK, "wi-processing-lists", "commit", str(source)]
-    adopt = {_WI: [_transition(repo, "adopt", _WI)]}
-    manifest = _write(tmp_path, adopt, [_WI], plans=[{"name": _NAME, "commands": [save]}])
+    note = tmp_path / "note.md"
+    note.write_text("{{integrated_head_short}}で統合した", encoding="utf-8")
+    # 旧い版の配布物は世代交代で消えているため、起動部分を今の版へ置き換えて実行する。  pyfltr: allow-comment
+    gone = str(tmp_path / "generation-old" / "scripts" / "atk")
+    adopt = [gone, "wi", "adopt", _WI, "--target-repo", str(repo), "--note-file", f"{{{{expand-file:{note}}}}}"]
+    manifest = {
+        "plans": [{"name": _NAME, "commands": [save]}],
+        "wis": [{"name": _WI, "commands": [adopt]}, {"name": _OTHER_WI, "commands": []}],
+        "processed_wis": [_WI],
+    }
     identity = {
         "reviewed_head": head,
         "target": str(repo),
         "branch": "main",
-        "manifest": json.loads(manifest.read_text(encoding="utf-8")),
+        "manifest": manifest,
         "no_merge": False,
     }
     key = f"plans:{_NAME}:0"
     state = {
-        "input_digest": lane_integration_input.integration_input_digest(identity),
+        "input_digest": "旧い照合値",
         "input": identity,
         "phase": phase,
         "completed": ["verification-skipped"],
@@ -234,59 +209,13 @@ def test_integration_started_by_old_version_finishes(
     path = pathlib.Path(record["record_path"])
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "integration": state}), encoding="utf-8")
 
-    args = list(_integration_args(record, repo, manifest, head))
-    if form == "omitted":
-        del args[args.index("--manifest") :]
-    if form == "without-plans":
-        _write(tmp_path, adopt, [_WI])
-        code, _, stderr = _invoke(capsys, *args)
-        option = "--amend-finalization" if phase == "git-integrated" else "--restart-review"
-        assert code == 2 and option in stderr
-        args.append(option)
-    code, result, stderr = _invoke(capsys, *args)
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
 
     assert (code, result.get("phase")) == (0, "finalized"), stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    assert wi_entry_files.entry_path(notes, _WI, state="adopted").is_file()
+    assert f"{head[:7]}で統合した" in wi_entry_files.entry_path(notes, _WI, state="adopted").read_text(encoding="utf-8")
+    assert json.loads(path.read_text(encoding="utf-8"))["treatments"] == {_WI: "adopt"}
     assert source.is_file() and str(source) in stderr
-
-
-@pytest.mark.parametrize("case", ["adopt", "reject", "changed", "old-receipt"])
-@pytest.mark.cpu_limit(4.0, reason="同じレーンの2回目の統合で、前回の採否を実行し直さないことを実Gitで確かめる。")
-def test_next_integration_reuses_only_proven_transition(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
-) -> None:
-    repo, record, notes, _working = _prepare(tmp_path, monkeypatch, capsys)
-    operation, state = ("reject", "rejected") if case == "reject" else ("adopt", "adopted")
-    head = _commit(record, _WI)
-    first = _transition(repo, operation, _WI, f"--commit={head}")
-    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, _write(tmp_path, {_WI: [first]}, [_WI]), head))
-    assert code == 0, stderr
-    path = pathlib.Path(record["record_path"])
-    if case == "old-receipt":
-        stored = json.loads(path.read_text(encoding="utf-8"))
-        for result in stored["integration"]["results"].values():
-            result.pop("wi_transition", None)
-        path.write_text(json.dumps(stored), encoding="utf-8")
-    repeated = _transition(repo, "reject", _WI) if case == "changed" else [*first, "--note=前回とは異なる理由"]
-    second = _commit(record, _OTHER_WI)
-    commands = {_WI: [repeated], _OTHER_WI: [_transition(repo, "adopt", _OTHER_WI)]}
-    args = _integration_args(record, repo, _write(tmp_path, commands, [_OTHER_WI]), second)
-    notes_head = git_repository.git_output(notes, "rev-parse", "HEAD")
-    before = path.read_bytes()
-    for options in (("--check-only",), ()):
-        code, result, stderr = _invoke(capsys, *args, *options)
-        if case == "changed":
-            assert code == 2 and "前回の採否と異なる" in stderr
-            assert path.read_bytes() == before and git_repository.git_output(repo, "rev-parse", "HEAD") == head
-        else:
-            assert code == 0, stderr
-    if case == "changed":
-        assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_head
-        return
-    assert result["phase"] == "finalized" and git_repository.git_output(repo, "rev-parse", "HEAD") == second
-    assert git_repository.git_output(notes, "rev-list", "--count", f"{notes_head}..HEAD") == "1"
-    assert wi_entry_files.entry_path(notes, _WI, state=state).is_file()
 
 
 @pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteにWIを送る実統合を確かめる。")
@@ -294,7 +223,7 @@ def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     remote = git_repository.init_bare_repository(tmp_path / "remote", initial_branch="main")
     notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
     item = wi_entry_files.entry_path(notes, _WI, state="processing").relative_to(notes).as_posix()
@@ -318,29 +247,11 @@ def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "change").touch()
     head = git_repository.commit_all(worktree, f"レーンの成果\n\nWI: {_WI}")
-    prefix = [sys.executable, "-m", "agent_toolkit.atk"]
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [
-                    {
-                        "name": _WI,
-                        # 採否は手元へ保存し、続くwi commitが送る。その送信が一時的な拒否から送り直す。  pyfltr: allow-comment
-                        "commands": [
-                            [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"],
-                            [*prefix, "wi", "commit"],
-                        ],
-                    }
-                ],
-                "verification": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    # 採否は手元へ保存し、続くwi commitが送る。その送信が一時的な拒否から送り直す。  pyfltr: allow-comment
+    prefix = [sys.executable, "-m", "agent_toolkit.atk", "wi"]
+    adopt = [*prefix, "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
+    monkeypatch.setattr(lane_treatments, "commands", lambda *_args: [adopt, [*prefix, "commit"]])
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
 
     assert (code, result.get("phase")) == (0, "finalized"), (stderr, result)
     assert rejections.read_text(encoding="utf-8").split() == ["rejected", "accepted"]

@@ -65,12 +65,15 @@ def _raise_systemctl_failure(subject: str, label: str, result: subprocess.Comple
     raise SetupError(_failure_message(subject, label, result))
 
 
-def _ensure_unit_content(unit_path: pathlib.Path, unit_content: str, log_tag: str) -> bool:
+def _unit_matches(unit_path: pathlib.Path, unit_content: str) -> bool:
     try:
-        existing = unit_path.read_text(encoding="utf-8")
+        return unit_path.read_text(encoding="utf-8") == unit_content
     except FileNotFoundError:
-        existing = None
-    if existing == unit_content:
+        return False
+
+
+def _ensure_unit_content(unit_path: pathlib.Path, unit_content: str, log_tag: str) -> bool:
+    if _unit_matches(unit_path, unit_content):
         return False
     if not common.atomic_write_text(unit_path, unit_content, mode=0o644, tag=log_tag):
         raise OSError(f"{unit_path} の書き込みに失敗")
@@ -108,9 +111,15 @@ def setup(
             extra=log_format.SHOW,
         )
         return False
+    # 反映の途中で失敗した事実を残す。unitの内容だけを比べると、次の実行が反映済みと判定する。  pyfltr: allow-comment
+    pending = unit_path.with_name(f".{unit_path.name}.restart-pending")
+    resumed = pending.exists()
+    if restart_needed or not _unit_matches(unit_path, unit_content):
+        unit_path.parent.mkdir(parents=True, exist_ok=True)
+        pending.touch()
     changed = _ensure_unit_content(unit_path, unit_content, log_tag)
     commands: list[tuple[list[str], float, str]] = []
-    if changed:
+    if changed or resumed:
         reload_result = common.run_subprocess(["systemctl", "--user", "daemon-reload"], timeout=15.0, tag=log_tag)
         _raise_systemctl_failure(service_name, "daemon-reload", reload_result)
     enabled = common.run_subprocess(["systemctl", "--user", "is-enabled", service_name], timeout=15.0, tag=log_tag)
@@ -124,13 +133,15 @@ def setup(
     if active is None:
         raise SetupError(f"{service_name}の稼働状態を取得できません")
     _raise_if_user_manager_unavailable(service_name, "稼働状態の取得", active)
-    needs_restart = changed or restart_needed or enabled.returncode != 0 or active.returncode != 0
+    needs_restart = changed or restart_needed or resumed or enabled.returncode != 0 or active.returncode != 0
     if needs_restart:
         reasons = []
         if changed:
             reasons.append("unit更新")
         if restart_needed:
             reasons.append(restart_reason)
+        if resumed:
+            reasons.append("前回の反映の再試行")
         if enabled.returncode != 0:
             reasons.append("初回有効化")
         if active.returncode != 0:
@@ -168,6 +179,7 @@ def setup(
         _raise_systemctl_failure(service_name, label, common.run_subprocess(command, timeout=timeout, tag=log_tag))
     if needs_restart:
         _wait_until_running(service_name=service_name, log_tag=log_tag)
+        pending.unlink(missing_ok=True)
     _report_linger_status(log_tag)
     return True
 

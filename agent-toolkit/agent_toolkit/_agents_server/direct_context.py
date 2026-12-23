@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.direct import Conversation
 
-CURRENT: contextvars.ContextVar[Conversation | None] = contextvars.ContextVar("agents_direct_conversation", default=None)
+CURRENT: contextvars.ContextVar[Conversation] = contextvars.ContextVar("agents_direct_conversation")
 
 
-def current() -> Conversation | None:
-    """処理中の操作を頼んだ会話。管理サービスの中で動く操作ではNoneを返す。  pyfltr: allow-comment"""
+def current() -> Conversation:
+    """処理中の操作を頼んだ会話を返す。  pyfltr: allow-comment"""
     return CURRENT.get()

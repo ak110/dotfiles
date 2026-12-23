@@ -229,10 +229,14 @@ function saveRows(rows) {
       try {
         result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})}});
         warning = result.warning;
+        // 送る指定（here、ユーザー@ホスト）と表示する名前が違うため、読み直す前の表示には選んだ名前を使う。 pyfltr: allow-comment
+        if (payload.operation === "publisher") result = {...result, public_value: submitted[0]};
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
-        message = error.message;
+        // 複数の項目を一度に保存した時は、どの項目の失敗かを示す。 pyfltr: allow-comment
+        const names = rows.length > 1 ? row.changedNames?.() : "";
+        message = names ? `${names}を保存できません。${error.message}` : error.message;
       }
       await reloadSaved(row.peers ?? [row.host], payload, result);
       if (row.pending !== save) return;

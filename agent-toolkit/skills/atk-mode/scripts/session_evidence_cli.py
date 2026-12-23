@@ -17,16 +17,6 @@ from session_evidence_extract import (
     local_event,
 )
 
-_LOCAL_TIME_NOTE = "タイムゾーン（`Z`や`+09:00`など）を省いた値は実行ホストのローカルタイムゾーンの時刻として扱う。"
-"""時刻を受け取る引数の説明へ加える、タイムゾーンを省いた値の解釈。"""
-
-
-_HOOK_RECORD_NOTE = (
-    "Claude Codeの記録は、出力（標準出力、標準エラー、追加コンテキスト）を返さなかったhookの実行を残さない。"
-    "このためhookの記録が無いことや一致0件は、そのhookが発火しなかったことを示さない。"
-)
-"""hookの記録の有無を照会する引数の説明へ加える、記録が残る条件。"""
-
 
 def _print_events(events: list[dict[str, Any]], *, collected: list[_CollectedRecord] | None = None) -> None:
     seen_gaps = set()

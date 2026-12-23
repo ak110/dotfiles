@@ -2,7 +2,6 @@
 
 import asyncio
 import collections.abc
-import contextlib
 import logging
 import pathlib
 import threading
@@ -13,6 +12,7 @@ import watchdog.events
 import watchdog.observers
 import watchdog.observers.api
 
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._common import watch_observer as _watch_observer
 from agent_toolkit._common.async_operations import run_sync_operation
 
@@ -42,7 +42,7 @@ class ServeState(watchdog.events.FileSystemEventHandler):
 
         self.observer: watchdog.observers.api.BaseObserver | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._queues: set[asyncio.Queue[str]] = set()
+        self._queues: set[NoticeQueue] = set()
         self._lock = threading.Lock()
         self._pending_notification: threading.Timer | None = None
         self._pending_started_at: float | None = None
@@ -215,13 +215,11 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         if self.publish_listener is not None:
             self.publish_listener(event)
         for queue in tuple(self._queues):
-            if queue.full():
-                with contextlib.suppress(asyncio.QueueEmpty):
-                    queue.get_nowait()
-            queue.put_nowait(event)
+            # 同期の成否は最後の結果だけに意味があるため、1つの通知として扱う。  pyfltr: allow-comment
+            queue.notify("sync" if event.startswith("sync-") else event, event)
 
     async def events(self, *, heartbeat: float = 15.0):
-        queue: asyncio.Queue[str] = asyncio.Queue(maxsize=2)
+        queue = NoticeQueue()
         self._queues.add(queue)
         try:
             yield "event: subscribed\ndata: {}\n\n"

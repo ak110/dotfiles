@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 import session_review_evidence
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, record_metadata_index, session_family
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
 from cost_metrics import _scan_sessions
@@ -301,6 +302,27 @@ def test_adoption_counts_rename_into_adopted(dataset: tuple[Path, Path, Path], c
     assert week["adopted_awi_count"] == 4
 
 
+def test_bundle_adopted_before_its_origin_is_not_counted(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """束ねた代表の採用の後、集計の期間を過ぎてから元のAWIが採用されても、代表を数えない。  pyfltr: allow-comment"""
+    _, _, repo = dataset
+    counts = []
+    for origin_state in ("pending", "adopted"):
+        (repo / origin_state).mkdir(exist_ok=True)
+        (repo / f"{origin_state}/origin.md").write_text("---\ntype: awi\ndepends_on: [topic.md]\n---\n# 元\n", encoding="utf-8")
+        if origin_state == "pending":
+            (repo / "adopted/topic.md").write_text(
+                "---\ntype: awi\nsource: implement\nmerge_branch: bundle\n---\n# 代表\n", encoding="utf-8"
+            )
+            _commit(repo, "2026-10-07T13:00:00Z")
+        else:
+            (repo / "pending/origin.md").unlink()
+            _commit(repo, "2026-10-13T13:00:00Z")
+        counts.append(_run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[0]["adopted_awi_count"])
+    assert counts[1] == counts[0] - 1
+
+
 def test_current_adoption_ignores_migration_and_body_edits(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -401,6 +423,65 @@ def test_history_ignores_non_wi_yaml_and_keeps_prior_adoption(
     assert events[-1]["kind"] == "cost-metrics-coverage"
 
 
+def test_wi_history_is_read_in_one_git_process(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, _, repo = dataset
+    folder = repo / "2026/10"
+    folder.mkdir(parents=True)
+    for state, time in (("inbox", "2026-10-06T13:00:00Z"), ("adopted", "2026-10-13T12:00:00Z")):
+        for number in range(5):
+            (folder / f"20261006-120000-00{number}.md").write_text(
+                f"---\ntype: awi\nstate: {state}\n---\n# 日本語の題名\n", encoding="utf-8"
+            )
+        _commit(repo, time)
+    calls: list[str] = []
+    original = git_command.run
+
+    def run(arguments: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(next(item for item in arguments if item in {"show", "cat-file", "log"}))
+        return original(arguments, *args, **kwargs)
+
+    monkeypatch.setattr(git_command, "run", run)
+    week = _run(dataset, capsys, "--since", "2026-10-12", "--until", "2026-10-19")[0]
+    assert week["adopted_awi_count"] == 5
+    assert calls == ["log", "cat-file"]
+
+
+def test_history_outlasts_default_query_limit_and_reports_timeout(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, codex, repo = dataset
+    limits: list[float | None] = []
+    original = git_command.run
+
+    def run(_arguments: Any, cwd: Any = None, *, timeout: float | None = None, **_kwargs: Any) -> Any:
+        limits.append(timeout)
+        return original(["-c", "alias.stall=!sleep 30", "stall"], cwd=cwd, capture_output=True, text=True, timeout=0.2)
+
+    monkeypatch.setattr(git_command, "run", run)
+    options = ["--since", "2026-10-12", "--claude-projects-dir", str(claude), "--codex-sessions-dir", str(codex)]
+    script = argparse.Namespace(script_name="cost-metrics", script_args=["--", *options, "--private-notes", str(repo)])
+    assert run_script.dispatch(script) == 2
+    event = json.loads(capsys.readouterr().out)
+    assert event["kind"] == "error"
+    assert "時間上限" in event["text"] and str(repo) in event["text"]
+    assert "負荷" in event["next_action"]
+    assert limits[0] is not None and limits[0] > git_command.LOCAL_QUERY_TIMEOUT_SECONDS
+
+
+def test_history_git_failure_reports_reason(
+    dataset: tuple[Path, Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude, codex, _ = dataset
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    options = ["--since", "2026-10-12", "--claude-projects-dir", str(claude), "--codex-sessions-dir", str(codex)]
+    script = argparse.Namespace(script_name="cost-metrics", script_args=["--", *options, "--private-notes", str(outside)])
+    assert run_script.dispatch(script) == 2
+    assert "not a git repository" in json.loads(capsys.readouterr().out)["text"]
+
+
 @pytest.mark.parametrize("invalid", ["type: awi\nstate: `adopted`", "type: awi\nstate: broken"])
 def test_history_invalid_wi_identifies_path_and_commit(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], invalid: str
@@ -498,6 +579,24 @@ def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypat
     assert set(reads) == {parent, current}
     assert [session.item.record_id for session in recovered[0]] == ["codex:other"]
     assert recovered == _scan_sessions(roots, since)
+
+
+def test_repeated_weekly_metrics_reuse_record_index(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, codex, _ = dataset
+    settled = datetime.datetime(2026, 10, 6, 13, tzinfo=datetime.UTC).timestamp()
+    for path in [*claude.rglob("*.jsonl"), *codex.rglob("*.jsonl")]:
+        os.utime(path, (settled, settled))
+    period = ("--since", "2026-10-05", "--until", "2026-10-13")
+    first = _run(dataset, capsys, *period)
+
+    def unexpected(path: Path) -> None:
+        raise AssertionError(f"変わらない記録を解析し直した: {path}")
+
+    monkeypatch.setattr(session_family, "_scan_record_metadata", unexpected)
+    monkeypatch.setattr(record_metadata_index, "_scan_record_metadata", unexpected)
+    assert _run(dataset, capsys, *period) == first
 
 
 def test_missing_results_flow_to_week_output(dataset: Any, capsys: pytest.CaptureFixture[str]) -> None:

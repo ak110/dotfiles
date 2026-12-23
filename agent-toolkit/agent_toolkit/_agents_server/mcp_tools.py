@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import contextvars
 import functools
@@ -13,20 +12,15 @@ import pathlib
 from collections.abc import AsyncGenerator, Mapping
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from mcp.server.mcpserver import MCPServer
-from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
+from mcp.types import CallToolRequestParams, ToolAnnotations
 from pydantic import Field
 
 from agent_toolkit._agents_server import (
     child_environment,
     direct_context,
-    lifetime,
     logging_config,
     manager_types,
     send_retry,
-    shared_roots,
-    state,
-    status_file,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.mcp_session_tools import register_session_tools
@@ -63,28 +57,18 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
-    from agent_toolkit._agents_server.service_context import ServiceManagers
 
 
-_MANAGER: AgentsServerManager | None = None
-_SERVICE_MANAGERS: ServiceManagers | None = None
 _UI_DELEGATED = delegated_session.is_delegated(os.environ)
 _SELECTED_MANAGER: contextvars.ContextVar[AgentsServerManager | None] = contextvars.ContextVar(
     "agents_server_request_manager", default=None
 )
 
 
-def _default_manager() -> AgentsServerManager:
-    global _MANAGER
-    if _MANAGER is None:
-        from agent_toolkit._agents_server.manager import AgentsServerManager
-
-        _MANAGER = AgentsServerManager()
-    return _MANAGER
-
-
 def _manager() -> AgentsServerManager:
-    return _SELECTED_MANAGER.get() or _default_manager()
+    manager = _SELECTED_MANAGER.get()
+    assert manager is not None, "操作を頼んだ会話を決める前に、ツールの関数が呼ばれた"
+    return manager
 
 
 # 会話内modが応答しない場合（ホストUIのない実行、mod未導入、Codex）の、要求とホストごとの回復操作。
@@ -158,91 +142,8 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
         raise ActionableError(str(error), next_action=next_action) from error
 
 
-@contextlib.asynccontextmanager
-async def _manager_lifespan(
-    manager: AgentsServerManager, *, ready_for_requests: bool = False, shared_monitor: bool = False
-) -> AsyncGenerator[None]:
-    _LOG.info("manager activateを開始します")
-    try:
-        if shared_monitor:
-            await manager.activate_async(shared_monitor=True)
-        else:
-            await manager.activate_async()
-        await manager.prepare_delegation_recovery()
-        if ready_for_requests:
-            await manager.initialize_delegation_recovery()
-            identifier = manager.launcher_session_id()
-            root, _ = manager.status_owner()
-            assert identifier is not None and root is not None
-            await run_file_operation(shared_roots.write_root_alias, identifier, root)
-    except BaseException:
-        _LOG.exception("manager activateに失敗しました: stage=manager_activate")
-        await manager.close()
-        await run_file_operation(logging_config.flush_logging)
-        raise
-    _LOG.info("manager activateが完了しました")
-    root_session_id, owner_status_file = manager.status_owner()
-    logging_config.record_instance_event("bound", root_session_id=root_session_id, owner_status_file=owner_status_file)
-    recovery = asyncio.create_task(manager.monitor_delegation_recovery())
-    try:
-        yield
-    finally:
-        _LOG.info("manager closeを開始します")
-        try:
-            try:
-                recovery.cancel()
-                await lifetime.wait_for_shutdown((recovery,))
-            finally:
-                await manager.close()
-        except BaseException:
-            _LOG.exception("manager closeに失敗しました: stage=manager_close")
-            await run_file_operation(logging_config.flush_logging)
-            raise
-        _LOG.info("manager closeが完了しました")
-        await run_file_operation(logging_config.flush_logging)
-
-
-class _RequestManagers:
-    """同じMCP接続から受けたCodexの会話を、所有者と終了処理ごとに分離する。"""
-
-    def __init__(self, stack: contextlib.AsyncExitStack) -> None:
-        self._stack = stack
-        self._managers: dict[str, AgentsServerManager] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
-
-    async def get(self, identifier: str) -> AgentsServerManager:
-        from agent_toolkit._agents_server.manager import AgentsServerManager
-
-        async with self._locks.setdefault(identifier, asyncio.Lock()):
-            if identifier not in self._managers:
-                # Codexの通常MCP起動には会話IDの環境値がない。リクエストのthreadIdを元に既存のrootを確定する。
-                sessions: dict[str, state.SessionState] = {}
-                writer = status_file.StatusFileWriter(sessions, shared_roots.StatusFileIdentity(identifier, "root.json", None))
-                manager = AgentsServerManager(writer, launcher_environment={"CODEX_THREAD_ID": identifier})
-                await self._stack.enter_async_context(_manager_lifespan(manager, ready_for_requests=True))
-                self._managers[identifier] = manager
-            return self._managers[identifier]
-
-
-_REQUEST_MANAGERS: contextvars.ContextVar[_RequestManagers | None] = contextvars.ContextVar(
-    "agents_server_request_managers", default=None
-)
 _TOOL_USE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agents_server_tool_use_id", default=None)
 """Claude CodeがMCPリクエストの`_meta`へ渡す呼び出しのtool_use_id。送達表示を呼び出し単位で区別するために使う。"""
-
-
-@contextlib.asynccontextmanager
-async def _mcp_lifespan(_server: MCPServer[None]) -> AsyncGenerator[None]:
-    if _SERVICE_MANAGERS is not None:
-        yield
-        return
-    async with contextlib.AsyncExitStack() as stack:
-        await stack.enter_async_context(_manager_lifespan(_default_manager()))
-        token = _REQUEST_MANAGERS.set(_RequestManagers(stack))
-        try:
-            yield
-        finally:
-            _REQUEST_MANAGERS.reset(token)
 
 
 @contextlib.asynccontextmanager
@@ -250,47 +151,9 @@ async def _request_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
     tool_use_id = (params.meta or {}).get("claudecode/toolUseId")
     token = _TOOL_USE_ID.set(tool_use_id if isinstance(tool_use_id, str) and tool_use_id else None)
     try:
-        async with _manager_scope(params):
-            yield
+        yield
     finally:
         _TOOL_USE_ID.reset(token)
-
-
-@contextlib.asynccontextmanager
-async def _manager_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
-    if _SELECTED_MANAGER.get() is not None:
-        yield
-        return
-    if _SERVICE_MANAGERS is not None:
-        async with _SERVICE_MANAGERS.scope(params) as manager:
-            token = _SELECTED_MANAGER.set(manager)
-            try:
-                yield
-            finally:
-                _SELECTED_MANAGER.reset(token)
-        return
-    metadata = params.meta
-    identifier = metadata.get("threadId") if metadata else None
-    if identifier is None:
-        yield
-        return
-    if not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier):
-        raise ActionableError(
-            Check.MISTAKE.explain("MCPリクエストのthreadIdが不正"),
-            next_action="CodexのバージョンとMCPリクエストの会話IDを確認して再接続する",
-        )
-    if identifier == _default_manager().launcher_session_id():
-        yield
-        return
-    pool = _REQUEST_MANAGERS.get()
-    if pool is None:
-        raise ActionableError("MCP接続が未初期化", next_action="CodexからMCPサーバーへ再接続する")
-    manager = await pool.get(identifier)
-    token = _SELECTED_MANAGER.set(manager)
-    try:
-        yield
-    finally:
-        _SELECTED_MANAGER.reset(token)
 
 
 # 委譲先の起動時の文脈を減らすため、担当には使う操作だけを示す。  pyfltr: allow-comment
@@ -318,7 +181,7 @@ _MAIN_INSTRUCTIONS = (
 
 
 def instructions_for(environment: Mapping[str, str]) -> str:
-    """接続した会話に合う説明を返す。共有の管理サービスは自分でなく接続元の環境を渡す。  pyfltr: allow-comment"""
+    """接続した会話に合う説明を返す。  pyfltr: allow-comment"""
     text = _DELEGATED_INSTRUCTIONS if delegated_session.is_delegated(environment) else _MAIN_INSTRUCTIONS
     return schema_text(text, kind=KIND_MCP_INSTRUCTIONS)
 
@@ -334,7 +197,6 @@ start, send_message, collect_handoff, kill, stop_session, list_sessions, show_se
     # テストはリクエストを処理する前の例外を確かめるため、マネージャーの解決自体を差し替える。 pyfltr: allow-comment
     mcp,
     lambda: _manager(),
-    lambda: _SERVICE_MANAGERS,
 )
 register_start_request_tools(mcp)
 
@@ -354,31 +216,7 @@ async def transfer_ownership(
         str | None, Field(description="対象のsession_id。前任のみを指定した場合はその子をすべて引き取る。")
     ] = None,
 ) -> dict[str, Any]:
-    if (conversation := direct_context.current()) is not None:
-        return await conversation.transfer(predecessor_session_id, session_id)
-    raise ActionableError(
-        "所有の引き取りには共有管理サービスが必要です",
-        next_action="agents_serverへの接続を確認してから再実行する",
-    )
-
-
-def relay_result(
-    name: str, result: CallToolResult | InputRequiredResult, owner: dict, queried: dict
-) -> CallToolResult | InputRequiredResult:
-    """別世代のshow成功応答へ、実行所有者と照会の受付先を同じ形式で示す。"""
-    if name != "show" or not isinstance(result, CallToolResult) or result.is_error or result.structured_content is None:
-        return result
-    detail = {
-        **result.structured_content,
-        "owner_server_instance": owner["server_instance"],
-        "queried_server_instance": queried["server_instance"],
-    }
-    return result.model_copy(
-        update={
-            "structured_content": detail,
-            "content": [TextContent(type="text", text=json.dumps(detail, ensure_ascii=False, indent=2))],
-        }
-    )
+    return await direct_context.current().transfer(predecessor_session_id, session_id)
 
 
 @mcp.tool(
@@ -560,12 +398,7 @@ async def permissions(
             scope="once" if scope is None else scope,
         )
     elif action == "adopt":
-        conversation = direct_context.current()
-        owned = (
-            await manager.list_sessions(include_terminated=True)
-            if conversation is None
-            else await conversation.listing(include_terminated=True)
-        )
+        owned = await direct_context.current().listing(include_terminated=True)
         if source_session is None or not any(child["session_id"] == source_session for child in owned["sessions"]):
             raise ValueError(Check.OWNER.explain("source_sessionが現在のManagerの所有する子ではない"))
         request = await run_file_operation(operation_permissions.adopt_request, identifier, source_session, request_id)

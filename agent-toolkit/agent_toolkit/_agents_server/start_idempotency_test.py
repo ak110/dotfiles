@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager_types, service_forward_delivery, state
+from agent_toolkit._agents_server import manager_types, state
 from agent_toolkit._common import session_launchers
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
@@ -92,35 +92,6 @@ async def test_kill_retry_after_interruption_confirms_stopped_state(
         retry_kill = await manager.kill(sid, timeout=5, stop=True)
         assert retry_kill["status"] in {"interrupted", "expired"}
         assert retry_kill["kill_requested"] is False
-
-
-def test_stalled_response_next_action_varies_by_tool() -> None:
-    target = {"generation": "G1", "process": "123:owner"}
-    start_with_obs = service_forward_delivery.stalled_response(
-        1, "tools/call", target, "TimeoutError", 10.0, tool_name="start", has_start_observation=True
-    )
-    assert "同じ入力の`start`を出し直して" in start_with_obs["error"]["data"]["next_action"]
-    assert "同じ要求は再送しないでください" not in start_with_obs["error"]["data"]["next_action"]
-
-    start_without_obs = service_forward_delivery.stalled_response(
-        5, "tools/call", target, "TimeoutError", 10.0, tool_name="start", has_start_observation=False
-    )
-    assert "同じ`start`は再送しないでください" in start_without_obs["error"]["data"]["next_action"]
-    assert "atk agents list" in start_without_obs["error"]["data"]["next_action"]
-    assert "二重に起動されません" not in start_without_obs["error"]["data"]["next_action"]
-
-    kill_err = service_forward_delivery.stalled_response(2, "tools/call", target, "TimeoutError", 10.0, tool_name="kill")
-    assert "同じ`session_id`へ`kill`を出し直して" in kill_err["error"]["data"]["next_action"]
-
-    stop_err = service_forward_delivery.stalled_response(3, "tools/call", target, "TimeoutError", 10.0, tool_name="stop")
-    assert "同じ`session_id`へ`stop`を出し直して" in stop_err["error"]["data"]["next_action"]
-
-    send_err = service_forward_delivery.stalled_response(
-        4, "tools/call", target, "TimeoutError", 10.0, tool_name="send_message", delivery_id="fwd-1", session_id="child-1"
-    )
-    assert send_err["error"]["data"]["delivery_id"] == "fwd-1"
-    assert send_err["error"]["data"]["session_id"] == "child-1"
-    assert "atk agents show child-1 --delivery-id fwd-1" in send_err["error"]["data"]["next_action"]
 
 
 @pytest.mark.asyncio

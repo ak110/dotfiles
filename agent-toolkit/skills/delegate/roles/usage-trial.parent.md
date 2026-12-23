@@ -26,6 +26,7 @@
 <!-- input-contract:usage-trial:end -->
 
 コマンド名や正解手順を伏せた達成`目的`と隔離済みの`開始状態`を渡して起動し、見つかった誤用・中断原因を修正した際は学習のない新規担当で再試行する。
+「分からない」「不安」という評価を画面の文の追加で直す前に、`agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」の2を当てる。
 
 <!-- return-contract:usage-trial:start -->
 <!-- 生成元: skills/delegate/roles/usage-trial.subagent.md「出力」。手動編集しない。 -->

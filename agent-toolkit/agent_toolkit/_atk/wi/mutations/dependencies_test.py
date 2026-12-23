@@ -255,7 +255,7 @@ def test_agent_environment_rejects_user_comment_change_in_each_cli_route(
 
     assert exc_info.value.code == 1
     assert path.read_bytes() == original
-    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action, *_kept_draft = capsys.readouterr().err.splitlines()
     assert guidance == Check.AUTHORITY
     assert failure == _USER_COMMENT_ERROR
 
@@ -901,3 +901,30 @@ class TestTargetRepoVerification:
             atk.main(["wi", "adopt", "fb-001", "--target-repo", "github.com/other/repo"], home=tmp_path)
         assert exc_info.value.code == 2
         assert "state: inbox\n" in (notes / "2026/10/fb-001.md").read_text(encoding="utf-8")
+
+
+def test_set_dependencies_warns_about_missing_dependency(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    for name in ("entry.md", "first.md"):
+        _write_convert_awi(notes, name)
+    _disable_convert_git(monkeypatch)
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(
+            [
+                "wi",
+                "set-dependencies",
+                "entry.md",
+                "--add=first.md",
+                "--add=missing.md",
+                "--target-repo=github.com/example/foo",
+            ],
+            home=tmp_path,
+        )
+
+    assert exc_info.value.code == 0
+    err = capsys.readouterr().err
+    assert "entry.mdのdepends_onが参照するmissing.mdは取り込み先に実在しません" in err
+    assert "first.md" not in err

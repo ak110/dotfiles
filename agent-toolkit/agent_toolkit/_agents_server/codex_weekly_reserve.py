@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent_toolkit._agents_server import codex_providers, codex_spawn_diagnostics
+from agent_toolkit._agents_server import codex_providers
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, launch_refresh, usage_refresh
@@ -20,7 +20,7 @@ LIMIT_NEXT_ACTION = (
 
 
 async def _fetch() -> None:
-    await codex_models.with_app_server(usage_refresh.read_codex_usage, on_spawn=codex_spawn_diagnostics.observe("weekly_usage"))
+    await codex_models.with_app_server(usage_refresh.read_codex_usage)
 
 
 async def refresh() -> bool:

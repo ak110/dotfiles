@@ -211,6 +211,19 @@ async def test_only_attachment_routes_accept_an_item_sized_body(tmp_path: pathli
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])
+async def test_oversized_body_is_refused_without_an_internal_error(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, path: str
+) -> None:
+    _notes, app, _content = _repository(tmp_path)
+    # ブラウザーと同じく大きさを先に伝える。サーバーは本文を読まずに断る。  pyfltr: allow-comment
+    headers = {"Content-Type": "application/json", "Content-Length": str(1 << 40)}
+    response = await app.test_client().post(path, data=b"{}", headers=headers)
+    assert response.status_code == 413
+    assert not [record for record in caplog.records if record.exc_info]
+
+
+@pytest.mark.asyncio
 async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(tmp_path: pathlib.Path) -> None:
     notes, app, _content = _repository(tmp_path)
     entry = notes / "2026" / "12" / _NAME

@@ -11,6 +11,7 @@ from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import transcript_scan as _transcript_scan
+lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_ID_RE, _TASK_NOTIFICATION_RE, _TOOL_USE_ID_RE
 lazy from agent_toolkit._hooks.notice_render import queued_task_results
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 
@@ -18,9 +19,6 @@ _HOOK_ID = "queued_notification_advisor"
 _SESSION_STATE_KEY = "queued_notification_notified_ids"
 _DELIVERED = "delivered"
 
-_TASK_NOTIFICATION_RE = re.compile(r"<task-notification>.*?</task-notification>", re.DOTALL)
-_TASK_ID_RE = re.compile(r"<task-id>([^<]+)</task-id>")
-_TOOL_USE_ID_RE = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>")
 _OUTPUT_FILE_RE = re.compile(r"<output-file>([^<]+)</output-file>")
 
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)

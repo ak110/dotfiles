@@ -251,7 +251,7 @@ def register(
     from agent_toolkit._atk.serve.wi_operations import MARKDOWN, WebApiInputError
 
     store = loop_observations.register(app, context, directory)
-    loop_observations.register_history(store, context)
+    loop_observations.register_history(store, context, directory)
 
     @app.get("/process-loop")
     async def process_loop_index() -> quart.Response:
@@ -313,13 +313,16 @@ def register(
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:
         arguments = quart.request.args
-        if set(arguments) - {"before", "limit", "host", "place"}:
-            raise WebApiInputError("指定できるqueryはbefore・limit・host・placeだけです")
+        if set(arguments) - {"before", "after", "limit", "host", "place"}:
+            raise WebApiInputError("指定できるqueryはbefore・after・limit・host・placeだけです")
         try:
             before = Cursor.parse(arguments["before"]) if "before" in arguments else None
+            after = [int(value) for value in arguments["after"].split(":")] if "after" in arguments else None
             limit = int(arguments.get("limit", PAGE_LIMIT))
         except ValueError as error:
-            raise WebApiInputError("beforeは前の応答のbefore、limitは整数で指定してください") from error
+            raise WebApiInputError(
+                "beforeは前の応答のbefore、afterは発話のpositionを:でつないだ値、limitは整数で指定してください"
+            ) from error
         if not 1 <= limit <= MAX_PAGE_LIMIT:
             raise WebApiInputError(f"limitは1から{MAX_PAGE_LIMIT}までで指定してください")
         root = directory()
@@ -339,8 +342,14 @@ def register(
             except ValueError as error:
                 raise WebApiInputError("beforeは前の応答のbeforeをそのまま指定してください") from error
             events, older = page.events, None if page.before is None else str(page.before)
+        joined = {}
+        if after is not None:
+            # 画面が持つ発話は送り直さない。`joined`が偽なら、間の発話がこのページに入りきっていない。  pyfltr: allow-comment
+            joined = {"joined": older is None or any(event["position"] <= after for event in events)}
+            events = [event for event in events if event["position"] > after]
         return json_no_store(
             {
+                **joined,
                 "events": with_assistant_html({"events": events})["events"],
                 "before": older,
                 "running": running,

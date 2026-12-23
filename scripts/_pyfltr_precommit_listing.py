@@ -42,7 +42,7 @@ def run(select: Callable[[], int]) -> int:
     return code
 
 
-def add_preconditions(root: pathlib.Path, base: str, *, timeout: float) -> None:
+def add_preconditions(root: pathlib.Path, base: str, *, ci_passed: bool, timeout: float) -> None:
     """pyfltrより前に照合する項目のうち、差分に当たるものを加える。  pyfltr: allow-comment"""
     output = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"],
@@ -54,7 +54,7 @@ def add_preconditions(root: pathlib.Path, base: str, *, timeout: float) -> None:
     changed = [os.fsdecode(name) for name in output.split(b"\0") if name]
     if any(name.startswith("rust/claude-statusline/") for name in changed):
         _add(["statusline-version"])
-    if verification_records.requires_impact_record(changed):
+    if not ci_passed and verification_records.requires_impact_record(changed):
         _add(["ci-candidate-record"])
 
 

@@ -9,13 +9,13 @@ import typing
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, result_types, resume_waits, state, turn_state
-from agent_toolkit._common import process_identity, registry_forwarding, state_paths
+from agent_toolkit._agents_server import result_types, resume_waits, state, turn_state
+from agent_toolkit._common import process_identity, publication_identity, state_paths
 from agent_toolkit._common import session_registry as subject
 from agent_toolkit._common import wait_schedule as _wait_schedule
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
-    ThreadReadBackend,
     exited_process_identity,
     install_backend,
 )
@@ -234,7 +234,7 @@ async def test_observing_wait_keeps_record_and_stop_releases_it(
         )
         manager.sessions[parent.session_id] = parent
 
-        await manager.wait()
+        await manager_conversation.wait(manager)
 
         assert subject.resolve("child-session").state is subject.Resolution.TERMINAL
         assert backend.send_calls == 1
@@ -337,9 +337,8 @@ def test_session_publishes_owner_and_executor_processes(tmp_path: pathlib.Path, 
 
 
 @pytest.mark.parametrize("record_kind", ["completed", "released", "owner-gone"])
-@pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
-async def test_resume_reservation_prevents_release_and_takeover(
+def test_resume_reservation_prevents_release(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     record_kind: str,
@@ -369,13 +368,6 @@ async def test_resume_reservation_prevents_release_and_takeover(
     subject.publish(identifier, state=subject.PublicationState.RESULT_COMPLETED, turn_seq=0, state_root=tmp_path)
     assert not subject.release(identifier, reason="retention_expired", expected_owner=expected_owner, state_root=tmp_path)
     assert subject.release_refusal(identifier, expected_owner=expected_owner, state_root=tmp_path) == "resume_pending"
-    async with server_manager.AgentsServerManager(None) as manager:
-        backend = ThreadReadBackend(manager.sessions, [("old-turn", "completed")])
-        install_backend(manager, "codex", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        with pytest.raises(ValueError, match="still running"):
-            await mcp_tools.show_session(identifier)
-        assert not backend.read_calls and not backend.resume_calls
     assert path.read_bytes() == reserved
     subject.release_resume_claim(identifier, 0, state_root=tmp_path)
     assert not subject.resolve(identifier, state_root=tmp_path).resume_pending
@@ -429,9 +421,9 @@ def test_release_refusal_names_the_cause_release_used(
     expected: tuple[str, int],
     refusal: subject.ReleaseRefusal | None,
 ) -> None:
-    with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(None, "current", None)):
+    with publication_identity.CURRENT.set(publication_identity.PublicationIdentity(None, "current")):
         subject.publish("child", state=subject.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path)
-    with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(None, bound_server, None)):
+    with publication_identity.CURRENT.set(publication_identity.PublicationIdentity(None, bound_server)):
         assert subject.release_refusal("child", expected_owner=expected, state_root=tmp_path) == refusal
         released = subject.release("child", reason="stopped", expected_owner=expected, state_root=tmp_path)
     assert released is (refusal is None)

@@ -14,7 +14,8 @@ from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
-from agent_toolkit._common import worktree_hooks
+from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as git_remote
@@ -114,7 +115,7 @@ def _only_owned_branch(record: dict[str, typing.Any], state: _lane_records.Resou
 
 
 def _has_pending(current: dict[str, typing.Any]) -> bool:
-    return bool(set(current["lane_wis"]) - set(current["processed_wis"]))
+    return bool(current["remaining_wis"])
 
 
 def _holds_slot(record: dict[str, typing.Any], common: str) -> bool:
@@ -171,7 +172,7 @@ def _require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis
         record = entry["record"]
         if entry["record_path"] == str(path) or record.get("common_dir") != common or record.get("base_branch") != base_branch:
             continue
-        if overlap := (set(record.get("wis", [])) - set(record.get("processed_wis", []))) & set(wis):
+        if overlap := set(_lane_records.allocation(record)["remaining_wis"]) & set(wis):
             shared[str(record.get("lane"))] = sorted(overlap)
     if shared:
         held = "; ".join(f"{lane}: {', '.join(names)}" for lane, names in sorted(shared.items()))
@@ -359,7 +360,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 wis_only = _validate_wi_shrink(existing, args, callers, force=force, reason=reason, warnings=bypass_warnings)
             elif force:
                 raise ValueError(
-                    Check.MISTAKE.explain("--forceは同一ホストの他会話リースWIを割当から外す--wiの縮小でのみ指定できる")
+                    Check.MISTAKE.explain("--forceは、同一ホストの他の会話が所有するWIを割当から外す--wiの縮小でのみ指定できる")
                 )
             else:
                 _lane_records.require_writable(existing, callers)
@@ -367,9 +368,11 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             existing["wis"] = sorted(set(args.wi))
             # 再開した割当のWIは再び担当するため、前の回の返却を回収の根拠に残さない。  # pyfltr: allow-comment
             existing.pop(_lane_records.RETURNED_KEY, None)
-            current = _lane_records.allocation(existing)
-            drain.require_assignable(set(current["lane_wis"]) - set(previous_wis))
+            drain.require_assignable(set(existing["wis"]) - set(previous_wis))
             with _lane_records.placement_locked(common, scope):
+                reopened = _restarted(existing, callers)
+                _reopen(existing, reopened)
+                current = _lane_records.allocation(existing)
                 _require_current_merge_work(repo, args.base_branch, set(current["lane_wis"]) - set(previous_wis))
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
                 # 他の作成が同じWIを重ねないよう、割当のWIだけを排他の中で先に保存する。  # pyfltr: allow-comment
@@ -377,6 +380,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 saved["wis"] = existing["wis"]
                 for key in ("selection_file", _lane_records.RETURNED_KEY):
                     saved.pop(key, None)
+                _reopen(saved, reopened)
                 _lane_records.save(path, saved)
             try:
                 claims = _claim(callers, current, requested=set(current["lane_wis"]) - set(previous_wis))
@@ -517,8 +521,26 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
 
 def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
     """割り当ての未処置のWIに着手する。  pyfltr: allow-comment"""
-    pending = set(current["lane_wis"]) - set(current["processed_wis"])
+    pending = set(current["remaining_wis"])
     return _lane_claims.claim(pending, callers, requested=requested & pending)
+
+
+def _restarted(record: dict[str, typing.Any], callers: frozenset[str]) -> set[str]:
+    """処置を終えた後に、操作する会話が着手し直して処理中にしているWIを返す。
+
+    着手していないWIは、WIを足すために割当の全件を並べただけの場合があるため含めない。  pyfltr: allow-comment
+    """
+    current = _lane_records.allocation(record)
+    settled = set(current["lane_wis"]) - set(current["remaining_wis"])
+    held = _lease.current_leases(private_notes.default_private_notes(), sorted(settled)).keys()
+    return held - _lane_records.foreign_holders(settled, callers).keys()
+
+
+def _reopen(record: dict[str, typing.Any], names: set[str]) -> None:
+    """着手し直したWIを未処置へ戻す（保存は呼び出し側が行う）。  pyfltr: allow-comment"""
+    _lane_records.allocation(record)
+    for name in names:
+        del record["treatments"][name]
 
 
 def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
@@ -600,15 +622,14 @@ def _validate_wi_shrink(
     if remaining_foreign := _lane_records.foreign_leases_for_wis(args.wi, callers, local_only=False):
         raise ValueError(
             Check.OWNER.explain(
-                f"縮小後の割当に別の会話のリースが残る: {', '.join(remaining_foreign)}。"
-                "別の会話がリース中のWIは--wiから外して再実行する"
+                f"縮小後の割当に、別の会話が所有するWIが残る: {', '.join(remaining_foreign)}。そのWIを--wiから外して再実行する"
             )
         )
     removed = sorted(set(existing.get("wis", [])) - set(args.wi))
     if len(_lane_records.foreign_leases_for_wis(removed, callers, local_only=False)) != len(removed):
         if force:
             raise ValueError(
-                Check.MISTAKE.explain("--forceは同一ホストの他会話リースWIを割当から外す--wiの縮小でのみ指定できる")
+                Check.MISTAKE.explain("--forceは、同一ホストの他の会話が所有するWIを割当から外す--wiの縮小でのみ指定できる")
             )
         _lane_records.require_writable(existing, callers)
         return False
@@ -621,7 +642,7 @@ def _validate_wi_shrink(
         if not force:
             raise ValueError(
                 Check.OWNER.explain(
-                    f"割当{existing['lane']}から外すWIを同一ホストの別の会話がリース中: {', '.join(local_foreign)}。"
+                    f"割当{existing['lane']}から外すWIは、同一ホストの別の会話が所有して処理中: {', '.join(local_foreign)}。"
                     "作業ツリーに稼働中の担当がないことを確認し、`--force`を付けて再実行する"
                 )
             )
@@ -629,10 +650,11 @@ def _validate_wi_shrink(
         if worktree.is_dir() and (activity := _lane_activity.worktree_activity(worktree, wait_release=False)):
             raise ValueError(
                 Check.OWNER.explain(
-                    f"作業ツリーが稼働中のため同一ホストの他会話リースWIを外せない: {activity}。稼働の終了後に再実行する"
+                    f"作業ツリーが稼働中のため、同一ホストの他の会話が所有するWIを外せない: {activity}。"
+                    "稼働の終了後に再実行する"
                 )
             )
-        warnings.append(f"同一ホストの別会話がリース中のWI（{', '.join(local_foreign)}）を--forceにより割当から外した")
+        warnings.append(f"同一ホストの別の会話が所有するWI（{', '.join(local_foreign)}）を--forceにより割当から外した")
     worktree = pathlib.Path(existing["worktree"])
     return bool(existing.get("ready") and not existing.get("recovery") and worktree.is_dir() and phase in (None, "finalized"))
 

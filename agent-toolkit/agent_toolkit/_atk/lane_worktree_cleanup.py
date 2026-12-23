@@ -717,10 +717,10 @@ def eligibility(
     )
     if discard:
         if foreign := _lane_records.foreign_leases(record, callers):
-            return WorktreeData([f"割当のWIを別の会話がリース中: {', '.join(foreign)}"])
+            return WorktreeData([f"割当のWIは、別の会話が所有して処理中: {', '.join(foreign)}"])
     elif not handed_off and (busy := sorted(set(_lane_records.processing_wis(record)) - _lane_records.taken_elsewhere(record))):
         reason = (
-            f"割当のWIが処理中: {', '.join(busy)}。採否の確定かリースの解放の後に回収する"
+            f"割当のWIが処理中: {', '.join(busy)}。採否を確定するか、所有が外れた後に回収する"
             "（担当を起動せずにやめる時は、`--discard`で自分が所有するWIをinboxへ戻して回収する）"
         )
         if (record.get("integration") or {}).get("phase") == "finalized":
@@ -730,7 +730,7 @@ def eligibility(
             )
         if force:
             if foreign := _lane_records.foreign_leases(record, callers):
-                return WorktreeData([f"割当のWIを別の会話がリース中: {', '.join(foreign)}"])
+                return WorktreeData([f"割当のWIは、別の会話が所有して処理中: {', '.join(foreign)}"])
             data.bypass_warnings.append(f"割当のWIが処理中（{', '.join(busy)}）だが--forceにより続行した")
         else:
             return WorktreeData([reason])
@@ -817,7 +817,7 @@ def eligibility(
             data.reasons.insert(0, str(error))
             return data
     current = _lane_records.allocation(dict(record))
-    remaining = set(current["lane_wis"]) - set(current["processed_wis"])
+    remaining = set(current["remaining_wis"])
     if handed_off:
         if state.worktree_path:
             data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)

@@ -1,0 +1,164 @@
+"""公開後にしか確かめられない完成条件を、期日付きの別のAWIへ分ける`atk wi check-after-release`。
+
+採用より前に分け、元のAWIに分けた先を残す。採用がどの経路（統合、マージ用の自動の取り込み、直接の操作）で行われても、
+処理結果に未確認の条件が残ると書けるようにするためである。  pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import pathlib
+
+from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import add, entries, filenames, frontmatter, lease, sections, sync, waits
+from agent_toolkit._atk.wi.constants import (
+    DETAILED_KEY,
+    RECHECK_PROCEDURE_HEADING,
+    WI_ACTIVE_STATES,
+    WI_COOLDOWN_RECHECK_KEY,
+    WI_OBSERVED_BY_KEY,
+    WI_OBSERVES_KEY,
+    WI_PRIORITY_KEY,
+    WI_STATE_INBOX,
+    WI_TYPE_AWI,
+)
+from agent_toolkit._atk.wi.mutations.targets import resolve_active_targets
+from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import markdown_headings
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING, current_heading
+from agent_toolkit._common.rejection import Check
+
+_INHERITED_KEYS = ("target_branch", "source", "kind", WI_PRIORITY_KEY)
+
+
+def _rejected(reason: str, next_action: str) -> WebInputError:
+    return WebInputError(Check.MISTAKE.explain(reason), next_action=next_action)
+
+
+def _due(raw: str) -> str:
+    try:
+        parsed = datetime.datetime.fromisoformat(raw)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is None:
+        raise _rejected(f"--atが時差付きのISO 8601ではない: {raw}", "--atを2027-01-06T09:00:00+09:00の形で指定する")
+    return parsed.isoformat()
+
+
+def _procedure(path: pathlib.Path) -> str:
+    (text,) = add.read_body_files([str(path)])
+    procedure = frontmatter.normalize_newlines(text).strip()
+    if not procedure:
+        raise _rejected(
+            "--body-fileが空である", "未確認の完成条件（元の文のまま）、見る場所、操作、合格と不合格の基準を書いて再実行する"
+        )
+    if markdown_headings.h2_sections(procedure):
+        raise _rejected(
+            "--body-fileに`## `の見出しがある", "確認のAWIの1つの節に入るので、見出しを`### `以下か箇条書きに直して再実行する"
+        )
+    return procedure
+
+
+def _body(name: str, original: str, procedure: str) -> str:
+    quoted = [
+        f"## {current_heading(heading)}\n\n" + "\n".join(lines).strip("\n")
+        for heading, lines in markdown_headings.h2_section_bodies(original)
+        if current_heading(heading).startswith(QUOTATION_HEADING) and any(line.strip() for line in lines)
+    ]
+    return "\n\n".join(
+        [
+            f"# 公開後の確認: {sections.title(original).lstrip('#').strip()}",
+            f"`{name}`の完成条件のうち、公開後にしか確かめられないものを、期日に実際の結果で確かめる。\n"
+            f"実装と、確かめ終えた条件は`{name}`の`## 処理結果`にある。",
+            "## 反映内容と反映先\n\n変更はない。\n"
+            "不合格なら、結果と直す内容をこの節に書き、このAWIで直す"
+            "（手順は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」）。",
+            f"## {RECHECK_PROCEDURE_HEADING}\n\n{procedure}",
+            f"## 完成条件\n\n- `{name}`の実装を含む版で、「{RECHECK_PROCEDURE_HEADING}」の条件の全部を満たす。",
+            *quoted,
+        ]
+    )
+
+
+def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, now: datetime.datetime) -> str:
+    """元のAWIと確認のAWIを1つのcommitで保存し、確認のAWIの名前を返す。  pyfltr: allow-comment"""
+    inbox = private_notes / WI_STATE_INBOX
+    filenames.validate_filenames_only([name], inbox)
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(private_notes, push_pending=True) as mutation:
+        (path,) = resolve_active_targets([name], inbox, inbox)
+        parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+        data, body = parsed if parsed is not None else ({}, "")
+        if data.get("type") != WI_TYPE_AWI:
+            raise _rejected(f"公開後の確認を分けられるのはAWIだけ: {path.name}", "AWIのファイル名を指定する")
+        if frontmatter.is_observation(data):
+            raise _rejected(
+                f"公開後の確認のAWIから、さらに確認を分けることはできない: {path.name}",
+                "まだ確かめられないなら`atk wi return-to-inbox <ファイル名> --cooldown-until <次の期日> "
+                "--cooldown-reason <理由>`で期日を延ばす",
+            )
+        existing = data.get(WI_OBSERVED_BY_KEY)
+        # 確認が終わった後に元のAWIへ戻った時は、新しい実装の確認を分け直せるようにする。  pyfltr: allow-comment
+        if isinstance(existing, str) and entries.is_active(private_notes, existing):
+            # 前回のcommitが失敗していると、確認のAWIがほかの場所へ届かないまま元のAWIだけが採用される。  pyfltr: allow-comment
+            save = (
+                "未commitの変更があるので、先に`atk wi commit`で保存する。" if git_sync.is_worktree_dirty(private_notes) else ""
+            )
+            raise _rejected(
+                f"公開後の確認は`{existing}`へ分けてある: {path.name}",
+                f"{save}条件を足すなら`atk wi edit {existing}`で本文を直す",
+            )
+        verify = lease.guard(private_notes, [path], claiming=False) if is_agent_environment() else None
+        timestamp = now.strftime("%Y%m%d-%H%M%S")
+        created_name = f"{timestamp}-{filenames.next_seq(private_notes, timestamp):03d}.md"
+        changed = _repoint(private_notes, path.name, created_name)
+        # 採用の前に確かめ始めないよう、元のAWIに依存させる。  pyfltr: allow-comment
+        created: dict[str, object] = {
+            "target_repo": data.get("target_repo"),
+            **{key: data[key] for key in _INHERITED_KEYS if key in data},
+            "type": WI_TYPE_AWI,
+            "state": WI_STATE_INBOX,
+            DETAILED_KEY: True,
+            WI_OBSERVES_KEY: path.name,
+            "depends_on": [path.name],
+        }
+        waits.set_known_deadline(created, due, "公開後の確認を始める期日")
+        target = entries.entry_path(private_notes, created_name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        content = frontmatter.serialize_frontmatter(created, "\n" + _body(path.name, body, procedure) + "\n")
+        frontmatter.write_entry_text(target, content)
+        frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter({**data, WI_OBSERVED_BY_KEY: created_name}, body))
+        relatives = [item.relative_to(private_notes).as_posix() for item in (path, target, *changed)]
+        message = "chore: split 1 check after release"
+        if verify is not None:
+            mutation.commit_guarded(message, relatives, verify)
+        else:
+            mutation.commit(message, relatives)
+    return created_name
+
+
+def _repoint(private_notes: pathlib.Path, original: str, observing: str) -> list[pathlib.Path]:
+    """`--recheck`で元のAWIの観測の結果を待つ後続を、確認のAWIにも依存させる。  pyfltr: allow-comment
+
+    依存の判定（`readiness`）は`observed_by`をたどるため、書かなくても待つ。
+    書くのは、`observed_by`を読まない旧い版のホストでも、元のAWIの採用だけで動き出さないようにするためである。
+    """
+    changed = []
+    for path, _, text, _, _ in entries.iter_entries(private_notes, WI_ACTIVE_STATES, None, WI_TYPE_AWI):
+        parsed = frontmatter.parse_frontmatter(text)
+        if parsed is None:
+            continue
+        data, body = parsed
+        depends_on = data.get("depends_on")
+        if WI_COOLDOWN_RECHECK_KEY in data and isinstance(depends_on, list) and original in depends_on:
+            data["depends_on"] = [*depends_on, observing]
+            frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter(data, body))
+            changed.append(path)
+    return changed
+
+
+def cmd_check_after_release(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
+    name = split(private_notes, args.filename, procedure=_procedure(args.body_file), due=_due(args.at), now=now)
+    outcome.report_success(f"公開後の確認を{name}へ分けた。{args.filename}は、残りの完成条件を満たせば採用できる")
+    print(entries.entry_path(private_notes, name))

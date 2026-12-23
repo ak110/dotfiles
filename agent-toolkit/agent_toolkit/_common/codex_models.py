@@ -1,7 +1,6 @@
 """Codex App Serverのモデル一覧から系列指定を完全なモデルIDへ解決する。"""
 
 import asyncio
-import contextlib
 import json
 import re
 import tempfile
@@ -174,7 +173,6 @@ async def with_app_server(
     command: tuple[str, ...] | None = None,
     cwd: str | None = None,
     environment: dict[str, str] | None = None,
-    on_spawn: Callable[[int], None] | None = None,
 ) -> Any:
     with tempfile.TemporaryFile(mode="w+b") as diagnostics:
         try:
@@ -221,9 +219,6 @@ async def with_app_server(
                 return result
 
         try:
-            if on_spawn is not None:
-                with contextlib.suppress(Exception):
-                    on_spawn(process.pid)
             await request(
                 "initialize",
                 {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {"experimentalApi": True}},
@@ -247,8 +242,8 @@ async def with_app_server(
                 process_tree.log_residual(result.descriptions(exclude_pid=process.pid), context="model/list")
 
 
-async def list_models_from_app_server(*, on_spawn: Callable[[int], None] | None = None) -> list[dict[str, Any]]:
-    return await with_app_server(fetch_catalog, on_spawn=on_spawn)
+async def list_models_from_app_server() -> list[dict[str, Any]]:
+    return await with_app_server(fetch_catalog)
 
 
 def list_models_at(
@@ -257,10 +252,10 @@ def list_models_at(
     return asyncio.run(with_app_server(fetch_catalog, command=command, cwd=cwd, environment=environment))
 
 
-def list_models(*, on_spawn: Callable[[int], None] | None = None) -> list[dict[str, Any]]:
+def list_models() -> list[dict[str, Any]]:
     """同期的な設定CLIから短命App Serverを使って一覧を取得する。"""
     try:
-        return asyncio.run(list_models_from_app_server(on_spawn=on_spawn))
+        return asyncio.run(list_models_from_app_server())
     except (OSError, ValueError) as error:
         raise _next_action.ActionableError(
             f"Codexの利用可能モデル一覧を取得できません: {error}",

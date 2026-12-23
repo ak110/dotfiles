@@ -3,7 +3,8 @@ lazy from agent_toolkit._atk import usage_control
 NOTICES = {
     "dotfiles-update": (
         "自ホストのdotfilesの更新",
-        "更新の失敗か稼働版の不一致の原因を調べて直し、自分で直せないものはWIにする",
+        "process-loop/references/upkeep.md「自ホストのdotfilesの更新（`dotfiles-update`）」に従い、"
+        "更新した回の出力を安いモデルに読ませ、見つかった異常の原因を調べる担当を決める",
     ),
     "alerts": ("CI失敗の確認", "登録されたCI失敗は空きレーンを待たずに直す担当へ渡し、取得の失敗は原因を解消する"),
     "publication": (

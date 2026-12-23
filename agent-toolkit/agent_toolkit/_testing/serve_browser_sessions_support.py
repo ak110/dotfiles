@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import contextlib
 import dataclasses
@@ -12,6 +11,7 @@ import pytest
 import pytest_asyncio
 
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
     _valid_diagram_markdown,
@@ -199,7 +199,7 @@ _DETAIL_DISTANCE_FROM_END_JS = (
 )
 
 
-async def _wait_record_notification(harness: _ScreenHarness, queue: asyncio.Queue[str], path: Path) -> None:
+async def _wait_record_notification(harness: _ScreenHarness, queue: NoticeQueue, path: Path) -> None:
     try:
         while True:
             event = json.loads(await queue.get())

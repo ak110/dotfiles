@@ -427,11 +427,11 @@ def _hook_launch(monkeypatch, tmp_path):
 
     def spawn(argv, **kwargs):
         launched.append((argv, kwargs["env"]))
-        return types.SimpleNamespace(pid=None, wait=lambda: 0)
+        return types.SimpleNamespace(pid=None)
 
     monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: _REPO)
     monkeypatch.setattr(session_activity, "host_process", object)
-    monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
+    monkeypatch.setattr(run_skill_batch_hook.windows_job, "start_independent_process", spawn)
     run_skill_batch_hook.hook_request(
         {"hook_event_name": "SessionStart", "session_id": "main", "cwd": str(tmp_path)}, host="claude"
     )

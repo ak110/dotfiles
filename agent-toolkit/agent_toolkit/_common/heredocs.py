@@ -3,8 +3,6 @@ from __future__ import annotations
 import dataclasses
 import functools
 
-from agent_toolkit._common.shell_quoting import QuotingScanner
-
 
 @dataclasses.dataclass(frozen=True)
 class HeredocDeclaration:
@@ -65,66 +63,29 @@ def _heredoc_delimiter(line: str, start: int) -> tuple[str, bool, int] | None:
     return "".join(pieces), quoted, index
 
 
-def _heredoc_declarations(line: str) -> list[HeredocDeclaration]:
-    declarations: list[HeredocDeclaration] = []
-    scanner = QuotingScanner(line)
-    arithmetic_depth = 0
-    word_boundary = True
-    while scanner.index < len(line):
-        was_escaped = scanner.escaped
-        if scanner.consume_quoted():
-            if was_escaped:
-                word_boundary = False
-            continue
-        index = scanner.index
-        char = line[index]
-        if arithmetic_depth:
-            if char == "(":
-                arithmetic_depth += 1
-            elif char == ")":
-                arithmetic_depth -= 1
-            scanner.index += 1
-            continue
-        if char in {"'", '"'}:
-            word_boundary = False
-            scanner.enter_quote(char)
-            continue
-        if line.startswith("$((", index):
-            arithmetic_depth = 2
-            word_boundary = False
-            scanner.index += 3
-            continue
-        if line.startswith("((", index):
-            arithmetic_depth = 2
-            word_boundary = False
-            scanner.index += 2
-            continue
-        if char == "#" and word_boundary:
-            break
-        if line.startswith("<<<", index):
-            word_boundary = True
-            scanner.index += 3
-            continue
-        if not line.startswith("<<", index):
-            word_boundary = char in " \t;&|()"
-            scanner.index += 1
-            continue
+_COMMAND_FRAMES = frozenset({"", "(", "`"})
 
-        cursor = index + 2
-        strip_tabs = cursor < len(line) and line[cursor] == "-"
-        if strip_tabs:
-            cursor += 1
-        while cursor < len(line) and line[cursor] in {" ", "\t"}:
-            cursor += 1
-        parsed = _heredoc_delimiter(line, cursor)
-        if parsed is None:
-            break
-        delimiter, quoted, cursor = parsed
-        if delimiter:
-            declarations.append(HeredocDeclaration(index, delimiter, strip_tabs, expands=not quoted))
-        word_boundary = False
-        scanner.index = cursor
-    return declarations
+
+def _read_bodies(command: str, start: int, declarations: list[HeredocDeclaration]) -> tuple[list[HeredocBody], int]:
+    bodies: list[HeredocBody] = []
+    cursor = start
+    for declaration in declarations:
+        body_start = cursor
+        body_end = terminator_end = len(command)
+        while cursor < len(command):
+            line_end = command.find("\n", cursor)
+            if line_end < 0:
+                line_end = len(command)
+            content_end = line_end - (line_end > cursor and command[line_end - 1] == "\r")
+            content = command[cursor:content_end]
+            candidate = content.lstrip("\t") if declaration.strip_tabs else content
+            line_head = cursor
+            cursor = line_end + (line_end < len(command))
+            if candidate == declaration.delimiter:
+                body_end, terminator_end = line_head, line_end
+                break
+        bodies.append(HeredocBody(declaration.operator_start, body_start, body_end, terminator_end, declaration.expands))
+    return bodies, cursor
 
 
 def heredoc_bodies(command: str) -> list[HeredocBody]:
@@ -133,34 +94,90 @@ def heredoc_bodies(command: str) -> list[HeredocBody]:
 
 @functools.lru_cache(maxsize=256)
 def _cached_heredoc_bodies(command: str) -> tuple[HeredocBody, ...]:
+    """引用と置換の入れ子を行をまたいで保ち、コマンドの位置にあるheredocだけを返す。  pyfltr: allow-comment"""
+    if "<<" not in command:
+        return ()
     bodies: list[HeredocBody] = []
-    line_start = 0
-    while line_start < len(command):
-        line_end = command.find("\n", line_start)
-        if line_end < 0:
-            line_end = len(command)
-        declarations = _heredoc_declarations(command[line_start:line_end])
-        cursor = line_end + (line_end < len(command))
-        for declaration in declarations:
-            body_start = cursor
-            body_end = terminator_end = len(command)
-            while cursor < len(command):
-                body_line_end = command.find("\n", cursor)
-                if body_line_end < 0:
-                    body_line_end = len(command)
-                content_end = body_line_end - (body_line_end > cursor and command[body_line_end - 1] == "\r")
-                content = command[cursor:content_end]
-                candidate = content.lstrip("\t") if declaration.strip_tabs else content
-                line_head = cursor
-                cursor = body_line_end + (body_line_end < len(command))
-                if candidate == declaration.delimiter:
-                    body_end, terminator_end = line_head, body_line_end
-                    break
-            bodies.append(
-                HeredocBody(line_start + declaration.operator_start, body_start, body_end, terminator_end, declaration.expands)
-            )
-        line_start = cursor
-    return tuple(bodies)
+    pending: list[HeredocDeclaration] = []
+    frames = [""]
+    word_boundary = True
+    index = 0
+    while index < len(command):
+        char = command[index]
+        frame = frames[-1]
+        at_boundary, word_boundary = word_boundary, False
+        if frame in {"'", "$'"}:
+            if char == "\\" and frame == "$'":
+                index += 1
+            elif char == "'":
+                frames.pop()
+            index += 1
+        elif char == "\\":
+            index += 2
+        elif frame == "`" and char == "`" or frame == '"' and char == '"' or frame == "{" and char == "}":
+            frames.pop()
+            index += 1
+        elif char == "`":
+            frames.append("`")
+            word_boundary = True
+            index += 1
+        elif command.startswith("$((", index) or frame in _COMMAND_FRAMES and command.startswith("((", index):
+            frames.extend(("+", "+"))
+            index += 3 if char == "$" else 2
+        elif command.startswith("$(", index):
+            frames.append("(")
+            word_boundary = True
+            index += 2
+        elif command.startswith("${", index):
+            frames.append("{")
+            index += 2
+        elif frame == '"':
+            index += 1
+        elif char == '"':
+            frames.append('"')
+            index += 1
+        elif char == "'" and not (frame == "{" and '"' in frames[:-1]):
+            frames.append("$'" if index and command[index - 1] == "$" else "'")
+            index += 1
+        elif frame == "+" and char in "()":
+            if char == "(":
+                frames.append("+")
+            else:
+                frames.pop()
+            index += 1
+        elif frame not in _COMMAND_FRAMES:
+            index += 1
+        elif char == "#" and at_boundary:
+            line_end = command.find("\n", index)
+            index = len(command) if line_end < 0 else line_end
+        elif char == "\n":
+            word_boundary = True
+            found, index = _read_bodies(command, index + 1, pending)
+            bodies.extend(found)
+            pending = []
+        elif command.startswith("<<<", index):
+            word_boundary = True
+            index += 3
+        elif command.startswith("<<", index):
+            strip_tabs = command.startswith("-", index + 2)
+            line_end = command.find("\n", index)
+            line = command[index : len(command) if line_end < 0 else line_end]
+            cursor = 2 + strip_tabs
+            while cursor < len(line) and line[cursor] in " \t":
+                cursor += 1
+            parsed = _heredoc_delimiter(line, cursor)
+            if parsed is not None and parsed[0]:
+                pending.append(HeredocDeclaration(index, parsed[0], strip_tabs, expands=not parsed[1]))
+            index += 2 if parsed is None else parsed[2]
+        else:
+            if char == "(":
+                frames.append("(")
+            elif char == ")" and frame == "(":
+                frames.pop()
+            word_boundary = char in " \t;&|()"
+            index += 1
+    bodies.extend(_read_bodies(command, len(command), pending)[0])
+    return tuple(sorted(bodies, key=lambda body: body.operator_start))
 
 
 def _blank_line(masked: list[str], start: int, end: int, *, separator: bool = False) -> None:

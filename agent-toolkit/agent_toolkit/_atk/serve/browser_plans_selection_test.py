@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import os
 import urllib.parse
 from collections.abc import AsyncGenerator
@@ -452,6 +453,36 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_change_during_a_list_read_is_shown_by_the_next_read(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await page.locator("#preview h1").wait_for(state="visible")
+    read = asyncio.Event()
+    release = asyncio.Event()
+
+    async def list_files(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        files = await response.json()
+        if read.is_set():
+            await route.fulfill(json=[*files, {**files[0], "path": "added-later.md"}])
+            return
+        read.set()
+        await release.wait()
+        await route.fulfill(json=files)
+
+    await page.route("**/api/plans/files", list_files)
+    resync = "window.dispatchEvent(new Event('focus'))"
+    await page.evaluate(resync)
+    await read.wait()
+    # pyfltr: allow-comment 2回目の取り直しが一覧の要求まで進んでから、1回目の応答を返す。
+    async with page.expect_response("**/api/plans/root-status"):
+        await page.evaluate(resync)
+    await page.wait_for_timeout(100)
+    release.set()
+    await playwright.async_api.expect(page.locator("#files .file").filter(has_text="added-later.md")).to_have_count(1)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harness: _ScreenHarness) -> None:
     """本文の取得中に届いた変更通知が、同じ本文を描き直して読む位置を戻さない。  pyfltr: allow-comment"""
     page = screen_harness.page
@@ -493,6 +524,7 @@ async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harn
 
 
 _READING_POSITION = "document.querySelector('#screen-plans main').scrollTop"
+_NEXT_FRAME = "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
 
 
 async def _hold(route: playwright.async_api.Route, started: asyncio.Event, release: asyncio.Event) -> None:
@@ -512,7 +544,10 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     started, release = asyncio.Event(), asyncio.Event()
     await page.route("**/api/plans/file?*", lambda route: _hold(route, started, release))
 
-    screen_harness.plan_path.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    # 書きかけの短い本文では送った位置が切り詰められるため、完成した本文へ一度に置き換える。 pyfltr: allow-comment
+    updated = screen_harness.root / "plan.md.new"
+    updated.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    updated.replace(screen_harness.plan_path)
     await serve_plans.schedule_broadcast(screen_harness.plans_state)
     await started.wait()
     await page.evaluate(f"{_READING_POSITION} = 2500")
@@ -521,6 +556,119 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("更新")
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     assert await page.evaluate(_READING_POSITION) == 2500
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("interruption", ["empty", "partial", "denied"])
+async def test_plan_unreadable_during_an_update_keeps_the_reading_position(
+    screen_harness: _ScreenHarness, interruption: str
+) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 1500")
+
+    if interruption == "denied":
+        await page.route("**/api/plans/file?*", lambda route: route.fulfill(status=403), times=1)
+        await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    else:
+        await screen_harness.notify_file_update("" if interruption == "empty" else "# 更新\n\n段落\n")
+    await page.wait_for_function(f"{_READING_POSITION} === 0")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+
+    await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 200)
+    await playwright.async_api.expect(page.locator("#preview p")).to_have_count(200)
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    assert await page.evaluate(_READING_POSITION) == 1500
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("returns_to_end", [False, True])
+async def test_position_moved_in_a_shortened_plan_is_not_overridden(
+    screen_harness: _ScreenHarness, returns_to_end: bool
+) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 2500")
+
+    await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 50)
+    await playwright.async_api.expect(page.locator("#preview p")).to_have_count(50)
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    shortened_end = await page.evaluate(_READING_POSITION)
+    assert 300 < shortened_end < 2500
+    positions = [300, shortened_end] if returns_to_end else [300]
+    for position in positions:
+        await page.evaluate(
+            """position => new Promise(resolve => {
+                const main = document.querySelector("#screen-plans main");
+                main.addEventListener("scroll", () => requestAnimationFrame(resolve), {once: true});
+                main.scrollTop = position;
+            })""",
+            position,
+        )
+
+    await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 200)
+    await playwright.async_api.expect(page.locator("#preview p")).to_have_count(200)
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    assert await page.evaluate(_READING_POSITION) == positions[-1]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("partial_paragraphs", [1, 50])
+@pytest.mark.parametrize("slow", ["partial", "complete"])
+async def test_slow_update_through_a_partial_plan_keeps_the_reading_position(
+    screen_harness: _ScreenHarness, partial_paragraphs: int, slow: str
+) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 2500")
+
+    for stage, paragraphs in (("partial", partial_paragraphs), ("complete", 200)):
+        started, release = asyncio.Event(), asyncio.Event()
+        if stage == slow:
+            await page.route("**/api/plans/file?*", functools.partial(_hold, started=started, release=release), times=1)
+        await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * paragraphs)
+        if stage == slow:
+            await started.wait()
+            await playwright.async_api.expect(page.locator("#plans-loading-indicator")).to_be_visible()
+            await page.evaluate(_NEXT_FRAME)
+            release.set()
+        await playwright.async_api.expect(page.locator("#preview p")).to_have_count(paragraphs)
+        await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+        await page.evaluate(_NEXT_FRAME)
+    assert await page.evaluate(_READING_POSITION) == 2500
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_plan_updated_behind_the_list_does_not_move_the_reader_later(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 2500")
+    await screen_harness.notify_file_update("")
+    await page.wait_for_function(f"{_READING_POSITION} === 0")
+
+    await page.set_viewport_size({"width": 390, "height": 800})
+    await page.locator("#plans-menu-btn").click()
+    await playwright.async_api.expect(page.locator("#preview")).to_be_hidden()
+    for heading in ("一覧の裏で更新", "開いた後に更新"):
+        await screen_harness.notify_file_update(f"# {heading}\n\n" + "段落\n\n" * 200)
+        await playwright.async_api.expect(page.locator("#preview h1")).to_have_text(heading)
+        await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+        # 広い幅では、選び直さなくても本文が一覧の横に出る。 pyfltr: allow-comment
+        await page.set_viewport_size({"width": 1280, "height": 800})
+        await page.evaluate(_NEXT_FRAME)
+        assert await page.evaluate(_READING_POSITION) == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")

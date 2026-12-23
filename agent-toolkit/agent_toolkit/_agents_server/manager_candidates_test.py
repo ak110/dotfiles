@@ -13,6 +13,7 @@ import pytest
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import responses, shared_layout, shared_roots, state, status_file
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -193,7 +194,7 @@ async def test_abandoned_candidate_is_released(
         assert response["session_id"] == "claude-session"
         assert response["excluded_candidates"][0]["session_id"] == "codex-session"
         assert set(manager.sessions) == {"claude-session"}
-        listed = (await manager.list_sessions(include_terminated=True))["sessions"]
+        listed = (await manager_conversation.listed(manager, include_terminated=True))["sessions"]
         assert [item["session_id"] for item in listed] == ["claude-session"]
         assert not abandoned_result.exists()
         assert codex.release_calls == ["codex-session"]
@@ -217,7 +218,7 @@ async def test_start_returns_failed_session_when_every_candidate_is_unavailable(
         assert codex.start_calls == [("first", "high", "delegate"), ("second", "high", "delegate")]
         assert response["status"] == "failed"
         assert response["model"] == "second"
-        assert (await manager.wait())["error"] == codex.error
+        assert (await manager_conversation.wait(manager))["error"] == codex.error
 
 
 @pytest.mark.parametrize("api_error_status", [401, 403])

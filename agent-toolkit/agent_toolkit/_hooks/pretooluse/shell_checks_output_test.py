@@ -133,6 +133,14 @@ def test_atk_output_loss_shows_the_repeat_count_for_another_command() -> None:
     assert "直接受領できない" in again and "処置したが" in again, "パイプなしの実行を処置として扱う"
 
 
+@pytest.mark.parametrize("command", ["atk agents wait --help | head -5", "atk agents wait -h 2>&1 | tail -3"])
+def test_wait_help_is_not_a_wait(command: str) -> None:
+    result = _run(
+        {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "wait-help"}, env_overrides={"CLAUDECODE": "1"}
+    )
+    assert "直接受領できない" not in _additional_context(result)
+
+
 class TestBashAtkOutputLoss:
     @pytest.mark.parametrize(
         "command",

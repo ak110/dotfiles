@@ -21,11 +21,9 @@ from agent_toolkit._agents_server import (
     codex_providers,
     codex_start,
     codex_turns,
-    service_io,
     shared_roots,
     state,
 )
-from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import codex_connection, config_resolution, config_settings
 from agent_toolkit._common import (
     codex_fast_mode,
@@ -596,9 +594,8 @@ async def test_newer_auth_is_applied_before_each_send(tmp_path, monkeypatch, met
             assert recorded is not None and recorded[1].tier == "default"
 
 
-@pytest.mark.parametrize("brokered", [False, True])
 @pytest.mark.asyncio
-async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path, monkeypatch, brokered):
+async def test_transport_checks_generation_after_waiting_for_write_lock(monkeypatch):
     now = datetime.datetime.now(datetime.UTC)
     end = now + datetime.timedelta(hours=1)
     monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ((frozenset({"business"}), end, ""),))
@@ -620,17 +617,12 @@ async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path
         provider="openai",
         auth={"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": {"chatgptAccountId": "same"}},
     )
-    outgoing: subject.JsonRpcProcess | service_io.CodexResource = client
-    if brokered:
-        monkeypatch.setattr(client, "close", AsyncMock(return_value=[]))
-        runtime = service_io.Runtime("test", {"generation": "test"}, ResourceBroker("test"))
-        outgoing = service_io.CodexResource.create(runtime, lambda *_args: client, AsyncMock(), AsyncMock(), AsyncMock())
     params: dict[str, Any] = {}
     delivered: list[str] = []
     async with client._write_lock:
         pending = asyncio.create_task(
             codex_instructions._send_with_service_tier(
-                outgoing,
+                client,
                 "turn/start",
                 params,
                 decision,
@@ -643,8 +635,6 @@ async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path
         await codex_fast_mode.observe_selection_auth(("openai",), {"account": None}, now + datetime.timedelta(microseconds=1))
     await pending
     assert wire == delivered == ["default"]
-    if brokered:
-        await outgoing.close()
 
 
 @pytest.mark.asyncio

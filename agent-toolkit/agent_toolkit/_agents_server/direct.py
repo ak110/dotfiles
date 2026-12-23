@@ -13,7 +13,6 @@ import functools
 import json
 import os
 import pathlib
-import types
 import uuid
 from collections.abc import Callable, Mapping
 from typing import Any, cast
@@ -25,12 +24,13 @@ from agent_toolkit._agents_server import (
     adoption,
     caller_identity,
     delegation_ownership,
+    delivery_uncertainty,
     direct_context,
     legacy_service,
     managed_interrupt,
+    manager_types,
     mcp_tools,
     runner_client,
-    service_forward_delivery,
     service_rpc,
     service_transport,
     session_listing,
@@ -57,15 +57,6 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 
-class _Handoff(ServiceHandoff):
-    """引き取りの記録だけを書く。所有はファイルに残るため、担当を持つプロセスを要しない。  pyfltr: allow-comment"""
-
-    def __init__(self, directory: pathlib.Path, requests: StartRequests) -> None:
-        self.directory = directory
-        self.start_requests = requests
-        self.managers = cast(Any, types.SimpleNamespace(conversations={}))
-
-
 async def _ask(tool: str, arguments: Mapping[str, Any], request: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(request)
@@ -74,7 +65,7 @@ async def _ask(tool: str, arguments: Mapping[str, Any], request: Callable[[], di
     except (OSError, EOFError, RuntimeError, TimeoutError) as error:
         raise ActionableError(
             f"{tool}の成否を確定できません: {type(error).__name__}: {error}",
-            next_action=service_forward_delivery.send_message_uncertain_action(
+            next_action=delivery_uncertainty.send_message_uncertain_action(
                 arguments.get("delivery_id"), arguments.get("session_id")
             )
             if tool == "send_message"
@@ -122,6 +113,9 @@ class Conversation:
         ):
             return None
         return await runner_client.adopt(self.manager, session_id)
+
+    async def start(self, mode: str, prompt: str, cwd: str, **options: Any) -> manager_types.Started:
+        return await runner_client.start(self.manager, mode, prompt, cwd, **options)
 
     async def forward(self, tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         """動いている古い管理サービスへ操作を渡し、その応答を返す。  pyfltr: allow-comment"""
@@ -182,7 +176,7 @@ class Conversation:
         return {}
 
     async def transfer(self, predecessor: str | None, session_id: str | None, *, inspect: bool = False) -> dict[str, Any]:
-        handoff = _Handoff(self.requests.directory.parent, self.requests)
+        handoff = ServiceHandoff(self.requests.directory.parent, self.requests)
         target = None if session_id is None else await run_file_operation(agents_db.seat, session_id) or session_id
         if agents_db.is_agent_id(target):
             response: dict[str, Any] = {"sessions": [], "skipped": []}
@@ -201,7 +195,7 @@ class Conversation:
         return response
 
     async def _take_over_agents(
-        self, handoff: _Handoff, previous: str, target: str | None, response: dict[str, Any], *, inspect: bool
+        self, handoff: ServiceHandoff, previous: str, target: str | None, response: dict[str, Any], *, inspect: bool
     ) -> None:
         """前任の会話が起動したrunnerの担当を引き取り、応答へ足す。  pyfltr: allow-comment"""
         place = await run_file_operation(runner_client._place, self.manager, runtime_environment.environment())
@@ -246,7 +240,8 @@ class Conversation:
         session_listing.add_activity_summary(response, session_listing.activity_summary(response["sessions"]))
         return response
 
-    async def show(self, session_id: str, delivery_id: str | None) -> dict[str, Any]:
+    async def show(self, session_id: str, delivery_id: str | None, *, verbose: bool = False) -> dict[str, Any]:
+        del verbose
         environment = runtime_environment.environment()
         details = await run_file_operation(
             lambda: session_views.details(session_views.viewer(environment), session_id, delivery_id=delivery_id)

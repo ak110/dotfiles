@@ -7,13 +7,20 @@ PIDの列挙・後からのhandle取得では、列挙から保持までに終�
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import os
 import subprocess
+import sys
 import time
 from collections.abc import Mapping, Sequence
 from ctypes import wintypes
 from os import PathLike
 from typing import IO, Any
+
+lazy import psutil
+
+lazy from agent_toolkit._common import process_identity
 
 CREATE_SUSPENDED = 0x00000004
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -75,28 +82,83 @@ def start_owned_process(
     return process
 
 
+# 本体を始め、そのPIDか負のerrnoを標準出力へ書いて終わる。本体の標準出力には、自分の標準入力を渡す。  # pyfltr: allow-comment
+_INTERMEDIARY = """
+import subprocess, sys
+watch, flags = float(sys.argv[1]), int(sys.argv[2])
+try:
+    process = subprocess.Popen(
+        sys.argv[3:], stdin=subprocess.DEVNULL, stdout=0, stderr=2, start_new_session=not flags, creationflags=flags
+    )
+except OSError as error:
+    sys.exit(print(-(error.errno or 5)))
+print(process.pid, flush=True)
+if watch:
+    try:
+        print(process.wait(timeout=watch))
+    except subprocess.TimeoutExpired:
+        pass
+"""
+
+
+class IndependentProcess:
+    """始めた側の子ではないプロセス。親でないため、終了コードは始めた直後の分しか分からない。  pyfltr: allow-comment"""
+
+    def __init__(self, pid: int, returncode: int | None = None) -> None:
+        self.pid = pid
+        self.returncode = returncode
+        """始めた直後の`watch`秒の間に終わった時の終了コード。  pyfltr: allow-comment"""
+        self._process: psutil.Process | None = None
+        with contextlib.suppress(psutil.NoSuchProcess):
+            self._process = psutil.Process(pid)
+
+    def poll(self) -> int | None:
+        """動いていればNone、終わっていれば終了コードを返す。終了コードが分からなければ-1とする。  pyfltr: allow-comment"""
+        if self._process is not None:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                # 孤児を回収しないinit（一部のコンテナー）の下では、終わった後もzombieが残る。  # pyfltr: allow-comment
+                if self._process.is_running() and not process_identity.terminated(self._process):
+                    return None
+        return -1 if self.returncode is None else self.returncode
+
+
 def start_independent_process(
     args: Sequence[str],
     *,
     windows: bool,
+    stdout: int | IO[bytes],
+    stderr: int | IO[bytes],
     cwd: str | PathLike[str] | None = None,
     env: Mapping[str, str] | None = None,
-    stdin: int | IO[bytes] | None = None,
-    stdout: int | IO[bytes] | None = None,
-    stderr: int | IO[bytes] | None = None,
     breakaway: bool = True,
-) -> subprocess.Popen[bytes]:
-    """所有元の終了から独立して起動し、離脱できなければ失敗を返す（`breakaway`が偽ならJobに残る）。  pyfltr: allow-comment"""
-    return subprocess.Popen(
-        args,
+    watch: float = 0,
+) -> IndependentProcess:
+    """始めた側と、その祖先が子孫ごと止められても動き続けるプロセスを始める。  pyfltr: allow-comment
+
+    OSのセッション・プロセスグループ・scope・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
+    そこで、すぐ終わる仲介に始めさせ、親子の関係もなくす。
+    `watch`を渡すと、その秒数まで本体の終了を待って終了コードを得る。待つ間は、親子の関係が残る。
+    Windowsで離脱できなければ失敗を返す（`breakaway`が偽ならJobに残る）。
+    """
+    flags = HIDDEN_DETACHED_CREATIONFLAGS | (CREATE_BREAKAWAY_FROM_JOB if breakaway else 0) if windows else 0
+    # 時間上限なし: 仲介は、本体を始めて`watch`秒を待つだけで終わる。  # pyfltr: allow-comment
+    with subprocess.Popen(
+        [sys.executable, "-I", "-S", "-c", _INTERMEDIARY, str(watch), str(flags), *args],
         cwd=cwd,
         env=env,
-        stdin=stdin,
-        stdout=stdout,
+        stdin=stdout,
+        stdout=subprocess.PIPE,
         stderr=stderr,
         start_new_session=not windows,
-        creationflags=HIDDEN_DETACHED_CREATIONFLAGS | (CREATE_BREAKAWAY_FROM_JOB if breakaway else 0) if windows else 0,
-    )
+        creationflags=flags,
+    ) as intermediary:
+        assert intermediary.stdout is not None
+        report = [int(value) for value in intermediary.stdout.read().split()]
+    if not report:
+        raise OSError(f"プロセスを始める仲介が、終了コード{intermediary.returncode}で終わった: {args[0]}")
+    if report[0] < 0:
+        raise OSError(-report[0], os.strerror(-report[0]), args[0])
+    return IndependentProcess(*report)
 
 
 class _BasicLimits(ctypes.Structure):

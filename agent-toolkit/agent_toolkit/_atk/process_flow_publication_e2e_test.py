@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import sys
 
 import pytest
 
@@ -24,12 +23,11 @@ from agent_toolkit._testing.process_flow_publication_support import _published a
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
 from agent_toolkit._testing.process_flow_publication_support import _track as _track
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
+from agent_toolkit._testing.process_flow_support import _finalization_stopped as _finalization_stopped
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
-from agent_toolkit._testing.process_flow_support import _manifest as _manifest
 from agent_toolkit._testing.process_flow_support import _state as _state
 
 # 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
@@ -46,7 +44,7 @@ def test_publication_lists_settled_wis_and_rejects_stale_refs(flow: _Flow, monke
     _start(flow, first)
     _implement(flow, lane, first)
     head = _fix(lane)
-    _finalize(flow, lane, head, [{"name": first, "commands": [_adopt(flow, first, head)]}, {"name": pending, "commands": []}])
+    _finalize(flow, lane, head, "--leave", pending)
     code, out, err = _check_publication(flow, base, head)
     assert code == 0, err
     result = json.loads(out)
@@ -55,7 +53,7 @@ def test_publication_lists_settled_wis_and_rejects_stale_refs(flow: _Flow, monke
     second = _publication_lane(flow, other)
     _start(flow, other)
     candidate = _implement(flow, second, other)
-    _finalize(flow, second, candidate, [{"name": other, "commands": [_adopt(flow, other, candidate)]}])
+    _finalize(flow, second, candidate)
     assert _published(flow, base, candidate) == {first: "adopted", other: "adopted"}
     # 所有登録を回収しても、照合はcommitとWIだけを読むため変わらない。  pyfltr: allow-comment
     flow.ok("lane", "delete", "--lane", second["lane"])
@@ -94,32 +92,28 @@ def test_publication_accepts_second_integration_before_sending(flow: _Flow, monk
     lane = _publication_lane(flow, first, second)
     _start(flow, first, second, other)
     head = _implement(flow, lane, first)
-    _finalize(flow, lane, head, [{"name": first, "commands": [_adopt(flow, first, head)]}, {"name": second, "commands": []}])
+    _finalize(flow, lane, head)
     other_lane = _publication_lane(flow, other)
     between = _implement(flow, other_lane, other)
-    _finalize(flow, other_lane, between, [{"name": other, "commands": [_adopt(flow, other, between)]}])
+    _finalize(flow, other_lane, between)
     head = _implement(flow, lane, second)
-    rows = [{"name": first, "commands": []}, {"name": second, "commands": [_adopt(flow, second, head)]}]
-    candidate = _finalize(flow, lane, head, rows)
+    candidate = _finalize(flow, lane, head)
     assert _published(flow, base, candidate) == dict.fromkeys((first, second, other), "adopted")
 
 
 @pytest.mark.cpu_limit(4.0, reason="WIの処置の前に最終化が止まった統合を照合し、同じ入力の再開の後に通ることを対照する。")
-def test_publication_rejects_integration_stopped_before_settlement(flow: _Flow) -> None:
+def test_publication_rejects_integration_stopped_before_settlement(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wi = _add_awi(flow, "途中停止")
     base = _track(flow)
     lane = _publication_lane(flow, wi)
     _start(flow, wi)
     head = _implement(flow, lane, wi)
-    gate = flow.tmp / "gate"
-    stop = [sys.executable, "-c", f"import pathlib, sys; sys.exit(not pathlib.Path({str(gate)!r}).exists())"]
-    manifest = _manifest(flow, [{"name": wi, "commands": [stop, _adopt(flow, wi, head)]}], processed_wis=[wi])
-    assert _integrate(flow, lane, head, manifest)[0] != 0
+    with _finalization_stopped(monkeypatch, wi):
+        assert _integrate(flow, lane, head)[0] != 0
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head
     code, out, err = _check_publication(flow, base, head)
     assert code == 1 and not out and f"- {wi}（状態 processing）: {head}" in err and "atk lane integrate" in err, err
-    gate.touch()
-    code, result, err = _integrate(flow, lane, head, manifest)
+    code, result, err = _integrate(flow, lane, head)
     assert code == 0 and result["phase"] == "finalized", err
     assert _published(flow, base, head) == {wi: "adopted"}
 
@@ -136,13 +130,11 @@ def test_idle_wi_commit_is_rejected_before_integration_and_publication(flow: _Fl
         flow.ok("wi", "commit")
     _implement(flow, lane, wi)
     head = _fix(lane, stray)
-    rows = [{"name": wi, "commands": [_adopt(flow, wi, head)]}]
-    manifest = _manifest(flow, rows, processed_wis=[wi])
     for extra in (("--check-only",), ()):
-        code, _, err = _integrate(flow, lane, head, manifest, *extra)
+        code, _, err = _integrate(flow, lane, head, *extra)
         assert code == 2 and f"- {stray}（状態 {state}）: {head}" in err and "start-processing" in err, err
         assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base and _state(flow, wi) == "processing"
-    code, _, err = _integrate(flow, lane, head, manifest, "--force", "--reason", "対照")
+    code, _, err = _integrate(flow, lane, head, "--force", "--reason", "対照")
     assert code == 0, err
     code, out, err = _check_publication(flow, base, head)
     assert code == 1 and not out and f"- {stray}（状態 {state}）: {head}" in err and f"- {wi}" not in err, err
@@ -157,13 +149,13 @@ def test_publication_accepts_dependent_of_observed_wi(flow: _Flow, monkeypatch: 
     _start(flow, prior)
     sent = _implement(flow, lane, prior)
     _observation_resume(flow, prior, sent)
-    _finalize(flow, lane, sent, [{"name": prior, "commands": []}])
+    _finalize(flow, lane, sent)
     base = _track(flow)
     later = _publication_lane(flow, wi)
     flow.ok("wi", "return-to-inbox", prior, "--target-repo", str(flow.repo))
     flow.ok("wi", "commit")
     head = _implement(flow, later, wi)
-    _finalize(flow, later, head, [{"name": wi, "commands": [_adopt(flow, wi, head)]}])
+    _finalize(flow, later, head)
     assert _published(flow, base, head) == {wi: "adopted"}
 
 
@@ -176,7 +168,7 @@ def test_forced_deletion_keeps_unsent_commits(flow: _Flow, ahead: bool) -> None:
     lane = _publication_lane(flow, wi)
     _start(flow, wi)
     head = _implement(flow, lane, wi)
-    _finalize(flow, lane, head, [{"name": wi, "commands": [_adopt(flow, wi, head)]}])
+    _finalize(flow, lane, head)
     tip = _fix(lane, wi) if ahead else head
     code, out, err = flow.atk("lane", "delete", "--lane", lane["lane"], "--force", "--reason", "対照")
     result = json.loads(out)

@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 from agent_toolkit._agents_server import service_prune, service_transport
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import dotfiles_mode, service_distribution, windows_security
+from agent_toolkit._testing.service_index_support import OldRegistry
 
 from pytools._internal import log_format, prune_agents_generations
 
@@ -15,7 +15,7 @@ _DEAD = "999999999:1"
 
 def _area_with_old_generation(directory: Path, root: Path) -> None:
     """生きている受付先でない旧世代と、それより新しい受付先を持つ管理領域を作る。  pyfltr: allow-comment"""
-    registry = GenerationRegistry(directory)
+    registry = OldRegistry(directory)
     registry.reserve("old", root, "1.0.0")
     registry.publish("old", endpoint="old", process=service_transport.process_identity(os.getpid()))
     registry.reserve("current", root, "1.0.1")
@@ -70,7 +70,7 @@ def test_run_reports_removed_isolated_areas_in_one_line(
     base.mkdir(parents=True)
     areas = [base.with_name(f"{base.name}-isolated-{name * 64}") for name in "ab"]
     for directory in areas:
-        registry = GenerationRegistry(directory)
+        registry = OldRegistry(directory)
         registry.reserve("old", tmp_path / "gone", "1.0.0")
         registry.publish("old", endpoint="old", process=_DEAD)
         os.utime(directory / "generations.json", (1.0, 1.0))

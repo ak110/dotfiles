@@ -2,6 +2,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import venv
 from collections.abc import Callable
 
@@ -111,20 +112,25 @@ def test_check_entry_does_not_pass_parent_uv_python(tmp_path: pathlib.Path, targ
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
-@pytest.mark.parametrize("present", (False, True))
-def test_sync_repairs_only_a_missing_pyfltr(tmp_path: pathlib.Path, present: bool) -> None:
-    if present:
-        command = _venv_executable(tmp_path / ".venv", "pyfltr")
+@pytest.mark.parametrize("installed", ({"pyfltr", "pytilpack"}, {"pyfltr"}, {"pytilpack"}, set()))
+def test_sync_repairs_packages_removed_with_their_old_distribution(tmp_path: pathlib.Path, installed: set[str]) -> None:
+    venv = tmp_path / ".venv"
+    if "pyfltr" in installed:
+        command = _venv_executable(venv, "pyfltr")
         command.parent.mkdir(parents=True)
         command.touch(mode=0o755)
+    if "pytilpack" in installed:
+        package = venv / ("Lib" if sys.platform == "win32" else "lib/python3.15") / "site-packages/pytilpack"
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
 
     result, calls = _make_stubbed_setup(tmp_path, "sync")
     assert result.returncode == 0, result.stderr
     syncs = [call for call in calls if call.startswith("uv sync ")]
-    assert len(syncs) == (1 if present else 2)
     assert "--reinstall-package" not in syncs[0]
-    if not present:
-        assert syncs[1].replace(" --reinstall-package pyfltr2", "") == syncs[0]
+    assert [call.replace(" --reinstall-package pyfltr2 --reinstall-package pytilpack2", "") for call in syncs[1:]] == (
+        [] if len(installed) == 2 else [syncs[0]]
+    )
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")

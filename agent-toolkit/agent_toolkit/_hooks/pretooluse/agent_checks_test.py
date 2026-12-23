@@ -11,14 +11,11 @@ import pytest
 
 from agent_toolkit._hooks import work_contract
 from agent_toolkit._testing.pretooluse_support import (
-    _EXECUTE_REVIEW_TASK_NAMES,
-    _additional_context,
     _agent_messages,
     _make_plan_file,
     _path_section_build_content,
     _plan_file_state_env,
     _run,
-    _stage_model_env,
     _write_session_state,
 )
 
@@ -35,16 +32,6 @@ def _run_after_skill_acquisition(
     payload: dict, env_overrides: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return _run(payload, env_overrides)
-
-
-def _denial_reason(result: subprocess.CompletedProcess[str]) -> str:
-    assert result.returncode == 0, result.stderr
-    assert not result.stderr
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["permissionDecision"] == "deny"
-    reason = output["permissionDecisionReason"]
-    assert isinstance(reason, str) and reason
-    return reason
 
 
 @pytest.mark.parametrize(
@@ -137,63 +124,6 @@ def test_task_stop_without_a_launch_record_is_allowed(tmp_path: pathlib.Path) ->
     assert specific.get("permissionDecision") != "deny"
 
 
-class TestExecuteReviewAlternateRouteAllowed:
-    @pytest.mark.parametrize("task_name", _EXECUTE_REVIEW_TASK_NAMES)
-    def test_codex_setting_allows_sidechain_agent(self, tmp_path: pathlib.Path, task_name: str) -> None:
-        """可用性起因の代替としてClaudeによる実行へ切り替えた実行レビュー起動を遮断しない。"""
-        result = _run(
-            {
-                "tool_name": "Agent",
-                "tool_input": {"subagent_type": "general-purpose", "prompt": f"{task_name}を読んでレビューする。"},
-                "session_id": "execute-review-codex",
-                "isSidechain": True,
-            },
-            env_overrides=_stage_model_env(tmp_path, "codex,claude"),
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert "blocked:" not in result.stderr
-        assert "review_engine" not in result.stderr
-
-    def test_claude_setting_allows_sidechain_agent(self, tmp_path: pathlib.Path) -> None:
-        result = _run(
-            {
-                "tool_name": "Agent",
-                "tool_input": {
-                    "subagent_type": "general-purpose",
-                    "prompt": "exec-review.subagent.mdを読んでレビューする。",
-                },
-                "session_id": "execute-review-claude",
-                "isSidechain": True,
-            },
-            env_overrides=_stage_model_env(tmp_path, "claude,codex"),
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_codex_setting_allows_main_session_agent(self, tmp_path: pathlib.Path) -> None:
-        session_id = "execute-review-main"
-        env = _stage_model_env(tmp_path, "codex")
-        env.update(_plan_file_state_env(tmp_path))
-        result = _run(
-            {
-                "tool_name": "Agent",
-                "tool_input": {
-                    "subagent_type": "general-purpose",
-                    "prompt": "exec-review.subagent.mdを読んでレビューする。",
-                },
-                "session_id": session_id,
-                "isSidechain": False,
-            },
-            env_overrides=env,
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-
 class TestPlanFileDoesNotRequireSelfPath:
     _state_env = staticmethod(_plan_file_state_env)
     _make_plan = staticmethod(_make_plan_file)
@@ -275,74 +205,36 @@ class TestPlanFileDoesNotRequireSelfPath:
         assert "trailing path section" not in result.stderr
 
 
-class TestAgentTaskLaunchIndependence:
-    @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-    def test_main_launch_after_delivery_is_allowed(self, tmp_path: pathlib.Path, tool_name: str) -> None:
-        sid = f"missing-{tool_name.lower()}"
-        plan = _make_plan_file(tmp_path / "home", f"{tool_name.lower()}-missing.md")
-        env = _plan_file_state_env(tmp_path)
-        result = _run(
-            {
-                "session_id": sid,
-                "tool_name": tool_name,
-                "tool_input": {
-                    "subagent_type": "general-purpose",
-                    "prompt": f"計画ファイル `{plan}` を実装する。",
-                },
-            },
-            env_overrides=env,
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-    @pytest.mark.cpu_limit(
-        1.5,
-        reason=(
-            "main/sidechainの初回拒否と同一入力再発行を公開Pre4回で確認する。対象外の資料配送は分離済み（Linux"
-            "限定再確認のCPU合計最大0.554秒）。"
-        ),
+def _launch(tmp_path: pathlib.Path, tool_input: dict[str, str], tool_name: str = "Agent", **env: str) -> str:
+    result = _run(
+        {"session_id": "generic-start", "tool_name": tool_name, "tool_input": tool_input, "runtime": env.pop("runtime", "")},
+        env_overrides={**_plan_file_state_env(tmp_path), **env},
     )
-    def test_main_launch_with_delegation_or_sidechain_passes(self, tmp_path: pathlib.Path, tool_name: str) -> None:
-        env = {"TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path)}
-        allowed = _run({"session_id": "ready", "tool_name": tool_name, "tool_input": {}}, env_overrides=env)
-        sidechain = _run(
-            {"session_id": "sidechain", "tool_name": tool_name, "tool_input": {}, "isSidechain": True},
-            env_overrides=env,
-        )
-        assert allowed.returncode == 0
-        specific = json.loads(allowed.stdout).get("hookSpecificOutput", {}) if allowed.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-        assert sidechain.returncode == 0
-        specific = json.loads(sidechain.stdout).get("hookSpecificOutput", {}) if sidechain.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-    def test_claude_code_guide_without_delegation_passes(self, tmp_path: pathlib.Path) -> None:
-        """公式資料照会専用エージェントも入力が条件を満たすか独立して判定した後に許可する。"""
-        result = _run_after_skill_acquisition(
-            {
-                "session_id": "guide-without-delegation",
-                "tool_name": "Agent",
-                "tool_input": {"subagent_type": "claude-code-guide", "prompt": "公式資料を確認する。"},
-            },
-            env_overrides=_plan_file_state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
+    assert result.returncode == 0 and not result.stderr
+    specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
+    return specific.get("permissionDecisionReason", "") if specific.get("permissionDecision") == "deny" else ""
 
 
 @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-@pytest.mark.parametrize("agent_type", [None, "", "general-purpose", "Explore", "Plan", "web-fetch", "claude-code-guide"])
-def test_agent_launch_is_allowed_without_generic_block(tmp_path: pathlib.Path, tool_name: str, agent_type: str | None) -> None:
-    tool_input: dict[str, str] = {"prompt": "担当の作業を進める。"}
-    if agent_type is not None:
-        tool_input["subagent_type"] = agent_type
-    result = _run(
-        {"session_id": "generic-start", "tool_name": tool_name, "tool_input": tool_input},
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    assert result.returncode == 0 and not result.stderr
-    assert "deny" not in result.stdout
-    assert "組み込みの汎用定義" not in _additional_context(result)
+@pytest.mark.parametrize("agent_type", [None, "", "general-purpose", "claude"])
+def test_every_generic_launch_is_denied_until_it_states_a_reason(
+    tmp_path: pathlib.Path, tool_name: str, agent_type: str | None
+) -> None:
+    tool_input = {"prompt": "担当の作業を進める。"} | ({} if agent_type is None else {"subagent_type": agent_type})
+    for _ in range(3):
+        reason = _launch(tmp_path, tool_input, tool_name)
+        assert "start_submit" in reason and "Agentを使う理由:" in reason
+    assert _launch(tmp_path, {**tool_input, "prompt": "Agentを使う理由:\n作業を進める。"}, tool_name)
+    stated = {**tool_input, "prompt": "作業を進める。\nAgentを使う理由: agents_serverに接続できない"}
+    assert not _launch(tmp_path, stated, tool_name)
+
+
+@pytest.mark.parametrize("agent_type", ["Explore", "Plan", "web-fetch", "fork", "claude-code-guide", "plugin:reviewer"])
+def test_specific_agent_launch_is_allowed(tmp_path: pathlib.Path, agent_type: str) -> None:
+    assert not _launch(tmp_path, {"prompt": "調べる。", "subagent_type": agent_type})
+
+
+def test_generic_launch_is_allowed_where_agents_server_is_not_the_route(tmp_path: pathlib.Path) -> None:
+    tool_input = {"prompt": "調べる。", "subagent_type": "general-purpose"}
+    assert not _launch(tmp_path, tool_input, runtime="agy")
+    assert not _launch(tmp_path, tool_input, AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND="explore")

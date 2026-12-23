@@ -3,7 +3,7 @@ name: Audit
 # Python・Rust依存の脆弱性監査と撤去表の期限の確認を定期実行する。いずれも結果が
 # コード変更と無関係に変動する（外部脆弱性データベース・実行日）。push/PR毎のCIには載せず、
 # スケジュール実行と手動実行に限定する。
-# 網羅検査の検出力の確認（変異ごとに探索を回すため重い）も同じ定期実行に載せる。
+# 網羅検査の検出力の確認（変異ごとに探索を回すため重い）と、候補のCIに収まらない網羅検査の全範囲も同じ定期実行に載せる。
 # Pythonの検出はSARIF形式でCode Scanningへ送り、同一脆弱性を集約・解消時にクローズする。
 # Rustの検出とツール異常はジョブの失敗とログに残す。
 on:
@@ -143,6 +143,65 @@ jobs:
       - name: 網羅検査の変異の検出
         # 検出できなかった変異は、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
         run: uv run --frozen python scripts/run_interleaving_mutants.py
+
+  interleaving-names:
+    # 定期実行はmasterのworkflowで動くため、検査の一覧とコードはdevelopから読む。手動実行では指定したブランチを読む。
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      names: ${{ steps.names.outputs.names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+
+      - name: 全範囲を動かす網羅検査の一覧
+        id: names
+        shell: bash
+        run: |
+          set -euo pipefail
+          names=$(python3 scripts/interleaving_checks.py audit-names)
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
+  interleaving-full:
+    # 候補のCIでは短い範囲だけを動かす網羅検査（scripts/interleaving_checks.pyの`audit`）の全範囲を、毎日1回動かす。
+    # 失敗は`atk wi check-alerts`がAWIにする。
+    needs: interleaving-names
+    name: interleaving-full (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.interleaving-names.outputs.names) }}
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      # 列挙の所要を延ばさないよう、開発モードの検査は通常の試験に任せて外す。
+      PYTHONDEVMODE: ""
+      # mise等がGitHub APIを呼び出す際のレート制限（403）回避
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          native: 'false'
+
+      - name: 網羅検査の全範囲
+        env:
+          NAME: ${{ matrix.name }}
+        run: uv run --frozen python scripts/interleaving_checks.py run --full "$NAME"
 
   rust-audit:
     # cargo-auditの導入はソースからのビルドでCリンカーを要し、pyfltrイメージには含まれない。

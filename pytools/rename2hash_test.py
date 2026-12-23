@@ -44,3 +44,13 @@ def test_exit_code_zero_without_failure(tmp_path: pathlib.Path, monkeypatch: pyt
 
     assert _run_main(monkeypatch, str(tmp_path)) == 0
     assert (tmp_path / _md5_name(b"a", ".txt")).exists()
+
+
+def test_keeps_file_edited_after_it_was_named_by_hash(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    edited = tmp_path / _md5_name(b"original", ".txt")
+    edited.write_bytes(b"edited")
+    (tmp_path / "copy.txt").write_bytes(b"original")
+    for _ in range(2):
+        _run_main(monkeypatch, str(tmp_path))
+    assert sorted(path.read_bytes() for path in tmp_path.iterdir()) == [b"edited", b"original"]
+    assert _run_main(monkeypatch, str(tmp_path)) == 0

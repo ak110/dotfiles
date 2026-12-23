@@ -95,7 +95,9 @@ class TestAgentsServerSessionState(_TestAgentsServerSessionStateSupport):
         assert sessions[known_session_id]["pending_observation"] is True
 
 
-def _bash_launch(tmp_path: pathlib.Path, sid: str, command: str) -> tuple[dict, pathlib.Path]:
+def _bash_launch(
+    tmp_path: pathlib.Path, sid: str, command: str, *, tool_id: str = "toolu_background"
+) -> tuple[dict, pathlib.Path]:
     output = tmp_path / "background.output"
     transcript_path = tmp_path / "transcript.jsonl"
     tool_input = {"command": command}
@@ -106,7 +108,7 @@ def _bash_launch(tmp_path: pathlib.Path, sid: str, command: str) -> tuple[dict, 
         "transcript_path": str(transcript_path),
         "hook_event_name": "PostToolUse",
         "tool_name": "Bash",
-        "tool_use_id": "toolu_background",
+        "tool_use_id": tool_id,
         "tool_input": tool_input,
         "tool_response": response,
     }
@@ -114,7 +116,7 @@ def _bash_launch(tmp_path: pathlib.Path, sid: str, command: str) -> tuple[dict, 
         {
             "type": "assistant",
             "sessionId": sid,
-            "message": {"content": [{"type": "tool_use", "name": "Bash", "id": "toolu_background", "input": tool_input}]},
+            "message": {"content": [{"type": "tool_use", "name": "Bash", "id": tool_id, "input": tool_input}]},
         },
         {
             "type": "user",
@@ -125,7 +127,7 @@ def _bash_launch(tmp_path: pathlib.Path, sid: str, command: str) -> tuple[dict, 
                 "content": [
                     {
                         "type": "tool_result",
-                        "tool_use_id": "toolu_background",
+                        "tool_use_id": tool_id,
                         "content": f"Command running in background. Output is being written to: {output}.",
                     }
                 ]
@@ -171,7 +173,7 @@ def _deliver_completion(
 
 
 def _completion(event: dict, output: pathlib.Path, code: int | None) -> None:
-    payload, _prompt = _deliver_completion(event, output, code)
+    payload, _prompt = _deliver_completion(event, output, code, tool_id=event["tool_use_id"])
     posttooluse.record_delivered_bash_completion(payload)
 
 
@@ -207,10 +209,11 @@ def test_bash_result_is_recorded_at_matched_completion(
         assert state[GUIDANCE_STATE]["main"] == [RESULT_GUIDANCE_NAMES[receipt]]
 
 
-def test_session_exit_resets_process_wi_when_background_job_finishes(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("tool_id", ["toolu_background", "repl_26ca82b1-0ac1-49a0-992e-513f9ae9fdc7"])
+def test_session_exit_resets_process_wi_when_background_job_finishes(tmp_path: pathlib.Path, tool_id: str) -> None:
     session = "background-session-exit"
     session_state.update_state(session, lambda state: {**state, "process_wi_skill_invoked": True})
-    event, output = _bash_launch(tmp_path, session, "atk agents-exit-session")
+    event, output = _bash_launch(tmp_path, session, "atk agents-exit-session", tool_id=tool_id)
     assert session_state.read_state(session)["process_wi_skill_invoked"]
     output.write_text('{"exit_session_invoked": true}\n', encoding="utf-8")
     _completion(event, output, 0)
