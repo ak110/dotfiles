@@ -242,7 +242,9 @@ def mark_ci_fix(worktree: pathlib.Path) -> pathlib.Path | None:
             value = json.loads(record.read_text(encoding="utf-8"))
         except OSError, UnicodeError, ValueError:
             continue
-        if isinstance(value, dict) and value.get("worktree") and pathlib.Path(value["worktree"]).resolve() == resolved:
+        if not isinstance(value, dict) or recovered(value):
+            continue
+        if value.get("worktree") and pathlib.Path(value["worktree"]).resolve() == resolved:
             atomic_file.atomic_write(ci_fix_marker(record), "")
             return record
     return None

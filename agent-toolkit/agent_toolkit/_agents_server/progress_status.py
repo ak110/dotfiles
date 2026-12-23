@@ -463,7 +463,11 @@ def _registered_overrun_lanes(
         worktree = pathlib.Path(raw_worktree) if isinstance(raw_worktree, str) else None
         inactive = lane_records.recovered(record) or record.get("ready") is False
         if worktree is not None:
-            worktrees[worktree] = _OverrunRegistration(common_dir, branch, frozenset() if inactive else None)
+            if inactive:
+                # 中断した割当の作業ツリーは、別の割当が使っていることがある。  # pyfltr: allow-comment
+                worktrees.setdefault(worktree, _OverrunRegistration(common_dir, branch, frozenset()))
+            else:
+                worktrees[worktree] = _OverrunRegistration(common_dir, branch, None)
         if not candidates or inactive:
             continue
         eligible = {repo.key for repo in candidates if repo.branch is None or repo.branch == branch}
