@@ -203,7 +203,31 @@ def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
     return name == "rg" and any(token == "--pre" or token.startswith("--pre=") for token in tokens[1:])
 
 
-def _has_unsafe_process_kill_match(segment: str) -> bool:
+_PRINT_COMMANDS = frozenset({"echo", "printf"})
+_SED_LINES_RE = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
+_DATA_COMMANDS = _PRINT_COMMANDS | {"egrep", "fgrep", "grep", "rg"}
+
+
+def _may_run_output(segment: str) -> bool:
+    try:
+        tokens = _command_position_tokens(split_words(segment))
+    except ValueError:
+        return True
+    if not tokens:
+        return False
+    name = pathlib.PurePosixPath(tokens[0]).name
+    if name == "git" or name == "sed" and len(tokens) == 3 and tokens[1] == "-n" and _SED_LINES_RE.fullmatch(tokens[2]):
+        return False
+    return name in {".", "source"} or _runs_arguments(name, tokens)
+
+
+def _keeps_arguments_as_data(segment: str, name: str, segments: Sequence[str]) -> bool:
+    if name not in _DATA_COMMANDS or name in _PRINT_COMMANDS and ">" in segment:
+        return False
+    return not any(other is not segment and _may_run_output(other) for other in segments)
+
+
+def _has_unsafe_process_kill_match(segment: str, segments: Sequence[str]) -> bool:
     try:
         raw_tokens = split_words(segment)
     except ValueError:
@@ -221,7 +245,9 @@ def _has_unsafe_process_kill_match(segment: str) -> bool:
         return _git_process_kill_match(segment, raw_tokens)
     if any(pathlib.PurePosixPath(token).name in _SCRIPT_RUNNERS for token in tokens):
         arguments = [_script_without_documents(token) for token in arguments]
-    if any(_process_kill_command_shaped(token) for token in arguments):
+    if any(_process_kill_command_shaped(token) for token in arguments) and not _keeps_arguments_as_data(
+        segment, name, segments
+    ):
         return True
     if not any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in arguments):
         return False
@@ -251,7 +277,7 @@ def _has_process_kill_command(command: str) -> bool:
             pathlib.PurePosixPath(invocation.segment.tokens[0]).name in {"pkill", "killall"}
             for invocation in extract_bash_invocations(command)
         )
-        or any(_has_unsafe_process_kill_match(segment) for segment in matching_segments)
+        or any(_has_unsafe_process_kill_match(segment, segments) for segment in matching_segments)
         or any(_expands_command_name(segment) for segment in segments)
     )
 
