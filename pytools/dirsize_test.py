@@ -452,3 +452,15 @@ def test_text_mode_does_not_count_links(
         dirsize.main()
     assert raised.value.code == 0
     assert capsys.readouterr().out.endswith("\n       2MiB\t.\n")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="UTF-8でない名前のファイルを作れない")
+def test_report_history_keeps_names_that_are_not_utf8(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / os.fsdecode(b"target-\xff")
+    target.mkdir()
+    named = target / os.fsdecode(b"\x93\xfa.txt")
+    named.write_bytes(b"1")
+    run_report(monkeypatch, target, tmp_path / "out")
+    named.write_bytes(b"123")
+    second = run_report(monkeypatch, target, tmp_path / "out")
+    assert next(node for node in second["nodes"] if node["path"] == str(named))["delta"] == 2
