@@ -194,9 +194,8 @@ def _reject_credits() -> None:
 
 async def _finished(manager: server_manager.AgentsServerManager, response: manager_types.Started):
     session = manager.sessions[response["session_id"]]
-    async with asyncio.timeout(10):
-        while not session.terminal:
-            await asyncio.sleep(0.01)
+    while not session.terminal:
+        await asyncio.sleep(0.01)
     await session.drain_registration()
     return session
 

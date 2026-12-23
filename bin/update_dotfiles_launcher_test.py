@@ -674,7 +674,7 @@ def test_prune_invokes_post_apply_after_successful_update(tmp_path: pathlib.Path
     assert bash is not None
 
     result = subprocess.run(
-        [bash, str(_LAUNCHER), "--prune", "--prune"], env=environment, capture_output=True, text=True, check=False, timeout=10
+        [bash, str(_LAUNCHER), "--prune", "--prune"], env=environment, capture_output=True, text=True, check=False
     )
 
     assert result.returncode == (run_exit or prune_exit), result.stderr

@@ -9,6 +9,7 @@ import functools
 import io
 import pathlib
 import re
+import string
 import tokenize
 from collections.abc import Iterator
 
@@ -19,8 +20,8 @@ from scripts.verification_scan_rules import scan_files
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent
 _FILE_NAME_PATTERN = re.compile(r"[A-Za-z0-9_.*/\\-]*?([A-Za-z0-9_*-]+\.py)(?![A-Za-z0-9_])")
-# 解釈後の文字列に`.py`を生じうるエスケープと行継続。これも`.py`も無いファイルは解析を省く。  # pyfltr: allow-comment
-_ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7\r\n]")
+# 解釈後の文字列に`.py`を生じうるエスケープ。  # pyfltr: allow-comment
+_ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7]")
 _SHARDS = 4
 
 
@@ -48,9 +49,31 @@ def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             yield from _statements(clause.body)
 
 
+_EXTENSION_PATTERN = re.compile(r"\.py(?![A-Za-z0-9_])")
+_NAME_CHARACTERS = frozenset(string.ascii_letters + string.digits + "_-*")
+
+
+def _may_reference_missing_file(source: str, tracked: frozenset[str]) -> bool:
+    """本文全体に、追跡中でないファイル名か、解釈後に別の名前へ変わりうるエスケープがあるかを返す。
+
+    コメントとdocstringは本文の一部なので、本文の全ての名前が追跡中なら構文解析をせずに合格とできる。
+    docstringは行継続をつないだ本文でも確かめる。
+    pyfltr: allow-comment
+    """
+    if _ESCAPE_PATTERN.search(source) is not None:
+        return True
+    texts = [source, source.replace("\\\n", "")] if "\\\n" in source else [source]
+    for text in texts:
+        for extension in _EXTENSION_PATTERN.finditer(text):
+            start = extension.start()
+            while start and text[start - 1] in _NAME_CHARACTERS:
+                start -= 1
+            if text[start : extension.end()] not in tracked or text[start - 1 : start] == "\\":
+                return True
+    return False
+
+
 def _docstring_and_comment_lines(source: str) -> list[tuple[int, str]]:
-    if ".py" not in source and _ESCAPE_PATTERN.search(source) is None:
-        return []
     lines: list[tuple[int, str]] = []
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT:
@@ -71,7 +94,10 @@ def _missing_references(shard: int | None = None) -> list[str]:
     paths = _plugin_python_files(repository)
     problems: list[str] = []
     for path in paths if shard is None else _shard(paths, shard):
-        for line_number, text in _docstring_and_comment_lines(path.read_text(encoding="utf-8")):
+        source = path.read_text(encoding="utf-8")
+        if not _may_reference_missing_file(source, tracked):
+            continue
+        for line_number, text in _docstring_and_comment_lines(source):
             for match in _FILE_NAME_PATTERN.finditer(text):
                 name = match.group(1)
                 placeholder = match.start(1) > 0 and text[match.start(1) - 1] == ">"

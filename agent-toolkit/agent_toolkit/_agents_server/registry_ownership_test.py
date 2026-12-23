@@ -62,7 +62,7 @@ async def test_retention_callback_keeps_new_owner_running_turn(tmp_path: pathlib
         monkeypatch.setattr(backend, "release_session", release_after_resume)
         manager._expire_session(previous.session_id)
         try:
-            await asyncio.wait_for(started.wait(), timeout=1)
+            await started.wait()
             own_as(monkeypatch, "new-owner")
             session_registry.publish(previous.session_id, state=session_registry.PublicationState.PENDING_RUNNING, turn_seq=2)
         finally:

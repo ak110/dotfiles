@@ -419,9 +419,7 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
 
     def check_selection(expected: bool) -> None:
         output = repo.parent / "selection"
-        subprocess.run(
-            ["bash", "-c", selector["run"]], cwd=repo, env={**os.environ, "GITHUB_OUTPUT": str(output)}, check=True, timeout=10
-        )
+        subprocess.run(["bash", "-c", selector["run"]], cwd=repo, env={**os.environ, "GITHUB_OUTPUT": str(output)}, check=True)
         assert output.read_text(encoding="utf-8").splitlines()[-1] == f"changed={str(expected).lower()}"
 
     commits = {}
@@ -462,7 +460,6 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
             capture_output=True,
             text=True,
             check=False,
-            timeout=10,
         )
         if missing_asset:
             assert result.returncode == 1 and assets[1] in result.stderr

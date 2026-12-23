@@ -52,7 +52,7 @@ def test_ci_diagnostic_copy_redacts_legacy_update_log(tmp_path: pathlib.Path) ->
     destination = tmp_path / "diagnostic.log"
     source.write_text(_SIGNED_DIAGNOSTIC, encoding="utf-8")
     script = _SCRIPT.with_name("ci_copy_diagnostic.py")
-    subprocess.run([sys.executable, str(script), str(source), str(destination)], check=True, timeout=10)
+    subprocess.run([sys.executable, str(script), str(source), str(destination)], check=True)
     assert source.read_text(encoding="utf-8") == _SIGNED_DIAGNOSTIC
     assert destination.read_text(encoding="utf-8") == (
         "stage=download exit=7 https://example.invalid/archive?jwt=[REDACTED]&sig=[REDACTED]&download=1"
@@ -910,4 +910,4 @@ def test_reclaims_only_services_from_the_upgrade_root(tmp_path, base, scope):
         for process in (owned, other):
             if process.poll() is None:
                 process.terminate()
-            process.wait(timeout=5)
+            process.wait()

@@ -355,6 +355,129 @@ class TestFollowCancelled:
         )
 
 
+class TestRepeatedCancellation:
+    """取り消された実行の後続が、さらに新しいpushで取り消される並びを、実際の間隔の時計で確かめる。  pyfltr: allow-comment"""
+
+    _A, _B, _C = "a" * 40, "b" * 40, "c" * 40
+
+    def _wait(self, runs_at, shas_at, *, forge: str = "github") -> tuple[int, float]:
+        clock = 0.0
+
+        def sleep(seconds: float) -> None:
+            nonlocal clock
+            clock += seconds
+
+        code = wait_ci.wait_for_ci(
+            self._A,
+            3000.0,
+            20.0,
+            60.0,
+            True,
+            10.0,
+            repository="owner/repository",
+            ref="refs/heads/main",
+            baseline_ids=frozenset(),
+            forge=forge,
+            sleep_fn=sleep,
+            now_fn=lambda: clock,
+            run_list_fn=lambda sha: runs_at(clock, sha),
+            job_list_fn=lambda _run: [],
+            follow_target_fn=lambda _base: wait_ci.FollowTarget("descendant", shas_at(clock)),
+        )
+        return code, clock
+
+    @pytest.mark.parametrize("pushed_at", [80, 300], ids=["within-grace", "after-grace"])
+    @pytest.mark.parametrize(("conclusion", "expected"), [("success", 0), ("failure", 1)])
+    @pytest.mark.parametrize("registered_after", [0, 30])
+    def test_latest_run_decides(self, pushed_at: int, conclusion: str, expected: int, registered_after: int) -> None:
+        def runs_at(now: float, sha: str) -> list[dict[str, Any]]:
+            if sha == self._A:
+                return [_run(conclusion="cancelled", db_id=1, head_sha=sha)]
+            if sha == self._B:
+                done = now >= pushed_at
+                state = {"conclusion": "cancelled"} if done else {"status": "in_progress", "conclusion": None}
+                return [_run(db_id=2, head_sha=sha, **state)]
+            if now < pushed_at + registered_after:
+                return []
+            done = now >= pushed_at + 200
+            return [
+                _run(
+                    db_id=3,
+                    head_sha=sha,
+                    status="completed" if done else "in_progress",
+                    conclusion=conclusion if done else None,
+                )
+            ]
+
+        code, ended = self._wait(runs_at, lambda now: (self._B, self._C) if now >= pushed_at else (self._B,))
+
+        assert code == expected
+        assert ended >= pushed_at + 200
+
+    def test_cancelled_run_without_a_successor_is_a_failure(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """人が止めた実行は、後続が現れないことを登録の猶予の分だけ確かめて失敗にする。  pyfltr: allow-comment"""
+
+        def runs_at(now: float, sha: str) -> list[dict[str, Any]]:
+            if sha == self._A:
+                return [_run(conclusion="cancelled", db_id=1, head_sha=sha)]
+            state = {"conclusion": "cancelled"} if now >= 300 else {"status": "in_progress", "conclusion": None}
+            return [_run(db_id=2, head_sha=sha, **state)]
+
+        code, ended = self._wait(runs_at, lambda _now: (self._B,))
+
+        assert code == wait_ci.EXIT_CI_FAILED
+        assert 360 <= ended <= 400
+        assert _next_action(capsys.readouterr().err)
+
+    def test_other_workflow_does_not_replace_a_cancelled_run(self) -> None:
+        """最新のcommitで動いた別のworkflowの成功は、取り消されたworkflowの成功にならない。  pyfltr: allow-comment"""
+
+        def runs_at(_now: float, sha: str) -> list[dict[str, Any]]:
+            if sha == self._C:
+                return [_run(name="Docs", db_id=3, head_sha=sha)]
+            return [_run(name="CI", conclusion="cancelled", db_id=1 if sha == self._A else 2, head_sha=sha)]
+
+        code, _ = self._wait(runs_at, lambda _now: (self._B, self._C))
+
+        assert code == wait_ci.EXIT_CI_FAILED
+
+    def test_earlier_failure_is_kept(self) -> None:
+        """途中のcommitで確定した失敗は、最新のcommitの成功で消さない。  pyfltr: allow-comment"""
+        conclusions = {self._A: "cancelled", self._B: "failure", self._C: "success"}
+
+        def runs_at(_now: float, sha: str) -> list[dict[str, Any]]:
+            return [_run(conclusion=conclusions[sha], db_id=list(conclusions).index(sha) + 1, head_sha=sha)]
+
+        code, _ = self._wait(runs_at, lambda _now: (self._B, self._C))
+
+        assert code == wait_ci.EXIT_CI_FAILED
+
+    @pytest.mark.parametrize(
+        ("child_conclusion", "latest_source", "expected"),
+        [("cancelled", "push", 0), ("failure", "push", 1), ("cancelled", "web", 1)],
+    )
+    def test_gitlab_pipeline_replaces_its_cancelled_children(
+        self, child_conclusion: str, latest_source: str, expected: int
+    ) -> None:
+        def pipeline(number: int, sha: str, conclusion: str, source: str, children: list[int] | None = None):
+            run = _run(name=f"pipeline #{number}", db_id=number, head_sha=sha, conclusion=conclusion, event=source)
+            del run["workflowName"]
+            return run if children is None else {**run, "downstreamPipelineIds": children}
+
+        runs = {
+            self._A: [pipeline(1, self._A, "cancelled", "push", [])],
+            self._B: [
+                pipeline(2, self._B, "cancelled", "push", [3]),
+                pipeline(3, self._B, child_conclusion, "parent_pipeline"),
+            ],
+            self._C: [pipeline(4, self._C, "success", latest_source, [])],
+        }
+
+        code, _ = self._wait(lambda _now, sha: runs[sha], lambda _now: (self._B, self._C), forge="gitlab")
+
+        assert code == expected
+
+
 def _fake_forge(responses: dict[str, Any], calls: list[str]):
     def fake(command: list[str], *_args: object, **_kwargs: object) -> Any:
         endpoint = next(part for part in command if "/" in part)

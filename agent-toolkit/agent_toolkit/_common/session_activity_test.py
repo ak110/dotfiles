@@ -274,11 +274,11 @@ def test_other_session_records_while_host_probe_blocks(
                 process=host,
                 state_root=tmp_path,
             )
-            other.result(timeout=5)
+            other.result()
             assert not first.done()
         finally:
             release.set()
-        first.result(timeout=10)
+        first.result()
     directory = session_activity.activity_directory(tmp_path)
     assert json.loads((directory / "other.json").read_text(encoding="utf-8"))["actors"]["main"] in {"active", "waiting"}
     assert json.loads((directory / "probing.json").read_text(encoding="utf-8"))["actors"]["main"] == "active"

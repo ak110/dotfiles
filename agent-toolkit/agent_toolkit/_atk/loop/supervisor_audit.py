@@ -162,6 +162,7 @@ class Audits(FailureStreaks):
                     # 待機記録が畳まれて終了の行を読めなかったときも、実際の状態を理由に残す。  # pyfltr: allow-comment
                     status = self.ops.info(st.audit_session).status
                     print(
+                        "WARNING process-loop: "
                         f"監査役{st.audit_session}の終了を{AUDIT_TIMEOUT_SECONDS}秒受け取れないため破棄する"
                         f"（照会した状態: {status or '不明'}）",
                         flush=True,
@@ -214,6 +215,7 @@ class Audits(FailureStreaks):
             launch = self.ops.start(key, self._audit_arguments(payg)) if st.drain is None else self.ops.launch_status(key)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
+                "WARNING process-loop: "
                 f"監査役の起動（{key}）を受け付けさせられない: {redact_secrets(str(error))}。次の点検で同じ起動を照会し直す",
                 flush=True,
             )
@@ -231,7 +233,11 @@ class Audits(FailureStreaks):
                 st.audit_abandoned[key] = now
                 st.audit_abandoned_places[key] = st.audit_places
             self._record_audit_failure(now, f"{launch.state}: {launch.detail}" if launch.detail else launch.state)
-            print(f"監査役を起動できない（{launch.state}）: {redact_secrets(launch.detail)}。次の間隔で起動し直す", flush=True)
+            print(
+                "WARNING process-loop: "
+                f"監査役を起動できない（{launch.state}）: {redact_secrets(launch.detail)}。次の間隔で起動し直す",
+                flush=True,
+            )
         st.audit_attempt += 1
         st.audit_launching = False
         self._save()
@@ -269,6 +275,7 @@ class Audits(FailureStreaks):
                 )
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(
+                    "WARNING process-loop: "
                     f"見限った監査役の起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
                     flush=True,
                 )
@@ -346,7 +353,7 @@ class Audits(FailureStreaks):
                 detail = f"{detail}: 結果を返さずに終了"
             self._record_audit_failure(now, detail)
             print(
-                f"監査役{st.audit_session}が結果を返さずに終わった（状態 {status}）。"
+                f"WARNING process-loop: 監査役{st.audit_session}が結果を返さずに終わった（状態 {status}）。"
                 f"セッションを破棄して次の間隔で起動し直す。原因はatk agents logs {st.audit_session}で確かめる",
                 flush=True,
             )

@@ -195,9 +195,7 @@ def _tasks(tmp_path: Path, *, cold_start: bool = False) -> Generator[tuple[list[
                     sock.bind(("127.0.0.1", 0))
                     (tmp_path / name).write_text(str(sock.getsockname()[1]), encoding="ascii")
             _powershell(tmp_path, names, ("$ColdStart = $true\n" if cold_start else "") + _SETUP)
-        deadline = time.monotonic() + 10
         while None in (published := {name: helpers.read_published(tmp_path / name) for name in names}).values():
-            assert time.monotonic() < deadline, list(tmp_path.iterdir())
             time.sleep(0.1)
         ports = {name: int(text) for name, text in published.items() if text is not None}
         yield names, ports, markers

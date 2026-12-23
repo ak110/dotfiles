@@ -227,3 +227,36 @@ def test_lock_distributions_follow_project_extras_without_dev_dependencies(tmp_p
     )
     assert check_entry_imports._lock_distributions(lock, "project") == ["core", "engine", "web"]
     assert check_entry_imports._lock_distributions(lock, None) == ["core", "engine", "linter", "project", "web"]
+
+
+@pytest.mark.parametrize(
+    ("source", "probes", "expected"),
+    [
+        ("import broken\n", {"broken": "import broken\nbroken.Client()"}, "broken: 全importの遅延の下で失敗する"),
+        ("import broken\n", {}, "`_DEFERRED_PROBES`へ加える"),
+        ("lazy import httpx\n", {}, "httpxは全importの遅延の下で壊れる"),
+        ("import json\n", {}, None),
+    ],
+)
+def test_external_package_that_breaks_under_deferral_is_rejected(
+    _isolate_repo_root: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    probes: dict[str, str],
+    expected: str | None,
+) -> None:
+    root = _isolate_repo_root
+    library = root / "library"
+    library.mkdir()
+    (library / "implementation.py").write_text("class Client: pass\n", encoding="utf-8")
+    (library / "broken.py").write_text(
+        "from implementation import Client\nsetattr(globals()['Client'], '__module__', 'broken')\n", encoding="utf-8"
+    )
+    probes = {name: f"sys.path.insert(0, {str(library)!r})\n{code}" for name, code in probes.items()}
+    monkeypatch.setattr(check_entry_imports, "_DEFERRED_PROBES", probes)
+    (root / "agent-toolkit/agent_toolkit/__init__.py").write_text("", encoding="utf-8")
+    (root / "agent-toolkit/agent_toolkit/user.py").write_text(source, encoding="utf-8")
+
+    problems = check_entry_imports._check_deferred_use()
+
+    assert (len(problems) == 1 and expected in problems[0]) if expected else not problems

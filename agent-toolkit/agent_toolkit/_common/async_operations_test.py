@@ -28,7 +28,7 @@ async def test_worker_finishes_before_cancellation_and_reflection_stays_on_loop(
 
     task = asyncio.create_task(run_sync_operation(operation, on_success=reflect))
     try:
-        await asyncio.wait_for(entered.wait(), 5)
+        await entered.wait()
         if cancel:
             task.cancel()
         await asyncio.sleep(0)

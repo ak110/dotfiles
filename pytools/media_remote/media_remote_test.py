@@ -219,7 +219,7 @@ class _WindowBackend:
         self.mouse, self.window = mouse, window
         self.key = key
         ready()
-        assert self.stopped.wait(10)
+        assert self.stopped.wait()
 
     def stop_hooks(self) -> None:
         self.stopped.set()

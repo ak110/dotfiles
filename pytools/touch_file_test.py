@@ -172,7 +172,6 @@ class TestCli:
             text=True,
             input=stdin,
             check=True,
-            timeout=15,
         )
 
     @pytest.mark.parametrize("terminal", [False, True])

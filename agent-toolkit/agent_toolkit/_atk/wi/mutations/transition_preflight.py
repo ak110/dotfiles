@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import sys
 import typing
 
@@ -11,7 +12,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import uwi_scan
+from agent_toolkit._atk.wi import uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
     TRANSITION_EXPLICIT_STATES,
@@ -40,7 +41,9 @@ _IMPLICIT_TERMINAL_STATE_PRIORITY = (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STA
 _ANSWER_DISPOSITIONS_NEXT = (
     "AWI名だけでなく反映箇所と判断を1行で記す。例: --answer-dispositions のJSONで各UWI名に "
     '{"artifact":"20261201-090000-001.md の完成条件に、通知は手動時だけと明記"} '
-    'または {"reason":"保存対象外の理由"} を対応させて再実行する'
+    'または {"reason":"保存対象外の理由"} を対応させて再実行する。'
+    "`atk wi show`が最後のユーザーの投稿のIDを示すUWIでは、同じ{}の中に"
+    '"post":"<そのID>"も書く'
 )
 
 
@@ -66,6 +69,7 @@ def answer_disposition_notes(
         raise WebInputError(
             Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"), next_action=_ANSWER_DISPOSITIONS_NEXT
         )
+    values = _read_dispositions(required, values, action=action)
     invalid = []
     notes = {}
     for name, path in required.items():
@@ -95,6 +99,37 @@ def answer_disposition_notes(
             next_action=_ANSWER_DISPOSITIONS_NEXT,
         )
     return notes
+
+
+def _read_dispositions(
+    required: dict[str, pathlib.Path], values: dict[str, typing.Any], *, action: str
+) -> dict[str, typing.Any]:
+    """読んだ最後の投稿のIDを照合し、IDを除いた判定を返す。
+
+    回答を読んでから閉じるまでにユーザーが書き直すと、古い回答のまま閉じるため、保存のロックの中で確かめる。
+    pyfltr: allow-comment
+    """
+    checked, corrected, unread = dict(values), dict(values), []
+    for name, path in required.items():
+        value = values.get(name)
+        fields = dict(value) if isinstance(value, dict) else {}
+        read_id = fields.pop("post", None)
+        if isinstance(value, dict):
+            checked[name] = fields
+        text = path.read_text(encoding="utf-8")
+        if posts := uwi_thread.unread_user_posts(text, read_id if isinstance(read_id, str) else None):
+            unread.append(uwi_thread.unread_message(name, posts))
+            corrected[name] = {**(fields or {"artifact": "<反映箇所と判断の1行>"}), "post": posts[-1].id}
+    if unread:
+        command = ["atk", "wi", action, *required, "--answer-dispositions", json.dumps(corrected, ensure_ascii=False)]
+        raise WebInputError(
+            Check.MISTAKE.explain("最後のユーザーの投稿を読んだと確かめられない。\n" + "\n\n".join(unread)),
+            next_action=(
+                "上の投稿を読み、反映と判定が合っているかを確かめる。合っていれば、付けていたほかの引数も添えて再実行する: "
+                + shlex.join(command)
+            ),
+        )
+    return checked
 
 
 def _implicit_terminal_source_states(action: str) -> tuple[str, ...]:
@@ -169,10 +204,10 @@ def validate_transition_options(
                 else "stateの指定を外して再実行する"
             ),
         )
-    if expected_content is not None and (action != "remove" or len(filenames) != 1):
+    if expected_content is not None and (action not in {"adopt", "reject", "remove"} or len(filenames) != 1):
         raise WebInputError(
-            Check.MISTAKE.explain("expected_contentはremoveで1件を指定する場合に限り使用できます"),
-            next_action="expected_contentの指定を外すか、removeで対象を1件だけ指定して再実行する",
+            Check.MISTAKE.explain("expected_contentはadopt・reject・removeで1件を指定する場合に限り使用できます"),
+            next_action="expected_contentの指定を外すか、adopt・reject・removeで対象を1件だけ指定して再実行する",
         )
 
 
@@ -284,7 +319,7 @@ def validate_transition_targets(
     force: bool,
 ) -> str | None:
     current_content: str | None = None
-    if action == "remove" and expected_content is not None:
+    if expected_content is not None:
         try:
             current_content = paths[0].read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:

@@ -213,6 +213,8 @@ def _artifact_prefix(repo: str, job: str) -> str | None:
             return f"pytest-toolkit-junit-{shard[1]}-of-{shard[2]}"
         if browser_shard := re.fullmatch(r"browser-e2e \((\d+)/(\d+)\)", job):
             return f"browser-e2e-junit-{browser_shard[1]}-of-{browser_shard[2]}"
+        if windows_shard := re.fullmatch(r"test-windows \(tests, (\d+)/(\d+)\)", job):
+            return f"pytest-windows-junit-{windows_shard[1]}-of-{windows_shard[2]}-1"
         if job in {"test-windows", "test-windows (tests)"}:
             return "pytest-windows-junit-1"
         if re.fullmatch(r"pytest \(\d+\.\d+\)", job):

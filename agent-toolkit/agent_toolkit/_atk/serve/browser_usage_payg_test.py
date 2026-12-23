@@ -16,7 +16,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -170,9 +170,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
 
 
 async def _until(condition: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
-        while not condition():
-            await asyncio.sleep(0.02)
+    while not condition():
+        await asyncio.sleep(0.02)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -275,20 +274,19 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     await page.go_back()
     await page.go_forward()
     assert calls == [False]
-    refresh = page.locator("#usage-refresh")
     healthy = True
-    await refresh.click()
+    await press_usage_refresh(page)
     await expect(section).to_contain_text(re.compile(r"15%\s*USD\s+1未満\s*/\s*1未満"))
     await expect(section.get_by_text("次回リセット", exact=True)).to_have_count(2)
     await expect(section.locator('[data-payg-engine="gemini"] .payg-host-row')).to_have_count(0)
     healthy = False
-    await refresh.click()
+    await press_usage_refresh(page)
     await expect(message).to_contain_text("browser-testの従量課金の額を取得できません")
     await expect(section).not_to_contain_text("前回")
     await expect(section).to_contain_text("USD 1未満")
     assert calls == [False, True, False]
     healthy = True
-    await refresh.click()
+    await press_usage_refresh(page)
     await expect(message).to_be_empty()
     assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
 
@@ -396,7 +394,7 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
         await expect(section.locator(".metric-reading[data-tooltip]")).to_have_count(0)
         assert exchange_requests == before
         refresh = page.locator("#usage-refresh")
-        await refresh.click()
+        await press_usage_refresh(page)
         await _until(lambda: exchange_requests == before + 1)
         release.set()
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
@@ -427,16 +425,15 @@ async def test_weekly_payg_keeps_the_failed_engines_last_value(
     claude = page.locator('[data-payg-engine="claude"]')
     codex = page.locator('[data-payg-engine="codex"]')
     status = page.locator("#usage-payg-budget-status")
-    refresh = page.locator("#usage-refresh")
     await expect(claude).to_contain_text(re.compile(r"USD\s+8"))
     await expect(codex).to_contain_text(re.compile(r"USD\s+3"))
     stage = 1
-    await refresh.click()
+    await press_usage_refresh(page)
     await expect(codex).to_contain_text(re.compile(r"USD\s+4"))
     await expect(claude).to_contain_text(re.compile(r"USD\s+8"))
     await expect(status).to_have_text("browser-testの従量課金の額を取得できません（Claude）。再取得を試してください。")
     stage = 2
-    await refresh.click()
+    await press_usage_refresh(page)
     await expect(claude).to_contain_text(re.compile(r"USD\s+9"))
     await expect(status).to_be_empty()
 

@@ -66,6 +66,8 @@ class DetailCost:
 
     解析できない行や読み残した範囲による不完全は再利用できるが、未解決の子孫による不完全は記録の外の変化で変わるため再利用できない。
     """
+    prices: str = ""
+    """補った公開の単価の識別子。補う単価がなければ空にする。  pyfltr: allow-comment"""
 
 
 def estimate_detail_family(

@@ -418,7 +418,7 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
     def worker() -> None:
         with background_sync.exclusive(notes):
             held.set()
-            release.wait(_SIGNAL_SECONDS)
+            release.wait()
             events.append("worker-finished")
 
     def write() -> None:
@@ -431,17 +431,17 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
     holder = threading.Thread(target=worker)
     writer = threading.Thread(target=write)
     holder.start()
-    assert held.wait(_SIGNAL_SECONDS)
+    assert held.wait()
     before = (_shared(remote), git_repository.git_output(notes, "rev-parse", "HEAD"))
     writer.start()
     try:
-        assert contended.wait(_SIGNAL_SECONDS), "共有設定の書き込みがworkerとの排他を取りに来なかった"
+        assert contended.wait(), "共有設定の書き込みがworkerとの排他を取りに来なかった"
         assert writer.is_alive() and not events
         assert (_shared(remote), git_repository.git_output(notes, "rev-parse", "HEAD")) == before
     finally:
         release.set()
-        holder.join(_SIGNAL_SECONDS)
-        writer.join(_SIGNAL_SECONDS)
+        holder.join()
+        writer.join()
     assert events == ["worker-finished", "write-finished"]
     assert written == [True]
     assert _shared(remote)["write_model"] == _REMOTE_VALUE

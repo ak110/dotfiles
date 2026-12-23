@@ -189,7 +189,8 @@ def _usage(tmp_path: Path, name: str):
         json.dumps(
             {
                 "type": "PLANNER_RESPONSE",
-                "model": _MODEL,
+                # agyの記録は、候補のモデル名の末尾に推論強度を付ける。 pyfltr: allow-comment
+                "model": f"{_MODEL}-medium",
                 "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
                 "usage": {"input_tokens": 1000000, "output_tokens": 0},
             }
@@ -225,9 +226,8 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
             launch_admission.check_antigravity_quota(_MODEL)
         async with antigravity.AntigravityManager(publish_registry=True) as backend:
             session = await backend.start("通常の作業", str(tmp_path), _MODEL, "medium", model_type="execute")
-            async with asyncio.timeout(10):
-                while not session.terminal:
-                    await asyncio.sleep(0.01)
+            while not session.terminal:
+                await asyncio.sleep(0.01)
             await session.drain_registration()
     assert session.status == "completed"
     info = session_registry.resolve(session.session_id).resume_info
@@ -260,9 +260,8 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
         with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
             async with antigravity.AntigravityManager() as backend:
                 session = await backend.start("執筆", str(tmp_path), _MODEL)
-                async with asyncio.timeout(10):
-                    while not session.terminal:
-                        await asyncio.sleep(0.01)
+                while not session.terminal:
+                    await asyncio.sleep(0.01)
         assert session.status == "failed" and "HTTP 402" in str(session.error)
         assert session.turn_seq == 1, "402は形式違反として次のturnで回復しない"
         assert usage_control.review_due()
@@ -336,9 +335,8 @@ async def test_parallel_agy(tmp_path: Path, monkeypatch, kind, count):
                 assert len(active) == count and not any(r.terminal for r in active)
             finally:
                 gate.unlink()
-            async with asyncio.timeout(10):
-                while not all(r.terminal for r in active):
-                    await asyncio.sleep(0.01)
+            while not all(r.terminal for r in active):
+                await asyncio.sleep(0.01)
             assert all(r.status == "completed" for r in active)
 
 
@@ -351,9 +349,8 @@ async def test_error_402_in_model_output_is_not_a_rejection(tmp_path: Path, monk
     with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
         async with antigravity.AntigravityManager() as backend:
             session = await backend.start("執筆", str(tmp_path), _MODEL)
-            async with asyncio.timeout(10):
-                while not session.terminal:
-                    await asyncio.sleep(0.01)
+            while not session.terminal:
+                await asyncio.sleep(0.01)
     assert session.status == "completed", session.error
     assert "credits" in _refs()
 

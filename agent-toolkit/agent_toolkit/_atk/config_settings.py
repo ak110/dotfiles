@@ -688,11 +688,15 @@ def parse_private_terms(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(terms))
 
 
+def load_private_terms() -> tuple[str, ...]:
+    path = shared_settings_path()
+    shared = load_shared_settings(path) if path is not None else {}
+    return parse_private_terms(raw_mutable_setting("private_terms", shared=shared))
+
+
 def saved_private_terms() -> tuple[str, ...]:
     try:
-        path = shared_settings_path()
-        shared = load_shared_settings(path) if path is not None else {}
-        return parse_private_terms(raw_mutable_setting("private_terms", shared=shared))
+        return load_private_terms()
     except OSError, ValueError:
         return ()
 

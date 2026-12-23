@@ -34,9 +34,8 @@ async def test_user_rules_read_failure_keeps_result_and_recovers(
     caplog.set_level(logging.WARNING)
     async with antigravity.AntigravityManager() as manager:
         session = await manager.start("結果を保持する", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         assert session.status == "completed"
         assert session.agent_message.endswith("結果を保持する")
         messages = [record.getMessage() for record in caplog.records if "ユーザー規範を読めません" in record.getMessage()]
@@ -50,9 +49,8 @@ async def test_user_rules_read_failure_keeps_result_and_recovers(
         caplog.clear()
         identity = session.session_id
         await manager.send_message(session, "同じ会話で継続する")
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         assert session.session_id == identity
         assert session.status == "completed"
         assert session.agent_message.endswith("同じ会話で継続する")

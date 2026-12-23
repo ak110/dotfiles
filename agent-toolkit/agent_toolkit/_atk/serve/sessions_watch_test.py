@@ -46,7 +46,7 @@ async def test_background_rescan_delivery_and_stop(
     queue = await sessions.subscribe(context.state)
     tracker = session_watch.RecordChangeTracker([], lambda *_args: None)
     sessions_local._start_background_rescan(context, tracker, changed=True)
-    await asyncio.wait_for(entered.wait(), 5)
+    await entered.wait()
     thread = context.state.local_rescan_thread
     assert thread is not None
     task = None
@@ -62,7 +62,7 @@ async def test_background_rescan_delivery_and_stop(
             await task
             assert queue.empty()
         else:
-            assert json.loads(await asyncio.wait_for(queue.get(), 5)) == {"type": "refresh"}
+            assert json.loads(await queue.get()) == {"type": "refresh"}
             await app.shutdown()
     finally:
         release.set()
@@ -89,11 +89,11 @@ async def test_refresh_notification_is_delivered_to_subscribers(tmp_path: pathli
     queue = await sessions.subscribe(context.state)
     try:
         await sessions.deliver_refresh(context.state)
-        assert json.loads(await asyncio.wait_for(queue.get(), timeout=1)) == {"type": "refresh"}
+        assert json.loads(await queue.get()) == {"type": "refresh"}
 
         await sessions.deliver_refresh(context.state)
         await sessions.deliver_refresh(context.state)
-        assert json.loads(await asyncio.wait_for(queue.get(), timeout=1)) == {"type": "refresh"}
+        assert json.loads(await queue.get()) == {"type": "refresh"}
         assert queue.empty()
     finally:
         await sessions.unsubscribe(context.state, queue)

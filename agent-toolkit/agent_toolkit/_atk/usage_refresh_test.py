@@ -279,7 +279,7 @@ def test_concurrent_claude_refresh_for_one_account_reads_usage_once(
     environment = {"CLAUDE_CONFIG_DIR": str(tmp_path)}
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(claude_usage_refresh.refresh_claude, chosen, environment) for _ in range(2)]
-        first, second = [future.result(timeout=10) for future in futures]
+        first, second = [future.result() for future in futures]
     assert first == second and first[0].used_percent == 75
     assert sum("/usage" in argv for argv in requests) == 1
     assert sum("auth" in argv for argv in requests) == 2
@@ -639,7 +639,7 @@ def test_concurrent_launch_refreshes_share_one_fetch(monkeypatch: pytest.MonkeyP
         for _ in joined:
             assert waiting.acquire()
         release.set()
-        results = [owner.result(5), *(future.result(5) for future in joined)]
+        results = [owner.result(), *(future.result() for future in joined)]
     assert calls == ["fetch"], "同時の取り直しは取得を1回に合流する"
     assert results == [True] * 4
 

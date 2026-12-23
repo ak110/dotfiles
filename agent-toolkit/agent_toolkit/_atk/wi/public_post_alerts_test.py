@@ -44,7 +44,7 @@ def test_patrol_all_pages_and_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(posts.github_submission, "_github_api", api)
     monkeypatch.setattr(posts, "_review_pages", review_pages)
-    monkeypatch.setattr(posts.config_settings, "saved_private_terms", lambda: terms)
+    monkeypatch.setattr(posts.config_settings, "load_private_terms", lambda: terms)
     monkeypatch.setattr(
         posts.config_settings, "repository_settings", lambda **_kwargs: {posts.model_price_alerts.DOTFILES_REPO: {}}
     )
@@ -117,7 +117,7 @@ def test_resume_notifications(failure: str, tmp_path: Path, monkeypatch: pytest.
     monkeypatch.setattr(posts, "atomic_write", save)
     monkeypatch.setattr(posts.entries, "iter_entries", lambda *_args: ((None, None, msg, None, None) for msg in saved))
     monkeypatch.setattr(posts.github_submission, "_github_api", api)
-    monkeypatch.setattr(posts.config_settings, "saved_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(posts.config_settings, "load_private_terms", lambda: ("qz",))
     monkeypatch.setattr(
         posts.config_settings, "repository_settings", lambda **_kw: {posts.model_price_alerts.DOTFILES_REPO: {}}
     )
@@ -176,7 +176,7 @@ def test_failure_names_the_fetch_and_hides_private_terms(
         return [[]] if paginate else {"private": False}
 
     monkeypatch.setattr(posts.github_submission, "_github_api", api)
-    monkeypatch.setattr(posts.config_settings, "saved_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(posts.config_settings, "load_private_terms", lambda: ("qz",))
     monkeypatch.setattr(
         posts.config_settings, "repository_settings", lambda **_kw: {posts.model_price_alerts.DOTFILES_REPO: {}}
     )
@@ -188,3 +188,18 @@ def test_failure_names_the_fetch_and_hides_private_terms(
     assert len(failure) < 2000
     assert any("/.github/releases" in endpoint for endpoint in visited)
     assert "取得先: repos/ak110/gv/pulls/comments?per_page=100" in failure
+
+
+@pytest.mark.parametrize(
+    ("content", "succeeds"), [('{"private_terms": "[]"}', True), ("{", False)], ids=["empty", "unreadable"]
+)
+def test_unreadable_terms_are_not_reported_as_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], content: str, succeeds: bool
+) -> None:
+    shared = tmp_path / "shared.json"
+    shared.write_text(content, encoding="utf-8")
+    monkeypatch.setattr(posts.config_settings, "shared_settings_path", lambda **_kwargs: shared)
+    assert posts.check(tmp_path, datetime.datetime.now(datetime.UTC)) is succeeds
+    output = capsys.readouterr()
+    assert output.out.startswith("成功: ") is succeeds
+    assert ("読めない" in output.err) is not succeeds

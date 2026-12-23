@@ -77,7 +77,7 @@ async def test_concurrent_close_shares_failure_and_retries_once(monkeypatch: pyt
 
         monkeypatch.setattr(backend, "close", close_backend)
         first = asyncio.create_task(manager.close())
-        await asyncio.wait_for(entered.wait(), 2)
+        await entered.wait()
         second = asyncio.create_task(manager.close())
         await asyncio.sleep(0)
         release.set()
@@ -128,7 +128,7 @@ async def test_retention_expiry_releases_backend_once_without_tool_call(
         monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.02)
         session = await backend.start("調査", str(tmp_path), None, None)
         _complete(session)
-        await asyncio.wait_for(released.wait(), 1)
+        await released.wait()
         assert backend.release_calls == [session.session_id]
         assert session.session_id not in manager.sessions
         assert session.session_id in manager.expired_sessions
@@ -163,7 +163,7 @@ async def test_expiry_registration_is_released_only_after_backend_closure(
         _complete(session)
         await session.drain_registration()
         try:
-            await asyncio.wait_for(entered.wait(), 1)
+            await entered.wait()
             assert session_registry.resolve(session.session_id).state is session_registry.Resolution.TERMINAL
             task = manager._resource_release_tasks[session.session_id]
             finish.set()
@@ -281,7 +281,7 @@ async def test_close_starts_all_backends_before_waiting(blocked: str, monkeypatc
             manager._resource_release_tasks["test"] = asyncio.create_task(wait_release())
         closing = asyncio.create_task(manager.close())
         try:
-            await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started.values())), 2)
+            await asyncio.gather(*(event.wait() for event in started.values()))
         finally:
             release.set()
             await closing

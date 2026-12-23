@@ -5,10 +5,11 @@ import json
 import uuid
 
 import pytest
+from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import allocation_review
+from agent_toolkit._agents_server import allocation_review, caller_credentials
 from agent_toolkit._atk import usage_control
-from agent_toolkit._common import runtime_environment, usage_allocation
+from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 from agent_toolkit._testing.limit_policies import submit
 
@@ -67,7 +68,7 @@ def test_an_ended_review_does_not_finish_its_successor(tmp_path):
 
 @pytest.mark.asyncio
 async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
-    from mcp.types import CallToolResult, TextContent
+    from mcp.types import TextContent
 
     caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": str(uuid.uuid4()), "HOME": str(tmp_path)}, tmp_path)
     requests = []
@@ -83,6 +84,29 @@ async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
         result = await allocation_review._run(dispatch)  # noqa: SLF001
     assert [request.name for request in requests] == ["start"]
     assert result.reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_path, monkeypatch):
+    """契機になった起動の親の担当、オーケストレーターの印、接続の認証を引き継がない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: True)
+    inherited = {
+        agents_db.AGENT_ENV: "a2-parent",
+        agents_db.RUN_ENV: "run",
+        delegated_session.RERUN_CALLER: "orchestrator",
+        "ANTHROPIC_API_KEY": "dummy-connection-key",
+    }
+    caller = runtime_environment.CallerContext({"HOME": str(tmp_path), **inherited}, tmp_path)
+    seen = []
+
+    async def dispatch(_context, _request):
+        seen.append(inherited.keys() & runtime_environment.environment().keys())
+        return CallToolResult(content=[], is_error=True)
+
+    with runtime_environment.bind(caller):
+        await allocation_review._run(dispatch)  # noqa: SLF001
+    assert seen == [set()]
 
 
 _W = 2_000_000_000.0

@@ -10,6 +10,12 @@
 </head>
 <body data-screen="__INITIAL_SCREEN__">
   __ICON_SPRITE__
+  <div id="load-error" class="update-status ui-notice" data-tone="error" role="alert" hidden>画面の一部を読み込めませんでした。通信を確かめて、<a href="">画面を読み直してください</a>。</div>
+  <script>
+    addEventListener("error", event => {
+      if (event.target instanceof HTMLScriptElement) document.getElementById("load-error").hidden = false;
+    }, true);
+  </script>
   <div id="update-status" class="update-status ui-notice" data-tone="warning" hidden>
     <div class="ui-split"><div><span role="status"></span> <span data-update-advice aria-live="polite"></span></div><button type="button">再取得</button></div>
   </div>
@@ -32,7 +38,7 @@
   </header>
 
   <div class="wi-screen-scroll">
-  <main class="app-layout ui-page ui-stack" data-density="list" id="wi-workspace" tabindex="-1" aria-labelledby="entry-heading">
+  <main class="app-layout ui-page ui-stack" data-density="list" id="wi-workspace" tabindex="-1" aria-labelledby="entry-heading" inert data-starting>
     <aside class="filters" aria-label="フィルター条件" data-view-only>
       <div class="wi-query-bar ui-stack">
         <div class="wi-query-row ui-command-bar">
@@ -192,7 +198,7 @@
         <button id="detail-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div id="detail-dialog-body" class="dialog-body ui-dialog-body" tabindex="0">
-        <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
         <div id="detail-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <template id="detail-view-template">
           <section id="detail-view" class="ui-stack" hidden>
@@ -305,7 +311,7 @@
         <button id="create-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body ui-dialog-body" tabindex="0">
-        <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
         <div id="create-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <div id="create-retry" class="ui-notice" data-tone="warning" data-pinned role="status" hidden></div>
         <div class="dialog-form-fields ui-stack">
@@ -370,7 +376,7 @@
         <button id="delete-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body ui-dialog-body" tabindex="0">
-        <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
         <div id="delete-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <dl class="metadata ui-meta">
           <dt>filename</dt><dd id="delete-target"></dd>
@@ -390,7 +396,7 @@
     </form>
   </dialog>
 
-  <div id="operation-notice" class="operation-notice ui-toast" role="status" tabindex="-1" hidden>
+  <div id="operation-notice" class="operation-notice ui-toast" role="status" aria-atomic="false" tabindex="-1" hidden>
     <span id="operation-notice-message" class="operation-notice-message ui-toast-message"></span>
     <button id="operation-notice-close-button" class="operation-notice-close ui-toast-close" type="button" aria-label="操作通知を閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
   </div>
@@ -411,7 +417,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <div id="plans-app" tabindex="-1" class="two-pane browse-workspace ui-panes" data-view="list">
+    <div id="plans-app" tabindex="-1" class="two-pane browse-workspace ui-panes" data-view="list" inert data-starting>
       <aside id="plans-sidebar" class="pane-sidebar ui-sidebar" aria-label="処理対象WI一覧">
         <div class="toolbar pane-search ui-sidebar-bar">
           <label for="plans-filter" class="visually-hidden">処理対象WI一覧を検索</label>
@@ -463,7 +469,7 @@
           <button id="process-loop-drain-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
         </header>
         <div class="dialog-body ui-dialog-body" tabindex="0">
-          <p id="process-loop-drain-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></p>
+          <p id="process-loop-drain-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></p>
           <dl class="metadata ui-meta"><dt>場所</dt><dd id="process-loop-drain-target"></dd></dl>
           <p>新しい仕事を受け付けず、着手中のWIを仕上げてから止まります。未着手のWIはinboxへ戻り、PCを再起動しても起動しません。止まるまでは、いつでも受け付けを再開できます。</p>
           <p id="process-loop-drain-publisher" class="ui-notice" data-tone="warning" hidden></p>
@@ -487,7 +493,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="ui-column process-loop-status ui-band ui-stack" data-density="tight" data-tabs aria-label="process-loopの状況" tabindex="0">
+    <section id="process-loop-status" class="ui-column process-loop-status ui-band ui-stack" data-density="tight" data-tabs aria-label="process-loopの状況" tabindex="0" inert data-starting>
       <div class="process-loop-status-tools ui-actions">
         <select id="process-loop-place" aria-label="表示する場所" data-view-only hidden></select>
       <div class="ui-tabs" role="tablist" aria-label="表示の切り替え">
@@ -501,7 +507,7 @@
       <span id="process-loop-status-at" hidden class="process-loop-status-at secondary-text"></span>
       </div>
     </section>
-    <main id="process-loop-app" class="process-loop-body ui-column" data-scroll tabindex="-1" aria-labelledby="process-loop-heading">
+    <main id="process-loop-app" class="process-loop-body ui-column" data-scroll tabindex="-1" aria-labelledby="process-loop-heading" inert data-starting>
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
       <p id="process-loop-switching" class="ui-pinned-status" role="status"></p>
       <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
@@ -578,7 +584,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <main id="agents-app" tabindex="-1" aria-labelledby="agents-heading">
+    <main id="agents-app" tabindex="-1" aria-labelledby="agents-heading" inert data-starting>
       <div class="agents-workspace ui-page">
         <h2 id="agents-heading" class="visually-hidden">エージェント</h2>
         <p id="agents-error" class="ui-notice" data-tone="error" role="status" hidden></p>
@@ -601,7 +607,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <div id="sessions-app" tabindex="-1" class="two-pane browse-workspace ui-panes" data-view="list">
+    <div id="sessions-app" tabindex="-1" class="two-pane browse-workspace ui-panes" data-view="list" inert data-starting>
       <aside id="sessions-sidebar" class="pane-sidebar ui-sidebar" aria-label="セッション一覧">
         <div class="toolbar pane-search ui-sidebar-bar">
           <label for="sessions-filter" class="visually-hidden">セッションを検索</label>
@@ -673,7 +679,7 @@
     </nav>
     </header>
     <p id="settings-status" class="settings-status ui-notice" data-band role="status"></p>
-    <main id="settings-app" tabindex="-1" aria-labelledby="settings-heading">
+    <main id="settings-app" tabindex="-1" aria-labelledby="settings-heading" inert data-starting>
       <div class="ui-page">
         <h2 id="settings-heading" class="visually-hidden">設定</h2>
         <div class="settings-layout ui-grid" data-density="loose">
@@ -715,7 +721,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <main id="usage-workspace" class="usage-workspace" tabindex="-1" aria-labelledby="usage-heading">
+    <main id="usage-workspace" class="usage-workspace" tabindex="-1" aria-labelledby="usage-heading" inert data-starting>
       <div class="ui-page ui-stack">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
         <section class="monitor-overview ui-stack" data-density="tight" aria-label="利用枠の操作">

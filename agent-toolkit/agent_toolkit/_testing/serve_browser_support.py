@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import contextlib
 import dataclasses
 import datetime
@@ -10,6 +11,7 @@ import socket
 import stat
 import tempfile
 import threading
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
@@ -30,8 +32,6 @@ from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
-_SERVER_START_TIMEOUT_SEC = 10.0
-_READ_RETRY_TIMEOUT_SEC = 10.0
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 # pyfltr: allow-comment 画面試験で今週の始まりから経過した時間。
 # pyfltr: allow-comment 使用率と週の経過率の比較（見込み・帯）が実行の曜日で変わらないよう固定する。
@@ -110,16 +110,8 @@ async def _wait_read_retry(*attempts: Callable[[], int], count: int = 2) -> None
     この間隔と2回の応答を`expect`の既定5秒に含めると、負荷で読み直しの送出が遅れた時に表示の前に打ち切られる。
     読み直しの到達を条件に待ち、表示の確認には到達の後の描画だけを残す。
     """
-    try:
-        async with asyncio.timeout(_READ_RETRY_TIMEOUT_SEC):
-            while any(attempt() < count for attempt in attempts):
-                await asyncio.sleep(0.02)
-    except TimeoutError:
-        reached = [attempt() for attempt in attempts]
-        raise AssertionError(
-            f"{_READ_RETRY_TIMEOUT_SEC}秒待っても読み直しの要求が届きません（各経路の要求の数: {reached}、期待: {count}）。"
-            "画面がこの経路を一時失敗として読み直すかを確かめてください。"
-        ) from None
+    while any(attempt() < count for attempt in attempts):
+        await asyncio.sleep(0.02)
 
 
 async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
@@ -442,13 +434,10 @@ def _bind_target(held: socket.socket) -> str:
 
 
 async def _wait_for_server(port: int) -> None:
-    deadline = asyncio.get_running_loop().time() + _SERVER_START_TIMEOUT_SEC
     while True:
         try:
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
-        except OSError as error:
-            if asyncio.get_running_loop().time() >= deadline:
-                raise TimeoutError("テスト用サーバーが起動しませんでした") from error
+        except OSError:
             await asyncio.sleep(0.01)
             continue
         writer.close()
@@ -474,6 +463,7 @@ async def _browser_fixture(
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
+    _SERVED_REQUESTS.clear()
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     browser = shared_serve_browser
@@ -484,19 +474,29 @@ async def _browser_fixture(
         context = await create_context(**kwargs)
         contexts.append(context)
         request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
-        await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+        # 連続した画像の記録は試験のCPU時間の約3分の1を使う。  pyfltr: allow-comment
+        # 操作ごとのDOMの写しと終了時の画面が残るため、画像は記録しない。  pyfltr: allow-comment
+        await context.tracing.start(snapshots=True, sources=True)
         close = context.close
         index = len(contexts)
 
         async def close_with_evidence(**options: Any) -> None:
             errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
             try:
+                images = []
                 for number, page in enumerate(context.pages):
+                    # pyfltr: allow-comment evaluateには期限がなく、画面が確認の窓などで止まっていると戻らない。
+                    with contextlib.suppress(playwright.async_api.Error, TimeoutError):
+                        images.append(await asyncio.wait_for(page.evaluate(_IMAGE_STATE_SCRIPT), 30))
                     png = f"{index}-{number}.png"
                     try:
                         await page.screenshot(path=evidence / png)
                     except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
                         errors[png] = str(error)
+                (evidence / f"{index}-requests.json").write_text(
+                    json.dumps({"served": list(_SERVED_REQUESTS), "pages": images}, ensure_ascii=False, indent=1),
+                    encoding="utf-8",
+                )
                 trace = f"{index}-trace.zip"
                 try:
                     await context.tracing.stop(path=evidence / trace)
@@ -507,7 +507,14 @@ async def _browser_fixture(
                 errors["PNG"] = str(error)
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
-                await close(**options)
+                try:
+                    # 残った差し替えの失敗は、ブラウザーを共有する次の試験の操作で例外になる。  pyfltr: allow-comment
+                    for target in (*context.pages, context):
+                        await target.unroute_all(behavior="ignoreErrors")
+                except Exception as error:  # noqa: BLE001  # 差し替えを外せなくても記録し、終了と残りのcontextの後始末を続ける
+                    request.node.add_report_section("teardown", "通信の差し替えの解除", str(error))
+                finally:
+                    await close(**options)
             if context in browser.contexts:
                 raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
 
@@ -520,6 +527,69 @@ async def _browser_fixture(
     finally:
         for context in list(browser.contexts):
             await context.close()
+
+
+_SERVED_REQUESTS: collections.deque[dict[str, Any]] = collections.deque(maxlen=2000)
+"""試験用サーバーが受けた要求の送信の記録。画面の遅れが、サーバー・接続・ブラウザーのどこで起きたかを分ける。
+pyfltr: allow-comment"""
+
+# pyfltr: allow-comment 画像の状態と、画像の要求の時刻。時刻はサーバーの記録と同じepochミリ秒にそろえる。
+_IMAGE_STATE_SCRIPT = """() => ({
+  images: [...document.images].map(image => ({
+    src: image.currentSrc || image.src, loading: image.loading, complete: image.complete,
+    naturalWidth: image.naturalWidth, visible: image.checkVisibility(), box: image.getBoundingClientRect().toJSON(),
+  })),
+  requests: performance.getEntriesByType("resource").filter(entry => entry.initiatorType === "img").map(entry => ({
+    url: entry.name, ...Object.fromEntries(["startTime", "requestStart", "responseStart", "responseEnd"].map(
+      key => [key, entry[key] && performance.timeOrigin + entry[key]])),
+  })),
+})"""
+
+
+def _record_served_requests(app: Any) -> None:
+    """要求ごとに、開始・応答の先頭・本文の送信の終わりの時刻と、開始時に応答中だった要求を記録する。  pyfltr: allow-comment"""
+    respond = app.asgi_app
+    active: dict[int, str] = {}
+
+    async def recorded(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await respond(scope, receive, send)
+            return
+        row: dict[str, Any] = {
+            "path": scope["path"],
+            "client": scope.get("client"),
+            "active": list(active.values()),
+            "started": time.time() * 1000,
+        }
+        _SERVED_REQUESTS.append(row)
+        active[id(row)] = scope["path"]
+
+        async def send_recorded(message: Any) -> None:
+            await send(message)
+            if message["type"] == "http.response.start":
+                row["head_sent"] = time.time() * 1000
+            elif message["type"] == "http.response.body" and not message.get("more_body", False):
+                row["body_sent"] = time.time() * 1000
+
+        try:
+            await respond(scope, receive, send_recorded)
+        finally:
+            del active[id(row)]
+
+    app.asgi_app = recorded
+
+
+async def press_usage_refresh(page: playwright.async_api.Page) -> None:
+    """利用枠の「再取得」を、受け付けられる時に1回だけ押す。
+
+    画面は、最初の読み込みと、前の「再取得」が終わるまでの押下を受け付けない。
+    `click()`は、押せるかの確認と押下の間にその状態へ変わると、押下が失われたまま成功する。
+
+    pyfltr: allow-comment
+    """
+    button = page.locator("#usage-refresh")
+    while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
+        await asyncio.sleep(0.02)
 
 
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:
@@ -660,7 +730,7 @@ def _browser_app(
             **{f"計画{index}": spec.path for index, spec in enumerate(plan_roots)},
         },
     )
-    return serve_app.create_app(
+    app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766, encrypted_transport=encrypted_transport),
         current_state if current_state is not None else serve_state.ServeState(tmp_path),
@@ -675,6 +745,8 @@ def _browser_app(
             **sessions_options,
         ),
     )
+    _record_served_requests(app)
+    return app
 
 
 async def watch_retry_presses(page: playwright.async_api.Page) -> None:

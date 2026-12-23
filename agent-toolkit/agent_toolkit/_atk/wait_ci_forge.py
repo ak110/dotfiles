@@ -11,7 +11,7 @@ import time
 from typing import Any, Literal, NotRequired, TypedDict
 from urllib.parse import quote, urlsplit
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, wait_ci_unrelated
 from agent_toolkit._atk.wait_ci_records import (
     _GH_JSON_FIELDS,
     _INFERRED_GITLAB_HOST,
@@ -339,6 +339,8 @@ def _gh_wait_runs(repository: str, ref: str, sha: str, timeout: float, *, allow_
         if type(run_id) is not int or run_id <= 0:
             issues.append("gh run list: workflow runのIDを確認できない")
             continue
+        if item.get("event") in wait_ci_unrelated.GITHUB_EVENTS:
+            continue
         candidates.setdefault(run_id, item)
     try:
         suites, problems = _gh_wait_pages(target, f"commits/{sha}/check-suites?per_page=100", "check_suites", deadline)
@@ -498,7 +500,7 @@ def _glab_pipeline_list(repository: str, ref: str, sha: str, subprocess_timeout:
     )
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab ci list returned unexpected JSON shape: {payload!r}")
-    return _glab_expand_pipelines(repository, payload, subprocess_timeout)
+    return _glab_expand_pipelines(repository, wait_ci_unrelated.without_scheduled(payload), subprocess_timeout)
 
 
 def _glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[dict[str, Any]]:
@@ -521,7 +523,7 @@ def _glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_ti
         for item in payload
     ):
         raise RunListError("GitLabの実行一覧が不完全か、公開先ref・SHAと異なります")
-    return payload
+    return wait_ci_unrelated.without_scheduled(payload)
 
 
 def _glab_named_pipeline(

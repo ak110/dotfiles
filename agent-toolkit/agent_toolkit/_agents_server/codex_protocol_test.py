@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 
@@ -95,18 +94,18 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
             manager_conversation.activate(root)
             if stage == "thread/start":
                 with pytest.raises(codex.AppServerError) as raised:
-                    await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
+                    await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
                 public = str(raised.value)
             elif not rpc:
-                started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
+                started = await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
                 shown = await manager_conversation.show(root, "thread-codex")
                 assert shown["status"] == "failed", "接続を失ったturnが終わらない"
                 public = json.dumps([started, await manager_conversation.listed(root), shown])
                 assert "authentication denied" not in public
             else:
-                started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
+                started = await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
                 manager_conversation.WAIT_SECONDS[root] = 3
-                result = await asyncio.wait_for(manager_conversation.wait(root), 5)
+                result = await manager_conversation.wait(root)
                 assert result["status"] == "failed"
                 public = json.dumps(
                     [

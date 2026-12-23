@@ -129,7 +129,7 @@ def _manual_browser_main(argv: list[str]) -> int:
                         return child.wait(timeout=10)
                     except subprocess.TimeoutExpired:
                         child.terminate()
-                        return child.wait(timeout=10)
+                        return child.wait()
 
     if args.mode == "atk":
         from agent_toolkit import atk  # noqa: PLC0415

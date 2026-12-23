@@ -68,7 +68,9 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
         if not public_post_alerts.check(private_notes, now):
             failed = True
         prices = _model_price_alerts.check_and_submit(private_notes, now=now)
-        if prices.skipped is None:
+        if prices.appended is not None:
+            _outcome.report_success(f"単価表に無いモデルの監視: 着手前のAWIへ追記={prices.appended}")
+        elif prices.skipped is None:
             _outcome.report_success(f"単価表に無いモデルの監視: AWI投入={prices.submitted}件")
         else:
             _outcome.report_success(f"単価表に無いモデルの監視: 対象外（{prices.skipped}）")

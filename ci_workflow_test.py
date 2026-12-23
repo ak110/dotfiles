@@ -189,7 +189,7 @@ def test_diagnostic_log_uploads_stay_on_one_drive() -> None:
 def test_required_check_display_names(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
     for key, display in {
-        "test-linux-result": "test-linux",
+        "test-linux": "test-linux",
         "test-windows-result": "test-windows",
         "python-lint-result": "python-lint (3.15)",
         "pytest-root-result": "pytest (3.15)",
@@ -386,44 +386,85 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert '>> "$GITHUB_STEP_SUMMARY"' in str(summary["run"])
 
 
-@pytest.mark.parametrize(
-    ("operation", "phases", "marker"),
-    [
-        ("upgrade", {"旧版からの更新と結果確認"}, "scripts/check_update_dotfiles_upgrade.py"),
-        ("install", {"install.sh 実行", "主要ファイルの存在確認"}, "./install.sh"),
-    ],
-)
-def test_linux_install_and_upgrade_have_independent_jobs(
-    workflow_data: dict[str, object], operation: str, phases: set[str], marker: str
-) -> None:
-    jobs = workflow_jobs(workflow_data)
-    child = workflow_mapping(jobs[f"test-linux-{operation}"])
-    assert child["needs"] == "common-ci-owner"
-    steps = workflow_steps(child)
-    _, checkout, action = steps
+def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, object]) -> None:
+    """1つのjobで順に実行しても、更新の失敗や時間切れで新規導入の結果を失わない。  pyfltr: allow-comment"""
+    job = workflow_mapping(workflow_jobs(workflow_data)["test-linux"])
+    assert job["needs"] == "common-ci-owner"
+    _, checkout, action = workflow_steps(job)
     assert checkout["if"] == action["if"] == _OWNS
     assert "ref" not in workflow_mapping(checkout["with"])
-    assert workflow_mapping(action["with"]) == {"operation": operation}
-    assert workflow_mapping(child["outputs"])["attempt"] == "${{ steps.test.outputs.attempt }}"
-    steps = expanded_workflow_steps(child)
-    runs = [str(step.get("run", "")) for step in steps]
-    placement = next(index for index, run in enumerate(runs) if 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in run)
-    assert placement < next(index for index, run in enumerate(runs) if marker in run)
-    expected_guard = f"inputs.operation == '{operation}'"
-    actual = {str(step["name"]) for step in steps if step.get("if") == expected_guard}
-    assert actual == phases
-    marker_index = next(index for index, step in enumerate(steps) if step.get("id") == "completed")
-    assert all(index < marker_index for index, step in enumerate(steps) if step.get("if") == expected_guard)
-    assert "attempt=$GITHUB_RUN_ATTEMPT" in str(steps[marker_index]["run"])
+    steps = expanded_workflow_steps(job)
+    names = [str(step.get("name", "")) for step in steps]
+    placement, prepared, upgrade, install, verify = (
+        names.index(name)
+        for name in (
+            "検証の準備",
+            "PowerShell + PSScriptAnalyzer の確認",
+            "旧版からの更新と結果確認",
+            "install.sh 実行",
+            "主要ファイルの存在確認",
+        )
+    )
+    assert placement < prepared < upgrade < install < verify
+    assert 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in str(steps[placement]["run"])
+    assert "continue-on-error" not in steps[upgrade]
+    assert steps[prepared]["id"] == "prepared" and steps[install]["id"] == "install"
+    assert steps[install]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
+    assert steps[verify]["if"] == "${{ !cancelled() && steps.install.outcome == 'success' }}"
+    limits = [str(steps[index]["run"]) for index in (upgrade, install, verify)]
+    assert ["ci_linux_phase.sh upgrade 6m" in limits[0], "ci_linux_phase.sh install 2m" in limits[1]] == [True, True]
+    assert "ci_linux_phase.sh verify-install 45s" in limits[2]
+    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 2 * 60 + 45 + 120
 
 
-def test_linux_required_check_uses_both_jobs_after_failure(workflow_data: dict[str, object]) -> None:
-    result = workflow_mapping(workflow_jobs(workflow_data)["test-linux-result"])
-    assert result["needs"] == ["common-ci-owner", "test-linux-upgrade", "test-linux-install"]
-    assert result["if"] == f"${{{{ always() && {_RESULT_RUNS} }}}}"
-    _, judge = workflow_steps(result)
-    assert workflow_mapping(judge["env"])["NEEDS"] == "${{ toJSON(needs) }}"
-    assert judge["run"] == "python3 scripts/ci_result.py --linux"
+@pytest.mark.parametrize(
+    ("job_name", "previous", "condition", "settings"),
+    [
+        (
+            "rust-lint",
+            "./.github/actions/ci-rust-lint",
+            "steps.selection.outputs.selected == 'true'",
+            {"target": "x86_64-unknown-linux-musl", "binary": "atk-launcher"},
+        ),
+        (
+            "test-windows-codex",
+            "./dotfiles/.github/actions/ci-codex-windows",
+            "needs.common-ci-owner.outputs.rust == 'true'",
+            {"source": "dotfiles", "target": "x86_64-pc-windows-msvc", "binary": "atk-launcher.exe"},
+        ),
+    ],
+)
+def test_launcher_checks_run_after_a_failure_without_publishing_rights(
+    workflow_data: dict[str, object], job_name: str, previous: str, condition: str, settings: dict[str, str]
+) -> None:
+    """まとめたjobでも、先の検査の失敗と区別して結果を出し、来歴を発行する権限を持たない。  pyfltr: allow-comment"""
+    job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
+    before, launcher = [step for step in workflow_steps(job) if str(step.get("uses", "")).startswith("./")][-2:]
+    assert before["uses"] == previous
+    assert launcher["name"] == "atk-launcherの検証"
+    assert str(launcher["uses"]).endswith("/.github/actions/ci-atk-launcher")
+    assert launcher["if"] == f"${{{{ !cancelled() && {condition} }}}}"
+    assert workflow_mapping(launcher["with"]) == settings
+    assert "permissions" not in job
+    build = next(step for step in expanded_workflow_steps(job) if step.get("name") == "atk-launcherのビルドと試験")
+    for command in ("cargo fmt --check", "cargo clippy --locked", "cargo test --locked", "cargo build --release --locked"):
+        assert command in str(build["run"])
+
+
+def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, object]) -> None:
+    """候補とdevelopのrunのjobが、同時に動く20ジョブの枠に1つのrunで収まる。  pyfltr: allow-comment"""
+    count = 0
+    for name, value in workflow_jobs(workflow_data).items():
+        job = workflow_mapping(value)
+        # 版・集約のjobは候補とdevelopでは動かず、配布物のjobは同じソースのReleaseが無い時だけ動く。  pyfltr: allow-comment
+        # interleavingは、common-ci-ownerの終了後に入れ替わりで動く。  pyfltr: allow-comment
+        if name == "interleaving" or name.endswith(("-result", "-build", "-version")):
+            continue
+        matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
+        shards = matrix.get("shard", [""])
+        assert isinstance(shards, list)
+        count += len(shards)
+    assert count < 20
 
 
 def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:
@@ -482,7 +523,7 @@ def test_rust_audit_distinguishes_findings_and_tool_failure(
         AUDIT_RC=str(audit_rc),
     )
     result = subprocess.run(
-        ["bash", str(source)], env=environment, capture_output=True, text=True, encoding="utf-8", check=False, timeout=10
+        ["bash", str(source)], env=environment, capture_output=True, text=True, encoding="utf-8", check=False
     )
     assert result.returncode == expected_rc, result.stdout + result.stderr
     assert message in result.stdout

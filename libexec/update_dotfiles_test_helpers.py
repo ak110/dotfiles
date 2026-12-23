@@ -371,7 +371,7 @@ def _run_git_pull_in_pty(
             stdout, stderr = process.communicate(json.dumps({"timeout": timeout, "input_text": input_text}), timeout=30)
         except subprocess.TimeoutExpired:
             update_dotfiles_process.kill_process_tree(process)
-            stdout, stderr = process.communicate(timeout=5)
+            stdout, stderr = process.communicate()
             pytest.fail(f"端末ランナーが30秒以内に終了しなかった: {stdout}\n{stderr}")
     assert process.returncode == 0, stderr
     assert not stderr, stderr

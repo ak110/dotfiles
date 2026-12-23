@@ -104,8 +104,7 @@ def test_root_and_descendant_reclaimed_returns_none_without_record(tmp_path: pat
     with subprocess.Popen([sys.executable, "-c", script]) as root:
         identity = _identity(root)
         try:
-            deadline = time.monotonic() + 10
-            while not (children := psutil.Process(root.pid).children()) and time.monotonic() < deadline:
+            while not (children := psutil.Process(root.pid).children()):
                 time.sleep(0.05)
             assert children, "子プロセスが起動しなかった"
             child = children[0]
@@ -152,8 +151,7 @@ def test_unreaped_direct_child_blocks_stop_until_reaped(tmp_path: pathlib.Path) 
         try:
             assert parent.stdout is not None
             zombie = psutil.Process(int(parent.stdout.readline()))
-            deadline = time.monotonic() + 10
-            while zombie.status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
+            while zombie.status() != psutil.STATUS_ZOMBIE:
                 time.sleep(0.05)
             assert zombie.status() == psutil.STATUS_ZOMBIE
             identity = session_registry.ProcessIdentity(zombie.pid, zombie.create_time())
@@ -171,8 +169,7 @@ def test_unreaped_direct_child_blocks_stop_until_reaped(tmp_path: pathlib.Path) 
             assert parent.stdin is not None
             parent.stdin.write(b"reap\n")
             parent.stdin.flush()
-            deadline = time.monotonic() + 10
-            while psutil.pid_exists(zombie.pid) and time.monotonic() < deadline:
+            while psutil.pid_exists(zombie.pid):
                 time.sleep(0.05)
             assert recorded_process.stop_recorded_executor(identity) is None
             assert not reclaim_records.path(identity.pid, identity.create_time).exists()

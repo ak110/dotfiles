@@ -1,0 +1,151 @@
+"""回答を読んだ後の書き直しを、返事と閉じる操作が見落とさないことを確かめる。  pyfltr: allow-comment"""
+
+import json
+import pathlib
+import re
+import shlex
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk.loop import failure_questions
+from agent_toolkit._atk.wi import entries, uwi_thread
+from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
+from agent_toolkit._atk.wi import uwi as uwi_module
+from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._common import plugin_manifest
+from agent_toolkit._testing.wi_bodies import question_json
+from agent_toolkit._testing.wi_entry_files import entry_path
+from agent_toolkit._testing.wi_mutations_transitions_support import _patch_bulk_git
+from agent_toolkit.atk_test import _setup_notes
+
+_UWI = "20261125-101303-001.md"
+
+
+@pytest.fixture(name="notes")
+def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    _patch_bulk_git(monkeypatch, [])
+    monkeypatch.setattr(uwi_module._wi_sync, "commit_guarded", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("agent_toolkit._atk.wi.lease.guard", lambda *_args, **_kwargs: None)
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AI_AGENT", "1")
+    (tmp_path / "reply.md").write_text("その形で進めます。", encoding="utf-8")
+    return notes
+
+
+def _question(notes: pathlib.Path, repo: str = "github.com/example/foo", **metadata: Any) -> pathlib.Path:
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+    path = entry_path(notes, _UWI)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"state": "inbox", "type": "uwi", "target_repo": repo, "question_type": "choice", **metadata}
+    path.write_text(
+        wi_frontmatter.serialize_frontmatter(data, uwi_thread.new_question_thread(question).render()), encoding="utf-8"
+    )
+    return path
+
+
+def _answer(notes: pathlib.Path, answer: str) -> None:
+    assert uwi_module.answer_uwi(notes, filename=_UWI, answer=answer, edit_latest=True, allow_clear=True)
+
+
+def _atk(notes: pathlib.Path, *args: str) -> object:
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["wi", *args], home=notes.parent)
+    return exited.value.code
+
+
+def _shown_id(notes: pathlib.Path, capsys: pytest.CaptureFixture[str], *args: str) -> str:
+    capsys.readouterr()
+    assert _atk(notes, "show", _UWI, *args) == 0
+    found = re.search(r"^最後のユーザーの投稿のID: (\w+)", capsys.readouterr().out, re.MULTILINE)
+    assert found is not None
+    return found[1]
+
+
+def _operate(notes: pathlib.Path, operation: str, read_id: str | None) -> object:
+    if operation == "reply":
+        post = () if read_id is None else (f"--post={read_id}",)
+        return _atk(notes, "reply", _UWI, *post, f"--body-file={notes.parent / 'reply.md'}")
+    value = {"artifact": "AWIの完成条件へAを明記"} | ({} if read_id is None else {"post": read_id})
+    selected = ("--all", "--yes", "--target-repo=github.com/example/foo") if operation == "all" else (_UWI,)
+    action = "adopt" if operation == "all" else operation
+    return _atk(notes, action, *selected, f"--answer-dispositions={json.dumps({_UWI: value})}")
+
+
+@pytest.mark.parametrize("operation", ["adopt", "reject", "all", "reply"])
+@pytest.mark.parametrize("change", ["rewritten", "added", "rewritten-and-added", "unspecified"])
+def test_answer_changed_after_reading_is_shown_and_the_suggested_command_succeeds(
+    notes: pathlib.Path, capsys: pytest.CaptureFixture[str], operation: str, change: str
+) -> None:
+    path = _question(notes)
+    _answer(notes, "A")
+    read_id: str | None = _shown_id(notes, capsys)
+    if change == "rewritten":
+        _answer(notes, "やはりBで、名前順にしてください")
+    elif change == "rewritten-and-added":
+        _answer(notes, "やはりBで、名前順にしてください")
+        uwi_module.answer_uwi(notes, filename=_UWI, answer="急ぎません")
+    elif change == "added":
+        uwi_module.answer_uwi(notes, filename=_UWI, answer="やはりBで、名前順にしてください")
+    else:
+        read_id = None
+    before = path.read_bytes()
+    assert _operate(notes, operation, read_id)
+    refused = capsys.readouterr().err
+    assert path.read_bytes() == before
+    assert ("名前順にしてください" if change != "unspecified" else "\n\nA\n") in refused
+
+    suggested = next(
+        shlex.split(line[line.index("atk wi ") :]) for line in refused.splitlines() if "再実行する: atk wi " in line
+    )
+    if operation == "reply":
+        suggested.append(f"--body-file={notes.parent / 'reply.md'}")
+    assert _atk(notes, *suggested[2:]) == 0
+    state = {"adopt": "adopted", "all": "adopted", "reject": "rejected", "reply": "inbox"}[operation]
+    assert entries.entry_state_of(path) == state
+
+
+@pytest.mark.parametrize("operation", ["adopt", "reject", "reply"])
+def test_read_answer_is_accepted_at_once(notes: pathlib.Path, capsys: pytest.CaptureFixture[str], operation: str) -> None:
+    _question(notes)
+    _answer(notes, "A")
+    assert _operate(notes, operation, _shown_id(notes, capsys, "--section=回答")) == 0
+
+
+@pytest.mark.parametrize("operation", ["adopt", "reply"])
+def test_canceled_answer_is_not_treated_as_read(
+    notes: pathlib.Path, capsys: pytest.CaptureFixture[str], operation: str
+) -> None:
+    path = _question(notes)
+    _answer(notes, "A")
+    read_id = _shown_id(notes, capsys)
+    _answer(notes, "")
+    before = path.read_bytes()
+    assert _operate(notes, operation, read_id)
+    assert path.read_bytes() == before
+
+
+def test_question_without_user_post_needs_no_id(notes: pathlib.Path) -> None:
+    path = _question(notes)
+    assert _operate(notes, "reply", None) == 0
+    assert _atk(notes, "adopt", _UWI, "--note=不要になった") == 0
+    assert entries.entry_state_of(path) == "adopted"
+
+
+def test_answer_during_recovery_keeps_the_failure_question(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """未回答と確かめた後、閉じる前に回答が付いても、読む担当に残す。  pyfltr: allow-comment"""
+    path = _question(
+        notes, repo=plugin_manifest.required_text(failure_questions.children.PLUGIN_ROOT, "repository"), proposal_id="p"
+    )
+    transition = transitions.transition_entries
+
+    def answer_first(*args: Any, **options: Any) -> list[str]:
+        _answer(notes, "はい")
+        return transition(*args, **options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(transitions, "transition_entries", answer_first)
+        failure_questions.close_question(notes, "p", _UWI)
+    assert entries.entry_state_of(path) == "inbox"

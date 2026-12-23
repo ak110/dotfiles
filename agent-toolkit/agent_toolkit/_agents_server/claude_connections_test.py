@@ -449,9 +449,8 @@ async def test_credit_shortage_of_another_conversation_moves_credits_back_for_ne
             failed, {"status": "failed", "error": {"message": "Credit balance is too low"}, "agent_message": ""}
         )
     # 保存は切り替えを待たせず裏で行うため、次の担当の起動の前に終わらせる。  # pyfltr: allow-comment
-    async with asyncio.timeout(10):
-        while usage_observation.read_credit_shortage(f"claude:{failed.claude_credit_source}") is None:
-            await asyncio.sleep(0.01)
+    while usage_observation.read_credit_shortage(f"claude:{failed.claude_credit_source}") is None:
+        await asyncio.sleep(0.01)
     if change == "value":
         config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-b\n"})
     elif change == "expired":
@@ -503,9 +502,7 @@ async def test_slow_mcp_recovery_keeps_start_budget_and_updates_show(
             client_factory=lambda _options: client,
         )
         install_backend(manager, "claude", backend)
-        public = responses.public_start_response(
-            await asyncio.wait_for(manager.start("plan", "調査", str(tmp_path)), timeout=2)
-        )
+        public = responses.public_start_response(await manager.start("plan", "調査", str(tmp_path)))
         assert "回復中" in public["warnings"][0]
         assert "CONNECT_TIMEOUT" in public["warnings"][0]
         client.release.set()

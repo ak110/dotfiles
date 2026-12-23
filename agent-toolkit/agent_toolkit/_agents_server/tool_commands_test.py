@@ -228,6 +228,16 @@ def test_a_closed_owner_falls_back_to_the_accepting_service(
     assert json.loads(capsys.readouterr().out) == {"status": "interrupted"}
 
 
+def test_a_service_that_cannot_be_reached_is_reported_as_not_sent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """接続できなければ要求は届いていないため、成否が不明とは案内しない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [{**_TARGET, "endpoint": "missing"}])
+    assert _run("send-message", {"session_id": _SESSION, "prompt": "m"}) == 1
+    output = capsys.readouterr().out
+    assert "未配送" in output and "確定できません" not in output
+
+
 def test_cli_send_message_reuses_delivery_id_after_uncertain_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     outcomes: list[Any] = [TimeoutError("応答なし"), None, None]
 

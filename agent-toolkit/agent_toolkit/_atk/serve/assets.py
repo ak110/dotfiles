@@ -86,6 +86,7 @@ SCRIPTS = {
         "wi_metadata.js",
         "wi_drafts.js",
         "wi_detail.js",
+        "wi_detail_controls.js",
         "wi_reference.js",
         "wi_waiting.js",
         "wi_mutations.js",

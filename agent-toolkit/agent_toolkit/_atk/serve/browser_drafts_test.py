@@ -317,7 +317,7 @@ async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _Browser
     await detail.locator("#detail-more").evaluate("node => node.open = true")
     await detail.locator("#adopt-button").click()
     await detail.locator("#confirm-adopt-button").click()
-    await _expect(detail.locator("#detail-alert")).to_contain_text("処理できたか確かめられません。")
+    await _expect(detail.locator("#detail-alert")).to_contain_text("採用できたか確かめられません。")
     await _expect(detail.locator("#detail-alert")).to_contain_text("一覧でいまの状態を確かめてから")
 
 

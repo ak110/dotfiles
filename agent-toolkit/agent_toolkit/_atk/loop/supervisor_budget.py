@@ -56,7 +56,10 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
         try:
             change = proposal()
         except (OSError, ValueError, sqlite3.Error) as error:
-            print(f"Claudeの週予算を確認できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
+            print(
+                f"WARNING process-loop: Claudeの週予算を確認できない。次の点検で再試行する: {redact_secrets(str(error))}",
+                flush=True,
+            )
             return
         if change is not None:
             if wait is None:
@@ -72,7 +75,11 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                 try:
                     wait["uwi"] = ops.open_failure(str(wait["proposal"]), NOTICE, context={"weekly_budget": wait})
                 except (Exception, SystemExit) as error:  # noqa: BLE001
-                    print(f"週予算の承認依頼を保存できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
+                    print(
+                        "WARNING process-loop: "
+                        f"週予算の承認依頼を保存できない。次の点検で再試行する: {redact_secrets(str(error))}",
+                        flush=True,
+                    )
                     return
                 save()
             return

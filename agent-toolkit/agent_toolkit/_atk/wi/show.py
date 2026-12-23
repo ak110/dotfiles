@@ -64,6 +64,7 @@ class _ShowOutput:
         """本文と記入欄の開始行を、表示する元の項目から同時に取得する。"""
         start = self.line
         self.write(_display_body(text, kind, args))
+        self._last_user_post(text, kind, args)
         if self.user_fields is None:
             return
         field = user_field_location(text, kind)
@@ -72,6 +73,12 @@ class _ShowOutput:
             return
         heading = field[0] if field[0] == THREAD_USER_FIELD else f"## {field[0]}"
         self.user_fields.append(f"記入欄: {name} {heading} あり 開始行: {start + field[1] - 1}")
+
+    def _last_user_post(self, text: str, kind: str | None, args: argparse.Namespace) -> None:
+        if kind != WI_TYPE_UWI or getattr(args, "summary_only", False):
+            return
+        if (post := _uwi_thread.last_user_post(text)) is not None:
+            self.write(f"最後のユーザーの投稿のID: {post.id}（返事と閉じる操作に、読んだ印として渡す）")
 
     def attachment_list(
         self, private_notes: pathlib.Path, name: str, entries: list[tuple[str, str]], args: argparse.Namespace

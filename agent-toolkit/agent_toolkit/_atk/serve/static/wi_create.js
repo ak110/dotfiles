@@ -3,7 +3,7 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, closeDialog, deliverOperationFailure, deliverOperationMessage, firstInvalid,
-  focusBelowAlert, openDialog, runPending, setFieldError
+  focusBelowAlert, openDialog, resolveFailure, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
   SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, newRequestId, unansweredText
@@ -26,7 +26,7 @@ function acceptsAttachments() {
 }
 
 export function closeCreateDialog() {
-  closeDialog(byId('create-dialog'));
+  closeDialog(byId('create-dialog'), {read: true});
 }
 
 const CREATE_DRAFT = 'create';
@@ -107,6 +107,7 @@ export function changeCreateKind() {
 
 function clearCreateErrors() {
   clearDialogMessages('create');
+  resolveFailure('create');
   createAttachments.showError('');
 }
 
@@ -313,11 +314,13 @@ export async function createEntry(event) {
     const skipped = Array.isArray(result.skipped) ? result.skipped : [];
     deliverOperationMessage(createResultMessage(isBatch, result), false, [...filenames, ...Object.values(result.mapping || {}), ...skipped]);
   } catch (error) {
+    // 応答の前に追加のダイアログを閉じていれば、いま開いている詳細を閉じても残す。 pyfltr: allow-comment
+    const place = byId('create-dialog').open ? 'near' : 'both';
     if (error.payload?.code === 'sync_incomplete') {
       outcome = 'sync-incomplete';
       forget();
       await clearFilters({timing: operation.timing});
-      deliverOperationFailure(error);
+      deliverOperationFailure(error, {key: 'create', target: '', place});
       return;
     }
     outcome = 'error';
@@ -335,6 +338,7 @@ export async function createEntry(event) {
       return;
     }
     deliverOperationFailure(error, {
+      key: 'create', target: '', place,
       prefix: '項目を追加できませんでした。 ',
       unanswered: unansweredText('項目を追加できた', '入力は残っています。一覧にないことを確かめてから、もう一度追加してください。')
     });

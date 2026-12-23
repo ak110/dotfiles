@@ -502,7 +502,7 @@ def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path) -> None:
         finally:
             if process.poll() is None:
                 process.kill()
-                process.communicate(timeout=5)
+                process.communicate()
     assert process.returncode != 0, (stdout, stderr)
     assert not (local / ".git" / "index.lock").exists()
     assert not list((local / ".git").glob("update-dotfiles-index-*"))

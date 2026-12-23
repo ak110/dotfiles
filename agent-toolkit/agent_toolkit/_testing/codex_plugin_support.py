@@ -115,10 +115,14 @@ def _real_mcp_environment(
     return environment
 
 
-def _wait_mcp_processes(owned: dict[int, psutil.Process], *, timeout: float = 3) -> None:
+# 残ったプロセスのPIDと状態を失敗の文へ示すため、試験全体の打ち切りより先に待ちを終える。  pyfltr: allow-comment
+_MCP_EXIT_SECONDS = 30
+
+
+def _wait_mcp_processes(owned: dict[int, psutil.Process]) -> None:
     """所有プロセスの終了を待ち、待機の結果と失敗の両方で同じidentityの生存を再確認する。"""
     try:
-        _, alive = psutil.wait_procs(list(owned.values()), timeout=timeout)
+        _, alive = psutil.wait_procs(list(owned.values()), timeout=_MCP_EXIT_SECONDS)
     except OSError as error:
         # pidfd_openが終了済みPIDでEINVALを返した実観測への対処。
         # 生存と取得不能は失敗を保ち、終了を確認した場合だけ待機失敗から進める。
@@ -143,7 +147,7 @@ def _wait_mcp_processes(owned: dict[int, psutil.Process], *, timeout: float = 3)
         except psutil.NoSuchProcess:
             continue
     assert not remaining, (
-        f"MCP終了確認: timeout={timeout}秒の待機後も所有identityが生存: {remaining}。"
+        f"MCP終了確認: {_MCP_EXIT_SECONDS}秒の待機後も所有identityが生存: {remaining}。"
         "スタックトレースで_wait_mcp_processesの呼び出し元を確認し、"
         "そのテストのClientSessionとstdio_clientの終了処理を調べ、"
         "上記PIDの生成時刻・状態を確認して停止未達の処理を特定する。"

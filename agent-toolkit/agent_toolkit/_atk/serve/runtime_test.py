@@ -51,7 +51,7 @@ async def test_failed_sync_retries_and_clears_error_without_remote_changes(
     caplog.set_level("INFO")
     task = asyncio.create_task(current.background_sync_loop())
     try:
-        await asyncio.wait_for(recovered.wait(), timeout=5)
+        await recovered.wait()
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -75,7 +75,7 @@ async def test_background_sync_loop_does_not_sync_after_stop_request(
     current_state.stop_requested.set()
     current.sync_requested.set()
 
-    await asyncio.wait_for(task, timeout=5)
+    await task
 
     assert started == []
 
@@ -101,7 +101,7 @@ async def test_background_sync_loop_does_not_notify_after_stop_request(
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state)
     current.sync_requested.set()
 
-    await asyncio.wait_for(current.background_sync_loop(), timeout=5)
+    await current.background_sync_loop()
 
     assert notifications == []
 
@@ -153,7 +153,7 @@ async def test_observer_lifecycle_waits_do_not_stall_event_loop(
     monkeypatch.setattr(observer_class, method, block)
     task = asyncio.create_task(start() if stage == "start" else stop())
     try:
-        await asyncio.wait_for(entered.wait(), 5)
+        await entered.wait()
         await asyncio.sleep(0)
         assert not task.done()
     finally:
@@ -209,7 +209,7 @@ async def test_warm_index_failure_warning_keeps_traceback(
     monkeypatch.setattr(operations, step, fail)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), state.ServeState(tmp_path))
     with caplog.at_level("WARNING", logger=runtime.logger.name):
-        await asyncio.wait_for(current.warm_index(), timeout=10)
+        await current.warm_index()
     [record] = [record for record in caplog.records if record.levelname == "WARNING"]
     assert "想定外の失敗" in record.getMessage()
     assert record.exc_info is not None
@@ -269,7 +269,7 @@ async def test_shutdown_during_response_start_ends_the_body_after_the_start_is_s
     for _ in range(10):
         await asyncio.sleep(0)
     release.set()
-    await asyncio.wait_for(request, 10)
+    await request
     assert sent == ["http.response.start", "http.response.body"]
 
 

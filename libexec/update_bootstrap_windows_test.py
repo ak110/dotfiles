@@ -149,7 +149,7 @@ def _owned_native_pids(directory: pathlib.Path, executable: pathlib.Path) -> Gen
                 process = psutil.Process(int(marker.name))
                 if pathlib.Path(process.exe()).resolve() in {executable.resolve(), directory.parent / "powershell-stub.exe"}:
                     process.kill()
-                    process.wait(timeout=10)
+                    process.wait()
 
 
 def _run_stage(

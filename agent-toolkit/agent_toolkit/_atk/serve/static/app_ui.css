@@ -307,6 +307,12 @@
   .ui-notice[data-tone="warning"] { color: var(--color-warning); background: var(--color-warning-quiet); }
   .ui-notice[data-tone="success"] { color: var(--color-success); background: var(--color-success-quiet); }
   .ui-notice-text { white-space: pre-wrap; }
+  .ui-notice-text + .ui-notice-text {
+    display: block;
+    margin-block-start: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid currentcolor;
+  }
   .ui-notice-dismiss {
     display: inline-grid;
     float: inline-end;
@@ -327,6 +333,8 @@
     max-block-size: 100%;
     overflow-y: auto;
   }
+  /* 2件以上の知らせで、読む領域を塞がない。 pyfltr: allow-comment */
+  .ui-notice[data-pinned]:has(.ui-notice-text + .ui-notice-text) { max-block-size: 30svh; }
   /* 留めた位置の上は領域の余白で、下へ送った内容が透ける。領域の背景色の影で余白を覆う。 pyfltr: allow-comment */
   .ui-dialog-body > .ui-notice[data-pinned]:not(.ui-notice[data-pinned]:not([hidden]) ~ *) {
     box-shadow: 0 calc(-1 * var(--space-4)) 0 var(--radius-small) var(--color-surface);

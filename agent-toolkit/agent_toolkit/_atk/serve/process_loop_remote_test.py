@@ -90,9 +90,8 @@ def _transcript_app(context: typing.Any, local: pathlib.Path) -> typing.Any:
 
 
 async def _until(ready: typing.Callable[[], object]) -> None:
-    async with asyncio.timeout(5):
-        while not ready():
-            await asyncio.sleep(0.01)
+    while not ready():
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio

@@ -52,11 +52,17 @@ import文ごとの`lazy`は、全importの遅延が働かない`atk`のほかの
 
 人の入力やほかのプロセスの完了を待つ操作と、動き続ける操作（`atk serve`、`atk agents wait`、`atk wi process-loop run`など）は、全importの遅延の対象にしない。
 動作中に配布物が置き換わると、後から読むモジュールが新旧の混在か欠落になるためである。
-対象は`agent-toolkit/agent_toolkit/_atk/short_operations.py`が決め、`atk wi`・`atk agents`・`atk config`の下の操作は、待たないと確かめて登録したものだけを遅延させる。
-待つ操作を足す時は登録しない。
+対象は`agent-toolkit/agent_toolkit/_atk/short_operations.py`が決め、`atk wi`・`atk agents`・`atk config`の下の操作は、待たず、使う外部パッケージが遅延の下で動くと確かめて登録したものだけを遅延させる。
+待つ操作と、全importの遅延の下で壊れる外部パッケージ（今は`httpx`）を使う操作は登録しない。
 登録済みの操作に待つ形のオプションを足す時は、同じファイルの`_waits_for_input`でその形を除く。
 
 遅延の対象を自作のモジュールのimportに限定する関数を`sys.set_lazy_imports_filter`へ渡す案は、CPU時間がどの場面でも全体の遅延より多く、hookでは遅延させない場合よりも多かったため採らない。
+全importの遅延は外部パッケージの内部にも及び、初期化が壊れるものがある。
+`httpx`の`Client()`が読み込む`httpcore`（1.0.9）は、`__init__.py`で公開する名前の属性を書き換えるため、遅延の下では`AttributeError`になる（2026年12月24日に`atk wi glatasks`が失敗した）。
+このため、`httpx`を使う`wi glatasks`と`wi process-loop glatasks`は遅延の対象に登録しない。
+`scripts/check_entry_imports.py`は、`agent_toolkit`の使う外部パッケージを`_DEFERRED_PROBES`の使い方で全importの遅延の下で動かし、壊れるものと未登録のものを失敗にする。
+壊れると分かっているものは動かさずに`_NEVER_DEFERRED`へ使うモジュールと並べ、使うモジュールが増えた時に失敗にする。
+この検査は操作の登録を見ないため、`httpx`を使う操作を登録していないことは`agent-toolkit/agent_toolkit/atk_commands_test.py`の`test_only_short_operations_defer_all_imports`が確かめる。
 遅延が隠す読み込みの失敗は、`scripts/check_entry_imports.py`が遅延なしの読み込みで検出する。
 独自のloaderと読み込み結果の永続キャッシュは設けない。
 PEP 810は無効化の指定として`-X lazy_imports=none`を記すが、Python 3.15.0はこの値を拒否するため、遅延を無効にした対照は`sys.set_lazy_imports_filter`へ常に偽を返す関数を渡して作る。

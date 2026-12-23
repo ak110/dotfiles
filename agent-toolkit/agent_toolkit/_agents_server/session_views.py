@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._common import agents_db, delegated_session, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import runner_client
 
 
 class Viewer(NamedTuple):
@@ -78,7 +79,9 @@ def details(selected: Viewer, session_id: str, *, delivery_id: str | None = None
     public = public_session(session, detailed=True, human=human)
     if interrupted_turns := _registry_interrupted_turns(session_id):
         public["interrupted_turns"] = interrupted_turns
-    if delivery_id:
+    if delivery_id and agents_db.is_agent_id(session_id):
+        public["delivery"] = runner_client.delivery(session_id, delivery_id)
+    elif delivery_id:
         root = (
             transfer.source_root
             if transfer is not None
@@ -142,7 +145,9 @@ def _registry_interrupted_turns(session_id: str) -> list[result_projection.Inter
 
 def _select(session_id: str, root: str | None) -> session_listing.ListingRow | None:
     if agents_db.is_agent_id(session_id):
-        return cast("session_listing.ListingRow | None", agents_db.read(session_id))
+        if (row := agents_db.read(session_id)) is not None:
+            session_listing.add_output_activity(row)
+        return cast("session_listing.ListingRow | None", row)
     selected = (
         next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
         if root is not None

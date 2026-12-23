@@ -1,4 +1,5 @@
 import datetime
+import json
 import pathlib
 
 import pytest
@@ -202,7 +203,9 @@ process.stdout.write(JSON.stringify({normal, waiting, posts, stayed, moved}));
     controls = {"answer-row": True, "save-answer-button": True, "confirm-report-button": False, "adopt-button": True}
     assert result["normal"] == {**controls, "waiting-navigation": True, "label": "報告の確認"}
     assert result["waiting"] == {**controls, "waiting-navigation": False}
-    assert result["posts"] == [{"url": "/atk/api/entries/adopt", "body": {"filenames": ["a.md"], "state": "hold"}}]
+    assert result["posts"] == [
+        {"url": "/atk/api/entries/adopt", "body": {"filenames": ["a.md"], "expected_content": "原文a", "state": "hold"}}
+    ]
     assert result["stayed"] == {"filename": "a.md", "state": "adopted", "open": True, "confirm": True, "next": False}
     assert result["moved"] == {"filename": "z.md", "answerRow": False}
 
@@ -373,7 +376,9 @@ async def test_unconfirmed_replies_stay_waiting_until_user_confirms(
         thread = uwi_thread.new_report_thread("# 報告: 直した\n\n本文") if report else uwi_thread.new_question_thread(question)
         _asked(tmp_path, name, thread, "report" if report else "choice")
         if name != "2-closed.md":
-            uwi_reply.reply_uwi(tmp_path, filename=name, body="表示の順番だけが変わる。")
+            post = uwi_thread.last_user_post(entries.entry_path(tmp_path, name).read_text(encoding="utf-8"))
+            assert post is not None
+            uwi_reply.reply_uwi(tmp_path, filename=name, body="表示の順番だけが変わる。", read_post=post.id)
 
     def close(name: str, *, agent: bool, reply: str | None = None) -> None:
         now = datetime.datetime.now(datetime.UTC)
@@ -453,13 +458,15 @@ async def test_closing_without_reply_keeps_only_free_text_posts_waiting(
     question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
     _asked(tmp_path, "1-q.md", uwi_thread.new_question_thread(question))
     uwi.answer_uwi(tmp_path, filename="1-q.md", answer=answer)
+    post = uwi_thread.last_user_post(entries.entry_path(tmp_path, "1-q.md").read_text(encoding="utf-8"))
+    assert post is not None
     transitions.transition_entries(
         tmp_path,
         action="adopt",
         filenames=["1-q.md"],
         now=datetime.datetime.now(datetime.UTC),
         actor_is_agent=True,
-        answer_dispositions='{"1-q.md": {"reason": "答えはAWIの本文に書いた"}}',
+        answer_dispositions=json.dumps({"1-q.md": {"reason": "答えはAWIの本文に書いた", "post": post.id}}),
     )
     app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
     client = app.test_client()
