@@ -157,12 +157,12 @@ process.stdout.write(JSON.stringify({visibility, sent}));
             },
         },
         "sent": {
-            "adopt-inbox": {"filenames": ["entry.md"]},
-            "adopt-processing": {"filenames": ["entry.md"]},
-            "adopt-hold": {"filenames": ["entry.md"], "state": "hold"},
-            "reject-inbox": {"filenames": ["entry.md"]},
-            "reject-processing": {"filenames": ["entry.md"]},
-            "reject-hold": {"filenames": ["entry.md"], "state": "hold"},
+            "adopt-inbox": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "adopt-processing": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "adopt-hold": {"filenames": ["entry.md"], "state": "hold", "expected_content": "本文"},
+            "reject-inbox": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "reject-processing": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "reject-hold": {"filenames": ["entry.md"], "state": "hold", "expected_content": "本文"},
             "return-to-inbox-processing": {"filenames": ["entry.md"]},
         },
     }
@@ -213,8 +213,8 @@ process.stdout.write(JSON.stringify({view, modes, sent}));
             "reject": {"panel": True, "heading": "却下", "focused": "decision-note", "confirm": True, "otherButtons": []},
         },
         "sent": {
-            "adopt": {"filenames": ["entry.md"], "note": "adoptのメモ"},
-            "reject": {"filenames": ["entry.md"], "note": "rejectのメモ"},
+            "adopt": {"filenames": ["entry.md"], "note": "adoptのメモ", "expected_content": "本文"},
+            "reject": {"filenames": ["entry.md"], "note": "rejectのメモ", "expected_content": "本文"},
         },
     }
 
@@ -392,15 +392,18 @@ async function runCase(startOrder) {
     requests[kind] = loadEntries({announce: kind === 'user'});
     await Promise.resolve();
   }
-  const [kind] = startOrder;
-  if (Object.keys(resolvers).length !== 1) throw new Error('同じ一覧の取得は共有する');
-  resolvers[kind].resolve({
-    ok: true, status: 200, statusText: 'OK',
-    json: async () => ({
-      entries: [{kind: 'awi', state: 'inbox', filename: `${kind}.md`, summary: kind}],
-      warnings: []
-    })
-  });
+  if (Object.keys(resolvers).length !== 1) throw new Error('同じ一覧の取得を同時に送らない');
+  for (const kind of startOrder) {
+    // 後の取得は、先の応答に相乗りせず、先の応答の後に始まる。  // pyfltr: allow-comment
+    while (!resolvers[kind]) await new Promise(resolve => setImmediate(resolve));
+    resolvers[kind].resolve({
+      ok: true, status: 200, statusText: 'OK',
+      json: async () => ({
+        entries: [{kind: 'awi', state: 'inbox', filename: `${kind}.md`, summary: kind}],
+        warnings: []
+      })
+    });
+  }
   await Promise.all(Object.values(requests));
   return {
     status: elements['result-status'].textContent,
@@ -425,8 +428,8 @@ process.stdout.write(JSON.stringify({
 """
     )
     assert [case["status"] for case in result["cases"]] == ["1件を表示"] * 2
-    assert result["cases"][0]["rows"] == ["user.md"]
-    assert result["cases"][1]["rows"] == ["sse.md"]
+    assert result["cases"][0]["rows"] == ["sse.md"]
+    assert result["cases"][1]["rows"] == ["user.md"]
     assert result["sseOnlyStatus"] == "SSE前の通知"
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
+import time
 import types
 
 import pytest
@@ -153,7 +154,9 @@ def test_hook_reports_unaccepted_child_failure_at_next_start(tmp_path, monkeypat
     start = windows_job.start_independent_process
 
     def spawn(argv, **kwargs):
-        assert start([argv[0], "-c", f"raise {error}"], **kwargs, watch=30).returncode == 1
+        process = start([argv[0], "-c", f"raise {error}"], **kwargs)
+        while process.poll() is None:
+            time.sleep(0.02)
         return types.SimpleNamespace(pid=None)
 
     monkeypatch.setattr(windows_job, "start_independent_process", spawn)

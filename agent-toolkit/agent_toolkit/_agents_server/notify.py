@@ -39,7 +39,13 @@ def send_notification(
     if agent_id := (os.environ if environment is None else environment).get(agents_db.AGENT_ENV):
         delivery = auto_message(body, source="agents-notify", kind="delivery", attributes={"from": f"delegate:{agent_id}"})
         with agents_db.connect(state_root) as connection:
-            agents_db.post(connection, agent_id, "notice", {"sent_at": agents_db.now(), "body": delivery})
+            message_id = agents_db.post(connection, agent_id, "notice", {"sent_at": agents_db.now(), "body": delivery})
+        if message_id is None:
+            report_failure(
+                "この担当は破棄済みか記録がないため、委譲元へ通知を届けられない",
+                next_action="再送せず、同じ本文を完了報告へ含める",
+            )
+            return 4
         outcome.report_success("委譲元へ通知を1件保存した")
         return 0
 

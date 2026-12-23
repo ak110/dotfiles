@@ -343,7 +343,11 @@ class Wakes(Inbox):
             self._accept_wake(attempt, in_turn=True)
         else:
             self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
-            print(f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る", flush=True)
+            print(
+                "WARNING process-loop: "
+                f"実行中のオーケストレーターへ伝言を届けられなかった（{delivery}）。送り直すかturnの区切りで送る",
+                flush=True,
+            )
         self._save()
         return "continue"
 

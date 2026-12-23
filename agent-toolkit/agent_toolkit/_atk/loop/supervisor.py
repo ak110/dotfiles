@@ -186,6 +186,7 @@ class Supervisor(Commands, Drains):
             self._reconcile_failure_questions(now)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
+            print(f"ERROR process-loop: 点検が例外で終わった: {type(error).__name__}: {redact_secrets(str(error))}", flush=True)
             if not self._reload_state():
                 return "stop" if self._take_stop() else "continue"
             self._failure_continues(
@@ -205,7 +206,11 @@ class Supervisor(Commands, Drains):
             self.state = load(self.directory)
         except OSError as error:
             self._reload = True
-            print(f"スーパーバイザーの状態を読めない。次の点検で読み直す: {error}", file=sys.stderr, flush=True)
+            print(
+                f"WARNING process-loop: スーパーバイザーの状態を読めない。次の点検で読み直す: {error}",
+                file=sys.stderr,
+                flush=True,
+            )
             return False
         self._reload = False
         return True
@@ -572,6 +577,7 @@ class Supervisor(Commands, Drains):
             launch = self.ops.launch_status(key) if arguments is None else self.ops.start(key, arguments)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
+                "WARNING process-loop: "
                 f"オーケストレーターの起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
                 flush=True,
             )
@@ -605,7 +611,11 @@ class Supervisor(Commands, Drains):
         )
         # 休止の後は自動で試し直し、ユーザーの操作は変わらないため通知しない。  # pyfltr: allow-comment
         # 同じ理由で起動できない状態が続くときだけ、`_launch`が理由を添えて1回通知する。  # pyfltr: allow-comment
-        print(f"{detail}。{clock(st.failure_pause_until)}までオーケストレーターの起動を休み、その後に再び試す", flush=True)
+        print(
+            "ERROR process-loop: "
+            f"{detail}。{clock(st.failure_pause_until)}までオーケストレーターの起動を休み、その後に再び試す",
+            flush=True,
+        )
         return "continue"
 
     def orchestrator_sessions(self) -> set[str]:

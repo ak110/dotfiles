@@ -193,7 +193,11 @@ class Inbox(Audits):
         try:
             view = message_box.claim(self.box, st.supervisor_id, now=now, held=held, draining=st.drain is not None)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
-            print(f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}", flush=True)
+            print(
+                "WARNING process-loop: "
+                f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}",
+                flush=True,
+            )
             return False
         if view is None:
             return False
@@ -362,7 +366,10 @@ def _capture_improvements(session: object, result: str | None = None, notices: s
     try:
         intake_status.capture_unsorted(str(session), found)
     except (OSError, ValueError, filelock.Timeout) as error:
-        print(f"改善点を受付へ保存できない: {type(error).__name__}: {redact_secrets(str(error))}", flush=True)
+        print(
+            f"WARNING process-loop: 改善点を受付へ保存できない: {type(error).__name__}: {redact_secrets(str(error))}",
+            flush=True,
+        )
         return len({line for line, _ in found})
     return 0
 

@@ -8,14 +8,18 @@ import time
 from pathlib import Path
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi import background_sync, entries, snapshot, uwi_scan
+from agent_toolkit._atk.wi import background_sync, entries, snapshot, sync, uwi_scan
 from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, remote
 
 _POLL_SECONDS = 1.0
 _SYNC_SECONDS = 60.0
+# 取得は`_SYNC_SECONDS`ごとに頼む。3回分の間に1回も成功していなければ、最新の状態を見ていないとみなす。  # pyfltr: allow-comment
+_STALE_SECONDS = 3 * _SYNC_SECONDS
+_UNCONFIRMED = 5
 
 
 def index_path(notes: Path) -> Path:
@@ -81,6 +85,23 @@ def _reports(notes: Path, names: set[str]) -> list[str]:
     )
 
 
+def _unconfirmed_reason(notes: Path, waited: float) -> str | None:
+    """別の場所の変更が届いていたかを確かめられない理由。確かめられていればNone。  pyfltr: allow-comment"""
+    if not sync.has_remote(notes):
+        return None
+    status = background_sync.read_status(notes)
+    fetched = status.get("last_fetch")
+    fetched = fetched if isinstance(fetched, (int, float)) else None
+    if fetched is not None and time.time() - fetched < _STALE_SECONDS:
+        return None
+    # 短い待機は、頼んだ取得が終わる前に時間切れになる。前の取得が失敗していなければ異常とみなさない。  # pyfltr: allow-comment
+    failed = status.get("state") in {"failed", "recovery-required", "retry-pending"}
+    if not failed and waited < _STALE_SECONDS:
+        return None
+    cause = (failed and status.get("reason")) or "取得が終わらない"
+    return f"private-notesを取得できていない（最後の成功: {display_time.format_display_time(fetched)}）: {cause}"
+
+
 def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
     try:
         baseline = snapshot.read(args.new_since) if args.new_since is not None else frozenset()
@@ -100,7 +121,8 @@ def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
         )
         return 2
 
-    deadline = time.monotonic() + args.timeout
+    started = time.monotonic()
+    deadline = started + args.timeout
     names = set(args.uwi)
     try:
         index = index_path(notes)
@@ -119,9 +141,17 @@ def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
                 previous = stamp
             now = time.monotonic()
             if now >= deadline:
+                if (reason := _unconfirmed_reason(notes, now - started)) is not None:
+                    outcome.report_failure(
+                        f"回答や新着の有無を確かめられない: {reason}",
+                        next_action="未回答と判断せず、`atk wi pull`で取得し、失敗の理由を解消してから同じ待機を再実行する",
+                    )
+                    return _UNCONFIRMED
                 print("WIの待機時間が終了した（条件に一致する項目は未検知）。", file=sys.stderr)
                 return 3
             if now >= next_sync:
+                if not next_sync:
+                    background_sync.warn_if_unhealthy(notes)
                 background_sync.schedule(notes)
                 next_sync = now + _SYNC_SECONDS
             remaining = deadline - time.monotonic()
