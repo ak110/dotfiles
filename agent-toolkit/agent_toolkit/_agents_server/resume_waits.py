@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import datetime
 import logging
@@ -148,6 +149,19 @@ def has_pending_auto_resume_targets(session: SessionState) -> bool:
 def is_background_completion_wait(session: SessionState) -> bool:
     """期限の有無から独立して、子と背景処理の完了待ちの保留を識別する。"""
     return isinstance(session.hold, turn_state.BackgroundWait)
+
+
+def waits_only_for_children(session: SessionState) -> bool:
+    """`atk agents wait`だけを背景に残し、子の完了を待っているか。  pyfltr: allow-comment
+
+    検査などほかのタスクが動くか、CLIが次のturnを始めうる間は偽を返す。
+    """
+    return (
+        is_background_completion_wait(session)
+        and bool(session.live_tasks)
+        and all(task.waits_for_children for task in session.live_tasks.values())
+        and not cli_turn_may_continue(session)
+    )
 
 
 def is_observation_preserving_reply(session: SessionState) -> bool:
@@ -317,6 +331,34 @@ def _connection_failure_fields(session: SessionState) -> ConnectionFailureFields
     }
 
 
+@dataclasses.dataclass(frozen=True)
+class FailedConnections:
+    """作業を始める前に接続が失敗した会話を捨てて始め直す時に、次の会話へ渡す失敗の記録。  pyfltr: allow-comment"""
+
+    failures: dict[str, str]
+    details: dict[str, dict[str, Any]]
+    subscription_retry_at: float | None
+
+    @classmethod
+    def of(cls, session: SessionState) -> FailedConnections:
+        return cls(
+            dict(session.claude_connection_failures),
+            dict(session.claude_connection_failure_details),
+            session.claude_subscription_retry_at,
+        )
+
+    def apply_to(self, session: SessionState) -> None:
+        session.claude_connection_failures = dict(self.failures)
+        session.claude_connection_failure_details = dict(self.details)
+        session.claude_subscription_retry_at = self.subscription_retry_at
+
+
+FAILED_CONNECTIONS: contextvars.ContextVar[FailedConnections | None] = contextvars.ContextVar(
+    "FAILED_CONNECTIONS", default=None
+)
+"""この起動で試さない接続。同じ依頼を次の接続の新しい会話として始め直す間だけ渡す。  pyfltr: allow-comment"""
+
+
 def _default_role(session: SessionState) -> Literal["orchestrator", "delegate"]:
     return "orchestrator" if session.model_type == "cli" else "delegate"
 
@@ -469,6 +511,8 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         return False
     if credit_error and limit is None:
         limit = claude_usage_limit.UsageLimitState("rejected", "api_credits", None)
+        if "subscription" not in order:
+            payg_reason = "サブスクリプションの課金先を確認できない。確認できれば残高を待たずに続ける"
     assert limit is not None
     if (handoff := _candidate_handoff(session, limit, original_error)) is not None:
         clear_usage_limit_wait(session)
@@ -530,7 +574,9 @@ def schedule_payg_check(session: SessionState) -> None:
     error = session.api_error or {}
     error.pop("payg_check_at", None)
     session.claude_payg_check_at = None
-    if _waits_for_subscription(session):
+    if _waits_for_credits(session):
+        session.claude_payg_check_at = asyncio.get_running_loop().time() + PAYG_CHECK_SECONDS
+    elif _waits_for_subscription(session):
         delay = PAYG_FAILED_CHECK_SECONDS if "payg" in session.claude_connection_failures else PAYG_CHECK_SECONDS
         session.claude_payg_check_at = asyncio.get_running_loop().time() + delay
         if session.claude_connection == "subscription":
@@ -551,12 +597,22 @@ def _waits_for_subscription(session: SessionState) -> bool:
     )
 
 
+def _waits_for_credits(session: SessionState) -> bool:
+    """残高不足の後、続ける接続が見つからずに待っているか。  pyfltr: allow-comment"""
+    return (
+        session.engine == "claude"
+        and session.claude_connection == "credits"
+        and not session.interrupt_requested
+        and isinstance(session.hold, turn_state.UsageLimitWait)
+    )
+
+
 def payg_check_due(session: SessionState) -> bool:
-    """解除予定より前に、従量課金で再開できるかを確かめる時刻かを返す。  pyfltr: allow-comment
+    """解除予定より前に、ほかの接続で再開できるかを確かめる時刻かを返す。  pyfltr: allow-comment
 
     世代の移譲で予定を失った待機は、移譲先の最初の点検で確かめる。
     """
-    if not _waits_for_subscription(session):
+    if not _waits_for_subscription(session) and not _waits_for_credits(session):
         return False
     due = session.claude_payg_check_at
     return due is None or asyncio.get_running_loop().time() >= due
@@ -567,6 +623,8 @@ def next_route(session: SessionState) -> claude_connection.Connection | configur
 
     待ち始めた後に、方針か、従量課金・別の候補の余地が変わった時に使う。
     """
+    if _waits_for_credits(session):
+        return _usable_after_credits(session)
     limit = session.usage_limit
     if limit is None:
         return None
@@ -577,6 +635,19 @@ def next_route(session: SessionState) -> claude_connection.Connection | configur
         if route == "candidate" and (handoff := _candidate_handoff(session, limit, cause)) is not None:
             return handoff
     return None
+
+
+def _usable_after_credits(session: SessionState) -> claude_connection.Connection | None:
+    """残高不足で待つ会話を続けられる、まだ失敗していない接続を返す。  pyfltr: allow-comment
+
+    サブスクリプションの課金先の観測を取り直せない間に失敗すると、続ける接続がないと判定して待つ。
+    観測が戻れば残高の回復を待たずに続ける。
+    """
+    if connection_limit.current() is not None:
+        return None
+    role = session.claude_role or _default_role(session)
+    choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
+    return next((choice for choice in choices.connections if choice.kind not in session.claude_connection_failures), None)
 
 
 def usable_payg(session: SessionState) -> claude_connection.Connection | None:
@@ -602,9 +673,13 @@ def usable_payg(session: SessionState) -> claude_connection.Connection | None:
 
 
 def begin_payg_retry(session: SessionState, selected: claude_connection.Connection) -> None:
-    """解除待ちの会話を、選んだ従量課金の接続での再開へ回す。  pyfltr: allow-comment"""
+    """解除待ちの会話を、選んだ接続での再開へ回す。  pyfltr: allow-comment"""
     assert isinstance(session.hold, turn_state.UsageLimitWait)
     result = session.hold.result
+    if session.claude_connection == "credits":
+        session.usage_limit = None
+        _switch_connection(session, selected, result)
+        return
     limit = session.usage_limit
     now = time.time()
     session.claude_subscription_retry_at = (
@@ -614,12 +689,16 @@ def begin_payg_retry(session: SessionState, selected: claude_connection.Connecti
     )
     session.claude_connection_failures.pop("payg", None)
     session.claude_connection_failure_details.pop("payg", None)
+    _switch_connection(session, selected, result)
+    _LOG.info("claude_payg_retry session_id=%s turn=%s", session.session_id, session.turn_seq)
+    state_publication.notify_touch_listeners(session)
+
+
+def _switch_connection(session: SessionState, selected: claude_connection.Connection, result: Any) -> None:
     session.claude_connection = selected.kind
     session.claude_api_env_file = selected.api_env_file
     session.claude_payg_check_at = None
     session.hold_result(turn_state.ClaudeConnectionWait(result))
-    _LOG.info("claude_payg_retry session_id=%s turn=%s", session.session_id, session.turn_seq)
-    state_publication.notify_touch_listeners(session)
 
 
 def hold_after_payg_refusal(session: SessionState, turn: HeldTurn, refusal: payg_spending.Refused) -> bool:

@@ -242,6 +242,8 @@ class ClaudeStream(ClaudeTurns):
                 context_deliveries=deliveries,
             )
             session.claude_connection = connection_kind
+            if existing_session is None and (failed := resume_waits.FAILED_CONNECTIONS.get()) is not None:
+                failed.apply_to(session)
             session.confirmed_connection = confirmed_connection
             session.claude_api_env_file = api_env_file
             session.claude_credit_source = credit_source
@@ -590,6 +592,7 @@ class ClaudeStream(ClaudeTurns):
                 task_type=str(getattr(message, "task_type", None) or ""),
                 description=str(getattr(message, "description", None) or ""),
                 started_at=datetime.datetime.now().astimezone().isoformat(),
+                waits_for_children=getattr(message, "tool_use_id", None) in session.agents_wait_tool_uses,
             )
             session.touch()
             await self._notify_waiters()

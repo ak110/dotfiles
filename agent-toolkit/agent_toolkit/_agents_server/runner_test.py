@@ -179,7 +179,7 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
         (report,) = agents_db.pending_reports(connection, [_AGENT])
     assert json.loads(report["body"])["status"] == "completed"
     assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
-    assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume == _state()["conv_id"]
+    assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume is None
 
 
 _CALLER = {"environment": {}, "cwd": "/", "withheld": ["ANTHROPIC_API_KEY"], "required": ["ANTHROPIC_API_KEY"]}

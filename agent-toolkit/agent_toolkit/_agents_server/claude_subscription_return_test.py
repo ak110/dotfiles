@@ -1,0 +1,113 @@
+"""利用上限で従量課金へ移ったClaudeの会話を、枠の回復後にサブスクリプションへ戻す。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import pathlib
+import time
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from agent_toolkit._agents_server import claude, session_views, state, turn_state, wait_output_tracking
+from agent_toolkit._atk import claude_connection
+from agent_toolkit._testing.agents_server_support_claude import AssistantMessage, claude_manager
+
+pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.asyncio]
+
+
+@pytest.fixture(autouse=True)
+def _connections(monkeypatch: pytest.MonkeyPatch) -> None:
+    kinds: tuple[claude_connection.ConnectionKind, ...] = ("subscription", "payg")
+    connections = tuple(claude_connection.Connection(kind) for kind in kinds)
+    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(connections))
+    monkeypatch.setattr(claude_connection, "apply_current_settings", lambda connection, **_kw: connection)
+
+
+@pytest.mark.parametrize(("offset", "expected"), [(-1, "subscription"), (3600, "payg"), (None, "payg")])
+@pytest.mark.parametrize("model_type", ["execute", "orchestrate"])
+async def test_released_conversation_returns_after_the_reset(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, offset: int | None, expected: str, model_type: str
+) -> None:
+    retry_at = None if offset is None else time.time() + offset
+    ended = state.SessionState("ended", str(tmp_path), engine="claude", claude_connection="payg")
+    ended.claude_subscription_retry_at = retry_at
+    saved = state.SessionResumeState.from_session(ended)
+    assert saved.claude_subscription_retry_at == retry_at
+    resumed = state.SessionState("ended", str(tmp_path), engine="claude")
+    async with claude.ClaudeServerManager() as backend:
+        start = AsyncMock(return_value=resumed)
+        monkeypatch.setattr(backend, "_start_owned_task", start)
+        await backend.resume(
+            "ended",
+            state.ResumePrompt("続行"),
+            str(tmp_path),
+            model_type=model_type,
+            connection_kind="payg",
+            subscription_retry_at=saved.claude_subscription_retry_at,
+        )
+    assert start.await_args is not None and start.await_args.kwargs["connection_kind"] == expected
+    assert resumed.claude_subscription_retry_at == (retry_at if expected == "payg" else None)
+
+
+def _waiting(tmp_path: pathlib.Path, *, tasks: tuple[str, ...]) -> state.SessionState:
+    session = state.SessionState("waiting", str(tmp_path), engine="claude", claude_connection="payg", model_type="execute")
+    session.turn_seq = 1
+    session.cli_turn_state = "idle"
+    session.claude_subscription_retry_at = time.time() - 1
+    commands = {"wait": "atk agents wait", "check": "make test"}
+    for name in tasks:
+        message: Any = AssistantMessage("")
+        message.content = [{"id": f"use-{name}", "name": "Bash", "input": {"command": commands[name]}}]
+        wait_output_tracking.consume_claude_agents_server_message(session, message)
+        session.live_tasks[name] = state.LiveTask(
+            "local_bash", name, "2026-12-24T00:00:00+09:00", f"use-{name}" in session.agents_wait_tool_uses
+        )
+    result = {"status": "completed", "agent_message": "待機中: wait", "error": None}
+    session.hold_result(turn_state.BackgroundWait(result, None))
+    session.status = "running"
+    return session
+
+
+@pytest.mark.parametrize(
+    ("tasks", "fails", "kinds"),
+    [
+        (("wait",), False, ["subscription"]),
+        (("wait",), True, ["subscription", "payg"]),
+        (("wait", "check"), False, []),
+        ((), False, []),
+    ],
+)
+async def test_conversation_waiting_only_for_children_returns_during_the_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tasks: tuple[str, ...], fails: bool, kinds: list[str]
+) -> None:
+    async with claude_manager(monkeypatch, None) as (owner, backend):
+        session = _waiting(tmp_path, tasks=tasks)
+        owner.sessions[session.session_id] = session
+        session.live_child_session_ids.add("a2-00000000-0000-4000-8000-000000000001")
+        used: list[str] = []
+        prompts: list[str] = []
+
+        async def start(prompt: state.ResumePrompt, *_args: object, connection_kind: str, **_options: object) -> Any:
+            used.append(connection_kind)
+            if fails and connection_kind == "subscription":
+                raise RuntimeError("起動の失敗")
+
+            async def deliver(value: str) -> None:
+                prompts.append(value)
+
+            await prompt.deliver(deliver)
+            return session
+
+        monkeypatch.setattr(backend, "_start_owned_task", start)
+        for _ in range(2):
+            await owner._advance_child_session_wait(session)
+        assert used == kinds
+        assert session.claude_connection == (kinds[-1] if kinds else "payg")
+        assert all("atk agents wait" in prompt for prompt in prompts) and len(prompts) == bool(kinds)
+        assert session.live_child_session_ids, "子の追跡を失った"
+
+
+async def test_agents_see_the_connection() -> None:
+    row = {"session_id": "a2-x", "status": "running", "connection": "payg"}
+    assert session_views.public_session(row)["connection"] == "payg"

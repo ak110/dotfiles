@@ -122,6 +122,8 @@ class LiveTask:
     task_type: str
     description: str
     started_at: str
+    waits_for_children: bool = False
+    """子の完了を待つ`atk agents wait`か。止めても、やり直せば同じ結果を受け取れる。  pyfltr: allow-comment"""
 
 
 def finish_unowned_start(

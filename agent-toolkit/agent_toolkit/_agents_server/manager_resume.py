@@ -5,6 +5,7 @@ import contextlib
 import functools
 import logging
 import sqlite3
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -14,9 +15,11 @@ from agent_toolkit._agents_server import (
     backends,
     child_registry_reads,
     claude,
+    claude_messages,
     codex,
     codex_providers,
     configured_model,
+    engine_types,
     launch_prompts,
     launch_requests,
     manager_registry,
@@ -315,6 +318,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
             return
 
         await consume_agents_wait_background_outputs_async(session)
+        if session.claude_subscription_retry_at is not None and await self._return_waiting_to_subscription(session):
+            return
 
         own_pending = session.pending_result
         live_children = {child: session.claude_child_completion_tokens.get(child) for child in session.live_child_session_ids}
@@ -479,6 +484,47 @@ class ManagerResume(manager_registry.ManagerRegistry):
             backend = self._backend("codex")
             if isinstance(backend, codex.AppServerManager):
                 backend.schedule_archive(session)
+
+    async def _return_waiting_to_subscription(self, session: SessionState) -> bool:
+        """子の完了だけを待つ従量課金の会話を、枠の回復後にサブスクリプションで再開し、真を返す。  pyfltr: allow-comment
+
+        次のturnまで待つと、子が動く何時間もの間、従量課金の会話のまま残る。
+        止めるのは待機のコマンドだけで、子は別のプロセスで動き続ける。待機をやり直せば結果を受け取れる。
+        """
+        retry_at = session.claude_subscription_retry_at
+        if retry_at is None or time.time() < retry_at or not resume_waits.waits_only_for_children(session):
+            return False
+        # 戻せない間は、確かめる処理を周回ごとに繰り返さない。  # pyfltr: allow-comment
+        session.claude_subscription_retry_at = time.time() + resume_waits.PAYG_CHECK_SECONDS
+        role = engine_types.claude_connection_role(session.model_type)
+        if (
+            connection_limit.current() is not None
+            or await run_file_operation(claude_messages.subscription_connection, session.claude_connection, retry_at, role)
+            is None
+        ):
+            return False
+        outputs = "".join(f"- {path}\n" for path in sorted(session.agents_wait_background_outputs))
+        prompt = wrap_delivery_body(
+            "サブスクリプションの利用枠が戻ったため、接続先を切り替えて同じ会話を再開した。起動した子は動き続けている。\n"
+            "背景で動いていた`atk agents wait`は止まった。もう一度実行し、子の結果を受け取って続けてください。\n"
+            + (f"前の待機の出力に受け取り済みの結果があれば、それも使ってください:\n{outputs}" if outputs else "")
+        )
+        backend = cast(claude.ClaudeServerManager, self._backend(session.engine))
+        async with session.turn_control_lock:
+            if session.interrupt_requested or not resume_waits.waits_only_for_children(session):
+                return False
+            held = resume_waits.HeldTurn.of(session)
+            try:
+                await backend.return_to_subscription(session, prompt, finish_on_init_error=False)
+            except Exception as error:  # noqa: BLE001  # 戻せない時は元の接続で待機を続ける
+                _LOG.warning(
+                    "claude_subscription_return_failed session_id=%s error=%s", session.session_id, type(error).__name__
+                )
+                held.restore(session)
+            else:
+                return True
+        await self._resume_claude_wait(session, prompt)
+        return True
 
     async def _resume_claude_wait(self, session: SessionState, body: str) -> None:
         """CLI内の再試行を所有単位ごと回収し、killと同じ境界で同じ会話を再開する。"""
@@ -672,6 +718,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 provider_args["api_env_file"] = resume_state.claude_api_env_file
             if resume_state.engine == "claude" and resume_state.claude_connection is not None:
                 provider_args["connection_kind"] = resume_state.claude_connection
+            if resume_state.claude_subscription_retry_at is not None:
+                provider_args["subscription_retry_at"] = resume_state.claude_subscription_retry_at
             if resume_state.codex_model_provider is not None:
                 provider_args = {
                     "model_provider": resume_state.codex_model_provider,

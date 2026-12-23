@@ -615,4 +615,9 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
 
     @staticmethod
     def _start_outcome_observed(session: SessionState) -> bool:
-        return session.result_available or session.current_turn_output_observed or session.usage_limit_resume_at is not None
+        return (
+            session.result_available
+            or session.current_turn_output_observed
+            or session.usage_limit_resume_at is not None
+            or session.claude_api_resume_pending
+        )

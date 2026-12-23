@@ -127,6 +127,8 @@ class SessionState:
     claude_child_resume_retry_turn: int | None = None
 
     agents_wait_background_outputs: set[str] = dataclasses.field(default_factory=set)
+    agents_wait_tool_uses: set[str] = dataclasses.field(default_factory=set, repr=False)
+    """今のCLIが始めた`atk agents wait`の、ツール呼び出しのID。背景へ移った後も待機と見分ける。  pyfltr: allow-comment"""
     child_tool_uses: dict[str, tuple[str, dict[str, Any]]] = dataclasses.field(default_factory=dict, repr=False)
     # 未完了のツール呼び出し。キーは`tool_use_id`、値はツール名、そのブロックを受信した時刻および入力の1行要約の組とする。
     # `child_tool_uses`は`agents_server`のツール呼び出しの引数を孫session追跡のために保持する別の責務を持つため統合しない。

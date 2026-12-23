@@ -51,6 +51,7 @@ def consume_claude_agents_server_message(
                 session.child_tool_uses[tool_use_id] = (normalized, arguments)
             elif tool_name in ATK_SHELL_TOOLS and _is_agents_wait_command(tool_input):
                 session.child_tool_uses[tool_use_id] = (_AGENTS_WAIT_TOOL_USE, {})
+                session.agents_wait_tool_uses.add(tool_use_id)
             continue
 
         tool_use_id = _block_value(block, "tool_use_id")

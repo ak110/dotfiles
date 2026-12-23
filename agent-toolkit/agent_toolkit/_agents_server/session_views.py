@@ -96,6 +96,7 @@ def public_session(session: Mapping[str, Any], *, detailed: bool = False, human:
         "engine",
         "model",
         "effort",
+        "connection",
         "last_action",
         "result_available",
         "created_at",

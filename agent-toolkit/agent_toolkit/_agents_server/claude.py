@@ -14,6 +14,7 @@ import pathlib
 import shutil
 import sqlite3
 import typing
+from collections.abc import Mapping
 from typing import Any, Literal, cast
 
 from agent_toolkit._agents_server import (
@@ -44,7 +45,12 @@ from agent_toolkit._agents_server.claude_diagnostics import (
     _prepare_debug_file,
     rename_debug_file_for_session,
 )
-from agent_toolkit._agents_server.claude_messages import _connection_kind, _returns_to_subscription, consume_assistant_message
+from agent_toolkit._agents_server.claude_messages import (
+    _connection_kind,
+    _returns_to_subscription,
+    consume_assistant_message,
+    subscription_connection,
+)
 from agent_toolkit._agents_server.claude_options import (
     _LAUNCH_ALLOWED_TOOLS,
     _build_options,
@@ -81,6 +87,18 @@ __all__ = [
 ]
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
+
+
+def _avoid_empty_credits(
+    selected: connection_settings.Connection, session: SessionState | None, env: Mapping[str, str]
+) -> connection_settings.Connection:
+    """直前の1時間に残高不足が分かっていれば、続きを始める接続を`credits`から次の接続へ替える。  pyfltr: allow-comment"""
+    choices = claude_connection.candidates("delegate", env=env).connections
+    first = next(iter(api_credits.order(choices, _connection_kind, engine="claude")), selected)
+    if first.kind == "credits" or session is not None and first.kind in session.claude_connection_failures:
+        return selected
+    _LOG.info("claude_connection_reordered reason=api_credits resumed=true selected=%s", first.kind)
+    return first
 
 
 def check_dependencies() -> None:
@@ -148,7 +166,8 @@ class ClaudeServerManager(ClaudeStream):
         else:
             choices = claude_connection.candidates(role, env=inherited_env)
         failures = list(choices.diagnostics)
-        connections = choices.connections
+        failed = resume_waits.FAILED_CONNECTIONS.get()
+        connections = tuple(item for item in choices.connections if failed is None or item.kind not in failed.failures)
         if (
             not connections
             and config_resolution.PAYG_MODE.get() == "exclude"
@@ -159,6 +178,12 @@ class ClaudeServerManager(ClaudeStream):
             raise StartCandidateUnavailable(
                 "Claudeのサブスクリプション・クレジット接続が無いため1巡目では起動せず、他候補を先に試す",
                 scope="launch_engine",
+            )
+        if failed is not None and not connections:
+            from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
+
+            raise StartCandidateUnavailable(
+                "Claudeの失敗していない接続がない: " + "; ".join((*failed.failures, *failures)), scope="launch_engine"
             )
         if role == "delegate":
             # 同じプロセスで直前に残高不足を観測した場合は、クレジットで失敗して切り替える往復を省く。
@@ -226,6 +251,7 @@ class ClaudeServerManager(ClaudeStream):
         fast_mode: bool | None = None,
         api_env_file: str | None = None,
         connection_kind: connection_settings.ConnectionKind = "inherit",
+        subscription_retry_at: float | None = None,
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
@@ -235,6 +261,8 @@ class ClaudeServerManager(ClaudeStream):
     ) -> SessionState:
         """保存済みClaude sessionを新しい所有タスクで再開する。
 
+        `subscription_retry_at`は、利用上限でAPIへ移した会話の解除予定時刻である。  pyfltr: allow-comment
+        過ぎていればサブスクリプションへ戻す。
         `fast_mode`はCodexの速度の指定であり、本backendは受け取って使わない。
         """
         del fast_mode
@@ -264,6 +292,18 @@ class ClaudeServerManager(ClaudeStream):
             if delivery_class.classify(error) == delivery_class.UNDETERMINED:
                 delivery_class.mark(error, delivery_class.RESENDABLE)
             raise
+        role = engine_types.claude_connection_role(model_type)
+        if limit is None and role == "delegate" and selected_connection.kind == "credits":
+            selected_connection = await run_file_operation(
+                _avoid_empty_credits, selected_connection, existing_session, child_environment.inherited()
+            )
+        elif limit is None and (
+            subscription := await run_file_operation(
+                subscription_connection, selected_connection.kind, subscription_retry_at, role
+            )
+        ):
+            _LOG.info("claude_subscription_return session_id=%s", session_id)
+            selected_connection = subscription
         connection_kind = selected_connection.kind
         api_env_file = selected_connection.api_env_file
         isolation_env_files = selected_connection.isolation_env_files
@@ -274,6 +314,7 @@ class ClaudeServerManager(ClaudeStream):
             # 観測根拠は`docs/development/audit-records-agents-server.md`の
             # 「agent-toolkit/agent_toolkit/_agents_server/claude.py：CLIプロセスの終了とバックグラウンドタスクの通知：2026年11月19日」にある。  # noqa: E501
             existing_session.live_tasks.clear()
+            existing_session.agents_wait_tool_uses.clear()
             # SDKは作業ディレクトリがないと接続で失敗し、その時点で会話は次のturnへ進んでいるため、先に拒否する。
             # 渡し先を決めてから次のturnを始めるまでに待機を増やさないよう、同期で確かめる。
             launch_requests_preflight.require_working_directory(cwd)
@@ -281,7 +322,6 @@ class ClaudeServerManager(ClaudeStream):
             if isinstance(prompt, ChildCompletionPrompt):
                 prompt.child_delivery.reply_key = (existing_session.turn_seq, existing_session.started_at)
         selected = connection_kind
-        role = engine_types.claude_connection_role(model_type)
         _LOG.info("claude_connection_attempt connection=%s role=%s resumed=true", selected, role)
         try:
             session = await self._start_owned_task(
@@ -312,6 +352,8 @@ class ClaudeServerManager(ClaudeStream):
                 type(error).__name__,
             )
             raise
+        if existing_session is None:
+            session.claude_subscription_retry_at = None if selected == "subscription" else subscription_retry_at
         _LOG.info("claude_connection_selected session_id=%s connection=%s", session.session_id, selected)
         return session
 
@@ -571,7 +613,7 @@ class ClaudeServerManager(ClaudeStream):
         self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
     ) -> engine_types.ReplyResult | engine_types.Steered:
         channel = self._channels.get(session.session_id)
-        extra = {} if child_delivery is None else {"child_delivery": child_delivery}
+        extra: dict[str, Any] = {} if child_delivery is None else {"child_delivery": child_delivery}
         retry = child_delivery is not None and session.claude_child_resume_retry_turn == session.turn_seq
         if channel is None:
             if retry:
@@ -597,7 +639,7 @@ class ClaudeServerManager(ClaudeStream):
             and (session.terminal or held_without_pending)
             and _returns_to_subscription(session)
         ):
-            return await self._return_to_subscription(session, prompt, **extra)
+            return await self.return_to_subscription(session, prompt, **extra)
         payg = (
             PaygBinding(
                 await run_file_operation(
@@ -649,8 +691,13 @@ class ClaudeServerManager(ClaudeStream):
         if delivery != "effort_applied":
             raise RuntimeError(f"Claude effort設定を確認できない: {delivery}")
 
-    async def _return_to_subscription(
-        self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
+    async def return_to_subscription(
+        self,
+        session: SessionState,
+        prompt: str,
+        *,
+        child_delivery: ChildCompletionDelivery | None = None,
+        finish_on_init_error: bool = True,
     ) -> engine_types.ReplyResult | engine_types.Steered:
         """APIへ移した会話を、次のturnの指示とともにサブスクリプションの新しい所有タスクで再開する。
 
@@ -666,17 +713,21 @@ class ClaudeServerManager(ClaudeStream):
         session.claude_connection_failure_details.pop("subscription", None)
         _LOG.info("claude_subscription_return session_id=%s", session.session_id)
         try:
-            if child_delivery is None:
-                await self._resume_next_turn(session, prompt)
-            else:
-                await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
+            await self._resume_next_turn(
+                session, prompt, child_delivery=child_delivery, finish_on_init_error=finish_on_init_error
+            )
         except BaseException:
             session.claude_connection, session.claude_api_env_file, session.claude_subscription_retry_at = saved
             raise
         return {"delivery": "reply_started", "previous_result": previous_result}
 
     async def _resume_next_turn(
-        self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
+        self,
+        session: SessionState,
+        prompt: str,
+        *,
+        child_delivery: ChildCompletionDelivery | None = None,
+        finish_on_init_error: bool = True,
     ) -> None:
         if child_delivery is not None and not child_delivery.accept(session):
             raise RuntimeError("子の完了通知を待っていたターンは終了しました")
@@ -693,7 +744,7 @@ class ClaudeServerManager(ClaudeStream):
                 excluded_candidates=session.excluded_candidates,
                 turn_seq=session.turn_seq,
                 existing_session=session,
-                finish_on_init_error=child_delivery is None,
+                finish_on_init_error=finish_on_init_error and child_delivery is None,
             )
         except Exception:
             if (
