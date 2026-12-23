@@ -365,6 +365,40 @@ class TestStashLifecycle:
         assert _git(local, "rev-parse", "HEAD") == head
         assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
 
+    @pytest.mark.parametrize("stage", ["save", "restore"])
+    def test_interrupt_outside_the_pull_keeps_uncommitted_changes_in_the_worktree(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, stage: str
+    ) -> None:
+        """退避か復元の間のCtrl+Cは、変更を作業ツリーへ戻してから届く。  pyfltr: allow-comment"""
+        local, _seed, _remote = _create_git_pair(tmp_path)
+        (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
+        (local / "日本語 space.txt").write_text("untracked\n", encoding="utf-8")
+        before = _git(local, "status", "--porcelain=v1")
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", lambda *_args, **_kwargs: 0)
+        run_stash = update_dotfiles_stashing._run_worktree_stash
+        restore = update_dotfiles_stashing.restore_worktree
+
+        def interrupted_stash(*arguments: str) -> subprocess.CompletedProcess[str] | None:
+            result = run_stash(*arguments)
+            if arguments[0] == stage:
+                signal.raise_signal(signal.SIGINT)
+            return result
+
+        def interrupted_restore(ref: str) -> bool:
+            if stage == "restore":
+                signal.raise_signal(signal.SIGINT)
+            return restore(ref)
+
+        monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", interrupted_stash)
+        monkeypatch.setattr(update_dotfiles_stashing, "restore_worktree", interrupted_restore)
+
+        with pytest.raises(KeyboardInterrupt):
+            _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
+
+        assert _git(local, "status", "--porcelain=v1") == before
+        assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
+
     @pytest.mark.windows
     @pytest.mark.parametrize("origin", ["restore-conflict", "drop-failure", "reclaim-failure"])
     def test_left_backup_is_announced_then_deleted_after_retention(
