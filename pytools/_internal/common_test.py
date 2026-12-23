@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -452,3 +453,20 @@ def test_run_subprocess_env_replaces_the_whole_environment(monkeypatch):
     assert result is not None and result.stdout.split() == ["None", "child"]
     with pytest.raises(ValueError, match="同時に指定できない"):
         common.run_subprocess([sys.executable, "-c", ""], env=environment, env_overrides={})
+
+
+@pytest.mark.parametrize("source", ["", " \r\n", "\ufeff", "\ufeff{}", "{\r\n // メモ\r\n}"])
+def test_read_settings_accepts_forms_that_applications_accept(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "settings.json"
+    path.write_bytes(source.encode())
+    assert common.read_settings(path) == (source, {})
+    assert common.write_settings_hybrid(path, {}, {"a": 1}, source=source)
+    assert common.read_settings(path)[1] == {"a": 1}
+
+
+@pytest.mark.parametrize("content", ["{", "[]"])
+def test_read_settings_names_the_file_to_fix(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(str(path))):
+        common.read_settings(path)

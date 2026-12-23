@@ -412,6 +412,28 @@ def load_json_dict(
     return cast("dict[str, object]", data)
 
 
+def read_settings(path: Path) -> tuple[str | None, dict]:
+    """アプリの設定（コメント付きのJSON）を、元の文字列と内容で返す。  pyfltr: allow-comment
+
+    ファイルがなければ文字列はNoneとする。空のファイルはアプリと同じく設定なしとし、BOMと改行の種類は問わない。
+    読めない内容は、直すファイルを示すValueErrorにする。
+    """
+    try:
+        source = path.read_text(encoding="utf-8", newline="")
+    except FileNotFoundError:
+        return None, {}
+    text = source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if not text.strip():
+        return source, {}
+    try:
+        data = pytilpack.jsonc.loads(text)
+    except json.JSONDecodeError as error:
+        raise json.JSONDecodeError(f"{path} をJSONとして読めません: {error.msg}", error.doc, error.pos) from error
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} のルートにはJSONオブジェクトが必要です")
+    return source, data
+
+
 def _atomic_write(
     path: Path,
     writer: Callable[[typing.IO[typing.Any]], object],
@@ -577,6 +599,8 @@ def write_settings_hybrid(
             before_replace=verify_source,
         )
 
+    if source is not None and not source.removeprefix("\ufeff").strip():
+        source = None
     unedited = source
     if source is not None and isinstance(original, dict) and isinstance(data, dict):
         additions = {key: value for key, value in data.items() if key not in original}
@@ -592,10 +616,8 @@ def write_settings_hybrid(
                 if updates:
                     source = _edit_jsonc_values(source, updates)
                 return source == unedited or save(source)
-    if check_source:
-        bom = "\ufeff" if preserve_bom and expected is not None and expected.startswith(codecs.BOM_UTF8) else ""
-        return save(bom + json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-    return atomic_write_json(path, data, tag=tag, preserve_bom=preserve_bom)
+    bom = "\ufeff" if preserve_bom and expected is not None and expected.startswith(codecs.BOM_UTF8) else ""
+    return save(bom + json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def atomic_write_json(path: Path, data: object, *, tag: str | None = None, preserve_bom: bool = False) -> bool:

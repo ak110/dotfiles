@@ -10,7 +10,6 @@ import re
 import shutil
 from pathlib import Path
 
-import pytilpack.jsonc
 import yaml
 
 from pytools._internal import common, log_format, post_apply_outcome, setup_opencode_cli
@@ -123,9 +122,7 @@ def sync(root: Path, destination: Path) -> bool:
     config = destination / "opencode.jsonc"
     if not config.exists() and (destination / "opencode.json").exists():
         config = destination / "opencode.json"
-    original = pytilpack.jsonc.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
-    if not isinstance(original, dict):
-        raise ValueError(f"OpenCode設定がJSON objectでない: {config}")
+    source, original = common.read_settings(config)
     instructions = original.get("instructions", [])
     if not isinstance(instructions, list) or not all(isinstance(item, str) for item in instructions):
         raise ValueError(f"OpenCode設定のinstructionsが文字列配列でない: {config}")
