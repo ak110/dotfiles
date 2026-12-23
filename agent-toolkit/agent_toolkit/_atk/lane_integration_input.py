@@ -111,7 +111,7 @@ def _check_finalization_references(commands: list[list[str]], *, has_started_at:
     if references and not has_started_at:
         issues.append(
             "最終化argvが確定値を参照する場合は所有登録にlane_started_atが必要。委譲元が登録と同じ"
-            "`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
+            "`--lane`・`--wi`・統合先を指定して`atk lane create`を再実行し、"
             "値が記録されたことを確かめてからmanifestに時刻を記さずに統合を再開する"
         )
 
@@ -275,7 +275,7 @@ def integration_input(
         if names != expected:
             resuming = (record.get("integration") or {}).get("phase") in _SAVED_INPUT_PHASES
             if not resuming or (not issues and not _continues_frozen_wis(args, record, manifest, names, expected)):
-                issues.append(_wi_set_mismatch(record, names, expected))
+                issues.append(_wi_set_mismatch(record["lane"], names, expected))
         if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
             _check_unprocessed_wis(manifest, issues)
     if requires_verification is not None and verification == [] and requires_verification(manifest):
@@ -289,22 +289,15 @@ def integration_input(
     return manifest
 
 
-def _wi_set_mismatch(record: dict[str, typing.Any], names: set[str], expected: set[str]) -> str:
-    selection_file = record.get("selection_file")
-    if selection_file is not None and pathlib.Path(selection_file).is_file():
-        source = f"選定原本{selection_file}のレーン{record['lane']}"
-    elif selection_file is not None:
-        source = f"選定原本{selection_file}が読めないため登録の割当のWI（wis）"
-    else:
-        source = "登録の割当のWI（wis）"
-    parts = [f"manifestのWI集合が選定の今回のレーン集合と一致しない（照らした集合: {source}）"]
+def _wi_set_mismatch(lane: str, names: set[str], expected: set[str]) -> str:
+    parts = [f"manifestのWI集合が{lane}の登録の割当のWI（wis）と一致しない"]
     if missing := sorted(expected - names):
         parts.append(
             f"足りないWI: {', '.join(missing)}。今回処理しないWIもcommands: []でwisへ並べ、"
             "今回処置したWIだけをprocessed_wisに入れる"
         )
     if extra := sorted(names - expected):
-        parts.append(f"余分なWI: {', '.join(extra)}。選定のレーンに無いWIはwisから外す")
+        parts.append(f"余分なWI: {', '.join(extra)}。割当に無いWIはwisから外す")
     return "。".join(parts)
 
 
@@ -325,7 +318,7 @@ def _check_unprocessed_wis(manifest: dict[str, typing.Any], issues: list[str]) -
         )
     else:
         issues.append(
-            "processed_wisを省略するとwisの全件を処置済みとして選定へ記録するが、"
+            "processed_wisを省略するとwisの全件を処置済みとして登録へ記録するが、"
             f"処置していない保留・未着手のWIがある: {', '.join(found)}。"
             "processed_wisに今回処置したWIだけを明示し、それらのWIを含めない"
         )
@@ -433,7 +426,7 @@ def implementation_adoptions(manifest: dict[str, typing.Any], *, reused: typing.
 def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
     expected = set(_lane_records.allocation(record)["lane_wis"])
     if missing := finalization_wis(manifest) - expected:
-        raise ValueError(Check.OWNER.explain(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}"))
+        raise ValueError(Check.OWNER.explain(f"今回最終化するWIがレーンの割当に無い: {sorted(missing)}"))
 
 
 def integration_started_at(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> datetime.datetime | None:
@@ -503,10 +496,6 @@ def amend_finalization(
             )
         )
     old, new = manifest_snapshot(previous["manifest"]), identity["manifest"]
-    if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
-        raise ValueError(
-            Check.MISTAKE.explain("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-        )
     if not force:
         if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
             raise ValueError(

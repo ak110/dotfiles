@@ -1,6 +1,6 @@
-"""選定からレーンの統合・採否・次回の選定までを、公開CLIだけでつないで通す。
+"""候補の一覧からレーンの統合・採否・次の割り当てまでを、公開CLIだけでつないで通す。
 
-前の段のコマンドが作った出力（候補原本、選定YAML、所有登録、レビュー表、WIの状態）をそのまま次の段へ渡し、
+前の段のコマンドが作った出力（候補の一覧、所有登録、レビュー表、WIの状態）をそのまま次の段へ渡し、
 段どうしの受け渡しの食い違いを統合の前に検出する。段ごとの分岐の網羅は各モジュールの試験が持つ。
 2026-12-01に巡回を止めた事例を回帰の入力にし、未修正の事例は担当のAWIが直すまで`xfail(strict=True)`で置く。
 WIの背景同期は個別の試験で扱い、この通し試験では公開CLIの明示同期で送り先を更新する。
@@ -19,8 +19,8 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_steps
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._atk import lane_activity, lane_integration_steps
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
@@ -30,17 +30,13 @@ from agent_toolkit._testing.process_flow_support import _create_lane as _create_
 from agent_toolkit._testing.process_flow_support import _fill as _fill
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
-from agent_toolkit._testing.process_flow_support import _generate as _generate
 from agent_toolkit._testing.process_flow_support import _help_lines as _help_lines
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _initial_two_lanes as _initial_two_lanes
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
-from agent_toolkit._testing.process_flow_support import _judgment as _judgment
 from agent_toolkit._testing.process_flow_support import _manifest as _manifest
-from agent_toolkit._testing.process_flow_support import _merge as _merge
 from agent_toolkit._testing.process_flow_support import _one_lane as _one_lane
 from agent_toolkit._testing.process_flow_support import _review as _review
-from agent_toolkit._testing.process_flow_support import _rows as _rows
 from agent_toolkit._testing.process_flow_support import _state as _state
 from agent_toolkit._testing.process_flow_support import _stem as _stem
 
@@ -49,128 +45,54 @@ pytestmark = pytest.mark.timeout(120)
 
 
 @pytest.mark.cpu_limit(
-    2.0, reason="WI投入から選定・レーン・統合・採否・追加の選定までを公開CLIで通す。Linuxの所有CPUの観測は0.95秒。"
+    3.0, reason="WI投入から割り当て・統合・採否・次の割り当て・縮小までを公開CLIで通す。Linuxの所有CPUの観測は1.5秒。"
 )
-def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
-    first, others, selection = _initial_two_lanes(flow)
-    record = _create_lane(flow, selection, "lane-01")
-    assert record["wis"] == [first]
+def test_lane_integration_and_next_assignment(flow: _Flow) -> None:
+    first, others = _initial_two_lanes(flow)
+    candidates = _candidates(flow, "initial").read_text(encoding="utf-8")
+    assert all(wi in candidates for wi in (first, *others))
+    record = _create_lane(flow, "lane-01", first)
+    waiting = _create_lane(flow, "lane-02", *others)
+    assert record["wis"] == [first] and waiting["wis"] == others
+    third = _add_awi(flow, "third")
+    create = ("lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", "lane-03", "--wi")
+    code, _, err = flow.atk(*create, others[0])
+    assert code != 0 and "lane-02" in err, "別のレーンに割り当てたWIは重ねられない"
+    code, _, err = flow.atk(*create, third)
+    assert code != 0 and "上限2" in err, err
+    assert _state(flow, third) == "inbox"
     head = _implement(flow, record, first)
     _review(flow, record, first)
 
     # 統合先が前進した場合: 他レーンの先行統合をmergeして検証し、最終化でWIを採用する。  pyfltr: allow-comment
-    (flow.repo / "README.md").write_text("先行統合\n", encoding="utf-8")
-    git_repository.commit_all(flow.repo, "他レーンの先行統合")
+    _advance_target(flow)
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+    flow.ok("wi", "commit")
     code, result, err = _integrate(flow, record, head, manifest)
     assert code == 0, err
     assert result["phase"] == "finalized"
     assert (flow.repo / "src" / "first.py").is_file() and (flow.repo / "README.md").is_file()
-    assert _rows(selection)[first]["統合状態"] == "統合済み"
+    assert _stored(record)["processed_wis"] == [first]
     assert _state(flow, first) == "adopted"
 
     # 20261201-153138-001: 統合を終えたlane-01へ次のWIを合流させる。  pyfltr: allow-comment
-    # 稼働中のlane-02と合わせて上限Bに達していても止めない。  pyfltr: allow-comment
-    third = _add_awi(flow, "third")
-    code, out, err = _merge(flow, selection, {third: "lane-01"}, "addition")
-    assert code == 0, out + err
-    assert _rows(selection)[third]["レーン"] == "lane-01"
-    assert set(others) <= set(_rows(selection))
+    # 稼働中のlane-02と合わせて上限に達していても止めない。  pyfltr: allow-comment
+    added = _create_lane(flow, "lane-01", first, third)
+    assert added["reused"] and added["started_wis"] == [third]
+    assert _stored(record)["wis"] == [first, third] and _stored(waiting)["wis"] == others
+
+    # 並べなかったWIは割当から外れ、別のレーンで始められるinboxへ戻る。  pyfltr: allow-comment
+    shrunk = _create_lane(flow, "lane-02", *others[:-1])
+    assert shrunk["returned_wis"] == [others[-1]] and _stored(waiting)["wis"] == others[:-1]
+    assert _state(flow, others[-1]) == "inbox" and _state(flow, others[0]) == "processing"
 
 
-@pytest.mark.cpu_limit(1.0, reason="選定の公開入口とUWI・元AWIの終了を通す。Linuxの所有CPUの観測は0.59秒。")
-@pytest.mark.parametrize("finalization", ["lane", "manual"])
-def test_answered_uwi_allocation_gap_is_visible_until_closed(
-    flow: _Flow, finalization: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    first, selection, record, head = _one_lane(flow)
-    follow = _add_awi(flow, "follow")
-    uwi = "20261201-012345-001.md"
-    unanswered = "20261201-012345-002.md"
-    for name, answer in ((uwi, "反映する。"), (unanswered, "")):
-        wi_entry_files.entry_path(flow.notes, name, state="inbox").write_text(
-            "---\ntype: uwi\nstate: inbox\ntarget_repo: github.com/test/repo\n---\n"
-            f"\n## 質問\n\n確認事項\n\n## 回答\n\n{answer}\n",
-            encoding="utf-8",
-        )
-    git_repository.commit_all(flow.notes, "確認項目")
-    git_repository.run_git(flow.notes, "push", "origin", "main")
-    preflight = ("run-script", "pick-wi-check", "--", str(selection), "--work-dir", str(flow.repo))
-    baseline = selection.read_bytes()
-    notes_head = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
-    out = flow.ok(*preflight, "--unassigned-ready")
-    records = {row["wi"]: row for row in json.loads(out)["unassigned"]}
-    assert records[uwi]["type"] == "uwi" and "回答済みUWI" in records[uwi]["next_action"]
-    assert unanswered not in records
-    candidates = _candidates(flow, "answer-gap", initial=False)
-    judgment = _judgment(flow, "answer-gap", {follow: "lane-01"}).read_text(encoding="utf-8")
-    addition = (*preflight, "--merge", "-", "--candidate-file", str(candidates))
-    for malformed in ("選定: [", "選定: @不正"):
-        for mode in (("--unassigned-ready",), ("--output", str(selection))):
-            code, out, err = flow.atk_with_stdin(malformed, *addition, *mode)
-            assert code == 2 and not out and "判断YAMLの構文が不正:" in err, out + err
-            assert "次の操作: コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する" in err
-            assert "Traceback" not in err
-    malformed_file, generation_output = (flow.tmp / name for name in ("malformed.yaml", "generated.yaml"))
-    malformed_file.write_text("選定: [", encoding="utf-8")
-    code, out, err = flow.atk(
-        "run-script",
-        "pick-wi-check",
-        "--",
-        str(malformed_file),
-        "--generate",
-        "--work-dir",
-        str(flow.repo),
-        "--candidate-file",
-        str(candidates),
-        "--output",
-        str(generation_output),
-    )
-    assert code == 2 and not out and not generation_output.exists(), out + err
-    assert "判断YAMLの構文が不正:" in err and "line 1" in err
-    assert "次の操作: コマンドへ渡した判断YAMLの構文を直し、同じコマンドを再実行する" in err
-    code, out, err = flow.atk_with_stdin(judgment, *addition, "--unassigned-ready")
-    assert code == 0, err
-    assert [row["wi"] for row in json.loads(out)["unassigned"]] == [uwi]
-    code, out, err = flow.atk_with_stdin(judgment, *addition, "--unassigned-ready", "--wi", follow)
-    assert code == 0 and json.loads(out)["unassigned"] == [], err
-    code, _, err = flow.atk_with_stdin(judgment, *addition, "--output", str(selection))
-    assert code == 2 and f"{uwi}: 着手できる候補に割当がない" in err
-    assert selection.read_bytes() == baseline and _state(flow, uwi) == "inbox"
-    assert _state(flow, unanswered) == "inbox"
-    assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == notes_head
-
-    flow.ok("wi", "start-processing", uwi, "--target-repo", str(flow.repo))
-    ending = ("wi", "adopt", uwi, "--target-repo", str(flow.repo), "--note", "確認の回答を元の作業に反映した。")
-    assert _state(flow, uwi) == _state(flow, first) == "processing"
-    assert _rows(selection)[first].get("統合状態") != "統合済み"
-    with monkeypatch.context() as patch:
-        patch.setenv("AI_AGENT", "1")
-        code, _, err = flow.atk(*ending)
-        assert code == 1 and uwi in err and "--answer-dispositions" in err
-        assert _state(flow, uwi) == "processing"
-        disposition = json.dumps({uwi: {"reason": "今回の確認だけに適用する"}}, ensure_ascii=False)
-        flow.ok(*ending, "--answer-dispositions", disposition)
-    assert _state(flow, uwi) == "adopted"
-    saved = flow.ok("wi", "show", uwi, "--skip-pull")
-    assert saved.count("確認の回答を元の作業に反映した。") == 1
-    assert "回答を保存対象外とした理由: 今回の確認だけに適用する" in saved
-    if finalization == "lane":
-        flow.ok("wi", "commit")
-        manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
-        code, result, err = _integrate(flow, record, head, manifest)
-        assert code == 0 and result["phase"] == "finalized", err
-    else:
-        git_repository.run_git(flow.repo, "merge", "--ff-only", head)
-        flow.ok("wi", "adopt", first, "--target-repo", str(flow.repo), "--commit", head, "--note", "統合済み")
-    assert _state(flow, first) == "adopted"
-    code, _, err = _merge(flow, selection, {follow: "lane-01"}, "answer-closed", limit=False, start=False)
-    assert code == 0, err
-    assert _rows(selection)[follow]["レーン"] == "lane-01"
+def _stored(record: dict[str, Any]) -> dict[str, Any]:
+    return json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
 
 
 def test_lane_preflight_reports_independent_manifest_issues(flow: _Flow) -> None:
-    wi, _, record, head = _one_lane(flow)
+    wi, record, head = _one_lane(flow)
     _advance_target(flow)
     manifest = _manifest(
         flow,
@@ -195,11 +117,8 @@ def test_integration_manifest_example_from_help_is_accepted(flow: _Flow) -> None
 
     20261222-114312-004: レビュー済みHEADを全件へ渡す例が、他のWIのcommitを対応commitに残した。  pyfltr: allow-comment
     """
-    first, _others, selection = _initial_two_lanes(flow)
-    rejected, unfinished = (_add_awi(flow, name) for name in ("rejected", "unfinished"))
-    code, out, err = _merge(flow, selection, {rejected: "lane-01", unfinished: "lane-01"}, "addition")
-    assert code == 0, out + err
-    record = _create_lane(flow, selection, "lane-01")
+    first, rejected, unfinished = (_add_awi(flow, name) for name in ("first", "rejected", "unfinished"))
+    record = _create_lane(flow, "lane-01", first, rejected, unfinished)
     commits = {wi: _implement(flow, record, wi) for wi in (first, rejected)}
     _review(flow, record, first)
     [example] = [line for line in _help_lines(flow, "lane", "integrate") if line.startswith('{"wis"')]
@@ -227,31 +146,37 @@ def test_integration_manifest_example_from_help_is_accepted(flow: _Flow) -> None
     assert recorded == {first: True, rejected: False}, shown
 
 
-@pytest.mark.cpu_limit(2.0, reason="選定・統合・延期adopt・追加の選定を公開CLIで通す。Linuxの所有CPUの観測は0.90秒。")
-def test_deferred_adopt_does_not_block_next_selection(flow: _Flow) -> None:
-    first, others, selection = _initial_two_lanes(flow)
-    record = _create_lane(flow, selection, "lane-01")
+@pytest.mark.cpu_limit(3.0, reason="部分統合・延期adopt・観測の引き渡し・残りの統合・回収を公開CLIで通す。")
+def test_partial_integration_observation_handoff_and_delete(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    first, second = (_add_awi(flow, name) for name in ("first", "second"))
+    record = _create_lane(flow, "lane-01", first, second)
     head = _implement(flow, record, first)
     _review(flow, record, first)
-    # 公開後の観測まで採否を延期する: 終了操作を持たず、処置済みとして統合する。  pyfltr: allow-comment
+    # 公開後の観測まで採否を延期し、未着手のWIはレーンに残して、終えた成果だけを統合する。  pyfltr: allow-comment
     _observation_resume(flow, first, head)
-    manifest = _manifest(flow, [{"name": first, "commands": []}], processed_wis=[first])
+    rows: list[dict[str, Any]] = [{"name": first, "commands": []}, {"name": second, "commands": []}]
+    code, result, err = _integrate(flow, record, head, _manifest(flow, rows, processed_wis=[]))
+    assert code == 0 and result["phase"] == "finalized", err
+    assert _state(flow, first) == _state(flow, second) == "processing"
+
+    # 観測を引き渡したWIは割当から外れ、残りのWIのためにレーンを保つ。  pyfltr: allow-comment
+    delete = ("lane", "delete", "--lane", "lane-01")
+    code, out, err = flow.atk(*delete, "--handoff-observation", first)
+    assert code == 1 and not json.loads(out)["removed"], out + err
+    assert _stored(record)["wis"] == [second] and _state(flow, first) == "processing"
+    head = _implement(flow, record, second)
+    _review(flow, record, second)
+    manifest = _manifest(flow, [{"name": second, "commands": [_adopt(flow, second, head)]}])
     code, result, err = _integrate(flow, record, head, manifest)
     assert code == 0 and result["phase"] == "finalized", err
-    assert _rows(selection)[first]["統合状態"] == "統合済み"
-    assert _state(flow, first) == "processing"
-
-    # 常駐の巡回が処理可能な候補を全て取り直して追加する（--wiで限定しない）。  pyfltr: allow-comment
-    third = _add_awi(flow, "third")
-    code, out, err = _merge(flow, selection, {third: "lane-02"}, "addition", limit=False)
-    assert code == 0, out + err
-    assert _rows(selection)[third]["レーン"] == "lane-02"
-    assert set(others) <= set(_rows(selection))
+    assert json.loads(flow.ok(*delete))["removed"] == ["lane-01"]
+    assert _state(flow, second) == "adopted" and _state(flow, first) == "processing"
 
 
 @pytest.mark.cpu_limit(2.0, reason="統合の中断と世代交代の後の再開を公開CLIで通す。")
 def test_integration_resumes_after_generation_change(flow: _Flow) -> None:
-    first, selection, record, head = _one_lane(flow)
+    first, record, head = _one_lane(flow)
     # レーン担当が配布物の`<plugin root>/scripts/atk`で終了の操作を組む。この配布物は世代交代で消える。  pyfltr: allow-comment
     generation = flow.tmp / "generation-old"
     launcher = generation / "scripts" / "atk"
@@ -284,12 +209,12 @@ def test_integration_resumes_after_generation_change(flow: _Flow) -> None:
     code, result, err = _integrate(flow, record, head, manifest)
     assert code == 0 and result["phase"] == "finalized", err
     assert _state(flow, first) == "adopted"
-    assert _rows(selection)[first]["統合状態"] == "統合済み"
+    assert _stored(record)["processed_wis"] == [first]
 
 
 @pytest.mark.cpu_limit(2.0, reason="一時的なロックの下での統合を公開CLIで通す。")
 def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
-    first, selection, record, head = _one_lane(flow)
+    first, record, head = _one_lane(flow)
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
     common = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     lock = common / "packed-refs.lock"
@@ -302,12 +227,12 @@ def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
     finally:
         release.join()
     assert code == 0 and result["phase"] == "finalized", err
-    assert _rows(selection)[first]["統合状態"] == "統合済み"
+    assert _stored(record)["processed_wis"] == [first]
 
 
 @pytest.mark.cpu_limit(2.0, reason="統合先branchを別のworktreeに持つリポジトリでの統合を公開CLIで通す。")
 def test_integration_uses_worktree_with_target_branch(flow: _Flow) -> None:
-    first, selection, record, head = _one_lane(flow)
+    first, record, head = _one_lane(flow)
     # 主checkoutは作業用のbranchへ移り、統合先のmainは別のworktreeにある。  pyfltr: allow-comment
     git_repository.run_git(flow.repo, "switch", "--quiet", "-c", "work")
     target = flow.tmp / "main-worktree"
@@ -316,12 +241,12 @@ def test_integration_uses_worktree_with_target_branch(flow: _Flow) -> None:
     code, result, err = _integrate(flow, record, head, manifest)
     assert code == 0 and result["phase"] == "finalized", err
     assert (target / "src" / "first.py").is_file()
-    assert _rows(selection)[first]["統合状態"] == "統合済み"
+    assert _stored(record)["processed_wis"] == [first]
 
 
 @pytest.mark.cpu_limit(2.0, reason="検証の失敗・候補の作り直し・再レビュー・再開を公開CLIで通す。")
 def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) -> None:
-    first, selection, record, head = _one_lane(flow)
+    first, record, head = _one_lane(flow)
     _advance_target(flow)
     ready = flow.tmp / "verification-ready"
     check = [sys.executable, "-c", "import pathlib,sys; sys.exit(0 if pathlib.Path(sys.argv[1]).exists() else 3)", str(ready)]
@@ -348,8 +273,7 @@ def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) ->
 def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> None:
     first = _add_awi(flow, "first")
     second = _add_awi(flow, "second")
-    selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
-    record = _create_lane(flow, selection, "lane-01")
+    record = _create_lane(flow, "lane-01", first, second)
     kept = _implement(flow, record, first)
     _review(flow, record, first)
     head = _implement(flow, record, second)
@@ -386,7 +310,7 @@ def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> Non
 @pytest.mark.skipif(sys.platform == "win32", reason="Gitのhookから統合のプロセスを強制終了する準備がPOSIXのシグナルを使う")
 @pytest.mark.cpu_limit(5.0, reason="統合先の更新の直後に別プロセスの統合を強制終了し、同じコマンドで採用まで再開する。")
 def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) -> None:
-    first, _, record, head = _one_lane(flow)
+    first, record, head = _one_lane(flow)
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
     pid = flow.tmp / "pid"
     hook = flow.repo / ".git" / "hooks" / "post-merge"
@@ -413,8 +337,7 @@ def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) ->
 def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
     first = _add_awi(flow, "first")
     second = _add_awi(flow, "second")
-    selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
-    record = _create_lane(flow, selection, "lane-01")
+    record = _create_lane(flow, "lane-01", first, second)
     reviewed = _implement(flow, record, first)
     _review(flow, record, first)
     worktree = pathlib.Path(record["worktree"])

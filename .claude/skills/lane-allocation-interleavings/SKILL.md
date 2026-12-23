@@ -1,5 +1,5 @@
 ---
-verified-digest: 011477b6c9f32f10b68ff03894bd408d815308bda2e5ea4e1980e1e8f57d2a05
+verified-digest: 780e2baf391551cc1d3ae396d2fb1a92e7b214c35aeaa2f949b2f979b1c1a32d
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -159,7 +159,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 - 公開済みの系統を複数持つ構成（`lane_integration_published_test.py`）、残ったCLIを持つ構成（`lane_leftover_test.py`）、終わった担当が持つWI（`lane_claims_test.py`）はシナリオにない。
 - 引き渡し、要約と重なる差し戻し、統合の強制終了はシナリオになく、`lane_handoff_test.py`・`process_flow_returned_publication_e2e_test.py`・`process_flow_e2e_test.py`で確かめる。
 - 別の場所の所有の区別と、他会話リースの縮小・回収・統合・手動統合後の照合は`wi/lease_test.py`と`lane_foreign_lease_test.py`で確かめる。
-- 待ちのあるWI、選定原本による割り当て、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
+- 待ちのあるWI、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
 - 途中成果の記録から照合までは`process_flow_returned_publication_e2e_test.py`、延期は`process_flow_deferred_publication_e2e_test.py`で確かめる。
 - 後続のレーンが統合した後に手前の候補を公開するシナリオはなく、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
 - 公開のコマンドの工程の順と再開は`lane_publish_test.py`、計画の最終化は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。

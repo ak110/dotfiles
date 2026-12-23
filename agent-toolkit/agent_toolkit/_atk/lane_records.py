@@ -11,13 +11,13 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import typing
 from collections.abc import Generator, Mapping
 
 lazy import psutil
-lazy import yaml
 
-from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs, managed_temp, run_command
+from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs, managed_temp, outcome, run_command
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
@@ -494,7 +494,7 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
 def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
     """レーン数の上限を、対象リポジトリ・系統の`RepositorySnapshot.lane_limit`から求める。
 
-    選定原本の候補数は今回の割当だけに絞られることがあるため、全レーンで共有する枠の上限には使わない。
+    上限は全レーンで共有する枠なので、今回の割当ではなく対象の候補の総数から決める。
     originからリポジトリを特定できないときは、そこを対象とするWIがないため候補0件と同じ1とする。 pyfltr: allow-comment
     """
     from agent_toolkit._atk.wi import listing  # noqa: PLC0415
@@ -514,70 +514,30 @@ def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
     return listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0].lane_limit
 
 
-def selection_snapshot(document: object, lane: str) -> dict[str, typing.Any]:
-    decisions = selection.decisions(document)
-    costs = selection.lane_costs(document)
-    items = [
-        row for row in decisions or [] if isinstance(row, dict) and selection.lane_owns(row, lane) and selection.WI_KEY in row
-    ]
-    completed_lanes = selection.integrated_lanes(document)
-    processed = sorted(str(row[selection.WI_KEY]) for row in items if selection.wi_is_integrated(row, completed_lanes))
-    snapshot: dict[str, typing.Any] = {
-        "lane_wis": sorted(str(row[selection.WI_KEY]) for row in items),
-        "processed_wis": processed,
-        "integrated": len(processed) == len(items) and (bool(items) or lane in completed_lanes),
-    }
-    if (
-        decisions is not None
-        and costs is not None
-        and all(
-            isinstance(row, dict)
-            and selection.WI_KEY in row
-            and isinstance(row.get(selection.LANE_KEY), str)
-            and row[selection.LANE_KEY] != lane
-            for row in decisions
-        )
-        and all(
-            isinstance(row, dict) and isinstance(row.get(selection.LANE_KEY), str) and row[selection.LANE_KEY] != lane
-            for row in costs
-        )
-    ):
-        snapshot["unlisted"] = True
-    return snapshot
-
-
 def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """割当のWI（`lane_wis`）・処置済みのWI（`processed_wis`）・すべて処置済みか（`integrated`）を返す。
 
-    選定原本が読めればその値を使い、登録の割当の記録（`wis`）を同じ値へそろえる（呼び出し側が保存する）。
-    選定原本が失効した後は、登録の`wis`と、統合で処置した`processed_wis`から導く。 pyfltr: allow-comment
+    登録の`wis`と、統合で処置した`processed_wis`から導く。 pyfltr: allow-comment
     """
     legacy = record.pop("selection", None)
     if isinstance(legacy, dict) and "wis" not in record:
         record["wis"] = list(legacy.get("lane_wis", []))
         record["processed_wis"] = sorted({*record.get("processed_wis", []), *legacy.get("processed_wis", [])})
     finalized = (record.get("integration") or {}).get("phase") == "finalized"
-    text = None
-    if record.get("selection_file") is not None:
-        try:
-            text = pathlib.Path(record["selection_file"]).read_text(encoding="utf-8")
-        except FileNotFoundError:
-            text = None
-    if text is not None:
-        current = selection_snapshot(yaml.safe_load(text), record["lane"])
-        if current.get("unlisted") and finalized:
-            current["integrated"] = True
-        record["wis"] = current["lane_wis"]
-        current["source"] = record["selection_file"]
-        return current
     wis = sorted(record.get("wis", []))
     processed = sorted(set(record.get("processed_wis", [])) & set(wis))
     return {
         "lane_wis": wis,
         "processed_wis": processed,
         "integrated": finalized and len(processed) == len(wis),
-        "source": None,
     }
+
+
+def drop_selection_file(record: dict[str, typing.Any]) -> None:
+    """選定原本で始めたレーンを、登録の割当のWIで続ける。登録を保存すれば、次の操作からは知らせない。  pyfltr: allow-comment"""
+    if record.pop("selection_file", None) is not None:
+        # 標準出力はレーンの操作の結果のJSONに使う。  # pyfltr: allow-comment
+        print(f"{outcome.INFO_PREFIX}{record['lane']}は選定原本で始めたレーンのため、登録の割当のWIで続ける", file=sys.stderr)
 
 
 def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, local_only: bool = True) -> list[str]:
@@ -660,22 +620,14 @@ OBSERVATION_HANDOFF_KEY = "observation_handoff"
 
 
 def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str]:
-    """選定原本を持たない最終化済みの割当から、公開後の観測を待つWIを外し、外したWIを登録へ残す。
+    """最終化済みの割当から、公開後の観測を待つWIを外し、外したWIを登録へ残す。
 
-    選定原本を持つ割当は`pick-wi-check --handoff-observation`で選定原本へ観測担当を記録する。
     外したWIは割当のWI（`allocation`の`lane_wis`）に入らないため、`atk lane delete`の保持の理由から外れる。
     WIの状態・リース・観測の記録はprivate-notesにあり、この操作と回収で変わらない。 pyfltr: allow-comment
     """
     with lane_locked(record_path, blocking=False):
         record = json.loads(record_path.read_text(encoding="utf-8"))
         lane = record.get("lane")
-        if record.get("selection_file") is not None:
-            raise ValueError(
-                Check.MISTAKE.explain(
-                    f"{lane}は選定原本を持つ。"
-                    "`pick-wi-check --handoff-observation <WI> --output <選定原本>`で観測担当を記録する"
-                )
-            )
         if (record.get("integration") or {}).get("phase") != "finalized":
             raise ValueError(Check.MISTAKE.explain(f"{lane}は統合を終えていない。公開後の観測は統合と最終化の後に引き取る"))
         wis = set(record.get("wis", []))

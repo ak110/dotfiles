@@ -9,7 +9,7 @@ from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -33,8 +33,8 @@ def test_integrate_checks_wi_trailer_before_moving_target(
     trailer: bool,
     allowed: bool,
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     wi = "20261023-000000-001.md"

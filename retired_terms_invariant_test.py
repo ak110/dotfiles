@@ -605,8 +605,6 @@ _RETIRED_TERMS = (
             ("保存依存", "`depends_on`"),
             ("口調の対比集", "ファイル名"),
             ("lint緩和の判定", "`implementation-time.md`「緩和判断のフレーム」"),
-            ("選定結果ファイル", "入力名`選定結果の出力先ファイル`"),
-            ("固定出力ファイル", "入力名`選定結果の出力先ファイル`"),
             ("直前push OID", "なし（入力`直前にpushしたcommit`ごと撤去）"),
             ("managed設定", "説明へ"),
             ("従来の取得と判定", "説明へ"),
@@ -679,10 +677,8 @@ _ROLE_NAME_ALLOWED = (
     # 機械が生成・検証する値（公開後の観測担当、判断主体、WI投入の失敗の印）  # pyfltr: allow-comment
     _AllowedLocation("*", "公開後の観測担当"),
     _AllowedLocation("*", "判断主体"),
-    _AllowedLocation("agent-toolkit/agent_toolkit/_plan/selection.py", "OBSERVATION_OWNER_MAIN"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_review/review_table_format.py", "DECISION_MAKER_VALUES"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_atk/review_table_decisions_test.py", '"レーン担当", "統括"'),
-    _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_selection.py", "観測を統括が引き取る"),
     # 旧形式の記録を読む照合とその試験素材  # pyfltr: allow-comment
     _AllowedLocation("*", "統括会話 "),
     _AllowedLocation("agent-toolkit/agent_toolkit/_common/runtime_inserted.py", "[監督から "),

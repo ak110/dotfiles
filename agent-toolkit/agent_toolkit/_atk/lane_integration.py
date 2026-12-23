@@ -10,10 +10,8 @@ import re
 import typing
 import uuid
 
-import yaml
-
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review, selection_validation
+from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
@@ -108,36 +106,6 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
 def _reviewed_in_target(worktree: pathlib.Path, target: pathlib.Path, reviewed: str) -> bool:
     """--no-mergeで、レビュー済みHEADがレーンの履歴にあり統合先にも統合済みかを返す。  pyfltr: allow-comment"""
     return all(_lane_records.is_ancestor(tree, reviewed, "HEAD") for tree in (worktree, target))
-
-
-def _selection_mark_skipped(current: dict[str, typing.Any], manifest: dict[str, typing.Any], no_merge: bool) -> str | None:
-    """最終化で選定原本への記録を省く理由を返す。記録するなら`None`。  pyfltr: allow-comment"""
-    if current["source"] is None:
-        return "選定原本が無い"
-    if current.get("unlisted") and not manifest["plans"] and not manifest["wis"] and not no_merge:
-        return "選定に当レーンの割当がない"
-    return None
-
-
-def _check_selection_before_merge(
-    record: dict[str, typing.Any], manifest: dict[str, typing.Any], target: pathlib.Path, *, no_merge: bool
-) -> None:
-    """最終化の選定原本への記録と同じ構造の検査を、Git統合の前にかける。  pyfltr: allow-comment"""
-    if _selection_mark_skipped(_lane_records.allocation(record), manifest, no_merge) is not None:
-        return
-    selection_file = pathlib.Path(record["selection_file"])
-    selection = yaml.safe_load(selection_file.read_text(encoding="utf-8"))
-    selection_validation.drop_deprecated_fields(selection)
-    errors, model_errors = selection_validation.saved_structure_errors(selection, require_bound=False)
-    if errors or model_errors:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                f"選定原本の構造が最終化の記録の検査を通らないため、Git統合を始めない: {selection_file}: "
-                + "; ".join([*model_errors, *errors])
-                + f"。選定原本を直し、`atk run-script pick-wi-check -- {selection_file} --work-dir {target}`が"
-                "終了0になってから同じlane integrateを再実行する"
-            )
-        )
 
 
 def _missing_trailers(
@@ -256,7 +224,7 @@ def _restarts_finalized(
 
     入力検査（merge後の検証argvの要否）と統合状態の作り直しの両方がこの判定を使い、
     `--check-only`と本実行が同じ条件で新しい統合を判定する。
-    `reopened`は選定原本が処置済みのWIを未処置へ戻した再オープンで、前回の統合を`previous_integration`へ残す。
+    `reopened`は割当に未処置のWIが残る（足した時を含む）再オープンで、前回の統合を`previous_integration`へ残す。
     `replaced`は入力が前回と異なる次の統合である。
 
     pyfltr: allow-comment
@@ -264,7 +232,7 @@ def _restarts_finalized(
     if state is None or state["phase"] != "finalized":
         return None
     allocated = _lane_records.allocation(record)
-    # 統合で処置したWIを選定原本が未処置へ戻していれば、同じ入力でも再オープン後の統合とする。  pyfltr: allow-comment
+    # 統合で処置したWIを割当から外して続けていれば、同じ入力でも再オープン後の統合とする。  pyfltr: allow-comment
     if not allocated["integrated"] and (
         state["input_digest"] != digest or set(record.get("processed_wis", [])) - set(allocated["processed_wis"])
     ):
@@ -490,6 +458,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         record = json.loads(path.read_text(encoding="utf-8"))
         if record["record_path"] != str(path):
             raise ValueError(Check.DATA.explain("統合するレーンの登録の所在が記録と異なる"))
+        _lane_records.drop_selection_file(record)
         _lane_records.require_integrable_leases(record, callers)
         args.target_branch = args.target_branch or record["base_branch"]
         if args.target_branch != record["base_branch"]:
@@ -718,14 +687,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             raise ValueError(
                 Check.MISTAKE.explain("前回最終化後に現在HEADが変わっている。今回のレビュー対象HEADとmanifestを渡す")
             )
-        if state["phase"] in {"prepared", "merging"}:
-            try:
-                _check_selection_before_merge(record, manifest, target, no_merge=args.no_merge)
-            except ValueError as error:
-                if force:
-                    bypass_warnings.append(f"{error}（--forceにより続行した）")
-                else:
-                    raise
         if state["phase"] in {"prepared", "merging"} and not args.no_merge:
             base = _lane_records.git(target, "rev-parse", "HEAD")
             current = _lane_records.git(worktree, "rev-parse", "HEAD")
@@ -916,37 +877,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in manifest["wis"]])
                 state["completed"].append("wi-review-archive")
                 _lane_records.save(path, record)
-            # 選定原本への記録が必要かは、同じ統合先の他レーンの選定更新と同じ排他の中で判断する。  pyfltr: allow-comment
-            with _lane_records.target_locked(record, record["base_branch"]):
-                _lane_integration_input.check_finalization_ownership(record, manifest)
-                allocated = _lane_records.allocation(record)
-                reason = _selection_mark_skipped(allocated, manifest, args.no_merge)
-                if reason is not None:
-                    if "selection-mark" not in state["completed"]:
-                        state["completed"].append("selection-mark")
-                        state.setdefault("results", {})["selection-mark"] = {"skipped": f"{reason}ため登録へ記録した"}
-                else:
-                    _lane_integration_steps.integration_command(
-                        record,
-                        state,
-                        "selection-mark",
-                        _lane_integration_steps.atk_script(
-                            "run-script",
-                            "pick-wi-check",
-                            "--",
-                            record["selection_file"],
-                            "--mark-integrated",
-                            record["lane"],
-                            "--mark-integrated-wis",
-                            json.dumps(processed, ensure_ascii=False),
-                            "--output",
-                            record["selection_file"],
-                            "--work-dir",
-                            str(target),
-                        ),
-                        target,
-                        timeout=record["procedure_timeout"],
-                    )
             record["processed_wis"] = sorted({*record.get("processed_wis", []), *processed})
             state["phase"] = "finalized"
             state.pop("prior_finalization", None)

@@ -44,7 +44,7 @@
 - 重要経路の一覧（`scripts/golden_paths.json`）の`tests`はルートからの相対のnode IDのため、ルートをcwdにして実行する。
 - 手順を通す試験は`agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py`である。
   `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`を変えたら含める。
-  それが呼ぶ実装（`agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`、`agent-toolkit/skills/atk-mode/scripts/`の`check_selection*.py`・`selection_*.py`）も同じ。
+  それが呼ぶ実装（`agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`）も同じ。
 - 役割の新設では`scripts/sync_generated_files_test.py`、`start`の公開入力の受理条件の変更では`agent-toolkit/agent_toolkit/_agents_server`全体を含める。
   会話・委譲の環境変数入力の追加では`agent-toolkit/session_environment_invariant_test.py`を含める。
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、

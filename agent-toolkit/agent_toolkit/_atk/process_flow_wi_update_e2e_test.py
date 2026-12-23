@@ -19,7 +19,6 @@ from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _create_lane as _create_lane
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
-from agent_toolkit._testing.process_flow_support import _generate as _generate
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
 from agent_toolkit._testing.process_flow_support import _manifest as _manifest
@@ -36,10 +35,9 @@ _STALE = "0" * 40
 @pytest.mark.parametrize("old_inputs", [False, True])
 def test_integration_adopts_wi_updated_after_start(flow: _Flow, old_inputs: bool) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
-    selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
+    record = _create_lane(flow, "lane-01", first, second)
     flow.ok("wi", "commit")
     flow.assert_notes_synced()
-    record = _create_lane(flow, selection, "lane-01")
     first_commit = _implement(flow, record, first)
     head = _implement(flow, record, second)
     # 旧い手順が着手時に控えた版（そのWIを最後に変えたcommit）を、更新の前に取っておく。  pyfltr: allow-comment

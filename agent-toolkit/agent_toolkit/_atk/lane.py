@@ -66,19 +66,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     create_parser.add_argument("--base-branch", help="--repoを指定した時の統合先branch。")
     create_parser.add_argument(
-        "--lane", required=True, help="選定の割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
+        "--lane", required=True, help="割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
     )
-    allocation = create_parser.add_mutually_exclusive_group(required=True)
-    allocation.add_argument(
-        "--selection-file", type=pathlib.Path, help="割当のWIと統合状態を読む選定YAML（単回のprocess-wi）。"
-    )
-    allocation.add_argument(
+    create_parser.add_argument(
         "--wi",
         action="append",
+        required=True,
         metavar="WI",
-        help=(
-            "割り当てるWIのファイル名（process-loop用。反復可）。再実行では割当の全件を渡し、足すか減らすとその割当に変わる。"
-        ),
+        help=("割り当てるWIのファイル名（反復可）。再実行では割当の全件を渡し、足すか減らすとその割当に変わる。"),
     )
     create_parser.add_argument(
         "--force",
@@ -154,9 +149,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="append",
         metavar="WI",
         help=(
-            "選定原本を持たない最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
+            "最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
             "--laneか--recordと組で反復指定可。WIの状態・リース・観測の記録は変えない。"
-            "選定原本を持つ割当は`pick-wi-check --handoff-observation`を使う。"
         ),
     )
     delete_parser.add_argument(

@@ -9,7 +9,6 @@ import sys
 from typing import Any
 
 import pytest
-import yaml
 from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import (
@@ -25,10 +24,10 @@ from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes, hold_leases
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes, assign_wis, hold_leases, lane_wi
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -66,8 +65,8 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
 def test_project_verification_rechecks_external_input_before_fast_forward(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     config = tmp_path / "external.toml"
@@ -133,14 +132,13 @@ def test_verify_command_runs_only_builtin_diff_check_without_slot(
 
 
 @pytest.mark.parametrize(
-    ("planned", "mixed", "handed_off", "late", "expand_manifest"),
+    ("planned", "mixed", "late", "expand_manifest"),
     [
-        (False, False, False, False, False),
-        (True, False, False, False, False),
-        (False, True, False, False, False),
-        (True, False, True, False, False),
-        (True, False, False, True, False),
-        (True, False, False, True, True),
+        (False, False, False, False),
+        (True, False, False, False),
+        (False, True, False, False),
+        (True, False, True, False),
+        (True, False, True, True),
     ],
 )
 @pytest.mark.cpu_limit(
@@ -152,34 +150,24 @@ def test_integrate_public_lifecycle(
     capsys: pytest.CaptureFixture[str],
     planned: bool,
     mixed: bool,
-    handed_off: bool,
     late: bool,
     expand_manifest: bool,
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     done = "20261023-000000-001.md"
-    pending = ["20261023-000000-002.md", "20261023-000000-003.md"] if mixed or handed_off else []
-    if mixed:
-        pending[0] = "20261022-000000-001.md"
+    pending = ["20261022-000000-001.md", "20261023-000000-003.md"] if mixed else []
+    notes = tmp_path / "notes"
     if pending:
-        document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-        document["追加WI"] = pending
-        notes = selected.parent / "notes"
+        assign_wis(record, done, *pending)
         for wi in pending:
-            document["選定"].append(dict(document["選定"][0], WI=wi))
             wi_entry_files.entry_path(notes, wi, state="processing").write_bytes(
                 wi_entry_files.entry_path(notes, done, state="processing").read_bytes()
             )
-        if handed_off:
-            document["選定"][1]["公開後の観測担当"] = "統括"
-            document["選定"][2]["再開位置"] = "反映後の観測だけが残る（再開記録: AWI本文、計画: 計画なし）"
-        selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("成果", encoding="utf-8")
     git_repository.commit_all(worktree, "成果")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    notes = selected.parent / "notes"
     manifest = tmp_path / "integration.json"
     saved = tmp_path / "saved-plan"
     argv = [sys.executable, "-c", "import pathlib,sys;pathlib.Path(sys.argv[1]).open('x').close()", str(saved)]
@@ -187,7 +175,7 @@ def test_integrate_public_lifecycle(
         json.dumps(
             {
                 "plans": [{"name": "plan.md", "commands": [argv]}] if planned else [],
-                "wis": [{"name": name, "commands": []} for name in [done, *pending[int(handed_off) :]]],
+                "wis": [{"name": name, "commands": []} for name in [done, *pending]],
                 **({"processed_wis": [done]} if mixed else {}),
                 "verification": [],
             }
@@ -204,19 +192,17 @@ def test_integrate_public_lifecycle(
             assert state["phase"] == "git-integrated"
             if expand_manifest:
                 execute(_record, state, key, *_args, **_kwargs)
-            document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-            document["選定"].append(dict(document["選定"][0], WI=late_wi))
-            document["追加WI"] = [late_wi]
+            assign_wis(_record, done, late_wi)
+            _record["wis"] = [done, late_wi]
             wi_entry_files.entry_path(notes, late_wi, state="processing").write_bytes(
                 wi_entry_files.entry_path(notes, done, state="processing").read_bytes()
             )
-            selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-            raise ValueError("選定追加後の中断")
+            raise ValueError("割当追加後の中断")
 
         with monkeypatch.context() as after_git:
             after_git.setattr(lane_integration_steps, "integration_command", interrupt)
             code, _, stderr = _invoke(capsys, *args)
-        assert code != 0 and "選定追加後の中断" in stderr
+        assert code != 0 and "割当追加後の中断" in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
         if expand_manifest:
             expanded = json.loads(manifest.read_text(encoding="utf-8"))
@@ -228,14 +214,6 @@ def test_integrate_public_lifecycle(
             assert saved.exists()
             expanded["wis"][0]["commands"] = []
             manifest.write_text(json.dumps(expanded), encoding="utf-8")
-    if handed_off:
-        correct = manifest.read_text(encoding="utf-8")
-        missing = json.loads(correct)
-        missing["wis"].pop()
-        manifest.write_text(json.dumps(missing), encoding="utf-8")
-        code, _, stderr = _invoke(capsys, *args)
-        assert code != 0 and "WI集合" in stderr
-        manifest.write_text(correct, encoding="utf-8")
     code, result, stderr = _invoke(capsys, *args)
     assert code == 0, stderr
     assert result["phase"] == "finalized" and result["integrated_head"] == head
@@ -248,24 +226,13 @@ def test_integrate_public_lifecycle(
     assert code == 0 and repeated["completed"] == result["completed"], stderr
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     assert stored.get("previous_integration") == previous
-    rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
-    assert [row["WI"] for row in rows if row.get("統合状態") == "統合済み"] == ([done, pending[1]] if handed_off else [done])
     assert lane_records.allocation(dict(stored))["integrated"] is not (mixed or late)
     if late:
-        assert rows[-1]["WI"] == late_wi and "統合状態" not in rows[-1]
         assert stored["processed_wis"] == [done]
         assert stored["wis"] == [done, late_wi]
         return
-    if handed_off:
-        assert rows[1]["公開後の観測担当"] == "統括"
-        assert "統合状態" not in rows[1]
-        assert stored["wis"] == [done, pending[1]]
-        selected.unlink()
-        code, after_loss, stderr = _invoke(capsys, *args)
-        assert code == 0 and after_loss["phase"] == "finalized", stderr
     if mixed:
         assert stored["processed_wis"] == [done]
-        selected.unlink()
         assert lane_records.allocation(dict(stored))["integrated"] is False
         # 未処置のWIを処理中の会話がある間は、統合済みのbranchでも回収しない。  pyfltr: allow-comment
         leases = hold_leases(monkeypatch, dict.fromkeys(pending, "pending-owner"))
@@ -307,13 +274,13 @@ def test_stash_header_does_not_hide_worktree_changes(tmp_path: pathlib.Path) -> 
 def test_integrate_uses_registered_composed_candidate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     source = pathlib.Path(record["worktree"])
     (source / "work.txt").write_text("成果", encoding="utf-8")
     source_head = git_repository.commit_all(source, "成果")
     allow_lanes(monkeypatch, 3)
-    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
+    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
     assert code == 0, stderr
     tree = pathlib.Path(candidate["worktree"])
     git_repository.run_git(tree, "merge", "--ff-only", source_head)
@@ -340,7 +307,7 @@ def test_integrate_uses_registered_composed_candidate(
     leased_wi = "20261023-000000-009.md"
     hold_leases(monkeypatch, {leased_wi: "another-owner"})
     for candidate_repo, allocation, rejection in (
-        (unrelated, ("--selection-file", str(selected)), "リポジトリ"),
+        (unrelated, ("--wi", lane_wi("lane-03")), "リポジトリ"),
         (repo, ("--wi", leased_wi), "別の会話がリース中"),
     ):
         monkeypatch.setenv(lane.SESSION_ENV, "another-owner")
@@ -380,14 +347,12 @@ def test_integrate_uses_registered_composed_candidate(
 
 
 @pytest.mark.cpu_limit(5.0, reason="実Gitの統合・途中停止・同じ入力での再試行・回収の状態列を通す。")
-def test_integrate_unlisted_ci_lane_resumes_finalization_and_can_be_deleted(
+def test_integrate_resumes_finalization_and_can_be_deleted(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _integration_selection(selected, monkeypatch, repo)
-    original = selected.read_bytes()
-    code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-03")
+    _integration_setup(tmp_path, monkeypatch, repo)
+    code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-03")
     assert code == 0, stderr
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("修正", encoding="utf-8")
@@ -397,7 +362,9 @@ def test_integrate_unlisted_ci_lane_resumes_finalization_and_can_be_deleted(
     handoff = tmp_path / "handoff.md"
     handoff.touch()
     manifest = tmp_path / "manifest.json"
-    manifest.write_text(json.dumps({"plans": [], "wis": [], "verification": []}), encoding="utf-8")
+    manifest.write_text(
+        json.dumps({"plans": [], "wis": [{"name": lane_wi("lane-03"), "commands": []}], "verification": []}), encoding="utf-8"
+    )
     args = _integration_args(record, repo, manifest, head)
     save = lane_records.save
 
@@ -414,7 +381,6 @@ def test_integrate_unlisted_ci_lane_resumes_finalization_and_can_be_deleted(
     assert json.loads(record_path.read_text(encoding="utf-8"))["integration"]["phase"] == "git-integrated"
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     reflog = git_repository.git_output(repo, "reflog", "show", "--format=%H")
-    assert selected.read_bytes() == original
 
     for _ in range(2):
         code, result, stderr = _invoke(capsys, *args)
@@ -422,7 +388,6 @@ def test_integrate_unlisted_ci_lane_resumes_finalization_and_can_be_deleted(
         assert result["phase"] == "finalized" and result["integrated_head"] == head
         assert lane_records.allocation(json.loads(record_path.read_text(encoding="utf-8")))["integrated"] is True
     assert git_repository.git_output(repo, "reflog", "show", "--format=%H") == reflog
-    assert selected.read_bytes() == original
     code, result, stderr = _invoke(capsys, "delete")
     assert code == 0 and not result.get("retained"), stderr
     assert not worktree.exists()
@@ -440,17 +405,13 @@ def test_processed_wis_uses_explicit_names_without_interpreting_argv() -> None:
     assert lane_integration_input.processed_wis({"wis": rows, "processed_wis": []}) == []
 
 
-@pytest.mark.parametrize(
-    ("completed", "diagnostic"),
-    [([], "Git統合後は処置済みWIを変更できない"), (["selection-mark"], "記録済みの処置済みWIは変更できない")],
-)
-def test_cannot_amend_processed_wis_after_git_integration(completed: list[str], diagnostic: str) -> None:
+def test_cannot_amend_processed_wis_after_git_integration() -> None:
     rows = [{"name": "done.md", "commands": []}, {"name": "pending.md", "commands": []}]
     base = {"reviewed_head": "a" * 40, "target": "repo", "branch": "main", "no_merge": False}
     old = {**base, "manifest": {"plans": [], "wis": rows, "processed_wis": ["done.md"]}}
     new = {**base, "manifest": {"plans": [], "wis": rows, "processed_wis": ["pending.md"]}}
-    state = {"phase": "git-integrated", "completed": completed, "input": old}
-    with pytest.raises(ValueError, match=diagnostic):
+    state = {"phase": "git-integrated", "completed": [], "input": old}
+    with pytest.raises(ValueError, match="Git統合後は処置済みWIを変更できない"):
         lane_integration_input.amend_finalization(state, new, "new-digest")
 
 
@@ -471,8 +432,8 @@ def test_integrate_resume_and_preservation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """最終化の途中失敗はGit統合と成功済み保存を繰り返さず、未完了のWI終了から再開する。"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     git_repository.commit_all(worktree, "成果")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
@@ -517,7 +478,7 @@ def test_integrate_resume_and_preservation(
     assert "execution_conditions" not in stored["integration"]["results"][key]
     assert execution["execution_conditions"]["environment"]
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    assert "統合済み" not in selected.read_text(encoding="utf-8")
+    assert not stored.get("processed_wis")
     permit.touch()
     code, result, stderr = _invoke(capsys, *args)
     assert code == 0 and result["phase"] == "finalized", stderr
@@ -527,8 +488,8 @@ def test_integrate_resume_and_preservation(
 def test_integrate_resumes_with_current_launcher_when_old_generation_disappears(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     head = git_repository.commit_all(worktree, "成果")
     manifest = tmp_path / "launcher-integration.json"
