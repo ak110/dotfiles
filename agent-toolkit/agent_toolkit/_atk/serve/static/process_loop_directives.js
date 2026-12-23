@@ -1,4 +1,5 @@
 import {BASE_PATH, formatDisplayTime, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {READING, keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
 
 // pyfltr: allow-comment process-loop画面の「指示」。続けて守る指示と、レーンの段取りを見せる。
@@ -42,7 +43,7 @@ async function releaseKeptDirective(id, button) {
   setBusy(button, true);
   setDirectivesResult("", "");
   try {
-    const response = requireAnswer(await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
+    const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
     }));

@@ -9,16 +9,8 @@ from agent_toolkit._atk.managed_temp.creation import create_output_temp
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
+from agent_toolkit._git.environment import REPOSITORY_NAMES
 
-_REPOSITORY_ENV = (
-    "GIT_DIR",
-    "GIT_COMMON_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_NAMESPACE",
-)
 _REPOSITORY_NAME = "review-history"
 _GIT_IDENTITY = ("-c", "user.name=review-eval", "-c", "user.email=review-eval@example.invalid", "-c", "commit.gpgsign=false")
 
@@ -40,7 +32,7 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
     base_patch = _patch_path(base_diff)
     change_patch = _patch_path(change_diff)
     environment = dict(os.environ)
-    if overrides := [name for name in _REPOSITORY_ENV if name in environment]:
+    if overrides := [name for name in sorted(REPOSITORY_NAMES) if name in environment]:
         raise ValueError(Check.DATA.explain(f"Gitの実体を指定する環境変数が設定されている: {', '.join(overrides)}"))
 
     try:

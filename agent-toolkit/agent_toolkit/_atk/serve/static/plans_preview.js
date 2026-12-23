@@ -127,7 +127,6 @@ export function createPlanPreview({
   }
 
   async function renderMermaidDiagrams(nodes, generation) {
-    if (nodes.length === 0) return;
     let api;
     try {
       api = await (loadMermaid());

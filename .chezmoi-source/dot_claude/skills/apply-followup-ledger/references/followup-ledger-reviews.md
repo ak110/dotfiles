@@ -92,21 +92,8 @@
   語だけでは意味や参照を判定できないため、前後の段落と参照先も読む
 - 当てはまる条件: 日本語の文書やコメントを持つ
 - 適用方法: 読み手が読む範囲で通読し、省略を補い、別文書の節には文書名を添え、移設前後の指示語も確かめ、意味・条件・拘束力・専門用語を保って文を書き直す
-- 参照先: `github.com/ak110/dotfiles`の`docs/guide/`と`agent-basics/skills/writing-standards/references/writing.md`
+- 参照先: `github.com/ak110/dotfiles`の`docs/guide/`と`agent-basics/skills/writing-standards/SKILL.md`
 - 適用済みの見分け方: 各文の主体・対象・動作が文脈から決まり、文書名と節名から参照先へ到達でき、識別子を保った自然な説明になっている
-
-## 固有の規範を作業順と読込単位で整理する
-
-- 項目ID: project-agent-document-structure-review
-- 実施日: 2026年11月
-- 内容: 手順を作業順へ組み直し、1つの作業の流れを入口の本文で完結させる
-- 理由: 出力後の点検や割り込み処理の欠落を防ぎ、無関係な内容を繰り返し読む負担を減らす
-- 検索の目安: `AGENTS.md`、`SKILL.md`、役割文書を入口に、各手順から読む資料と戻り先をたどる。
-  構成の見落としを防ぐためファイル名だけで構造を判定せず本文の参照関係をたどる
-- 当てはまる条件: プロジェクト固有のスキル、役割手順、規範の文書を持つ
-- 適用方法: 行動を時系列の番号付き手順へ置き、点検を出力前、割り込みに処理と戻り先を置き、特定の条件でだけ使う背景・仕様・対応表だけを、前提・例外を保って別の資料に分ける（行数の目安は置かない。行数の上限は検査を導入したプロジェクトだけが検査で判定する）
-- 参照先: `github.com/ak110/dotfiles`の`.claude/skills/develop-dotfiles/SKILL.md`とその`references/`、`agent-basics/skills/writing-standards/SKILL.md`
-- 適用済みの見分け方: 作業の流れを入口の本文だけで終わりまで読め、別の資料は特定の条件で使うものだけで、点検と割り込みの戻り先が明確である（行数の上限を検査するプロジェクトでは、その検査が成功している）
 
 ## Cookie認証の防御範囲を点検する
 
@@ -217,7 +204,7 @@
 - 当てはまる条件: 自前でWebAuthnの登録・認証を受け付ける。
   外部IdPへの委任だけなら対象外
 - 適用方法: 通常登録・追加・自動作成・認証・管理・復旧を分け、各操作のセッションと対象アカウント、単回のchallenge、受理するorigin・RP ID・署名方式・UVの条件を設定と検証処理で照合する
-- 参照先: `agent-basics:design-standards/references/webauthn.md`
+- 参照先: `agent-basics:design-standards/references/data-contracts.md`「パスキーの登録・認証・復旧」
 - 適用済みの見分け方: 各経路に必要な検証を現物で確認でき、失効した鍵や端末紛失から正しい所有者が復旧できる。
   条件付き登録に限った例外は通常登録・認証には適用されない
 
@@ -235,7 +222,7 @@
 - 適用方法: 対象の部品と状態を限定し、通常幅・狭幅、値の更新や操作の反復で実際に確かめる。
   問題を観測した箇所だけ直す
 - 参照先: `agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」「画面の主題別設計」「完了前の実描画確認」。
-  `agent-basics:ui-ux-standards/references/ui-ux-topics.md`「判断に寄与しない場合の装飾例」と`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`
+  `agent-basics:ui-ux-standards/references/ui-ux-topics.md`「判断に寄与しない場合の装飾例」と`agent-basics:ui-ux-standards/references/web-ui.md`
 - 適用済みの見分け方: 点検した製品のバージョンと画面・状態を特定でき、適用対象の規則に未修正の違反がない。
   適用条件を満たさないか任意の指定を見送った箇所には、その根拠を残す。
   違反の修正を先送りした場合は未適用とし、必要な状態を表示できない場合は判定不能とする
@@ -328,7 +315,7 @@
 - 当てはまる条件: エンドユーザーが操作する画面を持つ
 - 適用方法: 操作群・ダイアログ・通知の配置部品が無ければ用意し、画面の側の間隔の指定を部品へ置き換える。
   置き換えた画面は点検表の観点で通常と変更後を描いて比べ、群の間隔は座標で測る
-- 参照先: `agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」「完了前の実描画確認」と`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`「実装例」
+- 参照先: `agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」「完了前の実描画確認」と`agent-basics:ui-ux-standards/references/web-ui.md`「実装例」
 - 適用済みの見分け方: 画面ごとのコードに間隔の値が残らないか、残す理由が記録されている。
   同じ群の隣り合う操作の間隔が等しく、処理中と失敗の状態で部品の外寸と位置が変わらない
 

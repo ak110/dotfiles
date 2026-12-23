@@ -10,10 +10,12 @@ from agent_toolkit._atk.serve import (
     auth,
     glatasks_routes,
     process_loop_drain,
+    process_loop_glatasks,
     process_loop_status,
     process_loop_tell,
     process_loop_transcript,
     remote_reads,
+    request_parts,
     settings_routes,
     usage_routes,
     versions,
@@ -111,6 +113,7 @@ def create_app(
     process_loop_transcript.register(app, sessions)
     process_loop_status.register(app, runtime.operations, sessions)
     process_loop_drain.register(app, sessions)
+    process_loop_glatasks.register(app, sessions)
     process_loop_tell.register(app, runtime.operations.private_notes)
     settings_routes.register_settings_routes(app, config)
     glatasks_routes.register(app)
@@ -119,7 +122,8 @@ def create_app(
         app,
         runtime.operations.notification_entries,
     )
-    gate = auth.Gate(app.asgi_app, plans.hostname)
+    parts = request_parts.RequestParts(app.asgi_app, lambda: _wi_routes.upload_body_limit(app.config["MAX_CONTENT_LENGTH"]))
+    gate = auth.Gate(parts, plans.hostname)
     auth.register(app, gate)
     app.asgi_app = gate  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
     _runtime.register_lifecycle(app, runtime, plans, sessions)

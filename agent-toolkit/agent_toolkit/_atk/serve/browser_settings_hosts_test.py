@@ -212,6 +212,46 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_single_failed_refresh_keeps_the_host_row_until_it_repeats(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1回の失敗では前回の値を編集でき、2回続くと失敗を示し、回復すると新しい値になる。  pyfltr: allow-comment"""
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    item = page.locator('[data-setting="serve_host"]')
+    await _open_setting(item)
+    field = item.get_by_label("alpha")
+    failures = page.locator("#settings-group-serve [data-host-failures]")
+    await expect(field).to_have_value("alpha-host")
+
+    async def refresh() -> None:
+        observations = screen_harness.observations
+        async with page.expect_response("**/api/settings?host=alpha&selection=1") as refreshed:
+            await observations.refresh("settings", "alpha", observations.get("settings", "alpha"))
+        await (await refreshed.value).finished()
+
+    remotes.failures["alpha"] = settings_routes.WebInputError(
+        "SSH先に接続できません", next_action="接続先とSSHの接続を確認する"
+    )
+    await refresh()
+    await expect(field).to_have_value("alpha-host")
+    await expect(failures.locator('[data-failed-host="alpha"]')).to_have_count(0)
+    await _screenshot(page, "settings-one-failure")
+    await refresh()
+    await expect(failures.locator('[data-failed-host="alpha"]')).to_contain_text("SSH先に接続できません")
+    await _screenshot(page, "settings-two-failures")
+    del remotes.failures["alpha"]
+    remotes.values["alpha"]["serve_host"] = "alpha-new"
+    await refresh()
+    await expect(field).to_have_value("alpha-new")
+    await expect(failures.locator('[data-failed-host="alpha"]')).to_have_count(0)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_host_summary_groups_nondefault_values(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

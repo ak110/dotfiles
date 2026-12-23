@@ -56,13 +56,11 @@ _RECOVERY_GUIDANCE = (
 _FIX_FORMAT_NEXT_ACTION = f"表を次の形式へ直して再実行する。{_RECOVERY_GUIDANCE}"
 _FIX_ROW_NEXT_ACTION = "`atk review-table show <PATH>`で該当行を確認し、表を直して再実行する"
 ACCEPTANCE_RESULT_LABEL = "検収結果:"
-CAUSE_AXES_LABEL = "同じ原因の軸:"
-LEGACY_RESPONSE_LABELS = ("違反を確認した規定:", "採用する修正範囲:", "採用しない修正方針:")
-RESPONSE_LABELS = (*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL)
+RESPONSE_LABELS = ("採用する修正範囲:", ACCEPTANCE_RESULT_LABEL)
 NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")
 _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
-_LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」"
+_LABEL_DEFINITION = "`agent-toolkit:exec-review/references/fix.md`「採否と応答の記録」"
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
 _OWN_RECORD_PREFIX = "担当の記録:"
@@ -310,18 +308,7 @@ def issue_digest(issue: str) -> str:
     return hashlib.sha256(issue_key(issue).encode()).hexdigest()[:ISSUE_DIGEST_LENGTH]
 
 
-# 採否の標準ラベルを定義文書と同じ順でヘルプに示す。  pyfltr: allow-comment
-RELATED_ROW_LABEL = "同一論点の前回行:"
-DECISION_LABELS = (
-    "採否:",
-    "判定対象:",
-    "発生条件と頻度:",
-    "最大の影響:",
-    "処置量:",
-    "比較の根拠:",
-    RELATED_ROW_LABEL,
-)
-METHOD_REVIEW_LABELS = ("維持:", "縮小:", "置換:", "保つ要求:", "方式の結論:")
+DISPOSITION_LABEL = "採否:"
 DISPOSITION_VALUES = ("採用", "不採用", "移管")
 
 
@@ -331,7 +318,7 @@ def _single_value(body: str, label: str) -> str | None:
 
 
 def require_decision(row_id: int, body: str) -> str:
-    disposition = _single_value(body, "採否:")
+    disposition = _single_value(body, DISPOSITION_LABEL)
     if disposition not in DISPOSITION_VALUES:
         raise _ActionableError(
             f"{_row_position(row_id)}の採否を一意に読み取れない",

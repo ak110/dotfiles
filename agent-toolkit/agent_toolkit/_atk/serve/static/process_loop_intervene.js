@@ -1,4 +1,5 @@
 import {BASE_PATH, formatDisplayTime, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {bindFormDraft} from "./drafts.js";
 
 // process-loop画面から、`atk wi process-loop tell`と同じ伝言を送る。  // pyfltr: allow-comment
@@ -141,7 +142,7 @@ async function tell() {
   const target = !keepValue && place?.name ? place : null;
   const listed = Boolean(place?.name);
   try {
-    const response = requireAnswer(await fetch(TELL_API, {
+    const response = requireAnswer(await writeRequest(TELL_API, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({text, keep: keepValue, ...(target ? {to: target.address} : {})}),

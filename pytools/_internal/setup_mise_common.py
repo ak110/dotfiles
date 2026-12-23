@@ -2,6 +2,7 @@ import logging
 import ntpath
 import os
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import platformdirs
@@ -110,6 +111,22 @@ def _mise_error_lines(stderr: str) -> str:
     lines = common.strip_ansi(stderr).splitlines()
     start = next((index for index, line in enumerate(lines) if line.startswith("mise ERROR")), 0)
     return "\n".join(lines[start:]).strip()
+
+
+def is_installed(entry: Mapping[str, object]) -> bool:
+    """`mise ls`の1件が、実体のある導入済みの版かを返す。  pyfltr: allow-comment
+
+    miseは、導入先のディレクトリがあれば、展開に失敗して中が空でも`installed`を真にする。
+    """
+    if entry.get("installed") is False:
+        return False
+    path = entry.get("install_path")
+    if not isinstance(path, str) or not path:
+        return True
+    try:
+        return any(Path(path).iterdir())
+    except OSError:
+        return False
 
 
 def with_mise_output(message: str, result: subprocess.CompletedProcess[str] | None) -> str:

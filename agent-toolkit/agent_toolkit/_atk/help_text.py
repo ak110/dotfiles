@@ -169,7 +169,7 @@ HELP: dict[str, dict[str, str]] = {
     **ATTACHMENT_HELP,
     "atk serve": {
         "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する",
-        "description": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`はuser serviceのjournal直近100行を表示し、`--follow`では追従する。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定する。ログ表示にはjournalctlが必要である。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
+        "description": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`は直近100行を表示し、`--follow`では追従する。systemdのあるLinuxではuser serviceのjournalを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定する。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
         "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow",
     },
     "atk config": {
@@ -388,7 +388,7 @@ HELP: dict[str, dict[str, str]] = {
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",
         "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・recover・delete --discard/--force）は、割当のWIを同一ホストの別のセッションがリース中なら拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストのリースは通常の--wi縮小で外せる）。統合（integrate）は別ホストを含む他のセッションのリースがあれば拒否し、縮小手順を案内する。操作するセッションは環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
-        "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>\n  atk lane delete",
+        "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --wi <WI>\n  atk lane delete",
     },
     "atk trial-worktree": {
         "summary": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する",
@@ -471,7 +471,7 @@ HELP["atk wi glatasks"] = {
     "summary": "GLATasksの対象リストの未完了タスク照会と状態更新を行う",
     "description": (
         "目的: 設定されたGLATasksの対象リストから未完了のタスク（activeとrunning）を取得し、取り込みの開始・完了時に状態を更新する。\n"
-        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを取り込み、方針をUWIで確かめるとき。"
+        "利用場面: process-loopの6時間ごとの定期巡回や手動確認で、GLATasksのタスクを取り込み、方針をUWIで確かめるとき。"
     ),
     "epilog": "実行例:\n\n  atk wi glatasks check --json\n  atk wi glatasks update --list-id 1 --task-id 10 --status running",
 }
@@ -652,6 +652,10 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
                 f"{value}はMCP専用操作です。次の操作: MCPサーバーagents_serverの{value}の公開説明で引数を確認し、そのツールを呼び出す。"
                 f"Codexではfunctions.execの中でtools.mcp__agents_server__{value}(...)を呼ぶ。"
                 "名前と引数は同じexec内のALL_TOOLSで確かめる",
+            )
+        if action.dest == "wi_subcommand" and value == "append":
+            raise argparse.ArgumentError(
+                action, "追記はeditで行います。次の操作: `atk wi edit <WI> --append --body-file <追記の原稿>`を実行する"
             )
         super()._check_value(action, value)
 

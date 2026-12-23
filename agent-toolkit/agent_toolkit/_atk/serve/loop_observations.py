@@ -72,9 +72,12 @@ def register_history(store: retained.Observations, context: SessionsContext, dir
         before = None
         pages = []
         while True:
-            page = await remote.read(context, host, remote.TRANSCRIPT, {"before": before, "limit": MAX_PAGE_LIMIT})
+            # pyfltr: allow-comment 相手のどの会話の記録が変わっても呼ばれるため、読み終えた位置より後だけを読ませる。
+            page = await remote.read(
+                context, host, remote.TRANSCRIPT, {"before": before, "limit": MAX_PAGE_LIMIT, "after": last}
+            )
             events = page["events"]
-            if last and events and events[0]["position"] <= last <= events[-1]["position"]:
+            if last and any(event["position"] == last for event in events):
                 pages.append([event for event in events if event["position"] > last])
                 pages.append(rows)
                 break

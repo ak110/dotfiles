@@ -9,6 +9,7 @@ import subprocess
 from graphlib import CycleError, TopologicalSorter
 
 from agent_toolkit._atk import outcome
+from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames, frontmatter, layout
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import WI_COOLDOWN_RECHECK_KEY, WI_OWNER_KEY, WI_TYPE_AWI, WI_TYPE_UWI
@@ -535,6 +536,31 @@ class BasisAdvance:
 
     commits: int
     paths: tuple[str, ...]
+
+
+def reject_unspecified_branch(
+    basis: DraftBasis, messages: collections.abc.Sequence[tuple[dict[str, object], str]], target_branch: str | None
+) -> None:
+    """宛先を指定しない原稿に、既定と別の登録した系統の基点を付けた投入を拒否する。  pyfltr: allow-comment
+
+    そのまま既定の系統へ保存すると、起草で調べた系統と違うブランチへ実装される。
+    """
+    settings = _wi_branches.registry().get(basis.repo)
+    if settings is None or target_branch is not None or all(data.get(_wi_branches.KEY) for data, _ in messages):
+        return
+    name = basis.branch_ref
+    for prefix in ("refs/heads/", "refs/remotes/", "origin/"):
+        name = name.removeprefix(prefix)
+    if name in settings.branches and name != settings.default_branch:
+        raise WebInputError(
+            Check.MISTAKE.explain(
+                f"起草の基点は系統{name}を指すが、宛先の指定が無い原稿は既定の系統{settings.default_branch}へ保存される"
+            ),
+            next_action=(
+                f"{name}宛てなら`--target-branch {name}`か原稿のfrontmatterの`target_branch: {name}`を、"
+                f"{settings.default_branch}宛てなら`--target-branch {settings.default_branch}`を足して再実行する"
+            ),
+        )
 
 
 def ensure_destinations(

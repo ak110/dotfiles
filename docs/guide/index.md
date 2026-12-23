@@ -47,5 +47,5 @@ dotfilesとagent-toolkitの導入・設定・日常操作を、目的から探�
 
 ## dotfiles全般・その他
 
-- [dotfilesの任意設定](dotfiles-settings.md): GitHub、Antigravity、OpenCode、プラグイン
+- [dotfilesの任意設定](dotfiles-settings.md): GitHub、回線が遅い時の更新、Antigravity、OpenCode、プラグイン
 - [容量の確認](dotfiles-capacity.md) / [SSH設定](ssh-config.md) / [セキュリティ](security.md) / [用語の参考資料](ai-vocabulary-posts.md)

@@ -67,6 +67,12 @@ async def _register(card: playwright.async_api.Locator, name: str) -> None:
     await playwright.async_api.expect(card.get_by_role("status")).to_have_text("登録しました。")
 
 
+async def _require_login(page: playwright.async_api.Page) -> None:
+    # 開いたままの画面は、ログインが要ると分かると読み直し、続く画面の移動と競合する。  # pyfltr: allow-comment
+    await page.goto("about:blank")
+    config.save_mutable_settings({"serve_auth": "true"})
+
+
 async def _sign_in(page: playwright.async_api.Page) -> None:
     await page.get_by_role("button", name="パスキーでログイン").click()
     await playwright.async_api.expect(page.locator("#entry-list")).to_contain_text("編集対象の本文")
@@ -156,7 +162,7 @@ async def test_address_url_points_to_localhost(browser: playwright.async_api.Bro
     async with _screen(tmp_path, browser) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")
-        config.save_mutable_settings({"serve_auth": "true"})
+        await _require_login(page)
         await page.goto(f"http://127.0.0.1:{port}/sessions")
         await expect(page.get_by_role("button", name="パスキーでログイン")).to_be_hidden()
         link = page.get_by_role("link", name=f"http://localhost:{port}/sessions")
@@ -173,7 +179,7 @@ async def test_login_works_over_encrypted_transport(browser: playwright.async_ap
     async with _screen(tmp_path, browser, encrypted=True) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")
-        config.save_mutable_settings({"serve_auth": "true"})
+        await _require_login(page)
         await page.goto(f"http://localhost:{port}/")
         await _sign_in(page)
         status = typing.cast(int, await page.evaluate("fetch('/api/repos').then(response => response.status)"))
@@ -253,9 +259,7 @@ async def test_other_address_shows_the_registered_host(browser: playwright.async
     async with _screen(tmp_path, browser) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")
-        # 開いたままの設定画面はログインを求めて自分で読み直し、次の移動を打ち消すことがある。 pyfltr: allow-comment
-        await page.goto("about:blank")
-        config.save_mutable_settings({"serve_auth": "true"})
+        await _require_login(page)
 
         async def respond(route: playwright.async_api.Route) -> None:
             path = route.request.url.split("192.0.2.1", 1)[1]

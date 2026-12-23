@@ -96,7 +96,6 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
   `processing`の項目を直すときは、`atk serve`の詳細に出る`owner`で選ぶ。
   `process_loop`で始まる間は担当がまだ計画を作っていないため、詳細から本文を編集すれば反映される。
   それ以外は計画に間に合わないことがあるため、新しいAWIとして登録する
-- 廃止オプション: `atk wi add`・`atk wi edit`の以前の`--origin-review`と`--compare-opening-file`は廃止され、指定するとエラーになる
 
 ### 要望を正式配布より先に反映する
 
@@ -350,7 +349,9 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 ### GLATasksからタスクを取り込む
 
 先に[GLATasksのOAuth連携](claude-code-serve.md#glatasksのoauth連携)を設定する。
-`process-loop`は、設定したGLATasksリストに未完了のタスクがあるかを12時間ごとに確認する。
+`process-loop`は、設定したGLATasksリストに未完了のタスクがあるかを6時間ごとに確認する。
+待たずに始めるには、`atk serve`のprocess-loop画面の「介入・停止」タブで「GLATasks連携」を押すか、公開担当の場所の端末で`atk wi process-loop glatasks`を実行する。
+次の定期の確認は、そこから6時間後になる。
 未完了のタスクとは、未着手の`active`と処理中の`running`の両方を指す。
 連携が未設定の場合や、未完了のタスクが0件の場合は、担当を起動しない。
 未完了のタスクは1人の担当がまとめて取り込む。
@@ -430,6 +431,16 @@ remoteとの通信が戻った後の同期（「配達を確認」や`atk wi com
 端末から送った伝言は、送った端末で`atk wi process-loop tell --status <ID>`と`--release <ID>`を実行する。
 伝言は送った場所のprivate-notesに必ず保存されており、他の場所はremoteとupstreamの設定や同期の状態によって伝言を持たないことがあるためである。
 失敗したときは、画面と`tell`の出力が示す理由と次の操作に従う。
+
+同じタブの「GLATasks連携」は、[GLATasksのタスクの取り込み](#glatasksからタスクを取り込む)を、定期の確認を待たずに始める。
+どの場所を表示していても、公開担当の場所で動く。
+端末では、公開担当の場所で`atk wi process-loop glatasks`を実行する。
+
+- 未着手のタスクがあれば件数を示して渡す。担当が動き始めるのは、オーケストレーターがturnの区切りなどで受け取った後である
+- 未完了のタスクがないか、取り込み中だけなら、その旨を示して終わる。オーケストレーターは起こさない
+- 前の結果が届く前に押しても、重ねては渡さない
+- GLATasksと未連携の時、公開担当の場所が停止中か終了待ちの時、接続できない時は、理由と次の操作を示す
+- `glatasks_url`か`glatasks_list_name`が空なら、ボタンは出ない
 
 `atk wi process-loop stop`で停止する。
 新しいレーンを始めず、オーケストレーターを区切りで止めてスーパーバイザーを終える（担当とWIの所有は残り、次の`run`で読み直して再開する）。

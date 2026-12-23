@@ -61,9 +61,6 @@ def main(payload_text: str) -> int:
     file_path = file_path_raw if isinstance(file_path_raw, str) else ""
 
     # --- warn 系 check ---
-    # 本フックが扱う検査は、いずれも書き込んだファイルの再編集で結果を復元できる。
-    # `agent-basics:agent-hook-design/references/claude-hooks-block-warn.md`
-    # 「遮断と警告の選択」が復元できる結果へ警告を求めるため、遮断を用いない。
     # 本文と解消手段（warn通知の`fix`）の組を集める。
     warnings: list[tuple[str, str]] = []
     ps1_directives_warning = _check_ps1_directives(tool_name, fields, file_path)

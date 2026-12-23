@@ -2,6 +2,7 @@ import {SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, r
 import {registerScreen} from "./shell.js";
 import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
+import {showGlatasks} from "./process_loop_glatasks.js";
 import "./process_loop_intervene.js";
 import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
 import {failReports, refreshReports} from "./process_loop_reports.js";
@@ -182,6 +183,7 @@ function showTab(name) {
     tab.button.tabIndex = selected ? 0 : -1;
   }
   scroller.scrollTop = tabTops[name];
+  if (name === "intervene") void showGlatasks();
   if (name === "log") {
     keepTail();
     loadOlderNearTop();

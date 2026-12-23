@@ -164,7 +164,7 @@ class TestAgentToolkitDotfilesNamesCheck:
         "name",
         [
             "operate-ak110-projects",  # 個人スキル名 (.chezmoi-source/dot_claude/skills/)
-            "sync-platform-pair",  # dotfiles スキル名 (.claude/skills/)
+            "pytools-edit",  # dotfiles スキル名 (.claude/skills/)
             "psgrep",
             "agent_toolkit_bump",
             "update_dotfiles",

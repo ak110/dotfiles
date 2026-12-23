@@ -87,8 +87,9 @@ def build_parser(sub: Any) -> None:
     allocation = help_text.add_command(sub, "allocation", **help_text.HELP["atk config allocation"])
     allocation.add_argument(
         "action",
+        type=lambda value: "snapshot" if value == "show" else value,
         choices=("snapshot", "claim", "commit"),
-        help="snapshotは読むだけ、claimは見直しの所有を取る、commitは判断を保存する",
+        help="snapshot（showでも同じ）は読むだけ、claimは見直しの所有を取る、commitは判断を保存する",
     )
     allocation.add_argument(
         "--save-claim",
@@ -136,6 +137,7 @@ def build_parser(sub: Any) -> None:
     show = help_text.add_command(
         actions,
         "show",
+        aliases=["list"],
         **help_text.HELP["atk config temporary show"],
     )
     for command in (set_, clear, show):

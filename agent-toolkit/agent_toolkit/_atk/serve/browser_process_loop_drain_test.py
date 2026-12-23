@@ -219,6 +219,7 @@ async def test_shutdown_does_not_claim_the_request_failed(
             await fail_once(page, status, body)
             await button.click()
             await expect(result).to_have_text(message)
+            await expect(result).to_be_in_viewport(ratio=1)
             await _shot(page, f"resume-error-{status}")
 
 

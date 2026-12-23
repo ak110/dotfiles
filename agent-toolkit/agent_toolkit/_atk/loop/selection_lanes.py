@@ -40,7 +40,7 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
         return found
     for path, record in lane_create.slot_records(repository):
         try:
-            if record.get("ready") is not True or record.get("selection_file") is not None or lane_run.is_running(path, record):
+            if record.get("ready") is not True or lane_run.is_running(path, record):
                 continue
             owner, wis = lane_records.lane_wi_ownership(record, frozenset({supervisor_id}))
             state = lane_records.allocation(dict(record))

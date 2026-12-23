@@ -9,7 +9,7 @@ from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -19,8 +19,8 @@ from agent_toolkit._testing.lane_support import _create, _invoke
 def test_review_table_is_archived_once_only_when_wis_are_processed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], processed: list[str] | None
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
     before = git_repository.git_output(notes, "rev-parse", "HEAD")
     worktree = pathlib.Path(record["worktree"])

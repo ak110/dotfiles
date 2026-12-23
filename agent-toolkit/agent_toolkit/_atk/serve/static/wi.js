@@ -50,7 +50,7 @@ async function synchronizeAndLoad() {
     }, async () => {
       let syncFailure = null;
       try {
-        await api('/api/sync', {method: 'POST', body: JSON.stringify(payload), timing});
+        await api('/api/sync', {method: 'POST', body: JSON.stringify(payload), timing, timeoutMs: 300_000});
       } catch (error) {
         syncFailure = error;
         syncFailed = true;

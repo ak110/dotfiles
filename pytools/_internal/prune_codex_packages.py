@@ -92,7 +92,8 @@ def _prune_package(root: pathlib.Path, result: PruneResult, *, windows: bool, dr
     processes = codex_processes.codex_processes()
     identified = [process for process in processes if process.identified]
     # 常駐する管理daemonと更新ループで延期するとWindowsでは整理が実行されないため、これらのパッケージは使用中として保持する。
-    if windows and any(process.role == "session" for process in identified):
+    # デスクトップアプリに同梱された実行体のように、整理先の外と確認できるものは延期の理由にしない。  pyfltr: allow-comment
+    if windows and any(process.role == "session" and not _runs_outside(process, releases) for process in identified):
         raise _DeferredError("Codex実行中。Codexを終了して次回に整理する")
     for process in identified:
         if not process.executable:
@@ -114,6 +115,9 @@ def _prune_package(root: pathlib.Path, result: PruneResult, *, windows: bool, dr
         if not _complete_release(release, package=root.name):
             result.retained[release] = ["完成済み公式パッケージと確認できない"]
             continue
+        if windows and (used := _file_in_use(release)) is not None:
+            result.retained[release] = [f"使用中のファイル: {used}"]
+            continue
         if dry_run:
             result.removed.append(release)
             continue
@@ -123,6 +127,27 @@ def _prune_package(root: pathlib.Path, result: PruneResult, *, windows: bool, dr
             result.failures.append(f"{release}の削除に失敗: {error}")
         else:
             result.removed.append(release)
+
+
+def _runs_outside(process: codex_processes.CodexProcess, releases: pathlib.Path) -> bool:
+    return process.executable is not None and not pathlib.Path(process.executable).resolve().is_relative_to(releases.resolve())
+
+
+def _file_in_use(release: pathlib.Path) -> pathlib.Path | None:
+    """途中まで削除した版を作らないよう、消せない実行ファイルを消す前に探す。  pyfltr: allow-comment
+
+    Windowsは、実行中の実行ファイルを書き込みで開くことを拒否する。所在を読めないプロセスが使うものも分かる。
+    実行中の実行ファイルを含むディレクトリの改名は成功するため、改名では見分けられない（2026-12-23にWindows 11で確認）。
+    """
+    for path in release.rglob("*"):
+        if path.suffix.lower() not in {".exe", ".dll", ".node"} or not path.is_file():
+            continue
+        try:
+            with path.open("r+b"):
+                pass
+        except PermissionError:
+            return path
+    return None
 
 
 def _retain_running_bundled_executables(

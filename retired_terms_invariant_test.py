@@ -148,8 +148,6 @@ _RETIRED_TERMS = (
         term="近接検証",
         replacement="変更範囲の検証",
         allowed=(
-            # 既存計画の旧名を読み取り互換として受理することを説明する文
-            _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-format.md", "読み取り互換"),
             # 旧形式の計画を読む互換のテスト
             _AllowedLocation("*_test.py"),
         ),
@@ -470,7 +468,7 @@ _RETIRED_TERMS = (
             ("変更契約", "「変更した契約」"),
             ("実行時固有契約", "「実行ホスト別の参照資料の規定」"),
             ("失敗契約", "「失敗した検証が確かめる契約」"),
-            ("CI失敗契約", "「`agent-toolkit:publish-changes/references/ci.md`の規定」"),
+            ("CI失敗契約", "「`agent-toolkit:publish-changes/SKILL.md`の規定」"),
             ("回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
             ("質問・回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
             ("外部可視結果", "外部可視の結果"),
@@ -585,14 +583,14 @@ _RETIRED_TERMS = (
             ("抽出器", "`atk run-script session-review-evidence`"),
             ("準備スクリプト", "`atk run-script session-review-prepare`"),
             ("証拠を確認するコマンド", "実行レビューの返却の条件別判定行"),
-            ("上流投入情報", "選定結果の欄`上流投入`"),
+            ("上流投入情報", "委譲の入力`上流投入結果`"),
             ("バリデーター", "検証する処理の名前"),
             ("pendingの取得", "`atk review-audit pending`"),
             ("管理CLI", "コマンド名"),
             ("リモート補助処理", "`atk_serve_*_remote_helper.py`"),
             ("スキル補助処理", "ファイル名"),
-            ("計画ファイル基準", "`agent-toolkit:write-plan/references/plan-format.md`"),
-            ("鮮度情報", "選定結果の欄`鮮度`または`atk wi list`の`staleness`"),
+            ("計画ファイル基準", "`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」"),
+            ("鮮度情報", "`atk wi list`の`staleness`"),
             ("境界標識", "`atk-auto`"),
             ("AWI処理スキル", "`agent-toolkit:atk-mode`の作業`process-wi`"),
             ("認識合わせスキル", "`agent-toolkit:confirm-with-user/SKILL.md`「認識合わせ」"),
@@ -605,8 +603,6 @@ _RETIRED_TERMS = (
             ("保存依存", "`depends_on`"),
             ("口調の対比集", "ファイル名"),
             ("lint緩和の判定", "`implementation-time.md`「緩和判断のフレーム」"),
-            ("選定結果ファイル", "入力名`選定結果の出力先ファイル`"),
-            ("固定出力ファイル", "入力名`選定結果の出力先ファイル`"),
             ("直前push OID", "なし（入力`直前にpushしたcommit`ごと撤去）"),
             ("managed設定", "説明へ"),
             ("従来の取得と判定", "説明へ"),
@@ -676,13 +672,10 @@ _ROLE_NAME_ALLOWED = (
     _AllowedLocation("scripts/review_eval_materials/*/*"),
     _AllowedLocation("scripts/review_eval_materials/*/*/*"),
     _AllowedLocation("docs/development/audit-*"),
-    # 機械が生成・検証する値（公開後の観測担当、判断主体、WI投入の失敗の印）  # pyfltr: allow-comment
-    _AllowedLocation("*", "公開後の観測担当"),
+    # 機械が生成・検証する値（判断主体、WI投入の失敗の印）  # pyfltr: allow-comment
     _AllowedLocation("*", "判断主体"),
-    _AllowedLocation("agent-toolkit/agent_toolkit/_plan/selection.py", "OBSERVATION_OWNER_MAIN"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_review/review_table_format.py", "DECISION_MAKER_VALUES"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_atk/review_table_decisions_test.py", '"レーン担当", "統括"'),
-    _AllowedLocation("agent-toolkit/skills/atk-mode/scripts/check_selection.py", "観測を統括が引き取る"),
     # 旧形式の記録を読む照合とその試験素材  # pyfltr: allow-comment
     _AllowedLocation("*", "統括会話 "),
     _AllowedLocation("agent-toolkit/agent_toolkit/_common/runtime_inserted.py", "[監督から "),
@@ -782,7 +775,7 @@ def test_role_names_absent_outside_allowed_locations() -> None:
         ("example.py", 'print("監督: 停止")\n', True),
         ("docs/guide/example.md", "複数リポジトリを統括する会話は計画名を連結しない。\n", False),
         ("docs/guide/example.md", "作業全体を統括し、配下を起動する。\n", False),
-        ("example_test.py", 'rows[0]["公開後の観測担当"] = "統括"\n', False),
+        ("example_test.py", 'rows[0]["判断主体"] = "統括"\n', False),
         ("agent-toolkit/agent_toolkit/_plan/review_contract.py", 'if "の発話（統括会話 " not in original:\n', False),
         ("scripts/review_eval_materials/session-behavior/rubric.md", "元の場面の統括へ届いた通知\n", False),
         ("docs/development/audit-records-norm-review.md", "巡回の統括の指す範囲\n", False),
@@ -836,7 +829,7 @@ def test_retired_term_outside_allowed_location_is_reported(tmp_path: pathlib.Pat
         tmp_path,
         {
             ".claude/skills/example/SKILL.md": "# 例\n\nレーンの近接検証へテストを含める。\n",
-            "agent-toolkit/skills/write-plan/references/plan-format.md": "近接検証の1行表を使う。\n",
+            "agent-toolkit/skills/example/references/plan-format.md": "近接検証の1行表を使う。\n",
         },
     )
 
@@ -844,7 +837,7 @@ def test_retired_term_outside_allowed_location_is_reported(tmp_path: pathlib.Pat
 
     assert violations == [
         ".claude/skills/example/SKILL.md:3: 撤去した名称「近接検証」が残っている。正式名「変更範囲の検証」へ置き換える",
-        "agent-toolkit/skills/write-plan/references/plan-format.md:1: "
+        "agent-toolkit/skills/example/references/plan-format.md:1: "
         "撤去した名称「近接検証」が残っている。正式名「変更範囲の検証」へ置き換える",
     ]
 
@@ -899,7 +892,6 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
     _init_repo(
         tmp_path,
         {
-            "agent-toolkit/skills/write-plan/references/plan-format.md": ("旧名「近接検証」の表は読み取り互換で受理する。\n"),
             "agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py": 'LEGACY = "近接検証"\n',
         },
     )

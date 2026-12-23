@@ -143,6 +143,49 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
 
 
 @pytest.mark.asyncio
+async def test_unrelated_record_change_does_not_reread_the_transcript(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """別の会話の記録が変わるたびの読み直しで、ヘルパーが返すのは読み終えた最後の発話だけである。  pyfltr: allow-comment"""
+    local = _supervisor(tmp_path / "local", running=False)
+    remote = _supervisor(tmp_path / "remote", running=True, utterances=40)
+    record = tmp_path / "remote" / "claude" / "projects" / "-orch" / f"{_SESSION}.jsonl"
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "remote" / "claude")
+    monkeypatch.setattr(host_homes, "codex_home", lambda *_a, **_k: tmp_path / "remote" / "codex")
+    returned: list[int] = []
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        result = process_loop_remote.payload(op, args, directory=remote)
+        if op == process_loop_remote.TRANSCRIPT:
+            returned.append(len(result["events"]))
+        return result
+
+    context = _context(tmp_path, remote_hosts=["busy"])
+    context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
+    client = _transcript_app(context, local)
+
+    async with serving(client.app):
+        store = retained.for_app(client.app)
+        await _until(lambda: store.get("loop-log", "busy").value)
+        assert context.state.record_changed is not None
+        context.state.record_changed("busy")
+        await _until(lambda: len(returned) == 2)
+        with record.open("a", encoding="utf-8") as stream:
+            line = {"type": "assistant", "message": {"content": [{"type": "text", "text": "追記"}]}}
+            stream.write(json.dumps(line, ensure_ascii=False) + "\n")
+        context.state.record_changed("busy")
+        await _until(lambda: len((store.get("loop-log", "busy").value or {})["events"]) == 41)
+        assert returned == [40, 1, 2]
+        # 別の内容に替わった記録は、範囲が重なっても続きとみなさない。  # pyfltr: allow-comment
+        texts = [f"作り直した{i}" for i in range(200)]
+        lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}} for text in texts]
+        record.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+        context.state.record_changed("busy")
+        await _until(lambda: len(returned) == 4)
+        await _until(lambda: [event["text"] for event in (store.get("loop-log", "busy").value or {})["events"]] == texts)
+
+
+@pytest.mark.asyncio
 async def test_local_supervisor_is_shown_without_asking_remote_hosts(tmp_path: pathlib.Path) -> None:
     local = _supervisor(tmp_path / "local", running=True, utterances=1)
     peer = _Peer(running=True)

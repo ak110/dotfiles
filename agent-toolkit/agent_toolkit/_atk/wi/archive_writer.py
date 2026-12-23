@@ -1,7 +1,6 @@
 import dataclasses
 import datetime
 import logging
-import os
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -95,7 +94,7 @@ def _candidate(notes: Path, path: str, head: str, blob: str, history: _History) 
 def _commit(notes: Path, head: str, ledger: str, content: bytes, additions: dict[str, Record]) -> str:
     # 作業中のindexもHEADも動かさず、送信できた分だけ通常の裏同期で取り込む。  # pyfltr: allow-comment
     with tempfile.TemporaryDirectory() as directory:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
+        env = git.repository_environment(GIT_INDEX_FILE=str(Path(directory) / "index"))
 
         def run(args: list[str], data: bytes | None = None) -> str:
             return git.run(args, notes, check=True, capture_output=True, input=data, env=env).stdout.decode().strip()

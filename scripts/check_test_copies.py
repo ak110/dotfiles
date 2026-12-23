@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tokenize
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
@@ -874,7 +875,7 @@ def _exceptions(functions: list[_Function], comments: dict[int, str]) -> list[tu
 
 
 def _git(root: pathlib.Path, *args: str) -> bytes:
-    result = git_command.run(["-C", str(root), *args], capture_output=True, check=False, timeout=60)
+    result = git_command.run(["-C", str(root), *args], env=os.environ, capture_output=True, check=False, timeout=60)
     if result.returncode:
         raise ValueError(f"Git照会失敗: {result.stderr.decode('utf-8', 'replace').strip()} (exit {result.returncode})")
     return result.stdout
@@ -891,9 +892,7 @@ def _language(path: pathlib.Path) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="*", type=pathlib.Path, help="root相対または絶対パス。未追跡ファイルも可")
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.cwd(), help="既定の追跡母集団を得るGit作業ツリー")

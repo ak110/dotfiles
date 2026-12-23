@@ -13,7 +13,6 @@ from agent_toolkit._atk.wi import add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
-from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import lease as _lease
@@ -194,6 +193,32 @@ def _warn_basis_mismatch(error: _add_drafts.BasisMismatch) -> _add_drafts.BasisM
     return error
 
 
+def _take_dependencies_from_bodies(args: argparse.Namespace, messages: list[str]) -> None:
+    """`atk wi show`が出す本文をそのまま渡せるよう、全件で同じ`depends_on`を省略した`--depends-on`の値に使う。
+
+    オプションと違う値と、原稿ごとに違う値は残し、予約キーの検査に任せる。
+    `detailed`は、写した本文に残った印で未詳細のAWIを詳細化済みにしないよう、受け取らない。
+    pyfltr: allow-comment
+    """
+    parsed = [parse_frontmatter(message) for message in messages]
+    rows = [item for item in parsed if item is not None]
+    if args.type != WI_TYPE_AWI or not rows or len(rows) != len(parsed):
+        return
+    dependencies = [data.get("depends_on") for data, _ in rows]
+    first = dependencies[0]
+    if (
+        isinstance(first, list)
+        and all(isinstance(name, str) for name in first)
+        and all(value == first for value in dependencies)
+        and (not args.depends_on or list(args.depends_on) == first)
+    ):
+        args.depends_on = first
+        messages[:] = [
+            serialize_frontmatter({key: value for key, value in data.items() if key != "depends_on"}, body)
+            for data, body in rows
+        ]
+
+
 def _cmd_add(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
@@ -240,6 +265,7 @@ def _cmd_add(
         if message is None:
             sys.exit(1)
         messages = [message]
+    _take_dependencies_from_bodies(args, messages)
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
     bodies: list[str] = []
@@ -300,9 +326,10 @@ def _cmd_add(
         sys.exit(1)
     target_branch = getattr(args, "target_branch", None)
     try:
-        commit_branch = (
-            _wi_branches.resolve_for_save(target_repo, target_branch, _wi_branches.registry()) if target_repo else None
-        )
+        destinations: list[tuple[dict[str, object], str]] = [
+            parse_frontmatter(message) or ({}, message) for message in messages
+        ]
+        commit_branch = add.resolve_item_branches(destinations, target_repo, target_branch)[1] if target_repo else None
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
@@ -319,6 +346,7 @@ def _cmd_add(
             draft_basis = _add_drafts.DraftBasis(
                 target_repo, local_worktree, draft[0], draft[1], force=getattr(args, "force", False)
             )
+            _add_drafts.reject_unspecified_branch(draft_basis, destinations, target_branch)
             try:
                 draft_basis.verify(commit_branch)
             except _add_drafts.BasisMismatch as error:
@@ -525,7 +553,8 @@ def _cmd_add(
         print_deferral_candidates(messages, sources)
     if "this-run" in timings:
         print(
-            "次の操作: `agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従い、pick-wi-check --mergeで選定へ加え、"
-            "atk wi start-processingの後に同じ担当へ追送する。",
+            "次の操作: `agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」に従い、"
+            "atk lane create --wiで担当のレーンの割当へ加え（着手も行う）、"
+            "同じ担当へ追送する。",
             file=sys.stderr,
         )

@@ -852,10 +852,10 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     import json
 
     from agent_toolkit._testing import lane_support
-    from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+    from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 
-    repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)  # noqa: SLF001
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = lane_support._create(tmp_path, monkeypatch, capsys)  # noqa: SLF001
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     wi_name = "20261023-000000-001.md"
     notes = tmp_path / "notes"

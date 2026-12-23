@@ -17,6 +17,9 @@ optional_inputs:
 - 追加条件の候補
 - 判定の記録
 writes_worktree: false
+startup_documents:
+- document: agent-toolkit:draft-wi/SKILL.md
+- document: agent-toolkit:draft-wi/references/review.md
 continuations:
 - instruction: 本文確認
   required: [原稿, 要求原本]
@@ -51,12 +54,12 @@ continuations:
 ## 手順
 
 1. `agent-basics:review-standards`を使い、セッション記録は`session-review-evidence`等で原文を読み、期待結果と範囲・了承内容を決める。
-2. `agent-toolkit:draft-wi/SKILL.md`と`agent-toolkit:review-wi-draft/SKILL.md`で初回と`再判定せよ`を進める。
-   自分が求める制限も含め、出所（逐語引用・観測した欠陥・`agent-toolkit:draft-wi/references/awi-specification.md`「判断の印」）と削除・簡素化案との比較を確かめる。
+2. 起動の本文に入っている`agent-toolkit:draft-wi/references/review.md`に従って、初回と`再判定せよ`を進める。
+   原稿の側の基準は、同じく入っている`agent-toolkit:draft-wi/SKILL.md`を使う。
 
 ## 出力
 
-起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に沿い、次の形式だけを返す。
+起動時に届いた「返却形式の受け渡し」に沿い、次の形式だけを返す。
 複数原稿は`レビュー結果:`の下に要求ごとの`要求識別子:`と全項目を1回ずつ並べる。
 
 ```text
@@ -67,11 +70,11 @@ continuations:
 指摘:
 - <箇所・実際値・期待値・根拠・適用理由。0件は「なし」、補足は「なし（補足）」>
   区分: <再判定時。前回から残存 | 修正に起因 | 要求追加>
-確認した要求と根拠: <対象と観測の所在。例示のある各文の原文・該当例・追加・除外を独立に特定。利用・参照の検索語と範囲、箇所・経路別の判定か非該当、本文では`agent-toolkit:draft-wi/SKILL.md`「未確定事項と確認」の各判定>
-削れる部分: <要求を保って省ける仕組みと理由。なければ「対策:」で削除・簡素化案を比べた行か比較漏れへの指摘の有無。追加を求める各指摘で削除・簡素化では足りない理由>
+確認した要求と根拠: <原要求ごとの判定と、確かめた原文・現物・検索の所在。未確定事項があればその扱い>
+削れる部分: <要求を保って省ける仕組みと理由。なければ、比べた削除・簡素化案>
 再レビュー: <要（範囲・失われる前提・理由）|不要（評価前提の所在）>
-ユーザー向け部分の確認: <原稿の所在・読んだ範囲・抽出先・判定と根拠。読者別探索のID・抽出別の判定と証拠。省略は「記録なし」で未確認>
-読者別探索: <IDと返却先|省略条件と前回ID|対象外の根拠>
+ユーザー向け部分の確認: <読んだ範囲と判定>
+読者別探索: <IDと返却先|省いた理由>
 ```
 
 - 修正を求める各指摘には`検収:`と`同じ原因の他の箇所:`（なければ`なし`）を添え、再判定では`区分:`を先頭に置く。

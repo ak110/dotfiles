@@ -6,7 +6,7 @@ import {
   focusBelowAlert, openDialog, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, unansweredText
+  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, newRequestId, unansweredText
 } from "./common.js";
 import {
   clearFilters
@@ -227,6 +227,33 @@ function createResultMessage(isBatch, result) {
   return warnings.length ? diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 項目登録`, `${summary} 警告: ${warnings.join('、')}`) : summary;
 }
 
+// 応答が届いていない追加。同じ内容の送り直しへ同じIDを付け、サーバーに二重の追加を防がせる。 pyfltr: allow-comment
+let unansweredCreation = null;
+
+async function sendCreation(path, payload, timing) {
+  const content = JSON.stringify([path, payload]);
+  const notice = byId('create-retry');
+  if (unansweredCreation?.content !== content) {
+    unansweredCreation = {
+      content, id: newRequestId(),
+      onResend() {
+        notice.textContent = `${SERVE_HOST}から応答がないため、自動で送り直しています。追加が二重になることはありません。`;
+        notice.hidden = false;
+      }
+    };
+  }
+  try {
+    const result = await api(path, {method: 'POST', body: JSON.stringify(payload), timing, creation: unansweredCreation});
+    unansweredCreation = null;
+    return result;
+  } catch (error) {
+    if (error.status !== undefined) unansweredCreation = null;
+    throw error;
+  } finally {
+    notice.hidden = true;
+  }
+}
+
 export async function createEntry(event) {
   event.preventDefault();
   if (wiState.pendingOperations.has('create')) return;
@@ -277,9 +304,8 @@ export async function createEntry(event) {
   try {
     const result = await (runPending('create', {
       container: byId('create-form'), button: byId('create-submit-button')
-    }, async () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
-      method: 'POST', body: JSON.stringify({...payload, ...await createAttachments.payload()}), timing: operation.timing
-    })));
+    }, async () => sendCreation(isBatch ? '/api/entries/batch' : '/api/entries',
+      {...payload, ...await createAttachments.payload()}, operation.timing)));
     forget();
     closeDialog(byId('create-dialog'));
     await (clearFilters({timing: operation.timing}));
