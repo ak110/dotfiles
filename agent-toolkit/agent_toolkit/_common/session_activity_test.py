@@ -37,6 +37,7 @@ def test_native_claude_uses_its_launch_name_in_nested_host(monkeypatch) -> None:
     parent.exe.return_value = "/usr/bin/codex"
     parent.cmdline.return_value = ["codex"]
     identity = _host("claude").identity
+    monkeypatch.setattr(session_activity.process_identity, "nearest_linux_ancestor", lambda _engine: None)
     monkeypatch.setattr(session_activity.process_identity, "parents", lambda _current: iter((native, parent)))
 
     def capture(process):
@@ -273,11 +274,11 @@ def test_other_session_records_while_host_probe_blocks(
                 process=host,
                 state_root=tmp_path,
             )
-            other.result(timeout=5)
+            other.result()
             assert not first.done()
         finally:
             release.set()
-        first.result(timeout=10)
+        first.result()
     directory = session_activity.activity_directory(tmp_path)
     assert json.loads((directory / "other.json").read_text(encoding="utf-8"))["actors"]["main"] in {"active", "waiting"}
     assert json.loads((directory / "probing.json").read_text(encoding="utf-8"))["actors"]["main"] == "active"

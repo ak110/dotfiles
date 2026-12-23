@@ -5,6 +5,8 @@
 
 import ast
 import pathlib
+import re
+import unicodedata
 
 import pytest
 from agent_toolkit._common import storage_locations
@@ -133,13 +135,32 @@ def _import_time_values(tree: ast.Module) -> list[ast.AST]:
     return values
 
 
+# 違反は必ずこのいずれかの名前を本文に持つ。どれも無いファイルは構文解析を省く。  pyfltr: allow-comment
+_CANDIDATE = re.compile(
+    "|".join(
+        [
+            r"\b(?:" + "|".join(sorted(map(re.escape, _RESOLVERS))) + r")\b",
+            "expanduser|platformdirs",
+            *map(re.escape, storage_locations.DIRECTORY_ENVIRONMENT_NAMES),
+        ]
+    )
+)
+
+
+_VIOLATING_NODES = frozenset({ast.Call, ast.Attribute, ast.ImportFrom, ast.Subscript})
+
+
 def violations(source: str, label: str) -> list[str]:
+    if _CANDIDATE.search(unicodedata.normalize("NFKC", source)) is None:
+        return []
     tree = ast.parse(source, filename=label)
     found: list[str] = []
     names = set(storage_locations.DIRECTORY_ENVIRONMENT_NAMES)
     nodes = list(ast.walk(tree))
     platformdirs_names, path_names = _bound_names(nodes)
     for node in nodes:
+        if type(node) not in _VIOLATING_NODES:
+            continue
         line = getattr(node, "lineno", 0)
         if (
             isinstance(node, ast.Call)

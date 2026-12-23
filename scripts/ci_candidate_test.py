@@ -367,6 +367,23 @@ def test_required_only_waits_for_ci_when_a_condition_matches(tmp_path: pathlib.P
     assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
 
 
+def test_candidate_must_contain_the_released_branch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    (repository / "file").write_text("公開した修正\n", encoding="utf-8")
+    released = commit_all(repository, "公開した修正")
+    run_git(repository, "push", "origin", f"{released}:refs/heads/master")
+    run_git(repository, "checkout", "--quiet", sha)
+    assert ci_candidate.main([]) == ci_candidate.wait_ci.EXIT_TIMEOUT
+    assert not calls and _branches(origin) == f"refs/heads/master {released}"
+    assert released in (output := capsys.readouterr().out) and "git merge origin/master" in output
+    run_git(repository, "merge", "--quiet", released)
+    assert ci_candidate.main([]) == 0
+    assert [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
 def test_required_only_needs_the_integration_target(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _candidate(tmp_path, monkeypatch)
     assert ci_candidate.main(["--required-only"]) == ci_candidate.wait_ci.EXIT_USAGE

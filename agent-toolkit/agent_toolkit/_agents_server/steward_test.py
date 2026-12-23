@@ -1,18 +1,30 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from typing import Any
 
+import psutil
 import pytest
 
 from agent_toolkit._agents_server import steward
-from agent_toolkit._common import agents_db, background_priority, process_tree, runtime_environment, storage_locations
+from agent_toolkit._common import (
+    agents_db,
+    background_priority,
+    plugin_environment,
+    process_tree,
+    runtime_environment,
+    storage_locations,
+    windows_job,
+)
+from agent_toolkit._testing import late_descendant
 
 
 @pytest.fixture(name="spawned")
@@ -28,7 +40,7 @@ def _spawned(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     return calls
 
 
-def _create(agent_id: str, *, done: bool = False) -> None:
+def _create(agent_id: str, *, done: bool = False, root: pathlib.Path = pathlib.Path("/plugin")) -> None:
     with agents_db.connect() as connection:
         start = agents_db.create(
             connection,
@@ -39,7 +51,7 @@ def _create(agent_id: str, *, done: bool = False) -> None:
             parent_id=None,
             cwd="/work",
             caller={},
-            plugin_root="/plugin",
+            plugin_root=str(root),
             launch={},
             row={"turn_seq": 1},
         )
@@ -87,6 +99,169 @@ def test_serve_starts_waiting_agents_and_ends_when_idle(
     assert not agents_db.held(steward.LOCK)
 
 
+def _release(root: pathlib.Path, version: str) -> pathlib.Path:
+    (root / "agent_toolkit").mkdir(parents=True)
+    (root / ".claude-plugin").mkdir()
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+    return root
+
+
+@pytest.fixture(name="own_release")
+def _own_release(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
+    root = _release(tmp_path / "3.0.0.10", "3.0.0.10")
+    monkeypatch.setattr(steward, "_OWN_ROOT", root)
+    monkeypatch.setattr(plugin_environment, "prepared_python", lambda *_args: pathlib.Path(sys.executable))
+    return root
+
+
+@pytest.mark.parametrize("replacement_starts", [True, False])
+def test_new_release_replaces_the_steward_while_an_agent_keeps_running(
+    own_release: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, replacement_starts: bool
+) -> None:
+    """担当が途切れなくても、更新の後の担当は新しい版の常駐が始める。  pyfltr: allow-comment"""
+    newer = _release(tmp_path / "3.0.0.11", "3.0.0.11")
+    _create("a2-running", root=own_release)
+    published = threading.Event()
+    spawned: list[tuple[str, pathlib.Path]] = []
+    replacements: list[threading.Thread] = []
+
+    def sleep(_seconds: float) -> None:
+        if not published.is_set():
+            assert spawned == []
+            _create("a2-next", root=newer)
+            published.set()
+        real_sleep(0.001)
+
+    def spawn(module: str, *arguments: str, plugin_root: pathlib.Path | None = None) -> Any:
+        spawned.append((module, steward._OWN_ROOT))
+        if module == "runner":
+            with agents_db.connect() as connection:
+                for agent_id in ("a2-running", *arguments):
+                    agents_db.update(connection, agent_id, state="closed")
+            return SimpleNamespace(poll=lambda: 0, pid=1)
+        assert plugin_root == newer
+        assert agents_db.held(steward.LOCK), "後任が待つ前にロックを放した"
+        if replacement_starts:
+            monkeypatch.setattr(steward, "_OWN_ROOT", newer)
+            replacements.append(threading.Thread(target=steward.serve, kwargs={"successor": True}, daemon=True))
+            replacements[0].start()
+        return SimpleNamespace(poll=lambda: None if replacement_starts else 1, pid=2)
+
+    real_sleep = time.sleep
+    monkeypatch.setattr(steward.time, "sleep", sleep)
+    monkeypatch.setattr(steward, "spawn", spawn)
+    monkeypatch.setattr(steward, "IDLE_EXIT_SECONDS", 0.2)
+    with agents_db.hold(agents_db.lock_name("a2-running")):
+        assert steward.serve() == 0
+        for thread in replacements:
+            thread.join()
+            assert not thread.is_alive()
+    assert spawned == [("steward", own_release), ("runner", newer if replacement_starts else own_release)]
+
+
+@pytest.mark.parametrize(
+    ("directory", "version", "prepared", "replaces"),
+    [
+        ("3.0.0.11", "3.0.0.11", True, True),
+        ("3.0.0.11", "3.0.0.11", False, False),
+        ("agents-server-plugin-root-shared-x/agent-toolkit", "3.0.0.11", True, True),
+        ("agent-toolkit", "3.0.1", True, False),
+        ("3.0.0.9", "3.0.0.9", True, False),
+        ("unknown", "unknown", True, False),
+    ],
+    ids=["newer", "not-prepared", "loop-release", "checkout", "older", "unreadable"],
+)
+def test_only_a_newer_ready_release_replaces_the_steward(
+    own_release: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    directory: str,
+    version: str,
+    prepared: bool,
+    replaces: bool,
+) -> None:
+    if not prepared:
+        monkeypatch.setattr(plugin_environment, "prepared_python", lambda *_args: None)
+    other = _release(tmp_path / "other" / directory, version)
+    roots = [str(own_release), str(other), str(tmp_path / "removed" / "3.0.0.12")]
+    assert steward._newer_release(roots) == (other if replaces else None)
+
+
+def test_successor_waits_and_only_one_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(steward, "IDLE_EXIT_SECONDS", 0.0)
+    _create("a2-done", done=True)
+    with agents_db.hold(steward.SUCCESSOR_LOCK):
+        assert steward.serve(successor=True) == 0, "後任が2つ待った"
+    with agents_db.hold(steward.LOCK):
+        waiting = threading.Thread(target=steward.serve, kwargs={"successor": True}, daemon=True)
+        waiting.start()
+        while not agents_db.held(steward.SUCCESSOR_LOCK):
+            time.sleep(0.01)
+        assert waiting.is_alive()
+    waiting.join()
+    assert not waiting.is_alive()
+    assert not agents_db.held(steward.SUCCESSOR_LOCK)
+
+
+@pytest.mark.real_host
+@pytest.mark.parametrize("same_release", [False, True])
+def test_update_replaces_a_steward_that_never_ends_by_itself(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, same_release: bool
+) -> None:
+    """版を比べない古い常駐を、後任が待ってから止める。担当のプロセスは止めない。  pyfltr: allow-comment"""
+    newer = _release(tmp_path / "3.0.0.11", "3.0.0.11")
+    assert not steward.replace_older(newer), "常駐のいないホストで始めた"
+    _create("a2-open")
+    script = (
+        "import subprocess, sys, time\n"
+        "from agent_toolkit._common import agents_db\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"with agents_db.hold({steward.LOCK!r}): print(child.pid, flush=True); time.sleep(60)\n"
+    )
+    root = str(newer if same_release else _release(tmp_path / "3.0.0.10", "3.0.0.10"))
+    environment = {**os.environ, "PYTHONPATH": root}
+    # 名前だけを常駐にそろえた古い版の代わり。  # pyfltr: allow-comment
+    path = f"import sys; sys.path.insert(0, {str(pathlib.Path(steward.__file__).parents[2])!r})\n"
+    command = [sys.executable, "-c", path + script, steward.__name__]
+    with subprocess.Popen(command, cwd=agents_db.directory(), env=environment, stdout=subprocess.PIPE) as old:
+        try:
+            assert old.stdout is not None
+            child = int(old.stdout.readline())
+
+            def start_successor(started: pathlib.Path) -> bool:
+                assert started == newer
+                assert old.poll() is None, "後任が待つ前に止めた"
+                return True
+
+            monkeypatch.setattr(steward, "_start_successor", start_successor)
+            assert steward.replace_older(newer) is not same_release
+            if same_release:
+                assert old.poll() is None
+            else:
+                old.wait()
+            assert psutil.pid_exists(child)
+        finally:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                psutil.Process(child).kill()
+            old.kill()
+
+
+def test_each_release_runs_on_its_own_dependencies(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """入れ替えた後の常駐と、版の違う担当を、始める側の版の依存で動かさない。  pyfltr: allow-comment"""
+    other = _release(tmp_path / "other", "3.0.0.11")
+    commands: list[list[str]] = []
+    monkeypatch.setattr(
+        steward.windows_job,
+        "start_independent_process",
+        lambda command, **_options: commands.append(command) or SimpleNamespace(pid=1),
+    )
+    monkeypatch.setattr(steward.loop_cgroup, "_inside", lambda _pid, _unit: False)
+    monkeypatch.setattr(plugin_environment, "prepared_python", lambda *_args: tmp_path / "python")
+    steward.spawn("steward")
+    steward.spawn("steward", plugin_root=other)
+    assert [command[0] for command in commands] == [sys.executable, str(tmp_path / "python")]
+
+
 def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """管理サービスの環境で常駐を始めると、呼出元と別のDBを見て、起動が終わらない。  pyfltr: allow-comment"""
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, "/service")
@@ -101,27 +276,32 @@ def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.Mon
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="優先度の引き下げはLinuxだけで行う")
-def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
     """担当と、担当が起動した子だけが、起動した側より低い優先度になる。  pyfltr: allow-comment"""
     monkeypatch.setattr(steward, "_agent_scopes_work", lambda _environment: False)
     _create("a2-worker")
     _create("a2-orchestrator")
     with agents_db.connect() as connection:
         connection.execute("UPDATE agents SET row=? WHERE id='a2-orchestrator'", ('{"model_type": "orchestrate"}',))
-    script = "import os, subprocess, time; time.sleep(0.5); subprocess.run(['sleep', '0']); print(os.getpriority(0, 0))"
+    script = "import os; print(os.getpriority(0, 0))"
     child = f"import subprocess, sys, time; time.sleep(0.5); subprocess.run([sys.executable, '-c', {script!r}])"
+    output = tmp_path / "priority"
     start: Any = steward.windows_job.start_independent_process
 
-    def launch(_command: Any, **options: Any) -> subprocess.Popen[bytes]:
-        return start([sys.executable, "-c", child], **{**options, "stdout": subprocess.PIPE})
+    def launch(_command: Any, **options: Any) -> windows_job.IndependentProcess:
+        with output.open("wb") as stdout:
+            return start([sys.executable, "-c", child], **{**options, "stdout": stdout})
 
     monkeypatch.setattr(steward.windows_job, "start_independent_process", launch)
     own = os.getpriority(os.PRIO_PROCESS, 0)
     observed = {}
     for name, arguments in (("steward", ()), ("runner", ("a2-worker",)), ("orchestrator", ("a2-orchestrator",))):
-        with steward.spawn("steward" if name == "steward" else "runner", *arguments) as process:
-            assert process.stdout is not None
-            observed[name] = int(process.stdout.read())
+        process = steward.spawn("steward" if name == "steward" else "runner", *arguments)
+        while process.poll() is None:
+            time.sleep(0.02)
+        observed[name] = int(output.read_bytes())
     lowered = max(own, background_priority.DELEGATE_NICENESS)
     assert observed == {"steward": own, "runner": lowered, "orchestrator": own}
 
@@ -203,7 +383,7 @@ def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatc
         message_id = agents_db.post(connection, "a2-done", "interrupt", {})
         assert message_id is not None
         spawn = steward.spawn
-        started: list[subprocess.Popen[bytes]] = []
+        started: list[windows_job.IndependentProcess] = []
         monkeypatch.setattr(steward, "spawn", lambda *arguments: started.append(spawn(*arguments)))
         steward.ensure()
         (process,) = started
@@ -212,5 +392,44 @@ def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatc
                 assert process.poll() is None, (agents_db.directory() / "steward.log").read_text(encoding="utf-8")
                 time.sleep(0.05)
         finally:
-            process_tree.stop_process_tree(process)
+            process_tree.stop_tree_by_pid(process.pid)
     assert json.loads(response) == {"status": "completed", "kill_requested": False}
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("module", ["steward", "runner"])
+def test_stopping_the_tree_of_a_launcher_keeps_what_it_spawned(module: str, tmp_path: pathlib.Path) -> None:
+    """担当のCLIを子孫ごと止めても、その中から始まった常駐と、直接始めた別の担当は動き続ける。  pyfltr: allow-comment
+
+    CLIが裏に残したコマンドは止まる。
+    """
+    release, command_release = tmp_path / "started.release", tmp_path / "command.release"
+    root = tmp_path / "plugin"
+    package = root / "agent_toolkit" / "_agents_server"
+    package.mkdir(parents=True)
+    for directory in (package.parent, package):
+        (directory / "__init__.py").touch()
+    (package / f"{module}.py").write_text(late_descendant.held_source(release), encoding="utf-8")
+    cli = (
+        "import pathlib, subprocess, sys\n"
+        "from agent_toolkit._agents_server import steward\n"
+        f"command = subprocess.Popen([sys.executable, '-c', {late_descendant.held_source(command_release)!r}])\n"
+        f"started = steward.spawn({module!r}, 'a2-one', plugin_root=pathlib.Path({str(root)!r}))\n"
+        "print(command.pid, started.pid, flush=True)\n"
+        "command.wait()\n"
+    )
+    with subprocess.Popen([sys.executable, "-c", cli], stdout=subprocess.PIPE) as launcher:
+        try:
+            assert launcher.stdout is not None
+            command, started = (psutil.Process(int(pid)) for pid in launcher.stdout.readline().split())
+            while not release.with_suffix(".ready").exists():
+                assert started.is_running()
+                time.sleep(0.01)
+            result = process_tree.stop_tree(psutil.Process(launcher.pid))
+            assert command in result.targets and command not in result.residual, "裏に残したコマンドが止まらない"
+            assert started not in result.targets and started.is_running()
+        finally:
+            release.touch()
+            command_release.touch()
+    assert not process_tree.wait_until_released([started], timeout=30)
+    assert (agents_db.directory() / f"{module}.log").exists(), "試験の保存先の外で始めた"

@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install.sh | 
 ### Windows（PowerShell）
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/ak110/dotfiles/master/install.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/ak110/dotfiles/master/install.ps1 -OutFile install.ps1; ./install.ps1"
 ```
 
 #### 簡易版

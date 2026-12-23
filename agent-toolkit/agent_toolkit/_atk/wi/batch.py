@@ -685,12 +685,13 @@ def cmd_add_batch(
     except subprocess.CalledProcessError:
         _outcome.report_failure(
             "remote同期に失敗した。確定済みの本文を以下に再表示する",
-            next_action=(f"再表示した本文を保存し、`git -C {private_notes} status`で同期状態を確認してから再投入する"),
+            next_action=_wi_cli_input.unsynced_next_action(private_notes),
         )
         for text in texts:
             print("---", file=sys.stderr)
             print(text, file=sys.stderr)
         sys.exit(1)
+    _wi_cli_input.discard_draft()
     _outcome.report_success(f"{len(mapping)}件をinboxへ取り込んだ")
     for original, saved in mapping:
         renamed = f"（{original} -> {saved}）" if original != saved else ""

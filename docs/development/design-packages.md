@@ -44,7 +44,25 @@ hookはイベントごとに別プロセスで起動し、入力に応じて処�
 各import文へ`lazy`を付けるのは、以前のモジュール冒頭の`__lazy_modules__`への列挙では、列挙だけが古く残ったためである。
 
 importを関数の中へ移す案は、トップレベルでimportする記述規約から外れ、関数ごとに抑制コメントを要するため採らない。
-全プロセスの遅延を切り替える`-X lazy_imports=all`、独自のloaderと読み込み結果の永続キャッシュは、モジュールごとの指定で目的の読み込み数の削減を得られるため設けない。
+
+hookの本体（`hook.py`）と、`atk`のすぐ終わる操作は、起動の最初に`sys.set_lazy_imports("all")`で全importを遅延させる。
+モジュールごとの指定だけでは、`atk agents list`が約970、`atk wi show`が約1,000のモジュールを読んでいた。
+2026年12月23日の混んだホストでのCPU時間の中央値は、`agents list`が995msから235ms、`wi show`が1,121msから553ms、PreToolUse（Read）が174msから153msへ下がった（交互に7回）。
+import文ごとの`lazy`は、全importの遅延が働かない`atk`のほかの操作と`pytools/`の読み込みを減らすため、続けて付ける。
+
+人の入力やほかのプロセスの完了を待つ操作と、動き続ける操作（`atk serve`、`atk agents wait`、`atk wi process-loop run`など）は、全importの遅延の対象にしない。
+動作中に配布物が置き換わると、後から読むモジュールが新旧の混在か欠落になるためである。
+対象は`agent-toolkit/agent_toolkit/_atk/short_operations.py`が決め、`atk wi`・`atk agents`・`atk config`の下の操作は、待たないと確かめて登録したものだけを遅延させる。
+待つ操作を足す時は登録しない。
+登録済みの操作に待つ形のオプションを足す時は、同じファイルの`_waits_for_input`でその形を除く。
+
+遅延の対象を自作のモジュールのimportに限定する関数を`sys.set_lazy_imports_filter`へ渡す案は、CPU時間がどの場面でも全体の遅延より多く、hookでは遅延させない場合よりも多かったため採らない。
+全importの遅延は外部パッケージの内部にも及び、初期化が壊れるものがある。
+`httpx`（0.29.0）は公開する名前の属性を書き換えるため、遅延の下では`httpx.Client()`が`AttributeError`になる（2026年12月24日に`atk wi glatasks`が失敗した）。
+このため、`httpx`を使う`wi glatasks`は遅延の対象に登録しない。
+`scripts/check_entry_imports.py`の`_DEFERRED_PROBES`が、`agent_toolkit`の使う外部パッケージを全importの遅延の下で動かし、壊れるものと未登録のものを失敗にする。
+遅延が隠す読み込みの失敗は、`scripts/check_entry_imports.py`が遅延なしの読み込みで検出する。
+独自のloaderと読み込み結果の永続キャッシュは設けない。
 PEP 810は無効化の指定として`-X lazy_imports=none`を記すが、Python 3.15.0はこの値を拒否するため、遅延を無効にした対照は`sys.set_lazy_imports_filter`へ常に偽を返す関数を渡して作る。
 
 ## agent-toolkitの依存の宣言と開発環境

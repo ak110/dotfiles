@@ -74,3 +74,10 @@ def test_unreadable_script_and_remote_command_are_not_inspected(tmp_path: pathli
     (tmp_path / "remote.sh").write_text(f"{_REPORTED}\n", encoding="utf-8")
     assert not _warns(tmp_path, "ssh host bash -s < missing.sh")
     assert not _warns(tmp_path, "ssh host bash -c true < remote.sh")
+
+
+def test_heredoc_body_is_data_for_remote_script_lookup(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "remote.sh").write_text(f"{_REPORTED}\n", encoding="utf-8")
+    remote = "ssh host bash -s < remote.sh"
+    assert not _warns(tmp_path, f"cat > memo.md <<'E'\n{remote}\nE")
+    assert _warns(tmp_path, f"cat > memo.md <<'E'\nit's a memo\nE\n{remote}")

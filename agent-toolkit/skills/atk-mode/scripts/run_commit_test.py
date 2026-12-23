@@ -105,15 +105,13 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathl
         stderr.open("wb") as err,
         process_tree.process_scope(command, cwd=repo, env=environment, stdout=out, stderr=err) as commit,
     ):
-        deadline = time.monotonic() + 10
-        while not ready.exists() and commit.poll() is None and time.monotonic() < deadline:
+        while not ready.exists() and commit.poll() is None:
             time.sleep(0.02)
         assert ready.exists(), stderr.read_text(encoding="utf-8")
         with process_tree.process_scope(
             [sys.executable, str(helper), "waiter"], env=environment, stdout=out, stderr=err
         ) as waiter:
-            deadline = time.monotonic() + 10
-            while not waiting.exists() and waiter.poll() is None and time.monotonic() < deadline:
+            while not waiting.exists() and waiter.poll() is None:
                 time.sleep(0.02)
             assert waiting.exists(), stderr.read_text(encoding="utf-8")
             release.touch()
@@ -151,8 +149,7 @@ def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(tmp
     command += ["-C", str(repo), "--timeout", "2", "--", "-m", "枠待ちの上限の確認"]
     stderr = tmp_path / "stderr"
     with process_tree.process_scope([sys.executable, "-c", holder_code, str(held)], env=environment) as holder:
-        deadline = time.monotonic() + 10
-        while not held.exists() and holder.poll() is None and time.monotonic() < deadline:
+        while not held.exists() and holder.poll() is None:
             time.sleep(0.02)
         assert held.exists()
         started = time.monotonic()
@@ -226,8 +223,7 @@ def test_public_commit_without_executable_checks_finishes_before_slot_is_release
         "枠待ちなしの確認",
     ]
     with process_tree.process_scope([sys.executable, "-c", holder_code, str(held)], env=environment) as holder:
-        deadline = time.monotonic() + 10
-        while not held.exists() and holder.poll() is None and time.monotonic() < deadline:
+        while not held.exists() and holder.poll() is None:
             time.sleep(0.02)
         assert held.exists()
         with process_tree.process_scope(command, cwd=repo, env=environment) as commit:

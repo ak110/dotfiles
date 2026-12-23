@@ -238,7 +238,8 @@ def adoptions(notes: pathlib.Path, since: datetime.datetime, until: datetime.dat
     return {
         path.name
         for path, _, text, state, kind in rows
-        if filters.merge_branch_of_text(kind, text) is None and filters.closed_matches(text, state, kind, since, until)
+        if frontmatter.is_counted_adoption((frontmatter.parse_frontmatter(text) or ({}, ""))[0])
+        and filters.closed_matches(text, state, kind, since, until)
     }
 
 

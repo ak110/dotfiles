@@ -15,7 +15,7 @@ from agent_toolkit._agents_server.claude_retry_flow_test import _limit, _retry, 
 from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import connection_limit, payg_spending
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeBackend,
@@ -140,13 +140,12 @@ async def test_handoff_stops_the_cli_before_the_successor_starts(
         cli.messages.put_nowait(
             _retry() if route == "retry" else ResultMessage("API Error: 429", is_error=True, api_error_status=429)
         )
-        owner._wait_timeouts["main"] = 5
-        result = await owner.wait()
+        manager_conversation.WAIT_SECONDS[owner] = 5
+        result = await manager_conversation.wait(owner)
         assert result["session_id"] == started["session_id"] and result["status"] == "failed", result
         assert result["error"]["configuredModelChanged"] is True and "handoff_from" in result["next_action"]
-        async with asyncio.timeout(5):
-            while not cli.disconnected:
-                await asyncio.sleep(0.01)
+        while not cli.disconnected:
+            await asyncio.sleep(0.01)
         assert owner.sessions[started["session_id"]].hold is None
         assert len(cli.queries) == 1 and not codex.start_calls, "後任は、委譲元が引き継ぎを起動するまで動かない"
 

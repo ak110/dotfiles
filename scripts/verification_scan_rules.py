@@ -79,9 +79,6 @@ def _python(*roots: str, excluded_directories: tuple[str, ...] = ()) -> Scan:
 
 
 SCANS: dict[str, dict[str, Scan]] = {
-    f"{_TOOLKIT}/_agents_server/service_transport_invariant_test.py": {
-        "source": Scan((f"{_TOOLKIT}/_agents_server",), ("*.py",), ("*_test.py",), recursive=False),
-    },
     f"{_TOOLKIT}/_atk/wi/frontmatter_key_inventory_invariant_test.py": {"source": _python(f"{_TOOLKIT}/_atk/wi")},
     f"{_HOOKS}/block_hooks_invariant_test.py": {
         "source": _python(_TOOLKIT),
@@ -145,9 +142,8 @@ SCANS: dict[str, dict[str, Scan]] = {
         "source": _python(_TOOLKIT, excluded_directories=("_testing",)),
     },
     "agent-toolkit/fixed_wait_limit_invariant_test.py": {
-        "source": Scan((_TOOLKIT,), ("*_test.py",)),
-        "testing": Scan((f"{_TOOLKIT}/_testing",), ("*.py",), ("*_test.py",)),
-        "root-tests": Scan(("agent-toolkit",), ("*_test.py",), ("fixed_wait_limit_invariant_test.py",), recursive=False),
+        "source": Scan(names=("*_test.py", "*_test_helpers.py", "conftest.py"), mode="tracked"),
+        "testing": Scan((f"{_TOOLKIT}/_testing",), ("*.py",), ("*_test.py",), mode="tracked"),
     },
     "agent-toolkit/subprocess_encoding_invariant_test.py": {
         "source": _python(_TOOLKIT, "agent-toolkit/scripts", "agent-toolkit/skills", excluded_directories=("tests",)),

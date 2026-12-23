@@ -12,7 +12,7 @@ import json
 import pathlib
 import secrets
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import config_settings
@@ -157,9 +157,10 @@ def passkey_list() -> PasskeyList:
     }
 
 
-def delete_passkey(passkey: str) -> None:
+def delete_passkey(passkey: str, confirm: Callable[[Record], None]) -> None:
     """パスキーと、そのパスキーのログインを消す。有効な間は最後の1件を消させない。  pyfltr: allow-comment"""
     with editing() as record:
+        confirm(record)
         remaining = [item for item in record["passkeys"] if item["id"] != passkey]
         if len(remaining) == len(record["passkeys"]):
             raise ActionableError("指定したパスキーは登録されていない", next_action="設定画面を読み直して一覧を確かめる")

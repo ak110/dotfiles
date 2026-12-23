@@ -127,7 +127,6 @@ esac
         capture_output=True,
         encoding="utf-8",
         check=True,
-        timeout=10,
     )
     assert result.stdout.splitlines()[0] == "/active/python"
     assert result.stdout.splitlines()[1].split("\t")[0] == (f"管理Pythonの更新: exit={failure}" if failure else "")
@@ -156,7 +155,6 @@ def test_deferred_log_is_announced_once_if_bootstrap_cannot_start_runtime(tmp_pa
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=10,
     )
     log = tmp_path / ".local/state/agent-toolkit/uv-管理Pythonの更新-failed.log"
     assert result.returncode == 19
@@ -206,10 +204,9 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
                 ["setsid", "--ctty", *command], cwd=tmp_path, env=env, stdin=tty, stdout=output, stderr=output
             ) as process:
                 try:
-                    deadline = time.monotonic() + 5
                     ready = tmp_path / "grandchild"
                     while not ready.exists() or not ready.stat().st_size:
-                        assert process.poll() is None and time.monotonic() < deadline
+                        assert process.poll() is None
                         time.sleep(0.01)
                     progress = (tmp_path / "output").read_text().splitlines()[-1]
                     assert label in progress and "Ctrl+C" in progress
@@ -217,7 +214,7 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
                         assert "uvキャッシュの整理中は待つ場合があります" in progress
                     if interrupt:
                         terminal.write(b"\x03")
-                    assert process.wait(timeout=5) == expected
+                    assert process.wait() == expected
                     assert (tmp_path / "later").exists() is (expected == 0)
                     calls = (tmp_path / "calls").read_text().splitlines()
                     if interrupt:
@@ -228,11 +225,9 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
                         assert "exit=124" in (tmp_path / "output").read_text()
                     for name in ("child", "grandchild"):
                         pid = int((tmp_path / name).read_text())
-                        deadline = time.monotonic() + 1
                         with contextlib.suppress(psutil.NoSuchProcess):
                             descendant = psutil.Process(pid)
                             while descendant.status() != psutil.STATUS_ZOMBIE:
-                                assert time.monotonic() < deadline, name
                                 time.sleep(0.01)
                     if stage in {"python install cpython-3.15.4", "python find", "python install"}:
                         assert ("SIGINT" if interrupt else "SIGTERM") in (tmp_path / "signal").read_text().splitlines()
@@ -246,7 +241,7 @@ def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expect
     # 同じロックの解放後は中断なしで本体への分岐まで戻れる。
     (tmp_path / "later").unlink(missing_ok=True)
     env["STAGE"] = "python install cpython-3.15.4"
-    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False, timeout=5)
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, check=False)
     assert result.returncode == 0 and (tmp_path / "later").exists(), result.stderr
 
 
@@ -268,7 +263,6 @@ def test_ordinary_failure(tmp_path: pathlib.Path, stage: str, expected: int) -> 
         capture_output=True,
         encoding="utf-8",
         check=False,
-        timeout=5,
     )
     assert result.returncode == expected, result.stderr
     calls = (tmp_path / "calls").read_text().splitlines()

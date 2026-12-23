@@ -207,7 +207,7 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
         ]
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-        executor.submit(lambda: None).result(timeout=10)
+        executor.submit(lambda: None).result()
         foreign = threading.Thread(target=foreign_work) if mode == "foreign" else None
         if foreign is not None:
             token = cpu_accounting._budget.set(None)
@@ -236,18 +236,18 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
                         initial = initialized.submit(lambda: None)
                         if mode == "initializer-error":
                             with pytest.raises(RuntimeError):
-                                initial.result(timeout=10)
+                                initial.result()
                         else:
-                            initial.result(timeout=10)
+                            initial.result()
                 elif mode in {"pool", "exception", "spanning"}:
                     future = executor.submit(work)
                     if mode == "spanning":
                         assert ready.wait()
                     elif mode == "exception":
                         with pytest.raises(ValueError):
-                            future.result(timeout=10)
+                            future.result()
                     else:
-                        future.result(timeout=10)
+                        future.result()
                 else:
                     thread = threading.Thread(target=work)
                     thread.start()
@@ -260,7 +260,7 @@ def test_cpu_budget_keeps_worker_ownership_across_phases(monkeypatch, mode) -> N
                     assert cpu_accounting.snapshot(item.stash[pytest_cpu_budget._CPU_BUDGET])["worker"] == pytest.approx(0.3)
 
                     proceed.set()
-                    future.result(timeout=10)
+                    future.result()
                     hook = pytest_plugin.pytest_runtest_call(item)
                     next(hook)
                     with pytest.raises(StopIteration):
@@ -497,7 +497,7 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
             gc.collect()
         elif operation == "foreign-gc-import":
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                executor.submit(collection).result(timeout=10)
+                executor.submit(collection).result()
         else:
             collection()
         clock[threading.get_ident()] += 0.3
@@ -526,7 +526,7 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
             patch.setattr(cpu_accounting._state, "original_collect", collection)
             if worker:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                    executor.submit(execute).result(timeout=10)
+                    executor.submit(execute).result()
             else:
                 execute()
         after = cpu_accounting.snapshot()

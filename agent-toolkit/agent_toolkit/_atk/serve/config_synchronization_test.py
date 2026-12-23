@@ -83,6 +83,18 @@ async def test_sse_multiple_subscribers_and_cleanup(tmp_path: pathlib.Path) -> N
 
 
 @pytest.mark.asyncio
+async def test_sync_results_do_not_push_out_a_change_notice(tmp_path: pathlib.Path) -> None:
+    current = state.ServeState(tmp_path)
+    events = current.events(heartbeat=30)
+    await anext(events)
+    for event in ("changed", "sync-error", "sync-ok"):
+        current.publish(event)
+    assert "event: changed" in await anext(events)
+    assert "event: sync-ok" in await anext(events)
+    await events.aclose()
+
+
+@pytest.mark.asyncio
 async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started = asyncio.Event()
     allow_finish = threading.Event()
@@ -119,7 +131,7 @@ async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, m
     async def exercise_lifecycle() -> None:
         async with serving(app):
             runtime.sync_requested.set()
-            await asyncio.wait_for(started.wait(), timeout=5)
+            await started.wait()
             background = runtime.background_task
             assert background is not None
             background_tasks.append(background)
@@ -135,7 +147,7 @@ async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, m
 
     lifecycle = asyncio.create_task(exercise_lifecycle())
     try:
-        await asyncio.wait_for(stopping.wait(), timeout=5)
+        await stopping.wait()
         (background,) = background_tasks
         await asyncio.sleep(0)
         assert not background.done()
@@ -143,7 +155,7 @@ async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, m
         assert not finished.is_set()
     finally:
         allow_finish.set()
-        await asyncio.wait_for(lifecycle, timeout=5)
+        await lifecycle
     assert finished.is_set()
     assert calls == ["sync"]
     assert unittest.mock.call("sync-ok") not in published.call_args_list
@@ -231,16 +243,16 @@ async def test_shutdown_cancels_unstarted_sync_in_running_worker(
     async def exercise_lifecycle() -> None:
         async with serving(app):
             runtime.sync_requested.set()
-            await asyncio.wait_for(worker_entered.wait(), timeout=5)
+            await worker_entered.wait()
             current_state.request_shutdown()
 
     lifecycle = asyncio.create_task(exercise_lifecycle())
     try:
-        await asyncio.wait_for(asyncio.shield(lifecycle), timeout=5)
+        await asyncio.shield(lifecycle)
         assert not worker_finished.is_set()
     finally:
         release_worker.set()
         await lifecycle
         if worker_entered.is_set():
-            await asyncio.wait_for(worker_finished.wait(), timeout=5)
+            await worker_finished.wait()
     git_sync.assert_not_called()

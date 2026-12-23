@@ -14,6 +14,7 @@ from agent_toolkit._agents_server.launch_requests_continuation import continuati
 from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
 from agent_toolkit._testing.launch_requests_support import TaskManager
@@ -56,7 +57,7 @@ async def _delivered_reader_inputs(
     monkeypatch: pytest.MonkeyPatch, cwd: pathlib.Path, params: dict[str, str]
 ) -> tuple[dict[str, str], str]:
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     await mcp_tools.start(str(cwd), subagent_md_path="reader-fit-review", extra_params=params)
     manager.start.assert_awaited_once()
     prompt = manager.start.await_args.args[1]
@@ -192,7 +193,7 @@ async def test_reader_fit_rejects_only_paths_that_do_not_exist(
     missing = tmp_path / "missing.patch"
     params[field] = form.replace("{missing}", missing.as_posix())
     manager = TaskManager(start=AsyncMock())
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(LaunchInputError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
@@ -218,7 +219,7 @@ async def test_start_rejects_missing_explore_materials_and_accepts_repair(
     params = _observed_input_params(f"{role}.subagent.md", tmp_path)
     params[field] = str(tmp_path / "saved material.md")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "explorer", "status": "running", "label": "explorer"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=params)
     assert field in str(raised.value)
@@ -245,7 +246,7 @@ async def test_start_checks_all_external_evidence_files(
         else f"`{first}`（commit `abc123`）\n`{second}`（run ID `123`）\n`{third}`"
     )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError) as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
     assert str(second) in str(rejected.value)
@@ -272,7 +273,7 @@ async def test_start_accepts_external_evidence_identifiers(
         items.append(str(evidence))
     params["根拠の所在"] = identifier if kind == "single" else json.dumps(items, ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     await mcp_tools.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
     manager.start.assert_awaited_once()
     launched = manager.start.call_args.kwargs["startup_inputs"]["根拠の所在"]
@@ -301,7 +302,7 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
         }
     )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
     prompt = manager.start.await_args.args[1]
     (repository / "guide.md").write_text("再修正\n", encoding="utf-8")

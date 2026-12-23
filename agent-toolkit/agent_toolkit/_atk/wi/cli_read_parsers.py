@@ -323,6 +323,15 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
 
     reply = _atk_help.add_command(sub, "reply", **_atk_help.HELP["atk wi reply"])
     reply.add_argument("filename", metavar="FILENAME", help="投稿するUWIのファイル名").completer = _uwi_filename_completer  # type: ignore[attr-defined]
+    reply.add_argument(
+        "--post",
+        metavar="ID",
+        default=None,
+        help=(
+            "読んだ最後のユーザーの投稿のID（`atk wi show`が示す）。"
+            "ユーザーの投稿があるUWIでは必須で、今の最後の投稿と違えば投稿しない。"
+        ),
+    )
     reply_input = reply.add_mutually_exclusive_group(required=True)
     reply_input.add_argument(
         "--body-file",

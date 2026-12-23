@@ -56,6 +56,13 @@ class TestIsPendingAsyncWork:
             ),
             (
                 [
+                    _user_background_bash_entry("repl_26ca82b1-0ac1-49a0-992e-513f9ae9fdc7"),
+                    _user_task_notification_entry("repl_26ca82b1-0ac1-49a0-992e-513f9ae9fdc7"),
+                ],
+                False,
+            ),
+            (
+                [
                     _user_async_launched_entry("toolu_ag1"),
                     _user_background_bash_entry("toolu_bash1"),
                     _user_task_notification_entry("toolu_ag1"),

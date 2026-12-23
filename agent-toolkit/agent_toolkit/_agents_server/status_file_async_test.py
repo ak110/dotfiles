@@ -20,6 +20,7 @@ from agent_toolkit._agents_server import (
     wait_output_tracking,
 )
 from agent_toolkit._common import atomic_file, session_registry, state_paths
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 from agent_toolkit._testing.status_file_checkpoints import (
     WindowsReplaceError,
@@ -92,7 +93,7 @@ def _block_named_replace(monkeypatch: pytest.MonkeyPatch, name: str) -> tuple[as
 
 
 @pytest.mark.parametrize("winerror", [5, 32])
-@pytest.mark.parametrize("route", ["scheduled", "heartbeat", "registration", "terminal", "activate", "close", "retain"])
+@pytest.mark.parametrize("route", ["scheduled", "registration", "terminal", "activate", "close", "retain"])
 @pytest.mark.asyncio
 async def test_replace_retry_runs_outside_loop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, winerror: int, route: str
@@ -107,7 +108,7 @@ async def test_replace_retry_runs_outside_loop(
         install_backend(owner, "codex", backend)
         session: state.SessionState | None = None
         if route != "activate":
-            await owner.activate_async()
+            manager_conversation.activate(owner)
         if route in {"registration", "terminal", "close", "retain"}:
             session = state.SessionState(
                 "session", str(tmp_path), publish_registry=route in {"registration", "close"}, announced=True, turn_seq=1
@@ -147,13 +148,6 @@ async def test_replace_retry_runs_outside_loop(
             writer.schedule()
             await wait_for_checkpoint(completed)
             await writer.drain()
-        elif route == "heartbeat":
-            monkeypatch.setattr(status_file, "HEARTBEAT_INTERVAL_SECONDS", 0.001)
-            await wait_for_checkpoint(completed)
-            assert owner._heartbeat_task is not None
-            owner._heartbeat_task.cancel()
-            await asyncio.gather(owner._heartbeat_task, return_exceptions=True)
-            await writer.drain(cancel_scheduled=True)
         elif route == "registration":
             assert session is not None
             session.touch()
@@ -168,7 +162,7 @@ async def test_replace_retry_runs_outside_loop(
             else:
                 await writer.retain_result_async(state.SessionResumeState.from_session(session))
         elif route == "activate":
-            await owner.activate_async()
+            await writer.activate_async()
         else:
             await owner.close()
         assert 1 < len(attempts) < 20
@@ -223,7 +217,7 @@ async def test_close_after_cancelled_flush_waits_for_worker_and_removes_projecti
 ) -> None:
     writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity("root", "root.json", None), state_root=tmp_path)
     async with manager.AgentsServerManager(writer) as owner:
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         entered = asyncio.Event()
         release = threading.Event()
         finished = threading.Event()
@@ -442,8 +436,8 @@ async def test_kill_waits_for_terminal_save_started_after_initial_drain(
         killing = asyncio.create_task(owner.kill(session.session_id, timeout=0))
         try:
             await wait_for_checkpoint(entered)
-            done, _ = await asyncio.wait({killing}, timeout=0.1)
-            returned_early = bool(done)
+            await asyncio.sleep(0.1)
+            returned_early = killing.done()
         finally:
             release.set()
             response = await killing

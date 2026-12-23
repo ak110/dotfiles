@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, NewType, NotRequired, ReadOnly, 
 
 from filelock import FileLock
 
-from agent_toolkit._agents_server import service_forward_delivery, shared_layout
+from agent_toolkit._agents_server import delivery_uncertainty, shared_layout
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import delivery_class
 from agent_toolkit._common.atomic_file import atomic_write
@@ -55,12 +55,22 @@ _MARKS = frozenset({"reserved", "accepted", "unconfirmed", "not_delivered"})
 _ACCEPTED = frozenset({"reply_started", "steered", "queued"})
 RESEND_ACTION = "同じ本文と配送IDで`send_message`を再実行する"
 _CHECK_ACTION = "同じ指示を再送せず、`show`と`atk agents wait`で受理の根拠を確認する"
-_RECEIPT_ACTION = {
+RECEIPT_ACTION: dict[Mark, str] = {
     "accepted": "同じ指示を再送せず、`atk agents wait`で結果を受け取る",
     "not_delivered": RESEND_ACTION,
     "unconfirmed": _CHECK_ACTION,
     "reserved": _CHECK_ACTION,
 }
+
+
+def absent(delivery_id: str) -> dict[str, str]:
+    return {
+        "delivery_id": delivery_id,
+        "mark": "not_delivered",
+        "stage": "not_received",
+        "reason": "この配送IDの記録がありません",
+        "next_action": RESEND_ACTION,
+    }
 
 
 ISSUED: contextvars.ContextVar[list[bool] | None] = contextvars.ContextVar("delivery_issued", default=None)
@@ -82,7 +92,7 @@ def undetermined_timeout(session_id: str, delivery_id: str | None) -> Actionable
     suffix = f" (delivery_id={delivery_id})" if delivery_id else ""
     return ActionableTimeoutError(
         f"send_message timed out: {session_id}; delivery is undetermined{suffix}",
-        next_action=service_forward_delivery.send_message_uncertain_action(delivery_id, session_id),
+        next_action=delivery_uncertainty.send_message_uncertain_action(delivery_id, session_id),
     )
 
 
@@ -155,13 +165,7 @@ class DeliveryRecords:
         receipt = self.receipt(session_id, delivery_id)
         if receipt is not None:
             return {"delivery_id": delivery_id, **receipt}
-        return {
-            "delivery_id": delivery_id,
-            "mark": "not_delivered",
-            "stage": "not_received",
-            "reason": "管理サービスにこの配送IDの記録がありません",
-            "next_action": RESEND_ACTION,
-        }
+        return absent(delivery_id)
 
     def _recovery_path(self, session_id: str, attempt: str) -> pathlib.Path:
         assert self.directory is not None
@@ -170,7 +174,7 @@ class DeliveryRecords:
     @classmethod
     def _receipt(cls, value: object) -> dict[str, str]:
         mark = cls._mark(value)
-        receipt = {"mark": mark, "next_action": _RECEIPT_ACTION[mark]}
+        receipt = {"mark": mark, "next_action": RECEIPT_ACTION[mark]}
         if isinstance(value, dict):
             receipt.update({key: value[key] for key in ("stage", "reason", "attempt") if isinstance(value.get(key), str)})
             if mark == "not_delivered" and "attempt" in receipt:

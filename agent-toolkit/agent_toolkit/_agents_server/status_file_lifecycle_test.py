@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex, commands, manager, shared_layout, shared_roots, state, status_file, turn_state
 from agent_toolkit._common import atomic_file, session_registry, state_paths, unavailable_candidates
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, FakeCodexClient, _complete, install_backend
 from agent_toolkit._testing.status_file_checkpoints import (
     StartedBackend,
@@ -19,32 +20,6 @@ from agent_toolkit._testing.status_file_checkpoints import (
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
-
-
-@pytest.mark.parametrize("published", [False, True])
-@pytest.mark.asyncio
-async def test_checkpoint_observes_notification_when_its_wakeup_races_timeout(
-    monkeypatch: pytest.MonkeyPatch, published: bool
-) -> None:
-    entered = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    clock = loop.time
-    offset = 0.0
-
-    def advance() -> None:
-        nonlocal offset
-        offset = 6.0
-
-    with monkeypatch.context() as patch:
-        patch.setattr(loop, "time", lambda: clock() + offset)
-        if published:
-            loop.call_later(4, entered.set)
-        loop.call_soon(advance)
-        if published:
-            await wait_for_checkpoint(entered)
-        else:
-            with pytest.raises(TimeoutError):
-                await wait_for_checkpoint(entered)
 
 
 @pytest.mark.parametrize("winerror", [5, 32])
@@ -58,7 +33,7 @@ async def test_auxiliary_save_retry_runs_outside_loop(
     writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity("root", "root.json", None), state_root=tmp_path)
     async with manager.AgentsServerManager(writer) as owner:
         install_backend(owner, "claude", StartedBackend(owner.sessions, "claude"))
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         async with codex.AppServerManager(root_session_id="root") as direct:
             fake_client = FakeCodexClient()
 
@@ -277,10 +252,9 @@ async def test_cancelled_close_finishes_worker_and_deactivates_writer(
         assert not writer._flush_tasks
 
 
-@pytest.mark.parametrize("observer", ["wait", "close"])
 @pytest.mark.asyncio
-async def test_expiry_save_failure_reaches_observer_after_backend_release(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, observer: str
+async def test_expiry_save_failure_reaches_close_after_backend_release(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session = state.SessionState("session", str(tmp_path), announced=True, publish_registry=True)
@@ -306,10 +280,7 @@ async def test_expiry_save_failure_reaches_observer_after_backend_release(
         await asyncio.gather(task, return_exceptions=True)
         assert backend.release_calls == [session.session_id]
         with pytest.raises(PermissionError, match="期限解放の登録を保存できない"):
-            if observer == "wait":
-                await owner.wait()
-            else:
-                await owner.close()
+            await owner.close()
         await owner.close()
         assert not owner._resource_release_tasks
         assert not writer.path.exists()
@@ -386,8 +357,8 @@ async def test_close_waits_for_other_candidate_worker_after_first_save_failure(
             await wait_for_checkpoint(draining)
             fail.set()
             await wait_for_checkpoint(later_entered)
-            done, _ = await asyncio.wait({closing}, timeout=0.1)
-            returned_early = bool(done)
+            await asyncio.sleep(0.1)
+            returned_early = closing.done()
         finally:
             fail.set()
             release.set()
@@ -474,8 +445,8 @@ async def test_scheduled_writer_drain_waits_for_other_worker_after_first_failure
         await wait_for_checkpoint(draining)
         fail.set()
         await wait_for_checkpoint(later_entered)
-        done, _ = await asyncio.wait({closing}, timeout=0.1)
-        returned_early = bool(done)
+        await asyncio.sleep(0.1)
+        returned_early = closing.done()
     finally:
         fail.set()
         release.set()

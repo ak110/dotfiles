@@ -174,7 +174,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     assert _rev_parse_head(plugins_dir / "tmux") == catppuccin_sha, "catppuccin/tmuxのタグ指定clone内容がミラーと一致しない"
     assert (plugins_dir / "tmux-cpu").is_dir(), "tmux-cpuが導入されていない"
     assert _rev_parse_head(plugins_dir / "tmux-cpu") == tmux_cpu_sha, "tmux-cpuのclone内容がミラーと一致しない"
-    assert (fake_home / ".local" / "bin" / "claude-statusline").read_bytes() == b"FAKE_STATUSLINE_BINARY", (
+    assert (fake_home / ".local" / "bin" / "claude-statusline").read_bytes() == _FAKE_BINARY, (
         "claude-statuslineバイナリが配置されていない"
     )
 
@@ -211,10 +211,8 @@ def _usable_uv_binary(home: pathlib.Path, isolated_path: str) -> pathlib.Path:
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         try:
-            result = subprocess.run(
-                [str(candidate), "--version"], env=env, capture_output=True, text=True, timeout=5, check=False
-            )
-        except OSError, subprocess.TimeoutExpired:
+            result = subprocess.run([str(candidate), "--version"], env=env, capture_output=True, text=True, check=False)
+        except OSError:
             continue
         if result.returncode == 0 and result.stdout.startswith("uv "):
             return candidate
@@ -331,9 +329,12 @@ def _rev_parse_head(repo: pathlib.Path) -> str:
     ).stdout.strip()
 
 
+_FAKE_BINARY = b"\x7fELF\x02\x01\x01FAKE_STATUSLINE_BINARY"
+
+
 class _QuietHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 -- http.serverが呼ぶメソッド名の命名規約
-        payload = b"FAKE_STATUSLINE_BINARY"
+        payload = _FAKE_BINARY
         self.send_response(200)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()

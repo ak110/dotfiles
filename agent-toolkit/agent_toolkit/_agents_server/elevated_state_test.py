@@ -6,15 +6,15 @@ from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_root_leases, windows_security
+from agent_toolkit._testing.service_index_support import OldRegistry
 
 pytestmark = pytest.mark.windows
 
 
 def _registry_index(base: pathlib.Path) -> pathlib.Path:
-    GenerationRegistry(base / "agent-toolkit" / "services" / "agents-server").reserve("generation", base, "1.0.0")
+    OldRegistry(base / "agent-toolkit" / "services" / "agents-server").reserve("generation", base, "1.0.0")
     return base / "agent-toolkit" / "services" / "agents-server" / "generations.json"
 
 

@@ -13,9 +13,9 @@ from agent_toolkit._agents_server import (
     claude_turns,
     resume_waits,
     retained_results,
-    service_projection,
     shared_roots,
     state,
+    status_file,
 )
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
@@ -290,64 +290,14 @@ async def _running_session(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("engine", ["claude", "codex"])
-@pytest.mark.parametrize("payg", [True, False])
-async def test_running_turn_survives_state_sharing_and_generation_change(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, engine: str, payg: bool
-) -> None:
-    """仮計上中のturnを共有と世代交代で写し、移譲先が同じ予約を精算して結果を返す。
-
-    2026-12-14、仮計上の値を状態として保存できず、従量課金の担当が結果を返す前に失敗した。
-    pyfltr: allow-comment
-    """
-    _budget(monkeypatch, 100.0)
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 3.0})
-    session = await _running_session(engine, payg, tmp_path, monkeypatch)
-    reserved = 10.0 if payg else 0.0
-    directory = tmp_path / "services" / "agents-server"
-    hub = service_projection.ProjectionHub("source", directory)
-    successor = service_projection.ProjectionHub("successor", directory)
-    identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
-    sender = service_projection.ServiceStatusWriter({session.session_id: session}, identity, hub)
-    try:
-        await sender.activate_async()
-        await sender.flush_async()
-        await hub.freeze("switch")
-        await successor.seed(hub.inventory())
-        await successor.activate()
-        moved = successor.writers["parent", "root.json"].sessions[session.session_id]
-        assert moved.payg_turn == session.payg_turn
-        spending.settle()
-        assert spending.reserved_usd(engine, "") == reserved
-        moved.status = "completed"
-        moved.agent_message = "結果"
-        moved.record_turn_completed()
-        moved.touch()
-        await successor.writers["parent", "root.json"].flush_async()
-        result, error = retained_results.take_result(
-            "parent", session.session_id, "root.json", collector="cli", state_root=tmp_path
-        )
-        assert error is None and result is not None and result["agent_message"] == "結果"
-        assert moved.payg_turn is None
-        spending.settle()
-        assert spending.reserved_usd(engine, "") == 0.0
-    finally:
-        await hub.thaw("switch")
-        await hub.close()
-        await successor.close()
-
-
-@pytest.mark.asyncio
 async def test_failed_payg_turn_delivers_the_failure_reason(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, caplog: pytest.LogCaptureFixture
 ) -> None:
     """仮計上中に失敗した担当の理由を、ログと委譲元が受け取る結果の両方へ載せる。 pyfltr: allow-comment"""
     _budget(monkeypatch, 100.0)
     session = await _running_session("claude", True, tmp_path, monkeypatch)
-    directory = tmp_path / "services" / "agents-server"
-    hub = service_projection.ProjectionHub("source", directory)
     identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
-    sender = service_projection.ServiceStatusWriter({session.session_id: session}, identity, hub)
+    sender = status_file.StatusFileWriter({session.session_id: session}, identity, state_root=tmp_path)
     try:
         await sender.activate_async()
         claude.ClaudeServerManager._record_failure(
@@ -358,7 +308,7 @@ async def test_failed_payg_turn_delivers_the_failure_reason(
             "parent", session.session_id, "root.json", collector="cli", state_root=tmp_path
         )
     finally:
-        await hub.close()
+        await sender.deactivate_async()
     assert error is None and result is not None and result["status"] == "failed"
     assert result["error"]["message"] == "接続の切替後に失敗"
     assert "error=RuntimeError: 接続の切替後に失敗" in caplog.text

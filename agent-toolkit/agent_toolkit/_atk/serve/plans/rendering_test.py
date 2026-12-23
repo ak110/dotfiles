@@ -1,4 +1,3 @@
-import asyncio
 import json
 import pathlib
 
@@ -92,7 +91,7 @@ async def test_local_watcher_broadcasts_on_local_change(
     plans.start_local_watchers(context)
     try:
         _plan(root, "p.md")
-        payload = await asyncio.wait_for(queue.get(), timeout=10.0)
+        payload = await queue.get()
     finally:
         plans.stop_local_watchers(context)
 

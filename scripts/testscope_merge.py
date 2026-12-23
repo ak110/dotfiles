@@ -31,14 +31,11 @@ class Shard:
 SHARDS = (
     Shard("pytest-root", 1, 2),
     Shard("pytest-root", 2, 2),
-    Shard("pytest-toolkit", 1, 8),
-    Shard("pytest-toolkit", 2, 8),
-    Shard("pytest-toolkit", 3, 8),
-    Shard("pytest-toolkit", 4, 8),
-    Shard("pytest-toolkit", 5, 8),
-    Shard("pytest-toolkit", 6, 8),
-    Shard("pytest-toolkit", 7, 8),
-    Shard("pytest-toolkit", 8, 8),
+    Shard("pytest-toolkit", 1, 5),
+    Shard("pytest-toolkit", 2, 5),
+    Shard("pytest-toolkit", 3, 5),
+    Shard("pytest-toolkit", 4, 5),
+    Shard("pytest-toolkit", 5, 5),
 )
 JOBS = tuple(dict.fromkeys(shard.job for shard in SHARDS))
 
@@ -54,8 +51,8 @@ def job_shards(job: str) -> tuple[Shard, ...]:
 def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) -> None:
     """同じcommitで記録した分割の記録を、分割なしの1つの記録へまとめる。  pyfltr: allow-comment
 
-    分割は`test_durations.json`の所要で試験を配るため、試験を足すと多くの試験が別の分割へ移り、
-    分割ごとの記録との照合では移った試験がすべて未記録として選ばれる。まとめた記録で照合して避ける。
+    分割は`test_file_seconds.json`の所要で試験ファイルを配るため、ファイルや所要が変わると多くのファイルが別の分割へ移り、
+    分割ごとの記録との照合では移ったファイルの試験がすべて未記録として選ばれる。まとめた記録で照合して避ける。
     """
     if not directories:
         raise ValueError(Check.MISTAKE.explain("まとめる分割の記録が無い"))

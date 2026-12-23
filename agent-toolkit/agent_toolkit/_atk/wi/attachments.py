@@ -74,12 +74,8 @@ def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
     folder = _directory(private_notes, filename)
     if not folder.exists():
         return []
-    result = []
-    for item in sorted(folder.iterdir()):
-        validate_name(item.name)
-        if _safe_stat(item) is not None:
-            result.append(item)
-    return result
+    # 添付の場所でPythonを動かすとできる`__pycache__`などは添付ではないため、数えない。  # pyfltr: allow-comment
+    return [item for item in sorted(folder.iterdir()) if _valid_name(item.name) and stat.S_ISREG(item.lstat().st_mode)]
 
 
 def paths_for_removal(private_notes: pathlib.Path, wi_paths: Iterable[pathlib.Path]) -> list[pathlib.Path]:
@@ -287,10 +283,21 @@ def _checked_additions(
     return pending
 
 
+def read_source(source: pathlib.Path) -> bytes:
+    try:
+        with source.open("rb") as file:
+            # 上限を超えたことが分かる分だけ読み、拒否は保存と同じ検査に任せる。  # pyfltr: allow-comment
+            return file.read(_limit("file") + 1)
+    except OSError as error:
+        raise WebInputError(
+            f"添付を読めない: {source}（{error}）", next_action="ファイルのパスと読み取り権限を確認して再実行する"
+        ) from error
+
+
 def _read_sources(sources: list[pathlib.Path]) -> Iterator[tuple[str, bytes]]:
     for source in sources:
         validate_name(source.name)
-        yield source.name, _read(source, _limit("file"))
+        yield source.name, read_source(source)
 
 
 def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]) -> list[pathlib.Path]:

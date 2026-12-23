@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import dataclasses
 import json
 import logging
@@ -16,16 +15,17 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import (
     allocation_trigger,
+    caller_credentials,
     logging_config,
     retained_results,
-    runner_client,
     service_transport,
     turn_state,
 )
-from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import (
+    agents_db,
     atomic_file,
     delegated_session,
+    diagnostic_redaction,
     inherited_venv,
     runtime_environment,
 )
@@ -39,22 +39,6 @@ _COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
 _REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
-
-
-def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None], None]:
-    def schedule(role: str | None) -> None:
-        if role and Path(role).name.removesuffix(".subagent.md") in (_ROLE, _CHECK_ROLE):
-            return
-        if not allocation_trigger.enabled():
-            return
-        # 要求IDは頼まれた担当のIDになるため、見直しの担当へ渡さない。  # pyfltr: allow-comment
-        context = contextvars.copy_context()
-        context.run(runner_client.REQUEST_ID.set, None)
-        task = asyncio.create_task(_review(starts.process, dispatch), context=context)
-        starts.tasks.add(task)
-        task.add_done_callback(starts.tasks.discard)
-
-    return schedule
 
 
 def _begin(process: str) -> bool:
@@ -164,9 +148,7 @@ async def _review(process: str, dispatch: Dispatch) -> None:
             result = await _run(dispatch)
             reason, session_id = result.reason, result.session_id
             reviewed = await asyncio.to_thread(_revision)
-            if reviewed > before:
-                await result.discard(dispatch)
-            elif result.detail:
+            if reviewed == before and result.detail:
                 reason = f"{reason}: {result.detail}"
             choice = await asyncio.to_thread(_reset_choice)
             if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):
@@ -190,33 +172,41 @@ async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: 
     result = await _run(dispatch, _CHECK_ROLE)
     reason = result.reason
     if reason != _COMPLETED:
-        _LOG.warning("リセット権の判断を確かめられませんでした: %s", reason)
+        _LOG.warning(
+            "リセット権の判断を確かめられませんでした: %s（会話: %s、詳細: %s）",
+            reason,
+            result.session_id or "なし",
+            diagnostic_redaction.diagnostic_excerpt(result.detail or "なし"),
+        )
         return
     confirmed = await asyncio.to_thread(_confirmed, before, reviewed)
     if confirmed is None:
-        _LOG.warning("リセット権の判断の確認が保存されなかったか、確認中に週窓かアカウントが変わりました")
+        _LOG.warning(
+            "リセット権の判断の確認が保存されなかったか、確認中に週窓かアカウントが変わりました（会話: %s）",
+            result.session_id or "なし",
+        )
         return
     await asyncio.to_thread(_record_checked, confirmed)
-    await result.discard(dispatch)
 
 
 @dataclasses.dataclass(frozen=True)
 class _Result:
     reason: str
-    owner: runtime_environment.CallerContext | None = None
     session_id: str | None = None
     detail: str | None = None
 
-    async def discard(self, dispatch: Dispatch) -> None:
-        if self.reason != _COMPLETED or self.owner is None or not self.session_id:
-            return
-        try:
-            with runtime_environment.bind(self.owner):
-                result = await dispatch(None, CallToolRequestParams(name="stop", arguments={"session_id": self.session_id}))
-            if not isinstance(result, CallToolResult) or result.is_error:
-                _LOG.warning("判断を保存した担当の破棄が拒否されました: %s", self.session_id)
-        except Exception as error:  # noqa: BLE001 -- 破棄に失敗しても判断は有効で、保持期限に回収される
-            _LOG.warning("担当を破棄できません: %s (%s)", self.session_id, type(error).__name__)
+
+async def _discard(dispatch: Dispatch, session_id: str) -> None:
+    """終わった担当を一覧と画面から消す。会話は`atk agents logs`で後から読める。  pyfltr: allow-comment
+
+    結果の宛先は作り物の会話で、受け取る人がいない。破棄しなければ、保持期間の終わりまで画面に残る。
+    """
+    try:
+        result = await dispatch(None, CallToolRequestParams(name="stop", arguments={"session_id": session_id}))
+        if not isinstance(result, CallToolResult) or result.is_error:
+            _LOG.warning("期間配分の担当の破棄が拒否されました: %s", session_id)
+    except Exception as error:  # noqa: BLE001 -- 破棄に失敗しても見直しの成否は変わらず、保持期間の後に消える
+        _LOG.warning("期間配分の担当を破棄できません: %s (%s)", session_id, type(error).__name__)
 
 
 def _extract_failure_detail(text: str) -> str | None:
@@ -236,6 +226,10 @@ def _completion_detail(owner_root_id: str, session_id: str | None, details: Mapp
         return _extract_failure_detail(err)
     if isinstance(err, Mapping) and err:
         return json.dumps(dict(err), ensure_ascii=False)[:_REJECTION_LIMIT]
+    if session_id is not None and agents_db.is_agent_id(session_id):
+        with agents_db.connect() as connection:
+            results = [row for row in agents_db.pending_reports(connection, [session_id]) if row["kind"] == "result"]
+        return _extract_failure_detail(json.loads(results[-1]["body"]).get("agent_message") or "") if results else None
     if not session_id or not retained_results.valid_session_id(session_id):
         return None
     try:
@@ -251,7 +245,7 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
     caller = runtime_environment.current()
     assert caller is not None
     # pyfltr: allow-comment 元の会話の完了通知・自動再開・停止対象に見直しを混ぜない。
-    environment = dict(caller.environment)
+    environment = await asyncio.to_thread(caller_credentials.without_agent, caller.environment)
     for key in (
         "CLAUDE_CODE_SESSION_ID",
         "ANTIGRAVITY_CONVERSATION_ID",
@@ -260,6 +254,7 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         delegated_session.DELEGATED_SESSION_ENV,
         delegated_session.LAUNCH_KIND_ENV,
         delegated_session.HANDOFF_PATH_ENV,
+        delegated_session.RERUN_CALLER,
     ):
         environment.pop(key, None)
     owner_root_id = str(uuid.uuid4())
@@ -281,7 +276,9 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
             if details.get("status") in turn_state.TERMINAL_STATUSES:
                 session_id = details.get("session_id")
                 detail = await asyncio.to_thread(_completion_detail, owner_root_id, session_id, details)
-                return _Result(f"判断を保存せずに終了（{details['status']}）", owner, session_id, detail)
+                if session_id:
+                    await _discard(dispatch, session_id)
+                return _Result(f"判断を保存せずに終了（{details['status']}）", session_id, detail)
             request = CallToolRequestParams(name="show", arguments={"session_id": details["session_id"]})
             await asyncio.sleep(5)
 

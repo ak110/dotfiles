@@ -26,20 +26,15 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     plugin_root,
     responses,
-    service_io,
-    service_rpc,
-    service_state,
-    service_turns,
     session_errors,
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
-from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_claude_support import _finished_failed_claude_session
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -97,28 +92,27 @@ async def test_mcp_steers_running_claude_before_usage_and_turn_complete(
     monkeypatch.setattr(
         claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace(plugins=[{"path": str(SERVER_PLUGIN_ROOT)}])
     )
-    runtime = service_io.Runtime("G1", {"generation": "G1"}, ResourceBroker("G1"))
-    with service_io.bind(runtime):
-        async with (
-            server_manager.AgentsServerManager() as manager,
-            claude.ClaudeServerManager(manager.sessions, manager._condition, client_factory=Raw) as backend,
-        ):
-            install_backend(manager, "claude", backend)
-            session = await backend.start("最初の指示", str(tmp_path))
-            params = CallToolRequestParams(
-                name="send_message", arguments={"session_id": session.session_id, "prompt": "追加する指示"}
-            )
-            token = mcp_tools._SELECTED_MANAGER.set(manager)
-            try:
-                await observing.wait()
-                reply = await mcp_tools.mcp._call_registered_tool(None, params)
-                assert isinstance(reply, CallToolResult) and not reply.is_error
-                assert reply.structured_content is not None and reply.structured_content["delivery"] == "steered"
-                assert not usage_replied.is_set() and not session.turn_completed
-                assert len(received) == 2 and received[0] == "最初の指示" and "\n追加する指示\n" in received[1]
-            finally:
-                release_observation.set()
-                mcp_tools._SELECTED_MANAGER.reset(token)
+    async with (
+        server_manager.AgentsServerManager() as manager,
+        claude.ClaudeServerManager(manager.sessions, manager._condition, client_factory=Raw) as backend,
+    ):
+        install_backend(manager, "claude", backend)
+        session = await backend.start("最初の指示", str(tmp_path))
+        params = CallToolRequestParams(
+            name="send_message", arguments={"session_id": session.session_id, "prompt": "追加する指示"}
+        )
+        manager_conversation.use(monkeypatch, manager)
+        token = mcp_tools._SELECTED_MANAGER.set(manager)
+        try:
+            await observing.wait()
+            reply = await mcp_tools.mcp._call_registered_tool(None, params)
+            assert isinstance(reply, CallToolResult) and not reply.is_error
+            assert reply.structured_content is not None and reply.structured_content["delivery"] == "steered"
+            assert not usage_replied.is_set() and not session.turn_completed
+            assert len(received) == 2 and received[0] == "最初の指示" and "\n追加する指示\n" in received[1]
+        finally:
+            release_observation.set()
+            mcp_tools._SELECTED_MANAGER.reset(token)
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -146,10 +140,10 @@ async def test_send_during_reconnect_waits_only_for_same_session(
             await manager.send_message(session, "取り消す")
 
         first = group.create_task(manager.send_message(session, "再開"))
-        await asyncio.wait_for(entered.wait(), timeout=3)
+        await entered.wait()
         waiting = group.create_task(followup())
-        await asyncio.wait_for(queued.wait(), timeout=3)
-        await asyncio.wait_for(manager.send_message(other, "別の指示"), timeout=3)
+        await queued.wait()
+        await manager.send_message(other, "別の指示")
         assert received == [("current", "再開"), ("other", "別の指示")]
         waiting.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -159,138 +153,6 @@ async def test_send_during_reconnect_waits_only_for_same_session(
         await manager.send_message(session, "次の指示")
 
     assert received == [("current", "再開"), ("other", "別の指示"), ("current", "次の指示")]
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_backend_adoption_changes_decoder_without_reconnecting_or_querying(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    broker = ResourceBroker("G1")
-    messages: asyncio.Queue = asyncio.Queue()
-    calls = []
-    ended = asyncio.Event()
-    clients = []
-
-    class Raw:
-        _query: Any
-
-        def __init__(self, _options: Any) -> None:
-            self._query = self
-            self.owner: asyncio.Task[Any] | None = None
-
-        async def connect(self, prompt=None):
-            del prompt
-            self.owner = asyncio.current_task()
-            calls.append("connect")
-
-        async def query(self, prompt, session_id="default"):
-            del session_id
-            calls.append(prompt)
-            await messages.put(claude_agent_sdk.SystemMessage("init", {"session_id": "adopted"}))
-            await messages.put(claude_agent_sdk.SystemMessage("session_state_changed", {"state": "running"}))
-            await messages.put(
-                claude_agent_sdk.ResultMessage("success", 1, 1, False, 1, "adopted", result="状態: completed\n結果: 原結果")
-            )
-            await messages.put(claude_agent_sdk.SystemMessage("session_state_changed", {"state": "idle"}))
-
-        async def receive_messages(self):
-            while True:
-                yield await messages.get()
-
-        async def get_context_usage(self):
-            return {"total_tokens": 0, "max_tokens": 200000}
-
-        async def disconnect(self):
-            assert asyncio.current_task() is self.owner
-            calls.append("disconnect")
-
-    async def rpc(_origin, operation, arguments, **_kwargs):
-        return await getattr(broker, operation)(**arguments)
-
-    def boundary(_session, client):
-        client.pause()
-        clients.append(client)
-        ended.set()
-
-    monkeypatch.setattr(service_rpc, "request", rpc)
-    monkeypatch.setattr(
-        claude,
-        "_build_options",
-        lambda *_args, **_kwargs: SimpleNamespace(plugins=[{"path": str(SERVER_PLUGIN_ROOT)}]),
-    )
-    first = service_io.Runtime("G1", {"generation": "G1"}, broker, boundary=boundary)
-    third = service_io.Runtime("G3", {"generation": "G3"}, ResourceBroker("G3"))
-    async with claude.ClaudeServerManager(client_factory=Raw) as source, claude.ClaudeServerManager() as target:
-        with service_io.bind(first):
-            original = await source.start("first", str(tmp_path))
-            await ended.wait()
-            await asyncio.gather(*tuple(source._tasks))
-            auxiliary = {"wait_compaction": {"legacy": True}}
-        descriptor = await clients[0].detach()
-        assert await broker.transfer(descriptor["identifier"], "G1", "G3")
-        copied = service_state.restore(await service_state.snapshot(original))
-        with service_io.bind(third):
-            await target.adopt_session(copied, descriptor, auxiliary)
-            while copied.cli_turn_state != "idle":
-                await asyncio.sleep(0)
-            assert calls == ["connect", "first"]
-            assert (await target.send_message(copied, "second"))["delivery"] == "reply_started"
-            while not copied.terminal:
-                await asyncio.sleep(0)
-            assert copied is target.sessions[original.session_id]
-            assert copied.turn_seq == original.turn_seq + 1
-            await target.release_session(copied)
-    assert calls == ["connect", "first", "second", "disconnect"]
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_admitted_reply_ticket_survives_freeze(tmp_path: pathlib.Path) -> None:
-    client = FakeClaudeClient([[]])
-    manager = claude.ClaudeServerManager(client_factory=lambda _options: client)
-    session = state.SessionState("accepted", str(tmp_path), engine="claude")
-    _complete(session, message="保存済み")
-    channel = claude._CommandChannel()
-    manager._channels[session.session_id] = channel
-    gate = service_turns.TurnGate("old", {"generation": "old", "epoch": 1})
-    with service_turns.bind(gate):
-        async with gate.admit(new_turn=True, session_id=session.session_id):
-            future = channel.send("prompt", "受理済み")
-            freezing = asyncio.create_task(gate.freeze("update"))
-            await asyncio.sleep(0)
-            assert not freezing.done()
-            await manager._handle_command(client, session, await channel.get(), None)
-            assert (await future)[0] == "reply_started"
-        await asyncio.wait_for(freezing, timeout=1)
-    assert client.queries == ["受理済み"]
-    queued = channel.send("prompt", "未配送")
-    channel.close(service_turns.MoveRequired({"generation": "new", "epoch": 2}))
-    with pytest.raises(service_turns.MoveRequired):
-        await queued
-    assert client.queries == ["受理済み"]
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_old_generation_reply_is_returned_without_query(tmp_path: pathlib.Path) -> None:
-    client = FakeClaudeClient([])
-    manager = claude.ClaudeServerManager(client_factory=lambda _options: client)
-    session = state.SessionState("moved", str(tmp_path), engine="claude")
-    _complete(session, message="保存済み")
-    before = session.turn_seq
-    gate = service_turns.TurnGate("old", {"generation": "new", "epoch": 2})
-    channel = claude._CommandChannel()
-    manager._channels[session.session_id] = channel
-    future = channel.send("prompt", "続行")
-    with service_turns.bind(gate):
-        await manager._handle_command(client, session, await channel.get(), None)
-    with pytest.raises(service_turns.MoveRequired):
-        await future
-    assert not client.queries
-    assert session.turn_seq == before
-    channel.close()
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -407,7 +269,7 @@ async def test_claude_timed_out_queued_prompt_is_not_delivered(tmp_path: pathlib
 @pytest.mark.asyncio
 async def test_claude_finished_task_send_message_omits_previous_result_after_wait(tmp_path: pathlib.Path) -> None:
     async with _finished_failed_claude_session(tmp_path) as (manager, backend, session):
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert result["error"]["message"] == "stream failed"
         assert result["error"]["engine"] == "claude"
         response = await manager.send_message(session.session_id, "続行")
@@ -437,9 +299,9 @@ async def test_claude_reply_drains_old_events_before_new_query(
         ) as backend:
             monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
             install_backend(manager, "claude", backend)
-            manager._wait_timeouts["main"] = 1
+            manager_conversation.WAIT_SECONDS[manager] = 1
             session = await backend.start("初回", str(tmp_path))
-            initial = await manager.wait()
+            initial = await manager_conversation.wait(manager)
             assert initial["agent_message"] == "状態: completed\n結果: 初回完了"
             idle = SystemMessage("claude-queue")
             idle.subtype = "session_state_changed"
@@ -456,7 +318,7 @@ async def test_claude_reply_drains_old_events_before_new_query(
                 client.messages.put_nowait(event)
             reply = await manager.send_message(session.session_id, prompt)
             assert reply["delivery"] == "reply_started"
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
             assert result["agent_message"] == "状態: completed\n結果: 新指示完了"
             assert session.turn_seq == 2
             assert len(client.queries) == 2
@@ -493,7 +355,7 @@ async def test_usage_limit_idle_keeps_shared_stream_result_pending(
                     await asyncio.sleep(0)
 
             session = await backend.start("初回", str(tmp_path))
-            await asyncio.wait_for(wait_for_idle(), timeout=2)
+            await wait_for_idle()
             assert session.awaiting_auto_resume
             assert session.usage_limit_resume_at is not None
             assert not session.result_available
@@ -519,9 +381,8 @@ async def test_each_instruction_to_live_claude_session_gets_one_format_retry(
         session = await backend.start("初回", str(tmp_path))
 
         async def settled(turn_seq: int) -> None:
-            async with asyncio.timeout(2):
-                while session.turn_seq != turn_seq or not (session.result_available or session.awaiting_auto_resume):
-                    await asyncio.sleep(0)
+            while session.turn_seq != turn_seq or not (session.result_available or session.awaiting_auto_resume):
+                await asyncio.sleep(0)
 
         await settled(1)
         await manager._advance_child_session_wait(session)
@@ -589,17 +450,16 @@ async def test_send_message_reactivated_child_holds_claude_result_until_terminal
             client.messages.put_nowait(ResultMessage("待機中: child", is_error=failed))
             async with manager._condition:
                 await manager._condition.wait_for(lambda: session.awaiting_auto_resume)
-            shown = await manager.show_session(session.session_id)
-            assert shown["status"] == "running" and shown["result_held"]
-            assert shown["live_child_sessions"] == [{"session_id": "child", "cwd": str(tmp_path)}]
+            assert (await manager_conversation.show(manager, session.session_id))["status"] == "running"
+            assert session.live_child_session_ids == {"child"}
             assert session.pending_result is not None
             assert session.pending_result["status"] == ("failed" if failed else "completed")
             session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
             if result["status"] == "running":
                 async with manager._condition:
                     await manager._condition.wait_for(lambda: session.result_available)
-                result = await manager.wait()
+                result = await manager_conversation.wait(manager)
             assert result["status"] == "completed"
             assert result["agent_message"] == "状態: completed\n結果: 子を確認した最終結果"
             assert len(client.queries) == 2
@@ -698,17 +558,17 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         ) as backend,
     ):
         install_backend(manager, "claude", backend)
-        manager._wait_timeouts["main"] = 1
+        manager_conversation.WAIT_SECONDS[manager] = 1
         assert manager._status_writer is not None
         await manager._status_writer.activate_async()
         session = await backend.start("初回", str(workdir))
         session.announced = True
         async with manager._condition:
             await manager._condition.wait_for(lambda: session.result_available)
-        await manager.save_control_state()
+        await manager._status_writer.flush_async()
         if received:
             assert await _cli_wait(manager) == [("completed", "状態: completed\n結果: 初回完了")]
-            await manager.save_control_state()
+            await manager._status_writer.flush_async()
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=test-api-key")
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
@@ -716,8 +576,8 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
 
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない"):
             await manager.send_message(session.session_id, "次の指示")
-        await manager.save_control_state()
-        shown = await manager.show_session(session.session_id)
+        await manager._status_writer.flush_async()
+        shown = await manager_conversation.show(manager, session.session_id)
         assert (shown["status"], shown["result_available"], session.turn_seq) == ("completed", not received, 1)
         registered = session_registry.resolve(session.session_id)
         assert (registered.state, registered.recorded_turn_seq) == (session_registry.Resolution.TERMINAL, 1)
@@ -725,8 +585,8 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         # 旧CLIを止めた会話への再送は、所有タスクの無い会話の再開として同じく作業ディレクトリの不在を返す。
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない"):
             await manager.send_message(session.session_id, "次の指示")
-        await manager.save_control_state()
-        shown = await manager.show_session(session.session_id)
+        await manager._status_writer.flush_async()
+        shown = await manager_conversation.show(manager, session.session_id)
         assert (shown["status"], shown["result_available"]) == ("completed", not received)
         assert session_registry.resolve(session.session_id).recorded_turn_seq == 1
         if not received:
@@ -736,6 +596,6 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         reply = await manager.send_message(session.session_id, "次の指示")
         assert reply["delivery"] == "reply_started"
         assert "previous_result" not in reply
-        following = await manager.wait()
+        following = await manager_conversation.wait(manager)
         assert (following["status"], following["agent_message"]) == ("completed", "状態: completed\n結果: 再開後の完了")
         assert manager.sessions[session.session_id].turn_seq == 2

@@ -156,7 +156,9 @@ def update_repositories(
         return _ShortNameSaved(repo_id)
 
     if item is not None:
-        _require_matching_origin(repo_id, item.get("path"))
+        # 登録済みのcloneが無くなった後も、巡回の停止と共有の属性の変更はできるようにする。  pyfltr: allow-comment
+        if args.repos_subcommand == "add" or args.path is not None or args.process_loop:
+            _require_matching_origin(repo_id, item.get("path"))
         if args.branches is not None:
             _require_remote_branches(repo_id, item)
     corrected_path = (

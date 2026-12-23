@@ -6,15 +6,15 @@ import json
 import os
 import pathlib
 import re
-import runpy
 import shlex
-import shutil
 import subprocess
 from collections.abc import Generator, Iterable
 from typing import Any
+lazy import runpy
+lazy import shutil
 
-from agent_toolkit._common import plugin_manifest, process_tree, runtime_environment, storage_locations
-lazy from agent_toolkit._common import service_distribution
+from agent_toolkit._common import plugin_manifest, runtime_environment, storage_locations
+lazy from agent_toolkit._common import process_tree, service_distribution
 
 _VERSION_COMPONENT = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?\Z")
 
@@ -28,7 +28,7 @@ def installed_plugin_version(root: pathlib.Path, name: str) -> str | None:
     return plugin_manifest.text(manifest, "version") if plugin_manifest.text(manifest, "name") == name else None
 
 
-def agent_basics_runtime_notice(root: pathlib.Path, host: str) -> str:
+def agent_basics_runtime_notice(root: pathlib.Path) -> str:
     root_line = f"agent-basics plugin root: {root}"
     if _VERSION_COMPONENT.fullmatch(root.name):
         return root_line

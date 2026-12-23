@@ -1,0 +1,219 @@
+"""runnerで動く担当を、`atk agents`のコマンドで操作する試験。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import json
+import pathlib
+import time
+from typing import Any
+from unittest import mock
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._agents_server import agents_wait, allocation_review, direct_context, mcp_tools
+from agent_toolkit._common import agents_db, delivery_class
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.delegation_flow_support import _REQUEST
+from agent_toolkit._testing.delegation_flow_support import _caller as _caller
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, conversation, ended
+from agent_toolkit._testing.runner_support import _place as _place
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+async def _ended_agent(caller: pathlib.Path, place: Place) -> str:
+    place.release.set()
+    started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
+    await ended(started["session_id"])
+    return started["session_id"]
+
+
+async def _atk(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[object, str, str]:
+    def run() -> object:
+        with mock.patch.object(direct_context, "current", direct_context.CURRENT.get), pytest.raises(SystemExit) as stopped:
+            atk.main(["agents", *arguments])
+        return stopped.value.code
+
+    capsys.readouterr()
+    # コマンドは別のプロセスで動くため、操作を頼んだ会話も、試験が差し替えた会話も使えない。  # pyfltr: allow-comment
+    code = await asyncio.get_running_loop().run_in_executor(None, contextvars.Context().run, run)
+    printed = capsys.readouterr()
+    return code, printed.out, printed.err
+
+
+async def _operate(capsys: pytest.CaptureFixture[str], command: str, **arguments: Any) -> tuple[object, str, str]:
+    return await _atk(capsys, command, "--arguments", json.dumps(arguments))
+
+
+@pytest.mark.asyncio
+async def test_same_text_sent_again_after_success_is_a_new_request(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        for sent in (2, 3):
+            code, out, _err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
+            assert code == 0 and json.loads(out)["delivery"] == "reply_started"
+            await ended(agent_id)
+            assert len(place.prompts) == sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("command", "arguments", "reason"),
+    [
+        pytest.param("send-message", {"prompt": "本文", "message": "別の本文"}, "同時には指定できません", id="both-texts"),
+        pytest.param("send-message", {"prompt": "本文", "contract_changes": ["変更"]}, "contract_changes", id="wrong-type"),
+        pytest.param("kill", {"timeout": "すぐ"}, "timeout", id="not-a-number"),
+    ],
+)
+async def test_invalid_arguments_are_refused_without_acting(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    arguments: dict[str, Any],
+    reason: str,
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        code, _out, err = await _operate(capsys, command, session_id=agent_id, **arguments)
+        await ended(agent_id)
+    assert code == 1 and reason in err and "次の操作: " in err
+    assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
+async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery_class(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        assert (await _operate(capsys, "kill", session_id=agent_id, stop="false"))[0] == 0
+        await ended(agent_id)
+        assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
+        await ended(agent_id)
+        assert (await _operate(capsys, "stop", session_id=agent_id))[0] == 0
+        await ended(agent_id)
+        # process-loopのスーパーバイザーは、この行で続けられない担当を見分ける。  # pyfltr: allow-comment
+        code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
+    assert code == 1 and delivery_class.parse(err) == delivery_class.REJECTED
+
+
+@pytest.mark.asyncio
+async def test_show_tells_whether_a_message_reached_the_agent(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて", delivery_id="sent"))[0] == 0
+        await ended(agent_id)
+        for delivery_id, mark in (("sent", "accepted"), ("never", "not_delivered")):
+            _code, out, _err = await _atk(capsys, "show", agent_id, "--delivery-id", delivery_id)
+            by_tool = (await mcp_tools.show_session(agent_id, delivery_id=delivery_id))["delivery"]
+            assert json.loads(out)["delivery"] == by_tool
+            assert (by_tool["delivery_id"], by_tool["mark"]) == (delivery_id, mark)
+
+
+@pytest.mark.asyncio
+async def test_undelivered_message_can_be_sent_again_with_the_same_delivery_id(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def refuse(*_args: object, **_kwargs: object) -> None:
+        raise delivery_class.mark(ActionableError("空きがない", next_action="待って送り直す"), delivery_class.RESENDABLE)
+
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        with monkeypatch.context() as unavailable:
+            unavailable.setattr(Engine, "resume", refuse)
+            code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
+            await ended(agent_id)
+        assert code == 1 and delivery_class.parse(err) == delivery_class.RESENDABLE
+        # 出し直しには、成功するまで同じ配送IDが付く。  # pyfltr: allow-comment
+        assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
+        await ended(agent_id)
+    assert len(place.prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_agent_that_never_started_is_shown_as_failed(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    place.start_error = RuntimeError("起動の失敗")
+    async with conversation(tmp_path, monkeypatch):
+        with pytest.raises(ActionableError):
+            await _ended_agent(caller, place)
+        with agents_db.connect() as connection:
+            (agent_id,) = connection.execute("SELECT id FROM agents").fetchone()
+        shown = json.loads((await _atk(capsys, "show", agent_id))[1])
+    assert shown["status"] == "failed" and "起動の失敗" in shown["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_show_of_a_running_agent_tells_how_long_it_has_been_silent(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
+        shown = json.loads((await _atk(capsys, "show", started["session_id"]))[1])
+        place.release.set()
+        await ended(started["session_id"])
+    assert shown["seconds_since_activity"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_failed_allocation_review_keeps_the_answer_of_its_agent(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        detail = allocation_review._completion_detail("root", agent_id, {"status": "completed"})  # noqa: SLF001
+    assert detail == "結果: 依頼1件"
+
+
+@pytest.mark.asyncio
+async def test_wait_that_reached_its_limit_describes_the_agent(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="調べ")
+        capsys.readouterr()
+        await asyncio.to_thread(lambda: agents_wait.wait_for_result(deadline=time.monotonic()))
+        waited = json.loads(capsys.readouterr().out)
+        place.release.set()
+        await ended(started["session_id"])
+    assert (waited["session_id"], waited["label"]) == (started["session_id"], "調べ")
+    assert waited["seconds_since_activity"] >= 0

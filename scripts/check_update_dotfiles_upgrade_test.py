@@ -14,7 +14,6 @@ import check_update_dotfiles_diagnostics as diagnostics
 import check_update_dotfiles_upgrade as upgrade
 import httpx
 import pytest
-from agent_toolkit._agents_server import service_forward
 from agent_toolkit._common import service_distribution
 
 from pytools import post_apply
@@ -53,7 +52,7 @@ def test_ci_diagnostic_copy_redacts_legacy_update_log(tmp_path: pathlib.Path) ->
     destination = tmp_path / "diagnostic.log"
     source.write_text(_SIGNED_DIAGNOSTIC, encoding="utf-8")
     script = _SCRIPT.with_name("ci_copy_diagnostic.py")
-    subprocess.run([sys.executable, str(script), str(source), str(destination)], check=True, timeout=10)
+    subprocess.run([sys.executable, str(script), str(source), str(destination)], check=True)
     assert source.read_text(encoding="utf-8") == _SIGNED_DIAGNOSTIC
     assert destination.read_text(encoding="utf-8") == (
         "stage=download exit=7 https://example.invalid/archive?jwt=[REDACTED]&sig=[REDACTED]&download=1"
@@ -312,12 +311,12 @@ def test_windows_job_warning_requires_published_mcp_from_same_run(
         (home / "update-dotfiles.log.1").write_text(success, encoding="utf-8")
         success = ""
     (home / "update-dotfiles.log").write_text(
-        f"{success}2026-10-28 12:00:01 run=check {level} {script}: {service_forward.INHERITED_JOB_WARNING}{tail}\n",
+        f"{success}2026-10-28 12:00:01 run=check {level} {script}: {diagnostics._INHERITED_JOB_WARNING}{tail}\n",
         encoding="utf-8",
     )
     if accepted:
         upgrade.verify_update_logs(home, platform_name=platform_name)
-        assert service_forward.INHERITED_JOB_WARNING in capsys.readouterr().err
+        assert diagnostics._INHERITED_JOB_WARNING in capsys.readouterr().err
     else:
         with pytest.raises(upgrade.UpgradeCheckError, match="起動元のWindows Jobは離脱を許可していません"):
             upgrade.verify_update_logs(home, platform_name=platform_name)
@@ -370,12 +369,12 @@ def test_grouped_windows_job_warning_checks_each_distribution(
         warned = [*warned, scripts[2]]
     targets = ", ".join(map(str, warned))
     (home / "update-dotfiles.log").write_text(
-        "".join(records) + f"2026-12-04 01:25:23,183 run=current WARNING {targets}: {service_forward.INHERITED_JOB_WARNING}\n",
+        "".join(records) + f"2026-12-04 01:25:23,183 run=current WARNING {targets}: {diagnostics._INHERITED_JOB_WARNING}\n",
         encoding="utf-8",
     )
     if accepted:
         upgrade.verify_update_logs(home, platform_name="windows")
-        assert service_forward.INHERITED_JOB_WARNING in capsys.readouterr().err
+        assert diagnostics._INHERITED_JOB_WARNING in capsys.readouterr().err
     else:
         with pytest.raises(upgrade.UpgradeCheckError, match="起動元のWindows Jobは離脱を許可していません"):
             upgrade.verify_update_logs(home, platform_name="windows")
@@ -911,4 +910,4 @@ def test_reclaims_only_services_from_the_upgrade_root(tmp_path, base, scope):
         for process in (owned, other):
             if process.poll() is None:
                 process.terminate()
-            process.wait(timeout=5)
+            process.wait()

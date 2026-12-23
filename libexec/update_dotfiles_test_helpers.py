@@ -371,7 +371,7 @@ def _run_git_pull_in_pty(
             stdout, stderr = process.communicate(json.dumps({"timeout": timeout, "input_text": input_text}), timeout=30)
         except subprocess.TimeoutExpired:
             update_dotfiles_process.kill_process_tree(process)
-            stdout, stderr = process.communicate(timeout=5)
+            stdout, stderr = process.communicate()
             pytest.fail(f"端末ランナーが30秒以内に終了しなかった: {stdout}\n{stderr}")
     assert process.returncode == 0, stderr
     assert not stderr, stderr
@@ -516,8 +516,6 @@ _DAEMON = _codex(10, "codex app-server --managed-daemon", "managed-daemon")
 _DAEMON_HELPER = _codex(11, "codex-code-mode-host", "managed-daemon")
 
 _UPDATE_LOOP = _codex(12, "codex app-server", "update-loop")
-
-_STDIO_DELEGATION = _codex(13, "codex app-server", "session")
 
 
 def _dirty_snapshot(local: pathlib.Path) -> tuple[str, str, str, dict[str, bytes]]:

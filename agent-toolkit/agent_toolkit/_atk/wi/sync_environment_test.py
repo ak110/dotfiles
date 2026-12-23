@@ -2,7 +2,6 @@ import os
 import pathlib
 
 import filelock
-import platformdirs
 import pytest
 
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -11,6 +10,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.user_directories import replace_user_directories
 from agent_toolkit._testing.wi_sync_support import _LEGACY_AWI, _LEGACY_UWI, _init_legacy_repo
 from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
 
@@ -25,7 +25,7 @@ class TestPrivateNotesAutoCreate:
     @pytest.fixture(autouse=True)
     def _isolate_data_dir(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AGENT_TOOLKIT_PRIVATE_NOTES", raising=False)
-        monkeypatch.setattr(platformdirs, "user_data_dir", lambda _name, **_kwargs: str(tmp_path / "data"))
+        replace_user_directories(monkeypatch, data=tmp_path / "data")
 
     @pytest.mark.parametrize("existing_default", [False, True])
     def test_private_notes_path_prefers_existing_default_else_platformdirs(

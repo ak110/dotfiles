@@ -149,9 +149,8 @@ async def test_unchanged_plans_are_scanned_once_and_changes_are_listed(
         return {entry.name for entry in await plans_views.all_entries(context)}
 
     async def until(expected: set[str]) -> None:
-        async with asyncio.timeout(10):
-            while await listed() != expected:
-                await asyncio.sleep(0.02)
+        while await listed() != expected:
+            await asyncio.sleep(0.02)
 
     plans.start_local_watchers(context)
     try:
@@ -286,7 +285,7 @@ async def test_lost_plan_events_refresh_subscribers_until_shutdown(tmp_path: pat
     lost = watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True)
     handler.dispatch(lost)
     handler.dispatch(lost)
-    assert json.loads(await asyncio.wait_for(queue.get(), 2)) == {"type": "refresh"}
+    assert json.loads(await queue.get()) == {"type": "refresh"}
     task = state.debounce_task
     assert task is not None
     await task

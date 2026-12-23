@@ -56,6 +56,7 @@ RETURN_TARGETS = (
     ("external-write-review", "skills/review-external-writes/SKILL.md", "投稿前レビューの返却契約", 3),
     ("bulk-replace-review", "skills/delegate/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
     ("ui-ux-review", "skills/delegate/roles/ui-ux-review.parent.md", "UI/UXレビューの返却契約", 2),
+    ("order-review", "skills/delegate/roles/order-review.parent.md", "順序のレビューの返却契約", 2),
     ("usage-trial", "skills/delegate/roles/usage-trial.parent.md", "使い手の試行の返却契約", 2),
 )
 

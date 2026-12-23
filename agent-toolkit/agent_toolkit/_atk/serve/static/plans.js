@@ -262,7 +262,7 @@ function setupSentinelObserver() {
 
 async function refreshFiles(timing = {}) {
   try {
-    const res = await timedFetch("plans", BASE_PATH + "/api/plans/files", {}, timing);
+    const res = await timedFetch("plans", BASE_PATH + "/api/plans/files", {fresh: true}, timing);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     files = await res.json();
     listLoaded = true;
@@ -523,6 +523,7 @@ async function init() {
   bindScreenEvents();
   const preview = document.getElementById("preview");
   const main = preview.closest("main");
+  main.addEventListener("scroll", planPreview.followReader, {passive: true});
   attachScrollEdges(main, main.querySelector(".plan-actions"), preview, {icons: true});
   // バックグラウンドthrottling対策。Chromium系のバックグラウンドタブはタイマー・SSEコールバックを
   // 抑制するため、通知のみに依存するとタブ復帰時に溜まったイベントの処理が数秒遅れる。

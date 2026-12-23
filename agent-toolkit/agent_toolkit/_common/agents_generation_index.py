@@ -245,10 +245,6 @@ def _receipt_process(directory: pathlib.Path, name: str) -> object:
     return receipt.get("process")
 
 
-def observe_generation_process(directory: pathlib.Path, process: object) -> bool | None:
-    return _observe_generation_process(directory, process)[0]
-
-
 def _observe_generation_process(directory: pathlib.Path, process: object) -> tuple[bool | None, str]:
     if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
         return None, f"process欄が形式不一致（{process!r:.40}）"

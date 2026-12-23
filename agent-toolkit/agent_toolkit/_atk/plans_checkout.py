@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import contextlib
 import json
-import os
 import pathlib
-from collections.abc import Generator
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import plans_bundle as _plans_bundle
@@ -148,30 +145,6 @@ def write_checkout_record(
         raise
 
 
-@contextlib.contextmanager
-def _copied_files(
-    sources: tuple[pathlib.Path, ...], destinations: tuple[pathlib.Path, ...], *, reserved: tuple[pathlib.Path, ...] = ()
-) -> Generator[tuple[dict[str, bytes], list[pathlib.Path]]]:
-    for path in (*destinations, *reserved):
-        if os.path.lexists(path):
-            raise _wi_web_input.WebInputError(
-                f"作業先に同名ファイルがあります: {path}",
-                next_action="表示されたファイルを作業先の外へ退避してから再実行する",
-            )
-    snapshots = {source.name: source.read_bytes() for source in sources}
-    destinations[0].parent.mkdir(parents=True, exist_ok=True)
-    copied: list[pathlib.Path] = []
-    try:
-        for destination in destinations:
-            _plans_bundle.write_exclusive_private_bytes(destination, snapshots[destination.name])
-            copied.append(destination)
-        yield snapshots, copied
-    except Exception:
-        for path in copied:
-            path.unlink(missing_ok=True)
-        raise
-
-
 def checkout_plan(
     private_notes: pathlib.Path,
     plan_file: str,
@@ -211,7 +184,7 @@ def checkout_plan(
         destinations = tuple(working_root / path.name for path in saved_bundle)
         created_record = working_main.with_name(_bundle_kinds.CREATED_RECORD.name_for(working_main.stem))
         date = f"{relative_main.parts[0]}-{relative_main.parts[1]}-{relative_main.name[:2]}"
-        with _copied_files(saved_bundle, destinations, reserved=(created_record,)) as (snapshots, copied):
+        with _plans_bundle.copied_files(saved_bundle, destinations, reserved=(created_record,)) as (snapshots, copied):
             with created_record.open("x", encoding="utf-8") as output:
                 copied.append(created_record)
                 output.write(json.dumps({"date": date}) + "\n")
@@ -252,6 +225,6 @@ def checkout_ci_review(
             )
         sources = _plans_bundle.with_similar_review(saved)
         destinations = tuple(working.with_name(source.name) for source in sources)
-        with _copied_files(sources, destinations) as (snapshots, _copied):
+        with _plans_bundle.copied_files(sources, destinations) as (snapshots, _copied):
             write_checkout_record(relative, snapshots, duplicate_error=duplicate_error, directory=directory)
         return destinations

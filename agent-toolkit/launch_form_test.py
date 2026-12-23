@@ -26,6 +26,7 @@ from agent_toolkit._common import plugin_environment, process_tree, windows_job
 from agent_toolkit._testing import late_descendant, subprocess_diagnostics
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parent
+_LAUNCH_RUNTIME = _PROJECT_ROOT / "agent_toolkit/_agents_server/launch_runtime.py"
 
 
 def _prepared(environment: dict[str, str]) -> None:
@@ -43,7 +44,7 @@ def _prepared(environment: dict[str, str]) -> None:
 @pytest.fixture(name="launcher")
 def _launcher(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(sys, "path", sys.path.copy())
-    spec = importlib.util.spec_from_file_location("tested_launch", _PROJECT_ROOT / "scripts" / "launch.py")
+    spec = importlib.util.spec_from_file_location("tested_launch", _LAUNCH_RUNTIME)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -345,10 +346,8 @@ def test_launcher_stops_stubborn_group_with_bounded_wait(
     with contextlib.ExitStack() as rescue:
         with launcher._server_lifetime([sys.executable, "-c", source], dict(os.environ), [], None) as process:
             acquired.append(process)
-            deadline = time.monotonic() + 5
 
             while not (marker.exists() and marker.read_text(encoding="utf-8")):
-                assert time.monotonic() < deadline, "子のsignal設定が完了しませんでした"
                 time.sleep(0.01)
             child = psutil.Process(int(marker.read_text(encoding="utf-8")))
             children.append(child)
@@ -358,14 +357,12 @@ def test_launcher_stops_stubborn_group_with_bounded_wait(
         assert len(acquired) == len(children) == 1
         assert acquired[0].poll() is not None
         assert acquired[0].stderr is not None and acquired[0].stderr.closed
-        deadline = time.monotonic() + 5
         while True:
             try:
                 if children[0].status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
                     break
             except psutil.NoSuchProcess:
                 break
-            assert time.monotonic() < deadline, "子プロセスの終了状態へ到達しませんでした"
             time.sleep(0.01)
 
 
@@ -381,7 +378,7 @@ def test_launcher_signal_reaches_bounded_reclaim(tmp_path: pathlib.Path, diagnos
         f"    pathlib.Path({str(ready)!r}).write_text(str(os.getpid()))\n"
         f"    exec({late_descendant.held_source(tmp_path / 'signal.release')!r})\n"
         "else:\n"
-        f"    spec = importlib.util.spec_from_file_location('probe_launch', {str(_PROJECT_ROOT / 'scripts/launch.py')!r})\n"
+        f"    spec = importlib.util.spec_from_file_location('probe_launch', {str(_LAUNCH_RUNTIME)!r})\n"
         "    module = importlib.util.module_from_spec(spec)\n"
         "    spec.loader.exec_module(module)\n"
         "    module._SERVER_SHUTDOWN_TIMEOUT = .1\n"
@@ -393,9 +390,8 @@ def test_launcher_signal_reaches_bounded_reclaim(tmp_path: pathlib.Path, diagnos
     targets: list[psutil.Process] = []
     with process_tree.process_scope([sys.executable, str(script)], start_new_session=True) as process:
         try:
-            deadline = time.monotonic() + 10
             while not ready.exists():
-                assert process.poll() is None and time.monotonic() < deadline
+                assert process.poll() is None
                 time.sleep(0.01)
             targets = process_tree.collect_descendants(process.pid)
             assert len(targets) == 1
@@ -417,7 +413,7 @@ def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(tmp_path: pa
         "if len(sys.argv) > 1:\n"
         "    pathlib.Path(os.environ[sys.argv[1]]).write_text(json.dumps({'diagnostics_path': sys.argv[2]}))\n"
         "    sys.exit(3)\n"
-        f"spec = importlib.util.spec_from_file_location('probe_launch', {str(_PROJECT_ROOT / 'scripts/launch.py')!r})\n"
+        f"spec = importlib.util.spec_from_file_location('probe_launch', {str(_LAUNCH_RUNTIME)!r})\n"
         "module = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(module)\n"
         "from agent_toolkit._agents_server import logging_config\n"
@@ -648,8 +644,7 @@ def test_prepare_timeout_reclaims_its_descendants(
     @contextlib.contextmanager
     def lifetime(_arguments: list[str], *, environment: dict[str, str], **kwargs: Any) -> Generator[subprocess.Popen]:
         with original_lifetime([sys.executable, str(probe), str(ready)], {**os.environ, **environment}, **kwargs) as process:
-            deadline = time.monotonic() + 5
-            while not ready.exists() and time.monotonic() < deadline:
+            while not ready.exists():
                 time.sleep(0.01)
             assert ready.exists(), "準備プロセスが子の起動を通知していない"
             children.append(psutil.Process(int(ready.read_text(encoding="utf-8"))))
@@ -664,7 +659,6 @@ def test_prepare_timeout_reclaims_its_descendants(
     assert plugin_environment.prepared_python(root, environment) is None
     assert children
     # SIGKILLの送信と子孫の終了状態への遷移は非同期なので、状態を有限時間待つ。
-    deadline = time.monotonic() + 5
     for child in children:
         while True:
             try:
@@ -672,7 +666,6 @@ def test_prepare_timeout_reclaims_its_descendants(
                     break
             except psutil.NoSuchProcess:
                 break
-            assert time.monotonic() < deadline, "準備プロセスの子孫が終了しませんでした"
             time.sleep(0.01)
 
 

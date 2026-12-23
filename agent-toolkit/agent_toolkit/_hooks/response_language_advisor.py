@@ -8,10 +8,10 @@ Claude Codeでは非同期待機中も判定し、本文の書き直しを求め
 
 import json
 
-from agent_toolkit._common import response_language_check
-from agent_toolkit._common.response_language_check import CheckOutcome, check_text
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.notice import formatter, mark_treated, repeat_counted
+lazy from agent_toolkit._common import response_language_check
+lazy from agent_toolkit._common.response_language_check import CheckOutcome, check_text
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import deferred_stop_notices
 lazy from agent_toolkit._hooks.background_tasks import is_pending_async_work

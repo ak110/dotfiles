@@ -1,11 +1,11 @@
 import asyncio
 import pathlib
-from typing import Any, cast
+from typing import Any
 
 import claude_agent_sdk
 import pytest
 
-from agent_toolkit._agents_server import claude, claude_plugins, claude_stream, service_claude_io
+from agent_toolkit._agents_server import claude, claude_plugins, claude_stream
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._testing.agents_server_support import AssistantMessage, QueueClaudeClient, ResultMessage
 
@@ -136,32 +136,7 @@ async def test_messages_are_read_while_reload_waits(monkeypatch: pytest.MonkeyPa
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         changed.set()
-        await asyncio.wait_for(drained.wait(), timeout=5)
+        await drained.wait()
         assert session.cli_turn_state == "running"
-
-
-@pytest.mark.asyncio
-async def test_resource_client_waits_before_asking_again_after_timeout() -> None:
-    """元資源が時間切れで保留を戻した後は、間隔の内に尋ね直さず、変更の通知で再び尋ねる。  pyfltr: allow-comment"""
-    calls: list[str] = []
-    states = [{"path": None, "pending": True, "updated": False, "cleanup_error": None}]
-
-    class Resource:
-        async def operation(self, *_args: Any, arguments: dict[str, Any], **_kwargs: Any) -> Any:
-            calls.append(arguments["name"])
-            return states.pop(0)
-
-    client = service_claude_io.SdkResource(cast(Any, Resource()))
-    client._plugin_state = {"path": None, "pending": True, "updated": False, "cleanup_error": None}
-    session = SessionState("resource-timeout", ".", engine="claude")
-    session.cli_turn_state = "idle"
-
-    assert client.wants_reload(session)
-    await client.reload_if_idle(None, session)
-    assert calls == ["plugin_reload"]
-    assert not client.wants_reload(session)
-
-    assert client.observe_plugin_change(claude_agent_sdk.SystemMessage(service_claude_io._PLUGIN_CHANGED, {}))
-    assert client.wants_reload(session)

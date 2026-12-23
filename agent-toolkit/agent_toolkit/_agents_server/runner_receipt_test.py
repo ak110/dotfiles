@@ -7,11 +7,13 @@ import os
 import pathlib
 import uuid
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    admission,
     mcp_tools,
     runner_client,
     service_start_requests,
@@ -71,8 +73,18 @@ def test_receipt_of_a_wake(response: dict[str, Any] | None, mark: str) -> None:
     message_id = runner_client._post(_ID, "send", {"prompt": "起こし"}, runner_client._delivery_key(_ID, "wake-1"))
     if response is not None:
         with agents_db.connect() as connection:
+            agents_db.take(connection, message_id, "run")
             agents_db.answer(connection, message_id, response)
     assert runner_client.receipt(_ID, "wake-1")["mark"] == mark
+
+
+def test_message_held_for_the_next_turn_is_not_reported_as_undelivered() -> None:
+    _ended_agent()
+    message_id = runner_client._post(_ID, "send", {"prompt": "追加"})
+    with agents_db.connect() as connection:
+        for settle in (agents_db.acknowledge, agents_db.answer):
+            settle(connection, message_id, {"delivery": "queued"})
+        assert agents_db.pending_reports(connection, [_ID]) == []
 
 
 def test_wake_that_was_never_saved_cannot_arrive_after_the_receipt() -> None:
@@ -111,7 +123,9 @@ def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: 
 async def test_submission_is_answered_after_the_agent_is_saved(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受付済みと答えた直後に受付のプロセスが終わっても、担当が1つだけ動く。  pyfltr: allow-comment"""
+    """受付済みと答えた直後に受付のプロセスが終わっても、担当が1つだけ、待つ上限なしで動く。  pyfltr: allow-comment"""
+    acquire = AsyncMock(wraps=admission.acquire)
+    monkeypatch.setattr(admission, "acquire", acquire)
     request_id = str(uuid.uuid4())
     requests = service_start_requests.StartRequests(tmp_path, service_transport.process_identity(os.getpid()))
     arguments = {
@@ -143,6 +157,7 @@ async def test_submission_is_answered_after_the_agent_is_saved(
         status = (await requests.call("root-session", inquiry, start)).structured_content
         assert status is not None and (status["request_status"], status["session_id"]) == ("started", agent_id)
     assert len(place.prompts) == 1
+    assert [call.kwargs["wait_limit"] for call in acquire.await_args_list] == [None]
 
 
 @pytest.mark.parametrize("failed", [False, True])

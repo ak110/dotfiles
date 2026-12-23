@@ -19,6 +19,9 @@ concurrency:
 env:
   # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
   PYTEST_TIMEOUT: "90"
+  # コンテナーのイメージはバイトコードの保存を止めている。試験は多数のPythonを起動するため、
+  # 保存しないと起動のたびに全モジュールをコンパイルし直し、toolkitの1分割のCPU時間が約1.8倍になる。空の値で保存を有効にする。
+  PYTHONDONTWRITEBYTECODE: ""
 jobs:
   common-ci-owner:
     name: common-ci-owner
@@ -40,6 +43,7 @@ jobs:
       launcher_release: ${{ steps.launcher-release.outputs.needed }}
       pytest_impact: ${{ steps.scope.outputs.pytest_impact }}
       pytest_record: ${{ steps.scope.outputs.pytest_record }}
+      interleavings: ${{ steps.interleavings.outputs.names }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +68,18 @@ jobs:
           CURRENT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: python3 scripts/ci_scope.py
+      - name: 変更に当たる網羅検査を選ぶ
+        # masterとrelease branchの内容は、developへ入る前の候補かdevelopへのpushで検査を終えている。
+        id: interleavings
+        if: steps.owner.outputs.owns == 'true' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/release/')
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.ref == 'refs/heads/develop' && github.event.before || 'refs/remotes/origin/develop' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          names=$(python3 scripts/interleaving_checks.py select "$BASE")
+          echo "選んだ網羅検査: ${names:-なし}"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
       - name: statusline配布物の要否を判定
         id: statusline-release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
@@ -79,9 +95,9 @@ jobs:
             1) echo "changed=true" >> "$GITHUB_OUTPUT" ;;
             *) exit "$rc" ;;
           esac
-      - name: developのランチャー配布物の要否を判定
+      - name: ランチャー配布物の要否を判定
         id: launcher-release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -99,18 +115,19 @@ jobs:
               '[.isDraft,.isPrerelease,([.assets[].name] | sort | join(" "))] | @tsv') &&
               [[ "$state" == "false"$'\t'"$2"$'\t'"$assets" ]]
           }
-          if release_matches "atk-launcher-$oid" false || release_matches "atk-launcher-develop-$oid" true; then
+          # release branchは正式なReleaseを公開するため、develop用のプレリリースがあっても作る。
+          if release_matches "atk-launcher-$oid" false ||
+            { [[ "$GITHUB_REF" == refs/heads/develop ]] && release_matches "atk-launcher-develop-$oid" true; }; then
             echo 'needed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'needed=true' >> "$GITHUB_OUTPUT"
           fi
-  test-linux-upgrade:
+  test-linux:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (upgrade) (non-owner)' || 'test-linux (upgrade)' }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 9
-    outputs:
-      attempt: ${{ steps.test.outputs.attempt }}
+    # 旧版の更新（上限6分）と新規導入・確認（上限2分45秒）を順に実行する。
+    timeout-minutes: 12
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
@@ -124,38 +141,9 @@ jobs:
         with:
           fetch-depth: 0
           path: dotfiles
-      - name: Linuxの旧版更新
+      - name: Linuxの旧版更新と新規導入
         uses: ./dotfiles/.github/actions/ci-test-linux
-        id: test
         if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          operation: upgrade
-  test-linux-install:
-    needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (install) (non-owner)' || 'test-linux (install)' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      attempt: ${{ steps.test.outputs.attempt }}
-    steps:
-      - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        env:
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-        run: echo "$OWNER_REASON"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          fetch-depth: 0
-          path: dotfiles
-      - name: Linuxの新規導入と結果確認
-        uses: ./dotfiles/.github/actions/ci-test-linux
-        id: test
-        if: needs.common-ci-owner.outputs.owns == 'true'
-        with:
-          operation: install
   update-dotfiles-upgrade-windows:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'update-dotfiles-upgrade (windows) (non-owner)' || 'update-dotfiles-upgrade (windows)' }}
@@ -178,9 +166,15 @@ jobs:
         if: needs.common-ci-owner.outputs.owns == 'true'
   test-windows-tests:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (tests) (non-owner)' || 'test-windows (tests)' }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('test-windows (tests, {0}) (non-owner)', matrix.shard) || format('test-windows (tests, {0})', matrix.shard) }}
     runs-on: windows-latest
     timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/2
+          - 2/2
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
@@ -196,11 +190,13 @@ jobs:
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-test-windows
         if: needs.common-ci-owner.outputs.owns == 'true'
+        with:
+          shard: ${{ matrix.shard }}
   test-windows-codex:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (codex) (non-owner)' || 'test-windows (codex)' }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (codex, atk-launcher) (non-owner)' || 'test-windows (codex, atk-launcher)' }}
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 11
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
@@ -216,6 +212,14 @@ jobs:
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-codex-windows
         if: needs.common-ci-owner.outputs.owns == 'true'
+      # Codexの検査が失敗しても、どちらの失敗かを分けて示すために実行する。
+      - name: atk-launcherの検証
+        uses: ./dotfiles/.github/actions/ci-atk-launcher
+        if: ${{ !cancelled() && needs.common-ci-owner.outputs.rust == 'true' }}
+        with:
+          source: dotfiles
+          target: x86_64-pc-windows-msvc
+          binary: atk-launcher.exe
   test-windows-install:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (install) (non-owner)' || 'test-windows (install)' }}
@@ -313,7 +317,7 @@ jobs:
     if: ${{ !cancelled() }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'rust-lint (non-owner)' || 'rust-lint' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
@@ -339,6 +343,25 @@ jobs:
       - name: Rust検証の実行
         uses: ./.github/actions/ci-rust-lint
         if: steps.selection.outputs.selected == 'true'
+      # statuslineの検証が失敗しても、どちらの失敗かを分けて示すために実行する。
+      - name: atk-launcherの検証
+        uses: ./.github/actions/ci-atk-launcher
+        if: ${{ !cancelled() && steps.selection.outputs.selected == 'true' }}
+        with:
+          target: x86_64-unknown-linux-musl
+          binary: atk-launcher
+      # developへのpushでは、候補の結果を再利用してRustの検証を省く時も版を確かめる。
+      # 専用のjobにするとdevelopのCIが20jobになるため、この短いjobで実行する（リリースでは必須checkのstatusline-versionが確かめる）。
+      - name: statuslineの検査の準備（develop）
+        id: statusline-tools
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+      - name: statuslineのバージョンとタグを検査（develop）
+        if: ${{ !cancelled() && steps.statusline-tools.outcome == 'success' }}
+        working-directory: ${{ github.workspace }}
+        env:
+          CURRENT_SHA: ${{ github.sha }}
+        run: python3 scripts/check_statusline_version.py
   statusline-build:
     name: statusline-build (${{ matrix.os }})
     needs: common-ci-owner
@@ -390,11 +413,9 @@ jobs:
   atk-launcher-build:
     name: atk-launcher-build (${{ matrix.os }})
     needs: common-ci-owner
-    # 配布物はrelease branchで公開し、マージ後のmasterでは作り直さない。
-    if: >-
-      needs.common-ci-owner.outputs.rust == 'true' ||
-      (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
-      (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true')))
+    # 配布物は、同じソースのReleaseが無い時だけ、release branchとdevelopのpushで作る。
+    # 検証はrust-lintとtest-windows (codex, atk-launcher)が持ち、来歴を発行する書き込みの権限はこのjobだけに与える。
+    if: needs.common-ci-owner.outputs.launcher_release == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -421,44 +442,17 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/ci-atk-launcher
         with:
-          workspaces: rust/atk-launcher
-      - name: 配布対象のRust標準ライブラリを準備
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rust_version=$(mise exec -- rustc --version)
-          read -r _ toolchain _ <<< "$rust_version"
-          rustup target add --toolchain "$toolchain" "$TARGET"
-      - name: ビルドと試験
-        shell: bash
-        working-directory: rust/atk-launcher
-        run: |
-          set -euo pipefail
-          mise exec -- cargo fmt --check
-          mise exec -- cargo clippy --locked --target "$TARGET" --all-targets --all-features -- -D warnings
-          mise exec -- cargo test --locked --target "$TARGET"
-          mise exec -- cargo build --release --locked --target "$TARGET"
-          "./target/$TARGET/release/$BINARY" --version
+          target: ${{ matrix.target }}
+          binary: ${{ matrix.binary }}
       - name: 配布物を配置
-        if: >-
-          github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
-          (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         shell: bash
         run: cp "rust/atk-launcher/target/$TARGET/release/$BINARY" "$ASSET"
       - uses: ./.github/actions/attest-release-file
-        if: >-
-          github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
-          (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         with:
           subject-path: ${{ env.ASSET }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: >-
-          github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
-          (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         with:
           name: atk-launcher-release-${{ env.ASSET }}
           path: ${{ env.ASSET }}
@@ -468,7 +462,7 @@ jobs:
   statusline-version:
     name: statusline-version
     needs: plugin-version
-    if: always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))))
+    if: always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -801,14 +795,11 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - 1/8
-          - 2/8
-          - 3/8
-          - 4/8
-          - 5/8
-          - 6/8
-          - 7/8
-          - 8/8
+          - 1/5
+          - 2/5
+          - 3/5
+          - 4/5
+          - 5/5
   pytest-toolkit-result:
     needs:
       - common-ci-owner
@@ -826,24 +817,35 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         shell: bash
         run: python3 scripts/ci_result.py
-  test-linux-result:
-    needs:
-      - common-ci-owner
-      - test-linux-upgrade
-      - test-linux-install
-    if: ${{ always() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/')) }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
+  interleaving:
+    # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
+    needs: common-ci-owner
+    if: needs.common-ci-owner.outputs.interleavings != ''
+    name: interleaving
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 12
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    defaults:
+      run:
+        shell: bash
+    env:
+      UV_FROZEN: '1'
+      UV_PYTHON: '3.15'
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: 必須checkの全実行結果確認
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          native: 'false'
+      - name: 変更に当たる網羅検査の実行
         env:
-          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
-          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
-          NEEDS: ${{ toJSON(needs) }}
-        shell: bash
-        run: python3 scripts/ci_result.py --linux
+          NAMES: ${{ needs.common-ci-owner.outputs.interleavings }}
+        run: |
+          set -euo pipefail
+          read -r -a names <<< "$NAMES"
+          uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
   test-windows-result:
     needs:
       - common-ci-owner

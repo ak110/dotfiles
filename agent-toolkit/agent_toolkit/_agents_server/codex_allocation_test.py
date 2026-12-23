@@ -8,8 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import codex_providers, codex_quota, codex_rpc, service_io
-from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._agents_server import codex_providers, codex_quota, codex_rpc
 from agent_toolkit._common import usage_allocation, usage_observation, usage_settings
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("agents_server_isolation")]
@@ -27,7 +26,6 @@ class _Peer(codex_rpc.JsonRpcProcess):
         return []
 
 
-@pytest.mark.parametrize("route", ["direct", "broker", "adopted"])
 @pytest.mark.parametrize(
     "scenario",
     [
@@ -47,21 +45,8 @@ class _Peer(codex_rpc.JsonRpcProcess):
         "commit-first",
     ],
 )
-async def test_origin_controls_allocation_commit(route: str, scenario: str, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_origin_controls_allocation_commit(scenario: str, monkeypatch: pytest.MonkeyPatch) -> None:
     raw = _Peer(_ignore, _ignore)
-
-    def factory(*callbacks: Any) -> _Peer:
-        nonlocal raw
-        raw = _Peer(*callbacks)
-        return raw
-
-    client: Any = raw
-    if route != "direct":
-        runtime = service_io.Runtime("origin", {"generation": "origin"}, ResourceBroker("origin"))
-        client = service_io.CodexResource.create(runtime, factory, _ignore, _ignore, _ignore)
-        await client.start()
-        if route == "adopted":
-            client = service_io.CodexResource.attach(runtime, await client.detach(), _ignore, _ignore, _ignore)
 
     now = time.time()
     identity = scenario if scenario in {"unknown", "unknown:prev", " "} else "known"
@@ -111,7 +96,7 @@ async def test_origin_controls_allocation_commit(route: str, scenario: str, monk
         if scenario == "before-commit":
             assert db.in_transaction
             changes.append(asyncio.run_coroutine_threadsafe(switch(), loop))
-            changes[-1].result(timeout=3)
+            changes[-1].result()
 
     def trace(sql: str) -> None:
         if sql in {"COMMIT", "ROLLBACK"}:
@@ -124,7 +109,7 @@ async def test_origin_controls_allocation_commit(route: str, scenario: str, monk
             await switch()
         with monkeypatch.context() as patch:
             patch.setattr(usage_allocation, "_write", write_then_switch)
-            await codex_providers.record_allocation(client, account, limits)
+            await codex_providers.record_allocation(raw, account, limits)
         for change in changes:
             await asyncio.wrap_future(change)
         after = store.snapshot()
@@ -141,7 +126,7 @@ async def test_origin_controls_allocation_commit(route: str, scenario: str, monk
             assert after == before
             assert store.commit(claim, usage_allocation.Decision(reason="既存", next_review_at=now + 120))
     finally:
-        await client.close()
+        await raw.close()
 
 
 async def test_granted_right_adds_stock_without_changing_the_windows() -> None:

@@ -23,9 +23,13 @@ from agent_toolkit._hooks import (
     pretooluse,
 )
 from agent_toolkit._hooks.pretooluse import dispatch
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
+
+
+def _session_cwd(saved: dict[str, Any], child: str) -> str | None:
+    return saved.get("agents_server_cwd_by_session", {}).get(child)
 
 
 @pytest.mark.parametrize("operation", ["start", "send_message"])
@@ -119,7 +123,7 @@ async def test_public_start_after_projection_failure_reaches_hook_records_and_se
     async with manager.AgentsServerManager(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         writer.path.unlink(missing_ok=True)
         original_replace = _refuse_replace_into(monkeypatch, writer.path)
@@ -143,7 +147,7 @@ async def test_public_start_after_projection_failure_reaches_hook_records_and_se
             assert _hook(posttooluse.main, {**payload, "tool_response": {"structuredContent": started}}) == 0
 
             recorded = session_state.read_state("observed-root")
-            assert agents_server_observations.session_cwd(recorded, child) == str(tmp_path)
+            assert _session_cwd(recorded, child) == str(tmp_path)
             record = agents_server_observations.session_record(recorded, child)
             assert record is not None and record["owner_agent_id"] == "main" and record["pending_observation"] is True
             assert agents_server_observations.pending_session_ids(recorded, "main") == [child]
@@ -207,7 +211,7 @@ async def _observe_public_list_response(
     )
     writer = status_file.StatusFileWriter({}, identity, state_root=tmp_path, aggregate_seconds=0)
     async with manager.AgentsServerManager(writer) as current:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         listed = await mcp_tools.list_sessions()
     assert listed["root_session_id"] == identity.root_session_id
@@ -371,7 +375,7 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
     async with manager.AgentsServerManager(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         started = await mcp_tools.start(
             str(tmp_path),
@@ -402,7 +406,7 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
         )
         assert not warnings
         saved = session_state.read_state("handoff-root")
-        assert agents_server_observations.session_cwd(saved, successor) == str(tmp_path)
+        assert _session_cwd(saved, successor) == str(tmp_path)
         assert agents_server_observations.pending_session_ids(saved, "main") == [successor]
         saved_session = agents_server_observations.session_record(saved, successor)
         assert saved_session is not None and saved_session["model_type"] == "chores"
@@ -513,7 +517,7 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
         == 0
     )
     saved = session_state.read_state("local")
-    assert agents_server_observations.session_cwd(saved, "owned-child") == str(tmp_path)
+    assert _session_cwd(saved, "owned-child") == str(tmp_path)
     assert agents_server_observations.has_pending_owned_observation(saved, "other-observer")
     record = agents_server_observations.session_record(saved, "owned-child")
     assert record is not None and record["launcher_agent_id"] == actor
@@ -544,7 +548,7 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
     )
     async with manager.AgentsServerManager(writer) as current:
         agents_server_support.install_backend(current, "claude", _RegisteredBackend(current.sessions, "claude"))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         started = asyncio.Event()
 
@@ -556,7 +560,7 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
 
         request = asyncio.create_task(drop_response())
         try:
-            await asyncio.wait_for(started.wait(), timeout=10)
+            await started.wait()
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(request, timeout=0)
         finally:
@@ -564,7 +568,7 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
                 request.cancel()
                 await asyncio.gather(request, return_exceptions=True)
         child = next(iter(current.sessions))
-        shown = await current.show_session(child)
+        shown = await manager_conversation.show(current, child)
     error = {"isError": True, "content": [{"type": "text", "text": "tools/callの応答が時間切れ"}]}
     assert (
         _hook(
@@ -580,9 +584,9 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
         "tool_response": shown,
     }
     assert _hook(posttooluse.main, {**show, "agent_id": "agent-b"}) == 0
-    assert agents_server_observations.session_cwd(session_state.read_state("local"), child) is None
+    assert _session_cwd(session_state.read_state("local"), child) is None
     assert _hook(posttooluse.main, show) == 0
-    assert agents_server_observations.session_cwd(session_state.read_state("local"), child) == cwd
+    assert _session_cwd(session_state.read_state("local"), child) == cwd
     for operation in ("send_message", "kill"):
         decision = dispatch._decide_agents_server_tool(
             {"agent_id": "agent-a"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
@@ -644,7 +648,7 @@ def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
         )
         == 0
     )
-    assert agents_server_observations.session_cwd(session_state.read_state("local"), "child") is None
+    assert _session_cwd(session_state.read_state("local"), "child") is None
     for operation in ("send_message", "kill"):
         result = dispatch._decide_agents_server_tool({}, "mcp__agents_server__" + operation, {"session_id": "child"}, "local")
         assert result.block is None

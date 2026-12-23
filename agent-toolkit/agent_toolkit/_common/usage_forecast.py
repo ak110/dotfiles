@@ -11,7 +11,7 @@ from agent_toolkit._common import claude_usage_limit, display_time, usage_observ
 
 DAY_SECONDS = 86400
 WEEK_SECONDS = 7 * DAY_SECONDS
-SAME_WINDOW_SECONDS = 600
+SAME_WINDOW_SECONDS = usage_observation.SAME_WINDOW_SECONDS
 JST = datetime.timezone(datetime.timedelta(hours=9))
 
 

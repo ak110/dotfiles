@@ -6,6 +6,7 @@ import time
 import typing
 
 import pytest
+import watchdog.events
 from watchdog.events import DirCreatedEvent
 from watchdog.observers import api, polling
 
@@ -28,14 +29,16 @@ class _Collector:
         self.flushes.append((refresh, sorted(records)))
         self.event.set()
 
-    def wait(self, predicate: typing.Callable[[], bool], timeout: float = 5.0) -> bool:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    def wait(self, predicate: typing.Callable[[], bool], seconds: float | None = None) -> bool:
+        """条件の成立を待つ。secondsは、成立しないことを確かめる時に見続ける秒数。  pyfltr: allow-comment"""
+        deadline = None if seconds is None else time.monotonic() + seconds
+        while not predicate():
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                return False
+            self.event.wait(remaining)
             self.event.clear()
-            if predicate():
-                return True
-            self.event.wait(max(0, deadline - time.monotonic()))
-        return predicate()
+        return True
 
     @property
     def refreshed(self) -> bool:
@@ -323,6 +326,22 @@ def test_record_watch_detects_records_under_roots_created_after_start(tmp_path: 
         watch.stop()
 
 
+def test_record_watch_refreshes_list_when_events_are_lost(tmp_path: pathlib.Path) -> None:
+    collector = _Collector()
+    tracker = _tracker(tmp_path, collector)
+    root = tmp_path / "claude" / "projects"
+    root.mkdir(parents=True)
+    watch = session_watch.RecordWatch(tracker)
+    watch.start()
+    try:
+        tracker.take_list_changes()
+        watch.handle(watchdog.events.EventsLostEvent(str(root), is_directory=True))
+        assert tracker.take_list_changes()[0]
+        assert collector.wait(lambda: collector.refreshed)
+    finally:
+        watch.stop()
+
+
 def test_record_watch_stops_refreshing_on_unrelated_directories_after_root_creation(tmp_path: pathlib.Path) -> None:
     collector = _Collector()
     tracker = _tracker(tmp_path, collector)
@@ -338,7 +357,7 @@ def test_record_watch_stops_refreshing_on_unrelated_directories_after_root_creat
 
         (tmp_path / "claude" / "unrelated").mkdir()
 
-        assert not collector.wait(lambda: collector.refreshed, timeout=0.5)
+        assert not collector.wait(lambda: collector.refreshed, seconds=0.5)
     finally:
         watch.stop()
 

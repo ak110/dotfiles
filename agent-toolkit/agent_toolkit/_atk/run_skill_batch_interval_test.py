@@ -4,7 +4,6 @@ import io
 import json
 import os
 import pathlib
-import subprocess
 import sys
 import types
 
@@ -21,6 +20,7 @@ from agent_toolkit._common import (
     session_activity,
     session_review,
     session_state,
+    windows_job,
 )
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository
@@ -51,8 +51,6 @@ def hosted_review(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _capture_batch_launches(monkeypatch, *, mode="batch"):
-    """hook本体が行うGit照会と、非同期振り返りの起動を区別する。"""
-    original_popen = subprocess.Popen
     requests = []
     expected = [
         sys.executable,
@@ -64,16 +62,13 @@ def _capture_batch_launches(monkeypatch, *, mode="batch"):
     ]
 
     wrapped = diagnostic_process.command(expected)
-    alternate = diagnostic_process.command([*expected[:4], "meta" if mode == "batch" else "batch", expected[-1]])
 
     def spawn(argv, **kwargs):
-        if list(argv) == wrapped:
-            requests.append((expected, kwargs["env"]))
-            return types.SimpleNamespace(pid=None, wait=lambda: 0)
-        assert list(argv) != alternate
-        return original_popen(argv, **kwargs)
+        assert list(argv) == wrapped
+        requests.append((expected, kwargs["env"]))
+        return types.SimpleNamespace(pid=None)
 
-    monkeypatch.setattr(subprocess, "Popen", spawn)
+    monkeypatch.setattr(windows_job, "start_independent_process", spawn)
     if mode == "batch":
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_META_AUTO_START", "false")
     return requests

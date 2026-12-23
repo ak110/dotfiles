@@ -29,8 +29,7 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
     known = []
 
     def cancel_after_child_starts():
-        deadline = time.monotonic() + 10
-        while (published := helpers.read_published(pids)) is None and time.monotonic() < deadline:
+        while (published := helpers.read_published(pids)) is None:
             time.sleep(0.02)
         try:
             if published is not None:

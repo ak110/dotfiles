@@ -17,18 +17,23 @@ epilogueを個別に持っていた。本スクリプトへ集約し、各モジ
 内部出力をホスト形式へ変換した後、実出力した通知だけを配送済みとして記録する。
 """
 
+import sys
+
+if __name__ == "__main__":
+    # 1回のhookは読み込むモジュールの一部しか使わず、すぐ終わる。  pyfltr: allow-comment
+    sys.set_lazy_imports("all")
+
 import contextlib
 import importlib
 import io
 import json
-import logging
 import os
 import pathlib
-import sys
 import time
 import types
 from typing import TYPE_CHECKING
 lazy import datetime
+lazy import logging
 
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._common.next_action import recover_from_failure

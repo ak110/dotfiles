@@ -52,7 +52,6 @@ def test_rejects_link_at_the_default_environment(nested_worktree: tuple[Path, Pa
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(default), str(environment)],
             capture_output=True,
             check=True,
-            timeout=10,
         )
     else:
         default.symlink_to(environment, target_is_directory=True)

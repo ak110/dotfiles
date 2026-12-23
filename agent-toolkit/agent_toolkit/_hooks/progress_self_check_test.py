@@ -92,14 +92,6 @@ def test_start_needs_per_wi_start_and_readiness_evidence(selected, started, wait
     )
 
 
-@pytest.mark.parametrize(
-    ("count", "assigned", "expected"),
-    [(1, False, "action"), (1, True, "clear"), (1, None, "unknown"), (None, True, "unknown"), (0, None, "clear")],
-)
-def test_repository_assignment_distinguishes_zero_and_unconfirmed(count, assigned, expected):
-    assert progress_self_check.assignment_status(processable_count=count, assigned=assigned) == expected
-
-
 def test_first_observation_records_start_without_notice() -> None:
     sid = _session_id()
     assert progress_self_check.claim_notice({"session_id": sid}, now=1000.0) is None

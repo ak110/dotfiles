@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import dataclasses
 import json
 import logging
@@ -14,6 +13,7 @@ import watchdog.observers.api
 from pygments.formatters.html import HtmlFormatter
 
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._common import display_time
 
 if typing.TYPE_CHECKING:
@@ -78,7 +78,7 @@ class FileEntry:
 
 @dataclasses.dataclass(slots=True)
 class BroadcastState:
-    subscribers: set[asyncio.Queue[str]] = dataclasses.field(default_factory=set)
+    subscribers: set[NoticeQueue] = dataclasses.field(default_factory=set)
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
     debounce_task: asyncio.Task[None] | None = None
 
@@ -119,14 +119,14 @@ def make_file_entry(host: str, item: typing.Mapping[str, typing.Any]) -> FileEnt
     )
 
 
-async def subscribe(state: BroadcastState) -> asyncio.Queue[str]:
-    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=1)
+async def subscribe(state: BroadcastState) -> NoticeQueue:
+    queue = NoticeQueue()
     async with state.lock:
         state.subscribers.add(queue)
     return queue
 
 
-async def unsubscribe(state: BroadcastState, queue: asyncio.Queue[str]) -> None:
+async def unsubscribe(state: BroadcastState, queue: NoticeQueue) -> None:
     async with state.lock:
         state.subscribers.discard(queue)
 
@@ -152,17 +152,17 @@ async def _debounced_deliver(state: BroadcastState) -> None:
 
 
 async def deliver_refresh(state: BroadcastState) -> None:
-    await _broadcast(state, _SSE_REFRESH_PAYLOAD)
+    await _broadcast(state, "refresh", _SSE_REFRESH_PAYLOAD)
 
 
 async def deliver_host_status(state: BroadcastState, host: str, status: str) -> None:
     payload = json.dumps({"type": "host-status", "host": host, "status": status}, ensure_ascii=False)
-    await _broadcast(state, payload)
+    await _broadcast(state, f"host-status:{host}", payload)
 
 
 async def deliver_host_info(state: BroadcastState, host: str, info: dict[str, str] | None) -> None:
     payload = json.dumps({"type": "host_info_update", "host": host, "info": info}, ensure_ascii=False)
-    await _broadcast(state, payload)
+    await _broadcast(state, f"host-info:{host}", payload)
 
 
 async def deliver_root_info(
@@ -171,7 +171,7 @@ async def deliver_root_info(
     info: dict[str, dict[str, typing.Any]] | None,
 ) -> None:
     payload = json.dumps({"type": "root_info_update", "host": host, "info": info}, ensure_ascii=False)
-    await _broadcast(state, payload)
+    await _broadcast(state, f"root-info:{host}", payload)
 
 
 async def deliver_root_status(
@@ -180,12 +180,11 @@ async def deliver_root_status(
     status: dict[str, dict[str, str]],
 ) -> None:
     payload = json.dumps({"type": "root-status", "host": host, "status": status}, ensure_ascii=False)
-    await _broadcast(state, payload)
+    await _broadcast(state, f"root-status:{host}", payload)
 
 
-async def _broadcast(state: BroadcastState, payload: str) -> None:
+async def _broadcast(state: BroadcastState, key: str, payload: str) -> None:
     async with state.lock:
         targets = list(state.subscribers)
     for queue in targets:
-        with contextlib.suppress(asyncio.QueueFull):
-            queue.put_nowait(payload)
+        queue.notify(key, payload)

@@ -47,7 +47,7 @@ async def _service(tmp_path: pathlib.Path) -> AsyncGenerator[tuple[Any, status_f
         yield manager, writer, backend
 
 
-def _conversation_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+def _conversation_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str = "codex") -> None:
     """代役のモデルが残す会話の原本を、実CLIの記録と同じく担当ごとに1件置く。  pyfltr: allow-comment"""
     directory = tmp_path / "conversation-records"
     directory.mkdir()
@@ -55,7 +55,7 @@ def _conversation_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Pat
     def find(session_id: str) -> SimpleNamespace:
         record = directory / f"{session_id}.jsonl"
         record.write_text("{}\n", encoding="utf-8")
-        return SimpleNamespace(paths=(record,), engine="codex")
+        return SimpleNamespace(paths=(record,), engine=engine)
 
     monkeypatch.setattr(record_paths, "find_session_record", find)
 

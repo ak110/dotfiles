@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
+    WI_OBSERVED_BY_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -94,7 +95,19 @@ def _update_transition_metadata(
         atomic_write_text(path, updated)
 
 
+def _unchecked(private_notes: pathlib.Path, path: pathlib.Path) -> str | None:
+    """元のAWIだけを読んだ人にも、確かめ終えていないと分かる文を返す。  pyfltr: allow-comment"""
+    parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    observing = parsed[0].get(WI_OBSERVED_BY_KEY) if parsed is not None else None
+    if not isinstance(observing, str):
+        return None
+    if _wi_entries.is_active(private_notes, observing):
+        return f"公開後にしか確かめられない完成条件が未確認で残る。`{observing}`で確かめる"
+    return f"前に分けた公開後の確認`{observing}`は終わっている。今回の採用では、公開後の確認を分けていない"
+
+
 def _apply_transition(
+    private_notes: pathlib.Path,
     paths: list[pathlib.Path],
     *,
     action: str,
@@ -121,6 +134,8 @@ def _apply_transition(
         for path in paths:
             path.unlink()
         return
+    if action == "adopt" and not actor_is_agent:
+        _reject_report_with_pending_reply(paths)
     _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
     for path in paths:
         if action in {"adopt", "reject"} and closing_reply is not None:
@@ -133,7 +148,11 @@ def _apply_transition(
                 outcome=destination_name,
                 now=now,
                 commit=commit_values[path],
-                note="\n- ".join(value for value in (note, answer_notes.get(path)) if value) or None,
+                note="\n".join(
+                    value for value in (_unchecked(private_notes, path) if action == "adopt" else None, note) if value
+                )
+                or None,
+                answer_note=answer_notes.get(path),
             )
         parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
@@ -323,8 +342,9 @@ def transition_entries(
         )
         if actor_is_agent and normalized_force_lease is not None:
             _outcome.report_warning(
-                f"リース不一致チェックを--force-leaseによりバイパスした（理由: {normalized_force_lease}）",
-                next_action="バイパスした理由とコマンド・リースの不具合を報告に残し、必要なら再発防止のAWIを起票してください",
+                "自分が所有しないWIを拒否する検査（リース不一致）を--force-leaseにより飛ばした"
+                f"（理由: {normalized_force_lease}）",
+                next_action="飛ばした理由と、コマンド・所有の記録の不具合を報告に残し、必要なら再発防止のAWIを起票してください",
             )
             lease_check = None
         else:
@@ -332,8 +352,6 @@ def transition_entries(
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
-        if action == "adopt" and not actor_is_agent:
-            _reject_report_with_pending_reply(paths)
         if closing_reply is not None:
             for path in paths:
                 _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply)
@@ -350,6 +368,7 @@ def transition_entries(
         originals = _wi_sync.claim_snapshot(private_notes, paths) if action == "start-processing" else None
         returned = _returned_from_processing(action, {path: _wi_entries.entry_state_of(path) for path in paths})
         _apply_transition(
+            private_notes,
             paths,
             action=action,
             now=now,
@@ -417,6 +436,7 @@ def apply_bulk_transition(
         lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
         originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
         _apply_transition(
+            notes,
             paths,
             action=action,
             now=now,

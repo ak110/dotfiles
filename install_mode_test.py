@@ -1,9 +1,12 @@
+import http.server
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
+import threading
 import tomllib
 from pathlib import Path
 
@@ -27,9 +30,39 @@ _BOOTSTRAP_MODULES = tuple(
 )
 
 
-@pytest.mark.parametrize("mode", ["full", "minimal"])
-@pytest.mark.parametrize("shell", ["bash", "pwsh"])
-def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path):
+@pytest.fixture(name="published")
+def _published():
+    """公開元と同じ形（BOM付きのUTF-8のテキスト）でファイルを配るサーバーのURLを返す。  pyfltr: allow-comment"""
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(ROOT), **kwargs)
+
+        def guess_type(self, path):  # noqa: ARG002
+            return "text/plain; charset=utf-8"
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield f"http://127.0.0.1:{server.server_port}/"
+        server.shutdown()
+        thread.join()
+
+
+def _documented_windows_command(url):
+    published_at = "https://raw.githubusercontent.com/ak110/dotfiles/master/"
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    command = re.search(rf'^powershell .*-Command "(.*{re.escape(published_at)}install\.ps1.*)"$', text, re.MULTILINE)
+    assert command is not None
+    return command.group(1).replace(published_at, url)
+
+
+@pytest.mark.parametrize(
+    ("shell", "mode"),
+    [("bash", "full"), ("bash", "minimal"), ("pwsh", "full"), ("pwsh", "minimal"), pytest.param("pwsh", None, id="readme")],
+)
+def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, published):
+    """導入が完走し、選んだモードを保存して伝える。`mode`がNoneの行はREADMEの1行を実行する。  pyfltr: allow-comment"""
     executable = shutil.which(shell)
     if executable is None:
         pytest.skip(f"{shell}が未導入")
@@ -63,11 +96,15 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path):
         if shell == "bash"
         else [executable, "-NoProfile", "-File", str(ROOT / "install.ps1"), "-Mode", mode]
     )
+    if mode is None:
+        arguments = [executable, "-NoProfile", "-Command", _documented_windows_command(published)]
+        mode = "full"
     result = subprocess.run(arguments, env=environment, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
     assert result.returncode == 0, (result.stdout, result.stderr)
     path = home / ".config/agent-toolkit/config.json"
     # 既定値のfullは保存せず（既定値の変更に追随させる）、minimalだけを保存する。  pyfltr: allow-comment
-    assert json.loads(path.read_text()).get("dotfiles_mode") == (None if mode == "full" else mode)
+    saved = json.loads(path.read_text()) if path.exists() else {}
+    assert saved.get("dotfiles_mode") == (None if mode == "full" else mode)
     assert (home / "observed-mode").read_text().strip() == mode
 
 

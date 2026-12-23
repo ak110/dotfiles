@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import itertools
 import json
+import os
 import pathlib
 
 import pytest
@@ -14,12 +15,9 @@ from agent_toolkit._agents_server import (
     retained_results,
     session_listing,
     shared_layout,
-    shared_roots,
-    state,
-    status_file,
 )
-from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import session_registry, status_reader
+from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._common import process_identity, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._testing.agents_server_support import strip_released_resume_info
 
@@ -146,26 +144,18 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
         "next-turn": True,
         "finished-unread": False,
     }
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("agents_server_isolation")
-async def test_mcp_list_and_show_prefer_registry_end(state_root: pathlib.Path) -> None:
-    """MCPの別経路も、登録簿の同じか後のturnの終端に反する稼働中の保持状態を稼働中と返さない。 pyfltr: allow-comment"""
-    _publish(_RELEASED, session_registry.PublicationState.RESULT_COMPLETED, 2, state_root)
-    assert session_registry.release(_RELEASED, reason="retention_expired", state_root=state_root)
-    _publish("next-turn", session_registry.PublicationState.RESULT_COMPLETED, 1, state_root)
-    writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(_ROOT, "root.json", None), state_root=state_root)
-    async with server_manager.AgentsServerManager(writer) as manager:
-        for identifier, turn_seq in ((_RELEASED, 2), ("next-turn", 2)):
-            manager.sessions[identifier] = state.SessionState(
-                identifier, str(state_root), engine="codex", announced=True, turn_seq=turn_seq
-            )
-        listed = await manager.list_sessions()
-        assert {session["session_id"]: session["status"] for session in listed["sessions"]} == {"next-turn": "running"}
-        assert listed["omitted"] == 1
-        assert (await manager.show_session(_RELEASED))["status"] == "completed"
-        assert (await manager.show_session("next-turn"))["status"] == "running"
+    assert "name" not in screen_root and screen_root["status"] == "不明"
+    # スーパーバイザーが起動した担当の根は、会話の記録がなくても何の根かを示す。 pyfltr: allow-comment
+    directory = orchestrator_identity.supervisor_directory(state_root)
+    directory.mkdir(parents=True)
+    (directory / "state.json").write_text(json.dumps({"supervisor_id": _ROOT}), encoding="utf-8")
+    [stopped] = session_listing.serve_agent_listing(include_terminated=False)
+    assert (stopped.get("name"), stopped["status"]) == ("process-loop", "終了")
+    process = process_identity.ProcessIdentity.of(os.getpid())
+    assert process is not None
+    (directory / "runner.json").write_text(json.dumps({"process": process.payload()}), encoding="utf-8")
+    [running] = session_listing.serve_agent_listing(include_terminated=False)
+    assert (running.get("name"), running["status"]) == ("process-loop", "稼働中")
 
 
 def test_registry_end_status_over_all_publication_orders(state_root: pathlib.Path) -> None:

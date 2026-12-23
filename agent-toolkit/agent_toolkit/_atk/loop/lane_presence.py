@@ -15,7 +15,7 @@ from typing import Any
 
 from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import snapshot
-from agent_toolkit._atk.wi import deferred_merge, lease_owner, listing_candidates
+from agent_toolkit._atk.wi import deferred_merge, frontmatter, lease_owner, listing_candidates
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes, session_registry
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
@@ -103,7 +103,7 @@ def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
     notes = notes or private_notes.default_private_notes()
     rows, unknown = resources()
     if not rows:
-        return classify(rows, set()) if not unknown else ([], ["レーンまたは割当の一部を照合できない"])
+        return classify(rows, set()) if not unknown else ([], unreadable(rows))
     entries = snapshot.scan_entries(notes)
     ready: set[str] = set()
     queue = snapshot.scan_queue(notes, time.time(), entries, actionable=ready)
@@ -126,11 +126,25 @@ def from_queue(
     if rows is None:
         rows, incomplete = resources()
         unknown |= incomplete
-    ready = ready.difference(entry.path.name for entry in entries or [] if deferred_merge.observation_only(entry.text))
+    ready = ready.difference(
+        entry.path.name
+        for entry in entries or []
+        if frontmatter.is_observation(entry.metadata) or deferred_merge.observation_only(entry.text)
+    )
     running, idle = classify(rows, ready)
     if unknown:
-        idle.append("レーンまたは割当の一部を照合できない")
+        idle += unreadable(rows)
     return running, idle
+
+
+def unreadable(rows: list[dict[str, Any]]) -> list[str]:
+    """照合できない分ごとの、読めない登録・理由・次の操作。  pyfltr: allow-comment"""
+    return [
+        f"レーン{row.get('display_lane') or row['lane']}を照合できない: {row['reason']}"
+        f"（登録: {row['record_path']}）。{row['next_action']}"
+        for row in rows
+        if row.get("delete_action") == "indeterminate"
+    ] or ["レーンの登録かWIキューを読めない。`atk lane list`と`atk wi list`で読めない原本を確かめる"]
 
 
 def _has_worker(entry: Any, rows: list[dict[str, Any]], *, in_lane: bool) -> bool:
@@ -153,7 +167,12 @@ def _has_worker(entry: Any, rows: list[dict[str, Any]], *, in_lane: bool) -> boo
             and session_registry.resolve_conversation(holder.session).phase in session_registry.ACTIVE_PHASES
         ):
             return True
-    lanes = [row for row in rows if entry.path.name in row.get("remaining_wis", [])]
+    return in_lane_worker(entry.path.name, rows, in_lane=in_lane)
+
+
+def in_lane_worker(name: str, rows: list[dict[str, Any]], *, in_lane: bool) -> bool:
+    """割り当てたレーンの担当が動いているか。確かめられないレーンは動いているものとする。  pyfltr: allow-comment"""
+    lanes = [row for row in rows if name in row.get("remaining_wis", [])]
     # レーンの残りにない割り当て済みのWIは、処置を終えて公開を待っている。  # pyfltr: allow-comment
     return in_lane if not lanes else any(state(row) != STOPPED for row in lanes)
 

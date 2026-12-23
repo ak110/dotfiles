@@ -39,7 +39,6 @@ def test_plan_bundle_kinds_cover_all_suffixes(tmp_path: pathlib.Path) -> None:
     for kind, expected in _EXPECTED.items():
         assert kind.name_for(_STEM) == expected.name
         assert bundle_kinds.kind_of_name(expected.name) is kind
-        assert bundle_kinds.is_main_name(expected.name) is (kind is bundle_kinds.MAIN)
         assert bundle_kinds.main_name_of(expected.name) == expected.main_name
         assert bundle_kinds.is_listed_name(expected.name, main_exists=True) is expected.listed_with_main
         assert bundle_kinds.is_listed_name(expected.name, main_exists=False) is expected.listed_without_main

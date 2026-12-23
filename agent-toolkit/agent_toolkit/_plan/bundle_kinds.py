@@ -82,9 +82,6 @@ STORED_ATTACHMENTS: tuple[BundleKind, ...] = tuple(
 )
 """現行形式の計画バンドルとしてメイン計画と一緒に取得・保存する付属ファイルの種別。"""
 
-REVIEW_TABLES: tuple[BundleKind, ...] = tuple(kind for kind in ALL_KINDS if kind.review_table)
-"""レビュー指摘管理表の種別。"""
-
 _VIEWABLE_EXTENSIONS = (".md", ".tsv")
 
 
@@ -98,10 +95,6 @@ def kind_of_name(name: str) -> BundleKind | None:
         if kind.matches(name):
             return kind
     return MAIN if MAIN.matches(name) else None
-
-
-def is_main_name(name: str) -> bool:
-    return kind_of_name(name) is MAIN
 
 
 def main_name_of(name: str) -> str | None:

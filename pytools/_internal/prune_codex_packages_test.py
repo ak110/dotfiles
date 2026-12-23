@@ -152,7 +152,6 @@ def test_windows_native_open_conflict(
         ["cmd", "/d", "/c", "mklink", "/J", str(root / "current"), str(current)],
         check=True,
         capture_output=True,
-        timeout=10,
     )
     assert (root / "current").is_junction()
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())

@@ -7,11 +7,9 @@ import dataclasses
 import json
 import logging
 import pathlib
-from collections.abc import Sequence
 from typing import Literal, cast
 
 from agent_toolkit._agents_server import (
-    backends,
     manager_types,
     notice_inbox,
     owner_lost,
@@ -19,7 +17,6 @@ from agent_toolkit._agents_server import (
     result_projection,
     retained_results,
     shared_layout,
-    status_descendants,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import EXPIRED_KILL_NEXT_ACTION, EXPIRED_SESSION_NEXT_ACTION, SESSION_ID_NEXT_ACTION
@@ -29,19 +26,6 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
-
-
-def _terminal_turn_status(
-    turns: Sequence[tuple[str, str]], turn_id: str | None
-) -> Literal["completed", "failed", "interrupted"] | None:
-    if turn_id is None:
-        return None
-    index = next((position for position, (identifier, _) in enumerate(turns) if identifier == turn_id), None)
-    if index is None or turns[index][1] not in TERMINAL_STATUSES:
-        return None
-    if any(status not in TERMINAL_STATUSES for _, status in turns[index + 1 :]):
-        return None
-    return cast(Literal["completed", "failed", "interrupted"], turns[index][1])
 
 
 OWNER_ELSEWHERE_NEXT_ACTION = (
@@ -68,7 +52,6 @@ class ManagerRegistryRestore(responses.ManagerResponses):
     async def resolve_handoff_predecessor(self, session_id: str) -> SessionState | SessionResumeState:
         if not shared_layout.valid_session_id(session_id):
             raise ActionableError(Check.MISTAKE.explain("前任session_idの形式が不正です"), next_action=SESSION_ID_NEXT_ACTION)
-        await self.take_over_orphaned_session(session_id)
         session = (
             self.sessions.get(session_id) or self.expired_sessions.get(session_id) or self.stopped_sessions.get(session_id)
         )
@@ -175,21 +158,6 @@ class ManagerRegistryRestore(responses.ManagerResponses):
                 return restored
         return resume_state
 
-    async def _expired_result_response(
-        self, session_id: str, *, collector: str
-    ) -> manager_types.StoppedResult | manager_types.Expired | None:
-        """期限切れsessionの未回収結果を1回だけ返す。"""
-        resume_state = await self._resolve_expired_session(session_id)
-        if resume_state is None:
-            return None
-        response = self._stopped_result_response(resume_state)
-        if response is None:
-            return {"status": "expired"}
-        claimed = await self._claim_resume_result(resume_state, response, collector=collector)
-        if self.expired_sessions.get(session_id) is resume_state:
-            self.expired_sessions[session_id] = dataclasses.replace(resume_state, result_delivered=True)
-        return cast(manager_types.StoppedResult | None, claimed) or {"status": "expired"}
-
     async def _resolve_stopped_session(self, session_id: str) -> SessionResumeState | None:
         resume_state = self.stopped_sessions.get(session_id)
         if resume_state is None:
@@ -204,65 +172,6 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             resume_state = dataclasses.replace(resume_state, result_delivered=True)
             self.stopped_sessions[session_id] = resume_state
         return resume_state
-
-    async def take_over_orphaned_session(self, session_id: str) -> None:
-        """所有者のいない`running`の登録簿記録を、turnの終了を確かめられる場合だけ終了として公開する。
-
-        登録簿が終了を示さない記録は、別のプロセスがturnを実行している可能性を排除できないため再開しない。
-        ただし所有側が終了を公開せずに終了した記録は、この拒否を続ける限り回収できない。
-        そこで次のいずれかの場合に終了を公開し、後続の`show`と`send_message`が通常の復元へ進めるようにする。
-        1つはengineを問わず、記録された所有プロセスと実行プロセスがすべて存在せず、`resolve`が`interrupted`の
-        終了と解決した場合である。もう1つは`ORPHAN_TAKEOVER`のengine（Codex）で、所有状態が
-        `session_registry.RunningOwnership.ORPHANED`（記録プロセスを持たない旧形式の記録か、委譲先CLIが実在しない記録）
-        であり、`thread/read`が元turn（記録がない場合は全turn）の終了を示し、それより後に進行中のturnがない場合である。
-        委譲先CLIが実在する記録（所有サーバーを失った実行中を含む）は引き継がない。
-        別プロセスで実行中のturnを、専用App Serverの`thread/read`が終了と返すことを観測したためである。
-        どちらも生存の印が有効な状態ファイルがそのsessionを載せていない（書ける所有者がいない）ことを前提とする。
-        経過時間だけでは終了と推定しない。照会の失敗と条件の不成立では何もせず、従来の拒否に委ねる。
-        """
-        if (
-            not shared_layout.valid_session_id(session_id)
-            or session_id in self.sessions
-            or session_id in self._pending_resumes
-            or session_id in self.stopped_sessions
-            or session_id in self.expired_sessions
-        ):
-            return
-        resolution = await run_file_operation(session_registry.resolve, session_id)
-        info = resolution.resume_info
-        if info is None or resolution.phase not in {session_registry.Phase.RUNNING, session_registry.Phase.INFERRED_END}:
-            return
-        writer_alive = await run_file_operation(
-            status_descendants.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
-        )
-        if writer_alive:
-            return
-        status: Literal["completed", "failed", "interrupted"] | None
-        if resolution.phase is session_registry.Phase.INFERRED_END:
-            status = "interrupted"
-        else:
-            if session_registry.running_ownership(resolution, writer_alive=writer_alive) is not (
-                session_registry.RunningOwnership.ORPHANED
-            ):
-                return
-            backend_type = backends.backend_class(info.engine)
-            if backend_type is None or not backend_type.ORPHAN_TAKEOVER:
-                return
-            try:
-                turns = await backends.turn_history(self._backend(info.engine)).read_thread_turns(session_id)
-            except Exception as exc:  # noqa: BLE001  # 引き取りを見送り、警告に残す。次回に再確認する
-                _LOG.warning("orphaned_session_takeover_skipped session_id=%s reason=%s", session_id, exc)
-                return
-            status = _terminal_turn_status(turns, info.turn_id)
-            if status is None:
-                return
-        await self._publish_registry_terminal(session_id, info, status, interruption=resolution.interruption)
-        _LOG.info(
-            "session_transition event=terminal session_id=%s writer=takeover status=%s turn_seq=%d",
-            session_id,
-            status,
-            info.turn_seq,
-        )
 
     @staticmethod
     async def _publish_registry_terminal(

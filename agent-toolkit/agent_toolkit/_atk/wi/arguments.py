@@ -120,7 +120,10 @@ def add_answer_dispositions_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--answer-dispositions",
         metavar="JSON",
-        help="回答済みの通常UWIをエージェントが終える時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）を指定する。",
+        help=(
+            "回答済みの通常UWIをエージェントが終える時に、ファイル名ごとに反映先（artifact）か保存対象外の理由（reason）を指定する。"
+            "スレッド形式では、読んだ最後のユーザーの投稿のID（post。`atk wi show`が示す）も添える。"
+        ),
     )
 
 
@@ -130,7 +133,7 @@ def add_force_lease_arg(parser: argparse.ArgumentParser) -> None:
         metavar="REASON",
         default=None,
         help=(
-            "エージェント環境でのリース不一致チェックを警告へ降格してバイパスする理由（空でない文字列）。"
+            "エージェント環境で、自分が所有しないWIを拒否する検査（リース不一致）を警告に下げて続ける理由（空でない文字列）。"
             "所有セッションの停止・消失やコマンドの誤動作を確認したうえで手動回復する時に使う。--allとは併用できない。"
         ),
     )

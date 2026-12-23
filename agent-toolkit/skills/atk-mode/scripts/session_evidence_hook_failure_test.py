@@ -80,5 +80,5 @@ def test_hook_failures_count_only_actual_results(tmp_path: pathlib.Path, capsys,
         "2026-10-12",
     ]
     assert run_script.dispatch(argparse.Namespace(script_name="cost-metrics", script_args=arguments)) == 0
-    metrics = read_jsonl(capsys)
+    metrics = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert sum(event["count"] for event in metrics if event["kind"] == "cost-metrics-hook-notice") == 21

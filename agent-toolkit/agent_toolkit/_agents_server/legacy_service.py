@@ -21,7 +21,7 @@ RESPONSE_SECONDS = 900.0
 
 
 def _caller(caller: runtime_environment.CallerContext) -> runtime_environment.CallerContext:
-    # 配布物の公開の記録はもう更新されず、照合すると隔離した領域を選ぶため、通常の領域を明示する。  # pyfltr: allow-comment
+    # 値がないと、受け取った古い版が配布物を照合して隔離した領域を選ぶため、通常の領域を明示する。  # pyfltr: allow-comment
     environment = dict(caller.environment)
     environment.setdefault(service_distribution.SCOPE_ENV, service_distribution.NORMAL_SCOPE)
     return dataclasses.replace(caller, environment=environment)

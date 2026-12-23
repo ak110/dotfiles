@@ -227,9 +227,8 @@ def test_shutdown_does_not_wait_for_blocked_read(tmp_path: pathlib.Path, stage: 
         await app.startup()
         task = asyncio.create_task(remote_reads.run(app, block)) if stage == "remote" else None
         try:
-            async with asyncio.timeout(5):
-                while not entered.is_set():
-                    await asyncio.sleep(0.01)
+            while not entered.is_set():
+                await asyncio.sleep(0.01)
         finally:
             start = time.monotonic()
             current.request_shutdown()

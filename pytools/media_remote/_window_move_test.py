@@ -20,12 +20,12 @@ async def test_async_monitor_preparation_and_join_keep_loop_running() -> None:
     @contextlib.contextmanager
     def uia() -> Any:
         loop.call_soon_threadsafe(ready.set)
-        assert allow_start.wait(5)
+        assert allow_start.wait()
         try:
             yield None
         finally:
             loop.call_soon_threadsafe(finishing.set)
-            assert allow_stop.wait(5)
+            assert allow_stop.wait()
 
     class API:
         def physical_coordinates(self) -> Any:
@@ -34,7 +34,7 @@ async def test_async_monitor_preparation_and_join_keep_loop_running() -> None:
         def run_hooks(self, mouse: Any, window: Any, key: Any, prepared: Any) -> None:
             del mouse, window, key
             prepared()
-            assert hooks_stopped.wait(5)
+            assert hooks_stopped.wait()
 
         def stop_hooks(self) -> None:
             hooks_stopped.set()
@@ -49,13 +49,13 @@ async def test_async_monitor_preparation_and_join_keep_loop_running() -> None:
 
     task = asyncio.create_task(lifecycle())
     try:
-        await asyncio.wait_for(ready.wait(), 5)
+        await ready.wait()
         await asyncio.sleep(0)
         assert not entered_context.is_set()
         allow_start.set()
-        await asyncio.wait_for(entered_context.wait(), 5)
+        await entered_context.wait()
         leave_context.set()
-        await asyncio.wait_for(finishing.wait(), 5)
+        await finishing.wait()
         await asyncio.sleep(0)
         assert not task.done()
     finally:

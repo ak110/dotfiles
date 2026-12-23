@@ -849,13 +849,12 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
 
     pyfltr: allow-comment
     """
-    import json
 
     from agent_toolkit._testing import lane_support
     from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 
     repo, record = lane_support._create(tmp_path, monkeypatch, capsys)  # noqa: SLF001
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     worktree = pathlib.Path(record["worktree"])
     wi_name = "20261023-000000-001.md"
     notes = tmp_path / "notes"
@@ -869,8 +868,6 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
 
     head = git_repository.commit_all(worktree, f"延期成果\n\nWI: {wi_name}")
     wi_entry_files.append_observation_resume(notes, wi_name, head)
-    manifest = tmp_path / "manifest.json"
-    manifest.write_text(json.dumps({"plans": [], "wis": [{"name": wi_name, "commands": []}]}), encoding="utf-8")
 
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "lane-worker")
@@ -878,7 +875,7 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "sup-live")
     monkeypatch.setattr("agent_toolkit._atk.wi.lease_owner._supervisor_id", lambda: "sup-live")
 
-    code, result, stderr = lane_support._invoke(capsys, *_integration_args(record, repo, manifest, head))  # noqa: SLF001
+    code, result, stderr = lane_support._invoke(capsys, *_integration_args(record, repo, head))  # noqa: SLF001
     assert code == 0 and result["phase"] == "finalized", stderr
     assert result["results"]["deferred-owner-transfer"]["transferred"] == [wi_name]
 

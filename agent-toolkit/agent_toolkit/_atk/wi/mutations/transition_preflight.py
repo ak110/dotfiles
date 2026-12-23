@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import sys
 import typing
 
@@ -11,7 +12,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
-from agent_toolkit._atk.wi import uwi_scan
+from agent_toolkit._atk.wi import uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import (
     BULK_SOURCE_STATES,
     TRANSITION_EXPLICIT_STATES,
@@ -40,7 +41,9 @@ _IMPLICIT_TERMINAL_STATE_PRIORITY = (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STA
 _ANSWER_DISPOSITIONS_NEXT = (
     "AWI名だけでなく反映箇所と判断を1行で記す。例: --answer-dispositions のJSONで各UWI名に "
     '{"artifact":"20261201-090000-001.md の完成条件に、通知は手動時だけと明記"} '
-    'または {"reason":"保存対象外の理由"} を対応させて再実行する'
+    'または {"reason":"保存対象外の理由"} を対応させて再実行する。'
+    "`atk wi show`が最後のユーザーの投稿のIDを示すUWIでは、同じ{}の中に"
+    '"post":"<そのID>"も書く'
 )
 
 
@@ -66,6 +69,7 @@ def answer_disposition_notes(
         raise WebInputError(
             Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"), next_action=_ANSWER_DISPOSITIONS_NEXT
         )
+    values = _read_dispositions(required, values, action=action)
     invalid = []
     notes = {}
     for name, path in required.items():
@@ -97,6 +101,37 @@ def answer_disposition_notes(
     return notes
 
 
+def _read_dispositions(
+    required: dict[str, pathlib.Path], values: dict[str, typing.Any], *, action: str
+) -> dict[str, typing.Any]:
+    """読んだ最後の投稿のIDを照合し、IDを除いた判定を返す。
+
+    回答を読んでから閉じるまでにユーザーが書き直すと、古い回答のまま閉じるため、保存のロックの中で確かめる。
+    pyfltr: allow-comment
+    """
+    checked, corrected, unread = dict(values), dict(values), []
+    for name, path in required.items():
+        value = values.get(name)
+        fields = dict(value) if isinstance(value, dict) else {}
+        read_id = fields.pop("post", None)
+        if isinstance(value, dict):
+            checked[name] = fields
+        text = path.read_text(encoding="utf-8")
+        if posts := uwi_thread.unread_user_posts(text, read_id if isinstance(read_id, str) else None):
+            unread.append(uwi_thread.unread_message(name, posts))
+            corrected[name] = {**(fields or {"artifact": "<反映箇所と判断の1行>"}), "post": posts[-1].id}
+    if unread:
+        command = ["atk", "wi", action, *required, "--answer-dispositions", json.dumps(corrected, ensure_ascii=False)]
+        raise WebInputError(
+            Check.MISTAKE.explain("最後のユーザーの投稿を読んだと確かめられない。\n" + "\n\n".join(unread)),
+            next_action=(
+                "上の投稿を読み、反映と判定が合っているかを確かめる。合っていれば、付けていたほかの引数も添えて再実行する: "
+                + shlex.join(command)
+            ),
+        )
+    return checked
+
+
 def _implicit_terminal_source_states(action: str) -> tuple[str, ...]:
     return tuple(
         sorted(
@@ -112,7 +147,7 @@ def _implicit_terminal_source_states(action: str) -> tuple[str, ...]:
 
 _AGENT_HOLD_NEXT_ACTION = (
     "保留はユーザーが置き、ユーザーが解く。エージェントは次のどれかで表す。"
-    "項目を押さえて作業する時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で着手し、"
+    "自分の担当にして（押さえて）作業する時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で着手し、"
     "作業を続けないなら`atk wi return-to-inbox`で戻す。"
     "先行WIの終了やユーザーの回答を待つ時は`atk wi set-dependencies`で依存（回答は事前承認型UWI）を付ける。"
     "決まった時刻まで待つ時は冷却期限（既知の時刻は`--cooldown-until`と`--cooldown-reason`、時刻の分からない外部の出来事は`--recheck`）を付ける。"
@@ -226,7 +261,7 @@ def _reject_unowned_processing_removal(private_notes: pathlib.Path, records: lis
             raise WebInputError(
                 Check.OWNER.explain(f"エージェント環境では、所有を持たないprocessingの項目を削除できません: {path.name}"),
                 next_action=(
-                    "自分が`atk wi start-processing`で押さえた項目だけを削除できる。"
+                    "自分が`atk wi start-processing`で担当になった（押さえた）項目だけを削除できる。"
                     "別の担当の項目は所有者に任せ、`atk wi list`で所有者の判定（JSON Linesの`owner.status`）を確かめる"
                 ),
             )

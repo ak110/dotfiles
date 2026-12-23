@@ -41,7 +41,7 @@ export async function api(path, {timing = {}, ...options} = {}) {
   };
   try {
     const response = requireAnswer(await timedFetch('wi', BASE_PATH + path, request, timing));
-    const payload = await response.json().catch(() => ({}));
+    const payload = await (response.ok ? response.json() : response.json().catch(() => ({})));
     if (!response.ok) {
       // 次の操作をmessageへ含め、同期・一括登録など各操作の失敗通知がそのまま表示できるようにする。
       const error = new Error(
@@ -52,10 +52,12 @@ export async function api(path, {timing = {}, ...options} = {}) {
       error.outcomeUnknown = Boolean(options.method) && interruptedByShutdown(payload);
       throw error;
     }
+    // 変更の前に取った一覧を、次の切り替えで見せない。途中の取得は前のMapへ書くため、後から届いても混ざらない。 pyfltr: allow-comment
+    if (options.method) wiState.keptLists = new Map();
     return payload;
   } catch (error) {
-    // 応答が届かない時の理由はブラウザーごとの英語の文なので、読める文に替える。 pyfltr: allow-comment
-    error.wiReason = error.status === undefined && error.name !== 'AbortError'
+    // プロキシが返した応答は、届かなかった時と同じ文にする。`fetch`と本文の読み取りの失敗は、共通の処理が読める文にしている。 pyfltr: allow-comment
+    error.wiReason = error.status === undefined && !error.cause && error.name !== 'AbortError'
       ? `${SERVE_HOST}から応答がありませんでした。` : error.message;
     error.message = diagnostic('WI', SERVE_HOST, `${WI_ROOT} / ${target}`, error.wiReason);
     throw error;

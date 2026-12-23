@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import shared_roots, state, status_file
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     BlockingResultClaudeClient,
     BlockingResumeBackend,
@@ -45,7 +46,7 @@ async def test_pending_resume_does_not_block_another_session(tmp_path: pathlib.P
 
         pending = asyncio.create_task(manager.send_message(expired.session_id, "再開"))
         try:
-            await asyncio.wait_for(backend.resume_started.wait(), timeout=5)
+            await backend.resume_started.wait()
             reply = await manager.send_message(active.session_id, "割り込み", timeout=2)
             assert reply["delivery"] == "steered"
             assert backend.send_calls == 1 and not backend.resume_finished.is_set()
@@ -67,7 +68,7 @@ async def test_send_message_timeout_covers_resume(tmp_path: pathlib.Path) -> Non
         manager.sessions[session.session_id] = session
 
         manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
-        await asyncio.wait_for(backend.resume_started.wait(), timeout=1)
+        await backend.resume_started.wait()
         with pytest.raises(TimeoutError, match="send_message timed out: claude-expired"):
             await manager.send_message(session.session_id, "追加指示", timeout=0.01)
 
@@ -94,7 +95,7 @@ async def test_kill_cancels_pending_resume_without_followup_message(
         manager.sessions[session.session_id] = session
 
         manager._start_resume(state.SessionResumeState.from_session(session), "準備指示", None)
-        await asyncio.wait_for(backend.resume_started.wait(), timeout=1)
+        await backend.resume_started.wait()
         with pytest.raises(TimeoutError, match=f"send_message timed out: {session_id}"):
             await manager.send_message(session.session_id, "追加指示", timeout=0.01)
 
@@ -218,12 +219,8 @@ async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
                 release_connect.set()
                 client.release_query.set()
             assert not client.queries
-            response = await manager.wait()
-            assert set(response) == {"session_id", "status", "progress", "elapsed_seconds"}
+            response = await manager_conversation.wait(manager)
             assert response["status"] == "running"
-            assert response["progress"] == ""
-            assert isinstance(response["elapsed_seconds"], int)
-            assert response["elapsed_seconds"] >= 0
             assert session_id not in manager.expired_sessions
 
             response = await manager.send_message(session_id, "後続指示", timeout=1)

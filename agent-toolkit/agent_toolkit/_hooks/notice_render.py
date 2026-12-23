@@ -42,13 +42,6 @@ def awaiting_result_summary(awaiting: dict[str, int]) -> str:
     )
 
 
-def outstanding_delegates(pending: Sequence[str], awaiting: dict[str, int]) -> str:
-    lines = [templates.ASSEMBLY["PENDING_DELEGATES"].format(identifiers=", ".join(pending))] if pending else []
-    if awaiting:
-        lines.append(templates.ASSEMBLY["AWAITING_DELEGATES"].format(summary=awaiting_result_summary(awaiting)))
-    return "、".join(lines)
-
-
 def compact_wait(pending: Sequence[str], own_wait: Sequence[str], missing: Sequence[str], awaiting: dict[str, int]) -> str:
     lines = []
     if pending:

@@ -37,7 +37,7 @@
 - 横断テストは`--review-static`が全件実行する。
   それだけなら`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
   同じパッケージの複数のモジュールから呼び出し元などを列挙する試験は、名前でも横断テストとしても選ばれないため、列挙の範囲が変われば加える。
-- コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限と、変更に当たる形式検証の記録だけを確かめる。
+- コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限だけを確かめる。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
 - 共有契約（`_common/`配下、通知の`source`や`kind`、`atk`のサブコマンド登録・終了コード・標準出力・標準エラー、2つ以上のサブコマンドが呼ぶ共通処理、`agents_server`のMCPツールと`atk agents wait`の公開レスポンス）を変えたら、利用側を統合準備の前に追従させる。
   変えた関数名、旧い値の比較（`returncode == 3`など）、旧い値を返す条件を作る入力を`git grep`で試験と呼び出し側の全体から探す。
@@ -68,13 +68,23 @@
 
 ### pytest分割の所要記録更新
 
-toolkitの8分割かブラウザーE2Eの3分割に偏りがあれば、両方を全件で実行した同じ成功run（developへのpushなど）の`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
-本書「pytest分割の計測例」で所要記録を作り直してcommitする（分割前のrunではブラウザーE2Eの入力を`browser-e2e-junit.xml`の1本にする）。
+所要の記録は、`agent-toolkit/agent_toolkit/_testing/`に用途の違う2つがある。
+
+- `test_file_seconds.json`: 試験ファイルごとの所要。
+  CIの分割（toolkit、直下、ブラウザーE2E、Windows）が、試験ファイルを配るために使う。
+- `test_durations.json`: 1秒以上の試験ごとの所要。
+  手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
+  分割には影響しない。
+
+偏りがあれば、全件を実行した同じ成功run（統合候補のpushなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
+分割の偏りは`test_file_seconds.json`だけで直るが、2つの記録の時点をそろえるため、本書「pytest分割の計測例」で両方を作り直してcommitする。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じcommitの収集集合と一致し分割間で重ならないことを確かめる。
 
 ## pytest分割の計測例
 
 ```bash
+uv run --no-project python scripts/update_test_durations.py pytest-*-junit-*/*.xml browser-e2e-junit-*/*.xml \
+  --files-output agent-toolkit/agent_toolkit/_testing/test_file_seconds.json
 uv run --no-project python scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml \
   --output agent-toolkit/agent_toolkit/_testing/test_durations.json
 ```

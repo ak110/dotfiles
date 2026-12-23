@@ -22,7 +22,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
-from agent_toolkit._common import agents_db, delegated_session, plugin_environment, process_tree, runtime_environment
+from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
@@ -283,16 +283,9 @@ def _handoff_lines(original: str, notice: str, history: str) -> list[str]:
 
 
 def _children_instruction() -> str:
-    if runtime_environment.environment().get(agents_db.AGENT_ENV):
-        return (
-            "前任が起動した担当は、そのままこの会話の担当として続く。"
-            "`atk agents list`で確かめ、通知と結果は`atk agents wait`で受け取り、`show`と`send_message`も使える。"
-        )
     return (
-        "同じ管理サービスで引き継いだ直属の子の通知と終了結果は、この起動が委譲元へ返った後にMCPの`collect_handoff`で回収する。"
-        "初回はcollection_seq=1を控え、応答が欠けたら同じ番号、通知・結果を受け取って次に進む時は次の番号を使う。"
-        "回収結果のsession_idに限り`show`と`send_message`を使える。"
-        "後任自身が起動した子には通常どおり`atk agents wait`を使う。"
+        "前任が起動した担当は、そのままこの会話の担当として続く。"
+        "`atk agents list`で確かめ、通知と結果は`atk agents wait`で受け取り、`show`と`send_message`も使える。"
     )
 
 

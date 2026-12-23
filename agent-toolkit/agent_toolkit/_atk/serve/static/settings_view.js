@@ -7,7 +7,7 @@ import {
   restoreRowDraft, rowDirty, rowSavable, setHostCaption, setValue,
 } from "./settings_parts.js";
 import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
-import {createRepositorySection} from "./settings_repositories.js";
+import {confirmPublisher, createRepositorySection} from "./settings_repositories.js";
 
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。codex_auto_resetはアカウント別の設定として除く。 pyfltr: allow-comment
@@ -282,19 +282,19 @@ export function createSettingsView({content, navigation, actions}) {
       remote.shared_identity === local.shared_identity && remote.settings?.[key]?.shared)));
   }
 
-  function hostUnavailable(row, key) {
+  function hostUnavailable(row) {
     const entry = state.entries.get(row.host);
     row.inputs = [];
     const value = row.element.querySelector(".settings-host-value");
     value.replaceChildren();
     if (!entry || entry.state === "loading" && !entry.data) {
       value.append(element("span", "取得中", "inline-loading"));
-      showNote(row, data("")?.settings?.[key]?.stage ? [] : ["由来: 不明"]);
+      showNote(row, []);
       return true;
     }
     if (entry.state === "error" && !entry.data?.settings) {
       value.append(element("span", "取得できません", "settings-host-error"));
-      showNote(row, data("")?.settings?.[key]?.stage ? [] : ["由来: 不明"]);
+      showNote(row, []);
       return true;
     }
     return false;
@@ -348,9 +348,8 @@ export function createSettingsView({content, navigation, actions}) {
 
   function budgetNotes(row, key) {
     const items = row.peers.map(host => [host, data(host).settings[key]]);
-    const notes = items.filter(([, item]) => overridden(item) || item.error).map(([host, item]) =>
+    return items.filter(([, item]) => overridden(item) || item.error).map(([host, item]) =>
       item.error ? `${hostLabel(host)}: ${item.error}` : `${hostLabel(host)}の実効値: ${valueLabel(key, item, item.effective)}（${publicSource(item.source)}）`);
-    return notes.length ? notes : [`由来: ${publicSource(budgetItem(key, row.peers, "saved").source)}`];
   }
 
   function settingRowValues(key, item) {
@@ -359,7 +358,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function fillSettingRow(row, key) {
-    if (hostUnavailable(row, key)) return;
+    if (hostUnavailable(row)) return;
     const item = rowItem(row, key);
     const value = row.element.querySelector(".settings-host-value");
     const notes = [];
@@ -439,13 +438,11 @@ export function createSettingsView({content, navigation, actions}) {
     const notes = [];
     const running = row.host ? undefined : data("")?.listen?.[key];
     const hasRunning = running?.[0] != null;
-    if (hasRunning) notes.push(`実行中: ${valueLabel(key, item, running[0])}`);
+    if (hasRunning && valueLabel(key, item, running[0]) !== valueLabel(key, item, item.effective ?? item.saved)) notes.push(`実行中: ${valueLabel(key, item, running[0])}`);
     if (item.effective == null) {
       notes.push("実効値: 不明");
-    } else if (hasRunning || item.saved !== item.effective || overridden(item)) {
+    } else if (item.saved != null && item.saved !== item.effective || overridden(item)) {
       notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${publicSource(item.source)}）`);
-    } else {
-      notes.push(`由来: ${publicSource(item.source)}`);
     }
     if (item.error) notes.push(item.error);
     return notes;
@@ -566,7 +563,7 @@ export function createSettingsView({content, navigation, actions}) {
     block.append(summary, body);
     const record = {key, block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
       details: element("div", "", "settings-setting-details ui-field secondary-text"), hostRows: new Map(), searchText};
-    body.append(record.details);
+    defaultValue.after(record.details);
     record.collect = () => [...record.hostRows.values()];
     form.addEventListener("submit", async event => {
       event.preventDefault();
@@ -576,7 +573,7 @@ export function createSettingsView({content, navigation, actions}) {
         if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
       }
       const savable = rows.filter(rowSavable);
-      if (savable.length && await confirmPasskeys(savable, data)) actions.save(savable);
+      if (savable.length && await confirmPasskeys(savable, data) && await confirmPublisher(savable)) actions.save(savable);
     });
     return record;
   }
@@ -595,8 +592,8 @@ export function createSettingsView({content, navigation, actions}) {
 
   function showDefaultValue(record, key, item) {
     const baseline = record.defaultValue;
-    baseline.hidden = Boolean(isProtectionSetting(key) || item.stage || item.secret || item.default === undefined);
-    baseline.textContent = baseline.hidden ? "" : `既定値: ${item.default == null ? "不明" : valueLabel(key, item, item.default)}`;
+    baseline.hidden = Boolean(isProtectionSetting(key) || item.stage || item.secret || item.default == null || item.default === "");
+    baseline.textContent = baseline.hidden ? "" : `既定値: ${valueLabel(key, item, item.default)}`;
   }
 
   // 登録を足す必要があるかを見て分かるよう、自動で集めた名前も値を出さずに並べる。  pyfltr: allow-comment
@@ -621,7 +618,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function updateDetails(record, key, item) {
     const lines = [];
-    if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
+    if (item.format && !item.choices?.length && key !== "serve_port") lines.push(item.format);
     showDefaultValue(record, key, item);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
@@ -899,7 +896,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function allRows() {
     return [...items.values(), ...accounts.values(), ...repositories.values()].flatMap(record =>
-      [record.sharedRow, ...record.hostRows.values()].filter(Boolean));
+      [record.sharedRow, record.publisherRow, ...record.hostRows.values()].filter(Boolean));
   }
 
   function showGroup(searching = false) {

@@ -87,9 +87,8 @@ def test_run_refuses_links_out_of_sandbox(tmp_path: pathlib.Path, escape: str) -
 
 
 def _wait_until_exec_publishes_home(child: subprocess.Popen[bytes], home: str) -> None:
-    deadline = time.monotonic() + 10
     while (observed := psutil.Process(child.pid).environ()).get("HOME") != home:
-        assert child.poll() is None and time.monotonic() < deadline, (
+        assert child.poll() is None, (
             "Popenの直後はexecの途中で子の環境が空か親の値に見えうるが、期限内に隔離のHOMEが現れない: "
             f"HOME={observed.get('HOME')!r}, 終了コード={child.poll()}"
         )

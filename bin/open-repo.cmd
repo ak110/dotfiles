@@ -24,13 +24,16 @@ if not defined host (
 
 if /i "%host%"=="github.com" (
     gh browse %*
-    exit /b %ERRORLEVEL%
+    goto finish
 )
 
 if /i "%host%"=="gitlab.com" (
     glab repo view --web %*
-    exit /b %ERRORLEVEL%
+    goto finish
 )
 
 echo open-repo: 未対応のホストです: %host%。対応するホストはgithub.comとgitlab.comです。次の操作: git remote -vで登録を確認し、リポジトリのWebページをブラウザーで直接開いてください。 1>&2
 exit /b 1
+
+:finish
+exit /b %ERRORLEVEL%

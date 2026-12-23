@@ -58,7 +58,9 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
     _AGENTS_SERVER_SEND_TOOLS,
     _AGENTS_SERVER_TOOL_NAMES,
+    AGENT_TOOL_NAMES,
     _check_agents_server_continuation_target,
+    _check_generic_agent_launch,
     _check_subagent_kill,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
@@ -192,6 +194,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         return Decision(allow=True, updated_input=hydrated)
     if tool_name == "Skill":
         return Decision()
+    if tool_name in AGENT_TOOL_NAMES:
+        return Decision(block=_check_generic_agent_launch(payload, tool_input))
     if tool_name in _AGENTS_SERVER_TOOL_NAMES:
         return _decide_agents_server_tool(payload, tool_name, tool_input, session_id)
     if tool_name in ATK_SHELL_TOOLS:

@@ -8,6 +8,7 @@ import quart
 
 from agent_toolkit._atk.serve import (
     plans,
+    retained,
     runtime,
     session_watch,
     sessions,
@@ -45,7 +46,7 @@ async def test_background_rescan_delivery_and_stop(
     queue = await sessions.subscribe(context.state)
     tracker = session_watch.RecordChangeTracker([], lambda *_args: None)
     sessions_local._start_background_rescan(context, tracker, changed=True)
-    await asyncio.wait_for(entered.wait(), 5)
+    await entered.wait()
     thread = context.state.local_rescan_thread
     assert thread is not None
     task = None
@@ -61,7 +62,7 @@ async def test_background_rescan_delivery_and_stop(
             await task
             assert queue.empty()
         else:
-            assert json.loads(await asyncio.wait_for(queue.get(), 5)) == {"type": "refresh"}
+            assert json.loads(await queue.get()) == {"type": "refresh"}
             await app.shutdown()
     finally:
         release.set()
@@ -88,15 +89,55 @@ async def test_refresh_notification_is_delivered_to_subscribers(tmp_path: pathli
     queue = await sessions.subscribe(context.state)
     try:
         await sessions.deliver_refresh(context.state)
-        assert json.loads(await asyncio.wait_for(queue.get(), timeout=1)) == {"type": "refresh"}
+        assert json.loads(await queue.get()) == {"type": "refresh"}
 
         await sessions.deliver_refresh(context.state)
         await sessions.deliver_refresh(context.state)
-        assert json.loads(await asyncio.wait_for(queue.get(), timeout=1)) == {"type": "refresh"}
+        assert json.loads(await queue.get()) == {"type": "refresh"}
         assert queue.empty()
     finally:
         await sessions.unsubscribe(context.state, queue)
     assert context.state.subscribers == set()
+
+
+@pytest.mark.asyncio
+async def test_list_requested_after_a_refresh_does_not_share_an_older_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = _context(tmp_path)
+    collected: list[asyncio.Future[tuple[list[sessions.SessionSummary], list[dict[str, str]]]]] = []
+
+    async def collect(_context: object) -> tuple[list[sessions.SessionSummary], list[dict[str, str]]]:
+        collected.append(asyncio.get_running_loop().create_future())
+        return await collected[-1]
+
+    monkeypatch.setattr(sessions, "_collect_sessions", collect)
+    older = [asyncio.create_task(sessions.list_sessions(context)) for _ in range(2)]
+    await asyncio.sleep(0.01)
+    assert len(collected) == 1
+    await sessions.deliver_refresh(context.state)
+    newer = asyncio.create_task(sessions.list_sessions(context))
+    await asyncio.sleep(0.01)
+    assert len(collected) == 2
+    collected[1].set_result(([], [{"host": "new"}]))
+    assert (await newer)[1] == [{"host": "new"}]
+    collected[0].set_result(([], []))
+    assert [warnings for _entries, warnings in await asyncio.gather(*older)] == [[], []]
+
+
+@pytest.mark.asyncio
+async def test_burst_of_session_notices_keeps_other_screens_notices(tmp_path: pathlib.Path) -> None:
+    context = _context(tmp_path)
+    app = quart.Quart(__name__)
+    app.config["SESSIONS_CONTEXT"] = context
+    queue = await sessions.subscribe(context.state)
+    await retained.for_app(app).publish("settings", "remote-host")
+    for index in range(40):
+        await sessions_events.deliver_record(context.state, "remote-host", "claude", f"/r/{index}.jsonl")
+    received = [json.loads(queue.get_nowait()) for _ in range(queue.qsize())]
+    assert {"type": "observation", "kind": "settings", "host": "remote-host"} in received
+    assert {"type": "refresh"} in received
+    assert len(received) < 20
 
 
 @pytest.mark.asyncio

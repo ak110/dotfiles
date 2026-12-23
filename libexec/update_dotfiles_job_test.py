@@ -66,8 +66,13 @@ def _project(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
         "    while not pathlib.Path(os.environ['CHILD_READY']).exists():\n"
         "        time.sleep(0.01)\n"
         "pathlib.Path(os.environ['READY']).write_text(str(os.getpid()), encoding='utf-8')\n"
-        "while os.environ.get('HOLD') == '1' and not pathlib.Path(os.environ['RELEASE']).exists():\n"
-        "    time.sleep(0.02)\n"
+        "try:\n"
+        "    while os.environ.get('HOLD') == '1' and not pathlib.Path(os.environ['RELEASE']).exists():\n"
+        "        time.sleep(0.02)\n"
+        "except KeyboardInterrupt:\n"
+        "    time.sleep(0.3)\n"
+        "    pathlib.Path(os.environ['READY']).with_suffix('.restored').touch()\n"
+        "    raise SystemExit(130)\n"
         "raise SystemExit(int(os.environ.get('RUN_EXIT', '0')))\n",
         encoding="utf-8",
     )
@@ -681,6 +686,9 @@ def test_controller_lifetime_and_cancel_are_distinct(
             _wait_file(job / "result.json")
             result = _invoke(project, "job", job.name)
             assert result.returncode == (130 if cancel else 0), result.stdout + result.stderr
+            if sys.platform == "linux":
+                # 更新本体は、中断を受けてから退避した変更を戻す。  pyfltr: allow-comment
+                assert pathlib.Path(environment["READY"]).with_suffix(".restored").exists() is cancel
         finally:
             pathlib.Path(environment["RELEASE"]).touch()
             if controller.poll() is None:
@@ -868,7 +876,7 @@ def test_fallback_does_not_claim_reclaimed_group_after_root_exit(
         assert process.stdout is not None
         child = psutil.Process(int(process.stdout.readline()))
         try:
-            assert process.wait(timeout=10) == 0
+            assert process.wait() == 0
             monkeypatch.setattr(update_dotfiles_job.sys, "platform", "darwin")
             with pytest.raises(RuntimeError, match="所有を確認できません"):
                 update_dotfiles_job._stop_tree(process)  # noqa: SLF001  # 所有消失の停止境界を検証する。

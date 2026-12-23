@@ -451,7 +451,7 @@ def test_maintenance_outlives_killing_job_of_its_launcher(tmp_path, monkeypatch,
             for process in members:
                 if process.poll() is None:
                     process.kill()
-                process.communicate(timeout=10)
+                process.communicate()
     deadline = time.monotonic() + 60
     while (published := helpers.read_published(record)) is None and time.monotonic() < deadline:
         time.sleep(0.2)

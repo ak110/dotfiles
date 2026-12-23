@@ -8,8 +8,6 @@ import asyncio
 import contextlib
 import datetime
 import functools
-import json
-import math
 import os
 import pathlib
 import re
@@ -21,7 +19,7 @@ import time
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
 from types import FrameType
-from typing import Any
+from typing import Any, cast
 
 import psutil
 import pytest
@@ -32,7 +30,7 @@ from pyfltr.colloquial import check as _colloquial_check
 from pyfltr.command import execution_slot
 
 import agent_toolkit
-from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests, runner_client
+from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
@@ -56,6 +54,7 @@ from agent_toolkit._testing import (
     agents_server_fixtures,
     browser_evidence,
     cpu_accounting,
+    file_shards,
     isolation,
     pytest_cpu_budget,
     pytest_timeout_floor,
@@ -99,6 +98,7 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, object, object]:
+    timeout_delivery.restart_after_failure(item)
     with timeout_delivery.phase("teardown"):
         return (yield from pytest_cpu_budget.measure(item, "teardown"))
 
@@ -123,13 +123,18 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> Generator[None
 
     pyfltr: allow-comment
     """
-    del item
+    timeout_delivery.remember(item, settings)
     result = yield
     if settings.method == "signal":
         _report_awaited_tasks_on_timeout()
-        timeout_delivery.defer_outside_phases()
+        timeout_delivery.defer_outside_phases(settings.timeout)
         cpu_accounting.defer_timeout_alarm_outside_gc()
     return result
+
+
+def pytest_exception_interact(node: pytest.Item | pytest.Collector) -> None:
+    if isinstance(node, pytest.Item):
+        timeout_delivery.stopped_by_failure(node)
 
 
 def _report_awaited_tasks_on_timeout() -> None:
@@ -257,12 +262,6 @@ def _isolate_claude_plugin_watch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(claude_stream, "ClaudePluginReloader", _StubPluginReloader)
 
 
-@pytest.fixture(autouse=True)
-def _start_agents_on_current_side(monkeypatch: pytest.MonkeyPatch) -> None:
-    """模擬エンジンを使う試験の起動が、別プロセスの実エンジンへ渡らないようにする。  pyfltr: allow-comment"""
-    monkeypatch.setattr(runner_client, "_starts_legacy", lambda *_arguments: True)
-
-
 class _TestPollingObserver(watchdog.observers.polling.PollingObserver):
     def __init__(self, timeout: float = 0.05, **kwargs: Any) -> None:
         super().__init__(timeout=timeout, **kwargs)
@@ -343,15 +342,20 @@ _notify_slot_wait = slot_wait_notice.notifier("pytest", "試験を実行する",
 
 
 def pytest_ignore_collect(collection_path: pathlib.Path, config: pytest.Config) -> bool | None:
-    """`-m windows`の実行では、`windows` markerを書いていない試験モジュールを読み込まない。
+    """他の分割の試験ファイルと、`-m windows`・`-m browser`の実行でそのmarkerを書いていない試験モジュールを読み込まない。
 
+    pyfltr: allow-comment
     Windows CIの「Windows境界テスト」はリポジトリ全体から`windows` markerの試験を選ぶ。
     選ばれない試験モジュールにはPOSIX専用の値をimport時に使うものがあり、Windowsでは読み込むだけで収集が失敗するため、
     markerによる選択の前に、本文にmarkerの記述があるモジュールだけを読み込む。
+    ブラウザーの試験でも、選ばれないモジュールを読み込む時間を省く。
     """
-    if config.getoption("markexpr") != "windows" or not collection_path.name.endswith("_test.py"):
+    if file_shards.belongs_to_other_shard(collection_path, config):
+        return True
+    marker = config.getoption("markexpr")
+    if marker not in {"windows", "browser"} or not collection_path.name.endswith("_test.py"):
         return None
-    return "pytest.mark.windows" not in collection_path.read_text(encoding="utf-8")
+    return f"pytest.mark.{marker}" not in collection_path.read_text(encoding="utf-8")
 
 
 def reclaim_stale_pytest_fixtures() -> list[pathlib.Path]:
@@ -438,7 +442,11 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
         config.option.numprocesses = 0
     if getattr(config.option, "maxprocesses", "absent") is None:
         config.option.maxprocesses = worker_budget.host_worker_limit()
-    return (yield)
+    nested = timeout_delivery.in_phase()
+    code = yield
+    if not nested:
+        timeout_delivery.leave_waiting_threads(cast(int, code))
+    return code
 
 
 def _fix_time_zone() -> None:
@@ -487,9 +495,10 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(xdist_stop, "dotfiles-xdist-stop")
     if not config.pluginmanager.is_registered(pytest_timeout_floor):
         config.pluginmanager.register(pytest_timeout_floor, "dotfiles-timeout-floor")
+    if not config.pluginmanager.is_registered(file_shards):
+        config.pluginmanager.register(file_shards, "dotfiles-file-shards")
     # 不正な分割指定は、xdistのworkerが収集を始める前に1回だけ報告する。
-    if (shard := config.getoption("test_shard")) is not None:
-        _parse_test_shard(shard)
+    file_shards.configure(config, pathlib.Path(__file__).with_name("test_file_seconds.json"))
     os.environ.setdefault(plugin_environment.RUNTIME_DATA_ENV, str(plugin_environment.runtime_data(os.environ)))
     # 試験が起動する子プロセスの`atk`が、実ディスクの空き不足で他の試験の領域を回収しないよう、環境変数で継承させて止める。
     os.environ.setdefault(sweep.MIN_FREE_RATIO_ENV, "0")
@@ -590,59 +599,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--test-shard",
         metavar="INDEX/COUNT",
         default=None,
-        help="収集した試験を記録所要でCOUNT個へ均衡配分し、INDEX番目（1始まり）だけを実行する",
+        help="試験ファイルを記録所要でCOUNT個へ均衡配分し、INDEX番目（1始まり）だけを読み込んで実行する",
     )
-
-
-def _parse_test_shard(value: str) -> tuple[int, int]:
-    index_text, separator, count_text = value.partition("/")
-    if separator and index_text.isdecimal() and count_text.isdecimal():
-        index, count = int(index_text), int(count_text)
-        if 1 <= index <= count:
-            return index - 1, count
-    raise pytest.UsageError(
-        f"--test-shardの値が不正です: {value!r}。1以上COUNT以下のINDEXを`--test-shard=INDEX/COUNT`の形で指定してください"
-    )
-
-
-def _assign_test_shards(nodeids: list[str], durations: dict[str, float], count: int) -> dict[str, int]:
-    if not isinstance(durations, dict) or any(
-        not isinstance(nodeid, str)
-        or not nodeid
-        or isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value <= 0
-        for nodeid, value in durations.items()
-    ):
-        raise pytest.UsageError("test_durations.jsonの所要が不正です。正の有限値で再生成してください")
-    default = sum(durations.values()) / len(durations) if durations else 1.0
-    totals = [0.0] * count
-    assignments: dict[str, int] = {}
-    for nodeid in sorted(nodeids, key=lambda nodeid: (-durations.get(nodeid, default), nodeid)):
-        shard = min(range(count), key=lambda index: (totals[index], index))
-        assignments[nodeid] = shard
-        totals[shard] += durations.get(nodeid, default)
-    return assignments
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     pytest_cpu_budget.set_limits(config, items)
-    value = config.getoption("test_shard")
-    if value is None:
-        return
-    index, count = _parse_test_shard(value)
-    path = pathlib.Path(__file__).with_name("test_durations.json")
-    durations = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    assignments = _assign_test_shards([item.nodeid for item in items], durations, count)
-    selected: list[pytest.Item] = []
-    deselected: list[pytest.Item] = []
-    for item in items:
-        shard = assignments[item.nodeid]
-        (selected if shard == index else deselected).append(item)
-    if deselected:
-        config.hook.pytest_deselected(items=deselected)
-        items[:] = selected
 
 
 @pytest.hookimpl(wrapper=True)
@@ -691,15 +653,14 @@ def _single_execution_slot_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
 def _reset_warning_context(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
-    monkeypatch.setattr(notice, "_warning_context", {"session_id": "", "blocks": []})
+    monkeypatch.setattr(notice, "_warning_context", {"session_id": ""})
 
 
 @pytest.fixture(autouse=True)
 def _reset_api_credit_observations(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
-    for name in ("_observations", "_guard_observations", "_shared_observations"):
-        monkeypatch.setattr(api_credits, name, {})
+    monkeypatch.setattr(api_credits, "_observations", {})
 
 
 @pytest.fixture(autouse=True)

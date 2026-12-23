@@ -336,7 +336,7 @@ def test_git_pull_closes_real_pipes_after_detached_descendant_timeout(
             )
         )
         cleanup.callback(reclaim_holder)
-        process.wait(timeout=10)
+        process.wait()
         holder_pid = int(pid_path.read_text(encoding="utf-8"))
         monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: process)
         monkeypatch.setattr(update_dotfiles_runtime, "GIT_OUTPUT_RECOVERY_TIMEOUT_SEC", 0.05)
@@ -400,7 +400,7 @@ def test_git_reclaim_after_root_exit_keeps_retry_ownership(retain: bool) -> None
             known = tree.collect_descendants(process.pid, pins=pins)
             process.stdin.write("exit\n")
             process.stdin.flush()
-            assert process.wait(timeout=10) == 0
+            assert process.wait() == 0
             if retain:
                 update_dotfiles_process.kill_process_tree(process, known=known, pins=pins)
                 assert not tree.wait_until_released(known, timeout=1)

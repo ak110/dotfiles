@@ -481,9 +481,6 @@ async def publish_quota_binding(client: Any, binding: codex_quota.Binding, *, pr
 
 
 async def accept_quota_notification(client: Any, binding: codex_quota.Binding, observation: codex_quota.Notification) -> None:
-    admit = getattr(client, "admit_quota_notification", None)
-    if admit is not None and not await admit(observation.position.generation):
-        return
     if client.quota_binding is not binding or observation.position.generation != client.quota_generation:
         return
     await record_quota_notification(binding, observation)

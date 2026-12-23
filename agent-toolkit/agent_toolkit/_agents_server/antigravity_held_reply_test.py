@@ -8,13 +8,10 @@ import pytest
 
 from agent_toolkit._agents_server import (
     antigravity,
-    service_context,
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.antigravity_test import _install_fake_agy
-from agent_toolkit._common import process_identity
-from agent_toolkit._common.runtime_environment import CallerContext
 
 
 def _record_acp_requests(fake: pathlib.Path, log: pathlib.Path, gate: pathlib.Path) -> None:
@@ -60,19 +57,18 @@ async def test_reply_to_an_interrupted_turn_preserves_the_previous_turn(tmp_path
     _install_fake_agy(tmp_path, monkeypatch)
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("中断する作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.model_output_observed:
-                await asyncio.sleep(0.01)
-            await backend.interrupt(session)
-            while not session.terminal:
-                await asyncio.sleep(0.01)
-            assert session.status == "interrupted" and session.agent_message == "途中の出力"
-            result = await backend.send_message(session, "次の作業")
-            assert result["delivery"] == "reply_started"
-            previous = result["previous_result"]
-            assert previous["status"] == "interrupted" and previous["agent_message"] == "途中の出力"
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        await backend.interrupt(session)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
+        assert session.status == "interrupted" and session.agent_message == "途中の出力"
+        result = await backend.send_message(session, "次の作業")
+        assert result["delivery"] == "reply_started"
+        previous = result["previous_result"]
+        assert previous["status"] == "interrupted" and previous["agent_message"] == "途中の出力"
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         assert session.turn_seq == 2 and session.session_id == "conv-1"
         assert session.agent_message.endswith("次の作業")
         assert session.context_tokens == 100 and session.context_window == 8192
@@ -91,16 +87,15 @@ async def test_reply_to_a_running_turn_is_held_until_the_turn_ends(tmp_path, mon
 
         backend.before_held_reply = retain
         session = await backend.start("長い作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.model_output_observed:
-                await asyncio.sleep(0.01)
-            first = await backend.send_message(session, "追送1")
-            second = await backend.send_message(session, "追送2")
-            assert (first["delivery"], second["delivery"]) == ("queued", "queued")
-            assert not session.terminal and session.turn_seq == 1
-            gate.touch()
-            while not (session.terminal and session.turn_seq == 2):
-                await asyncio.sleep(0.01)
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        first = await backend.send_message(session, "追送1")
+        second = await backend.send_message(session, "追送2")
+        assert (first["delivery"], second["delivery"]) == ("queued", "queued")
+        assert not session.terminal and session.turn_seq == 1
+        gate.touch()
+        while not (session.terminal and session.turn_seq == 2):
+            await asyncio.sleep(0.01)
     methods = [method for method, _text in _requests(log)]
     prompts = [text for method, text in _requests(log) if method == "session/prompt"]
     assert "session/cancel" not in methods
@@ -120,14 +115,13 @@ async def test_held_reply_that_cannot_start_is_reported_on_the_session(tmp_path,
             raise RuntimeError("起動できない")
 
         session = await backend.start("長い作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.model_output_observed:
-                await asyncio.sleep(0.01)
-            assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
-            monkeypatch.setattr(backend, "_reply", refuse)
-            gate.touch()
-            while not (isinstance(session.error, dict) and "heldRepliesNotDelivered" in session.error):
-                await asyncio.sleep(0.01)
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
+        monkeypatch.setattr(backend, "_reply", refuse)
+        gate.touch()
+        while not (isinstance(session.error, dict) and "heldRepliesNotDelivered" in session.error):
+            await asyncio.sleep(0.01)
     assert session.error["heldRepliesNotDelivered"] == 1
     assert "再送" in session.error["nextAction"]
     assert session.turn_seq == 1 and session.status == "completed"
@@ -146,16 +140,15 @@ async def test_kill_ends_the_running_turn_and_the_held_reply_starts_next(tmp_pat
 
         backend.before_held_reply = retain
         session = await backend.start("中断する作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.model_output_observed:
-                await asyncio.sleep(0.01)
-            assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
-            await asyncio.sleep(0.2)
-            assert not session.terminal
-            assert "session/cancel" not in [method for method, _text in _requests(log)]
-            await backend.interrupt(session)
-            while not (session.terminal and session.turn_seq == 2):
-                await asyncio.sleep(0.01)
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
+        await asyncio.sleep(0.2)
+        assert not session.terminal
+        assert "session/cancel" not in [method for method, _text in _requests(log)]
+        await backend.interrupt(session)
+        while not (session.terminal and session.turn_seq == 2):
+            await asyncio.sleep(0.01)
     methods = [method for method, _text in _requests(log)]
     prompts = [text for method, text in _requests(log) if method == "session/prompt"]
     assert methods.count("session/cancel") == 1
@@ -188,75 +181,19 @@ async def test_kill_distinguishes_acp_cancel_delivery_from_terminal_result(tmp_p
     async with server_manager.AgentsServerManager() as manager:
         backend = manager._backend("agy")
         session = await backend.start("中断する作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.model_output_observed:
-                await asyncio.sleep(0.01)
-            with pytest.raises(TimeoutError, match="delivered but the turn did not terminate"):
-                await manager.kill(session.session_id, timeout=0.3)
-            while not signal.exists():
-                await asyncio.sleep(0.01)
-            assert not session.terminal
-            assert (await manager.send_message(session.session_id, "次の作業"))["delivery"] == "queued"
-            assert session.turn_seq == 1
-            finish.touch()
-            while not (session.terminal and session.turn_seq == 2):
-                await asyncio.sleep(0.01)
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        with pytest.raises(TimeoutError, match="delivered but the turn did not terminate"):
+            await manager.kill(session.session_id, timeout=0.3)
+        while not signal.exists():
+            await asyncio.sleep(0.01)
+        assert not session.terminal
+        assert (await manager.send_message(session.session_id, "次の作業"))["delivery"] == "queued"
+        assert session.turn_seq == 1
+        finish.touch()
+        while not (session.terminal and session.turn_seq == 2):
+            await asyncio.sleep(0.01)
         assert "次の作業" in session.agent_message
-
-
-@pytest.mark.asyncio
-async def test_disconnected_conversation_is_not_retired_while_held_replies_wait(tmp_path, monkeypatch):
-    fake = _install_fake_agy(tmp_path, monkeypatch)
-    log, gate = tmp_path / "requests.jsonl", tmp_path / "finish"
-    _record_acp_requests(fake, log, gate)
-    managers = service_context.ServiceManagers(state_root=tmp_path)
-    key = "cli-parent-1"
-    try:
-        conversation = service_context.Conversation(server_manager.AgentsServerManager(), CallerContext({}, tmp_path))
-        managers.conversations[key] = conversation
-        # 親CLIが既に終了し、MCP接続も空になった状態を再現する。  # pyfltr: allow-comment
-        conversation.hosts[999999] = process_identity.ProcessIdentity(pid=999999, create_time=1.0)
-        backend = conversation.manager._backend("agy")
-        assert isinstance(backend, antigravity.AntigravityManager)
-        before_delivery = asyncio.Event()
-        allow_delivery = asyncio.Event()
-
-        async def hold_before_delivery(current: shared_state.SessionState) -> None:
-            assert current.terminal and current.turn_seq == 1
-            assert conversation.manager.has_held_replies(current.session_id)
-            before_delivery.set()
-            await allow_delivery.wait()
-
-        backend.before_held_reply = hold_before_delivery
-        session = await backend.start("長い作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.model_output_observed:
-                await asyncio.sleep(0.01)
-            first = await conversation.manager.send_message(session.session_id, "追送A", delivery_id="held-a")
-            second = await conversation.manager.send_message(session.session_id, "追送B", delivery_id="held-b")
-            assert (first["delivery"], second["delivery"]) == ("queued", "queued")
-            assert conversation.manager.has_held_replies(session.session_id)
-            assert managers.holds_work(conversation)
-            gate.touch()
-            await before_delivery.wait()
-            # 先行turn完了後・預かり配送開始前に会話回収が実行されても、預かりが残る間は回収されない。  # pyfltr: allow-comment
-            await managers.close_conversation(key, disconnected_only=True)
-            assert key in managers.conversations
-            allow_delivery.set()
-            while not (session.terminal and session.turn_seq == 2):
-                await asyncio.sleep(0.01)
-        assert not conversation.manager.has_held_replies(session.session_id)
-        prompts = [text for method, text in _requests(log) if method == "session/prompt"]
-        assert len(prompts) == 2
-        assert prompts[1] is not None and "追送A" in prompts[1] and "追送B" in prompts[1]
-        assert session.status == "completed"
-        await managers.close_conversation(key)
-        for delivery_id in ("held-a", "held-b"):
-            receipt = conversation.manager._deliveries().receipt(session.session_id, delivery_id)
-            assert receipt is not None and receipt["mark"] == "accepted"
-        assert session.error is None
-    finally:
-        await managers.close_conversation(key)
 
 
 @pytest.mark.asyncio
@@ -267,13 +204,12 @@ async def test_held_replies_record_not_delivered_on_cancel(tmp_path, monkeypatch
     manager = server_manager.AgentsServerManager()
     backend = manager._backend("agy")
     session = await backend.start("長い作業", str(tmp_path))
-    async with asyncio.timeout(10):
-        while not session.model_output_observed:
-            await asyncio.sleep(0.01)
-        result = await manager.send_message(session.session_id, "取消される追送", delivery_id="cancel-1")
-        assert result["delivery"] == "queued"
-        assert manager._deliveries().known(session.session_id, "cancel-1") == "accepted"
-        await manager.close()
+    while not session.model_output_observed:
+        await asyncio.sleep(0.01)
+    result = await manager.send_message(session.session_id, "取消される追送", delivery_id="cancel-1")
+    assert result["delivery"] == "queued"
+    assert manager._deliveries().known(session.session_id, "cancel-1") == "accepted"
+    await manager.close()
     receipt = manager._deliveries().receipt(session.session_id, "cancel-1")
     assert receipt is not None
     assert receipt["mark"] == "not_delivered"
@@ -291,15 +227,14 @@ async def test_held_replies_record_not_delivered_on_session_release(tmp_path, mo
     async with server_manager.AgentsServerManager() as manager:
         backend = manager._backend("agy")
         session = await backend.start("長い作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.model_output_observed:
-                await asyncio.sleep(0.01)
-            result = await manager.send_message(session.session_id, "解放される追送", delivery_id="release-1")
-            assert result["delivery"] == "queued"
-            manager.sessions.pop(session.session_id, None)
-            gate.touch()
-            while manager.has_held_replies(session.session_id):
-                await asyncio.sleep(0.01)
+        while not session.model_output_observed:
+            await asyncio.sleep(0.01)
+        result = await manager.send_message(session.session_id, "解放される追送", delivery_id="release-1")
+        assert result["delivery"] == "queued"
+        manager.sessions.pop(session.session_id, None)
+        gate.touch()
+        while manager.has_held_replies(session.session_id):
+            await asyncio.sleep(0.01)
         receipt = manager._deliveries().receipt(session.session_id, "release-1")
         assert receipt is not None
         assert receipt["mark"] == "not_delivered"

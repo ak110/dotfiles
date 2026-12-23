@@ -3,8 +3,6 @@ import json
 import logging
 from pathlib import Path
 
-lazy import pytilpack.jsonc
-
 from pytools._internal import common, log_format, post_apply_outcome
 
 logger = logging.getLogger(__name__)
@@ -25,9 +23,7 @@ def run(*, home: Path | None = None, dotfiles_root: Path | None = None) -> post_
         )
     settings_path = (home if home is not None else Path.home()) / ".gemini" / "settings.json"
     managed = json.loads((root / "share/gemini_settings_json_managed.json").read_text(encoding="utf-8"))
-    data = pytilpack.jsonc.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
-    if not isinstance(data, dict):
-        raise ValueError("Gemini settings.jsonのルートにはJSONオブジェクトが必要です。")
+    _, data = common.read_settings(settings_path)
     original = copy.deepcopy(data)
 
     for section, values in managed.items():

@@ -15,7 +15,7 @@ import time
 from collections.abc import Generator, Iterator, Mapping
 from typing import Any, NotRequired, TypedDict, cast
 
-from agent_toolkit._agents_server import load_breakdown, result_types
+from agent_toolkit._agents_server import result_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.result_projection import (
     append_result_next_action,
@@ -35,7 +35,6 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._common.session_layout import AUTO_RESUME_COLLECTOR
 
 type ResultEnd = tuple[int, str]
 
@@ -155,7 +154,6 @@ def mark_published(path: pathlib.Path, end: ResultEnd) -> None:
         marker.touch()
 
 
-@load_breakdown.measure("legacy_slots")
 def expose_legacy_slots(directory: pathlib.Path, owner: str, *, sessions: set[str] | None = None) -> bool:
     """旧名の結果を正規の名前へ補う。回収中で見送った会話があればTrueを返す。  pyfltr: allow-comment"""
     deferred = False
@@ -221,15 +219,6 @@ class LegacyScan:
         self._stamp, self._sessions, self._next = stamp, requested, now + interval
 
 
-def legacy_publication(path: pathlib.Path, *, missing: ResultEnd | None = None) -> ResultEnd | None:
-    try:
-        payload = _read(path, allow_missing_status=True)
-    except _UnreadableResult as error:
-        _warn_unreadable(str(error))
-        return None
-    return result_end(payload) if payload is not None else missing
-
-
 _RESULT_END_CACHE_LIMIT = 256
 _RESULT_END_CACHE_LOCK = threading.Lock()
 _RESULT_END_CACHE: dict[pathlib.Path, tuple[tuple[int, int, int], ResultEnd | None, str | None]] = {}
@@ -269,7 +258,6 @@ def _cached_result_end(candidate: pathlib.Path) -> tuple[bool, ResultEnd | None,
     return found, entry[1], entry[2]
 
 
-@load_breakdown.measure("result_state")
 def result_state(path: pathlib.Path, end: ResultEnd, *, inspect_only: bool = False) -> result_types.ResultState:
     marker = _published(path, end)
     if inspect_only:
@@ -494,9 +482,6 @@ async def take_for_response(
                 _warn_unreadable(message)
             if (end := result_end(entry[1])) is not None:
                 mark_published(path, end)
-                if collector == AUTO_RESUME_COLLECTOR:
-                    # 再開の前に止まれば委譲元へ届かないため、委譲元の回収と区別する。  pyfltr: allow-comment
-                    _published(path, end).write_text(AUTO_RESUME_COLLECTOR, encoding="utf-8")
             return entry[0], project_retained_result(entry[1], state_root)
 
         try:

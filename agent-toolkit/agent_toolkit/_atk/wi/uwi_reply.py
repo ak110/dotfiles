@@ -28,6 +28,7 @@ def reply_uwi(
     body: str,
     question: _uwi_thread.QuestionInput | None = None,
     question_review: object = None,
+    read_post: str | None = None,
     attachment_directory: pathlib.Path | None = None,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     now: datetime.datetime | None = None,
@@ -35,6 +36,7 @@ def reply_uwi(
     """UWIのスレッドへエージェントの投稿を足し、投稿の種類（`question`か`reply`）を返す。
 
     `question`を渡すと聞き直しになり、UWIは回答待ちに戻る。旧形式のUWIへの返事は`## 経過`へ足す。
+    ユーザーの投稿があるスレッドでは、読んだ最後の投稿のIDを`read_post`で受け取り、違えば投稿しない。
     `attachment_directory`を渡すと、投稿が`attachment:`で参照するファイルをそこから読み、投稿と同じcommitで保存する。
     pyfltr: allow-comment
     """
@@ -48,6 +50,21 @@ def reply_uwi(
                 f"UWIのfrontmatterを読めません: {path.name}", next_action=f"`atk wi show {path.name}`で確かめる"
             )
         metadata, stored_body = parsed
+        if read_post is not None and _uwi_thread.last_user_post(text) is None:
+            raise WebInputError(
+                f"読んだユーザーの投稿が取り消されている: {path.name}",
+                next_action=f"`atk wi show {path.name}`で今の内容を読み、まだ要る投稿だけを`--post`なしでやり直す",
+            )
+        if unread := _uwi_thread.unread_user_posts(text, read_post):
+            raise WebInputError(
+                Check.MISTAKE.explain(
+                    "最後のユーザーの投稿を読んだと確かめられない。\n" + _uwi_thread.unread_message(path.name, unread)
+                ),
+                next_action=(
+                    "上の投稿を読み、原稿が答えになっているかを確かめる。合っていれば、付けていた`--body-file`か`--question-file`も"
+                    f"添えて再実行する: atk wi reply {path.name} --post {unread[-1].id}"
+                ),
+            )
         if not _uwi_thread.is_thread(stored_body):
             if question is not None:
                 raise WebInputError(
@@ -123,6 +140,7 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             body=body,
             question=question,
             question_review=review,
+            read_post=args.post,
             attachment_directory=pathlib.Path(args.question_file or args.body_file).expanduser().absolute().parent,
         )
     except FileNotFoundError:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 
@@ -10,6 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex, manager
 from agent_toolkit._atk import usage_refresh
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
@@ -91,24 +91,35 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
 
             monkeypatch.setattr(client, "request", request)
             monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
-            root.activate()
+            manager_conversation.activate(root)
             if stage == "thread/start":
                 with pytest.raises(codex.AppServerError) as raised:
-                    await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
+                    await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
                 public = str(raised.value)
             elif not rpc:
-                started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
-                shown = await root.show_session("thread-codex")
+                started = await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
+                shown = await manager_conversation.show(root, "thread-codex")
                 assert shown["status"] == "running"
-                assert shown["turn_start"] == "ambiguous" and not shown["turn_id_known"]
-                public = json.dumps([started, await root.list_sessions(), shown])
+                session = root.sessions["thread-codex"]
+                assert session.codex_turn_start_fields() == {
+                    "turn_start": "ambiguous",
+                    "turn_id_known": False,
+                }
+                public = json.dumps([started, await manager_conversation.listed(root), shown])
                 assert "authentication denied" not in public
             else:
-                started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
-                root._wait_timeouts["main"] = 3
-                result = await asyncio.wait_for(root.wait(), 5)
+                started = await root.start("codex:gpt-6-sol/high", "作業", str(tmp_path))
+                manager_conversation.WAIT_SECONDS[root] = 3
+                result = await manager_conversation.wait(root)
                 assert result["status"] == "failed"
-                public = json.dumps([started, result, await root.list_sessions(), await root.show_session("thread-codex")])
+                public = json.dumps(
+                    [
+                        started,
+                        result,
+                        await manager_conversation.listed(root),
+                        await manager_conversation.show(root, "thread-codex"),
+                    ]
+                )
                 assert "authentication denied" not in public
                 assert "paid-a" not in public and "paid-b" not in public
             assert reached, f"{stage}の拒否に到達しなかった"

@@ -1,4 +1,4 @@
-"""実readerとメモリー内のApp Serverで、Codexのturnを管理サービスの受信処理ごと駆動する組み立て。
+"""実readerとメモリー内のApp Serverで、Codexのturnを駆動する組み立て。
 
 RPC標本はhttps://learn.chatgpt.com/docs/app-server（2026-11-05取得）による。 pyfltr: allow-comment
 """
@@ -9,15 +9,14 @@ import asyncio
 import contextlib
 import json
 from asyncio.subprocess import Process
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
-from types import FunctionType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_clients, manager, service_io
-from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._agents_server import codex, codex_clients, manager
 from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing.agents_server_support import install_backend
 
@@ -140,36 +139,6 @@ async def environment(
         yield owner, backend, clients
 
 
-async def no_save() -> None:
-    pass
-
-
-@contextlib.asynccontextmanager
-async def service_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, save: Callable[[], Awaitable[None]]
-) -> AsyncGenerator[tuple[manager.AgentsServerManager, codex.AppServerManager, list[MemoryAppServer]]]:
-    runtime = service_io.Runtime("G1", {"generation": "G1", "process": "local"}, ResourceBroker("G1"), save)
-    with service_io.bind(runtime):
-        async with environment(tmp_path, monkeypatch) as bound:
-            yield bound
-
-
 async def until(backend: codex.AppServerManager, predicate: Callable[[], bool]) -> None:
-    try:
-        async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(predicate), timeout=5)
-    except TimeoutError as error:
-        observed = []
-        for session in backend.sessions.values():
-            client = backend._owned_client(session)
-            observed.append(
-                {
-                    "status": session.status,
-                    "awaiting_auto_resume": session.awaiting_auto_resume,
-                    "turn_completed": session.turn_completed,
-                    "result_available": session.result_available,
-                    "requests": [name for name, _ in client.requests] if isinstance(client, MemoryAppServer) else [],
-                }
-            )
-        expected = predicate.__code__.co_names if isinstance(predicate, FunctionType) else type(predicate).__name__
-        raise AssertionError(f"待機条件 {expected} に未到達。観測: {observed}") from error
+    async with backend._condition:
+        await backend._condition.wait_for(predicate)
