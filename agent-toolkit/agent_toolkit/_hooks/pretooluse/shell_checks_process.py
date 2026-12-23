@@ -230,7 +230,11 @@ def _has_process_kill_command(command: str) -> bool:
     segments = split_bash_segments(command)
     matching_segments = [segment for segment in segments if "pkill" in segment or "killall" in segment]
     return bool(matching_segments) and (
-        any(_has_unsafe_process_kill_match(segment) for segment in matching_segments)
+        any(
+            pathlib.PurePosixPath(invocation.segment.tokens[0]).name in {"pkill", "killall"}
+            for invocation in extract_bash_invocations(command)
+        )
+        or any(_has_unsafe_process_kill_match(segment) for segment in matching_segments)
         or any(_expands_command_name(segment) for segment in segments)
     )
 

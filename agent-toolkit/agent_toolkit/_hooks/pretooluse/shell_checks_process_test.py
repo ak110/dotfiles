@@ -259,6 +259,8 @@ class TestBashProcessKillByPattern:
             "ssh host pkill -f x",
             "FOO=1 pkill -f x",
             "{ pkill -f x; }",
+            "case $a in b) pkill -f x;; esac",
+            "if { true; } then pkill -f x; fi",
             'git commit -m "$(pkill -f x)"',
             "git -c core.pager='pkill -f x' log",
             "git -c alias.x='!pkill -f x' x",
