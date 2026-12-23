@@ -537,16 +537,8 @@ def review(
             ),
             "active_wis": usage_materials.active_wi_rows(),
             "submission_schema": Submission.model_json_schema(),
-            "next_action": "delegateの「利用枠の配分」で、active_wis（進行中のWI）・予定とdemand（需要）を照合し、"
-            "精度・手戻り・費用・失効・締切から工程別に選び、資源上限内の並行数をconcurrencyに記す。"
-            "demand.shared_decisionsにある製品は代表のlimitを使い、工程別候補はこの環境で選ぶ。"
-            "model_observationsで接続別の不受理を除き、catalogs（通常は製品名、APIは製品名:接続）で版とeffortを確かめる。"
-            "一覧はclaimが取り直すため、nullの接続は候補にしない。"
-            "別仕事の先行や回復待ちとの得失をreasonに記し、snapshot.pacingを見て両製品のlimitsを決め、Claudeの待機はalwaysとする。"
-            "agyのGemini系はconnection_refsの範囲で、枠切れや並列化の価値、付与から1年で失効する特典の使い残しを比べる。"
-            "Codexのリセット権の在庫があり自動使用を許可したアカウントは、allocation-reviewの手順4の前提とcodex_global_resetsから"
-            "上限で使うか温存するかを決め、温存ならreset_holdに記す。"
-            "creditsは同時1担当、paygはgemini_payg_modelsに限る。次の回復・期限か30分以内を指定し、"
+            "next_action": "役割文書`allocation-review`の手順2・3で決め、Claudeの待機はalwaysとする。"
+            "nullのcatalogsとmodel_observationsが不受理とした接続は候補にしない。次の見直しは30分以内に指定し、"
             "claimとdecisionをJSONにしてatk config allocation commit --decision-file <ファイル>で保存する",
         }
     if action != "commit" or source is None:

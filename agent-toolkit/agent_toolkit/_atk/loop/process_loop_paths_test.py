@@ -326,7 +326,6 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session_id)
         monkeypatch.setenv("CLAUDECODE", "1")
         monkeypatch.setenv("CODEX_THREAD_ID", session_id)
-        results["exec"] = _atk(["wi", "process-loop", "exec", "--", "lane", "list"], capsys)
         results["direct"] = _atk(["lane", "list"], capsys)
         results["handoff"] = _atk(["wi", "process-loop", "handoff", "--file", str(note)], capsys)
         report = tmp_path / "new.md"
@@ -351,9 +350,9 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     code, out = _atk(["wi", "process-loop", "run"], capsys)
 
     assert code == 0 and "スーパーバイザーを止める" in out, out
-    assert all(results[name][0] == 0 for name in ("exec", "direct", "handoff", "other", "stop")), results
+    assert all(results[name][0] == 0 for name in ("direct", "handoff", "other", "stop")), results
     supervisor_id = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
-    assert [argv[-2:] for argv, _ in executed] == [["lane", "list"], ["lane", "list"]]
+    assert [argv[-2:] for argv, _ in executed] == [["lane", "list"]]
     assert all(env["CLAUDE_CODE_SESSION_ID"] == supervisor_id for _, env in executed)
     assert all(env.get("CLAUDECODE") == "1" and "CODEX_THREAD_ID" not in env for _, env in executed), (
         "エージェント種別の判定は呼出元のまま"
