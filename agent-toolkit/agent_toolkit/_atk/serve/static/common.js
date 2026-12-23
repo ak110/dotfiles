@@ -39,24 +39,40 @@ document.addEventListener("focusin", ({target}) => {
   if (target.matches("input, select, textarea") && !(originals.has(target) && isDraft(target))) {
     originals.set(target, controlValue(target));
   }
+  syncUnloadWarning();
 }, true);
 document.addEventListener("input", ({target}) => {
   if (!originals.has(target)) originals.set(target, undefined);
+  syncUnloadWarning();
 }, true);
 document.addEventListener("close", ({target}) => {
   for (const control of originals.keys()) if (target.contains(control)) originals.delete(control);
+  syncUnloadWarning();
 }, true);
 // 本文の値に表れない変更（添付など）も、保存するまで読み直しで失わせない。 pyfltr: allow-comment
 export function markEdited(control) {
   originals.set(control, null);
+  syncUnloadWarning();
 }
 // 今の値を、書きかける前の値にする。 pyfltr: allow-comment
 export function markUnedited(control) {
   control.dataset.initialValue = control.value;
   originals.delete(control);
+  syncUnloadWarning();
+}
+function hasDraft() {
+  return [...originals.keys()].some(isDraft);
 }
 function reloadForNewAssets() {
-  if (assetsChanged && ![...originals.keys()].some(isDraft)) location.reload();
+  if (assetsChanged && !hasDraft()) location.reload();
+}
+// 書きかけを失う再読込やタブの終了を、ブラウザーに確かめさせる。常に登録するとbfcacheが使われないため、書きかけがある間だけ登録する。 pyfltr: allow-comment
+function warnOnUnload(event) {
+  if (hasDraft()) event.preventDefault();
+}
+function syncUnloadWarning() {
+  if (hasDraft()) globalThis.addEventListener?.("beforeunload", warnOnUnload);
+  else globalThis.removeEventListener?.("beforeunload", warnOnUnload);
 }
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
@@ -233,9 +249,7 @@ function renderUpdateStatus() {
   const retryFocused = document.activeElement === button;
   if (dialog && updateStatus.parentElement !== dialog) dialog.prepend(updateStatus);
   if (!dialog && anchor && anchor.nextElementSibling !== updateStatus) anchor.after(updateStatus);
-  if (retrying) button.setAttribute("aria-disabled", "true");
-  else button.removeAttribute("aria-disabled");
-  button.textContent = retrying ? "再取得中" : "再取得";
+  setBusy(button, retrying);
   if (!failures.length && !retrying && retryFocused) {
     const origin = retryFocus;
     const editor = origin?.slot && [...document.querySelectorAll("[data-editor]")]
@@ -250,7 +264,6 @@ function renderUpdateStatus() {
   if (retrying) delete updateStatus.dataset.tone;
   else updateStatus.dataset.tone = "warning";
   const status = updateStatus.querySelector("[role=status]");
-  status.classList.toggle("visually-hidden", retrying);
   const message = retrying ? "再取得しています。" :
     failures.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" :
     failures.map(error => error.message).join(" ");
@@ -832,7 +845,7 @@ export function orderedHosts(remote, local = "") {
 }
 
 // 処理中の操作。disabledにするとフォーカスが外れるため、aria-disabledで受け付けを止める。 pyfltr: allow-comment
-// 操作群の部品（ui-actions・ui-split）の中では、ボタンの外寸を保ったまま処理中の印を出す。 pyfltr: allow-comment
+// 処理中の印（回転）はapp.cssの`button[aria-busy="true"]`が、ボタンの外寸を保ったまま出す。 pyfltr: allow-comment
 export function setBusy(button, busy) {
   if (busy) {
     button.setAttribute("aria-busy", "true");
@@ -897,7 +910,7 @@ export function bindSearchScopeTooltip(search) {
   search.addEventListener("focus", allowTooltip);
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !tooltip.getClientRects().length) return;
+    // 検索を消す動きも同じ1回で行わせるため、既定の動作は止めない。 pyfltr: allow-comment
     field.setAttribute("data-dismissed", "");
-    if (event.target === search) event.preventDefault();
   });
 }

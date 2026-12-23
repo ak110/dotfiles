@@ -127,7 +127,7 @@ class _World:
         with _writes_uncounted(), pytest.MonkeyPatch.context() as patch, contextlib.suppress(_Killed):
             patch.setattr(wait_output, "print_rows", show)
             targets = runner_wait.targets("root", "root.json", None)
-            runner_wait.collect(targets, lambda _agent, result, _notices: result)
+            runner_wait.collect(targets, lambda _agent, result, _notices: result, lambda _items: None)
             return targets
         return []
 
@@ -379,7 +379,7 @@ def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -
 
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
-    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation: (_record_path(),))
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation, **_options: (_record_path(),))
     _apply_mutant(monkeypatch)
 
 

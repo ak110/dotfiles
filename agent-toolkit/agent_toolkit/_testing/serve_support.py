@@ -97,6 +97,7 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
         + "\n".join(
             _module_body(assets.SCRIPTS[name])
             for name in (
+                "copy_button.js",
                 "wi_state.js",
                 "wi_feedback.js",
                 "wi_list_render.js",
@@ -218,8 +219,9 @@ class Element {{
   }}
   contains(node) {{ return this === node || this.children.some(child => child.contains?.(node)); }}
   closest(selector) {{
-    if (selector !== 'a') return null;
-    return this.tagName === 'A' ? this : this.parentElement?.closest(selector) ?? null;
+    if (selector !== 'a' && !selector.startsWith('.')) return null;
+    const matched = selector === 'a' ? this.tagName === 'A' : this.classList.contains(selector.slice(1));
+    return matched ? this : this.parentElement?.closest(selector) ?? null;
   }}
   setAttribute(name, value) {{ this.attributes[name] = String(value); }}
   getAttribute(name) {{ return this.attributes[name] ?? null; }}
@@ -260,6 +262,7 @@ class Element {{
     const matches = child => selector.split(',').some(part => {{
       const value = part.trim();
       if (value === '[role=status]') return child.getAttribute('role') === 'status';
+      if (value === '[role="tooltip"]') return child.getAttribute('role') === 'tooltip';
       if (value === 'dialog[open]') return child.tagName === 'DIALOG' && child.open;
       if (value.startsWith('.')) return child.classList.contains(value.slice(1));
       return child.tagName === value.toUpperCase();

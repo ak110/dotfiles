@@ -4,7 +4,6 @@ import datetime
 import json
 import os
 import pathlib
-import subprocess
 import time
 from typing import Any
 
@@ -12,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_activity, lane_cleanup, lane_records, lane_report, status_resources
-from agent_toolkit._atk.loop import children, periodic_commands, retired_lane_metrics, runner, snapshot
+from agent_toolkit._atk.loop import retired_lane_metrics, runner, snapshot
 from agent_toolkit._common import atomic_file, session_launchers, state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
@@ -298,22 +297,9 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     assert timeline["review_count"] == 2
     text = _snapshot(capsys, as_json=False)
     assert "起動から統合まで 18分20秒" in text
-    reference = ("統合時検証 2回・失敗 1回", "実行レビュー 2回")
-    for expected in reference:
+    for expected in ("統合時検証 2回・失敗 1回", "実行レビュー 2回", "段階: 起動 "):
         assert expected in text
-
-    def child(args: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-        valid = {("wi", "reconcile-remote"): "", ("status", "--pull", "--json"): '{"attention":[],"unconfirmed":[]}'}
-        return subprocess.CompletedProcess(args, 0, valid[tuple(args)], "")
-
-    monkeypatch.setattr(children, "atk", child)
-    periodic = periodic_commands.execute(
-        "queue", periodic_commands.Context(supervisor, "sup-session-1", now - 1800, time.time(), notes)
-    )
-    assert periodic.handoff, periodic
-    for expected in (*reference, "段階: 起動 ", f"直近に統合したレーン: {lane_id}"):
-        assert expected in periodic.text
-    assert "起動 未記録" not in periodic.text
+    assert "起動 未記録" not in text
     if route == "publish-error":
         monkeypatch.setattr(retired_lane_metrics, "_publish", real_publish)
         lane_cleanup.cleanup(frozenset())

@@ -404,6 +404,9 @@ def test_integrate_defaults_target_worktree_and_branch_from_record(
     assert (target / "feature.txt").read_text(encoding="utf-8") == "成果"
 
 
+@pytest.mark.windows
+# Windowsの実機では子の起動とGitの操作だけで12秒ほどかかる（上限を外した実測で両形式とも合格）。  # pyfltr: allow-comment
+@pytest.mark.timeout(60)
 @pytest.mark.parametrize("ref_format", ["files", "reftable"])
 @pytest.mark.cpu_limit(4.0, reason="実Gitのref形式ごとに、作成からロックでの拒否、最終化までを通す。")
 def test_integrate_finalizes_in_each_ref_format(

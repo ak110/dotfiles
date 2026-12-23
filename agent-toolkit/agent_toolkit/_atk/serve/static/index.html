@@ -42,10 +42,11 @@
           <label><input id="wi-mode-search" type="radio" name="wi-display-mode" value="search" aria-controls="wi-filter-options">条件検索</label>
           <label><input id="wi-mode-waiting" type="radio" name="wi-display-mode" value="waiting">判断待ち</label>
         </fieldset>
-        <search class="wi-query-search ui-search">
+        <search class="wi-query-search browse-search-field ui-search">
           <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
           <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
-          <input id="search-input" type="search" placeholder="検索" title="本文・ファイル名・リポジトリ・sourceを検索">
+          <input id="search-input" type="search" placeholder="検索" aria-describedby="search-input-scope">
+          <span id="search-input-scope" role="tooltip">本文・ファイル名・リポジトリ・source</span>
         </search>
         <div id="wi-page-toolbar" class="ui-actions wi-page-toolbar">
           <h2 id="entry-heading" class="visually-hidden">ワークアイテム一覧</h2>
@@ -187,7 +188,7 @@
     <article id="detail-shell" class="dialog-frame wi-dialog-frame">
       <header class="dialog-header ui-dialog-header" data-stack-narrow>
         <h2 id="detail-heading" class="page-heading ui-cluster"><span id="detail-filename" class="detail-filename"></span> <span id="detail-state" class="status-chip state-badge"></span></h2>
-        <div id="detail-scroll-actions" class="ui-actions" data-align="end"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button></div>
+        <div id="detail-scroll-actions" class="ui-actions" data-align="end"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"></button></div>
         <button id="detail-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div id="detail-dialog-body" class="dialog-body ui-dialog-body" tabindex="0">
@@ -413,7 +414,8 @@
       <aside id="plans-sidebar" class="pane-sidebar ui-sidebar" aria-label="処理対象WI一覧">
         <div class="toolbar pane-search ui-sidebar-bar">
           <label for="plans-filter" class="visually-hidden">処理対象WI一覧を検索</label>
-          <div class="browse-search-field">
+          <div class="browse-search-field ui-search">
+            <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
             <input id="plans-filter" type="search" name="plan-search" placeholder="検索" aria-describedby="plans-filter-scope">
             <span id="plans-filter-scope" role="tooltip">ファイル名・ホスト・本文</span>
           </div>
@@ -436,10 +438,11 @@
           </div>
           <div class="detail-toolbar ui-actions" data-narrow="tight" role="group" aria-label="記録の操作">
             <button id="plans-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="plans-sidebar">一覧へ</button>
-            <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
-            <button id="copy-path-btn" class="button-secondary browse-icon-action copy-path" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg></button>
-            <span id="plan-copy-status" class="secondary-text plan-copy-status" role="status"></span>
+            <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled></button>
+            <button id="copy-path-btn" class="button-secondary browse-icon-action copy-path" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled></button>
+            <span id="plan-copy-status" class="visually-hidden" role="status"></span>
           </div>
+          <p id="plan-copy-alert" class="ui-notice" data-tone="error" role="alert" hidden></p>
         </div>
         <div id="plans-loading-indicator" class="loading-state ui-pane-column" role="progressbar" aria-label="処理対象WI一覧を読み込み中" hidden></div>
         <article id="preview" class="markdown-body ui-document ui-pane-column" data-density="document"></article>
@@ -503,8 +506,8 @@
           <span class="visually-hidden">点検報告</span>
           <span id="report-time" class="process-loop-report-time"></span>
           <div id="report-navigation" class="ui-actions" data-together data-end hidden>
-            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告">&lt;</button>
-            <button type="button" id="report-next" class="button-secondary" aria-label="次の報告">&gt;</button>
+            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+            <button type="button" id="report-next" class="button-secondary" aria-label="次の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
             <button type="button" id="report-latest" class="button-secondary">最新</button>
           </div>
         </div>
@@ -600,7 +603,8 @@
       <aside id="sessions-sidebar" class="pane-sidebar ui-sidebar" aria-label="セッション一覧">
         <div class="toolbar pane-search ui-sidebar-bar">
           <label for="sessions-filter" class="visually-hidden">セッションを検索</label>
-          <div class="browse-search-field">
+          <div class="browse-search-field ui-search">
+            <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
             <input id="sessions-filter" type="search" name="session-list-search" placeholder="検索" aria-describedby="sessions-filter-scope">
             <span id="sessions-filter-scope" role="tooltip">発話・作業ディレクトリ・ホスト・識別子・パス・ラベル</span>
           </div>
@@ -672,10 +676,11 @@
         <h2 id="settings-heading" class="visually-hidden">設定</h2>
         <div class="settings-layout ui-grid" data-density="loose">
           <div class="settings-index ui-stack">
-            <search class="settings-search ui-field">
+            <search class="settings-search browse-search-field ui-search">
               <label for="settings-search" class="visually-hidden">設定を検索</label>
-              <input id="settings-search" name="setting" type="search" placeholder="検索">
-              <button id="settings-search-clear" class="button-text" type="button" hidden>検索をクリア</button>
+              <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+              <input id="settings-search" name="setting" type="search" placeholder="検索" aria-describedby="settings-search-scope">
+              <span id="settings-search-scope" role="tooltip">項目名・説明</span>
             </search>
             <nav id="settings-nav" class="settings-nav" aria-label="設定の分類" hidden>
               <label for="settings-group-picker" class="visually-hidden">分類</label>
@@ -686,7 +691,7 @@
           </div>
           <section class="settings-work" aria-labelledby="settings-items-heading">
             <h3 id="settings-items-heading" class="visually-hidden">設定項目</h3>
-            <p id="settings-no-matches" class="empty-state" role="status" hidden>一致する設定はありません。</p>
+            <div id="settings-no-matches" class="empty-state" hidden><p>一致する設定はありません。</p><button id="settings-search-clear" class="button-secondary" type="button">検索をクリア</button></div>
             <div id="settings-content" class="settings-content ui-stack ui-bleed-end ui-bleed-narrow"></div>
           </section>
         </div>
@@ -760,6 +765,20 @@
       </div>
     </main>
   </section>
+
+  <dialog id="confirm-dialog" class="ui-dialog" aria-labelledby="confirm-dialog-heading" aria-describedby="confirm-dialog-message">
+    <form class="dialog-frame wi-dialog-frame" method="dialog">
+      <header class="dialog-header ui-dialog-header">
+        <h2 id="confirm-dialog-heading" class="page-heading"></h2>
+        <button id="confirm-dialog-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+      </header>
+      <div class="dialog-body ui-dialog-body"><p id="confirm-dialog-message"></p></div>
+      <footer class="dialog-footer ui-dialog-footer">
+        <button id="confirm-dialog-cancel" class="button-secondary" type="button">キャンセル</button>
+        <button id="confirm-dialog-submit" type="submit" value="confirm"></button>
+      </footer>
+    </form>
+  </dialog>
 
   <script id="serve-bootstrap" type="application/json">__SERVE_BOOTSTRAP_JSON__</script>
   <script id="plans-bootstrap" type="application/json">__PLANS_BOOTSTRAP_JSON__</script>

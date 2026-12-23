@@ -128,7 +128,7 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
         assert_unmoved(before, await element_boxes(controls), context=f"WIの同期中（幅{width}）")
     finally:
         release.set()
-    await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
     await playwright.async_api.expect(refresh).to_be_focused()
     await page.unroute("**/api/sync", hold_sync)
     assert_unmoved(before, await element_boxes(controls), context=f"WIの同期の完了後（幅{width}）")
@@ -220,7 +220,7 @@ async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarne
         await playwright.async_api.expect(refresh).to_be_focused()
         assert await refresh.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
         assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得中（幅{width}）")
-    await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
     await playwright.async_api.expect(refresh).to_be_focused()
     assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得の完了後（幅{width}）")
 
@@ -260,8 +260,9 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
         await held.wait()
         await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "true")
         assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の処理中（幅{width}）")
-    await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(submit).not_to_have_attribute("aria-busy", "true")
     assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の完了後（幅{width}）")
+    page.once("dialog", lambda confirmation: confirmation.accept())
     await page.locator("#create-cancel-button").click()
 
     await page.locator('#entry-list .entry-select[data-key="awi.md"]').click()
@@ -276,7 +277,7 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
         await held.wait()
         await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
         assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の処理中（幅{width}）")
-    await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(detail.locator("#hold-button")).not_to_have_attribute("aria-busy", "true")
     assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の完了後（幅{width}）")
     await page.keyboard.press("Escape")
 

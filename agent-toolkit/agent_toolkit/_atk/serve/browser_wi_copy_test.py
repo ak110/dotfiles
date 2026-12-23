@@ -152,12 +152,13 @@ async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _Br
     await page.locator('.entry-select[data-key="unique-title-same.md"]').click()
     await expect(page.locator("#detail-filename")).to_have_text("unique-title-same.md")
     await page.locator("#detail-copy").click()
-    await expect(page.locator("#detail-status")).to_contain_text("コピーしました")
+    await expect(page.locator("#detail-announcement")).to_contain_text("コピーしました")
     assert await page.evaluate("navigator.clipboard.readText()") == "unique-title-same.md"
     await page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: null})")
     await page.locator("#detail-copy").click()
     await expect(page.locator("#detail-alert")).to_contain_text("クリップボード権限")
-    await expect(page.locator("#detail-status")).to_be_hidden()
+    await expect(page.locator("#detail-announcement")).to_have_text("")
+    await expect(page.locator("#detail-copy")).to_have_attribute("data-copied", "false")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -212,7 +213,7 @@ async def test_work_item_filename_link_supports_get_and_shift_click(screen_harne
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _ScreenHarness) -> None:
-    """コピーの失敗は画面を切り替えて戻った後も保存先・対象と理由を保持する。"""
+    """コピーの失敗は画面を切り替えて戻った後も対象と次の操作を保持する。  pyfltr: allow-comment"""
     harness = screen_harness
     page = harness.page
     await page.add_init_script(
@@ -221,16 +222,26 @@ async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _Sc
     await page.goto(harness.base_url + "/")
     button = page.locator("#entry-list .entry-copy").first
     await button.wait_for(state="visible")
-    target = await button.get_attribute("data-key")
+    target = await page.locator("#entry-list .entry-select").first.get_attribute("data-key")
     assert target is not None
     await button.click()
     notice = page.locator("#operation-notice")
-    await playwright.async_api.expect(notice).to_contain_text(f"WI / ブラウザー / {harness.root.parent}")
     await playwright.async_api.expect(notice).to_contain_text(target)
     await page.locator('#screen-wi nav a[href="/wi-processing-lists"]').click()
     await page.locator('#screen-plans nav a[href="/"]').click()
     await playwright.async_api.expect(notice).to_be_visible()
-    await playwright.async_api.expect(notice).to_contain_text("書込拒否")
+    await playwright.async_api.expect(notice).to_contain_text("クリップボード権限")
+    # pyfltr: allow-comment 押し直して成功したら失敗の通知を消し、コピーと関係のない通知は残す。
+    await page.evaluate("() => { navigator.clipboard.writeText = async () => {}; }")
+    await button.click()
+    await playwright.async_api.expect(button).to_have_attribute("data-copied", "true")
+    await playwright.async_api.expect(notice).to_be_hidden()
+    await page.route("**/api/sync", lambda route: route.fulfill(status=500, json={"error": "同期の失敗"}))
+    await page.locator("#refresh-button").click()
+    await playwright.async_api.expect(notice).to_contain_text("同期の失敗")
+    await button.click()
+    await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
+    await playwright.async_api.expect(notice).to_contain_text("同期の失敗")
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -567,6 +567,8 @@ IDは通知の同一性を表し、受領済みかどうかは待機結果の受
 
 ### 同じ会話でeffortを変える仕組み
 
+runnerの担当のeffortの変更は[design-agents-server.md](design-agents-server.md)「runnerで動く担当」にある。
+以下は、管理サービスの側の担当だけの仕組みである。
 `atk agents effort up|down`は期限付きの要求を既存のsession登録領域へ書き、所有MCPの監視loopが処理する。
 新しいdaemonや公開のモデル変更APIは足さない。
 保存前に登録簿の`effort_receiver`宣言、所有者、PID世代の一致を確かめるのは、ディスク上のコードの更新では旧Managerの稼働コードが変わらないためである。

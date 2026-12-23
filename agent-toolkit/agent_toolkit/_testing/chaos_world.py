@@ -1,6 +1,7 @@
 """管理サービスとprocess-loopを、普段の環境から切り離した保存先で実プロセスとして動かす土台。  pyfltr: allow-comment
 
-調べる版の`atk`とMCPの起動部分だけを使い、製品のコードを読み込まない。このため過去の版も同じ場面で調べられる。
+調べる版の`atk`とMCPの起動部分だけを使い、製品のコードを読み込まない。
+担当は、製品が返す担当のIDで指す。会話のIDは、偽のエンジンの記録から探す。
 環境は空から作る。普段の会話、ホーム、保存先、systemd、エージェントCLIは、場面の中から参照できない。
 """
 
@@ -286,27 +287,28 @@ class World:
         rows = [json.loads(line) for line in lines]
         return [row for row in rows if event is None or row["event"] == event]
 
-    def finish(self, thread: str) -> None:
+    def turns(self, worker: str) -> list[dict[str, Any]]:
+        return [row for row in self.engine("turn") if row["worker"] == worker]
+
+    def finish(self, worker: str) -> None:
         """担当の今のturnを、決めた時間を待たずに終える。  pyfltr: allow-comment"""
         turns = len(self.engine("turn-end"))
-        (self.faults / f"end-{thread}").touch()
+        (self.faults / f"end-{worker}").touch()
         until(lambda: len(self.engine("turn-end")) > turns, 30, "turnの終わり")
 
-    def _engine_environment(self, thread: str) -> dict[str, str]:
-        pid = next(row["pid"] for row in reversed(self.engine("turn")) if row["thread"] == thread)
-        return psutil.Process(pid).environ()
-
-    def inside(self, thread: str) -> dict[str, str]:
+    def inside(self, worker: str) -> dict[str, str]:
         """担当の中で動くコマンドの環境。担当のCLIが受け取った環境に、Codexがシェルへ足すものを足す。  pyfltr: allow-comment"""
-        return {**self._engine_environment(thread), "CODEX_CI": "1", "CODEX_THREAD_ID": thread}
+        latest = self.turns(worker)[-1]
+        return {**psutil.Process(latest["pid"]).environ(), "CODEX_CI": "1", "CODEX_THREAD_ID": latest["thread"]}
 
-    def inner_host(self, thread: str) -> Host:
+    def inner_host(self, worker: str) -> Host:
         """担当の会話の中のMCP。Codexは会話IDを渡さず、起動の依頼で指定された環境変数を足す。  pyfltr: allow-comment"""
-        added = next(row["env"] for row in reversed(self.engine("mcp")) if row["thread"] == thread)
-        return self.host({**self._engine_environment(thread), **added})
+        environment = psutil.Process(self.turns(worker)[-1]["pid"]).environ()
+        added = next(row["env"] for row in reversed(self.engine("mcp")) if row["worker"] == worker)
+        return self.host({**environment, **added})
 
     def supervise(self) -> str:
-        """process-loopを動かし、最初のオーケストレーターの会話を返す。求めるまでturnを終えない。  pyfltr: allow-comment"""
+        """process-loopを動かし、最初のオーケストレーターのIDを返す。求めるまでturnを終えない。  pyfltr: allow-comment"""
         (self.faults / "plan").write_text('{"sleep": 900}', encoding="utf-8")
         log = self.logs / "run.log"
         with log.open("ab") as stream:
@@ -324,13 +326,13 @@ class World:
             error.add_note(log.read_text(encoding="utf-8")[-3000:])
             raise
 
-    def _recorded(self, thread: str) -> str:
+    def _recorded(self, worker: str) -> str:
         """記録の前に操作すると、オーケストレーターの操作と見なされない。  pyfltr: allow-comment"""
-        until(lambda: thread in self.atk("wi", "process-loop", "status", "--local")[1], 120, "オーケストレーターの記録")
-        return thread
+        until(lambda: worker in self.atk("wi", "process-loop", "status", "--local")[1], 120, "オーケストレーターの記録")
+        return worker
 
     def rotate(self, current: str) -> str:
-        """オーケストレーターに交代を申し出させ、次のオーケストレーターの会話を返す。  pyfltr: allow-comment"""
+        """オーケストレーターに交代を申し出させ、次のオーケストレーターのIDを返す。  pyfltr: allow-comment"""
         note = self.work / "handoff.md"
         note.write_text("# 引き継ぎ\n\n続きを行う。\n", encoding="utf-8")
         code, out = self.atk("wi", "process-loop", "handoff", "--file", str(note), session=self.inside(current))
@@ -350,7 +352,7 @@ class World:
             time.sleep(_SCAN_SECONDS)
 
     def interrupt_service(self, host: Host) -> None:
-        """担当の終わりを待たせず、管理サービスを終えさせる。続けて委譲元のMCPも強制終了する。  pyfltr: allow-comment"""
+        """管理サービスを終えさせ、委譲元のMCPも強制終了する。担当のプロセスは残す。  pyfltr: allow-comment"""
         for process in self.services():
             process.send_signal(signal.SIGINT)
         until(lambda: not self.services(), 60, "管理サービスの終了")
@@ -363,10 +365,10 @@ class World:
         ).stdout
 
     def orchestrators(self) -> list[str]:
-        """起動したオーケストレーターの会話を、起動した順に返す。  pyfltr: allow-comment"""
-        started = {row["thread"] for row in self.engine("turn")}
-        rows = [row["thread"] for row in self.engine("thread") if str(row["cwd"]).endswith("/process-loop/supervisor/work")]
-        return [thread for thread in rows if thread in started]
+        """起動したオーケストレーターのIDを、起動した順に返す。  pyfltr: allow-comment"""
+        started = {row["worker"] for row in self.engine("turn")}
+        rows = [row["worker"] for row in self.engine("thread") if str(row["cwd"]).endswith("/process-loop/supervisor/work")]
+        return [worker for worker in rows if worker in started]
 
     def repository(self) -> pathlib.Path:
         """WIの対象にするリポジトリを作る。送り先も場面の中に置く。  pyfltr: allow-comment"""
@@ -403,11 +405,18 @@ class World:
         return found
 
     def services(self) -> list[psutil.Process]:
+        return self._running(lambda command: "/services/agents-server" in command and "--agents-service" not in command)
+
+    def runners(self) -> list[psutil.Process]:
+        """担当ごとのプロセスと、それを起動する常駐。  pyfltr: allow-comment"""
+        modules = ("agent_toolkit._agents_server.runner", "agent_toolkit._agents_server.steward")
+        return self._running(lambda command: any(module in command for module in modules))
+
+    def _running(self, match: Callable[[str], bool]) -> list[psutil.Process]:
         found = []
         for process in self.processes():
             with contextlib.suppress(psutil.Error):
-                command = " ".join(process.cmdline())
-                if "/services/agents-server" in command and "--agents-service" not in command:
+                if match(" ".join(process.cmdline())):
                     found.append(process)
         return found
 

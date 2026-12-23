@@ -53,6 +53,7 @@ async def test_cancel_decision_keeps_the_work_item_and_restores_focus(
     await detail.locator(f"#confirm-{action}-button").click()
     expect = playwright.async_api.expect
     await expect(detail.locator("#detail-alert")).to_contain_text(f"{label}できません")
+    page.once("dialog", lambda confirmation: confirmation.accept())
     await detail.get_by_role("button", name="キャンセル", exact=True).press("Enter")
     await expect(detail.locator("#detail-alert")).to_be_hidden()
     await expect(detail.locator("#decision-panel")).to_be_hidden()

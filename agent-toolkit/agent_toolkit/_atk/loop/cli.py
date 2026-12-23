@@ -330,8 +330,8 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     引き継ぎをスーパーバイザーの記録へコピーし、オーケストレーターのturnの終了でスーパーバイザーが後任を起動する。
     """
     directory = runner.root()
-    current = _own_session()
-    if state_file.current(directory, current) is None:
+    state = state_file.current(directory, _own_session())
+    if state is None:
         outcome.report_failure(
             "交代を求められるのは今のオーケストレーターのセッションだけ",
             next_action="オーケストレーターのセッションから実行する。"
@@ -345,6 +345,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     except OSError as error:
         outcome.report_failure(f"引き継ぎを読めない: {error}", next_action="引き継ぎを書いたファイルの絶対パスを渡す")
         return USAGE_ERROR
+    current = state["orchestrator"]
     target = directory / "handoffs" / f"{current}.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(target, note)

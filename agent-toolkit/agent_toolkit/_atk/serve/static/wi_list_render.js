@@ -9,8 +9,9 @@ import {
   entryButtonForKey, selectEntry
 } from "./wi_detail.js";
 import {
-  setGlobalError, withNextAction
+  showCopyFailure, withNextAction
 } from "./wi_feedback.js";
+import {bindCopyButton} from "./copy_button.js";
 import {decorateWiReferences, entryPageUrl} from "./wi_reference.js";
 import {
   loadEntries, renderPagination
@@ -120,10 +121,6 @@ export function entrySelectionFromUrl() {
   return filename ? {filename} : null;
 }
 
-// 一覧は再読込のたびに全行を再生成するため、コピー直後の表示は項目の識別子に対応付けて保持する。
-const COPIED_LABEL_MS = 2000;
-const copiedLabelDeadlines = new Map();
-
 function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
   cell.textContent = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
@@ -204,39 +201,11 @@ function renderEntry(entry) {
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'entry-copy button-icon button-text';
-  const key = entryKey(entry);
-  copy.dataset.key = key;
-  copy.dataset.copied = String((copiedLabelDeadlines.get(key) ?? 0) > Date.now());
   copy.title = 'ファイル名をコピー';
-  const svgNamespace = 'http://www.w3.org/2000/svg';
-  const icon = document.createElementNS(svgNamespace, 'svg');
-  icon.classList.add('app-icon');
-  icon.setAttribute('aria-hidden', 'true');
-  for (const [name, id] of [['ready', 'copy'], ['done', 'check']]) {
-    const shape = document.createElementNS(svgNamespace, 'use');
-    shape.setAttribute(`data-copy-${name}`, '');
-    shape.setAttribute('href', `#icon-${id}`);
-    icon.append(shape);
-  }
-  copy.append(icon);
   copy.setAttribute('aria-label', `${entry.filename}のファイル名をコピー`);
-  copy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(entry.filename);
-      const deadline = Date.now() + COPIED_LABEL_MS;
-      copiedLabelDeadlines.set(key, deadline);
-      copy.dataset.copied = 'true';
-      byId('result-status').textContent = `${entry.filename}をコピーしました。`;
-      setTimeout(() => {
-        // 同じ項目を再度コピーした場合は、後のクリックの期限で戻す。
-        if (copiedLabelDeadlines.get(key) !== deadline) return;
-        copiedLabelDeadlines.delete(key);
-        const current = document.querySelector(`#entry-list .entry-copy[data-key="${CSS.escape(key)}"]`);
-        if (current) current.dataset.copied = 'false';
-      }, COPIED_LABEL_MS);
-    } catch (error) {
-      setGlobalError(diagnostic('WI', 'ブラウザー', `${WI_ROOT} / ${entryKey(entry)}`, `コピーに失敗しました。 ${error.message}`));
-    }
+  bindCopyButton(copy, {
+    key: `entry:${entryKey(entry)}`, label: () => entry.filename, read: () => entry.filename,
+    status: byId('result-status'), fail: showCopyFailure
   });
   const copyCell = appendCell(item, 'row-copy-cell');
   copyCell.setAttribute('role', 'cell');

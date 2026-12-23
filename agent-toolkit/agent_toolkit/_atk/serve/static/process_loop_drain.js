@@ -40,7 +40,6 @@ function setSending(busy) {
   sending = busy;
   setBusy(button, busy);
   setBusy(submit, busy);
-  submit.classList.toggle("is-pending", busy);
   for (const element of closeButtons) element.disabled = busy;
 }
 

@@ -1,5 +1,6 @@
 import datetime
 import json
+import os
 import pathlib
 import typing
 
@@ -8,6 +9,7 @@ import quart
 
 from agent_toolkit._atk.serve import process_loop_transcript, shell_routes
 from agent_toolkit._atk.serve.process_loop_transcript import Cursor, read_page
+from agent_toolkit._common import agents_db
 from agent_toolkit._testing.serve_sessions_support import _context
 
 _CLAUDE = ("11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000003")
@@ -145,6 +147,30 @@ def test_pages_join_generations_in_time_order(
     assert texts == _expected()
     assert cursors[-1] is None
     assert all(cursor is not None for cursor in cursors[:-1])
+
+
+@pytest.mark.parametrize("limit", [1, 3, 200])
+def test_pages_include_every_conversation_of_a_runner_agent(tmp_path: pathlib.Path, limit: int) -> None:
+    """担当のIDで記録された世代でも、交代の前の会話から順に読める。  pyfltr: allow-comment"""
+    _setup(tmp_path)
+    supervisor = tmp_path / "state" / "process-loop" / "supervisor"
+    supervisor.mkdir(parents=True)
+    columns = {
+        "owner_root": "supervisor",
+        "owner_writer": "root.json",
+        "cwd": "/",
+        "plugin_root": "/",
+        "launcher": "supervisor",
+    }
+    with agents_db.connect(tmp_path / "state") as connection:
+        agent_id = agents_db.adopt(connection, _CLAUDE[0], caller={}, resume={}, row={"turn_seq": 1}, **columns)
+        connection.execute("INSERT INTO conversations(conv_id, agent_id) VALUES(?,?)", (_CODEX, agent_id))
+    rows = [{"generation": 1, "session_id": agent_id}, {"generation": 2, "session_id": _CLAUDE[1]}]
+    (supervisor / "state.json").write_text(json.dumps({"orchestrators": rows}), encoding="utf-8")
+    for age, path in enumerate(reversed([*tmp_path.glob("*/projects/*/*1.jsonl"), *tmp_path.glob("codex/**/*.jsonl")])):
+        os.utime(path, (1000 - age, 1000 - age))
+
+    assert _read_all(supervisor, tmp_path, limit)[0] == _expected()
 
 
 def test_first_page_is_newest_and_skips_partial_line(tmp_path: pathlib.Path) -> None:

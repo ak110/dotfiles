@@ -224,6 +224,25 @@ class ResumeInfo:
             "claude_role": self.claude_role,
         }
 
+    def resume_fields(self) -> dict[str, Any]:
+        """終わった会話の再開の状態を記録から作り直すための、turnの結果によらない項目。  pyfltr: allow-comment"""
+        return {
+            "cwd": self.cwd,
+            "model": self.model,
+            "effort": self.effort,
+            "engine": self.engine,
+            "fast_mode": self.fast_mode,
+            **self.connection_fields(),
+            "model_type": self.model_type,
+            "model_override_record": self.model_override_record,
+            "launch_kind": self.launch_kind,
+            "startup_profile": self.startup_profile,
+            **self.launch_info.as_kwargs(),
+            "started_at": self.started_at,
+            "updated_at": self.session_updated_at,
+            "result_contract_recovery_consumed": self.result_contract_recovery_consumed,
+        }
+
 
 @dataclasses.dataclass(frozen=True)
 class InterruptedTurn:
