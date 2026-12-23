@@ -472,6 +472,20 @@ def test_read_settings_names_the_file_to_fix(tmp_path: Path, content: str) -> No
         common.read_settings(path)
 
 
+@pytest.mark.parametrize("encoding", ["utf-16", "cp932"])
+def test_settings_in_other_encoding_name_the_file_and_utf8(
+    tmp_path: Path, encoding: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text('{"名前": "値"}', encoding=encoding)
+    with pytest.raises(ValueError, match=re.escape(str(path)) + ".*UTF-8で保存し直"):
+        common.read_settings(path)
+
+    caplog.set_level("INFO")
+    assert common.load_json_dict(path, tag="設定") is None
+    assert str(path) in caplog.text and "UTF-8で保存し直" in caplog.text
+
+
 @pytest.mark.parametrize("updated", [{"a": 2}, {"a": 1, "b": 2}], ids=["value", "key"])
 def test_write_settings_keeps_link_and_permissions(tmp_path: Path, updated: dict[str, int]) -> None:
     target = tmp_path / "shared/settings.json"

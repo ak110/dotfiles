@@ -359,6 +359,9 @@ def run_subprocess(
         return None
 
 
+_SAVE_AS_UTF8 = "このファイルをUTF-8で保存し直して`update-dotfiles`を再実行する"
+
+
 def load_json_dict(
     path: Path,
     default: dict[str, object] | None = None,
@@ -378,6 +381,12 @@ def load_json_dict(
         raw = path.read_text(encoding=encoding)
     except FileNotFoundError:
         return default
+    except UnicodeDecodeError as e:
+        if tag is not None:
+            logger.info(
+                log_format.format_status(tag, f"{path} をUTF-8として読めない: {e}。{_SAVE_AS_UTF8}"), extra=log_format.SHOW
+            )
+        return None
     except OSError as e:
         if tag is not None:
             logger.info(
@@ -430,6 +439,8 @@ def read_settings(path: Path) -> tuple[str | None, dict]:
         source = path.read_text(encoding="utf-8", newline="")
     except FileNotFoundError:
         return None, {}
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path} をUTF-8として読めません: {error}。{_SAVE_AS_UTF8}") from error
     text = source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if not text.strip():
         return source, {}
