@@ -458,9 +458,9 @@ def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
     if len(values) != 1:
         raise ValueError("シェル語を確定できない")
     value = values[0]
-    if value == "[":
+    if value in {"[", "[["}:
         known = True
-        static_pieces = ["["]
+        static_pieces = variable_pieces = [value]
     if not known:
         assignment = ENV_ASSIGN_PATTERN.match(value)
         value = (assignment.group() if assignment else "") + _UNKNOWN_BASH_WORD
