@@ -35,7 +35,7 @@ async def test_add_api_rejects_missing_type(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_add_choice_requires_two_options(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_add_choice_requires_two_and_keeps_commas(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
     client = _serve_app(tmp_path).test_client()
     payload = {
@@ -49,11 +49,11 @@ async def test_add_choice_requires_two_options(tmp_path: pathlib.Path, monkeypat
     assert rejected.status_code == 400
     assert "2つ以上" in (await rejected.get_json())["error"]
     assert not list(tmp_path.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-    accepted = await client.post("/api/entries", json={**payload, "choices": ["A", "B,C"]})
+    accepted = await client.post("/api/entries", json={**payload, "choices": ["A案（安い, 遅い）", "B"]})
     assert accepted.status_code == 201
     filename = (await accepted.get_json())["filenames"][0]
     detail = await (await client.get(f"/api/entries/inbox/{filename}")).get_json()
-    assert detail["entry"]["choices"] == ["A", "B", "C"]
+    assert detail["entry"]["choices"] == ["A案（安い, 遅い）", "B"]
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,6 @@
 import datetime
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import markdown_it
 
@@ -315,14 +315,15 @@ _RETIRED_ADD_KEYS = frozenset(
 )
 
 
-def normalize_choices(value: object) -> str | None:
+def normalize_choices(value: object) -> tuple[str, ...] | None:
+    """文字列はカンマ区切りの列として読み、配列は各要素をカンマも含めて1つの選択肢とする。  pyfltr: allow-comment"""
     if isinstance(value, str):
-        parts = value.split(",")
-    elif isinstance(value, list) and all(isinstance(part, str) and "," not in part for part in value):
+        parts: Sequence[str] = value.split(",")
+    elif isinstance(value, list) and all(isinstance(part, str) for part in value):
         parts = value
     else:
         return None
-    return ",".join(part.strip() for part in parts if part.strip())
+    return tuple(part.strip() for part in parts if part.strip())
 
 
 def _remove_matching_fields(
@@ -332,10 +333,10 @@ def _remove_matching_fields(
     entry_type: str,
     question_type: str | None,
     scope: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
 ) -> str | None:
     body_scope = None
-    fields: dict[str, str | None] = {"type": entry_type}
+    fields: dict[str, str | tuple[str, ...] | None] = {"type": entry_type}
     if entry_type == WI_TYPE_UWI:
         fields.update(question_type=question_type, scope=scope, choices=choices)
     report = entry_type == WI_TYPE_UWI and _uwi.is_report_entry(body, question_type=question_type, metadata=frontmatter)
@@ -395,7 +396,7 @@ def _validate_add_entries(
     target_repo: str | None,
     entry_type: str,
     question_type: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
     target_commit: str | None,
     scope: str | None = None,
     source: str | None = None,
@@ -522,7 +523,7 @@ def thread_body(
     frontmatter: Mapping[str, object],
     *,
     question_type: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
     source: str | None,
     now: datetime.datetime | None = None,
 ) -> str:
@@ -584,7 +585,7 @@ def thread_body(
         if fixed is not None
         else list(_uwi_thread.YES_NO_CHOICES)
         if question_type == _constants.QUESTION_TYPE_YES_NO
-        else [part.strip() for part in (choices or "").split(",") if part.strip()]
+        else list(choices or ())
     )
     question = _uwi_thread.validate_question(
         _uwi_thread.QuestionInput(

@@ -614,7 +614,7 @@ class Operations:
             entry_type=entry_type,
             scope=scope,
             question_type=question_type,
-            choices=",".join(choices) if choices else None,
+            choices=choices or None,
             storage=self._storage,
             target_branch=target_branch,
             confirm_plan=confirm_plan,
