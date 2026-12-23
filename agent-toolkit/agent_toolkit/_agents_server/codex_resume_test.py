@@ -462,7 +462,7 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
                     with pytest.raises(TimeoutError, match="send_message timed out: thread-pending"):
                         await manager.send_message(session_id, "再開指示", timeout=send_timeout)
 
-            response = await manager_conversation.wait(manager)
+            response = await manager_conversation.wait(manager, once=True)
             assert response["status"] == "running"
             assert session_id not in manager.expired_sessions
 

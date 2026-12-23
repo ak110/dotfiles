@@ -140,7 +140,6 @@ async def test_handoff_stops_the_cli_before_the_successor_starts(
         cli.messages.put_nowait(
             _retry() if route == "retry" else ResultMessage("API Error: 429", is_error=True, api_error_status=429)
         )
-        manager_conversation.WAIT_SECONDS[owner] = 5
         result = await manager_conversation.wait(owner)
         assert result["session_id"] == started["session_id"] and result["status"] == "failed", result
         assert result["error"]["configuredModelChanged"] is True and "handoff_from" in result["next_action"]

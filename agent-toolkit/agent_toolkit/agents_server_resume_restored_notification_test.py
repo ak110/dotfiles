@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._testing import dependency_logging, isolation
+from agent_toolkit._testing import dependency_logging, isolation, manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     AssistantMessage,
     ControlledClaudeClient,
@@ -18,7 +18,6 @@ from agent_toolkit._testing.agents_server_resume_support import (
     _await_state,
     _session_state,
     _start,
-    _wait_with_timeout,
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 from agent_toolkit._testing.agents_server_support_claude import claude_manager
@@ -72,12 +71,12 @@ async def test_observed_order_publishes_requested_turn(
     async with _held_then_resumed(monkeypatch, tmp_path, idle_after_empty=False, via=via) as (manager, replacement):
         await _await_state(replacement.messages.empty)
         await asyncio.sleep(0.3)
-        early = await _wait_with_timeout(manager, 0.5)
+        early = await manager_conversation.wait(manager, once=True)
         assert early["status"] == "running", early
         replacement.emit(AssistantMessage([SimpleNamespace(text="状態: completed\n結果: 最終結果")]))
         replacement.emit(ResultMessage("状態: completed\n結果: 最終結果"))
         replacement.emit(_session_state("idle"))
-        result = await _wait_with_timeout(manager, 2)
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "completed", result
         assert result["agent_message"] == "状態: completed\n結果: 最終結果", result
         assert "error" not in result, result
@@ -85,6 +84,11 @@ async def test_observed_order_publishes_requested_turn(
 
 @pytest.mark.asyncio
 async def test_idle_between_empty_result_and_requested_turn(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    async with _held_then_resumed(monkeypatch, tmp_path, idle_after_empty=True, via="resume_claude_wait") as (manager, _):
-        early = await _wait_with_timeout(manager, 0.5)
+    async with _held_then_resumed(monkeypatch, tmp_path, idle_after_empty=True, via="resume_claude_wait") as (
+        manager,
+        replacement,
+    ):
+        await _await_state(replacement.messages.empty)
+        await asyncio.sleep(0.3)
+        early = await manager_conversation.wait(manager, once=True)
         assert early["status"] == "running", early

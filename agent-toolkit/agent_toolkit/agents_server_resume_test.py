@@ -9,8 +9,8 @@ import pytest
 
 from agent_toolkit._agents_server import resume_waits, state
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
-    _RESUME_WAIT_TIMEOUT,
     ControlledClaudeClient,
     ResultMessage,
     _auto_resume_after_child_termination,
@@ -18,7 +18,6 @@ from agent_toolkit._testing.agents_server_resume_support import (
     _emit_child_start,
     _manager,
     _start,
-    _wait_with_timeout,
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 
@@ -97,7 +96,7 @@ async def test_wait_preserves_unobserved_child_sessions_until_all_terminate(
         _emit_child_start(client, unobserved_session_id)
         client.emit(ResultMessage(f"待機中: {unobserved_session_id}"))
 
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         await _await_state(lambda: session.awaiting_auto_resume)
         await manager._advance_child_session_wait(session)
         assert not wait_task.done() and len(client.queries) == 1
@@ -131,7 +130,7 @@ async def test_wait_tracks_new_unobserved_children_across_auto_resumes(
         _emit_child_start(client, missing_session_id)
         client.emit(ResultMessage(f"待機中: {missing_session_id}"))
 
-        wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+        wait_task = asyncio.create_task(manager_conversation.wait(manager))
         await _await_state(lambda: session.awaiting_auto_resume)
         await manager._advance_child_session_wait(session)
         assert len(client.queries) == 1 and not wait_task.done()
@@ -208,7 +207,7 @@ async def test_live_claude_child_survives_notification_deadline(
 
         await _await_state(lambda: session.awaiting_auto_resume)
         session.set_background_deadline(0.0)
-        assert (await _wait_with_timeout(manager, 0))["status"] == "running"
+        assert (await manager_conversation.wait(manager, once=True))["status"] == "running"
         result = await _auto_resume_after_child_termination(manager, client, session, child_session_id)
         assert result["agent_message"] == "状態: completed\n結果: 孫session確認後の結果"
         assert "error" not in result

@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import json
 import pathlib
-from collections.abc import AsyncGenerator, Coroutine
+from collections.abc import AsyncGenerator
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,19 +20,6 @@ from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import claude_manager, install_backend
 
 _STREAM_END = object()
-
-
-# 観測前にmanager.waitが期限切れになると、自動再開の送信自体が発生しない。  pyfltr: allow-comment
-_RESUME_WAIT_TIMEOUT = 30.0
-
-
-def _wait_with_timeout(manager: server_manager.AgentsServerManager, timeout: float) -> Coroutine[Any, Any, dict[str, Any]]:
-    """待機上限を確定してから引数なしのwaitを発行する。
-
-    `wait`は待機上限を入力として受け取らないため、上限の導出結果だけをテスト用の値へ差し替える。
-    """
-    manager_conversation.WAIT_SECONDS[manager] = timeout
-    return manager_conversation.wait(manager)
 
 
 class SystemMessage:
@@ -240,7 +227,7 @@ async def _auto_resume_after_child_termination(
     session: state.SessionState,
     child_session_id: str,
 ) -> dict[str, Any]:
-    wait_task = asyncio.create_task(_wait_with_timeout(manager, _RESUME_WAIT_TIMEOUT))
+    wait_task = asyncio.create_task(manager_conversation.wait(manager))
     await _await_state(lambda: session.awaiting_auto_resume)
     assert wait_task.done() is False
     session_registry.publish(child_session_id, state=session_registry.PublicationState.RESULT_COMPLETED)
