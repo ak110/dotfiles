@@ -26,6 +26,7 @@ import posixpath
 import sys
 import tempfile
 from collections.abc import Mapping
+from typing import Literal
 lazy import ctypes
 lazy import uuid
 
@@ -231,6 +232,33 @@ def _storage_root() -> pathlib.Path | None:
     return root
 
 
+_XDG_DIRECTORIES = {
+    "state": ("XDG_STATE_HOME", ".local/state"),
+    "config": ("XDG_CONFIG_HOME", ".config"),
+    "data": ("XDG_DATA_HOME", ".local/share"),
+    "cache": ("XDG_CACHE_HOME", ".cache"),
+}
+
+
+def _platform_directory(kind: Literal["state", "config", "data", "cache"], app_name: str) -> pathlib.Path:
+    """`platformdirs`の`user_<kind>_dir`と同じ位置を返す。  pyfltr: allow-comment
+
+    hookはツール呼び出しのたびに保存先を求めるため、Linuxの通常の形では`platformdirs`を読み込まずに同じ規則で求める。
+    """
+    home_directory = os.environ.get("HOME", "")
+    if sys.platform == "linux" and posixpath.isabs(home_directory) and "ANDROID_ROOT" not in os.environ:
+        name, default = _XDG_DIRECTORIES[kind]
+        value = os.environ.get(name, "")
+        return pathlib.Path(value if posixpath.isabs(value) else posixpath.join(home_directory, default)) / app_name
+    resolvers = {
+        "state": platformdirs.user_state_dir,
+        "config": platformdirs.user_config_dir,
+        "data": platformdirs.user_data_dir,
+        "cache": platformdirs.user_cache_dir,
+    }
+    return pathlib.Path(resolvers[kind](app_name, appauthor=False))
+
+
 def _state_dir(os_name: str | None = None) -> pathlib.Path:
     if (root := _storage_root()) is not None:
         return root / "state" / APP_NAME
@@ -248,7 +276,7 @@ def _state_dir(os_name: str | None = None) -> pathlib.Path:
         if caller is not None:
             base = pathlib.Path(xdg_state_home) if xdg_state_home else home() / ".local" / "state"
             return base / APP_NAME
-    return pathlib.Path(platformdirs.user_state_dir(APP_NAME, appauthor=False))
+    return _platform_directory("state", APP_NAME)
 
 
 def _config_dir() -> pathlib.Path:
@@ -263,7 +291,7 @@ def _config_dir() -> pathlib.Path:
             base = pathlib.Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home() / ".config"
         return (base if base.is_absolute() else caller.cwd / base) / APP_NAME
     try:
-        return pathlib.Path(platformdirs.user_config_dir(APP_NAME, appauthor=False))
+        return _platform_directory("config", APP_NAME)
     except ImportError:
         # `install.sh`・`install.ps1`は依存の導入前の素のPythonでdotfilesモードを保存する。  # pyfltr: allow-comment
         # platformdirsを読めないため、同じ規則で求める。  # pyfltr: allow-comment
@@ -291,13 +319,13 @@ def standard_library_config_dir() -> pathlib.Path:
 def _data_dir() -> pathlib.Path:
     if (root := _storage_root()) is not None:
         return root / "data" / APP_NAME
-    return pathlib.Path(platformdirs.user_data_dir(APP_NAME, appauthor=False))
+    return _platform_directory("data", APP_NAME)
 
 
 def _cache_dir(app_name: str) -> pathlib.Path:
     if (root := _storage_root()) is not None:
         return root / "cache" / app_name
-    return pathlib.Path(platformdirs.user_cache_dir(app_name, appauthor=False))
+    return _platform_directory("cache", app_name)
 
 
 def _managed_temp_dir() -> pathlib.Path:
@@ -310,7 +338,7 @@ def _managed_temp_dir() -> pathlib.Path:
                 "LOCALAPPDATAが設定されていない", next_action="LOCALAPPDATAを設定した環境で再実行する"
             )
         return pathlib.Path(base) / APP_NAME / "managed-temp"
-    return pathlib.Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "managed-temp"
+    return _platform_directory("cache", APP_NAME) / "managed-temp"
 
 
 def _private_notes_dir(home_directory: pathlib.Path | None = None) -> pathlib.Path:
@@ -325,7 +353,7 @@ def _implicit_private_notes_dir(home_directory: pathlib.Path | None = None) -> p
     default = (pathlib.Path.home() if home_directory is None else home_directory) / "private-notes"
     if default.exists():
         return default
-    return pathlib.Path(platformdirs.user_data_dir(APP_NAME, appauthor=False)) / "private-notes"
+    return _platform_directory("data", APP_NAME) / "private-notes"
 
 
 def account_home() -> pathlib.Path:

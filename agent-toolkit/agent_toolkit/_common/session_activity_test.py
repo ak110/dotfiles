@@ -37,6 +37,7 @@ def test_native_claude_uses_its_launch_name_in_nested_host(monkeypatch) -> None:
     parent.exe.return_value = "/usr/bin/codex"
     parent.cmdline.return_value = ["codex"]
     identity = _host("claude").identity
+    monkeypatch.setattr(session_activity.process_identity, "nearest_linux_ancestor", lambda _engine: None)
     monkeypatch.setattr(session_activity.process_identity, "parents", lambda _current: iter((native, parent)))
 
     def capture(process):

@@ -7,6 +7,7 @@ import json
 import math
 import os
 import pathlib
+import sys
 import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
@@ -80,6 +81,10 @@ def _engine(process: psutil.Process, *, launch_name: bool = False) -> str | None
     names = {process.name().lower(), pathlib.Path(process.exe()).name.lower()}
     if launch_name and (argv := process.cmdline()):
         names.add(pathlib.Path(argv[0]).name.lower())
+    return _named_engine(names)
+
+
+def _named_engine(names: set[str]) -> str | None:
     for engine in ("claude", "codex", "agy"):
         if names & {engine, f"{engine}.exe"}:
             return engine
@@ -87,6 +92,8 @@ def _engine(process: psutil.Process, *, launch_name: bool = False) -> str | None
 
 
 def host_process() -> HostProcess | None:
+    if sys.platform == "linux" and (found := process_identity.nearest_linux_ancestor(_named_engine)) is not None:
+        return HostProcess(*found)
     try:
         for process in process_identity.parents(psutil.Process()):
             if (engine := _engine(process, launch_name=True)) is not None:
