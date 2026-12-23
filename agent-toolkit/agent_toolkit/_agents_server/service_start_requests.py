@@ -36,6 +36,7 @@ lazy from agent_toolkit._agents_server import admission, runner_client
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
+_NOT_CREATED = "この要求では担当を作成していない。診断にある段階の失敗原因を確認し、解消したら新しい要求IDで再試行できる"
 _SHOW_STARTED = "この応答は起動の成立だけを示す。今の状態は、`show`に`session_id`を指定して確かめる"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
@@ -329,6 +330,8 @@ class StartRequests:
                 _LOG.warning("非同期起動が委譲先の作成前に失敗しました: %s", "; ".join(record["diagnostics"]))
             else:
                 _LOG.exception("非同期起動の成否を確定できません")
+        if record["state"] != "started":
+            record = await run_file_operation(_from_runner, path.name, record)
         await run_file_operation(atomic_write, path, json.dumps(record))
         return record
 
@@ -345,24 +348,33 @@ class StartRequests:
 
 
 def _settle_from_runner(path: pathlib.Path, record: service_types.StartRecord) -> service_types.StartRecord:
-    """受付のプロセスが結果を書く前に終わった要求を、runnerの担当の返答から確定する。  pyfltr: allow-comment"""
-    if record["state"] not in {"pending", "unknown"} or record["state"] == "pending" and process_alive(record["process"]):
+    """受付の記録で成否が決まっていない要求を、runnerの担当の返答から確定する。  pyfltr: allow-comment
+
+    受付のプロセスが動いていれば記録はそのプロセスが書くため、答えるだけで書かない。
+    """
+    if record["state"] not in {"pending", "unknown"}:
         return record
-    if (outcome := runner_client.submitted_outcome(path.name)) is None:
+    settled = _from_runner(path.name, record)
+    receiving = record["state"] == "pending" and process_alive(record["process"])
+    if settled["state"] in {"started", "failed"} and not receiving:
+        atomic_write(path, json.dumps(settled))
+    return settled
+
+
+def _from_runner(request_id: str, record: service_types.StartRecord) -> service_types.StartRecord:
+    """担当のDBに保存した起動か交代があれば、その今の結果で受付の記録を作り直す。  pyfltr: allow-comment"""
+    if (outcome := runner_client.submitted_outcome(request_id)) is None:
         return record
-    if not outcome:
+    if outcome.result is not None:
+        return service_types.started(record, cast("service_types.StartResult", outcome.result))
+    if outcome.error is None:
         # 担当は受付のプロセスと別に進むため、返答が書かれるまで起動中と答える。  # pyfltr: allow-comment
         return cast("service_types.Pending", {**record, "state": "pending", "process": process_identity(os.getpid())})
-    error = outcome.get("error")
-    if error is None:
-        record = service_types.started(record, cast("service_types.StartResult", outcome))
-    else:
-        failed = service_types.failed(record, [redact_secrets(error["message"])])
-        if isinstance(failure := error.get(START_FAILURE_KEY), dict):
-            failed[START_FAILURE_KEY] = failure
-        record = failed
-    atomic_write(path, json.dumps(record))
-    return record
+    failed = service_types.failed(record, [redact_secrets(outcome.reason)])
+    failed["next_action"] = redact_secrets(outcome.next_action)
+    if isinstance(failure := outcome.error.get(START_FAILURE_KEY), dict):
+        failed[START_FAILURE_KEY] = failure
+    return failed
 
 
 def _valid_request_id(value: str) -> bool:
@@ -427,9 +439,7 @@ def _response(request_id: str, record: service_types.StartRecord | _PastFailure 
         if record["state"] == "failed":
             value["diagnostics"] = record["diagnostics"]
             if not request_id.startswith(_HANDOFF_PREFIX):
-                value["next_action"] = (
-                    "この要求では担当を作成していない。診断にある段階の失敗原因を確認し、解消したら新しい要求IDで再試行できる"
-                )
+                value["next_action"] = record.get("next_action") or _NOT_CREATED
             if isinstance(record.get(START_FAILURE_KEY), dict):
                 value[START_FAILURE_KEY] = record.get(START_FAILURE_KEY)
         elif state == "unknown":

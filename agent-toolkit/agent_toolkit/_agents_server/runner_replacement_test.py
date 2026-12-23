@@ -7,7 +7,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import admission, mcp_tools, session_handoff
+from agent_toolkit._agents_server import admission, mcp_tools, progress_agents, session_handoff
 from agent_toolkit._common import agents_db, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
@@ -48,6 +48,7 @@ async def test_replacement_waiting_for_a_slot_is_shown_as_unfinished_and_not_req
         try:
             listed = (await mcp_tools.list_sessions())["sessions"]
             assert [(row["session_id"], row["status"]) for row in listed] == [(agent_id, "starting")]
+            assert [(agent.active, agent.row["status"]) for agent in progress_agents.read()] == [(True, "starting")]
             assert session_registry.resolve(agent_id).phase is session_registry.Phase.RUNNING
             code, _out = await asyncio.to_thread(_wait, capsys)
             assert code != 10, "空きを待つ交代を、待機の対象に数えていない"
