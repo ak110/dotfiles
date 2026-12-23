@@ -80,6 +80,32 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_switching_between_normal_and_waiting_does_not_wait_for_the_server(browser_harness: _BrowserHarness) -> None:
+    """通常表示と判断待ちの両方を持っておき、切り替えた瞬間に表示してから裏で取り直す。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    async with page.expect_request_finished(lambda request: "/api/entries?view=waiting" in request.url):
+        await page.goto(browser_harness.base_url + "/")
+    normal = page.locator('.entry-select[data-key="awi.md"]')
+    waiting = page.locator('.entry-select[data-key="question.md"]')
+    await expect(normal).to_be_visible()
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/entries?*", functools.partial(_hold_route, started=started, release=release))
+    try:
+        for _ in range(2):
+            await page.get_by_role("radio", name="判断待ち", exact=True).check()
+            await expect(normal).to_have_count(0)
+            await expect(waiting).to_be_visible()
+            await expect(page.locator("#loading-indicator")).to_be_hidden()
+            await page.get_by_role("radio", name="通常表示", exact=True).check()
+            await expect(normal).to_be_visible()
+            await expect(page.locator("#wi-state-counts")).to_be_visible()
+        await started.wait()
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_manual_sync_refreshes_work_items_without_page_reload(browser_harness: _BrowserHarness) -> None:
     """同期後の一覧取得で新着がページ再読込なしに現れる。"""
     page = browser_harness.page

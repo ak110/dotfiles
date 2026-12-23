@@ -138,7 +138,9 @@
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote.py",
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript.py",
-        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop.js"
+        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop.js",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop_places.js",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop_transcript.js"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote_test.py::test_transcript_comes_from_the_host_where_the_supervisor_runs",

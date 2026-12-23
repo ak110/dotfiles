@@ -427,7 +427,7 @@ process.stdout.write(JSON.stringify({
   state: elements['state-filter'].value,
   candidates: elements['target-filter'].children.map(option => option.value),
   selected: elements['target-filter'].value,
-  lastListUrl: listUrls.at(-1),
+  lastListUrl: listUrls.filter(url => !url.includes('view=')).at(-1),
   rows: entries.map(entry => entry.filename)
 }));
 """
