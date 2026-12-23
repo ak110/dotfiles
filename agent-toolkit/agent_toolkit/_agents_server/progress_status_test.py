@@ -847,6 +847,40 @@ def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete
     assert any(issue["kind"] == "lane_capacity_idle" for issue in report.attention) is idle
 
 
+@pytest.mark.parametrize(
+    ("limit", "lanes", "waiting", "expected"),
+    [
+        (4, 0, 0, set()),
+        (4, 1, 7, set()),
+        (4, 1, 8, {"lane_capacity_idle"}),
+        (1, 1, 0, set()),
+        (1, 1, 1, {"lane_underfilled"}),
+    ],
+)
+def test_check_after_release_never_asks_for_a_lane(tmp_path, monkeypatch, limit, lanes, waiting, expected):
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    names = [f"20261207-100000-{index:03}.md" for index in range(lanes + waiting + 1)]
+    observes = {names[-1]: "observes: 20261201-100000-001.md\n"}
+    entries = tuple(
+        (tmp_path / name, repo.repo_id, f"---\ntype: awi\nstate: inbox\n{observes.get(name, '')}---\n# WI\n", "inbox", "awi")
+        for name in names
+    )
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
+    monkeypatch.setattr(RepositorySnapshot, "lane_limit", limit)
+    records = [
+        {"record_path": str(tmp_path / f"{name}.json"), "record": {"common_dir": str(repo.common_dir), "wis": [name]}}
+        for name in names[:lanes]
+    ]
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
+    assigned = progress_evidence.Assignments(complete=True)
+    observed = progress_findings.inspect_scope(scope, assigned, 0, lambda *_: {})
+    report = progress_status.Report()
+    owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
+    progress_status._repository(report, scope, observed, assigned, 0, owners)
+    assert observed.unassigned == set(names[lanes:-1])
+    assert {issue["kind"] for issue in report.attention} & {"lane_capacity_idle", "lane_underfilled"} == expected
+
+
 @pytest.mark.parametrize("branch", ["develop", "master"])
 def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, branch):
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", branch)
