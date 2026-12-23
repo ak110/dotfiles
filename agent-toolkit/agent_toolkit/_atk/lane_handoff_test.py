@@ -224,3 +224,20 @@ def test_stopped_handoff_finishes_after_publisher_started(flow: _Flow, monkeypat
     assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == before
     code, result = _delete(flow, record)
     assert code == 0 and result["removed"] == ["lane-01"], result
+
+
+def test_a_wi_changed_while_waiting_for_ci_is_named_and_the_rerun_finishes(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wi, _, _, _, args = _ready_handoff(flow, monkeypatch)
+
+    def check(_text: str, *, head: str) -> merge_verification.Verification:
+        _edit_elsewhere(flow, wi, lambda _data, body: f"{body}\n補足を足した。\n")
+        return merge_verification.Verification(f"CI成功: {head}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(merge_verification, "check", check)
+        code, _, err = flow.atk(*args)
+    assert code == 2 and f"WIの内容が変わったため、まだ引き渡していない: {wi}" in err and "同じ引数で再実行" in err, err
+    flow.ok(*args)
+    assert "補足を足した。" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")

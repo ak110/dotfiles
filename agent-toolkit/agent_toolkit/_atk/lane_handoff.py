@@ -197,9 +197,18 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         section = f"## 実装と検証の結果（{timestamp}）\n\n{report}\n\n{_head_line(head)}\nCI: {ci}\n"
 
         def unchanged() -> bool:
-            return _remote_head(tree, ref) == head and all(
-                p.read_text(encoding="utf-8") == texts[wi] for wi, p in paths.items()
-            )
+            if _remote_head(tree, ref) != head:
+                raise ActionableError(
+                    f"CIを待つ間に一時枝の先端が変わった: {branch}",
+                    next_action="上書きせずに、誰が変えたかを確かめる。先端を戻せたら同じ引数で再実行する",
+                )
+            if changed := [wi for wi, p in paths.items() if p.read_text(encoding="utf-8") != texts[wi]]:
+                raise ActionableError(
+                    f"CIを待つ間にWIの内容が変わったため、まだ引き渡していない: {', '.join(changed)}",
+                    next_action="atk wi showで変わった内容を読み、成果を変えずに済むなら同じ引数で再実行する。"
+                    "pushとCIの待ちは繰り返さない",
+                )
+            return True
 
         with sync.local_save(False):
             transition_entries(
