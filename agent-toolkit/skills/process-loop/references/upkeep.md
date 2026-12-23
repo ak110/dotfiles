@@ -5,15 +5,11 @@
 ## キューの再判定（`queue`）
 
 - `atk wi process-loop candidates --pull`で新規・回答済み・待ち期限到来のWIを含む全候補を取り直す。
-  `agent-toolkit:process-loop/SKILL.md`「選定」に従い、空きレーンへ配分して`judgment selection`を更新する。
-  未仕分けの改善点が伝言にあれば`agent-toolkit:process-loop/references/judgments.md`「選定」に従いまとめて処置する。
-  `lane_underfilled`や`lane_capacity_idle`の指摘がある時は、`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」で合流か新規起動を決める。
+  `agent-toolkit:process-wi/references/selection.md`に従って空きレーンへ配分し、伝言にある未仕分けの改善点も処置して、`judgment selection`を更新する。
 - `processing`のまま観測を待つ延期adoptのWI（frontmatterの`observation`の`resume`が`observe`のもの。確認期限超過や期限未記録を含む）は、前回と同数でも放置を防ぐため項目ごとに確認する。
-  `agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」に従い、観測担当の割当・待ち条件と確認期限の再記録・`inbox`への差し戻し・採用完了のいずれかを同じturnで決める。
-- `atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`・`observation_deadline`）は同じturnで項目ごとに処置する。
-  自担当の`processing_long`は進捗を確かめて継続か停止を決め、`recheck_repeated`は待ちの継続か取り下げを決める。
-  二重起動や作業破壊を防ぐため、同一ホストの`processing_unknown`は自レーンや委譲記録で所有を確かめられた時だけ継続か停止を決める。
-  所有不明分や他ホストの`processing`・照会失敗分はリースを保ち選定対象から外す（他ホストの終了済み分は`atk wi reconcile-remote`が事前に戻す）。
+  `agent-toolkit:process-wi/references/integration.md`「反映後の観測と効果記録」に従い、観測担当の割当・待ち条件と確認期限の再記録・`inbox`への差し戻し・採用完了のいずれかを同じturnで決める。
+- `atk status`の要対応は同じturnで項目ごとに処置し、続けるか、止めるか、取り下げるかを決める。
+  二重起動や作業破壊を防ぐため、所有者を確かめられないもの（所有不明、他ホスト、照会失敗）はリースを保って選定対象から外し、動かさない。
   ユーザー自身が着手した`user`項目などユーザーにしか決められない事項に限り、意図しない状態変更を避けるため`agent-toolkit:confirm-with-user`に基づきUWIで確認する。
 - 作業で解ける待ちの放置を防ぐため、根拠も再確認回数もない冷却期限と作業で解ける条件（負荷低下を含む）の冷却期限は期限前でも外して担当か依存に置き換える。
   ユーザーの判断である保留（`hold`）はそのまま保つ。
@@ -65,4 +61,4 @@ process-loopが2か所以上で動く時は、公開担当の場所にだけ届�
 (1)〜(3)のどれにも使えない投稿は、採否と理由を決めてリポジトリ単位でまとめる。
 ユーザーの発言を区別したタスク全文を添付し、UWI名を添えて完了へ更新する。
 調査未了なら未着手へ戻す。
-AWIは回答後にレーン担当が`agent-toolkit:write-plan`で作る。
+AWIは回答後にレーン担当が`agent-toolkit:draft-wi/SKILL.md`「詳細化と方針確認」に従って作る。

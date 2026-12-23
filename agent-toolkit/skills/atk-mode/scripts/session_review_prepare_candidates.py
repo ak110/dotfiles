@@ -30,7 +30,7 @@ MANDATORY_KINDS = frozenset(
 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、
 前例の有無によらず評価を要し、除く条件は`agent-toolkit:review-session/SKILL.md`「一次選別」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention-and-ci.md`「害と費用の比べ方」に従う。
 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、
-振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:review-session/references/report-formats-retrospective.md`「振り返り結果報告のフォーマット」）。
+振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:review-session/SKILL.md`「報告の形」）。
 `definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と
 判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、
 準備は役割名を照合せず、同じ記録の後続に担当の起動か起動未確定の呼び出しがあるかで判定する。

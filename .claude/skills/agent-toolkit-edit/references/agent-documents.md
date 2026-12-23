@@ -32,3 +32,4 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 ## コンテキスト境界
 
 独立コンテキストで起動した委譲先には委譲元のセッションの履歴・既読ファイル・起動済みスキルが引き継がれないため、必要な入力は起動本文・依頼文で明示的に渡す。
+観測の記録は`docs/development/audit-records-delegation.md`にある（「.claude/skills/agent-toolkit-edit/references/agent-documents.md：コンテキスト境界：2026年9月27日」）。

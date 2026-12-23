@@ -21,7 +21,7 @@
 
 ★=必須同期、△=確認推奨（smprは厳密一致不要）、N/A=スキップ
 
-`commit.template設定`は、setupタスク（`make setup`か`mise run setup`）から`git config --local commit.template .gitmessage`を呼ぶ実装を指す。
+`commit.template設定`は、setupタスク（`make setup`か`mise run setup`）から`git config --local commit.template .gitmessage`を呼ぶ実装を指し、変える時は`.gitmessage`もそろえる。
 
 ## 意図的に維持している差異
 

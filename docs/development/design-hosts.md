@@ -31,9 +31,8 @@ no-ai-wordsの検出に、変更行だけを見るフィルターは新設しな
 
 ## 規範の集約先と参照方向
 
-WI処理の運用の全体像は`agent-toolkit:atk-mode/references/workflow-overview.md`に置き、人向けの`docs/guide/claude-code-guide.md`は導入と操作の案内に保つ。
-プラグインからdotfiles固有のガイドを参照できず、全工程が読む`workflow-phases.md`へ足すと読み込みのコストが増えるためである。
-ガイドだけを読む契機を足す案、ガイドの内容をプラグインへ移して縮める案、工程責務の契約へ追記する案は、この境界か読み込みのコストを守れないため採らない。
+WI処理の運用の全体像は[process-loopの設計記録](design-process-loop.md#要求の登録から公開振り返りまで)に置き、人向けの`docs/guide/claude-code-guide.md`は導入と操作の案内に保つ。
+段ごとの担当と確認のコマンドは、実装を変える時にだけ使い、各担当の判断には自分のスキルで足りるため、配布物には入口ごとの役割だけを置く。
 
 複数の主体が使う契約は1か所の基準文書へ集め、各主体の文書には読む時点と固有の差分だけを残す。
 判断から一意に導ける実装順序・分解粒度・コマンド列は、安全性・データ保全・公開契約を守る場合を除き常設しない。
@@ -41,7 +40,7 @@ WI処理の運用の全体像は`agent-toolkit:atk-mode/references/workflow-over
 定義元の指定と本文の複製を併存させる案は同期漏れを残し、契約ごとに共通文書を新設する案は参照段数を増やすため採らない。
 委譲の名前付き入力は、`start`・委譲先の取得結果・`<役割名>.subagent.md`の定めから導けない状態だけを持ち、値の二重所有を避ける。
 
-委譲の継続可否の条件は`agent-toolkit/skills/delegate/references/continuation.md`「継続と新規起動」だけに置く。
+委譲の継続可否の条件は`agent-toolkit/skills/delegate/references/wait.md`「継続と新規起動」だけに置く。
 同じ条件を複数の文書へ複製していた時、暫定修正で1文書だけが旧規定のまま残り、実装担当が矛盾を報告したためである。
 
 役割文書は`<役割名>.parent.md`と`<役割名>.subagent.md`の対として`agent-toolkit/skills/delegate/roles/`へ置く。

@@ -27,6 +27,27 @@
 | 圧縮後の状態喪失 | 担当・選定・約束を会話と作業契約にだけ持った | レーンの状態は登録、WIの所有、Git、公開の記録に置き、オーケストレーターの会話は捨ててよいものにする |
 | 完了判定のずれ | 完了をagents_serverの状態・担当の記録・推測の3か所で持った | 完了は`atk lane report`が確かめたGitの事実だけで判定し、agents_serverの状態は起こす契機に限る |
 
+## 要求の登録から公開・振り返りまで
+
+process-loop（`atk wi process-loop run`）でWIが登録から振り返りまで進む段と、その段にあるかを確かめるコマンドを示す。
+`<WI>`はWIのファイル名を指す。
+対応中のWIは`atk wi list`、採用済みのWIは`atk wi list --state adopted`で探し、`atk wi show <WI>`で本文を読む。
+
+| 段 | 決める人 | 何を見て決めるか | 結果を書く先 | 今の状態を見るコマンド | 手順 |
+| --- | --- | --- | --- | --- | --- |
+| 1 登録 | ユーザー、対話のセッション | 要望、不具合 | private-notesの`inbox` | `atk wi list` | `agent-toolkit:intake-request`、`agent-toolkit:confirm-with-user`、`agent-toolkit:draft-wi`、`agent-toolkit:manage-wi` |
+| 2 起こす | スーパーバイザー | キュー、伝言、定期の期日 | スーパーバイザーの状態 | `atk wi process-loop status` | `agent-toolkit:process-loop` |
+| 3 オーケストレーターの起動 | スーパーバイザー | 工程`orchestrate`の候補、利用枠 | 同上 | `atk wi process-loop status` | `agent-toolkit:process-loop` |
+| 4 選定 | オーケストレーター | 候補の表 | `judgment selection` | `atk wi process-loop candidates` | `agent-toolkit:process-loop`、`agent-toolkit:process-wi` |
+| 5 レーンの作成と着手 | オーケストレーター | レーンの上限、WIの待ち | レーンの割り当て、WIの`processing` | `atk status` | `agent-toolkit:process-wi` |
+| 6 担当の起動 | agents_server | 工程別モデルの候補、利用枠 | セッションの登録 | `atk agents list` | `agent-toolkit:delegate` |
+| 7 実装とレビュー | レーン担当 | WIの本文、実行レビューの指摘 | commit、レーンの報告 | `atk wi process-loop snapshot` | `agent-toolkit:process-wi/references/lane.md`、`agent-toolkit:exec-review` |
+| 8 統合か引き渡し | レーン担当、オーケストレーター | この場所が公開担当か | 統合用の作業ツリー、またはマージ用AWI | `atk wi process-loop snapshot`、`atk wi list` | `agent-toolkit:process-wi` |
+| 9 採用 | 統合するレーン担当 | 完成条件 | WIの`adopted`（公開後の確認だけが残るWIは延期`adopt`と反映後の観測の再開記録） | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:manage-wi` |
+| 10 公開 | 公開担当のオーケストレーター | 統合の結果、未処置のWIと未統合の差分がないこと | リモートの対象ブランチ | 公開担当が記録した送信OIDを`git ls-remote <公開先> refs/heads/<対象ブランチ>`の結果と照合し、その送信OIDのCIを確認する（GitHubなら`gh run list --commit <送信OID>`） | `agent-toolkit:publish-changes` |
+| 11 反映後の観測 | 延期`adopt`のWIを再開する担当 | 公開した配布物での完成条件 | WIの観測の記録 | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:report-to-user` |
+| 12 振り返り | 定期の起動 | セッションの記録 | 報告用のUWI、AWI | `atk wi list` | `agent-toolkit:review-session`（自動の起動は`atk config`の`session_review_auto_start`・`weekly_*_auto_start`） |
+
 ## 起動の形と巡回の単位
 
 - 常駐の起動は`atk wi process-loop`の1つにし、対象数にかかわらずオーケストレーターが対象と系統ごとに直接選定して、レーンと公開担当を起動する。
@@ -235,9 +256,12 @@
 
 ## 監査役
 
-- 当番を決めず、別の場所が直近にこの場所を点検している場合だけ監査を見送る。
+- 当番を決めず、別の稼働中の場所で、この場所を含む監査が始まってから1時間未満で、進行中か成功した場合だけ監査を見送る。
+  見送りから10分後か相手の監査の開始から1時間後の早い方で、スーパーバイザーが照会し直す。
   利用上限や停止で相手が監査できなくても、引き継ぎなしで自分の場所を点検できるためである。
-- ペース保護中に定期の起こししかない時は、監査の間隔を1時間から2時間に延ばす。
+- 間隔は1時間とする。
+  全候補の利用枠が尽きた時かペース保護でClaudeでの新しい作業を止めた時に、判断を伴わない定期の配送（`queue`や`report`など）だけがあれば2時間に延ばす。
+  初回や交代の起動、公開、ユーザーの伝言、`operations`など判断を伴う配送か未配送が残る時と、従量課金でClaudeの新しい作業を続けられる時は延ばさない。
   2026年12月21日のcirceでは17:57〜22:17のコスト10.42ドル（API換算）のうち監査役が5.14ドルを占めたためである。
 
 - オーケストレーターは自分に都合の悪い放置や逸脱を見落としやすい（12月6〜7日の夜には`/intervene`の会話が外から見つけた）。
@@ -259,7 +283,7 @@
 
 `atk run-script lane-run`は、決まった順序をコマンドへ移し、会話には読む・直す・確かめるだけを残す。
 直近57時間の記録（採用278件）では、普通のAWIの担当の費用は変更の大きさによらず中央値が約3.5ドルで、手順書の読み込み、計画・報告・指摘管理表の作成、待ち、統合の手数が占めていた。
-使う条件とモデルの選び方は`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」にある。
+使う条件とモデルの選び方は`agent-toolkit:process-loop/SKILL.md`「レーンの進め方」にある。
 
 - 工程は`claude -p`で直接起動する（`task`・`delegate`では担当用の案内と手順書が読み込まれ、試しの条件と変わる）。
   コマンド自体は`shell`の担当として動かし、リースの照合、引き継ぎ、終了の知らせに既存の経路を使う。

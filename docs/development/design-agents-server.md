@@ -500,10 +500,10 @@ MCPの通常の応答は絶対時刻を持たず、更新・出力の時刻と�
 labelが`-review`で終わるsessionの`completed`結果には、受領者が採否を確定する前に基準を読む次の操作を載せる。
 2026年10月1日に、レビュー結果を受け取った主体が`agent-basics:review-standards`を起動しないまま採否を確定し、合意のない指摘を「承認済み」として見送ったためである。
 判定にlabelを使うのは、`start`のlabelの凡例と`<役割名>.subagent.md`から生成するlabelがレビュー目的のsessionへ`-review`の末尾を与え、新しい状態や入力なしに観測した事象を覆えるためである（凡例を外れたlabelでは案内が出ない）。
-`agent-basics:reviewee-standards/references/reviewee.md`へ合意の条文を足す案は、同書が既に合意の確認を求めており読まれなかったことが原因のため採らない。
+`agent-basics:reviewee-standards`へ合意の条文を足す案は、同スキルが既に合意の確認を求めており読まれなかったことが原因のため採らない。
 案内を消す案は採否確定前の見送りを再発させるため採らない。
 `reader-fit-review`の結果の案内は、レビュー担当向けの`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「受領」へ分ける。
-2026年10月13日に、レビュー担当へレビューイー向けの`agent-basics:reviewee-standards/references/reviewee.md`を案内し、役割分離と受領時の読み込み先が食い違ったためである。
+2026年10月13日に、レビュー担当へレビューイー向けの`agent-basics:reviewee-standards`を案内し、役割分離と受領時の読み込み先が食い違ったためである。
 
 ### `気付いた改善点:`の案内
 
@@ -553,7 +553,7 @@ Codexには`CODEX_HOME`側のグローバル指示だけを読ませない設定
 
 `atk agents wait`の`expired`の後も会話再開用の最小状態は残り、`send_message`がそこから暗黙に再開するため、保持期限の超過だけを継続不能の根拠にしない。
 `expired`を継続不能と扱う運用は再開できるthreadを捨てて規範・計画・対象コードの読み直しを生み、期限内に継続させる別の運用を規範へ足す案も暗黙再開が同じ結果を与えるため採らない。
-判定条件は`agent-toolkit:delegate/references/continuation.md`「継続と新規起動」にある。
+判定条件は`agent-toolkit:delegate/references/wait.md`「継続と新規起動」にある。
 
 ### 読者別探索と`write`の方式
 

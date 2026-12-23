@@ -54,7 +54,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 
 ### 事前に防ぐ型と遮断後に対処する型
 
-費用の比べ方は`agent-basics/skills/agent-hook-design/references/claude-hooks-block-warn.md`にある。
+費用の比べ方は`agent-basics:agent-hook-design/SKILL.md`「設計の型」にある。
 CodexのBash全文取得では、閾値が出力上限から導かれていなかった間、読む前に`wc -l`・`wc -c`で測る事前工程が操作のたびに生じていた。
 事前計測の呼び出しは失敗しないため振り返りの候補にも現れず、費用が観測されなかった。
 閾値を出力上限から48KiBへ導いて遮断後に対処する型にそろえ、規範から事前計測を外した。
@@ -244,7 +244,9 @@ CodexとAntigravityでは、全ての操作の警告を続ける。
 - 猶予時にモデルがcronを予約する案は、最初から拒否されたturnでは操作の機会がなく、規範の想起も要るため採らない。
 - Remote Controlを無効にする案は、ユーザーの遠隔操作を失わせるため採らない。
 - 組織設定で省略される`classic.*`への依存を外し、コマンドhookの要求を`turn.complete`へ渡す。
-- コマンドhookが要求の保存、modが再開予約、usage-limit手順が再開後の工程、agents_serverが委譲先の解除待ちを持つ。
+- コマンドhookが要求の保存、modが再開予約、再開の通知が示す`work-contract`の復元の手順が再開後の工程、agents_serverが委譲先の解除待ちを持つ。
+  対象はClaude Codeのメインだけで、解除の予定時刻の後に再開の入力を予約し、一時的な`server_error`も1分・5分・15分の間隔で3回まで再開する。
+  委譲先・サブエージェント・`atk run-skill`・認証や課金のエラー・ユーザーの中止は対象外で、別のターンの開始かCLIの終了で予約を解除する。
   猶予通知の「実行中サブエージェント」は同じ会話のAgentを指し、agents_serverの委譲先の解除待ちへは当てはめない。
 - ホスト挙動の典拠は[mods API](https://code.claude.com/docs/en/plugins/mods/api)と[reference](https://code.claude.com/docs/en/plugins/mods/reference)で、2026年10月14日にClaude Code 2.1.299で確かめた。
   実上限時の`percentUsed`と、猶予後にターンが打ち切られたときのStopFailureの発火は観測しておらず、予約の永続化は検証の範囲に含めない。
@@ -633,7 +635,7 @@ Codexは、ターンの途中の入力がUserPromptSubmitを通るかの記録�
 
 ### 例示を含む発話
 
-例示の語を含む発話へ、`agent-toolkit:interpret-user-input/references/resolve-user-input.md`「原文の保持と取り込み」の所在を返す。
+例示の語を含む発話へ、`agent-toolkit:atk-mode/SKILL.md`「原文の保持と取り込み」の所在を返す。
 2026年10月5日のセッションでは、メインが受領の直後に同資料を全文読んだが、その項がその発話に当たると判断せず、例示の対象から自ら直列に調べ、ユーザーの指摘の後に例示を除いた探索で例示の外の対象が見つかった。
 2026年11月3日には、調査語のない指摘でメインが対応範囲を例のpytestへ狭め、ユーザーがCI全体の話だと訂正した（当時の注記は調査語との同時一致を条件にしていた）。
 

@@ -105,7 +105,7 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 | `chores_fast_model` | `codex:luna/medium,agy:gemini-helium/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
 | `write_model` | `agy:gemini-4-neon/medium,agy:gemini-helium/medium,claude:opus[1m]/medium,codex:astra/medium` |
 
-- 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）
+- 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[工程別モデル設定](../../agent-toolkit/skills/delegate/SKILL.md)を参照）
 - 日本語の文章: `write_models`の候補を、規範・開発文書・作業依頼（AWI）・質問や報告（UWI）・PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドの日本語の節の起草・改稿に使う（タイトルのみ・誤字や数語の訂正・表やコード例のみ・コメントは自動利用の対象外）。
   メールなど対象外の文章では、`write_models`の候補を使うようユーザーが指定したときだけ使う。
   執筆候補がすべて使えないときは依頼元が仕上げる。
