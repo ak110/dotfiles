@@ -136,14 +136,10 @@ def test_sweep_handles_tree_longer_than_path_max(has_git: bool) -> None:
 @pytest.mark.skipif(not sweep._DESCRIPTOR_WALK, reason="記述子による再帰の走査を使わない環境")
 def test_too_deep_tree_does_not_stop_other_reclamation() -> None:
     deep = _area("a-deep", days=8)
-    current = str(deep)
-    for _ in range(250):
-        current += "/d"
-        os.mkdir(current)
+    (deep / "/".join("d" * 150)).mkdir(parents=True)
     expired = _area("b-expired", days=8)
-    # 既定の上限まで重ねると、実行経路を記録するCIでは30秒かかるため、上限の側を下げる。  # pyfltr: allow-comment
     limit = sys.getrecursionlimit()
-    sys.setrecursionlimit(len(inspect.stack(0)) + 200)
+    sys.setrecursionlimit(len(inspect.stack(0)) + 150)
     try:
         result = managed_temp.sweep_managed_temp(now=_NOW)
     finally:
