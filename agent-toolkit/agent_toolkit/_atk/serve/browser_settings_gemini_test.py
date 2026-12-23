@@ -15,8 +15,8 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
     isolate_observation_refresh,
 )
 from agent_toolkit._common import model_pricing, usage_allocation, usage_observation
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import _main
-from agent_toolkit._testing.limit_policies import review_fields
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -50,7 +50,7 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         observed_at=now - 120,
         windows=(usage_observation.QuotaWindow("codex", "fixture", "codex:secondary", 10, now + 3600, now - 120),),
     )
-    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
+    limit_policies.seed(store, permissions=(), observations=(row,))
 
     def cli(*arguments: str) -> str:
         assert _main(tmp_path, *arguments) == 0
@@ -58,11 +58,9 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         printed.append(out + err)
         return out
 
-    claim = json.loads(cli("config", "allocation", "claim"))["claim"]
+    claimed = json.loads(cli("config", "allocation", "claim"))
     decision = tmp_path / "decision.json"
-    decision.write_text(
-        json.dumps({"claim": claim, "decision": {"reason": "締切を優先", **review_fields(), "next_review_at": now + 900}})
-    )
+    decision.write_text(limit_policies.submission(claimed, "締切を優先"))
     cli("config", "allocation", "commit", "--decision-file", str(decision))
 
     async def screen_field() -> playwright.async_api.Locator:

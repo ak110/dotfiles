@@ -140,6 +140,18 @@ class CodexTurnsMixin:
         session.record_turn_running()
         session.touch()
         await self._notify_waiters()
+        if session.codex_reply_start is None:
+            await self._fail_stopped_start(session, client)
+
+    async def _fail_stopped_start(self: CodexManager, session: SessionState, client: Any) -> None:
+        """応答を失ったturnを、動かしていたApp Serverが終わっていれば失敗で終える。  pyfltr: allow-comment
+
+        終わったApp Serverからは終了の通知が届かないため、実行中のまま残すと担当も待つ側も止まり続ける。
+        """
+        session.codex_reply_start = None
+        failure = getattr(client, "reader_failure", None)
+        if failure is not None and session.turn_start_ambiguous:
+            await self._handle_client_failure(failure, client)
 
     async def _start_turn(
         self: CodexManager,

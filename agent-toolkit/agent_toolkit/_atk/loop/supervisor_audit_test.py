@@ -522,7 +522,9 @@ def test_pace_protection_also_extends_periodic_interval(tmp_path, ops, monkeypat
 def test_paced_requires_a_fresh_pace_block(monkeypatch, reached, stale, blocked, expected):
     observed_at = NOW - claude_quota_guard.STALE_SECONDS - 1 if stale else NOW
     window = {"observed_at": observed_at, "resets_at": NOW + 7200}
-    prediction = usage_forecast.LimitTime("reached" if reached else "exhausted", at=NOW + 3600)
+    prediction = usage_forecast.LimitTime("exhausted", at=NOW + 3600)
+    launch_admission: typing.Any = launch_admission_port.admissions()
+    block = launch_admission.Admission(("claude", "", ""), None, cause="reached" if reached else "pace")
     monkeypatch.setattr(claude_quota_guard, "observed", lambda *, now: (window, prediction))
-    monkeypatch.setattr(launch_admission_port.admissions(), "claude_new_work_block", lambda: "pace" if blocked else None)
+    monkeypatch.setattr(launch_admission, "claude_new_work_block", lambda: block if blocked else None)
     assert supervisor_audit._paced(NOW) is expected

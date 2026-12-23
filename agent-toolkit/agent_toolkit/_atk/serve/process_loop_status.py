@@ -195,11 +195,10 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
     blocked = launch_admission.claude_new_work_block()
     if blocked is None:
         return None if prediction.kind in {"missing", "expired"} else False
-    decision = claude_quota_guard.evaluate(prediction, window=window)
-    if decision.reason == "reached":
+    if blocked.cause == "reached":
         return "週の利用枠の保護（理由 上限到達）"
     estimate = claude_quota_guard.format_release_estimate(
-        claude_quota_guard.released_at(window, now=now), explain=explain_release
+        None if blocked.review_at is None else blocked.review_at.timestamp(), explain=explain_release
     )
     until = f"、{estimate}" if estimate else ""
     finishing = (

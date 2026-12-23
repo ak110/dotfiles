@@ -35,13 +35,9 @@ _FREE_FAST_MODE_PERIODS = (
 """提供条件を変える場合は、対象のplanType、時差付き終端、根拠URLを同じ行に記録する。  pyfltr: allow-comment"""
 
 
-def allocation_deadline(updated_at: float, next_review_at: float) -> datetime.datetime:
+def allocation_deadline(updated_at: float) -> datetime.datetime | None:
     """同額期間中に保存した判断を、料金が変わった後の有料高速の根拠にしない。  pyfltr: allow-comment"""
-    deadline = datetime.datetime.fromtimestamp(next_review_at, datetime.UTC)
-    for _, end, _ in _FREE_FAST_MODE_PERIODS:
-        if updated_at < end.timestamp():
-            deadline = min(deadline, end)
-    return deadline
+    return min((end for _, end, _ in _FREE_FAST_MODE_PERIODS if updated_at < end.timestamp()), default=None)
 
 
 type Tier = Literal["priority", "default"]

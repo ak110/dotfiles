@@ -62,13 +62,11 @@ def local_key() -> str:
 
 def _paced(now: float) -> bool:
     try:
-        window, prediction = claude_quota_guard.observed(now=now)
-        return (
-            window is not None
-            and not claude_quota_guard.stale(window, now=now)
-            and claude_quota_guard.evaluate(prediction, window=window).reason == "pace"
-            and launch_admission_port.admissions().claude_new_work_block() is not None
-        )
+        window, _ = claude_quota_guard.observed(now=now)
+        if claude_quota_guard.stale(window, now=now):
+            return False
+        block = launch_admission_port.admissions().claude_new_work_block()
+        return block is not None and block.cause == "pace"
     except OSError, ValueError, RuntimeError:
         return False
 

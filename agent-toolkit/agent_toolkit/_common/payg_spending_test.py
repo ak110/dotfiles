@@ -868,3 +868,16 @@ def test_start_is_allowed_while_the_shown_room_covers_the_estimate(
     assert spending.fits(status, "ten", "delegate")
     _open(spending, "ten", "fits", budget=used + 10.0)
     assert not spending.fits(status, "ten", "delegate")
+
+
+@pytest.mark.parametrize(
+    ("engine", "used", "exhausted"),
+    [("codex", 84.0, False), ("codex", 86.0, True), ("codex", 96.0, True), ("claude", 74.0, False), ("claude", 76.0, True)],
+    ids=["次のturnが収まる", "収まらない", "余裕に届いた", "取り置きも収まる", "取り置きが収まらない"],
+)
+def test_budget_is_exhausted_when_the_next_turn_no_longer_fits(
+    spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch, engine: str, used: float, exhausted: bool
+) -> None:
+    monkeypatch.setattr(spending, "estimate_usd", lambda *_: 10.0)
+    status = dataclasses.replace(_status(budget=100.0), engine=engine, used_usd=used, margin_usd=5.0, reserved_usd=50.0)
+    assert spending.exhausted(status) is exhausted

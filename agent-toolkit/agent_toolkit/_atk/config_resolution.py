@@ -19,7 +19,7 @@ from agent_toolkit._common import (
     payg_budget,
     payg_spending,
     runtime_environment,
-    unavailable_candidates,
+    stop_reasons,
     usage_allocation,
     usage_forecast,
     usage_observation,
@@ -299,9 +299,8 @@ def subscription_covers_model(engine: str, model: str) -> bool:
 
 
 def _allocated_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str | None:
-    """保存済みの配分判断が許可の版と一致すれば、その工程の許可された候補を設定値の書式で返す。  pyfltr: allow-comment"""
-    saved = snapshot.last_decision if snapshot else None
-    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+    """保存済みの配分判断のうち、その工程の今許可された候補を設定値の書式で返す。  pyfltr: allow-comment"""
+    if snapshot is None or (saved := snapshot.last_decision) is None:
         return None
     candidates = []
     for candidate in saved.decision.candidates:
@@ -341,7 +340,7 @@ def prefer_metered(stage: str, candidate: ModelCandidate) -> bool:
     if candidate[0] not in payg_budget.ENGINES:
         return False
     snapshot = _allocation_snapshot()
-    if snapshot is None or (saved := snapshot.current) is None or saved.decision.next_review_at <= time.time():
+    if snapshot is None or (saved := snapshot.last_decision) is None:
         return False
     choices = _matching_choices(saved, stage, candidate)
     return bool(choices and choices[0].payment == usage_permissions.Payment.PAYG)
@@ -462,7 +461,7 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
 
 def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
     """明示した候補は置換せず、許可された接続のいずれかで使えるものを残す。 pyfltr: allow-comment"""
-    recorded = unavailable_candidates.load_unavailable_candidates(
+    recorded = candidate_exclusions.current_reasons(
         stage,
         launch_kind or ("write" if stage == "write" else "delegate"),
         now=datetime.datetime.now(datetime.UTC),
@@ -479,7 +478,7 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> s
             if kind == "payg" and not config_stage_models.reference(engine, kind):
                 continue
             scope = config_stage_models.connection_scope(engine, kind)
-            rejected = unavailable_candidates.rejected_models(scope)
+            rejected = stop_reasons.rejected_models(scope)
             catalog = config_stage_models.connection_catalog(engine, kind, fetch=False)
             resolved = model
             if catalog is not None:
@@ -549,20 +548,19 @@ def allocated_codex_fast(
     effort: str | None = None,
     now: datetime.datetime | None = None,
 ) -> codex_fast_mode.FastTier | None:
-    """工程・候補・支払いの速度判断を、次の見直しと同額期間の境界まで使う。  pyfltr: allow-comment"""
+    """工程・候補・支払いの速度判断を、同額期間の境界まで使う。  pyfltr: allow-comment"""
     if stage is None or model is None or payment is None:
         return None
     snapshot = _allocation_snapshot()
-    saved = snapshot.last_decision if snapshot else None
-    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+    if snapshot is None or (saved := snapshot.last_decision) is None:
         return None
     choices = _matching_choices(saved, stage, ("codex", model, effort or "medium"))
     fast = next((choice.fast for choice in choices if choice.payment.value == payment), None)
     if fast is None:
         return None
     instant = now or datetime.datetime.now(datetime.UTC)
-    deadline = codex_fast_mode.allocation_deadline(saved.updated_at, saved.decision.next_review_at)
-    if not saved.updated_at <= instant.timestamp() < deadline.timestamp():
+    deadline = codex_fast_mode.allocation_deadline(saved.updated_at)
+    if deadline is not None and instant >= deadline:
         return None
     return codex_fast_mode.FastTier(
         "priority" if fast else "default",
@@ -595,8 +593,7 @@ def _decided_payments(engine: str) -> tuple[ConnectionKind, ...]:
     if launch is None or launch[1][0] != engine:
         return ()
     snapshot = _allocation_snapshot()
-    saved = snapshot.last_decision if snapshot else None
-    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+    if snapshot is None or (saved := snapshot.last_decision) is None:
         return ()
     return tuple(choice.payment.value for choice in _matching_choices(saved, *launch))
 
@@ -789,10 +786,9 @@ INITIAL_LIMIT_POLICIES = {
 
 
 def limit_policy_in(snapshot: usage_allocation.Snapshot | None, engine: str) -> tuple[usage_allocation.LimitPolicy, str]:
-    """許可の版が一致する最新の判断の方針と`decision`、なければ初回方針と`initial`を返す。  pyfltr: allow-comment"""
+    """最新の判断の方針と`decision`、なければ初回方針と`initial`を返す。  pyfltr: allow-comment"""
     initial = INITIAL_LIMIT_POLICIES[engine]
-    saved = snapshot.last_decision if snapshot else None
-    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+    if snapshot is None or (saved := snapshot.last_decision) is None:
         return initial, "initial"
     for policy in saved.decision.limits:
         if policy.engine == engine:
