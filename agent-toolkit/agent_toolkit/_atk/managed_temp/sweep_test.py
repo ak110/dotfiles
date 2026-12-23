@@ -176,8 +176,14 @@ def test_legacy_state_is_collected_individually() -> None:
     orphan_reference.write_text(json.dumps({"path": str(paths.temp_root() / "gone-session")}), encoding="utf-8")
     (sessions / f"{'c' * 64}.lock").write_text("", encoding="utf-8")
 
+    unused, current = (state.parent / name for name in ("wi-policies-v2", "wi-policies-v3"))
+    for directory in (unused, current):
+        directory.mkdir()
+        (directory / "record.json").write_text("{}", encoding="utf-8")
+
     managed_temp.sweep_managed_temp(now=_NOW)
 
+    assert not unused.exists() and (current / "record.json").exists()
     assert live_registry.exists() and live_reference.exists()
     assert consuming_registry.exists() and consuming.exists()
     assert not orphan_registry.exists() and not orphan_lock.exists()

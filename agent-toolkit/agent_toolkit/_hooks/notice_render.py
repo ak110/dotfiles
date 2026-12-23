@@ -180,14 +180,6 @@ def review_receipt_materials(*, paths: Sequence[str]) -> NoticeText:
     return NoticeText(topic + "、".join(paths))
 
 
-def unread_output_evidence(*, path: str) -> NoticeText:
-    # 回収先のパスは省略せず、長い場合は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["UNREAD_OUTPUT_EVIDENCE_BODY"],
-        templates.ASSEMBLY["UNREAD_OUTPUT_EVIDENCE_FIX"].format(path=path),
-    )
-
-
 def bash_completion_record_failed() -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["BASH_COMPLETION_RECORD_FAILED_BODY"],
@@ -241,34 +233,6 @@ def entry_work(*, work: str, mode: str | None) -> NoticeText:
     # 作業とモードは起動時に登録済みの名前から選ぶため、任意長の入力ではない。  pyfltr: allow-comment
     mode_notice = templates.ASSEMBLY["ENTRY_WORK_MODE_NOTICE"].format(mode=mode) if mode else ""
     return NoticeText(templates.ASSEMBLY["ENTRY_WORK_BODY"].format(work=work, work_other=work, mode_notice=mode_notice))
-
-
-def free_text_task_launch(*, mode: str, document: str, role_name: str) -> NoticeText:
-    # 次回の起動に使う役割名・パスは省略せず、長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["FREE_TEXT_TASK_LAUNCH_BODY"].format(mode=mode, document=document),
-        templates.ASSEMBLY["FREE_TEXT_TASK_LAUNCH_FIX"].format(role_name=role_name, document=document),
-    )
-
-
-def task_launch_missing_inputs(*, error: str, expected_first: str, accepted: Sequence[str]) -> NoticeText:
-    # 再起動に使う命令行と入力名は省略せず、長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        error,
-        templates.ASSEMBLY["TASK_LAUNCH_MISSING_INPUTS_FIX"].format(
-            expected_first=expected_first, accepted=", ".join(accepted)
-        ),
-    )
-
-
-def task_launch_extra_lines(
-    *, document: str, expected_first: str, accepted: Sequence[str], violations: Sequence[str]
-) -> NoticeText:
-    shown = "\n".join(f"  {line}" for line in violations[:5])
-    return NoticeText(
-        templates.ASSEMBLY["TASK_LAUNCH_EXTRA_LINES_BODY"].format(document=document, shown=shown),
-        templates.ASSEMBLY["TASK_LAUNCH_EXTRA_LINES_FIX"].format(expected_first=expected_first, accepted=", ".join(accepted)),
-    )
 
 
 def example_scope(*, sentences: Sequence[str], urls: Sequence[int], materials: Sequence[int]) -> NoticeText:
@@ -345,21 +309,6 @@ def git_autosquash_ambiguous(*, flag: str, oid: str, revise: bool) -> NoticeText
     )
 
 
-def lockfile_edit(*, tool_name: str, label: str, paths: Sequence[str]) -> NoticeText:
-    # 再生成の対象を特定できるよう、長い一覧も共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
-    quoted_paths = "、".join(f"`{path}`" for path in paths)
-    return NoticeText(
-        templates.ASSEMBLY["LOCKFILE_EDIT_BODY"].format(tool_name=tool_name, quoted_paths=quoted_paths),
-        templates._LOCKFILE_EDIT_FIX[label],
-    )
-
-
-def manifest_edit(*, tool_name: str, label: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["MANIFEST_EDIT_BODY"].format(tool_name=tool_name, label=label), templates._MANIFEST_EDIT_FIX[label]
-    )
-
-
 def replacement_character(*, tool_name: str, field: str, value: str, position: int) -> NoticeText:
     sample = value[max(0, position - 10) : position + 11]
     return NoticeText(
@@ -413,14 +362,15 @@ def subagent_entry(*, playbook: str) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["SUBAGENT_ENTRY_BODY"].format(playbook=playbook))
 
 
-def delegated_compaction(*, playbook: str, contract: str | None, whole_contract: str | None, handoff: str | None) -> NoticeText:
+def delegated_compaction(
+    *, playbook: str, own_records: Sequence[str], whole_contract: str | None, handoff: str | None
+) -> NoticeText:
     # すべてのパスを示し、通知が長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     targets = [
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS"].format(playbook=playbook),
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS_2"],
     ]
-    if contract is not None:
-        targets.insert(0, templates.ASSEMBLY["DELEGATED_COMPACTION_PART"].format(contract=contract))
+    targets[:0] = [templates.ASSEMBLY["DELEGATED_COMPACTION_PART"].format(record=record) for record in own_records]
     if whole_contract is not None:
         targets.append(templates.ASSEMBLY["DELEGATED_COMPACTION_PART_2"].format(whole_contract=whole_contract))
     if handoff is not None:

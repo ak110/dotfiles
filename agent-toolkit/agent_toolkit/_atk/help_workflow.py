@@ -38,21 +38,32 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk lane integrate": {
         "summary": "レビュー済みレーンを統合し最終化する",
         "epilog": (
-            "実行例:\n\n  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <40桁のSHA> "
-            "--manifest <統合入力の絶対パス> "
-            "--writer-session <合意済み書込担当のセッションID> "
-            "--writer-session <別の合意済み書込担当のセッションID>\n\n"
-            "manifestの例（1行目は保存済み計画とWIの採用、2行目は計画なし・WIの採否を延期）:\n\n"
-            '  {"plans": [{"name": "<計画ファイル名>", "commands": [], "saved": "<保存済み計画の絶対パス>"}], '
-            '"wis": [{"name": "<WIファイル名>", "commands": [["atk", "wi", "adopt", "<WIファイル名>", '
-            '"--note=<採用の根拠>"]]}], '
-            '"verification": [["<検証コマンド>", "<引数>"]]}\n'
-            '  {"plans": [], "wis": [{"name": "<WIファイル名>", "commands": []}], "verification": []}\n\n'
-            "延期するWIには、統合の前に`atk wi record-observation`で再開記録（再開区分「反映後の観測だけが残る」と、"
-            "統合範囲の実装commit）を保存する。\n\n"
-            "実値の取得:\n\n  atk agents list\n\n対象のHEADは受理した実行レビューのレビューHEADを使う。" + REVIEWED_HEAD_RULE
+            "実行例:\n"
+            "\n"
+            "  atk lane integrate --record <所有登録の絶対パス> --check-only\n"
+            "  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <レビュー済みHEAD>\n"
+            "  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <レビュー済みHEAD> --manifest <統合入力の絶対パス>\n"
+            "\n"
+            "--manifestを書く例（採用・不採用・未完を1件ずつ。未完はcommandsを空にし、processed_wisに入れない）:\n"
+            "\n"
+            '  {"wis": [{"name": "<WI1>", "commands": [["atk", "wi", "adopt", "<WI1>", "--note=<根拠>"]]}, {"name": "<WI2>", "commands": [["atk", "wi", "reject", "<WI2>", "--note=<理由>"]]}, {"name": "<WI3>", "commands": []}], "processed_wis": ["<WI1>", "<WI2>"]}'
         ),
-        "description": "レビュー済みレーンを統合し最終化する。\n\nレーンを統合先へ統合し、計画の保存とWIの終了までを再開できる形で行う。\n使う形: まず`--check-only`で入力を検査し、同じ引数から外して実行する。公開担当の制限で統合できない場所では`atk lane handoff`で渡す。\nmanifest: `plans`・`wis`は{name, commands}の配列、`verification`は取り込み後の検証コマンドの配列。最終化のメモは{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を展開し、ファイルで渡すメモは--note-file {{expand-file:<絶対パス>}}と書く（参照を直接渡したファイルの中身は置き換わらない）。\n中断した時: 検証が失敗しても統合先は変わらない。統合先が先に進んだ時（target_advanced、終了1）と競合を解いた後は、今のHEADと--restart-reviewでやり直す。統合の後の失敗は、--restart-reviewを外した同じ入力で未完了の最終化だけを続け、コマンドだけを直すなら--amend-finalizationを使う。",
+        "description": (
+            "レビュー済みレーンを統合し最終化する。\n"
+            "\n"
+            "目的: レーンの変更を統合先へ取り込み、計画の保存・WIの採否・選定の更新まで行う（止まっても再開できる）。"
+            "\n"
+            "利用場面: レーンのレビューと検証が終わったとき。--check-onlyは、レビューを頼む前と統合の直前に使う。"
+            "公開担当の制限で統合できない場合はatk lane handoffで渡す。"
+            "\n"
+            "対象と出力: --recordと--reviewed-headだけで、割当の未処置の全件を採用する。"
+            "工程・HEAD・実行記録をJSONで返す。\n"
+            "前提: レーンの作業ツリーに未commitの変更と未追跡ファイルがなく、レビューしたHEADが今のHEADと一致する。"
+            "\n"
+            "復元・後始末: 統合先が先に進んだ時と競合を解消した後は、現在のHEADと--restart-reviewで再開する。"
+            "Git統合の後に止まった時は、--restart-reviewを外して同じ入力で再開する。"
+            "競合ではmerge commitを作ってから再開する。"
+        ),
     },
     "atk run-script": {
         "summary": "登録済みの補助スクリプトを実行する",
@@ -76,8 +87,35 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi add": {
         "summary": "エントリをinboxへ投入する",
-        "description": "エントリをinboxへ投入する。\n\n目的: AWIまたはUWIをinboxへ1件以上投入する。要求を後続の処理担当が処理できるキューへ残し、口頭のまま失われないようにする。\n利用場面: 改善要求、不具合、確認事項を後続のセッションへ引き継ぐとき。投入と同じ入力を副作用なしで検証するとき。\n対象と出力: private-notesリポジトリのinboxへファイルを追加し、commit・pushする。書き込み前に確定した本文と保存結果から読み直した本文が一致するかを確かめ、不一致では非0で終了して差異の特定に必要な内容を標準エラーへ書く。`--dry-run`では検証だけにとどめ、private-notes、remoteおよび対象リポジトリのいずれも変更せず、検証済み原稿のH1から最初のフェンス外H2直前までを原文の改行・空白・末尾空行のまま標準出力とmanaged-tempへ出力し、入力パス・冒頭保存先・文字数を返す。`--opening-output`がないときの冒頭は`出力保存先:`と同じディレクトリに置き、単一原稿では`draft-opening.md`、複数原稿では`--body-file`の入力順に1から数えた`draft-opening-<番号>.md`とする。frontmatterと管理用見出しは含めない。複数原稿は全件検証後に入力ごとに返す。その実行の標準出力の全体（冒頭、成功行、先送りの候補などを含む）を複数原稿でも1つのファイルとしてmanaged-tempへ保存し、最後の行の`出力保存先:`で絶対パスを示す（候補がないときも保存し、保存先の行自体は含めない）。検証・抽出保存・出力保存の失敗は非0で終了する。AWIでは、本文全体（逐語引用の節・引用・コードブロックを除く）から、判断を処理工程へ回す言い回しや見出しに一致する行を、保存と`--dry-run`のどちらでも`情報:`の行で先送りの候補として行番号と一致した語句つきで標準出力へ示す。候補は投入前レビューが判定する材料であり、成否と終了コードを変えない。\nAWIの種類: 原稿のfrontmatterに要望だけなら`kind: feature`、不具合や目標未達を含むなら`kind: bug`を書く。未指定や他の値は未分類として保存する。保存時は標準エラー、--dry-runでは標準出力に警告を出す。\n原稿ごとの依存: frontmatterの`key: prevention`を別の原稿の`needs: [prevention]`と本文の`{{key:prevention}}`から参照する。`needs`には保存済みWIのファイル名も指定できる。`--depends-on`は全原稿に共通。dry-runはキーが解決される予定を示す。\n再投入: 原稿の`proposal_id`、または解決できた作業契約の一時領域名とキーの組（`<領域名>/<キー>`）で既存の原稿を識別する。同じ識別子で内容が変わった場合は保存せずに拒否する。識別子がないAWIも、作業契約を解決できる場合は、同じ作業契約で保存される内容（起草の基点のOIDを除く）が一致するときは再登録しない。dry-runでも再登録を省く原稿を警告で示す。\n保存と同時の着手: `--start-processing`は保存した項目をそのままprocessingへ移し、`atk wi start-processing`と同じ所有を書く（調査・実装の基準にする新規のAWIを選定の候補に入れずに押さえる）。冷却期限: `--cooldown-until`と根拠の`--cooldown-reason`、または`--recheck`（本文に`## 再確認の手順`を要する）で保存時に付けられる。手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。`--hold`はユーザーの保留で、エージェント環境では`--user-instruction`がなければ拒否する。\n優先度: AWIの原稿のfrontmatterに `priority: high`（急ぐ）か `priority: low`（軽微）を書く。省略は `normal` で、付ける条件は`agent-toolkit:manage-wi/references/wi-fields.md`「優先度」にある。\n前提: 本文を`--body-file`または$EDITORで与える。対象リポジトリは省略時にカレントworktreeから解決する。\n復元・後始末: 投入した項目は`atk wi rm`で削除でき、削除後もprivate-notesのGit履歴から復元できる。`--dry-run`の抽出ファイルと出力ファイルは作成主体が検収・受渡しを終えてから回収し、残したファイルはmanaged-tempの7日保持後の自動削除に従う。",
-        "epilog": "実行例:\n\n  atk wi add --body-file=<WI原稿の絶対パス>\n  atk wi add --target-repo=~/dotfiles --body-file=<WI原稿の絶対パス>",
+        "description": (
+            "エントリをinboxへ投入する。\n"
+            "\n"
+            "目的: AWI（作業）かUWI（ユーザーへの質問・報告）をprivate-notesのinboxへ1件以上保存し、commit・pushする。"
+            "\n"
+            "利用場面: 要求・不具合・確認事項を後の担当へ引き継ぐとき。\n"
+            "対象と出力: 保存したファイル名を返す。--dry-runは保存せずに原稿を検証し、冒頭の抜粋と、判断を先送りしている疑いのある行（情報: の行。"
+            "成否には影響しない）を示す。\n"
+            "原稿: H1に表題、H2の「## 反映内容と反映先」に内容を書く。"
+            "先頭のfrontmatterには、kind（要望だけならfeature、不具合を含むならbug）と、急ぐ・軽微な時だけpriority（high・low）を書く。"
+            "複数の原稿の間の依存は、先の原稿のkeyを後の原稿のneedsに並べ、本文では{{key:<キー>}}で参照する。"
+            "\n"
+            "前提: 対象リポジトリは--target-repoか、今いる作業ツリーで決まる。"
+            "\n"
+            "復元・後始末: atk wi rmで削除できる（Git履歴に残る）。"
+        ),
+        "epilog": (
+            "実行例:\n"
+            "\n"
+            "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --dry-run\n"
+            "  atk wi add --body-file=<原稿の絶対パス> --source=<スキル名> --target-repo=<対象の作業ツリー>\n"
+            "  atk wi add --type=uwi --question-file=<質問のJSONの絶対パス> --source=<スキル名>\n"
+            "  atk wi add --type=uwi --question-type=post-approval --body-file=<「# 報告: 」で始まる原稿の絶対パス> --source=<スキル名>\n"
+            "\n"
+            "質問のJSONの例:\n"
+            "\n"
+            '  {"question": "<問い>", "choices": [{"label": "<案1>", "description": "<選んだ結果>"}, {"label": "<案2>", "description": "<選んだ結果>"}], "reason": "[出所: なし] <尋ねる理由>", "verification": "不要（<理由>）", "body": "<背景。'
+            '省略可>"}'
+        ),
     },
     "atk wi verify-merge": {
         "summary": "マージ用WIの完全OIDとCIを確認する",
@@ -98,27 +136,29 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi list": {
         "summary": "エントリを1件1行で一覧表示する",
-        "description": "エントリを1件1行で一覧表示する。\n\n目的: 対象リポジトリと状態で限定したキュー項目を、ファイル名、target_repo、状態ラベル、本文冒頭の要約とともに列挙する。\n利用場面: 未処理の項目を把握するとき。処理対象の件数を確認するとき。ユーザーコメント付きのAWIを集めるとき（`--user-comment yes`）。implementで実装を終えた取り込み待ちのAWIを集めるとき（`--merge-branch yes`）。implementでマージ用へ更新しても`source`は由来の記録として元の値のまま残るため、`--source=implement`では取り込み待ちを網羅できない。\n対象と出力: private-notesを読み取り、標準出力へ1件1行で書く。エージェント環境では1行1レコードのJSON Lines、それ以外では形式の省略時にテキストで表示する。エージェント環境の長い出力は生成側が全量を保存して保存先と行数を返す。processingの項目には所有者を出す。JSON Linesでは`owner`（`kind`・`host`・`place`・`status`・`session`・`acquired`・`elapsed_seconds`）、テキストでは行末の`owner=<種類>@<ユーザー>@<ホスト> owner_status=<判定> elapsed=<経過>`である（OSユーザーの記録がない旧版の着手は`<種類>@<ホスト>`）（所有の記録がなければ`owner`はnull、テキストは`owner=未記録`）。種類は`conversation`（対話のセッション）・`delegate`（委譲先）・`lane`（このホストのレーンの所有登録が割り当てた委譲先）・`process_loop`（巡回のスーパーバイザー）・`user`（エージェント環境でない着手）・`legacy`（旧版の着手）で、別の場所の所有者は記録された種類をそのまま出す。場所はホスト名・OSユーザー・OSの種類の組で、同じPCでもOSユーザーが違うかWindowsとWSLなら別の場所とする。判定は`alive`（同じ場所で生存を確かめた）・`other_host`（別の場所の所有で、その場所の照会が判定する）・`unknown`（同じ場所で生死を確かめられない）・`ended`（所有者の終了を確かめた。既定の照会でinboxへ戻る）である。\n前提: --closed-since・--closed-untilで期間を指定すると、既定では同期や所有の照合をせず手元の採否記録だけを読む。日時を確認できない項目は含まない。期間を指定しない場合は、既定では同期の後に所有を照合する。`--skip-pull`は同期と所有の照合を省き、項目や共有履歴を変えずに手元の状態を読む。最新の状態は取り込まない。必ず同期する場合は`--pull`を指定する。\n復元・後始末: 所有者の終了を確かめた処理中の項目はinboxへ戻し、添付`history.md`に経緯を追記する。照会したセッション自身の所有記録も更新することがある。これらの変更はprivate-notesにcommit・pushする。",
+        "description": (
+            "エントリを1件1行で一覧表示する。\n"
+            "\n"
+            "目的: 対象リポジトリと状態で絞ったWIの、ファイル名・状態・要約・所有者を示す。"
+            "\n"
+            "利用場面: 未処理の項目や処理中の担当を調べるとき。件数を数えるとき。"
+            "着手する候補を選ぶとき。\n"
+            "対象と出力: エージェント環境では1行1件のJSON Lines、端末ではテキストで返す。"
+            "所有者のowner_status（JSONではowner.status）は、alive（この場所で動いている）・other_host（別の場所が持つ）・unknown（確かめられない）・ended（終わった）で表す。"
+            "\n"
+            "前提: 省略時は今いるリポジトリの未完了（active）だけを、同期してから読む。"
+            "--closed-since・--closed-untilを付けると手元の記録だけを読む。"
+            "\n"
+            "復元・後始末: 所有者の終了を確かめた処理中の項目は、照会の時にinboxへ戻る（--skip-pullでは変えない）。"
+        ),
         "epilog": (
-            "現在の重複確認にはactiveを、過去の存在確認にはallを指定し、本文を比べて一致を確かめる。\n\n実行例:\n\n"
-            "  atk wi list --state=active\n  atk wi list --state=all\n  atk wi list --state=all --created-since=2026-12-14\n\n"
-            "時差付きの日時で1日分の採用件数を数える（開始を含み、終了を含まない）:\n"
-            "  atk wi list --state=adopted --count --closed-since=2026-12-14T00:00:00+09:00 "
-            "--closed-until=2026-12-15T00:00:00+09:00\n\n"
-            "着手するWIを古い順に選ぶための全候補の取得（初回は1行目で開始時集合を保存する。再判定は2行目で取り直す）:\n\n"
-            "  atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> "
-            '--target-branch=auto --pull --snapshot-output "<開始時集合JSONの絶対パス>"\n'
-            "  atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> "
-            "--target-branch=auto --pull\n\n"
-            "process-loopの登録全体では次の1回で全系統を取得し、target_repoで分ける。系統の登録がある対象だけ、さらにtarget_branchで分ける。\n"
-            "  atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pull\n\n"
-            "単体の候補取得ではコミットの比較に使う対象worktreeの絶対パスを指定する。登録済みの系統の選定に渡す場合は、選定先と同じ系統を指定する。\n"
-            "終了0を確認し、標準出力だけを候補JSONLとして保存してatk run-script pick-wi-checkの--candidate-fileへ渡す。"
-            "選定の入力例はatk run-script pick-wi-check -- --helpを参照する。\n"
-            "readyがtrueなら依存などの待ちは解消している。新たな着手の候補はreadyがtrueかつstateがinboxの中から、割当済みを除いて選ぶ。\n"
-            "processingは新たに着手させず、現在の担当や再開を確認する。同じ対象内で先行WIを待つ候補はprerequisitesに先行WIを示す。\n"
-            "候補がない場合は終了0で理由を標準エラーへ示す。明示した系統が未登録なら非0で理由と次の操作を示す。\n"
-            "--new-sinceは開始時集合からの差分の確認に使う。選定時は差分に限定せず、全候補を使う。"
+            "実行例:\n"
+            "\n"
+            "  atk wi list\n"
+            "  atk wi list --state=processing --target-repo=<対象の作業ツリー> --skip-pull\n"
+            "  atk wi list --state=all --target-repo=all --created-since=2026-12-14 --summary-only\n"
+            "  atk wi list --state=adopted --count --closed-since=2026-12-14T00:00:00+09:00 --closed-until=2026-12-15T00:00:00+09:00\n"
+            "  atk wi list --state=processable --selection-candidates --jsonl --target-repo=<対象の作業ツリー> --target-branch=auto --pull"
         ),
     },
     "atk wi show": {
@@ -185,8 +225,30 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi edit": {
         "summary": "エントリの本文とメタデータを編集する",
-        "description": "エントリの本文とメタデータを編集する。\n\ninbox・processing・holdの項目の本文とメタデータを書き換え、commit・pushする。状態は変わらない。\n使う形: 本文の置換は`--body-file`、追記は`--append --body-file`（`## 追記:`か`## 経緯: <主題>`の見出しで始める）、詳細化は`--detail`、保存前の確認は`--dry-run`（冒頭の抽出と保存先を示し、何も変えない）。冷却期限は`--cooldown-until`と`--cooldown-reason`、時刻の分からない待ちは`--recheck`で付け、空文字列の`--cooldown-until`で外す。優先度は原稿のfrontmatterの`priority`に書く。\n注意: ファイル名を省くと、inboxの最も新しい項目を$EDITORで開く。エージェントの実行環境では`## ユーザーコメント`は編集の対象外で、逐語引用へ移した後だけ`--move-user-comment`で消せる。スレッド形式のUWIへの追記はユーザーへの返信になる。拒否した時は何も保存せず、理由と次の操作を示す。\n戻す: 前の本文はprivate-notesのGit履歴に残る。",
-        "epilog": "実行例:\n\n  atk wi edit <WIのファイル名> --body-file=<WI原稿の絶対パス>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
+        "description": (
+            "エントリの本文とメタデータを編集する。\n"
+            "\n"
+            "目的: 保存済みの項目の本文を置き換えるか追記し、commit・pushする。"
+            "\n"
+            "利用場面: 要求へ情報を足す、誤りを直す、詳細化を保存する、冷却期限や優先度を変えるとき。"
+            "\n"
+            "対象と出力: 未完了（inbox・processing・hold）の項目だけを変え、状態は変えない。"
+            "原稿の先頭のfrontmatterに書いたメタデータ（priorityなど）だけを変え、書かないものは保つ。"
+            "「## ユーザーコメント」の節は変えずに残す。\n"
+            "追記: AWIでは、足す要件を「## 追記: <主題>」、試行の経緯を「## 経緯: <主題>」で始める（経緯は添付に移る）。"
+            "UWIへの追記は、エージェントの返事の投稿になる。\n"
+            "前提: 非対話の編集ではFILENAMEと--body-fileを指定する（省くと$EDITORで開く）。"
+            "\n"
+            "復元・後始末: 編集前の内容はprivate-notesのGit履歴に残る。"
+        ),
+        "epilog": (
+            "実行例:\n"
+            "\n"
+            "  atk wi edit <WIのファイル名> --body-file=<原稿の絶対パス> --dry-run\n"
+            "  atk wi edit <WIのファイル名> --body-file=<原稿の絶対パス>\n"
+            "  atk wi edit <WIのファイル名> --append --body-file=<追記の絶対パス>\n"
+            "  atk wi edit <WIのファイル名> --detail --body-file=<詳細化した原稿の絶対パス>"
+        ),
     },
     "atk wi record-observation": {
         "summary": "反映後の観測の再開記録を保存する",
@@ -285,11 +347,27 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop judgment": {
         "summary": "画面の概要に点検報告を残す、または段取りと選定の判断を記録・取消する",
-        "description": "現在のオーケストレーターが、その場所の段取りと、割り当てなかったWIごとの判断を記録する。reportでは画面の概要に点検報告を記録する。通知UWIは作らない。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、その場所の段取りを交代の理由によらず後任へ渡す。\n利用場面: その場所だけの段取り（レーンを増やさない理由、枠待ち、起動の順番など）を決めたとき（lane-reason）、選定の候補を割り当てなかったとき（selection）。1件のWIに結び付く判断はそのWIへ追記し、複数のWIやレーンに及ぶ指示はAWIの先行適用へ書く。\n対象と出力: reportは同じセッション・点検秒で置き換え、直近20件を残す（--clear不可）。次のリリースのWI一覧を自動で添え、点検報告の実施時刻も記録する。`lane-reason`は、process-loopの状態ディレクトリの`judgment.json`へ300文字以内の本文で1件だけ書き、書くたびに置き換え、記録時点のレーン一覧も残す。スーパーバイザーが後任を起動するときに作業契約`contract.md`の「この場所の段取り」の節へ載せ、process-loop画面の「指示」タブにも出す。`selection`は、WIのファイル名をキー、60文字以内で改行のない判断を値とするJSONオブジェクトを`--file`で受け取り、複数件を1回で`selection.json`へ記録する（空の値はその1件を消す）。最後に出した`atk wi process-loop candidates`の表にないWIが1件でもあれば、何も記録しない。判断は次の表に載り、後任の作業契約には載せない。\n前提: 現在のオーケストレーターのセッションから実行する。他のセッションからは失敗し、記録を変えない。\n復元・後始末: `lane-reason`は`--clear`で記録を取り消す。`selection`は、取り消すWIの値を空にした`--file`で消す。",
-        "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text 'Claudeの週の利用枠が経過の割合を超えたため、レーンを増やさない（外す条件: 使用率が経過の割合以下）'\n"
-        "  atk wi process-loop judgment report --checked-at 2026-12-11T13:00:00+09:00 --file report.md\n"
-        "  atk wi process-loop judgment lane-reason --clear\n"
-        "  atk wi process-loop judgment selection --file selection.json",
+        "description": (
+            "オーケストレーターの判断を記録し、process-loop画面でユーザーが読めるようにする。"
+            "\n"
+            "\n"
+            "目的: 点検報告（report）、その場所だけの段取り（lane-reason）、割り当てなかったWIごとの判断（selection）を残す。"
+            "\n"
+            "利用場面: 点検を終えたとき、段取りを決めたとき、候補を割り当てなかったとき。"
+            "1件のWIに結び付く判断はそのWIへ追記する。\n"
+            "対象と出力: reportは直近20件を残す。lane-reasonは1件だけを持ち、後任へ引き継ぐ。"
+            "selectionは、WI名をキー、60文字以内の判断を値とするJSONで複数件を一度に書く（最後に出したcandidatesの表にないWIがあれば何も書かない）。"
+            "\n"
+            "前提: 現在のオーケストレーターのセッションから実行する。\n"
+            "復元・後始末: lane-reasonは--clear、selectionは値を空にして消す。"
+        ),
+        "epilog": (
+            "実行例:\n"
+            "\n"
+            "  atk wi process-loop judgment report --file <本文の絶対パス>\n"
+            "  atk wi process-loop judgment lane-reason --text '<段取り（外す条件: <条件>）>'\n"
+            "  atk wi process-loop judgment selection --file <JSONの絶対パス>"
+        ),
     },
     "atk wi process-loop periodic-done": {
         "summary": "オーケストレーターが済ませた効率の点検を記録する",
@@ -359,8 +437,28 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane create": {
         "summary": "レーン専用資源を準備して割当を登録する",
-        "description": "レーン専用資源を準備して割当を登録する。\n\n目的: レーンの専用worktreeとbranchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）に作り、割当識別子と割り当てたWIで登録する。レーンの作業を他の作業ツリーから隔離し、使い終えた枠を持ち主のセッションに依らず回収できるようにする。\n利用場面: 初期レーンを起動する前、統合済みレーンを同じ資源で再開するとき、中断したレーンを再開するとき。\n対象と出力: --integration-worktree、または--repo（作業ツリーの最上位）と--base-branchの組に、laneと、割り当てるWIの出所（process-wiは--selection-file、選定YAMLを使わないprocess-loopは--wiの反復）を加えて指定する。同じmerge_branchの未終了WIは全件をまとめて指定する。専用branch・worktree・表示番号display_lane・record_pathをJSONで返す。同じ割当識別子の登録があれば、その資源と成果を再利用する（作ったセッションが終わっていても同じ）。\nWIの状態: 割り当てるWIのうちinboxのものを、作業ツリーの準備より先にprocessingにし、操作したセッションを所有者にする（started_wis）。担当は`atk wi start-processing`で所有を引き継ぐ。冷却期限・別リポジトリの先行・未回答のUWIなどを待つWIは着手せずに割り当てへ残す（not_started_wis）。別のセッションか場所が処理中のWIは割り当てから外して続ける（dropped_wis）。残りがなければ割り当てを変えずに終了2とし、--selection-fileの割当では外すWIが1件でもあれば終了2とする。準備の失敗では、この操作で着手したWIだけをinboxへ戻す。--wiの縮小では、外したWIのうち操作したセッションが所有するものをinboxへ戻す（returned_wis）。\n上限: --selection-fileで一部のWIだけを選んだ場合も、`atk status`と同じく対象リポジトリ・系統の着手可能な候補全体（N件）からレーン数の上限を決める。(N+9)//10を基準とし、最小1、最大は4と論理CPU数の半分（切り捨て）の大きい方とする。自動配分・明示番号・明示パス・再開・番号の付け替えのすべてで上限外の番号には作らない。上限内に空きがなければ、各番号を使う割当を示して終了2とする。上限が下がる前から上限外の番号で稼働中の割当は止めない。\n書き込みの権限: ローカル資源への操作は割当のWIを同一ホストの別のセッションがリース中（processing）なら拒否する。別ホストのリースは通常の--wi縮小でbranchを動かさずに外せ、同一ホストの他のセッションのリースは稼働がない状態で--force（任意の--reason）を付けた--wi縮小に限り外せる（統合途中や新--wiに他のセッションのリースが残る場合は拒否）。--session-idは操作するセッションで、省略すると実行環境から解決する。\n前提: --worktreeを省略すると、同じGitリポジトリの主作業ツリーの.claude/worktrees/process-wi-<番号>（系統を登録したrepositoryではprocess-wi-<統合先ブランチ>-<番号>）を作成先とする。WorktreeCreate hookへ渡す名前も作成先と同じ名前とする。番号を別の割当が使っていれば上限内の空き番号へ作る。--commands-fileはcreate・prepare・deleteをキーとするJSON objectで、値はshellを使わないargv配列。各引数の{repo}・{worktree}・{branch}・{lane}を資源の値へ展開し、repoをcwdとして実行する。--timeoutの正の有限上限（省略600秒）は、固有手順、hook定義にtimeoutがないWorktreeCreate・WorktreeRemove hook、atk lane integrateの最終化操作へ適用する。\n復元・後始末: 失敗時は資源と登録を保持して回復へ使う。使い終えた割当はatk lane deleteで回収する。",
-        "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>",
+        "description": (
+            "レーン専用資源を準備して割当を登録する。\n"
+            "\n"
+            "目的: レーン専用の作業ツリーとbranchを作り、割り当てるWIを着手（processing）にして登録する。"
+            "\n"
+            "利用場面: レーン担当を起動する前と、止まったレーンを同じ資源で再開するとき。"
+            "\n"
+            "対象と出力: 作業ツリー・branch・表示番号・所有登録（record_path）をJSONで返す。"
+            "同じ割当識別子の登録があれば再利用する。待ちがあって着手しなかったWIはnot_started_wis、別の担当が処理中で外したWIはdropped_wisに示す。"
+            "\n"
+            "前提: レーン数は上限（候補10件につき1本、最大は4か論理CPU数の半分の大きい方）までで、空きがなければ終了2で使用中の割当を示す。"
+            "基点にscripts/lane-commands.jsonがあれば--commands-fileが要る（拒否の文が完成形を示す）。"
+            "\n"
+            "復元・後始末: 失敗しても資源と登録は残るので、同じコマンドで続ける。"
+            "使い終えたらatk lane deleteで回収する。"
+        ),
+        "epilog": (
+            "実行例:\n"
+            "\n"
+            "  atk lane create --integration-worktree <統合先の作業ツリー> --lane lane-<先頭のWIのID> --wi <WI1> --wi <WI2>\n"
+            "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-01 --selection-file <選定YAMLの絶対パス>"
+        ),
     },
     "atk lane merge-release": {
         "summary": "公開済みのリリースを統合先のbranchへ戻す",

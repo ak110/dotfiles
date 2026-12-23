@@ -121,16 +121,6 @@ def test_retired_stage_keys_are_rejected_with_migration_guidance(tmp_path, confi
     assert config.candidates(stage) == (_INITIAL, "initial")
 
 
-@pytest.mark.parametrize("arguments", [[], ["show"], ["codex-primary"], ["unknown"]])
-def test_engine_order_is_retired_with_guidance_and_never_writes(tmp_path, config, arguments):
-    path = _write_config(tmp_path, {"claude_code_mode": "false"})
-    before = path.read_bytes()
-    result = config("engine-order", *arguments)
-    assert result.code == 2 and not result.out
-    assert "engine-order" in result.err and "atk config usage" in result.err
-    assert path.read_bytes() == before
-
-
 @pytest.mark.parametrize("stage", _STAGES)
 def test_environment_then_temporary_then_saved_then_initial(tmp_path, monkeypatch, config, stage):
     key = f"{stage}_models"

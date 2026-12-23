@@ -910,6 +910,10 @@ def hook_diagnostics(record: dict[str, typing.Any], event: str) -> pathlib.Path:
     return directory
 
 
+DEFAULT_TIMEOUT = 600
+"""固有手順・timeoutのないhook・統合の最終化操作の上限秒数の既定値。  pyfltr: allow-comment"""
+
+
 def positive_timeout(value: str) -> float:
     seconds = float(value)
     if not math.isfinite(seconds) or seconds <= 0:

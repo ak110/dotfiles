@@ -17,7 +17,9 @@ def test_delegated_reread_resolves_the_path_delivered_at_start(monkeypatch: pyte
     path = managed_temp.create_managed_temp("work-contract") / "work-contract.md"
     path.write_text("## 目的\n\n依頼を終える。\n", encoding="utf-8")
     notice = message_format.auto_message(
-        f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{path}", source="agents-server", kind=delegated_session.OWN_CONTRACT_KIND
+        f"{delegated_session.OWN_REQUEST_LINE_PREFIX}{path.with_name('startup-request.md')}",
+        source="agents-server",
+        kind=delegated_session.OWN_CONTRACT_KIND,
     )
     launch = SimpleNamespace(launch_info=SimpleNamespace(prompt=f"起動依頼\n\n{notice}"))
     monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")

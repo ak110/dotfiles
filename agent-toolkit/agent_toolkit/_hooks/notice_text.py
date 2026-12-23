@@ -145,27 +145,6 @@ GIT_STASH_SHARED = NoticeText(
 GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 
 # Gitとファイルの編集  # pyfltr: allow-comment
-_LOCKFILE_EDIT_FIX = {
-    "uv.lock": "依存の追加には`uv add`、削除には`uv remove`を使ってください。",
-    "pnpm-lock.yaml": "依存の追加には`pnpm add`、削除には`pnpm remove`を使ってください。",
-    "package-lock.json": "依存の追加には`npm install <pkg>`を使ってください。",
-    "yarn.lock": "依存の追加には`yarn add`を使ってください。",
-    "Cargo.lock": "依存の追加には`cargo add`を使ってください。",
-    "mise.lock": "ツール管理には`mise use`・`mise install`を使ってください。",
-    "generated": "このパスを直接編集せず、パッケージ管理ツールで再生成してください。",
-}
-_MANIFEST_EDIT_FIX = {
-    "pyproject.toml": (
-        "`[project.dependencies]`・`[project.optional-dependencies]`の編集は、"
-        "`uv.lock`を同期させるため`uv add`・`uv remove`を使ってください。"
-        "`[tool.*]`とバージョンの編集はそのまま進めてよい。"
-    ),
-    "package.json": (
-        "依存の編集は、`pnpm-lock.yaml`を同期させるため`pnpm add`・`pnpm remove`を使ってください。"
-        "`scripts`とメタデータの編集はそのまま進めてよい。"
-    ),
-}
-
 # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
 PROCESS_OWNER_NOT_CONFIRMED = NoticeText(
     "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
@@ -298,8 +277,6 @@ ASSEMBLY: dict[str, str] = {
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     # 作業契約と観測記録  # pyfltr: allow-comment
     "REVIEW_RECEIPT_MATERIALS_TOPIC": "レビュー返却を受領した。採否を判断する前に、返却が指定した資料を確認してください: ",
-    "UNREAD_OUTPUT_EVIDENCE_BODY": "画面へ送る根拠に未取得の退避出力がある。",
-    "UNREAD_OUTPUT_EVIDENCE_FIX": "`{path}`の全文を取得し、根拠が変わるなら報告を訂正してください。",
     "BASH_COMPLETION_RECORD_FAILED_BODY": "完了通知の結果を記録できなかった。元の操作の成否とは別の記録失敗である。",
     "BASH_COMPLETION_RECORD_FAILED_COMPONENT": "`Bash`のバックグラウンド実行の完了記録",
     "BASH_COMPLETION_RECORD_FAILED_EVIDENCE": "完了通知の終了状態と保存出力",
@@ -330,21 +307,6 @@ ASSEMBLY: dict[str, str] = {
     "ENTRY_WORK_MODE_NOTICE": "続く `{mode}` はモードの指定である。",
     "ENTRY_WORK_BODY": "起動入力の先頭の語 `{work}` は作業の指定である。スキル`agent-toolkit:{work_other}`を起動し、その手順"
     "に従ってください。{mode_notice}指定の後ろにある本文だけを入力として扱ってください。",
-    "FREE_TEXT_TASK_LAUNCH_BODY": "`start`の`{mode}`で渡した`prompt`が`{document}`の手順を実行する命令を持つ。この警告では起"
-    "動を止めていない。",
-    "FREE_TEXT_TASK_LAUNCH_FIX": "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
-    "次にこの役割を起動する際は、`agents_server`の`start`へ`mode`を指定せず、"
-    "`subagent_md_path={role_name}`と宣言済みの入力名だけを持つ`extra_params`を渡し"
-    "てください。サーバー自身のプラグインルートとは別のバージョンの文書を使う場合だけ、`subagent_md_path`へ`{document}`を渡し"
-    "てください。",
-    "TASK_LAUNCH_MISSING_INPUTS_FIX": "欠けた入力を補い、1行目を`{expected_first}`、2行目以降を`<入力名>: <値>`の行と半角空白"
-    "2字で字下げした続きの行だけにして起動し直してください。受理する入力名: {accepted}。",
-    "TASK_LAUNCH_EXTRA_LINES_BODY": "`Agent`の本文が`{document}`を指しながら、1行目の命令と宣言済みの入力以外の行を含む。\n宣"
-    "言外の行:\n{shown}",
-    "TASK_LAUNCH_EXTRA_LINES_FIX": "次回は1行目を`{expected_first}`とし、2行目以降は`<入力名>: <値>`の行と半角空白2字で字下げ"
-    "した続きの行だけにしてください。受理する入力名: {accepted}。"
-    "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
-    "次回の入力から宣言外の行を除いてください。",
     "EXAMPLE_SCOPE_URL": "URL（{span}行目）",
     "EXAMPLE_SCOPE_MATERIAL": "貼り付け資料など（{span}行目）",
     "EXAMPLE_SCOPE_CANDIDATES": "同じ発話で対象の候補を探す範囲: {candidates}。\n",
@@ -363,8 +325,6 @@ ASSEMBLY: dict[str, str] = {
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION_2": "`{flag}`を外し、`git commit -m '{value}! {oid}'` で作り直してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_BODY": "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
     "GIT_AUTOSQUASH_AMBIGUOUS_FIX": " `agent-toolkit:commit-changes/SKILL.md`「fixupの実行上の制約」を参照してください。",
-    "LOCKFILE_EDIT_BODY": "{tool_name}によるロックファイル・生成物の直接編集を検出した。対象: {quoted_paths}",
-    "MANIFEST_EDIT_BODY": "`{tool_name}`で`{label}`の依存の節を編集しようとしている。",
     "REPLACEMENT_CHARACTER_BODY": "`{tool_name}.{field}`にU+FFFD（文字化け）を検出した。文脈: {sample!r}",
     "REPLACEMENT_CHARACTER_FIX": "U+FFFDを意図した文字へ置き換えて再実行してください。",
     "ATK_OUTPUT_LOSS_PART": "シェルの`&`によるバックグラウンド実行",
@@ -390,7 +350,7 @@ ASSEMBLY: dict[str, str] = {
     "SUBAGENT_ENTRY_BODY": "委譲を受けた担当は、作業の前に共通の手順書`{playbook}`を全文読んでください。",
     "DELEGATED_COMPACTION_TARGETS": "委譲先に共通の手順書`{playbook}`",
     "DELEGATED_COMPACTION_TARGETS_2": "起動の入力が示した役割文書",
-    "DELEGATED_COMPACTION_PART": "目的を見返すための自身の作業契約`{contract}`（現在の依頼）",
+    "DELEGATED_COMPACTION_PART": "目的を見返すための自身の記録`{record}`",
     "DELEGATED_COMPACTION_PART_2": "上位の目的と現行の制約を見失わないための全体作業契約`{whole_contract}`",
     "DELEGATED_COMPACTION_PART_3": "自身の引き継ぎ記録`{handoff}`",
     "CLAUDE_CONVERSATION_SOURCE_BODY": "セッションの原文の所在を入力から取得できない。`CLAUDE_CODE_SESSION_ID`を確認し、"

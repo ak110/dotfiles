@@ -77,24 +77,22 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="append",
         metavar="WI",
         help=(
-            "選定YAMLを使わない時（process-loop）に割り当てるWIのファイル名。反復指定する。再実行では割当の全件を渡す。"
-            "既存の割当を全て含めて増やすか、他のセッションがリース中のWI等を外して縮小すると、統合準備中・最終化済みのレーンでも"
-            "branchを動かさずに割当だけを更新する（同一ホストの他のセッションがリース中のWIを外す場合は稼働がないことを確認して--forceを付ける）。"
+            "割り当てるWIのファイル名（process-loop用。反復可）。再実行では割当の全件を渡し、足すか減らすとその割当に変わる。"
         ),
     )
     create_parser.add_argument(
         "--force",
         action="store_true",
         help=(
-            "同一ホストの他のセッションがリース中のWIを--wiの縮小で割当から外す時に指定する。"
-            "作業ツリーに稼働中の担当・プロセスがない場合に限り許可する（統合途中や新--wiに他のセッションのリースが残る場合は拒否）。"
+            "同じホストの別のセッションが処理中のWIを、--wiを減らして割当から外す時に使う。"
+            "作業ツリーで担当が動いていれば拒否する。"
         ),
     )
     create_parser.add_argument(
         "--reason",
         metavar="TEXT",
         default=None,
-        help="--forceを指定する任意の理由（他のセッションがリース中のWIを割当から外す経緯など）。",
+        help="--forceを使う理由。",
     )
     create_parser.add_argument("--branch", help="専用branch名。省略すると統合先branchと割当識別子から決める。")
     create_parser.add_argument(
@@ -103,18 +101,18 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument(
         "--commands-file",
         type=pathlib.Path,
-        help="統合先の基点にscripts/lane-commands.jsonがある新規割当では必須。開発手順で指定されたJSONの絶対パス。"
-        "WI追加だけなら省略する。create・prepare・deleteのargvと、任意のprepare_outputs（準備が再生成するworktree相対パスの配列）を持つJSON。",
+        help=(
+            "固有の準備手順（create・prepare・deleteのargvと、任意のprepare_outputs）のJSONの絶対パス。"
+            "基点にscripts/lane-commands.jsonがある新しい割当では必須。"
+        ),
     )
     create_parser.add_argument(
         "--timeout",
         type=_lane_records.positive_timeout,
-        default=600,
-        help="固有手順・timeoutの無いhook・統合の最終化操作の正の上限秒数。省略すると600秒。",
+        default=_lane_records.DEFAULT_TIMEOUT,
+        help="固有の手順と最終化の操作の上限秒数。省略すると600秒。",
     )
-    create_parser.add_argument(
-        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
-    )
+    create_parser.add_argument("--session-id", help="操作するセッション。省略すると実行環境から解決する。")
     list_parser = help_text.add_command(children, "list", **help_text.HELP["atk lane list"])
     list_parser.add_argument(
         "--repo",
@@ -262,8 +260,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     integrate_parser.add_argument(
         "--reviewed-head",
-        required=True,
-        help=f"受理済みレビュー対象HEAD。{help_text.REVIEWED_HEAD_RULE}",
+        help=f"受理済みレビュー対象HEAD。--check-onlyでは省くと現在のHEADを調べる。{help_text.REVIEWED_HEAD_RULE}",
     )
     integrate_parser.add_argument(
         "--target-worktree",
@@ -276,86 +273,71 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     integrate_parser.add_argument(
         "--manifest",
         type=pathlib.Path,
-        required=True,
         help=(
-            "JSONのplans/wisは{name,commands:[argv,...]}の順序付き配列、verificationはargv配列。"
-            "任意のverification_recordsは同じHEAD・argv・cwd・実行条件で成功した実行記録JSONの絶対パス配列。"
-            "任意のverification_input_filesは範囲検証が候補外から読む入力と内側で呼ぶ実行ファイルの絶対パス配列。"
-            "入力が変化したか同定できない場合は範囲検証を再実行する。"
-            "計画なしはplans:[]。同じレーンで保存済みの計画を再びcommitで指定した場合は内容を照合し、"
-            "一致すれば再利用する。保存後の更新は取得状態に応じて診断に示す手順で差分を照合し、commitする。"
-            "保存済み計画はcommands:[]とsaved:ABS（private-notesのローカルHEADと計画本体・付属記録が一致する原本）で指定できる。延期wisはcommands:[]。"
-            "lane_started_atは省略可。省略すると所有登録の開始時刻を使う。plans/wisのargvの"
-            "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を確定値で展開する。"
-            "{{expand-file:ABS}}はテンプレートABSへ確定値を展開したファイルの絶対パスへ置き換わるため、"
-            "--note-fileなどファイルを受け取る引数に使う（--noteには使わない）。"
-            "--note-fileへ直接渡したファイルの中身は置き換わらないため、参照を残すとadopt・rejectが拒否する。"
-            "実装なしのplans/wisにはno_merge:trueを指定する。"
+            "不採用・未完・観測待ちのWIか計画がある時だけ渡す入力のJSON（絶対パス）。"
+            "省くと割当の未処置の全件を採用し、途中で止まった統合の再開では保存した入力を使う。"
+            "wisには割当の全件を並べ、processed_wisには今回処置したものだけを入れる。"
+            "ほかのキーは、plans、verification（argvの配列）、verification_records（再利用する成功記録）、verification_input_files、行ごとのno_mergeとpartial_continue。"
+            "argvの{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}は確定値に、{{expand-file:<絶対パス>}}は展開したファイルのパスに替わる。"
         ),
     )
     integrate_parser.add_argument(
         "--no-merge",
         action="store_true",
         help=(
-            "Gitを変更せず計画保存・WI終了だけ行う。"
-            "他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す"
-            "（レーンの履歴にあり統合先にも含まれていれば現在HEADと異なってよく、manifestのverificationは実行しない）。"
+            "Gitを変えず、計画の保存とWIの採否だけを行う。他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す。"
         ),
     )
     integrate_parser.add_argument(
         "--restart-review",
         action="store_true",
-        help="Git統合前の入力是正から再開し、最新統合先へ追随する。同条件成功を再利用し、必要な検証後に統合する。",
+        help="Git統合の前から、最新の統合先を取り込んでやり直す。",
     )
     integrate_parser.add_argument(
         "--check-only",
         action="store_true",
         help=(
-            "統合と同じ判定で入力（manifest、WI集合、承認HEAD、WI: trailer）だけを確かめ、"
-            "所有登録・統合先・レーンのbranchを変えない。統合準備の報告の前に使う。"
-            "合格するとリポジトリの検証のargvをproject_verification、その検査名の内訳をproject_verification_checksで返す（--run-verificationの無い統合では担当が先に実行する）。"
+            "何も変えずに、入力・WIの集合・HEAD・WI: の行を統合と同じ判定で確かめる。"
+            "統合先を取り込み済みなら、先に実行する検証をproject_verificationで返す。"
         ),
     )
     # `atk lane run`だけが使う。検査を続けて実行し、名前を読む担当がいない。  # pyfltr: allow-comment
     integrate_parser.add_argument("--omit-check-names", action="store_true", help=argparse.SUPPRESS)
+    integrate_parser.add_argument("--session-id", help="操作するセッション。省略すると実行環境から解決する。")
     integrate_parser.add_argument(
-        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
-    )
-    integrate_parser.add_argument(
-        "--amend-finalization", action="store_true", help="全計画・WIの集合を変えずに、未完了の最終化操作のargvを補完する。"
+        "--amend-finalization", action="store_true", help="Git統合の後に、WIの集合を変えずに最終化のコマンドだけを直す。"
     )
     integrate_parser.add_argument(
         "--writer-session",
         action="append",
         default=None,
         help=(
-            "判定が数える稼働中の担当（レーンの作業ツリーをcwdとし、書き込む役割か宣言の無い起動）のうち、統合に合意した担当のsession。"
-            "呼出元とその委譲元の連鎖、explore、書き込まない役割の担当は指定しなくても数えない。複数指定可能。"
+            "レーンの作業ツリーへ書き込む稼働中の担当のうち、統合に合意したもの。"
+            "初回と再開の両方で、合意した担当の実session ID全要素を1件ずつ渡し、担当の追加・交代後は更新後の全要素を渡す。"
+            "呼出元と、書き込まない役割は要らない。"
         ),
     )
     integrate_parser.add_argument(
         "--run-verification",
         action="store_true",
         help=(
-            "manifest.verificationとリポジトリのproject_verificationをatk lane integrate内で自動実行する。"
-            "省略時は検証を自動実行せず、エージェントが事前実行した結果を前提に統合・最終化だけを行う。"
+            "入力のverificationとリポジトリの検証を、このコマンドの中で実行する。"
+            "付けない統合（既定）では実行せず、担当が先に実行した結果を前提にする。"
         ),
     )
     integrate_parser.add_argument(
         "--force",
         action="store_true",
         help=(
-            "コマンドの不具合や誤判定時に、うっかり対策のチェック（--reviewed-head不一致、WI: trailer欠落、"
-            "input_digest不一致、選定原本の事前検査、稼働担当検出、merge後の未検証停止）を警告へ降格して続行する。"
-            "--run-verificationを併用した場合もリポジトリの必須検査は実行し、失敗すれば統合を止める。"
-            "未commit変更・レーン側の未追跡ファイル・統合の差分と衝突する統合先の未追跡ファイル・Git中断状態・統合先HEAD前進・ff不可・他のセッションのリース保護は維持する。"
+            "コマンドの誤判定の時に、HEADの不一致、WI: の行の不足、稼働中の担当などの検査を警告にして続ける。"
+            "未commitの変更、統合先の前進、ほかのセッションの所有、リポジトリの検証の失敗は外れない。"
         ),
     )
     integrate_parser.add_argument(
         "--reason",
         metavar="TEXT",
         default=None,
-        help="--forceを指定する任意の理由（コマンドの誤動作や手動回復の経緯など）。",
+        help="--forceを使う理由。",
     )
 
 

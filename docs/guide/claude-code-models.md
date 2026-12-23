@@ -145,7 +145,6 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 工程別モデルの7キー（`orchestrate_model`・`execute_model`・`review_model`・`review_fast_model`・`chores_model`・`chores_fast_model`・`write_model`）は設定項目ではなくなった。
 `atk config set`・`atk config temporary set`で指定すると、変更せずに終了コード2で確認先を案内する。
 設定するには旧キーの末尾に`s`を付ける（例: `execute_models`）。
-エンジン順を一括で切り替える`atk config engine-order`は廃止し、引数によらず設定を変えずに終了コード2で確認先を案内する。
 
 保存済みの候補列は消さなくてよい。
 移行の時に初回候補として一度だけ読み、判断ができた工程の候補には影響しない。

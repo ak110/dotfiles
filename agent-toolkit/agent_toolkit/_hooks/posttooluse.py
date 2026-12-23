@@ -205,7 +205,7 @@ def _record_bash_response_state(session_id: str, command: str, tool_response: ob
 
 
 _PLAN_CREATION_SCRIPT_NAME = "create_plan_files.py"
-_PLAN_CREATION_RUN_SCRIPTS = {"wi-processing-list-create", "plan-create"}
+_PLAN_CREATION_RUN_SCRIPT = "wi-processing-list-create"
 
 
 def _is_plan_creation_invocation(tokens: tuple[str, ...]) -> bool:
@@ -213,7 +213,7 @@ def _is_plan_creation_invocation(tokens: tuple[str, ...]) -> bool:
         return False
     if any(_PLAN_CREATION_SCRIPT_NAME in token for token in tokens):
         return True
-    return is_atk_command(tokens) and len(tokens) >= 3 and tokens[1] == "run-script" and tokens[2] in _PLAN_CREATION_RUN_SCRIPTS
+    return is_atk_command(tokens) and len(tokens) >= 3 and tokens[1] == "run-script" and tokens[2] == _PLAN_CREATION_RUN_SCRIPT
 
 
 def _record_created_plan_file(session_id: str, segments: list[ExecutionSegment], tool_response: object) -> None:
@@ -564,8 +564,6 @@ def main(payload_text: str) -> int:
                 notices.append(_llm_notice(review_receipt_materials(paths=review_reads)))
         elif event_name == "PostToolUse" and review_receipt.is_mcp_delivery(tool_name):
             review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
-        if event_name == "PostToolUse" and (tool_name == "Read" or tool_name in ATK_SHELL_TOOLS):
-            _persisted_output.observe(payload, session_id, tool_name, tool_input, cwd)
         if language_notice := deferred_language_notice(payload):
             notices.append(language_notice)
         self_check_notice = _progress_self_check.claim_notice(payload)

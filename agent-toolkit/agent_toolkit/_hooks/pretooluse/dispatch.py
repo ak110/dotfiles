@@ -45,7 +45,6 @@ lazy from agent_toolkit._hooks.notice import (
 lazy from agent_toolkit._hooks.notice_render import (
     bash_completion_record_failed,
     review_receipt_materials,
-    unread_output_evidence,
     user_output_invalid_reference,
 )
 lazy from agent_toolkit._hooks.notice_text import (
@@ -63,7 +62,6 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _check_subagent_kill,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
-    _check_lockfiles,
     _collect_edit_operation_warnings,
 )
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
@@ -86,7 +84,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     duplicate_autosquash_subject,
     static_commit_body_safe,
 )
-lazy from agent_toolkit._hooks.pretooluse.task_document_launch import AGENT_TOOL_NAMES, check_task_document_launch
 lazy from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
@@ -153,10 +150,6 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
                 )
         if warning := delivered_repost_gate.pretooluse_notice(payload, session_id):
             pending_notices.append(warning)
-        if decision.block is None:
-            pending_notices.extend(
-                _unread_material_notices(payload, tool_name, decision.updated_input or tool_input, session_id)
-            )
         if policy := provisional.changes(session_id, actor, payload, "pretooluse"):
             pending_notices.append(policy)
         if (
@@ -174,17 +167,6 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             is_codex=is_codex,
             shell_tool=tool_name in ATK_SHELL_TOOLS,
         )
-
-
-def _unread_material_notices(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> list[str]:
-    if not is_send_to_user_tool(tool_name) or not isinstance(message := tool_input.get("message"), str):
-        return []
-    from agent_toolkit._hooks.persisted_output import unread_evidence
-
-    if not (unread := unread_evidence(payload, session_id, message)):
-        return []
-    text = _llm_notice(unread_output_evidence(path=unread), tag="warn", removable_cause=True, escalate_on_repeat=False)
-    return [text] if text else []
 
 
 def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:
@@ -212,8 +194,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         return Decision()
     if tool_name in _AGENTS_SERVER_TOOL_NAMES:
         return _decide_agents_server_tool(payload, tool_name, tool_input, session_id)
-    if tool_name in AGENT_TOOL_NAMES:
-        return check_task_document_launch(tool_name, tool_input)
     if tool_name in ATK_SHELL_TOOLS:
         command = tool_input.get("command")
         if isinstance(command, str) and (block := _check_subagent_kill(payload, command)):
@@ -275,13 +255,6 @@ def _emit(
 
 
 def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> Decision:
-    if tool_name.endswith("__start_submit"):
-        arguments = tool_input.get("arguments")
-        return dataclasses.replace(
-            check_task_document_launch(tool_name.removesuffix("_submit"), arguments if isinstance(arguments, dict) else {}),
-            allow=True,
-        )
-    launch = check_task_document_launch(tool_name, tool_input)
     if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
         actor = _agent_id.resolve_hook_agent_id(payload)
         decision = _check_agents_server_continuation_target(session_id, tool_input, actor=actor)
@@ -292,8 +265,8 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
         return decision
     if tool_name.endswith("__start") and not is_codex_payload(payload):
         updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
-        return dataclasses.replace(launch, allow=True, updated_input=updated)
-    return dataclasses.replace(launch, allow=True)
+        return Decision(allow=True, updated_input=updated)
+    return Decision(allow=True)
 
 
 def _model_setting_writes(command: str, *, bash: bool = False) -> list[tuple[str, ...]]:
@@ -421,7 +394,7 @@ def _decide_edit_tool(tool_name: str, tool_input: dict, cwd: str) -> Decision:
     if operations is None:
         return Decision()
     images: dict[int, _hook_tool_input.MaterializedEdit | None] = {}
-    warnings = _check_lockfiles(tool_name, [path for operation in operations for path in operation.display_paths])
+    warnings: list[str] = []
     for index, operation in enumerate(operations):
         warnings.extend(_collect_edit_operation_warnings(tool_name, operation, index, images))
     return Decision(notices=tuple(warnings))

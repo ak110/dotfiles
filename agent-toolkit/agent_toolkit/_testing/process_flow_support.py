@@ -95,14 +95,10 @@ def _fill(text: str, values: dict[str, str]) -> str:
 
 
 def _help_example(
-    flow: _Flow, command: tuple[str, ...], values: dict[str, str], *, marker: str, without: str | None = None
+    flow: _Flow, command: tuple[str, ...], values: dict[str, str], *, marker: str
 ) -> tuple[list[str], str | None]:
     """`--help`の実行例を実値で埋めたargvと標準入力を返し、例と実装のずれを実行で検出する。  pyfltr: allow-comment"""
-    lines = [
-        line
-        for line in _help_lines(flow, *command)
-        if line.startswith("atk ") and marker in line and (without is None or without not in line)
-    ]
+    lines = [line for line in _help_lines(flow, *command) if line.startswith("atk ") and marker in line]
     assert len(lines) == 1, lines
     tokens = [_fill(token, values) if token != "<" else token for token in shlex.split(lines[0])[1:]]
     if "<" not in tokens:
@@ -113,12 +109,10 @@ def _help_example(
 
 def _candidates(flow: _Flow, name: str, *, initial: bool = True) -> pathlib.Path:
     path = flow.tmp / f"{name}.jsonl"
-    values = {
-        "<対象worktreeの絶対パス>": str(flow.repo),
-        "<開始時集合JSONの絶対パス>": str(flow.tmp / f"{name}-start-set.json"),
-    }
-    marker, without = ("--snapshot-output", None) if initial else ("--selection-candidates --target-repo", "--snapshot-output")
-    argv, _ = _help_example(flow, ("wi", "list"), values, marker=marker, without=without)
+    values = {"<対象の作業ツリー>": str(flow.repo)}
+    argv, _ = _help_example(flow, ("wi", "list"), values, marker="--selection-candidates")
+    if initial:
+        argv += ["--snapshot-output", str(flow.tmp / f"{name}-start-set.json")]
     path.write_text(flow.ok(*argv), encoding="utf-8")
     return path
 
