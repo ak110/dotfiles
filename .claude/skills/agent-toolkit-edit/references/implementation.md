@@ -70,11 +70,19 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 ## 起動と依存の準備
 
 - agent-toolkitのCLI、hook、MCPサーバーは次の形で起動する。
-  `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py <対象>`
+
+  ```sh
+  uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py <対象>
+  ```
+
   外側のuvは配布rootの専用キャッシュを使い、更新後のuvキャッシュの全消去を待たず、起動ごとの一時キャッシュも作らない（理由は`docs/development/operations-update.md`）。
   `launch.py`は標準ライブラリだけでプラグインのrootとデータ領域を解決し、準備済みの共有環境のPythonで対象を起動する。
 - 依存の準備は次のコマンドで行う。
-  `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py`
+
+  ```sh
+  uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py
+  ```
+
   依存の宣言と固定内容、Python、OSとアーキテクチャの組み合わせが未準備のときに実行する。
   別のworktreeを指すときの`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
 - 登録済みの`skills/*/scripts/`のスクリプトは、`atk run-script`で同じ環境から実行する。

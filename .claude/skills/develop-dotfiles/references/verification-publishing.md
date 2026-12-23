@@ -97,7 +97,8 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
   `common-ci-owner` の理由から実処理を行うrunを特定し、両job（集約が動くrunでは集約も）の成功を同じattemptで確認する。
   失敗したjobだけを再実行したattemptの一覧には、前のattemptの成功も元の時刻のまま載る。
-  集約が動かないrunでは、`gh api repos/$repo/actions/runs/$run_id/attempts/$attempt`の`run_started_at`と、同じattemptの`/jobs`にある両jobの`started_at`を比べ、どちらのjobも`run_started_at`以降に始まっていれば同じattemptと判定する。
+  集約が動かないrunでは、`gh api repos/$repo/actions/runs/$run_id/attempts/$attempt`の`run_started_at`と、同じattemptの`/jobs`にある両jobの`started_at`を比べる。
+  どちらのjobも`run_started_at`以降に始まっていれば同じattemptと判定する。
   失敗側のjobログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
   部分再実行でattemptが揃わなければ全jobを実行し直す。
   揺れる欠陥の本番流出を防ぐため、失敗原因を確かめずに再実行の成功だけで公開へ進めてはならず、失敗ログと診断ログから原因を特定する。

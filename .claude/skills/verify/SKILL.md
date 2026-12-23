@@ -41,7 +41,8 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
   既定の配布物別の領域なら、別の配布物（主作業ツリーのagy用など）が同じ保存先へつないでも、検証対象の管理サービスだけが会話を扱う。
   名前を指定すると、同じ名前を渡した配布物と管理サービスを共有し、新しい版へ切り替わる。
 - 実認証のClaude Codeの委譲を起動し、週次ペース保護を実環境と同じ判定にする時は、起動前に観測DBを写す。
-  `~/.local/state/agent-toolkit/usage-observations.sqlite3`を`mode=ro`で開き、SQLiteのbackup APIで`<R>/state/agent-toolkit/usage-observations.sqlite3`へ写す（元のDBへ書き込まず、WALの内容も含まれる）。
+  `~/.local/state/agent-toolkit/usage-observations.sqlite3`を`mode=ro`で開く。
+  SQLiteのbackup APIで`<R>/state/agent-toolkit/usage-observations.sqlite3`へ写す（元のDBへ書き込まず、WALの内容も含まれる）。
   観測がないDBでは、ペース保護は止めない。
 
 ## 状態確認
@@ -196,7 +197,12 @@ hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`
 
 1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
    frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
-   `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
+   次のコマンドで作成する。
+
+   ```sh
+   <sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes
+   ```
+
    出力された絶対パスを`<一覧>`とする。
    内容を比べるため、一覧のコピーを`<S>/work/list-original.md`に置く。
 2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。

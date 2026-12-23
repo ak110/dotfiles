@@ -94,7 +94,12 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
    `statusline_changed`が真なら、statuslineのReleaseの公開を工程4で確かめ、マージ後の検収は工程6で`merge-pr`の手順6が行う。
    続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（2回目は`merge-pr`の手順5の2）。
-   `git fetch origin develop`の後、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<origin/developの完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
+   `git fetch origin develop`の後、ツールのcheckoutのルートで次を実行する。
+
+   ```sh
+   BASE_SHA=<候補の完全OID> CURRENT_SHA=<origin/developの完全OID> uv run --frozen python scripts/check_statusline_version.py
+   ```
+
    - 終了1なら、このままでは`develop`のCIの`statusline-version`がリリース後に失敗するので、`develop`の版を未公開の版へ上げる。
      両方のOIDと版、診断を添えて委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
      リリースは止めずに続け、統合先への取り込みだけを`merge-pr`の2回目の照合が通るまで待たせる。

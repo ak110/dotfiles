@@ -10,7 +10,8 @@
   Pythonモジュールの単体テストは同じディレクトリの`<name>_test.py`、実物を読むテストは対象と同じか最も近い上位のディレクトリに置き、離れた配置の理由はcommit本文に残す。
 - 複数の領域にまたがる不変条件のテスト（横断テスト）は`*_invariant_test.py`として動作テストと分ける。
 - 共通ヘルパーは`pytools/_internal/_test_helpers.py`、直下の`_test_helpers.py`、`scripts/_scripts_test_helpers.py`に置き、モジュール名を重ねない。
-  `agent-toolkit/`のテストは`pytools/_internal/`を参照せず、配布境界の依存混入を防ぐため共通処理は`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」の`_testing`パッケージに置く。
+  `agent-toolkit/`のテストは`pytools/_internal/`を参照しない。
+  配布境界の依存混入を防ぐため、共通処理は`.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」の`_testing`パッケージに置く。
 - 隔離は`agent-toolkit/agent_toolkit/_testing/isolation.py`の共通の仕組みだけを使う。
   ホーム・設定・保存先はテストごとの一時ディレクトリを指すため、保存先の解決関数（`state_dir`など）の差し替えや`HOME`・XDG・`AGENT_TOOLKIT_PRIVATE_NOTES`の再設定は行わない（試験が用意した場所を入力として渡すときを除く）。
   裏の処理（private-notesの同期、掃引、利用枠の取り直し）は既定で止まっており、観測する試験だけが同モジュールの`allow_owned_background_sync`・`allow_automatic_sweep`・`allow_usage_refresh`で許可する。

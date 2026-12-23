@@ -15,7 +15,8 @@
   （2026年10月2日のユーザー回答で手段の方針だけをQCDの下に置く案を選び、2026年12月5日のユーザー指摘で手段の逸脱の事後承認を外した）。
   目的側か手段側かを決めかねる場合は、判断の目的に照らしてエージェントが確定する（2026年10月7日のユーザーの発話）
 - 承認は操作などの認可に限る。
-  [着手前の方針の事前確認](concepts-confirmation-decisions.md#着手前の方針の事前確認)への了承は「承認」ではなく「回答」として扱い、方針案が差として示した範囲だけが変わるという規則（`agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」、`agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md`）は回答でも保つ（2026年12月15日のユーザー指摘）
+  [着手前の方針の事前確認](concepts-confirmation-decisions.md#着手前の方針の事前確認)への了承は「承認」ではなく「回答」として扱い、方針案が差として示した範囲だけが変わるという規則は回答でも保つ（2026年12月15日のユーザー指摘）。
+  規則は`agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」と`agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md`にある
 - 承認は成立と再利用を分けて扱い、成立した承認は承認源を問わず操作、対象、影響範囲および成立条件が同じ範囲で再確認せず実行する。
   適用範囲を限定した指示は、限定の前提の解消後と別の対象へ引き継がない
   （2026年9月1日、ユーザーの発話。承認済みの`make update`とpushを繰り返し確認し、private-notesの競合時だけの限定指示を別リポジトリの操作へ広げた観測に由来する）。

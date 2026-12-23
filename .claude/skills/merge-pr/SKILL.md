@@ -62,7 +62,11 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       - 許可の範囲: 起動時に取り込みの許可の条件（上流のOIDと、含めてよい統合を載せた統合先HEADのOID）を受けたら、今の値と一致することを確かめる。
         常駐が起動した定時便では、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の照合を通ったOIDを、受けた条件として扱う。
       - statuslineの版: 次の終了0を確かめる（`release-dotfiles`の工程2の照合の2回目）。
-        `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<取り込む側の完全OID> uv run --frozen python scripts/check_statusline_version.py`
+
+        ```sh
+        BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<取り込む側の完全OID> uv run --frozen python scripts/check_statusline_version.py
+        ```
+
         取り込む側は上流とし、含めてよい統合先HEADがあればそのOIDとする。
         候補のOIDは`release-dotfiles`の工程6が渡す。
         渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitと推定し、推定したことを報告に書く。
