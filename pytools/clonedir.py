@@ -62,6 +62,8 @@ def clone(
         raise FileNotFoundError(
             f"転送元ディレクトリが存在しません: {src}。存在するディレクトリをsrcに指定して再実行してください。"
         )
+    if dst.is_relative_to(src) or src.is_relative_to(dst):
+        raise ValueError(f"転送元と転送先が重なっています: {src} と {dst}。互いに含まれないディレクトリを指定してください。")
     if not dst.exists():
         logger.info("mkdir: %s", dst)
         if not dry_run:
@@ -98,6 +100,8 @@ def clone(
             if not dry_run:
                 shutil.copy2(sub, target)
 
+    if not mirror:
+        return
     dst_dirs = [] if top_only else [d for d in dst.rglob("*") if d.is_dir() and not _is_excluded(d, excludes)]
     dst_files = list(dst.iterdir()) if top_only else list(dst.rglob("*"))
     for sub in dst_files:
