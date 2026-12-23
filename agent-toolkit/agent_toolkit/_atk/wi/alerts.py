@@ -72,6 +72,13 @@ ALERT_FAILURE_NEXT_ACTION = (
 """アラート取得の失敗に続ける次の操作。取得失敗は待機ループを止めないため、認証の確認だけを案内する。"""
 
 
+_CLOSING = (
+    "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
+    "commitを示せなければ、保存された証拠から原因を決め、"
+    "`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」に従う。"
+)
+
+
 class AlertCollectError(RuntimeError):
     """CI状態の収集中に発生した回復不能な失敗（CLI不在・非ゼロ終了・JSON不正など）。"""
 
@@ -128,7 +135,7 @@ class RunContext:
             return ""
         return (
             "ブランチHEADで実行が作成されない理由（CI定義の有無と起動条件）を確認し、"
-            "失敗の原因がブランチHEADに残るか判定する。原因が残らない場合は確認結果を記録して完了とし、"
+            "失敗の原因がブランチHEADに残るか判定する。原因が残らない場合は、原因をなくしたcommitを記録して完了とし、"
             "追加の変更や後続の実行を要しない。"
         )
 
@@ -399,13 +406,11 @@ def _github_run_alerts(repo: str, runs: list[tuple[str, dict]], head_fn: HeadFn)
             f"{context.description()}"
             f"- 検知日時: {_now_display()}\n\n"
             f"{_forge_cli.failure_next_action('github', repo, str(run_id))}。\n"
-            f"{context.investigation()}\n"
-            "既に後続の実行で解消済みの場合は、解消済みであることを記録して不採用とする。"
+            f"{context.investigation()}"
         )
         completion = (
-            f"対象ワークフロー`{name}`の失敗が解消し、ブランチ`{branch}`でそのワークフローが成功する。"
-            "後続の実行で既に成功している場合は、確認結果の記録だけでよく、追加の変更を要しない"
-            f"。{context.investigation()}"
+            f"対象ワークフロー`{name}`の失敗の原因が決まり、ブランチ`{branch}`でそのワークフローが成功する。"
+            f"{_CLOSING}{context.investigation()}"
         )
         alerts.append(
             Alert(
@@ -464,13 +469,11 @@ def _gitlab_pipeline_alert(pipeline: dict, repo: str, ref: str, *, context: RunC
         f"{context.description()}"
         f"- 検知日時: {_now_display()}\n\n"
         f"{_forge_cli.failure_next_action('gitlab', repo, str(pipeline_id), prefer_environment=True)}。\n"
-        f"{context.investigation()}\n"
-        "既に後続の実行で解消済みの場合は、解消済みであることを記録して不採用とする。"
+        f"{context.investigation()}"
     )
     completion = (
-        f"対象パイプライン`{pipeline_id}`の失敗が解消し、ブランチ`{ref}`で後続のパイプラインが成功する。"
-        "後続の実行で既に成功している場合は、確認結果の記録だけでよく、追加の変更を要しない"
-        f"。{context.investigation()}"
+        f"対象パイプライン`{pipeline_id}`の失敗の原因が決まり、ブランチ`{ref}`で後続のパイプラインが成功する。"
+        f"{_CLOSING}{context.investigation()}"
     )
     return Alert(
         keys=(f"gitlab-pipeline:{pipeline_id}",),
@@ -629,7 +632,7 @@ def _gitlab_promotion_alert(request: dict, pipeline: dict, job: dict, repo: str,
         keys=(f"gitlab-mr-job:{request['iid']}:{urllib.parse.quote(name, safe='')}",),
         title=f"MR !{request['iid']}のジョブ{name}失敗",
         body=body,
-        completion=f"ジョブ`{name}`が後続の実行で成功するか、失敗を許容する理由を記録する。",
+        completion=f"ジョブ`{name}`の失敗の原因を決めて直すか、失敗を許容する理由を記録する。{_CLOSING}",
         diagnostics=functools.partial(_gitlab_job_diagnostics, repo, [job]),
         target_branch=target_branch,
     )
