@@ -7,13 +7,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import dataclasses
 import datetime
 import json
 import logging
-import logging.handlers
 import os
 import pathlib
 import queue
@@ -27,9 +25,9 @@ from typing import Any, Literal, TypedDict
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values, redact_secrets
-from agent_toolkit._common.file_lock import acquire_lock, release_lock
+from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.log_files import LogFileHandler
 from agent_toolkit._common.next_action import next_action_line
 
 LOG_MAX_BYTES = 8 * 1024 * 1024
@@ -66,91 +64,17 @@ class _StderrHandler(logging.StreamHandler):  # type: ignore[type-arg]
     pass
 
 
-class _RedactingFileHandler(logging.handlers.RotatingFileHandler):
-    def format(self, record: logging.LogRecord) -> str:
-        return redact_secrets(super().format(record))
-
-    def emit(self, record: logging.LogRecord) -> None:
-        # 本体のhandleを排他区間外へ残すと、別プロセスの回転後も旧世代へ書き続ける。
-        lock_path = pathlib.Path(self.baseFilename + ".lock")
-        try:
-            with lock_path.open("a+", encoding="utf-8") as lock_file:
-                acquire_lock(lock_file)
-                try:
-                    super().emit(record)
-                finally:
-                    try:
-                        if self.stream is not None:
-                            self.stream.close()
-                    finally:
-                        self.stream = None
-                        release_lock(lock_file)
-        except OSError:
-            self.handleError(record)
-
-
-class _LogFileHandler(logging.Handler):
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__()
-        kwargs["delay"] = True
-        self._sink = _RedactingFileHandler(*args, **kwargs)
-        self.baseFilename = self._sink.baseFilename
-        self._records: queue.Queue[logging.LogRecord | None] = queue.Queue()
-        self._accepting = True
-        self._worker = threading.Thread(target=self._write_records, name="agents-server-log", daemon=True)
-        self._worker.start()
-
-    def _write_records(self) -> None:
-        while (record := self._records.get()) is not None:
-            try:
-                self._sink.handle(record)
-            finally:
-                self._records.task_done()
-        self._records.task_done()
-
-    def emit(self, record: logging.LogRecord) -> None:
-        if not self._accepting:
-            return
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            self._records.join()
-            self._sink.handle(record)
-        else:
-            self._records.put(record)
-
-    def setFormatter(self, fmt: logging.Formatter | None) -> None:
-        super().setFormatter(fmt)
-        self._sink.setFormatter(fmt)
-
-    def flush(self) -> None:
-        self._records.join()
-        self._sink.flush()
-
-    def close(self) -> None:
-        self.acquire()
-        try:
-            if self._accepting:
-                self._accepting = False
-                self._records.put(None)
-        finally:
-            self.release()
-        self._worker.join()
-        self._sink.close()
-        super().close()
-
-
 def close_logging() -> None:
     logger = logging.getLogger("agent-toolkit.agents-server")
     for handler in tuple(logger.handlers):
-        if isinstance(handler, _LogFileHandler):
+        if isinstance(handler, LogFileHandler):
             logger.removeHandler(handler)
             handler.close()
 
 
 def flush_logging() -> None:
     for handler in logging.getLogger("agent-toolkit.agents-server").handlers:
-        if isinstance(handler, _LogFileHandler):
+        if isinstance(handler, LogFileHandler):
             handler.flush()
 
 
@@ -168,14 +92,14 @@ def configure_logging(*, state_root: pathlib.Path | None = None) -> pathlib.Path
     log_path = (state_root if state_root is not None else _state_paths.state_dir()) / "agents-server.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     for handler in tuple(server_logger.handlers):
-        if not isinstance(handler, _LogFileHandler):
+        if not isinstance(handler, LogFileHandler):
             continue
         if pathlib.Path(handler.baseFilename) == log_path:
             break
         server_logger.removeHandler(handler)
         handler.close()
-    if not any(isinstance(handler, _LogFileHandler) for handler in server_logger.handlers):
-        file_handler = _LogFileHandler(
+    if not any(isinstance(handler, LogFileHandler) for handler in server_logger.handlers):
+        file_handler = LogFileHandler(
             log_path,
             maxBytes=LOG_MAX_BYTES,
             backupCount=LOG_BACKUP_COUNT,
