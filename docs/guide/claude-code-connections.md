@@ -10,7 +10,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 ### 対象範囲と3種類の接続
 
-自動切替の対象は、`agents_server`の委譲先、`all-repos`のオーケストレーター、および`atk run-skill`のClaude起動である（ユーザーが直接起動するClaude Code・Codex、組み込みサブエージェント、Codexの`atk run-skill`は対象外）。
+自動切替の対象は、`agents_server`の委譲先（process-loopのオーケストレーターを含む）と`atk run-skill`である（ユーザーが直接起動するClaude Code・Codexと、組み込みサブエージェントは対象外）。
 
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
@@ -48,9 +48,8 @@ provider IDと認証情報は端末ごとに契約が異なるため、private-n
 - 委譲先と`orchestrate`工程: 1巡目で全モデル候補のサブスクリプションを試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う。
   1巡目の順は、Claude・Codexの委譲先が`credits`→`subscription`、agyのGemini系が特典用キーの登録時に`subscription`→`credits`で、それ以外のagyは自身の認証である。
   process-loopのオーケストレーターを自動で選ぶときは、各巡でCodexの候補を最後に試す
-- Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
-  次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残るときだけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
-- Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上のとき、`payg`を優先する
+- `atk run-skill`: ClaudeもCodexも、上の`orchestrate`工程と同じ順で接続を選ぶ。
+  クレジットは使わない（Claudeの[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)を自動で使うのは、Agent SDKで起動する`agents_server`の委譲先だけである）
 
 従量課金は、該当製品の週次上限が正の数値または`unlimited`の端末だけで使う。
 同じ従量課金アカウント名で同じprivate-notesを使う端末では、1台で保存した上限をほかの端末でも使う。
@@ -89,9 +88,7 @@ Claudeの週予算に上限がある場合、委譲先の起動と追送では�
 - `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
 - 継続中のセッションの保持: 継続・再開するセッションは原則として選んだ接続を使い続ける（認証削除や予算到達で外れた種別は先頭の使える接続へ移る）。
   利用上限で移ったClaude委譲先は解除予定時刻後の最初の継続で`subscription`へ戻るが、Codexのセッションは移った接続を使い続け新しいセッションだけ先頭から評価する
-- オーケストレーターの切替: Claudeは起動・再開のたびに、[役割ごとの接続順](#役割ごとの接続順)の見込み（次の区切りまでに利用上限に達するか、既に達したか）で接続を選び直す。
-  利用状況の観測が古いか無い時と、サブスクリプションと従量課金のアカウントの一致を確かめられない時は、見込みを不明として扱い、`payg`を先に選ばない（判定は`agent-toolkit/agent_toolkit/_atk/orchestrator.py`の`_claude_cli_reason`）。
-  Codexは起動時に先頭の接続を選んで途中では切り替えない
+- `atk run-skill`の切替: 起動と再開のたびに、[役割ごとの接続順](#役割ごとの接続順)で接続を選び直す
 - 環境変数と一時指定: `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は保存値より優先する。
   特定ホストだけ変えるときは`atk config temporary`か環境変数を使う（共有設定ファイルの場所は`atk config show`の標準エラーで確認）
 

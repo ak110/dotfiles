@@ -165,7 +165,8 @@ atk config set codex_payg_weekly_budget_usd 20
   使う端末ごとに`config.toml`へproviderを定義し、その端末で登録する。
   ChatGPTのtokenをAPIキーとして使わない。
   API料金は接続先の課金規則に従い継続中のセッションにも発生する。
-  直接起動したCodexと`atk run-skill`の接続先は変えない
+  直接起動したCodexの接続先は変えない。
+  `atk run-skill`のCodexは[役割ごとの接続順](claude-code-connections.md#役割ごとの接続順)に従い、サブスクリプションで起動できない時は週予算の内で従量課金も使う
 
 ## 利用上限後の再開
 
