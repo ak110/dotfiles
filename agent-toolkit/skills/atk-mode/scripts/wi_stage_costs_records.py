@@ -47,6 +47,7 @@ _STAGES = {
     "recurrence-review": "セルフレビュー",
     "bulk-replace-review": "セルフレビュー",
     "exec-review": "実行レビュー",
+    "order-review": "実行レビュー",
     "ui-ux-review": "UI/UXレビュー",
     "lane-integration": "統合",
     "publication": "公開とCIの修正",

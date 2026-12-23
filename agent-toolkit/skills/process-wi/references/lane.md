@@ -20,6 +20,7 @@
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
+| 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた（条件は`agent-toolkit:implement/references/pre-check.md`「順序を変える時」） | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
 | 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
@@ -58,7 +59,7 @@ related_wis:
 
 ## 実装
 
-- 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の確認をする。
+- 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時と、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の確認をする。
 - 不具合は、WIに`原因分析`があれば、現物と合うことを確かめて直す。
   原因分析がない時、現物と合わない時、直しても同じ失敗が続く時は、`agent-basics:bugfix`を読んで原因を確かめる。
   変更が原因の不具合は同じレーンで直し、範囲外のものは`atk agents notify --body-file <本文>`で委譲元へ伝える。

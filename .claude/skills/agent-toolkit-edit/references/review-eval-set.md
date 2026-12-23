@@ -21,6 +21,7 @@
 | 再判定で「前回指摘: なし」を前回返却と比べる（2件、0件） | `draft-zero-defect`、`draft-zero-control` |
 | 初回本文で独立した欠陥を併記し、後続の確認を保留する | `draft-pair-defect`、`draft-pair-control` |
 | 実行レビューが不具合を見つける件数（手順とモデル） | 本書「後で直した変更での評価」の15件 |
+| 処理の順序だけによる失敗を見つける件数（`order-review`の役割文書とモデル） | 本書「順序のレビューの評価」の2件 |
 | 画面の良否の判定（`ui-ux-review`と`agent-basics:ui-ux-standards`の検収の観点） | 本書「画面の判定の評価」の10件 |
 | 大量の文章や複数の契約の組み合わせを探索する判断（走査の範囲、読者確認の分担など） | `correct-verification-table-scope`、`missed-known-consumer-tests` |
 
@@ -172,7 +173,7 @@
 「レビュー役割の評価」は、狙った判断規則が事例どおりに働くかを見る。
 両方に当たる変更は「レビュー役割の評価」を先に行い、どちらかで退行した変更は採らない。
 文言の整理やコストの削減など、件数を保てばよい手順の変更は「レビュー役割の評価」だけで決める。
-題材は`scripts/review_eval_cases.json`の`changes`にある。
+題材は`scripts/review_eval_cases.json`の`changes`のうち、`role`が`order-review`でないものである。
 
 1. 変更前を全件動かす。
    1つの版で約26ドルかかる。
@@ -200,6 +201,19 @@
 欄の意味は`scripts/review_eval_changes.py`の`Change`にある。
 
 担当には、対象HEADまでの履歴だけの複製とWIの当時の本文を渡し、後の直し、`private-notes`、ホームのほかの場所を隠す。
+
+## 順序のレビューの評価
+
+`order-review`の役割文書かモデルを変えた時と、この役割をなくす・ほかの役割へまとめる案を比べる時に行う。
+題材は、後で順序による不具合が3つ分かった過去の変更2件である。
+
+```sh
+uv run --frozen python scripts/review_eval.py changes --role order-review --model <モデル名> --judge-model <判定のモデル名> --norms <手順書の作業ツリー> --out <managed-tempの絶対パス>
+```
+
+出力先を変えて2回動かし、`total.found`の合計（6回中）を比べる。
+2026年12月23日の比較では、実行レビューは0回、実行レビューの手順に1行足した版も0回、順序だけを見る担当は4回だった。
+2回未満なら、実行レビューとの差がないとみなし、変更を採用しない。
 
 ## 評価用の条件と原本
 
