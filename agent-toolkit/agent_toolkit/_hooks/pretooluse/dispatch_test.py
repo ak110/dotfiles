@@ -165,6 +165,17 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ),
         ('atk config update <<\'JSON\'\n{"action":"set","key":"review_models","value":"claude:opus/medium"}\nJSON', False),
         ('atk config update <<\'JSON\'\n{"action":"set","key":"session_review_auto_start","value":"false"}\nJSON', False),
+        *(
+            (form.replace("KEY", key), protected)
+            for form in (
+                'cd work && atk config update <<\'JSON\'\n{"action":"set","key":"KEY","value":"x"}\nJSON',
+                'cat <<\'JSON\' | atk config update\n{"action":"set","key":"KEY","value":"x"}\nJSON',
+                'atk config update <<< \'{"action":"set","key":"KEY","value":"x"}\'',
+            )
+            for key, protected in (("review_models", False), ("claude_payg_weekly_budget_usd", True))
+        ),
+        ('cd work && atk config update <<\'JSON\'\n{"action":"array-add","key":"x","value":"y"}\nJSON', False),
+        ('atk config update <<\'JSON\' < request.json\n{"action":"set","key":"review_models","value":"x"}\nJSON', True),
         ("atk config update < request.json", True),
         ("cat request.json | atk config update", True),
         ('atk config update <<JSON\n{"action":"set","key":"$KEY","value":"auto"}\nJSON', True),
