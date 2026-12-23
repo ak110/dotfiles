@@ -393,7 +393,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 wis_only = _validate_wi_shrink(existing, args, callers, force=force, reason=reason, warnings=bypass_warnings)
             elif force:
                 raise ValueError(
-                    Check.MISTAKE.explain("--forceは同一ホストの他会話リースWIを割当から外す--wiの縮小でのみ指定できる")
+                    Check.MISTAKE.explain("--forceは、同一ホストの他の会話が所有するWIを割当から外す--wiの縮小でのみ指定できる")
                 )
             else:
                 _lane_records.require_writable(existing, callers)
@@ -650,15 +650,14 @@ def _validate_wi_shrink(
     if remaining_foreign := _lane_records.foreign_leases_for_wis(args.wi, callers, local_only=False):
         raise ValueError(
             Check.OWNER.explain(
-                f"縮小後の割当に別の会話のリースが残る: {', '.join(remaining_foreign)}。"
-                "別の会話がリース中のWIは--wiから外して再実行する"
+                f"縮小後の割当に、別の会話が所有するWIが残る: {', '.join(remaining_foreign)}。そのWIを--wiから外して再実行する"
             )
         )
     removed = sorted(set(existing.get("wis", [])) - set(args.wi))
     if len(_lane_records.foreign_leases_for_wis(removed, callers, local_only=False)) != len(removed):
         if force:
             raise ValueError(
-                Check.MISTAKE.explain("--forceは同一ホストの他会話リースWIを割当から外す--wiの縮小でのみ指定できる")
+                Check.MISTAKE.explain("--forceは、同一ホストの他の会話が所有するWIを割当から外す--wiの縮小でのみ指定できる")
             )
         _lane_records.require_writable(existing, callers)
         return False
@@ -671,7 +670,7 @@ def _validate_wi_shrink(
         if not force:
             raise ValueError(
                 Check.OWNER.explain(
-                    f"割当{existing['lane']}から外すWIを同一ホストの別の会話がリース中: {', '.join(local_foreign)}。"
+                    f"割当{existing['lane']}から外すWIは、同一ホストの別の会話が所有して処理中: {', '.join(local_foreign)}。"
                     "作業ツリーに稼働中の担当がないことを確認し、`--force`を付けて再実行する"
                 )
             )
@@ -679,10 +678,11 @@ def _validate_wi_shrink(
         if worktree.is_dir() and (activity := _lane_activity.worktree_activity(worktree, wait_release=False)):
             raise ValueError(
                 Check.OWNER.explain(
-                    f"作業ツリーが稼働中のため同一ホストの他会話リースWIを外せない: {activity}。稼働の終了後に再実行する"
+                    f"作業ツリーが稼働中のため、同一ホストの他の会話が所有するWIを外せない: {activity}。"
+                    "稼働の終了後に再実行する"
                 )
             )
-        warnings.append(f"同一ホストの別会話がリース中のWI（{', '.join(local_foreign)}）を--forceにより割当から外した")
+        warnings.append(f"同一ホストの別の会話が所有するWI（{', '.join(local_foreign)}）を--forceにより割当から外した")
     worktree = pathlib.Path(existing["worktree"])
     return bool(existing.get("ready") and not existing.get("recovery") and worktree.is_dir() and phase in (None, "finalized"))
 
