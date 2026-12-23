@@ -549,7 +549,7 @@ printf 'PROMPT:%s\\n' "$PROMPT_COMMAND"
     prompt_line = next(line for line in completed.stdout.splitlines() if line.startswith("PROMPT:"))
     prompt_command = prompt_line.removeprefix("PROMPT:")
 
-    assert prompt_command.startswith("history -a;_show_status;")
+    assert prompt_command.startswith("_show_status;history -a;")
     assert prompt_command.endswith("_tmux_cmd_idle;")
     assert prompt_command.count("_tmux_cmd_idle;") == 1
 
@@ -584,7 +584,7 @@ printf 'DEBUG:%s\\n' "$(trap -p DEBUG)"
     )
     outside_lines = outside.stdout.splitlines()
 
-    assert next(line for line in outside_lines if line.startswith("PROMPT:")).endswith("history -a;_show_status;")
+    assert next(line for line in outside_lines if line.startswith("PROMPT:")).endswith("_show_status;history -a;")
     assert next(line for line in outside_lines if line.startswith("DEBUG:")) == "DEBUG:"
     assert not outside_call_log.exists()
 
