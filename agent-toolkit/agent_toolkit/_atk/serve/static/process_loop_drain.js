@@ -27,6 +27,7 @@ function show() {
   section.hidden = !usable;
   if (!usable) return;
   placeText.replaceChildren(...textWithIdentifiers(place.label));
+  placeText.className = place.name ? "visually-hidden" : "";
   button.textContent = status.drain ? "受け付けを再開" : "受け付けを止めて、終わったら停止";
 }
 
@@ -86,7 +87,7 @@ button.addEventListener("click", async () => {
   const repos = status.publishes ?? [];
   publisher.hidden = !repos.length;
   publisher.replaceChildren(...textWithIdentifiers(
-    `この場所は${repos.length}件のリポジトリの公開担当です（${repos.join("、")}）。停止後はほかの場所の成果を取り込めません。設定の publisher で「担当を変更」できます。`
+    `この場所は${repos.length}件のリポジトリの公開担当です（${repos.join("、")}）。停止後はほかの場所の成果を取り込めません。設定の publisher で担当を変えられます。`
   ));
   alertText.hidden = true;
   openDialog(dialog, button, closeButtons[0]);

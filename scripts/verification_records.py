@@ -202,6 +202,23 @@ def ci_passed(repo_root: pathlib.Path, base_commit: str) -> bool:
     return bool(head) and (has_impact_success(repo_root, head) or _has_inherited_impact_success(repo_root, head, base_commit))
 
 
+def exact_ci_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
+    """CIが確かめた形のまま統合できるHEADなら、CI全体の成功記録のファイルとHEADを1行で返す。それ以外はNoneを返す。
+
+    HEADそのものの成功記録があり、統合先を含み、未commitの変更（未追跡を含む）が無い時に限る。
+    取り込み前の成功を引き継いだHEADは、統合先と合わせた形をCIが確かめていないため当てはまらない。
+    pyfltr: allow-comment
+    """
+    head = _git(repo_root, "rev-parse", "--verify", "HEAD").stdout.strip()
+    directory = records_dir(repo_root)
+    if not head or directory is None or not has_impact_success(repo_root, head):
+        return None
+    if _git(repo_root, "merge-base", "--is-ancestor", base_commit, head).returncode != 0:
+        return None
+    status = _git(repo_root, "status", "--porcelain")
+    return f"{directory / _IMPACT_FILE} の {head}" if status.returncode == 0 and not status.stdout else None
+
+
 def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
     """候補のCIが要る変更なのに成功記録の無い候補HEADを返す。記録が要らないか、あればNone。  pyfltr: allow-comment"""
     diff_proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_commit, "HEAD", "--")

@@ -29,14 +29,18 @@ push前に公開先を`git fetch`し、`git rev-parse origin/<branch>`で基点�
 atk run-script publish-candidate -- --work-dir <公開先branchの作業ツリー> --repository <github.com/所有者/名前> --branch <branch> --base <控えた基点の完全OID> --candidate <公開する完全OID> --record <候補ごとに新しい記録の絶対パス>
 ```
 
-途中で止まったら、原因を直して同じ引数で再実行する。
+引数か環境の誤りで止まったら、直して同じ引数で1回だけ再実行する。
+CIの待機が時間切れか途中で止まった時は、`次の操作`に従って同じ引数で待機を続け、この回数に数えない。
+検証の不合格、競合、原因を判定できない時、再実行しても止まった時は、コードも競合も直さない。
+即時に通知し、触ったものと出力の所在を添えて、`owner_input`として「公開工程の続行不能からの再開」に従って返す。
 pushの後は`origin/<branch>`が候補へ進むので、`--base`は求め直さず、控えた値を渡す。
 CI失敗のコード修正は行わず、即時通知と`CI修正待ち`の返却で委譲元へ戻す。
 
 ## 延期adoptの終了
 
 先行工程の順序を`引き継ぎ記録先`で確かめ、`延期adopt`の各要素の`awi`で対象WIを、`commit`で実装OIDを特定する。
-公開・反映後に観測可能となった`延期adopt`対象AWIの完成条件を実環境で確認し、達成した項目だけを実装OID付きで`atk wi adopt`し、未達や未観測の項目は採用せず、`atk wi record-observation`で再開記録を残して報告する。
+公開・反映後に観測可能となった`延期adopt`対象AWIの完成条件を実環境で確認し、達成した項目だけを実装OID付きで`atk wi adopt`する。
+未達や未観測の項目は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」の終わりの、`observation`を持つAWIの手順で処置し、報告する。
 
 ## 公開記録の完了
 

@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import agents_wait, shared_layout, shared_root
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     BlockingInterruptBackend,
     FakeBackend,
@@ -408,38 +409,6 @@ async def test_expired_session_kill_returns_success_response(
 
 
 @pytest.mark.asyncio
-async def test_rejected_kill_keeps_session_in_owner_loss_recovery() -> None:
-    async with _manager_with_fake("codex") as (manager, _backend):
-        manager._recovery_targets.add("thread-1")
-
-        with pytest.raises(ValueError, match="timeout must be non-negative"):
-            await manager.kill("thread-1", timeout=-1)
-
-        assert "thread-1" in manager._recovery_targets
-
-
-@pytest.mark.asyncio
-async def test_kill_during_recovery_interrupts_resumed_turn(tmp_path: pathlib.Path) -> None:
-    async with _manager_with_fake("codex") as (manager, backend):
-
-        async def recover() -> state.SessionState:
-            await asyncio.sleep(0.05)
-            session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
-            manager.sessions[session.session_id] = session
-            return session
-
-        attempt = asyncio.create_task(recover())
-        manager._recovery_targets.add("thread-1")
-        manager._recovery_attempts["thread-1"] = attempt
-
-        response = await manager.kill("thread-1", timeout=0)
-
-        assert response["kill_requested"] is True
-        assert backend.interrupt_calls == 1
-        assert "thread-1" not in manager._recovery_targets
-
-
-@pytest.mark.asyncio
 async def test_stop_and_expired_kill_handle_owned_and_foreign_terminal_executors(tmp_path: pathlib.Path) -> None:
     import json
     import subprocess
@@ -552,12 +521,12 @@ async def test_kill_terminates_running_claude_session_without_owner_task(tmp_pat
         assert session.terminal is True
         assert session.status == "interrupted"
 
-        active_listed = await manager.list_sessions()
+        active_listed = await manager_conversation.listed(manager)
         assert all(item["session_id"] != session.session_id for item in active_listed["sessions"])
-        listed = await manager.list_sessions(include_terminated=True)
+        listed = await manager_conversation.listed(manager, include_terminated=True)
         entry = next(item for item in listed["sessions"] if item["session_id"] == session.session_id)
         assert entry["status"] == "interrupted"
-        shown = await manager.show_session(session.session_id)
+        shown = await manager_conversation.show(manager, session.session_id)
         assert shown["status"] == "interrupted"
 
         await manager.stop(session.session_id)

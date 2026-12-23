@@ -62,6 +62,9 @@ def delete_homonym(
             if existing is None:
                 registry[name] = file
                 continue
+            # 重なる検索先とリンクは同じ実体を2回見つける。消すと唯一の内容を失う。  pyfltr: allow-comment
+            if file.resolve() == existing.resolve():
+                continue
             existing_size = existing.stat().st_size
             current_size = file.stat().st_size
             if existing_size != current_size:

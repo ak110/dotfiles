@@ -21,7 +21,7 @@ _REPEAT_FIELD = "warn_notice_counts"
 処置の後に再発しても数え直さない。本文が1回目と同じになると、配送側の同文の重複除去で再発が届かなくなるためである。
 遮断は実際の操作条件で決め、この回数だけで警告を遮断へ上げない。
 """
-_warning_context: dict[str, object] = {"session_id": "", "blocks": []}
+_warning_context: dict[str, object] = {"session_id": ""}
 _delivery_candidates: list[dict[str, str]] = []
 _output_context = {"deferred": 0}
 
@@ -255,15 +255,13 @@ def forget_subject_notices(session_id: str, subject: str) -> None:
 
 def set_warning_session_id(session_id: str) -> None:
     _warning_context["session_id"] = session_id
-    if not _warning_context.get("cycle"):
-        _warning_context["blocks"] = []
 
 
 @contextlib.contextmanager
 def notice_cycle(session_id: str, scope: str, subject: str) -> Generator[None]:
     previous = dict(_warning_context)
     prefix = f"{scope}|{subject}|"
-    _warning_context.update(session_id=session_id, cycle=prefix, blocks=[])
+    _warning_context.update(session_id=session_id, cycle=prefix)
 
     try:
         yield
@@ -418,12 +416,6 @@ def new_notices(session_id: str, actor: str, scope: str, texts: Sequence[str]) -
             fresh.append(text)
             stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint)
     return fresh
-
-
-def consume_warning_blocks() -> list[str]:
-    blocks = _warning_context.get("blocks")
-    _warning_context["blocks"] = []
-    return list(blocks) if isinstance(blocks, list) else []
 
 
 def _with_fix(body: str, fix: str | None) -> str:

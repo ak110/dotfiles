@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import claude, claude_runtime, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import process_tree, session_registry
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import late_descendant, manager_conversation
 from agent_toolkit._testing.agents_server_claude_support import _TransportClient
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -337,13 +337,13 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
                     retention_deadline=session.retention_deadline,
                 )
             }
-            response = await manager.wait()
+            response = await manager_conversation.wait(manager)
             assert response == {
                 "session_id": session.session_id,
                 "status": "completed",
                 "agent_message": "状態: completed\n結果: 完了",
             }
-            assert await manager.wait() == {"status": "expired"}
+            assert await manager_conversation.wait(manager) == {"status": "expired"}
 
 
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")

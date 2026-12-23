@@ -8,8 +8,6 @@ from typing import Any
 
 from jsonschema import Draft7Validator
 
-RECORDED_CODEX_CLI_VERSION = "0.177.4"
-
 INITIALIZE_PARAMS_SCHEMA: dict[str, Any] = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "InitializeParams",

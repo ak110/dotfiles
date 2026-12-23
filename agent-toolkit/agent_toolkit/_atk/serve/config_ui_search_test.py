@@ -46,6 +46,8 @@ process.stdout.write(JSON.stringify({
 }));
 """
     )
+    # 表示していない一覧は、切り替えに備えて裏で用意するため（`view=`の取得）、数えない。  pyfltr: allow-comment
+    result["listUrls"] = [url for url in result["listUrls"] if "view=" not in url]
     assert result == {
         "state": "active",
         "candidates": ["", "active/repo"],

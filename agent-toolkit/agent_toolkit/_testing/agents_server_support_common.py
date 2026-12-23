@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import backends, launch_requests, resume_waits
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
+from agent_toolkit._testing import manager_conversation
 
 
 def install_backend(manager: server_manager.AgentsServerManager, engine: str, backend: object) -> None:
@@ -300,4 +301,4 @@ def _install_backend(
 
 def _set_wait_timeout(manager: server_manager.AgentsServerManager, timeout: float) -> None:
     """導出を経由せずに指定したmanagerの待機上限を確定する。"""
-    manager._wait_timeouts["main"] = timeout
+    manager_conversation.WAIT_SECONDS[manager] = timeout

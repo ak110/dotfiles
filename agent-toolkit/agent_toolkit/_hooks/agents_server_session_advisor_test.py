@@ -7,10 +7,9 @@ import re
 
 import pytest
 
-from agent_toolkit._agents_server import continuation_wait, result_contract
+from agent_toolkit._agents_server import continuation_wait
 from agent_toolkit._common import session_registry, session_state, state_paths, task_documents
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
-from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._hooks import agents_server_observations, notice, stop
 from agent_toolkit._hooks import agents_server_session_advisor as advisor
 from agent_toolkit._testing import fork_runner as _fork_runner
@@ -109,27 +108,15 @@ def _run_stop(
     ("message", "expected"),
     [
         ("途中の待機中: otherという説明。\n\n待機中: child", {"child"}),
-        ("待機中: other\n待機中: child", {"child"}),
-        ("待機中: child\n説明", set()),
-        ("説明\n```text\n待機中: child\n```", set()),
+        ("待機中: child\n説明", {"child"}),
+        ("説明\n```text\n待機中: child\n```", {"child"}),
         ("説明\n待機中: child\n```text\n待機中: other\n```", {"child"}),
-        ("状態: completed\n待機中: child", set()),
-        ("続行できない区分: external_wait\n続行できない理由: 外部待ち\n待機中: child", set()),
-        ("統合準備完了\n待機中: child", set()),
+        ("統合準備完了\n待機中: child", {"child"}),
+        ("状態: completed\n結果: 完了", set()),
     ],
 )
-@pytest.mark.parametrize("version_skew", [False, True])
-def test_stop_wait_only_suppresses_ids_from_accepted_wait(message, expected, version_skew):
-    plugin = pathlib.Path(__file__).resolve().parents[2]
-    role = task_documents.require_role_document(plugin, "exec")
-    notices = [auto_message("配布物の所在", source="agent-toolkit", kind="plugin-resources")]
-    if version_skew:
-        notices.append(auto_message("委譲元と委譲先の版が異なる", source="agent-toolkit", kind="caller-runtime"))
-    notices.append(auto_message(task_documents.task_prompt_header(role), source="agents-server", kind="delivery"))
-    body = "\n\n".join(notices)
-    entries = [{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": body}]}}]
-    assert advisor._declared_waiting_target_ids(message, entries) == expected
-    assert result_contract.is_wait_statement(message, result_contract.declared_result_heads(role)) is bool(expected)
+def test_stop_wait_suppresses_only_declared_ids(message, expected):
+    assert advisor._declared_waiting_target_ids(message) == expected
 
 
 @pytest.mark.parametrize("host_fields", [{}, {"turn_id": "turn-1"}, {"runtime": "agy"}])
@@ -586,6 +573,18 @@ def test_waiting_declaration_without_continuation_owner_still_warns(tmp_path: pa
     assert f"対象session: {remote_session_id}" in output
 
 
+@pytest.mark.parametrize("option", ["-h", "--help"])
+def test_wait_help_leaves_the_result_unobserved(tmp_path: pathlib.Path, option: str) -> None:
+    _record_start(tmp_path, "wait-help", "remote-wait-help")
+
+    _record_bash(tmp_path, "wait-help", f"atk agents wait {option}")
+    assert agents_server_observations.has_pending_owned_observation(_read_state(tmp_path, "wait-help"), "main")
+    assert _WARNING_BODY in _run_stop(tmp_path, "wait-help")
+
+    _record_bash(tmp_path, "wait-help", "timeout 60 atk agents wait")
+    assert not agents_server_observations.has_pending_owned_observation(_read_state(tmp_path, "wait-help"), "main")
+
+
 def test_delegate_waiting_declaration_is_excluded_only_for_that_stop(tmp_path: pathlib.Path) -> None:
     """委譲先の待機表明はそのStopだけ除外し、未観測を保存したまま次のStopで再び警告する。実受領で解消する。"""
     local_session_id = "waiting-declared-later"
@@ -800,6 +799,5 @@ def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
     notice.record_delivery(first[1])
     assert advisor.evaluate(payload) == ("approve", "")
     assert "awaiting" in advisor.compact_wait_notice("owner", "main")
-    assert "awaiting" in (advisor.outstanding_before_completion("owner", "main") or "")
     turn_seq = 2
     assert advisor.evaluate(payload) == first

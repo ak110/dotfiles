@@ -164,6 +164,12 @@ def test_fixture_moved_to_support_module_and_imported_under_another_name_does_no
     assert not removed_names_check.check(repo, base).blocking
 
 
+def test_file_path_that_looks_like_a_dotted_name_does_not_stop(tmp_path: pathlib.Path) -> None:
+    repo, base = _repo(tmp_path, {"launch.py": "import json\nVALUE = json\n", "ignore": "!.vscode/launch.json\n"})
+    _apply(repo, {"launch.py": "VALUE = 1\n"})
+    assert not removed_names_check.check(repo, base).blocking
+
+
 @pytest.mark.parametrize("kept", [False, True], ids=["removed", "kept"])
 def test_main_exit_code(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kept: bool

@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._atk import config
 from agent_toolkit._common import state_paths
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeClaudeClient, SystemMessage, _rate_limit_event, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -63,7 +64,7 @@ def _retry(status: int, attempt: int = 2):
 
 
 async def _assert_public_error(owner, session, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(mcp_tools, "_MANAGER", owner)
+    manager_conversation.use(monkeypatch, owner)
     context_usage.record_context_usage(session, 53500, 1000000)
 
     first_at = datetime.datetime.fromisoformat(session.api_error["first_at"])

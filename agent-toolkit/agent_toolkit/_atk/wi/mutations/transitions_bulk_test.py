@@ -6,6 +6,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._testing.wi_mutations_support import _disable_transition_git
 from agent_toolkit._testing.wi_mutations_transitions_support import (
@@ -240,3 +241,27 @@ def test_bulk_cooldown_rejects_non_awi_like_individual_route(
     assert uwi_entry.is_file()
     assert "cooldown_until" not in awi_entry.read_text(encoding="utf-8")
     assert "cooldown_until" not in uwi_entry.read_text(encoding="utf-8")
+
+
+def test_bulk_adopt_rejects_report_with_pending_reply(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_bulk_entry(notes, "inbox", "report.md")
+    report = uwi_thread.new_report_thread("# 報告: 通知\n\n本文")
+    body = report.with_posts([*report.posts, uwi_thread.user_post("名前順にもできますか？")]).render()
+    path.write_text(
+        "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: report\n---\n\n" + body,
+        encoding="utf-8",
+    )
+    before = path.read_bytes()
+    commits: list[str] = []
+    _patch_bulk_git(monkeypatch, commits)
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "adopt", "--all", "--target-repo=github.com/example/foo", "--yes"], home=tmp_path)
+
+    assert exc_info.value.code != 0
+    assert path.read_bytes() == before
+    assert not commits
+    assert "返信への返事を待っている報告は確認できない: report.md" in capsys.readouterr().err

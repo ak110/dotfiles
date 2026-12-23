@@ -80,6 +80,9 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                         raise OSError("保存失敗")
                     path.write_text("complete")
 
+                async def evaluate(self, _script):
+                    return []
+
                 async def screenshot(self, *, path):
                     self.save(path)
 
@@ -558,7 +561,7 @@ def test_collection_order_preserves_isolation_and_overrides(tmp_path: pathlib.Pa
                 os.environ["FORCE_PROMPT_CACHING_5M"] = "outside"
                 os.environ["AI_AGENT"] = "outside"
                 os.environ["XDG_STATE_HOME"] = str(pathlib.Path(__file__).parent / "outside-state")
-                notice._warning_context = {"session_id": "outside", "blocks": []}
+                notice._warning_context = {"session_id": "outside"}
         """),
         encoding="utf-8",
     )
@@ -579,7 +582,7 @@ def test_collection_order_preserves_isolation_and_overrides(tmp_path: pathlib.Pa
 
             def common():
                 assert "FORCE_PROMPT_CACHING_5M" not in os.environ
-                assert notice._warning_context == {"session_id": "", "blocks": []}
+                assert notice._warning_context == {"session_id": ""}
                 assert codex_models.list_models is not original_models
                 assert codex_models.list_models()
                 assert transcript_scan.wait_for_end_turn is not original_wait

@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk.serve import session_watch, state
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._atk.serve.plans import views
 from agent_toolkit._common import watch_observer
 from agent_toolkit._testing.serve_plans_support import _context
@@ -180,7 +181,7 @@ async def test_plan_watch_falls_back_to_polling_and_notifies(
     root.mkdir()
     context = _context(root)
     context.state.debounce_sec = 0.01
-    queue: asyncio.Queue[str] = asyncio.Queue()
+    queue = NoticeQueue()
     context.state.subscribers.add(queue)
     await views.start_local_watchers_async(context)
     try:

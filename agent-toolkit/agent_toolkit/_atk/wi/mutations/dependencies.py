@@ -220,3 +220,8 @@ def cmd_set_dependencies(args: argparse.Namespace, private_notes: pathlib.Path) 
     dependencies = details["depends_on"]
     assert isinstance(dependencies, list)
     print(f"    depends_on: {'、'.join(str(value) for value in dependencies) or 'なし'}")
+    names = tuple(str(value) for value in dependencies)
+    for warning in _add.missing_dependency_warnings(private_notes, private_notes, [args.filename], names):
+        _outcome.report_warning(
+            warning, next_action=_wi_filenames.MISSING_DEPENDENCY_NEXT_ACTION, source="wi-missing-dependency"
+        )

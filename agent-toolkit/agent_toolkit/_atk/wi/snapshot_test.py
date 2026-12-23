@@ -433,7 +433,7 @@ def test_point_keeps_available_target_when_another_readiness_fails(tmp_path, mon
     assert not syncs
     available, unavailable = result.repositories
     assert available.readiness.ready == (name,) and available.problem is None
-    assert unavailable.repository == bad and unavailable.problem == "OSError"
+    assert unavailable.repository == bad and unavailable.problem == "隔離入力の対象だけを読めない"
 
 
 _CIRCUIT_LIST = """\

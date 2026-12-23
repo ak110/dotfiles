@@ -338,15 +338,6 @@ def weekly_record_ledger(
     return ledger
 
 
-def weekly_record_cost_usd(record: CostRecord, start: datetime.datetime, end: datetime.datetime) -> float | None:
-    ledger = weekly_record_ledger(record, start, end)
-    if ledger.unseparated:
-        return None
-    return math.fsum(
-        [ledger.snapshot[1] if ledger.snapshot is not None else 0, *(amount for _, amount in ledger.charges.values())]
-    )
-
-
 def legacy_record_ledger(record: CostRecord) -> ChargeLedger:
     ledger = ChargeLedger()
     estimate_record(record, ledger=ledger)

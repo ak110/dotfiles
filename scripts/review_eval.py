@@ -872,9 +872,9 @@ def _select(cases: list[_Case], ids: list[str]) -> list[_Case]:
 
 
 def _run_changes(args: argparse.Namespace) -> int:
-    changes = review_eval_changes.load_changes(CASES_PATH)
+    changes = [change for change in review_eval_changes.load_changes(CASES_PATH) if change.role == args.role]
     if unknown := sorted(set(args.case) - {change.id for change in changes}):
-        raise _invalid_input(f"評価セットのchangesに無い題材ID: {', '.join(unknown)}")
+        raise _invalid_input(f"評価セットのchangesに、{args.role}の題材として無いID: {', '.join(unknown)}")
     reviewer = review_eval_changes.Reviewer(
         args.model, args.effort, args.norms, args.private_notes, args.judge_model or args.model
     )
@@ -918,6 +918,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ch.add_argument("--out", required=True, type=pathlib.Path, help="未存在の出力先の絶対パス")
     ch.add_argument("--case", action="append", default=[], help="対象の題材ID（反復指定。省略時は全件）")
+    ch.add_argument(
+        "--role", choices=review_eval_changes.ROLES, default=review_eval_changes.EXEC_REVIEW, help="読ませるレビューの役割"
+    )
     ch.add_argument("--norms", type=pathlib.Path, default=_REPO, help="レビューの手順書を読む作業ツリー")
     ch.add_argument("--model", required=True)
     ch.add_argument("--judge-model", help="同じ不具合かを判定するモデル（省略時は--model。モデルを比べる時は固定する）")

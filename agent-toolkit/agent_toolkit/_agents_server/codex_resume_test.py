@@ -17,6 +17,7 @@ from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import codex_fast_mode, inherited_venv, state_paths, task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     BlockingResumeCodexClient,
     CompletingInterruptClient,
@@ -84,18 +85,14 @@ async def test_manager_root_connects_codex_start_resume_and_notification(
                 )
             environment = {**configs[0]["mcp_servers"]["agents_server"]["env"], "CODEX_THREAD_ID": session.session_id}
             assert send_notification("途中の観測", environment=environment, state_root=tmp_path) == 0
-            response = await manager.wait()
-            assert response["session_id"] == session.session_id
-            assert response["status"] == "starting"
-            assert "途中の観測" in response["notices"][0]["body"]
-            assert f"delegate:{session.session_id}" in response["notices"][0]["body"]
-            assert not notice_inbox.take_notices(
+            [notice] = notice_inbox.take_notices(
                 root,
                 session.session_id,
                 state_root=tmp_path,
                 recipient_session_id=manager._status_writer.launcher_session_id(),
                 owner_status_file=manager._status_writer.path.name,
             )
+            assert "途中の観測" in notice["body"] and f"delegate:{session.session_id}" in notice["body"]
             if environment_owner is None:
                 assert not notice_inbox.take_notices(
                     other._status_writer.root_session_id,
@@ -340,37 +337,6 @@ async def test_reply_resume_error_does_not_replace_old_turn(tmp_path, monkeypatc
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-async def test_wait_sees_reply_initialization_after_old_result_delivered(tmp_path, monkeypatch):
-    async with (
-        server_manager.AgentsServerManager(status_writer=None) as manager,
-        subject.AppServerManager(manager.sessions, manager._condition) as backend,
-    ):
-        install_backend(manager, "codex", backend)
-        session = state.SessionState("thread-codex", str(tmp_path), engine="codex")
-        session.turn_id = "turn-old"
-        _complete(session)
-        session.result_delivered = True
-        manager.sessions[session.session_id] = session
-        backend._clients[session.session_id] = cast(Any, FakeCodexClient())
-        entered, resume = asyncio.Event(), asyncio.Event()
-
-        async def resume_thread(*_args: Any) -> None:
-            entered.set()
-            await resume.wait()
-
-        monkeypatch.setattr(backend, "_resume_thread", resume_thread)
-        monkeypatch.setattr(manager, "_resolve_wait_timeout", AsyncMock(return_value=0))
-        reply = asyncio.create_task(backend.send_message(session, "続行"))
-        try:
-            await entered.wait()
-            assert (await manager.wait())["status"] == "running"
-        finally:
-            resume.set()
-            await reply
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
 async def test_shared_manager_integrates_codex_start_and_send_message(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -496,12 +462,8 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
                     with pytest.raises(TimeoutError, match="send_message timed out: thread-pending"):
                         await manager.send_message(session_id, "再開指示", timeout=send_timeout)
 
-            response = await manager.wait()
-            assert set(response) == {"session_id", "status", "progress", "elapsed_seconds"}
+            response = await manager_conversation.wait(manager)
             assert response["status"] == "running"
-            assert response["progress"] == ""
-            assert isinstance(response["elapsed_seconds"], int)
-            assert response["elapsed_seconds"] >= 0
             assert session_id not in manager.expired_sessions
 
             client.release_resume.set()

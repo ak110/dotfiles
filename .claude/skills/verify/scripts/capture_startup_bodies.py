@@ -28,6 +28,7 @@ from typing import Any
 import pytest
 from agent_toolkit._agents_server import claude, claude_settings, codex, manager, mcp_tools, plugin_root, state
 from agent_toolkit._common import task_documents
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
 from agent_toolkit._testing.pretooluse_support import run_hook_with_notice_details
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run, set_orchestrate_environment
@@ -350,7 +351,7 @@ async def _start_and_record(tmp_path, monkeypatch, record_body, engine: str, nam
     async with manager.AgentsServerManager(None) as current:
         backend = _CaptureBackend(current.sessions, engine)
         install_backend(current, engine, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         if start_args.pop("whole_contract", True):
             start_args["whole_contract_path"] = str(whole)
         response = await mcp_tools.start(cwd=str(project), **start_args)

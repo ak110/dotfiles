@@ -1,4 +1,4 @@
-"""実readerとメモリー内のApp Serverで、Codexのturnを管理サービスの受信処理ごと駆動する組み立て。
+"""実readerとメモリー内のApp Serverで、Codexのturnを駆動する組み立て。
 
 RPC標本はhttps://learn.chatgpt.com/docs/app-server（2026-11-05取得）による。 pyfltr: allow-comment
 """
@@ -9,15 +9,14 @@ import asyncio
 import contextlib
 import json
 from asyncio.subprocess import Process
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 from types import FunctionType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_clients, manager, service_io
-from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._agents_server import codex, codex_clients, manager
 from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing.agents_server_support import install_backend
 
@@ -138,20 +137,6 @@ async def environment(
     async with manager.AgentsServerManager(None) as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:
         install_backend(owner, "codex", backend)
         yield owner, backend, clients
-
-
-async def no_save() -> None:
-    pass
-
-
-@contextlib.asynccontextmanager
-async def service_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, save: Callable[[], Awaitable[None]]
-) -> AsyncGenerator[tuple[manager.AgentsServerManager, codex.AppServerManager, list[MemoryAppServer]]]:
-    runtime = service_io.Runtime("G1", {"generation": "G1", "process": "local"}, ResourceBroker("G1"), save)
-    with service_io.bind(runtime):
-        async with environment(tmp_path, monkeypatch) as bound:
-            yield bound
 
 
 async def until(backend: codex.AppServerManager, predicate: Callable[[], bool]) -> None:

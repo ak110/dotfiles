@@ -95,6 +95,9 @@ _BASH_REDIRECTION = re.compile(r"[0-9]*(?:&>>|&>|<<-|<<<|>>|<<|<>|<&|>&|>\||>|<)
 _BASH_OPERATORS = ("&&", "||", "|&", ";;&", ";;", ";&", ";", "&", "|", "(", ")", "{", "}", "\n")
 
 
+_ARRAY_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
+
+
 _UNKNOWN_BASH_WORD = "\x00"
 STATIC_UNKNOWN = "\ue000"
 
@@ -302,6 +305,8 @@ def _bash_tokens(command: str) -> list[_BashToken]:
 
         redirect = None if masked[index : index + 2] in {"<(", ">("} else _BASH_REDIRECTION.match(masked, index)
         operator = next((value for value in _BASH_OPERATORS if masked.startswith(value, index)), None)
+        if operator in {"{", "}"} and not _is_brace_group_boundary(masked, index, tokens):
+            operator = None
         if redirect is not None or operator is not None:
             value = redirect.group() if redirect is not None else operator
             assert value is not None
@@ -309,9 +314,38 @@ def _bash_tokens(command: str) -> list[_BashToken]:
             tokens.append(_BashToken(value, operator=True, nested=nested))
             index += len(value)
             continue
+        word_start = index
         word, index = _bash_word(command, index)
         tokens.append(word)
+        if command[word_start:index] == "[[" and (len(tokens) == 1 or tokens[-2].operator or tokens[-2].reserved):
+            index = _bash_conditional(command, index, tokens)
     return tokens
+
+
+def _bash_conditional(command: str, start: int, tokens: list[_BashToken]) -> int:
+    """`[[`から`]]`までの語を加える。中の括弧と記号は条件式の演算子であり、コマンドの区切りにしない。  pyfltr: allow-comment"""
+    index = start
+    while index < len(command):
+        if command[index].isspace() or command[index] in ";&|()<>" and command[index : index + 2] not in {"<(", ">("}:
+            index += 1
+            continue
+        word, end = _bash_word(command, index)
+        tokens.append(word)
+        if command[index:end] == "]]":
+            return end
+        index = end
+    raise ValueError("閉じない条件式")
+
+
+def _is_brace_group_boundary(command: str, index: int, tokens: Sequence[_BashToken]) -> bool:
+    """波括弧がグループの境界かを返す。`{}`や`{a,b}`のような引数の語では偽を返す。  pyfltr: allow-comment"""
+    following = command[index + 1 : index + 2]
+    if command[index] == "{":
+        return not following or following.isspace()
+    previous = tokens[-1] if tokens else None
+    return (not following or following in " \t\r\n;&|()<>") and (
+        previous is None or previous.operator or previous.reserved and previous.value in {"done", "fi", "esac"}
+    )
 
 
 def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
@@ -333,6 +367,26 @@ def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
                 static_pieces.append(command[index : index + 2])
                 variable_pieces.append(command[index : index + 2])
             index += 2
+            continue
+        if quote is None and command.startswith("$'", index):
+            end = index + 2
+            while end < len(command) and command[end] != "'":
+                end += 2 if command[end] == "\\" else 1
+            if end >= len(command):
+                raise ValueError("閉じない引用")
+            literal = "$'" + command[index + 2 : end].replace("\\'", "'\"'\"'") + "'"
+            pieces.append(literal)
+            static_pieces.append(literal)
+            variable_pieces.append(literal)
+            index = end + 1
+            continue
+        if quote is None and char == "(" and _ARRAY_ASSIGNMENT.fullmatch("".join(unquoted)):
+            body, index = _bash_substitution(command, index - 1)
+            nested.extend(source for token in _bash_tokens(body or "") for source in token.nested)
+            pieces.append(_UNKNOWN_BASH_WORD)
+            static_pieces.append(STATIC_UNKNOWN)
+            variable_pieces.append(STATIC_UNKNOWN)
+            known = False
             continue
         if char == quote:
             quote = None
@@ -404,9 +458,9 @@ def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
     if len(values) != 1:
         raise ValueError("シェル語を確定できない")
     value = values[0]
-    if value == "[":
+    if value in {"[", "[["}:
         known = True
-        static_pieces = ["["]
+        static_pieces = variable_pieces = [value]
     if not known:
         assignment = ENV_ASSIGN_PATTERN.match(value)
         value = (assignment.group() if assignment else "") + _UNKNOWN_BASH_WORD
@@ -518,6 +572,8 @@ def _bash_command_list(
                     continue
                 break
             if grouped:
+                if _bash_closes(token, closing):
+                    break
                 raise ValueError("グループの後ろの未対応の語")
             words.append(token)
             index += 1

@@ -162,12 +162,3 @@ def visible_text_blocks(content: typing.Any) -> list[str]:
             if isinstance(message, str):
                 texts.append(message)
     return texts
-
-
-def visible_assistant_text(message: typing.Any) -> str:
-    if not isinstance(message, dict):
-        return ""
-    content = message.get("content")
-    if isinstance(content, str):
-        return content
-    return "".join(visible_text_blocks(content))

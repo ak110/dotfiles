@@ -1,6 +1,5 @@
 """待機CLIの共有期限と保持期間による上限を検証する。"""
 
-import asyncio
 import contextlib
 import json
 import pathlib
@@ -9,7 +8,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, shared_roots, wait_journal, wait_status, wait_targets
-from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common.file_lock import release_lock
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_wait_support import (
@@ -167,25 +165,6 @@ def test_wait_limit_follows_prompt_cache_ttl(
     _set_ttl_environment(monkeypatch, environment)
 
     assert _observe_cli_wait_limit(monkeypatch, wait_environment, capsys, expected_limit) == expected_limit
-
-
-@pytest.mark.parametrize(("environment", "cli_limit", "mcp_limit"), _TTL_CASES)
-def test_cli_and_mcp_wait_limits_differ_only_by_delegation(
-    monkeypatch: pytest.MonkeyPatch,
-    wait_environment: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    environment: dict[str, str],
-    cli_limit: float,
-    mcp_limit: float,
-) -> None:
-    """CLIとMCPの待機上限は同じ保持期間・ホストの判定を共有し、委譲先の短縮はMCPの待機だけに適用する。"""
-    _set_ttl_environment(monkeypatch, environment)
-
-    manager = server_manager.AgentsServerManager.__new__(server_manager.AgentsServerManager)
-    manager._wait_timeouts = {}
-
-    assert asyncio.run(manager._resolve_wait_timeout("main")) == mcp_limit
-    assert _observe_cli_wait_limit(monkeypatch, wait_environment, capsys, cli_limit) == cli_limit
 
 
 @pytest.mark.parametrize(

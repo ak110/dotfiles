@@ -14,6 +14,7 @@ import agent_toolkit.agents_server_mcp as entry_script
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _REAL_PLUGIN_PREFLIGHT,
     _actionable_message,
@@ -64,7 +65,7 @@ async def test_start_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.
     workdir = tmp_path / "work"
     workdir.mkdir()
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
 
         with pytest.raises(ValueError) as raised:
             await mcp_tools.start(str(workdir), mode="explore", prompt="調査")
@@ -93,7 +94,7 @@ async def test_start_reports_path_check_when_plugin_commands_are_missing(
     empty_bin.mkdir()
     monkeypatch.setenv("PATH", str(empty_bin))
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
 
         with pytest.raises(ValueError) as raised:
             await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査")

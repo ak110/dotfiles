@@ -71,7 +71,7 @@ _HANDOFF_HEADINGS_SHOWN = 40
 CONTRACT = """# process-loopのオーケストレーターの作業契約
 
 目的: WIの処理を選定から公開まで進め、ユーザーへ届く有益な完了と新しい知見を増やし、コストと無益な残存情報を減らす。
-制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIのリース・Gitに置き、セッションに持たない。
+制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIの所有・Gitに置き、セッションに持たない。
 """
 
 
@@ -354,7 +354,7 @@ class Handoffs(Wakes):
             LAUNCH_LABEL,
             supervisor_records.launch_failure_reason(launch, skipped),
             launch.detail,
-            hint="atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+            hint="理由のengineを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
             stale_after=supervisor_streaks.LAUNCH_FAILURE_STALE_SECONDS,
             auth=supervisor_records.launch_failure_auth(launch, skipped),
         )

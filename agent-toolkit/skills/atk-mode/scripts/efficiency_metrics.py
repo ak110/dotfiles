@@ -80,28 +80,27 @@ def metrics(
     groups: collections.Counter[tuple[str, str]] = collections.Counter()
     stalled = []
     undated = []
-    for path in layout.iter_entry_paths(notes):
-        data = _header(path)
-        if data.get("type") != "awi":
-            continue
+    headers = {path.name: data for path in layout.iter_entry_paths(notes) if (data := _header(path)).get("type") == "awi"}
+    bundled = frontmatter.bundled_adoptions({name: data for name, data in headers.items() if data.get("state") == "adopted"})
+    for name, data in headers.items():
         status = data.get("state")
         if status in ("inbox", "processing", "hold"):
             value = waits.deferral_count(data)
             if value >= 2:
-                stalled.append({"wi": path.name, "state": status, "cooldown_count": value})
-        if status != "adopted" or frontmatter.has_merge_branch(data):
+                stalled.append({"wi": name, "state": status, "cooldown_count": value})
+        if status != "adopted" or name in bundled or frontmatter.is_observation(data):
             continue
         try:
             at = datetime.datetime.fromisoformat(str(data["adopted_at"]))
         except KeyError, ValueError:
             # 導入前のWIは原調査と同じ起票日時で区切る。  pyfltr: allow-comment
-            if not wi_layout.DATED_NAME.fullmatch(path.name):
-                undated.append(path.name)
+            if not wi_layout.DATED_NAME.fullmatch(name):
+                undated.append(name)
                 continue
             try:
-                at = datetime.datetime.strptime(path.name[:15], "%Y%m%d-%H%M%S")
+                at = datetime.datetime.strptime(name[:15], "%Y%m%d-%H%M%S")
             except ValueError:
-                undated.append(path.name)
+                undated.append(name)
                 continue
         if not since <= at.astimezone() < until:
             continue
@@ -128,7 +127,7 @@ def metrics(
         "kind": "efficiency",
         "since": since.isoformat(),
         "until": until.isoformat(),
-        "scope": "採用日時（記録前は起票日時）、マージ用を除く。見送りは現在未処理の全期間。",
+        "scope": "採用日時（記録前は起票日時）、複数のAWIを束ねた代表を除く。見送りは現在未処理の全期間。",
         "exhaustion": exhaustion(
             supervisor.get("exhaustion", []), since.timestamp(), until.timestamp(), block_intervals=blocks
         ),

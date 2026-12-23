@@ -9,30 +9,13 @@ import subprocess
 import sys
 
 from agent_toolkit import hook as _hook
-from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common import persisted_output_reference
-from agent_toolkit._common import task_documents as _task_documents
 from agent_toolkit._common.session_state import state_path
 
 _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
 
 
-_MARKETPLACE_MANIFEST = pathlib.Path(__file__).resolve().parents[3] / ".claude-plugin" / "marketplace.json"
-
-
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
-
-
-_ROLES_DIR = _task_documents.role_document_directory(_PLUGIN_ROOT)
-
-
-_EXECUTE_REVIEW_TASK_NAMES: tuple[str, ...] = ("exec-review.subagent.md",)
-
-
-_NOTICE_PREFIX = _message_format.opening_tag(_message_format.AUTO_INSERTED_ELEMENT, {"source": "pretooluse", "kind": "warn"})
-
-
-_NOTICE_SUFFIX = f"</{_message_format.AUTO_INSERTED_ELEMENT}>"
 
 
 def _run_hook_in_process(
@@ -90,10 +73,6 @@ def run_hook_with_notice_details(
     )
 
 
-def _run_posttooluse(payload: object, env_overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return _run_hook_in_process("posttooluse", payload, env_overrides)
-
-
 def codex_execution_payload(payload: dict, directory: pathlib.Path, *, exit_code: int) -> dict:
     """元の呼び出しと同一のnative終了記録を添え、成功・失敗を本文と独立に指定する。"""
     payload = {"tool_use_id": "native-read", **payload}
@@ -147,13 +126,6 @@ def denial_reason(result: subprocess.CompletedProcess[str]) -> str:
     reason = specific["permissionDecisionReason"]
     assert isinstance(reason, str) and reason
     return reason
-
-
-def _notice_body(context: str) -> str:
-    assert context.startswith(_NOTICE_PREFIX)
-    assert context.endswith(_NOTICE_SUFFIX)
-    opening_end = context.index(">\n") + 2
-    return context[opening_end:].removesuffix("\n" + _NOTICE_SUFFIX)
 
 
 def _agent_messages(result: subprocess.CompletedProcess[str]) -> str:
@@ -236,17 +208,6 @@ def _read_session_state(state_dir: pathlib.Path, session_id: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _stage_model_env(tmp_path: pathlib.Path, value: str) -> dict[str, str]:
-    config_home = tmp_path / "config"
-    config_dir = config_home / "agent-toolkit"
-    config_dir.mkdir(parents=True)
-    (config_dir / "config.json").write_text(
-        json.dumps({"review_engine": value}),
-        encoding="utf-8",
-    )
-    return {"XDG_CONFIG_HOME": str(config_home)}
-
-
 def _user_facing_payload(field: str, value: str) -> dict:
     if field == "plan":
         return {"tool_name": "ExitPlanMode", "tool_input": {"plan": value}}
@@ -279,16 +240,6 @@ def _make_plan_file(home_dir: pathlib.Path, name: str = "test.md") -> pathlib.Pa
     plan = plans / name
     plan.write_text("# t\n", encoding="utf-8")
     return plan
-
-
-_VALID_H2_PLAN_CONTENT = (
-    "## 概要\n\nx\n\n"
-    "### 計画メタ情報\n\n"
-    f"- ベースコミット: `{'a' * 40}`\n\n"
-    "## 実装資料\n\n### 変更説明\n\nREADMEを更新する。\n\n"
-    "## 完了条件\n\nx\n\n"
-    "## 進捗ログ\n\nx\n"
-)
 
 
 def _path_section_build_content(recorded_path: str) -> str:

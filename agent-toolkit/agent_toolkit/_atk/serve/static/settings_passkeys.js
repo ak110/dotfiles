@@ -179,7 +179,7 @@ export function createPasskeyCard({getState, data, actions}) {
     const signature = JSON.stringify([hosts, failure]);
     if (signature === shown) return;
     shown = signature;
-    current.textContent = hosts.map(([host, found]) =>
+    current.textContent = hosts.filter(([, found]) => found.error || found.items.length).map(([host, found]) =>
       `${hosts.length > 1 ? `${hostLabel(host)}: ` : ""}${found.error ? "読めません" : `${found.items.length}件`}`).join("\n");
     lists.replaceChildren(...hosts.map(([host, found]) => hostList(host, found)));
     if (hosts.length > 1) {

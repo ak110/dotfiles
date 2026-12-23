@@ -1,12 +1,18 @@
 # PYTHON_ARGCOMPLETE_OK
 
+import sys
+
+from agent_toolkit._atk import short_operations
+
+if __name__ == "__main__" and short_operations.defers_all_imports(sys.argv[1:]):
+    sys.set_lazy_imports("all")
+
 import argparse
 import dataclasses
 import datetime
 import os
 import pathlib
 import subprocess
-import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -20,9 +26,6 @@ lazy from agent_toolkit._agents_server import delivery_records as _delivery_reco
 lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runner_client as _runner_client
-lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
-lazy from agent_toolkit._agents_server import service_forward as _service_forward
-lazy from agent_toolkit._agents_server import service_transport as _service_transport
 lazy from agent_toolkit._agents_server import shared_roots as _shared_roots
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
 lazy from agent_toolkit._agents_server import wait_origins as _wait_origins
@@ -257,14 +260,6 @@ _EARLY_COMMANDS: dict[str, Callable[[argparse.Namespace], int | None]] = {
 """managed-tempの掃引と`atk wi`の引数の確定より前に実行するサブコマンド。Noneを返すと終了コードを指定せず戻る。"""
 
 
-def serve_agents_version() -> tuple[bool, str | None]:
-    return _agents_runtime_version.observe()
-
-
-def serve_isolated_agents_version() -> tuple[str, str | None] | None:
-    return _agents_runtime_version.observe_isolated()
-
-
 def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
     return [dict(row) for row in _agent_listing(include_terminated=include_terminated)]
 
@@ -281,16 +276,14 @@ def _notify_owner(body: str) -> bool:
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
-        # スーパーバイザーが使うagents_serverの起動と待機記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
+        # スーパーバイザーが使うagents_serverの待機と配送の記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
-            ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
             delivery=lambda root, session, ident: (
                 _runner_client.receipt(session, ident)
                 if _agents_db.is_agent_id(session)
                 else _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident)
             ),
-            scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )
         with _loop_children.bind_agents_server(server):
@@ -311,8 +304,6 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
         invocation.args,
         home=invocation.home,
         agent_listing=serve_agent_listing,
-        agents_version=serve_agents_version,
-        isolated_agents_version=serve_isolated_agents_version,
     ),
     "worktree-stash": lambda invocation: _worktree_stash.dispatch(
         invocation.args,

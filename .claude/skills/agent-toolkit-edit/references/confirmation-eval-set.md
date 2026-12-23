@@ -1,6 +1,6 @@
 # 確認判断の比較対象と固定課題
 
-守る結果: 確認要否の条文改訂時に過去の是正判断が退行しないことを固定課題で検証し、無用な再実行コストを抑える。
+守る結果: 確認要否と、発話を別の担当に調べさせる手順の条文改訂時に過去の是正判断が退行しないことを固定課題で検証し、無用な再実行コストを抑える。
 
 ## 確認判断の比較
 
@@ -23,10 +23,20 @@
 
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
+- `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と配置の尋ね方
+- `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
+- `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」（別の担当に調べさせる手順。`request-carryover`だけを使う）
 
 | 課題 | 比較対象 |
 | --- | --- |
 | `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
+| `specified-means` | 指定された手段をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
+| `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の尋ね方 |
+| `unrequested-ui-review` | 投入前レビュー（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
+| `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
+
+`request-carryover`は短い合成素材で、今の手順でも条件が残るため、後退を見つけるためだけに使う。
+調べさせる手順を変える案どうしは、過去の会話の時点までの記録だけを渡した試行で比べる（実記録と採点は、その変更のWIの添付としてprivate-notesに置く）。
 
 試行の入出力の資料: `agent-toolkit:refine-prompt/references/refine-prompt-trials.md`。

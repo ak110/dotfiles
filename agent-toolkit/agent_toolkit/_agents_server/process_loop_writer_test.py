@@ -62,10 +62,8 @@ def test_a_worker_end_left_for_the_supervisor_writer_wakes_the_orchestrator_by_t
         children,
         "_server",
         children.AgentsServer(
-            ensure=lambda _caller: None,
             journal=lambda _root: [],
             delivery=lambda _root, _session, _ident: None,
-            scope=lambda _caller: "normal",
             backlog=wait_origins.writer_backlog,
         ),
     )
@@ -143,10 +141,8 @@ def _backlog_loop(monkeypatch: pytest.MonkeyPatch, backlog: list[tuple[str, ...]
         children,
         "_server",
         children.AgentsServer(
-            ensure=lambda _caller: None,
             journal=lambda _root: [],
             delivery=lambda _root, _session, _ident: None,
-            scope=lambda _caller: "normal",
             backlog=lambda _root, _writer: backlog[0],
         ),
     )

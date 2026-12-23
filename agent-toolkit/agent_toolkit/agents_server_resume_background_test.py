@@ -14,6 +14,7 @@ import pytest
 from agent_toolkit._agents_server import commands, resume_waits, shared_roots, state, status_file, turn_state
 from agent_toolkit._atk.loop import runner
 from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
@@ -336,7 +337,7 @@ async def test_replaced_cli_process_forgets_background_tasks_of_stopped_process(
 
 
 @pytest.mark.asyncio
-async def test_show_reports_held_result_and_live_background_tasks(
+async def test_show_reports_held_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
@@ -346,27 +347,19 @@ async def test_show_reports_held_result_and_live_background_tasks(
         client.emit(TaskStartedMessage("task-b", "local_agent", "子エージェント"))
         client.emit(TaskStartedMessage("task-a", "local_bash", "cat > /dev/null"))
         await _await_state(lambda: len(session.live_tasks) == 2)
-        running = await manager.show_session(session.session_id)
+        running = await manager_conversation.show(manager, session.session_id)
         assert "result_held" not in running
-        assert "live_background_tasks" not in running
 
         client.emit(ResultMessage("状態: completed\n結果: 初回結果"))
         await _await_state(lambda: session.awaiting_auto_resume)
-        held = await manager.show_session(session.session_id)
+        held = await manager_conversation.show(manager, session.session_id)
 
         assert held["status"] == "running"
         assert held["result_held"] is True
-        tasks = held["live_background_tasks"]
-        assert [(task["task_id"], task["task_type"], task["description"]) for task in tasks] == [
-            ("task-a", "local_bash", "cat > /dev/null"),
-            ("task-b", "local_agent", "子エージェント"),
-        ]
-        assert all(isinstance(task["seconds_since_start"], int) for task in tasks)
 
         await manager.kill(session.session_id, timeout=1)
-        finalized = await manager.show_session(session.session_id)
+        finalized = await manager_conversation.show(manager, session.session_id)
         assert "result_held" not in finalized
-        assert "live_background_tasks" not in finalized
 
 
 @pytest.mark.asyncio

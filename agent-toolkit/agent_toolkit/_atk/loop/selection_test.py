@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_records, output_file, place
-from agent_toolkit._atk.loop import cli, judgment, periodic, publication_scope, runner, selection, snapshot
+from agent_toolkit._atk.loop import cli, judgment, lane_presence, periodic, publication_scope, runner, selection, snapshot
 from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import session_registry
@@ -332,6 +332,31 @@ def test_high_awi_is_listed_first_and_reported_to_the_queue(notes: pathlib.Path,
     assert " high " in _line(table, urgent)
     queue = snapshot.scan_queue(notes, time.time(), snapshot.scan_entries(notes))
     assert queue is not None and queue["high"] == {urgent: listing_candidates.UNASSIGNED}
+
+
+def test_check_after_release_is_shown_apart_from_lane_work(notes: pathlib.Path, run: Run) -> None:
+    for number in range(1, 13):
+        _write_awi_file(notes, _name(number))
+    check = _name(12)
+    for number in (11, 12):
+        _change(notes, _name(number), "type: awi\n", "type: awi\nobserves: 20260101-000000-001.md\n")
+
+    waiting = _name(13)
+    _write_awi_file(notes, waiting)
+    _change(notes, waiting, "type: awi\n", f"type: awi\nobserves: {_name(1)}\ndepends_on: [{_name(1)}]\n")
+
+    table = run("candidates")
+    assert " 公開後の確認 " in _line(table, check)
+    assert "## すぐ処置するもの 2件\n" in table and "## 割り当ての列 10件" in table
+    assert _wis(_next(table)) == [_name(number) for number in range(1, 11)]
+    assert f"先行の処理待ち: 1件（先行: {_name(1)}）" in table
+    assert cli.listing_candidates.configured_repo_snapshot(notes)[0].lane_limit == 1
+    entries = snapshot.scan_entries(notes)
+    queue = snapshot.scan_queue(notes, time.time(), entries)
+    assert queue is not None and queue["unassigned"] is not None
+    assert (queue["unassigned"]["公開後の確認"]["count"], queue["unassigned"]["通常"]["count"]) == (2, 10)
+    stopped = {"lane": "lane-01", "remaining_wis": [check]}
+    assert lane_presence.from_queue(entries, {check}, rows=[stopped]) == lane_presence.from_queue([], set(), rows=[stopped])
 
 
 def test_marked_awi_counts_toward_the_lane_limit(notes: pathlib.Path) -> None:

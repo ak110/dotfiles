@@ -148,14 +148,6 @@ def fixture_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pat
     return _make_repo(tmp_path, monkeypatch)
 
 
-def _notes_with_wis(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
-    notes = directory / "notes"
-    (notes / "processing").mkdir(parents=True, exist_ok=True)
-    for name in names:
-        (notes / "processing" / name).write_text("---\ntype: awi\nsource: add-awi-by-user\n---\n# 要求\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-
-
 def _source(repo: pathlib.Path, directory: pathlib.Path) -> pathlib.Path:
     main_source = directory / "main.md"
     main_source.write_text(_plan_fixture.wi_list_plan(repo=repo.resolve()), encoding="utf-8")

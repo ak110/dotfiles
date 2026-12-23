@@ -1,4 +1,7 @@
-"""受付先でない管理サービスの世代を止め、終了済みの世代の情報と使い終わった隔離領域を片付ける。  pyfltr: allow-comment
+"""古い版が起動した管理サービスを終わらせ、終了済みの世代の情報と使い終わった隔離領域を片付ける。  pyfltr: allow-comment
+
+この版は管理サービスを使わない。受付先には毎回SIGTERMを送り、持っている担当が終わってから自分で終わらせる（`_end_acceptor`）。
+受付先でない世代は次のとおり止める。
 
 update-dotfilesの後処理から呼ぶ。まず各世代に終了を求め、終了しない世代は外から読める情報だけで使用中かを判定し、
 使用中でなければSIGTERM、続いてSIGKILLで止める。世代の応答（保持する会話や資源）や、外から読めないメモリ内だけの状態は
@@ -80,7 +83,7 @@ class PruneReport:
             parts.append(f"残置{len(self.kept)}件（" + "、".join(f"{label}: {reason}" for label, reason in self.kept) + "）")
         if self.forgotten:
             parts.append(f"終了済みの世代の発見・負荷情報{self.forgotten}件を削除")
-        return "受付先でない管理サービスの世代: " + "、".join(parts)
+        return "古い版の管理サービス: " + "、".join(parts)
 
 
 class _PruneTarget(service_types.GenerationTarget):
@@ -246,7 +249,7 @@ def _connections(process: psutil.Process) -> int:
     return sum(count - 1 for count in counts.values())
 
 
-def _process_hold(process: psutil.Process, reported_connections: bool | None) -> str | None:
+def _process_hold(process: psutil.Process, reported_connections: bool | None, *, connections: bool) -> str | None:
     """プロセスの所有者・子プロセス・接続から、止めてはいけない理由を返す。  pyfltr: allow-comment"""
     if process.pid == os.getpid():
         return "片付けを実行しているプロセス自身"
@@ -255,19 +258,21 @@ def _process_hold(process: psutil.Process, reported_connections: bool | None) ->
             return "別のOSユーザーのプロセス"
         if children := process.children(recursive=True):
             return f"子プロセス{len(children)}件"
+        if not connections:
+            return None
         if _REPORTED_CONNECTIONS:
             if reported_connections is None:
                 return "接続の有無を確かめられない"
             return "MCP接続あり" if reported_connections else None
         # pyfltr: allow-comment 片付けの要求で開いた接続は、相手が閉じるまで少し残るため、短い間だけ読み直す。
         deadline = time.monotonic() + _CONNECTION_SETTLE_SECONDS
-        while (connections := _connections(process)) and time.monotonic() < deadline:
+        while (count := _connections(process)) and time.monotonic() < deadline:
             time.sleep(0.2)
     except psutil.NoSuchProcess:
         return None
     except psutil.Error as error:
         return f"プロセスを確かめられない: {type(error).__name__}"
-    return f"外部からの接続{connections}件" if connections else None
+    return f"外部からの接続{count}件" if count else None
 
 
 def _instances(directory: pathlib.Path, target: _PruneTarget, entry: service_types.GenerationEntry | None) -> set[str]:
@@ -287,9 +292,14 @@ def _hold_reason(
     process: psutil.Process,
     entry: service_types.GenerationEntry | None,
     reported_connections: bool | None,
+    *,
+    connections: bool = True,
 ) -> str | None:
-    """プロセスと登録簿から、世代を止めてはいけない理由を返す。シグナルごとに直前で呼ぶ。  pyfltr: allow-comment"""
-    if (reason := _process_hold(process, reported_connections)) is not None:
+    """プロセスと登録簿から、世代を止めてはいけない理由を返す。シグナルごとに直前で呼ぶ。  pyfltr: allow-comment
+
+    `connections`が偽なら、担当を持たない接続だけの利用は理由にしない。
+    """
+    if (reason := _process_hold(process, reported_connections, connections=connections)) is not None:
         return reason
     try:
         return _Records(directory.parent.parent).hold(_instances(directory, target, entry), process.pid)
@@ -358,6 +368,36 @@ def _signal(
         except psutil.Error as error:
             return f"シグナルを送れない: {type(error).__name__}"
     return victim
+
+
+def _end_acceptor(directory: pathlib.Path, registry: GenerationRegistry, report: PruneReport, wait_seconds: float) -> None:
+    """受付先を、持っている担当と結果を失わずに終わらせる。  pyfltr: allow-comment
+
+    開いたままの古いセッションの接続だけでは残さない。接続の先は、次の操作で起動し直す。
+    WindowsのSIGTERMはプロセスを直ちに止めるため、担当が終わった後の更新まで送らない。
+    """
+    current = registry.current()
+    if current is None or not service_transport.process_alive(current["process"]):
+        return
+    target = cast("_PruneTarget", current)
+    try:
+        process = psutil.Process(_pid(target["process"]))
+        if process.pid == os.getpid() or service_transport.process_identity(process.pid) != target["process"]:
+            return
+        reason = _hold_reason(
+            directory, target, process, cast("service_types.GenerationEntry", current), None, connections=False
+        )
+        if os.name != "nt" or reason is None:
+            process.terminate()
+    except psutil.NoSuchProcess, FileNotFoundError, ProcessLookupError:
+        return
+    except (OSError, psutil.Error) as error:
+        report.kept.append((_label(target), f"プロセスを確かめられない: {type(error).__name__}"))
+        return
+    if reason is None and not _wait_exit([target], wait_seconds):
+        report.stopped.append(_label(target))
+        return
+    report.kept.append((_label(target), f"{reason or '処理中の要求'}。終わった後に自分で終わるか、次の更新で終わらせる"))
 
 
 def _alive(target: _PruneTarget) -> bool:
@@ -430,6 +470,7 @@ def prune(
     forced = [_label(target) for target in sent if _label(target) not in kept and not _alive(target)]
     report.stopped.extend(forced)
     report.forced.extend(forced)
+    _end_acceptor(directory, registry, report, wait_seconds)
     report.forgotten = registry.forget_exited()
     return report
 
@@ -514,8 +555,8 @@ def remove_unused(directory: pathlib.Path, candidates: list[tuple[int, list[str]
     起動・公開・世代索引のロックを取って確かめ直し、ロックを持ったまま領域を別名へ移してから消す。
     移した後に取ったロックは、`file_lock.still_at`で領域の削除を見分けた起動側が、作り直した領域で取り直す。
     Windowsは開いたファイルを含むディレクトリを移せないため、ロックを閉じてから移し、移せなければ残す。
-    閉じてから移すまでに書かれた予約は領域とともに消えるが、起動側は起動ロックを取った領域の索引に予約が無いことを見分け、
-    予約からやり直す（`service_forward._ensure_service_once`）。
+    閉じてから移すまでに書かれた予約は領域とともに消えるが、古い版の起動側は、起動ロックを取った領域の索引に予約が無いことを
+    見分けて予約からやり直す。
     """
     if (reason := _unused_reason(directory, candidates, own_stamp)) is not None:
         return reason

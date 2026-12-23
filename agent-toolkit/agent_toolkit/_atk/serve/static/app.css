@@ -367,6 +367,10 @@ form > .form-actions { margin-block-start: var(--space-2); }
    すぐ終わる読み込みでは点滅に見えるため、少し遅らせて薄くする。ui-segmentedのラジオは見えない部品なので、枠ごと薄くする。 pyfltr: allow-comment */
 [data-starting] :is(button, select, input:not([type="radio"]), .ui-segmented) { animation: starting-controls 0s 150ms forwards; }
 @keyframes starting-controls { to { opacity: 0.55; } }
+/* pyfltr: allow-comment 動きを減らす設定ではアニメーションが全部止まるため、遅らせずに薄くする。 */
+@media (prefers-reduced-motion: reduce) {
+  [data-starting] :is(button, select, input:not([type="radio"]), .ui-segmented) { opacity: 0.55; }
+}
 
 /* 画面の上端に出す読み込み失敗の帯。文と再取得の操作をui-splitで並べる。 pyfltr: allow-comment */
 .update-status:not([hidden]) {

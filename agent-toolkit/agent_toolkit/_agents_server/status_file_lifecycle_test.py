@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex, commands, manager, shared_layout, shared_roots, state, status_file, turn_state
 from agent_toolkit._common import atomic_file, session_registry, state_paths, unavailable_candidates
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, FakeCodexClient, _complete, install_backend
 from agent_toolkit._testing.status_file_checkpoints import (
     StartedBackend,
@@ -58,7 +59,7 @@ async def test_auxiliary_save_retry_runs_outside_loop(
     writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity("root", "root.json", None), state_root=tmp_path)
     async with manager.AgentsServerManager(writer) as owner:
         install_backend(owner, "claude", StartedBackend(owner.sessions, "claude"))
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         async with codex.AppServerManager(root_session_id="root") as direct:
             fake_client = FakeCodexClient()
 
@@ -277,10 +278,9 @@ async def test_cancelled_close_finishes_worker_and_deactivates_writer(
         assert not writer._flush_tasks
 
 
-@pytest.mark.parametrize("observer", ["wait", "close"])
 @pytest.mark.asyncio
-async def test_expiry_save_failure_reaches_observer_after_backend_release(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, observer: str
+async def test_expiry_save_failure_reaches_close_after_backend_release(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session = state.SessionState("session", str(tmp_path), announced=True, publish_registry=True)
@@ -306,10 +306,7 @@ async def test_expiry_save_failure_reaches_observer_after_backend_release(
         await asyncio.gather(task, return_exceptions=True)
         assert backend.release_calls == [session.session_id]
         with pytest.raises(PermissionError, match="期限解放の登録を保存できない"):
-            if observer == "wait":
-                await owner.wait()
-            else:
-                await owner.close()
+            await owner.close()
         await owner.close()
         assert not owner._resource_release_tasks
         assert not writer.path.exists()

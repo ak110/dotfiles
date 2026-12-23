@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, NewType, NotRequired, ReadOnly, 
 
 from filelock import FileLock
 
-from agent_toolkit._agents_server import service_forward_delivery, shared_layout
+from agent_toolkit._agents_server import delivery_uncertainty, shared_layout
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import delivery_class
 from agent_toolkit._common.atomic_file import atomic_write
@@ -92,7 +92,7 @@ def undetermined_timeout(session_id: str, delivery_id: str | None) -> Actionable
     suffix = f" (delivery_id={delivery_id})" if delivery_id else ""
     return ActionableTimeoutError(
         f"send_message timed out: {session_id}; delivery is undetermined{suffix}",
-        next_action=service_forward_delivery.send_message_uncertain_action(delivery_id, session_id),
+        next_action=delivery_uncertainty.send_message_uncertain_action(delivery_id, session_id),
     )
 
 

@@ -129,7 +129,7 @@ def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
     head = git_repository.commit_all(worktree, "未統合の成果")
 
     code, _denied, stderr = _create(capsys, monkeypatch, "second", repo, "--lane", _LANE, "--wi", _WI)
-    assert code == 2 and "別の会話がリース中" in stderr
+    assert code == 2 and "別の会話が所有して処理中" in stderr
     code, kept, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--session-id", "second")
     assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
     assert "handoff-observation" not in kept["retained"][0]["reason"]
@@ -183,10 +183,10 @@ def test_successor_and_owner_of_the_starting_delegate_may_write_the_allocation(
     record = json.loads(pathlib.Path(created["record_path"]).read_text(encoding="utf-8"))
 
     _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "unrelated"})
-    with pytest.raises(ValueError, match="別の会話がリース中"):
+    with pytest.raises(ValueError, match="別の会話が所有して処理中"):
         lane_records.require_writable(record, lane_records.caller_sessions())
     code, kept, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--discard")
-    assert code == 1 and "別の会話がリース中" in kept["retained"][0]["reason"]
+    assert code == 1 and "別の会話が所有して処理中" in kept["retained"][0]["reason"]
 
     _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "parent"})
     lane_records.require_writable(record, lane_records.caller_sessions())

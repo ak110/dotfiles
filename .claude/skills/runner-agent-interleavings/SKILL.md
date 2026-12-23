@@ -1,5 +1,4 @@
 ---
-verified-digest: 287f55ccfd1a5e605717317304b707e1178dd3345bc5fb41050099e853e345db
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -7,12 +6,6 @@ description: >
   担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_common/agents_db.py
-  - agent-toolkit/agent_toolkit/_agents_server/runner.py
-  - agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py
-  - agent-toolkit/agent_toolkit/_agents_server/runner_wait.py
-  - agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py
 ---
 
 # runnerで動く担当の、強制終了と依頼の重なりの網羅検査
@@ -20,7 +13,7 @@ verifies:
 担当1人について、DBの各書き込みの直前と直後でrunnerを止め、依頼か待機が届く位置と組み合わせて全部実行する。
 検査は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`で、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
 設計は`docs/development/design-agents-server.md`「runnerで動く担当」にある。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
@@ -38,7 +31,11 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   動作中の担当の交代は断られるため、交代の場面は、担当が終わってから受け付けられるまで頼み直す。
   この場面は、起動したのと同じ会話が頼む交代だけを扱う。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
+  終わった会話の担当の引き取り（`agents_db.take_over`）も範囲の外である。
+  1回のトランザクションで、runnerが書かない所有者と起動元の列だけを替えるため、性質1〜5の書き込みとは重ならない。
+  結果が新しい届け先へ1回だけ届くことは`direct_test.py`が確かめる。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
+  追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、`runner_admission_test.py`が扱う。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
@@ -88,6 +85,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 ## 追従
 
-対象を変えたら、上の全範囲を実行する。
+書き込みの順序か照合の判定を変えたら、上の全範囲を実行する。
+候補のCIは通常の範囲だけを、毎日のAuditは全範囲を動かす。
 反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。

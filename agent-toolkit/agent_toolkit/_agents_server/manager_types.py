@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, TypeGuard
+from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import engine_types
 from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.process_identity import ProcessPayload
 from agent_toolkit._common.startup_features import StartupProfile
-from agent_toolkit._common.task_documents import LaunchKind
-
-if TYPE_CHECKING:
-    from agent_toolkit._agents_server.responses import PublicSession
 
 type Status = Literal["starting", "running", "completed", "failed", "interrupted"]
 type ResultStatus = Status | Literal["expired"]
@@ -162,19 +158,6 @@ class HandoffStarted(Started):
     cwd: str
 
 
-class HandoffFailed(TypedDict):
-    status: Literal["failed"]
-    excluded_candidates: list[ExcludedCandidate]
-    reason: NotRequired[str]
-
-
-type HandoffOutcome = HandoffStarted | HandoffFailed
-
-
-def published(response: HandoffOutcome) -> TypeGuard[HandoffStarted]:
-    return response["status"] in {"running", "completed"}
-
-
 class HandoffRequired(TypedDict):
     delivery: Literal["reply_handoff_required"]
     label: str
@@ -203,10 +186,6 @@ class StoppedResult(TypedDict):
     agent_message: str
 
 
-class Expired(TypedDict):
-    status: Literal["expired"]
-
-
 class ResultState(TypedDict):
     status: ResultStatus
     progress: NotRequired[str]
@@ -226,11 +205,6 @@ class Preflight(TypedDict):
     ready: bool
 
 
-class Listed(TypedDict):
-    status: ResultStatus
-    turn_seq: int
-
-
 class UserMessage(TypedDict):
     message: str
     kind: NotRequired[str]
@@ -244,28 +218,3 @@ class RuntimeChanges(TypedDict):
 
 class Compact(TypedDict):
     resume: NotRequired[bool]
-
-
-class WaitEvent(ResultState):
-    session_id: str
-
-
-class SessionList(TypedDict):
-    sessions: list[PublicSession]
-    omitted: NotRequired[int]
-    root_session_id: NotRequired[str]
-
-
-class SessionDetails(TypedDict):
-    session_id: str
-    status: ResultStatus
-    launch_kind: LaunchKind
-    model_type: str | None
-    model_override_record: str | None
-    label: str
-    prompt: str
-    cwd: str
-    result_available: bool
-    queried_server_instance: str | None
-    owner_server_instance: str | None
-    launch_preference: NotRequired[object]

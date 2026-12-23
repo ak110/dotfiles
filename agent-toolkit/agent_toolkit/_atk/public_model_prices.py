@@ -137,7 +137,20 @@ def load(path: pathlib.Path | None) -> Prices:
     if path is None:
         return Prices()
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        return loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return Prices()
+
+
+def dumps(prices: Prices) -> str:
+    """保存と、リモートのホストへの受け渡しに使う文字列にする。  pyfltr: allow-comment"""
+    models = {name: dataclasses.asdict(price) for name, price in sorted(prices.models.items())}
+    return json.dumps({"version": _VERSION, "attempted_at": prices.attempted_at, "models": models})
+
+
+def loads(text: str) -> Prices:
+    try:
+        payload = json.loads(text)
         if payload["version"] != _VERSION:
             return Prices()
         models = {
@@ -151,7 +164,7 @@ def load(path: pathlib.Path | None) -> Prices:
             for name, item in payload["models"].items()
         }
         return Prices(models, float(payload["attempted_at"]))
-    except OSError, ValueError, TypeError, KeyError, AttributeError:
+    except ValueError, TypeError, KeyError, AttributeError:
         return Prices()
 
 
@@ -231,14 +244,9 @@ class PublicPrices:
 
     def _save(self, prices: Prices) -> bool:
         assert self._path is not None
-        payload = {
-            "version": _VERSION,
-            "attempted_at": prices.attempted_at,
-            "models": {name: dataclasses.asdict(price) for name, price in sorted(prices.models.items())},
-        }
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(self._path, json.dumps(payload))
+            atomic_write(self._path, dumps(prices))
         except OSError as error:
             logger.warning(
                 "公開の単価を保存できません: %s: %s。保存先の書込権限と空き容量を確認してください", self._path, error

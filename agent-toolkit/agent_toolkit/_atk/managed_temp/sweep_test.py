@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import datetime
 import hashlib
+import inspect
 import json
 import os
 import pathlib
 import shutil
 import stat
+import sys
 import typing
 
 import pytest
@@ -129,6 +131,23 @@ def test_sweep_handles_tree_longer_than_path_max(has_git: bool) -> None:
     assert not result.failed
     assert area in result.deleted
     assert not os.path.lexists(area)
+
+
+@pytest.mark.skipif(not sweep._DESCRIPTOR_WALK, reason="記述子による再帰の走査を使わない環境")
+def test_too_deep_tree_does_not_stop_other_reclamation() -> None:
+    deep = _area("a-deep", days=8)
+    (deep / "/".join("d" * 150)).mkdir(parents=True)
+    expired = _area("b-expired", days=8)
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack(0)) + 150)
+    try:
+        result = managed_temp.sweep_managed_temp(now=_NOW)
+    finally:
+        sys.setrecursionlimit(limit)
+        shutil.rmtree(deep)
+
+    assert expired in result.deleted
+    assert [path for path, _reason in result.failed] == [deep]
 
 
 def test_sweep_keeps_legacy_area_while_old_cleanup_lock_is_held() -> None:

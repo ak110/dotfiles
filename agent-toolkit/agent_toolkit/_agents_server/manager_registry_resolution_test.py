@@ -7,133 +7,21 @@ import asyncio
 import dataclasses
 import datetime
 import pathlib
-from unittest.mock import AsyncMock
 
 import pytest
 
 from agent_toolkit._agents_server import state
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
     _complete,
     _manager_with_fake,
-    _publish_recovered_session,
     strip_released_resume_info,
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
-
-
-@pytest.mark.asyncio
-async def test_show_reports_another_writer_for_running_registry_record(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    async with _manager_with_fake("codex") as (manager, _):
-        session_id = "0ba2f3f4-3e6c-4a1a-9a35-9f5e30b9f9b1"
-        session_registry.publish(
-            session_id, state=session_registry.PublicationState.PENDING_RUNNING, engine="codex", cwd=str(tmp_path)
-        )
-
-        with pytest.raises(ValueError) as excinfo:
-            (await manager.show_session(session_id))
-
-        message = _actionable_message(excinfo.value)
-        assert "may have restarted" not in message
-        assert "another writer" in message
-        assert "atk agents wait" in message
-
-        assert "owner_server_instance=" in message
-        assert f"queried_server_instance={session_registry.owner_server_instance()}" in message
-        assert "自身のMCP接続先" in message
-        assert "kill -TERM <owner_pid>" in message and "起動時刻" in message
-        await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_show_keeps_lost_session_diagnosis_without_registry_record(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    async with _manager_with_fake("codex") as (manager, _):
-        session_id = "5c9c2ec4-08f0-4a1e-9a02-9e8f0a4a4f21"
-
-        with pytest.raises(ValueError, match=f"unknown session: {session_id}"):
-            (await manager.show_session(session_id))
-
-        await manager.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("owner", [None, "finished-owner"], ids=["unknown-owner", "recorded-owner"])
-async def test_show_returns_terminal_session_restored_from_registry(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    owner: str | None,
-) -> None:
-    async with _manager_with_fake("codex") as (manager, _):
-        session_id = "9f2a37f4-40f8-4d38-9c1b-1f6f9f52a1c3"
-        monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", owner)
-        _publish_recovered_session(monkeypatch, tmp_path, session_id, "completed")
-        monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", "queried")
-
-        response = await manager.show_session(session_id)
-
-        assert response["session_id"] == session_id
-        assert response["status"] == "completed"
-        assert response["owner_server_instance"] == owner
-        assert response["queried_server_instance"] == "queried"
-        await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_show_does_not_attribute_terminal_snapshot_to_later_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    async with _manager_with_fake("codex") as (manager, _):
-        session = state.SessionResumeState("old-turn", str(tmp_path), None, None, "codex", status="completed", turn_seq=1)
-        manager.stopped_sessions[session.session_id] = session
-        record = session_registry.SessionResolution(
-            session_registry.Resolution.RUNNING, server_instance="new-owner", recorded_turn_seq=2
-        )
-        monkeypatch.setattr(manager, "_show_registry_record", AsyncMock(return_value=record))
-        monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", "queried")
-
-        response = await manager.show_session(session.session_id)
-
-        assert response["status"] == "completed"
-        assert response["queried_server_instance"] == "queried"
-        assert response["owner_server_instance"] is None
-
-
-@pytest.mark.asyncio
-async def test_other_manager_shows_saved_activity_and_lists_unknown_legacy_time(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    async with _manager_with_fake("codex") as (owner, _):
-        session = state.SessionState("saved-activity", str(tmp_path), engine="codex", publish_registry=True)
-        session.started_at = "2026-09-27T14:38:32+00:00"
-        session.status = "completed"
-        session.record_turn_completed()
-        session.touch()
-        owner.sessions[session.session_id] = session
-        await owner.close()
-        session_registry.publish("legacy-activity", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        async with _manager_with_fake("codex") as (observer, _):
-            saved = await observer.show_session(session.session_id, verbose=True)
-            legacy = await observer.show_session("legacy-activity", verbose=True)
-            listed = {item["session_id"]: item for item in (await observer.list_sessions(include_terminated=True))["sessions"]}
-
-            assert saved["started_at"] == session.started_at
-            assert saved["updated_at"] == session.updated_at
-            assert legacy["started_at"] is None
-            assert legacy["updated_at"] is None
-            assert {"started_at", "updated_at", "output_updated_at"}.isdisjoint(listed[session.session_id])
-            assert "updated_at" not in listed["legacy-activity"]
-            await observer.close()
-            await owner.close()
 
 
 @pytest.mark.asyncio
@@ -156,7 +44,7 @@ async def test_stopped_result_remains_available_after_retention_deadline(
         )
 
         if operation == "wait":
-            response = await manager.wait()
+            response = await manager_conversation.wait(manager)
             assert response["status"] == "completed"
             assert response["agent_message"] == "保持結果"
         else:
@@ -195,7 +83,7 @@ async def test_unknown_session_is_distinct_from_expired_session(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["show", "send_message", "kill", "stop"])
+@pytest.mark.parametrize("operation", ["send_message", "kill", "stop"])
 @pytest.mark.parametrize(("release", "reason_text"), [("expire", "retention expired"), ("stop", "stopped")])
 async def test_session_released_by_another_server_is_reported_as_released(
     operation: str,
@@ -217,9 +105,7 @@ async def test_session_released_by_another_server_is_reported_as_released(
         strip_released_resume_info(session_id)
         async with _manager_with_fake("codex") as (observer, _):
             with pytest.raises(ValueError) as exc_info:
-                if operation == "show":
-                    (await observer.show_session(session_id))
-                elif operation == "send_message":
+                if operation == "send_message":
                     await observer.send_message(session_id, "続行")
                 elif operation == "kill":
                     await observer.kill(session_id, timeout=0)

@@ -12,7 +12,6 @@ import pytest
 from agent_toolkit._atk import lane_activity, lane_records, lane_worktree_cleanup
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
-    _cleanup_integration_manifest,
     _finalize_lane_for_cleanup,
     _integration_args,
     _integration_setup,
@@ -92,8 +91,7 @@ def test_early_delete_hypothesis_cache(
     (worktree / ".gitignore").write_text("/.hypothesis/\n/another-cache/\n", encoding="utf-8")
     (worktree / "feature.txt").write_text("統合済み\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "統合対象")
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
-    code, result, err = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, result, err = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and result["phase"] == "finalized", err
     cache = worktree / ".hypothesis"
     subprocess.run(

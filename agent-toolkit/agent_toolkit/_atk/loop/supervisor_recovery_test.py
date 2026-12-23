@@ -71,11 +71,11 @@ def test_unexpected_error_returns_to_the_saved_state(
     ops.status[orchestrator] = "completed"
     ops.end("worker-a")
 
-    def broken() -> None:
+    def broken(*_arguments: object, **_options: object) -> None:
         raise KeyError("壊れた記録")
 
     with monkeypatch.context() as patch:
-        patch.setattr(ops, "read_service_load", broken)
+        patch.setattr(supervisor, "_wake", broken)
         assert supervisor.step(NOW + 10, "gen-1") == "continue"
         assert "壊れた記録" in capsys.readouterr().err
         (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
@@ -269,7 +269,7 @@ def _exhausted(ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_an_unreadable_state_is_kept_and_read_again(tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.state.kept.append({"id": "msg-1", "text": "続けて守る指示", "at": NOW})
-    supervisor.record_service_scope("scope")
+    supervisor._save()  # noqa: SLF001
     path = tmp_path / "supervisor" / "state.json"
     before = path.read_text(encoding="utf-8")
     with monkeypatch.context() as patched:

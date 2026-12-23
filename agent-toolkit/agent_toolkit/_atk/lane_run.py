@@ -26,12 +26,15 @@ from collections.abc import Callable, Generator, Sequence
 
 from agent_toolkit._atk import (
     lane_integration_input,
+    lane_integration_legacy,
     lane_integration_steps,
     lane_merge_groups,
     lane_records,
     lane_report,
     lane_run_merge,
+    lane_treatments,
     lane_workers,
+    run_command,
 )
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.constants import PERIODIC_FOLLOWUP_SOURCE
@@ -556,7 +559,9 @@ class _Run:
         tail = path.read_text(encoding="utf-8", errors="replace")[-_FAILURE_LENGTH:]
         if returncode == retry_code:
             return _VerificationFailure(
-                f"検証は終了{returncode}で判定待ち。同じHEADで再実行する。出力の全文: {path}\n{tail}", True
+                f"検証は終了{returncode}で判定待ち。次の操作は下の出力に従い、示されていなければ同じHEADで再実行する。"
+                f"出力の全文: {path}\n{tail}",
+                True,
             )
         return _VerificationFailure(f"`{shlex.join(command)}`が終了{returncode}で失敗した。出力の全文: {path}\n{tail}", False)
 
@@ -641,25 +646,21 @@ class _Run:
             note += f"\n監視: source={','.join(sources)}"
         return note
 
-    def write_manifest(self, target: pathlib.Path, notes: dict[str, str]) -> pathlib.Path:
-        """採用メモのある項目を採用し、割当の残りを処置せずに残すmanifestを書く。  pyfltr: allow-comment"""
-        rows = []
+    def adoptions(self, notes: dict[str, str]) -> list[str]:
+        """採用メモのある項目を採用し、割当の残りを処置せずに残すオプションを返す。  pyfltr: allow-comment"""
+        options = []
         for wi in self.wis:
-            commands = []
             if wi in notes:
                 path = self.directory / f"note-{wi}"
                 path.write_text(notes[wi] + "\n", encoding="utf-8")
-                adopt = ("wi", "adopt", wi, "--target-repo", str(target), "--note-file", str(path))
-                commands.append(lane_integration_steps.atk_script(*adopt))
-            rows.append({"name": wi, "commands": commands})
-        manifest = self.directory / "manifest.json"
-        content = {"plans": [], "wis": rows, "processed_wis": [wi for wi in self.wis if wi in notes]}
-        manifest.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
-        return manifest
+                options += ["--adopt", wi, "--note-file", f"{wi}={path}"]
+            else:
+                options += ["--leave", wi]
+        return options
 
     def atk(self, cwd: pathlib.Path, *arguments: str) -> str:
         completed = subprocess.run(
-            lane_integration_steps.atk_script(*arguments),
+            run_command.atk_script(*arguments),
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -680,7 +681,8 @@ class _Run:
     def integration(self, adopting: set[str]) -> dict[str, typing.Any]:
         """所有登録の統合の状態のうち、`adopting`だけを採用するものを返す。  pyfltr: allow-comment"""
         state = json.loads(self.record_path.read_text(encoding="utf-8")).get("integration")
-        if state is None or {row["name"] for row in state["input"]["manifest"]["wis"] if row["commands"]} != adopting:
+        lane_integration_legacy.convert(state)
+        if state is None or set(lane_treatments.of(state["input"]["wis"], {"adopt"})) != adopting:
             return {}
         return state
 
@@ -743,7 +745,7 @@ class _Run:
             pathlib.Path(self.registration["repo"]), self.registration["base_branch"]
         )
         command = ["lane", "integrate", "--record", str(self.record_path)]
-        command += ["--manifest", str(self.write_manifest(target, notes))]
+        options = self.adoptions(notes)
         for _ in range(_TARGET_ADVANCE_LIMIT):
             state = self.integration(set(notes))
             if state.get("phase") == "finalized":
@@ -774,18 +776,18 @@ class _Run:
             else:
                 if state:
                     reviewed.append("--restart-review")
-                self.atk(target, *command, *reviewed, "--check-only", "--omit-check-names")
+                self.atk(target, *command, *options, *reviewed, "--check-only", "--omit-check-names")
             try:
                 if self.data["merge"]:
                     lane_merge_groups.require_complete(
                         private_notes.default_private_notes(), {wi: lane_integration_steps.local_wi_text(wi) for wi in notes}
                     )
-                self.atk(target, *command, *reviewed, "--run-verification")
+                self.atk(target, *command, *options, *reviewed, "--run-verification", "--without-merge")
             except _TargetAdvanced:
                 continue
             except ValueError as error:
                 conflicted = self.abort_merge()
-                # 取り込んだ後に統合先が進むと、統合の入力の検査がmerge後の検証を求めて拒否する。  pyfltr: allow-comment
+                # 失敗の間に統合先が進んでいれば、取り込み直して検証からやり直す。  pyfltr: allow-comment
                 if not conflicted and not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
                     continue
                 kind: _BlockerKind = "conflict" if conflicted else "other"

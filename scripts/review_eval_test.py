@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import review_table
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -249,7 +250,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     manager = SimpleNamespace(
         start=sender, launcher_record_context=lambda: {"status": "unresolved"}, launcher_session_id=lambda: None
     )
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: 評価用生成から公開startへの入力を検証する。\n", encoding="utf-8")
     params = {"レビュー基準": "計画", "計画": str(plan_dir / "01-0000_case.md"), "引き継ぎ記録先": "/x/handoff.md（新規）"}

@@ -30,7 +30,8 @@
   - 待つ条件をWIに付ける（先行WI、決まった時刻、`atk wi edit <WI> --recheck`）。
   - 見送りで閉じる（下のツールのWIの基準に当たらない時を含む）。
   - 同じ所を変えている別の場所に任せる（1件につき1回だけ）。
-- 回答済みのUWI、マージ用AWI、担当がいない処理中のWI（表の「すぐ処置するもの」）は、列を待たずに処置する。
+- 回答済みのUWI、マージ用AWI、公開後の確認のAWI、担当がいない処理中のWI（表の「すぐ処置するもの」）は、列を待たずに処置する。
+  公開後の確認のAWIはレーンに割り当てず、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」でまとめて1つの担当に渡す。
   自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
 - `high`のAWIは、着手できるようになってから1時間以内に担当が動き始めるようにする。
   `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」の条件に当たらなければ、`atk wi edit`で`normal`に戻す。
@@ -43,7 +44,7 @@
 - 〔変〕は本文だけでなく先行の状態による区別の変化も示すので、前の判断を見直す。
 - 別の場所のprocess-loopが処理中のWIと同じ機能・画面・ファイルを変える通常のAWIは、自分の場所に重なるレーンがなければ、1回だけその場所に任せてよい。
   処理中のWIと`owner`は、割り当てる前に`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で見る。
-  重なりに数えるのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、`cooldown_until`のある観測待ちのWIは数えない。
+  重なりに数えるのは`owner`が別の場所の`process_loop`か`delegate`のものだけで、`conversation`・`user`が持つWIと、公開後の確認のWIは数えない。
   任せる時は、`judgment selection`の判断を`別の場所に任せる: <場所>`で始めて記録する。
   そのWIは割り当ての列から外れ、次のキューの再判定で列に戻る（重なりを理由に待たせ続けると、多くと重なるWIほど順番が来ない）。
   相手の場所の稼働を`atk wi process-loop status`で確かめられない時と、処理中の一覧を読めない時は、任せずに割り当てる（待たせるより、後で競合を直す方が損失が小さい）。

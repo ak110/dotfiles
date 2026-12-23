@@ -397,9 +397,11 @@ async def test_refresh_pressed_during_an_automatic_read_is_not_lost(
         await expect(button).to_be_enabled()
         await button.click()
         await expect(button).to_have_attribute("aria-busy", "true")
-        async with page.expect_request("**/api/usage/refresh"):
+        assert not any(url.endswith("/api/usage/refresh") for url in screen_harness.requests)
+        async with page.expect_response("**/api/usage/refresh"):
             release.set()
         await expect(button).to_be_enabled()
+        assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 1
     finally:
         release.set()
 

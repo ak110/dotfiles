@@ -619,7 +619,7 @@ def test_subscription_candidates_use_distinct_posts_and_articles(tmp_path):
     )
     _subscriptions(accounts=["@Subscribed"])
 
-    _, candidates = research_sources.subscription_evidence({"work": {"path": str(root)}}, year=2026)
+    _, candidates = research_sources.subscription_evidence({"work": {"path": str(root)}})
 
     assert candidates == [
         {"source": "x", "author": "example", "references": 2, "documents": 2},

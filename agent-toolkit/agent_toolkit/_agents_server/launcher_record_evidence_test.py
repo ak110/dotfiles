@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import launch_requests, manager, mcp_tools, record_paths, state, status_file
 from agent_toolkit._common import task_documents
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
@@ -115,7 +115,7 @@ async def test_task_record_reaches_public_evidence(
     async with manager.AgentsServerManager(writer) as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         monkeypatch.setenv("CODEX_THREAD_ID", "self")
 
         def find_record(session_id: str, **_kwargs: Any) -> record_paths.SessionRecord:
@@ -222,7 +222,7 @@ async def test_task_record_reaches_public_observation_evidence(
     async with manager.AgentsServerManager(None) as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
 
         def find_record(_session_id: str, **_kwargs: Any) -> record_paths.SessionRecord:
             return record_paths.SessionRecord(engine, (transcript,))
@@ -304,7 +304,7 @@ async def test_task_starts_with_record_shortage_without_substitute(
     async with manager.AgentsServerManager(None) as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         _write_record(tmp_path, engine, "ancestor")
         _write_record(tmp_path, engine, "self")
         candidates = tuple(_write_record(tmp_path, engine, f"candidate-{index}") for index in range(2))

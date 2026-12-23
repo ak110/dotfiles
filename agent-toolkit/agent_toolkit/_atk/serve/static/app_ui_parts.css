@@ -132,7 +132,14 @@
   @media (width > 48rem) {
     .ui-band[data-tabs] { padding-block-start: var(--space-4); }
   }
-  .ui-band[data-tabs] > :last-child > :not(.ui-tabs) { padding-block-end: var(--space-2); }
+  .ui-band[data-tabs] > :last-child { column-gap: var(--space-4); }
+  .ui-band[data-tabs] > :last-child > :not(.ui-tabs) { padding-block: var(--space-1); }
+  .ui-band[data-tabs] > :last-child > select { margin-block-end: var(--space-1); }
+  /* 狭い幅で選択欄の横に置く項目は、2行までを選択欄の高さに収める。 pyfltr: allow-comment */
+  @media (width <= 48rem) {
+    .ui-band[data-tabs] > :last-child:has(> select:not([hidden])) { column-gap: var(--space-2); }
+    .ui-band[data-tabs] > :last-child:has(> select:not([hidden])) > .ui-meta { row-gap: 0; padding-block: 0; }
+  }
   /* 下線で選択中を示すタブ（role="tablist"と、別の文書へ移るリンクの並び）。左端のタブの文字を本文の左端にそろえる。 pyfltr: allow-comment */
   .ui-tabs { display: flex; gap: var(--space-4); }
   /* 狭い幅では間を詰め、数の多いタブも1段に収める。収まらなければ折り返し、見えないタブを作らない。 pyfltr: allow-comment */
@@ -361,7 +368,7 @@
   .ui-meta[data-layout="inline-items"] > div > * { min-inline-size: 0; max-inline-size: 100%; }
   /* 項目を1行に並べ、幅が足りなければ折り返す。見出しと値は基線でそろえる。 pyfltr: allow-comment */
   .ui-meta[data-layout="row"] { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
-  .ui-meta[data-layout="row"] > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); min-inline-size: 0; max-inline-size: 100%; }
+  .ui-meta[data-layout="row"] > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-1); min-inline-size: 0; max-inline-size: 100%; }
   /* 背景で囲んだ補足の箱（メタデータなど）。文字の左端を箱の外の本文とそろえるため、箱を左右へ広げる。 pyfltr: allow-comment */
   .ui-box {
     margin-inline: calc(-1 * var(--space-row));

@@ -22,7 +22,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
-AGENTS_HINT = "atk agents listで管理サービス（agents_server）が応答するかを確かめる"
+AGENTS_HINT = "状態ディレクトリのagents-runner/runner.logとsteward.logで、担当のプロセスが始まらない理由を確かめる"
 """失敗が続いた時に確認手順の既定。journalと伝言に出す。  pyfltr: allow-comment"""
 
 # 止んだとみなすまでの時間は、操作ごとの失敗の記録の間隔の最長から導き、ここに集める。  # pyfltr: allow-comment

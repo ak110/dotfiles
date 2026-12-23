@@ -1,6 +1,6 @@
 import datetime
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import markdown_it
 
@@ -180,6 +180,9 @@ def reject_appended_observation(message: str, filename: str) -> None:
         raise WebInputError(
             Check.MISTAKE.explain("再開記録は本文の追記では保存しない。判定は値だけを読む"),
             next_action=(
+                f"公開後の確認だけが残るなら、`atk wi check-after-release {filename} "
+                "--body-file <確かめる条件と手段のファイル> --at <時差付きISO 8601>`で別のAWIに分ける。"
+                "既にある旧い形の再開記録を直すなら、"
                 f"`atk wi record-observation {filename} --commit <完全OID> --remaining-file <残る条件のファイル> "
                 "--earliest <時差付きISO 8601かunknown> "
                 "--deadline <時差付きISO 8601> --plan <ファイル名か計画なし>`で保存する。"
@@ -308,14 +311,15 @@ _RETIRED_ADD_KEYS = frozenset(
 )
 
 
-def normalize_choices(value: object) -> str | None:
+def normalize_choices(value: object) -> tuple[str, ...] | None:
+    """文字列はカンマ区切りの列として読み、配列は各要素をカンマも含めて1つの選択肢とする。  pyfltr: allow-comment"""
     if isinstance(value, str):
-        parts = value.split(",")
-    elif isinstance(value, list) and all(isinstance(part, str) and "," not in part for part in value):
+        parts: Sequence[str] = value.split(",")
+    elif isinstance(value, list) and all(isinstance(part, str) for part in value):
         parts = value
     else:
         return None
-    return ",".join(part.strip() for part in parts if part.strip())
+    return tuple(part.strip() for part in parts if part.strip())
 
 
 def _remove_matching_fields(
@@ -324,10 +328,10 @@ def _remove_matching_fields(
     entry_type: str,
     question_type: str | None,
     scope: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
 ) -> str | None:
     body_scope = None
-    fields: dict[str, str | None] = {"type": entry_type}
+    fields: dict[str, str | tuple[str, ...] | None] = {"type": entry_type}
     if entry_type == WI_TYPE_UWI:
         fields.update(question_type=question_type, scope=scope, choices=choices)
     for key, expected in fields.items():
@@ -335,7 +339,7 @@ def _remove_matching_fields(
             continue
         raw = frontmatter.pop(key)
         value = normalize_choices(raw) if key == "choices" else raw.strip() if isinstance(raw, str) else None
-        if key == "scope" and scope is None and value:
+        if key == "scope" and scope is None and isinstance(value, str) and value:
             body_scope = value
             continue
         if value is None or value != expected:
@@ -386,7 +390,7 @@ def _validate_add_entries(
     target_repo: str | None,
     entry_type: str,
     question_type: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
     target_commit: str | None,
     scope: str | None = None,
     source: str | None = None,
@@ -513,7 +517,7 @@ def thread_body(
     frontmatter: Mapping[str, object],
     *,
     question_type: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
     source: str | None,
     now: datetime.datetime | None = None,
 ) -> str:
@@ -575,7 +579,7 @@ def thread_body(
         if fixed is not None
         else list(_uwi_thread.YES_NO_CHOICES)
         if question_type == _constants.QUESTION_TYPE_YES_NO
-        else [part.strip() for part in (choices or "").split(",") if part.strip()]
+        else list(choices or ())
     )
     question = _uwi_thread.validate_question(
         _uwi_thread.QuestionInput(
@@ -609,3 +613,14 @@ def _split_title(body: str) -> tuple[str, str]:
         return title, rest
     # 表題に収まらない1行目は、入力を失わないよう全文を本文の先頭に残す。  pyfltr: allow-comment
     return title[: _TITLE_LIMIT - 1] + "…", (title + "\n\n" + rest).strip("\n")
+
+
+def note_placeholder_problem(note: str) -> str | None:
+    found = unfilled_placeholders(note)
+    if not found:
+        return None
+    listed = "、".join(f"{number}行目の{text}" for number, text in found)
+    return (
+        f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
+        "実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
+    )

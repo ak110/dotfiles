@@ -56,12 +56,14 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
     excluded = sorted({output, *explicit, *(p.resolve() for p in defaults if p.exists())}, key=str)
     conditions = json.dumps({"metadata": 1, "exclude": [str(p) for p in excluded]}, ensure_ascii=True, sort_keys=True)
     history = output / "history.csv"
-    previous = _read_history(history, str(target), conditions)
+    history_target = _history_path(str(target))
+    previous = _read_history(history, history_target, conditions)
     nodes = _scan(target, excluded)
     failed = any(node.status in {"unavailable", "missing", "partial"} for node in nodes)
     for node in nodes:
-        if not failed and node.status == "success" and node.path in previous and node.size is not None:
-            node.delta = node.size - previous[node.path]
+        path = _history_path(node.path)
+        if not failed and node.status == "success" and path in previous and node.size is not None:
+            node.delta = node.size - previous[path]
     candidate, candidate_reason = _uv_candidate(target, nodes)
     data = {
         "time": datetime.datetime.now().astimezone().isoformat(),
@@ -89,10 +91,10 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
         writer.writerow(
             [
                 data["time"],
-                str(target),
+                history_target,
                 conditions,
                 data["status"],
-                node.path,
+                _history_path(node.path),
                 node.kind,
                 node.size if node.size is not None else "",
                 node.status,
@@ -100,6 +102,11 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
         )
     _save(history, stream.getvalue().encode("utf-8-sig"))
     return int(failed)
+
+
+def _history_path(path: str) -> str:
+    """CSVへ書ける形のパスを返す。Unicodeで表せないファイル名のバイトは、`\\udcff`の形の文字列にする。  pyfltr: allow-comment"""
+    return path.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def _is_link(metadata: os.stat_result) -> bool:

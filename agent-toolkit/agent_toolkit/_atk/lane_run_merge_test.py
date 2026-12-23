@@ -20,12 +20,10 @@ from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
-    _adopt,
     _advance_target,
     _create_lane,
     _Flow,
     _integrate,
-    _manifest,
     _state,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -161,9 +159,8 @@ def _finish_by_exec(merge: _Merge, *wis: str) -> None:
         git_repository.run_git(worktree, "rm", "--quiet", "bad")
         git_repository.run_git(worktree, "commit", "--quiet", "-m", f"fix: exec\n\nWI: {wis[0]}")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    rows = [{"name": wi, "commands": [_adopt(merge.flow, wi, head)] if wi in wis else []} for wi in merge.wis]
     merge.flow.ok("wi", "commit")
-    code, result, err = _integrate(merge.flow, merge.record, head, _manifest(merge.flow, rows, processed_wis=list(wis)))
+    code, result, err = _integrate(merge.flow, merge.record, head)
     assert code == 0 and result["phase"] == "finalized", err
     assert {_state(merge.flow, wi) for wi in wis} == {"adopted"}
 

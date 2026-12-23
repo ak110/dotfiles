@@ -92,6 +92,7 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 
         card = await _open_settings(page, port)
         await expect(card).to_contain_text("登録はありません")
+        await expect(card.locator(":scope > summary")).not_to_contain_text("0件")
         setting = page.locator('[data-setting="serve_auth"]')
         await setting.locator(":scope > summary").click()
         value = setting.get_by_label("browser-test", exact=True)
@@ -101,6 +102,7 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 
         await _register(card, "自宅のノートPC")
         await expect(card.get_by_role("listitem")).to_contain_text("自宅のノートPC")
+        await expect(card.locator(":scope > summary")).to_contain_text("1件")
         await expect(setting.get_by_role("alert").filter(has_text="登録されていない")).to_have_count(0)
         await setting.get_by_role("button", name="保存", exact=True).click()
         dialog = page.get_by_role("dialog", name="serve_authを有効にする確認")
@@ -274,13 +276,15 @@ async def test_other_address_shows_the_registered_host(browser: playwright.async
 
 @pytest.mark.cpu_limit(1.5, reason="登録からログインまでを実サーバーとブラウザーで通す。")
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
 async def test_login_button_accepts_presses_only_after_scripts_load(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, motion: typing.Literal["no-preference", "reduce"]
 ) -> None:
     async with _screen(tmp_path, browser) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")
         await _require_login(page)
+        await page.emulate_media(reduced_motion=motion)
         started, release = asyncio.Event(), asyncio.Event()
         await page.route("**/static/passkey.js", functools.partial(_hold_route, started=started, release=release))
         await page.goto(f"http://localhost:{port}/", wait_until="commit")

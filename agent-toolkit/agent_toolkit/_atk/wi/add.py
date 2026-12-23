@@ -101,7 +101,6 @@ def _track_batch_report_save(
     private_notes: pathlib.Path,
     entry_type: str,
     source: str | None,
-    scope: str | None,
     parsed_messages: list[tuple[dict[str, object], str]],
     question_type: str | None = None,
 ) -> Generator[None]:
@@ -363,10 +362,8 @@ def add_entries_locked(
     entry_type: str,
     scope: str | None,
     question_type: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
     target_commit: str | None = None,
-    repair_targets: list[str | None] | None = None,
-    repair_kinds: list[str | None] | None = None,
     depends_on: tuple[str, ...] = (),
     cooldown_until: str | None = None,
     cooldown_reason: str | None = None,
@@ -397,17 +394,6 @@ def add_entries_locked(
     if attachment_changes is not None and len(parsed_messages) != 1:
         raise ValueError("添付は1件だけの追加に指定してください")
     effective_branches: list[str | None] = [None for _ in parsed_messages] if item_branches is None else item_branches
-    effective_repair_targets: list[str | None] = [None for _ in parsed_messages] if repair_targets is None else repair_targets
-    effective_repair_kinds: list[str | None] = [None for _ in parsed_messages] if repair_kinds is None else repair_kinds
-    if len(effective_repair_targets) != len(parsed_messages):
-        raise ValueError("repair_targetsの件数がメッセージ件数と一致しません")
-    if len(effective_repair_kinds) != len(parsed_messages):
-        raise ValueError("repair_kindsの件数がメッセージ件数と一致しません")
-    if any(
-        (repair_target is None) != (repair_kind is None)
-        for repair_target, repair_kind in zip(effective_repair_targets, effective_repair_kinds, strict=True)
-    ):
-        raise ValueError("repair_targetとrepair_kindは同時に指定してください")
     timestamp = now.strftime("%Y%m%d-%H%M%S")
     counter = _wi_filenames.next_seq(private_notes, timestamp) if insertions is None else 0
     generated: list[tuple[str, str]] = []
@@ -418,11 +404,9 @@ def add_entries_locked(
         and any(_add_drafts.PROPOSAL_ID_KEY not in metadata for metadata, _ in parsed_messages)
         else {}
     )
-    for index, ((frontmatter, body), repair_target, repair_kind, item_branch) in enumerate(
+    for index, ((frontmatter, body), item_branch) in enumerate(
         zip(
             parsed_messages,
-            effective_repair_targets,
-            effective_repair_kinds,
             effective_branches,
             strict=True,
         )
@@ -469,9 +453,6 @@ def add_entries_locked(
             if effective_scope:
                 frontmatter_data["scope"] = effective_scope
             frontmatter_data["question_type"] = question_type
-            if repair_target is not None:
-                frontmatter_data["repair_target"] = repair_target
-                frontmatter_data["repair_kind"] = repair_kind
             if submitter_session is not None:
                 frontmatter_data["submitter_session"] = submitter_session
             logical_body = body if body.startswith("\n") else f"\n{body}"
@@ -523,7 +504,7 @@ def add_entries(
     entry_type: str = WI_TYPE_AWI,
     scope: str | None = None,
     question_type: str | None = None,
-    choices: str | None = None,
+    choices: str | list[str] | None = None,
     target_commit: str | None = None,
     depends_on: tuple[str, ...] = (),
     cooldown_until: str | None = None,
@@ -579,13 +560,13 @@ def add_entries(
     dedicated = entry_type == WI_TYPE_UWI and _runs_for_one_report()
     if dedicated or (entry_type == WI_TYPE_UWI and source is None and os.environ.get(run_skill_state.RUN_ID_ENV)):
         source = "run-skill"
-    choices = normalize_choices(choices)
+    normalized_choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
         messages=messages,
         target_repo=target_repo,
         entry_type=entry_type,
         question_type=question_type,
-        choices=choices,
+        choices=normalized_choices,
         scope=scope,
         target_commit=target_commit,
         source=source,
@@ -620,7 +601,7 @@ def add_entries(
     if prepare_storage is not None:
         private_notes = prepare_storage()
     with (
-        _track_batch_report_save(private_notes, entry_type, source, scope, parsed_messages, question_type),
+        _track_batch_report_save(private_notes, entry_type, source, parsed_messages, question_type),
         storage.mutation(private_notes) as mutation,
     ):
         if draft_basis is not None:
@@ -654,7 +635,7 @@ def add_entries(
             entry_type=entry_type,
             scope=scope,
             question_type=question_type,
-            choices=choices,
+            choices=normalized_choices,
             target_commit=target_commit,
             depends_on=depends_on,
             cooldown_until=normalized_cooldown,
@@ -754,7 +735,7 @@ def read_body_files(paths: list[str], *, option: str = "--body-file") -> list[st
     for raw in paths:
         path = pathlib.Path(raw).expanduser()
         try:
-            with path.open(encoding="utf-8", newline="") as stream:
+            with path.open(encoding="utf-8-sig", newline="") as stream:
                 bodies.append(stream.read())
         except OSError as error:
             raise WebInputError(

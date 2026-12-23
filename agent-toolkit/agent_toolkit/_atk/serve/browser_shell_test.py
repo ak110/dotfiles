@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import typing
 import urllib.parse
 
 import playwright.async_api
@@ -169,13 +170,13 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     )
     for _, _, ready in targets:
         await expect(page.locator(ready).first).to_be_attached(timeout=10_000)
+    # pyfltr: allow-comment エージェントの一覧は、開くたびと表示中の一定間隔で取り直すため、回数の比較に入れない。
     paths = {path for pair in _SCREEN_STREAMS.values() for path in pair}
     paths.update(
         {
             "/api/plans/file",
             "/api/sessions/detail",
             "/api/agents/hosts",
-            "/api/agents/list",
             "/api/usage",
             "/api/usage/refresh",
             "/api/settings",
@@ -383,9 +384,13 @@ async def test_read_recovery_does_not_offer_an_action_after_one_failure(
 
 @pytest.mark.cpu_limit(1.5, reason="読み込みの失敗か遅れと、その後の操作を実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_controls_accept_presses_only_after_scripts_load(screen_harness: _ScreenHarness) -> None:
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+async def test_controls_accept_presses_only_after_scripts_load(
+    screen_harness: _ScreenHarness, motion: typing.Literal["no-preference", "reduce"]
+) -> None:
     expect = playwright.async_api.expect
     page = screen_harness.page
+    await page.emulate_media(reduced_motion=motion)
     started, release = asyncio.Event(), asyncio.Event()
     await page.route("**/static/wi_create.js", functools.partial(_hold_route, started=started, release=release))
     await page.goto(screen_harness.base_url + "/", wait_until="commit")

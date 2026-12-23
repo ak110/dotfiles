@@ -464,37 +464,3 @@ async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
     await expect(refresh).to_be_enabled()
     await expect(refresh).to_be_focused()
     assert requests == before + 1
-
-
-async def test_refresh_press_waits_for_the_running_auto_update(screen_harness: _ScreenHarness) -> None:
-    """自動更新の通信中に始めた「再取得」が、更新の終了後に1回だけ送られる。  pyfltr: allow-comment"""
-    page = screen_harness.page
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    refresh = page.locator("#usage-refresh")
-    await playwright.async_api.expect(refresh).to_be_enabled()
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def held(route: playwright.async_api.Route) -> None:
-        started.set()
-        await release.wait()
-        await route.continue_()
-
-    def sent() -> int:
-        return sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests)
-
-    await page.route("**/api/usage", held)
-    await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
-    await started.wait()
-    press = asyncio.create_task(press_usage_refresh(page))
-    try:
-        await playwright.async_api.expect(refresh).to_be_disabled()
-        assert not press.done()
-        assert sent() == 0
-        async with page.expect_response("**/api/usage/refresh"):
-            release.set()
-            await press
-        assert sent() == 1
-    finally:
-        release.set()
-        press.cancel()

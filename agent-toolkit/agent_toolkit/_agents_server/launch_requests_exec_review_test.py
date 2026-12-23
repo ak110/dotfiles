@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     tool_call_metrics,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -30,7 +31,7 @@ _WI_REFERENCE = "20261028-130047-003.md"
 @pytest.mark.parametrize("material_valid", [False, True])
 async def test_mcp_start_records_input_rejection_separately_from_backend_failure(tmp_path, monkeypatch, material_valid):
     sender = AsyncMock(side_effect=ActionableError("テスト用の起動障害", next_action="テストを確認する"))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     instance = logging_config.ServerInstance("test", tmp_path / "instances/test.jsonl")
     monkeypatch.setattr(logging_config, "current_server_instance", lambda: instance)
     extra: dict[str, str] = {
@@ -84,6 +85,10 @@ def test_exec_review_accepts_absolute_wi_paths(tmp_path: pathlib.Path, separator
         pytest.param(None, {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="plan-only"),
         pytest.param("記録なし", {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="no-record"),
         pytest.param(f"{_WI_FIRST}、{_WI_SECOND}", {_WI_FIRST, _WI_SECOND}, id="partial-integration"),
+        pytest.param(
+            f"説明。{_WI_REFERENCE}は次回\n対象WI: {_WI_FIRST}（主）\n対象WI: {_WI_SECOND}", {_WI_FIRST, _WI_SECOND}, id="line"
+        ),
+        pytest.param(f"{_WI_FIRST}を先に見る", {_WI_FIRST, _WI_SECOND, _WI_REFERENCE}, id="prose-does-not-narrow"),
     ],
 )
 @pytest.mark.parametrize("basis", ["計画", "計画、WI"])
@@ -104,25 +109,26 @@ def test_exec_review_wi_names_with_plan(tmp_path: pathlib.Path, basis: str, reco
 @pytest.mark.parametrize(
     "record, expected",
     [
-        pytest.param("対象WI:", "行が空", id="empty"),
-        pytest.param(f"対象WI: {_WI_FIRST}\n対象WI: {_WI_SECOND}", "行が重複", id="duplicate"),
-        pytest.param(f"参考: {_WI_FIRST}", "WIファイル名だけ", id="prose"),
-        pytest.param(f" 対象WI: {_WI_FIRST}", "WIファイル名だけ", id="not-at-line-start"),
+        pytest.param(f"{_WI_FIRST}の修正。{_WI_SECOND}も同じcommitで直した", {_WI_FIRST, _WI_SECOND}, id="prose"),
+        pytest.param(f"説明\n  対象WI: {_WI_FIRST}\n参考: {_WI_REFERENCE}", {_WI_FIRST}, id="indented-line"),
+        pytest.param("記録なし（依頼文だけの作業）", set(), id="no-record"),
     ],
 )
+def test_exec_review_wi_names_without_plan(record: str, expected: set[str]) -> None:
+    assert launch_requests_materials.exec_review_wi_names({"レビュー基準": "WI", "WI記録": record}) == expected
+
+
 @pytest.mark.asyncio
-async def test_exec_review_invalid_wi_record_preflight(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record: str, expected: str
-) -> None:
+async def test_exec_review_without_any_target_is_rejected(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     params = {
         "レビュー基準": "WI",
-        "WI記録": record,
+        "WI記録": "対象WI:",
         "開始時のHEAD": "abc1234",
         "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
     }
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
-    with pytest.raises(ActionableError, match=f"WI記録.*{expected}"):
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
+    with pytest.raises(ActionableError, match="WI記録.*WIのファイル名が1つもない"):
         await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     sender.assert_not_awaited()
 
@@ -139,7 +145,7 @@ async def test_single_awi_exec_review_launches_without_plan_or_review_contract(
         "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
     }
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     assert response["session_id"] == "review"
     sender.assert_awaited_once()
@@ -148,10 +154,9 @@ async def test_single_awi_exec_review_launches_without_plan_or_review_contract(
 @pytest.mark.parametrize(
     "case,expected",
     [
-        ("plan-path-in-basis", "`計画: "),
+        ("plan-path-in-basis", "`計画:`"),
         ("plan-omitted", "`計画`に必要な入力がありません: `計画`"),
         ("unknown-basis", "`AWI`"),
-        ("duplicate-basis", "重複"),
         ("ci-missing", "`原因commitOID`"),
         ("wi-without-plan-missing-head", "`開始時のHEAD`"),
         ("plan-unreadable", "通常ファイルを参照できない"),
@@ -171,8 +176,6 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
         params["レビュー基準"] = "計画"
     elif case == "unknown-basis":
         params |= {"レビュー基準": "計画、AWI", "計画": str(plan)}
-    elif case == "duplicate-basis":
-        params |= {"レビュー基準": "計画, 計画", "計画": str(plan)}
     elif case == "ci-missing":
         params |= {"レビュー基準": "CI記録", "CI記録": "記録", "修正系列の開始時のHEAD": "abc1234"}
     elif case == "wi-without-plan-missing-head":
@@ -181,7 +184,7 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
         params |= {"レビュー基準": "計画", "計画": str(tmp_path / "missing.md")}
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     with pytest.raises(ActionableError) as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
     assert expected in str(rejected.value)
@@ -192,6 +195,8 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
     "params",
     [
         {"レビュー基準": "計画、WI"},
+        {"レビュー基準": "計画・WI"},
+        {"レビュー基準": '["計画", "WI", "計画"]'},
         {"レビュー基準": "計画", "WI記録": f"参考: {_WI_REFERENCE}"},
         {"レビュー基準": "CI記録", "CI記録": "記録", "修正系列の開始時のHEAD": "abc1234", "原因commitOID": "def5678"},
         {"レビュー基準": "WI", "WI記録": "記録なし", "開始時のHEAD": "abc1234"},
@@ -210,7 +215,7 @@ async def test_exec_review_basis_preflight_accepts_contract_inputs(
         extra["計画"] = str(plan)
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=extra)
     assert response["session_id"] == "review"
     sender.assert_awaited_once()

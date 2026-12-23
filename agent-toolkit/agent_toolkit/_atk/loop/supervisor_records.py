@@ -20,7 +20,7 @@ from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
 from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
 from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
-from agent_toolkit._common import claude_quota_guard, quota_failure, service_load
+from agent_toolkit._common import claude_quota_guard, quota_failure
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
 
 if TYPE_CHECKING:
@@ -289,7 +289,6 @@ class WakeAttempt(TypedDict):
     periodic: dict[str, float | None]
     rotation: str | None
     cutoff: float | None
-    load_seen: dict[str, int]
     token_notice: bool
     merge_wait_text: NotRequired[str]
     merge_wait_in_turn: NotRequired[Literal["only", "mixed"]]
@@ -350,7 +349,6 @@ class Operations(Protocol):
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
     def close_failure(self, proposal: str, name: str | None) -> None: ...
-    def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
         """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
 
@@ -624,10 +622,9 @@ class State:
     failure_pause_until: float | None = None
     """停止の上限に達した時、オーケストレーターの起動を休む期限。  pyfltr: allow-comment"""
     service_scope: str | None = None
-    """会話の状態を持つagents_serverの管理領域（`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`の値）。Noneは未記録。pyfltr: allow-comment
+    """前の版が記録した、agents_serverの管理領域（`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`の値）。  pyfltr: allow-comment
 
-    スーパーバイザーの会話ID（`supervisor_id`）の配下の状態はこの領域の管理サービスが持つ。
-    コードの位置（作業ツリー、公開中の配布物）が変わっても領域を変えないよう、最初に記録した値を使い続ける（`runner.py`）。
+    その領域で動く古い管理サービスの担当と、起動の受付の記録を続けて使うために残す（`runner.py`）。この版は記録しない。
     """
     distribution_seen: str | None = None
     """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""
@@ -695,7 +692,6 @@ class State:
     """定期のキュー再判定で積んだ、進められるのに担当がいない時間。  pyfltr: allow-comment"""
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
-    load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
     reported: list[str] = dataclasses.field(default_factory=list)
     """通知で取り込んだレーンの報告ファイルのパスの直近分。同じ報告を繰り返す終了の判定に使う。  pyfltr: allow-comment"""
     periodic_origin: float | None = None
@@ -809,7 +805,6 @@ def load(directory: pathlib.Path) -> State:
             periodic={},
             rotation=None,
             cutoff=None,
-            load_seen={},
             token_notice=False,
         )
     return state

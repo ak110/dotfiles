@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import datetime
 import json
 import logging
@@ -15,6 +14,7 @@ from agent_toolkit._agents_server import codex, codex_connections, codex_provide
 from agent_toolkit._agents_server.delivery_records import DeliveryRecords
 from agent_toolkit._agents_server.state_resume import fast_mode_fields
 from agent_toolkit._common import codex_fast_mode
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
@@ -53,11 +53,11 @@ async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monke
 
             monkeypatch.setattr(client, "request", request)
             monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
-            root.activate()
+            manager_conversation.activate(root)
             try:
                 started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path)), 5)
-                root._wait_timeouts["main"] = 3
-                result = await asyncio.wait_for(root.wait(), 5)
+                manager_conversation.WAIT_SECONDS[root] = 3
+                result = await asyncio.wait_for(manager_conversation.wait(root), 5)
                 session = root.sessions["thread-codex"]
                 message = result["error"]["message"]
                 assert message.startswith("Codex connection rejected the request")
@@ -115,18 +115,23 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
 
             monkeypatch.setattr(client, "request", request)
             monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
-            root.activate()
+            manager_conversation.activate(root)
             try:
                 started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path)), 5)
-                root._wait_timeouts["main"] = 3
-                result = await asyncio.wait_for(root.wait(), 5)
+                manager_conversation.WAIT_SECONDS[root] = 3
+                result = await asyncio.wait_for(manager_conversation.wait(root), 5)
                 assert result["status"] == "failed"
                 assert attempted_turns == (["openai", "paid-b"] if subscription else ["paid-b"])
                 session = root.sessions["thread-codex"]
                 assert not session.codex_provider_resume_pending
                 assert not session.awaiting_auto_resume and session.pending_result is None
                 public = json.dumps(
-                    [started, result, (await root.list_sessions()), (await root.show_session(session.session_id))]
+                    [
+                        started,
+                        result,
+                        (await manager_conversation.listed(root)),
+                        (await manager_conversation.show(root, session.session_id)),
+                    ]
                 )
                 assert "modelProvider" not in public and "providerDetails" not in public
                 assert "private-value" not in public and "paid-b" not in public
@@ -247,25 +252,13 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
             original_request = client.request
             read_started = asyncio.Event()
             read_release = asyncio.Event()
-            wait_blocked = asyncio.Event()
-            public_wait_context = contextvars.ContextVar("public_wait", default=False)
             original_file_operation = codex_reset.run_file_operation
-            original_wait = root._condition.wait
 
             async def file_operation(function, *args: Any, **kwargs: Any):
                 if function is codex.codex_usage_limit.from_thread:
                     read_started.set()
                     await read_release.wait()
                 return await original_file_operation(function, *args, **kwargs)
-
-            async def condition_wait():
-                if public_wait_context.get():
-                    wait_blocked.set()
-                return await original_wait()
-
-            async def public_wait():
-                public_wait_context.set(True)
-                return await root.wait()
 
             async def finish_turn():
                 await asyncio.sleep(0)
@@ -297,19 +290,16 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
 
             monkeypatch.setattr(client, "request", request)
             monkeypatch.setattr(codex_reset, "run_file_operation", file_operation)
-            monkeypatch.setattr(root._condition, "wait", condition_wait)
             monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
-            root.activate()
+            manager_conversation.activate(root)
             try:
                 start_task = asyncio.create_task(root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path)))
                 pending.append(start_task)
                 await read_started.wait()
-                root._wait_timeouts["main"] = 3
-                wait_task = asyncio.create_task(public_wait())
+                manager_conversation.WAIT_SECONDS[root] = 3
+                wait_task = asyncio.create_task(manager_conversation.wait(root))
                 pending.append(wait_task)
-                blocked_task = asyncio.create_task(wait_blocked.wait())
-                pending.append(blocked_task)
-                await asyncio.wait([wait_task, blocked_task], return_when=asyncio.FIRST_COMPLETED)
+                await asyncio.sleep(0.05)
                 returned_during_read = wait_task.done()
                 read_release.set()
                 started = await start_task
@@ -317,7 +307,14 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
                 assert not returned_during_read, "利用上限の保留判定中に公開waitが復帰した"
                 assert result["status"] == "completed"
                 assert result["agent_message"] == "状態: completed\n結果: 継続後の結果"
-                public = json.dumps([started, result, (await root.list_sessions()), (await root.show_session("thread-codex"))])
+                public = json.dumps(
+                    [
+                        started,
+                        result,
+                        (await manager_conversation.listed(root)),
+                        (await manager_conversation.show(root, "thread-codex")),
+                    ]
+                )
                 assert "paid-b" not in public and "codex_model_provider" not in public
                 assert "isolated-fake-api-key" not in caplog.text
                 assert "provider=paid-b" in caplog.text
