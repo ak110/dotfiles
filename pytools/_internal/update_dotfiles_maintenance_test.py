@@ -48,7 +48,10 @@ def _mise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[st
         responses["environment"].append(dict(_kwargs.get("env_overrides", {})))
         args = command[1:]
         output = ""
-        if args[:2] == ["config", "ls"]:
+        if "--tracked-configs" in args:
+            # mise 2026.12.15は、この指定では`--json`を付けてもパスだけを1行ずつ返す。  pyfltr: allow-comment
+            output = f"{config}\n"
+        elif args[:2] == ["config", "ls"]:
             output = json.dumps([{"path": str(config), "tools": ["node"], "override": False}])
         elif args[:1] == ["ls"]:
             output = json.dumps({"node": [{"version": responses.get("installed", "24"), "installed": True}]})

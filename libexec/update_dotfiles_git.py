@@ -1,6 +1,7 @@
 """update_dotfilesのGit所有・index保護と競合回復。"""
 
 import contextlib
+import functools
 import os
 import pathlib
 import shutil
@@ -10,6 +11,7 @@ import tempfile
 import time
 from collections.abc import Callable, Generator
 from types import FrameType
+from typing import Self
 
 import update_dotfiles_pager_wait
 import update_dotfiles_process
@@ -244,17 +246,54 @@ def _rebase_in_progress() -> bool:
     return any(_git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
 
 
-def _restore_after_interrupt(stash_ref: str) -> None:
-    """取得の中断で更新を終える前に、退避した未コミット内容を作業ツリーへ戻す。
+class _InterruptDeferral:
+    """退避から復元までに届いた中断を控え、作業ツリーを戻してから届ける。
 
-    1回のCtrl+Cでも、端末とuvの両方から届いて2回目の中断になるため、復元が終わるまで中断を無視する。  pyfltr: allow-comment
+    端末のCtrl+Cは子のgitへも届き、gitは無視の設定を自分で外すため、POSIXでは子が継ぐマスクで止める。  pyfltr: allow-comment
     """
+
+    _SIGNALS = (signal.SIGINT, *_TERMINATION_SIGNALS)
+
+    def __init__(self) -> None:
+        self._received: list[int] = []
+        self._handlers: dict[signal.Signals, Callable[[int, FrameType | None], object] | int | None] = {}
+        self._mask: set[int] = set()
+
+    def __enter__(self) -> Self:
+        self._handlers = {number: signal.getsignal(number) for number in self._SIGNALS}
+        for number in self._SIGNALS:
+            signal.signal(number, lambda signum, _frame: self._received.append(signum))
+        if sys.platform != "win32":
+            self._mask = signal.pthread_sigmask(signal.SIG_BLOCK, self._SIGNALS)
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        if sys.platform != "win32":
+            signal.pthread_sigmask(signal.SIG_SETMASK, self._mask)
+        for number, handler in self._handlers.items():
+            signal.signal(number, handler)
+        if self._received:
+            number = self._received[0]
+            self._received.clear()
+            signal.raise_signal(number)
+
+    @contextlib.contextmanager
+    def allowed(self) -> Generator[None]:
+        """この間だけ、中断をすぐに届ける。  pyfltr: allow-comment"""
+        try:
+            self.__exit__()
+            yield
+        finally:
+            self.__enter__()
+
+
+def _restore_after_interrupt(stash_ref: str) -> None:
+    """取得の中断で更新を終える前に、退避した未コミット内容を作業ツリーへ戻す。  pyfltr: allow-comment"""
     title = update_dotfiles_runtime.current_stage_title
-    with _signal_handlers((signal.SIGINT, *_TERMINATION_SIGNALS), signal.SIG_IGN):
-        if _rebase_in_progress() and not update_dotfiles_process.run_git_change("rebase", "--abort"):
-            update_dotfiles_stashing.record_saved_worktree(stash_ref)
-        elif update_dotfiles_stashing.restore_worktree(stash_ref):
-            update_dotfiles_stashing.drop_restored_worktree(stash_ref)
+    if _rebase_in_progress() and not update_dotfiles_process.run_git_change("rebase", "--abort"):
+        update_dotfiles_stashing.record_saved_worktree(stash_ref)
+    elif update_dotfiles_stashing.restore_worktree(stash_ref):
+        update_dotfiles_stashing.drop_restored_worktree(stash_ref)
     # 中断した段として、復元の操作でなく取得を案内する。  pyfltr: allow-comment
     update_dotfiles_runtime.current_stage_title = title
 
@@ -456,19 +495,49 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     if untracked_output is None:
         return 1
     untracked = tuple(path for path in untracked_output.split("\0") if path)
-    suffix = f"{time.time_ns()}-{os.getpid()}"
-    stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if status else None
-    if status and stash_ref is None:
-        return 1
-
     remote = update_dotfiles_process.git_value("config", "--get", f"branch.{branch}.remote")
     remote_url = (
         update_dotfiles_process.git_value("config", "--get", f"remote.{remote}.url") if remote and remote != "." else None
     )
-    try:
-        pull_code = update_dotfiles_process.run_git_pull(
-            step_no, total, timeout=timeout, remote_url=remote_url, original_head=original_head
+    pull = functools.partial(
+        update_dotfiles_process.run_git_pull,
+        step_no,
+        total,
+        timeout=timeout,
+        remote_url=remote_url,
+        original_head=original_head,
+    )
+    with _InterruptDeferral() as deferral:
+        return _pull_over_saved_changes(
+            pull,
+            deferral,
+            dirty=bool(status),
+            untracked=untracked,
+            branch=branch,
+            upstream=upstream,
+            original_head=original_head,
         )
+
+
+def _pull_over_saved_changes(
+    pull: Callable[[], int],
+    deferral: _InterruptDeferral,
+    *,
+    dirty: bool,
+    untracked: tuple[str, ...],
+    branch: str,
+    upstream: str,
+    original_head: str,
+) -> int:
+    """未コミット内容を退避して取得し、作業ツリーへ戻す。中断は取得の間だけ受け付ける。  pyfltr: allow-comment"""
+    suffix = f"{time.time_ns()}-{os.getpid()}"
+    stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if dirty else None
+    if dirty and stash_ref is None:
+        return 1
+
+    try:
+        with deferral.allowed():
+            pull_code = pull()
     except KeyboardInterrupt:
         if stash_ref is not None:
             _restore_after_interrupt(stash_ref)
