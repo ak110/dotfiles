@@ -251,15 +251,22 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
 
 
 @pytest.mark.parametrize("wait", ["launch", "conversation"])
-def test_early_recovery_ends_the_claude_wait(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str) -> None:
-    """後任を起動できずに待つ時と、止まった会話の解除を待つ時の、回復の前後の2点検を列挙する。  pyfltr: allow-comment"""
+@pytest.mark.parametrize("recorded", [True, False])
+def test_early_recovery_ends_the_claude_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str, recorded: bool
+) -> None:
+    """後任を起動できずに待つ時と、止まった会話の解除を待つ時の、回復の前後の2点検を列挙する。
+
+    `recorded`が偽なら、確認の起点を書かない版が保存した状態から起動し直す。  pyfltr: allow-comment
+    """
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
     explorer = Explorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
     if _MUTANT == "claude-recovery-ignored":
         _mutate(monkeypatch)
     state = explorer.supervisor.state
-    state.claude_rejection = {"at": NOW, "limit_type": "seven_day"}
+    if recorded:
+        state.claude_rejection = {"at": NOW, "limit_type": "seven_day"}
     world = World()
     world.state = state
     if wait == "launch":
@@ -272,6 +279,10 @@ def test_early_recovery_ends_the_claude_wait(tmp_path: pathlib.Path, monkeypatch
         world.sessions[state.orchestrator].status = "failed"
         state.launch_attempt = 1
     node = Node(state, world, ())
+    if recorded:
+        world.note_claude_wait({})
+    else:
+        explorer.step(node)
     recovery = {"なし", "Claudeの枠が早く回復"}
     launched = set()
     for first in sorted(events(world).keys() & recovery):

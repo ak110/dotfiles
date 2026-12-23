@@ -181,6 +181,7 @@ class Supervisor(Commands, Drains):
             return "stop" if self._take_stop() else "continue"
         try:
             outcome = self._step(now, distribution)
+            self._track_claude_wait(now)
             self._failure_ended(STEP)
             if outcome != "stop":
                 self._check_budget_wait(now)
@@ -463,6 +464,17 @@ class Supervisor(Commands, Drains):
         if quota.engine == "claude" and quota.kind == quota_failure.USAGE_LIMIT:
             self.state.claude_rejection = {"at": now, "limit_type": quota.limit_type}
 
+    def _track_claude_wait(self, now: float) -> None:
+        """Claudeを待つ間は、回復を確かめる起点を必ず持たせる。  pyfltr: allow-comment
+
+        待つかは期限だけから決める。待ちを作る箇所の書き忘れと、起点を書かない版が保存した状態でも、確認を始めるためである。
+        """
+        st = self.state
+        waiting = supervisor_records.claude_wait_until(st) > now
+        if waiting != (st.claude_rejection is not None):
+            st.claude_rejection = {"at": now, "limit_type": None} if waiting else None
+            self._save()
+
     def _release_recovered_claude(self, now: float) -> None:
         """Claudeの枠が解除予定より前に回復したら、除外と起動の待ちを終える。  pyfltr: allow-comment
 
@@ -471,11 +483,7 @@ class Supervisor(Commands, Drains):
         """
         st = self.state
         rejection = st.claude_rejection
-        if rejection is None:
-            return
-        if max(st.rejected_engines.get("claude", 0.0), st.usage_limit_until or 0.0) <= now:
-            st.claude_rejection = None
-            self._save()
+        if rejection is None or supervisor_records.claude_wait_until(st) <= now:
             return
         if now - max(rejection["at"], self._recovery_checked_at) < supervisor_payg.CHECK_SECONDS:
             return

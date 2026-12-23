@@ -699,21 +699,33 @@ def usage_recovered(limit_type: str | None, since: float) -> bool:
     待ちに入った後の観測だけを根拠にする。動いているturnを無用に止めないためである。
     使用率も拒否も示さない観測は読まない。5時間枠の通知は使用率を持たないことが多く、
     数えると、直前の`/usage`が示した回復を隠す。
+    `limit_type`がNone（どの枠で拒否されたか不明）なら、週の枠の回復と、5時間枠が尽きていないことの両方を見る。
     """
+    if limit_type is None:
+        session = _latest_window("five_hour")
+        ended = session is None or not _exhausted(session) or 0 < (session.get("resets_at") or 0.0) <= time.time()
+        return ended and usage_recovered("seven_day", since)
     latest = _latest_window(limit_type)
-    if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected"):
-        return False
-    used = latest.get("used_percent")
-    return isinstance(used, (int, float)) and used < RECOVERED_BELOW_PERCENT
+    return latest is not None and (latest.get("observed_at") or 0.0) > since and not _exhausted(latest)
 
 
 def usage_observed_at(limit_type: str | None) -> float | None:
-    """同じアカウントの該当する利用枠を最後に観測した時刻を返す。  pyfltr: allow-comment"""
+    """同じアカウントの該当する利用枠を最後に観測した時刻を返す。種類が不明なら古い方を返す。  pyfltr: allow-comment"""
+    if limit_type is None:
+        weekly = usage_observed_at("seven_day")
+        session = usage_observed_at("five_hour")
+        return weekly if weekly is None or session is None else min(weekly, session)
     latest = _latest_window(limit_type)
     return None if latest is None else latest.get("observed_at")
 
 
-def _latest_window(limit_type: str | None) -> usage_observation.StoredWindow | None:
+def _exhausted(window: usage_observation.StoredWindow) -> bool:
+    """拒否されたか、`RECOVERED_BELOW_PERCENT`以上使われているか。  pyfltr: allow-comment"""
+    used = window.get("used_percent")
+    return bool(window.get("rejected")) or not isinstance(used, (int, float)) or used >= RECOVERED_BELOW_PERCENT
+
+
+def _latest_window(limit_type: str) -> usage_observation.StoredWindow | None:
     if limit_type not in claude_usage_limit.REPORT_WINDOWS:
         return None
     target = claude_usage_limit.REPORT_WINDOWS[limit_type]

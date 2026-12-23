@@ -83,6 +83,10 @@ class World:
         self.other_candidate = False
         self.claude_back = False
         """Claudeの枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
+        self.claude_unchecked_since: float | None = None
+        """Claudeを待ち始めたか、回復を最後に確かめた時刻。待っていなければNone。  pyfltr: allow-comment"""
+        self.kept_recovered_wait = False
+        """枠の回復を確かめた点検の後に、同じ期限の待ちが残ったか。  pyfltr: allow-comment"""
         self.periodic_done: dict[str, float] = {}
         self.commands: dict[str, str] = {}
         """起動を求められたコマンドの実行と、その結末。  pyfltr: allow-comment"""
@@ -296,7 +300,24 @@ class World:
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool:
         del limit_type, since
+        self.claude_unchecked_since = None
         return self.claude_back
+
+    def claude_waits(self) -> dict[str, float]:
+        """スーパーバイザーの確認の記録によらず、期限だけから読んだClaudeの待ち。  pyfltr: allow-comment"""
+        assert self.state is not None
+        until = {"除外": self.state.rejected_engines.get("claude"), "解除待ち": self.state.usage_limit_until}
+        return {name: value for name, value in until.items() if value is not None and value > self.now}
+
+    def note_claude_wait(self, before: Mapping[str, float]) -> None:
+        """点検の前の待ち（`before`）と比べ、確かめる期日と、回復の後に残った待ちを記録する。  pyfltr: allow-comment"""
+        waits = self.claude_waits()
+        checked = bool(before) and self.claude_unchecked_since is None
+        self.kept_recovered_wait |= checked and self.claude_back and bool(waits.items() & before.items())
+        if not waits:
+            self.claude_unchecked_since = None
+        elif self.claude_unchecked_since is None:
+            self.claude_unchecked_since = self.now
 
     def publishing_place(self) -> bool:
         return True
@@ -394,7 +415,7 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
     def restore_claude(target: World) -> None:
         target.claude_back = True
 
-    if world.state is not None and world.state.claude_rejection is not None and not world.claude_back:
+    if world.claude_unchecked_since is not None and not world.claude_back:
         found["Claudeの枠が早く回復"] = restore_claude
 
     if world.state is not None and world.state.launch_wait_candidates is not None and not world.other_candidate:

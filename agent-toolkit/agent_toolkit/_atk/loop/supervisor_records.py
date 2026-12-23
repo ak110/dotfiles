@@ -646,9 +646,10 @@ class State:
     期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
     """
     claude_rejection: dict[str, Any] | None = None
-    """Claudeの利用上限で会話を待たせるか交代した時の、時刻（`at`）と枠の種類（`limit_type`）。  pyfltr: allow-comment
+    """Claudeを待つ間（`claude_wait_until`）の、回復を確かめる起点の時刻（`at`）と、分かれば枠の種類（`limit_type`）。
 
-    期限より前に枠が回復したかを確かめるために使う。
+    `at`より後の観測だけを回復の根拠にする。
+    pyfltr: allow-comment
     """
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
@@ -775,6 +776,11 @@ class State:
 
     def held_wake_items(self) -> set[str]:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
+
+
+def claude_wait_until(state: State) -> float:
+    """Claudeを候補から外しているか、止まった会話の解除を待つ期限。待っていなければ過去の時刻か0。  pyfltr: allow-comment"""
+    return max(state.rejected_engines.get("claude", 0.0), state.usage_limit_until or 0.0)
 
 
 def load(directory: pathlib.Path) -> State:

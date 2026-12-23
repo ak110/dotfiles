@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk import config_resolution
+from agent_toolkit._atk import candidate_exclusions, config_resolution
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
@@ -125,6 +126,63 @@ def test_early_recovery_returns_claude_before_the_reset(
         assert supervisor.state.orchestrator not in (None, predecessor) and "excluded_engines" not in ops.arguments[-1]
     supervisor.step(now + 4 * interval, "gen-1")
     assert len(ops.recovery_checks) == 2, "回復の後は確かめない"
+
+
+def _restart_with_state_of_the_previous_version(tmp_path: pathlib.Path, ops: FakeOps) -> sv.Supervisor:
+    """回復の確認の起点を書かない版が保存した状態を読み、起動し直す。  pyfltr: allow-comment"""
+    path = tmp_path / "supervisor" / "state.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    del raw["claude_rejection"]
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return sv.Supervisor(tmp_path / "supervisor", ops)
+
+
+@pytest.mark.parametrize("wait", ["handoff", "stopped", "stopped-payg", "guarded", "limited"])
+@pytest.mark.parametrize("restarted", [False, True])
+def test_every_claude_wait_ends_soon_after_an_early_recovery(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, wait: str, restarted: bool
+) -> None:
+    """2026-12-24、確認の起点の記録がない待ちでは、枠が戻っても元の期限まで回復を1度も確かめなかった。  pyfltr: allow-comment"""
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    release = NOW + 4 * 86400
+    now = NOW + 10
+    if wait in ("guarded", "limited"):
+        reason = _GUARDED if wait == "guarded" else candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON
+        ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", reason))
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    else:
+        supervisor, predecessor = _started(tmp_path, ops)
+        quota = _waiting(release)
+        if wait == "stopped-payg":
+            connections = {
+                "subscription": quota_failure.Connection("usage_limit", True, "seven_day", quota.resets_at),
+                "payg": quota_failure.Connection("api_credits"),
+            }
+            quota = dataclasses.replace(quota, connections=connections)
+        ops.quota[predecessor] = quota
+        ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+        if wait != "handoff":
+            ops.status[predecessor] = "failed"
+    supervisor.step(now, "gen-1")
+    if restarted:
+        supervisor = _restart_with_state_of_the_previous_version(tmp_path, ops)
+    starts = len(ops.arguments)
+    interval = sv.supervisor_payg.CHECK_SECONDS
+    quiet = min(now + 4 * interval, (supervisor.state.launch_wait_until or release) - 1)
+    while now + 30 < quiet:
+        now += 30
+        supervisor.step(now, "gen-1")
+    assert len(ops.arguments) == starts, "枠が戻らない間は起動を試さない"
+    assert 2 <= len(ops.recovery_checks) <= 4
+
+    ops.server_start = None
+    ops.recovered = True
+    recovered = now
+    while len(ops.arguments) == starts and now < recovered + 86400:
+        now += 30
+        supervisor.step(now, "gen-1")
+    assert now - recovered <= interval + 30
+    assert supervisor.state.orchestrator is not None and "excluded_engines" not in ops.arguments[-1]
 
 
 def test_early_recovery_ends_the_wait_of_a_stopped_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
