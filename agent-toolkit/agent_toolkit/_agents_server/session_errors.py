@@ -57,6 +57,7 @@ START_FAILURE_KINDS = ("no_candidates", "quota_exhausted", "unavailable")
 
 START_NOT_CREATED_KEY = "start_not_created"
 START_NOT_CREATED_EXCEPTION_KEY = "start_not_created_exception"
+START_NOT_CREATED_NEXT_ACTION_KEY = "start_not_created_next_action"
 
 
 def mark_start_not_created(error: BaseException, stage: str) -> None:
@@ -79,6 +80,16 @@ def start_not_created_evidence(error: BaseException | None) -> tuple[str, str] |
         value = getattr(error, START_NOT_CREATED_KEY, None)
         if isinstance(value, str) and value:
             return value, type(error).__name__
+        error = error.__cause__
+    return None
+
+
+def stated_next_action(error: BaseException | None) -> str | None:
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, ActionableError):
+            return error.next_action
         error = error.__cause__
     return None
 

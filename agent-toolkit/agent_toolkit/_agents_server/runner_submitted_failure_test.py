@@ -10,11 +10,13 @@ import uuid
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
     admission,
     mcp_tools,
+    mcp_transport,
     runner,
     runner_client,
     service_start_requests,
@@ -121,6 +123,11 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
                 path = requests.directory / request_id
                 path.write_text(json.dumps({**json.loads(path.read_text()), "process": "1:0"}), encoding="utf-8")
             assert (await call("start_status"))["request_status"] == "pending"
+            again = {"request_id": str(uuid.uuid4())}
+            for tool, extra in (("start_submit", submission), ("start_status", {})):
+                duplicate = await call(tool, **again, **extra)
+                assert duplicate["request_status"] == "failed"
+                assert duplicate["next_action"].startswith("交代を頼み直さず、`atk agents wait`で新しい会話の結果を待つ")
             place.start_error = RuntimeError("起動を拒否した") if fails else None
         finally:
             working = 0
@@ -139,9 +146,19 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
     assert len(place.prompts) == prompts == (1 if fails else 2)
 
 
+async def _launch_through_transport(params: CallToolRequestParams) -> Any:
+    try:
+        return await _launch(params)
+    except ActionableError as error:
+        refusal = ToolError(error.message)
+        refusal.__cause__ = error
+        return mcp_transport._refusal(refusal)
+
+
 @pytest.mark.asyncio
+@pytest.mark.parametrize("launch", [_launch, _launch_through_transport])
 async def test_submitted_replacement_refused_before_it_is_saved_can_be_requested_again(
-    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch: Any
 ) -> None:
     requests = service_start_requests.StartRequests(tmp_path / "submissions", service_transport.process_identity(os.getpid()))
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
@@ -150,9 +167,9 @@ async def test_submitted_replacement_refused_before_it_is_saved_can_be_requested
             name="start_submit",
             arguments={"request_id": str(uuid.uuid4()), "arguments": {"handoff_from": started["session_id"]}},
         )
-        refused = (await requests.call("root-session", params, _launch)).structured_content or {}
+        refused = (await requests.call("root-session", params, launch)).structured_content or {}
         assert refused["request_status"] == "failed" and "前任は実行中" in refused["diagnostics"][0]
-        assert "新しい要求ID" in refused["next_action"]
+        assert refused["next_action"].startswith("前任の終了を") and "新しい要求ID" in refused["next_action"]
         place.release.set()
         await ended(started["session_id"])
 

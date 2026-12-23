@@ -23,7 +23,9 @@ from agent_toolkit._agents_server.session_errors import (
     START_FAILURE_KEY,
     START_NOT_CREATED_EXCEPTION_KEY,
     START_NOT_CREATED_KEY,
+    START_NOT_CREATED_NEXT_ACTION_KEY,
     start_not_created_evidence,
+    stated_next_action,
 )
 from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._atk.loop import orchestrator_identity
@@ -37,6 +39,7 @@ lazy from agent_toolkit._agents_server import admission, runner_client
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
 _NOT_CREATED = "この要求では担当を作成していない。診断にある段階の失敗原因を確認し、解消したら新しい要求IDで再試行できる"
+_REQUEST_SETTLED = "この要求IDは失敗で確定したので、次に依頼する時は新しい要求IDを使う"
 _SHOW_STARTED = "この応答は起動の成立だけを示す。今の状態は、`show`に`session_id`を指定して確かめる"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
@@ -82,7 +85,7 @@ def settle_failure(record: service_types.StartRecord, outcome: object) -> servic
         diagnostic = redact_secrets(f"{type(outcome).__name__}: {outcome}")
         if (evidence := start_not_created_evidence(outcome)) is None:
             return service_types.unknown(record, [diagnostic])
-        return service_types.failed(record, [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"])
+        return _refused(record, [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"], stated_next_action(outcome))
     if not isinstance(outcome, CallToolResult) or not outcome.is_error:
         return None
     detail = outcome.structured_content or {}
@@ -92,9 +95,20 @@ def settle_failure(record: service_types.StartRecord, outcome: object) -> servic
         return service_types.unknown(record, diagnostics)
     if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
         diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
-    failure = service_types.failed(record, diagnostics)
+    failure = _refused(record, diagnostics, detail.get(START_NOT_CREATED_NEXT_ACTION_KEY))
     if isinstance(excluded := detail.get(START_FAILURE_KEY), dict):
         failure[START_FAILURE_KEY] = excluded
+    return failure
+
+
+def _refused(record: service_types.StartRecord, diagnostics: list[str], next_action: object) -> service_types.Failed:
+    """断った側が決めた次の操作を残す。  pyfltr: allow-comment
+
+    固定の文だけを示すと、頼み直してはいけない交代まで頼み直させる。
+    """
+    failure = service_types.failed(record, diagnostics)
+    if isinstance(next_action, str) and next_action:
+        failure["next_action"] = f"{redact_secrets(next_action).rstrip('。')}。{_REQUEST_SETTLED}"
     return failure
 
 
