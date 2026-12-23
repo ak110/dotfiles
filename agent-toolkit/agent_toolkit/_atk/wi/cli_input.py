@@ -1,11 +1,48 @@
 import argparse
+import contextlib
+import contextvars
 import os
 import pathlib
 import subprocess
 import tempfile
+from collections.abc import Generator
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common.rejection import Check
+
+_DRAFTS: contextvars.ContextVar[dict[pathlib.Path, bytes]] = contextvars.ContextVar("wi-editor-drafts")
+"""エディターで開いた一時ファイルと、開く前の内容。  pyfltr: allow-comment"""
+
+
+@contextlib.contextmanager
+def editor_drafts() -> Generator[None]:
+    """`discard_draft`で消さずに終わった編集内容を残し、その場所を知らせる。
+
+    どの理由で保存できなくても、ユーザーが書いた文章を失わないようにする。  pyfltr: allow-comment
+    """
+    drafts: dict[pathlib.Path, bytes] = {}
+    token = _DRAFTS.set(drafts)
+    try:
+        yield
+    finally:
+        _DRAFTS.reset(token)
+        for path, original in drafts.items():
+            content = path.read_bytes() if path.exists() else b""
+            if not content.strip() or content == original:
+                path.unlink(missing_ok=True)
+                continue
+            _outcome.report_warning(
+                f"編集内容の控えを{path}に残した",
+                next_action="失敗の案内に従う。書き直しが要る時はこの控えを使い、要らなくなったら消す",
+            )
+
+
+def discard_draft(path: pathlib.Path | None = None) -> None:
+    """保存を終えた編集内容を消す。パスを省くと、開いた全部を消す。  pyfltr: allow-comment"""
+    drafts = _DRAFTS.get({})
+    for target in [path] if path is not None else list(drafts):
+        drafts.pop(target, None)
+        target.unlink(missing_ok=True)
 
 
 def is_existing_dir(path: pathlib.Path) -> bool:
@@ -23,7 +60,9 @@ def copy_to_tempfile(content: bytes) -> pathlib.Path:
     """
     with tempfile.NamedTemporaryFile(mode="wb", suffix=".md", delete=False) as f:
         f.write(content)
-        return pathlib.Path(f.name)
+    path = pathlib.Path(f.name)
+    _DRAFTS.get({})[path] = content
+    return path
 
 
 def reject_bare_repo_path_override(
@@ -47,23 +86,17 @@ def collect_message_via_editor(*, strip: bool = True) -> str | None:
             next_action="$EDITORを設定するか--body-fileを指定して再実行する",
         )
         return None
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".md", encoding="utf-8", delete=False) as f:
-        tmp_path = pathlib.Path(f.name)
-    try:
-        # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。
-        result = subprocess.run([editor, str(tmp_path)], check=False)
-        if result.returncode != 0:
-            _outcome.report_failure(
-                f"エディターが終了コード{result.returncode}で終了した",
-                next_action="本文は保存していない。本文をファイルへ書き、--body-fileで指定して再実行する",
-            )
-            return None
-        saved = tmp_path.read_text(encoding="utf-8")
-        if not saved.strip():
-            _outcome.report_failure(
-                "本文が空のため投入を中止した", next_action="本文を書いてから再実行する", check=Check.MISTAKE
-            )
-            return None
-        return saved.strip() if strip else saved
-    finally:
-        tmp_path.unlink(missing_ok=True)
+    tmp_path = copy_to_tempfile(b"")
+    # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。
+    result = subprocess.run([editor, str(tmp_path)], check=False)
+    if result.returncode != 0:
+        _outcome.report_failure(
+            f"エディターが終了コード{result.returncode}で終了した",
+            next_action="本文は保存していない。本文をファイルへ書き、--body-fileで指定して再実行する",
+        )
+        return None
+    saved = tmp_path.read_text(encoding="utf-8-sig")
+    if not saved.strip():
+        _outcome.report_failure("本文が空のため投入を中止した", next_action="本文を書いてから再実行する", check=Check.MISTAKE)
+        return None
+    return saved.strip() if strip else saved

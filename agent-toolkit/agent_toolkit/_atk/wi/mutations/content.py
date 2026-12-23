@@ -295,9 +295,11 @@ def _cmd_edit(
         editor_result = subprocess.run([editor, str(tmp_path)], check=False)
         if editor_result.returncode != 0:
             _outcome.report_failure(
-                f"エディターが終了コード{editor_result.returncode}で終了したため編集を反映しない: {path.name}。"
-                f"本文は保存していない。編集内容は{tmp_path}に残した",
-                next_action=f"{tmp_path}の内容を確かめ、atk wi edit {path.name} --body-file {tmp_path}で再実行する",
+                f"エディターが終了コード{editor_result.returncode}で終了したため編集を反映しない: {path.name}",
+                next_action=(
+                    "エディターの設定を確かめて再実行するか、"
+                    f"編集した本文のファイルを`atk wi edit {path.name} --body-file <ファイル>`で渡す"
+                ),
             )
             sys.exit(1)
         edited = tmp_path.read_text(encoding="utf-8")
@@ -355,15 +357,12 @@ def _cmd_edit(
         parsed_draft = _frontmatter.parse_frontmatter(draft)
         _add_reports.print_body_length(parsed_draft[1] if parsed_draft is not None else draft, path.name)
     if edited == original and not args.dry_run and args.draft_base is None:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
+        _wi_cli_input.discard_draft()
         _outcome.report_success("差分なし（変更は無い）")
         if deadline is not None:
             _print_cooldown_result(edited)
         return
     if message is None and _reject_agent_user_comment_change(original, edited):
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
         sys.exit(1)
     try:
         if tmp_path is not None:
@@ -387,8 +386,6 @@ def _cmd_edit(
                         question, source=metadata.get("source"), question_type=metadata.get("question_type"), metadata=metadata
                     )
     except WebInputError as error:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
     if args.dry_run:
@@ -430,21 +427,17 @@ def _cmd_edit(
         _outcome.report_failure(f"編集を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
     except RuntimeError:
-        if tmp_path is None:
-            _outcome.report_failure(
-                f"編集中に他プロセスが対象を変更した: {path.name}。指定した本文は反映していない",
-                next_action="同じFILENAMEと--body-fileで再実行する",
-                check=Check.DATA,
-            )
-        else:
-            _outcome.report_failure(
-                f"編集中に他プロセスが対象を変更した: {path.name}。編集内容は{tmp_path}に残した",
-                next_action=f"再度atk wi edit {path.name}を実行し、{tmp_path}の編集内容を反映し直す",
-                check=Check.DATA,
-            )
+        _outcome.report_failure(
+            f"編集中に他プロセスが対象を変更した: {path.name}。編集は反映していない",
+            next_action=(
+                "同じFILENAMEと--body-fileで再実行する"
+                if tmp_path is None
+                else f"再度atk wi edit {path.name}を実行し、残した編集内容を反映し直す"
+            ),
+            check=Check.DATA,
+        )
         sys.exit(1)
-    if tmp_path is not None:
-        tmp_path.unlink(missing_ok=True)
+    _wi_cli_input.discard_draft()
     change = "（AWIのマージ指定を解除した。対象リポジトリのGitブランチは変更していない）" if merge_cleared else ""
     _outcome.report_success(f"編集を反映した: {path.name}{change}")
     details = _add.read_saved_entry_details(

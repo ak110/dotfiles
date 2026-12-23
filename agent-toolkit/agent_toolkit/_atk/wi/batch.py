@@ -691,6 +691,7 @@ def cmd_add_batch(
             print("---", file=sys.stderr)
             print(text, file=sys.stderr)
         sys.exit(1)
+    _wi_cli_input.discard_draft()
     _outcome.report_success(f"{len(mapping)}件をinboxへ取り込んだ")
     for original, saved in mapping:
         renamed = f"（{original} -> {saved}）" if original != saved else ""

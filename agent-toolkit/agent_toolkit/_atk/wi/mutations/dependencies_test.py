@@ -255,7 +255,7 @@ def test_agent_environment_rejects_user_comment_change_in_each_cli_route(
 
     assert exc_info.value.code == 1
     assert path.read_bytes() == original
-    failure, guidance, next_action = capsys.readouterr().err.splitlines()
+    failure, guidance, next_action, *_kept_draft = capsys.readouterr().err.splitlines()
     assert guidance == Check.AUTHORITY
     assert failure == _USER_COMMENT_ERROR
 
