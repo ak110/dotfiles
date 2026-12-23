@@ -100,7 +100,7 @@ euryaleの負荷は2026年11月から何度も直したが、12月19日の時点
 手順4で、作業中の担当の人数と基準の人数を、この順に1回表示するコマンドは次のとおりである。
 
 ```bash
-uv run --frozen python -c "from agent_toolkit._agents_server import admission as a; d = a.resolve_limit(a.DEFAULT_SETTING).value; print(a.observe().working, min(a.configured_limit().value or d, d))"
+uv run --frozen python -c "from agent_toolkit._agents_server import admission as a; from agent_toolkit._atk import config_defaults as c; d = a.resolve_limit(c.default_value(a.CONFIG_KEY)).value; print(a.observe().working, min(a.configured_limit().value or d, d))"
 ```
 
 2026年12月20日から23日14時20分までのcirce（8コア）の記録では、担当が増えた時にCPUを使い切る原因は、特定の道具でなく、同時に走る仕事の合計を抑える仕組みがないことだった。
