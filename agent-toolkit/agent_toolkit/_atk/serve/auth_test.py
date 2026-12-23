@@ -1,8 +1,10 @@
 """ログインしていない要求を全ての経路で断ることと、設定の切り替えの条件を確かめる。  pyfltr: allow-comment"""
 
 import asyncio
+import json
 import pathlib
 import time
+import types
 import typing
 
 import pytest
@@ -52,9 +54,9 @@ def test_last_passkey_stays_while_enabled() -> None:
     _enable()
     only = auth_store.passkey_list()["items"][0]["id"]
     with pytest.raises(ActionableError, match="最後のパスキー"):
-        auth_store.delete_passkey(only)
+        auth_store.delete_passkey(only, lambda _record: None)
     config.save_mutable_settings({"serve_auth": "false"})
-    auth_store.delete_passkey(only)
+    auth_store.delete_passkey(only, lambda _record: None)
     assert auth_store.passkey_list()["items"] == []
 
 
@@ -109,6 +111,82 @@ async def test_registration_needs_recent_login(tmp_path: pathlib.Path, monkeypat
     refused = await client.post("/api/auth/passkeys/options", headers=headers, json={"name": "a"})
     assert refused.status_code == 403
     assert (await refused.get_json())["code"] == "reauthenticate"
+
+
+class _AcceptingServer:
+    def register_begin(self, *_args: object, **_kwargs: object) -> tuple[dict[str, object], None]:
+        return {"publicKey": {}}, None
+
+    def register_complete(self, *_args: object) -> types.SimpleNamespace:
+        class Credential:
+            credential_id = b"new"
+
+            def __bytes__(self) -> bytes:
+                return b"credential"
+
+        return types.SimpleNamespace(credential_data=Credential(), counter=0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "timing", "signed_in", "changed"),
+    [
+        ("register", "never", False, True),
+        ("register", "before", True, True),
+        ("register", "body", False, False),
+        ("register", "saving", False, False),
+        ("delete", "never", False, True),
+        ("delete", "before", True, True),
+        ("delete", "saving", False, False),
+    ],
+)
+async def test_passkeys_change_only_by_confirmed_people_once_enabled(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str, timing: str, signed_in: bool, changed: bool
+) -> None:
+    monkeypatch.setattr(auth, "_server", lambda _host: _AcceptingServer())
+    app = _serve_app(tmp_path)
+    accepted = asyncio.Event()
+
+    @app.before_request
+    async def accept() -> None:
+        accepted.set()
+
+    cookie = _signed_in()
+    with auth_store.editing() as record:
+        record["passkeys"].append(other := _passkey("別の端末"))
+    client = app.test_client(use_cookies=False)
+    headers = {"Host": "localhost", "Content-Type": "application/json", **({"Cookie": cookie} if signed_in else {})}
+    if timing == "before":
+        _enable()
+    options = await client.post("/api/auth/passkeys/options", headers=headers, json={"name": "新しい端末"})
+    payload = json.dumps({"attempt": (await options.get_json())["attempt"], "credential": {}}).encode()
+    if timing == "saving":
+        original = auth_store.editing
+
+        def editing() -> typing.Any:
+            _enable()
+            return original()
+
+        monkeypatch.setattr(auth_store, "editing", editing)
+    accepted.clear()
+    path = "/api/auth/passkeys" if operation == "register" else f"/api/auth/passkeys/{other['id']}/delete"
+    async with client.request(path, method="POST", headers=headers) as connection:
+        await connection.send(payload[:5])
+        await accepted.wait()
+        if timing == "body":
+            _enable()
+        await connection.send(payload[5:])
+        await connection.send_complete()
+    response = await connection.as_response()
+    names = {item["name"] for item in auth_store.passkey_list()["items"]}
+    before = {"試験の端末", "別の端末"}
+    if changed:
+        assert response.status_code == 200
+        assert names == (before | {"新しい端末"} if operation == "register" else {"試験の端末"})
+    else:
+        assert response.status_code == 403
+        assert (await response.get_json())["code"] == "reauthenticate"
+        assert names == before
 
 
 @pytest.mark.asyncio

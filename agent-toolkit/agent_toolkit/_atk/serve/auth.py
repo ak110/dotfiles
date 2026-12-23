@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import collections.abc
 import html
 import http.cookies
 import ipaddress
@@ -302,8 +303,15 @@ def _finish_login(attempt: _Attempt, credential: dict[str, typing.Any], replaces
         return record, auth_store.start_session(record, passkey["id"], replaces=replaces)
 
 
-def _finish_registration(attempt: _Attempt, credential: dict[str, typing.Any]) -> None:
+class _ConfirmationRequired(Exception):
+    """パスキーを足すか消す前に、直前の確認が要る。  pyfltr: allow-comment"""
+
+
+def _finish_registration(
+    attempt: _Attempt, credential: dict[str, typing.Any], confirm: collections.abc.Callable[[auth_store.Record], None]
+) -> None:
     with auth_store.editing() as record:
+        confirm(record)
         data = _server(attempt.host).register_complete(attempt.state, credential)
         found = data.credential_data
         assert found is not None  # noqa: S101  # register_completeが確かめている
@@ -336,10 +344,24 @@ def register(app: quart.Quart, gate: Gate) -> None:
     def token(record: auth_store.Record | None) -> str | None:
         return _session_token(typing.cast(dict[str, typing.Any], quart.request.scope), record) if record else None
 
-    def recheck() -> tuple[quart.Response, int] | None:
+    def confirm(record: auth_store.Record) -> None:
+        """ログインが有効なら、要求した人が直前に確認を済ませたことを確かめる。  pyfltr: allow-comment
+
+        有効にする操作は保存のロックの中で行うため、保存の前に同じロックの中で呼ぶ。
+        要求の最初に確かめるだけでは、本文を待つ間に有効になった後も保存してしまう。
+        """
         session = current_session()
-        if not gate.enabled() or (session is not None and time.time() - session["authenticated_at"] < _RECENT_SECONDS):
-            return None
+        if not gate.enabled():
+            return
+        found = next((item for item in record["sessions"] if session is not None and item["id"] == session["id"]), None)
+        if found is None or time.time() - found["authenticated_at"] >= _RECENT_SECONDS:
+            raise _ConfirmationRequired
+
+    async def require_recent() -> None:
+        confirm(await asyncio.to_thread(auth_store.load) or {"id": "", "user": "", "passkeys": [], "sessions": []})
+
+    @app.errorhandler(_ConfirmationRequired)
+    async def confirmation_required(_error: _ConfirmationRequired) -> tuple[quart.Response, int]:
         return json_no_store({"error": "パスキーでの確認が必要です。", "code": "reauthenticate"}), 403
 
     async def body() -> dict[str, typing.Any]:
@@ -404,10 +426,9 @@ def register(app: quart.Quart, gate: Gate) -> None:
         return response
 
     @app.post("/api/auth/passkeys/options")
-    async def registration_options() -> quart.typing.ResponseReturnValue:
-        if (refused := recheck()) is not None:
-            return refused
+    async def registration_options() -> quart.Response:
         data = await body()
+        await require_recent()
         raw = data.get("name")
         label = raw.strip() if isinstance(raw, str) else ""
         if not label or len(label) > 60 or not label.isprintable():
@@ -432,13 +453,12 @@ def register(app: quart.Quart, gate: Gate) -> None:
         return options_response(options, attempts.add("register", name, state, label))
 
     @app.post("/api/auth/passkeys")
-    async def registration() -> quart.typing.ResponseReturnValue:
-        if (refused := recheck()) is not None:
-            return refused
+    async def registration() -> quart.Response:
         data = await body()
+        await require_recent()
         attempt = attempts.take(data.get("attempt"), "register", host())
         try:
-            await asyncio.to_thread(_finish_registration, attempt, credential_of(data))
+            await asyncio.to_thread(_finish_registration, attempt, credential_of(data), confirm)
         except WebInputError, ActionableError:
             raise
         except (ValueError, KeyError, TypeError) as error:
@@ -448,11 +468,9 @@ def register(app: quart.Quart, gate: Gate) -> None:
         return json_no_store({"registered": True})
 
     @app.post("/api/auth/passkeys/<passkey>/delete")
-    async def deletion(passkey: str) -> quart.typing.ResponseReturnValue:
-        if (refused := recheck()) is not None:
-            return refused
+    async def deletion(passkey: str) -> quart.Response:
         try:
-            await asyncio.to_thread(auth_store.delete_passkey, passkey)
+            await asyncio.to_thread(auth_store.delete_passkey, passkey, confirm)
         except ActionableError as error:
             raise WebInputError(error.reason, next_action=error.next_action) from error
         changed()
