@@ -460,7 +460,7 @@ def register_session_tools(
             return execute
 
         with contextlib.ExitStack() as scopes:
-            with confirm_before_creation("start_inputs") if handoff_from is None else contextlib.nullcontext():
+            with confirm_before_creation("start_inputs"):
                 execute = await prepare(scopes)
             return await execute()
 
