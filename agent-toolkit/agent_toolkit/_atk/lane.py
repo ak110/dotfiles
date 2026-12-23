@@ -268,19 +268,17 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--manifest",
         type=pathlib.Path,
         help=(
-            "不採用・未完・観測待ちのWIか計画がある時だけ渡す入力のJSON（絶対パス）。"
+            "不採用・未完・観測待ちのWIがある時だけ渡す入力のJSON（絶対パス）。"
             "省くと割当の未処置の全件を採用し、途中で止まった統合の再開では保存した入力を使う。"
             "wisには割当の全件を並べ、processed_wisには今回処置したものだけを入れる。"
-            "ほかのキーは、plans、verification（argvの配列）、verification_records（再利用する成功記録）、verification_input_files、行ごとのno_mergeとpartial_continue。"
+            "ほかのキーは、verification（argvの配列）、verification_records（再利用する成功記録）、verification_input_files、行ごとのno_mergeとpartial_continue。"
             "argvの{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}は確定値に、{{expand-file:<絶対パス>}}は展開したファイルのパスに替わる。"
         ),
     )
     integrate_parser.add_argument(
         "--no-merge",
         action="store_true",
-        help=(
-            "Gitを変えず、計画の保存とWIの採否だけを行う。他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す。"
-        ),
+        help=("Gitを変えず、WIの採否だけを行う。他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す。"),
     )
     integrate_parser.add_argument(
         "--restart-review",

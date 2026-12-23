@@ -105,7 +105,7 @@ def test_lane_preflight_reports_independent_manifest_issues(flow: _Flow) -> None
     target_head = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     code, out, err = _integrate(flow, record, head, manifest)
     assert code != 0 and not out
-    for field in ("verification_timeout", "保存済み計画の所在をsaved", "merge後の検証argvがmanifestに無い"):
+    for field in ("verification_timeout", "plansの計画（saved.md）を受け付けない", "merge後の検証argvがmanifestに無い"):
         assert field in err
     assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == notes_head
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target_head
@@ -186,18 +186,15 @@ def test_integration_resumes_after_generation_change(flow: _Flow) -> None:
         encoding="utf-8",
     )
     launcher.chmod(0o755)
-    # Git統合の後、最終化の途中で統合が止まる（計画の保存の失敗を代わりに使う）。  pyfltr: allow-comment
+    # Git統合の後、最終化の途中で統合が止まる。  pyfltr: allow-comment
     resumed = flow.tmp / "resumed"
-    plan_step = [
+    blocked = [
         sys.executable,
         "-c",
         "import pathlib,sys; sys.exit(0 if pathlib.Path(sys.argv[1]).exists() else 3)",
         str(resumed),
     ]
-    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head, [str(launcher)])]}])
-    value = json.loads(manifest.read_text(encoding="utf-8"))
-    value["plans"] = [{"name": "plan.md", "commands": [plan_step]}]
-    manifest.write_text(json.dumps(value), encoding="utf-8")
+    manifest = _manifest(flow, [{"name": first, "commands": [blocked, _adopt(flow, first, head, [str(launcher)])]}])
     code, _, err = _integrate(flow, record, head, manifest)
     assert code != 0, err
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head

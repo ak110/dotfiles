@@ -262,7 +262,9 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
   - `--record ABS --reviewed-head OID --manifest ABS`を指定する。
   - 割当のWIを別のセッションがリース中なら拒否する（`--session-id`は操作するセッションで、省略すると実行環境から解決する）。
   - `--target-worktree`と`--target-branch`は所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。
-  - manifestの`plans`と`wis`は{name, commands}の順序付き配列で、`commands`は最終化argvの配列とする。
+  - manifestの`wis`は{name, commands}の順序付き配列で、`commands`は最終化argvの配列とする。
+  - 計画は保存せず、`plans`を持つ入力は保存のコマンドを示して拒否する（理由は[統合](design-lanes.md#統合)）。
+    割当のWIの計画が作業先に残っていれば、警告して続ける。
   - manifestの`verification`はmerge後の検証argvの配列、`verification_records`は同条件の保存済み成功記録とする。
   - manifestの`verification_input_files`は、範囲検証が候補外から読むファイルと内側で呼ぶ実行ファイルの絶対パス配列とする（変化・同定不能なら再実行）。
   - manifestの`verification_timeout`は正の有限秒数で、未指定ならCLI側の上限を設けない。

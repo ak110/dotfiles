@@ -239,20 +239,21 @@ def test_integrate_passes_confirmed_values_to_every_consumer(
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
     template = tmp_path / "record-template.md"
     template.write_text("予測補正記録: {{integrated_head_short}} {{completed_at}} {{lane_seconds}} {{other}}", encoding="utf-8")
-    outputs = [tmp_path / name for name in ("plan-a", "plan-b", "awi-body")]
+    outputs = [tmp_path / name for name in ("first", "second", "awi-body")]
     copy = [sys.executable, "-c", "import shutil,sys;shutil.copy(sys.argv[1],sys.argv[2])"]
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps(
             {
-                "plans": [
-                    {"name": "a.md", "commands": [_write_args(outputs[0])]},
-                    {"name": "b.md", "commands": [_write_args(outputs[1])]},
-                ],
+                "plans": [],
                 "wis": [
                     {
                         "name": "20261023-000000-001.md",
-                        "commands": [[*copy, "{{expand-file:" + str(template) + "}}", str(outputs[2])]],
+                        "commands": [
+                            _write_args(outputs[0]),
+                            _write_args(outputs[1]),
+                            [*copy, "{{expand-file:" + str(template) + "}}", str(outputs[2])],
+                        ],
                     }
                 ],
                 "lane_started_at": started.isoformat(),
@@ -300,7 +301,7 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
     _caller(monkeypatch)
     git_repository.commit_all(worktree, "成果")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    first, second, calls, permit = (tmp_path / name for name in ("plan-a", "plan-b", "calls", "permit"))
+    first, second, calls, permit = (tmp_path / name for name in ("first", "second", "calls", "permit"))
     count = [
         sys.executable,
         "-c",
@@ -322,8 +323,8 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
         path.write_text(
             json.dumps(
                 {
-                    "plans": [{"name": "a.md", "commands": [_write_args(first), count]}, {"name": "b.md", "commands": [gated]}],
-                    "wis": [{"name": "20261023-000000-001.md", "commands": []}],
+                    "plans": [],
+                    "wis": [{"name": "20261023-000000-001.md", "commands": [_write_args(first), count, gated]}],
                     "lane_started_at": lane_started_at,
                 }
             ),
@@ -400,8 +401,8 @@ def test_integrate_rejects_invalid_finalization_references(
     manifest.write_text(
         json.dumps(
             {
-                "plans": [{"name": "a.md", "commands": [["true", command]]}],
-                "wis": [{"name": "20261023-000000-001.md", "commands": []}],
+                "plans": [],
+                "wis": [{"name": "20261023-000000-001.md", "commands": [["true", command]]}],
                 **extra,
             }
         ),
