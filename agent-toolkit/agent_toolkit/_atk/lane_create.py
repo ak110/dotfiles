@@ -84,10 +84,7 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     absent = lane_prepare_outputs.absent_roots(worktree, outputs)
     _lane_records.procedure(record, "prepare")
     if outputs:
-        record["prepare_outputs"] = {
-            "roots": outputs,
-            "entries": lane_prepare_outputs.capture(worktree, absent) if record["commands"].get("prepare") else {},
-        }
+        record["prepare_outputs"] = {"roots": [root.as_posix() for root in absent] if record["commands"].get("prepare") else []}
     record["ready"] = True
     _record_start_if_missing(record)
     if resuming:
@@ -394,7 +391,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 current = _lane_records.allocation(existing)
             removed = set(previous_wis) - set(current["lane_wis"])
             if wis_only:
-                result = dict(_lane_records.record_summary(saved), record_path=str(path), reused=True, **claims.result())
+                result = dict(saved, record_path=str(path), reused=True, **claims.result())
                 result["returned_wis"] = _lane_claims.release(removed, callers)
                 if bypass_warnings:
                     result["bypass_warnings"] = bypass_warnings
@@ -516,7 +513,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         except BaseException:
             _lane_claims.release(claims.started, callers)
             raise
-        return dict(_lane_records.record_summary(record), record_path=str(path), reused=False, **claims.result())
+        return dict(record, record_path=str(path), reused=False, **claims.result())
 
 
 def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
@@ -581,7 +578,7 @@ def _reuse(
         _resume_suspended(repo, scope, existing, path, limit)
     if not existing.get("ready"):
         prepare(existing, path)
-        return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
+        return dict(existing, record_path=str(path), reused=True)
     if not pathlib.Path(existing["worktree"]).is_dir():
         raise ValueError(
             f"再利用元のworktreeが無い: {existing['worktree']}。"
@@ -591,7 +588,7 @@ def _reuse(
         refresh_finalized_lane(existing, current, callers)
         _record_start_if_missing(existing)
         _lane_records.save(path, existing)
-        return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
+        return dict(existing, record_path=str(path), reused=True)
     raise ValueError(f"レーンの作成が未完了: {path}。記録と残った資源を確認して回復する")
 
 

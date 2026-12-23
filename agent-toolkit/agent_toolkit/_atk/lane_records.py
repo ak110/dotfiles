@@ -310,6 +310,7 @@ def _keyed_locked(name: str) -> Generator[None]:
 
 
 def save(path: pathlib.Path, record: dict[str, typing.Any]) -> None:
+    lane_prepare_outputs.compact(record)
     atomic_file.atomic_write(path, json.dumps(record, ensure_ascii=False) + "\n")
 
 
@@ -878,15 +879,6 @@ def positive_timeout(value: str) -> float:
     return seconds
 
 
-def record_summary(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    if not isinstance(outputs := record.get("prepare_outputs"), dict):
-        return record
-    # 依存ツリーの全ファイルをCLIへ出さず、詳細はrecord_pathの原本に残す。  # pyfltr: allow-comment
-    entries = outputs.get("entries")
-    summary = {"roots": outputs.get("roots", []), "entry_count": len(entries) if isinstance(entries, dict) else 0}
-    return {**record, "prepare_outputs": summary}
-
-
 def list_resources() -> dict[str, typing.Any]:
     root = lanes_root()
     records: list[dict[str, typing.Any]] = []
@@ -899,7 +891,8 @@ def list_resources() -> dict[str, typing.Any]:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(value, dict):
                     raise ValueError(Check.MISTAKE.explain("登録はJSON objectである必要がある"))
-                records.append({"record_path": str(path), "record": record_summary(value)})
+                lane_prepare_outputs.compact(value)
+                records.append({"record_path": str(path), "record": value})
             except FileNotFoundError:
                 continue
             except (OSError, UnicodeError, ValueError) as error:
