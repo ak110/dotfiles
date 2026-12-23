@@ -42,13 +42,13 @@ from agent_toolkit._atk.wi.mutations.entry_edit import (
     _message_starts_result_heading,
     _move_user_comment,
     _normalize_agent_edit_source,
-    _outside_fence_heading_offset,
     _preserve_agent_user_comment,
     _read_expected_user_comment,
     _reject_agent_user_comment_message,
     _require_interactive_awi_metadata,
     _require_unchanged_draft_retry_fingerprint,
     _validate_merge_settings,
+    result_heading_offset,
 )
 from agent_toolkit._atk.wi.mutations.entry_edit import (
     _build_noninteractive_edit_content as _build_noninteractive_edit_content,
@@ -620,15 +620,13 @@ def cmd_append(
                 check=Check.AUTHORITY,
             )
             sys.exit(1)
-        result_boundary = (
-            b"" if _outside_fence_heading_offset(before_user_comment, "## 処理結果") is not None else "\n\n## 処理結果".encode()
-        )
+        result_boundary = b"" if result_heading_offset(before_user_comment) is not None else "\n\n## 処理結果".encode()
         if _message_starts_result_heading(message):
             result_boundary = b""
         insertion = result_boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
         content = before_user_comment.encode("utf-8") + insertion + saved_user_comment.encode("utf-8")
     else:
-        result_offset = _outside_fence_heading_offset(base, "## 処理結果")
+        result_offset = result_heading_offset(base)
         base_bytes = base.encode("utf-8")
         if result_offset is None:
             insertion = b"\n\n" + draft
