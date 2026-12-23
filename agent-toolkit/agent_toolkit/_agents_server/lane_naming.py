@@ -8,14 +8,13 @@
 
 from __future__ import annotations
 
-import json
 import pathlib
 import re
 import typing
 from collections.abc import Mapping
 
 from agent_toolkit._atk import lane_records
-from agent_toolkit._common import wi_layout
+from agent_toolkit._common import json_file, wi_layout
 
 OWNER_RECORD_INPUT = "所有登録"
 
@@ -27,11 +26,8 @@ LANE_ROLES = frozenset((WRITE_ROLE, "exec-review", "ui-ux-review", "reader-fit-r
 
 
 def _read(path: pathlib.Path) -> dict[str, typing.Any] | None:
-    try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, ValueError:
-        return None
-    if not isinstance(record, dict) or not isinstance(record.get("lane"), str) or lane_records.recovered(record):
+    record = json_file.read_object(path)
+    if record is None or not isinstance(record.get("lane"), str) or lane_records.recovered(record):
         return None
     return record
 

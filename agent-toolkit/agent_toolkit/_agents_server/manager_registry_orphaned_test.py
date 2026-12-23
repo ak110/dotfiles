@@ -26,7 +26,7 @@ from agent_toolkit._agents_server import (
     status_file,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import publication_identity, service_alive, session_registry, state_paths
+from agent_toolkit._common import publication_identity, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -34,7 +34,7 @@ from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
     exited_process_identity,
 )
-from agent_toolkit._testing.service_index_support import OldRegistry, own_as
+from agent_toolkit._testing.service_index_support import OldRegistry, hold_alive, own_as
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -209,9 +209,7 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                         encoding="utf-8",
                     )
                 elif race == "marker":
-                    marks.enter_context(
-                        service_alive.hold(tmp_path / "services" / "agents-server-isolated-test", f"{ended.pid}:987")
-                    )
+                    marks.enter_context(hold_alive(tmp_path / "services" / "agents-server-isolated-test", f"{ended.pid}:987"))
                 return release(identifier, **kwargs)
 
             monkeypatch.setattr(session_registry, "release", before_release)

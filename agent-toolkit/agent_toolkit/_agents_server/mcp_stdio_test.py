@@ -14,6 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, ErrorData, JSONRPCE
 
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import (
+    direct_context,
     logging_config,
     mcp_tools,
     mcp_transport,
@@ -29,7 +30,6 @@ from agent_toolkit._common import (
     state_paths,
 )
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
-from agent_toolkit._testing import manager_conversation
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -37,10 +37,10 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_registered_tool_processing_exception(monkeypatch: pytest.MonkeyPatch) -> None:
 
-    def fail_list(**_kwargs: Any) -> dict[str, Any]:
+    def fail_list(*_args: Any) -> dict[str, Any]:
         raise RuntimeError("injected processing failure")
 
-    manager_conversation.use(monkeypatch, SimpleNamespace(list_sessions=fail_list))
+    monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(listing=fail_list))
     result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="list", arguments={}))
     assert isinstance(result, CallToolResult) and result.is_error
     assert any(
@@ -127,10 +127,7 @@ async def test_tool_error_body_carries_next_action(
     def raise_error(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         raise error
 
-    async def keep_registry(_session_id: str) -> None:
-        return None
-
-    manager_conversation.use(monkeypatch, SimpleNamespace(take_over_orphaned_session=keep_registry, show_session=raise_error))
+    monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(show=raise_error))
 
     with pytest.raises(ToolError) as raised:
         await mcp_tools.mcp.call_tool("show", {"session_id": "3468feae-b2bf-4d67-ac55-3c40207e8b5b"})

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import pathlib
 import re
 import subprocess
@@ -110,7 +109,7 @@ def publication_violations(
 
 def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destination_branch: str) -> dict[str, str]:
     """取得済みの公開基点と候補を、pre-pushと同じ書式で検査する。pyfltr: allow-comment"""
-    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    env = git_command.repository_environment(GIT_NO_LAZY_FETCH="1")
 
     def git(*args: str) -> str:
         return git_command.run(

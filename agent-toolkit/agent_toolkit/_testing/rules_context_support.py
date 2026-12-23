@@ -16,7 +16,8 @@ def _disable_review_model_start(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _output(capsys: pytest.CaptureFixture[str]) -> str:
-    return json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    raw = capsys.readouterr().out
+    return "" if not raw else json.loads(raw)["hookSpecificOutput"]["additionalContext"]
 
 
 def _session_start_length_report(output: str) -> str:

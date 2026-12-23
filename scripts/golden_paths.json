@@ -96,7 +96,7 @@
     },
     "process-loop-selection": {
       "summary": "オーケストレーターがWIを選び、処理の所有を書いて所有者の終了で回収し、統合したWIを採用して次の選定へ進む",
-      "entry": "atk wi list / start-processing / adopt / edit、atk run-script pick-wi-check",
+      "entry": "atk wi list / start-processing / adopt / edit、atk lane create",
       "state": "WIのfrontmatterのowner（旧版のlease）とstate、private-notesのcommitとpush",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/wi/lease.py",
@@ -105,23 +105,11 @@
         "agent-toolkit/agent_toolkit/_atk/wi/listing_candidates.py",
         "agent-toolkit/agent_toolkit/_atk/wi/merge_verification.py",
         "agent-toolkit/agent_toolkit/_atk/wi/mutations/transition*.py",
-        "agent-toolkit/skills/atk-mode/scripts/check_selection.py",
-        "agent-toolkit/skills/atk-mode/scripts/check_selection_common.py",
-        "agent-toolkit/skills/atk-mode/scripts/check_selection_lanes.py",
-        "agent-toolkit/skills/atk-mode/scripts/check_selection_loading.py",
-        "agent-toolkit/skills/atk-mode/scripts/check_selection_state.py",
-        "agent-toolkit/skills/atk-mode/scripts/check_selection_unassigned.py",
-        "agent-toolkit/skills/atk-mode/scripts/check_selection_verify.py",
-        "agent-toolkit/skills/atk-mode/scripts/selection_candidate_inputs.py",
-        "agent-toolkit/skills/atk-mode/scripts/selection_check_inputs.py",
-        "agent-toolkit/skills/atk-mode/scripts/selection_compact.py",
-        "agent-toolkit/skills/atk-mode/scripts/selection_contract.py",
-        "agent-toolkit/skills/atk-mode/scripts/selection_merge.py",
-        "agent-toolkit/skills/atk-mode/scripts/selection_publication_inputs.py",
-        "agent-toolkit/skills/atk-mode/scripts/selection_readings.py"
+        "agent-toolkit/agent_toolkit/_atk/wi/unattended_returns.py"
       ],
       "tests": [
-        "agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py::test_selection_lane_integration_and_next_selection",
+        "agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py::test_lane_integration_and_next_assignment",
+        "agent-toolkit/agent_toolkit/_atk/wi/unattended_returns_test.py::test_process_loop_candidates_warn_until_the_wi_is_assigned",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_start_processing_writes_an_owner_without_deadline",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_holder_loses_when_the_item_is_reclaimed_between_check_and_push",
         "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it",
@@ -174,10 +162,13 @@
         "agent-toolkit/agent_toolkit/_atk/wi/sync*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/background_sync*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/bulk_sync*.py",
-        "agent-toolkit/agent_toolkit/_atk/git_sync*.py"
+        "agent-toolkit/agent_toolkit/_atk/git_sync*.py",
+        "agent-toolkit/agent_toolkit/_git/command.py",
+        "agent-toolkit/agent_toolkit/_git/environment.py"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/git_sync_test.py::test_notes_cli_with_upstream_states",
+        "agent-toolkit/agent_toolkit/_atk/git_environment_test.py::test_worker_sends_private_notes_only_to_their_remote",
         "agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py::test_worker_pushes_locally_committed_changes_without_holding_git_lock_during_network"
       ],
       "formal_verification": [

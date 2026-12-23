@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     FakeCodexClient,
@@ -239,7 +240,7 @@ async def test_unobserved_child_stays_pending_until_terminal(
         assert backend.send_calls == 1
         assert "child" in backend.prompts[0]
         _complete(parent, message="子を確認した最終結果")
-        response = await manager.wait()
+        response = await manager_conversation.wait(manager)
         assert response["agent_message"] == "子を確認した最終結果"
         assert "error" not in response
         await manager._advance_child_session_wait(parent)

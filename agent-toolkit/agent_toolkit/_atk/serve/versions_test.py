@@ -520,7 +520,8 @@ def test_explicit_route_rejected_outside_versions(tmp_path, actions):
     ],
 )
 def test_versions_reports_only_confirmed_non_accepting_generations(publication, tmp_path, monkeypatch, capsys, case, expected):
-    from agent_toolkit._common import agents_generation_index, process_identity, service_alive, service_distribution
+    from agent_toolkit._common import agents_generation_index, process_identity, service_distribution
+    from agent_toolkit._testing.service_index_support import hold_alive
 
     _origin, checkout, published = publication
     current = versions.published_plugin(checkout, published, "develop")
@@ -575,9 +576,9 @@ def test_versions_reports_only_confirmed_non_accepting_generations(publication, 
     args = parser.parse_args(["versions", "--published", published, "--published-branch", "develop", "--skip-serve"])
     with contextlib.ExitStack() as stack:
         if case == "wrong-scope-marker":
-            stack.enter_context(service_alive.hold(directory.with_name("agents-server-isolated"), stale))
+            stack.enter_context(hold_alive(directory.with_name("agents-server-isolated"), stale))
         if case == "same-scope-marker":
-            stack.enter_context(service_alive.hold(directory, stale))
+            stack.enter_context(hold_alive(directory, stale))
         before = sorted(path.name for path in directory.iterdir())
         assert command.dispatch(args, home=checkout, agents_version=lambda: (True, current)) == 0
         assert sorted(path.name for path in directory.iterdir()) == before

@@ -18,7 +18,7 @@ async def test_general_start_submit_still_rejects_handoff(tmp_path, by_predecess
     submit = CallToolRequestParams(
         name="start_submit",
         arguments={
-            "request_id": requests.handoff_id("old-session") if by_predecessor else str(uuid.uuid4()),
+            "request_id": "handoff-old-session" if by_predecessor else str(uuid.uuid4()),
             "arguments": {"handoff_from": "old-session"},
         },
     )
@@ -159,7 +159,7 @@ async def test_abandoned_handoff_settles_from_the_candidate_state(tmp_path, monk
     if candidate_status is not None:
         record["candidate"] = _CANDIDATE
     new.directory.mkdir(parents=True)
-    (new.directory / new.handoff_id(_PREDECESSOR)).write_text(json.dumps(record), encoding="utf-8")
+    (new.directory / f"handoff-{_PREDECESSOR}").write_text(json.dumps(record), encoding="utf-8")
     if candidate_status not in {None, "unregistered"}:
         session_registry.publish(
             _CANDIDATE,
@@ -170,7 +170,7 @@ async def test_abandoned_handoff_settles_from_the_candidate_state(tmp_path, monk
             turn_seq=1,
             state_root=tmp_path,
         )
-    request_id = new.handoff_id(_PREDECESSOR)
+    request_id = f"handoff-{_PREDECESSOR}"
 
     async def unexpected_start(_params):
         pytest.fail("照会が起動を実行した")

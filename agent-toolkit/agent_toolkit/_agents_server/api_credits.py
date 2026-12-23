@@ -67,7 +67,7 @@ def record_shortage(engine: str, *, now: float | None = None, source: CreditSour
     observations = _caller_observations()
     observed_at = time.time() if now is None else now
     key = _key(engine, source)
-    observations[engine] = observations[key] = observed_at
+    observations[key] = observed_at
     names = {engine} if key == _CLAUDE_UNSCOPED else {engine, key}
     if key != _CLAUDE_UNSCOPED:
         observations.pop(_CLAUDE_UNSCOPED, None)
@@ -104,10 +104,6 @@ def _recent(observed_at: float | None, now: float) -> bool:
 
 def clear() -> None:
     _caller_observations().clear()
-
-
-def shortage_active(engine: str, *, now: float | None = None) -> bool:
-    return _recent(_caller_observations().get(engine), time.time() if now is None else now)
 
 
 def order[Item](

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal, TypedDict
@@ -12,8 +11,6 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState, local_now
 from agent_toolkit._common import effort, message_format
 from agent_toolkit._common.rejection import Check
-
-_LOG = logging.getLogger("agent-toolkit.agents-server.effort")
 
 
 class AppliedEffort(TypedDict):

@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from agent_toolkit._agents_server import (
+    admission,
     adoption,
     caller_credentials,
     launch_requests,
@@ -108,17 +109,12 @@ class _Place(NamedTuple):
     """process-loopの新しい作業を始めたオーケストレーター。Claudeの週の枠の保護が見分けに使う。  pyfltr: allow-comment"""
 
 
-def _parent(environment: Mapping[str, str]) -> str | None:
-    """呼出元のrunnerの担当。オーケストレーターは親にせず、担当をスーパーバイザーへ預ける。  pyfltr: allow-comment
-
-    オーケストレーターは交代で別の担当になるため、親にすると、動いている子の親と結果の宛先を交代のたびに移すことになる。
-    """
-    parent = environment.get(agents_db.AGENT_ENV)
-    return None if orchestrator_identity.supervisor_of_agent(parent) is not None else parent
-
-
 def _place(manager: ManagerBase, environment: Mapping[str, str]) -> _Place | None:
-    """起動か交代を頼んだ側から、担当の置き場所を決める。状態の書込主体がなければNoneを返す。  pyfltr: allow-comment"""
+    """起動か交代を頼んだ側から、担当の置き場所を決める。状態の書込主体がなければNoneを返す。  pyfltr: allow-comment
+
+    オーケストレーターは親にせず、担当をスーパーバイザーへ預ける。交代で別の担当になるため、親にすると、
+    動いている子の親と結果の宛先を交代のたびに移すことになる。
+    """
     writer = manager._status_writer
     if writer is None:
         return None
@@ -203,6 +199,7 @@ async def start(
         "excluded_candidates": [[*candidate, reason] for candidate, reason in (excluded_candidates or {}).items()],
         "claude_quota_override": manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.get(),
         "payg_only_engines": sorted(manager_start_lifecycle.PAYG_ONLY_ENGINES.get()),
+        "reply_awaited": admission.REPLY_AWAITED.get(),
     }
     moment = agents_db.now()
     submitted = REQUEST_ID.get()
@@ -341,6 +338,7 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
             await asyncio.to_thread(_require_credentials_of, source, caller, withheld)
     if payload is not None and place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
+    options["reply_awaited"] = admission.REPLY_AWAITED.get()
 
     def request() -> int:
         root = _own_root()
@@ -738,9 +736,15 @@ async def call(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(tool)
 
 
-_LIST_FIELDS = ("session_id", "status", "label", "engine", "model", "effort", "last_action", "api_error")
 _SHOW_FIELDS = (
-    *_LIST_FIELDS,
+    "session_id",
+    "status",
+    "label",
+    "engine",
+    "model",
+    "effort",
+    "last_action",
+    "api_error",
     "cwd",
     "model_type",
     "launch_kind",
@@ -755,26 +759,17 @@ _VERBOSE_FIELDS = ("created_at", "started_at", "updated_at", "turn_seq", "launch
 
 def _public(row: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
     result = {key: row[key] for key in fields if row.get(key) is not None}
+    error = result.pop("api_error", None)
     if row.get("status") == "running":
-        result["seconds_since_activity"] = result_projection.elapsed_seconds(row.get("updated_at"))
+        result.update(
+            result_projection.activity_projection(
+                updated_at=row.get("updated_at"),
+                output_updated_at=row.get("output_updated_at"),
+                started_at=row.get("started_at"),
+                api_error=error,
+            )
+        )
     return result
-
-
-def listed(manager: ManagerBase, include_terminated: bool) -> list[Any]:
-    environment = runtime_environment.environment()
-    parent = _parent(environment)
-    place = _place(manager, environment)
-    if parent is not None:
-        rows = agents_db.rows(parent_id=parent)
-    elif place is not None:
-        rows = agents_db.rows(place.owner_root, owner_writer=place.owner_writer)
-    else:
-        rows = []
-    return [
-        _public(row, _LIST_FIELDS)
-        for row in rows
-        if include_terminated or row["status"] in {"starting", "running"} or row["result_available"]
-    ]
 
 
 def shown(agent_id: str, verbose: bool, delivery_id: str | None) -> dict[str, Any]:

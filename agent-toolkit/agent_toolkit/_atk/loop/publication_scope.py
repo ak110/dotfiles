@@ -25,10 +25,15 @@ def publishing_place() -> bool:
     pyfltr: allow-comment
     """
     try:
-        owners = publisher.registered()
-        return not owners or owners[0] == publisher.here()
+        owner = publishing_owner()
+        return owner is None or owner == publisher.here()
     except OSError, ValueError:
         return True
+
+
+def publishing_owner() -> publisher.Publisher | None:
+    """場所の間で1回でよい仕事を担う場所。共有の公開担当の記録がなければNone。  pyfltr: allow-comment"""
+    return next(iter(publisher.registered()), None)
 
 
 def release_due_here() -> bool:

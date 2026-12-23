@@ -312,6 +312,32 @@ def test_first_turn_refused_before_any_work_moves_to_the_next_candidate(
 
 @pytest.mark.usefixtures("subscription_only_backend")
 @pytest.mark.parametrize("stop", [False, True])
+def test_agent_stopped_just_before_the_switch_does_not_start_the_next_candidate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    _refuse_the_first_candidate(monkeypatch)
+    accept = runner.Runner._accept
+    requests: list[int | None] = []
+
+    def stopped_after_the_refusal(self: runner.Runner) -> None:
+        if not requests and self.session is not None and self.session.result_available:
+            assert self.switching is None
+            requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"stop": stop}))
+        accept(self)
+
+    monkeypatch.setattr(runner.Runner, "_accept", stopped_after_the_refusal)
+    _create(tmp_path, model_type="plan")
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (request,) = requests
+        assert request is not None
+        assert json.loads(agents_db.message(connection, request)["response"])["status"] == "failed"
+        assert agents_db.open_requests(connection, _AGENT) == []
+    assert _state()["state"] == ("closed" if stop else "done") and _state()["conv_id"] == "codex-session"
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("stop", [False, True])
 def test_agent_can_be_stopped_while_the_next_candidate_waits_for_admission(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
 ) -> None:

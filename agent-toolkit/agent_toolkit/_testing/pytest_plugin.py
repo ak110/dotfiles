@@ -7,6 +7,7 @@ package collectorが収集順で再生成されても、fixtureの登録を失�
 import asyncio
 import contextlib
 import datetime
+import functools
 import json
 import math
 import os
@@ -427,7 +428,7 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     launched = not hasattr(config, "workerinput") and short_pytest.take_launch_mark()
     short = launched or _is_short_run(config)
     config.stash[_SHORT_RUN] = short
-    if short:
+    if short or short_pytest.exhaustive_requested(os.environ):
         config.option.numprocesses = 0
     if getattr(config.option, "maxprocesses", "absent") is None:
         config.option.maxprocesses = worker_budget.host_worker_limit()
@@ -494,9 +495,14 @@ def pytest_configure(config: pytest.Config) -> None:
     # 最外側のpytestは開始から子孫の回収まで実行枠を保持し、試験の途中では待機者へ譲らない。
     # workerと入れ子の実行は、共有APIが祖先の所有を検証して継承する。
     # 収集だけの実行（`--collect-only`）は試験を実行せず、枠が守る外部ツールも起動しないため、枠を取らない。
+    # 網羅検査は、長い間ほかの検査を待たせないよう、網羅検査どうしで並ぶ専用の枠を取る。  pyfltr: allow-comment
     # 少数の試験だけを指定した実行は、共有実行枠ではなく専用の枠を取り、長い検証の終わりを待たない。  pyfltr: allow-comment
     if not config.option.collectonly:
-        hold = short_pytest.hold if short_pytest.uses_short_slot(config.stash.get(_SHORT_RUN, False)) else execution_slot.hold
+        hold: Callable[..., contextlib.AbstractContextManager[None]] = execution_slot.hold
+        if short_pytest.uses_exhaustive_slot(short_pytest.exhaustive_requested(os.environ)):
+            hold = functools.partial(short_pytest.hold, directory=short_pytest.exhaustive_lock_dir())
+        elif short_pytest.uses_short_slot(config.stash.get(_SHORT_RUN, False)):
+            hold = short_pytest.hold
         stack.enter_context(
             hold(
                 label="pytest",

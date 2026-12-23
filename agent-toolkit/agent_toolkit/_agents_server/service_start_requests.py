@@ -32,7 +32,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import runner_client
+lazy from agent_toolkit._agents_server import admission, runner_client
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
@@ -103,14 +103,6 @@ class StartRequests:
         self._state_root = directory.parent.parent
         self.process = process
         self.tasks: set[asyncio.Task[Any]] = set()
-
-    @staticmethod
-    def handoff_id(predecessor: str, attempt: int = 1) -> str:
-        if not valid_session_id(predecessor):
-            raise ActionableError(
-                Check.MISTAKE.explain("引き継ぎ元のsession IDが不正です"), next_action="前任のIDをshowで確認する"
-            )
-        return _HANDOFF_PREFIX + predecessor + (f".{attempt}" if attempt > 1 else "")
 
     async def _owned_record(self, owner: str, path: pathlib.Path) -> service_types.StartRecord | None:
         return await self._owned_record_any({owner}, path)
@@ -323,7 +315,7 @@ class StartRequests:
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
     ) -> service_types.StartRecord:
         try:
-            with runner_client.REQUEST_ID.set(path.name):
+            with runner_client.REQUEST_ID.set(path.name), admission.REPLY_AWAITED.set(False):
                 result = await start(params)
             if (settled := settle_failure(record, result)) is not None:
                 record = settled

@@ -35,7 +35,7 @@ class NoProjection:
 type ForecastResult = LimitTime | Sufficient | NoProjection
 
 
-def _finite_number(value: Any) -> float | None:
+def finite_number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     result = float(value)
@@ -92,7 +92,7 @@ class MatchedWindow(TypedDict, total=False):
 
 
 def _with_duration(window: MatchedWindow, seconds: int | None) -> MatchedWindow:
-    duration = _finite_number(window.get("duration_seconds"))
+    duration = finite_number(window.get("duration_seconds"))
     if (duration is None or duration <= 0) and seconds is not None:
         window["duration_seconds"] = seconds
     return window
@@ -104,21 +104,21 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastRes
     期間の分からない窓は、選ぶ側が`duration_seconds`を補う。  pyfltr: allow-comment
     """
     current = time.time() if now is None else now
-    reset = _finite_number(window.get("resets_at"))
-    percent = _finite_number(window.get("used_percent"))
+    reset = finite_number(window.get("resets_at"))
+    percent = finite_number(window.get("used_percent"))
     if reset is not None and reset <= current:
         return NoProjection("expired")
     if window.get("rejected") or (percent is not None and percent >= 100):
         return LimitTime("reached", at=current)
-    duration = _finite_number(window.get("duration_seconds"))
+    duration = finite_number(window.get("duration_seconds"))
     if percent is None or reset is None or duration is None or duration <= 0:
         return NoProjection("missing")
     if percent == 0:
         return NoProjection("zero")
     start = reset - duration
-    sample = _finite_number(window.get("usage_observed_at"))
+    sample = finite_number(window.get("usage_observed_at"))
     if sample is None:
-        sample = _finite_number(window.get("observed_at"))
+        sample = finite_number(window.get("observed_at"))
     if sample is None:
         return NoProjection("missing")
     elapsed = sample - start
@@ -164,7 +164,7 @@ def _matching_windows(
         if contract and not str(contract).startswith("unknown") and raw.get("contract") != contract:
             continue
         matched.append({**raw, "engine": raw["engine"]})
-    matched.sort(key=lambda item: _finite_number(item.get("observed_at")) or 0.0, reverse=True)
+    matched.sort(key=lambda item: finite_number(item.get("observed_at")) or 0.0, reverse=True)
     return matched
 
 
@@ -248,7 +248,7 @@ def codex_weekly_window(
     profile: Mapping[str, Any],
 ) -> MatchedWindow | None:
     for window in _matching_windows(observed, profile, "codex"):
-        duration = _finite_number(window.get("duration_seconds"))
+        duration = finite_number(window.get("duration_seconds"))
         kind = str(window.get("window_id") or "")
         if duration == WEEK_SECONDS or "secondary" in kind or "weekly" in kind:
             return _with_duration(window, WEEK_SECONDS)
@@ -264,10 +264,10 @@ def is_high_utilization(
     if window is None:
         return False
     current = time.time() if now is None else now
-    reset = _finite_number(window.get("resets_at"))
+    reset = finite_number(window.get("resets_at"))
     if reset is not None and reset <= current:
         return False
     if window.get("rejected"):
         return True
-    percent = _finite_number(window.get("used_percent"))
+    percent = finite_number(window.get("used_percent"))
     return percent is not None and percent >= threshold

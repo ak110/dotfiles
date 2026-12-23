@@ -1,5 +1,5 @@
 ---
-verified-digest: 4a6f711f488a7e9b4536b39aa0f33168cba026f1bfcb3edd18c88667bb14bbce
+verified-digest: 29276cfabf27a037f9d821e0f0e2a21bd777b2aa0d2c972f8b8840d2b8d0402b
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -32,6 +32,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/filenames.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transition_preflight.py
   - agent-toolkit/agent_toolkit/_git/command.py
+  - agent-toolkit/agent_toolkit/_git/environment.py
   - agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
   - agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py
   - agent-toolkit/agent_toolkit/_atk/loop/message_box.py
@@ -72,6 +73,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   変数がなければすべて`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 全シナリオで約40分かかるため、通常のテストから外している。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
+  この形の実行はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
   競合のシナリオで内容が衝突した順序が1つもなければ、性質2を確かめていないためテストは失敗する。
 

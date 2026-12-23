@@ -294,7 +294,7 @@ def test_registration_of_a_vanished_repository_is_collected_only_without_open_wi
     record = {
         **{"lane": "lane-01", "display_lane": "lane-01", "base_branch": "main", "branch": "process-wi-main-lane-01"},
         **{"repo": str(gone), "common_dir": str(gone / ".git"), "worktree": str(gone / "lane-01")},
-        **{"managed_temp": None, "selection_file": None, "wis": wis, "processed_wis": processed, "commands": {}},
+        **{"managed_temp": None, "wis": wis, "processed_wis": processed, "commands": {}},
         **{"procedure_timeout": 600, "initial_head": "0" * 40, "record_path": str(record_path), "ready": True},
         **{"teardown_done": False, "project_hook": False, "hook_name": "process-wi-lane-01"},
     }

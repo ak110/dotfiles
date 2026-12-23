@@ -7,9 +7,6 @@ from collections.abc import Mapping
 from agent_toolkit._common import atomic_file
 
 
-# 時刻の刻みが粗いファイルシステム（ext3は1秒、Windowsは最大15.6ミリ秒）では、列挙の直後に同じ刻みの中で置かれたリクエストが
-# 更新時刻を変えない。刻みより十分古い更新時刻の一覧だけを再利用し、それより新しい間は毎回列挙し直す。
-# pyfltr: allow-comment 所有側は期限の直前に受理したリクエストへ期限の直後に結果を書くため、期限後もこの間は残す。
 def write_request(path: pathlib.Path, packet: Mapping[str, object]) -> None:
     atomic_file.atomic_write(path, json.dumps({**packet, "request_id": path.stem}, ensure_ascii=False) + "\n")
 

@@ -5,15 +5,15 @@ import sys
 import pytest
 
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 
 def _prepare(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, shared: str
 ) -> tuple[pathlib.Path, pathlib.Path, dict[str, object], pathlib.Path, str]:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(str(record["worktree"]))
     (worktree / "shared.txt").write_text("レーンの成果\n", encoding="utf-8")
     approved = git_repository.commit_all(worktree, "レーンの成果")

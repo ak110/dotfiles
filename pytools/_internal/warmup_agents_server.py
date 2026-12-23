@@ -100,6 +100,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     update_markers = {
         "DOTFILES_PYTOOLS_INSTALL_DETAIL",
         "UPDATE_DOTFILES_RUN_ID",
+        "UPDATE_DOTFILES_STAGE_DEADLINE",
         "DOTFILES_PRUNE_READY_FILE",
         "UPDATE_DOTFILES_BOOTSTRAP_REPORT",
         "UPDATE_DOTFILES_BOOTSTRAP_FAILURES",

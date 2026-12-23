@@ -7,6 +7,7 @@ import pathlib
 import re
 import typing
 
+from agent_toolkit._common import json_file
 lazy from agent_toolkit._common import agents_db, state_paths
 
 LAUNCHER_KEY = "launcher_session_id"
@@ -54,11 +55,8 @@ def launcher_of(session_id: str, *, state_root: pathlib.Path | None = None) -> s
 
 def read_start_observation(path: pathlib.Path, launcher: str, cwd: str) -> str | None:
     """起動元と作業場所が一致する永続登録から起動識別子を読む。"""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict) or data.get(LAUNCHER_KEY) != launcher or data.get("cwd") != cwd:
+    data = json_file.read_object(path)
+    if data is None or data.get(LAUNCHER_KEY) != launcher or data.get("cwd") != cwd:
         return None
     return valid_start_observation(data.get(START_OBSERVATION_KEY))
 

@@ -40,7 +40,7 @@ def test_windows_io_failure_never_reinstalls(monkeypatch, tmp_path: Path, operat
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", forbidden)
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "run_official_installer", forbidden)
     with pytest.raises(OSError) as caught:
-        setup_herdr_cli.run()
+        setup_herdr_cli.update()
     assert caught.value.errno == error_number
 
 
@@ -77,7 +77,7 @@ def test_windows_unowned_launcher_is_not_executed(monkeypatch, tmp_path: Path, k
 
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "run_official_installer", installer)
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", forbidden)
-    assert setup_herdr_cli.run().changed is False
+    assert setup_herdr_cli.update().changed is False
     assert installers == [True]
 
 
@@ -102,7 +102,7 @@ def test_windows_owned_release_update_avoids_visible_alias(monkeypatch, tmp_path
 
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", run)
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", lambda path: None)
-    outcome = setup_herdr_cli.run()
+    outcome = setup_herdr_cli.update()
     assert outcome.changed is not failure
     assert calls == (
         [[str(executable), "update"]] if failure else [[str(executable), "update"], [str(executable), "--version"]]
@@ -131,7 +131,7 @@ def test_run_updates_existing_direct_install_and_prepends_path(monkeypatch, tmp_
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", prepended.append)
 
-    assert setup_herdr_cli.run().changed is True
+    assert setup_herdr_cli.update().changed is True
     assert commands == [[str(launcher), "update"], [str(launcher), "--version"]]
     assert prepended == [launcher.parent]
 
@@ -160,7 +160,7 @@ def test_run_installs_posix_direct_install(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", lambda path: None)
 
     with _fake_client(handler) as client:
-        assert setup_herdr_cli.run(client).changed is True
+        assert setup_herdr_cli.update(client).changed is True
 
     assert requested == ["https://herdr.dev/install.sh"]
     assert commands[0][0] == "bash"
@@ -204,7 +204,7 @@ def test_run_defers_update_inside_herdr_when_existing_launcher_is_healthy(
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", prepended.append)
 
-    result = setup_herdr_cli.run()
+    result = setup_herdr_cli.update()
 
     assert result.changed is False
     assert result.deferred is True
@@ -250,7 +250,7 @@ def test_run_skips_deferred_update_when_existing_launcher_is_unhealthy(
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
 
     with caplog.at_level("WARNING"):
-        assert setup_herdr_cli.run() == post_apply_outcome.PostApplyOutcome()
+        assert setup_herdr_cli.update() == post_apply_outcome.PostApplyOutcome()
     assert "更新後の確認に失敗" in caplog.text
 
 
@@ -298,7 +298,7 @@ def test_run_installs_windows_direct_install(
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", lambda path: None)
 
     with _fake_client(handler) as client:
-        assert setup_herdr_cli.run(client).changed is True
+        assert setup_herdr_cli.update(client).changed is True
 
     assert requested == ["https://herdr.dev/install.ps1"]
     assert commands[0][:2] == ["pwsh", "-NoProfile"]
@@ -362,7 +362,7 @@ def test_run_passes_same_curl_home_to_all_windows_children(
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
 
     with _fake_client(handler) as client:
-        outcome = setup_herdr_cli.run(client)
+        outcome = setup_herdr_cli.update(client)
     assert outcome.changed is not bool(update_returncode)
 
     assert received
@@ -405,7 +405,7 @@ def test_run_does_not_pass_curl_home_outside_windows(
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
 
     with _fake_client(handler) as client:
-        assert setup_herdr_cli.run(client).changed is True
+        assert setup_herdr_cli.update(client).changed is True
 
     assert len(overrides) == 2
     assert all(value is None for value in overrides)
@@ -421,7 +421,7 @@ def test_run_skips_when_installer_is_unreachable(monkeypatch, tmp_path: Path, ca
 
     monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
     with _fake_client(handler) as client, caplog.at_level("WARNING"):
-        assert setup_herdr_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_herdr_cli.update(client) == post_apply_outcome.PostApplyOutcome()
     assert "取得に失敗" in caplog.text
 
 
@@ -441,7 +441,7 @@ def test_run_skips_when_installer_fails(monkeypatch, tmp_path: Path, caplog) -> 
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
 
     with _fake_client(handler) as client, caplog.at_level("WARNING"):
-        assert setup_herdr_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_herdr_cli.update(client) == post_apply_outcome.PostApplyOutcome()
     assert "導入または更新に失敗" in caplog.text
 
 
@@ -468,4 +468,4 @@ def test_run_skips_on_update_or_verification_failure(
     monkeypatch.setattr(setup_herdr_cli.common, "run_subprocess", fake_run)
     monkeypatch.setattr(setup_herdr_cli.setup_cli_common, "prepend_path", fail_prepend)
 
-    assert setup_herdr_cli.run() == post_apply_outcome.PostApplyOutcome()
+    assert setup_herdr_cli.update() == post_apply_outcome.PostApplyOutcome()

@@ -2,6 +2,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 from typing import cast
 
 import psutil
@@ -41,6 +42,16 @@ def test_run_step_passes_declared_timeout(monkeypatch: pytest.MonkeyPatch) -> No
             assert stage.timeout_sec is not None
     assert update_dotfiles._run_step(1, 1, "test", ["chezmoi", "x"])[0] == 0
     assert timeouts[-1] is None
+
+
+def test_run_step_passes_stage_deadline_only_when_requested() -> None:
+    code = "import os; print(os.environ.get('UPDATE_DOTFILES_STAGE_DEADLINE', ''))"
+    before = time.time()
+    _, given = update_dotfiles._run_step(
+        1, 1, "apply", [sys.executable, "-c", code], capture=True, timeout=600, pass_deadline=True
+    )
+    assert before + 600 <= float(given) <= time.time() + 600
+    assert not update_dotfiles._run_step(1, 1, "init", [sys.executable, "-c", code], capture=True, timeout=600)[1].strip()
 
 
 def test_run_step_timeout_kills_descendants_and_fails(tmp_path: pathlib.Path) -> None:

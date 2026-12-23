@@ -34,7 +34,6 @@ _MARKS = (
     "AGENT_TOOLKIT_OWNER_SESSION",
     "AGENT_TOOLKIT_RUN_SKILL_ID",
     service_distribution.SCOPE_ENV,
-    service_distribution.UPDATE_ENV,
 )
 
 

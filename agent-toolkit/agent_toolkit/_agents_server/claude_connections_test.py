@@ -211,7 +211,7 @@ async def test_connection_turn_logs_record_reason_without_failure_body(
     assert f"previous={current} selected={following} reason={reason}" in caplog.text
     assert secret not in caplog.text
 
-    assert api_credits.shortage_active("claude") is (reason == "api_credits")
+    assert bool(api_credits._observations) is (reason == "api_credits")
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -392,7 +392,7 @@ def test_only_api_credit_shortage_is_shared_across_new_delegates(
         ),
     )
     resume_waits.begin_usage_limit_wait(session, {"status": "failed", "error": {"message": message}, "agent_message": ""})
-    assert api_credits.shortage_active("claude") is shared
+    assert bool(api_credits._observations) is shared
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

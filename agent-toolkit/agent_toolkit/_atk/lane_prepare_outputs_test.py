@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._atk import lane_activity, lane_records
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _create_in, _invoke, _selection, partially_integrated
+from agent_toolkit._testing.lane_support import _create_in, _invoke, partially_integrated, settle
 
 
 @pytest.fixture(name="idle_lane")
@@ -37,8 +37,6 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
     (repo / ".gitignore").write_text("/.cache/\n/node_modules/\n/app/.svelte-kit/\n", encoding="utf-8")
     (repo / "tracked.txt").write_text("基準", encoding="utf-8")
     git_repository.commit_all(repo, "無視規則と追跡ファイル")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
     script = tmp_path / "prepare.py"
     script.write_text(
         "import os,pathlib,sys\n"
@@ -69,9 +67,7 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
         ),
         encoding="utf-8",
     )
-    code, record, stderr = _create_in(
-        capsys, monkeypatch, "lane-test-session", repo, selected, "--commands-file", str(commands)
-    )
+    code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, "--commands-file", str(commands))
     assert code == 0, stderr
     worktree = pathlib.Path(record["worktree"])
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
@@ -99,15 +95,16 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
         gitdir = pathlib.Path(git_repository.git_output(worktree, "rev-parse", "--absolute-git-dir"))
         (gitdir / "MERGE_HEAD").write_text(record["initial_head"] + "\n", encoding="ascii")
     if operation == "reuse":
-        code, replacement, stderr = _create_in(capsys, monkeypatch, "another-owner", repo, selected)
+        code, replacement, stderr = _create_in(capsys, monkeypatch, "another-owner", repo)
         # 同じ割当識別子の作成は、別の会話からでも登録と作業ツリーを中身ごと引き継ぐ。  # pyfltr: allow-comment
         assert code == 0, stderr
         assert replacement["reused"]
         assert replacement["worktree"] == str(worktree)
         assert replacement["record_path"] == record["record_path"]
         assert (worktree / "not-ignored").read_text(encoding="ascii") == "prepare"
-        assert selected.is_file()
         return
+    if operation == "delete":
+        settle(record)
     code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
     if case == "locked":
         assert code == 1 and "ロック" in result["retained"][0]["reason"], stderr
@@ -139,7 +136,6 @@ def test_lane_prepare_outputs_inventory_reclaims_or_lists_all_blockers(tmp_path,
             assert git_repository.git_output(repo, "rev-parse", record["branch"]) == record["initial_head"]
         else:
             assert result["removed"] == ["lane-01"]
-            assert selected.is_file()
 
 
 @pytest.mark.usefixtures("idle_lane")
@@ -151,8 +147,6 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
     (repo / ".gitignore").write_text("/.cache/\n", encoding="utf-8")
     git_repository.commit_all(repo, "無視規則")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
     script = tmp_path / "prepare.py"
     script.write_text(
         "import pathlib, subprocess, sys\n"
@@ -181,7 +175,7 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
 
     write_commands("failed" if case == "failed-retry" else case)
     arguments = ("--commands-file", str(commands))
-    code, output, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, *arguments)
+    code, output, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, *arguments)
     if case in {"failed", "failed-retry"}:
         assert code == 2 and "prepare手順が終了3" in stderr
         (stored,) = lane_records.find_records("lane-01")
@@ -189,7 +183,7 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
         assert "prepare_outputs" not in output
         if case == "failed-retry":
             write_commands("success")
-            code, output, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, *arguments)
+            code, output, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, *arguments)
             assert code == 0, stderr
     else:
         assert code == 0, stderr
@@ -200,6 +194,8 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
     if case == "failed":
         # 部分統合済みの割当として中断しても、失敗したprepareの出力は残す。  # pyfltr: allow-comment
         partially_integrated(output)
+    else:
+        settle(output)
     operation = "recover" if case == "failed" else "delete"
     code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
     if operation == "recover":
@@ -217,8 +213,6 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
 @pytest.mark.cpu_limit(2.0, reason="実Gitの作成操作でworktree外とGitディレクトリを入力時に拒む。")
 def test_lane_prepare_outputs_rejects_unsafe_root_before_running_prepare(tmp_path, monkeypatch, capsys, output):
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
-    selection = tmp_path / "selection.yaml"
-    _selection(selection)
     marker = tmp_path / "prepare-ran"
     commands = tmp_path / "commands.json"
     commands.write_text(
@@ -230,9 +224,7 @@ def test_lane_prepare_outputs_rejects_unsafe_root_before_running_prepare(tmp_pat
         ),
         encoding="utf-8",
     )
-    code, _value, stderr = _create_in(
-        capsys, monkeypatch, "lane-test-session", repo, selection, "--commands-file", str(commands)
-    )
+    code, _value, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, "--commands-file", str(commands))
     assert code == 2 and "prepare_outputs" in stderr
     assert not marker.exists()
     assert git_repository.git_output(repo, "branch", "--format=%(refname:short)") == "main"

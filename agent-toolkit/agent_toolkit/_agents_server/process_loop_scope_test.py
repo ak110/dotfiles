@@ -31,8 +31,7 @@ def _home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     home = tmp_path / "home"
     for name in ("HOME", "USERPROFILE", "XDG_STATE_HOME", "LOCALAPPDATA"):
         monkeypatch.setenv(name, str(home))
-    for name in (service_distribution.SCOPE_ENV, service_distribution.UPDATE_ENV):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(service_distribution.SCOPE_ENV, raising=False)
     monkeypatch.setattr(children, "_service_scope", None)
     server = children.AgentsServer(
         journal=lambda root: [],

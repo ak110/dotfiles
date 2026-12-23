@@ -4,7 +4,6 @@ import asyncio
 import contextvars
 import datetime
 import json
-import logging
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID
@@ -35,7 +34,6 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.runtime_identity import PublicIdentity, distinct_identities
 
-_LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = contextvars.ContextVar(
     "abandoned_resume", default=None
 )

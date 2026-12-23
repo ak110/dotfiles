@@ -25,6 +25,7 @@ from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import atomic_file, process_identity, session_activity, worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, worktrees
+from agent_toolkit._git.environment import REPOSITORY_NAMES
 lazy from agent_toolkit._atk import help_text, lane_activity, lane_records, outcome
 
 _PROOF = "atk-trial-owner"
@@ -42,18 +43,6 @@ _GIT_OPERATIONS = (
     "rebase-merge",
     "BISECT_START",
     "sequencer",
-)
-_CONTEXT_ENV = frozenset(
-    {
-        "GIT_DIR",
-        "GIT_COMMON_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_NAMESPACE",
-        "GIT_CONFIG",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    }
 )
 _RECOVERY_ERRORS = (ManagedTempError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, psutil.Error)
 
@@ -85,7 +74,7 @@ def _git(
 ) -> subprocess.CompletedProcess[bytes]:
     count = os.environ.get("GIT_CONFIG_COUNT", "0")
     if (
-        _CONTEXT_ENV.intersection(os.environ)
+        REPOSITORY_NAMES.intersection(os.environ)
         or not _only_hooks_path(os.environ.get("GIT_CONFIG_PARAMETERS"))
         or (
             not re.fullmatch(r"[0-9]{1,3}", count)
@@ -98,7 +87,7 @@ def _git(
         repo,
         capture_output=True,
         recover_stale_lock=False,
-        env={**os.environ, "GIT_INDEX_FILE": str(index)} if index else None,
+        env=command.repository_environment(GIT_INDEX_FILE=str(index)) if index else None,
     )
     if result.returncode not in allowed:
         raise ValueError(f"git {args[0]}が終了{result.returncode}: {os.fsdecode(result.stderr).strip()}")

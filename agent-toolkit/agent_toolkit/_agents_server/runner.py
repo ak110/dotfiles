@@ -388,6 +388,7 @@ class Runner:
                 state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
                 manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
                 manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
+                admission.REPLY_AWAITED.set(launch.get("reply_awaited", True)),
             ):
                 response = await self.manager.start(
                     launch["model_type"],
@@ -429,8 +430,12 @@ class Runner:
         agents_db.take(self.connection, message_id, self.run_id)
         self.opening = message_id
         try:
-            with self._new_conversation(message_id):
-                response = await self.manager.start_handoff(previous, **body["options"])
+            options = dict(body["options"])
+            with (
+                self._new_conversation(message_id),
+                admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)),
+            ):
+                response = await self.manager.start_handoff(previous, **options)
         except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
             _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._revert(message_id, body, error_payload(error))
@@ -510,9 +515,14 @@ class Runner:
     async def _interrupt(self, message_id: int, body: Mapping[str, Any], *, close: bool) -> None:
         session = self.session
         if session is None or session.result_available:
-            row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
+            if session is None:
+                status = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])["status"]
+            else:
+                status = session.status
+                # 利用上限で断られた後、次の候補で始め直す前に届いた中断でも、始め直さない。  # pyfltr: allow-comment
+                session.unstarted_switch_attempted = True
             self.closing |= close
-            self.answers[message_id] = {"status": row["status"], "kill_requested": False}
+            self.answers[message_id] = {"status": status, "kill_requested": False}
             return
         turn = session.turn_seq
         self.returned_turn = turn

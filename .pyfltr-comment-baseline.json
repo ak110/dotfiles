@@ -1073,14 +1073,6 @@
     "登録簿は委譲先CLIの実在から実行中と解決し、後続のMCPサーバーは所有サーバーを失った実行中として扱う。": 1,
     "終了済みsessionを破棄し、会話再開用の最小状態だけを保持する。 `stopped_sessions`への在籍は、このプロセスが解放すべきbackend資源を 持たないことを表す。解放後の同期失敗では再発行が同期だけを再試行する。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry_display.py": {
-    "または過負荷後の継続と利用上限の解除の待機のために結果を保留している。": 1,
-    "モデルのturnは終わり、バックグラウンドタスクか孫sessionの終了、": 1,
-    "保持中のsessionを開始時刻順の公開項目へ射影する。 一覧の範囲を指定しない場合も、未回収結果を持つsessionは終了済みまたは期限切れでも表示する。": 1,
-    "失敗で終了したsessionの原因を、結果の回収とは別に照会できるようにする。": 1,
-    "活動時刻が進まないため、委譲元が停滞と区別できるよう保留と待機対象を公開する。": 1,
-    "自プロセスが起動していないsessionの通知は、委譲元のサーバーが替わると旧ルートに残るため併せて回収する。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/manager_registry_orphaned_test.py": {
     "`_agents_server/manager_registry.py`の振る舞いを検証する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
@@ -1115,15 +1107,6 @@
     "登録簿の保存失敗でも解放済みを明示し、再発行は状態の同期だけを行う。": 1,
     "結果を破棄するstopは旧待機対象を解放し、後続sessionの結果待機を妨げない。": 1,
     "結果公開の失敗後は解放を重ねず同じ本文だけを再公開する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_registry_test.py": {
-    "ClaudeのAPI失敗を両方の公開手段で示し、再試行と回復を区別できる。": 1,
-    "`_agents_server/manager_registry.py`の振る舞いを検証する。": 1,
-    "`show`・`list`・待機CLI・`atk agents list`が、同じ入力へ同じ経過秒数を返す。 いずれかの呼び出し手段が共通の射影から外れて独自の判定入力へ戻る退行を検出する。 停滞の判定は委譲元が経過秒数と閾値の比較で行うため、4つの呼び出し手段が返す経過秒数で同じ判定が得られることを確認する。": 1,
-    "active、再開中および期限切れのsessionを同じ項目集合で開始順に返す。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "他engineの構造化出力はCodexの速度項目を持たない。": 1,
-    "保持中・期限切れ・破棄後の終了sessionが空でない`error`を持つ場合だけ、`show`が`error`を返す。 `show`が`error`を返さないと、結果を回収できなかった委譲元は失敗の原因を確かめられず、 利用上限で失敗したsessionへ継続を送り直す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_resume.py": {
     "CLI内の再試行を所有単位ごと回収し、killと同じ境界で同じ会話を再開する。": 1,
@@ -1239,35 +1222,6 @@
     "正常終了、本文の例外、起動失敗で監視とwriterとbackendを回収する。": 1,
     "終了の保持期限到達は照会なしで解放を呼び、後からstopしても重ねて解放しない。": 1,
     "診断・保存の所要によらず、返信の受付を旧turnの保持期限より前へ固定する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_wait.py": {
-    "MCPの待機操作で、保持するsessionの終了と保持期限内の結果を待って返す処理。": 1,
-    "backendはバックグラウンドタスクの完了通知で受け取った再開turnの結果へ保留中の結果を差し替えるため、": 1,
-    "bucketごとに省略時に使う待機上限を導出し、同じbucketの以降の呼び出しへ再利用する。 導出は`claude auth status`の実行を伴い得るため、イベントループ上で直接実行しない。": 1,
-    "保持するsessionの終了と保持期限内の結果を待ち、到着した結果と通知を返す。": 1,
-    "保留中の結果を進める判定は待機の刻みごとに1回だけ行う。": 1,
-    "委譲先の終了を待ち、終了時だけ結果本文を返す。 引数を受け取らない。対象は本MCPサーバープロセスが保持する起動中のsession全体とし、最初に終了した1件の結果を返す。 残るsessionの終了時の結果は次の呼び出しまで保持する。 待機上限はプロンプトキャッシュの保持期間から導出した値とし、委譲先として起動されたセッションでは240秒を上限とする。 この上限へ達した応答は`status`と`elapsed_seconds`を返す。 保持中のsessionの最終活動時刻と停滞の印は`show`が返す。待機せずに現状態を確認する場合は`show`を発行する。 完了通知で同じセッションへ再開できる待機は、対象の種類・件数によらず、 `atk agents wait`をホストのバックグラウンドタスクとして起動する。 通知による再開がない環境では、委譲元は公開された待機手段で終了を確定する。 起動と回収は`agent-toolkit:delegate/references/wait.md`「待機区間の構成」に従う。 委譲先がバックグラウンドタスクを残してturnを終えた場合は、同じsessionを一度だけ自動的に再開し、再開したturnの終了まで待つ。 委譲元はバックグラウンドタスクの完了後に`send_message`で再開を指示しない。 終了前に`status: running`が返った場合は、本ツールを再発行して待機を継続する。 終了時の結果は委譲元が最初の呼び出しで受領するまで保持し、経過時間では解放しない。 受領した終了時の結果のsessionを破棄する場合は`stop`を発行する。 未回収の結果、実行中・保留中の作業、再開対象がなくなった場合は、`status`が`expired`の応答を返す。 委譲先が実行中に`atk agents notify`で送った通知が未回収である場合は、終了前でもその通知を`notices`へ載せて復帰する。 再待機の要否は`status`で判定する。 `status`が`completed`、`failed`、`interrupted`のいずれかである応答は終了であり、`notices`を含む場合も結果本文とともに受領して本ツールを再発行しない。 応答へ載せた通知は回収済みとして再び返さない。": 1,
-    "存在確認と消費の間に別の親が回収できるため、本文の返却可否は排他回収の結果だけで決める。": 1,
-    "待機の対象となる保持中sessionを識別子順に返す。 未回収の終了時の結果を持つ破棄済みまたは期限切れsessionも対象へ含め、 委譲元が回収する前に結果本文を失わないようにする。": 1,
-    "旧rootの結果の復元は上のI/O待機中にも完了する。復元済み本文を回収してから終了を判定する。": 1,
-    "期限解放の保存はconditionの外側で待ち、退避した結果として回収する。": 1,
-    "破棄済みまたは期限切れsessionの未回収の終了時の結果だけを返す。": 1,
-    "通知のたびに判定するとその差し替えの前に保留中の結果を確定してしまう。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/manager_wait_test.py": {
-    "MCP待機は共有結果ファイルを1回だけ回収し、同じ結果を後続の回収処理へ残さない。": 1,
-    "`_agents_server/manager_wait.py`の振る舞いを検証する。": 1,
-    "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "両engineで保持期限後も最初のwaitへ結果本文を返す。": 1,
-    "保存taskの終了callbackが未反映でも、CLI回収済み結果の待機とcloseを完了する。": 1,
-    "保存・通知待ちで期限に達すれば原本を、期限内なら応答を通じて同じ終了結果を一度だけ渡す。": 1,
-    "共有結果ファイルをCLI待機が回収済みの場合、MCP待機は同じ結果を再配送しない。": 1,
-    "同時に待つ2件へ同じ終了時の結果を重複配送しない。": 1,
-    "回収中に保持期限へ達しても、遅い解放保存から同じturnを再公開しない。": 1,
-    "待機上限はmainのbucketから1度だけ導出し、以降の呼び出しへ再利用する。": 1,
-    "未終了sessionの待機上限応答は本文なしの現状態を返す。": 1,
-    "退避済みの期限切れ状態から未回収の結果本文を返す。": 1,
-    "配送済みの完了sessionだけが残る待機は終了し、本文を再配送しない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_environment_test.py": {
     "環境変数名の列挙は環境変数の値に左右されず、接頭辞だけが一致する未公開の名前や認証用の名前を含めない。": 1
@@ -1670,7 +1624,6 @@
   },
   "agent-toolkit/agent_toolkit/_agents_server/state_resume.py": {
     "Codexの既知の速度だけを公開し、旧形式と他engineの表示を保持する。": 1,
-    "別プロセスの共有登録から復元し、照会時に鮮度確認を要する再開状態。 世代移行の`move_context`で停止済みsessionとして往復するため、 `service_state`の状態codecから循環importなしに参照できるここへ置く。": 1,
     "要求ごとに確定した配送結果を返す。未配送で終了した要求は開始失敗とする。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/state_test.py": {
@@ -4182,10 +4135,6 @@
     "所有MCPへリクエストを送り、応答か期限切れを返す。応答不明時に自動再送しない。": 1,
     "相対effortリクエストをCLIから所有MCPへ渡す有限期限のプロトコル。": 1
   },
-  "agent-toolkit/agent_toolkit/_common/effort_requests_test.py": {
-    "移譲中の遅着要求を同一ファイル・同一期限で回収する境界と、要求側の後始末と重なった応答を残さないこと。": 1,
-    "要求側（従来の実装を含む）は期限切れで待機を終え、要求、応答の順に消す。": 1
-  },
   "agent-toolkit/agent_toolkit/_common/environment_usage.py": {
     "LockFileExの共有ロックを使い、複数の起動を直列化しない。": 1,
     "同期ファイルハンドルで使う、offset 0のOVERLAPPED。": 1,
@@ -5959,12 +5908,6 @@
     "選定した項目の列を持つ最上位の欄名。": 1,
     "選定結果の項目の列を新しい欄名へそろえて返す。 最上位が写像で、`選定`か旧欄名`decisions`の値が列の場合だけ列を返し、それ以外は`None`を返す。 写像である項目は旧欄名を新しい欄名へ置き換えた複製を返し、写像でない項目はそのまま返す。 同じ項目に新旧の欄名が並ぶ場合は新しい欄名の値を採用する。": 1
   },
-  "agent-toolkit/agent_toolkit/_plan/selection_estimate.py": {
-    "依存・資源を守る決定論的な構成の見込みを返す。最短性は保証しない。 `machine_limit`はagents_serverがマシン全体で同時に作業させる委譲先の上限で、モデルの同時数をこの値で頭打ちにする。 上限を超える分は起動の順番待ちになり、並行して進まないためである。Noneは上限なしを表す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_plan/selection_estimate_test.py": {
-    "選定のモデル同時数がマシン全体の上限を超える場合、超えた分は順番待ちとして見込む。": 1
-  },
   "agent-toolkit/agent_toolkit/_plan/structure/agent_basics_documents_test.py": {
     "判定は配置の型だけを見るため、実在しない架空のスキルで型ごとに確かめる。": 1
   },
@@ -7480,24 +7423,6 @@
     "公開問い合わせを実行する。": 1,
     "曜日を公開問い合わせから返す課題。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection.py": {
-    "目標の設定は先行する`check`の呼び出しで検証済みのため、ここでは読込の失敗が起きない。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_allocation_test.py": {
-    "巨大成分と独立成分の配分も候補件数から決まる上限へそろえる。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_diagnostics_test.py": {
-    "選定入力の失敗診断を検証する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_integration_test.py": {
-    "mergeが読んだ後でmark-integratedを完了させ、実時間の待機なしで書込の順を固定する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_loading.py": {
-    "選定結果を読み、YAML構文、欄名、必須の欄および値の型を確かめて返す。 ファイルを開けない失敗はパスの誤りとして、読めた内容の誤りは選定結果の修正として、別の次の操作を付けて送出する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_transfer_test.py": {
-    "初回a.md（lane-01）と、追加b.md・c.md（lane-02）、追加d.md（lane-03）を持つ選定を保存する。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/compaction_record.py": {
     "一意なClaudeセッション記録だけを返し、不明な記録で圧縮を置き換えない。": 1,
     "公開modから受け取ったmain会話IDを、既存の原本記録へ解決する。": 1
@@ -7568,19 +7493,6 @@
   "agent-toolkit/skills/atk-mode/scripts/delegation_prompt_test.py": {
     "サーバー側の生成は全体作業契約の解決を前提とするため、実行環境の会話を探索せずに解決できるよう明示する。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/generate_selection_test.py": {
-    "wi listの公開JSON Linesが持つfilenameとstalenessの形を使う。": 1,
-    "個々の有限値の合計が非有限になっても保存前に拒否する。": 1,
-    "公開された選定操作で定型欄を生成して保存し、不正入力の拒否と追加時の履歴保持を確かめる。": 1,
-    "同じ公開生成から合流し、形式・係数・根拠の不整合で既存保存物を保全する。": 1,
-    "同じ既存レーンへ合流する公開操作の入力を組み立てる。": 1,
-    "意味判断の欠落は推測で埋めず、成功済み保存先を変更しない。": 1,
-    "新形式の型違反と工程別の積の不一致は、初回保存先を変更しない。": 1,
-    "未分離の総経過と未計測の待ちは、工程別実測へ置き換えず除外理由と待ちの推定を保存する。": 1,
-    "生成経路でも移転前の保存値を拒否し、所属修正後に同じ候補を保存できる。": 1,
-    "積は正しくても参照なしの非1係数は受理しない。": 1,
-    "隔離した実CLIで旧住所の未取得から編集・一覧・処理開始・完成条件取得まで進む。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/improvement_intake.py": {
     "受付結果と処置をJSONで返す。失敗時は記録の成功を返さない。": 1,
     "観測の受付とメインの処置結果を保存する。正式WIは生成しない。": 1
@@ -7606,16 +7518,6 @@
   "agent-toolkit/skills/atk-mode/scripts/run_commit_test.py": {
     "競合待機者がいてもhookを自己待機させず、commit終了後に次の検証へ枠を返す。": 1,
     "競合状態の故障注入を他の検証から分離し、このテストの子だけで同じ枠を共有する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/selection_contract.py": {
-    "候補情報と意味判断から選定の定型欄を生成し、既知の欄と型を確認する。本文との関係は呼出側が判定する。": 1,
-    "共有待ちの秒数を新しく確定する入力に、算定の区分がなければ送出する。 読取では算定のない保存済みの選定を受理するが、新しく生成する選定と追加の合流入力は未計測と実測を必ず区別させる。 追加側の待ちは合流後の全体の値になるため、区分が欠けると既存側の`実測`を引き継いで未計測を実測と取り違える。": 1,
-    "意味判断を保持し、候補情報と確定入力から定型欄を生成する。分類とモデルは推測しない。": 1,
-    "最終レーンへ渡す費用更新だけを受理する。省略は呼出側で判定する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/selection_merge_test.py": {
-    "公開された選定の統合操作が保存する結果と、失敗時に原本を保持することを検証する。": 1,
-    "追加後の件数やレーン名を初回の算定へ使わず、失敗時に保存先を保持する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_conversation.py": {
     "中ほどを省くユーザー発話と委譲元の依頼に残す、下限のUTF-8バイト数。": 1,

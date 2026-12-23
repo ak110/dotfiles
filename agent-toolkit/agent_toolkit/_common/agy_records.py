@@ -23,7 +23,7 @@ def is_agy_entry(entry: dict[str, Any]) -> bool:
     )
 
 
-def _decoded(value: Any) -> Any:
+def decoded(value: Any) -> Any:
     if isinstance(value, str):
         try:
             return json.loads(value)
@@ -33,8 +33,8 @@ def _decoded(value: Any) -> Any:
 
 
 def _arguments(value: Any) -> dict[str, Any]:
-    value = _decoded(value)
-    return {key: _decoded(item) for key, item in value.items()} if isinstance(value, dict) else {}
+    value = decoded(value)
+    return {key: decoded(item) for key, item in value.items()} if isinstance(value, dict) else {}
 
 
 def user_text(content: Any) -> str:
@@ -252,12 +252,12 @@ def _hook_entry(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def _result_mapping(value: Any) -> dict[str, Any] | None:
-    parsed = _decoded(value)
+    parsed = decoded(value)
     if isinstance(parsed, dict):
         return parsed
     if isinstance(value, str):
         for line in split_lines(value):
-            parsed = _decoded(line)
+            parsed = decoded(line)
             if isinstance(parsed, dict):
                 return parsed
         for match in re.finditer(r"\{", value):

@@ -31,6 +31,7 @@ from agent_toolkit._agents_server.shared_layout import (
     valid_session_id,
 )
 from agent_toolkit._common import delegated_session as _delegated_session
+from agent_toolkit._common import json_file
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.rejection import Check
@@ -97,11 +98,7 @@ def find_root_session_id_for_session(session_id: str, state_root: pathlib.Path |
             matches.append(root_session_id)
             continue
         for path in list_status_files(root_session_id, state_root):
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except OSError, UnicodeError, json.JSONDecodeError:
-                continue
-            sessions = payload.get("sessions") if isinstance(payload, dict) else None
+            sessions = (json_file.read_object(path) or {}).get("sessions")
             if isinstance(sessions, list) and any(
                 isinstance(session, dict) and session.get("session_id") == session_id for session in sessions
             ):
@@ -219,11 +216,8 @@ def with_conversation_id(identity: StatusFileIdentity, state_root: pathlib.Path 
     writer = identity.host_session_id
     if writer is None:
         return identity
-    try:
-        payload = json.loads((hosts_directory(identity.root_session_id, state_root) / f"{writer}.json").read_text("utf-8"))
-    except OSError, ValueError:
-        return identity
-    host = payload.get("host_session_id") if isinstance(payload, dict) and payload.get("version") == 1 else None
+    payload = json_file.read_object(hosts_directory(identity.root_session_id, state_root) / f"{writer}.json") or {}
+    host = payload.get("host_session_id") if payload.get("version") == 1 else None
     return dataclasses.replace(identity, host_session_id=host) if isinstance(host, str) and valid_session_id(host) else identity
 
 
@@ -252,11 +246,8 @@ def _confirmed_host_writer(root: str, host: str, state_root: pathlib.Path | None
     for path in paths:
         if path.suffix != ".json" or not valid_session_id(path.stem):
             continue
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except OSError, UnicodeError, json.JSONDecodeError:
-            continue
-        if isinstance(payload, dict) and payload.get("version") == 1 and payload.get("host_session_id") == host:
+        payload = json_file.read_object(path) or {}
+        if payload.get("version") == 1 and payload.get("host_session_id") == host:
             writers.append(path.stem)
     current_writers: list[str] = []
     cutoff = status_reader.heartbeat_cutoff()

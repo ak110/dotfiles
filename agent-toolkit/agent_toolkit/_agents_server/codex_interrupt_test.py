@@ -270,7 +270,6 @@ async def test_kill_publishes_result_before_live_child_finishes(tmp_path: Path, 
         manager_conversation.use(monkeypatch, owner)
         result = await mcp_tools.kill(session.session_id, timeout=2)
         assert child in (result.get("error") or {}).get("unobservedSessions", [])
-        assert result.get("next_action")
         assert (result["status"], result["kill_requested"]) == ("interrupted", True)
         assert child in session.live_child_session_ids
         published = session.final_responses

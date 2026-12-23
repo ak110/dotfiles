@@ -18,6 +18,11 @@
 process-loopのオーケストレーター（`model_type`が`orchestrate`の会話）は数えず、待ちにも並べない。
 担当の終了を取り込み統合を許して枠を空ける制御役が、担当で埋まった枠の空きを待つと、起こしが届かず全体が止まる
 （2026年12月7日に約80分）。1つのprocess-loopに1つのため、上限を超えるのは最大でその数に限る。
+
+人数の上限とは別に、ホストの負荷が高い間は新しい担当の起動だけを待たせる（`_load_block`）。
+担当の使うCPUは仕事で大きく変わり、人数だけでは合計が決まらない。2026年12月23日には、上限を一時的に4xへ上げた後、
+8コアのホストの負荷平均が40を超えたままになった。追送と再開、後任への交代は、動いている仕事を終わらせるため、負荷では待たせない。
+待つ順番の規則は`_is_next`だけが決める。
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ import json
 import math
 import os
 import pathlib
+import sys
 import time
 import uuid
 from collections.abc import Callable, Generator
@@ -37,9 +43,10 @@ from collections.abc import Callable, Generator
 import psutil
 
 from agent_toolkit._agents_server import manager_types, shared_layout
-from agent_toolkit._atk import config_settings
-from agent_toolkit._common import agents_db, atomic_file, file_lock, status_reader
+from agent_toolkit._atk import config_settings, status_resources
+from agent_toolkit._common import agents_db, atomic_file, delivery_class, file_lock, status_reader, storage_locations
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.next_action import ActionableError
 
 CONFIG_KEY = "agents_concurrency"
 DEFAULT_SETTING = "1.5x"
@@ -49,6 +56,27 @@ ADMITTED_GRACE_SECONDS = 60.0
 # 待機中の記録は毎回の照会で更新する。長く更新のない記録は、共有サービスのように生存し続けるプロセス内で
 # 待機が失われたものとして削除し、依頼順の先頭を塞がないようにする。
 WAITING_STALE_SECONDS = 30.0
+LOAD_FACTOR = 1.5
+"""新しい担当の起動を待たせ始める、1分の負荷平均と論理CPU数の比。  pyfltr: allow-comment"""
+LOAD_RAMP_SECONDS = 60.0
+"""始めたばかりの担当を負荷に足して数える時間。1分の負荷平均には、始めた担当の分がこの程度遅れて表れる。
+
+足さないと、負荷が下がった時に待っていた起動が一度に通り、また負荷が跳ね上がる。  pyfltr: allow-comment
+"""
+LOAD_INTERVAL_SECONDS = 180.0
+"""負荷が高いままでも、待った起動をこの間隔で1つずつ通す。担当のほかの仕事で負荷が高い時に、起動が永久に止まらない。
+
+pyfltr: allow-comment
+"""
+START_WAIT_SECONDS = 230.0
+"""応答を待つ依頼元がいる起動（`REPLY_AWAITED`）が、許可を待つ上限。
+
+依頼元（会話のツールの呼び出し）が応答を待ち切れずに打ち切る前に、理由を返す。
+
+pyfltr: allow-comment
+"""
+_RECENT_STARTS = "recent-starts"
+"""最近始めた担当の時刻の記録。待ちの記録（`*.json`）と区別する名前にする。  pyfltr: allow-comment"""
 _WORKING_STATUSES = frozenset({"starting", "running"})
 EXEMPT_MODEL_TYPE = "orchestrate"
 
@@ -60,9 +88,26 @@ def exempt(model_type: object) -> bool:
 CALLER_GONE: contextvars.ContextVar[asyncio.Event | None] = contextvars.ContextVar("admission_caller_gone", default=None)
 """依頼元が応答を待たなくなった時に設定される事象。受付側が作り、許可を待つ起動だけが見る。  pyfltr: allow-comment"""
 
+REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("admission_reply_awaited", default=True)
+"""依頼元が起動の応答を待っているか。同期の`start`と交代は真で、待つ時間に上限がある。  pyfltr: allow-comment
+
+受付だけを先に返す`start_submit`と、起動の後に候補を切り替える処理は偽で、順番が来るまで待ち続ける。
+"""
+
 
 class CallerGone(Exception):
     """許可を待つ間に依頼元が応答を待たなくなったため、起動しなかった。  pyfltr: allow-comment"""
+
+
+class AdmissionTimeout(ActionableError):
+    """許可を待つ上限に達したため、起動しなかった。  pyfltr: allow-comment"""
+
+    def __init__(self, waited: float, reason: str) -> None:
+        super().__init__(
+            f"起動の許可を{waited:.0f}秒待っても空きが出なかったため、担当を起動していない: {reason}",
+            next_action="担当は作られていないので、同じ依頼をもう一度出せる。急がない仕事は、動いている担当が終わってから出す",
+        )
+        delivery_class.mark(self, delivery_class.RESENDABLE)
 
 
 def _waiting_on_children(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None) -> bool:
@@ -116,6 +161,47 @@ def configured_limit() -> Limit:
 def admission_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
     root = _state_paths.state_dir() if state_root is None else state_root
     return root / "agents-server" / "admission"
+
+
+def gates_load() -> bool:
+    """負荷で起動を待たせるホストか。測って決めたLinuxだけで働かせる。  pyfltr: allow-comment"""
+    return sys.platform.startswith("linux")
+
+
+def host_load() -> tuple[float, int] | None:
+    """1分の負荷平均と論理CPU数を返す。負荷で待たせないホストではNoneを返す。
+
+    試験では、合否が実行するホストの負荷で変わらないよう読まない。  pyfltr: allow-comment
+    """
+    if not gates_load() or any(os.environ.get(name) for name in storage_locations.TEST_ENVS):
+        return None
+    return status_resources.load_pressure()
+
+
+def _recent_starts(directory: pathlib.Path, now: float) -> list[float]:
+    try:
+        values = json.loads((directory / _RECENT_STARTS).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return []
+    if not isinstance(values, list):
+        return []
+    return [value for value in values if isinstance(value, (int, float)) and 0 <= now - value < LOAD_INTERVAL_SECONDS]
+
+
+def _load_block(observation: Observation, starts: list[float], waited: float, now: float) -> str | None:
+    """ホストの負荷を理由に新しい担当を待たせる時、その理由を返す。  pyfltr: allow-comment"""
+    if (load := host_load()) is None:
+        return None
+    average, cores = load
+    ramping = sum(now - started < LOAD_RAMP_SECONDS for started in starts)
+    if average + ramping < LOAD_FACTOR * cores:
+        return None
+    if observation.working + observation.admitted == 0:
+        # 負荷を下げられる担当がいないため、待っても下がらない。  # pyfltr: allow-comment
+        return None
+    if not starts and waited >= LOAD_INTERVAL_SECONDS:
+        return None
+    return f"ホストの負荷が高い（1分の負荷平均{average:.1f}、直近1分の起動{ramping}件、論理CPU {cores}の{LOAD_FACTOR}倍以上）"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -209,6 +295,8 @@ class Admission:
     path: pathlib.Path | None
     waited_seconds: float
     limit: Limit
+    reason: str | None = None
+    """最後に待たせた理由。待たなければNone。  pyfltr: allow-comment"""
 
     def release(self) -> None:
         if self.path is not None:
@@ -218,11 +306,7 @@ class Admission:
     def response_fields(self) -> manager_types.Empty | manager_types.AdmissionWait:
         if self.waited_seconds < POLL_SECONDS:
             return {}
-        return {"admission_wait_seconds": round(self.waited_seconds, 1), "admission_limit": self.limit.source}
-
-
-def _atomic_write(path: pathlib.Path, payload: manager_types.WaitingTicket | manager_types.AdmittedTicket) -> None:
-    atomic_file.atomic_write(path, json.dumps(payload, ensure_ascii=False))
+        return {"admission_wait_seconds": round(self.waited_seconds, 1), "admission_limit": self.reason or self.limit.source}
 
 
 @contextlib.contextmanager
@@ -236,6 +320,22 @@ def _locked(directory: pathlib.Path) -> Generator[None]:
             file_lock.release_lock(handle)
 
 
+def _atomic_write(path: pathlib.Path, payload: manager_types.WaitingTicket | manager_types.AdmittedTicket) -> None:
+    atomic_file.atomic_write(path, json.dumps(payload, ensure_ascii=False))
+
+
+def _is_next(ticket: pathlib.Path, tickets: list[tuple[pathlib.Path, dict[str, object]]], *, new: bool) -> bool:
+    """次に許可を判定する待ちか。待つ順番の規則は、ここだけで決める。  pyfltr: allow-comment
+
+    依頼順に1つずつ判定する。例外は、列の先頭の新しい担当が負荷だけで待つ間で、負荷で待たせない起動（追送・再開・交代）は、
+    前に並ぶ新しい担当の全員を抜く。人数の上限で待つ間は誰も抜かず、新しい担当どうしと、追送などどうしの順は変わらない。
+    """
+    ahead = [payload for path, payload in tickets if path < ticket and payload.get("admitted_at") is None]
+    if not ahead:
+        return True
+    return not new and bool(ahead[0].get("load_wait")) and all(payload.get("new") for payload in ahead)
+
+
 async def acquire(
     host_session_id: str | None,
     *,
@@ -243,35 +343,70 @@ async def acquire(
     state_root: pathlib.Path | None = None,
     sleep: Callable[[float], object] | None = None,
     model_type: str | None = None,
+    new: bool = False,
+    wait_limit: float | None = None,
 ) -> Admission:
-    limit = await asyncio.to_thread(configured_limit) if limit is None else limit
+    """起動の許可を得るまで待つ。`new`は新しい担当を増やす起動で、ホストの負荷が高い間も待たせる。
+
+    `limit`を渡さなければ、待つ間も設定を読み直す。待ち始めた時の値を使い続けると、上限を上げた後も
+    先頭の待ちが古い上限のまま残り、後ろの起動を全部止める（2026年12月23日に約6分）。  pyfltr: allow-comment
+    """
+    fixed = limit
+    limit = await asyncio.to_thread(configured_limit) if fixed is None else fixed
     if limit.value is None or exempt(model_type):
         return Admission(None, 0.0, limit)
+    reason: str | None = None
+    load_wait = False
     directory = admission_directory(state_root)
     started = time.monotonic()
     ticket = directory / f"{time.time_ns():020d}-{os.getpid()}-{uuid.uuid4().hex}.json"
     with _locked(directory):
-        _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": time.time()})
+        _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": time.time(), "new": new})
     gone = CALLER_GONE.get()
     try:
         while True:
             if gone is not None and gone.is_set():
                 raise CallerGone("依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない")
             with _locked(directory):
-                now = time.time()
-                waiting = sorted(path for path, payload in _read_tickets(directory, now) if payload.get("admitted_at") is None)
+                now, waited = time.time(), time.monotonic() - started
                 # 許可されうるのは依頼順の先頭だけなので、全rootの状態ファイルは先頭の待機だけが読む。
                 # 待機の全員が毎秒読むと、待つ起動の数だけ全rootの走査が重なる。
-                if waiting and waiting[0] == ticket:
+                if _is_next(ticket, _read_tickets(directory, now), new=new):
+                    if fixed is None:
+                        limit = configured_limit()
                     observation = observe(state_root, now=now)
-                    if observation.working + observation.admitted < limit.value:
+                    starts = _recent_starts(directory, now)
+                    block, load_wait = None, False
+                    if limit.value is not None:
+                        if observation.working + observation.admitted >= limit.value:
+                            block = limit.source
+                        elif new:
+                            block = _load_block(observation, starts, waited, now)
+                            load_wait = block is not None
+                    if block is None:
+                        if new:
+                            atomic_file.atomic_write(directory / _RECENT_STARTS, json.dumps([*starts, now]))
                         _atomic_write(
                             ticket,
                             {"pid": os.getpid(), "host_session_id": host_session_id, "admitted_at": now},
                         )
-                        return Admission(ticket, time.monotonic() - started, limit)
+                        return Admission(ticket, waited, limit, reason)
+                    reason = block
+                elif reason is None:
+                    reason = f"先に頼まれた起動が待っている（{limit.source}）"
+                if wait_limit is not None and waited >= wait_limit:
+                    raise AdmissionTimeout(waited, reason or limit.source)
                 # 待機の継続を示す時刻を更新する。外から消された場合も依頼順を保てるよう、元の名前で書き直す。
-                _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": now})
+                _atomic_write(
+                    ticket,
+                    {
+                        "pid": os.getpid(),
+                        "host_session_id": host_session_id,
+                        "requested_at": now,
+                        "new": new,
+                        "load_wait": load_wait,
+                    },
+                )
             result = (sleep or asyncio.sleep)(POLL_SECONDS)
             if asyncio.iscoroutine(result):
                 await result

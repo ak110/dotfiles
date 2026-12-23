@@ -85,7 +85,6 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
             assert source is not None
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
-            assert not api_credits.shortage_active("claude")
             with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
                 launch_admission.check_claude_quota("execute", new_work=True)
             now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS

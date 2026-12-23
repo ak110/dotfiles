@@ -88,6 +88,20 @@ async def show(manager: Any, session_id: str, *, verbose: bool = False, delivery
     return shown
 
 
+_LIST_FIELDS = (
+    "session_id",
+    "status",
+    "label",
+    "engine",
+    "model",
+    "effort",
+    "last_action",
+    "api_error",
+    "result_available",
+    "seconds_since_activity",
+)
+
+
 async def listed(manager: Any, *, include_terminated: bool = False) -> dict[str, Any]:
     identifiers = dict.fromkeys(
         [*manager.sessions, *manager._pending_resumes, *manager.expired_sessions, *manager.stopped_sessions]
@@ -95,11 +109,7 @@ async def listed(manager: Any, *, include_terminated: bool = False) -> dict[str,
     rows = [await show(manager, identifier, verbose=True) for identifier in identifiers]
     return {
         "sessions": [
-            {
-                key: row[key]
-                for key in row
-                if key in runner_client._LIST_FIELDS or key in {"result_available", "seconds_since_activity"}
-            }
+            {key: row[key] for key in _LIST_FIELDS if key in row}
             for row in rows
             if include_terminated or row["status"] in {"starting", "running"} or row["result_available"]
         ]

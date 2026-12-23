@@ -18,8 +18,8 @@ from agent_toolkit._agents_server import (
     service_rpc,
     service_transport,
 )
-from agent_toolkit._common import agents_generation_index, file_lock, service_alive, session_layout, session_registry
-from agent_toolkit._testing.service_index_support import OldRegistry, own_as
+from agent_toolkit._common import agents_generation_index, file_lock, session_layout, session_registry
+from agent_toolkit._testing.service_index_support import OldRegistry, hold_alive, own_as
 
 pytestmark = pytest.mark.real_host
 
@@ -389,7 +389,7 @@ def test_used_up_isolated_area_is_removed(tmp_path: pathlib.Path, monkeypatch: p
 def test_isolated_area_with_live_service_or_recent_start_is_kept(tmp_path: pathlib.Path) -> None:
     """生存の印・稼働中の記録・直近の予約・起動ロックの保持がある隔離領域は消さない。  pyfltr: allow-comment"""
     base, directory = _isolated(tmp_path)
-    with service_alive.hold(directory, "4242:1"):
+    with hold_alive(directory, "4242:1"):
         assert service_prune.remove_unused(directory, []) == "生存の印を持つ管理サービスがある"
     with agents_generation_index.locked_index(directory) as data:
         data["generations"]["old"]["process"] = service_transport.process_identity(os.getpid())
