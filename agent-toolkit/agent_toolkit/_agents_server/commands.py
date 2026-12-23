@@ -197,8 +197,8 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             print(_dump(session_views.listing(groups, omitted), env))
         return 0
     if args.agents_subcommand == "logs":
-        if agents_db.is_agent_id(args.session_id):
-            args.session_id = (agents_db.read(args.session_id) or {}).get("conversation_id") or args.session_id
+        if args.session_id is not None:
+            args.session_id = agents_db.current_conversation(args.session_id)
         selected = sum((args.session_id is not None, args.all_sessions, args.project_dir is not None))
         if selected != 1:
             args.error_parser.error(

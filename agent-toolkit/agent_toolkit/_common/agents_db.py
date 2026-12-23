@@ -700,6 +700,13 @@ def read(agent_id: str, state_root: pathlib.Path | None = None) -> dict[str, Any
         return None if selected is None else public_row(connection, selected)
 
 
+def current_conversation(session_id: str) -> str:
+    """担当のIDなら、会話の記録を探せる今の会話のIDを返す。ほかのIDはそのまま返す。  pyfltr: allow-comment"""
+    if not is_agent_id(session_id):
+        return session_id
+    return (read(session_id) or {}).get("conversation_id") or session_id
+
+
 def working(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
     """終わっていないか、終わった後の追送を受け取る前の担当かを返す。  pyfltr: allow-comment"""
     return selected["state"] in OPEN_STATES or any(

@@ -11,11 +11,6 @@ _USER_LINES = {"claude": '"type":"user"', "codex": '"role":"user"', "agy": '"typ
 """ユーザーの入力を書いた行だけが持つ、空白を除いた文字列。応答の中の引用を入力と取り違えない。  pyfltr: allow-comment"""
 
 
-def marker(message_id: int) -> str:
-    """依頼が会話の記録に入ったかを、後から見分ける印。JSONの中でも同じ文字列のまま残る。  pyfltr: allow-comment"""
-    return f"<!-- atk m{message_id} -->"
-
-
 def recorded(engine: str, conversation_id: str, message_id: int) -> bool | None:
     """依頼が会話の記録にあるかを返す。記録がないか読めない時はNoneを返す。  pyfltr: allow-comment"""
     needle = f"atk m{message_id} "

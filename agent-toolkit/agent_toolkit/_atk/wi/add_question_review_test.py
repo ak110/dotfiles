@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._common import message_format, task_documents
+from agent_toolkit._common import agents_db, message_format, task_documents
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_cmd_add_operations
 from agent_toolkit._testing.wi_bodies import question_json
@@ -23,8 +23,11 @@ def _launch(role: str) -> str:
     )
 
 
-def _record(root: pathlib.Path, engine: str, replies: list[str], role: str = "uwi-question-review") -> str:
-    turns = [("user", _launch(role))]
+def _record(
+    root: pathlib.Path, engine: str, replies: list[str], role: str = "uwi-question-review", *, marked: bool = False
+) -> str:
+    launch = _launch(role)
+    turns = [("user", f"{launch}\n{message_format.request_marker(12)}" if marked else launch)]
     for reply in replies:
         turns += [("assistant", reply), ("user", "直した原稿をもう一度判定してください。")]
     turns.pop()
@@ -83,6 +86,31 @@ def test_last_recorded_verdict_is_saved(tmp_path, monkeypatch, engine, prefix):
     code, saved = _add(tmp_path, monkeypatch, session, question="試験用サーバーの古い接続証明書を失効させますか？")
     assert code == 0
     assert [entry["question_review"] for entry in saved] == [{"status": "ask_user", "reason": reason, "session": session}]
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_the_reviewer_is_found_by_the_id_that_start_returned(tmp_path, monkeypatch, engine):
+    """`start`が返すIDは会話の記録の名前と違い、起動の本文の末尾には依頼の印が付く。  pyfltr: allow-comment"""
+    conversation = _record(tmp_path, engine, ["判定: ask_user\n理由: ユーザーだけが決められる。"], marked=True)
+    agent = "a2-0c9b4a1e-1111-4222-8333-444455556666"
+    with agents_db.connect() as connection:
+        agents_db.create(
+            connection,
+            agent_id=agent,
+            owner_root="root",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            cwd="/",
+            caller={},
+            plugin_root="",
+            launch={},
+            row={"engine": engine},
+        )
+        agents_db.update(connection, agent, conv_id=conversation)
+    code, saved = _add(tmp_path, monkeypatch, agent)
+    assert code == 0
+    assert [entry["question_review"]["session"] for entry in saved] == [agent]
 
 
 @pytest.mark.parametrize(

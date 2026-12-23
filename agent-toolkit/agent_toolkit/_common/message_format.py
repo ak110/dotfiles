@@ -36,6 +36,7 @@ FORWARDED_USER_INPUT_ELEMENT = "forwarded-user-input"
 
 DELEGATE_NOTICE_HEADING = "委譲を受けた担当であることの通知"
 _CLOSING_AUTO = f"</{AUTO_INSERTED_ELEMENT}>"
+_REQUEST_MARKER = re.compile(r"\n<!-- atk m\d+ -->\Z")
 _AUTO_OPENING = re.compile(rf"<{AUTO_INSERTED_ELEMENT}\b[^>]*>")
 
 
@@ -50,6 +51,18 @@ def _auto_kind(attributes: Mapping[str, str]) -> tuple[str | None, str | None]:
     return attributes.get("source"), attributes.get("kind")
 
 
+def request_marker(message_id: int) -> str:
+    """担当へ送った依頼が会話の記録に入ったかを、後から見分ける印。本文の末尾に付ける。
+
+    JSONの中でも同じ文字列のまま残る。  pyfltr: allow-comment
+    """
+    return f"<!-- atk m{message_id} -->"
+
+
+def _without_request_marker(text: str) -> str:
+    return _REQUEST_MARKER.sub("", text.strip())
+
+
 def _startup_message(text: str, source: str, kind: str) -> str | None:
     parsed = _auto_header(text)
     if parsed is None or _auto_kind(parsed[0]) != (source, kind) or not parsed[1].endswith(_CLOSING_AUTO):
@@ -58,7 +71,7 @@ def _startup_message(text: str, source: str, kind: str) -> str | None:
 
 
 def delegation_delivery_body(text: str) -> str | None:
-    text = text.strip()
+    text = _without_request_marker(text)
     while parsed := _auto_header(text):
         source, kind = _auto_kind(parsed[0])
         if source != "agent-toolkit" or kind not in ("plugin-resources", "caller-runtime"):
@@ -74,7 +87,7 @@ def delegation_delivery_body(text: str) -> str | None:
 
 
 def has_startup_goal(text: str) -> bool:
-    text = text.strip()
+    text = _without_request_marker(text)
     return any(_startup_message(text, source, "goal") is not None for source in ("process-loop", "run-skill"))
 
 

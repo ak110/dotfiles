@@ -12,7 +12,7 @@ from agent_toolkit._common import delegated_session, session_state
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import session_record_format
 lazy from agent_toolkit._atk.loop import orchestrator_identity
-lazy from agent_toolkit._common import message_format, session_record_paths, task_documents
+lazy from agent_toolkit._common import agents_db, message_format, session_record_paths, task_documents
 
 _AUTONOMOUS_SOURCES = ("process-loop", "process-loop-audit", "process-wi", "run-skill")
 _AUTONOMOUS_SCOPES = ("agent-toolkit:process-loop", "agent-toolkit:process-wi")
@@ -63,7 +63,7 @@ def _recorded_verdict(session_id: str) -> tuple[str, str]:
 
     判定は`atk agents wait`で受け取ると結果ファイルから消えるため、残るセッションの記録を使う。
     """
-    record = session_record_paths.find_session_record(session_id)
+    record = session_record_paths.find_session_record(agents_db.current_conversation(session_id))
     events: list[session_record_format.SessionEvent] = []
     if record is not None:
         for path in record.paths:
