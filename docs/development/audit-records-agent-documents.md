@@ -46,26 +46,6 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 規範の一括改訂後は`uv run --frozen pyfltr run-for-agent --commands=agent-doc-tone`をパス指定なしで実行し、全対象への到達と密度超過の診断の不在を確認する。
 再検証の契機は、規範文書の一括改訂と文体の閾値の見直しとする。
 
-## agent-basics/skills/agent-document-standards/SKILL.md：置き場所と配送：2026年10月6日
-
-配送範囲表のAntigravityの2列、作業ディレクトリのプロジェクト規範の行、agent-toolkitのスキルの行、Codexの列の`~/.codex/AGENTS.md`の配置条件の根拠である。
-
-2026年10月6日、Claude Code 2.1.291（claude-agent-sdk 0.2.163）、codex-cli 0.160.1、agy 1.3.0で確かめた。
-`agents_server`の`start`でツールを使わせない委譲先を起動し、初期コンテキストにある文書を答えさせて、各見出しの直後の1文の逐語引用を現物と比べた。
-
-- Claudeの`explore`は`rules/`配下だけが届き、`rules-subagent.md`、作業ディレクトリの`AGENTS.md`、スキルは届かなかった。
-  `delegate`は`rules/`配下、`rules-subagent.md`と`rules-subagent.claude-code.md`、作業ディレクトリの`AGENTS.md`、スキルが届いた。
-- Codexの`explore`は`~/.codex/AGENTS.md`経由で`rules/`配下と`rules-main.codex.md`、スキルが届き、`rules-subagent.md`と作業ディレクトリの`AGENTS.md`は届かなかった。
-  `delegate`はこれらに加えて`rules-subagent.md`と作業ディレクトリの`AGENTS.md`が届いた。
-- Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`AGENTS.md`が届き、`rules/`配下は届かなかった。
-  `rules-subagent.md`は`delegate`だけに届き、`delegate`のスキル一覧は作業ディレクトリの`.agents/skills`配下などだけでagent-toolkitのスキルを含まなかった。
-  `explore`のスキルは確かめていない。
-- `Agent`ツールのサブエージェントとCodexの組み込み委譲先のスキルの列は観測していないため「未確認」とした。
-
-再検証は、ユーザーがモデル比較を指示した時に、`start`の`model_type`に比較するモデル、`model_override`に`user_instruction`を指定して行う。
-モデルを指定できる範囲は`agent-toolkit/skills/delegate/SKILL.md`「ユーザー指定による上書き」に従い、観測当時の`model_override_evidence`は今のユーザー指定には使わない。
-ツールを使わない指示とともに、初期コンテキストの文書一覧と各規範文書の見出しの直後の1文を尋ねて現物と比べる。
-
 ## agent-basics/skills/agent-document-standards/SKILL.md：語調と現行規則の表現：2026年10月31日
 
 2026年10月31日、[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)をHTTP 200で取得した。

@@ -52,6 +52,7 @@ Claude Code 2.1.309の`claude plugin test agent-toolkit`で、公開modの登録
 - tmux上の対話会話（同じ窓）: 自動圧縮11回がすべて置き換えで終わり、`source=compact`はなかった。
 - いずれも`routing through reactive`で、先行要約の経路は出なかった。
   hookの`precompute`の`skip`自体は実機で観測していない。
+- 2.1.318の非対話の会話では、直接の`session.compact`がHooksErrorになり、`command.run({command:"compact"})`は圧縮と背景タスクの結果の回収に成功した（2026年11月4日）。
 - 予約の実行方法: 同じpluginからの`$.session.compact()`は、対話会話の2回と、置き換えだけを返す検証用pluginのどちらでも同じ結果になった。
   結果は`session.compact skipped: re-entry (the plugin's own code raised it; origin …)`と`source=compact`の要約要求である。
   同じpluginの`command.run({command:"compact"})`は、そのpluginのhookへ`trigger=manual`で届き、`core never ran`で終わった。
@@ -61,19 +62,6 @@ Claude Code 2.1.309の`claude plugin test agent-toolkit`で、公開modの登録
   対話会話はtmuxなどの擬似端末で起動する。
   予約経路は、同じ対話会話で`compact_conversation`を引数なしで1回呼ばせてターンを終える。
   ログに`session.compact (manual)`と`core never ran`の行が出て、`source=compact`と`skipped: re-entry`の行が出ないことを確かめる。
-
-## agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年11月4日
-
-- 観測日: 2026年11月4日。
-- 確認した環境: Claude Code 2.1.318。
-  背景Bashの結果は`result.backgroundTaskId`で識別できた。
-  headlessの直接`session.compact`は未対応のHooksErrorを返した。
-  slash commandsが有効な同じ隔離会話で`command.run({command:"compact"})`を使うと、compact_boundaryと背景タスクの結果回収を観測した。
-  試行では使用量の閾値を縮小し、所有照会と原本所在をfixtureへ差し替えたため、実データでの成立はこの観測の対象外である。
-- 再検証: 隔離したheadless会話で手動予約し、turn完了後の`command.run`、compact_boundary、同一会話の背景結果回収を確認する。
-  対話画面を持つ会話も同じく手動予約し、turn完了後の`command.run`とcompact_boundaryを確認する。
-  `claude plugin test agent-toolkit`で手動予約の成功、自動再開の明示指定、置換hookへ届かない圧縮と例外を確認する。
-  通常の作業会話へ検証用の圧縮を送らない。
 
 ## agent-toolkit/skills/work-contract/SKILL.md：圧縮と再開の後の復元：2026年12月20日
 
