@@ -700,7 +700,7 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
     今の採否が確定したWI、返却の後に着手し直していないinboxのWI、返却の後に別の場所が着手したWIを数える。
 
     統合入力で採否を省いたWIを後から採否したり、成果を残さずに返したりしたレーンを、強制なしで回収できるようにする。
-    状態・着手の時刻を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
+    状態か着手の履歴を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
     """
     notes = private_notes.default_private_notes()
     returned = _returned_at(record)
@@ -717,11 +717,9 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
             settled.add(name)
         elif state == "inbox" and name in returned and path is not None:
             inbox.append(path)
-    starts = _lease.last_start_times(notes, inbox) if inbox else {}
-    for path in inbox:
-        started = starts.get(path.name)
-        if started is not None and started.timestamp() <= returned[path.name]:
-            settled.add(path.name)
+    starts = _lease.starts_since(notes, min(returned[path.name] for path in inbox)) if inbox else None
+    if starts is not None:
+        settled.update(path.name for path in inbox if starts.get(path.name, 0.0) <= returned[path.name])
     return settled
 
 

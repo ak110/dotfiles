@@ -279,8 +279,7 @@ def _write_wi(notes: pathlib.Path, name: str, state: str, owner: lease.Owner | N
 def _returned(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     """`name`を、処理の回の着手の後に成果を残さず明示的に返したinboxのWIにする。  pyfltr: allow-comment"""
     _write_wi(notes, name, "inbox")
-    started = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
-    monkeypatch.setattr(lease, "last_start_times", lambda _notes, paths: {path.name: started for path in paths})
+    monkeypatch.setattr(lease, "starts_since", lambda _notes, _since: {})
     assert lane_records.record_returns({name}, time.time()) == [_LANE_X]
 
 
