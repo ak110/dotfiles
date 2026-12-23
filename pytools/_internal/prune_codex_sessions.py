@@ -62,6 +62,13 @@ def _lock_path() -> Path:
     return _state_directory() / "locks" / "codex-session-prune.lock"
 
 
+def _modified_before(path: Path, cutoff: float) -> bool:
+    try:
+        return path.stat().st_mtime < cutoff
+    except FileNotFoundError:
+        return False
+
+
 def expired_sessions(now: float | None = None) -> list[tuple[str, Path]]:
     home = codex_runtime.codex_home()
     cutoff = (time.time() if now is None else now) - RETENTION_DAYS * 86_400
@@ -73,12 +80,8 @@ def expired_sessions(now: float | None = None) -> list[tuple[str, Path]]:
             match = _ROLLOUT_NAME.match(path.name)
             if match is None:
                 continue
-            try:
-                if path.stat().st_mtime >= cutoff:
-                    continue
-            except FileNotFoundError:
-                continue
-            expired.append((match.group(1), path))
+            if _modified_before(path, cutoff):
+                expired.append((match.group(1), path))
     return sorted(expired, key=lambda item: item[1].name)
 
 
@@ -97,6 +100,9 @@ def delete_expired(*, budget_seconds: float = _BUDGET_SECONDS) -> tuple[Result, 
             remaining = len(candidates) - index
             logger.info("%s: 時間の上限に達したため残り%d件は次回の更新で削除する", _TAG, remaining)
             break
+        # 1件の削除に10秒以上かかるため、一覧を作った後に再開された会話を削除の直前に外す。  pyfltr: allow-comment
+        if not _modified_before(path, time.time() - RETENTION_DAYS * 86_400):
+            continue
         result = common.run_subprocess(
             [str(codex), "delete", "--force", session_id], timeout=_DELETE_TIMEOUT_SECONDS, cwd=Path.home(), tag=_TAG
         )

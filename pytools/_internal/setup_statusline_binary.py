@@ -7,7 +7,6 @@ Rustバイナリ直接起動へ置き換える。
 
 import contextlib
 import dataclasses
-import hashlib
 import logging
 import os
 import pathlib
@@ -18,7 +17,7 @@ import tomllib
 from agent_toolkit._common import dotfiles_mode
 lazy import httpx
 
-from pytools._internal import common, http_retry, log_format, post_apply_outcome, setup_mise
+from pytools._internal import common, log_format, post_apply_outcome, release_binary, setup_mise
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +221,7 @@ def _download_release(release: _Release, client: httpx.Client | None = None) -> 
         client: テスト注入用。省略時は`_HTTP_TIMEOUT`をタイムアウトとする`httpx.Client`を生成する。
     """
     with contextlib.suppress(OSError, UnicodeError):
-        if _MARKER_PATH.read_text(encoding="utf-8") == _release_marker(release.name, _INSTALL_PATH.read_bytes()):
+        if release_binary.is_installed(_MARKER_PATH.read_text(encoding="utf-8"), release.name, _INSTALL_PATH.read_bytes()):
             logger.info(log_format.format_status("statusline", f"{release.name}を利用中 ({_INSTALL_PATH})"))
             return post_apply_outcome.PostApplyOutcome()
     with (
@@ -230,7 +229,7 @@ def _download_release(release: _Release, client: httpx.Client | None = None) -> 
     ) as active_client:
         try:
             _INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-            response = http_retry.get(active_client, release.url, timeout=_HTTP_TIMEOUT)
+            content = release_binary.download(active_client, release.url)
         except httpx.HTTPStatusError as error:
             if error.response.status_code != 404:
                 return _download_failed(error)
@@ -251,7 +250,7 @@ def _download_release(release: _Release, client: httpx.Client | None = None) -> 
         except Exception as error:  # noqa: BLE001  # 取得失敗は警告に残し、次回の更新で再試行する
             return _download_failed(error)
         mode = None if sys.platform == "win32" else 0o755
-        if not common.atomic_write_bytes(_INSTALL_PATH, response.content, mode=mode, tag="statusline"):
+        if not common.atomic_write_bytes(_INSTALL_PATH, content, mode=mode, tag="statusline"):
             logger.warning(
                 log_format.format_status(
                     "statusline",
@@ -260,7 +259,7 @@ def _download_release(release: _Release, client: httpx.Client | None = None) -> 
                 ),
             )
             return post_apply_outcome.PostApplyOutcome(notices=(_NOT_UPDATED,))
-        common.atomic_write_text(_MARKER_PATH, _release_marker(release.name, response.content), tag="statusline")
+        common.atomic_write_text(_MARKER_PATH, release_binary.marker(release.name, content), tag="statusline")
         logger.info(log_format.format_status("statusline", f"インストール完了: {_INSTALL_PATH}（{release.name}）"))
         return post_apply_outcome.PostApplyOutcome(changed=True)
 
@@ -273,7 +272,3 @@ def _download_failed(error: Exception) -> post_apply_outcome.PostApplyOutcome:
         ),
     )
     return post_apply_outcome.PostApplyOutcome(notices=(_NOT_UPDATED,))
-
-
-def _release_marker(release: str, content: bytes) -> str:
-    return f"{release} {hashlib.sha256(content).hexdigest()}\n"

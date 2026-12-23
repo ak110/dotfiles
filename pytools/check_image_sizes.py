@@ -44,6 +44,9 @@ def _do_dir(target_dir: pathlib.Path) -> None:
                 f"対応不要（処理は継続した）。"
             )
 
+    if not width_list:
+        print(f"画像がありません: {target_dir}。画像のあるディレクトリを指定してください。", file=sys.stderr)
+        sys.exit(1)
     width_list = np.array(width_list)
     height_list = np.array(height_list)
     plot_hist(width_list, title="width", bincount=20, showSummary=True)

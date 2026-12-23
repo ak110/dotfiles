@@ -41,6 +41,7 @@ from agent_toolkit._common import (
     state_paths,
     wi_layout,
 )
+from agent_toolkit._common.diagnostic_redaction import exception_guidance
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -337,7 +338,7 @@ def _released_leftovers(report: Report) -> None:
     try:
         leftovers = released_leftovers.released_leftovers()
     except OSError as error:
-        report.unknown("released_leftovers", f"解放した委譲先の登録を読めない（{type(error).__name__}）")
+        report.unknown("released_leftovers", f"解放した委譲先の登録を読めない: {exception_guidance(error)}")
         return
     for leftover in leftovers:
         report.issue(
@@ -606,7 +607,7 @@ def collect(
         if isinstance(error, git_sync_lock.RepoLockTimeoutError):
             _report_queue_lock(report, target, phase, error)
         else:
-            report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
+            report.unknown("wi_queue", f"候補を取得できない: {exception_guidance(error)}", target)
         _released_leftovers(report)
         _resources(report, now)
         return report
@@ -646,7 +647,7 @@ def collect(
             report.unknown("lanes", text)
     for scope in progress.repositories:
         if scope.problem:
-            report.unknown("wi_queue", scope.problem, scope.repository.key)
+            report.unknown("wi_queue", f"候補を取得できない: {scope.problem}", scope.repository.key)
             continue
         observed = progress_findings.inspect_scope(scope, assigned, now, processing_times, lane_rows)
         _repository(report, scope, observed, assigned, now, owners)

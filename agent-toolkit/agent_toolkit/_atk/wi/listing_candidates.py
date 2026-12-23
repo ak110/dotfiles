@@ -33,6 +33,7 @@ from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_bod
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._common.diagnostic_redaction import exception_guidance
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
@@ -307,7 +308,7 @@ def configured_repo_snapshot(
         except (OSError, ValueError, ActionableError) as error:
             if not partial_results:
                 raise
-            results.append(RepositorySnapshot(repository, (), ReadinessResult(), private_notes, type(error).__name__))
+            results.append(RepositorySnapshot(repository, (), ReadinessResult(), private_notes, exception_guidance(error)))
         else:
             results.append(RepositorySnapshot(repository, entries_for_target, readiness, private_notes))
     return tuple(results)

@@ -46,7 +46,7 @@ _PREK_HOOK = re.compile(
     r"""# Check if the full path to prek is executable, otherwise fallback to PATH\n"""
     r"""if \[ ! -x "\$PREK" \]; then\n    PREK="prek"\nfi\n\n"""
     r"""exec "\$PREK" hook-impl --hook-dir[= ]"\$HERE" --script-version[= ]4 --hook-type=pre-commit"""
-    r"""(?: --config="\.pre-commit-config\.yaml")? -- "\$@"\n{1,2}"""
+    r"""(?: --config="?\.pre-commit-config\.yaml"?)? -- "\$@"\n{1,2}"""
 )
 _HOOK_CONFIG = ".pre-commit-config.yaml"
 _SESSION_HANG_SECONDS = 120.0

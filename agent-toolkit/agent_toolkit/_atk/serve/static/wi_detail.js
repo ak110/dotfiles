@@ -28,6 +28,7 @@ import {
   BASE_PATH, markUnedited, setUpdateError, setDisplayedReadError
 } from "./common.js";
 
+import {confirmAction} from "./confirm_dialog.js";
 import {resetCopyButton} from "./copy_button.js";
 import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, commentDraft, decisionDraft, editDraftSaved,
@@ -827,9 +828,14 @@ function editInputChanged() {
 export async function reloadEditFromLatest({discard = false} = {}) {
   const entry = wiState.currentEntry;
   if (!entry || byId('edit-panel').hidden) return;
-  if (!discard && byId('edit-content').value !== entry.content && !window.confirm('入力した本文を最新の内容に置き換えますか？')) return;
   const sessionGeneration = wiState.detailSessionGeneration;
   const current = () => sessionGeneration === wiState.detailSessionGeneration && !byId('edit-panel').hidden;
+  if (!discard && byId('edit-content').value !== entry.content) {
+    const confirmed = await confirmAction({
+      title: '本文の置き換えの確認', text: '入力した本文を最新の内容に置き換えますか？', action: '本文を置き換える', danger: true,
+    });
+    if (!confirmed || !current()) return;
+  }
   let latest;
   try {
     latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;

@@ -142,6 +142,39 @@ def test_existing_stash_is_preserved(tmp_path: pathlib.Path) -> None:
     assert git_repository.run_git(first, "rev-parse", "--verify", "refs/worktree/new-save").returncode == 0
 
 
+def test_save_accepts_an_intent_to_add_file(tmp_path: pathlib.Path) -> None:
+    """`git add -N`のファイルがあっても、ほかの変更とともに退避して戻せる。  pyfltr: allow-comment"""
+    repo = _make_repository(tmp_path)
+    (repo / "state.txt").write_text("changed\n", encoding="utf-8")
+    (repo / "日本語 [a].txt").write_text("intent\n", encoding="utf-8")
+    git_repository.run_git(repo, "add", "--intent-to-add", ".")
+
+    result = _save(repo, "intent")
+
+    assert result.returncode == 0, result.stderr
+    assert git_repository.run_git(repo, "status", "--short").stdout == ""
+    git_repository.run_git(repo, "stash", "apply", "--index", "refs/worktree/intent")
+    assert (repo / "state.txt").read_text(encoding="utf-8") == "changed\n"
+    assert (repo / "日本語 [a].txt").read_text(encoding="utf-8") == "intent\n"
+
+
+def test_failed_save_does_not_offer_an_unrelated_stash(tmp_path: pathlib.Path) -> None:
+    """競合が残っていて退避できない時、前からある別の退避を復元先として案内しない。  pyfltr: allow-comment"""
+    repo = _make_repository(tmp_path)
+    (repo / "state.txt").write_text("stashed\n", encoding="utf-8")
+    git_repository.run_git(repo, "stash", "push")
+    unrelated = git_repository.run_git(repo, "rev-parse", "refs/stash").stdout.strip()
+    (repo / "state.txt").write_text("committed\n", encoding="utf-8")
+    git_repository.run_git(repo, "commit", "-am", "other")
+    git_repository.run_git(repo, "stash", "apply", check=False)
+
+    result = _save(repo, "conflicted")
+
+    assert result.returncode == 1
+    assert unrelated not in result.stderr
+    assert "git stash push" in result.stderr
+
+
 @pytest.mark.parametrize("label", ["../bad", "", "-leading"])
 def test_invalid_label_is_rejected_before_changes(tmp_path: pathlib.Path, label: str) -> None:
     _repo, first, _second = _make_worktrees(tmp_path)

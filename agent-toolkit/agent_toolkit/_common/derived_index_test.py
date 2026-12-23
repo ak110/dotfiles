@@ -106,3 +106,27 @@ def test_code_version_covers_every_module_the_derivation_imports(
         path.write_bytes(original)
     (package / "agent_toolkit" / "_agents_server" / "runner.py").write_text("# 無関係な編集\n", encoding="utf-8")
     assert _version(package, monkeypatch, module) == base
+
+
+def test_interrupted_derivation_resumes_from_saved_progress(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = iter(range(0, 10_000, 5))
+    monkeypatch.setattr(derived_index.time, "monotonic", lambda: next(clock))
+    listed = [(str(number), tmp_path / str(number), [number, 1, 1]) for number in range(9)]
+    derived: list[str] = []
+
+    def derive(key: str, _path: pathlib.Path) -> str:
+        if key == "7" and len(derived) == 7:
+            raise KeyboardInterrupt
+        derived.append(key)
+        return key
+
+    def refresh() -> dict[str, str]:
+        return derived_index.refreshed(
+            tmp_path / "index.json", "code", listed, derive, lambda value: [value], lambda fields: str(fields[0])
+        )
+
+    with pytest.raises(KeyboardInterrupt):
+        refresh()
+    interrupted = len(derived)
+    assert refresh() == {str(number): str(number) for number in range(9)}
+    assert len(derived) - interrupted < 5

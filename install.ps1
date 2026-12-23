@@ -7,9 +7,6 @@
 #   4. 既存 dotfiles をバックアップ
 #   5. chezmoi init --apply で適用
 #
-# 使い方:
-#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/ak110/dotfiles/master/install.ps1 | iex"
-#
 # README の「Windows」セクションには winget を使う簡易版も残してある。
 # winget を避けたい/採用できない場合はこのスクリプトを利用する。
 #

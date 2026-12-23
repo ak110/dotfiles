@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -297,7 +298,7 @@ class TestCollectValueOnlyUpdates:
         assert common._collect_value_only_updates({"a": 1, "b": 2}, {"a": 1}) is None  # noqa: SLF001
 
     def test_list_change_returns_none(self):
-        assert common._collect_value_only_updates({"a": [1, 2]}, {"a": [1, 2, 3]}) is None  # noqa: SLF001
+        assert common._collect_value_only_updates({"a": [1, 2]}, {"a": [1, 3, 2]}) is None  # noqa: SLF001
 
     def test_list_same_returns_empty(self):
         assert common._collect_value_only_updates({"a": [1, 2]}, {"a": [1, 2]}) == {}  # noqa: SLF001
@@ -452,3 +453,51 @@ def test_run_subprocess_env_replaces_the_whole_environment(monkeypatch):
     assert result is not None and result.stdout.split() == ["None", "child"]
     with pytest.raises(ValueError, match="同時に指定できない"):
         common.run_subprocess([sys.executable, "-c", ""], env=environment, env_overrides={})
+
+
+@pytest.mark.parametrize("source", ["", " \r\n", "\ufeff", "\ufeff{}", "{\r\n // メモ\r\n}"])
+def test_read_settings_accepts_forms_that_applications_accept(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "settings.json"
+    path.write_bytes(source.encode())
+    assert common.read_settings(path) == (source, {})
+    assert common.write_settings_hybrid(path, {}, {"a": 1}, source=source)
+    assert common.read_settings(path)[1] == {"a": 1}
+
+
+@pytest.mark.parametrize("content", ["{", "[]"])
+def test_read_settings_names_the_file_to_fix(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(str(path))):
+        common.read_settings(path)
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "cp932"])
+def test_settings_in_other_encoding_name_the_file_and_utf8(
+    tmp_path: Path, encoding: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text('{"名前": "値"}', encoding=encoding)
+    with pytest.raises(ValueError, match=re.escape(str(path)) + ".*UTF-8で保存し直"):
+        common.read_settings(path)
+
+    caplog.set_level("INFO")
+    assert common.load_json_dict(path, tag="設定") is None
+    assert str(path) in caplog.text and "UTF-8で保存し直" in caplog.text
+
+
+@pytest.mark.parametrize("updated", [{"a": 2}, {"a": 1, "b": 2}], ids=["value", "key"])
+def test_write_settings_keeps_link_and_permissions(tmp_path: Path, updated: dict[str, int]) -> None:
+    target = tmp_path / "shared/settings.json"
+    target.parent.mkdir()
+    target.write_text('{"a": 1}\n', encoding="utf-8")
+    target.chmod(0o644)
+    link = tmp_path / "settings.json"
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"実リンク作成権限なし: {exc}")
+    assert common.write_settings_hybrid(link, {"a": 1}, updated)
+    assert link.is_symlink()
+    assert json.loads(target.read_text(encoding="utf-8")) == updated
+    assert sys.platform == "win32" or target.stat().st_mode & 0o777 == 0o644

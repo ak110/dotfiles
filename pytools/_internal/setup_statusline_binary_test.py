@@ -1,5 +1,7 @@
 import collections.abc
+import hashlib
 import subprocess
+import sys
 import typing
 from pathlib import Path
 
@@ -23,6 +25,7 @@ def _without_working_tree(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 _VERSION = "1.2.3"
+_RELEASE = (b"MZ" if sys.platform == "win32" else b"\x7fELF") + b"RELEASE"
 _RELEASE_URL = f"https://github.com/ak110/dotfiles/releases/download/statusline-v{_VERSION}/{mod._ASSET_NAME}"  # noqa: SLF001
 
 
@@ -199,7 +202,7 @@ def test_develop_without_statusline_diff_uses_release_download(monkeypatch: pyte
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested_urls.append(str(request.url))
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
     monkeypatch.setattr(mod.setup_mise, "find_mise_binary", lambda: pytest.fail("miseを呼び出している"))
@@ -207,7 +210,7 @@ def test_develop_without_statusline_diff_uses_release_download(monkeypatch: pyte
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
 
-    assert install_path.read_bytes() == b"RELEASE"
+    assert install_path.read_bytes() == _RELEASE
     assert requested_urls == [_RELEASE_URL]
 
 
@@ -221,7 +224,7 @@ def test_develop_without_mise_uses_release_download(
     _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
 
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
     monkeypatch.setattr(mod.setup_mise, "find_mise_binary", lambda: None)
@@ -229,7 +232,7 @@ def test_develop_without_mise_uses_release_download(
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
 
-    assert install_path.read_bytes() == b"RELEASE"
+    assert install_path.read_bytes() == _RELEASE
     assert "miseが見つからないため、origin/masterのバージョンのGitHub Releaseを取得します" in caplog.text
 
 
@@ -243,14 +246,14 @@ def test_ignored_untracked_file_uses_release_download(monkeypatch: pytest.Monkey
     _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
 
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
     monkeypatch.setattr(mod.setup_mise, "find_mise_binary", lambda: pytest.fail("miseを呼び出している"))
 
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
-    assert install_path.read_bytes() == b"RELEASE"
+    assert install_path.read_bytes() == _RELEASE
 
 
 def test_non_develop_branch_uses_release_download(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -259,14 +262,14 @@ def test_non_develop_branch_uses_release_download(monkeypatch: pytest.MonkeyPatc
     _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
 
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
     monkeypatch.setattr(mod.setup_mise, "find_mise_binary", lambda: pytest.fail("miseを呼び出している"))
 
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
-    assert install_path.read_bytes() == b"RELEASE"
+    assert install_path.read_bytes() == _RELEASE
 
 
 def test_non_git_working_tree_uses_release_download(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -277,14 +280,14 @@ def test_non_git_working_tree_uses_release_download(monkeypatch: pytest.MonkeyPa
     _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
 
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(working_tree))
     monkeypatch.setattr(mod.setup_mise, "find_mise_binary", lambda: pytest.fail("miseを呼び出している"))
 
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
-    assert install_path.read_bytes() == b"RELEASE"
+    assert install_path.read_bytes() == _RELEASE
 
 
 def test_missing_origin_master_skips_without_release_fallback(
@@ -396,7 +399,7 @@ def test_master_upstream_downloads_named_release_and_skips_same_content(
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested_urls.append(str(request.url))
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
@@ -405,7 +408,7 @@ def test_master_upstream_downloads_named_release_and_skips_same_content(
         install_path.write_bytes(b"BROKEN")
         assert mod.run(client=client).changed is True
 
-    assert install_path.read_bytes() == b"RELEASE"
+    assert install_path.read_bytes() == _RELEASE
     assert requested_urls == [_RELEASE_URL, _RELEASE_URL]
 
 
@@ -417,7 +420,7 @@ def test_release_write_failure_keeps_binary_with_notice(
     install_path.write_bytes(b"OLD")
     monkeypatch.setattr(mod.common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
 
-    with caplog.at_level("WARNING"), _client(lambda _request: httpx.Response(200, content=b"RELEASE")) as client:
+    with caplog.at_level("WARNING"), _client(lambda _request: httpx.Response(200, content=_RELEASE)) as client:
         _assert_not_updated(mod.run(client=client))
     assert "バイナリの配置に失敗" in caplog.text
 
@@ -480,12 +483,12 @@ def test_transient_failure_is_retried_until_release_is_installed(
             if isinstance(failure, int):
                 return httpx.Response(failure)
             raise failure("一時的な通信障害", request=request)
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
     assert requested_urls == [_RELEASE_URL] * 4
-    assert install_path.read_bytes() == b"RELEASE"
+    assert install_path.read_bytes() == _RELEASE
 
 
 def test_persistent_transient_failure_warns_and_keeps_binary(
@@ -518,7 +521,7 @@ def test_develop_without_mise_downloads_origin_master_version(monkeypatch: pytes
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested_urls.append(str(request.url))
-        return httpx.Response(200, content=b"RELEASE")
+        return httpx.Response(200, content=_RELEASE)
 
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
@@ -545,8 +548,23 @@ def test_override_url_is_used_when_set(monkeypatch: pytest.MonkeyPatch, tmp_path
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested_urls.append(str(request.url))
-        return httpx.Response(200, content=b"BINARY")
+        return httpx.Response(200, content=_RELEASE)
 
     with _client(handler) as client:
         assert mod.run(client=client).changed is True
     assert requested_urls == ["http://127.0.0.1:9/override"]
+
+
+def test_page_returned_instead_of_binary_is_not_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """プロキシが成功の応答で返す案内のページを配置せず、過去に配置した時は取り直す。  pyfltr: allow-comment"""
+    page = b"<html>proxy</html>"
+    _, install_path, marker_path = _master_tree(monkeypatch, tmp_path)
+    install_path.parent.mkdir(parents=True)
+    install_path.write_bytes(page)
+    marker_path.write_text(f"statusline-v{_VERSION} {hashlib.sha256(page).hexdigest()}\n", encoding="utf-8")
+    with _client(lambda _request: httpx.Response(200, content=_RELEASE)) as client:
+        assert mod.run(client=client).changed
+    marker_path.unlink()
+    with _client(lambda _request: httpx.Response(200, content=page)) as client:
+        _assert_not_updated(mod.run(client=client))
+    assert install_path.read_bytes() == _RELEASE
