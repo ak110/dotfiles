@@ -232,14 +232,19 @@ class ShutdownAwareAsgi:
             return
         started = completed = False
         remaining: int | None = None
+        starting: asyncio.Future[None] | None = None
 
         async def tracked_send(message: dict[str, typing.Any]) -> None:
-            nonlocal started, completed, remaining
+            nonlocal started, completed, remaining, starting
             message_type = message.get("type")
             if message_type == "http.response.start":
                 started = True
                 remaining = _fixed_http1_body_length(scope, message)
-            elif message_type == "http.response.body" and not message.get("more_body", False):
+                # 途中で取り消すと送信側が未開始のまま残り、続く本文の送信が失敗する。  pyfltr: allow-comment
+                starting = asyncio.ensure_future(send(message))
+                await asyncio.shield(starting)
+                return
+            if message_type == "http.response.body" and not message.get("more_body", False):
                 completed = True
             await send(message)
             if remaining is not None and message_type == "http.response.body":
@@ -265,6 +270,8 @@ class ShutdownAwareAsgi:
         if not started:
             await _send_shutdown(send)
             return
+        if starting is not None:
+            await starting
         if remaining is not None and remaining > 0:
             # pyfltr: allow-comment 正常終端を送るとh11が本文長不足を検出する。Hypercornに接続を閉じさせる。
             return

@@ -241,6 +241,36 @@ async def test_shutdown_interrupts_before_decryption() -> None:
     assert "最新の内容を確かめ" in answer["error"]
 
 
+@pytest.mark.asyncio
+async def test_shutdown_lets_an_already_sending_response_head_finish() -> None:
+    shutdown = asyncio.Event()
+    sending = asyncio.Event()
+    release = asyncio.Event()
+    head_sent = False
+
+    async def send(message: dict[str, Any]) -> None:
+        nonlocal head_sent
+        if message["type"] == "http.response.start":
+            sending.set()
+            await release.wait()
+            head_sent = True
+            return
+        assert head_sent, "開始を送り終える前に本文を送った"
+
+    async def respond(_scope: Any, _receive: Any, outgoing: Any) -> None:
+        await outgoing({"type": "http.response.start", "status": 200, "headers": []})
+        await outgoing({"type": "http.response.body", "body": b"done", "more_body": False})
+
+    request = asyncio.create_task(runtime.ShutdownAwareAsgi(respond, shutdown)({"type": "http"}, None, send))
+    await sending.wait()
+    shutdown.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    release.set()
+    await request
+    assert head_sent
+
+
 def test_archive_only_after_success_until_daily_pass_completes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     operations = wi_operations.Operations(tmp_path)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), state.ServeState(tmp_path))
