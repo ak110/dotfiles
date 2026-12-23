@@ -21,7 +21,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.loop import supervisor_lines
-from agent_toolkit._common import session_cost, session_record_paths
+from agent_toolkit._common import background_priority, session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
 from wi_stage_costs_history import historical_records
@@ -544,7 +544,7 @@ def load_table_records(homes: _RecordSources, cache: dict[str, _Usage], sessions
     workers = min(4, os.process_cpu_count() or 1)
     if workers < 2 or len(ids) < 32:
         return
-    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers, initializer=background_priority.lower_after_grace) as pool:
         results = pool.map(
             _read_files,
             (_record_files(sid, homes) for sid in ids),
