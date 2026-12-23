@@ -32,7 +32,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import runner_client
+lazy from agent_toolkit._agents_server import admission, runner_client
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
@@ -478,7 +478,7 @@ class StartRequests:
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
     ) -> service_types.StartRecord:
         try:
-            with runner_client.REQUEST_ID.set(path.name):
+            with runner_client.REQUEST_ID.set(path.name), admission.REPLY_AWAITED.set(False):
                 result = await start(params)
             if (settled := settle_failure(record, result)) is not None:
                 record = settled
@@ -531,7 +531,8 @@ def _settle_from_runner(path: pathlib.Path, record: service_types.StartRecord) -
 async def _attempt(start: Callable[[CallToolRequestParams], Awaitable[Any]], request: CallToolRequestParams) -> Any:
     """起動の結果か誤りを値で返す。予約の後の誤りは同期の経路が記録へ書く。  pyfltr: allow-comment"""
     try:
-        return await start(request)
+        with admission.REPLY_AWAITED.set(False):
+            return await start(request)
     except Exception as error:  # noqa: BLE001 -- 予約の前の誤りは応答へ返し、後の誤りは記録が持つ
         return error
 

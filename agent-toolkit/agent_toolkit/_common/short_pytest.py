@@ -26,6 +26,11 @@ CONCURRENCY = 1
 MAX_CPUS = CONCURRENCY
 """専用の枠で同時に動く実行が使う最大CPU。各実行はxdistのworkerを使わず1プロセスで動く。  pyfltr: allow-comment"""
 LOCK_DIRNAME = "short-pytest"
+EXHAUSTIVE_LOCK_DIRNAME = "unshared-pytest"
+"""網羅検査など、長く動く1プロセスの試験の枠。ホスト全体で1つずつ動かす。  pyfltr: allow-comment
+
+共有実行枠で動かすと、数十分の間、短い検査を待たせる（2026年12月23日、静的検査が9分待って時間切れになった）。
+"""
 LAUNCH_ENV = "AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH"
 """`atk run-command`が専用の枠を取って起動した子のpytestへ渡す印。子はworkerを使わずに動く。  pyfltr: allow-comment"""
 
@@ -46,6 +51,10 @@ _INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT
 
 網羅検査の試験は変数が無いとskipするため、所要の記録は短い。変数を付けた実行は記録で測れず、専用の枠を長く占有するため少数と判定しない。
 """
+_EXHAUSTIVE_COMMAND = re.compile(
+    rf"(?:^|\s)(?:{_INTERLEAVINGS_NAME.pattern}=|(?:\S*[\\/])?python[\d.]*(?:\.exe)?\s+(?:\S*[\\/])?run_interleaving_mutants\.py\b)"
+)
+"""網羅検査の環境変数をコマンドの中で与える起動と、変異検査の起動。  pyfltr: allow-comment"""
 _VALUE_OPTIONS = frozenset(
     {"-n", "--numprocesses", "--timeout", "-k", "--maxfail", "--tb", "-r", "--durations", "--durations-min", "--deselect"}
 )
@@ -53,6 +62,33 @@ _VALUE_OPTIONS = frozenset(
 
 def lock_dir() -> pathlib.Path:
     return execution_slot.default_lock_dir() / LOCK_DIRNAME
+
+
+def exhaustive_lock_dir() -> pathlib.Path:
+    return execution_slot.default_lock_dir() / EXHAUSTIVE_LOCK_DIRNAME
+
+
+def exhaustive_requested(environment: collections.abc.Iterable[str]) -> bool:
+    """網羅検査の重いシナリオを選ぶ環境変数があるか。  pyfltr: allow-comment"""
+    return any(_INTERLEAVINGS_NAME.fullmatch(name) for name in environment)
+
+
+def removes_shared_plugin(arguments: collections.abc.Sequence[str]) -> bool:
+    """引数が`addopts`を差し替え、共通pytestプラグインを読み直していないか。  pyfltr: allow-comment"""
+    return any(argument.removeprefix("-o").startswith("addopts=") for argument in arguments) and not any(
+        argument.removeprefix("-p") == "agent_toolkit._testing.pytest_plugin" for argument in arguments
+    )
+
+
+def launches_exhaustive_run(argv: collections.abc.Sequence[str], environment: collections.abc.Iterable[str]) -> bool:
+    """argvが網羅検査の枠で動かす実行か。包んで起動する側の判定は、ここだけで決める。  pyfltr: allow-comment
+
+    子と違う枠を選ぶと、子が網羅検査の枠を待つ間、包んだ側が共有実行枠を使わずに持ち続ける。
+    """
+    if _EXHAUSTIVE_COMMAND.search(" ".join(argv)):
+        return True
+    arguments = pytest_arguments(argv)
+    return arguments is not None and (exhaustive_requested(environment) or removes_shared_plugin(arguments))
 
 
 @functools.cache
@@ -70,7 +106,7 @@ def _recorded_seconds(nodeid: str, *, whole_file: bool) -> float:
 
 
 def targets_are_short(targets: collections.abc.Sequence[str], invocation_dir: pathlib.Path, rootdir: pathlib.Path) -> bool:
-    if not 1 <= len(targets) <= MAX_TARGETS or any(_INTERLEAVINGS_NAME.fullmatch(name) for name in os.environ):
+    if not 1 <= len(targets) <= MAX_TARGETS or exhaustive_requested(os.environ):
         return False
     total = 0.0
     for target in targets:
@@ -162,12 +198,12 @@ def _ancestor_holds(directory: pathlib.Path) -> bool:
 
 
 def ancestor_slot_directory() -> pathlib.Path | None:
-    """祖先のプロセスが持つ枠の保存先（共有実行枠か専用の枠）を返す。持たなければ`None`を返す。  pyfltr: allow-comment
+    """祖先のプロセスが持つ枠の保存先を返す。持たなければ`None`を返す。  pyfltr: allow-comment
 
     祖先が枠を持つ実行は、同じ保存先の枠を継承し、新たに枠を取らない。
     祖先と別の枠を待つと、祖先の枠が空くのを待つ実行と互いに待ち合う。
     """
-    for directory in (execution_slot.default_lock_dir(), lock_dir()):
+    for directory in (execution_slot.default_lock_dir(), lock_dir(), exhaustive_lock_dir()):
         if _ancestor_holds(directory):
             return directory
     return None
@@ -190,6 +226,12 @@ def uses_short_slot(short: bool) -> bool:
     return inherited == lock_dir() if inherited is not None else short
 
 
+def uses_exhaustive_slot(exhaustive: bool) -> bool:
+    """網羅検査の枠を使うかを返す。祖先が枠を持てば、その枠を継承する。  pyfltr: allow-comment"""
+    inherited = ancestor_slot_directory()
+    return inherited == exhaustive_lock_dir() if inherited is not None else exhaustive
+
+
 @contextlib.contextmanager
 def hold(
     *,
@@ -198,8 +240,11 @@ def hold(
     on_wait: collections.abc.Callable[[execution_slot.SlotOwner | None], None] | None = None,
     on_wait_interval: execution_slot.WaitIntervalCallback | None = None,
     priority: bool = False,
+    directory: pathlib.Path | None = None,
 ) -> collections.abc.Generator[None]:
     """専用の枠を取得し、抜けるまで保持する。引数は`execution_slot.hold`と同じ意味である。  pyfltr: allow-comment
+
+    `directory`は枠の保存先で、省けば少数の試験の枠を使う。
 
     `execution_slot.hold`は取得時に枠の数を`PYFLTR_EXECUTION_SLOTS`から読むため、取得の間だけ`CONCURRENCY`を与える。
     """
@@ -213,7 +258,7 @@ def hold(
                     should_abort=should_abort,
                     on_wait=on_wait,
                     on_wait_interval=on_wait_interval,
-                    lock_dir=lock_dir(),
+                    lock_dir=lock_dir() if directory is None else directory,
                     priority=priority,
                 )
             )
