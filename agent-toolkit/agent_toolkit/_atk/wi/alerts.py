@@ -75,7 +75,8 @@ ALERT_FAILURE_NEXT_ACTION = (
 _CLOSING = (
     "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
     "commitを示せなければ、保存された証拠から原因を決め、"
-    "`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」に従う。"
+    "`agent-basics:bugfix/references/prevention-and-ci.md`の「試験の成否が揺れた時の扱い」"
+    "（試験以外の失敗は「再実行と広域の障害」）に従う。"
 )
 
 

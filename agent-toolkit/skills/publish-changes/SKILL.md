@@ -87,6 +87,9 @@ git -C <対象リポジトリの絶対パス> log --oneline origin/<取り込む
 今回変更起因および公開阻害欠陥は修正し、push前に新しいbaselineを作って再監視し、前回失敗したジョブが新しい実行に含まれて成功したことを確かめる。
 無関係な試験が同じcommitの再実行で通った時は、`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」に従い、AWIへ記録してから先へ進む。
 登録の費用の基準で見送らない。
+検索は`atk wi grep -F --state=all '<試験の名前>'`で行う（`--state`を省くと、終わったAWIを探さない）。
+終わったAWIだけなら、戻すと前の処理結果が本文から消えるので、先に`atk wi show`で結論を控える。
+次に`atk wi return-to-inbox --state=<adoptedかrejected> <WI>`で戻し、控えた結論と今回の記録を`atk wi edit <WI> --append --body-file <追記>`で書く。
 AWIの検索と記録は安いモデル（工程`chores_fast`）に任せてよく、原因の判断は実装を任せられるモデル（工程`execute`）が行う。
 ほかの無関係な失敗は`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 push済みブランチでamend/fixup＋`--force-with-lease`を使えるのは、リモートHEAD指し先でなくforce push禁止でもなく他ブランチ未包含の作業ブランチに限る。
