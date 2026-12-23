@@ -188,8 +188,8 @@ def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypat
     assert report.sessions == [{"model": "model", "session_id": lane[1], "seconds_since_activity": 1880}]
 
 
-@pytest.mark.parametrize(("branch", "version"), [("develop", "1.2.3.1"), ("master", "1.2.3")])
-def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch, version):
+@pytest.mark.parametrize("branch", ["develop", "master"])
+def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch):
     repo_id = "github.com/ak110/dotfiles"
     checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch=branch)
     _setup_notes(tmp_path)
@@ -211,7 +211,6 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: published)
-    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
 
     with pytest.raises(SystemExit) as result:
         atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
@@ -224,8 +223,7 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
         for item in observed.values()
     )
     assert observed["atk serve"]["status"] == "match"
-    assert observed["agents_server"]["status"] == "mismatch"
-    assert observed["agents_server"]["published"].partition("/")[0] == version
+    assert "agents_server" not in observed
 
 
 def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys):
@@ -257,7 +255,6 @@ def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, 
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: applied)
-    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
 
     with pytest.raises(SystemExit) as result:
         atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)

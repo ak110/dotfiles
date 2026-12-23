@@ -3,7 +3,6 @@
 接続先世代の停止中の要求を有限時間で配送未確定として返す契約と、受付の公開と再接続を扱う。
 """
 
-import asyncio
 import contextlib
 import json
 import os
@@ -17,21 +16,12 @@ from collections import deque
 from types import SimpleNamespace
 from typing import Any
 
-import mcp.types
 import pytest
-from mcp import ClientSession
-from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp_types import PROTOCOL_VERSION_META_KEY
 
 from agent_toolkit._agents_server import service_forward, service_forward_link, service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
-from agent_toolkit._testing import service_lifetime
-from agent_toolkit._testing.codex_plugin_support import (
-    _real_mcp_environment,
-    _stop_mcp_services,
-)
-from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
 
@@ -283,69 +273,6 @@ def test_request_to_live_generation_is_not_abandoned(monkeypatch: pytest.MonkeyP
     _stop(bridge)
     assert not outputs
     assert bridge.pending == {1: "tools/call"}
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="稼働中の配布物を一時的に改名して欠落を再現する")
-@pytest.mark.timeout(180)
-@pytest.mark.usefixtures("share_package_caches")
-@pytest.mark.cpu_limit(3.0, reason="公開MCP入口から独立した管理サービスを起動し、欠落の応答をstdioで受け取る。")
-def test_public_mcp_without_site_packages_reports_missing_service_copy(
-    tmp_path: pathlib.Path, tmp_path_factory: pytest.TempPathFactory
-) -> None:
-    plugin = pathlib.Path(__file__).resolve().parents[2]
-    environment = _real_mcp_environment(tmp_path, tmp_path_factory)
-    # pyfltr: allow-comment 試験が失敗・中断しても、実MCPが起動した管理サービスを別プロセスで回収する。
-    with service_lifetime.guard(tmp_path / "runtime-state"):
-        environment[service_forward.READY_UNBOUNDED_ENV] = "1"
-        prepare_plugin_environment(plugin, environment, timeout=None)
-        caller = service_transport.plugin_caller(runtime_environment.CallerContext(environment, tmp_path), plugin)
-        registry = GenerationRegistry(service_transport.namespace(caller))
-        parameters = StdioServerParameters(
-            command=sys.executable,
-            args=["-S", str(plugin / "scripts/launch.py"), "agent_toolkit/agents_server_mcp.py"],
-            env=environment,
-            cwd=str(tmp_path),
-        )
-
-        async def probe() -> None:
-            with (tmp_path / "public-mcp.stderr").open("w", encoding="utf-8") as stderr:
-                async with (
-                    stdio_client(parameters, errlog=stderr) as (read, write),
-                    ClientSession(read, write) as client,
-                ):
-                    await client.initialize()
-                    assert {"start", "send_to_user"} <= {tool.name for tool in (await client.list_tools()).tools}
-                    await client.send_ping()
-                    original = registry.current()
-                    assert original is not None
-                    root = pathlib.Path(original["root"])
-                    assert root != plugin and root.is_relative_to(pathlib.Path(environment["XDG_CACHE_HOME"]))
-                async with (
-                    stdio_client(parameters, errlog=stderr) as (read, write),
-                    ClientSession(read, write) as client,
-                ):
-                    await client.initialize()
-                    assert registry.current() == original
-                    displaced = root.with_name("displaced")
-                    root.rename(displaced)
-                    try:
-                        for name, arguments in (
-                            ("start", {"mode": "explore", "prompt": "実行してはいけない"}),
-                            ("send_to_user", {"message": "配送してはいけない"}),
-                        ):
-                            result = await client.call_tool(name, arguments)
-                            assert result.is_error
-                            message = "\n".join(item.text for item in result.content if isinstance(item, mcp.types.TextContent))
-                            assert str(root) in message and f"{name}は実行していません" in message
-                            assert "証拠" in message and "認可の範囲" in message
-                            assert "停止を保留" in message
-                    finally:
-                        displaced.rename(root)
-
-        try:
-            asyncio.run(probe())
-        finally:
-            _stop_mcp_services(pathlib.Path(environment["XDG_STATE_HOME"]))
 
 
 @pytest.mark.parametrize("current_state", ["responsive", "unresponsive", "candidate"])

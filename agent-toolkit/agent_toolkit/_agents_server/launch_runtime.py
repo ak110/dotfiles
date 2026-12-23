@@ -44,6 +44,7 @@ lazy from agent_toolkit._common.rejection import Check
 
 _AGENTS_SERVER_TARGET = Path("agent_toolkit") / "agents_server_mcp.py"
 _AGENTS_SERVICE_TARGET = Path("agent_toolkit") / "_agents_server" / "service.py"
+_MCP_DOOR_TARGET = Path("agent_toolkit") / "_agents_server" / "mcp_door.py"
 _STDERR_TAIL_BYTES = 16 * 1024
 _FORWARDED_SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP")
 _STOP_TIMEOUT = 5.0
@@ -155,14 +156,13 @@ def main() -> int:
         if target == root / "agent_toolkit/hook.py":
             _report_unprepared_hook(f"{reason}。共有環境の指定と準備状態、直近の環境変更を確認してください。{action}")
         return 1
-    # 共有の管理サービスを持たない配布root（update-dotfilesの起動確認が新しいlauncherで確かめる、
-    # ホストがまだ参照している移行前のplugin cacheなど）は、その配布rootのlauncherが`--agents-service`を受け付けないため、
-    # 管理サービスへ転送せずにMCPサーバーを直接起動する。
-    if target == root / _AGENTS_SERVER_TARGET and not options.arguments and (root / _AGENTS_SERVICE_TARGET).is_file():
-        # 転送側はstdlibだけで動き、接続の寿命では依存環境の使用ロックを保持しない。
-        from agent_toolkit._agents_server.service_forward import forward
+    if target == root / _AGENTS_SERVER_TARGET and not options.arguments and (root / _MCP_DOOR_TARGET).is_file():
+        # 中継は標準ライブラリだけで動き、依存環境の使用ロックは、ツールのプロセスだけが持つ。  # pyfltr: allow-comment
+        from agent_toolkit._agents_server import mcp_door
 
-        return forward(root=root, python=python, environment=caller_environment)
+        launcher = Path(__file__).resolve().parents[2] / "scripts" / "launch.py"
+        command = [sys.executable, str(launcher), "--project", str(root), str(target), "--serve"]
+        return mcp_door.run(command, root)
     try:
         with environment_usage.lock(selected) as usage_lock:
             if plugin_environment.project_environment(root, caller_environment) != selected:

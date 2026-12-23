@@ -761,9 +761,7 @@ def test_restart_ignores_a_receipt_for_another_attempt(tmp_path, ops, monkeypatc
     supervisor.step(NOW + 10, "gen-1")
     dest, ident, _ = ops.wakes[0]
     receipt = {"mark": mark, "attempt": "unrelated"}
-    server = runner.children.AgentsServer(
-        ensure=lambda _: None, journal=lambda _: [], delivery=lambda *_: receipt, scope=lambda _: "test", backlog=lambda *_: ()
-    )
+    server = runner.children.AgentsServer(journal=lambda _: [], delivery=lambda *_: receipt, backlog=lambda *_: ())
     operation = runner.AgentsOperations(tmp_path)
     operation.supervisor_id = supervisor.supervisor_id
     monkeypatch.setattr(ops, "wake_status", operation.wake_status)

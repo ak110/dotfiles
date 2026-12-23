@@ -47,11 +47,10 @@
 読者像ごとにまとめ、1人が全文を読み切れる量にする。
 
 ```sh
-atk agents start --arguments '{"cwd":"<対象worktree>","subagent_md_path":"reader-fit-review","extra_params":{"成果物":"[\"<対象worktree>/<パス1>\",\"<対象worktree>/<パス2>\"]","種別":"<エージェント向け文書か人が読む文書>","読者像":"<想定する読者>","修正範囲":"<点検する範囲>","比較資料":"{\"repository\":\"<対象worktree>\",\"base\":\"<開始時点のOID>\",\"head\":\"<レビューHEAD>\",\"paths\":[\"<パス1>\",\"<パス2>\"]}"}}'
+atk agents start --arguments '{"cwd":"<対象worktree>","subagent_md_path":"reader-fit-review","extra_params":{"成果物":"[\"<対象worktree>/<パス1>\",\"<対象worktree>/<パス2>\"]","種別":"<エージェント向け文書か人が読む文書>","読者像":"<想定する読者>","修正範囲":"<点検する範囲>","比較資料":"<開始時点のOID>..<レビューHEAD>"}}'
 atk agents wait
 ```
 
-成果物が1件でも同じ形で渡し、`paths`には成果物と同じファイルをworktreeからの相対パスで書く。
 返却では、渡した全対象に判定があることと`未解決の指摘数`を確かめ、実害のある読解阻害だけを採って自分の指摘に加える。
 再レビューでは変更が及ぶ未点検の箇所も調べ、`send_message`の`instruction: 対象を更新して再レビューせよ`で同じ担当へ渡す。
 差分・契約範囲・前提が同じか、担当が「不要」として評価の前提が保たれた範囲だけ、根拠を残して省く。

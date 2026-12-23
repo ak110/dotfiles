@@ -858,7 +858,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
         launcher = await run_file_operation(manager.launcher_session_id)
         if not any([await self.start_requests.same_owner(owner, caller) for caller in {parent, launcher}]):
             return None
-        agent_id = await runner_client.adopt(manager, target)
+        agent_id = await runner_client.adopt(manager, target, only_side=False)
         return None if agent_id is None else params.model_copy(update={"arguments": {**arguments, name: agent_id}})
 
     def _admit_start(self) -> None:

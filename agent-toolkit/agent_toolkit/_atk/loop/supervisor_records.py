@@ -624,10 +624,9 @@ class State:
     failure_pause_until: float | None = None
     """停止の上限に達した時、オーケストレーターの起動を休む期限。  pyfltr: allow-comment"""
     service_scope: str | None = None
-    """会話の状態を持つagents_serverの管理領域（`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`の値）。Noneは未記録。pyfltr: allow-comment
+    """前の版が記録した、agents_serverの管理領域（`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`の値）。  pyfltr: allow-comment
 
-    スーパーバイザーの会話ID（`supervisor_id`）の配下の状態はこの領域の管理サービスが持つ。
-    コードの位置（作業ツリー、公開中の配布物）が変わっても領域を変えないよう、最初に記録した値を使い続ける（`runner.py`）。
+    その領域で動く古い管理サービスの担当と、起動の受付の記録を続けて使うために残す（`runner.py`）。この版は記録しない。
     """
     distribution_seen: str | None = None
     """採用済みと異なる配布物の値のうち最後に見たもの。Noneは不一致が無い。  pyfltr: allow-comment"""

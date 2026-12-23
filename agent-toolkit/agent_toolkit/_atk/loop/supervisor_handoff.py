@@ -354,7 +354,7 @@ class Handoffs(Wakes):
             LAUNCH_LABEL,
             supervisor_records.launch_failure_reason(launch, skipped),
             launch.detail,
-            hint="atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+            hint="理由のengineを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
             stale_after=supervisor_streaks.LAUNCH_FAILURE_STALE_SECONDS,
             auth=supervisor_records.launch_failure_auth(launch, skipped),
         )

@@ -156,7 +156,7 @@ def list_groups(
         groups = _list_logical_children(logical_owner, root_session_id, groups)
     if not include_terminated:
         groups = [
-            (root_id, [s for s in sessions if s.get("status") == "running" or s.get("result_available") is True])
+            (root_id, [s for s in sessions if s.get("status") in {"starting", "running"} or s.get("result_available") is True])
             for root_id, sessions in groups
         ]
     return [(root_id, sessions) for root_id, sessions in groups if sessions or root_id in living_roots]

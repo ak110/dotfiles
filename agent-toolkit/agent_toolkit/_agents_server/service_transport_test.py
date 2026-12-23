@@ -20,9 +20,9 @@ import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    legacy_service,
     mcp_tools,
     plugin_root,
-    runtime_version,
     service,
     service_context,
     service_forward,
@@ -32,7 +32,6 @@ from agent_toolkit._agents_server import (
     service_rpc,
     service_transport,
     service_wire,
-    tool_commands,
     windows_service_transport,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -562,6 +561,17 @@ async def _prune_alive(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     service_prune._alive({"generation": "G", "endpoint": "G", "process": _REUSED})  # noqa: SLF001
 
 
+async def _prune_acceptor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """受付先と確かめられないプロセスへは、終了を求めない。  pyfltr: allow-comment"""
+    registry = GenerationRegistry(tmp_path)
+    registry.reserve("reused", tmp_path, "1.0.0")
+    registry.publish("reused", endpoint="reused", process=_REUSED)
+    process = Mock(pid=_REUSED_PID)
+    monkeypatch.setattr(service_prune.psutil, "Process", lambda _pid: process)
+    service_prune._end_acceptor(tmp_path, registry, service_prune.PruneReport(), 0)
+    process.terminate.assert_not_called()
+
+
 async def _prune_signal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     del monkeypatch
     _registry_with_reused(tmp_path)
@@ -569,18 +579,6 @@ async def _prune_signal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch)
     report = service_prune.PruneReport()
     reason = service_prune._signal(tmp_path, target, victim=None, report=report)  # noqa: SLF001
     assert isinstance(reason, str) and "確かめられない" in reason
-
-
-async def _conversation_generation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    del monkeypatch
-    session_id = "0b4cb3ae-e1cd-43b7-9067-5fc9ed09d8a6"
-    status = tmp_path / "agents-server" / session_id / "root.json"
-    status.parent.mkdir(parents=True)
-    status.write_text(json.dumps({"writer_process": {"pid": _REUSED_PID, "create_time": 1.0}}), encoding="utf-8")
-    registry = GenerationRegistry(tmp_path / "services" / "agents-server")
-    registry.reserve("reused", tmp_path, "1.0.0")
-    registry.publish("reused", endpoint="reused", process=_REUSED)
-    assert tool_commands._conversation_generation(registry, {"CLAUDE_CODE_SESSION_ID": session_id}) is None
 
 
 async def _publish_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -635,14 +633,12 @@ async def _record_service_launch(_tmp_path: pathlib.Path, _monkeypatch: pytest.M
     assert f"child={_REUSED_PID}:unknown " in lines[0]
 
 
-async def _runtime_version(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    del monkeypatch
-    directory = tmp_path / "agents-server"
-    registry = GenerationRegistry(directory)
+async def _legacy_targets(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = GenerationRegistry(tmp_path)
     registry.reserve("reused", tmp_path, "1.0.0")
     registry.publish("reused", endpoint="reused", process=_REUSED)
-    assert registry.current() is not None
-    assert runtime_version._observe(directory) == (False, None)
+    monkeypatch.setattr(legacy_service, "directory", lambda _caller: tmp_path)
+    assert not legacy_service.targets(runtime_environment.CallerContext({}, tmp_path), None)
 
 
 async def _owner_process_ended(_tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
@@ -672,7 +668,6 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
     "service_io.CodexResource._close": _close,
     "service_owner_lookup.process_ended": _owner_process_ended,
-    "runtime_version._observe": _runtime_version,
     "service_forward._ensure_service_once": _ensure_service,
     "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,
@@ -682,8 +677,9 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_prune._targets": _prune_targets,
     "service_prune._unrecorded_processes": _prune_unrecorded,
     "service_prune._alive": _prune_alive,
+    "service_prune._end_acceptor": _prune_acceptor,
     "service_prune._signal": _prune_signal,
-    "tool_commands._conversation_generation": _conversation_generation,
+    "legacy_service.targets": _legacy_targets,
 }
 
 

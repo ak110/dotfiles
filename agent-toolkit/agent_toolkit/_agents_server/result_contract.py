@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
-from agent_toolkit._agents_server.launch_requests_materials import reader_fit_targets
+from agent_toolkit._agents_server.launch_requests_materials import changed_screens, reader_fit_targets
 from agent_toolkit._agents_server.result_projection import (
     CONTEXT_HANDOFF_CLASSIFICATION,
     RESULT_MARKER,
@@ -129,14 +129,16 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
     if document is None or reported or wait_statement_target(message) is not None:
         return None
     if document.name == "exec-review.subagent.md":
-        return _missing_review_aspects(message)
+        return _missing_reader_check(message)
     if document.name == "reader-fit-review.subagent.md":
         return _missing_reader_fit_targets(session, document, message)
+    if document.name == "ui-ux-review.subagent.md":
+        return _missing_renderings(session, document, message)
     return None
 
 
-def _missing_review_aspects(message: str) -> str | None:
-    """実行レビューの返却か、それが指す原本に、行っていない観点があれば示す。  pyfltr: allow-comment"""
+def _missing_reader_check(message: str) -> str | None:
+    """実行レビューの返却か、それが指す原本に、読者別探索の結果がなければ示す。  pyfltr: allow-comment"""
     text = message
     for line in result_lines(message):
         if line.startswith("正式原本:"):
@@ -144,12 +146,11 @@ def _missing_review_aspects(message: str) -> str | None:
                 text += "\n" + pathlib.Path(line.removeprefix("正式原本:").strip()).read_text(encoding="utf-8")
     if "レビューHEAD" not in text:
         return None
-    undone = [
-        aspect
-        for aspect in ("読者別探索", "再発防止観点")
-        if aspect not in text or re.search(rf"(?m)^\W*{aspect}\W*[:：]\W*(?:未実施|未確認|行ってい?ない|行っていません)", text)
-    ]
-    return f"実行レビューの返却に、行った結果が書かれていない観点があります: {'、'.join(undone)}" if undone else None
+    if "読者別探索" in text and not re.search(
+        r"(?m)^\W*読者別探索\W*[:：]\W*(?:未実施|未確認|行ってい?ない|行っていません)", text
+    ):
+        return None
+    return "実行レビューの返却に、行った結果が書かれていない観点があります: 読者別探索"
 
 
 def _missing_reader_fit_targets(session: SessionState, document: pathlib.Path, message: str) -> str | None:
@@ -170,6 +171,48 @@ def _missing_reader_fit_targets(session: SessionState, document: pathlib.Path, m
         if tail not in message.replace("\\", "/"):
             missing.append(target)
     return f"返却に、依頼した成果物の判定がありません: {'、'.join(missing)}" if missing else None
+
+
+def _missing_renderings(session: SessionState, document: pathlib.Path, message: str) -> str | None:
+    """合格の返却に、保存したキャプチャーのない変更画面があれば示す。  pyfltr: allow-comment
+
+    番号の行がどこにもなければ、書き方の違いとみなして返却の全体から所在を探す。
+    """
+    lines = message.replace("*", "").replace("`", "").splitlines()
+    if not any(re.search(r"判定[:：]\s*合格", line) for line in lines):
+        return None
+    try:
+        screens = changed_screens(_current_named_input(session, document, "変更画面"))
+    except ActionableError, KeyError, ValueError:
+        return None
+    rows: dict[int, list[str]] = {}
+    for line in lines:
+        if match := re.search(r"変更画面の実描画[:：]?\s*(\d+)", line):
+            rows.setdefault(int(match[1]), []).append(line)
+    others = [line for line in lines if not re.search(r"記録[:：]", line)]
+    missing = [
+        f"番号{number}（{screen[:40]}）"
+        for number, screen in enumerate(screens, start=1)
+        if not any(map(_shows_saved_file, rows.get(number, []) if rows else others))
+    ]
+    if not missing:
+        return None
+    return (
+        f"合格とした変更画面に、保存したキャプチャーがありません: {'、'.join(missing)}。"
+        "実際に描画して保存したファイルの絶対パスを画面ごとに書いてください（修正の範囲外なら前回のものでよい）。"
+        "描画できない画面がある時は合格にしないでください"
+    )
+
+
+def _shows_saved_file(line: str) -> bool:
+    candidates = [cell.strip() for cell in line.split("|")]
+    candidates += re.findall(r"(?:/|[A-Za-z]:[\\/])[^\s|、。（）()「」]+", line)
+    for candidate in candidates:
+        with contextlib.suppress(OSError, ValueError):
+            path = pathlib.Path(candidate)
+            if path.is_absolute() and path.is_file():
+                return True
+    return False
 
 
 def _head_matches(line: str, head: str) -> bool:

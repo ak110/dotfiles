@@ -240,6 +240,27 @@ def test_changed_screens_are_read_from_arrays_lists_and_prose(value: str, expect
     assert launch_requests_materials.changed_screens(value) == expected
 
 
+@pytest.mark.parametrize(
+    ("message", "missing"),
+    [
+        ("判定: 合格\n変更画面の実描画: 1 | {capture} | 観測\n変更画面の実描画: 2 | {capture} | 観測", ()),
+        ("```text\n- **判定**: 合格\n- 変更画面の実描画: 1 | 確認済み | `{capture}`、保存後の一覧\n```", ("番号2",)),
+        ("判定: 合格\n保存した画像は{capture}（2画面）", ()),
+        ("判定: 合格\n記録: {capture}", ("番号1", "番号2")),
+        ("判定: 合格\n変更画面の実描画: 1 | {capture}.missing | 観測", ("番号1", "番号2")),
+        ("判定: 不合格\n使う人が困る点: なし", ()),
+    ],
+)
+def test_ui_ux_pass_needs_saved_captures_in_any_notation(
+    tmp_path: pathlib.Path, message: str, missing: tuple[str, ...]
+) -> None:
+    capture = tmp_path / "round1.png"
+    capture.write_bytes(b"png")
+    result = {"status": "completed", "agent_message": message.format(capture=capture)}
+    reason = result_contract.invalid_result_reason(_ui_ux_session(_SCREENS), result)
+    assert [number for number in ("番号1", "番号2") if number in (reason or "")] == list(missing)
+
+
 @pytest.mark.parametrize("value", ["", "[]", '[""]'])
 def test_ui_ux_launch_rejects_an_empty_screen_list(value: str) -> None:
     role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "ui-ux-review")

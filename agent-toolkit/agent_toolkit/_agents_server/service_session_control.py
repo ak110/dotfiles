@@ -14,6 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult
 
 from agent_toolkit._agents_server import (
     api_credits,
+    direct,
     mcp_tools,
     result_projection,
     service_owner_lookup,
@@ -30,7 +31,6 @@ from agent_toolkit._agents_server.service_session_local import _RESULT, ServiceL
 from agent_toolkit._agents_server.service_session_move import _caller_payload, _restore_caller
 from agent_toolkit._agents_server.shared_layout import valid_session_id
 from agent_toolkit._common import (
-    agents_db,
     connection_limit,
     delivery_class,
     registry_forwarding,
@@ -476,7 +476,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         except service_turns.MoveRequired:
             return {"move_required": True}
         except ActionableError as error:
-            return {"result": _rejection(params, error).model_dump(by_alias=True, exclude_none=True)}
+            return {"result": direct.rejection(params, error).model_dump(by_alias=True, exclude_none=True)}
 
     async def call_tool(self, context: Any, params: CallToolRequestParams) -> Any:
         try:
@@ -490,7 +490,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 )
                 return _RESULT.validate_python(value)
         except ActionableError as error:
-            return _rejection(params, error)
+            return direct.rejection(params, error)
 
     async def _call_tool(self, context: Any, params: CallToolRequestParams) -> Any:
         caller = runtime_environment.current()
@@ -502,7 +502,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             return _RESULT.validate_python(value)
         if params.name == "start":
             self._admit_start()
-        params = await run_file_operation(_to_agent, params, self.directory.parent.parent)
+        params = await run_file_operation(direct.to_agent, params, self.directory.parent.parent)
         arguments = params.arguments or {}
         root = self.directory.parent.parent
         identifier = arguments.get("session_id")
@@ -674,32 +674,9 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         return None
 
 
-def _rejection(params: CallToolRequestParams, error: ActionableError) -> CallToolResult:
-    """配送前に断った`send_message`の拒否文へ、拒否を作った箇所が付けた配送区分の行を載せる。  pyfltr: allow-comment
-
-    区分の無い拒否は`undetermined`として載せる。ほかの操作の拒否には区分の行を付けない。
-    """
-    if params.name == "send_message":
-        delivery_class.annotate(error)
-    return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
-
-
 def _terminal_record(identifier: str, state_root: pathlib.Path) -> tuple[session_registry.SessionResolution, bool]:
     resolution = session_registry.resolve(identifier, state_root=state_root)
     return resolution, any(process.exists() for process in resolution.executor_processes)
-
-
-def _to_agent(params: CallToolRequestParams, state_root: pathlib.Path) -> CallToolRequestParams:
-    """runnerの担当に取り込んだ会話のIDへの操作を、担当のIDへ替える。  pyfltr: allow-comment"""
-    changed = {
-        name: seat
-        for name in ("session_id", "handoff_from")
-        if params.name not in {"start_submit", "start_status", "transfer_ownership"}
-        and isinstance(target := (params.arguments or {}).get(name), str)
-        and not agents_db.is_agent_id(target)
-        and (seat := agents_db.seat(target, state_root)) is not None
-    }
-    return params.model_copy(update={"arguments": {**(params.arguments or {}), **changed}}) if changed else params
 
 
 def _release_unheld(

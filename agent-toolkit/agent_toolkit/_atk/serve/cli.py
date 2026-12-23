@@ -82,7 +82,6 @@ async def _serve(
     agent_listing: AgentListing | None = None,
     *,
     weekly: bool = False,
-    agents_version: versions.AgentsVersion | None = None,
 ) -> None:
     """Quartアプリをhypercornで起動し、シグナル受信でgraceful shutdownする。
 
@@ -91,9 +90,7 @@ async def _serve(
     SIGHUP到達時も購読中のSSE接続を片付けてから終了できるようにする。
     """
     async with _atk_serve_state.ServeState(private_notes) as state:
-        await _serve_with_state(
-            private_notes, config, state, agent_listing=agent_listing, weekly=weekly, agents_version=agents_version
-        )
+        await _serve_with_state(private_notes, config, state, agent_listing=agent_listing, weekly=weekly)
 
 
 async def _serve_with_state(
@@ -103,7 +100,6 @@ async def _serve_with_state(
     *,
     agent_listing: AgentListing | None = None,
     weekly: bool = False,
-    agents_version: versions.AgentsVersion | None = None,
 ) -> None:
     repo = versions.package_checkout()
     revision = await asyncio.to_thread(versions.startup_revision, repo) if repo is not None else None
@@ -111,7 +107,7 @@ async def _serve_with_state(
     if repo is not None:
         if revision is not None and revision != await asyncio.to_thread(versions.startup_revision, repo):
             revision = None
-        _atk_serve_app.register_version_routes(app, repo, revision, agents_version=agents_version)
+        _atk_serve_app.register_version_routes(app, repo, revision)
     hypercorn_config = hypercorn.config.Config()
     hypercorn_config.bind = [f"{config.host}:{config.port}"]
 
@@ -172,7 +168,6 @@ def run(
     port: int | None = None,
     home: pathlib.Path | None = None,
     agent_listing: AgentListing | None = None,
-    agents_version: versions.AgentsVersion | None = None,
 ) -> None:
 
     logging.basicConfig(level=logging.INFO, format=log_file.FORMAT, force=True)
@@ -190,7 +185,7 @@ def run(
             config = _atk_serve_config.resolve_config(host=host, port=port)
             logger.info("atk serveを http://%s:%s/ で配信します", config.host, config.port)
             with _console_title.console_title(build_console_title(), stream=console):
-                asyncio.run(_serve(private_notes, config, agent_listing, weekly=True, agents_version=agents_version))
+                asyncio.run(_serve(private_notes, config, agent_listing, weekly=True))
     except Exception:
         # コンソールへは呼び出し元が示すため、ファイルにだけ残す。  # pyfltr: allow-comment
         handler.handle(
@@ -253,11 +248,12 @@ def show_versions(
     if not excluded_by_config and not args.skip_serve:
         config = _atk_serve_config.resolve_config(host=args.host, port=args.port)
         serve_address = (config.host, config.port)
-    agents = (not args.skip_agents_server, None)
-    if not args.skip_agents_server and agents_version:
-        agents = agents_version()
+    agents: tuple[bool, str | None] = (False, None)
+    if not args.skip_agents_server:
+        if agents_version:
+            agents = agents_version()
         if not agents[0] and not comparison_json:
-            print("agents_server: 未起動（MCP接続を持つ会話が無い間は常駐しない）のため照合の対象外")
+            print("agents_server: 担当ごとに起動した時の版で動き、常駐しないため照合の対象外")
     if comparison_json:
         return versions.show_versions(
             repo,
