@@ -1,4 +1,4 @@
-"""`bin/`の短い利用者向けコマンドを、実際のファイルとリポジトリで検証する。  pyfltr: allow-comment"""
+"""`bin/`の短いユーザー向けコマンドを、実際のファイルとリポジトリで検証する。  pyfltr: allow-comment"""
 
 import os
 import pathlib

@@ -416,7 +416,7 @@ def load_json_dict(
 
 
 def link_destination(path: Path) -> Path:
-    """利用者がリンクにしたファイルを、リンクのまま保って書き換えるための書き込み先を返す。  pyfltr: allow-comment"""
+    """ユーザーがリンクにしたファイルを、リンクのまま保って書き換えるための書き込み先を返す。  pyfltr: allow-comment"""
     return path.resolve() if path.is_symlink() else path
 
 
@@ -612,7 +612,7 @@ def write_settings_hybrid(
     preserve_bom: bool = False,
     check_source: bool = False,
 ) -> bool:
-    """利用者の設定を書き換える。リンクはリンク先へ書き、既存のファイルの権限とコメントを保つ。  pyfltr: allow-comment"""
+    """ユーザーの設定を書き換える。リンクはリンク先へ書き、既存のファイルの権限とコメントを保つ。  pyfltr: allow-comment"""
     path = link_destination(path)
     mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
     expected = source.encode("utf-8") if source is not None else None
