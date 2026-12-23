@@ -21,6 +21,26 @@ _FORMATS = {
     "GitLabのトークン": f"glpat-{_BODY[:20]}",
     "GoogleのAPIキー": f"AIza{_BODY[:35]}",
 }
+_SLACK = "https://hooks.slack" + ".com"
+_FLOW_QUERY = "api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0"
+_WEBHOOKS = [
+    ("SlackのWebhook URL", f"{_SLACK}/services/T01AB23CD/B04EF56GH/{_BODY[:24]}"),
+    ("SlackのWebhook URL", f"{_SLACK}/workflows/T01AB23CD/A04EF56GH/123456789012345678/{_BODY[:24]}"),
+    ("SlackのWebhook URL", f"{_SLACK}/triggers/T01AB23CD/3141592653589/{'c6e6' * 8}"),
+    ("DiscordのWebhook URL", f"https://discord.com/api/webhooks/347114750880120863/{_BODY}-_{_BODY[:26]}"),
+    ("DiscordのWebhook URL", f"https://discordapp.com/api/v9/webhooks/347114750880120863/{_BODY}{_BODY[:28]}"),
+    ("DiscordのWebhook URL", f"https://discord.com/api/v10/webhooks/347114750880120863/{_BODY}{_BODY[:28]}"),
+    (
+        "Power AutomateのWebhook URL",
+        "https://prod-24.northcentralus.logic.azure.com:443/workflows/0a1b2c/triggers/manual/paths/invoke/address/1"
+        f"?{_FLOW_QUERY}&sig={_BODY}-_9",
+    ),
+    (
+        "Power AutomateのWebhook URL",
+        "https://0a1b.2c.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/0a1b2c"
+        f"/triggers/test_flow/paths/invoke?{_FLOW_QUERY}&sig={_BODY}-_9",
+    ),
+]
 
 
 def _private_key(kind: str, *lines: str, newline: str = "\n") -> str:
@@ -43,6 +63,39 @@ def test_known_format_is_hidden_without_knowing_the_value(name):
     value = _FORMATS[name]
     assert _redacted(f"error: invalid key {value}\n") == f"error: invalid key {secret_values.marker(name)}\n"
     assert _redacted(value.replace("k7Qz", "test", 1)) == value.replace("k7Qz", "test", 1)
+
+
+@pytest.mark.parametrize(("name", "url"), _WEBHOOKS)
+def test_webhook_url_is_hidden_whole_without_registration(monkeypatch, name, url):
+    monkeypatch.setenv("SLACK_URL", url)
+    marker = secret_values.marker(name)
+    assert _redacted(f'declare -x SLACK_URL="{url}"\n') == f'declare -x SLACK_URL="{marker}"\n'
+    for escaped in (url.replace("/", "\\/"), url.replace("&", "\\u0026"), url.replace("&", "&amp;")):
+        assert _redacted(f"<{escaped}\\n>") == f"<{marker}\\n>"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{_SLACK}/services/T00000000/B00000000/{'X' * 24}",
+        f"{_SLACK}/services/T01AB23CD/B04EF56GH/example{_BODY[:24]}",
+        f"{_SLACK}/services/T000/B000/{'x' * 24}",
+        f"{_SLACK}/workflows/T01AB23CD/A04EF56GH/123456789012345678/<secret>",
+        f"{_SLACK}/services/${{SLACK_TOKEN}}",
+        f"{_SLACK}/services/T01AB23CD/B04EF56GH/<token>",
+        "https://hooks.slack.com",
+        "hooks.slack.com/triggers",
+        "https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/",
+        f"https://discord.com/api/webhooks/347114750880120863/example-{_BODY}",
+        "https://discord.com/api/webhooks/347114750880120863",
+        f"https://cdn.discordapp.com/attachments/347114750880120863/1/{_BODY}",
+        f"https://prod-24.northcentralus.logic.azure.com/workflows/0a1b2c/triggers/manual/paths/invoke?{_FLOW_QUERY}&sig=<value>",
+        f"https://prod-24.northcentralus.logic.azure.com/workflows/0a1b2c/triggers/manual/paths/invoke?{_FLOW_QUERY}",
+        "*.logic.azure.com",
+    ],
+)
+def test_webhook_example_and_url_without_secret_stay_readable(text):
+    assert _redacted(f"see {text} for details") == f"see {text} for details"
 
 
 @pytest.mark.parametrize("newline", ["\n", "\\n"])
@@ -289,6 +342,9 @@ def test_mod_replaces_the_same_text_as_python(tmp_path, monkeypatch):
     texts = [
         *(f"x {value} y" for value in _FORMATS.values()),
         *(f"x {value.replace('k7Qz', 'fake', 1)} y" for value in _FORMATS.values()),
+        *(f"x {url} y" for _, url in _WEBHOOKS),
+        *(f"x {url.replace('k7Qz', 'fake', 1)} y" for _, url in _WEBHOOKS if "k7Qz" in url),
+        *(json.dumps({"url": url}).replace("/", "\\/").replace("&", "\\u0026") for _, url in _WEBHOOKS),
         block,
         json.dumps(block),
         'fx"&91-value ' + json.dumps('fx"&91-value') + ' fx"&amp;91-value',
@@ -319,4 +375,4 @@ def test_mod_replaces_the_same_text_as_python(tmp_path, monkeypatch):
     assert result.returncode == 0, result.stderr
     expected = [secret_values.redact(text, catalog) for text in texts]
     assert json.loads(result.stdout) == expected
-    assert sum(before != after for before, after in zip(texts, expected, strict=True)) == 16
+    assert sum(before != after for before, after in zip(texts, expected, strict=True)) == 16 + 2 * len(_WEBHOOKS)

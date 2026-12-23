@@ -40,13 +40,18 @@ _PRIVATE_KEY = (
     rf"(?:(?:{_BREAK}[A-Za-z0-9+/=]{{1,29}})?{_BREAK}-----END [A-Z0-9 ]*PRIVATE KEY-----)?"
 )
 # 試験コードのダミーのキーまで伏せると、表示と編集が止まるため除く。  # pyfltr: allow-comment
-_NOT_SAMPLE = (
-    "(?![A-Za-z0-9_.-]*(?:"
-    + "|".join("".join(f"[{char.upper()}{char}]" for char in word) for word in ("test", "example", "dummy", "sample", "fake"))
-    + "))"
+_SAMPLE_WORDS = "|".join(
+    "".join(f"[{char.upper()}{char}]" for char in word) for word in ("test", "example", "dummy", "sample", "fake")
 )
+_NOT_SAMPLE = f"(?![A-Za-z0-9_.-]*(?:{_SAMPLE_WORDS}))"
 _START = r"(?<![A-Za-z0-9_-])"
 _MIXED = r"(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])"
+# JSONの出力では「/」と「&」が`\/`と`\u0026`になることがある。  # pyfltr: allow-comment
+_SLASH = r"\\?/"
+_WEBHOOK_START = rf"(?<![A-Za-z0-9-])(?:https?:{_SLASH}{_SLASH})?"
+_WEBHOOK_SAMPLE = rf"(?:{_SAMPLE_WORDS}|[Xx]{{4}})"
+_NOT_SAMPLE_PATH = rf"(?!(?:[A-Za-z0-9_-]|{_SLASH})*{_WEBHOOK_SAMPLE})"
+_QUERY = r"(?:[A-Za-z0-9%&=;:+,.~_/?@!$*-]|\\/|\\u0026)*"
 PATTERNS = (
     ("AnthropicのAPIキー", _START + _NOT_SAMPLE + r"sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}"),
     ("OpenAIのAPIキー", _START + _NOT_SAMPLE + r"sk-(?!ant-)" + _MIXED + r"[A-Za-z0-9_-]{32,}"),
@@ -59,6 +64,29 @@ PATTERNS = (
         + r"(?:\.[0-9a-z]{2}\.[0-9a-z]{7,})?",
     ),
     ("GoogleのAPIキー", _START + _NOT_SAMPLE + r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
+    # URLを知る人は誰でも投稿できるため、末尾の秘密の部分を含むURLごと伏せる。  # pyfltr: allow-comment
+    (
+        "SlackのWebhook URL",
+        _WEBHOOK_START
+        + rf"hooks\.slack\.com{_SLASH}(?:services|workflows|triggers){_SLASH}"
+        + _NOT_SAMPLE_PATH
+        + rf"(?:[A-Za-z0-9_-]+{_SLASH})+(?=[0-9]*[A-Za-z])[A-Za-z0-9]{{16,}}",
+    ),
+    (
+        "DiscordのWebhook URL",
+        _WEBHOOK_START
+        + rf"discord(?:app)?\.com{_SLASH}api{_SLASH}(?:v[0-9]+{_SLASH})?webhooks{_SLASH}"
+        + _NOT_SAMPLE_PATH
+        + rf"[0-9]+{_SLASH}[A-Za-z0-9_-]{{40,}}",
+    ),
+    (
+        "Power AutomateのWebhook URL",
+        rf"https:{_SLASH}{_SLASH}[A-Za-z0-9.-]+\.(?:logic\.azure\.(?:com|us|cn)|api\.powerplatform\.com)(?::[0-9]+)?{_SLASH}"
+        + _QUERY
+        + r"(?:[?&;]|\\u0026)sig="
+        + f"(?![A-Za-z0-9%_-]*{_WEBHOOK_SAMPLE})"
+        + r"[A-Za-z0-9%_-]{20,}",
+    ),
 )
 
 _NUMBER = re.compile(r"[+-]?[0-9][0-9.,:_-]*")
