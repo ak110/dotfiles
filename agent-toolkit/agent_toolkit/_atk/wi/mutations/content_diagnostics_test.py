@@ -169,6 +169,7 @@ def test_edit_reserved_key_rejection_names_alternative_route(
     assert exc_info.value.code == 1
     err = capsys.readouterr().err
     assert f"{reserved_key}は予約キー" in err
+    assert "うっかり防止" in err and "動かせない制約: " not in err
     next_actions = _next_action_lines(err)
     assert len(next_actions) == 1
     assert expected_route in next_actions[0]
