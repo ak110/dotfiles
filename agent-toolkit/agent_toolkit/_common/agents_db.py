@@ -352,7 +352,12 @@ def request_replacement(
             ),
         )
         row = json.loads(selected["row"])
-        previous = {"conv_id": selected["conv_id"], "resume": json.loads(selected["resume"]), "row": row}
+        previous = {
+            "conv_id": selected["conv_id"],
+            "resume": json.loads(selected["resume"]),
+            "row": row,
+            "caller": json.loads(selected["caller"]),
+        }
         return _insert(connection, agent_id, "replace", {"options": body, "previous": previous}, turn_seq=row["turn_seq"])
 
 
@@ -524,11 +529,11 @@ def update(
     別々に書くと、間で止まった時に返答と違う状態が残る。
     `opening`は、`conv_id`の会話を始めた依頼の番号である。
     """
-    allowed = {"state", "conv_id", "resume", "row", "engine_pid", "engine_start", "retry_at", "fail_count"}
+    allowed = {"state", "conv_id", "resume", "row", "engine_pid", "engine_start", "retry_at", "fail_count", "caller"}
     if unknown := columns.keys() - allowed:
         raise ValueError(f"agentsにない列: {sorted(unknown)}")
     values = {
-        key: json.dumps(value, ensure_ascii=False) if key in {"resume", "row"} and value is not None else value
+        key: json.dumps(value, ensure_ascii=False) if key in {"resume", "row", "caller"} and value is not None else value
         for key, value in columns.items()
     }
     assignments = ", ".join(f"{key}=?" for key in values)

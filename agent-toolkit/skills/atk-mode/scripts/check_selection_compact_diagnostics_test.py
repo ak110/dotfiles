@@ -24,11 +24,9 @@ _LANE = "lane-01"
 _START = "着手前に必要なレーン"
 _SELF = "自分のレーン"
 _FAULTS = {
-    "unknown-section": (("未知の区分",), True, "判断入力は選定・必要なレーン順序・公開待ち・古い候補の見送り"),
+    "unknown-section": (("未知の区分",), True, "判断入力は選定・必要なレーン順序・公開待ちを指定する"),
     "selection-shape": (("選定",), {}, "判断入力の選定はWIごとの写像の列にする"),
     "order-shape": (("レーン順序",), {}, "レーン順序は列で指定する"),
-    "older-deferrals": (("古い候補の見送り",), {_WI: ""}, "WIファイル名から空でない理由への写像"),
-    "older-deferrals:path": (("古い候補の見送り",), {"../wiki.md": "理由"}, "WIファイル名から空でない理由への写像"),
     "waiting-shape": (("公開待ち",), [], "公開待ちは後続WIから"),
     "waiting-first": (("公開待ち", "first.md"), ["missing.md"], "first.md: 公開待ちには元WIの未成立の依存先だけ"),
     "waiting-first:syntax": (("公開待ち", _FOURTH), {}, f"{_FOURTH}: 公開待ちには元WIの未成立の依存先だけ"),
@@ -54,7 +52,6 @@ _FAULTS = {
     "wi-coverage": (("候補", "割当不足"), True, f"{_UNASSIGNED}: 着手できる候補に割当がない"),
     "wi-bound": (("選定", 1, "レーン"), "lane-02", "レーン数が上限を超える"),
     "wi-prerequisites": (("候補", _SECOND, "prerequisites"), [_WI], "未完の先行WI"),
-    "wi-urgent": (("選定", 2, "WI"), _FOURTH, "通常順のWIは古い順に置く"),
     "candidate-uniqueness": (("候補", "重複"), True, "対象系統の候補に同じWIが複数ある"),
     "order-graph": (("レーン順序", "循環"), {"レーン": "lane-02", _START: [_LANE]}, "開始依存の統合順が循環する"),
 }
@@ -62,7 +59,6 @@ _FAULTS = {
 _OVERLAYS = {
     "order-lane": ((("レーン順序", "重複の対照"), {"レーン": _LANE}),),
     "wi-prerequisites": ((("選定", 1, "レーン"), "lane-02"),),
-    "wi-urgent": ((("選定", 3, "WI"), _THIRD),),
     "order-graph": (
         (("選定", 1, "レーン"), "lane-02"),
         (("レーン順序", 0, _START), ["lane-02"]),

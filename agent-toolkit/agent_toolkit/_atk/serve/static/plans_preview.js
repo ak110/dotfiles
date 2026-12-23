@@ -71,21 +71,23 @@ export function createPlanPreview({
     if (generation !== previewGeneration) return;
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
+    const scroller = preview.closest("main");
+    const position = scrollTop ?? scroller.scrollTop;
     preview.innerHTML = html;
     decorateWiReferences(preview);
     appliedPreviewHtml = null;
     for (const link of preview.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
+    scroller.scrollTop = position;
     renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
-    const mermaidNodes = preview.querySelectorAll(".mermaid-output");
-    // 待つ図がなければ、読み取りの終わりを待っている再同期が動く前に適用済みを記録し、同じ本文の描き直しを避ける。 pyfltr: allow-comment
-    if (mermaidNodes.length > 0) {
-      await (renderMermaidDiagrams(mermaidNodes, generation));
+    const mermaid = preview.querySelectorAll(".mermaid-output");
+    // 待つ図がない本文は、待っていた再取得が同じ本文を描き直して読む位置を戻さないよう、すぐ適用済みにする。 pyfltr: allow-comment
+    if (mermaid.length > 0) {
+      await (renderMermaidDiagrams(mermaid, generation));
       if (generation !== previewGeneration) return;
     }
     appliedPreviewHtml = html;
-    preview.closest("main").scrollTop = scrollTop;
   }
 
   function loadMermaid() {
@@ -285,7 +287,6 @@ export function createPlanPreview({
   async function updatePreview(timing = {}) {
     while (previewRead) await previewRead;
     if (!selection.path || !selection.host) return;
-    const scrollTop = document.querySelector("#plans-app main").scrollTop;
     const generation = ++previewGeneration;
     const finishRead = beginPreviewRead();
     beginPreviewLoading(generation);
@@ -308,7 +309,7 @@ export function createPlanPreview({
       finishRead();
       document.getElementById("plans-selection-status").hidden = true;
       if (html === appliedPreviewHtml) return;
-      await (applyPreviewHtml(html, scrollTop, generation));
+      await (applyPreviewHtml(html, null, generation));
     } catch (error) {
       if (generation === previewGeneration) showPreviewError(updatePreview);
     } finally {

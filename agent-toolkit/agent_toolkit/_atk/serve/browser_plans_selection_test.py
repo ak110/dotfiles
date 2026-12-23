@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _valid_diagram_markdown,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
 
 # pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -451,38 +452,95 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_resync_waiting_for_the_first_read_keeps_the_same_body(screen_harness: _ScreenHarness) -> None:
-    """最初の本文の取得中に再同期が重なっても、同じ本文を描き直さない。  pyfltr: allow-comment"""
+async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harness: _ScreenHarness) -> None:
+    """本文の取得中に届いた変更通知が、同じ本文を描き直して読む位置を戻さない。  pyfltr: allow-comment"""
     page = screen_harness.page
-    await page.route("**/api/plans/events", lambda route: route.abort())
-    requested, release = asyncio.Event(), asyncio.Event()
-    responses = 0
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    started, release = asyncio.Event(), asyncio.Event()
 
     async def hold_first(route: playwright.async_api.Route) -> None:
-        nonlocal responses
-        responses += 1
-        if responses == 1:
-            requested.set()
+        if not started.is_set():
+            started.set()
             await release.wait()
         await route.continue_()
 
+    def is_body(response: playwright.async_api.Response) -> bool:
+        return urllib.parse.urlsplit(response.url).path == "/api/plans/file"
+
     await page.route("**/api/plans/file?*", hold_first)
     await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
-    await requested.wait()
+    await started.wait()
     async with page.expect_response("**/api/plans/files"):
-        await page.evaluate("() => window.dispatchEvent(new Event('focus'))")
-    # 再同期が最初の取得を待ち始めるのは一覧の応答を処理した後なので、画面の更新を2回待つ。  # pyfltr: allow-comment
-    await page.evaluate("() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    # 再取得が、最初の取得の終わりを待つ所まで進める。  # pyfltr: allow-comment
     await page.evaluate(
-        """() => {
-            window.bodyReplacements = 0;
-            new MutationObserver(() => { window.bodyReplacements += 1; })
-                .observe(document.getElementById("preview"), {childList: true});
-        }"""
+        """() => new Promise(resolve => {
+            globalThis.previewDraws = 0;
+            new MutationObserver(records => {
+                const added = records.flatMap(record => [...record.addedNodes]);
+                globalThis.previewDraws += added.filter(node => node.tagName === "H1").length;
+            }).observe(document.getElementById("preview"), {childList: true});
+            setTimeout(resolve, 100);
+        })"""
     )
-    async with page.expect_response(lambda response: "/api/plans/file?" in response.url and responses == 2):
+    bodies: list[playwright.async_api.Response] = []
+    page.on("response", lambda response: bodies.append(response) if is_body(response) else None)
+    async with page.expect_response(lambda response: is_body(response) and len(bodies) >= 2):
         release.set()
+    await bodies[1].finished()
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
-    await page.evaluate("() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert await page.evaluate("() => globalThis.previewDraws") == 1
+
+
+_READING_POSITION = "document.querySelector('#screen-plans main').scrollTop"
+
+
+async def _hold(route: playwright.async_api.Route, started: asyncio.Event, release: asyncio.Event) -> None:
+    started.set()
+    await release.wait()
+    await route.fallback()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
     await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
-    assert await page.evaluate("window.bodyReplacements") == 1
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 1500")
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/api/plans/file?*", lambda route: _hold(route, started, release))
+
+    screen_harness.plan_path.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    await started.wait()
+    await page.evaluate(f"{_READING_POSITION} = 2500")
+    release.set()
+
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("更新")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    assert await page.evaluate(_READING_POSITION) == 2500
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("notice", [False, True])
+async def test_late_diagram_keeps_the_reading_position(screen_harness: _ScreenHarness, notice: bool) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text(
+        "# 初回\n\n" + "段落\n\n" * 200 + "```mermaid\ngraph TD\n A-->B\n```\n", encoding="utf-8"
+    )
+    await route_mermaid(page)
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route(MERMAID_CDN_URL, lambda route: _hold(route, started, release))
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await started.wait()
+    if notice:
+        async with page.expect_response("**/api/plans/file?*"):
+            await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    await page.evaluate(f"{_READING_POSITION} = 2500")
+    release.set()
+
+    await page.locator("#preview .diagram-mermaid svg").wait_for(state="attached")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    assert await page.evaluate(_READING_POSITION) == 2500
