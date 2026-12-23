@@ -5,7 +5,7 @@ lazy from agent_toolkit._atk.loop import cli as _loop_cli
 lazy from agent_toolkit._atk.loop import tell_cli as _tell_cli
 
 
-def _add_mq_process_loop_parser(sub: Any) -> None:
+def _add_mq_process_loop_parser(sub: Any, subcommand: str | None = None) -> None:
     check_alerts = _atk_help.add_command(sub, "check-alerts", **_atk_help.HELP["atk wi check-alerts"])
     check_alerts.add_argument(
         "--target-repo",
@@ -27,6 +27,8 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     )
     _atk_help.add_command(sub, "reconcile-remote", **_atk_help.HELP["atk wi reconcile-remote"])
     loop = _atk_help.add_command(sub, "process-loop", **_atk_help.HELP["atk wi process-loop"])
+    if subcommand not in {None, "process-loop"}:
+        return
     loop.set_defaults(_target_repo_multiple=False, _target_repo_allow_all=False, _target_repo_resolved_by_consumer=True)
     loop_sub = _atk_help.add_subcommands(loop, dest="process_loop_subcommand", required=False, show_help_when_missing=True)
     _loop_cli.build_run_parser(_atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"]))

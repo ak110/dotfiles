@@ -22,7 +22,7 @@ from agent_toolkit._atk import lane
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import codex_app_server_support, git_repository
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
-from agent_toolkit._testing.lane_integration_support import _integration_selection
+from agent_toolkit._testing.lane_support import _create_args, settle
 
 # 試験が観測する内部境界を準備する。
 
@@ -257,14 +257,9 @@ def _create_integrated_lane(
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
     monkeypatch.setattr(lane, "get_wait_timeout", lambda _bucket: 5.0)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _integration_selection(selected, monkeypatch, repo, integrated=True)
-    code, record, stderr = _invoke_lane(
-        capsys,
-        "create",
-        *("--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)),
-    )
+    code, record, stderr = _invoke_lane(capsys, *_create_args(repo))
     assert code == 0, stderr
+    settle(record)
     return pathlib.Path(record["worktree"])
 
 

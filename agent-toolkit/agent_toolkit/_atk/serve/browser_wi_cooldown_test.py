@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
+    _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _state_text
 from agent_toolkit._testing.wi_entry_files import with_observation
@@ -50,7 +51,7 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
         encoding="utf-8",
     )
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     behind = page.locator('.entry-row:has(.entry-select[data-key="wait-behind-awi.md"]) .blocked-badge')
     row = page.locator('.entry-select[data-key="waiting-awi.md"]')
     awi_row = page.locator('.entry-select[data-key="wait-another-awi.md"]')
@@ -126,7 +127,7 @@ async def test_answered_badge_replaces_inbox_for_answered_uwi(browser_harness: _
     )
     (_entry_path(harness.root, "taken.md")).write_text(_state_text(answered_text, "processing"), encoding="utf-8")
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     row = page.locator('.entry-select[data-key="answered.md"]')
     badge = row.locator("..").locator("..").locator(".state-badge")
     await playwright.async_api.expect(badge).to_have_text("answered")
@@ -173,7 +174,7 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     (_entry_path(harness.root, "normal.md")).write_text("---\ntype: awi\nstate: inbox\n---\n\n通常\n", encoding="utf-8")
     (_entry_path(harness.root, "unreadable.md")).write_bytes(b"\xff")
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     warning = page.locator("#list-warning")
     await playwright.async_api.expect(warning).to_contain_text("unreadable.md")
     warning_text = await warning.text_content()
@@ -324,7 +325,7 @@ async def test_cooldown_resyncs_after_changes_and_visibility(browser_harness: _B
             f"---\ntype: awi\nstate: inbox\ncooldown_until: '{deadline}'\n---\n\n# 件名\n", encoding="utf-8"
         )
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await _open_filters(page)
     await page.locator("#state-filter").select_option("all")
     for state_name in ["hold", "processing", "adopted", "rejected"]:

@@ -34,7 +34,7 @@ _SKIPPED_RESULT_JOB = re.compile(
 _RETRY = (
     "対象ブランチと完全OIDのCIを確認する。"
     "保留されていないマージ用WIでは、CIの失敗・未確認を取り込みを止める理由にせず、"
-    "implementスキルの「マージ用AWIの処理」に従って取り込む"
+    "`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」に従って取り込む"
 )
 
 type MergeInput = tuple[object, object, object, object]

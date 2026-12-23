@@ -269,3 +269,13 @@ def test_parser_rejects_unsupported_options_with_guidance(
     else:
         accepted = "・".join(accepted_options) if accepted_options else "なし"
         assert f"atk review-table {subcommand}が受理するオプションは{accepted}" in error
+
+
+def test_init_creates_working_table_without_private_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "missing"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    target = tmp_path / "claude" / "plans" / "wi-33764e377f-20261023-000000-001.exec-review.tsv"
+    target.parent.mkdir(parents=True)
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["review-table", "init", str(target)])
+    assert ended.value.code == 0 and target.is_file()

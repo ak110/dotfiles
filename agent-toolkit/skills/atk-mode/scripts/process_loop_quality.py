@@ -18,7 +18,17 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument("--manifest", type=pathlib.Path, metavar="PATH", required=True, help="振り返りbatchの実行記録")
     prepare.add_argument("--since", required=True, help="候補を取得する最も早い時刻。時差付きISO 8601")
     prepare.add_argument("--output", type=pathlib.Path, metavar="PATH", required=True, help="候補と欠測を書き出すJSONファイル")
-    finalize = stages.add_parser("record")
+    finalize = stages.add_parser(
+        "record",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "判定JSONの書式（agent_toolkit/_common/review_quality.pyのObservationとDecision）:\n"
+            "  observations: 観測した区間と、資料ごとの確認範囲・欠測。採用件数は自動で数えるのでadoptedは書かない。\n"
+            "  decisions: 判定のidごとの結果。候補のIDをevidenceに入れる。\n"
+            "    不備と確かめたものはaxesにincomplete-wiを入れ、wiに元のAWIのファイル名を書く。\n"
+            "    前回の未確定分（pending）を再判定する時は、idを変えずにatを新しい判定時刻にする。"
+        ),
+    )
     finalize.add_argument("--prepared", type=pathlib.Path, metavar="PATH", required=True, help="prepareが生成した候補JSON")
     finalize.add_argument(
         "--judgments", type=pathlib.Path, metavar="PATH", required=True, help="観測範囲と候補の判定を記したJSON"

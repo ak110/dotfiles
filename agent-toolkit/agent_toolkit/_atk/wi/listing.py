@@ -69,12 +69,6 @@ from agent_toolkit._atk.wi.listing_candidates import (
     selection_candidates as selection_candidates,
 )
 from agent_toolkit._atk.wi.listing_candidates import (
-    selection_snapshot as selection_snapshot,
-)
-from agent_toolkit._atk.wi.listing_candidates import (
-    selection_target as selection_target,
-)
-from agent_toolkit._atk.wi.listing_candidates import (
     staleness as _staleness,
 )
 from agent_toolkit._atk.wi.listing_candidates import validate_candidate_branch

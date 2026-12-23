@@ -217,6 +217,7 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
             limit=limit,
             claude_home=host_homes.claude_config_dir(),
             codex_home=host_homes.codex_home(),
+            after=_position(args.get("after")),
         )
         return {
             "events": page.events,
@@ -224,6 +225,14 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
             "running": state_file.is_running(root),
         }
     raise ValueError(f"process-loopの操作ではない: {op}")
+
+
+def _position(value: object) -> tuple[int, int, int] | None:
+    """接続元が読み終えた最後の発話の位置。送らない版の接続元と、形の違う値では全体を読む。  pyfltr: allow-comment"""
+    match value:
+        case [int(generation), int(offset), int(ordinal)]:
+            return generation, offset, ordinal
+    return None
 
 
 def _collect(at: float | None, previous: object) -> dict[str, typing.Any]:

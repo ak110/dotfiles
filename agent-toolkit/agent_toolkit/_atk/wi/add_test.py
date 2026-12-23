@@ -407,11 +407,10 @@ def test_process_wi_timing_at_add_boundary(
     assert bool(saved) == accepted
     assert ("情報:" in captured.out and "next-run" in captured.out) == defaulted
     joins = timing == "this-run"
-    assert ("pick-wi-check --merge" in captured.err) == joins
+    assert ("atk lane create --wi" in captured.err) == joins
     if not accepted:
         assert "--process-wi-timing" in captured.err
     if joins:
-        assert "start-processing" in captured.err
         assert "担当へ追送" in captured.err
 
 
@@ -451,7 +450,7 @@ def test_process_wi_dry_run_reports_same_default_as_save(tmp_path: pathlib.Path,
         captured = capsys.readouterr()
         (notice,) = [line for line in captured.out.splitlines() if "next-run" in line]
         notices.append(notice)
-        assert "pick-wi-check --merge" not in captured.err
+        assert "atk lane create --wi" not in captured.err
         assert len(tuple(notes.rglob("*.md"))) == (0 if dry_run else 2)
     assert notices[0] == notices[1]
 

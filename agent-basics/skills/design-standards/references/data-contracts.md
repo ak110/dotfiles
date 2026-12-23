@@ -20,7 +20,9 @@
 
 ## パスキーの登録・認証・復旧
 
-アカウント管理主体（外部IdP委譲か自前か）を先に比べ、自前認証ではパスキーを主手段の出発点とする（仕様は`agent-basics:design-standards/references/webauthn.md`）。
+アカウント管理主体（外部IdP委譲か自前か）を先に比べ、自前認証ではパスキーを主手段の出発点とする。
+資格情報は登録時の[RP ID](https://www.w3.org/TR/webauthn-3/#relying-party-identifier)に結び付き、親ドメインを選ぶと配下のサブドメインからも要求できる。
+`userVerification: "preferred"`はUVなしでも成功しうる仕様であり、条件付きの自動作成ではUP・UVが付かない場合がある。
 
 - 登録を許す相手: 乗っ取りを防ぐためログイン済み状態だけで新鍵追加を許さず直近認証・再認証を求める。
   `excludeCredentials`とサーバー側ID一意性で別アカウント鍵の上書きを防ぎ、RP IDの最小化と別個のorigin許可リストで検証する。

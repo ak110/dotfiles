@@ -11,7 +11,7 @@ from agent_toolkit._atk import lane_integration_steps, run_command, verification
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -23,8 +23,8 @@ from agent_toolkit._testing.lane_support import _create, _invoke
 def test_integration_reuses_only_identified_unchanged_ignored_tree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / ".gitignore").write_text("data/\n", encoding="utf-8")
     tree = worktree / "data" / ".pytest_cache"
@@ -102,8 +102,8 @@ def test_integration_reuses_only_identified_unchanged_ignored_tree(
 def test_resumed_integration_reuses_range_but_retries_project_verification(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], external: str
 ) -> None:
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     target = git_repository.git_output(repo, "rev-parse", "HEAD")
     range_calls = tmp_path / "range-calls"
@@ -161,8 +161,8 @@ def test_resumed_integration_reuses_range_but_retries_project_verification(
 def test_restart_review_reuses_previous_success_for_same_head(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     range_calls = tmp_path / "range-calls"
     project_calls = tmp_path / "project-calls"
@@ -196,8 +196,8 @@ def test_restart_review_hands_previous_failure_to_project_verification_of_fixed_
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fixed: bool
 ) -> None:
     """失敗後に直した候補の再開では前回の実行記録を渡し、直していなければ統合先を進めない。  pyfltr: allow-comment"""
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     seen = tmp_path / "seen"
     project = [

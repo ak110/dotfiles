@@ -66,19 +66,14 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     create_parser.add_argument("--base-branch", help="--repoを指定した時の統合先branch。")
     create_parser.add_argument(
-        "--lane", required=True, help="選定の割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
+        "--lane", required=True, help="割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
     )
-    allocation = create_parser.add_mutually_exclusive_group(required=True)
-    allocation.add_argument(
-        "--selection-file", type=pathlib.Path, help="割当のWIと統合状態を読む選定YAML（単回のprocess-wi）。"
-    )
-    allocation.add_argument(
+    create_parser.add_argument(
         "--wi",
         action="append",
+        required=True,
         metavar="WI",
-        help=(
-            "割り当てるWIのファイル名（process-loop用。反復可）。再実行では割当の全件を渡し、足すか減らすとその割当に変わる。"
-        ),
+        help=("割り当てるWIのファイル名（反復可）。再実行では割当の全件を渡し、足すか減らすとその割当に変わる。"),
     )
     create_parser.add_argument(
         "--force",
@@ -154,9 +149,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="append",
         metavar="WI",
         help=(
-            "選定原本を持たない最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
+            "最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
             "--laneか--recordと組で反復指定可。WIの状態・リース・観測の記録は変えない。"
-            "選定原本を持つ割当は`pick-wi-check --handoff-observation`を使う。"
         ),
     )
     delete_parser.add_argument(
@@ -274,19 +268,17 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--manifest",
         type=pathlib.Path,
         help=(
-            "不採用・未完・観測待ちのWIか計画がある時だけ渡す入力のJSON（絶対パス）。"
+            "不採用・未完・観測待ちのWIがある時だけ渡す入力のJSON（絶対パス）。"
             "省くと割当の未処置の全件を採用し、途中で止まった統合の再開では保存した入力を使う。"
             "wisには割当の全件を並べ、processed_wisには今回処置したものだけを入れる。"
-            "ほかのキーは、plans、verification（argvの配列）、verification_records（再利用する成功記録）、verification_input_files、行ごとのno_mergeとpartial_continue。"
+            "ほかのキーは、verification（argvの配列）、verification_records（再利用する成功記録）、verification_input_files、行ごとのno_mergeとpartial_continue。"
             "argvの{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}は確定値に、{{expand-file:<絶対パス>}}は展開したファイルのパスに替わる。"
         ),
     )
     integrate_parser.add_argument(
         "--no-merge",
         action="store_true",
-        help=(
-            "Gitを変えず、計画の保存とWIの採否だけを行う。他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す。"
-        ),
+        help=("Gitを変えず、WIの採否だけを行う。他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す。"),
     )
     integrate_parser.add_argument(
         "--restart-review",

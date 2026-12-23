@@ -80,8 +80,9 @@ class ResidentHelperClient:
             except asyncio.CancelledError:
                 self._fail_pending(asyncio.CancelledError(f"{self._exception_subject} cancelled"))
                 raise
-            except Exception as error:  # noqa: BLE001  # 失敗は警告に残し、ホスト単位で再接続を続ける
-                self._logger.warning("%s host=%s: %s", self._connect_failure, self.host, error)
+            except Exception as error:  # noqa: BLE001  # 失敗を記録してホスト単位で再接続し、2回続いたら警告する
+                level = logging.WARNING if self._backoff > self._backoff_initial else logging.INFO
+                self._logger.log(level, "%s host=%s: %s", self._connect_failure, self.host, error)
                 await self._set_status("disconnected")
             finally:
                 self._fail_pending(ConnectionError(f"{self._exception_subject} disconnected: host={self.host}"))
