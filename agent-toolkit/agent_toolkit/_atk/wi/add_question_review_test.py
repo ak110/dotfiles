@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._common import message_format, task_documents
+from agent_toolkit._common import agents_db, message_format, state_paths, task_documents
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_cmd_add_operations
 from agent_toolkit._testing.wi_bodies import question_json
@@ -17,10 +17,12 @@ _CODEX_SESSION = "01a2aaaa-1111-7222-8333-444455556666"
 
 
 def _launch(role: str) -> str:
+    """runnerが渡した本文と同じく、末尾に印を付けた起動の依頼を返す。  pyfltr: allow-comment"""
     header = task_documents.task_prompt_header(pathlib.Path(f"/plugin/skills/delegate/roles/{role}.subagent.md"))
-    return message_format.xml_message(
+    body = message_format.xml_message(
         "atk-auto", f"{header}\n質問原稿: /tmp/question.json", {"source": "agents-server", "kind": "delivery"}
     )
+    return f"{body}\n{message_format.request_marker(7)}"
 
 
 def _record(root: pathlib.Path, engine: str, replies: list[str], role: str = "uwi-question-review") -> str:
@@ -83,6 +85,25 @@ def test_last_recorded_verdict_is_saved(tmp_path, monkeypatch, engine, prefix):
     code, saved = _add(tmp_path, monkeypatch, session, question="試験用サーバーの古い接続証明書を失効させますか？")
     assert code == 0
     assert [entry["question_review"] for entry in saved] == [{"status": "ask_user", "reason": reason, "session": session}]
+
+
+@pytest.mark.parametrize(("role", "status"), [("uwi-question-review", 0), ("exec", 1)], ids=["reviewer", "another-role"])
+def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, capsys, role, status):
+    """担当のIDでも、交代の後の会話の判定を1回で取り込む。別の役割の担当は断る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    previous = _record(tmp_path, "codex", ["判定: rewrite\n理由: 前の会話の判定。"], role)
+    current = _record(tmp_path, "claude", ["判定: ask_user\n理由: ユーザーだけが知っている。"], role)
+    columns = {"owner_root": "root", "owner_writer": "root.json", "cwd": "/", "plugin_root": "/", "launcher": "root"}
+    with agents_db.connect() as connection:
+        agent_id = agents_db.adopt(connection, current, caller={}, resume={}, row={"turn_seq": 1}, **columns)
+        connection.execute("INSERT INTO conversations(conv_id, agent_id) VALUES(?,?)", (previous, agent_id))
+    code, saved = _add(tmp_path, monkeypatch, agent_id)
+    assert code == status
+    reviews = [entry["question_review"] for entry in saved]
+    if status:
+        assert reviews == [] and "uwi-question-review.subagent.md`を起動し" in capsys.readouterr().err
+    else:
+        assert reviews == [{"status": "ask_user", "reason": "ユーザーだけが知っている。", "session": agent_id}]
 
 
 @pytest.mark.parametrize(

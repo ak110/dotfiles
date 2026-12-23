@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -20,8 +20,8 @@ from agent_toolkit._testing.lane_support import _create, _invoke
     ),
 )
 def test_merge_preserves_lane_and_target_oids(tmp_path, monkeypatch, capsys):
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("成果", encoding="utf-8")
     original = git_repository.commit_all(worktree, "成果")

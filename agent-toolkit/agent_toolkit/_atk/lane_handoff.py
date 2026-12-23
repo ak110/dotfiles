@@ -6,15 +6,24 @@ import argparse
 import datetime
 import json
 import pathlib
+import sys
+import time
 import typing
 
-from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge
+from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge, outcome
 from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
+from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import remote
 from agent_toolkit._plan import locations
+
+_POLL_SECONDS = 20.0
+_CI_SECONDS = 1800.0
+_REGISTRATION_SECONDS = 300.0
+_FETCH_FAILURES = 3
 
 
 def _remote_head(tree: pathlib.Path, ref: str) -> str:
@@ -41,10 +50,61 @@ def _publish(tree: pathlib.Path, ref: str, head: str, text: str) -> str:
         lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}")
     if _remote_head(tree, ref) != head:
         raise ValueError("一時枝の先端がレビュー済みのOIDと異なる。上書きせずに由来を確認する")
-    verified = merge_verification.check(text, head=head)
+    verified = _wait_ci(text, ref, head)
     if verified.info is not None:
-        raise ValueError(f"一時枝のCI成功が必要: {verified.message}")
+        raise ActionableError(f"一時枝のCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
     return verified.message
+
+
+def _unconfirmed_ci_action(ref: str) -> str:
+    return (
+        f"{ref}で動いたCIの実行とCIの定義を、上の理由と照らして確かめ、直せたら同じ引数で再実行する。"
+        "一時枝でCIを動かせないリポジトリでは引き渡せないため、blockedを報告して返事を待つ"
+    )
+
+
+def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
+    """pushしたCIが終わるまで待つ。途中で止められても、同じ引数の再実行が続きを待つ。  pyfltr: allow-comment"""
+    started = time.monotonic()
+    fetch_failures = 0
+    announced = False
+    while True:
+        try:
+            return merge_verification.check(text, head=head)
+        except ActionableError as error:
+            elapsed = time.monotonic() - started
+            fetch_failures = fetch_failures + 1 if isinstance(error.__cause__, RunListError) else 0
+            if isinstance(error, merge_verification.PendingCiError):
+                if not error.registered and elapsed >= _REGISTRATION_SECONDS:
+                    raise ActionableError(
+                        f"一時枝のCIが始まらない: {error}",
+                        next_action=f"CIの定義が{ref}へのpushで動くかと、CIサービスの障害を確かめ、同じ引数で再実行する",
+                    ) from error
+                if elapsed >= _CI_SECONDS:
+                    raise ActionableError(
+                        f"一時枝のCIが時間内に終わらない: {error}",
+                        next_action="同じ引数で再実行すると、pushを繰り返さずに続きを待つ",
+                    ) from error
+            elif not 0 < fetch_failures < _FETCH_FAILURES:
+                if fetch_failures:
+                    next_action = "通信とCIサービスの認証（ghかglab）を直し、同じ引数で再実行する。pushを繰り返さずに続きを待つ"
+                elif isinstance(error, merge_verification.FailedCiError):
+                    next_action = (
+                        "失敗したジョブのログを読み、変更が原因なら直してcommitし、必要な実行レビューを受けて新しい先端で実行する。"
+                        "通信やCIサービスの一時的な失敗なら、失敗したジョブを再実行してから同じ引数で実行する"
+                    )
+                else:
+                    next_action = _unconfirmed_ci_action(ref)
+                raise ActionableError(f"一時枝のCIの成功を確認できない: {error}", next_action=next_action) from error
+        if not announced:
+            announced = True
+            print(
+                f"{outcome.INFO_PREFIX}一時枝をpushした。CIの完了を最長{_CI_SECONDS / 60:.0f}分待つ。"
+                "途中で切れたら同じ引数で再実行すると続きを待つ",
+                file=sys.stderr,
+                flush=True,
+            )
+        time.sleep(_POLL_SECONDS)
 
 
 def _completed(record: dict[str, typing.Any], notes: pathlib.Path) -> bool:

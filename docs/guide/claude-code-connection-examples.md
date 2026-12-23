@@ -14,8 +14,6 @@
 委譲先は既定ではクレジットやサブスクリプションを先に試す。
 期間配分が工程の第一候補に従量課金を選ぶと、他の枠が残っていても許可した製品の週予算内で従量課金を使うことがある。
 従量課金APIを使わない製品は週予算を`0`（既定）にする。
-process-loopはオーケストレーターの自動選択でCodexを最後に試す。
-例えば、`orchestrate_model`がClaude→Codex→agyなら、Claude→agy→Codexの順になる。
 
 従量課金アカウント名のある端末で次の例の週予算を保存すると、同じprivate-notesを使う同じ名前の全端末の値が変わる。
 その端末だけを変える時は、先に`atk config set claude_payg_account ''`（Codexは`codex_payg_account`）で名前を外す。

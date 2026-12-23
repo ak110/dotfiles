@@ -90,16 +90,11 @@ def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
     from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
 
     by_path = {str(row.get("record_path")): row for row in rows}
-
-    def state_of(path: pathlib.Path, record: dict[str, Any]) -> str:
-        try:
-            integrated = lane_records.allocation(dict(record))["integrated"]
-        except OSError, ValueError:
-            return UNKNOWN
-        return RECOVERY if integrated else state(by_path.get(str(path), {}))
-
     return Usage(
-        tuple(state_of(path, record) for path, record in lane_create.slot_records(scope.repository)),
+        tuple(
+            RECOVERY if lane_records.allocation(dict(record))["integrated"] else state(by_path.get(str(path), {}))
+            for path, record in lane_create.slot_records(scope.repository)
+        ),
         scope.lane_limit,
     )
 
@@ -111,7 +106,7 @@ def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
         return classify(rows, set()) if not unknown else ([], ["レーンまたは割当の一部を照合できない"])
     entries = snapshot.scan_entries(notes)
     ready: set[str] = set()
-    queue = snapshot.scan_queue(notes, time.time(), entries, include_backlog=False, actionable=ready)
+    queue = snapshot.scan_queue(notes, time.time(), entries, actionable=ready)
     return from_queue(entries, ready, unknown=unknown or queue is None, rows=rows)
 
 

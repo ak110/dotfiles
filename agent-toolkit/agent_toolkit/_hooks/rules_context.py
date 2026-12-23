@@ -116,6 +116,7 @@ def compose_session_start(
     host: str,
     launch: work_contract.DelegatedLaunch | None = None,
     own_records: Sequence[pathlib.Path] = (),
+    cli_in_system_prompt: bool = False,
 ) -> str | None:
     parts: list[str] = []
     if not delegated and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV)):
@@ -157,14 +158,15 @@ def compose_session_start(
     elif host == "claude" and not delegated:
         parts.append(_llm_notice(QUESTIONS_WITH_TOOL))
     toolkit_root = plugin_resources.plugin_root()
-    cli = plugin_environment.cli_instructions(toolkit_root)
+    cli = "" if cli_in_system_prompt else plugin_environment.cli_instructions(toolkit_root)
     if not delegated and host in {"claude", "codex"}:
         with contextlib.suppress(plugin_roots.PluginRootError):
             basics_root = plugin_roots.resolve_plugin_root("agent-basics", toolkit_root, host)
             cli = f"{cli}\n{plugin_roots.agent_basics_runtime_notice(basics_root, host)}"
     if host == "claude" and wait_schedule.background_tasks_disabled():
-        cli = f"{cli}\n\n{BACKGROUND_TASKS_DISABLED_NOTICE}"
-    parts.append(_llm_notice(cli))
+        cli = f"{cli}\n\n{BACKGROUND_TASKS_DISABLED_NOTICE}".lstrip()
+    if cli:
+        parts.append(_llm_notice(cli))
     return "\n\n".join(parts) or None
 
 
@@ -365,6 +367,10 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             host=host,
             launch=launch,
             own_records=own_records,
+            # agents_serverが起動したClaude Codeは、圧縮後も残るシステムプロンプトで同じ文を受け取る。  # pyfltr: allow-comment
+            cli_in_system_prompt=host == "claude"
+            and not payload.get("agent_id")
+            and delegated_session.is_delegated(os.environ),
         )
         timing.record(payload, "rules_context", started, "ok", stage="normative-content")
         if (

@@ -294,7 +294,7 @@ def test_registration_of_a_vanished_repository_is_collected_only_without_open_wi
     record = {
         **{"lane": "lane-01", "display_lane": "lane-01", "base_branch": "main", "branch": "process-wi-main-lane-01"},
         **{"repo": str(gone), "common_dir": str(gone / ".git"), "worktree": str(gone / "lane-01")},
-        **{"managed_temp": None, "selection_file": None, "wis": wis, "processed_wis": processed, "commands": {}},
+        **{"managed_temp": None, "wis": wis, "processed_wis": processed, "commands": {}},
         **{"procedure_timeout": 600, "initial_head": "0" * 40, "record_path": str(record_path), "ready": True},
         **{"teardown_done": False, "project_hook": False, "hook_name": "process-wi-lane-01"},
     }
@@ -315,38 +315,3 @@ def test_registration_of_a_vanished_repository_is_collected_only_without_open_wi
     assert (code == 0) is collected
     _run_lane(capsys, "delete", "--record", str(record_path))
     assert record_path.exists() is not collected
-
-
-def test_a_broken_selection_file_keeps_the_other_lanes_usable(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, _ = _setup(tmp_path, monkeypatch)
-    git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/example/verify")
-    registered = {str(repo): {"edit": "allow", "path": str(repo), "process_loop": True}}
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps(registered))
-    records = {}
-    for lane, wi in (("lane-01", _WI_1), ("lane-02", _WI_2)):
-        code, out, err = _run_lane(capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", lane, "--wi", wi)
-        assert code == 0, err
-        records[lane] = pathlib.Path(json.loads(out)["record_path"])
-    broken = tmp_path / "selection.yaml"
-    broken.write_text("選定: [ {WI: a\n  - x", encoding="utf-8")
-    saved = json.loads(records["lane-01"].read_text(encoding="utf-8"))
-    lane_records.save(records["lane-01"], {**saved, "selection_file": str(broken)})
-
-    code, out, _ = _run_lane(capsys, "list", "--summary")
-    rows = {row["lane"]: row for row in map(json.loads, out.splitlines())}
-    assert code == 1 and rows["lane-01"]["delete_action"] == "indeterminate" and str(broken) in rows["lane-01"]["reason"]
-    assert rows["lane-02"]["remaining_wis"] == [_WI_2]
-
-    for command in (["status"], ["wi", "process-loop", "snapshot"]):
-        with pytest.raises(SystemExit) as exit_info:
-            atk.main(command)
-        output = capsys.readouterr()
-        assert exit_info.value.code == 0, output.err
-        assert "使用中2/" in output.out and "照合できない1" in output.out
-
-    assert lane_records.record_returns({_WI_2}, 1.0) == ["lane-02"]
-    code, out, _ = _run_lane(capsys, "delete")
-    kept = {pathlib.Path(row["record_path"]).stem: row["reason"] for row in json.loads(out)["retained"]}
-    assert code == 1 and set(kept) == {"lane-01", "lane-02"} and str(broken) in kept["lane-01"]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import pathlib
 import re
 from collections.abc import Sequence
@@ -19,19 +18,8 @@ from agent_toolkit._common import state_paths
 
 
 def _age_seconds(timestamp: object, now: float) -> int | None:
-    if isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool):
-        if float(timestamp) <= 0:
-            return None
-        return max(0, int(now - float(timestamp)))
-    if isinstance(timestamp, str) and timestamp:
-        try:
-            parsed = datetime.datetime.fromisoformat(timestamp)
-        except ValueError:
-            return None
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=datetime.UTC)
-        return max(0, int(now - parsed.timestamp()))
-    return None
+    stamp = lane_timeline.stamp_of(timestamp)
+    return None if stamp is None else max(0, int(now - stamp))
 
 
 class LaneRow(TypedDict):

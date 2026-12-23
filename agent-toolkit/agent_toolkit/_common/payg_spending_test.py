@@ -11,6 +11,7 @@ from typing import cast
 import pytest
 
 from agent_toolkit._common import (
+    agents_db,
     model_pricing,
     payg_budget,
     payg_spending,
@@ -450,6 +451,41 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
     restarted.settle()
     clock.now += datetime.timedelta(days=7)
     assert restarted.reserved_usd("claude", "shared") == expected
+
+
+def test_restart_settles_a_turn_completed_after_the_conversation_moved_to_a_runner(spending, clock, tmp_path, monkeypatch):
+    _fixed_estimates(monkeypatch, spending, {"ten": 10})
+    state = tmp_path / "state"
+    session_registry.publish(
+        "s",
+        engine="claude",
+        cwd=str(tmp_path),
+        turn_seq=1,
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state_root=state,
+    )
+    assert session_registry.release("s", reason="stopped", state_root=state)
+    row = {"engine": "claude", "cwd": str(tmp_path), "status": "completed", "launch_kind": "delegate"}
+    unset = dict.fromkeys(("model", "effort", "model_type"))
+    with agents_db.connect(state) as connection:
+        agents_db.adopt(
+            connection,
+            "s",
+            caller={},
+            resume={},
+            row={**row, **unset, "turn_seq": 2, "session_updated_at": (clock.now + datetime.timedelta(seconds=30)).isoformat()},
+            owner_root="root",
+            owner_writer="root.json",
+            cwd=str(tmp_path),
+            plugin_root="/",
+        )
+    spending.open(_status(), launch="s", turn="2", model="ten", role="delegate", session_id="s")
+    clock.now += datetime.timedelta(seconds=30)
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_SUNDAY.date(): 0.004})
+    restarted = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=clock, state_root=state)
+    restarted.settle()
+    clock.now += datetime.timedelta(days=7)
+    assert restarted.reserved_usd("claude", "shared") == 0
 
 
 def test_local_retry_checks_current_capacity(spending, monkeypatch):

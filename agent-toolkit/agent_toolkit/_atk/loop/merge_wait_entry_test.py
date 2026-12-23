@@ -71,7 +71,6 @@ def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
         return subprocess.CompletedProcess(args, 0, '{"attention":[{"kind":"lane_underfilled"}],"unconfirmed":[]}', "")
 
     monkeypatch.setattr(periodic_commands, "_atk", query)
-    monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: [])
     result = periodic_commands.execute("queue", periodic_commands.Context(directory, "test", now - 3600, now - 900, notes))
     assert result.handoff and not result.urgent and expected in result.text
     assert ("失敗した" in result.text) is (failed_query is not None)

@@ -209,6 +209,41 @@ def test_publication_warning_preserves_reason_and_redacts_credentials(publicatio
     assert "private-example" not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("failing", "expected"),
+    [
+        ("archive", "agents_serverの公開中の版を取得できない: TimeoutExpired"),
+        ("merge-base", "atk serveの稼働中の版が公開OIDを含むか確認できない: 終了128: fatal: bad object"),
+    ],
+)
+def test_comparison_reports_why_a_target_cannot_be_checked(publication, monkeypatch, caplog, capsys, failing, expected):
+    _origin, checkout, published = publication
+    git(checkout, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "ahead")
+    running = git(checkout, "rev-parse", "HEAD")
+    original = versions.git_command.run
+
+    def fail(argv, *args, **kwargs):
+        if "archive" in argv and failing == "archive":
+            raise subprocess.TimeoutExpired(argv, 5)
+        if "merge-base" in argv and failing == "merge-base":
+            raise subprocess.CalledProcessError(128, argv, stderr="fatal: bad object")
+        return original(argv, *args, **kwargs)
+
+    versions._published_plugin.cache_clear()
+    monkeypatch.setattr(versions.git_command, "run", fail)
+    monkeypatch.setattr(versions, "serve_running", lambda *_args, **_kwargs: running)
+    code = versions.show_versions(
+        checkout,
+        published=published,
+        serve_address=("127.0.0.1", 1),
+        agents=(True, "1.0.0.1/" + "0" * 64),
+        published_branch="develop",
+        comparison_json=True,
+    )
+    assert code == 1 and json.loads(capsys.readouterr().out)["status"] is None
+    assert expected in caplog.text
+
+
 def test_agents_digest_matches_published_modules_and_detects_local_changes(publication):
     _origin, checkout, published = publication
     root = checkout / "agent-toolkit"

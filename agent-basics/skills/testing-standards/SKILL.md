@@ -14,9 +14,7 @@ description: >
 ## 読込表
 
 - 検証単位や手法（Coverage・Snapshot・Property・Mutation・Fuzzing・Model Based・決定表・差分検証）の選定は、`agent-basics:testing-standards/references/test-scope.md`を読む。
-  受入シナリオと探索、削除・統合や期待値の出所も同資料、具体例は`agent-basics:testing-standards/references/testing-design.md`にある。
-- 変異試験・速度目安の例は`agent-basics:testing-standards/references/testing.md`を読む。
-- Playwrightランナー別の仕様は`agent-basics:testing-standards/references/playwright.md`を読む。
+  受入シナリオと探索、削除・統合や期待値の出所とその例も同資料にある。
 
 ## 試験を書く前の確認
 
@@ -46,7 +44,10 @@ description: >
 
 - 効果を読解だけで確実に判断できない分岐・判定（待機取込み・再試行・フォールバックの試験変更を含む）では、条件を一時的に反転・無効化して関連試験が実際にそのアサーションで失敗することを確かめる（importエラーや準備失敗は証拠から除き、失敗しなければbugfixで原因を直す）。
 - 一時書き換えや修正前の再現では`agent-basics:check-execution/SKILL.md`「検証資源の分離」に従い、他プロセスが並行利用中なら別作業ツリーを使い、単独利用なら未commit差分・インデックス・サブモジュールを保って確認後に正確へ戻す。
-- 権限・テナント・状態遷移など影響が大きく条件の多い判定では隔離環境での変異試験（mutmut・cargo-mutants・Stryker）も選べ、生存変異を試験不足・不要コード・理由付き等価変異に分類する（等価変異用の不自然な試験は作らない）。
+- 権限・テナント・状態遷移など影響が大きく条件の多い判定では、隔離環境での変異試験も選べる。
+  変異の例は、条件の反転・無効化、誤った戻り値、必須の副作用の欠落、二重実行、禁止する副作用の発生である。
+  ツールにはPythonのmutmut、Rustのcargo-mutants、JS/TS/C#のStryker、Vitestの[mutator](https://github.com/mizchi/mutator)`--kill-matrix`などがある。
+  生存変異は試験不足・不要コード・理由付き等価変異に分類する（等価変異用の不自然な試験は作らない）。
 
 ## プラットフォーム分岐の検証
 
@@ -79,17 +80,22 @@ OS分岐（`os.name`・`sys.platform`・設定パス等）では、分岐選択�
 ## 速度・網羅範囲の継続管理・private関数・簡潔さ
 
 - 速度: 独立性を保って準備を共有し外部プロセス起動を抑え、同一プロセス内から大規模結合まで必要最小の層を選ぶ。
-  手元30秒・CIの作成から全ジョブの終了まで（順番待ちを含み、承認待ちを除く）10分超の見込み時は律速工程と短縮策を記録する。
-  差分テスト選択の漏れ懸念時は通常全件へ戻して定期全件履歴を別に保つ。
+  代表的な差分の目安は、手元の静的チェックと単体テストの完了まで30秒、CIの作成から全必須ジョブの終了まで10分である。
+  CIの所要は順番待ちを含み承認待ちを除く経過時間で測り、並列ジョブの合計では測らない。
+  超える見込みの時は、律速工程と短縮策を記録する。
+  差分で試験を選ぶツールにはpyfltrやmutatorの`select-tests`があり、漏れの懸念がある時は通常の全件へ戻して、定期の全件の履歴を別に保つ。
 - 網羅範囲の継続管理: 画面・API等の母集団をソースから機械抽出できる場面ではCIで実テスト識別子と比べ、既存不足は件数ではなく項目単位で固定して新規欠落と解消済み残存を検出する（検出隠しの記述変更は行わず理由付き例外で管理する）。
 - private関数: 内部変更での偽失敗を防ぐため直接試験（外部結合を生まないRustの同一モジュール`#[cfg(test)]`は除く）より公開API経由の結合試験・引数での依存注入・再利用価値あるpublic化を先に比べ、他で検出力が不足する場面だけ内部結合を最小化した直接試験を選ぶ。
 - 簡潔さ: 外部ログ・hook入力・API応答の模倣は推測の手作りによる前提誤りを防ぐため実出力か公式スキーマから最小化してバージョンと出所を記録し、既存fixture・ヘルパーの入力構造を確かめてから足す。
 
 ## Playwrightでのテスト
 
-Playwright Test v1系とPythonバインディングで画面結果を安定して検証する（ランナー差は`agent-basics:testing-standards/references/playwright.md`）。
+Playwright Test v1系とPythonバインディングで画面結果を安定して検証する（[公式ベストプラクティス](https://playwright.dev/docs/best-practices)）。
 
 - ロケーターとアサーション: ロールとアクセシブル名を優先（次点`testId`、DOM階層依存は最終手段）し、Web-first assertionsや`expect().toPass()`で自動待機する。
   `waitForTimeout`・`networkidle`・自作ループは使わず、初期表示後の非同期反映を待ってから測定・操作し、VRTは`animations: 'disabled'`を付けて描画失敗を差分なしにしない。
 - 分離・flaky対策・構成: テスト間の順序依存をなくし（対象外ログインは`storageState`再利用、対象外外部通信はNetwork API代用）、Page Object Modelは保守便益が上回る場面だけ採りCIはシャーディングで分割する。
-  CIではトレース採取用に`retries`（ローカル0）と`failOnFlakyTests`および`trace: 'on-first-retry'`（Python標準fixtureは`--tracing=retain-on-failure`、自作contextは失敗時保持とassertion対応付け）を設定する。
+  CIではトレース採取用に`retries`（ローカル0）と`failOnFlakyTests`および`trace: 'on-first-retry'`を設定する。
+- Pythonとの違い: 対象ブラウザーは、Playwright Testでは`projects`設定、Pythonではランナーのブラウザー指定とfixtureで決まる。
+  pytest-playwrightの`--tracing=retain-on-failure`は標準fixtureだけに効き、自作の`browser.new_context()`では自分で失敗時に保存する。
+  トレースにはassertionの失敗理由が入らないため、ランナーの出力と対応付ける。

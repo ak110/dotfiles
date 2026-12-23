@@ -15,6 +15,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -324,7 +325,7 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(
     await page.set_viewport_size({"width": width, "height": height})
     for case in ("content", "choice", "both", "edit", "answer"):
         await page.goto(harness.base_url + "/")
-        await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        await _wait_connected(page)
         # pyfltr: allow-comment 前の条件の書きかけを戻させない。
         await page.evaluate("localStorage.clear()")
         if case in {"content", "choice", "both"}:

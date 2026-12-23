@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import functools
 import json
 import re
@@ -18,6 +17,7 @@ import markdown_it
 
 from agent_toolkit._atk.wi import entry_text, frontmatter
 from agent_toolkit._atk.wi.constants import OBSERVATION_KEY, OBSERVATION_RESUME_HEADING
+from agent_toolkit._common import display_time
 from agent_toolkit._common.markdown_headings import normalize_newlines
 
 END = "<!-- atk:observation-record:end -->"
@@ -184,11 +184,7 @@ def reflection_problems(value: Reflection, now: float) -> list[str]:
     problems = []
     if not _OID.fullmatch(value.head):
         problems.append("公開HEADが完全OID（40桁か64桁の小文字16進）ではない")
-    try:
-        parsed = datetime.datetime.fromisoformat(value.confirmed_at)
-    except ValueError:
-        parsed = None
-    if parsed is None or parsed.tzinfo is None:
+    if (parsed := display_time.parse_aware(value.confirmed_at)) is None:
         problems.append("反映確認時刻が時差付きのISO 8601ではない")
     elif parsed.timestamp() > now:
         problems.append("反映確認時刻が未来の時刻である")

@@ -50,12 +50,14 @@ class _Schedule:
         initial_delay: float,
         retry_if: Callable[[Exception], bool],
         logger: logging.Logger,
+        loglevel: int,
     ) -> None:
         self.deadline = deadline
         self.max_retries = max_retries
         self.initial_delay = initial_delay
         self.retry_if = retry_if
         self.logger = logger
+        self.loglevel = loglevel
         self.count = 0
         self.last_error: Exception | None = None
 
@@ -79,8 +81,13 @@ class _Schedule:
         if isinstance(diagnostic, bytes):
             diagnostic = diagnostic.decode("utf-8", errors="replace")
         summary = diagnostic_excerpt(diagnostic or str(error.original), prefix_chars=240, collapse_whitespace=True)
-        self.logger.warning(
-            "通信を再試行する（%d/%d回、待ち最大%.1f秒）: %s", self.count, self.max_retries, jitter_ceiling, summary.strip()
+        self.logger.log(
+            self.loglevel,
+            "通信を再試行する（%d/%d回、待ち最大%.1f秒）: %s",
+            self.count,
+            self.max_retries,
+            jitter_ceiling,
+            summary.strip(),
         )
         return True
 
@@ -107,9 +114,10 @@ def retry_call[T](
     initial_delay: float = 1.0,
     retry_if: Callable[[Exception], bool] = is_transient_error,
     logger: logging.Logger = _LOG,
+    loglevel: int = logging.WARNING,
 ) -> T:
     """操作に残り秒数を渡す。期限は既存のmonotonic時刻を指定し、試行ごとに延長しない。 pyfltr: allow-comment"""
-    schedule = _Schedule(deadline, max_retries, initial_delay, retry_if, logger)
+    schedule = _Schedule(deadline, max_retries, initial_delay, retry_if, logger, loglevel)
 
     @schedule.decorator
     def attempt() -> T:
@@ -133,8 +141,9 @@ async def retry_call_async[T](
     initial_delay: float = 1.0,
     retry_if: Callable[[Exception], bool] = is_transient_error,
     logger: logging.Logger = _LOG,
+    loglevel: int = logging.WARNING,
 ) -> T:
-    schedule = _Schedule(deadline, max_retries, initial_delay, retry_if, logger)
+    schedule = _Schedule(deadline, max_retries, initial_delay, retry_if, logger, loglevel)
 
     @schedule.decorator
     async def attempt() -> T:
@@ -156,6 +165,7 @@ def retry_result[T: (str, bytes)](
     deadline: float,
     max_retries: int = 3,
     retry_if: Callable[[Exception], bool] = is_transient_error,
+    loglevel: int = logging.WARNING,
 ) -> subprocess.CompletedProcess[T]:
     last: subprocess.CompletedProcess[T] | None = None
 
@@ -167,7 +177,7 @@ def retry_result[T: (str, bytes)](
         return result
 
     try:
-        return retry_call(attempt, deadline=deadline, max_retries=max_retries, retry_if=retry_if)
+        return retry_call(attempt, deadline=deadline, max_retries=max_retries, retry_if=retry_if, loglevel=loglevel)
     except subprocess.CalledProcessError:
         if last is None:
             raise

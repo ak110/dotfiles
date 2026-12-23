@@ -359,6 +359,7 @@ def _require_writable_exec_review(raw_path: str) -> None:
             next_action="更新には.exec-review.tsvを指定する",
         )
     if not target.exists():
+        _plan_locations.reject_recreating_saved_table(target)
         return
     for line_number, (raw_line, _row) in enumerate(_parse_text(_read_table_text(target)), start=1):
         raw_track = _decode_cell(raw_line.rstrip("\r\n").split("\t")[1], line=line_number, column=2)

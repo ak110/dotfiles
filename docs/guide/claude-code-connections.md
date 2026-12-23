@@ -10,7 +10,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 ### 対象範囲と3種類の接続
 
-自動切替の対象は、`agents_server`の委譲先、`all-repos`のオーケストレーター、および`atk run-skill`のClaude起動である（ユーザーが直接起動するClaude Code・Codex、組み込みサブエージェント、Codexの`atk run-skill`は対象外）。
+自動切替の対象は、`agents_server`の委譲先（process-loopのオーケストレーターを含む）と`atk run-skill`である（ユーザーが直接起動するClaude Code・Codexと、組み込みサブエージェントは対象外）。
 
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
@@ -48,9 +48,8 @@ provider IDと認証情報は端末ごとに契約が異なるため、private-n
 - 委譲先と`orchestrate`工程: 1巡目で全モデル候補のサブスクリプションを試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う。
   1巡目の順は、Claude・Codexの委譲先が`credits`→`subscription`、agyのGemini系が特典用キーの登録時に`subscription`→`credits`で、それ以外のagyは自身の認証である。
   process-loopのオーケストレーターを自動で選ぶときは、各巡でCodexの候補を最後に試す
-- Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
-  次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残るときだけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
-- Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上のとき、`payg`を優先する
+- `atk run-skill`: ClaudeもCodexも、上の`orchestrate`工程と同じ順で接続を選ぶ。
+  クレジットは使わない（Claudeの[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)を自動で使うのは、Agent SDKで起動する`agents_server`の委譲先だけである）
 
 従量課金は、該当製品の週次上限が正の数値または`unlimited`の端末だけで使う。
 同じ従量課金アカウント名で同じprivate-notesを使う端末では、1台で保存した上限をほかの端末でも使う。
@@ -89,9 +88,7 @@ Claudeの週予算に上限がある場合、委譲先の起動と追送では�
 - `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
 - 継続中のセッションの保持: 継続・再開するセッションは原則として選んだ接続を使い続ける（認証削除や予算到達で外れた種別は先頭の使える接続へ移る）。
   利用上限で移ったClaude委譲先は解除予定時刻後の最初の継続で`subscription`へ戻るが、Codexのセッションは移った接続を使い続け新しいセッションだけ先頭から評価する
-- オーケストレーターの切替: Claudeは起動・再開のたびに、[役割ごとの接続順](#役割ごとの接続順)の見込み（次の区切りまでに利用上限に達するか、既に達したか）で接続を選び直す。
-  利用状況の観測が古いか無い時と、サブスクリプションと従量課金のアカウントの一致を確かめられない時は、見込みを不明として扱い、`payg`を先に選ばない（判定は`agent-toolkit/agent_toolkit/_atk/orchestrator.py`の`_claude_cli_reason`）。
-  Codexは起動時に先頭の接続を選んで途中では切り替えない
+- `atk run-skill`の切替: 起動と再開のたびに、[役割ごとの接続順](#役割ごとの接続順)で接続を選び直す
 - 環境変数と一時指定: `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は保存値より優先する。
   特定ホストだけ変えるときは`atk config temporary`か環境変数を使う（共有設定ファイルの場所は`atk config show`の標準エラーで確認）
 
@@ -234,12 +231,17 @@ Claude・Codex・Antigravity・OpenCodeの相互切替に対応する。
 
 `agents_server`は、マシン全体で作業中の委譲先数（役割・エンジン・起動ディレクトリを合算。process-loopのオーケストレーターは除外）が上限に達すると、新規起動と停止中委譲先への追送を空きが出るまで待機させる。
 既定は論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`により係数（例: `3x`）、絶対値（例: `12`）、`off`（無制限）で変更できる（詳細は[起動契約の設計](../development/design-agents-server.md#同時に動かす委譲先の上限)）。
+Linuxでは、ホストの負荷（1分の負荷平均）が論理CPU数の1.5倍以上の間、上限に空きがあっても新しい委譲先の起動を待たせる（`off`では待たせない）。
+動いている委譲先は止めず、追送と後任への引き継ぎもこの理由では待たせない。
+`start`による新規起動と引き継ぎは、上限と負荷のどちらで待っても、230秒で空かなければ理由を示して起動せずに終わるので、同じ依頼をもう一度出せる。
+`start_submit`で受け付けた起動は、この230秒では終わらず、空くまで順番を待つ。
+追送も、この230秒の対象ではない。
+Agentツールとワークフローで作る子は、この上限と待ちの対象外である。
 `agents_concurrency`は端末ごとの設定である。
 既定値へ戻すには、戻したい端末で`atk config set agents_concurrency --clear`を実行するか、`atk serve`の「設定」→「環境」の`agents_concurrency`で、「既定値:」の値をその端末の欄に入力して「保存」を押す。
 欄の値が既に同じなら、`--clear`を使う。
 どちらも保存値を消すだけで、環境変数`AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY`が優先している間は実効値が変わらないため、解除してから`atk config get agents_concurrency`で確かめる（[既定値と固定](claude-code-settings.md#atk-config)）。
 
-## 補足・廃止したキーと保存値の確認
+## 補足・保存値の確認
 
-- 廃止キー: 役割別使用順キー（`claude_worker_connections`等）と旧接続キー（`claude_api_env_file`・`codex_model_providers`等）は廃止済みで、読み込み時に無視する（共有設定に残るキーは次の保存で消える。詳細は[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)）
 - 上書き時の診断: `atk config set`で保存した値が環境変数や一時指定に覆われると、上書き元と解除方法を案内して非0で終わる（上書き解除後に再保存せず`get`で確かめられる）

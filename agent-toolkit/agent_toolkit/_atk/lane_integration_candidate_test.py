@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import datetime
 import json
 import pathlib
 import sys
@@ -11,35 +9,32 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import yaml
 
 from agent_toolkit._atk import (
     lane,
     lane_integration_input,
     lane_records,
-    run_script,
 )
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _cleanup_integration_manifest,
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _merged_integration,
     _write_empty_finalization_manifest,
 )
-from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, _selection, hold_leases
+from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, assign_wis, hold_leases, lane_wi
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.parametrize("new_run", [False, True])
 def test_integration_and_reuse_protect_dirty_submodules(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], new_run: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     submodule = git_repository.init_repository(tmp_path / "module", files={"tracked": "基準\n"}, commit_message="基準")
     git_repository.run_git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(submodule), "sub")
@@ -71,16 +66,8 @@ def test_integration_and_reuse_protect_dirty_submodules(
 
     code, integrated, stderr = _invoke(capsys, *integrate_args)
     assert code == 0 and integrated["phase"] == "finalized" and integrated["integrated_head"] == head, stderr
-    args = [str(selected), "--reopen-wi", "20261023-000000-001.md", "--output", str(selected), "--work-dir", str(repo)]
-    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=args)) == 0
-    capsys.readouterr()
-
     lane_change.write_text("再開前の未保存\n", encoding="utf-8")
-    if new_run:
-        next_selection = selected.with_name("next-selection.yaml")
-        next_selection.write_bytes(selected.read_bytes())
-        selected = next_selection
-    create_args = _create_args(repo, selected)
+    create_args = _create_args(repo, "lane-01", lane_wi(), "20261023-000000-002.md")
     code, _result, stderr = _invoke(capsys, *create_args)
     assert code == 2 and "未コミット変更" in stderr
     (repo / "other-lane").write_text("次の統合基点\n", encoding="utf-8")
@@ -97,30 +84,8 @@ def test_integration_and_reuse_protect_dirty_submodules(
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == advanced
     assert lane_change.read_text(encoding="utf-8") == "基準\n"
 
-    if new_run:
-        assert "integration" not in reused
-        assert reused["previous_integration"]["phase"] == "finalized"
-        assert reused["lane_started_at"] != old_start
-        assert reused["initial_head"] == advanced
-        (worktree / "feature").write_text("今回の成果\n", encoding="utf-8")
-        current_head = git_repository.commit_all(worktree, "今回の成果")
-        started = datetime.datetime.fromisoformat(reused["lane_started_at"])
-        manifest.write_text(json.dumps(old_input), encoding="utf-8")
-        again = _integration_args(reused, repo, manifest, current_head)
-        code, finalized, stderr = _invoke(capsys, *again)
-        assert code == 0 and finalized["phase"] == "finalized", stderr
-        persisted = json.loads(pathlib.Path(reused["record_path"]).read_text(encoding="utf-8"))
-        values = persisted["integration"]["finalization_values"]
-        assert persisted["lane_started_at"] == started.isoformat()
-        ended = datetime.datetime.fromisoformat(values["completed_at"])
-        assert abs(int(values["lane_seconds"]) - (ended - started).total_seconds()) <= 1
-        code, retried, stderr = _invoke(capsys, *again)
-        assert code == 0 and retried["phase"] == "finalized", stderr
-        latest = json.loads(pathlib.Path(reused["record_path"]).read_text(encoding="utf-8"))
-        assert latest["integration"]["finalization_values"] == values
-    else:
-        assert reused["integration"]["phase"] == "finalized"
-        assert reused["lane_started_at"] == old_start
+    assert reused["integration"]["phase"] == "finalized"
+    assert reused["lane_started_at"] == old_start
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -131,8 +96,8 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
     capsys: pytest.CaptureFixture[str],
     scenario: str,
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     name = "sub module"
     source = git_repository.init_repository(tmp_path / "module", files={"tracked": "基準\n"}, commit_message="基準")
@@ -209,8 +174,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
 def test_integrate_rejects_unreviewed_or_unowned_work(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], condition: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _selection(selected, integrated=False)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     old_head = git_repository.git_output(worktree, "rev-parse", "HEAD")
     git_repository.commit_all(worktree, "成果")
@@ -218,17 +182,15 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
     handoff = tmp_path / "handoff.md"
     handoff.touch()
     manifest = tmp_path / "integration.json"
-    manifest.write_text(json.dumps({"plans": [], "wis": [], "verification": []}), encoding="utf-8")
+    manifest.write_text(
+        json.dumps({"plans": [], "wis": [{"name": lane_wi(), "commands": []}], "verification": []}), encoding="utf-8"
+    )
     if condition == "dirty":
         (worktree / "unfinished").touch()
     elif condition == "review-head":
         head = old_head
     elif condition == "foreign-owner":
         # 割当のWIを別の会話がリース中なら、統合を拒否する。  pyfltr: allow-comment
-        owner = pathlib.Path(record["record_path"])
-        saved = json.loads(owner.read_text(encoding="utf-8"))
-        saved.update(selection_file=None, wis=["20261023-000000-001.md"])
-        owner.write_text(json.dumps(saved), encoding="utf-8")
         hold_leases(monkeypatch, {"20261023-000000-001.md": "foreign"})
     else:
         session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
@@ -245,8 +207,8 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
 def test_integrate_additional_wi_uses_current_review_and_collection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], empty_processed: bool
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     handoff = tmp_path / "handoff.md"
     handoff.touch()
@@ -256,11 +218,7 @@ def test_integrate_additional_wi_uses_current_review_and_collection(
     first_head = ""
     for index in range(2):
         if index:
-            document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-            document["選定"].append(dict(document["選定"][0], WI="20261023-000000-002.md"))
-            document["追加WI"] = ["20261023-000000-002.md"]
-            document["レーンの所要時間"][0]["統合状態"] = "未統合"
-            selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+            assign_wis(record, "20261023-000000-001.md", "20261023-000000-002.md")
             notes = tmp_path / "notes"
             wi_entry_files.entry_path(notes, "20261023-000000-002.md", state="processing").write_bytes(
                 wi_entry_files.entry_path(notes, "20261023-000000-001.md", state="processing").read_bytes()
@@ -288,8 +246,8 @@ def test_integrate_additional_wi_uses_current_review_and_collection(
 def test_integrate_refreshes_publication_before_rewriting(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     remote = git_repository.init_bare_repository(tmp_path / "origin.git")
     git_repository.run_git(repo, "remote", "add", "publication", str(remote))
     worktree = pathlib.Path(record["worktree"])
@@ -335,8 +293,8 @@ def test_integrate_restarts_after_reviewed_correction(
 def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "reviewed").write_text("受理済み", encoding="utf-8")
     head = git_repository.commit_all(worktree, "レビュー済み")
@@ -372,8 +330,8 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
 def test_integrate_defaults_target_worktree_and_branch_from_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], target_case: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果")
@@ -413,10 +371,10 @@ def test_integrate_finalizes_in_each_ref_format(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], ref_format: str
 ) -> None:
     monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", ref_format)
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
     if git_repository.git_output(repo, "config", "--default", "files", "extensions.refStorage") != ref_format:
         pytest.skip("このGitはreftable形式のリポジトリを作れない")
-    _integration_selection(selected, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo)
     head = git_repository.commit_all(pathlib.Path(record["worktree"]), "成果")
     manifest = tmp_path / "integration.json"
     wis = [{"name": "20261023-000000-001.md", "commands": [["atk", "--help"]]}]
@@ -441,8 +399,8 @@ def test_integrate_finalizes_in_each_ref_format(
 def test_integrate_waits_only_for_shared_packed_refs_lock(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lock_case: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     head = git_repository.commit_all(worktree, "成果")
     manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")

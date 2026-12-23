@@ -582,7 +582,7 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         current = _lane_records.allocation(record)
         finalized = record.get("integration", {}).get("phase") == "finalized"
         if not finalized or not current["processed_wis"] or current["integrated"]:
-            raise ValueError(Check.MISTAKE.explain("一部の統合と計画保存を終え、未処置WIが残るレーンだけを中断できる"))
+            raise ValueError(Check.MISTAKE.explain("一部の統合を最終化し、未処置WIが残るレーンだけを中断できる"))
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if _lane_records.common(repo) != record["common_dir"]:
@@ -687,11 +687,7 @@ def summarize_resources(
         rec_repo = raw.get("repo")
         if target_repo is not None and (not isinstance(rec_repo, str) or pathlib.Path(rec_repo).resolve() != target_repo):
             continue
-        alloc, unreadable = None, None
-        try:
-            alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
-        except (OSError, ValueError) as error:
-            unreadable = error
+        alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
         integration = raw.get("integration")
         phase = integration.get("phase") if isinstance(integration, dict) else None
         is_recovered = _lane_records.recovered(raw)
@@ -709,8 +705,6 @@ def summarize_resources(
             "record_path": str(path),
         }
         try:
-            if unreadable is not None:
-                raise unreadable
             record = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
                 raise ValueError(Check.OWNER.explain("所有登録に有効なlaneが無い"))

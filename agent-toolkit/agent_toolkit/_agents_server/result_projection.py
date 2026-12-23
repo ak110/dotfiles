@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import logging_config, turn_state
-from agent_toolkit._common import delivery_class, runtime_inserted, session_registry, task_documents
+from agent_toolkit._common import delivery_class, display_time, runtime_inserted, session_registry, task_documents
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
@@ -64,7 +64,8 @@ _READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:delegate/roles/reader-fit-review.p
 _REVIEW_RECEIPT_DOCUMENTS = frozenset((_REVIEW_STANDARDS_DOCUMENT, _REVIEWEE_DOCUMENT, _READER_FIT_RECEIPT_DOCUMENT))
 _LEGACY_REVIEW_RECEIPT = (
     "レビューの指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
-    "`agent-basics:reviewee-standards/references/reviewee.md`に従って採否と修正を確定する。"
+    "`agent-basics:reviewee-standards/"
+    "references/reviewee.md`に従って採否と修正を確定する。"
     "ユーザーの合意を見送りの根拠にする場合は、合意を示すユーザー発話を特定してから根拠にする",
     "読者別探索の指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
     "`reader-fit-review.parent.md`「受領」に従って、指摘ごとの採否と根拠を確定する",
@@ -325,13 +326,7 @@ def action_detail(payload: Any, exclude: tuple[str, ...] = ()) -> str:
 
 
 def elapsed_seconds(value: str | None) -> int | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        timestamp = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if timestamp.utcoffset() is None:
+    if (timestamp := display_time.parse_aware(value)) is None:
         return None
     return max(0, int((datetime.datetime.now(datetime.UTC) - timestamp).total_seconds()))
 

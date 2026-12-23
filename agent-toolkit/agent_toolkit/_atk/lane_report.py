@@ -346,7 +346,7 @@ def problems(
                 "統合先branchがintegrated_headを含むため--forceにより受理し所有登録をfinalizedへ整合させた"
             )
         else:
-            # WIの採否と選定の統合状態は`atk lane integrate`が書く。  # pyfltr: allow-comment
+            # WIの採否と統合の記録は`atk lane integrate`が書く。  # pyfltr: allow-comment
             found.append(
                 "所有登録の統合が完了していない（`atk lane integrate`で統合とWIの採否を済ませてから報告する。"
                 "コマンドの不具合で手動統合した場合は`--force`を付ける）"

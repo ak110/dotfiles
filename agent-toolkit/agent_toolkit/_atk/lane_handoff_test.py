@@ -1,11 +1,14 @@
 import json
 import pathlib
+import types
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_handoff, lane_records
+from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
@@ -13,7 +16,6 @@ from agent_toolkit._testing.process_flow_support import (
     _create_lane,
     _edit_elsewhere,
     _Flow,
-    _generate,
     _implement,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -27,8 +29,7 @@ pytestmark = [
 @pytest.mark.parametrize("incomplete", [False, True])
 def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool) -> None:
     wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
-    selection, _ = _generate(flow, dict.fromkeys(wis, "lane-01"))
-    record = _create_lane(flow, selection, "lane-01")
+    record = _create_lane(flow, "lane-01", *wis)
     tree = pathlib.Path(record["worktree"])
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git
@@ -73,22 +74,45 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
     args = ["lane", "handoff", "--record", record["record_path"], "--reviewed-head", head, "--result", str(report)]
     if incomplete:
         args.extend(["--unfinished", wis[-1]])
-    ready = False
+    outcomes: list[Exception | merge_verification.Verification | None] = []
 
     def ci(text: str, *, head: str) -> merge_verification.Verification:
-        if not ready:
-            raise ValueError("CI待ち")
-        return merge_verification.Verification(f"CI成功: {head}")
+        result = outcomes.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result or merge_verification.Verification(f"CI成功: {head}")
 
     monkeypatch.setattr(merge_verification, "check", ci)
+    clock = [0.0]
+    fake = types.SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(lane_handoff, "time", fake)
     before = git(flow.notes, "rev-parse", "HEAD")
     if not incomplete:
         rejected, _, diagnostic = flow.atk(*args, "--unfinished", wis[-1])
         assert rejected == 2 and "未完分" in diagnostic and not sent
+    running = merge_verification.PendingCiError("実行中", registered=True)
+    outcomes = [merge_verification.FailedCiError("CIが成功していない", next_action="取り込む")]
     code, out, err = flow.atk(*args)
-    assert code == 2 and "CI待ち" in err, (out, err)
+    assert code == 2 and "失敗したジョブのログ" in err and "取り込む" not in err, (out, err)
+    outcomes = [ActionableError("CIを動かせない設定", next_action="取り込む")]
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "blockedを報告" in err and "ジョブ" not in err and "取り込む" not in err, (out, err)
+    outcomes = [merge_verification.Verification("作業ブランチのCI対象外", info="作業ブランチのCI対象外")]
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "blockedを報告" in err, (out, err)
+    outcomes = [running] * 200
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "時間内に終わらない" in err and "同じ引数で再実行" in err, (out, err)
+    outcomes = [merge_verification.PendingCiError("未登録", registered=False)] * 200
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "CIが始まらない" in err, (out, err)
+    unreachable = ActionableError("CIを取得できない", next_action="取り込む")
+    unreachable.__cause__ = RunListError("timeout")
+    outcomes = [unreachable] * 3
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "認証" in err and "ジョブ" not in err and "取り込む" not in err, (out, err)
     assert git(flow.notes, "rev-parse", "HEAD") == before
-    ready = True
+    outcomes = [running, unreachable, unreachable, running, None]
     code, out, err = flow.atk(*args)
     assert code == 0, err
     payload = json.loads(out)
@@ -112,8 +136,7 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
 def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
     """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
     wi = _add_awi(flow, "first")
-    selection, _ = _generate(flow, {wi: "lane-01"})
-    record = _create_lane(flow, selection, "lane-01")
+    record = _create_lane(flow, "lane-01", wi)
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git
     monkeypatch.setattr(
@@ -136,7 +159,7 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     flow.ok("wi", "start-processing", following, "--target-repo", str(flow.repo))
     path = pathlib.Path(record["record_path"])
     saved = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps(saved | {"selection_file": None, "wis": [following]}), encoding="utf-8")
+    path.write_text(json.dumps(saved | {"wis": [following]}), encoding="utf-8")
     tree = pathlib.Path(record["worktree"])
     (tree / "second").write_text("続き", encoding="utf-8")
     args[args.index("--reviewed-head") + 1] = successor = git_repository.commit_all(tree, f"feat: 続き\n\nWI: {following}")

@@ -76,14 +76,9 @@
 Linuxでは、エラーに示された所有元のPID・起動時刻と実行コマンドを照合し、現行の受付先や自身の接続先でなく、ほかのセッションを含めて作業や子プロセスがないと確認できた場合だけ、`kill -TERM <owner_pid>`で旧管理サービスに終了を求める。
 終了しなくても強制終了は避ける。
 
-### 旧環境からの移行時の補足
+### 旧MCP定義`codex`が残る場合
 
-- スキル名と手動複製環境: AWI登録・振り返り・セッションの書き出しは[目的を伝えて依頼](claude-code-workflows.md#対話型)できる。
-  作業を指定するなら`/agent-toolkit:atk-mode <作業>`（Codexは`$atk-mode <作業>`）または同名の直接スキルで起動する。
-  `atk run-skill agent-toolkit:review-session --args batch`も継続利用できる。
-  スキルディレクトリを手作業で複製した環境では、古い`wi-standards`と`user-confirmation-and-report`を削除し、再独立した5スキル（`refine-prompt`・`review-external-writes`・`add-awi-by-user`・`review-session`・`export-session`）を複製し直す
-- 共有管理サービスへの初回移行: 接続単位管理からの初回移行時のみ、起動中のセッションは終了まで旧接続を使い次の通常起動から共有サービスへ切り替わる（導入後の通常更新では進行中turn終了後の次入力から新サービスが処理。理由は[寿命と自動終了](../development/design-agents-server.md#寿命と自動終了)）
-- 旧MCP定義`codex`の除去: 過去のUser scope定義`codex`（`codex mcp-server`）は自動除去されるが、残った場合は内容を確認してから次で削除する
+過去のUser scope定義`codex`（`codex mcp-server`）は自動除去されるが、残った場合は内容を確認してから次で削除する。
 
 ```bash
 claude mcp get codex

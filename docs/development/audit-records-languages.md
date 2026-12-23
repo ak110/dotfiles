@@ -12,13 +12,6 @@
   [同版のCSPビルドの`x-html`実装](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/csp/src/directives/x-html.js)で、`html`ディレクティブが挿入せずエラーを通知することを確かめる。
   別の版を調べるときは、対象版で同じ資料と実装を確認する。
 
-## agent-basics/skills/coding-standards/references/drizzle.md：クエリ・トランザクション・SQLインジェクション対策：2026年9月16日
-
-2026年9月16日、参考実利用バージョンの取得元を確認した。
-`~/glatasks/package.json`は`drizzle-orm`を`^0.45.2`、`drizzle-kit`を`^0.31.10`で指定する。
-再検証は同ファイルから、この2つの依存のバージョン指定を取得する。
-いずれかの依存が更新されたときに再検証する。
-
 ## agent-basics/skills/coding-standards/references/gitlab-ci.md：lint / 検証：2026年12月12日
 
 - 観測日: 2026年12月12日。
@@ -37,9 +30,9 @@
   - 現行環境を再検証するときは、対象ホストの`/api/v4/version`で`version`と`revision`を確認し、その版のAPI資料と対応する実装をたどる。
     当時のcommitの結果とは区別して記録する。
 
-## agent-basics/skills/writing-standards/references/textlint-violations.md：逐語引用の検出範囲：2026年9月5日
+## agent-basics/skills/writing-standards/references/text-checks.md：チェックの対象範囲と逐語引用の検出範囲：2026年9月5日
 
-本表は2026年9月5日に実際に動かして確かめた結果である。
+検出範囲は、2026年9月5日に実際に動かして確かめた結果である。
 次の1文を地の文、引用ブロック、フェンス付きコードブロックへ置いた3つのサンプルファイルを作成し、pyfltr 3.17.8の`textlint`・`colloquial-check`にかけた。
 
 ```text
@@ -47,7 +40,7 @@
 ```
 
 地の文では口語表現チェックとtextlintの弱い表現がいずれも検出され、引用ブロックではtextlintの弱い表現だけが検出され、フェンス付きコードブロックではいずれも検出されなかった。
-em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`にかけたところ、引用ブロックでは検出され、フェンス付きコードブロックでは検出されなかった。
+em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_toolkit/_atk/check_dash.py`にかけたところ、引用ブロックでは検出され、フェンス付きコードブロックでは検出されなかった。
 再検証は同じ3つのサンプルファイルを再度作成し、同じ手順で検出の有無を対にして確認する。
 
 ## agent-basics/skills/coding-standards/references/python.md：実行環境：2026年8月17日
@@ -95,13 +88,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   [`$effect`の依存の説明](https://svelte.dev/docs/svelte/$effect#Understanding-dependencies)で、同期的に読む値と`await`の後などで読む値の扱いを比べる。
   [Svelte 5.29.0の`attachments.js`](https://github.com/sveltejs/svelte/blob/svelte%405.29.0/packages/svelte/src/internal/client/dom/elements/attachments.js)の`attach`で、関数の取得と実行が`effect`の内側にあることを確かめる。
 
-## agent-basics/skills/agent-document-standards/references/role-standards.md：Claude Codeのfrontmatter：2026年8月19日
-
-2026年8月19日、`skills`で宣言したスキルの本文がサブエージェントへ注入される際に、所在ディレクトリの絶対パスの表示が付随することをサブエージェントの記録で確認した。
-公式ドキュメントはこの表示を記載していない。
-再検証は`skills`を宣言した定義から起動したサブエージェントの記録を読み、注入されたスキル本文の直前または直後に所在の絶対パスが現れるかを確認する。
-
-## agent-basics/skills/agent-document-standards/references/role-standards.md：コンテキスト境界：2026年9月13日
+## agent-basics/skills/agent-document-standards/references/agent-skills.md：サブエージェント定義の登録と配送：2026年9月13日
 
 2026年9月13日時点で、`main`と名前付きエージェントを列挙した名簿はClaude Code v2.1.206以降で付くことを確認した。
 再検証は`tools`に`SendMessage`を含む定義を、ほかの名前付きエージェントが稼働するセッションから起動し、サブエージェントの記録に名簿が現れるかと`claude --version`のバージョンを確認する。
@@ -141,7 +128,11 @@ Claude Agent SDK 0.2.168の起動環境はos.environへoptions.envを重ねる�
 - 観測したバージョン: Hypothesis 6.170.24、pytest 9.2.0、Git 2.34.1、基点commit `25566573beef57c1924f59c27830ac4a021fd8e3`。
 - 再検証手段: 既存の差分を壊さないよう、`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」の手順で回収予定の作業ツリーを作り、`make sync`で環境をそろえる。
   その作業ツリーで、変更なし、負の対照A、負の対照Bの各状態について次のコマンドを実行する。
-  `UV_NO_SYNC=true uv run --frozen pytest -p no:cacheprovider -q "<上記ファイル>::<上記試験>" --hypothesis-seed=0 --durations=1`
+
+  ```sh
+  UV_NO_SYNC=true uv run --frozen pytest -p no:cacheprovider -q "<上記ファイル>::<上記試験>" --hypothesis-seed=0 --durations=1
+  ```
+
   Aは`local-0.txt`の欠落、Bは`base.txt`の内容の差で失敗することを確かめる。
   各対照の後は`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、`git diff --quiet`の成功と試験の成功を確かめる。
   最後に`atk trial-worktree finish <id> --expected-path <作成先> --discard`で作業ツリーを回収する。

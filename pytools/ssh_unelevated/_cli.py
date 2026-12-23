@@ -9,7 +9,6 @@ import base64
 import codecs
 import contextlib
 import dataclasses
-import io
 import json
 import os
 import pathlib
@@ -24,6 +23,7 @@ from collections.abc import Sequence
 from importlib import resources
 
 import psutil
+from agent_toolkit._atk.outcome import force_utf8_stdio
 
 from pytools._internal.cli import enable_completion
 from pytools._internal.common import process_scope
@@ -204,9 +204,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.control_path is not None and (os.name != "posix" or not args.control_path.is_absolute()):
         parser.error("--control-pathはPOSIXの既存の管理接続を絶対パスで指定する")
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    force_utf8_stdio()
     if args.interpret_result is not None:
         _finish(*interpret_relayed(sys.stdin.buffer.read(), run_id=args.interpret_result, host=args.host, timeout=args.timeout))
     try:
