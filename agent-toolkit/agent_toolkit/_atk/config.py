@@ -103,6 +103,9 @@ __all__ = [
 ]
 
 
+_ACCOUNT_REPAIR = "対象のキーとアカウントの指定を直して再実行する"
+
+
 def save_mutable_settings(updates: dict[str, str]) -> bool:
     """変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。
 
@@ -175,8 +178,7 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
     return True
 
 
-def clear_mutable_setting(key: str) -> bool:
-    """端末の保存値（共有設定を含む）からキーを消して既定値へ戻し、保存内容が変わったかを返す。  pyfltr: allow-comment"""
+def check_clearable(key: str) -> None:
     if not config_defaults.follows_default(key):
         if key in _config_settings.ACCOUNT_SETTING_ENGINE:
             raise _next_action.ActionableError(
@@ -191,6 +193,11 @@ def clear_mutable_setting(key: str) -> bool:
                 else "`atk config set <KEY> --account <ACCOUNT> --clear`でアカウントの行のキーごとに消す"
             ),
         )
+
+
+def clear_mutable_setting(key: str) -> bool:
+    """端末の保存値（共有設定を含む）からキーを消して既定値へ戻し、保存内容が変わったかを返す。  pyfltr: allow-comment"""
+    check_clearable(key)
     # 既定値の保存はキーの削除になり、サービスの切替などの保存時の処理も同じ経路で通る。  pyfltr: allow-comment
     return save_mutable_settings({key: _config_settings.mutable_setting_default(key)})
 
@@ -204,19 +211,11 @@ def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
     return config_shared_migration.update_shared_settings(path, lambda current: current | updates)
 
 
-def resolved_settings(home: pathlib.Path) -> dict[str, str]:
-    return {
-        **setting_paths(home),
-        **{
-            key: env_values.public(
-                key,
-                resolve_for_current_account(key)
-                if key in _config_settings.ACCOUNT_SETTING_ENGINE
-                else resolve_mutable_setting(key),
-            )
-            for key in _config_settings.MUTABLE_KEY_DEFAULTS
-        },
-    }
+def _public_setting(key: str) -> str:
+    return env_values.public(
+        key,
+        resolve_for_current_account(key) if key in _config_settings.ACCOUNT_SETTING_ENGINE else resolve_mutable_setting(key),
+    )
 
 
 def _warn_private_notes_typo() -> None:
@@ -294,13 +293,6 @@ def _fast_start_report() -> str:
 
 
 def _cmd_config_clear(args: argparse.Namespace) -> None:
-    if args.value is not None:
-        raise ValueError(Check.MISTAKE.explain("`--clear`では値を指定しない"))
-    if args.key not in _config_settings.MUTABLE_KEY_DEFAULTS:
-        raise _next_action.ActionableError(
-            Check.MISTAKE.explain(f"変更できない設定キーを指定した: {args.key}"),
-            next_action=f"変更可能なキーから選び直す: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}",
-        )
     changed = clear_mutable_setting(args.key)
     default = config_defaults.default_value(args.key)
     config_verify.verify_saved_setting(args.key, default)
@@ -315,10 +307,6 @@ def _cmd_config_get_account(args: argparse.Namespace) -> None:
 
 
 def _cmd_config_set_account(args: argparse.Namespace) -> None:
-    if args.key not in _config_settings.ACCOUNT_SETTING_ENGINE:
-        raise ValueError(Check.MISTAKE.explain(f"アカウントごとに値を持てないキーである: {args.key}"))
-    if args.clear == (args.value is not None):
-        raise ValueError(Check.MISTAKE.explain("`--account`では値を指定するか`--clear`を指定する（どちらか一方）"))
     account = config_accounts.account_target(args.account, args.key)
     config_accounts.update_account_setting(account, args.key, None if args.clear else args.value)
     if not args.clear:
@@ -334,21 +322,24 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         try:
             _cmd_config_get_account(args)
         except ValueError as error:
-            _outcome.report_failure(str(error), next_action="対象のキーとアカウントの指定を直して再実行する")
+            _outcome.report_failure(str(error), next_action=_ACCOUNT_REPAIR)
             sys.exit(2)
         return
     requested_keys = cast(list[str], args.key)
-    settings = resolved_settings(home)
+    settings = setting_paths(home)
     if "gemini_api_key" in requested_keys:
         raise ValueError(Check.MISTAKE.explain(env_values.GEMINI_MIGRATION))
-    unknown_keys = [key for key in requested_keys if key not in settings and key not in _config_settings.MODEL_DEFAULTS]
+    available = [*settings, *_config_settings.MUTABLE_KEY_DEFAULTS, *_config_settings.MODEL_DEFAULTS]
+    unknown_keys = [key for key in requested_keys if key not in available]
     if unknown_keys:
         _outcome.report_failure(
             f"未知の設定キーを指定した: {', '.join(unknown_keys)}",
-            next_action=f"利用可能なキーから選び直す: {', '.join([*settings, *_config_settings.MODEL_DEFAULTS])}",
+            next_action=f"利用可能なキーから選び直す: {', '.join(available)}",
             check=Check.MISTAKE,
         )
         sys.exit(2)
+    # 指定のないキーの不正な値で、指定したキーの取得を止めない。  pyfltr: allow-comment
+    settings.update({key: _public_setting(key) for key in requested_keys if key in _config_settings.MUTABLE_KEY_DEFAULTS})
     # 工程別モデルのキーは設定ではなく、その工程の現在の候補列を返す。  pyfltr: allow-comment
     settings.update(
         {
@@ -373,15 +364,64 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
     background_sync.warn_if_unhealthy(notes)
 
 
+def validate_set(key: str, value: str | None, *, account: str | None = None, clear: bool = False) -> None:
+    """`atk config set`の引数を、保存の前に検査する。承認の依頼も同じ検査を使う。  pyfltr: allow-comment"""
+    if key in _config_settings.RETIRED_PERMISSIONS:
+        raise ValueError(Check.MISTAKE.explain(_config_settings.PERMISSION_GUIDANCE))
+    if key == "gemini_api_key":
+        raise ValueError(Check.MISTAKE.explain(env_values.GEMINI_MIGRATION))
+    if key in _config_settings.MODEL_DEFAULTS:
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain(f"{key}の代わりに{key}sを指定してください。{_config_settings.STAGE_MODEL_GUIDANCE}"),
+            next_action="`atk config usage`で現在の候補を確認する",
+        )
+    if account is not None:
+        if key not in _config_settings.ACCOUNT_SETTING_ENGINE:
+            raise _next_action.ActionableError(
+                Check.MISTAKE.explain(f"アカウントごとに値を持てないキーである: {key}"), next_action=_ACCOUNT_REPAIR
+            )
+        if clear == (value is not None):
+            raise _next_action.ActionableError(
+                Check.MISTAKE.explain("`--account`では値を指定するか`--clear`を指定する（どちらか一方）"),
+                next_action=_ACCOUNT_REPAIR,
+            )
+        return
+    if clear and value is not None:
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain("`--clear`では値を指定しない"),
+            next_action=f"既定値へ戻すなら`atk config set {key} --clear`、値を変えるなら`--clear`を外して再実行する",
+        )
+    if not clear and value is None:
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain("設定する値が無い"), next_action=f"`atk config set {key} <VALUE>`で値を指定する"
+        )
+    if key not in _config_settings.MUTABLE_KEY_DEFAULTS:
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain(f"変更できない設定キーを指定した: {key}"),
+            next_action=f"変更可能なキーから選び直す: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}",
+        )
+    if value is None:
+        check_clearable(key)
+        return
+    if key in _config_settings.ACCOUNT_SETTING_ENGINE:
+        raise _next_action.ActionableError(
+            Check.MISTAKE.explain(f"{key}はアカウントごとの設定であり、端末の値としては保存できない"),
+            next_action=account_setting_guidance(key),
+        )
+    try:
+        _config_settings.validate_mutable_setting(key, value)
+    except ValueError as error:
+        raise _next_action.ActionableError(
+            f"設定値の書式が不正である。{error}",
+            next_action=f"受理可能書式の値で`atk config set {key} <VALUE>`を再実行する",
+        ) from error
+
+
 def _cmd_config_set(args: argparse.Namespace) -> None:
     account, clear = getattr(args, "account", None), getattr(args, "clear", False)
-    if args.key in _config_settings.RETIRED_PERMISSIONS:
-        raise ValueError(Check.MISTAKE.explain(_config_settings.PERMISSION_GUIDANCE))
-    if args.key == "gemini_api_key":
-        raise ValueError(Check.MISTAKE.explain(env_values.GEMINI_MIGRATION))
+    validate_set(args.key, args.value, account=account, clear=clear)
     if args.key == "gemini_credits_api_key" and not clear:
         print(env_values.GEMINI_NOTICE, file=sys.stderr)
-    _reject_stage_model_key(args.key)
     if account is not None or clear:
         try:
             if account is None:
@@ -389,41 +429,10 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
             else:
                 _cmd_config_set_account(args)
         except ValueError as error:
-            action = (
-                error.next_action
-                if isinstance(error, _next_action.ActionableError)
-                else "対象のキーとアカウントの指定を直して再実行する"
-            )
+            action = error.next_action if isinstance(error, _next_action.ActionableError) else _ACCOUNT_REPAIR
             _outcome.report_failure(str(error), next_action=action)
             sys.exit(2)
         return
-    if args.value is None:
-        _outcome.report_failure(
-            "設定する値が無い", next_action=f"`atk config set {args.key} <VALUE>`で値を指定する", check=Check.MISTAKE
-        )
-        sys.exit(2)
-    if args.key not in _config_settings.MUTABLE_KEY_DEFAULTS:
-        _outcome.report_failure(
-            f"変更できない設定キーを指定した: {args.key}",
-            next_action=f"変更可能なキーから選び直す: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}",
-            check=Check.MISTAKE,
-        )
-        sys.exit(2)
-    if args.key in _config_settings.ACCOUNT_SETTING_ENGINE:
-        _outcome.report_failure(
-            f"{args.key}はアカウントごとの設定であり、端末の値としては保存できない",
-            next_action=account_setting_guidance(args.key),
-            check=Check.MISTAKE,
-        )
-        sys.exit(2)
-    try:
-        _config_settings.validate_mutable_setting(args.key, args.value)
-    except ValueError as error:
-        _outcome.report_failure(
-            f"設定値の書式が不正である。{error}",
-            next_action=f"受理可能書式の値で`atk config set {args.key} <VALUE>`を再実行する",
-        )
-        sys.exit(2)
     value = _config_settings.normalize_setting(args.key, args.value)
     save_mutable_settings({args.key: value})
     config_verify.verify_saved_setting(args.key, value)
@@ -441,17 +450,6 @@ def _show_passkeys() -> None:
     for item in auth_store.passkey_list()["items"]:
         created = display_time.format_display_time(item["created_at"])
         print(f"  {item['name']}（登録: {created}、開くURLのホスト名: {item['rp_id']}）")
-
-
-def _reject_stage_model_key(key: str) -> None:
-    """撤去した工程別モデルの設定を指定したら、移行の案内を示して終了2で終える。  pyfltr: allow-comment"""
-    if key in _config_settings.MODEL_DEFAULTS:
-        _outcome.report_failure(
-            f"{key}の代わりに{key}sを指定してください。{_config_settings.STAGE_MODEL_GUIDANCE}",
-            next_action="`atk config usage`で現在の候補を確認する",
-            check=Check.MISTAKE,
-        )
-        sys.exit(2)
 
 
 def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
@@ -579,9 +577,7 @@ def dispatch(
                     observe_usage()
             print(json.dumps(config_screen.settings_snapshot(home)))
         elif sub == "update":
-            payload = json.load(sys.stdin.buffer)
-            if not isinstance(payload, dict):
-                raise ValueError(Check.MISTAKE.explain("標準入力に設定操作のJSONオブジェクトを指定してください"))
+            payload = config_screen.settings_operation(json.load(sys.stdin.buffer))
             if getattr(args, "wallet_rpc", False):
                 print(json.dumps(payg_remote.dispatch(payload)))
                 return 0
@@ -604,9 +600,7 @@ def dispatch(
         next_action = (
             error.next_action
             if isinstance(error, _next_action.ActionableError)
-            else "理由に示された指定を直して再実行する。今の登録は`atk config repos list`で確かめる"
-            if sub == "repos"
-            else "`atk config show`で現在値を確認し、`atk config set <KEY> <VALUE>`で不正な値を直して再実行する"
+            else "理由に示された指定か値を直して再実行する。今の値は`atk config show`、登録は`atk config repos list`で確かめる"
         )
         if sub == "repos" and getattr(args, "publisher", None) is not None:
             next_action = (
