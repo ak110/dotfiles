@@ -16,6 +16,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import mcp_tools, shared_roots
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _conversation_records, _finish, _service, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 
@@ -27,7 +28,7 @@ async def test_start_followup_handoff_and_wait(
     caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     async with _service(tmp_path) as (manager, writer, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         _conversation_records(monkeypatch, tmp_path)
         started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore")
         session_id = started["session_id"]
@@ -61,7 +62,7 @@ async def test_new_assignment_to_finished_session_reaches_successor(
     caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     async with _service(tmp_path) as (manager, writer, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         _conversation_records(monkeypatch, tmp_path)
         started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore")
         session_id = started["session_id"]
@@ -92,7 +93,7 @@ async def test_wait_reports_a_worker_left_by_a_crashed_service(
 ) -> None:
     """管理サービスと担当のCLIが異常終了した後の待機は中断を返し、書き手が動く間は待つ。  pyfltr: allow-comment"""
     async with _service(tmp_path) as (manager, writer, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
         await writer.flush_async()
         exited = {"pid": 2**22 - 1, "create_time": 1.0}
@@ -132,7 +133,7 @@ async def test_notice_sent_with_a_provisional_id_reaches_the_caller(
     """会話IDを起動の前に知らされない担当（OpenCode）の通知が、委譲元の待機に出る。  pyfltr: allow-comment"""
     provisional = "0" * 32
     async with _service(tmp_path) as (manager, writer, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
         await writer.flush_async()
         shared_roots.write_host_alias("root-session", provisional, session_id, tmp_path)

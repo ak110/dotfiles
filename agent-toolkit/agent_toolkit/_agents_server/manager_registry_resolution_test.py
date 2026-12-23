@@ -21,6 +21,7 @@ from agent_toolkit._testing.agents_server_support import (
     _publish_recovered_session,
     strip_released_resume_info,
 )
+from agent_toolkit._testing.service_index_support import own_as
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -74,9 +75,9 @@ async def test_show_returns_terminal_session_restored_from_registry(
 ) -> None:
     async with _manager_with_fake("codex") as (manager, _):
         session_id = "9f2a37f4-40f8-4d38-9c1b-1f6f9f52a1c3"
-        monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", owner)
+        own_as(monkeypatch, owner)
         _publish_recovered_session(monkeypatch, tmp_path, session_id, "completed")
-        monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", "queried")
+        own_as(monkeypatch, "queried")
 
         response = await manager.show_session(session_id)
 
@@ -98,7 +99,7 @@ async def test_show_does_not_attribute_terminal_snapshot_to_later_turn(
             session_registry.Resolution.RUNNING, server_instance="new-owner", recorded_turn_seq=2
         )
         monkeypatch.setattr(manager, "_show_registry_record", AsyncMock(return_value=record))
-        monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", "queried")
+        own_as(monkeypatch, "queried")
 
         response = await manager.show_session(session.session_id)
 

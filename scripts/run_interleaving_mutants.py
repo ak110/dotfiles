@@ -61,56 +61,6 @@ _SERVER = "agent-toolkit/agent_toolkit/_agents_server"
 _ATK = "agent-toolkit/agent_toolkit/_atk"
 MUTANTS = (
     Mutant(
-        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
-        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
-        "no-recovery-launch",
-        "性質1・2: 終了コード1",
-    ),
-    Mutant(
-        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
-        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
-        "denied-as-absent",
-        "性質8: 読めない記録を不在とみなして起動した",
-    ),
-    Mutant(
-        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
-        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
-        "receive-ignores-redirect",
-        "性質1: 再接続先 []",
-    ),
-    Mutant(
-        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
-        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
-        "ignore-cancel",
-        "性質9: 取り消し後も応答待ち",
-    ),
-    Mutant(
-        f"{_SERVER}/service_update_interleaving_test.py",
-        "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT",
-        "freeze-without-waiting",
-        "性質1: 旧世代が新しいturnの受付を処理中のまま公開した",
-    ),
-    Mutant(
-        f"{_SERVER}/service_update_interleaving_test.py",
-        "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT",
-        "observe-ignores-preparing",
-        "性質4:",
-    ),
-    Mutant(
-        f"{_SERVER}/rotation_receipt_model_test.py",
-        "AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT",
-        "per-recipient-journal",
-        "'once-unless-crashed'",
-        ("test_ownership_and_announcement_model",),
-    ),
-    Mutant(
-        f"{_SERVER}/rotation_receipt_model_test.py",
-        "AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT",
-        "no-owner-check",
-        "'lost'",
-        ("test_ownership_and_announcement_model",),
-    ),
-    Mutant(
         f"{_SERVER}/runner_interleaving_test.py",
         "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
         "resend-taken",

@@ -16,7 +16,8 @@ def configured_model_changed(session: SessionState) -> bool:
     return configured_model.is_handoff_error(session.error)
 
 
-async def switch(manager: ManagerStart, session: SessionState) -> bool:
+async def switch(manager: ManagerStart, session: SessionState) -> SessionState | None:
+    """始まる前に利用上限で断られた会話を、次の候補で始め直して返す。当たらないか失敗ならNoneを返す。  pyfltr: allow-comment"""
     request = session.start_request
     candidate = state.selected_candidate(session)
     if (
@@ -27,7 +28,7 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
         or session.has_started_work
         or not configured_model_changed(session)
     ):
-        return False
+        return None
     session.unstarted_switch_attempted = True
     excluded = {**session.unstarted_switch_excluded, candidate: engine_availability.usage_limit_reason(session)}
     try:
@@ -46,12 +47,12 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
                 task_role=session.task_role,
                 replaces=session.session_id,
             )
-    except Exception:  # noqa: BLE001  # 切替の失敗は警告に残し、呼び出し元へ偽で返す
+    except Exception:  # noqa: BLE001  # 切替の失敗は警告に残し、元の失敗を結果にする
         _LOG.warning("起動直後の利用上限の切り替えに失敗: session_id=%s", session.session_id, exc_info=True)
-        return False
+        return None
     successor = manager.sessions.get(response["session_id"])
     if successor is not None:
         successor.switched_from_candidates = response.get("excluded_candidates")
         successor.unstarted_switch_excluded = excluded
     await manager._abandon_unavailable_session(session)
-    return True
+    return successor

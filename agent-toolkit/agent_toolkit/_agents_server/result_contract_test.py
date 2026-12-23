@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import ResultMessage
 
 
@@ -421,7 +422,7 @@ async def test_cli_role_model_change_rejects_public_reply_but_keeps_result_recov
         backend = backend_type()
         owner.sessions[session.session_id] = session
         monkeypatch.setattr(owner, "_backend", Mock(return_value=backend))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", owner)
+        manager_conversation.use(monkeypatch, owner)
         monkeypatch.setattr(backend, "_start_turn", started)
         message = "続行できない理由: 入力が必要"
         assert result_contract.hold_invalid_result(session, {"status": "completed", "agent_message": message, "error": None})

@@ -3,12 +3,11 @@ import json
 import os
 import pathlib
 import shutil
-import sys
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import plugin_root, service_forward
+from agent_toolkit._agents_server import plugin_root
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import plugin_environment, plugin_root_leases, state_paths
 
@@ -276,11 +275,8 @@ def test_service_start_reservation_keeps_shared_root_until_the_child_registers(t
             return plugin_root_leases.psutil.STATUS_RUNNING
 
     monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [ElevatedChild()])
-    with (tmp_path / "stderr.log").open("ab") as stderr:
-        child = service_forward._launch_service(
-            [sys.executable, "-c", "pass"], [{}], stderr=stderr, cwd=root, env=dict(os.environ)
-        )
-    child.wait()
+    # 更新の前の版が残す、起動の途中の印。  # pyfltr: allow-comment
+    (plugin_root_leases._directory() / f"{plugin_root_leases._key(root.parent)}.start").touch()
     future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=30)
     managed_temp.sweep_managed_temp(now=future)
     assert root.is_dir()

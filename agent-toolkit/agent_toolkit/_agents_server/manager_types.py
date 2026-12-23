@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, TypeGuard
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import engine_types
 from agent_toolkit._common.agents_server_tools import StartMode
@@ -154,19 +154,6 @@ class Started(StartFields):
 
 class HandoffStarted(Started):
     cwd: str
-
-
-class HandoffFailed(TypedDict):
-    status: Literal["failed"]
-    excluded_candidates: list[ExcludedCandidate]
-    reason: NotRequired[str]
-
-
-type HandoffOutcome = HandoffStarted | HandoffFailed
-
-
-def published(response: HandoffOutcome) -> TypeGuard[HandoffStarted]:
-    return response["status"] in {"running", "completed"}
 
 
 class HandoffRequired(TypedDict):

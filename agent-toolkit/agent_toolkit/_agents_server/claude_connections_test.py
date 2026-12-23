@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import claude_connection, config, config_env
 from agent_toolkit._common import connection_limit, file_lock, payg_spending, runtime_environment, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -96,7 +97,7 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
                 client_factory=factory,
             )
             install_backend(manager, "claude", backend)
-            monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+            manager_conversation.use(monkeypatch, manager)
             params = {**_observed_input_params("add-wi.subagent.md", tmp_path), "投入経路": route}
             result = await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
             session = manager.sessions[result["session_id"]]
@@ -432,7 +433,7 @@ async def test_credit_shortage_of_another_conversation_moves_credits_back_for_ne
         lambda *_args, **_kwargs: claude_connection.Candidates((credits, claude_connection.Connection("subscription"))),
     )
     now = 1000.0
-    monkeypatch.setattr(api_credits.time, "monotonic", lambda: now)
+    monkeypatch.setattr(api_credits, "time", SimpleNamespace(time=lambda: now))
     failed = state.SessionState(
         "conversation-a",
         str(tmp_path),
@@ -447,6 +448,10 @@ async def test_credit_shortage_of_another_conversation_moves_credits_back_for_ne
         resume_waits.begin_usage_limit_wait(
             failed, {"status": "failed", "error": {"message": "Credit balance is too low"}, "agent_message": ""}
         )
+    # 保存は切り替えを待たせず裏で行うため、次の担当の起動の前に終わらせる。  # pyfltr: allow-comment
+    async with asyncio.timeout(10):
+        while usage_observation.read_credit_shortage(f"claude:{failed.claude_credit_source}") is None:
+            await asyncio.sleep(0.01)
     if change == "value":
         config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-b\n"})
     elif change == "expired":

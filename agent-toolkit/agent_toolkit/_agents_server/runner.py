@@ -40,6 +40,7 @@ from agent_toolkit._agents_server import (
     session_errors,
     state,
     status_rows,
+    unstarted_switch,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.resume_waits import has_pending_auto_resume_targets
@@ -293,6 +294,8 @@ class Runner:
 
     def finish(self, session: SessionState) -> None:
         payload = {**terminal_result_payload(session), "label": session.label}
+        if session.switched_from_candidates:
+            payload["excluded_candidates"] = session.switched_from_candidates
         agents_db.update(
             self.connection,
             self.agent_id,
@@ -733,7 +736,7 @@ class Runner:
             task.result()
         self.tasks = {key: task for key, task in self.tasks.items() if self._unanswered(key)}
         session = self.session
-        if session is not None and not session.result_available:
+        if session is not None and (not session.result_available or await self._switch(session)):
             return False
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:
@@ -748,6 +751,23 @@ class Runner:
             self._close(self._take_answers())
         elif self.answers:
             agents_db.update(self.connection, self.agent_id, state="done", answers=self._take_answers())
+        return True
+
+    async def _switch(self, session: SessionState) -> bool:
+        """始まる前に利用上限で断られた最初のturnを、結果にせず次の候補で始め直す。  pyfltr: allow-comment"""
+        if self.closing or self.yields or self.returned_turn == session.turn_seq:
+            return False
+        # 失敗した会話を作業中に数えたまま、次の会話の許可を待たない。  # pyfltr: allow-comment
+        self.save(force=True)
+        self.manager.request_id = self.opening
+        try:
+            successor = await unstarted_switch.switch(self.manager, session)
+        finally:
+            self.manager.request_id = None
+        if successor is None:
+            return False
+        self.conv_id = successor.session_id
+        self.save(force=True)
         return True
 
     def _unanswered(self, message_id: int) -> bool:

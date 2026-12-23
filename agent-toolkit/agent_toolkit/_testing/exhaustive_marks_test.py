@@ -26,14 +26,6 @@ def _parameters(module_name: str, function_name: str) -> list:
             "test_every_interleaving_keeps_lane_allocation_contract",
             lambda _parameter: True,
         ),
-        (
-            "agent_toolkit._agents_server.service_update_interleaving_test",
-            "test_update_preparation_keeps_single_writer_and_progress",
-            lambda parameter: (
-                parameter.values[0].name
-                not in importlib.import_module("agent_toolkit._agents_server.service_update_interleaving_test")._QUICK
-            ),
-        ),
     ],
 )
 def test_heavy_scenarios_disable_whole_test_timeout_and_light_ones_keep_default(module_name, function_name, heavy):

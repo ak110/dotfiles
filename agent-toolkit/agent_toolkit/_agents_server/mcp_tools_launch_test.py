@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import launch_requests, mcp_tools, tool_descri
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _MODE_INPUT_CASES,
     _manager_with_fake,
@@ -40,7 +41,7 @@ async def test_start_observation_is_bound_before_returning_to_mcp(
     """公開startは応答より先に、実際に起動したsessionへ起動識別子を渡す。"""
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         token = "0123456789abcdef" * 2
         response = await mcp_tools.start(
             str(tmp_path), mode="explore", prompt="調査", model_type="codex:model/high", start_observation=token, **_OVERRIDE
@@ -53,7 +54,7 @@ async def test_start_observation_is_bound_before_returning_to_mcp(
 async def test_start_tools_accept_model_type_override(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     requested = _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         override = "codex:model/high"
         task_document = launch_requests.resolve_task_document_path("exec")
 
@@ -85,7 +86,7 @@ async def test_start_tools_accept_model_type_override(monkeypatch: pytest.Monkey
 async def test_start_tools_use_task_settings_without_override(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     requested = _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
 
         default = await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査")
         named = await mcp_tools.start(str(tmp_path), mode="explore", prompt="調査", model_type="review")
@@ -117,7 +118,7 @@ async def test_role_override_warning_keeps_requested_candidate(
     requested = _recording_candidates(monkeypatch)
     document = launch_requests.resolve_task_document_path(role)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         response = await mcp_tools.start(
             str(tmp_path),
             subagent_md_path=str(document),
@@ -143,7 +144,7 @@ async def test_free_prompt_direct_candidates_warn_without_rejection(
 ) -> None:
     requested = _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         response = await mcp_tools.start(
             str(tmp_path), mode="delegate", prompt="確定済み作業", model_type="codex:model/high", **_OVERRIDE
         )
@@ -155,7 +156,7 @@ async def test_free_prompt_direct_candidates_warn_without_rejection(
 async def test_start_label_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         exec_document = launch_requests.resolve_task_document_path("exec")
         exec_params = {**_observed_input_params(exec_document.name, tmp_path), "レーン識別子": "lane-01"}
         explain_document = launch_requests.resolve_task_document_path("external-write-review")
@@ -229,7 +230,7 @@ async def test_start_rejects_missing_and_mixed_mode_inputs_before_creating_sessi
     named: str,
 ) -> None:
     manager = SimpleNamespace(start=AsyncMock())
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ToolError) as raised:
         await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": mode, **inputs})
@@ -256,7 +257,7 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
 ) -> None:
     response = {"session_id": "unexpected", "status": "running", "label": "担当"}
     manager = SimpleNamespace(start=AsyncMock(return_value=response))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = {"command": "git status", "summary_policy": "終了状態"} if mode == "shell" else {"prompt": "調査"}
 
     with pytest.raises(ToolError) as raised:
@@ -288,7 +289,7 @@ async def test_start_freeform_modes_keep_lightweight_stages_and_explicit_candida
     requested = _recording_candidates(monkeypatch)
     models = ["review", "review_fast", "chores", "chores_fast", "write", "codex:model/high"]
     async with _manager_with_fake("codex") as (manager, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         for model_type in models:
             if mode == "shell":
                 response = await mcp_tools.start(
@@ -317,7 +318,7 @@ async def test_start_routes_each_mode_to_launch_kind_model_and_label(
 
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", candidates)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         task_document = launch_requests.resolve_task_document_path("exec")
         contract = tmp_path / "work-contract.md"
         contract.write_text("目的: 各リポジトリの履歴を読み取って照合する。", encoding="utf-8")
@@ -371,7 +372,7 @@ async def test_direct_override_refused_before_backend_start(
     evidence: str | None,
 ) -> None:
     manager = SimpleNamespace(start=AsyncMock())
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError, match="model_override|haiku"):
         await mcp_tools.start(
             str(tmp_path),
@@ -410,7 +411,7 @@ async def test_start_uses_configured_write_without_model_override(
         "task": {"subagent_md_path": str(task)},
     }
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         result = await mcp_tools.mcp.call_tool("start", {"cwd": str(tmp_path), "mode": route, **inputs[route]})
         assert isinstance(result, CallToolResult)
         assert result.structured_content is not None
@@ -428,7 +429,7 @@ async def test_freeform_execute_and_exec_use_execute_model_not_write_model(
     contract = tmp_path / "work-contract.md"
     contract.write_text("目的: 割り当て済みの範囲を実装する。", encoding="utf-8")
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         delegated = await mcp_tools.start(
             str(tmp_path),
             mode="delegate",

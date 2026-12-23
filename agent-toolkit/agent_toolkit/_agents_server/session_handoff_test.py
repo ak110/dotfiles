@@ -18,7 +18,6 @@ from mcp.types import CallToolResult
 from agent_toolkit._agents_server import (
     handoff_next_action,
     launch_requests,
-    manager_start,
     mcp_tools,
     record_paths,
     resume_waits,
@@ -28,6 +27,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk import config
 from agent_toolkit._common import delegated_session, session_registry, task_documents, unavailable_candidates
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _codex_model_rejected_error,
@@ -173,14 +173,7 @@ async def test_new_assignment_handoff_leaves_predecessor_input_and_result_untouc
         assert predecessor.result_available and not predecessor.result_delivered
         assert backend.send_calls == 0
 
-        recorded: list[str] = []
-
-        async def record(response):
-            recorded.append(response["session_id"])
-
-        with manager_start.HANDOFF_FINISH.set(record):
-            successor = await manager.start_handoff(response["handoff_from"], record_only=response["handoff_record_only"])
-        assert recorded == [successor["session_id"]]
+        successor = await manager.start_handoff(response["handoff_from"], record_only=response["handoff_record_only"])
         assert successor["session_id"] != predecessor.session_id
         assert backend.release_calls == [predecessor.session_id]
         assert str(path) in backend.prompts[-1]
@@ -213,7 +206,7 @@ def test_record_only_handoff_keeps_original_and_references_without_accumulating_
     assert json.loads(followups.read_text(encoding="utf-8")) == list(session.followup_prompts)
     assert "原依頼と認可" in first
     assert f"引き継ぎ記録先: {handoff}（継続）" in first
-    assert str(record_extractor) in first and "collect_handoff" in first
+    assert str(record_extractor) in first and "atk agents wait" in first
     assert all(text not in first for text in ("長い指示", "最新の追送と認可", "長い返却"))
     session.session_id = "codex-second"
     session.prompt = first
@@ -267,7 +260,7 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
     async with _manager_with_fake("codex") as (manager, first):
         second = FakeBackend(manager.sessions, "claude")
         _install_backend(manager, "claude", second)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start(
             stage,
             "元の作業",
@@ -325,7 +318,7 @@ async def test_handoff_instruction_reaches_successor_first_turn_after_restored_w
     del record_extractor
     async with _manager_with_fake("codex") as (manager, backend):
         _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         stage = "execute" if launch_kind == "delegate" else "chores_fast"
         started = await manager.start(stage, "元の作業", str(tmp_path), launch_kind=launch_kind, label="担当")
         predecessor = manager.sessions[started["session_id"]]
@@ -358,7 +351,7 @@ async def test_public_handoff_selects_explicit_model_and_keeps_full_input(
     async with _manager_with_fake(engine) as (manager, _backend):
         if engine == "opencode":
             install_backend(manager, engine, FakeBackend(manager.sessions, engine))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start("execute", "起動の全要件", str(tmp_path))
         previous = manager.sessions[started["session_id"]]
         _complete(previous, message="最初の応答全文")
@@ -388,7 +381,7 @@ async def test_handoff_direct_candidate_warning_and_return_to_settings(
     before = "codex:before/medium"
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "codex:configured/low")
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start(before, "元の依頼", str(tmp_path))
         previous = manager.sessions[started["session_id"]]
         _complete(previous, message="残工程")
@@ -411,7 +404,7 @@ async def test_legacy_codex_disconnect_result_starts_handoff(
     del record_extractor
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "first", "medium")])
     async with _manager_with_fake("codex") as (manager, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start("execute", "未完了の検証を続ける", str(tmp_path))
         predecessor = manager.sessions[started["session_id"]]
         predecessor.label = "CI の失敗を調査"
@@ -455,7 +448,7 @@ async def test_task_handoff_keeps_delivered_role_prompt_and_continues_handoff_re
     del record_extractor
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "first", "medium")])
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         params = _observed_input_params("exec.subagent.md", tmp_path)
         started = await mcp_tools.start(
             str(tmp_path),
@@ -726,7 +719,7 @@ async def test_handoff_guidance_after_direct_model_availability_failure(
     del record_extractor
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "codex:after/medium")
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start("codex:luna/medium", "調査", str(tmp_path), launch_kind="explore")
         predecessor = manager.sessions[started["session_id"]]
         error = {"codexErrorInfo": "usageLimitExceeded"}
@@ -765,7 +758,7 @@ async def test_handoff_uses_current_write_without_model_override(
             encoding="utf-8",
         )
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         original = (
             await mcp_tools.start(str(tmp_path), mode="task", subagent_md_path=str(document))
             if role
@@ -802,7 +795,7 @@ async def test_missing_session_cwd_is_reported_for_send_message_and_handoff_uses
     old.mkdir()
     new.mkdir()
     async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start("execute", "起動の全要件", str(old))
         previous = manager.sessions[started["session_id"]]
         _complete(previous, message="確定済み成果と残工程")
@@ -871,7 +864,7 @@ async def test_start_handoff_recovers_agy_after_quota_reset_and_still_excludes_n
     async with _manager_with_fake("agy") as (manager, agy_backend):
         claude_backend = FakeBackend(manager.sessions, "claude")
         _install_backend(manager, "claude", claude_backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start("execute", "元の作業", str(tmp_path), label="担当")
         predecessor = manager.sessions[started["session_id"]]
         now = datetime.datetime.now(datetime.UTC)

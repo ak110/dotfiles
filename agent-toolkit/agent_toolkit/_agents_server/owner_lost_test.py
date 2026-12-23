@@ -41,7 +41,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import process_tree, reclaim_records, recorded_process, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import late_descendant, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     ThreadReadBackend,
@@ -145,7 +145,7 @@ def _backend(
 ) -> FakeBackend:
     backend = ThreadReadBackend(manager.sessions, turns) if engine == "codex" else FakeBackend(manager.sessions, engine)
     _install_backend(manager, engine, backend)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     return backend
 
 

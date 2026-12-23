@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers.api import ObservedWatch
 
-from agent_toolkit._agents_server import load_breakdown, plugin_root
+from agent_toolkit._agents_server import plugin_root
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
@@ -98,7 +98,6 @@ def _link_or_copy(source: str, destination: str) -> None:
         shutil.copy2(source, destination)
 
 
-@load_breakdown.measure("fingerprint")
 def _tree_fingerprint(source: Path) -> str:
     """複製の対象になる木の構成と各項目の大きさ・更新時刻から、内容の変化を判定する指紋を作る。  pyfltr: allow-comment
 
@@ -613,7 +612,6 @@ class ClaudePluginReloader:
             path == file or file.is_relative_to(path) for file in self._files
         )
 
-    @load_breakdown.measure("inventory")
     def _inventory(self) -> list[_InstalledPlugin | _WatchPlugin]:
         command = [str(self.options.get("cli_path") or "claude")]
         if (sources := self.options.get("setting_sources")) is not None:
@@ -832,7 +830,6 @@ class ClaudePluginReloader:
                 await run_file_operation(self._switch, staged)
             expected = await run_file_operation(self._expected_plugins)
             # SDK 0.2.177は専用public methodを持たない。private APIへの依存をここへ限定する。
-            load_breakdown.request("reload", 1)
             response = await client._query._send_control_request({"subtype": "reload_plugins"})
             self._validate_response(response, expected)
         except BaseException:

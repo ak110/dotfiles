@@ -15,7 +15,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _manager_with_fake,
@@ -44,7 +44,7 @@ async def test_start_explore_result_matches_delivered_role(
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         if role:
             document = launch_requests.resolve_task_document_path("bulk-replace-review")
             response = await mcp_tools.start(
@@ -72,7 +72,7 @@ async def test_start_uses_declared_launch_kind(monkeypatch: pytest.MonkeyPatch, 
     """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         explore_role = launch_requests.resolve_task_document_path("bulk-replace-review")
 
         response = await mcp_tools.start(
@@ -109,7 +109,7 @@ async def test_standard_review_task_documents_launch_with_declared_kinds(
     """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         task_document = launch_requests.resolve_task_document_path(task_name.removesuffix(".subagent.md"))
 
         response = await mcp_tools.start(
@@ -134,7 +134,7 @@ async def test_start_rejects_role_without_model_type_declaration(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, document_text: str
 ) -> None:
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     task_document = _write_declared_task_document(tmp_path)
     task_document.write_text(document_text, encoding="utf-8")
 
@@ -252,7 +252,7 @@ async def test_lane_start_checks_worktree_before_launch(
         params.pop("レーン識別子")
     before = record.read_bytes()
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "lane-02", "status": "running", "label": "lane-02"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
         await mcp_tools.start(str(first), subagent_md_path="exec", extra_params=params)
     manager.start.assert_not_awaited()
@@ -324,7 +324,7 @@ async def test_reader_fit_public_start_accepts_declared_review_inputs(
     manager = TaskManager(
         start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader-fit-review"})
     )
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     params = dict(line.split(": ", 1) for line in _observed_input_lines(task.name, tmp_path, rereview=rereview))
     response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
     assert response["session_id"] == "reader"
@@ -348,7 +348,7 @@ async def test_exec_review_public_start_records_round_for_initial_review(
     task = launch_requests.resolve_task_document_path("exec-review")
     _prepare_exec_review_plan(tmp_path)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "exec-review"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     params = {**_observed_input_params(task.name, tmp_path), "round": "6"}
     params.pop("レビュー種別", None)
     response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=params)
@@ -363,7 +363,7 @@ async def test_exec_review_public_start_accepts_previous_revision(
     task = launch_requests.resolve_task_document_path("exec-review")
     _prepare_exec_review_plan(tmp_path)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "exec-review"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     params = {
         **_observed_input_params(task.name, tmp_path),
         "レビュー種別": "引き継ぎ再レビュー",
@@ -380,7 +380,7 @@ async def test_public_lane_resolves_high_tier_candidates(tmp_path: pathlib.Path,
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:sonnet/medium")
     async with _manager_with_fake("claude") as (manager, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         task_document = launch_requests.resolve_task_document_path("exec")
         response = await mcp_tools.start(
             str(tmp_path),
@@ -403,7 +403,7 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", f"{other}:orchestrator/high")
     async with _manager_with_fake(engine) as (current, _backend):
         install_backend(current, other, FakeBackend(current.sessions, other))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         task = launch_requests.resolve_task_document_path("add-wi")
         params = {**_observed_input_params(task.name, tmp_path), "投入経路": route}
         response = await mcp_tools.start(cwd=str(tmp_path), subagent_md_path=str(task), extra_params=params)
@@ -436,7 +436,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     if role == "exec-review":
         _prepare_exec_review_plan(tmp_path)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     additional_inputs = {
         "ui-ux-review": {
             "対象worktree": str(tmp_path),
@@ -468,7 +468,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
 async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path, monkeypatch, role):
     """改名前の画面レビューの役割名は、同じ入力でも互換の解決をせず未知の役割として起動しない。  pyfltr: allow-comment"""
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     policy = tmp_path / "screen-policy.md"
     policy.write_text("## ユーザー像\n", encoding="utf-8")
     inputs = {
@@ -513,7 +513,7 @@ async def test_publication_start_migrates_only_toolkit_roles(
             manifest.parent.mkdir()
             manifest.write_text('{"name":"agent-toolkit","version":"1.0.0"}', encoding="utf-8")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": "publication"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = _observed_input_params(publication.name, tmp_path)
     if reference == "外部文書":
         with pytest.raises(ActionableError, match="is not an agent-toolkit task document"):
@@ -577,7 +577,7 @@ async def test_ci_fix_start_marks_lane_and_delivers_slot_priority(
         table.write_text("", encoding="utf-8")
         params["レビュー指摘管理表"] = str(table)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "fix", "status": "running", "label": "exec"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     await mcp_tools.start(str(worktree), subagent_md_path=str(task), extra_params=params)
 

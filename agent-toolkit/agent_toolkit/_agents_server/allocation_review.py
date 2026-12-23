@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import dataclasses
 import json
 import logging
@@ -18,11 +17,9 @@ from agent_toolkit._agents_server import (
     allocation_trigger,
     logging_config,
     retained_results,
-    runner_client,
     service_transport,
     turn_state,
 )
-from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import (
     atomic_file,
     delegated_session,
@@ -39,22 +36,6 @@ _COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
 _REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
-
-
-def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None], None]:
-    def schedule(role: str | None) -> None:
-        if role and Path(role).name.removesuffix(".subagent.md") in (_ROLE, _CHECK_ROLE):
-            return
-        if not allocation_trigger.enabled():
-            return
-        # 要求IDは頼まれた担当のIDになるため、見直しの担当へ渡さない。  # pyfltr: allow-comment
-        context = contextvars.copy_context()
-        context.run(runner_client.REQUEST_ID.set, None)
-        task = asyncio.create_task(_review(starts.process, dispatch), context=context)
-        starts.tasks.add(task)
-        task.add_done_callback(starts.tasks.discard)
-
-    return schedule
 
 
 def _begin(process: str) -> bool:

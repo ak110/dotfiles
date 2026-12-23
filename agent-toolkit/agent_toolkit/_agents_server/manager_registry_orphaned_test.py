@@ -26,8 +26,7 @@ from agent_toolkit._agents_server import (
     status_file,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import registry_forwarding, service_alive, session_registry, state_paths
+from agent_toolkit._common import publication_identity, service_alive, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -39,6 +38,7 @@ from agent_toolkit._testing.agents_server_support import (
     _show_through_tool,
     exited_process_identity,
 )
+from agent_toolkit._testing.service_index_support import OldRegistry, own_as
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -164,7 +164,7 @@ def test_cli_list_projects_interruption_without_publishing_it(
     writer = session_registry.owner_process()
     assert writer is not None
     if projection == "legacy-aggregate":
-        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+        registry = OldRegistry(tmp_path / "services" / "agents-server")
         registry.reserve("fixture", tmp_path, "2.355.0.13619")
         registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(writer.pid))
     writer_alive = projection == "direct"
@@ -217,8 +217,8 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
         ended = session_registry.ProcessIdentity(ended.pid, ended.create_time, "linux:fixture:987")
     owner = session_registry.owner_process()
     assert owner is not None
-    prior_owner = registry_forwarding.PublicationIdentity(ended, "old-server", None)
-    with registry_forwarding.bind(None, owner=prior_owner):
+    prior_owner = publication_identity.PublicationIdentity(ended, "old-server", None)
+    with publication_identity.CURRENT.set(prior_owner):
         _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended), root="old-owner-root")
     with contextlib.ExitStack() as marks:
         async with server_manager.AgentsServerManager(None) as manager:
@@ -228,7 +228,7 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                 if race == "claim":
                     assert session_registry.claim_resume(_ORPHANED_SESSION_ID, 2)
                 elif race == "next-turn" or race == "executor":
-                    with registry_forwarding.bind(None):
+                    with publication_identity.CURRENT.set(None):
                         session_registry.publish(
                             _ORPHANED_SESSION_ID,
                             state=session_registry.PublicationState.PENDING_RUNNING,
@@ -239,7 +239,7 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                         )
                 elif race in ("writer", "legacy-aggregate"):
                     if race == "legacy-aggregate":
-                        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+                        registry = OldRegistry(tmp_path / "services" / "agents-server")
                         registry.reserve("fixture", tmp_path, "2.355.0.13619")
                         registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(owner.pid))
                     directory = shared_layout.status_directory("old-owner-root")
@@ -261,7 +261,7 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                 return release(identifier, **kwargs)
 
             monkeypatch.setattr(session_registry, "release", before_release)
-            with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(owner, "new-server", None)):
+            with publication_identity.CURRENT.set(publication_identity.PublicationIdentity(owner, "new-server", None)):
                 if race in (None, "legacy-aggregate"):
                     assert await manager.stop(_ORPHANED_SESSION_ID) == {}
                 else:
@@ -379,7 +379,7 @@ def _record_dead_server_diagnostics(tmp_path: pathlib.Path) -> pathlib.Path:
 
 def _publish_dead_owner_record(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _DEAD_SERVER)
+    own_as(monkeypatch, _DEAD_SERVER)
     session_registry.publish(
         _ORPHANED_SESSION_ID,
         state=session_registry.PublicationState.PENDING_RUNNING,
@@ -389,7 +389,7 @@ def _publish_dead_owner_record(monkeypatch: pytest.MonkeyPatch, tmp_path: pathli
         processes=(exited_process_identity(), exited_process_identity()),
         launch_info=session_registry.LaunchInfo(label="worker", prompt="作業する"),
     )
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _NEXT_SERVER)
+    own_as(monkeypatch, _NEXT_SERVER)
 
 
 def _cli_show(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
@@ -480,7 +480,7 @@ async def test_interrupted_turn_reference_survives_resume_and_release(
 async def test_legacy_interruption_reports_not_collected(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", None)
+    own_as(monkeypatch, None)
     _publish_record_with_processes(monkeypatch, tmp_path, "claude", (exited_process_identity(),))
     legacy = _cli_show(capsys)["error"]["diagnostics"]
     assert legacy["status"] == "not_collected"
@@ -515,8 +515,8 @@ async def test_force_kill_finalizes_dead_executor_record_with_live_shared_server
 @pytest.mark.parametrize("terminal", [False, True])
 async def test_stop_after_kill_of_exited_generation(tmp_path: pathlib.Path, terminal: bool) -> None:
     ended = exited_process_identity()
-    prior = registry_forwarding.PublicationIdentity(ended, "old-server", None)
-    with registry_forwarding.bind(None, owner=prior):
+    prior = publication_identity.PublicationIdentity(ended, "old-server", None)
+    with publication_identity.CURRENT.set(prior):
         session_registry.publish(
             _ORPHANED_SESSION_ID,
             state=(
@@ -529,8 +529,8 @@ async def test_stop_after_kill_of_exited_generation(tmp_path: pathlib.Path, term
             turn_seq=2,
             processes=(ended, ended),
         )
-    identity = registry_forwarding.PublicationIdentity(session_registry.owner_process(), "new-server", None)
-    with registry_forwarding.bind(None, owner=identity):
+    identity = publication_identity.PublicationIdentity(session_registry.owner_process(), "new-server", None)
+    with publication_identity.CURRENT.set(identity):
         async with server_manager.AgentsServerManager(None) as manager:
             response = await manager.kill(_ORPHANED_SESSION_ID)
             assert response["status"] == ("completed" if terminal else "interrupted")

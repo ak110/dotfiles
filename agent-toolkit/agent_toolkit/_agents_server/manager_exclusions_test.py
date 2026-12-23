@@ -12,7 +12,14 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, launch_admission, mcp_transport, session_errors
+from agent_toolkit._agents_server import (
+    backends,
+    codex_weekly_reserve,
+    launch_admission,
+    mcp_transport,
+    session_errors,
+    unstarted_switch,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
@@ -437,8 +444,15 @@ def _mark_later_turn(session):
     session.turn_seq = 2
 
 
+async def _switched(manager, session_id):
+    session = manager.sessions[session_id]
+    async with manager._condition:
+        await manager._condition.wait_for(lambda: session.result_available)
+    return await unstarted_switch.switch(manager, session)
+
+
 @pytest.mark.asyncio
-async def test_changed_model_failure_after_running_start_switches_on_wait(monkeypatch, tmp_path):
+async def test_changed_model_failure_after_running_start_switches_candidate(monkeypatch, tmp_path):
     candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
@@ -450,15 +464,16 @@ async def test_changed_model_failure_after_running_start_switches_on_wait(monkey
         claude = _CompletingBackend(manager.sessions, "claude")
         _install_backend(manager, "codex", codex)
         _install_backend(manager, "claude", claude)
-        manager._wait_timeouts["main"] = 5
         started = await manager.start("plan", "調査", str(tmp_path))
         assert started["status"] == "running" and started["engine"] == "codex"
         release.set()
-        result = await manager.wait()
-        assert result["status"] == "completed"
-        assert result["agent_message"] == "切り替え後の結果"
-        assert result["session_id"] == "claude-session"
-        assert [(item["engine"], item["reason"]) for item in result["excluded_candidates"]] == [("codex", "usageLimitExceeded")]
+        successor = await _switched(manager, started["session_id"])
+        assert successor is not None and successor.session_id == "claude-session"
+        assert (successor.status, successor.agent_message) == ("completed", "切り替え後の結果")
+        assert successor.switched_from_candidates is not None
+        assert [(item["engine"], item["reason"]) for item in successor.switched_from_candidates] == [
+            ("codex", "usageLimitExceeded")
+        ]
         assert started["session_id"] not in manager.sessions
         assert claude.start_calls == [("second", "medium", "delegate")]
         assert claude.prompts[0].endswith("調査") or "調査" in claude.prompts[0]
@@ -478,13 +493,11 @@ async def test_changed_model_failure_after_running_start_with_work_keeps_handoff
         claude = _CompletingBackend(manager.sessions, "claude")
         _install_backend(manager, "codex", codex)
         _install_backend(manager, "claude", claude)
-        manager._wait_timeouts["main"] = 5
         started = await manager.start("plan", "調査", str(tmp_path))
         release.set()
-        result = await manager.wait()
-        assert result["status"] == "failed"
-        assert result["session_id"] == started["session_id"]
-        assert result["error"]["configuredModelChanged"] is True
+        assert await _switched(manager, started["session_id"]) is None
+        failed = manager.sessions[started["session_id"]]
+        assert failed.status == "failed" and failed.error["configuredModelChanged"] is True
         assert not claude.start_calls
 
 
@@ -503,14 +516,14 @@ async def test_changed_model_failure_on_every_candidate_stops_after_each_candida
         )
         _install_backend(manager, "codex", codex)
         _install_backend(manager, "claude", claude)
-        manager._wait_timeouts["main"] = 5
         started = await manager.start("plan", "調査", str(tmp_path))
         assert started["status"] == "running" and started["engine"] == "codex"
         release.set()
+        session = manager.sessions[started["session_id"]]
         async with asyncio.timeout(10):
-            result = await manager.wait()
-        assert result["status"] == "failed"
-        assert result["error"]["configuredModelChanged"] is True
+            while (successor := await _switched(manager, session.session_id)) is not None:
+                session = successor
+        assert session.status == "failed" and session.error["configuredModelChanged"] is True
         assert len(codex.start_calls) + len(claude.start_calls) <= len(candidates)
 
 

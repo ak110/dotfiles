@@ -6,6 +6,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk.wi import operation_permissions
+from agent_toolkit._testing import manager_conversation
 
 
 @pytest.mark.asyncio
@@ -15,7 +16,7 @@ async def test_adopt_rejects_unowned_source_before_storage(monkeypatch):
         list_sessions=AsyncMock(return_value={"sessions": [{"session_id": "child"}]}),
     )
     adopted = []
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     monkeypatch.setattr(operation_permissions, "adopt_request", lambda *args: adopted.append(args))
     with pytest.raises(ToolError, match="所有する子"):
         await mcp_tools.mcp.call_tool("permissions", {"action": "adopt", "request_id": "request", "source_session": "outsider"})

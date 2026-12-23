@@ -9,8 +9,8 @@ from typing import Any
 
 import pydantic
 
-from agent_toolkit._agents_server import load_breakdown, service_types, state, turn_state
-from agent_toolkit._agents_server.service_resources import DataclassCodec
+from agent_toolkit._agents_server import service_types, state, turn_state
+from agent_toolkit._agents_server.dataclass_codec import DataclassCodec
 from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry
 
 _NON_WIRE_FIELDS = {
@@ -133,14 +133,11 @@ async def snapshot(session: state.SessionState) -> dict[str, service_types.Encod
     """
     while session.registration_pending:
         await session.drain_registration()
-    with load_breakdown.measure("snapshot"):
-        codec = _StateCodec()
-        fields = [field.name for field in dataclasses.fields(session) if field.name not in _NON_WIRE_FIELDS]
-
-        return {name: codec.encode(getattr(session, name)) for name in (*fields, *_STATE_PROJECTIONS)}
+    codec = _StateCodec()
+    fields = [field.name for field in dataclasses.fields(session) if field.name not in _NON_WIRE_FIELDS]
+    return {name: codec.encode(getattr(session, name)) for name in (*fields, *_STATE_PROJECTIONS)}
 
 
-@load_breakdown.measure("restore")
 def restore(payload: dict[str, service_types.Encoded]) -> state.SessionState:
     """受信側の既知schemaだけを復元し、同期資源と公開差分cacheは受信側で作る。"""
     declared = [field for field in dataclasses.fields(state.SessionState) if field.name not in _NON_WIRE_FIELDS]

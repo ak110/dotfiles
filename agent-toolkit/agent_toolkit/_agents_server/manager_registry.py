@@ -15,7 +15,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import RUNNING_STOP_NEXT_ACTION, SESSION_ID_NEXT_ACTION
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, RegistryResumeState, SessionResumeState, SessionState
-from agent_toolkit._common import recorded_process, registry_forwarding, session_registry
+from agent_toolkit._common import publication_identity, recorded_process, session_registry
 from agent_toolkit._common.next_action import ActionableError, next_action_line
 from agent_toolkit._common.rejection import Check
 
@@ -34,10 +34,10 @@ def _stop_refusal(
     session_id: str, expected_owner: tuple[str | None, int | None], *, orphaned: bool = False
 ) -> session_registry.ReleaseRefusal | None:
     """拒否された解放と同じ所有者の束縛で、登録簿の現在の内容から拒否の原因を求める。  pyfltr: allow-comment"""
-    owner = registry_forwarding.PublicationIdentity(
+    owner = publication_identity.PublicationIdentity(
         session_registry.owner_process(), session_registry.owner_server_instance(), session_registry.effort_receiver()
     )
-    with registry_forwarding.bind(None, owner=owner):
+    with publication_identity.CURRENT.set(owner):
         return session_registry.release_refusal(session_id, expected_owner=expected_owner, orphaned=orphaned)
 
 
@@ -71,38 +71,13 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             stopped_state = previous
         if stopped_state is None:
             resolution = None if current is not None else await run_file_operation(session_registry.resolve, session_id)
-            if (
-                resolution is not None
-                and resolution.phase is session_registry.Phase.RUNNING
-                and not resolution.live_executors
-                and self.release_by_owner is not None
-                and await self.release_by_owner(session_id, resolution)
-            ):
-                released_record = await run_file_operation(session_registry.resolve, session_id)
-                if (
-                    released_record.phase not in session_registry.RELEASED_PHASES
-                    or released_record.server_instance != resolution.server_instance
-                    or released_record.recorded_turn_seq != resolution.recorded_turn_seq
-                ):
-                    raise ActionableError(
-                        Check.OWNER.explain(f"旧世代での解放後に登録が変わったため、結果を保持した: {session_id}"),
-                        next_action="showで現在の所有者とturnを確かめ、未回収の結果をatk agents waitで受け取る",
-                    )
-                resolution = released_record
             stopped_state = await self._restore_registry_session(session_id, resolution=resolution)
         session = self.sessions.get(session_id)
         # 登録簿から停止状態を復元した後でも、移譲で受け取った本体の資源は未解放。  pyfltr: allow-comment
         already_stopped = session is None and session_id in self.stopped_sessions
-        owner_released = False
         if session is None and isinstance(stopped_state, RegistryResumeState):
             live = await run_file_operation(_foreign_live_processes, session_id)
-            owner_released = (
-                bool(live)
-                and stopped_state.status in TERMINAL_STATUSES
-                and self.release_by_owner is not None
-                and await self.release_by_owner(session_id, None)
-            )
-            if live and not owner_released:
+            if live:
                 next_action = (
                     "他の書き手が生存中のため、この管理サービスでは資源を破棄できません。"
                     f"`atk agents show {session_id}`で状態と所有を確認する。終了結果が未回収なら、"
@@ -153,7 +128,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         )
         registration = await run_file_operation(session_registry.resolve, session_id)
         # pyfltr: allow-comment 書き手だった別の世代が解放した登録は書き直さない（書き手を1つに保つ）。
-        owner_released = owner_released or (
+        owner_released = (
             registration.phase in session_registry.RELEASED_PHASES
             and registration.server_instance is not None
             and registration.server_instance != session_registry.owner_server_instance()

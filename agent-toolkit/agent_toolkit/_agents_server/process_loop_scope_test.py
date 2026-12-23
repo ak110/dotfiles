@@ -22,6 +22,7 @@ from agent_toolkit._common import (
     session_registry,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 
 
@@ -108,7 +109,7 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
 ) -> None:
     loop = asyncio.get_running_loop()
     async with _manager_with_fake("claude") as (service_manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", service_manager)
+        manager_conversation.use(monkeypatch, service_manager)
         session = manager.SessionState("8e1c6f0a-2b3d-4c5e-9f70-1a2b3c4d5e6f", str(tmp_path), engine="claude")
         sid = session.session_id
         deliver = backend.send_message

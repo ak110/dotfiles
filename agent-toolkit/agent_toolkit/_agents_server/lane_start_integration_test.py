@@ -13,7 +13,7 @@ from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_
 from agent_toolkit._atk import lane_create, lane_records, run_script
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import _manager_with_fake, _recording_candidates
 from agent_toolkit._testing.lane_integration_support import (
     _cleanup_integration_manifest,
@@ -159,7 +159,7 @@ async def test_reopen_existing_wi_refreshes_same_lane_and_finalizes_again(
     _recording_candidates(monkeypatch)
 
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
 
         async def delivered_by_separate_start() -> tuple[str, dict[str, str]]:
             started = await mcp_tools.start(str(worktree), subagent_md_path="exec", extra_params=launch_input)

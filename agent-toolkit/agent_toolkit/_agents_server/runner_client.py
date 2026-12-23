@@ -14,7 +14,7 @@ import logging
 import pathlib
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from agent_toolkit._agents_server import (
@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
     manager_start_lifecycle,
     manager_types,
     peer_sessions,
+    responses,
     result_projection,
     session_errors,
     state,
@@ -57,9 +58,7 @@ REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_
 pyfltr: allow-comment
 """
 ON_ACCEPTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar("runner_on_accepted", default=None)
-"""起動の依頼が、受付のプロセスが終わっても失われなくなった時か、管理サービスの側へ回る時に呼ぶ。  pyfltr: allow-comment"""
-NEW_STARTS = "new_starts"
-"""新しい起動と取り込みをどちらの側で始めるかの内部の設定。`legacy`なら今の側で始める。  pyfltr: allow-comment"""
+"""起動の依頼が、受付のプロセスが終わっても失われなくなった時に呼ぶ。  pyfltr: allow-comment"""
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
@@ -134,23 +133,10 @@ def _place(manager: ManagerBase, environment: Mapping[str, str]) -> _Place | Non
     return _Place(supervisor, "root.json", supervisor, None, caller)
 
 
-async def _requester(manager: ManagerBase, *, only_side: bool) -> _Place | None:
-    """新しい側で担当を動かす依頼なら、担当の置き場所を返す。今の側で動かす依頼ならNoneを返す。  pyfltr: allow-comment"""
-    if runtime_environment.current() is None:
-        return None
-    environment = runtime_environment.environment()
-    place = await asyncio.to_thread(_place, manager, environment)
-    if only_side or place is None or place.parent_id is not None:
-        return place
-    if delegated_session.is_delegated(environment) and place.orchestrator is None:
-        return None
-    return None if await asyncio.to_thread(_starts_legacy) else place
-
-
-async def adopt(manager: ManagerBase, session_id: str, *, only_side: bool = True) -> str | None:
-    """今の側で終わった担当へ依頼を渡す前に、会話を新しい側へ取り込む。取り込まない時はNoneを返す。  pyfltr: allow-comment"""
+async def adopt(manager: ManagerBase, session_id: str) -> str | None:
+    """管理サービスで動いていた、終わった担当の会話を取り込む。取り込めない時はNoneを返す。  pyfltr: allow-comment"""
     caller = runtime_environment.current()
-    if caller is None or (place := await _requester(manager, only_side=only_side)) is None:
+    if caller is None or (place := await asyncio.to_thread(_place, manager, runtime_environment.environment())) is None:
         return None
     payload, _withheld = await asyncio.to_thread(caller_credentials.split, caller)
     if place.orchestrator is not None:
@@ -183,26 +169,19 @@ async def start(
     *,
     label: str | None,
     model_type: str | None,
-    legacy: Callable[[], Awaitable[manager_types.Started]] | None = None,
     startup_document: pathlib.Path | None = None,
     startup_inputs: Mapping[str, str] | None = None,
     explicit_role_model: bool = False,
     excluded_candidates: Mapping[state.ModelCandidate, str] | None = None,
 ) -> manager_types.Started:
-    """担当をrunnerで始める。`legacy`を渡せば、runnerで始めない起動をその処理へ渡す。  pyfltr: allow-comment
+    """担当をrunnerで始める。  pyfltr: allow-comment
 
     `mode`は起動の種別（`LaunchKind`）である。
     """
     caller = runtime_environment.current()
-
-    async def start_legacy() -> manager_types.Started:
-        _accepted()
-        if legacy is None:
-            raise refuse_start(None)
-        return await legacy()
-
-    if caller is None or (place := await _requester(manager, only_side=legacy is None)) is None:
-        return await start_legacy()
+    assert caller is not None
+    place = await asyncio.to_thread(_place, manager, runtime_environment.environment())
+    assert place is not None
     parent = place.parent_id
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
     launch_kind = cast(state.LaunchKind, mode)
@@ -266,9 +245,8 @@ async def start(
     )
     try:
         message_id = await asyncio.shield(creation)
-        if legacy is None:
-            role = None if startup_document is None else startup_document.name
-            await asyncio.to_thread(allocation_trigger.after_start, caller, role, pathlib.Path(root))
+        role = None if startup_document is None else startup_document.name
+        await asyncio.to_thread(allocation_trigger.after_start, caller, role, pathlib.Path(root))
         # 答えた直後に受付のプロセスが終わっても担当が始まるよう、常駐を先に始める。  # pyfltr: allow-comment
         await asyncio.to_thread(steward.ensure)
         _accepted()
@@ -279,9 +257,7 @@ async def start(
                 _LOG.warning("runner_not_started agent=%s", agent_id)
                 if await asyncio.to_thread(_stop_requested, agent_id):
                     raise _interrupted(agent_id) from None
-                if parent is not None or legacy is None:
-                    raise refuse_start(parent) from None
-                return await start_legacy()
+                raise refuse_start(parent) from None
             # runnerが引き受けた後は、同時に動く数の空きを待つ間も含めて返答を待つ。  # pyfltr: allow-comment
             response = await _response(message_id)
     except asyncio.CancelledError:
@@ -292,7 +268,6 @@ async def start(
         await asyncio.shield(_cancel_start(creation, agent_id))
         raise
     if (error := response.get("error")) is not None:
-        # 止めるよう頼まれた依頼を、今の側で始め直さない。  # pyfltr: allow-comment
         if await asyncio.to_thread(_stop_requested, agent_id):
             raise _interrupted(agent_id)
         raise _raised(error)
@@ -418,14 +393,6 @@ def _not_replaceable(connection: sqlite3.Connection, agent_id: str) -> Actionabl
 def _taken(message_id: int) -> bool:
     with agents_db.connect() as connection:
         return agents_db.message(connection, message_id)["taken_by"] is not None
-
-
-def _starts_legacy() -> bool:
-    """内部の設定で、新しい起動を今の側へ戻しているかを返す。  pyfltr: allow-comment"""
-    if not agents_db.exists():
-        return False
-    with agents_db.connect() as connection:
-        return agents_db.setting(connection, NEW_STARTS) == "legacy"
 
 
 def _create(withheld: Mapping[str, str], **values: Any) -> int:
@@ -634,7 +601,7 @@ async def send(
     if (error := response.get("error")) is not None and "message" in error:
         raise _raised(error)
     # 取り込んだ会話へ前のIDで送った側に、今のIDを伝える。  # pyfltr: allow-comment
-    return {**response, "session_id": agent_id}
+    return {**responses.public_send_message_response(response), "session_id": agent_id}
 
 
 def receipt(agent_id: str, delivery_id: str) -> dict[str, str]:

@@ -6,7 +6,6 @@ from typing import Any
 
 ACCOUNT_CHANGED = frozenset({"account/updated", "account/login/completed"})
 QUOTA_NOTIFICATION = "account/rateLimits/updated"
-QUOTA_READS = frozenset({"account/read", "account/rateLimits/read"})
 
 
 @dataclass(frozen=True)

@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery
 from agent_toolkit._atk import config
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -111,11 +112,12 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
         session.announced = True
         async with manager._condition:
             await manager._condition.wait_for(lambda: session.result_available)
-        await manager.save_control_state()
+        await writer.flush_async()
         opened = await asyncio.to_thread(_read_wait, writer.root_session_id)
         assert [row["status"] for row in opened] == ["completed"]
 
         session.effort = "high"
+        manager_conversation.use(monkeypatch, manager)
         token = mcp_tools._SELECTED_MANAGER.set(manager)
         try:
             with monkeypatch.context() as scoped:
@@ -125,7 +127,7 @@ async def test_ended_claude_reply_without_init_can_be_waited_for_and_recovered(
             assert "undetermined" in str(failed.content)
             assert clients[1].disconnected
             assert session.turn_seq == 2 and session.turn_completed and session.status == "failed"
-            await manager.save_control_state()
+            await writer.flush_async()
             rows = await asyncio.to_thread(_read_wait, writer.root_session_id)
             assert [row["status"] for row in rows] == ["failed"]
 

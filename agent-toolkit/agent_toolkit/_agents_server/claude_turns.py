@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import logging
 import pathlib
@@ -20,7 +18,6 @@ from agent_toolkit._agents_server import (
     result_contract,
     result_projection,
     resume_waits,
-    service_turns,
     turn_state,
     wait_output_tracking,
 )
@@ -38,7 +35,6 @@ from agent_toolkit._agents_server.claude_runtime import ClaudeRuntime, query_chi
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.launch_prompts import resource_prefix
-from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.state import SessionState, begin_reply
 from agent_toolkit._agents_server.state_resume import NEW_INSTRUCTION
 from agent_toolkit._common.next_action import ActionableError
@@ -87,7 +83,7 @@ class ClaudeTurns(ClaudeRuntime):
     @staticmethod
     async def _query_with_resources(
         client: Any,
-        reloader: ClaudePluginReloader | SdkResource,
+        reloader: ClaudePluginReloader,
         cwd: str,
         deliveries: ContextDeliveries,
         body: str,
@@ -116,11 +112,7 @@ class ClaudeTurns(ClaudeRuntime):
     @staticmethod
     async def _query_child_completion(client: Any, body: str, delivery: ChildCompletionDelivery) -> None:
         delivery.outcome = "unconfirmed"
-        delivery.outcome, delivery.cause = (
-            await client.query_child_completion(body)
-            if isinstance(client, SdkResource)
-            else await query_child_completion(client, body)
-        )
+        delivery.outcome, delivery.cause = await query_child_completion(client, body)
         if delivery.outcome != "sent":
             raise RuntimeError("Claudeの子完了通知の書込みは確認されていません")
 
@@ -207,7 +199,7 @@ class ClaudeTurns(ClaudeRuntime):
         iterator: Any,
         *,
         query: Callable[..., Awaitable[None]] | None = None,
-        reloader: ClaudePluginReloader | SdkResource | None = None,
+        reloader: ClaudePluginReloader | None = None,
     ) -> Any:
         payg = command[4]
         if payg is None or command[2].cancelled():
@@ -226,7 +218,7 @@ class ClaudeTurns(ClaudeRuntime):
         iterator: Any,
         *,
         query: Callable[..., Awaitable[None]] | None,
-        reloader: ClaudePluginReloader | SdkResource | None,
+        reloader: ClaudePluginReloader | None,
     ) -> Any:
         command_kind, prompt, future, child_delivery, payg, new_instruction = command
         if command_kind == "plugin_reload":
@@ -293,42 +285,29 @@ class ClaudeTurns(ClaudeRuntime):
                 return iterator
         previous_result = session.previous_result() if kind == "reply" and held is None else None
         try:
-            gate = service_turns.current()
-            channel = self._channels.get(session.session_id)
-            ticket = channel.tickets.get(future) if channel else None
-            admission = (
-                gate.admit(new_turn=kind == "reply", session_id=session.session_id, ticket=ticket)
-                if gate
-                else contextlib.nullcontext()
-            )
-            async with admission:
-                if child_delivery is not None and not child_delivery.available(session):
-                    if not future.done():
-                        future.set_result(("reply_failed", None))
-                    return iterator
-                if session.awaiting_auto_resume and not resume_waits.is_observation_preserving_reply(session):
-                    await self._finalize_pending_result(session)
-                    previous_result = session.previous_result()
-                if kind == "reply":
-                    with NEW_INSTRUCTION.set(new_instruction):
-                        begin_reply(session, preserve_waits=held is not None)
-                    if child_delivery is not None:
-                        child_delivery.reply_key = (session.turn_seq, session.started_at)
-                # 前のturnの確定の後、送る直前に結び付ける。送れなかった仮計上は取り消す。  pyfltr: allow-comment
-                if payg is not None:
-                    payg.bind(session)
-                if child_delivery is None:
-                    await (query or client.query)(prompt)
-                elif query is None:
-                    await self._query_child_completion(client, prompt, child_delivery)
-                else:
-                    await query(prompt, child_delivery=child_delivery)
-                if child_delivery is None or child_delivery.consume(session):
-                    session.record_turn_sent()
-        except service_turns.MoveRequired as error:
-            if not future.done():
-                future.set_exception(error)
-            return iterator
+            if child_delivery is not None and not child_delivery.available(session):
+                if not future.done():
+                    future.set_result(("reply_failed", None))
+                return iterator
+            if session.awaiting_auto_resume and not resume_waits.is_observation_preserving_reply(session):
+                await self._finalize_pending_result(session)
+                previous_result = session.previous_result()
+            if kind == "reply":
+                with NEW_INSTRUCTION.set(new_instruction):
+                    begin_reply(session, preserve_waits=held is not None)
+                if child_delivery is not None:
+                    child_delivery.reply_key = (session.turn_seq, session.started_at)
+            # 前のturnの確定の後、送る直前に結び付ける。送れなかった仮計上は取り消す。  pyfltr: allow-comment
+            if payg is not None:
+                payg.bind(session)
+            if child_delivery is None:
+                await (query or client.query)(prompt)
+            elif query is None:
+                await self._query_child_completion(client, prompt, child_delivery)
+            else:
+                await query(prompt, child_delivery=child_delivery)
+            if child_delivery is None or child_delivery.consume(session):
+                session.record_turn_sent()
         except Exception as exc:  # noqa: BLE001  # 配送結果の分類へ変換して返す
             if payg is not None and child_delivery is not None and child_delivery.outcome == "not_sent":
                 payg.unbind()

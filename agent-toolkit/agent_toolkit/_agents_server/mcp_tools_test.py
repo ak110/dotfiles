@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     LISTED_SESSION_KEYS,
     FakeBackend,
@@ -87,7 +88,7 @@ async def test_public_kill_marks_wait_statement_without_review_receipt(monkeypat
         "error": {"heldResultFinalized": True},
     }
     manager = SimpleNamespace(kill=AsyncMock(return_value=result))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     answer = await mcp_tools.kill("session-1", 1, False)
 
     assert answer["error"] == result["error"]
@@ -105,7 +106,7 @@ async def test_public_kill_guides_recovery_of_unobserved_children(monkeypatch: p
         "error": {"unobservedSessions": ["child-1"]},
     }
     manager = SimpleNamespace(kill=AsyncMock(return_value=result))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     answer = await mcp_tools.kill("session-1", 1, False)
 
@@ -134,7 +135,7 @@ async def test_public_start_returns_label_of_started_session(
     session_area = _managed_temp.resolve_session_temp("caller-session")
     (session_area / "work-contract.md").write_text("目的: 起動したセッションのラベルの返却を確かめる\n", encoding="utf-8")
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         cwd = str(tmp_path)
         task_params = {
             **dict(
@@ -177,7 +178,7 @@ async def test_public_start_returns_label_of_started_session(
         monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
         async with _manager_with_fake("claude") as (switching, claude):
             _install_backend(switching, "codex", UnavailableStartBackend(switching.sessions, "codex"))
-            monkeypatch.setattr(mcp_tools, "_MANAGER", switching)
+            manager_conversation.use(monkeypatch, switching)
             switched = await mcp_tools.start(cwd, mode="delegate", prompt="切替", model_type="chores", label="switched")
             assert switched["excluded_candidates"]
             assert switched["label"] == (await switching.show_session(switched["session_id"]))["label"] == "switched"
@@ -203,7 +204,7 @@ async def test_send_message_returns_label_of_delivered_session(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "model", "high")]
     )
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         first = await manager.start("execute", "i568の投入", str(tmp_path), label="add-wi-568")
         second = await manager.start("execute", "i569の投入", str(tmp_path), label="add-wi-569")
         first_id, second_id = first["session_id"], second["session_id"]
@@ -259,7 +260,7 @@ async def test_public_start_and_send_message_return_minimal_responses(
             return_value={"delivery": "replied", "label": "担当", "previous_result": {"status": "completed"}}
         ),
     )
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     if operation == "send_message":
         assert await mcp_tools.send_message("session", "続行") == {
@@ -366,7 +367,7 @@ async def test_send_message_tool_returns_same_root_as_list(monkeypatch: pytest.M
         state_root=tmp_path,
     )
     async with server_manager.AgentsServerManager(writer) as manager:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
         _complete(session, message="計画作成完了")
@@ -406,7 +407,7 @@ async def test_start_response_adds_next_action_only_for_failed_start(
         launcher_session_id=lambda: None,
         start=AsyncMock(return_value={"session_id": "session", "status": status, "label": "担当"}),
     )
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     response = await mcp_tools.start(str(tmp_path), mode="delegate", prompt="調査", model_type="chores")
 
@@ -428,7 +429,7 @@ async def test_send_message_response_adds_next_action_for_unconfirmed_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     manager = SimpleNamespace(send_message=AsyncMock(return_value={"delivery": delivery, "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     response = await mcp_tools.send_message("3468feae-b2bf-4d67-ac55-3c40207e8b5b", "続行")
 
@@ -454,8 +455,7 @@ async def test_send_message_response_adds_next_action_for_unconfirmed_reply(
 async def test_completion_display_only_normalizes_the_end(monkeypatch, tmp_path, tail, kind):
     session = "report-fixture"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: session))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: session))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     identifier = "a" * 32
     deliver = AsyncMock(return_value={"ok": True, "id": identifier})
@@ -485,8 +485,7 @@ async def test_completion_display_only_normalizes_the_end(monkeypatch, tmp_path,
 async def test_unsuccessful_completion_or_snapshot_does_not_change_delivery_status(monkeypatch, tmp_path):
     session = "receipt-policy"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: session))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: session))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     rejected = {"ok": False, "id": "a" * 32}
     failed_snapshot = {"ok": True, "id": "invalid"}

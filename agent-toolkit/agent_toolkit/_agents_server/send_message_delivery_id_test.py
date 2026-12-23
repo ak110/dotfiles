@@ -10,12 +10,10 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import (
-    service_forward_delivery,
-    service_forward_link,
     state,
 )
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
-from agent_toolkit._common import runtime_environment, send_delivery_ids, session_registry
+from agent_toolkit._common import send_delivery_ids, session_registry
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -213,55 +211,6 @@ def test_hook_send_message_delivery_id_reuses_until_success(tmp_path: pathlib.Pa
     send_delivery_ids.release(session_id, "main", first)
     after_success = send_delivery_ids.reserve(session_id, base_input, "main")
     assert after_success is not None and after_success["delivery_id"] != did
-
-
-def test_forwarder_reuses_delivery_id_after_uncertain_reply_and_clears_on_success(tmp_path: pathlib.Path) -> None:
-    """Forwarderは未確定応答後の同一宛先・同一本文の再送へ同じdelivery_idを付け、正常応答後に解除する。
-
-    pyfltr: allow-comment
-    """
-    caller = runtime_environment.CallerContext({}, tmp_path, connection_id="conn-test")
-    forwarder = service_forward_link.Forwarder(caller)
-    try:
-        forwarder.peer = object()
-        msg1: dict[str, Any] = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "send_message", "arguments": {"session_id": "child-1", "prompt": "同じ指示"}},
-        }
-        with forwarder.condition:
-            forwarder._prepare_send(msg1, False)
-        did1 = msg1["params"]["arguments"]["delivery_id"]
-        assert isinstance(did1, str) and did1.startswith("fwd-")
-
-        msg2: dict[str, Any] = {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {"name": "send_message", "arguments": {"session_id": "child-1", "prompt": "同じ指示"}},
-        }
-        with forwarder.condition:
-            forwarder._prepare_send(msg2, False)
-        assert msg2["params"]["arguments"]["delivery_id"] == did1
-
-        fp = service_forward_delivery.send_message_fingerprint({"session_id": "child-1", "prompt": "同じ指示"})
-        assert fp is not None
-        assert forwarder._pending_send_deliveries.get(fp) == did1
-        forwarder._pending_send_deliveries.pop(fp, None)
-
-        msg3: dict[str, Any] = {
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "tools/call",
-            "params": {"name": "send_message", "arguments": {"session_id": "child-1", "prompt": "同じ指示"}},
-        }
-        with forwarder.condition:
-            forwarder._prepare_send(msg3, False)
-        assert msg3["params"]["arguments"]["delivery_id"] != did1
-    finally:
-        forwarder.peer = None
-        forwarder.close()
 
 
 def test_uncertain_start_created_session_appears_in_caller_agents_list(

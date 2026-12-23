@@ -8,7 +8,7 @@ import typing
 from collections.abc import Coroutine
 from typing import Any
 
-from agent_toolkit._agents_server import codex_quota, lifetime, service_io, session_errors
+from agent_toolkit._agents_server import codex_quota, lifetime, session_errors
 from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS
 from agent_toolkit._agents_server.codex_protocol import AppServerError, ResourceReleaseError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
@@ -38,48 +38,6 @@ class CodexClientsMixin:
 
     _close_task: asyncio.Task[None] | None = None
 
-    async def adopt_session(self: CodexManager, session: SessionState, descriptor: dict, _auxiliary: dict) -> None:
-        runtime = service_io.current()
-        if runtime is None:
-            raise RuntimeError("サービス実行contextがありません")
-
-        async def notification(message: dict) -> set[str]:
-            if _notification_uses_client(message):
-                affected = await self._handle_notification(message, client=client)
-            else:
-                affected = await self._handle_notification(message)
-            params = message.get("params")
-            if (
-                runtime.started is not None
-                and message.get("method") == "turn/started"
-                and isinstance(params, dict)
-                and self._find_session(params) is session
-                and session.session_id in affected
-            ):
-                runtime.started(session)
-            if (
-                runtime.boundary is not None
-                and message.get("method") == "turn/completed"
-                and isinstance(params, dict)
-                and self._find_session(params) is session
-                and self._notification_turn_id(params) == session.turn_id
-                and session.turn_completed
-                and session.session_id in affected
-            ):
-                runtime.boundary(session, client)
-            return affected
-
-        async def request(message: dict) -> None:
-            await self._handle_server_request(message, client)
-
-        async def failure(error: BaseException) -> None:
-            await self._handle_client_failure(error, client)
-
-        self.sessions[session.session_id] = session
-        client = service_io.CodexResource.attach(runtime, descriptor, notification, request, failure)
-        self._clients[session.session_id] = typing.cast(JsonRpcProcess, client)
-        await self._notify_waiters()
-
     def _schedule(self: CodexManager, awaitable: Coroutine[Any, Any, None]) -> None:
         task: asyncio.Task[None] = asyncio.create_task(awaitable)
         self._background_tasks.add(task)
@@ -97,42 +55,12 @@ class CodexClientsMixin:
         サーバーからのリクエストへの応答と接続障害の反映は、この接続が所有するsessionだけを対象にする。
         """
         client: JsonRpcProcess | None = None
-        runtime = service_io.current()
 
-        async def on_notification(message: dict[str, Any]) -> set[str]:
+        async def on_notification(message: dict[str, Any]) -> None:
             if _notification_uses_client(message):
-                affected = await self._handle_notification(message, client=client)
+                await self._handle_notification(message, client=client)
             else:
-                affected = await self._handle_notification(message)
-            params = message.get("params")
-            if (
-                runtime is not None
-                and runtime.started is not None
-                and message.get("method") == "turn/started"
-                and isinstance(params, dict)
-                and (session := self._find_session(params)) is not None
-                and self._clients.get(session.session_id) is client
-                and session.session_id in affected
-            ):
-                runtime.started(session)
-            if (
-                runtime is None
-                or runtime.boundary is None
-                or client is None
-                or message.get("method") != "turn/completed"
-                or not isinstance(params, dict)
-            ):
-                return affected
-            session = self._find_session(params)
-            if (
-                session is not None
-                and self._clients.get(session.session_id) is client
-                and self._notification_turn_id(params) == session.turn_id
-                and session.turn_completed
-                and session.session_id in affected
-            ):
-                runtime.boundary(session, client)
-            return affected
+                await self._handle_notification(message)
 
         async def on_server_request(message: dict[str, Any]) -> None:
             assert client is not None
@@ -142,23 +70,13 @@ class CodexClientsMixin:
             assert client is not None
             await self._handle_client_failure(error, client)
 
-        def factory(notification: Any, server_request: Any, failure: Any) -> JsonRpcProcess:
-            return JsonRpcProcess(
-                notification,
-                server_request,
-                failure,
-                root_session_id=self._root_session_id,
-                launch_kind=launch_kind,
-                handoff_prompt=handoff_prompt,
-            )
-
-        client = (
-            factory(on_notification, on_server_request, on_failure)
-            if runtime is None
-            else typing.cast(
-                JsonRpcProcess,
-                service_io.CodexResource.create(runtime, factory, on_notification, on_server_request, on_failure),
-            )
+        client = JsonRpcProcess(
+            on_notification,
+            on_server_request,
+            on_failure,
+            root_session_id=self._root_session_id,
+            launch_kind=launch_kind,
+            handoff_prompt=handoff_prompt,
         )
         self._unassigned_clients[id(client)] = client
         async with contextlib.AsyncExitStack() as resources:

@@ -12,6 +12,7 @@ from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_audit
 from agent_toolkit._atk.loop.supervisor_test import FakeOps
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
 
@@ -42,7 +43,7 @@ async def test_audit_task_start_accepts_engine_restrictions(tmp_path: pathlib.Pa
         await manager.activate_async()
         for engine in ("claude", "codex"):
             install_backend(manager, engine, StartedBackend(manager.sessions, engine))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         result = await mcp_tools.start(**arguments, excluded_engines=["codex"])
         assert manager.sessions[result["session_id"]].engine == "claude", "外したcodexを試さない"
 
@@ -61,6 +62,6 @@ async def test_engine_restrictions_are_refused_outside_new_delegate_and_task(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch: dict[str, str]
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         with pytest.raises(ActionableError, match="mode=delegateかmode=taskの新規起動だけで指定できます"):
             await mcp_tools.start(str(tmp_path), payg_only_engines=["claude"], **launch)  # type: ignore[arg-type]

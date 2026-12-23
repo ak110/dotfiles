@@ -28,7 +28,6 @@ from agent_toolkit._agents_server import (
     launch_requests_preflight,
     result_projection,
     resume_waits,
-    service_io,
     session_errors,
     session_identity,
 )
@@ -54,7 +53,6 @@ from agent_toolkit._agents_server.claude_options import (
 )
 from agent_toolkit._agents_server.claude_stream import ClaudeStream
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError, SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, begin_reply
@@ -338,7 +336,6 @@ class ClaudeServerManager(ClaudeStream):
         existing_session: SessionState | None = None,
         isolation_env_files: tuple[str, ...] = (),
         handoff_prompt: str = "",
-        adopted_client: SdkResource | None = None,
         finish_on_init_error: bool = True,
     ) -> SessionState:
         if limit := connection_limit.current():
@@ -364,7 +361,7 @@ class ClaudeServerManager(ClaudeStream):
                     )
                 )
             )
-            if connection_kind == "payg" and adopted_client is None
+            if connection_kind == "payg"
             else None
         )
         try:
@@ -385,7 +382,6 @@ class ClaudeServerManager(ClaudeStream):
                 existing_session=existing_session,
                 isolation_env_files=isolation_env_files,
                 handoff_prompt=handoff_prompt,
-                adopted_client=adopted_client,
                 diagnostic=diagnostic,
                 payg=payg,
                 finish_on_init_error=finish_on_init_error,
@@ -425,14 +421,13 @@ class ClaudeServerManager(ClaudeStream):
         existing_session: SessionState | None,
         isolation_env_files: tuple[str, ...],
         handoff_prompt: str,
-        adopted_client: SdkResource | None,
         diagnostic: _InitializationDiagnostic,
         payg: PaygBinding | None,
         finish_on_init_error: bool = True,
     ) -> SessionState:
         debug_file = await run_file_operation(_prepare_debug_file, launch_kind)
         diagnostic.debug_file = str(debug_file) if debug_file is not None else None
-        credit_path = api_env_file if connection_kind == "credits" and adopted_client is None else None
+        credit_path = api_env_file if connection_kind == "credits" else None
         # 配送用に包んだ`prompt`は1行目が役割の見出しでないため、役割と入力は包む前の本文から読む。  pyfltr: allow-comment
         launch_request = request_prompt if request_prompt is not None else prompt if isinstance(prompt, str) else handoff_prompt
         credit_source = await run_file_operation(api_credits.credit_source, credit_path) if credit_path else None
@@ -454,40 +449,38 @@ class ClaudeServerManager(ClaudeStream):
         )
         confirmed_connection = (
             await connection_kind_records.inherited_claude(child_environment.inherited(), cwd)
-            if connection_kind == "inherit" and adopted_client is None
+            if connection_kind == "inherit"
             else None
         )
         loop = asyncio.get_running_loop()
         if credit_path and credit_source != await run_file_operation(api_credits.credit_source, credit_path):
             credit_source = None
-        prepared_reloader: claude_plugins.ClaudePluginReloader | None = None
-        if adopted_client is None:
-            prepared_reloader = claude_stream.ClaudePluginReloader(vars(options), loop)
+        prepared_reloader = claude_stream.ClaudePluginReloader(vars(options), loop)
+        try:
+            await asyncio.wait_for(
+                prepared_reloader.prepare(),
+                timeout=claude_plugins.PLUGIN_PREPARATION_TIMEOUT,
+            )
+        except BaseException as exc:
+            stage = prepared_reloader.prepare_stage
             try:
-                await asyncio.wait_for(
-                    prepared_reloader.prepare(),
-                    timeout=claude_plugins.PLUGIN_PREPARATION_TIMEOUT,
-                )
-            except BaseException as exc:
-                stage = prepared_reloader.prepare_stage
-                try:
-                    await prepared_reloader.close()
-                finally:
-                    await run_file_operation(claude_settings.cleanup_settings, options)
-                if isinstance(exc, asyncio.CancelledError):
-                    raise
-                prep_error = claude_plugins.PluginPreparationError(
-                    f"Claude起動前のプラグイン準備に失敗（段={stage}）: {type(exc).__name__}: {exc}",
-                    stage=stage,
-                )
-                if (
-                    finish_on_init_error
-                    and existing_session is not None
-                    and shared_state.finish_unowned_start(loop.create_future(), turn_seq, prep_error, session=existing_session)
-                ):
-                    await self._notify_waiters()
-                _LOG.error("Claude起動前準備失敗: stage=%s error_type=%s error=%s", stage, type(exc).__name__, exc)
-                raise prep_error from exc
+                await prepared_reloader.close()
+            finally:
+                await run_file_operation(claude_settings.cleanup_settings, options)
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            prep_error = claude_plugins.PluginPreparationError(
+                f"Claude起動前のプラグイン準備に失敗（段={stage}）: {type(exc).__name__}: {exc}",
+                stage=stage,
+            )
+            if (
+                finish_on_init_error
+                and existing_session is not None
+                and shared_state.finish_unowned_start(loop.create_future(), turn_seq, prep_error, session=existing_session)
+            ):
+                await self._notify_waiters()
+            _LOG.error("Claude起動前準備失敗: stage=%s error_type=%s error=%s", stage, type(exc).__name__, exc)
+            raise prep_error from exc
         initialized: asyncio.Future[SessionState] = loop.create_future()
         with config_resolution.payg_mode_scope("all"):
             task: asyncio.Task[Any] = asyncio.create_task(
@@ -509,7 +502,6 @@ class ClaudeServerManager(ClaudeStream):
                     existing_session=existing_session,
                     request_prompt=launch_request,
                     result_contract_recovery_consumed=result_contract_recovery_consumed,
-                    adopted_client=adopted_client,
                     confirmed_connection=confirmed_connection,
                     credit_source=credit_source,
                     payg=payg,
@@ -565,29 +557,6 @@ class ClaudeServerManager(ClaudeStream):
         session.claude_applied_effort = effort
         return session
 
-    async def adopt_session(self, session: SessionState, descriptor: dict, _auxiliary: dict) -> None:
-        runtime = service_io.current()
-        if runtime is None:
-            raise RuntimeError("サービス実行contextがありません")
-        client = SdkResource.attach(runtime, descriptor)
-        await self._start_owned_task(
-            "",
-            session.cwd,
-            session.model,
-            session.effort,
-            session_id=session.session_id,
-            model_type=session.model_type,
-            launch_kind=session.launch_kind,
-            excluded_candidates=session.excluded_candidates,
-            turn_seq=session.turn_seq,
-            api_env_file=session.claude_api_env_file,
-            connection_kind=cast(connection_settings.ConnectionKind, session.claude_connection or "inherit"),
-            existing_session=session,
-            request_prompt=session.prompt,
-            adopted_client=client,
-            result_contract_recovery_consumed=session.result_contract_recovery_consumed,
-        )
-
     async def send_message(
         self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
     ) -> engine_types.ReplyResult | engine_types.Steered:
@@ -607,7 +576,7 @@ class ClaudeServerManager(ClaudeStream):
         extra = {} if child_delivery is None else {"child_delivery": child_delivery}
         retry = child_delivery is not None and session.claude_child_resume_retry_turn == session.turn_seq
         if channel is None:
-            if service_io.rehoming(session.session_id) or retry:
+            if retry:
                 previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
                 await self._resume_next_turn(session, prompt, **extra)
                 return {"delivery": "reply_started", "previous_result": previous}

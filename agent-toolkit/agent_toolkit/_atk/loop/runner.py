@@ -52,8 +52,6 @@ from agent_toolkit._common import (
     display_time,
     plugin_environment,
     process_tree,
-    progress_service_load,
-    service_load,
     session_registry,
     state_paths,
 )
@@ -471,14 +469,6 @@ class AgentsOperations:
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return children.agents_server().journal(self.supervisor_id)
-
-    def read_service_load(self) -> service_load.Snapshot | None:
-        try:
-            directory = progress_service_load.current_directory(children.environment(self.supervisor_id))
-            return service_load.read_current(directory, now=time.time())[1]
-        except (OSError, ValueError) as error:
-            _report_failure(f"agents_serverの負荷を読めない: {error}")
-            return None
 
     def registered_lanes(self) -> set[str] | None:
         listed = lane_records.list_resources()

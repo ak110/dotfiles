@@ -408,38 +408,6 @@ async def test_expired_session_kill_returns_success_response(
 
 
 @pytest.mark.asyncio
-async def test_rejected_kill_keeps_session_in_owner_loss_recovery() -> None:
-    async with _manager_with_fake("codex") as (manager, _backend):
-        manager._recovery_targets.add("thread-1")
-
-        with pytest.raises(ValueError, match="timeout must be non-negative"):
-            await manager.kill("thread-1", timeout=-1)
-
-        assert "thread-1" in manager._recovery_targets
-
-
-@pytest.mark.asyncio
-async def test_kill_during_recovery_interrupts_resumed_turn(tmp_path: pathlib.Path) -> None:
-    async with _manager_with_fake("codex") as (manager, backend):
-
-        async def recover() -> state.SessionState:
-            await asyncio.sleep(0.05)
-            session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
-            manager.sessions[session.session_id] = session
-            return session
-
-        attempt = asyncio.create_task(recover())
-        manager._recovery_targets.add("thread-1")
-        manager._recovery_attempts["thread-1"] = attempt
-
-        response = await manager.kill("thread-1", timeout=0)
-
-        assert response["kill_requested"] is True
-        assert backend.interrupt_calls == 1
-        assert "thread-1" not in manager._recovery_targets
-
-
-@pytest.mark.asyncio
 async def test_stop_and_expired_kill_handle_owned_and_foreign_terminal_executors(tmp_path: pathlib.Path) -> None:
     import json
     import subprocess

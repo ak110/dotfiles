@@ -11,7 +11,7 @@
    API失敗の公開診断にはエラー種別・HTTPステータス・経過時間が、初期化診断には受信メッセージの種別と失敗箇所がある。
    Claudeの接続候補は`claude_connection_attempt`・`claude_connection_selected`・`claude_connection_failed`で確かめる。
    API切替は`claude_api_switch`、MCP再接続の成否は`claude_mcp_recovered`・`claude_mcp_recovery_failed`で確かめる。
-   委譲先が初期化へ届かない時は、管理サービスでの初期化の受信・取消・応答・未完了を`connection_id`と`request_id`の組で追跡する。
+   委譲先が初期化へ届かない時は、担当のプロセスでの初期化の受信・取消・応答・未完了を`connection_id`と`request_id`の組で追跡する。
    Codexの開始・再開では、スキルを配信しないためのplugins設定とPostToolUse hookの設定も確かめる。
 3. 停止の契機を特定するため、中断（`interrupted`）では`diagnostics.next_action`が示す行範囲を`sed -n '<開始行>,<終了行>p' -- <絶対パス>`で読み、受信シグナル、標準入力の切断、終了ステータスの有無を確かめる。
    親側が終了を始めた直接の理由は親側の記録にしか残らないため、`parent_connection_log.path`の親CLI接続ログと、終了イベント（`exited`・`signal_received`・`process_exited`）の時刻（`at`）を比べる。
@@ -32,7 +32,7 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | 担当のプロセスの起動のログ | `agents-runner/runner.log`と`agents-runner/steward.log` | 担当のプロセスか、それを始める常駐が起動できなかった理由 |
 | 共通の診断ログ | 診断ログのディレクトリ直下の`agents-server.log`と、存在するバックアップ`agents-server.log.1`〜`.3` | 起動ごとの`engine`・`launch_kind`・`model_type`、初期化の成否とリトライ、状態遷移（`session_transition`）、開始・終了時の稼働数とホストの資源（`resource_snapshot`） |
 | 起動単位の終了診断 | `agents-server-instances/<server_instance>.jsonl`。中断を返す`show`・`atk agents show`・`atk agents wait`の`error.diagnostics.path`や`interrupted_turns[].diagnostics.path`が同じファイルを指す | 起動時の`pid`・`cwd`・`parent_connection_log`、受信シグナル、標準入力の終端、停止で中断したturn、正常・例外終了、ランチャーが観測した終了コードと標準エラー末尾。`diagnostics.status`の`incomplete`はサーバーとランチャーの双方が記録を終えられずに終了したこと、`not_collected`は記録の開始前に中断したことを示す。転送側の要求単位の失敗と異常終了は名前に`-forwarder-`を含むファイル（`writer`は`forwarder`）にある |
-| 共有serviceの起動診断 | `state_dir/services/agents-server/<generation>.stderr.log`と世代ごとのready JSON。受付世代は同じ領域の`generations.json`の`current`。Windowsでは昇格状態に応じて`agents-server-standard`（非昇格）か`agents-server-elevated`（昇格） | 新しい受付世代の起動の成否。診断supervisorがserviceの終了状態と標準エラー末尾（16KiB）を残す |
+| 古い版の管理サービスの起動診断 | `state_dir/services/agents-server/<generation>.stderr.log`と世代ごとのready JSON。受付世代は同じ領域の`generations.json`の`current`。Windowsでは昇格状態に応じて`agents-server-standard`（非昇格）か`agents-server-elevated`（昇格） | 新しい受付世代の起動の成否。診断supervisorがserviceの終了状態と標準エラー末尾（16KiB）を残す |
 | 委譲先CLIの診断ログ | `delegate-debug/<UTC時刻>-<セッション識別子>-<launch_kind>.log`（初期化に失敗した起動はセッション識別子を含まない） | SessionStartフックの完了、MCPサーバーへの接続、機能フラグの取得、skillsの送信、`[engine] turn 1 start`への到達、セッション間メッセージの保留 |
 | Claude CodeのMCPサーバー接続ログ | Claude CLIのキャッシュディレクトリ配下の`<スラッグ>/mcp-logs-<サーバー名>/<起動時刻>.jsonl`（Windowsは`%LOCALAPPDATA%\claude-cli-nodejs\Cache`） | MCPサーバーごとの接続完了の時刻と接続失敗 |
 | 委譲先のトランスクリプト | `~/.claude/projects/<スラッグ>/<session識別子>.jsonl` | 委譲先が受けた指示と返した応答。初期化を終えなかった委譲先は作らないため、不在が初期化未到達の証拠になる |
@@ -40,7 +40,6 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | Claude CodeのMCP接続失敗 | 設定ディレクトリ直下の`mcp-needs-auth-cache.json` | プラグインのstdioサーバーへの接続失敗と時刻。新規起動・再開ごとに公開再接続APIを1回試し、回復しなかったものだけが`start`・`show`の警告になる |
 | `atk agents wait`の案内済みの鍵 | `agents-server/<待ち行列のルートsession識別子>/wait-journal/journal.jsonl`。終了コード8の標準エラーが所在を示す | 委譲の木のrootで案内した行（`seq`・`keys`・`recipient`・`row`）。案内済みでもエージェントが読み終えたとは限らない。本文は末尾の行の`row`の`agent_message_path`が指すファイルから読む |
 | セッション登録簿（古い版の管理サービスが動かした担当） | 状態ディレクトリの`agents-server/sessions/<session_id>.json`（会話の所有元、`server_instance`、`released_reason`）と、実行ホストの`~/.claude/sessions/<プロセス識別子>.json`（`sessionId`・`cwd`・`kind`・`entrypoint`） | 会話の所有元と起動単位、委譲先プロセスの登録 |
-| 区間負荷 | サービス領域の`<generation>.load.json` | 稼働中の管理サービスのCPU・I/O・イベント数の約5分ごとの差分（直近9区間） |
 
 ## 診断ログの読み方
 
@@ -155,6 +154,6 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 - 起動直後の利用上限で次の候補へ切り替えた起動は、`excluded_candidates`に元の候補と`usageLimitExceeded`（Claudeは`429:<利用枠の種類>`）が載る。
   作業を始めたセッションは切り替えずに引き継ぎの失敗で返る。
 
-## 担当を持つ管理サービスを止める
+## 担当を持つ古い版の管理サービスを止める
 
 実行中のturnか自動再開待ちの担当を持つ管理サービスを止めるには、担当の終了を待つか、その担当を起動した会話からMCPの`kill`で中断してからSIGTERMを送る。

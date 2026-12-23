@@ -14,12 +14,10 @@ import json
 import logging
 import os
 import pathlib
-import queue
 import secrets
 import shlex
-import signal
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import state_paths as _state_paths
@@ -46,12 +44,9 @@ INSTANCE_FILE_MAX_BYTES = 64 * 1024
 """1起動単位の診断ファイルの上限。超える追記は行わず`truncated`を1行だけ書く。"""
 INSTANCE_DIRECTORY_MAX_BYTES = 64 * 1024 * 1024
 """診断ディレクトリ全体の上限。掃引は合計がこの値以下になるまで、参照元の無いファイルを古い順に削除する。"""
-SIGNAL_EVENT_LIMIT = 8
 LAUNCH_RECORD_ENV = "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD"
 """ランチャーが作成した合流ファイルの絶対パス。サーバーは開始時に起動単位と診断ファイルの所在を書く。"""
 TERMINATION_EVENTS = frozenset({"exited", "signal_received", "process_exited"})
-MESSAGE_LIMIT = 2000
-"""`exited`の例外メッセージを保存する最大文字数。"""
 _INSTANCE_LOCK = threading.Lock()
 
 
@@ -119,7 +114,7 @@ def configure_command_logging() -> None:
     """
     configure_logging()
     handlers = logging.getLogger("agent-toolkit.agents-server").handlers
-    logging.basicConfig(handlers=[handler for handler in handlers if isinstance(handler, _LogFileHandler)])
+    logging.basicConfig(handlers=[handler for handler in handlers if isinstance(handler, LogFileHandler)])
 
 
 @dataclasses.dataclass(frozen=True)
@@ -313,54 +308,6 @@ def parent_connection_log(
 
 def _record_name(path: pathlib.Path) -> str:
     return path.stem
-
-
-def install_signal_recording(signals: Iterable[signal.Signals] | None = None) -> Callable[[], None]:
-    """受信シグナルの記録を別threadへ渡し、設置前と同じ処理へ進むhandlerを設置する。
-
-    設置前のhandler（asyncioのSIGINT処理など）は記録完了を待たずに呼ぶ。設置前が`SIG_DFL`のシグナルは`SIG_DFL`へ戻して自身へ再送する。
-    終了の経過と呼出元へ返す終了状態を変えないためである。設置前のhandlerへ戻す関数を返す。
-    """
-    if signals is None:
-        names = ("SIGINT",) if os.name == "nt" else ("SIGINT", "SIGTERM", "SIGHUP")
-        signals = tuple(getattr(signal, name) for name in names if hasattr(signal, name))
-    recorded = [0]
-    events: queue.SimpleQueue[int | None] = queue.SimpleQueue()
-
-    def record_signals() -> None:
-        while (received := events.get()) is not None:
-            record_instance_event("signal_received", signal=signal.Signals(received).name)
-
-    # SimpleQueue.putは同じthreadからの再入が可能であり、handlerで診断ロックやI/Oを実行しない。
-    threading.Thread(target=record_signals, name="agents-server-signals", daemon=True).start()
-    previous_handlers: dict[signal.Signals, Any] = {}
-    for signum in signals:
-        previous = signal.getsignal(signum)
-        previous_handlers[signum] = previous
-        signal.signal(signum, _recording_handler(signum, previous, recorded, events))
-
-    def restore() -> None:
-        for signum, previous in previous_handlers.items():
-            signal.signal(signum, previous)
-        events.put(None)
-
-    return restore
-
-
-def _recording_handler(
-    signum: signal.Signals, previous: Any, recorded: list[int], events: queue.SimpleQueue[int | None]
-) -> Callable[[int, Any], None]:
-    def handler(received: int, frame: Any) -> None:
-        if recorded[0] < SIGNAL_EVENT_LIMIT:
-            recorded[0] += 1
-            events.put(received)
-        if callable(previous):
-            previous(received, frame)
-        elif previous != signal.SIG_IGN:
-            signal.signal(signum, signal.SIG_DFL)
-            signal.raise_signal(signum)
-
-    return handler
 
 
 @dataclasses.dataclass(frozen=True)

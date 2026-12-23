@@ -35,6 +35,7 @@ from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
     _publish_recovered_session,
 )
+from agent_toolkit._testing.service_index_support import own_as
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -223,17 +224,14 @@ async def test_list_sessions_omits_terminated_sessions_without_pending_result(
 
 
 @pytest.mark.asyncio
-async def test_list_sessions_omits_labels(tmp_path: pathlib.Path) -> None:
+async def test_list_sessions_omits_labels(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with server_manager.AgentsServerManager(status_writer=None) as manager:
         long_label = state.SessionState("long", str(tmp_path), label="a" * 101)
         exact_label = state.SessionState("exact", str(tmp_path), label="b" * 100)
         manager.sessions = {long_label.session_id: long_label, exact_label.session_id: exact_label}
 
-        session_registry.set_owner_server_instance("instance-current")
-        try:
-            listed = (await manager.list_sessions())["sessions"]
-        finally:
-            session_registry.set_owner_server_instance(None)
+        own_as(monkeypatch, "instance-current")
+        listed = (await manager.list_sessions())["sessions"]
 
         assert [item["session_id"] for item in listed] == ["long", "exact"]
 

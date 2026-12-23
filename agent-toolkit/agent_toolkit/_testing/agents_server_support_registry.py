@@ -15,6 +15,7 @@ import pytest
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_file
 from agent_toolkit._common import session_registry, session_registry_state, state_paths
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, install_backend
 
 
@@ -85,7 +86,7 @@ async def _writer_backed_manager(
 async def _show_through_tool(
     monkeypatch: pytest.MonkeyPatch, manager: server_manager.AgentsServerManager, session_id: str
 ) -> dict[str, Any]:
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     return await mcp_tools.show_session(session_id)
 
 

@@ -23,9 +23,6 @@ from agent_toolkit._agents_server import (
     manager_types,
     result_contract,
     resume_waits,
-    retained_results,
-    service_io,
-    service_turns,
     shared_layout,
     turn_state,
     wait_journal,
@@ -59,8 +56,6 @@ from agent_toolkit._atk import claude_connection, codex_connection
 from agent_toolkit._common import (
     connection_limit,
     payg_spending,
-    registry_index,
-    session_layout,
     session_registry,
     startup_features,
     task_documents,
@@ -146,26 +141,25 @@ class ManagerResume(manager_registry.ManagerRegistry):
             except asyncio.CancelledError as exc:
                 raise AdmissionWaitCancelled(*exc.args) from exc
         try:
-            async with service_io.next_input(session):
-                # 同じ入力の順序の中で判定し、送信が例外なく終わってから記録する。  pyfltr: allow-comment
-                prefix = await run_file_operation(
-                    launch_prompts.resource_prefix,
-                    session.context_deliveries,
-                    "server",
-                    SERVER_PLUGIN_ROOT,
-                    session.engine,
-                    session.cwd,
-                )
-                body = prefix.apply(prompt)
-                if child_delivery is None:
-                    if not cli_recovery and isinstance(backend, antigravity.AntigravityManager):
-                        result = await backend.send_message(session, body, delivery_id=delivery_id)
-                    else:
-                        result = await send(session, body)
+            # 同じ入力の順序の中で判定し、送信が例外なく終わってから記録する。  pyfltr: allow-comment
+            prefix = await run_file_operation(
+                launch_prompts.resource_prefix,
+                session.context_deliveries,
+                "server",
+                SERVER_PLUGIN_ROOT,
+                session.engine,
+                session.cwd,
+            )
+            body = prefix.apply(prompt)
+            if child_delivery is None:
+                if not cli_recovery and isinstance(backend, antigravity.AntigravityManager):
+                    result = await backend.send_message(session, body, delivery_id=delivery_id)
                 else:
-                    assert isinstance(backend, claude.ClaudeServerManager)
-                    result = await backend.send_message(session, body, child_delivery=child_delivery)
-                session.context_deliveries.record(prefix)
+                    result = await send(session, body)
+            else:
+                assert isinstance(backend, claude.ClaudeServerManager)
+                result = await backend.send_message(session, body, child_delivery=child_delivery)
+            session.context_deliveries.record(prefix)
         finally:
             if ticket is not None:
                 ticket.release()
@@ -224,7 +218,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             if not attempt.accepted:
                 attempt.revoked = True
                 task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception, service_turns.MoveRequired):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await finish_task(task)
             raise
 
@@ -670,8 +664,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         resume_state: SessionResumeState,
         prompt: ResumePrompt,
         on_failure: Callable[[str, Exception], Awaitable[None]] | None = None,
-        *,
-        supersede_interruption: bool = False,
     ) -> SessionState:
         """backendの再開を完了し、失敗時だけ再試行用状態を復元する。"""
         session_id = resume_state.session_id
@@ -710,25 +702,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 provider_args["state_provider"] = resume_state.codex_state_provider
             if resume_state.engine in {"claude", "codex"}:
                 provider_args["handoff_prompt"] = resume_state.prompt
-            if supersede_interruption and self._is_registry_resume_state(resume_state):
-                try:
-                    taken = await self._take_stopped_result(
-                        session_id, resume_state, collector=session_layout.AUTO_RESUME_COLLECTOR
-                    )
-                except retained_results.ResultBeingCollected as busy:
-                    if self._status_writer is not None and session_id in self._recovery_targets:
-                        self._status_writer.show_recovery_wait(resume_state)
-                    raise ResumeDeferred(busy.reason, next_action=busy.next_action) from busy
-                # 再開を始めてからここまでに委譲元が回収した結果は、回収済みの判定をやり直させる。  pyfltr: allow-comment
-                if taken is None and await run_file_operation(
-                    registry_index.interrupted_result_collected,
-                    session_id,
-                    resume_state.turn_seq,
-                    state_root=self._state_root(),
-                ):
-                    raise ResumeDeferred(
-                        "中断した結果は委譲元が回収済み", next_action="続ける時は同じsession_idへsend_messageする"
-                    )
             # 止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。
             ticket = await admission.acquire(
                 await run_file_operation(self.launcher_session_id),
@@ -749,8 +722,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
                         turn_seq=resume_state.turn_seq,
                         fast_mode=resume_state.fast_mode,
                         request_prompt=resume_state.prompt,
-                        result_contract_recovery_consumed=supersede_interruption
-                        and resume_state.result_contract_recovery_consumed,
                         **provider_args,
                     )
             finally:
@@ -763,9 +734,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             session.model_output_observed = model_output_observed
             session.startup_profile = resume_state.startup_profile
             session.model_override_record = resume_state.model_override_record
-            session.result_contract_recovery_consumed = (
-                supersede_interruption and resume_state.result_contract_recovery_consumed
-            )
+            session.result_contract_recovery_consumed = False
             session.context_deliveries = prompt.deliveries
             if session.status == "starting":
                 session.status = "running"
@@ -780,8 +749,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
             )
             return session
         except BaseException as error:
-            if supersede_interruption and isinstance(error, ResumeDeferred):
-                raise
             if session_id not in self.sessions:
                 self.expired_sessions[session_id] = resume_state
             if on_failure is not None and isinstance(error, Exception):
@@ -812,7 +779,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         previous_result: manager_types.StoppedResult | None,
         *,
         on_failure: Callable[[str, Exception], Awaitable[None]] | None = None,
-        supersede_interruption: bool = False,
     ) -> tuple[PendingResume, int]:
         """期限切れ状態を一意な進行中再開操作へ原子的に移す。"""
         session_id = resume_state.session_id
@@ -821,33 +787,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         self.expired_sessions.pop(session_id, None)
         self.stopped_sessions.pop(session_id, None)
         resume_prompt = ResumePrompt(prompt)
-        gate = service_turns.current()
-
-        async def owned_resume() -> SessionState:
-            entered = False
-            try:
-                assert gate is not None
-                async with gate.admit(new_turn=True, session_id=session_id):
-                    await asyncio.sleep(0)
-                    entered = True
-                    return await self._run_resume(
-                        resume_state, resume_prompt, on_failure, supersede_interruption=supersede_interruption
-                    )
-            finally:
-                if not entered:
-                    self.expired_sessions[session_id] = resume_state
-                    resume_prompt.close()
-                    pending = self._pending_resumes.get(session_id)
-                    if pending is not None and pending.task is asyncio.current_task():
-                        self._pending_resumes.pop(session_id, None)
-
-        task = (
-            asyncio.create_task(owned_resume(), eager_start=True)
-            if gate is not None
-            else asyncio.create_task(
-                self._run_resume(resume_state, resume_prompt, on_failure, supersede_interruption=supersede_interruption)
-            )
-        )
+        task = asyncio.create_task(self._run_resume(resume_state, resume_prompt, on_failure))
         if task.done() and not task.cancelled() and task.exception() is not None:
             task.result()
         pending = PendingResume(

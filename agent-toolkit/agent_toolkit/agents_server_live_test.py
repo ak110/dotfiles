@@ -25,7 +25,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import LaunchKind
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._testing import isolation, late_descendant, service_lifetime
+from agent_toolkit._testing import isolation, late_descendant, manager_conversation, service_lifetime
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
 pytestmark = [pytest.mark.live_agents, pytest.mark.usefixtures("live_agents_environment")]
@@ -172,7 +172,7 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
         pyfltr=f"uvx pyfltr grep -F --count-matches --no-exclude --output-format=json P4_READ_ {shlex.quote(str(source))}",
     )
     async with server_manager.AgentsServerManager() as manager:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         observed: dict[str, Any] = {
             "engine": engine,
             "model_type": models[engine],
@@ -272,7 +272,7 @@ async def test_live_launch_waits_for_automatic_resume(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         cwd = str(pathlib.Path(__file__).parents[2])
         monkeypatch.setattr(
             _atk_config,
@@ -309,7 +309,7 @@ async def test_live_explore_reads_file_and_continues_same_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async with server_manager.AgentsServerManager() as manager:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         # 作業ディレクトリの外の読取は権限確認を要するため、読ませるファイルを置く一時ディレクトリをcwdにする。
         first = tmp_path / "first.txt"
         first.write_text("EXPLORE_FIRST_CONTENT\n", encoding="utf-8")
@@ -365,7 +365,7 @@ async def test_live_grandchild_wait_resumes_same_session(
     待機表明の行を完了報告として配送せず、再開したturnの結果だけを委譲元へ返すことを確かめる。
     """
     async with server_manager.AgentsServerManager() as manager:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         cwd = str(pathlib.Path(__file__).parents[2])
         monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [candidate])
         release = tmp_path / "grandchild.release"
@@ -577,7 +577,7 @@ stream_max_retries = 0
             _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "gpt-5.4", "low")]
         )
         async with server_manager.AgentsServerManager() as manager:
-            monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+            manager_conversation.use(monkeypatch, manager)
             await mcp_tools.start(
                 str(work),
                 mode="delegate",

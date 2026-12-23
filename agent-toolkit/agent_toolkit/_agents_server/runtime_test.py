@@ -7,14 +7,14 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager, retained_results, status_file, status_results
+from agent_toolkit._agents_server import manager, retained_results, status_file
 from agent_toolkit._agents_server.shared_roots import StatusFileIdentity
 from agent_toolkit._atk import config
 from agent_toolkit._common import session_registry, unavailable_candidates
 from agent_toolkit._common.next_action import ActionableError
 
 
-@pytest.mark.parametrize("operation", ["activate", "claim", "notices", "candidates", "registry"])
+@pytest.mark.parametrize("operation", ["activate", "claim", "candidates", "registry"])
 @pytest.mark.parametrize("wait_kind", ["lock", "event", "join", "io"])
 @pytest.mark.asyncio
 async def test_blocking_waits_do_not_stall_event_loop(
@@ -67,9 +67,6 @@ async def test_blocking_waits_do_not_stall_event_loop(
             elif operation == "claim":
                 monkeypatch.setattr(retained_results, "_oldest_owned", blocking)
                 await writer.take_result_async("child", collector="test")
-            elif operation == "notices":
-                monkeypatch.setattr(status_results, "read_notices", blocking)
-                await writer.take_notices_async("child")
             elif operation == "candidates":
                 monkeypatch.setattr(
                     config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", None, None)]

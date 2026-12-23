@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
-from collections.abc import Collection
 from typing import Any, cast
 
 from agent_toolkit._agents_server import (
-    manager_recovery,
+    manager_resume,
     manager_types,
     notice_inbox,
     retained_results,
@@ -26,18 +24,12 @@ from agent_toolkit._common import wait_schedule as _wait_schedule
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
-def _wait_event(session_id: str, response: manager_types.ResultState, *, inherited: bool) -> manager_types.WaitEvent:
-    event: manager_types.WaitEvent = {"session_id": session_id, **response}
-    if inherited and event.get("status") == "expired":
-        event["status"] = "running"
-    return event
+def _wait_event(session_id: str, response: manager_types.ResultState) -> manager_types.WaitEvent:
+    return {"session_id": session_id, **response}
 
 
-class ManagerWait(manager_recovery.ManagerRecovery):
+class ManagerWait(manager_resume.ManagerResume):
     """保持するsessionの終了と保持期限内の結果を待ち、到着した結果と通知を返す。"""
-
-    async def switch_unstarted_candidate(self, session: SessionState) -> bool:
-        return False
 
     async def _resolve_wait_timeout(self, request_bucket: str) -> float:
         """bucketごとに省略時に使う待機上限を導出し、同じbucketの以降の呼び出しへ再利用する。
@@ -57,7 +49,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
         未回収の終了時の結果を持つ破棄済みまたは期限切れsessionも対象へ含め、
         委譲元が回収する前に結果本文を失わないようにする。
         """
-        targets = set(self.sessions) | set(self._pending_resumes) | self._recovery_targets
+        targets = set(self.sessions) | set(self._pending_resumes)
         for session_id, resume_state in (*self.expired_sessions.items(), *self.stopped_sessions.items()):
             if self._stopped_result_response(resume_state) is not None:
                 targets.add(session_id)
@@ -127,9 +119,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
         _LOG.info("result_collected session_id=%s collector=mcp-wait", session.session_id)
         return cast(manager_types.ResultState, response)
 
-    async def wait(
-        self, *, inherited_targets: Collection[str] | None = None, inherited_deadline: float | None = None
-    ) -> dict[str, Any]:
+    async def wait(self) -> dict[str, Any]:
         """委譲先の終了を待ち、終了時だけ結果本文を返す。
 
         引数を受け取らない。対象は本MCPサーバープロセスが保持する起動中のsession全体とし、最初に終了した1件の結果を返す。
@@ -152,68 +142,40 @@ class ManagerWait(manager_recovery.ManagerRecovery):
         `status`が`completed`、`failed`、`interrupted`のいずれかである応答は終了であり、`notices`を含む場合も結果本文とともに受領して本ツールを再発行しない。
         応答へ載せた通知は回収済みとして再び返さない。
         """
-        return dict(await self._wait_response(inherited_targets, inherited_deadline))
+        return dict(await self._wait_response())
 
-    async def _wait_response(
-        self, inherited_targets: Collection[str] | None, inherited_deadline: float | None
-    ) -> manager_types.WaitEvent | manager_types.Expired:
-        inherited = inherited_targets is not None
-        if not inherited:
-            await self._drain_diagnostics()
+    async def _wait_response(self) -> manager_types.WaitEvent | manager_types.Expired:
+        await self._drain_diagnostics()
         loop = asyncio.get_running_loop()
-        if inherited:
-            deadline = inherited_deadline if inherited_deadline is not None else loop.time()
-        else:
-            timeout = await self._resolve_wait_timeout("main")
-            deadline = loop.time() + timeout
+        deadline = loop.time() + await self._resolve_wait_timeout("main")
         ordered_ids = self._wait_target_ids()
-        if inherited_targets is not None:
-            ordered_ids = [identifier for identifier in ordered_ids if identifier in inherited_targets]
         # 保留中の結果を進める判定は待機の刻みごとに1回だけ行う。
         # backendはバックグラウンドタスクの完了通知で受け取った再開turnの結果へ保留中の結果を差し替えるため、
         # 通知のたびに判定するとその差し替えの前に保留中の結果を確定してしまう。
         advance_pending = True
 
         while True:
-            if self._recovery_errors and not inherited:
-                identifier, error = self._recovery_errors.popitem()
-                raise RuntimeError(
-                    f"子の自動復旧に失敗しました: {identifier}: {error}。次の操作: {self._recovery_next_action(identifier)}"
-                ) from error
-            if not inherited:
-                await self._drain_candidate_records()
+            await self._drain_candidate_records()
             for session_id in ordered_ids:
                 (await self._resolve_expired_session(session_id))
                 await self._wait_for_resource_release(session_id)
-            if not inherited and self._status_writer is not None:
+            if self._status_writer is not None:
                 await self._status_writer.drain()
             for session_id in ordered_ids:
                 retained_response = await self._retained_result_response(session_id, collector="mcp-wait")
                 if retained_response is not None:
-                    return _wait_event(session_id, retained_response, inherited=inherited)
+                    return _wait_event(session_id, retained_response)
                 session = self.sessions.get(session_id)
-                if not inherited and session is not None and advance_pending:
+                if session is not None and advance_pending:
                     await self._advance_child_session_wait(session)
             advance_pending = False
-            if not inherited:
-                for session in tuple(self.sessions.values()):
-                    await session.drain_registration()
-                await self._drain_candidate_records()
-                if self._status_writer is not None:
-                    await self._status_writer.drain()
-            if not inherited:
-                switched = False
-                for session_id in ordered_ids:
-                    failed = self.sessions.get(session_id)
-                    if failed is not None and failed.result_available and not failed.result_delivered:
-                        switched = await self.switch_unstarted_candidate(failed) or switched
-                if switched:
-                    ordered_ids = self._wait_target_ids()
-                    continue
-            async with contextlib.nullcontext() if inherited else self._condition:
-                if not inherited and (
-                    self._candidate_tasks or any(session.registration_pending for session in self.sessions.values())
-                ):
+            for session in tuple(self.sessions.values()):
+                await session.drain_registration()
+            await self._drain_candidate_records()
+            if self._status_writer is not None:
+                await self._status_writer.drain()
+            async with self._condition:
+                if self._candidate_tasks or any(session.registration_pending for session in self.sessions.values()):
                     continue
                 terminal: list[SessionState] = []
                 for session_id in ordered_ids:
@@ -228,40 +190,27 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                     except retained_results.ResultBeingCollected:
                         response = manager_types.ResultState(status="running", progress="")
                     if response is not None:
-                        return _wait_event(
-                            session.session_id,
-                            self._result_with_notices(response, notices),
-                            inherited=inherited,
-                        )
+                        return _wait_event(session.session_id, self._result_with_notices(response, notices))
                     if notices:
                         response = self._deliver_notices(
                             await self._result_response_async(session, include_result=False), notices
                         )
                         if "notices" in response:
-                            return _wait_event(
-                                session.session_id, cast(manager_types.ResultState, response), inherited=inherited
-                            )
-                    if not inherited:
-                        break
-                if terminal and not inherited:
+                            return _wait_event(session.session_id, cast(manager_types.ResultState, response))
+                    break
+                if terminal:
                     continue
 
                 for session_id in ordered_ids:
                     session = self.sessions.get(session_id)
                     if session is None:
-                        if session_id not in self._recovery_targets:
-                            continue
-                        notices = await self._read_registry_notices(session_id)
-                        response = self._deliver_notices({"status": "running", "progress": ""}, notices)
-                    else:
-                        notices = await self._read_notices(session_id)
-                        if not notices:
-                            continue
-                        response = self._deliver_notices(
-                            await self._result_response_async(session, include_result=False), notices
-                        )
+                        continue
+                    notices = await self._read_notices(session_id)
+                    if not notices:
+                        continue
+                    response = self._deliver_notices(await self._result_response_async(session, include_result=False), notices)
                     if "notices" in response:
-                        return _wait_event(session_id, cast(manager_types.ResultState, response), inherited=inherited)
+                        return _wait_event(session_id, cast(manager_types.ResultState, response))
 
                 retained = [
                     session
@@ -270,16 +219,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                     and (session.reply_start_pending or not (session.result_available and session.result_delivered))
                 ]
                 pending_ids = [session_id for session_id in ordered_ids if session_id in self._pending_resumes]
-                observed_ids = [identifier for identifier in ordered_ids if identifier in self._recovery_targets]
-                if inherited:
-                    observed_ids.extend(
-                        session_id
-                        for session_id in ordered_ids
-                        if (previous := self.stopped_sessions.get(session_id) or self.expired_sessions.get(session_id))
-                        is not None
-                        and self._stopped_result_response(previous) is not None
-                    )
-                if not retained and not pending_ids and not observed_ids:
+                if not retained and not pending_ids:
                     # 旧rootの結果の復元は上のI/O待機中にも完了する。復元済み本文を回収してから終了を判定する。
                     if any(
                         self._stopped_result_response(previous) is not None
@@ -295,11 +235,9 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                 remaining = deadline - loop.time()
                 if remaining <= 0:
                     if not retained:
-                        if observed_ids:
-                            return {"session_id": observed_ids[0], "status": "running", "progress": ""}
                         session_id = pending_ids[0]
                         response = await self._pending_resume_status(self._pending_resumes[session_id])
-                        return _wait_event(session_id, response, inherited=inherited)
+                        return _wait_event(session_id, response)
                     undelivered = next((candidate for candidate in retained if not candidate.result_delivered), None)
                     if undelivered is not None:
                         return _wait_event(
@@ -307,7 +245,6 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                             cast(
                                 manager_types.ResultState, await self._result_response_async(undelivered, include_result=False)
                             ),
-                            inherited=inherited,
                         )
                     session = retained[0]
                     timeout_response: manager_types.WaitEvent = {
@@ -321,12 +258,6 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                     return timeout_response
                 interval = 0.1 if any(candidate.awaiting_auto_resume for candidate in retained) else 1.0
                 try:
-                    if inherited:
-                        await asyncio.sleep(min(interval, remaining))
-                        if loop.time() >= deadline:
-                            identifier = retained[0].session_id if retained else (observed_ids or pending_ids)[0]
-                            return {"session_id": identifier, "status": "running", "progress": ""}
-                    else:
-                        await asyncio.wait_for(self._condition.wait(), timeout=min(interval, remaining))
+                    await asyncio.wait_for(self._condition.wait(), timeout=min(interval, remaining))
                 except TimeoutError:
                     advance_pending = True

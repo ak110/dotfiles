@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Callable, Generator, Sequence
 from typing import Any, Literal
 
-from agent_toolkit._common import file_lock, private_directory, registry_forwarding
+from agent_toolkit._common import file_lock, private_directory, publication_identity
 from agent_toolkit._common import session_launchers as _session_launchers
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -90,33 +90,25 @@ def declare_effort_receiver() -> None:
 
 def owner_process() -> ProcessIdentity | None:
     global _OWNER_PROCESS
-    if selected := registry_forwarding.identity():
+    if selected := publication_identity.CURRENT.get():
         return selected.owner
     if _OWNER_PROCESS is None or _OWNER_PROCESS.pid != os.getpid():
         _OWNER_PROCESS = ProcessIdentity.of(os.getpid())
     return _OWNER_PROCESS
 
 
-_OWNER_SERVER_INSTANCE: str | None = None
-
-
-def set_owner_server_instance(instance_id: str | None) -> None:
-    global _OWNER_SERVER_INSTANCE
-    _OWNER_SERVER_INSTANCE = instance_id
-
-
 def owner_server_instance() -> str | None:
-    selected = registry_forwarding.identity()
-    return _OWNER_SERVER_INSTANCE if selected is None else selected.server_instance
+    selected = publication_identity.CURRENT.get()
+    return None if selected is None else selected.server_instance
 
 
 def effort_receiver() -> ProcessIdentity | None:
-    selected = registry_forwarding.identity()
+    selected = publication_identity.CURRENT.get()
     return _EFFORT_RECEIVER if selected is None else selected.effort_receiver
 
 
 def owner_process_is_cached() -> bool:
-    return registry_forwarding.identity() is not None or _OWNER_PROCESS is not None and _OWNER_PROCESS.pid == os.getpid()
+    return publication_identity.CURRENT.get() is not None or _OWNER_PROCESS is not None and _OWNER_PROCESS.pid == os.getpid()
 
 
 def process_payload(process: ProcessIdentity) -> ProcessPayload:
@@ -177,9 +169,6 @@ def publish(
     state_root: pathlib.Path | None = None,
     expected: SessionResolution | None = None,
 ) -> None:
-    forwarded, _result = registry_forwarding.forward("publish", locals())
-    if forwarded:
-        return
     validate_session_id(session_id)
     if not isinstance(state, PublicationState):
         raise TypeError("state must be a PublicationState")
@@ -215,7 +204,7 @@ def publish(
         if (
             receiver is not None
             and processes[0] == receiver
-            and (receiver.pid == os.getpid() or registry_forwarding.identity() is not None)
+            and (receiver.pid == os.getpid() or publication_identity.CURRENT.get() is not None)
         ):
             payload["effort_receiver"] = {"version": 1, "process": process_payload(receiver)}
     if interruption is not None:
@@ -326,9 +315,6 @@ def claim_resume(session_id: str, turn_seq: int, *, state_root: pathlib.Path | N
     元の終了状態は予約中も保持する。予約したプロセスが消失した場合は次の再開が予約を取得できる。
     登録を持たないローカル保持状態は、既存のManager内の再開排他を使う。
     """
-    forwarded, result = registry_forwarding.forward("claim_resume", locals())
-    if forwarded:
-        return bool(result)
     validate_session_id(session_id)
     with registry_lock(session_id, state_root=state_root):
         # runnerの担当に取り込んだ会話を、こちらで別に再開しない。  # pyfltr: allow-comment
@@ -354,42 +340,7 @@ def claim_resume(session_id: str, turn_seq: int, *, state_root: pathlib.Path | N
         return True
 
 
-def transfer_owner(
-    session_id: str,
-    expected_owner: tuple[str | None, int | None],
-    new_owner: ProcessIdentity,
-    new_server_instance: str,
-    *,
-    state_root: pathlib.Path | None = None,
-) -> bool:
-    forwarded, result = registry_forwarding.forward("transfer_owner", locals())
-    if forwarded:
-        return bool(result)
-    validate_session_id(session_id)
-    validate_session_id(new_server_instance)
-    if not isinstance(new_owner, ProcessIdentity):
-        raise TypeError("新しい所有者のプロセス識別が不正です")
-    with registry_lock(session_id, state_root=state_root):
-        path = registry_directory(state_root) / f"{session_id}.json"
-        payload = _read_payload(path)
-        if payload.get("version") != 2 or expected_owner != (
-            recorded_server_instance(payload),
-            recorded_turn(payload),
-        ):
-            return False
-        processes = recorded_processes(payload)
-        payload["processes"] = [process_payload(new_owner), *(process_payload(item) for item in processes[1:])]
-        payload["server_instance"] = new_server_instance
-        payload["effort_receiver"] = {"version": 1, "process": process_payload(new_owner)}
-        payload["updated_at"] = datetime.datetime.now(datetime.UTC).isoformat()
-        atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
-        return True
-
-
 def release_resume_claim(session_id: str, turn_seq: int, *, state_root: pathlib.Path | None = None) -> None:
-    forwarded, _result = registry_forwarding.forward("release_resume_claim", locals())
-    if forwarded:
-        return
     validate_session_id(session_id)
     with registry_lock(session_id, state_root=state_root):
         path = registry_directory(state_root) / f"{session_id}.json"
@@ -496,9 +447,6 @@ def release(
         arguments.pop("unheld_since")
     if not orphaned:
         arguments.pop("orphaned")
-    forwarded, result = registry_forwarding.forward("release", arguments)
-    if forwarded:
-        return bool(result)
     validate_session_id(session_id)
     if reason not in RELEASE_REASONS:
         raise ValueError(f"invalid release reason: {reason}")
@@ -567,7 +515,7 @@ def release_refusal(
     """`release`が登録を解放しない原因を返す。  pyfltr: allow-comment
 
     `release`は登録ロックの中で読んだ`payload`を渡す。拒否を受けた側は`payload`を省いて登録を読み直し、
-    同じ照合で原因を呼び出し元へ示す。所有の照合は`registry_forwarding`に束ねた所有者で行う。
+    同じ照合で原因を呼び出し元へ示す。所有の照合は`publication_identity`に束ねた所有者で行う。
     """
     if payload is None:
         validate_session_id(session_id)
@@ -692,9 +640,6 @@ def _started_successor(payload: dict[str, Any]) -> str | None:
 def record_interrupted_turn(
     session_id: str, *, turn_seq: int, reason: InterruptionReason, state_root: pathlib.Path | None = None
 ) -> None:
-    forwarded, _result = registry_forwarding.forward("record_interrupted_turn", locals())
-    if forwarded:
-        return
     validate_session_id(session_id)
     with registry_lock(session_id, state_root=state_root):
         path = registry_directory(state_root) / f"{session_id}.json"
@@ -717,7 +662,7 @@ def record_interrupted_turn(
 
 def _proxy_owner_matches(payload: dict[str, Any], *, allow_claim: bool = False) -> bool:
     """移譲後の旧writerを、保存と同じ登録ロックの中で拒否する。"""
-    identity = registry_forwarding.identity()
+    identity = publication_identity.CURRENT.get()
     if identity is None or not payload:
         return True
     if allow_claim and isinstance(claim := payload.get("resume_claim"), dict) and identity.owner in recorded_processes(claim):

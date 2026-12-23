@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     tool_call_metrics,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -30,7 +31,7 @@ _WI_REFERENCE = "20261028-130047-003.md"
 @pytest.mark.parametrize("material_valid", [False, True])
 async def test_mcp_start_records_input_rejection_separately_from_backend_failure(tmp_path, monkeypatch, material_valid):
     sender = AsyncMock(side_effect=ActionableError("テスト用の起動障害", next_action="テストを確認する"))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     instance = logging_config.ServerInstance("test", tmp_path / "instances/test.jsonl")
     monkeypatch.setattr(logging_config, "current_server_instance", lambda: instance)
     extra: dict[str, str] = {
@@ -121,7 +122,7 @@ async def test_exec_review_invalid_wi_record_preflight(
         "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
     }
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     with pytest.raises(ActionableError, match=f"WI記録.*{expected}"):
         await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     sender.assert_not_awaited()
@@ -139,7 +140,7 @@ async def test_single_awi_exec_review_launches_without_plan_or_review_contract(
         "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
     }
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     assert response["session_id"] == "review"
     sender.assert_awaited_once()
@@ -181,7 +182,7 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
         params |= {"レビュー基準": "計画", "計画": str(tmp_path / "missing.md")}
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     with pytest.raises(ActionableError) as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
     assert expected in str(rejected.value)
@@ -210,7 +211,7 @@ async def test_exec_review_basis_preflight_accepts_contract_inputs(
         extra["計画"] = str(plan)
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    manager_conversation.use(monkeypatch, TaskManager(start=sender))
     response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=extra)
     assert response["session_id"] == "review"
     sender.assert_awaited_once()

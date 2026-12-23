@@ -14,7 +14,7 @@ from typing import Any
 from agent_toolkit._atk.loop import periodic, place_status, supervisor_audit, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState
-from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
+from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure
 
 NOW = 1_800_000_000.0
 _GUARD_RELEASE = 600.0
@@ -269,9 +269,6 @@ class World:
     def close_failure(self, proposal: str, name: str | None) -> None:
         if self._pick("resolve", "closed", "failed") == "failed":
             raise OSError(proposal)
-
-    def read_service_load(self) -> service_load.Snapshot | None:
-        return None
 
     def registered_lanes(self) -> set[str] | None:
         return None

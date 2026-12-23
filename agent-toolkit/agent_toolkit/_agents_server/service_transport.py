@@ -9,7 +9,6 @@ import pathlib
 import select
 import socket
 import struct
-import sys
 import threading
 from collections.abc import Callable, Generator, Mapping
 from multiprocessing import connection
@@ -119,9 +118,6 @@ class _SocketListener:
             self.owner_socket.close()
 
 
-AUTO_PUBLISH_ENV = "AGENT_TOOLKIT_SERVICE_AUTO_PUBLISH"
-
-
 def namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
     base = service_distribution.normal_namespace(caller)
     scope = caller.environment.get(service_distribution.SCOPE_ENV)
@@ -178,17 +174,6 @@ def process_identity(pid: int) -> str:
     return f"{pid}:{record.rsplit(')', 1)[1].split()[19]}"
 
 
-ACCEPTANCE_HELD_EXIT = 75
-
-
-class AcceptanceHeld(RuntimeError):
-    """同じ世代の受付口を応答する常駐が持つため、新しい起動が受付を任せて終わることを示す。  pyfltr: allow-comment"""
-
-    def __init__(self, generation: str) -> None:
-        super().__init__(f"同じ世代の受付口を応答する常駐が持っています: generation={generation}")
-        self.generation = generation
-
-
 def process_visible(identity: object) -> bool:
     """識別子のプロセスを、この名前空間のプロセス一覧で確かめられるかを返す。  pyfltr: allow-comment
 
@@ -213,16 +198,6 @@ def process_visible(identity: object) -> bool:
 def process_alive(identity: object) -> bool:
     """識別子のプロセスが生きているかを、名前空間の違う管理サービスの印も含めて返す。  pyfltr: allow-comment"""
     return process_visible(identity) or service_alive.held(identity)
-
-
-def other_network_namespace(identity: str) -> bool:
-    if sys.platform != "linux":
-        return False
-    pid = identity.split(":", 1)[0]
-    try:
-        return os.readlink(f"/proc/{pid}/ns/net") != os.readlink("/proc/self/ns/net")
-    except OSError:
-        return False
 
 
 def authenticate(peer: connection.Connection, *, server: bool, expected_process: str | None = None) -> int:

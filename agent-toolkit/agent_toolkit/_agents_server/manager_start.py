@@ -24,7 +24,6 @@ from agent_toolkit._agents_server import (
     manager_types,
     plugin_root,
     result_contract,
-    service_turns,
     session_identity,
     state,
     unstarted_switch,
@@ -42,13 +41,8 @@ from agent_toolkit._agents_server.launch_requests import (
 )
 from agent_toolkit._agents_server.manager_start_lifecycle import (
     CLAUDE_QUOTA_OVERRIDE,
-    HANDOFF_CANDIDATE,
-    HANDOFF_FINISH,
-    HANDOFF_RESERVE,
     PAYG_ONLY_ENGINES,
     START_RESOURCE_GUARD,
-    _confirm_prelaunch_failure,
-    _finish_unstarted_handoff,
     check_model_override,
 )
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
@@ -88,13 +82,9 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 __all__ = [
     "CLAUDE_QUOTA_OVERRIDE",
-    "HANDOFF_CANDIDATE",
-    "HANDOFF_FINISH",
-    "HANDOFF_RESERVE",
     "PAYG_ONLY_ENGINES",
     "START_RESOURCE_GUARD",
     "ManagerStart",
-    "_finish_unstarted_handoff",
     "check_model_override",
 ]
 
@@ -158,9 +148,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             explicit_role_model=explicit_role_model,
         )
 
-    async def switch_unstarted_candidate(self, session: SessionState) -> bool:
-        return await unstarted_switch.switch(self, session)
-
     async def _start_with_admission(
         self,
         model_type: str,
@@ -191,18 +178,16 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         else:
             future = None
         try:
-            async with _confirm_prelaunch_failure():
-                with confirm_before_creation("start_inputs"):
-                    validate_prompt(prompt)
-                    validate_cwd(cwd)
+            with confirm_before_creation("start_inputs"):
+                validate_prompt(prompt)
+                validate_cwd(cwd)
             async with self._lane_worker(prompt, cwd, launch_kind, replaces=replaces):
-                async with _confirm_prelaunch_failure():
-                    with confirm_before_creation("launch_admission"):
-                        ticket = await admission.acquire(
-                            await run_file_operation(self.launcher_session_id),
-                            state_root=self._state_root(),
-                            model_type=model_type,
-                        )
+                with confirm_before_creation("launch_admission"):
+                    ticket = await admission.acquire(
+                        await run_file_operation(self.launcher_session_id),
+                        state_root=self._state_root(),
+                        model_type=model_type,
+                    )
                 creation = _CreationProgress()
                 try:
                     retry_after_override = True
@@ -333,17 +318,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             return await start()
 
     async def _observe_started_session(self, session: SessionState, registration_warnings: list[dict[str, str]]) -> None:
-        gate = service_turns.current()
-        if (
-            gate is not None
-            and session.turn_start_sent
-            and not session.turn_start_ambiguous
-            and not registration_warnings
-            and HANDOFF_FINISH.get() is None
-        ):
-            await gate.observe_until_preparing(self._await_start_outcome(session))
-        else:
-            await self._await_start_outcome(session)
+        await self._await_start_outcome(session)
 
     @staticmethod
     def _startup_documents(
@@ -398,21 +373,20 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         Claude/Codexで候補を変えても結果が変わらない失敗は、そのまま委譲元へ返す。
         候補を除外して後続の候補で成立した場合は、除外した候補と除外の根拠を応答へ加える。
         """
-        async with _confirm_prelaunch_failure():
-            validate_prompt(prompt)
-            await self._drain_diagnostics()
-            validate_cwd(cwd)
-            startup_features.effective(launch_kind)
-            await launch_requests.check_plugin_commands(cwd)
-            role_document = startup_document or task_documents.launched_task_document(prompt)
-            explicit_model_spec = model_type not in _config_settings.MODEL_TYPES
-            models = launch_models.LaunchModels(model_type, explicit_model_spec)
-            candidates, excluded, preferred = await self._resolve_start_candidates(
-                model_type,
-                models=models,
-                launch_kind=launch_kind,
-                excluded_candidates=excluded_candidates,
-            )
+        validate_prompt(prompt)
+        await self._drain_diagnostics()
+        validate_cwd(cwd)
+        startup_features.effective(launch_kind)
+        await launch_requests.check_plugin_commands(cwd)
+        role_document = startup_document or task_documents.launched_task_document(prompt)
+        explicit_model_spec = model_type not in _config_settings.MODEL_TYPES
+        models = launch_models.LaunchModels(model_type, explicit_model_spec)
+        candidates, excluded, preferred = await self._resolve_start_candidates(
+            model_type,
+            models=models,
+            launch_kind=launch_kind,
+            excluded_candidates=excluded_candidates,
+        )
         recorded = launch_admission.quota_recorded(excluded, candidates)
         unavailable_response: manager_types.StartFields | None = None
         unavailable_session: SessionState | None = None
@@ -424,10 +398,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         creation = creation if creation is not None else _CreationProgress()
         display_label = label if label is not None else launch_kind
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
-        async with _confirm_prelaunch_failure():
-            parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
-            # 起動の時に決めて会話に残し、最初の応答より前の切り替えでも同じ判定を使う。  pyfltr: allow-comment
-            new_work = await run_file_operation(lambda: quota_new_work(self.launcher_session_id()))
+        parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
+        # 起動の時に決めて会話に残し、最初の応答より前の切り替えでも同じ判定を使う。  pyfltr: allow-comment
+        new_work = await run_file_operation(lambda: quota_new_work(self.launcher_session_id()))
         # 試す順は表示（`launch_admission.evaluate`）と同じ関数で決める。  pyfltr: allow-comment
         passes = await run_file_operation(
             launch_admission.trial_passes,
@@ -474,50 +447,49 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     if original == preferred and original not in excluded:
                         preferred = candidate
                     has_more = candidate_index + 1 < len(pass_candidates) or pass_index + 1 < len(passes)
-                    async with _confirm_prelaunch_failure(confirmed=not uncertain_start and unavailable_session is None):
-                        engine, model, effort = candidate
-                        backend_type = backends.backend_class(engine)
-                        if backend_type is None:
-                            raise ActionableError(
-                                Check.MISTAKE.explain(f"unsupported engine: {engine}"), next_action=MODEL_TYPE_NEXT_ACTION
-                            )
-                        validate_model_effort(model, effort)
+                    engine, model, effort = candidate
+                    backend_type = backends.backend_class(engine)
+                    if backend_type is None:
+                        raise ActionableError(
+                            Check.MISTAKE.explain(f"unsupported engine: {engine}"), next_action=MODEL_TYPE_NEXT_ACTION
+                        )
+                    validate_model_effort(model, effort)
 
-                        try:
-                            resource_prefix = await run_file_operation(
-                                launch_prompts.resource_prefix,
-                                ContextDeliveries(),
-                                "server",
-                                SERVER_PLUGIN_ROOT,
-                                engine,
-                                cwd,
-                                starting=True,
-                                launch_kind=launch_kind,
-                                role_document=role_document,
-                            )
-                            initial_documents = await run_file_operation(
-                                self._startup_documents, startup_document, startup_inputs, engine, cwd
-                            )
-                            initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
-                            delivery_body = resource_prefix.apply(wrap_delivery_body(initial_body + result_guidance))
-                            if await run_file_operation(
-                                advice_request.advice_request_eligible,
-                                parent_model,
-                                engine,
-                                model,
-                                model_type=model_type,
-                                launch_kind=launch_kind,
-                                startup_document=role_document,
-                            ):
-                                delivery_body += "\n\n" + launch_prompts.ADVICE_REQUEST_NOTICE
-                        except PluginRootError as exc:
-                            reason = str(exc)
-                            engine_items = {item: reason for item in candidates if item[0] == engine}
-                            excluded.update(engine_items)
-                            regular_excluded.update(engine_items)
-                            metered_excluded.update(engine_items)
-                            _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
-                            continue
+                    try:
+                        resource_prefix = await run_file_operation(
+                            launch_prompts.resource_prefix,
+                            ContextDeliveries(),
+                            "server",
+                            SERVER_PLUGIN_ROOT,
+                            engine,
+                            cwd,
+                            starting=True,
+                            launch_kind=launch_kind,
+                            role_document=role_document,
+                        )
+                        initial_documents = await run_file_operation(
+                            self._startup_documents, startup_document, startup_inputs, engine, cwd
+                        )
+                        initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
+                        delivery_body = resource_prefix.apply(wrap_delivery_body(initial_body + result_guidance))
+                        if await run_file_operation(
+                            advice_request.advice_request_eligible,
+                            parent_model,
+                            engine,
+                            model,
+                            model_type=model_type,
+                            launch_kind=launch_kind,
+                            startup_document=role_document,
+                        ):
+                            delivery_body += "\n\n" + launch_prompts.ADVICE_REQUEST_NOTICE
+                    except PluginRootError as exc:
+                        reason = str(exc)
+                        engine_items = {item: reason for item in candidates if item[0] == engine}
+                        excluded.update(engine_items)
+                        regular_excluded.update(engine_items)
+                        metered_excluded.update(engine_items)
+                        _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
+                        continue
                     earlier_creation_possible = creation.possible
                     try:
                         subscription_exhausted = await launch_admission.check(
@@ -616,8 +588,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             candidate_actions[candidate] = exc.next_action
                         if unavailable_session is not None:
                             await release_unavailable()
-                            if record_released := HANDOFF_CANDIDATE.get():
-                                await record_released(None)
                         _LOG.warning(
                             "cli_start_failed engine=%s model_type=%s model=%s reason=%s", engine, model_type, model, reason
                         )
@@ -632,8 +602,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             self._state_root(),
                         )
                     session.label = display_label
-                    if record_candidate := HANDOFF_CANDIDATE.get():
-                        await record_candidate(session)
                     session.engine = engine
                     preferred_reason = excluded.get(preferred)
                     launch_reason: manager_types.PreferenceReason = (
@@ -762,8 +730,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             _, origin = await run_file_operation(_config_resolution.stage_model_candidates, model_type, launch_kind=launch_kind)
             if origin in {"decision", "initial"}:
                 await release_unavailable()
-                if record_released := HANDOFF_CANDIDATE.get():
-                    await record_released(None)
                 return None
         if unavailable_response is not None:
             assert unavailable_session is not None
@@ -784,13 +750,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 unavailable_session.turn_seq,
             )
             return {**unavailable_response, "label": unavailable_session.label}
-        if not uncertain_start:
-            await _finish_unstarted_handoff(
-                cast(
-                    list[manager_types.ExcludedCandidate],
-                    excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets),
-                )
-            )
         tried = {item: reason for item, reason in excluded.items() if reason != CALLER_EXCLUDED_REASON}
         quota_only = bool(tried) and all(
             candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in tried.items()

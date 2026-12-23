@@ -6,7 +6,6 @@ import multiprocessing
 import os
 import pathlib
 import time
-from collections.abc import Generator
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -34,24 +33,16 @@ from agent_toolkit._testing.agents_server_support import (
     install_backend,
 )
 from agent_toolkit._testing.lock_probe import probe_lock
+from agent_toolkit._testing.service_index_support import own_as
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
-
-
-@pytest.fixture(autouse=True)
-def _restore_registry_owner() -> Generator[None]:
-    owner = session_registry.owner_server_instance()
-    try:
-        yield
-    finally:
-        session_registry.set_owner_server_instance(owner)
 
 
 @pytest.mark.asyncio
 async def test_retention_callback_keeps_new_owner_running_turn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """旧managerの保持期限callbackは、資源解放中に再開した新ownerの登録を保持する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    session_registry.set_owner_server_instance("old-owner")
+    own_as(monkeypatch, "old-owner")
     async with server_manager.AgentsServerManager(status_writer=None) as manager:
         backend = FakeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", backend)
@@ -71,10 +62,10 @@ async def test_retention_callback_keeps_new_owner_running_turn(tmp_path: pathlib
         manager._expire_session(previous.session_id)
         try:
             await asyncio.wait_for(started.wait(), timeout=1)
-            session_registry.set_owner_server_instance("new-owner")
+            own_as(monkeypatch, "new-owner")
             session_registry.publish(previous.session_id, state=session_registry.PublicationState.PENDING_RUNNING, turn_seq=2)
         finally:
-            session_registry.set_owner_server_instance("old-owner")
+            own_as(monkeypatch, "old-owner")
             finish.set()
         await manager._wait_for_resource_release(previous.session_id)
         current = session_registry.resolve(previous.session_id)
@@ -136,7 +127,7 @@ async def test_stop_keeps_new_owner_and_discards_stale_local_state(
 
         async def transfer_owner(previous: state.SessionState, **_kwargs: Any) -> None:
             await release_resources(previous)
-            session_registry.set_owner_server_instance("new-owner")
+            own_as(monkeypatch, "new-owner")
             session_registry.publish(previous.session_id, state=session_registry.PublicationState.PENDING_RUNNING, turn_seq=2)
 
         monkeypatch.setattr(backend, "release_session", transfer_owner)
@@ -168,7 +159,7 @@ async def test_stop_keeps_successor_result_published_after_registry_release(
         def release_then_resume(identifier: str, **kwargs: Any) -> bool:
             if not release(identifier, **kwargs):
                 return False
-            session_registry.set_owner_server_instance("successor")
+            own_as(monkeypatch, "successor")
             session_registry.publish(identifier, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=2)
             wait_targets.retain_wait_targets(writer.root_session_id, writer.path.name, [identifier], tmp_path)
             writer.retain_result(successor)
@@ -189,20 +180,20 @@ async def test_stop_keeps_successor_result_published_after_registry_release(
 @pytest.mark.parametrize("engine", ["codex", "claude", "agy", "opencode"])
 @pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
 def test_old_owner_cannot_release_or_republish_new_turn(
-    tmp_path: pathlib.Path, engine: str, reason: session_registry.ReleaseReason
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str, reason: session_registry.ReleaseReason
 ) -> None:
-    session_registry.set_owner_server_instance("old-owner")
+    own_as(monkeypatch, "old-owner")
     session_registry.publish(
         "child", state=session_registry.PublicationState.RESULT_COMPLETED, engine=engine, turn_seq=1, state_root=tmp_path
     )
-    session_registry.set_owner_server_instance("new-owner")
+    own_as(monkeypatch, "new-owner")
     session_registry.publish(
         "child", state=session_registry.PublicationState.PENDING_RUNNING, engine=engine, turn_seq=2, state_root=tmp_path
     )
     path = session_registry.registry_directory(tmp_path) / "child.json"
     running = path.read_bytes()
     assert not session_registry.release("child", reason=reason, expected_owner=("old-owner", 1), state_root=tmp_path)
-    session_registry.set_owner_server_instance("old-owner")
+    own_as(monkeypatch, "old-owner")
     session_registry.publish(
         "child", state=session_registry.PublicationState.RESULT_COMPLETED, engine=engine, turn_seq=1, state_root=tmp_path
     )

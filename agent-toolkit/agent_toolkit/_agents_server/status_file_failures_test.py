@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._agents_server import logging_config, mcp_tools, shared_layout, shared_roots, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import status_file as subject
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_status_file_support import (
     _replace_failure_logged,
     _ReplaceRefusal,
@@ -83,7 +84,7 @@ async def test_terminal_result_write_failure_is_not_reported_as_projection_failu
     async with server_manager.AgentsServerManager(writer) as manager:
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
         install_backend(manager, "claude", _TerminalBeforeResponseBackend(manager.sessions, "claude"))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         writer.activate()
         result_path = shared_layout.results_directory("root-session", tmp_path) / "claude-session.json"
         refusal = _ReplaceRefusal(monkeypatch, result_path)

@@ -33,7 +33,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     deliverable,
 )
 from agent_toolkit._atk.wi import process_loop_release, provisional
-from agent_toolkit._common import context_policy, progress_service_load
+from agent_toolkit._common import context_policy
 
 WAKE_RECEIPT = "wake_receipt"
 _BLOCKED = re.compile(r"^[ \t]*(?:[-*][ \t]+)?続行できない区分:", re.MULTILINE)
@@ -220,7 +220,6 @@ class Wakes(Inbox):
                 sent_periodic[job.key] = done
                 lines.append(periodic_line(job, done))
         tokens_over = context_policy.orchestrator_boundary_due(info.tokens, info.engine)
-        load_seen = self._load_notice(lines) if lines or loud else None
         token_notice = (
             (bool(lines) or loud)
             and tokens_over
@@ -281,7 +280,6 @@ class Wakes(Inbox):
             periodic=sent_periodic,
             rotation=rotation["predecessor"] if rotation is not None else None,
             cutoff=cutoff if cutoff_due else None,
-            load_seen=load_seen or {},
             token_notice=token_notice,
         )
         delivered_jobs = {*sent_periodic, *(item["periodic"] for item in items if "periodic" in item)}
@@ -318,7 +316,6 @@ class Wakes(Inbox):
             periodic={},
             rotation=None,
             cutoff=None,
-            load_seen={},
             token_notice=False,
         )
         text = f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(item_line(item) for item in items)
@@ -444,9 +441,6 @@ class Wakes(Inbox):
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         for key in attempt["periodic"]:
             st.periodic_sent[key] = max(st.periodic_sent.get(key, now), now)
-        for key, seq in attempt["load_seen"].items():
-            if not st.load_seen or key in st.load_seen or now >= st.last_wake_at:
-                st.load_seen = {key: max(st.load_seen.get(key, seq), seq)}
         if record_wake_time:
             st.last_wake_at = max(st.last_wake_at, now)
         if attempt["session"] == st.orchestrator:
@@ -455,30 +449,3 @@ class Wakes(Inbox):
             if st.rotation_notice is not None and st.rotation_notice["predecessor"] == attempt["rotation"]:
                 st.rotation_notice = None
             st.token_notice = st.token_notice or attempt["token_notice"]
-
-    def _load_notice(self, lines: list[str]) -> dict[str, int] | None:
-        """agents_serverが過大と判定した負荷区間を、他の契機で起こす伝言に1回だけ添える。
-
-        判定は`service_load.Window`が持ち、スーパーバイザーは判定しない。負荷の告知だけでは起こさず、
-        過大でない区間（正常、過大でない0イベント）、未計測の区間、世代交代は伝言に載せない。0イベントでも過大なら載せる。
-        読むのは起こすときだけで、定期の読み取りを増やさない。
-        配送が確定したときに返した読み位置を保存し、知らせなかった区間も含めて同じ区間を二度読まない。  pyfltr: allow-comment
-        """
-        sample = self.ops.read_service_load()
-        if sample is None or not sample.windows:
-            return None
-        key = f"{sample.generation}:{sample.process}"
-        st = self.state
-        seen = max(st.load_seen.get(key, 0), *(attempt["load_seen"].get(key, 0) for attempt in st.wake_attempts.values()), 0)
-        fresh = [row for row in sample.windows if row.sequence > seen]
-        if not fresh:
-            return None
-        excessive = [row for row in fresh if row.exceeded_metrics()]
-        if excessive:
-            lines.append(
-                f"- agents_serverの負荷が担当数・イベント数に見合わない区間が{len(excessive)}件あった。"
-                f"最新: {progress_service_load.format_window(excessive[-1])}。作業と公開は止めない。原因を調べるならAWIにする。"
-                f"詳細: atk run-script progress-check-detail -- --category service_load --generation {sample.generation}"
-                f" --process {sample.process} --first {excessive[0].sequence} --last {excessive[-1].sequence}"
-            )
-        return {key: fresh[-1].sequence}

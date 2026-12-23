@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import launch_requests_materials, mcp_tools
 from agent_toolkit._agents_server.launch_requests_continuation import continuation_prompt
 from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _actionable_message, _observed_input_params
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository
 from agent_toolkit._testing.launch_requests_support import TaskManager
@@ -63,7 +64,7 @@ async def test_start_accepts_saved_reader_materials(
         }
     )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     response = await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
 
@@ -99,7 +100,7 @@ async def test_public_start_reader_material_collection(
         materials[1].update({"比較元本文": "新規", "今回差分": "全文"})
     params["比較資料"] = json.dumps(materials[0] if defect == "no-array" else materials, ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     if defect:
         with pytest.raises(ActionableError) as raised:
             await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
@@ -124,7 +125,7 @@ async def test_start_accepts_new_reader_artifact_full_text(
             {"比較元本文": "新規", "今回差分": "全文", "現行本文": str(tmp_path / "guide.md")}, ensure_ascii=False
         )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
 
@@ -177,7 +178,7 @@ async def test_reader_fit_start_rejects_mismatched_materials(
         params["未解決事項"] = f"{findings}（前回指摘2件。修正範囲はsecond.md）"
     params["比較資料"] = json.dumps(materials, ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "unexpected", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
@@ -212,7 +213,7 @@ async def test_reader_fit_start_rejects_git_scope_not_matching_paths(
     }
     params.update({"成果物": str(repository / "guide.md"), "比較資料": json.dumps(comparison, ensure_ascii=False)})
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "unexpected", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
@@ -272,7 +273,7 @@ async def test_reader_fit_start_accepts_consistent_material_forms(
     if comparison is not None:
         params["比較資料"] = json.dumps(comparison, ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     response = await mcp_tools.start(str(cwd), subagent_md_path="reader-fit-review", extra_params=params)
 
@@ -356,7 +357,7 @@ async def test_start_rejects_reader_material_defects_before_launch(
         del materials["比較元本文"]
     params["比較資料"] = json.dumps(materials, ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "unexpected", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
@@ -381,7 +382,7 @@ async def test_start_rejects_missing_explore_materials_and_accepts_repair(
     params = _observed_input_params(f"{role}.subagent.md", tmp_path)
     params[field] = str(tmp_path / "saved material.md")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "explorer", "status": "running", "label": "explorer"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=params)
     assert field in str(raised.value)
@@ -408,7 +409,7 @@ async def test_start_checks_all_external_evidence_files(
         else f"`{first}`（commit `abc123`）\n`{second}`（run ID `123`）\n`{third}`"
     )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     with pytest.raises(ActionableError) as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
     assert str(second) in str(rejected.value)
@@ -437,7 +438,7 @@ async def test_start_accepts_external_evidence_identifiers(
         items.append(str(evidence))
     params["根拠の所在"] = identifier if kind == "single" else json.dumps(items, ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "review", "status": "running", "label": "review"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     await mcp_tools.start(str(tmp_path), subagent_md_path="external-write-review", extra_params=params)
     manager.start.assert_awaited_once()
     launched = manager.start.call_args.kwargs["startup_inputs"]["根拠の所在"]
@@ -458,7 +459,7 @@ async def test_reader_material_rejection_shows_git_form(
     params["成果物"] = json.dumps([str(path) for path in paths])
     params["比較資料"] = json.dumps(materials[0] if defect == "no-array" else materials[:1], ensure_ascii=False)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
@@ -476,7 +477,7 @@ async def test_comparison_saved_as_a_file_is_told_to_pass_the_json_itself(
     saved = tmp_path / "materials.json"
     saved.write_text(json.dumps(_saved_reader_materials(tmp_path, tmp_path / "guide.md")), encoding="utf-8")
     params["比較資料"] = str(saved)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=AsyncMock()))
+    manager_conversation.use(monkeypatch, TaskManager(start=AsyncMock()))
 
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
@@ -504,7 +505,7 @@ async def test_reader_fit_start_accepts_git_form_for_multiple_artifacts(
         ensure_ascii=False,
     )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     response = await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
 
@@ -531,7 +532,7 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
         }
     )
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "reader", "status": "running", "label": "reader"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
     prompt = manager.start.await_args.args[1]
     (repository / "guide.md").write_text("再修正\n", encoding="utf-8")
