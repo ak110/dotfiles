@@ -224,6 +224,10 @@ class TestBashProcessKillByPattern:
             "git tag -a v1 -m 'killall x'",
             "git commit -m \"件名\n\n本文\"; cat <<'EOF'\npkill -f worker\nEOF",
             "git commit -m \"$(cat <<'EOF'\npkill -f worker\nEOF\n)\"",
+            "ssh h '\ncat > f.md <<\"EOF\"\npkill -f x を使わない\nEOF\n'",
+            "bash -c '\ncat > f.md <<\"EOF\"\npkill -f x を使わない\nEOF\n'",
+            "bash -lc 'cd /a &&\ncat > f.md <<\"EOF\"\npkill -f x を使わない\nEOF\n'",
+            "timeout 60 ssh h '\ncat > f.md <<\"EOF\"\npkill -f x\nEOF\n'",
         ],
     )
     def test_data_arguments_are_allowed(self, command: str) -> None:
@@ -264,6 +268,16 @@ class TestBashProcessKillByPattern:
             'git commit -m "$(pkill -f x)"',
             "git -c core.pager='pkill -f x' log",
             "git -c alias.x='!pkill -f x' x",
+            "ssh h '\npkill -f x'",
+            "bash -c '\ncat <<\"E\"\na\nE\npkill -f x'",
+            "ssh h 'cat <<E\n$(pkill -f x)\nE'",
+            "bash -c 'cat <<E\n$(pkill -f x)\nE'",
+            "ssh h 'bash <<\"E\"\npkill -f x\nE'",
+            "ssh h 'sudo bash -s <<\"E\"\npkill -f x\nE'",
+            "bash -c 'ssh h <<\"E\"\npkill -f x\nE'",
+            "bash -c 'cat <<\"E\" | sh\npkill -f x\nE'",
+            'ssh h \'python3 - <<"E"\nimport os; os.system("pkill -f x")\nE\'',
+            "bash -c 'cat > r.sh <<\"E\"\npkill -f x\nE\nbash r.sh'",
         ],
     )
     def test_executable_positions_are_blocked(self, command: str) -> None:
