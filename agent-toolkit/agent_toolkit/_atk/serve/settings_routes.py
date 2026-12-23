@@ -22,7 +22,7 @@ from agent_toolkit._atk import (
     git_sync,
     outcome,
 )
-from agent_toolkit._atk.serve import read_thread, remote_reads, retained, ssh_mux, ssh_transport
+from agent_toolkit._atk.serve import read_thread, remote_reads, retained, sessions_models, ssh_mux, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
@@ -445,6 +445,9 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     observations.register("local-settings", read_local, 30)
 
     async def read_remote(host: str) -> dict[str, typing.Any]:
+        sample = observations.get("settings", host)
+        # 前回の値がなければ、1回目の失敗から画面に示す。  # pyfltr: allow-comment
+        level = logging.WARNING if sample.value is None else sessions_models.failure_level(sample.failures + 1)
         async with locks.setdefault(host, asyncio.Lock()):
             try:
                 snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
@@ -454,7 +457,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     if isinstance(error.__cause__, (TimeoutError, subprocess.TimeoutExpired)) or not error.__cause__
                     else "失敗"
                 )
-                logging.getLogger(__name__).warning("%s: SSH接続の準備で%s", host, reason)
+                logging.getLogger(__name__).log(level, "%s: SSH接続の準備で%s", host, reason)
                 raise
             except subprocess.TimeoutExpired as error:
                 command = error.cmd if isinstance(error.cmd, list) else []
@@ -463,7 +466,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     stage = "非昇格要求の準備"
                 elif "--interpret-result" in command:
                     stage = "非昇格の結果受信"
-                logging.getLogger(__name__).warning("%s: %sで時間切れ（%.1f秒）", host, stage, error.timeout)
+                logging.getLogger(__name__).log(level, "%s: %sで時間切れ（%.1f秒）", host, stage, error.timeout)
                 raise
             snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
             return snapshot
@@ -474,22 +477,24 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         errors = {
             name: _read_failure_reason(error)
             for name in hosts
-            if (error := observations.get("settings", name).error) is not None
+            if (error := observations.get("settings", name).shown_error) is not None
         }
         return json_no_store({**snapshot, **status, "hosts": hosts, "automatic_errors": errors})
 
     def select_remote(host: str, hosts: tuple[str, ...]) -> quart.Response:
         sample = observations.get("settings", host)
-        if isinstance(sample.error, _ReadOnlyUnsupported):
+        if isinstance(sample.shown_error, _ReadOnlyUnsupported):
             state = "legacy"
-        elif sample.error is not None:
+        elif sample.shown_error is not None:
             state = "error"
         else:
             state = "pending" if sample.value is None else "ready"
         if quart.request.args.get("selection") == "1":
             return with_host_status(sample.value or {}, hosts, settings_state=state)
         if sample.value is None:
-            response = json_no_store({"error": _read_failure_reason(sample.error) if sample.error else "設定を取得中です。"})
+            response = json_no_store(
+                {"error": _read_failure_reason(sample.shown_error) if sample.shown_error else "設定を取得中です。"}
+            )
             response.status_code = 503
             return response
         return with_host_status(sample.value, hosts, settings_state=state)
@@ -512,7 +517,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         host = await read_thread.run(_request_host)
         if host:
             sample = observations.get("settings", host)
-            if sample.error is not None:
+            if sample.shown_error is not None:
                 sample.error = None
                 observations.request("settings", host, invalidate=True)
                 return json_no_store({"requested": True})
