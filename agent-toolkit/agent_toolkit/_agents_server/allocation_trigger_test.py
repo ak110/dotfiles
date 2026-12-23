@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import allocation_trigger, steward
+from agent_toolkit._agents_server import allocation_trigger, caller_credentials, steward
 from agent_toolkit._atk import usage_control
-from agent_toolkit._common import agents_db, runtime_environment, storage_locations
+from agent_toolkit._common import agents_db, delegated_session, runtime_environment, storage_locations
 
 
 @pytest.fixture(name="spawned")
@@ -36,6 +36,19 @@ def test_a_due_review_runs_outside_the_starting_process(spawned: list[Any]) -> N
     assert environment["HOME"] == "/home/x"
     assert environment[allocation_trigger.PARENT_SETTINGS_ENV] == json.dumps({"model": "x"})
     assert not environment.keys() & {agents_db.AGENT_ENV, agents_db.RUN_ENV}, "見直しの担当が、起動した担当の子になる"
+
+
+@pytest.mark.parametrize("managed", [True, False])
+def test_the_review_is_not_work_of_the_agent_that_triggered_it(
+    spawned: list[Any], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, managed: bool
+) -> None:
+    """担当の接続が足した鍵とオーケストレーターの印を引き継ぐと、見直しが親の課金先と仕事に混ざる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: managed)
+    inherited = {agents_db.AGENT_ENV: "a2-1", delegated_session.RERUN_CALLER: "orchestrator", "ANTHROPIC_API_KEY": "dummy"}
+    _start({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), **inherited})
+    [(_arguments, options)] = spawned
+    assert delegated_session.RERUN_CALLER not in options["environment"]
+    assert ("ANTHROPIC_API_KEY" in options["environment"]) is not managed
 
 
 @pytest.mark.parametrize("role", allocation_trigger.ROLES)
