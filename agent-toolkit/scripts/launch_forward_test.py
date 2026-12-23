@@ -14,7 +14,7 @@ import pytest
 from agent_toolkit._agents_server import plugin_root, service_forward
 from agent_toolkit._common import plugin_root_leases, process_identity, state_paths
 
-_LAUNCH_PATH = pathlib.Path(__file__).resolve().with_name("launch.py")
+_LAUNCH_PATH = pathlib.Path(__file__).resolve().parents[1] / "agent_toolkit/_common/launch_runtime.py"
 
 
 def _load_launch() -> typing.Any:
@@ -317,7 +317,7 @@ def _run_launch_driver(tmp_path: pathlib.Path, mode: str, *arguments: str, timeo
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
     payload = json.dumps({"cwd": str(work), "marker": "入力"}, ensure_ascii=False)
-    root = str(_LAUNCH_PATH.parents[1])
+    root = str(_LAUNCH_PATH.parents[2])
     return subprocess.run(
         [sys.executable, str(driver), str(_LAUNCH_PATH), timeout, mode, str(probe), root, *arguments],
         input=payload.encode(),

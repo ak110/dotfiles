@@ -26,6 +26,7 @@ from agent_toolkit._common import plugin_environment, process_tree, windows_job
 from agent_toolkit._testing import late_descendant, subprocess_diagnostics
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parent
+_LAUNCH_RUNTIME = _PROJECT_ROOT / "agent_toolkit/_common/launch_runtime.py"
 
 
 def _prepared(environment: dict[str, str]) -> None:
@@ -43,7 +44,7 @@ def _prepared(environment: dict[str, str]) -> None:
 @pytest.fixture(name="launcher")
 def _launcher(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(sys, "path", sys.path.copy())
-    spec = importlib.util.spec_from_file_location("tested_launch", _PROJECT_ROOT / "scripts" / "launch.py")
+    spec = importlib.util.spec_from_file_location("tested_launch", _LAUNCH_RUNTIME)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -381,7 +382,7 @@ def test_launcher_signal_reaches_bounded_reclaim(tmp_path: pathlib.Path, diagnos
         f"    pathlib.Path({str(ready)!r}).write_text(str(os.getpid()))\n"
         f"    exec({late_descendant.held_source(tmp_path / 'signal.release')!r})\n"
         "else:\n"
-        f"    spec = importlib.util.spec_from_file_location('probe_launch', {str(_PROJECT_ROOT / 'scripts/launch.py')!r})\n"
+        f"    spec = importlib.util.spec_from_file_location('probe_launch', {str(_LAUNCH_RUNTIME)!r})\n"
         "    module = importlib.util.module_from_spec(spec)\n"
         "    spec.loader.exec_module(module)\n"
         "    module._SERVER_SHUTDOWN_TIMEOUT = .1\n"
@@ -417,7 +418,7 @@ def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(tmp_path: pa
         "if len(sys.argv) > 1:\n"
         "    pathlib.Path(os.environ[sys.argv[1]]).write_text(json.dumps({'diagnostics_path': sys.argv[2]}))\n"
         "    sys.exit(3)\n"
-        f"spec = importlib.util.spec_from_file_location('probe_launch', {str(_PROJECT_ROOT / 'scripts/launch.py')!r})\n"
+        f"spec = importlib.util.spec_from_file_location('probe_launch', {str(_LAUNCH_RUNTIME)!r})\n"
         "module = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(module)\n"
         "from agent_toolkit._agents_server import logging_config\n"
