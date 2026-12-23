@@ -91,7 +91,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
   未検証差分の通過を防ぐため、検証の成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update <スキルのSKILL.md>`で記録を進める。
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
-  どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
+  どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
   通常の試験へ混ぜず、変数がなければ`skip`になる。
 
 ## テストとCIの所要基準
@@ -118,14 +118,14 @@ CI workflowの全体の改善判断値は、CIの作成から終了までの実�
 gh run list --workflow ci.yaml --status success --limit 100 --json headBranch,createdAt,updatedAt --jq '[.[]|select(.headBranch|startswith("ci-candidate/"))][:20]|map(((.updatedAt|fromdate)-(.createdAt|fromdate))/60)|sort|length as $n|{"件数":$n,"中央値(分)":(if $n==0 then null else (.[($n-1)/2|floor]+.[$n/2|floor])*5|round/10 end)}'
 ```
 
-順番待ちは、律速ジョブと、そこから`needs`をたどった先行ジョブの、`created_at`から`started_at`までの合計とする。
+順番待ちは、律速ジョブと、そこから`needs`をたどった先行ジョブ（複数あれば最後に終わったもの）の、`created_at`から`started_at`までの合計とする。
 次のコマンドが、終わった順に、ジョブごとの順番待ちと実行の分を出す。
 
 ```sh
 gh api --paginate "repos/{owner}/{repo}/actions/runs/<run ID>/jobs?per_page=100" --jq '.jobs[]|select(.conclusion!="skipped")|[.completed_at,.name,(((.started_at|fromdate)-(.created_at|fromdate))/6|round/10),(((.completed_at|fromdate)-(.started_at|fromdate))/6|round/10)]|@tsv' | sort
 ```
 
-`ci.yaml`・`audit.yaml`・`release-statusline.yaml`の各ジョブの`timeout-minutes`は、同じジョブの直近60 runの正常完了の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
+`ci.yaml`・`audit.yaml`・`release-statusline.yaml`の各ジョブの`timeout-minutes`は、同じジョブの直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
 正常完了が少ないジョブは前の同じ定義の実績で補い、範囲を変更記録に残す。
 構成や律速の処理を変えたら算出し直す。
 pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles/references/verification.md`「pytest分割の所要記録更新」で記録を更新する。

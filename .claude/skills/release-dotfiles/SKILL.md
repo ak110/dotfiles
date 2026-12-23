@@ -133,6 +133,7 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    - `release-assets`が非0なら、出力が示すワークフローの`workflow_run`のrunを確かめる。
      runの`headBranch`と`headSha`は`master`の先端を示すので、release branchのCIのrunの完了時刻以降に作られたrunから選ぶ。
      `release-atk-launcher.yaml`は表題が`(release/<名前>, push)`で終わる。
+     `release-statusline.yaml`は表題で見分けられないため、CIの完了の後に最初に作られたrunを選ぶ。
 
      ```sh
      gh run list --workflow <ファイル名> --event workflow_run --created ">=<完了時刻>" --json databaseId,displayTitle,createdAt,status,conclusion

@@ -107,7 +107,7 @@ CIではブラウザー失敗証拠のartifactにある。
 CIの画面試験（`browser-e2e`）の失敗を同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の形で起動する。
 起動には`--init`と、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）の環境変数を加える。
 準備と実行の条件は`.github/actions/ci-browser-e2e/action.yml`に合わせる。
-`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`の順に準備する。
+`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`の順に準備する。
 
 - 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
   `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。
