@@ -512,3 +512,37 @@ async def test_send_during_a_failed_handoff_continues_with_the_previous_credenti
         await until(lambda: len(place.prompts) == 2)
         await ended(agent_id)
     assert paid == [None]
+
+
+@pytest.mark.asyncio
+async def test_named_instruction_with_a_supplement_reaches_the_agent_once(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """定型指示と補足は担当のプロセスの検査も通って各1回届き、不正な入力は届ける前に断る。  pyfltr: allow-comment"""
+    place.release.set()
+    named = {"instruction": "保存開始", "extra_params": {"要求識別子": "request-1"}}
+    extra = "既存項目: 読み物であり入力ではない"
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(
+            str(caller),
+            subagent_md_path="add-wi",
+            extra_params={"投入する要求": "投入先: github.com/ak110/dotfiles\n\n要求の本文"},
+        )
+        agent_id = started["session_id"]
+        await ended(agent_id)
+        for refused in (
+            {"supplement": extra},
+            {"message": "自由文", "supplement": extra},
+            {"instruction": "保存開始", "supplement": extra},
+            {**named, "extra_params": {**named["extra_params"], "未宣言": "値"}, "supplement": extra},
+        ):
+            with pytest.raises(ActionableError):
+                await mcp_tools.send_message(agent_id, **refused)
+        assert len(place.prompts) == 1
+        for given in ({**named, "supplement": extra}, named):
+            assert (await mcp_tools.send_message(agent_id, **given))["delivery"] == "reply_started"
+            await ended(agent_id)
+    with_supplement, without = place.prompts[1:]
+    for delivered in (with_supplement, without):
+        assert delivered.count("保存開始") == 1 and delivered.count("要求識別子: request-1") == 1
+    assert with_supplement.count(extra) == 1 and extra not in without
