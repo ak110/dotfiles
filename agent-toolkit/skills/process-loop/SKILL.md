@@ -118,7 +118,7 @@ process-loopが2か所以上で動く時も、3時間60件と週900件は全部�
   回答時と巡回時に解除条件を確かめ、解消したら該当工程を自動で再開させ、同じUWIに結果を返信して閉じる。
   時間の経過だけで解消する待ちには操作を依頼しない。
 - 統合のたびと便の締切には`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」を適用する。
-- Copilot・Dependabotの監査通知は`agent-toolkit:process-wi/references/review-audit.md`で扱う。
+- Copilot・Dependabotの監査通知は`agent-toolkit:delegate/roles/copilot-review-audit.parent.md`で扱う。
 - 公開前確認には`atk run-script check-lane-publication -- --work-dir <作業ツリー> --repository <識別子> --branch <公開先> --base <追跡refのOID> --candidate <候補のOID>`を使う。
   選定原本の更新には`atk run-script pick-wi-check`を使う。
 

@@ -10,20 +10,12 @@
 
 <!-- input-contract:ui-ux-review:start -->
 <!-- 生成元: skills/delegate/roles/ui-ux-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
-役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
-`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
-
 - 必須入力名: `対象worktree`、`対象HEAD`、`変更画面`、`同種の既存画面`、`主要シナリオ`、`ユーザー像`、`検証環境`、`引き継ぎ記録先`、`round`
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `レーン識別子`
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
-  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
 - `対象worktree`: レビュー対象worktreeの絶対パス（`cwd`と同一）。
 - `対象HEAD`: 描画対象commitの完全OID。
@@ -82,5 +74,5 @@ modern-web-guidanceのガイドと適用結果: 確認済み | <取得したガ�
 試行: <手段> | <実行したコマンドまたは共通の観測の所在> | <終了コードまたは失敗の観測>
 ```
 
-起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
+起動時に届いた「返却形式の受け渡し」に従う。
 <!-- return-contract:ui-ux-review:end -->

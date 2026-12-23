@@ -42,7 +42,7 @@ AWIの選び方、割り当ての順、レーンへの分け方と準備は`agen
 
 ### 監査
 
-GitHubの単回選定前と常駐の監査通知時は、`agent-toolkit:process-wi/references/review-audit.md`でCopilotの指摘とDependabotのアラートの監査を手配する。
+GitHubの単回選定前と常駐の監査通知時は、`agent-toolkit:delegate/roles/copilot-review-audit.parent.md`でCopilotの指摘とDependabotのアラートの監査を手配する。
 
 ### 公開の時機と単位（オーケストレーターの判断基準）
 

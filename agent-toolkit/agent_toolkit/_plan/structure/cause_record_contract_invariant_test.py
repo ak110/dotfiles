@@ -43,7 +43,7 @@ def test_investigation_samples_list_prevention_kinds() -> None:
     見本だけを見て書く担当が語を知らずに書き、`atk wi add`の警告で書き直す往復を防ぐ。
     """
     root = pathlib.Path(__file__).resolve().parents[3] / "skills" / "delegate"
-    for path in (root / "references" / "investigation-delegation.md", root / "roles" / "defect-investigation.subagent.md"):
+    for path in (root / "roles" / "defect-investigation.parent.md", root / "roles" / "defect-investigation.subagent.md"):
         lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("再発防止: <")]
         assert len(lines) == 1, path
         assert _listed_kinds(lines[0], "採る策は", "のどれかの語") == list(prevention_kinds.ADOPTED_KINDS), path

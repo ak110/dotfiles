@@ -49,16 +49,11 @@ description: >
 
 <!-- input-contract:refine-prompt:start -->
 <!-- 生成元: skills/delegate/roles/refine-prompt.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
-役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-
 - 必須入力名: `対象プロンプト`、`シナリオ`
 - 任意入力名: `点検資料`
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
-  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
 <!-- input-contract:refine-prompt:end -->
 
@@ -82,7 +77,7 @@ description: >
 - 種別: 不明瞭 / 冗長 / 不足 / 誤り / 過剰な指定 / その他
 ```
 
-起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
+起動時に届いた「返却形式の受け渡し」に従う。
 `点検資料`がある場合は各指摘へ次の4行を加え、末尾に点検済み・未点検範囲と未試行の比較を記す（指摘0件でも状態と点検範囲・比較実施状況を返す）。
 
 ```text

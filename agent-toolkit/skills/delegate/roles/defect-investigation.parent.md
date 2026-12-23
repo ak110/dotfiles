@@ -1,30 +1,23 @@
-# 事象単位の調査の委譲と探索の分担
-
-既存不良の根本原因・類似範囲・再発防止を独立した調査担当（`defect-investigation`）へ切り出す契約を示す。
-
-## 調査担当の起動契約
+# 不具合の調査担当の起動と受領
 
 ```text
 起動対象: defect-investigation.subagent.md
 ```
 
-### 入力
+## 起動
+
+既存不良の根本原因・類似範囲・再発防止を、独立した調査担当へ切り出す。
+`subagent_md_path`に`defect-investigation`を指定する。
+
+## 入力
 
 <!-- input-contract:defect-investigation:start -->
 <!-- 生成元: skills/delegate/roles/defect-investigation.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
-役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
-`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
-
 - 必須入力名: `対象の不良`、`引き継ぎ記録先`
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
-  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
 <!-- input-contract:defect-investigation:end -->
 
@@ -32,7 +25,7 @@
 
 <!-- return-contract:defect-investigation:start -->
 <!-- 生成元: skills/delegate/roles/defect-investigation.subagent.md「出力」。手動編集しない。 -->
-### 調査担当の返却契約
+## 調査担当の返却契約
 
 調査が完了したら、次の形式のみを返却する。
 
@@ -53,5 +46,5 @@
 まだ直していないため、`対策`・`回帰防止`・`再発防止`には行う案を書く。
 `再発`は、問い6で対策が既にあった場合だけ書き、なければ行ごと省く。
 
-起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
+起動時に届いた「返却形式の受け渡し」に従う。
 <!-- return-contract:defect-investigation:end -->

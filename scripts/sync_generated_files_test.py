@@ -206,8 +206,6 @@ def test_input_contract_tracks_declaration_changes(tmp_path: Path, embedded: boo
     subject.sync_input_contracts(tmp_path)
     assert not _generated_input_errors(plugin)
     text = target.read_text(encoding="utf-8")
-    assert task_documents.INPUT_CONTRACT_NOTICE in text
-    assert "起動の準備で`<役割名>.subagent.md`の本文は読まず" in text
     assert "入力値の説明。" in text and "内部手順。" not in text
     assert "この役割自身への定型の継続指示はない。" in text
     for label, names in (("必須入力名", required), ("任意入力名", optional)):
@@ -248,26 +246,14 @@ def test_input_contract_detects_a_changed_continuation(tmp_path: Path) -> None:
     assert "    - 任意: `条件`" in target.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("mode", task_documents.LAUNCH_KINDS)
-def test_input_contract_names_whole_contract_only_for_normal_launch(tmp_path: Path, mode: str) -> None:
-    """通常起動の生成契約だけが全体作業契約の準備と公開入力を案内し、軽量の起動には前提を加えない。"""
-    source = task_documents.role_document_directory(tmp_path) / "new-role.subagent.md"
-    source.parent.mkdir(parents=True)
-    source.write_text(
-        f"---\nmode: {mode}\nmodel_type: chores\nrequired_inputs: [必須]\nwrites_worktree: false\n---\n# 新役割\n",
-        encoding="utf-8",
-    )
-    body = task_documents.input_contract_body(source)
-    assert ("whole_contract_path" in body) == (mode == "delegate")
-    assert "準備はこの契約の入力一覧で完結する" not in body
-
-
-def test_wi_draft_review_generated_arguments_match_start() -> None:
+def test_documented_launch_arguments_match_start() -> None:
+    """共通の渡し方（`delegate/SKILL.md`の1か所）どおりに組んだ引数を`start`が受け付ける。  pyfltr: allow-comment"""
     roles = task_documents.role_document_directory(subject.REPO_ROOT / "agent-toolkit")
     role = "wi-draft-review"
     document = (roles / f"{role}.parent.md").read_text(encoding="utf-8")
     section = document.split(f"<!-- input-contract:{role}:start -->", 1)[1].split(f"<!-- input-contract:{role}:end -->", 1)[0]
-    preparation = section.split("通常起動", 1)[1].split("\n\n", 1)[0]
+    procedure = (subject.REPO_ROOT / "agent-toolkit/skills/delegate/SKILL.md").read_text(encoding="utf-8")
+    preparation = "`agents_server.start`" + procedure.split("`agents_server.start`", 1)[1].split("\n\n", 1)[0]
     role_inputs = {
         name: "値"
         for line in section.splitlines()
@@ -275,7 +261,6 @@ def test_wi_draft_review_generated_arguments_match_start() -> None:
         for name in re.findall(r"`([^`]+)`", line)
     }
     keys = list(dict.fromkeys(re.findall(r"`([a-z_]+)`", preparation)))
-    assert "`agents_server.start`" in preparation
     assert keys == ["subagent_md_path", "extra_params", "mode", "whole_contract_path"]
     assert "`mode`は省略" in preparation
     explicit = re.search(r"`mode: (\w+)`", preparation)
@@ -401,7 +386,7 @@ def test_return_targets_cover_all_roles_and_declared_callers() -> None:
     targets = {role: relative for role, relative, _title, _level in subject.RETURN_TARGETS}
     assert len(targets) == len(subject.RETURN_TARGETS)
     # 実行レビューと公開は、返却を本文で受け取れば形が分かるため写しを置かない。  pyfltr: allow-comment
-    assert targets.keys() == sources.keys() - {"exec-review", "publication"}
+    assert targets.keys() == sources.keys() - {"exec-review", "publication"} - task_documents.SERVER_LAUNCHED_ROLES
     declared: dict[str, list[str]] = {}
     for contract, role in task_documents.launch_contract_documents(plugin):
         declared.setdefault(role, []).append(contract.relative_to(plugin).as_posix())

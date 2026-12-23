@@ -47,16 +47,13 @@ RETURN_TARGETS = (
     ("wi-draft-review", "skills/delegate/roles/wi-draft-review.parent.md", "投入前レビューの返却契約", 2),
     ("uwi-question-review", "skills/draft-wi/references/draft-uwi.md", "質問の事前判定の返却契約", 3),
     ("add-wi", "skills/delegate/roles/add-wi.parent.md", "WI投入担当の返却契約", 2),
-    ("copilot-review-audit", "skills/process-wi/references/review-audit.md", "監査担当の返却契約", 3),
+    ("copilot-review-audit", "skills/delegate/roles/copilot-review-audit.parent.md", "監査担当の返却契約", 2),
     ("refine-prompt", "skills/refine-prompt/SKILL.md", "評価担当の返却契約", 3),
-    ("defect-investigation", "skills/delegate/references/investigation-delegation.md", "調査担当の返却契約", 3),
+    ("defect-investigation", "skills/delegate/roles/defect-investigation.parent.md", "調査担当の返却契約", 2),
     ("external-write-review", "skills/review-external-writes/SKILL.md", "投稿前レビューの返却契約", 3),
     ("bulk-replace-review", "skills/delegate/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
     ("ui-ux-review", "skills/delegate/roles/ui-ux-review.parent.md", "UI/UXレビューの返却契約", 2),
     ("usage-trial", "skills/delegate/roles/usage-trial.parent.md", "使い手の試行の返却契約", 2),
-    ("process-loop-audit", "skills/delegate/roles/process-loop-audit.parent.md", "監査役の返却契約", 2),
-    ("allocation-review", "skills/delegate/references/allocation.md", "期間配分の見直し担当の返却契約", 3),
-    ("allocation-reset-check", "skills/delegate/references/allocation.md", "リセット権の判断の確認担当の返却契約", 3),
 )
 
 RETURN_SOURCES = {"exec": "skills/delegate/references/exec-worker.md"}

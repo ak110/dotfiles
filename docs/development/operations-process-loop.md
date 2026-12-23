@@ -175,7 +175,8 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 
 ## 利用枠の配分の実例（2026年12月8日）
 
-並行数と枠の配分の判断の本体は`agent-toolkit/skills/delegate/SKILL.md`「利用枠の配分」にあり、process-loopの「選定」はそれを参照するだけにする（process-loopの`SKILL.md`は文書量の上限に近いため）。
+並行数と枠の配分の判断の本体は`agent-toolkit/skills/delegate/roles/allocation-review.subagent.md`「配分の基準」にある。
+process-loopの「選定」はそれを参照するだけにする（process-loopの`SKILL.md`は文書量の上限に近いため）。
 機械的な仕組み（レーン数の自動調整など）だけで決める案は、仕様がエンジンやアカウントごとに違い変わりやすいため、ユーザーの求めで採らなかった。
 第51世代のオーケストレーターの判断（`contract.md`のdir-27、2026-12-08 22:17）を、判断の型の実例として残す。
 

@@ -10,13 +10,6 @@
 
 <!-- input-contract:add-wi:start -->
 <!-- 生成元: skills/delegate/roles/add-wi.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
-役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
-`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
-
 - 必須入力名: `投入する要求`、`引き継ぎ記録先`
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `投入経路`
@@ -46,7 +39,7 @@
 <!-- 生成元: skills/delegate/roles/add-wi.subagent.md「出力」。手動編集しない。 -->
 ## WI投入担当の返却契約
 
-起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
+起動時に届いた「返却形式の受け渡し」に従う。
 各返却は入力された要求を重複なく1回ずつ載せ、省略時値と一致する行は省いてよく、続行できない区分と理由の2行は続行不能な要求にだけ置く。
 
 ### 起草の返却

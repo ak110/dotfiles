@@ -41,7 +41,7 @@ WI処理の運用の全体像は`agent-toolkit:atk-mode/references/workflow-over
 定義元の指定と本文の複製を併存させる案は同期漏れを残し、契約ごとに共通文書を新設する案は参照段数を増やすため採らない。
 委譲の名前付き入力は、`start`・委譲先の取得結果・`<役割名>.subagent.md`の定めから導けない状態だけを持ち、値の二重所有を避ける。
 
-委譲の継続可否の条件は`agent-toolkit/skills/delegate/references/continuation.md`「継続と新規起動」だけに置く。
+委譲の継続可否の条件は`agent-toolkit/skills/delegate/references/wait.md`「継続と新規起動」だけに置く。
 同じ条件を複数の文書へ複製していた時、暫定修正で1文書だけが旧規定のまま残り、実装担当が矛盾を報告したためである。
 
 役割文書は`<役割名>.parent.md`と`<役割名>.subagent.md`の対として`agent-toolkit/skills/delegate/roles/`へ置く。

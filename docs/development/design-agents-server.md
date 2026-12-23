@@ -553,7 +553,7 @@ Codexには`CODEX_HOME`側のグローバル指示だけを読ませない設定
 
 `atk agents wait`の`expired`の後も会話再開用の最小状態は残り、`send_message`がそこから暗黙に再開するため、保持期限の超過だけを継続不能の根拠にしない。
 `expired`を継続不能と扱う運用は再開できるthreadを捨てて規範・計画・対象コードの読み直しを生み、期限内に継続させる別の運用を規範へ足す案も暗黙再開が同じ結果を与えるため採らない。
-判定条件は`agent-toolkit:delegate/references/continuation.md`「継続と新規起動」にある。
+判定条件は`agent-toolkit:delegate/references/wait.md`「継続と新規起動」にある。
 
 ### 読者別探索と`write`の方式
 

@@ -90,7 +90,7 @@ agent-basicsは分野やプロジェクトの種類も限らずに配る汎用�
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 工程別モデルの初期値とエンジン順（`agent-toolkit/agent_toolkit/_atk/config_settings.py`）を編集する前 | `agent-toolkit:delegate/references/model-settings.md` |
+| 工程別モデルの初期値とエンジン順（`agent-toolkit/agent_toolkit/_atk/config_settings.py`）を編集する前 | `agent-toolkit:delegate/SKILL.md`「工程別モデル設定」 |
 
 ## 運用上の不変条件
 

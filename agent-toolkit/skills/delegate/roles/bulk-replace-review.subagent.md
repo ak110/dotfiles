@@ -23,4 +23,4 @@ writes_worktree: false
 <問題のある箇所ごとのファイルと行、観点、問題点、修正案。0件なら全件で問題が無いこと>
 ```
 
-起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
+起動時に届いた「返却形式の受け渡し」に従う。

@@ -120,7 +120,7 @@ CWD_DESCRIPTION = parameter_description(
 
 WRITE_USE_POLICY = (
     "`write`は規範・開発文書・AWI・UWIなどの日本語の起草・改稿に使い、対象外はユーザー指定時だけ使う。"
-    "対象は agent-toolkit:delegate/SKILL.md「工程別モデル設定」の手順3。"
+    "対象は agent-toolkit:delegate/SKILL.md「日本語の起草と書き直し」。"
 )
 
 
