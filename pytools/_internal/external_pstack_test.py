@@ -102,3 +102,21 @@ def test_failed_disable_is_retried_from_installation(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(external_pstack.claude_common, "run_claude", run_claude)
     assert not external_pstack.run(_listing(plugins=[], marketplaces=[]))
     assert calls[-1] == ["plugin", "uninstall", "pstack@pstack-claude", "--scope=user"]
+
+
+def test_failed_disable_and_uninstall_guide_manual_disable(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _fake_claude(monkeypatch)
+    succeed = external_pstack.claude_common.run_claude
+
+    def run_claude(args: list[str], *, timeout: float | None = None) -> subprocess.CompletedProcess[str] | None:
+        result = succeed(args, timeout=timeout)
+        return subprocess.CompletedProcess(args, 1, "", "EBUSY") if args[1] in {"disable", "uninstall"} else result
+
+    monkeypatch.setattr(external_pstack.claude_common, "run_claude", run_claude)
+    assert not external_pstack.run(_listing(plugins=[], marketplaces=[]))
+    warning = caplog.records[-1].getMessage()
+    assert "全てのセッションで有効" in warning
+    assert "`claude plugin disable pstack@pstack-claude --scope=user`" in warning
+    assert "update-dotfilesで再試行" not in caplog.text
