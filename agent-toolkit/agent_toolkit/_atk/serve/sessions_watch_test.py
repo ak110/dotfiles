@@ -8,6 +8,7 @@ import quart
 
 from agent_toolkit._atk.serve import (
     plans,
+    retained,
     runtime,
     session_watch,
     sessions,
@@ -97,6 +98,21 @@ async def test_refresh_notification_is_delivered_to_subscribers(tmp_path: pathli
     finally:
         await sessions.unsubscribe(context.state, queue)
     assert context.state.subscribers == set()
+
+
+@pytest.mark.asyncio
+async def test_burst_of_session_notices_keeps_other_screens_notices(tmp_path: pathlib.Path) -> None:
+    context = _context(tmp_path)
+    app = quart.Quart(__name__)
+    app.config["SESSIONS_CONTEXT"] = context
+    queue = await sessions.subscribe(context.state)
+    await retained.for_app(app).publish("settings", "remote-host")
+    for index in range(40):
+        await sessions_events.deliver_record(context.state, "remote-host", "claude", f"/r/{index}.jsonl")
+    received = [json.loads(queue.get_nowait()) for _ in range(queue.qsize())]
+    assert {"type": "observation", "kind": "settings", "host": "remote-host"} in received
+    assert {"type": "refresh"} in received
+    assert len(received) < 20
 
 
 @pytest.mark.asyncio

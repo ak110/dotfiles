@@ -218,8 +218,7 @@ class Observations:
         message = json.dumps({"type": "observation", "kind": kind, "host": host})
         async with context.state.lock:
             for queue in context.state.subscribers:
-                if not queue.full():
-                    queue.put_nowait(message)
+                queue.notify(f"observation:{kind}:{host}", message)
 
 
 def for_app(app: quart.Quart) -> Observations:

@@ -6,7 +6,8 @@ import typing
 
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_watch
-from agent_toolkit._atk.serve.sessions_models import SUBSCRIBER_QUEUE_SIZE, SessionsContext, SessionsState
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
+from agent_toolkit._atk.serve.sessions_models import PENDING_RECORDS_LIMIT, SessionsContext, SessionsState
 from agent_toolkit._common.async_operations import run_sync_operation
 from agent_toolkit._common.session_record_paths import codex_record_roots
 
@@ -27,26 +28,29 @@ def schedule_delivery(
         loop.call_soon_threadsafe(accepted)
 
 
-async def subscribe(state: SessionsState) -> asyncio.Queue[str]:
-    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=SUBSCRIBER_QUEUE_SIZE)
+async def subscribe(state: SessionsState) -> NoticeQueue:
+    queue = NoticeQueue()
     async with state.lock:
         state.subscribers.add(queue)
     return queue
 
 
-async def unsubscribe(state: SessionsState, queue: asyncio.Queue[str]) -> None:
+async def unsubscribe(state: SessionsState, queue: NoticeQueue) -> None:
     async with state.lock:
         state.subscribers.discard(queue)
 
 
+def _notify_refresh(queue: NoticeQueue) -> None:
+    # 一覧の再取得は選択中の記録も取り直すため、送る前の記録1件ずつの通知を含む。  pyfltr: allow-comment
+    queue.discard("record:")
+    queue.notify("refresh", json.dumps({"type": "refresh"}, ensure_ascii=False))
+
+
 async def deliver_refresh(state: SessionsState) -> None:
-    payload = json.dumps({"type": "refresh"}, ensure_ascii=False)
     async with state.lock:
         targets = list(state.subscribers)
     for queue in targets:
-        while not queue.empty():
-            queue.get_nowait()
-        queue.put_nowait(payload)
+        _notify_refresh(queue)
 
 
 async def deliver_record(state: SessionsState, host: str, engine: str, path: str) -> None:
@@ -57,12 +61,9 @@ async def deliver_record(state: SessionsState, host: str, engine: str, path: str
     async with state.lock:
         targets = list(state.subscribers)
     for queue in targets:
-        try:
-            queue.put_nowait(payload)
-        except asyncio.QueueFull:
-            while not queue.empty():
-                queue.get_nowait()
-            queue.put_nowait(json.dumps({"type": "refresh"}, ensure_ascii=False))
+        queue.notify(f"record:{host}:{engine}:{path}", payload)
+        if queue.count("record:") > PENDING_RECORDS_LIMIT:
+            _notify_refresh(queue)
 
 
 async def _relay_remote_notification(state: SessionsState, host: str, event: dict[str, typing.Any]) -> None:
