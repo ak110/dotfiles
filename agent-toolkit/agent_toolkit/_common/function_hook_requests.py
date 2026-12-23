@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import json
 import pathlib
@@ -12,6 +11,7 @@ import time
 import uuid
 from collections.abc import Callable
 from typing import Any, Literal, TypedDict
+lazy import argparse
 lazy import asyncio
 
 if __package__ in {None, ""}:

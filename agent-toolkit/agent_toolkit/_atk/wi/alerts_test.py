@@ -277,6 +277,42 @@ def test_check_and_submit_alerts_invokes_add_entries(monkeypatch: pytest.MonkeyP
     assert "## 完成条件" in content
 
 
+@pytest.mark.parametrize(
+    ("tracked", "branches", "submitted"),
+    [("develop", (), 1), ("master", (), 1), ("develop", ("develop", "master"), 0)],
+    ids=["other-branch", "same-branch", "branch-checked-separately"],
+)
+def test_check_and_submit_alerts_reports_schedule_failure_on_default_branch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, tracked: str, branches: tuple[str, ...], submitted: int
+) -> None:
+    monkeypatch.setenv("AI_AGENT", "1")
+    notes = tmp_path / "private-notes"
+    _prepare_alert_submission(monkeypatch, notes)
+    audit = {"workflowName": "Audit", "event": "schedule", "headBranch": "master", "status": "completed"}
+    runs = [{**audit, "conclusion": "failure", "databaseId": 32}, {**audit, "conclusion": "success", "databaseId": 31}]
+
+    def check() -> int:
+        return alerts.check_and_submit_alerts(
+            notes,
+            "github.com/owner/repo",
+            tmp_path / "repo",
+            forge="github",
+            now=datetime.datetime(2026, 1, 1),
+            git_fn=lambda _path, args: (
+                "origin"
+                if args == ["remote"]
+                else (f"refs/remotes/origin/{tracked}" if args == ["symbolic-ref", "refs/remotes/origin/HEAD"] else None)
+            ),
+            branches=branches,
+            run_list_fn=lambda _r, branch: runs if branch in (None, "master") else [],
+        ).submitted
+
+    assert (check(), check()) == (submitted, 0)
+    saved = list(_saved_awis_by_heading(notes).values())
+    assert len(saved) == submitted
+    assert all("ブランチ`master`で失敗している" in content and "alert_keys: github-run:32" in content for content in saved)
+
+
 def test_check_and_submit_alerts_writes_kind_specific_completion(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -316,12 +352,12 @@ def test_check_and_submit_alerts_writes_kind_specific_completion(
     assert gitlab_count.submitted == 1
     awis = _saved_awis_by_heading(notes)
     workflow_completion = (
-        "## 完成条件\n\n対象ワークフロー`CI`の失敗が解消し、ブランチ`main`でそのワークフローが成功する。"
-        "後続の実行で既に成功している場合は、確認結果の記録だけでよく、追加の変更を要しない"
+        "## 完成条件\n\n対象ワークフロー`CI`の失敗の原因が決まり、ブランチ`main`でそのワークフローが成功する。"
+        "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
     )
     pipeline_completion = (
-        "## 完成条件\n\n対象パイプライン`200`の失敗が解消し、ブランチ`main`で後続のパイプラインが成功する。"
-        "後続の実行で既に成功している場合は、確認結果の記録だけでよく、追加の変更を要しない"
+        "## 完成条件\n\n対象パイプライン`200`の失敗の原因が決まり、ブランチ`main`で後続のパイプラインが成功する。"
+        "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
     )
     assert workflow_completion in awis["# ワークフローCI失敗"]
     assert pipeline_completion in awis["# パイプライン200失敗"]
@@ -346,7 +382,7 @@ def test_check_and_submit_alerts_returns_zero_when_empty(tmp_path: pathlib.Path)
 def test_collect_new_alerts_warns_on_generic_failure(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     """CI状態の取得失敗は待機を止めずに警告を出力する。"""
 
-    def failing_fn(_repo: str, _branch: str) -> list[dict]:
+    def failing_fn(_repo: str, _branch: str | None) -> list[dict]:
         raise alerts.AlertCollectError("gh run list（o/r）が失敗しました（exit=1）")
 
     result = alerts.collect_new_alerts(
@@ -518,7 +554,8 @@ def test_check_alerts_cli_submits_and_exits(
     assert "成功: CI失敗監視: 対象=github.com/owner/repo AWI投入=1件" in output.out
     assert process_loop_alerts.submitted_ci_failures(output.out) == 1
     assert output.err == ""
-    assert len(calls) == 1 and calls[0][:3] == ["gh", "run", "list"]
+    assert [command[:3] for command in calls] == [["gh", "run", "list"]] * 2
+    assert "--branch" in calls[0] and calls[1][calls[1].index("--event") + 1] == "schedule" and "--branch" not in calls[1]
     content = next(iter(_saved_awis_by_heading(notes).values()))
     assert "source: alert-monitor" in content and "alert_keys: github-run:21" in content
 

@@ -14,7 +14,6 @@ import sys
 import typing
 from pathlib import Path
 
-lazy import pytilpack.jsonc
 lazy from agent_toolkit._atk import claude_code_mode
 
 from pytools._internal import (
@@ -414,15 +413,7 @@ def update_claude_settings(
     )
 
     def read_and_merge() -> tuple[str | None, dict, dict]:
-        try:
-            source = settings_path.read_text(encoding="utf-8", newline="")
-        except FileNotFoundError:
-            source = None
-        original = (
-            pytilpack.jsonc.loads(source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n"))
-            if source is not None
-            else {}
-        )
+        source, original = common.read_settings(settings_path)
         data = _updated_settings_data(
             original,
             managed,

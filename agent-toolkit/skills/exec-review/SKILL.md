@@ -36,6 +36,7 @@ description: >
 
 1. `agent-toolkit:delegate/roles/exec-review.parent.md`に従い`agents_server.start`（`subagent_md_path: "exec-review"`）で起動する。
    - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`を渡せばよく、計画・`review_contract`・指摘管理表の事前作成は不要。
+   - 処理の順序を変えた時（`agent-toolkit:implement/references/pre-check.md`「順序を変える時」）は、`order-review`を並行して1回起動する。
    - 画面差分がある場合は`ui-ux-review`を並行起動し、公開インターフェースを新設し、自分で使ってみるだけでは初めての人の迷いや誤用が分からない時は`usage-trial`を起動する（読者別探索はレビュー担当側が担う）。
      比較画像を読む観点は前回の指摘の再確認を含めて毎回新しいセッションに渡し、前回確認版と今回の画像のパスを添える。
 2. `atk agents wait`で返却を受け、`agent-toolkit:delegate/roles/exec-review.parent.md`「受領時に確かめること」に従う。
@@ -73,4 +74,4 @@ description: >
 
 - **HEADの更新と技術判断での条件整理**: 統合先への追随のみのmergeやrebaseのOID変化だけでは再レビューを繰り返さず、意味変化がある場合だけ再レビューする。
   ユーザーが指定した目的・要件・品質を損なわないエージェント補足の過剰条件は根拠を残して整理でき、人間由来要件の変更・失効にはユーザー合意の記録（AWIコメント・UWI回答・セッション記録）を要する。
-  手段・数値目標・改善の取り組みは、ここでの要件に当たらない（`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」）。
+  数値目標・改善の取り組みと、ユーザーが指定していない手段は、ここでの要件に当たらない（`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」）。

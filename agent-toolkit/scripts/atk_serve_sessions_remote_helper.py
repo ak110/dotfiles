@@ -18,6 +18,7 @@
 import base64
 import concurrent.futures
 import contextlib
+import io
 import json
 import pathlib
 import socket
@@ -33,7 +34,6 @@ from agent_toolkit._atk.serve import (  # noqa: E402
     agent_records,
     process_loop_drain,
     process_loop_glatasks,
-    process_loop_intervene,
     process_loop_remote,
     session_parents,
     session_watch,
@@ -334,8 +334,6 @@ def _handle_request(
             return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")), compress=compress)}
         if op in process_loop_remote.OPS:
             return {"type": "response", "id": req_id, "ok": True, **process_loop_remote.payload(op, req)}
-        if op in process_loop_intervene.OPS:
-            return {"type": "response", "id": req_id, "ok": True, **process_loop_intervene.payload(op, req)}
         if op == process_loop_drain.OP:
             return {"type": "response", "id": req_id, "ok": True, **process_loop_drain.payload(req)}
         if op == process_loop_glatasks.OP:
@@ -396,7 +394,7 @@ def _serve() -> int:
     走査の列は索引を共有するため直列に保つ。応答の順序は要求と一致しなくてよく、呼び出し側はidで対応付ける。
     process-loopの集計はヘルパーのホストのatkを起動して最長50秒かかるため、さらに別の列で1件ずつ処理し、
     稼働の照会（5秒の上限）と記録の読み取りを待たせない。
-    介入の起動、対象の取得、終了待ちの操作もヘルパーのホストのatkを起動するため、別の列で処理する。
+    終了待ちの操作もヘルパーのホストのatkを起動するため、別の列で処理する。
     エージェント一覧の識別子から記録パスへの対応は、変更監視が記録の集合の変化を観測するまで再利用する。
     画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。監視を起動できないときは要求ごとに列挙する。
     """
@@ -433,7 +431,7 @@ def _serve() -> int:
                 queue = scans
             elif op == process_loop_remote.STATUS:
                 queue = collects
-            elif op in process_loop_intervene.OPS or op in (process_loop_drain.OP, process_loop_glatasks.OP):
+            elif op in (process_loop_drain.OP, process_loop_glatasks.OP):
                 queue = interventions
             else:
                 queue = reads
@@ -466,6 +464,9 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
 
 
 def main() -> int:
+    # 会話の記録にはUTF-8にできない絵文字の片割れが入ることがあり、1件のために応答の全体を失わない。  pyfltr: allow-comment
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="replace")
     if len(sys.argv) < 2:
         sys.stderr.write("missing operation\n")
         return 2

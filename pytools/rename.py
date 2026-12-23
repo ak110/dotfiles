@@ -8,6 +8,7 @@
 import argparse
 import dataclasses
 import logging
+import os
 import pathlib
 import re
 import sys
@@ -45,7 +46,7 @@ def main() -> None:
         "-t",
         "--target-dir",
         type=pathlib.Path,
-        default=pathlib.Path.cwd(),
+        default=pathlib.Path(),
         help="処理対象ディレクトリ (省略時: カレント)",
     )
     parser.add_argument("-P", "--make-parents", action="store_true", help="改名先ディレクトリを作成する")
@@ -95,7 +96,7 @@ def main() -> None:
 
     targets = args.targets
     if len(targets) <= 0:
-        targets = list(pathlib.Path(".").glob("*"))
+        targets = _list_entries(args.target_dir, recursive=args.recursive)
 
     flags = 0
     if args.ignore_case:
@@ -103,6 +104,8 @@ def main() -> None:
     regex = re.compile(pattern, flags=flags)
     failures = 0
     for src_path in targets:
+        if (args.files_only and src_path.is_dir()) or (args.dirs_only and not src_path.is_dir()):
+            continue
         try:
             if args.fullpath:
                 dst_path = pathlib.Path(regex.sub(replacement, str(src_path)))
@@ -121,8 +124,15 @@ def main() -> None:
                 if src_path == dst_path:
                     continue
                 print(f"{src_path.stem} -> {dst_stem}")
+            if _is_occupied(src_path, dst_path) and not args.overwrite:
+                failures += 1
+                print(
+                    f"{src_path}: 改名先が既にあるためスキップします: {dst_path}。両方を保持します。"
+                    f"衝突しない置換を指定してください。上書きしてよい場合だけ--overwriteを指定してください。"
+                )
+                continue
             if not args.dry_run:
-                src_path.rename(dst_path)
+                _rename(src_path, dst_path, make_parents=args.make_parents, overwrite=args.overwrite)
         except OSError as e:
             failures += 1
             print(
@@ -133,8 +143,31 @@ def main() -> None:
     sys.exit(1 if failures else 0)
 
 
+def _list_entries(root: pathlib.Path, *, recursive: bool) -> list[pathlib.Path]:
+    """親の改名で子のパスが無効にならないよう、深い階層から並べて返す。  pyfltr: allow-comment"""
+    entries = list(root.rglob("*") if recursive else root.iterdir())
+    entries.sort(key=lambda p: (-len(p.parts), not p.is_dir()))
+    return entries
+
+
+def _is_occupied(src: pathlib.Path, dst: pathlib.Path) -> bool:
+    """改名先を別の項目が使っているかを返す（大小文字だけの改名は除く）。  pyfltr: allow-comment"""
+    if not os.path.lexists(dst):
+        return False
+    return src.name.casefold() != dst.name.casefold() or not src.samefile(dst)
+
+
+def _rename(src: pathlib.Path, dst: pathlib.Path, *, make_parents: bool, overwrite: bool) -> None:
+    if make_parents:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+    if overwrite:
+        src.replace(dst)
+    else:
+        src.rename(dst)
+
+
 def load_pattern_file(path: pathlib.Path, *, ignore_case: bool = False) -> list[RenameRule]:
-    r"""Rgrename 互換のパターンファイルを読み込む。
+    r"""Rgrename 互換のパターンファイルを読み込む。  pyfltr: allow-comment
 
     行形式 (TAB 区切り):
 
@@ -146,7 +179,7 @@ def load_pattern_file(path: pathlib.Path, *, ignore_case: bool = False) -> list[
 
     置換文字列は rgrename 互換で ``$N`` をキャプチャ参照、``$$`` をリテラル ``$`` として
     解釈する。Python の ``re.sub`` は ``\1`` 系のみを解釈するため、ロード時に ``$N``→
-    ``\N``・``$$``→``$`` への変換を行い、置換文字列内の既存 ``\`` は ``\\`` に
+    ``\g<N>``・``$$``→``$`` への変換を行い、置換文字列内の既存 ``\`` は ``\\`` に
     エスケープする。YAML 直書きルール側はこの変換の対象外で、Python 流の ``\1`` 記法を保つ。
     """
     flags = re.IGNORECASE if ignore_case else 0
@@ -198,7 +231,7 @@ def _convert_dollar_replacement(replacement: str) -> str:
         token = m.group(1)
         if token == "$":
             return "$"
-        return "\\" + token
+        return rf"\g<{token}>"
 
     return _DOLLAR_TOKEN_RE.sub(repl, escaped)
 
@@ -222,21 +255,15 @@ def rename_tree(
     overwrite: bool = False,
     dry_run: bool = False,
 ) -> int:
-    """ディレクトリツリーを走査してルールを適用し、捕捉して続行した改名の失敗件数を返す。
+    """ディレクトリツリーを走査してルールを適用し、捕捉して続行した改名の失敗件数を返す。  pyfltr: allow-comment
 
-    ディレクトリの改名は下位ツリーのパスを無効化するため、深い階層から処理する
-    （rglobの結果をパス長でソート）。
+    ディレクトリの改名は下位ツリーのパスを無効化するため、深い階層から処理する。
     """
     if files_only and dirs_only:
         raise ValueError("files_only と dirs_only は同時に指定できません")
 
-    entries: list[pathlib.Path]
-    entries = list(root.rglob("*")) if recursive else list(root.iterdir())
-
-    entries.sort(key=lambda p: (not p.is_dir(), -len(p.parts)))
-
     failures = 0
-    for path in entries:
+    for path in _list_entries(root, recursive=recursive):
         try:
             is_dir = path.is_dir()
             if files_only and is_dir:
@@ -257,9 +284,7 @@ def rename_tree(
                 )
                 continue
             new_path = path.parent / new_name
-            if enable_mkdir:
-                new_path.parent.mkdir(parents=True, exist_ok=True)
-            if new_path.exists() and not overwrite:
+            if _is_occupied(path, new_path) and not overwrite:
                 logger.warning(
                     (
                         "既存のためスキップ: %s -> %s。"
@@ -273,7 +298,7 @@ def rename_tree(
                 continue
             print(f"{path.name} -> {new_name}")
             if not dry_run:
-                path.rename(new_path)
+                _rename(path, new_path, make_parents=enable_mkdir, overwrite=overwrite)
         except OSError as e:
             failures += 1
             logger.warning(

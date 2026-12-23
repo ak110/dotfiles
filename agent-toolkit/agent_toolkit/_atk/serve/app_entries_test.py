@@ -91,6 +91,7 @@ async def test_entries_exclude_observation_only_awi_before_pagination(
     cases = {
         ("inbox", "verify.md"): (observing, True),
         ("inbox", "renamed.md"): (renamed, True),
+        ("inbox", "check.md"): (awi.replace("type: awi", "type: awi\nobserves: plain.md"), True),
         ("inbox", "plain.md"): (awi, False),
         ("processing", "processing.md"): (observing, True),
         ("hold", "hold.md"): (observing, False),

@@ -86,3 +86,7 @@ def test_origin_url_and_remote_urls_read_configured_remotes(tmp_path: pathlib.Pa
     ]
     assert _git_remote.origin_url(outside) is None
     assert _git_remote.remote_urls(outside, timeout=30) == []
+
+
+def test_resolve_repo_identifier_returns_none_for_unknown_user_home() -> None:
+    assert _git_remote.resolve_repo_identifier("~no-such-user-for-test/repo") is None

@@ -1,13 +1,14 @@
 import dataclasses
 import functools
 import math
+import os
 import pathlib
 import sys
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, NotRequired, TypedDict
 
-import psutil
+lazy import psutil
 
 _PROC_ROOT = pathlib.Path("/proc")
 
@@ -31,6 +32,58 @@ def _linux_stat(pid: int) -> tuple[bytes, int]:
 
 def _linux_start_id(ticks: int) -> str:
     return f"linux:{_boot_id(_PROC_ROOT)}:{ticks}"
+
+
+def _linux_link(pid: int) -> tuple[int, int, str]:
+    """親のPID、起動ticks、プロセス名を返す。  pyfltr: allow-comment"""
+    head, _, tail = (_PROC_ROOT / str(pid) / "stat").read_bytes().rpartition(b")")
+    fields = tail.split()
+    return int(fields[1]), int(fields[19]), os.fsdecode(head.partition(b"(")[2])
+
+
+def _linux_names(pid: int, name: str) -> set[str]:
+    """`psutil`の`name()`・`exe()`・`cmdline()[0]`と同じ値から、小文字の実行ファイル名を集める。  pyfltr: allow-comment"""
+    executable = os.readlink(_PROC_ROOT / str(pid) / "exe")
+    if executable.endswith(" (deleted)") and not os.path.exists(executable):
+        executable = executable.removesuffix(" (deleted)")
+    names = {name.lower(), os.path.basename(executable).lower()}
+    if command := os.fsdecode((_PROC_ROOT / str(pid) / "cmdline").read_bytes()):
+        first, separator, rest = command.partition("\0")
+        # 表示名を書き換えたプロセスは、引数を空白でつないだ1つの値を持つ。  pyfltr: allow-comment
+        names.add(os.path.basename(first if separator and rest else first.partition(" ")[0]).lower())
+    return names
+
+
+def nearest_linux_ancestor(engine: Callable[[set[str]], str | None]) -> tuple[str, ProcessIdentity] | None:
+    """`engine`が名前を認める最も近い祖先を、`/proc`だけで探す。  pyfltr: allow-comment
+
+    hookはツール呼び出しのたびに会話のホストを探すため、`psutil`の読み込みと、祖先1つごとの多数の読み取りを省く。
+    祖先の並びの規則（親は子より先に起動し、読む間に親子が変わらない）は`parent`と同じである。
+    読めないか見つからない時は`None`を返し、呼び出し元が`psutil`で調べ直す。
+    """
+    pid = os.getpid()
+    seen = {pid}
+    try:
+        ppid, ticks, _ = _linux_link(pid)
+        while ppid > 0 and ppid not in seen:
+            ancestor = _linux_link(ppid)
+            if ancestor[1] > ticks or _linux_link(pid)[:2] != (ppid, ticks):
+                return None
+            if (found := engine(_linux_names(ppid, ancestor[2]))) is not None:
+                started = float(ancestor[1]) / os.sysconf("SC_CLK_TCK") + _linux_boot_time()
+                return found, ProcessIdentity(ppid, started, _linux_start_id(ancestor[1]))
+            seen.add(ppid)
+            pid, (ppid, ticks, _) = ppid, ancestor
+    except OSError, ValueError, IndexError:
+        pass
+    return None
+
+
+def _linux_boot_time() -> float:
+    for line in (_PROC_ROOT / "stat").read_bytes().splitlines():
+        if line.startswith(b"btime"):
+            return float(line.split()[1])
+    raise ValueError("/proc/statに起動時刻がありません")
 
 
 def start_id(process: psutil.Process) -> str | None:

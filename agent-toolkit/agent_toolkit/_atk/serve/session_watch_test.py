@@ -6,6 +6,7 @@ import time
 import typing
 
 import pytest
+import watchdog.events
 from watchdog.events import DirCreatedEvent
 from watchdog.observers import api, polling
 
@@ -319,6 +320,22 @@ def test_record_watch_detects_records_under_roots_created_after_start(tmp_path: 
 
         assert collector.wait(lambda: ("claude", str(path)) in collector.records)
         assert not collector.refreshed
+    finally:
+        watch.stop()
+
+
+def test_record_watch_refreshes_list_when_events_are_lost(tmp_path: pathlib.Path) -> None:
+    collector = _Collector()
+    tracker = _tracker(tmp_path, collector)
+    root = tmp_path / "claude" / "projects"
+    root.mkdir(parents=True)
+    watch = session_watch.RecordWatch(tracker)
+    watch.start()
+    try:
+        tracker.take_list_changes()
+        watch.handle(watchdog.events.EventsLostEvent(str(root), is_directory=True))
+        assert tracker.take_list_changes()[0]
+        assert collector.wait(lambda: collector.refreshed)
     finally:
         watch.stop()
 

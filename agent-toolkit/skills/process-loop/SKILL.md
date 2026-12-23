@@ -61,7 +61,9 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   方針確認の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
   `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る経路を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
   ユーザーコメントのある通常のAWIも、`lane-run`の担当には是正の原因と再発防止を調べる手順が届かないため、`exec`へ渡す。
-  常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/references/pre-check.md`の案を見せない洗い出しが届かないため、`lane-run`を使わず`exec`へ渡す。
+  常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`を使わず`exec`へ渡す。
+  並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える通常のAWIも同じ扱いとする。
+  どちらも、`lane-run`の担当には`agent-toolkit:implement/references/pre-check.md`の確認が届かないためである。
   定期追従のAWI（`source: periodic-followup`）も`lane-run`を使わず`exec`へ渡す。
   完成条件が求める確認記録の保存先が、`lane-run`の実装担当には変更できない作業ツリーの外（private-notes）にあるためである。
   起動の`固有指示`に、`followup-procedure.md`に従い、作業の前に確認記録を読み、全項目の判定を`atk run-script followup-record`で保存して同期するまでが担当の範囲だと書く。
@@ -75,10 +77,10 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   `atk lane delete --list --summary`が示す処理中のWIを、`atk agents list`の担当の状態、WIの所有者と再開記録に照らす。
   稼働中や引き継ぎ中の担当がいるWIは、その担当に任せる。
   担当の不在を確認したら、今進められるWIは元のレーンで再開を手配する。
-  先行待ちや公開後の観測などで待つWIは、再開する担当と条件を記録する。
+  先行待ちなどで待つWIは、再開する担当と条件を記録する。
   両方が決まっていればその担当に任せる。
-- 担当の状態が分からない時は、二重起動やリースの誤解除を防ぐため、所有者の稼働を確かめるまで割り当てとリースを保つ。
-  孤立した作業リースを回収する必要がある時だけ、実プロセスの不在を確認した上で`atk wi return-to-inbox <WI> --force-lease <理由>`で解放する。
+- 担当の状態が分からない時は、二重起動や所有の誤解除を防ぐため、所有者の稼働を確かめるまで割り当てと所有を保つ。
+  終了した担当の所有が残るWIを回収する必要がある時だけ、実プロセスの不在を確認した上で`atk wi return-to-inbox <WI> --force-lease <理由>`で解放する。
 
 - キューの再判定が届くたびに、`atk config usage`で利用枠の残りと工程別の候補を前回の割り当て時と比べる。
   交代直後などで前回値が分からなければ、現在の枠と候補で見直す。

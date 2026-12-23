@@ -103,7 +103,11 @@ function syncUnloadWarning() {
 }
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
-  const response = await nativeFetch(...args);
+  // 応答が届かない時の理由はブラウザーごとの英語の文なので、読める文に替える。 pyfltr: allow-comment
+  const response = await nativeFetch(...args).catch(error => {
+    if (error.name === "AbortError") throw error;
+    throw new Error(`${SERVE_HOST}から応答がありませんでした。`, {cause: error});
+  });
   // ログインが切れたら、書きかけが無い時だけ読み直してログイン画面を出す。書きかけがある間は、応答の案内を各操作が示す。 pyfltr: allow-comment
   if (response.headers.get("X-Atk-Login") && !hasDraft()) location.reload();
   const served = response.headers.get("X-Atk-Assets");
@@ -113,6 +117,16 @@ globalThis.fetch = async (...args) => {
   }
   return response;
 };
+// 途中で切れた応答や、前段のプロキシが返すHTMLを読めない時の理由も、同じく読める文に替える。 pyfltr: allow-comment
+for (const kind of ["json", "text"]) {
+  const read = Response.prototype[kind];
+  Response.prototype[kind] = async function () {
+    return read.call(this).catch(error => {
+      if (error.name === "AbortError") throw error;
+      throw new Error(`${SERVE_HOST}からの応答を読み取れませんでした。通信が途中で切れたか、ログインなど別の画面が返っています。`, {cause: error});
+    });
+  };
+}
 document.addEventListener("visibilitychange", reloadForNewAssets);
 
 const repositoryOrderKey = `atk:${BASE_PATH}:repository-order`;
@@ -319,7 +333,7 @@ function renderUpdateStatus() {
   const status = updateStatus.querySelector("[role=status]");
   const message = retrying ? "再取得しています。" :
     failures.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" :
-    failures.map(error => error.message).join(" ");
+    [...new Set(failures.map(error => error.message))].join(" ");
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
   // 再取得の間に消すと欄が縮み、押したボタンが動くため、失敗が解消するまで残す。 pyfltr: allow-comment

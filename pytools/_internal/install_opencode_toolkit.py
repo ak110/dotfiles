@@ -10,7 +10,6 @@ import re
 import shutil
 from pathlib import Path
 
-import pytilpack.jsonc
 import yaml
 
 from pytools._internal import common, log_format, post_apply_outcome, setup_opencode_cli
@@ -107,13 +106,14 @@ def sync(root: Path, destination: Path) -> bool:
             if target.exists() and (not marker.is_file() or marker.read_text(encoding="utf-8") != plugin):
                 raise ValueError(f"ユーザー所有のskillと配置先が重なる: {target}")
             skill_names.add(name)
+            # 途中で止まった同期を次の実行が続けられるよう、所有の印を最初に書く。  pyfltr: allow-comment
+            expected[marker] = plugin.encode("utf-8")
             for source in sorted(skill.rglob("*")):
                 relative = source.relative_to(skill)
                 if not source.is_file() or "__pycache__" in relative.parts or source.suffix == ".pyc":
                     continue
                 data = _skill_body(source, plugin).encode("utf-8") if relative == Path("SKILL.md") else source.read_bytes()
                 expected[target / relative] = data
-            expected[marker] = plugin.encode("utf-8")
     if not (root / "agent-toolkit/skills/atk-mode/SKILL.md").is_file():
         raise ValueError("agent-toolkitの入口のスキル`atk-mode`が配布元に見つからない")
     rules = destination / "agent-toolkit.md"
@@ -123,9 +123,7 @@ def sync(root: Path, destination: Path) -> bool:
     config = destination / "opencode.jsonc"
     if not config.exists() and (destination / "opencode.json").exists():
         config = destination / "opencode.json"
-    original = pytilpack.jsonc.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
-    if not isinstance(original, dict):
-        raise ValueError(f"OpenCode設定がJSON objectでない: {config}")
+    source, original = common.read_settings(config)
     instructions = original.get("instructions", [])
     if not isinstance(instructions, list) or not all(isinstance(item, str) for item in instructions):
         raise ValueError(f"OpenCode設定のinstructionsが文字列配列でない: {config}")
@@ -136,7 +134,7 @@ def sync(root: Path, destination: Path) -> bool:
     for path, data in expected.items():
         changed = _write(path, data) or changed
     if config_changed:
-        if not common.write_settings_hybrid(config, original, updated, tag="OpenCode toolkit"):
+        if not common.write_settings_hybrid(config, original, updated, tag="OpenCode toolkit", source=source):
             raise OSError(f"OpenCode設定の書き込みに失敗: {config}")
         changed = True
     # 専用markerのあるディレクトリだけを所有し、改名・廃止したスキルと付属資源を同期する。

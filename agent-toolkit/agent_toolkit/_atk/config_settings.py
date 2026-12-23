@@ -6,6 +6,7 @@ import json
 import math
 import pathlib
 import re
+import socket
 import sys
 from collections.abc import Generator, Mapping
 from typing import Any, Literal, TypedDict
@@ -739,7 +740,9 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         if key == "serve_port" and not 1 <= number <= 65535:
             raise ValueError(Check.MISTAKE.explain(diagnostic))
     elif key in SERVE_HOSTS_KEYS:
-        parse_remote_hosts(value)
+        # 保存すると`atk serve`が次から起動できない。保存済みの値の読み取りと、外す操作は妨げない。  pyfltr: allow-comment
+        if (own := socket.gethostname()) in parse_remote_hosts(value) and not stored:
+            raise ValueError(Check.MISTAKE.explain(f"このホスト自身（{own}）を除き、ほかのホストだけを指定する"))
     elif key == "repositories":
         config_repositories.parse_local(value)
     elif key == "agents_concurrency":
@@ -779,10 +782,6 @@ class ConfiguredRepository:
     def key(self) -> str:
         return target_key(self.repo_id, self.branch)
 
-    @property
-    def is_default(self) -> bool:
-        return self.branch is None or self.branch == self.default_branch
-
 
 def target_key(repo_id: str, branch: str | None) -> str:
     return repo_id if branch is None else f"{repo_id}@{branch}"
@@ -810,6 +809,8 @@ def resolve_configured_repositories(
                 for branch in branches.branches
             )
         return tuple(result)
+    except _next_action.ActionableError:
+        raise
     except (OSError, UnicodeError, ValueError) as error:
         raise _next_action.ActionableError(
             str(error),
@@ -828,8 +829,12 @@ def repository_settings(*, check_paths: bool = True, read_only: bool = False) ->
             if item["process_loop"] and item.get("path"):
                 location = config_repositories.locate(pathlib.Path(item["path"]))
                 if location is None or location.repo_id != repo_id:
-                    raise ValueError(
-                        Check.MISTAKE.explain(f"{repo_id}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要")
+                    raise _next_action.ActionableError(
+                        f"{repo_id}のcloneが登録したpathにない: {item['path']}",
+                        next_action=(
+                            f"`atk config repos set {repo_id} --path <cloneのパス>`で今の場所を登録するか、"
+                            f"`atk config repos set {repo_id} --no-process-loop`で巡回を止める"
+                        ),
                     )
     return merged
 

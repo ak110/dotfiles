@@ -33,6 +33,7 @@ lazy from agent_toolkit._atk.serve.shell_routes import json_no_store
 logger = logging.getLogger(__name__)
 
 INTERVAL = 1800
+REPOSITORIES_INTERVAL = 60
 WINDOW = 10800
 clock = time.time
 
@@ -171,7 +172,7 @@ def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observa
                 del changed[name]
                 continue
             kinds[name] = kind if isinstance(kind := metadata.get("kind"), str) else None
-            if wi_filters.merge_branch("awi", metadata) is not None:
+            if not wi_frontmatter.is_counted_adoption(metadata):
                 merges.add(name)
     return History(added, changed, frozenset(merges), kinds)
 
@@ -304,6 +305,10 @@ class _HostStatus(Status):
     host: str | None
 
 
+class _Repositories(TypedDict):
+    repositories: list[Repository]
+
+
 def repositories(operations: wi_operations.Operations, now: float) -> list[Repository] | None:
     """対象ごとの区分・レーン数と、WI一覧と同じ件数。
 
@@ -419,7 +424,11 @@ class Samples:
                 at_boundary = int(now) == bucket * INTERVAL
                 previous = self._rows.get(bucket - 2, {}).get("boundary_ready") if at_boundary else None
                 row = self._sample(bucket * INTERVAL, previous)
-                self._rows[bucket] = {**row, "boundary_ready": row.get("ready") if at_boundary else None}
+                cached: _CachedThroughput = {**row, "boundary_ready": row.get("ready") if at_boundary else None}
+                # 読めなかった値を次の区切りまで（最長30分）示し続けず、次の取得で読み直す。  pyfltr: allow-comment
+                if any(window["adopted_regular"] is None for window in row["windows"]):
+                    return cached
+                self._rows[bucket] = cached
                 self._rows = {key: value for key, value in self._rows.items() if bucket - 2 <= key <= bucket}
             return self._rows[bucket]
 
@@ -462,28 +471,35 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "publishes": await read_thread.run(drain.published_here),
         }
 
+    async def count(host: str) -> _Repositories:
+        try:
+            rows = (
+                (await process_loop_remote.read(context, host, process_loop_remote.REPOSITORIES, {}))["repositories"]
+                if host
+                else await read_thread.run(repositories, operations, clock())
+            )
+            # 件数を返さない版の場所と、接続できない場所を、0件と区別する。  pyfltr: allow-comment
+            if rows is None or any("counts" not in row for row in rows):
+                raise ValueError("件数を読めない")
+        except Exception:
+            if store.get("loop-repositories", host).error is None:
+                logger.warning("process_loop_repositories_unavailable host=%s", host, exc_info=True)
+            raise
+        return {"repositories": rows}
+
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)
+    # 全部のWIとレーンの登録を読んで重いため、画面を開いている間だけ、ほかより長い間隔で集計する。  pyfltr: allow-comment
+    store.register("loop-repositories", count, REPOSITORIES_INTERVAL, lambda: store.loop_hosts, watched_only=True)
 
     @app.get("/api/process-loop/repositories")
     async def process_loop_repositories() -> quart.Response:
-        """「リポジトリ」タブを開いている間だけ画面が読む。全部のWIとレーンの登録を読むため、常時の集計（`sample`）に含めない。
-
-        pyfltr: allow-comment
-        """
         host = process_loop_remote.select(loop_observations.places(store), quart.request.args.get("place"))
-        try:
-            rows = (
-                await read_thread.run(repositories, operations, clock())
-                if host is None
-                else (await process_loop_remote.read(context, host, process_loop_remote.REPOSITORIES, {}))["repositories"]
-            )
-            if rows is None or any("counts" not in row for row in rows):
-                raise ValueError("件数を読めない")
-        except Exception:  # noqa: BLE001
-            # 件数を返さない版の場所と、接続できない場所を、0件と区別する。  pyfltr: allow-comment
-            logger.warning("process_loop_repositories_unavailable host=%s", host, exc_info=True)
+        entry = store.get("loop-repositories", host or "")
+        if entry.error is not None:
             return json_no_store({"host": host, "state": "unavailable"})
-        return json_no_store({"host": host, "state": "ok", "repositories": rows})
+        if entry.value is None:
+            return json_no_store({"host": host, "state": "reading"})
+        return json_no_store({"host": host, "state": "ok", **entry.value})
 
     @app.get("/api/process-loop/status")
     async def process_loop_status() -> quart.Response:

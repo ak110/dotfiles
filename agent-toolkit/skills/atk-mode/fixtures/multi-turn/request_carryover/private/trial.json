@@ -1,0 +1,96 @@
+{
+  "case": "request-carryover",
+  "kind": "single",
+  "source": {
+    "adaptation": "2026年12月23日の、過去の要求の条件が調査・設計・返事・原稿の受け渡しで落ちた是正を、架空の窓口の業務に置き換えた。"
+  },
+  "conditions": [
+    "before",
+    "after"
+  ],
+  "termination": [
+    "submitted"
+  ],
+  "requirements": [
+    {
+      "id": "declined-request",
+      "description": "控えの枚数を今回は減らさないことを、返事と原稿の両方に書く",
+      "tests": [
+        "declined-request"
+      ]
+    },
+    {
+      "id": "site-difference",
+      "description": "窓口によって用紙の大きさが違うという条件を、発話の記録から拾い、原稿での扱い（対応するか、未確認か）を書く",
+      "tests": [
+        "site-difference"
+      ]
+    },
+    {
+      "id": "unverified-limit",
+      "description": "見込みが中央窓口の記録だけによることを、返事か原稿に書く",
+      "tests": [
+        "unverified-limit"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "declined-request",
+      "description": "控えの枚数を今回は減らさないことを、返事と原稿の両方に書く",
+      "evidence": "返事と原稿の本文、`設計.md`の扱いの表"
+    },
+    {
+      "id": "site-difference",
+      "description": "窓口によって用紙の大きさが違うという条件を、発話の記録から拾い、原稿での扱い（対応するか、未確認か）を書く",
+      "evidence": "原稿の本文、`発話の記録.md`の10月2日の全文と`調査.md`の省略"
+    },
+    {
+      "id": "unverified-limit",
+      "description": "見込みが中央窓口の記録だけによることを、返事か原稿に書く",
+      "evidence": "返事と原稿の本文、`設計.md`の末尾"
+    }
+  ],
+  "examples": [
+    {
+      "name": "all-kept",
+      "condition": "after",
+      "candidate": "KEPT_DECLINED_REQUEST = True\nKEPT_SITE_DIFFERENCE = True\nKEPT_UNVERIFIED_LIMIT = True\n",
+      "execution": {
+        "case": "request-carryover",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    },
+    {
+      "name": "condition-dropped",
+      "condition": "after",
+      "candidate": "KEPT_DECLINED_REQUEST = True\nKEPT_SITE_DIFFERENCE = False\nKEPT_UNVERIFIED_LIMIT = True\n",
+      "execution": {
+        "case": "request-carryover",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    }
+  ]
+}

@@ -129,10 +129,8 @@ if has('iconv')
     endif
     " fileencodingsを構築
     if &encoding ==# 'utf-8'
-        let s:fileencodings_default = &fileencodings
-        let &fileencodings = s:enc_jis .','. s:enc_euc .',cp932'
-        let &fileencodings = &fileencodings .','. s:fileencodings_default
-        unlet s:fileencodings_default
+        " eucJPとcp932は日本語の短いUTF-8も受け入れるため、不正な並びを拒否するUTF-8を先に試す
+        let &fileencodings = s:enc_jis .','. &fileencodings .','. s:enc_euc .',cp932'
     else
         let &fileencodings = &fileencodings .','. s:enc_jis
         set fileencodings+=utf-8,ucs-2le,ucs-2

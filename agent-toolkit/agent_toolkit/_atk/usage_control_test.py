@@ -432,13 +432,16 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     )
     assert config.parse_unresolved_model_candidates("codex:explicit/low") == [("codex", "explicit", "low")]
     _write_config(tmp_path, values | {"codex_credits_provider": "", "execute_models": "codex:missing/high,agy:one,agy:two"})
-    assert config.resolve_model_candidates("execute") == [("agy", "one", "medium"), ("agy", "two", "medium")]
+    assert config.resolve_catalog(config.parse_unresolved_model_candidates("execute")) == [
+        ("agy", "one", "medium"),
+        ("agy", "two", "medium"),
+    ]
     for model in ("one", "two"):
         unavailable_candidates.record_unavailable_candidate(
             "execute", "delegate", ("agy", model, "medium"), "rejected", now=datetime.datetime.now(datetime.UTC)
         )
         if model == "one":
-            assert config.resolve_model_candidates("execute") == [("agy", "two", "medium")]
+            assert config.resolve_catalog(config.parse_unresolved_model_candidates("execute")) == [("agy", "two", "medium")]
     assert config_resolution.stage_model_candidates("execute") == (
         "codex:gpt-6.3-astra/high,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
         "decision",

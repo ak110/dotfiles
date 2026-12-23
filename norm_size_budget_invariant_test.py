@@ -3,7 +3,6 @@ import re
 
 from scripts.verification_scan_rules import scan_files
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parent
 _RESULT_FILE_TOKENS = ("result_file", "結果JSON", "writer_sessions")
 _DUAL_RECORD = re.compile(r"(引き継ぎ記録|進捗ログ)(と|および|及び|、)(既存の|計画の)?(引き継ぎ記録|進捗ログ)")
 _SUBSECOND_TERMS = ("秒以下", "開始・終了", "開始と終了")

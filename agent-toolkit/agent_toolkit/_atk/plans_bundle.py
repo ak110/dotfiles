@@ -4,7 +4,7 @@ import contextlib
 import os
 import pathlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common.next_action import recover_from_failure
@@ -284,5 +284,29 @@ def write_exclusive_private_bytes(path: pathlib.Path, content: bytes) -> None:
                 stream.write(content)
     except BaseException:
         if created:
+            path.unlink(missing_ok=True)
+        raise
+
+
+@contextlib.contextmanager
+def copied_files(
+    sources: tuple[pathlib.Path, ...], destinations: tuple[pathlib.Path, ...], *, reserved: tuple[pathlib.Path, ...] = ()
+) -> Generator[tuple[dict[str, bytes], list[pathlib.Path]]]:
+    for path in (*destinations, *reserved):
+        if os.path.lexists(path):
+            raise _wi_web_input.WebInputError(
+                f"作業先に同名ファイルがあります: {path}",
+                next_action="表示されたファイルを作業先の外へ退避してから再実行する",
+            )
+    snapshots = {source.name: source.read_bytes() for source in sources}
+    destinations[0].parent.mkdir(parents=True, exist_ok=True)
+    copied: list[pathlib.Path] = []
+    try:
+        for destination in destinations:
+            write_exclusive_private_bytes(destination, snapshots[destination.name])
+            copied.append(destination)
+        yield snapshots, copied
+    except Exception:
+        for path in copied:
             path.unlink(missing_ok=True)
         raise

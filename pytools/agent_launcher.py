@@ -324,30 +324,6 @@ def _run_model(
     return run([command_bin, *model_args, *argv])
 
 
-def _run_claude(
-    model_args: tuple[str, ...],
-    argv: list[str],
-    *,
-    os_name: str,
-    home: pathlib.Path,
-    which: CommandResolver,
-    resolve: ExecutableResolver,
-    run: CommandRunner,
-    isatty: agent_launcher_arguments.TerminalChecker,
-) -> int:
-    return _run_model(
-        "claude",
-        model_args,
-        argv,
-        os_name=os_name,
-        home=home,
-        which=which,
-        resolve=resolve,
-        run=run,
-        isatty=isatty,
-    )
-
-
 class _LaunchOptions(TypedDict, total=False):
     os_name: str
     home: pathlib.Path | None

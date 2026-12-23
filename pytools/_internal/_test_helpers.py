@@ -391,7 +391,7 @@ class ResidentProcesses:
         return process
 
     def stop(self, process: subprocess.Popen[bytes]) -> None:
-        residual = _common.stop_process_tree(process)
+        residual = _common.stop_owned_process(process)[0]
         assert not residual, f"常駐プロセスを回収できない: {residual}"
 
     def stop_all(self) -> None:

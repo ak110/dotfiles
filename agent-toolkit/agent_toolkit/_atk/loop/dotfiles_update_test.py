@@ -259,9 +259,13 @@ def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib
     (home / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: home)
     monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, **_known: result)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
     context = periodic_commands.Context(tmp_path / "loop", "supervisor", NOW, NOW, tmp_path / "notes")
     handed = periodic_commands.execute("dotfiles-update", context)
     assert handed.handoff
+    (saved,) = (context.directory / "commands").glob("dotfiles-output-*.txt")
+    output = saved.read_text(encoding="utf-8")
+    assert output.count("古い行") == 100 and "次の操作: 失敗理由を確認し" in output and _FAKE_SECRET not in output
 
     (host,) = hosts("local")
     opened: list[str] = []
@@ -292,7 +296,7 @@ def test_dotfiles_candidate_cli_reports_failure_on_stderr(
 
     from agent_toolkit._atk.loop import cli as loop_cli  # noqa: PLC0415
 
-    args = argparse.Namespace(repo=tmp_path, no_fetch=True, no_versions=True, json=False)
+    args = argparse.Namespace(repo=tmp_path, json=False)
     assert loop_cli.cmd_dotfiles_candidate(args) == 1
     captured = capsys.readouterr()
     assert "状態: error" in captured.out
@@ -580,13 +584,14 @@ def test_periodic_update_runs_once_for_a_candidate_whose_versions_cannot_always_
         return real_apply(path, run=run, command="fixture-update", version_probe=probe, **known)
 
     monkeypatch.setattr(dotfiles_update, "apply_update", apply)
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
     for observed in (["mismatch", "match"], ["match"], ["error"], ["match"], ["error"]):
         probes[:] = observed
-        assert periodic_commands.execute("dotfiles-update", context).handoff is False and not probes
+        assert periodic_commands.execute("dotfiles-update", context).handoff is (len(observed) == 2) and not probes
     assert updates == [head]
     published[0] = old
     probes[:] = ["error", "match"]
-    assert periodic_commands.execute("dotfiles-update", context).handoff is False
+    assert periodic_commands.execute("dotfiles-update", context).handoff
     assert updates == [head, old], "まだ反映していない候補は、照合できなくても更新する"
 
 

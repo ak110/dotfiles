@@ -4,6 +4,7 @@ import io
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -54,6 +55,23 @@ def test_cost_warmer_preserves_unreclaimed_owner_before_restarting(tmp_path, mon
     assert caught.value is failure
     assert retried == [[owned], [owned]]
     assert warmer._worker_failure is failure
+
+
+@pytest.mark.parametrize(("returncode", "warned"), [(-signal.SIGTERM, False), (1, True)])
+def test_cost_warmer_warns_only_when_worker_was_not_asked_to_stop(tmp_path, monkeypatch, caplog, returncode, warned):
+    subject = sessions._session_costs
+
+    @contextlib.contextmanager
+    def start():
+        yield types.SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(), returncode=returncode)
+
+    monkeypatch.setattr(subject, "_start_worker", start)
+    warmer = subject.FamilyCostWarmer(
+        subject.FamilyCostCache(None), claude_home=tmp_path, codex_home=tmp_path, state_dir=None, slim_directory=None
+    )
+    assert warmer._compute("claude", "unused") is None
+    warmer.stop()
+    assert ("算出を止めます" in caplog.text) is warned
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

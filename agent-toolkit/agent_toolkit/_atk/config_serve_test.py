@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import socket
+
 import pytest
 
 from agent_toolkit._atk import config as config_module
+from agent_toolkit._atk import config_screen
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._testing.config_support import (
     _config_file,
@@ -53,6 +57,19 @@ def test_serve_settings_reject_invalid_values_without_saving(tmp_path, capsys, k
     assert _main(tmp_path, "config", "set", key, value) == 2
     assert "設定値の書式が不正" in capsys.readouterr().err
     assert not _config_file(tmp_path).exists()
+
+
+@pytest.mark.usefixtures("_isolate_serve_environment")
+def test_remote_hosts_reject_own_host_but_allow_removing_it(tmp_path, capsys):
+    own = socket.gethostname()
+    assert _main(tmp_path, "config", "set", "remote_hosts", json.dumps(["other", own])) == 2
+    assert "このホスト自身" in capsys.readouterr().err
+    assert not _config_file(tmp_path).exists()
+    _write_config(tmp_path, {"remote_hosts": json.dumps(["other", own])})
+    config_screen.update_settings({"action": "array-remove", "key": "remote_hosts", "value": own})
+    assert _saved(tmp_path)["remote_hosts"] == '["other"]'
+    with pytest.raises(ValueError, match="このホスト自身"):
+        config_screen.update_settings({"action": "array-add", "key": "remote_hosts", "value": own})
 
 
 @pytest.mark.usefixtures("_isolate_serve_environment")

@@ -238,7 +238,7 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
         await expect(peer_notes.get_by_role("listitem")).to_have_count(2)
         await expect(peer_notes.get_by_text("remoteの実効値: 2（環境変数）", exact=True)).to_be_visible()
         await expect(peer_notes.get_by_text("overriddenの実効値: 4（一時指定）", exact=True)).to_be_visible()
-        await expect(editor.locator(".settings-row-note")).to_have_text("由来: 共通設定")
+        await expect(editor.locator(".settings-row-note")).to_be_empty()
     else:
         await expect(peer_notes).to_be_hidden()
     await expect(editor).not_to_contain_text("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")

@@ -3,10 +3,10 @@ import pathlib
 import threading
 
 import filelock
-import platformdirs
 import pytest
 
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._testing.user_directories import replace_user_directories
 from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
 
 
@@ -24,7 +24,7 @@ class TestRepoLock:
     @pytest.fixture(autouse=True)
     def _isolate_lock_dir(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """ロックファイル配置先を実環境の`user_state_dir`から隔離する。"""
-        monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(tmp_path / "state"))
+        replace_user_directories(monkeypatch, state=tmp_path / "state")
 
     def test_lock_excludes_second_holder_until_released(self, tmp_path: pathlib.Path) -> None:
         """保持中は別インスタンスの取得が失敗し、解放後は成功する。

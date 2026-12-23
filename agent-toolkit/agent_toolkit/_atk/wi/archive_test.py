@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import os
 from pathlib import Path
 
 import pytest
@@ -154,6 +155,22 @@ def test_submission_history(tmp_path: Path, state: str, kind: str) -> None:
         assert alerts.existing_github_sources(notes, _REPO, entry_type="awi") == ({"issue:10"} if kind == "awi" else set())
         assert not alerts.existing_github_sources(notes, _REPO + "2")
         assert not alerts.existing_alert_keys(notes, _REPO + "2")
+
+
+def test_screen_lists_wi_archived_after_the_last_scan(tmp_path: Path) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    metadata: dict[str, object] = {"target_repo": _REPO, "type": "awi", "state": "adopted"}
+    path = _store(notes, _ID, metadata, "# 完了\n")
+    os.utime(path, (0, 0))
+    operations = wi_operations.Operations(notes)
+    changed = operations.track_index_changes()
+    operations.warm_index()
+    _archive(notes, path, metadata)
+    for _ in range(2):
+        rows, warnings = operations.entries_with_warnings({"status": "adopted"})
+        assert [row["filename"] for row in rows] == [_ID] and not warnings
+        assert operations.target_repos("adopted") == [_REPO]
+        changed()
 
 
 @pytest.mark.parametrize("state", ["adopted", "rejected"])

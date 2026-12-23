@@ -167,12 +167,32 @@ function agentList() {
   return list;
 }
 
+// pyfltr: allow-comment 名前も活動の記録も無い起動元は、見出しにしても読み取れることが無いため、担当だけを並べる。
+function anonymous(root) {
+  return !root.name && !root.engine && !root.title && statusOf(root) === "unknown";
+}
+
+function shownAgents(roots) {
+  return roots.flatMap(root => anonymous(root) ? root.children : [root, ...root.children]);
+}
+
 function appendRoot(list, root) {
-  const item = agentRow(root, 0);
-  list.append(item);
-  const ancestors = [item];
+  const ancestors = [];
+  const base = anonymous(root) ? 1 : 0;
+  if (!base) {
+    const item = agentRow(root, 0);
+    list.append(item);
+    ancestors.push(item);
+  }
   for (const child of root.children) {
-    const depth = Number.isInteger(child.depth) && child.depth > 0 ? Math.min(child.depth, ancestors.length) : 1;
+    const nested = Number.isInteger(child.depth) && child.depth > 0 ? child.depth : 1;
+    const depth = Math.min(nested - base, ancestors.length);
+    if (depth === 0) {
+      const item = agentRow(child, 0);
+      list.append(item);
+      ancestors.splice(0, ancestors.length, item);
+      continue;
+    }
     const parent = ancestors[depth - 1];
     let children = parent.querySelector(":scope > ul");
     if (!children) {
@@ -192,7 +212,7 @@ function renderRoots(content, roots, heading) {
   const opened = new Set([...content.querySelectorAll(".agent-action-detail[open]")].map(
     detail => detail.closest("[data-agent-id]").dataset.agentId,
   ));
-  if (!roots.length) {
+  if (!shownAgents(roots).length) {
     content.replaceChildren(agentText("empty-state", "稼働中の会話・委譲先はありません。"));
     if (focused) heading.focus({preventScroll: true});
     return;
@@ -220,7 +240,7 @@ function withoutElapsed(roots) {
 }
 
 function updateElapsed(content, roots) {
-  const agents = roots.flatMap(root => [root, ...root.children]);
+  const agents = shownAgents(roots);
   const items = content.querySelectorAll("[data-agent-id]");
   agents.forEach((agent, index) => {
     const cell = items[index]?.querySelector(":scope > .agent-row .agent-elapsed");
@@ -303,6 +323,10 @@ function watchHost(content, host, heading, signal) {
       if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) void refresh();
     }, {signal});
   }
+  // pyfltr: allow-comment 裏の更新は間隔が長いため、画面を開いた時にも取り直す。
+  document.addEventListener("atk-screen-change", ({detail}) => {
+    if (detail === "agents") void refresh();
+  }, {signal});
   signal.addEventListener("abort", () => {
     clearTimeout(timer);
     stopDisplayedRetry("agents", host);

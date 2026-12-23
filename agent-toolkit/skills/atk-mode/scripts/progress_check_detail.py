@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         session_id = _resolve_session_id(args.session_id)
         categories, progress = _collect_all(session_id, time.time())
     except ActionableError as error:
-        next_action.report_failure(error.message, next_action=error.next_action)
+        next_action.report_failure(error.reason, next_action=error.next_action)
         return 2
     selected: dict[str, progress_findings.ProgressCategory]
     selected = {key: categories[key] for key in args.category if key in categories} if args.category else categories

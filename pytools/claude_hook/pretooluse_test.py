@@ -15,20 +15,10 @@ from agent_toolkit._testing import fork_runner as _fork_runner
 
 from pytools.claude_hook import pretooluse
 
-_HOME = pathlib.Path.home()
-
 _SCRIPT = pathlib.Path(__file__).resolve().parent / "__init__.py"
 _DOTFILES_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _AT_DIR = _DOTFILES_ROOT / "agent-toolkit"
 _TOOLKIT_PREFIX = "agent-" + "toolkit"
-
-
-_LOCAL_MD = "CLAUDE" + ".local.md"
-
-# `uv tool run` / `uvx` に続くコマンド名の並びも、本ファイル自身がブロックされないよう分割して組み立てる。
-_PYTOOLS_COMMAND = "claude-session-" + "export"
-_UV_TOOL_RUN = "uv tool " + "run"
-_UVX = "uv" + "x"
 
 
 def _run(payload: object, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

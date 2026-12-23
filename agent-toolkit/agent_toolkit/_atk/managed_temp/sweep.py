@@ -187,7 +187,12 @@ def _inspect_tree(path: pathlib.Path, now_ns: int, times: CleanupTimes) -> tuple
     metadata = path.lstat()
     if _DESCRIPTOR_WALK:
         with permissions.directory(path) as opened:
-            return _inspect_under(opened, metadata, path, path, now_ns, times)
+            try:
+                return _inspect_under(opened, metadata, path, path, now_ns, times)
+            except RecursionError as error:
+                raise ManagedTempError(
+                    f"ディレクトリが深すぎて調べられない: {path}", next_action="不要なら`rm -r`で消す"
+                ) from error
     latest = times.activity(path, metadata, now_ns)
     size = _allocated_bytes(metadata)
     registered = False

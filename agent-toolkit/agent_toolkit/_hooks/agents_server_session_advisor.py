@@ -50,7 +50,7 @@ lazy from agent_toolkit._hooks.background_tasks_launches import collect_backgrou
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.delivered_repost_gate import turn_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks.notice_render import agents_server_pending_results, compact_wait, outstanding_delegates
+lazy from agent_toolkit._hooks.notice_render import agents_server_pending_results, compact_wait
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import iter_assistant_blocks, tool_result_text_blocks
 
@@ -91,13 +91,6 @@ def _observation_status(
         and (snapshot := continuation_wait_snapshot(identifier)) is not None
     }
     return pending_session_ids, continued, awaiting
-
-
-def outstanding_before_completion(session_id: str, owner_agent_id: str) -> str | None:
-    pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
-    if not pending and not awaiting:
-        return None
-    return outstanding_delegates(pending, {child: seconds for child, (_, seconds) in awaiting.items()})
 
 
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
