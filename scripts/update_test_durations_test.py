@@ -9,9 +9,10 @@ import update_test_durations
 
 
 def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
-    paths = []
+    paths: list[Path] = []
     for index, duration in enumerate((0.999, 1.0, 3.0, 1.5, 1.2, 1.1, 1.3, 1.4, 2.0, 4.0, 5.0)[: 8 + browser_reports]):
-        path = tmp_path / f"{index}.xml"
+        job, number, count = ("pytest-toolkit", index + 1, 8) if index < 8 else ("browser-e2e", index - 7, browser_reports)
+        path = tmp_path / f"{job}-junit-{number}-of-{count}.xml"
         classname = "pkg.sample_test.Class" if index < 8 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
         path.write_text(
             f'<testsuites><testsuite><testcase classname="{classname}" '
@@ -87,9 +88,9 @@ def test_invalid_inputs_rejected(
     elif mode == "duplicate-test":
         paths[1].write_bytes(paths[0].read_bytes())
     elif mode == "missing-shard":
-        paths.pop()
+        paths.pop(0)
     elif mode == "extra-shard":
-        paths.extend(tmp_path / f"extra{index}.xml" for index in range(3))
+        paths.append(tmp_path / "pytest-root-junit-1-of-1.xml")
     elif mode == "read":
         paths[0].unlink()
     elif mode == "save":
@@ -110,8 +111,8 @@ def test_invalid_inputs_rejected(
     causes = {
         "duplicate-path": "重複なし",
         "duplicate-test": "重複",
-        "missing-shard": "toolkitの8本とブラウザーE2Eの1〜3本",
-        "extra-shard": "toolkitの8本とブラウザーE2Eの1〜3本",
+        "missing-shard": "全分割のJUnitを重複なし",
+        "extra-shard": "toolkitとブラウザーE2Eの全分割",
         "xml": "XMLが不正",
         "empty": "試験がありません",
         "failed": "未成功",
@@ -120,3 +121,27 @@ def test_invalid_inputs_rejected(
         "save": "保存できません",
     }
     assert causes[mode] in message
+
+
+def test_file_record_separates_windows_and_requires_every_shard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _inputs(tmp_path)
+    for index, duration in ((1, 7.0), (2, 0.5)):
+        path = tmp_path / f"pytest-windows-junit-{index}-of-2.xml"
+        path.write_text(
+            f'<testsuite><testcase classname="pkg.sample_test" name="test_{index}" time="{duration}"/></testsuite>',
+            encoding="utf-8",
+        )
+        paths.append(path)
+    output = tmp_path / "files.json"
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--files-output", str(output)])
+    assert update_test_durations.main() == 0
+    assert json.loads(output.read_text(encoding="utf-8")) == {
+        "linux": {"pkg/sample_test.py": 11.5, "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py": 2.0},
+        "windows": {"pkg/sample_test.py": 7.5},
+    }
+    monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths[:-1]), "--files-output", str(output)])
+    with pytest.raises(SystemExit):
+        update_test_durations.main()
+    assert "全分割のJUnit" in capsys.readouterr().err

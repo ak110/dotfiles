@@ -33,7 +33,12 @@ _UNSCOPED_NAMES = frozenset({"conftest.py", ".gitignore"})
 # 試験の外（静的検査、分割の配分）だけが読み、合否を変えない生成物。変更されても全件へ戻さない。  pyfltr: allow-comment
 # 重要経路の一覧の変更は、全経路の試験を加える選定（golden_paths）が扱う。  pyfltr: allow-comment
 _RESULT_NEUTRAL = frozenset(
-    {".pyfltr-comment-baseline.json", "agent-toolkit/agent_toolkit/_testing/test_durations.json", golden_paths.LEDGER_PATH}
+    {
+        ".pyfltr-comment-baseline.json",
+        "agent-toolkit/agent_toolkit/_testing/test_durations.json",
+        "agent-toolkit/agent_toolkit/_testing/test_file_seconds.json",
+        golden_paths.LEDGER_PATH,
+    }
 )
 # atk serveの静的資産はNodeやブラウザの子プロセス（boundary.json）か、import時のassets.py経由で読まれる。  pyfltr: allow-comment
 _SERVE_STATIC_PREFIX = "agent-toolkit/agent_toolkit/_atk/serve/static/"

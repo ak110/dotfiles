@@ -89,13 +89,16 @@
 
 ### pytest分割の所要記録更新
 
-toolkitの8分割かブラウザーE2Eの3分割に偏りがあれば、両方を全件で実行した同じ成功run（developへのpushなど）の`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
-本書「pytest分割の計測例」で所要記録を作り直してcommitする（分割前のrunではブラウザーE2Eの入力を`browser-e2e-junit.xml`の1本にする）。
+CIの分割（toolkit、直下、ブラウザーE2E、Windows）は、試験ファイルごとの所要の記録（`agent-toolkit/agent_toolkit/_testing/test_file_seconds.json`）で試験ファイルを配る。
+偏りがあれば、全件を実行した同じ成功run（統合候補のpushなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
+本書「pytest分割の計測例」で2つの所要記録を作り直してcommitする。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じcommitの収集集合と一致し分割間で重ならないことを確かめる。
 
 ## pytest分割の計測例
 
 ```bash
+uv run --no-project python scripts/update_test_durations.py pytest-*-junit-*/*.xml browser-e2e-junit-*/*.xml \
+  --files-output agent-toolkit/agent_toolkit/_testing/test_file_seconds.json
 uv run --no-project python scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml \
   --output agent-toolkit/agent_toolkit/_testing/test_durations.json
 ```
