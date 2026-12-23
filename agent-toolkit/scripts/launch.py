@@ -29,7 +29,7 @@
 """配布root外の依存環境から指定スクリプトを実行する起動スクリプト。  pyfltr: allow-comment
 
 冒頭のインラインメタデータ（PEP 723）がagent-toolkitの実行依存の宣言であり、隣の`launch.py.lock`がその固定内容である。
-処理の本体は`agent_toolkit/_common/launch_runtime.py`に置く。
+処理の本体は`agent_toolkit/_agents_server/launch_runtime.py`に置く。
 Pythonは起動対象のファイルを毎回コンパイルし、importしたモジュールだけコンパイル結果を再利用するためである。
 """
 
@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from agent_toolkit._common import launch_runtime  # noqa: E402
+from agent_toolkit._agents_server import launch_runtime  # noqa: E402
 
 if __name__ == "__main__":
     sys.exit(launch_runtime.main())

@@ -26,7 +26,7 @@ from agent_toolkit._common import plugin_environment, process_tree, windows_job
 from agent_toolkit._testing import late_descendant, subprocess_diagnostics
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parent
-_LAUNCH_RUNTIME = _PROJECT_ROOT / "agent_toolkit/_common/launch_runtime.py"
+_LAUNCH_RUNTIME = _PROJECT_ROOT / "agent_toolkit/_agents_server/launch_runtime.py"
 
 
 def _prepared(environment: dict[str, str]) -> None:

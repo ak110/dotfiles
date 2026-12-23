@@ -14,7 +14,7 @@ import pytest
 from agent_toolkit._agents_server import plugin_root, service_forward
 from agent_toolkit._common import plugin_root_leases, process_identity, state_paths
 
-_LAUNCH_PATH = pathlib.Path(__file__).resolve().parents[1] / "agent_toolkit/_common/launch_runtime.py"
+_LAUNCH_PATH = pathlib.Path(__file__).resolve().parents[1] / "agent_toolkit/_agents_server/launch_runtime.py"
 
 
 def _load_launch() -> typing.Any:
