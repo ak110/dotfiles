@@ -35,6 +35,7 @@ INSTALL_SH = REPO_ROOT / "install.sh"
 # 導入処理の内側の時間上限（秒）。pytest-timeout（300秒）より先に打ち切り、
 # 止まった工程を特定できる出力と残存プロセスを記録してから失敗させる。通常の所要は十数秒である。
 _INSTALL_TIMEOUT_SECONDS = 240
+_FAKE_STATUSLINE = b"\x7fELF fake statusline"
 
 
 def _run_install_sh(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -174,7 +175,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     assert _rev_parse_head(plugins_dir / "tmux") == catppuccin_sha, "catppuccin/tmuxのタグ指定clone内容がミラーと一致しない"
     assert (plugins_dir / "tmux-cpu").is_dir(), "tmux-cpuが導入されていない"
     assert _rev_parse_head(plugins_dir / "tmux-cpu") == tmux_cpu_sha, "tmux-cpuのclone内容がミラーと一致しない"
-    assert (fake_home / ".local" / "bin" / "claude-statusline").read_bytes() == b"FAKE_STATUSLINE_BINARY", (
+    assert (fake_home / ".local" / "bin" / "claude-statusline").read_bytes() == _FAKE_STATUSLINE, (
         "claude-statuslineバイナリが配置されていない"
     )
 
@@ -333,11 +334,10 @@ def _rev_parse_head(repo: pathlib.Path) -> str:
 
 class _QuietHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 -- http.serverが呼ぶメソッド名の命名規約
-        payload = b"FAKE_STATUSLINE_BINARY"
         self.send_response(200)
-        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Content-Length", str(len(_FAKE_STATUSLINE)))
         self.end_headers()
-        self.wfile.write(payload)
+        self.wfile.write(_FAKE_STATUSLINE)
 
     def log_message(self, *args: typing.Any, **kwargs: typing.Any) -> None:
         del args, kwargs
