@@ -8,7 +8,7 @@ GitHub ActionsまたはGitLab CIの実行一覧からbaselineに存在しないI
 既報の失敗では返らず残りを待つ。全体終了では全失敗を出力し、成功0・失敗1を返す。
 GitLabは実行IDを指定すれば、その実行と子を待つ。
 CI Lintでpushの非生成が確定し、対象の実行がない場合は8（CI実行対象外）を返す。
-`agent-toolkit:publish-changes/references/ci.md`から参照される。
+`agent-toolkit:publish-changes/SKILL.md`から参照される。
 """
 
 from __future__ import annotations

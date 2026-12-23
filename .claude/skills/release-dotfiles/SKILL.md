@@ -100,7 +100,7 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
      「バージョン更新が必要」なら候補より後のstatuslineの変更が候補の版のまま残り、「既存タグがある」なら比較先の版が公開済みのタグと重なる。
      どちらもリリースの後の`develop`のCIで`statusline-version`が必ず失敗するため、比較先の版を未公開の版へ上げる。
      比較先のOID、候補と比較先の版、診断、差分のファイル（`git diff --name-only <候補> <比較先> -- rust/claude-statusline`）を添えて、`develop`の版上げを委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
-     この照合はCI jobではないため、`agent-toolkit:process-wi/SKILL.md`「CI修正」のうち担当の手配と通常の統合の経路だけを使い、存在しないrun・jobを待たずにこの診断を入力にする。
+     この照合はCI jobではないため、`agent-toolkit:publish-changes/SKILL.md`「CI修正」のうち担当の手配と通常の統合の経路だけを使い、存在しないrun・jobを待たずにこの診断を入力にする。
      リリースは止めずに続け（候補は検査を通った版で、後の変更は次のリリースで出る）、統合先への取り込みは`merge-pr`の2回目の照合が通るまで待たせる。
    - 終了2（前提の操作の失敗）なら工程8に従う。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
@@ -140,7 +140,7 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
      `release-atk-launcher.yaml`は表題が`(release/<名前>, push)`で終わるrunを、`release-statusline.yaml`はCI完了後に最初に作られたrunを選ぶ。
      候補がなければ、数分後に同じ照会をやり直し、それでもなければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのになければ工程8に従う。
      対象のrunが実行中なら完了を待って再実行し、失敗していれば工程8に従う。
-   - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
+   - 失敗したら`agent-toolkit:publish-changes/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      未検収差分の混入を防ぐためrelease branchへは直接修正を積まず、`develop`経由で新しい候補から作り直す。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。

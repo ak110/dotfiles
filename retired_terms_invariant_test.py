@@ -468,7 +468,7 @@ _RETIRED_TERMS = (
             ("変更契約", "「変更した契約」"),
             ("実行時固有契約", "「実行ホスト別の参照資料の規定」"),
             ("失敗契約", "「失敗した検証が確かめる契約」"),
-            ("CI失敗契約", "「`agent-toolkit:publish-changes/references/ci.md`の規定」"),
+            ("CI失敗契約", "「`agent-toolkit:publish-changes/SKILL.md`の規定」"),
             ("回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
             ("質問・回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
             ("外部可視結果", "外部可視の結果"),

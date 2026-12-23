@@ -28,8 +28,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/report-to-user/`（`SKILL.md`・`references/progress.md`・`references/transition.md`）（進捗・判断・報告の原本を1つの作業記録にする）。
   - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`・`references/evidence-and-uwi.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/exec-review/SKILL.md`「証拠を残す」（検証結果の3値）。
-  - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
-  - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
+  - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする、既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/`（`SKILL.md`・`references/trials.md`・`references/refine-prompt-trials.md`）。
     評価の入力に評価と分かる語や他の候補の存在を含めない。
     成果物から採点する。

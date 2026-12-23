@@ -82,20 +82,8 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 
 ### 公開担当の手順
 
-`agent-toolkit:publish-changes/SKILL.md`とプロジェクト固有の公開手順に従い、push前の最終検証、push、CI待機、リリースや稼働反映確認までを一貫して完了させる。
-使い方が変わる場合は操作を減らす方法を先に検討し、既存の利用ガイドを同じ公開で更新して配備前の準備を済ませる。
-使い方が変わった公開後は認可済みの環境で反映と稼働版を確かめ、変更後の使い方・元AWI・環境別の結果と残る操作・ガイドの所在（あれば）を通知UWI（`--question-type=report`）で届ける。
-
-公開・反映の再開にユーザー自身の操作が要る時は、公開担当は`external_wait`の「続行できない理由」に`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を記す。
-レーン担当も`blocked`の報告に同じ欄を書く（`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」）。
-受け取ったオーケストレーターは`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
-
-#### CI修正
-
-公開先のCIが失敗したら、対象リポジトリの復旧手順を確かめる。
-他の作業への影響と復旧時間を比べ、安全に切り離せる原因の変更を取り消す場合も修正と同様に検証し、直してから再投入する。
-失敗の切り分けと直し方は`agent-toolkit:publish-changes/SKILL.md`「CI失敗の証拠と対処」に従い、直した分の検証と独立コンテキストレビューを経て再度CIを通す。
-CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`を付ける（pyfltrは優先の環境変数を読まないため）。
+公開担当の手順は`agent-toolkit:publish-changes/SKILL.md`に置き、CIの失敗は同書「CI修正」に従って直してから再投入する。
+公開担当とレーン担当が`ユーザー操作依頼:`を返したら、オーケストレーターは`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
 
 #### 反映後の観測と効果記録
 

@@ -400,8 +400,8 @@ def test_return_targets_cover_all_roles_and_declared_callers() -> None:
     sources = {path.name.removesuffix(".subagent.md"): path for path in task_documents.role_documents(plugin)}
     targets = {role: relative for role, relative, _title, _level in subject.RETURN_TARGETS}
     assert len(targets) == len(subject.RETURN_TARGETS)
-    # 実行レビューは、返却を本文で受け取れば形が分かるため写しを置かない。  pyfltr: allow-comment
-    assert targets.keys() == sources.keys() - {"exec-review"}
+    # 実行レビューと公開は、返却を本文で受け取れば形が分かるため写しを置かない。  pyfltr: allow-comment
+    assert targets.keys() == sources.keys() - {"exec-review", "publication"}
     declared: dict[str, list[str]] = {}
     for contract, role in task_documents.launch_contract_documents(plugin):
         declared.setdefault(role, []).append(contract.relative_to(plugin).as_posix())
