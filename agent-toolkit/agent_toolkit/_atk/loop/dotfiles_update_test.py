@@ -8,7 +8,7 @@ import json
 import pathlib
 import subprocess
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -258,7 +258,7 @@ def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib
     home = tmp_path / "home"
     (home / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: home)
-    monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, *, attempted: result)
+    monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, **_known: result)
     context = periodic_commands.Context(tmp_path / "loop", "supervisor", NOW, NOW, tmp_path / "notes")
     handed = periodic_commands.execute("dotfiles-update", context)
     assert handed.handoff
@@ -520,8 +520,8 @@ def test_periodic_update_keeps_attempt_record_and_does_not_handoff_for_verified_
         status = "match" if target == head else "mismatch"
         return dotfiles_update._VersionResult(status, 0, status)  # noqa: SLF001
 
-    def apply(path: pathlib.Path, *, attempted: set[str]) -> dotfiles_update.UpdateResult:
-        return real_apply(path, attempted=attempted, run=_fixture_ci(repo, head, old), command="never", version_probe=probe)
+    def apply(path: pathlib.Path, **known: Any) -> dotfiles_update.UpdateResult:
+        return real_apply(path, **known, run=_fixture_ci(repo, head, old), command="never", version_probe=probe)
 
     monkeypatch.setattr(dotfiles_update, "apply_update", apply)
     for _ in range(2):
@@ -530,6 +530,42 @@ def test_periodic_update_keeps_attempt_record_and_does_not_handoff_for_verified_
         assert "状態: up_to_date" in result.text and old in result.text
     assert attempted.read_text(encoding="utf-8") == old
     assert probes == [head, head]
+
+
+def test_periodic_update_runs_once_for_a_candidate_whose_versions_cannot_always_be_read(
+    checkout: tuple[pathlib.Path, str, str, str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, old, head, _divergent = checkout
+    monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
+    context = periodic_commands.Context(tmp_path / "supervisor", "fixture", NOW - 1800, NOW, tmp_path / "private-notes")
+    (context.directory / "commands").mkdir(parents=True)
+    real_apply = dotfiles_update.apply_update
+    published = [head]
+    probes: list[str] = []
+    updates: list[str] = []
+
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "fixture-update":
+            updates.append(argv[-1])
+            return _completed(argv)
+        return _fixture_ci(repo, head, published[0])(argv, cwd, timeout)
+
+    def probe(*_args: object) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        reason = probes.pop(0)
+        return dotfiles_update._VersionResult(cast(Any, reason), 0, reason)  # noqa: SLF001
+
+    def apply(path: pathlib.Path, **known: Any) -> dotfiles_update.UpdateResult:
+        return real_apply(path, run=run, command="fixture-update", version_probe=probe, **known)
+
+    monkeypatch.setattr(dotfiles_update, "apply_update", apply)
+    for observed in (["mismatch", "match"], ["match"], ["error"], ["match"], ["error"]):
+        probes[:] = observed
+        assert periodic_commands.execute("dotfiles-update", context).handoff is False and not probes
+    assert updates == [head]
+    published[0] = old
+    probes[:] = ["error", "match"]
+    assert periodic_commands.execute("dotfiles-update", context).handoff is False
+    assert updates == [head, old], "まだ反映していない候補は、照合できなくても更新する"
 
 
 @pytest.mark.parametrize(("running", "status"), [("old", "up_to_date"), ("head", "up_to_date"), ("missing", "update")])

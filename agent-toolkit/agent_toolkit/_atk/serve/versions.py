@@ -108,6 +108,14 @@ def _git(repo: pathlib.Path, *args: str) -> str:
     ).stdout.strip()
 
 
+def _failure_reason(error: Exception) -> str:
+    stderr = error.stderr if isinstance(error, subprocess.CalledProcessError | subprocess.TimeoutExpired) else None
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", errors="replace")
+    name = f"終了{error.returncode}" if isinstance(error, subprocess.CalledProcessError) else type(error).__name__
+    return diagnostic_excerpt(f"{name}: {stderr}" if stderr else name, collapse_whitespace=True, tail_chars=320)
+
+
 def full_oid(value: object) -> str | None:
     return value if isinstance(value, str) and _OID.fullmatch(value) else None
 
@@ -157,11 +165,7 @@ def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple
     try:
         oid, returned_ref = _git(repo, "ls-remote", "--exit-code", "--refs", "origin", ref).split()
     except _GIT_ERRORS as error:
-        stderr = error.stderr if isinstance(error, subprocess.CalledProcessError | subprocess.TimeoutExpired) else None
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode("utf-8", errors="replace")
-        reason = diagnostic_excerpt(stderr or type(error).__name__, collapse_whitespace=True, tail_chars=320)
-        _LOGGER.warning("公開先ブランチのコミット取得に失敗しました: %s", reason)
+        _LOGGER.warning("公開先ブランチのコミット取得に失敗しました: %s", _failure_reason(error))
         return None, None
     return (full_oid(oid), route) if returned_ref == ref else (None, None)
 
@@ -226,7 +230,8 @@ def published_plugin(repo: pathlib.Path, revision: str | None, branch: str | Non
         return None
     try:
         return _published_plugin(repo, revision, branch == "develop")
-    except (*_GIT_ERRORS, tarfile.TarError):
+    except (*_GIT_ERRORS, tarfile.TarError) as error:
+        _LOGGER.warning("agents_serverの公開中の版を取得できない: %s", _failure_reason(error))
         return None
 
 
@@ -242,57 +247,64 @@ def _reject_identity_constant(value: str) -> object:
 
 
 def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
-    reason = "応答に版がない"
+    _answered, revision, reason = _serve_identity(host, port, strict=strict)
+    if revision is None and strict:
+        _LOGGER.warning("atk serveの稼働中の版を取得できない: %s", reason)
+    return revision
+
+
+def serves_without_revision(host: str, port: int) -> bool:
+    """サービスが応答するのに、動いているコードの版を返さない。  pyfltr: allow-comment"""
+    answered, revision, _reason = _serve_identity(host, port, strict=True)
+    return answered and revision is None
+
+
+def _serve_identity(host: str, port: int, *, strict: bool) -> tuple[bool, str | None, str]:
+    """稼働中のサービスの`(応答を読めたか, 版, 版がない理由)`を返す。  pyfltr: allow-comment"""
     connection = http.client.HTTPConnection({"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host), port, timeout=5)
     try:
         connection.request("GET", IDENTITY_PATH)
         with connection.getresponse() as response:
-            if response.status == 200:
-                if strict:
-                    payload = response.read(4097)
-                    if len(payload) > 4096 or response.length not in (None, 0):
-                        return None
-                    try:
-                        result = json.loads(
-                            payload, object_pairs_hook=_identity_object, parse_constant=_reject_identity_constant
-                        )
-                    except RecursionError:
-                        return None
-                else:
-                    result = json.loads(response.read(4096))
-                if revision := full_oid(result.get("revision")) if isinstance(result, dict) else None:
-                    return revision
+            if response.status != 200:
+                return False, None, f"HTTP {response.status}"
+            if strict:
+                payload = response.read(4097)
+                if len(payload) > 4096 or response.length not in (None, 0):
+                    return False, None, "応答が大きすぎるか途中で切れた"
+                result = json.loads(payload, object_pairs_hook=_identity_object, parse_constant=_reject_identity_constant)
             else:
-                reason = f"HTTP {response.status}"
-    except (OSError, http.client.HTTPException, ValueError) as error:
-        reason = type(error).__name__
+                result = json.loads(response.read(4096))
+            return True, full_oid(result.get("revision")) if isinstance(result, dict) else None, "応答に版がない"
+    except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+        return False, None, f"{type(error).__name__}: {error}"
     finally:
         connection.close()
-    if strict:
-        _LOGGER.warning("atk serveの稼働中の版を取得できない: %s", reason)
-    return None
 
 
 def _contains_published(repo: pathlib.Path, running: str, published: str) -> bool | None:
     try:
         _git(repo, "merge-base", "--is-ancestor", f"{published}^{{commit}}", f"{running}^{{commit}}")
+        return True
     except subprocess.CalledProcessError as exc:
+        reason = _failure_reason(exc)
         if exc.returncode == 1:
             try:
                 if _git(repo, "rev-parse", "--is-shallow-repository") == "false":
                     return False
-            except _GIT_ERRORS:
-                pass
-        return None
-    except _GIT_ERRORS:
-        return None
-    return True
+                reason = "履歴が浅い複製で祖先関係を決められない"
+            except _GIT_ERRORS as error:
+                reason = _failure_reason(error)
+    except _GIT_ERRORS as error:
+        reason = _failure_reason(error)
+    _LOGGER.warning("atk serveの稼働中の版が公開OIDを含むか確認できない: %s", reason)
+    return None
 
 
 def _running_at_head(repo: pathlib.Path, running: str) -> bool | None:
     try:
         head = full_oid(_git(repo, "rev-parse", "--verify", "HEAD"))
-    except _GIT_ERRORS:
+    except _GIT_ERRORS as error:
+        _LOGGER.warning("作業ツリーのHEADを取得できない: %s", _failure_reason(error))
         return None
     return None if head is None else head == running
 

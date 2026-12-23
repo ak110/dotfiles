@@ -107,7 +107,11 @@ def _dotfiles_update(context: Context) -> CommandResult:
     mismatch = context.directory / "commands" / "dotfiles-mismatch"
     # 更新が成功しても稼働版が一致しない候補は、更新とサービスの再起動を繰り返さない。  # pyfltr: allow-comment
     attempted = set(mismatch.read_text(encoding="utf-8").split()) if mismatch.exists() else set()
-    result = dotfiles_update.apply_update(repo, attempted=attempted)
+    matched = context.directory / "commands" / "dotfiles-matched"
+    applied = matched.read_text(encoding="utf-8").strip() if matched.exists() else None
+    result = dotfiles_update.apply_update(repo, attempted=attempted, applied=applied)
+    if result.candidate and result.candidate != applied and (result.status == "up_to_date" or result.versions == "match"):
+        atomic_write(matched, result.candidate)
     if result.status == "updated" and result.versions != "match" and result.candidate:
         atomic_write(mismatch, result.candidate)
     failed = result.status == "failed" or result.selection == "error" or result.versions not in (None, "match")

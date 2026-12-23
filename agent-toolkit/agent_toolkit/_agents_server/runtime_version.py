@@ -37,7 +37,8 @@ def _observe(directory: pathlib.Path) -> tuple[bool, str | None]:
         (directory / "generations.json").stat()
     except FileNotFoundError:
         return False, None
-    except OSError:
+    except OSError as error:
+        _LOGGER.warning("agents_serverの稼働中の版を取得できない: 世代の記録を読めない（%s）", type(error).__name__)
         return True, None
     registry = GenerationRegistry(directory)
     try:

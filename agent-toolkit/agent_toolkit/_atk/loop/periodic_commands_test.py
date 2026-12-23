@@ -122,7 +122,8 @@ def test_dotfiles_update(
     monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
     attempts: list[set[str]] = []
 
-    def apply_update(_repo: pathlib.Path, *, attempted: set[str]) -> dotfiles_update.UpdateResult:
+    def apply_update(_repo: pathlib.Path, *, attempted: set[str], applied: str | None) -> dotfiles_update.UpdateResult:
+        del applied
         attempts.append(attempted)
         return update
 

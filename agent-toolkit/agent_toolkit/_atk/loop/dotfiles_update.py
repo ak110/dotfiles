@@ -274,7 +274,7 @@ def _check_selected_candidate(
             "up_to_date", candidate, branch, "現行の配布物は公開候補か、それを含む作業ツリーのHEADに一致している"
         )
     # 稼働中の版を確かめられない間も公開済みの更新を止めない。  # pyfltr: allow-comment
-    # 同じ候補の更新は、呼び出し元の試行の記録が1回に限る。  # pyfltr: allow-comment
+    # 反映済みの候補と、更新しても一致しなかった候補は、`apply_update`が更新を繰り返さない。  # pyfltr: allow-comment
     return CandidateResult("update", candidate, branch, verification.reason if verification.status == "error" else "")
 
 
@@ -336,17 +336,28 @@ def apply_update(
     repo: pathlib.Path,
     *,
     attempted: set[str],
+    applied: str | None = None,
     run: CommandRunner = _default_run,
     command: str | None = None,
     version_probe: VersionProbe = _versions_up_to_date,
 ) -> UpdateResult:
-    """検収済みの新しい公開候補があれば`update-dotfiles --published-head <候補>`を1回実行する。  pyfltr: allow-comment"""
+    """検収済みの新しい公開候補があれば`update-dotfiles --published-head <候補>`を1回実行する。  pyfltr: allow-comment
+
+    `applied`は、前に版の一致を確かめた候補とする。今の版を照合できないだけなら、その候補の更新は繰り返さない。
+    """
     selected = select_candidate(repo, fetch=True, run=run, version_probe=version_probe)
     if selected.status == "up_to_date":
         return UpdateResult("up_to_date", candidate=selected.candidate, branch=selected.branch, reason=selected.reason)
     if selected.status != "update" or selected.candidate is None or selected.branch is None:
         return UpdateResult(
             "no_candidate", branch=selected.branch, reason=selected.reason or "公開候補なし", selection=selected.status
+        )
+    if selected.reason and selected.candidate == applied:
+        return UpdateResult(
+            "up_to_date",
+            candidate=selected.candidate,
+            branch=selected.branch,
+            reason=f"反映を確かめ済みの候補のため更新しない（今回は{selected.reason}）",
         )
     if selected.candidate in attempted:
         return UpdateResult(
