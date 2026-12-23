@@ -16,6 +16,8 @@ _USER_LINES = {
 """ユーザーの入力を書いた行だけが持つ、空白を除いた文字列。応答の中の引用を入力と取り違えない。  pyfltr: allow-comment
 
 Claudeは、実行中のturnが読んだ追送を`queued_command`の添付として書く。読む前の追送（`queue-operation`）は数えない。
+根拠は`docs/development/audit-records-agents-server.md`の次の節にある。
+「agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py：実行中のturnが読んだ追送の記録：2026年12月24日」
 """
 
 
