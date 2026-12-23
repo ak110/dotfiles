@@ -33,6 +33,16 @@ def _implicit(tail: str) -> str:
         (_implicit("wi list > out.txt"), _CUT),
         (_implicit("wi list 2>&1"), _CUT),
         (_implicit("wi list & echo x"), _CUT),
+        (_implicit('wi list > "out 1.txt" 2>&1 --last && echo a&b'), _CUT),
+        (_implicit("wi list 2>nul"), _CUT),
+        (_implicit("wi list | more"), _CUT),
+        (_implicit('wi "R&D" "<tag>" "a|b"'), ["wi", "R&D", "<tag>", "a|b"]),
+        (f'{_CMD} /c "{_ATK[:3]}atk.cmd wi list& echo x"', _CUT),
+        (f'{_CMD}  /S /D /c" "{_ATK}" wi a"', _CUT),
+        (f'"{_CMD}" /c "atk wi list>out.txt&echo x"', _CUT),
+        (f'"{_CMD}" /c "atk wi list\n"', _CUT),
+        (f'"{_CMD}" /c "atk wi "a b"\r\n"', _CUT),
+        (f'"{_CMD}" /k "atk wi "a\nb""', _CUT),
         (f'"{_CMD}" /c "atk wi show %OS%"', _CUT),
         (f'cmd.exe /d /s /c ""{_ATK}" wi show %OS%"', _CUT),
         (f'"{_CMD}" ', _CUT),
@@ -52,7 +62,27 @@ def test_arguments_are_restored_only_when_windows_wrapped_the_launch(command_lin
         _implicit("wi R&D"),
         _implicit("wi a>out"),
         _implicit('wi list & "a\nb"'),
+        _implicit("wi 100&whoami"),
+        _implicit("wi R& tail"),
+        _implicit("wi &x tail"),
+        _implicit("wi <tag>"),
+        _implicit("wi x> tail"),
+        _implicit("wi >x"),
+        _implicit("wi list > out.txt R&D"),
+        _implicit(r'wi "say \"a & b\" c"'),
         f'"{_CMD}" /d /c atk wi "a\nb"',
+        f'"{_CMD}" /c "atk wi add \'a\nb\' --last"',
+        f'{_CMD} /d /s /c "atk wi add "a\nb""',
+        f'{_CMD} /c "atk wi add "a\nb""',
+        f'{_CMD} /d /s /c "C:\\bin\\atk.cmd wi add "a\nb""',
+        f'"{_CMD}" /d/r atk wi "a\nb"',
+        f'"{_CMD}" /c "atk wi a\rb"',
+        f'"{_CMD}" /c "atk wi "a\n""',
+        f'"{_CMD}" /c "atk wi list\natk wi show"',
+        f'"{_CMD}" /c "cd /d D:\\x && atk {" ".join(_CUT)}\nb"',
+        f'"{_CMD}" /k "atk {" ".join(_CUT)}\nb"',
+        f'"{_CMD}" /c "cd x & atk wi %OS% {_CUT[0]}\nb"',
+        f'{_CMD} /c ""C:\\my.cmd" "{_CUT[0]}\nb""',
     ],
 )
 def test_ambiguous_or_cut_values_are_refused(command_line: str) -> None:
@@ -76,7 +106,9 @@ def _plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         f"import json, os, sys\nsys.path.insert(0, {str(source)!r})\n"
         "from agent_toolkit._common import batch_arguments\n"
         "arguments, line = sys.argv[3:], os.environ.get('AGENT_TOOLKIT_BATCH_COMMAND_LINE')\n"
-        "if line is not None: arguments = batch_arguments.recover(arguments, line)\n"
+        "try:\n    if line is not None: arguments = batch_arguments.recover(arguments, line)\n"
+        "except batch_arguments.SplitCommandError: raise SystemExit(batch_arguments.STOP_CMD)\n"
+        "except ValueError: raise SystemExit(2)\n"
         "stdin = sys.stdin.buffer.read().decode() if '--stdin' in arguments else None\n"
         "print('診断', file=sys.stderr)\n"
         "print(json.dumps([arguments, stdin]))\nraise SystemExit(7)\n",
@@ -125,6 +157,19 @@ def test_batch_entry_keeps_values_given_by_powershell(plugin: Path, tmp_path: Pa
         shell, f"& '{plugin}\\scripts\\atk.cmd' wi \"1行目 100%OS%`n2行目\" '!a!' 'x^2' {long} --last", tmp_path
     )
     assert (status, json.loads(lines[-1])) == (7, [["wi", "1行目 100%OS%\n2行目", "!a!", "x^2", long, "--last"], None])
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(os.name != "nt", reason="cmd.exeが命令を分ける動作を確かめる")
+def test_batch_entry_never_runs_with_a_cut_value_and_leaves_cmd_syntax_alone(plugin: Path, tmp_path: Path) -> None:
+    atk = f"{plugin}\\scripts\\atk.cmd"
+    # 値の`&`から後ろは実行されず、断ったことが終了コードで呼び出し元へ届く。  # pyfltr: allow-comment
+    assert _run("powershell.exe", f"& '{atk}' wi '100&hostname'", tmp_path) == (2, [])
+    for command in (f'cmd /c "`"{atk}`" wi \'a`nb\' --last"', f'cmd /c "cd . && `"{atk}`" wi a`nb"'):
+        assert _run("powershell.exe", command, tmp_path) == (2, [])
+    status, lines = _run("powershell.exe", f'cmd /c "`"{atk}`" wi list > out.txt & echo next"', tmp_path)
+    assert (status, lines) == (0, ["next"])
+    assert json.loads((tmp_path / "out.txt").read_text(encoding="utf-8")) == [["wi", "list"], None]
 
 
 @pytest.mark.windows

@@ -10,9 +10,13 @@ setlocal DisableDelayedExpansion
 set "LAUNCHER=%USERPROFILE%\.local\bin\atk-launcher.exe"
 if not exist "%LAUNCHER%" goto portable
 "%LAUNCHER%" "%SCRIPT_DIR%" --prepare-if-missing "%SCRIPT%" %*
-exit /b %ERRORLEVEL%
+goto finish
 
 :portable
 if not defined LOCALAPPDATA set "LOCALAPPDATA=%USERPROFILE%\AppData\Local"
 uv run --cache-dir "%LOCALAPPDATA%\agent-toolkit\Cache\launch-uv-cache" --no-config --no-project --python 3.15 python "%SCRIPT_DIR%\scripts\launch.py" --prepare-if-missing "%SCRIPT%" %*
+
+:finish
+rem batch_arguments.py returns STOP_CMD when cmd.exe took a value as the next command. exit without /b skips it.
+if %ERRORLEVEL%==22222 exit 2
 exit /b %ERRORLEVEL%

@@ -106,7 +106,7 @@ def main() -> int:
             options.arguments = batch_arguments.recover(options.arguments, command_line)
         except next_action.ActionableError as exc:
             next_action.report(f"失敗: {exc.reason}", next_action=exc.next_action)
-            return 2
+            return batch_arguments.STOP_CMD if isinstance(exc, batch_arguments.SplitCommandError) else 2
     try:
         if options.persist_claude_env:
             plugin_environment.persist_claude_environment(root, os.environ)
