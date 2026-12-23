@@ -4,12 +4,11 @@ import collections.abc
 import contextlib
 import errno
 import logging
-import ntpath
 import os
 import stat
 import sys
 import tempfile
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from agent_toolkit._common import dotfiles_mode
 lazy import httpx
@@ -38,16 +37,6 @@ def _launcher_path() -> Path:
     return Path.home() / ".local" / "bin" / "herdr"
 
 
-def _comparison_path(path: Path) -> PureWindowsPath:
-    """実体検証後のWindowsパスをnamespace表記に依存せず比較する。"""
-    value = str(path)
-    if value[:8].lower() == "\\\\?\\unc\\":
-        value = "\\\\" + value[8:]
-    elif value.startswith("\\\\?\\"):
-        value = value[4:]
-    return PureWindowsPath(ntpath.normpath(value))
-
-
 def _find_launcher() -> Path | None:
     visible = _launcher_path()
     if sys.platform != "win32":
@@ -66,9 +55,9 @@ def _find_launcher() -> Path | None:
             releases = (standalone / "releases").resolve(strict=True)
             executable = (release / "herdr.exe").resolve(strict=True)
             if (
-                _comparison_path(release) != _comparison_path(releases)
-                and _comparison_path(release).is_relative_to(_comparison_path(releases))
-                and _comparison_path(executable).is_relative_to(_comparison_path(release))
+                common.windows_comparison_path(release) != common.windows_comparison_path(releases)
+                and common.windows_comparison_path(release).is_relative_to(common.windows_comparison_path(releases))
+                and common.windows_comparison_path(executable).is_relative_to(common.windows_comparison_path(release))
                 and stat.S_ISREG(executable.stat().st_mode)
             ):
                 return executable

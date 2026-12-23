@@ -2,6 +2,7 @@ import codecs
 import contextlib
 import json
 import logging
+import ntpath
 import os
 import re
 import shutil
@@ -11,7 +12,7 @@ import tempfile
 import time
 import typing
 from collections.abc import Callable, Generator, Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import cast
 
 lazy import psutil
@@ -582,3 +583,24 @@ def atomic_write_json(path: Path, data: object, *, tag: str | None = None, prese
                 )
             return False
     return atomic_write_text(path, content, tag=tag)
+
+
+def is_link_like(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def remove_link_like(path: Path) -> None:
+    if path.is_symlink():
+        path.unlink()
+    else:
+        path.rmdir()
+
+
+def windows_comparison_path(path: Path) -> PureWindowsPath:
+    """実体検証後のWindowsパスをnamespace表記に依存せず比較する。  pyfltr: allow-comment"""
+    value = str(path)
+    if value[:8].lower() == "\\\\?\\unc\\":
+        value = "\\\\" + value[8:]
+    elif value.startswith("\\\\?\\"):
+        value = value[4:]
+    return PureWindowsPath(ntpath.normpath(value))

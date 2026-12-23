@@ -9,7 +9,6 @@ import os
 import pathlib
 import re
 import signal
-import stat
 import subprocess
 import sys
 import time
@@ -76,13 +75,6 @@ def _hooks_directory(root: pathlib.Path, env: dict[str, str]) -> pathlib.Path:
     return pathlib.Path(os.fsdecode(result.stdout.removesuffix(b"\n")))
 
 
-def _executable_hook(path: pathlib.Path) -> bool:
-    try:
-        return stat.S_ISREG(path.stat().st_mode) and os.access(path, os.X_OK)
-    except FileNotFoundError, NotADirectoryError:
-        return False
-
-
 def _has_fsmonitor_command(root: pathlib.Path, env: dict[str, str]) -> bool:
     configured = git_command.run(["config", "--get", "core.fsmonitor"], cwd=root, env=env, capture_output=True)
     if configured.returncode == 1:
@@ -118,7 +110,7 @@ def _skip_outer_slot(arguments: list[str], repository: pathlib.Path) -> bool:
         if name == "post-rewrite" and "--amend" not in arguments:
             continue
         hook = directory / name
-        if not _executable_hook(hook):
+        if not commit_hook_environment.is_executable_hook(hook):
             continue
         source = hook.read_text(encoding="utf-8")
         if commit_hook_environment.is_forwarder(name, directory, source):
@@ -130,7 +122,7 @@ def _skip_outer_slot(arguments: list[str], repository: pathlib.Path) -> bool:
                 if original_directory.resolve() == directory.resolve():
                     return False
             hook = original_directory / name
-            if not _executable_hook(hook):
+            if not commit_hook_environment.is_executable_hook(hook):
                 continue
             source = hook.read_text(encoding="utf-8")
         if name != "pre-commit":
