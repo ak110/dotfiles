@@ -170,12 +170,16 @@ def report_paths(text: str | None) -> list[str]:
     return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
 
 
+ADOPTION_KINDS = ("要望", "不具合", "種別なし")
+
+
 def _throughput(item: PendingItem) -> str:
     counts = item.get("queue_counts") or {}
     if (actual := counts.get("処理量")) is not None:
         stamp = counts.get("観測時刻")
         when = f"（{display_time.format_display_time(stamp, seconds=True)}観測）" if stamp is not None else ""
-        return f"3時間の非マージ採用は今回{actual}件{when}。"
+        kinds = "・".join(f"{key}{value}" for key in ADOPTION_KINDS if (value := counts.get(key)) is not None)
+        return f"3時間の非マージ採用は今回{actual}件{f'（{kinds}）' if kinds else ''}{when}。"
     last = item.get("last_throughput")
     previous = (
         f"前回成功{last['count']}件（{display_time.format_display_time(last['at'], seconds=True)}観測）"
@@ -215,17 +219,13 @@ def _summary(item: PendingItem, text: str) -> str:
         delta = "前回不明" if before is None else f"{value - before:+d}"
         return f"{key}{value}件（{delta}）"
 
-    summary = "、".join(change(key) for key in ("処理量", "積み残し", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
-    action = {1: "未達、改善の処置を判断する", 0: "未達なし", None: "達否不明、取得状況を確認する"}[counts.get("未達")]
+    summary = "、".join(change(key) for key in ("放置", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
     attention = (
-        "要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。"
-        if (counts.get("要対応") or 0) > 0 or (counts.get("観測期限") or 0) > 0
+        "放置・要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。"
+        if any((counts.get(key) or 0) > 0 for key in ("放置", "要対応", "観測期限"))
         else ""
     )
-    return (
-        f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n"
-        f"  全文を読む: 3時間の処理量は{action}。{attention}対象ごとの根拠は要約に含まない。"
-    )
+    return f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n  全文を読む: {attention}対象ごとの根拠は要約に含まない。"
 
 
 def _inlined(path: object, shown: set[str], label: str = "本文の全文（担当の出力）", item: PendingItem | None = None) -> str:

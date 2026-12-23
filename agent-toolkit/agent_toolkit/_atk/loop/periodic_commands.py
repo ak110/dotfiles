@@ -27,6 +27,7 @@ from agent_toolkit._atk.loop import (
     dotfiles_update,
     glatasks_request,
     merge_wait,
+    neglect,
     publication_scope,
     publication_workers,
     report_history,
@@ -107,7 +108,11 @@ def _dotfiles_update(context: Context) -> CommandResult:
     mismatch = context.directory / "commands" / "dotfiles-mismatch"
     # 更新が成功しても稼働版が一致しない候補は、更新とサービスの再起動を繰り返さない。  # pyfltr: allow-comment
     attempted = set(mismatch.read_text(encoding="utf-8").split()) if mismatch.exists() else set()
-    result = dotfiles_update.apply_update(repo, attempted=attempted)
+    matched = context.directory / "commands" / "dotfiles-matched"
+    applied = matched.read_text(encoding="utf-8").strip() if matched.exists() else None
+    result = dotfiles_update.apply_update(repo, attempted=attempted, applied=applied)
+    if result.candidate and result.candidate != applied and (result.status == "up_to_date" or result.versions == "match"):
+        atomic_write(matched, result.candidate)
     if result.status == "updated" and result.versions != "match" and result.candidate:
         atomic_write(mismatch, result.candidate)
     failed = result.status == "failed" or result.selection == "error" or result.versions not in (None, "match")
@@ -272,6 +277,16 @@ def _allocation_review_issue(report: _Report) -> None:
         report.outputs.append(notice)
 
 
+def _count_adoptions(context: Context, counts: dict[str, int | None], *, revision: str = "HEAD") -> int | None:
+    """直近3時間の採用件数と内訳を、参考値として伝言へ渡す。  pyfltr: allow-comment"""
+    window = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
+    counts["処理量"] = None if window is None else window["adopted_regular"]
+    if window is not None:
+        counts.update(window["kinds"] or {})
+        counts["観測時刻"] = int(context.now)
+    return counts["処理量"]
+
+
 def _queue(context: Context) -> CommandResult:
     report = _Report()
     _allocation_review_issue(report)
@@ -313,14 +328,11 @@ def _queue(context: Context) -> CommandResult:
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
     if local_reference is not None:
         revision = local_reference["wi_queue_revision"]
-        actual = None
+        actual = counts["処理量"] = None
         if isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
-            actual = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
-        counts["処理量"] = actual
-        if actual is not None:
-            counts["観測時刻"] = int(context.now)
+            actual = _count_adoptions(context, counts, revision=revision)
         shown = "未確認" if actual is None else f"{actual}件"
-        report.outputs.append(f"3時間の非マージ採用 {shown}。積み残しが不明のため達否保留。")
+        report.outputs.append(f"3時間の非マージ採用 {shown}")
         state = state_file.read(context.directory)
         report.outputs.append(merge_wait.previous_line(None if state is None else state.get("merge_wait"), context.now))
         report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
@@ -341,30 +353,28 @@ def _queue(context: Context) -> CommandResult:
     for label, names in zip(("期限を迎えた項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
         if names:
             report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")
-    counts["積み残し"] = queue.get("backlog_regular")
     for kind in ("通常", "マージ用"):
         counts[f"未割当{kind}"] = queue["unassigned"].get(kind, {}).get("count")
-    # 3時間の採用と積み残しは全部の場所の合計なので、未達の伝言は公開担当の場所だけが出す。  # pyfltr: allow-comment
-    shortfall = (
-        snapshot.shortfall_lines(context.directory, context.notes, now=context.now, queue=queue, counts=counts)
-        if publication_scope.publishing_place()
-        else []
-    )
-    if counts.get("処理量") is not None:
-        counts["観測時刻"] = int(context.now)
-    if shortfall:
-        report.reasons.append("処理量の不足か未取得がある")
-        report.outputs += shortfall
+    _count_adoptions(context, counts)
     startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
     if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)
-    observed = queue.get("merge_wait_entries") if not (status.returncode or remote.returncode) else None
+    confirmed = not (status.returncode or remote.returncode)
+    observed = queue.get("merge_wait_entries") if confirmed else None
+    state = state_file.read(context.directory)
+    idle = snapshot.observe_neglect(context.directory, entries, queue, rows, observed_at) if confirmed else None
+    if (summary := snapshot.neglect_summary(state, idle)) is not None:
+        counts["放置"] = len(summary.neglected)
+        if summary.neglected:
+            hours = neglect.THRESHOLD_SECONDS // 3600
+            report.reasons.append(
+                f"進められるのに担当がいない時間が{hours}時間以上のWIが{len(summary.neglected)}件ある: "
+                f"{neglect.names_text(summary.neglected)}。担当を付けるか、付けない理由を決める"
+            )
     if report.reasons:
-        merge_line = snapshot.merge_wait_line(
-            queue, state_file.read(context.directory), observed_at, observed=observed is not None
-        )
+        merge_line = snapshot.merge_wait_line(queue, state, observed_at, observed=observed is not None)
         report.outputs += snapshot.queue_lines(context.directory, queue, entries, merge_line)
-    result = dataclasses.replace(report.result(urgent=bool(high)), queue_counts=counts)
+    result = dataclasses.replace(report.result(urgent=bool(high)), queue_counts=counts, neglect=idle)
     return dataclasses.replace(result, merge_wait={"at": observed_at, "entries": observed}) if observed is not None else result
 
 

@@ -494,8 +494,8 @@ def test_periodic_command_left_by_the_previous_supervisor_is_watched_and_stopped
 
 @pytest.mark.cpu_limit(12.0, reason="定時のキュー点検を、CLIを呼ぶ孫まで実プロセスで通す。")
 @pytest.mark.timeout(90)
-def test_the_queue_check_reads_lane_reviews_in_its_own_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """レーンが残り、処理量が目標に届かない時も、`atk.py`を通らずに始まる定時の点検が最後まで動く。  pyfltr: allow-comment"""
+def test_the_queue_check_completes_in_its_own_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`atk.py`を通らずに始まる定時の点検が、起動の判定まで読んで最後まで動く。  pyfltr: allow-comment"""
     now = int(time.time())
     (repo,) = process_loop_snapshot_support.configure_repository(tmp_path, monkeypatch)
     notes = tmp_path / "private-notes"
@@ -523,4 +523,5 @@ def test_the_queue_check_reads_lane_reviews_in_its_own_process(tmp_path: pathlib
     log = (tmp_path / "supervisor" / "commands" / "run-1.log").read_text(encoding="utf-8")
     result = operations.command_result("run-1")
     assert code == 0, log
-    assert isinstance(result, supervisor_records.CommandResult) and "3時間の非マージ採用 0件" in result.text, (result, log)
+    assert isinstance(result, supervisor_records.CommandResult) and result.neglect is not None, (result, log)
+    assert "20261207-100000-001.md" in result.neglect["names"], "起動の判定を読んで、担当がいないWIの時間を数える"

@@ -41,7 +41,7 @@ lazy from session_evidence_hook_notices import (
 lazy from session_evidence_stats import (
     _stats_events,
 )
-lazy from session_evidence_tool_calls import comparison_material_events, definition_body_read_events, resource_usage_events
+lazy from session_evidence_tool_calls import comparison_material_events, resource_usage_events
 lazy from session_evidence_warn import (
     _warning_collection_events,
 )
@@ -137,7 +137,6 @@ def _bundle_events(
         wi_events=_wi_candidate_events(
             incremental, main_record.record_id.split(":", 1)[1] if main_record.runtime == "opencode" else main_record.path.stem
         ),
-        definition_reads=definition_body_read_events(incremental),
         delegate_notices=_delegate_notice_events(incremental),
         post_delivery=[event for event in post_delivery if _in_scope(event, scope)],
     )

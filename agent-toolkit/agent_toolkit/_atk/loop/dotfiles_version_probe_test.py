@@ -33,23 +33,29 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
     published = git.commit_all(repo, "second")
     git.run_git(repo, "push", "-u", "origin", "master")
 
-    responses = [json.dumps({"revision": revision}).encode() for revision in (published, older, None)] + [
-        f'{{"revision": "{published}", "revision": "{older}"}}'.encode(),
-        json.dumps({"revision": older}).encode() + b" " * 4096,
+    def identity(revision: str | None) -> bytes:
+        return json.dumps({"revision": revision}).encode()
+
+    # 版を返せない応答は、取り直しの回数だけ同じものを返す。  # pyfltr: allow-comment
+    unusable = [
+        (identity(None), 0),
+        (f'{{"revision": "{published}", "revision": "{older}"}}'.encode(), 0),
+        (identity(older) + b" " * 4096, 0),
+        (identity(older), 1),
     ]
-    responses.append(json.dumps({"revision": older}).encode())
+    attempts = dotfiles_update._VERSION_ATTEMPTS  # noqa: SLF001
+    responses = [(identity(published), 0), (identity(older), 0), *(item for item in unusable for _ in range(attempts))]
+    expected = len(responses)
     paths: list[str] = []
 
     class Identity(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             paths.append(self.path)
-            payload = responses.pop(0)
+            payload, missing = responses.pop(0)
             self.send_response(200)
             close_framed = len(paths) == 1
             if not close_framed:
-                ends_early = not responses
-                declared_length = len(payload) + int(ends_early)
-                self.send_header("Content-Length", str(declared_length))
+                self.send_header("Content-Length", str(len(payload) + missing))
             self.end_headers()
             self.wfile.write(payload)
 
@@ -69,6 +75,7 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
     toolkit = pathlib.Path(dotfiles_update.__file__).resolve().parents[3]
     invoke = (
         "import pathlib,sys; sys.path.insert(0,sys.argv[1]); "
+        "from agent_toolkit._atk.loop import dotfiles_update; dotfiles_update._VERSION_RETRY_SECONDS = 0; "
         "from agent_toolkit import atk; atk.main(sys.argv[3:], home=pathlib.Path(sys.argv[2]))"
     )
     args = [
@@ -92,22 +99,26 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
         worker = threading.Thread(target=server.serve_forever)
         worker.start()
         try:
-            for status in ("up_to_date", "update", "error", "error", "error", "error"):
+            for status, reason in [
+                ("up_to_date", ""),
+                ("update", ""),
+                *[("update", "atk serveの稼働中の版を取得できない")] * 4,
+            ]:
                 result = subprocess.run(
                     args, cwd=repo, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=45, check=False
                 )
-                assert result.returncode == (1 if status == "error" else 0), (result.stdout, result.stderr)
+                assert result.returncode == 0, (result.stdout, result.stderr)
                 data = json.loads(result.stdout)
                 assert data["status"] == status, data
                 assert data["candidate"] == published
                 assert data["branch"] == "master"
-                if status == "error":
-                    assert data["reason"]
+                assert reason in data["reason"] and (bool(data["reason"]) or not reason)
+                assert bool(reason) or status == "up_to_date" or not data["reason"]
         finally:
             server.shutdown()
             worker.join()
             assert not worker.is_alive()
-    assert paths == ["/api/runtime-identity"] * 6
+    assert paths == ["/api/runtime-identity"] * expected
     assert git.git_output(repo, "rev-parse", "HEAD") == published
     assert not git.git_output(repo, "status", "--porcelain")
     assert git.git_output(other, "rev-parse", "HEAD") == head_other
