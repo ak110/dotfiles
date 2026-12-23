@@ -769,6 +769,8 @@ function acceptable(page) {
 
 async function loadLatest() {
   const current = ++generation;
+  // pyfltr: allow-comment 前の表示の続きを読む再取得を残すと、読み直した発話へ重ねて足す。
+  setUpdateError(SCREEN, "older");
   loading = true;
   transcript.setAttribute("aria-busy", "true");
   try {
