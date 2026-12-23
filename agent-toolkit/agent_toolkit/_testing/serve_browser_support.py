@@ -247,6 +247,22 @@ async def _shown_notifications(
         await source.evaluate("() => self.shownNotifications")
 
 
+async def _wait_connected(page: playwright.async_api.Page) -> None:
+    """WIの画面が変更通知を受け取れる状態（`data-connected`）になるまで待つ。  pyfltr: allow-comment
+
+    購読の合図が遅れると、画面は一覧などを取り直した後に状態を変え、その時間は負荷で延びる。
+    上限は`wait_for_function`の既定（30秒）に任せ、止まった時は購読と要求の状態を示して原因を分けられるようにする。
+    """
+    try:
+        await page.wait_for_function("() => document.querySelector('#connection-status')?.dataset.connected === 'true'")
+    except playwright.async_api.TimeoutError:
+        state = await page.evaluate(
+            """() => ({connected: document.querySelector('#connection-status')?.dataset.connected,
+              requests: window.__screenRequests})"""
+        )
+        raise AssertionError(f"変更通知の購読が完了しません。画面の状態: {json.dumps(state)}") from None
+
+
 async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
     """WIの画面の初期読み込みを、購読の合図が遅れたときの取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
 
@@ -255,7 +271,7 @@ async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
     画面を開く前に`_observe_screen_requests`で要求を観測し、処理中の取得がなくなるまで待つ。
     """
     assert await page.evaluate("() => Boolean(window.__screenRequests)"), "_observe_screen_requests を画面を開く前に呼ぶ"
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await page.wait_for_function("() => window.__screenRequests.pending === 0")
 
 

@@ -12,6 +12,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _hold_event_subscription,
     _observe_screen_requests,
+    _wait_connected,
     _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path
@@ -82,7 +83,7 @@ async def test_initial_load_fetches_list_once_after_subscription(browser_harness
         await page.locator("#entry-list .entry-row").first.wait_for(state="visible")
         await page.wait_for_function("() => window.__screenRequests.pending === 0")
         assert await page.evaluate(count_list_fetches) == 1
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await _wait_screen_requests_consumed(page, ("/api/events",))
     # pyfltr: allow-comment 遅れた合図の後は、待つ間の変更を取りこぼさないよう一覧を1回だけ取り直す。
     assert await page.evaluate(count_list_fetches) == 2

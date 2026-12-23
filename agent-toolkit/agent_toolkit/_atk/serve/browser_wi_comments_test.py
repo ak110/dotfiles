@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
@@ -232,7 +233,7 @@ async def test_user_comment_ui_keeps_input_when_sse_moves_entry_to_processing(
         encoding="utf-8",
     )
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     detail = page.locator("#detail-dialog")
     await page.locator('.entry-select[data-key="awi.md"]').click()
     await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
