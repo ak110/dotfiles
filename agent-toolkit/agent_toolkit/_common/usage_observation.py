@@ -18,6 +18,12 @@ from agent_toolkit._common.atomic_file import atomic_write
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
 # 起動の判定が観測を新しいとみなす期間。Claude・Codex・agyで同じ値を使い、過ぎたら取り直す。  pyfltr: allow-comment
 FRESH_SECONDS = 300.0
+# 値が変わらない観測を、同じ枠について履歴へ残す間隔。見積もりは、この区切りごとの消費を数える。  pyfltr: allow-comment
+HISTORY_SLOT_SECONDS = 1800
+# 2026-12-24の多忙なホストの記録では1日約710行になる。履歴を消す30日の分が収まる値にする。  pyfltr: allow-comment
+HISTORY_LIMIT = 30000
+# 同じ枠の解除予定は、観測ごとに数秒揺れる。これ以下の差は同じ枠とみなす。  pyfltr: allow-comment
+SAME_WINDOW_SECONDS = 600
 READ_LOCK_WAIT_SECONDS = 15.0
 _READ_ATTEMPT_TIMEOUT_SECONDS = 0.5
 _LOCK_RETRY_PAUSE_SECONDS = 0.05
@@ -537,6 +543,28 @@ def update_codex_metadata(context: str, update: Callable[[dict[str, Any]], dict[
         )
 
 
+def _repeats(stored: StoredWindow, window: StoredWindow) -> bool:
+    """履歴の最後の行と同じ区切りの中で、値が変わっていない観測かを返す。  pyfltr: allow-comment"""
+    if stored["observed_at"] // HISTORY_SLOT_SECONDS != window["observed_at"] // HISTORY_SLOT_SECONDS:
+        return False
+    before, after = stored["resets_at"], window["resets_at"]
+    if before != after and (before is None or after is None or abs(before - after) > SAME_WINDOW_SECONDS):
+        return False
+    moving = {"observed_at": window["observed_at"], "resets_at": after}
+    return {**stored, **moving} == window
+
+
+def _unstored_latest(db: sqlite3.Connection) -> list[_Observation]:
+    """履歴へ足さなかった最新の観測を返す。履歴を読む時に加え、最後の値が今も続いていることを示す。  pyfltr: allow-comment"""
+    return [
+        _settled_row(json.loads(row[0]))
+        for row in db.execute(
+            """SELECT latest.payload FROM latest JOIN history USING (seq)
+               WHERE latest.stamp > history.stamp ORDER BY latest.stamp"""
+        )
+    ]
+
+
 def _read(*, include_history: bool) -> _History:
     root = state_dir()
     legacy = _load_legacy(root)
@@ -545,7 +573,10 @@ def _read(*, include_history: bool) -> _History:
 
     def query(db: sqlite3.Connection) -> _History:
         return {
-            "observations": [_settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")]
+            "observations": [
+                *(_settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")),
+                *_unstored_latest(db),
+            ]
             if include_history
             else [],
             "latest": {
@@ -591,17 +622,19 @@ def claude_weekly_history(account: str, *, observed_since: float) -> list[Stored
         ]
         return sorted(windows, key=lambda window: window["observed_at"], reverse=True)
     identities = tuple(_encode(["claude", account, kind, "all"]) for kind in kinds)
-    return _query_read_only(
-        root,
-        lambda db: [
-            _settled(json.loads(row[0]))
-            for row in db.execute(
-                """SELECT json_extract(payload, '$.window') FROM history
-                   WHERE stamp>=? AND identity IN (?, ?) ORDER BY stamp DESC""",
-                (observed_since, *identities),
-            )
-        ],
-    )
+
+    def query(db: sqlite3.Connection) -> list[StoredWindow]:
+        stored = db.execute(
+            """SELECT json_extract(payload, '$.window') FROM history
+               WHERE stamp>=? AND identity IN (?, ?) ORDER BY stamp DESC""",
+            (observed_since, *identities),
+        )
+        windows = [_settled(json.loads(row[0])) for row in stored]
+        latest = [row["window"] for row in _unstored_latest(db)]
+        windows += [row for row in latest if row["observed_at"] >= observed_since and _identity(row) in identities]
+        return sorted(windows, key=lambda window: window["observed_at"], reverse=True)
+
+    return _query_read_only(root, query)
 
 
 def observe(windows: list[QuotaWindow]) -> None:
@@ -625,26 +658,31 @@ def observe(windows: list[QuotaWindow]) -> None:
                 window = replace(window, resets_at=claude_reset_at(window.resets_at))
             payload = stored_window(window)
             key = _identity(payload)
-            previous = db.execute("SELECT stamp FROM latest WHERE identity=?", (key,)).fetchone()
+            previous = db.execute(
+                """SELECT latest.stamp, latest.seq, json_extract(history.payload, '$.window') AS stored
+                   FROM latest LEFT JOIN history USING (seq) WHERE latest.identity=?""",
+                (key,),
+            ).fetchone()
             if previous is not None and window.observed_at <= previous["stamp"]:
+                continue
+            row: _Observation = {
+                "identity": (window.engine, window.account, window.window_id, window.scope, window.observed_at),
+                "window": payload,
+                "setting": "",
+                "rate": None,
+            }
+            if previous is not None and previous["stored"] and _repeats(json.loads(previous["stored"]), payload):
+                _put_latest(db, key, payload, previous["seq"], _encode(row))
                 continue
             seq += 1
             count += 1
-            _insert(
-                db,
-                key,
-                {
-                    "identity": (window.engine, window.account, window.window_id, window.scope, window.observed_at),
-                    "window": payload,
-                    "setting": "",
-                    "rate": None,
-                },
-                seq,
-            )
+            _insert(db, key, row, seq)
         count -= db.execute("DELETE FROM history WHERE stamp < ?", (cutoff,)).rowcount
-        if count > 10000:
-            db.execute("DELETE FROM history WHERE seq IN (SELECT seq FROM history ORDER BY seq LIMIT ?)", (count - 10000,))
-            count = 10000
+        if count > HISTORY_LIMIT:
+            db.execute(
+                "DELETE FROM history WHERE seq IN (SELECT seq FROM history ORDER BY seq LIMIT ?)", (count - HISTORY_LIMIT,)
+            )
+            count = HISTORY_LIMIT
         for engine in ("claude", "codex"):
             current = db.execute(
                 "SELECT account, contract FROM latest WHERE engine=? ORDER BY stamp DESC, rowid LIMIT 1", (engine,)
@@ -691,13 +729,14 @@ def pacing_history(now: float) -> list[StoredWindow]:
     if legacy != _FORMAT:
         windows = [row["window"] for row in legacy["observations"] if since <= row["window"]["observed_at"] <= now]
         return sorted(windows, key=lambda window: window["observed_at"])
-    return _query_read_only(
-        root,
-        lambda db: [
-            _settled(json.loads(row[0]))
-            for row in db.execute(
-                "SELECT json_extract(payload, '$.window') FROM history WHERE stamp BETWEEN ? AND ? ORDER BY stamp, seq",
-                (since, now),
-            )
-        ],
-    )
+
+    def query(db: sqlite3.Connection) -> list[StoredWindow]:
+        stored = db.execute(
+            "SELECT json_extract(payload, '$.window') FROM history WHERE stamp BETWEEN ? AND ? ORDER BY stamp, seq",
+            (since, now),
+        )
+        windows = [_settled(json.loads(row[0])) for row in stored]
+        windows += [window for row in _unstored_latest(db) if since <= (window := row["window"])["observed_at"] <= now]
+        return sorted(windows, key=lambda window: window["observed_at"])
+
+    return _query_read_only(root, query)

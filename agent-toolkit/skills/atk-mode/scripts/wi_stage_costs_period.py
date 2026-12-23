@@ -10,7 +10,7 @@ import pathlib
 import sqlite3
 from typing import Any
 
-from agent_toolkit._common import display_time, model_pricing
+from agent_toolkit._common import display_time, model_pricing, usage_observation
 from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
 from wi_stage_costs_records import (
     _LANE_ROLE,
@@ -571,9 +571,13 @@ def weekly_quota_percent_by_account(
                     "観測履歴が残っている期間に絞って再集計してください。"
                 )
                 return {}
+            # 履歴は値が変わらない観測を省くため、期間の開始の時点の値は、開始の直前の行が持つ。  pyfltr: allow-comment
+            start = since.timestamp()
             rows = db.execute(
-                "SELECT identity, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
-                (since.timestamp(), until.timestamp()),
+                """SELECT identity, payload FROM history WHERE stamp <= ? AND (stamp >= ? OR seq IN (
+                       SELECT MAX(seq) FROM history WHERE stamp >= ? AND stamp < ? GROUP BY identity
+                   )) ORDER BY stamp ASC, seq ASC""",
+                (until.timestamp(), start, start - usage_observation.HISTORY_SLOT_SECONDS, start),
             ).fetchall()
     except sqlite3.Error, OSError:
         return {}

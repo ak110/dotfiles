@@ -703,6 +703,16 @@ def test_weekly_quota_counts_each_percent_once(tmp_path: pathlib.Path) -> None:
     assert weekly_quota_percent_used(tmp_path, day[0], day[1], []) == {"agy:gemini": 10.0, "claude": 19.0, "codex": 5.0}
 
 
+def test_weekly_quota_starts_from_the_value_at_the_beginning_of_the_period(tmp_path: pathlib.Path) -> None:
+    """履歴は値が変わらない観測を省くため、期間に入って最初の行は、増えた後の値になる。  pyfltr: allow-comment"""
+    reset = _epoch(13, 0)
+    _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, hour), reset, used) for hour, used in ((0, 10.0), (5.9, 20.0))])
+    _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, 6.2), reset, 21.0), (_epoch(6, 7), reset, 22.0)])
+    _observe(tmp_path, "codex", "codex:primary", [(_epoch(6, 3), reset, 10.0), (_epoch(6, 7), reset, 30.0)])
+    period = [datetime.datetime(2026, 12, 6, hour, tzinfo=datetime.UTC) for hour in (6, 9)]
+    assert weekly_quota_percent_used(tmp_path, period[0], period[1], []) == {"claude": 2.0}
+
+
 def test_quota_efficiency_reports_model_quota_and_integration_ready(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

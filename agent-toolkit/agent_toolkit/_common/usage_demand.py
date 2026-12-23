@@ -8,7 +8,7 @@ from typing import Any, TypedDict
 
 from agent_toolkit._common import usage_observation, usage_settings
 
-_SLOT = 1800
+_SLOT = usage_observation.HISTORY_SLOT_SECONDS
 _WEEK = 7 * 86400
 _HISTORY = 4 * _WEEK
 _TABLE = """CREATE TABLE IF NOT EXISTS manual_activity(
@@ -89,7 +89,8 @@ def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float)
     for after, before in zip(history, history[1:], strict=False):
         stamp = after["observed_at"]
         if (
-            not 0 < stamp - before["observed_at"] <= _SLOT
+            # 値が変わらない間の履歴は、区切りごとの最初の観測だけになる。次の観測までの間隔も見込む。  pyfltr: allow-comment
+            not 0 < stamp - before["observed_at"] <= _SLOT + usage_observation.FRESH_SECONDS
             or not after.get("resets_at")
             or after["resets_at"] != before.get("resets_at")
             or before.get("used_percent") is None
