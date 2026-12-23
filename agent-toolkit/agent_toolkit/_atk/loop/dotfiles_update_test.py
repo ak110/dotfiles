@@ -343,8 +343,30 @@ def test_version_error_does_not_hold_back_the_published_update(
     assert selection.status == "update" and selection.candidate == published and selection.reason
     result = dotfiles_update.apply_update(tmp_path, attempted=set(), command="fixture-update", run=git_only)
     assert (result.status, result.versions, updates) == ("updated", "error", [published])
+    assert f"更新前の{selection.reason}" in result.reason
     again = dotfiles_update.apply_update(tmp_path, attempted={published}, command="fixture-update", run=git_only)
     assert again.status == "failed" and selection.reason in again.reason and updates == [published]
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_update_result_keeps_why_the_versions_could_not_be_read_before_it(
+    checkout: tuple[pathlib.Path, str, str, str], exit_code: int
+) -> None:
+    repo, _old, head, _divergent = checkout
+    run_ci = _fixture_ci(repo, head, head)
+    probes = [
+        dotfiles_update._VersionResult("error", 1, "照合の失敗"),  # noqa: SLF001
+        dotfiles_update._VersionResult("match", 0, "一致"),  # noqa: SLF001
+    ]
+
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+        return _completed(argv, exit_code) if argv[0] == "fixture-update" else run_ci(argv, cwd, timeout)
+
+    result = dotfiles_update.apply_update(
+        repo, attempted=set(), run=run, command="fixture-update", version_probe=lambda *_args: probes.pop(0)
+    )
+    assert result.status == ("failed" if exit_code else "updated")
+    assert "更新前の照合の失敗" in result.reason and "版の照合: 一致" in result.reason
 
 
 def test_versions_are_read_again_while_a_service_is_being_replaced(

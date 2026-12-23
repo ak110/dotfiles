@@ -377,13 +377,13 @@ def apply_update(
         )
     updated = run([executable, "--published-head", selected.candidate], repo, _UPDATE_TIMEOUT)
     verification = version_probe(repo, selected.candidate, selected.branch)
+    versions = (f"更新前の{selected.reason}、更新後の" if selected.reason else "") + f"版の照合: {verification.reason}"
     if updated.returncode != 0:
         return UpdateResult(
             "failed",
             candidate=selected.candidate,
             branch=selected.branch,
-            reason=f"update-dotfilesが終了{updated.returncode}で失敗（版の照合: {verification.reason}）\n"
-            + _output_excerpt(updated),
+            reason=f"update-dotfilesが終了{updated.returncode}で失敗（{versions}）\n" + _output_excerpt(updated),
             exit_code=updated.returncode,
             versions_exit_code=verification.exit_code,
             versions=verification.status,
@@ -392,7 +392,7 @@ def apply_update(
         "updated",
         candidate=selected.candidate,
         branch=selected.branch,
-        reason=(f"候補{selected.candidate[:12]}へ更新した（update-dotfiles終了0、版の照合: {verification.reason}）"),
+        reason=f"候補{selected.candidate[:12]}へ更新した（update-dotfiles終了0、{versions}）",
         exit_code=0,
         versions_exit_code=verification.exit_code,
         versions=verification.status,
