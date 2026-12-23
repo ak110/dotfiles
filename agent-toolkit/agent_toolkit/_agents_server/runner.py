@@ -50,6 +50,7 @@ from agent_toolkit._common import (
     agents_db,
     delivery_class,
     environment_usage,
+    message_format,
     plugin_root_leases,
     process_tree,
     runtime_environment,
@@ -133,7 +134,7 @@ class RunnerManager(AgentsServerManager):
         self.on_started: Callable[[SessionState], None] | None = None
 
     def _marked(self, prompt: str) -> str:
-        return prompt if self.request_id is None else f"{prompt}\n{conversation_inputs.marker(self.request_id)}"
+        return prompt if self.request_id is None else f"{prompt}\n{message_format.request_marker(self.request_id)}"
 
     @override
     async def _start_until_initialized(self, engine: str, prompt: str, *args: Any, **kwargs: Any) -> SessionState:
