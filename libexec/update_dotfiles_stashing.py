@@ -136,6 +136,22 @@ def restore_worktree(ref: str) -> bool:
     return restored
 
 
+def return_unfinished_save(ref: str, previous_stash: str | None) -> None:
+    """途中で止まった退避が作業ツリーから変更を外していれば、戻すか、戻すコマンドを示す。  pyfltr: allow-comment"""
+    if update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", ref) is not None:
+        if restore_worktree(ref):
+            drop_restored_worktree(ref)
+        return
+    stash = update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", "refs/stash")
+    if stash is not None and stash != previous_stash:
+        # 共有の退避は、同じ時に別の作業ツリーが作ったものかもしれないため、自動では戻さない。  pyfltr: allow-comment
+        record_git_recovery(
+            f"退避の途中で止まったため、未コミット内容が作業ツリーから外れ、共有のstash（{stash}）に残っている場合があります。"
+            f"git stash show -p --include-untracked {stash}で自分の変更と確かめてから、"
+            f"git stash apply --index {stash}で戻してください。"
+        )
+
+
 def record_saved_worktree(ref: str) -> None:
     record_git_recovery(
         f"未コミット内容は作業ツリーへ戻さず、{ref}に残しています。"

@@ -575,10 +575,12 @@ def _pull_over_saved_changes(
     """未コミット内容を退避して取得し、作業ツリーへ戻す。中断は取得の間だけ受け付ける。  pyfltr: allow-comment"""
     suffix = f"{time.time_ns()}-{os.getpid()}"
     edits_label = f"update-dotfiles-{suffix}-edits"
+    shared_stash = update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", "refs/stash") if dirty else None
     stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if dirty else None
     if stash_ref is not None:
         print("未コミット変更を一時保存しました。更新後に復元します。")
     elif dirty:
+        update_dotfiles_stashing.return_unfinished_save(f"refs/worktree/update-dotfiles-{suffix}", shared_stash)
         return 1
 
     try:

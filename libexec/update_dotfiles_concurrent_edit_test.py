@@ -10,6 +10,7 @@ from agent_toolkit._testing.sys_path import temporary_sys_path
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     import update_dotfiles_process  # noqa: E402
     import update_dotfiles_runtime  # noqa: E402
+    import update_dotfiles_stashing  # noqa: E402
     from update_dotfiles_test_helpers import (  # noqa: E402
         _REAL_UPDATE_GIT_WITH_RECOVERY,
         _create_git_pair,
@@ -186,3 +187,35 @@ def test_edit_during_an_interrupted_conflicting_pull_is_saved(
     assert (local / "memo.txt").read_text(encoding="utf-8") == "更新前の変更\n"
     assert "+取得の間の編集" in _saved(local)
     assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree") in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("stopped", ["recorded", "shared"])
+def test_save_stopped_after_clearing_the_worktree_returns_or_guides(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
+) -> None:
+    """退避が作業ツリーを空にした後に時間切れで止まっても、変更を戻すか、戻すコマンドを示す。  pyfltr: allow-comment"""
+    local, _seed = _pair(tmp_path, monkeypatch)
+    _write(local / "other.txt", "更新前の変更\n")
+    _write(local / "memo.txt", "未追跡\n")
+    run_stash = update_dotfiles_stashing._run_worktree_stash
+
+    def stop_after_save(*arguments: str) -> object:
+        if arguments[0] != "save":
+            return run_stash(*arguments)
+        if stopped == "recorded":
+            assert run_stash(*arguments) is not None
+        else:
+            assert update_dotfiles_process.run_git_change("stash", "push", "--include-untracked")
+        return None
+
+    monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", stop_after_save)
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
+
+    if stopped == "shared":
+        command = f"git stash apply --index {_git(local, 'rev-parse', 'refs/stash')}"
+        assert command in capsys.readouterr().err
+        _git(local, *command.split()[1:])
+    assert (local / "other.txt").read_text(encoding="utf-8") == "更新前の変更\n"
+    assert (local / "memo.txt").read_text(encoding="utf-8") == "未追跡\n"
+    assert not _git(local, "for-each-ref", "refs/worktree", "refs/atk/worktree-stash")
