@@ -132,6 +132,8 @@ def _run_setting_attempts(
             isinstance(error, subprocess.CalledProcessError)
             and network_failures.is_transient_process_failure(error.returncode, error.stderr, ssh=True)
         ),
+        # 再試行の後も失敗した時は、定期の取得が連続した回数に応じて記録する。 pyfltr: allow-comment
+        loglevel=logging.INFO,
     )
 
 
@@ -314,7 +316,8 @@ def _remote_snapshot(
         raise ValueError("非昇格の設定取得に失敗しました。SSH先でユーザーがログオンしているかを確認してください")
     if result.returncode == 124:
         stage = "非昇格の設定取得" if runner is _ssh_unelevated else "設定取得"
-        logging.getLogger(__name__).warning("%s: %sで時間切れ（終了124）", host, stage)
+        level = logging.INFO if read_only else logging.WARNING
+        logging.getLogger(__name__).log(level, "%s: %sで時間切れ（終了124）", host, stage)
     if result.returncode != 2:
         raise ValueError("SSH先で設定を取得できません。接続とSSH先のatkの起動を確認してください")
 
@@ -467,6 +470,11 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                 elif "--interpret-result" in command:
                     stage = "非昇格の結果受信"
                 logging.getLogger(__name__).log(level, "%s: %sで時間切れ（%.1f秒）", host, stage, error.timeout)
+                raise
+            except _ReadOnlyUnsupported:
+                raise
+            except Exception as error:
+                logging.getLogger(__name__).log(level, "%s: 設定の取得に失敗: %s", host, error)
                 raise
             snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
             return snapshot

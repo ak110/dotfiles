@@ -410,12 +410,14 @@ WIの新規追加・回答・コメント・編集・採否のメモとその添
   短縮名を変えても、検索・保存に使う元の識別子は変わらない
 - リモートホストの更新: リモートのエージェント一覧、自動更新、推定費用の表示を使うにはリモートホスト側のdotfiles更新が必要である
 - エラーのログを読む: `atk serve logs`で直近100行を表示する。
-  `-f`で追い続け、`--since today`や`--since=-1h`で期間を、`--priority err`でエラー以上に絞る。
+  `-f`で追い続け、`--since today`や`--since=-1h`で期間を、`--priority warning`で警告以上、`--priority err`でエラー以上に絞る。
   systemdのあるLinuxでは常駐サービスのjournalを、それ以外（Windowsなど）では`atk serve`が保存したファイルを読む。
-  ファイルは、どのOSでも、手動で起動した時も`atk config get state_dir`配下の`serve/atk-serve.log`にあり、ウィンドウを閉じた後も残る。
+  ファイルは`atk config get state_dir`配下の`serve/atk-serve.log`にあり、ウィンドウを閉じた後も残る。
+  systemdのあるLinuxで`atk serve`を手動で起動した分は、`atk serve logs`には出ないため、このファイルを直接開く。
   1ファイル2MiBで切り替え、古い3世代（`atk-serve.log.1`から`.3`）まで残す。
   パスワードやトークンなどの秘匿値は伏せて保存する。
-  WIの定期Git同期の失敗、ほかのホストのセッション情報の時間切れ、値を取得済みのホストの設定の取得失敗は、1回だけなら`INFO`、2回続くと`WARNING`で記録する
+  WIの定期Git同期、ほかのホストへの接続とセッション情報・設定の取得の失敗は、1回だけなら`INFO`、2回続くと`WARNING`で記録する（一度も設定を取得できていないホストでは1回目から）。
+  これらは`--priority err`では出ないため、`--priority warning`で探す
 - 操作が遅いときの調査: 各操作の所要時間は`atk config get state_dir`配下の`serve/timings.jsonl`へ記録される（1MiBごとに1世代をローテーション）。
   `"kind": "operation"`で`total_ms`が大きい行を探し、同じ`operation_id`の取得行と`request_id`のサーバー行を比べると、描画・待機・処理のどこで時間を使ったか特定できる
 - 画面の設計の理由: セッション一覧を含む画面の設計の理由と採らなかった案は[atk serveの設計記録](../development/design-serve.md#セッション画面)を参照

@@ -11,6 +11,7 @@ import base64
 import contextlib
 import dataclasses
 import json
+import logging
 import pathlib
 import random
 import typing
@@ -317,7 +318,8 @@ class RemoteWatcher:
         """無限ループで接続→ストリーム処理→バックオフ→再接続を繰り返す。
 
         `asyncio.CancelledError`は再送出してタスクを終了させる。
-        それ以外の例外はwarningログに残し、`disconnected`遷移後にバックオフ再試行する。
+        それ以外の例外はログに残し（2回続いたらwarning）、`disconnected`遷移後にバックオフ再試行する。
+        pyfltr: allow-comment
         """
         while True:
             await self._set_status("connecting")
@@ -333,7 +335,8 @@ class RemoteWatcher:
                 raise
             except Exception as error:  # noqa: BLE001  # watch失敗は警告に残し、ホスト単位で再接続を続ける
                 # 接続失敗・JSON解析失敗・stat不能などをまとめて捕捉し、ホスト単位で再接続継続する。
-                logger.warning("リモートwatch失敗 host=%s: %s", self.host, error)
+                level = logging.WARNING if self._backoff > REMOTE_BACKOFF_INITIAL_SEC else logging.INFO
+                logger.log(level, "リモートwatch失敗 host=%s: %s", self.host, error)
                 await self._set_status("disconnected")
             finally:
                 self._fail_pending(ConnectionError(f"watch disconnected: host={self.host}"))
