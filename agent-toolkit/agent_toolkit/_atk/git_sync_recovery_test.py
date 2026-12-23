@@ -426,23 +426,14 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     assert "remote.txt" in stderr
     commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", stderr)]
     assert commands and all(argv[:3] == ["git", "-C", str(local)] for argv in commands)
-    assert [argv[-1] for argv in commands] == [
-        "status",
-        "HEAD...@{u}",
-        "@{u}",
-        "<競合解消済みパス>",
-        "--continue",
-        "push",
-        "--skip",
-        "--abort",
-    ]
+    assert [argv[-1] for argv in commands] == ["status"]
     assert "untracked.txt" in git_repository.git_output(peer, *commands[0][1:])
     # 分岐の報告に汎用の同期失敗行を重ねず、原因別の失敗行1本にする。
     assert stderr.count("失敗: ") == 1
     assert "private-notesのpullに失敗した" not in stderr
     lines = stderr.splitlines()
     failure_end = next(index for index, line in enumerate(lines) if line.startswith("次の操作: "))
-    assert "rebase" in lines[failure_end] and "を実行してください。" in lines[failure_end]
+    assert "`atk wi commit`" in lines[failure_end] and "rebase" not in lines[failure_end]
 
 
 @pytest.mark.parametrize(
@@ -483,10 +474,10 @@ def test_mq_pull_reports_rebase_failure_and_preserves_state(
     assert f"競合ファイル: {relative}\n" in stderr
     assert "Git履歴が分岐している" not in stderr
     assert stderr.count("失敗: ") == 1
-    assert "rebase --continue" in next(line for line in stderr.splitlines() if line.startswith("次の操作: "))
+    assert "`atk wi commit`" in next(line for line in stderr.splitlines() if line.startswith("次の操作: "))
     commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", stderr)]
     assert commands and all(argv[:3] == ["git", "-C", str(local)] for argv in commands)
-    assert [argv[-1] for argv in commands] == ["<競合解消済みパス>", "--continue", "push", "--skip", "--abort"]
+    assert [argv[-1] for argv in commands] == ["--abort"]
     peer_head = git_repository.git_output(peer, "rev-parse", "HEAD")
     git_repository.run_git(peer, *commands[-1][1:])
     assert not _atk_git_sync.is_rebase_in_progress(local)
@@ -522,9 +513,7 @@ def test_conflicting_divergence_keeps_rebase_and_rejects_next_mutation(
 
     stderr = capsys.readouterr().err
     _, _, next_action = stderr.partition("次の操作: ")
-    assert "競合を解消した後" in next_action
-    commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", next_action)]
-    assert [argv[-1] for argv in commands[:3]] == ["<競合解消済みパス>", "--continue", "push"]
+    assert "`atk wi commit`" in next_action
     assert _atk_git_sync.is_rebase_in_progress(local)
     status = git_repository.run_git(local, "status", "--porcelain=v1").stdout
     with pytest.raises(_atk_git_sync.RebaseInProgressError):

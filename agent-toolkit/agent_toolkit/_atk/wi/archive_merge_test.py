@@ -1,11 +1,15 @@
 import datetime
 import os
+import re
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.wi import archive, archive_writer, background_sync, mutations, sync, uwi, uwi_thread
+from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._common.wi_archive import records
 from agent_toolkit._testing.git_repository import (
     commit_all,
@@ -114,12 +118,7 @@ def test_reopen_is_not_written_into_a_similar_new_item(clones: tuple[Path, Path]
     """退避で消えたWIと似た新しいWIが同時に届いても、再開の変更を別のWIへ書き込まない。  pyfltr: allow-comment"""
     first, second = clones
     assert archive_writer.run(first, _NOW)
-    new = first / "2027/01/20270103-000000-001.md"
-    new.parent.mkdir(parents=True)
-    content = _awi(1).replace("# 項目1", "# 新しい項目")
-    new.write_text(content, encoding="utf-8")
-    commit_all(first, "新しいWI")
-    run_git(first, "push")
+    new, content = _add_similar_item(first)
     _reopen(second, _name(1))
 
     _worker(second)
@@ -252,3 +251,139 @@ def test_two_replies_to_one_archived_item_stop_with_the_name(clones: tuple[Path,
     assert "手元の返事" in git_output(second, "show", f"{saved}:2026/01/{_UWI}")
     assert "上流の返事" in git_output(second, "show", f"HEAD:2026/01/{_UWI}")
     assert records(second).keys() == {_name(number) for number in range(1, 6)}
+
+
+def _add_similar_item(notes: Path) -> tuple[Path, str]:
+    """退避で消える`_name(1)`と似た、新しいWIを追加して送る。  pyfltr: allow-comment"""
+    path = notes / "2027/01/20270103-000000-001.md"
+    path.parent.mkdir(parents=True)
+    content = _awi(1).replace("# 項目1", "# 新しい項目")
+    path.write_text(content, encoding="utf-8")
+    commit_all(notes, "新しいWI")
+    run_git(notes, "push")
+    return path, content
+
+
+def _keep_both(path: Path) -> None:
+    """競合した所の本文は両方、frontmatterは手元の内容を残す。  pyfltr: allow-comment"""
+    header, separator, body = path.read_text(encoding="utf-8").partition("\n---\n")
+    assert "<<<<<<< HEAD\n" in body and "\n>>>>>>> " in body
+    header = re.sub(r"<<<<<<< HEAD\n.*?=======\n(.*?)>>>>>>> [^\n]*(?:\n|$)", r"\1", header, flags=re.DOTALL)
+    body = re.sub(r"^(?:<<<<<<< |=======$|>>>>>>> ).*\n", "", body, flags=re.MULTILINE)
+    path.write_text(header.rstrip() + separator + body, encoding="utf-8")
+
+
+def _conflicting_replies(first: Path, second: Path) -> None:
+    """上流の返事が退避された後に、手元の別の返事を同期して止める。  pyfltr: allow-comment"""
+    _reply(second, "手元の返事")
+    _reply(first, "上流の返事")
+    mutations.transition_entries(first, action="adopt", filenames=[_UWI], now=_NOW.replace(year=2026, month=11), storage=_LOCAL)
+    _worker(first)
+    assert archive_writer.run(first, _NOW)
+    assert _UWI in records(first)
+
+
+def test_dirty_divergence_guidance_keeps_similar_item(clones: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
+    """未保存の変更で止まった同期の案内どおりに進めても、再開の変更を別のWIへ書き込まない。  pyfltr: allow-comment"""
+    first, second = clones
+    assert archive_writer.run(first, _NOW)
+    new, content = _add_similar_item(first)
+    _reopen(second, _name(1))
+    (second / "memo.txt").write_text("無関係", encoding="utf-8")
+    with git_sync.repo_lock(second), pytest.raises(subprocess.CalledProcessError):
+        sync.pull(second)
+    guidance = capsys.readouterr().err
+    assert (
+        "memo.txt" in git_output(second, "status", "--porcelain")
+        and "`atk wi commit`" in guidance
+        and " rebase " not in guidance
+    )
+
+    targets.commit_entries(second)
+
+    _assert_shared(first, second)
+    assert new.read_text(encoding="utf-8") == content
+    assert "state: inbox" in _live(first)[_name(1)]
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_commit_continues_after_editing_the_conflict(clones: tuple[Path, Path], staged: bool) -> None:
+    """競合を直した後は`atk wi commit`だけで続きまで終わり、WIは元のパスだけに残り、別のWIは変わらない。
+
+    pyfltr: allow-comment
+    """
+    first, second = clones
+    _conflicting_replies(first, second)
+    new, content = _add_similar_item(first)
+    _reopen(second, _name(1))
+    _reopen(second, _name(2))
+    assert not background_sync.run(second)
+    assert not background_sync.run(second)
+    assert f"2026/01/{_UWI}" in background_sync.read_status(second)["reason"]
+    assert git_output(second, "diff", "--name-only", "--diff-filter=U") == f"2026/01/{_UWI}"
+    assert _UWI not in records(second)
+
+    with pytest.raises(git_sync.RebaseInProgressError, match=_UWI):
+        targets.commit_entries(second)
+    _keep_both(_path(second, _UWI))
+    if staged:
+        run_git(second, "add", "--", f"2026/01/{_UWI}")
+    result = targets.commit_entries(second)
+
+    assert result.has_remote and result.pushed_commits
+    _assert_shared(first, second)
+    assert new.read_text(encoding="utf-8") == content
+    live = _live(first)
+    assert live.keys() == {_UWI, _name(1), _name(2)}
+    assert "上流の返事" in live[_UWI] and "手元の返事" in live[_UWI]
+    _reply(second, "さらに返事")
+    assert "さらに返事" in _live(second)[_UWI]
+
+
+def test_commit_keeps_the_text_edited_before_the_ledger_was_merged(clones: tuple[Path, Path]) -> None:
+    """人が手のrebaseで直していた途中の内容を、競合の印で上書きしない。  pyfltr: allow-comment"""
+    first, second = clones
+    _conflicting_replies(first, second)
+    run_git(second, "fetch")
+    run_git(second, *git_sync.REBASE, "@{u}", check=False)
+    path = _path(second, _UWI)
+    edited = path.read_text(encoding="utf-8") + "\n上流の返事も読んだ\n"
+    path.write_text(edited, encoding="utf-8")
+
+    targets.commit_entries(second)
+
+    _assert_shared(first, second)
+    assert _live(first) == {_UWI: edited}
+
+
+def test_adopting_the_upstream_text_drops_the_local_commit(clones: tuple[Path, Path]) -> None:
+    """上流と同じ内容へ直した時も、`atk wi commit`だけで続きまで終わる。  pyfltr: allow-comment"""
+    first, second = clones
+    for notes, text in ((first, "上流"), (second, "手元")):
+        path = _path(notes, _name(1))
+        path.write_text(_awi(1).replace("本文1", text), encoding="utf-8")
+        commit_all(notes, text)
+    run_git(first, "push")
+    assert not background_sync.run(second)
+    _path(second, _name(1)).write_text(_awi(1).replace("本文1", "上流"), encoding="utf-8")
+
+    targets.commit_entries(second)
+
+    _assert_shared(first, second)
+    assert "上流" in _live(second)[_name(1)]
+
+
+def test_other_items_of_the_month_are_merged_beside_a_conflict(clones: tuple[Path, Path]) -> None:
+    """両方が再開して違う内容にしたWIだけが競合で残り、同じcommitのほかのWIの再開は合成される。  pyfltr: allow-comment"""
+    first, second = clones
+    assert archive_writer.run(first, _NOW)
+    _worker(second)
+    for notes, action, names in ((first, "return-to-inbox", [1]), (second, "hold", [1, 2])):
+        mutations.transition_entries(
+            notes, action=action, filenames=[_name(n) for n in names], state="adopted", now=_NOW, note="理由", storage=_LOCAL
+        )
+    _worker(first)
+    assert not background_sync.run(second)
+    assert git_output(second, "diff", "--name-only", "--diff-filter=U") == f"2026/01/{_name(1)}"
+    assert records(second).keys() == {_name(3), _name(4), _name(5), _UWI}
+    assert "state: hold" in _live(second)[_name(2)]

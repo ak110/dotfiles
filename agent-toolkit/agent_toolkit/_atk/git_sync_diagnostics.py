@@ -27,11 +27,7 @@ class GitResultRunner(Protocol):
 class RebaseInProgressError(RuntimeError):
     def __init__(self, reason: str, private_notes: pathlib.Path) -> None:
         super().__init__(reason)
-        abort = _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--abort")
-        self.next_action = (
-            f"現在の競合を解消して{_recovery_rebase_commands(private_notes)}の順に実行するか、"
-            f"中止する場合は{abort}を実行し、元の`atk`操作を再実行してください。"
-        )
+        self.next_action = rebase_next_action(private_notes)
 
 
 class GitSyncError(RuntimeError):
@@ -108,44 +104,31 @@ def push_deferred_next_action(private_notes: pathlib.Path) -> str:
     )
 
 
-def report_divergence(
-    private_notes: pathlib.Path,
-    *,
-    result_runner: GitResultRunner,
-    dirty: bool = False,
-) -> None:
-    """分岐による失敗を、未コミット差分の解消順に合わせて案内する。"""
-    preparation = (
-        f"{_recovery_command(private_notes, 'status')}で無関係な差分を確認し、"
-        "残す差分は`atk wi commit`で保存して送り、残さない差分は取り除いてから元の操作を再実行してください。"
-        "cleanにしても自動解消できない場合は、"
-        if dirty
-        else ""
-    )
+def report_divergence(private_notes: pathlib.Path, *, result_runner: GitResultRunner) -> None:
+    """未コミット差分があるため、分岐を自動で解消できない失敗を案内する。  pyfltr: allow-comment"""
     _outcome.report_failure(
         divergence_details(private_notes, result_runner=result_runner),
-        next_action=preparation
-        + (
-            f"{_recovery_command(private_notes, 'log', '--left-right', '--oneline', 'HEAD...@{u}')}で分岐を確認し、"
-            f"{_recovery_command(private_notes, '-c', 'submodule.recurse=false', 'rebase', '@{u}')}を実行してください。"
-            f"競合したら解消して{_recovery_rebase_commands(private_notes)}の順に実行してください。\n"
-            "WIの回答・コメントが競合したら、現行の本文と状態・処理結果を一緒に確認し、適用できない旧結果は採らないでください。\n"
-            "同じ変更がupstreamに存在する重複commitなら、内容を確認して"
-            f"{_recovery_command(private_notes, '-c', 'submodule.recurse=false', 'rebase', '--skip')}を実行できます。"
-            f"中止する場合は{_recovery_command(private_notes, '-c', 'submodule.recurse=false', 'rebase', '--abort')}"
-            "を実行してください。"
+        next_action=(
+            f"{_recovery_command(private_notes, 'status')}で無関係な差分を確認し、"
+            "残す差分は`atk wi commit`で保存して送り、残さない差分は取り除いてから元の操作を再実行してください。"
         ),
         check=Check.DATA,
     )
 
 
-def _recovery_rebase_commands(private_notes: pathlib.Path) -> str:
-    return "、".join(
-        (
-            _recovery_command(private_notes, "add", "--", "<競合解消済みパス>"),
-            _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--continue"),
-            _recovery_command(private_notes, "push"),
-        )
+def rebase_next_action(private_notes: pathlib.Path) -> str:
+    """競合で止まった同期の続け方を返す。
+
+    続きを手の`git rebase`に任せると、改名の検出と台帳の合成が自動の同期と食い違うため、続きは`atk wi commit`だけにする。
+    pyfltr: allow-comment
+    """
+    abort = _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--abort")
+    return (
+        f"{private_notes}の競合したファイルを残す内容に直し、競合の印（`<<<<<<<`から`>>>>>>>`まで）を消してから"
+        "`atk wi commit`を実行してください（取り込みの続きと送信まで行います）。"
+        "削除と競合したファイルは、残すならそのまま、残さないなら削除してください。\n"
+        "WIの回答・コメントが競合したら、現行の本文と状態・処理結果を一緒に確認し、適用できない旧結果は採らないでください。\n"
+        f"中止する場合は{abort}を実行し、元の`atk`操作を再実行してください。"
     )
 
 
@@ -162,14 +145,7 @@ def report_rebase_failure(private_notes: pathlib.Path, *, result_runner: GitResu
     _outcome.report_failure(
         "rebaseに失敗したため、rebase状態を保持した。自動abortは行っていない\n"
         "競合ファイル: " + ("、".join(names) if names else "取得できなかった"),
-        next_action=(
-            f"競合を解消した後、{_recovery_rebase_commands(private_notes)}の順に実行してください。\n"
-            "WIの回答・コメントが競合したら、現行の本文と状態・処理結果を一緒に確認し、適用できない旧結果は採らないでください。\n"
-            "同じ変更がupstreamへ反映済みの重複commitなら、内容を確認して"
-            f"{_recovery_command(private_notes, '-c', 'submodule.recurse=false', 'rebase', '--skip')}を実行できます。"
-            f"中止する場合は{_recovery_command(private_notes, '-c', 'submodule.recurse=false', 'rebase', '--abort')}"
-            "を実行してください。"
-        ),
+        next_action=rebase_next_action(private_notes),
     )
 
 

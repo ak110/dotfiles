@@ -1,12 +1,17 @@
 import contextlib
+import re
 from collections.abc import Generator, Iterable
 from pathlib import Path
 
-from agent_toolkit._atk.wi import archive, filenames
+from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk.wi import archive, filenames, frontmatter, sync
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command
+
+_MONTH = re.compile(r"[0-9]{4}(?:0[1-9]|1[0-2])")
 
 
 def _conflict(path: Path) -> ActionableError:
@@ -21,25 +26,90 @@ def _interrupted(path: Path, body: str) -> bool:
     return path.is_file() and not path.is_symlink() and body.encode().startswith(path.read_bytes())
 
 
-def resolve_duplicates(notes: Path) -> None:
-    """ファイルと台帳の両方にあるWIを片方へそろえる。`repo_lock`を取得して呼び出す。
+def resolve_duplicates(notes: Path, months: set[str] | None = None) -> set[str]:
+    """ファイルと台帳の両方にあるWIを片方へそろえ、そのWIの名前を返す。`repo_lock`を取得して呼び出す。
 
     再開の途中で終わった書き残しは消して台帳を残し、変更のあるファイルは残して台帳から除く。
+    `months`を指定した時は、その月だけを対象とし、WIとして読めないファイルには触れない。
     pyfltr: allow-comment
     """
-    items = wi_archive.records(notes)
+    items = {name: item for name, item in wi_archive.records(notes).items() if months is None or name[:6] in months}
     duplicates = {name: item for name, item in items.items() if (notes / item.path).exists()}
-    months = set()
+    settled, dropped = set(), set()
     for name, body in archive.bodies(notes, duplicates).items():
         path = notes / duplicates[name].path
         if _interrupted(path, body):
             path.unlink()
+        elif months is not None and not _is_entry(path):
+            continue
         else:
             del items[name]
-            months.add(name[:6])
-    for month in months:
+            dropped.add(name[:6])
+        settled.add(name)
+    for month in dropped:
         remaining = {name: item for name, item in items.items() if name.startswith(month)}
         atomic_write(wi_archive.ledger_path(notes, month), wi_archive.encode(remaining))
+    return settled
+
+
+def _is_entry(path: Path) -> bool:
+    try:
+        return not path.is_symlink() and frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) is not None
+    except OSError, UnicodeDecodeError:
+        return False
+
+
+def save_interrupted(notes: Path) -> None:
+    """再開・返信・訂正・削除が途中で終わって残った変更を保存する。`repo_lock`を取得し、取り込みより前に呼び出す。
+
+    台帳は`atk`の操作だけが書くため、未保存の台帳と、台帳にあるWIの未保存のファイルは、その操作の書き残しである。
+    書き終えた変更は保存し、元のパスへ戻しただけのファイルは消す。読めない台帳などは残し、対象を使う操作が理由を示す。
+    pyfltr: allow-comment
+    """
+    if not (notes / ".git").exists():
+        return
+    status = command.run(
+        ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], notes, capture_output=True, text=True
+    )
+    paths = [Path(row[3:]) for row in status.stdout.split("\0") if row]
+    months = {path.stem for path in paths if path.parent.as_posix() == "wi-archive" and _MONTH.fullmatch(path.stem)}
+    months |= {path.name[:6] for path in paths if DATED_NAME.fullmatch(path.name)}
+    if not months:
+        return
+    try:
+        saved = _save(notes, months)
+    except ValueError, TypeError:
+        return
+    if saved:
+        names = "、".join(sorted(saved))
+        outcome.report_warning(
+            f"前の操作が途中で終わっていたため、残っていた変更を保存した: {names}",
+            next_action="`atk wi show <WIのファイル名>`で内容を確かめ、足りない操作だけをやり直す",
+        )
+
+
+def _save(notes: Path, months: set[str]) -> set[str]:
+    settled = resolve_duplicates(notes, months)
+    saved: set[str] = set()
+    for month in months:
+        previous = command.run(["show", f"HEAD:wi-archive/{month}.json"], notes, capture_output=True)
+        if previous.returncode:
+            continue
+        before = wi_archive.decode(previous.stdout, month)
+        after = {name: item for name, item in wi_archive.records(notes).items() if name[:6] == month}
+        saved |= {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+    names = settled | saved
+    sync.commit_and_push(
+        notes,
+        f"chore: save {len(names)} interrupted {'entry' if len(names) == 1 else 'entries'}",
+        [
+            *(f"wi-archive/{month}.json" for month in sorted({name[:6] for name in names})),
+            *(f"{name[:4]}/{name[4:6]}/{name}" for name in sorted(names)),
+            *(f"attachments/{name[:-3]}" for name in sorted(saved)),
+        ],
+        skip_push=True,
+    )
+    return saved
 
 
 class Restoration:
@@ -48,36 +118,16 @@ class Restoration:
         self.paths = {notes / item.path for item in items.values()}
         self.saved = False
         self.ledgers: dict[Path, tuple[bytes, bytes]] = {}
-        if not items:
-            return
-        months = {name[:6] for name in items}
-        originals = {
-            wi_archive.ledger_path(notes, month): wi_archive.ledger_path(notes, month).read_bytes() for month in months
-        }
-        result = command.run(
-            ["status", "--porcelain", "--", *(str(path.relative_to(notes)) for path in originals)],
-            cwd=notes,
-            capture_output=True,
-            check=True,
-        )
-        if result.stdout:
-            raise _conflict(notes / "wi-archive")
-        remains = {
-            name: item for name, item in items.items() if (notes / item.path).exists() or (notes / item.path).is_symlink()
-        }
-        bodies = archive.bodies(notes, remains)
-        for name, item in remains.items():
-            if not _interrupted(notes / item.path, bodies[name]):
-                raise _conflict(notes / item.path)
-        for item in remains.values():
-            (notes / item.path).unlink()
-        current = wi_archive.records(notes)
-        for name, item in items.items():
-            if current.pop(name, None) != item:
-                raise _conflict(self.notes / item.path)
-        for ledger, original in originals.items():
-            remaining = {n: r for n, r in current.items() if n.startswith(ledger.stem)}
-            self.ledgers[ledger] = original, wi_archive.encode(remaining)
+        for path in self.paths:
+            if path.exists() or path.is_symlink():
+                raise _conflict(path)
+        current = wi_archive.records(notes) if items else {}
+        for month in {name[:6] for name in items}:
+            ledger = wi_archive.ledger_path(notes, month)
+            if git_sync.is_worktree_dirty(notes, paths=[ledger.relative_to(notes).as_posix()]):
+                raise _conflict(ledger)
+            remaining = {name: item for name, item in current.items() if name[:6] == month and name not in items}
+            self.ledgers[ledger] = ledger.read_bytes(), wi_archive.encode(remaining)
 
     def changes(self, paths: Iterable[Path]) -> list[str]:
         changed = [str(path.relative_to(self.notes)) for path in paths if path not in self.paths or path.exists()]

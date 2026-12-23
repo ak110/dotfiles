@@ -4,6 +4,7 @@ user-invocable: false
 description: >
   private-notesのGit同期のロック、pull、push、commit、分岐とrebase、WIの適用直前の照合、
   `_atk/wi/mutations/targets.py`の保存順序、競合の合成（`_atk/wi/entry_merge.py`・`_atk/wi/archive_merge.py`・`_atk/config_shared_merge.py`）、
+  完了WIの退避（`_atk/wi/archive_writer.py`）と再開（`_atk/wi/restore.py`）、
   添付の保存（`_atk/wi/attachments.py`）、`_atk/wi/legacy.py`の旧形式の移行、
   `_atk/wi/filenames.py`の新しいWIの連番の決め方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、
@@ -80,7 +81,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_mergeable_rebase`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
-  - `wi/archive_merge.py`の`resolve`（退避・再開と重なって競合したWIと台帳の合成）と、`wi/archive_writer.py`の`run`。
+  - `wi/archive_merge.py`の`resolve`（退避・再開と重なって競合したWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
   - `wi/entry_merge.py`の`merge`（競合したWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
   - `wi/background_sync.py`の`run`、同期専用refまたは一時領域への受信、排他中の統合、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
@@ -196,7 +197,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する。
 `follower-by-own-mark`だけは、ほかより長くかかる。
 
-次の一覧のうち、`archive-conflict-stops`までの6つは変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
+次の一覧のうち、`reopened-stays-archived`までの7つは変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
 `last-mark-wins`・`kept-to-one-place`・`follower-by-own-mark`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
 - `rebase-prefers-local`: `git_sync._rebase_onto_upstream`を、rebaseのコマンドへ`-Xtheirs`を加えるGitの実行関数を元の関数へ渡す版へ差し替える。
@@ -211,6 +212,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   期待する失敗は、`same-second-add`で同名の追加が競合し、性質「追加したWIは示した名前で残る」が破れることである。
 - `archive-conflict-stops`: `archive_merge.resolve`を、何も合成しない版へ差し替える。
   期待する失敗は、`archive-reopen`で裏の同期がrebaseの途中で止まり、性質1（操作の終了時）が破れることである。
+- `reopened-stays-archived`: `archive_merge._merge_month`を、合成した後も上流の台帳をそのまま残す版へ差し替える。
+  期待する失敗は、`archive-reopen`で再開した項目がファイルと台帳の両方に残り、性質「再開した項目は元のパスだけにある」が破れることである。
 - `last-mark-wins`: `message_box.git_command`を、印の`git log`から`--reverse`を除く版へ差し替え、`message_box.read_marks`が印を逆の順に並べ、最後に現れた印を有効とするようにする。
   期待する失敗は、`tell-two-supervisors`の9通りのうち2通りで、本書「tellの共有の受付」の性質「1回限りの伝言は1つのスーパーバイザーからだけ届く」が破れる（同じ伝言が2回届く）ことである。
 - `kept-to-one-place`: `message_box.View.broadcast`を常に偽にし、続けて守る指示も最初の印の1か所だけへ届ける。
@@ -225,7 +228,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避と再開の重なりは上のシナリオで列挙し、返信・追記・削除・再退避と重なる形は、順序を固定した実Gitの`wi/archive_merge_test.py`で確かめる。
-  退避のpushの前後の割り込みは`wi/archive_writer_test.py`、中断した再開は`wi/restore_test.py`で確かめる。
+  退避のpushの前後の割り込みは`wi/archive_writer_test.py`で確かめる。
+  途中で終わった再開の引き継ぎ（`restore.save_interrupted`）は`wi/restore_test.py`、競合を人が直した後の`atk wi commit`による続きは`wi/archive_merge_test.py`で確かめる。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。

@@ -845,6 +845,7 @@ _MUTANT = interleaving_mutants.selected(
         "shared-attachment-total",
         "first-seq-always-one",
         "archive-conflict-stops",
+        "reopened-stays-archived",
     ),
 )
 """既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
@@ -903,8 +904,22 @@ def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         return
     if _MUTANT == "archive-conflict-stops":
         interleaving_mutants.replace(
-            monkeypatch, archive_merge, "resolve", _MUTANT, lambda _real: lambda _notes, _conflicts: set()
+            monkeypatch, archive_merge, "resolve", _MUTANT, lambda _real: lambda _notes, conflicts: set(conflicts)
         )
+        return
+    if _MUTANT == "reopened-stays-archived":
+
+        def keep_ledger(real: Callable[..., dict[str, Any] | None]) -> Callable[..., dict[str, Any] | None]:
+            def merge_month(notes: pathlib.Path, month: str, conflicts: set[str]) -> dict[str, Any] | None:
+                merged = real(notes, month, conflicts)
+                if merged is not None:
+                    ledger = f"wi-archive/{month}.json"
+                    merged[ledger] = git_repository.run_git(notes, "show", f"HEAD:{ledger}").stdout
+                return merged
+
+            return merge_month
+
+        interleaving_mutants.replace(monkeypatch, archive_merge, "_merge_month", _MUTANT, keep_ledger)
         return
     if _MUTANT != "rebase-prefers-local":
         return

@@ -175,7 +175,9 @@ def is_rebase_in_progress(
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
     if is_rebase_in_progress(private_notes) and not continue_mergeable_rebase(private_notes):
-        raise RebaseInProgressError("rebase中のため新しい更新を開始できない", private_notes)
+        names = "、".join(_shared_merge.conflicts(private_notes) or ())
+        reason = "rebase中のため新しい更新を開始できない" + (f"（競合: {names}）" if names else "")
+        raise RebaseInProgressError(reason, private_notes)
 
 
 def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:
@@ -185,6 +187,14 @@ def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:
     except RuntimeError:
         return False
     return _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress)
+
+
+def finish_edited_rebase(private_notes: pathlib.Path) -> None:
+    """止まっていたrebaseを、人が直した内容で続ける。終えられなければ、競合を保って拒否する。  pyfltr: allow-comment"""
+    if is_rebase_in_progress(private_notes):
+        assert_repo_lock_held(private_notes)
+        _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress, edited=True)
+    ensure_not_rebasing(private_notes)
 
 
 def _rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: _GitRunner) -> None:
@@ -271,7 +281,7 @@ def _pull_impl(
         return
     if is_worktree_dirty(private_notes, result_runner=result_runner):
         _forward_error_output(merge_error)
-        _diagnostics.report_divergence(private_notes, result_runner=result_runner, dirty=True)
+        _diagnostics.report_divergence(private_notes, result_runner=result_runner)
         mark_reported(merge_error)
         raise merge_error
     try:

@@ -267,8 +267,8 @@ class CommitEntriesResult:
 
 def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = None) -> CommitEntriesResult:
     with _wi_sync.repo_lock(private_notes, timeout=lock_timeout):
+        _atk_git_sync.finish_edited_rebase(private_notes)
         has_remote = _atk_git_sync.has_remote(private_notes)
-        _wi_sync.ensure_mutation_allowed(private_notes)
         with contextlib.suppress(ActionableError):
             restore.resolve_duplicates(private_notes)
         status = _git_command.run(["status", "--porcelain"], private_notes, check=True, capture_output=True, text=True)

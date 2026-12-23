@@ -108,8 +108,8 @@ async def test_mutations_reject_rebase_in_progress_with_409(
     assert "rebase中" in body["error"]
     notes_path = str(notes)
     quoted_notes = f"'{notes_path.replace("'", "''")}'" if sys.platform == "win32" else shlex.quote(notes_path)
-    for operation in ("--continue", "--abort"):
-        assert f"`git -C {quoted_notes} -c submodule.recurse=false rebase {operation}`" in body["error"]
+    assert "`atk wi commit`" in body["error"]
+    assert f"`git -C {quoted_notes} -c submodule.recurse=false rebase --abort`" in body["error"]
     assert _notes_snapshot(notes) == before
 
 
