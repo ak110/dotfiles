@@ -16,42 +16,28 @@ description: >
 
 ## 作業と資料
 
-編集する対象と今の工程に当たる行を選び、各判断の前に該当資料を1件ずつ開く（既読の節は再利用し、「読込表」も併せて使う）。
+編集する対象に当たる行の資料を、判断の前に開く。
+配布物の文章を直す時は`agent-basics:writing-standards`、変更を見直す時は`agent-basics:review-standards`を使う。
 
-| 作業・条件 | 読む資料 |
+| 対象・工程 | 読む資料 |
 | --- | --- |
-| 配布物のコード、文書、コメントを編集・改訂する | スキル`agent-basics:writing-standards`と`agent-basics:review-standards`を起動する |
-| 配布時の採番、生成物の同期、導入後の版の確認、報告のいずれかを行う | `.claude/skills/agent-toolkit-edit/references/distribution.md` の該当する手順と配布経路 |
-| 作業ツリーで改訂した配布物の挙動を確かめる、hookが新たに操作を止めた | `.claude/skills/agent-toolkit-edit/references/distribution.md`「worktreeでの編集時の注意」 |
-| 新しいCLI、コマンド、ラッパースクリプトを公開する計画を起草する | `.claude/skills/agent-toolkit-edit/references/implementation.md`「新規CLI公開時の疎通確認」 |
-| hookの実装・登録・判定・通知・出力を新設・変更する | `.claude/skills/agent-toolkit-edit/references/hooks.md` の該当する節と本書「運用上の不変条件」 |
-| 既存のhookの実装、登録、判定を変える計画の採否を決める（実装だけの改修を含む） | 変更するhookの名前と働きを表す語で`git log -i -E --grep=<語>`を検索して同じ原因条件の障害を記したcommit本文を読み、`docs/development/design.md`の索引から選ぶhookの設計記録の該当節を読んで守る条件を採否と検証へ対応付ける |
-| hook、自動チェック、永続状態、配送経路など新しい仕組みを足す計画を起草する、その変更を実行レビューする | `.claude/skills/edit-dotfiles-norms/SKILL.md`、本書「運用上の不変条件」 |
-| `atk`のサブコマンドや出力を新設・変更する、またはtoolkitのコード、起動・配布処理・依存、MCPの名前、権限、計画の構造、`atk serve`の共有資産を設計・編集する | `.claude/skills/agent-toolkit-edit/references/implementation.md` の配置と層、出力など対象の節、本書「運用上の不変条件」 |
-| 設定キーやWIのfrontmatter項目を加える変更を計画・実行レビューする | `.claude/skills/agent-toolkit-edit/references/implementation.md`「設定キーとWIのfrontmatterを増やす判断」 |
-| サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | `.claude/skills/agent-toolkit-edit/references/roles.md` の宣言・接続と入出力の契約。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
-| 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | `.claude/skills/agent-toolkit-edit/references/documents.md` の付帯作業と対象の節 |
-| 読込表の行を書く・直す | `agent-basics:agent-document-standards/SKILL.md`「読込表」 |
-| 文書や役割の本文・読込表に実行例、説明用のパス、別プラグインの資料への参照を書く、hook登録の`command`を編集する、MCP定義をCodex向けに変換する | `.claude/skills/agent-toolkit-edit/references/implementation.md`「プラグイン内リソースの参照書式」 |
-| WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わるときだけ対応する`docs/guide/`の節も読む |
-| process-loop（`atk wi process-loop`）を変える | `docs/development/design-process-loop.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが決めた目的と制約は`docs/development/concepts-process-loop.md` |
-| スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
-| `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
-| レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` の事例対応と評価の手順 |
-| 週次の指示の削減の試行（`review-session`の`ablation`）を行う | `.claude/skills/agent-toolkit-edit/references/ablation.md` |
-| 確認要否を定める条文を変える | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` の対象条文、課題と比較手順 |
+| hook（実装、登録、判定、通知） | `.claude/skills/agent-toolkit-edit/references/hooks.md`、本書「運用上の不変条件」。判定や登録を変えるなら、hookの名前と働きで`git log -i -E --grep=<語>`を検索し、`docs/development/design-hooks.md`と合わせて、過去の障害を再発させない条件を採否と検証へ対応付ける |
+| 新しい仕組み（hook、自動チェック、永続状態、配送経路など） | `.claude/skills/edit-dotfiles-norms/SKILL.md`「撤去した仕組みの照合」、本書「運用上の不変条件」 |
+| コード（`atk`、`agents_server`、起動・配布処理、依存、MCPの名前、権限、計画の構造、`atk serve`）、設定キー、WIのfrontmatter、新規CLI | `.claude/skills/agent-toolkit-edit/references/implementation.md`、本書「運用上の不変条件」 |
+| 役割文書とサブエージェント定義、それらが関わる手順 | `.claude/skills/agent-toolkit-edit/references/roles.md`。コンテキスト境界は`agent-toolkit:atk-mode/references/agent-documents.md` |
+| スキルと文書、機構の変更に伴う文書と生成物の追随、観測に基づく技術的条文と監査記録 | `.claude/skills/agent-toolkit-edit/references/documents.md`。資料への参照、実行例、hook登録の`command`、Codex向けのMCP定義は`.claude/skills/agent-toolkit-edit/references/implementation.md`「プラグイン内リソースの参照書式」。スキルの設定値は`agent-basics:agent-document-standards/references/agent-skills.md` |
+| WI処理の工程を担うスキルと役割文書、`atk wi`、`_atk/run_skill.py`、`_atk/orchestrator.py` | `agent-toolkit:atk-mode/references/workflow-overview.md`。ユーザーの判断・操作・観測結果が変わる時は`docs/guide/`の対応する節も読む |
+| process-loop（`atk wi process-loop`） | `docs/development/design-process-loop.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーの決定は`docs/development/concepts-process-loop.md` |
+| `.ps1`・`.ps1.tmpl`・`.psm1`・`.psd1` | `agent-basics:coding-standards/references/powershell.md` |
+| 採番、生成物の同期、導入後の版の確認と報告、作業ツリーの配布物の挙動の確認、hookが新たに操作を止めた時 | `.claude/skills/agent-toolkit-edit/references/distribution.md` |
+| レビュー担当への指示・モデルの割り当て、評価の事例と合成素材 | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` |
+| 確認要否を定める条文 | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` |
+| 週次の指示の削減の試行（`review-session`の`ablation`） | `.claude/skills/agent-toolkit-edit/references/ablation.md` |
 
-## 内部仕様の索引
-
-`agents_server`の共有状態、hookが共有するセッション状態、環境変数はコードから読む。
-委譲先の調査の手順だけは`docs/development/`にある。
-
-| 作業・条件 | 読む所 |
-| --- | --- |
-| `agents_server`の実装と、共有状態の読み書き、保存先、更新主体、利用関係を変更・調査する | `agent-toolkit/agent_toolkit/agents_server_mcp.py`と`agent-toolkit/agent_toolkit/_agents_server/`。statuslineは`rust/claude-statusline/src/agents_server.rs`と`rust/claude-statusline/src/agents_server/` |
-| セッション状態ファイルと内部フラグを設計・変更・調査する | `agent-toolkit/agent_toolkit/_common/session_state.py`と、フラグを読み書きする`agent-toolkit/agent_toolkit/_hooks/`の各モジュール |
-| `agents_server`が起動した委譲先が動かない事象（起動失敗、初期化未到達、無応答、結果の欠落）を調べる | `docs/development/operations-agents-server.md`の手順 |
-| 環境変数を新設・変更する、既存の環境変数の名前、用途、参照主体を確かめる | `agent-toolkit/agent_toolkit/`を変数名で検索する。private-notesの解決は`_common/private_notes.py`、委譲先の印と委譲元の識別子は`_common/delegated_session.py` |
+`agents_server`の共有状態、セッション状態と内部フラグ、環境変数の仕様はコードから読む。
+場所は`agent-toolkit/agent_toolkit/_agents_server/`、`_common/session_state.py`、statuslineの`rust/claude-statusline/src/agents_server/`である。
+private-notesの解決は`_common/private_notes.py`、委譲先の印と委譲元の識別子は`_common/delegated_session.py`にある。
+起動した委譲先が動かない時（起動失敗、無応答、結果の欠落）は、`docs/development/operations-agents-server.md`の手順で調べる。
 
 ## ファイル構成と参照方向
 
