@@ -78,6 +78,8 @@ class _World:
     posted: int | None = None
     unread: list[str] = dataclasses.field(default_factory=list)
     """動作中のエンジンが受け取り、まだ読んでいない追送。エンジンが止まると失われる。  pyfltr: allow-comment"""
+    received: int = 0
+    """実行中のturnが、すぐには読まない追送を受け取った回数。  pyfltr: allow-comment"""
     unanswered: list[str] = dataclasses.field(default_factory=list)
     """会話の記録に入ったが、応答する前にエンジンが止まった追送。次に会話を続けた時に実行する。  pyfltr: allow-comment"""
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
@@ -228,10 +230,10 @@ class _Engine(FakeBackend):
         self.world = world
 
     async def _work(self, session: state.SessionState) -> None:
-        for step in range(3):
+        if self.world.operation in _UNREAD:
+            await self._hold_turn(session)
+        for _ in range(3):
             await asyncio.sleep(0)
-            if step == 1 and session.status == "running" and not self.world.dead:
-                self.world.read_unread()
             session.observe_model_output()
             session.touch()
             await self._notify()
@@ -243,6 +245,18 @@ class _Engine(FakeBackend):
             if self.world.operation == "send-unread-left":
                 self.world.record_unread()
             await self._notify()
+
+    async def _hold_turn(self, session: state.SessionState) -> None:
+        """届いた追送を受け取るまでturnを続け、受け取ってから読むまでにもrunnerを数周動かす。  pyfltr: allow-comment"""
+        world = self.world
+        deadline = asyncio.get_running_loop().time() + 1.0
+        while not world.unread and not world.dead and _send_waits() and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0)
+        for _ in range(30 if world.unread else 0):
+            await asyncio.sleep(0)
+            session.touch()
+        if world.operation == "send-unread" and session.status == "running" and not world.dead:
+            world.read_unread()
 
     async def _notify(self) -> None:
         async with self.condition:
@@ -278,6 +292,7 @@ class _Engine(FakeBackend):
         if steered:
             self.world.alive()
             self.world.unread.append(prompt)
+            self.world.received += 1
         else:
             self.world.deliver(prompt)
         response = await super().send_message(session, prompt)
@@ -294,6 +309,12 @@ class _Engine(FakeBackend):
             session.record_turn_completed()
             session.touch()
         await self._notify()
+
+
+def _send_waits() -> bool:
+    """エンジンへ渡っていない追送があるか。  pyfltr: allow-comment"""
+    with _writes_uncounted(), agents_db.connect() as connection:
+        return any(row["kind"] == "send" and row["response"] is None for row in agents_db.open_requests(connection, _AGENT))
 
 
 def _create() -> None:
@@ -518,9 +539,11 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         violations = _run(world)
         if operation == "replace" and kill_at is None:
             assert world.executed[_TOKENS[1]] == 1, "交代した会話が始まっていない"
+        received[0] += world.received
         assert not violations, f"{operation} 届く位置={arrives} 止める位置={kill_at}: {'; '.join(violations)}"
         return world.boundary
 
+    received = [0]
     step = 1 if _EXHAUSTIVE else 5
     total = explore(10_000, None)
     explored = 0
@@ -531,3 +554,4 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
             explored += 1
     print(f"{operation}: 書き込みの前後{total}か所、組{explored}件")
     assert explored > 10
+    assert operation not in _UNREAD or received[0] > 10, "追送が実行中のturnへ届いていない"
