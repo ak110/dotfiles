@@ -96,23 +96,21 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
    `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
    終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
 
-手動の起動は`timeout <秒> uv run ...`で包んで背景で起動し、同じシェルで直後に`$!`でその`timeout`のPIDを控える。
-止める前に`ps`でそのPIDの子孫（`uv`、`python`、`--isolated-child`付きの`python`）のPIDも控え、`timeout`のPIDだけへ`kill`を送り、控えた全PIDが終わったことを確かめてから一時領域を回収する。
-パターン一致の`pkill`・`killall`はhookが遮断する。
+手動の起動は`timeout <秒> uv run ...`で背景に置き、直後の`$!`のPIDを控える。
+止める時はそのPIDだけへ`kill`を送り、先に`ps`で控えた子孫（`uv`、`python`、`--isolated-child`付きの`python`）も終わったことを確かめてから一時領域を回収する（名前の一致では止めない）。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
 
 ローカルの失敗証拠は、OSの一時ディレクトリ内のブラウザー試験専用領域に直近3回分を保持する。
 pytest末尾の「ブラウザー試験の失敗」で保存先を確認する。
 CIではブラウザー失敗証拠のartifactにある。
 
-CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の起動形（`--entrypoint bash --user root`、読み取り専用の複製元と専用ボリューム）を使う。
-画面試験では、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）に合わせて`--init`と`--env PYTHONDEVMODE=1 --env UV_FROZEN=1 --env UV_PYTHON=3.15`を加える。
-コンテナー内の準備は`.github/actions/ci-browser-e2e/action.yml`の手順と同じである。
-複製の後に`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`を実行する。
-個別の試験を確かめるときは、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
-`addopts`を空にしないと既定の並列実行が残り、コンテナー内では起動準備が時間切れで失敗することがある。
-CIでは個々の試験を90秒（`PYTEST_TIMEOUT=90`）、依存の導入から結果の保存までを16分、準備を含むジョブ全体を22分（`browser-e2e-shards`の`timeout-minutes: 22`）で打ち切る。
-試験の失敗箇所と例外は、全件の終了を待たずに `PYTEST_REPORT_FAILURES_IMMEDIATELY=1` でログへ出す。
-試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。
-`--env PYTEST_TIMEOUT=90 --env PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`を付ける。
-CIのjobのログで、準備の各段と試験の所要、最後に動いていた試験を確かめ、手元では同じ分割の合計所要を測って比べる。
+CIの画面試験（`browser-e2e`）の失敗を同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の形で起動する。
+起動には`--init`と、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）の環境変数を加える。
+準備と実行の条件は`.github/actions/ci-browser-e2e/action.yml`に合わせる。
+`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`の順に準備する。
+
+- 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
+  `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。
+- 試験単位の時間切れや分割に関わる失敗は、`PYTEST_TIMEOUT=90`と`PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加えて再現する。
+  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`を付ける。
+  CIのjobのログの、準備の各段と試験の所要、最後に動いていた試験を、手元の同じ分割と比べる。

@@ -29,7 +29,7 @@ verifies:
 `agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py`は、転送プロセスの再接続の有界の網羅検査である。
 実際の`forward`・`ensure_service`・`GenerationRegistry`を動かし、転送プロセスの手順と環境の出来事のすべての合流を、選択を記録して再実行する深さ優先の探索で列挙する。
 取り消しと応答の競合は、再接続の探索とは別に420通りの順序で検査する。
-検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
@@ -38,19 +38,7 @@ verifies:
 uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_agents_server/service_forward_{reconnect_interleaving,link,redirect}_test.py
 ```
 
-- 10シナリオで合計266通りを列挙する。
-  このほか、別系統が先に公開された後の更新候補の再予約・公開の前後に、通常接続の索引予約を入れた4通りを検査する。
-  この4通りは、再予約だけでは共有受付が変わらず、通常側の予約も受付を戻さないことを確かめる索引の検査で、MCPの接続を起動しない。
-  同世代の再起動は、先発の終了と後処理の順序を保ち、後発の発見記録の書き込みを合流させる3通りも検査する。
-  実際の索引と発見記録を使って、生存する先発の記録が上書きされず、先発の遅れた後処理が後発の記録を消さないことを確かめる。
-  逆に、後発が生存する先発（常駐）を生存と判定できずに（アクセス拒否など）その記録を上書きした場合も検査する。
-  常駐の`ServiceCoordinator.tick`による受付の取り戻しを、後発の終了処理（`withdraw_idle`、`remove_ready`、終了）と強制終了の各区切りへ入れた6通りである。
-  後発の終了後に旧版の世代の`GenerationRegistry.restore`が受付を戻す場合も検査する。
-  後発の終了（`exit`）を先頭に固定し、その後の`restore`・`remove_ready`・`retire`のすべての並び（6通り）について、`exit`の前を含む5か所の区切りのどれか1つへ常駐の点検を入れた30通りである。
-  各順序の末尾でも必ず点検する。
-  `exit`の前の点検は、後発の生存中に受付を変えないことを確かめる。
-  プロセスの生死は代用する。
-  通常の試験（`make test`、CI）にも全件で入る。
+- 通常の試験（`make test`、CI）にも全件で入る。
 - `test_cancel_orders`で取り消しと応答の競合を420通り検査し、旧接続の受信終了と次の要求は`service_forward_link_test.py`と`service_forward_redirect_test.py`で確かめる。
 - 出力はシナリオごとに、順序の数、所要、終了コードと起動の回数の分布、違反した性質と最初の反例（手順の列）である。
 
@@ -74,7 +62,7 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 - 環境の出来事の順序はシナリオごとに固定し、転送プロセスの手順とだけ合流させる。
   - `switch`: `B.start`、`B.publish`、`A.close`、`A.retire`、`A.exit`。
     `service.run`は公開後のredirectとackの後に接続口を閉じ、`finally`で退役を記録してから終了する。
-  - `shutdown`: `holder.acquire`、`A.close`、`A.exit`、`holder.release`（WI 20261130-021716-001の順序）。
+  - `shutdown`: `holder.acquire`、`A.close`、`A.exit`、`holder.release`。
   - `unlocked-shutdown`: 起動ロックを別の処理が保持しない状態で、`A.close`の後に`A.exit`が生じる。
   - `late-publish`: Bの準備後、`A.close`と`A.exit`の間にBが公開される。
     旧コードを再予約せず、新しい公開先へ切り替える。
@@ -87,10 +75,16 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
     拒否は解除されるまで続くものとして、解除までの読み直しを1手順にまとめる。
     拒否が解除されない場合の期限切れと診断は`service_forward_startup_test.py`の単体の試験が確かめる。
   - `redirect-open`: `B.start`、`B.publish`、`A.redirect`、`A.retire`。
-    旧世代Aが切替を送った後も接続を閉じない（更新前の旧世代や、別の接続の未ACKで退役できない場合。WI 20261213-144739-001）。
+    旧世代Aが切替を送った後も接続を閉じない（更新前の旧世代や、別の接続の未ACKで退役できない場合）。
   - `redirect-close`: `B.start`、`B.publish`、`A.redirect`、`A.close`、`A.retire`、`A.exit`。
     切替の後に旧世代Aが接続を閉じる。
     切替の後に応答待ちが残る場合と、送信先を失った間の要求の期限は`service_forward_redirect_test.py`の単体の試験が確かめる。
+- シナリオとは別に、実際の索引と発見記録で次の順序を検査する（プロセスの生死は代用し、MCPの接続は起動しない）。
+  - 別系統が先に公開された後の、更新候補の再予約・公開の前後に、通常接続の索引予約を入れる（性質4）。
+  - 同世代の再起動で、先発の終了と後処理の順序を保ち、後発の発見記録の書き込みを合流させる（性質5）。
+  - 後発が生存する先発（常駐）の記録を上書きした場合に、常駐の`ServiceCoordinator.tick`による取り戻しを、後発の終了処理（`withdraw_idle`、`remove_ready`、終了）と強制終了の各区切りへ入れる（性質6）。
+  - 後発の終了（`exit`）の後の`restore`・`remove_ready`・`retire`のすべての並びで、`exit`の前を含む5か所の区切りのどれか1つへ常駐の点検を入れ、末尾でも必ず点検する（性質7）。
+    `exit`の前の点検は、後発の生存中に受付を変えないことを確かめる。
 - 前提:
   - 配布ルートRから計算するコード識別子はAである（`code_identity`を固定する）。
     Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じバージョン番号でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
@@ -105,7 +99,7 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
   - 接続先が接続を閉じず、残る出来事もなければ、ホストの入力終了で転送プロセスを終える。
   - 範囲は、旧世代1つ、新世代1つ、別の処理による起動ロックの保持1回、転送プロセス1つである。
   - 管理領域は削除されない（起動ロックの取得後の`file_lock.still_at`は常に真とする）。
-    退役（`GenerationRegistry.retire`）は実際に行うため、読み取った受付の予約が索引から整理され、起動ロックの取得後の予約の確認でやり直す順序はこの網羅検査に含まれる（「結果」の`late-publish`）。
+    退役（`GenerationRegistry.retire`）は実際に行うため、読み取った受付の予約が索引から整理され、起動ロックの取得後の予約の確認でやり直す順序はこの網羅検査に含まれる（`late-publish`）。
     使い終わった隔離領域の削除と、予約・ロックの取り直しの順序は単体の試験が確かめ、この網羅検査の範囲に含めない。
     `service_prune_test.py`は、世代索引のロックを開いた後、取る前に領域が消される順序で、作り直した領域で取り直して予約を書くことを確かめる。
     `service_forward_startup_test.py`の`test_startup_after_area_removal_publishes_a_valid_reservation`は、`ensure_service`が予約か受付の読み取りの後に領域を失う次の3つの順序で、予約からやり直し、起動ロックを取った領域の予約で起動・公開することを確かめる。
@@ -113,9 +107,6 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
     起動の試行は初回を含めて最大3回で、3回とも予約を失う順序と、Windowsの実機での移動は確かめていない。
 
 ## 性質と害
-
-性質1〜8の出発点は、WI 20261130-021716-001の反映内容と完成条件、`forward`の再接続のコメント、commit `01e31f5c1`の説明である。
-文面は、実装を担当していない別の担当が契約と照らしてレビューし、指摘に沿って`switch-shutdown`と、ホストの入力終了の前提を加えた。
 
 | 性質 | 破れたときの害 |
 | --- | --- |
@@ -152,9 +143,8 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 起動中の保留送信、切替後に取り消しより先に届く新規要求、見張りの打ち切りは含めない。
 旧接続が応答しないときの受信の終了と次の要求は、別に`service_forward_link_test.py`と`service_forward_redirect_test.py`でパイプを使って確かめる。
 
-## 結果
+## 範囲外
 
-全シナリオで違反はない。
 次はモデルの外で、括弧内の試験が直接確かめる。
 
 - 接続先の配布物の選び方（`service_forward_distribution_test.py`）。
@@ -167,25 +157,9 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 - 終了の判定の区分（`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`）。
   `service_session_move.py`の解放の区分（`RELEASED_PHASES`）は試験で確かめていない。
 
-| シナリオ | 順序の数 | 結果の分布 |
-| --- | --- | --- |
-| `switch` | 6 | すべて終了コード0、起動なし |
-| `shutdown` | 6 | すべて終了コード0、起動1回 |
-| `unlocked-shutdown` | 4 | すべて終了コード0、起動1回 |
-| `late-publish` | 29 | すべて終了コード0、起動なし |
-| `switch-shutdown` | 78 | すべて終了コード0、起動1回 |
-| `new-style-switch-shutdown` | 78 | すべて終了コード0、起動1回 |
-| `denied-shutdown` | 10 | すべて終了コード0、起動1回 |
-| `shutdown-denied` | 42 | すべて終了コード0、起動1回 |
-| `redirect-open` | 3 | すべて終了コード0、起動なし |
-| `redirect-close` | 10 | すべて終了コード0、起動なし |
-
-性質7の30通りはすべて、最後の点検で常駐の世代が受付先に戻り、退役の印がない。
 接続と起動は試験の代用処理を使い、実サービスの再接続は検査していない。
 
 ## 検査が働く証拠
-
-変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 変異は、変数`AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
@@ -204,15 +178,10 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 - 取り戻しの側の生存確認を外す変異。
   後発が生存する間は`GenerationRegistry.write_ready`の生存確認が書き込みを拒むためである。
 
-## 欠陥と検証の誤りの区別
-
-反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-反例は、手順の名前の列である。
-起こらない手順がある時に疑う検査の枠組みは、シナリオの順序、代用、前提である。
-
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 反例は、手順の名前の列である。
+  起こらない手順がある時に疑う検査の枠組みは、シナリオの順序、代用、前提である。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足したときは、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。
 - 取り消しの処理に状態や出来事を足したときは、`test_cancel_orders`の初期状態と列挙する順序を見直し、性質9の判定と検査範囲を合わせる。

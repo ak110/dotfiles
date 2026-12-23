@@ -4,6 +4,8 @@ user-invocable: false
 description: >
   `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`配下のコマンドラインツール、スクリプト、フックスクリプトを
   新規作成・編集するときに使う。
+  LinuxとWindowsのペアファイル（`.sh`と`.cmd`・`.ps1`、`bin/<name>`と`bin/<name>.cmd`、`.sh.tmpl`と`-windows.ps1.tmpl`、
+  `*.posix.json`と`*.win32.json`など。置き場所を問わない）を編集するときにも使う。
   配置規約、実装規約、PEP 723、cmdファイルのエンコーディングを扱う。テストの配置は`develop-dotfiles`が扱う。
 ---
 
@@ -28,6 +30,19 @@ description: >
 - 単純なコマンドラッパーは`scripts/new_bin_cmd.py <name> <command...>`で`bin/<name>`と`bin/<name>.cmd`の対を生成する。
 - 起動頻度の高いフックやstatusline相当のスクリプトは、Windowsでの`uv run`の起動の費用を考え、ネイティブバイナリ化を第一候補にする（先例は`rust/claude-statusline/`）。
 - `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:coding-standards/references/rust.md`に従う。
+
+## Linux/Windowsのペアファイル
+
+片方のOSだけが古い挙動のまま残らないよう、ファイル名の対応するもう一方を特定してから着手し、両方を同じ変更で直す。
+
+- 差は、プラットフォーム固有の記法と作法だけにする。
+  書き方は`agent-basics:coding-standards/references/powershell.md`と`agent-basics:coding-standards/references/bash.md`に従う。
+- 新しいペアは両方を同時に足し、OSごとの配布の制御が要るなら`.chezmoiignore`へ除外の設定を足す。
+- PowerShellでBOMなしUTF-8のテキストを出す時は`System.Text.UTF8Encoding`のインスタンスを使う（`install-claude.ps1`の`$script:utf8NoBom`）。
+- `.sh.tmpl`の`set`のオプションは`.chezmoi-source/run_after_post-apply.sh.tmpl`に合わせる。
+- 実行できる側は実際に動かし、直接実行できない側は構文を確かめ、両者の結果を分けて示す。
+  両方のパスを`.claude/skills/develop-dotfiles/references/verification-execution.md`の短い検証に渡す。
+  Windowsの実OSの動作とCIだけのジョブは、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」で確かめる。
 
 ## 実装規約
 
