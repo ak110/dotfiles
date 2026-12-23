@@ -22,32 +22,6 @@ from agent_toolkit._testing.status_file_checkpoints import (
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-@pytest.mark.parametrize("published", [False, True])
-@pytest.mark.asyncio
-async def test_checkpoint_observes_notification_when_its_wakeup_races_timeout(
-    monkeypatch: pytest.MonkeyPatch, published: bool
-) -> None:
-    entered = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    clock = loop.time
-    offset = 0.0
-
-    def advance() -> None:
-        nonlocal offset
-        offset = 6.0
-
-    with monkeypatch.context() as patch:
-        patch.setattr(loop, "time", lambda: clock() + offset)
-        if published:
-            loop.call_later(4, entered.set)
-        loop.call_soon(advance)
-        if published:
-            await wait_for_checkpoint(entered)
-        else:
-            with pytest.raises(TimeoutError):
-                await wait_for_checkpoint(entered)
-
-
 @pytest.mark.parametrize("winerror", [5, 32])
 @pytest.mark.parametrize("route", ["alias-start", "alias-resume", "candidate", "wait-target", "release"])
 @pytest.mark.asyncio

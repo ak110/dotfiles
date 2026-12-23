@@ -576,6 +576,8 @@ class Runner:
             # 終わりを待たない中断（`timeout`が0）は結果を持たないため、結果は待機で届ける。  # pyfltr: allow-comment
             # 依頼は終わりまで残し、途中で落ちても中断を続ける。  # pyfltr: allow-comment
             self.returned_turn = None
+            # この後に利用上限で断られても、次の候補で始め直さない。  # pyfltr: allow-comment
+            session.unstarted_switch_attempted = True
             agents_db.acknowledge(self.connection, message_id, response)
         self.answers[message_id] = dict(response)
 
