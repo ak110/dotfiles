@@ -53,7 +53,7 @@
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、次を実行する。
   `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`
   画面試験（`-m browser`）はこの実行に入らない。
-  統合時検証では`_atk/serve/static/`変更時に対応する`browser_*_test.py`を自動実行する。
+  `_atk/serve/static/`を変えた時の画面試験は、CI全体に成功したHEADではCIの`browser-e2e`が確かめ、それ以外では統合時検証が対応する`browser_*_test.py`を自動実行する。
   選定は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証の実装と観測」にある。
   `_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」を行う。
 - 期待値を持つテスト: `agent-toolkit/agent_toolkit/_hooks/`のエンドユーザー向け通知を変えたら各hookの`<hook名>_test.py`を実行し、通知や復旧案内の撤去では生成関数名と旧文言の両方で別ファイルのmockと期待値も探す。

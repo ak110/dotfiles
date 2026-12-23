@@ -14,14 +14,14 @@
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
 本節と`.claude/skills/develop-dotfiles/references/verification-publishing.md`の公開前の手順は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
-- 統合先の前進や周辺変化による不整合を見逃さないため、統合時の検証は統合準備・統合時のいずれも同一HEADの過去成功を再利用せず毎回判定する。
-  例外は失敗で終わった実行の直後の再実行だけで、同じHEADでその実行が成功させた検査を省く（本書「失敗後に直した候補の再実行」）。
-  試験の選定条件と例外、失敗後に対象を絞る条件と全体へ戻る条件は本書「統合時の検証の実装と観測」に従う。
+- 統合するHEADそのものが候補のCI全体に成功していれば、統合時の検証はCIが実行した検査を繰り返さず、数秒で終わる。
+  統合先と合わせた形をCIが確かめていないHEADと、CIを通さない変更は、手元で検証する。
+  条件と、失敗後に再実行の対象を絞る条件は本書「統合時の検証の実装と観測」に従う。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   失敗した版を他のレーンへ取り込まず、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」に従う。
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
-   レーン固有の検証は、統合時の検証も候補のCIも覆わない検証（受入の操作、候補のCIを通さない変更での画面試験など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
+   レーン固有の検証は、統合時の検証も候補のCIも覆わない検証（受入の操作、候補のCIを通さない変更での画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
    `atk lane handoff`で公開担当へ渡すレーンは、手順2の`scripts/ci_candidate.py`と、統合時の検証（`--integration`）を実行しない。
    CI全体は`atk lane handoff`が一時ブランチで通すため、`verification`にはレーン固有の検証だけを含める。
    ほかのレーンは、実行レビューが収束した後に、候補のCI全体を手順2で通す。
@@ -103,7 +103,23 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 
 統合時の検証は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`で、末尾に統合先の完全OIDを付けて実行する。
 実行の時機と候補は本書「統合の最終検証」に従う。
-共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
+
+次の全部を満たすHEADでは、使った成功記録を1行で示し、CIが実行しない検査だけを確かめて終わる。
+
+- HEADそのものに、候補のCI全体の成功記録がある（取り込み前のHEADから引き継いだ成功は当たらない）。
+- HEADが、指定した統合先のcommitを含む。
+- 作業ツリーに、未追跡のファイルを含む未commitの変更がない。
+
+このとき確かめるのは次の2つである。
+
+- `rust/claude-statusline/`に差分がある時の版の検査
+- 変わった試験のうち、CIのどのjobも実行しない印付きの試験（`pytools/dirsize_browser_test.py`）
+
+CIが無効にしている`claude-plugin-validate`と`function-hooks-types`は、公開担当がpushの前に実行する。
+手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」にある。
+
+上の3条件のどれかを欠くHEADのうち、Pythonファイルか役割文書の変更があり、取り込み前から引き継げる成功記録もないものは、検査を始めずに不合格にする。
+ほかのHEADは、共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
 
 1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
    `agent-toolkit/hooks/*.d.ts`が変わったときは`claude-plugin-validate`が親の`plugin.json`を検証する。
