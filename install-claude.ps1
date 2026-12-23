@@ -10,9 +10,6 @@ $ErrorActionPreference = 'Stop'
 # そのため -BasicsOnly が必須であり、無しで呼ぶと何も変更せず終了コード2で終わる。
 # 黙って agent-basics だけを入れると、agent-toolkit も更新されたと誤解するためである。
 # Claude Code クラウドは install-claude-cloud.sh、claude.ai・Cowork は公開 marketplace を使う。
-#
-# cmd からの使い方 (Claude Code、Codex をインストールしたあとで実行する):
-#   powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ak110/dotfiles/master/install-claude.ps1))) -BasicsOnly"
 
 $basicsPluginId = 'agent-basics@ak110-dotfiles'
 $script:codexMarketplaceReady = $false

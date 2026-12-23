@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -54,3 +55,42 @@ def test_valid_power_input_reaches_body(tmp_path: Path, name: str, args: list[st
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == (["BODY", str(elevated)] if name == "optimize-power-settings.ps1" else ["BODY"])
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_power_settings_finish_for_devices_without_the_value(tmp_path: Path, fails: bool) -> None:
+    """値のない機器や書き込めない機器があっても、残りの機器と結果の表示まで進む。  pyfltr: allow-comment"""
+    assert _POWERSHELL is not None
+    source = Path(__file__).with_name("optimize-power-settings.ps1").read_text(encoding="utf-8-sig")
+    stubs = """
+$script:registry = @{ 'dev1/Device Parameters' = 1; 'dev3/Device Parameters' = 0 }
+function Test-IsAdministrator { $true }
+function Test-Path { $true }
+function Get-ChildItem { foreach ($name in 'dev1', 'dev2', 'dev3') {
+    [pscustomobject]@{ PSPath = $name; PSChildName = $name } } }
+function Get-ItemProperty { param($Path, $Name, $ErrorAction) $key = $Path -replace '\\\\', '/'
+    if ($script:registry.ContainsKey($key)) { [pscustomobject]@{ $Name = $script:registry[$key] } } }
+function Set-ItemProperty { param($Path, $Name, $Value, $Type) $key = $Path -replace '\\\\', '/'
+    if ($env:FAILS -and $key -like 'dev2*') { throw 'denied' }
+    $script:registry[$key] = $Value }
+function Get-PnpDevice {}
+function Get-CimInstance {}
+function powercfg { $global:LASTEXITCODE = 0; '0x00000000'; '0x00000000' }
+"""
+    prefix, found, body = source.partition("if (-not (Test-IsAdministrator)) {")
+    assert found
+    script = tmp_path / "power.ps1"
+    script.write_bytes((prefix + stubs + found + body).encode("utf-8-sig"))
+    result = subprocess.run(
+        [_POWERSHELL, "-NoProfile", "-File", str(script)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "FAILS": "1" if fails else ""},
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert f"書き込み {1 if fails else 2} 件" in result.stdout
+    assert ("書き込み失敗 (dev2): denied" in result.stdout) == fails
+    assert f"のデバイス数 = {2 if fails else 3}" in result.stdout

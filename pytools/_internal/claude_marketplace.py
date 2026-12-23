@@ -64,7 +64,7 @@ def ensure_marketplace() -> bool:
                 return _rewrite_known_marketplaces_entry(local) and _rewrite_settings_extra_known_entry(local)
         return repair_marketplace()
 
-    # file_check is None: 両ファイルとも未登録。CLI 経路で最終確認したうえで登録する。
+    # file_check is None: 未登録。CLI 経路で最終確認したうえで登録する。  pyfltr: allow-comment
     result = claude_common.run_claude(["plugin", "marketplace", "list", "--json"])
     if result is not None and result.returncode == 0:
         try:
@@ -214,12 +214,13 @@ def refresh_marketplace() -> bool:
 
 
 def _check_marketplace_from_file() -> bool | None:
-    """`known_marketplaces.json` と `settings.json.extraKnownMarketplaces` の両方を検査する。
+    """`known_marketplaces.json` と `settings.json.extraKnownMarketplaces` の両方を検査する。  pyfltr: allow-comment
 
     Returns:
-        True: どちらもdirectory型 + dotfiles絶対パスで健全。
+        True: 登録済みで、どちらのファイルの登録もdirectory型 + dotfiles絶対パスで健全。
         False: どちらかが破損している（旧GitHub型・別path・`source`欠落など）。
-        None: 両ファイルとも未登録。CLI経路で新規登録が必要。
+        None: Claude Codeへ未登録。CLI経路で新規登録が必要。
+            `settings.json`だけに正しい登録がある時（`~/.claude/plugins`を消した時など）も、CLIは未登録として扱う。
 
     2ファイルを両方検査する理由:
         CLIの ``claude plugin marketplace remove``/``add`` が両ファイルを同時に
@@ -229,11 +230,9 @@ def _check_marketplace_from_file() -> bool | None:
     """
     known = _load_known_marketplace_entry()
     extra = _load_extra_known_marketplace_entry()
-    if known is None and extra is None:
-        return None
-    if known is not None and not _is_entry_healthy(known):
+    if any(entry is not None and not _is_entry_healthy(entry) for entry in (known, extra)):
         return False
-    return not (extra is not None and not _is_entry_healthy(extra))
+    return None if known is None else True
 
 
 def _load_known_marketplace_entry() -> dict[str, object] | None:
@@ -332,14 +331,24 @@ def _rewrite_settings_extra_known_entry(dotfiles_root: Path) -> bool:
     path = _SETTINGS_JSON_PATH
     if not path.exists():
         return True
-    data = common.load_json_dict(path, tag="marketplace", encoding="utf-8-sig")
-    if data is None:
+    try:
+        source, original = common.read_settings(path)
+    except (OSError, ValueError) as error:
+        logger.info(
+            log_format.format_status("marketplace", f"設定を読めないため登録を書き換えない: {error}"), extra=log_format.SHOW
+        )
         return False
-    extra = data.get("extraKnownMarketplaces")
-    if not isinstance(extra, dict):
-        extra = {}
-        data["extraKnownMarketplaces"] = extra
-    cast("dict[str, object]", extra)[claude_common.MARKETPLACE_NAME] = {
-        "source": {"source": "directory", "path": str(dotfiles_root)},
-    }
-    return common.atomic_write_json(path, data, tag="marketplace", preserve_bom=True)
+    key, name = "extraKnownMarketplaces", claude_common.MARKETPLACE_NAME
+    registered = original.get(key)
+    extra = registered if isinstance(registered, dict) else {}
+    entry = {"source": {"source": "directory", "path": str(dotfiles_root)}}
+    return common.write_settings_hybrid(
+        path,
+        original,
+        original | {key: extra | {name: entry}},
+        tag="marketplace",
+        source=source,
+        preserve_bom=True,
+        check_source=True,
+        owned=(key, name) if name in extra else (key,),
+    )

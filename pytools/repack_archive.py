@@ -521,10 +521,12 @@ def _process_target(
             _write_uncompressed_zip(work_dir, tmp_zip)
             os.replace(tmp_zip, zip_path)
             logger.info("created: %s", zip_path)
-    except Exception:
+    except BaseException:
+        # Ctrl+Cでも、原本をバックアップ先に置いたまま終えない。  pyfltr: allow-comment
         if not dry_run:
             if work_dir is not None:
                 shutil.rmtree(work_dir, ignore_errors=True)
+            (parent / f"{stem}.zip.tmp").unlink(missing_ok=True)
             if bk_entry.exists() and not target.exists():
                 shutil.move(str(bk_entry), str(target))
         raise
@@ -970,7 +972,7 @@ def _write_uncompressed_zip(work_dir: pathlib.Path, zip_path: pathlib.Path) -> N
     )
     with (
         tqdm.tqdm(total=len(files), desc="zip", unit="file", ascii=True, ncols=100) as pbar,
-        zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf,
+        zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED, strict_timestamps=False) as zf,
     ):
         for file in files:
             rel = file.relative_to(work_dir).as_posix()

@@ -150,3 +150,20 @@ def test_run_logs_previous_completed_and_deferred_results(tmp_path, monkeypatch,
     prune_codex_sessions._write_record(prune_codex_sessions.Result.DEFERRED, 3, "残り5件は次回の更新で削除する")
     assert not prune_codex_sessions.run().notices
     assert "3件削除、残り5件は次回の更新で削除する" in caplog.text
+
+
+def test_delete_expired_keeps_session_resumed_while_waiting(tmp_path, monkeypatch):
+    home = _isolate(tmp_path, monkeypatch)
+    first = _rollout(home / "sessions", _ID_OLD, _OLD)
+    resumed = _rollout(home / "archived_sessions", _ID_ARCHIVED, _OLD)
+    calls: list[str] = []
+
+    def delete(command, **_kwargs):
+        calls.append(command[-1])
+        first.unlink()
+        os.utime(resumed)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(common, "run_subprocess", delete)
+    result, deleted, _detail = prune_codex_sessions.delete_expired()
+    assert (result, deleted, calls) == (prune_codex_sessions.Result.COMPLETED, 1, [_ID_OLD])

@@ -1,4 +1,5 @@
 import contextlib
+import os
 import pathlib
 import struct
 import subprocess
@@ -436,6 +437,29 @@ class TestProcessDirectory:
 
         assert (tmp_path / "bk" / "book").exists()
         assert not src.exists()
+
+    def test_directory_with_timestamp_before_zip_epoch(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        source = _make_source(tmp_path, "directory", {"old.txt": b"old"})
+        os.utime(source / "old.txt", (0, 0))
+
+        assert _run_main(monkeypatch, ["--no-trash", str(source)]) == 0
+        assert _zip_entries(tmp_path / "book.zip") == {"old.txt"}
+
+    @pytest.mark.parametrize("error", [KeyboardInterrupt, OSError])
+    def test_stop_while_writing_zip_restores_source(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
+    ) -> None:
+        source = _make_source(tmp_path, "directory", {"page.txt": b"page"})
+
+        def stop(*_args: object, **_kwargs: object) -> None:
+            raise error
+
+        monkeypatch.setattr(zipfile.ZipFile, "write", stop)
+        with pytest.raises(KeyboardInterrupt) if error is KeyboardInterrupt else contextlib.nullcontext():
+            assert _run_main(monkeypatch, ["--no-trash", str(source)]) == 1
+
+        assert (source / "page.txt").is_file()
+        assert {path.name for path in tmp_path.iterdir()} == {"book", "bk"}
 
     def test_directory_ignore_dirs_are_removed_between_flattening_passes(
         self,

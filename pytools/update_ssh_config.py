@@ -57,7 +57,7 @@ def _generate_ssh_config(ssh_dir: Path) -> bool:
     if config_path.exists() and not backup_path.exists():
         shutil.copy2(config_path, backup_path)
         logger.info(log_format.format_status(short, f"バックアップを作成: {log_format.home_short(backup_path)}"))
-    if not common.atomic_write_text(config_path, new_content, mode=0o600):
+    if not common.atomic_write_text(common.link_destination(config_path), new_content, mode=0o600):
         raise OSError(f"{short} の書き込みに失敗")
     logger.info(log_format.format_status(short, "更新しました"))
     return True
@@ -77,7 +77,7 @@ def _generate_authorized_keys(ssh_dir: Path) -> bool:
     if content is None:
         logger.info(log_format.format_status(short, "変更なし (追加鍵 0 件)"))
         return False
-    if not common.atomic_write_text(ak_path, content, mode=0o600):
+    if not common.atomic_write_text(common.link_destination(ak_path), content, mode=0o600):
         raise OSError(f"{short} の書き込みに失敗")
     logger.info(log_format.format_status(short, f"{added} 件の鍵を追加しました"))
     return True

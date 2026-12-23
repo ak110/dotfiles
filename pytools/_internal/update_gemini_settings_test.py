@@ -106,3 +106,12 @@ def test_run_rejects_invalid_settings_without_overwriting(tmp_path: pathlib.Path
     with pytest.raises(ValueError):
         update_gemini_settings.run(home=tmp_path, dotfiles_root=REPO_ROOT)
     assert settings.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("content", ["", "\ufeff{}"], ids=["empty", "bom"])
+def test_run_accepts_empty_and_bom_settings(tmp_path: pathlib.Path, content: str) -> None:
+    settings = tmp_path / ".gemini/settings.json"
+    settings.parent.mkdir()
+    settings.write_text(content, encoding="utf-8")
+    assert update_gemini_settings.run(home=tmp_path, dotfiles_root=REPO_ROOT).changed
+    assert pytilpack.jsonc.loads(settings.read_text(encoding="utf-8"))["general"]["topicUpdateNarration"] is False

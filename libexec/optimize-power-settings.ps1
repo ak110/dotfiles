@@ -42,10 +42,19 @@ function Invoke-SelfElevate {
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments
 }
 
+function Get-RegistryValue {
+    param(
+        [Parameter(Mandatory = $true)] [string]$Path,
+        [Parameter(Mandatory = $true)] [string]$Name
+    )
+    # 値がなければ何も返さない。結果の属性を直接読むと、StrictModeでは値のない機器で例外になる。  pyfltr: allow-comment
+    Get-ItemProperty -Path $Path -Name $Name -ErrorAction SilentlyContinue | Select-Object -ExpandProperty $Name
+}
+
 function Disable-FastStartup {
     $regPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
     $regName = 'HiberbootEnabled'
-    $current = (Get-ItemProperty -Path $regPath -Name $regName -ErrorAction SilentlyContinue).$regName
+    $current = Get-RegistryValue -Path $regPath -Name $regName
     if ($current -eq 0) {
         Write-Host "HiberbootEnabled: 既に 0 のため変更なし"
     }
@@ -101,9 +110,10 @@ function Disable-PerDeviceUsbPowerManagement {
         Get-ChildItem -Path $usbEnumPath -Recurse -ErrorAction SilentlyContinue |
         Where-Object { Test-Path (Join-Path $_.PSPath 'Device Parameters') } |
         ForEach-Object {
+            $deviceName = $_.PSChildName
             $deviceParamsPath = Join-Path $_.PSPath 'Device Parameters'
             try {
-                $current = (Get-ItemProperty -Path $deviceParamsPath -Name 'SelectiveSuspendEnabled' -ErrorAction SilentlyContinue).SelectiveSuspendEnabled
+                $current = Get-RegistryValue -Path $deviceParamsPath -Name 'SelectiveSuspendEnabled'
                 if ($current -ne 0) {
                     Set-ItemProperty -Path $deviceParamsPath -Name 'SelectiveSuspendEnabled' -Value 0 -Type DWord
                     $writeCount++
@@ -111,7 +121,7 @@ function Disable-PerDeviceUsbPowerManagement {
             }
             catch {
                 $failureCount++
-                Write-Host ("per-device USB power management: レジストリ書き込み失敗 ({0}): {1}。処理は継続します。次の操作: 表示されたUSBデバイスの権限を確認し、管理者権限でoptimize-power-settingsを再実行してください。" -f $_.PSChildName, $_.Exception.Message)
+                Write-Host ("per-device USB power management: レジストリ書き込み失敗 ({0}): {1}。処理は継続します。次の操作: 表示されたUSBデバイスの権限を確認し、管理者権限でoptimize-power-settingsを再実行してください。" -f $deviceName, $_.Exception.Message)
             }
         }
     }
@@ -161,14 +171,14 @@ function Show-CurrentState {
     Write-Host "=== 適用後の状態 ==="
 
     $regPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
-    $hiber = (Get-ItemProperty -Path $regPath -Name 'HiberbootEnabled' -ErrorAction SilentlyContinue).HiberbootEnabled
+    $hiber = Get-RegistryValue -Path $regPath -Name 'HiberbootEnabled'
     Write-Host ("HiberbootEnabled = {0}" -f $hiber)
 
     Write-Host ""
-    $perDeviceCount = (Get-ChildItem -Path 'HKLM:\SYSTEM\CurrentControlSet\Enum\USB' -Recurse -ErrorAction SilentlyContinue |
+    $perDeviceCount = @(Get-ChildItem -Path 'HKLM:\SYSTEM\CurrentControlSet\Enum\USB' -Recurse -ErrorAction SilentlyContinue |
         Where-Object { Test-Path (Join-Path $_.PSPath 'Device Parameters') } |
         ForEach-Object {
-            (Get-ItemProperty -Path (Join-Path $_.PSPath 'Device Parameters') -Name 'SelectiveSuspendEnabled' -ErrorAction SilentlyContinue).SelectiveSuspendEnabled -eq 0
+            (Get-RegistryValue -Path (Join-Path $_.PSPath 'Device Parameters') -Name 'SelectiveSuspendEnabled') -eq 0
         } | Where-Object { $_ }).Count
     Write-Host ("per-device USB power management: SelectiveSuspendEnabled=0 のデバイス数 = {0}" -f $perDeviceCount)
 

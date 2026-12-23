@@ -483,6 +483,12 @@ class TestJsoncCommentPreservation:
         assert mod.run().changed
         assert path.read_bytes() == b'// {\r\n{\r\n  "cleanupPeriodDays": 180\r\n  /* empty */\r\n}\r\n'
 
+    def test_run_accepts_empty_settings(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        path = _setup_run_paths(tmp_path, monkeypatch, {"cleanupPeriodDays": 180})
+        path.write_bytes(b"")
+        assert mod.run().changed
+        assert json.loads(path.read_bytes()) == {"cleanupPeriodDays": 180}
+
     def test_run_leaves_invalid_jsonc_untouched(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         path = _setup_run_paths(tmp_path, monkeypatch, {"cleanupPeriodDays": 180})
         source = b'{\n  // incomplete value\n  "theme":\n}\n'
