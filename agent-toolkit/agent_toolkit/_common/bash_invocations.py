@@ -65,6 +65,11 @@ class BashInvocation:
     standalone_assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
     outputs_without_pipes: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    stdin_text: str | None = None
+    """標準入力になるheredoc・here-stringの本文。`cat <<E |`で渡るものを含む。なければ`None`。  pyfltr: allow-comment"""
+
+    stdin_expands: bool = False
+    """`stdin_text`が展開を含みうり、実行時の値と一致すると確定できないか。  pyfltr: allow-comment"""
 
     @property
     def output_pipe(self) -> bool:
@@ -87,6 +92,7 @@ class _BashToken:
     unquoted: str = ""
     variable_value: str = ""
     unknown_word_source: str = ""
+    heredoc: tuple[str, bool] | None = None
 
 
 _BASH_REDIRECTION = re.compile(r"[0-9]*(?:&>>|&>|<<-|<<<|>>|<<|<>|<&|>&|>\||>|<)")
@@ -279,9 +285,10 @@ def bash_reference_words(command: str) -> tuple[str | None, ...]:
 
 
 def _bash_tokens(command: str) -> list[_BashToken]:
+    heredocs = {body.operator_start: body for body in heredoc_bodies(command)}
     heredoc_substitutions = {
-        body.operator_start: tuple(source for _, source in _active_substitutions(command[body.start : body.end]))
-        for body in heredoc_bodies(command)
+        start: tuple(source for _, source in _active_substitutions(command[body.start : body.end]))
+        for start, body in heredocs.items()
         if body.expands
     }
     masked = mask_heredoc_bodies(command)
@@ -310,8 +317,14 @@ def _bash_tokens(command: str) -> list[_BashToken]:
         if redirect is not None or operator is not None:
             value = redirect.group() if redirect is not None else operator
             assert value is not None
-            nested = heredoc_substitutions.get(index + len(value) - len(value.lstrip("0123456789")), ()) if redirect else ()
-            tokens.append(_BashToken(value, operator=True, nested=nested))
+            operator_start = index + len(value) - len(value.lstrip("0123456789"))
+            nested = heredoc_substitutions.get(operator_start, ()) if redirect else ()
+            body = heredocs.get(operator_start) if redirect else None
+            heredoc = None
+            if body is not None:
+                text = command[body.start : body.end]
+                heredoc = text, body.expands and re.search(r"[$`\\]", text) is not None
+            tokens.append(_BashToken(value, operator=True, nested=nested, heredoc=heredoc))
             index += len(value)
             continue
         word_start = index
@@ -559,6 +572,7 @@ def _bash_command_list(
             current = []
             words = []
         redirects: list[tuple[str, _BashToken]] = []
+        stdin: tuple[str, bool] | None = None
         heredoc_commands: list[BashInvocation] = []
         while index < len(tokens):
             token = tokens[index]
@@ -567,6 +581,10 @@ def _bash_command_list(
                     if index + 1 >= len(tokens) or tokens[index + 1].operator:
                         raise ValueError("リダイレクト先がない")
                     redirects.append((token.value, tokens[index + 1]))
+                    if token.value.lstrip("0").startswith("<"):
+                        stdin = token.heredoc
+                        if token.value.lstrip("0") == "<<<" and tokens[index + 1].known:
+                            stdin = tokens[index + 1].value, False
                     heredoc_commands.extend(_captured_invocations(token.nested))
                     index += 2
                     continue
@@ -607,6 +625,17 @@ def _bash_command_list(
                 inline_input = operator in {"<<", "<<-", "<<<"}
         if pipeline_start < len(result):
             inline_input |= any(item.inline_input for item in result[pipeline_start:])
+            upstream = result[-1]
+            if not any(raw.lstrip("0").startswith("<") for raw, _ in redirects) and upstream.segment.tokens == ("cat",):
+                stdin = (upstream.stdin_text, upstream.stdin_expands) if upstream.stdin_text is not None else None
+        if stdin is not None:
+            # グループ全体の入力は、読むコマンドを確定できないため、単独のコマンドだけに持たせる。  # pyfltr: allow-comment
+            current = [
+                dataclasses.replace(item, stdin_text=stdin[0], stdin_expands=stdin[1])
+                if not grouped and not item.captured
+                else item
+                for item in current
+            ]
         if inline_input:
             current = [dataclasses.replace(item, inline_input=True) for item in current]
         if coprocess or separator in PIPE_SEPARATORS or pipeline_start < len(result):

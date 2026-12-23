@@ -272,7 +272,7 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
 
 
 def _decide_model_settings(payload: dict, command: str, session_id: str, shell: Decision, *, is_codex: bool) -> Decision:
-    changes = setting_changes.protected_changes(command)
+    changes = setting_changes.protected_changes(command, powershell=payload.get("tool_name") == "PowerShell")
     if not changes:
         return shell
     writes = changes.writes
@@ -292,7 +292,7 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
         return dataclasses.replace(
             shell, allow=True, context=f"UWI {approved}でユーザーが承認した接続・課金の設定の変更と一致したため通す。"
         )
-    guidance = config_approvals.pace_release_guidance(writes)
+    guidance = config_approvals.pace_release_guidance(writes) + config_approvals.unread_key_guidance(writes)
     # Antigravityのhookは確認を出す応答を持たないため、確認に答える人がいない実行と同じく止める。  # pyfltr: allow-comment
     if is_codex or is_antigravity_payload(payload) or delegated_session.is_delegated(os.environ):
         return Decision(

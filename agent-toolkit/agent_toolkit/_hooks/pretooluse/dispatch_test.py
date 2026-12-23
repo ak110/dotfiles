@@ -127,6 +127,33 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ('cat <<EOF\n$(printf %s "$(atk config set claude_payg_weekly_budget_usd 10)")\nEOF', True),
         ("cat <<'EOF'\n$(atk config set codex_payg_weekly_budget_usd 10)\nEOF", False),
         ("cat <<EOF\n$(atk config set session_review_auto_start false)\nEOF", False),
+        *(
+            (form.replace("CHANGE", "atk config set claude_payg_weekly_budget_usd 10"), True)
+            for form in (
+                "if true; then CHANGE; fi",
+                "for i in 1; do CHANGE; done",
+                "(CHANGE)",
+                "{ CHANGE; }",
+                "! CHANGE",
+                "time CHANGE",
+                "x=$(CHANGE)",
+                "bash <<'E'\nCHANGE\nE",
+                "cat <<'E' | bash -s\nCHANGE\nE",
+            )
+        ),
+        *(
+            (form.replace("CHANGE", "atk config set claude_payg_weekly_budget_usd 10"), False)
+            for form in (
+                "echo 'CHANGE'",
+                "grep -r 'CHANGE' docs",
+                "cat > note.md <<'E'\nCHANGE\nE",
+                "bash check.sh <<'E'\nCHANGE\nE",
+            )
+        ),
+        ("K=claude_payg_weekly_budget_usd; atk config set $K 10", True),
+        ("K=review_models; atk config set $K codex:sol", False),
+        ('atk config set "$K" 10', True),
+        ('atk config get "$K"', False),
         ("atk config show", False),
         ("atk config set session_review_auto_start false", False),
         ('atk config update <<\'JSON\'\n{"action":"temporary-clear"}\nJSON', True),
@@ -157,6 +184,14 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
         assert "接続・課金の設定" in specific["permissionDecisionReason"]
     if protected:
         assert "atk config approval-request" in specific["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("command", ['atk config set "$K" 10', "for k in a b; do atk config temporary set $k x; done"])
+def test_unread_setting_key_explains_how_to_avoid_the_approval(command):
+    result = _run({"tool_name": "Bash", "tool_input": {"command": command}}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
+    specific = json.loads(result.stdout)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "deny"
+    assert "キーを直接書いて" in specific["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(
