@@ -43,7 +43,8 @@ atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"ord
 <!-- 生成元: skills/delegate/roles/order-review.subagent.md「出力」。手動編集しない。 -->
 ## 順序のレビューの返却契約
 
-起動時に届いた「返却形式の受け渡し」に従い、指摘の全部を、害の大きい順に番号を付けて次の形式のみで返す。
+起動時に届いた「返却形式の受け渡し」に従い、次の形式のみを返す。
+指摘は全部を、害の大きい順に番号を付けて書く。
 
 ```text
 状態: completed
