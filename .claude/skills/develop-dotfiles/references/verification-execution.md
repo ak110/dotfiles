@@ -80,7 +80,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 - 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、検査が失敗することを確かめる。
   未検出と判定不能（時間切れなど）を分け、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
-- 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
+- 対象の順序・ロック・保存の仕方か、検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
   差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先とスキルの一覧を合わせて直す。
   性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
 - 反例が出たら、各手順が実際のコードで起こりうるかを確かめる。
