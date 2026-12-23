@@ -12,7 +12,8 @@ import json
 import pathlib
 from typing import Any
 
-from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _parse_time, _Session
+from agent_toolkit._common import display_time
+from wi_stage_costs_records import _LANE_ROLE, _LANE_RUN_ROLE, _Session
 
 METHODS = {
     "exec": "execの担当",
@@ -52,10 +53,12 @@ def _lane_run(raw: dict[str, Any]) -> LaneRun:
     for step in raw["steps"]:
         if step["session_id"] is None:
             continue
-        started = _parse_time(step["started_at"])
+        started = display_time.parse_or_utc(step["started_at"])
         if started is None:
             raise ValueError(f"工程の開始時刻を読めない: {step['started_at']}")
-        steps.append(_Step(step["role"], step["session_id"], started, _parse_time(step["ended_at"]), step["cost_usd"]))
+        steps.append(
+            _Step(step["role"], step["session_id"], started, display_time.parse_or_utc(step["ended_at"]), step["cost_usd"])
+        )
     steps.sort(key=lambda step: step.started_at)
     phase = raw["outcome"]["phase"] if raw["outcome"] else None
     if (merge := raw.get("merge")) is None:

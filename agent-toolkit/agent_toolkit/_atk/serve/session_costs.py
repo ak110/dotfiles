@@ -311,11 +311,6 @@ _WORKER_START_CHECK = (
 
 @contextlib.contextmanager
 def _start_worker() -> typing.Generator[subprocess.Popen[str]]:
-    env = dict(os.environ)
-    source = str(pathlib.Path(__file__).resolve().parents[3])
-    previous = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = source + (os.pathsep + previous if previous else "")
-    inherited_venv.record_launch_value(env, "PYTHONPATH", previous)
     process = None
     try:
         with _process_tree.process_scope(
@@ -325,7 +320,7 @@ def _start_worker() -> typing.Generator[subprocess.Popen[str]]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=env,
+            env=inherited_venv.worker_environment(),
             creationflags=windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             close_streams=False,
         ) as process:

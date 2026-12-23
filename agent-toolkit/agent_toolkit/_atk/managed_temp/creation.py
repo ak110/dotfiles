@@ -7,14 +7,13 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import pathlib
 import stat
 
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import delegated_session, private_directory
+from agent_toolkit._common import delegated_session, json_file, private_directory
 from agent_toolkit._common.rejection import Check
 
 SESSION_TEMP_PREFIX = "session"
@@ -59,11 +58,8 @@ def _usable_directory(path: pathlib.Path) -> bool:
 
 def _legacy_session_temp(session_id: str) -> pathlib.Path | None:
     reference = paths.state_root_path() / ".sessions" / hashlib.sha256(session_id.encode()).hexdigest()
-    try:
-        record = json.loads(reference.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, ValueError:
-        return None
-    if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+    record = json_file.read_object(reference)
+    if record is None or not isinstance(record.get("path"), str):
         return None
     path = pathlib.Path(record["path"])
     return path if path.is_absolute() and _usable_directory(path) else None

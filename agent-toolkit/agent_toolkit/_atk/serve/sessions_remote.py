@@ -1,5 +1,4 @@
 import asyncio
-import asyncio.subprocess as _async_subprocess
 import json
 import logging
 import pathlib
@@ -7,7 +6,7 @@ import time
 import typing
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.serve import process_loop_remote
+from agent_toolkit._atk.serve import process_loop_remote, resident_client
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification
 from agent_toolkit._atk.serve.sessions_models import (
@@ -43,86 +42,28 @@ async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:
     return await _atk_serve_remote.run_remote_read(REMOTE_BOOTSTRAP, host, op, args, timeout=OPERATION_TIMEOUT_SEC[op])
 
 
-class RemoteSessionClient:
+class RemoteSessionClient(resident_client.ResidentHelperClient):
     def __init__(self, host: str, state: SessionsState) -> None:
-        self.host = host
+        super().__init__(
+            host,
+            bootstrap=REMOTE_BOOTSTRAP,
+            stream_limit=REMOTE_STREAM_LIMIT_BYTES,
+            backoff=(BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC),
+            logger=logger,
+            exception_subject="session helper",
+            stderr_label="セッション記録の常駐接続",
+            connect_failure="セッション記録の常駐接続に失敗",
+        )
         self.state = state
-        self._proc: _async_subprocess.Process | None = None
-        self._pending: dict[int, asyncio.Future[dict[str, typing.Any]]] = {}
-        self._next_request_id = 1
-        self._send_lock = asyncio.Lock()
-        self._connected = False
-        self._backoff = BACKOFF_INITIAL_SEC
-        self._stderr_task: asyncio.Task[None] | None = None
-
-    def is_connected(self) -> bool:
-        if not self._connected:
-            return False
-        proc = self._proc
-        if proc is None or proc.stdin is None:
-            return False
-        return not proc.stdin.is_closing()
 
     async def request(self, op: str, args: dict[str, typing.Any] | None = None) -> dict[str, typing.Any]:
         """常駐SSH接続経由でRPCリクエストを送信し、応答辞書を返す。
 
         応答が操作ごとの上限（`OPERATION_TIMEOUT_SEC`）までに届かない場合は、操作名と上限秒数を含む`TimeoutError`を送出する。
         """
-        proc = self._proc
-        if not self.is_connected() or proc is None or proc.stdin is None or proc.stdin.is_closing():
-            raise RuntimeError(f"session helper not connected: host={self.host}")
-        loop = asyncio.get_running_loop()
-        req_id = self._next_request_id
-        self._next_request_id += 1
-        future: asyncio.Future[dict[str, typing.Any]] = loop.create_future()
-        self._pending[req_id] = future
-        line = json.dumps({"id": req_id, "op": op, **(args or {})}, ensure_ascii=False) + "\n"
-        try:
-            return await _atk_serve_remote.send_rpc_request(
-                proc, self._send_lock, line, future, op=op, timeout=OPERATION_TIMEOUT_SEC[op]
-            )
-        finally:
-            self._pending.pop(req_id, None)
+        return await self._request(op, args or {}, timeout=OPERATION_TIMEOUT_SEC[op])
 
-    async def run(self) -> None:
-        while True:
-            await self._set_status("connecting")
-            proc: _async_subprocess.Process | None = None
-            try:
-                proc = await self._connect()
-                self._proc = proc
-                assert proc.stdout is not None
-                await self._process_stream(proc.stdout)
-                await self._set_status("disconnected")
-            except asyncio.CancelledError:
-                self._fail_pending(asyncio.CancelledError("session client cancelled"))
-                raise
-            except Exception as error:  # noqa: BLE001  # 常駐接続の失敗は警告に残し再接続する
-                logger.warning("セッション記録の常駐接続に失敗 host=%s: %s", self.host, error)
-                await self._set_status("disconnected")
-            finally:
-                self._fail_pending(ConnectionError(f"session helper disconnected: host={self.host}"))
-                stderr_task, self._stderr_task = self._stderr_task, None
-                self._connected = False
-
-                await _atk_serve_remote.stop_resident_helper_until_confirmed(proc, stderr_task, backoff=self._backoff)
-                self._proc = None
-            _atk_serve_remote.raise_if_cancelling()
-            await asyncio.sleep(self._backoff)
-            self._backoff = min(self._backoff * 2, BACKOFF_MAX_SEC)
-
-    async def _connect(self) -> _async_subprocess.Process:
-        proc, self._stderr_task = await _atk_serve_remote.start_resident_helper(
-            REMOTE_BOOTSTRAP,
-            self.host,
-            ssh_options=_atk_serve_remote.SSH_SESSION_OPTIONS,
-            stream_limit=REMOTE_STREAM_LIMIT_BYTES,
-            logger=logger,
-            label="セッション記録の常駐接続",
-        )
-        return proc
-
-    async def _process_stream(self, stream: asyncio.StreamReader) -> None:
+    async def _read_events(self, stream: asyncio.StreamReader) -> None:
         async for chunk in stream_lines.iter_lines(stream):
             line = chunk.decode("utf-8", errors="replace").strip()
             if not line:
@@ -135,8 +76,7 @@ class RemoteSessionClient:
             if not isinstance(event, dict):
                 continue
             if event.get("type") == "ready":
-                self._connected = True
-                self._backoff = BACKOFF_INITIAL_SEC
+                self._mark_connected()
                 await self._set_status("connected")
                 if self.state.record_changed is not None:
                     self.state.record_changed(self.host)
@@ -145,24 +85,6 @@ class RemoteSessionClient:
                 self._resolve_response(event)
                 continue
             await _relay_remote_notification(self.state, self.host, event)
-
-    def _resolve_response(self, event: dict[str, typing.Any]) -> None:
-        req_id = event.get("id")
-        if not isinstance(req_id, int):
-            return
-        future = self._pending.get(req_id)
-        if future is None or future.done():
-            return
-        future.set_result(dict(event))
-
-    def _fail_pending(self, exc: BaseException) -> None:
-        if not self._pending:
-            return
-        pending = self._pending
-        self._pending = {}
-        for future in pending.values():
-            if not future.done():
-                future.set_exception(exc)
 
     async def _set_status(self, status: str) -> None:
         async with self.state.lock:

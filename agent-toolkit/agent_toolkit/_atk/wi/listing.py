@@ -81,7 +81,7 @@ from agent_toolkit._atk.wi.listing_candidates import validate_candidate_branch
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_local_worktree, resolve_repo_id
 from agent_toolkit._atk.wi.sections import summary_record
-from agent_toolkit._common import display_time, wi_archive
+from agent_toolkit._common import display_time, json_file, wi_archive
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -152,11 +152,7 @@ def _lane_wis() -> frozenset[str]:
     found: set[str] = set()
     with contextlib.suppress(OSError):
         for path in lane_records.lanes_root().glob("*/*.json"):
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-            except OSError, ValueError:
-                continue
-            wis = record.get("wis") if isinstance(record, dict) else None
+            wis = (json_file.read_object(path) or {}).get("wis")
             found.update(name for name in wis or () if isinstance(name, str))
     return frozenset(found)
 

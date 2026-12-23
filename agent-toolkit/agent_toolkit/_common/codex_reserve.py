@@ -16,7 +16,6 @@ https://vallettasoftware.com/blog/post/chatgpt-pro-max の値を使う。
 from __future__ import annotations
 
 import dataclasses
-import math
 import time
 from collections.abc import Mapping
 from typing import Any, Literal
@@ -42,8 +41,8 @@ def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, n
     """
     if window is None:
         return threshold
-    resets_at = _number(window.get("resets_at"))
-    duration = _number(window.get("duration_seconds"))
+    resets_at = usage_forecast.finite_number(window.get("resets_at"))
+    duration = usage_forecast.finite_number(window.get("duration_seconds"))
     if duration is None or duration <= 0:
         duration = claude_quota_guard.WEEK_SECONDS
     if resets_at is None:
@@ -109,26 +108,24 @@ class Reserve:
         )
 
 
-def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _observation() -> tuple[usage_observation.Snapshot, dict[str, Any]] | None:
+    try:
+        return usage_observation.snapshot(), usage_settings.read_metadata("codex")
+    except OSError, ValueError:
         return None
-    result = float(value)
-    return result if math.isfinite(result) else None
 
 
 def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve | None:
     current = time.time() if now is None else now
-    try:
-        snapshot = usage_observation.snapshot()
-        profile = usage_settings.read_metadata("codex")
-    except OSError, ValueError:
+    if (observation := _observation()) is None:
         return None
+    snapshot, profile = observation
     window = usage_forecast.codex_weekly_window(snapshot, profile)
     if window is None:
         return None
-    used = _number(window.get("used_percent"))
-    observed_at = _number(window.get("observed_at"))
-    resets_at = _number(window.get("resets_at"))
+    used = usage_forecast.finite_number(window.get("used_percent"))
+    observed_at = usage_forecast.finite_number(window.get("observed_at"))
+    resets_at = usage_forecast.finite_number(window.get("resets_at"))
     if used is None or observed_at is None or (resets_at is not None and resets_at <= current):
         return None
     plan = str(window.get("contract") or profile.get("contract") or "")
@@ -140,15 +137,13 @@ def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve |
 def limit_reached_reset(*, now: float | None = None) -> float | None:
     """週次枠の上限到達（取り置きの閾値ではない）を観測していれば次回のリセット時刻を返す。  pyfltr: allow-comment"""
     current = time.time() if now is None else now
-    try:
-        snapshot = usage_observation.snapshot()
-        profile = usage_settings.read_metadata("codex")
-    except OSError, ValueError:
+    if (observation := _observation()) is None:
         return None
+    snapshot, profile = observation
     window = usage_forecast.codex_weekly_window(snapshot, profile)
     if window is None:
         return None
-    resets_at = _number(window.get("resets_at"))
+    resets_at = usage_forecast.finite_number(window.get("resets_at"))
     if resets_at is None or resets_at <= current:
         return None
     return resets_at if usage_forecast.forecast(window, now=current).kind == "reached" else None
@@ -183,11 +178,9 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
     窓ごとに最新の観測で判定する。モデル別などの個別の枠（`scope`が`all`でないもの）は、Codex全体を止める根拠にしない。
     """
     current = time.time() if now is None else now
-    try:
-        snapshot = usage_observation.snapshot()
-        profile = usage_settings.read_metadata("codex")
-    except OSError, ValueError:
+    if (observation := _observation()) is None:
         return None
+    snapshot, profile = observation
     weekly = usage_forecast.codex_weekly_window(snapshot, profile)
     weekly_id = None if weekly is None else weekly.get("window_id")
     latest: dict[str, usage_forecast.MatchedWindow] = {}
@@ -197,8 +190,8 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
     reached: list[tuple[str, float, float]] = []
     kinds: set[LimitType | None] = set()
     for window_id, window in latest.items():
-        resets_at = _number(window.get("resets_at"))
-        observed_at = _number(window.get("observed_at"))
+        resets_at = usage_forecast.finite_number(window.get("resets_at"))
+        observed_at = usage_forecast.finite_number(window.get("observed_at"))
         if resets_at is None or observed_at is None or resets_at <= current:
             continue
         if usage_forecast.forecast(window, now=current).kind == "reached":
@@ -218,7 +211,7 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
 def _limit_type(window: Mapping[str, Any], *, weekly: bool) -> LimitType | None:
     if weekly:
         return "seven_day"
-    duration = _number(window.get("duration_seconds"))
+    duration = usage_forecast.finite_number(window.get("duration_seconds"))
     if duration is None:
         duration = usage_forecast.window_duration_seconds(window.get("window_id"))
     return "five_hour" if duration == claude_usage_limit.FIVE_HOUR_SECONDS else None
