@@ -26,6 +26,7 @@ from agent_toolkit._common import (
     slot_wait_notice,
 )
 from agent_toolkit._git import command as git_command
+from agent_toolkit._git import environment as git_environment
 from pyfltr.command import execution_slot
 
 _INDEX_ONLY_OPTIONS = {
@@ -51,8 +52,6 @@ _PREK_HOOK = re.compile(
 _HOOK_CONFIG = ".pre-commit-config.yaml"
 _SESSION_HANG_SECONDS = 120.0
 _PYFLTR_HOOK_ENTRY = "uv run --project . --frozen python scripts/pyfltr_precommit.py --hook"
-# 形式検証の記録の照合はGitの照会と内容の照合だけで、共有の実行枠を取らない。  pyfltr: allow-comment
-_RECORDS_HOOK_ENTRY = "uv run --project . --frozen python scripts/pyfltr_precommit.py --verification-records"
 _COMMIT_HOOKS = (
     "pre-commit",
     "prepare-commit-msg",
@@ -106,7 +105,7 @@ def _skip_outer_slot(arguments: list[str], repository: pathlib.Path) -> bool:
         return False
     root_query = git_command.run(["rev-parse", "--show-toplevel"], cwd=repository, capture_output=True, check=True)
     root = pathlib.Path(os.fsdecode(root_query.stdout.removesuffix(b"\n")))
-    environment = dict(os.environ)
+    environment = git_command.repository_environment()
     directory = _hooks_directory(root, environment)
     if _has_fsmonitor_command(root, environment) or _has_configured_commit_hook(
         root, environment, amend="--amend" in arguments
@@ -164,15 +163,12 @@ def _dotfiles_hook_handles_slot(root: pathlib.Path, hook: pathlib.Path, source: 
     if len(hooks) != len(local) or hooks.keys() - {
         "comment-check",
         "pyfltr",
-        "verification-records",
         "check-script-imports",
         "cargo-fmt",
         "cargo-clippy",
     }:
         return False
     if hooks.get("pyfltr", {}).get("entry") != _PYFLTR_HOOK_ENTRY:
-        return False
-    if "verification-records" in hooks and hooks["verification-records"].get("entry") != _RECORDS_HOOK_ENTRY:
         return False
     rust = hooks.get("cargo-clippy")
     if rust is None:
@@ -353,13 +349,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     repository, target_line = resolved
     print(target_line, file=sys.stderr, flush=True)
+    # `-C`で選んだリポジトリだけを対象にし、呼び出し側が別のindexを選んだ時はそのindexからcommitする。  # pyfltr: allow-comment
+    index = os.environ.get("GIT_INDEX_FILE")
     previous = signal.signal(signal.SIGTERM, _term_as_interrupt)
 
     try:
         remaining = deadline - time.monotonic()
         if remaining > 0:
             try:
-                with git_command.timeout_scope(remaining):
+                with git_command.timeout_scope(remaining), git_environment.index_scope(index):
                     skip_outer_slot = _skip_outer_slot(arguments, repository)
             except OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, yaml.YAMLError, re.error:
                 skip_outer_slot = False
@@ -385,9 +383,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         with (
             slot,
+            git_environment.index_scope(index),
             process_tree.process_scope(
                 git_command.command_line(["commit", *arguments]),
                 cwd=repository,
+                env=git_command.repository_environment(),
                 start_new_session=True,
             ) as process,
         ):

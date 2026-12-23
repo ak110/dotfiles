@@ -1,5 +1,4 @@
 ---
-verified-digest: 81808ca8f885befa24cdb9633a56ac08e7695dcbc5330504c8def1c9133c7eca
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -12,16 +11,6 @@ description: >
   取り消し通知の処理や接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
   退役した旧コードの再予約、接続口を閉じた公開先からの復旧の失敗、取り消した要求の応答待ちが残る問題を確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_agents_server/service_forward.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_generations.py
-  - agent-toolkit/agent_toolkit/_common/agents_generation_index.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_acceptance.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_adoption.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_session_move.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ---
 
 # 転送プロセスの再接続と受付世代の切替の網羅検査
@@ -29,7 +18,7 @@ verifies:
 `agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py`は、転送プロセスの再接続の有界の網羅検査である。
 実際の`forward`・`ensure_service`・`GenerationRegistry`を動かし、転送プロセスの手順と環境の出来事のすべての合流を、選択を記録して再実行する深さ優先の探索で列挙する。
 取り消しと応答の競合は、再接続の探索とは別に420通りの順序で検査する。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 

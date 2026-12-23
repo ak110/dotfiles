@@ -138,13 +138,13 @@ def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch,
 
     if case in {"missing-upstream", "other-repo", "other-branch", "other-line"}:
         # 基点の食い違いだけならdry-runは警告にして原稿の検証を続け、保存は拒否する。  pyfltr: allow-comment
-        assert add(["--dry-run"]) == (0 if case in {"other-branch", "other-line"} else 1)
+        assert add(["--dry-run"]) == (0 if case == "other-branch" else 1)
         assert add([]) != 0
         expected = {
             "missing-upstream": "宛先refを解決できない",
             "other-repo": "別repoまたは別系統",
             "other-branch": "リポジトリ相対パスが無く",
-            "other-line": "リポジトリ相対パスが無く",
+            "other-line": "既定の系統mainへ保存される",
         }[case]
         assert expected in capsys.readouterr().err
         assert not tuple(notes.rglob("*.md"))

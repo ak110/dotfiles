@@ -716,8 +716,17 @@ def resolve_item_branches(
     target_repo: str | None,
     target_branch: str | None,
 ) -> tuple[list[str | None], str | None]:
+    """項目ごとの宛先の系統と、`target_repo`の基点と照合する系統を返す。  pyfltr: allow-comment
+
+    照合する系統は、`target_repo`宛ての項目が全て同じ系統ならその系統とする。
+    食い違う時と該当の項目が無い時は、`target_branch`と登録の既定から決める。
+    """
     branch_settings = _wi_branches.registry()
+    commit_branch = (
+        _wi_branches.resolve_for_save(target_repo, target_branch, branch_settings) if target_repo is not None else None
+    )
     resolved: list[str | None] = []
+    destinations: set[str | None] = set()
     for frontmatter, _body in parsed_messages:
         raw_target_repo = frontmatter.get("target_repo")
         item_repo = resolve_repo_id_or_raise(raw_target_repo) if isinstance(raw_target_repo, str) else target_repo
@@ -730,10 +739,9 @@ def resolve_item_branches(
         requested = raw_branch if isinstance(raw_branch, str) else target_branch if item_repo == target_repo else None
         assert item_repo is not None
         resolved.append(_wi_branches.resolve_for_save(item_repo, requested, branch_settings))
-    commit_branch = (
-        _wi_branches.resolve_for_save(target_repo, target_branch, branch_settings) if target_repo is not None else None
-    )
-    return resolved, commit_branch
+        if item_repo == target_repo:
+            destinations.add(resolved[-1])
+    return resolved, destinations.pop() if len(destinations) == 1 else commit_branch
 
 
 def read_body_files(paths: list[str], *, option: str = "--body-file") -> list[str]:

@@ -9,11 +9,11 @@ import os
 import re
 import shutil
 import sys
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 import psutil
 
-from pytools._internal import common, log_format, post_apply_outcome, winget, winutils
+from pytools._internal import common, log_format, post_apply_outcome, setup_cli_common, winget, winutils
 
 _PACKAGE = "Git.Git"
 _QUERY_TIMEOUT = 120
@@ -42,6 +42,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     # 工程のログは終わった後にまとめて出るため、確認の画面より前に読めるよう直接表示する。  pyfltr: allow-comment
     print(log_format.format_status("git", f"{available}へ更新する。管理者の確認の画面が出たら許可する"), flush=True)
     return post_apply_outcome.PostApplyOutcome(changed=winget.upgrade(_PACKAGE, tag="git", label="Git"))
+
+
+def is_installed() -> bool:
+    """この工程が更新しうる導入かを返す。端末から実行した時以外は更新しない。  pyfltr: allow-comment"""
+    return _is_interactive() and shutil.which("winget") is not None and winutils.read_git_install_path() is not None
+
+
+def is_usable() -> bool:
+    git = shutil.which("git")
+    return setup_cli_common.is_usable(Path(git) if git else None, tag="git")
 
 
 def _notice(message: str, command: str | None = None) -> post_apply_outcome.PostApplyOutcome:

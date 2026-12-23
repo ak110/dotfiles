@@ -80,16 +80,23 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 - 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、検査が失敗することを確かめる。
   未検出と判定不能（時間切れなど）を分け、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
-- 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
+- 対象の順序・ロック・保存の仕方か、検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
   差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先とスキルの一覧を合わせて直す。
   性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
 - 反例が出たら、各手順が実際のコードで起こりうるかを確かめる。
   起こらない手順があれば、検査の枠組みの誤りとして直す。
   すべて起こりうる時の扱いと、性質を変えてよい条件は、`agent-basics:formal-verification/SKILL.md`「作成の手順」4と「追従の手順」4に従う。
-- 共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
-- pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が、全スキルの記録を検査する。
-  commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  未検証差分の通過を防ぐため、検証の成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update <スキルのSKILL.md>`で記録を進める。
+- 検査ごとの対象ファイルと、CIが動かす範囲は、`scripts/interleaving_checks.py`の`CHECKS`にある。
+  共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`targets`へ加える。
+- 対象の順序・ロック・保存の仕方を変えたら、実行レビューの前に、該当するスキルの検査を手元で動かす。
+  当たる検査の名前は`python3 scripts/interleaving_checks.py select <統合先のcommit>`が、commit済みの変更から出す。
+  検査の側の追従は、`agent-basics:formal-verification/SKILL.md`「追従の手順」に従う。
+  文面や型だけの変更と、統合先を取り込んだだけの時は、検査も変異も手元で動かさなくてよい。
+- 対象を変えた候補では、CIの`interleaving`が当たる検査を必ず動かす。
+  候補のCIに収まらない全範囲（`CHECKS`の`audit`）は、毎日のAuditの`interleaving-full`が`develop`のコードで動かす。
+- 検査をCIかAuditが動かすため、`verifies`・`verified-digest`も、本文の最終同期commitなどの同期の記録も、どこにも書かない。
+  全部のレーンが書き換える行は、並行するレーンの取り込みを競合で止めるためである。
+  この扱いは`agent-basics:formal-verification/SKILL.md`が定める記録の手順に優先し、追従の基点には、検査のファイルを最後に変えたcommitを使う。
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
   どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
   通常の試験へ混ぜず、変数がなければ`skip`になる。
@@ -135,7 +142,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | 起動 | 共有枠の扱い |
 | --- | --- |
 | `make test`、`uv run --frozen pyfltr run` | 使う。本書「短い検証を共有枠の外で進める」の`--short-static`の静的検査だけは使わない |
-| `git commit`内の`pyfltr run --commands=fast`（形式検証の記録は照合しない。照合は別のhookの`verification-records`） | 少数ファイルの短い静的チェックを除き使う |
+| `git commit`内の`pyfltr run --commands=fast` | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。本書「短い検証を共有枠の外で進める」の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |

@@ -42,7 +42,7 @@ def test_run_updates_existing_native_and_migrates_after_verification(monkeypatch
 
     monkeypatch.setattr(setup_claude_cli.common, "run_subprocess", fake_run)
 
-    assert setup_claude_cli.run().changed
+    assert setup_claude_cli.update().changed
     assert calls == [[str(launcher), "update"], [str(launcher), "--version"]]
     assert events == [f"path:{launcher.parent}", "migrate"]
 
@@ -71,7 +71,7 @@ def test_run_does_not_search_for_claude_outside_path(monkeypatch, tmp_path: Path
 
     monkeypatch.setattr(setup_claude_cli.common, "run_subprocess", fake_run)
 
-    assert setup_claude_cli.run().changed
+    assert setup_claude_cli.update().changed
     assert legacy.read_text(encoding="utf-8") == "legacy"
     assert calls == [[str(launcher), "update"], [str(launcher), "--version"]]
 
@@ -96,7 +96,7 @@ def test_run_installs_with_powershell_file(monkeypatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(setup_claude_cli.common, "run_subprocess", fake_run)
     with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=b"installer"))) as client:
-        assert setup_claude_cli.run(client).changed
+        assert setup_claude_cli.update(client).changed
     assert calls[0][:5] == ["pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
     assert calls[1] == [str(launcher), "--version"]
 
@@ -121,7 +121,7 @@ def test_windows_install_prepends_canonical_path_before_noncanonical(monkeypatch
 
     monkeypatch.setattr(setup_claude_cli.common, "run_subprocess", fake_run)
     with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=b"installer"))) as client:
-        assert setup_claude_cli.run(client).changed
+        assert setup_claude_cli.update(client).changed
 
     assert os.environ["PATH"].split(os.pathsep)[0] == str(launcher.parent)
 
@@ -145,7 +145,7 @@ def test_run_does_not_migrate_when_verification_fails(monkeypatch, tmp_path: Pat
 
     monkeypatch.setattr(setup_claude_cli.common, "run_subprocess", fake_run)
 
-    assert setup_claude_cli.run() == post_apply_outcome.PostApplyOutcome()
+    assert setup_claude_cli.update() == post_apply_outcome.PostApplyOutcome()
 
 
 def test_run_skips_all_work_when_windows_process_is_running(
@@ -160,7 +160,7 @@ def test_run_skips_all_work_when_windows_process_is_running(
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError((args, kwargs))),
     )
 
-    assert not setup_claude_cli.run().changed
+    assert not setup_claude_cli.update().changed
     assert any(record.levelname == "WARNING" and "導入を次回へ延期" in record.message for record in caplog.records)
 
 
@@ -215,7 +215,7 @@ def test_windows_defers_only_while_files_to_replace_are_in_use(
 
     monkeypatch.setattr(setup_claude_cli.common, "run_subprocess", fake_run)
 
-    setup_claude_cli.run()
+    setup_claude_cli.update()
 
     assert [command for command in calls if command[1] == "update"] == ([[str(launcher), "update"]] if updated else [])
     assert not any("uninstall" in command for command in calls)
@@ -229,7 +229,7 @@ def test_run_handles_http_failure(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(setup_claude_cli.setup_cli_common, "find_windows_cli_processes", lambda *args, **kwargs: [])
     monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
     with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500, request=request))) as client:
-        assert setup_claude_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_claude_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
 
 def test_run_handles_installer_failure(monkeypatch, tmp_path: Path) -> None:
@@ -242,7 +242,7 @@ def test_run_handles_installer_failure(monkeypatch, tmp_path: Path) -> None:
         lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "installer failed"),
     )
     with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=b"installer"))) as client:
-        assert setup_claude_cli.run(client) == post_apply_outcome.PostApplyOutcome()
+        assert setup_claude_cli.update(client) == post_apply_outcome.PostApplyOutcome()
 
 
 def test_run_handles_native_update_failure_and_keeps_legacy_path(monkeypatch, tmp_path: Path) -> None:
@@ -261,5 +261,5 @@ def test_run_handles_native_update_failure_and_keeps_legacy_path(monkeypatch, tm
         lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "update failed"),
     )
 
-    assert setup_claude_cli.run() == post_apply_outcome.PostApplyOutcome()
+    assert setup_claude_cli.update() == post_apply_outcome.PostApplyOutcome()
     assert legacy.read_text(encoding="utf-8") == "legacy"

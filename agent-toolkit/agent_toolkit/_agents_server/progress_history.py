@@ -94,7 +94,7 @@ def _processing_times(notes: pathlib.Path, now: float, revision: str) -> dict[st
         capture_output=True,
         text=True,
         timeout=2.0,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     )
     if result.returncode or len(result.stdout) > _MAX_RECORD_BYTES:
@@ -143,7 +143,6 @@ def progress_coverage(
     environment: Mapping[str, str] | None = None,
 ) -> tuple[str | None, dict[str, str | None] | None]:
     """欠損のない同じルートの表示投影から稼働候補を返す。  pyfltr: allow-comment"""
-    import os
 
     from agent_toolkit._agents_server import (
         delegation_ownership,

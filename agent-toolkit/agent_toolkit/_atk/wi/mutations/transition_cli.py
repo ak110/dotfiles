@@ -125,7 +125,6 @@ def _bulk_transition(
 def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, starting: bool = False) -> None:
     if not is_agent_environment():
         return
-    found = False
     for filename in filenames:
         path = _wi_entries.entry_path(private_notes, filename)
         text = path.read_text(encoding="utf-8")
@@ -134,14 +133,13 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, st
         field = _wi_show.user_field_location(text, kind)
         if field is not None:
             section, line = field
-            found = True
             if section == _wi_show.THREAD_USER_FIELD:
                 command = shlex.join(["atk", "wi", "show", filename, "--section", "回答"])
                 print(f"記入欄: {filename} {section} あり 開始行: {line}（保存本文上の1始まり） 読取: {command}")
                 continue
             command = shlex.join(["atk", "wi", "show", filename, "--section", section])
             print(f"記入欄: {filename} ## {section} あり 開始行: {line}（保存本文上の1始まり） 読取: {command}")
-    if found and starting:
+    if filenames and starting:
         print(f"受領時の操作: {user_utterance.CORRECTION_GUIDANCE}")
 
 

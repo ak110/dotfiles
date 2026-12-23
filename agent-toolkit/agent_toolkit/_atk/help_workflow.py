@@ -290,7 +290,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop run": {
         "summary": "process-loopのスーパーバイザーを前景で起動する",
-        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を制御する。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターのセッションIDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事の結果を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事のうち、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定、画面への点検報告（前回からの変化の確認）は30分、ログ点検は3時間、GLATasksの取り込みは12時間、追従一覧の確認は24時間ごとにスーパーバイザーがコマンドで進め、判断か処置が要る時だけ出力を渡す。効率の点検は24時間ごとに期日を渡す。オーケストレーターが止まったとき、`handoff`で交代を求めたとき、配布物が更新されたとき、コンテキスト使用量が上限を超えたときは後任を起動する。スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。作業ツリーから起動したときは公開中の配布物で起動し直し、`source`が別の配布物へ変わったときだけ自分を起動し直す（作業ツリーの変化では起動し直さない）。ローカル導入用marketplaceがないか`source`を読めない時と`--launched-code`を指定したときは、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。`stop`かシグナル（SIGTERM・SIGINT）で終了コード0で終わる。オーケストレーターの停止・起動失敗が1時間に3回に達すると、スーパーバイザーは終了せず、30分休んでから再試行する。休止だけでは通知せず、`status`が理由と再開予定を示す。起動失敗など、スーパーバイザーが追跡する失敗が同じ理由で30分続く場合は、Web Pushで一度知らせる。子のatkとagents_serverが使う管理領域は、最初の起動で`state.json`に記録した領域に固定し、公開中の配布物へ移った後も変えない。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を制御する。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターのセッションIDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事の結果を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事のうち、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定、画面への点検報告（前回からの変化の確認）は30分、ログ点検は3時間、GLATasksの取り込みは6時間、追従一覧の確認は24時間ごとにスーパーバイザーがコマンドで進め、判断か処置が要る時だけ出力を渡す。効率の点検は24時間ごとに期日を渡す。オーケストレーターが止まったとき、`handoff`で交代を求めたとき、配布物が更新されたとき、コンテキスト使用量が上限を超えたときは後任を起動する。スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。作業ツリーから起動したときは公開中の配布物で起動し直し、`source`が別の配布物へ変わったときだけ自分を起動し直す（作業ツリーの変化では起動し直さない）。ローカル導入用marketplaceがないか`source`を読めない時と`--launched-code`を指定したときは、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。`stop`かシグナル（SIGTERM・SIGINT）で終了コード0で終わる。オーケストレーターの停止・起動失敗が1時間に3回に達すると、スーパーバイザーは終了せず、30分休んでから再試行する。休止だけでは通知せず、`status`が理由と再開予定を示す。起動失敗など、スーパーバイザーが追跡する失敗が同じ理由で30分続く場合は、Web Pushで一度知らせる。子のatkとagents_serverが使う管理領域は、最初の起動で`state.json`に記録した領域に固定し、公開中の配布物へ移った後も変えない。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  agent-toolkit/scripts/atk wi process-loop run --launched-code  # 作業ツリーのコードのまま試走する",
     },
     "atk wi process-loop status": {
@@ -371,6 +371,21 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "summary": "自ホストのdotfilesの検収済み公開候補を選定する",
         "description": "自ホストのdotfilesの追跡系統から検収済みの公開候補（完全OID）を選び、現行の配布物と照合する。\n\n目的: 定期の自ホスト更新とスーパーバイザーの自動更新で、developの初回CI成功祖先とmasterの追跡先端を同じ基準で選定する。\n利用場面: オーケストレーターが定期の`dotfiles-update`で更新候補を調べるとき、または手動で更新候補を確かめるとき。\n対象と出力: 追跡先を`git fetch`し、developはpushイベントのCI初回試行が完了・成功した追跡refの最新の祖先、masterは追跡refの先端を選ぶ。`atk serve versions`で現行配布物と照合し、状態（update・up_to_date・no_candidate・error）、系統、候補OID、理由を標準出力へ書く（`--json`でJSON出力）。リポジトリの作業ツリーと配布物は変更しない。\n前提: 対象の作業ツリーにupstreamが設定され、develop系統では`gh`でGitHub Actionsを照会できること。\n復元・後始末: 読み取り専用（fetchのみ）のため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop dotfiles-candidate\n  atk wi process-loop dotfiles-candidate --json",
+    },
+    "atk wi process-loop glatasks": {
+        "summary": "定期の回を待たずに、GLATasksのタスクの取り込みを始める",
+        "description": "定期の回を待たずに、GLATasksのタスクの取り込みを始める。\n\n"
+        "目的: リストに入れたタスクを、6時間ごとの定期の回より早く取り込ませる。\n"
+        "利用場面: 急ぐタスクを入れた時と、atk serveのprocess-loop画面で「GLATasks連携」を押した時。\n"
+        "対象と出力: 公開担当の場所（全体で1か所）で実行する。未完了のタスクの件数を調べて示し、未着手があれば、動いているprocess-loopへ渡す。"
+        "オーケストレーターはturnの区切りで受け取り、担当へ渡す。未完了がないか、取り込み中だけなら、オーケストレーターを起こさずに終わる。"
+        "どちらも実施として記録し、次の定期の回はここから6時間後になる。"
+        "前の結果が届く前と、照会の途中では重ねて始めず、その旨を示して終了コード0で終わる。"
+        "未設定、公開担当でない場所、process-loopの停止中・終了待ち、未連携・認証切れでは、理由と次の操作を示して終了コード2で終わる。"
+        "GLATasksからタスクを取得できない時は1で終わる。始められなかった時は実施を記録しない。\n"
+        "前提: glatasks_urlとglatasks_list_nameを設定し、公開担当の場所のatk serveでGLATasksと連携してある。\n"
+        "復元・後始末: 渡した取り込みをやめるには、`tell`でオーケストレーターに伝える。",
+        "epilog": "実行例:\n\n  atk wi process-loop glatasks",
     },
     "atk wi process-loop stop": {
         "summary": "process-loopのスーパーバイザーとオーケストレーターを止める",

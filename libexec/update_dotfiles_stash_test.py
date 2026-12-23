@@ -1,5 +1,6 @@
 import datetime
 import pathlib
+import shutil
 import subprocess
 from typing import Any
 
@@ -195,3 +196,21 @@ def test_recovery_branches_are_only_announced(tmp_path: pathlib.Path, capsys: py
         assert "退避が2件ある。" in capsys.readouterr().out
     assert git_repository.git_output(repository, "rev-parse", f"refs/heads/{resumed}") == work
     assert f"refs/heads/{untouched}" in _refs(repository)
+
+
+def test_save_uses_the_index_selected_by_the_update(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """更新の間は標準のindexを保護するため、更新本体が渡した複製だけを変える。  pyfltr: allow-comment"""
+    repository = _repository(tmp_path / "repo")
+    selected = tmp_path / "index"
+    shutil.copyfile(repository / ".git" / "index", selected)
+    (repository / "added.txt").write_text("追加\n", encoding="utf-8")
+    monkeypatch.chdir(repository)
+    monkeypatch.setenv("GIT_INDEX_FILE", str(selected))
+    git_repository.run_git(repository, "add", "added.txt")
+    before = (repository / ".git" / "index").read_bytes()
+
+    assert update_dotfiles_stash.main(["save", "--label", _label(datetime.timedelta())]) == 0
+
+    assert (repository / ".git" / "index").read_bytes() == before
+    assert git_repository.git_output(repository, "ls-files") == "kept.txt"
+    assert not (repository / "added.txt").exists()

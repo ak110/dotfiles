@@ -32,6 +32,8 @@ class PostApplyOutcome:
     failure: str | None = None
     next_action: str | None = None
     deferred: bool = False
+    postponed: str | None = None
+    """時間内に終わらないため、次回へ見送った更新の対象。  pyfltr: allow-comment"""
 
     def __post_init__(self) -> None:
         """失敗理由と次の操作が揃った結果だけを受け取る。"""

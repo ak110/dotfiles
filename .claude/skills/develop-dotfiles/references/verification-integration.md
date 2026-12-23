@@ -17,9 +17,6 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
 本節と`.claude/skills/develop-dotfiles/references/verification-publishing.md`の公開前の手順は、dotfilesでその比較に使う事実と、既定の選択を示す。
 
-どのレーンも、差分が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たれば、先に記録を更新する。
-そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で記録を更新してcommitし、`--review-static`で照合する。
-
 `atk lane handoff`で公開担当へ渡すレーンは、レーン固有の検証だけを行う（CI全体は`atk lane handoff`が一時ブランチで通す）。
 ほかのレーンは、実行レビューが収束した後に次の順で進める。
 変更モジュールを使う試験は候補のCIが実行するため、手元では実行しない。
@@ -43,7 +40,7 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 4. レーン固有の検証、候補のCI、統合時の検証の成功を`integration_ready`の`verification`へ含めて報告し、`atk lane integrate`で統合する。
    統合先が進んで止まった時は、出力の`next_action`に従う。
 
-統合時の検証を手元で再実行させる`--run-verification`は既定で付けず、生成物・設定・`verification-sync`のように合成で初めて失敗しうる対象を変えた候補だけに付ける（レーン固有の検証も実行させる時は`--run-verification '<コマンド>'`で渡す）。
+統合時の検証を手元で再実行させる`--run-verification`は既定で付けず、生成物・設定・型検査のように合成で初めて失敗しうる対象を変えた候補だけに付ける（レーン固有の検証も実行させる時は`--run-verification '<コマンド>'`で渡す）。
 
 - 画面試験（`browser`の印）は既定の選択から外れるため、操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡す。
   先に`--collect-only`で1件以上選ばれることを確かめる。
