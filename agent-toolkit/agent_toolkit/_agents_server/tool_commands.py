@@ -85,7 +85,10 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
             send_delivery_id = arguments["delivery_id"]
     conversation = delegated_session.current_conversation_session_id(environment)
     if agents_db.is_agent_id(arguments.get("session_id")) and tool in {"send_message", "kill", "stop"}:
-        return _runner_call(tool, arguments)
+        code = _runner_call(tool, arguments)
+        if tool == "send_message" and code == 0 and conversation:
+            send_delivery_ids.release(conversation, "cli", arguments)
+        return code
     if tool == "kill" and (owner := managed_interrupt.target(arguments, environment)) is not None:
         return _interrupt_managed(owner, arguments)
     caller = _caller(environment)

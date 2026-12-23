@@ -44,6 +44,23 @@ async def _operate(capsys: pytest.CaptureFixture[str], command: str, **arguments
 
 
 @pytest.mark.asyncio
+async def test_same_text_sent_again_after_success_is_a_new_request(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        for sent in (2, 3):
+            code, out, _err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
+            assert code == 0 and json.loads(out)["delivery"] == "reply_started"
+            await ended(agent_id)
+            assert len(place.prompts) == sent
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("command", "arguments", "reason"),
     [
