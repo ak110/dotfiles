@@ -47,6 +47,8 @@ def _notify_refresh(queue: NoticeQueue) -> None:
 
 
 async def deliver_refresh(state: SessionsState) -> None:
+    # 通知より前に始めた一覧の取得は変更を含まないことがあり、通知を受けた画面へ共有しない。  pyfltr: allow-comment
+    state.list_task = None
     async with state.lock:
         targets = list(state.subscribers)
     for queue in targets:

@@ -101,6 +101,31 @@ async def test_refresh_notification_is_delivered_to_subscribers(tmp_path: pathli
 
 
 @pytest.mark.asyncio
+async def test_list_requested_after_a_refresh_does_not_share_an_older_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = _context(tmp_path)
+    collected: list[asyncio.Future[tuple[list[sessions.SessionSummary], list[dict[str, str]]]]] = []
+
+    async def collect(_context: object) -> tuple[list[sessions.SessionSummary], list[dict[str, str]]]:
+        collected.append(asyncio.get_running_loop().create_future())
+        return await collected[-1]
+
+    monkeypatch.setattr(sessions, "_collect_sessions", collect)
+    older = [asyncio.create_task(sessions.list_sessions(context)) for _ in range(2)]
+    await asyncio.sleep(0.01)
+    assert len(collected) == 1
+    await sessions.deliver_refresh(context.state)
+    newer = asyncio.create_task(sessions.list_sessions(context))
+    await asyncio.sleep(0.01)
+    assert len(collected) == 2
+    collected[1].set_result(([], [{"host": "new"}]))
+    assert (await newer)[1] == [{"host": "new"}]
+    collected[0].set_result(([], []))
+    assert [warnings for _entries, warnings in await asyncio.gather(*older)] == [[], []]
+
+
+@pytest.mark.asyncio
 async def test_burst_of_session_notices_keeps_other_screens_notices(tmp_path: pathlib.Path) -> None:
     context = _context(tmp_path)
     app = quart.Quart(__name__)
