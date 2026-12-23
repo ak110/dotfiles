@@ -13,7 +13,7 @@ import quart
 
 from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._atk.serve import read_thread, remote_reads, ssh_transport
+from agent_toolkit._atk.serve import read_thread, remote_reads, sessions_models, ssh_transport
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
@@ -58,7 +58,7 @@ def _invoke_worker[R](function: typing.Callable[[], R]) -> R:
     except SystemExit as error:
         raise _wi_operations.WebApiInputError(
             "処理に失敗しました。失敗理由はサーバーの標準エラー出力で確認する。"
-            "user serviceで起動した場合は`atk serve logs`を実行する"
+            "user serviceで起動した場合とWindowsでは`atk serve logs`を実行する"
         ) from error
 
 
@@ -361,6 +361,7 @@ class ServeRuntime:
         """一定間隔でリポジトリを更新し、失敗時は次周期で再試行する。"""
         interval = _BACKGROUND_SYNC_INTERVAL_SECONDS
         retry_interval = _SYNC_RETRY_INTERVAL_SECONDS
+        failures = 0
         stop = self.state.stop_requested
         while not stop.is_set():
             with contextlib.suppress(TimeoutError):
@@ -386,6 +387,7 @@ class ServeRuntime:
                 )
                 if pulled is not None and not stop.is_set():
                     self.state.publish("sync-ok")
+                failures = 0
                 interval = _BACKGROUND_SYNC_INTERVAL_SECONDS
                 retry_interval = _SYNC_RETRY_INTERVAL_SECONDS
             except Exception as error:  # noqa: BLE001  # 定期同期の境界。失敗を記録して再試行する
@@ -395,7 +397,8 @@ class ServeRuntime:
                     outcome="error",
                     total_ms=round((time.perf_counter() - started) * 1000, 1),
                 )
-                logger.warning("WIの定期Git同期に失敗しました: %s", error)
+                failures += 1
+                logger.log(sessions_models.failure_level(failures), "WIの定期Git同期に失敗しました: %s", error)
                 if not stop.is_set():
                     self.state.publish("sync-error")
                 # 一時的な通信失敗から早く復旧し、継続する障害では通常周期まで間隔を戻す。

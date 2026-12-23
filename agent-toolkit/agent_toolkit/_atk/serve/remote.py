@@ -558,6 +558,8 @@ async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *
         max_retries=2,
         retry_if=lambda error: isinstance(error, RemoteHelperError) and error.transient_ssh_failure,
         logger=_LOG,
+        # 再試行の後も失敗した時は、呼び出し元が連続した回数に応じて記録する。 pyfltr: allow-comment
+        loglevel=logging.INFO,
     )
 
 

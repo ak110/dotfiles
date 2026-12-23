@@ -1,5 +1,6 @@
 """公式応答の単位・欠損・対象の違いを観測値へ保つ。"""
 
+import asyncio
 import contextlib
 import datetime
 import hashlib
@@ -575,6 +576,27 @@ def test_launch_refresh_skips_fetch_within_retry_window_after_failure(monkeypatc
     assert launch_refresh.refresh_for_launch("claude", failing) is False
     assert calls == ["fetch", "fetch", "ok", "fetch"], "成功した後は間隔を持ち越さない"
     assert launch_refresh.LAUNCH_RETRY_SECONDS < usage_observation.FRESH_SECONDS
+
+
+def test_skipped_retry_is_logged_once_per_failure(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """取り直しを控える間に判定を繰り返しても、控えた記録は失敗1回につき1行にする。  pyfltr: allow-comment"""
+    clock = [1000.0]
+    monkeypatch.setattr(launch_refresh.time, "monotonic", lambda: clock[0])
+    caplog.set_level("INFO", logger="agent-toolkit.usage")
+
+    def failing() -> None:
+        raise OSError("接続できない")
+
+    async def failing_async() -> None:
+        failing()
+
+    for expected in (1, 2):
+        for _ in range(5):
+            assert launch_refresh.refresh_for_launch("claude", failing) is False
+            assert asyncio.run(launch_refresh.refresh_for_launch_async("claude", failing_async)) is False
+        assert caplog.text.count("Claudeの利用枠を取り直せない") == expected
+        assert caplog.text.count("失敗したため取り直さず") == expected
+        clock[0] += launch_refresh.LAUNCH_RETRY_SECONDS
 
 
 def test_launch_refresh_failure_does_not_hold_back_display_refresh(monkeypatch: pytest.MonkeyPatch) -> None:

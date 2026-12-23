@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import json
+import subprocess
 import typing
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
+import quart
 
 from agent_toolkit._atk import config, config_resolution, config_usage, payg_peers
-from agent_toolkit._atk.serve import settings_routes, usage_routes
+from agent_toolkit._atk.serve import remote_reads, settings_routes, ssh_mux, ssh_transport, usage_routes
 from agent_toolkit._common import payg_budget, payg_spending
 
 
@@ -295,3 +298,33 @@ def test_broken_peer_cache_cannot_promote_a_former_member(monkeypatch, broken):
     assert not payg_peers.shared_status(
         payg_budget.check_payg_budget("codex", "100", account="solo"), ()
     ).requires_shared_authority
+
+
+@pytest.mark.parametrize("transport_type", [ssh_transport._Transport, ssh_mux.MuxTransport], ids=["posix", "windows"])  # noqa: SLF001
+@pytest.mark.asyncio
+async def test_peer_usage_in_serve_uses_the_shared_connection(
+    monkeypatch: pytest.MonkeyPatch, transport_type: type[ssh_transport._Transport | ssh_mux.MuxTransport]
+) -> None:
+    commands: list[list[str]] = []
+    socket = "/run/shared" if transport_type is ssh_transport._Transport else ssh_mux.TOKEN_PREFIX + "shared"  # noqa: SLF001
+
+    def run(command: list[str], **_options: typing.Any) -> subprocess.CompletedProcess[bytes]:
+        commands.append(command)
+        body = json.dumps({"settings": {}, "payg_budget": {"claude": _budget("team", 5.0)}}).encode()
+        return subprocess.CompletedProcess(command, 0, b"Linux\n" if command[-1] == "uname -s" else body, b"")
+
+    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(ssh_mux, "run", run)
+    monkeypatch.setattr(transport_type, "path", lambda _self, _host, _timeout: socket)
+    app = quart.Quart(__name__)
+    app.extensions[ssh_transport._APP_KEY] = object.__new__(transport_type)  # noqa: SLF001
+    week = payg_budget.week_start_jst().isoformat()
+    async with app.app_context():
+        peers, missing = await remote_reads.run(app, payg_peers.peer_usage, "claude", "team", week, ("first", "second"))
+    assert ([peer.used_usd for peer in peers], missing) == ([5.0, 5.0], ())
+    assert len(commands) == 4
+    assert all(command[1:3] == ["-S", socket] for command in commands)
+
+    commands.clear()
+    payg_peers.peer_usage("claude", "team", week, ("first",), refresh=True)
+    assert len(commands) == 2 and all("-S" not in command for command in commands)
