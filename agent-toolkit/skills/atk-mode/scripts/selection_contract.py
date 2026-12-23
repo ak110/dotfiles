@@ -41,29 +41,6 @@ def require_shared_wait_basis(correction: object) -> None:
         )
 
 
-def check_urgent_order(
-    decisions: typing.Iterable[Mapping[str, typing.Any]], facts: Mapping[str, Mapping[str, typing.Any]]
-) -> None:
-    last_regular_by_lane: dict[str, str] = {}
-    errors: list[str] = []
-    for row in decisions:
-        name = row[_selection.WI_KEY]
-        lane = row.get(_selection.LANE_KEY, LANE_NONE)
-        candidate = facts[name]
-        if lane == LANE_NONE or candidate.get("type") == "uwi" or candidate.get("state") == "processing":
-            continue
-        if candidate.get("ready") is not True or candidate.get("prerequisites"):
-            continue
-        # highは先に、lowは後に選ぶため、登録の古い順に従わない。  # pyfltr: allow-comment
-        if candidate.get("priority") in ("high", "low"):
-            continue
-        if lane in last_regular_by_lane and name < last_regular_by_lane[lane]:
-            errors.append(f"{name}: {lane}で着手可能な通常順のWIは古い順に置く（直前: {last_regular_by_lane[lane]}）")
-        last_regular_by_lane[lane] = name
-    if errors:
-        raise ValueError("\n".join(errors))
-
-
 def _remaining_candidates(facts: Mapping[str, Mapping[str, typing.Any]], assigned: set[str]) -> list[str]:
     return sorted(
         name
@@ -180,7 +157,6 @@ def generate_selection(
         candidate = facts[name]
         decisions.append({**copy.deepcopy(item), STALENESS_KEY: copy.deepcopy(candidate["staleness"])})
     generated[_selection.DECISIONS_KEY] = decisions
-    check_urgent_order(decisions, facts)
     generated[_selection.LANE_COSTS_KEY] = copy.deepcopy(costs)
     excluded, record = _confirm_exclusions(
         judgments, facts, seen, already_selected, additional=additional, full_candidates=full_candidates

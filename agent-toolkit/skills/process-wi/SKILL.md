@@ -32,7 +32,8 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 設定済みの時は、常駐なら自分の場所が公開担当の時、会話から起動したなら担当の常駐の停止を確かめた時に限る（同じ場所でも確かめる。応答なしや照会先なしは停止ではない）。
 公開担当は`atk config repos list`、稼働は`atk wi process-loop status`で確かめる。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従い渡す。
-割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
+`atk wi list --selection-candidates`の出力順（優先度、古い順）に上から割り当てる。
+割り当てから外せる場合は`agent-toolkit:process-loop/references/judgments.md`「選定」の3つに限る。
 自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
 通常のAWIは8〜12件ずつ、書込先が重なるものを優先して束ねる（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 複数件か複雑な変更だけ処理対象WI一覧を作る。

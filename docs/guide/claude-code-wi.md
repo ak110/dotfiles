@@ -152,6 +152,7 @@ atk wi answer <UWIファイル名> '<回答本文>'
 
 AWIには`priority`を`high`・`normal`・`low`の3つから付けられ、省略すると`normal`になる。
 `high`は、着手が数時間遅れると、決まった期限を過ぎるか、作業が止まり続けるか、データが失われるものに使う。
+検証・公開・担当の起動のどれかが今止まっていて、回避できない不具合にも使い、解消したら`normal`に戻す。
 急ぐ理由は本文に書く。
 本文から理由が読み取れない`high`は、process-loopが`normal`に戻すことがある。
 
@@ -159,8 +160,9 @@ AWIには`priority`を`high`・`normal`・`low`の3つから付けられ、省�
 一覧では`high`が先頭に、`low`が件数の見出しとともに末尾に並ぶ。
 「条件検索」に切り替え、`priority`欄で値を選ぶと、その優先度の項目だけを表示できる。
 
-process-loopは`high`を先に割り当て、担当が動いていない間は再判定のたびに確かめる。
-空いているレーンか、項目の少ないレーン（目安の8〜12件に満たないもの）があれば、`low`の項目も割り当てて着手する。
+process-loopは、全リポジトリの着手できるAWIを`high`・`normal`・`low`の順、同じ優先度では登録の古い順に1列に並べ、上から割り当てる。
+依存でつながる項目は同じレーンにまとめる。
+順番は選び直さず、待つ条件を付けるか、見送りで閉じるか、同じ箇所を変えている別の場所に1回だけ任せる時にだけ外す。
 
 ### 一覧・検索コマンド
 
@@ -176,7 +178,7 @@ process-loopは`high`を先に割り当て、担当が動いていない間は�
 | `atk wi show <WIのファイル名> --history` | 本文の後に経緯を表示（`--history`を省くと件数のみ）。`atk serve`ではWIの詳細で「経緯」を開く |
 | `atk wi grep --summary-only --state=all <語>` | 一致項目の表題・一致行数・状態を1件1行で表示（本文比較は`atk wi show`を使う） |
 
-候補を古い順に確認するには `atk wi list --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> --target-branch=auto` を使う。
+候補を割り当ての順（優先度、古い順）に確認するには `atk wi list --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> --target-branch=auto` を使う。
 `ready: true` は依存などの待ちが解消していることを示す。
 新たな着手の候補は `ready: true` かつ `state: inbox` のうち未割当のWIで、`processing` は今の担当や再開を確認する。
 同じ対象内で先行WIを待つ候補は `ready: false` で、先行WIは `prerequisites` に出る。

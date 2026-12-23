@@ -28,7 +28,7 @@ _INDEPENDENT_FAULTS = _ORDERLESS_FAULTS[:5] + ("partial-wait",)
 _UNRESOLVED_CASES = (
     ("conflicting-candidates", "候補原本と公開待ち", "wi-bound", {"候補原本の依存", "候補原本と公開待ち"}),
     ("malformed-wait", "候補原本と公開待ち", "wi-bound", {"公開待ちの依存列", "候補原本と公開待ち"}),
-    ("conflicting-prerequisites", "候補の先行依存", "wi-prerequisites", {"候補の先行依存", "候補の優先順"}),
+    ("conflicting-prerequisites", "候補の先行依存", "wi-prerequisites", {"候補の先行依存"}),
     ("malformed-assignment", "WI名と割当", "wi-bound", {"割当レーン", "WI名と割当", "レーンの割当と状態・移管元"}),
     ("malformed-start", "開始依存の文字列列", "order-missing", {"開始依存の文字列列", "開始依存の列と順序行のレーン"}),
 )
@@ -149,7 +149,7 @@ def test_an_unresolved_projection_never_skips_checks_without_that_input(fault, p
     assert all(result.executed for result in outcomes["candidate-uniqueness"])
 
 
-_SCOPE_CHECKS = ("wi-scope", "wi-prerequisites", "wi-urgent", "wi-bound", "wi-coverage")
+_SCOPE_CHECKS = ("wi-scope", "wi-prerequisites", "wi-bound", "wi-coverage")
 _VALUES = (_PRIOR, "disjoint-a.md", "disjoint-b.md")
 _SOURCES = st.lists(st.sets(st.sampled_from(_VALUES)), min_size=1, max_size=4)
 
