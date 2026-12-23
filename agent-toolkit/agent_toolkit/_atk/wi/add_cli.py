@@ -468,10 +468,7 @@ def _cmd_add(
     except subprocess.CalledProcessError:
         _outcome.report_failure(
             "remote同期に失敗した。確定済みの本文を以下に再表示する",
-            next_action=(
-                f"`git -C {private_notes} status`と既存の項目を確認する。"
-                "重複登録を防ぐため保存先に項目が残っていれば再投入せず`atk wi commit`等で同期する"
-            ),
+            next_action=_wi_cli_input.unsynced_next_action(private_notes),
         )
         for message in messages:
             print("---", file=sys.stderr)

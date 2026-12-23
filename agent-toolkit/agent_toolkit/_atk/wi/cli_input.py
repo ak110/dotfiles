@@ -37,6 +37,14 @@ def editor_drafts() -> Generator[None]:
             )
 
 
+def unsynced_next_action(private_notes: pathlib.Path) -> str:
+    """保存先に書いた後の同期の失敗で、同じ本文を重ねて登録させない案内を返す。  pyfltr: allow-comment"""
+    return (
+        f"`git -C {private_notes} status`と既存の項目を確認する。"
+        "重複登録を防ぐため保存先に項目が残っていれば再投入せず`atk wi commit`等で同期する"
+    )
+
+
 def discard_draft(path: pathlib.Path | None = None) -> None:
     """保存を終えた編集内容を消す。パスを省くと、開いた全部を消す。  pyfltr: allow-comment"""
     drafts = _DRAFTS.get({})
