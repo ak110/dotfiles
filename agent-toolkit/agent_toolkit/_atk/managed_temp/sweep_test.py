@@ -131,6 +131,23 @@ def test_sweep_handles_tree_longer_than_path_max(has_git: bool) -> None:
     assert not os.path.lexists(area)
 
 
+@pytest.mark.skipif(not sweep._DESCRIPTOR_WALK, reason="記述子による再帰の走査を使わない環境")
+def test_too_deep_tree_does_not_stop_other_reclamation() -> None:
+    deep = _area("a-deep", days=8)
+    current = str(deep)
+    for _ in range(1000):
+        current += "/d"
+        os.mkdir(current)
+    expired = _area("b-expired", days=8)
+    try:
+        result = managed_temp.sweep_managed_temp(now=_NOW)
+    finally:
+        shutil.rmtree(deep)
+
+    assert expired in result.deleted
+    assert [path for path, _reason in result.failed] == [deep]
+
+
 def test_sweep_keeps_legacy_area_while_old_cleanup_lock_is_held() -> None:
     """旧marker付きの領域は、旧形式のcleanupロックを取れない間は残し、取れれば旧登録とロックも回収する。"""
     area = _area("legacy-abc", days=8, files={paths.LEGACY_MARKER_NAME: json.dumps({"path": "unused"}), "data": "x"})
