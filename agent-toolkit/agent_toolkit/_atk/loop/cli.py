@@ -197,6 +197,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     state = state_file.read(directory) or {}
     if (waiting := drain_line(directory, state)) is not None:
         print(waiting)
+    if running and (line := stop_request_line(directory)) is not None:
+        print(line)
     if state.get("orchestrator") or state.get("pending_handoff"):
         status, entry = orchestrator_status.session_state(state)
         usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
@@ -245,6 +247,18 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
                 print(line)
     print(intake_status.display_line())
     print(f"記録: {directory}")
+
+
+def stop_request_line(directory: pathlib.Path) -> str | None:
+    """`stop`を受け付けたまま、まだ止まっていないことを示す。  pyfltr: allow-comment"""
+    try:
+        at = display_time.format_display_time(json.loads((directory / "stop.json").read_text(encoding="utf-8"))["at"])
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return (
+        f"停止の求め: {at}に受け付け、まだ止まっていない（オーケストレーターのturnの区切りで止まる。"
+        "宛先のない新しい伝言は受け取らず、止まる前に受け取った伝言は次の起動で届ける）"
+    )
 
 
 def handoff_request_line(directory: pathlib.Path, state: dict[str, Any]) -> str | None:

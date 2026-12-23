@@ -253,6 +253,19 @@ def test_status_of_a_stopped_supervisor_promises_no_next_launch(
     assert not any(promise in output for promise in ("に再び試す", "再開する", "休止中"))
 
 
+@pytest.mark.parametrize("running", [True, False])
+def test_status_shows_an_accepted_stop_until_the_supervisor_stops(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], running: bool
+) -> None:
+    _status(tmp_path, monkeypatch, running=running, answers={})
+    (tmp_path / "stop.json").write_text(json.dumps({"at": 1_800_000_000.0}), encoding="utf-8")
+
+    cli.print_status(local=True)
+
+    line = f"停止の求め: {display_time.format_display_time(1_800_000_000.0)}に受け付け、まだ止まっていない"
+    assert (line in capsys.readouterr().out) is running
+
+
 def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
