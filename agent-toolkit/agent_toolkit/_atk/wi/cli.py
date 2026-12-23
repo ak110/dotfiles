@@ -443,7 +443,12 @@ def dispatch(
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()
         except (OSError, ValueError) as error:
-            _outcome.report_failure(str(error), next_action="process-loop statusで状態を確認し、原因を解消して再実行する")
+            _outcome.report_failure(
+                str(error),
+                next_action=(
+                    "理由に示された指定か状態を直して再実行する。稼働の状態が原因なら`atk wi process-loop status`で確かめる"
+                ),
+            )
             return 1
     if sub == "glatasks":
         from agent_toolkit._atk.wi import glatasks_cli as _glatasks_cli  # noqa: PLC0415

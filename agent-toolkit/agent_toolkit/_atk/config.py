@@ -590,6 +590,8 @@ def dispatch(
         next_action = (
             error.next_action
             if isinstance(error, _next_action.ActionableError)
+            else "理由に示された指定を直して再実行する。今の登録は`atk config repos list`で確かめる"
+            if sub == "repos"
             else "`atk config show`で現在値を確認し、`atk config set <KEY> <VALUE>`で不正な値を直して再実行する"
         )
         if sub == "repos" and getattr(args, "publisher", None) is not None:
