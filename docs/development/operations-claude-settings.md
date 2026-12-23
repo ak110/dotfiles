@@ -2,47 +2,21 @@
 
 ## 質問・ダイアログのタイムアウトの配布
 
-Claude Codeの`askUserQuestionTimeout`と`dialogExpiry`は`share/claude_settings_json_managed.json`でいずれも`never`を配布する。
-`askUserQuestionTimeout`の対象は`AskUserQuestion`の選択質問だけである。
-権限確認や計画承認は自動継続しない。
-`askUserQuestionTimeout`による自動継続は、Remote Controlのbridgeが接続したセッションではarmedされない。
-bridgeが接続すると、ダイアログの内部表現が持つ`hasExternalRacer`は真になる。
-自動継続のarmed条件には、この値が偽であることが含まれるためである。
-`~/.claude/settings.json`は`remoteControlAtStartup`が真であり、対話TUIのセッションはこの条件へ該当する。
-armedされた場合も、端末フォーカスが`focused`の間は自動継続しない（2.1.319の待機処理は毎秒フォーカスを調べ、`focused`なら待機の起点を現在時刻へ更新する）。
-フォーカスは端末のfocus-in報告か、`blurred`でない間のキー入力・マウス押下で`focused`になり、focus-out報告まで続く。
-タイマー発火後のユーザー操作も自動継続を取り消す。
-このため、端末多重化ツールがペインのfocus-inを報告する環境では、常駐実行のペインをアクティブにしているだけで、設定した期限は満了しない。
-2026年11月7日、herdrのペインで実行したprocess-loopのオーケストレーターの質問が5分で自動継続せず、ユーザーの回答まで約3時間52分待った。
-この事象はこの条件によると推定している（herdrがfocus-inを報告することは観測していない）。
-この事象への対処として、2026年11月10日のユーザー回答に従い、質問を拒否してUWIへ固定するhookは置かない（決定は[確認と承認](concepts-confirmation-decisions.md#確認と承認)にある）。
-Claude Code 2.1.331で`askUserQuestionTimeout`を`never`にしても、REPL経由の質問は2時間後に`REPL execution exceeded its wall-clock limit`で中断した。
-`dialogExpiry`は対話TUIが描画する`AskUserQuestion`を対象にしない。
-`dialogExpiry`が未設定の場合の値を解決する関数の呼び出し元は、bridgeへ転送したダイアログの駐留、制御プロトコルのユーザーダイアログ要求、cross-sessionのHELDメッセージの失効の3箇所だけであり、`AskUserQuestion`の転送はいずれにも該当しない。
-このため`atk wi process-loop`のClaude起動は`--settings`へ`remoteControlAtStartup`の偽を渡し、常駐実行のセッションでbridgeを接続しない。
-常駐実行のセッションでは別端末からの回答ができなくなるが、質問待ちに上限を与える利益を優先する。
-本節の記述は2026年9月7日にClaude Code 2.1.263のバイナリを実読して確定し、フォーカスの判定は2026年11月7日に2.1.319のバイナリで再確認した。
-再検証ではバイナリから`hasExternalRacer`を設定する箇所と自動継続のarmed条件を読む。
-`CLAUDE_AFK_TIMEOUT_MS`を参照する待機関数と`terminalFocus`を更新する入力処理も読む。
-`dialogExpiry`が未設定の場合の値を解決する関数の呼び出し元を読み、`AskUserQuestion`の転送が含まれないことを確かめる。
+`askUserQuestionTimeout`と`dialogExpiry`は、`share/claude_settings_json_managed.json`でどちらも`never`を配布する。
+process-loopの会話のための上書きはない。
 
-本節が記録する配布の事実が規範の判断へ及ぼす影響は、[concepts.md](concepts.md)の「確認・合意の運用」が保持する。
+- `askUserQuestionTimeout`の対象は`AskUserQuestion`の選択質問だけで、権限確認や計画承認は自動継続しない。
+  有限の値にしても、Remote Controlのbridgeが接続したセッションと、端末のフォーカスが`focused`の間は自動継続しない。
+  `never`でも、REPL経由の質問は2時間後に`REPL execution exceeded its wall-clock limit`で中断した（2.1.331）。
+- `dialogExpiry`の対象は、リモートクライアントへ転送された権限ダイアログとユーザーダイアログの待ちと、HELD状態のcross-sessionメッセージの承認待ちである。
+  `AskUserQuestion`と、リモートクライアントが接続していないローカルの権限プロンプトは対象外である。
+  期限を超えるとキャンセルか拒否として返り、エージェントはユーザーの拒否と区別できない。
+  未設定（`5m`）では、Remote Controlを使う環境で離席が5分を超えると自動でキャンセルされるため、`never`を配布する。
+- 環境変数`CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS`は設定ファイルより優先される。
 
-`dialogExpiry`の対象はリモートクライアントへ転送された権限ダイアログとユーザーダイアログが回答を待って駐留できる上限、およびHELD状態のcross-sessionメッセージが承認を待つ時間である。
-上限を超えるとキャンセルまたは拒否付きのdropへ解決するため、エージェントは期限切れとユーザーの拒否を区別できない。
-リモートクライアントが接続していないローカル専用の権限プロンプトは影響を受けない。
-`~/.claude/settings.json`は`remoteControlAtStartup`が真であり、権限ダイアログが転送されるため、
-`dialogExpiry`を設定せず`5m`のままでは離席が5分を超えた時点で自動キャンセルされる。
-環境変数`CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS`を設定した環境では、設定ファイルよりも環境変数の値を優先する。
-
-`atk wi process-loop`のClaude起動だけが`--settings`で両設定の値と`remoteControlAtStartup`を明示する。
-自律モードでは無期限の駐留が工程の停止を招くため、配布値の`never`を常駐実行だけ有限値へ上書きする。
-値は実行環境のプロンプトキャッシュTTLに合わせ、TTLが5分の環境（Amazon Bedrock、Claude Platform on AWSなど）では`60s`、
-TTLが1時間の環境では`5m`とする。
-CLI設定はユーザー設定より優先されるため、ユーザーが`~/.claude/settings.json`の`promptCacheTtl`でTTLを明示した環境でも、常駐実行ではこの値が適用される。
-Claude起動分岐では`CLAUDE_CODE_RETRY_WATCHDOG=1`だけを子プロセス環境へ設定する。
-`API_TIMEOUT_MS`、
-`CLAUDE_STREAM_IDLE_TIMEOUT_MS`および`CLAUDE_CODE_MAX_RETRIES`はprocess-loopが子プロセス環境へ常に設定する値に含めず、該当する障害を確認した環境でだけ原因に対応する変数を個別に設定する。
+質問の自動継続についてのユーザーの決定は[確認と承認](concepts-confirmation-decisions.md#確認と承認)にある。
+Claude Code 2.1.263のバイナリで確定し（2026年9月7日）、フォーカスの判定は2.1.319で再確認した（2026年11月7日）。
+再検証では、`hasExternalRacer`を設定する箇所と自動継続の開始条件、`CLAUDE_AFK_TIMEOUT_MS`を参照する待機関数、`terminalFocus`を更新する入力処理、`dialogExpiry`の未設定時の値を解決する関数の呼び出し元を読む。
 
 ## Claude CodeのBash出力の上限
 
@@ -73,14 +47,10 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 ユーザー向けの推奨設定は[Claude Codeの推奨設定](../guide/claude-code-settings.md)にある。
 
 - 以前に配布していた`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`と`env.CLAUDE_CODE_AUTO_COMPACT_WINDOW`は、`/autocompact`より優先されて会話の途中で変えられないため、設定更新時に除去する。
-- `/autocompact`が保存するモデルごとの`modelSettings.<モデル>.autoCompactWindow`は、`full`モードの設定更新（`update_claude_settings.py`）で、値を問わず全モデルから一律に除去する。
-  除去する理由: agent-toolkitの会話の容量の区切り（`context_policy.py`の`BOUNDARY_TOKENS`、385,000）は、配布値500,000での実際の自動圧縮より前に置かれている。
-  Claude Codeの自動圧縮は設定値（名目）より手前で始まる（配布値500,000では約467,000で圧縮した記録がある。[設計記録](design-hooks.md#ホストの安全網と使用量の取得元の観測)）。
-  このため名目が区切りより大きい上書きでも、実際の圧縮開始が区切りより手前になれば、区切りの判定より先に自動圧縮が起きて作業の途中で文脈を失う。
-  2026年12月10日には、名目400,000の上書きが残ったホストで、約378,773トークン（区切りの手前）で自動圧縮が起きた。
-  一律に除去する理由: 実際の圧縮開始は名目の値から正確には決まらないため、害の有無を値ごとに判定せず、配布値と同じ値も含めてすべての上書きを除去する。
-  `"auto"`はモデル標準の値へ戻す指定で配布値へは戻らないため、同じく除去する。
-  `/autocompact`による変更は次の設定更新まで有効なため、会話の途中で境界を変える使い方は保たれる。
+- `/autocompact`が保存するモデルごとの`modelSettings.<モデル>.autoCompactWindow`は、設定更新時に値を問わず除去する（理由は`update_claude_settings.py`の`_strip_model_auto_compact_window`）。
+  値ごとに害の有無を判定しないのは、自動圧縮が設定値より手前で始まり、開始位置が正確には決まらないためである。
+  2026年12月10日には、名目400,000の上書きが残ったホストで、区切り（385,000）の手前の約378,773トークンで自動圧縮が起きた。
+  会話の途中の`/autocompact`による変更は、次の設定更新まで有効である。
 - 旧`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`はFunction hooksに不要になったため、設定更新時に除去する。
 - `context7`は認証が必要なため推奨を廃止し、インストール済みなら自動で無効化する。
 - `pyright-lsp`はClaude Codeがインストールを推奨するが、誤動作が発生するため無効にする。
