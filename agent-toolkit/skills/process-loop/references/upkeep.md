@@ -13,7 +13,7 @@
 - `atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`・`observation_deadline`）は同じturnで項目ごとに処置する。
   自担当の`processing_long`は進捗を確かめて継続か停止を決め、`recheck_repeated`は待ちの継続か取り下げを決める。
   二重起動や作業破壊を防ぐため、同一ホストの`processing_unknown`は自レーンや委譲記録で所有を確かめられた時だけ継続か停止を決める。
-  所有不明分や他ホストの`processing`・照会失敗分はリースを保ち選定対象から外す（他ホストの終了済み分は`atk wi reconcile-remote`が事前に戻す）。
+  所有不明分や他ホストの`processing`・照会失敗分は所有を保ち選定対象から外す（他ホストの終了済み分は`atk wi reconcile-remote`が事前に戻す）。
   ユーザー自身が着手した`user`項目などユーザーにしか決められない事項に限り、意図しない状態変更を避けるため`agent-toolkit:confirm-with-user`に基づきUWIで確認する。
 - 作業で解ける待ちの放置を防ぐため、根拠も再確認回数もない冷却期限と作業で解ける条件（負荷低下を含む）の冷却期限は期限前でも外して担当か依存に置き換える。
   ユーザーの判断である保留（`hold`）はそのまま保つ。

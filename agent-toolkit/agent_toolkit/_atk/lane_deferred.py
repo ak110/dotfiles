@@ -313,7 +313,7 @@ def _receipt_branches(
         return None
     if len(matches) != 1 or not context.receipts:
         raise ValueError(
-            Check.MISTAKE.explain("反映後の確認だけが残るWI（延期adopt）の、私用ノートの保存記録を一意に確かめられない")
+            Check.MISTAKE.explain("反映後の観測だけが残るWI（延期adopt）の、私用ノートの保存記録を一意に確かめられない")
         )
     result = {}
     commit = matches[0]
@@ -322,13 +322,13 @@ def _receipt_branches(
         intent = context.intents.get(name)
         if intent is None:
             raise ValueError(
-                Check.MISTAKE.explain(f"反映後の確認だけが残るWI（延期adopt）の保存に、統合入力に無いWIがある: {relative}")
+                Check.MISTAKE.explain(f"反映後の観測だけが残るWI（延期adopt）の保存に、統合入力に無いWIがある: {relative}")
             )
         for ref, expected in ((commit + "^", intent.original_sha), (commit, output_sha)):
             stored = git_command.run(["show", f"{ref}:{relative}"], notes, capture_output=True, check=False)
             if stored.returncode != 0 or _note_hash(stored.stdout) != expected:
                 raise ValueError(
-                    Check.MISTAKE.explain(f"反映後の確認だけが残るWI（延期adopt）の保存済み原本を確かめられない: {relative}")
+                    Check.MISTAKE.explain(f"反映後の観測だけが残るWI（延期adopt）の保存済み原本を確かめられない: {relative}")
                 )
         result[name] = intent.branch
     return result
@@ -358,7 +358,7 @@ def finalize_observation_metadata(
         if upstream and _receipt_branches(notes, context, subject, "HEAD") is not None:
             raise ValueError(
                 Check.MISTAKE.explain(
-                    "反映後の確認だけが残るWI（延期adopt）の保存が私用ノートの上流にない。"
+                    "反映後の観測だけが残るWI（延期adopt）の保存が私用ノートの上流にない。"
                     "未送信のcommitの状態を確かめてから同じ入力で再開する"
                 )
             )
@@ -385,7 +385,7 @@ def finalize_observation_metadata(
                 if before.returncode != 0 or _note_hash(before.stdout) != _note_hash(update.original):
                     raise ValueError(
                         Check.DATA.explain(
-                            f"反映後の確認だけが残るWI（延期adopt）の原本が変わった: {relative}。同じ入力で最終化をやり直す"
+                            f"反映後の観測だけが残るWI（延期adopt）の原本が変わった: {relative}。同じ入力で最終化をやり直す"
                         )
                     )
 
