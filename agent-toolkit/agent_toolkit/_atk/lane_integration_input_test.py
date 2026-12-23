@@ -11,7 +11,6 @@ import pytest
 
 from agent_toolkit._atk import lane_integration_input, lane_integration_steps, run_command
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _selection_with
 
 _LANE_WIS = ["20261204-000000-001.md", "20261204-000000-002.md", "20261204-000000-003.md"]
 
@@ -29,35 +28,19 @@ def _check(tmp_path: pathlib.Path, manifest: dict[str, Any], record: dict[str, A
     return str(rejected.value)
 
 
-def _record(tmp_path: pathlib.Path) -> dict[str, Any]:
-    selected = tmp_path / "selection.yaml"
-    _selection_with(selected, _LANE_WIS, integrated=False)
-    return {"selection_file": str(selected), "lane": "lane-01"}
+def _record() -> dict[str, Any]:
+    return {"lane": "lane-01", "wis": list(_LANE_WIS)}
 
 
-def test_wi_set_mismatch_names_missing_and_extra_wis_with_selection_source(tmp_path: pathlib.Path) -> None:
-    record = _record(tmp_path)
+def test_wi_set_mismatch_names_missing_and_extra_wis(tmp_path: pathlib.Path) -> None:
     manifest = {"plans": [], "wis": [{"name": _LANE_WIS[0], "commands": []}, {"name": "other.md", "commands": []}]}
 
-    message = _check(tmp_path, manifest, record)
+    message = _check(tmp_path, manifest, _record())
 
-    assert "manifestのWI集合が選定の今回のレーン集合と一致しない" in message
-    assert f"選定原本{record['selection_file']}のレーンlane-01" in message
+    assert "manifestのWI集合がlane-01の登録の割当のWI（wis）と一致しない" in message
     assert f"足りないWI: {_LANE_WIS[1]}, {_LANE_WIS[2]}" in message
     assert "commands: []でwisへ並べ" in message and "processed_wis" in message
     assert "余分なWI: other.md" in message
-
-
-def test_wi_set_mismatch_reports_fallback_to_recorded_allocation(tmp_path: pathlib.Path) -> None:
-    record = _record(tmp_path)
-    record["wis"] = _LANE_WIS[:2]
-    pathlib.Path(record["selection_file"]).unlink()
-    manifest = {"plans": [], "wis": [{"name": _LANE_WIS[0], "commands": []}]}
-
-    message = _check(tmp_path, manifest, record)
-
-    assert "読めないため登録の割当のWI（wis）" in message
-    assert f"足りないWI: {_LANE_WIS[1]}。" in message and "余分なWI" not in message
 
 
 def _with_states(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *states: str) -> dict[str, Any]:
@@ -67,7 +50,7 @@ def _with_states(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *state
         wi_entry_files.entry_path(notes, name, state=state).write_text(
             f"---\ntype: awi\nstate: {state}\nsource: test\n---\n\n# {name}\n", encoding="utf-8"
         )
-    return _record(tmp_path)
+    return _record()
 
 
 def _idle_rows() -> list[dict[str, Any]]:

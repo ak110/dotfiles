@@ -22,7 +22,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane, lane_activity, managed_temp
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, _selection, partially_integrated
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, partially_integrated, settle
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -52,7 +52,8 @@ def test_delete_runs_project_teardown_before_preparing_foreign_ignored_output(
         json.dumps({"delete": [sys.executable, "-c", "import shutil,sys;shutil.rmtree(sys.argv[1])", "{worktree}/" + output]}),
         encoding="utf-8",
     )
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    repo, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     (worktree / ".gitignore").write_text(f"/{output}/\n", encoding="utf-8")
     git_repository.commit_all(worktree, "生成物を無視する")
@@ -115,7 +116,8 @@ def test_delete_discards_git_content_of_integrated_lane_after_project_teardown(
         json.dumps({"delete": [sys.executable, "-c", "import pathlib,sys;pathlib.Path(sys.argv[1]).touch()", str(marker)]}),
         encoding="utf-8",
     )
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    repo, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     (worktree / ".gitignore").write_text("/data/\n", encoding="utf-8")
     folder = worktree / ("data" if tracked else "untracked") / "nested"
@@ -159,7 +161,8 @@ def test_delete_keeps_foreign_ignored_output_until_teardown_is_resolved(
     commands = tmp_path / "commands.json"
     commands.write_text(json.dumps({"delete": [sys.executable, str(script), "{worktree}/data"]}), encoding="utf-8")
     extra = ("--commands-file", str(commands)) if teardown != "none" else ()
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys, *extra)
+    repo, record = _create(tmp_path, monkeypatch, capsys, *extra)
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     (worktree / ".gitignore").write_text("/data/\n", encoding="utf-8")
     git_repository.commit_all(worktree, "生成物を無視する")
@@ -235,9 +238,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
     )
     (repo / ".gitignore").write_text("/data/\n", encoding="utf-8")
     git_repository.commit_all(repo, "撤去hookと無視対象を保存")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
-    code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected)
+    code, record, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo)
     assert code == 0, stderr
     foreign = destination / "data" / "mysql"
     foreign.mkdir(parents=True)
@@ -271,7 +272,8 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
 def test_lane_keeps_foreign_os_owner_and_reports_owner_action(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], operation: str
 ) -> None:
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     locked = worktree / "foreign-owner"
     locked.mkdir()
@@ -341,7 +343,8 @@ def test_project_teardown_failure_preserves_record_and_retries_remaining_cleanup
         ),
         encoding="utf-8",
     )
-    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    _repo, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    settle(record)
     code, held, _stderr = _invoke(capsys, "delete")
     assert code == 1 and held["retained"] and pathlib.Path(record["record_path"]).is_file()
     permit.touch()
@@ -362,7 +365,8 @@ def test_cleanup_rechecks_git_registration_after_project_teardown(
 ) -> None:
     commands = tmp_path / "commands.json"
     commands.write_text(json.dumps({"delete": ["git", "-C", "{worktree}", "switch", "-c", "different"]}), encoding="utf-8")
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    repo, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     code, deleted, stderr = _invoke(capsys, "delete")
     # 固有撤去が切り替えたbranchも、統合先から辿れれば同じ回収で除き、切替先のbranchも消す。  # pyfltr: allow-comment
@@ -377,7 +381,8 @@ def test_cleanup_rechecks_git_registration_after_project_teardown(
 @pytest.mark.parametrize("kind", ["plain", "generated", "mixed", "nested-note", "recorded-share", "edited-share"])
 @pytest.mark.cpu_limit(2.0, reason="登録済みレーンを実Gitの無視設定と公開CLIで削除か保持する。")
 def test_selected_lane_removes_ignored_directory_without_identifying_it(tmp_path, monkeypatch, capsys, kind):
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    settle(record)
     root = pathlib.Path(record["worktree"])
     with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as exclude:
         exclude.write("\n/.venv/\n")
@@ -445,7 +450,8 @@ def _testscope_records(root: pathlib.Path) -> pathlib.Path:
 )
 @pytest.mark.cpu_limit(2.0, reason="統合済みレーンを実Gitの無視規則と公開CLIで削除か保持する。")
 def test_integrated_lane_removes_test_records_and_unidentified_data(tmp_path, monkeypatch, capsys, idle_lane, kind):
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    settle(record)
     root = pathlib.Path(record["worktree"])
     locales = root / "tests" / "fixtures" / "locales" / "ja" / "LC_MESSAGES"
     locales.mkdir(parents=True)

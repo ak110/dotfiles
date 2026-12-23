@@ -582,7 +582,7 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         current = _lane_records.allocation(record)
         finalized = record.get("integration", {}).get("phase") == "finalized"
         if not finalized or not current["processed_wis"] or current["integrated"]:
-            raise ValueError(Check.MISTAKE.explain("一部の統合と計画保存を終え、未処置WIが残るレーンだけを中断できる"))
+            raise ValueError(Check.MISTAKE.explain("一部の統合を最終化し、未処置WIが残るレーンだけを中断できる"))
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if _lane_records.common(repo) != record["common_dir"]:

@@ -51,7 +51,7 @@
 | 変えたもの | 足す試験 |
 | --- | --- |
 | 重要経路の持ち主のファイル | `scripts/golden_paths.json`の`tests`（node IDはルートからの相対なので、ルートをcwdにする） |
-| `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`と、それが呼ぶ実装（`_atk/`の`lane*.py`と`wi/`、`_agents_server/`、`atk-mode/scripts/`の`check_selection*.py`・`selection_*.py`） | `agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py` |
+| `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`と、それが呼ぶ実装（`_atk/`の`lane*.py`と`wi/`、`_agents_server/`） | `agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py` |
 | 役割の新設 | `scripts/sync_generated_files_test.py` |
 | `start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |

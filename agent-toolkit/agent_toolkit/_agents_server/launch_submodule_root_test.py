@@ -8,7 +8,7 @@ from agent_toolkit._agents_server.launch_requests_materials import check_lane_ow
 from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _invoke, _selection
+from agent_toolkit._testing.lane_support import _create_args, _invoke
 
 pytestmark = pytest.mark.usefixtures("leaf_git_commands", "own_process_tree")
 
@@ -22,11 +22,7 @@ def test_lane_start_accepts_submodule_worktree_but_not_its_git_directory(
     child = (parent / "sub").resolve()
     common = git_repository.git_output(child, "rev-parse", "--path-format=absolute", "--git-common-dir")
     monkeypatch.setenv(lane.SESSION_ENV, "submodule-owner-input-fixture")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
-    code, record, stderr = _invoke(
-        capsys, "create", "--repo", str(child), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
-    )
+    code, record, stderr = _invoke(capsys, *_create_args(child))
     assert code == 0, stderr
     params = {
         "所有登録": record["record_path"],
