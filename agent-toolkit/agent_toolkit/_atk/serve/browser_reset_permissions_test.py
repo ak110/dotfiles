@@ -7,7 +7,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -25,7 +25,7 @@ async def test_usage_does_not_offer_claude_reset_controls(screen_harness: _Scree
     refresh = usage.get_by_role("button", name="再取得")
     await expect(refresh).to_be_enabled()
     async with page.expect_response(lambda response: response.url.endswith("/api/usage/refresh")) as pending:
-        await refresh.click()
+        await press_usage_refresh(page)
     assert (await pending.value).ok
     await expect(usage.get_by_role("checkbox", name="手動リセットを推奨する")).to_have_count(0)
     await expect(usage.get_by_role("button", name="リセット権を登録")).to_have_count(0)

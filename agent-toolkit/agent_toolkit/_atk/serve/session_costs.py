@@ -13,6 +13,7 @@ import threading
 import time
 import typing
 
+from agent_toolkit._atk import public_model_prices
 from agent_toolkit._common import inherited_venv, windows_job
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.atomic_file import atomic_write
@@ -64,6 +65,7 @@ class FamilyCostCache:
         self._lock = threading.Lock()
         self._families: collections.OrderedDict[str, dict[str, typing.Any]] = collections.OrderedDict()
         self._dirty = False
+        self._prices = public_model_prices.PublicPrices(None if path is None else path.with_name(public_model_prices.FILENAME))
         if path is not None:
             self._load(path)
 
@@ -99,11 +101,19 @@ class FamilyCostCache:
         key = str(root)
         with self._lock:
             entry = self._families.get(key)
-        if entry is None:
+        if entry is None or entry.get("prices", "") != self._prices.current().identity:
             return None
         if [list(stamp) for stamp in family_stamps(pathlib.Path(item[0]) for item in entry["stamps"][::2])] != entry["stamps"]:
             return None
+        self.request_prices(entry["cost"])
         return entry["cost"]
+
+    def public_prices(self) -> public_model_prices.Prices:
+        return self._prices.current()
+
+    def request_prices(self, cost: dict[str, typing.Any]) -> None:
+        """単価不明のモデルがあれば公開の単価を背景で取り直し、増えた後の`get`は古い費用を返さない。  pyfltr: allow-comment"""
+        self._prices.request(cost.get("unknown_models") or ())
 
     def put(
         self,
@@ -112,13 +122,15 @@ class FamilyCostCache:
         cost: dict[str, typing.Any],
         started_ns: int,
         *,
+        prices: str = "",
         save: bool = True,
     ) -> None:
+        """`prices`は、費用の算出に使った公開の単価の識別子（`DetailCost.prices`）。  pyfltr: allow-comment"""
         stamps = family_stamps(members)
         if any(mtime is not None and started_ns - mtime < _TRUSTED_AGE_NS for _, mtime, _ in stamps):
             return
         with self._lock:
-            self._families[str(root)] = {"stamps": [list(stamp) for stamp in stamps], "cost": cost}
+            self._families[str(root)] = {"stamps": [list(stamp) for stamp in stamps], "cost": cost, "prices": prices}
             self._families.move_to_end(str(root))
             while len(self._families) > _MAX_FAMILIES:
                 self._families.popitem(last=False)
@@ -227,12 +239,14 @@ class FamilyCostWarmer:
             result = self._compute(engine, raw_path)
             if result is None:
                 continue
+            self._cache.request_prices(result["cost"])
             if result.get("reusable"):
                 self._cache.put(
                     pathlib.Path(raw_path),
                     [pathlib.Path(member) for member in result["members"]],
                     result["cost"],
                     result["started_ns"],
+                    prices=result["prices"],
                     save=False,
                 )
 

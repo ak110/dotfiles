@@ -18,7 +18,7 @@ from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._testing import helpers, late_descendant, pytest_plugin, xdist_stop
+from agent_toolkit._testing import file_shards, helpers, late_descendant, pytest_plugin, xdist_stop
 from agent_toolkit._testing.git_repository import init_repository, run_git
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 
@@ -249,48 +249,59 @@ def test_pytest_notifies_once_while_waiting_for_slot_held_by_other_process(tmp_p
 
 
 @pytest.mark.parametrize("mode", ["weighted", "unknown", "missing", "invalid"])
-def test_test_shards_partition_collected_tests_across_runs(tmp_path: pathlib.Path, mode: str) -> None:
-    (tmp_path / "shard_test.py").write_text(
-        textwrap.dedent("""\
-            def test_a(): pass
-            def test_b(): pass
-            def test_c(): pass
-            def test_d(): pass
-        """),
-        encoding="utf-8",
-    )
+def test_test_shards_partition_files_across_runs(tmp_path: pathlib.Path, mode: str) -> None:
+    """各分割は自分のファイルだけを読み込み、全分割で各試験を1回ずつ実行する。  pyfltr: allow-comment"""
+    files = ["a_test.py", "b_test.py", "pkg/c_test.py", "pkg/d_test.py"]
+    (tmp_path / "pkg").mkdir()
+    for index, name in enumerate(files):
+        (tmp_path / name).write_text(
+            f"import pathlib\npathlib.Path(__file__).with_suffix('.loaded').touch()\ndef test_{index}(): pass\n"
+            f"def test_more_{index}(): pass\n",
+            encoding="utf-8",
+        )
     # 記録の配置だけを隔離し、公開CLIからの読込・収集・選択は実物を通す。
-    (tmp_path / "conftest.py").write_text(
+    (tmp_path / "recorded.py").write_text(
         "import pathlib\nfrom agent_toolkit._testing import pytest_plugin\n"
         "pytest_plugin.__file__ = str(pathlib.Path(__file__).with_name('pytest_plugin.py'))\n",
         encoding="utf-8",
     )
-    nodeids = [f"shard_test.py::test_{name}" for name in "abcd"]
-    weights = {"weighted": [8, 4, 4, 2], "unknown": [6, 2], "invalid": [-1]}
-    if mode != "missing":
-        recorded = dict(zip(nodeids, weights[mode], strict=False))
-        (tmp_path / "test_durations.json").write_text(json.dumps(recorded), encoding="utf-8")
-    expected_shards = {
-        "weighted": [{nodeids[0], nodeids[3]}, {nodeids[1], nodeids[2]}],
-        "unknown": [{nodeids[0], nodeids[1]}, {nodeids[2], nodeids[3]}],
-        "missing": [{nodeids[0], nodeids[2]}, {nodeids[1], nodeids[3]}],
+    records = {
+        "weighted": {"a_test.py": 8, "b_test.py": 4, "pkg/c_test.py": 4, "pkg/d_test.py": 2},
+        "unknown": {"a_test.py": 6, "b_test.py": 2},
+        "invalid": {"a_test.py": -1},
     }
+    if mode != "missing":
+        (tmp_path / "test_file_seconds.json").write_text(json.dumps({"linux": records[mode]}), encoding="utf-8")
+    load_record = ("-p", "recorded")
     if mode == "invalid":
-        result = _run_child_pytest(tmp_path, "--test-shard=1/2", "shard_test.py")
+        result = _run_child_pytest(tmp_path, *load_record, "--test-shard=1/2")
         assert result.returncode == pytest.ExitCode.USAGE_ERROR, result.stdout + result.stderr
         assert "所要が不正" in result.stderr
         return
-    expected = set(nodeids)
-    executed: list[set[str]] = []
-    for index, workers in ((1, []), (2, ["-p", "xdist.plugin", "-n", "2"] if mode == "weighted" else [])):
-        targets = nodeids if index == 1 else list(reversed(nodeids))
-        result = _run_child_pytest(tmp_path, "-rA", *workers, f"--test-shard={index}/2", *targets)
+    expected = {
+        "weighted": [{0, 3}, {1, 2}],
+        "unknown": [{0}, {1, 2, 3}],
+        "missing": [{0, 2}, {1, 3}],
+    }[mode]
+    # ディレクトリの指定と、並び順の違うファイルの指定は同じ配分になる。  pyfltr: allow-comment
+    for index, targets in ((1, ["."]), (2, ["pkg/d_test.py", "pkg/c_test.py", "b_test.py", "a_test.py"])):
+        workers = ["-p", "xdist.plugin", "-n", "2"] if mode == "weighted" else []
+        result = _run_child_pytest(tmp_path, "-rA", *load_record, *workers, f"--test-shard={index}/2", *targets)
         assert result.returncode == 0, result.stdout + result.stderr
-        executed.append(set(re.findall(r"^PASSED (\S+)$", result.stdout, re.MULTILINE)))
-        assert executed[-1] == expected_shards[mode][index - 1]
-    assert all(executed)
-    assert set().union(*executed) == expected
-    assert sum(len(shard) for shard in executed) == len(expected)
+        executed = sorted(re.findall(r"^PASSED (\S+)$", result.stdout, re.MULTILINE))
+        own = sorted(expected[index - 1])
+        assert executed == sorted(f"{files[i]}::{name}" for i in own for name in (f"test_{i}", f"test_more_{i}"))
+        loaded = {i for i, name in enumerate(files) if (tmp_path / name).with_suffix(".loaded").exists()}
+        assert loaded == set(own)
+        for path in tmp_path.rglob("*.loaded"):
+            path.unlink()
+
+
+def test_shard_weights_ignore_files_the_marker_deselects() -> None:
+    """選択から外れるファイルの記録で、実行するファイルの配分を偏らせない。  pyfltr: allow-comment"""
+    seconds = {"browser_test.py": 100.0, "a_test.py": 4.0, "b_test.py": 3.0}
+    assigned = file_shards.assign(seconds, seconds, 2, frozenset({"browser_test.py"}))
+    assert assigned["a_test.py"] != assigned["b_test.py"]
 
 
 def test_invalid_test_shard_stops_before_collection(tmp_path: pathlib.Path) -> None:
@@ -341,6 +352,8 @@ def test_windows_selection_skips_unmarked_test_modules(
     path.write_text(body, encoding="utf-8")
 
     class Config:
+        stash = pytest.Stash()
+
         def getoption(self, option: str) -> str:
             assert option == "markexpr"
             return markexpr

@@ -82,6 +82,10 @@ def _read_paths(node: ast.AST, values: dict[str, list[pathlib.Path]], source: pa
 
 def _read_name_lines(text: str) -> list[int]:
     lines: list[int] = []
+    # 行ごとの正規化は長い本文で時間がかかるため、本文全体に名前が無いファイルを先に除く。  # pyfltr: allow-comment
+    normalized = unicodedata.normalize("NFKC", text)
+    if not any(method in normalized for method in _READ_METHODS):
+        return lines
     for line_number, line in enumerate(text.split("\n"), start=1):
         # Pythonの識別子は物理行をまたがず、ASTではNFKCで正規化される。  # pyfltr: allow-comment
         if not line.isascii():
@@ -140,11 +144,8 @@ def _agent_doc_reader_violations(repository: pathlib.Path, sources: list[pathlib
         while pending:
             function = pending.pop()
 
-            pending.extend(
-                child
-                for child in ast.iter_child_nodes(function)
-                if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
-            )
+            for field in ("body", "handlers", "orelse", "finalbody", "cases"):
+                pending.extend(getattr(function, field, ()))
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             for path in _function_reads(function, module_values, source, read_lines):

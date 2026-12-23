@@ -5,6 +5,9 @@ runs:
   using: composite
   steps:
     - uses: ./dotfiles/.github/actions/prepare-install-test
+      with:
+        # ci-test-windowsと同じ理由で、作業ディスクのcheckoutをそのまま使う。
+        place: 'false'
     - name: Codex CLI 0.163.0の導入
       shell: pwsh
       run: '& "$env:DOTFILES_DIR\scripts\ci_install_codex.ps1"'

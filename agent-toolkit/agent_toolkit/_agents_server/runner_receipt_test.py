@@ -73,8 +73,18 @@ def test_receipt_of_a_wake(response: dict[str, Any] | None, mark: str) -> None:
     message_id = runner_client._post(_ID, "send", {"prompt": "起こし"}, runner_client._delivery_key(_ID, "wake-1"))
     if response is not None:
         with agents_db.connect() as connection:
+            agents_db.take(connection, message_id, "run")
             agents_db.answer(connection, message_id, response)
     assert runner_client.receipt(_ID, "wake-1")["mark"] == mark
+
+
+def test_message_held_for_the_next_turn_is_not_reported_as_undelivered() -> None:
+    _ended_agent()
+    message_id = runner_client._post(_ID, "send", {"prompt": "追加"})
+    with agents_db.connect() as connection:
+        for settle in (agents_db.acknowledge, agents_db.answer):
+            settle(connection, message_id, {"delivery": "queued"})
+        assert agents_db.pending_reports(connection, [_ID]) == []
 
 
 def test_wake_that_was_never_saved_cannot_arrive_after_the_receipt() -> None:

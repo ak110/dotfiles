@@ -83,3 +83,31 @@ async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: 
         async with _serve(App(), cast(playwright.async_api.Browser, Browser())):
             pass
     assert stopped.is_set()
+
+
+@pytest.mark.asyncio
+async def test_served_requests_record_when_the_body_left_and_what_was_active(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    serve_browser_support._SERVED_REQUESTS.clear()
+    release = asyncio.Event()
+    app = _browser_app(tmp_path, tmp_path / "plans")
+
+    @app.get("/held")
+    async def held() -> str:
+        await release.wait()
+        return "x"
+
+    client = app.test_client()
+    waiting = asyncio.create_task(client.get("/held"))
+    while not serve_browser_support._SERVED_REQUESTS:
+        await asyncio.sleep(0)
+    assert (await client.get("/static/login.js")).status_code == 200
+    slow, fast = serve_browser_support._SERVED_REQUESTS
+    assert (slow["path"], slow["active"], "body_sent" in slow) == ("/held", [], False)
+    assert (fast["path"], fast["active"]) == ("/static/login.js", ["/held"])
+    assert fast["started"] <= fast["head_sent"] <= fast["body_sent"]
+    release.set()
+    await waiting
+    assert slow["body_sent"] >= fast["body_sent"]

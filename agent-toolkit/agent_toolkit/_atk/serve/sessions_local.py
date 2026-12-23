@@ -9,7 +9,7 @@ import threading
 import time
 import typing
 
-from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk import public_model_prices, session_record_format
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_parents, session_watch
@@ -28,7 +28,14 @@ from agent_toolkit._atk.serve.sessions_models import (
     build_detail,
     read_record_tail,
 )
-from agent_toolkit._common import agents_db, display_time, session_cost_records, session_cost_slim, session_launchers
+from agent_toolkit._common import (
+    agents_db,
+    display_time,
+    model_pricing,
+    session_cost_records,
+    session_cost_slim,
+    session_launchers,
+)
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.session_record_paths import codex_record_roots, read_codex_record
 
@@ -340,8 +347,9 @@ def read_local_cost(context: SessionsContext, engine: str, raw_path: str) -> dic
         slim=context.state.slim_records,
     )
     cost = dict(estimated.cost)
+    context.state.family_costs.request_prices(cost)
     if estimated.reusable:
-        context.state.family_costs.put(pathlib.Path(raw_path), estimated.members, cost, started_ns)
+        context.state.family_costs.put(pathlib.Path(raw_path), estimated.members, cost, started_ns, prices=estimated.prices)
     return cost
 
 
@@ -365,6 +373,24 @@ def _preceding_codex_context(path: pathlib.Path, omitted: int) -> dict[str, typi
 
 
 def estimate_local_family(
+    engine: str,
+    raw_path: str,
+    *,
+    claude_home: pathlib.Path,
+    codex_home: pathlib.Path,
+    state_dir: pathlib.Path | None,
+    slim: session_cost_slim.SlimRecordStore,
+) -> session_cost_records.DetailCost:
+    """画面に示す推定費用を返す。表にないモデルは、保存済みの公開の単価で補う。  pyfltr: allow-comment"""
+    prices = public_model_prices.load(None if state_dir is None else state_dir / "serve" / public_model_prices.FILENAME)
+    with model_pricing.supplemented(prices.models):
+        estimated = _estimate_family(
+            engine, raw_path, claude_home=claude_home, codex_home=codex_home, state_dir=state_dir, slim=slim
+        )
+    return dataclasses.replace(estimated, prices=prices.identity)
+
+
+def _estimate_family(
     engine: str,
     raw_path: str,
     *,

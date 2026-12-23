@@ -13,7 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -243,7 +243,7 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
     for label in ("通常利用", "支出上限", "上限に達した枠"):
         await expect(page.get_by_text(label, exact=True)).to_have_count(0)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
-    await page.get_by_role("button", name="再取得").click()
+    await press_usage_refresh(page)
     await expect(inventory).to_have_count(0)
     await expect(balance).to_have_count(0)
     await expect(page.get_by_text("期限は取得できません。")).to_have_count(0)
@@ -289,7 +289,7 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
     model = rows.filter(has=page.get_by_role("heading", name=name, exact=True))
     for refresh in (False, True):
         if refresh:
-            await page.get_by_role("button", name="再取得").click()
+            await press_usage_refresh(page)
         await expect(model).to_have_count(1)
         await expect(model).to_be_visible()
         await expect(rows.get_by_text("提供元がこの枠に警告を返しました。", exact=True)).to_have_count(0)
@@ -300,7 +300,7 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
         await expect(rows.get_by_role("heading", name="週の利用枠（追加利用分を含む）")).to_be_visible()
 
     await page.set_viewport_size({"width": 320, "height": 720})
-    await page.get_by_role("button", name="再取得").click()
+    await press_usage_refresh(page)
     await expect(model).to_be_visible()
     await expect(page.get_by_role("checkbox", name="手動リセットを推奨する")).to_have_count(0)
 
@@ -336,7 +336,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
     await expect(page.get_by_role("progressbar")).to_have_attribute("value", "20")
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
     try:
-        await page.get_by_role("button", name="再取得").click()
+        await press_usage_refresh(page)
         await expect(page.get_by_role("button", name="再取得")).to_be_disabled()
         observe(45, now)
     finally:

@@ -122,14 +122,39 @@ def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path |
     return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
 
 
+WRITE_WAIT_SECONDS = 20.0
+
+
+def _create_database(path: pathlib.Path) -> None:
+    """最初のDBを、1つのプロセスが作り終えてから置く。  pyfltr: allow-comment
+
+    WALへの切り替えは、ほかの接続があると待たずに失敗する。
+    """
+    with path.with_suffix(".lock").open("a+b") as handle:
+        file_lock.acquire_lock(handle)
+        try:
+            if path.exists():
+                return
+            draft = path.with_suffix(".new")
+            draft.unlink(missing_ok=True)
+            with contextlib.closing(sqlite3.connect(draft)) as connection:
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.executescript(_SCHEMA)
+            draft.replace(path)
+        finally:
+            file_lock.release_lock(handle)
+
+
 @contextlib.contextmanager
-def connect(state_root: pathlib.Path | None = None) -> Generator[sqlite3.Connection]:
+def connect(state_root: pathlib.Path | None = None, *, wait: float | None = None) -> Generator[sqlite3.Connection]:
+    """`wait`は、ほかのプロセスの書き込みが終わるのを待つ秒数。  pyfltr: allow-comment"""
     path = database_path(state_root)
     path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
-    connection = sqlite3.connect(path, timeout=20.0, isolation_level=None)
+    if not path.exists():
+        _create_database(path)
+    connection = sqlite3.connect(path, timeout=WRITE_WAIT_SECONDS if wait is None else wait, isolation_level=None)
     try:
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA synchronous=FULL")
         if connection.execute("SELECT 1 FROM sqlite_master WHERE name='conversations'").fetchone() is None:
             connection.executescript(_SCHEMA)
@@ -275,6 +300,10 @@ def _insert(
     return cursor.lastrowid
 
 
+REVOKED_BODY = "{}"
+"""送った側が取り消し、後から届いても渡さない追送の本文。  pyfltr: allow-comment"""
+
+
 def post(
     connection: sqlite3.Connection,
     agent_id: str,
@@ -285,7 +314,7 @@ def post(
     steward_after: float | None = None,
     plugin_root: str | None = None,
 ) -> int | None:
-    """依頼を1行足す。同じ`dedup_key`があれば足さず、先の依頼の番号を返す。  pyfltr: allow-comment
+    """依頼を1行足す。同じ`dedup_key`の、未配送と確定していない依頼があれば足さず、その番号を返す。  pyfltr: allow-comment
 
     破棄した担当か、ない担当なら、足さずにNoneを返す。
     `plugin_root`は、終わった担当を起動した時の版が扱えない依頼を足す時に、代わりに動かす版とする。
@@ -295,9 +324,12 @@ def post(
         if selected is None or selected["state"] == "closed":
             return None
         if dedup_key is not None:
-            previous = connection.execute("SELECT id FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
+            previous = sent(connection, dedup_key)
             if previous is not None:
-                return previous["id"]
+                if sent_mark(previous) != "not_delivered" or previous["body"] == REVOKED_BODY:
+                    return previous["id"]
+                # 渡らなかった追送だけは、同じ配送IDで送り直せるようにする。  # pyfltr: allow-comment
+                connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
         if steward_after is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
         if plugin_root is not None and selected["state"] == "done":
@@ -310,10 +342,12 @@ def posted_or_revoked(connection: sqlite3.Connection, agent_id: str, dedup_key: 
     with transaction(connection):
         connection.execute(
             "INSERT OR IGNORE INTO messages(agent_id, kind, body, dedup_key, created_at, response, consumed_at)"
-            " VALUES(?,'send','{}',?,?,?,?)",
-            (agent_id, dedup_key, now(), json.dumps(refusal, ensure_ascii=False), now()),
+            " VALUES(?,'send',?,?,?,?,?)",
+            (agent_id, REVOKED_BODY, dedup_key, now(), json.dumps(refusal, ensure_ascii=False), now()),
         )
-        return connection.execute("SELECT * FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
+        settled = sent(connection, dedup_key)
+        assert settled is not None
+        return settled
 
 
 def request_replacement(
@@ -511,7 +545,31 @@ def opening_request(connection: sqlite3.Connection, agent_id: str) -> int | None
     return None if started is None else started["id"]
 
 
-DELIVERED = frozenset({"steered", "reply_started"})
+type DeliveryMark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
+"""追送の配送の状態。管理サービスの配送の記録と同じ値を使う。  pyfltr: allow-comment"""
+
+
+def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> DeliveryMark:
+    """追送が担当へ渡ったかを、確定した返答から決める。  pyfltr: allow-comment"""
+    delivery, error = response.get("delivery"), response.get("error") or {}
+    if delivery in {"steered", "reply_started", "queued"}:
+        return "accepted"
+    refused = (
+        request["taken_by"] is None
+        or error.get("type") in {"Closed", "Revoked"}
+        or error.get("delivery_class") in {delivery_class.RESENDABLE, delivery_class.REJECTED}
+        or delivery not in {None, "reply_ambiguous"}
+    )
+    return "not_delivered" if refused else "unconfirmed"
+
+
+def sent_mark(request: sqlite3.Row) -> DeliveryMark:
+    """保存した追送の、今の配送の状態を返す。  pyfltr: allow-comment"""
+    return "reserved" if request["consumed_at"] is None else delivery_mark(request, json.loads(request["response"]))
+
+
+def sent(connection: sqlite3.Connection, dedup_key: str) -> sqlite3.Row | None:
+    return connection.execute("SELECT * FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
 
 
 def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
@@ -520,17 +578,14 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
     届いたか分からない時に送り直しを勧めると、始まった依頼が2回実行されるため、未配送と確定した時だけ勧める。
     """
     request = message(connection, message_id)
-    if request["kind"] != "send" or request["response"] is None or response.get("delivery") in DELIVERED:
+    if request["kind"] != "send" or request["response"] is None:
+        return
+    if (mark := delivery_mark(request, response)) == "accepted":
         return
     error = response.get("error") or {}
-    undelivered = (
-        request["taken_by"] is None
-        or error.get("delivery_class") in {delivery_class.RESENDABLE, delivery_class.REJECTED}
-        or response.get("delivery") not in {None, "reply_ambiguous"}
-    )
     outcome, default = (
         ("配送できなかった", "必要なら同じ本文を`send_message`で送り直す")
-        if undelivered
+        if mark == "not_delivered"
         else ("配送できたか確かめられない", delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION)
     )
     text = (
@@ -666,6 +721,13 @@ def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[st
     )
     if selected["state"] == "active" and row.get("status") not in {"starting", "running"}:
         row["status"] = "running"
+    elif selected["state"] == "closed" and row.get("status") == "starting":
+        # 会話が始まる前に閉じた担当には終わったturnがないため、起動の返答から終わり方を示す。  # pyfltr: allow-comment
+        row["status"] = "interrupted" if stop_requested(connection, selected["id"]) else "failed"
+        opening = opening_request(connection, selected["id"])
+        response = None if opening is None else message(connection, opening)["response"]
+        if response is not None and (error := json.loads(response).get("error")) is not None:
+            row["error"] = {"message": error["message"]}
     return row
 
 

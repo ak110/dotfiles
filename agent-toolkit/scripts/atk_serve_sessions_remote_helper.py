@@ -29,7 +29,7 @@ import typing
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from agent_toolkit._atk import session_record_format  # noqa: E402
+from agent_toolkit._atk import public_model_prices, session_record_format  # noqa: E402
 from agent_toolkit._atk.serve import (  # noqa: E402
     agent_records,
     process_loop_drain,
@@ -42,6 +42,7 @@ from agent_toolkit._atk.serve import (  # noqa: E402
 from agent_toolkit._atk.serve.remote import ReadFailure, read_failure_diagnostic, read_failure_payload, read_failure_status  # noqa: E402
 from agent_toolkit._common import (  # noqa: E402
     host_homes,
+    model_pricing,
     session_cost_records,  # noqa: E402
     session_launchers,
     state_paths,
@@ -220,11 +221,12 @@ def _search_payload(
     }
 
 
-def _read_payload(path_b64: str, *, compress: str | None = None) -> dict[str, typing.Any]:
+def _read_payload(path_b64: str, *, compress: str | None = None, prices_b64: str | None = None) -> dict[str, typing.Any]:
     """指定パスの記録本文をbase64で返す。サブエージェント記録の一覧も同時に返す。 pyfltr: allow-comment
 
     `compress`に`zlib`を渡すと、圧縮して小さくなる場合に限り、本文をzlibで圧縮して`data_zlib`で返す。
     転送の待ちを減らすためである。圧縮を知らない古いサーバーは`compress`を要求しないため、従来の`data`を受け取る。
+    `prices_b64`は、表にないモデルの推定費用を補う公開の単価で、画面のホストが持つものを受け取る。
     """
     raw = base64.b64decode(path_b64).decode("utf-8")
     if not _is_safe_record_path(raw):
@@ -243,14 +245,16 @@ def _read_payload(path_b64: str, *, compress: str | None = None) -> dict[str, ty
         # サブエージェント記録がない場合も空のリストを返す。応答が本欄を持つこと自体を、
         # 本欄を返さないヘルパーとサーバー側が区別する根拠とするためである。
         "subagents": session_record_format.claude_subagents(path) or [],
-        "cost": session_cost_records.estimate_detail_cost(
+    }
+    prices = public_model_prices.loads(base64.b64decode(prices_b64).decode("utf-8") if prices_b64 else "")
+    with model_pricing.supplemented(prices.models):
+        payload["cost"] = session_cost_records.estimate_detail_cost(
             engine,
             path,
             records,
             include_descendants=not omitted,
             broken_lines=broken + bool(omitted),
-        ),
-    }
+        )
     compressed = zlib.compress(data, 1) if compress == "zlib" else None
     if compressed is not None and len(compressed) < len(data):
         payload["data_zlib"] = base64.b64encode(compressed).decode("ascii")
@@ -330,8 +334,9 @@ def _handle_request(
             payload = _search_payload(str(req.get("query", "")), tracker, index, str(req.get("paths", "")))
             return {"type": "response", "id": req_id, "ok": True, **payload}
         if op == "read":
-            compress = req.get("compress") if isinstance(req.get("compress"), str) else None
-            return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")), compress=compress)}
+            compress, prices = (value if isinstance(value := req.get(key), str) else None for key in ("compress", "prices"))
+            payload = _read_payload(str(req.get("path", "")), compress=compress, prices_b64=prices)
+            return {"type": "response", "id": req_id, "ok": True, **payload}
         if op in process_loop_remote.OPS:
             return {"type": "response", "id": req_id, "ok": True, **process_loop_remote.payload(op, req)}
         if op == process_loop_drain.OP:
@@ -379,7 +384,8 @@ def _serve() -> int:
 
     RPCプロトコル（行区切りJSON）:
         リクエスト（stdin）: {"id":<int>, "op":"list"}
-                            または{"id":<int>, "op":"read", "path":"<base64絶対パス>"[, "compress":"zlib"]}
+                            または{"id":<int>, "op":"read", "path":"<base64絶対パス>"
+                              [, "compress":"zlib"][, "prices":"<base64のJSON>"]}
                             または{"id":<int>, "op":"search", "query":"<base64検索語>"}
         応答（stdout）:
             成功: {"type":"response", "id":<int>, "ok":true, ...}
@@ -455,7 +461,8 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
         paths = sys.argv[3] if len(sys.argv) > 3 else ""
         return _search_payload(sys.argv[2], paths_b64=paths)
     if op == "read" and len(sys.argv) >= 3:
-        return _read_payload(sys.argv[2], compress=sys.argv[3] if len(sys.argv) > 3 else None)
+        compress, prices = (*sys.argv[3:5], None, None)[:2]
+        return _read_payload(sys.argv[2], compress=compress, prices_b64=prices)
     if op in {"agents-list", "agents-list-all"}:
         return _agents_payload(op)
     if op in process_loop_remote.OPS:
