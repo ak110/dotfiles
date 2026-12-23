@@ -295,6 +295,9 @@ class WakeAttempt(TypedDict):
 
 
 def wake_result(delivery: str | None) -> WakeResult:
+    if delivery == "reply_queued":
+        # 起こしは、担当が受け取るまで受理の照会を続ける。  # pyfltr: allow-comment
+        return WakeResult.UNCONFIRMED
     if delivery in DELIVERED:
         return WakeResult.ACCEPTED
     if delivery in ("reply_handoff_required", UNRESUMABLE):
@@ -379,8 +382,11 @@ class Operations(Protocol):
 
 Outcome = Literal["continue", "stop"]
 
-DELIVERED = frozenset({"reply_started", "steered", "queued", "reply_duplicate"})
-"""agents_serverが本文をオーケストレーターへ渡したと確定した配送の結果。  pyfltr: allow-comment"""
+DELIVERED = frozenset({"reply_started", "steered", "queued", "reply_queued", "reply_duplicate"})
+"""agents_serverが本文をオーケストレーターへ渡したか、渡すまで預かった配送の結果。  pyfltr: allow-comment
+
+預かった追送（`reply_queued`）を後で渡せなければ、スーパーバイザーの待機へ通知が届く。
+"""
 UNRESUMABLE = "unresumable"
 """送信先の会話の記録が無く、どの送信でも再開できない送信の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
 SEND_FAILED = "send_failed"

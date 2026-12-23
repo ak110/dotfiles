@@ -14,17 +14,19 @@ from typing import TYPE_CHECKING, Any, cast
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 from pydantic import TypeAdapter
 
-from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import (
+    adoption,
     launch_requests,
     manager_start,
     manager_types,
     mcp_tools,
     plugin_root,
+    runner_client,
     service_rpc,
     service_types,
     shared_roots,
 )
+from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import public_start_response
 from agent_toolkit._agents_server.service_force import (
@@ -374,6 +376,8 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             if params.name == "send_message":
                 _LOG.info("MCP send_messageの親会話を確定: connection_id=%s parent=%s", caller.connection_id, parent)
             arguments = params.arguments or {}
+            if (adopted := await self._adopted(params, manager, parent, transfer)) is not None:
+                return await self._call_local(context, adopted, caller)
             identifier = arguments.get("session_id")
             predecessor = arguments.get("handoff_from") if params.name == "start" else None
             if agents_db.is_agent_id(predecessor):
@@ -826,6 +830,36 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             await self.start_requests.update_handoff(predecessor, handoff_record)
                         if handoff_claimed and not handoff_finished and isinstance(predecessor, str):
                             await run_file_operation(session_registry.finish_handoff, predecessor, None, state_root=state_root)
+
+    async def _adopted(
+        self, params: CallToolRequestParams, manager: AgentsServerManager, parent: str, transfer: ownership.Transfer | None
+    ) -> CallToolRequestParams | None:
+        """終わった担当への追送と交代なら、会話をrunnerの担当に取り込み、宛先を替えた依頼を返す。  pyfltr: allow-comment"""
+        name = {"send_message": "session_id", "start": "handoff_from"}.get(params.name)
+        arguments = params.arguments or {}
+        target = None if name is None else arguments.get(name)
+        if (
+            name is None
+            or not isinstance(target, str)
+            or agents_db.is_agent_id(target)
+            or not session_launchers.valid_launcher(target)
+            # 前任ごとの記録で成否を返す非同期の交代は、今の側の経路のまま進める。  # pyfltr: allow-comment
+            or target in self.start_requests.reserving
+        ):
+            return None
+        root = self.directory.parent.parent
+        if not await run_file_operation(adoption.ready, target, root):
+            return None
+        owner = (
+            transfer.owner
+            if transfer is not None
+            else await run_file_operation(session_launchers.launcher_of, target, state_root=root)
+        )
+        launcher = await run_file_operation(manager.launcher_session_id)
+        if not any([await self.start_requests.same_owner(owner, caller) for caller in {parent, launcher}]):
+            return None
+        agent_id = await runner_client.adopt(manager, target)
+        return None if agent_id is None else params.model_copy(update={"arguments": {**arguments, name: agent_id}})
 
     def _admit_start(self) -> None:
         if self.registration_lost():

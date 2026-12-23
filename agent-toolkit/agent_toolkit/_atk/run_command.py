@@ -306,6 +306,16 @@ def _metadata(
     }
 
 
+def atk_script(*arguments: str) -> list[str]:
+    """統合先cwdやPATH上のプラグインへ切り替えず、現在のCLIと同じ実体・依存環境を使う。  pyfltr: allow-comment"""
+    root = pathlib.Path(__file__).resolve().parents[2]
+    source = (
+        f"import sys; sys.path.insert(0, {str(root)!r}); from agent_toolkit import atk; "
+        "raise SystemExit(atk.main(sys.argv[1:]))"
+    )
+    return [sys.executable, "-c", source, *arguments]
+
+
 def execute(
     argv: list[str],
     cwd: pathlib.Path,
@@ -773,8 +783,10 @@ def _execute(
         with stdout_path.open("xb") as stdout_stream, stderr_path.open("xb") as stderr_stream:
             try:
                 # 回収不能でも記録を確定するため、context managerの無期限waitを重ねない。
+                # Windowsは`atk`を`atk.cmd`へ解決せず、cmd.exeを通すと引数の記号が解釈し直される。  pyfltr: allow-comment
+                # 記録と再利用の照合は、解決する前のargvで行う。  pyfltr: allow-comment
                 process = subprocess.Popen(  # noqa: S603
-                    argv,
+                    atk_script(*argv[1:]) if argv[:1] == ["atk"] else argv,
                     cwd=cwd,
                     env=child_env,
                     stdout=stdout_stream,
