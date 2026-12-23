@@ -20,6 +20,8 @@ from typing import IO, Any
 
 lazy import psutil
 
+lazy from agent_toolkit._common import process_identity
+
 CREATE_SUSPENDED = 0x00000004
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
@@ -115,7 +117,7 @@ class IndependentProcess:
         if self._process is not None:
             with contextlib.suppress(psutil.NoSuchProcess):
                 # 孤児を回収しないinit（一部のコンテナー）の下では、終わった後もzombieが残る。  # pyfltr: allow-comment
-                if self._process.is_running() and self._process.status() != psutil.STATUS_ZOMBIE:
+                if self._process.is_running() and not process_identity.terminated(self._process):
                     return None
         return -1 if self.returncode is None else self.returncode
 
@@ -133,7 +135,7 @@ def start_independent_process(
 ) -> IndependentProcess:
     """始めた側と、その祖先が子孫ごと止められても動き続けるプロセスを始める。  pyfltr: allow-comment
 
-    セッション・プロセスグループ・scope・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
+    OSのセッション・プロセスグループ・scope・Jobを分けても親子の関係は残り、`process_tree.stop_tree`が届く。
     そこで、すぐ終わる仲介に始めさせ、親子の関係もなくす。
     `watch`を渡すと、その秒数まで本体の終了を待って終了コードを得る。待つ間は、親子の関係が残る。
     Windowsで離脱できなければ失敗を返す（`breakaway`が偽ならJobに残る）。
