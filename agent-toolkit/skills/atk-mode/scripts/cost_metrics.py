@@ -426,7 +426,7 @@ def _session_metrics(
         periods[0].since,
         codex_archive,
         extra_coverage=(since, current_coverage) if previous_ci is not None else None,
-        reuse_metadata=ci_only,
+        reuse_metadata=True,
     )
     coverage = scanned if previous_ci is None else current_coverage
     coverages = {since: coverage}

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import session_review_evidence
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, record_metadata_index, session_family
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
@@ -519,6 +519,24 @@ def test_cached_ci_scan_recovers_records_without_stat_changes(dataset, monkeypat
     assert set(reads) == {parent, current}
     assert [session.item.record_id for session in recovered[0]] == ["codex:other"]
     assert recovered == _scan_sessions(roots, since)
+
+
+def test_repeated_weekly_metrics_reuse_record_index(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, codex, _ = dataset
+    settled = datetime.datetime(2026, 10, 6, 13, tzinfo=datetime.UTC).timestamp()
+    for path in [*claude.rglob("*.jsonl"), *codex.rglob("*.jsonl")]:
+        os.utime(path, (settled, settled))
+    period = ("--since", "2026-10-05", "--until", "2026-10-13")
+    first = _run(dataset, capsys, *period)
+
+    def unexpected(path: Path) -> None:
+        raise AssertionError(f"変わらない記録を解析し直した: {path}")
+
+    monkeypatch.setattr(session_family, "_scan_record_metadata", unexpected)
+    monkeypatch.setattr(record_metadata_index, "_scan_record_metadata", unexpected)
+    assert _run(dataset, capsys, *period) == first
 
 
 def test_missing_results_flow_to_week_output(dataset: Any, capsys: pytest.CaptureFixture[str]) -> None:
