@@ -34,11 +34,13 @@ MODEL_TYPES = usage_settings.MODEL_TYPES
 MODEL_DEFAULTS = {
     "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
     "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
-    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium",
-    "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low",
-    "chores_model": "claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:claude-sonnet-5-5/low",
-    "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low",
-    "write_model": "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium",
+    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium",
+    "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low",
+    "chores_model": (
+        "claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low"
+    ),
+    "chores_fast_model": "codex:luna/medium,agy:gemini-helium/medium,claude:haiku/low,agy:claude-sonnet-5-5/low",
+    "write_model": "agy:gemini-4-neon/medium,agy:gemini-helium/medium,claude:opus[1m]/medium,codex:astra/medium",
 }
 
 """工程別モデルの初回候補。期間配分の移行で保存値を一度だけ読み、保存値がない工程はこの値を使う。  pyfltr: allow-comment
@@ -142,9 +144,7 @@ MUTABLE_KEY_DEFAULTS = {
     "private_terms": "[]",
     # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server.md  pyfltr: allow-comment
     "agents_concurrency": "1.5x",
-    "progress_report_minutes": "0",
     "ops_sources": "[]",
-    "progress_report_argv": "[]",
     "dotfiles_mode": "full",
     PROCESS_LOOP_SERVICE_SETTING: "false",
     **SERVE_KEY_DEFAULTS,
@@ -157,8 +157,6 @@ HOST_SETTING_REASONS = {
     **dict.fromkeys(PAYG_BUDGET_KEYS, "アカウント名の無い端末の値を、別のアカウントの端末へ及ぼさないため"),
     "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
-    "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
-    "progress_report_argv": "送信操作とその認可が端末に依存するため",
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
     PROCESS_LOOP_SERVICE_SETTING: "process-loopを常駐させる端末を1台に選ぶため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
@@ -497,8 +495,6 @@ _SETTING_DESCRIPTIONS = {
     "glatasks_list_name": "GLATasksから取り込み、方針をUWIで確かめる対象のリスト名",
     "private_terms": "公開先への送信前と投稿後に照合する非公開の語",
     "agents_concurrency": "委譲先の同時実行数の上限",
-    "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
-    "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
     "dotfiles_mode": "dotfilesの配布範囲",
     PROCESS_LOOP_SERVICE_SETTING: (
         "process-loopをsystemdのユーザーサービスとして常駐させるか（Linuxのみ）。"
@@ -556,8 +552,6 @@ def setting_format(key: str) -> str:
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
         "account_settings": "<engine>:<アカウント識別子>か<engine>-payg:<従量課金のアカウント名>をキーとする、設定キーと値の表",
-        "progress_report_minutes": "0以上の整数（分）",
-        "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
         "serve_host": "空でないホスト名またはIPアドレス",
         "serve_port": "1から65535までの整数",
     }.get(key, "設定値")
@@ -598,16 +592,6 @@ def parse_ops_sources(value: str) -> list[OpsSource]:
             raise ValueError(Check.MISTAKE.explain(setting_format("ops_sources")))
         names.add(name)
     return sources
-
-
-def parse_progress_report_argv(value: str) -> tuple[str, ...]:
-    try:
-        args = json.loads(value)
-    except ValueError as error:
-        raise ValueError(Check.MISTAKE.explain(setting_format("progress_report_argv"))) from error
-    if not isinstance(args, list) or any(not isinstance(arg, str) or not arg.strip() or "\0" in arg for arg in args):
-        raise ValueError(Check.MISTAKE.explain(setting_format("progress_report_argv")))
-    return tuple(args)
 
 
 def account_identifier(engine: str, raw: object) -> str | None:
@@ -744,9 +728,9 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
     elif key == "serve_host":
         if not value.strip():
             raise ValueError(Check.MISTAKE.explain("待受ホストを空でない文字列で指定する"))
-    elif key in {"serve_port", "progress_report_minutes"}:
-        diagnostic = "1から65535までの整数で指定する" if key == "serve_port" else setting_format(key)
-        if not value.isdecimal() or (key == "progress_report_minutes" and not value.isascii()):
+    elif key == "serve_port":
+        diagnostic = "1から65535までの整数で指定する"
+        if not value.isdecimal():
             raise ValueError(Check.MISTAKE.explain(diagnostic))
         try:
             number = int(value)
@@ -770,8 +754,6 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         parse_ops_sources(value)
     elif key == "private_terms":
         parse_private_terms(value)
-    elif key == "progress_report_argv":
-        parse_progress_report_argv(value)
     elif key in usage_settings.STAGE_MODEL_KEYS:
         if value:
             validate_mutable_setting(key.removesuffix("s"), value)

@@ -15,7 +15,16 @@ description: >
 ## 本文の検索
 
 セッションIDか`agents_server`登録簿から記録を特定し、`atk run-script session-review-evidence`か`atk agents logs`で調べる。
-ホスト別の保存場所・形式や検索例が必要なら`agent-toolkit:query-session-records/references/session-records.md`を使う。
+よく使う照会は次の4つで、Codexの記録は`--claude-session-id`を`--codex-thread-id`に替える。
+
+```sh
+atk run-script session-review-evidence -- --claude-session-id <ID> --user-events
+atk run-script session-review-evidence -- --claude-session-id <ID> --grep '<正規表現>'
+atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<行番号>
+atk run-script session-review-evidence -- --claude-session-id <ID> --stats --summary-only
+```
+
+ホスト別の保存場所・形式やほかの検索例が必要なら`agent-toolkit:query-session-records/references/session-records.md`を使う。
 巨大なJSONLは全量表示や無制限の全文検索を避け、件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
 
 ## 集計値の典拠

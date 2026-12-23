@@ -18,7 +18,7 @@ description: >
 1. **基準AWIの確定と押さえ**:
    - `agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」に従い、必要な時だけ方針を事前確認する。
      `agent-toolkit:add-awi-by-user/SKILL.md`「起草の調査と判断の共通定義」に従い基準AWIを用意する。
-     独立検収（`wi-draft-review`）を通したうえで`atk wi start-processing`（新規は`atk wi add --start-processing`）により完了まで押さえる。
+     独立検収の要否は`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」で決め、`atk wi start-processing`（新規は`atk wi add --start-processing`）により完了まで押さえる。
    - 関連する複数未処理AWIをまとめる場合は代表AWIへ要件と逐語引用を統合し、元AWIに代表への`depends_on`を付ける。
 2. **隔離worktreeでの実装・検証・commit**:
    - 最新のクリーンな統合済みコミットから隔離worktreeと作業ブランチを作成し、実装・変更範囲の検証・commitを行う。

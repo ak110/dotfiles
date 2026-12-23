@@ -276,6 +276,32 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
     assert run("commit", "--decision-file", str(source))["current"]
 
 
+def test_draft_is_saved_after_changing_only_its_values(tmp_path: Path, monkeypatch):
+    store = _seed()
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6.3-astra": ["medium"]} if engine == "codex" else None)
+    monkeypatch.setattr(usage_control.delegated_session, "current_conversation_session_id", lambda env: "draft-test")
+    monkeypatch.setattr(usage_control.managed_temp, "resolve_session_temp", lambda session: tmp_path)
+    choices: list[dict[str, object]] = []
+    for reviewed in (1, 2):
+        paths = usage_control.save_claim(work_revision=None, reset_check=reviewed == 2)
+        source = Path(paths["submission"] or "")
+        materials = json.loads(Path(paths["materials"] or "").read_text(encoding="utf-8"))
+        submission = json.loads(source.read_text(encoding="utf-8"))
+        before = store.snapshot()
+        with pytest.raises(ValueError, match="reason"):
+            usage_control.review("commit", source)
+        assert store.snapshot() == before
+        if reviewed == 1:
+            choices = materials["candidate_choices"]
+            assert {row["model"] for row in choices} == {"gpt-6.3-astra"}
+            submission["decision"]["candidates"] = choices
+        else:
+            assert submission["decision"]["candidates"] == choices
+        submission["decision"]["reason"] = "期限と精度を優先"
+        source.write_text(json.dumps(submission), encoding="utf-8")
+        assert usage_control.review("commit", source)["plan_revision"] == reviewed
+
+
 def _submit(tmp_path: Path, claim: object, **decision: object) -> usage_control.Projection:
     source = tmp_path / "decision.json"
     source.write_text(
@@ -743,7 +769,7 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
         assert saved["reason"] == reason
         assert config.parse_unresolved_model_candidates("review") == [
             ("codex", model, level),
-            ("agy", "gemini-4-hydrogen", "medium"),
+            ("agy", "gemini-helium", "medium"),
             ("agy", "claude-sonnet-5-5", "medium"),
         ]
         speed = config_resolution.allocated_codex_fast("review", model, "subscription", effort=level)

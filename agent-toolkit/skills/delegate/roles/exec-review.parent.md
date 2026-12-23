@@ -22,6 +22,7 @@
 全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `レビュー基準`、`引き継ぎ記録先`
+  - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `計画`、`CI記録`、`WI記録`、`review_contract`、`評価用WI原本`、`修正系列の開始時のHEAD`、`原因commitOID`、`開始時のHEAD`
 - 任意入力名: `対象HEAD`、`レーン識別子`、`レビュー種別`、`round`、`対象ファイル限定`、`Git管理外の変更`、`前回確認版`、`担当モデル`、`rewrite_map`
 - 任意入力名: `受理済みの完成条件証拠`、`検証結果の返却原本`
@@ -33,7 +34,7 @@
 
 <!-- input-contract:exec-review:end -->
 
-単一AWIレビューでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`・`引き継ぎ記録先`だけで起動でき、`計画`や`review_contract`は省略できる（WIなし差分は`WI記録: 記録なし`と`review_contract`を渡す）。
+単一AWIレビューでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`だけで起動でき、`計画`や`review_contract`は省略できる（WIなし差分は`WI記録: 記録なし`と`review_contract`を渡す）。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->

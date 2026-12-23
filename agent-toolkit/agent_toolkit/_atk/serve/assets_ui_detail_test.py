@@ -189,8 +189,8 @@ process.stdout.write(JSON.stringify({
 """
     )
     for name in ("saveGeneral", "answerGeneral", "saveConflict", "answerConflict"):
-        assert "コピーして退避" in result[name]["alert"]
-        assert "必要な変更だけを反映" in result[name]["alert"]
+        recovery = "コピーして退避" if name.startswith("save") else "書きかけの入力は残ります"
+        assert recovery in result[name]["alert"]
         assert result[name]["disabled"] is True
         assert result[name]["mode"] == ("view" if name.startswith("answer") else "edit")
     assert result["saveGeneral"]["alert"].startswith("entry.mdを保存できませんでした。 一般失敗")

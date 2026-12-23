@@ -356,34 +356,6 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_exec_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "argv", nargs=argparse.REMAINDER, metavar="ATK_ARGS", help="スーパーバイザーのセッションIDで実行するatkの引数（--の後）"
-    )
-
-
-def cmd_exec(args: argparse.Namespace) -> int:
-    """オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する（互換の入口）。  pyfltr: allow-comment
-
-    atkの入口が今のオーケストレーターの呼び出しを同じ形で実行し直すため、通常は付けなくてよい。
-    """
-    argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
-    if not argv:
-        outcome.report_failure(
-            "実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す", check=Check.MISTAKE
-        )
-        return USAGE_ERROR
-    if argv[:2] == ["wi", "process-loop"] or (exit_code := orchestrator_identity.rerun_as_supervisor(argv)) is None:
-        outcome.report_failure(
-            "スーパーバイザーのセッションIDで実行できるのは今のオーケストレーターのセッションからのatkの操作だけ",
-            next_action="オーケストレーターのセッションから実行する。"
-            "今のオーケストレーターはatk wi process-loop statusで確かめる",
-            check=Check.OWNER,
-        )
-        return USAGE_ERROR
-    return exit_code
-
-
 def build_stop_parser(parser: argparse.ArgumentParser) -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -468,16 +440,17 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     )
     value = parser.add_mutually_exclusive_group(required=True)
     value.add_argument("--text", help="lane-reasonの短い本文。記録を置き換える")
-    parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。再試行は同じ時刻を使う")
+    parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。省くと現在の時刻")
     value.add_argument("--file", type=pathlib.Path, help="reportのMarkdown本文（UTF-8、8000文字以内）か、selectionのJSON")
     value.add_argument("--clear", action="store_true", help="lane-reasonの記録を取り消す")
 
 
 def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
     if args.field == "report":
-        if not args.file or not args.checked_at:
-            raise ValueError(Check.MISTAKE.explain("reportは--checked-atと--fileだけを指定する"))
-        checked = datetime.datetime.fromisoformat(args.checked_at)
+        if not args.file:
+            raise ValueError(Check.MISTAKE.explain("reportは本文を--fileで指定する"))
+        now = datetime.datetime.now(datetime.UTC)
+        checked = datetime.datetime.fromisoformat(args.checked_at) if args.checked_at else now
         if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
             raise ValueError(Check.MISTAKE.explain("点検時刻は時差付きで現在までの時刻を指定する"))
         text = args.file.read_text(encoding="utf-8").strip()

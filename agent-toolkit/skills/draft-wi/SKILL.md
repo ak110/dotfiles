@@ -11,7 +11,7 @@ description: >
 ## 目的
 
 原要求と現物調査からWI（AWI・UWI）を簡潔に起草・検収・保存し、後続の担当とユーザーが本文だけで目的・対象・完成条件を判断できるようにする。
-CLI引数の細目は`atk wi add --help`および`atk wi edit --help`を参照し、報告用UWIは`agent-toolkit:report-to-user`に従う。
+保存のコマンドは本書「起草完了の条件」にあり、報告用UWIは`agent-toolkit:report-to-user`に従う。
 
 ## 主な手順
 
@@ -73,7 +73,15 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 
 #### 起草完了の条件
 
-投入前の読み直しで本文単体の自明性を確かめ、新規は`atk wi add --body-file <絶対パス>`、更新は`atk wi edit <ファイル名> --body-file <絶対パス>`（詳細化は`--detail`）で保存し終了コード0とpush反映を確認する。
+本文の起草と改稿を`write`の担当に任せる範囲は、`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従う。
+投入前の読み直しで本文単体の自明性を確かめ、次のコマンドで保存して、終了コード0とpushの反映を確かめる（先に`--dry-run`を足すと、保存せずに検証できる）。
+
+```sh
+atk wi add --body-file=<原稿の絶対パス> --source=<投入元の作業かスキル。なければagent> --target-repo=<宛先の作業ツリー>
+atk wi edit <ファイル名> --body-file=<原稿の絶対パス>
+```
+
+詳細化した本文の保存には、`atk wi edit`へ`--detail`を足す。
 新規AWIは`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」で方針確認の要否を決め、要るなら`--confirm-plan`を付ける。
 調査基点を固定した新規AWIは`--target-repo <宛先worktree> --draft-base <ブランチ> <完全OID>`を付ける。
 宛先を調べ直した本文置換では宛先で`--draft-base`を指定し、保存後に`target_repo`と`target_commit`を照合する。

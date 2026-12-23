@@ -257,10 +257,6 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
     answer = page.locator("#answer-input")
     following = page.locator("#waiting-next-button")
     await answer.fill("書きかけ")
-    page.once("dialog", lambda dialog: dialog.dismiss())
-    await following.click()
-    await expect(page.locator("#detail-filename")).to_have_text(first.name)
-
     failures = 0
 
     async def fail_detail(route: playwright.async_api.Route) -> None:
@@ -268,7 +264,6 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
         failures += 1
         await route.fulfill(status=500, json={"error": "詳細の取得に失敗"})
 
-    page.on("dialog", lambda dialog: dialog.accept())
     await page.route(f"**/api/entries/{second.name}", fail_detail)
     await following.click()
     await _wait_read_retry(lambda: failures)
@@ -278,6 +273,9 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
     await following.click()
     await expect(page.locator("#detail-filename")).to_have_text(second.name)
     await expect(answer).to_have_value("")
+    await page.locator("#waiting-previous-button").click()
+    await expect(page.locator("#detail-filename")).to_have_text(first.name)
+    await expect(answer).to_have_value("書きかけ")
     assert harness.operations.answer_calls == 0
 
 
@@ -306,7 +304,6 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
     harness.current_state.publish("changed")
     await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("削除されました")
     await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("入力中の回答")
-    page.once("dialog", lambda dialog: dialog.accept())
     await page.locator("#waiting-next-button").click()
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(second.name)
     await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("")
@@ -441,7 +438,6 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
         await reference.get_by_role("button", name="閉じる", exact=True).click()
         await expect(link).to_be_focused()
         await expect(page.locator("#answer-input")).to_have_value("はい")
-        page.once("dialog", lambda dialog: dialog.accept())
         await page.keyboard.press("Escape")
         await expect(page.locator("#detail-dialog")).to_be_hidden()
         await page.get_by_role("radio", name="条件検索", exact=True).check()

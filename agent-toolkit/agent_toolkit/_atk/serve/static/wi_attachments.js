@@ -88,7 +88,9 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
   let saved = [];
   let others = [];
   let removed = [];
+  let restoring = null;
   let acceptingNow = true;
+  let edited = () => {};
 
   function showError(message) {
     errorElement.textContent = message;
@@ -175,9 +177,42 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     return renames;
   }
 
+  // 保存済みの添付と名前が重なって変えた添付を、本文の参照へも反映する。 pyfltr: allow-comment
+  function mergeSavedReferences(entry) {
+    const renames = mergeSaved(entry);
+    const references = [...content.value.matchAll(REFERENCE)].filter(match => renames.has(match[1]));
+    for (const {0: text, 1: name, index} of references.reverse()) {
+      replaceText(`attachment:${renames.get(name)}`, index, index + text.length, 'preserve');
+    }
+    return renames.size > 0;
+  }
+
+  const lostMessage = items => `${items.map(item => item.name).join('、')}は残っていないため、戻せませんでした。もう一度添付してください。`;
+
+  // 残した添付の中身を読む。読めない添付は外して、付け直しを求める。 pyfltr: allow-comment
+  async function loadStored(items, stored) {
+    const files = new Map((await stored).map(({name, file}) => [name, file]));
+    const lost = [];
+    for (const item of items) {
+      item.file = files.get(item.storedName) ?? null;
+      if (!item.file) lost.push(item);
+      else if (pending.includes(item) && PREVIEW_TYPES.has(item.file.type)) item.url = URL.createObjectURL(item.file);
+    }
+    const shown = lost.filter(item => pending.includes(item));
+    pending = pending.filter(item => !lost.includes(item));
+    if (shown.length) {
+      shown.forEach(removeReference);
+      edited();
+      showError(lostMessage(shown));
+    }
+    if (restoring?.items === items) restoring = null;
+    render();
+    return lost;
+  }
+
   function removeItem(item) {
     const index = [...list.children].findIndex(row => row.contains(document.activeElement));
-    if (item.file) {
+    if (pending.includes(item)) {
       if (item.url) URL.revokeObjectURL(item.url);
       pending = pending.filter(other => other !== item);
     } else {
@@ -186,6 +221,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     }
     removeReference(item);
     markEdited(content);
+    edited();
     showError('');
     render();
     const buttons = list.querySelectorAll('button');
@@ -239,6 +275,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       insertReferences(added, pasted ? content.selectionStart : content.selectionEnd, content.selectionEnd);
       pending.push(...added);
       markEdited(content);
+      edited();
       render();
     }
     showError(errors.join('\n'));
@@ -291,6 +328,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       for (const item of pending) if (item.url) URL.revokeObjectURL(item.url);
       pending = [];
       removed = [];
+      restoring = null;
       this.load(entry);
     },
     // 最新の内容へ置き換えた本文に、添付の変更を入れ直す。 pyfltr: allow-comment
@@ -301,6 +339,26 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       showError('');
       render();
     },
+    // 書きかけの添付を戻す。中身を読み終える前でも、名前と大きさを示す。 pyfltr: allow-comment
+    restore(entry, {files = [], removed: names = []}, stored) {
+      removed = split(entry).own.filter(item => names.includes(item.name));
+      const items = files.map(item => ({...item, storedName: item.name, file: null, url: ''}));
+      pending = items;
+      const renamed = mergeSavedReferences(entry);
+      showError('');
+      render();
+      restoring = items.length ? {items, lost: loadStored(items, stored)} : null;
+      if (items.length) markEdited(content);
+      if (renamed) edited();
+    },
+    onEdit(callback) { edited = callback; },
+    draft: () => ({
+      files: pending.map(({name, size, before, after}) => ({name, size, before, after})), removed: removed.map(item => item.name)
+    }),
+    async files() {
+      await restoring?.lost;
+      return pending.map(({name, file}) => ({name, file}));
+    },
     // 一覧に残る添付を本文が参照しなければ、末尾へ入れ直す。 pyfltr: allow-comment
     restoreReferences() {
       insertMissingReferences([...saved, ...pending]);
@@ -310,11 +368,7 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
       const key = items => JSON.stringify(items.map(item => [item.name, item.size]).sort());
       const {own, rest} = split(entry);
       if (key([...saved, ...removed]) === key(own) && key(others) === key(rest)) return false;
-      const renames = mergeSaved(entry);
-      const references = [...content.value.matchAll(REFERENCE)].filter(match => renames.has(match[1]));
-      for (const {0: text, 1: name, index} of references.reverse()) {
-        replaceText(`attachment:${renames.get(name)}`, index, index + text.length, 'preserve');
-      }
+      if (mergeSavedReferences(entry)) edited();
       showError('');
       render();
       return true;
@@ -329,6 +383,8 @@ export function createAttachmentInput({prefix, dropZone, refusal, contentId = `$
     hasPending: () => pending.length > 0,
     // `clear`は投稿ごと取り消す時に指定し、一覧の保存済みの添付も外す。 pyfltr: allow-comment
     async payload({clear = false} = {}) {
+      const lost = await restoring?.lost ?? [];
+      if (lost.length) throw new Error(lostMessage(lost));
       const dropped = clear ? [...saved, ...removed] : removed;
       const attachments = await Promise.all(pending.map(async item => ({name: item.name, data: await readBase64(item)})));
       return {

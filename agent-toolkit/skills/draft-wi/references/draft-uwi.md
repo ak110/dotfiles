@@ -46,7 +46,7 @@ WIの経緯（`atk wi show <WI> --history`）に残る別のセッションで�
 起動対象: uwi-question-review.subagent.md
 ```
 
-GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認をユーザーが指定しているため、この役割を起動せず、`status: ask_user`とその旨の`reason`を書いて保存する。
+GLATasksの取り込みで方針を確かめるUWIは、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で尋ねると決まっているため、この役割を起動せず、`status: ask_user`とその旨の`reason`を書いて保存する。
 
 ### 入力
 

@@ -88,24 +88,26 @@ def build_parser(sub: Any) -> None:
     allocation.add_argument(
         "action",
         choices=("snapshot", "claim", "commit"),
-        help="snapshotは読み取りのみ。claimは見直しの所有を取り、commitは判断を保存する",
+        help="snapshotは読むだけ、claimは見直しの所有を取る、commitは判断を保存する",
     )
     allocation.add_argument(
         "--save-claim",
         action="store_true",
-        help="claim用。担当の一時領域へ応答を保存し、所有情報を除いた材料のパスと提出用のパスを返す",
+        help="claim用。材料（materials）と、decisionの原稿を入れた提出用（submission）のファイルを作り、パスだけを返す",
     )
     allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
     allocation.add_argument(
         "--reset-check",
         action="store_true",
-        help="claim用。役割allocation-reset-checkだけが使う。保存済みの判断が有効な間も所有を取り、リセット権の判断を確かめる",
+        help="claim用。役割allocation-reset-checkだけが使う",
     )
     allocation.add_argument(
         "--decision-file",
         type=pathlib.Path,
-        help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
-        "next_review_atは現在より後、30分以内のUnix時刻（秒）",
+        help=(
+            "commit用。claimとdecisionの組のJSON。claimは受け取ったまま変えず、decisionのreasonは必ず書く。"
+            "next_review_atは30分以内のUnix時刻（秒）"
+        ),
     )
     temporary = help_text.add_command(
         sub,
@@ -283,7 +285,13 @@ def limit_policy_line(engine: str) -> str:
         # Claudeは週枠を取り置かず、方針の`reserve_percent`も見ない。保護を外すのは一時指定だけ。  pyfltr: allow-comment
         guarded = config_resolution.claude_weekly_guard_enabled()
         reserve = f"取り置かない、尽きる見込みの保護={'有効' if guarded else '無効'}"
-    wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
+    wait = _WAIT_TEXT[policy.wait]
+    if engine == "claude" and policy.wait == "always":
+        wait = "週次・5時間は別接続がなければ待つ" if origin == "initial" else "週次・5時間は別接続へ移らずに待つ"
+    elif policy.wait != "always" and (engine == "claude" or policy.continue_with is not None):
+        after = {"connection": "別の接続", "candidate": "別の候補"}
+        first = policy.continue_with or ("connection" if engine == "claude" else "candidate")
+        wait += f"（待たない上限では{after.pop(first)}、{after.popitem()[1]}の順に続ける）"
     return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
 
 

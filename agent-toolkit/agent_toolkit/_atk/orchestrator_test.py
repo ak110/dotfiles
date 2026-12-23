@@ -286,6 +286,7 @@ def test_deadline_can_move_paid_candidate_ahead_of_subscription(tmp_path, monkey
     from agent_toolkit._atk import claude_connection
 
     candidate = ("claude", "opus[1m]", "high")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setattr(
         orchestrator.config_resolution, "prefer_metered", lambda role, item: role == "orchestrate" and item == candidate
     )

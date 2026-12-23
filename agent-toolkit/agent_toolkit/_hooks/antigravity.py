@@ -396,7 +396,8 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
                 or (reason if isinstance(reason, str) and reason.strip() else "")
                 or (
                     "内部のpretooluse hookが理由を返さずに操作を拒否した。"
-                    "`agent-basics:bugfix`の初動で原因を調べ、認可の範囲内で自ら是正し、担当外の是正だけを委譲元へ渡してください。"
+                    "本題は認可の範囲内の別の手段で続け、hookの不具合は、直せる範囲ならその場で直し、"
+                    "直せなければ`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従ってください。"
                 ),
             }
         overwrite = _native_subagent_context(payload)

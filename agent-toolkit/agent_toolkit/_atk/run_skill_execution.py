@@ -38,6 +38,7 @@ from agent_toolkit._common import (
     payg_spending,
     recorded_process,
     session_activity,
+    session_record_paths,
     session_review,
     skill_modes,
     startup_features,
@@ -144,6 +145,16 @@ def resume_guide(
             f"（`<セッションID>`はシェルで読んだ環境変数`{name}`の値に置き換える）"
         )
     return f"{RESUME_GUIDE_LEAD}、実行したホスト`{host}`、作業ディレクトリ`{work_dir}`、{how}を書く。"
+
+
+def _predecessor_notice(engine: str, session_id: str | None) -> str:
+    """利用上限で止まった前任の作業を、最初からやり直さずに続けるための案内を返す。  pyfltr: allow-comment"""
+    record = session_record_paths.find_session_record(session_id) if session_id is not None else None
+    where = "、".join(f"`{path}`" for path in record.paths) if record is not None else "見つからない"
+    return (
+        f"この工程は{engine}のセッション`{session_id or '不明'}`が始めたが、利用上限で止まったため、あなたが引き継いだ。"
+        f"前のセッションは終了している。会話の記録（{where}）と残っている成果物から進み具合を確かめ、残る作業だけを続ける。"
+    )
 
 
 def run_locked(
@@ -262,7 +273,9 @@ def run_locked(
     if orchestrator == "claude":
         session_id = session_id or str(uuid.uuid4())
     goal = _automated_prompt.wrap(
-        build_goal(args.skill, args.args) + resume_guide(orchestrator, session_id, repo_root),
+        build_goal(args.skill, args.args)
+        + resume_guide(orchestrator, session_id, repo_root)
+        + getattr(args, "predecessor", ""),
         source=_automated_prompt.SOURCE_RUN_SKILL,
         kind=_automated_prompt.KIND_GOAL,
         batch_run_id=batch_run_id,
@@ -360,7 +373,79 @@ def run_locked(
             }
         )
     )
+    switched: (
+        tuple[_orchestrator.UsageLimitState, _claude_settings.Connection | None, tuple[usage_limit_policy.Route, ...]] | None
+    ) = None
+    refused = False
+
+    def follow_limit(usage_limit: _orchestrator.UsageLimitState, routes: tuple[usage_limit_policy.Route, ...]) -> int | None:
+        """上限の後の続け方を順に試す。同じ実行を続けるならNone、終えるなら終了コードを返す。  pyfltr: allow-comment"""
+        nonlocal connection, switched
+        alternatives = (
+            tuple(
+                item
+                for item in _connection.candidates("orchestrate", env=env, cli=True).connections
+                if connection is None or item.kind != connection.kind
+            )
+            if orchestrator == "claude"
+            else ()
+        )
+        for index, route in enumerate(routes):
+            if route == "connection" and alternatives:
+                previous = connection
+                try:
+                    _, _, _, _, connection = _orchestrator.select_available_with_provider(
+                        [(orchestrator, model, effort)],
+                        env,
+                        repo_root,
+                        dataclasses.replace(context, claude_connection=connection, wait_for_limits="candidate" not in routes),
+                    )
+                except _orchestrator.NoAvailableCandidateError as error:
+                    if "candidate" in routes:
+                        continue
+                    _outcome.report_failure(error.detail, next_action=f"接続設定を確認して--resume {run_id}で再開する")
+                    return error.returncode or 1
+                switched = (usage_limit, previous, routes[index + 1 :])
+                break
+            if route == "candidate" and (others := [item for item in candidates if item[0] != orchestrator]):
+                try:
+                    successor = _orchestrator.select_available(
+                        others, env, repo_root, dataclasses.replace(context, claude_connection=None, wait_for_limits=False)
+                    )
+                except _orchestrator.NoAvailableCandidateError:
+                    continue
+                log_line(log, f"利用上限のため別の候補へ引き継ぐ: {candidate} → {successor[0]}:{successor[1]}/{successor[2]}")
+                # 旧CLIの終了は待機側が確かめてから戻るため、後任と同時には動かない。  # pyfltr: allow-comment
+                args.resume_record = None
+                args.resume_usage_limited = False
+                args.run_id = run_id
+                args.timeout = remaining
+                args.predecessor = _predecessor_notice(orchestrator, writer.record.session_id)
+                return run_locked(
+                    args,
+                    repo_root=repo_root,
+                    candidates=[successor],
+                    log=log,
+                    log_path=log_path,
+                    progress=progress,
+                    wait_session=wait_session,
+                    clock=clock,
+                )
+            if route == "wait":
+                delay = usage_limit.delay_seconds(clock.time())
+                record_wait(candidate, usage_limit, delay)
+                clock.sleep(delay)
+                break
+        if observe_start is not None:
+            observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
+        return None
+
     while True:
+        if refused and switched is not None:
+            refused = False
+            usage_limit, connection, rest = switched
+            if (exit_code := follow_limit(usage_limit, rest)) is not None:
+                return exit_code
         if notes is not None:
             run_skill_isolation.validate_queue(notes)
             if record is not None and _run_state.load(run_id).isolated_private_notes != notes:
@@ -445,6 +530,10 @@ def run_locked(
             try:
                 payg_turn = _open_payg_turn(orchestrator, model, connection, provider, writer.record.session_id)
             except payg_spending.Refused as error:
+                if switched is not None:
+                    log_line(log, f"従量課金では再開せず、残る続け方へ進む（{error}）")
+                    refused = True
+                    continue
                 args.batch_failure = f"payg-{orchestrator}: {error}"
                 log_line(log, f"終了状態: 従量課金では起動しない（{error}）")
                 _outcome.report_failure(
@@ -531,7 +620,7 @@ def run_locked(
             limit is None
             and getattr(args, "resume_usage_limited", False)
             and output.usage_limit is not None
-            and not usage_limit_policy.should_wait(orchestrator, output.usage_limit.limit_type)
+            and "wait" not in usage_limit_policy.routes(orchestrator, output.usage_limit.limit_type)
         ):
             limit = output.usage_limit
         if limit is not None:
@@ -556,32 +645,12 @@ def run_locked(
             record = _run_state.load(run_id)
             if record.isolated_private_notes != notes:
                 raise ValueError(Check.DATA.explain("再開するrun-skillの隔離先が保存した指定と一致しない"))
-        alternatives = (
-            tuple(
-                item
-                for item in _connection.candidates("orchestrate", env=env, cli=True).connections
-                if connection is None or item.kind != connection.kind
-            )
-            if orchestrator == "claude"
-            else ()
+        # 接続を切り替えたClaudeは、方針が扱わない種類の上限でも同じ接続の判定で続ける。  # pyfltr: allow-comment
+        exit_code = follow_limit(
+            usage_limit, usage_limit_policy.routes(orchestrator, usage_limit.limit_type) or ("connection", "wait")
         )
-        if alternatives:
-            try:
-                _, _, _, _, connection = _orchestrator.select_available_with_provider(
-                    [(orchestrator, model, effort)],
-                    env,
-                    repo_root,
-                    dataclasses.replace(context, claude_connection=connection),
-                )
-            except _orchestrator.NoAvailableCandidateError as error:
-                _outcome.report_failure(error.detail, next_action=f"接続設定を確認して--resume {run_id}で再開する")
-                return error.returncode or 1
-        else:
-            delay = usage_limit.delay_seconds(clock.time())
-            record_wait(candidate, usage_limit, delay)
-            clock.sleep(delay)
-        if observe_start is not None:
-            observe_start("resumed", {"candidate": candidate, "log_path": str(log_path.resolve())})
+        if exit_code is not None:
+            return exit_code
         if orchestrator == "claude":
             assert session_id is not None
             argv = [

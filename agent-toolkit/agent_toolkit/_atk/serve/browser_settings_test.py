@@ -262,8 +262,6 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
         config_settings.MUTABLE_KEY_DEFAULTS.keys()
         - {
             "repositories",
-            "progress_report_argv",
-            "progress_report_minutes",
             "account_settings",
         }
         - config_settings.ACCOUNT_SETTING_ENGINE.keys()

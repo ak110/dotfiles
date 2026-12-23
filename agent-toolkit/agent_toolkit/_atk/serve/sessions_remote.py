@@ -268,7 +268,7 @@ async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[Se
             403: "読み取り権限を確認してください。",
             404: "記録が見つかりません。",
             503: "一時的に取得できません。",
-            500: "サーバーの診断を確認してください。",
+            500: "読む処理に不具合があります。「atk serve」のログに原因が残っています。",
         }[status]
         return [], {"host": host, "reason": f"記録を取得できません: {reason}", "retryable": str(status == 503).lower()}
     entries: list[SessionSummary] = []

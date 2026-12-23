@@ -74,14 +74,12 @@ def is_default_value(key: str, value: str) -> bool:
 def _meaning(key: str, value: str) -> object:
     if key == "agents_concurrency":
         return config_settings.parse_agents_concurrency(value)
-    if key in ("serve_port", "progress_report_minutes"):
+    if key == "serve_port":
         return int(value)
     if key in config_settings.SERVE_HOSTS_KEYS:
         return config_settings.parse_remote_hosts(value)
     if key == "ops_sources":
         return config_settings.parse_ops_sources(value)
-    if key == "progress_report_argv":
-        return config_settings.parse_progress_report_argv(value)
     if key in config_settings.MODEL_DEFAULTS:
         return _config.parse_stage_model_candidates(value)
     return value

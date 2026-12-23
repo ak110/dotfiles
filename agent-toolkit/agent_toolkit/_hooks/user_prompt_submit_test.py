@@ -502,7 +502,6 @@ class TestExampleScopeNotice:
         assert "\n".join(lines) in body
         assert body.count(lines[-1]) == 1
         assert "引用" not in body and "背景です" not in body
-        assert "原文・該当例・追加・除外" in body
 
     @pytest.mark.parametrize(
         ("material", "candidate"),
@@ -516,16 +515,14 @@ class TestExampleScopeNotice:
         prompt = material + "\n\n例えば最近バグが多すぎない？ 形式検証は使えないの？"
         [body] = self._example_bodies(_run({"session_id": "materials", "prompt": prompt}, state_dir=tmp_path))
         assert candidate in body and material not in body
-        assert "対象の候補" in body and "資料についての問いの一例" in body
+        assert "対象の候補" in body
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     def test_example_with_investigation_request_receives_notice(self, tmp_path: pathlib.Path, host_fields: dict) -> None:
         result = _run({"session_id": "example-notice", "prompt": self._PROMPT, **host_fields}, state_dir=tmp_path)
         bodies = self._example_bodies(result)
         assert len(bodies) == 1
-        assert "`explore`へ分担する案" in bodies[0]
         assert "「原文の保持と取り込み」" in bodies[0]
-        assert "調査へ着手する前" in bodies[0]
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     @pytest.mark.parametrize(
@@ -556,11 +553,8 @@ class TestExampleScopeNotice:
         bodies = self._example_bodies(result)
         assert len(bodies) == 1
         assert "「原文の保持と取り込み」" in bodies[0]
-        assert "原文の対象と例示の関係を判断してください" in bodies[0]
-        assert "依頼の理由として挙げた具体例か" in bodies[0]
-        assert "範囲を仮定する前に例示以外の候補を「発話の理解」へ挙げてください" in bodies[0]
-        assert "`explore`へ分担する案" not in bodies[0]
-        assert "自ら調査へ着手する前に" not in bodies[0]
+        assert "狭めも広げもせず" in bodies[0]
+        assert "例が対象そのものなら" in bodies[0]
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     @pytest.mark.parametrize("word_form", ["洗い出して", "洗い出せるか", "洗い出そう", "探して"])
@@ -573,7 +567,6 @@ class TestExampleScopeNotice:
         )
         bodies = self._example_bodies(result)
         assert len(bodies) == 1
-        assert "`explore`へ分担する案" in bodies[0]
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     @pytest.mark.parametrize(

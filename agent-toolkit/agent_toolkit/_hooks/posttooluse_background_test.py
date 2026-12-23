@@ -178,7 +178,7 @@ def _completion(event: dict, output: pathlib.Path, code: int | None) -> None:
 @pytest.mark.parametrize(
     ("command", "code", "key"),
     (
-        ("atk run-script plan-create --", 0, "current_plan_file_path"),
+        ("atk run-script wi-processing-list-create --", 0, "current_plan_file_path"),
         ("atk agents wait", 0, REVIEW_RECEIPT_STATE),
         ("pytest sample_test.py", 0, None),
     ),
@@ -275,7 +275,7 @@ def _trigger_pretooluse(payload: dict) -> None:
     ("command", "code"),
     (
         ("atk wi add --body-file example.md", 1),
-        ("atk run-script plan-create --", 0),
+        ("atk run-script wi-processing-list-create --", 0),
         ("atk agents-exit-session", 0),
         ("atk agents wait", 0),
     ),

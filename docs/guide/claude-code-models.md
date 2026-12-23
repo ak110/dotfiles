@@ -48,7 +48,7 @@ Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<p
 以前の候補に戻すには、変更前に`atk config get execute_models`で控えた値を設定し直す。
 
 ```sh
-atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low,codex:astra/medium
+atk config set execute_models agy:gemini-helium/medium,claude:sonnet/low,codex:astra/medium
 atk config get execute_models
 atk config usage
 atk config set execute_models --clear
@@ -76,13 +76,16 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 
 1. 起動ごとの明示: 環境変数`AGENT_TOOLKIT_CONFIG_<工程のキーの大文字>`（例: `AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL`）を指定した起動では、その候補を使う。
    明示しても利用許可と予算は広がらない
-2. 一時指定: `atk config temporary set execute_models agy:gemini-4-hydrogen/medium`などで設定し、`atk config temporary clear execute_models`で解除する
+2. 一時指定: `atk config temporary set execute_models agy:gemini-helium/medium`などで設定し、`atk config temporary clear execute_models`で解除する
 3. ユーザー設定: 上書きした工程はそのホストで使える候補を指定順に試す。
    執筆の指定候補がすべて使えないときは、期間配分や初回候補に移らず、元のエージェントが下書きを仕上げる
 4. 期間配分の判断: 利用許可を変えた後の判断がある工程では、その判断の候補のうち許可内のものを使う。
    判断に載らなかった既定の系列（下の表の初回候補の既定値）は、既定の順とeffortで末尾に補う
 5. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う。
    初回候補に無い既定の系列も、同じく末尾に補う
+
+レビュー（`review_model`・`review_fast_model`）、軽い雑務（`chores_fast_model`）、執筆（`write_model`）では、4と5の候補に残る`agy:gemini-4-hydrogen`を、同じeffortの`agy:gemini-helium`として扱う。
+Hydrogenを使い続けるには、`atk config set review_models agy:gemini-4-hydrogen/medium`のように、1から3のどれかで指定する。
 
 特定のモデルを使わせたいときは、委譲の依頼でそのモデルを指定する（手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）。
 
@@ -96,11 +99,11 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 | --- | --- |
 | `orchestrate_model` | `claude:opus[1m]/medium,codex:astra/high` |
 | `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium` |
-| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium` |
-| `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low` |
-| `chores_model` | `claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:claude-sonnet-5-5/low` |
-| `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
-| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium` |
+| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium` |
+| `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low` |
+| `chores_model` | `claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/low` |
+| `chores_fast_model` | `codex:luna/medium,agy:gemini-helium/medium,claude:haiku/low,agy:claude-sonnet-5-5/low` |
+| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-helium/medium,claude:opus[1m]/medium,codex:astra/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）
 - 日本語の文章: `write_models`の候補を、規範・開発文書・作業依頼（AWI）・質問や報告（UWI）・PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドの日本語の節の起草・改稿に使う（タイトルのみ・誤字や数語の訂正・表やコード例のみ・コメントは自動利用の対象外）。
@@ -145,7 +148,6 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 工程別モデルの7キー（`orchestrate_model`・`execute_model`・`review_model`・`review_fast_model`・`chores_model`・`chores_fast_model`・`write_model`）は設定項目ではなくなった。
 `atk config set`・`atk config temporary set`で指定すると、変更せずに終了コード2で確認先を案内する。
 設定するには旧キーの末尾に`s`を付ける（例: `execute_models`）。
-エンジン順を一括で切り替える`atk config engine-order`は廃止し、引数によらず設定を変えずに終了コード2で確認先を案内する。
 
 保存済みの候補列は消さなくてよい。
 移行の時に初回候補として一度だけ読み、判断ができた工程の候補には影響しない。
@@ -209,7 +211,12 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   `atk config temporary clear claude_weekly_reserve`か期限の到来で通常の判断に戻す。
   契約上の上限や課金の許可は変わらない
 - 上限での待機と自動再開: 方針の待機の範囲（待たない・5時間枠の上限だけ待つ・すべての上限で待つ）に入る上限では、`agents_server`の委譲先と`atk run-skill`が待機理由と予定時刻を表示し、解除後に同じセッションで再開する。
-  範囲の外の上限では待たずに次の候補へ進む。
+  方針の判断が待つと決めた上限では、従量課金などの別の接続が許可されていても移らない。
+  判断がない間のClaudeは、許可済みの別の接続（週予算の内の従量課金を含む）があれば先に使い、なければ待つ。
+  範囲の外の上限では待たず、別の接続か次の候補で続ける（どちらを先に試すかも方針が決める）。
+  次の候補へ移る委譲先は、前の担当を止めてから、それまでの作業を後任が引き継ぐ。
+  Claudeは、続けられる接続も候補もなければ解除を待つ。
+  `atk run-skill`のCodexは、範囲の外の上限では失敗で終わる。
   ユーザーが起動したClaude CodeのセッションもFunction hooks有効時は自動再開する（[Remote Control](https://code.claude.com/docs/en/remote-control)接続中も同様。待機中は起動したままにする）
 - リセット権: Claudeのリセット権は自動では使わず、[Claudeの利用状況画面](https://claude.ai/settings/usage)で確認して手動で使い、使用後に`atk config usage --refresh`で取り直す（Fable限定などの対象を他モデルや別枠へ読み替えない）。
   Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、週次の利用上限に届いたときに1回自動で使い、回復後に委譲を続ける（在庫がないときは上限での待機の方針に従う）。

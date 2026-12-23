@@ -189,7 +189,7 @@ async def test_remote_failure_logs_stderr_without_exposing_reason(
 
     reason = warnings[0]["reason"]
     assert reason.startswith("記録を取得できません: ")
-    assert "サーバーの診断を確認" in reason
+    assert "「atk serve」のログに原因" in reason
     assert expected not in reason
     assert "RemoteHelperError:" in caplog.text and "終了コード2" in caplog.text and expected in caplog.text
 

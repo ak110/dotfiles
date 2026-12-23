@@ -18,6 +18,7 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
 全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `要求原本`、`引き継ぎ記録先`
+  - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `確認段階`、`方針`、`原稿`、`起動発話の位置`、`調査原本`、`ユーザー向け部分`、`dry-run出力`、`追加条件の候補`、`判定の記録`
 
 - 定型の継続指示（`send_message`）:
@@ -35,7 +36,6 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
 - `方針`・`調査原本`・`判定の記録`: 各段階の比較と根拠。
 - `原稿`: 原稿1件か、`要求識別子`と`原稿`の絶対パスの組を並べたJSON配列のファイル。
 - `ユーザー向け部分`・`dry-run出力`・`追加条件の候補`: 抽出済み冒頭・診断・追加候補の資料。
-- `引き継ぎ記録先`: managed-temp内の絶対パス。
 
 <!-- input-contract:wi-draft-review:end -->
 
@@ -43,7 +43,7 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
 
 `agents_server`の`start`で`subagent_md_path`に`wi-draft-review`を指定して起動する。
 
-`agents_server.start`（`subagent_md_path: "wi-draft-review"`、`cwd`: 対象リポジトリ）へ`要求原本`・`引き継ぎ記録先`・`原稿`（または`方針`）を渡す。
+`agents_server.start`（`subagent_md_path: "wi-draft-review"`、`cwd`: 対象リポジトリ）へ`要求原本`・`原稿`（または`方針`）を渡す。
 
 ## 検収と修正
 

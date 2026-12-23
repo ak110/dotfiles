@@ -66,7 +66,7 @@ def test_stderr_warn_offenders_detects_indirect_binding() -> None:
 def test_second_removable_warning_is_suppressed(tmp_path: pathlib.Path) -> None:
     payload = {
         "tool_name": "Write",
-        "tool_input": {"file_path": str(tmp_path / "uv.lock"), "content": "version = 1\n"},
+        "tool_input": {"file_path": str(tmp_path / "new.ps1"), "content": "本文\n"},
         "session_id": "dispatch-repeated-removable-warning",
     }
     environment = _plan_file_state_env(tmp_path)
@@ -81,7 +81,7 @@ def test_second_removable_warning_is_suppressed(tmp_path: pathlib.Path) -> None:
 
     assert first.returncode == 0
     assert second.returncode == 0
-    assert "uv add" in _additional_context(first)
+    assert "CRLF" in _additional_context(first)
     assert _additional_context(second) == ""
     assert second.stderr == ""
 

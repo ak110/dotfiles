@@ -551,10 +551,6 @@ def build_parser(config: argparse.ArgumentParser) -> None:
         help="KEYの保存値（共有設定を含む）を消し、既定値へ戻す。`--account`と組むとその行からKEYの値を消す。",
     )
     config_approvals.build_parser(sub)
-    engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
-    engine_order.add_argument(
-        "engine_order", metavar="NAME", nargs="*", help="受け付けるが使わない（撤去した操作の案内だけを示す）。"
-    )
 
 
 def dispatch(
@@ -596,11 +592,6 @@ def dispatch(
                 _outcome.report_success(f"設定操作を適用した（{error.reason}）")
         elif sub == "get":
             _cmd_config_get(args, home)
-        elif sub == "engine-order":
-            raise _next_action.ActionableError(
-                Check.MISTAKE.explain(f"`atk config engine-order`は撤去した。{_config_settings.STAGE_MODEL_GUIDANCE}"),
-                next_action="`atk config usage`で現在の候補を確認する",
-            )
         elif sub == config_approvals.SUBCOMMAND:
             return config_approvals.cmd_approval_request(args)
         elif sub in {"add", "remove"}:

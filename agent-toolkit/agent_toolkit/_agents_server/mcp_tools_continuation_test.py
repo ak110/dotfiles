@@ -76,8 +76,8 @@ async def test_new_request_and_handoff_preserve_required_context(
         received = manager.sessions[successor["session_id"]].prompt
         root = managed_temp.temp_root_path()
         previous_prompt = manager.sessions[started["session_id"]].prompt
-        previous_contract = delegated_session.prompt_own_contract_path(previous_prompt, root)
-        successor_contract = delegated_session.prompt_own_contract_path(received, root)
+        previous_contract = delegated_session.prompt_own_request_path(previous_prompt, root)
+        successor_contract = delegated_session.prompt_own_request_path(received, root)
         assert previous_contract is not None and successor_contract is not None and previous_contract != successor_contract
         assert successor_contract.read_bytes() == previous_contract.read_bytes()
         assert str(previous_contract) not in received
@@ -165,9 +165,7 @@ async def test_followup_updates_only_explicit_contract_changes_after_delivery(
         request = f"## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n{tasks}\n\n## 守る制約\n\n- 公開しない。"
         started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
         session_id = started["session_id"]
-        contract = delegated_session.prompt_own_contract_path(
-            manager.sessions[session_id].prompt, managed_temp.temp_root_path()
-        )
+        contract = delegated_session.prompt_own_request_path(manager.sessions[session_id].prompt, managed_temp.temp_root_path())
         assert contract is not None
         before = contract.read_text(encoding="utf-8")
         await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": "進捗を教えて"})
@@ -185,67 +183,31 @@ async def test_followup_updates_only_explicit_contract_changes_after_delivery(
         assert prompt in delivered and 'kind="work-contract-update"' in delivered
         assert "目的も含めて自分で書き換えてください" in delivered
         body = contract.read_text(encoding="utf-8")
-        assert body.endswith(request.replace("担当B", "担当C").replace("担当A", "担当B") + "\n")
+        assert body == request.replace("担当B", "担当C").replace("担当A", "担当B") + "\n"
         assert prompt not in body and "進捗を教えて" not in body
 
 
 @pytest.mark.asyncio
-async def test_followup_contract_update_covers_rewritten_preamble_missing_headings_and_ambiguous_delivery(
+async def test_followup_to_missing_text_warns_and_still_delivers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        request = "## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n- 担当A: 書式確認\n\n## 守る制約\n\n- 公開しない。"
-        started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
+        started = await mcp_tools.start(str(tmp_path), prompt="原稿を整える。", mode="explore")
         session_id = started["session_id"]
-        contract = delegated_session.prompt_own_contract_path(
-            manager.sessions[session_id].prompt, managed_temp.temp_root_path()
-        )
-        assert contract is not None
-        custom_preamble = "# 担当の作業契約\n\n独自の冒頭メモ。\n\n"
-        contract.write_text(f"{custom_preamble}{request}\n", encoding="utf-8")
+        path = delegated_session.prompt_own_request_path(manager.sessions[session_id].prompt, managed_temp.temp_root_path())
+        assert path is not None
+        before = path.read_text(encoding="utf-8")
         _complete(manager.sessions[session_id])
-
         result = await mcp_tools.mcp.call_tool(
             "send_message",
-            {
-                "session_id": session_id,
-                "prompt": "新しい依頼へ切り替える。",
-                "contract_changes": {"": "- 担当B: 内容確認"},
-            },
+            {"session_id": session_id, "prompt": "目的を更新する。", "contract_changes": {"依頼にない文": "新しい文"}},
         )
         assert isinstance(result, CallToolResult) and not result.is_error
-        assert not (result.structured_content or {}).get("warnings")
-        body = contract.read_text(encoding="utf-8")
-        assert body.startswith(custom_preamble)
-        assert "- 担当B: 内容確認" in body and "配送結果が不明な変更" not in body
+        assert (result.structured_content or {}).get("warnings")
         assert "目的も含めて自分で書き換えてください" in delivery_payload(backend.prompts[-1])
-
-        contract.write_text("# 見出しが欠けた契約\n\n## 目的\n\n原稿を整える。\n", encoding="utf-8")
-        _complete(manager.sessions[session_id])
-        missing = await mcp_tools.mcp.call_tool(
-            "send_message",
-            {"session_id": session_id, "prompt": "目的を更新する。", "contract_changes": {"": "- 追加"}},
-        )
-        assert isinstance(missing, CallToolResult) and not missing.is_error
-        assert (missing.structured_content or {}).get("warnings")
-        assert "目的も含めて自分で書き換えてください" in delivery_payload(backend.prompts[-1])
-
-        contract.write_text(f"# 担当の作業契約\n\n独自の冒頭。\n\n{request}\n", encoding="utf-8")
-        from agent_toolkit._agents_server import subagent_contract  # noqa: PLC0415
-
-        warning = subagent_contract.apply_followup(
-            session_id,
-            {"": "- 配送不明の追加"},
-            "reply_ambiguous",
-            manager.sessions[session_id].prompt,
-        )
-        assert warning is None
-        ambiguous_body = contract.read_text(encoding="utf-8")
-        assert "独自の冒頭。" in ambiguous_body
-        assert "この追送を受け取っていれば3つの見出しの中へ反映してこの欄から消し" in ambiguous_body
-        assert "- '' → '- 配送不明の追加'" in ambiguous_body
+        assert path.read_text(encoding="utf-8") == before
 
 
 @pytest.mark.asyncio
@@ -253,7 +215,7 @@ async def test_followup_contract_update_covers_rewritten_preamble_missing_headin
 async def test_handoff_successor_contract_accepts_contract_changes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, instruction: str | None
 ) -> None:
-    """`handoff_from`の後任と後任の後任へ送る作業契約の変更が、警告なしに後任の契約へ反映される。
+    """`handoff_from`の後任と後任の後任へ送る依頼の変更が、警告なしに後任の起動依頼へ反映される。
 
     追加の指示つきの後任では、指示が作業契約の通知より後ろにあると通知を読めず「作業契約を更新できない」と警告した。
     pyfltr: allow-comment
@@ -273,7 +235,7 @@ async def test_handoff_successor_contract_accepts_contract_changes(
             received = manager.sessions[current].prompt
             if instruction is not None:
                 assert instruction in received
-            contract = delegated_session.prompt_own_contract_path(received, root)
+            contract = delegated_session.prompt_own_request_path(received, root)
             assert contract is not None
             _complete(manager.sessions[current])
             previous = "担当A" if generation == "担当B" else "担当B"
@@ -292,17 +254,14 @@ async def test_handoff_successor_contract_accepts_contract_changes(
 
 
 @pytest.mark.asyncio
-async def test_unclassified_contract_can_be_read_before_first_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
+async def test_startup_request_can_be_read_before_first_turn(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     request = "原稿を読み、体裁を確かめる。外に公開しない。"
 
     class FirstTurn:
         async def start(self, _model_type: str, prompt: str, _cwd: str, **_options: object) -> dict[str, str]:
-            path = delegated_session.prompt_own_contract_path(prompt, managed_temp.temp_root_path())
+            path = delegated_session.prompt_own_request_path(prompt, managed_temp.temp_root_path())
             assert path is not None
-            assert all(heading in path.read_text(encoding="utf-8") for heading in ("目的", "完遂事項", "守る制約"))
-            assert path.with_name("startup-request.md").read_text(encoding="utf-8") == request + "\n"
+            assert path.read_text(encoding="utf-8") == request + "\n"
             return {"session_id": "first-turn", "status": "running", "label": "書式の確認"}
 
     monkeypatch.setattr(mcp_tools, "_MANAGER", FirstTurn())

@@ -31,7 +31,7 @@ def test_agy_probe_works_without_tier_settings(tmp_path: pathlib.Path) -> None:
     )
     argv = json.loads(captured.read_text())
     assert argv[argv.index("-p") + 1] == "可用性確認"
-    assert argv[argv.index("--model") + 1] == "gemini-4-hydrogen"
+    assert argv[argv.index("--model") + 1] == "gemini-helium"
     assert argv[argv.index("--mode") + 1] == "plan"
     assert "--dangerously-skip-permissions" not in argv
 
