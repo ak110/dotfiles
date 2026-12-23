@@ -19,7 +19,6 @@ from agent_toolkit._atk import (
     payg_launch,
 )
 from agent_toolkit._common import claude_quota_guard, codex_models, usage_forecast
-lazy from agent_toolkit._agents_server import launch_admission
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 
@@ -187,6 +186,8 @@ def _engine_pass1_available(engine: str, model_type: str, *, model: str | None =
             return False
     if engine == "agy" and shutil.which("agy") is None:
         return False
+    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415  # 判定の側がこのモジュールを読み込むため
+
     with config_resolution.payg_mode_scope("exclude"):
         return launch_admission.judge((engine, model or "", ""), model_type, new_work=new_work).blocked is None
 
