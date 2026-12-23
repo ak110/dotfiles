@@ -574,7 +574,12 @@ def _reuse(
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
     registered = _lane_records.worktrees(repo).get(existing["worktree"])
-    if registered in (existing["branch"], "") and _lane_records.path_absent(pathlib.Path(existing["worktree"])):
+    # 中断したレーンの番号は別のレーンが使っていることがあり、その登録は外さない。  # pyfltr: allow-comment
+    if (
+        registered is not None
+        and not _lane_records.recovered(existing)
+        and _lane_records.path_absent(pathlib.Path(existing["worktree"]))
+    ):
         if not registered:
             _keep_detached_commits(repo, existing)
         # 実体の無い登録が残ると、branchの成果から作業ツリーを作り直せない。  # pyfltr: allow-comment

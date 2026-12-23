@@ -127,7 +127,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
     path = lane_records.registered_path(args.record)
     with lane_records.lane_locked(path):
         record = json.loads(path.read_text(encoding="utf-8"))
-        tree = pathlib.Path(record["worktree"])
+        tree = lane_records.require_worktree(record)
         lane_records.validate_repository(record, tree)
         head = args.reviewed_head
         if (

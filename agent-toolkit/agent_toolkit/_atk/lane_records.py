@@ -21,6 +21,7 @@ from agent_toolkit._atk import config_repositories, config_settings, lane_prepar
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
@@ -360,6 +361,18 @@ def path_absent(path: pathlib.Path) -> bool:
     except FileNotFoundError:
         return True
     return False
+
+
+def require_worktree(record: dict[str, typing.Any]) -> pathlib.Path:
+    """レーンの作業ツリーのパスを返し、実体が無ければ作り直す操作を示して止める。  pyfltr: allow-comment"""
+    worktree = pathlib.Path(record["worktree"])
+    if path_absent(worktree):
+        raise ActionableError(
+            f"レーンの作業ツリーが無い: {worktree}",
+            next_action="レーンを作った時と同じ引数で`atk lane create`を実行し、commit済みの成果から作業ツリーを作り直す。"
+            f"その後に同じ引数で再実行する（割当識別子は{record['lane']}）",
+        )
+    return worktree
 
 
 def repository_gone(record: dict[str, typing.Any]) -> bool:
