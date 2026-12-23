@@ -28,5 +28,6 @@
 | --- | --- |
 | `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
+| `specified-means` | 指定された手段をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
 
 試行の入出力の資料: `agent-toolkit:refine-prompt/references/refine-prompt-trials.md`。
