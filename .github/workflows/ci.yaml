@@ -40,6 +40,7 @@ jobs:
       launcher_release: ${{ steps.launcher-release.outputs.needed }}
       pytest_impact: ${{ steps.scope.outputs.pytest_impact }}
       pytest_record: ${{ steps.scope.outputs.pytest_record }}
+      interleavings: ${{ steps.interleavings.outputs.names }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +65,18 @@ jobs:
           CURRENT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: python3 scripts/ci_scope.py
+      - name: 変更に当たる網羅検査を選ぶ
+        # masterとrelease branchの内容は、developへ入る前の候補かdevelopへのpushで検査を終えている。
+        id: interleavings
+        if: steps.owner.outputs.owns == 'true' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/release/')
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.ref == 'refs/heads/develop' && github.event.before || 'refs/remotes/origin/develop' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          names=$(python3 scripts/interleaving_checks.py select "$BASE")
+          echo "選んだ網羅検査: ${names:-なし}"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
       - name: statusline配布物の要否を判定
         id: statusline-release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
@@ -826,6 +839,35 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         shell: bash
         run: python3 scripts/ci_result.py
+  interleaving:
+    # 並行する処理の順序を全部試す検査を、対象のファイルを変えた時だけ動かす。検査と対象の一覧はscripts/interleaving_checks.pyにある。
+    needs: common-ci-owner
+    if: needs.common-ci-owner.outputs.interleavings != ''
+    name: interleaving
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    defaults:
+      run:
+        shell: bash
+    env:
+      UV_FROZEN: '1'
+      UV_PYTHON: '3.15'
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          native: 'false'
+      - name: 変更に当たる網羅検査の実行
+        env:
+          NAMES: ${{ needs.common-ci-owner.outputs.interleavings }}
+        run: |
+          set -euo pipefail
+          read -r -a names <<< "$NAMES"
+          uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
   test-linux-result:
     needs:
       - common-ci-owner

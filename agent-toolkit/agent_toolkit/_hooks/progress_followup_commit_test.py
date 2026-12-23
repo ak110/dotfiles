@@ -132,10 +132,12 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     known = json.loads(_detail("--json"))
     assert known["new_wi"]["count"] == 1
     assert "unassigned_target" not in known
-    assert not any("対象の稼働担当未確認" in row for row in known.get("unconfirmed", {}).get("items", [])), known
+    assert any("採用までの実測未確認" in row for row in known["unconfirmed"]["items"]), known
     alias.rename(alias.with_name(f"root-p{process.pid + 1}.json"))
     unknown = json.loads(_detail("--json"))
-    assert any("対象の稼働担当未確認" in row for row in unknown["unconfirmed"]["items"])
+    # 稼働を確かめられない担当の実績は読まず、担当なしとも断定しない。  # pyfltr: allow-comment
+    assert unknown["new_wi"]["count"] == 1
+    assert "unconfirmed" not in unknown and "unassigned_target" not in unknown, unknown
 
 
 def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds_lock(

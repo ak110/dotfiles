@@ -180,6 +180,8 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
         "missing-python-lint",
         "failed-python-lint",
         "root-shard-step-cancelled",
+        "interleaving-skipped",
+        "interleaving-failed",
     ],
 )
 def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
@@ -219,7 +221,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 },
             ]
         )
-        assert len(jobs) == 34
+        assert len(jobs) == 35
     elif evidence in {"plugin-failed", "plugin-running"}:
         plugin = next(job for job in jobs if job["name"] == "plugin-version")
         if evidence == "plugin-running":
@@ -259,6 +261,9 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
             build["conclusion"] = "failure" if evidence == "failed-atk-launcher-build" else "skipped"
     elif evidence == "missing-python-lint":
         jobs.remove(next(job for job in jobs if job["name"] == "python-lint-other (3.15)"))
+    elif evidence.startswith("interleaving-"):
+        job = next(job for job in jobs if job["name"] == "interleaving")
+        job["conclusion"] = "skipped" if evidence == "interleaving-skipped" else "failure"
     elif evidence == "failed-python-lint":
         next(job for job in jobs if job["name"] == "python-lint-other (3.15)")["conclusion"] = "failure"
 
@@ -274,7 +279,14 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     monkeypatch.setattr(ci_owner, "_second_parent_for_reuse", lambda _sha: second)
     output = _owner_input(tmp_path, monkeypatch, "master-sha")
     ci_owner.main()
-    reuses = evidence in {"complete", "observed-attempt", "unexpanded-skipped", "unexpanded-success", "statusline-built"}
+    reuses = evidence in {
+        "complete",
+        "observed-attempt",
+        "unexpanded-skipped",
+        "unexpanded-success",
+        "statusline-built",
+        "interleaving-skipped",
+    }
     assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
 
 

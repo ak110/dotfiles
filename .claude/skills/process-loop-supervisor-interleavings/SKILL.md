@@ -1,5 +1,4 @@
 ---
-verified-digest: de814939db2865877bd6b023ec9b0754bff6566988e11e4538a55a54217e2888
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -8,29 +7,6 @@ description: >
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
   監査役と終了待ちの扱い（`drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/loop/audit_requests.py
-  - agent-toolkit/agent_toolkit/_atk/loop/drain.py
-  - agent-toolkit/agent_toolkit/_atk/loop/glatasks_request.py
-  - agent-toolkit/agent_toolkit/_atk/loop/merge_wait.py
-  - agent-toolkit/agent_toolkit/_atk/loop/neglect.py
-  - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_budget.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_commands.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_drain.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_limits.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_lines.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_records.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_streaks.py
-  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_wakes.py
-  - agent-toolkit/agent_toolkit/_testing/supervisor_explorer_support.py
-  - agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py
 ---
 
 # スーパーバイザーの点検の網羅検査
@@ -41,7 +17,7 @@ verifies:
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13の判定は同じ場所の`supervisor_explorer_support.py`にある。
 終了待ちの性質15〜17の判定・変異・範囲は試験ファイルにある。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
@@ -54,7 +30,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 ```
 
 - 全範囲の所要は約13〜36分である（ホストの負荷で変わる）。
-- 変数がないときは全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
+  毎日のAuditも全範囲を動かす。
+- 変数がないとき（通常の試験と候補のCI）は全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
 - `test_draining_place_stops_exactly_when_the_work_is_done`は、到達した状態ごとに終了待ちにし、担当が残る場合と残らない場合、途中の解除、点検ごとの保存と読み直しを試す。
   `short`と`failures`は、終了待ちの最初の点検で外部の操作の1つが失敗する場合も全て調べ、`deep`は調べない。
 - `test_sequences_from_caller_only_wait_check_candidate_recovery`は範囲の指定とは別に毎回実行する。
@@ -229,8 +206,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 ## 追従
 
 - `periodic_notices.py`の題名・操作説明だけの変更は、`supervisor_delivery_test.py`と`supervisor_test.py`で配送と案内を確かめる。
-  差分と試験から、仕事のキー・順序、期日、組み立て、配送の動作が変わらないと示せる場合だけ、網羅検査と記録の更新は不要とする。
-  期日計算、状態遷移、網羅検査を移すときは移動先も`verifies`に含める。
+  差分と試験から、仕事のキー・順序、期日、組み立て、配送の動作が変わらないと示せる場合だけ、手元の網羅検査は不要とする。
+  期日計算、状態遷移、網羅検査を移すときは移動先も`scripts/interleaving_checks.py`の`targets`に含める。
 - 起こらない手順がある時に疑う検査の枠組みは、`World`と`events`である。
 - 新しい外部の操作か待ちを足したときは、`World`の結果の選択肢か`events`へ加える。
   点検の間隔を空ける値を`State`の外に持たせたときは、枝の間で混ざらないよう`Explorer.step`で初期値へ戻す。

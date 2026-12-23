@@ -1,16 +1,10 @@
 ---
-verified-digest: 093c7ec25836a50aa18406bbc1622170328e8d2885f1d7bb6bd1333e0cdc3d85
 name: operation-approval-interleavings
 user-invocable: false
 description: >
   WIの操作承認（`agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py`、`agent-toolkit/agent_toolkit/_common/operation_approvals.py`）の
   照合、消費、取消、保存の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、
   並行する要求と取消の全ての順序で、承認の範囲を超える許可と承認済みの操作の拒否が起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py
-  - agent-toolkit/agent_toolkit/_common/operation_approvals.py
-  - agent-toolkit/agent_toolkit/_common/session_state.py
-  - agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py
 ---
 
 # 操作承認の照合・消費・取消の網羅検査
@@ -20,7 +14,7 @@ verifies:
 `agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py`は、操作承認の有界の網羅検査である。
 実際の`operation_permissions`と`operation_approvals`のコードで、同じセッションの2つの実行要求と1回の取消の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 

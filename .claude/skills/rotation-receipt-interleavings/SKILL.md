@@ -1,30 +1,10 @@
 ---
-verified-digest: 079f55bc21e2be633255da5e8d6ccb7b0c7646261233ac3617f70ffdbf530215
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
   agents_serverの担当の引き取り、`session_registry.py`の後任の予約と確定、`service_context.py`の照会範囲の引継ぎ、
   waitの取り出し・案内の記録・応答配送を変える時と、
   これらのコードに触れた変更を検査せずに統合した後に、委譲1件と移譲2回までの順序を確かめる時に使う。
-verifies:
-  - agent-toolkit/agent_toolkit/_agents_server/delegation_ownership.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_handoff.py
-  - agent-toolkit/agent_toolkit/_common/session_registry.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_context.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_session_control.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_session_local.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_start_requests.py
-  - agent-toolkit/agent_toolkit/_agents_server/agents_wait.py
-  - agent-toolkit/agent_toolkit/_agents_server/wait_journal.py
-  - agent-toolkit/agent_toolkit/_agents_server/wait_journal_test.py
-  - agent-toolkit/agent_toolkit/_agents_server/wait_origins.py
-  - agent-toolkit/agent_toolkit/_agents_server/retained_results.py
-  - agent-toolkit/agent_toolkit/_agents_server/wait_summary.py
-  - agent-toolkit/agent_toolkit/_agents_server/delegation_ownership_test.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_handoff_lineage_test.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_handoff_successor_test.py
-  - agent-toolkit/agent_toolkit/_agents_server/rotation_receipt_model_test.py
-  - agent-toolkit/agent_toolkit/_agents_server/agents_wait_journal_test.py
 ---
 
 # 引き取り・後任予約・待機結果の案内の有界検査
@@ -68,7 +48,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 ## 検査が働く証拠
 
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 このモデルは実装の関数を差し替えない。
 変数`AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT`で選んだ欠陥の名前を主検査`test_ownership_and_announcement_model`の`_explore`へ渡し、モデルをその欠陥の分岐で探索させる。

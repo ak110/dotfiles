@@ -60,12 +60,11 @@ def _blocked_after(record_path: pathlib.Path, joined_at: float) -> bool:
 def _fixed_after(worktree: pathlib.Path, head: str) -> bool:
     """`head`の後に、実行レビューを受け直す直しがcommitされたかを返す。  pyfltr: allow-comment
 
-    手編集のない統合先の取り込みと、取り込みに伴うスキルの`verified-digest`の更新は、レビューを受け直さないため数えない。
+    手編集のない統合先の取り込みは、レビューを受け直さないため数えない。
     `remerge`は、取り込みを自動マージの結果と比べる（Git 2.35以降。このスクリプトは統合する場所だけで動く）。
     """
     argv = ["log", "--first-parent", "--diff-merges=remerge", "--format=", "--name-only", f"{head}..HEAD"]
-    edited = git.output(argv, worktree).split("\n")
-    return any(path and not pathlib.PurePosixPath(path).match(".claude/skills/*/SKILL.md") for path in edited)
+    return bool(git.output(argv, worktree).strip())
 
 
 def _ended(ticket: dict[str, Any], lane: Lane) -> str | None:

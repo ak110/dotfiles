@@ -58,6 +58,8 @@ class Assignments:
     uncertain: set[str] = dataclasses.field(default_factory=set)
     started: dict[tuple[str, str], tuple[float, bool]] = dataclasses.field(default_factory=dict)
     complete: bool = False
+    missing: str = "委譲した担当の一部を、受領記録と照合できない"
+    """`complete`でない理由。  pyfltr: allow-comment"""
     unassigned_sessions: int = 0
     terminal_sessions: set[str] = dataclasses.field(default_factory=set)
     plan_missing: bool = False
@@ -193,6 +195,7 @@ def assignments(
     tracked = state.get("agents_server_sessions", {})
     root = managed_temp.find_session_temp(session_id)
     if not isinstance(tracked, dict) or len(tracked) > 256 or root is None:
+        result.missing = "会話の委譲の記録か一時領域を読めない"
         return result
     if environment is None:
         owner, live = progress_coverage(session_id, activity=result.last_activity)
@@ -201,6 +204,8 @@ def assignments(
             session_id, activity=result.last_activity, sessions=result.session_rows, environment=environment
         )
     result.complete = live is not None
+    if live is None:
+        result.missing = "担当の稼働の記録を読めない"
     result.live_sessions = frozenset(live) if live is not None else None
     owned = owner or session_id
     by_wi: dict[str, list[RepositoryIdentity]] = {}

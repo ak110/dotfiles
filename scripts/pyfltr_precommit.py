@@ -17,8 +17,6 @@ lazy import _pyfltr_precommit_listing as listing
 lazy import _pyfltr_precommit_rerun as rerun
 lazy import _pyfltr_precommit_selection as selection
 lazy import _pyfltr_precommit_static as static_record
-lazy import pyfltr.verification_sync
-lazy import yaml
 lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._testing import pytest_timeout_floor
@@ -28,7 +26,6 @@ lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
-_VERIFICATION_SKILLS = ".claude/skills/*/SKILL.md"
 # pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。  pyfltr: allow-comment
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
@@ -83,11 +80,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--comment-check", action="store_true", help="除外設定を適用してコメントだけを検査する。")
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
-    parser.add_argument(
-        "--verification-records",
-        action="store_true",
-        help="prekの入口。削除を含むステージ済みの変更に当たる形式検証の記録だけを照合する。",
-    )
     args = parser.parse_args(argv)
     if args.comment_check:
         if (
@@ -96,17 +88,12 @@ def main(argv: list[str] | None = None) -> int:
             or args.static_record
             or args.review_static
             or args.integration
-            or args.verification_records
             or args.verification_manages_slot
         ):
             parser.error(Check.MISTAKE.explain("--comment-checkには対象パスだけを指定する"))
         config = load_config()
         files = [file for file in args.files if targets.excluded(pathlib.Path(file), config) is None]
         return comment_cli.main(["--", *files]) if files else 0
-    if args.verification_records:
-        if args.files or args.hook or args.static_record or args.review_static or args.integration:
-            parser.error(Check.MISTAKE.explain("--verification-recordsは単独で指定する"))
-        return _check_verification_records(_staged_changes())
     base = args.review_static or args.integration
     if sum(value is not None for value in (args.static_record, args.review_static, args.integration)) > 1:
         parser.error(Check.MISTAKE.explain("検証方法を同時に指定できない"))
@@ -164,67 +151,6 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     ):
         return 0
     return _run_fast(args.files, env=static_record.static_environment())
-
-
-def _staged_changes() -> list[str]:
-    """ステージ済みの変更パスを、削除と改名の元を含めて返す（prekは削除したパスをhookへ渡さない）。
-
-    pyfltr: allow-comment
-    """
-    output = git_command.run(
-        ["diff", "--cached", "--no-renames", "--name-only", "-z"],
-        pathlib.Path.cwd(),
-        env=os.environ,
-        capture_output=True,
-        check=True,
-        timeout=_QUERY_TIMEOUT_SECONDS,
-    ).stdout
-    return [os.fsdecode(name) for name in output.split(b"\0") if name]
-
-
-def _check_verification_records(files: list[str]) -> int:
-    """commitする変更に当たる形式検証のスキルだけ、記録（`verified-digest`）をindexの内容と照合する。
-
-    commitで照合しないと、push後のCIで初めて落ちる。全件を照合すると、統合先の記録が古いだけで
-    無関係なcommitまで止めるため、スキル自体か`verifies`に当たるファイル（削除を含む）を含むcommitに限る。
-    当たるかの判定はpyfltrの照合と同じ一致判定（`verification_sync.matches_path`）を使う。
-    pyfltr: allow-comment
-    """
-    root = pathlib.Path.cwd()
-    staged = {pathlib.Path(name).as_posix() for name in files}
-    skills = {
-        skill
-        for path in root.glob(_VERIFICATION_SKILLS)
-        if (skill := path.relative_to(root).as_posix()) in staged or _verifies_any(path, staged)
-    }
-    if not skills:
-        return 0
-    try:
-        diagnostics = pyfltr.verification_sync.check(root, staged=True)
-    except (OSError, subprocess.CalledProcessError) as error:
-        print(f"verification-sync: {error}", file=sys.stderr)
-        return 1
-    failed = [diagnostic for diagnostic in diagnostics if diagnostic.partition(": ")[0] in skills]
-    for diagnostic in failed:
-        print(f"verification-sync: {diagnostic}", file=sys.stderr)
-    if failed:
-        print(Check.MISTAKE, file=sys.stderr)
-    return 1 if failed else 0
-
-
-def _verifies_any(skill: pathlib.Path, files: set[str]) -> bool:
-    try:
-        metadata, _body = pyfltr.verification_sync.parse_frontmatter(skill.read_bytes())
-    except OSError, ValueError, yaml.YAMLError:
-        return False
-    patterns = metadata.get("verifies")
-    if not isinstance(patterns, list):
-        return False
-    return any(
-        isinstance(pattern, str) and pattern and pyfltr.verification_sync.matches_path(name, pattern)
-        for name in files
-        for pattern in patterns
-    )
 
 
 def _run_fast(files: list[str], *, env: dict[str, str] | None = None) -> int:
