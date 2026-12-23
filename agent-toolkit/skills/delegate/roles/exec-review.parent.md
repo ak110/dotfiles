@@ -85,6 +85,7 @@
 
 - `是正と追加の区別:`まで毎回必須とし、指摘があっても状態は`completed`とする。
   出所は逐語引用・観測した欠陥・`agent-toolkit:draft-wi/references/awi-specification.md`「判断の印」で確かめ、出所のない制限や外しても再発しない条件は種類6で登録する。
+  差分で増えた画面要素と使う人が目にする処理は、同資料「依頼のない画面要素と処理」の順で確かめ、3に当たるものは外すよう種類6で登録する。
   再レビューは`agent-basics:review-standards`「再レビューの要否」で決める。
 - `残る経路:`は修正した不具合ごとに1行返す。
 - WIや契約の判定では`agent-toolkit:exec-review/references/conditions.md`に従い、該当する判定行を全条件分末尾に書く。

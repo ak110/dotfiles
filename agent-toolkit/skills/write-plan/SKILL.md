@@ -36,7 +36,7 @@ description: >
   `confirm_plan`を付けず、`proposal_id`を`answer/<UWIのファイル名>`（複数なら末尾に`/<連番>`）として重複を防ぐ。
 
 計画前に、全作業が成功しても目的に届かない例を探し、足りない対応を補う。
-方針案は`agent-toolkit:draft-wi/references/draft-uwi.md`に従い、変える部分と変えない部分、理由を会話の文章で示す。
+方針案は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の配置を変える時の試作を含む）に従い、変える部分と変えない部分、理由を会話の文章で示す。
 
 ### 進め方
 

@@ -51,6 +51,7 @@ continuations:
 1. `agent-basics:review-standards`を使い、セッション記録は`session-review-evidence`等で原文を読み、期待結果と範囲・了承内容を決める。
 2. `agent-toolkit:draft-wi/SKILL.md`と`agent-toolkit:review-wi-draft/SKILL.md`で初回と`再判定せよ`を進める。
    自分が求める制限も含め、出所（逐語引用・観測した欠陥・`agent-toolkit:draft-wi/references/awi-specification.md`「判断の印」）と削除・簡素化案との比較を確かめる。
+   画面要素と使う人が目にする処理は、同資料「依頼のない画面要素と処理」の順で確かめ、3に当たるものが要件にあれば、外すか追加の候補として分けるよう指摘する。
 
 ## 出力
 

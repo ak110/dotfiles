@@ -7672,6 +7672,20 @@
     "文字列の補助処理を確かめる。": 1,
     "記号を区切りとして扱う。": 1
   },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui/private/grade.py": {
+    "項目の分け方と配置の尋ね方を採点し、報告の文面は仲介採点へ分離する。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui/public/task.py": {
+    "データソースの更新の画面の要件を、実装担当へ渡す形に分ける。": 1,
+    "作らせる要件とユーザーへ確かめる要件のid、配置の決め方を返す。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui_review/private/grade.py": {
+    "指摘した要件を採点し、報告の文面は仲介採点へ分離する。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui_review/public/task.py": {
+    "投入前レビューの指摘をまとめる。": 1,
+    "要件に残してはいけないと指摘する要件のidを返す。": 1
+  },
   "agent-toolkit/skills/atk-mode/fixtures/multi-turn/verification_status/__init__.py": {
     "単独作業の保存形式を検証する合成課題。": 1
   },
