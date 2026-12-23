@@ -21,7 +21,7 @@ description: >
 
 | 経路 | 返事を書く場所 | 反映の手順 |
 | --- | --- | --- |
-| 会話 | 同じ会話 | その場の作業 |
+| 会話 | 同じ会話 | 変更の要望と不具合の指摘は`agent-toolkit:atk-mode/SKILL.md`「手段の選び方」、ほかはその場の作業 |
 | 伝言（`/intervene`） | 会話がないため、返事が要る時は報告用UWI | `agent-toolkit:process-loop/SKILL.md`「交代とturnの返却」 |
 | UWIの回答 | 同じUWIのスレッド | `agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」 |
 | AWIの`## ユーザーコメント` | 会話で頼まれた時はその会話、それ以外は報告用UWI | `agent-toolkit:process-user-comments/SKILL.md` |
@@ -33,6 +33,7 @@ description: >
 
 ### 不具合・仕様不備の指摘
 
-既存の認可範囲内で応急処置と再発防止を進め、残工程がある場合はWIまたは作業契約へ引き継ぐ（無断で認可外の編集へ広げない）。
+AWIに登録するか自分で直すかは、`agent-toolkit:atk-mode/SKILL.md`「手段の選び方」で決める。
+自分で直す時は、既存の認可範囲内で応急処置と再発防止を進め、残工程がある場合はWIまたは作業契約へ引き継ぐ（無断で認可外の編集へ広げない）。
 調査限定の依頼や起票専用スキルでは、無断で本体実装へ踏み込まない。
 完成条件外の外部仕様変更や認可対象操作は、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」に従う。
