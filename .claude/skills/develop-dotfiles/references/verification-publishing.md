@@ -31,7 +31,8 @@ CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホ�
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
 statuslineの版は、統合時の検証とCI（ジョブは本書「CIで持つ検証」）が確かめる。
-`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
+`plugin-version`は、リリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめる。
+どちらも手元では実行しない。
 
 ### Windowsだけで動く変更
 

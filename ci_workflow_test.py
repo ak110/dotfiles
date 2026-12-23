@@ -439,7 +439,7 @@ def test_launcher_checks_run_after_a_failure_without_publishing_rights(
 ) -> None:
     """まとめたjobでも、先の検査の失敗と区別して結果を出し、来歴を発行する権限を持たない。  pyfltr: allow-comment"""
     job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
-    before, launcher = workflow_steps(job)[-2:]
+    before, launcher = [step for step in workflow_steps(job) if str(step.get("uses", "")).startswith("./")][-2:]
     assert before["uses"] == previous
     assert launcher["name"] == "atk-launcherの検証"
     assert str(launcher["uses"]).endswith("/.github/actions/ci-atk-launcher")
