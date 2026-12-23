@@ -81,11 +81,6 @@ SHARED_MCP_SERVER_NAMES = frozenset({"agents_server"})
 PUBLISHED_HEAD_ENV = "UPDATE_DOTFILES_PUBLISHED_HEAD"
 
 
-class _Published(NamedTuple):
-    git_root: Path
-    oid: str
-
-
 def _codex_mcp_launch_args(cache: Path | None) -> list[str]:
     return [*plugin_environment.launch_uv_arguments(cache)[1:], "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"]
 
@@ -123,9 +118,24 @@ def _replace_plugin_root(value: str) -> str:
     return value.replace("${CLAUDE_PLUGIN_ROOT}", "${PLUGIN_ROOT}")
 
 
-def _load(root: Path, relative: Path) -> dict[str, Any]:
+type _Files = dict[Path, tuple[bytes, int]]
+
+
+def _read(source: Path | _Files, relative: Path) -> str | None:
+    """作業ツリーか、commitから読んだファイルの集合から、1件の本文を読む。なければ`None`を返す。  pyfltr: allow-comment"""
+    if isinstance(source, Path):
+        path = source / relative
+        return path.read_text(encoding="utf-8") if path.exists() else None
+    item = source.get(relative)
+    return None if item is None else item[0].decode("utf-8")
+
+
+def _load(source: Path | _Files, relative: Path) -> dict[str, Any]:
     """配布元のJSONを読む。項目は各利用先が検査するため、外部の入力として型を固定しない。  pyfltr: allow-comment"""
-    value = json.loads((root / relative).read_text(encoding="utf-8"))
+    text = _read(source, relative)
+    if text is None:
+        raise FileNotFoundError(f"配布元のファイルがない: {relative}")
+    value = json.loads(text)
     if not isinstance(value, dict):
         raise ValueError(f"JSON objectが必要: {relative}")
     return value
@@ -206,7 +216,7 @@ def _codex_mcp(source: dict[str, Any]) -> McpDocument:
     return projected
 
 
-def _outputs(root: Path) -> dict[Path, str]:
+def _outputs(root: Path | _Files) -> dict[Path, str]:
     plugin = _load(root, PLUGIN_SOURCE)
     basics_plugin = _load(root, BASICS_PLUGIN_SOURCE)
     marketplace = _load(root, MARKETPLACE_SOURCE)
@@ -219,7 +229,7 @@ def _outputs(root: Path) -> dict[Path, str]:
                 raise ValueError(f"{source_plugin.get('name')}のplugin.jsonとmarketplace.jsonで{key}が一致しない")
 
     selected: dict[str, list[dict[str, Any]]] = {}
-    if (root / HOOKS_SOURCE).exists():
+    if _read(root, HOOKS_SOURCE) is not None:
         hooks = _load(root, HOOKS_SOURCE)
         source_hooks = hooks.get("hooks", {})
         for event, projection in CODEX_HOOK_ALLOWLIST.items():
@@ -244,7 +254,7 @@ def _outputs(root: Path) -> dict[Path, str]:
     codex_plugin = dict(metadata)
     codex_plugin["skills"] = "./skills/"
     codex_plugin["hooks"] = "./hooks/hooks.codex.json" if selected else {"hooks": {}}
-    if (root / MCP_SOURCE).exists():
+    if _read(root, MCP_SOURCE) is not None:
         codex_plugin["mcpServers"] = "./.mcp.codex.json"
     codex_plugin["interface"] = {
         "displayName": "agent-toolkit",
@@ -296,7 +306,7 @@ def _outputs(root: Path) -> dict[Path, str]:
         BASICS_PLUGIN_TARGET: json.dumps(basics_codex_plugin, ensure_ascii=False, indent=2) + "\n",
         MARKETPLACE_TARGET: json.dumps(codex_marketplace, ensure_ascii=False, indent=2) + "\n",
     }
-    if (root / MCP_SOURCE).exists():
+    if _read(root, MCP_SOURCE) is not None:
         source = _load(root, MCP_SOURCE)
         # `.mcp.json`全体のschemaを先に検証する。Codex向けへ射影しないClaude専用serverも
         # 不正な定義を残したままにしないため、allowlist適用前に検査する。
@@ -339,10 +349,10 @@ def _codex_root_outputs(
     root: Path,
     generated: dict[Path, str],
     *,
-    files: dict[Path, tuple[bytes, int]] | None = None,
+    files: _Files | None = None,
     launch_cache: Path | None = None,
     launcher: Path | None = None,
-) -> dict[Path, tuple[bytes, int]]:
+) -> _Files:
     """`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。"""
     if files is None:
         files = _plugin_files(root, Path("agent-toolkit"), generated)
@@ -367,19 +377,14 @@ def _codex_root_outputs(
     return outputs
 
 
-def _plugin_files(
-    root: Path, source_root: Path, generated: dict[Path, str], *, snapshot: bool = False
-) -> dict[Path, tuple[bytes, int]]:
-    if snapshot:
-        paths = sorted(path.relative_to(root) for path in (root / source_root).rglob("*") if not path.is_dir())
-    else:
-        result = subprocess.run(  # noqa: S603
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", str(source_root)],
-            cwd=root,
-            check=True,
-            capture_output=True,
-        )
-        paths = [Path(item.decode()) for item in result.stdout.split(b"\0") if item]
+def _plugin_files(root: Path, source_root: Path, generated: dict[Path, str]) -> _Files:
+    result = subprocess.run(  # noqa: S603
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", str(source_root)],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    paths = [Path(item.decode()) for item in result.stdout.split(b"\0") if item]
     outputs = {}
     for path in paths:
         source = root / path
@@ -397,7 +402,7 @@ def _plugin_files(
     return outputs
 
 
-def _develop_revision(root: Path, commit: str = "HEAD") -> str | None:
+def _develop_revision(root: Path, commit: str) -> str | None:
     branch = subprocess.run(  # noqa: S603
         ["git", "branch", "--show-current"], cwd=root, check=True, capture_output=True, text=True
     ).stdout.strip()
@@ -408,11 +413,12 @@ def _develop_revision(root: Path, commit: str = "HEAD") -> str | None:
     ).stdout.strip()
 
 
-def _local_marketplace_outputs(
-    root: Path, generated: dict[Path, str], *, published: _Published | None = None
-) -> dict[Path, tuple[bytes, int]]:
-    marketplace = _load(root, MARKETPLACE_SOURCE)
-    revision = _develop_revision(root) if published is None else _develop_revision(published.git_root, published.oid)
+def _local_marketplace_outputs(root: Path, commit: str) -> _Files:
+    """`commit`の内容だけから、配布物の全ファイルを作る。  pyfltr: allow-comment"""
+    files = local_plugin_release.committed_files(root, commit)
+    generated = _outputs(files)
+    marketplace = _load(files, MARKETPLACE_SOURCE)
+    revision = _develop_revision(root, commit)
     for entry in marketplace["plugins"]:
         source = Path(entry["source"])
         if source not in {Path("agent-toolkit"), Path("agent-basics")}:
@@ -422,7 +428,7 @@ def _local_marketplace_outputs(
             entry["version"] = version
             for path in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json", "plugin.json"):
                 manifest = source / path
-                content = json.loads(generated[manifest]) if manifest in generated else _load(root, manifest)
+                content = json.loads(generated[manifest]) if manifest in generated else _load(files, manifest)
                 content["version"] = version
                 generated[manifest] = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
     codex_marketplace = json.loads(generated[MARKETPLACE_TARGET])
@@ -432,11 +438,13 @@ def _local_marketplace_outputs(
         MARKETPLACE_SOURCE: ((json.dumps(marketplace, ensure_ascii=False, indent=2) + "\n").encode(), 0o644),
         MARKETPLACE_TARGET: ((json.dumps(codex_marketplace, ensure_ascii=False, indent=2) + "\n").encode(), 0o644),
     }
-    snapshot = published is not None
-    toolkit_files = _plugin_files(root, Path("agent-toolkit"), generated, snapshot=snapshot)
-    basics_files = _plugin_files(root, Path("agent-basics"), generated, snapshot=snapshot)
-    result.update({Path("agent-toolkit") / path: item for path, item in toolkit_files.items()})
-    result.update({Path("agent-basics") / path: item for path, item in basics_files.items()})
+    files = {path: item for path, item in files.items() if path not in OPTIONAL_TARGETS}
+    files.update({path: (content.encode(), files.get(path, (b"", 0o644))[1]) for path, content in generated.items()})
+    plugin_files = {path: item for path, item in files.items() if path.parts[0] in {"agent-toolkit", "agent-basics"}}
+    toolkit_files = {
+        path.relative_to("agent-toolkit"): item for path, item in plugin_files.items() if path.parts[0] == "agent-toolkit"
+    }
+    result.update(plugin_files)
     launcher = plugin_environment.native_launcher()
     if launcher is not None:
         for path, project in ((MCP_SOURCE, local_claude_native_mcp), (HOOKS_SOURCE, local_claude_native_hooks)):
@@ -454,7 +462,7 @@ def _local_marketplace_outputs(
     return result
 
 
-def _codex_root_difference_details(root: Path, expected: dict[Path, tuple[bytes, int]]) -> tuple[tuple[Path, str], ...]:
+def _codex_root_difference_details(root: Path, expected: _Files) -> tuple[tuple[Path, str], ...]:
     """`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。"""
     target_root = root / CODEX_PLUGIN_ROOT_TARGET
     # Windowsのchmodが保存できるのは書き込み可否だけ。  # pyfltr: allow-comment
@@ -488,7 +496,7 @@ def _codex_root_difference_details(root: Path, expected: dict[Path, tuple[bytes,
     return tuple(differences)
 
 
-def _sync_codex_root(root: Path, expected: dict[Path, tuple[bytes, int]]) -> bool:
+def _sync_codex_root(root: Path, expected: _Files) -> bool:
     """`agent-toolkit-codex/`を期待集合へ同期する。"""
     target_root = root / CODEX_PLUGIN_ROOT_TARGET
     stale = {path for path, _kind in _codex_root_difference_details(root, expected)}
@@ -530,41 +538,40 @@ class InstallSync(NamedTuple):
     changed: bool
     held_commits: int
     kept_reason: str | None = None
+    uncommitted_files: int = 0
 
 
 def sync_install(root: Path, *, published_head: str | None = None) -> InstallSync:
     """派生JSONを同期し、ローカル導入用の配布物を公開する。
 
+    配布物は、最初に決めた1つのcommitのGitの内容だけから作る。
+    作業ツリーから作ると、読む間に始まった別の処理の`git merge`で新旧のファイルが混ざり、
+    gitはHEADを最後に動かすため、読み終えた後のHEADの照合でも見つからない。
+    作業ツリーの未commitの変更は配布物に入れず、その件数を`uncommitted_files`に返す。
+
+    元にするcommitは、`published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、
+    HEADより前にあれば公開OID、それ以外はHEADとする。
     HEADに追跡先にないcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、
     公開中の配布物を残して新しい配布物の公開を見送り、その件数を`held_commits`に返す。
-    作業ツリーを読み終えた後に判定するので、読み取りの間にHEADが進んだ場合も見送る。
     追跡先がない作業ツリー（初回導入の直後など）は判定できず、配布物がないと導入できないため公開する。
-
-    `published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、HEADより前にあるときは、
-    作業ツリーを戻さずに公開OIDの内容と版から配布物を作って公開する。作業ツリーの派生JSONは今のHEADに合わせる。
     公開中の配布物が`published_head`より新しい版なら作り直さず、理由を`kept_reason`に返す。
+    作業ツリーの派生JSONは、どの場合も作業ツリーの内容に合わせる。
     pyfltr: allow-comment
     """
-    expected, stale = _sync_outputs(root)
+    _, stale = _sync_outputs(root)
+    commit = local_plugin_release.head_commit(root)
     if published_head is not None:
         reason = local_plugin_release.newer_release_reason(root, published_head)
         if reason is not None:
             return InstallSync(changed=stale, held_commits=0, kept_reason=reason)
-        if local_plugin_release.precedes_head(root, published_head):
-            with local_plugin_release.published_snapshot(root, published_head) as snapshot:
-                snapshot_expected, _ = _sync_outputs(snapshot)
-                outputs = _local_marketplace_outputs(snapshot, snapshot_expected, published=_Published(root, published_head))
-            changed = local_plugin_release.publish(root, outputs, source_commit=published_head)
-            return InstallSync(changed=changed or stale, held_commits=0)
-    outputs = _local_marketplace_outputs(root, expected)
-    head = subprocess.run(  # noqa: S603
-        ["git", "rev-parse", "--verify", "--quiet", "HEAD"], cwd=root, check=False, capture_output=True, text=True
-    ).stdout.strip()
-    held = local_plugin_release.unpublished_commits(root) or 0
+        if local_plugin_release.precedes(root, published_head, commit):
+            commit = published_head
+    held = local_plugin_release.unpublished_commits(root, commit) or 0
     if held:
         return InstallSync(changed=stale, held_commits=held)
-    changed = local_plugin_release.publish(root, outputs, source_commit=head or None)
-    return InstallSync(changed=changed or stale, held_commits=0)
+    changed = local_plugin_release.publish(root, _local_marketplace_outputs(root, commit), source_commit=commit)
+    uncommitted = local_plugin_release.uncommitted_files(root, excluded=TRACKED_OUTPUT_TARGETS)
+    return InstallSync(changed=changed or stale, held_commits=0, uncommitted_files=uncommitted)
 
 
 def _sync_outputs(root: Path) -> tuple[dict[Path, str], bool]:
@@ -579,10 +586,8 @@ def _sync_outputs(root: Path) -> tuple[dict[Path, str], bool]:
     return expected, bool(stale)
 
 
-def sync(root: Path, *, for_install: bool = False) -> bool:
+def sync(root: Path) -> bool:
     """派生JSONを同期し、差分があった場合は`True`を返す。"""
-    if for_install:
-        return sync_install(root).changed
     expected, stale = _sync_outputs(root)
     return _sync_codex_root(root, _codex_root_outputs(root, expected)) or stale
 
