@@ -60,6 +60,12 @@ def test_countfiles_follows_given_link_and_reports_missing_path(tmp_path: pathli
 
 
 @_POSIX
+def test_ipy_passes_arguments(tmp_path: pathlib.Path) -> None:
+    _stub(tmp_path, "ipython")
+    assert _run("ipy", "a b.py", "-i", cwd=tmp_path).stdout.splitlines() == ["--profile=ipy", "a b.py", "-i"]
+
+
+@_POSIX
 @pytest.mark.parametrize(
     "url",
     [
