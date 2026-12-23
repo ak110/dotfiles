@@ -181,6 +181,16 @@ def test_published_service_outlives_startup_check(
     2026-11-18、確認用の転送側が起動した新世代が確認の終了とともに終了し、受付先が終了した世代を指し続けた。
     """
     environment = service_environment
+    # 更新の子だけへ向けた値で、サービスを経て全ての担当へ残してはならない。  pyfltr: allow-comment
+    update_only = {
+        "CHEZMOI_WORKING_TREE": str(tmp_path),
+        "DOTFILES_PRUNE_OUTSIDE_UV": "1",
+        "MISE_AUTO_INSTALL": "0",
+        "UPDATE_DOTFILES_PUBLISHED_HEAD": "0" * 40,
+        "UPDATE_DOTFILES_RUN_ID": "1-1",
+    }
+    for name, value in {**update_only, "UPDATE_DOTFILES_GIT_TIMEOUT_SEC": "1200"}.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setattr(_warmup, "_STARTUP_TIMEOUT", 120.0)
 
     previous_root = tmp_path / "previous" / "agent-toolkit"
@@ -257,6 +267,9 @@ def test_published_service_outlives_startup_check(
     current = registry.current()
     assert current is not None and current["generation"] == service_forward.code_identity(updated, registry.directory)[0]
     assert current["generation"] != previous["generation"] and service_transport.process_alive(current["process"])
+    inherited = psutil.Process(int(current["process"].partition(":")[0])).environ()
+    assert not update_only.keys() & inherited.keys()
+    assert inherited["UPDATE_DOTFILES_GIT_TIMEOUT_SEC"] == "1200"
     assert config.read_text(encoding="utf-8") == config_text and shared.read_text(encoding="utf-8") == shared_text
 
     deadline = time.monotonic() + 30

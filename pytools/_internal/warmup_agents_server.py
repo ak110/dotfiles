@@ -125,15 +125,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         paths.extend((Path(command[0]), Path(command[1])))
         paths.append(Path(command[command.index("--project") + 1]) if "--project" in command else Path(command[-1]))
 
-    update_markers = {
-        "DOTFILES_PYTOOLS_INSTALL_DETAIL",
-        "UPDATE_DOTFILES_RUN_ID",
-        "DOTFILES_PRUNE_READY_FILE",
-        "UPDATE_DOTFILES_BOOTSTRAP_REPORT",
-        "UPDATE_DOTFILES_BOOTSTRAP_FAILURES",
-    }
-    startup_environment = sorted((name, value) for name, value in _host_environment().items() if name not in update_markers)
-    key = post_apply_cache.fingerprint(paths, values=[repr(commands), repr(startup_environment)])
+    key = post_apply_cache.fingerprint(paths, values=[repr(commands), repr(sorted(_host_environment().items()))])
     # 昇格したプロセスが起動した管理サービスが受付先になると、同じユーザーの非昇格の会話は接続を認証できない。
     # 起動確認を省略した回は起動条件を記録せず、次の非昇格の実行で起動確認と公開を済ませる。
     elevated = windows_security.is_elevated_above_user_processes()
@@ -463,6 +455,15 @@ def _same_acceptance(previous: Mapping[str, object], current: Mapping[str, objec
     )
 
 
+_UPDATE_ONLY_PREFIXES = ("CHEZMOI", "UPDATE_DOTFILES_", "DOTFILES_PRUNE_", "DOTFILES_PYTOOLS_INSTALL_")
+_USER_UPDATE_SETTINGS = {"UPDATE_DOTFILES_GIT_TIMEOUT_SEC"}
+
+
+def _is_update_only(name: str) -> bool:
+    """update-dotfilesとchezmoiが、実行中の更新の子だけへ向けて設定した変数かを返す。  pyfltr: allow-comment"""
+    return name == "MISE_AUTO_INSTALL" or (name.startswith(_UPDATE_ONLY_PREFIXES) and name not in _USER_UPDATE_SETTINGS)
+
+
 def _host_environment() -> dict[str, str]:
     """ホスト全体の更新として通常側の管理サービスを準備する環境を返す。  pyfltr: allow-comment
 
@@ -470,8 +471,9 @@ def _host_environment() -> dict[str, str]:
     この隔離は未公開の配布物を通常側から分ける判定で、本更新が配布物を公開すると解消するため、起動元の会話の判定を使わない。
     通常の管理領域を明示する値（process-loopの子が持つ`normal`）は隔離でないため、値がない場合と同じく外す。
     ユーザーや観測の起動が明示した他の隔離は残し、通常側への公開を拒否する。
+    管理サービスは更新の終了後も動き、環境を全ての担当へ引き継ぐため、更新の間だけの変数を渡さない。
     """
-    environment = dict(os.environ)
+    environment = {name: value for name, value in os.environ.items() if not _is_update_only(name)}
     environment.pop(delegated_session.CALLER_PLUGIN_ROOT_ENV, None)
     scope = environment.get(service_distribution.SCOPE_ENV)
     if scope is not None and (
