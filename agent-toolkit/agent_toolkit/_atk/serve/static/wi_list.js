@@ -195,8 +195,11 @@ function showList(payload) {
 
 const keptQueries = () => ['normal', 'waiting'].map(mode => buildQuery(1, mode).toString());
 
-function keepList(query, payload) {
-  if (keptQueries().includes(query.toString())) wiState.keptLists.set(query.toString(), payload);
+// lists: 取得を始めた時の`wiState.keptLists`。 pyfltr: allow-comment
+function keepList(lists, query, payload) {
+  const kept = keptQueries();
+  if (kept.includes(query)) lists.set(query, payload);
+  if (kept.some(other => other !== query && !wiState.keptLists.has(other))) void prepareOtherLists();
 }
 
 // 手元にある一覧を、応答を待たずに表示する。無ければ偽を返す。 pyfltr: allow-comment
@@ -212,11 +215,12 @@ export function showKeptList() {
 
 // 表示していない側の一覧を取り直す。失敗しても、切り替えた時の取得が知らせる。 pyfltr: allow-comment
 export async function prepareOtherLists() {
+  const lists = wiState.keptLists;
   const shown = buildQuery(wiState.currentPage).toString();
   for (const query of keptQueries()) {
     if (query === shown) continue;
     const payload = await api(`/api/entries?${query}`).catch(() => null);
-    if (payload) wiState.keptLists.set(query, payload);
+    if (payload) lists.set(query, payload);
   }
 }
 
@@ -228,6 +232,7 @@ export async function loadEntries({announce = false, showLoading = true, timing 
   if (listScope !== query.toString()) setUpdateError("wi", "list");
   listScope = query.toString();
   const generation = ++wiState.listRequestGeneration;
+  const lists = wiState.keptLists;
   const loadingView = captureListLoadingView();
   beginListRequest(loadingView, showLoading);
   const pending = (async () => {
@@ -235,8 +240,8 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       const payload = await api(`/api/entries?${query.toString()}`, {timing});
       if (generation !== wiState.listRequestGeneration) return wiState.entries;
       recordUpdateSuccess("wi", "list");
-      keepList(query, payload);
       showList(payload);
+      keepList(lists, query.toString(), payload);
       return wiState.entries;
     } catch (error) {
       if (generation === wiState.listRequestGeneration) {

@@ -52,8 +52,8 @@ export async function api(path, {timing = {}, ...options} = {}) {
       error.outcomeUnknown = Boolean(options.method) && interruptedByShutdown(payload);
       throw error;
     }
-    // 変更の前に取った一覧を、次の切り替えで見せない。 pyfltr: allow-comment
-    if (options.method) wiState.keptLists.clear();
+    // 変更の前に取った一覧を、次の切り替えで見せない。途中の取得は前のMapへ書くため、後から届いても混ざらない。 pyfltr: allow-comment
+    if (options.method) wiState.keptLists = new Map();
     return payload;
   } catch (error) {
     // 応答が届かない時の理由はブラウザーごとの英語の文なので、読める文に替える。 pyfltr: allow-comment

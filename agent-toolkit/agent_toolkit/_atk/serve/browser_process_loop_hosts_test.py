@@ -11,7 +11,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.loop import message_box
-from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, retained, wi_operations
+from agent_toolkit._atk.serve import process_loop_intervene, process_loop_remote, process_loop_status, retained, wi_operations
 from agent_toolkit._atk.serve.browser_process_loop_test import (
     _app,
     _assert_status_is_compact,
@@ -579,8 +579,13 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             return {"repositories": [{**row, "summary": "", "counts": counts, "lanes": None}]}
         return process_loop_remote.payload(op, args, directory=hosts[host][0])
 
+    async def request(_context: object, host: str, op: str, _args: object) -> dict[str, typing.Any]:
+        assert op == process_loop_intervene.TARGETS
+        return {"targets": [{"repo": f"example.test/{host}-repo", "path": f"/{host}/repo", "short_name": None}]}
+
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
+    monkeypatch.setattr(process_loop_intervene, "request", request)
     expect = playwright.async_api.expect
     release = asyncio.Event()
 
@@ -597,7 +602,7 @@ async def test_switching_places_shows_prepared_content_without_waiting(
         places = page.get_by_role("combobox", name="表示する場所")
         await expect(places).to_have_value("euryale")
         await expect(page.locator("#process-loop-repositories-body")).to_contain_text("euryale-repo")
-        kinds = ("status", "reports", "directives", "repositories")
+        kinds = ("status", "reports", "directives", "repositories", "intervene")
         prepared = {*(f"{kind}?place=stheno" for kind in kinds), "transcript?limit=200&place=stheno"}
         async with asyncio.timeout(20):
             while not prepared <= consumed:
@@ -618,7 +623,20 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["stheno"][1]))
             await page.locator("#process-loop-intervene-button").click()
             await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: stheno")
+            target = page.locator("#process-loop-intervene-repo")
+            await expect(target).to_be_visible()
+            await expect(target).to_have_value("/stheno/repo")
+            await page.locator("#process-loop-intervene-text").fill("選んだ場所の依頼")
+            async with page.expect_request(lambda sent: sent.method == "POST") as launched:
+                await page.locator("#process-loop-intervene-submit").click()
+            assert (await launched.value).post_data_json == {
+                "path": "/stheno/repo",
+                "text": "選んだ場所の依頼",
+                "place": "stheno",
+            }
             await places.select_option("euryale")
+            await expect(target).to_be_visible()
+            await expect(target).to_have_value("/euryale/repo")
             await page.locator("#process-loop-log-button").click()
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
         finally:

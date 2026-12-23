@@ -349,10 +349,7 @@ function initializeApp() {
       initialLoadStarted = true;
       return Promise.all([loadEntries(), loadTargetRepos(), loadBranchRegistry()]);
     })
-    .then(() => {
-      void prepareOtherLists();
-      return refreshKnownEntries({notify: false});
-    })
+    .then(() => refreshKnownEntries({notify: false}))
     .catch((error) => {
       // 一時的な取得の失敗は、画面の上の帯が知らせて自動でやり直す。 pyfltr: allow-comment
       if (error.wiReason === undefined || readFailure(error.status) !== 'temporary') setGlobalError(error.message);

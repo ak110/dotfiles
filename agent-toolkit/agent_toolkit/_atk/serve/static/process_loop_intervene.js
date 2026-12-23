@@ -1,5 +1,6 @@
 import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
 import {bindFormDraft} from "./drafts.js";
+import {kept, keptFor} from "./process_loop_places.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
@@ -101,6 +102,11 @@ async function loadTargets() {
     return;
   }
   if (current !== loading) return;
+  if (data.running && !data.error) kept.set(`intervene ${data.host ?? ""}`, data);
+  showTargets(data);
+}
+
+function showTargets(data) {
   prepared = true;
   launchHost = data.running ? data.host ?? "" : null;
   const selected = repository.value;
@@ -300,7 +306,9 @@ document.addEventListener("atk-loop-place", ({detail}) => {
   setSending(sending);
   showDestination();
   if (!switching && prepared && launchHost === (place?.host ?? null)) return;
-  // pyfltr: allow-comment 前の場所の候補で起動させないよう、読み直すまで起動の欄を閉じる。
-  prepared = false;
+  // pyfltr: allow-comment 前の場所の候補で起動させないよう、選んだ場所の候補へ替えるか、持っていなければ読み終えるまで起動の欄を閉じる。
+  const ready = !switching && place && keptFor("intervene", place.host);
+  if (ready) showTargets(ready);
+  else prepared = false;
   void loadTargets();
 });
