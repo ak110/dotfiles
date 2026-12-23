@@ -9,7 +9,7 @@
   未仕分けの改善点が伝言にあれば`agent-toolkit:process-loop/references/judgments.md`「選定」に従いまとめて処置する。
   `lane_underfilled`や`lane_capacity_idle`の指摘がある時は、`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」で合流か新規起動を決める。
 - 期日の来た「公開後の確認」のAWIは、レーンの空きを待たず、`agent-toolkit:process-wi/SKILL.md`「公開後の確認」でまとめて1つの担当に渡す。
-  frontmatterの`observation`が`resume: observe`のまま終わっていないAWIも、同じ節の終わりの手順で分けて採用する。
+  frontmatterの`observation`が`resume: observe`のまま終わっていないAWIは、同じ節の終わりの手順で、残るのが確認だけか実装もあるかを見て処置する。
 - `atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`・`observation_deadline`）は同じturnで項目ごとに処置する。
   自担当の`processing_long`は進捗を確かめて継続か停止を決め、`recheck_repeated`は待ちの継続か取り下げを決める。
   二重起動や作業破壊を防ぐため、同一ホストの`processing_unknown`は自レーンや委譲記録で所有を確かめられた時だけ継続か停止を決める。
