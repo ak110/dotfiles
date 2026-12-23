@@ -655,6 +655,8 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
 
     monkeypatch.setattr(runner.Runner, "__init__", record)
     place.crashes = True
+    # 値を渡したrunnerがロックを取る前に、代役の常駐が値なしで始めないようにする。  pyfltr: allow-comment
+    place.skips_backoff = False
     async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
         legacy = _Legacy()
         agent_id = (await _start(manager, caller, legacy))["session_id"]
@@ -662,6 +664,7 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
         await ended(agent_id)
         place.crashes = False
         place.release.set()
+        place.skips_backoff = True
         place.ensure()
         await until(lambda: (agents_db.read(agent_id) or {})["status"] == "failed")
         await ended(agent_id)

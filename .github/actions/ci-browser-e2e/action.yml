@@ -11,20 +11,13 @@ runs:
       id: safe-directory
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       shell: bash
-    - name: ネイティブ依存インストール
-      id: native
-      run: |
-        set -euo pipefail
-        apt-get update
-        apt-get install -y --no-install-recommends make
-      shell: bash
     - name: Install dependencies
       id: dependencies
       run: uv sync --all-groups --all-extras
       shell: bash
     - name: Playwright Chromiumの導入
       id: chromium
-      run: make setup-browser
+      run: uv run playwright install --with-deps chromium
       shell: bash
     - name: ブラウザーE2E
       id: pytest
@@ -38,7 +31,7 @@ runs:
         junit="$RUNNER_TEMP/$artifact.xml"
         printf 'junit=%s\nartifact=%s\n' "$junit" "$artifact" >> "$GITHUB_OUTPUT"
         uv run pytest -v -m browser agent-toolkit/agent_toolkit/_atk/serve -o addopts='' \
-          -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin --junitxml="$junit" --test-shard="$TEST_SHARD"
+          -n 4 --dist=worksteal -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin --junitxml="$junit" --test-shard="$TEST_SHARD"
       shell: bash
     - name: ブラウザー失敗証拠の保存
       id: evidence
@@ -67,7 +60,6 @@ runs:
       shell: bash
       env:
         SAFE_STATUS: ${{ steps.safe-directory.outcome }}
-        NATIVE_STATUS: ${{ steps.native.outcome }}
         DEPENDENCY_STATUS: ${{ steps.dependencies.outcome }}
         CHROMIUM_STATUS: ${{ steps.chromium.outcome }}
         JUNIT_ID: ${{ steps.junit.outputs.artifact-id }}
@@ -75,10 +67,9 @@ runs:
       run: |
         {
           printf '### ブラウザーE2Eの成果物\n\n'
-          for check in 'safe.directory の設定' 'ネイティブ依存インストール' '依存の導入' 'Playwright Chromiumの導入'; do
+          for check in 'safe.directory の設定' '依存の導入' 'Playwright Chromiumの導入'; do
             case "$check" in
               'safe.directory の設定') status=$SAFE_STATUS ;;
-              'ネイティブ依存インストール') status=$NATIVE_STATUS ;;
               '依存の導入') status=$DEPENDENCY_STATUS ;;
               *) status=$CHROMIUM_STATUS ;;
             esac

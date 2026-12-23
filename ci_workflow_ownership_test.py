@@ -47,9 +47,7 @@ def _common_job_names(workflow: dict[str, object]) -> list[str]:
 def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> None:
     common_jobs = _common_job_names(workflow_data)
     assert set(common_jobs) == {
-        "test-linux-upgrade",
-        "test-linux-install",
-        "test-linux-result",
+        "test-linux",
         "test-windows-tests",
         "test-windows-codex",
         "test-windows-install",
@@ -89,7 +87,10 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         assert workflow_mapping(marker["env"])["OWNER_REASON"] == "${{ needs.common-ci-owner.outputs.reason }}"
         if job_name in {"rust-lint", "browser-e2e-shards"}:
             assert job["if"] == "${{ !cancelled() }}"
-            assert real[-1]["if"] == "steps.selection.outputs.selected == 'true'"
+            selected = "steps.selection.outputs.selected == 'true'"
+            assert [step["if"] for step in real if "/ci-" in str(step.get("uses", ""))] == (
+                [selected, f"${{{{ !cancelled() && {selected} }}}}"] if job_name == "rust-lint" else [selected]
+            )
         else:
             assert "if" not in job
             for index, step in enumerate(real):
@@ -102,6 +103,8 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     assert checked.get("if") == owns, checked
                     junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
                     expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
+                elif step.get("name") == "atk-launcherの検証":
+                    expected = "${{ !cancelled() && needs.common-ci-owner.outputs.rust == 'true' }}"
                 elif step.get("id") == "perf":
                     # 性能回帰の対照は、先行するlintの失敗後も実行して結果を残す。  pyfltr: allow-comment
                     expected = "${{ !cancelled() && " + owns + " }}"
@@ -480,19 +483,9 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
 
 
 def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dict[str, object]) -> None:
-    """配布物はrelease branchとdevelopのpushだけで作り、マージ後のmasterでは作り直さない。  pyfltr: allow-comment"""
+    """配布物は、同じソースのReleaseが無い時だけ作り、マージ後のmasterでは作り直さない。  pyfltr: allow-comment"""
     launcher = workflow_mapping(workflow_jobs(workflow_data)["atk-launcher-build"])
-    publication = (
-        "github.event_name == 'push' && "
-        "(startsWith(github.ref, 'refs/heads/release/') || "
-        "(github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))"
-    )
-    assert launcher["if"] == (
-        "needs.common-ci-owner.outputs.rust == 'true' || "
-        "(github.event_name == 'push' && "
-        "(startsWith(github.ref, 'refs/heads/release/') || "
-        "(github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true')))"
-    )
+    assert launcher["if"] == "needs.common-ci-owner.outputs.launcher_release == 'true'"
     matrix = workflow_mapping(workflow_mapping(launcher["strategy"])["matrix"])
     assert matrix["include"] == [
         {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-musl", "binary": "atk-launcher"},
@@ -502,9 +495,9 @@ def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dic
         "atk-launcher-${{ matrix.target }}${{ matrix.os == 'windows-latest' && '.exe' || '' }}"
     )
     upload = next(step for step in workflow_steps(launcher) if "upload-artifact@" in str(step.get("uses", "")))
-    assert upload["if"] == publication
+    assert "if" not in upload
     attestation = next(step for step in workflow_steps(launcher) if step.get("uses") == "./.github/actions/attest-release-file")
-    assert attestation["if"] == publication
+    assert "if" not in attestation
     assert workflow_mapping(attestation["with"])["subject-path"] == "${{ env.ASSET }}"
     assert workflow_mapping(upload["with"])["name"] == "atk-launcher-release-${{ env.ASSET }}"
     assert workflow_mapping(upload["with"])["path"] == "${{ env.ASSET }}"
@@ -692,15 +685,26 @@ gh() {
 
 
 @pytest.mark.parametrize(
-    ("existing", "needed"),
-    [("formal", "false"), ("develop", "false"), ("missing", "true"), ("incomplete", "true")],
+    ("branch", "existing", "needed"),
+    [
+        ("develop", "formal", "false"),
+        ("develop", "develop", "false"),
+        ("develop", "missing", "true"),
+        ("develop", "incomplete", "true"),
+        ("release/2026-12-09", "formal", "false"),
+        ("release/2026-12-09", "develop", "true"),
+        ("release/2026-12-09", "missing", "true"),
+        ("release/2026-12-09", "incomplete", "true"),
+    ],
 )
-def test_develop_launcher_build_reuses_only_complete_release(
-    tmp_path: Path, workflow_data: dict[str, object], existing: str, needed: str
+def test_launcher_build_reuses_only_complete_release(
+    tmp_path: Path, workflow_data: dict[str, object], branch: str, existing: str, needed: str
 ) -> None:
     ci = workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"])
     step = next(step for step in workflow_steps(ci) if step.get("id") == "launcher-release")
-    assert step["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/develop'"
+    assert step["if"] == (
+        "github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))"
+    )
     crate = tmp_path / "rust/atk-launcher"
     crate.mkdir(parents=True)
     (crate / "Cargo.toml").touch()
@@ -728,7 +732,7 @@ gh() {
         ["bash"],
         input=preamble + workflow_step_source(step),
         cwd=tmp_path,
-        env={**os.environ, "GITHUB_OUTPUT": str(output), "EXISTING": existing},
+        env={**os.environ, "GITHUB_OUTPUT": str(output), "EXISTING": existing, "GITHUB_REF": f"refs/heads/{branch}"},
         check=False,
         capture_output=True,
         text=True,
@@ -737,6 +741,8 @@ gh() {
     )
     assert result.returncode == 0, result.stderr
     assert output.read_text(encoding="utf-8") == f"needed={needed}\n"
+    if branch != "develop":
+        return
 
     workflow = workflow_mapping(
         yaml.load(

@@ -1,0 +1,46 @@
+name: ci-atk-launcher
+description: atk-launcherを検査し、配布と同じ形でビルドする
+inputs:
+  source:
+    description: リポジトリのcheckout先（作業ディレクトリからの相対パス）
+    default: '.'
+  target:
+    description: Rustのターゲット
+    required: true
+  binary:
+    description: ビルドで作られる実行ファイル名
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      with:
+        working_directory: ${{ inputs.source }}
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ inputs.source }}/rust/atk-launcher
+        key: atk-launcher
+    - name: 配布対象のRust標準ライブラリを準備
+      if: runner.os == 'Linux'
+      shell: bash
+      working-directory: ${{ inputs.source }}
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        set -euo pipefail
+        rust_version=$(mise exec -- rustc --version)
+        read -r _ toolchain _ <<< "$rust_version"
+        rustup target add --toolchain "$toolchain" "$TARGET"
+    - name: atk-launcherのビルドと試験
+      shell: bash
+      working-directory: ${{ inputs.source }}/rust/atk-launcher
+      env:
+        TARGET: ${{ inputs.target }}
+        BINARY: ${{ inputs.binary }}
+      run: |
+        set -euo pipefail
+        mise exec -- cargo fmt --check
+        mise exec -- cargo clippy --locked --target "$TARGET" --all-targets --all-features -- -D warnings
+        mise exec -- cargo test --locked --target "$TARGET"
+        mise exec -- cargo build --release --locked --target "$TARGET"
+        "./target/$TARGET/release/$BINARY" --version

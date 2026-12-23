@@ -82,27 +82,24 @@ Git上の取り消しだけで稼働環境は戻らない。
 
 ## CIで持つ検証
 
-分けたjobの結果を集約する6件（`test-linux`、`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
+分けたjobの結果を集約する5件（`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
 他のpushではスキップされるため、合否はrunの結論と、分けた各jobの結果で読む。
 
 CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
-Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で8分割した`pytest-toolkit (3.15, 1/8)`〜`(3.15, 8/8)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
+Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれもコンテナーのGitで各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
-- 必須checkの`test-windows`は、次の3つのjobを集約する。
-  `test-windows (tests)`は`windows` markerの試験、`test-windows (codex)`はCodex統合と公開ランチャー、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
+- 必須checkの`test-windows`は、次の3種類のjobを集約する。
+  `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` markerの試験を分けて実行する。
+  `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
-  `common-ci-owner` の理由から実処理を行うrunを特定し、両job（集約が動くrunでは集約も）の成功を同じattemptで確認する。
-  失敗したjobだけを再実行したattemptの一覧には、前のattemptの成功も元の時刻のまま載る。
-  集約が動かないrunでは、`gh api repos/$repo/actions/runs/$run_id/attempts/$attempt`の`run_started_at`と、同じattemptの`/jobs`にある両jobの`started_at`を比べる。
-  どちらのjobも`run_started_at`以降に始まっていれば同じattemptと判定する。
-  失敗側のjobログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
-  部分再実行でattemptが揃わなければ全jobを実行し直す。
+- `test-linux`: 旧版を適用して候補へ更新する工程と、新規導入・主要ファイルを確認する工程を、1つのjobで順に実行する。
+  更新が失敗しても新規導入は実行するため、どちらの失敗かはstepの名前とログの`工程結果:`の行で見分ける。
+  `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
   揺れる欠陥の本番流出を防ぐため、失敗原因を確かめずに再実行の成功だけで公開へ進めてはならず、失敗ログと診断ログから原因を特定する。
-- `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
+- `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
 - `statusline-version`: `develop`とrelease branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。
 - `browser-e2e`: 実ブラウザーE2Eの3分割の結果を集約する必須check（ローカルでは`make test-browser`）。

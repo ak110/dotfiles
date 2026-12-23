@@ -106,11 +106,12 @@ CIではブラウザー失敗証拠のartifactにある。
 
 CIの画面試験（`browser-e2e`）の失敗を同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の形で起動する。
 起動には`--init`と、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）の環境変数を加える。
+`--env PYTHONDONTWRITEBYTECODE=`（空の値）も加え、イメージが止めているバイトコードの保存をCIと同じく有効にする（省くと手元だけが遅くなり、所要を比べられない）。
 準備と実行の条件は`.github/actions/ci-browser-e2e/action.yml`に合わせる。
-`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`の順に準備する。
+`uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`の順に準備する。
 
 - 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
   `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。
 - 試験単位の時間切れや分割に関わる失敗は、`PYTEST_TIMEOUT=90`と`PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加えて再現する。
-  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`を付ける。
+  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`と、CIと同じ並列数の`-n 4 --dist=worksteal`を付ける。
   CIのjobのログの、準備の各段と試験の所要、最後に動いていた試験を、手元の同じ分割と比べる。

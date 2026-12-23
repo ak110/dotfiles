@@ -519,7 +519,9 @@ async def _browser_fixture(
         context = await create_context(**kwargs)
         contexts.append(context)
         request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
-        await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+        # 連続した画像の記録は試験のCPU時間の約3分の1を使う。  pyfltr: allow-comment
+        # 操作ごとのDOMの写しと終了時の画面が残るため、画像は記録しない。  pyfltr: allow-comment
+        await context.tracing.start(snapshots=True, sources=True)
         close = context.close
         index = len(contexts)
 

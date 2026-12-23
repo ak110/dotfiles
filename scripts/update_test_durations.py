@@ -1,15 +1,29 @@
 import argparse
 import json
 import math
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from check_rejection import Check
 
+_SHARD_NAME = re.compile(r"(?P<job>.+)-junit-(?P<index>\d+)-of-(?P<count>\d+)")
+
+
+def shard_jobs(paths: list[Path]) -> set[str]:
+    """入力のジョブ名を返す。分割の一部だけの入力は、記録から試験が抜けるため拒否する。  pyfltr: allow-comment"""
+    groups: dict[tuple[str, int], list[int]] = {}
+    for path in paths:
+        if (match := _SHARD_NAME.fullmatch(path.stem)) is None:
+            raise ValueError(Check.MISTAKE.explain(f"分割のJUnitの名前ではありません: {path.name}"))
+        groups.setdefault((match["job"], int(match["count"])), []).append(int(match["index"]))
+    jobs = {job for job, _ in groups}
+    if len(jobs) != len(groups) or any(sorted(found) != list(range(1, count + 1)) for (_, count), found in groups.items()):
+        raise ValueError(Check.MISTAKE.explain("各ジョブの全分割のJUnitを重複なしで指定してください"))
+    return jobs
+
 
 def read_durations(paths: list[Path]) -> dict[str, float]:
-    if len(paths) not in {9, 10, 11} or len({path.resolve() for path in paths}) != len(paths):
-        raise ValueError(Check.MISTAKE.explain("toolkitの8本とブラウザーE2Eの1〜3本を重複なしで指定してください"))
     durations: dict[str, float] = {}
     for path in paths:
         try:
@@ -22,6 +36,8 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
         if root.tag not in {"testsuites", "testsuite"} or not cases:
             raise ValueError(Check.MISTAKE.explain(f"JUnitの試験がありません: {path}"))
         for case in cases:
+            if not case.get("classname") and case.find("skipped") is not None:
+                continue  # モジュールごと飛ばした収集の記録で、実行した試験ではない。  pyfltr: allow-comment
             classname = case.get("classname", "").split(".")
             name = case.get("name", "")
             module = next((i for i, part in enumerate(classname) if part.endswith("_test")), None)
@@ -42,12 +58,43 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
     return durations
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="toolkitとブラウザーE2EのJUnitから1秒以上の試験所要記録を生成する")
-    parser.add_argument("junit", nargs="+", type=Path, help="同じ成功runのtoolkitとブラウザーE2Eの全JUnit XML")
-    parser.add_argument("--output", required=True, type=Path, help="所要記録JSONの保存先")
-    args = parser.parse_args()
+def _file_seconds(paths: list[Path]) -> dict[str, float]:
+    """分割の偏りを左右しない2秒未満のファイルは記録しない。  pyfltr: allow-comment"""
+    totals: dict[str, float] = {}
+    for nodeid, value in read_durations(paths).items():
+        path = nodeid.partition("::")[0]
+        totals[path] = totals.get(path, 0.0) + value
+    return {path: round(value, 1) for path, value in totals.items() if value >= 2.0}
+
+
+def _write_files(output: Path, paths: list[Path]) -> int:
+    windows = [path for path in paths if path.stem.startswith("pytest-windows-")]
+    linux = [path for path in paths if path not in windows]
+    if not windows or not linux:
+        raise ValueError(Check.MISTAKE.explain("Linuxの全ジョブとWindowsの全分割を合わせて指定してください"))
+    record = {"linux": _file_seconds(linux), "windows": _file_seconds(windows)}
     try:
+        output.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    except OSError as error:
+        raise ValueError(f"所要記録を保存できません: {output}: {error}") from error
+    print(f"入力{len(paths)}本、保存: Linux {len(record['linux'])}ファイル、Windows {len(record['windows'])}ファイル")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="CIの分割のJUnitから試験の所要の記録を生成する")
+    parser.add_argument("junit", nargs="+", type=Path, help="同じ成功runの、対象のジョブの全分割のJUnit XML")
+    parser.add_argument("--output", type=Path, help="1秒以上の試験ごとの記録の保存先。toolkitとブラウザーE2Eだけを入力にする")
+    parser.add_argument("--files-output", type=Path, help="分割に使う試験ファイルごとの記録の保存先。Windowsも入力にする")
+    args = parser.parse_args()
+    if (args.output is None) == (args.files_output is None):
+        parser.error("--outputか--files-outputの一方を指定してください")
+    try:
+        jobs = shard_jobs(args.junit)
+        if args.files_output is not None:
+            return _write_files(args.files_output, args.junit)
+        if jobs != {"pytest-toolkit", "browser-e2e"}:
+            raise ValueError(Check.MISTAKE.explain("--outputにはtoolkitとブラウザーE2Eの全分割を指定してください"))
         durations = read_durations(args.junit)
         recorded = {nodeid: value for nodeid, value in durations.items() if value >= 1.0}
     except ValueError as error:
