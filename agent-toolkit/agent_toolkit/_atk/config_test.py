@@ -388,3 +388,10 @@ def test_get_is_not_blocked_by_an_unrelated_invalid_setting(tmp_path, capsys):
     assert capsys.readouterr().out.splitlines()[1] == "3"
     assert _main(tmp_path, "config", "get", "serve_port") == 2
     assert "serve_port" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [("remove", "remote_hosts", "absent"), ("snapshot", "--observe-usage")])
+def test_rejected_operation_does_not_guide_to_change_a_setting(tmp_path, capsys, argv):
+    assert _main(tmp_path, "config", *argv) == 2
+    error = capsys.readouterr().err
+    assert "理由に示された指定か値を直して再実行する" in error and "atk config set" not in error
