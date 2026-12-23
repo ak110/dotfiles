@@ -60,7 +60,6 @@ importが解決できない状態は起動時に確実に失敗する致命的�
 from __future__ import annotations
 
 import ast
-import collections
 import dataclasses
 import functools
 import gc
@@ -175,35 +174,36 @@ def _catches_optional_import(handler: ast.ExceptHandler) -> bool:
     return any(isinstance(name, ast.Name) and name.id in {"ImportError", "ModuleNotFoundError"} for name in names)
 
 
-@functools.cache
-def _parse(path: pathlib.Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+_STATEMENT_FIELDS = ("body", "handlers", "orelse", "finalbody", "cases")
 
 
-def _child_statements(node: ast.AST) -> Iterator[ast.AST]:
-    """import文は文の中にしか現れないため、件数の大半を占める式へは降りない。  pyfltr: allow-comment"""
-    for field in node._fields:
-        value = getattr(node, field, None)
-        if isinstance(value, list) and value and isinstance(value[0], ast.stmt | ast.excepthandler | ast.match_case):
-            yield from value
-
-
-def _walk_statements(tree: ast.Module) -> Iterator[ast.AST]:
-    pending: collections.deque[ast.AST] = collections.deque([tree])
-    while pending:
-        node = pending.popleft()
-        pending.extend(_child_statements(node))
+def _statements(tree: ast.Module) -> Iterator[ast.AST]:
+    queued: list[ast.AST] = [tree]
+    for node in queued:
         yield node
+        for field in _STATEMENT_FIELDS:
+            queued.extend(getattr(node, field, ()))
 
 
-class _ImportVisitor(ast.NodeVisitor):
+@functools.cache
+def _parse(path: pathlib.Path, source: str) -> ast.Module:
+    """構文木を返す。複数の検査が同じファイルを読むため、1回の実行の中で使い回す。  pyfltr: allow-comment"""
+    return ast.parse(source, filename=str(path))
+
+
+class _StatementVisitor(ast.NodeVisitor):
+    """文だけをたどる。importは文にだけ現れ、式の中までたどると全ファイルの検査で10秒を超える。  pyfltr: allow-comment"""
+
+    def generic_visit(self, node: ast.AST) -> None:
+        for field in _STATEMENT_FIELDS:
+            for child in getattr(node, field, ()):
+                self.visit(child)
+
+
+class _ImportVisitor(_StatementVisitor):
     def __init__(self, *, include_optional: bool = False) -> None:
         self.include_optional = include_optional
         self.references: list[_ImportReference] = []
-
-    def generic_visit(self, node: ast.AST) -> None:
-        for child in _child_statements(node):
-            self.visit(child)
 
     def visit_Import(self, node: ast.Import) -> None:  # noqa: N802
         self.references.extend(_ImportReference(alias.name, lineno=node.lineno) for alias in node.names)
@@ -227,7 +227,6 @@ class _ImportVisitor(ast.NodeVisitor):
             self.visit(statement)
 
 
-@functools.cache
 def _extract_imports(tree: ast.Module, *, include_optional: bool = False) -> tuple[_ImportReference, ...]:
     visitor = _ImportVisitor(include_optional=include_optional)
     visitor.visit(tree)
@@ -330,6 +329,16 @@ def _inserted_search_paths(tree: ast.Module, source_path: pathlib.Path) -> tuple
     return tuple(paths)
 
 
+@functools.cache
+def _script_imports(source_path: pathlib.Path, source: str) -> tuple[tuple[_ImportReference, ...], tuple[pathlib.Path, ...]]:
+    """ファイルのimportと`sys.path.insert`が示す探索パスを返す。複数の起点が同じファイルへ到達するため結果を使い回す。
+
+    pyfltr: allow-comment
+    """
+    tree = _parse(source_path, source)
+    return _extract_imports(tree), _inserted_search_paths(tree, source_path)
+
+
 def _resolve_internal_module(name: str, search_paths: list[pathlib.Path]) -> tuple[pathlib.Path, ...] | None:
     """探索パス上のモジュールと実在する中間`__init__.py`を返す。"""
     parts = name.split(".")
@@ -372,6 +381,7 @@ def _problem(entry_path: pathlib.Path, source_path: pathlib.Path, detail: str) -
 def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathlib.Path | None = None) -> list[str]:
     dependencies = _read_pep723_dependencies(text)
     search_paths = list(dict.fromkeys((entry_path.parent, scripts_root))) if scripts_root is not None else [entry_path.parent]
+    sources = {entry_path: text}
     imports: dict[pathlib.Path, tuple[_ImportReference, ...]] = {}
     queued = [entry_path]
     scheduled = {entry_path}
@@ -379,8 +389,11 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
 
     while queued:
         source_path = queued.pop(0)
+        source = sources.pop(source_path, None)
+        if source is None:
+            source = source_path.read_text(encoding="utf-8")
         try:
-            tree = ast.parse(text, filename=str(source_path)) if source_path == entry_path else _parse(source_path)
+            references, inserted_paths = _script_imports(source_path, source)
         except SyntaxError as exc:
             problems.append(
                 _problem(
@@ -391,13 +404,13 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
                 )
             )
             continue
-        imports[source_path] = _extract_imports(tree)
-        for path in _inserted_search_paths(tree, source_path):
-            if path not in search_paths:
-                search_paths.append(path)
+        imports[source_path] = references
+        added_paths = [path for path in inserted_paths if path not in search_paths]
+        search_paths.extend(added_paths)
 
-        for references in imports.values():
-            for reference in references:
+        # 探索パスが増えた時だけ、読み終えたファイルのimportも解決先が変わりうるため全件を解決し直す。  pyfltr: allow-comment
+        for unresolved_references in imports.values() if added_paths else (references,):
+            for reference in unresolved_references:
                 top_level = reference.name.partition(".")[0]
                 if top_level in sys.stdlib_module_names or top_level in dependencies:
                     continue
@@ -444,6 +457,18 @@ def _check_script_directories() -> list[str]:
     return problems
 
 
+_RELATIVE_IMPORT_RE = re.compile(r"\bfrom[\s\\]*\.")
+
+
+def _may_break_layers(text: str, higher_layers: tuple[str, ...]) -> bool:
+    """試験の本文に、相対importか後ろの層の名前が現れるかを返す。
+
+    試験の構文解析は対象の行数の半分を超えるため、違反しえないファイルを本文の照合だけで除く。
+    importする層の名前は必ず本文に現れるので、見逃しは増えない。  pyfltr: allow-comment
+    """
+    return _RELATIVE_IMPORT_RE.search(text) is not None or any(layer in text for layer in higher_layers)
+
+
 def _check_agent_toolkit_layers() -> list[str]:
     scripts_root = _REPO_ROOT / "agent-toolkit/agent_toolkit"
     order = {name: index for index, name in enumerate(_LAYER_ORDER)}
@@ -452,11 +477,15 @@ def _check_agent_toolkit_layers() -> list[str]:
         layer_root = scripts_root / layer
         if not layer_root.is_dir():
             continue
+        higher = _LAYER_ORDER[order[layer] + 1 :] if layer in order else ()
         for source_path in sorted(layer_root.rglob("*.py")):
             if "__pycache__" in source_path.parts:
                 continue
-            tree = _parse(source_path)
-            for node in _walk_statements(tree):
+            text = source_path.read_text(encoding="utf-8")
+            if source_path.name.endswith("_test.py") and not _may_break_layers(text, higher):
+                continue
+            tree = _parse(source_path, text)
+            for node in _statements(tree):
                 if isinstance(node, ast.ImportFrom) and node.level:
                     problems.append(
                         f"{_display_path(source_path)}:{node.lineno}: 相対importを使っている。"
@@ -512,7 +541,7 @@ def _agent_toolkit_sources() -> tuple[list[_AgentToolkitSource], list[str]]:
                 continue
             text = path.read_text(encoding="utf-8")
             try:
-                tree = _parse(path)
+                tree = _parse(path, text)
             except SyntaxError as exc:
                 problems.append(
                     f"{_display_path(path)}: 構文解析に失敗: {exc}。Python構文を修正し、"
@@ -635,6 +664,9 @@ _SUBPROCESS_LAUNCHERS = frozenset({"run", "Popen", "call", "check_call", "check_
 def _git_subprocess_problems(source: _AgentToolkitSource) -> list[str]:
     relative = source.path.relative_to(_REPO_ROOT / "agent-toolkit").parts
     if relative[:2] in {("agent_toolkit", "_git"), ("agent_toolkit", "_testing")}:
+        return []
+    # 構文木の全節をたどる時間は対象の全ファイルで数秒になるため、該当しえないファイルを先に除く。  pyfltr: allow-comment
+    if "subprocess" not in source.text or "git" not in source.text:
         return []
     problems: list[str] = []
     for node in ast.walk(source.tree):
@@ -796,7 +828,7 @@ def _check_project_scripts() -> list[str]:
 
 def _static_import_names(tree: ast.Module) -> set[str]:
     names: set[str] = set()
-    for node in _walk_statements(tree):
+    for node in _statements(tree):
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
@@ -824,7 +856,7 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
                 continue
             if _within(_module_of(path, package_root), boundary.importers) is None:
                 continue
-            tree = _parse(path)
+            tree = _parse(path, path.read_text(encoding="utf-8"))
             for name in _static_import_names(tree):
                 internal = _within(name, boundary.internals)
                 if internal is not None:
@@ -862,6 +894,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # 構文木を最後まで保持するため、循環参照の回収は木全体を何度も調べるだけになる。  pyfltr: allow-comment
+    # 循環を作らない構文木を大量に保つ短命な処理のため、生きている木を何度もたどる自動の回収を止める。  pyfltr: allow-comment
     gc.disable()
     sys.exit(main())
