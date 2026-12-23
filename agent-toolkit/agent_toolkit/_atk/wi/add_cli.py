@@ -193,6 +193,32 @@ def _warn_basis_mismatch(error: _add_drafts.BasisMismatch) -> _add_drafts.BasisM
     return error
 
 
+def _take_dependencies_from_bodies(args: argparse.Namespace, messages: list[str]) -> None:
+    """`atk wi show`が出す本文をそのまま渡せるよう、全件で同じ`depends_on`を省略した`--depends-on`の値に使う。
+
+    オプションと違う値と、原稿ごとに違う値は残し、予約キーの検査に任せる。
+    `detailed`は、写した本文に残った印で未詳細のAWIを詳細化済みにしないよう、受け取らない。
+    pyfltr: allow-comment
+    """
+    parsed = [parse_frontmatter(message) for message in messages]
+    rows = [item for item in parsed if item is not None]
+    if args.type != WI_TYPE_AWI or not rows or len(rows) != len(parsed):
+        return
+    dependencies = [data.get("depends_on") for data, _ in rows]
+    first = dependencies[0]
+    if (
+        isinstance(first, list)
+        and all(isinstance(name, str) for name in first)
+        and all(value == first for value in dependencies)
+        and (not args.depends_on or list(args.depends_on) == first)
+    ):
+        args.depends_on = first
+        messages[:] = [
+            serialize_frontmatter({key: value for key, value in data.items() if key != "depends_on"}, body)
+            for data, body in rows
+        ]
+
+
 def _cmd_add(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
@@ -239,6 +265,7 @@ def _cmd_add(
         if message is None:
             sys.exit(1)
         messages = [message]
+    _take_dependencies_from_bodies(args, messages)
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
     bodies: list[str] = []

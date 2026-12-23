@@ -162,7 +162,7 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
    atk lane handoff --record <所有登録> --reviewed-head <レビュー済みHEAD> --result <結果のファイル> --unfinished <未完のWI>
    ```
 
-   一時ブランチのpushはこのコマンドが行う。
+   一時ブランチのpushとCIの完了待ち（最長30分）はこのコマンドが行うので、バックグラウンドで実行する。
    pushの拒否とCIの失敗は自分で直し、変えた分の実行レビューを受けてやり直す（中断したら同じ入力で再開する）。
 
 ## レーンの相の報告
