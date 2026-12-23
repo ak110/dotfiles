@@ -15,6 +15,7 @@ lazy from agent_toolkit._common.bash_invocations import (
     heredoc_command_substitutions,
 )
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
+lazy from agent_toolkit._common.shell_tokens import is_agents_wait_arguments
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice import mark_treated as _mark_treated
 lazy from agent_toolkit._hooks.notice_render import atk_output_loss, blocked_unquoted_heredoc, git_bash_path
@@ -97,7 +98,7 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
         if not tokens:
             continue
         saw_atk = True
-        is_wait = tokens[1:3] == ("agents", "wait")
+        is_wait = is_agents_wait_arguments(tokens[1:])
         if claude_bash and not is_wait:
             continue
         shell_background = is_wait and invocation.background

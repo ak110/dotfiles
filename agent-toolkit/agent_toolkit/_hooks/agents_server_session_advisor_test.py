@@ -586,6 +586,18 @@ def test_waiting_declaration_without_continuation_owner_still_warns(tmp_path: pa
     assert f"対象session: {remote_session_id}" in output
 
 
+@pytest.mark.parametrize("option", ["-h", "--help"])
+def test_wait_help_leaves_the_result_unobserved(tmp_path: pathlib.Path, option: str) -> None:
+    _record_start(tmp_path, "wait-help", "remote-wait-help")
+
+    _record_bash(tmp_path, "wait-help", f"atk agents wait {option}")
+    assert agents_server_observations.has_pending_owned_observation(_read_state(tmp_path, "wait-help"), "main")
+    assert _WARNING_BODY in _run_stop(tmp_path, "wait-help")
+
+    _record_bash(tmp_path, "wait-help", "timeout 60 atk agents wait")
+    assert not agents_server_observations.has_pending_owned_observation(_read_state(tmp_path, "wait-help"), "main")
+
+
 def test_delegate_waiting_declaration_is_excluded_only_for_that_stop(tmp_path: pathlib.Path) -> None:
     """委譲先の待機表明はそのStopだけ除外し、未観測を保存したまま次のStopで再び警告する。実受領で解消する。"""
     local_session_id = "waiting-declared-later"
