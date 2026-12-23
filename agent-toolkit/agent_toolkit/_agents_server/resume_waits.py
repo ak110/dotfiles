@@ -155,12 +155,14 @@ def waits_only_for_children(session: SessionState) -> bool:
     """`atk agents wait`だけを背景に残し、子の完了を待っているか。  pyfltr: allow-comment
 
     検査などほかのタスクが動くか、CLIが次のturnを始めうる間は偽を返す。
+    CLIが最後に手を空けた後に届いた追送は、まだ読まれていない。止めると失われるため、読み終えるまで偽を返す。
     """
     return (
         is_background_completion_wait(session)
         and bool(session.live_tasks)
         and all(task.waits_for_children for task in session.live_tasks.values())
         and not cli_turn_may_continue(session)
+        and session.cli_idle_followups == len(session.followup_prompts)
     )
 
 

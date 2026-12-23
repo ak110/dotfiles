@@ -143,3 +143,49 @@ async def test_credit_shortage_wait_moves_on_once_the_subscription_can_be_confir
     resume_waits.begin_payg_retry(session, selected)
     assert session.claude_connection == "subscription" and session.claude_api_resume_pending
     assert session.claude_subscription_retry_at is None, "サブスクリプションの上限ではない"
+
+
+@pytest.mark.usefixtures("connections")
+@pytest.mark.parametrize("known", [True, False])
+async def test_followup_to_a_running_cli_avoids_credits_while_the_shortage_is_known(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, known: bool
+) -> None:
+    def turn() -> list[Any]:
+        return [SystemMessage("worker"), AssistantMessage("直した"), ResultMessage("状態: completed\n結果: 直した")]
+
+    monkeypatch.setattr(claude_connection, "outside_order", lambda *_args: False)
+    first, second = FakeClaudeClient([turn(), turn()]), FakeClaudeClient([turn()])
+    clients = [first, second]
+    async with claude_manager(monkeypatch, None, client_factory=lambda _options: clients.pop(0)) as (manager, _backend):
+        await manager.start("claude:haiku/low", _REQUEST, str(tmp_path))
+        session = manager.sessions["worker"]
+        async with manager._condition:
+            await manager._condition.wait_for(lambda: session.result_available)
+        if known:
+            api_credits.record_shortage("claude")
+        await manager.send_message("worker", "もう1つ直す")
+        async with manager._condition:
+            await manager._condition.wait_for(lambda: session.result_available and session.turn_seq == 2)
+    used = second if known else first
+    assert [any("もう1つ直す" in query for query in client.queries) for client in (first, second)] == [
+        client is used for client in (first, second)
+    ]
+
+
+@pytest.mark.parametrize("worked", [False, True])
+async def test_late_subscription_leaves_the_wait_to_the_usual_continuation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, worked: bool
+) -> None:
+    session = state.SessionState("waiting", str(tmp_path), engine="claude", claude_connection="credits", model_type="execute")
+    session.hold_result(turn_state.UsageLimitWait({"status": "failed", "agent_message": "", "error": None}, 0.0))
+    session.model_output_observed = worked
+    monkeypatch.setattr(resume_waits, "next_route", lambda _session: claude_connection.Connection("subscription"))
+    async with claude_manager(monkeypatch, None) as (manager, _backend):
+        resumed = AsyncMock()
+        monkeypatch.setattr(manager, "_resume_claude_wait", resumed)
+        await manager._recheck_claude_wait(session)
+        assert not resumed.await_count and session.claude_api_resume_pending
+        assert session.claude_connection == "subscription"
+        await manager._advance_pending_result(session)
+    assert resumed.await_args is not None
+    assert "接続先を切り替えて" in resumed.await_args.args[1] and "従量課金" not in resumed.await_args.args[1]

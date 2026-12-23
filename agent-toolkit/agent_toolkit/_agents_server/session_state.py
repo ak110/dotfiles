@@ -141,6 +141,8 @@ class SessionState:
     # `has_pending_auto_resume_targets`は従来どおり追跡集合だけで判定する。
     # turnをまたいで最新の報告を保持し、turnの開始時に初期化しない（次のturnの開始はCLIが`running`で報告する）。
     cli_turn_state: str | None = None
+    cli_idle_followups: int = 0
+    """CLIが最後に手を空けたと報告した時の、追送の件数。  pyfltr: allow-comment"""
 
     cli_turn_state_fallback_logged: bool = False
     result_contract_recovery_consumed: bool = False

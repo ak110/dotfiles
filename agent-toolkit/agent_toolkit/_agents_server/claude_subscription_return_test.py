@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import pathlib
 import time
 from typing import Any
@@ -106,6 +107,57 @@ async def test_conversation_waiting_only_for_children_returns_during_the_wait(
         assert session.claude_connection == (kinds[-1] if kinds else "payg")
         assert all("atk agents wait" in prompt for prompt in prompts) and len(prompts) == bool(kinds)
         assert session.live_child_session_ids, "子の追跡を失った"
+
+
+async def test_wait_with_an_unread_followup_is_not_interrupted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with claude_manager(monkeypatch, None) as (owner, backend):
+        session = _waiting(tmp_path, tasks=("wait",))
+        owner.sessions[session.session_id] = session
+        session.live_child_session_ids.add("a2-00000000-0000-4000-8000-000000000001")
+        resume = AsyncMock(return_value={"delivery": "reply_started"})
+        monkeypatch.setattr(backend, "return_to_subscription", resume)
+        session.followup_prompts += ("もう1つ直す",)
+        await owner._advance_child_session_wait(session)
+        assert not resume.await_count, "読む前の追送ごとCLIを止めた"
+        session.cli_idle_followups = 1
+        await owner._advance_child_session_wait(session)
+        assert resume.await_count == 1
+
+
+@pytest.mark.parametrize("effort", ["low", "high"])
+@pytest.mark.parametrize(("offset", "expected"), [(-1, "subscription"), (3600, "payg")])
+async def test_next_turn_returns_even_when_the_effort_changed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, effort: str, offset: int, expected: str
+) -> None:
+    session = state.SessionState(
+        "worker", str(tmp_path), engine="claude", claude_connection="payg", model_type="execute", effort="high"
+    )
+    session.turn_seq, session.status = 1, "completed"
+    session.record_turn_completed()
+    session.claude_subscription_retry_at = time.time() + offset
+    session.claude_applied_effort = effort
+    async with claude.ClaudeServerManager() as backend:
+        backend.sessions["worker"] = session
+        used: list[str] = []
+
+        async def start(*_args: object, connection_kind: str, **_options: object) -> state.SessionState:
+            used.append(connection_kind)
+            return session
+
+        channel = AsyncMock()
+        channel.send = lambda *_a, **_kw: _receipt(used)
+        monkeypatch.setitem(backend._channels, "worker", channel)
+        monkeypatch.setattr(backend, "_start_owned_task", start)
+        monkeypatch.setattr(backend, "_stop_owned_task", AsyncMock())
+        await backend.send_message(session, "追送")
+    assert used == [expected]
+
+
+def _receipt(used: list[str]) -> asyncio.Future[tuple[str, None]]:
+    used.append("payg")
+    future: asyncio.Future[tuple[str, None]] = asyncio.get_running_loop().create_future()
+    future.set_result(("reply_started", None))
+    return future
 
 
 async def test_agents_see_the_connection() -> None:

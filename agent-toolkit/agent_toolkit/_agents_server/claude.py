@@ -101,6 +101,14 @@ def _avoid_empty_credits(
     return first
 
 
+def _leaves_empty_credits(session: SessionState) -> bool:
+    """残高不足が分かっている`credits`の会話が、次のturnで移れる接続を持つか（条件は`resume`と同じ）。  pyfltr: allow-comment"""
+    if session.claude_connection != "credits" or engine_types.claude_connection_role(session.model_type) != "delegate":
+        return False
+    current = connection_settings.Connection("credits")
+    return _avoid_empty_credits(current, session, child_environment.inherited()).kind != "credits"
+
+
 def check_dependencies() -> None:
     """Claude Agent SDKの依存を読み込み、optionsを構築する。"""
     options = _build_options(str(pathlib.Path.cwd()), None, None)
@@ -662,22 +670,20 @@ class ClaudeServerManager(ClaudeStream):
         # 通常の追送と、孫sessionの終了・利用上限・過負荷の後の自動再開は、いずれもここで次のturnを始める。
         # 進行中のturnと、CLIが自ら次のturnを始め得る待機（バックグラウンドタスクなど）では所有タスクを止めない。
         held_without_pending = session.awaiting_auto_resume and not resume_waits.has_pending_auto_resume_targets(session)
-        if (session.terminal or held_without_pending) and session.claude_applied_effort != session.effort:
-            previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
-            await self._resume_next_turn(session, prompt, **extra)
-            return {"delivery": "reply_started", "previous_result": previous}
         role = session.claude_role or engine_types.claude_session_role(session.model_type)
-
-        if (session.terminal or held_without_pending) and claude_connection.outside_order(session.claude_connection, role):
-            previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
-            await self._resume_next_turn(session, prompt, **extra)
-            return {"delivery": "reply_started", "previous_result": previous}
-        if (
-            connection_limit.current() is None
-            and (session.terminal or held_without_pending)
-            and _returns_to_subscription(session)
-        ):
-            return await self.return_to_subscription(session, prompt, **extra)
+        if session.terminal or held_without_pending:
+            unlimited = connection_limit.current() is None
+            if unlimited and await run_file_operation(_returns_to_subscription, session):
+                return await self.return_to_subscription(session, prompt, **extra)
+            if (
+                session.claude_applied_effort != session.effort
+                or claude_connection.outside_order(session.claude_connection, role)
+                or unlimited
+                and await run_file_operation(_leaves_empty_credits, session)
+            ):
+                previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
+                await self._resume_next_turn(session, prompt, **extra)
+                return {"delivery": "reply_started", "previous_result": previous}
         payg = (
             PaygBinding(
                 await run_file_operation(

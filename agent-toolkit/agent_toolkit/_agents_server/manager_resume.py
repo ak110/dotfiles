@@ -592,7 +592,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
             await self._hand_off_claude_wait(session, selected)
             return
         followups = resume_waits.retry_followups(session)
+        after_credits = session.claude_connection == "credits"
         resume_waits.begin_payg_retry(session, selected)
+        if after_credits:
+            # 作業の前なら始め直し、途中なら同じ会話を続ける、接続の失敗の処理に任せる。  # pyfltr: allow-comment
+            return
         await self._resume_claude_wait(
             session,
             wrap_delivery_body(

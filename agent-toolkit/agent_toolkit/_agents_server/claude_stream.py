@@ -423,6 +423,8 @@ class ClaudeStream(ClaudeTurns):
                                     early_cli_turn_state = reported
                             elif reported is not None:
                                 session.cli_turn_state = reported
+                                if reported == "idle":
+                                    session.cli_idle_followups = len(session.followup_prompts)
                             # runningだけでは、モデルが応答するturnか通知だけのturnか分からない。
                             # 古い期限は止めるが、実際のモデル出力か結果を受けるまでは待機表明を失わない。
                             if (

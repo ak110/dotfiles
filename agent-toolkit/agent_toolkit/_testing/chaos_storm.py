@@ -58,6 +58,7 @@ class Storm:
         self.waits: list[tuple[bool, str]] = []
         self.events: list[str] = []
         self.settling = threading.Event()
+        self.frozen: dict[str, float] = {}
         self._lock = threading.Lock()
         self._number = 0
 
@@ -125,16 +126,21 @@ class Storm:
         for process in found:
             with contextlib.suppress(psutil.Error):
                 process.kill()
+        if found and (since := self.frozen.get(worker)) is not None:
+            # 止まっている間に強制終了したrunnerは、止まった時から何も書いていない。  # pyfltr: allow-comment
+            self._disturb(worker, since)
         self.note(f"強制終了（{worker[-4:]}、{part}）: {len(found)}個")
 
     def freeze(self, worker: str, seconds: float) -> None:
         """混み合ったホストの代わりに、担当のrunnerだけを止めて動かす。  pyfltr: allow-comment"""
         found = self._processes(worker, "runner")
+        self.frozen[worker] = time.time()
         for process, number in ((process, number) for number in (signal.SIGSTOP, signal.SIGCONT) for process in found):
             if number == signal.SIGCONT and process == found[0]:
                 time.sleep(seconds)
             with contextlib.suppress(psutil.Error):
                 process.send_signal(number)
+        self.frozen.pop(worker, None)
         self.note(f"停止と再開（{worker[-4:]}、{seconds:.0f}秒）")
 
     def kill_steward(self) -> None:
@@ -180,9 +186,9 @@ class Storm:
         document = json.dumps(arguments, ensure_ascii=False)
         return self.world.atk("agents", name, "--arguments", document, session=self.session, seconds=seconds)
 
-    def _disturb(self, worker: str) -> None:
+    def _disturb(self, worker: str, at: float | None = None) -> None:
         with self._lock:
-            self.disturbed.append((worker, time.time()))
+            self.disturbed.append((worker, time.time() if at is None else at))
 
     def _processes(self, worker: str, part: str) -> list[psutil.Process]:
         name = "agent_toolkit._agents_server.runner" if part == "runner" else "app-server"
@@ -390,26 +396,37 @@ def _process_problems(current: Storm) -> list[str]:
     return []
 
 
+def _loop_texts(current: Storm) -> list[str]:
+    return [row["text"] for row in _inputs(current.world) if row["worker"] not in current.workers]
+
+
 def _loop_problems(current: Storm, item: str, owner: str) -> list[str]:
     world = current.world
     problems = []
 
     def missing() -> list[int]:
-        texts = [row["text"] for row in _inputs(world) if row["worker"] not in current.workers]
+        texts = _loop_texts(current)
         return [number for number, sent in current.tells if sent and not any(f"伝言{number}。" in text for text in texts)]
 
+    def end_missing() -> bool:
+        # 起動の依頼に載る担当の一覧と取り違えないよう、知らせの文で探す。  # pyfltr: allow-comment
+        return not any(f"担当 {owner} のturnが終わった" in text for text in _loop_texts(current))
+
     try:
-        until(lambda: not missing(), 600, "伝言")
+        until(lambda: not missing() and not end_missing(), 660, "伝言と担当の終わり")
     except NotReady:
-        problems.append(f"受け付けた伝言がオーケストレーターに届かない: {missing()}")
+        if lost := missing():
+            problems.append(f"受け付けた伝言がオーケストレーターに届かない: {lost}")
+        if end_missing():
+            ended = [row for row in world.engine("turn-end") if row["worker"] == owner]
+            problems.append(f"オーケストレーターの担当の終わりが届かない（{owner}）: {ended}")
     rows = [row for row in _inputs(world) if row["worker"] not in current.workers]
     for number, _ in current.tells:
-        if len(found := [row for row in rows if f"伝言{number}。" in row["text"]]) > 1:
+        # 前任へ届けた伝言を後任へ示す案内は、設計どおりの引き継ぎなので数えない。  # pyfltr: allow-comment
+        item_line = re.compile(rf"^- \[msg-[^\]]+\].*伝言{number}。", re.MULTILINE)
+        if len(found := [row for row in rows if item_line.search(row["text"])]) > 1:
             told = [f"{row['worker'][-4:]} {row['at'] - current.began:.0f}秒" for row in found]
             problems.append(f"伝言{number}が{len(found)}回届いた: {told}")
-    if not any(row["event"] == "turn" and owner in row["text"] for row in rows if row["worker"] != owner):
-        ended = [row for row in world.engine("turn-end") if row["worker"] == owner]
-        problems.append(f"オーケストレーターの担当の終わりが届かない（{owner}）: {ended}")
     out = world.atk("wi", "process-loop", "candidates")[1]
     if not any(item in line and "再開" in line for line in out.splitlines()):
         problems.append(f"持ち主のいないWIが再開の候補に出ない: {out[-600:]}")

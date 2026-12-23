@@ -591,6 +591,8 @@ class Runner:
         starting = self.switching is not None or any(
             row["kind"] in agents_db.OPENINGS for row in agents_db.open_requests(self.connection, self.agent_id)
         )
+        # 始め直す会話へ送ると、失敗した接続へ渡って失われる。始め直した会話が受け取るまでDBに残す。  # pyfltr: allow-comment
+        held = starting or self.session is not None and self._switchable(self.session)
         for request in requests:
             body = json.loads(request["body"])
             match request["kind"]:
@@ -600,9 +602,9 @@ class Runner:
                     work = self._replace(request["id"], body)
                 case "send" | "effort" if self.yields:
                     continue
-                case "effort" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
+                case "effort" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
                     work = self._effort(request["id"], body)
-                case "send" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
+                case "send" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
                     if not self._takes_input():
                         # 担当は次のturnで受け取る。DBに残すので、途中で落ちても失われない。  # pyfltr: allow-comment
                         if request["response"] is None:
