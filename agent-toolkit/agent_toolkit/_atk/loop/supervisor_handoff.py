@@ -517,6 +517,7 @@ class Handoffs(Wakes):
         st.pending_handoff = None
         self._save()
         print(
+            "WARNING process-loop: "
             f"後任の起動が成立しない。前任 {pending['predecessor']} へ配送を戻し、{clock(st.handoff_retry_at)}以降の"
             f"turnの区切りで交代（理由: {pending['reason']}）を試し直す",
             flush=True,

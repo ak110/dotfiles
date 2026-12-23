@@ -160,9 +160,16 @@ def _diagnosis(error: Exception, terms: tuple[str, ...]) -> str:
 
 
 def check(private_notes: Path, now: datetime.datetime) -> bool:
-    terms = config_settings.saved_private_terms()
+    try:
+        terms = config_settings.load_private_terms()
+    except (OSError, ValueError) as error:
+        outcome.report_failure(
+            f"非公開の語の一覧を読めないため、公開投稿を照合できません: {redact_secrets(str(error))}",
+            next_action="共有設定と端末の設定を読めるようにしてください。次回に再照合します。",
+        )
+        return False
     if not terms:
-        outcome.report_success("非公開の語の一覧が空か読めないため、公開投稿を照合していません。")
+        outcome.report_success("公開投稿の照合: 対象外（非公開の語の一覧が空）")
         return True
     if model_price_alerts.DOTFILES_REPO not in config_settings.repository_settings(check_paths=False):
         return True

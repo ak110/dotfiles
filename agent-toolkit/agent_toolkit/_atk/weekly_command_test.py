@@ -163,3 +163,22 @@ async def test_serve_loop_retries_on_next_check_after_launch_failure(monkeypatch
     assert len(calls) == 2
     assert calls[0] == calls[1]
     assert not (tmp_path / "weekly" / "serve-run.log").exists()
+
+
+@pytest.mark.asyncio
+async def test_serve_loop_continues_after_an_unexpected_exception(monkeypatch, caplog):
+    stop = asyncio.Event()
+    calls = []
+
+    class Launcher:
+        def launch(self):
+            calls.append(True)
+            if len(calls) == 1:
+                raise RuntimeError("子の停止を確かめられない")
+            stop.set()
+
+    monkeypatch.setattr(weekly_command, "ServeLauncher", Launcher)
+    monkeypatch.setattr(weekly_command, "SERVE_CHECK_SECONDS", 0)
+    await serve_cli._weekly_loop(stop)  # noqa: SLF001
+    assert len(calls) == 2
+    assert [record.levelname for record in caplog.records] == ["ERROR"]

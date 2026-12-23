@@ -782,7 +782,11 @@ def load(directory: pathlib.Path) -> State:
     if broken:
         kept = directory / f"state.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}.json"
         (directory / state_file.NAME).replace(kept)
-        print(f"スーパーバイザーの状態の内容が壊れているため、{kept}へ残して作り直した", file=sys.stderr, flush=True)
+        print(
+            f"ERROR process-loop: スーパーバイザーの状態の内容が壊れているため、{kept}へ残して作り直した",
+            file=sys.stderr,
+            flush=True,
+        )
     if raw is None or broken:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}

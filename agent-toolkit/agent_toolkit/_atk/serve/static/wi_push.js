@@ -1,5 +1,5 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, setBusy} from "./common.js";
-import {api, setGlobalError} from "./wi_feedback.js";
+import {api, resolveFailure, setGlobalError} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
 const route = '/api/web-push';
@@ -66,6 +66,7 @@ async function changeSubscription(remove) {
   const pressed = buttons[remove ? 1 : 0];
   const pressedFocused = document.activeElement === pressed;
   busy = true;
+  resolveFailure('push');
   buttons.forEach(button => { button.setAttribute('aria-disabled', 'true'); });
   setBusy(pressed, true);
   try {
@@ -82,14 +83,14 @@ async function changeSubscription(remove) {
     }
   } catch (error) {
     if (error.outcomeUnknown) {
-      setGlobalError(error.message);
+      setGlobalError(error.message, 'push');
       return;
     }
     const failed = remove ? 'Web Pushの購読を解除できませんでした。' : 'Web Pushを購読できませんでした。';
     const next = !remove && (Notification.permission === 'denied' || error?.name === 'NotAllowedError')
       ? 'ブラウザーのこのサイトの通知設定で許可してから、もう一度購読してください。'
       : subscriptionRetry;
-    setGlobalError(failed + next);
+    setGlobalError(failed + next, 'push');
   } finally {
     try {
       await syncButtons();

@@ -203,7 +203,9 @@ process.stdout.write(JSON.stringify({normal, waiting, posts, stayed, moved}));
     controls = {"answer-row": True, "save-answer-button": True, "confirm-report-button": False, "adopt-button": True}
     assert result["normal"] == {**controls, "waiting-navigation": True, "label": "報告の確認"}
     assert result["waiting"] == {**controls, "waiting-navigation": False}
-    assert result["posts"] == [{"url": "/atk/api/entries/adopt", "body": {"filenames": ["a.md"], "state": "hold"}}]
+    assert result["posts"] == [
+        {"url": "/atk/api/entries/adopt", "body": {"filenames": ["a.md"], "expected_content": "原文a", "state": "hold"}}
+    ]
     assert result["stayed"] == {"filename": "a.md", "state": "adopted", "open": True, "confirm": True, "next": False}
     assert result["moved"] == {"filename": "z.md", "answerRow": False}
 

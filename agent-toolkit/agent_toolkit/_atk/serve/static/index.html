@@ -198,7 +198,7 @@
         <button id="detail-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div id="detail-dialog-body" class="dialog-body ui-dialog-body" tabindex="0">
-        <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
         <div id="detail-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <template id="detail-view-template">
           <section id="detail-view" class="ui-stack" hidden>
@@ -311,7 +311,7 @@
         <button id="create-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body ui-dialog-body" tabindex="0">
-        <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
         <div id="create-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <div id="create-retry" class="ui-notice" data-tone="warning" data-pinned role="status" hidden></div>
         <div class="dialog-form-fields ui-stack">
@@ -376,7 +376,7 @@
         <button id="delete-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body ui-dialog-body" tabindex="0">
-        <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></div>
         <div id="delete-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <dl class="metadata ui-meta">
           <dt>filename</dt><dd id="delete-target"></dd>
@@ -396,7 +396,7 @@
     </form>
   </dialog>
 
-  <div id="operation-notice" class="operation-notice ui-toast" role="status" tabindex="-1" hidden>
+  <div id="operation-notice" class="operation-notice ui-toast" role="status" aria-atomic="false" tabindex="-1" hidden>
     <span id="operation-notice-message" class="operation-notice-message ui-toast-message"></span>
     <button id="operation-notice-close-button" class="operation-notice-close ui-toast-close" type="button" aria-label="操作通知を閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
   </div>
@@ -469,7 +469,7 @@
           <button id="process-loop-drain-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
         </header>
         <div class="dialog-body ui-dialog-body" tabindex="0">
-          <p id="process-loop-drain-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></p>
+          <p id="process-loop-drain-alert" class="ui-notice" data-tone="error" data-pinned role="alert" aria-atomic="false" hidden></p>
           <dl class="metadata ui-meta"><dt>場所</dt><dd id="process-loop-drain-target"></dd></dl>
           <p>新しい仕事を受け付けず、着手中のWIを仕上げてから止まります。未着手のWIはinboxへ戻り、PCを再起動しても起動しません。止まるまでは、いつでも受け付けを再開できます。</p>
           <p id="process-loop-drain-publisher" class="ui-notice" data-tone="warning" hidden></p>

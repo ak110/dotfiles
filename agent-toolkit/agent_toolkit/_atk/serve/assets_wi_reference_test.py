@@ -29,7 +29,7 @@ def test_work_item_notice_distinguishes_saved_names_from_unregistered_text() -> 
 const saved = "20260102-030405-001.md";
 const source = "20260102-030405-002.md";
 const message = `<b>改名</b>: ${source} -> ${saved}`;
-showToast(message, false, [saved]);
+showToast(message, [saved]);
 const notice = elements['operation-notice-message'];
 process.stdout.write(JSON.stringify({
   text: notice.textContent,

@@ -133,28 +133,29 @@ def test_independent_process_and_its_intermediary_leave_the_console_group_and_jo
         )
     ((command, options),) = calls
     assert (options["creationflags"], options["start_new_session"]) == (flags, not windows)
-    assert command[-3:] == ["0", str(flags), "tool"]
+    assert command[-2:] == [str(flags), "tool"]
 
 
 @pytest.mark.windows
-def test_independent_process_reports_its_output_exit_code_and_launch_failure(tmp_path: pathlib.Path) -> None:
+def test_independent_process_keeps_its_output_and_reports_its_end_and_launch_failure(tmp_path: pathlib.Path) -> None:
     script = "import os, sys; print(os.getcwd(), sys.argv[1]); print('err', file=sys.stderr); sys.exit(3)"
 
-    def start(command: list[str], watch: float) -> windows_job.IndependentProcess:
+    def start(command: list[str]) -> windows_job.IndependentProcess:
         with (tmp_path / "out").open("wb") as out, (tmp_path / "err").open("wb") as err:
             return windows_job.start_independent_process(
-                command, windows=sys.platform == "win32", cwd=tmp_path, stdout=out, stderr=err, watch=watch
+                command, windows=sys.platform == "win32", cwd=tmp_path, stdout=out, stderr=err
             )
 
-    ended = start([sys.executable, "-X", "utf8", "-c", script, '依頼 "文"\n2行目'], 30)
-    assert (ended.returncode, ended.poll()) == (3, 3)
+    ended = start([sys.executable, "-X", "utf8", "-c", script, '依頼 "文"\n2行目'])
+    while ended.poll() is None:
+        time.sleep(0.02)
     assert (tmp_path / "out").read_text(encoding="utf-8").split(" ", 1)[1] == '依頼 "文"\n2行目\n'
     assert (tmp_path / "err").read_text(encoding="utf-8") == "err\n"
     release = tmp_path / "held.release"
-    held = start([sys.executable, "-c", late_descendant.held_source(release)], 0.1)
-    assert (held.returncode, held.poll()) == (None, None)
+    held = start([sys.executable, "-c", late_descendant.held_source(release)])
+    assert held.poll() is None
     release.touch()
     while held.poll() is None:
         time.sleep(0.02)
     with pytest.raises(FileNotFoundError):
-        start([str(tmp_path / "missing")], 0)
+        start([str(tmp_path / "missing")])
