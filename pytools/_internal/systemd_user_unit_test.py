@@ -486,3 +486,42 @@ def test_linger_failure_warning_includes_stderr(
             service_name="tool.service",
         )
     assert "loginctl detail" in caplog.text
+
+
+@pytest.mark.parametrize(("failing", "restart_needed"), [("daemon-reload", False), ("restart", False), ("restart", True)])
+def test_setup_resumes_application_that_failed_halfway(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failing: str, restart_needed: bool
+) -> None:
+    """反映の途中で失敗したら、内容が同じ次の実行でもう一度反映し、成功した後は再起動しない。  pyfltr: allow-comment"""
+    executable = tmp_path / "tool"
+    executable.write_text("", encoding="utf-8")
+    unit = tmp_path / "tool.service"
+    unit.write_text("unit\n" if restart_needed else "old\n", encoding="utf-8")
+    commands: list[list[str]] = []
+    succeed = _recording(commands, stable=True)
+
+    def fail(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        result = succeed(command, **kwargs)
+        return subprocess.CompletedProcess(command, 1, "", "timed out") if failing in command else result
+
+    def setup(*, restart_needed: bool = False) -> None:
+        commands.clear()
+        systemd_user_unit.setup(
+            unit_path=unit,
+            executable_path=executable,
+            unit_content="unit\n",
+            log_tag="test",
+            service_name="tool.service",
+            restart_needed=restart_needed,
+        )
+
+    restart = ["systemctl", "--user", "restart", "tool.service"]
+    monkeypatch.setattr(common, "run_subprocess", fail)
+    with pytest.raises(systemd_user_unit.SetupError):
+        setup(restart_needed=restart_needed)
+    monkeypatch.setattr(common, "run_subprocess", succeed)
+    setup()
+    assert ["systemctl", "--user", "daemon-reload"] in commands
+    assert restart in commands
+    setup()
+    assert restart not in commands
