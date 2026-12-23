@@ -18,12 +18,10 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
-from agent_toolkit._testing.process_flow_support import _manifest as _manifest
 
 __all__ = ["_flow"]
 
@@ -61,12 +59,7 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     flow.ok("wi", "start-processing", first, "--target-repo", repo)
     flow.ok("wi", "commit")
     head = _implement(flow, lane, first)
-    manifest = _manifest(
-        flow,
-        [{"name": first, "commands": [_adopt(flow, first, head)]}, {"name": pending, "commands": []}],
-        processed_wis=[first],
-    )
-    code, result, error = _integrate(flow, lane, head, manifest)
+    code, result, error = _integrate(flow, lane, head)
     assert code == 0 and result["phase"] == "finalized", error
     refs: dict[str, str | None] = {_MAIN: base}
     queried = _fake_remote(monkeypatch, refs)
@@ -196,9 +189,8 @@ def test_publication_accepts_both_submodule_worktree_and_git_dir(flow: _Flow) ->
     flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
     flow.ok("wi", "commit")
     head = _implement(flow, lane, wi)
-    manifest = _manifest(flow, [{"name": wi, "commands": [_adopt(flow, wi, head)]}], processed_wis=[wi])
     git_dir = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--absolute-git-dir"))
-    code, result, error = _integrate(flow, lane, head, manifest)
+    code, result, error = _integrate(flow, lane, head)
     assert code == 0 and result["phase"] == "finalized", error
 
     for path in (flow.repo, git_dir):

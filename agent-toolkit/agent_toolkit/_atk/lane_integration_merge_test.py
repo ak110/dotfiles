@@ -8,7 +8,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
-    _write_empty_finalization_manifest,
+    _verify_with,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
 
@@ -27,8 +27,7 @@ def test_merge_preserves_lane_and_target_oids(tmp_path, monkeypatch, capsys):
     original = git_repository.commit_all(worktree, "成果")
     (repo / "upstream").write_text("先行成果", encoding="utf-8")
     upstream = git_repository.commit_all(repo, "先行成果")
-    manifest = _write_empty_finalization_manifest(tmp_path)
-    args = (*_integration_args(record, repo, manifest, original), "--run-verification")
+    args = _integration_args(record, repo, original, *_verify_with(["true"]))
     code, result, stderr = _invoke(capsys, *args)
     assert code == 0, stderr
     assert result["phase"] == "finalized"

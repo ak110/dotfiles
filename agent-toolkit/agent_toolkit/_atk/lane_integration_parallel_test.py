@@ -21,7 +21,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import lane, lane_integration_steps, lane_records
 from agent_toolkit._common import file_lock
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _integration_args
+from agent_toolkit._testing.lane_integration_support import _integration_args, _verify_with
 from agent_toolkit._testing.lane_support import _create_args
 
 _SESSION = "lane-parallel-session"
@@ -30,6 +30,7 @@ _WIS = {
     "lane-01": [f"20261111-000000-{index:03d}.md" for index in range(1, 11)],
     "lane-02": ["20261111-000000-011.md"],
 }
+_PASS = [sys.executable, "-c", "pass"]
 _WAIT_SECONDS = 20
 """印ファイルを待つ上限秒数。正常時は数秒で揃う。試験全体の時間上限（60秒）より短くし、待機の失敗を診断として返す。"""
 
@@ -43,7 +44,11 @@ def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, dict[s
 
 
 def _prepare(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    first_state: str = "adopted",
 ) -> tuple[pathlib.Path, dict[str, dict[str, Any]]]:
     monkeypatch.setenv(lane.SESSION_ENV, _SESSION)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
@@ -66,23 +71,12 @@ def _prepare(
         (worktree / f"{lane_id}.txt").write_text(lane_id, encoding="utf-8")
         record["reviewed_head"] = git_repository.commit_all(worktree, f"{lane_id}の成果")
         records[lane_id] = record
+    # 並列の上限は処理中の件数で決まるため、レーンを作った後に終わったWIへ変える。  # pyfltr: allow-comment
+    for name in (wi for wis in _WIS.values() for wi in wis):
+        state = first_state if name == _WIS["lane-01"][0] else "adopted"
+        path = wi_entry_files.entry_path(notes, name, state="processing")
+        path.write_text(path.read_text(encoding="utf-8").replace("state: processing", f"state: {state}"), encoding="utf-8")
     return repo, records
-
-
-def _manifest(path: pathlib.Path, lane_id: str, *, verification: list[list[str]], wi_commands: list[list[str]]) -> pathlib.Path:
-    handoff = path.with_suffix(".handoff.md")
-    handoff.write_text("並行統合の観測", encoding="utf-8")
-    path.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [{"name": wi, "commands": wi_commands if index == 0 else []} for index, wi in enumerate(_WIS[lane_id])],
-                "verification": verification,
-            }
-        ),
-        encoding="utf-8",
-    )
-    return path
 
 
 def _barrier(started: pathlib.Path, released: pathlib.Path) -> list[str]:
@@ -135,16 +129,14 @@ def test_second_lane_integrates_while_first_lane_verifies(
 ) -> None:
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     started, released = tmp_path / "first-verification.started", tmp_path / "second.done"
-    first_manifest = _manifest(tmp_path / "first.json", "lane-01", verification=[_barrier(started, released)], wi_commands=[])
     first_args = (
-        *_integration_args(records["lane-01"], repo, first_manifest, records["lane-01"]["reviewed_head"]),
-        "--run-verification",
+        *_integration_args(records["lane-01"], repo, records["lane-01"]["reviewed_head"]),
+        *_verify_with(_barrier(started, released)),
     )
     process = _start_first(first_args, started, tmp_path)
     try:
-        second_manifest = _manifest(tmp_path / "second.json", "lane-02", verification=[], wi_commands=[])
         code, second, stderr = _invoke(
-            capsys, *_integration_args(records["lane-02"], repo, second_manifest, records["lane-02"]["reviewed_head"])
+            capsys, *_integration_args(records["lane-02"], repo, records["lane-02"]["reviewed_head"])
         )
         assert code == 0 and second["phase"] == "finalized", stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == records["lane-02"]["reviewed_head"]
@@ -162,11 +154,10 @@ def test_second_lane_integrates_while_first_lane_verifies(
         *_integration_args(
             records["lane-01"],
             repo,
-            _manifest(first_manifest, "lane-01", verification=[[sys.executable, "-c", "pass"]], wi_commands=[]),
             records["lane-01"]["reviewed_head"],
         ),
         "--restart-review",
-        "--run-verification",
+        *_verify_with(_PASS),
     )
     assert code == 0 and restarted["phase"] == "finalized", stderr
     assert restarted["new_base"] == records["lane-02"]["reviewed_head"]
@@ -183,20 +174,26 @@ def test_second_lane_integrates_while_first_lane_verifies(
 def test_second_lane_updates_target_while_first_lane_finalizes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, records = _prepare(tmp_path, monkeypatch, capsys)
+    repo, records = _prepare(tmp_path, monkeypatch, capsys, first_state="processing")
     started, released = tmp_path / "first-finalization.started", tmp_path / "second.done"
-    first_manifest = _manifest(tmp_path / "first.json", "lane-01", verification=[], wi_commands=[_barrier(started, released)])
-    process = _start_first(
-        _integration_args(records["lane-01"], repo, first_manifest, records["lane-01"]["reviewed_head"]), started, tmp_path
-    )
+    # 待つ操作を採否の代わりに置くため、argvを保存した旧い版の記録から始める。  # pyfltr: allow-comment
+    record, first_wi = records["lane-01"], _WIS["lane-01"][0]
+    manifest = {
+        "plans": [],
+        "wis": [{"name": first_wi, "commands": [[*_barrier(started, released), "wi", "adopt"]]}],
+        "processed_wis": [first_wi],
+    }
+    head, base = record["reviewed_head"], record["initial_head"]
+    identity = {"reviewed_head": head, "target": str(repo), "branch": "main", "no_merge": False, "manifest": manifest}
+    state = {"phase": "prepared", "completed": [], "input": identity, "old_head": head, "target_head": base}
+    path = pathlib.Path(record["record_path"])
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "integration": state}), encoding="utf-8")
+    process = _start_first(_integration_args(records["lane-01"], repo, records["lane-01"]["reviewed_head"]), started, tmp_path)
     try:
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == records["lane-01"]["reviewed_head"]
-        second_manifest = _manifest(
-            tmp_path / "second.json", "lane-02", verification=[[sys.executable, "-c", "pass"]], wi_commands=[]
-        )
         second_args = (
-            *_integration_args(records["lane-02"], repo, second_manifest, records["lane-02"]["reviewed_head"]),
-            "--run-verification",
+            *_integration_args(records["lane-02"], repo, records["lane-02"]["reviewed_head"]),
+            *_verify_with(_PASS),
         )
         code, second, stderr = _invoke(capsys, *second_args)
         assert code == 0 and second["phase"] == "finalized", stderr
@@ -220,9 +217,9 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
         assert records[lane_id]["reviewed_head"] in included
         assert result["integrated_head"] in included
 
-    for lane_id, record in records.items():
+    for record in records.values():
         stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-        assert stored["integration"]["phase"] == "finalized" and stored["processed_wis"] == sorted(_WIS[lane_id])
+        assert stored["integration"]["phase"] == "finalized" and not lane_records.allocation(stored)["remaining_wis"]
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -240,21 +237,17 @@ def test_target_advance_before_short_update_keeps_target(
 ) -> None:
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     record = records["lane-01"]
-    manifest = _manifest(tmp_path / "first.json", "lane-01", verification=[[sys.executable, "-c", "pass"]], wi_commands=[])
     original = lane_integration_steps.verify
     advanced: list[str] = []
 
-    def advance_target(*arguments: Any) -> None:
-
-        original(*arguments)
+    def advance_target(*arguments: Any, **options: Any) -> None:
+        original(*arguments, **options)
         if not advanced:
             (repo / "other.txt").write_text("別の統合", encoding="utf-8")
             advanced.append(git_repository.commit_all(repo, "別の統合"))
 
     monkeypatch.setattr(lane_integration_steps, "verify", advance_target)
-    code, result, stderr = _invoke(
-        capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]), "--run-verification"
-    )
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, record["reviewed_head"], *_verify_with(_PASS)))
     assert code == 1 and result["phase"] == "verified", stderr
     assert stderr.startswith("警告: 統合先が準備の時点から進んだ") and "\n次の操作: " in stderr
     assert result["target_advanced"] == {"expected": record["initial_head"], "actual": advanced[0]}
@@ -262,7 +255,7 @@ def test_target_advance_before_short_update_keeps_target(
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "verified"
     monkeypatch.setattr(lane_integration_steps, "verify", original)
-    args = (*_integration_args(record, repo, manifest, record["reviewed_head"]), "--run-verification")
+    args = _integration_args(record, repo, record["reviewed_head"], *_verify_with(_PASS))
     code, result, stderr = _invoke(capsys, *args, "--restart-review")
     assert result["new_base"] == advanced[0], stderr
     assert code == 0 and result["phase"] == "finalized", stderr
@@ -285,7 +278,6 @@ def test_lane_starts_while_other_lane_updates_target(
     """他レーンの短い更新が統合先のロックファイルを作っている間に始めた統合が、中断状態と誤判定せずに更新を待つ。"""
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     record = records["lane-02"]
-    manifest = _manifest(tmp_path / "second.json", "lane-02", verification=[], wi_commands=[])
     index_lock = pathlib.Path(
         git_repository.git_output(repo, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
     )
@@ -309,9 +301,7 @@ def test_lane_starts_while_other_lane_updates_target(
     with lane_records.target_locked(record, "main"):
         index_lock.write_text("", encoding="utf-8")
         thread = threading.Thread(
-            target=lambda: outcome.append(
-                _invoke(capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]), *extra)
-            )
+            target=lambda: outcome.append(_invoke(capsys, *_integration_args(record, repo, record["reviewed_head"]), *extra))
         )
         thread.start()
         # 統合が統合先の排他の取得を試みて待機したことを観測してから、他レーンの更新を終える。  # pyfltr: allow-comment
@@ -342,7 +332,6 @@ def test_residual_target_state_is_still_rejected(
     """排他を保持する統合が無いのに残る統合先の中断状態と未commitの変更は、短い更新で拒否して統合先を変えない。"""
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     record = records["lane-02"]
-    manifest = _manifest(tmp_path / "second.json", "lane-02", verification=[], wi_commands=[])
     if residual == "index.lock":
         git_path = git_repository.git_output(repo, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
         pathlib.Path(git_path).write_text("", encoding="utf-8")
@@ -351,7 +340,7 @@ def test_residual_target_state_is_still_rejected(
         (repo / "dirty.txt").write_text("未commit", encoding="utf-8")
         git_repository.run_git(repo, "add", "dirty.txt")
         expected = "未commitまたは未追跡の変更がある"
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]))
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, record["reviewed_head"]))
     assert code == 2 and expected in stderr, stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == record["initial_head"]
 

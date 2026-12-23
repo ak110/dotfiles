@@ -111,13 +111,15 @@ hook・Web API・`atk agents wait`・スキル付属のスクリプトも同じ�
 
 ### `lane integrate`
 
-- 入力を省いた時は、割り当てのうち前回までに処置していない全件を採用する。
-  反映後の観測か途中成果の記録を持つWIがあれば、採用すると観測の約束や残りの作業が消えるため、入力を書くまで拒否する。
-  途中で止まった統合を再開する時は、不採用・未完の指定を落とさないよう、保存した入力を使う。
+- WI 1件の扱い（採用・観測待ち・続ける・不採用・差し戻し・手を付けていない・終了済み）は、commitの`WI:`の行とWIの状態から決め、違うWIだけをオプションで受ける。
+  2026年12月23日までは担当がJSONで全件を書き、書いた内容と事実の食い違いや欄どうしの矛盾で、統合と公開が12月に7件止まった。
+- 途中成果の記録があるWI、`WI:`の行を持つcommitが統合先にもう入っているWIは、残りを終えたかを決められないため、採用と推測せずに止めて扱いを選ばせる。
+  `WI:`の行がないcommitとcommitのないWIの両方がある時も、付け忘れと見分けられないため止める。
+- Git統合の後は、`--force`でも前回と違うレビュー済みHEADを受けない。
+  新しいHEADを前の統合の結果として最終化すると、その成果が統合先に入らないまま採用になるためである。
+  前回のHEADで最終化を終えてから、新しいHEADを次の統合にする。
 - レーンの作業ツリーは検証の場所なので、未commitの変更と未追跡のファイルを全て拒否する。
   統合先では、追跡済みの変更・サブモジュールの変更・Gitの中断を拒否し、未追跡のファイルは、取り込む差分のパスと重なる時だけ拒否する（`--force`でも外れない）。
-- `verification_records`は、HEAD・argv・cwd・実行の条件が同じで、終了0と両方の出力が残る成功だけを再利用する。
-  `verification_input_files`の入力が変わったか、同じものと確かめられない時は実行し直す。
 - 途中成果を残すWIの本文には、統合したHEADを`## 途中成果の統合記録`として追記し、公開の照合はこの記録で受け付ける。
 - 統合の範囲の`WI:`の行が示す`inbox`・`hold`のWIを処置せず、公開の照合の条件も満たさなければ、統合先を変えずに拒否する（公開済みのcommitは除く）。
 - 受理した入力で再開する時は、後から割り当てたWIを足さず、次の割り当てに残す。
@@ -252,20 +254,13 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
 ### `atk lane integrate`
 
 - 対象と出力
-  - `--record ABS --reviewed-head OID`を指定する（`--manifest ABS`は、不採用・未完・観測待ちのWIがある時だけ渡す）。
+  - `--record ABS --reviewed-head OID`を指定する。
+    WIの扱いは`--adopt`・`--reject`・`--return`・`--continue`・`--leave`で、採用のメモは`--note`・`--note-file`で渡す。
   - 割当のWIを別のセッションがリース中なら拒否する（`--session-id`は操作するセッションで、省略すると実行環境から解決する）。
   - `--target-worktree`と`--target-branch`は所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。
-  - manifestの`wis`は{name, commands}の順序付き配列で、`commands`は最終化argvの配列とする。
-  - 計画は保存せず、`plans`を持つ入力は保存のコマンドを示して拒否する（理由は[統合](design-lanes.md#統合)）。
+  - 計画は保存しない（理由は[統合](design-lanes.md#統合)）。
     割当のWIの計画が作業先に残っていれば、警告して続ける。
-  - manifestの`verification`はmerge後の検証argvの配列、`verification_records`は同条件の保存済み成功記録とする。
-  - manifestの`verification_input_files`は、範囲検証が候補外から読むファイルと内側で呼ぶ実行ファイルの絶対パス配列とする（変化・同定不能なら再実行）。
-  - manifestの`verification_timeout`は正の有限秒数で、未指定ならCLI側の上限を設けない。
-  - lane_started_atは省略すると所有登録の開始時刻を使う。
-  - 確定した`{{integrated_head_short}}`・`{{completed_at}}`・`{{lane_seconds}}`を最終化時に展開する。
-  - `{{expand-file:ABS}}`はテンプレートABSへ同じ値を展開したファイルの絶対パスへ置き換える（`--note-file`などファイルを受け取る引数に使い、`--note`には使わない）。
-  - `--note-file`へ直接渡したファイルの中身は置き換わらないため、参照を残すとadopt・rejectが拒否する。
-  - 再開では保存値を使う。
+  - `--run-verification`はプロジェクトの設定の検証を実行し、設定のないプロジェクトでは実行するコマンドを1つの引数で受ける。
   - 工程・HEAD・実行記録JSONを返す。
 - 前提
   - 登録、cleanなGit状態（統合先の未追跡ファイルは、取り込みと衝突しなければ残したままでよい）、レビュー対象HEADとの一致。
@@ -276,7 +271,9 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
   - 統合先の前進はtarget_advancedと終了1を返し、現在HEADと`--restart-review`で追加mergeする。
   - 競合は成果を保持して解消・commit・レビュー後、現在HEADと`--restart-review`で再開する。
   - 検証失敗でも統合先は更新しない。
-  - Git統合後は同じ入力で未完了の最終化だけを再開し（直前の実行に`--restart-review`を付けていても外す）、そのargvのみの補完には`--amend-finalization`を使う。
+  - Git統合後は同じ入力で未完了の最終化だけを再開する（直前の実行に`--restart-review`を付けていても外す）。
+    操作を済ませていないWIの扱いは指定し直せる。
+    統合先の作業ツリーか合成候補が無くなった時は、今の入力に`--force --reason`を付ける。
   - 通常統合では履歴書換え対応表を生成しない。
 
 ### `atk wi edit`

@@ -29,15 +29,14 @@
    その結果を`verification`へ含める（統合時の検証`--integration`は候補HEADの成功記録が無いと不合格にする。ただし変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
    担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」）。
    統合の種類で変わるのは、その後のCLIの実行だけである。
-   既定の統合ではmanifestの`verification`に入れず、CLIは実行しない。
-   `--run-verification`を付ける統合では、同じargvをmanifestの`verification`へ入れ、CLIが統合のときに再実行する。
-   このときだけ、同じ候補HEADで済んだ成功をmanifestの`verification_records`へ渡すと、CLIは再実行せずに再利用する。
+   既定の統合ではCLIは検証を実行しない。
+   `--run-verification`を付ける統合では、CLIが統合のときに統合時の検証を実行する。
+   レーン固有の検証も実行させる時は、コマンドを`--run-verification '<コマンド>'`で渡す。
    次の4行は、どちらの場合もレーン固有の検証のargvに当てる。
    画面試験（`browser`マーカーの試験）は`pyproject.toml`の`addopts`が既定で除くため、ファイル名を並べただけでは0件の選択で終了5になる。
-   操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡し、manifestの配列では引用符を除いて`-o`、`addopts=`と書く。
-   同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
+   操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡す。
+   同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめる。
    マーカーなしの補助試験は通常のpytestとして別に渡す。
-   CLIはmanifestの`verification`の空の配列も受け付けるが、`--run-verification`で統合先のmergeが要るときは空だと止まる。
    統合へ進む前に、実行レビュー済みのHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
    出力の`project_verification_checks`は、統合時の検証が今の差分で選ぶ検査の名前（まだ実行していない）である。
    名前は`scripts/pyfltr_precommit.py --integration <統合先の完全OID> --list-checks`が、実行時と同じ選択処理から出す。
@@ -46,7 +45,7 @@
    空でなければ、そのargvを実行レビュー済みのHEADの作業ツリーで実行し、成功を`integration_ready`の報告へ含める（`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」）。
    統合時の検証も、`--run-verification`を付けたときだけCLIが統合時に再実行する。
    実行レビューの後に候補が変わる（統合先が進んで統合のときにmergeが入る）と、CLIは新HEADの検証を求めて止まる。
-   `--run-verification`を付けると、CLIが統合のときに統合先と合成した候補でmanifestの`verification`と`project_verification`を再実行する。
+   `--run-verification`を付けると、CLIが統合のときに統合先と合成した候補で`project_verification`を再実行する。
    付けなければ、CLIの`next_action`に従う。
    `--run-verification`の所要（試験範囲は本書「統合時の検証の実装と観測」）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を統合のときに直す再レビューと比べる。
    生成物、設定、合成で初めて失敗しうる検査の対象を変えた候補では付け、変更範囲の検証が対象を覆った候補では付けず、選んだ理由を引き継ぎ記録へ残す。
@@ -129,8 +128,6 @@ lintへ加える試験は、試験と、試験がimportする補助モジュー�
 各ファイルの参照は、import、子プロセスへ渡す文字列のコード片のimport、`-m`へ渡す点付きのモジュール名、ファイル名で起動する同じディレクトリのスクリプトである。
 保守不能な個別例外の増殖を防ぐため、選ぶ規則はimport構造から導くこの単一規則に保ち、事象ごとの手書き規則は足さない。
 既定のpyfltrの検証は自身の上限（pytest 1500秒、他900秒）と試験ごとの60秒がハングを打ち切る。
-manifestの`verification_timeout`はレーン固有と既定の検証の両方に掛かるため、実行側に上限のない検証を含むときだけ両方の所要を覆う値で渡す。
-渡した場合も、子孫（pyfltr）が共有実行枠を待つ区間は上限に数えず、実行記録の`slot_waits`へ`kind: descendant`で残る。
 
 ### 失敗後に直した候補の再実行
 

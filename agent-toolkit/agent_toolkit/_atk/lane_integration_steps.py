@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 import pathlib
@@ -10,20 +9,18 @@ import subprocess
 import tomllib
 import typing
 
-from agent_toolkit._atk import lane_deferred, outcome, run_command, verification_failures
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk.run_command import atk_script
+from agent_toolkit._atk import outcome, run_command, verification_failures
 from agent_toolkit._atk.wi import layout as _wi_entry_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
-from agent_toolkit._common import atomic_file, delegated_session, wi_layout
+from agent_toolkit._common import delegated_session, wi_layout
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk.wi import cli as _wi_cli
 
 PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 
 RESUME_WITHOUT_RESTART_REVIEW = (
-    "--restart-reviewを付けていれば外し、同じmanifest・--reviewed-headで同じatk lane integrateを再実行する"
+    "--restart-reviewを付けていれば外し、同じ--reviewed-headで同じatk lane integrateを再実行する"
     "（Git統合後の再開では--restart-reviewを受け付けない）"
 )
 
@@ -53,148 +50,6 @@ def local_wi_state(name: str) -> str | None:
         return _wi_entry_layout.entry_state_of(*found)
     except ValueError:
         return None
-
-
-def wi_operation(argv: list[str]) -> str | None:
-    return (_wi_arguments(argv) or [None])[0]
-
-
-def wi_adopt(argv: list[str]) -> bool:
-    return wi_operation(argv) == "adopt"
-
-
-def returns_wi(row: dict[str, typing.Any]) -> bool:
-    """manifestの行がWIを処理待ち・保留へ戻すかを返す。  pyfltr: allow-comment"""
-    return any((_wi_arguments(argv) or [None])[0] in {"return-to-inbox", "hold"} for argv in row["commands"])
-
-
-def planned_disposition(row: dict[str, typing.Any]) -> lane_deferred.Disposition | None:
-    """この統合の最終化が行の通りに実行された時の、WIの処置の区分を返す。  pyfltr: allow-comment
-
-    差し戻すWIは、統合したcommitを途中成果として記録する（`lane_integration._record_partial_results`）。
-    """
-    operations = {(_wi_arguments(argv) or [None])[0] for argv in row["commands"]}
-    if "adopt" in operations:
-        return "adopted"
-    if "reject" in operations:
-        return "rejected"
-    return "partial" if returns_wi(row) else lane_deferred.declared_disposition(row)
-
-
-def _wi_arguments(argv: list[str]) -> list[str] | None:
-    tool = pathlib.Path(argv[0]).name.lower()
-    if tool in {"atk", "atk.cmd", "atk.ps1", "atk.exe"}:
-        return argv[2:] if argv[1:2] == ["wi"] else None
-    if (
-        argv[3:4] == ["wi"]
-        and argv[:3] in ([argv[0], "-m", "agent_toolkit.atk"], atk_script()[:3])
-        and tool.startswith("python")
-    ):
-        return argv[4:]
-    return None
-
-
-# 最終化で入る値と同じ形の値。参照を含む妥当なargvを統合前の解析で拒否しないために置き換える。  # pyfltr: allow-comment
-_REFERENCE_PLACEHOLDERS = {
-    "integrated_head_short": "0000000",
-    "completed_at": "2000-01-01T00:00:00+09:00",
-    "lane_seconds": "0",
-}
-
-
-def check_wi_transitions(rows: object, issues: list[str]) -> None:
-    if not isinstance(rows, list):
-        return
-    for row in rows:
-        commands = row.get("commands") if isinstance(row, dict) else None
-        if not isinstance(commands, list):
-            continue
-        for argv in commands:
-            if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
-                continue
-            arguments = _wi_arguments(argv)
-            if not arguments or arguments[0] not in {"adopt", "reject"}:
-                continue
-            if _note_expands_file(arguments[1:]):
-                issues.append(
-                    f"{row.get('name')}の`atk wi {arguments[0]}`が--noteに{{{{expand-file:…}}}}を渡している。"
-                    "展開したファイルのパスがそのままメモになるため、--note-file={{expand-file:<絶対パス>}}へ書き換える"
-                )
-            resolved = [REFERENCE.sub(_placeholder, value) for value in arguments[1:]]
-            if problem := _wi_cli.transition_argument_problem(arguments[0], resolved):
-                issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`が引数の誤りで拒否される: {problem}")
-            for note in _transition_notes(arguments[1:]):
-                if problem := _wi_cli.note_placeholder_problem(note):
-                    issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`がメモの内容で拒否される: {problem}")
-
-
-def _transition_notes(arguments: list[str]) -> list[str]:
-    notes: list[str] = []
-    for index, value in enumerate(arguments):
-        option, separator, raw = value.partition("=")
-        if option not in {"--note", "--note-file"}:
-            continue
-        if not separator:
-            raw = arguments[index + 1] if index + 1 < len(arguments) else ""
-        if option == "--note":
-            notes.append(REFERENCE.sub(_placeholder, raw))
-        elif not REFERENCE.search(raw):
-            with contextlib.suppress(OSError, UnicodeError):
-                notes.append(pathlib.Path(raw).read_text(encoding="utf-8"))
-    return notes
-
-
-def _note_expands_file(arguments: list[str]) -> bool:
-    for index, value in enumerate(arguments):
-        if value == "--note":
-            note = arguments[index + 1] if index + 1 < len(arguments) else ""
-        elif value.startswith("--note="):
-            note = value.removeprefix("--note=")
-        else:
-            continue
-        if any(reference.startswith("expand-file:") for reference in REFERENCE.findall(note)):
-            return True
-    return False
-
-
-def _placeholder(match: re.Match[str]) -> str:
-    name, separator, file = match.group(1).partition(":")
-    if separator and name == "expand-file":
-        return file
-    return _REFERENCE_PLACEHOLDERS.get(name, match.group(0))
-
-
-REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
-
-VALUE_REFERENCES = frozenset({"integrated_head_short", "completed_at", "lane_seconds"})
-
-
-def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str]) -> list[str]:
-    if values:
-        argv = _expand_finalization_values(record, values, argv)
-    if argv:
-        program = pathlib.Path(argv[0])
-        if program.is_absolute() and program.parts[-2:] == ("scripts", "atk") and not program.exists():
-            return atk_script(*argv[1:])
-    return argv
-
-
-def _expand_finalization_values(record: dict[str, typing.Any], values: dict[str, str], argv: list[str]) -> list[str]:
-    def replace(text: str) -> str:
-        return REFERENCE.sub(lambda match: values.get(match.group(1), match.group(0)), text)
-
-    def resolve(match: re.Match[str]) -> str:
-        name, separator, file = match.group(1).partition(":")
-        if not separator or name != "expand-file":
-            return replace(match.group(0))
-        template = pathlib.Path(file)
-        digest = hashlib.sha256(file.encode("utf-8")).hexdigest()[:8]
-        expanded = _lane_records.integration_directory(record) / "expanded" / f"{digest}-{template.name}"
-        expanded.parent.mkdir(parents=True, exist_ok=True)
-        atomic_file.atomic_write(expanded, replace(template.read_text(encoding="utf-8")))
-        return str(expanded)
-
-    return [REFERENCE.sub(resolve, value) for value in argv]
 
 
 class IntegrationStepError(ValueError):
@@ -245,19 +100,12 @@ def verification_summary(state: typing.Mapping[str, typing.Any]) -> list[str]:
             for condition, note in (
                 (observed.get("timed_out"), "時間切れ"),
                 (observed.get("signal"), f"signal {observed.get('signal')}"),
-                (observed.get("reused_from"), f"成功記録を再利用: {observed.get('reused_from')}"),
             )
             if condition
         ]
         detail = f"（{'、'.join(notes)}）" if notes else ""
         lines.append(f"{key}: rc={code if isinstance(code, int) else '不明'}{detail}")
     return lines
-
-
-def _range_input_files(state: dict[str, typing.Any], step: str) -> tuple[pathlib.Path, ...]:
-    if re.fullmatch(r"verification-[0-9]+", step) is None:
-        return ()
-    return tuple(map(pathlib.Path, state["input"]["manifest"].get("verification_input_files", [])))
 
 
 def integration_command(
@@ -273,7 +121,7 @@ def integration_command(
 ) -> None:
     if key in state["completed"]:
         return
-    if _resumes_saved_transition(state, key, argv):
+    if _already_in_state(key, argv):
         _finish_saved_transition(record, state, key)
         return
     is_verification = key.startswith("verification-")
@@ -291,7 +139,6 @@ def integration_command(
         timeout,
         verification=require_slot,
         capture_inputs=is_verification and not run_command.is_git_diff_check(argv),
-        input_files=_range_input_files(state, key),
         descendant_slot=is_verification and not require_slot and not run_command.is_git_diff_check(argv),
         extra_env=environment,
     )
@@ -301,8 +148,6 @@ def integration_command(
     if is_verification and code and (failed := verification_failures.failed_tests(result)):
         result["failed_tests"] = failed
     observed = _lane_records.persist_observed(record, key, result)
-    if code == 0 and (transition := _finalization_transition(key, argv)) is not None:
-        observed["wi_transition"] = transition
     state.setdefault("results", {})[key] = observed
     if code == 0:
         state["completed"].append(key)
@@ -323,87 +168,19 @@ def integration_command(
         )
 
 
-_TRANSITION_STATES = {"adopt": "adopted", "reject": "rejected"}
+_TRANSITION_STATES = {"adopt": "adopted", "reject": "rejected", "return-to-inbox": "inbox", "hold": "hold"}
 
 
-def _finalization_transition(key: str, argv: list[str]) -> dict[str, typing.Any] | None:
-    if not key.startswith("wis:"):
-        return None
-    arguments = _wi_arguments(argv)
-    if not arguments or arguments[0] not in _TRANSITION_STATES:
-        return None
-    values = [REFERENCE.sub(_placeholder, value) for value in arguments[1:]]
-    parsed, _ = _wi_cli.transition_arguments(arguments[0], values)
-    name = key.removeprefix("wis:").rsplit(":", 1)[0]
-    if parsed is None or parsed.all or parsed.filenames not in ([name], [pathlib.Path(name).stem]):
-        return None
-    return {
-        "state": _TRANSITION_STATES[arguments[0]],
-        "target_repo": parsed.target_repo,
-        "answer_dispositions": getattr(parsed, "answer_dispositions", None),
-    }
+def _already_in_state(key: str, argv: list[str]) -> bool:
+    """WIが既に目的の状態にあり、状態を変える操作を実行しなくてよいかを返す。
 
-
-def _prior_wi_transitions(prior: dict[str, typing.Any], name: str) -> list[dict[str, typing.Any]]:
-    prefix = f"wis:{name}:"
-    found = [
-        result["wi_transition"]
-        for key, result in prior.get("results", {}).items()
-        if key.startswith(prefix) and "wi_transition" in result
-    ]
-    for row in prior.get("input", {}).get("manifest", {}).get("wis", []):
-        if row["name"] == name:
-            for index, argv in enumerate(row["commands"]):
-                key = f"{prefix}{index}"
-                if key in prior.get("completed", []) and (transition := _finalization_transition(key, argv)) is not None:
-                    found.append(transition)
-    return found
-
-
-def prior_finalization(
-    prior: dict[str, typing.Any],
-    manifest: dict[str, typing.Any],
-    *,
-    attempted: typing.Container[str] = (),
-) -> dict[str, dict[str, typing.Any]]:
-    wis: dict[str, dict[str, typing.Any]] = {}
-    for row in manifest["wis"]:
-        name = row["name"]
-        for index, argv in enumerate(row["commands"]):
-            key = f"wis:{name}:{index}"
-            if key in attempted:
-                continue
-            transition = _finalization_transition(key, argv)
-            if transition is None or (current := local_wi_state(name)) not in _TRANSITION_STATES.values():
-                continue
-            if (
-                current != transition["state"]
-                or prior.get("phase") != "finalized"
-                or transition not in _prior_wi_transitions(prior, name)
-            ):
-                raise ValueError(
-                    Check.DATA.explain(
-                        f"統合の{key}: 現在の状態（{current}）が前回の採否と異なるか、同じレーンが済ませた操作と確認できない。"
-                        "採否を確認し、今回処置しないWIはcommands: []とする"
-                    )
-                )
-            wis[key] = transition
-    return wis
-
-
-def _resumes_saved_transition(state: dict[str, typing.Any], key: str, argv: list[str]) -> bool:
-    # 前回の実行が非0で止まり、ローカルで既に目的の状態にある採否だけを、この統合が済ませた操作とみなす。  pyfltr: allow-comment
-    # 前回の記録がない場合は他の主体の操作と区別できないため、従来どおり実行して失敗させる。  pyfltr: allow-comment
-    previous = state.get("results", {}).get(key)
+    前の実行がローカルへの保存の後に止まったか、統合の途中で別に処置を終えた場合に当たる。  pyfltr: allow-comment
+    """
     group, _, rest = key.partition(":")
-    if group != "wis" or not isinstance(previous, dict) or previous.get("child_exit_code") == 0:
+    if group != "wis":
         return False
-    name = rest.rsplit(":", 1)[0]
-    for index, value in enumerate(argv[:-1]):
-        target = _TRANSITION_STATES.get(argv[index + 1]) if value == "wi" else None
-        if target is not None and {name, pathlib.Path(name).stem} & set(argv[index + 2 :]):
-            return local_wi_state(name) == target
-    return False
+    target = next((_TRANSITION_STATES.get(argv[index + 1]) for index, value in enumerate(argv[:-1]) if value == "wi"), None)
+    return target is not None and local_wi_state(rest.rsplit(":", 1)[0]) == target
 
 
 def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typing.Any], key: str) -> None:
@@ -422,9 +199,10 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
             f"原因を解消し、{RESUME_WITHOUT_RESTART_REVIEW}"
         )
         raise IntegrationStepError(message, state, record["record_path"], key) from error
-    state["results"][key] = {
-        **state["results"][key],
-        "recovered": "前回の実行がローカルに保存した状態変更を完了として扱い、push待ちのcommitを送った",
+    results = state.setdefault("results", {})
+    results[key] = {
+        **results.get(key, {}),
+        "recovered": "WIが既に目的の状態にあるため、状態の変更を完了として扱い、push待ちのcommitを送った",
     }
     state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
@@ -507,51 +285,21 @@ def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[t
 def verify(
     record: dict[str, typing.Any],
     state: dict[str, typing.Any],
-    argvs: typing.Sequence[list[str] | tuple[list[str], bool]],
+    argvs: typing.Sequence[tuple[list[str], bool]],
     cwd: pathlib.Path,
     *,
-    prefix: str = "verification",
-    reuse_records: bool = True,
+    prefix: str,
 ) -> None:
-
-    for index, invocation in enumerate(argvs):
-        argv, shared_slot = invocation if isinstance(invocation, tuple) else (invocation, True)
-        git_diff_check = run_command.is_git_diff_check(argv)
+    for index, (argv, shared_slot) in enumerate(argvs):
         key = f"{prefix}-{index}"
-        sources = []
-        if reuse_records and not git_diff_check:
-            sources.extend(state["input"]["manifest"].get("verification_records", []))
-            previous = state.get("results", {}).get(key, {}).get("record_path")
-            if previous:
-                sources.append(previous)
-            # --restart-reviewは統合をやり直すが、照合が一致する前回の成功は同じ検査として使う。  # pyfltr: allow-comment
-            restarted = record.get("previous_integration", {}).get("results", {}).get(key, {}).get("record_path")
-            if restarted and restarted not in sources:
-                sources.append(restarted)
-        for source in sources:
-            observed = run_command.reusable_success(pathlib.Path(source), argv, cwd, input_files=_range_input_files(state, key))
-            if observed is not None:
-                state.setdefault("results", {})[key] = _lane_records.persist_observed(
-                    record, key, {**observed, "reused_from": source}
-                )
-                if key not in state["completed"]:
-                    state["completed"].append(key)
-                _lane_records.save(pathlib.Path(record["record_path"]), record)
-                break
-        else:
-            if sources:
-                outcome.report_warning(
-                    f"統合の{key}に再利用できる成功記録がないため、必須検査を一度実行します",
-                    next_action="この統合で実行する検査の結果を確認してください",
-                )
-            state["completed"] = [value for value in state["completed"] if value != key]
-            integration_command(
-                record,
-                state,
-                key,
-                argv,
-                cwd,
-                timeout=state["input"]["manifest"].get("verification_timeout"),
-                shared_slot=shared_slot and not git_diff_check,
-                narrow_from=None if reuse_records else _previous_failure(record, state, key, argv, cwd),
-            )
+        state["completed"] = [value for value in state["completed"] if value != key]
+        integration_command(
+            record,
+            state,
+            key,
+            argv,
+            cwd,
+            timeout=None,
+            shared_slot=shared_slot and not run_command.is_git_diff_check(argv),
+            narrow_from=_previous_failure(record, state, key, argv, cwd),
+        )

@@ -1,6 +1,6 @@
 # 引き渡しの受領とまれな終了区分
 
-オーケストレーターが引き渡されたレーンを受け取る手順と、採用・不採用以外でWIを終える時の統合の入力を定める。
+オーケストレーターが引き渡されたレーンを受け取る手順と、採用・不採用以外でWIを終える時の統合の指定を定める。
 統合と引き渡しの操作は`agent-toolkit:process-wi/references/lane.md`にある。
 
 ## 引き渡しの受領
@@ -10,17 +10,16 @@
 
 ## AWI終了区分
 
-`processed_wis`に入れるWIは次の操作を`commands`へ置く。
+`atk lane integrate`へ渡す指定は次のとおり。
 
-- 個別指定なし: `atk wi adopt`か`atk wi reject`。
-  `WI:`trailerのあるcommitは、`--commit`を付けなくてもそのWIの`対応commit`に記録される。
-  `--commit`は、trailerで見つからない実装commit（trailerのないcommitや、要求を満たした他のWIのcommit）を指す時だけ付ける。
-- `<元WI>: 上流待ちで差し戻す・<上流WI>`: `atk wi set-dependencies <元WI> --add <上流WI>`の後に`atk wi return-to-inbox <元WI>`。
-- `成果を送らずに戻す`: 今回分のcommitを除き、最後を`atk wi return-to-inbox`とする。
+- `<元WI>: 上流待ちで差し戻す・<上流WI>`: `--return <元WI>=<上流WI>`（依存を付けてから戻る）。
+- `成果を送らずに戻す`: 今回分のcommitを除き、`--return <WI>`とする。
   `hold`はユーザーが置く保留に限る。
-
-次のWIは`commands: []`で`processed_wis`に入れない。
-
-- `終了しない`: 今回は状態を変えず成果も送らない。
+- `終了しない`: 指定は要らない（`手を付けていない`と出る）。
+  今回は状態を変えず成果も送らない。
 - `延期adopt`: 統合前に`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の再開記録を保存する。
-- `途中成果を送って処理を続ける`: `WI:`付きcommitを含む統合ごとに`partial_continue: true`を付ける。
+  保存すれば、指定しなくても`観測待ち`になる。
+- `途中成果を送って処理を続ける`: `WI:`付きcommitを含む統合ごとに`--continue <WI>`を付ける。
+
+`WI:`の行のあるcommitは、そのWIの`対応commit`に自動で記録される。
+commitを名指しする指定（`--adopt <WI>=<commit>`、`atk wi adopt`では`--commit`）は、その行で見つからない実装commit（行のないcommitや、要求を満たした他のWIのcommit）を指す時だけ使う。

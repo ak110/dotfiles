@@ -114,7 +114,7 @@ def _only_owned_branch(record: dict[str, typing.Any], state: _lane_records.Resou
 
 
 def _has_pending(current: dict[str, typing.Any]) -> bool:
-    return bool(set(current["lane_wis"]) - set(current["processed_wis"]))
+    return bool(current["remaining_wis"])
 
 
 def _holds_slot(record: dict[str, typing.Any], common: str) -> bool:
@@ -171,7 +171,7 @@ def _require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis
         record = entry["record"]
         if entry["record_path"] == str(path) or record.get("common_dir") != common or record.get("base_branch") != base_branch:
             continue
-        if overlap := (set(record.get("wis", [])) - set(record.get("processed_wis", []))) & set(wis):
+        if overlap := set(_lane_records.allocation(record)["remaining_wis"]) & set(wis):
             shared[str(record.get("lane"))] = sorted(overlap)
     if shared:
         held = "; ".join(f"{lane}: {', '.join(names)}" for lane, names in sorted(shared.items()))
@@ -517,7 +517,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
 
 def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
     """割り当ての未処置のWIに着手する。  pyfltr: allow-comment"""
-    pending = set(current["lane_wis"]) - set(current["processed_wis"])
+    pending = set(current["remaining_wis"])
     return _lane_claims.claim(pending, callers, requested=requested & pending)
 
 

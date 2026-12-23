@@ -80,9 +80,8 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
     lane = str(record.get("lane") or "")
     try:
         allocation = lane_records.allocation(dict(record))
-        done = set(allocation["processed_wis"])
-        rest = [name for name in allocation["lane_wis"] if name not in done]
-        wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(done)}件"
+        rest = allocation["remaining_wis"]
+        wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(allocation['lane_wis']) - len(rest)}件"
         state, _ = lane_records.lane_wi_ownership(dict(record), callers)
         ownership = {"owned": "", "unleased": "。リースなし", "foreign": "。他のセッションのリースを含む"}[state]
         sessions = lane_records.delegate_sessions(allocation["lane_wis"])

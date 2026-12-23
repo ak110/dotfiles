@@ -44,7 +44,7 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
                 continue
             owner, wis = lane_records.lane_wi_ownership(record, frozenset({supervisor_id}))
             state = lane_records.allocation(dict(record))
-            lane = assignment.Lane(str(path), frozenset(wis) - set(state["processed_wis"]))
+            lane = assignment.Lane(str(path), frozenset(wis) & set(state["remaining_wis"]))
             if owner != "owned" or state["integrated"] or lane.room <= 0 or _only_merges(lane.remaining):
                 continue
             lane_create.require_addable(record, lane_records.caller_sessions() | {supervisor_id})
