@@ -13,9 +13,10 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, allocation_review, mcp_tools
 from agent_toolkit._common import delivery_class
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, conversation, ended
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -107,6 +108,49 @@ async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery
         # process-loopのスーパーバイザーは、この行で続けられない担当を見分ける。  # pyfltr: allow-comment
         code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
     assert code == 1 and delivery_class.parse(err) == delivery_class.REJECTED
+
+
+@pytest.mark.asyncio
+async def test_show_tells_whether_a_message_reached_the_agent(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて", delivery_id="sent"))[0] == 0
+        await ended(agent_id)
+        for delivery_id, mark in (("sent", "accepted"), ("never", "not_delivered")):
+            _code, out, _err = await _atk(capsys, "show", agent_id, "--delivery-id", delivery_id)
+            by_tool = (await mcp_tools.show_session(agent_id, delivery_id=delivery_id))["delivery"]
+            assert json.loads(out)["delivery"] == by_tool
+            assert (by_tool["delivery_id"], by_tool["mark"]) == (delivery_id, mark)
+
+
+@pytest.mark.asyncio
+async def test_undelivered_message_can_be_sent_again_with_the_same_delivery_id(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def refuse(*_args: object, **_kwargs: object) -> None:
+        raise delivery_class.mark(ActionableError("空きがない", next_action="待って送り直す"), delivery_class.RESENDABLE)
+
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        with monkeypatch.context() as unavailable:
+            unavailable.setattr(Engine, "resume", refuse)
+            code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて")
+            await ended(agent_id)
+        assert code == 1 and delivery_class.parse(err) == delivery_class.RESENDABLE
+        # 出し直しには、成功するまで同じ配送IDが付く。  # pyfltr: allow-comment
+        assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
+        await ended(agent_id)
+    assert len(place.prompts) == 2
 
 
 @pytest.mark.asyncio

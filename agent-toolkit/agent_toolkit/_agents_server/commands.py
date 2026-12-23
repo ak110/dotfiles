@@ -288,14 +288,17 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
     if interrupted_turns:
         public["interrupted_turns"] = interrupted_turns
     if getattr(args, "delivery_id", None):
-        delivery_root = (
-            transfer.source_root
-            if transfer is not None
-            else (root_session_id or shared_roots.find_root_session_id_for_session(args.session_id))
-        )
-        public["delivery"] = delivery_records.DeliveryRecords.under(delivery_root, None).lookup(
-            args.session_id, args.delivery_id
-        )
+        if agents_db.is_agent_id(args.session_id):
+            public["delivery"] = runner_client.delivery(args.session_id, args.delivery_id)
+        else:
+            delivery_root = (
+                transfer.source_root
+                if transfer is not None
+                else (root_session_id or shared_roots.find_root_session_id_for_session(args.session_id))
+            )
+            public["delivery"] = delivery_records.DeliveryRecords.under(delivery_root, None).lookup(
+                args.session_id, args.delivery_id
+            )
     print(_dump(public, env))
     return 0
 

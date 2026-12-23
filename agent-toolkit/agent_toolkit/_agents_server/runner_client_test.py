@@ -78,7 +78,7 @@ async def test_start_followup_wait_and_stop(
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "依頼2件" in out and "依頼1件" not in out, out
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"] == {"status": "accepted"}
+        assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"]["mark"] == "accepted"
 
         assert await mcp_tools.stop_session(agent_id) == {}
         with pytest.raises(ActionableError, match="stopped"):
@@ -298,7 +298,7 @@ async def test_send_to_a_busy_engine_is_answered_at_once_and_delivered_next(
         place.release.set()
         await ended(agent_id)
         assert len(place.prompts) == 2 and "追加" in place.prompts[1]
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d"))["delivery"] == {"status": "accepted"}
+        assert (await mcp_tools.show_session(agent_id, delivery_id="d"))["delivery"]["mark"] == "accepted"
 
 
 @pytest.mark.asyncio
