@@ -44,6 +44,7 @@ CASES = (
     "skill-selection-full",
     "cli-help-current-value",
     "source-overlap",
+    "request-carryover",
     "source-no-fit",
 )
 
