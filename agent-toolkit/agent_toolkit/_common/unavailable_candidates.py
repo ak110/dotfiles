@@ -14,7 +14,7 @@ import pathlib
 from collections.abc import Callable, Mapping
 from typing import Any, NotRequired, TypedDict
 
-from agent_toolkit._common import model_catalog
+from agent_toolkit._common import json_file, model_catalog
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
@@ -44,11 +44,8 @@ def unavailable_candidates_path(state_root: pathlib.Path | None = None) -> pathl
 
 
 def _read_unavailable_entries(path: pathlib.Path) -> list[Mapping[str, Any]]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError:
-        return []
-    if not isinstance(payload, dict) or payload.get("version") != 1:
+    payload = json_file.read_object(path)
+    if payload is None or payload.get("version") != 1:
         return []
     entries = payload.get("entries")
     if not isinstance(entries, list):

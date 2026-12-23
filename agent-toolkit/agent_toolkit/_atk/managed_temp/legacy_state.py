@@ -13,7 +13,7 @@ import typing
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.managed_temp.removal import remove_directory, remove_tree
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import file_lock, json_file
 
 _OLD_SCHEDULE_NAME = ".sweep/schedule"
 _LEGACY_REGISTRY_SUFFIX = ".json"
@@ -113,11 +113,7 @@ def sweep_legacy_state(state_root: pathlib.Path) -> None:
         if name.endswith(_LEGACY_REGISTRY_SUFFIX) and len(name) == 64 + len(_LEGACY_REGISTRY_SUFFIX):
             if name in consuming:
                 continue
-            try:
-                record = json.loads((state_root / name).read_text(encoding="utf-8"))
-            except OSError, UnicodeError, ValueError:
-                continue
-            target = record.get("path") if isinstance(record, dict) else None
+            target = (json_file.read_object(state_root / name) or {}).get("path")
             if not isinstance(target, str) or os.path.lexists(target):
                 continue
             with _try_lock(state_root / f"{name}.cleanup.lock") as locked:
