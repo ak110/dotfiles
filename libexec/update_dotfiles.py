@@ -86,6 +86,7 @@ if __name__ == "__main__":
     restore_stderr()
 
 import update_dotfiles_git  # noqa: E402
+import update_dotfiles_job  # noqa: E402
 import update_dotfiles_process  # noqa: E402
 import update_dotfiles_runtime  # noqa: E402
 import update_dotfiles_stages  # noqa: E402
@@ -269,7 +270,13 @@ def _filter_apply_pending(status_output: str) -> list[str]:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="dotfilesを取得し、chezmoiで反映する")
-    parser.add_argument("command", nargs="?", choices=["logs"], help="logs: 直近1回の更新実行の保存ログを表示する")
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=["logs", "job"],
+        help="logs: 直近1回の更新実行の保存ログを表示する。job: Codexから始めた更新の出力と終了状態を取得する",
+    )
+    parser.add_argument("job_id", nargs="?", help="jobで取得する更新のID。省略するとこの会話が最後に始めた更新")
     parser.add_argument("--mode", choices=dotfiles_mode.MODES, help="導入モードを保存して適用する")
     parser.add_argument("--prune", action="store_true", help="互換入力。不要ツールとキャッシュは通常更新でも整理する")
     parser.add_argument("--no-sudo", action="store_true", help="管理一時資源の回収でsudoやUACを使わない")
@@ -284,6 +291,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     args = parser.parse_args([] if argv is None else argv)
     if args.published_head is not None and not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", args.published_head):
         parser.error("--published-headには取得・検収済みの完全OIDを指定してください")
+    if args.command != "job" and args.job_id is not None:
+        parser.error(f"余分な引数です: {args.job_id}")
     return args
 
 
@@ -484,6 +493,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.command == "logs":
         return _show_logs()
+    if args.command == "job":
+        return update_dotfiles_job.main(["job", *([args.job_id] if args.job_id else [])])
     update_dotfiles_runtime.current_run_id = f"{time.time_ns()}-{os.getpid()}"
     update_dotfiles_runtime.published_head = args.published_head
     update_dotfiles_runtime.current_stage_title = None
