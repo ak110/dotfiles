@@ -132,7 +132,7 @@ hook固有条件は`agent-basics:agent-hook-design/SKILL.md`に従う。
 
 ## 案の採否と実施順の判定
 
-人間の負担移転や繰り返し実行コストの肥大化を防ぐ（比較例は`agent-basics:design-standards/references/design-evaluation.md`）。
+人間の負担移転や繰り返し実行コストの肥大化を防ぐ（比較例は`agent-basics:design-standards/references/runtime-services.md`「応答と書込の保証」）。
 
 - 初回実装・検証費用と継続保守費用（反復機構では1回あたりのモデル呼出・待機・ターン数を含む）の総費用と便益で比べ、規則が確定した整列・集計・除外はモデルより先に既存CLI・API・標準コマンドを使う。
 - 成果は分割数や再試行数を除いた受入単位で測り、エージェント実行量削減と引き換えに人間の確認負担が増える案は負担移転として評価し、独立検証以外の分担は並列・隔離・モデル使い分けの便益が指示・検収コストを上回る場面で行う。

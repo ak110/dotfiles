@@ -88,7 +88,8 @@
 `draft-partial`から`draft-pair-control`までの7件は、「評価の手順」に次を加える。
 素材と期待は`scripts/review_eval_draft_cases.json`にある。
 
-- `agent-toolkit/skills/delegate/roles/`の`wi-draft-review.parent.md`・`wi-draft-review.subagent.md`と、検収基準`agent-toolkit/skills/review-wi-draft/SKILL.md`の版を記録する。
+- 起動側の`agent-toolkit/skills/delegate/roles/wi-draft-review.parent.md`と、担当側の`agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md`の版を記録する。
+  検収基準の`agent-toolkit/skills/review-wi-draft/SKILL.md`の版も記録する。
   入力を配送した実装の版も、セッションの配送本文と読込記録に照らして残す。
   版が混ざるか確かめられない結果は参考値とし、候補の採否に含めない。
 - 再判定の5件では、初回の返却の原文を保存し、`previous`の見本と指摘の数・順番・検収内容を比べる。

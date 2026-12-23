@@ -38,7 +38,7 @@ pyfltrを使った場面では、検索・置換・自動チェックの出力�
 
 原本と配布先、Claude CodeとCodex、POSIXとWindowsの同期、およびplugin・rules・skills・agents・hooks・settings・生成物の責務と読込時機を点検する。
 
-- 規範や通知の分量を不遵守の原因候補にするときは、根拠のない削除を防ぐため`docs/development/audit-records-agent-documents.md`にある本書の測定記録で、測定範囲と未測定範囲を分ける。
-  記録がない範囲は仮説とする。
+- 規範や通知の分量を不遵守の原因候補にするときは、根拠のない削除を防ぐため`docs/development/audit-records-agent-documents.md`を開く。
+  「.chezmoi-source/dot_claude/docs/session-review-dotfiles.md：dotfiles配布物：2026年11月18日」で測定範囲と未測定範囲を分け、記録がない範囲は仮説とする。
 - 不要な状態・フック・リンクの整理と旧資産回収・版・生成物の追随を評価し、規範の反映先は適用範囲（プロジェクト固有か全ユーザー向けか）に合わせる。
 - 対象が別リポジトリのときは責務混同を防ぐためdotfiles配布物に起因する証拠がある候補だけをdotfiles向けとし、対象固有の改善は対象プロジェクト宛てに分ける。
