@@ -203,7 +203,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     if state.get("audit_deferred_to") or isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
-        print(f"スーパーバイザーのセッションID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
+        print(f"スーパーバイザーのセッションID: {state['supervisor_id']}（担当・レーン・処理中のWIの所有者）")
     try:
         stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
         if isinstance(resume := stopped.get("resume_at"), (int, float)):
@@ -428,7 +428,10 @@ def cmd_stop(args: argparse.Namespace) -> int:
         )
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
-    message = "停止を求めた。新しいレーンを始めず、オーケストレーターのturnの区切りで止まる。担当とWIのリースはそのまま残る"
+    message = (
+        "停止を求めた。新しいレーンを始めず、オーケストレーターのturnの区切りで止まる。"
+        "担当と、WIの所有（`processing`のまま）は残り、次のrunで続く"
+    )
     if service.supported() and service.unit_path().exists():
         message += "。サービスは有効のままなので、PCの再起動後に再び起動する"
         message += f"（止めたままにするなら設定{service.SETTING}をfalseにする）"

@@ -36,7 +36,7 @@
 ## 読込表
 
 - 相報告（`integrated`・`blocked`）と終了の返却（`統合完了`・`引き渡し完了`）を検収する前は、`agent-toolkit:process-wi/SKILL.md`「進行の観測」を読む。
-  `引き渡し完了`は`agent-toolkit:process-wi/references/integration.md`「引き渡しの受領」で確かめる。
+  `引き渡し完了`は`agent-toolkit:process-wi/references/integration.md`「公開担当の場所へ渡し終えた報告（引き渡し完了）の受領」で確かめる。
 - レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`を読む。
 
 <!-- return-contract:exec:start -->
