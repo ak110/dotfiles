@@ -24,7 +24,7 @@
 
 ## 起動
 
-`agent-toolkit:implement/references/pre-check.md`「順序を変える時」に当たる変更で、実行レビューと一緒に1回起動する。
+`agent-toolkit:implement/references/pre-check.md`「順序を変える時」に当たる変更で、実行レビューと一緒に、`subagent_md_path`に`order-review`を指定して1回起動する。
 
 ```sh
 atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"order-review","extra_params":{"開始時のHEAD":"<完全OID>","対象HEAD":"<完全OID>"}}'
@@ -43,7 +43,7 @@ atk agents start --arguments '{"cwd":"<作業ツリー>","subagent_md_path":"ord
 <!-- 生成元: skills/delegate/roles/order-review.subagent.md「出力」。手動編集しない。 -->
 ## 順序のレビューの返却契約
 
-起動時に届いた「返却形式の受け渡し」に従い、指摘の全部を、害の大きい順に番号を付けて次の形式で返す。
+起動時に届いた「返却形式の受け渡し」に従い、指摘の全部を、害の大きい順に番号を付けて次の形式のみで返す。
 
 ```text
 状態: completed
