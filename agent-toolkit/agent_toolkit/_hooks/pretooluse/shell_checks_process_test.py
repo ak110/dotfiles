@@ -219,6 +219,9 @@ class TestBashProcessKillByPattern:
             'printf "%s\\n" pkill "$HOME"',
             "x=pkill",
             "echo ok; echo pkill",
+            "git commit -m '誤ってpkill -f xを止める不具合を修正'",
+            "git -C /tmp commit -m x -m 'pkill -f x'",
+            "git tag -a v1 -m 'killall x'",
             "git commit -m \"件名\n\n本文\"; cat <<'EOF'\npkill -f worker\nEOF",
             "git commit -m \"$(cat <<'EOF'\npkill -f worker\nEOF\n)\"",
         ],
@@ -256,6 +259,9 @@ class TestBashProcessKillByPattern:
             "ssh host pkill -f x",
             "FOO=1 pkill -f x",
             "{ pkill -f x; }",
+            'git commit -m "$(pkill -f x)"',
+            "git -c core.pager='pkill -f x' log",
+            "git -c alias.x='!pkill -f x' x",
         ],
     )
     def test_executable_positions_are_blocked(self, command: str) -> None:

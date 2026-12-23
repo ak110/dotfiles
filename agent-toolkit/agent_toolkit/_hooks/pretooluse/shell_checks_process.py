@@ -164,9 +164,13 @@ def _git_process_kill_match(segment: str, raw_tokens: Sequence[str]) -> bool:
     if len(parsed_segments) != 1 or tuple(raw_tokens) != parsed_segments[0].tokens:
         return True
     subcommand = git_subcommand_tokens(parsed_segments[0])
-    if subcommand is None or subcommand[0] not in {"grep", "log"}:
+    if subcommand is None or subcommand[0] not in {"commit", "grep", "log", "tag"}:
         return True
     name, arguments = subcommand
+    if any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in raw_tokens[: len(raw_tokens) - len(arguments)]):
+        return True
+    if name in {"commit", "tag"}:
+        return False
     safe_indices = (
         _git_grep_literal_pattern_indices(arguments) if name == "grep" else _git_log_literal_search_indices(arguments)
     )
