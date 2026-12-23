@@ -39,7 +39,6 @@ def test_freeform_assignment_does_not_hide_progress_counts(tmp_path, monkeypatch
     for session in launches:
         progress_evidence._assigned_session(scan, session, {"owner_agent_id": "main"}, tmp_path)
     assert result.complete
-    assert result.unassigned_sessions == 2
     assert {name for name in (first, second, third) if result.for_wi("repo", name)} == {first, second, third}
     assert not (result.targets or result.receipts or result.selection or result.lane_pending)
 

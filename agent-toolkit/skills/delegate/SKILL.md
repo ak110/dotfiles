@@ -33,7 +33,15 @@ description: >
 ### 実行手段
 
 標準では`agents_server`の`start`（役割ありは`task`、単発は`explore`・`shell`・`write`、自由本文は`delegate`）と終了待機の`atk agents wait`を使う。
-ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`）への代替は、`agents_server`非対応・全候補上限での`start`失敗・専用agent定義・ユーザー明示・fork条件充足時に限定する。
+人数の上限やホストの負荷で始まらない時は、`start_submit`で頼んで順番を待つ。
+ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`）で代えてよいのは、次の時だけである。
+
+- `agents_server`がないか、接続できない。
+- 利用枠を使い切って、全部のモデルの候補が起動できない（人数の上限と負荷での待ちは含まない）。
+- 専用のagent定義を使うか、forkの条件（本書「会話を引き継ぐ委譲」）を満たす。
+- ユーザーが`Agent`を明示した。
+
+汎用の定義（`general-purpose`・`claude`・省略）で代える時は、依頼本文に`Agentを使う理由: <理由>`の行を書く（ないと起動が拒否される）。
 組み込みの委譲で役割文書を渡す時は、共通の返却契約が届かないため、`agent-toolkit:delegate/references/subagent.md`も読むよう依頼文に書く。
 Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/null`等で標準入力を閉じる。
 
@@ -119,6 +127,8 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 ### 工程別モデル設定
 
 作業の性質に応じて`model_type`を選ぶ。
+繰り返す手順をコード・安いモデル・上位のモデルのどれに任せるかと、安いモデルが上位へ渡す条件は、`agent-basics:design-standards/SKILL.md`「処理の担い手の判定」で決める。
+安いモデルには`chores_fast`か`chores`、上位のモデルには`execute`か`review`を使う。
 
 | `model_type` | 対応する工程 |
 | --- | --- |

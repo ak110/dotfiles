@@ -80,6 +80,13 @@ TASK_STOP_OWNER_MISMATCH = NoticeText(
     "起動を回復した主体と操作の呼出主体が異なる。",
     "起動時の主体から操作してください。",
 )
+GENERIC_AGENT_LAUNCH = NoticeText(
+    "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、人数の上限にもホストの負荷での待ちにも入らない。",
+    "同じ依頼を`agents_server`の`start_submit`（または`atk agents start-submit`）で出してください。"
+    "空きがなくても、順番が来れば始まります。"
+    "`Agent`で代えてよい条件は`agent-toolkit:delegate/SKILL.md`「実行手段」にあります。"
+    "当たる時は、依頼本文に`Agentを使う理由: <理由>`の行を足して出し直してください。",
+)
 SUBAGENT_MONITOR_LAUNCHED = NoticeText(
     "委譲先が`Monitor`を起動した。結果を返した後も`Monitor`の通知が委譲先を再開させ、委譲元へ同じ結果が重ねて届く。",
     "待つ対象を止めた時と結果を返す前に、この`Monitor`を`TaskStop`で止めるか完了を回収してください。",

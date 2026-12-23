@@ -194,13 +194,11 @@ def transfers(
 def time_overruns(
     scope: RepositorySnapshot,
     processing: dict[str, float] | None,
-    selected: dict[tuple[str, str], float],
     now: float,
     *,
-    selection: frozenset[tuple[str, str]] = frozenset(),
     waiting: frozenset[str] = frozenset(),
     completed: frozenset[str] = frozenset(),
-) -> tuple[tuple[tuple[str, float, float, int, bool], ...], tuple[str, ...]] | None:
+) -> tuple[tuple[Overrun, ...], tuple[str, ...]] | None:
     from functools import partial
     from statistics import median
 
@@ -214,7 +212,6 @@ def time_overruns(
 
     if processing is None:
         return None
-    key = scope.repository.key
     durations: list[float] = []
     for path, _, body, state, kind in scope.entries:
         if state == constants.WI_STATE_ADOPTED and kind == constants.WI_TYPE_AWI and path.name in processing:
@@ -230,29 +227,25 @@ def time_overruns(
     estimate = (median(durations), len(durations))
     overdue = []
     missing = []
-    ready = frozenset(scope.readiness.ready)
     for path, _, _, state, kind in scope.entries:
         name = path.name
-        if kind != constants.WI_TYPE_AWI or name in (waiting | completed) or name in scope.readiness.blocked_reasons:
-            continue
-        identity = (key, name)
-        selection_stamp = selected.get(identity)
-        if state != constants.WI_STATE_PROCESSING and (
-            state != constants.WI_STATE_INBOX or name not in ready or (selection_stamp is None and identity not in selection)
+        if (
+            kind != constants.WI_TYPE_AWI
+            or state != constants.WI_STATE_PROCESSING
+            or name in (waiting | completed)
+            or name in scope.readiness.blocked_reasons
         ):
             continue
-        stamp = processing.get(path.name) if state == constants.WI_STATE_PROCESSING else None
-        from_selection = stamp is None
-        if stamp is None:
-            stamp = selection_stamp
+        stamp = processing.get(name)
         if stamp is None:
             missing.append(name)
         elif now - stamp > estimate[0]:
-            overdue.append((name, now - stamp, *estimate, from_selection))
+            overdue.append((name, now - stamp, *estimate))
     return tuple(sorted(overdue)), tuple(sorted(missing))
 
 
-type Overrun = tuple[str, float, float, int, bool]
+type Overrun = tuple[str, float, float, int]
+"""WI、着手からの経過、採用までの中央値、その件数。  pyfltr: allow-comment"""
 
 
 NEW_LANE_MIN_WIS = 8
@@ -389,17 +382,11 @@ def inspect_scope(
         _unattended(ready - observations, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     )
     overruns = ((), ())
-    if any(
-        state == constants.WI_STATE_PROCESSING or (state == constants.WI_STATE_INBOX and (key, path.name) in assigned.selection)
-        for path, _, _, state, kind in scope.entries
-        if kind == constants.WI_TYPE_AWI
-    ):
+    if any(state == constants.WI_STATE_PROCESSING and kind == constants.WI_TYPE_AWI for _, _, _, state, kind in scope.entries):
         overruns = time_overruns(
             scope,
             processing_times(scope.private_notes, now, scope.revision or "HEAD"),
-            assigned.selected_by,
             now,
-            selection=frozenset(assigned.selection),
             completed=frozenset(wi for wi, (reflected, _, _) in reflections.items() if reflected is True) | others,
             waiting=scheduled_observations
             | frozenset(
@@ -464,8 +451,6 @@ def collect_progress_findings(
     answered_uwi_rows: list[tuple[str, str]] = []
     unconfirmed_rows: list[tuple[str, str]] = []
 
-    if assigned.plan_missing:
-        unconfirmed_rows.append(("", "稼働レーンの計画を取得できない"))
     ready_by_target: dict[str, set[str]] = {}
     external_waits: dict[str, set[str]] = {}
     observation_wait: set[str] = set()
@@ -508,11 +493,10 @@ def collect_progress_findings(
                 overdue, unknown = overruns
                 if unknown:
                     unconfirmed_rows.append((key, f"経過の起点未確認{len(unknown)}件（例 {unknown[0]}）"))
-                if any(elapsed > expected * OVERRUN_MULTIPLIER for _, elapsed, expected, _, _ in overdue):
+                if any(elapsed > expected * OVERRUN_MULTIPLIER for _, elapsed, expected, _ in overdue):
                     remarks.add("見込み超過")
-                for wi, elapsed, expected, samples, fallback in overdue:
-                    since = "選定確認から" if fallback else "processingから"
-                    detail = f"{since}{format_elapsed(elapsed)}、採用{samples}件中央値{format_elapsed(expected)}"
+                for wi, elapsed, expected, samples in overdue:
+                    detail = f"processingから{format_elapsed(elapsed)}、採用{samples}件中央値{format_elapsed(expected)}"
                     overrun_rows.append((-elapsed, key, wi, detail))
         for wi in sorted(observations):
             reflected, waiting, available = records.get(wi, (None, None, None))

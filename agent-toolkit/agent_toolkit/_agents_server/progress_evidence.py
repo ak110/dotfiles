@@ -6,11 +6,18 @@ import dataclasses
 import json
 import pathlib
 import re
-from collections.abc import Mapping
+import sqlite3
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING
 
-from agent_toolkit._agents_server import delegation_ownership, progress_evidence_lifecycle
+from agent_toolkit._agents_server import (
+    delegation_ownership,
+    progress_agents,
+    progress_evidence_lifecycle,
+    retained_results,
+)
+from agent_toolkit._agents_server.progress_agents import RunnerAgent
 from agent_toolkit._agents_server.progress_evidence_lifecycle import (
     OID,
     read_deferred_observations,
@@ -33,7 +40,6 @@ if TYPE_CHECKING:
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
     from agent_toolkit._common.session_registry import ResumeInfo
 
-_START_LINE = re.compile(r"^(\S+) (着手待ち|実着手|実再開): (\S+)$")
 _MENTIONED_WI = re.compile(rf"(?<![\w.-]){DATED_NAME.pattern}(?![\w.-])")
 
 type RepositoryIdentity = tuple[pathlib.Path, pathlib.Path, str]
@@ -50,19 +56,15 @@ class LaneEvidence:
 class Assignments:
     wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     targets: set[str] = dataclasses.field(default_factory=set)
-    ended_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     failed_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    selected_by: dict[tuple[str, str], float] = dataclasses.field(default_factory=dict)
     observation_only: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     uncertain: set[str] = dataclasses.field(default_factory=set)
     started: dict[tuple[str, str], tuple[float, bool]] = dataclasses.field(default_factory=dict)
     complete: bool = False
     missing: str = "委譲した担当の一部を、受領記録と照合できない"
     """`complete`でない理由。  pyfltr: allow-comment"""
-    unassigned_sessions: int = 0
     terminal_sessions: set[str] = dataclasses.field(default_factory=set)
-    plan_missing: bool = False
     live_sessions: frozenset[str] | None = None
     receipts: set[tuple[str, str, str]] = dataclasses.field(default_factory=set)
     last_activity: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -71,10 +73,8 @@ class Assignments:
     lane_worktrees: dict[tuple[str, str], pathlib.Path] = dataclasses.field(default_factory=dict)
     lane_records: dict[tuple[str, str], LaneEvidence] = dataclasses.field(default_factory=dict)
     executor_pids: set[int] = dataclasses.field(default_factory=set)
-    handoffs: dict[str, str | None] = dataclasses.field(default_factory=dict)
-    review_failures: dict[tuple[str, int], float] = dataclasses.field(default_factory=dict)
-    review_history_missing: bool = False
-    latest_review: dict[pathlib.Path, tuple[float, str, str | None]] = dataclasses.field(default_factory=dict)
+    latest_review: dict[pathlib.Path, tuple[float, str, str | None, str | None]] = dataclasses.field(default_factory=dict)
+    """レビューした場所ごとの、時刻・対象HEAD・問題・頼んだレーンの担当。  pyfltr: allow-comment"""
     lane_verification: dict[tuple[str, str], tuple[pathlib.Path, str, str]] = dataclasses.field(default_factory=dict)
     pending_handoffs: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     publication_results: dict[pathlib.Path, tuple[float, str | None, str | None]] = dataclasses.field(default_factory=dict)
@@ -89,10 +89,14 @@ class Assignments:
 
 @dataclasses.dataclass(frozen=True)
 class _LaneAssignment:
+    label: str
     common_dir: pathlib.Path
     pending: frozenset[str]
     verification: tuple[str, str] | None
     initial_head: str | None = None
+    allocated_at: str | None = None
+    begun: bool = False
+    """割り当てたWIのどれかを処理し終えた。  pyfltr: allow-comment"""
 
 
 def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] | None:
@@ -124,14 +128,13 @@ def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] |
 def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment | None:
     from agent_toolkit._atk import lane_records
 
-    lane = inputs.get("レーン識別子", "")
     path = pathlib.Path(inputs.get("所有登録", ""))
+    lane = path.stem
     if (
-        inputs.get("担当種別") != "レーン担当"
-        or not lane_records.LANE.fullmatch(lane)
+        not lane_records.LANE.fullmatch(lane)
         or not path.is_absolute()
         or path.parent.parent != lane_records.lanes_root()
-        or path.name != f"{lane}.json"
+        or path.suffix != ".json"
     ):
         return None
     record = json.loads(read_evidence(path))
@@ -149,34 +152,22 @@ def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment |
     ):
         return None
     return _LaneAssignment(
+        lane_records.display_lane(record),
         pathlib.Path(record["common_dir"]).resolve(),
         frozenset(selected) - frozenset(finished),
         _verification_failure(record, path.with_name(f"{lane}-integration")),
         record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
+        record.get("lane_started_at"),
+        bool(finished),
     )
 
 
-def _starts(
-    root: pathlib.Path, inputs: dict, pending: frozenset[str], now: float
-) -> tuple[dict[str, tuple[float, bool]], dict[str, float]]:
-    events: dict[str, tuple[float, bool]] = {}
-    selected: dict[str, float] = {}
-    lines = read_owned_evidence(root, inputs.get("引き継ぎ記録先")).splitlines()
-    for line in lines:
-        match = _START_LINE.fullmatch(line)
-        if match:
-            time, event, names = match.groups()
-            stamp = checked(partial(read_timestamp, time, now), None)
-            if stamp is None:
-                continue
-            for name in names.split(","):
-                previous = events.get(name)
-                started = event != "着手待ち"
-                if name in pending and (previous is None or stamp >= previous[0]):
-                    events[name] = (stamp, started)
-                if name in pending and not started:
-                    selected[name] = max(stamp, selected.get(name, stamp))
-    return events, selected
+def _ended_before_allocation(info: ResumeInfo, lane: _LaneAssignment, now: float) -> bool:
+    """同じ番号のレーンを使い回す前の割り当てで終わった担当かを返す。  pyfltr: allow-comment"""
+    ended, allocated = (
+        checked(partial(read_timestamp, value, now), None) for value in (info.session_updated_at, lane.allocated_at)
+    )
+    return ended is not None and allocated is not None and ended < allocated
 
 
 def _role(info: ResumeInfo) -> str | None:
@@ -187,17 +178,29 @@ def _role(info: ResumeInfo) -> str | None:
 
 
 def assignments(
-    session_id: str, snapshot: ProgressWiSnapshot, state: dict, now: float, *, environment: Mapping[str, str] | None = None
+    session_id: str | None,
+    snapshot: ProgressWiSnapshot,
+    state: dict,
+    now: float,
+    *,
+    environment: Mapping[str, str] | None = None,
 ) -> Assignments:
+    """担当の割り当てを読む。`session_id`は管理サービスの担当を持つ会話で、runnerの担当は会話によらず全て読む。
+
+    pyfltr: allow-comment
+    """
     from agent_toolkit._atk import managed_temp
+    from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 
     result = Assignments()
     tracked = state.get("agents_server_sessions", {})
-    root = managed_temp.find_session_temp(session_id)
-    if not isinstance(tracked, dict) or len(tracked) > 256 or root is None:
+    root = managed_temp.find_session_temp(session_id) if session_id else None
+    if not isinstance(tracked, dict) or len(tracked) > 256 or (tracked and root is None):
         result.missing = "会話の委譲の記録か一時領域を読めない"
         return result
-    if environment is None:
+    if session_id is None:
+        owner, live = None, None
+    elif environment is None:
         owner, live = progress_coverage(session_id, activity=result.last_activity)
     else:
         owner, live = progress_coverage(
@@ -205,22 +208,35 @@ def assignments(
         )
     result.complete = live is not None
     if live is None:
-        result.missing = "担当の稼働の記録を読めない"
-    result.live_sessions = frozenset(live) if live is not None else None
-    owned = owner or session_id
+        result.missing = "担当の稼働の記録を読めない" if session_id else "オーケストレーターの会話を1つに決められない"
+    if live is None and not _managed_workers():
+        # 管理サービスの担当が全て終わっていれば、読めない投影や終わった担当の記録は判定を妨げない。  # pyfltr: allow-comment
+        live = {}
+        result.complete = settled = True
+    else:
+        settled = False
+    agents: list[RunnerAgent] = []
+    unread = None
+    try:
+        agents = progress_agents.read()
+    except (OSError, ValueError, sqlite3.Error) as error:
+        unread = f"担当のDBを読めない（{type(error).__name__}）"
+    running = {agent.session for agent in agents if agent.active}
+    result.live_sessions = frozenset(live.keys() | running) if live is not None else None
     by_wi: dict[str, list[RepositoryIdentity]] = {}
+    processing: set[tuple[str, str]] = set()
     for scope in snapshot.repositories:
         identity = scope.repository.worktree.resolve(), scope.repository.common_dir.resolve(), scope.repository.key
         for entry in scope.entries:
             by_wi.setdefault(entry[0].name, []).append(identity)
+            if entry[3] == WI_STATE_PROCESSING:
+                processing.add((scope.repository.key, entry[0].name))
 
-    missing_plans: tuple[dict[pathlib.Path, set[str]], bool] = ({}, True)
-    plans, result.plan_missing = checked(partial(_owned_plan_wis, owned), missing_plans) if live else ({}, False)
-    result.complete = result.complete and not result.plan_missing
     target_keys = tuple((scope.repository.common_dir.resolve(), scope.repository.key) for scope in snapshot.repositories)
-    assign = _AssignmentScan(result, owned, live, by_wi, now, plans, target_keys)
-    grants = {grant.session_id: grant for grant in delegation_ownership.children(session_id)}
-    outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
+    assign = _AssignmentScan(result, owner or session_id or "", live, by_wi, now, target_keys, processing)
+    grants = {grant.session_id: grant for grant in delegation_ownership.children(session_id)} if session_id else {}
+    physical = delegation_ownership.physical_children(session_id) if session_id else ()
+    outgoing = {grant.session_id for grant in physical if grant.owner != session_id}
     covered_records = tracked.keys() - outgoing - grants.keys()
     for session in covered_records:
         _assigned_session(assign, session, tracked[session], root)
@@ -235,28 +251,24 @@ def assignments(
         covered = _lane_reviews(assign, {session for _, session in result.lane_worktrees})
         if live.keys() - covered_records - grants.keys() - covered:
             result.complete = False
+    result.complete |= settled
+    _runner_agents(assign, agents)
+    if unread is not None:
+        result.complete, result.missing = False, unread
     return result
 
 
-def _owned_plan_wis(owner: str) -> tuple[dict[pathlib.Path, set[str]], bool]:
-    from agent_toolkit._plan import locations, owner_records, structure
+def _managed_workers() -> bool:
+    """管理サービスで動く担当が残っているかを返す。  pyfltr: allow-comment"""
+    from agent_toolkit._common import registry_index, session_registry
 
-    plans: dict[pathlib.Path, set[str]] = {}
-    missing = False
-    root = locations.working_plans_root()
-    for record in root.rglob("*.owner.json"):
-        main = record.with_name(record.name.removesuffix(".owner.json") + ".md")
-        if record.is_symlink() or owner_records.read_owner_session_id(main) != owner:
+    for name, entry in registry_index.entries().items():
+        if not entry.pending and not entry.claimed:
             continue
-        body = checked(partial(read_owned_evidence, root, str(main)), None)
-        metadata, errors = structure.parse_plan_metadata(body) if body is not None else (None, [])
-        if metadata is None or errors:
-            missing = True
-            continue
-        target = pathlib.Path(metadata.values.get("対象リポジトリ", ""))
-        if target.is_absolute():
-            plans.setdefault(target.resolve(), set()).update(name for name, _ in metadata.related_wi)
-    return plans, missing
+        phase = session_registry.resolve(name).phase
+        if phase in session_registry.ACTIVE_PHASES or phase is session_registry.Phase.UNREADABLE:
+            return True
+    return False
 
 
 def _tracked_sessions(session: str) -> dict:
@@ -273,8 +285,66 @@ class _AssignmentScan:
     live: dict[str, str | None] | None
     by_wi: dict[str, list[RepositoryIdentity]]
     now: float
-    plans: dict[pathlib.Path, set[str]] = dataclasses.field(default_factory=dict)
     target_keys: tuple[tuple[pathlib.Path, str], ...] = ()
+    processing: set[tuple[str, str]] = dataclasses.field(default_factory=set)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Worker:
+    """記録の置き場所によらず、判定に使う担当の事実。  pyfltr: allow-comment"""
+
+    session: str
+    info: ResumeInfo
+    active: bool
+    received: Callable[[frozenset[str]], frozenset[str]]
+    """割り当てたWIのうち、担当が受け取ったもの。  pyfltr: allow-comment"""
+    result_waiting: Callable[[], bool]
+    conversation: str | None = None
+    ancestors: tuple[str, ...] = ()
+    """起動した担当から順にたどった先。  pyfltr: allow-comment"""
+
+
+def _runner_agents(scan: _AssignmentScan, agents: list[RunnerAgent]) -> None:
+    result = scan.result
+    known = {agent.session: agent for agent in agents}
+    occupied = {(_role(agent.info), agent.info.cwd) for agent in agents if agent.active and agent.info is not None}
+    # レビューの結果を頼んだレーンへ結び付けるため、レーンの担当を先に読む。  # pyfltr: allow-comment
+    for agent in sorted(agents, key=lambda agent: agent.info is not None and _role(agent.info) == "exec-review"):
+        ancestors = _ancestors(agent, known)
+        if agent.active:
+            result.executor_pids.update(progress_agents.engine_processes(agent.engine))
+            # 配下の担当が動いている間は、起動した担当も進んでいる。  # pyfltr: allow-comment
+            for session in (agent.session, *ancestors):
+                result.last_activity[session] = max(agent.activity, result.last_activity.get(session, ""))
+        else:
+            result.terminal_sessions.add(agent.session)
+        if agent.active or agent.result_waiting:
+            result.session_rows[agent.session] = agent.row
+        if (info := agent.info) is None:
+            continue
+        # 同じ場所を後の担当が引き継いでいれば、終わったレーン担当の割り当ては残っていない。  # pyfltr: allow-comment
+        if not agent.active and _role(info) == "exec" and ("exec", info.cwd) in occupied:
+            continue
+        _project(
+            scan,
+            _Worker(
+                agent.session,
+                info,
+                agent.active,
+                lambda pending, started=agent.conversation is not None: pending if started else frozenset(),
+                lambda waiting=agent.result_waiting: waiting,
+                agent.conversation,
+                ancestors,
+            ),
+        )
+
+
+def _ancestors(agent: RunnerAgent, known: Mapping[str, RunnerAgent]) -> tuple[str, ...]:
+    found: list[str] = []
+    while (parent := known.get(agent.row["parent_session_id"] or "")) is not None and parent.session not in found:
+        found.append(parent.session)
+        agent = parent
+    return tuple(found)
 
 
 def _lane_reviews(scan: _AssignmentScan, lanes: set[str]) -> set[str]:
@@ -304,8 +374,6 @@ def _lane_reviews(scan: _AssignmentScan, lanes: set[str]) -> set[str]:
                 inputs = checked(partial(task_documents.task_prompt_inputs, info.launch_info.prompt), None)
                 if inputs is not None:
                     read_review(scan.result, session, info, inputs, active, scan.now)
-                elif active:
-                    scan.result.unassigned_sessions += 1
     return covered
 
 
@@ -317,12 +385,10 @@ def _assign_freeform(scan: _AssignmentScan, info: ResumeInfo) -> None:
         if len(keys) == 1:
             key = next(iter(keys))
             scan.result.wis.update((key, name) for name in names)
-            return
-    scan.result.unassigned_sessions += 1
 
 
 def _assigned_session(
-    scan: _AssignmentScan, session: str, record: object, root: pathlib.Path, *, physical_root: str | None = None
+    scan: _AssignmentScan, session: str, record: object, root: pathlib.Path | None, *, physical_root: str | None = None
 ) -> None:
     from agent_toolkit._common import session_registry
 
@@ -357,8 +423,21 @@ def _assigned_session(
         if active:
             uncertain()
         return
-    if "\n## 前任からの引き継ぎ\n" in info.launch_info.prompt:
-        result.handoffs[session] = info.launch_info.created_at
+    _project(
+        scan,
+        _Worker(
+            session,
+            info,
+            active,
+            partial(read_receipt, record, session, current, root),
+            lambda: retained_results.read_retained_result(scan.owner, session, expected_turn_seq=info.turn_seq) is not None,
+        ),
+    )
+
+
+def _project(scan: _AssignmentScan, worker: _Worker) -> None:
+    result, session, info, active = scan.result, worker.session, worker.info, worker.active
+    terminal = not active
     role = _role(info)
     if role is None:
         if active:
@@ -366,8 +445,6 @@ def _assigned_session(
         return
     inputs = checked(partial(task_documents.task_prompt_inputs, info.launch_info.prompt), None)
     if inputs is None:
-        if active:
-            result.unassigned_sessions += 1
         return
     # 旧名は改名前に起動した公開担当の記録を読むために受ける。  # pyfltr: allow-comment
     if role in {"publication", "session-termination"}:
@@ -376,29 +453,40 @@ def _assigned_session(
             read_deferred_observations(result, info, inputs, scan.by_wi)
         return
     if role == "exec-review":
-        read_review(result, session, info, inputs, active, scan.now)
+        read_review(
+            result,
+            session,
+            info,
+            inputs,
+            active,
+            scan.now,
+            conversation=worker.conversation,
+            lane=next((name for name in worker.ancestors if any(name == lane for _, lane in result.lane_worktrees)), None),
+        )
         return
-    if (terminal and role != "exec") or role in {
-        "wi-draft-review",
-        "similar-review",
-        "reader-fit-review",
-        "ui-ux-review",
-    }:
-        return
-    if role != "exec":
-        uncertain()
+    # ほかの役割は、割り当てのWIを処理しない。  # pyfltr: allow-comment
+    if role != "exec" or inputs.get("担当種別") != "レーン担当":
         return
     lane = checked(partial(_current_lane, info, inputs), None)
     if lane is None:
         if active:
-            uncertain()
+            result.complete = False
         return
-    planned = scan.plans.get(pathlib.Path(info.cwd).resolve(), set()) if active else set()
-    pending = lane.pending | planned
-    handoff = terminal_handoff(scan.owner, session, info, scan.now) if terminal and pending else None
-    received = read_receipt(record, session, current, root, pending)
-    missing_starts: tuple[dict[str, tuple[float, bool]], dict[str, float]] = ({}, {})
-    starts, selected_by = checked(partial(_starts, root, inputs, pending, scan.now), missing_starts)
+    if terminal and _ended_before_allocation(info, lane, scan.now):
+        return
+    pending = lane.pending
+    handoff = terminal_handoff(worker.result_waiting, info, scan.now) if terminal and pending else None
+    received = worker.received(pending)
+    launched = max(
+        (
+            stamp
+            for value in (info.launch_info.created_at, lane.allocated_at)
+            if (stamp := checked(partial(read_timestamp, value, scan.now), None)) is not None
+        ),
+        default=None,
+    )
+    # 1件でも着手していれば、残りは順番を待っている。  # pyfltr: allow-comment
+    begun = lane.begun or any((key, name) in scan.processing for _, key in scan.target_keys for name in pending)
     lane_targets = {key for common, key in scan.target_keys if common == lane.common_dir}
     if active and len(lane_targets) == 1:
         key = next(iter(lane_targets))
@@ -407,20 +495,18 @@ def _assigned_session(
         if lane.verification is not None:
             result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
     for target in lane_targets:
-        if (label := inputs.get("レーン識別子")) is None:
-            continue
         target_names = (
             pending
             if len(lane_targets) == 1
             else frozenset(name for name in pending if any(key == target for _, _, key in scan.by_wi.get(name, ())))
         )
         if target_names or len(lane_targets) == 1:
-            result.lane_records[(target, session)] = LaneEvidence(label, target_names, lane.initial_head)
+            result.lane_records[(target, session)] = LaneEvidence(lane.label, target_names, lane.initial_head)
     for name in pending:
         keys = [key for _, directory, key in scan.by_wi.get(name, ()) if directory == lane.common_dir]
         if len(keys) != 1:
             if active:
-                uncertain()
+                result.complete = False
             continue
         key = keys[0]
         identity = (key, name)
@@ -429,8 +515,6 @@ def _assigned_session(
             result.lane_pending.setdefault((key, session), set()).add(name)
             if lane.verification is not None:
                 result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
-        if (selected_at := selected_by.get(name)) is not None and selected_at <= scan.now:
-            result.selected_by[identity] = min(selected_at, result.selected_by.get(identity, selected_at))
         if active:
             result.selection.add(identity)
         if name in received:
@@ -439,15 +523,11 @@ def _assigned_session(
                 result.receipts.add((session, key, name))
                 result.targets.add(key)
             elif terminal:
-                result.ended_wis.add(identity)
                 if handoff is not None:
                     result.pending_handoffs[identity] = handoff
                 if info.status in {"failed", "interrupted"}:
                     result.failed_wis.add(identity)
         elif active:
             result.uncertain.add(key)
-        if name in starts:
-            previous = result.started.get(identity)
-            if previous is None or previous < starts[name]:
-                result.started[identity] = starts[name]
-    return
+        if active and launched is not None:
+            result.started[identity] = launched, begun or identity in scan.processing

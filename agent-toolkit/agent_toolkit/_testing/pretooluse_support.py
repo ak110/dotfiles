@@ -18,9 +18,6 @@ _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-_EXECUTE_REVIEW_TASK_NAMES: tuple[str, ...] = ("exec-review.subagent.md",)
-
-
 def _run_hook_in_process(
     subcommand: str,
     payload: object,
@@ -209,17 +206,6 @@ def _read_session_state(state_dir: pathlib.Path, session_id: str) -> dict:
     del state_dir
     path = state_path(session_id)
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _stage_model_env(tmp_path: pathlib.Path, value: str) -> dict[str, str]:
-    config_home = tmp_path / "config"
-    config_dir = config_home / "agent-toolkit"
-    config_dir.mkdir(parents=True)
-    (config_dir / "config.json").write_text(
-        json.dumps({"review_engine": value}),
-        encoding="utf-8",
-    )
-    return {"XDG_CONFIG_HOME": str(config_home)}
 
 
 def _user_facing_payload(field: str, value: str) -> dict:

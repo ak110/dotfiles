@@ -144,7 +144,7 @@ def _repository(
         report.unknown("duration", "採用実績が不足し、見込み超過を判定できない", key)
     else:
         overdue, missing = observed.overruns
-        for wi, elapsed, median, samples, fallback in overdue:
+        for wi, elapsed, median, samples in overdue:
             lanes = [
                 {"lane": lane.label, "session_id": session, "state": "active"}
                 for (target, session), lane in assigned.lane_records.items()
@@ -157,7 +157,6 @@ def _repository(
                 elapsed_seconds=int(elapsed),
                 median_seconds=int(median),
                 samples=samples,
-                since="selection" if fallback else "processing",
                 lanes=lanes,
             )
         if missing:
@@ -270,14 +269,15 @@ def _sessions(
         if filter_targets is not None and session not in related:
             continue
         row = {key: source[key] for key in session_fields if isinstance(source.get(key), str | bool)}
-        saved = progress_history.checked(partial(progress_history.read_timestamp, source.get("updated_at"), now), None)
-        row.update(session_id=session, seconds_since_activity=int(now - saved) if saved is not None else None)
+        # 照会の間に動いた担当は、照会を始めた時刻より後に記録される。  # pyfltr: allow-comment
+        saved = progress_history.checked(
+            partial(progress_history.read_timestamp, source.get("updated_at"), now, future=True), None
+        )
+        row.update(session_id=session, seconds_since_activity=int(max(now - saved, 0)) if saved is not None else None)
         started = progress_history.checked(partial(progress_history.read_timestamp, source.get("started_at"), now), None)
         if started is not None:
             row["elapsed_seconds"] = int(now - started)
         report.sessions.append(row)
-    if assigned.review_history_missing or assigned.plan_missing:
-        report.unknown("review", "管理表または対応する計画を確認できない")
     for target, session, description in progress_evidence_lifecycle.review_problems(assigned):
         report.issue("review_unresolved", target, session_id=session, description=description)
     for (target, wi), description in sorted(assigned.pending_handoffs.items()):
@@ -417,6 +417,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
 
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
+    """管理サービスの担当の記録を読む会話を返す。1つに決まらなければNoneとする。  pyfltr: allow-comment"""
     identity = shared_roots.resolve_conversation_root(os.environ)
     if identity is not None and identity.mapping_confirmed:
         return identity.current_session_id, os.environ
@@ -425,6 +426,8 @@ def _coordinator() -> tuple[str | None, Mapping[str, str]]:
         for session in session_activity.living_root_session_ids()
         if progress_history.checked(partial(snapshot.progress_sources, session), {})
     ]
+    if not roots and identity is not None:
+        roots = [identity.current_session_id]
     if len(roots) != 1:
         return None, os.environ
     (session,) = roots
@@ -628,11 +631,8 @@ def collect(
     if not progress.registered:
         report.unknown("wi_queue", "登録対象を確認できない", target)
     session_id, env = _coordinator()
-    assigned = (
-        progress_evidence.assignments(session_id, progress, session_state.read_state(session_id), now, environment=env)
-        if session_id
-        else progress_evidence.Assignments(missing="オーケストレーターの会話を1つに決められない")
-    )
+    state = session_state.read_state(session_id) if session_id else {}
+    assigned = progress_evidence.assignments(session_id, progress, state, now, environment=env)
     report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
     if not assigned.complete:
         report.unknown(
