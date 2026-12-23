@@ -1,12 +1,12 @@
 """Codexの管理daemonへの接続を判定し、接続がないときだけ再起動するCLI。 pyfltr: allow-comment"""
 
 import argparse
-import io
 import json
 import shutil
 import sys
 
 import argcomplete
+from agent_toolkit._atk import outcome
 from agent_toolkit._common import json_lines
 
 from pytools._internal import codex_daemon_clients, codex_runtime, common
@@ -21,9 +21,7 @@ def main(argv: list[str] | None = None) -> int:
 
     終了コードは、再起動した・不要・`--check`で接続なしが0、延期（接続あり・判定不能）が2、再起動の失敗が1。
     """
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "Codexの管理daemon（codex app-server daemon）への接続を判定し、接続が無い時だけ再起動する。"

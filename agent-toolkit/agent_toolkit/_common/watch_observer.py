@@ -49,6 +49,18 @@ private-notes（約12,000ファイル）の再帰スナップショットは2026
 """
 
 
+def stop_observer(observer: BaseObserver) -> list[BaseException]:
+    errors: list[BaseException] = []
+    for operation in (observer.stop, observer.join):
+        if operation == observer.join and observer.ident is None:
+            continue
+        try:
+            operation()
+        except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めて呼び出し元がまとめて再送出する
+            errors.append(error)
+    return errors
+
+
 def new_observer() -> BaseObserver:
     """watchdogが標準で選ぶObserverを、登録した監視先の変更だけを受ける形で作る。
 

@@ -180,6 +180,21 @@ def test_cli_rejects_detailed_marker_in_draft(
     assert not list(layout.iter_entry_paths(notes))
 
 
+def test_cli_takes_dependencies_from_the_shown_frontmatter(
+    drafts: tuple[pathlib.Path, Callable[..., int]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`atk wi show`が出す`depends_on`を残した原稿を、そのまま投入できる。  pyfltr: allow-comment"""
+    notes, add = drafts
+    shown = _draft("A").replace("---\n", "---\ndepends_on:\n- before.md\n", 1)
+
+    assert add(shown, options=("--depends-on", "other.md")) == 1
+    assert "depends_on" in capsys.readouterr().err
+    assert add(shown) == 0
+
+    _, metadata, _ = _saved(notes)["A"]
+    assert metadata["depends_on"] == ["before.md"]
+
+
 def test_cli_saves_detailed_awi_on_hold(drafts: tuple[pathlib.Path, Callable[..., int]]) -> None:
     notes, add = drafts
 

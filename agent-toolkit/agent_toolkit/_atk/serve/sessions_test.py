@@ -41,7 +41,7 @@ async def test_session_stream_restores_long_rpc_response_and_notifications(tmp_p
     )
     stream.feed_eof()
 
-    await client._process_stream(stream)
+    await client._read_events(stream)
 
     assert context.state.host_status["remote-host"] == "connected"
     assert json.loads(queue.get_nowait()) == {"type": "refresh"}
@@ -275,7 +275,7 @@ async def test_remote_list_accepts_response_slower_than_read_timeout(
             advanced = asyncio.Event()
             loop.call_later(0, advanced.set)
             await advanced.wait()
-            await client._process_stream(stream)
+            await client._read_events(stream)
 
     responder = asyncio.ensure_future(respond_late())
     entries, warnings = await sessions.list_sessions(context)
@@ -398,7 +398,7 @@ async def test_remote_change_notifications_are_relayed_to_subscribers(tmp_path: 
     )
     stream.feed_eof()
 
-    await client._process_stream(stream)
+    await client._read_events(stream)
 
     assert json.loads(queue.get_nowait()) == {
         "type": "record",
@@ -410,7 +410,7 @@ async def test_remote_change_notifications_are_relayed_to_subscribers(tmp_path: 
     stream = asyncio.StreamReader()
     stream.feed_data(b'{"type":"refresh"}\n')
     stream.feed_eof()
-    await client._process_stream(stream)
+    await client._read_events(stream)
     assert json.loads(queue.get_nowait()) == {"type": "refresh"}
 
 
