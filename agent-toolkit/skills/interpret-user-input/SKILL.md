@@ -25,7 +25,7 @@ description: >
 | 伝言（`/intervene`） | 会話がないため、返事が要る時は報告用UWI | `agent-toolkit:process-loop/SKILL.md`「交代とturnの返却」 |
 | UWIの回答 | 同じUWIのスレッド | `agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」 |
 | AWIの`## ユーザーコメント` | 会話で頼まれた時はその会話、それ以外は報告用UWI | `agent-toolkit:process-user-comments/SKILL.md` |
-| ユーザーが画面で書いたWIの本文 | 同上 | `agent-toolkit:intake-request/SKILL.md` |
+| ユーザーが直接書いたWIの本文（画面でもCLIでも） | 同上 | `agent-toolkit:intake-request/SKILL.md` |
 
 原文の具体化と割り込みの処理は`agent-toolkit:interpret-user-input/references/resolve-user-input.md`を参照する。
 
