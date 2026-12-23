@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,15 @@ def test_registered_source_retry_and_repeat(tmp_path: Path, monkeypatch: pytest.
     assert row["repo"] == sources[0]["repo"]
     assert row["candidates"][0]["count"] == 2
     assert args[0] == args[1] == args[2]
+
+
+def test_failed_source_shows_the_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    command = "import sys; sys.exit('接続を拒否された password=himitsu-no-atai')"
+    source: config_settings.OpsSource = {"name": "app", "repo": "example.org/team/app", "argv": [sys.executable, "-c", command]}
+    row = operations.check(tmp_path, [source], 100000)[-1]
+    assert row["status"] == "失敗"
+    assert "接続を拒否された" in row.get("error", "") and "himitsu" not in row.get("error", "")
 
 
 def test_rotated_log_and_single_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

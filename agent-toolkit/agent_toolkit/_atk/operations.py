@@ -16,7 +16,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 from agent_toolkit._atk import config_settings, outcome
 from agent_toolkit._common import file_lock, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 from agent_toolkit._common.json_lines import split_lines
 
 _REPO = "github.com/ak110/dotfiles"
@@ -88,6 +88,11 @@ def _run(argv: list[str]) -> str:
     return process_tree.run_with_timeout(
         argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=True
     ).stdout
+
+
+def _reason(error: Exception) -> str:
+    detail = (error.stderr if isinstance(error, subprocess.CalledProcessError) else None) or str(error)
+    return f"{type(error).__name__}: {diagnostic_excerpt(detail, prefix_chars=300, collapse_whitespace=True)}"
 
 
 def _journal_message(data: dict[str, Any]) -> str:
@@ -236,7 +241,7 @@ def check(root: Path, sources: list[config_settings.OpsSource], now: float) -> l
             cursor = {**old, "failures": old.get("failures", 0) + 1}
             row.update(
                 status="失敗",
-                error=type(exc).__name__,
+                error=_reason(exc),
                 failures=cursor["failures"],
                 next_action="観測元の接続、読取権限、ログの形式を確認して再実行してください",
             )
@@ -263,7 +268,7 @@ def dispatch() -> int:
         rows = _inspect()
     except (OSError, ValueError, TypeError) as exc:
         outcome.report_failure(
-            f"ログの点検を実行できません: {type(exc).__name__}",
+            f"ログの点検を実行できません: {_reason(exc)}",
             next_action="ops_sourcesと状態ディレクトリのoperations.jsonの形式と読取・書込権限を確認してください",
         )
         return 1
