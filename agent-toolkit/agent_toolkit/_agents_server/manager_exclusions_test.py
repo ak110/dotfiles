@@ -507,8 +507,7 @@ async def test_changed_model_failure_on_every_candidate_stops_after_each_candida
         started = await manager.start("plan", "調査", str(tmp_path))
         assert started["status"] == "running" and started["engine"] == "codex"
         release.set()
-        async with asyncio.timeout(10):
-            result = await manager.wait()
+        result = await manager.wait()
         assert result["status"] == "failed"
         assert result["error"]["configuredModelChanged"] is True
         assert len(codex.start_calls) + len(claude.start_calls) <= len(candidates)

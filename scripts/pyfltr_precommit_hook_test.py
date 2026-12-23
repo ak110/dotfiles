@@ -211,8 +211,7 @@ def _occupied_slots(tmp_path: pathlib.Path) -> Iterator[tuple[dict[str, str], Ca
         process_tree.process_scope(command, env=env, stdin=subprocess.PIPE) as first,
         process_tree.process_scope(command, env=env, stdin=subprocess.PIPE) as second,
     ):
-        deadline = time.monotonic() + 10
-        while len(execution_slot.read_owners(cache / "locks")) != 2 and time.monotonic() < deadline:
+        while len(execution_slot.read_owners(cache / "locks")) != 2:
             time.sleep(0.02)
         assert {holder.pid for holder in execution_slot.read_owners(cache / "locks")} == {first.pid, second.pid}
 
@@ -220,7 +219,7 @@ def _occupied_slots(tmp_path: pathlib.Path) -> Iterator[tuple[dict[str, str], Ca
             for holder in (first, second):
                 assert holder.stdin is not None
                 holder.stdin.close()
-                assert holder.wait(timeout=10) == 0
+                assert holder.wait() == 0
 
         yield env, release
         release()
@@ -453,7 +452,7 @@ def test_commit_checks_verification_records_for_deleted_files(tmp_path: pathlib.
         },
         commit_message="基点",
     )
-    subprocess.run([sys.executable, "-m", "pyfltr", "verification-sync", "--update", skill], cwd=repo, check=True, timeout=30)
+    subprocess.run([sys.executable, "-m", "pyfltr", "verification-sync", "--update", skill], cwd=repo, check=True)
     commit_all(repo, "記録")
     run_git(repo, "rm", "-q", deleted)
     result = subprocess.run(

@@ -484,8 +484,7 @@ class TestStartupOrder:
             events.append(("start", name, publish_shared, permit_alias))
             if not publish_shared:
                 # 1件ずつ確認すると、もう一方が開始しないため時間切れになる。  # pyfltr: allow-comment
-                async with asyncio.timeout(5):
-                    await isolated.wait()
+                await isolated.wait()
             events.append(("end", name, publish_shared, permit_alias))
             return _STARTUP_OUTCOME(True, f"{name}を確認")
 

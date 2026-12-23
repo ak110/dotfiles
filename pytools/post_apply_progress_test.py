@@ -79,7 +79,7 @@ def test_parallel_warmup_keeps_root_order_and_worker_log_capture(monkeypatch, tm
 
         async def dependency(command):
             if Path(command[-2]).parents[1].name == "first":
-                await asyncio.wait_for(second_done.wait(), 5)
+                await second_done.wait()
             else:
                 second_done.set()
             return warmup.plugin_warmup.CommandOutcome(command, subprocess.CompletedProcess(command, 0, "", ""), 0)

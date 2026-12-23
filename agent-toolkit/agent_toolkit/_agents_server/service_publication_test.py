@@ -49,8 +49,7 @@ def _exited_process() -> str:
         identity = service_transport.process_identity(process.pid)
     # Windowsは終了したプロセスもhandleが残る間は開けるため、起動した側のhandleを手放し、他のhandle保持者が手放すまで待つ。
     del process
-    deadline = time.monotonic() + 10
-    while service_transport.process_alive(identity) and time.monotonic() < deadline:
+    while service_transport.process_alive(identity):
         time.sleep(0.05)
     assert not service_transport.process_alive(identity)
     return identity

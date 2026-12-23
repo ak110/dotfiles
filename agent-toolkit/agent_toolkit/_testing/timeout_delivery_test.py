@@ -80,3 +80,26 @@ def test_timeout_inside_a_phase_is_reported_once(tmp_path: pathlib.Path, phase: 
     assert problems["test_next"] == [], output
     (message,) = problems["test_target"]
     assert "Timeout (>1.0s)" in message, output
+
+
+@pytest.mark.parametrize("body", ["assert False", "time.sleep(2)", "stuck()"])
+def test_cleanup_that_never_ends_after_a_failure_is_stopped(tmp_path: pathlib.Path, body: str) -> None:
+    """失敗か時間切れの後の後始末が終わらなくても、その試験だけを失敗にして次へ進む。  pyfltr: allow-comment"""
+    output, problems = _run(
+        tmp_path,
+        "import threading, time, pytest\n"
+        "def stuck():\n"
+        "    try:\n"
+        "        time.sleep(2)\n"
+        "    finally:\n"
+        "        threading.Event().wait()\n"
+        "@pytest.fixture\n"
+        "def resource():\n"
+        "    yield\n"
+        "    threading.Event().wait()\n"
+        f"def test_target(resource): {body}\n"
+        "def test_next(): pass\n",
+    )
+    assert problems["test_next"] == [], output
+    assert len(problems["test_target"]) == 2, output
+    assert "Timeout (>1.0s)" in problems["test_target"][-1], output

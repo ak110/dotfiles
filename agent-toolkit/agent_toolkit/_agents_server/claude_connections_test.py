@@ -498,9 +498,7 @@ async def test_slow_mcp_recovery_keeps_start_budget_and_updates_show(
             client_factory=lambda _options: client,
         )
         install_backend(manager, "claude", backend)
-        public = responses.public_start_response(
-            await asyncio.wait_for(manager.start("plan", "調査", str(tmp_path)), timeout=2)
-        )
+        public = responses.public_start_response(await manager.start("plan", "調査", str(tmp_path)))
         assert "回復中" in public["warnings"][0]
         assert "CONNECT_TIMEOUT" in public["warnings"][0]
         client.release.set()

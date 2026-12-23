@@ -122,16 +122,14 @@ async def test_explore_reaches_cli_on_start_and_resume(tmp_path: pathlib.Path, m
     fake.write_text(source.replace("prompt[-20:]", 'prompt[-20:] + "\\n状態: completed"'), encoding="utf-8")
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("GitとPythonと読取MCPで調査", str(tmp_path), launch_kind="explore")
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         assert session.agent_message.endswith("GitとPythonと読取MCPで調査\n状態: completed")
         resumed = await backend.resume(
             session.session_id, shared_state.ResumePrompt("同じ調査を継続"), str(tmp_path), launch_kind="explore"
         )
-        async with asyncio.timeout(10):
-            while not resumed.terminal:
-                await asyncio.sleep(0.01)
+        while not resumed.terminal:
+            await asyncio.sleep(0.01)
         assert resumed.session_id == session.session_id
         assert resumed.agent_message.endswith("同じ調査を継続\n状態: completed")
 
@@ -439,7 +437,7 @@ while not (gate_dir / "finish").exists():
             before_output = session.model_output_observed
             (gate_dir / "output").touch()
             async with condition:
-                await asyncio.wait_for(condition.wait_for(lambda: session.model_output_observed), timeout=10)
+                await condition.wait_for(lambda: session.model_output_observed)
             after_output = session.model_output_observed
             (gate_dir / "finish").touch()
             while not session.terminal:
@@ -554,16 +552,14 @@ async def test_start_and_resume_deliver_public_wait_notice(
     )
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("起動", str(tmp_path), launch_kind=launch_kind)
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         rule.write_text("更新した環境規範。", encoding="utf-8")
         resumed = await backend.resume(
             session.session_id, shared_state.ResumePrompt("再開"), str(tmp_path), launch_kind=launch_kind
         )
-        async with asyncio.timeout(10):
-            while not resumed.terminal:
-                await asyncio.sleep(0.01)
+        while not resumed.terminal:
+            await asyncio.sleep(0.01)
     prompts = [json.loads(line) for line in captured.read_text().splitlines()]
     assert len(prompts) == 2
     assert "この環境では操作を記録する。" in prompts[0]
@@ -591,9 +587,8 @@ async def test_pending_child_result_is_held_and_continues_same_conversation(
     _install_fake_agy(tmp_path, monkeypatch)
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("開始", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         session.live_child_session_ids.add("child-session")
         session.agent_message = "待機中: child-session"
         await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
@@ -603,9 +598,8 @@ async def test_pending_child_result_is_held_and_continues_same_conversation(
         session.live_child_session_ids.clear()
         delivery = await backend.send_message(session, "子が完了したため継続")
         assert delivery["delivery"] == "reply_started"
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         assert session.session_id == "conv-1"
         assert session.agent_message.endswith("子が完了したため継続")
         assert not session.awaiting_auto_resume

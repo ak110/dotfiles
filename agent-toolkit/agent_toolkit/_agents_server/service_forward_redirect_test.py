@@ -59,11 +59,11 @@ class _Harness:
     def redirect_old(self) -> None:
         """旧世代として切替を送ってACKを受け取り、その後も接続を開いたままにする。  pyfltr: allow-comment"""
         service_transport.send(self.old_server, service_wire.redirect({"generation": "new"}))
-        assert self.old_server.poll(_WAIT)
+        assert self.old_server.poll(None)
         assert service_transport.receive(self.old_server) == service_wire.REDIRECT_ACK
 
     def accept_new(self) -> None:
-        assert self.new_server.poll(_WAIT)
+        assert self.new_server.poll(None)
         assert "connection_id" in service_transport.receive(self.new_server)
         service_transport.send(self.new_server, service_wire.READY)
 
@@ -84,7 +84,7 @@ class _Harness:
         for connection in (self.old_server, self.new_server, self.new_client):
             connection.close()
         if self.loop.is_alive():
-            self.loop.join(_WAIT)
+            self.loop.join()
 
 
 def _line(message: dict) -> bytes:
@@ -113,10 +113,10 @@ def test_request_after_redirect_reaches_current_generation_while_old_keeps_conne
     item = harness()
     item.loop.start()
     item.redirect_old()
-    assert item.left_old.wait(_WAIT), "切替のACKの後に旧接続の受信から抜けない"
+    assert item.left_old.wait(), "切替のACKの後に旧接続の受信から抜けない"
     item.accept_new()
     item.dispatch(_call(1))
-    assert item.new_server.poll(_WAIT)
+    assert item.new_server.poll(None)
     assert service_transport.receive(item.new_server)["id"] == 1
     service_transport.send(item.new_server, {"jsonrpc": "2.0", "id": 1, "result": {"content": []}})
     assert item.wait_output(1) == {"jsonrpc": "2.0", "id": 1, "result": {"content": []}}
@@ -129,21 +129,21 @@ def test_reply_for_request_sent_before_redirect_is_kept(harness) -> None:
     """切替の前に旧世代へ送った要求の応答は旧接続で受け取り、その後の要求は新しい受付世代へ送る。  pyfltr: allow-comment"""
     item = harness()
     item.loop.start()
-    item.dispatch(_call(1)).join(_WAIT)
-    assert item.old_server.poll(_WAIT)
+    item.dispatch(_call(1)).join()
+    assert item.old_server.poll(None)
     assert service_transport.receive(item.old_server)["id"] == 1
     item.redirect_old()
     waiting = item.dispatch(_call(2))
     assert not item.left_old.wait(0.2), "送信済みの要求の応答を待たずに旧接続から抜けた"
     service_transport.send(item.old_server, {"jsonrpc": "2.0", "id": 1, "result": {"content": []}})
     assert item.wait_output(1)["result"] == {"content": []}
-    assert item.left_old.wait(_WAIT)
+    assert item.left_old.wait()
     item.accept_new()
-    assert item.new_server.poll(_WAIT)
+    assert item.new_server.poll(None)
     assert service_transport.receive(item.new_server)["id"] == 2
     service_transport.send(item.new_server, {"jsonrpc": "2.0", "id": 2, "result": {"content": []}})
     assert item.wait_output(2)["result"] == {"content": []}
-    waiting.join(_WAIT)
+    waiting.join()
     assert [message["id"] for message in item.messages] == [1, 2]
 
 
@@ -155,12 +155,12 @@ def test_request_without_reachable_generation_fails_within_limit(harness, monkey
     item = harness(reconnect=False)
     item.loop.start()
     item.redirect_old()
-    assert item.left_old.wait(_WAIT)
+    assert item.left_old.wait()
     item.dispatch(_call(3, name))
     reply = item.wait_output(3)
     assert "未送信" in reply["error"]["message"]
     assert reply["error"]["data"]["next_action"]
-    item.dispatch(_call(4)).join(_WAIT)
+    item.dispatch(_call(4)).join()
     assert "未送信" in item.wait_output(4)["error"]["message"], "先の要求の失敗の後に読み取りが止まった"
 
 
@@ -176,7 +176,7 @@ def test_startup_flush_waiting_for_peer_does_not_block_later_requests(harness, m
     item.dispatch(_call(6))
     assert "未送信" in item.wait_output(5)["error"]["message"]
     assert "未送信" in item.wait_output(6)["error"]["message"]
-    flush.join(_WAIT)
+    flush.join()
 
 
 def test_cancel_after_redirect_allows_next_call(harness):
@@ -185,11 +185,11 @@ def test_cancel_after_redirect_allows_next_call(harness):
     item.bridge._send(_call(1))
     assert service_transport.receive(item.old_server)["id"] == 1
     item.redirect_old()
-    item.dispatch({"method": "notifications/cancelled", "params": {"requestId": 1}}).join(_WAIT)
-    assert item.left_old.wait(_WAIT)
+    item.dispatch({"method": "notifications/cancelled", "params": {"requestId": 1}}).join()
+    assert item.left_old.wait()
     item.accept_new()
     item.dispatch(_call(2))
-    assert item.new_server.poll(_WAIT)
+    assert item.new_server.poll(None)
     assert service_transport.receive(item.new_server)["id"] == 2
     service_transport.send(item.new_server, {"id": 2, "result": {}})
     assert item.wait_output(2)["result"] == {}

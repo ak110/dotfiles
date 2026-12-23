@@ -189,7 +189,7 @@ async def test_kill_timeout_zero_bounds_turn_control_lock_wait(
 
         async with session.turn_control_lock:
             with pytest.raises(TimeoutError, match="the interrupt request was not delivered"):
-                await asyncio.wait_for(manager.kill(session.session_id, timeout=0), timeout=0.1)
+                await manager.kill(session.session_id, timeout=0)
 
         assert backend.interrupt_calls == 0
 
@@ -217,7 +217,7 @@ async def test_kill_timeout_zero_bounds_interrupt_delivery(
         manager.sessions[session.session_id] = session
 
         with pytest.raises(TimeoutError, match="interrupt delivery is undetermined"):
-            await asyncio.wait_for(manager.kill(session.session_id, timeout=0), timeout=1)
+            await manager.kill(session.session_id, timeout=0)
 
         assert session.session_id in manager.sessions
         assert backend.interrupt_started.is_set()
@@ -287,7 +287,7 @@ async def test_kill_restores_state_when_delivery_budget_expires_before_backend(
 
         monkeypatch.setattr(state.SessionState, "touch", consume_delivery_budget)
         with pytest.raises(TimeoutError, match="interrupt delivery is undetermined") as raised:
-            await asyncio.wait_for(manager.kill(session.session_id, timeout=timeout), timeout=1)
+            await manager.kill(session.session_id, timeout=timeout)
 
         assert backend.interrupt_calls == 0
         assert session.session_id in manager.sessions

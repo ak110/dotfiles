@@ -144,9 +144,8 @@ async def test_handoff_stops_the_cli_before_the_successor_starts(
         result = await owner.wait()
         assert result["session_id"] == started["session_id"] and result["status"] == "failed", result
         assert result["error"]["configuredModelChanged"] is True and "handoff_from" in result["next_action"]
-        async with asyncio.timeout(5):
-            while not cli.disconnected:
-                await asyncio.sleep(0.01)
+        while not cli.disconnected:
+            await asyncio.sleep(0.01)
         assert owner.sessions[started["session_id"]].hold is None
         assert len(cli.queries) == 1 and not codex.start_calls, "後任は、委譲元が引き継ぎを起動するまで動かない"
 

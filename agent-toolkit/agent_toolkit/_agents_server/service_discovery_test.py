@@ -46,9 +46,8 @@ raise SystemExit(main())
 
 
 async def _wait_for_file(path: pathlib.Path) -> None:
-    async with asyncio.timeout(10):
-        while not path.is_file():
-            await asyncio.sleep(0.01)
+    while not path.is_file():
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="専用XDG_STATE_HOMEで実サービスとのローカルソケット接続を検証する")

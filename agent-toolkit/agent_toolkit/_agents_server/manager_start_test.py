@@ -137,7 +137,7 @@ async def test_publication_bypasses_only_post_delivery_start_observation(
             preparation = tasks.create_task(gate.freeze("update"))
             try:
                 if delivery == "confirmed":
-                    await asyncio.wait_for(asyncio.shield(preparation), timeout=2.0)
+                    await asyncio.shield(preparation)
                     assert not model_output.is_set()
                     assert (await starting)["status"] == "running"
                     assert not manager.sessions["codex-session"].turn_completed

@@ -136,7 +136,7 @@ async def test_successor_replays_after_the_mcp_request_is_cancelled(
     monkeypatch.setattr(source.manager, "wait", delayed_delivery)
     first = asyncio.create_task(call(1))
     try:
-        await asyncio.wait_for(finished.wait(), timeout=5)
+        await finished.wait()
         first.cancel()
         replay = asyncio.create_task(call(1))
         release.set()
@@ -207,8 +207,8 @@ async def test_zero_timeout_does_not_wait_for_preceding_idle_collection(
     monkeypatch.setattr(source.manager, "wait", hold_first_poll)
     first = asyncio.create_task(call(1, timeout=30))
     try:
-        await asyncio.wait_for(entered.wait(), timeout=5)
-        response = await asyncio.wait_for(call(seq), timeout=1)
+        await entered.wait()
+        response = await call(seq)
         assert response["status"] == "running"
         assert "notices" not in response
         assert not first.done()

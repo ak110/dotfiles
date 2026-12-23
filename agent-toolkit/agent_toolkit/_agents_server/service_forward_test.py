@@ -201,9 +201,8 @@ def test_sigterm_exits_when_stdout_pipe_is_full(tmp_path: pathlib.Path, mode: st
                 method = "tools/list" if mode == "discovery" else "tools/call"
                 process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method}).encode("utf-8") + b"\n")
                 process.stdin.flush()
-                deadline = time.monotonic() + 10
                 writing = tmp_path / "writing"
-                while time.monotonic() < deadline and process.poll() is None:
+                while process.poll() is None:
                     if writing.exists():
                         tid = writing.read_text(encoding="ascii")
                         wchan = pathlib.Path(f"/proc/{process.pid}/task/{tid}/wchan")
@@ -251,8 +250,7 @@ def _stop(bridge: service_forward_link.Forwarder) -> None:
 def test_stalled_request_returns_one_actionable_error_and_drops_late_reply(monkeypatch: pytest.MonkeyPatch) -> None:
     bridge, outputs = _bridge(monkeypatch, "TimeoutError: 応答なし")
     bridge.watchdog.start()
-    deadline = time.monotonic() + 5
-    while not outputs and time.monotonic() < deadline:
+    while not outputs:
         time.sleep(0.01)
     time.sleep(0.2)
     replies = iter([{"jsonrpc": "2.0", "id": 1, "result": {}}])

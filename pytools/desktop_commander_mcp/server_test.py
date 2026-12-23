@@ -59,7 +59,7 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.gateway.get_released is not None:
-            self.gateway.get_released.wait(10)
+            self.gateway.get_released.wait()
             return
         if self.headers.get("Mcp-Session-Id") in self.gateway.sessions and self.gateway.conflict_on_get:
             self._reply(409, {"error": "Only one SSE stream is allowed per session"})
@@ -106,7 +106,7 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
         # 上流のSDKは応答先を`id`だけで引き、後から来た同じ`id`の要求で上書きする。  pyfltr: allow-comment
         stream: queue.SimpleQueue[list[dict[str, object]]] = queue.SimpleQueue()
         self.gateway.streams[message["id"]] = stream
-        self.gateway.both_waiting.wait(5)
+        self.gateway.both_waiting.wait()
         params = message["params"]
         assert isinstance(params, dict)
         progress: dict[str, object] = {
@@ -114,7 +114,7 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
             "params": {"progressToken": params["_meta"]["progressToken"]},
         }
         self.gateway.streams[message["id"]].put([progress, {"id": message["id"], "result": params["name"]}])
-        events = stream.get(timeout=5)
+        events = stream.get()
         data = b"".join(b"event: message\ndata: " + json.dumps(event).encode() + b"\n\n" for event in events)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")

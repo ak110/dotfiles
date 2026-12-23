@@ -34,7 +34,6 @@ def _bash(step: dict[str, object], folder: Path, **environment: str) -> str:
         env={**os.environ, **environment},
         capture_output=True,
         check=False,
-        timeout=10,
     )
     return "success" if result.returncode == 0 else "failure"
 

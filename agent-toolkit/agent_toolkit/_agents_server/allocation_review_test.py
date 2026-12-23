@@ -107,7 +107,7 @@ async def test_start_keeps_running_while_one_review_is_pending(tmp_path, monkeyp
                 assert rejected.is_error and not service.start_requests.tasks
                 results = await asyncio.gather(*(service.call_tool(None, request) for _ in range(3)))
                 assert all(not result.is_error for result in results), results
-                await asyncio.wait_for(pending.wait(), timeout=5)
+                await pending.wait()
                 assert launches == ["allocation-review.subagent.md"]
             finally:
                 release.set()
@@ -141,7 +141,7 @@ async def test_submitted_start_keeps_its_request_id_when_a_review_is_due(tmp_pat
     async def start(_manager, _mode, _prompt, _cwd, *, startup_document=None, **_kwargs):
         if startup_document is None:
             # 見直しが先に担当を作る順序にする。  pyfltr: allow-comment
-            await asyncio.wait_for(reviewed.wait(), timeout=5)
+            await reviewed.wait()
         submitted = runner_client.REQUEST_ID.get()
         agent_id = agents_db.new_agent_id() if submitted is None else runner_client.submitted_agent_id(submitted)
         assert agent_id not in agents, "見直しと頼まれた起動が同じIDの担当を作る"

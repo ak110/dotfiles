@@ -22,7 +22,7 @@ async def test_emit_wakes_an_already_waiting_consumer() -> None:
     await asyncio.sleep(0)
     assert not reading.done()
     await broker.emit(resource, {"new": "message"})
-    assert await asyncio.wait_for(reading, 1) == [{"sequence": 1, "payload": {"new": "message"}}]
+    assert await reading == [{"sequence": 1, "payload": {"new": "message"}}]
     await broker.release(resource, "G1")
 
 
@@ -85,7 +85,7 @@ async def test_events_replay_ack_and_backpressure() -> None:
     first[0]["payload"]["number"] = -1
     assert (await broker.events(resource, "G2", 0))[0]["payload"] == {"number": 0}
     await broker.acknowledge(resource, "G2", 1)
-    await asyncio.wait_for(blocked, 1)
+    await blocked
     assert [event["sequence"] for event in await broker.events(resource, "G2", 0)] == list(range(2, 258))
     await broker.release(resource, "G2")
     assert len(await broker.events(resource, "G2", 0)) == 256
@@ -151,8 +151,8 @@ async def test_read_does_not_block_write_or_ack() -> None:
     resource = broker.register({"read": read, "write": write, "close": write})
     reading = asyncio.create_task(broker.call(resource, "G1", "read", {}))
     await started.wait()
-    await asyncio.wait_for(broker.call(resource, "G1", "write", {}), 1)
-    assert await asyncio.wait_for(reading, 1) == "raw"
+    await broker.call(resource, "G1", "write", {})
+    assert await reading == "raw"
     assert await broker.transfer(resource, "G1", "G2")
     await broker.release(resource, "G2")
 

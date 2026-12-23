@@ -405,7 +405,7 @@ def test_process_scope_reclaim_failure_is_not_absorbed_by_run_subprocess(monkeyp
             with pytest.raises(common.ProcessReclaimError) as raised:
                 common.run_subprocess(argv, timeout=0.05)
             assert raised.value.retry() == []
-            assert survivor.wait(timeout=10) is not None
+            assert survivor.wait() is not None
         finally:
             if survivor.poll() is None:
                 survivor.kill()

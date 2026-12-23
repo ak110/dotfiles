@@ -268,17 +268,16 @@ async def test_publication_keeps_progress_saved_by_previous_generation_while_act
     """
     hub = await _published_hub(tmp_path, {"old": ("", None)})
     release = asyncio.Event()
-    async with asyncio.timeout(10):
-        reading, lock = await _hold_first_parent(hub, monkeypatch, release)
-        saved = await _observed(hub, _PARENTS[0], "probe-checkpoint-2", "high")
-        saving = asyncio.create_task(
-            hub.apply({"identity": _identity(_PARENTS[0]), "source": "old", "operation": "snapshot", "arguments": saved})
-        )
-        await _queued(lock, 1)
-        activating = asyncio.create_task(hub.activate())
-        await _queued(lock, 2)
-        release.set()
-        await asyncio.gather(reading, saving, activating)
+    reading, lock = await _hold_first_parent(hub, monkeypatch, release)
+    saved = await _observed(hub, _PARENTS[0], "probe-checkpoint-2", "high")
+    saving = asyncio.create_task(
+        hub.apply({"identity": _identity(_PARENTS[0]), "source": "old", "operation": "snapshot", "arguments": saved})
+    )
+    await _queued(lock, 1)
+    activating = asyncio.create_task(hub.activate())
+    await _queued(lock, 2)
+    release.set()
+    await asyncio.gather(reading, saving, activating)
     assert _displayed(tmp_path, _PARENTS[0]) == ("probe-checkpoint-2", "high")
     assert _displayed(tmp_path, _PARENTS[1]) == ("", None)
 
@@ -289,19 +288,18 @@ async def test_progress_saved_while_other_generation_leaves_parent_stays_display
 ) -> None:
     hub = await _published_hub(tmp_path, {"old": ("old-progress", "low"), "new": ("", None)})
     release = asyncio.Event()
-    async with asyncio.timeout(10):
-        reading, lock = await _hold_first_parent(hub, monkeypatch, release)
-        leaving = asyncio.create_task(
-            hub.apply({"identity": _identity(_PARENTS[0]), "source": "old", "operation": "deactivate", "arguments": {}})
-        )
-        await _queued(lock, 1)
-        saved = await _observed(hub, _PARENTS[0], "probe-checkpoint-2", "high")
-        saving = asyncio.create_task(
-            hub.apply({"identity": _identity(_PARENTS[0]), "source": "new", "operation": "snapshot", "arguments": saved})
-        )
-        await _queued(lock, 2)
-        release.set()
-        await asyncio.gather(reading, leaving, saving)
+    reading, lock = await _hold_first_parent(hub, monkeypatch, release)
+    leaving = asyncio.create_task(
+        hub.apply({"identity": _identity(_PARENTS[0]), "source": "old", "operation": "deactivate", "arguments": {}})
+    )
+    await _queued(lock, 1)
+    saved = await _observed(hub, _PARENTS[0], "probe-checkpoint-2", "high")
+    saving = asyncio.create_task(
+        hub.apply({"identity": _identity(_PARENTS[0]), "source": "new", "operation": "snapshot", "arguments": saved})
+    )
+    await _queued(lock, 2)
+    release.set()
+    await asyncio.gather(reading, leaving, saving)
     assert _displayed(tmp_path, _PARENTS[0]) == ("probe-checkpoint-2", "high")
 
 

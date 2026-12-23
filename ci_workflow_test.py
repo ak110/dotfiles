@@ -522,7 +522,7 @@ def test_rust_audit_distinguishes_findings_and_tool_failure(
         AUDIT_RC=str(audit_rc),
     )
     result = subprocess.run(
-        ["bash", str(source)], env=environment, capture_output=True, text=True, encoding="utf-8", check=False, timeout=10
+        ["bash", str(source)], env=environment, capture_output=True, text=True, encoding="utf-8", check=False
     )
     assert result.returncode == expected_rc, result.stdout + result.stderr
     assert message in result.stdout

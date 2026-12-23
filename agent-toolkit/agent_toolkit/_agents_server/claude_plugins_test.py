@@ -91,7 +91,7 @@ async def test_local_root_and_cli_settings_are_preserved(tmp_path: Path, invento
         ]
         assert kwargs["cwd"] == str(tmp_path)
         (root / "skills/content.md").write_text("更新後の内容", encoding="utf-8")
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
         assert reloader.dirty
 
 
@@ -267,7 +267,7 @@ async def test_observer_threads_are_joined_on_cancel(tmp_path: Path, inventory: 
             await reloader.wait_for_change()
 
     task = asyncio.create_task(run())
-    await asyncio.wait_for(ready.wait(), timeout=5)
+    await ready.wait()
     observer = claude_plugins._shared_watch.observer
     emitters = list(observer.emitters)
     task.cancel()
@@ -345,7 +345,7 @@ async def test_settings_and_enabled_plugins_are_watched(tmp_path: Path, inventor
         assert not reloader.matches(tmp_path / ".claude/settings.local.json")
         assert not reloader.matches(root / ".git/index")
         settings.write_text('{"env":{"UPDATED":"1"}}', encoding="utf-8")
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
         assert reloader.dirty
 
 
@@ -358,7 +358,7 @@ async def test_changes_are_coalesced_until_reload(tmp_path: Path, inventory: Sim
     async with claude_plugins.ClaudePluginReloader(_options(tmp_path, root), asyncio.get_running_loop()) as reloader:
         reloader.mark_changed()
         reloader.mark_changed()
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
         assert reloader.dirty
         waiting = asyncio.create_task(reloader.wait_for_change())
         try:
@@ -397,7 +397,7 @@ async def test_successful_reload_confirms_updated_input(tmp_path: Path, inventor
         (current / "skills/content.md").write_text("反映済み内容", encoding="utf-8")
         inventory.items = [_installed(current)]
         reloader.mark_changed()
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
 
         async def request(payload: dict[str, str], **_kwargs: Any) -> dict[str, Any]:
             assert payload == {"subtype": "reload_plugins"}
@@ -535,7 +535,7 @@ async def test_change_during_reload_is_kept_pending(tmp_path: Path, inventory: S
         client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(side_effect=request)))
         await reloader.reload(client)
         assert reloader.dirty
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
 
 
 @pytest.mark.asyncio
@@ -872,7 +872,7 @@ async def test_connections_share_one_registration_per_watch_target(tmp_path: Pat
         await first.close()
         assert len(observer.emitters) == registered
         (root / "skills/content.md").write_text("片方の終了後の更新", encoding="utf-8")
-        await asyncio.wait_for(second.wait_for_change(), timeout=5)
+        await second.wait_for_change()
         assert second.dirty and not first.dirty
         await second.close()
         assert not observer.emitters
@@ -984,5 +984,5 @@ async def test_marketplace_timestamp_only_update_does_not_reload(tmp_path: Path,
 
         added = {"source": {"source": "github", "repo": "o/r"}, "installLocation": "/plugins/other", "lastUpdated": "x"}
         _marketplaces(marketplaces, "2026-12-09T07:19:00.000Z", other=added)
-        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        await reloader.wait_for_change()
         assert reloader.dirty, "マーケットプレイスの追加では今と同じく再読み込みする"

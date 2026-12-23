@@ -473,7 +473,7 @@ async def test_owner_lost_executor_stops_before_same_id_resume(
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
-                    process.wait(timeout=5)
+                    process.wait()
 
 
 @pytest.mark.parametrize("collection_order", ["writer", "observer", "between-state-and-claim"])

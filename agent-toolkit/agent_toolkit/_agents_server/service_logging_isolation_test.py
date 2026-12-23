@@ -94,7 +94,7 @@ def test_service_log_follows_namespace(tmp_path: pathlib.Path, isolated: bool) -
                 worker.wait(timeout=7)
             except subprocess.TimeoutExpired:
                 worker.kill()
-                worker.wait(timeout=5)
+                worker.wait()
             raise
         else:
             worker.stdin.close()

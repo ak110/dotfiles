@@ -97,7 +97,6 @@ def test_windows_shard_that_measures_performance_requires_its_record(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=10,
         check=False,
     )
     assert result.returncode == 0, result.stderr

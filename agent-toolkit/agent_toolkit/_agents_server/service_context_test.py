@@ -394,9 +394,8 @@ async def test_monitor_ticks_do_not_enumerate_host_processes(monkeypatch, tmp_pa
 
         monkeypatch.setattr(manager, "_process_auto_resume", counted)
         async with pool:
-            async with asyncio.timeout(10):
-                while len(ticks) < 3:
-                    await asyncio.sleep(0.05)
+            while len(ticks) < 3:
+                await asyncio.sleep(0.05)
         manager.sessions.pop("waiting", None)
     assert len(ticks) >= 3
     assert len(observed_agents) >= 3
@@ -437,9 +436,8 @@ async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatc
         monkeypatch.setattr(manager, "_process_auto_resume", auto_resume)
         with caplog.at_level("INFO", logger=service_context._LOG.name):
             async with pool:
-                async with asyncio.timeout(10):
-                    while not resumes:
-                        await asyncio.sleep(0.05)
+                while not resumes:
+                    await asyncio.sleep(0.05)
         manager.sessions.pop("waiting", None)
     assert saves and saves[0] == 1
     assert resumes and min(resumes) == 3
@@ -483,9 +481,8 @@ async def test_monitor_advances_waits_and_checks_generation_once_per_second(monk
         monkeypatch.setattr(manager, "refresh_control_heartbeat", refresh_control_heartbeat)
         monkeypatch.setattr(manager, "_process_auto_resume", auto_resume)
         async with pool:
-            async with asyncio.timeout(10):
-                while len(checks) < 3:
-                    await asyncio.sleep(0.05)
+            while len(checks) < 3:
+                await asyncio.sleep(0.05)
         manager.sessions.pop("waiting", None)
     span = checks[-1] - checks[0]
     assert span >= 0.9 * (len(checks) - 1)
@@ -527,9 +524,8 @@ async def test_monitor_stops_reading_release_request_past_deadline(monkeypatch, 
     monkeypatch.setattr(registry_requests, "pending_payload", counted_payload)
     monkeypatch.setattr(session_release, "pending", counted_pending)
     async with service_context.ServiceManagers(state_root=tmp_path):
-        async with asyncio.timeout(10):
-            while len(ticks) < 3:
-                await asyncio.sleep(0.05)
+        while len(ticks) < 3:
+            await asyncio.sleep(0.05)
     assert sorted(reads) == expired
     assert not any(path.exists() for path in expired)
 

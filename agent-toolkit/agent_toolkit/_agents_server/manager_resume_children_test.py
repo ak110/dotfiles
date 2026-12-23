@@ -662,7 +662,6 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
     async with (
         server_manager.AgentsServerManager(status_writer=None) as manager,
         claude.ClaudeServerManager(manager.sessions, manager._condition, client_factory=Raw) as backend,
-        asyncio.timeout(8),
     ):
         _install_backend(manager, "claude", backend)
         parent = state.SessionState(parent_id, str(tmp_path), engine="claude", turn_seq=2)

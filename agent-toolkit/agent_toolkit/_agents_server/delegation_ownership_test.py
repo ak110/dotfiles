@@ -381,7 +381,7 @@ def test_transfer_serializes_with_an_inflight_child_operation(tmp_path):
                 assert ownership.lookup("child", tmp_path) is None
                 assert not task.done()
             assert ownership.lookup("child", tmp_path) is None
-        await asyncio.wait_for(task, timeout=4)
+        await task
         assert ownership.children("next", tmp_path)[0].session_id == "child"
 
     asyncio.run(scenario())

@@ -27,7 +27,6 @@ def test_linux_placement(tmp_path: Path) -> None:
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=10,
     )
     assert process.returncode == 0, process.stderr
     assert definition.read_text(encoding="utf-8") == "name: ci-test-linux\n"
@@ -51,7 +50,6 @@ def test_linux_distribution_check(tmp_path: Path, missing: str) -> None:
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=10,
     )
     assert process.returncode == (1 if missing else 0), process.stderr
 
@@ -74,7 +72,6 @@ def test_linux_install_phase_keeps_bounded_redacted_diagnostics(tmp_path: Path, 
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=10,
     )
     assert process.returncode == expected, process.stderr
     saved = (tmp_path / "linux-diagnostics/install.log").read_text(encoding="utf-8")
@@ -122,7 +119,6 @@ def test_windows_placement_copy_boundary(
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=10,
     )
     assert process.returncode == (0 if copy_code < 8 else copy_code), process.stdout + process.stderr
     assert definition.read_text(encoding="utf-8") == f"name: {action_name}\n"

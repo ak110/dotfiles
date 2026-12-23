@@ -2,7 +2,9 @@
 
 pytest-timeoutのsignal方式は、割り込んだ場所で例外を投げる。準備・本体・後始末の間はpytestが例外を試験の失敗へ変えるが、
 その外（結果の作成と送信、開始と終了の通知）で投げると、pytestの内部の失敗になり、xdistは残りの試験を実行せずに終わる。
-このため、外で迎えた時間切れは保留し、次の区間か、試験の終わりに投げる。pyfltr: allow-comment
+このため、外で迎えた時間切れは保留し、次の区間か、試験の終わりに投げる。
+pytest-timeoutのタイマーは1回だけで、試験が失敗した時にも止まる。失敗の後の後始末が終わらなければ実行全体が止まり続けるため、
+届けた後と、失敗した試験の後始末の前に掛け直す。pyfltr: allow-comment
 """
 
 import contextlib
@@ -23,9 +25,26 @@ class _State:
 
 
 _state = _State()
+_SETTINGS = pytest.StashKey[Any]()
+_STOPPED = pytest.StashKey[bool]()
 
 
-def defer_outside_phases() -> None:
+def remember(item: pytest.Item, settings: Any) -> None:
+    item.stash[_SETTINGS] = settings
+
+
+def stopped_by_failure(item: pytest.Item) -> None:
+    item.stash[_STOPPED] = True
+
+
+def restart_after_failure(item: pytest.Item) -> None:
+    """失敗した時に止まったタイマーを、後始末のために掛け直す。  pyfltr: allow-comment"""
+    settings = item.stash.get(_SETTINGS, None)
+    if item.stash.get(_STOPPED, False) and settings is not None and not settings.func_only:
+        item.ihook.pytest_timeout_set_timer(item=item, settings=settings)
+
+
+def defer_outside_phases(timeout: float) -> None:
     handler = signal.getsignal(signal.SIGALRM)
     if not callable(handler):
         return
@@ -33,6 +52,7 @@ def defer_outside_phases() -> None:
 
     def deferring(signum: int, frame: FrameType | None) -> Any:
         if _state.in_phase:
+            signal.setitimer(signal.ITIMER_REAL, timeout)
             return original(signum, frame)
         _state.pending = functools.partial(original, signum, None)
         return None

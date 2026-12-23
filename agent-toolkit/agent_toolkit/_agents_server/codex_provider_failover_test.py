@@ -55,9 +55,9 @@ async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monke
             monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
             root.activate()
             try:
-                started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path)), 5)
+                started = await root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path))
                 root._wait_timeouts["main"] = 3
-                result = await asyncio.wait_for(root.wait(), 5)
+                result = await root.wait()
                 session = root.sessions["thread-codex"]
                 message = result["error"]["message"]
                 assert message.startswith("Codex connection rejected the request")
@@ -117,9 +117,9 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
             monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
             root.activate()
             try:
-                started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path)), 5)
+                started = await root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path))
                 root._wait_timeouts["main"] = 3
-                result = await asyncio.wait_for(root.wait(), 5)
+                result = await root.wait()
                 assert result["status"] == "failed"
                 assert attempted_turns == (["openai", "paid-b"] if subscription else ["paid-b"])
                 session = root.sessions["thread-codex"]
@@ -230,7 +230,7 @@ async def test_interrupt_during_provider_resume_prevents_turn(monkeypatch, tmp_p
             await backend.interrupt(session)
         finally:
             client.resume_release.set()
-            await asyncio.wait_for(task, 1)
+            await task
         assert len([1 for method, _ in client.requests if method == "turn/start"]) == 1
 
 

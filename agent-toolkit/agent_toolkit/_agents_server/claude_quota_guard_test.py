@@ -642,7 +642,7 @@ async def test_finishing_orchestrator_start_submit_requery_creates_one_session(t
             _dispatch,
         )
         assert (submitted.structured_content or {}).get("request_status") == "pending"
-        await asyncio.wait_for(entered.wait(), timeout=2.0)
+        await entered.wait()
 
         polled = await requests.call(
             "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch

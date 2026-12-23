@@ -86,7 +86,7 @@ async def test_start_waiting_for_admission_is_dropped_when_the_caller_leaves(tmp
     try:
         await _until(lambda: admission.observe(state).waiting == 1)
         client.close()
-        await asyncio.wait_for(task, timeout=10)
+        await task
         holder.release()
         await asyncio.sleep(0.05)
         assert started == []
@@ -115,11 +115,11 @@ async def test_start_already_admitted_continues_when_the_caller_leaves(tmp_path:
 
     client, task, peer = await _serve(tmp_path, call_tool)
     try:
-        await asyncio.wait_for(admitted.wait(), timeout=10)
+        await admitted.wait()
         client.close()
         await asyncio.sleep(0.05)
         proceed.set()
-        await asyncio.wait_for(task, timeout=10)
+        await task
         assert started == ["start"]
     finally:
         await peer.close()

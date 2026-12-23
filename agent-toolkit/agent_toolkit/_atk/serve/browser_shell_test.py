@@ -61,7 +61,7 @@ async def test_browser_tabs_share_event_streams_and_transfer_ownership(screen_ha
         await _wait_connected(second)
         assert not opened_streams
         await first.close()
-        await asyncio.wait_for(transferred.wait(), timeout=5)
+        await transferred.wait()
         for stream in (path for path, _ in _SCREEN_STREAMS.values()):
             assert opened_streams.count(stream) == 1
     finally:

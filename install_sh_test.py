@@ -211,10 +211,8 @@ def _usable_uv_binary(home: pathlib.Path, isolated_path: str) -> pathlib.Path:
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             continue
         try:
-            result = subprocess.run(
-                [str(candidate), "--version"], env=env, capture_output=True, text=True, timeout=5, check=False
-            )
-        except OSError, subprocess.TimeoutExpired:
+            result = subprocess.run([str(candidate), "--version"], env=env, capture_output=True, text=True, check=False)
+        except OSError:
             continue
         if result.returncode == 0 and result.stdout.startswith("uv "):
             return candidate

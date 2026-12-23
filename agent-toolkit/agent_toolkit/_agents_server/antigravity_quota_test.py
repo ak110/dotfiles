@@ -163,9 +163,8 @@ async def test_acp_quota_notice_fails_the_start_without_result_contract_recovery
     _install_fake_agy(tmp_path, monkeypatch, chunks)
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("調査", str(tmp_path), "claude-sonnet-5-5", "medium")
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+        while not session.terminal:
+            await asyncio.sleep(0.01)
         assert session.status == "failed" and session.turn_seq == 1
         assert not session.model_output_observed, "起動の判定が終了まで待てるよう、通知をモデル出力として扱わない"
         reason = backend.unavailable_reason(session)

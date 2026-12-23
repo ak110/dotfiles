@@ -146,10 +146,10 @@ async def test_send_during_reconnect_waits_only_for_same_session(
             await manager.send_message(session, "取り消す")
 
         first = group.create_task(manager.send_message(session, "再開"))
-        await asyncio.wait_for(entered.wait(), timeout=3)
+        await entered.wait()
         waiting = group.create_task(followup())
-        await asyncio.wait_for(queued.wait(), timeout=3)
-        await asyncio.wait_for(manager.send_message(other, "別の指示"), timeout=3)
+        await queued.wait()
+        await manager.send_message(other, "別の指示")
         assert received == [("current", "再開"), ("other", "別の指示")]
         waiting.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -263,7 +263,7 @@ async def test_admitted_reply_ticket_survives_freeze(tmp_path: pathlib.Path) -> 
             assert not freezing.done()
             await manager._handle_command(client, session, await channel.get(), None)
             assert (await future)[0] == "reply_started"
-        await asyncio.wait_for(freezing, timeout=1)
+        await freezing
     assert client.queries == ["受理済み"]
     queued = channel.send("prompt", "未配送")
     channel.close(service_turns.MoveRequired({"generation": "new", "epoch": 2}))
@@ -493,7 +493,7 @@ async def test_usage_limit_idle_keeps_shared_stream_result_pending(
                     await asyncio.sleep(0)
 
             session = await backend.start("初回", str(tmp_path))
-            await asyncio.wait_for(wait_for_idle(), timeout=2)
+            await wait_for_idle()
             assert session.awaiting_auto_resume
             assert session.usage_limit_resume_at is not None
             assert not session.result_available
@@ -519,9 +519,8 @@ async def test_each_instruction_to_live_claude_session_gets_one_format_retry(
         session = await backend.start("初回", str(tmp_path))
 
         async def settled(turn_seq: int) -> None:
-            async with asyncio.timeout(2):
-                while session.turn_seq != turn_seq or not (session.result_available or session.awaiting_auto_resume):
-                    await asyncio.sleep(0)
+            while session.turn_seq != turn_seq or not (session.result_available or session.awaiting_auto_resume):
+                await asyncio.sleep(0)
 
         await settled(1)
         await manager._advance_child_session_wait(session)

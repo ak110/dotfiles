@@ -11,7 +11,7 @@ import json
 from asyncio.subprocess import Process
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
-from types import FunctionType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -155,21 +155,5 @@ async def service_environment(
 
 
 async def until(backend: codex.AppServerManager, predicate: Callable[[], bool]) -> None:
-    try:
-        async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(predicate), timeout=5)
-    except TimeoutError as error:
-        observed = []
-        for session in backend.sessions.values():
-            client = backend._owned_client(session)
-            observed.append(
-                {
-                    "status": session.status,
-                    "awaiting_auto_resume": session.awaiting_auto_resume,
-                    "turn_completed": session.turn_completed,
-                    "result_available": session.result_available,
-                    "requests": [name for name, _ in client.requests] if isinstance(client, MemoryAppServer) else [],
-                }
-            )
-        expected = predicate.__code__.co_names if isinstance(predicate, FunctionType) else type(predicate).__name__
-        raise AssertionError(f"待機条件 {expected} に未到達。観測: {observed}") from error
+    async with backend._condition:
+        await backend._condition.wait_for(predicate)

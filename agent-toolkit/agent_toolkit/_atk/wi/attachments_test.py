@@ -61,8 +61,7 @@ def test_attachments_sync_and_remove(
         _command(first, monkeypatch, "rm", _NAME, "--target-repo=github.com/example/foo")
         assert not attachments.paths(first, _NAME)
         expected = git.git_output(first, "rev-parse", "HEAD")
-        deadline = time.monotonic() + 10
-        while git.git_output(upstream, "rev-parse", "HEAD") != expected and time.monotonic() < deadline:
+        while git.git_output(upstream, "rev-parse", "HEAD") != expected:
             time.sleep(0.02)
         assert git.git_output(upstream, "rev-parse", "HEAD") == expected
     with sync.repo_lock(second):

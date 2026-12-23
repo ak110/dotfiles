@@ -68,9 +68,8 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
 
     await app.startup()
     try:
-        async with asyncio.timeout(4):
-            while not store.get("loop-log", "zeta").value or any(sample.value is None for sample in store.samples.values()):
-                await asyncio.sleep(0.01)
+        while not store.get("loop-log", "zeta").value or any(sample.value is None for sample in store.samples.values()):
+            await asyncio.sleep(0.01)
         before = list(calls)
         for host in context.remote_hosts:
             assert {"agents-list", "agents-list-all", "settings", "usage"} <= {op for name, op in before if name == host}
@@ -187,8 +186,7 @@ async def test_initial_reads_share_inflight_local_samples(tmp_path: pathlib.Path
     del store.sources["catalog"]
     await app.startup()
     try:
-        async with asyncio.timeout(5):
-            await asyncio.gather(store.get("local-settings").ready.wait(), store.get("local-agents").ready.wait())
+        await asyncio.gather(store.get("local-settings").ready.wait(), store.get("local-agents").ready.wait())
         assert calls == {"settings": 1, "agents": 1}
         client = app.test_client()
         for path in ("/api/settings", "/api/agents/list"):
@@ -259,8 +257,7 @@ async def test_preload_reads_again_when_the_unwatched_agents_sample_is_stale(tmp
     agent_routes.register_agent_routes(app, context, listing)
     await app.startup()
     try:
-        async with asyncio.timeout(5):
-            await store.get("local-agents").ready.wait()
+        await store.get("local-agents").ready.wait()
         client = app.test_client()
         assert (await client.get("/api/agents/list", headers={"X-Atk-Preload": "1"})).status_code == 200
         assert len(calls) == 1

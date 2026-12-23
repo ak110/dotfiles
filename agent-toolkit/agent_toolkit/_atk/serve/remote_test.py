@@ -455,7 +455,7 @@ async def test_one_shot_to_unresponsive_host_ends_within_its_timeout(
     )
 
     with pytest.raises(subprocess.TimeoutExpired) as error:
-        await asyncio.wait_for(request, timeout=10)
+        await request
 
     assert error.value.timeout == 1
     assert len(runs) == ssh_runs
@@ -830,7 +830,7 @@ async def test_run_ssh_terminates_child_when_cancelled(tmp_path: pathlib.Path) -
 
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, timeout=5)
+        await task
 
     assert not _process_exists(pid)
 

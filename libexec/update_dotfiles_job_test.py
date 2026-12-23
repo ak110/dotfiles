@@ -868,7 +868,7 @@ def test_fallback_does_not_claim_reclaimed_group_after_root_exit(
         assert process.stdout is not None
         child = psutil.Process(int(process.stdout.readline()))
         try:
-            assert process.wait(timeout=10) == 0
+            assert process.wait() == 0
             monkeypatch.setattr(update_dotfiles_job.sys, "platform", "darwin")
             with pytest.raises(RuntimeError, match="所有を確認できません"):
                 update_dotfiles_job._stop_tree(process)  # noqa: SLF001  # 所有消失の停止境界を検証する。

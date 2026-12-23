@@ -160,8 +160,7 @@ def test_progress_cli_and_hook_read_committed_state_while_separate_process_holds
         [sys.executable, "-c", lock, str(notes), str(ready)], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     ) as holder:
         try:
-            deadline = time.monotonic() + 8
-            while not ready.exists() and holder.poll() is None and time.monotonic() < deadline:
+            while not ready.exists() and holder.poll() is None:
                 time.sleep(0.02)
             assert ready.exists() and holder.poll() is None
             data = json.loads(_detail("--json"))

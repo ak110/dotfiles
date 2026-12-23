@@ -240,9 +240,8 @@ def test_async_command_timeout_or_cancellation_reclaims_child_tree(tmp_path, mon
     async def check():
         task = asyncio.create_task(_plugin_warmup.check_command([sys.executable, str(script)]))
         if cancel:
-            async with asyncio.timeout(5):
-                while not pid_file.exists():
-                    await asyncio.sleep(0.01)
+            while not pid_file.exists():
+                await asyncio.sleep(0.01)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task

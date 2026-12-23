@@ -47,7 +47,6 @@ def test_ci_action_installs_verified_release(tmp_path: Path, monkeypatch: pytest
         capture_output=True,
         text=True,
         env={**os.environ, "PATH": str(registered)},
-        timeout=10,
     )
     assert later_step.stdout == "chezmoi fixture\n"
     assert "get.chezmoi.io" not in (tmp_path / "curl_args").read_text(encoding="utf-8")
@@ -122,7 +121,7 @@ def test_ci_action_bounds_release_retries(
     if status == 504:
         assert result.returncode == 0, result.stderr
         assert github_path.read_text(encoding="utf-8") == f"{bin_dir}\n"
-        installed = subprocess.run([bin_dir / "chezmoi"], capture_output=True, text=True, timeout=10, check=True)
+        installed = subprocess.run([bin_dir / "chezmoi"], capture_output=True, text=True, check=True)
         assert installed.stdout == "chezmoi fixture\n"
     else:
         assert result.returncode != 0
@@ -182,7 +181,7 @@ exit 1
         "LEGACY_HTTP_STATUS": str(legacy_http_status),
     }.items():
         monkeypatch.setenv(key, value)
-    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     return result, bin_dir, github_path
 
 
