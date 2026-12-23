@@ -3,6 +3,7 @@ import io
 import pathlib
 import struct
 import sys
+import types
 import typing
 import unittest.mock
 import warnings
@@ -10,6 +11,7 @@ import warnings
 import PIL.Image
 import PIL.ImageFile
 import pytest
+import wand.exceptions
 
 from pytools import imageconverter
 
@@ -475,3 +477,45 @@ def test_repack_png_without_imagemagick_changes_nothing(tmp_path: pathlib.Path, 
         imageconverter.convert_directory(tmp_path, repack_png=True, remove_failed=True)
 
     assert [path.name for path in tmp_path.iterdir()] == ["a.png"]
+
+
+@pytest.mark.parametrize(
+    ("error", "kept"),
+    [
+        (wand.exceptions.BlobError("unable to write blob"), True),
+        (wand.exceptions.FileOpenError("unable to open file"), True),
+        (wand.exceptions.StreamError("stream failure"), True),
+        (wand.exceptions.ResourceLimitError("cache resources exhausted"), True),
+        (wand.exceptions.CacheError("no space left on device"), True),
+        (wand.exceptions.CorruptImageError("improper image header"), False),
+        (wand.exceptions.CoderError("IDAT: CRC error"), False),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, Exception) else None,
+)
+def test_repack_failure_removes_only_corrupt_image(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, error: Exception, kept: bool
+) -> None:
+    _make_png(tmp_path / "a.png")
+    monkeypatch.setattr(imageconverter, "_require_wand", lambda: None)
+    monkeypatch.setattr(imageconverter, "_repack_png", unittest.mock.Mock(side_effect=error))
+
+    result = imageconverter.convert_directory(tmp_path, repack_png=True, remove_failed=True)
+
+    assert (tmp_path / "a.png").exists() is kept
+    assert [severity for _, severity, _ in result.events] == ["error"]
+    assert ("原本を保持します" in result.events[0][2]) is kept
+
+
+def test_repack_write_failure_keeps_image(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """容量不足のPNGの書き込みは、ImageMagickが破損と同じ型の例外で送る。  pyfltr: allow-comment"""
+    _make_png(tmp_path / "a.png")
+    image = unittest.mock.MagicMock()
+    image.__enter__.return_value.save.side_effect = wand.exceptions.CoderError("WriteBlob Failed")
+    for name, module in (("image", types.SimpleNamespace(Image=lambda **_kwargs: image)), ("color", unittest.mock.MagicMock())):
+        monkeypatch.setitem(sys.modules, f"wand.{name}", module)
+        monkeypatch.setattr(wand, name, module, raising=False)
+
+    result = imageconverter.convert_directory(tmp_path, repack_png=True, remove_failed=True)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["a.png"]
+    assert "WriteBlob Failed" in result.events[0][2]

@@ -324,12 +324,15 @@ def _convert_one(
     save_path = path.with_suffix(suffix)
     temp_path = path.parent / f"{secrets.token_urlsafe(8)}{suffix}"
     temp_png_path = path.parent / f"{secrets.token_urlsafe(8)}.png"
+    repacking = False
     try:
         # 大文字小文字を区別しない環境では、拡張子の表記だけが違う出力先は変換元自身を指す。  pyfltr: allow-comment
         in_place = save_path.exists() and save_path.samefile(path)
         if repack_png and path.suffix.lower() == ".png":
+            repacking = True
             _repack_png(path, temp_png_path)
             temp_png_path.replace(path)
+            repacking = False
 
         try:
             img, used_fallback = open_image_with_exif(path)
@@ -370,8 +373,8 @@ def _convert_one(
     except Exception as e:  # noqa: BLE001  # 変換失敗を記録して失敗件数へ数える
         temp_path.unlink(missing_ok=True)
         temp_png_path.unlink(missing_ok=True)
-        # 権限や空き容量などOSの失敗は画像の破損ではないため、`remove_failed`でも原本を残す。  pyfltr: allow-comment
-        if isinstance(e, OSError) and e.errno is not None:
+        # 権限や空き容量などの失敗は画像の破損ではないため、`remove_failed`でも原本を残す。  pyfltr: allow-comment
+        if not _is_corrupt_png(e) if repacking else isinstance(e, OSError) and e.errno is not None:
             remove_failed = False
         # Pillowが画像と認識したファイルのみ変換失敗扱いで`remove_failed`に従って削除する。
         disposition = ("原本を削除します。バックアップから復元してください。") if remove_failed else "原本を保持します。"
@@ -425,6 +428,25 @@ def _require_wand() -> None:
         ) from None
 
 
+def _is_corrupt_png(error: Exception) -> bool:
+    """`_repack_png`の失敗が、入力したPNGの破損によるかを判定する。  pyfltr: allow-comment
+
+    途中で切れたPNGなど、ImageMagickが理由を示さず読取に失敗した時は、wandが`WandRuntimeError`を送る。
+    """
+    import wand.exceptions
+
+    return isinstance(
+        error,
+        (
+            wand.exceptions.CorruptImageError,
+            wand.exceptions.CorruptImageFatalError,
+            wand.exceptions.CoderError,
+            wand.exceptions.CoderFatalError,
+            wand.exceptions.WandRuntimeError,
+        ),
+    )
+
+
 def _repack_png(input_path: pathlib.Path, output_path: pathlib.Path) -> None:
     import wand.color
     import wand.image
@@ -434,7 +456,11 @@ def _repack_png(input_path: pathlib.Path, output_path: pathlib.Path) -> None:
         img.options["png:exclude-chunk"] = "all"
         img.strip()
         with wand.color.Color("transparent"):
-            img.save(filename=str(output_path))
+            try:
+                img.save(filename=str(output_path))
+            except Exception as error:
+                # 書き込みの失敗も破損と同じ`CoderError`で届くため、読めた後の失敗は別の型にする。  pyfltr: allow-comment
+                raise OSError(str(error)) from error
 
 
 if __name__ == "__main__":
