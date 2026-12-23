@@ -4,7 +4,7 @@
 
 ## 検証コマンドの実行
 
-段階の選び方と超過時の検討は`agent-basics:testing-standards/SKILL.md`「速度・網羅範囲の継続管理」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
+段階の選び方と超過時の検討は`agent-basics:testing-standards/SKILL.md`「速度・網羅範囲の継続管理・private関数・簡潔さ」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
 共有枠の対象と具体コマンドは本書「共有枠の対応表」を使う。
 
 読み取り専用のサンドボックスでは、pytestと枠を使う検証は試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。
