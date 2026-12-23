@@ -544,7 +544,12 @@ async def _browser_fixture(
                 errors["PNG"] = str(error)
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
-                await close(**options)
+                # 残った差し替えの失敗は、ブラウザーを共有する次の試験の操作で例外になる。  pyfltr: allow-comment
+                try:
+                    for target in (*context.pages, context):
+                        await target.unroute_all(behavior="ignoreErrors")
+                finally:
+                    await close(**options)
             if context in browser.contexts:
                 raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
 
