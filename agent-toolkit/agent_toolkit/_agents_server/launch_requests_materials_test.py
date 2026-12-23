@@ -100,7 +100,8 @@ async def test_reader_fit_starts_with_any_wording_and_delivers_it(
         "material-list": json.dumps([{"比較元本文": "新規", "今回差分": "全文", "現行本文": str(artifacts[0])}]),
         "description": "設定保存節を書き直した",
         "screen-path": "画面の/settings/hostsと、/api/versionsの説明",
-        "relative-path": '{"paths": ["agent-toolkit/bin/atk"]}ほか、src/lib/utils.tsと~/lib/a.mdの説明',
+        "relative-path": '{"paths": ["agent-toolkit/bin/atk"]}ほか、src/lib/utils.tsと~/lib/a.md、'
+        "`<対象worktree>/bin/atk`、@/lib/utils.ts、{root}/lib/x.pyの説明",
         "placeholder": f"{tmp_path}/lane-<番号>/*.mdを見る",
     }.get(form)
     if comparison is not None:

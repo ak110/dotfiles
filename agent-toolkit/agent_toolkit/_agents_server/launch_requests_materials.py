@@ -28,7 +28,9 @@ def _material_error(name: str, reason: str, *, next_action: str | None = None) -
     )
 
 
-_PATH_TOKEN = re.compile(r"`(/[^`\n]+)`|(?<![A-Za-z0-9_.~\-/])(/[^\s`\"'（）()「」、。，,；;]+)")
+# 相対パスの途中から読まないよう、行頭、空白、日本語、引用符・開き括弧・区切りの直後だけから読む。  # pyfltr: allow-comment
+_PATH_START = r"(?:(?<![!-~])|(?<=[\"'`(<\[=:,;|]))"
+_PATH_TOKEN = re.compile(rf"`(/[^`\n]+)`|{_PATH_START}(/[^\s`\"'（）()「」、。，,；;]+)")
 _PROSE = re.compile(r"[`（）「」、。，；;]|\s/")
 _PATH_PLACEHOLDER = re.compile(r"[*?<>{}\[\]$|…]")
 
