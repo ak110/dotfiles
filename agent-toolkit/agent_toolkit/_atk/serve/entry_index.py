@@ -266,6 +266,10 @@ class EntryIndex:
         records = wi_archive.records(self._private_notes)
         for entry in live:
             if entry.path.name in records:
+                # 一覧を読んだ後に退避された。読んだ内容のまま返し、次の走査で退避後の記録に替わる。  pyfltr: allow-comment
+                if not entry.path.exists():
+                    del records[entry.path.name]
+                    continue
                 raise ActionableError(
                     f"WIの現物と退避台帳に同じ名前があります: {entry.path.name}",
                     next_action="private-notesを同期して現物と台帳の内容を確認してください",
