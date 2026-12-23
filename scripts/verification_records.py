@@ -48,6 +48,7 @@ def records_dir(repo_root: pathlib.Path) -> pathlib.Path | None:
 
 
 def _read_records(path: pathlib.Path) -> list[dict[str, Any]]:
+    # json_fileは使わない。素のpython3で動くcheck_plugin_version.pyが、探索先を足す前に読むため。  # pyfltr: allow-comment
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:

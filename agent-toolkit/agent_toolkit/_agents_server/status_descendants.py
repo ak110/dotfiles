@@ -13,7 +13,7 @@ from agent_toolkit._agents_server.shared_layout import (
     list_status_files,
     valid_session_id,
 )
-from agent_toolkit._common import session_registry, status_reader
+from agent_toolkit._common import display_time, session_registry, status_reader
 from agent_toolkit._common.process_identity import ProcessPayload
 
 _DESCENDANT_RESCAN_SECONDS = 1.0
@@ -178,15 +178,8 @@ def _status_entry(payload: dict[str, Any] | None) -> _ChildFile | None:
         return None
     heartbeat = None
     text = payload.get("heartbeat_at")
-    if text is not None:
-        if not isinstance(text, str):
-            return None
-        try:
-            heartbeat = datetime.datetime.fromisoformat(text)
-        except ValueError:
-            return None
-        if heartbeat.tzinfo is None:
-            return None
+    if text is not None and (heartbeat := display_time.parse_aware(text)) is None:
+        return None
     return (
         heartbeat,
         host,

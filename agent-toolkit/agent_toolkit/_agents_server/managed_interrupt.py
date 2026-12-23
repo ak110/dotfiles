@@ -22,6 +22,7 @@ from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
     delegated_session,
+    json_file,
     json_lines,
     runtime_environment,
     service_distribution,
@@ -178,14 +179,8 @@ def launched_by_supervisor(caller: str | None, *, rerun_caller: str | None = Non
     if (agent_id := agents_db.seat(str(caller))) is not None:
         return orchestrator_identity.supervisor_of_agent(agent_id) is not None
     path = session_registry.registry_directory() / f"{caller}.json"
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
-        return False
-    if (
-        not isinstance(payload, dict)
-        or session_launchers.valid_launcher(payload.get(session_launchers.LAUNCHER_KEY)) != supervisor
-    ):
+    payload = json_file.read_object(path)
+    if payload is None or session_launchers.valid_launcher(payload.get(session_launchers.LAUNCHER_KEY)) != supervisor:
         return False
     if payload.get("model_type") == orchestrator_identity.MODEL_TYPE:
         return True
