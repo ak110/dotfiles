@@ -321,7 +321,9 @@ def _queue(context: Context) -> CommandResult:
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
         counts["要対応"] = len(attention)
         counts["観測期限"] = sum(row["kind"] == "observation_deadline" for row in attention)
-        for label, rows in (("要対応", attention), ("未確認", observed["unconfirmed"])):
+        # 委譲の記録の不足はオーケストレーターの操作で解けず、担当の有無はレーンの登録で判定済み。  # pyfltr: allow-comment
+        unconfirmed = [row for row in observed["unconfirmed"] if row.get("source") != "sessions"]
+        for label, rows in (("要対応", attention), ("未確認", unconfirmed)):
             if rows:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]
