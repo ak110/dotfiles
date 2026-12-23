@@ -460,6 +460,7 @@ class Runner:
         agents_db.take(self.connection, message_id, self.run_id)
         if session is None or session.result_available:
             agents_db.update(self.connection, self.agent_id, state="active")
+        token = admission.CALLER_GONE.set(self.gone)
         self.manager.request_id = message_id
         try:
             response = await self.manager.send_message(
@@ -467,6 +468,7 @@ class Runner:
                 body["prompt"],
                 contract_changes=body.get("contract_changes"),
                 new_assignment=bool(body.get("new_assignment")),
+                excludes_admission_wait=True,
             )
         except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
             refusal = {message_id: {"error": error_payload(error)}}
@@ -476,7 +478,9 @@ class Runner:
                 agents_db.answer(self.connection, message_id, refusal[message_id])
             return
         finally:
+            admission.CALLER_GONE.reset(token)
             self.manager.request_id = None
+            self.gone.clear()
         if response.get("delivery") == "reply_handoff_required":
             response["handoff_from"] = self.agent_id
         previous = response.pop("previous_result", None)
@@ -506,6 +510,8 @@ class Runner:
         if session is None or session.result_available:
             row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
             self.closing |= close
+            if self._busy("send"):
+                self.gone.set()
             self.answers[message_id] = {"status": row["status"], "kill_requested": False}
             return
         turn = session.turn_seq
@@ -691,7 +697,7 @@ class Runner:
                 self.fail(_LOST_START)
                 return
             self._restore()
-            response = await self.manager.send_message(self.conv_id, _CONTINUE)
+            response = await self.manager.send_message(self.conv_id, _CONTINUE, excludes_admission_wait=True)
             if self.session is None:
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)

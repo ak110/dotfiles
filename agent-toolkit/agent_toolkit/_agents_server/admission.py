@@ -61,6 +61,10 @@ CALLER_GONE: contextvars.ContextVar[asyncio.Event | None] = contextvars.ContextV
 """依頼元が応答を待たなくなった時に設定される事象。受付側が作り、許可を待つ起動だけが見る。  pyfltr: allow-comment"""
 
 
+DEADLINE: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar("admission_deadline", default=None)
+"""許可を待つ時間を数えない期限。依頼が保存され、依頼元が応答を待っていない追送だけが設定する。  pyfltr: allow-comment"""
+
+
 class CallerGone(Exception):
     """許可を待つ間に依頼元が応答を待たなくなったため、起動しなかった。  pyfltr: allow-comment"""
 
@@ -253,10 +257,14 @@ async def acquire(
     with _locked(directory):
         _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": time.time()})
     gone = CALLER_GONE.get()
+    deadline = DEADLINE.get()
+    ends = None if deadline is None else deadline.when()
     try:
         while True:
             if gone is not None and gone.is_set():
                 raise CallerGone("依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない")
+            if deadline is not None and ends is not None:
+                deadline.reschedule(ends + time.monotonic() - started)
             with _locked(directory):
                 now = time.time()
                 waiting = sorted(path for path, payload in _read_tickets(directory, now) if payload.get("admitted_at") is None)

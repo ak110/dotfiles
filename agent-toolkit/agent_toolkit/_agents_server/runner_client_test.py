@@ -624,6 +624,39 @@ async def test_start_stopped_while_waiting_for_admission_is_not_restarted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+async def test_send_waits_for_a_seat_longer_than_its_timeout(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    """起動枠を待つ間は追送を打ち切らず、待つ間に止めた時だけ届けない。  pyfltr: allow-comment"""
+    limit = 2.0
+    send = runner.RunnerManager.send_message
+    monkeypatch.setattr(runner.RunnerManager, "send_message", functools.partialmethod(send, timeout=limit))
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
+    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
+    working = 0
+    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(working, 0, 0))
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        await ended(agent_id)
+        working = 1
+        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        await until(lambda: list(admission.admission_directory(None).glob("*.json")))
+        if stop:
+            assert (await mcp_tools.kill(agent_id))["status"] == "completed"
+            with pytest.raises(ActionableError, match="message was not delivered"):
+                await sending
+        else:
+            await asyncio.sleep(limit + 0.5)
+            assert not sending.done(), "起動枠を待つ間に打ち切った"
+            working = 0
+            assert (await sending)["delivery"] == "reply_started"
+        await ended(agent_id)
+    assert len(place.prompts) == (1 if stop else 2)
+
+
+@pytest.mark.asyncio
 async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
