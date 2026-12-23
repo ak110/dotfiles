@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime
-import json
 import logging
 import os
 import pathlib
@@ -18,7 +17,7 @@ from agent_toolkit._agents_server.shared_layout import (
     status_directory,
     valid_session_id,
 )
-from agent_toolkit._common import registry_index, session_registry, unused_locks
+from agent_toolkit._common import json_file, registry_index, session_registry, unused_locks
 from agent_toolkit._common import state_paths as _state_paths
 lazy from agent_toolkit._atk import lane_records
 
@@ -216,11 +215,7 @@ def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
     except OSError:
         return
     for path in paths:
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except OSError, UnicodeError, json.JSONDecodeError:
-            continue
-        target = payload.get("root_session_id") if isinstance(payload, dict) else None
+        target = (json_file.read_object(path) or {}).get("root_session_id")
         if isinstance(target, str) and valid_session_id(target) and not status_directory(target, state_root).is_dir():
             path.unlink(missing_ok=True)
 
@@ -232,11 +227,7 @@ def _result_server_instances(base: pathlib.Path) -> set[str]:
     except OSError:
         return instances
     for path in paths:
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except OSError, UnicodeError, json.JSONDecodeError:
-            continue
-        error = payload.get("error") if isinstance(payload, dict) else None
+        error = (json_file.read_object(path) or {}).get("error")
         diagnostics = error.get("diagnostics") if isinstance(error, dict) else None
         instance = diagnostics.get("server_instance") if isinstance(diagnostics, dict) else None
         if isinstance(instance, str) and instance:

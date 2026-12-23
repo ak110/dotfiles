@@ -72,12 +72,8 @@ def copy_working_bundle(
     return tuple(sorted(destinations)), snapshots
 
 
-def remove_finalized_working_bundle(
-    working_bundle: tuple[pathlib.Path, ...],
-    snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
-    destinations: tuple[pathlib.Path, ...],
-    relative_main: pathlib.Path,
-    working_root: pathlib.Path,
+def _require_unchanged(
+    working_bundle: tuple[pathlib.Path, ...], snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]]
 ) -> None:
     for source in working_bundle:
         identity, content = snapshots[source]
@@ -87,6 +83,16 @@ def remove_finalized_working_bundle(
                 f"保存処理中に作業ファイルが変更されたため回収しません: {source}",
                 next_action=_plans_bundle.CHANGED_DURING_SAVE_NEXT_ACTION,
             )
+
+
+def remove_finalized_working_bundle(
+    working_bundle: tuple[pathlib.Path, ...],
+    snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
+    destinations: tuple[pathlib.Path, ...],
+    relative_main: pathlib.Path,
+    working_root: pathlib.Path,
+) -> None:
+    _require_unchanged(working_bundle, snapshots)
     destination_by_name = {path.name: path for path in destinations}
     ordered_sources = sorted(working_bundle, key=lambda path: (path.name == relative_main.name, path.name))
     for source in ordered_sources:
@@ -129,14 +135,7 @@ def remove_working_files(
     snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
     relative_main: pathlib.Path,
 ) -> None:
-    for source in working_bundle:
-        identity, content = snapshots[source]
-        current = source.stat(follow_symlinks=False)
-        if (current.st_dev, current.st_ino) != identity or source.read_bytes() != content:
-            raise _wi_web_input.WebInputError(
-                f"保存処理中に作業ファイルが変更されたため回収しません: {source}",
-                next_action=_plans_bundle.CHANGED_DURING_SAVE_NEXT_ACTION,
-            )
+    _require_unchanged(working_bundle, snapshots)
     for source in sorted(working_bundle, key=lambda path: (path.name == relative_main.name, path.name)):
         source.unlink()
 

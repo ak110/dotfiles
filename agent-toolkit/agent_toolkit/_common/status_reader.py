@@ -40,11 +40,8 @@ def heartbeat_is_current(payload: dict[str, Any], cutoff: datetime.datetime) -> 
     value = payload.get("heartbeat_at")
     if not isinstance(value, str):
         return True
-    try:
-        heartbeat = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return False
-    return heartbeat.tzinfo is not None and heartbeat >= cutoff
+    heartbeat = display_time.parse_aware(value)
+    return heartbeat is not None and heartbeat >= cutoff
 
 
 def root_has_live_writer(
@@ -212,12 +209,7 @@ def load_root(
             # 一覧の旧形式との互換性は保ち、壊れた生存情報を完全な資源集計とは扱わない。
             snapshot.failures.append(f"{root_session_id}/{path.name}: invalid heartbeat_at")
         if not heartbeat_is_current(payload, cutoff):
-            value = payload.get("heartbeat_at")
-            try:
-                heartbeat = datetime.datetime.fromisoformat(value) if isinstance(value, str) else None
-            except ValueError:
-                heartbeat = None
-            if heartbeat is None or heartbeat.tzinfo is None:
+            if display_time.parse_aware(payload.get("heartbeat_at")) is None:
                 snapshot.failures.append(f"{root_session_id}/{path.name}: invalid heartbeat_at")
             continue
         raw_sessions = payload.get("sessions")

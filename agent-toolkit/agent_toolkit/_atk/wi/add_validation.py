@@ -15,17 +15,10 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
-from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
+from agent_toolkit._common import markdown_headings, requirement_units
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import review_contract as _review_contract
 from agent_toolkit._plan import structure as _plan_structure
-
-_RETROSPECTIVE_SCOPES = frozenset(
-    (
-        *skill_modes.accepted_scopes("agent-toolkit:review-session", None),
-        *skill_modes.accepted_scopes("agent-toolkit:review-session", "batch"),
-    )
-)
 
 
 def validate_report_body(body: str, choices: object) -> None:
@@ -331,7 +324,6 @@ def normalize_choices(value: object) -> tuple[str, ...] | None:
 
 def _remove_matching_fields(
     frontmatter: dict[str, object],
-    body: str,
     *,
     entry_type: str,
     question_type: str | None,
@@ -342,13 +334,12 @@ def _remove_matching_fields(
     fields: dict[str, str | tuple[str, ...] | None] = {"type": entry_type}
     if entry_type == WI_TYPE_UWI:
         fields.update(question_type=question_type, scope=scope, choices=choices)
-    report = entry_type == WI_TYPE_UWI and _uwi.is_report_entry(body, question_type=question_type, metadata=frontmatter)
     for key, expected in fields.items():
         if key not in frontmatter:
             continue
         raw = frontmatter.pop(key)
         value = normalize_choices(raw) if key == "choices" else raw.strip() if isinstance(raw, str) else None
-        if key == "scope" and scope is None and report and value in _RETROSPECTIVE_SCOPES:
+        if key == "scope" and scope is None and isinstance(value, str) and value:
             body_scope = value
             continue
         if value is None or value != expected:
@@ -458,7 +449,7 @@ def _validate_add_entries(
         if _constants.priority_of(frontmatter) == "normal":
             frontmatter.pop(_constants.WI_PRIORITY_KEY, None)
         body_scope = _remove_matching_fields(
-            frontmatter, body, entry_type=entry_type, question_type=question_type, scope=scope, choices=choices
+            frontmatter, entry_type=entry_type, question_type=question_type, scope=scope, choices=choices
         )
         rejected_keys = [key for key in _RESERVED_ADD_KEY_NEXT_ACTIONS if key in frontmatter]
         if rejected_keys:

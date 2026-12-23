@@ -15,7 +15,14 @@ import logging
 import shutil
 from pathlib import Path
 
-from pytools._internal import claude_common, claude_plugin_references, log_format, plugin_cache_versions, post_apply_outcome
+from pytools._internal import (
+    claude_common,
+    claude_plugin_references,
+    common,
+    log_format,
+    plugin_cache_versions,
+    post_apply_outcome,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +52,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     failures: list[str] = []
     for marketplace, name in sorted(current_paths):
         plugin_dir = cache_root / marketplace / name
-        if any(_is_link_like(directory) for directory in (plugin_dir, plugin_dir.parent)):
+        if any(common.is_link_like(directory) for directory in (plugin_dir, plugin_dir.parent)):
             continue
         plugin_dir = plugin_dir.resolve()
         if cache_resolved not in plugin_dir.parents:
@@ -152,7 +159,7 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
 
 def _retired_versions(plugin_dir: Path, installed: set[Path]) -> list[tuple[Path, float]]:
     try:
-        candidates = [child for child in plugin_dir.iterdir() if not _is_link_like(child) and child.is_dir()]
+        candidates = [child for child in plugin_dir.iterdir() if not common.is_link_like(child) and child.is_dir()]
     except FileNotFoundError:
         return []
     return plugin_cache_versions.retired(candidates, installed, ".claude-plugin/plugin.json")
@@ -172,13 +179,6 @@ def _remove_version_dir(version_dir: Path, cache_resolved: Path) -> bool:
     shutil.rmtree(version_dir)
     logger.info(log_format.format_status(log_format.home_short(version_dir), "回収対象のキャッシュを削除"))
     return True
-
-
-def _is_link_like(path: Path) -> bool:
-    """シンボリックリンクまたはWindowsのディレクトリジャンクションかを返す。"""
-    if path.is_symlink():
-        return True
-    return path.is_junction()
 
 
 def _resolve(path: Path) -> Path:

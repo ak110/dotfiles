@@ -502,7 +502,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, managed_temp.ManagedTempError) as error:
         if isinstance(error, IntegrationStepError):
             _print_result(_with_verification_summary(error.result))
-        next_action = "入力と登録、残った資源を確認して同じ操作を再実行してください"
+        next_action = "理由に示された指定か状態を直してから実行してください。登録と残った資源は`atk lane list`で確かめられます"
         if isinstance(error, ActionableError):
             next_action = error.next_action
         elif args.lane_subcommand == "integrate" and args.restart_review and _git_integrated(args.record):

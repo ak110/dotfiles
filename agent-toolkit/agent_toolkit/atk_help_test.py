@@ -618,3 +618,12 @@ def test_processing_failure_differs_from_argument_error(arguments, capsys):
         atk.main([*arguments, "--unknown-option"])
     error = capsys.readouterr().err
     assert "使い方:" in error and "error:" in error and "失敗: " not in error
+
+
+def test_guessed_names_reach_the_operation(capsys: pytest.CaptureFixture[str]) -> None:
+    parser = atk._build_parser()
+    assert parser.parse_args(["config", "allocation", "show"]).action == "snapshot"
+    assert parser.parse_args(["config", "temporary", "list", "--json"]).json
+    with pytest.raises(SystemExit):
+        parser.parse_args(["wi", "append", "20261223-000000-001.md"])
+    assert "atk wi edit <WI> --append" in capsys.readouterr().err

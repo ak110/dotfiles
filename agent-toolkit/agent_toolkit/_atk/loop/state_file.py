@@ -10,6 +10,7 @@ import json
 import pathlib
 from typing import Any
 
+from agent_toolkit._common import json_file
 from agent_toolkit._common.process_identity import ProcessIdentity
 lazy from agent_toolkit._common import agents_db
 
@@ -50,11 +51,7 @@ def current(directory: pathlib.Path, session_id: str | None) -> dict[str, Any] |
 
 
 def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:
-    try:
-        value = json.loads((directory / HEARTBEAT).read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    return value if isinstance(value, dict) else None
+    return json_file.read_object(directory / HEARTBEAT)
 
 
 def is_running(directory: pathlib.Path) -> bool:

@@ -668,16 +668,7 @@ class RecordWatch:
             errors.append(error)
         observer = self._observer
         if observer is not None:
-            observer_errors: list[BaseException] = []
-            try:
-                observer.stop()
-            except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めてまとめて再送出する
-                observer_errors.append(error)
-            if observer.ident is not None:
-                try:
-                    observer.join()
-                except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めてまとめて再送出する
-                    observer_errors.append(error)
+            observer_errors = watch_observer.stop_observer(observer)
             if not observer_errors:
                 self._observer = None
             errors.extend(observer_errors)

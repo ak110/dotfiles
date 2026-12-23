@@ -24,10 +24,10 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": (
             "レーンの成果を公開担当へ渡す。\n\n目的: 統合先を変えずに1本の一時ブランチで全件を渡す。"
             "\n利用場面: 公開を担当しない場所で実行レビューが収束したとき。"
-            "\n対象と出力: originへpushし、CI成功後に結果とmerge_branchを記録して全件を1回のcommitでinboxへ戻す。"
+            "\n対象と出力: originへpushしてCIの完了を最長30分待ち、成功したら結果とmerge_branchを記録して全件を1回のcommitでinboxへ戻す。"
             "ブランチ名、完全OIDと各WI名をJSONで返す。"
             "\n前提: 未完分の変更をレビュー前に外し、未完のWIは--unfinishedで指定する。未完分は結果と枝を付けずに戻す。"
-            "\n復元・後始末: CI待ちでは同じ引数で再実行する。成功後は担当が作業を終え、委譲元がatk lane deleteで回収する。"
+            "\n復元・後始末: 途中で切れたら同じ引数で再実行する（pushを繰り返さず続きを待つ）。成功後は担当が作業を終え、委譲元がatk lane deleteで回収する。"
         ),
         "epilog": "実行例:\n\n  atk lane handoff --record <登録> --reviewed-head <完全OID> --result <結果のファイル>",
     },
