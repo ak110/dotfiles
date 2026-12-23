@@ -4,7 +4,16 @@
 
 ## 選定
 
-- 候補は`atk wi list --help`の選定例に従って取得し、選定原本の生成・追加・再開・移管は`atk run-script pick-wi-check`で更新する。
+- 候補は次のコマンドで取り、標準出力をファイルへ保存して`atk run-script pick-wi-check`の`--candidate-file`へ渡す（選定原本の生成・追加・再開・移管もこのスクリプトで行う）。
+  CodexとAntigravityでは、長い出力の代わりに保存先の案内だけがファイルへ届くので、単独で呼び、示された保存先を渡す。
+  新しく着手できるのは、`ready`が`true`で`state`が`inbox`のものだけである。
+  単回の実行の初回だけ、`--snapshot-output <開始時集合のJSON>`を足して、開始の時点の集合を残す。
+
+  ```sh
+  atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象の作業ツリー> --target-branch=auto --pull
+  ```
+
+  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（系統の登録があれば`target_branch`も）で分ける。
 - 候補の出力順（`high`・`normal`・`low`、同じ段では古い順）に上から割り当てる。
   割り当てから外せる場合とツールのWIを入れる基準は、`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
   `low`のAWIで新しいレーンを作るか、稼働中のレーンへ足すかは、`normal`のAWIと同じく本書「レーン分けと配分」で決める。

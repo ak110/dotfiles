@@ -107,8 +107,10 @@ async def test_conversation_kept_by_the_current_side_is_not_adopted(
         assert agents_db.rows() == [] and place.prompts == []
         if reason == "handoff":
             session_registry.finish_handoff(previous, None)
-            assert await runner_client.adopt(manager, previous) is not None
-            assert session_registry.claim_handoff(previous) == ("busy", None), "取り込んだ会話の後任を今の側でも起動できる"
+            agent_id = await runner_client.adopt(manager, previous)
+            # 取り込みを知らない版は担当のDBを見ず、登録の後任だけを読んで追送と交代を断る。  # pyfltr: allow-comment
+            assert session_registry.handoff_successor(previous) == agent_id is not None
+            assert session_registry.claim_handoff(previous) == ("started", agent_id)
 
 
 @pytest.mark.asyncio

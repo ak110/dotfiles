@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import time
+from collections.abc import Sequence
 lazy import re
 lazy import shlex
 lazy import urllib.parse
@@ -85,13 +86,13 @@ SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 
 
 def delegated_compact_notice(
-    launch: work_contract.DelegatedLaunch | None, own_contract: pathlib.Path | None = None
+    launch: work_contract.DelegatedLaunch | None, own_records: Sequence[pathlib.Path] = ()
 ) -> NoticeText:
     whole = launch.whole_contract if launch is not None else None
     handoff = launch.handoff if launch is not None else None
     return notice_render.delegated_compaction(
         playbook=str(SUBAGENT_PLAYBOOK_PATH),
-        contract=str(own_contract) if own_contract is not None else None,
+        own_records=[str(path) for path in own_records],
         whole_contract=str(whole) if whole is not None else None,
         handoff=str(handoff) if handoff is not None and pathlib.Path(handoff).is_file() else None,
     )
@@ -114,7 +115,7 @@ def compose_session_start(
     delegated: bool,
     host: str,
     launch: work_contract.DelegatedLaunch | None = None,
-    own_contract: pathlib.Path | None = None,
+    own_records: Sequence[pathlib.Path] = (),
 ) -> str | None:
     parts: list[str] = []
     if not delegated and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV)):
@@ -144,7 +145,7 @@ def compose_session_start(
         )
     if delegated:
         if source == "compact":
-            parts.append(_llm_notice(delegated_compact_notice(launch, own_contract)))
+            parts.append(_llm_notice(delegated_compact_notice(launch, own_records)))
     elif source in _CONTEXT_LOSING_SOURCES:
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
         if host == "codex":
@@ -346,21 +347,20 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             else None
         )
         started = time.monotonic()
-        own_contract = (
-            work_contract.record_path(session_id)
+        own_records = (
+            work_contract.own_records(session_id)
             if source == "compact"
             and isinstance(session_id, str)
             and not payload.get("agent_id")
             and delegated_session.is_delegated(os.environ)
-            and work_contract.exists(session_id)
-            else None
+            else []
         )
         content = compose_session_start(
             source,
             delegated=delegated,
             host=host,
             launch=launch,
-            own_contract=own_contract,
+            own_records=own_records,
         )
         timing.record(payload, "rules_context", started, "ok", stage="normative-content")
         if (

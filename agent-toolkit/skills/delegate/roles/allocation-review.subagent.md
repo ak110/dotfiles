@@ -19,9 +19,11 @@ skills: []
    `catalogs`（接続ごとのモデル一覧）は`claim`が取り直す。
    値が`null`の接続は取得できなかったものなので、候補から外して残りの接続で続ける。
    候補にできる接続が1つも残らない場合と、`demand`か判定に必要な観測のキーが欠落している場合は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
-   submissionの中身を表示せず、JSONの読み書きでdecisionだけを加え、提出先にこのファイルを使う。
+   `submission`には、`claim`と、直前の判断を引き継いだ`decision`の原稿が入っている。
+   `claim`は変えず、`decision`の値だけを書き換えて提出に使う（`reason`は空なので必ず書く）。
    保存後や所有期限切れの時は両ファイルを削除し、期限切れの判断は再利用しない。
 2. `agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従い、週の利用枠の残量・従量課金の週予算・`active_wis`から`limits`・`concurrency`と工程別の`candidates`順を決める。
+   候補は、今の許可で受け付ける形を並べた`materials`の`candidate_choices`から写す。
 3. Codexリセット権の自動使用許可アカウントでは、`pacing`・仕事量・`codex_global_resets`から上限行使か温存（`reset_hold`に`account`と`window_end`を設定）を選び理由を`reason`へ記す。
 4. `atk config allocation commit --decision-file <パス>`で保存して反映を確かめる。
 

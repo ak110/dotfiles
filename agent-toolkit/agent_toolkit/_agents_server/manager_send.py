@@ -305,7 +305,7 @@ class ManagerSend(manager_start.ManagerStart):
         _REPLY_AT_TIMEOUT.set(snapshot)
         if contract_changes:
             launch_prompt = current.prompt if current is not None and current.launch_kind != "shell" else ""
-            await subagent_contract.record_followup(response, session_id, contract_changes, launch_prompt)
+            await subagent_contract.record_followup(response, contract_changes, launch_prompt)
         session = self.sessions.get(session_id)
         if session is not None and response["delivery"] != "reply_failed":
             session.followup_prompts += (prompt,)

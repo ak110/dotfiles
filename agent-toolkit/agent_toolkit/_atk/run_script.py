@@ -29,7 +29,6 @@ SCRIPT_PATHS = {
     "claude-eval-launch": pathlib.Path("skills/atk-mode/scripts/claude_eval_launch.py"),
     "agent-doc-changes": pathlib.Path("skills/atk-mode/scripts/list_agent_doc_changes.py"),
     "wi-processing-list-create": pathlib.Path("skills/atk-mode/scripts/create_plan_files.py"),
-    "plan-create": pathlib.Path("skills/atk-mode/scripts/create_plan_files.py"),
     "pick-wi-check": pathlib.Path("skills/atk-mode/scripts/check_selection.py"),
     "lane-run": pathlib.Path("skills/atk-mode/scripts/lane_run_entry.py"),
     "check-lane-publication": pathlib.Path("agent_toolkit/_atk/lane_publication.py"),
@@ -48,7 +47,6 @@ SCRIPT_PATHS = {
     "research-sources": pathlib.Path("skills/atk-mode/scripts/research_sources.py"),
     "writing-check-dash": pathlib.Path("agent_toolkit/_atk/check_dash.py"),
     "progress-check-detail": pathlib.Path("skills/atk-mode/scripts/progress_check_detail.py"),
-    "progress-report-send": pathlib.Path("agent_toolkit/_atk/progress_report.py"),
 }
 
 # 長く動く分析・計測が検証とCPUを奪い合って検証を時間切れにしないよう、POSIXで優先度を下げる。  pyfltr: allow-comment

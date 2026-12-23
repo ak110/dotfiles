@@ -41,26 +41,26 @@ def _add_mq_read_parsers(sub: Any) -> None:
     list_.add_argument(
         "--configured-repos",
         action="store_true",
-        help="repositoriesでprocess_loopが有効な登録集合を一括取得する。--target-repoとは併用できない。",
+        help="process-loopの対象に登録した全リポジトリを読む。--target-repoとは併用できない。",
     )
     list_.add_argument(
         "--snapshot-output",
         type=pathlib.Path,
         metavar="JSON",
-        help="同じ取得のフィルター適用前の全状態・全種別の対象repoとWI名だけをJSON配列へ保存する。",
+        help="絞り込む前の全WIの名前を、開始時集合のJSONとして保存する。",
     )
     list_.add_argument(
         "--new-since",
         type=pathlib.Path,
         metavar="JSON",
-        help="開始時集合のJSONに無い項目だけへ通常の一覧条件を適用する。基準JSONは変更しない。",
+        help="開始時集合のJSONにない、新しい項目だけを示す。",
     )
     list_.add_argument(
         "--type",
         choices=("all", *_wi_constants.WI_TYPES),
         action="append",
         default=None,
-        help="出力対象種別。省略時は全種別を表示する。",
+        help="種別で絞る。",
     )
     list_.add_argument(
         "--state",
@@ -71,9 +71,8 @@ def _add_mq_read_parsers(sub: Any) -> None:
         action="append",
         default=None,
         help=(
-            "frontmatterの状態で表示範囲を限定する（カンマ区切りまたは反復で複数指定可）。期間指定なしで省略した時はactive。期間指定時に省略した時は採用・不採用の両方。"
-            "`active`は`inbox`・`processing`・`hold`、`processable`は`inbox`・`processing`を指す。"
-            "回答状況での限定は`--answered`で別途行う。"
+            "状態で絞る（カンマ区切りか反復）。activeはinbox・processing・hold、processableはinbox・processing。"
+            "省略時はactive（期間を指定した時は採用・不採用）。"
         ),
     )
     list_.add_argument(
@@ -81,13 +80,13 @@ def _add_mq_read_parsers(sub: Any) -> None:
         choices=("all", "yes", "no"),
         action="append",
         default=None,
-        help="UWIの回答状況で限定する。省略時は全ての回答状況を含める。`yes`・`no`指定時はAWIを除外する。",
+        help="UWIの回答の有無で絞る。",
     )
     list_.add_argument(
         "--created-since",
         type=datetime.date.fromisoformat,
         metavar="YYYY-MM-DD",
-        help="ファイル名の投入日が指定日以後のWIだけを表示する。投入日を持たない旧名は含めない。",
+        help="この日以後に投入した項目に絞る。",
     )
     _add_closed_range_args(list_, "表示")
     _arguments.add_source_arg(list_, multiple=True)
@@ -96,37 +95,27 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--user-comment",
         choices=("all", "yes", "no"),
         default="all",
-        help=(
-            "AWIの`## ユーザーコメント`節の有無で限定する。`yes`は空でない節を持つ項目、`no`はそれ以外を対象にする。"
-            "コードフェンス内の見出しは節として数えず、節の構造が壊れた項目は`yes`に含める。省略時は`all`。"
-        ),
+        help=("「## ユーザーコメント」のあるAWIで絞る。"),
     )
     list_.add_argument(
         "--merge-branch",
         choices=("all", "yes", "no"),
         default="all",
-        help=(
-            "マージ用AWI（frontmatterの`merge_branch`が空でないAWI）かどうかで限定する。"
-            "`yes`はマージ用AWIだけ、`no`はそれ以外（UWIを含む）を対象にする。省略時は`all`。"
-            "implementでマージ用へ更新しても`source`は由来の記録として元の値のまま残るため、"
-            "取り込み待ちのAWIは`--source=implement`ではなくこの指定で探す。"
-            "`--state`と日時の指定を省くとactiveなので、`--merge-branch yes`だけで取り込み待ちを一覧できる。"
-        ),
+        help=("取り込み待ちのマージ用AWIで絞る（--source=implementでは網羅できない）。"),
     )
     list_.add_argument(
         "--selection-candidates",
         action="store_true",
         help=(
-            "対象のWI選定に使う全候補を、優先度（high・normal・low）と登録の古い順にJSON Linesで表示する。"
-            "--state=processableと対象を指定する。閲覧時は--target-branchを省略できる。登録済みの系統の選定に渡す場合は、選定先と同じ系統を指定する。"
-            "対象・系統・--snapshot-output・--jsonl・同期の指定以外の一覧条件とは併用できない（実行例を参照）。"
+            "着手の候補を優先度（high・normal・low）と登録の古い順に全件、JSON Linesで示す。--state=processableと対象を付ける。"
+            "readyがtrueでstateがinboxのものだけを新しく着手できる。"
         ),
     )
     output = list_.add_mutually_exclusive_group()
     output.add_argument(
         "--count",
         action="store_true",
-        help="エントリ件数を整数のみで出力する（種別ヘッダを抑制する）。",
+        help="件数だけを出す。",
     )
     output.add_argument(
         "--summary-only",
@@ -136,26 +125,23 @@ def _add_mq_read_parsers(sub: Any) -> None:
     output.add_argument(
         "--jsonl",
         action="store_true",
-        help="端末幅によらず同じ形の1件1行のJSON Lines形式で出力する。",
+        help="JSON Linesで出す。",
     )
     output.add_argument(
         "--no-jsonl",
         action="store_true",
-        help="JSON Linesの代わりに従来のテキスト形式で出力する。",
+        help="テキストで出す。",
     )
     list_.add_argument(
         "--with-staleness",
         action="store_true",
-        help="メイン向けにtarget_commit以後の履歴の鮮度情報をJSONへ加える。",
+        help="調査の基点（target_commit）から後の変更の情報を加える。",
     )
     list_.add_argument(
         "--staleness-for",
         action="append",
         metavar="FILENAME",
-        help=(
-            "YYYYMMDD-HHMMSS-NNN.md形式の指定名だけを直接読み、filenameとstalenessをJSON Linesで返す。"
-            "複数件は反復指定する。--state、--target-repo、同期の指定を使える。他の一覧条件・出力は省略値に限る。"
-        ),
+        help=("指定したWIだけについて、調査の基点から後の変更の情報を返す（反復可）。"),
     )
     _add_mq_read_sync_args(list_)
     list_.set_defaults(subparser=list_)

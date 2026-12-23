@@ -24,7 +24,7 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 #### 選定
 
 `atk config repos list`の系統ごとに公開検収まで進める。
-`atk wi list --help`の例と`atk run-script pick-wi-check`で、依存・前提を満たし保留・回答待ちでないAWIを選ぶ。
+`agent-toolkit:process-wi/references/selection.md`「選定」のコマンドで、依存・前提を満たし保留・回答待ちでないAWIを選ぶ。
 
 #### レーン分けと配分
 

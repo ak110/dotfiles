@@ -284,11 +284,11 @@ def test_dispatch_keeps_worktree_inputs_independent(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "外部cwdと隔離homeから実登録済みplan-createを起動し、独立したimport解決と保存を確認する（Linux CI "
+        "外部cwdと隔離homeから実登録済みwi-processing-list-createを起動し、独立したimport解決と保存を確認する（Linux CI "
         "CPU合計最大0.815秒）。"
     ),
 )
-def test_registered_plan_create_runs_outside_repository_without_pythonpath(tmp_path: pathlib.Path) -> None:
+def test_registered_list_create_runs_outside_repository_without_pythonpath(tmp_path: pathlib.Path) -> None:
     repository = git_repository.init_repository(tmp_path / "repository", commit_message="base")
     source = tmp_path / "source.md"
     source.write_text(plan_fixture.wi_list_plan(repo=repository), encoding="utf-8")
@@ -307,7 +307,7 @@ def test_registered_plan_create_runs_outside_repository_without_pythonpath(tmp_p
         [
             executable,
             "run-script",
-            "plan-create",
+            "wi-processing-list-create",
             "--",
             "--main-source",
             str(source),
@@ -335,7 +335,7 @@ def test_unregistered_script_lists_registered_names() -> None:
     with pytest.raises(next_action.ActionableError) as raised:
         run_script.registered_script_path("unknown-script")
 
-    assert "plan-create" in raised.value.next_action
+    assert "wi-processing-list-create" in raised.value.next_action
     assert "session-review-prepare" in raised.value.next_action
 
 
@@ -350,20 +350,10 @@ def test_string_system_exit_is_reported_as_failure_with_next_action(
 
     monkeypatch.setattr(run_script.runpy, "run_path", exit_with_message)
 
-    assert run_script.dispatch(argparse.Namespace(script_name="plan-create", script_args=[])) == 1
+    assert run_script.dispatch(argparse.Namespace(script_name="wi-processing-list-create", script_args=[])) == 1
 
     lines = capsys.readouterr().err.splitlines()
     assert lines[0].startswith("失敗: ")
     assert "入力ファイルが無い" in lines[0]
     assert lines[1].startswith("次の操作: ")
-    assert "atk run-script plan-create -- --help" in lines[1]
-
-
-@pytest.mark.parametrize("operation", ["create"])
-def test_processing_list_run_script_name_uses_same_entry_as_legacy_name(operation: str) -> None:
-    parser = argparse.ArgumentParser()
-    run_script.build_parser(parser)
-    name = f"wi-processing-list-{operation}"
-    args = parser.parse_args([name])
-
-    assert run_script.registered_script_path(args.script_name) == run_script.registered_script_path(f"plan-{operation}")
+    assert "atk run-script wi-processing-list-create -- --help" in lines[1]

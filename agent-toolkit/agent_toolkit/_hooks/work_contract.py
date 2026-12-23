@@ -7,7 +7,7 @@ import pathlib
 import re
 
 from agent_toolkit._common import delegated_session
-from agent_toolkit._common.delegated_session import RECORD_NAME
+from agent_toolkit._common.delegated_session import RECORD_NAME, STARTUP_REQUEST_NAME
 from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
@@ -45,11 +45,17 @@ def record_path(session_id: str) -> pathlib.Path | None:
         except OSError, ValueError:
             resolution = None
         if resolution is not None and (info := resolution.resume_info or resolution.handoff_info) is not None:
-            path = delegated_session.prompt_own_contract_path(info.launch_info.prompt, managed_temp.temp_root_path())
-            if path is not None:
-                return path
+            request = delegated_session.prompt_own_request_path(info.launch_info.prompt, managed_temp.temp_root_path())
+            if request is not None:
+                return request.with_name(RECORD_NAME)
     directory = managed_temp.find_session_temp(session_id)
     return directory / RECORD_NAME if directory is not None else None
+
+
+def own_records(session_id: str) -> list[pathlib.Path]:
+    """委譲先が圧縮後に読み直す、自分の起動依頼と、自分で作った作業契約のうち実在するものを返す。  pyfltr: allow-comment"""
+    record = record_path(session_id)
+    return [] if record is None else [path for path in (record.with_name(STARTUP_REQUEST_NAME), record) if path.is_file()]
 
 
 @dataclasses.dataclass(frozen=True)

@@ -4,6 +4,7 @@ import argparse
 import datetime
 import json
 import pathlib
+import shlex
 import typing
 
 import yaml
@@ -289,6 +290,28 @@ def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typin
     return _create(args, callers)
 
 
+def _command_with_procedure(args: argparse.Namespace, procedure: pathlib.Path) -> str:
+    argv = ["atk", "lane", "create"]
+    for name in (
+        "repo",
+        "integration_worktree",
+        "base_branch",
+        "lane",
+        "selection_file",
+        "wi",
+        "branch",
+        "worktree",
+        "session_id",
+    ):
+        value = getattr(args, name, None)
+        for item in value if isinstance(value, list) else [value]:
+            if item is not None:
+                argv += [f"--{name.replace('_', '-')}", str(item)]
+    if args.timeout != _lane_records.DEFAULT_TIMEOUT:
+        argv += ["--timeout", f"{args.timeout:g}"]
+    return shlex.join([*argv, "--commands-file", str(procedure)])
+
+
 def _require_toplevel(repo: pathlib.Path) -> None:
     if _lane_records.git(repo, "rev-parse", "--is-bare-repository") == "true":
         return
@@ -449,8 +472,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         if args.commands_file is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", procedure):
             raise ValueError(
                 Check.MISTAKE.explain(
-                    f"統合先の基点に{procedure}がある。対象の開発手順を確認し、"
-                    "同じ割当に--commands-file <絶対パス>を付けて再実行する"
+                    f"統合先の基点に{procedure}がある。対象の開発手順を確認し、次のコマンドで再実行する: "
+                    + _command_with_procedure(args, repo / procedure)
                 )
             )
         branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))

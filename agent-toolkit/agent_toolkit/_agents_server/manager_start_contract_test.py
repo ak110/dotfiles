@@ -242,9 +242,9 @@ async def test_freeform_start_appends_result_guidance_only_to_delivery(
         assert "続行できない区分: <所定の区分>\n続行できない理由: <不足する前提と再開条件>" in guidance
         assert guidance.endswith("\n待機中: <実行識別子>")
 
-        contract = delegated_session.prompt_own_contract_path(session.prompt, managed_temp.temp_root_path())
+        contract = delegated_session.prompt_own_request_path(session.prompt, managed_temp.temp_root_path())
         assert contract is not None
-        assert contract.with_name("startup-request.md").read_text(encoding="utf-8") == request + "\n"
+        assert contract.read_text(encoding="utf-8") == request + "\n"
 
 
 class UnavailableProbeBackend(agents_server_support.FakeBackend):

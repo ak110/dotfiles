@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
-from agent_toolkit._testing.pretooluse_support import _additional_context, _agent_messages, _run, _user_facing_payload
+from agent_toolkit._testing.pretooluse_support import _additional_context, _run, _user_facing_payload
 
 
 class TestMojibakeCheck:
@@ -123,102 +123,6 @@ class TestPs1EolCheck:
         assert result.returncode == 0
         specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
         assert specific.get("permissionDecision") != "deny"
-
-
-class TestLockfilesCheck:
-    @pytest.mark.parametrize(
-        "file_path",
-        [
-            "uv.lock",
-            "/home/user/proj/uv.lock",
-            "pnpm-lock.yaml",
-            "sub/pnpm-lock.yaml",
-            "package-lock.json",
-            "yarn.lock",
-            "Cargo.lock",
-            "crates/sub/Cargo.lock",
-            "mise.lock",
-            ".venv/lib/python3.12/site-packages/x.py",
-            "node_modules/pkg/index.js",
-        ],
-    )
-    def test_write_warned(self, file_path: str):
-        result = _run({"tool_name": "Write", "tool_input": {"file_path": file_path, "content": "x"}})
-        assert result.returncode == 0
-        context = _additional_context(result)
-        assert "直接編集" in context
-
-    def test_edit_cargo_lock_warned(self):
-        result = _run(
-            {
-                "tool_name": "Edit",
-                "tool_input": {"file_path": "Cargo.lock", "old_string": "a", "new_string": "b"},
-            }
-        )
-        assert result.returncode == 0
-        context = _additional_context(result)
-        assert "cargo add" in context
-
-    def test_normal_file_allowed(self, tmp_path):
-        result = _run({"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": "uv.lock.bak", "content": "x"}})
-        assert result.returncode == 0
-        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert specific.get("permissionDecision") != "deny"
-
-
-class TestManifestCheck:
-    """manifest 手編集の警告 (warn のみ、exit code は 0)。
-
-    lockfileとの同期が失われるのは依存の節を変える編集に限るため、
-    その節へ触れない編集では通知しない。
-    """
-
-    def test_pyproject_toml_dependency_edit_warns(self):
-        result = _run(
-            {
-                "tool_name": "Edit",
-                "tool_input": {
-                    "file_path": "pyproject.toml",
-                    "old_string": "a",
-                    "new_string": 'dependencies = ["httpx"]',
-                },
-            }
-        )
-        assert result.returncode == 0
-        assert "pyproject.toml" in _additional_context(result)
-        assert "uv add" in _additional_context(result)
-
-        assert result.stderr == ""
-
-    def test_pyproject_toml_tool_section_edit_is_silent(self):
-        result = _run(
-            {
-                "tool_name": "Edit",
-                "tool_input": {
-                    "file_path": "pyproject.toml",
-                    "old_string": 'version = "1.0.0"',
-                    "new_string": 'version = "1.0.1"',
-                },
-            }
-        )
-        assert result.returncode == 0
-        assert "pyproject.toml" not in _agent_messages(result)
-
-    def test_package_json_warns(self):
-        result = _run(
-            {
-                "tool_name": "Write",
-                "tool_input": {"file_path": "app/package.json", "content": '{"dependencies": {"x": "1"}}'},
-            }
-        )
-        assert result.returncode == 0
-        assert "package.json" in _additional_context(result)
-        assert "pnpm add" in _additional_context(result)
-
-    def test_normal_file_no_warn(self, tmp_path):
-        result = _run({"cwd": str(tmp_path), "tool_name": "Write", "tool_input": {"file_path": "foo.txt", "content": "x"}})
-        assert result.returncode == 0
-        assert _agent_messages(result).strip() == ""
 
 
 class TestUserFacingTextChecks:

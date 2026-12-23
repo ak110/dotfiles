@@ -33,12 +33,8 @@ def add_source_arg(parser: argparse.ArgumentParser, *, multiple: bool = False) -
         action="append" if multiple else "store",
         default=None,
         help=(
-            "投入元識別子（frontmatterのsource）で限定する。"
-            "human（sourceが無いか空の項目。画面から作った項目など）、agent（sourceがある項目）、"
-            "all（限定しない。指定なしと同じ）は分類として扱う。"
-            "それ以外は完全一致の値、または先頭に`!`を付けた否定指定（無指定エントリも対象に含む）を指定する。"
-            "空文字列（`--source=`・`--source=!`）と`!all`・`!human`・`!agent`は拒否する。"
-            "例: --source=human、--source=agent、--source=session-review、--source=!session-review"
+            "投入元（frontmatterのsource）で絞る。humanは人が作った項目、agentはエージェントが作った項目、allは限定なし。"
+            "ほかは完全一致の名前か、先頭に!を付けた否定（例: --source=!session-review）。"
         ),
     )
     parser.set_defaults(_source_filter=True)
