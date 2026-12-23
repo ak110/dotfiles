@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import os
 import pathlib
 import threading
@@ -17,7 +18,7 @@ import pytest
 from agent_toolkit._agents_server import cli_turn, mcp_tools, runner, runner_client, state, steward
 from agent_toolkit._common import agents_db, runtime_environment
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
-from agent_toolkit._testing.delegation_flow_support import _service
+from agent_toolkit._testing.delegation_flow_support import _REQUEST, _service
 
 HAIKU = "claude:haiku/low"
 
@@ -164,3 +165,19 @@ async def until(condition: Any) -> None:
 
 async def ended(agent_id: str) -> None:
     await until(lambda: not agents_db.held(agents_db.lock_name(agent_id)))
+
+
+class Legacy:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.response = {"session_id": "current-side"}
+
+    async def __call__(self) -> Any:
+        self.calls += 1
+        return self.response
+
+
+async def start_agent(manager: Any, cwd: pathlib.Path, legacy: Legacy, model_type: str = HAIKU) -> Any:
+    return await runner_client.start(
+        manager, "explore", _REQUEST, str(cwd), label=None, model_type=model_type, legacy=functools.partial(legacy)
+    )

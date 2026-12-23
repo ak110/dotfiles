@@ -77,12 +77,14 @@ type LauncherRecord = Unresolved | Missing | Unreadable | Ambiguous | Resolved
 class WaitingTicket(TypedDict):
     pid: int
     host_session_id: str | None
+    agent_id: str | None
     requested_at: float
 
 
 class AdmittedTicket(TypedDict):
     pid: int
     host_session_id: str | None
+    agent_id: str | None
     admitted_at: float
 
 
