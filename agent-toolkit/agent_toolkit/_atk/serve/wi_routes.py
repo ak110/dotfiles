@@ -43,7 +43,8 @@ _DECIMAL_INTEGER_RE = re.compile(r"[0-9]+")
 
 async def _request_json() -> typing.Any:
     try:
-        return await quart.request.get_json()
+        quart.g.request_json = await quart.request.get_json()
+        return quart.g.request_json
     except werkzeug.exceptions.BadRequest as error:
         raise _wi_operations.WebApiInputError("JSON本文の構文が不正です") from error
 
@@ -398,7 +399,8 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if quart.request.method not in {"POST", "PUT"} or not (path == "/api/entries" or path.startswith("/api/entries/")):
             return response
         operation = quart.request.endpoint or "unknown"
-        request_data = await quart.request.get_json(silent=True)
+        # 受信できなかった本文を読み直すと、同じ失敗か待ち時間を繰り返して500になる。  pyfltr: allow-comment
+        request_data = quart.g.get("request_json")
         filename = (quart.request.view_args or {}).get("filename")
         if filename is None and isinstance(request_data, dict):
             filename = request_data.get("filename")
