@@ -788,6 +788,14 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     skipped.append(_SKIPPED_REVIEWED_IN_TARGET)
                 elif manifest.get("verification"):
                     _lane_integration_steps.verify(record, state, manifest["verification"], worktree)
+                elif not required and pending_merge_head and not force:
+                    raise ValueError(
+                        Check.MISTAKE.explain(
+                            f"{_lane_integration_input.MISSING_MERGE_VERIFICATION}。"
+                            f"統合先をレーンへmergeした新HEAD（{pending_merge_head}）を--reviewed-headへ渡し、"
+                            "直したmanifestと--restart-reviewで再実行する"
+                        )
+                    )
                 elif not required:
                     skipped.append("--run-verificationを指定したが、manifestのverificationとproject_verificationが空だった")
                 if required:
