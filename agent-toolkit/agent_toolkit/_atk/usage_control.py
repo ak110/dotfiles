@@ -528,6 +528,15 @@ def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str
         return {"materials": materials.name, "submission": submission.name}
 
 
+_FIELD_NOTES = {
+    "catalogs": "接続ごとのモデル一覧。nullの接続は取得できなかったので候補にしない",
+    "model_observations": "接続ごとに観測したモデルの受理と不受理",
+    "demand": "工程ごとの需要と枠の見込み。shared_decisionsにある製品は、そのlimitを使い、工程別の候補はこの環境で選ぶ",
+    "codex_global_resets": "nullは、自動リセットを許可していない時の正常な値",
+    "active_wis": "進行中のWI。空の配列は0件",
+}
+
+
 class Claimed(TypedDict):
     claim: dict[str, Any]
     snapshot: ReviewSnapshot
@@ -540,6 +549,7 @@ class Claimed(TypedDict):
     decision_draft: dict[str, Any]
     candidate_choices: list[dict[str, Any]]
     submission_schema: dict[str, Any]
+    field_notes: dict[str, str]
     next_action: str
 
 
@@ -639,8 +649,9 @@ def review(
             "decision_draft": decision_draft(snapshot),
             "candidate_choices": candidate_choices(snapshot),
             "submission_schema": Submission.model_json_schema(),
+            "field_notes": _FIELD_NOTES,
             "next_action": "役割文書`allocation-review`の手順2・3で決める。"
-            "nullのcatalogsとmodel_observationsが不受理とした接続は候補にしない。次の見直しは30分以内に指定し、"
+            "model_observationsが不受理とした接続は候補にしない。次の見直しは30分以内に指定し、"
             "decision_draftの値を書き換え（候補はcandidate_choicesから選ぶ）、claimと組のJSONにして"
             "atk config allocation commit --decision-file <ファイル>で保存する",
         }

@@ -78,14 +78,11 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
 
 ### Codex導入後のrootの再確認
 
-Codexプラグインの導入済みのバージョンを変えた後は、導入済みのバージョンの混在を防ぐため、次の処理で使う資源を次の順で確定する。
-
-1. 保持していたrootの情報を捨て、`agent-toolkit:host-codex/SKILL.md`「Codexのplugin root解決」のmarketplaceを限った照会と抽出で解決し直す。
-   marketplaceは`ak110-dotfiles`とし、`installed`から`pluginId == "agent-toolkit@ak110-dotfiles"`を1つに特定する。
-   旧版参照を防ぐため起動通知の変更前rootは版変更前の処理だけに使う。
-2. 新しいplugin cache directory内のroot・`skills/`・実行スクリプトの実在とmanifestの`version`一致を確かめてから使う。
-   不整合なフォールバックを防ぐため確認できなければ未完了として扱い古いrootへ戻さない（`source.path`は配布元でありcache rootには新版のrootを使う）。
-3. コンテキスト浪費を防ぐためモデルへ返すのは識別子・marketplace・version・有効状態・解決結果と診断だけに限定し、失敗原因を区別したうえで全一覧は返さない。
+導入済みのバージョンを変えた後は、保持していたrootを捨て、`agent-toolkit:host-codex/SKILL.md`「Codexのplugin root解決」で解決し直す。
+marketplaceは`ak110-dotfiles`である。
+変更前のrootは、版を変える前の処理だけに使う。
+新しいroot・`skills/`・実行スクリプトの実在と、manifestの`version`の一致を確かめてから使い、確かめられなければ未完了として扱い、古いrootへ戻さない。
+モデルへ返すのは、識別子・marketplace・version・有効状態・解決結果と診断だけにする。
 
 ## 配布の報告
 

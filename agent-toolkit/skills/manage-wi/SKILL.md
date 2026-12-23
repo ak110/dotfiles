@@ -11,7 +11,7 @@ description: >
 
 WIの所有押さえ・待機・回答取り込み・終了を`atk wi`経由で一貫して管理し、並行作業の競合やprivate-notes破損を防ぐ。
 待ちとfrontmatterの詳細は`agent-toolkit:manage-wi/references/wi-fields.md`を参照する。
-UWI回答処理は`agent-toolkit:manage-wi/references/records.md`と`agent-toolkit:manage-wi/references/answer-transitions.md`を参照する。
+UWI回答処理は`agent-toolkit:manage-wi/references/records.md`を参照する。
 
 ## 主な手順
 
@@ -47,14 +47,16 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`と`agent-toolk
 競合や履歴破損を防ぐため、private-notesの読み書きは直接編集や手作業Git操作をせず`atk wi`・`atk wi-processing-lists`経由で実行する（未push時は`atk wi commit`で同期する）。
 WI本文を更新する時は`agent-toolkit:draft-wi/SKILL.md`に従い現行結論だけを簡潔に保ち、時系列の作業履歴を追記して肥大化させない。
 
+### 別のセッションが所有するWI
+
 別のセッションが所有する`processing`のAWI・UWIは、本文を置き換えない。
-AWIの要求を変えるときは、新しい項目として投入するか、所有者の状態によらず自分で`--append`で追記する。
-古いマージ指定を外すために追記原稿のfrontmatterに`merge_branch: ""`を書くのは、所有者の終了か停止を確かめた時だけとする。
-稼働中か判定できない時と稼働中は、指定を変えず、AWIへの追記で伝える。
+AWIの要求を変えるときは、新しい項目として投入するか、`--append`で追記する。
 スレッド形式のUWIへの追記はユーザーへの返信になるため、UWIの内部連絡は所有者かオーケストレーターへ直接送る。
-`atk wi adopt`・`reject`・`return-to-inbox`・`hold`がリース不一致で拒否されたら、`atk wi list`で現在の所有者を調べる。
-`other_host`なら所有者のホストで判定する。
-所有者が稼働中なら、ユーザーが閉じると決めていても`--force-lease`を使わず、所有者に決定を伝える（AWIは`--append`、UWIは直接連絡）。
-終了・停止やコマンドの誤動作を確かめて回復が必要なら、個別指定に`--force-lease <理由>`を付けて自分で進め、理由と不具合を報告・AWIに残す（`--all`とは併用しない）。
-所有者のホストでも`unknown`なら、ユーザーがそのWIを閉じると決めている場合だけ、`--force-lease`の理由に決定の所在を書いて自分で閉じる。
-それ以外の判定不能時はAWIに限って追記で残し、所有者かオーケストレーターへ照会する。
+
+状態を変える操作が所有の不一致で拒否されたら、`atk wi list`で所有者を調べる（`other_host`なら所有者のホストで判定する）。
+
+- 稼働中: ユーザーが閉じると決めていても引き取らず、所有者に決定を伝える。
+- 終了か停止を確かめた: `--force-lease <理由>`を付けて自分で進め、理由を報告とAWIに残す。
+  追記で古いマージ指定を外す（原稿のfrontmatterに`merge_branch: ""`を書く）のも、この場合だけとする。
+- 分からない: AWIへの追記だけにして、所有者かオーケストレーターへ照会する。
+  ユーザーがそのWIを閉じると決めている時だけ、`--force-lease`の理由に決定の所在を書いて閉じる。

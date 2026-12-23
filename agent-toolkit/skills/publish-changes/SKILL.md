@@ -28,11 +28,10 @@ description: >
 2. CIが覆わない範囲はプロジェクト規範、明文がなければCIの実行設定・有効なチェック・参照設定・実行環境の比較で特定し、push前に手元で検証する（範囲は`agent-basics:check-execution`「ローカルとCIの分担」）。
 3. CIと重なる検証は欠陥の流出・待ち時間・再pushとCPUの費用・同じtreeと条件での成功記録の再利用を比べ、省略や待ちの根拠を残す。
 
-詳細は`agent-toolkit:publish-changes/references/ci-checks.md`および`agent-toolkit:publish-changes/references/ci.md`を参照する。
-
 #### 公開先に対応するCI定義の判定
 
-`.github/workflows`やGitLab CI設定から`CI定義なし`・`CI実行対象外`・`run未登録`を正確に切り分け、未登録や照会失敗を通過と誤認しない。
+GitHubは`.github/workflows`直下の`.yml`・`.yaml`、GitLabは有効なCI設定とAuto DevOpsの有無で判定する。
+`CI定義なし`と`CI実行対象外`は手元の検証の成功と組でだけ受理し、`run未登録`や照会失敗を通過と扱わない。
 
 ### push前
 
@@ -41,8 +40,20 @@ description: >
 
 ### CIの待機
 
-push前にbaselineを作り、`atk run-script wait-ci`をバックグラウンドで実行して同一ref・完全SHAのCI完了と全ジョブ成功を確かめる。
-baselineのない送信済み候補は`--wait-sha <完全SHA>`で待つ。
+push前にbaselineを作り、`atk run-script wait-ci`をバックグラウンドで実行して同一ref・完全SHAのCI完了と全ジョブ成功を確かめる（`publish-candidate`は待機まで行う）。
+baselineのない送信済み候補と、他の主体がpushした候補は`--wait-sha`で待つ。
+
+```sh
+atk run-script wait-ci -- --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref> --write-baseline <managed-tempの新ディレクトリ>/<ref名>.json
+atk run-script wait-ci -- --baseline <パス> --sha <40桁のSHA>
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
+```
+
+止まるたびに出力の`次の操作`に従い、失敗は原因を分け、全ジョブが終わるまで監視を続ける。
+途中の失敗を受けた委譲先は、委譲元へ即時に通知してから同じ引数で監視を続ける。
+監視中に重複pushや不要な手動再実行をしない。
+私設のGitLabでforgeのCLIが失敗したら、APIトークンとCA証明書付きの`curl`でジョブの一覧を照会し、それもできなければ続行不能とする。
+明示的に起動したGitLabのパイプラインは`--pipeline-id`を足して待つ。
 GitLabで別プロジェクトの下流パイプラインが必須なら監視対象外なので別に成功を確かめる。
 先行runを取り消す同時実行グループでは、必要な先行CIを次のpush前に検収する。
 
@@ -62,20 +73,31 @@ git -C <対象リポジトリの絶対パス> fetch origin
 git -C <対象リポジトリの絶対パス> log --oneline origin/<取り込む側>..origin/<取り込み元>
 ```
 
+#### 使い方が変わる変更
+
+操作を減らす方法を先に検討し、既存の利用ガイドを同じ公開で更新して配備前の準備を済ませる。
+公開後は認可済みの環境で反映と稼働版を確かめ、変更後の使い方・元AWI・環境別の結果と残る操作・ガイドの所在（あれば）を通知UWI（`--question-type=report`）で届ける。
+
 ## 注意点
 
 ### CI失敗の証拠と対処
 
-`wait-ci`保存ログやジョブ単位API（64KiB欠落があり得る`gh run view --log-failed`は避ける）で全失敗ジョブを調べ、原因と今回変更への帰属を`agent-basics:bugfix`で切り分ける。
+全失敗ジョブのログを調べ、原因と今回変更への帰属を`agent-basics:bugfix`で切り分ける。
+ログは`wait-ci`の保存分か、`gh api repos/<OWNER>/<REPO>/actions/jobs/<job ID>/logs --allow-escape-sequences`で読む（`gh run view --log-failed`は64KiB欠落があり得るため避ける）。
 今回変更起因および公開阻害欠陥は修正し、push前に新しいbaselineを作って再監視し、前回失敗したジョブが新しい実行に含まれて成功したことを確かめる。
 無関係な失敗は`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 push済みブランチでamend/fixup＋`--force-with-lease`を使えるのは、リモートHEAD指し先でなくforce push禁止でもなく他ブランチ未包含の作業ブランチに限る。
 3条件を1つでも満たさない場合は通常commitを積む。
 
-### 公開工程の続行不能の受渡し
+### CI修正
 
-権限不足や外部障害で公開担当が続行不能になった場合は、push済みSHA・公開先・完了済み工程・baselineパス・解除条件を返却および記録へ明記して委譲元へ引き渡す。
+公開先のCIが失敗したら、対象リポジトリの復旧手順を確かめる。
+他の作業への影響と復旧時間を比べ、安全に切り離せる原因の変更を取り消す場合も修正と同様に検証する。
+直した分の検証と独立コンテキストレビューを経て、再度CIを通す。
+CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`を付ける（pyfltrは優先の環境変数を読まないため）。
 
 ### 公開工程の続行不能からの再開
 
+権限不足や外部障害で続行不能になったら、push済みSHA・公開先・完了済み工程・baselineパス・解除条件を返却と記録に書いて委譲元へ引き渡す。
+再開にユーザー自身の操作が要る時は、`external_wait`の「続行できない理由」に`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を書く。
 障害や承認待ちが解消した後は、引き継いだ到達点を現物と照合し、完了済みの採番やpushを繰り返さず未完了工程だけを再開する。
