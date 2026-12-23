@@ -553,6 +553,16 @@ def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, 
     }
 
 
+def test_a_failing_remote_reconciliation_does_not_stop_the_neglect_count(
+    context: periodic_commands.Context, queue: _Queue
+) -> None:
+    """別ホストの照合は、設定が直るまで毎回失敗しうる。  pyfltr: allow-comment"""
+    queue.neglect("idle.md")
+    result = queue.run(context, reconcile=1)
+    assert "reconcile-remoteが失敗した" in result.text and "idle.md（6.2時間）" in result.text
+    assert result.queue_counts["放置"] == 1 and result.neglect["names"] == ["idle.md"]
+
+
 def test_queue_wakes_on_two_consecutive_allocation_review_failures_before_stop(
     context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
