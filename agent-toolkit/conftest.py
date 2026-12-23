@@ -6,7 +6,7 @@ pytestは祖先ディレクトリのconftestだけを読むため、両ディレ
 依存ライブラリのDEBUGログを取り込みから外す定義（`agent_toolkit._testing.dependency_logging`）も同じ形で適用する。
 """
 
-from agent_toolkit._testing import dependency_logging, isolation
+from agent_toolkit._testing import dependency_logging, isolation, unshared_slot
 
 isolated_path_value = isolation.isolated_path_value
 isolate_development_state = isolation.isolate_development_state
@@ -16,3 +16,4 @@ host_environ = isolation.host_environ
 share_package_caches = isolation.share_package_caches
 share_mise_storage = isolation.share_mise_storage
 quiet_dependency_loggers = dependency_logging.quiet_dependency_loggers
+pytest_configure = unshared_slot.pytest_configure

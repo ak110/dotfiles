@@ -186,7 +186,8 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `git commit`内の`pyfltr run --commands=fast`（形式検証の記録は照合しない。照合は別のhookの`verification-records`） | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。本書「短い検証を共有枠の外で進める」の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
-| `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
+| `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わず、専用の1つの枠を自動で取る（ほかの網羅検査などが動いていれば、終わるまで待つ） |
+| 網羅検査の環境変数（`AGENT_TOOLKIT_*_INTERLEAVINGS`）付きのpytest、`scripts/run_interleaving_mutants.py` | 使わず、上の行と同じ専用の枠を自動で取る |
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
