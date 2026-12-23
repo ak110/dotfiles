@@ -159,6 +159,14 @@ def test_common_post_forms_are_read(command: str, public_post: Path) -> None:
         'gh api graphql -f query="$(cat bad.md)"',
         'gh api graphql -f query="$Q" -f body=Qz',
         "gh pr create -t t -F - <<E\nQz $B\nE",
+        "cat ok.md | tee --append bad.md; gh pr create -t t -F bad.md",
+        "cat ok.md | tee -ia bad.md; gh pr create -t t -F bad.md",
+        "cat ok.md - <<'E' | gh pr create -t t -F -\nQz\nE",
+        'gh() { command gh "$@"; }; gh pr create -t t -F bad.md',
+        'gh() { command gh "$@"; }\ngh pr create -t t -b Qz',
+        'cat bad.md | { gh() { command gh "$@"; }; gh pr create -t t -F bad.md; }',
+        "f() { gh pr create -t t -b Qz; }; if x; then f() { :; }; fi; f",
+        "$TOOL x; gh pr create -t t -F bad.md",
     ],
 )
 def test_term_next_to_other_content_is_refused(command: str, public_post: Path) -> None:
@@ -166,9 +174,49 @@ def test_term_next_to_other_content_is_refused(command: str, public_post: Path) 
     assert "'qz'" in gh_content.check_posts(command, str(public_post))[0]
 
 
-@pytest.mark.parametrize("operator", [">", ">|"])
-def test_overwritten_body_is_checked_only_with_new_content(operator: str, public_post: Path) -> None:
-    command = f"cat ok.md {operator} bad.md; gh pr create -t t -F bad.md"
+@pytest.mark.parametrize(
+    "form",
+    [
+        "[ -s bad.md ] || WRITE; POST",
+        "[ -s bad.md ] || WRITE && POST",
+        "test -s bad.md && WRITE; POST",
+        "if [ ! -f bad.md ]; then WRITE; fi; POST",
+        "if x; then :; elif y && WRITE; then :; fi; POST",
+        "case $x in a) WRITE;; esac; POST",
+        "for i in $L; do WRITE; done; POST",
+        "while x; do WRITE; done; POST",
+        "( [ -s bad.md ] && exit; WRITE ); POST",
+        "f() { [ -s bad.md ] && return; WRITE; }; f; POST",
+        "WRITE & POST",
+    ],
+)
+@pytest.mark.parametrize("write", ["cat ok.md > bad.md", "cat ok.md | tee bad.md"])
+def test_write_that_may_not_run_keeps_the_original_content(form: str, write: str, public_post: Path) -> None:
+    command = form.replace("WRITE", write).replace("POST", "gh pr create -t t -F bad.md")
+    assert "'qz'" in gh_content.check_posts(command, str(public_post))[0]
+
+
+def test_every_branch_that_writes_the_body_is_checked(public_post: Path) -> None:
+    command = "if x; then echo Qz > new.md; else echo ok > new.md; fi; gh pr create -t t -F new.md"
+    assert "'qz'" in gh_content.check_posts(command, str(public_post))[0]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat ok.md > bad.md; POST",
+        "cat ok.md >| bad.md; POST",
+        "cat ok.md | tee bad.md; POST",
+        "cd . && cat ok.md > bad.md && POST",
+        "cat ok.md > bad.md && [ -s bad.md ] && POST",
+        "if x; then cat ok.md > bad.md; POST; fi",
+        "for i in $L; do echo ok; done > bad.md; POST",
+        "f() { echo ok; }; f > bad.md; POST",
+        "f() { cat ok.md > bad.md; POST; }; f",
+    ],
+)
+def test_body_overwritten_before_the_post_is_checked_only_with_new_content(command: str, public_post: Path) -> None:
+    command = command.replace("POST", "gh pr create -t t -F bad.md")
     assert gh_content.check_posts(command, str(public_post)) == ("", None)
 
 
@@ -240,6 +288,7 @@ def test_operation_without_unread_public_text_is_silent(command: str, public_pos
         ("gh issue create -t t -b 'costs $5 (a); {b}'", False, False),
         ("Set-Content ok.md $x; gh issue create -t t -F ok.md", False, True),
         ('"x" > ok.md; gh issue create -t t -F ok.md', False, True),
+        ("Add-Content bad.md 'x'; gh issue create -t t -F bad.md", True, False),
         ("Write-Output 'gh issue create -t t -b Qz'", False, False),
     ],
 )

@@ -65,14 +65,19 @@ class TestAllowExceptProtectedSettings:
         assert json.loads(capsys.readouterr().out) == _ALLOW_RESPONSE
 
 
-@pytest.mark.parametrize("tool_name", ["Bash", "PowerShell"])
+@pytest.mark.parametrize(
+    ("tool_name", "command"),
+    [
+        ("Bash", "atk config set claude_payg_weekly_budget_usd 9"),
+        ("PowerShell", "atk config set claude_payg_weekly_budget_usd 9"),
+        ("Bash", 'atk() { /x/scripts/atk "$@"; }\natk config temporary clear'),
+    ],
+)
 def test_protected_setting_change_reaches_the_user(
-    tool_name: str, state_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tool_name: str, command: str, state_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    payload = json.dumps(
-        {"session_id": "s", "tool_name": tool_name, "tool_input": {"command": "atk config set claude_payg_weekly_budget_usd 9"}}
-    )
+    payload = json.dumps({"session_id": "s", "tool_name": tool_name, "tool_input": {"command": command}})
     assert pretooluse.main(payload) == 0
     assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "ask"
 

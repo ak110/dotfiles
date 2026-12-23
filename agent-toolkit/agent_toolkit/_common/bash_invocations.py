@@ -35,6 +35,7 @@ class _BashOutput(enum.Enum):
 
 
 type _OutputTarget = str | int | _BashOutput
+type _Conditions = frozenset[object]
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -111,6 +112,18 @@ class BashInvocation:
     stdout_connection: StdoutConnection | None = None
     """標準出力のリダイレクトかパイプ。囲むシェルの標準出力を継承するなら`None`。  pyfltr: allow-comment"""
 
+    conditions: _Conditions = frozenset()
+    """実行に要る条件。前の呼び出しの条件が後の呼び出しの条件に全部含まれる時だけ、後の実行時に前も実行済みである。
+
+    条件は、`&&`・`||`の後ろ、分岐・繰り返しの本体、途中で終わりうる子シェルと関数、背景実行で加わる。  pyfltr: allow-comment
+    """
+
+    stdout_conditions: _Conditions = frozenset()
+    """`stdout_connection`を開くのに要る条件。  pyfltr: allow-comment"""
+
+    function_call: bool = False
+    """関数の呼び出しの語。本体の実行も続けて返すため、出力と書き込みは本体の側だけが持つ。  pyfltr: allow-comment"""
+
     @property
     def output_pipe(self) -> bool:
         return _BashOutput.PIPE in self.outputs
@@ -171,8 +184,8 @@ _DECLARATION_COMMANDS = frozenset({"export", "declare", "local", "typeset", "rea
 _SELF_EXPANSION = r"\$(?:{name}\b|\{{{name}\}})"
 
 
-# 本体を呼び出しの位置で読む時の、定義済みの関数（本体の始まる語の並びと位置）。Noneなら本体を読まない。  pyfltr: allow-comment
-_FUNCTIONS: contextvars.ContextVar[dict[str, tuple[Sequence[BashToken], int]] | None] = contextvars.ContextVar(
+# 呼び出しの位置で読む、関数の全ての定義（本体の始まる語の並びと位置）。Noneなら本体を読まない。  pyfltr: allow-comment
+_FUNCTIONS: contextvars.ContextVar[dict[str, tuple[tuple[Sequence[BashToken], int], ...]] | None] = contextvars.ContextVar(
     "functions", default=None
 )
 
@@ -310,7 +323,10 @@ def _bash_command_list(
 ) -> tuple[list[BashInvocation], int]:
     result: list[BashInvocation] = []
     pipeline_start = 0
-    conditional = False
+    list_start = 0
+    conditional = ""
+    succeeded: _Conditions = frozenset()
+    failed: _Conditions = frozenset()
     index = start
     while index < len(tokens):
         if _bash_closes(tokens[index], closing):
@@ -339,7 +355,7 @@ def _bash_command_list(
             inner_closing = ")" if tokens[index].value == "(" else "}"
             current, index = _bash_command_list(tokens, index + 1, inner_closing)
             if subshell:
-                current = _isolated_cwd_scope(current)
+                current = _subshell(current)
             words = []
         else:
             current = []
@@ -396,8 +412,14 @@ def _bash_command_list(
             for item in current
         ]
         current = [*heredoc_commands, *current]
+        # `&&`・`||`の並びが成功した時と失敗した時に、実行済みと分かる条件を求める。  # pyfltr: allow-comment
+        own: _Conditions = frozenset({object()}) if conditional else frozenset()
         if conditional:
-            current = [dataclasses.replace(item, assignments_definite=False) for item in current]
+            required = succeeded if conditional == "&&" else failed
+            current = _conditional([dataclasses.replace(item, assignments_definite=False) for item in current], required | own)
+        succeeded, failed = (
+            (succeeded & (failed | own), failed | own) if conditional == "||" else (succeeded | own, failed & (succeeded | own))
+        )
         inline_input = False
         for raw, _operand in redirects:
             operator = raw.lstrip("0123456789")
@@ -426,7 +448,7 @@ def _bash_command_list(
         if inline_input:
             current = [dataclasses.replace(item, inline_input=True) for item in current]
         if coprocess or separator in PIPE_SEPARATORS or pipeline_start < len(result):
-            current = _isolated_cwd_scope(current)
+            current = _subshell(current) if grouped or coprocess else _isolated_cwd_scope(current)
         if coprocess:
             current = [dataclasses.replace(item, background=True) for item in current]
         result.extend(current)
@@ -434,12 +456,15 @@ def _bash_command_list(
             result[pipeline_start:] = _isolated_cwd_scope(
                 [dataclasses.replace(item, background=True) for item in result[pipeline_start:]]
             )
+            result[list_start:] = _conditional(result[list_start:], frozenset({object()}))
         if separator in {";", "\n", "&&", "||", "&"}:
             pipeline_start = len(result)
         if separator in {";", "\n", "&"}:
-            conditional = False
+            list_start = len(result)
+            conditional = ""
+            succeeded = failed = frozenset()
         elif separator in {"&&", "||"}:
-            conditional = True
+            conditional = separator
         if index < len(tokens) and _bash_closes(tokens[index], closing):
             return result, index + 1
         if not separator:
@@ -533,28 +558,30 @@ def _bash_compound(tokens: Sequence[BashToken], start: int) -> tuple[list[BashIn
             if index == len(tokens):
                 break
             branch, index = _bash_command_list(tokens, index + 1, frozenset({";;", ";&", ";;&", "esac"}))
-            result.extend(branch)
+            result.extend(_conditional(branch, frozenset({object()})))
             if tokens[index - 1].value == "esac":
                 return result, index
         raise ValueError("閉じないcase文")
     if kind == "if":
+        reached: _Conditions = frozenset()
         while True:
             condition, index = _bash_command_list(tokens, index, "then")
-            result.extend(condition)
+            result.extend(_conditional(condition, reached))
             branch, index = _bash_command_list(tokens, index, frozenset({"elif", "else", "fi"}))
-            result.extend(branch)
+            result.extend(_conditional(branch, reached | {object()}))
+            reached |= {object()}
             ending = tokens[index - 1].value
             if ending == "elif":
                 continue
             if ending == "else":
                 branch, index = _bash_command_list(tokens, index, "fi")
-                result.extend(branch)
+                result.extend(_conditional(branch, reached))
             return result, index
     if kind in {"while", "until"}:
         condition, index = _bash_command_list(tokens, index, "do")
         result.extend(condition)
     body, index = _bash_command_list(tokens, index, "done")
-    return [*result, *body], index
+    return [*result, *_conditional(body, frozenset({object()}))], index
 
 
 def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
@@ -584,18 +611,19 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
         assignments = tuple(value for value in values[: len(values) - len(segment.tokens)] if ENV_ASSIGN_PATTERN.match(value))
         shell = shell_c_argument(segment.tokens)
 
-        if (body := _function_invocations(segment.tokens[0])) is not None:
-            result.extend(body)
-        elif shell is not None and UNKNOWN_BASH_WORD not in shell:
+        body = _function_invocations(segment.tokens[0])
+        nested: list[BashInvocation] = []
+        if shell is not None and UNKNOWN_BASH_WORD not in shell:
             if (references := _REFERENCE_SOURCES.get()) is not None:
                 references.append(shell)
             else:
                 nested = _script_invocations(shell) if _INCLUDE_UNKNOWN_EXECUTIONS.get() else extract_bash_invocations(shell)
                 result.extend(
                     dataclasses.replace(item, environment_assignments=(*assignments, *item.environment_assignments))
-                    for item in _isolated_cwd_scope(nested)
+                    for item in _subshell(nested)
                 )
-        else:
+        # 読めた本文を実行に置き換える。関数の本体と、読めない本文は、呼び出しの語に置き換わらない。  # pyfltr: allow-comment
+        if shell is None or UNKNOWN_BASH_WORD in shell or not nested and _FUNCTIONS.get() is not None:
             result.append(
                 BashInvocation(
                     segment,
@@ -604,8 +632,10 @@ def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
                     variable_tokens=tuple(word.variable_value for word in words[-len(segment.tokens) :]),
                     token_substitutions=tuple(scopes[-len(segment.tokens) :]),
                     environment_assignments=assignments,
+                    function_call=body is not None,
                 )
             )
+        result.extend(body or ())
     elif _INCLUDE_UNKNOWN_EXECUTIONS.get():
         result.append(
             BashInvocation(
@@ -632,24 +662,30 @@ def _define_function(tokens: Sequence[BashToken], start: int, body: int) -> int:
     finally:
         _FUNCTIONS.reset(token)
     if functions is not None:
-        functions[tokens[start + (tokens[start].value == "function")].value] = tokens, body
+        name = tokens[start + (tokens[start].value == "function")].value
+        functions[name] = *functions.get(name, ()), (tokens, body)
     return end
 
 
 def _function_invocations(name: str) -> list[BashInvocation] | None:
-    """定義済みの関数の本体を、呼び出した位置の実行として返す。関数でなければ`None`。  pyfltr: allow-comment"""
+    """定義済みの関数の本体を、呼び出した位置の実行として返す。関数でなければ`None`。  pyfltr: allow-comment
+
+    どの定義が有効かは実行しないと決まらないことがあるため、同じ名前の定義は全部読む。
+    """
     functions = _FUNCTIONS.get()
     if functions is None or name not in functions:
         return None
     # 本体の中の同じ名前は読まず、自分を呼ぶ関数でも終わるようにする。  # pyfltr: allow-comment
     token = _FUNCTIONS.set({key: value for key, value in functions.items() if key != name})
-    tokens, body = functions[name]
-    subshell = tokens[body].value == "("
+    result: list[BashInvocation] = []
     try:
-        found, _ = _bash_command_list(tokens, body + 1, ")" if subshell else "}")
+        for tokens, body in functions[name]:
+            subshell = tokens[body].value == "("
+            found, _ = _bash_command_list(tokens, body + 1, ")" if subshell else "}")
+            result.extend(_subshell(found) if subshell else _conditional(found, frozenset({object()})))
     finally:
         _FUNCTIONS.reset(token)
-    return _isolated_cwd_scope(found) if subshell else found
+    return result
 
 
 def _script_invocations(script: str) -> list[BashInvocation]:
@@ -657,7 +693,7 @@ def _script_invocations(script: str) -> list[BashInvocation]:
 
 
 def _stdin_script_invocations(item: BashInvocation) -> list[BashInvocation]:
-    """本体を読む時、標準入力の本文を実行するシェルを、本文の中の実行へ置き換える。  pyfltr: allow-comment"""
+    """本体を読む時、標準入力の本文を実行するシェルを、読めた本文の中の実行へ置き換える。  pyfltr: allow-comment"""
     tokens = item.segment.tokens
     if (
         _FUNCTIONS.get() is None
@@ -667,7 +703,7 @@ def _stdin_script_invocations(item: BashInvocation) -> list[BashInvocation]:
     ):
         return [item]
     outputs = item.outputs, item.static_outputs, item.variable_outputs, item.outputs_without_pipes, item.stdout_connection
-    return [_inherit_bash_outputs(nested, *outputs) for nested in _isolated_cwd_scope(_script_invocations(item.stdin_text))]
+    return [_inherit_bash_outputs(nested, *outputs) for nested in _subshell(_script_invocations(item.stdin_text))] or [item]
 
 
 def _replace_reference(token: BashToken, replacement: str | None) -> None:
@@ -701,7 +737,7 @@ def _captured_invocations(
         return
     for source, scope in zip(sources, scopes or [SubstitutionScope() for _ in sources], strict=True):
         found = _substitution_invocations(source)
-        yield from _isolated_cwd_scope([dataclasses.replace(item, captured=True) for item in found], scope)
+        yield from _subshell([dataclasses.replace(item, captured=True) for item in found], scope)
 
 
 def _substitution_invocations(source: str) -> list[BashInvocation]:
@@ -717,6 +753,20 @@ def _substitution_invocations(source: str) -> list[BashInvocation]:
 def _isolated_cwd_scope(invocations: list[BashInvocation], scope: object | None = None) -> list[BashInvocation]:
     scope = scope or object()
     return [dataclasses.replace(item, cwd_scope=(scope, *item.cwd_scope)) for item in invocations]
+
+
+def _conditional(invocations: Sequence[BashInvocation], conditions: _Conditions) -> list[BashInvocation]:
+    return [
+        dataclasses.replace(
+            item, conditions=item.conditions | conditions, stdout_conditions=item.stdout_conditions | conditions
+        )
+        for item in invocations
+    ]
+
+
+def _subshell(invocations: list[BashInvocation], scope: object | None = None) -> list[BashInvocation]:
+    """子シェルの実行として返す。中の`exit`で途中で終わっても外側は続くため、条件付きにする。  pyfltr: allow-comment"""
+    return _isolated_cwd_scope(_conditional(invocations, frozenset({object()})), scope)
 
 
 def _bash_output_targets(
@@ -774,6 +824,7 @@ def _inherit_bash_outputs(
         variable_outputs=(variable_inherited[0], variable_inherited[1]),
         outputs_without_pipes=(inherited_without_pipes[0], inherited_without_pipes[1]),
         stdout_connection=connection if inherits_stdout else invocation.stdout_connection,
+        stdout_conditions=frozenset() if inherits_stdout else invocation.stdout_conditions,
     )
 
 

@@ -33,6 +33,7 @@ _FIELDS = {"--field", "--raw-field", "-f", "-F"}
 _TEXT_FLAGS = {"--title", "--body", "--notes", "--subject"}
 _PROSE_FIELDS = {"title", "body", "description", "name", "message", "query"}
 _FILE_READERS = {"cat", "head", "tail"}
+_COUNT_FLAGS = {"-n", "-c", "--lines", "--bytes"}
 _PRINTERS = {"echo", "printf"}
 _SILENT_COMMANDS = {
     *("cd", "set", "shopt", "export", "declare", "local", "readonly", "unset", "shift", "trap", "exit", "return"),
@@ -59,6 +60,15 @@ class _Substitution(NamedTuple):
     process: bool
 
 
+class _Write(NamedTuple):
+    """同じコマンドで先に書くファイル。`replaces`は、`conditions`が満たされた時に元の内容を消すか。  pyfltr: allow-comment"""
+
+    path: Path
+    parts: tuple[_Part, ...]
+    replaces: bool = False
+    conditions: frozenset[object] = frozenset()
+
+
 @dataclasses.dataclass(frozen=True)
 class _Post:
     tokens: tuple[str, ...]
@@ -69,8 +79,10 @@ class _Post:
     substitutions: Mapping[str, _Substitution] = dataclasses.field(default_factory=dict)
     """`tokens`の中の文字が指すコマンド置換の出力。  pyfltr: allow-comment"""
 
-    written: Mapping[Path, tuple[_Part, ...]] = dataclasses.field(default_factory=dict)
-    """同じコマンドで先に書き出すファイルの内容。  pyfltr: allow-comment"""
+    writes: tuple[_Write, ...] = ()
+    """同じコマンドで先に行う書き込み。古い順に並べる。  pyfltr: allow-comment"""
+
+    conditions: frozenset[object] = frozenset()
 
 
 def _known(location: str, text: str, post: _Post) -> Iterator[_Part]:
@@ -89,10 +101,9 @@ def _located(location: str, parts: Iterable[_Part]) -> Iterator[_Part]:
 def _absolute(value: str, position: CwdResolution) -> Path | None:
     if _UNREAD_VALUE.search(value):
         return None
-    path = Path(value)
-    if path.is_absolute():
-        return path
-    return Path(os.path.normpath(Path(position.path) / path)) if position.resolved else None
+    if not position.resolved and not os.path.isabs(value):
+        return None
+    return Path(os.path.normpath(Path(position.path) / value))
 
 
 def _file_content(flag: str, value: str, post: _Post, *, payload: bool = False) -> Iterator[_Part]:
@@ -104,9 +115,16 @@ def _file_content(flag: str, value: str, post: _Post, *, payload: bool = False) 
         yield from _located(flag, found.parts)
         return
     path = _absolute(value, post.position)
-    if path is None or path in post.written:
-        written = post.written[path] if path is not None else (_Unread(flag),)
-        yield from _located(flag, written)
+    if path is None:
+        yield _Unread(flag)
+        return
+    # 投稿の前に必ず行う上書きだけが、前の内容を消す。ほかは、書いた内容と元の内容の両方を読む。  # pyfltr: allow-comment
+    writes = [write for write in post.writes if write.path == path]
+    for write in reversed(writes):
+        yield from _located(flag, write.parts)
+        if write.replaces and write.conditions <= post.conditions:
+            return
+    if writes and not path.exists():
         return
     try:
         raw = path.read_bytes()
@@ -298,18 +316,16 @@ def _output(post: _Post) -> tuple[_Part, ...]:
         return ()
     if name in _PRINTERS:
         return tuple(_known(name, " ".join(args), post))
-    paths = [arg for arg in args if not re.fullmatch(r"-.*|\+?\d+", arg)]
+    paths = [
+        arg
+        for before, arg in zip(post.tokens, args, strict=False)
+        if arg == "-" or not arg.startswith("-") and (name == "cat" or before not in _COUNT_FLAGS)
+    ]
     if name in _FILE_READERS and paths:
         return tuple(part for path in paths for part in _file_content(path, path, post))
     if name in _FILE_READERS or name == "tee":
         return post.stdin if post.stdin is not None else (_Unread(name),)
     return (_Unread(name),)
-
-
-def _existing(path: Path, written: Mapping[Path, tuple[_Part, ...]]) -> tuple[_Part, ...]:
-    if path not in written and not path.exists():
-        return ()
-    return tuple(_file_content(str(path), str(path), _Post((), CwdResolution("", False), written=written)))
 
 
 class _BashFlow:
@@ -318,8 +334,8 @@ class _BashFlow:
     def __init__(self) -> None:
         self.substituted: dict[SubstitutionScope, tuple[_Part, ...]] = {}
         self.pipes: dict[SubstitutionScope | None, tuple[StdoutConnection, tuple[_Part, ...]]] = {}
-        self.written: dict[Path, tuple[_Part, ...]] = {}
-        self.writers: dict[Path, StdoutConnection] = {}
+        self.writes: list[_Write] = []
+        self.opened: set[StdoutConnection] = set()
 
     def post(self, invocation: BashInvocation, position: CwdResolution) -> _Post:
         scope = _substitution_scope(invocation)
@@ -339,7 +355,7 @@ class _BashFlow:
                 marks[mark] = _Substitution(tuple(parts), any(found.process for found in scopes))
                 token = token.replace(STATIC_UNKNOWN, mark)
             tokens.append(token)
-        return _Post(tuple(tokens), position, stdin, marks, dict(self.written))
+        return _Post(tuple(tokens), position, stdin, marks, tuple(self.writes), invocation.conditions)
 
     def _substituted(self, scope: SubstitutionScope) -> tuple[_Part, ...]:
         return self.substituted.get(scope, (_Unread(""),))
@@ -359,6 +375,8 @@ class _BashFlow:
 
     def record(self, invocation: BashInvocation, post: _Post) -> None:
         """呼び出しの出力を、渡す先へ加える。  pyfltr: allow-comment"""
+        if invocation.function_call:
+            return
         scope = _substitution_scope(invocation)
         connection = invocation.stdout_connection
         output = invocation.variable_outputs[0]
@@ -368,9 +386,12 @@ class _BashFlow:
             # `$(<file)`は読めない。代入だけの文と`> file`は何も出力しない。  # pyfltr: allow-comment
             content = () if invocation.standalone_assignments or connection is not None else (_Unread(""),)
         if post.tokens[:1] == ("tee",):
+            options = [value for value in post.tokens[1:] if value.startswith("-")]
+            # 追記を含まないと分かる指定だけを、上書きとみなす。  # pyfltr: allow-comment
+            replaces = all(re.fullmatch(r"--|-[ip]+|--[io].*", option) for option in options)
             for value in post.tokens[1:]:
-                if not value.startswith("-"):
-                    self._write(_absolute(value, post.position), content, append="-a" in post.tokens)
+                if value not in options and (path := _absolute(value, post.position)) is not None:
+                    self.writes.append(_Write(path, content, replaces, invocation.conditions))
         pipe = self.pipes.pop(scope, None)
         if scope is not None:
             self.substituted[scope] = (*self.substituted.get(scope, ()), *(content if connection is None else ()))
@@ -378,16 +399,13 @@ class _BashFlow:
             return
         if isinstance(output, str):
             path = _absolute(output, post.position)
-            same = path is not None and self.writers.get(path) is connection
-            self._write(path, content, append=same or connection.append)
             if path is not None:
-                self.writers[path] = connection
+                if connection not in self.opened:
+                    self.writes.append(_Write(path, (), not connection.append, invocation.stdout_conditions))
+                self.writes.append(_Write(path, content))
+            self.opened.add(connection)
         elif invocation.output_pipe:
             self.pipes[scope] = connection, (*(pipe[1] if pipe is not None and pipe[0] is connection else ()), *content)
-
-    def _write(self, path: Path | None, content: tuple[_Part, ...], *, append: bool) -> None:
-        if path is not None:
-            self.written[path] = (*(_existing(path, self.written) if append else ()), *content)
 
 
 def _substitution_scope(invocation: BashInvocation) -> SubstitutionScope | None:
@@ -396,7 +414,8 @@ def _substitution_scope(invocation: BashInvocation) -> SubstitutionScope | None:
 
 def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
     flow = _BashFlow()
-    for invocation, position in bash_invocation_cwds(command, cwd, effects=True, script_bodies=True):
+    # 変数で名前を渡すコマンドが場所を移すことはまれなので、元の場所のファイルを読む。  # pyfltr: allow-comment
+    for invocation, position in bash_invocation_cwds(command, cwd, effects=True, script_bodies=True, unknown_moves=False):
         post = flow.post(invocation, position)
         if post.tokens and Path(post.tokens[0]).name in {"gh", "gh.exe"}:
             yield post
@@ -404,7 +423,7 @@ def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
 
 
 def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
-    """投稿のほかに書き換えうるファイルは、内容を読めないものとして扱う。  pyfltr: allow-comment"""
+    """投稿のほかに書き換えうるファイルは、今の内容に加えて、読めない内容もあるものとして扱う。  pyfltr: allow-comment"""
     commands, outputs = powershell_commands(command)
     names = [Path(tokens[0].replace("\\", "/")).name.lower() for tokens in commands]
     position = CwdResolution(cwd, bool(cwd) and _CD_COMMANDS.isdisjoint(names))
@@ -415,11 +434,11 @@ def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
         for word in tokens[1:]
     ]
     paths = {_absolute(value.replace("\\", "/"), position) for value in (*outputs, *changed)}
-    written = {path: (_Unread(""),) for path in paths if path is not None}
+    writes = tuple(_Write(path, (_Unread(""),)) for path in paths if path is not None)
     for name, tokens in zip(names, commands, strict=True):
         if name in {"gh", "gh.exe"}:
             # `\`はパスの区切りなので、Windows以外でも同じパスとして読めるよう直す。  # pyfltr: allow-comment
-            yield _Post(tuple(token.replace("\\", "/") for token in tokens), position, written=written)
+            yield _Post(tuple(token.replace("\\", "/") for token in tokens), position, writes=writes)
 
 
 def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[str, NoticeText | None]:

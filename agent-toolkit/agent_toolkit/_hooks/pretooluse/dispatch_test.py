@@ -143,6 +143,9 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
                 "function main { if true; then CHANGE; fi; }\nx=$(main)",
                 "bash -c 'main() { CHANGE; }; main'",
                 "exec CHANGE",
+                'atk() { /x/scripts/atk "$@"; }; CHANGE',
+                'atk() { /x/scripts/atk "$@"; }\nif true; then CHANGE; fi',
+                "atk() { command atk \"$@\"; }; bash -c 'CHANGE'",
             )
         ),
         *(
