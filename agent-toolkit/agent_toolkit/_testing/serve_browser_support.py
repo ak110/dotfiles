@@ -77,10 +77,7 @@ def guard_process_launch(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Pa
 
     class _Accepted:
         pid = 0
-
-        def wait(self, timeout: float) -> int:
-            del timeout
-            return 0
+        returncode = 0
 
     def start(args: list[str], **kwargs: Any) -> _Accepted:
         with log.open("a", encoding="utf-8") as stream:

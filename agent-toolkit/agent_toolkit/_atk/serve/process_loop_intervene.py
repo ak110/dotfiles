@@ -112,17 +112,14 @@ def launch(path: str, text: str) -> dict[str, typing.Any]:
                 command,
                 windows=sys.platform == "win32",
                 cwd=path,
-                stdin=subprocess.DEVNULL,
                 stdout=output,
                 stderr=output,
+                watch=ACCEPT_SECONDS,
             )
         except OSError as error:
             raise LaunchError(f"atk run-skillを起動できません: {error}") from error
-        try:
-            code = process.wait(timeout=ACCEPT_SECONDS)
-        except subprocess.TimeoutExpired:
-            return {"pid": process.pid}
-        if code == 0:
+        code = process.returncode
+        if not code:
             return {"pid": process.pid}
         output.seek(0)
         detail = redact_secrets(output.read().decode("utf-8", errors="replace").strip()[-800:])

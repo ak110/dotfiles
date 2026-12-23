@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import subprocess
+import types
 import typing
 
 import pytest
@@ -49,17 +50,7 @@ class _Launches:
         self.started.append({"command": command, **kwargs})
         if self.output:
             kwargs["stdout"].write(self.output)
-        exit_code = self.exit_code
-
-        class _Process:
-            pid = 4321
-
-            def wait(self, timeout: float) -> int:
-                if exit_code is None:
-                    raise subprocess.TimeoutExpired(command, timeout)
-                return exit_code
-
-        return _Process()
+        return types.SimpleNamespace(pid=4321, returncode=self.exit_code)
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(process_loop_intervene, "run_with_timeout", self.run)
@@ -116,7 +107,7 @@ async def test_local_supervisor_launches_run_skill_detached_with_the_request_as_
     assert await response.get_json() == {"accepted": True, "host": None, "pid": 4321}
     [started] = launches.started
     assert started["command"][-6:] == ["run-skill", "--target-repo", str(first), "--args", _REQUEST, "agent-toolkit:intervene"]
-    assert started["cwd"] == str(first) and started["stdin"] == subprocess.DEVNULL
+    assert started["cwd"] == str(first)
 
 
 @pytest.mark.asyncio
