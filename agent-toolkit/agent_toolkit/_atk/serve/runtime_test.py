@@ -241,6 +241,34 @@ async def test_shutdown_interrupts_before_decryption() -> None:
     assert "最新の内容を確かめ" in answer["error"]
 
 
+@pytest.mark.asyncio
+async def test_shutdown_during_response_start_ends_the_body_after_the_start_is_sent() -> None:
+    shutdown, starting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    sent: list[str] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.start":
+            starting.set()
+            await release.wait()
+        else:
+            # Hypercornは、開始の送信が終わる前の本文を例外にする。  pyfltr: allow-comment
+            assert sent, "開始を送り終える前に本文を送った"
+        sent.append(message["type"])
+
+    async def respond(_scope: Any, _receive: Any, inner_send: Any) -> None:
+        await inner_send({"type": "http.response.start", "status": 200, "headers": []})
+        await asyncio.Event().wait()
+
+    request = asyncio.create_task(runtime.ShutdownAwareAsgi(respond, shutdown)({"type": "http"}, None, send))
+    await starting.wait()
+    shutdown.set()
+    for _ in range(10):
+        await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(request, 10)
+    assert sent == ["http.response.start", "http.response.body"]
+
+
 def test_archive_only_after_success_until_daily_pass_completes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     operations = wi_operations.Operations(tmp_path)
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), state.ServeState(tmp_path))
