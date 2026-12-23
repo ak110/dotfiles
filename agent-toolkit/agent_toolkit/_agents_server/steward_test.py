@@ -126,12 +126,12 @@ def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(monke
     assert observed == {"steward": own, "runner": lowered, "orchestrator": own}
 
 
-@pytest.mark.parametrize("in_service", [True, False])
+@pytest.mark.parametrize("launcher", ["", steward.loop_cgroup.UNIT, steward.loop_cgroup.AGENT_SLICE])
 @pytest.mark.parametrize(("platform", "works"), [("linux", True), ("linux", False), ("darwin", True)])
 def test_each_agent_but_the_orchestrator_runs_in_its_own_light_scope(
-    monkeypatch: pytest.MonkeyPatch, in_service: bool, platform: str, works: bool
+    monkeypatch: pytest.MonkeyPatch, launcher: str, platform: str, works: bool
 ) -> None:
-    """重みは、起動した側がprocess-loopのサービスの中にいるかによらず、担当ごとに決まる。  pyfltr: allow-comment"""
+    """重みは、起動した側がprocess-loopのサービスか担当の中にいるかによらず、担当ごとに決まる。  pyfltr: allow-comment"""
     _create("a2-worker")
     _create("a2-orchestrator")
     with agents_db.connect() as connection:
@@ -139,7 +139,7 @@ def test_each_agent_but_the_orchestrator_runs_in_its_own_light_scope(
     commands: list[list[str]] = []
     lowered: list[int] = []
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(steward.loop_cgroup, "in_service", lambda _pid: in_service)
+    monkeypatch.setattr(steward.loop_cgroup, "_inside", lambda _pid, unit: unit == launcher)
     monkeypatch.setattr(steward, "_agent_scopes_work", lambda _environment: works)
     monkeypatch.setattr(steward.background_priority, "lower_delegate", lowered.append)
     monkeypatch.setattr(
@@ -150,10 +150,18 @@ def test_each_agent_but_the_orchestrator_runs_in_its_own_light_scope(
     steward.spawn("steward")
     steward.spawn("runner", "a2-worker")
     steward.spawn("runner", "a2-orchestrator")
-    light = platform == "linux"
+    light, leaves = platform == "linux", bool(launcher)
     assert ["--property=CPUWeight=20" in command for command in commands] == [False, light and works, False]
-    assert ["--scope" in command for command in commands] == [in_service, in_service or (light and works), in_service]
+    assert ["--scope" in command for command in commands] == [leaves, leaves or (light and works), leaves]
     assert lowered == ([2] if light else [])
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="scopeはLinuxだけで使う")
+def test_process_inside_an_agent_is_told_from_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    group = "0::/user.slice/user-1.slice/user@1.service/app.slice/{}/run-u1.scope\n"
+    for unit, expected in (("app-atkagents.slice", (False, True)), ("atk-process-loop.service", (True, False))):
+        monkeypatch.setattr(pathlib.Path, "read_text", lambda _self, unit=unit, **_options: group.format(unit))
+        assert (steward.loop_cgroup.in_service(1), steward.loop_cgroup.in_agent_scope(1)) == expected
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="scopeはLinuxだけで使う")

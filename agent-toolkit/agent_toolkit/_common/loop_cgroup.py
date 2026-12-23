@@ -6,7 +6,8 @@ import sys
 UNIT = "atk-process-loop.service"
 SCOPE = ("systemd-run", "--user", "--scope", "--collect", "--quiet", "--")
 AGENT_WEIGHT = "CPUWeight=20"
-AGENT_SCOPE = (*SCOPE[:-1], "--slice=app-atkagents.slice", f"--property={AGENT_WEIGHT}", "--")
+AGENT_SLICE = "app-atkagents.slice"
+AGENT_SCOPE = (*SCOPE[:-1], f"--slice={AGENT_SLICE}", f"--property={AGENT_WEIGHT}", "--")
 """担当1人を動かすscope。オーケストレーターには使わない。  pyfltr: allow-comment
 
 全員を1つのsliceに入れるのは、人数が増えても、担当の合計の重みをサービス1つ分（100）に収めるためである。
@@ -15,13 +16,21 @@ SCOPE_FAILURE = "agents-server-scope-failed"
 
 
 def in_service(pid: int) -> bool:
+    return _inside(pid, UNIT)
+
+
+def in_agent_scope(pid: int) -> bool:
+    return _inside(pid, AGENT_SLICE)
+
+
+def _inside(pid: int, unit: str) -> bool:
     if not sys.platform.startswith("linux"):
         return False
     try:
         text = pathlib.Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8")
     except OSError:
         return False
-    return any(UNIT in line.split("/") for line in text.splitlines())
+    return any(unit in line.split("/") for line in text.splitlines())
 
 
 def members(group: str) -> set[int]:
