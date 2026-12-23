@@ -28,10 +28,8 @@ from agent_toolkit._testing.process_flow_support import (
     _advance_target,
     _create_lane,
     _Flow,
-    _generate,
     _integrate,
     _manifest,
-    _merge,
     _state,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -99,7 +97,6 @@ class _Lane:
     flow: _Flow
     root: pathlib.Path
     wi: str
-    selection: pathlib.Path
     record: dict[str, Any]
 
     @property
@@ -147,8 +144,7 @@ def _lane(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Lane:
     (flow.repo / "pyproject.toml").write_text(_VERIFICATION, encoding="utf-8")
     git_repository.commit_all(flow.repo, "統合の検証を足す")
     wi = _add_awi(flow, "first")
-    selection, _ = _generate(flow, {wi: "lane-01"})
-    return _Lane(flow, root, wi, selection, _create_lane(flow, selection, "lane-01"))
+    return _Lane(flow, root, wi, _create_lane(flow, "lane-01", wi))
 
 
 _WRITE_TOOLS = "Bash,Read,Edit,Write,Skill"
@@ -417,8 +413,7 @@ def _refuse_dirty(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _refuse_second(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
     second = _add_awi(lane.flow, "second")
-    code, out, err = _merge(lane.flow, lane.selection, {second: "lane-01"}, "addition")
-    assert code == 0, out + err
+    _create_lane(lane.flow, "lane-01", lane.wi, second)
 
 
 def _refuse_merge(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:

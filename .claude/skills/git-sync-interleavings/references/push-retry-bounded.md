@@ -40,7 +40,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/git_sync_push_retry
   拒否行のない失敗（認証、通信の途切れ）の後も、remoteが手元のHEADを持っていても失敗を返す。
   どちらも照合付きの経路は手元の更新を戻すが、次の同期で取り込まれ、受理した更新は失わない。
   実際のGitの拒否行（色の装飾を含む）と公開の入口での回復は、別の試験が確かめる。
-  その試験は`git_sync_push_retry_test.py`、`process_flow_wi_update_e2e_test.py`、`lane_plan_save_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
+  その試験は`git_sync_push_retry_test.py`、`process_flow_wi_update_e2e_test.py`、`lane_integration_plan_test.py`で、proc-receive hookで拒否を返すbareのremoteを使う。
 - 負の対照: 検査が働くことは、次のどれかを変えて、対応する反例が出ることで確かめる。
   - `commit_guarded`の取り込み前の`verify_upstream()`を削る: 照合付きの経路で上書き。
   - 回数の上限`_REMOTE_PUSH_RETRY_DELAYS`の走査を`itertools.repeat(2.0)`へ替える: 上限超過。

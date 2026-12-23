@@ -142,7 +142,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
 """トップレベルのサブコマンドと引数を登録する関数の対応。`review-table`・`review-audit`は自身でサブコマンドを登録する。"""
 
 
-def _build_parser(command: str | None = None) -> argparse.ArgumentParser:
+def _build_parser(command: str | None = None, subcommand: str | None = None) -> argparse.ArgumentParser:
     parser = _atk_help.create_root_parser(
         "atk",
         description=_atk_help.ROOT_DESCRIPTION,
@@ -160,7 +160,10 @@ def _build_parser(command: str | None = None) -> argparse.ArgumentParser:
         else:
             subparser = _atk_help.add_command(top, name, **_atk_help.HELP[f"atk {name}"])
         if command is None or name == command or (name == _PROCESSING_LIST_COMMAND and command == "plans"):
-            register(subparser)
+            if name == "wi":
+                _wi_cli.build_parser(subparser, subcommand)
+            else:
+                register(subparser)
     for name, register in (
         ("review-table", lambda: _review_table_cli.build_parser(top)),
         ("review-audit", lambda: _review_audit.build_parser(top)),
@@ -388,7 +391,10 @@ def _main(
     }
     if default_operation := default_operations.get(tuple(raw_argv)):
         raw_argv = [*raw_argv, default_operation]
-    parser = _build_parser(None if "_ARGCOMPLETE" in os.environ else (raw_argv[0] if raw_argv else ""))
+    if "_ARGCOMPLETE" in os.environ:
+        parser = _build_parser()
+    else:
+        parser = _build_parser(raw_argv[0] if raw_argv else "", raw_argv[1] if len(raw_argv) > 1 else None)
 
     if "_ARGCOMPLETE" in os.environ:
         import argcomplete  # noqa: PLC0415

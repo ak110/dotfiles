@@ -14,7 +14,7 @@ import subprocess
 import time
 from typing import Any
 
-from agent_toolkit._atk import config_usage_view, outcome, place
+from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.loop import (
     drain,
     intake_status,
@@ -32,11 +32,12 @@ from agent_toolkit._atk.loop import (
     state_file,
     supervisor_records,
 )
-from agent_toolkit._atk.wi import formatters, listing_candidates
+from agent_toolkit._atk.wi import formatters, listing_candidates, unattended_returns
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import display_time, prevention_kinds, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk import config_usage_view
 lazy from agent_toolkit._atk.loop import lane_presence
 
 USAGE_ERROR = 2
@@ -98,7 +99,7 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
+    from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations  # noqa: PLC0415
 
     now = time.time() if args.at is None else args.at
     data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
@@ -118,7 +119,9 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
     result: dict[str, Any] = {**data, "places": places}
     if args.at is None:
-        result["repositories"] = process_loop_status.repositories(wi_operations.Operations(private_notes), now)
+        # 閉じたものを含む全WIを調べるため、保存済みの解析結果を使う。  pyfltr: allow-comment
+        operations = wi_operations.Operations(private_notes, index_cache_path=entry_index.default_cache_path())
+        result["repositories"] = process_loop_status.repositories(operations, now)
         # 工程ごとの「新しい作業の起動」と「外れる候補」は、`atk config usage`と同じ結果を使う。  pyfltr: allow-comment
         # 今の判定なので、集計時刻を指定した取得（`atk serve`の別の場所の画面）には付けない。  pyfltr: allow-comment
         result["stages"] = config_usage_view.stage_models_view()
@@ -582,16 +585,18 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
             "レーンの登録を読めないため、割り当て済みのWIも表に含めた",
             next_action="atk lane listで割り当て済みのWIを確かめてから割り当てる",
         )
+    assigned = frozenset().union(*(lanes or {}).values())
     print(
         selection.table(
             runner.root(),
             _own_session(),
             snapshots,
-            frozenset().union(*(lanes or {}).values()),
+            assigned,
             datetime.datetime.now().astimezone(),
             show_all=args.show_all,
         )
     )
+    unattended_returns.warn(snapshots, assigned)
     return 0
 
 

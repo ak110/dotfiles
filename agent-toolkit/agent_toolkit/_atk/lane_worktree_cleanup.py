@@ -683,7 +683,7 @@ def eligibility(
     branchのcommitは、統合先から辿れるか、引き渡しの記録の先端と一致するときだけ回収する（`lane_retirement.prove`）。
     引き渡しを終えた割当と、返却の後に別の場所が着手したWIは、その処理中を保持の理由にしない。
     早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
-    通常の回収では割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
+    通常の回収では割当の全WIの処置（統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未commit・未追跡の変更があれば保持する。
     処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当がリースを取る前の再開と回収の競合で作業を失わないためである。
@@ -726,8 +726,7 @@ def eligibility(
         if (record.get("integration") or {}).get("phase") == "finalized":
             reason += (
                 "。統合を終えて公開後の観測（延期adopt）だけを待つWIなら、観測担当を記録して割当から外してから回収する"
-                "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`、"
-                "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`）"
+                "（`atk lane delete --lane <割当識別子> --handoff-observation <WI>`）"
             )
         if force:
             if foreign := _lane_records.foreign_leases(record, callers):

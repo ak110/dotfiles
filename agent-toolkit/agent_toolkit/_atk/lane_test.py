@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import pathlib
@@ -12,15 +11,14 @@ import subprocess
 import sys
 
 import pytest
-import yaml
 
-from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp, run_script
+from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _cleanup_integration_manifest,
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     prepare_lane_verification,
 )
 from agent_toolkit._testing.lane_support import (
@@ -29,24 +27,18 @@ from agent_toolkit._testing.lane_support import (
     _create_in,
     _fixed,
     _invoke,
-    _selection,
     allow_lanes,
     hold_leases,
+    lane_wi,
+    settle,
 )
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 __all__ = ["prepare_lane_verification"]
 
-_LEASED_WI = "20261023-000000-001.md"
-
-
-def _lease_lane_wi(selected: pathlib.Path, monkeypatch: pytest.MonkeyPatch, holder: str) -> dict[str, str | None]:
-    """lane-01の割当にWIを1件置き、そのWIを`holder`の会話がリース中（processing）にする。  pyfltr: allow-comment"""
-    selected.write_text(
-        yaml.safe_dump({"選定": [{"WI": _LEASED_WI, "レーン": "lane-01"}]}, allow_unicode=True), encoding="utf-8"
-    )
-    return hold_leases(monkeypatch, {_LEASED_WI: holder})
+_LEASED_WI = lane_wi()
+_FOLLOWING_WI = "20261023-000001-001.md"
 
 
 @pytest.fixture(params=["files", "reftable"])
@@ -79,7 +71,7 @@ def test_reftable_lane_ownership(
 def _check_owned_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane_ref_format: str
 ) -> None:
-    repo, selected, first = _create(tmp_path, monkeypatch, capsys)
+    repo, first = _create(tmp_path, monkeypatch, capsys)
     if lane_ref_format == "reftable":
         assert git_repository.git_output(repo, "rev-parse", "--show-ref-format") == "reftable"
     assert first["worktree"] == str(_fixed(repo, "lane-01")) and first["managed_temp"] is None
@@ -89,16 +81,17 @@ def _check_owned_lane(
     git_repository.run_git(repo, "worktree", "add", "-b", "foreign-branch", str(foreign))
     code, reused, stderr = _invoke(
         capsys,
-        *_create_args(repo, selected),
+        *_create_args(repo),
     )
     assert code == 0, stderr
     assert reused["reused"] and reused["worktree"] == first["worktree"]
+    settle(first)
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"] and not deleted["retained"]
     assert not pathlib.Path(first["worktree"]).exists()
     assert not pathlib.Path(first["record_path"]).exists()
-    assert foreign.is_dir() and repo.is_dir() and selected.is_file()
+    assert foreign.is_dir() and repo.is_dir()
     branches = git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
     assert first["branch"] not in branches and "foreign-branch" in branches
     assert pathlib.Path(deleted["result_path"]).is_file()
@@ -116,8 +109,8 @@ def _check_owned_lane(
 def test_reopen_after_no_merge_preserves_unmerged_work(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], unmerged: str | None
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     original = git_repository.git_output(worktree, "rev-parse", "HEAD")
     (repo / "accepted.txt").write_text("統合先で保存済み", encoding="utf-8")
@@ -129,24 +122,6 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
 
     (repo / "later.txt").write_text("他レーンの後続成果", encoding="utf-8")
     advanced = git_repository.commit_all(repo, "統合先をさらに進める")
-    assert (
-        run_script.dispatch(
-            argparse.Namespace(
-                script_name="pick-wi-check",
-                script_args=[
-                    str(selected),
-                    "--reopen-wi",
-                    "20261023-000000-001.md",
-                    "--output",
-                    str(selected),
-                    "--work-dir",
-                    str(repo),
-                ],
-            )
-        )
-        == 0
-    )
-    capsys.readouterr()
     local_file = worktree / "local.txt"
     local_head = original
     if unmerged:
@@ -154,10 +129,11 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
         if unmerged == "commit":
             local_head = git_repository.commit_all(worktree, "レーン固有の成果")
 
-    code, reused, stderr = _invoke(capsys, *_create_args(repo, selected))
+    code, reused, stderr = _invoke(capsys, *_create_args(repo, "lane-01", lane_wi(), _FOLLOWING_WI))
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == advanced
     if unmerged:
-        assert code == 2, stderr
+        # 統合を待つcommitのあるレーンへは、branchを動かさずにWIだけを足す。  # pyfltr: allow-comment
+        assert code == (0 if unmerged == "commit" else 2), stderr
         assert git_repository.git_output(worktree, "rev-parse", "HEAD") == local_head
         assert local_file.read_text(encoding="utf-8") == "レーンにのみある成果"
     else:
@@ -173,12 +149,13 @@ def test_fixed_creation_reclaims_missing_previous_resource(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """作業ツリーが消えた割当は回収の後に、別の会話からも同じ固定作成先へ作り直せる。  pyfltr: allow-comment"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    settle(record)
     shutil.rmtree(record["worktree"])
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
     assert code == 0 and [entry["lane"] for entry in deleted["missing"]] == ["lane-01"], stderr
 
-    code, created, stderr = _create_in(capsys, monkeypatch, "next-session", repo, selected)
+    code, created, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
 
     assert "を実行できない" not in stderr
     assert code == 0, stderr
@@ -196,10 +173,10 @@ def test_fixed_creation_reclaims_missing_previous_resource(
 def test_reuse_rejects_record_whose_worktree_is_missing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
     shutil.rmtree(record["worktree"])
 
-    code, _created, stderr = _create_in(capsys, monkeypatch, "next-session", repo, selected)
+    code, _created, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
 
     assert "を実行できない" not in stderr
     assert code == 2, stderr
@@ -217,9 +194,7 @@ def test_new_lane_requires_explicit_commands_tracked_at_base(
     procedure.write_text('{"prepare": ["unexpected"]}', encoding="utf-8")
     git_repository.commit_all(repo, "固有手順")
     procedure.unlink()
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
-    args = (capsys, monkeypatch, "lane-test-session", repo, selected)
+    args = (capsys, monkeypatch, "lane-test-session", repo)
     code, _, stderr = _create_in(*args)
     assert code == 2 and "scripts/lane-commands.json" in stderr and "--commands-file" in stderr
     suggested = shlex.split(stderr.partition("再実行する: ")[2].splitlines()[0])
@@ -246,10 +221,9 @@ def test_failed_preparation_recovers_using_the_same_registered_resource(
     """作成前と環境準備の失敗を登録へ残し、入力を是正して同じ資源から再開する。"""
     monkeypatch.setenv(lane.SESSION_ENV, "preparation-session")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
-    selected, commands = tmp_path / "selection.yaml", tmp_path / "commands.json"
-    _selection(selected)
+    commands = tmp_path / "commands.json"
     commands.write_text(json.dumps({phase: [sys.executable, "-c", "raise SystemExit(3)"]}), encoding="utf-8")
-    args = (*_create_args(repo, selected), "--commands-file", str(commands))
+    args = (*_create_args(repo), "--commands-file", str(commands))
     code, _result, stderr = _invoke(capsys, *args)
     assert code == 2 and f"{phase}手順が終了3" in stderr
     code, listed, stderr = _invoke(capsys, "delete", "--list")
@@ -261,6 +235,7 @@ def test_failed_preparation_recovers_using_the_same_registered_resource(
     assert code == 0, stderr
     assert resumed["ready"] and resumed["reused"]
     assert resumed["worktree"] == original["worktree"] and resumed["branch"] == original["branch"]
+    settle(resumed)
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]
@@ -272,21 +247,21 @@ def test_failed_preparation_recovers_using_the_same_registered_resource(
 def test_interrupted_lane_can_transfer_to_new_session_without_losing_uncommitted_work(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, original = _create(tmp_path, monkeypatch, capsys)
+    repo, original = _create(tmp_path, monkeypatch, capsys)
+    settle(original)
     unfinished = pathlib.Path(original["worktree"]) / "unfinished.txt"
     unfinished.write_text("再開する成果", encoding="utf-8")
     monkeypatch.setenv(lane.SESSION_ENV, "resumed-session")
-    code, resumed, stderr = _invoke(capsys, *_create_args(repo, selected))
+    code, resumed, stderr = _invoke(capsys, *_create_args(repo))
     assert code == 0, stderr
     assert resumed["reused"] and resumed["worktree"] == original["worktree"]
     assert unfinished.read_text(encoding="utf-8") == "再開する成果"
     assert resumed["record_path"] == original["record_path"] and pathlib.Path(resumed["record_path"]).is_file()
-    leases = _lease_lane_wi(selected, monkeypatch, "resumed-session")
+    leases = hold_leases(monkeypatch, {_LEASED_WI: "resumed-session"})
     code, held, _stderr = _invoke(capsys, "delete")
     assert code == 1 and "割当のWIが処理中" in held["retained"][0]["reason"]
     assert unfinished.read_text(encoding="utf-8") == "再開する成果"
     leases.clear()
-    _selection(selected)
     git_repository.commit_all(pathlib.Path(resumed["worktree"]), "再開した成果")
     git_repository.run_git(repo, "merge", "--ff-only", resumed["branch"])
     code, deleted, stderr = _invoke(capsys, "delete")
@@ -302,20 +277,19 @@ def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     other = git_repository.init_repository(tmp_path / "other", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
 
     caller = repo / ".claude" / "worktrees" / "process-loop"
     git_repository.run_git(repo, "worktree", "add", "-b", "process-loop", str(caller))
     observed: list[str] = []
     allow_lanes(monkeypatch, 2)
     for session_id, origin in (("session-a", repo), ("session-b", caller), ("session-c", repo)):
-        code, created, stderr = _create_in(capsys, monkeypatch, session_id, origin, selected)
+        code, created, stderr = _create_in(capsys, monkeypatch, session_id, origin)
         assert code == 0, stderr
         # 同じ割当は作った会話に依らず同じ登録を引き継ぐ。  # pyfltr: allow-comment
         assert created["reused"] == (session_id == "session-c")
         observed.append(created["worktree"])
         if session_id == "session-a":
+            settle(created)
             code, deleted, stderr = _invoke(capsys, "delete")
             assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
@@ -323,9 +297,9 @@ def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
     code, listed, stderr = _invoke(capsys, "delete", "--list")
     assert code == 0, stderr
     assert [entry["record"]["lane"] for entry in listed["records"]] == ["lane-01"]
-    code, second, stderr = _create_in(capsys, monkeypatch, "session-c", caller, selected, lane_id="lane-02")
+    code, second, stderr = _create_in(capsys, monkeypatch, "session-c", caller, lane_id="lane-02")
     assert code == 0, stderr
-    code, foreign, stderr = _create_in(capsys, monkeypatch, "session-other", other, selected)
+    code, foreign, stderr = _create_in(capsys, monkeypatch, "session-other", other)
     assert code == 0, stderr
     assert second["worktree"] == str(_fixed(repo, "lane-02"))
     assert foreign["worktree"] == str(_fixed(other, "lane-01"))
@@ -374,16 +348,15 @@ def test_project_create_procedure_receives_the_fixed_placement(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
     commands = tmp_path / "commands.json"
     commands.write_text(
         json.dumps({"create": ["git", "-C", "{repo}", "worktree", "add", "--detach", "{worktree}"]}), encoding="utf-8"
     )
     for session_id in ("session-a", "session-b"):
-        code, created, stderr = _create_in(capsys, monkeypatch, session_id, repo, selected, "--commands-file", str(commands))
+        code, created, stderr = _create_in(capsys, monkeypatch, session_id, repo, "--commands-file", str(commands))
         assert code == 0, stderr
         assert created["worktree"] == str(_fixed(repo, "lane-01"))
+        settle(created)
         code, deleted, stderr = _invoke(capsys, "delete")
         assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
@@ -399,12 +372,10 @@ def test_fixed_placement_does_not_overwrite_unregistered_entity(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
     unknown = _fixed(repo, "lane-01") / "unknown.txt"
     unknown.parent.mkdir(parents=True)
     unknown.write_text("所有不明", encoding="utf-8")
-    code, _result, stderr = _create_in(capsys, monkeypatch, "session-a", repo, selected)
+    code, _result, stderr = _create_in(capsys, monkeypatch, "session-a", repo)
     assert code == 2 and "固定作成先に登録の無い資源がある" in stderr
     assert unknown.read_text(encoding="utf-8") == "所有不明"
     code, listed, stderr = _invoke(capsys, "delete", "--list")
@@ -418,19 +389,18 @@ def test_legacy_managed_temp_lane_is_resumed_and_cleaned_with_its_area(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
     area = managed_temp.create_managed_temp("lane-01")
-    code, legacy, stderr = _create_in(capsys, monkeypatch, "old-session", repo, selected, "--worktree", str(area / "wt"))
+    code, legacy, stderr = _create_in(capsys, monkeypatch, "old-session", repo, "--worktree", str(area / "wt"))
     assert code == 0, stderr
     # 移行前のcreateが保存した個別managed-tempの値を再現する。
     record_path = pathlib.Path(legacy["record_path"])
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     record_path.write_text(json.dumps(dict(stored, managed_temp=str(area)), ensure_ascii=False) + "\n", encoding="utf-8")
     (pathlib.Path(legacy["worktree"]) / "unfinished.txt").write_text("旧配置の成果", encoding="utf-8")
-    code, resumed, stderr = _create_in(capsys, monkeypatch, "new-session", repo, selected, "--worktree", str(area / "wt"))
+    code, resumed, stderr = _create_in(capsys, monkeypatch, "new-session", repo, "--worktree", str(area / "wt"))
     assert code == 0, stderr
     assert resumed["worktree"] == legacy["worktree"] and resumed["managed_temp"] == str(area)
+    settle(resumed)
     git_repository.commit_all(pathlib.Path(resumed["worktree"]), "旧配置の成果")
     git_repository.run_git(repo, "merge", "--ff-only", resumed["branch"])
     code, deleted, stderr = _invoke(capsys, "delete")
@@ -484,9 +454,7 @@ def test_hook_owned_resource(
         encoding="utf-8",
     )
     git_repository.commit_all(repo, "hook設定を保存")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
-    code, record, stderr = _create_in(capsys, monkeypatch, "hook-owner", repo, selected)
+    code, record, stderr = _create_in(capsys, monkeypatch, "hook-owner", repo)
     assert code == 0 and record["worktree"] == str(destination), stderr
     diagnostics = pathlib.Path(record["hook_diagnostics"]["WorktreeCreate"])
     assert diagnostics.parent == managed_temp.temp_root_path()
@@ -495,10 +463,10 @@ def test_hook_owned_resource(
     assert git_repository.git_output(destination, "symbolic-ref", "--short", "HEAD") == record["branch"]
     assert git_repository.git_output(destination, "rev-parse", "HEAD") == record["initial_head"]
     assert (destination / "hook-result").read_text(encoding="utf-8") == "hookの成果"
-    code, reused, stderr = _create_in(capsys, monkeypatch, "hook-owner", repo, selected)
+    code, reused, stderr = _create_in(capsys, monkeypatch, "hook-owner", repo)
     assert code == 0 and reused["reused"] and reused["worktree"] == str(destination), stderr
     assert reused["ready"] and reused["branch"] == record["branch"]
-    _integration_selection(selected, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo)
     head = git_repository.commit_all(destination, "hookの成果を保存")
     manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済みhook成果")
     code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
@@ -565,9 +533,7 @@ def test_hook_cannot_adopt_preexisting_worktree(
         ]
 
     before = snapshot()
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
-    code, _result, _stderr = _create_in(capsys, monkeypatch, "new-hook-owner", repo, selected)
+    code, _result, _stderr = _create_in(capsys, monkeypatch, "new-hook-owner", repo)
     assert snapshot() == before
     assert code == 2
     code, listed, stderr = _invoke(capsys, "delete", "--list")
@@ -600,8 +566,6 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     target = tmp_path / "integration"
     git_repository.run_git(repo, "worktree", "add", "--detach", str(target))
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
     marker = tmp_path / "delete-ran"
     extra = ()
     if variant == "custom-delete":
@@ -612,9 +576,10 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
         )
         extra = ("--commands-file", str(commands))
     owner = "lane-test-session"
-    code, record, stderr = _create_in(capsys, monkeypatch, owner, target, selected, *extra)
+    code, record, stderr = _create_in(capsys, monkeypatch, owner, target, *extra)
     assert code == 0, stderr
     worktree = pathlib.Path(record["worktree"])
+    settle(record)
     record_path = pathlib.Path(record["record_path"])
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     git_repository.run_git(repo, "worktree", "remove", str(target))

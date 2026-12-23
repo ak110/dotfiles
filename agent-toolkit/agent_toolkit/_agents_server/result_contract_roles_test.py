@@ -78,16 +78,15 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
     assert document is not None
     output = document.read_text(encoding="utf-8").split("\n## 出力\n", maxsplit=1)[1]
     blocks = [block.split("\n```", maxsplit=1)[0] for block in output.split("```text\n")[1:]]
-    success, _, correction, interrupted, evidence = blocks
+    success, _, correction, interrupted = blocks
 
     assert "CIの結果: CI修正待ち" in correction.splitlines()
     assert success.startswith("公開完了\n")
     interrupted = f"続行できない区分: external_wait\n続行できない理由: 反映の中断\n{interrupted}"
     for message in (correction, success, interrupted):
-        returned = f"{message}\n{evidence}"
-        assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": returned}) is None
-        for label in ("CIの結果", "CIで検証したcommit", "ベースbranchのHEAD", "先行公開の証拠"):
-            assert sum(line.startswith(f"{label}: ") for line in returned.splitlines()) == 1
+        assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
+        for label in ("CIの結果", "CIで検証したcommit", "ベースbranchのHEAD"):
+            assert sum(line.startswith(f"{label}: ") for line in message.splitlines()) == 1
 
 
 @pytest.mark.parametrize(

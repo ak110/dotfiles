@@ -125,7 +125,6 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
 - 統合のたびと便の締切には`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」を適用する。
 - Copilot・Dependabotの監査通知は`agent-toolkit:delegate/roles/copilot-review-audit.parent.md`で扱う。
 - 公開前確認には`atk run-script check-lane-publication -- --work-dir <作業ツリー> --repository <識別子> --branch <公開先> --base <追跡refのOID> --candidate <候補のOID>`を使う。
-  選定原本の更新には`atk run-script pick-wi-check`を使う。
 
 ### 終了待ち
 

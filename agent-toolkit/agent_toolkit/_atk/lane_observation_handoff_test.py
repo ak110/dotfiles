@@ -1,4 +1,4 @@
-"""選定原本を持たない割当で、公開後の観測を待つWIを割当から外す操作を検証する。  pyfltr: allow-comment"""
+"""公開後の観測を待つWIを割当から外す操作を検証する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ def _record(tmp_path: pathlib.Path, **fields: Any) -> pathlib.Path:
     record = {
         "lane": path.stem,
         "record_path": str(path),
-        "selection_file": None,
         "wis": [_DEFERRED, _WORKING],
         "integration": {"phase": "finalized"},
         **fields,
@@ -43,7 +42,6 @@ def test_handoff_removes_the_wi_from_the_allocation(tmp_path: pathlib.Path) -> N
 @pytest.mark.parametrize(
     ("fields", "names", "message"),
     [
-        ({"selection_file": "/notes/selection.yaml"}, {_DEFERRED}, "pick-wi-check --handoff-observation"),
         ({"integration": {"phase": "integrating"}}, {_DEFERRED}, "統合を終えていない"),
         ({"integration": None}, {_DEFERRED}, "統合を終えていない"),
         ({}, {"20261207-000000-009.md"}, "割当に無いWI"),
@@ -70,7 +68,7 @@ def _registered(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, lane_id
     directory = lane_records.record_directory("/tmp/repo/.git", "main")
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{lane_id}.json"
-    record = {"lane": lane_id, "record_path": str(path), "selection_file": None, "wis": wis}
+    record = {"lane": lane_id, "record_path": str(path), "wis": wis}
     path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     return path
 

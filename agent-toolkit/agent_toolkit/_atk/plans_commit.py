@@ -7,7 +7,6 @@ from typing import Literal, NotRequired, TypedDict
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
-from agent_toolkit._atk import plans_save_evidence as _save_evidence
 from agent_toolkit._atk import plans_storage as _plans_storage
 from agent_toolkit._atk import plans_wi_review
 from agent_toolkit._atk.wi import background_sync as _background_sync
@@ -64,7 +63,6 @@ class PlanCommit(TypedDict):
     paths: tuple[str, ...]
     message: str
     sync_code: NotRequired[int]
-    cleanup_deferred: NotRequired[bool]
 
 
 class CiReviewCommit(TypedDict):
@@ -237,31 +235,13 @@ def commit_plan(
             bundle = _plans_bundle.plan_bundle(private_notes, relative_main, directory=directory)
         relative_paths = tuple(_plans_bundle.as_relative_notes_path(path, private_notes) for path in bundle)
         message = f"chore: update plan {_plans_storage.plan_display_name(relative_main)}"
-        evidence_path = os.environ.get(_save_evidence.ENV)
-        evidence = (
-            _save_evidence.record(
-                pathlib.Path(evidence_path),
-                private_notes,
-                directory,
-                relative_main,
-                bundle,
-                working_bundle,
-                working_main=working_main if working_bundle else None,
-                checked_out=checkout_record is not None,
-            )
-            if evidence_path is not None
-            else None
-        )
         _atk_git_sync.commit_and_push(private_notes, message, relative_paths, skip_push=True)
-        if evidence_path is not None and evidence is not None:
-            _save_evidence.record_commit(pathlib.Path(evidence_path), evidence, private_notes)
-        defer_cleanup = evidence_path is not None and os.environ.get(_save_evidence.DEFER_CLEANUP_ENV) == "1"
-        if checkout_record is not None and not defer_cleanup:
+        if checkout_record is not None:
             _plans_storage.remove_checked_out_working_bundle(working_bundle, snapshots, requested_relative)
             _plans_checkout.remove_checkout_record(requested_relative, directory=directory)
             _owner_records.remove_owner_record(working_main)
             working_main.with_name(_bundle_kinds.CREATED_RECORD.name_for(working_main.stem)).unlink(missing_ok=True)
-        elif working_bundle and not defer_cleanup:
+        elif working_bundle:
             _plans_storage.remove_finalized_working_bundle(working_bundle, snapshots, bundle, relative_main, working_root)
             _owner_records.remove_owner_record(working_main)
             working_main.with_name(_bundle_kinds.CREATED_RECORD.name_for(working_main.stem)).unlink(missing_ok=True)
@@ -271,7 +251,6 @@ def commit_plan(
         "paths": relative_paths,
         "message": message,
         "sync_code": sync_code,
-        "cleanup_deferred": defer_cleanup,
     }
 
 

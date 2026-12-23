@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._atk import lane, lane_activity, lane_records
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_support import _invoke, _selection
+from agent_toolkit._testing.lane_support import _create_args, _invoke, settle
 
 pytestmark = pytest.mark.usefixtures("leaf_git_commands", "own_process_tree")
 
@@ -55,14 +55,13 @@ def test_submodule_lane_uses_its_real_main_worktree_and_cleans_its_registered_pa
 ) -> None:
     child, common = submodule
     monkeypatch.setenv(lane.SESSION_ENV, "submodule-lane-fixture")
-    selected = tmp_path / "selection.yaml"
-    _selection(selected)
-    args = ["create", "--repo", str(child), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)]
+    args = _create_args(child)
     old = common / ".claude" / "worktrees" / "process-wi-lane-01"
     if legacy:
-        args.extend(("--worktree", str(old)))
+        args = (*args, "--worktree", str(old))
     code, record, stderr = _invoke(capsys, *args)
     assert code == 0, stderr
+    settle(record)
     area = pathlib.Path(record["worktree"]).resolve()
     if legacy:
         assert area == old
