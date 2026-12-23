@@ -20,7 +20,7 @@
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/references/conditions.md` |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
-| 公開インターフェースを新設した | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
+| 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
 | 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |

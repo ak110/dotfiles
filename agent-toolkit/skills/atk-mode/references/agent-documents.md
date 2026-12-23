@@ -6,7 +6,7 @@ agent-toolkitの文書をロード時機に合わせて3層へ配置し、ホス
 
 | 内容 | 置き場所 | 読む契機 |
 | --- | --- | --- |
-| 品質原則、硬い制約、ユーザー方針、用語、手段の選び方 | `agent-toolkit:atk-mode/SKILL.md`（19,000字以内の常時層） | 作業前とセッションの圧縮後 |
+| 品質原則、硬い制約、ユーザー方針、用語、手段の選び方 | `agent-toolkit:atk-mode/SKILL.md`（毎回読むので、全場面で使うものだけを置く） | 作業前とセッションの圧縮後 |
 | 作業場面ごとの目的・主な手順・注意点 | `<スキル名>/SKILL.md`（内部スキルは`user-invocable: false`） | 起動条件成立時 |
 | 特定ホスト・分岐・書式例など条件付き仕様 | `<スキル名>/references/*.md` | `SKILL.md`の読込条件成立時 |
 | 委譲先の共通制約と役割別契約 | `agent-toolkit:delegate/references/subagent.md`、`agent-toolkit:delegate/roles/<役割名>.{parent,subagent}.md` | 委譲起動時 |

@@ -20,6 +20,7 @@
 全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `対象の不良`、`引き継ぎ記録先`
+  - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
@@ -28,7 +29,6 @@
 <!-- input-contract:defect-investigation:end -->
 
 - `対象の不良`: 仮説を混ぜず、事象・期待契約・実結果・発生条件・ログパス・対象commit・再現手順を渡す。
-- `引き継ぎ記録先`: managed-temp配下の記録ファイル絶対パス。
 
 <!-- return-contract:defect-investigation:start -->
 <!-- 生成元: skills/delegate/roles/defect-investigation.subagent.md「出力」。手動編集しない。 -->

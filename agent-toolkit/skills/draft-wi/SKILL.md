@@ -73,6 +73,7 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 
 #### 起草完了の条件
 
+本文の起草と改稿を`write`の担当に任せる範囲は、`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従う。
 投入前の読み直しで本文単体の自明性を確かめ、新規は`atk wi add --body-file <絶対パス>`、更新は`atk wi edit <ファイル名> --body-file <絶対パス>`（詳細化は`--detail`）で保存し終了コード0とpush反映を確認する。
 新規AWIは`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」で方針確認の要否を決め、要るなら`--confirm-plan`を付ける。
 調査基点を固定した新規AWIは`--target-repo <宛先worktree> --draft-base <ブランチ> <完全OID>`を付ける。

@@ -22,6 +22,13 @@ skills: []
    submissionの中身を表示せず、JSONの読み書きでdecisionだけを加え、提出先にこのファイルを使う。
    保存後や所有期限切れの時は両ファイルを削除し、期限切れの判断は再利用しない。
 2. `agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従い、週の利用枠の残量・従量課金の週予算・`active_wis`から`limits`・`concurrency`と工程別の`candidates`順を決める。
+   - `active_wis`・予定と`demand`を照合し、精度・手戻り・費用・失効・締切から工程別に選び、資源の上限内の並行数を`concurrency`に記す。
+     `pacing`を見て両製品の`limits`を決め、別の仕事の先行や回復待ちとの得失を`reason`に記す。
+   - `demand.shared_decisions`にある製品は代表の`limit`を使い、工程別の候補はこの環境で選ぶ。
+   - `model_observations`で接続別の不受理を除き、`catalogs`（通常は製品名、APIは`製品名:接続`）で版とeffortを確かめる。
+   - agyのGemini系は`connection_refs`の範囲で、枠切れや並列化の価値と、付与から1年で失効する特典の使い残しを比べる。
+     `credits`は同時1担当、`payg`は`gemini_payg_models`に限る。
+   - 次の見直しは30分以内とし、それより早い回復か期限があればその時刻にする。
 3. Codexリセット権の自動使用許可アカウントでは、`pacing`・仕事量・`codex_global_resets`から上限行使か温存（`reset_hold`に`account`と`window_end`を設定）を選び理由を`reason`へ記す。
 4. `atk config allocation commit --decision-file <パス>`で保存して反映を確かめる。
 
