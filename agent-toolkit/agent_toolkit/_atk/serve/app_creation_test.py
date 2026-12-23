@@ -57,6 +57,21 @@ async def test_add_choice_requires_two_and_keeps_commas(tmp_path: pathlib.Path, 
 
 
 @pytest.mark.asyncio
+async def test_add_replaces_half_of_a_cut_emoji(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    client = _serve_app(tmp_path).test_client()
+
+    response = await client.post(
+        "/api/entries",
+        json={"type": "awi", "messages": ["切れた\ud83d 残った😀"], "target_repo": "github.com/example/repo"},
+    )
+
+    assert response.status_code == 201
+    (filename,) = (await response.get_json())["filenames"]
+    assert "切れた\ufffd 残った😀" in entry_path(tmp_path, filename).read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
 async def test_add_confirm_plan_awi_and_rejects_uwi(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_single_add_operations(monkeypatch)
     client = _serve_app(tmp_path).test_client()
