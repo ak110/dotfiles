@@ -65,12 +65,14 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
 
 ローカルの環境への反映は次の順で行う（バージョンの更新は不要である）。
 
-1. `chezmoi apply`（または`update-dotfiles`）を実行する。
+1. 変更をcommitし、反映先のcheckoutが追跡するbranchへpushする。
+   配布物は1つのcommitの内容だけから作るため、未commitの変更は反映されない（更新の結果に件数が出る）。
+2. 反映先で`update-dotfiles`を実行する（pushしたcommitを取り込み済みなら、`chezmoi apply`でもよい）。
    事後処理は次を行う。
    - `pytools/_internal/install_claude_plugins.py`でClaude Code向けのagent-toolkitを導入・更新する。
    - `setup_codex_links`で、Codex向けのdotfiles固有のスキルと`docs`へのシンボリックリンクを作る。
    - Codexのmarketplaceを登録し、プラグインの導入と更新を終える。
-2. Claude Codeを再起動するか、`/reload-plugins`を実行する。
+3. Claude Codeを再起動するか、`/reload-plugins`を実行する。
    process-loopのスーパーバイザーは、配布物の更新で自分を再起動し、オーケストレーターを交代させる。
    対話のメインは、`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`の`targets`へ`plugins`と`agents_server`から必要な対象を指定して反映を予約できる。
    予約した後は今のターンを終え、プラグインの再読み込みとMCPの再接続の結果を確かめる。
