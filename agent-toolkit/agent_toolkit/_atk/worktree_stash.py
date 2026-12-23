@@ -153,6 +153,13 @@ def _worktree_ref(label: str, cwd: pathlib.Path) -> str | None:
     return None
 
 
+def _untrack_intent_to_add(worktree: pathlib.Path) -> None:
+    """`git add -N`のファイルがあると`git stash push`が全体を拒むため、未追跡へ戻す。  pyfltr: allow-comment"""
+    added = _git_output(["diff", "--no-relative", "--name-only", "--diff-filter=A", "-z"], worktree)
+    if added is not None:
+        _run_git(["reset", "--quiet", "--", *(f":(top,literal){path}" for path in added.split("\0") if path)], worktree)
+
+
 def save(
     label: str,
     *,
@@ -198,6 +205,7 @@ def save(
                     )
                     return 2
                 before = _stash_oid(worktree)
+                _untrack_intent_to_add(worktree)
                 stash_push = _run_git(["stash", "push", "--include-untracked"], worktree)
                 if stash_push.returncode != 0:
                     failed_oid = _stash_oid(worktree)
