@@ -1,5 +1,3 @@
-"""SDKのツール登録を共有管理サービスの接続へ渡し、初期化とツールエラーを診断する。"""
-
 from __future__ import annotations
 
 import contextlib

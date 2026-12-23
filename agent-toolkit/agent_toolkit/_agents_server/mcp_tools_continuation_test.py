@@ -20,11 +20,11 @@ from agent_toolkit._agents_server import (
     progress_history,
     session_handoff,
     state,
-    wait_output,
 )
 from agent_toolkit._atk import managed_temp, review_table
 from agent_toolkit._common import delegated_session, plugin_root_leases
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
 from agent_toolkit._testing.agents_server_support import (
     _complete,
@@ -46,7 +46,7 @@ async def test_new_request_and_handoff_preserve_required_context(
     _write_review_plan(tmp_path)
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         conversation = tmp_path / "conversation.md"
         conversation.write_text("外部の会話抽出が返した記録\n", encoding="utf-8")
         record = tmp_path / "record.jsonl"
@@ -89,7 +89,7 @@ async def test_send_message_tool_returns_previous_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, body: str
 ) -> None:
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
@@ -104,59 +104,13 @@ async def test_send_message_tool_returns_previous_result(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("body", "referred"), [("計画作成完了", False), ("結果の行\n" * 400, True)])
-async def test_send_message_path_option_refers_only_long_previous_result_body(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, body: str, referred: bool
-) -> None:
-    async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        monkeypatch.setattr(manager, "launcher_session_id", lambda: "launcher-conversation")
-        session = state.SessionState("thread-path", str(tmp_path), engine="codex")
-        _complete(session, message=body)
-        manager.sessions[session.session_id] = session
-
-        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ", previous_result_body="path")
-
-    previous = response["previous_result"]
-    assert previous["status"] == "completed"
-    if not referred:
-        assert previous == {"status": "completed", "agent_message": body}
-        return
-    assert "agent_message" not in previous
-    path = pathlib.Path(previous["agent_message_path"])
-    assert path.parent == managed_temp.resolve_session_temp("launcher-conversation") / "agents-wait"
-    assert path.read_text(encoding="utf-8") == body
-
-
-@pytest.mark.asyncio
-async def test_send_message_path_option_keeps_body_when_saving_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    body = "結果の行\n" * 400
-
-    def fail(*_args: object) -> pathlib.Path:
-        raise OSError("書込不可")
-
-    async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        monkeypatch.setattr(wait_output.BodyFileWriter, "write", fail)
-        session = state.SessionState("thread-unsaved", str(tmp_path), engine="codex")
-        _complete(session, message=body)
-        manager.sessions[session.session_id] = session
-
-        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ", previous_result_body="path")
-
-    assert response["previous_result"] == {"status": "completed", "agent_message": body}
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("reverse_order", [False, True])
 async def test_followup_updates_only_explicit_contract_changes_after_delivery(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, reverse_order: bool
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         tasks = "- 担当A: 書式確認\n- 担当B: 内容確認"
         request = f"## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n{tasks}\n\n## 守る制約\n\n- 公開しない。"
         started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
@@ -189,7 +143,7 @@ async def test_followup_to_missing_text_warns_and_still_delivers(
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await mcp_tools.start(str(tmp_path), prompt="原稿を整える。", mode="explore")
         session_id = started["session_id"]
         path = delegated_session.prompt_own_request_path(manager.sessions[session_id].prompt, managed_temp.temp_root_path())
@@ -218,7 +172,7 @@ async def test_handoff_successor_contract_accepts_contract_changes(
     """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         monkeypatch.setattr(session_handoff, "prepare_prompt", lambda source, **_kwargs: "前任の会話の抽出\n")
         request = "## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n- 担当A: 書式確認\n\n## 守る制約\n\n- 公開しない。"
         started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
@@ -260,7 +214,7 @@ async def test_startup_request_can_be_read_before_first_turn(monkeypatch: pytest
             assert path.read_text(encoding="utf-8") == request + "\n"
             return {"session_id": "first-turn", "status": "running", "label": "書式の確認"}
 
-    monkeypatch.setattr(mcp_tools, "_MANAGER", FirstTurn())
+    manager_conversation.use(monkeypatch, FirstTurn())
     result = await mcp_tools.start(str(tmp_path), mode="explore", prompt=request)
     assert result["session_id"] == "first-turn"
 
@@ -391,7 +345,7 @@ async def test_exec_review_start_delivers_verification_return_without_handoff_re
     if rereview:
         params.update({"レビュー種別": "引き継ぎ再レビュー", "round": "2", "前回確認版": str(tmp_path / "previous.md")})
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
         prompt = manager.sessions[started["session_id"]].prompt
         assert f"対象HEAD: {target_head}" in prompt
@@ -411,7 +365,7 @@ async def test_exec_review_short_target_head_is_replaced_on_start_and_rereview(
     _recording_candidates(monkeypatch)
     params = _observed_input_params("exec-review.subagent.md", tmp_path)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         before = len(backend.start_calls)
         with pytest.raises(ToolError, match="git rev-parse 0000000"):
             await mcp_tools.mcp.call_tool(
@@ -586,7 +540,7 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         materials = {}
         for name in ("方針", "原稿", "要求原本", "指摘の扱い"):
             path = tmp_path / f"{name}.md"
@@ -684,7 +638,7 @@ async def test_declared_role_continuations_keep_required_inputs(
         params = {**params, "レビュー指摘管理表": value}
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await mcp_tools.start(
             str(tmp_path),
             subagent_md_path=role,
@@ -743,7 +697,7 @@ async def test_repair_request_delivers_without_prior_decision_ceremony(
     extra = {"レビュー指摘管理表": str(table)}
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         lane_inputs = _observed_input_params("exec.subagent.md", tmp_path)
         started = await mcp_tools.start(str(tmp_path), subagent_md_path="exec", extra_params=lane_inputs)
         continuation = {"session_id": started["session_id"], "instruction": "レビュー指摘の対応をせよ", "extra_params": extra}
@@ -775,7 +729,7 @@ async def test_launch_plugin_root_outlives_server_generation_until_expiry(
     monkeypatch.setattr(plugin_root_leases.psutil, "process_iter", lambda: [])
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         worktree = tmp_path / "worktree"
         worktree.mkdir()
         started = await mcp_tools.start(

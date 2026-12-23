@@ -15,9 +15,8 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from agent_toolkit._agents_server import claude_plugins, load_breakdown, plugin_root
+from agent_toolkit._agents_server import claude_plugins, plugin_root
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._common import service_distribution
 from agent_toolkit._testing.agents_server_support import ManualObserver
 
 
@@ -107,11 +106,9 @@ async def test_versioned_input_is_separate_from_server_copy(tmp_path: Path, inve
     (current / ".venv").mkdir()
     (current / ".venv/excluded").touch()
     inventory.items = [_installed(current)]
-    totals = load_breakdown.Totals()
     options = _options(tmp_path, held)
-    with load_breakdown.CURRENT.set(totals):
-        reloading = claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop())
-        await reloading.prepare()
+    reloading = claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop())
+    await reloading.prepare()
     async with reloading as reloader:
         mirror = Path(options["plugins"][0]["path"])
         area = mirror.parent
@@ -119,7 +116,6 @@ async def test_versioned_input_is_separate_from_server_copy(tmp_path: Path, inve
         assert (held / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
         assert not (mirror / ".venv").exists()
         assert not mirror.is_symlink()
-        assert totals.rotate().calls["fingerprint"] == 1
         # 起動のたびに配布物を2回複製しないよう、切替先は世代の実体を共有する。  pyfltr: allow-comment
         assert reloader.resource_root is not None
         assert (mirror / "skills/content.md").samefile(reloader.resource_root / "skills/content.md")
@@ -573,7 +569,6 @@ async def test_updated_input_keeps_mcp_on_server_runtime(
         updated = json.loads((mirror / ".mcp.json").read_text(encoding="utf-8"))
         assert updated["mcpServers"]["agents_server"] == initial["mcpServers"]["agents_server"]
         assert updated["mcpServers"]["agents_server"]["args"][1] == str(runtime / "scripts/launch.py")
-        assert service_distribution.service_root(mirror) == runtime
         assert initial["mcpServers"]["other"] == {"command": f"{initial_resource}/scripts/new-tool"}
         assert updated["mcpServers"]["other"] == {"command": f"{reloader.resource_root}/scripts/new-tool"}
 

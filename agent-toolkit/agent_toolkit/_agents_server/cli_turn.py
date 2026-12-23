@@ -141,7 +141,6 @@ class CliTurnManager:
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = False
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = False
     """中断の要求にturnの識別子を使わない。"""
-    ORPHAN_TAKEOVER: typing.ClassVar[bool] = False
     """所有者のいない登録簿の記録を、委譲先CLIの記録から終了として引き継がない。"""
 
     @staticmethod

@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import codex_protocol, shared_layout, shared_roots, state, status_file, wait_targets
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     _await_state,
@@ -179,7 +180,7 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
         try:
             session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING)
             await _complete_codex_turn_with_child(backend, session, child)
-            await manager.activate_async()
+            manager_conversation.activate(manager)
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
                 str(cli),

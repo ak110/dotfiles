@@ -14,7 +14,6 @@ import check_update_dotfiles_diagnostics as diagnostics
 import check_update_dotfiles_upgrade as upgrade
 import httpx
 import pytest
-from agent_toolkit._agents_server import service_forward
 from agent_toolkit._common import service_distribution
 
 from pytools import post_apply
@@ -312,12 +311,12 @@ def test_windows_job_warning_requires_published_mcp_from_same_run(
         (home / "update-dotfiles.log.1").write_text(success, encoding="utf-8")
         success = ""
     (home / "update-dotfiles.log").write_text(
-        f"{success}2026-10-28 12:00:01 run=check {level} {script}: {service_forward.INHERITED_JOB_WARNING}{tail}\n",
+        f"{success}2026-10-28 12:00:01 run=check {level} {script}: {diagnostics._INHERITED_JOB_WARNING}{tail}\n",
         encoding="utf-8",
     )
     if accepted:
         upgrade.verify_update_logs(home, platform_name=platform_name)
-        assert service_forward.INHERITED_JOB_WARNING in capsys.readouterr().err
+        assert diagnostics._INHERITED_JOB_WARNING in capsys.readouterr().err
     else:
         with pytest.raises(upgrade.UpgradeCheckError, match="起動元のWindows Jobは離脱を許可していません"):
             upgrade.verify_update_logs(home, platform_name=platform_name)
@@ -370,12 +369,12 @@ def test_grouped_windows_job_warning_checks_each_distribution(
         warned = [*warned, scripts[2]]
     targets = ", ".join(map(str, warned))
     (home / "update-dotfiles.log").write_text(
-        "".join(records) + f"2026-12-04 01:25:23,183 run=current WARNING {targets}: {service_forward.INHERITED_JOB_WARNING}\n",
+        "".join(records) + f"2026-12-04 01:25:23,183 run=current WARNING {targets}: {diagnostics._INHERITED_JOB_WARNING}\n",
         encoding="utf-8",
     )
     if accepted:
         upgrade.verify_update_logs(home, platform_name="windows")
-        assert service_forward.INHERITED_JOB_WARNING in capsys.readouterr().err
+        assert diagnostics._INHERITED_JOB_WARNING in capsys.readouterr().err
     else:
         with pytest.raises(upgrade.UpgradeCheckError, match="起動元のWindows Jobは離脱を許可していません"):
             upgrade.verify_update_logs(home, platform_name="windows")

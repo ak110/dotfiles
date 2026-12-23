@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -8,11 +7,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit import atk
-from agent_toolkit._agents_server import codex, codex_replies, mcp_tools, service_io, state
+from agent_toolkit._agents_server import codex, codex_replies, mcp_tools, state
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
-from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
 
 pytestmark = [
@@ -25,7 +23,6 @@ pytestmark = [
     ("scenario", "delivery", "mark"),
     [
         ("direct_unsent", "reply_failed", "not_delivered"),
-        ("relay_loss", "reply_ambiguous", "unconfirmed"),
         ("matched", "reply_started", "accepted"),
         ("other_body", "reply_ambiguous", "unconfirmed"),
         ("other_body_before_read", "reply_ambiguous", "unconfirmed"),
@@ -45,102 +42,74 @@ async def test_codex_reply_delivery(
     mark: str | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     if scenario == "silent":
         monkeypatch.setattr(codex_replies, "REPLY_START_RESPONSE_TIMEOUT", 0.2)
-    runtime = service_io.Runtime("G1", {"generation": "G1", "process": "test"}, ResourceBroker("G1"))
-    scope = service_io.bind(runtime) if scenario == "relay_loss" else contextlib.nullcontext()
-    with scope:
-        async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
-            monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-            started = await manager.start("plan", "先の依頼", str(tmp_path))
-            session_id = started["session_id"]
-            session = await _wait_terminal(manager, session_id, fake)
-            original_turn = session.turn_id
-            client = backend._clients[session_id]
-            original_count = len(fake.events("turn/start"))
-            case = fake.log_path.with_suffix(".reply-scenario")
-            if scenario == "direct_unsent":
-                request = client.request
+    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
+        manager_conversation.use(monkeypatch, manager)
+        started = await manager.start("plan", "先の依頼", str(tmp_path))
+        session_id = started["session_id"]
+        session = await _wait_terminal(manager, session_id, fake)
+        original_turn = session.turn_id
+        client = backend._clients[session_id]
+        original_count = len(fake.events("turn/start"))
+        case = fake.log_path.with_suffix(".reply-scenario")
+        if scenario == "direct_unsent":
+            request = client.request
 
-                async def close_before_request(method, params=None, **kwargs):
-                    if method != "turn/start":
-                        return await request(method, params, **kwargs)
-                    monkeypatch.setattr(client, "request", request)
-                    monkeypatch.setattr(client, "_closed", True)
-                    try:
-                        return await request(method, params, **kwargs)
-                    finally:
-                        monkeypatch.setattr(client, "_closed", False)
+            async def close_before_request(method, params=None, **kwargs):
+                if method != "turn/start":
+                    return await request(method, params, **kwargs)
+                monkeypatch.setattr(client, "request", request)
+                monkeypatch.setattr(client, "_closed", True)
+                try:
+                    return await request(method, params, **kwargs)
+                finally:
+                    monkeypatch.setattr(client, "_closed", False)
 
-                monkeypatch.setattr(client, "request", close_before_request)
-            elif scenario == "relay_loss":
-                assert isinstance(client, service_io.CodexResource)
-                case.write_text(scenario, encoding="utf-8")
-                operation = client.resource.operation
-                monkeypatch.setattr(client, "record_sent", lambda *_args: None)
+            monkeypatch.setattr(client, "request", close_before_request)
+        else:
+            case.write_text(scenario, encoding="utf-8")
 
-                async def drop_relay_reply(name, **kwargs):
-                    result = await operation(name, **kwargs)
-                    arguments = kwargs.get("arguments", {})
-                    if name == "call" and arguments.get("method") == "turn/start":
-                        raise OSError("api_key=secret-value-not-for-diagnostics")
-                    return result
-
-                monkeypatch.setattr(client.resource, "operation", drop_relay_reply)
-            else:
-                case.write_text(scenario, encoding="utf-8")
-
-            body = {"prompt": "同じ指示は2回送らない。", "delivery_id": "recovery-proof"}
-            response = await mcp_tools.send_message(session_id, **body)
-            assert response["delivery"] == delivery
-            assert manager._deliveries().known(session_id, body["delivery_id"]) == mark
-            turns = fake.events("turn/start")
-            if scenario == "direct_unsent":
-                assert response["delivery_evidence"]["stage"] == "before_send"
-                assert len(turns) == original_count
-                assert session.status == "completed" and session.turn_id == original_turn
-                assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_started"
-                assert len(fake.events("turn/start")) == original_count + 1
-                assert manager._deliveries().known(session_id, body["delivery_id"]) == "accepted"
-                assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_duplicate"
-                await _wait_terminal(manager, session_id, fake)
-            elif delivery == "reply_started":
-                assert len(turns) == original_count + 1 and session.turn_id == turns[-1]["turn"]
-                assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_duplicate"
-                if scenario != "early_completed":
-                    await _wait_terminal(manager, session_id, fake)
-                assert session.status == "completed"
-            else:
-                assert len(turns) == original_count + 1
-                shown = await mcp_tools.show_session(session_id)
-                assert shown["status"] == "running"
-                assert shown["turn_start"] == "ambiguous" and not shown["turn_id_known"]
-                await manager.save_control_state()
-                with pytest.raises(SystemExit, match="0"):
-                    atk.main(["agents", "show", session_id])
-                cli = json.loads(capsys.readouterr().out)
-                assert cli["status"] == "running" and cli["turn_start"] == "ambiguous" and not cli["turn_id_known"]
-                with pytest.raises(ActionableError, match="session is running"):
-                    await mcp_tools.stop_session(session_id)
-                assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
-                other = {**body, "delivery_id": "different-id"}
-                assert (await mcp_tools.send_message(session_id, **other))["delivery"] == "reply_ambiguous"
-                assert "書き込みの解放" in response["next_action"] and "本文が見つからないだけ" in response["next_action"]
-                if scenario == "relay_loss":
-                    assert "exception_type=OSError" in caplog.text
-                    assert "transport=relay" in caplog.text and "sent_notice=False" in caplog.text
-                    assert "secret-value-not-for-diagnostics" not in caplog.text
+        body = {"prompt": "同じ指示は2回送らない。", "delivery_id": "recovery-proof"}
+        response = await mcp_tools.send_message(session_id, **body)
+        assert response["delivery"] == delivery
+        assert manager._deliveries().known(session_id, body["delivery_id"]) == mark
+        turns = fake.events("turn/start")
+        if scenario == "direct_unsent":
+            assert response["delivery_evidence"]["stage"] == "before_send"
+            assert len(turns) == original_count
+            assert session.status == "completed" and session.turn_id == original_turn
+            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_started"
             assert len(fake.events("turn/start")) == original_count + 1
+            assert manager._deliveries().known(session_id, body["delivery_id"]) == "accepted"
+            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_duplicate"
+            await _wait_terminal(manager, session_id, fake)
+        elif delivery == "reply_started":
+            assert len(turns) == original_count + 1 and session.turn_id == turns[-1]["turn"]
+            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_duplicate"
+            if scenario != "early_completed":
+                await _wait_terminal(manager, session_id, fake)
+            assert session.status == "completed"
+        else:
+            assert len(turns) == original_count + 1
+            assert (await mcp_tools.show_session(session_id))["status"] == "running"
+            assert session.codex_turn_start_fields() == {"turn_start": "ambiguous", "turn_id_known": False}
+            with pytest.raises(ActionableError, match="session is running"):
+                await mcp_tools.stop_session(session_id)
+            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
+            other = {**body, "delivery_id": "different-id"}
+            assert (await mcp_tools.send_message(session_id, **other))["delivery"] == "reply_ambiguous"
+            assert "書き込みの解放" in response["next_action"] and "本文が見つからないだけ" in response["next_action"]
+        assert len(fake.events("turn/start")) == original_count + 1
 
 
 @pytest.mark.parametrize("stage", ["before_write", "after_write", "during_read"])
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session_id = (await manager.start("plan", "初回", str(tmp_path)))["session_id"]
         await _wait_terminal(manager, session_id, fake)
         case = fake.log_path.with_suffix(".reply-scenario")
@@ -228,97 +197,93 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
         assert session.status == "completed" and session.turn_id == turn_id
 
 
-@pytest.mark.parametrize("transport", ["direct", "relay"])
 @pytest.mark.parametrize("observed", ["active", "completed", "slow_setup"])
 @pytest.mark.parametrize("disconnect", ["before_lookup", "after_lookup"])
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_evidence_with_disconnected_reader(
-    transport: str, observed: str, disconnect: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    observed: str, disconnect: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(codex_replies, "REPLY_COMPLETION_READ_INTERVAL", 0.01)
-    runtime = service_io.Runtime("G1", {"generation": "G1", "process": "test"}, ResourceBroker("G1"))
-    scope = service_io.bind(runtime) if transport == "relay" else contextlib.nullcontext()
-    with scope:
-        async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
-            session_id = (await manager.start("plan", "先のturn", str(tmp_path)))["session_id"]
-            session = await _wait_terminal(manager, session_id, fake)
-            client = backend._clients[session_id]
-            request = client.request
-            reader_error = OSError("切断の対照")
-            scenario = "active" if observed == "slow_setup" else observed
-            fake.log_path.with_suffix(".reply-scenario").write_text(f"reader_failed_{scenario}", encoding="utf-8")
-            ready = asyncio.Event()
-            finished = asyncio.Event()
-            recover = backend._recover_reply_completion
-            ensure = backend._ensure_client
-            readers = []
-            deadlines = []
+    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
+        session_id = (await manager.start("plan", "先のturn", str(tmp_path)))["session_id"]
+        session = await _wait_terminal(manager, session_id, fake)
+        client = backend._clients[session_id]
+        request = client.request
+        reader_error = OSError("切断の対照")
+        scenario = "active" if observed == "slow_setup" else observed
+        fake.log_path.with_suffix(".reply-scenario").write_text(f"reader_failed_{scenario}", encoding="utf-8")
+        ready = asyncio.Event()
+        finished = asyncio.Event()
+        recover = backend._recover_reply_completion
+        ensure = backend._ensure_client
+        readers = []
+        deadlines = []
 
-            def timeout(seconds):
-                deadlines.append(seconds)
-                return asyncio.timeout(seconds)
+        def timeout(seconds):
+            deadlines.append(seconds)
+            return asyncio.timeout(seconds)
 
-            async def connect():
-                if not session.codex_reply_completion_scheduled:
-                    return await ensure()
-                if observed == "slow_setup" and deadlines[-1] < 5.2:
-                    raise TimeoutError
-                reader = await ensure()
-                readers.append(reader)
+        async def connect():
+            if not session.codex_reply_completion_scheduled:
+                return await ensure()
+            if observed == "slow_setup" and deadlines[-1] < 5.2:
+                raise TimeoutError
+            reader = await ensure()
+            readers.append(reader)
+            ready.set()
+            return reader
+
+        async def recovery(*args):
+            try:
+                await recover(*args)
+            finally:
+                finished.set()
                 ready.set()
-                return reader
 
-            async def recovery(*args):
-                try:
-                    await recover(*args)
-                finally:
-                    finished.set()
-                    ready.set()
+        monkeypatch.setattr(codex_replies, "asyncio", SimpleNamespace(**(vars(asyncio) | {"timeout": timeout})))
+        monkeypatch.setattr(backend, "_ensure_client", connect)
+        monkeypatch.setattr(backend, "_recover_reply_completion", recovery)
 
-            monkeypatch.setattr(codex_replies, "asyncio", SimpleNamespace(**(vars(asyncio) | {"timeout": timeout})))
-            monkeypatch.setattr(backend, "_ensure_client", connect)
-            monkeypatch.setattr(backend, "_recover_reply_completion", recovery)
+        async def stop_reader():
+            reader_task = client._reader_task
+            assert reader_task is not None
+            reader_task.cancel()
+            await asyncio.gather(reader_task, return_exceptions=True)
+            assert reader_task.done()
+            monkeypatch.setattr(client, "_reader_failure", reader_error)
 
-            async def stop_reader():
-                reader_task = client._task if isinstance(client, service_io.CodexResource) else client._reader_task
-                assert reader_task is not None
-                reader_task.cancel()
-                await asyncio.gather(reader_task, return_exceptions=True)
-                assert reader_task.done()
-                monkeypatch.setattr(client, "_reader_failure", reader_error)
-
-            async def lose_reader(method, params=None, **kwargs):
-                result = await request(method, params, **kwargs)
-                if method == "turn/start" and disconnect == "before_lookup":
-                    await stop_reader()
-                return result
-
-            monkeypatch.setattr(client, "request", lose_reader)
-            prompt, delivery_id = "応答と元のreaderを失う追送", "lost-reader"
-            assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_started"
-            assert session.turn_id == fake.events("turn/start")[-1]["turn"]
-            assert manager._deliveries().known(session_id, delivery_id) == "accepted"
-            if disconnect == "after_lookup":
+        async def lose_reader(method, params=None, **kwargs):
+            result = await request(method, params, **kwargs)
+            if method == "turn/start" and disconnect == "before_lookup":
                 await stop_reader()
-            await backend._handle_client_failure(reader_error, client)
-            turn_id = session.turn_id
-            expected_lookup_deadlines = [state.SESSION_INITIALIZATION_TIMEOUT, 5] if disconnect == "before_lookup" else [5]
-            recovery_start = 1 + len(expected_lookup_deadlines)
-            assert deadlines[1:recovery_start] == expected_lookup_deadlines
-            assert session.status == ("running" if scenario == "active" else "completed")
-            assert session.turn_completed == (observed == "completed")
-            assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_duplicate"
-            if scenario == "active":
-                await asyncio.wait_for(ready.wait(), state.SESSION_INITIALIZATION_TIMEOUT + 5)
-                assert readers and not finished.is_set()
-                await fake.complete_turn(session_id, turn_id)
-                await asyncio.wait_for(finished.wait(), 15)
-                assert session.result_available and session.turn_id == turn_id
-                assert (await manager.wait())["status"] == "completed"
-                assert deadlines[recovery_start] == state.SESSION_INITIALIZATION_TIMEOUT
-                assert deadlines[recovery_start + 1 :] and set(deadlines[recovery_start + 1 :]) == {5}
-                assert all(id(reader) not in backend._unassigned_clients for reader in readers)
-            assert session.status == "completed" and len(fake.events("turn/start")) == 2
+            return result
+
+        monkeypatch.setattr(client, "request", lose_reader)
+        prompt, delivery_id = "応答と元のreaderを失う追送", "lost-reader"
+        assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_started"
+        assert session.turn_id == fake.events("turn/start")[-1]["turn"]
+        assert manager._deliveries().known(session_id, delivery_id) == "accepted"
+        if disconnect == "after_lookup":
+            await stop_reader()
+        await backend._handle_client_failure(reader_error, client)
+        turn_id = session.turn_id
+        expected_lookup_deadlines = [state.SESSION_INITIALIZATION_TIMEOUT, 5] if disconnect == "before_lookup" else [5]
+        recovery_start = 1 + len(expected_lookup_deadlines)
+        assert deadlines[1:recovery_start] == expected_lookup_deadlines
+        assert session.status == ("running" if scenario == "active" else "completed")
+        assert session.turn_completed == (observed == "completed")
+        assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_duplicate"
+        if scenario == "active":
+            await asyncio.wait_for(ready.wait(), state.SESSION_INITIALIZATION_TIMEOUT + 5)
+            assert readers and not finished.is_set()
+            await fake.complete_turn(session_id, turn_id)
+            await asyncio.wait_for(finished.wait(), 15)
+            assert session.result_available and session.turn_id == turn_id
+            assert (await manager_conversation.wait(manager))["status"] == "completed"
+            assert deadlines[recovery_start] == state.SESSION_INITIALIZATION_TIMEOUT
+            assert deadlines[recovery_start + 1 :] and set(deadlines[recovery_start + 1 :]) == {5}
+            assert all(id(reader) not in backend._unassigned_clients for reader in readers)
+        assert session.status == "completed" and len(fake.events("turn/start")) == 2
 
 
 @pytest.mark.parametrize("case", ["slow_setup", "read_timeout"])

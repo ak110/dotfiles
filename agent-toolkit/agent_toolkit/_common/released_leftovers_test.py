@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit._common import released_leftovers, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
+from agent_toolkit._testing.service_index_support import own_as
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -56,7 +57,7 @@ _INSTANCE = "20261207T132949303460Z-1263174-fb907121"
 
 
 def test_live_cli_of_explicitly_stopped_registry_is_not_reported(tmp_path, monkeypatch, spawn) -> None:
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _INSTANCE)
+    own_as(monkeypatch, _INSTANCE)
     child, cli = spawn()
     _publish("expired", tmp_path, cli, tmp_path)
     assert session_registry.release("expired", reason="retention_expired", state_root=tmp_path)
@@ -70,7 +71,7 @@ def test_live_cli_of_explicitly_stopped_registry_is_not_reported(tmp_path, monke
 @pytest.mark.parametrize("resume_info", [True, False])
 def test_live_cli_of_released_registry_is_reported_with_its_location(tmp_path, monkeypatch, spawn, resume_info) -> None:
     """解放した登録の生きたCLIのpid・session・cwd・所有世代が出る。再開・引継ぎ情報が無くても同じ。  pyfltr: allow-comment"""
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _INSTANCE)
+    own_as(monkeypatch, _INSTANCE)
     if not resume_info:
         original = session_registry.resolve
 

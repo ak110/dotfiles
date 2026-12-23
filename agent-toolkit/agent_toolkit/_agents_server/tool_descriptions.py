@@ -52,10 +52,9 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 - `reply_started`: 新しいturnを開始した。
 - `reply_handoff_required`・`reply_failed`・`reply_ambiguous`・`reply_duplicate`: 応答の`next_action`に従う。
 応答の`label`で意図した担当へ届いたかを確かめる。
-未回収の結果を消費して新しいturnを始めた時は、その結果を`previous_result`（`status`・`agent_message`と、ある場合は`error`）で返す。
-この結果は`atk agents wait`で再取得できない。
-`previous_result_body="path"`では、1,000文字を超える本文を`atk agents wait`と同じ保存先へ書き、
-`agent_message`の代わりに`agent_message_path`を返す。
+前のturnの未回収の結果は、追送の後も`atk agents wait`で受け取る。
+IDが`a2-`で始まらない担当（更新の前の版が起動した担当）だけは、消費した結果を応答の`previous_result`で返し、再取得できない。
+その担当で`previous_result_body="path"`を指定すると、1,000文字を超える本文の代わりに`agent_message_path`を返す。
 配送が未確定（`reply_ambiguous`や応答の喪失）なら、未配送と確定するまで再送せず、
 応答の`delivery_id`で`show`を照会する手順を`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」で確かめる。
 Antigravityでは実行中turnを中断せず`queued`で預かる。実行中turnを止めたいときは`kill`で中断する。
@@ -79,7 +78,7 @@ SEND_MESSAGE_INSTRUCTION_DESCRIPTION = parameter_description(
 )
 
 SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION = parameter_description(
-    "消費した`previous_result`の本文の返し方。既定のinlineは`agent_message`に全文を返す。"
+    "IDが`a2-`で始まらない担当だけに使う。消費した`previous_result`の本文の返し方で、既定のinlineは`agent_message`に全文を返す。"
     "pathは1,000文字を超える本文を保存し、`agent_message_path`を返す（保存できなければ全文を返す）。"
     "エージェントが本文を読む時はpathを指定し、`agent_message_path`が返ったら結果を受領する前にそのファイルを全文読む。"
 )

@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import launch_prompts, mcp_tools, opencode, se
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import config
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 
 _CREATE_PROCESS = asyncio.create_subprocess_exec
 
@@ -253,7 +253,7 @@ async def test_public_start_uses_configured_candidate_and_fallback(
         fallback = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "opencode", actual)
         agents_server_support.install_backend(current, "claude", fallback)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         response = await mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt=case)
         assert response["launch_identity"]["engine"] == ("opencode" if case == "ready" else "claude")
         assert len(fallback.start_calls) == (0 if case == "ready" else 1)

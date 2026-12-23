@@ -429,10 +429,9 @@ HELP["atk agents"]["description"] += (
     "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、"
     "表示前の確認はsend_to_user_preflight、"
     "セッションの圧縮の予約はcompact_conversation、同一セッションへの変更反映予約はapply_runtime_changesを使う。"
-    "`handoff_from`で一時操作を引き継いだ子の通知・終了結果はcollect_handoffで回収する（所有を引き取った子は対象外）。"
     "終了した前任の子や孫の所有の引き取りはtransfer_ownershipで行う。"
     "これらはMCPにつながっているセッションそのものに作用するため、CLIから実行できない。"
-    "CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
+    "CLIはwaitで自分が起動した子と、引き継いだか引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録を表示する。"
 )
 HELP["atk worktree-stash save"]["description"] += (

@@ -10,6 +10,7 @@ from agent_toolkit._agents_server import mcp_tools, session_handoff, state
 from agent_toolkit._agents_server.session_handoff_test import _record_extractor as _record_extractor
 from agent_toolkit._atk import config
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -23,7 +24,7 @@ async def test_start_keeps_older_instructions_reachable_without_repeating_turns(
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "first", "medium")])
     original = "元の依頼\n\n## 前任からの引き継ぎ\n前任の引き継ぎ記録から現在の成果と残工程を復元する。\nこれは例。"
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start("execute", original, str(tmp_path))
         for index, route in enumerate(routes):
             session = manager.sessions[started["session_id"]]
@@ -66,7 +67,7 @@ async def test_start_guides_recovery_when_server_supplied_history_has_expired(
 ) -> None:
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "first", "medium")])
     async with _manager_with_fake("codex") as (manager, _):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await manager.start("execute", "元の依頼", str(tmp_path))
         for extra in ("元の追加指示", "次の追加指示"):
             predecessor = manager.sessions[started["session_id"]]

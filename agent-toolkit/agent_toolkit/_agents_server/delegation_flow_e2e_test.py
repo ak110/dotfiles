@@ -16,69 +16,56 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import mcp_tools, shared_roots
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing.delegation_flow_support import _REQUEST, _conversation_records, _finish, _service, _wait
+from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing.delegation_flow_support import _REQUEST, _conversation_records, _service, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
+from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended
+from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.asyncio
 async def test_start_followup_handoff_and_wait(
-    caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    async with _service(tmp_path) as (manager, writer, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        _conversation_records(monkeypatch, tmp_path)
-        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore")
-        session_id = started["session_id"]
-
-        reply = await mcp_tools.send_message(session_id, "追加要求: 環境変数の上書きも調べる")
-        assert reply["delivery"] in {"steered", "reply_started"}, reply
-        assert "環境変数の上書き" in backend.prompts[-1]
-
-        await _finish(manager, writer, session_id, "状態: completed\n結果: 読み込み順を確かめた")
+    place.release.set()
+    _conversation_records(monkeypatch, tmp_path, "claude")
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
+        agent_id = started["session_id"]
+        await ended(agent_id)
+        reply = await mcp_tools.send_message(agent_id, "追加要求: 環境変数の上書きも調べる")
+        assert reply["delivery"] == "reply_started", reply
+        assert "環境変数の上書き" in place.prompts[-1]
+        await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
-        assert code == 0, out
-        assert session_id in out and "読み込み順を確かめた" in out
+        assert code == 0 and agent_id in out and "依頼2件" in out, out
+        predecessor = (await mcp_tools.show_session(agent_id, verbose=True))["conversation_id"]
 
-        # 会話の抽出を要しない記録だけの交代を使う（代役のモデルは会話の原本を残さない）。  pyfltr: allow-comment
-        successor = await mcp_tools.start(handoff_from=session_id, handoff_record_only=True)
-        successor_id = successor["session_id"]
-        assert successor_id != session_id
-        received = manager.sessions[successor_id].prompt
-        # 記録だけの交代は、元の依頼と前任の会話の原本の所在を渡し、追送の内容は原本から復元させる。  pyfltr: allow-comment
-        assert "設定の読み込みを調べる" in received
-        assert str(tmp_path / "conversation-records" / f"{session_id}.jsonl") in received
-
-        await _finish(manager, writer, successor_id, "状態: completed\n結果: 後任が引き継いだ")
-        code, out = await asyncio.to_thread(_wait, capsys)
-        assert code == 0, out
-        assert successor_id in out and "後任が引き継いだ" in out
-
-
-@pytest.mark.asyncio
-async def test_new_assignment_to_finished_session_reaches_successor(
-    caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    async with _service(tmp_path) as (manager, writer, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        _conversation_records(monkeypatch, tmp_path)
-        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore")
-        session_id = started["session_id"]
-        await _finish(manager, writer, session_id, "状態: completed\n結果: 読み込み順を確かめた")
-        code, out = await asyncio.to_thread(_wait, capsys)
-        assert code == 0 and session_id in out, out
-
-        # 終了済みの担当へ新しい仕事を送ると、交代の起動を求められる。  pyfltr: allow-comment
-        reply = await mcp_tools.send_message(session_id, "次の仕事: 書き込み順も調べる", new_assignment=True)
+        # 終わった担当へ新しい仕事を送ると、交代の起動を求められる。応答が示す引数で後任を起動する。  pyfltr: allow-comment
+        reply = await mcp_tools.send_message(agent_id, "次の仕事: 書き込み順も調べる", new_assignment=True)
         assert reply["delivery"] == "reply_handoff_required", reply
-        # 応答が示す引数で後任を起動し、送ろうとした本文を同じ起動で渡す。  pyfltr: allow-comment
+        # 会話の抽出を要しない記録だけの交代を使う（代役のモデルは会話の原本を残さない）。  pyfltr: allow-comment
         successor = await mcp_tools.start(
             handoff_from=reply["handoff_from"],
             handoff_record_only=reply["handoff_record_only"],
             prompt="次の仕事: 書き込み順も調べる",
+            model_type=HAIKU,
+            model_override="user_instruction",
         )
-        assert "次の仕事: 書き込み順も調べる" in manager.sessions[successor["session_id"]].prompt
+        assert successor["session_id"] == agent_id
+        await ended(agent_id)
+        received = place.prompts[-1]
+        # 記録だけの交代は、元の依頼と前任の会話の原本の所在を渡し、追送の内容は原本から復元させる。  pyfltr: allow-comment
+        assert "設定の読み込みを調べる" in received and "次の仕事: 書き込み順も調べる" in received
+        assert str(tmp_path / "conversation-records" / f"{predecessor}.jsonl") in received
+        code, out = await asyncio.to_thread(_wait, capsys)
+        assert code == 0 and agent_id in out and "依頼3件" in out, out
 
 
 @pytest.mark.asyncio
@@ -92,7 +79,7 @@ async def test_wait_reports_a_worker_left_by_a_crashed_service(
 ) -> None:
     """管理サービスと担当のCLIが異常終了した後の待機は中断を返し、書き手が動く間は待つ。  pyfltr: allow-comment"""
     async with _service(tmp_path) as (manager, writer, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
         await writer.flush_async()
         exited = {"pid": 2**22 - 1, "create_time": 1.0}
@@ -132,7 +119,7 @@ async def test_notice_sent_with_a_provisional_id_reaches_the_caller(
     """会話IDを起動の前に知らされない担当（OpenCode）の通知が、委譲元の待機に出る。  pyfltr: allow-comment"""
     provisional = "0" * 32
     async with _service(tmp_path) as (manager, writer, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
         await writer.flush_async()
         shared_roots.write_host_alias("root-session", provisional, session_id, tmp_path)

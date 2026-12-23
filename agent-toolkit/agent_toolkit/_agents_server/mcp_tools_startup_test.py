@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-import json
 import logging
 import os
 import pathlib
-from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 
 import agent_toolkit.agents_server_mcp as entry_script
-from agent_toolkit._agents_server import child_environment, launch_requests, logging_config, mcp_tools, service
+from agent_toolkit._agents_server import child_environment, launch_requests, mcp_tools
 from agent_toolkit._agents_server import claude as claude_backend
-from agent_toolkit._common import log_files, mcp_environment, session_registry, state_paths
+from agent_toolkit._common import log_files, mcp_environment, state_paths
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -89,90 +86,3 @@ def test_main_persists_startup_and_exit_diagnostics(monkeypatch: pytest.MonkeyPa
     assert "agents_serverが正常終了しました: mode=check-dependencies" in content
     handlers = logging.getLogger("agent-toolkit.agents-server").handlers
     assert not any(isinstance(handler, log_files.LogFileHandler) for handler in handlers)
-
-
-@pytest.mark.asyncio
-async def test_mcp_lifespan_persists_activate_and_close_milestones(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    mcp_tools._configure_logging()
-    manager = mcp_tools._default_manager()
-    monkeypatch.setattr(manager, "activate_async", AsyncMock())
-    monkeypatch.setattr(manager, "close", AsyncMock())
-
-    async with mcp_tools._mcp_lifespan(mcp_tools.mcp):
-        pass
-
-    content = (tmp_path / "agents-server.log").read_text(encoding="utf-8")
-    assert "manager activateを開始します" in content
-    assert "manager activateが完了しました" in content
-    assert "manager closeを開始します" in content
-    assert "manager closeが完了しました" in content
-
-
-@pytest.mark.asyncio
-async def test_mcp_lifespan_persists_activate_failure(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    """manager activateの開始と失敗を例外診断とともに永続化する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    mcp_tools._configure_logging()
-
-    async def fail_activate() -> None:
-        raise RuntimeError("activate failed")
-
-    monkeypatch.setattr(mcp_tools._default_manager(), "activate_async", fail_activate)
-
-    with pytest.raises(RuntimeError, match="activate failed"):
-        async with mcp_tools._mcp_lifespan(mcp_tools.mcp):
-            pytest.fail("activate失敗後にlifespanへ入ってはいけない")
-
-    content = (tmp_path / "agents-server.log").read_text(encoding="utf-8")
-    assert "manager activateを開始します" in content
-    assert "manager activateに失敗しました: stage=manager_activate" in content
-    assert "RuntimeError: activate failed" in content
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("secret_message", [False, True])
-async def test_service_records_exception_exit(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, secret_message: bool
-) -> None:
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(logging_config, "_CURRENT_INSTANCE", None)
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", None)
-    monkeypatch.delenv(logging_config.LAUNCH_RECORD_ENV, raising=False)
-    message = "token=" + "fake-long-value" * 300 + " stage=start" if secret_message else "transport broke"
-
-    class FailingManagers:
-        def __init__(self, **_kwargs: Any) -> None:
-            pass
-
-        async def __aenter__(self) -> None:
-            raise RuntimeError(message)
-
-        async def __aexit__(self, *_exc: object) -> None:
-            pass
-
-    monkeypatch.setattr(service, "ServiceManagers", FailingManagers)
-    state_root = tmp_path / "service-state"
-    with pytest.raises(RuntimeError):
-        await service.run(state_root / "services" / "agents-server", "G1")
-
-    [path] = logging_config.instance_directory(state_root).glob("*.jsonl")
-    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    assert [event["event"] for event in events] == ["started", "exited"]
-    assert events[1] | {"at": None} == {
-        "at": None,
-        "event": "exited",
-        "writer": "server",
-        "outcome": "exception",
-        "exception_type": "RuntimeError",
-        "message": 'token="[REDACTED]" stage=start' if secret_message else "transport broke",
-    }
-
-    assert logging_config.current_server_instance() is None
-    assert session_registry.owner_server_instance() is None

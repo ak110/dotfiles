@@ -555,8 +555,8 @@ def remove_unused(directory: pathlib.Path, candidates: list[tuple[int, list[str]
     起動・公開・世代索引のロックを取って確かめ直し、ロックを持ったまま領域を別名へ移してから消す。
     移した後に取ったロックは、`file_lock.still_at`で領域の削除を見分けた起動側が、作り直した領域で取り直す。
     Windowsは開いたファイルを含むディレクトリを移せないため、ロックを閉じてから移し、移せなければ残す。
-    閉じてから移すまでに書かれた予約は領域とともに消えるが、起動側は起動ロックを取った領域の索引に予約が無いことを見分け、
-    予約からやり直す（`service_forward._ensure_service_once`）。
+    閉じてから移すまでに書かれた予約は領域とともに消えるが、古い版の起動側は、起動ロックを取った領域の索引に予約が無いことを
+    見分けて予約からやり直す。
     """
     if (reason := _unused_reason(directory, candidates, own_stamp)) is not None:
         return reason

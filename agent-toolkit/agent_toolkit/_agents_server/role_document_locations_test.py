@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, launch_requests_inputs, mcp_tools, result_contract, state
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 _ROLE = "located"
@@ -46,7 +47,7 @@ def _manager(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         prompts.append(args[1])
         return {"session_id": "session", "status": "running", "label": "担当"}
 
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
+    manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
     return prompts
 
 
