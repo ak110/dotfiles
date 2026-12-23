@@ -11,6 +11,7 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit._atk.wi import background_sync, sync
+from agent_toolkit._common import network_retry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, reject_pushes
 
@@ -158,6 +159,33 @@ def test_permanent_refusal_ends_as_failure_after_all_resends(
     assert background_sync.read_status(notes)["state"] == "failed"
     assert background_sync.warn_if_unhealthy(notes)
     assert "protected branch hook declined" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "reason", ["connect to backend: Connection refused", "The requested URL returned error: 503"], ids=["refused", "503"]
+)
+def test_refusal_caused_by_a_temporary_outage_is_resent_until_it_recovers(
+    clones: tuple[pathlib.Path, pathlib.Path], waits: list[float], monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    """remoteの中の通信の失敗による拒否は、間隔を空けた送り直しを使い切った後も、回復まで続ける。  pyfltr: allow-comment"""
+    remote, notes = clones
+    reject_pushes(remote, reason, times=99)
+    observe = background_sync.time.sleep
+
+    def recover_at_fifth_wait(seconds: float) -> None:
+        observe(seconds)
+        if len(waits) == 5:
+            reject_pushes(remote, reason, times=0)
+
+    monkeypatch.setattr(background_sync.time, "sleep", recover_at_fifth_wait)
+    # Gitの起動の側にある通信の再試行は、間隔だけを縮める。  pyfltr: allow-comment
+    retry = network_retry.retry_call
+    monkeypatch.setattr(network_retry, "retry_call", lambda op, **kwargs: retry(op, initial_delay=0.001, **kwargs))
+
+    assert background_sync.run(notes, retry_transient=True) is True
+
+    assert waits == [2.0, 4.0, 8.0, 5.0, 10.0]
+    assert git_repository.git_output(remote, "show", "main:mine.md") == "mine"
 
 
 def test_stop_request_ends_the_wait_before_resending(

@@ -86,7 +86,7 @@ def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, 
 
     pushをremoteが拒否したら、理由の文言によらず、上限まで間隔を空けて取り直しから送り直す。
     同時のpushとの競合と恒久的な拒否は、Gitの版とホスティングで文言が違い区別できないので、上限で失敗として残す。
-    通信の一時失敗は、`retry_transient`のときだけ回復するまで繰り返す。
+    通信の一時失敗（remoteの中の通信の失敗を理由にした拒否を含む）は、`retry_transient`のときだけ回復するまで繰り返す。
     """
     delay = _INITIAL_RETRY_SECONDS
     refusal_delays = iter(git_sync._REMOTE_PUSH_RETRY_DELAYS)
@@ -99,8 +99,10 @@ def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, 
                 refused = _synchronize_until_settled(notes, path)
                 if refused is not None:
                     refusal_delay = next(refusal_delays, None)
-                    state = "failed" if refusal_delay is None else "retry-pending"
-                    _report(path, state, last_fetch=refused.last_fetch, reason=_failure_reason(refused.error))
+                    if refusal_delay is None:
+                        _record_git_failure(path, refused.error, refused.last_fetch)
+                    else:
+                        _report(path, "retry-pending", last_fetch=refused.last_fetch, reason=_failure_reason(refused.error))
         except filelock.Timeout:
             if not recovering:
                 raise
