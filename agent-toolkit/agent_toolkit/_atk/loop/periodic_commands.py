@@ -25,6 +25,7 @@ from agent_toolkit._atk.loop import (
     boot_state,
     children,
     dotfiles_update,
+    glatasks_request,
     merge_wait,
     publication_scope,
     publication_workers,
@@ -428,9 +429,8 @@ def _glatasks(context: Context) -> CommandResult:
     report = _Report(outputs=[_output(result)])
     if result.returncode:
         report.reasons.append("照会に失敗したか、再連携が必要")
-    elif tasks := children.json_output(result)["tasks"]:
-        running = sum(task["status"] == "running" for task in tasks)
-        report.reasons.append(f"未完了タスクが{len(tasks)}件ある（未着手{len(tasks) - running}件、処理中{running}件）")
+    elif reason := glatasks_request.report(children.json_output(result)):
+        report.reasons.append(reason)
     return report.result()
 
 
