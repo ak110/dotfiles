@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 # 基点は配布先（`~/.claude`などpost-applyやchezmoiが書き込むディレクトリ）だけとし、作業ツリー内を指定しない。
 # 各項目の登録日と期限の規則は`removal_registry`が定め、期限を過ぎた項目は不変条件のテストが検出する。
 # 以前配布した`~/.config/agent-toolkit/serve.toml`は、ユーザーが書き足した値を失わないよう対象にしない。  pyfltr: allow-comment
-# 起動の候補を止めた理由を利用枠のDBの表へ移したため、旧記録を消す。  pyfltr: allow-comment
+# 起動の候補を止めた理由を利用枠のDBの表へ移したため、atkの状態の置き場所も基点にして旧記録を消す。  pyfltr: allow-comment
 _STOP_RECORDS = [
     cleanup_paths.RemovedPath(Path(name), datetime.date(2026, 12, 24))
     for name in (
