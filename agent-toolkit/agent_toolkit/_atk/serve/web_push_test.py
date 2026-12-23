@@ -213,6 +213,32 @@ def test_temporary_failure_retries_and_failed_recipient_remains_pending_after_re
     assert ENDPOINT not in caplog.text
 
 
+@pytest.mark.parametrize("failure", [requests.exceptions.SSLError("証明書を確かめられない"), 406])
+def test_failure_on_the_way_is_sent_again_after_recovery(tmp_path, monkeypatch, failure):
+    """購読のせいではない失敗（TLSの失敗と、WNSが406で知らせる頻度の超過）では、直った後に送り直す。  pyfltr: allow-comment"""
+    _fast_retry(monkeypatch)
+    push = web_push.WebPush(tmp_path)
+    push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+    outcome = failure
+    delivered = []
+
+    def send(_subscription, payload, _key_path, _timeout):
+        if isinstance(outcome, Exception):
+            raise outcome
+        if outcome == 201:
+            delivered.append(json.loads(payload)["url"])
+        return outcome
+
+    monkeypatch.setattr(web_push, "_send", send)
+    entries = [{**UWI, "filename": "new.md"}]
+    push.scan([])
+    push.scan(entries)
+    outcome = 201
+    push.scan(entries)
+    push.scan(entries)
+    assert delivered == ["./?filename=new.md"]
+
+
 def test_payload_never_discloses_title_repository_or_body():
     entry = {"filename": "a+b.md", "summary": "# 内部の表題", "target_repo": "秘密のリポジトリ"}
     assert json.loads(web_push._payload(entry)) == {

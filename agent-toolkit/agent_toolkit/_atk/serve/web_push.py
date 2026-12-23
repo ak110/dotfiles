@@ -32,6 +32,8 @@ _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:notify\.win
 _KEY = re.compile(r"[A-Za-z0-9_-]+")
 _SEND_TIMEOUT = 5.0
 _SCAN_INTERVAL_SECONDS = 5.0
+# 406は、WNSが送信の頻度の超過を知らせる番号。 pyfltr: allow-comment
+_RETRY_STATUSES = frozenset({*network_failures.TRANSIENT_HTTP_STATUS_CODES, 406})
 WORKER_SCRIPT = Path(__file__).with_name("static") / "wi_push_worker.js"
 
 
@@ -141,12 +143,10 @@ def _send_with_retry(subscription: dict, payload: str, key_path: Path) -> int:
     def attempt(remaining: float) -> int:
         try:
             status = _send(subscription, payload, key_path, remaining)
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as error:
-            if isinstance(error, requests.exceptions.SSLError):
-                raise
+        except requests.exceptions.ConnectionError, requests.exceptions.Timeout:
             # 宛先の認証付きURLと応答本文を再試行のログに渡さない。 pyfltr: allow-comment
             raise _DeliveryPending("Web Pushの接続が切断されたか時間切れになった") from None
-        if status in network_failures.TRANSIENT_HTTP_STATUS_CODES:
+        if status in _RETRY_STATUSES:
             raise _DeliveryPending(f"Web Pushの一時失敗（HTTP {status}）")
         return status
 
