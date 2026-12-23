@@ -22,13 +22,7 @@ from agent_toolkit._testing.agents_server_support import claude_manager, install
 _STREAM_END = object()
 
 
-# 状態遷移の観測は経過時間で打ち切る。反復回数で打ち切ると、CPU競合時に
-# 実時間の待機量が不足して自動再開の送信前に打ち切られる。
-_STATE_TIMEOUT = 10.0
-
-
-# 自動再開を観測するテストでは、_STATE_TIMEOUTより長い待機上限をmanager.waitへ与える。
-# 観測前にwaitが期限切れになると自動再開の送信自体が発生しない。
+# 観測前にmanager.waitが期限切れになると、自動再開の送信自体が発生しない。  pyfltr: allow-comment
 _RESUME_WAIT_TIMEOUT = 30.0
 
 
@@ -205,13 +199,8 @@ async def _start(
     return manager.sessions[response["session_id"]]
 
 
-async def _await_state(predicate: Any, timeout: float = _STATE_TIMEOUT) -> None:
-    deadline = asyncio.get_running_loop().time() + timeout
-    while True:
-        if predicate():
-            return
-        if asyncio.get_running_loop().time() >= deadline:
-            raise AssertionError("状態遷移が完了しなかった")
+async def _await_state(predicate: Any) -> None:
+    while not predicate():
         await asyncio.sleep(0.01)
 
 

@@ -80,7 +80,7 @@ def test_slow_peer_does_not_hold_up_a_different_peer(tmp_path: pathlib.Path, mon
                 assert not pending.done()
             finally:
                 release.set()
-            assert pending.result(timeout=5) != fast
+            assert pending.result() != fast
     finally:
         transport.close()
 

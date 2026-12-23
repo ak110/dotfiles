@@ -103,3 +103,30 @@ def test_cleanup_that_never_ends_after_a_failure_is_stopped(tmp_path: pathlib.Pa
     assert problems["test_next"] == [], output
     assert len(problems["test_target"]) == 2, output
     assert "Timeout (>1.0s)" in problems["test_target"][-1], output
+
+
+@pytest.mark.parametrize(("body", "returncode"), [("assert False", 1), ("time.sleep(2)", 1), ("pass", 0)])
+def test_run_ends_even_if_a_failed_test_leaves_a_waiting_thread(tmp_path: pathlib.Path, body: str, returncode: int) -> None:
+    """失敗の後に、完了を待つスレッドが残っていても、結果を表示してプロセスが終わる。  pyfltr: allow-comment"""
+    (tmp_path / "thread_probe_test.py").write_text(
+        "import atexit, threading, time\n"
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "def test_target():\n"
+        "    release = threading.Event()\n"
+        "    atexit.register(print, '片付けた')\n"
+        "    ThreadPoolExecutor(1, 'pool').submit(release.wait)\n"
+        "    threading.Thread(target=release.wait, name='worker').start()\n"
+        f"    {body}\n"
+        "    release.set()\n",
+        encoding="utf-8",
+    )
+    arguments = ["-n", "0", "-p", "xdist.plugin", "-p", "pytest_timeout", "--timeout=1", "-s"]
+    result = _run_child_pytest(tmp_path, *arguments, "thread_probe_test.py")
+    output = result.stdout + result.stderr
+    assert result.returncode == returncode, output
+    assert "片付けた" in result.stdout
+    if returncode:
+        assert "FAILED thread_probe_test.py::test_target" in result.stdout, output
+        assert "残ったスレッドを待たずに終了する: pool_0, worker" in result.stderr
+    else:
+        assert "残ったスレッド" not in output

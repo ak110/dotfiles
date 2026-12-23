@@ -494,13 +494,8 @@ async def test_api_switched_delegate_returns_to_subscription_after_reset(
         assert manager.sessions["return-session"].claude_connection == "subscription"
 
 
-async def _until(condition: Any, timeout: float = 5.0) -> None:
-    """条件の成立を短い間隔で確かめ、上限までに成立しなければ失敗させる。"""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
+async def _until(condition: Any) -> None:
     while not condition():
-        if loop.time() >= deadline:
-            pytest.fail("条件が成立しない")
         await asyncio.sleep(0.01)
 
 

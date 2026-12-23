@@ -80,7 +80,7 @@ class FakeAppServer:
         for process in targets:
             with contextlib.suppress(psutil.Error):
                 process.kill()
-        psutil.wait_procs(targets, timeout=5)
+        psutil.wait_procs(targets)
 
 
 def install(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> FakeAppServer:

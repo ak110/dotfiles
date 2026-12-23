@@ -18,18 +18,18 @@ import pytest
 
 from scripts.verification_scan_rules import scan_files
 
-# 上限は数値か、大文字の名前の定数で書かれる。  pyfltr: allow-comment
+# 上限は数値、大文字の名前の定数、上限を表す名前の引数のどれかで書かれる。  pyfltr: allow-comment
 _GAP = r"(?:\s|#[^\n]*\n)*"
-_LIMIT = rf"{_GAP}(?:[\d.]|_?[A-Z])"
+_LIMIT = rf"{_GAP}(?!None\b)(?:\d|\.\d|_?[A-Z]|[a-z_]*(?:timeout|limit|seconds|delay))"
 _CANDIDATE = re.compile(
-    rf"wait_for\s*\(|asyncio\.timeout|timeout\s*={_LIMIT}|\.\s*(?:wait|join|poll)\s*\({_LIMIT}|"
-    rf"\.\s*get\s*\({_GAP}(?:True|False)\b|"
-    rf"(?:monotonic|perf_counter|time)\(\)\s*\+{_LIMIT}|\+\s*[\w.()]{{0,60}}(?:monotonic|perf_counter|time)\(\)"
+    rf"wait_for\s*\(|fail_after|asyncio\.timeout|timeout\s*={_LIMIT}|"
+    rf"\.\s*(?:wait|join|poll|result)\s*\({_LIMIT}|\.\s*get\s*\({_GAP}(?:True|False)\b|"
+    rf"(?:monotonic|perf_counter|time)\(\)\s*\+|\+\s*[\w.()]{{0,60}}(?:monotonic|perf_counter|time)\(\)"
 )
 _SUBPROCESS_ATTRS = frozenset({"run", "call", "check_call", "check_output"})
-_POSITIONAL_WAIT_ATTRS = frozenset({"wait", "join", "poll"})
+_POSITIONAL_WAIT_ATTRS = frozenset({"wait", "join", "poll", "result"})
 _SYNC_ATTRS = _POSITIONAL_WAIT_ATTRS | {"communicate", "acquire", "get"}
-_WAIT_ATTRS = _SUBPROCESS_ATTRS | _SYNC_ATTRS | {"wait_for", "timeout"}
+_WAIT_ATTRS = _SUBPROCESS_ATTRS | _SYNC_ATTRS | {"wait_for", "timeout", "fail_after", "wait_procs"}
 _TIMEOUT_NAMES = ("Timeout", "Empty", "BrokenBarrier")
 _LIMIT_SECONDS = 10
 _CHECKED_PYTHON_CHILD_LIMIT_SECONDS = 30
@@ -65,7 +65,13 @@ def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
     if owner == "asyncio":
         if attr == "wait_for":
             return _argument(node, "timeout", 1), attr
+        if attr == "wait":
+            return _argument(node, "timeout"), attr
         return (_argument(node, "delay", 0), attr) if attr == "timeout" else (None, "")
+    if owner == "anyio":
+        return (_argument(node, "delay", 0), "timeout") if attr == "fail_after" else (None, "")
+    if owner == "psutil":
+        return (_argument(node, "timeout", 1), "wait") if attr == "wait_procs" else (None, "")
     if owner == "subprocess":
         return (_argument(node, "timeout"), "subprocess") if attr in _SUBPROCESS_ATTRS else (None, "")
     if attr not in _SYNC_ATTRS or owner == "page":
@@ -100,10 +106,24 @@ class _Source:
         return {child: node for node in ast.walk(self.tree) for child in ast.iter_child_nodes(node)}
 
     def number(self, node: ast.AST | None) -> float | None:
+        """数値か、数値を持つ定数・引数の既定値の秒数を返す。  pyfltr: allow-comment"""
+        if isinstance(node, ast.Name):
+            node = self._default(node) or self.constants.get(node.id)
         if isinstance(node, ast.Name):
             node = self.constants.get(node.id)
         if isinstance(node, ast.Constant) and isinstance(node.value, int | float) and not isinstance(node.value, bool):
             return float(node.value)
+        return None
+
+    def _default(self, name: ast.Name) -> ast.expr | None:
+        for scope in self.ancestors(name):
+            if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+                positional = [*scope.args.posonlyargs, *scope.args.args]
+                defaults = [
+                    *zip(reversed(positional), reversed(scope.args.defaults), strict=False),
+                    *zip(scope.args.kwonlyargs, scope.args.kw_defaults, strict=True),
+                ]
+                return next((value for argument, value in defaults if argument.arg == name.id), None)
         return None
 
     def ancestors(self, node: ast.AST) -> list[ast.AST]:
@@ -261,6 +281,16 @@ def _violations(source: str) -> list[tuple[int, float]]:
         ),
         ("def t():\n    end = time.monotonic() + 1\n    while time.monotonic() < end:\n        assert not done()\n", []),
         ("def t():\n    end = time.monotonic() + 30\n    while not done():\n        assert time.monotonic() < end\n", []),
+        (
+            "async def until(done, *, timeout: float = 5.0):\n    end = loop.time() + timeout\n"
+            "    while not done():\n        assert loop.time() < end\n",
+            [(2, 5.0)],
+        ),
+        ("def t():\n    future.result(timeout=5)\n", [(2, 5.0)]),
+        ("def t():\n    future.result(5)\n", [(2, 5.0)]),
+        ("async def t():\n    with anyio.fail_after(3):\n        await e.wait()\n", [(2, 3.0)]),
+        ("async def t():\n    await asyncio.wait({task}, timeout=2)\n", [(2, 2.0)]),
+        ("def t():\n    psutil.wait_procs(children, timeout=5)\n", [(2, 5.0)]),
         ("def t():\n    now = loop.time() + 0.1\n    clock.setattr(loop, 'time', lambda: now)\n", []),
         ("def t():\n    product.call(deadline=time.monotonic() + 5)\n", []),
     ],

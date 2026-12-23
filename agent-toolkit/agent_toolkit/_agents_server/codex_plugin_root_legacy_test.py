@@ -222,11 +222,11 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                         assert area.exists()
                         assert "使用中または使用状態を確認できない配布物のため回収しない" in protected.stderr
                         assert {tool.name for tool in (await client.list_tools()).tools} == tools
-                _wait_mcp_processes(owned, timeout=5)
+                _wait_mcp_processes(owned)
                 assert area is not None
                 cleaned = cleanup(area, {parallel.pid: psutil.Process(parallel.pid)})
                 assert cleaned.returncode == 0, cleaned.stderr
                 assert not area.exists()
                 assert parallel.returncode is None
             finally:
-                _wait_mcp_processes(owned, timeout=5)
+                _wait_mcp_processes(owned)

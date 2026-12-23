@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
 from types import FrameType
-from typing import Any
+from typing import Any, cast
 
 import psutil
 import pytest
@@ -442,7 +442,11 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
         config.option.numprocesses = 0
     if getattr(config.option, "maxprocesses", "absent") is None:
         config.option.maxprocesses = worker_budget.host_worker_limit()
-    return (yield)
+    nested = timeout_delivery.in_phase()
+    code = yield
+    if not nested:
+        timeout_delivery.leave_waiting_threads(cast(int, code))
+    return code
 
 
 def _fix_time_zone() -> None:

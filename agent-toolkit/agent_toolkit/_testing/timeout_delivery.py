@@ -4,13 +4,19 @@ pytest-timeoutのsignal方式は、割り込んだ場所で例外を投げる。
 その外（結果の作成と送信、開始と終了の通知）で投げると、pytestの内部の失敗になり、xdistは残りの試験を実行せずに終わる。
 このため、外で迎えた時間切れは保留し、次の区間か、試験の終わりに投げる。
 pytest-timeoutのタイマーは1回だけで、試験が失敗した時にも止まる。失敗の後の後始末が終わらなければ実行全体が止まり続けるため、
-届けた後と、失敗した試験の後始末の前に掛け直す。pyfltr: allow-comment
+届けた後と、失敗した試験の後始末の前に掛け直す。
+失敗した試験が完了を待つスレッドを残すと、Pythonの終了はそのスレッドを待ち続けるため、結果を表示した後に待たずに終える。
+pyfltr: allow-comment
 """
 
+import atexit
 import contextlib
 import dataclasses
 import functools
+import os
 import signal
+import sys
+import threading
 from collections.abc import Callable, Generator
 from types import FrameType
 from typing import Any, Literal
@@ -76,6 +82,24 @@ def phase(when: Literal["setup", "call", "teardown"]) -> Generator[None]:
         _state.in_phase = False
         if when == "teardown":
             deliver()
+
+
+def in_phase() -> bool:
+    """試験の中から同じプロセスでpytestを起動した時に真になる。  pyfltr: allow-comment"""
+    return _state.in_phase
+
+
+def leave_waiting_threads(code: int) -> None:
+    """失敗で終わり、終わらないスレッドが残る時は、その名前を示してプロセスを終える。  pyfltr: allow-comment"""
+    remaining = [thread.name for thread in threading.enumerate() if not thread.daemon and thread is not threading.main_thread()]
+    if code == 0 or not remaining:
+        return
+    print(f"残ったスレッドを待たずに終了する: {', '.join(remaining)}", file=sys.stderr)
+    # `os._exit`は、終了時に呼ぶ片付けを動かさない。  pyfltr: allow-comment
+    atexit._run_exitfuncs()  # noqa: SLF001
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 def report_pending(item: pytest.Item) -> pytest.TestReport | None:

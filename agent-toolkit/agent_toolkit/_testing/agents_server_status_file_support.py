@@ -214,10 +214,8 @@ class _ReplaceRefusal:
         raise error
 
 
-async def _until(condition: typing.Callable[[], bool], *, limit: float = 5.0) -> None:
-    deadline = asyncio.get_running_loop().time() + limit
+async def _until(condition: typing.Callable[[], bool]) -> None:
     while not condition():
-        assert asyncio.get_running_loop().time() < deadline
         await asyncio.sleep(0.01)
 
 
