@@ -37,15 +37,13 @@ _STARTABLE_WAITS = frozenset({"dependency-unmet-internal"})
 class Claims:
     """割り当てたWIごとの着手の結果。
 
-    `taken`は別の会話か場所が所有していて割り当てから外すWI、`not_started`は待ちや終了などで着手せずに割り当てへ残すWI、
-    `held`は操作する側が既に処理中にしているWIである。
+    `taken`は別の会話か場所が所有していて割り当てから外すWI、`not_started`は待ちや終了などで着手せずに割り当てへ残すWIである。
     pyfltr: allow-comment
     """
 
     started: tuple[str, ...] = ()
     not_started: tuple[tuple[str, str], ...] = ()
     taken: tuple[tuple[str, str], ...] = ()
-    held: tuple[str, ...] = ()
 
     def result(self) -> dict[str, typing.Any]:
         return {
@@ -55,17 +53,13 @@ class Claims:
         }
 
 
-def _plan(
-    notes: pathlib.Path, names: list[str], callers: frozenset[str], returned: collections.abc.Set[str] = frozenset()
-) -> Claims:
+def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
     with _wi_sync.repo_lock(notes):
         _wi_sync.pull(notes)
-        return _snapshot(notes, names, callers, returned)
+        return _snapshot(notes, names, callers)
 
 
-def _snapshot(
-    notes: pathlib.Path, names: list[str], callers: frozenset[str], returned: collections.abc.Set[str] = frozenset()
-) -> Claims:
+def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
     """呼び出し側の排他区間内で所有・状態・待ちを同じ版から読む。
 
     待ちは`atk wi process-loop candidates`と同じく系統の登録も読んで求め、未登録の系統を指すWIは同じ理由で着手しない。
@@ -74,6 +68,7 @@ def _snapshot(
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
     foreign = _lane_records.foreign_holders(names, callers)
     available = {path.name: text for path, _, text, _, _ in found if path.name not in foreign}
+    lane_merge_groups.require_complete(notes, available)
     states = {path.name: state for path, _repo, _text, state, _kind in found}
     inbox = {name for name in names if states.get(name) == WI_STATE_INBOX}
     waits = readiness.calculate_readiness(notes, None, branch_settings=branches.registry()).blocked_reasons if inbox else {}
@@ -82,14 +77,11 @@ def _snapshot(
         if name in foreign or states.get(name) == WI_STATE_PROCESSING:
             continue
         reason = waits.get(name) if name in inbox else states.get(name, "キューに無い")
-        if reason is None or (name in inbox and name not in returned and reason in _STARTABLE_WAITS):
+        if reason is None or (name in inbox and reason in _STARTABLE_WAITS):
             started.append(name)
         else:
             not_started.append((name, reason))
-    untouched = {name for name, _reason in not_started if name in returned}
-    lane_merge_groups.require_complete(notes, {name: text for name, text in available.items() if name not in untouched})
-    held = tuple(name for name in names if name not in foreign and states.get(name) == WI_STATE_PROCESSING)
-    return Claims(tuple(started), tuple(not_started), tuple(sorted(foreign.items())), held)
+    return Claims(tuple(started), tuple(not_started), tuple(sorted(foreign.items())))
 
 
 def _inherit(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> None:
@@ -104,22 +96,19 @@ def claim(
     callers: frozenset[str],
     *,
     requested: collections.abc.Set[str] = frozenset(),
-    returned: collections.abc.Set[str] = frozenset(),
 ) -> Claims:
     """割り当てるWIのうち`inbox`で着手できるものを`processing`にする。
 
-    `requested`は今回新しく割り当てるWIで、その全てを他が所有していれば割り当てる意味が無いため失敗する。
-    `returned`は前の統合で処置を終えたWIで、上流を待って戻したものに早く着手しないよう、待ちがあれば着手しない。
-    pyfltr: allow-comment
+    `requested`は今回新しく割り当てるWIで、その全てを他が所有していれば割り当てる意味が無いため失敗する。  pyfltr: allow-comment
     """
     notes = private_notes.default_private_notes()
     targets = sorted(set(names))
     if not targets or not notes.is_dir():
         return Claims()
     for attempt in range(1, _ATTEMPTS + 1):
-        plan = _plan(notes, targets, callers, returned)
+        plan = _plan(notes, targets, callers)
         taken = {name for name, _reason in plan.taken}
-        if taken and (needed := requested or set(targets) - returned) and needed <= taken:
+        if taken and (requested or set(targets)) <= taken:
             raise ValueError(
                 Check.OWNER.explain(
                     f"割り当てるWIを別の会話か場所が処理中: {'、'.join(reason for _name, reason in plan.taken)}。"
@@ -140,7 +129,7 @@ def claim(
                 now=now,
                 actor_is_agent=is_agent_environment(),
                 lease=owner,
-                validate_start=lambda expected=plan: _snapshot(notes, targets, callers, returned) == expected,
+                validate_start=lambda expected=plan: _snapshot(notes, targets, callers) == expected,
             )
         except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
             # 読んだ後に他の場所が着手したか同期が進んだ時は、状態を読み直して選び直す。  # pyfltr: allow-comment

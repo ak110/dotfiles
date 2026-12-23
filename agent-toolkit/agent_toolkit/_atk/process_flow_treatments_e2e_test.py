@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, lane_records
+from agent_toolkit._atk import lane_activity, lane_create, lane_records
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
@@ -198,13 +198,13 @@ def test_second_integration_ignores_group_settled_by_the_first(flow: _Flow) -> N
 
 
 @pytest.mark.cpu_limit(8.0, reason="差し戻したWIを、同じレーンと別のレーンへ割り当て直した時の残りの数え方を対照する。")
-@pytest.mark.parametrize("taker", ["same-lane", "other-lane", "waiting"])
+@pytest.mark.parametrize("taker", ["same-lane", "other-lane", "listed", "waiting"])
 def test_returned_wi_counts_only_in_the_lane_that_restarted_it(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, taker: str
 ) -> None:
     allow_lanes(monkeypatch, 2)
     monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
-    returned, adopted, upstream = (_add_awi(flow, title) for title in ("差し戻し", "採用", "上流"))
+    returned, adopted, upstream, added = (_add_awi(flow, title) for title in ("差し戻し", "採用", "上流", "後から足す"))
     lane = _create_lane(flow, "lane-01", returned, adopted)
     head = _implement(flow, lane, adopted)
     _finalize(flow, lane, head, "--return", f"{returned}={upstream}" if taker == "waiting" else returned)
@@ -221,15 +221,45 @@ def test_returned_wi_counts_only_in_the_lane_that_restarted_it(
         flow.ok("wi", "adopt", returned, "--target-repo", str(flow.repo), "--note=別のレーンで終えた")
         assert json.loads(flow.ok("lane", "delete", "--lane", "lane-01"))["removed"] == ["lane-01"]
         return
-    result = _create_lane(flow, "lane-01", returned, adopted)
-    if taker == "waiting":
-        # 上流を待つWIは、割当の一覧に並べ直しただけでは着手せず、差し戻したまま残す。  pyfltr: allow-comment
-        assert [row["wi"] for row in result["not_started_wis"]] == [returned]
-        assert _state(flow, returned) == "inbox" and allocation()["integrated"]
+    if taker in {"listed", "waiting"}:
+        # 別のWIを足すために割当の全件を並べただけでは、差し戻したWIに着手しない。  pyfltr: allow-comment
+        assert _create_lane(flow, "lane-01", returned, adopted, added)["started_wis"] == [added]
+        assert _state(flow, returned) == "inbox" and allocation()["remaining_wis"] == [added]
         return
-    assert result["started_wis"] == [returned] and _state(flow, returned) == "processing"
+    _start(flow, returned)
+    assert _create_lane(flow, "lane-01", returned, adopted)["started_wis"] == []
     assert allocation() == {"lane_wis": sorted([returned, adopted]), "remaining_wis": [returned], "integrated": False}
     code, _, err = flow.atk(
         "lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", "lane-02", "--wi", returned
     )
     assert code != 0 and "lane-01" in err, err
+
+
+@pytest.mark.cpu_limit(8.0, reason="割り当て直しの着手の直前に、同じWIの別のレーンへの割り当てを割り込ませる。")
+@pytest.mark.parametrize("restarted", [False, True])
+def test_overlapping_assignments_leave_returned_wi_in_one_lane(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, restarted: bool
+) -> None:
+    allow_lanes(monkeypatch, 2)
+    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    returned, adopted = (_add_awi(flow, title) for title in ("差し戻し", "採用"))
+    lane = _create_lane(flow, "lane-01", returned, adopted)
+    _finalize(flow, lane, _implement(flow, lane, adopted), "--return", returned)
+    if restarted:
+        _start(flow, returned)
+    claim = lane_create._claim  # noqa: SLF001
+    other = ("lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", "lane-02", "--wi", returned)
+    codes: list[int] = []
+
+    def interrupted(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(lane_create, "_claim", claim)
+        codes.append(flow.atk(*other)[0])
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(lane_create, "_claim", interrupted)
+    _create_lane(flow, "lane-01", returned, adopted)
+    records = [
+        json.loads(path.read_text(encoding="utf-8")) for path in pathlib.Path(lane["record_path"]).parent.glob("lane-0?.json")
+    ]
+    holders = [record["lane"] for record in records if returned in lane_records.allocation(record)["remaining_wis"]]
+    assert holders == (["lane-01"] if restarted else ["lane-02"]) and (codes == [0]) is not restarted

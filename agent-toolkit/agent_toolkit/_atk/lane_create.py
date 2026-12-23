@@ -11,12 +11,11 @@ from agent_toolkit._atk import config_repositories, config_settings, lane_prepar
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
-from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
-from agent_toolkit._common import worktree_hooks
+from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as git_remote
@@ -369,9 +368,11 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             existing["wis"] = sorted(set(args.wi))
             # 再開した割当のWIは再び担当するため、前の回の返却を回収の根拠に残さない。  # pyfltr: allow-comment
             existing.pop(_lane_records.RETURNED_KEY, None)
-            current = _lane_records.allocation(existing)
-            drain.require_assignable(set(current["lane_wis"]) - set(previous_wis))
+            drain.require_assignable(set(existing["wis"]) - set(previous_wis))
             with _lane_records.placement_locked(common, scope):
+                reopened = _restarted(existing, callers)
+                _reopen(existing, reopened)
+                current = _lane_records.allocation(existing)
                 _require_current_merge_work(repo, args.base_branch, set(current["lane_wis"]) - set(previous_wis))
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
                 # 他の作成が同じWIを重ねないよう、割当のWIだけを排他の中で先に保存する。  # pyfltr: allow-comment
@@ -379,6 +380,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 saved["wis"] = existing["wis"]
                 for key in ("selection_file", _lane_records.RETURNED_KEY):
                     saved.pop(key, None)
+                _reopen(saved, reopened)
                 _lane_records.save(path, saved)
             try:
                 claims = _claim(callers, current, requested=set(current["lane_wis"]) - set(previous_wis))
@@ -386,10 +388,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 if note := _restore_wis(common, scope, path, previous_wis, existing["wis"]):
                     raise ValueError(f"{str(error).rstrip('。')}。{note}") from error
                 raise
-            dropped, reopened = _drop_taken(existing, claims), _reopen(existing, claims)
-            if dropped or reopened:
+            if _drop_taken(existing, claims):
                 saved["wis"] = existing["wis"]
-                _reopen(saved, claims)
                 _lane_records.save(path, saved)
                 current = _lane_records.allocation(existing)
             removed = set(previous_wis) - set(current["lane_wis"])
@@ -520,24 +520,27 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
 
 
 def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
-    """割り当ての未処置のWIと、処置を終えた後にキューか処理中へ戻ったWIに着手する。  pyfltr: allow-comment"""
+    """割り当ての未処置のWIに着手する。  pyfltr: allow-comment"""
     pending = set(current["remaining_wis"])
-    returned = {
-        name
-        for name in set(current["lane_wis"]) - pending
-        if _lane_integration_steps.local_wi_state(name) in {WI_STATE_INBOX, WI_STATE_PROCESSING}
-    }
-    return _lane_claims.claim(pending | returned, callers, requested=requested & pending, returned=returned)
+    return _lane_claims.claim(pending, callers, requested=requested & pending)
 
 
-def _reopen(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
-    """着手し直したWIを未処置へ戻し、戻したかを返す（保存は呼び出し側が行う）。  pyfltr: allow-comment"""
+def _restarted(record: dict[str, typing.Any], callers: frozenset[str]) -> set[str]:
+    """処置を終えた後に、操作する会話が着手し直して処理中にしているWIを返す。
+
+    着手していないWIは、WIを足すために割当の全件を並べただけの場合があるため含めない。  pyfltr: allow-comment
+    """
+    current = _lane_records.allocation(record)
+    settled = set(current["lane_wis"]) - set(current["remaining_wis"])
+    held = _lease.current_leases(private_notes.default_private_notes(), sorted(settled)).keys()
+    return held - _lane_records.foreign_holders(settled, callers).keys()
+
+
+def _reopen(record: dict[str, typing.Any], names: set[str]) -> None:
+    """着手し直したWIを未処置へ戻す（保存は呼び出し側が行う）。  pyfltr: allow-comment"""
     _lane_records.allocation(record)
-    treatments = record.get("treatments", {})
-    reopened = {name for name in (*claims.started, *claims.held) if treatments.get(name) in _lane_records.SETTLED_TREATMENTS}
-    for name in reopened:
-        del treatments[name]
-    return bool(reopened)
+    for name in names:
+        del record["treatments"][name]
 
 
 def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
