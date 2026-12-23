@@ -5,6 +5,7 @@ import {byId} from "./wi_state.js";
 const route = '/api/web-push';
 let registration;
 let publicKey;
+let subscription;
 let pushInitialization;
 let busy = false;
 const subscriptionRetry = 'WI画面を開き直し、購読状態を確認して再試行してください。';
@@ -16,7 +17,7 @@ function request(method, data) {
 async function syncButtons() {
   const subscribe = byId('push-subscribe-button');
   const unsubscribe = byId('push-unsubscribe-button');
-  const subscription = await registration.pushManager.getSubscription();
+  subscription = await registration.pushManager.getSubscription();
   const saved = subscription && await isServerSubscribed(subscription);
   subscribe.hidden = Boolean(saved) || Notification.permission === 'denied';
   unsubscribe.hidden = !subscription;
@@ -60,6 +61,12 @@ async function setup() {
   await syncButtons();
 }
 
+async function discardSubscription() {
+  if (!subscription) return;
+  await request('DELETE', {endpoint: subscription.endpoint});
+  await subscription.unsubscribe();
+}
+
 async function changeSubscription(remove) {
   if (busy) return;
   const buttons = [byId('push-subscribe-button'), byId('push-unsubscribe-button')];
@@ -70,15 +77,14 @@ async function changeSubscription(remove) {
   setBusy(pressed, true);
   try {
     if (remove) {
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        await request('DELETE', {endpoint: subscription.endpoint});
-        await subscription.unsubscribe();
-      }
+      subscription = await registration.pushManager.getSubscription();
+      await discardSubscription();
     } else {
+      // 残っている購読を捨てずに購読すると、同じ宛先がそのまま返るか、鍵が違えば失敗する。 pyfltr: allow-comment
+      await discardSubscription();
       // 許可を求める操作は、クリックのユーザー操作が有効なうちに開始する。 pyfltr: allow-comment
-      const subscription = await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey});
-      await request('POST', subscription.toJSON());
+      const created = await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey});
+      await request('POST', created.toJSON());
     }
   } catch (error) {
     if (error.outcomeUnknown) {

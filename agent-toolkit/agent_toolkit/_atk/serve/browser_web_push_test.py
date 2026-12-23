@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from http_ece import decrypt
 
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.serve import web_push
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
@@ -156,3 +157,65 @@ async def test_worker_displays_notification_without_work_item_page(
             }""",
             url,
         )
+
+
+# 外部のPushサービスとの購読だけを、Push APIの仕様の動きで代用する。 pyfltr: allow-comment
+# 購読が残っていれば、鍵が同じなら同じ購読を返し、鍵が違えば失敗する。 pyfltr: allow-comment
+_FAKE_PUSH_MANAGER = """(() => {
+  const read = () => JSON.parse(localStorage.getItem('fake-subscription'));
+  const wrap = saved => saved && {
+    endpoint: saved.endpoint,
+    toJSON: () => ({endpoint: saved.endpoint, keys: saved.keys}),
+    unsubscribe: async () => { localStorage.removeItem('fake-subscription'); return true; }
+  };
+  PushManager.prototype.getSubscription = async () => wrap(read());
+  PushManager.prototype.subscribe = async options => {
+    const saved = read();
+    if (saved && saved.applicationServerKey !== options.applicationServerKey) {
+      throw new DOMException('鍵が違う購読が残っている', 'InvalidStateError');
+    }
+    if (!saved) {
+      localStorage.setItem('fake-subscription', JSON.stringify({
+        endpoint: 'https://fcm.googleapis.com/fcm/send/created', applicationServerKey: options.applicationServerKey,
+        keys: {p256dh: options.applicationServerKey, auth: 'AAAAAAAAAAAAAAAAAAAAAA'}
+      }));
+    }
+    return wrap(read());
+  };
+})();"""
+_OLD_ENDPOINT = "https://fcm.googleapis.com/fcm/send/old"
+_NEW_ENDPOINT = "https://fcm.googleapis.com/fcm/send/created"
+
+
+async def _open_with_old_subscription(
+    context: playwright.async_api.BrowserContext, page: playwright.async_api.Page, base: str, key: str
+) -> None:
+    await context.grant_permissions(["notifications"], origin=base)
+    await page.add_init_script(_FAKE_PUSH_MANAGER)
+    saved = json.dumps({"endpoint": _OLD_ENDPOINT, "applicationServerKey": key, "keys": {}})
+    await page.goto(base + "/wi-push-worker.js")
+    await page.evaluate("saved => localStorage.setItem('fake-subscription', saved)", saved)
+    await page.goto(base + "/")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("same_key", [True, False])
+async def test_subscribing_again_replaces_the_subscription_left_in_the_browser(
+    notification_browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    same_key: bool,
+) -> None:
+    """失効した購読や、作り直す前の鍵の購読がブラウザーに残っていても、押せば届く宛先に替わる。  pyfltr: allow-comment"""
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    push = web_push.WebPush(web_push.default_directory())
+    async with _serve(_browser_app(tmp_path, plans), notification_browser) as (context, page, port):
+        base = f"http://127.0.0.1:{port}"
+        await _open_with_old_subscription(context, page, base, push.public_key() if same_key else "old-key")
+        subscribe = page.get_by_role("button", name="閉じていても通知する")
+        await subscribe.click()
+        await playwright.async_api.expect(subscribe).to_be_hidden()
+        assert list(push._subscriptions()) == [_NEW_ENDPOINT]
