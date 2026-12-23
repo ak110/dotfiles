@@ -30,13 +30,7 @@ def shared_write_path() -> pathlib.Path | None:
 
 def commit_values(path: pathlib.Path, values: dict[str, str], message: str, *, notes_root: pathlib.Path | None = None) -> None:
     notes = notes_root or path.parent
-    tracked = path.relative_to(notes).as_posix()
-    try:
-        interrupted_save.write(notes, path, json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
-        wi_sync.commit_and_push(notes, message, [tracked], skip_push=True)
-    except BaseException:
-        interrupted_save.undo(notes, path)
-        raise
+    interrupted_save.save(notes, path, json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True) + "\n", message)
 
 
 def _sync(notes: pathlib.Path, path: pathlib.Path, *, allow_offline: bool = False) -> bool:
@@ -87,7 +81,6 @@ def update_shared_settings(
     try:
         with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
             wi_sync.ensure_mutation_allowed(notes)
-            interrupted_save.settle(notes)
             remote = git_sync.has_remote(notes)
             reachable = _sync(notes, path, allow_offline=allow_offline) if remote else False
             if git_command.output(["status", "--porcelain", "--ignored=matching", "--", tracked], notes):

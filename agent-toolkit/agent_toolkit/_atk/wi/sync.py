@@ -15,7 +15,6 @@ from typing import Literal
 import filelock
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
-from agent_toolkit._atk import interrupted_save as _interrupted_save
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import legacy as _atk_wi_legacy
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
@@ -371,7 +370,6 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
 def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     """remoteの更新を取り込む。旧形式の移行や送信は行わない。  pyfltr: allow-comment"""
     assert_repo_lock_held(private_notes)
-    _interrupted_save.settle(private_notes)
     _atk_git_sync.pull(
         private_notes,
         run_git=run_git,
@@ -594,8 +592,6 @@ def _push_claim(private_notes: pathlib.Path, *, before: str, originals: Mapping[
 def push_pending_commits(private_notes: pathlib.Path) -> int | None:
     if _LOCAL_SAVE.get():
         return 0
-    assert_repo_lock_held(private_notes)
-    _interrupted_save.settle(private_notes)
     return _atk_git_sync.push_pending_commits(
         private_notes,
         run_git=run_git,
