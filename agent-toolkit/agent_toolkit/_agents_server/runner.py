@@ -315,12 +315,7 @@ class Runner:
                 self._revert(request["id"], json.loads(request["body"]), refusal["error"])
         row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
         row.update(status="failed", updated_at=agents_db.now(), finalized_at=agents_db.now(), turn_seq=row["turn_seq"] + 1)
-        payload = {
-            **{key: row.get(key) for key in ("status", "turn_seq", "finalized_at", "engine", "model", "effort", "model_type")},
-            "agent_message": "",
-            "label": row.get("label", ""),
-            "error": {"message": message},
-        }
+        payload = {**self._result_without_session(row), "error": {"message": message}}
         agents_db.finish_turn(
             self.connection,
             self.agent_id,
@@ -329,6 +324,15 @@ class Runner:
             result=payload,
             answers={request["id"]: refusal for request in agents_db.open_requests(self.connection, self.agent_id)},
         )
+
+    @staticmethod
+    def _result_without_session(row: Mapping[str, Any]) -> dict[str, Any]:
+        """会話を動かさずに終える担当の結果を、保存した行から作る。  pyfltr: allow-comment"""
+        return {
+            **{key: row.get(key) for key in ("status", "turn_seq", "finalized_at", "engine", "model", "effort", "model_type")},
+            "agent_message": "",
+            "label": row.get("label", ""),
+        }
 
     async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
         agents_db.take(self.connection, message_id, self.run_id)
@@ -607,25 +611,8 @@ class Runner:
     async def _recover(self) -> None:
         """前のrunnerが途中で止まった担当を、会話の記録と照らして続ける。  pyfltr: allow-comment"""
         continuing = self.agent["state"] == "active"
-        stops = [
-            row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in {"interrupt", "close"}
-        ]
-        if stops and continuing:
-            # 止める依頼が残る担当は、会話を起こさずに中断で終える。  # pyfltr: allow-comment
-            row = json.loads(self.agent["row"])
-            row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
-            for request in stops:
-                self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
-                self.answers[request["id"]] = {"status": "interrupted", "kill_requested": True}
-            agents_db.finish_turn(
-                self.connection,
-                self.agent_id,
-                turn_seq=row["turn_seq"],
-                row=row,
-                result=None,
-                state="closed" if self.closing else "done",
-                answers=self._take_answers(),
-            )
+        if continuing and (stops := self._open_stops()):
+            self._end_stopped(stops)
             continuing = False
         for request in agents_db.open_requests(self.connection, self.agent_id):
             if request["taken_by"] is None or request["kind"] not in {"start", "replace", "send"}:
@@ -663,11 +650,54 @@ class Runner:
             if opening is not None and not self._recorded(opening):
                 self.fail(_LOST_START)
                 return
-            self._restore()
-            response = await self.manager.send_message(self.conv_id, _CONTINUE)
-            if self.session is None:
-                raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
-            self.save(force=True)
+            await self._continue(self.conv_id)
+
+    def _open_stops(self) -> list[sqlite3.Row]:
+        return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]
+
+    def _end_stopped(self, stops: list[sqlite3.Row]) -> None:
+        """止める依頼が残る担当を、会話を起こさずに中断で終える。  pyfltr: allow-comment"""
+        row = json.loads(self.agent["row"])
+        row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
+        for request in stops:
+            self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
+            self.answers[request["id"]] = {"status": "interrupted", "kill_requested": True}
+        # 受け付けた旨だけを既に返した中断（`timeout`が0）では、終わりは待機でしか届かない。  # pyfltr: allow-comment
+        acknowledged = all(request["response"] is not None for request in stops)
+        agents_db.finish_turn(
+            self.connection,
+            self.agent_id,
+            turn_seq=row["turn_seq"],
+            row=row,
+            result=self._result_without_session(row) if acknowledged else None,
+            state="closed" if self.closing else "done",
+            answers=self._take_answers(),
+        )
+
+    async def _continue(self, conv_id: str) -> None:
+        """止まった会話へ続きの指示を渡す。空きを待つ間に中断か破棄が届けば、渡さずに終える。  pyfltr: allow-comment"""
+        self._restore()
+        token = admission.CALLER_GONE.set(self.gone)
+        sending = asyncio.create_task(self.manager.send_message(conv_id, _CONTINUE))
+        admission.CALLER_GONE.reset(token)
+        try:
+            while not (await asyncio.wait({sending}, timeout=POLL_SECONDS))[0]:
+                if self._open_stops():
+                    self.gone.set()
+            response = await sending
+        except ActionableError as error:
+            if not isinstance(error.__cause__, admission.CallerGone):
+                raise
+            # 次に追送を受けた時は、中断で終えた状態から続ける。  # pyfltr: allow-comment
+            self.manager.expired_sessions.pop(conv_id, None)
+            self._end_stopped(self._open_stops())
+            return
+        finally:
+            sending.cancel()
+            self.gone.clear()
+        if self.session is None:
+            raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
+        self.save(force=True)
 
     def _recorded(self, message_id: int) -> bool | None:
         assert self.conv_id is not None

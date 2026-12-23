@@ -161,3 +161,32 @@ async def test_recovered_agent_does_not_occupy_the_slot_it_waits_for(
         async with asyncio.timeout(5):
             await until(lambda: len(place.prompts) == 2)
         await ended(agent_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+async def test_kill_ends_the_recovered_agent_that_waits_for_a_slot(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    busy: list[int],
+    stop: bool,
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _crashed_agent(caller, place, monkeypatch)
+        busy[0] = 1
+        place.ensure()
+        await until(lambda: list(admission.admission_directory(None).glob("*.json")))
+        async with asyncio.timeout(5):
+            answer = await mcp_tools.kill(agent_id, stop=stop)
+        await ended(agent_id)
+        assert (answer["status"], answer["kill_requested"], len(place.prompts)) == ("interrupted", True, 1)
+        with agents_db.connect() as connection:
+            selected = agents_db.agent(connection, agent_id)
+        assert selected is not None and selected["state"] == ("closed" if stop else "done")
+        busy[0] = 0
+        if not stop:
+            assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+            await ended(agent_id)
+            assert len(place.prompts) == 2

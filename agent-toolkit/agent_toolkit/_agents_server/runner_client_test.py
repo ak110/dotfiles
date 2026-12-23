@@ -120,6 +120,34 @@ async def test_kill_without_waiting_leaves_the_result_to_the_wait(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("timeout", [0, 30])
+async def test_kill_result_survives_a_runner_that_stops_before_the_end(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: int
+) -> None:
+    """落ちた後の担当の終わりは、応答を待つ中断へ返すか、待機で1回だけ届ける。  pyfltr: allow-comment"""
+    monkeypatch.setattr(Engine, "interrupt", AsyncMock())
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        killing = asyncio.create_task(mcp_tools.kill(agent_id, timeout=timeout))
+        if timeout:
+            with agents_db.connect() as connection:
+                await until(lambda: any(row["kind"] == "interrupt" for row in agents_db.open_requests(connection, agent_id)))
+        else:
+            assert (await killing)["status"] == "running"
+        place.crashes = True
+        await ended(agent_id)
+        place.crashes = False
+        place.ensure()
+        with agents_db.connect() as connection:
+            await until(lambda: not agents_db.open_requests(connection, agent_id))
+        await ended(agent_id)
+        assert (await killing)["status"] == ("interrupted" if timeout else "running")
+    with agents_db.connect() as connection:
+        reports = [json.loads(row["body"])["status"] for row in agents_db.pending_reports(connection, [agent_id])]
+    assert reports == ([] if timeout else ["interrupted"])
+
+
+@pytest.mark.asyncio
 async def test_start_nobody_takes_is_withdrawn_and_runs_on_the_current_side(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
