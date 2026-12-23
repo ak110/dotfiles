@@ -47,6 +47,17 @@ def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
     assert previous_values == [None, None, None, 3]
 
 
+def test_unreadable_sample_is_read_again_within_the_bucket() -> None:
+    values = iter([None, 3])
+
+    def collect(_at: float, _previous: int | None) -> status.Throughput:
+        adopted = next(values)
+        return {"windows": [{"adopted": adopted, "adopted_regular": adopted}]}
+
+    cache = status.Samples(collect)
+    assert [cache.get(now)["windows"][0]["adopted"] for now in (18000, 18010, 18020)] == [None, 3, 3]
+
+
 def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original = '{"orchestrator": "current", "supervisor_id": "owner"}'
     (tmp_path / "state.json").write_text(original, encoding="utf-8")
