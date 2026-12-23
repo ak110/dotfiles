@@ -15,7 +15,8 @@ WIを最終成果物へ転記する際は、要件・認可・明示された逐
 同じ日に、画面以外の処理でも「オーバーエンジニアリングしないで。必要なものだけ作って」と是正した。
 印は由来を区別するだけとし、使う人に見える画面要素と処理は、頼まれた操作に欠かせないものを除き、ユーザーの依頼か合意がなければ足さない。
 印の書式と足してよい範囲は`agent-toolkit:draft-wi/SKILL.md`「判断の印」「依頼のない画面要素と処理」にある。
-適用は原則1（`agent-basics:quality-principles/SKILL.md`「役割分担・要件と認可」）と、投入前レビュー・実行レビューの役割文書にある。
+適用は原則1（`agent-basics:quality-principles/SKILL.md`「役割分担・要件と認可」）にある。
+レビューで確かめる条文は、投入前レビューの`agent-toolkit:draft-wi/references/review.md`と、実行レビューの`agent-toolkit:exec-review/references/reviewer.md`にある。
 
 - ユーザーがWIを読むのは、UWIへの回答、AWIの内容の確認、処理後の結果の確認の3場面である。
   人向けの要点を先頭へ、エージェント向けの詳細を後へ置く。
