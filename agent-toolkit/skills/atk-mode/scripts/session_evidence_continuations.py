@@ -31,6 +31,7 @@ from agent_toolkit._common import (
     session_registry,
     task_documents,
 )
+from agent_toolkit._common.compaction_copies import RowHistory
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.message_format import delegation_delivery_body
 from agent_toolkit._common.runtime_identity import observed_model
@@ -255,6 +256,7 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
     pending_tools: set[str] = set()
     after_tool_result = False
     ended = False
+    history = RowHistory()
     with path.open("rb") as stream:
         for raw in stream:
             try:
@@ -262,7 +264,7 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
             except ValueError:
                 continue
             message = entry.get("message") if isinstance(entry, dict) else None
-            if not isinstance(message, dict) or entry.get("isSidechain") is True:
+            if not isinstance(message, dict) or history.repeats(entry) or entry.get("isSidechain") is True:
                 continue
             content = message.get("content")
             blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []

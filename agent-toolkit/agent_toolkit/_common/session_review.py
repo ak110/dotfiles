@@ -530,6 +530,20 @@ def launch_exited(code: int) -> None:
             LaunchAttempt.model_validate({**value, "exited": True, "exit_code": code}).save(path)
 
 
+def launching(mode: str) -> bool:
+    """同じ作業を始めたプロセスが、実行の受付の前でまだ動いているかを返す。`locked`の中で呼ぶ。  pyfltr: allow-comment"""
+    for path in (directory() / "launches").glob("*.json"):
+        value = read(path)
+        if value.get("status") != LaunchStatus.STARTING or value.get("mode") != mode:
+            continue
+        attempt = LaunchAttempt.model_validate(value)
+        # `process`の記録の前は、起動しているhook自身の`owner`で判定する。 pyfltr: allow-comment
+        running = attempt.process or (None if attempt.exited else attempt.owner)
+        if running is not None and running.exists():
+            return True
+    return False
+
+
 def launch_notice(host: str) -> str | None:
     failures = []
     with locked():

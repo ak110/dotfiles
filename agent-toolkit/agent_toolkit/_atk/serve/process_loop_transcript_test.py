@@ -203,9 +203,9 @@ def _counted_lines(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
     parsed: list[bytes] = []
     original = vars(process_loop_transcript)["_utterances"]
 
-    def counting(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
+    def counting(engine: str, line: bytes, path: pathlib.Path, offset: int) -> list[dict[str, typing.Any]]:
         parsed.append(line.rstrip(b"\n"))
-        return original(engine, line)
+        return original(engine, line, path, offset)
 
     monkeypatch.setattr(process_loop_transcript, "_utterances", counting)
     return parsed
