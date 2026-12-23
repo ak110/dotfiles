@@ -437,6 +437,7 @@
   .ui-toast[data-vacated] { visibility: hidden; }
   .ui-toast[data-tone="error"] { color: var(--color-on-danger); background: var(--color-danger-fill); }
   .ui-toast[data-tone="error"] :focus-visible { outline-color: var(--color-on-danger); }
+  .ui-toast[data-tone="error"] a { color: inherit; }
   .ui-toast-message {
     flex: 1;
     min-inline-size: 0;

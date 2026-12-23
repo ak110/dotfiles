@@ -260,6 +260,13 @@ export function deliverOperationMessage(message, isError = false, filenames = []
   setTextMessage(`${name}-${isError ? 'status' : 'alert'}`, '');
 }
 
+// 詳細を閉じた後に分かった失敗を、閉じるまで残る操作通知で知らせる。 pyfltr: allow-comment
+// ダイアログを開いている間は操作通知が背面に隠れるため、そのダイアログの中にも出す。 pyfltr: allow-comment
+export function deliverLateFailure(message, filenames) {
+  showToast(message, true, filenames, {target: false});
+  if (topmostDialog()) deliverOperationMessage(message, true, filenames);
+}
+
 export function openDialog(dialog, origin, focusTarget) {
   wiState.dialogOrigins.set(dialog.id, origin || document.activeElement);
   const previous = wiState.dialogStack.indexOf(dialog.id);

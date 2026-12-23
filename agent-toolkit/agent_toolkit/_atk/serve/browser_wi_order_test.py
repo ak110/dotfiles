@@ -50,6 +50,11 @@ class _Held:
             await route.abort("connectionreset")
 
 
+_LOST: dict[str, typing.Any] = {}
+_REJECTED = {"status": 409, "json": {"error": "編集中に他プロセスが対象を変更しました", "code": "edit_conflict"}}
+_UNSYNCED = {"status": 500, "json": {"error": "保存しましたが、同期を終えていません", "code": "sync_incomplete"}}
+
+
 def _write(harness: _BrowserHarness, filename: str, content: str, state: str = "inbox") -> pathlib.Path:
     path = _entry_path(harness.root, filename)
     path.write_text(_state_text(content, state), encoding="utf-8")
@@ -82,6 +87,77 @@ async def _submit(page: playwright.async_api.Page, operation: str) -> str:
     await _open_detail_more_if_needed(page, case.submit)
     await page.locator(case.submit).click()
     return case.field[1] if case.field is not None else ""
+
+
+_REPORT = _FREE_FORM_UWI.replace("question_type: free-form", "question_type: report")
+
+
+@pytest.mark.parametrize(
+    ("operation", "response", "reason", "kept"),
+    [
+        ("answer", _REJECTED, "他プロセス", True),
+        ("answer", _LOST, "未確認", True),
+        ("answer", _UNSYNCED, "同期を終えていません", False),
+        ("save", _REJECTED, "他プロセス", True),
+        ("user-comment", _LOST, "未確認", True),
+        ("confirm", _REJECTED, "他プロセス", False),
+        ("priority", _LOST, "確かめられません", False),
+        ("adopt", _REJECTED, "他プロセス", False),
+        ("delete", _LOST, "確かめられません", False),
+    ],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_after_closing_the_detail_is_reported(
+    browser_harness: _BrowserHarness, operation: str, response: dict[str, typing.Any], reason: str, kept: bool
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    case = _DETAIL_MUTATION_CASES.get(operation)
+    _write(harness, "target.md", case.content if case else _REPORT if operation == "confirm" else _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    detail = await _open(page, "target.md")
+    route = {"confirm": "**/api/entries/adopt", "priority": "**/api/entries/target.md/priority"}.get(operation)
+    held = _Held(case.method if case else "POST", response)
+    await page.route(route or (case.route if case else ""), held)
+    typed = await _submit(page, operation)
+    await held.started.wait()
+    if operation == "delete":
+        await page.locator("#delete-close-button").click()
+    await detail.locator("#detail-close-button").click()
+    held.release.set()
+
+    notice = page.locator("#operation-notice")
+    await _expect(notice).to_have_attribute("data-error", "true")
+    await _expect(notice).to_contain_text("target.md")
+    await _expect(notice).to_contain_text(reason)
+    draft = _expect(notice).to_contain_text if kept else _expect(notice).not_to_contain_text
+    await draft("書きかけは残っています")
+    if kept:
+        assert case is not None and case.field is not None
+        await _open(page, "target.md")
+        if case.mode_button is not None:
+            await _open_detail_more_if_needed(page, case.mode_button)
+            await page.locator(case.mode_button).click()
+        await _expect(page.locator(case.field[0])).to_have_value(typed)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_is_shown_in_the_next_detail_and_remains_after_closing_it(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _FREE_FORM_UWI)
+    _write(harness, "next.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    detail = await _open(page, "target.md")
+    held = _Held("POST", _REJECTED)
+    await page.route("**/api/entries/answer", held)
+    await _submit(page, "answer")
+    await held.started.wait()
+    await detail.locator("#detail-close-button").click()
+    await _open(page, "next.md")
+    held.release.set()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("target.mdへ回答できませんでした。")
+    await _expect(detail.locator("#detail-filename")).to_have_text("next.md")
+    await detail.locator("#detail-close-button").click()
+    await _expect(page.locator("#operation-notice")).to_contain_text("target.mdへ回答できませんでした。")
 
 
 async def _answer_then_hold_next(harness: _BrowserHarness) -> tuple[playwright.async_api.Locator, _Held, _Held]:

@@ -2,7 +2,7 @@ import {
   MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, pendingDetailButton, repositoryName, wiState
 } from "./wi_state.js";
 import {
-  api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
+  api, clearDialogMessages, deliverLateFailure, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
   firstInvalid, focusBelowAlert, openDialog, setFieldError,
   setTextMessage, showToast
 } from "./wi_feedback.js";
@@ -72,6 +72,22 @@ function mutationFailureRecovery(key, error) {
   return ` ${key}は外部で更新されました。${byId('edit-panel').hidden ? DETAIL_CONFLICT_RECOVERY : EDIT_CONFLICT_RECOVERY}`;
 }
 
+// 失敗を、操作した詳細の中へ出すかを返す。同じ詳細で次の操作を始めていれば、その結果に任せる。 pyfltr: allow-comment
+// 詳細を閉じるか別の項目へ移っていれば、対象の項目と書きかけの有無を添えて、ここで知らせる。 pyfltr: allow-comment
+function failureStaysInDetail({key, sessionGeneration, failed, unanswered = '', draft = false}, error) {
+  if (isCurrentMutationDetail(key, sessionGeneration)) return !pendingDetailButton();
+  const unsynced = error.payload?.code === 'sync_incomplete';
+  const recovery = draft && !unsynced ? '書きかけは残っています。項目を開き直すと続けられます。' : '';
+  if (error.status === undefined && error.wiReason !== undefined) {
+    deliverLateFailure((unanswered || `${key}の保存結果は未確認です。${error.wiReason}`) + recovery, [key]);
+    return false;
+  }
+  const stop = /[。.]$/.test(error.wiReason ?? error.message) ? '' : '。';
+  const prefix = unsynced || error.outcomeUnknown ? `${key}: ` : `${failed} `;
+  deliverLateFailure(detailFailureMessage(error, prefix, stop + recovery), [key]);
+  return false;
+}
+
 // 操作の対象と開いている詳細の同一性は、操作で変わり得る状態を除き、詳細を開いた単位とファイル名で判定する。
 // 成功の表示と一覧の再取得を行い、一覧の再描画を終えるPromiseを返す（操作の所要の終点に使う）。
 function finishDetailMutation(key, filename, sessionGeneration, message, timing = {}) {
@@ -124,7 +140,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, on
       if (takeDeferredReload()) {
         const saved = await reloadOpenDetailFromExternalChange({timing: operation.timing});
         const reloadHandledOutcome = wiState.unconfirmedDetailSave !== unconfirmed || wiState.detailRefreshRequired;
-        if (saved || reloadHandledOutcome) {
+        if (saved || reloadHandledOutcome && isCurrentMutationDetail(filename, sessionGeneration)) {
           operation.end(saved ? 'ok' : 'error');
           return;
         }
@@ -213,11 +229,12 @@ export async function saveEntry() {
         return;
       }
     }
-    if (!isCurrentMutationDetail(key, sessionGeneration) || pendingDetailButton()) return;
+    const failed = `${key}を保存できませんでした。`;
+    if (!failureStaysInDetail({key, sessionGeneration, failed, draft: true}, error)) return;
     if (!reportUnconfirmedSave(key, error, byId('save-entry-button'))) {
       const recovery = mutationFailureRecovery(key, error);
       deliverOperationFailure(error, {
-        prefix: `${key}を保存できませんでした。 `, recovery, inputMode: wiState.detailRefreshRequired ? '' : 'edit'
+        prefix: `${failed} `, recovery, inputMode: wiState.detailRefreshRequired ? '' : 'edit'
       });
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusBelowAlert(byId('edit-content'), byId('detail-alert'));
@@ -307,9 +324,10 @@ export async function saveAnswer() {
         recovery = ' 添付の名前を付け替えました。もう一度送ってください。';
       }
     }
-    if (!isCurrentMutationDetail(key, sessionGeneration) || pendingDetailButton()) return;
+    const failed = `${key}へ${word}できませんでした。`;
+    if (!failureStaysInDetail({key, sessionGeneration, failed, draft: true}, error)) return;
     if (!reportUnconfirmedSave(key, error, byId('save-answer-button'))) {
-      deliverOperationFailure(error, {prefix: `${key}へ${word}できませんでした。 `, recovery: recovery || mutationFailureRecovery(key, error)});
+      deliverOperationFailure(error, {prefix: `${failed} `, recovery: recovery || mutationFailureRecovery(key, error)});
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('answer-input').focus();
   } finally {
@@ -348,9 +366,10 @@ export async function confirmReport() {
       timing => api(`/api/entries/${replied ? 'confirm-reply' : 'adopt'}`, {method: 'POST', body: JSON.stringify(payload), timing}),
       `${key}を確認済みにしました。`, showConfirmed));
   } catch (error) {
-    if (!isCurrentMutationDetail(key, sessionGeneration) || pendingDetailButton()) return;
-    deliverOperationFailure(error, {prefix: `${key}を確認済みにできませんでした。 `, recovery: mutationFailureRecovery(key, error),
-      unanswered: unansweredText(`${key}を確認済みにできた`, CHECK_STATE)});
+    const failed = `${key}を確認済みにできませんでした。`;
+    const unanswered = unansweredText(`${key}を確認済みにできた`, CHECK_STATE);
+    if (!failureStaysInDetail({key, sessionGeneration, failed, unanswered}, error)) return;
+    deliverOperationFailure(error, {prefix: `${failed} `, recovery: mutationFailureRecovery(key, error), unanswered});
   } finally {
     syncDetailMutationAvailability();
   }
@@ -384,10 +403,11 @@ export async function saveUserComment() {
   } catch (error) {
     if (error.payload?.code === 'edit_conflict' &&
         await (reloadUserCommentAfterConflict(key, sessionGeneration, matchesSaved))) return;
-    if (!isCurrentMutationDetail(key, sessionGeneration) || pendingDetailButton()) return;
+    const failed = `${key}のユーザーコメントを保存できませんでした。`;
+    if (!failureStaysInDetail({key, sessionGeneration, failed, draft: true}, error)) return;
     if (!reportUnconfirmedSave(key, error, byId('save-user-comment-button'))) {
       deliverOperationFailure(error, {
-        prefix: `${key}のユーザーコメントを保存できませんでした。 `,
+        prefix: `${failed} `,
         inputMode: wiState.detailRefreshRequired ? '' : 'user-comment'
       });
     }
@@ -412,6 +432,7 @@ export async function transitionDetail(action) {
     adopt: '採用しました', reject: '却下しました', hold: '保留しました', unhold: '保留解除しました',
     'return-to-inbox': 'inboxへ戻しました'
   }[action];
+  const sessionGeneration = wiState.detailSessionGeneration;
   const draft = decisionDraft.sent();
   try {
     await (runDetailMutation(`transition-${action}`,
@@ -419,9 +440,12 @@ export async function transitionDetail(action) {
       timing => draft.send(() => api(`/api/entries/${action}`, {method: 'POST', body: JSON.stringify(payload), timing})),
       `${key}を${completedAction}。`));
   } catch (error) {
+    const failed = `${key}を処理できませんでした。`;
+    const unanswered = unansweredText(`${key}を処理できた`, CHECK_STATE);
+    if (!failureStaysInDetail({key, sessionGeneration, failed, unanswered, draft: Boolean(payload.note)}, error)) return;
     deliverOperationFailure(error, {
-      prefix: `${key}を処理できませんでした。 `,
-      unanswered: unansweredText(`${key}を処理できた`, CHECK_STATE),
+      prefix: `${failed} `,
+      unanswered,
       inputMode: !wiState.detailRefreshRequired && (action === 'adopt' || action === 'reject') ? `decide-${action}` : ''
     });
   }
@@ -440,7 +464,9 @@ export async function changePriority() {
     await runDetailMutation('priority', button, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
     `priorityを${priority}にしました。`);
   } catch (error) {
-    if (!isCurrentMutationDetail(entry.filename, sessionGeneration) || pendingDetailButton()) return;
+    const failed = `${key}のpriorityを変更できませんでした。`;
+    const unanswered = unansweredText(`${key}のpriorityを変更できた`, CHECK_STATE);
+    if (!failureStaysInDetail({key, sessionGeneration, failed, unanswered}, error)) return;
     if (!reportUnconfirmedSave(key, error, button)) {
       deliverOperationFailure(error, {
         prefix: 'priorityを変更できませんでした。 ',
@@ -483,20 +509,24 @@ export async function deleteEntry(event) {
     expected_content: wiState.currentEntry.content,
     force
   };
+  const sessionGeneration = wiState.detailSessionGeneration;
   clearDialogMessages('delete');
   try {
     await (runDetailMutation('delete', byId('delete-submit-button'),
       timing => api('/api/entries/remove', {method: 'POST', body: JSON.stringify(payload), timing}), `${key}を削除しました。`));
   } catch (error) {
-    const prefix = `${key}を削除できませんでした。 `;
-    if (error.payload?.code === 'edit_conflict' && byId('detail-dialog').open) {
+    const failed = `${key}を削除できませんでした。`;
+    const unanswered = unansweredText(`${key}を削除できた`, '一覧に残っているか確かめてください。');
+    if (!failureStaysInDetail({key, sessionGeneration, failed, unanswered}, error)) return;
+    const prefix = `${failed} `;
+    if (error.payload?.code === 'edit_conflict') {
       invalidateDeleteConfirmation();
       wiState.detailRefreshRequired = true;
       syncDetailMutationAvailability();
       setTextMessage('detail-alert', detailFailureMessage(error, prefix, ` ${DELETE_CONFLICT_MESSAGE}`));
       byId('detail-dialog-body').focus();
     } else {
-      deliverOperationFailure(error, {prefix, unanswered: unansweredText(`${key}を削除できた`, '一覧に残っているか確かめてください。')});
+      deliverOperationFailure(error, {prefix, unanswered});
       if (byId('delete-dialog').open) byId('delete-close-button').focus();
     }
   }
