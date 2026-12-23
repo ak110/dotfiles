@@ -19,32 +19,8 @@ WI原本の2026年10月22日の観測（Codex CLI 0.163.0）では、起動直�
 再検証は同じ設定のCodex CLIで、起動直後と20秒後の別の`exec`から`text(ALL_TOOLS.map(x => x.name).filter(n => n.startsWith("mcp__")))`を実行する。
 引数は該当要素の`description`のexec tool declarationから読み、同じ`exec`から`tools.mcp__agents_server__list({})`を呼ぶ。
 
-## agent-toolkit/skills/host-codex/SKILL.md：Codex固有の入出力：2026年11月5日
-
-- 観測日: 2026年11月6日（起票時の2026年11月5日の観測に対する同一入力欄の再確認）。
-- 確認した環境: Codex CLI 0.166.0。
-  公開functions.execの外側pragma、functions.waitと空入力write_stdinがyield_time_ms=120000を受理した。
-  外側cellから内側sessionへの回収を通し、有限のコマンドが先に終了した場合は指定時間まで待たず終了0を返した。
-  exec_command起動は1000msとし、公開上限30000ms以内で実行した。
-  CLI自身のtimeoutや最大待機値は変更・保証していない。
-- 再検証: 専用の有限コマンドをexec_commandで1回起動し、外側early yield後の同一cellをfunctions.waitで回収する。
-  返った同一sessionを空入力write_stdinで回収する。
-  両回収と外側pragmaに120000msを指定し、終了コード・両出力・同一識別子と先行終了を確認する。
-  短い操作と追加入力を送る対話へ一律の長待機を課さない。
-
 ## agent-toolkit/skills/host-codex/SKILL.md：agents_serverの二層待機：2026年11月15日
 
-- 観測日: 2026年11月15日
-- 確認した環境: Codex CLI 0.169.0。
-  有限210秒の検体で空入力write_stdinの180000ms指定が180.001秒待ち、同じsessionを後続で終了7まで回収した。
-  外側pragmaとfunctions.waitも180000msを受理した。
-  190秒で終了0の検体は、終了済みなら指定時間まで待たず回収できた。
-  最大値やコマンド自身の期限の測定ではない
-- 再検証: 専用の有限190秒・210秒の検体を1回ずつ起動する。
-  初回exec_commandを30000ms以内、以降の外側pragma・functions.wait・空入力write_stdinを180000msとして同じ識別子で回収する。
-  標準出力・標準エラーと終了0・非0を区別する。
-  同じ190秒検体の直接回収とshell担当では、親の起動・受領応答と子全応答のtoken_countを対応付ける。
-  総入力・非cached入力・出力、全応答回数と起動から受領までの所要時間を比較する。
-  今回の総入力は1346807対1053569token、非cached入力は1911対41857だった。
-  出力は785対2033、全応答は3対8だった。
-  親が独立作業中に遅れた受領時間は方式の性能差へ帰属させず、この190秒条件でshellの総費用優位は未確認とした
+2026年11月15日、Codex CLI 0.169.0で、外側の`functions.exec`のpragma・`functions.wait`・空入力の`write_stdin`が180,000msを受理し、先に終わったコマンドは指定時間を待たずに回収できた。
+同じ待機を直接行う方法と`shell`の担当に任せる方法を190秒の検体で比べ、担当に任せる方が安いとは確かめられなかった。
+再検証は、有限の190秒・210秒のコマンドを1回ずつ起動し、同じ識別子で終了まで回収する。

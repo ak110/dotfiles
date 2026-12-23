@@ -2,18 +2,11 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：MCPサーバーの設計指針の仕様資料：2026年10月2日
+## agent-basics/skills/design-standards/references/runtime-services.md：設計の推奨とホスト固有の条件：2026年10月2日
 
-2026年10月2日、同書の典拠表の各資料を取得した。
-Claude Code公式資料（Claude Code 2.1.286の時点）の「For MCP server authors」は、ツール説明とserver instructionsを各2,048文字に切り詰めると記す。
-この値は`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`で変更できる。
-「MCP output limits and warnings」は1万トークンの警告と2万5千トークンの上限を記し、上限を変える`MAX_MCP_OUTPUT_TOKENS`と`_meta["anthropic/maxResultSizeChars"]`を示す。
-MCP 2025-11-25のSchema Referenceは`InitializeResult.instructions`をsystem promptへ加えてもよいヒントとし、`ToolAnnotations`の全項目をヒントとする。
-再検証は各資料の該当節を取得し、切り詰めの文字数、出力上限、instructionsの扱いを比べる。
-値が変わった場合は`agent-basics/skills/design-standards/references/runtime-services.md`「設計の推奨とホスト固有の条件」と、`_agents_server/tool_descriptions_test.py`の説明長のテストを改める。
-
-同書の観点をagents_server（MCP Python SDK 1.30.0）へ適用した判定は「適用済み」「任意の改善候補」「仕様上の是正」に分け、任意の推奨との相違だけでは不良と判定しなかった。
-適用前の`start`の説明は2,932文字で、設定を変えない状態では後半が切り詰められていたため是正した。
+2026年10月2日、Claude Code公式資料（2.1.286の時点）の「MCP output limits and warnings」で、出力が1万トークンを超えると警告、2万5千トークンが上限であることを確認した。
+上限は`MAX_MCP_OUTPUT_TOKENS`と`_meta["anthropic/maxResultSizeChars"]`で変えられる。
+再検証は同じ節を取得して値を比べる。
 
 ## agent-basics/skills/design-standards/references/runtime-services.md：設計の推奨とホスト固有の条件：2026年10月13日
 

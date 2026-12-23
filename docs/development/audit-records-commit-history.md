@@ -11,19 +11,8 @@
 
 ## agent-toolkit/skills/commit-changes/SKILL.md：読み手ごとの識別子：2026年9月20日
 
-2026年9月20日、Git 2.43.0で`git rev-parse --short=7 HEAD HEAD~1`が標準エラーへ`fatal: Needed a single revision`を書いて終了コード128となることを確認した。
-PowerShell 7.6.0では、未引用の`git rev-parse --verify HEAD^{commit}`が同じエラーと終了コード128を返し、単一引用符で囲んだ`git rev-parse --verify 'HEAD^{commit}'`が完全OIDと終了コード0を返した。
-再検証は同じrepositoryで1件と2件のrevisionを渡した`--short=7`の終了状態を比較し、PowerShellでpeel式の引用有無によるGitの受理結果を比較する。
-
-## agent-toolkit/skills/commit-changes/SKILL.md：fixupの実行上の制約：2026年10月8日
-
-Git 2.47.3で、`commit.verbose=true`を設定した隔離リポジトリ2つへ同じ変更をstageし、`#`で始まる行だけを取り除く同じ`GIT_EDITOR`で`--fixup=amend:<sha>`を実行した。
-`--no-verbose`付きでは`git log -1 --format=%B`の本文に`diff --git`がなく、外した対照では差分が本文へ入った。
-両方とも終了コード0、作業ツリーはcleanだった。
-
-再検証では新規の隔離リポジトリで初期commitを作成し、`git config commit.verbose true`を設定する。
-ファイルを変更してstageし、編集バッファの各行を読み、`#`で始まる行だけを除いて保存するスクリプトを`GIT_EDITOR`へ指定する。
-`git commit --no-verbose --fixup=amend:<初期commit>`と、別の同一条件のリポジトリで`--no-verbose`を除いた起動を比較し、前記の本文の差を確認する。
+2026年9月20日、Git 2.43.0で`git rev-parse --short=7 HEAD HEAD~1`が`fatal: Needed a single revision`を書いて終了コード128になることを確認した。
+再検証は、1件と2件のrevisionを渡した時の終了状態を比べる。
 
 ## agent-toolkit/skills/commit-changes/SKILL.md：fixupの実行上の制約：2026年10月18日
 
@@ -37,7 +26,6 @@ Git 2.47.3で局所設定のfalseだけを除いた対照は、別branchのOID�
 
 再検証では上記debを展開した`usr/bin`をPATHの先頭、`usr/lib/git-core`を`GIT_EXEC_PATH`へ設定し、`git --version`を確認して当時の20件を実行する。
 現行の`compare_history_rewrites_test.py`では、`test_autosquash_cli_validates_invariants_and_many_to_one_mapping`が別branchのOID・最終tree・制御件名を確かめる。
-`test_generated_mapping_is_consumed_by_public_record_commands`は対応表の公開記録への引き渡しを確かめる。
 新しいGitでは通常のPATHで同じテストを実行し、参照更新機能が有効な環境でも局所指定が保護することを確認する。
 サブモジュールの作業状態を保持する局所設定は同じautosquashへ併用でき、履歴比較はGit 2.38以降だけの`patch-id --verbatim`を呼び出さない。
 
