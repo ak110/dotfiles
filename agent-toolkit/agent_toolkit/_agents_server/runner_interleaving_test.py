@@ -46,6 +46,7 @@ _MUTANT = interleaving_mutants.selected(
         "drop-previous-result",
         "forget-conversation",
         "hide-waiting-replacement",
+        "silent-failed-opening",
     ),
 )
 _AGENT = "a2-model"
@@ -150,7 +151,7 @@ def _request_replacement() -> int | None:
         return agents_db.request_replacement(
             connection,
             _AGENT,
-            {"instruction": _TOKENS[1]},
+            {"instruction": _TOKENS[1], "reply_awaited": False},
             owner_root="root",
             owner_writer="root.json",
             launcher="launcher",
@@ -289,6 +290,7 @@ def _create() -> None:
                 "model_type": "claude:haiku/low",
                 "label": "l",
                 "model_override_record": _OVERRIDE,
+                "reply_awaited": False,
             },
             row={
                 "session_id": _AGENT,
@@ -351,6 +353,13 @@ def _violations(world: _World) -> list[str]:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
     if world.hidden:
         found.append("性質6: 始まる前の交代を持つ担当が、終わった担当に見えた")
+    failed = sum(
+        row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
+        for row in messages
+    )
+    told = sum(row["kind"] == "notice" for row in messages)
+    if told > failed or told < failed and world.operation not in {"interrupt", "stop", "close"}:
+        found.append(f"性質2: 失敗した起動と交代{failed}件を、頼んだ側へ{told}件知らせた")
     if remaining := world.wait():
         found.append(f"性質6: 終わった担当が待機の対象に残った {remaining}")
     for result in results:
@@ -444,6 +453,10 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
                 "working",
                 _MUTANT,
                 lambda _original: lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES,
+            )
+        case "silent-failed-opening":
+            interleaving_mutants.replace(
+                monkeypatch, agents_db, "_report_failed_opening", _MUTANT, lambda _original: lambda *_arguments: None
             )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)

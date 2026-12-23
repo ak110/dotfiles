@@ -453,6 +453,8 @@ def withdraw(connection: sqlite3.Connection, agent_id: str) -> bool:
             (now(), agent_id),
         ).rowcount
         if withdrawn:
+            for request in open_requests(connection, agent_id):
+                _report_failed_opening(connection, request, {"message": "担当を動かすプロセスが始まらなかった"})
             _refuse_open_requests(connection, agent_id)
         return bool(withdrawn)
 
@@ -541,8 +543,28 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
     _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text, "undelivered": True})
 
 
+def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any] | None) -> None:
+    """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。  pyfltr: allow-comment
+
+    止める依頼が残る時は、止めた側へ終わりを返すので知らせない。
+    """
+    if request["kind"] not in OPENINGS or error is None:
+        return
+    body = json.loads(request["body"])
+    awaited = (body["options"] if request["kind"] == "replace" else body).get("reply_awaited", True)
+    if awaited or any(other["kind"] in STOPS for other in open_requests(connection, request["agent_id"])):
+        return
+    text = (
+        f"受け付けた{'起動' if request['kind'] == 'start' else '交代'}が失敗し、新しい会話は動いていない。"
+        f"理由: {error.get('message') or error}\n"
+        f"次の操作: {error.get('next_action') or '作業場所に途中の変更がないかを確かめ、必要なら新しい要求IDで頼み直す'}"
+    )
+    _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text})
+
+
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
     for message_id, response in answers.items():
+        _report_failed_opening(connection, message(connection, message_id), response.get("error"))
         _report_undelivered(connection, message_id, response)
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
