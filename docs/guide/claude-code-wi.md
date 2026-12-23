@@ -195,7 +195,8 @@ process-loopは`high`を先に割り当て、担当が動いていない間は�
 浅い複製のprivate-notesでは退避時と本文の読み取り時に `git fetch --unshallow` で履歴を自動取得し、取得に失敗したときだけ `git fetch`（浅い複製なら `git fetch --unshallow`）を案内する。
 手動で調べる場合は `wi-archive/YYYYMM.json`（採番月）のファイル名に対応する `commit` と `path` を使い、`git show <commit>:<path>` で読む。
 再開には手動でファイルを複製せず、採用済みなら `atk wi return-to-inbox --state=adopted <WIのファイル名>`、不採用なら `atk wi return-to-inbox --state=rejected <WIのファイル名>` を使う。
-最後の処理結果を除いた本文が同じ名前でinboxへ戻り、台帳からその項目が消える。
+本文の`## 処理結果`から最後の採否の記録（採否・処理日時・対応commit・メモ）が除かれ、同じ名前でinboxへ戻り、台帳からその項目が消える。
+採否より前に担当が書いた記録は残る。
 
 ## 処理対象と検証OS
 

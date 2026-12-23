@@ -83,6 +83,7 @@ def append_result_lines(body: str, additions: list[str]) -> str:
 
 
 def without_last_result_section(body: str) -> str:
+    """最後の`## 処理結果`から採否の記録を除き、その前の担当の記録は残す。  pyfltr: allow-comment"""
     if (split := _split_thread_tail(body)) is not None:
         head, tail = split
         rest = without_last_result_section(tail.lstrip("\n")) if tail.strip() else ""
@@ -93,7 +94,10 @@ def without_last_result_section(body: str) -> str:
         if title == "処理結果" and token.map:
             lines = body.split("\n")
             following = headings[index + 1][0].map if index + 1 < len(headings) else None
-            first = "\n".join(lines[: token.map[0]]).rstrip("\n")
+            section = lines[token.map[1] : following[0] if following else len(lines)]
+            recorded = max((offset for offset, line in enumerate(section) if line.startswith("- 採否:")), default=0)
+            kept = token.map[1] + recorded if any(line.strip() for line in section[:recorded]) else token.map[0]
+            first = "\n".join(lines[:kept]).rstrip("\n")
             return first + "\n\n" + "\n".join(lines[following[0] :]) if following else first + "\n"
     return body
 

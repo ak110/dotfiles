@@ -71,6 +71,23 @@ def test_agent_reopens_terminal_entry_without_old_result(
         assert entry_state_of(source) == "inbox"
 
 
+@pytest.mark.parametrize("following", ["", "\n## 追記: 補足\n\n残す補足\n"])
+def test_reopening_keeps_records_appended_before_the_result(
+    following: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "entry.md", body=f"要求\n\n## 処理結果\n\n- 観測の記録\n{following}")
+    _disable_transition_git(monkeypatch)
+    before = path.read_text(encoding="utf-8")
+
+    for argv in (["adopt", path.name, "--note=終了"], ["return-to-inbox", path.name, "--state=adopted"]):
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", *argv], home=tmp_path)
+        assert exc_info.value.code == 0
+
+    assert path.read_text(encoding="utf-8").rstrip("\n") == before.rstrip("\n")
+
+
 @pytest.mark.parametrize(
     ("action", "state"),
     [(action, state) for action in ("adopt", "reject") for state in BULK_SOURCE_STATES[action]],
