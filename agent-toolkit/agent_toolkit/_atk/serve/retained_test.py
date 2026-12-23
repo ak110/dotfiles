@@ -49,11 +49,14 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
             return {"status": {"at": args["at"], "lanes": 1}}
         if operation == process_loop_remote.REPORTS:
             return {"reports": []}
+        if operation == process_loop_remote.REPOSITORIES:
+            return {"repositories": []}
         return {"events": [], "before": None}
 
     context = _context(tmp_path, remote_hosts=["zeta", "alpha"], ssh_runner=ssh)
     monkeypatch.setattr(process_loop_remote, "running_places", locate)
     monkeypatch.setattr(process_loop_remote, "read", read)
+    monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [])
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: context.remote_hosts)
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: context.remote_hosts)
@@ -84,6 +87,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
                 "usage/payg-budget",
                 "agents/hosts",
                 "process-loop/reports",
+                "process-loop/repositories",
                 "process-loop/transcript",
                 "process-loop/status",
             ):
