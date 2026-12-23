@@ -13,12 +13,10 @@ from agent_toolkit._testing.process_flow_publication_support import _publication
 from agent_toolkit._testing.process_flow_publication_support import _published as _published
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
-from agent_toolkit._testing.process_flow_support import _manifest as _manifest
 
 pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("own_process_tree")]
 _REPO_ID = "github.com/test/repo"
@@ -59,14 +57,13 @@ def test_published_commits_of_idle_wi_do_not_block_integration(flow: _Flow, monk
         git_repository.run_git(flow.repo, "config", "branch.main.remote", "origin")
         git_repository.run_git(flow.repo, "config", "branch.main.merge", "refs/heads/next")
 
-    manifest = _manifest(flow, [{"name": wi, "commands": [_adopt(flow, wi, head)]}], processed_wis=[wi])
-    code, _, err = _integrate(flow, lane, head, manifest, "--check-only")
+    code, _, err = _integrate(flow, lane, head, "--check-only")
     if case in {"unpublished", "unknown-line"}:
         assert code == 2 and f"- {stray}（状態 inbox）: {published}" in err, err
         return
     assert code == 0, err
     if case == "merge-from":
-        code, _, err = _integrate(flow, lane, head, manifest)
+        code, _, err = _integrate(flow, lane, head)
         assert code == 0, err
         assert _published(flow, base, head) == {wi: "adopted"}
         monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES")

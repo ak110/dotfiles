@@ -189,16 +189,15 @@ async def test_agent_launch_reason_is_not_listed(
         assert "起動診断は詳細表示だけ" not in json.dumps(listing, ensure_ascii=False)
         expect = playwright.async_api.expect
         panel = page.locator("#agents-hosts")
-        root = panel.locator(f'[data-agent-id="{root_id}"]')
         for reason in reasons:
-            row = root.locator(f'[data-agent-id="child-{reason}"]')
+            row = panel.locator(f'[data-agent-id="child-{reason}"]')
             await row.evaluate("element => element.scrollIntoView({block: 'center'})")
             if reason != "usage_limit":
                 # pyfltr: allow-comment 稼働中は全行が同じ値になるため、runningのバッジは出さない。
                 await expect(row.locator(".agent-status")).to_have_count(0)
             for text in ("優先候補", "利用枠で代替", "利用不可で代替", "起動理由不明", f"[{reason}]"):
                 await expect(row.get_by_text(text, exact=False)).to_have_count(0)
-        waiting = root.locator('[data-agent-id="child-usage_limit"]')
+        waiting = panel.locator('[data-agent-id="child-usage_limit"]')
         await expect(waiting.locator(".agent-status")).to_have_count(0)
         await expect(waiting.locator(".agent-reset .agent-value")).to_have_count(0)
         await expect(waiting.locator("details > p")).to_be_hidden()
@@ -207,7 +206,7 @@ async def test_agent_launch_reason_is_not_listed(
         await expect(page.get_by_text("利用上限の解除待ち 1件", exact=True)).to_have_count(0)
         scroll, client = await page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         assert scroll <= client
-        record_link = root.get_by_role("link", name="child-unavailable (claude:unknown)", exact=True)
+        record_link = panel.get_by_role("link", name="child-unavailable (claude:unknown)", exact=True)
         for width in (360, 768, 1200):
             await page.set_viewport_size({"width": width, "height": 650})
             await record_link.click(trial=True)
@@ -314,8 +313,6 @@ async def test_agent_activity_records_drive_root_states(
             ("live", None),
             ("alone", None),
             ("finished", "terminated"),
-            ("missing", "unknown"),
-            ("broken", "unknown"),
         ):
             root = page.locator(f'li[data-agent-id="{identifier}"]')
             status = root.locator(":scope > .agent-row .agent-status .agent-value")
@@ -323,6 +320,10 @@ async def test_agent_activity_records_drive_root_states(
                 await playwright.async_api.expect(status).to_have_count(0)
             else:
                 await playwright.async_api.expect(status).to_have_text(expected)
+        # pyfltr: allow-comment 名前も活動の記録も無い起動元は見出しを出さず、担当だけを並べる。
+        for identifier in ("missing", "broken"):
+            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}"]')).to_have_count(0)
+            await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}-child"]')).to_be_visible()
         # pyfltr: allow-comment 根の行も、いつからの会話かを経過時間で示す。
         await playwright.async_api.expect(
             page.locator('li[data-agent-id="live"] > .agent-row .agent-elapsed .agent-value')
@@ -399,12 +400,13 @@ async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(
     expect = playwright.async_api.expect
     for width in (1280, 360):
         await page.set_viewport_size({"width": width, "height": 900})
-        for identifier, state in (("unknown-root", "unknown"), ("failed-result", "failed"), ("failed-record", "failed")):
+        for identifier, state in (("failed-result", "failed"), ("failed-record", "failed")):
             row = page.locator(f'[data-agent-id="{identifier}"] > .agent-row')
             badge = row.get_by_text(state, exact=True)
             await expect(badge).to_be_visible()
             await expect(badge).to_be_in_viewport()
             await expect(row.locator(":scope[data-attention]")).to_have_count(int(identifier == "failed-record"))
+        await expect(page.locator('[data-agent-id="unknown-root"]')).to_have_count(0)
         await expect(page.get_by_text("同じIDの記録が複数あり、特定できません。").first).to_be_visible()
         await expect(page.locator('[data-agent-id="active"] > .agent-row .agent-status')).to_have_count(0)
 

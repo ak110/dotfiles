@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._common import plugin_roots, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -273,7 +274,7 @@ async def test_public_start_delivers_both_resource_roots(
     async with manager.AgentsServerManager(None) as current:
         backend = ResourceBackend(current.sessions, host)
         install_backend(current, host, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         response = await _start(monkeypatch, mode, resources, project, _CANDIDATES[host])
         assert response["launch_identity"]["engine"] == host and response["status"] == "running"
         _assert_resources(backend.delivered[-1], resources, host, project)
@@ -311,7 +312,7 @@ async def test_public_start_resolves_basics_next_to_source_of_held_agy_root(
     async with manager.AgentsServerManager(None) as current:
         backend = ResourceBackend(current.sessions, host)
         install_backend(current, host, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         response = await _start(monkeypatch, "explore", resources, project, _CANDIDATES[host])
         assert response["launch_identity"]["engine"] == host and response["status"] == "running"
         assert f"agent-basics plugin root: {basics}\n" in backend.delivered[-1]
@@ -337,7 +338,7 @@ async def test_public_start_resolves_resources_again_after_engine_fallback(
         second = ResourceBackend(current.sessions, "claude")
         install_backend(current, "codex", first)
         install_backend(current, "claude", second)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         response = await _start(monkeypatch, "explore", resources, project, _CANDIDATES["codex"] + "," + _CANDIDATES["claude"])
         assert response["launch_identity"]["engine"] == "claude" and response["excluded_candidates"]
         assert not first.start_calls
@@ -358,7 +359,7 @@ async def test_public_send_message_refreshes_resource_roots(
     async with manager.AgentsServerManager(None) as first:
         backend = ResourceBackend(first.sessions, host)
         install_backend(first, host, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", first)
+        manager_conversation.use(monkeypatch, first)
         started = await _start(monkeypatch, "explore", resources, project, _CANDIDATES[host])
         identifier = started["session_id"]
         if saved:
@@ -376,7 +377,7 @@ async def test_public_send_message_refreshes_resource_roots(
     async with manager.AgentsServerManager(None) as restored:
         backend = ResourceBackend(restored.sessions, host)
         install_backend(restored, host, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", restored)
+        manager_conversation.use(monkeypatch, restored)
         response = await mcp_tools.send_message(identifier, prompt="保存済みの仕事を再開")
         assert response["delivery"] == "reply_started" and backend.resume_calls == [identifier]
         _assert_resources(backend.delivered[-1], resources, host, project)
@@ -396,7 +397,7 @@ async def test_public_start_does_not_succeed_without_unique_enabled_basics(
     async with manager.AgentsServerManager(None) as current:
         backend = ResourceBackend(current.sessions, host)
         install_backend(current, host, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         with pytest.raises(ActionableError) as raised:
             await _start(monkeypatch, "explore", resources, resources.root / "project-a", _CANDIDATES[host])
         assert "agent-basics" in str(raised.value)
@@ -456,7 +457,7 @@ async def test_role_start_names_incomplete_selected_installation(
     async with manager.AgentsServerManager(None) as current:
         backend = ResourceBackend(current.sessions, "claude")
         install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         with pytest.raises(ActionableError) as raised:
             await _start(monkeypatch, "task", resources, project, _CANDIDATES["claude"])
         diagnostic = str(raised.value)
@@ -487,7 +488,7 @@ async def test_role_start_ignores_stale_installation_of_other_project(
     async with manager.AgentsServerManager(None) as current:
         backend = ResourceBackend(current.sessions, "claude")
         install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         response = await _start(monkeypatch, "task", resources, resources.root / "project-b", _CANDIDATES["claude"])
     assert response["status"] == "running"
     assert f"agent-basics plugin root: {user}\n" in backend.delivered[-1]

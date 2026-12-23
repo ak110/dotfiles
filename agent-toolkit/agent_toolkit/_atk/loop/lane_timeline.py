@@ -9,8 +9,6 @@ from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._atk.loop import lane_review_rounds
 from agent_toolkit._common import display_time
 
-LANE_INPUT = "レーン識別子"
-EXEC_ROLE = "exec.subagent.md"
 _STEP_DIGEST = re.compile(r"-[0-9a-f]{8}$")
 
 

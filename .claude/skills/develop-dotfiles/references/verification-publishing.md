@@ -30,7 +30,9 @@ CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホ�
 3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
-statuslineの版は統合時の検証とCIの`statusline-version`が、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
+statuslineの版は、統合時の検証とCI（ジョブは本書「CIで持つ検証」）が確かめる。
+`plugin-version`は、リリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめる。
+どちらも手元では実行しない。
 
 ### Windowsだけで動く変更
 
@@ -57,13 +59,17 @@ CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反
 
 ## 公開した変更でCIが失敗したとき
 
-レーンや`merge_branch`を取り込んだ`develop`の公開CIが失敗したら、公開担当はオーケストレーターに対象OIDを知らせ、復旧と無関係な統合を分ける。
+変更と無関係な試験の失敗は、`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」に従う。
+同じcommitの再実行で通れば、AWIへ記録して、統合と`develop`への公開を先へ進める。
+`master`への公開は、原因の調査が終わっていないことだけでは止めず、`.claude/skills/release-dotfiles/SKILL.md`工程1の既知の退行の確認に当たる時だけ止める。
+
+それ以外の理由で、レーンや`merge_branch`を取り込んだ`develop`の公開CIが失敗したら、公開担当はオーケストレーターに対象OIDを知らせ、復旧と無関係な統合を分ける。
 初回の失敗ログと差分で原因を調べ、修正を待つ間に他のレーンが失う時間と、変更を取り消して再投入する負担を比べる。
 
 - 他の作業を止めるか修正の見通しが立たず、原因の変更だけを安全に外す方が早いなら、履歴を残す取り消しコミットで復旧する。
   取り消した変更は別のレーンで直し、修正を含む差分が戻ることを検証して再投入する。
 - 影響が狭くすぐ直せる場合や、取り消すと後続の正常な変更まで壊す場合は追加修正する。
-- 外部障害など変更が原因でない場合は取り消さず、原因の解消後に再検証する。
+- 外部障害など、変更も試験も原因でない場合は取り消さず、障害の解消後に再検証する。
 
 取り消しも修正と同じレビュー・検証・公開の手順に通し、復旧した先端の公開CI成功を確認して通常の統合を再開する。
 Git上の取り消しだけで稼働環境は戻らない。
@@ -82,29 +88,26 @@ Git上の取り消しだけで稼働環境は戻らない。
 
 ## CIで持つ検証
 
-分けたjobの結果を集約する6件（`test-linux`、`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
+分けたjobの結果を集約する5件（`test-windows`、`python-lint (3.15)`、`pytest (3.15)`、`pytest-toolkit (3.15)`、`browser-e2e`）は、`master`向けPRとrelease branchへのpushだけで動く。
 他のpushではスキップされるため、合否はrunの結論と、分けた各jobの結果で読む。
 
 CIの`python-lint (3.15)`は、tyを含むlint（`pyfltr ci --disable=pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`）の失敗を集約する。
-Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で8分割した`pytest-toolkit (3.15, 1/8)`〜`(3.15, 8/8)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
+Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で5分割した`pytest-toolkit (3.15, 1/5)`〜`(3.15, 5/5)`（必須checkの`pytest-toolkit (3.15)`が集約）が担う。
 どれもコンテナーのGitで各テストを1回実行する。
 作業ブランチへのpushでは前のrunのtestscopeの記録から影響する試験だけを実行し（`scripts/ci_pytest_impact.sh`）、全件はdevelop・master・release・統合候補へのpushとPRが実行する。
 これらと次のジョブはローカルの`make test`の外にある。
 
-- 必須checkの`test-windows`は、次の3つのjobを集約する。
-  `test-windows (tests)`は`windows` markerの試験、`test-windows (codex)`はCodex統合と公開ランチャー、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
+- 必須checkの`test-windows`は、次の3種類のjobを集約する。
+  `test-windows (tests, 1/2)`と`(tests, 2/2)`は`windows` markerの試験を分けて実行する。
+  `test-windows (codex, atk-launcher)`はCodex統合・公開ランチャー・`rust/atk-launcher/`の検証、`test-windows (install)`は`install.ps1`の初回導入とバックアップを確かめる。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
-  `common-ci-owner` の理由から実処理を行うrunを特定し、両job（集約が動くrunでは集約も）の成功を同じattemptで確認する。
-  失敗したjobだけを再実行したattemptの一覧には、前のattemptの成功も元の時刻のまま載る。
-  集約が動かないrunでは、`gh api repos/$repo/actions/runs/$run_id/attempts/$attempt`の`run_started_at`と、同じattemptの`/jobs`にある両jobの`started_at`を比べる。
-  どちらのjobも`run_started_at`以降に始まっていれば同じattemptと判定する。
-  失敗側のjobログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
-  部分再実行でattemptが揃わなければ全jobを実行し直す。
-  揺れる欠陥の本番流出を防ぐため、失敗原因を確かめずに再実行の成功だけで公開へ進めてはならず、失敗ログと診断ログから原因を特定する。
-- `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
+- `test-linux`: 旧版を適用して候補へ更新する工程と、新規導入・主要ファイルを確認する工程を、1つのjobで順に実行する。
+  更新が失敗しても新規導入は実行するため、失敗した工程は、ログの`工程結果:`の行の工程名（`upgrade`、`install`、`verify-install`）と終了コードで見分ける。
+  `common-ci-owner` の理由から実処理を行うrunを特定し、失敗したjobのログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
+- `rust-lint`: `rust/claude-statusline/`と`rust/atk-launcher/`（Linux）のcargoによる検証。
+  `develop`へのpushでは、statuslineのバージョンとタグも確かめる。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
-- `statusline-version`: `develop`とrelease branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。
+- `statusline-version`: release branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。
 - `browser-e2e`: 実ブラウザーE2Eの3分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとfixture）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。

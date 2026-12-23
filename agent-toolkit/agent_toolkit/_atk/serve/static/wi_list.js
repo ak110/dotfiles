@@ -155,17 +155,84 @@ function reportTemporaryListError(visibleClearOrigin) {
   }
 }
 
+function countScopeOf(query) {
+  const scope = new URLSearchParams(query);
+  scope.delete('page');
+  return scope.toString();
+}
+
+function showList(payload) {
+  const counts = byId('wi-state-counts');
+  wiState.entries = Array.isArray(payload.entries) ? payload.entries : [];
+  applyPagination(payload);
+  const stats = payload.state_counts;
+  counts.hidden = !['unstarted', 'waiting', 'processing'].every(key => Number.isInteger(stats?.[key]));
+  if (!counts.hidden) {
+    // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
+    counts.replaceChildren(...[
+      ['未着手', stats.unstarted], ['待ち', stats.waiting], ['処理中', stats.processing]
+    ].map(([name, value]) => {
+      const item = document.createElement('span');
+      const number = document.createElement('b');
+      number.textContent = String(value);
+      item.append(`${name} `, number);
+      return item;
+    }));
+  }
+  const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
+  if (selected) {
+    // 保存時の照合に使う本文と優先度を、同じ詳細取得の結果にそろえる。 pyfltr: allow-comment
+    wiState.currentEntry = {...wiState.currentEntry, ...selected, priority: wiState.currentEntry.priority};
+  }
+  const shouldAnnounce = wiState.pendingListAnnouncement;
+  wiState.pendingListAnnouncement = false;
+  renderEntries(
+    Array.isArray(payload.warnings) ? payload.warnings : [],
+    shouldAnnounce
+  );
+  renderWaitingNavigation();
+}
+
+const keptQueries = () => ['normal', 'waiting'].map(mode => buildQuery(1, mode).toString());
+
+// lists: 取得を始めた時の`wiState.keptLists`。 pyfltr: allow-comment
+function keepList(lists, query, payload) {
+  const kept = keptQueries();
+  if (kept.includes(query)) lists.set(query, payload);
+  if (kept.some(other => other !== query && !wiState.keptLists.has(other))) void prepareOtherLists();
+}
+
+// 手元にある一覧を、応答を待たずに表示する。無ければ偽を返す。 pyfltr: allow-comment
+export function showKeptList() {
+  const query = buildQuery(wiState.currentPage);
+  const payload = wiState.keptLists.get(query.toString());
+  if (!payload) return false;
+  countScope = countScopeOf(query);
+  wiState.pendingListAnnouncement = true;
+  showList(payload);
+  return true;
+}
+
+// 表示していない側の一覧を取り直す。失敗しても、切り替えた時の取得が知らせる。 pyfltr: allow-comment
+export async function prepareOtherLists() {
+  const lists = wiState.keptLists;
+  const shown = buildQuery(wiState.currentPage).toString();
+  for (const query of keptQueries()) {
+    if (query === shown) continue;
+    const payload = await api(`/api/entries?${query}`).catch(() => null);
+    if (payload) lists.set(query, payload);
+  }
+}
+
 export async function loadEntries({announce = false, showLoading = true, timing = {}, visibleClearOrigin = null} = {}) {
   wiState.pendingListAnnouncement = wiState.pendingListAnnouncement || announce;
   const query = buildQuery(wiState.currentPage);
-  const countQuery = new URLSearchParams(query);
-  countQuery.delete('page');
-  const counts = byId('wi-state-counts');
-  if (countScope !== countQuery.toString()) counts.hidden = true;
-  countScope = countQuery.toString();
+  if (countScope !== countScopeOf(query)) byId('wi-state-counts').hidden = true;
+  countScope = countScopeOf(query);
   if (listScope !== query.toString()) setUpdateError("wi", "list");
   listScope = query.toString();
   const generation = ++wiState.listRequestGeneration;
+  const lists = wiState.keptLists;
   const loadingView = captureListLoadingView();
   beginListRequest(loadingView, showLoading);
   const pending = (async () => {
@@ -173,34 +240,8 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       const payload = await api(`/api/entries?${query.toString()}`, {timing});
       if (generation !== wiState.listRequestGeneration) return wiState.entries;
       recordUpdateSuccess("wi", "list");
-      wiState.entries = Array.isArray(payload.entries) ? payload.entries : [];
-      applyPagination(payload);
-      const stats = payload.state_counts;
-      counts.hidden = !['unstarted', 'waiting', 'processing'].every(key => Number.isInteger(stats?.[key]));
-      if (!counts.hidden) {
-        // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
-        counts.replaceChildren(...[
-          ['未着手', stats.unstarted], ['待ち', stats.waiting], ['処理中', stats.processing]
-        ].map(([name, value]) => {
-          const item = document.createElement('span');
-          const number = document.createElement('b');
-          number.textContent = String(value);
-          item.append(`${name} `, number);
-          return item;
-        }));
-      }
-      const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
-      if (selected) {
-        // 保存時の照合に使う本文と優先度を、同じ詳細取得の結果にそろえる。 pyfltr: allow-comment
-        wiState.currentEntry = {...wiState.currentEntry, ...selected, priority: wiState.currentEntry.priority};
-      }
-      const shouldAnnounce = wiState.pendingListAnnouncement;
-      wiState.pendingListAnnouncement = false;
-      renderEntries(
-        Array.isArray(payload.warnings) ? payload.warnings : [],
-        shouldAnnounce
-      );
-      renderWaitingNavigation();
+      showList(payload);
+      keepList(lists, query.toString(), payload);
       return wiState.entries;
     } catch (error) {
       if (generation === wiState.listRequestGeneration) {

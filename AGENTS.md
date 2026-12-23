@@ -22,7 +22,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 | エージェント向け文書の改訂と追従、自セッションへの適用 | `edit-dotfiles-norms` |
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装、LinuxとWindowsのペアファイルの同期 | `pytools-edit` |
-| 並行更新・世代交代・レーン・スーパーバイザー・転送再接続・引き取りの網羅検査 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / 更新準備: `service-update-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / 転送再接続: `forward-reconnect-interleavings` / 引き取り・待機: `rotation-receipt-interleavings` / runnerの担当: `runner-agent-interleavings` |
+| 並行更新・レーン・スーパーバイザー・担当の網羅検査 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / runnerの担当: `runner-agent-interleavings` |
 
 `agent-basics` は分野やプロジェクトを問わず配る汎用の品質基準で、内容の採否と置き場所は `agent-toolkit-edit` の「配布物としての記述方針」で決める。
 

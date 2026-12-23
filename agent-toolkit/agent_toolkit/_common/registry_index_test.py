@@ -22,6 +22,10 @@ def _publish(state_root: pathlib.Path, session_id: str, **kwargs: Any) -> pathli
     return session_registry.registry_directory(state_root) / f"{session_id}.json"
 
 
+def _children(state_root: pathlib.Path) -> list[str]:
+    return sorted(registry_index.delegation_children(state_root=state_root)["parent"])
+
+
 def _settle(*paths: pathlib.Path) -> None:
     for path in paths:
         os.utime(path, (_SETTLED, _SETTLED))
@@ -46,18 +50,16 @@ def test_parent_child_queries_follow_record_rewrites(tmp_path: pathlib.Path) -> 
         _publish(tmp_path, "unrelated", launcher_session_id="other"),
     ]
     _settle(*paths)
-    assert registry_index.child_session_ids("parent", state_root=tmp_path) == ("child",)
+    assert _children(tmp_path) == ["child"]
     assert registry_index.delegation_children(state_root=tmp_path) == {
         "parent": ["child"],
         "child": ["grandchild"],
         "other": ["unrelated"],
     }
-    assert registry_index.descendant_session_ids({"parent"}, state_root=tmp_path) == {"parent", "child", "grandchild"}
 
     paths[2].unlink()
     _publish(tmp_path, "unrelated", launcher_session_id="parent")
-    assert registry_index.child_session_ids("parent", state_root=tmp_path) == ("child", "unrelated")
-    assert "unrelated" in registry_index.descendant_session_ids({"parent"}, state_root=tmp_path)
+    assert _children(tmp_path) == ["child", "unrelated"]
 
 
 @pytest.mark.parametrize("count", [5, 50])
@@ -65,14 +67,14 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     paths = [_publish(tmp_path, f"session-{index}", launcher_session_id="parent") for index in range(count)]
     _settle(*paths)
     parsed = _count_parses(monkeypatch)
-    assert len(registry_index.child_session_ids("parent", state_root=tmp_path)) == count
+    assert len(_children(tmp_path)) == count
     assert len(parsed) == count
     parsed.clear()
-    assert len(registry_index.child_session_ids("parent", state_root=tmp_path)) == count
+    assert len(_children(tmp_path)) == count
     assert registry_index.recorded_server_instances(tmp_path) == set()
     assert not parsed
     _publish(tmp_path, "session-0", launcher_session_id="parent", state=session_registry.PublicationState.RESULT_FAILED)
-    assert len(registry_index.child_session_ids("parent", state_root=tmp_path)) == count
+    assert len(_children(tmp_path)) == count
     assert parsed == ["session-0"]
 
 
@@ -83,12 +85,12 @@ def test_records_are_parsed_again_after_the_parsing_code_changes(
     _settle(*paths)
     parsed = _count_parses(monkeypatch)
     for _ in range(2):
-        assert len(registry_index.child_session_ids("parent", state_root=tmp_path)) == 3
+        assert len(_children(tmp_path)) == 3
     assert sorted(parsed) == ["session-0", "session-1", "session-2"]
     monkeypatch.setattr(registry_index.derived_index, "code_version", lambda _module: "edited")
     parsed.clear()
     for _ in range(2):
-        assert len(registry_index.child_session_ids("parent", state_root=tmp_path)) == 3
+        assert len(_children(tmp_path)) == 3
     assert sorted(parsed) == ["session-0", "session-1", "session-2"]
 
 
@@ -96,11 +98,11 @@ def test_recently_written_record_is_parsed_until_it_settles(tmp_path: pathlib.Pa
     path = _publish(tmp_path, "fresh", launcher_session_id="parent")
     parsed = _count_parses(monkeypatch)
     for _ in range(2):
-        assert registry_index.child_session_ids("parent", state_root=tmp_path) == ("fresh",)
+        assert _children(tmp_path) == ["fresh"]
     assert parsed == ["fresh", "fresh"]
     _settle(path)
     for _ in range(2):
-        assert registry_index.child_session_ids("parent", state_root=tmp_path) == ("fresh",)
+        assert _children(tmp_path) == ["fresh"]
     assert parsed == ["fresh", "fresh", "fresh"]
 
 
@@ -153,7 +155,7 @@ def test_unreadable_and_corrupt_index_are_handled(tmp_path: pathlib.Path) -> Non
     entries = registry_index.entries(tmp_path)
     assert not entries["broken"].readable and entries["broken"].launcher == "parent"
     assert not entries["garbage"].readable
-    assert registry_index.child_session_ids("parent", state_root=tmp_path) == ("broken",)
+    assert _children(tmp_path) == ["broken"]
     index = tmp_path / "agents-server" / "sessions-index.json"
     saved = json.loads(index.read_text(encoding="utf-8"))
     saved["entries"]["broken"] = [*saved["entries"]["broken"][:3], "too-short"]

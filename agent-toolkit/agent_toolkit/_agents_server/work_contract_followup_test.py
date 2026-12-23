@@ -17,6 +17,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -64,7 +65,7 @@ async def test_public_start_delivers_whole_contract_reference(
     allocate = Mock(return_value=own)
     monkeypatch.setattr(launch_requests, "_default_handoff_path", allocate)
     manager = _manager()
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs: dict[str, Any]
     if mode == "task":
         document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
@@ -136,7 +137,7 @@ async def test_unresolved_whole_contract_starts_without_contract_reference(
     own = tmp_path / "child-handoff.md"
     monkeypatch.setattr(launch_requests, "_default_handoff_path", lambda _launcher=None: own)
     manager = _manager()
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
     response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     assert response["session_id"] == "child"
@@ -165,7 +166,7 @@ async def test_explicit_whole_contract_path_is_delivered(
     own = tmp_path / "child-handoff.md"
     monkeypatch.setattr(launch_requests, "_default_handoff_path", lambda _launcher=None: own)
     manager = _manager()
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
     response = await mcp_tools.start(str(tmp_path), mode=mode, whole_contract_path=str(explicit), **inputs)
     prompt = manager.start.await_args.args[1]
@@ -187,7 +188,7 @@ async def test_first_public_start_accepts_documented_whole_contract_path(
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", (None,))
     _session_areas(monkeypatch, {})
     manager = _manager()
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     await mcp_tools.start(
         str(tmp_path), mode=mode, whole_contract_path=str(whole), **_start_inputs(tmp_path, monkeypatch, mode)
@@ -208,7 +209,7 @@ async def test_explicit_whole_contract_path_rejects_invalid_target(
     allocate = Mock(return_value=tmp_path / "child-handoff.md")
     monkeypatch.setattr(launch_requests, "_default_handoff_path", allocate)
     manager = _manager()
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
     missing = tmp_path / "missing" / "work-contract.md"
     directory = tmp_path / "directory"
@@ -252,7 +253,7 @@ async def test_launcher_conversation_resolves_whole_contract(
         lambda session_id, **_kwargs: launcher_area if session_id == "launcher-conversation" else None,
     )
     manager = _manager("launcher-conversation")
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
     response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     prompt = manager.start.await_args.args[1]
@@ -304,7 +305,7 @@ async def test_registered_launcher_reference_is_inherited(
     own = tmp_path / "grandchild-handoff.md"
     monkeypatch.setattr(launch_requests, "_default_handoff_path", lambda _launcher=None: own)
     manager = _manager("lane-session")
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = _start_inputs(tmp_path, monkeypatch, mode)
     await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     prompt = manager.start.await_args.args[1]
@@ -313,6 +314,6 @@ async def test_registered_launcher_reference_is_inherited(
     assert str(launcher_area / "work-contract.md") not in prompt
     assert f"引き継ぎ記録先: {own}（新規）" in prompt
     legacy_manager = _manager("legacy-session")
-    monkeypatch.setattr(mcp_tools, "_MANAGER", legacy_manager)
+    manager_conversation.use(monkeypatch, legacy_manager)
     await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     assert "全体作業契約:" not in legacy_manager.start.await_args.args[1]

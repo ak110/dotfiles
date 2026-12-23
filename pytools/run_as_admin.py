@@ -6,6 +6,7 @@ Windows 専用。UAC ダイアログ経由で昇格されたプロセスを `She
 
 import argparse
 import logging
+import subprocess
 import sys
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ def main() -> None:
 def run_elevated(command: str, args: list[str], *, wait: bool = False) -> None:
     import ctypes
 
-    params = " ".join(f'"{a}"' if " " in a else a for a in args)
+    params = subprocess.list2cmdline(args)
     SW_SHOWNORMAL = 1
     # ctypes.windll は Windows 限定のため、型チェックを回避するよう getattr 経由で参照する
     shell32 = getattr(ctypes, "windll").shell32  # noqa: B009

@@ -2,11 +2,11 @@ import os
 import pathlib
 import subprocess
 
-import platformdirs
 import pytest
 
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.user_directories import replace_user_directories
 from agent_toolkit._testing.wi_sync_support import _remote_sync as _remote_sync
 
 
@@ -17,7 +17,7 @@ class TestCommitAndPushRetry:
     @pytest.fixture(autouse=True)
     def _isolate_lock_dir(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """ロックファイル配置先を実環境の`user_state_dir`から隔離する。"""
-        monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(tmp_path / "state"))
+        replace_user_directories(monkeypatch, state=tmp_path / "state")
 
     def test_rebases_divergent_commits_and_pushes_both_results(self, tmp_path: pathlib.Path) -> None:
         remote, local, _other = TestExplicitUpstreamIntegration()._make_remote_and_clones(tmp_path)

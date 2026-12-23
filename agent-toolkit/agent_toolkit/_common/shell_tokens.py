@@ -164,7 +164,12 @@ def strip_redirections(tokens: Sequence[str]) -> tuple[str, ...]:
 
 
 def is_agents_wait_command(tokens: Sequence[str]) -> bool:
-    return is_atk_command(tokens) and tuple(tokens[1:3]) == ("agents", "wait")
+    return is_atk_command(tokens) and is_agents_wait_arguments(tokens[1:])
+
+
+def is_agents_wait_arguments(arguments: Sequence[str]) -> bool:
+    """`atk`の引数が担当の終了待ちかを返す。結果を受け取らない使い方の表示では偽を返す。  pyfltr: allow-comment"""
+    return tuple(arguments[:2]) == ("agents", "wait") and {"-h", "--help"}.isdisjoint(arguments)
 
 
 def is_agents_exit_session_command(tokens: Sequence[str]) -> bool:

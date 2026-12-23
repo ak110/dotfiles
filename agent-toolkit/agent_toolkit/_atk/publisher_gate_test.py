@@ -12,7 +12,6 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
-    _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
 
@@ -44,7 +43,7 @@ def test_other_service_cannot_fast_forward(tmp_path, monkeypatch, capsys) -> Non
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     (tree / "change").write_text("reviewed", encoding="utf-8")
     head = git_repository.commit_all(tree, "公開候補")
-    args = _integration_args(record, repo, _write_empty_finalization_manifest(tmp_path), head)
+    args = _integration_args(record, repo, head)
     monkeypatch.setattr(lane_integration.git_remote, "resolve_repo_identifier", lambda _: "github.com/example/repo")
     monkeypatch.setattr(publisher_gate, "_caller", lambda: "service")
     monkeypatch.setattr(publisher, "here", lambda: _LOCAL)

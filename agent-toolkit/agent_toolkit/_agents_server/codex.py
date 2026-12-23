@@ -85,7 +85,6 @@ class AppServerManager(
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = True
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = True
     """`turn/interrupt`はturnの識別子を要するため、中断の要求はturnの開始を待ってから送る。"""
-    ORPHAN_TAKEOVER: typing.ClassVar[bool] = True
     """所有者のいない`running`の登録簿の記録を、`thread/read`の結果から終了として引き継げる。"""
 
     async def __aenter__(self) -> typing.Self:

@@ -24,12 +24,12 @@ from agent_toolkit._agents_server import (
     state,
     subagent_contract,
 )
+from agent_toolkit._agents_server.delivery_uncertainty import DEFAULT_SEND_MESSAGE_TIMEOUT
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.launch_requests import wrap_delivery_body
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
 from agent_toolkit._agents_server.manager_base import PendingResume
-from agent_toolkit._agents_server.service_forward_delivery import DEFAULT_SEND_MESSAGE_TIMEOUT
 from agent_toolkit._agents_server.session_errors import (
     ActionableTimeoutError,
     AdmissionWaitCancelled,
@@ -70,7 +70,9 @@ class ManagerSend(manager_start.ManagerStart):
         supplement: str | None = None,
         new_assignment: bool = False,
         delivery_id: str | None = None,
+        excludes_admission_wait: bool = False,
     ) -> dict[str, Any]:
+        """`excludes_admission_wait`は、起動枠を待つ時間を`timeout`に数えない。  pyfltr: allow-comment"""
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise delivery_class.mark(
                 ActionableError(
@@ -99,9 +101,12 @@ class ManagerSend(manager_start.ManagerStart):
         before = self.sessions.get(session_id)
         prior_turn = None if before is None else before.turn_seq
         reply_token = _REPLY_AT_TIMEOUT.set(None)
+        deadline_token = admission.DEADLINE.set(None)
         attempt = wake or (uuid.uuid4().hex if delivery_id is not None else None)
         try:
-            async with asyncio.timeout(float(timeout)):
+            async with asyncio.timeout(float(timeout)) as deadline:
+                if excludes_admission_wait:
+                    admission.DEADLINE.set(deadline)
                 return dict(
                     await self._send_message_response(
                         session_id,
@@ -181,6 +186,7 @@ class ManagerSend(manager_start.ManagerStart):
             raise
         finally:
             _REPLY_AT_TIMEOUT.reset(reply_token)
+            admission.DEADLINE.reset(deadline_token)
             sends.discard(task)
             if not sends:
                 self._active_sends.pop(session_id, None)
@@ -212,14 +218,12 @@ class ManagerSend(manager_start.ManagerStart):
             if current is None:
                 current = await self._resolve_stopped_session(session_id)
             if current is None:
-                await self.take_over_orphaned_session(session_id)
                 await self._raise_if_owner_lost(session_id)
                 current = await self._restore_registry_session(session_id)
             registry_resolved = self._is_registry_resume_state(current)
             prompt = await run_file_operation(
                 launch_requests.continuation_prompt,
                 current.prompt if current is not None else "",
-                current.followup_prompts if current is not None else (),
                 prompt=prompt,
                 instruction=instruction,
                 extra_params=extra_params,
@@ -483,7 +487,6 @@ class ManagerSend(manager_start.ManagerStart):
         await self._wait_for_resource_release(session_id)
         if self._status_writer is not None:
             await self._status_writer.drain()
-        await self.take_over_orphaned_session(session_id)
         prompt = wrap_delivery_body(prompt)
         resume_lock = self._resume_locks.setdefault(session_id, asyncio.Lock())
         while True:

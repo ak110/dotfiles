@@ -39,7 +39,7 @@ from agent_toolkit._common import (
     task_documents,
     unavailable_candidates,
 )
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
@@ -221,7 +221,7 @@ async def test_freeform_start_appends_result_guidance_only_to_delivery(
     async with manager.AgentsServerManager(None) as current:
         backend = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         if mode == "delegate":
             whole_contract = tmp_path / "work-contract.md"
             whole_contract.write_text("目的: 原稿を確認する。\n", encoding="utf-8")
@@ -271,7 +271,7 @@ async def test_public_start_keeps_connection_and_mcp_diagnostics(
 
     async with manager.AgentsServerManager(None) as current:
         agents_server_support.install_backend(current, "claude", DiagnosticBackend(current.sessions, "claude"))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         response = await mcp_tools.start(
             mode="delegate",
             cwd=str(tmp_path),
@@ -304,7 +304,7 @@ async def test_public_start_classifies_dependency_import_failure(
         selected = ObservedBackend(current.sessions, next_engine)
         agents_server_support.install_backend(current, engine, unavailable)
         agents_server_support.install_backend(current, next_engine, selected)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         models = {"codex": "codex:gpt-6-sol/medium", "claude": "claude:test/medium"}
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", f"{models[engine]},{models[next_engine]}")
         if mismatched_runtime:
@@ -337,7 +337,7 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
         selected = ObservedBackend(first.sessions, "claude")
         agents_server_support.install_backend(first, "codex", probe)
         agents_server_support.install_backend(first, "claude", selected)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", first)
+        manager_conversation.use(monkeypatch, first)
         candidates = "codex:gpt-6-sol/medium,claude:test/medium"
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", candidates)
         response = await mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt="調査", model_type="chores_fast")
@@ -355,7 +355,7 @@ async def test_start_advances_only_for_confirmed_prelaunch_candidate_failure(
             second_selected = ObservedBackend(second.sessions, "claude")
             agents_server_support.install_backend(second, "codex", second_probe)
             agents_server_support.install_backend(second, "claude", second_selected)
-            monkeypatch.setattr(mcp_tools, "_MANAGER", second)
+            manager_conversation.use(monkeypatch, second)
             repeated = await mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt="再調査", model_type="chores_fast")
             assert repeated["session_id"] == "claude-session"
             assert not second_probe.start_calls
@@ -376,7 +376,7 @@ async def test_engine_dependency_exhaustion_is_request_local(tmp_path: pathlib.P
 
         probe = DependencyUnavailable(current.sessions, "codex")
         agents_server_support.install_backend(current, "codex", probe)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         candidates = "codex:gpt-6-sol/medium,codex:gpt-6-astra/high"
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", candidates)
         with pytest.raises(session_errors.ActionableRuntimeError) as raised:
@@ -414,7 +414,7 @@ async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatc
         probes = {engine: UnavailableProbeBackend(current.sessions, engine) for engine in ("codex", "claude")}
         for engine, probe in probes.items():
             agents_server_support.install_backend(current, engine, probe)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         with pytest.raises(session_errors.ActionableRuntimeError) as raised:
             await _start_chores_task(tmp_path)
         message = agents_server_support._actionable_message(raised.value)
@@ -479,7 +479,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
             selected = ObservedBackend(current.sessions, "claude")
             agents_server_support.install_backend(current, "codex", limited)
             agents_server_support.install_backend(current, "claude", selected)
-            monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+            manager_conversation.use(monkeypatch, current)
             response = await _start_chores_task(tmp_path)
             assert response["session_id"] == "claude-session" and response["engine"] == "claude"
             excluded = response["excluded_candidates"]
@@ -507,7 +507,7 @@ async def test_started_session_survives_projection_failure(tmp_path: pathlib.Pat
     async with manager.AgentsServerManager(writer) as current:
         backend = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         original_write = status_file.atomic_write
 
@@ -556,7 +556,7 @@ async def test_registration_failure_keeps_started_session_and_recovers_on_flush(
     async with manager.AgentsServerManager(writer) as current:
         backend = ObservedBackend(current.sessions, engine)
         agents_server_support.install_backend(current, engine, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         original_publish = session_registry.publish
 
@@ -592,7 +592,7 @@ async def test_prelaunch_save_failure_does_not_register_an_unstarted_backend(
         backend = RejectedBeforeStart(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         with pytest.raises(PermissionError):
             await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
         assert not current.sessions
@@ -658,7 +658,7 @@ async def test_nested_and_early_terminal_start_preserves_registration(
         backend_type = TerminalBeforeResponseBackend if terminal_before_response else ObservedBackend
         backend = backend_type(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         writer.path.unlink(missing_ok=True)
         refusal = ReplaceRefusal(monkeypatch, writer.path)
@@ -713,7 +713,7 @@ async def test_close_during_projection_failure_still_releases_writer(
     )
     async with manager.AgentsServerManager(writer) as current:
         agents_server_support.install_backend(current, "claude", ObservedBackend(current.sessions, "claude"))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         refusal = ReplaceRefusal(monkeypatch, writer.path)
         started = await mcp_tools.start(mode="delegate", cwd=str(tmp_path), prompt="処理", model_type="chores")
@@ -744,7 +744,7 @@ async def test_task_start_delivers_launcher_record_without_manual_input(
     async with manager.AgentsServerManager(None) as current:
         backend = ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         monkeypatch.delenv("CODEX_THREAD_ID")
         paths = tuple(tmp_path / f"record-{index}.jsonl" for index in range(record_count))
         for path in paths:

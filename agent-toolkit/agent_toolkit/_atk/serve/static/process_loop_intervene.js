@@ -1,74 +1,45 @@
-import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {BASE_PATH, formatDisplayTime, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
 import {writeRequest} from "./write_request.js";
 import {bindFormDraft} from "./drafts.js";
 
-// process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
-// 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
-// 起動するホストと対象リポジトリは画面を表示した時に先に読み、タブを開いた時は準備済みの候補を見せたまま読み直す。  // pyfltr: allow-comment
+// process-loop画面から、`atk wi process-loop tell`と同じ伝言を送る。  // pyfltr: allow-comment
 const form = document.getElementById("process-loop-intervene-form");
-const repositoryLabel = document.getElementById("process-loop-intervene-repo-label");
-const repository = document.getElementById("process-loop-intervene-repo");
 const request = document.getElementById("process-loop-intervene-text");
-const reason = document.getElementById("process-loop-intervene-reason");
 const result = document.getElementById("process-loop-intervene-result");
-const submit = document.getElementById("process-loop-intervene-submit");
 const tellSubmit = document.getElementById("process-loop-tell-submit");
 const keep = document.getElementById("process-loop-tell-keep");
-const modes = document.getElementById("process-loop-intervene-modes");
+const scope = document.getElementById("process-loop-tell-scope");
 const destination = document.getElementById("process-loop-tell-destination");
-const API = `${BASE_PATH}/api/process-loop/intervene`;
 const TELL_API = `${BASE_PATH}/api/process-loop/tell`;
 const RELEASE_COMMAND = "atk wi process-loop tell --release";
-let loading = 0;
 let sending = false;
-let launchable = false;
-// pyfltr: allow-comment 対象リポジトリの候補を読んだ場所。起動は、候補と同じ場所に限る。
-let launchHost = null;
-// pyfltr: allow-comment 一度でも応答を得たか。得た後の読み直しは、候補を隠さず応答が届いた時に置き換える。
-let prepared = false;
 // pyfltr: allow-comment 結果の欄が示している伝言（ID、送信時に分かった届く範囲、確かめるボタン）。
-// pyfltr: allow-comment 照会の応答はこれと一致する時だけ反映し、後から送った伝言や起動の結果を古い応答で上書きしない。
+// pyfltr: allow-comment 照会の応答はこれと一致する時だけ反映し、後から送った伝言の結果を古い応答で上書きしない。
 let shown = null;
 // pyfltr: allow-comment 画面が表示している場所（`host`は接続の値、`address`は伝言の宛先、`name`は場所の選択肢での名前）。
 // pyfltr: allow-comment 一覧が無い時（1か所だけ）は`name`がnull、動いている場所が無ければ全体がnull。どちらも送り先を選ぶ余地が無いため、宛先を付けず示さない。
 let place = null;
-// pyfltr: allow-comment 場所の切り替えの応答を待つ間は、宛先が決まらないため起動と1か所宛ての伝言を止める。
+// pyfltr: allow-comment 場所の切り替えの応答を待つ間は、宛先が決まらないため1か所宛ての伝言を止める。
 // pyfltr: allow-comment 続けて守る指示は全部の場所へ届き、選んだ場所に依らないため止めない。
 let switching = false;
 
 function showDestination() {
+  scope.hidden = !place?.name;
   destination.hidden = !(switching || place?.name);
   destination.replaceChildren(...(destination.hidden ? [] : textWithIdentifiers(
     `伝言の送り先: ${keep.checked ? "動いている全部の場所と、後から動かし始めた場所" : switching ? "取得中…" : place.name}`
   )));
 }
 
-function hostLabel(host) {
-  if (place?.name && place.host === (host ?? "")) return place.name;
-  return host ? `ホスト${host}` : "serveのホスト";
-}
-
-// pyfltr: allow-comment 起動できない間は起動の欄（対象の選択、「起動」、2つの操作の使い分け）を出さず、理由の1行を示す（空の選択肢や押せないボタンを並べない）。
-// pyfltr: allow-comment 伝言は共有の受付を経て届き、起動の対象やスーパーバイザーの稼働に依らないため、「伝言を送る」はその間も使える。
-function setReason(message) {
-  launchable = !message;
-  reason.textContent = message ?? "";
-  reason.hidden = !message;
-  repositoryLabel.hidden = !launchable;
-  repository.hidden = !launchable;
-  submit.hidden = !launchable;
-  modes.hidden = !launchable;
-  setSending(sending);
-}
-
-// pyfltr: allow-comment 押したボタンは無効にせず処理中の印を出し、フォーカスを保つ。もう一方だけを無効にする。
-function setSending(value, pressed = null) {
+// pyfltr: allow-comment 送信中もボタンは無効にせず処理中の印を出し、フォーカスを保つ。
+function setSending(value) {
   sending = value;
-  if (value && pressed) setBusy(pressed, true);
-  else if (!value) for (const button of [submit, tellSubmit]) setBusy(button, false);
-  const waiting = button => value && button.getAttribute("aria-busy") !== "true";
-  submit.disabled = waiting(submit) || !launchable || switching;
-  tellSubmit.disabled = waiting(tellSubmit) || (switching && !keep.checked);
+  setBusy(tellSubmit, value);
+  syncSubmit();
+}
+
+function syncSubmit() {
+  tellSubmit.disabled = !sending && switching && !keep.checked;
 }
 
 // pyfltr: allow-comment levelはsuccess・warning・errorのどれか。
@@ -84,70 +55,8 @@ function showResult(message, level, action = null) {
   result.hidden = false;
 }
 
-async function loadTargets() {
-  const current = ++loading;
-  if (!prepared) setReason("起動するホストと対象リポジトリを確認しています…");
-  if (switching) return;
-  let data;
-  try {
-    const query = place ? `?${new URLSearchParams({place: place.host})}` : "";
-    const response = await fetch(`${API}${query}`, {cache: "no-store"});
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    data = await response.json();
-  } catch (error) {
-    if (current === loading) {
-      prepared = true;
-      setReason(`起動できるかを確認できません（${error.message}）。「介入・停止」を開き直すと再確認します。`);
-    }
-    return;
-  }
-  if (current !== loading) return;
-  prepared = true;
-  launchHost = data.running ? data.host ?? "" : null;
-  const selected = repository.value;
-  repository.replaceChildren(...orderedRepositories(data.targets, item => item.repo).map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
-  if (data.targets.some(target => target.path === selected)) repository.value = selected;
-  if (!data.running) {
-    setReason("スーパーバイザーが動いていないため起動できません。伝言は次に起動したスーパーバイザーが届けます。");
-    return;
-  }
-  if (data.error) setReason(`${data.error}。`);
-  else if (!data.targets.length) {
-    setReason(`${hostLabel(data.host)}に、process-loopが有効で作業ツリーのパスを持つ登録がありません。そのホストで atk config repos set <リポジトリ> --process-loop --path <作業ツリー> を実行します。`);
-  } else setReason(null);
-}
-
 function failureText(prefix, response, body) {
   return interruptedByShutdown(body) ? body.error : `${prefix}: ${body.error ?? `HTTP ${response.status}`}`;
-}
-
-// pyfltr: allow-comment 送信中も入力欄は操作できるため、送った値を控えて結果の表示に使い、
-// pyfltr: allow-comment 応答を待つ間にユーザーが変えた入力は、送信後の片付けで消さない。
-async function launch() {
-  let message;
-  let level = "error";
-  const text = request.value;
-  try {
-    const response = requireAnswer(await writeRequest(API, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({path: repository.value, text, ...(launchHost === null ? {} : {place: launchHost})}),
-    }));
-    const body = await response.json().catch(() => ({}));
-    if (response.status === 202) {
-      message = "起動を受け付けました。";
-      level = "success";
-      if (request.value === text) request.value = "";
-      draft.store();
-    } else {
-      message = failureText("起動できませんでした", response, body);
-    }
-  } catch {
-    message = unansweredText("起動できた", "依頼文は残っています。担当の一覧に出ていないことを確かめてから、もう一度押してください。");
-  }
-  shown = null;
-  showResult(message, level);
-  return null;
 }
 
 // pyfltr: allow-comment `atk wi process-loop tell --status`と同じ区分で配達の状態を言い表す。
@@ -224,6 +133,8 @@ async function checkDelivery(entry) {
   else showCheckError(entry, failure);
 }
 
+// pyfltr: allow-comment 送信中も入力欄は操作できるため、送った値を控えて結果の表示に使い、
+// pyfltr: allow-comment 応答を待つ間にユーザーが変えた入力は、送信後の片付けで消さない。
 async function tell() {
   let message;
   const text = request.value;
@@ -256,52 +167,36 @@ async function tell() {
   return null;
 }
 
-// pyfltr: allow-comment 「起動」と「伝言を送る」は同じ依頼文を使い、押したボタンで送り先を分ける。
 async function send(event) {
   event.preventDefault();
-  const telling = event.submitter === tellSubmit || !launchable;
-  if (sending || (telling ? tellSubmit.disabled : submit.disabled)) return;
+  if (sending || tellSubmit.disabled) return;
   if (!request.value.trim()) {
     shown = null;
     showResult("依頼文を入力してください。", "error");
     request.focus();
     return;
   }
-  const pressed = telling ? tellSubmit : submit;
-  setSending(true, pressed);
+  setSending(true);
   let next = null;
   try {
-    next = await (telling ? tell() : launch());
+    next = await tell();
   } finally {
     setSending(false);
   }
   // pyfltr: allow-comment 送信中に他へフォーカスを移していなければ、
-  // pyfltr: allow-comment 送った伝言の「配達を確認」へ、それ以外は押したボタンへ戻す。
-  if (document.activeElement === null || document.activeElement === document.body || document.activeElement === pressed) {
-    (next ?? (pressed.hidden ? tellSubmit : pressed)).focus();
-  }
+  // pyfltr: allow-comment 送った伝言の「配達を確認」へ、送れなければ押したボタンへ戻す。
+  if ([null, document.body, tellSubmit].includes(document.activeElement)) (next ?? tellSubmit).focus();
 }
 
-export function prepareIntervention() {
-  void loadTargets();
-}
-
-document.addEventListener("atk-screen-change", event => {
-  if (event.detail === "process-loop") void loadTargets();
-});
 form.addEventListener("submit", send);
 const draft = bindFormDraft({key: "intervene", controls: [request, keep], before: request, changed: showDestination});
 keep.addEventListener("change", () => {
-  setSending(sending);
+  syncSubmit();
   showDestination();
 });
 document.addEventListener("atk-loop-place", ({detail}) => {
   switching = Boolean(detail?.switching);
   if (!switching) place = detail;
-  setSending(sending);
+  syncSubmit();
   showDestination();
-  if (!switching && prepared && launchHost === (place?.host ?? null)) return;
-  // pyfltr: allow-comment 前の場所の候補で起動させないよう、読み直すまで起動の欄を閉じる。
-  prepared = false;
-  void loadTargets();
 });

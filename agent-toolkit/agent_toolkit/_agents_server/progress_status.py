@@ -21,7 +21,6 @@ from agent_toolkit._agents_server import (
     progress_evidence_lifecycle,
     progress_findings,
     progress_history,
-    runtime_version,
     shared_roots,
 )
 from agent_toolkit._atk import git_sync_lock, lane_records, status_resources
@@ -42,6 +41,7 @@ from agent_toolkit._common import (
     state_paths,
     wi_layout,
 )
+from agent_toolkit._common.diagnostic_redaction import exception_guidance
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -105,10 +105,8 @@ def _repository(
         and sum(sizes) < _UNDERFILLED_MEAN * len(sizes)
     ):
         report.issue("lane_underfilled", key, lane_wis=list(sizes), waiting=len(observed.unassigned))
-    if observed.assignment == "action":
-        report.issue("repository_unassigned", key, count=len(observed.ready))
-    elif observed.assignment == "unknown":
-        report.unknown("assignment", "対象の稼働担当を確認できない", key)
+    if observed.unattended:
+        report.issue("repository_unassigned", key, count=len(observed.unattended))
     if observed.available_wis:
         report.issue(
             "lane_capacity_idle",
@@ -117,24 +115,36 @@ def _repository(
             wis=observed.available_wis,
         )
     for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
+        waiting = True if wi in blocked or wi in observed.scheduled_observations else waiting
+        worker = assigned.for_wi(key, wi)
         result = progress_findings.observation_status(
             reflected=reflected,
-            waiting=True if wi in blocked or wi in observed.scheduled_observations else waiting,
-            assigned=assigned.for_wi(key, wi),
+            waiting=waiting,
+            assigned=worker,
             available_since=available_since,
             now=now,
         )
         if result == "action":
             report.issue("observation_unassigned", key, wi=wi)
         elif result == "unknown":
-            report.unknown("observation", "反映・待機・担当の根拠が不足", key, wi=wi)
+            lacking = [
+                text
+                for value, text in (
+                    (reflected, "反映したか（公開したcommitと稼働中の版で確かめる）"),
+                    (waiting, "待つものがあるか（WIの`depends_on`と期限の記録で確かめる）"),
+                    (worker, "観測の担当（`atk agents list`で確かめ、いなければ付ける）"),
+                    (available_since, "観測を始められる時刻（WIの観測の記録で確かめる）"),
+                )
+                if value is None
+            ]
+            report.unknown("observation", f"根拠が不足: {'、'.join(lacking) or '観測を始められる時刻が正しくない'}", key, wi=wi)
     for wi, reason in observed.observation_deadlines:
         report.issue("observation_deadline", key, wi=wi, reason=reason)
     if observed.overruns is None:
         report.unknown("duration", "採用実績が不足し、見込み超過を判定できない", key)
     else:
         overdue, missing = observed.overruns
-        for wi, elapsed, median, samples, fallback in overdue:
+        for wi, elapsed, median, samples in overdue:
             lanes = [
                 {"lane": lane.label, "session_id": session, "state": "active"}
                 for (target, session), lane in assigned.lane_records.items()
@@ -147,7 +157,6 @@ def _repository(
                 elapsed_seconds=int(elapsed),
                 median_seconds=int(median),
                 samples=samples,
-                since="selection" if fallback else "processing",
                 lanes=lanes,
             )
         if missing:
@@ -260,14 +269,15 @@ def _sessions(
         if filter_targets is not None and session not in related:
             continue
         row = {key: source[key] for key in session_fields if isinstance(source.get(key), str | bool)}
-        saved = progress_history.checked(partial(progress_history.read_timestamp, source.get("updated_at"), now), None)
-        row.update(session_id=session, seconds_since_activity=int(now - saved) if saved is not None else None)
+        # 照会の間に動いた担当は、照会を始めた時刻より後に記録される。  # pyfltr: allow-comment
+        saved = progress_history.checked(
+            partial(progress_history.read_timestamp, source.get("updated_at"), now, future=True), None
+        )
+        row.update(session_id=session, seconds_since_activity=int(max(now - saved, 0)) if saved is not None else None)
         started = progress_history.checked(partial(progress_history.read_timestamp, source.get("started_at"), now), None)
         if started is not None:
             row["elapsed_seconds"] = int(now - started)
         report.sessions.append(row)
-    if assigned.review_history_missing or assigned.plan_missing:
-        report.unknown("review", "管理表または対応する計画を確認できない")
     for target, session, description in progress_evidence_lifecycle.review_problems(assigned):
         report.issue("review_unresolved", target, session_id=session, description=description)
     for (target, wi), description in sorted(assigned.pending_handoffs.items()):
@@ -328,7 +338,7 @@ def _released_leftovers(report: Report) -> None:
     try:
         leftovers = released_leftovers.released_leftovers()
     except OSError as error:
-        report.unknown("released_leftovers", f"解放した委譲先の登録を読めない（{type(error).__name__}）")
+        report.unknown("released_leftovers", f"解放した委譲先の登録を読めない: {exception_guidance(error)}")
         return
     for leftover in leftovers:
         report.issue(
@@ -376,7 +386,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
             published_branch=branch,
             serve_revision=serve_revision,
             include_serve=True,
-            agents=runtime_version.observe(),
+            agents=(False, None),
         )
         for check in observed:
             if check.status == "mismatch":
@@ -407,6 +417,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
 
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
+    """管理サービスの担当の記録を読む会話を返す。1つに決まらなければNoneとする。  pyfltr: allow-comment"""
     identity = shared_roots.resolve_conversation_root(os.environ)
     if identity is not None and identity.mapping_confirmed:
         return identity.current_session_id, os.environ
@@ -415,6 +426,8 @@ def _coordinator() -> tuple[str | None, Mapping[str, str]]:
         for session in session_activity.living_root_session_ids()
         if progress_history.checked(partial(snapshot.progress_sources, session), {})
     ]
+    if not roots and identity is not None:
+        roots = [identity.current_session_id]
     if len(roots) != 1:
         return None, os.environ
     (session,) = roots
@@ -524,10 +537,9 @@ def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
     selection = lane_records.allocation(dict(record))
     if selection["integrated"]:
         return set()
-    selected, processed = selection["lane_wis"], selection["processed_wis"]
-    if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in (*selected, *processed)):
+    if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in selection["lane_wis"]):
         raise ValueError("割当のWI名が正しくない")
-    return set(selected) - set(processed)
+    return set(selection["remaining_wis"])
 
 
 def _require_wi_lists(record: dict[str, Any], *fields: str) -> None:
@@ -599,7 +611,7 @@ def collect(
         if isinstance(error, git_sync_lock.RepoLockTimeoutError):
             _report_queue_lock(report, target, phase, error)
         else:
-            report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
+            report.unknown("wi_queue", f"候補を取得できない: {exception_guidance(error)}", target)
         _released_leftovers(report)
         _resources(report, now)
         return report
@@ -622,22 +634,24 @@ def collect(
     if not progress.registered:
         report.unknown("wi_queue", "登録対象を確認できない", target)
     session_id, env = _coordinator()
-    assigned = (
-        progress_evidence.assignments(session_id, progress, session_state.read_state(session_id), now, environment=env)
-        if session_id
-        else progress_evidence.Assignments()
-    )
+    state = session_state.read_state(session_id) if session_id else {}
+    assigned = progress_evidence.assignments(session_id, progress, state, now, environment=env)
     report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
     if not assigned.complete:
-        report.unknown("sessions", "現在のオーケストレーター・稼働・受領記録を照合できない")
+        report.unknown(
+            "sessions",
+            f"{assigned.missing}ため、レビューの未収束・引き継ぎ待ち・停滞・観測の担当を判定していない。"
+            "対象ごとの担当の有無はレーンの登録で判定した。担当ごとの状態は`atk agents list`で確かめる",
+        )
     processing_times = cache(progress_history.processing_times)
     owners = listing.OwnerView(checked_at)
     lane_rows, lanes_unknown = lane_presence.resources() if progress.repositories else ([], False)
     if lanes_unknown:
-        report.unknown("lanes", "レーンまたは割当の一部を照合できない")
+        for text in lane_presence.unreadable(lane_rows):
+            report.unknown("lanes", text)
     for scope in progress.repositories:
         if scope.problem:
-            report.unknown("wi_queue", scope.problem, scope.repository.key)
+            report.unknown("wi_queue", f"候補を取得できない: {scope.problem}", scope.repository.key)
             continue
         observed = progress_findings.inspect_scope(scope, assigned, now, processing_times, lane_rows)
         _repository(report, scope, observed, assigned, now, owners)

@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import session_record_paths
+from agent_toolkit._common import session_record_paths, state_paths
 
 
 def _uuid7(moment: datetime.datetime) -> str:
@@ -76,6 +76,28 @@ def test_locator_finds_antigravity_record_without_rescanning_claude_and_codex(
 
     monkeypatch.setattr(session_record_paths, "find_session_record", unexpected)
     assert locator.find(agy_id) == expected
+
+
+def test_delegate_log_search_resolves_state_directory_once_for_all_roots(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = tmp_path / "state/agents-server"
+    session_id = "44444444-2222-3333-4444-555555555555"
+    for name in ("sessions", "settings-abc", *(f"root-{index}" for index in range(30))):
+        (base / name / "logs").mkdir(parents=True)
+    _touch(base / f"sessions/logs/{session_id}.jsonl")
+    expected = tuple(_touch(base / f"root-{index}/logs/opencode/{session_id}.jsonl") for index in (12, 7))
+    calls: list[None] = []
+
+    def state_dir() -> pathlib.Path:
+        calls.append(None)
+        return tmp_path / "state"
+
+    monkeypatch.setattr(state_paths, "state_dir", state_dir)
+    homes = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
+    found = session_record_paths.find_session_record(session_id, **homes)
+    assert found == session_record_paths.SessionRecord("opencode", expected)
+    assert len(calls) < 10
 
 
 def _listed_directories(monkeypatch: pytest.MonkeyPatch, root: pathlib.Path) -> list[pathlib.Path]:

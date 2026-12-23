@@ -39,6 +39,8 @@ export const wiState = {
   repoCandidates: [],
   repoNames: null,
   knownEntryRequestGeneration: 0,
+  // 通常表示と判断待ちの1ページ目の直前の応答。クエリ文字列で引き、切り替えた瞬間に表示する。 pyfltr: allow-comment
+  keptLists: new Map(),
   listLoadingVisible: false,
   listRequestPending: false,
   detailRequestPending: false,

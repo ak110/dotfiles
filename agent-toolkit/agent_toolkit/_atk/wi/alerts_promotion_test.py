@@ -99,7 +99,7 @@ def test_failed_allowed_job_of_promotion_is_filed(
     gitlab.add(_request(7, merged_at=merged_at), gitlab.job(70), gitlab.job(71, "build", allow_failure=False))
     assert _check(gitlab, tmp_path) == alerts.AlertCheckResult(1, ())
     (saved,) = _saved(tmp_path)
-    for expected in (_JOB, "job-70", "MR !7", "error: 70のログ", "失敗を許容する理由を記録する"):
+    for expected in (_JOB, "job-70", "MR !7", "error: 70のログ", "失敗を許容する理由を記録する", "成功だけを理由に閉じない"):
         assert expected in saved
     assert "job-71" not in saved and "target_branch" not in saved
 

@@ -574,10 +574,6 @@ class Supervisor(Commands, Drains):
         if paused:
             print(f"停止の上限による休止を終え、オーケストレーターの起動を再び試す（{why}）", flush=True)
 
-    def record_service_scope(self, scope: str) -> None:
-        self.state.service_scope = scope
-        self._save()
-
     def _query_launch(
         self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
     ) -> supervisor_records.Launch | None:

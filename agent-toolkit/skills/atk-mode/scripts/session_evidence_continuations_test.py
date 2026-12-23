@@ -221,7 +221,7 @@ def test_delivered_text_removes_only_the_trailing_contract_notice() -> None:
     assert continuations.delivered_text(body + "\n\n" + notice) == body
 
 
-def test_only_the_final_wait_statement_counts() -> None:
+def test_wait_is_counted_only_without_a_completed_line() -> None:
     role = continuations.Role("delegate")
     assert continuations.return_state("待機中: task-1", role) == "wait"
     assert continuations.return_state("途中経過\n待機中: task-1", role) == "wait"
@@ -229,7 +229,7 @@ def test_only_the_final_wait_statement_counts() -> None:
     assert continuations.return_state("結果をまとめます。\n\n状態: completed\n\n結果: 済", role) == "completed"
     assert continuations.return_state("引用:\n> 状態: completed\n結果: 途中", role) == "no_success_line"
     assert continuations.return_state("引用:\n```\n状態: completed\n```\n結果: 途中", role) == "no_success_line"
-    assert continuations.return_state("待機中: task-1\n途中経過", role) == "no_success_line"
+    assert continuations.return_state("待機中: task-1\n途中経過", role) == "wait"
 
 
 def test_tally_attributes_each_event_to_the_turn_that_returned() -> None:

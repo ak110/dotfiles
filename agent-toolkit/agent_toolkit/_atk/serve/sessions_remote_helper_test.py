@@ -1,4 +1,5 @@
 import base64
+import dataclasses
 import importlib.util
 import io
 import json
@@ -14,10 +15,10 @@ import typing
 import pytest
 import quart
 
-from agent_toolkit._atk import place
+from agent_toolkit._atk import place, public_model_prices
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models, shell_routes
-from agent_toolkit._common import session_record_paths
+from agent_toolkit._common import model_pricing, session_record_paths
 from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.serve_sessions_support import (
     _age,
@@ -286,8 +287,15 @@ def test_remote_helper_listing_links_recorded_delegation(tmp_path: pathlib.Path)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("unknown", [False, True])
-async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Path, unknown: bool) -> None:
+@pytest.mark.parametrize(("future", "priced"), [(False, False), (True, False), (True, True)])
+async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Path, future: bool, priced: bool) -> None:
+    """表にないモデルの単価を画面のホストだけが持つ時も、別のホストの記録の推定費用は同じ額になる。  pyfltr: allow-comment"""
+    unknown = future and not priced
+    if priced:
+        saved = tmp_path / "state/agent-toolkit/serve" / public_model_prices.FILENAME
+        saved.parent.mkdir(parents=True)
+        price = model_pricing.ModelPrice((100_000, 0, 0, 200_000), "試験")
+        saved.write_text(public_model_prices.dumps(public_model_prices.Prices({"future-model": price})), encoding="utf-8")
     parent = tmp_path / ".claude/projects/proj/parent.jsonl"
     identity = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     records = [
@@ -324,7 +332,7 @@ async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Pa
             },
         ]
     )
-    if unknown:
+    if future:
         records.append(
             {
                 "type": "assistant",
@@ -366,8 +374,8 @@ async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Pa
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
             "CODEX_HOME": str(tmp_path / "codex"),
-            "XDG_STATE_HOME": str(tmp_path / "state"),
-            "LOCALAPPDATA": str(tmp_path / "state"),
+            "XDG_STATE_HOME": str(tmp_path / "remote-state"),
+            "LOCALAPPDATA": str(tmp_path / "remote-state"),
         }
     )
     runner = _helper_runner(environment, only_op="read")
@@ -386,9 +394,10 @@ async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Pa
     local = await sessions.session_cost(context, "claude", "local", str(parent))
     remote = await sessions.session_detail(context, "claude", "remote", str(parent))
     assert remote["cost"] == local
-    assert local["known_usd"] == pytest.approx(5.0007)
+    known = 5.0007 + (5 if priced else 0)
+    assert local["known_usd"] == pytest.approx(known)
     assert not local["incomplete"]
-    assert local["estimated_usd"] == (None if unknown else pytest.approx(5.0007))
+    assert local["estimated_usd"] == (None if unknown else pytest.approx(known))
     assert local["unknown_responses"] == int(unknown)
     assert local["breakdown"]["claude_subagents"]["known_usd"] == 0
     with pytest.raises(sessions.SessionNotFoundError):
@@ -441,6 +450,37 @@ def test_remote_helper_applies_the_same_exclusion_as_the_local_listing(tmp_path:
 
     assert remote == local == {str(corpus["spoken"]), str(corpus["codex_spoken"])}
     assert all("has_user_message" not in entry for entry in _helper_list(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_half_of_a_cut_emoji_on_a_remote_host_keeps_its_list_readable(tmp_path: pathlib.Path) -> None:
+    remote = tmp_path / "remote"
+    project = remote / ".claude" / "projects" / "proj"
+    for name, message in (("whole", "無事な発話"), ("cut", "切れた\ud83d")):
+        record = _write(project / f"{name}.jsonl", [])
+        entry = {"type": "user", "timestamp": "2026-09-01T00:00:00Z", "message": {"content": message}}
+        record.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    environment = {**os.environ, "HOME": str(remote), "CODEX_HOME": str(remote / "codex")}
+    helper = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
+    resident = subprocess.run(
+        [sys.executable, str(helper), "serve"],
+        input='{"id": 1, "op": "list"}\n',
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        env=environment,
+    )
+    (listed,) = [row for line in resident.stdout.splitlines() if (row := json.loads(line))["type"] == "response"]
+    context = dataclasses.replace(
+        _context(tmp_path / "local", remote_hosts=["remote-host"]), runner=_helper_runner(environment, only_op="list")
+    )
+
+    entries, warnings = await sessions.list_sessions(context)
+
+    assert listed["ok"] and {entry["first_user_message"] for entry in listed["entries"]} == {"無事な発話", "切れた?"}
+    assert {entry.first_user_message for entry in entries} == {"無事な発話", "切れた?"}
+    assert not warnings
 
 
 @pytest.mark.asyncio
@@ -731,7 +771,7 @@ async def test_search_retries_only_timed_out_records_and_keeps_other_matches(tmp
 async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, caplog, rpc, failure, status, kind):
     helper = _load_remote_helper()
 
-    def read(_path, *, compress=None):
+    def read(_path, **_options):
         raise failure("診断対照 token=synthetic-test-value")
 
     monkeypatch.setattr(helper, "_read_payload", read)

@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 from collections.abc import Callable, Sequence
 from typing import Any, BinaryIO, Literal, NamedTuple
+
+from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 
 REDACTED = "[REDACTED]"
 
@@ -330,3 +333,21 @@ def read_diagnostic_tail(stream: BinaryIO, *, limit: int) -> DiagnosticExcerpt:
     while chunk := stream.read(65536):
         tail.feed(chunk)
     return tail.excerpt()
+
+
+def exception_excerpt(error: BaseException, *, chars: int = 600) -> str:
+    """例外の理由を伏せて1行にする。子プロセスの失敗では、終了コードだけでなく標準エラーを理由とする。  pyfltr: allow-comment
+
+    標準エラーは、警告やTracebackの後に原因が出るため末尾を残す。
+    """
+    raw = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+    detail = (raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw or "").strip()
+    if detail:
+        return diagnostic_excerpt(detail, tail_chars=chars, omission="…", collapse_whitespace=True)
+    return diagnostic_excerpt(str(error), prefix_chars=chars, collapse_whitespace=True)
+
+
+def exception_guidance(error: BaseException) -> str:
+    """例外の理由に、例外が持つ次の操作を続けて1行にする。  pyfltr: allow-comment"""
+    action = f"。{NEXT_ACTION_PREFIX}{error.next_action}" if isinstance(error, ActionableError) else ""
+    return (exception_excerpt(error) or type(error).__name__) + action

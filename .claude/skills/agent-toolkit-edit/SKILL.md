@@ -31,7 +31,7 @@ description: >
 | `.ps1`・`.ps1.tmpl`・`.psm1`・`.psd1` | `agent-basics:coding-standards/references/powershell.md` |
 | 採番、生成物の同期、導入後の版の確認と報告、作業ツリーの配布物の挙動の確認、hookが新たに操作を止めた時 | `.claude/skills/agent-toolkit-edit/references/distribution.md` |
 | レビュー担当への指示・モデルの割り当て、評価の事例と合成素材 | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` |
-| 確認要否を定める条文 | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` |
+| 確認要否を定める条文、発話を別の担当に調べさせる手順（`atk-mode`「発話を受けた最初の応答」） | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` |
 | 週次の指示の削減の試行（`review-session`の`ablation`） | `.claude/skills/agent-toolkit-edit/references/ablation.md` |
 
 `agents_server`の共有状態、セッション状態と内部フラグ、環境変数の仕様はコードから読む。
@@ -88,7 +88,6 @@ agent-basicsは分野やプロジェクトの種類も限らずに配る汎用�
   - 配布物の汚染や複製退行を防ぐため、キャッシュ・一時物・可変状態は配布root外へ置く。
     例外では配布物の照合と複製の両方から除き、生成・更新・欠落による再接続と照合の退行を検査する。
   - 起動遅延を防ぐため`initialize`とツール発見はサービスの準備待ちから分け、実行用Managerや余分なリースを作らず即答する。
-  - 退役世代の誤復帰を防ぐため再接続では旧世代を起こさず、新世代の受付を保つ。
   - stdoutのパイプが閉塞してもSIGTERMで終了コードを保って終了し、残留プロセスを防ぐため発見用の子を回収する。
   - 担当交代後も前任の子を交代記録から引き継ぎ、再試行による上書きや破損記録は無視して続ける。
   - 外部同期の失敗は隔離し、ローカル移行・MCP起動・通常操作を止めずに続ける。

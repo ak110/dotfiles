@@ -50,7 +50,7 @@ def test_plugin_update_reclaims_hook_process_after_reader_start_failure(
         for stream in (child.stdin, child.stdout):
             if stream is not None:
                 rescue.callback(stream.close)
-        rescue.callback(common.stop_process_tree, child)
+        rescue.callback(common.stop_owned_process, child)
         return child
 
     def fail_start(_reader: threading.Thread, **_kwargs: Any) -> None:

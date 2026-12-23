@@ -64,10 +64,10 @@ async def test_wait_reads_only_changed_child_records(monkeypatch: pytest.MonkeyP
     manager.sessions[parent.session_id] = parent
     try:
         for _ in range(20):
-            await manager._process_auto_resume(process_controls=False)
+            await manager._process_auto_resume()
         assert sorted(source_reads) == ["first", "second"]
         _write_record(session_registry.registry_directory() / "second.json", turn=2)
-        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume()
         assert source_reads[2:] == ["second"]
         assert parent.live_child_session_ids == {"first", "second"}
     finally:

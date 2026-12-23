@@ -220,3 +220,21 @@ class TestGenerateAuthorizedKeys:
         assert "new@host" in lines[1]
         if sys.platform != "win32":
             assert target.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("name", ["config", "authorized_keys"])
+def test_public_update_writes_through_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    ssh_dir = tmp_path / ".ssh"
+    (ssh_dir / "conf.d").mkdir(parents=True)
+    (ssh_dir / "conf.d/a.conf").write_text("Host a\n", encoding="utf-8")
+    (ssh_dir / "conf.d/authorized_keys").write_text("local entry\n", encoding="utf-8")
+    target = tmp_path / "shared"
+    target.write_text("", encoding="utf-8")
+    try:
+        (ssh_dir / name).symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"実リンク作成権限なし: {exc}")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert update_ssh_config.run().changed
+    assert (ssh_dir / name).is_symlink()
+    assert target.read_text(encoding="utf-8") == {"config": "Host a\n", "authorized_keys": "local entry\n"}[name]

@@ -36,12 +36,12 @@ async def test_explore_rechecks_preconditions_once(monkeypatch, tmp_path, classi
         await owner._advance_child_session_wait(session)  # noqa: SLF001
     assert len(prompts) == 1
     assert "形式違反と判定したものではない" in prompts[0]
-    assert "未完了の単位・再開条件を識別" not in prompts[0]
+    assert "返却形式の契約に適合しない" not in prompts[0]
     assert "試した手段と再開条件" in prompts[0] and "権限拒否・認可不足の回避は求めない" in prompts[0]
     assert session.effort == "low"
     assert not session.effort_history
     if fault == "delivery":
-        assert session.status == "failed" and session.agent_message == message
+        assert session.status == "completed" and session.agent_message == message
         assert session.error["nextAction"]
     else:
         cli_turn.finalize_turn(session, {"status": "completed", "agent_message": message, "error": None})
@@ -75,5 +75,5 @@ async def test_invalid_result_recovery_explains_why_format_matters(monkeypatch, 
         await owner._advance_child_session_wait(session)  # noqa: SLF001
     assert len(prompts) == 1
     assert "返却形式の契約に適合しない" in prompts[0]
-    assert "未完了の単位・再開条件を識別" in prompts[0]
+    assert "未完了の単位を読み分けられる" in prompts[0]
     assert "権限拒否・認可不足の回避は求めない" in prompts[0]

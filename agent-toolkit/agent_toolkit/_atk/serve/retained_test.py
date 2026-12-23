@@ -22,6 +22,7 @@ from agent_toolkit._atk.serve import (
     usage_routes,
 )
 from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._testing.serve_sessions_support import _context
 
 
@@ -48,11 +49,14 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
             return {"status": {"at": args["at"], "lanes": 1}}
         if operation == process_loop_remote.REPORTS:
             return {"reports": []}
+        if operation == process_loop_remote.REPOSITORIES:
+            return {"repositories": []}
         return {"events": [], "before": None}
 
     context = _context(tmp_path, remote_hosts=["zeta", "alpha"], ssh_runner=ssh)
     monkeypatch.setattr(process_loop_remote, "running_places", locate)
     monkeypatch.setattr(process_loop_remote, "read", read)
+    monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [])
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: context.remote_hosts)
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: context.remote_hosts)
@@ -83,6 +87,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
                 "usage/payg-budget",
                 "agents/hosts",
                 "process-loop/reports",
+                "process-loop/repositories",
                 "process-loop/transcript",
                 "process-loop/status",
             ):
@@ -206,7 +211,7 @@ async def test_initial_reads_share_inflight_local_samples(tmp_path: pathlib.Path
 @pytest.mark.asyncio
 async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeypatch: pytest.MonkeyPatch) -> None:
     app = quart.Quart(__name__)
-    subscribers: set[asyncio.Queue[str]] = set()
+    subscribers: set[NoticeQueue] = set()
     app.config["SESSIONS_CONTEXT"] = types.SimpleNamespace(
         state=types.SimpleNamespace(subscribers=subscribers, lock=asyncio.Lock())
     )
@@ -229,7 +234,7 @@ async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeyp
         await asyncio.sleep(0.4)
         assert calls["watched"] == 1
         assert calls["always"] >= 4
-        subscribers.add(asyncio.Queue())
+        subscribers.add(NoticeQueue())
         while calls["watched"] < 3:
             await asyncio.sleep(0.01)
         subscribers.clear()

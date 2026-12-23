@@ -182,6 +182,13 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     nav.append(picker);
   }
+  // 読み込めなかった画面は、押しても動かない操作を押せる見た目にしない。 pyfltr: allow-comment
+  for (const name of screens.keys()) {
+    for (const area of document.querySelectorAll(`#screen-${name} [data-starting]`)) {
+      area.inert = false;
+      area.removeAttribute("data-starting");
+    }
+  }
   showScreen(initialName);
   void screens.get(initialName)?.init();
   for (const [name, screen] of screens) {

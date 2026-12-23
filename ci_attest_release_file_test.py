@@ -10,11 +10,6 @@ from _test_helpers import REPO_ROOT, load_workflow, workflow_jobs, workflow_mapp
 
 _ACTION = "./.github/actions/attest-release-file"
 _SIGNER = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
-_LAUNCHER_PUBLICATION = (
-    "github.event_name == 'push' && "
-    "(startsWith(github.ref, 'refs/heads/release/') || "
-    "(github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))"
-)
 _OK = "success() && !cancelled()"
 _CONDITIONS = {
     _OK: None,
@@ -23,10 +18,8 @@ _CONDITIONS = {
 }
 
 
-def _allows(step: dict[str, object], status: str, outcomes: dict[str, str], *, publication: bool = True) -> bool:
+def _allows(step: dict[str, object], status: str, outcomes: dict[str, str]) -> bool:
     condition = step.get("if")
-    if condition == _LAUNCHER_PUBLICATION:
-        return status == "success" and publication
     if condition is None:
         return status == "success"
     required = _CONDITIONS[str(condition)]
@@ -119,13 +112,12 @@ def test_release_file_upload_requires_a_successful_attestation(
     launcher = job_name == "atk-launcher-build"
     if launcher:
         asset_name = f"atk-launcher-{config['target']}" + (".exe" if runner == "windows-latest" else "")
-        assert job["if"] == f"needs.common-ci-owner.outputs.rust == 'true' || ({_LAUNCHER_PUBLICATION})"
+        assert job["if"] == "needs.common-ci-owner.outputs.launcher_release == 'true'"
     else:
         asset_name = str(config["asset"])
         assert job["if"] == "needs.common-ci-owner.outputs.statusline_release == 'true'"
     caller = next(step for step in steps if step.get("uses") == _ACTION)
     upload = steps[-1]
-    expected = _LAUNCHER_PUBLICATION if launcher else None
     path_expression = "${{ env.ASSET }}" if launcher else "${{ matrix.asset }}"
     assert steps[-2] == caller and str(upload["uses"]).startswith("actions/upload-artifact@")
     assert steps[0]["with"] == {"ref": "${{ github.sha }}", "persist-credentials": "false"}
@@ -135,7 +127,7 @@ def test_release_file_upload_requires_a_successful_attestation(
         "attestations": "write",
         "artifact-metadata": "write",
     }
-    assert caller.get("if") == upload.get("if") == expected
+    assert "if" not in caller and "if" not in upload
     assert caller.get("continue-on-error") is None and upload.get("continue-on-error") is None
     assert workflow_mapping(caller["with"])["subject-path"] == workflow_mapping(upload["with"])["path"] == path_expression
     action_path = REPO_ROOT / _ACTION / "action.yml"
@@ -162,13 +154,12 @@ def test_release_file_upload_requires_a_successful_attestation(
     }.get(case, {})
     status = "failure" if case == "build-failed" else "success"
     attempts = []
-    eligible = case != "ineligible"
-    job_ran = eligible or launcher
-    if job_ran and _allows(caller, status, {}, publication=eligible):
+    job_ran = case != "ineligible"
+    if job_ran and _allows(caller, status, {}):
         status, attempts = _run_attestation(inner, tmp_path, asset, source_sha, injected)
     assert len(attempts) == calls
     assert all(row[1:] == (_SIGNER, source_sha, asset_name, digest) for row in attempts)
     assert status == final_status
-    assert (job_ran and _allows(upload, status, {}, publication=eligible)) is published
+    assert (job_ran and _allows(upload, status, {})) is published
     if published:
         assert asset.read_bytes() == payload

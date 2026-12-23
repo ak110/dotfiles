@@ -80,7 +80,7 @@ def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | N
             if required and name not in kept:
                 missing.append(name)
             continue
-        data = _read(source)
+        data = attachments.read_source(source)
         if name not in kept or kept[name].read_bytes() != data:
             added.append((name, data))
     if missing:
@@ -93,14 +93,3 @@ def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | N
     with tempfile.TemporaryDirectory() as scratch, attachments.Changes(added=added).applied(pathlib.Path(scratch), "check.md"):
         pass
     return attachments.Changes(added=added)
-
-
-def _read(source: pathlib.Path) -> bytes:
-    try:
-        with source.open("rb") as file:
-            # pyfltr: allow-comment 上限を超えたことが分かる分だけ読み、拒否は保存と同じ検査に任せる。
-            return file.read(attachments.SCREEN_LIMITS["file"] + 1)
-    except OSError as error:
-        raise WebInputError(
-            f"添付を読めない: {source}（{error}）", next_action="ファイルの読み取り権限を確認して再実行する"
-        ) from error

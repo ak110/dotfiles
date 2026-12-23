@@ -1,8 +1,8 @@
 [package]
 name = "claude-statusline"
-version = "0.12.14"
+version = "0.12.15"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 publish = false
 description = "Claude Code statusLine用CLI"
 
@@ -14,7 +14,7 @@ path = "src/main.rs"
 serde_json = "1"
 unicode-width = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [profile.release]
 strip = true

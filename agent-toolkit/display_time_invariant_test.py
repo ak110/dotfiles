@@ -74,11 +74,19 @@ _ALLOWED = (
 )
 
 
+# `_PATTERNS`と`_STRFTIME`のいずれかに当たる行が必ず持つ語。全行へ全パターンを当てる時間を省く。  pyfltr: allow-comment
+_CANDIDATE = re.compile(r"strftime|isoformat|toISOString|Intl\.|\.toLocale|%[zZ]|resets_at_iso")
+
+
 def _violations(relative: str, text: str) -> list[str]:
     if relative in _FORMATTERS:
         return []
     found = []
+    if _CANDIDATE.search(text) is None:
+        return found
     for number, line in enumerate(text.splitlines(), start=1):
+        if _CANDIDATE.search(line) is None:
+            continue
         reasons = [label for label, pattern in _PATTERNS if pattern.search(line)]
         # ファイル名に使えない`:`・`/`・空白を含む書式は表示用とみなす。 pyfltr: allow-comment
         reasons += ["区切り記号付きのstrftime" for match in _STRFTIME.finditer(line) if re.search(r"[:/ ]", match["format"])]

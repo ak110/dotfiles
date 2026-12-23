@@ -141,7 +141,6 @@ class CliTurnManager:
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = False
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = False
     """中断の要求にturnの識別子を使わない。"""
-    ORPHAN_TAKEOVER: typing.ClassVar[bool] = False
     """所有者のいない登録簿の記録を、委譲先CLIの記録から終了として引き継がない。"""
 
     @staticmethod
@@ -149,17 +148,13 @@ class CliTurnManager:
         """起動直後の失敗で終了したsessionの除外理由として、CLIの標準エラー出力か失敗の本文を返す。
 
         2turn目以降かモデルの出力を観測した後の失敗は、稼働中の単発の失敗として候補を除外しない。
-
-        返却形式の回復を経た失敗は`message`を持たないため、形式の不足を理由にする。
-        本文はsessionの記録で読む。  pyfltr: allow-comment
+        pyfltr: allow-comment
         """
         error = engine_availability.failure_error(session)
         if error is None or session.turn_seq > 1 or session.current_turn_output_observed:
             return None
         if text := error.get("stderr") or error.get("message"):
             return str(text)
-        if contract := error.get("resultContract"):
-            return f"{session.engine}の返却が形式を満たさない: {contract}"
         return f"{session.engine} CLI failed"
 
     def __init__(

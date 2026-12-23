@@ -76,7 +76,8 @@ euryaleの負荷は2026年11月から何度も直したが、12月19日の時点
    見つけた原因の一部だけを直すときは、残した原因と量をAWIへ書き、閉じた扱いにしない。
    AWIの完成条件には、反映後に手順4で測ることと、減ったと認める線（例: 「3つの合計が2.05コアから1.27コア以下になる」）を書く。
    実際に測った値は、反映後に判定する時に書き足す。
-   この条件は反映後にしか判定できないため、反映だけでは採用せず、測るまでAWIを閉じない（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）。
+   この条件は反映後にしか判定できないため、統合の前に`atk wi check-after-release`で期日付きの別のAWIに分け、元のAWIは採用する（`agent-toolkit:process-wi/references/integration.md`「公開後の確認」）。
+   分けたAWIには、手順1で書いたホスト名・保存先・`--windows`の値、手順4の測定、減ったと認める線を書き、測るまで減ったと報告しない。
 4. 反映後に同じ条件で測る: 手順1と同じホストで、同じ区間数と長さで測る。
    手順1の例なら、測定先で`python3 -I scripts/host_load_ledger.py --windows 10 --baseline <手順1の保存先>`を実行する。
    同じ保存先に`--save`を指定すると基準の記録を上書きする。
@@ -100,7 +101,7 @@ euryaleの負荷は2026年11月から何度も直したが、12月19日の時点
 手順4で、作業中の担当の人数と基準の人数を、この順に1回表示するコマンドは次のとおりである。
 
 ```bash
-uv run --frozen python -c "from agent_toolkit._agents_server import admission as a; d = a.resolve_limit(a.DEFAULT_SETTING).value; print(a.observe().working, min(a.configured_limit().value or d, d))"
+uv run --frozen python -c "from agent_toolkit._agents_server import admission as a; from agent_toolkit._atk import config_defaults as c; d = a.resolve_limit(c.default_value(a.CONFIG_KEY)).value; print(a.observe().working, min(a.configured_limit().value or d, d))"
 ```
 
 2026年12月20日から23日14時20分までのcirce（8コア）の記録では、担当が増えた時にCPUを使い切る原因は、特定の道具でなく、同時に走る仕事の合計を抑える仕組みがないことだった。

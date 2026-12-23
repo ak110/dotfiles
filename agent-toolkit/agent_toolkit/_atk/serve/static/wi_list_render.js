@@ -310,14 +310,14 @@ export function renderEntries(warnings = [], announce = false) {
   }
 }
 
-export function buildQuery(page = wiState.currentPage) {
+export function buildQuery(page = wiState.currentPage, mode = wiState.displayMode) {
   const parameters = new URLSearchParams();
-  if (wiState.displayMode === 'waiting') {
+  if (mode === 'waiting') {
     parameters.set('view', 'waiting');
     parameters.set('page', String(page));
     return parameters;
   }
-  if (wiState.displayMode === 'normal') {
+  if (mode === 'normal') {
     return new URLSearchParams({view: 'normal', type: 'all', status: 'active', answered: 'all', page: String(page)});
   }
   parameters.set('type', byId('kind-filter').value);

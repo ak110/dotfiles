@@ -9,6 +9,9 @@ const antigravity = document.getElementById("usage-antigravity");
 const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
 let waitingForUpdate = false;
+// pyfltr: allow-comment 自動の読み直しの間に押された「再取得」。読み直しが終わったら、改めて取得を求める。
+let waitingForRefresh = false;
+let refreshingByUser = false;
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
 let pending = false;
@@ -302,9 +305,12 @@ async function request(path, body) {
 async function update(force) {
   if (pending) {
     waitingForUpdate = true;
+    if (force) waitingForRefresh = true;
+    renderRefreshButton();
     return;
   }
   pending = true;
+  refreshingByUser = force;
   if (!data) document.getElementById("usage-loading").hidden = false;
   renderRefreshButton();
   try {
@@ -331,12 +337,15 @@ async function update(force) {
     setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
   } finally {
     pending = false;
+    refreshingByUser = false;
+    const refreshNext = waitingForRefresh;
+    waitingForRefresh = false;
     renderRefreshButton();
     document.getElementById("usage-loading").hidden = true;
     antigravityLoading.hidden = !data?.antigravity_refreshing;
     if (waitingForUpdate) {
       waitingForUpdate = false;
-      void update(false);
+      void update(refreshNext);
     }
   }
 }
@@ -397,12 +406,13 @@ function retryFromNotice() {
 }
 
 function renderRefreshButton() {
-  const busy = pending || Boolean(data?.refreshing);
+  // pyfltr: allow-comment 値を示した後の自動の読み直しの間は押せるので、処理中と示さない。
+  const busy = (pending && !data) || refreshingByUser || waitingForRefresh || Boolean(data?.refreshing);
   setBusy(refreshButton, busy);
 }
 
 function refreshProviders() {
-  if (!pending && !data?.refreshing) return update(true);
+  if (!refreshingByUser && !waitingForRefresh && !data?.refreshing) return update(true);
 }
 
 function visibility() {

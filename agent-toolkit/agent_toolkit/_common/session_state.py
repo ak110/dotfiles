@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import hashlib
 import json
@@ -27,6 +26,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Generator
+lazy import argparse
 
 from agent_toolkit._common import state_paths
 from agent_toolkit._common import transcript as _transcript
@@ -42,7 +42,6 @@ _FILENAME_PREFIX = "claude-agent-toolkit-"
 _FILENAME_SUFFIX = ".json"
 _LOCK_SUFFIX = ".lock"
 _INHERITED_FROM_SESSION_KEY = "inherited_from_session_id"
-_WARN_NOTICE_COUNTS_KEY = "warn_notice_counts"
 _TRANSCRIPT_SESSION_ID_KEYS = ("sessionId", "session_id")
 _SCAN_CURSOR_SUFFIX = ".inherit-scan.json"
 _SCAN_ANCHOR_BYTES = 128

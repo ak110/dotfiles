@@ -5,6 +5,7 @@ import functools
 import importlib.machinery
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -38,16 +39,52 @@ def _shard(tests: tuple[pathlib.Path, ...], shard: int) -> list[pathlib.Path]:
     return list(tests[shard::_SHARDS])
 
 
-def _ordinary_imports(tree: ast.Module) -> set[str]:
+# 文字列の中の行も含めて、importする名前の候補を本文から拾う。行継続は別に扱う。  pyfltr: allow-comment
+_IMPORT_LINE = re.compile(
+    r"(?:^|[;:])[ \t]*(?:lazy[ \t]+)?(?:from[ \t]+(?P<module>[^\s;#]+)|import[ \t]+(?P<names>[^;#\n]+))",
+    re.MULTILINE,
+)
+_CONTINUED_IMPORT = re.compile(r"\b(?:from|import)\b[^\n]*\\\n")
+
+
+def _may_have_unresolved_import(source: str, directory: pathlib.Path, search_path: tuple[str, ...]) -> bool:
+    """本文のimportらしい行に、解決できない名前がありうるかを返す。
+
+    試験の全件の構文解析は毎回10秒を超えるため、全ての候補が解決するファイルを先に除く。
+    候補は実際のimportを必ず含むので、見逃しは増えない。
+    pyfltr: allow-comment
+    """
+    if _CONTINUED_IMPORT.search(source) is not None:
+        return True
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for match in _IMPORT_LINE.finditer(source):
+        if (module := match["module"]) is not None:
+            names.add(module.split(".")[0])
+        else:
+            names.update(part.strip().split(" ")[0].split(".")[0] for part in match["names"].split(","))
+    names.discard("")
+    return any(not _resolves(name, directory, search_path) for name in names)
+
+
+def _imports(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    # importは文にだけ現れるため、式の中はたどらない。  pyfltr: allow-comment
+    statements: list[ast.AST] = [tree]
+    for node in statements:
         if isinstance(node, ast.Import):
             names.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             names.add(node.module.split(".")[0])
-        elif isinstance(node, ast.Call) and (_adds_sys_path(node.func) or _is_temporary_sys_path(node.func)):
-            return set()
+        for field in ("body", "handlers", "orelse", "finalbody", "cases"):
+            statements.extend(getattr(node, field, ()))
     return names
+
+
+def _changes_search_path(tree: ast.Module) -> bool:
+    return any(
+        isinstance(node, ast.Call) and (_adds_sys_path(node.func) or _is_temporary_sys_path(node.func))
+        for node in ast.walk(tree)
+    )
 
 
 def _adds_sys_path(func: ast.expr) -> bool:
@@ -68,16 +105,27 @@ def _is_temporary_sys_path(func: ast.expr) -> bool:
 
 
 def _unresolved_imports(path: pathlib.Path, search_path: tuple[str, ...]) -> list[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    unresolved = []
-    for name in sorted(_ordinary_imports(tree)):
-        if local_import_exists(path.parent, name):
-            continue
-        if name in sys.stdlib_module_names or name in sys.builtin_module_names:
-            continue
-        if importlib.machinery.PathFinder.find_spec(name, list(search_path)) is None:
-            unresolved.append(name)
-    return unresolved
+    source = path.read_text(encoding="utf-8")
+    if not _may_have_unresolved_import(source, path.parent, search_path):
+        return []
+    tree = ast.parse(source, filename=str(path))
+    unresolved = [name for name in sorted(_imports(tree)) if not _resolves(name, path.parent, search_path)]
+    # 探索パスを加える試験は対象外にする。全節をたどる判定のため、解決できない名前がある時だけ確かめる。  pyfltr: allow-comment
+    return [] if unresolved and _changes_search_path(tree) else unresolved
+
+
+def _resolves(name: str, directory: pathlib.Path, search_path: tuple[str, ...]) -> bool:
+    return (
+        name in sys.stdlib_module_names
+        or name in sys.builtin_module_names
+        or _installed(name, search_path)
+        or local_import_exists(directory, name)
+    )
+
+
+@functools.cache
+def _installed(name: str, search_path: tuple[str, ...]) -> bool:
+    return importlib.machinery.PathFinder.find_spec(name, list(search_path)) is not None
 
 
 def _violations(root: pathlib.Path, tests: list[pathlib.Path], search_path: tuple[str, ...]) -> list[str]:

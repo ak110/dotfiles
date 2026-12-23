@@ -8,12 +8,64 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import short_operations
 from agent_toolkit._atk.loop import message_box
 from agent_toolkit._common.private_notes import PRIVATE_NOTES_ENV
 from agent_toolkit._testing.atk_support import _assert_review_table_recovery_error, _isolate_agent_and_managed_temp_environment
 from agent_toolkit._testing.message_box_support import clone
 
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ("wi show 20260101-000000-001.md", True),
+        ("agents list", True),
+        ("wi process-loop status", True),
+        ("agents list --watch", False),
+        ("agents logs --follow", False),
+        ("agents wait", False),
+        ("wi wait --timeout 60", False),
+        ("wi process-loop run", False),
+        ("wi process-loop dotfiles-candidate --json", False),
+        ("wi process-loop tell --status msg-1 --wait 5", False),
+        ("wi process-loop tell --status msg-1 --wait=5", False),
+        ("agents start --arguments {}", False),
+        ("agents send-message --arguments {}", False),
+        ("agents kill --arguments {}", False),
+        ("agents stop --arguments {}", False),
+        ("agents transfer-ownership --arguments {}", False),
+        ("agents effort up", False),
+        ("agents list --wat", False),
+        ("agents start-submit --arguments {}", True),
+        ("agents start-status --arguments {}", True),
+        ("config set process_loop_service true", False),
+        ("config update", False),
+        ("config get process_loop_service", True),
+        ("wi answer", False),
+        ("wi add --target-repo .", False),
+        ("wi add --body-file=body.md", True),
+        ("wi add --type=uwi --question-file question.md", True),
+        ("wi edit 20260101-000000-001.md", False),
+        ("wi edit 20260101-000000-001.md --body-file body.md", True),
+        ("wi edit 20260101-000000-001.md --cooldown-until=", True),
+        ("wi adopt --all --target-repo .", False),
+        ("wi adopt --al --target-repo .", False),
+        ("wi adopt --all --yes --target-repo .", True),
+        ("wi adopt 20260101-000000-001.md", True),
+        ("wi show --all", True),
+        ("wi process-loop candidates --all", True),
+        ("wi", True),
+        ("wi add --help", True),
+        ("wi unknown-operation", False),
+        ("serve", False),
+        ("run-skill process-wi", False),
+        ("", False),
+    ],
+)
+def test_only_short_operations_defer_all_imports(arguments: str, expected: bool) -> None:
+    assert short_operations.defers_all_imports(arguments.split()) is expected
 
 
 def test_process_loop_commands_only_accept_the_current_orchestrator(

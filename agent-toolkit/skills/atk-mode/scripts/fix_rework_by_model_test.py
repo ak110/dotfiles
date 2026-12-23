@@ -49,8 +49,6 @@ def _collect(repository: pathlib.Path) -> dict[str, Any]:
         _DAY0 - datetime.timedelta(hours=1),
         _DAY0 + datetime.timedelta(days=12),
         paths=["agent-toolkit"],
-        window=datetime.timedelta(days=7),
-        min_age=datetime.timedelta(hours=3),
         now=_DAY0 + datetime.timedelta(days=12),
     )
 

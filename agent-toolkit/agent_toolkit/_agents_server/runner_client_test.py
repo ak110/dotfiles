@@ -10,6 +10,7 @@ import asyncio
 import json
 import pathlib
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -33,7 +34,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Legacy, Place, conversation, ended, start_explore
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, conversation, ended, start_explore, until
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -71,7 +72,7 @@ async def test_start_followup_wait_and_stop(
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "依頼2件" in out and "依頼1件" not in out, out
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"] == {"status": "accepted"}
+        assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"]["mark"] == "accepted"
 
         assert await runner_client.stop(agent_id) == {}
         with pytest.raises(ActionableError, match="stopped"):
@@ -99,49 +100,116 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("message", "error", "guidance", "receipt"),
+    [
+        ("待機中: child", {"heldResultFinalized": True}, "`show`", False),
+        ("最終結果", {"unobservedSessions": ["child-1"]}, "`send_message`で元の委譲先に`atk agents wait`", True),
+    ],
+)
+async def test_kill_guides_what_to_do_with_the_returned_result(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    error: dict[str, Any],
+    guidance: str,
+    receipt: bool,
+) -> None:
+    result = {"status": "completed", "agent_message": message, "error": error}
+    interrupt = runner.RunnerManager.kill
+
+    async def kill(self: runner.RunnerManager, *arguments: Any, **options: Any) -> Any:
+        await interrupt(self, *arguments, **options)
+        return result
+
+    monkeypatch.setattr(runner.RunnerManager, "kill", kill)
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="scope-review")
+        answer = await mcp_tools.kill(started["session_id"])
+        assert answer["error"] == error and answer["agent_message"] == message
+        assert guidance in answer["next_action"]
+        assert ("レビュー結果を受領しました" in answer["next_action"]) is receipt
+        assert ("read_requirements" in answer) is receipt
+    assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+async def test_kill_without_waiting_leaves_the_result_to_the_wait(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    monkeypatch.setattr(Engine, "interrupt", AsyncMock())
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        assert (await mcp_tools.kill(agent_id, timeout=0, stop=stop))["status"] == "running"
+        place.release.set()
+        await ended(agent_id)
+    assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout", [0, 30])
+async def test_kill_result_survives_a_runner_that_stops_before_the_end(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: int
+) -> None:
+    """落ちた後の担当の終わりは、応答を待つ中断へ返すか、待機で1回だけ届ける。  pyfltr: allow-comment"""
+    monkeypatch.setattr(Engine, "interrupt", AsyncMock())
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        killing = asyncio.create_task(mcp_tools.kill(agent_id, timeout=timeout))
+        if timeout:
+            with agents_db.connect() as connection:
+                await until(lambda: any(row["kind"] == "interrupt" for row in agents_db.open_requests(connection, agent_id)))
+        else:
+            assert (await killing)["status"] == "running"
+        place.crashes = True
+        await ended(agent_id)
+        place.crashes = False
+        place.ensure()
+        with agents_db.connect() as connection:
+            await until(lambda: not agents_db.open_requests(connection, agent_id))
+        await ended(agent_id)
+        assert (await killing)["status"] == ("interrupted" if timeout else "running")
+    with agents_db.connect() as connection:
+        reports = [json.loads(row["body"])["status"] for row in agents_db.pending_reports(connection, [agent_id])]
+    assert reports == ([] if timeout else ["interrupted"])
+
+
+@pytest.mark.asyncio
+async def test_agent_survives_a_long_write_of_another_process(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agents_db, "WRITE_WAIT_SECONDS", 0.3)
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller))["session_id"]
+        with agents_db.connect() as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            place.release.set()
+            await asyncio.sleep(1.0)
+            writer.execute("ROLLBACK")
+        await ended(agent_id)
+        with agents_db.connect() as connection:
+            selected = agents_db.agent(connection, agent_id)
+    assert selected is not None and (selected["state"], selected["fail_count"]) == ("done", 0)
+    assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
 async def test_start_nobody_takes_is_withdrawn_and_runs_on_the_current_side(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     place.takes = False
     monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.05)
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        legacy = Legacy()
-        assert await start_explore(manager, caller, legacy) == legacy.response
+        with pytest.raises(ActionableError):
+            await start_explore(manager, caller)
     with agents_db.connect() as connection:
         (row,) = connection.execute("SELECT id, state FROM agents").fetchall()
     assert row["state"] == "closed"
     assert runner.run(row["id"]) == 0
     assert place.prompts == [], "取り下げた起動をrunnerも実行した"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("environment", "model_type", "setting"),
-    [
-        pytest.param({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, HAIKU, None, id="delegated-caller"),
-        pytest.param({}, HAIKU, "legacy", id="setting"),
-    ],
-)
-async def test_start_outside_the_new_side_uses_the_current_side(
-    caller: pathlib.Path,
-    place: Place,
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    environment: dict[str, str],
-    model_type: str,
-    setting: str | None,
-) -> None:
-    if setting is not None:
-        with agents_db.connect() as connection:
-            agents_db.set_setting(connection, runner_client.NEW_STARTS, setting)
-        monkeypatch.setattr(runner_client, "_starts_legacy", _original_starts_legacy)
-    async with conversation(tmp_path, monkeypatch, **environment) as (manager, _backend):
-        legacy = Legacy()
-        assert await start_explore(manager, caller, legacy, model_type) == legacy.response
-    assert agents_db.rows() == [] and place.prompts == []
-
-
-_original_starts_legacy = runner_client._starts_legacy
 
 
 @pytest.mark.asyncio
@@ -155,7 +223,7 @@ async def test_process_loop_agents_belong_to_the_supervisor(
     (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "root-session"}), encoding="utf-8")
     place.release.set()
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        orchestrator = await start_explore(manager, caller, Legacy(), "orchestrate")
+        orchestrator = await start_explore(manager, caller, "orchestrate")
     environment = {
         "supervisor": {},
         "new-orchestrator": {agents_db.AGENT_ENV: orchestrator["session_id"], "AGENT_TOOLKIT_DELEGATED_SESSION": "1"},
@@ -167,8 +235,7 @@ async def test_process_loop_agents_belong_to_the_supervisor(
         },
     }[starter]
     async with conversation(tmp_path, monkeypatch, **environment) as (manager, _backend):
-        started = await start_explore(manager, caller, Legacy())
-        assert started["session_id"] in {row["session_id"] for row in runner_client.listed(manager, True)}
+        started = await start_explore(manager, caller)
     with agents_db.connect() as connection:
         agent = agents_db.agent(connection, started["session_id"])
     assert agent is not None
@@ -185,10 +252,8 @@ async def test_failed_start_is_reported_without_a_second_attempt(
 ) -> None:
     place.start_error = RuntimeError("起動の失敗")
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        legacy = Legacy()
         with pytest.raises(ActionableError, match="起動の失敗"):
-            await start_explore(manager, caller, legacy)
-        assert legacy.calls == 0
+            await start_explore(manager, caller)
 
 
 @pytest.mark.asyncio
@@ -203,7 +268,7 @@ async def test_every_engine_runs_and_continues_on_the_new_side(
 ) -> None:
     place.release.set()
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        started = await start_explore(manager, caller, Legacy(), f"{engine}:gpt-test/medium")
+        started = await start_explore(manager, caller, f"{engine}:gpt-test/medium")
         agent_id = started["session_id"]
         assert agents_db.is_agent_id(agent_id) and started["engine"] == engine
         await ended(agent_id)
@@ -219,7 +284,7 @@ async def test_next_candidate_may_use_another_engine(
 ) -> None:
     place.missing = {"agy"}
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        started = await start_explore(manager, caller, Legacy(), f"agy:gemini-test/low,{HAIKU}")
+        started = await start_explore(manager, caller, f"agy:gemini-test/low,{HAIKU}")
         assert started["engine"] == "claude"
 
 
@@ -234,7 +299,7 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
     """子の起動をエンジンの出力から読めなくても、DBの親子の対応から子を待つ。  pyfltr: allow-comment"""
     place.waits_for_child = True
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        parent = (await start_explore(manager, caller, Legacy(), "opencode:test/model"))["session_id"]
+        parent = (await start_explore(manager, caller, "opencode:test/model"))["session_id"]
         child: dict[str, Any] = {
             "agent_id": "a2-child",
             "owner_root": "root-session",
@@ -268,13 +333,13 @@ async def test_send_to_a_busy_engine_is_answered_at_once_and_delivered_next(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller, Legacy(), "agy:gemini-test/low"))["session_id"]
+        agent_id = (await start_explore(manager, caller, "agy:gemini-test/low"))["session_id"]
         assert (await mcp_tools.send_message(agent_id, "追加", delivery_id="d"))["delivery"] == "queued"
         assert len(place.prompts) == 1
         place.release.set()
         await ended(agent_id)
         assert len(place.prompts) == 2 and "追加" in place.prompts[1]
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d"))["delivery"] == {"status": "accepted"}
+        assert (await mcp_tools.show_session(agent_id, delivery_id="d"))["delivery"]["mark"] == "accepted"
 
 
 @pytest.mark.asyncio
@@ -286,9 +351,8 @@ async def test_runner_agent_starts_only_children_of_the_new_side(
         writer = await mcp_tools.start(
             str(caller), prompt=_REQUEST, mode="write", model_type=HAIKU, model_override="user_instruction"
         )
-        legacy = Legacy()
-        child = await start_explore(manager, caller, legacy)
-        assert legacy.calls == 0 and backend.prompts == []
+        child = await start_explore(manager, caller)
+        assert backend.prompts == []
         with agents_db.connect() as connection:
             children = [row["id"] for row in agents_db.children(connection, "a2-parent")]
         assert children == [writer["session_id"], child["session_id"]]
@@ -382,7 +446,7 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
 ) -> None:
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        agent_id = (await start_explore(manager, caller, Legacy()))["session_id"]
+        agent_id = (await start_explore(manager, caller))["session_id"]
         place.crashes = True
         await ended(agent_id)
         while _conversation_state(agent_id)[0] != "done":
@@ -483,9 +547,7 @@ async def test_lane_has_one_worker_until_it_ends_and_its_successor_may_take_over
         async def start() -> Any:
             override = "モデル設定の上書き: 工程=delegate; 指定値=claude:haiku/low; 区分=user_instruction。"
             with state.MODEL_OVERRIDE_RECORD.set(override):
-                return await runner_client.start(
-                    manager, "delegate", prompt, str(caller), label=None, model_type=HAIKU, legacy=Legacy()
-                )
+                return await runner_client.start(manager, "delegate", prompt, str(caller), label=None, model_type=HAIKU)
 
         worker = (await start())["session_id"]
         assert lane_workers.is_working(lane)

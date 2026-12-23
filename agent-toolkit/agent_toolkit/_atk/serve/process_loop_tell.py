@@ -80,7 +80,7 @@ def status(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any] | N
 def register(app: quart.Quart, private_notes: pathlib.Path) -> None:
     @app.post("/api/process-loop/tell")
     async def tell_post() -> tuple[dict[str, typing.Any], int]:
-        # pyfltr: allow-comment 介入の会話を起動する要求と同じく、別のサイトからの要求とJSON以外の本文を受け付けない。
+        # pyfltr: allow-comment ほかの書き込みAPIと同じく、別のサイトからの要求とJSON以外の本文を受け付けない。
         if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
             return {"error": "別のサイトから送れません"}, 403
         if not quart.request.is_json:

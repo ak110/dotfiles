@@ -1,5 +1,4 @@
 import contextlib
-import hashlib
 import os
 import pathlib
 import platform
@@ -9,7 +8,7 @@ import sys
 
 lazy import httpx
 
-from pytools._internal import common, http_retry, post_apply_outcome
+from pytools._internal import common, post_apply_outcome, release_binary
 
 _TAG = "atk-launcher"
 _SOURCE = pathlib.Path("rust/atk-launcher")
@@ -42,11 +41,11 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
                 "Gitからランチャーの配布タグを特定できない。Gitの状態とクレートの未公開変更を確認する。",
                 existing=current is not None,
             )
-        saved = None
+        saved = ""
         with contextlib.suppress(OSError, UnicodeError):
             saved = marker.read_text(encoding="utf-8")
         for release in releases:
-            if current is not None and saved == _release_marker(release, current):
+            if current is not None and release_binary.is_installed(saved, release, current):
                 return post_apply_outcome.PostApplyOutcome()
 
         for release in releases:
@@ -82,7 +81,7 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
             next_action=post_apply_outcome.CHECK_UPDATE_LOG,
         )
 
-    common.atomic_write_text(marker, _release_marker(release, content), tag=_TAG)
+    common.atomic_write_text(marker, release_binary.marker(release, content), tag=_TAG)
     return post_apply_outcome.PostApplyOutcome(changed=changed)
 
 
@@ -112,24 +111,16 @@ def _release_tags(repo_root: pathlib.Path) -> tuple[tuple[str, ...], bool]:
     return ((stable, f"atk-launcher-develop-{oid}") if develop else (stable,)), False
 
 
-def _release_marker(release: str, content: bytes) -> str:
-    return f"{release} {hashlib.sha256(content).hexdigest()}\n"
-
-
 def _download(release: str, asset: str, client: httpx.Client | None) -> bytes | None:
     with (
         contextlib.nullcontext(client) if client is not None else httpx.Client(timeout=30.0, follow_redirects=True)
     ) as active_client:
         try:
-            response = http_retry.get(active_client, f"{_RELEASE_URL}/{release}/{asset}")
+            return release_binary.download(active_client, f"{_RELEASE_URL}/{release}/{asset}")
         except httpx.HTTPStatusError as error:
             if error.response.status_code == 404:
                 return None
             raise
-        magic = b"MZ" if asset.endswith(".exe") else b"\x7fELF"
-        if not response.content.startswith(magic):
-            raise RuntimeError(f"GitHub Releaseに実行ファイルがない: {release}/{asset}")
-        return response.content
 
 
 def _run(repo_root: pathlib.Path, command: list[str], timeout: float) -> subprocess.CompletedProcess[str] | None:

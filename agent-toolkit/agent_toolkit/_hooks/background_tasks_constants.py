@@ -31,7 +31,7 @@ Bashの背景移行（実行上限、手動、`run_in_background`）は構造化
 _TRAILING_PUNCTUATION = ".,;:!?)]}\"'"
 
 
-_TOOL_USE_ID_RE = re.compile(r"<tool-use-id>(toolu_[\w]+)</tool-use-id>")
+_TOOL_USE_ID_RE = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>")
 
 
 _TASK_ID_RE = re.compile(r"<task-id>([^<]+)</task-id>")

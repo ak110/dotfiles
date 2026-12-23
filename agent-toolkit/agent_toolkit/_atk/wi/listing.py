@@ -81,6 +81,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as _git_command
+from agent_toolkit._git import remote as _git_remote
 
 _DISPLAY_REASONS = {"dependency-unmet-internal": "blocked", "dependency-unmet-external": "blocked"}
 
@@ -308,7 +309,7 @@ def _local_worktrees(args: argparse.Namespace, target_values: list[str]) -> dict
             worktrees.setdefault(value, resolve_local_worktree(None))
         return worktrees
     for value in target_values:
-        if pathlib.Path(value).expanduser().exists():
+        if _git_remote.existing_local_path(value) is not None:
             worktrees.setdefault(resolve_repo_id(value), resolve_local_worktree(value))
     return worktrees
 

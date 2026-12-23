@@ -57,6 +57,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
   時刻表示を変えたら前日・日付またぎ・冷却を含むデータで確かめる。
   描画はブラウザーツールか既存のPlaywrightで観測し、止め方は本書「手動検証の公開操作」に従う。
 - 失敗時はpytest末尾かCI job要約の「ブラウザー試験の失敗」から証拠の所在を読み、`failure.txt`と`*-trace.zip`で操作を調べる。
+  要求の応答や画像の表示が遅れた時は、`*-requests.json`で、サーバーが本文を送り終えた時刻、要求の開始時に応答中だった要求、画像の状態と受信の時刻を比べる。
 
 ### レーンのブラウザー受入
 
@@ -96,7 +97,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
    `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
    終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
 
-手動の起動は`timeout <秒> uv run ...`で背景に置き、直後の`$!`のPIDを控える。
+手動の起動は`env -u PYTHONPATH timeout <秒> uv run ...`で背景に置き（委譲先の`PYTHONPATH`は、作業ツリーでなく導入済みの版を指す）、直後の`$!`のPIDを控える。
 止める時はそのPIDだけへ`kill`を送り、先に`ps`で控えた子孫（`uv`、`python`、`--isolated-child`付きの`python`）も終わったことを確かめてから一時領域を回収する（名前の一致では止めない）。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
 
@@ -106,11 +107,12 @@ CIではブラウザー失敗証拠のartifactにある。
 
 CIの画面試験（`browser-e2e`）の失敗を同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の形で起動する。
 起動には`--init`と、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）の環境変数を加える。
+`--env PYTHONDONTWRITEBYTECODE=`（空の値）も加え、イメージが止めているバイトコードの保存をCIと同じく有効にする（省くと手元だけが遅くなり、所要を比べられない）。
 準備と実行の条件は`.github/actions/ci-browser-e2e/action.yml`に合わせる。
-`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`の順に準備する。
+`uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`の順に準備する。
 
 - 個別の試験は`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
   `addopts`を空にしないと既定の並列実行が残り、起動準備が時間切れになることがある。
 - 試験単位の時間切れや分割に関わる失敗は、`PYTEST_TIMEOUT=90`と`PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加えて再現する。
-  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`を付ける。
+  対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/3`と、CIと同じ並列数の`-n 4 --dist=worksteal`を付ける。
   CIのjobのログの、準備の各段と試験の所要、最後に動いていた試験を、手元の同じ分割と比べる。

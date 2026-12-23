@@ -218,12 +218,7 @@ def cleanup(
     _lane_records.sweep()
     retired_lane_metrics.prune(time.time())
     # 担当がいなくなる割り当てのWIを処理中のまま残さない。登録の排他を解いてからWIを変える。  # pyfltr: allow-comment
-    abandoned = {
-        name
-        for path, current in assigned.items()
-        if not path.exists()
-        for name in set(current["lane_wis"]) - set(current["processed_wis"])
-    }
+    abandoned = {name for path, current in assigned.items() if not path.exists() for name in current["remaining_wis"]}
     if abandoned:
         result["returned_wis"] = _lane_claims.release(abandoned, callers)
         _lane_records.save(result_path, result)
@@ -583,7 +578,7 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     if record.get("recovery") is None:
         current = _lane_records.allocation(record)
         finalized = record.get("integration", {}).get("phase") == "finalized"
-        if not finalized or not current["processed_wis"] or current["integrated"]:
+        if not finalized or current["remaining_wis"] == current["lane_wis"] or current["integrated"]:
             raise ValueError(Check.MISTAKE.explain("一部の統合を最終化し、未処置WIが残るレーンだけを中断できる"))
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
@@ -698,10 +693,10 @@ def summarize_resources(
             "display_lane": _lane_records.display_lane(raw) if isinstance(raw.get("lane"), str) else None,
             "repo": rec_repo,
             "base_branch": raw.get("base_branch"),
-            "remaining_wis": sorted(set(alloc["lane_wis"]) - set(alloc["processed_wis"])) if alloc else [],
+            "remaining_wis": alloc["remaining_wis"] if alloc else [],
             "delegate_sessions": _lane_records.delegate_sessions(alloc["lane_wis"]) if alloc else [],
             "wis_count": len(alloc["lane_wis"]) if alloc is not None else None,
-            "processed_count": len(alloc["processed_wis"]) if alloc is not None else None,
+            "processed_count": len(alloc["lane_wis"]) - len(alloc["remaining_wis"]) if alloc is not None else None,
             "integration_phase": phase,
             "recovered": is_recovered,
             "record_path": str(path),
@@ -763,7 +758,7 @@ def summarize_resources(
                 not is_recovered
                 and phase == "finalized"
                 and alloc is not None
-                and alloc["processed_wis"]
+                and alloc["remaining_wis"] != alloc["lane_wis"]
                 and not alloc["integrated"]
             ):
                 entry["can_recover"] = True

@@ -72,9 +72,10 @@ async def test_initial_load_fetches_list_once_after_subscription(browser_harness
     harness = browser_harness
     page = harness.page
     await _observe_screen_requests(page)
+    # pyfltr: allow-comment 表示していない「判断待ち」の一覧は、切り替えに備えて裏で用意するため、表示中の一覧だけを数える。
     count_list_fetches = (
         "() => Object.entries(window.__screenRequests.completedByUrl)"
-        ".filter(([url]) => new URL(url).pathname === '/api/entries' && new URL(url).searchParams.has('page'))"
+        ".filter(([url]) => new URL(url).pathname === '/api/entries' && new URL(url).searchParams.get('view') === 'normal')"
         ".reduce((total, [, count]) => total + count, 0)"
     )
     # pyfltr: allow-comment 合図が初期取得の待ちに間に合うかは負荷で変わるため、合図を遅らせて取り直しの経路に固定する。

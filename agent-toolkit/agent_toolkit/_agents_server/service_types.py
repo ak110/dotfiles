@@ -15,11 +15,6 @@ class GenerationTarget(Endpoint):
     epoch: NotRequired[ReadOnly[int]]
 
 
-class Peer(TypedDict):
-    generation: str
-    process: str
-
-
 class TurnTarget(TypedDict):
     generation: str
     epoch: int
@@ -124,7 +119,7 @@ class EncodedScalar(TypedDict):
 
 
 class EncodedSequence(TypedDict):
-    kind: Literal["list", "tuple", "set", "frozenset"]
+    kind: Literal["list", "tuple", "frozenset"]
     items: list[Encoded]
 
 
@@ -139,16 +134,4 @@ class EncodedData(TypedDict):
     fields: dict[str, Encoded]
 
 
-class EncodedEnum(TypedDict):
-    kind: Literal["enum"]
-    type: str
-    name: str
-
-
-class EncodedModel(TypedDict):
-    kind: Literal["validated"]
-    type: str
-    value: object
-
-
-type Encoded = EncodedScalar | EncodedSequence | EncodedMapping | EncodedData | EncodedEnum | EncodedModel
+type Encoded = EncodedScalar | EncodedSequence | EncodedMapping | EncodedData

@@ -65,7 +65,6 @@ def generate(request: PromptRequest) -> dict[str, Any]:
             history = session_registry.LaunchInfo(prompt=f"{document}の手順を実行せよ。")
         prompt = launch_requests.continuation_prompt(
             history.prompt,
-            history.followup_prompts,
             prompt=request.prompt,
             instruction=request.instruction,
             extra_params=request.extra_params,

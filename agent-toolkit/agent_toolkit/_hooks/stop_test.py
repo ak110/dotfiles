@@ -23,17 +23,6 @@ def _replace_checks(monkeypatch: pytest.MonkeyPatch, results: dict[str, tuple[st
         monkeypatch.setattr(module, "evaluate", lambda _payload, result=result, **kwargs: result)
 
 
-def _state_path(directory: pathlib.Path, session_id: str) -> pathlib.Path:
-    del directory
-    path = session_state.state_path(session_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def _read_state(directory: pathlib.Path, session_id: str) -> dict:
-    return json.loads(_state_path(directory, session_id).read_text(encoding="utf-8"))
-
-
 def _set_state_directory(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Path) -> None:
     monkeypatch.setenv("TMPDIR", str(directory))
     monkeypatch.setenv("TEMP", str(directory))

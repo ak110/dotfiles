@@ -18,8 +18,6 @@ from agent_toolkit._agents_server import (
     configured_model,
     engine_types,
     resume_waits,
-    service_io,
-    service_turns,
     session_errors,
     session_identity,
     wait_output_tracking,
@@ -38,7 +36,6 @@ from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader
 from agent_toolkit._agents_server.claude_turns import ClaudeTurns
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
-from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
@@ -46,12 +43,6 @@ from agent_toolkit._common import claude_usage_limit, process_tree
 from agent_toolkit._common.claude_connection import ConnectionKind
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
-
-
-def _preserve_unaccepted_client(client: SdkResource | None, initialized: asyncio.Future[SessionState]) -> None:
-    # 受入準備の失敗で、旧世代が保持する稼働中の子孫を切断しない。
-    if client is not None and (not initialized.done() or initialized.cancelled() or initialized.exception() is not None):
-        client.pause()
 
 
 async def _raise_changed_model(session: SessionState, status: object) -> None:
@@ -151,8 +142,6 @@ class ClaudeStream(ClaudeTurns):
             await self._notify_waiters()
 
     async def _receive_eof(self, client: Any, session: SessionState | None) -> bool:
-        if isinstance(client, SdkResource) and client.transferred:
-            return True
         if session is not None and resume_waits.is_background_completion_wait(session):
             if session.terminal_child_session_ids:
                 return True
@@ -191,14 +180,12 @@ class ClaudeStream(ClaudeTurns):
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
-        adopted_client: SdkResource | None = None,
         confirmed_connection: str | None = None,
         credit_source: api_credits.CreditSource | None = None,
         payg: PaygBinding | None = None,
         prepared_reloader: ClaudePluginReloader | None = None,
     ) -> None:
         client: Any = None
-        proxy_created = False
         usage_observer: _ContextUsageObserver | None = None
         session: SessionState | None = None
         channel = _CommandChannel()
@@ -210,7 +197,7 @@ class ClaudeStream(ClaudeTurns):
         reloader = (
             prepared_reloader
             if prepared_reloader is not None
-            else (ClaudePluginReloader(vars(options), asyncio.get_running_loop()) if adopted_client is None else None)
+            else ClaudePluginReloader(vars(options), asyncio.get_running_loop())
         )
         retrieved: _Command | None = None
         active_future: asyncio.Future[_DeliveryResult] | None = None
@@ -255,8 +242,7 @@ class ClaudeStream(ClaudeTurns):
                 context_deliveries=deliveries,
             )
             session.claude_connection = connection_kind
-            if adopted_client is None:
-                session.confirmed_connection = confirmed_connection
+            session.confirmed_connection = confirmed_connection
             session.claude_api_env_file = api_env_file
             session.claude_credit_source = credit_source
             # 新しい会話のsessionは最初の問い合わせの後のinitで作られ、結果はその後に届く。  pyfltr: allow-comment
@@ -285,60 +271,20 @@ class ClaudeStream(ClaudeTurns):
                 initialized.set_result(session)
 
         try:
-            if reloader is not None and prepared_reloader is None:
+            if prepared_reloader is None:
                 await reloader.prepare()
             diagnostic.stage = "creating_client"
-            runtime = service_io.current()
-
-            async def close_io() -> None:
-                assert reloader is not None
-                if reloader.unreclaimed:
-                    runtime_key = session.session_id if session is not None else f"initialization:{diagnostic.debug_file}"
-                    self._adopt_unreclaimed(runtime_key, reloader)
-                    await self._reclaim_runtime(runtime_key)
-                    reloader.unreclaimed.clear()
-                try:
-                    await reloader.close()
-                finally:
-                    await run_file_operation(claude_settings.cleanup_settings, options)
-
-            reload_control: ClaudePluginReloader | SdkResource
-            if adopted_client is not None:
-                client = adopted_client
-                reload_control = adopted_client
-                await adopted_client.read_plugin_state()
-            elif runtime is not None:
-                assert reloader is not None
-                client = reload_control = SdkResource.create(
-                    runtime, self._client_factory, options, close_io, reloader=reloader
-                )
-                proxy_created = True
-                self._unassigned_clients[id(client)] = client
-            else:
-                assert reloader is not None
-                client = self._client_factory(options)
-                reload_control = reloader
-                plugin_change_task = asyncio.create_task(self._watch_plugin_changes(reloader, channel))
+            client = self._client_factory(options)
+            plugin_change_task = asyncio.create_task(self._watch_plugin_changes(reloader, channel))
             usage_observer = _ContextUsageObserver(client)
             diagnostic.stage = "connecting"
-            if adopted_client is None:
-                await client.connect()
+            await client.connect()
             diagnostic.capture_client(client)
             diagnostic.stage = "connected"
-            query_with_resources = functools.partial(self._query_with_resources, client, reload_control, cwd, deliveries)
+            query_with_resources = functools.partial(self._query_with_resources, client, reloader, cwd, deliveries)
             if payg is not None and existing_session is not None:
                 payg.bind(existing_session)
-            if adopted_client is not None:
-                assert existing_session is not None
-                session = existing_session
-                self.sessions[session.session_id] = session
-                self._channels[session.session_id] = channel
-                self._sdk_clients[session.session_id] = client
-                current_task = asyncio.current_task()
-                assert current_task is not None
-                self._task_sessions[current_task] = session.session_id
-                initialized.set_result(session)
-            elif isinstance(prompt, ChildCompletionPrompt):
+            if isinstance(prompt, ChildCompletionPrompt):
                 await prompt.deliver(functools.partial(query_with_resources, child_delivery=prompt.child_delivery))
             elif isinstance(prompt, ResumePrompt):
                 await prompt.deliver(query_with_resources)
@@ -348,11 +294,9 @@ class ClaudeStream(ClaudeTurns):
             iterator = aiter(client.receive_messages())
             diagnostic.stage = "receiving_messages"
             while True:
-                if isinstance(client, SdkResource) and client.transferred:
-                    break
                 # 制御応答は会話と同じ経路で届き、待つ間も読まないと受信の上限が埋まる。  # pyfltr: allow-comment
-                if reload_task is None and reload_control.wants_reload(session):
-                    reload_task = asyncio.create_task(reload_control.reload_if_idle(client, session))
+                if reload_task is None and reloader.wants_reload(session):
+                    reload_task = asyncio.create_task(reloader.reload_if_idle(client, session))
                 loop = asyncio.get_running_loop()
                 now = loop.time()
                 deadline = resume_waits.auto_resume_wait_deadline(session) if session is not None else None
@@ -390,7 +334,7 @@ class ClaudeStream(ClaudeTurns):
                             await asyncio.gather(message_task, return_exceptions=True)
                             message_task = None
                         iterator = await self._handle_command(
-                            client, session, command, iterator, query=query_with_resources, reloader=reload_control
+                            client, session, command, iterator, query=query_with_resources, reloader=reloader
                         )
                         active_future = None
                         continue
@@ -428,118 +372,88 @@ class ClaudeStream(ClaudeTurns):
                             break
                         iterator = None
                     else:
-                        processing_failed = False
-                        try:
-                            if isinstance(client, SdkResource) and client.observe_plugin_change(message):
-                                continue
-                            diagnostic.record_message(message)
-                            name = _message_name(message)
+                        diagnostic.record_message(message)
+                        name = _message_name(message)
 
+                        if (
+                            session is not None
+                            and session.terminal
+                            and name
+                            in {
+                                "AssistantMessage",
+                                "StreamEvent",
+                                "ResultMessage",
+                            }
+                        ):
+                            continue
+                        if name == "SystemMessage" and getattr(message, "subtype", None) == "init":
+                            diagnostic.init_received = True
+                            data = getattr(message, "data", {})
+                            session_id = data.get("session_id") if isinstance(data, dict) else None
+                            if not isinstance(session_id, str) or not session_id:
+                                raise session_errors.DelegateBackendError("Claude init message did not contain session_id")
+                            if expected_session_id is not None and session_id != expected_session_id:
+                                raise session_errors.DelegateBackendError("Claude resume returned an unexpected session_id")
+
+                            if session is None:
+                                await initialize_session(session_id, data)
+                            elif session_id != session.session_id:
+                                raise session_errors.DelegateBackendError("Claude init message reported a different session_id")
+                            assert session is not None
+                            usage_observer.request(session)
+                        elif (
+                            name == "SystemMessage"
+                            and getattr(message, "subtype", None) == "compact_boundary"
+                            and session is not None
+                        ):
+                            session.context_deliveries.forget()
+                            usage_observer.request(session)
+                        elif name == "SystemMessage" and getattr(message, "subtype", None) == "session_state_changed":
+                            # CLIのturn状態の報告。`idle`は次のturnが発生しないことを示すため、保留中の結果を
+                            # 確定してよい時点になる。ただしシェルのバックグラウンドタスクの稼働中も`idle`が届くため、
+                            # 追跡集合が残る間は確定せず、そのタスクの完了通知による再開turnの結果を待つ。
+                            data = getattr(message, "data", {})
+                            reported = data.get("state") if isinstance(data, dict) else None
+                            if not isinstance(reported, str) or not reported:
+                                reported = None
+                            if session is None:
+                                if reported is not None:
+                                    early_cli_turn_state = reported
+                            elif reported is not None:
+                                session.cli_turn_state = reported
+                            # runningだけでは、モデルが応答するturnか通知だけのturnか分からない。
+                            # 古い期限は止めるが、実際のモデル出力か結果を受けるまでは待機表明を失わない。
                             if (
                                 session is not None
-                                and session.terminal
-                                and name
-                                in {
-                                    "AssistantMessage",
-                                    "StreamEvent",
-                                    "ResultMessage",
-                                }
+                                and reported == "running"
+                                and resume_waits.is_background_completion_wait(session)
                             ):
-                                continue
-                            if name == "SystemMessage" and getattr(message, "subtype", None) == "init":
-                                diagnostic.init_received = True
-                                data = getattr(message, "data", {})
-                                session_id = data.get("session_id") if isinstance(data, dict) else None
-                                if not isinstance(session_id, str) or not session_id:
-                                    raise session_errors.DelegateBackendError("Claude init message did not contain session_id")
-                                if expected_session_id is not None and session_id != expected_session_id:
-                                    raise session_errors.DelegateBackendError("Claude resume returned an unexpected session_id")
-
+                                session.set_background_deadline(None)
+                                await self._notify_waiters()
+                            if session is not None and reported == "idle":
+                                await self._receive_idle(session)
+                        elif name == "SystemMessage" and getattr(message, "subtype", None) == "api_retry":
+                            data = getattr(message, "data", {})
+                            if isinstance(data, dict):
                                 if session is None:
-                                    await initialize_session(session_id, data)
-                                elif session_id != session.session_id:
-                                    raise session_errors.DelegateBackendError(
-                                        "Claude init message reported a different session_id"
-                                    )
-                                assert session is not None
-                                usage_observer.request(session)
-                            elif (
-                                name == "SystemMessage"
-                                and getattr(message, "subtype", None) == "compact_boundary"
-                                and session is not None
-                            ):
-                                session.context_deliveries.forget()
-                                usage_observer.request(session)
-                            elif name == "SystemMessage" and getattr(message, "subtype", None) == "session_state_changed":
-                                # CLIのturn状態の報告。`idle`は次のturnが発生しないことを示すため、保留中の結果を
-                                # 確定してよい時点になる。ただしシェルのバックグラウンドタスクの稼働中も`idle`が届くため、
-                                # 追跡集合が残る間は確定せず、そのタスクの完了通知による再開turnの結果を待つ。
-                                data = getattr(message, "data", {})
-                                reported = data.get("state") if isinstance(data, dict) else None
-                                if not isinstance(reported, str) or not reported:
-                                    reported = None
-                                if session is None:
-                                    if reported is not None:
-                                        early_cli_turn_state = reported
-                                elif reported is not None:
-                                    session.cli_turn_state = reported
-                                    if (
-                                        reported == "running"
-                                        and (runtime := service_io.current()) is not None
-                                        and runtime.started is not None
-                                    ):
-                                        runtime.started(session)
-                                # runningだけでは、モデルが応答するturnか通知だけのturnか分からない。
-                                # 古い期限は止めるが、実際のモデル出力か結果を受けるまでは待機表明を失わない。
-                                if (
-                                    session is not None
-                                    and reported == "running"
-                                    and resume_waits.is_background_completion_wait(session)
-                                ):
-                                    session.set_background_deadline(None)
+                                    early_api_retry = data
+                                else:
+                                    await _apply_api_retry(session, data, runtime_started_at)
                                     await self._notify_waiters()
-                                if session is not None and reported == "idle":
-                                    await self._receive_idle(session)
-                            elif name == "SystemMessage" and getattr(message, "subtype", None) == "api_retry":
-                                data = getattr(message, "data", {})
-                                if isinstance(data, dict):
-                                    if session is None:
-                                        early_api_retry = data
-                                    else:
-                                        await _apply_api_retry(session, data, runtime_started_at)
-                                        await self._notify_waiters()
-                            elif name == "RateLimitEvent":
-                                usage_limit = await _consume_rate_limit(message, session)
-                                if session is None:
-                                    early_usage_limit = usage_limit or early_usage_limit
-                                elif usage_limit is not None:
-                                    await self._notify_waiters()
-                            elif session is not None:
-                                await self._consume_session_message(session, message, name, usage_observer)
-                        except BaseException:
-                            processing_failed = True
-                            raise
-                        finally:
-                            if not processing_failed and isinstance(client, SdkResource):
-                                await client.finish_message(None if session is None else session.session_id)
-                        if (
-                            name == "ResultMessage"
-                            and session is not None
-                            and runtime is not None
-                            and runtime.boundary is not None
-                        ):
-                            runtime.boundary(session, client)
-                        if isinstance(client, SdkResource) and client.transferred:
-                            break
+                        elif name == "RateLimitEvent":
+                            usage_limit = await _consume_rate_limit(message, session)
+                            if session is None:
+                                early_usage_limit = usage_limit or early_usage_limit
+                            elif usage_limit is not None:
+                                await self._notify_waiters()
+                        elif session is not None:
+                            await self._consume_session_message(session, message, name, usage_observer)
 
         except asyncio.CancelledError:
-            raise
-        except service_turns.MoveRequired:
             raise
         except BaseException as exc:  # noqa: BLE001  # 受信ループの境界。失敗をsessionへ記録する
             await self._receive_failed(session, exc, diagnostic, initialized)
         finally:
-            _preserve_unaccepted_client(adopted_client, initialized)
 
             async def cleanup_runtime(pins: process_tree.ProcessIdentityPins) -> None:
                 nonlocal retrieved
@@ -556,13 +470,7 @@ class ClaudeStream(ClaudeTurns):
                 )
                 if command_task is not None and not command_task.cancelled() and command_task.exception() is None:
                     retrieved = command_task.result()
-                gate = service_turns.current()
-                moved = isinstance(client, SdkResource) and client.transferred and gate is not None
-                owner_error = (
-                    service_turns.MoveRequired(gate.current)
-                    if moved and gate is not None
-                    else SessionOwnerGoneError("the Claude session owner task has ended")
-                )
+                owner_error = SessionOwnerGoneError("the Claude session owner task has ended")
                 if retrieved is not None and not retrieved[2].done():
                     retrieved[2].set_exception(owner_error)
                 if active_future is not None and not active_future.done():
@@ -579,48 +487,44 @@ class ClaudeStream(ClaudeTurns):
                             if usage_observer is not None:
                                 await usage_observer.close()
                     finally:
-                        if not isinstance(client, SdkResource) or not client.transferred:
-                            if diagnostic.child_process is None:
-                                diagnostic.capture_client(client)
-                            # CLIの正常終了を妨げず、切断中に観測した子孫のhandleを保持する。
-                            # POSIXで列挙間隔内に生成と親終了が完結した子孫は追跡できない。
-                            descendants = [diagnostic.child_process] if diagnostic.child_process is not None else []
-                            tracking_done = asyncio.Event()
+                        if diagnostic.child_process is None:
+                            diagnostic.capture_client(client)
+                        # CLIの正常終了を妨げず、切断中に観測した子孫のhandleを保持する。
+                        # POSIXで列挙間隔内に生成と親終了が完結した子孫は追跡できない。
+                        descendants = [diagnostic.child_process] if diagnostic.child_process is not None else []
+                        tracking_done = asyncio.Event()
 
-                            async def track_descendants() -> None:
-                                nonlocal descendants
-                                while not tracking_done.is_set():
-                                    descendants = await run_file_operation(
-                                        _owned_runtime_processes, diagnostic.child_process, tuple(descendants), pins=pins
-                                    )
-                                    with contextlib.suppress(TimeoutError):
-                                        await asyncio.wait_for(tracking_done.wait(), timeout=0.05)
-
-                            try:
+                        async def track_descendants() -> None:
+                            nonlocal descendants
+                            while not tracking_done.is_set():
                                 descendants = await run_file_operation(
-                                    _owned_runtime_processes, diagnostic.child_process, pins=pins
+                                    _owned_runtime_processes, diagnostic.child_process, tuple(descendants), pins=pins
                                 )
+                                with contextlib.suppress(TimeoutError):
+                                    await asyncio.wait_for(tracking_done.wait(), timeout=0.05)
+
+                        try:
+                            descendants = await run_file_operation(
+                                _owned_runtime_processes, diagnostic.child_process, pins=pins
+                            )
+                        finally:
+                            tracker = asyncio.create_task(track_descendants())
+                            try:
+                                await self._disconnect_client(client)
                             finally:
-                                tracker = asyncio.create_task(track_descendants())
+                                tracking_done.set()
                                 try:
-                                    await self._disconnect_client(client)
+                                    await tracker
                                 finally:
-                                    tracking_done.set()
-                                    try:
-                                        await tracker
-                                    finally:
-                                        runtime_key = (
-                                            session.session_id
-                                            if session is not None
-                                            else f"initialization:{diagnostic.debug_file}"
-                                        )
-                                        if descendants:
-                                            self._residual_processes[runtime_key] = descendants
-                                        # 導入一覧の取得で回収できなかった子孫もCLIの子孫と同じ所有対象として保持する。
-                                        if reloader is not None:
-                                            self._adopt_unreclaimed(runtime_key, reloader)
-                                        await self._reclaim_runtime(runtime_key, pins=pins)
-                elif reloader is not None and reloader.unreclaimed:
+                                    runtime_key = (
+                                        session.session_id if session is not None else f"initialization:{diagnostic.debug_file}"
+                                    )
+                                    if descendants:
+                                        self._residual_processes[runtime_key] = descendants
+                                    # 導入一覧の取得で回収できなかった子孫もCLIの子孫と同じ所有対象として保持する。
+                                    self._adopt_unreclaimed(runtime_key, reloader)
+                                    await self._reclaim_runtime(runtime_key, pins=pins)
+                elif reloader.unreclaimed:
                     runtime_key = session.session_id if session is not None else f"initialization:{diagnostic.debug_file}"
                     self._adopt_unreclaimed(runtime_key, reloader)
                     await self._reclaim_runtime(runtime_key, pins=pins)
@@ -628,13 +532,11 @@ class ClaudeStream(ClaudeTurns):
             async def cleanup() -> None:
                 async def close_plugin_input() -> None:
                     runtime_key = session.session_id if session is not None else f"initialization:{diagnostic.debug_file}"
-                    if not proxy_created and reloader is not None:
-                        await reloader.close(retain_input=runtime_key in self._residual_processes)
+                    await reloader.close(retain_input=runtime_key in self._residual_processes)
 
                 async with contextlib.AsyncExitStack() as resources:
                     resources.push_async_callback(close_plugin_input)
-                    if not proxy_created:
-                        resources.push_async_callback(run_file_operation, claude_settings.cleanup_settings, options)
+                    resources.push_async_callback(run_file_operation, claude_settings.cleanup_settings, options)
                     resources.callback(channel.close)
                     resources.callback(self._unassigned_clients.pop, id(client), None)
                     if session is not None:
@@ -668,8 +570,6 @@ class ClaudeStream(ClaudeTurns):
         elif name == "StreamEvent":
             event = getattr(message, "event", None)
             if isinstance(event, dict) and event.get("type") == "message_start":
-                if (runtime := service_io.current()) is not None and runtime.started is not None:
-                    runtime.started(session)
                 resume_waits.release_auto_resume_hold(session)
                 session.api_error = None
                 session.usage_retry_since = None

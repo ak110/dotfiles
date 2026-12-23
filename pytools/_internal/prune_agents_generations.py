@@ -1,8 +1,8 @@
-"""受付先でない旧世代のagents_server管理サービスを止め、使い終わった隔離領域を消す。  pyfltr: allow-comment
+"""古い版が起動したagents_serverの管理サービスを終わらせ、使い終わった隔離領域を消す。  pyfltr: allow-comment
 
-旧世代が残ると、実行中の委譲先が旧接続の所有で失敗し、CPUとI/Oを使い続ける。
+この版は管理サービスを使わず、残るとCPUとI/Oを使い続ける。
 止めてよいかの判定と停止は`service_prune`が持ち、本工程は結果の表示だけを持つ。
-process-loopの管理サービスは隔離領域で動くため、通常の管理領域とすべての隔離領域を対象にする。
+process-loopの管理サービスは隔離領域で動いていたため、通常の管理領域とすべての隔離領域を対象にする。
 """
 
 import logging
@@ -42,7 +42,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     if failures:
         return post_apply_outcome.PostApplyOutcome(
             changed=changed,
-            failure="受付先でない管理サービスの世代を片付けられない: " + "; ".join(failures),
+            failure="古い版の管理サービスを片付けられない: " + "; ".join(failures),
             next_action=post_apply_outcome.CHECK_UPDATE_LOG,
         )
     return post_apply_outcome.PostApplyOutcome(changed=changed)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import pathlib
 
 import pytest
@@ -10,43 +9,39 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
-    _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
 
+_WI = "20261023-000000-001.md"
+
 
 @pytest.mark.parametrize(
-    ("action", "no_merge_row", "trailer", "allowed"),
+    ("options", "commit", "expected"),
     [
-        ("adopt", False, False, False),
-        ("adopt", False, True, True),
-        ("adopt", True, False, True),
-        ("reject", False, False, True),
+        pytest.param((), "対応付けの無い実装", None, id="missing-trailer"),
+        pytest.param((), f"実装\n\nWI: {_WI}", "adopt", id="labeled"),
+        pytest.param(("--adopt", _WI), None, "adopt", id="without-commit"),
+        pytest.param(("--adopt", f"{_WI}=HEAD"), "対応付けの無い実装", "adopt", id="shown-commit"),
+        pytest.param(("--reject", f"{_WI}=効果がない"), None, "reject", id="reject"),
+        pytest.param(("--leave", _WI), "対応付けの無い実装", "untouched", id="left"),
+        pytest.param((), None, "untouched", id="nothing-done"),
     ],
 )
 def test_integrate_checks_wi_trailer_before_moving_target(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    action: str,
-    no_merge_row: bool,
-    trailer: bool,
-    allowed: bool,
+    options: tuple[str, ...],
+    commit: str | None,
+    expected: str | None,
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
-    worktree = pathlib.Path(record["worktree"])
-    base = git_repository.git_output(repo, "rev-parse", "HEAD")
-    wi = "20261023-000000-001.md"
-    manifest = _write_empty_finalization_manifest(tmp_path)
-    data = json.loads(manifest.read_text(encoding="utf-8"))
-    data["wis"][0] = {"name": wi, "commands": [["atk", "wi", action, wi]], "no_merge": no_merge_row}
-    manifest.write_text(json.dumps(data), encoding="utf-8")
-    if not no_merge_row and action == "adopt":
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
+    base = head = git_repository.git_output(repo, "rev-parse", "HEAD")
+    if commit is not None:
+        worktree = pathlib.Path(record["worktree"])
         (worktree / "feature").write_text("実装\n", encoding="utf-8")
-        head = git_repository.commit_all(worktree, f"実装\n\nWI: {wi}" if trailer else "対応付けの無い実装")
-    else:
-        head = base
+        head = git_repository.commit_all(worktree, commit)
     run = lane_integration_steps.integration_command
 
     def finalization(*args, **kwargs):
@@ -56,10 +51,11 @@ def test_integrate_checks_wi_trailer_before_moving_target(
 
     monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
 
-    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, head, *options))
 
-    if allowed:
-        assert rc == 0 and result["phase"] == "finalized", stderr
+    if expected is None:
+        assert rc == 2 and _WI in stderr and "--reviewed-head" in stderr
     else:
-        assert rc == 2 and wi in stderr and "--reviewed-head" in stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == (head if allowed else base)
+        assert rc == 0 and result["phase"] == "finalized", stderr
+        assert [row["treatment"] for row in result["input"]["wis"]] == [expected]
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == (base if expected is None else head)

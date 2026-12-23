@@ -271,7 +271,7 @@ def test_successor_lists_previous_owner_and_takes_over_or_discards(tmp_path, mon
     assert first["retained"][0]["reason"].startswith("割当のWIが処理中")
     # 前任がリースを持つ間は、後任の不要の明示も拒否する。  # pyfltr: allow-comment
     code, refused, stderr = _invoke(capsys, "delete", "--lane", "lane-02", "--discard")
-    assert code == 1 and "別の会話がリース中" in refused["retained"][0]["reason"], stderr
+    assert code == 1 and "別の会話が所有して処理中" in refused["retained"][0]["reason"], stderr
     leases.clear()
     code, second, stderr = _invoke(capsys, "delete", "--lane", "lane-02", "--discard")
     assert code == 0 and second["removed"] == ["lane-02"], stderr

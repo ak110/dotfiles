@@ -287,9 +287,6 @@ def _get_valid_owner_cookie(handler):
     return None
 
 
-def _valid_owner_cookie(handler):
-    return _get_valid_owner_cookie(handler) is not None
-
 HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length",

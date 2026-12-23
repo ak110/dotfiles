@@ -9,7 +9,7 @@ import time
 import typing
 import zlib
 
-from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk import public_model_prices, session_record_format
 from agent_toolkit._atk.serve import read_thread, session_parents, session_watch
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve.remote import read_failure_status
@@ -266,7 +266,12 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     if not is_safe_remote_record_path(path):
         raise SessionNotFoundError(path)
     path_b64 = base64.b64encode(path.encode("utf-8")).decode("ascii")
-    payload = await _remote_call(context, host, "read", {"path": path_b64, "compress": "zlib"})
+    arguments = {"path": path_b64, "compress": "zlib"}
+    # 記録のあるホストは公開の単価を持たないことがあるため、この画面のホストの単価で計算させる。  pyfltr: allow-comment
+    prices = await read_thread.run(context.state.family_costs.public_prices)
+    if prices.models:
+        arguments["prices"] = base64.b64encode(public_model_prices.dumps(prices).encode("utf-8")).decode("ascii")
+    payload = await _remote_call(context, host, "read", arguments)
     text = _remote_record_bytes(payload, host).decode("utf-8", errors="replace")
     records, broken = session_record_format.parse_records(text, include_positions=True)
     subagents, subagents_unavailable = _remote_subagents(engine, payload)
@@ -294,6 +299,8 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     )
 
     detail["cost"] = payload.get("cost")
+    if isinstance(detail["cost"], dict):
+        await read_thread.run(context.state.family_costs.request_prices, detail["cost"])
     return detail
 
 

@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import mcp_tools, responses, resume_waits, state
 from agent_toolkit._common import codex_fast_mode, session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, _complete
 from agent_toolkit._testing.codex_backend_support import _assert_writer_conflict_action, _ResumeRejectionClient
 
@@ -38,7 +39,7 @@ async def test_send_message_reports_thread_writer_conflict(
         backend = manager._backend("codex")
         client = _ResumeRejectionClient()
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session_id = "writer-conflict"
         if path == "warm":
             session = state.SessionState(session_id, str(tmp_path), engine="codex")
@@ -81,7 +82,7 @@ async def test_send_message_reports_thread_writer_conflict(
         assert not session.codex_provider_resume_pending
         assert [method for method, _params in client.requests] == ["thread/resume"]
         assert session.codex_model_provider == provider
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         _assert_writer_conflict_action(result["next_action"])
         assert result["error"]["codexErrorInfo"] == "threadWriterConflict"
 
@@ -108,7 +109,7 @@ async def test_auto_resume_publishes_thread_writer_conflict(
         )
         session.status = "running"
         manager.sessions[session.session_id] = session
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "failed"
         assert result["error"]["codexErrorInfo"] == "threadWriterConflict"
         _assert_writer_conflict_action(result["next_action"])
@@ -191,7 +192,7 @@ async def test_send_message_preserves_incompatible_resume_guidance(
         )
         client.rollout_path = record
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         manager.expired_sessions["opaque-thread"] = state.SessionResumeState(
             "opaque-thread",
             str(tmp_path),
@@ -203,7 +204,7 @@ async def test_send_message_preserves_incompatible_resume_guidance(
         response = await mcp_tools.send_message("opaque-thread", "続行")
         assert response["delivery"] == "reply_failed"
         assert response["next_action"] == responses.REPLY_NEXT_ACTIONS["reply_failed"]
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert result["error"]["codexErrorInfo"] == "threadStateIncompatible"
         assert "handoff_from" in result["next_action"]
         assert [method for method, _params in client.requests] == ["config/read", "thread/read"]

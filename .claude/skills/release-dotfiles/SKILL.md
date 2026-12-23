@@ -61,8 +61,8 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
 `release-statusline.yaml`は公開済みの`master`と差分のあるrelease branchごとに、マージより前に`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
 レーン担当は更新の根拠を計画か引き継ぎ記録へ残す。
-配下に差分がある時は統合時検証で版を確かめ、`statusline-version`のCIジョブでも`develop`へのpushとリリースPRで検証する。
-このCIジョブだけでは、masterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
+配下に差分がある時は統合時検証で版を確かめ、CIでも、`develop`へのpushでは`rust-lint`、リリースPRでは`statusline-version`のジョブで検証する。
+CIの検証だけでは、masterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
 依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
 
 ## 手順
@@ -84,6 +84,8 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
      対象は、候補に含まれるcommitが混入させ、`master`を追跡する常駐環境の通常の利用（`scripts/golden_paths.json`の重要経路を含む）を止めるか誤った結果にする、報告済みの不具合である。
      WIの状態（inbox・processing）ではなく、その退行を直すcommitが候補に含まれないことで未修正と判定し、処理中のAWIやレーンで完了して未統合の修正も対象に含める。
      報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
+     CIで成否が揺れた試験の未終了のAWIは、候補に含まれる変更が原因の製品の不具合と分かったか、その疑いが証拠に出ているものだけを退行に含める。
+     原因の調査が終わっていないことだけでは便を止めず、調査は並行して進める。
      候補より後に`origin/develop`へ入った修正（`git log --format='%h %s' <候補>..origin/develop`の`fix`）も読む。
      退行を述べる項目は本文を読み、原因のcommitが候補に含まれ、修正のcommitが含まれないかを`git merge-base --is-ancestor`で確かめる。
      該当したら、退行を含まない手前のpush CI成功commitを候補にする、`develop`で退行のcommitを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届けるときは待つ以外の案を先に比べる）。
@@ -100,7 +102,7 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    BASE_SHA=<候補の完全OID> CURRENT_SHA=<origin/developの完全OID> uv run --frozen python scripts/check_statusline_version.py
    ```
 
-   - 終了1なら、このままでは`develop`のCIの`statusline-version`がリリース後に失敗するので、`develop`の版を未公開の版へ上げる。
+   - 終了1なら、このままでは`develop`のCIの`rust-lint`（statuslineの版の検査）がリリース後に失敗するので、`develop`の版を未公開の版へ上げる。
      両方のOIDと版、診断を添えて委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
      リリースは止めずに続け、統合先への取り込みだけを`merge-pr`の2回目の照合が通るまで待たせる。
    - 終了2（前提の操作の失敗）なら工程8に従う。
@@ -164,8 +166,8 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
-   - 完了条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービスで一致を返す。
-     同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`、受付が未起動の`agents_server`など）は理由を記録する。
+   - 完了条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービス（ない時は作業ツリー）で一致を返す。
+     同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`など）は理由を記録する。
      旧世代残留の見逃しを防ぐため、`update-dotfiles`の終了0だけでは反映成功と扱わず`atk serve versions`の一致まで確認する。
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
@@ -183,4 +185,4 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    - 完了条件: 下の報告の項目がすべて埋まっている。
 
 返す報告に含める項目: 便と締切、候補のOIDとCIのrun、release branchと採番の結果、PRのURL、マージコミットの完全OID、`master`のCIとReleaseのrunの結果、統合先への取り込みの結果。
-環境別の公開OIDと両サービスの確認結果、登録した案内UWIとユーザーにしかできない残作業も含める。
+環境別の公開OIDと`atk serve versions`の確認結果、登録した案内UWIとユーザーにしかできない残作業も含める。

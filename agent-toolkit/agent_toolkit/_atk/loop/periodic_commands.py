@@ -56,6 +56,8 @@ _PUBLICATION_ISSUES = frozenset({"publication_pending"})
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
+_UPDATE_OUTPUTS = 10
+"""所要時間と警告を前の回と比べるために残す、`update-dotfiles`の出力の数。  pyfltr: allow-comment"""
 _WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
 _PROJECT_ROW = re.compile(r"^\| `(~/[^`]+)` \|", re.MULTILINE)
 _PROJECT_LIST = re.compile(r"^#+ プロジェクト一覧|^- `(?:[A-Za-z]:\\|~/|/)", re.MULTILINE)
@@ -101,6 +103,27 @@ def _failure(args: list[str], result: subprocess.CompletedProcess[str]) -> str:
     return f"atk {' '.join(args)}が失敗した（{children.tail(result)}）"
 
 
+def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, log: str) -> str:
+    """実行した更新の出力を保存し、今回と前の回の所要時間とファイルを、読む担当へ渡す形で返す。  pyfltr: allow-comment"""
+    directory = context.directory / "commands"
+    directory.mkdir(parents=True, exist_ok=True)
+    previous = sorted(directory.glob("dotfiles-output-*.txt"), reverse=True)
+    stamp = context.at.astimezone()
+    path = directory / f"dotfiles-output-{stamp:%Y%m%d-%H%M%S}.txt"
+    head = (
+        f"{stamp:%Y-%m-%d %H:%M} 所要{result.seconds:.0f}秒、終了{result.exit_code}、"
+        f"版の照合{result.versions}、候補{(result.candidate or '')[:12]}"
+    )
+    atomic_write(path, f"{head}\n\n{result.output}\n\n## 保存ログ（update-dotfiles logs）\n{log}\n")
+    for old in previous[_UPDATE_OUTPUTS - 1 :]:
+        old.unlink(missing_ok=True)
+    lines = [f"今回の出力: {path}", f"- {head}", "前の回の出力（新しい順）:"]
+    for item in previous[: _UPDATE_OUTPUTS - 1]:
+        with item.open(encoding="utf-8") as stream:
+            lines.append(f"- {stream.readline().strip()}: {item}")
+    return "\n".join(lines if previous else [*lines, "- なし"])
+
+
 def _dotfiles_update(context: Context) -> CommandResult:
     repo = storage_locations.home() / "dotfiles"
     if not (repo / ".git").exists():
@@ -115,8 +138,10 @@ def _dotfiles_update(context: Context) -> CommandResult:
         atomic_write(matched, result.candidate)
     if result.status == "updated" and result.versions != "match" and result.candidate:
         atomic_write(mismatch, result.candidate)
-    failed = result.status == "failed" or result.selection == "error" or result.versions not in (None, "match")
-    return CommandResult(failed, f"状態: {result.status}、候補: {result.candidate or 'なし'}、理由: {result.reason}")
+    text = f"状態: {result.status}、候補: {result.candidate or 'なし'}、理由: {result.reason}"
+    if result.seconds is not None:
+        return CommandResult(True, f"{text}\n\n{_save_update_output(context, result, dotfiles_update.saved_log(repo))}")
+    return CommandResult(result.status == "failed" or result.selection == "error", text)
 
 
 def _alerts(context: Context) -> CommandResult:
@@ -322,7 +347,9 @@ def _queue(context: Context) -> CommandResult:
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
         counts["要対応"] = len(attention)
         counts["観測期限"] = sum(row["kind"] == "observation_deadline" for row in attention)
-        for label, rows in (("要対応", attention), ("未確認", observed["unconfirmed"])):
+        # 委譲の記録の不足はオーケストレーターの操作で解けず、担当の有無はレーンの登録で判定済み。  # pyfltr: allow-comment
+        unconfirmed = [row for row in observed["unconfirmed"] if row.get("source") != "sessions"]
+        for label, rows in (("要対応", attention), ("未確認", unconfirmed)):
             if rows:
                 report.reasons.append(f"atk statusの{label}が{len(rows)}件ある")
                 report.outputs += [json.dumps(row, ensure_ascii=False) for row in rows]

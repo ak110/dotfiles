@@ -4,16 +4,12 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 
 ## 特定ホストでの常駐サービス自動起動
 
-- `atk serve`の待受はローカルのみで、公開はApacheリバースプロキシ（`/etc/apache2/sites-enabled/mysettings-443.conf`、本リポジトリの管理対象外）がBasic Auth付きで行う。
+- `atk serve`の待受はローカルのみで、公開はApacheリバースプロキシ（`/etc/apache2/sites-enabled/mysettings-443.conf`、本リポジトリの管理対象外）が行う。
+  使う人の認証は、前段の設定か`atk serve`の設定`serve_auth`が行う（[認証と利用環境](design-serve.md#認証と利用環境)）。
   サブパス公開時は`X-Forwarded-Prefix`ヘッダー付与かつプレフィクスを保持したまま転送する構成を前提とする。
 - ホスト固有の待受設定と参照元は`atk config`の`serve_*`キーで与え、`serve_host`と`remote_hosts`はユーザーが`atk config`か設定画面で保存した値を正として、`update-dotfiles`は書き換えない。
 - lingerが無効な場合はログアウトで停止する。
   常駐させるには`sudo loginctl enable-linger <user>`を手動実行する。
-- 計画ビューアー統合に伴う`/cpv/`の一度限りの手動移行（Apacheの設定は管理対象外のため`chezmoi apply`では変更されない）は、次のどちらかとする。
-  `/cpv/`の`ProxyPass`・`ProxyPassReverse`をポート28765から28766へ向け直し、`RequestHeader set X-Forwarded-Prefix /cpv`を維持して`/cpv/`を残す。
-  または`/cpv/`の設定ブロックを削除する。
-  変更後は`sudo apachectl configtest`で構文を確認してから`sudo systemctl reload apache2`を実行する。
-  既存の`/atk/`を開くエンドユーザーのアクセス先と表示は変わらない。
 
 ### 公開単位ごとの反映と稼働中のバージョンの確認
 
@@ -40,7 +36,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `develop`を追跡する接続元以外のホストでは、先に`update-dotfiles logs`で、先頭の行の開始時刻と最後の行の`exit=`を読む。
    `exit=0`で、開始からそのホストの現在時刻まで3時間たっていなければ実行せず、「見送り（前回の開始 <時刻>）」と記録して手順4も行わない。
    ユーザーがそのホストへのすぐの反映を求めたとき、`exit=0`でないとき、ログで確かめられないときは、3時間を待たずに実行する。
-   見送ったホストでの反映後の観測は、次の反映まで待つ。
+   見送ったホストでの公開後の確認は、次の反映まで待つ。
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
    sthenoでのfetchもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
    process-loopは統合のたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
@@ -55,24 +51,23 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    実施済みの工程と他ホストの結果を保持し、同系統の次の検収済み公開へ未達ホストを引き継ぐ。
    引き継いだ候補も元の接続元と同じ実体・認可を確かめてその公開で反映する。
    新しいOIDはその公開のCI・必要なリリースを検収してから使う。
-   `agents_server` の公開が延期されたか、指定した版が共有受付にないため更新が失敗した場合は、旧受付で受理された処理の終了を確認してから、この手順の先頭に戻って再試行する。
-   同じ公開OIDでも別系統が受付に残っていれば成功ではない。
    `atk serve`の異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 4. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスのすべてで一致を返すことを確かめる。
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
    process-loopのオーケストレーター（スーパーバイザーが起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
    更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[process-loopの設計記録](design-process-loop.md#配布物の更新による交代)）。
-   公開担当が反映後に`atk`で観測する時（延期adoptの残る完成条件など）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
+   反映後に`atk`で観測する担当（公開担当と、公開後の確認のAWIの担当）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
    `~/dotfiles/bin/atk`（Windowsでは`~/dotfiles/bin/atk.cmd`）はcwdが同じリポジトリの別の作業ツリーならその作業ツリーへ転送するため、dotfilesの作業ツリーの外（ホームディレクトリなど）をcwdにして起動する。
    版の文字列は別の内容のcheckoutでも同じになりうるため、次をすべて観測の結果に残す。
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
-   `git -C ~/dotfiles rev-parse HEAD`が公開OIDと一致する。
+   `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装commitを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装commit> HEAD`が終了0）。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
-   HEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
+   公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
-   設定がないホストを含め、手動で除外するには`--skip-serve`か`--skip-agents-server`を使う。
+   設定がないホストで手動で除外するには`--skip-serve`を使う。
    照会に失敗しただけのサービスは外さない。
-   `agents_server`が未起動と表示されるのは、MCP接続を持つ会話がない間のアイドル終了のためであり、反映の未達とみなさない（次の接続で更新後の配布物から起動する）。
+   `agents_server`は常駐せず、担当ごとに起動した時の版で動くため、照合の対象外と表示される（更新後に起動した担当から新しい版になる）。
+   比べるサービスがないホストでは、作業ツリーのHEADが公開OIDを含むかで一致を判定する。
 5. Codexプラグインを更新した公開担当は、自分がCodex以外で作業していても、更新先の共有daemonを確認する。
    [daemonの再起動](../guide/codex-guide.md#daemonの再起動)に従って反映し、接続中の作業を失う場合はその手順で延期する。
    developのみの公開とmasterへのリリースの両方に適用する。
@@ -84,36 +79,14 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 照合の結果は次の基準で読む。
 
 - `atk serve`のOIDが一致していても、稼働プロセスの配布系統はこの応答からは確認できない。
-- `agents_server`が別系統との一致を表示して終了1を返した場合は、コードを更新する前に、指定した系統と対象ホストの追跡系統を見直す。
-- CLIが選んだ配布物別の隔離領域のプロセスだけが古いバージョンでも、共有側の判定は変わらず、その領域の実行資源は共有側の更新では置き換わらない。
+- 更新の前から残る古い管理サービスは、持っている担当が終わると自分で終了する。
+  残っていても反映の未達とみなさない。
 - オーケストレーターのMCPが接続できているかは、バージョンの照会とは別に確かめる。
-- 正規の引き取り後も旧世代に担当が残る場合、MCPの `show` が `status_source: registry` を返すことがある。
+- 更新の前に始めたセッションのMCPでは、正規の引き取り後も旧世代に担当が残る場合に、`show` が `status_source: registry` を返すことがある。
   これは保存済みの状態（記録に時刻があれば `updated_at` で読める）で、実行の所有はまだ移っていない。
   送達や後任起動が完了したとは判断せず、応答した受付と所有を確認するまで同じ操作を繰り返さない。
 - 再起動の終了コードやHTTP 200だけでは反映を確認できない。
   各段階の結果と未完了の操作を記録し、失敗したときは成功済みのpush・リリースをやり直さず未完了段階から再開する。
-
-### 更新しても会話の移譲を繰り返す旧世代の退役
-
-`atk serve versions`の版の一致は、旧世代の退役を意味しない。
-公開版を反映した時刻から10分間、対象ホストの`agents-server.log`をローテーション分も含めて調べる。
-「会話の移譲に失敗」の会話ごとに警告の時刻、次の試行までの実際の間隔、記録された`delay`を比べる。
-切断の転送を省略した記録は別に数える。
-
-1. [登録簿](operations-agents-server.md#記録の所在)の`server_instance`を同じ管理領域の世代索引と照合する。
-   該当世代のプロセスをPIDと起動時刻で特定し、現行受付、所有する会話とturn、再開予約、子CLI、結果の回収状況を記録する。
-   索引にないことや警告が途切れたことだけでは、終了とみなさない。
-2. 世代索引の`version`と`root`から、その起動時の配布物を特定する。
-   `root`配下の`agent_toolkit/_agents_server/service_session_move.py`で`_resolve_move`を確認する。
-   `move_status`の通信失敗時に予約先の終了と登録簿の所有を再照合し、移譲元で復元できる版は、この保守の対象にしない。
-   配布物を特定できない場合や対応の有無が分からない場合も対象とせず、調査を続ける。
-3. 対象の利用と新規受付を止め、委譲元の受領記録と突き合わせて未回収の結果がないことを確かめる。
-   実行、再開、移送、更新準備がなく、生I/Oを他世代が使っていないことも確認する。
-   子CLIの不在だけで判断しない。
-   保持の内訳が分からない場合や所有が変わった場合は操作せず、再調査する。
-4. 対象が同じ起動単位で、現行受付ではないことを再確認し、退役させる。
-   利用再開後に現行受付の応答、各会話の所有と結果、旧プロセスの終了を照合し、再び10分間のログを確認する。
-   対象の旧版が残る間や結果を照合できない間は、未解消として記録する。
 
 ### 端末で稼働中のバージョンを確認する
 

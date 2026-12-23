@@ -137,7 +137,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         ):
             raise ValueError(f"登録のレーンの作業ツリーをcleanにし、レビュー済みの先端を指定する。{REVIEWED_HEAD_RULE}")
         current = lane_records.allocation(record)
-        names = set(current["lane_wis"]) - set(current["processed_wis"])
+        names = set(current["remaining_wis"])
         unfinished = set(args.unfinished)
         finished = names - unfinished
         if not unfinished <= names or record.get("integration") or not record["ready"]:

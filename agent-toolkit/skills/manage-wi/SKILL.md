@@ -2,7 +2,7 @@
 name: manage-wi
 user-invocable: false
 description: >
-  WIを取得・押さえ・待たせる・移管・終了する時、状態と依存を確かめる時、回答済みUWIを扱う時に使う。
+  WIを取得する・自分の担当にする（着手して`processing`にする）・待たせる・移管する・終了する時、状態と依存を確かめる時、回答済みUWIを扱う時に使う。
 ---
 
 # WIの状態遷移と本文取得
@@ -18,7 +18,7 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`を参照する
 - **押さえと解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で所有を押さえ、中断や待機設定後は`atk wi return-to-inbox`で戻す。
   レーンへの割り当てでは`atk lane create`が着手し、担当が`atk wi start-processing`で所有を引き継ぐ。
   操作した会話が所有するWIのうち、準備失敗では今回着手した分、`--wi`の縮小では除外分、`atk lane delete`の`--discard`か`--force`では未処置分を`inbox`へ戻す。
-  公開後の観測待ちは戻さない。
+  ただし、frontmatterの`observation`が`resume: observe`の`processing`のWI（2026年12月23日までの形の観測待ち）は戻さない。
   ユーザーの保留（`hold`）はユーザー明示指示時の`--user-instruction`を除きエージェント側で設定・解除しない。
 - **承認型UWIと元項目**:
   - 事後承認型UWIは元項目を留めずに終了させる（肯定単独回答は自動`adopted`、是正回答はそのUWI自体を作業要求として処理する）。
@@ -26,7 +26,7 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`を参照する
 - **回答後の状態遷移**: UWI回答の取り込み・方針保存判定（`--answer-dispositions`）・元項目再開は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
   `atk run-skill`の再実行時の引き取りも同資料「`atk run-skill`の過去の実行のUWI」に従う。
 - **終了と統合引き継ぎ**: 起草・更新・終了のどの時点でも、ユーザーが決めた要求を縮小・不採用にする前に、原文との差、技術的理由、代替案を示して対話かUWIで明示承認を得る。
-  手段・数値目標・改善の取り組みの変更と終了（`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」）は、ここでの要求の縮小・不採用・取りやめに当たらず、同節の記録を残して進める。
+  数値目標・改善の取り組みと、ユーザーが指定していない手段の変更と終了（`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」）は、ここでの要求の縮小・不採用・取りやめに当たらず、同節の記録を残して進める。
   別のWIに分けるときは、元のWIから外す前に引き継ぎ先の実在を確かめる。
   - 採用する範囲に事前承認が必要なら、承認を待つ間は閉じず、上の手順で元の項目を`inbox`に戻す。
   - 独立して引き継げる残りは、エージェントが進められるなら後続AWIに、ユーザーの判断や操作が要るなら質問か操作依頼のUWIにする。

@@ -67,13 +67,17 @@ def spawn(
     *arguments: str,
     plugin_root: pathlib.Path | None = None,
     withheld: Mapping[str, str] | None = None,
-) -> subprocess.Popen[bytes]:
-    """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment"""
+    environment: Mapping[str, str] | None = None,
+) -> windows_job.IndependentProcess:
+    """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment
+
+    `environment`を渡さなければ、呼出元の会話の値を除いた環境で始める。
+    """
     extra = {agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {}
     own_root = pathlib.Path(__file__).resolve().parents[2]
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else own_root
     command = [sys.executable, "-m", f"agent_toolkit._agents_server.{module}", *arguments]
-    environment = {**_environment(), **extra, "PYTHONPATH": str(root)}
+    environment = {**(_environment() if environment is None else environment), **extra, "PYTHONPATH": str(root)}
     yields = module == "runner" and _yields_cpu(arguments[0])
     if yields and _agent_scopes_work(environment):
         command = [*loop_cgroup.AGENT_SCOPE, *command]
@@ -89,7 +93,6 @@ def spawn(
             windows=os.name == "nt",
             cwd=agents_db.directory(),
             env=environment,
-            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=stderr,
         )
@@ -162,7 +165,7 @@ def serve() -> int:
             return 0
         with agents_db.connect() as connection:
             agents_db.prune(connection)
-            spawned: dict[str, tuple[subprocess.Popen[bytes], float]] = {}
+            spawned: dict[str, tuple[windows_job.IndependentProcess, float]] = {}
             version, scanned, busy = None, 0.0, time.monotonic()
             while True:
                 moment = time.monotonic()
@@ -182,7 +185,7 @@ def serve() -> int:
                 time.sleep(POLL_SECONDS)
 
 
-def _start(agent_id: str, root: pathlib.Path, spawned: dict[str, tuple[subprocess.Popen[bytes], float]]) -> None:
+def _start(agent_id: str, root: pathlib.Path, spawned: dict[str, tuple[windows_job.IndependentProcess, float]]) -> None:
     if agents_db.held(agents_db.lock_name(agent_id)):
         return
     if (previous := spawned.get(agent_id)) is not None and previous[0].poll() is None:

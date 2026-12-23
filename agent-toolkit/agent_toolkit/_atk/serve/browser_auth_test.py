@@ -1,6 +1,8 @@
 """パスキーの登録、有効化、ログイン、削除、ログアウトを、仮想の認証器を持つ実ブラウザーで確かめる。  pyfltr: allow-comment"""
 
+import asyncio
 import contextlib
+import functools
 import pathlib
 import re
 import time
@@ -16,6 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import _write_entries
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
+    _hold_route,
     _serve,
 )
 
@@ -89,6 +92,7 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 
         card = await _open_settings(page, port)
         await expect(card).to_contain_text("登録はありません")
+        await expect(card.locator(":scope > summary")).not_to_contain_text("0件")
         setting = page.locator('[data-setting="serve_auth"]')
         await setting.locator(":scope > summary").click()
         value = setting.get_by_label("browser-test", exact=True)
@@ -98,6 +102,7 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 
         await _register(card, "自宅のノートPC")
         await expect(card.get_by_role("listitem")).to_contain_text("自宅のノートPC")
+        await expect(card.locator(":scope > summary")).to_contain_text("1件")
         await expect(setting.get_by_role("alert").filter(has_text="登録されていない")).to_have_count(0)
         await setting.get_by_role("button", name="保存", exact=True).click()
         dialog = page.get_by_role("dialog", name="serve_authを有効にする確認")
@@ -267,3 +272,50 @@ async def test_other_address_shows_the_registered_host(browser: playwright.async
         await page.goto("http://192.0.2.1/")
         await playwright.async_api.expect(page.locator("#login-guide")).to_contain_text("登録した時のホスト名（localhost）")
         await playwright.async_api.expect(page.locator("#login-recovery")).to_be_visible()
+
+
+@pytest.mark.cpu_limit(1.5, reason="登録からログインまでを実サーバーとブラウザーで通す。")
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+async def test_login_button_accepts_presses_only_after_scripts_load(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, motion: typing.Literal["no-preference", "reduce"]
+) -> None:
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        card = await _open_settings(page, port)
+        await _register(card, "端末")
+        await _require_login(page)
+        await page.emulate_media(reduced_motion=motion)
+        started, release = asyncio.Event(), asyncio.Event()
+        await page.route("**/static/passkey.js", functools.partial(_hold_route, started=started, release=release))
+        await page.goto(f"http://localhost:{port}/", wait_until="commit")
+        await started.wait()
+        button = page.locator("#login-button")
+        await playwright.async_api.expect(button).to_have_css("opacity", "0.55")
+        waiting = await button.bounding_box()
+        assert await button.evaluate("node => (node.focus(), document.activeElement !== node)")
+        release.set()
+        await playwright.async_api.expect(button).to_be_focused()
+        await playwright.async_api.expect(button).to_have_css("opacity", "1")
+        assert await button.bounding_box() == waiting
+        await _sign_in(page)
+
+
+@pytest.mark.cpu_limit(1.5, reason="読み込みの失敗か遅れと、その後の操作を実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("script", ["login.js", "passkey.js"])
+async def test_login_explains_scripts_that_failed_to_load(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, script: str
+) -> None:
+    expect = playwright.async_api.expect
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        card = await _open_settings(page, port)
+        await _register(card, "端末")
+        await _require_login(page)
+        await page.route(f"**/static/{script}", lambda route: route.abort())
+        await page.goto(f"http://localhost:{port}/sessions?q=1")
+        await expect(page.get_by_role("alert").filter(has_text="部品を読み込めませんでした")).to_be_visible()
+        await expect(page.locator("#login-button")).to_be_hidden()
+        await page.unroute(f"**/static/{script}")
+        await page.get_by_role("link", name="画面を読み直してください").click()
+        await expect(page.locator("#login-button")).to_be_focused()
+        await expect(page).to_have_url(f"http://localhost:{port}/sessions?q=1")

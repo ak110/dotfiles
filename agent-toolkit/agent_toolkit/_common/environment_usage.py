@@ -1,12 +1,12 @@
 import contextlib
-import ctypes
-import ctypes.wintypes
 import errno
 import os
 import sys
 from collections.abc import Generator
 from pathlib import Path
 from typing import BinaryIO
+lazy import ctypes
+lazy import ctypes.wintypes
 
 
 @contextlib.contextmanager

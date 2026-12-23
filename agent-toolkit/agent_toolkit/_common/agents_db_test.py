@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import concurrent.futures
+import functools
 import pathlib
 import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -143,3 +146,16 @@ def test_lock_is_released_when_holder_is_killed(tmp_path: pathlib.Path) -> None:
             process.send_signal(signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
             process.wait()
         assert not agents_db.held("agent-x", tmp_path)
+
+
+def test_first_database_is_created_by_many_starts_at_once(tmp_path: pathlib.Path) -> None:
+    def start(root: pathlib.Path, number: int) -> None:
+        ready.wait()
+        with agents_db.connect(root) as connection:
+            _create(connection, f"a2-{number}")
+
+    for attempt in range(10):
+        ready = threading.Barrier(8)
+        with concurrent.futures.ThreadPoolExecutor(8) as executor:
+            list(executor.map(functools.partial(start, tmp_path / str(attempt)), range(8)))
+        assert len(agents_db.rows(state_root=tmp_path / str(attempt))) == 8

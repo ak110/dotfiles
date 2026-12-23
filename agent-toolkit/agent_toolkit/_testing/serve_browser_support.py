@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import contextlib
 import dataclasses
 import datetime
@@ -8,9 +9,9 @@ import os
 import shutil
 import socket
 import stat
-import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
@@ -21,13 +22,13 @@ import pytest_asyncio
 
 from agent_toolkit._atk import antigravity_usage, status_resources, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, process_loop_intervene, timings, usage_exchange, wi_operations
+from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import payg_budget, state_paths, windows_job
+from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
@@ -64,31 +65,6 @@ def guard_ssh(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     if shutil.which("ssh") != str(script):
         raise RuntimeError(f"ブラウザー検証のSSHの遮断がPATHで優先されない: {shutil.which('ssh')}")
     return directory / "calls.log"
-
-
-def guard_process_launch(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """切り離して起動する外部プロセス（介入の`atk run-skill`など）を、記録して受け付ける代わりにする。  pyfltr: allow-comment
-
-    `guard_ssh`と同じく起動の層で一括して止め、画面の操作から実プロセスを起動させない。
-    受け付けた結果に決まるため、起動の成功の後の画面を確かめられる。記録のパスを返す。
-    """
-    directory.mkdir(parents=True, exist_ok=True)
-    log = directory / "launches.log"
-
-    class _Accepted:
-        pid = 0
-
-        def wait(self, timeout: float) -> int:
-            del timeout
-            return 0
-
-    def start(args: list[str], **kwargs: Any) -> _Accepted:
-        with log.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"args": [str(arg) for arg in args], "cwd": str(kwargs.get("cwd"))}) + "\n")
-        return _Accepted()
-
-    monkeypatch.setattr(windows_job, "start_independent_process", start)
-    return log
 
 
 async def _hold_route(
@@ -483,11 +459,6 @@ async def _wait_for_server(port: int) -> None:
         return
 
 
-def _no_registered_repositories(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-    assert command[-4:] == ["config", "repos", "list", "--json"], command
-    return subprocess.CompletedProcess(command, 0, "{}", "")
-
-
 @pytest_asyncio.fixture(loop_scope="session", name="browser")
 async def _browser_fixture(
     request: pytest.FixtureRequest,
@@ -503,14 +474,11 @@ async def _browser_fixture(
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
-    guard_process_launch(tmp_path_factory.mktemp("launch-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
+    _SERVED_REQUESTS.clear()
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
-    # pyfltr: allow-comment process-loop画面は表示時に介入の対象リポジトリを読む。実ホストのatkを起動せず、登録なしとして返す。
-    # pyfltr: allow-comment 対象を使う試験は、process_loop_intervene_testの_Launchesで登録を差し替える。
-    monkeypatch.setattr(process_loop_intervene, "run_with_timeout", _no_registered_repositories)
     browser = shared_serve_browser
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []
@@ -519,19 +487,29 @@ async def _browser_fixture(
         context = await create_context(**kwargs)
         contexts.append(context)
         request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
-        await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+        # 連続した画像の記録は試験のCPU時間の約3分の1を使う。  pyfltr: allow-comment
+        # 操作ごとのDOMの写しと終了時の画面が残るため、画像は記録しない。  pyfltr: allow-comment
+        await context.tracing.start(snapshots=True, sources=True)
         close = context.close
         index = len(contexts)
 
         async def close_with_evidence(**options: Any) -> None:
             errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
             try:
+                images = []
                 for number, page in enumerate(context.pages):
+                    # pyfltr: allow-comment evaluateには期限がなく、画面が確認の窓などで止まっていると戻らない。
+                    with contextlib.suppress(playwright.async_api.Error, TimeoutError):
+                        images.append(await asyncio.wait_for(page.evaluate(_IMAGE_STATE_SCRIPT), 30))
                     png = f"{index}-{number}.png"
                     try:
                         await page.screenshot(path=evidence / png)
                     except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
                         errors[png] = str(error)
+                (evidence / f"{index}-requests.json").write_text(
+                    json.dumps({"served": list(_SERVED_REQUESTS), "pages": images}, ensure_ascii=False, indent=1),
+                    encoding="utf-8",
+                )
                 trace = f"{index}-trace.zip"
                 try:
                     await context.tracing.stop(path=evidence / trace)
@@ -542,7 +520,14 @@ async def _browser_fixture(
                 errors["PNG"] = str(error)
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
-                await close(**options)
+                try:
+                    # 残った差し替えの失敗は、ブラウザーを共有する次の試験の操作で例外になる。  pyfltr: allow-comment
+                    for target in (*context.pages, context):
+                        await target.unroute_all(behavior="ignoreErrors")
+                except Exception as error:  # noqa: BLE001  # 差し替えを外せなくても記録し、終了と残りのcontextの後始末を続ける
+                    request.node.add_report_section("teardown", "通信の差し替えの解除", str(error))
+                finally:
+                    await close(**options)
             if context in browser.contexts:
                 raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
 
@@ -555,6 +540,69 @@ async def _browser_fixture(
     finally:
         for context in list(browser.contexts):
             await context.close()
+
+
+_SERVED_REQUESTS: collections.deque[dict[str, Any]] = collections.deque(maxlen=2000)
+"""試験用サーバーが受けた要求の送信の記録。画面の遅れが、サーバー・接続・ブラウザーのどこで起きたかを分ける。
+pyfltr: allow-comment"""
+
+# pyfltr: allow-comment 画像の状態と、画像の要求の時刻。時刻はサーバーの記録と同じepochミリ秒にそろえる。
+_IMAGE_STATE_SCRIPT = """() => ({
+  images: [...document.images].map(image => ({
+    src: image.currentSrc || image.src, loading: image.loading, complete: image.complete,
+    naturalWidth: image.naturalWidth, visible: image.checkVisibility(), box: image.getBoundingClientRect().toJSON(),
+  })),
+  requests: performance.getEntriesByType("resource").filter(entry => entry.initiatorType === "img").map(entry => ({
+    url: entry.name, ...Object.fromEntries(["startTime", "requestStart", "responseStart", "responseEnd"].map(
+      key => [key, entry[key] && performance.timeOrigin + entry[key]])),
+  })),
+})"""
+
+
+def _record_served_requests(app: Any) -> None:
+    """要求ごとに、開始・応答の先頭・本文の送信の終わりの時刻と、開始時に応答中だった要求を記録する。  pyfltr: allow-comment"""
+    respond = app.asgi_app
+    active: dict[int, str] = {}
+
+    async def recorded(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await respond(scope, receive, send)
+            return
+        row: dict[str, Any] = {
+            "path": scope["path"],
+            "client": scope.get("client"),
+            "active": list(active.values()),
+            "started": time.time() * 1000,
+        }
+        _SERVED_REQUESTS.append(row)
+        active[id(row)] = scope["path"]
+
+        async def send_recorded(message: Any) -> None:
+            await send(message)
+            if message["type"] == "http.response.start":
+                row["head_sent"] = time.time() * 1000
+            elif message["type"] == "http.response.body" and not message.get("more_body", False):
+                row["body_sent"] = time.time() * 1000
+
+        try:
+            await respond(scope, receive, send_recorded)
+        finally:
+            del active[id(row)]
+
+    app.asgi_app = recorded
+
+
+async def press_usage_refresh(page: playwright.async_api.Page) -> None:
+    """利用枠の「再取得」を、受け付けられる時に1回だけ押す。
+
+    画面は、最初の読み込みと、前の「再取得」が終わるまでの押下を受け付けない。
+    `click()`は、押せるかの確認と押下の間にその状態へ変わると、押下が失われたまま成功する。
+
+    pyfltr: allow-comment
+    """
+    button = page.locator("#usage-refresh")
+    while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
+        await asyncio.sleep(0.02)
 
 
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:
@@ -695,7 +743,7 @@ def _browser_app(
             **{f"計画{index}": spec.path for index, spec in enumerate(plan_roots)},
         },
     )
-    return serve_app.create_app(
+    app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766, encrypted_transport=encrypted_transport),
         current_state if current_state is not None else serve_state.ServeState(tmp_path),
@@ -710,6 +758,8 @@ def _browser_app(
             **sessions_options,
         ),
     )
+    _record_served_requests(app)
+    return app
 
 
 async def watch_retry_presses(page: playwright.async_api.Page) -> None:

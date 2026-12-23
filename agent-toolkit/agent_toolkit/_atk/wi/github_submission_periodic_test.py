@@ -57,7 +57,7 @@ def test_alert_cli_checks_ci_every_time_and_imports_only_enabled_github(
     _forge_responses(monkeypatch, _github_response(repo_id, issues=[[issue]]), calls)
 
     assert _invoke_alert_cli(repo) == 0
-    assert [command[:3] for command in calls] == [["gh", "run", "list"]]
+    assert [command[:3] for command in calls] == [["gh", "run", "list"]] * 2
     assert "CI失敗監視:" in capsys.readouterr().out
     calls.clear()
 

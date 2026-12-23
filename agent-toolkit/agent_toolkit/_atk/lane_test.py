@@ -16,7 +16,6 @@ from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
-    _cleanup_integration_manifest,
     _integration_args,
     _integration_setup,
     prepare_lane_verification,
@@ -115,8 +114,7 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
     original = git_repository.git_output(worktree, "rev-parse", "HEAD")
     (repo / "accepted.txt").write_text("統合先で保存済み", encoding="utf-8")
     accepted = git_repository.commit_all(repo, "統合先に先行成果を保存")
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="追加差分なし")
-    code, finalized, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, original), "--no-merge")
+    code, finalized, stderr = _invoke(capsys, *_integration_args(record, repo, original), "--no-merge")
     assert code == 0 and finalized["phase"] == "finalized" and finalized["integrated_head"] == accepted, stderr
     assert git_repository.git_output(worktree, "rev-parse", "HEAD") == original != accepted
 
@@ -394,7 +392,7 @@ def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery
     monkeypatch.setenv(lane.SESSION_ENV, "next-session")
     code, _result, stderr = _invoke(capsys, *create)
     assert code == 2
-    assert "別の会話がリース中" in stderr and _LEASED_WI in stderr
+    assert "別の会話が所有して処理中" in stderr and _LEASED_WI in stderr
     assert pathlib.Path(original["record_path"]).is_file() and worktree.is_dir()
     assert unfinished.read_text(encoding="utf-8") == "前回の成果"
     assert sorted(path.name for path in (repo / ".claude" / "worktrees").iterdir()) == ["process-wi-lane-01"]
@@ -532,8 +530,7 @@ def test_hook_owned_resource(
     assert reused["ready"] and reused["branch"] == record["branch"]
     _integration_setup(tmp_path, monkeypatch, repo)
     head = git_repository.commit_all(destination, "hookの成果を保存")
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済みhook成果")
-    code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and integrated["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert (repo / "hook-result").read_text(encoding="utf-8") == "hookの成果"

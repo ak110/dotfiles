@@ -72,7 +72,9 @@ def test_weekly_metrics(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
         ),
     )
     (root / f"{created}-001.md").write_text("---\ntype: uwi\nstate: rejected\n---\n" + thread.render(), encoding="utf-8")
-    for number, source in enumerate(("", "source: implement\n", "source: session-review\n"), 2):
+    for number, source in enumerate(
+        ("", "source: implement\nmerge_branch: solo\n", f"source: session-review\ndepends_on: [{created}-005.md]\n"), 2
+    ):
         at = (start + datetime.timedelta(hours=number)).isoformat()
         result = f"## 処理結果\n\n- 採否: adopted\n- 処理日時: {at}\n"
         stamp = "" if number == 2 else f"adopted_at: '{at}'\n"
@@ -81,7 +83,12 @@ def test_weekly_metrics(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
         )
     at = (start + datetime.timedelta(hours=9)).isoformat()
     (root / f"{created}-005.md").write_text(
-        f"---\ntype: awi\nstate: adopted\nmerge_branch: work\nadopted_at: '{at}'\n---\n# 取り込み\n", encoding="utf-8"
+        f"---\ntype: awi\nstate: adopted\nsource: implement\nmerge_branch: work\nadopted_at: '{at}'\n---\n# 束ねた代表\n",
+        encoding="utf-8",
+    )
+    (root / f"{created}-006.md").write_text(
+        f"---\ntype: awi\nstate: adopted\nobserves: 20261201-000000-001.md\nadopted_at: '{at}'\n---\n# 公開後の確認\n",
+        encoding="utf-8",
     )
     monkeypatch.setattr(sys, "argv", [*args, "--remote", json.dumps(remote), "--exclude", "offline", "接続不可"])
     metrics.main()

@@ -42,6 +42,29 @@ def test_resolve_repo_id_reports_one_failure_line(capsys: pytest.CaptureFixture[
     assert "--target-repo" in next_action
 
 
+@pytest.mark.parametrize("command", [["wi", "list", "--skip-pull"], ["wi", "list", "--skip-pull", "--target-branch=auto"]])
+def test_unknown_user_home_reports_one_failure_line(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    _setup_notes(tmp_path)
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main([*command, "--target-repo", "~no-such-user-for-test/repo"], home=tmp_path)
+
+    assert exc_info.value.code == 2
+    failure, next_action = _failure_and_next_action(capsys.readouterr().err, Check.MISTAKE)
+    assert "~no-such-user-for-test/repo" in failure and "--target-repo" in next_action
+
+
+def test_local_worktree_of_unknown_user_home_is_not_found(capsys: pytest.CaptureFixture[str]) -> None:
+    unknown = "~no-such-user-for-test/repo"
+    with pytest.raises(SystemExit):
+        repo_module.resolve_local_worktree(unknown)
+    assert "ローカルパスとして存在しない" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        repo_module.resolve_add_target(unknown)
+    assert "パスが存在せずリモートURLとしても解析できない" in capsys.readouterr().err
+
+
 def test_resolve_head_commit_without_commit_asks_to_check_history(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

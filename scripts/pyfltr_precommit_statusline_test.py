@@ -8,10 +8,12 @@ import _pyfltr_precommit_statusline
 import check_statusline_version
 import pyfltr_precommit
 import pytest
+import verification_records
 from _pyfltr_precommit_test_support import _repository
 from agent_toolkit._testing.git_repository import commit_all, init_bare_repository, run_git
 
 
+@pytest.mark.parametrize("ci_passed", [False, True])
 @pytest.mark.parametrize(
     ("change", "expected"),
     [("unrelated", 0), ("unchanged-version", 1), ("removed-source", 1), ("new-version", 0)],
@@ -22,6 +24,7 @@ def test_integration_checks_only_changed_statusline_version(
     capsys: pytest.CaptureFixture[str],
     change: str,
     expected: int,
+    ci_passed: bool,
 ) -> None:
     repo = _repository(tmp_path)
     origin = init_bare_repository(tmp_path / "origin.git")
@@ -43,6 +46,8 @@ def test_integration_checks_only_changed_statusline_version(
         if change == "new-version":
             manifest.write_text(manifest_template.format("0.1.1"), encoding="utf-8")
     candidate = commit_all(repo, change)
+    if ci_passed:
+        verification_records.record_impact_success(repo, candidate)
     monkeypatch.chdir(repo)
     monkeypatch.setenv("BASE_SHA", "not-the-actual-base")
     monkeypatch.setenv("CURRENT_SHA", "not-the-actual-head")
@@ -89,6 +94,8 @@ def test_integration_checks_only_changed_statusline_version(
         assert "Cargo.tomlのversionを上げ" in capsys.readouterr().err
         assert not launched
         assert slot_events == ["statusline-check"]
+    elif ci_passed:
+        assert not launched
     else:
         assert launched
         assert slot_events[0] == ("lint" if change == "unrelated" else "statusline-check")

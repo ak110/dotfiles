@@ -31,6 +31,9 @@ CASES = (
     "overrun-retry-agent",
     "overrun-retry-user",
     "assumption-transcription",
+    "specified-means",
+    "unrequested-ui",
+    "unrequested-ui-review",
     "suppression-scope-agent",
     "suppression-scope-user",
     "merge-depth-agent",
@@ -44,6 +47,7 @@ CASES = (
     "skill-selection-full",
     "cli-help-current-value",
     "source-overlap",
+    "request-carryover",
     "source-no-fit",
 )
 

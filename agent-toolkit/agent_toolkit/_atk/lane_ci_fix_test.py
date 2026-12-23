@@ -25,9 +25,8 @@ def _verification_environment(record: pathlib.Path, monkeypatch: pytest.MonkeyPa
         return {}, 0, None
 
     monkeypatch.setattr(lane_integration_steps.run_command, "execute", execute)
-    monkeypatch.setattr(lane_integration_steps, "_range_input_files", lambda *_args: [])
     monkeypatch.setattr(lane_integration_steps._lane_records, "persist_observed", lambda _record, _key, observed: observed)  # noqa: SLF001
-    state: dict[str, Any] = {"completed": [], "input": {"manifest": {}}}
+    state: dict[str, Any] = {"completed": [], "input": {}}
     lane_integration_steps.integration_command(
         {**json.loads(record.read_text(encoding="utf-8")), "record_path": str(record)},
         state,

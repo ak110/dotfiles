@@ -16,7 +16,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
-    load_breakdown,
     result_types,
     retained_results,
 )
@@ -38,7 +37,6 @@ from agent_toolkit._agents_server.state import (
     SessionResumeState,
     SessionState,
     has_uncollected_result,
-    local_now,
 )
 from agent_toolkit._agents_server.status_descendants import (
     _DescendantFiles,
@@ -48,7 +46,7 @@ from agent_toolkit._agents_server.status_descendants import (
 )
 from agent_toolkit._agents_server.status_results import StatusResults
 from agent_toolkit._agents_server.status_rows import _serialize_session, _updated_at
-from agent_toolkit._common import display_time, interval_gate, session_registry, status_reader
+from agent_toolkit._common import display_time, interval_gate, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -87,7 +85,6 @@ class StatusFileWriter(StatusResults):
     ) -> None:
         self._sessions = sessions
         # 回収競合で起動を保留した直接の子。表示だけに使い、登録簿や結果を書かない。
-        self._recovering: dict[str, SessionState] = {}
         self._expired_sessions: dict[str, SessionResumeState] = {} if expired_sessions is None else expired_sessions
         self._identity = identity
         self._state_root = state_root
@@ -219,12 +216,6 @@ class StatusFileWriter(StatusResults):
         except OSError as exc:
             _LOG.warning("共有状態の期限掃引を開始できませんでした: error=%s", exc)
 
-    async def flush_sessions(self, _identifiers: set[str], /) -> None:
-        await self.flush_async()
-
-    async def flush_heartbeat(self) -> None:
-        await self.flush_async()
-
     async def flush_async(self) -> None:
         async with self._write_lock:
             if not self._active:
@@ -316,37 +307,6 @@ class StatusFileWriter(StatusResults):
         if error is not None:
             raise error
 
-    def show_recovery_wait(self, previous: SessionResumeState) -> None:
-        if (waiting := self._recovering.get(previous.session_id)) is not None and waiting.turn_seq == previous.turn_seq:
-            return
-        waiting = SessionState(
-            session_id=previous.session_id,
-            cwd=previous.cwd,
-            engine=previous.engine,
-            model=previous.model,
-            effort=previous.effort,
-            fast_mode=previous.fast_mode,
-            gemini_connection=previous.gemini_connection,
-            claude_connection=previous.claude_connection,
-            confirmed_connection=previous.confirmed_connection,
-            model_type=previous.model_type,
-            model_override_record=previous.model_override_record,
-            launch_kind=previous.launch_kind,
-            startup_profile=previous.startup_profile,
-            turn_seq=previous.turn_seq,
-            announced=True,
-            status=previous.status,
-            started_at=previous.started_at or previous.updated_at or local_now(),
-            last_action="中断結果を回収中。回収後は自動で再開しないため、続ける時は同じ会話へsend_messageで依頼する",
-        )
-        session_registry.LaunchInfo.of(previous).apply_to(waiting)
-        self._recovering[previous.session_id] = waiting
-        self.schedule()
-
-    def clear_recovery_wait(self, identifier: str) -> None:
-        if self._recovering.pop(identifier, None) is not None:
-            self.schedule()
-
     def _has_ancestors(self) -> bool:
         return bool(self._expired_sessions) or any(
             session.retention_deadline is not None or session.result_available for session in self._sessions.values()
@@ -369,7 +329,7 @@ class StatusFileWriter(StatusResults):
         visible: list[SessionState | SessionResumeState] = [
             session
             for session in self._sessions.values()
-            if (session.announced or session.session_id in self._recovering)
+            if session.announced
             and (
                 session.session_id in live_hosts
                 or (
@@ -381,14 +341,10 @@ class StatusFileWriter(StatusResults):
                 )
             )
         ]
-        visible.extend(waiting for key, waiting in self._recovering.items() if key not in self._sessions)
         visible.extend(
             session
             for session in self._expired_sessions.values()
-            if session.session_id in live_hosts
-            and session.session_id not in self._sessions
-            and session.session_id not in self._recovering
-            and session.started_at is not None
+            if session.session_id in live_hosts and session.session_id not in self._sessions and session.started_at is not None
         )
         visible.sort(key=lambda session: display_time.iso_sort_key(session.started_at))
         payload: result_types.Projection = {
@@ -403,7 +359,6 @@ class StatusFileWriter(StatusResults):
             payload["aggregate_projection"] = True
         return visible, now, payload
 
-    @load_breakdown.measure("projection_rows")
     def _projection_rows(self, visible: list[SessionState | SessionResumeState]) -> list[result_types.SessionRow]:
         if self._rows is None:
             return [_serialize_session(session) for session in visible]
@@ -414,7 +369,6 @@ class StatusFileWriter(StatusResults):
         self._rows = rows
         return [row for _, row in rows.values()]
 
-    @load_breakdown.measure("write_projection")
     def _write_projection(self, payload: Mapping[str, object]) -> None:
         body = {key: value for key, value in payload.items() if key != "heartbeat_at"}
         now = time.monotonic()

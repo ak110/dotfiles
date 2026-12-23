@@ -24,6 +24,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._atk import lane_integration_legacy
 
 REPORTS = "reports"
 _PHASES = Literal["plan_ready", "integration_ready", "integrated", "blocked"]
@@ -484,41 +485,8 @@ def _manual_verified_base(current: dict[str, Any], target: pathlib.Path, base_br
         return integrated_head
 
 
-def _matches_manual_input(
-    integration: dict[str, Any], identity: dict[str, Any], record: dict[str, Any], report: LaneReport
-) -> bool:
-    """手動で作った、変換前と保存時の内容が同じ統合入力だけを補完対象にする。  pyfltr: allow-comment"""
-    manifest = identity.get("manifest")
-    if (
-        set(identity) != {"reviewed_head", "target", "branch", "no_merge", "manifest"}
-        or not isinstance(manifest, dict)
-        or set(manifest) != {"plans", "wis", "processed_wis", "verification"}
-        or manifest["verification"] != []
-        or not all(isinstance(manifest[key], list) for key in ("plans", "wis", "processed_wis"))
-    ):
-        return False
-    manual_fields = {"phase", "integrated_head", "new_head", "verified_base", "input"}
-    reason = integration.get("manual_bypass_reason")
-    if not (manual_fields == set(integration) or isinstance(reason, str) and reason.strip()):
-        return False
-    verified_base = integration.get("verified_base")
-    return (
-        isinstance(verified_base, str)
-        and bool(verified_base)
-        and integration.get("integrated_head") == report.integrated_head
-        and integration.get("new_head") == identity["reviewed_head"] == report.head
-        and identity["target"] == str(pathlib.Path(record["repo"]))
-        and identity["branch"] == record["base_branch"]
-        and identity["no_merge"] is (verified_base == report.integrated_head)
-    )
-
-
 def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport, reason: str | None) -> None:
-    """手動統合後の--force報告に合わせて、所有登録の統合状態とprocessed_wisを整合させる。
-
-    integrationのphase・input・input_digest・verified_baseを補完する。  pyfltr: allow-comment
-    """
-    from agent_toolkit._atk import lane_integration_input
+    """手動統合後の--force報告に合わせて、所有登録の統合状態とWIごとの扱いを整合させる。  pyfltr: allow-comment"""
     from agent_toolkit._atk import lane_records as _lane_records
 
     with _lane_records.lane_locked(record_path):
@@ -528,12 +496,7 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
             integration = {}
             current["integration"] = integration
         needs_phase = integration.get("phase") != "finalized"
-        saved_input = integration.get("input")
-        needs_digest = "input_digest" not in integration
-        if not needs_phase and isinstance(saved_input, dict):
-            if needs_digest and _matches_manual_input(integration, saved_input, current, report):
-                integration["input_digest"] = lane_integration_input.integration_input_digest(saved_input)
-                _lane_records.save(record_path, current)
+        if not needs_phase and isinstance(integration.get("input"), dict):
             return
         if needs_phase:
             integration["phase"] = "finalized"
@@ -547,51 +510,24 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
         verified_base = _manual_verified_base(current, target, base_branch, integrated_head)
         if not isinstance(integration.get("verified_base"), str) or not integration.get("verified_base"):
             integration["verified_base"] = verified_base
-        lane_wis = list(_lane_records.allocation(current)["lane_wis"])
-        all_wis = sorted({*lane_wis, *report.wis})
-        if report.outcome is not None:
-            adopted = set(report.outcome.adopted)
-            rejected = set(report.outcome.rejected)
-            deferred = {item.awi for item in report.outcome.deferred}
-            plans = [{"name": name, "commands": []} for name in report.outcome.plans]
+        all_wis = sorted({*_lane_records.allocation(current)["lane_wis"], *report.wis})
+        if report.outcome is None:
+            treatments = dict.fromkeys(all_wis, "adopt")
         else:
-            adopted = set(all_wis)
-            rejected = set()
-            deferred = set()
-            plans = []
-        processed_now = sorted(adopted | rejected | deferred)
-        if not isinstance(saved_input, dict):
-            manifest_wis = [
-                {
-                    "name": wi,
-                    "commands": (
-                        [["atk", "wi", "adopt", wi]]
-                        if wi in adopted
-                        else [["atk", "wi", "reject", wi]]
-                        if wi in rejected
-                        else []
-                    ),
-                }
-                for wi in all_wis
-            ]
-            identity: dict[str, Any] = {
+            treatments = (
+                {item.awi: "observe" for item in report.outcome.deferred}
+                | dict.fromkeys(report.outcome.rejected, "reject")
+                | dict.fromkeys(report.outcome.adopted, "adopt")
+            )
+        if not isinstance(integration.get("input"), dict):
+            integration["input"] = {
                 "reviewed_head": report.head,
                 "target": str(target),
                 "branch": base_branch,
-                "manifest": {
-                    "plans": plans,
-                    "wis": manifest_wis,
-                    "processed_wis": processed_now,
-                    "verification": [],
-                },
                 "no_merge": verified_base == integrated_head,
+                "wis": [{"name": wi, "treatment": treatments.get(wi, "untouched")} for wi in all_wis],
             }
-            integration["input"] = identity
-            if needs_digest:
-                integration["input_digest"] = lane_integration_input.integration_input_digest(identity)
-        processed = set(current.get("processed_wis", []))
-        processed.update(processed_now)
-        current["processed_wis"] = sorted(processed)
+        current["treatments"] = current.get("treatments", {}) | treatments
         _lane_records.save(record_path, current)
 
 
@@ -649,6 +585,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
     resubmit = "上の欄だけを直した報告を同じコマンドで出し直す"
     try:
         record = read_record(args.record)
+        lane_integration_legacy.convert(typing.cast("dict[str, typing.Any] | None", record.get("integration")))
         text = sys.stdin.read() if args.file == "-" else pathlib.Path(args.file).read_text(encoding="utf-8")
     except (OSError, ValueError) as error:
         outcome.report_failure(

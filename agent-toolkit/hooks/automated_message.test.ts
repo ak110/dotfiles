@@ -1,5 +1,5 @@
 import { expect, test } from "claude-code/testing";
-import { automatedMessage, HOOK_CONTEXT_CHARS, languageNotices, NOTICE_BODY_CHARS, runtimeNotices, startNextTurn, uiRequestCleanupNotice, WarningDelivery } from "./automated_message.ts";
+import { automatedMessage, HOOK_CONTEXT_CHARS, NOTICE_BODY_CHARS, runtimeNotices, startNextTurn, uiRequestCleanupNotice, WarningDelivery } from "./automated_message.ts";
 import type { EngineInterface } from "claude-code";
 
 test("別の生成元と本文でも、出所・用途と全体の終了境界を保持する", () => {
@@ -14,9 +14,9 @@ test("別の生成元と本文でも、出所・用途と全体の終了境界�
   }
 });
 
-test("長い言語検査の診断は末尾を省略し、次の操作と警告の標識を保つ", () => {
+test("長い診断は末尾を省略し、次の操作と警告の標識を保つ", () => {
   const diagnostic = "診".repeat(NOTICE_BODY_CHARS * 2);
-  const text = languageNotices.unavailable({ diagnostic });
+  const text = automatedMessage("response-language", "warn", `次の操作: 診断を調べてください。\n診断: ${diagnostic}。`);
   expect(text.startsWith('<atk-auto source="response-language" kind="warn">\n')).toBe(true);
   expect(text).toContain("次の操作:");
   expect(text).toContain("長い通知の末尾を省略した");

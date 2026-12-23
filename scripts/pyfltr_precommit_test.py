@@ -8,6 +8,7 @@ from typing import Any
 import _pyfltr_precommit_static
 import pyfltr_precommit
 import pytest
+import verification_records
 from _pyfltr_precommit_test_support import _REAL_NETWORK_ISOLATION_PREFIX as _REAL_NETWORK_ISOLATION_PREFIX
 from _pyfltr_precommit_test_support import _assume_impact_recorded as _assume_impact_recorded
 from _pyfltr_precommit_test_support import _layout_repository as _layout_repository
@@ -468,6 +469,37 @@ def test_integration_runs_always_target_tests_even_when_unchanged(
     assert [path for path in lint if path.startswith(str(repo))] == changed
     assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
     assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "src" / "a_test.py")]
+
+
+@pytest.mark.parametrize("outside", ["marked", "mentioned"])
+def test_integration_after_ci_success_runs_only_marked_tests_no_ci_job_runs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], outside: str
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pyproject.toml").write_text(
+        '[tool.pytest.ini_options]\naddopts = ["-m", "not browser"]\nmarkers = ["browser: 実ブラウザー"]\n', encoding="utf-8"
+    )
+    base = commit_all(repo, "init")
+    marked = "import pytest\n\n\n@pytest.mark.browser\ndef test_screen():\n    pass\n"
+    serve = "agent-toolkit/agent_toolkit/_atk/serve/browser_x_test.py"
+    plain = "def test_a():\n    assert 'browser'\n"
+    for name, text in ((serve, marked), ("src/outside_test.py", marked if outside == "marked" else plain)):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8")
+    verification_records.record_impact_success(repo, commit_all(repo, "change"))
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr(monkeypatch, events=slot_events)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+
+    if outside == "mentioned":
+        assert not launched
+        assert not slot_events
+        return
+    [tests] = launched
+    assert "pytest" not in tests[3].split(",")
+    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "src/outside_test.py")]
+    assert slot_events == ["acquire", "launch", "release"]
 
 
 @pytest.mark.parametrize("configured", [None, "10"])

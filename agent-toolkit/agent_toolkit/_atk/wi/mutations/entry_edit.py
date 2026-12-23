@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import dataclasses
+import io
+import itertools
 import pathlib
 import sys
 from collections.abc import Callable, Mapping
@@ -39,6 +41,7 @@ from agent_toolkit._atk.wi.repo import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import frontmatter as _raw_frontmatter
+from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._common.rejection import Check
@@ -80,6 +83,8 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、atkが読み取りにだけ使う）",
     "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
     "observation": "frontmatterのobservationは保存済みの値を保ち、再開記録は`atk wi record-observation <FILE>`で変える",
+    "observes": '公開後の確認のAWIは`atk wi check-after-release`が作る。不合格を直すAWIへ変える時だけ、observes: ""と書く',
+    "observed_by": "frontmatterからobserved_byを除く（`atk wi check-after-release`が記録する）",
     "effect_check": "frontmatterからeffect_checkを除いて再実行する（effect_checkは廃止した効果確認の記録で、新しく書けない）",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
     "repair_kind": "frontmatterからrepair_kindを除いて再実行する（repair_kindはatkが記録する）",
@@ -96,22 +101,14 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
 """`atk wi edit`が変更を受け付けない予約キーと、代わりに行う操作の対応。"""
 
 
-def _outside_fence_heading_offset(content: str, heading: str) -> int | None:
-    offset = 0
-    fence: str | None = None
-    for line in content.splitlines(keepends=True):
-        stripped = line.rstrip("\r\n")
-        marker = stripped.lstrip(" ")
-        if marker.startswith(("```", "~~~")):
-            token = marker[:3]
-            if fence is None:
-                fence = token
-            elif token == fence:
-                fence = None
-        elif fence is None and stripped == heading:
-            return offset
-        offset += len(line.encode("utf-8"))
-    return None
+def result_heading_offset(content: str) -> int | None:
+    """最初の`## 処理結果`の位置をバイト数で返す。改行の形は保存済みのまま数える。  pyfltr: allow-comment"""
+    line = next(
+        (token.map[0] for token, title in top_level_atx_headings(content, 2) if title == "処理結果" and token.map), None
+    )
+    if line is None:
+        return None
+    return len("".join(itertools.islice(io.StringIO(content, newline=""), line)).encode("utf-8"))
 
 
 def _message_starts_result_heading(message: str) -> bool:
@@ -582,6 +579,9 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 next_action="frontmatterのtarget_repoへローカルworktreeのパスかremote URLを文字列で指定する",
             )
         updates["target_repo"] = resolve_repo_id(raw_target_repo, warn_non_origin=True)
+    fixing = _constants.WI_OBSERVES_KEY in updates and not updates[_constants.WI_OBSERVES_KEY]
+    if fixing:
+        del updates[_constants.WI_OBSERVES_KEY]
     for reserved_key, reserved_next_action in _RESERVED_EDIT_KEY_NEXT_ACTIONS.items():
         if reserved_key in updates and (reserved_key not in stored_data or updates[reserved_key] != stored_data[reserved_key]):
             raise WebInputError(
@@ -592,6 +592,8 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 ),
             )
     updated_data = {**stored_data, **updates}
+    if fixing:
+        updated_data.pop(_constants.WI_OBSERVES_KEY, None)
     if entry_type != WI_TYPE_UWI:
         _validate_merge_settings(updated_data, updates, message)
     for retired_key in (

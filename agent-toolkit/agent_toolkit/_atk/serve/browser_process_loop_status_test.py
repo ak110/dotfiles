@@ -11,7 +11,6 @@ import pytest
 
 from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
-from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
@@ -49,6 +48,9 @@ async def test_status_updates_at_boundary_without_new_utterances(
         orchestrator = _summary_value(status, "オーケストレーター")
         stamp = page.locator("#process-loop-status-at")
         await expect(orchestrator).to_have_text("動作中")
+        # pyfltr: allow-comment 操作が要らない間は見える所に出さず、読み上げには残す。
+        hidden = page.locator("#process-loop-status-summary > .visually-hidden")
+        await expect(hidden).to_have_text(["スーパーバイザー稼働中", "オーケストレーター動作中"])
         await expect(stamp).to_be_hidden()
         await page.clock.fast_forward(1_801_000)
         await expect(stamp).to_contain_text("前回集計")
@@ -57,6 +59,8 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await refresh_boundary()
         await page.clock.fast_forward(11_000)
         await expect(orchestrator).to_have_text("停止")
+        await expect(hidden).to_have_text(["スーパーバイザー稼働中"])
+        await expect(orchestrator).to_be_in_viewport(ratio=1)
         for updated, expected in (
             ("待機中", "待機中"),
             (None, "待機中"),
@@ -78,7 +82,6 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
-    _Launches(_repos(tmp_path)[0]).install(monkeypatch)
     history = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "report-history.json"
     history.parent.mkdir(parents=True, exist_ok=True)
     history.with_name("scheduled-releases.json").write_text(
@@ -179,19 +182,8 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             assert row and boxes[-1]
             assert abs(boxes[-1]["x"] + boxes[-1]["width"] - row["x"] - row["width"]) < 1, "操作が行末にない"
             status = page.locator("#process-loop-status")
-            for label in ("スーパーバイザー", "オーケストレーター"):
-                await expect(_summary_value(status, label)).to_be_in_viewport(ratio=1)
             summary = status.locator("#process-loop-status-summary")
             await expect(summary.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
-            summary_box = await summary.bounding_box()
-            tab_box = await overview.bounding_box()
-            assert summary_box is not None and tab_box is not None
-            assert summary_box["y"] + summary_box["height"] <= tab_box["y"]
-            if width == 1280:
-                pair_tops = await summary.locator(":scope > div").evaluate_all(
-                    "pairs => pairs.map(pair => pair.getBoundingClientRect().top)"
-                )
-                assert pair_tops[0] == pair_tops[1]
             await expect(page.get_by_role("tab", name="介入・停止")).to_be_visible()
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
             assert not re.search(excluded, await status.text_content() or "")
@@ -287,28 +279,22 @@ def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped:
 async def test_repositories_tab_shows_the_counts_of_each_repository(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """20リポジトリの件数とレーン数を、タブを開いた時に集計して示し、取得に失敗しても前の値を残す。  pyfltr: allow-comment"""
+    """20リポジトリの件数とレーン数を、タブを開いた瞬間に示し、取得に失敗しても前の値を残す。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     rows: list[dict[str, object]] | None = [
         _repository("alpha", (3, 1, 47), used=3, stopped=1),
         _repository("warehouse-inventory-synchronizer", (128, 0, 1024)),
         *(_repository(f"repo-{number}", (0, 0, 0)) for number in range(18)),
     ]
-    reads = 0
-
-    def collect(_operations: object, _now: float) -> object:
-        nonlocal reads
-        reads += 1
-        return rows
-
-    monkeypatch.setattr(process_loop_status, "repositories", collect)
+    monkeypatch.setattr(process_loop_status, "repositories", lambda _operations, _now: rows)
     expect = playwright.async_api.expect
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.clock.install()
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
         await page.set_viewport_size({"width": width, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await expect(_summary_value(page.locator("#process-loop-status"), "オーケストレーター")).not_to_have_text("取得中…")
-        assert reads == 0, "タブを開くまで集計しない"
+        await expect(page.locator("#process-loop-repositories-body > tr")).to_have_count(20)
         await page.get_by_role("tab", name="リポジトリ").press("Enter")
         table = page.get_by_role("table", name="リポジトリごとのWIの件数とレーン数")
         await expect(table.get_by_role("row")).to_have_count(21)
@@ -323,7 +309,7 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         await expect(header).not_to_be_in_viewport()
         await expect(page.get_by_role("tab", name="リポジトリ")).to_be_in_viewport(ratio=1)
         rows = None
-        await page.clock.fast_forward(31_000)
+        store.request("loop-repositories")
         await expect(page.locator("#process-loop-repositories-state")).to_contain_text("前回取得した内容です")
         await expect(first).to_be_attached()
         state = page.locator("#process-loop-repositories-state")
@@ -332,13 +318,13 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
             ([], "process-loopの対象のリポジトリはありません。"),
         ):
             rows = restored
-            await page.clock.fast_forward(31_000)
+            store.request("loop-repositories")
             await expect(state).to_have_text(message)
             rows = None
-            await page.clock.fast_forward(31_000)
+            store.request("loop-repositories")
             await expect(state).to_contain_text("前回取得した内容です")
             rows = restored
-            await page.clock.fast_forward(11_000)
+            store.request("loop-repositories")
             await expect(state).to_have_text(message)
             await expect(state).to_be_visible(visible=bool(message))
             await expect(page.locator("#process-loop-repositories-body > tr")).to_have_count(len(restored))

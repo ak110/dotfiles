@@ -175,7 +175,10 @@ def auto_resume_wait_deadline(session: SessionState) -> float | None:
 
 
 def is_final_response_with_unobserved_children(session: SessionState) -> bool:
-    """明示の待機表明ではなく、未回収のagents_server子だけが残る最終結果か返す。"""
+    """待機を表明せず、未回収のagents_server子だけが残る最終結果か返す。
+
+    結果の行と待機表明が混ざった返却は、対象の子が残っているので待機とする。  pyfltr: allow-comment
+    """
     result = session.pending_result
     return bool(
         result is not None
@@ -183,7 +186,7 @@ def is_final_response_with_unobserved_children(session: SessionState) -> bool:
         and result["status"] == "completed"
         and isinstance(message := result.get("agent_message"), str)
         and message.strip()
-        and not result_contract.is_session_wait_statement(session, message)
+        and result_contract.wait_statement_target(message) is None
         and (session.live_child_session_ids or session.terminal_child_session_ids)
         and not session.live_tasks
         and not session.codex_live_subagent_thread_ids
