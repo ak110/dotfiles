@@ -12,9 +12,9 @@ import os
 import pathlib
 import shutil
 import stat
-import tempfile
 from collections.abc import Generator, Iterable
 
+from agent_toolkit._common import private_directory as _private_directory
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import environment as _git_environment
 
@@ -46,8 +46,12 @@ def _top(worktree: pathlib.Path) -> pathlib.Path:
 def _scratch(worktree: pathlib.Path) -> Generator[pathlib.Path]:
     """一時のindexと、置き換えるファイルを作る場所。置き換えを1操作で終えるため、`.git`の中に作る。  pyfltr: allow-comment"""
     git_dir = _oid(worktree, "rev-parse", "--absolute-git-dir")
-    with tempfile.TemporaryDirectory(prefix="worktree-stash-", dir=git_dir, ignore_cleanup_errors=True) as name:
-        yield pathlib.Path(name)
+    path = _private_directory.make_temporary(git_dir, "worktree-stash-")
+    try:
+        yield path
+    finally:
+        # 残っても害のない一時の場所なので、消せないことを退避の失敗にしない。  pyfltr: allow-comment
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def _join(paths: Iterable[str]) -> bytes:
