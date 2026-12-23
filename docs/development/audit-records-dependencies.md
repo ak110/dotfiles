@@ -2,15 +2,6 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/coding-standards/references/dependencies.md：pnpm：2026年9月16日
-
-2026年9月16日、pnpm 11.25.0とnpm 11.19.0で検証した。
-環境変数`NPM_CONFIG_REGISTRY`へ`https://example.invalid/`を与えて`pnpm config get registry`を実行すると`https://registry.npmjs.org/`を返した。
-同じ環境変数で`npm config get registry`を実行すると`https://example.invalid/`を返した。
-再検証はpnpm 11.25.0とnpm 11.19.0に同じ環境変数を与える。
-両ツールから実効のレジストリー設定を取得し、環境変数が反映されるか比べる。
-再検証の契機はpnpmまたはnpmの更改とする。
-
 ## agent-basics/skills/coding-standards/references/dependencies.md：pnpm：2026年11月6日
 
 - 観測日: 2026年11月6日。

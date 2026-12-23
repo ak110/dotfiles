@@ -55,11 +55,6 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
   PreCompactの短文化と実タスク完了による待機除外を比べる。
   組織modにした対照では通知と要約生成省略を別々に確認する。
 
-## agent-basics/skills/agent-hook-design/references/claude-hooks.md：出力フィールドの使い分け：2026年9月4日
-
-2026年9月4日、Claude Code 2.1.260の実行ファイルと公式のHooksリファレンスで確認した。
-再検証ではこの2つの資料を読み、対象の文字列がどちらに由来するか確認する。
-
 ## agent-basics/skills/agent-hook-design/references/hook-implementation.md：出力上限：2026年10月20日
 
 - 観測日: 2026年10月20日に[公式Hooksリファレンス](https://code.claude.com/docs/en/hooks#json-output)を再取得した。

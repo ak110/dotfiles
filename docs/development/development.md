@@ -2,7 +2,7 @@
 
 ## 開発環境の構築手順
 
-恒久作業ツリーの初期セットアップでは、mise 2026.8.8以降とuvを導入し、次を実行する。
+恒久作業ツリーの初期セットアップでは、`mise.toml`の`min_version`以降のmiseとuvを導入し、次を実行する。
 uvは公式インストーラーを使用する。
 uvはbootstrap自身の実行基盤であるため、ルートのmise設定では管理しない。
 
@@ -32,7 +32,7 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 | --- | --- |
 | `make format` | 整形・軽量lint・自動修正 |
 | `make test` | 全チェック実行（コミット可否判定） |
-| `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、lock更新後のcontainer依存導入検証と全テスト |
+| `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、container内での依存導入の検証、Rustの検査と試験。Pythonの検査は含まないため、続けて`make test`を実行する |
 | `make update-mise-locks` | リポジトリ用と配布用のmise lockfileを更新 |
 | `make update-actions` | GitHub Actionsのハッシュピン更新（pinact経由） |
 
@@ -110,25 +110,6 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 設定値の詳細は`Makefile`・`.github/workflows/*.yaml`・`.pre-commit-config.yaml`（prekが読む
 設定ファイルで、ファイル名自体は変更しない）を参照する。
 エンドユーザー向けのグローバル設定一覧は[docs/guide/security.md](../guide/security.md)を参照する。
-
-## MCPサーバーの起動失敗の診断
-
-`agent-toolkit`が配布するMCPサーバー登録は、`uvx`へバージョン範囲を渡す形を維持する。
-バージョン指定の形式はパッケージインデックスへの問い合わせ有無を変えない。
-インデックスの応答はHTTPのキャッシュ制御に従って一定時間だけ再利用され、
-その期間を過ぎるとバージョンの指定方法によらず再検証の通信が発生する。
-インデックスへ再検証を求める通信に失敗すると`uvx`は標準出力へ何も書かないまま終了し、
-MCPクライアントは初期化応答を得られないまま接続断となる。
-完全一致のバージョン指定へ変更してもこの通信挙動は変わらないため、バージョン指定の変更を対処に用いない。
-インデックスへの到達性が回復してから再試行すると、この失敗は解消する。
-到達性が回復していない間は、再試行しても同じ原因で失敗する。
-
-`uvx`がバージョン指定を解決できない場合は、終了コードと出力で原因を判別する。
-公開待機の設定により指定したバージョンが除外された場合は終了コード1となり、`No solution found`と
-`exclude-newer`が対象を限定したことを示すhintを出力する。
-この場合は待機期間の経過後に同じ指定で解決できる。
-インデックスへ到達できない場合は終了コード2となり、再試行回数と接続エラーを出力する。
-この場合は前項のとおり到達性の回復を待つ。
 
 ## 依存のバージョン指定を変えるときの検証
 
