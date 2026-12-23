@@ -361,7 +361,8 @@ def _contract_errors(plugin_root: pathlib.Path) -> list[str]:
         instructed.extend((parent, name) for name in _read_table_subagents(recipient, launched) if name in recipients)
 
     assigned = {target for _, target in pairs} | {target for _, target in instructed}
-    for recipient_name in sorted(recipients.keys() - assigned):
+    server_launched = {role + task_documents.TASK_DOCUMENT_SUFFIX for role in task_documents.SERVER_LAUNCHED_ROLES}
+    for recipient_name in sorted(recipients.keys() - assigned - server_launched):
         errors.append(f"委譲先の文書が未割当: {recipient_name}")
 
     pair_counts = collections.Counter((parent.name, target) for parent, target in pairs)

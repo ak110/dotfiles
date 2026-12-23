@@ -7,7 +7,7 @@
 
 | 層 | 所在 | 読む主体 | 読む契機 | 置く内容 | 置かない内容 |
 | --- | --- | --- | --- | --- | --- |
-| 入口 | `agent-toolkit/skills/atk-mode/SKILL.md` | agent-toolkitを導入した環境の全メイン | 作業の前と会話の圧縮後（SessionStartの案内。OpenCodeは `instructions`） | 9つの原則の中身、ユーザーの方針、用語集、手段の選び方 | 1つの作業の手順、形式の定義。配送上限は `agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」で確かめる |
+| 入口 | `agent-toolkit/skills/atk-mode/SKILL.md` | agent-toolkitを導入した環境の全メイン | 作業の前と会話の圧縮後（SessionStartの案内。OpenCodeは `instructions`） | 9つの原則の中身、ユーザーの方針、用語集、手段の選び方 | 1つの作業の手順、形式の定義。配送上限は `.claude/skills/agent-toolkit-edit/references/agent-documents.md`「置き場所と配送」で確かめる |
 | 委譲先の入口 | `agent-toolkit/skills/delegate/references/subagent.md` | すべての委譲先 | `agents_server`の起動の本文（全mode）。`Agent`ツールの委譲先はSubagentStartの通知の案内で読む | 委譲先に共通の制約、委譲元と双方が守る受け渡し（状態行、続行不能の区分、通知）、起動の種類ごとの権限 | 役割固有の手順（役割文書へ置く） |
 | 場面ごとのスキル | `agent-toolkit/skills/<スキル>/SKILL.md`（ホスト固有の操作は`host-claude-code`・`host-codex`） | 場面に当たったエージェント | 各スキルの`description`の条件が成立した時 | 1つの作業の流れ（メインの報告と点検、委譲の起動・待機・受領・復旧、commitなど） | すべての作業に当てはまる決まり（入口へ置く）、形式の定義 |
 | 形式の定義と細則 | `agent-toolkit/skills/<スキル>/references/` | スキルの本文が読む時機を示したエージェント | スキルの本文が書く読む時機に当たった時 | 1主題の形式の定義、条件表、仕様、例、測定結果 | 実行すべき行動、適用条件、例外、停止・再開の判断 |
@@ -18,10 +18,3 @@
 
 設計記録（`docs/development/design*.md`）とcommit本文は経緯と理由の記録、`docs/development/concepts*.md`はユーザーが決めた目的・要件・選好・認可の記録であり、どちらも実行時に従う規定を置く層には数えない。
 配布形式と配布先の対応は`.claude/skills/dotfiles-repo-layout/SKILL.md`、agent-basicsとagent-toolkitの境界の理由は`docs/development/design-hosts.md`「品質基準と作業運用のプラグイン分離」を参照する。
-
-## 選定の例
-
-2026年11月、全エージェントが30分ごとに行う進捗点検の手順が、hook通知の本文（`progress_self_check.py`）と委譲の資料へ追記された。
-読む主体は全エージェント、読む契機は通知を受けた時であり、表では「場面ごとのスキル」が該当する。
-委譲の資料は委譲の責務に一致せず、hook通知は判断手順の本文を置かない層のため、どちらも置き場所から外れる。
-当時の是正では手順を`agent-toolkit:report-to-user/SKILL.md`「進捗点検」に置き、通知はその節を参照する。

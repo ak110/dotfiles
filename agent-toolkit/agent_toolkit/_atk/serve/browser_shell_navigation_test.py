@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _hold_route,
     _open_filters,
+    _wait_connected,
 )
 
 pytestmark = [
@@ -186,7 +187,7 @@ async def test_detail_loading_keeps_list_and_navigation_positions(browser_harnes
     page = browser_harness.page
     await page.set_viewport_size({"width": 1440, "height": 1000})
     await page.goto(browser_harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     entry = page.locator('.entry-select[data-key="awi.md"]')
     await entry.wait_for(state="visible")
     await playwright.async_api.expect(page.locator("#entry-list")).to_have_attribute("aria-busy", "false")
@@ -238,7 +239,7 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
     harness = screen_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await _open_filters(page)
 
     entries_release = asyncio.Event()

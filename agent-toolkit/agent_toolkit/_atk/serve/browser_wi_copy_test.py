@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _open_filters,
     _shift_click_default_prevented,
+    _wait_connected,
     _wait_screen_requests_consumed,
     _wait_wi_initial_load,
 )
@@ -61,7 +62,7 @@ async def test_entry_copy_button_copies_filename_without_selecting(
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 800})
     await page.goto(screen_harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     if list_width is not None:
         await page.locator(".entry-pane").evaluate(
             "(element, width) => { element.style.boxSizing = 'content-box'; element.style.width = `${width}px`; }",
@@ -258,7 +259,7 @@ async def test_page_buttons_keep_keyboard_focus_while_and_after_loading(browser_
     status = page.locator("#pagination-status")
     await expect(status).to_contain_text("ページ 1 / 3")
     # pyfltr: allow-comment 新規UWIの通知の基準を取る要求が一覧の表示の後に続くため、初期読み込みを終えてから数える。
-    await expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     release = asyncio.Event()
     requests: list[str] = []
 

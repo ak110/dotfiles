@@ -14,11 +14,12 @@ import subprocess
 import time
 from typing import Any
 
-from agent_toolkit._atk import config_usage_view, outcome, place
+from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.loop import (
     drain,
     intake_status,
     judgment,
+    neglect,
     orchestrator_identity,
     orchestrator_status,
     periodic,
@@ -36,6 +37,7 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import display_time, prevention_kinds, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk import config_usage_view
 lazy from agent_toolkit._atk.loop import lane_presence
 
 USAGE_ERROR = 2
@@ -57,20 +59,20 @@ def _count_text(value: int | None) -> str:
     return "未確認" if value is None else f"{value}件"
 
 
-def print_throughput(private_notes: pathlib.Path, now: float, *, draining: bool = False) -> None:
+def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     """process-loop画面と同じ定義の採用件数を書く。
 
     オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
     """
     from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
-    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now, judged=True)
+    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
     short, long = counts["windows"]
     print(
         f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
-        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
-        f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'], draining=draining)}"
+        f"（直近3時間の内訳は{process_loop_status.kinds_text(long['kinds'])}、"
+        f"マージ用AWIを含めると{_count_text(long['adopted'])}）"
     )
 
 
@@ -97,7 +99,7 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> None:
-    from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
+    from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations  # noqa: PLC0415
 
     now = time.time() if args.at is None else args.at
     data = process_loop_status.collect(wi_operations.Operations(private_notes), runner.root(), now, args.previous)
@@ -117,7 +119,9 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
     result: dict[str, Any] = {**data, "places": places}
     if args.at is None:
-        result["repositories"] = process_loop_status.repositories(wi_operations.Operations(private_notes), now)
+        # 閉じたものを含む全WIを調べるため、保存済みの解析結果を使う。  pyfltr: allow-comment
+        operations = wi_operations.Operations(private_notes, index_cache_path=entry_index.default_cache_path())
+        result["repositories"] = process_loop_status.repositories(operations, now)
         # 工程ごとの「新しい作業の起動」と「外れる候補」は、`atk config usage`と同じ結果を使う。  pyfltr: allow-comment
         # 今の判定なので、集計時刻を指定した取得（`atk serve`の別の場所の画面）には付けない。  pyfltr: allow-comment
         result["stages"] = config_usage_view.stage_models_view()
@@ -218,7 +222,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(f"  {line}")
     if private_notes is not None:
         now = time.time()
-        print_throughput(private_notes, now, draining=waiting is not None)
+        print_throughput(private_notes, now)
         entries = snapshot.scan_entries(private_notes)
         if not local:
             from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
@@ -227,11 +231,14 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
                 print(notice)
         ready: set[str] = set()
         rows, incomplete = lane_presence.resources()
-        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready, lane_rows=rows)
+        queue = snapshot.scan_queue(private_notes, now, entries, actionable=ready, lane_rows=rows)
         print("リポジトリ・系統:" if queue is not None else "リポジトリ・系統: WIのキューを読めず、区分とレーン数は未取得")
         for row in [] if queue is None else queue["repositories"] or []:
             print(f"- {row['line']}")
         print(snapshot.merge_wait_line(queue, state, now))
+        if waiting is None:
+            observation = snapshot.observe_neglect(directory, entries, queue, rows, now)
+            print(neglect.line(snapshot.neglect_summary(state, observation)))
         if local:
             for line in lane_presence.from_queue(entries, ready, unknown=queue is None or incomplete, rows=rows)[1]:
                 print(line)

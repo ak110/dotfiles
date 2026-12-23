@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _open_filters,
     _open_question,
+    _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -153,7 +154,7 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     await page.goto(browser_harness.base_url + "/")
     row = page.locator("#entry-list .entry-row").first
     await row.wait_for(state="visible")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
 
     await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_hidden()
     table = page.get_by_role("table", name="ワークアイテム一覧", exact=True)
@@ -222,7 +223,7 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     await page.set_viewport_size({"width": 390, "height": 844})
     await page.goto(browser_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     error_region = page.locator("#operation-notice")
     error_message = page.locator("#operation-notice-message")
     close_button = page.get_by_role("button", name="操作通知を閉じる")
@@ -306,7 +307,7 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
     await page.goto(browser_harness.base_url + "/")
     rows = page.locator("#entry-list .entry-select")
     await rows.first.wait_for(state="visible")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await page.locator("#search-input").fill("編集対象")
     await playwright.async_api.expect(rows).to_have_count(1)
     await playwright.async_api.expect(page.locator("#result-status")).to_have_text("1件を表示")
@@ -518,7 +519,7 @@ async def test_wi_rows_are_readable_and_keep_geometry_on_text_only_update(browse
     await playwright.async_api.expect(entry.locator(".target-repo-cell")).to_have_attribute("title", "github.com/owner/project")
     geometry = "rows => rows.map(row => [row.offsetTop, row.offsetHeight])"
     before = await rows.evaluate_all(geometry)
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     path = _entry_path(harness.root, f"{prefix}-120000-033.md")
     original = path.read_text(encoding="utf-8")
     for title in ("長い要約" * 80, "短い要約", "さらに長い要約" * 60, "さらに短い要約"):

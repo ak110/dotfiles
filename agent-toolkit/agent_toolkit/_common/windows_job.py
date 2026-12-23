@@ -84,8 +84,9 @@ def start_independent_process(
     stdin: int | IO[bytes] | None = None,
     stdout: int | IO[bytes] | None = None,
     stderr: int | IO[bytes] | None = None,
+    breakaway: bool = True,
 ) -> subprocess.Popen[bytes]:
-    """所有元の終了から独立して起動し、離脱できなければJob所属を継承せず失敗を返す。"""
+    """所有元の終了から独立して起動し、離脱できなければ失敗を返す（`breakaway`が偽ならJobに残る）。  pyfltr: allow-comment"""
     return subprocess.Popen(
         args,
         cwd=cwd,
@@ -94,7 +95,7 @@ def start_independent_process(
         stdout=stdout,
         stderr=stderr,
         start_new_session=not windows,
-        creationflags=(HIDDEN_DETACHED_CREATIONFLAGS | CREATE_BREAKAWAY_FROM_JOB) if windows else 0,
+        creationflags=HIDDEN_DETACHED_CREATIONFLAGS | (CREATE_BREAKAWAY_FROM_JOB if breakaway else 0) if windows else 0,
     )
 
 

@@ -17,7 +17,7 @@ CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 オーケストレーターはprocess-wiを進めるメインを指し、公開を委譲するときは公開担当に本書の工程1から8を割り当てる。
 process-loop（`atk wi process-loop run`）では、緊急便はオーケストレーターが公開担当を起動する。
-統合先へのリリースの取り込みとそのpushは途中の許可制にせず、`merge-pr`工程5の2が照合する許可の条件を公開担当の起動時の入力で渡す（定時便は`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」）。
+統合先へのリリースの取り込みとそのpushは途中の許可制にせず、`merge-pr`手順5の2が照合する許可の条件を公開担当の起動時の入力で渡す（定時便は`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」）。
 branchの設計と便の締切の根拠は`docs/development/design-release.md`にある。
 
 ## 便
@@ -41,7 +41,7 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 
 ## 各ホストへの反映までの状態の見方
 
-リリースから各ホストへの反映までの段と、今の状態の見方を示す（登録から公開までは`agent-toolkit:atk-mode/references/workflow-overview.md`「要求の登録から公開・振り返りまでの定義元」）。
+リリースから各ホストへの反映までの段と、今の状態の見方を示す（登録から公開までは`docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」）。
 
 表の定時便と緊急便の起動は常駐の場合を示す。
 オーケストレーターのいない協調モードでは「便」に従い、公開担当が自分で工程1から始める。
@@ -88,20 +88,21 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
      退行を述べる項目は本文を読み、原因のcommitが候補に含まれ、修正のcommitが含まれないかを`git merge-base --is-ancestor`で確かめる。
      該当したら、退行を含まない手前のpush CI成功commitを候補にする、`develop`で退行のcommitを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届けるときは待つ以外の案を先に比べる）。
      報告されていない不具合はpush CIと重要経路の試験が見つける前提とし、この確認は報告済みの退行を見落とさないことに限る。
-     候補を確定した後に起票された退行を見落とさないよう、`merge-pr`の工程4がマージの直前にこの確認をやり直す。
+     候補を確定した後に起票された退行を見落とさないよう、`merge-pr`の手順4がマージの直前にこの確認をやり直す。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
    `statusline_changed`が真なら、statuslineのReleaseの公開を工程4で確かめ、マージ後の検収は工程6で`merge-pr`の手順6が行う。
-   続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
-   `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
-   検査は比較先の版と`Cargo.lock`の整合をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
-   - 終了1は標準エラーの診断で原因を分ける。
-     「バージョン更新が必要」なら候補より後のstatuslineの変更が候補の版のまま残り、「既存タグがある」なら比較先の版が公開済みのタグと重なる。
-     どちらもリリースの後の`develop`のCIで`statusline-version`が必ず失敗するため、比較先の版を未公開の版へ上げる。
-     比較先のOID、候補と比較先の版、診断、差分のファイル（`git diff --name-only <候補> <比較先> -- rust/claude-statusline`）を添えて、`develop`の版上げを委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
-     この照合はCI jobではないため、`agent-toolkit:process-wi/SKILL.md`「CI修正」のうち担当の手配と通常の統合の経路だけを使い、存在しないrun・jobを待たずにこの診断を入力にする。
-     リリースは止めずに続け（候補は検査を通った版で、後の変更は次のリリースで出る）、統合先への取り込みは`merge-pr`の2回目の照合が通るまで待たせる。
+   続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（2回目は`merge-pr`の手順5の2）。
+   `git fetch origin develop`の後、ツールのcheckoutのルートで次を実行する。
+
+   ```sh
+   BASE_SHA=<候補の完全OID> CURRENT_SHA=<origin/developの完全OID> uv run --frozen python scripts/check_statusline_version.py
+   ```
+
+   - 終了1なら、このままでは`develop`のCIの`statusline-version`がリリース後に失敗するので、`develop`の版を未公開の版へ上げる。
+     両方のOIDと版、診断を添えて委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
+     リリースは止めずに続け、統合先への取り込みだけを`merge-pr`の2回目の照合が通るまで待たせる。
    - 終了2（前提の操作の失敗）なら工程8に従う。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
@@ -134,13 +135,17 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、なければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
    - 完了条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
      終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
-   - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを確かめる。
-     `workflow_run`で起動したrunは`headBranch`と`headSha`が`master`の先端を示し、release branchやheadで限定できないため、release branchのCIのrunの完了時刻（`updatedAt`）以降に作られたrunから選ぶ。
-     `gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion`で照会する。
-     `release-atk-launcher.yaml`は表題が`(release/<名前>, push)`で終わるrunを、`release-statusline.yaml`はCI完了後に最初に作られたrunを選ぶ。
-     候補がなければ、数分後に同じ照会をやり直し、それでもなければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのになければ工程8に従う。
-     対象のrunが実行中なら完了を待って再実行し、失敗していれば工程8に従う。
-   - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
+   - `release-assets`が非0なら、出力が示すワークフローの`workflow_run`のrunを確かめる。
+     runの`headBranch`と`headSha`は`master`の先端を示すので、release branchのCIのrunの完了時刻以降に作られたrunから選ぶ。
+     `release-atk-launcher.yaml`は表題が`(release/<名前>, push)`で終わる。
+     `release-statusline.yaml`は表題で見分けられないため、CIの完了の後に最初に作られたrunを選ぶ。
+
+     ```sh
+     gh run list --workflow <ファイル名> --event workflow_run --created ">=<完了時刻>" --json databaseId,displayTitle,createdAt,status,conclusion
+     ```
+
+     実行中なら完了を待って再実行し、数分待ってもrunがないか失敗していれば工程8に従う。
+   - 失敗したら`agent-toolkit:publish-changes/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      未検収差分の混入を防ぐためrelease branchへは直接修正を積まず、`develop`経由で新しい候補から作り直す。
 5. リリースPRを作る。
    同じheadとbaseを持つopenなPRを確かめ、1件なら再利用し、複数なら番号とURLを報告して止まる。

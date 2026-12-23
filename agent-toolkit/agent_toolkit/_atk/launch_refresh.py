@@ -39,6 +39,7 @@ class _AsyncLaunchFlight:
 
 _LAUNCH_GUARD = threading.Lock()
 _LAUNCH_FAILED_AT: dict[_LaunchKey, float] = {}
+_LAUNCH_SKIP_LOGGED: set[_LaunchKey] = set()
 _LAUNCH_FLIGHTS: dict[_LaunchKey, _LaunchFlight] = {}
 _ASYNC_LAUNCH_FLIGHTS: dict[tuple[asyncio.AbstractEventLoop, _LaunchKey], _AsyncLaunchFlight] = {}
 
@@ -55,7 +56,13 @@ def _retrying(key: _LaunchKey) -> bool:
     return failed_at is not None and time.monotonic() - failed_at < LAUNCH_RETRY_SECONDS
 
 
-def _skip_retry(product: str) -> bool:
+def _skip_retry(product: str, key: _LaunchKey) -> bool:
+    """判定のたびに同じ行が並ばないよう、失敗1回につき最初の1回だけ記録する。  pyfltr: allow-comment"""
+    with _LAUNCH_GUARD:
+        logged = key in _LAUNCH_SKIP_LOGGED
+        _LAUNCH_SKIP_LOGGED.add(key)
+    if logged:
+        return False
     _LOG.info(
         "%sの利用枠の取得に%g秒以内に失敗したため取り直さず、直近の観測で判定する",
         _LAUNCH_PRODUCTS.get(product, product),
@@ -67,6 +74,7 @@ def _skip_retry(product: str) -> bool:
 def _finish_launch_refresh(product: str, key: _LaunchKey | None, error: BaseException | None) -> bool:
     with _LAUNCH_GUARD:
         if key is not None:
+            _LAUNCH_SKIP_LOGGED.discard(key)
             if error is None:
                 _LAUNCH_FAILED_AT.pop(key, None)
             else:
@@ -116,7 +124,7 @@ def refresh_for_launch(product: str, fetch: Callable[[], object]) -> bool:
         if owner:
             flight = _LAUNCH_FLIGHTS[key] = _LaunchFlight()
     if retrying:
-        return _skip_retry(product)
+        return _skip_retry(product, key)
     assert flight is not None
     if not owner:
         flight.done.wait()
@@ -143,7 +151,7 @@ async def refresh_for_launch_async(product: str, fetch: Callable[[], Awaitable[o
     with _LAUNCH_GUARD:
         retrying = _retrying(key)
     if retrying:
-        return _skip_retry(product)
+        return _skip_retry(product, key)
     flight_key = (asyncio.get_running_loop(), key)
     flight = _ASYNC_LAUNCH_FLIGHTS.get(flight_key)
     if flight is None or flight.task.done():

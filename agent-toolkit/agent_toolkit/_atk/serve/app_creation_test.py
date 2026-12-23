@@ -1,12 +1,14 @@
+import asyncio
 import contextlib
 import datetime
 import pathlib
+import threading
 import typing
 
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state
+from agent_toolkit._atk.serve import config, state, wi_operations
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_path
@@ -69,6 +71,48 @@ async def test_add_replaces_half_of_a_cut_emoji(tmp_path: pathlib.Path, monkeypa
     assert response.status_code == 201
     (filename,) = (await response.get_json())["filenames"]
     assert "切れた\ufffd 残った😀" in entry_path(tmp_path, filename).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])
+@pytest.mark.asyncio
+async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    """応答を受け取れずに送り直した追加は、処理中でも終わった後でも、1回目の結果を返す。  pyfltr: allow-comment"""
+    started, release = threading.Event(), threading.Event()
+    calls: list[str] = []
+
+    def add(_operations: object, content: typing.Any, **_options: object) -> typing.Any:
+        calls.append(str(content))
+        started.set()
+        assert release.wait(20)
+        return [f"{len(calls)}.md"] if path == "/api/entries" else {"filenames": [f"{len(calls)}.md"]}
+
+    monkeypatch.setattr(wi_operations.Operations, "add" if path == "/api/entries" else "add_batch", add)
+    client = _serve_app(tmp_path).test_client()
+    content = {"type": "awi", "messages": ["本文"]} if path == "/api/entries" else {"text": "本文"}
+
+    async def send(creation_id: str) -> list[str]:
+        response = await client.post(path, json=content, headers={"X-Atk-Creation-Id": creation_id})
+        assert response.status_code == 201
+        return (await response.get_json())["filenames"]
+
+    first = asyncio.create_task(send("first"))
+    await asyncio.to_thread(started.wait, 20)
+    first.cancel()
+    resent = asyncio.create_task(send("first"))
+    await asyncio.sleep(0)
+    release.set()
+    assert await resent == ["1.md"]
+    assert await send("first") == ["1.md"]
+    assert await send("second") == ["2.md"], "別の追加まで同じ結果にする"
+
+    # 記録の消えた再起動の後は、済んだ追加を繰り返さず、確かめ方を返す。  pyfltr: allow-comment
+    restarted = (
+        await _serve_app(tmp_path)
+        .test_client()
+        .post(path, json=content, headers={"X-Atk-Creation-Id": "first", "X-Atk-Creation-Age": "20000"})
+    )
+    assert restarted.status_code == 409 and (await restarted.get_json())["code"] == "shutdown"
+    assert len(calls) == 2
 
 
 @pytest.mark.asyncio

@@ -162,6 +162,7 @@ def render_index(
         "assets": assets.ASSET_VERSION,
         "encrypted_transport": quart.current_app.config["SERVE_CONFIG"].encrypted_transport,
         "attachment_limits": attachments.SCREEN_LIMITS,
+        "signed_in": (quart.request.scope.get("atk_session") or {}).get("passkey"),
     }
     plans_bootstrap = {
         "local_host_name": plans_context.hostname,

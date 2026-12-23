@@ -1,0 +1,269 @@
+"""パスキーの登録、有効化、ログイン、削除、ログアウトを、仮想の認証器を持つ実ブラウザーで確かめる。  pyfltr: allow-comment"""
+
+import contextlib
+import pathlib
+import re
+import time
+import typing
+from collections.abc import AsyncGenerator
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._atk import config
+from agent_toolkit._atk.serve import auth_store
+from agent_toolkit._testing.serve_browser_harness_support import _write_entries
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_app,
+    _browser_fixture,
+    _serve,
+)
+
+pytestmark = [pytest.mark.browser]
+
+
+async def _add_authenticator(context: playwright.async_api.BrowserContext, page: playwright.async_api.Page) -> None:
+    cdp = await context.new_cdp_session(page)
+    await cdp.send("WebAuthn.enable")
+    await cdp.send(
+        "WebAuthn.addVirtualAuthenticator",
+        {
+            "options": {
+                "protocol": "ctap2",
+                "transport": "internal",
+                "hasResidentKey": True,
+                "hasUserVerification": True,
+                "isUserVerified": True,
+                "automaticPresenceSimulation": True,
+            }
+        },
+    )
+
+
+@contextlib.asynccontextmanager
+async def _screen(
+    tmp_path: pathlib.Path, browser: playwright.async_api.Browser, *, encrypted: bool = False
+) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, int]]:
+    _write_entries(tmp_path)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    async with _serve(_browser_app(tmp_path, plans, encrypted_transport=encrypted), browser) as (context, page, port):
+        await _add_authenticator(context, page)
+        yield context, page, port
+
+
+async def _open_settings(page: playwright.async_api.Page, port: int) -> playwright.async_api.Locator:
+    await page.goto(f"http://localhost:{port}/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    card = page.locator("[data-passkeys]")
+    if await card.get_attribute("open") is None:
+        await card.locator(":scope > summary").click()
+    return card
+
+
+async def _register(card: playwright.async_api.Locator, name: str) -> None:
+    await card.get_by_label("新しいパスキーの名前").fill(name)
+    await card.get_by_role("button", name="パスキーを登録").click()
+    await playwright.async_api.expect(card.get_by_role("status")).to_have_text("登録しました。")
+
+
+async def _require_login(page: playwright.async_api.Page) -> None:
+    # 開いたままの画面は、ログインが要ると分かると読み直し、続く画面の移動と競合する。  # pyfltr: allow-comment
+    await page.goto("about:blank")
+    config.save_mutable_settings({"serve_auth": "true"})
+
+
+async def _sign_in(page: playwright.async_api.Page) -> None:
+    await page.get_by_role("button", name="パスキーでログイン").click()
+    await playwright.async_api.expect(page.locator("#entry-list")).to_contain_text("編集対象の本文")
+
+
+@pytest.mark.cpu_limit(3.0, reason="登録から有効化、ログイン、削除、ログアウトまでを実サーバーとブラウザーで通す。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_passkey_is_registered_and_then_required(browser: playwright.async_api.Browser, tmp_path: pathlib.Path) -> None:
+    expect = playwright.async_api.expect
+    async with _screen(tmp_path, browser) as (context, page, port):
+        watching = await context.new_page()
+        await watching.goto(f"http://localhost:{port}/")
+        await expect(watching.locator("#connection-status")).to_have_attribute("data-connected", "true")
+
+        card = await _open_settings(page, port)
+        await expect(card).to_contain_text("登録はありません")
+        setting = page.locator('[data-setting="serve_auth"]')
+        await setting.locator(":scope > summary").click()
+        value = setting.get_by_label("browser-test", exact=True)
+        await value.select_option("true")
+        await setting.get_by_role("button", name="保存", exact=True).click()
+        await expect(setting.get_by_role("alert")).to_contain_text("パスキーが1つも登録されていない")
+
+        await _register(card, "自宅のノートPC")
+        await expect(card.get_by_role("listitem")).to_contain_text("自宅のノートPC")
+        await expect(setting.get_by_role("alert").filter(has_text="登録されていない")).to_have_count(0)
+        await setting.get_by_role("button", name="保存", exact=True).click()
+        dialog = page.get_by_role("dialog", name="serve_authを有効にする確認")
+        await expect(dialog).to_contain_text("自宅のノートPC")
+        assert not auth_store.enabled()
+        await dialog.get_by_role("button", name="有効にする").click()
+
+        # 保存の直後から、開いていた画面も含めてログインを求める。 pyfltr: allow-comment
+        await expect(page.get_by_role("button", name="パスキーでログイン")).to_be_visible()
+        assert auth_store.enabled()
+        await watching.reload()
+        await expect(watching.get_by_role("button", name="パスキーでログイン")).to_be_visible()
+
+        await page.goto(f"http://localhost:{port}/")
+        await _sign_in(page)
+        [cookie] = [item for item in await context.cookies() if item.get("name", "").startswith("atk_serve_")]
+        assert cookie.get("httpOnly") is True and cookie.get("sameSite") == "Lax"
+        # ログインは同じブラウザーの別のタブにも及ぶ。 pyfltr: allow-comment
+        await watching.reload()
+        await expect(watching.locator("#connection-status")).to_have_attribute("data-connected", "true")
+
+        card = await _open_settings(page, port)
+        await expect(card.get_by_role("listitem")).to_contain_text("ログイン中")
+        # ログインから時間が経った後の削除は、パスキーでの確認を挟んでから行う。 pyfltr: allow-comment
+        with auth_store.editing() as record:
+            for session in record["sessions"]:
+                session["authenticated_at"] -= 3600
+        await card.get_by_role("button", name="自宅のノートPCを削除").click()
+        await page.get_by_role("dialog").get_by_role("button", name="パスキーを削除").click()
+        failure = card.get_by_role("listitem").get_by_role("alert")
+        await expect(failure).to_contain_text("最後のパスキーを削除できない。先に")
+        await expect(card.get_by_role("button", name="自宅のノートPCを削除")).to_be_focused()
+        latest = auth_store.load()
+        assert latest is not None
+        assert [time.time() - item["authenticated_at"] < 60 for item in latest["sessions"]] == [True]
+
+        await card.get_by_role("button", name="ログアウト").click()
+        await expect(page.get_by_role("button", name="パスキーでログイン")).to_be_visible()
+
+
+@pytest.mark.cpu_limit(1.5, reason="有効化の前後で画面を開いたまま、更新通知が断られるまでを実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_open_screen_moves_to_login_when_enabled_elsewhere(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+) -> None:
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        card = await _open_settings(page, port)
+        await _register(card, "端末")
+        await page.goto(f"http://localhost:{port}/")
+        await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        config.save_mutable_settings({"serve_auth": "true"})
+        # 画面を操作しなくても、更新通知を断られたことからログイン画面へ移る。 pyfltr: allow-comment
+        await playwright.async_api.expect(page.get_by_role("button", name="パスキーでログイン")).to_be_visible(timeout=20000)
+
+
+@pytest.mark.cpu_limit(1.5, reason="設定・ログイン・セッションの3画面を実サーバーとブラウザーで開く。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_address_url_points_to_localhost(browser: playwright.async_api.Browser, tmp_path: pathlib.Path) -> None:
+    expect = playwright.async_api.expect
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        card = await _open_settings(page, port)
+        await _register(card, "端末")
+        await _require_login(page)
+        await page.goto(f"http://127.0.0.1:{port}/sessions")
+        await expect(page.get_by_role("button", name="パスキーでログイン")).to_be_hidden()
+        link = page.get_by_role("link", name=f"http://localhost:{port}/sessions")
+        await expect(link).to_be_focused()
+        await link.press("Enter")
+        await page.get_by_role("button", name="パスキーでログイン").click()
+        await expect(page).to_have_url(re.compile(r"^http://localhost:\d+/sessions"))
+        await expect(page.locator(".login-page")).to_have_count(0)
+
+
+@pytest.mark.cpu_limit(2.0, reason="暗号化した通信に重ねたログインを実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_login_works_over_encrypted_transport(browser: playwright.async_api.Browser, tmp_path: pathlib.Path) -> None:
+    async with _screen(tmp_path, browser, encrypted=True) as (_context, page, port):
+        card = await _open_settings(page, port)
+        await _register(card, "端末")
+        await _require_login(page)
+        await page.goto(f"http://localhost:{port}/")
+        await _sign_in(page)
+        status = typing.cast(int, await page.evaluate("fetch('/api/repos').then(response => response.status)"))
+        assert status == 200
+
+
+@pytest.mark.cpu_limit(2.0, reason="2つの幅で削除と登録の失敗を実サーバーとブラウザーで描く。")
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("size", [(1280, 800), (320, 640)])
+async def test_failures_are_readable_where_the_action_was(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, size: tuple[int, int]
+) -> None:
+    expect = playwright.async_api.expect
+    with auth_store.editing() as record:
+        record["passkeys"].extend(
+            {
+                "id": f"x{index}",
+                "credential": "",
+                "rp_id": "atk-serve.example.com",
+                "name": f"端末{index}" + "長い名前" * 14,
+                "created_at": time.time(),
+                "last_used_at": None,
+                "sign_count": 0,
+                "transports": [],
+            }
+            for index in range(6)
+        )
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        await page.set_viewport_size({"width": size[0], "height": size[1]})
+        # IPアドレスで開くと登録の欄は出ないが、削除の結果は出る。 pyfltr: allow-comment
+        await page.goto(f"http://127.0.0.1:{port}/settings")
+        await expect(page.locator('[data-setting="serve_auth"]')).to_have_count(1)
+        if size[0] < 600:
+            await page.locator("#settings-group-picker").select_option(label="atk serve")
+        else:
+            await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+        card = page.locator("[data-passkeys]")
+        await card.locator(":scope > summary").click()
+        first = card.get_by_role("listitem").first
+        control = first.get_by_role("button")
+        name = await first.locator("strong").bounding_box()
+        box = await control.bounding_box()
+        assert name is not None and box is not None
+        assert box["x"] >= name["x"] + name["width"], "削除が名前の下の行へ落ちている"
+        await page.route("**/api/auth/passkeys/*/delete", lambda route: route.abort())
+        await control.click()
+        await page.get_by_role("dialog").get_by_role("button", name="パスキーを削除").click()
+        failure = first.get_by_role("alert")
+        await expect(failure).to_contain_text("接続できませんでした")
+        await expect(failure).to_be_in_viewport(ratio=1)
+        await page.unroute("**/api/auth/passkeys/*/delete")
+        await first.get_by_role("button").click()
+        await page.get_by_role("dialog").get_by_role("button", name="パスキーを削除").click()
+        await expect(card.get_by_role("status").filter(has_text="を削除しました。")).to_be_in_viewport(ratio=1)
+        await expect(card.get_by_role("listitem")).to_have_count(5)
+
+        await page.goto(f"http://localhost:{port}/settings")
+        if size[0] < 600:
+            await page.locator("#settings-group-picker").select_option(label="atk serve")
+        else:
+            await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+        await card.locator(":scope > summary").click()
+        await page.route("**/api/auth/passkeys/options", lambda route: route.abort())
+        await card.get_by_label("新しいパスキーの名前").fill("端末")
+        await card.get_by_role("button", name="パスキーを登録").click()
+        failure = card.locator("form").get_by_role("alert")
+        await expect(failure).to_be_in_viewport(ratio=1)
+        text = await failure.bounding_box()
+        form = await card.locator("form").bounding_box()
+        assert text is not None and form is not None
+        if size[0] < 600:
+            assert text["width"] > form["width"] * 0.8 and abs(text["x"] - form["x"]) < 2
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_other_address_shows_the_registered_host(browser: playwright.async_api.Browser, tmp_path: pathlib.Path) -> None:
+    async with _screen(tmp_path, browser) as (_context, page, port):
+        card = await _open_settings(page, port)
+        await _register(card, "端末")
+        await _require_login(page)
+
+        async def respond(route: playwright.async_api.Route) -> None:
+            path = route.request.url.split("192.0.2.1", 1)[1]
+            await route.fulfill(response=await route.fetch(url=f"http://127.0.0.1:{port}{path}"))
+
+        await page.route("http://192.0.2.1/**", respond)
+        await page.goto("http://192.0.2.1/")
+        await playwright.async_api.expect(page.locator("#login-guide")).to_contain_text("登録した時のホスト名（localhost）")
+        await playwright.async_api.expect(page.locator("#login-recovery")).to_be_visible()

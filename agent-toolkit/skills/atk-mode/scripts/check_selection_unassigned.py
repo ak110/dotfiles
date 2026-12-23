@@ -10,7 +10,6 @@ from agent_toolkit._atk import lane_records, outcome
 from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
-from agent_toolkit._atk.wi.listing_candidates import text_priority
 from agent_toolkit._atk.wi.sections import h2_sections
 from agent_toolkit._common.frontmatter import parse_frontmatter
 from agent_toolkit._common.next_action import ActionableError
@@ -239,11 +238,8 @@ def _inbox_candidates(document: dict[str, object], snapshot: listing.RepositoryS
     return candidates
 
 
-def warn_older_deferrals(worktree: pathlib.Path, existing: dict[str, object], addition: dict[str, object]) -> None:
-    placed, _integrated, _handed_off = partition_existing(existing)
-    existing_lanes = set(placed.values())
+def warn_unattended_returns(worktree: pathlib.Path, existing: dict[str, object], addition: dict[str, object]) -> None:
     rows = cast(list[dict[str, str]], selection.decisions(addition) or [])
-    new_rows = [row for row in rows if row[selection.LANE_KEY] not in existing_lanes | {"なし"}]
     if not rows:
         return
     try:
@@ -260,14 +256,13 @@ def warn_older_deferrals(worktree: pathlib.Path, existing: dict[str, object], ad
             held.update(set(allocation["lane_wis"]) - set(allocation["processed_wis"]))
     except (OSError, ValueError, ActionableError, subprocess.TimeoutExpired) as error:
         outcome.report_warning(
-            f"古い候補の見送りを現在のキューと照合できない: {error}",
-            next_action="対象worktreeとWIキューを確認してから古い候補の見送りを照合する",
+            f"処理中から戻ったWIを現在のキューと照合できない: {error}",
+            next_action="対象worktreeとWIキューを確認してから、戻ったWIの次の一手と待ちを照合する",
         )
         return
     candidates = [
         row for row in _inbox_candidates(existing, snapshot) if row["type"] == WI_TYPE_AWI and row["filename"] not in held
     ]
-    ready = {row["filename"] for row in candidates}
     assigned = {row[selection.WI_KEY] for row in rows}
     try:
         unattended = _mark_unattended(notes, snapshot, [row for row in candidates if row["filename"] not in assigned])
@@ -283,26 +278,3 @@ def warn_older_deferrals(worktree: pathlib.Path, existing: dict[str, object], ad
                 next_action=_UNATTENDED_ACTION,
                 source="pick-wi-check-unattended-returns",
             )
-    if not new_rows:
-        return
-    # highは先に、lowは後に選ぶため、登録の古い順の見送りに数えない。  # pyfltr: allow-comment
-    marked: dict[str, set[str]] = {"high": set(), "normal": set(), "low": set()}
-    for path, _repo, text, _state, kind in snapshot.candidates:
-        marked[text_priority(text, kind)].add(path.name)
-    starts: dict[str, str] = {}
-    for row in new_rows:
-        name, lane = row[selection.WI_KEY], row[selection.LANE_KEY]
-        if name in ready and name not in marked["high"]:
-            starts.setdefault(lane, name)
-    if not starts:
-        return
-    reasons = cast(dict[str, list[str]], addition.get(selection.OLDER_DEFERRALS_KEY, {}))
-    waiting = cast(dict[str, object], addition.get("公開待ち", {}))
-    unselected = ready - assigned - marked["low"] - reasons.keys() - waiting.keys()
-    skipped = sorted(name for name in unselected if name < max(starts.values()))
-    if skipped:
-        outcome.report_warning(
-            f"新設レーンの起点より古い着手可能な未割当WIに見送り理由がない: {'、'.join(skipped)}",
-            next_action=f"最古の未割当WIから選ぶか、判断入力の「{selection.OLDER_DEFERRALS_KEY}」にWI名と理由を記録する",
-            source="pick-wi-check-older-deferrals",
-        )

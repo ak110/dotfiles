@@ -130,7 +130,7 @@ def test_usage_limit_resume_prompt_is_machine_injected(
     )
     assert generated.returncode == 0, generated.stderr
     assert generated.stdout.startswith('<atk-auto source="usage-limit-resume" kind="notice">\n')
-    document = _SCRIPTS_DIR.parent / "skills/report-to-user/references/usage-limit.md"
+    document = _SCRIPTS_DIR.parent / "skills/work-contract/SKILL.md"
     assert document.is_file()
     assert json.dumps(str(document), ensure_ascii=False) in generated.stdout
     result = _run({"session_id": "usage-limit", "prompt": generated.stdout}, state_dir=tmp_path)
@@ -483,7 +483,7 @@ class TestExampleScopeNotice:
         "例えばアプリ呼び出しの分がチャット画面の消費CRのバッジに表示されないとか？\n"
         "（報告者の勘違いの可能性もあるのでそれも含めて調査して。）"
     )
-    _UTTERANCE = "interpret-user-input/references/resolve-user-input.md"
+    _UTTERANCE = "agent-toolkit:atk-mode/SKILL.md`「原文の保持と取り込み」"
 
     @classmethod
     def _example_bodies(cls, result: subprocess.CompletedProcess[str]) -> list[str]:

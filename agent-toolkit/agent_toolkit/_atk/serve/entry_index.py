@@ -179,8 +179,15 @@ def _json_round_trips(metadata: dict[str, typing.Any]) -> bool:
 
 class EntryIndex:
     def __init__(
-        self, private_notes: pathlib.Path, *, cache_path: pathlib.Path | None = None, verify_content: bool = False
+        self,
+        private_notes: pathlib.Path,
+        *,
+        cache_path: pathlib.Path | None = None,
+        verify_content: bool = False,
+        save: bool = True,
     ) -> None:
+        """`save`を偽にすると、保存済みの解析結果を読むだけで書き直さない。  pyfltr: allow-comment"""
+        self._save = save
         self._verify_content = verify_content
         self._private_notes = private_notes
         self._cache_path = cache_path
@@ -395,7 +402,7 @@ class EntryIndex:
 
     def _save_if_due(self) -> None:
         """解析結果が変わっていれば、最初は直ちに、以後は間隔を置いて保存する。失敗は一覧の取得を失敗させない。"""
-        if self._cache_path is None or not self._saved_dirty:
+        if self._cache_path is None or not self._save or not self._saved_dirty:
             return
         if self._saved_at is not None and time.monotonic() - self._saved_at < _SAVE_INTERVAL_SEC:
             return

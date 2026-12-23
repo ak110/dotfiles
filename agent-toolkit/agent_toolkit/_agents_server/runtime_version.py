@@ -1,3 +1,4 @@
+import logging
 import os
 import pathlib
 import re
@@ -6,6 +7,7 @@ from agent_toolkit._agents_server import service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment, service_distribution
 
+_LOGGER = logging.getLogger(__name__)
 _GENERATION = re.compile(r"[a-f0-9]{64}")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 
@@ -35,7 +37,8 @@ def _observe(directory: pathlib.Path) -> tuple[bool, str | None]:
         (directory / "generations.json").stat()
     except FileNotFoundError:
         return False, None
-    except OSError:
+    except OSError as error:
+        _LOGGER.warning("agents_serverの稼働中の版を取得できない: 世代の記録を読めない（%s）", type(error).__name__)
         return True, None
     registry = GenerationRegistry(directory)
     try:
@@ -58,6 +61,8 @@ def _observe(directory: pathlib.Path) -> tuple[bool, str | None]:
             == (generation, current["process"], version)
         ):
             return True, f"{version}/{generation}"
-    except OSError, EOFError, RuntimeError, ValueError, KeyError, TypeError:
-        pass
+        reason = "応答が受付中の世代と一致しない"
+    except (OSError, EOFError, RuntimeError, ValueError, KeyError, TypeError) as error:
+        reason = type(error).__name__
+    _LOGGER.warning("agents_serverの稼働中の版を取得できない: %s", reason)
     return True, None

@@ -36,7 +36,6 @@ async def test_archived_entries_from_synced_repository(tmp_path: pathlib.Path) -
     operations = wi_operations.Operations(root)
     operations.warm_index()
     operations.preload_entry_texts()
-    assert operations.process_loop_queue() == ([], [])
     assert operations.entries_with_warnings({"status": "active"}) == ([], [])
     assert operations.entries_with_warnings({"period": "2w"}) == ([], [])
     assert operations.target_repos("all") == [repo]

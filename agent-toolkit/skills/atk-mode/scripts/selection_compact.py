@@ -8,7 +8,6 @@ from agent_toolkit._atk.selection_validation import (
     addition_exceeds_lane_bound,
     decision_metadata_errors,
     is_string_list,
-    older_deferrals_error,
     start_dependencies_error,
 )
 from agent_toolkit._plan import selection as _selection
@@ -16,9 +15,6 @@ from agent_toolkit._plan.selection import lane_bound
 from check_selection_lanes import derive_lane_order, unknown_start_dependencies
 from selection_candidate_inputs import CandidateInputs, source_dependencies
 from selection_check_inputs import Call, CheckRun
-from selection_contract import (
-    check_urgent_order,
-)
 from selection_publication_inputs import publication_input
 from selection_readings import Possibilities, Reading, Resolved, Unresolved, all_values
 
@@ -282,7 +278,6 @@ def _scope_diagnostics(
 ) -> tuple[dict[str, list[Call]], dict[str, list[str]], list[dict[str, typing.Any]], int]:
     scope_names = scope.value if isinstance(scope, Resolved) else set()
     prerequisites = all_values({name: inputs.prerequisites[name] for name in scope_names})
-    urgent_order = inputs.order_facts(selected)
     evaluation: tuple[list[str], dict[str, list[str]], list[str]] | None = None
 
     def allocations() -> tuple[list[str], dict[str, list[str]], list[str]]:
@@ -301,10 +296,6 @@ def _scope_diagnostics(
         unassigned.update(waiting)
         return str(MissingAllocations(uncovered)) if uncovered else None
 
-    def urgent() -> None:
-        assert isinstance(urgent_order, Resolved)
-        check_urgent_order(selected.values(), urgent_order.value)
-
     lanes = (set(placed.values()) | {str(item[_selection.LANE_KEY]) for item in selected.values()}) - {_LANE_NONE}
     merge_targets = {str(item[_selection.LANE_KEY]) for item in prior_items}
     count = len(placed.keys() | scope_names)
@@ -313,7 +304,6 @@ def _scope_diagnostics(
     prerequisites_reads = {**membership, "候補の先行依存": prerequisites}
     calls = {
         "wi-prerequisites": [Call(lambda: allocations()[0], assignment, readings=prerequisites_reads)],
-        "wi-urgent": [Call(urgent, assignment, readings={**membership, "候補の優先順": urgent_order})],
         "wi-bound": [Call(partial(_bound_error, lanes, merge_targets, count), assignment, readings=membership)],
         "wi-coverage": [Call(coverage, assignment, readings=prerequisites_reads)],
     }
@@ -333,21 +323,19 @@ def compact_selection(
     items = _selection.decisions(judgments)
     orders = document.get(_selection.LANE_ORDER_KEY, [])
     waiting = document.get("公開待ち", {})
-    deferrals = document.get(_selection.OLDER_DEFERRALS_KEY, {})
-    fields = {_selection.DECISIONS_KEY, _selection.LANE_ORDER_KEY, "公開待ち", _selection.OLDER_DEFERRALS_KEY}
+    fields = {_selection.DECISIONS_KEY, _selection.LANE_ORDER_KEY, "公開待ち"}
     top = {
         "unknown-section": [
             Call(
                 partial(
                     _error_if,
                     bool(no_document) or bool(set(document) - fields),
-                    "判断入力は選定・必要なレーン順序・公開待ち・古い候補の見送りを指定する",
+                    "判断入力は選定・必要なレーン順序・公開待ちを指定する",
                 )
             )
         ],
         "selection-shape": [Call(partial(_error_if, items is None, "判断入力の選定はWIごとの写像の列にする"), no_document)],
         "order-shape": [Call(partial(_error_if, not isinstance(orders, list), "レーン順序は列で指定する"), no_document)],
-        "older-deferrals": [Call(partial(older_deferrals_error, deferrals), no_document)],
         "candidate-uniqueness": [Call(partial(_error_if, inputs.has_duplicates, "対象系統の候補に同じWIが複数ある"))],
     }
     wait_checks, readable_waits = publication_input(waiting, inputs.wait_sources, no_document)
@@ -410,8 +398,6 @@ def compact_selection(
         generated["未割当"] = unassigned
     if waiting:
         generated["公開待ち"] = waiting
-    if deferrals:
-        generated[_selection.OLDER_DEFERRALS_KEY] = {name: [reason] for name, reason in deferrals.items()}
     return generated, count
 
 

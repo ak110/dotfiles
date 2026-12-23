@@ -14,10 +14,11 @@ from agent_toolkit._atk.serve import plans, runtime, sessions, state, wi_operati
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [1, 2])
 async def test_failed_sync_retries_and_clears_error_without_remote_changes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failures: int
 ) -> None:
-    """明示同期の通信失敗を自動で再試行し、差分のない成功でも表示を復旧する。"""
+    """失敗した同期を再試行し、差分のない成功でも表示を復旧する。定期の失敗は2回目から警告する。  pyfltr: allow-comment"""
     operations = wi_operations.Operations(tmp_path)
     calls: list[str] = []
     recovered = asyncio.Event()
@@ -30,7 +31,7 @@ async def test_failed_sync_retries_and_clears_error_without_remote_changes(
         if not begin():
             return None
         calls.append("retry")
-        if len(calls) == 1:
+        if len(calls) <= failures:
             raise OSError("一時的な通信失敗")
         return False
 
@@ -47,14 +48,17 @@ async def test_failed_sync_retries_and_clears_error_without_remote_changes(
     current = runtime.ServeRuntime(operations, runtime.BoundedWorkers(1), current_state)
     with pytest.raises(OSError, match="通信失敗"):
         await current.synchronize()
+    caplog.set_level("INFO")
     task = asyncio.create_task(current.background_sync_loop())
     try:
         await asyncio.wait_for(recovered.wait(), timeout=5)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-    assert calls == ["retry", "retry"]
-    assert notifications == ["sync-error", "sync-error", "sync-ok"]
+    assert calls == ["retry"] * (failures + 1)
+    assert notifications == ["sync-error"] * (failures + 1) + ["sync-ok"]
+    levels = [record.levelname for record in caplog.records if "定期Git同期に失敗" in record.getMessage()]
+    assert levels == ["INFO", "WARNING"][:failures]
 
 
 @pytest.mark.asyncio
@@ -242,33 +246,31 @@ async def test_shutdown_interrupts_before_decryption() -> None:
 
 
 @pytest.mark.asyncio
-async def test_shutdown_lets_an_already_sending_response_head_finish() -> None:
-    shutdown = asyncio.Event()
-    sending = asyncio.Event()
-    release = asyncio.Event()
-    head_sent = False
+async def test_shutdown_during_response_start_ends_the_body_after_the_start_is_sent() -> None:
+    shutdown, starting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    sent: list[str] = []
 
     async def send(message: dict[str, Any]) -> None:
-        nonlocal head_sent
         if message["type"] == "http.response.start":
-            sending.set()
+            starting.set()
             await release.wait()
-            head_sent = True
-            return
-        assert head_sent, "開始を送り終える前に本文を送った"
+        else:
+            # Hypercornは、開始の送信が終わる前の本文を例外にする。  pyfltr: allow-comment
+            assert sent, "開始を送り終える前に本文を送った"
+        sent.append(message["type"])
 
-    async def respond(_scope: Any, _receive: Any, outgoing: Any) -> None:
-        await outgoing({"type": "http.response.start", "status": 200, "headers": []})
-        await outgoing({"type": "http.response.body", "body": b"done", "more_body": False})
+    async def respond(_scope: Any, _receive: Any, inner_send: Any) -> None:
+        await inner_send({"type": "http.response.start", "status": 200, "headers": []})
+        await asyncio.Event().wait()
 
     request = asyncio.create_task(runtime.ShutdownAwareAsgi(respond, shutdown)({"type": "http"}, None, send))
-    await sending.wait()
+    await starting.wait()
     shutdown.set()
-    for _ in range(5):
+    for _ in range(10):
         await asyncio.sleep(0)
     release.set()
-    await request
-    assert head_sent
+    await asyncio.wait_for(request, 10)
+    assert sent == ["http.response.start", "http.response.body"]
 
 
 def test_archive_only_after_success_until_daily_pass_completes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

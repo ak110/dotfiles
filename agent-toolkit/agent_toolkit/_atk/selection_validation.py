@@ -93,7 +93,7 @@ _NEXT_LANE_BOUND = (
     "メインの直接作業・別のサブエージェント・既存レーンへの合流を品質・費用・時間で比較し、"
     "診断が示す時点の上限内のレーンへまとめ、複数成分は同じレーンで順に扱う。"
     "担当者の選択とレーンという資源の数を区別し、"
-    "`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」の基準に従う"
+    "`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」の基準に従う"
 )
 
 
@@ -209,7 +209,7 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
     if not isinstance(selection, dict):
         return ["最上位が写像ではない"], []
     errors = [f"未知の欄: {key}" for key in selection if key not in TOP_LEVEL_KEYS]
-    if error := older_deferrals_error(selection.get(_selection.OLDER_DEFERRALS_KEY, {}), saved=True):
+    if error := older_deferrals_error(selection.get(_selection.OLDER_DEFERRALS_KEY, {})):
         errors.append(error)
     count_key = _selection.LANE_CANDIDATE_COUNT_KEY
     if count_key in selection and _selection.compact_lane_candidate_count(selection) is None:
@@ -317,18 +317,17 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
     return errors, model_errors
 
 
-def older_deferrals_error(value: object, *, saved: bool = False) -> str | None:
-    def valid_reason(reason: object) -> bool:
-        if saved:
-            return isinstance(reason, list) and bool(reason) and all(has_text(item) for item in reason)
-        return has_text(reason)
-
+def older_deferrals_error(value: object) -> str | None:
+    """以前の判断入力が保存した欄を確かめる。新しい選定には書かない。  pyfltr: allow-comment"""
     if not isinstance(value, dict) or any(
-        not isinstance(name, str) or not name.endswith(".md") or "/" in name or "\\" in name or not valid_reason(reason)
+        not isinstance(name, str)
+        or not name.endswith(".md")
+        or "/" in name
+        or "\\" in name
+        or not (isinstance(reason, list) and reason and all(has_text(item) for item in reason))
         for name, reason in value.items()
     ):
-        contents = "空でない理由の列" if saved else "空でない理由"
-        return f"`{_selection.OLDER_DEFERRALS_KEY}`はWIファイル名から{contents}への写像にする"
+        return f"`{_selection.OLDER_DEFERRALS_KEY}`はWIファイル名から空でない理由の列への写像にする"
     return None
 
 

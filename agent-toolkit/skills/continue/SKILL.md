@@ -15,7 +15,7 @@ description: >
 ## 主な手順
 
 1. 会話履歴、`work-contract.md`（存在する場合）、`git status`・`git diff`、処理中WIや委譲セッション（`atk agents list`）から中断前の到達点と未完了作業を特定する。
-2. 引数に追加の指示がある場合は`agent-toolkit:interpret-user-input/SKILL.md`に従って計画へ反映し、未完了の工程からそのまま作業を再開する。
+2. 引数に追加の指示がある場合は`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」に従って計画へ反映し、未完了の工程からそのまま作業を再開する。
 
 ## 注意点
 

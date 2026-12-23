@@ -5,57 +5,41 @@
 ## 公開前の検証
 
 push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3で比較する。
-リリース方式は`develop`へのpushと全体CI、`release-dotfiles`によるCI成功済みPRの`master`へのマージとする。
-既存の公開用checkoutは反映後の最初のpushより前に`make install-plugin-version-hook`でバージョン検査を導入する。
 `develop`へは次節のpush前チェックを済ませてからpushし、CI全体を並行させる。
-レーンか統合で対象と同じtreeに対して済んだ広域の検証は繰り返さない。
-この扱いは次節の3つのチェックには適用しない。
-リリースの候補は`.claude/skills/release-dotfiles/SKILL.md`「手順」のとおりpush CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
+レーンか統合で対象と同じtreeに対して済んだ広域の検証は繰り返さない（次節の3つのチェックを除く）。
+リリースの候補はpush CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
-1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
-2. 本書「push前のチェックとCIだけが実行するチェック」の手順を実行する。
+- 既存の公開用checkoutでは、反映後の最初のpushより前に`make install-plugin-version-hook`でバージョン検査を導入する。
+- `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
 
 ## push前のチェックとCIだけが実行するチェック
 
-push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に従う。
-次の手順2・3のチェックはCIのpyfltrが無効にしており、欠陥がCIを通ってホストへ届くため、既定ではpush前に手元で回す（実処理は約2秒と約13秒）。
-手順1〜3は、対象と同じtreeで、そのチェック自身が成功した記録を確かめた場合に限り、該当するチェックを省ける。
-CI無効項目のすり抜けを防ぐため、候補CIや統合時検証の合格を3つの個別成功記録の代わりにせず、同じtreeでの個別成功記録を確認または実行する。
-公開担当の返却の「実行した公開工程」には、手順1〜3のそれぞれについて、実行した結果か、再利用した成功記録の所在を書く。
+次の3つを実行し、成功の行を確かめてから公開する。
+CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
+同じtreeでそのチェック自身が成功した記録があれば省ける。
+公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
-2. `develop`の通常公開で型検査を実行する場合は、公開担当が先に`claude --version`と、`scripts/check_function_hooks_types.py`が選ぶ全ての型の先頭行（`// Written by Claude Code <版>.`）を照合する。
-   探索順は`FUNCTION_HOOKS_TYPES`、作業ツリーの生成型、同版の同梱型である。
-   読める同版の型があれば再利用し、古い生成型などが優先される場合は今回の検査だけ`FUNCTION_HOOKS_TYPES`に同版の型の絶対パスを指定する。
-   なければ同じホストで同版を実行中のClaude Code担当に、組み込みSkillの`plugin-authoring`を一度起動してもらう。
-   既存の担当を使えないときだけ、認可と利用枠の範囲内で同版の担当を新たに手配する。
-   公開担当が検査直前に版と読み取りを再確認し、準備できなくても検査は省かない。
+2. `uv run --frozen pyfltr run --commands=function-hooks-types`を実行する。
+   成功とするのは、終了0で、検査の出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある時だけである。
+   成功時は出力が省かれるので、`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
+   止まった時とこの行がない時は、検査の出力が示す操作で同じ版の型を用意し、再実行する。
+   型は同版の`plugin-authoring`を起動した会話が作るので、既存の会話がなければ、認可と利用枠の内で新しく起動する。
+   できなければ暫定の結果と理由を返す。
+   成功記録を再利用する時は、その行の版が今の`claude --version`と同じことも確かめる。
+3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`を実行する。
+   ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
-   `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
-   型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
-   push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
-   pyfltrのJSONLの既定出力は成功時に検査の出力を出さない。
-   そのため、pyfltrの終了0と、検査コマンドの生出力にその行があることの両方を確かめる。
-   生出力は`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
-   その行がない終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
-   同じtreeの成功を再利用するときは、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
-3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`で確かめてから公開へ進む。
-   ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す（8件以下なら共有枠を待たない）。
-   CIがこの検査を無効にするのは、`claude` CLIをCIへ安定して導入できないためである（commit `e65d480537`）。
-   CIとローカルの担当の一覧は本書「CIで持つ検証」にある。
-   statusline配下に差分のある統合は統合時検証とCIの`statusline-version`で確かめる。
-   公開の担当が同じ統合を検証し直す必要はない。
-   `plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
-4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、公開branchへ反映する前に認可済みの候補branchの既存CIでWindows側を確かめる。
-   Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/SKILL.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
+statuslineの版は統合時の検証とCIの`statusline-version`が、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
 
-   pushできないレーン・implementの実装担当は、レビューの前にWindows実機を使うかを作業ごとに決める。
-   `pytest.mark.windows`の試験かWindows固有の分岐を変え、環境の規範に接続を認可されたホストがある時は実機を勧める。
-   使う場合は、検証するcommitを`git bundle`に入れ、認可を得た接続で`scp`を使ってWindows上の一時領域に渡す。
-   bundleから作った一時複製で対象HEADを照合し、`uv sync --frozen`の後、変更した試験だけを実行する。
-   検証結果を保存した後に、自分の一時複製とbundleを片付ける。
-   使わない場合はWindows未検証を検証結果に明記してレビューへ渡す。
-   Windows CIで合否を確定する扱いは変えない。
+### Windowsだけで動く変更
+
+Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない時は、公開branchへ反映する前に認可済みの候補branchの既存CIでWindows側を確かめ、合否もそこで確定する。
+Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/SKILL.md`「プラットフォーム分岐の検証」に従う。
+
+pushできない実装担当は、レビューの前にWindows実機を使うかを決める（`pytest.mark.windows`の試験かWindows固有の分岐を変え、接続を認可されたホストがある時は実機を勧める）。
+使う時は、検証するcommitを`git bundle`で渡し、Windows上の一時領域の複製で対象HEADを照合し、`uv sync --frozen`の後に変更した試験だけを実行し、自分の複製とbundleを片付ける。
+使わない時はWindows未検証を検証結果に明記する。
 
 Windows実機のテストにはテスト側へ`windows` markerを付ける。
 CIの領域選択を変えるときは、選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須check名と失敗の伝播を保つ（Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない）。
@@ -67,13 +51,9 @@ CIの領域選択を変えるときは、選ばずに成功とした結果と判
 呼び出し元の実行上限が短い時はバックグラウンドで待機を起動し、終了の通知を待つ。
 
 所要の記録と改善判断には `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」を使う。
-
-CIの対策の効果は、対策を含む最初のOIDと反映日時を起点に記録し、その後のpush（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて確かめる。
-各runは`gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/1/jobs?per_page=100"`の初回のjobとstepで確かめる。
-対象は共通CIを所有し、直下とtoolkitの両方のpytest stepが実行されたrunだけとする（集約jobの結果では確認しない）。
-失敗の原因（製品、無関係な試験、原因不明）、jobの時間切れ（上限診断で取消と分ける）、非所有、取消、試験未実行、証拠の欠落を分けて数え、run ID・完全OID・初回のjobとstep・分類根拠を残す。
-jobとstepの時刻から準備・試験・保存にかかった時間を記録し、時間切れのrunで未実行のstepを成功に数えない。
-不足や原因不明があれば無関係な失敗0件を確認済みとしない（公開は止めない）。
+CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反映日時を起点に、その後のpush（`develop`の新しい20件）とPR（直近30日の全件。3件未満は件数不足）を分けて数える。
+各runは集約jobでなく、初回（`attempts/1`）のjobとstepで見て、直下とtoolkitの両方のpytest stepが実行されたrunだけを対象にする。
+失敗の原因（製品、無関係な試験、原因不明）、時間切れ、取消、試験未実行、証拠の欠落を分け、不足や原因不明があれば無関係な失敗0件を確認済みとしない（公開は止めない）。
 
 ## 公開した変更でCIが失敗したとき
 
@@ -117,7 +97,8 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
   `common-ci-owner` の理由から実処理を行うrunを特定し、両job（集約が動くrunでは集約も）の成功を同じattemptで確認する。
   失敗したjobだけを再実行したattemptの一覧には、前のattemptの成功も元の時刻のまま載る。
-  集約が動かないrunでは、`gh api repos/$repo/actions/runs/$run_id/attempts/$attempt`の`run_started_at`と、同じattemptの`/jobs`にある両jobの`started_at`を比べ、どちらのjobも`run_started_at`以降に始まっていれば同じattemptと判定する。
+  集約が動かないrunでは、`gh api repos/$repo/actions/runs/$run_id/attempts/$attempt`の`run_started_at`と、同じattemptの`/jobs`にある両jobの`started_at`を比べる。
+  どちらのjobも`run_started_at`以降に始まっていれば同じattemptと判定する。
   失敗側のjobログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
   部分再実行でattemptが揃わなければ全jobを実行し直す。
   揺れる欠陥の本番流出を防ぐため、失敗原因を確かめずに再実行の成功だけで公開へ進めてはならず、失敗ログと診断ログから原因を特定する。

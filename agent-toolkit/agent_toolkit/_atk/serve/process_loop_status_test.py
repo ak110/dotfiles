@@ -11,11 +11,10 @@ import types
 import pytest
 
 from agent_toolkit._atk import lane_records, place
-from agent_toolkit._atk.loop import children, judgment, snapshot
+from agent_toolkit._atk.loop import children, judgment
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi import lease
-from agent_toolkit._testing import process_loop_snapshot_support
 from agent_toolkit._testing.wi_entry_files import with_observation
 
 
@@ -52,7 +51,7 @@ def test_unreadable_sample_is_read_again_within_the_bucket() -> None:
 
     def collect(_at: float, _previous: int | None) -> status.Throughput:
         adopted = next(values)
-        return {"windows": [{"adopted": adopted, "adopted_regular": adopted}]}
+        return {"windows": [{"adopted": adopted, "adopted_regular": adopted, "kinds": None}]}
 
     cache = status.Samples(collect)
     assert [cache.get(now)["windows"][0]["adopted"] for now in (18000, 18010, 18020)] == [None, 3, 3]
@@ -133,8 +132,9 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     item.write_text("---\ntype: awi\nstate: adopted\n---\n# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
-    assert status._history(tmp_path, at) == ({name: at, example.name: at, converted.name: at}, {name: at}, frozenset())  # noqa: SLF001
-    assert status._history(tmp_path, at, observations=True) == ({}, {name: at}, frozenset())  # noqa: SLF001
+    added = {name: at, example.name: at, converted.name: at}
+    assert status._history(tmp_path, at) == status.History(added, {name: at}, kinds={name: None})  # noqa: SLF001
+    assert status._history(tmp_path, at, observations=True) == status.History({}, {name: at})  # noqa: SLF001
 
 
 def test_collect_returns_only_the_items_the_remote_screen_reads(
@@ -215,8 +215,9 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     git("config", "user.name", "Fixture")
     git("config", "user.email", "fixture@example.test")
 
-    def adopt(name: str, at: int, *, merge: bool = False) -> None:
+    def adopt(name: str, at: int, *, merge: bool = False, kind: str = "") -> None:
         extra = "merge_branch: feat/x\n" if merge else ""
+        extra += f"kind: {kind}\n" if kind else ""
         (dated / name).write_text(
             f"---\ntype: awi\nstate: adopted\ntarget_repo: github.com/example/repo\n{extra}---\n# 件名\n", encoding="utf-8"
         )
@@ -224,91 +225,27 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
         git("commit", "-m", f"chore: process {name} (adopted)", at=at)
 
     adopt("20261207-000000-001.md", now - 4 * 3600)
-    for index in range(1, 4):
-        adopt(f"20261207-010000-00{index}.md", now - 3600 * index + 60)
-    adopt("20261207-020000-001.md", now - 600, merge=True)
+    for index, kind in enumerate(("feature", "bug", ""), 1):
+        adopt(f"20261207-010000-00{index}.md", now - 3600 * index + 60, kind=kind)
+    adopt("20261207-020000-001.md", now - 600, merge=True, kind="bug")
     adopt("20261207-020000-002.md", now - 7200, merge=True)
     (dated / "20261207-030000-001.md").write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n# 件名\n", encoding="utf-8"
     )
 
     counts = status.throughput(status.wi_operations.Operations(tmp_path), now)
-    assert counts["windows"][1] == {"adopted": 5, "adopted_regular": 3}
-    assert counts["windows"][0] == {"adopted": 1, "adopted_regular": 0}
-    assert "backlog_regular" not in counts, "画面の集計は積み残しを読まない"
-    judged = status.throughput(status.wi_operations.Operations(tmp_path), now, judged=True)
-    assert (judged["backlog_regular"], judged["verdict_regular"]) == (0, "供給分を処理済み"), "窓の開始時点に無い候補は数えない"
+    assert counts["windows"][1] == {"adopted": 5, "adopted_regular": 3, "kinds": {"要望": 1, "不具合": 1, "種別なし": 1}}
+    assert counts["windows"][0] == {"adopted": 1, "adopted_regular": 0, "kinds": {"要望": 0, "不具合": 0, "種別なし": 0}}
 
     loop_cli.print_throughput(tmp_path, now)
     assert (
-        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件（マージ用AWIを含めると直近3時間 5件）、"
-        "直近3時間の目標60件、積み残し0件（供給分を処理済み）"
+        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件"
+        "（直近3時間の内訳は要望1・不具合1・種別なし1、マージ用AWIを含めると5件）"
     ) in capsys.readouterr().out
 
     unreadable = tmp_path_factory.mktemp("unreadable-notes")
     loop_cli.print_throughput(unreadable, now)
     assert "直近3時間 未確認、直近30分 未確認" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("row", "initial", "counted"),
-    [
-        ({}, "inbox", True),
-        ({"merge_branch": True}, "inbox", False),
-        ({"kind": "uwi"}, "inbox", False),
-        ({"ready": False}, "inbox", False),
-        ({"state": "hold"}, "inbox", False),
-        ({"filename": "20261207-120000-001.md"}, None, False),
-        ({"depends_on": ["20261207-050000-009.md"]}, "inbox", False),
-        ({"depends_on": ["20261201-000000-001.md"]}, "inbox", True),
-        ({"cooldown_until": "2026-12-07T11:00:00+00:00"}, "inbox", False),
-        ({"cooldown_until": "2026-12-07T08:00:00+00:00"}, "inbox", True),
-        ({}, "hold", False),
-        ({}, "processing", False),
-        ({"filename": "20261207-050000-009.md"}, "inbox", True),
-        ({"observation_only": True}, "inbox", False),
-        ({"state": "processing", "ready": False, "in_process_loop": True}, "inbox", True),
-        ({"state": "processing", "ready": False, "in_process_loop": True}, "processing", True),
-        ({"state": "processing", "ready": False, "in_process_loop": True}, "hold", False),
-        ({"state": "processing", "ready": False, "in_process_loop": True, "observation_only": True}, "processing", False),
-        ({"state": "processing", "ready": False}, "inbox", False),
-    ],
-)
-def test_backlog_counts_only_work_that_was_available_before_the_window(
-    row: dict[str, object], initial: str | None, counted: bool
-) -> None:
-    """窓より前から処理できたのに残る非マージAWIだけを積み残しに数え、最近処理できるようになった仕事を除く。
-
-    窓の開始時点に保留か他の押さえだった仕事は除き、窓の中で本文が変わっただけの仕事は数える。
-    pyfltr: allow-comment
-    """
-    now = datetime.datetime(2026, 12, 7, 12, tzinfo=datetime.UTC).timestamp()
-    base = {
-        "filename": "20261207-010000-001.md",
-        "kind": "awi",
-        "state": "inbox",
-        "ready": True,
-        "merge_branch": False,
-        "in_process_loop": False,
-        "observation_only": False,
-    }
-    item = {**base, **row}
-    changes = ({"20261207-120000-001.md": int(now) - 60}, {"20261207-050000-009.md": int(now) - 600})
-    assert status.backlog([item], changes, {str(item["filename"]): initial}, now) == int(counted)
-
-
-def test_verdict_counts_supply_shortage_without_old_work_as_keeping_up() -> None:
-    """採用が上限に届くか積み残しが無ければ未達にせず、読めない値は判定しない。  pyfltr: allow-comment"""
-    cap = status.TARGET_REGULAR_3H
-    assert status.verdict(cap, None) == "達成", "上限に届けば積み残しを読めなくても達成"
-    assert status.verdict(12, 0) == "供給分を処理済み"
-    assert status.verdict(12, 3) == "未達", "古い仕事が残れば採用が少なくても未達"
-    assert status.verdict(None, 0) is None and status.verdict(12, None) is None
-    assert status.backlog(None, ({}, {}), {}, 0.0) is None
-    assert status.backlog([], None, {}, 0.0) is None
-    assert status.backlog([], ({}, {}), None, 0.0) is None
-    assert status.target_text(12, 0) == f"目標{cap}件、積み残し0件（供給分を処理済み）"
-    assert status.target_text(12, None) == f"目標{cap}件、積み残し未確認（判定できない）"
 
 
 @pytest.mark.parametrize(
@@ -407,7 +344,7 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
 def test_owner_tells_the_place_and_the_process_loop_separately(
     monkeypatch: pytest.MonkeyPatch, host: str, kind: str, elsewhere: bool, process_loop: bool
 ) -> None:
-    """上限と要対応からは別の場所の処理中を除き、積み残しには場所を問わずprocess-loopの処理中を数える。
+    """別の場所が持つことと、process-loopが持つことを、別々に答える。
 
     pyfltr: allow-comment
     """
@@ -421,44 +358,3 @@ def test_owner_tells_the_place_and_the_process_loop_separately(
 def _owner(host: str, kind: str) -> dict[str, object]:
     acquired = datetime.datetime(2026, 12, 21, tzinfo=datetime.UTC)
     return dict(lease.Owner("a" * 16, host, lease.Kind(kind), "session", None, acquired).to_frontmatter())
-
-
-def test_backlog_is_the_same_at_every_place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """同じWIの一覧を2つの場所で数えて同じ件数になる。レーンの登録はどちらの場所にもなく、`status`と`snapshot`の両方で確かめる。
-
-    2026-12-22に、euryaleのprocess-loopが持つ観測待ちとレーンに入れていない処理中を、circeだけが数えた。  pyfltr: allow-comment
-    """
-    now = 1_796_640_000
-    process_loop_snapshot_support.configure_repository(tmp_path, monkeypatch)
-    notes = tmp_path / "private-notes"
-    for name, host, kind, waiting in [
-        ("20261207-010000-101.md", "circe", "delegate", False),
-        ("20261207-010000-102.md", "euryale", "process_loop", False),
-        ("20261207-010000-103.md", "euryale", "process_loop", True),
-        ("20261207-010000-104.md", "circe", "delegate", True),
-        ("20261207-010000-105.md", "euryale", "conversation", False),
-        ("20261207-010000-106.md", "euryale", "delegate", False),
-    ]:
-        item = notes / "2026" / "12" / name
-        process_loop_snapshot_support.write_wi(
-            item,
-            frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing\n"
-            f"{lease.KEY}: {json.dumps(_owner(host, kind))}",
-            body="# 仕事\n",
-        )
-        if waiting:
-            item.write_text(with_observation(item.read_text(encoding="utf-8")), encoding="utf-8")
-    stamp = f"@{now - 6 * 3600}"
-    process_loop_snapshot_support.git(notes, "init", "-b", "main")
-    process_loop_snapshot_support.git(notes, "add", ".")
-    process_loop_snapshot_support.git(
-        notes, "commit", "-m", "chore: start", env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
-    )
-    counts = set()
-    for host in ("circe", "euryale"):
-        monkeypatch.setattr(place, "current", lambda host=host: place.Place(host))
-        queue = snapshot.scan_queue(notes, now, snapshot.scan_entries(notes))
-        assert queue is not None
-        judged = status.throughput(status.wi_operations.Operations(notes), now, judged=True)
-        counts.add((queue["backlog_regular"], judged["backlog_regular"]))
-    assert counts == {(3, 3)}

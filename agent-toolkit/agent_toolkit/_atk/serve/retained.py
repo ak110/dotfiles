@@ -11,7 +11,7 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC
+from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC, SHOWN_FAILURES
 
 Reader = Callable[[str], Awaitable[Mapping[str, Any]]]
 _WATCH_CHECK_SECONDS = 1.0
@@ -27,6 +27,11 @@ class Sample:
     revision: int = 0
     failures: int = 0
     refreshed_at: float | None = None
+
+    @property
+    def shown_error(self) -> Exception | None:
+        """前回の値で補える1回だけの失敗を除いた、画面に示す失敗。  pyfltr: allow-comment"""
+        return self.error if self.value is None or self.failures >= SHOWN_FAILURES else None
 
 
 class Observations:
@@ -208,7 +213,11 @@ class Observations:
             sample.failures = 0
             sample.refreshed_at = asyncio.get_running_loop().time()
         sample.ready.set()
-        if kind in {"local-usage", "antigravity"} or sample.failures == 3 or previous != (sample.value, str(sample.error)):
+        if (
+            kind in {"local-usage", "antigravity"}
+            or sample.failures in {SHOWN_FAILURES, 3}
+            or previous != (sample.value, str(sample.error))
+        ):
             await self.publish(kind, host)
 
     async def publish(self, kind: str, host: str) -> None:

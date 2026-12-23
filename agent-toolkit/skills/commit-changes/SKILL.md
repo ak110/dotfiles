@@ -15,7 +15,6 @@ description: >
 ## 主な手順
 
 1. **メッセージと識別子**: 固有規約がなければConventional Commits（規範判断を変える改訂は`fix`、整理は`refactor`）で書き、`Co-Authored-By:`と`WI: <ファイル名>`を添える。
-   標準の検査は`#`（または`core.commentChar`）で始まるコメント行を除くため、`--cleanup=verbatim`等で`#`開始行を本文に残さない。
 2. **実行前確認**: `git diff --cached`でステージ実差分を確認して他担当の差分を混ぜず、競合マーカー不在と必要検査を確かめ、`--no-verify`でhookを迂回しない。
 
 ### 読み手ごとの識別子
@@ -23,7 +22,6 @@ description: >
 - 人間向けの報告・文書では`agent-basics:writing-standards/SKILL.md`「文章の共通規定」に従い、ブランチ名も添える。
   手元のWI名は、採用の記録に使うcommitの`WI:`行を除き、非公開の報告・文書と計画・WI・指摘管理表に限って併記する。
 - エージェントや工程間の受け渡しでは`git rev-parse --short=7 <revision>`（1件ずつ指定）の7文字以上の短縮OIDまたは直前に解決した完全OIDを使う。
-- `git push`の空送信元refspecはリモート参照削除になるため、変数展開時は必ず非空を確認してから実行する。
 
 ### hookの打ち切りと退避の復元
 
@@ -37,12 +35,21 @@ POSIX環境で時間のかかるhook付きcommitを実行する時は`atk run-sc
 - 全worktreeで共有される`git stash`は混線防止のため新設せず、一時commit・隔離worktree・`atk worktree-stash`（`git merge`進行中は別パス複製）を使う。
   退避用に独自の名前のローカルブランチは作らず、一時領域に退避して同じ作業で消す。
   後任へ残す場合は`atk trial-worktree create <managed-temp内の未存在の絶対パス> --branch --hold`を使い、所有者と消費者の終了確認から7日後の掃引で変更を30日間の控えに移す。
-- 一時ブランチや退避物を消す前は統合先への反映を`git cherry -v`や`diff`で確かめ、リモート一時ブランチの削除は必ず期待OID付きの`--force-with-lease`で行う。
+- 一時ブランチや退避物を消す前は統合先への反映を`git cherry -v`や`diff`で確かめる。
+
+### 取り消せないpush
+
+`git push`の送信元が空のrefspecはリモートの参照を消すため、変数を展開する時は空でないことを先に確かめる。
+リモートの一時ブランチの削除は、必ず期待OID付きの`--force-with-lease`で行う。
 
 ### 操作前後の確認
 
 `amend`や`autosquash`は`git fetch`後に未pushと確認できた自ブランチcommit（または`publish-changes`の3条件充足時）だけに限定する。
-親リポジトリ操作には`git -c submodule.recurse=false`を付け、書き換え後は`agent-toolkit:commit-changes/references/history-rewrite.md`の`history-compare`と再検証を通す。
+親リポジトリ操作には`git -c submodule.recurse=false`を付け、書き換え後は次のコマンドで新旧の対応と対象外の差分の保持を確かめ、再検証を通す（一部のパスだけを除いたrebaseなどの引数は`--help`）。
+
+```text
+atk run-script history-compare -- --operation autosquash --work-dir <worktree絶対パス> --old-base <親OID> --old-head <書換え前HEAD> --new-base <新親OID> --new-head <書換え後HEAD> --output <対応表JSONの絶対パス>
+```
 
 ### fixupの実行上の制約
 
