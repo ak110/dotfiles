@@ -86,6 +86,26 @@ _OBSERVE_SHARED_WORKER = """(() => {
 })();"""
 
 
+# 残った暗号化のService Workerに制御された画面が、更新通知の購読を始めたかを、読み直しの後まで残す。 pyfltr: allow-comment
+# 読み直しが先に終わって購読が始まらない場合をなくすため、登録の解除を遅らせる。 pyfltr: allow-comment
+_RECORD_RELAYED_STREAMS = f"""(() => {{
+  const NativeEventSource = window.EventSource;
+  window.EventSource = class extends NativeEventSource {{
+    constructor(...args) {{
+      const script = navigator.serviceWorker.controller?.scriptURL;
+      const relayed = script && new URL(script).pathname === {json.dumps(_TRANSPORT_WORKER)};
+      if (relayed) sessionStorage.setItem('relayedStream', args[0]);
+      super(...args);
+    }}
+  }};
+  const unregister = ServiceWorkerRegistration.prototype.unregister;
+  ServiceWorkerRegistration.prototype.unregister = async function() {{
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return unregister.call(this);
+  }};
+}})();"""
+
+
 class _OuterRecorder:
     """ミドルウェアの外側（ブラウザーとの間）の送受信を記録する。  pyfltr: allow-comment"""
 
@@ -329,6 +349,7 @@ async def test_switching_keeps_screen_and_web_push(
                 async with _running(app, held, port):
                     page = await context.new_page()
                     await _observe_screen_requests(page)
+                    await page.add_init_script(_RECORD_RELAYED_STREAMS)
                     await page.goto(base + "/")
                     worker = _TRANSPORT_WORKER if encrypted else _PUSH_WORKER
                     if encrypted:
@@ -346,6 +367,9 @@ async def test_switching_keeps_screen_and_web_push(
                         }""",
                         arg=[worker, encrypted],
                     )
+                    if not encrypted:
+                        # 読み直す画面が購読を始めると、旧い接続が残って読み直した画面の取得を止める。 pyfltr: allow-comment
+                        assert await page.evaluate("sessionStorage.getItem('relayedStream')") is None
                     await _subscribe_and_receive(context, page, base, worker, f"通知{step}")
                     await page.close()
                 if encrypted:

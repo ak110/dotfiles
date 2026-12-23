@@ -14,6 +14,20 @@ export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 // アプリケーション層の暗号化（`atk config`の`serve_encrypted_transport`）が有効か。 pyfltr: allow-comment
 export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
+export function isTransportWorker(worker) {
+  return Boolean(worker) && new URL(worker.scriptURL).pathname === `${BASE_PATH}/__transport/sw.js`;
+}
+
+// 暗号化を無効へ戻した後も、残った暗号化のService Workerがこの画面の通信を中継しているか。登録を解除して読み直す。 pyfltr: allow-comment
+// 読み直す前に始めた更新通知の購読は、Service Workerの側に約5秒残り、同時接続の上限（6本）を埋めて次の画面の取得を止める。 pyfltr: allow-comment
+// このため、読み直す画面では購読を始めない。 pyfltr: allow-comment
+export const LEAVING_TRANSPORT = !ENCRYPTED_TRANSPORT && isTransportWorker(globalThis.navigator?.serviceWorker?.controller);
+if (LEAVING_TRANSPORT) {
+  void navigator.serviceWorker.getRegistration()
+    .then(registration => registration?.unregister())
+    .then(() => location.reload());
+}
+
 export const ATTACHMENT_LIMITS = bootstrap.attachment_limits;
 
 // 停止で打ち切った要求か。保存が終わっている場合があるため、失敗と言い切る前置きを付けない。 pyfltr: allow-comment
@@ -619,7 +633,7 @@ export function connectEvents(path, handlers) {
   }
 
   function start() {
-    if (source || shared) return;
+    if (source || shared || LEAVING_TRANSPORT) return;
     const locks = globalThis.navigator?.locks;
     if (!globalThis.isSecureContext || !locks || typeof BroadcastChannel !== "function") {
       if (!startWorker()) startSource();
