@@ -185,6 +185,21 @@ def test_every_claude_wait_ends_soon_after_an_early_recovery(
     assert supervisor.state.orchestrator is not None and "excluded_engines" not in ops.arguments[-1]
 
 
+def test_a_new_claude_wait_ignores_observations_before_its_rejection(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """期限が切れて起動を試し、また断られたら、2度目の拒否より後の観測だけで回復を確かめる。  pyfltr: allow-comment"""
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", _GUARDED))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    again = supervisor.state.launch_wait_until
+    assert again is not None
+    supervisor.step(again, "gen-1")
+    assert len(ops.arguments) == 2
+    supervisor.step(again + 30, "gen-1")
+    assert not ops.recovery_checks
+    supervisor.step(again + sv.supervisor_payg.CHECK_SECONDS, "gen-1")
+    assert ops.recovery_checks == [(None, again)]
+
+
 def test_early_recovery_ends_the_wait_of_a_stopped_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, predecessor = _started(tmp_path, ops)
     now = NOW + 10

@@ -312,6 +312,8 @@ class World:
     def note_claude_wait(self, before: Mapping[str, float]) -> None:
         """点検の前の待ち（`before`）と比べ、確かめる期日と、回復の後に残った待ちを記録する。  pyfltr: allow-comment"""
         waits = self.claude_waits()
+        if not before:
+            self.claude_unchecked_since = None
         checked = bool(before) and self.claude_unchecked_since is None
         self.kept_recovered_wait |= checked and self.claude_back and bool(waits.items() & before.items())
         if not waits:

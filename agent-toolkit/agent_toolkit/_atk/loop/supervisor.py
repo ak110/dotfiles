@@ -483,7 +483,12 @@ class Supervisor(Commands, Drains):
         """
         st = self.state
         rejection = st.claude_rejection
-        if rejection is None or supervisor_records.claude_wait_until(st) <= now:
+        if rejection is None:
+            return
+        if supervisor_records.claude_wait_until(st) <= now:
+            # この点検でまた断られた時に、前の拒否からの観測を回復の根拠にしない。  # pyfltr: allow-comment
+            st.claude_rejection = None
+            self._save()
             return
         if now - max(rejection["at"], self._recovery_checked_at) < supervisor_payg.CHECK_SECONDS:
             return
