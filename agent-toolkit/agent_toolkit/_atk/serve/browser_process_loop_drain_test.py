@@ -94,7 +94,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
             await expect(page.locator("#process-loop-drain-target")).to_have_text(place)
             await expect(page.locator("#process-loop-drain-target")).to_be_in_viewport(ratio=1)
             await expect(page.locator("#process-loop-drain-publisher")).to_contain_text("2件のリポジトリの公開担当")
-            for item in [*_REPOS, "担当を変更"]:
+            for item in [*_REPOS, "publisher"]:
                 await expect(page.locator("#process-loop-drain-publisher")).to_contain_text(item)
             if height == 480:
                 await expect(page.locator("#process-loop-drain-close")).to_be_focused()

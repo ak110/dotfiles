@@ -13,7 +13,6 @@ import pytest
 from agent_toolkit._atk.loop import message_box
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
-from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
@@ -23,38 +22,29 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
 pytestmark = [pytest.mark.browser]
 
 
-def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, box: FakeBox) -> _Launches:
+def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, box: FakeBox) -> None:
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _steady_status(monkeypatch)
-    repos, _first, _second = _repos(tmp_path)
-    launches = _Launches(repos)
-    launches.install(monkeypatch)
     box.install(monkeypatch)
-    return launches
 
 
 async def _open(page: playwright.async_api.Page, port: int) -> None:
     await page.set_viewport_size({"width": 390, "height": 844})
     await page.goto(f"http://127.0.0.1:{port}/process-loop")
     await page.locator("#process-loop-intervene-button").click()
-    await playwright.async_api.expect(page.locator("#process-loop-intervene-submit")).to_be_visible()
+    await playwright.async_api.expect(page.locator("#process-loop-tell-submit")).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_tell_sends_the_request_as_is_and_shows_the_delivery_without_launching(
+async def test_tell_sends_the_request_as_is_and_shows_the_delivery(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """「伝言を送る」は会話を起動せず、依頼文をそのまま伝言にし、IDと配達の状態を示して確かめ直せる。  pyfltr: allow-comment"""
     box = FakeBox()
-    launches = _prepare(tmp_path, monkeypatch, box)
+    _prepare(tmp_path, monkeypatch, box)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await _open(page, port)
-        # pyfltr: allow-comment 対象リポジトリの選択を「起動」だけが使うことと、2つの操作の違いを押す前に読める。
-        await expect(page.locator("#process-loop-intervene-repo-label")).to_have_text("対象リポジトリ（「起動」だけで使う）")
-        await expect(page.locator("#process-loop-intervene-modes")).to_have_text(
-            "「起動」は介入のセッションが記録を調べてから伝えます。「伝言を送る」はセッションを起動せず、依頼文をそのまま届けます。"
-        )
         await page.locator("#process-loop-intervene-text").fill("PR #365を確認してマージして")
         await page.locator("#process-loop-tell-keep").check()
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -84,14 +74,13 @@ async def test_tell_sends_the_request_as_is_and_shows_the_delivery_without_launc
         await check.click()
         await expect(result).to_contain_text("取り下げ（euryaleのスーパーバイザー、")
         await expect(result).not_to_contain_text("解除:")
-    assert launches.started == [], "伝言を送る操作は介入のセッションを起動しない"
 
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_a_late_delivery_check_does_not_overwrite_a_newer_result(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """1通目の照会の応答が遅れても、後から送った2通目の結果と、その後の起動の結果を書き換えない。  pyfltr: allow-comment"""
+    """1通目の照会の応答が遅れても、後から送った2通目の結果を書き換えない。  pyfltr: allow-comment"""
     box = FakeBox()
     _prepare(tmp_path, monkeypatch, box)
     expect = playwright.async_api.expect
@@ -107,29 +96,20 @@ async def test_a_late_delivery_check_does_not_overwrite_a_newer_result(
         await _open(page, port)
         text = page.locator("#process-loop-intervene-text")
         result = page.locator("#process-loop-intervene-result")
-        for second in ("launch", "tell"):
-            held.clear()
-            arrived.clear()
-            box.posted.clear()
-            await text.fill("1通目")
-            await page.locator("#process-loop-tell-submit").click()
-            await expect(result).to_contain_text("伝言msg-1-browser-1を送りました")
-            await result.get_by_role("button", name="配達を確認").click()
-            await arrived.wait()
-            await text.fill("2通目")
-            if second == "tell":
-                await page.locator("#process-loop-tell-submit").click()
-                expected = "伝言msg-2-browser-1を送りました。状態: 未配達"
-            else:
-                await page.locator("#process-loop-intervene-submit").click()
-                expected = "起動を受け付けました。"
-            await expect(result).to_contain_text(expected)
-            box.mark = message_box.Mark(message_box.DELIVERED, "supervisor-1", host="euryale", at=1_796_562_000)
-            await held[0].continue_()
-            await page.wait_for_timeout(300)
-            await expect(result).to_contain_text(expected)
-            await expect(result).not_to_contain_text("msg-1-browser-1")
-            box.mark = None
+        await text.fill("1通目")
+        await page.locator("#process-loop-tell-submit").click()
+        await expect(result).to_contain_text("伝言msg-1-browser-1を送りました")
+        await result.get_by_role("button", name="配達を確認").click()
+        await arrived.wait()
+        await text.fill("2通目")
+        await page.locator("#process-loop-tell-submit").click()
+        expected = "伝言msg-2-browser-1を送りました。状態: 未配達"
+        await expect(result).to_contain_text(expected)
+        box.mark = message_box.Mark(message_box.DELIVERED, "supervisor-1", host="euryale", at=1_796_562_000)
+        await held[0].continue_()
+        await page.wait_for_timeout(300)
+        await expect(result).to_contain_text(expected)
+        await expect(result).not_to_contain_text("msg-1-browser-1")
 
 
 @pytest.mark.asyncio(loop_scope="session")

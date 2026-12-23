@@ -175,7 +175,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     legacy = item.locator('[data-host="legacy"]')
     for host in (offline, legacy):
         await expect(host.get_by_text("取得できません", exact=True)).to_be_visible()
-        await expect(host.locator(".settings-row-note")).to_have_text("由来: 不明")
+        await expect(host.locator(".settings-row-note")).to_be_empty()
     failures = page.locator("#settings-group-serve [data-host-failures]")
     await expect(failures.locator('[data-failed-host="offline"]')).to_contain_text(
         "offline: SSH先に接続できません。接続先とSSHの接続を確認する"

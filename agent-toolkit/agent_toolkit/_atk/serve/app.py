@@ -10,7 +10,6 @@ from agent_toolkit._atk.serve import (
     auth,
     glatasks_routes,
     process_loop_drain,
-    process_loop_intervene,
     process_loop_status,
     process_loop_tell,
     process_loop_transcript,
@@ -111,7 +110,6 @@ def create_app(
     agent_routes.register_agent_routes(app, sessions, agent_listing)
     process_loop_transcript.register(app, sessions)
     process_loop_status.register(app, runtime.operations, sessions)
-    process_loop_intervene.register(app, sessions)
     process_loop_drain.register(app, sessions)
     process_loop_tell.register(app, runtime.operations.private_notes)
     settings_routes.register_settings_routes(app, config)

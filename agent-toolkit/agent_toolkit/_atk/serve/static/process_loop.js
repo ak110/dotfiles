@@ -2,7 +2,7 @@ import {SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, r
 import {registerScreen} from "./shell.js";
 import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
-import {prepareIntervention} from "./process_loop_intervene.js";
+import "./process_loop_intervene.js";
 import {BACKGROUND_REFRESH_MS, KEPT_KINDS, READING, SCREEN, UNKNOWN, kept, keptFor, placeUrl, prepare, prepareOtherPlaces, tabTops, view} from "./process_loop_places.js";
 import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
@@ -35,9 +35,11 @@ let sampleTime = null;
 let sampleUnavailable = false;
 let lastStatus = null;
 
+// pyfltr: allow-comment ordinary: 通常の状態。操作が要らないため目に見える所へは出さず、読み上げでだけ確かめられるようにする。
 function statusPairs(rows) {
-  return rows.map(([label, value]) => {
+  return rows.map(([label, value, ordinary = false]) => {
     const pair = document.createElement("div");
+    if (ordinary) pair.className = "visually-hidden";
     const term = document.createElement("dt");
     const description = document.createElement("dd");
     term.textContent = label;
@@ -97,7 +99,7 @@ function selectPlace(host) {
     return;
   }
   statusAtText.hidden = true;
-  statusSummary.replaceChildren(...statusPairs([["スーパーバイザー", READING], ["オーケストレーター", READING]]));
+  statusSummary.replaceChildren(...statusPairs([["スーパーバイザー", READING, true], ["オーケストレーター", READING]]));
   switchingNotice.textContent = `${view.names.get(host)}の内容を読み込んでいます。`;
   scroller.setAttribute("aria-busy", "true");
   showDirectivesCount();
@@ -135,9 +137,12 @@ function displayStatus(data) {
     statusHost = data.host;
   }
   lastOrchestrator = data.orchestrator_status ?? lastOrchestrator;
+  const stopped = data.actions[SUPERVISOR_STOPPED];
+  // pyfltr: allow-comment スーパーバイザーが止まっていればオーケストレーターも止まるため、見えるのは原因の側だけにする。
+  const ordinary = ["動作中", "待機中", ...(stopped ? ["停止"] : [])];
   statusSummary.replaceChildren(...statusPairs([
-    ["スーパーバイザー", state(data.actions[SUPERVISOR_STOPPED])],
-    ["オーケストレーター", lastOrchestrator ?? UNKNOWN],
+    ["スーパーバイザー", state(stopped), stopped === false],
+    ["オーケストレーター", lastOrchestrator ?? UNKNOWN, ordinary.includes(lastOrchestrator)],
     ...(data.drain ? [["終了待ち", drainText(data.drain)]] : []),
   ]));
   document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
@@ -177,7 +182,6 @@ function showTab(name) {
     tab.button.tabIndex = selected ? 0 : -1;
   }
   scroller.scrollTop = tabTops[name];
-  if (name === "intervene") prepareIntervention();
   if (name === "log") {
     keepTail();
     loadOlderNearTop();

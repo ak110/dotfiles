@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import itertools
 import json
 import os
 import pathlib
@@ -85,35 +86,22 @@ def _summary_value(status: playwright.async_api.Locator, label: str) -> playwrig
 
 
 async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.Any]:
-    """状況欄の開閉の並びと要点の行の位置・幅・文字の大きさを、同じ描画の中で比べられる形で返す。  pyfltr: allow-comment"""
+    """状況欄の部品と見えている稼働状況の位置を、同じ描画の中で比べられる形で返す。  pyfltr: allow-comment"""
     return await page.evaluate(
         """() => {
           const box = node => node.getBoundingClientRect().toJSON();
           const status = document.getElementById("process-loop-status");
-          const tools = status.querySelector(".process-loop-status-tools");
-          const summary = document.getElementById("process-loop-status-summary");
           const place = document.getElementById("process-loop-place");
-          const style = getComputedStyle(status);
+          const stamp = document.getElementById("process-loop-status-at");
+          const pairs = [...document.querySelectorAll("#process-loop-status-summary > div:not(.visually-hidden)")];
           return {
             status: box(status),
-            rows: [...status.children].filter(row => row.getBoundingClientRect().height > 0).length,
-            content: {left: box(tools).left, right: box(tools).right,
-              top: status.getBoundingClientRect().top + parseFloat(style.paddingTop)},
-            paddingBottom: parseFloat(style.paddingBottom),
-            borderBottom: parseFloat(style.borderBottomWidth),
-            place: place && !place.hidden ? box(place) : null,
+            content: box(status.querySelector(".process-loop-status-tools")),
             headings: status.querySelectorAll("h1, h2, h3, h4, h5, h6").length,
-            tools: box(tools),
-            stamp: box(document.getElementById("process-loop-status-at")),
-            summary: box(summary),
-            overflow: summary.scrollWidth - summary.clientWidth,
-            items: [...summary.children].map(item => ({
-              ...box(item),
-              contentRight: Math.max(item.getBoundingClientRect().left,
-                ...[...item.children].map(child => child.getBoundingClientRect().right)),
-              term: box(item.querySelector("dt")),
-            })),
-            summarySize: parseFloat(getComputedStyle(summary).fontSize),
+            place: place.hidden ? null : box(place),
+            tabs: box(status.querySelector('[role="tablist"]')),
+            items: pairs.map(pair => ({...box(pair), text: pair.innerText, overflow: pair.scrollWidth - pair.clientWidth})),
+            stamp: stamp.hidden ? null : box(stamp),
             appTop: box(document.getElementById("process-loop-app")).top,
           };
         }"""
@@ -121,26 +109,19 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
 
 
 def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
-    """欄は2行で、場所の選択と値が操作より上にあって重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
+    """場所の選択・タブ・見えている稼働状況は重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
     assert layout["headings"] == 0, layout
-    assert layout["rows"] == 2, layout
-    tools = layout["tools"]
-    items = layout["items"]
-    assert len(items) == 2 and layout["overflow"] <= 1, layout
-    place = layout["place"]
-    wrapped = place and place["bottom"] <= items[0]["top"]
-    assert items[0]["top"] <= (place["bottom"] if wrapped else layout["content"]["top"]) + items[0]["height"], layout
-    if place:
-        assert wrapped or items[0]["left"] >= place["right"], layout
-        assert place["right"] <= layout["content"]["right"] + 1, layout
-    assert tools["top"] >= max(item["bottom"] for item in items), layout
-    if layout["stamp"]["height"]:
-        assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
-    for previous, item in zip(items, items[1:], strict=False):
-        assert item["left"] >= previous["right"] or item["top"] >= previous["bottom"], layout
-        assert item["contentRight"] <= layout["content"]["right"] + 1, layout
-    bottom = max(item["bottom"] for item in items)
-    assert layout["status"]["bottom"] <= max(bottom, tools["bottom"]) + layout["paddingBottom"] + layout["borderBottom"] + 1
+    parts = [part for part in (layout["place"], layout["tabs"], *layout["items"], layout["stamp"]) if part]
+    for part in parts:
+        assert part["left"] >= layout["content"]["left"] - 1 and part["right"] <= layout["content"]["right"] + 1, layout
+        assert part["bottom"] <= layout["status"]["bottom"] + 1 and part.get("overflow", 0) <= 1, layout
+    for first, second in itertools.combinations(parts, 2):
+        assert (
+            first["right"] <= second["left"] + 1
+            or second["right"] <= first["left"] + 1
+            or first["bottom"] <= second["top"] + 1
+            or second["bottom"] <= first["top"] + 1
+        ), layout
     assert layout["appTop"] <= layout["status"]["bottom"] + 0.5, layout
 
 
@@ -220,7 +201,7 @@ async def test_new_utterances_appear_while_screen_is_open(
             await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
             height_before = await scroller.evaluate("element => element.clientHeight")
         finally:
-            await page.locator("#process-loop-status-summary").evaluate("el => el.style.minHeight = '8rem'")
+            await page.locator("#process-loop-status").evaluate("el => el.style.minHeight = '16rem'")
             status_release.set()
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         # pyfltr: allow-comment 縮んだ量が末尾とみなす距離（48px）を超えないと、追従を保つ処理を通らない。

@@ -83,8 +83,6 @@ OPERATION_TIMEOUT_SEC = {
     "process-loop-reports": 30.0,
     "process-loop-directives": 30.0,
     "process-loop-repositories": 60.0,
-    "process-loop-intervene-targets": 30.0,
-    "process-loop-intervene": 30.0,
     "process-loop-drain": 60.0,
 }
 

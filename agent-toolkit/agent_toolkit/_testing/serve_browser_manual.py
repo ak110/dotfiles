@@ -13,7 +13,7 @@ import pytest
 
 from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
-from agent_toolkit._atk.serve import config, entry_index, process_loop_intervene, settings_routes, timings
+from agent_toolkit._atk.serve import config, entry_index, settings_routes, timings
 from agent_toolkit._common import host_homes, state_paths
 from agent_toolkit._common import private_notes as private_notes_store
 from agent_toolkit._common.process_identity import ProcessIdentity
@@ -24,7 +24,6 @@ from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
     _isolate_process_loop_pressure,
     _require_browser_paths,
-    guard_process_launch,
     guard_ssh,
 )
 
@@ -160,8 +159,6 @@ def _manual_browser_main(argv: list[str]) -> int:
     _seed_manual_browser(root, plans, root)
     with pytest.MonkeyPatch.context() as patch:
         guard_manual_ssh(root, patch)
-        # pyfltr: allow-comment 介入の「起動」は実プロセスを起動せず受け付け、成功の後の画面を確かめられるようにする。
-        guard_process_launch(root / "launch-guard", patch)
         app = _browser_app(root, plans, **_seed_manual_fixture_states(root, patch))
         asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
     return 0
@@ -181,9 +178,9 @@ def guard_manual_ssh(root: Path, patch: pytest.MonkeyPatch) -> Path:
 def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[str, typing.Any]:
     """CLIでは作れない状態を合成する。  pyfltr: allow-comment
 
-    稼働中の委譲先、動いているスーパーバイザーと介入の対象、2台目のホスト、登録済みのリポジトリを用意する。
+    稼働中の委譲先、動いているスーパーバイザー、2台目のホスト、登録済みのリポジトリを用意する。
 
-    2台目のホストへの読み取りと`atk`の起動は応答を合成する。それ以外の経路のSSHは`guard_manual_ssh`が止める。
+    2台目のホストへの読み取りは応答を合成する。それ以外の経路のSSHは`guard_manual_ssh`が止める。
     """
     _isolate_process_loop_pressure(patch)
     supervisor = orchestrator_identity.supervisor_directory()
@@ -195,12 +192,6 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
         )
     _seed_manual_failure_streak(supervisor)
 
-    def run_atk(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        # pyfltr: allow-comment `atk config repos list --json`と同じ登録を返し、設定画面での変更も介入の選択肢へ反映する。
-        repositories = config_settings.repository_settings(check_paths=False)
-        return subprocess.CompletedProcess(command, 0, json.dumps(repositories), "")
-
-    patch.setattr(process_loop_intervene, "run_with_timeout", run_atk)
     config_settings.save_config({"remote_hosts": json.dumps([_REMOTE_HOST])})
     _seed_manual_repositories(root, root)
     local_snapshot = config_screen.settings_snapshot(root)
@@ -222,8 +213,6 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
 
 
 # pyfltr: allow-comment 合成のWIの宛先を、設定に登録したリポジトリへ置き換える対応。略称は短縮名あり・URLの末尾の両方を含める。
-# pyfltr: allow-comment omegaはprocess_loopを持たないため、process-loopの介入の対象に出ない。
-# pyfltr: allow-comment 介入は`process_loop`が有効でpathを持つ登録だけを示す。
 _MANUAL_REPOSITORIES = {
     "example/repo": ("example.test/team/alpha", {"edit": "allow", "short_name": "アルファ", "process_loop": True}),
     "adopted/repo": ("example.test/team/zeta", {"edit": "awi", "platforms": "linux", "process_loop": True}),
@@ -234,7 +223,7 @@ _MANUAL_REPOSITORIES = {
 def _seed_manual_repositories(root: Path, notes: Path) -> None:
     """リポジトリを設定へ登録し、合成のWIの宛先をその登録へそろえる。  pyfltr: allow-comment
 
-    設定のリポジトリの節、作業項目画面、process-loopの介入の対象が、同じ登録から同じ略称を出すかを確かめられるようにする。
+    設定のリポジトリの節、作業項目画面が、同じ登録から同じ略称を出すかを確かめられるようにする。
     """
     for repo, attributes in _MANUAL_REPOSITORIES.values():
         payload = {"action": "repo", "operation": "add", "repo": repo, **attributes}

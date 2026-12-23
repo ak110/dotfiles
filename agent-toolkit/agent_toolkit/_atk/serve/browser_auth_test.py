@@ -83,6 +83,7 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 
         card = await _open_settings(page, port)
         await expect(card).to_contain_text("登録はありません")
+        await expect(card.locator(":scope > summary")).not_to_contain_text("0件")
         setting = page.locator('[data-setting="serve_auth"]')
         await setting.locator(":scope > summary").click()
         value = setting.get_by_label("browser-test", exact=True)
@@ -92,6 +93,7 @@ async def test_passkey_is_registered_and_then_required(browser: playwright.async
 
         await _register(card, "自宅のノートPC")
         await expect(card.get_by_role("listitem")).to_contain_text("自宅のノートPC")
+        await expect(card.locator(":scope > summary")).to_contain_text("1件")
         await expect(setting.get_by_role("alert").filter(has_text="登録されていない")).to_have_count(0)
         await setting.get_by_role("button", name="保存", exact=True).click()
         dialog = page.get_by_role("dialog", name="serve_authを有効にする確認")
@@ -251,6 +253,8 @@ async def test_other_address_shows_the_registered_host(browser: playwright.async
     async with _screen(tmp_path, browser) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")
+        # 開いたままの設定画面はログインを求めて自分で読み直し、次の移動を打ち消すことがある。 pyfltr: allow-comment
+        await page.goto("about:blank")
         config.save_mutable_settings({"serve_auth": "true"})
 
         async def respond(route: playwright.async_api.Route) -> None:

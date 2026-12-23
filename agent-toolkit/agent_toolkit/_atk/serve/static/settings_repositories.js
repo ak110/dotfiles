@@ -1,7 +1,7 @@
-import {orderedRepositories, repositoryShortName, saveRepositoryOrder, setBusy} from "./common.js";
+import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {bindFormDraft} from "./drafts.js";
-import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
+import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, rowDirty, setValue, nextFieldId} from "./settings_parts.js";
 
 // pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
 const REPOSITORY_SHARED = [
@@ -13,6 +13,14 @@ const REPOSITORY_SHARED = [
   ["short_name"],
 ];
 const REPOSITORY_HOST_FIELDS = ["path", "process_loop"];
+
+// 公開担当を変える時だけ、保存の前に変更先を示して確かめる。取り消したら何も保存しない。 pyfltr: allow-comment
+export async function confirmPublisher(rows) {
+  const change = rows.find(row => row.publisherChange)?.publisherChange();
+  return !change || confirmAction({
+    title: "公開担当の変更の確認", text: `${change.repo} の公開担当を ${change.target} に変更しますか？`, action: "保存",
+  });
+}
 
 // pyfltr: allow-comment 設定画面の「リポジトリ」分類の行を作り、保存した設定と各ホストの値へ合わせる。
 export function createRepositorySection({sections, repositories, data, ready, getState, newRecord, reconcileInputs, actions}) {
@@ -93,52 +101,42 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       shared.element.append(wrapper);
       shared.inputs.push(input);
     }
-    const field = element("div", "", "settings-field ui-field ui-field-inline");
+    // pyfltr: allow-comment 公開担当はほかの共有設定と保存先が違うため、同じ「保存」で別の要求として送る。
+    const field = element("div", "", "settings-repository-publisher ui-stack");
+    field.dataset.density = "compact";
+    const owner = createRow(record, "", field);
+    owner.result.id = `settings-row-result-${nextFieldId()}`;
+    // pyfltr: allow-comment 選択肢は場所ごとの応答で増えるため、選んだだけの担当は書きかけとして残さず、離れる前にも確かめない。
+    owner.secret = true;
+    const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
     const destination = control([]);
-    // pyfltr: allow-comment 選んだだけの担当は、離れる前に確かめない。
     destination.dataset.viewOnly = "";
     const label = element("label", "publisher");
     label.htmlFor = destination.id;
-    const outcome = element("p", "", "settings-row-result");
-    const change = button("担当を変更", async () => {
-      const target = destination.value;
-      if (saving) return;
-      if (!await confirmAction({title: "公開担当の変更の確認", text: `${repo} の公開担当を ${target} に変更しますか？`, action: "担当を変更"})) return;
+    wrapper.append(label, destination);
+    field.append(wrapper, owner.result);
+    owner.inputs.push(destination);
+    owner.payload = () => ({
+      action: "repo", operation: "publisher", repo, user_instruction: true,
       // pyfltr: allow-comment 名前の末尾のOSは、送り先の指定（ユーザー@ホスト）に含めない。
-      const publisher = target === data("").publisher_here ? "here" : target.replace(/ \([^()]*\)$/, "");
-      saving = true;
-      showChange();
-      try {
-        await actions.run("", {action: "repo", operation: "publisher", repo, publisher, user_instruction: true}, outcome);
-      } finally {
-        saving = false;
-        showChange();
-        // pyfltr: allow-comment 無効になったボタンは、次の描画までフォーカスを持ったままに見える。
-        if (change.disabled && [document.body, change].includes(document.activeElement)) destination.focus();
-      }
-    }, "button-secondary");
-    let saving = false;
-    const showChange = () => {
-      setBusy(change, saving);
-      change.disabled = !saving && destination.value === destination.dataset.initialValue;
-    };
-    destination.addEventListener("change", showChange);
+      publisher: destination.value === data("").publisher_here ? "here" : destination.value.replace(/ \([^()]*\)$/, ""),
+    });
+    owner.publisherChange = () => ({repo, target: destination.value});
+    owner.changedNames = () => "publisher";
+    record.publisherRow = owner;
     record.showPublishers = () => {
       const saved = data("").publishers?.[repo] ?? "";
-      const selected = destination.value !== destination.dataset.initialValue ? destination.value : saved;
       const places = getState().names.filter(ready).map(host => data(host).publisher_here).filter(Boolean);
-      const choices = [...new Set([saved, ...places])];
+      const choices = [...new Set([saved, ...places, ...(owner.saved !== undefined && rowDirty(owner) ? [destination.value] : [])])];
       if (JSON.stringify([...destination.options].map(option => option.value)) !== JSON.stringify(choices)) {
+        const selected = destination.value;
         destination.replaceChildren(...choices.map(name => new Option(name || "未設定", name)));
+        if (choices.includes(selected)) destination.value = selected;
       }
-      setValue(destination, saved);
-      if (choices.includes(selected)) destination.value = selected;
-      showChange();
+      reconcileInputs(owner, {raw: saved, fields: [saved], label: saved});
     };
-    const controls = element("div", "", "form-actions");
-    controls.append(change);
-    field.append(label, destination);
-    shared.element.append(field, controls, outcome);
+    shared.element.append(field);
+    shared.changedNames = () => shared.inputs.filter(input => input.value !== input.dataset.initialValue).map(input => input.dataset.attribute).join("、");
     common.append(shared.element);
     shared.payload = () => {
       const payload = {action: "repo", operation: "set", repo};
@@ -161,7 +159,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
     }, "button-danger settings-form-start form-actions-start");
     record.footer.prepend(remove);
-    record.collect = () => [shared, ...record.hostRows.values()];
+    record.collect = () => [shared, owner, ...record.hostRows.values()];
     return record;
   }
 
@@ -226,7 +224,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const group = sections.get("repos");
     if (!local) return;
     for (const [repo, record] of repositories) {
-      if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending) {
+      if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending && !record.publisherRow.pending) {
         record.block.remove();
         repositories.delete(repo);
       }

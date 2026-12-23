@@ -23,7 +23,7 @@ export const tabTops = {overview: 0, repositories: 0, directives: 0, log: 0, int
 
 // pyfltr: allow-comment 場所ごとの直前の応答。場所を選んだ瞬間に見せ、新しい内容は裏で受け取って差し替える。
 export const kept = new Map();
-export const KEPT_KINDS = ["status", "reports", "directives", "repositories", "intervene", "transcript"];
+export const KEPT_KINDS = ["status", "reports", "directives", "repositories", "transcript"];
 export const keptFor = (kind, host) => kept.get(`${kind} ${host}`);
 
 export async function readPlace(kind, host, options = {}) {
@@ -33,7 +33,6 @@ export async function readPlace(kind, host, options = {}) {
     reports: () => Array.isArray(data.reports),
     directives: () => data.state === "ok" && Array.isArray(data.kept),
     repositories: () => data.state === "reading" || (data.state === "ok" && Array.isArray(data.repositories)),
-    intervene: () => data.running && !data.error,
   }[kind] ?? (() => true);
   if (!response.ok || (data.host ?? "") !== host || !ready()) throw new Error(`${kind}を取得できません（HTTP ${response.status}）。`);
   if (data.state !== "reading") kept.set(`${kind} ${host}`, data);

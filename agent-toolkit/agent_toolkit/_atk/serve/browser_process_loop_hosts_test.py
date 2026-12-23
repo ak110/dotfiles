@@ -11,7 +11,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.loop import message_box
-from agent_toolkit._atk.serve import process_loop_intervene, process_loop_remote, process_loop_status, retained, wi_operations
+from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, retained, wi_operations
 from agent_toolkit._atk.serve.browser_process_loop_test import (
     _app,
     _assert_status_is_compact,
@@ -491,7 +491,6 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
             await expect(keep).not_to_be_checked()
             await expect(tell).to_be_disabled()
             await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: 取得中…")
-            await expect(page.locator("#process-loop-intervene-submit")).to_be_hidden()
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-place-switching-{width}.png")
             release.set()
@@ -579,13 +578,8 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             return {"repositories": [{**row, "summary": "", "counts": counts, "lanes": None}]}
         return process_loop_remote.payload(op, args, directory=hosts[host][0])
 
-    async def request(_context: object, host: str, op: str, _args: object) -> dict[str, typing.Any]:
-        assert op == process_loop_intervene.TARGETS
-        return {"targets": [{"repo": f"example.test/{host}-repo", "path": f"/{host}/repo", "short_name": None}]}
-
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
     monkeypatch.setattr(process_loop_remote, "read", read)
-    monkeypatch.setattr(process_loop_intervene, "request", request)
     expect = playwright.async_api.expect
     release = asyncio.Event()
 
@@ -602,7 +596,7 @@ async def test_switching_places_shows_prepared_content_without_waiting(
         places = page.get_by_role("combobox", name="表示する場所")
         await expect(places).to_have_value("euryale")
         await expect(page.locator("#process-loop-repositories-body")).to_contain_text("euryale-repo")
-        kinds = ("status", "reports", "directives", "repositories", "intervene")
+        kinds = ("status", "reports", "directives", "repositories")
         prepared = {*(f"{kind}?place=stheno" for kind in kinds), "transcript?limit=200&place=stheno"}
         async with asyncio.timeout(20):
             while not prepared <= consumed:
@@ -623,20 +617,8 @@ async def test_switching_places_shows_prepared_content_without_waiting(
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["stheno"][1]))
             await page.locator("#process-loop-intervene-button").click()
             await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: stheno")
-            target = page.locator("#process-loop-intervene-repo")
-            await expect(target).to_be_visible()
-            await expect(target).to_have_value("/stheno/repo")
-            await page.locator("#process-loop-intervene-text").fill("選んだ場所の依頼")
-            async with page.expect_request(lambda sent: sent.method == "POST") as launched:
-                await page.locator("#process-loop-intervene-submit").click()
-            assert (await launched.value).post_data_json == {
-                "path": "/stheno/repo",
-                "text": "選んだ場所の依頼",
-                "place": "stheno",
-            }
             await places.select_option("euryale")
-            await expect(target).to_be_visible()
-            await expect(target).to_have_value("/euryale/repo")
+            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: euryale")
             await page.locator("#process-loop-log-button").click()
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts["euryale"][1]))
         finally:
@@ -719,7 +701,7 @@ async def test_the_reading_notice_names_the_place_as_its_option_does(
 async def test_the_place_choice_shares_the_row_of_the_status(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, count: int
 ) -> None:
-    """場所の選択は稼働状況と同じ行に収まり、欄は場所の数によらず2段で済む。  pyfltr: allow-comment
+    """場所の選択と、異常時だけ見える稼働状況は、広い幅でタブと同じ行に収まる。  pyfltr: allow-comment
 
     狭い幅では切らずに折り返す。
     """
@@ -734,7 +716,7 @@ async def test_the_place_choice_shares_the_row_of_the_status(
     async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
             actions = {"スーパーバイザーの停止": False}
-            return {"status": {"at": args["at"], "orchestrator_status": "待機中", "actions": actions}}
+            return {"status": {"at": args["at"], "orchestrator_status": "停止", "actions": actions}}
         return process_loop_remote.payload(op, args, directory=directory)
 
     monkeypatch.setattr(process_loop_remote, "running_places", running_places)
@@ -750,10 +732,59 @@ async def test_the_place_choice_shares_the_row_of_the_status(
                 await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-{count}-places-{width}.png")
         for layout in layouts.values():
             assert (layout["place"] is not None) == (count > 1), layout
+            assert [item["text"].split() for item in layout["items"]] == [["オーケストレーター", "停止"]], layout
             _assert_status_is_compact(layout)
         wide = layouts[1280]
-        row = [box for box in (wide["place"], *wide["items"]) if box]
+        row = [box for box in (wide["place"], wide["tabs"], *wide["items"]) if box]
         assert max(box["top"] for box in row) < min(box["bottom"] for box in row), wide
+
+
+@pytest.mark.cpu_limit(2.0, reason="6つの幅で、正常・停止・終了待ち・古い集計の状況欄を描き直して位置を比べる")
+@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_status_changes_keep_the_tabs_in_place_and_show_the_whole_text(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    """稼働状況が出ても消えてもタブは動かず、終了待ちの長い理由も全文を読める。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    changes: dict[str, typing.Any] = {}
+    places = [{"host": f"host-{index}", "place": f"aki@host-{index}", "name": f"aki@host-{index}"} for index in range(count)]
+    drain = {"workers": 3, "waiting": [f"レーンlane-0{index}の仕上げとレビューの受領" for index in range(5)]}
+
+    async def status(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        base = {"actions": {"スーパーバイザーの停止": False}, "orchestrator_status": "動作中", "drain": None}
+        await route.fulfill(json={**await response.json(), **base, "places": places, "host": "host-0", **changes})
+
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.route("**/api/process-loop/status*", status)
+        summary = page.locator("#process-loop-status-summary")
+
+        async def show(text: str, **values: typing.Any) -> dict[str, typing.Any]:
+            changes.clear()
+            changes.update(values)
+            await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'loop-status'}}))")
+            await playwright.async_api.expect(summary).to_contain_text(text)
+            return await _status_layout(page)
+
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        for width in (1280, 768, 600, 480, 390, 320):
+            await page.set_viewport_size({"width": width, "height": 800})
+            normal = await show("オーケストレーター動作中")
+            assert normal["items"] == [] and (normal["place"] is not None) == (count > 1), normal
+            if count == 1:
+                assert abs(normal["tabs"]["left"] - normal["content"]["left"]) <= 1, (width, normal)
+                assert abs(normal["tabs"]["top"] - normal["content"]["top"]) <= 1, (width, normal)
+            stopped = await show("オーケストレーター停止", actions={"スーパーバイザーの停止": True}, orchestrator_status="停止")
+            assert [item["text"].split() for item in stopped["items"]] == [["スーパーバイザー", "停止"]], stopped
+            _assert_status_is_compact(stopped)
+            assert (stopped["tabs"]["left"], stopped["tabs"]["top"]) == (normal["tabs"]["left"], normal["tabs"]["top"]), width
+            if count > 1:
+                assert stopped["appTop"] == normal["appTop"], (width, stopped, normal)
+            waiting = await show("lane-04", drain=drain)
+            assert len(waiting["items"]) == 1, waiting
+            _assert_status_is_compact(waiting)
+        await page.unroute_all(behavior="wait")
 
 
 @pytest.mark.parametrize("hosts", [(), ("",), ("euryale",)], ids=["none", "serve", "remote"])

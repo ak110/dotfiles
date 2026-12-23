@@ -2,6 +2,7 @@ import asyncio
 import json
 import pathlib
 import re
+import typing
 
 import playwright.async_api
 import pytest
@@ -376,10 +377,6 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
     await page.set_viewport_size({"width": width, "height": 844})
     repos = [f"github.com/example/{name}" for name in ("b", "c", "d")]
 
-    async def targets(route: playwright.async_api.Route) -> None:
-        await route.fulfill(json={"running": True, "targets": [{"repo": repo, "path": "/" + repo} for repo in repos]})
-
-    await page.route("**/api/process-loop/intervene*", targets)
     for repo in repos:
         config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
         wi_entry_files.entry_path(screen_harness.root.parent, f"{repo[-1]}.md").write_text(
@@ -414,18 +411,6 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
         for selector in ("#create-target", "#target-filter"):
             await expect(page.locator(selector + " option").nth(1)).to_have_attribute("value", expected[0])
             assert await page.locator(selector).evaluate("s => [...s.options].slice(1,4).map(o => o.value)") == expected
-        if width == 390:
-            await page.locator(".app-nav-picker:visible").select_option("process-loop")
-        else:
-            await page.locator('.app-nav a[href$="/process-loop"]:visible').click()
-        await page.locator("#process-loop-intervene-button").click()
-        choices = page.locator("#process-loop-intervene-repo option")
-        await expect(choices).to_have_count(3)
-        assert await choices.evaluate_all("opts => opts.map(o => o.value)") == ["/" + repo for repo in expected]
-        if width == 390:
-            await page.locator(".app-nav-picker:visible").select_option("settings")
-        else:
-            await page.locator('.app-nav a[href$="/settings"]:visible').click()
     await page.locator("#create-target").evaluate("(s, value) => s.value = value", repos[0])
     config_screen.update_settings({"action": "repo", "operation": "remove", "repo": repos[1]})
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": "github.com/example/a", "edit": "awi"})
@@ -467,29 +452,53 @@ async def test_change_publisher(
     item = await _open_repository(page, screen_harness.base_url, repo)
     expect = playwright.async_api.expect
     places = item.get_by_label("publisher", exact=True)
-    change = item.get_by_role("button", name="担当を変更")
+    save = item.get_by_role("button", name="保存", exact=True)
+    short_name = item.get_by_label("short_name", exact=True)
     await expect(places).to_have_value(str(old))
     await expect(places.locator("option")).to_have_text([str(old), str(here), str(peer)])
-    await expect(change).to_be_disabled()
+    await expect(save).to_have_attribute("aria-disabled", "true")
     confirmation = page.get_by_role("dialog", name="公開担当の変更の確認")
     for target in (peer, here):
+        await short_name.fill(f"略称-{target.host}")
         await places.focus()
         # pyfltr: allow-comment キーボードだけで選んで変更できることを確かめる。
         await page.keyboard.type(str(target))
         await expect(places).to_have_value(str(target))
-        await expect(change).to_be_enabled()
         await _screenshot(page, f"publisher-selected-{target.host}-{width}")
-        await page.keyboard.press("Tab")
-        await expect(change).to_be_focused()
+        await save.focus()
         await page.keyboard.press("Enter")
         await expect(confirmation).to_contain_text(str(target))
-        await confirmation.get_by_role("button", name="担当を変更").click()
-        await expect(item).to_contain_text("保存しました。")
-        await expect(change).to_be_disabled()
+        # pyfltr: allow-comment 取り消すと、同時に変えた項目も保存しない。
+        await page.keyboard.press("Escape")
+        await expect(confirmation).to_be_hidden()
+        assert publisher.get_publisher(repo) != target
+        assert config_settings.repository_settings(check_paths=False)[repo].get("short_name") != f"略称-{target.host}"
         await expect(places).to_have_value(str(target))
-        await expect(places).to_be_focused()
+        await save.click()
+        await confirmation.get_by_role("button", name="保存").click()
+        await expect(item).to_contain_text("保存しました。")
+        await expect(save).to_have_attribute("aria-disabled", "true")
+        await expect(places).to_have_value(str(target))
         assert publisher.get_publisher(repo) == target
+        assert config_settings.repository_settings(check_paths=False)[repo]["short_name"] == f"略称-{target.host}"
         assert await places.evaluate("node => node.getBoundingClientRect().right <= window.innerWidth")
     assert requested == ["dev@peer-a", "here"]
     await expect(places.locator("option")).to_have_text([str(here), str(peer)])
     await _screenshot(page, f"publisher-{width}")
+
+    # pyfltr: allow-comment 公開担当だけ失敗したら、保存できた項目は反映し、失敗した項目と理由を残す。
+    monkeypatch.setattr(publisher, "_destination", _refused_destination)
+    await short_name.fill("残る略称")
+    await places.select_option(str(peer))
+    await save.click()
+    await confirmation.get_by_role("button", name="保存").click()
+    await expect(item.get_by_role("alert")).to_contain_text("publisherを保存できません。")
+    await expect(short_name).to_have_value("残る略称")
+    await expect(places).to_have_value(str(peer))
+    await expect(save).to_have_attribute("aria-disabled", "false")
+    assert config_settings.repository_settings(check_paths=False)[repo]["short_name"] == "残る略称"
+    assert publisher.get_publisher(repo) == here
+
+
+def _refused_destination(_value: str) -> typing.NoReturn:
+    raise ValueError("接続できません")

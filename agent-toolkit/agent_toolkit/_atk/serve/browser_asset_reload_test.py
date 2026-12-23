@@ -42,6 +42,8 @@ async def _assert_kept(page: playwright.async_api.Page) -> None:
 async def _assert_reloaded(page: playwright.async_api.Page) -> None:
     await page.evaluate(f"void {_FETCH}")
     await page.wait_for_function("window.beforeReload === undefined")
+    # 読み直した画面の取得に応答しきってから終える。残すと、終了で消えた応答を返そうとして失敗する。 pyfltr: allow-comment
+    await page.unroute_all(behavior="wait")
 
 
 @pytest.mark.cpu_limit(1.0, reason="介入のタブの切り替えと画面の切り替えの前後で、読み直しの有無を実ブラウザーで確かめる。")

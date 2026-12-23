@@ -1,4 +1,4 @@
-import {BASE_PATH, formatDisplayTime, identifierElement, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {BASE_PATH, formatDisplayTime, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
 import {READING, keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
 
 // pyfltr: allow-comment process-loop画面の「指示」。続けて守る指示と、レーンの段取りを見せる。
@@ -72,11 +72,6 @@ function renderDirectiveRow(row, {releasable}) {
   item.dataset.density = "compact";
   const header = document.createElement("div");
   header.className = "process-loop-directive-meta ui-actions";
-  if (row.id) {
-    const id = identifierElement(row.id);
-    id.classList.add("secondary-text");
-    header.append(id);
-  }
   if (typeof row.at === "number") {
     const time = document.createElement("span");
     time.className = "secondary-text";
