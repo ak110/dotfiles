@@ -769,7 +769,7 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
         assert saved["reason"] == reason
         assert config.parse_unresolved_model_candidates("review") == [
             ("codex", model, level),
-            ("agy", "gemini-4-hydrogen", "medium"),
+            ("agy", "gemini-helium", "medium"),
             ("agy", "claude-sonnet-5-5", "medium"),
         ]
         speed = config_resolution.allocated_codex_fast("review", model, "subscription", effort=level)
