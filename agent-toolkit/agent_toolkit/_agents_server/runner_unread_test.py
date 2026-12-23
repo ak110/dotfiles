@@ -97,6 +97,26 @@ async def test_unread_send_to_a_stopped_agent_is_reported(
     assert "追送は届いていない" in notice["body"] and "追加の指示" in notice["body"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("record")
+async def test_crashed_agent_continues_with_the_unread_send(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """落ちた後の続きの指示に、読まれていない追送を1回だけ添える。  pyfltr: allow-comment"""
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        await _crash(place, agent_id)
+        place.release.set()
+        place.ensure()
+        await until(lambda: len(place.prompts) == 3)
+        await ended(agent_id)
+    assert len(place.prompts) == 3
+    assert runner._CONTINUE in place.prompts[-1] and place.prompts[-1].count("追加の指示") == 1
+    (sent,) = _sends(agent_id)
+    assert sent["consumed_at"] is not None and _reports(agent_id, "notice") == []
+
+
 async def _crash(place: Place, agent_id: str) -> None:
     place.crashes = True
     await ended(agent_id)

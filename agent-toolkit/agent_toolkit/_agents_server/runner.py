@@ -734,6 +734,7 @@ class Runner:
     async def _recover(self) -> None:
         """前のrunnerが途中で止まった担当を、会話の記録と照らして続ける。  pyfltr: allow-comment"""
         continuing = self.agent["state"] == "active"
+        unread: dict[int, str] = {}  # 届いたと答えたが読まれる前に止まり、続きの指示に添える追送  # pyfltr: allow-comment
         if continuing and self._stops():
             self._stop_unresumed()
             continuing = False
@@ -765,6 +766,8 @@ class Runner:
                 raise RuntimeError(f"会話の記録を読めないため、依頼を送り直していない: {self.conv_id}")
             elif recorded:
                 agents_db.answer(self.connection, request["id"], runner_answers.DELIVERED)
+            elif json.loads(request["response"] or "{}").get("delivery") == "steered":
+                unread[request["id"]] = unread_sends.marked(request)
             else:
                 # 会話の記録に入っていない追送だけを送り直す。その入力が続きの指示も兼ねる。  # pyfltr: allow-comment
                 continuing = False
@@ -782,7 +785,9 @@ class Runner:
             token = admission.CALLER_GONE.set(self.gone)
             watch = asyncio.create_task(self._watch_stops())
             try:
-                response = await self.manager.send_message(self.conv_id, _CONTINUE, excludes_admission_wait=True)
+                response = await self.manager.send_message(
+                    self.conv_id, unread_sends.attach(_CONTINUE, unread.values()), excludes_admission_wait=True
+                )
             except ActionableError as error:
                 if not isinstance(error.__cause__, admission.CallerGone):
                     raise
@@ -798,6 +803,8 @@ class Runner:
             if self.session is None:
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)
+            for message_id in unread:
+                agents_db.answer(self.connection, message_id, runner_answers.DELIVERED)
 
     def _stops(self) -> list[sqlite3.Row]:
         return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]

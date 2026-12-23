@@ -19,6 +19,16 @@ type Outcome = Literal["read", "recorded", "missing"]
 """`recorded`は、会話の記録に入ったがモデルが応答していない。  pyfltr: allow-comment"""
 
 
+def attach(text: str, followups: Iterable[str]) -> str:
+    """会話を続ける指示に、まだ読まれていない追送を添える。  pyfltr: allow-comment"""
+    return text + "".join(f"\n待っている間に届いた追送（未読）:\n{followup}" for followup in followups)
+
+
+def marked(request: sqlite3.Row) -> str:
+    """追送の本文に、会話の記録と照らす印を付けて返す。  pyfltr: allow-comment"""
+    return f"{json.loads(request['body'])['prompt']}\n{message_format.request_marker(request['id'])}"
+
+
 async def prompts(connection: sqlite3.Connection, session: SessionState, message_ids: Iterable[int]) -> tuple[str, ...] | None:
     """会話の記録にない追送の本文を、記録と照らす印を付けて返す。確かめられない時はNoneを返す。  pyfltr: allow-comment"""
     found = []
@@ -27,8 +37,7 @@ async def prompts(connection: sqlite3.Connection, session: SessionState, message
         if recorded is None:
             return None
         if not recorded:
-            body = json.loads(agents_db.message(connection, message_id)["body"])
-            found.append(f"{body['prompt']}\n{message_format.request_marker(message_id)}")
+            found.append(marked(agents_db.message(connection, message_id)))
     return tuple(found)
 
 

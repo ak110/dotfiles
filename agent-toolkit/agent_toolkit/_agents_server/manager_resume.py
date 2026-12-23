@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     shared_layout,
     turn_state,
+    unread_sends,
     wait_journal,
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
@@ -87,7 +88,7 @@ class ResumeClaimBusy(ResumeDeferred):
 
 def _continuation(text: str, followups: tuple[str, ...]) -> str:
     """止まった会話を続ける本文に、まだ読まれていない追送を添える。  pyfltr: allow-comment"""
-    return wrap_delivery_body(text + "".join(f"\n待っている間に届いた追送（未読）:\n{followup}" for followup in followups))
+    return wrap_delivery_body(unread_sends.attach(text, followups))
 
 
 class ManagerResume(manager_registry.ManagerRegistry):

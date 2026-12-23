@@ -281,6 +281,8 @@ class _Engine(FakeBackend):
         async def deliver(value: str) -> None:
             self.world.deliver(value)
 
+        # 前のエンジンがためた追送は、エンジンとともに失われている。  # pyfltr: allow-comment
+        self.world.unread.clear()
         await prompt.deliver(deliver)
         session = await super().resume(session_id, Mock(deliver=AsyncMock()), *args, **kwargs)
         self._run_turn(session)

@@ -3,7 +3,7 @@ name: runner-agent-interleavings
 user-invocable: false
 description: >
   runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`）、
-  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
+  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、依頼への返答（`runner_answers.py`）、会話の記録の照合（`conversation_inputs.py`・`unread_sends.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
 ---
@@ -46,6 +46,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
   実行中のturnへ足した追送だけは、受け取った後、記録へ書く前に止まる場合と、書いたが応答する前に止まる場合も表す。
+  この2場面は、追送が実行中のturnへ届くまでturnを続け、届いた回数が0に近ければ失敗する。
   起動と交代の依頼が記録に入る前に止まる場合は表せない。
   この時、起動と交代は失敗を返し、交代は前の会話へ戻す（`runner_test.py`が確かめる）。
   会話の記録もClaudeの形だけである。
