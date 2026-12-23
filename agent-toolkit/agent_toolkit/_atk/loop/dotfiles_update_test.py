@@ -292,7 +292,7 @@ def test_dotfiles_candidate_cli_reports_failure_on_stderr(
 
     from agent_toolkit._atk.loop import cli as loop_cli  # noqa: PLC0415
 
-    args = argparse.Namespace(repo=tmp_path, no_fetch=True, no_versions=True, json=False)
+    args = argparse.Namespace(repo=tmp_path, json=False)
     assert loop_cli.cmd_dotfiles_candidate(args) == 1
     captured = capsys.readouterr()
     assert "状態: error" in captured.out

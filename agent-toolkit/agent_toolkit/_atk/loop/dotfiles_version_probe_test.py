@@ -83,7 +83,6 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
         "dotfiles-candidate",
         "--repo",
         str(repo),
-        "--no-fetch",
         "--json",
     ]
 
