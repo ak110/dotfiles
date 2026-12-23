@@ -16,7 +16,6 @@ from typing import Any
 import yaml
 
 from agent_toolkit._agents_server import (
-    progress_agents,
     progress_evidence,
     progress_evidence_lifecycle,
     progress_findings,
@@ -412,18 +411,15 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
 
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
+    """管理サービスの担当の記録を読む会話を返す。1つに決まらなければNoneとする。  pyfltr: allow-comment"""
     identity = shared_roots.resolve_conversation_root(os.environ)
-    owners = progress_history.checked(progress_agents.owners, {})
-    if identity is not None and (identity.mapping_confirmed or identity.current_session_id in owners):
+    if identity is not None and identity.mapping_confirmed:
         return identity.current_session_id, os.environ
     roots = [
         session
         for session in session_activity.living_root_session_ids()
         if progress_history.checked(partial(snapshot.progress_sources, session), {})
     ]
-    if not roots:
-        # 会話の外からの照会では、動作中のrunnerの担当を起動した会話を使う。  # pyfltr: allow-comment
-        roots = [session for session, running in owners.items() if running]
     if not roots and identity is not None:
         roots = [identity.current_session_id]
     if len(roots) != 1:
@@ -629,11 +625,8 @@ def collect(
     if not progress.registered:
         report.unknown("wi_queue", "登録対象を確認できない", target)
     session_id, env = _coordinator()
-    assigned = (
-        progress_evidence.assignments(session_id, progress, session_state.read_state(session_id), now, environment=env)
-        if session_id
-        else progress_evidence.Assignments(missing="オーケストレーターの会話を1つに決められない")
-    )
+    state = session_state.read_state(session_id) if session_id else {}
+    assigned = progress_evidence.assignments(session_id, progress, state, now, environment=env)
     report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
     if not assigned.complete:
         report.unknown(

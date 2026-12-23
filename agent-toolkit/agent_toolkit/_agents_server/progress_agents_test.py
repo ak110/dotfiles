@@ -12,7 +12,7 @@ import psutil
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import progress_agents, service_state
+from agent_toolkit._agents_server import progress_agents, progress_evidence, progress_status, service_state
 from agent_toolkit._agents_server.state import SessionResumeState
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import agents_db
@@ -23,6 +23,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _REPO = "github.com/example/foo"
 _ROOT = "runner-progress-root"
+_OTHER = "another-conversation"
 _WI = "20261203-050000-001.md"
 _JUDGED = {"review_unresolved", "handoff_pending", "lane_stalled", "observation_unassigned"}
 _NOW = datetime.datetime.now(datetime.UTC)
@@ -85,6 +86,7 @@ class _Host:
         status: Any = "running",
         activity: float = 0,
         cwd: pathlib.Path | None = None,
+        owner: str = _ROOT,
     ) -> str:
         agent_id = agents_db.new_agent_id()
         turn = 1 + len(followups)
@@ -108,9 +110,9 @@ class _Host:
             agents_db.create(
                 connection,
                 agent_id=agent_id,
-                owner_root=_ROOT,
+                owner_root=owner,
                 owner_writer="root.json",
-                launcher=_ROOT,
+                launcher=owner,
                 parent_id=parent,
                 cwd=str(cwd or self.repo),
                 caller={},
@@ -165,15 +167,15 @@ class _Host:
         return {row["kind"]: row for row in status["attention"] if row["kind"] in _JUDGED}
 
 
-@pytest.fixture(params=["conversation", "outside"])
+@pytest.fixture(params=["conversation", "another", "outside"])
 def host(request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Host:
-    """担当を起動した会話からの照会と、会話の外（端末と定期の点検）からの照会。  pyfltr: allow-comment"""
+    """レーンを起動した会話、別の担当を起動した会話、会話の外（端末と定期の点検）からの照会。  pyfltr: allow-comment"""
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     host = _Host(tmp_path, monkeypatch)
-    if request.param == "conversation":
-        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _ROOT)
-    else:
-        host.add("常駐を進める", None, cwd=tmp_path)
+    for status in ("running", "completed"):
+        host.add("別の会話の調べもの", None, cwd=tmp_path, owner=_OTHER, status=status)
+    if request.param != "outside":
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _ROOT if request.param == "conversation" else _OTHER)
     return host
 
 
@@ -203,6 +205,40 @@ def test_review_is_unresolved_when_a_later_round_keeps_findings(
             lane,
             "実行レビュー第2回の未解決1件",
         )
+
+
+@pytest.mark.parametrize(
+    ("count", "status", "advanced", "unresolved"),
+    [
+        ("1", "completed", False, True),
+        ("0", "completed", False, False),
+        ("1", "running", False, False),
+        ("1", "completed", True, False),
+    ],
+)
+def test_review_in_another_worktree_belongs_to_the_lane_that_asked(
+    host: _Host, capsys: pytest.CaptureFixture[str], count: str, status: str, advanced: bool, unresolved: bool
+) -> None:
+    lane = host.lane()
+    trial = host.home / "trial"
+    git_repository.run_git(host.repo, "worktree", "add", "--detach", str(trial))
+    host.review(lane, count=count, status=status, activity=5, cwd=trial)
+    if advanced:
+        git_repository.run_git(trial, "commit", "--allow-empty", "-m", "指摘を直す")
+    found = host.judged(capsys)
+    assert {kind: row["session_id"] for kind, row in found.items()} == ({"review_unresolved": lane} if unresolved else {})
+
+
+def test_managed_workers_of_an_unknown_conversation_are_unconfirmed(
+    host: _Host, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lane = host.lane()
+    monkeypatch.setattr(progress_status, "_coordinator", lambda: (None, {}))
+    monkeypatch.setattr(progress_evidence, "_managed_workers", lambda: True)
+    status = host.status(capsys)
+    assert [row["session_id"] for row in status["lanes"]] == [lane]
+    assert status["freshness"]["sessions"] == "partial"
+    assert any("会話を1つに決められない" in row["reason"] for row in status["unconfirmed"])
 
 
 @pytest.mark.parametrize(("child", "stalled"), [(None, True), (120, True), (1, False)])

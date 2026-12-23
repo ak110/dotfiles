@@ -184,7 +184,7 @@ def test_review_result_is_read_from_the_last_requested_round(tmp_path, supplemen
     )
     assigned = progress_evidence.Assignments()
     progress_evidence_lifecycle.read_review(assigned, "review", info, {"対象HEAD": first_head}, False, 4000.0)
-    assert assigned.latest_review == {tmp_path: (3600.0, final_head, "実行レビュー第3回の未解決1件")}
+    assert assigned.latest_review == {tmp_path: (3600.0, final_head, "実行レビュー第3回の未解決1件", None)}
 
 
 def test_publication_progress_distinguishes_ci_correction_from_interruption(tmp_path):

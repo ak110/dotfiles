@@ -73,7 +73,8 @@ class Assignments:
     lane_worktrees: dict[tuple[str, str], pathlib.Path] = dataclasses.field(default_factory=dict)
     lane_records: dict[tuple[str, str], LaneEvidence] = dataclasses.field(default_factory=dict)
     executor_pids: set[int] = dataclasses.field(default_factory=set)
-    latest_review: dict[pathlib.Path, tuple[float, str, str | None]] = dataclasses.field(default_factory=dict)
+    latest_review: dict[pathlib.Path, tuple[float, str, str | None, str | None]] = dataclasses.field(default_factory=dict)
+    """レビューした場所ごとの、時刻・対象HEAD・問題・頼んだレーンの担当。  pyfltr: allow-comment"""
     lane_verification: dict[tuple[str, str], tuple[pathlib.Path, str, str]] = dataclasses.field(default_factory=dict)
     pending_handoffs: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     publication_results: dict[pathlib.Path, tuple[float, str | None, str | None]] = dataclasses.field(default_factory=dict)
@@ -177,18 +178,29 @@ def _role(info: ResumeInfo) -> str | None:
 
 
 def assignments(
-    session_id: str, snapshot: ProgressWiSnapshot, state: dict, now: float, *, environment: Mapping[str, str] | None = None
+    session_id: str | None,
+    snapshot: ProgressWiSnapshot,
+    state: dict,
+    now: float,
+    *,
+    environment: Mapping[str, str] | None = None,
 ) -> Assignments:
+    """担当の割り当てを読む。`session_id`は管理サービスの担当を持つ会話で、runnerの担当は会話によらず全て読む。
+
+    pyfltr: allow-comment
+    """
     from agent_toolkit._atk import managed_temp
     from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 
     result = Assignments()
     tracked = state.get("agents_server_sessions", {})
-    root = managed_temp.find_session_temp(session_id)
+    root = managed_temp.find_session_temp(session_id) if session_id else None
     if not isinstance(tracked, dict) or len(tracked) > 256 or (tracked and root is None):
         result.missing = "会話の委譲の記録か一時領域を読めない"
         return result
-    if environment is None:
+    if session_id is None:
+        owner, live = None, None
+    elif environment is None:
         owner, live = progress_coverage(session_id, activity=result.last_activity)
     else:
         owner, live = progress_coverage(
@@ -196,9 +208,8 @@ def assignments(
         )
     result.complete = live is not None
     if live is None:
-        result.missing = "担当の稼働の記録を読めない"
-    owned = owner or session_id
-    if live is None and not _managed_workers(owned, session_id):
+        result.missing = "担当の稼働の記録を読めない" if session_id else "オーケストレーターの会話を1つに決められない"
+    if live is None and not _managed_workers():
         # 管理サービスの担当が全て終わっていれば、読めない投影や終わった担当の記録は判定を妨げない。  # pyfltr: allow-comment
         live = {}
         result.complete = settled = True
@@ -207,7 +218,7 @@ def assignments(
     agents: list[RunnerAgent] = []
     unread = None
     try:
-        agents = progress_agents.read(owned)
+        agents = progress_agents.read()
     except (OSError, ValueError, sqlite3.Error) as error:
         unread = f"担当のDBを読めない（{type(error).__name__}）"
     running = {agent.session for agent in agents if agent.active}
@@ -222,9 +233,10 @@ def assignments(
                 processing.add((scope.repository.key, entry[0].name))
 
     target_keys = tuple((scope.repository.common_dir.resolve(), scope.repository.key) for scope in snapshot.repositories)
-    assign = _AssignmentScan(result, owned, live, by_wi, now, target_keys, processing)
-    grants = {grant.session_id: grant for grant in delegation_ownership.children(session_id)}
-    outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
+    assign = _AssignmentScan(result, owner or session_id or "", live, by_wi, now, target_keys, processing)
+    grants = {grant.session_id: grant for grant in delegation_ownership.children(session_id)} if session_id else {}
+    physical = delegation_ownership.physical_children(session_id) if session_id else ()
+    outgoing = {grant.session_id for grant in physical if grant.owner != session_id}
     covered_records = tracked.keys() - outgoing - grants.keys()
     for session in covered_records:
         _assigned_session(assign, session, tracked[session], root)
@@ -246,18 +258,15 @@ def assignments(
     return result
 
 
-def _managed_workers(owner: str, session_id: str) -> bool:
-    """この会話が持つ、管理サービスで動く担当が残っているかを返す。  pyfltr: allow-comment"""
+def _managed_workers() -> bool:
+    """管理サービスで動く担当が残っているかを返す。  pyfltr: allow-comment"""
     from agent_toolkit._common import registry_index, session_registry
 
-    owned = {grant.session_id for grant in delegation_ownership.children(session_id)}
     for name, entry in registry_index.entries().items():
         if not entry.pending and not entry.claimed:
             continue
-        current = session_registry.resolve(name)
-        if (name in owned or current.owner_root_session_id in {None, owner, session_id}) and (
-            current.phase in session_registry.ACTIVE_PHASES or current.phase is session_registry.Phase.UNREADABLE
-        ):
+        phase = session_registry.resolve(name).phase
+        if phase in session_registry.ACTIVE_PHASES or phase is session_registry.Phase.UNREADABLE:
             return True
     return False
 
@@ -291,22 +300,22 @@ class _Worker:
     """割り当てたWIのうち、担当が受け取ったもの。  pyfltr: allow-comment"""
     result_waiting: Callable[[], bool]
     conversation: str | None = None
+    ancestors: tuple[str, ...] = ()
+    """起動した担当から順にたどった先。  pyfltr: allow-comment"""
 
 
 def _runner_agents(scan: _AssignmentScan, agents: list[RunnerAgent]) -> None:
     result = scan.result
     known = {agent.session: agent for agent in agents}
     occupied = {(_role(agent.info), agent.info.cwd) for agent in agents if agent.active and agent.info is not None}
-    for agent in agents:
+    # レビューの結果を頼んだレーンへ結び付けるため、レーンの担当を先に読む。  # pyfltr: allow-comment
+    for agent in sorted(agents, key=lambda agent: agent.info is not None and _role(agent.info) == "exec-review"):
+        ancestors = _ancestors(agent, known)
         if agent.active:
             result.executor_pids.update(progress_agents.engine_processes(agent.engine))
             # 配下の担当が動いている間は、起動した担当も進んでいる。  # pyfltr: allow-comment
-            holder: RunnerAgent | None = agent
-            seen: set[str] = set()
-            while holder is not None and holder.session not in seen:
-                seen.add(holder.session)
-                result.last_activity[holder.session] = max(agent.activity, result.last_activity.get(holder.session, ""))
-                holder = known.get(holder.row["parent_session_id"] or "")
+            for session in (agent.session, *ancestors):
+                result.last_activity[session] = max(agent.activity, result.last_activity.get(session, ""))
         else:
             result.terminal_sessions.add(agent.session)
         if agent.active or agent.result_waiting:
@@ -325,8 +334,17 @@ def _runner_agents(scan: _AssignmentScan, agents: list[RunnerAgent]) -> None:
                 lambda pending, started=agent.conversation is not None: pending if started else frozenset(),
                 lambda waiting=agent.result_waiting: waiting,
                 agent.conversation,
+                ancestors,
             ),
         )
+
+
+def _ancestors(agent: RunnerAgent, known: Mapping[str, RunnerAgent]) -> tuple[str, ...]:
+    found: list[str] = []
+    while (parent := known.get(agent.row["parent_session_id"] or "")) is not None and parent.session not in found:
+        found.append(parent.session)
+        agent = parent
+    return tuple(found)
 
 
 def _lane_reviews(scan: _AssignmentScan, lanes: set[str]) -> set[str]:
@@ -443,6 +461,7 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
             active,
             scan.now,
             conversation=worker.conversation,
+            lane=next((name for name in worker.ancestors if any(name == lane for _, lane in result.lane_worktrees)), None),
         )
         return
     # ほかの役割は、割り当てのWIを処理しない。  # pyfltr: allow-comment

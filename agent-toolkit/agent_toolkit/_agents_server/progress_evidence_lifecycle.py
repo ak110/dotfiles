@@ -122,10 +122,12 @@ def read_review(
     now: float,
     *,
     conversation: str | None = None,
+    lane: str | None = None,
 ) -> None:
     """作業ディレクトリごとに、最後に頼んだレビューの結果を残す。  pyfltr: allow-comment
 
     `conversation`は、`session`が担当のIDの時に、担当の一時領域を持つ会話である。
+    `lane`は、レビューを頼んだレーンの担当である。
     """
     cwd = pathlib.Path(info.cwd)
     when = checked(partial(read_timestamp, info.session_updated_at, now), None)
@@ -151,7 +153,7 @@ def read_review(
         problem = "実行レビューの終了を確認（結果なし）"
     previous = result.latest_review.get(cwd)
     if previous is None or previous[0] < when:
-        result.latest_review[cwd] = (when, expected_head, problem)
+        result.latest_review[cwd] = (when, expected_head, problem, lane)
 
 
 def _review_input_is_current(cwd: pathlib.Path, head: str) -> bool:
@@ -169,12 +171,14 @@ def _review_input_is_current(cwd: pathlib.Path, head: str) -> bool:
 
 
 def review_problems(assigned: Assignments) -> tuple[tuple[str, str, str], ...]:
+    # レーンは、自分の作業ツリーとは別の作業ツリーでもレビューを頼む。  # pyfltr: allow-comment
     return tuple(
         (target, session, fact)
-        for (target, session), cwd in sorted(assigned.lane_worktrees.items())
-        if (review := assigned.latest_review.get(cwd)) is not None
-        and (fact := review[2]) is not None
-        and checked(partial(_review_input_is_current, cwd, review[1]), False)
+        for (target, session), worktree in sorted(assigned.lane_worktrees.items())
+        for cwd, (_, head, fact, lane) in sorted(assigned.latest_review.items())
+        if fact is not None
+        and (lane == session or (lane is None and cwd == worktree))
+        and checked(partial(_review_input_is_current, cwd, head), False)
     )
 
 

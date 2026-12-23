@@ -84,7 +84,7 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
     assert {row["repo"]: row["divisions"]["未割当"] for row in result["repositories"]} == {one_id: 1, two_id: 1}
     assert result["freshness"]["wi_queue"] == "local"
     assert all(row["lanes"]["used"] == 0 for row in result["repositories"])
-    assert any(item["source"] == "sessions" for item in result["unconfirmed"])
+    assert result["freshness"]["sessions"] == "live_projection"
     assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout == head
 
     pulled = json.loads(invoke("--pull", "--target-repo", str(one)))
@@ -130,7 +130,7 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
         lane_worktrees={lane: one},
         lane_records={lane: progress_evidence.LaneEvidence("lane-01", frozenset())},
         session_rows={lane[1]: {"status": "running", "engine": "codex", "context_tokens": 1234}},
-        latest_review={one: (20, local_head, "完了返却が未回収")},
+        latest_review={one: (20, local_head, "完了返却が未回収", None)},
         uncertain={two_id},
     )
     monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))

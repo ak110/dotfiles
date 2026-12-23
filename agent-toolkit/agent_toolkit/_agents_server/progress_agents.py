@@ -37,26 +37,14 @@ class RunnerAgent:
         return self.row["result_available"]
 
 
-def owners() -> dict[str, bool]:
-    """担当を起動した会話ごとに、動作中の担当がいるかを返す。  pyfltr: allow-comment"""
-    if not agents_db.exists():
-        return {}
-    found: dict[str, bool] = {}
-    with agents_db.connect() as connection:
-        for row in connection.execute("SELECT id, owner_root, state FROM agents WHERE state<>'closed'").fetchall():
-            found[row["owner_root"]] = found.get(row["owner_root"], False) or agents_db.working(connection, row)
-    return found
-
-
-def read(owner_root: str) -> list[RunnerAgent]:
-    """`owner_root`の担当を、起動した順に返す。  pyfltr: allow-comment"""
+def read() -> list[RunnerAgent]:
+    """どの会話が起動したかによらず、全ての担当を起動した順に返す。  pyfltr: allow-comment"""
     if not agents_db.exists():
         return []
     with agents_db.connect() as connection:
         rows = connection.execute(
             "SELECT id, parent_id, cwd, state, conv_id, row, engine_pid, engine_start, updated_at FROM agents"
-            " WHERE owner_root=? ORDER BY created_at",
-            (owner_root,),
+            " ORDER BY created_at"
         ).fetchall()
         waiting = {
             report["agent_id"]
