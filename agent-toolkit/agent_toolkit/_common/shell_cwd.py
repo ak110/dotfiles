@@ -23,7 +23,7 @@ class CwdResolution:
 
 
 def bash_invocation_cwds(
-    command: str, cwd: str = "", *, effects: bool = False
+    command: str, cwd: str = "", *, effects: bool = False, script_bodies: bool = False
 ) -> Iterator[tuple[BashInvocation, CwdResolution]]:
     """各呼び出しの実行位置を返す。未知の移動後は不明を保ち、絶対移動で解決を再開する。
 
@@ -34,7 +34,9 @@ def bash_invocation_cwds(
     """
     initial = CwdResolution(cwd, bool(cwd))
     positions: dict[tuple[object, ...], CwdResolution] = {(): initial}
-    for invocation in extract_bash_effects(command) if effects else extract_bash_invocations(command):
+    for invocation in (
+        extract_bash_effects(command, script_bodies=script_bodies) if effects else extract_bash_invocations(command)
+    ):
         scope = invocation.cwd_scope
         for length in range(1, len(scope) + 1):
             positions.setdefault(scope[:length], positions[scope[: length - 1]])

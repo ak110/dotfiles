@@ -6,15 +6,15 @@ import dataclasses
 import json
 import os
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
 from agent_toolkit._atk.config_settings import saved_private_terms
-from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, BashInvocation
+from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, BashInvocation, StdoutConnection, SubstitutionScope
+from agent_toolkit._common.powershell_commands import powershell_commands
 from agent_toolkit._common.public_terms import Content, find_matches
 from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
-from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._git.public_destination import default_repo, private_repository
 from agent_toolkit._hooks.notice import NoticeText
 from agent_toolkit._hooks.notice_render import posted_content_not_checked
@@ -24,7 +24,7 @@ _ACTIONS = {
     "issue": {"create", "edit", "comment", "close", "reopen"},
     "pr": {"create", "edit", "comment", "review", "merge", "close", "reopen"},
     "release": {"create", "edit"},
-    "gist": {"create"},
+    "gist": {"create", "edit"},
     "repo": {"create", "edit"},
     "label": {"create", "edit"},
 }
@@ -33,36 +33,61 @@ _FIELDS = {"--field", "--raw-field", "-f", "-F"}
 _TEXT_FLAGS = {"--title", "--body", "--notes", "--subject"}
 _PROSE_FIELDS = {"title", "body", "description", "name", "message", "query"}
 _FILE_READERS = {"cat", "head", "tail"}
+_PRINTERS = {"echo", "printf"}
+_SILENT_COMMANDS = {
+    *("cd", "set", "shopt", "export", "declare", "local", "readonly", "unset", "shift", "trap", "exit", "return"),
+    *(":", "true", "false", "test", "[", "[[", "sleep", "mkdir", "touch", "rm", "cp", "mv"),
+}
 _GIST_FLAGS = {"--desc", "-d", "--filename", "-f"}
+_GIST_FILE_FLAGS = {"--add", "-a"}
 _CD_COMMANDS = {"cd", "chdir", "sl", "pushd", "set-location", "push-location"}
-
-
-@dataclasses.dataclass(frozen=True)
-class _Post:
-    tokens: tuple[str, ...]
-    position: CwdResolution
-    stdin: tuple[Content, ...] | None = None
-    """標準入力の内容。読めなければ`None`。  pyfltr: allow-comment"""
-
-    substitutions: tuple[tuple[Content, ...], ...] = ()
-    """引数の`$(cat …)`などが読む内容。  pyfltr: allow-comment"""
-
-    written: Mapping[Path, tuple[Content, ...] | None] = dataclasses.field(default_factory=dict)
-    """同じコマンドで先に書き出すファイルの内容。読めなければ`None`。  pyfltr: allow-comment"""
+_POWERSHELL_READERS = ("get-", "test-", "select-", "write-", "resolve-", "cat", "gc", "type", "gh", "git")
+# 内容を読んだコマンド置換を、引数の中で指す文字の先頭。  # pyfltr: allow-comment
+_FIRST_SUBSTITUTION = 0xF0000
+_UNREAD_VALUE = re.compile(rf"[{STATIC_UNKNOWN}\U000f0000-\U000ffffd]")
 
 
 class _Unread(NamedTuple):
     location: str
 
 
-def _known(location: str, text: str) -> Iterator[Content | _Unread]:
+type _Part = Content | _Unread
+
+
+class _Substitution(NamedTuple):
+    parts: tuple[_Part, ...]
+    process: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class _Post:
+    tokens: tuple[str, ...]
+    position: CwdResolution
+    stdin: tuple[_Part, ...] | None = None
+    """標準入力の内容。何も渡していないか、渡すものが分からなければ`None`。  pyfltr: allow-comment"""
+
+    substitutions: Mapping[str, _Substitution] = dataclasses.field(default_factory=dict)
+    """`tokens`の中の文字が指すコマンド置換の出力。  pyfltr: allow-comment"""
+
+    written: Mapping[Path, tuple[_Part, ...]] = dataclasses.field(default_factory=dict)
+    """同じコマンドで先に書き出すファイルの内容。  pyfltr: allow-comment"""
+
+
+def _known(location: str, text: str, post: _Post) -> Iterator[_Part]:
+    """引数に直接書いた値と、その中のコマンド置換の出力を返す。  pyfltr: allow-comment"""
     yield Content(location, text)
-    for _ in range(text.count(STATIC_UNKNOWN)):
-        yield _Unread(location)
+    for mark in _UNREAD_VALUE.findall(text):
+        found = post.substitutions.get(mark)
+        yield from _located(location, found.parts if found else (_Unread(location),))
+
+
+def _located(location: str, parts: Iterable[_Part]) -> Iterator[_Part]:
+    """読めない所を、投稿の引数の名前で示す。  pyfltr: allow-comment"""
+    return (part if isinstance(part, Content) else _Unread(location) for part in parts)
 
 
 def _absolute(value: str, position: CwdResolution) -> Path | None:
-    if STATIC_UNKNOWN in value:
+    if _UNREAD_VALUE.search(value):
         return None
     path = Path(value)
     if path.is_absolute():
@@ -70,14 +95,18 @@ def _absolute(value: str, position: CwdResolution) -> Path | None:
     return Path(os.path.normpath(Path(position.path) / path)) if position.resolved else None
 
 
-def _file_content(flag: str, value: str, post: _Post, *, payload: bool = False) -> Iterator[Content | _Unread]:
+def _file_content(flag: str, value: str, post: _Post, *, payload: bool = False) -> Iterator[_Part]:
     if value == "-":
-        yield from post.stdin if post.stdin is not None else (_Unread(f"{flag} -"),)
+        parts = post.stdin if post.stdin is not None else (_Unread(""),)
+        yield from _located(f"{flag} -", parts)
+        return
+    if (found := post.substitutions.get(value)) is not None and found.process:
+        yield from _located(flag, found.parts)
         return
     path = _absolute(value, post.position)
     if path is None or path in post.written:
-        written = post.written.get(path) if path is not None else None
-        yield from written if written is not None else (_Unread(flag),)
+        written = post.written[path] if path is not None else (_Unread(flag),)
+        yield from _located(flag, written)
         return
     try:
         raw = path.read_bytes()
@@ -105,7 +134,7 @@ def _options(args: tuple[str, ...], names: set[str]) -> Iterator[tuple[str, str]
             yield token[:2], token[2:]
 
 
-def _api_content(post: _Post) -> Iterator[Content | _Unread]:
+def _api_content(post: _Post) -> Iterator[_Part]:
     values = list(_options(post.tokens[1:], _FIELDS | {"--input", "--method", "-X"}))
     for key, value in values:
         if key == "--input":
@@ -115,9 +144,9 @@ def _api_content(post: _Post) -> Iterator[Content | _Unread]:
             if key in {"-F", "--field"} and text.startswith("@"):
                 yield from _file_content(f"{key} {field}", text[1:], post)
             elif field in _PROSE_FIELDS:
-                yield from _known(field, text)
+                yield from _known(field, text, post)
             else:
-                yield Content(field, text)
+                yield from (part for part in _known(field, text, post) if isinstance(part, Content))
 
 
 def _value_flags(positionals: list[str]) -> set[str]:
@@ -141,7 +170,7 @@ def _value_flags(positionals: list[str]) -> set[str]:
     if positionals[0] == "release":
         return flags | {"-n", "-t"}
     if positionals[0] == "gist":
-        return _GIST_FLAGS
+        return _GIST_FLAGS | _GIST_FILE_FLAGS | {"--remove", "-r"}
     if positionals[0] in {"repo", "label"}:
         return {
             "--description",
@@ -206,22 +235,25 @@ def _destination(args: tuple[str, ...], repo: str | None, cwd: CwdResolution) ->
     return default_repo(Path(cwd.path)) if cwd.resolved else ""
 
 
-def _contents(args: tuple[str, ...], post: _Post) -> Iterator[Content | _Unread]:
+def _contents(args: tuple[str, ...], post: _Post) -> Iterator[_Part]:
     tokens = post.tokens[1:]
     if args[0] == "api":
         yield from _api_content(post)
         return
     if args[0] == "gist":
         for flag, value in _options(tokens, _GIST_FLAGS):
-            yield from _known(flag, value)
-        for path in args[2:] or ("-",):
+            yield from _known(flag, value, post)
+        # 編集は、番号の次の引数と`--add`のファイルを読む。どちらもなければ内容を送らない。  # pyfltr: allow-comment
+        added = [path for _, path in _options(tokens, _GIST_FILE_FLAGS)]
+        for path in [*args[3:], *added] if args[1] == "edit" else args[2:] or ("-",):
             yield from _file_content("gist", path, post)
         return
     if args[0] in {"repo", "label"}:
         for flag, value in _options(tokens, {"--description", "-d", "--name", "-n"}):
-            yield from _known(flag, value)
+            yield from _known(flag, value, post)
         if args[1] == "create":
-            yield from (Content(args[0], name) for name in args[2:])
+            for name in args[2:]:
+                yield from _known(args[0], name, post)
         return
     text = _TEXT_FLAGS | ({"-n", "-t"} if args[0] == "release" else {"-b", "-t"})
     if args[1] in {"close", "reopen"}:
@@ -232,7 +264,7 @@ def _contents(args: tuple[str, ...], post: _Post) -> Iterator[Content | _Unread]
         if flag in _FILE_FLAGS:
             yield from _file_content(flag, value, post)
         else:
-            yield from _known(flag, value)
+            yield from _known(flag, value, post)
 
 
 def _is_post(args: tuple[str, ...], post: _Post) -> bool:
@@ -248,74 +280,146 @@ def _is_post(args: tuple[str, ...], post: _Post) -> bool:
     if "graphql" not in args:
         return True
     queries = [value for _, value in options if value.startswith("query=")]
-    return not queries or any("mutation" in _query_text(value, post) for value in queries)
+    return not queries or any(_may_mutate(value.removeprefix("query="), post) for value in queries)
 
 
-def _query_text(value: str, post: _Post) -> str:
-    text = value.removeprefix("query=")
-    if not text.startswith("@"):
-        return text
-    lines = []
-    for part in _file_content("query", text[1:], post):
-        if isinstance(part, _Unread):
-            return "mutation"
-        lines.append(part.text)
-    return "\n".join(lines)
+def _may_mutate(query: str, post: _Post) -> bool:
+    """読めない所があれば、読めた先頭が読み取りの操作でない限り、更新とみなす。  pyfltr: allow-comment"""
+    parts = list(_file_content("query", query[1:], post) if query.startswith("@") else _known("query", query, post))
+    text = "\n".join(_UNREAD_VALUE.sub("", part.text) for part in parts if isinstance(part, Content)).lstrip()
+    unread = any(isinstance(part, _Unread) for part in parts)
+    return "mutation" in text or unread and not re.match(r"query\b|\{", text)
 
 
-def _reader_content(
-    invocation: BashInvocation, position: CwdResolution, written: Mapping[Path, tuple[Content, ...] | None]
-) -> tuple[Content, ...] | None:
-    """`cat <ファイル>`などが出力しうる内容を返す。読むだけの操作でないか、内容を読めなければ`None`。  pyfltr: allow-comment"""
-    tokens = invocation.variable_tokens
-    if not tokens or tokens[0] not in _FILE_READERS:
-        return None
-    paths = [token for token in tokens[1:] if not re.fullmatch(r"-.*|\+?\d+", token)]
-    if not paths:
-        return _stdin_content(invocation)
-    parts = [part for path in paths for part in _file_content(path, path, _Post((), position, written=written))]
-    contents = tuple(part for part in parts if isinstance(part, Content))
-    return contents if len(contents) == len(parts) else None
+def _output(post: _Post) -> tuple[_Part, ...]:
+    """`cat <ファイル>`・`echo`・`tee`などが標準出力へ書く内容を返す。ほかのコマンドの出力は読めない。  pyfltr: allow-comment"""
+    name, *args = post.tokens
+    if name in _SILENT_COMMANDS:
+        return ()
+    if name in _PRINTERS:
+        return tuple(_known(name, " ".join(args), post))
+    paths = [arg for arg in args if not re.fullmatch(r"-.*|\+?\d+", arg)]
+    if name in _FILE_READERS and paths:
+        return tuple(part for path in paths for part in _file_content(path, path, post))
+    if name in _FILE_READERS or name == "tee":
+        return post.stdin if post.stdin is not None else (_Unread(name),)
+    return (_Unread(name),)
 
 
-def _stdin_content(invocation: BashInvocation) -> tuple[Content, ...] | None:
-    text = invocation.stdin_text
-    if text is None or invocation.stdin_expands and re.search(r"(?<!\\)[$`]", text):
-        return None
-    return tuple(Content(f"stdin:{number}", line) for number, line in enumerate(text.splitlines(), 1))
+def _existing(path: Path, written: Mapping[Path, tuple[_Part, ...]]) -> tuple[_Part, ...]:
+    if path not in written and not path.exists():
+        return ()
+    return tuple(_file_content(str(path), str(path), _Post((), CwdResolution("", False), written=written)))
+
+
+class _BashFlow:
+    """1つのBashコマンドの中で、出力がコマンド置換・パイプ・ファイルのどこへ渡るかを順に追う。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self.substituted: dict[SubstitutionScope, tuple[_Part, ...]] = {}
+        self.pipes: dict[SubstitutionScope | None, tuple[StdoutConnection, tuple[_Part, ...]]] = {}
+        self.written: dict[Path, tuple[_Part, ...]] = {}
+        self.writers: dict[Path, StdoutConnection] = {}
+
+    def post(self, invocation: BashInvocation, position: CwdResolution) -> _Post:
+        scope = _substitution_scope(invocation)
+        stdin = self._stdin(invocation)
+        pipe = self.pipes.get(scope)
+        if stdin is None and pipe is not None and pipe[0] is not invocation.stdout_connection:
+            stdin = pipe[1]
+        marks: dict[str, _Substitution] = {}
+        tokens = []
+        for token, scopes in zip(invocation.variable_tokens, invocation.token_substitutions, strict=True):
+            if scopes:
+                parts = [part for found in scopes for part in self._substituted(found)]
+                # 置換の数を超える読めない所は、読めない変数である。  # pyfltr: allow-comment
+                if token.count(STATIC_UNKNOWN) > len(scopes):
+                    parts.append(_Unread(""))
+                mark = chr(_FIRST_SUBSTITUTION + len(marks))
+                marks[mark] = _Substitution(tuple(parts), any(found.process for found in scopes))
+                token = token.replace(STATIC_UNKNOWN, mark)
+            tokens.append(token)
+        return _Post(tuple(tokens), position, stdin, marks, dict(self.written))
+
+    def _substituted(self, scope: SubstitutionScope) -> tuple[_Part, ...]:
+        return self.substituted.get(scope, (_Unread(""),))
+
+    def _stdin(self, invocation: BashInvocation) -> tuple[_Part, ...] | None:
+        text = invocation.stdin_text
+        if text is None:
+            return None
+        parts: list[_Part] = [Content(f"stdin:{number}", line) for number, line in enumerate(text.splitlines(), 1)]
+        if invocation.stdin_expands:
+            for display, scope in invocation.stdin_substitutions:
+                text = text.replace(display, "", 1)
+                parts.extend(self._substituted(scope))
+            if re.search(r"(?<!\\)[$`]", text):
+                parts.append(_Unread(""))
+        return tuple(parts)
+
+    def record(self, invocation: BashInvocation, post: _Post) -> None:
+        """呼び出しの出力を、渡す先へ加える。  pyfltr: allow-comment"""
+        scope = _substitution_scope(invocation)
+        connection = invocation.stdout_connection
+        output = invocation.variable_outputs[0]
+        if post.tokens:
+            content = _output(post)
+        else:
+            # `$(<file)`は読めない。代入だけの文と`> file`は何も出力しない。  # pyfltr: allow-comment
+            content = () if invocation.standalone_assignments or connection is not None else (_Unread(""),)
+        if post.tokens[:1] == ("tee",):
+            for value in post.tokens[1:]:
+                if not value.startswith("-"):
+                    self._write(_absolute(value, post.position), content, append="-a" in post.tokens)
+        pipe = self.pipes.pop(scope, None)
+        if scope is not None:
+            self.substituted[scope] = (*self.substituted.get(scope, ()), *(content if connection is None else ()))
+        if connection is None:
+            return
+        if isinstance(output, str):
+            path = _absolute(output, post.position)
+            same = path is not None and self.writers.get(path) is connection
+            self._write(path, content, append=same or connection.append)
+            if path is not None:
+                self.writers[path] = connection
+        elif invocation.output_pipe:
+            self.pipes[scope] = connection, (*(pipe[1] if pipe is not None and pipe[0] is connection else ()), *content)
+
+    def _write(self, path: Path | None, content: tuple[_Part, ...], *, append: bool) -> None:
+        if path is not None:
+            self.written[path] = (*(_existing(path, self.written) if append else ()), *content)
+
+
+def _substitution_scope(invocation: BashInvocation) -> SubstitutionScope | None:
+    return next((scope for scope in reversed(invocation.cwd_scope) if isinstance(scope, SubstitutionScope)), None)
 
 
 def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
-    captured: list[tuple[Content, ...]] = []
-    piped: tuple[Content, ...] | None = None
-    written: dict[Path, tuple[Content, ...] | None] = {}
-    for invocation, position in bash_invocation_cwds(command, cwd, effects=True):
-        tokens = invocation.variable_tokens
-        content = _reader_content(invocation, position, written)
-        if tokens and Path(tokens[0]).name in {"gh", "gh.exe"}:
-            stdin = piped if invocation.stdin_text is None else _stdin_content(invocation)
-            yield _Post(tokens, position, stdin, tuple(captured), dict(written))
-        elif invocation.captured:
-            captured.extend([content] if content is not None else [])
-            continue
-        output = invocation.variable_outputs[0]
-        if isinstance(output, str) and (path := _absolute(output, position)) is not None:
-            written[path] = content
-        captured = []
-        piped = content if invocation.output_pipe else None
+    flow = _BashFlow()
+    for invocation, position in bash_invocation_cwds(command, cwd, effects=True, script_bodies=True):
+        post = flow.post(invocation, position)
+        if post.tokens and Path(post.tokens[0]).name in {"gh", "gh.exe"}:
+            yield post
+        flow.record(invocation, post)
 
 
 def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
-    """区切りごとの語で読む。`\\`はパスの区切りなので、エスケープと解釈しないよう`/`へ直す。  pyfltr: allow-comment"""
-    segments = extract_execution_segments(command.replace("\\", "/"))
-    moved = any(segment.tokens and segment.tokens[0].lower() in _CD_COMMANDS for segment in segments)
-    for segment in segments:
-        if segment.resolved and segment.tokens and Path(segment.tokens[0]).name.lower() in {"gh", "gh.exe"}:
-            tokens = tuple(
-                re.sub(r"\$[({]?[\w:]+[)}]?", STATIC_UNKNOWN, str(token)) if getattr(token, "expansion", False) else str(token)
-                for token in segment.tokens
-            )
-            yield _Post(tokens, CwdResolution(cwd, bool(cwd) and not moved))
+    """投稿のほかに書き換えうるファイルは、内容を読めないものとして扱う。  pyfltr: allow-comment"""
+    commands, outputs = powershell_commands(command)
+    names = [Path(tokens[0].replace("\\", "/")).name.lower() for tokens in commands]
+    position = CwdResolution(cwd, bool(cwd) and _CD_COMMANDS.isdisjoint(names))
+    changed = [
+        word
+        for name, tokens in zip(names, commands, strict=True)
+        if not name.startswith(_POWERSHELL_READERS)
+        for word in tokens[1:]
+    ]
+    paths = {_absolute(value.replace("\\", "/"), position) for value in (*outputs, *changed)}
+    written = {path: (_Unread(""),) for path in paths if path is not None}
+    for name, tokens in zip(names, commands, strict=True):
+        if name in {"gh", "gh.exe"}:
+            # `\`はパスの区切りなので、Windows以外でも同じパスとして読めるよう直す。  # pyfltr: allow-comment
+            yield _Post(tuple(token.replace("\\", "/") for token in tokens), position, written=written)
 
 
 def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[str, NoticeText | None]:
@@ -328,11 +432,8 @@ def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[st
         if not terms:
             return "", PRIVATE_TERMS_UNAVAILABLE
         parts = list(_contents(args, post))
-        # 値を読めない箇所が、内容を読めた置換の数に収まれば、全てを照合できている。  # pyfltr: allow-comment
-        unread = [part.location for part in parts if isinstance(part, _Unread)]
-        unread = list(dict.fromkeys(unread)) if len(unread) > len(post.substitutions) else []
-        contents = [part for part in parts if isinstance(part, Content)]
-        matches = find_matches([*contents, *(line for content in post.substitutions for line in content)], terms)
+        unread = list(dict.fromkeys(part.location for part in parts if isinstance(part, _Unread)))
+        matches = find_matches([part for part in parts if isinstance(part, Content)], terms)
         if not matches and not unread:
             continue
         repo = _destination(args, explicit_repo, post.position)

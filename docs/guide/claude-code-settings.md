@@ -163,10 +163,13 @@ dotfilesのpre-pushとエージェントのgh投稿前に、大文字と小文�
 非公開と確認できた宛先は除く。
 一覧が空か読めなければ未照合と表示し、送信を妨げない。
 エージェントのgh投稿前の照合は、Issue・PR・Release・gist・ラベルと、リポジトリの説明の文面を対象にする。
+gistは作成と編集の両方を照合する。
 BashとPowerShellの両方で働く。
-同じコマンドで値を入れた変数、`$(cat ファイル)`、ヒアドキュメントも読む。
+Bashでは、同じコマンドで値を入れた変数、`$(cat ファイル)`、ヒアドキュメント、呼び出した関数の中も読む。
+PowerShellでは、直接書いた文面と`--body-file`などのファイルを読み、変数と`(Get-Content ファイル)`は読まない。
 読めない内容があれば、照合していない箇所をエージェントへ知らせ、送信は妨げない。
-既存のフックは自動で置き換わらない。
+
+既存のpre-pushフックは自動で置き換わらない。
 dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のようにリモート名と送信先URLを渡しているか確認する。
 引数がなければ語を照合しない。
 prekがある開発端末では、`update-dotfiles`がpyfltr、pytilpack、GLATasks、lc、gv、.githubにも語を照合するpre-pushを入れる。
