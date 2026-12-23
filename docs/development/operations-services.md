@@ -4,16 +4,12 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 
 ## 特定ホストでの常駐サービス自動起動
 
-- `atk serve`の待受はローカルのみで、公開はApacheリバースプロキシ（`/etc/apache2/sites-enabled/mysettings-443.conf`、本リポジトリの管理対象外）がBasic Auth付きで行う。
+- `atk serve`の待受はローカルのみで、公開はApacheリバースプロキシ（`/etc/apache2/sites-enabled/mysettings-443.conf`、本リポジトリの管理対象外）が行う。
+  使う人の認証は、前段の設定か`atk serve`の設定`serve_auth`が行う（[認証と利用環境](design-serve.md#認証と利用環境)）。
   サブパス公開時は`X-Forwarded-Prefix`ヘッダー付与かつプレフィクスを保持したまま転送する構成を前提とする。
 - ホスト固有の待受設定と参照元は`atk config`の`serve_*`キーで与え、`serve_host`と`remote_hosts`はユーザーが`atk config`か設定画面で保存した値を正として、`update-dotfiles`は書き換えない。
 - lingerが無効な場合はログアウトで停止する。
   常駐させるには`sudo loginctl enable-linger <user>`を手動実行する。
-- 計画ビューアー統合に伴う`/cpv/`の一度限りの手動移行（Apacheの設定は管理対象外のため`chezmoi apply`では変更されない）は、次のどちらかとする。
-  `/cpv/`の`ProxyPass`・`ProxyPassReverse`をポート28765から28766へ向け直し、`RequestHeader set X-Forwarded-Prefix /cpv`を維持して`/cpv/`を残す。
-  または`/cpv/`の設定ブロックを削除する。
-  変更後は`sudo apachectl configtest`で構文を確認してから`sudo systemctl reload apache2`を実行する。
-  既存の`/atk/`を開くエンドユーザーのアクセス先と表示は変わらない。
 
 ### 公開単位ごとの反映と稼働中のバージョンの確認
 

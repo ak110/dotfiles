@@ -197,7 +197,8 @@ def _usage(tmp_path: Path, name: str):
         json.dumps(
             {
                 "type": "PLANNER_RESPONSE",
-                "model": _MODEL,
+                # agyの記録は、候補のモデル名の末尾に推論強度を付ける。 pyfltr: allow-comment
+                "model": f"{_MODEL}-medium",
                 "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
                 "usage": {"input_tokens": 1000000, "output_tokens": 0},
             }

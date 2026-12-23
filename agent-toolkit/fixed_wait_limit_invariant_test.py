@@ -10,6 +10,7 @@ pyfltr: allow-comment
 """
 
 import ast
+import bisect
 import re
 
 import pytest
@@ -24,6 +25,12 @@ _QUICK_CANDIDATE = re.compile(
     r"wait_for\(|asyncio\.timeout\(|\.(?:wait|join|communicate|acquire|poll)\(\s*[^)\s]|"
     r"\.get\([^)\n]*(?:timeout\s*=|(?:True|False)\s*,)|"
     r"subprocess\.(?:run|call|check_call|check_output)\("
+)
+# 上限の数値を持つ呼び出しは、このいずれかの形を本文に持つ。  pyfltr: allow-comment
+_GAP = r"(?:[\s(]|#[^\n]*\n)*"
+_LIMIT_CANDIDATE = re.compile(
+    rf"timeout\s*={_GAP}[\d.]|\.\s*(?:wait|join|poll|timeout){_GAP}\({_GAP}[\d.]|"
+    rf"wait_for|\.\s*get{_GAP}\({_GAP}(?:True|False)"
 )
 _SUBPROCESS_ATTRS = frozenset({"run", "call", "check_call", "check_output"})
 _SYNC_ATTRS = frozenset({"wait", "join", "communicate", "acquire", "poll"})
@@ -146,9 +153,26 @@ def _violations(source: str, *, helper_module: bool = False) -> list[tuple[int, 
     if not _QUICK_CANDIDATE.search(source):
         return found
     lines = source.splitlines()
+    candidates: list[int] = []
+    line = position = 0
+    for match in _LIMIT_CANDIDATE.finditer(source):
+        line += source.count("\n", position, match.end())
+        position = match.end()
+        candidates.append(line + 1)
+    if not candidates:
+        return found
+
+    def has_candidate(stmt: ast.stmt) -> bool:
+        start = min([stmt.lineno, *(decorator.lineno for decorator in getattr(stmt, "decorator_list", ()))])
+        index = bisect.bisect_left(candidates, start)
+        assert stmt.end_lineno is not None
+        return index < len(candidates) and candidates[index] <= stmt.end_lineno
 
     def visit_block(stmts: list[ast.stmt], ancestors: list[ast.AST], external: bool) -> None:
         for index, stmt in enumerate(stmts):
+            # 上限を持つ呼び出しを含まない文は、たどっても検出が増えない。  pyfltr: allow-comment
+            if not has_candidate(stmt):
+                continue
             next_stmt = stmts[index + 1] if index + 1 < len(stmts) else None
             visit(stmt, ancestors, external, next_stmt)
 

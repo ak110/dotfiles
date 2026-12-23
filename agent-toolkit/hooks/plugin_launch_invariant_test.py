@@ -17,6 +17,9 @@ def _runtime_source(path: pathlib.Path) -> str:
     source = path.read_text(encoding="utf-8")
     if path.suffix != ".py" and path.name != "atk-hook":
         return source
+    # 本文に旧起動形式が無いファイルは、説明を除いても検出されないため構文解析を省く。  pyfltr: allow-comment
+    if path.name != "atk-hook" and not _uses_old_project_launch(source):
+        return source
     tree = ast.parse(source)
 
     excluded: list[ast.stmt] = [

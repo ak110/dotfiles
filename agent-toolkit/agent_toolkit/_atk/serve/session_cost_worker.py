@@ -42,6 +42,7 @@ def main() -> int:
                 "members": [str(member) for member in estimated.members],
                 "reusable": estimated.reusable,
                 "started_ns": started_ns,
+                "prices": estimated.prices,
             }
         # ASCIIに限定し、Windowsの標準出力の文字コードに左右されないようにする。
         sys.stdout.write(json.dumps(result) + "\n")

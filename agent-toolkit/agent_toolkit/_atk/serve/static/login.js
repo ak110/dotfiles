@@ -2,12 +2,13 @@ import {localhostUrl, signIn, unusableReason} from "./passkey.js";
 
 const bootstrap = JSON.parse(document.getElementById("login-bootstrap").textContent);
 const button = document.getElementById("login-button");
+const actions = document.getElementById("login-actions");
 const guide = document.getElementById("login-guide");
 const result = document.getElementById("login-result");
 const recovery = document.getElementById("login-recovery");
 
 function explain(...content) {
-  document.getElementById("login-actions").hidden = true;
+  actions.hidden = true;
   guide.replaceChildren(...content);
   guide.hidden = false;
 }
@@ -50,4 +51,6 @@ button.addEventListener("click", async () => {
   }
 });
 
+actions.inert = false;
+actions.removeAttribute("data-starting");
 showUnusable();

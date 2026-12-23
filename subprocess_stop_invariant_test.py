@@ -159,7 +159,12 @@ def _is_owned_start_cleanup(node: ast.Call, owner: ast.AST, parents: dict[ast.AS
 
 def _violations(path: pathlib.Path, source: str) -> list[str]:
     normalized_source = unicodedata.normalize("NFKC", source)
-    if not any(name in normalized_source for name in ("subprocess", "kill", "terminate")):
+    # 違反は、停止のメソッド名か、subprocessの呼び出しとtimeoutの指定の組を必ず本文に持つ。  pyfltr: allow-comment
+    if not (
+        ("subprocess" in normalized_source and "timeout" in normalized_source)
+        or ".kill" in normalized_source
+        or ".terminate" in normalized_source
+    ):
         return []
     tree = ast.parse(source, filename=str(path))
     parents: dict[ast.AST, ast.AST] = {}

@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from agent_toolkit import perf_regression_test
 
 from _test_helpers import (
     _RESULT_RUNS,
@@ -63,6 +64,51 @@ def test_windows_tests_place_basetemp_on_runner_disk(workflow_data: dict[str, ob
     _, step = _windows_step(steps, "Windows境界テスト")
     # PowerShellは二重引用の中だけ変数を展開する。`shlex.split`は引用の種類を区別しないため、原文で確かめる。
     assert '--basetemp="$env:RUNNER_TEMP/pytest-windows"' in str(step["run"])
+
+
+@pytest.mark.parametrize(
+    ("junit", "measured"),
+    [
+        ('<testcase classname="agent_toolkit.perf_regression_test" name="{name}[atk_wi_list]" time="1.0" />', True),
+        ('<testcase classname="other_test" name="test_other" time="1.0" />', False),
+        (None, False),
+    ],
+    ids=["measured", "other-tests", "no-junit"],
+)
+def test_windows_shard_that_measures_performance_requires_its_record(
+    workflow_data: dict[str, object], tmp_path: Path, junit: str | None, *, measured: bool
+) -> None:
+    """性能回帰を測定した分割は記録が無ければ失敗し、測定する試験は必ずWindowsの対象に入る。  pyfltr: allow-comment"""
+    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
+    _, probe = _windows_step(steps, "性能回帰を測定した分割かを確認")
+    _, upload = _windows_step(steps, "性能回帰の測定記録を保存")
+    assert probe["id"] == "perf" and probe["if"] == "always()"
+    assert upload["if"] == "${{ always() && steps.perf.outputs.measured == 'true' }}"
+    assert workflow_mapping(upload["with"])["if-no-files-found"] == "error"
+
+    test = perf_regression_test.test_entry_work_matches_its_scale
+    assert "windows" in {mark.name for mark in getattr(test, "pytestmark", [])}
+    path, output = tmp_path / "junit.xml", tmp_path / "output"
+    if junit is not None:
+        path.write_text(junit.format(name=test.__name__), encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-e", "-c", str(probe["run"])],
+        env={**os.environ, "JUNIT": str(path), "GITHUB_OUTPUT": str(output)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.exists() == measured
+
+
+def test_install_jobs_keep_uv_cache_on_the_work_disk_without_github_cache(workflow_data: dict[str, object]) -> None:
+    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
+    settings = workflow_mapping(next(step for step in steps if "setup-uv@" in str(step.get("uses", "")))["with"])
+    assert settings["enable-cache"] == "false" and "save-cache" not in settings
+    assert settings["cache-local-path"] == "${{ runner.temp }}/setup-uv-cache"
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")

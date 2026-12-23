@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     admission,
     adoption,
     caller_credentials,
+    delivery_records,
     launch_requests,
     managed_interrupt,
     manager_start_lifecycle,
@@ -554,7 +555,7 @@ def _compose(agent_id: str, arguments: Mapping[str, Any]) -> str:
     resume = peer_sessions.decode_resume(agent)
     prompt = launch_requests.continuation_prompt(
         resume.prompt if resume is not None else json.loads(agent["row"])["prompt"],
-        prompt=arguments.get("prompt") if arguments.get("prompt") is not None else arguments.get("message"),
+        prompt=arguments.get("prompt"),
         instruction=arguments.get("instruction"),
         extra_params=arguments.get("extra_params"),
         supplement=arguments.get("supplement"),
@@ -607,23 +608,27 @@ def receipt(agent_id: str, delivery_id: str) -> dict[str, str]:
         key = _delivery_key(agent_id, delivery_id)
         refusal = {"error": {"type": "Revoked", "message": "届く前に送った側が未配送と確かめた追送である"}}
         sent = agents_db.posted_or_revoked(connection, agent_id, key, refusal)
-    mark = "reserved" if sent["consumed_at"] is None else _settled_mark(json.loads(sent["response"]))
-    return {"mark": mark, "attempt": delivery_class.wake_attempt(delivery_id) or ""}
+    return {"mark": agents_db.sent_mark(sent), "attempt": delivery_class.wake_attempt(delivery_id) or ""}
 
 
 def _delivery_key(agent_id: str, delivery_id: str) -> str:
     return f"send:{agent_id}:{delivery_id}"
 
 
-def _settled_mark(response: Mapping[str, Any]) -> str:
-    delivery, error = response.get("delivery"), response.get("error") or {}
-    if delivery in agents_db.DELIVERED or delivery == "queued":
-        return "accepted"
-    refused = error.get("type") in {"Closed", "Revoked"} or error.get("delivery_class") in {
-        delivery_class.RESENDABLE,
-        delivery_class.REJECTED,
-    }
-    return "not_delivered" if refused or delivery not in {None, "reply_ambiguous"} else "unconfirmed"
+def delivery(agent_id: str, delivery_id: str) -> dict[str, str]:
+    """`show`向けに、追送の配送の状態を、変えずに返す。  pyfltr: allow-comment"""
+    with agents_db.connect() as connection:
+        sent = agents_db.sent(connection, _delivery_key(agent_id, delivery_id))
+    if sent is None:
+        return delivery_records.absent(delivery_id)
+    mark = agents_db.sent_mark(sent)
+    error = (json.loads(sent["response"] or "{}").get("error") or {}) if mark != "accepted" else {}
+    described = {"delivery_id": delivery_id, "mark": mark, "next_action": delivery_records.RECEIPT_ACTION[mark]}
+    if error.get("next_action"):
+        described["next_action"] = error["next_action"]
+    if error.get("message"):
+        described["reason"] = error["message"]
+    return described
 
 
 def effort_target(target: str | None, environment: Mapping[str, str]) -> str | None:
@@ -777,15 +782,5 @@ def shown(agent_id: str, verbose: bool, delivery_id: str | None) -> dict[str, An
         raise unknown(agent_id)
     result = _public(row, (*_SHOW_FIELDS, *_VERBOSE_FIELDS) if verbose else _SHOW_FIELDS)
     if delivery_id is not None:
-        with agents_db.connect() as connection:
-            sent = connection.execute(
-                "SELECT consumed_at, response FROM messages WHERE dedup_key=?", (_delivery_key(agent_id, delivery_id),)
-            ).fetchone()
-        if sent is None:
-            status = "not_delivered"
-        elif sent["consumed_at"] is None:
-            status = "reserved"
-        else:
-            status = "not_delivered" if "message" in (json.loads(sent["response"]).get("error") or {}) else "accepted"
-        result["delivery"] = {"status": status}
+        result["delivery"] = delivery(agent_id, delivery_id)
     return result

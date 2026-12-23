@@ -94,6 +94,8 @@ def test_reader_fit_retarget_continuation_updates_target_set(tmp_path, returned,
         extra_params={"成果物": json.dumps(updated), "レビュー種別": "再レビュー"},
         supplement=supplement,
     )
+    # 担当のプロセスは、組み立て済みの本文をもう一度同じ検査に通す。  pyfltr: allow-comment
+    assert launch_requests.continuation_prompt(prompt, prompt=followup) == followup
     session = state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind, followup_prompts=(followup,))
     if returned == "updated":
         blocks = [blocks[1], blocks[1].replace(paths[1], str(added))]
