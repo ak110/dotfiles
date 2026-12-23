@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit._atk.wi import attachments, batch, bulk_sync, mutations, sync, uwi, uwi_thread
+from agent_toolkit._atk.wi.mutations import targets
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import wi_archive
 from agent_toolkit._common.next_action import ActionableError
@@ -80,6 +81,32 @@ def test_reject_overwrite(notes: Path) -> None:
         mutations.transition_entries(notes, action="hold", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
     assert path.read_text(encoding="utf-8") == "未保存"
     assert _AWI in wi_archive.records(notes)
+
+
+@pytest.mark.parametrize("length", [0, 20, None], ids=["empty", "part", "whole"])
+def test_reopen_after_interruption(notes: Path, length: int | None) -> None:
+    """元のパスへ書いた直後に終わった再開を、次の再開が引き継ぐ。  pyfltr: allow-comment"""
+    path = notes / "2026/01" / _AWI
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_TEXT.encode()[:length])
+    mutations.transition_entries(notes, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL)
+    assert set(wi_archive.records(notes)) == {_UWI}
+    text = path.read_text(encoding="utf-8")
+    assert "state: inbox" in text and "元の本文" in text
+    assert not git_output(notes, "status", "--porcelain")
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_commit_after_interruption_keeps_one_place(notes: Path, edited: bool) -> None:
+    """再開の途中で終わった後の`atk wi commit`は、同じWIをファイルと台帳の両方に保存しない。  pyfltr: allow-comment"""
+    path = notes / "2026/01" / _AWI
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = _TEXT.replace("adopted", "inbox") if edited else _TEXT
+    path.write_text(text, encoding="utf-8")
+    targets.commit_entries(notes)
+    assert path.exists() == edited
+    assert set(wi_archive.records(notes)) == ({_UWI} if edited else {_AWI, _UWI})
+    assert not git_output(notes, "status", "--porcelain")
 
 
 def test_batch_name_conflict(notes: Path) -> None:

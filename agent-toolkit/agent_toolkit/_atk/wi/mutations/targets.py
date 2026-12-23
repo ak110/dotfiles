@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 import re
@@ -12,6 +13,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import restore
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi.constants import (
@@ -29,7 +31,7 @@ from agent_toolkit._atk.wi.repo import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
@@ -266,6 +268,9 @@ class CommitEntriesResult:
 def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = None) -> CommitEntriesResult:
     with _wi_sync.repo_lock(private_notes, timeout=lock_timeout):
         has_remote = _atk_git_sync.has_remote(private_notes)
+        _wi_sync.ensure_mutation_allowed(private_notes)
+        with contextlib.suppress(ActionableError):
+            restore.resolve_duplicates(private_notes)
         status = _git_command.run(["status", "--porcelain"], private_notes, check=True, capture_output=True, text=True)
         changed = bool(status.stdout.strip())
         # 未commitの変更が残ると取り込みは分岐を解消しないため、先にcommitする。  pyfltr: allow-comment
