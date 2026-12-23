@@ -256,8 +256,32 @@ def _load_records_checked(raw_path: str | None, *, allow_partial_records: bool =
         records = list(_iter_record_lines(raw_path, recoveries))
     except _RecordReadError as error:
         return _RecordLoad(None, failure=error.failure)
+    records = _without_kept_copies(records)
     normalized = normalize_entries([record.entry for record in records])
     return _RecordLoad(_with_entries(records, normalized), tuple(recoveries))
+
+
+def _without_kept_copies(records: list[_Record]) -> list[_Record]:
+    """Claude Codeが圧縮で残した行を境界の後へ書き直した分を除く。  pyfltr: allow-comment
+
+    書き直した行は`uuid`だけが新しく、種類と時刻は元の行と同じである。
+    残すと、同じ依頼が2回あったと数え、処理した依頼を未応答と示す。
+    """
+    before: set[tuple[Any, Any]] = set()
+    pending: list[tuple[Any, Any]] = []
+    kept = []
+    for record in records:
+        entry = record.entry
+        if entry.get("type") == "system" and entry.get("subtype") == "compact_boundary":
+            before.update(pending)
+            pending = []
+        elif entry.get("type") in {"user", "assistant", "attachment"} and (at := entry.get("timestamp")):
+            key = (entry["type"], at)
+            if key in before:
+                continue
+            pending.append(key)
+        kept.append(record)
+    return kept
 
 
 def _with_entries(records: list[_Record], entries: list[dict[str, Any]]) -> list[_Record]:
@@ -309,6 +333,7 @@ def _partial_record_load(path: Path) -> _RecordLoad:
         ordinal = entry.get("ordinal")
         previous_ordinal = ordinal if isinstance(ordinal, int) else None
         records.append(_Record(number, text, _analysis_entry(entry)))
+    records = _without_kept_copies(records)
     records = _with_entries(records, normalize_entries([record.entry for record in records]))
     return _RecordLoad(_mark_record_gaps(records, gaps), tuple(recoveries), gaps=tuple(gaps))
 

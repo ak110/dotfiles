@@ -61,8 +61,10 @@ export const compactionNotices = {
   resumed: () => automatedMessage("compact-conversation", "notice",
     "セッションの圧縮が完了した。作業契約と圧縮前の記録から残る工程を復元し、作業を続けてください。"),
   // 直後の復元通知が読み取り先を示すため、ここでは再掲しない。 pyfltr: allow-comment
-  restoreContext: () => automatedMessage("compact-conversation", "notice",
+  restoreContext: ({ kept, omitted }: { kept: boolean; omitted: boolean }) => automatedMessage("compact-conversation", "notice",
     "セッションが圧縮され、圧縮前のやり取りと要約は現在のコンテキストにない。" +
+    (kept ? "この通知に続く入力とツールの結果だけは残した。圧縮の直前に届き、まだ応答していないものなので、復元の後に必ず扱ってください。" : "") +
+    (omitted ? "圧縮の直前に届いた内容の一部は、量が多いためここに残していない。まだ応答していない入力がないか、セッションの要約の末尾と原文で確かめてください。" : "") +
     "直後の復元通知が示す作業契約とセッションの要約を読み、作業状態を復元してください。" +
     "同じ通知が示すスキルと手順書も、作業を再開する前に読み直してください。"),
 };
