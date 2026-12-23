@@ -24,12 +24,13 @@
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
 - `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と配置の尋ね方
+- `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
 
 | 課題 | 比較対象 |
 | --- | --- |
 | `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
 | `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の尋ね方 |
-| `unrequested-ui-review` | 投入前レビュー（`agent-toolkit:delegate/roles/wi-draft-review.subagent.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
+| `unrequested-ui-review` | 投入前レビュー（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
 
 試行の入出力の資料: `agent-toolkit:refine-prompt/references/refine-prompt-trials.md`。
