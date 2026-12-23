@@ -241,7 +241,9 @@ Claude Codeのパイプへの警告は、出してもエージェントがパイ
 - 猶予時にモデルがcronを予約する案は、最初から拒否されたturnでは操作の機会がなく、規範の想起も要るため採らない。
 - Remote Controlを無効にする案は、ユーザーの遠隔操作を失わせるため採らない。
 - 組織設定で省略される`classic.*`への依存を外し、コマンドhookの要求を`turn.complete`へ渡す。
-- コマンドhookが要求の保存、modが再開予約、usage-limit手順が再開後の工程、agents_serverが委譲先の解除待ちを持つ。
+- コマンドhookが要求の保存、modが再開予約、再開の通知が示す`work-contract`の復元の手順が再開後の工程、agents_serverが委譲先の解除待ちを持つ。
+  対象はClaude Codeのメインだけで、解除の予定時刻の後に再開の入力を予約し、一時的な`server_error`も1分・5分・15分の間隔で3回まで再開する。
+  委譲先・サブエージェント・`atk run-skill`・認証や課金のエラー・ユーザーの中止は対象外で、別のターンの開始かCLIの終了で予約を解除する。
   猶予通知の「実行中サブエージェント」は同じ会話のAgentを指し、agents_serverの委譲先の解除待ちへは当てはめない。
 - ホスト挙動の典拠は[mods API](https://code.claude.com/docs/en/plugins/mods/api)と[reference](https://code.claude.com/docs/en/plugins/mods/reference)で、2026年10月14日にClaude Code 2.1.299で確かめた。
   実上限時の`percentUsed`と、猶予後にターンが打ち切られたときのStopFailureの発火は観測しておらず、予約の永続化は検証の範囲に含めない。

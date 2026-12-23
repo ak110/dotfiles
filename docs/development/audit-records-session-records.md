@@ -29,19 +29,19 @@ user役レコードの`text`の先頭が前置きであることも確認する�
 観測はいずれも値を開かずに行った。
 公式文書の2つの節を取得して前掲の記述を確かめ、Codexの記録で`encrypted_content`を持つレコードの`payload.type`を数えて再検証する。
 
-## agent-toolkit/skills/query-session-records/references/session-records.md：セッション記録の形式と照会：2026年9月2日
+## agent-toolkit/skills/query-session-records/SKILL.md：本文の検索：2026年9月2日
 
 2026年9月2日に`~/.claude/projects`配下と`~/.codex/sessions`配下の記録で確認した。
 再検証は両ディレクトリの記録から対象のキーを検索する。
 
-## agent-toolkit/skills/query-session-records/references/session-records.md：Claude Codeの記録：2026年10月6日
+## agent-toolkit/skills/query-session-records/SKILL.md：本文の検索：2026年10月6日
 
 2026年10月6日にClaude Code 2.1.291の本体（`~/.local/share/claude/versions/2.1.291`）を確かめた。
 出力の項目`narration_block_indexes`の説明は該当する`thinking`ブロックを「server summaries of the prose between tool calls, not the model's own reasoning」と記す。
 本体のバイナリを`rg -a -F 'server summaries of the prose between tool calls'`で検索して再検証する。
 検索の手順は`.claude/skills/develop-dotfiles/SKILL.md`「ホスト本体のバイナリの検索」に従う。
 
-## agent-toolkit/skills/query-session-records/references/session-records.md：Claude Codeの記録：2026年10月18日
+## agent-toolkit/skills/query-session-records/SKILL.md：本文の検索：2026年10月18日
 
 既存調査はClaude Code 2.1.301のリポジトリ外のセッション記録に、同じtool_use IDを持つ`assistant`と`api-request-blob`があると報告した。
 写しは`message`に会話と同じ形のcontentを持ち、timestampとuuidを持たない。

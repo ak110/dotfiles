@@ -130,7 +130,7 @@ def test_usage_limit_resume_prompt_is_machine_injected(
     )
     assert generated.returncode == 0, generated.stderr
     assert generated.stdout.startswith('<atk-auto source="usage-limit-resume" kind="notice">\n')
-    document = _SCRIPTS_DIR.parent / "skills/report-to-user/references/usage-limit.md"
+    document = _SCRIPTS_DIR.parent / "skills/work-contract/SKILL.md"
     assert document.is_file()
     assert json.dumps(str(document), ensure_ascii=False) in generated.stdout
     result = _run({"session_id": "usage-limit", "prompt": generated.stdout}, state_dir=tmp_path)

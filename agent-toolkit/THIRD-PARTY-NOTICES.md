@@ -24,8 +24,8 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/draft-wi/SKILL.md`（最も元に近い資料へ戻る、第三者が合否を判定できる条件を置く）。
   - `skills/intake-request/SKILL.md`（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
   - `skills/process-wi/references/lane.md`「複数のWIの一覧を作る時」（記録の原本を1つにする）。
-  - `skills/report-to-user/`（`SKILL.md`・`references/progress.md`・`references/transition.md`）（進捗・判断・報告の原本を1つの作業記録にする）。
-  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`・`references/evidence-and-uwi.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/progress.md`）（進捗・判断・報告の原本を1つの作業記録にする）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/evidence-and-uwi.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
   - `skills/exec-review/SKILL.md`「証拠を残す」（検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする、既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/`（`SKILL.md`・`references/trials.md`・`references/refine-prompt-trials.md`）。

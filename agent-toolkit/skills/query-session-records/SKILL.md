@@ -15,7 +15,13 @@ description: >
 ## 本文の検索
 
 セッションIDか`agents_server`登録簿から記録を特定し、`atk run-script session-review-evidence`か`atk agents logs`で調べる。
-ホスト別の保存場所・形式や検索例が必要なら`agent-toolkit:query-session-records/references/session-records.md`を使う。
+Claude Codeの記録はプロジェクト別のJSONLで、親会話とsubagentの会話に分かれる。
+Codexは`--codex-thread-id`で照会し、ファイルを探す時は`sessions`の日付階層と`archived_sessions`の直下の両方を見る。
+
+```text
+atk run-script session-review-evidence -- --transcript <記録の絶対パス> --grep '(?i)last-modified' --summary-only
+```
+
 巨大なJSONLは全量表示や無制限の全文検索を避け、件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
 
 ## 集計値の典拠
