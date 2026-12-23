@@ -299,6 +299,18 @@ def _structured_background_task_id(value: object) -> str | None:
     return task_id if isinstance(task_id, str) and task_id else None
 
 
+def _multi_select_parts(answer: str, labels: set[str]) -> list[str]:
+    """複数選択の回答を分ける。区切りと同じ文字列を含むラベルは、分けずに1つとして返す。  pyfltr: allow-comment"""
+    words = answer.split(_MULTI_SELECT_SEPARATOR)
+    parts: list[str] = []
+    while words:
+        candidates = ((size, _MULTI_SELECT_SEPARATOR.join(words[:size])) for size in range(len(words), 1, -1))
+        size, part = next((item for item in candidates if item[1] in labels), (1, words[0]))
+        parts.append(part)
+        del words[:size]
+    return parts
+
+
 def _free_text_answers(tool_response: object) -> list[str]:
     if not isinstance(tool_response, dict) or tool_response.get("afkTimeoutMs") is not None:
         return []
@@ -323,7 +335,7 @@ def _free_text_answers(tool_response: object) -> list[str]:
         if not isinstance(answer, str) or not answer.strip() or answer == _NOTES_ONLY_ANSWER:
             continue
         labels, multi_select = labels_by_question.get(question_text, (set(), False))
-        parts = answer.split(_MULTI_SELECT_SEPARATOR) if multi_select else [answer]
+        parts = _multi_select_parts(answer, labels) if multi_select else [answer]
         free_parts = [part for part in parts if part not in labels and part.strip()]
         if free_parts:
             texts.append(_MULTI_SELECT_SEPARATOR.join(free_parts))

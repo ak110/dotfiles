@@ -11,7 +11,7 @@ import re
 import shlex
 
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
-lazy from agent_toolkit._common.heredocs import heredoc_bodies
+lazy from agent_toolkit._common.heredocs import heredoc_bodies, mask_heredoc_bodies
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice_text import BACKUP_COPY_OUTSIDE_TEMP
 lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
@@ -86,7 +86,7 @@ def _runs_ssh_stdin_shell(simple_command: str) -> bool:
 
 
 def _stdin_script_paths(command: str) -> list[str]:
-    lexer = shlex.shlex(command.replace("\\\n", " "), posix=True, punctuation_chars=";&|<>")
+    lexer = shlex.shlex(mask_heredoc_bodies(command).replace("\\\n", " "), posix=True, punctuation_chars=";&|<>")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = False
     try:

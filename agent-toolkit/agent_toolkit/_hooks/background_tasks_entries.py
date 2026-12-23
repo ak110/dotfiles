@@ -55,7 +55,7 @@ def describe_pending_background_entries(
     kinds: collections.abc.Collection[str] = ("agent", "bash", "sendmessage", "mcp"),
     transcript_path: str | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
-    r"""transcript全体からバックグラウンドタスクの起動集合と完了集合を抽出する。
+    r"""transcript全体からバックグラウンドタスクの起動集合と完了集合を抽出する。  pyfltr: allow-comment
 
     `include_sidechain`が偽の場合はメインのStop判定用に非sidechainエントリへ限定する。
     真の場合はSubagentStop判定用にsidechainエントリも走査する。
@@ -73,7 +73,7 @@ def describe_pending_background_entries(
 
     完了通知の記録: 次の3形式から`tool_use_id`を抽出する。
     - 旧形式: 非sidechainのメイン側userエントリの`message.content`内テキストブロックの
-      `<task-notification>`要素の`<tool-use-id>(toolu_[\\w]+)</tool-use-id>`
+      `<task-notification>`要素の`<tool-use-id>`
     - 新形式: `type=="attachment"`かつ`attachment.commandMode=="task-notification"`のエントリの
       `attachment.prompt`文字列（Claude Code 2.1系以降で観測される形式）
     旧形式・新形式とも`<tool-use-id>`要素が欠落する通知は`<task-id>`要素と
