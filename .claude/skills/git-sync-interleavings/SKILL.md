@@ -1,5 +1,4 @@
 ---
-verified-digest: 29276cfabf27a037f9d821e0f0e2a21bd777b2aa0d2c972f8b8840d2b8d0402b
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -9,34 +8,6 @@ description: >
   `_atk/wi/filenames.py`の新しいWIの連番の決め方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/git_sync.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_lock.py
-  - agent-toolkit/agent_toolkit/_atk/config_shared_merge.py
-  - agent-toolkit/agent_toolkit/_atk/wi/entry_merge.py
-  - agent-toolkit/agent_toolkit/_atk/wi/attachments.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_diagnostics.py
-  - agent-toolkit/agent_toolkit/_atk/wi/sync.py
-  - agent-toolkit/agent_toolkit/_atk/wi/background_sync.py
-  - agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/archive.py
-  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer.py
-  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/restore.py
-  - agent-toolkit/agent_toolkit/_atk/wi/restore_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync.py
-  - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions.py
-  - agent-toolkit/agent_toolkit/_atk/wi/mutations/targets.py
-  - agent-toolkit/agent_toolkit/_atk/wi/legacy.py
-  - agent-toolkit/agent_toolkit/_atk/wi/filenames.py
-  - agent-toolkit/agent_toolkit/_atk/wi/mutations/transition_preflight.py
-  - agent-toolkit/agent_toolkit/_git/command.py
-  - agent-toolkit/agent_toolkit/_git/environment.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py
-  - agent-toolkit/agent_toolkit/_atk/loop/message_box.py
-  - agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py
 ---
 
 # private-notesのGit同期の網羅検査
@@ -45,7 +16,7 @@ verifies:
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の網羅検査である。
 スレッドの停止・再開と順序の列挙は `pytilpack.modelcheck.ThreadExplorer` が担い、この検査はGit操作の分類と性質の判定を渡す。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
@@ -70,7 +41,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 - 値を`first`にすると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
-  変数がなければすべて`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
+  変数がなければすべて`skip`になり、通常のテスト（`make test`、CIのpytest）はこの検査を省いて進む。
+  対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 全シナリオで約40分かかるため、通常のテストから外している。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
   この形の実行はホスト全体で1つずつ動くため、プロセスを分けて同時に起動しても速くならない。
@@ -248,7 +220,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避の前後の競合と再開は一般の同期順序の列挙とは別に、実Gitで`wi/archive_writer_test.py`と`wi/restore_test.py`を実行して確かめる。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
-  境界と実Gitの補助試験は`verifies`の対象に含める。
+  境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
   `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定を渡す方法を変えるときは、同期境界の変更として検証する。
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。

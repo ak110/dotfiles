@@ -88,7 +88,7 @@ def metrics(
             value = waits.deferral_count(data)
             if value >= 2:
                 stalled.append({"wi": name, "state": status, "cooldown_count": value})
-        if status != "adopted" or name in bundled:
+        if status != "adopted" or name in bundled or frontmatter.is_observation(data):
             continue
         try:
             at = datetime.datetime.fromisoformat(str(data["adopted_at"]))

@@ -66,9 +66,6 @@ def _json_object(raw: Any) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-_AGY_EVENT_TYPES = frozenset({"init", "step_update", "result"})
-
-
 def _detect_runtime(entries: list[dict[str, Any]]) -> _Runtime | None:
     if any(entry.get("type") == "agent_toolkit_input" or isinstance(entry.get("sessionID"), str) for entry in entries):
         return "opencode"

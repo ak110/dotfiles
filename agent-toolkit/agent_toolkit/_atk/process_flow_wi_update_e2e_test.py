@@ -15,13 +15,11 @@ from agent_toolkit._atk import git_sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _create_lane as _create_lane
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
-from agent_toolkit._testing.process_flow_support import _manifest as _manifest
 from agent_toolkit._testing.process_flow_support import _other_notes as _other_notes
 from agent_toolkit._testing.process_flow_support import _push_wi_update as _push_wi_update
 from agent_toolkit._testing.process_flow_support import _state as _state
@@ -32,27 +30,18 @@ pytestmark = pytest.mark.timeout(120)
 _STALE = "0" * 40
 
 
-@pytest.mark.parametrize("old_inputs", [False, True])
-def test_integration_adopts_wi_updated_after_start(flow: _Flow, old_inputs: bool) -> None:
+def test_integration_adopts_wi_updated_after_start(flow: _Flow) -> None:
     first, second = (_add_awi(flow, title) for title in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)
     flow.ok("wi", "commit")
     flow.assert_notes_synced()
-    first_commit = _implement(flow, record, first)
+    _implement(flow, record, first)
     head = _implement(flow, record, second)
-    # 旧い手順が着手時に控えた版（そのWIを最後に変えたcommit）を、更新の前に取っておく。  pyfltr: allow-comment
-    started = {wi: git_repository.git_output(flow.notes, "log", "-1", "--format=%H", "--", f"*/{wi}") for wi in (first, second)}
     other = _other_notes(flow)
     _push_wi_update(other, first)
     git_repository.run_git(flow.notes, "pull", "--quiet", "--ff-only")
-    wis = [
-        {"name": wi, "commands": [_adopt(flow, wi, commit, legacy_revision=started[wi] if old_inputs else None)]}
-        for wi, commit in ((first, first_commit), (second, head))
-    ]
-    extra = {"wi_revisions": started} if old_inputs else {}
-    manifest = _manifest(flow, wis, **extra)
 
-    code, state, err = _integrate(flow, record, head, manifest)
+    code, state, err = _integrate(flow, record, head)
 
     assert code == 0 and state["phase"] == "finalized", err
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head

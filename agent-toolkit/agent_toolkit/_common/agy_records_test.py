@@ -119,7 +119,7 @@ def test_native_records_preserve_original_and_hook_view(tmp_path: Path) -> None:
     call = canonical[1]["message"]["content"][0]
     assert call["name"] == "Bash" and call["input"]["command"] == "pytest -q"
     assert transcript.read_transcript_bytes(str(path)) == raw.encode()
-    assert transcript.visible_assistant_text(canonical[3]["message"]) == "修正を完了した"
+    assert canonical[3]["message"]["content"][0]["text"] == "修正を完了した"
 
 
 def test_native_discovery_prefers_complete_record(tmp_path: Path) -> None:

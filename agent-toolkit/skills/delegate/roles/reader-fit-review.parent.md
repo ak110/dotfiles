@@ -40,6 +40,7 @@
 ## 受領
 
 全入力成果物の個別判定と`未解決の指摘数`の一致を確認し、`agent-basics:review-standards`に従って実害のある読解阻害を採否記録して実行レビュー等の`読者別探索:`欄へ申告する。
+「分からない」「不安」という評価を画面の文の追加で直す前に、`agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」の2を当てる。
 
 <!-- return-contract:reader-fit-review:start -->
 <!-- 生成元: skills/delegate/roles/reader-fit-review.subagent.md「出力」。手動編集しない。 -->

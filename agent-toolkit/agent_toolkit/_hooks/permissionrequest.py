@@ -28,9 +28,6 @@ _ROTATED_LOG_NAME = "permissionrequest.log.1"
 _LOG_SIZE_LIMIT = 1048576
 
 
-_RECORD_KEYS = ("session_id", "cwd", "tool_name", "tool_input")
-
-
 def main(payload_text: str) -> int:
     _record(payload_text)
     print(

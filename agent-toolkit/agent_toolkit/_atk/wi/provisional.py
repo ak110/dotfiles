@@ -8,10 +8,10 @@ from collections.abc import Mapping
 from typing import NamedTuple
 
 from agent_toolkit._common import atomic_file, state_paths, wi_layout
-from agent_toolkit._git import command, remote
 lazy from agent_toolkit._atk.wi import constants, frontmatter, observation_record, user_comment
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
+lazy from agent_toolkit._git import command, remote
 
 _HEADING = "先行適用"
 _MARKER = f"### {_HEADING}"
@@ -26,6 +26,7 @@ FORMAT_GUIDANCE = f"""最初のH2の`## 反映内容と反映先`の末尾に次
 _COMMON = "agent-toolkit"
 _ORCHESTRATOR = "process-loop"
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 class Policy(NamedTuple):
@@ -136,6 +137,22 @@ def _git(root: pathlib.Path, *args: str) -> str:
     return result.stdout
 
 
+def _head(root: pathlib.Path) -> str:
+    """HEADのcommitを返す。  pyfltr: allow-comment
+
+    ツール呼び出しのたびに照合するため、ブランチの参照がファイルにある通常の形ではGitを起動せずに読む。
+    まとめられた参照（packed-refs）や別の保存形式ではGitへ任せる。
+    """
+    git_directory = root / ".git"
+    with contextlib.suppress(OSError, ValueError):
+        reference = (git_directory / "HEAD").read_text(encoding="utf-8").strip().removeprefix("ref: ")
+        if reference.startswith("refs/heads/"):
+            value = (git_directory / reference).read_text(encoding="utf-8").strip()
+            if _OBJECT_ID.fullmatch(value):
+                return value
+    return _git(root, "rev-parse", "--verify", "HEAD").strip()
+
+
 def _candidates(root: pathlib.Path, head: str) -> set[str]:
     matches = _git(root, "grep", "-l", "-F", _MARKER, head, "--", "20*/*/*.md")
     return {line.partition(":")[2] for line in matches.splitlines()}
@@ -143,7 +160,7 @@ def _candidates(root: pathlib.Path, head: str) -> set[str]:
 
 def _index(root: pathlib.Path) -> dict[str, Policy]:
     # 作業中や保存失敗の本文を読まない。保存とpullのどちらも同じcommitを版に使う。 pyfltr: allow-comment
-    head = _git(root, "rev-parse", "--verify", "HEAD").strip()
+    head = _head(root)
     key = hashlib.sha256(str(root).encode()).hexdigest()
     cache = state_paths.state_dir() / "wi-policies-v4" / f"{key}.json"
     items: dict[str, Policy] = {}
@@ -173,7 +190,7 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
     for path in sorted(paths):
         if _PATH.fullmatch(path) and (item := _policy(_git(root, "show", f"{head}:{path}"))):
             items[path] = item
-    if _git(root, "rev-parse", "--verify", "HEAD").strip() != head:
+    if _head(root) != head:
         raise RuntimeError("先行適用の照合中にprivate-notesが更新された")
     atomic_file.atomic_write(cache, json.dumps([head, items], ensure_ascii=False))
     return items

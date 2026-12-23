@@ -457,7 +457,8 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
         # 版・集約のjobは候補とdevelopでは動かず、配布物のjobは同じソースのReleaseが無い時だけ動く。  pyfltr: allow-comment
-        if name.endswith(("-result", "-build", "-version")):
+        # interleavingは、common-ci-ownerの終了後に入れ替わりで動く。  pyfltr: allow-comment
+        if name == "interleaving" or name.endswith(("-result", "-build", "-version")):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
         shards = matrix.get("shard", [""])

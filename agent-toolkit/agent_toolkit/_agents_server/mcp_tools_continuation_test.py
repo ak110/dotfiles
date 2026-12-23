@@ -385,10 +385,8 @@ async def test_exec_review_short_target_head_is_replaced_on_start_and_rereview(
         assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 2\n対象HEAD: {second}"
         await mcp_tools.send_message(started["session_id"], f"再レビューせよ\nround: 3\n対象HEAD: {second[:9]}")
         assert delivery_payload(backend.prompts[-1]) == f"再レビューせよ\nround: 3\n対象HEAD: {second}"
-        rounds, _, _ = progress_history.review_requests(
-            first, "1", [delivery_payload(prompt) for prompt in backend.prompts[-2:]]
-        )
-        assert rounds == {first: {"1"}, second: {"2", "3"}}
+        requests = progress_history.review_requests(first, "1", [delivery_payload(prompt) for prompt in backend.prompts[-2:]])
+        assert requests == [(first, "1"), (second, "2"), (second, "3")]
 
 
 @pytest.mark.asyncio

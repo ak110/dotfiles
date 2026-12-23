@@ -12,7 +12,13 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
-from agent_toolkit._atk.wi.constants import WI_STATES, WI_TYPES, normalized_wi_type, unrepairable_entry_next_action
+from agent_toolkit._atk.wi.constants import (
+    WI_ACTIVE_STATES,
+    WI_STATES,
+    WI_TYPES,
+    normalized_wi_type,
+    unrepairable_entry_next_action,
+)
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source, parse_target_repo
 from agent_toolkit._atk.wi.frontmatter import write_entry_text
@@ -31,6 +37,7 @@ __all__ = [
     "entry_state_of",
     "entry_type_from_metadata",
     "entry_type_of",
+    "is_active",
     "iter_entries",
     "iter_entry_paths",
     "read_named_entries",
@@ -83,6 +90,7 @@ def append_result_lines(body: str, additions: list[str]) -> str:
 
 
 def without_last_result_section(body: str) -> str:
+    """最後の`## 処理結果`から採否の記録を除き、その前の担当の記録は残す。  pyfltr: allow-comment"""
     if (split := _split_thread_tail(body)) is not None:
         head, tail = split
         rest = without_last_result_section(tail.lstrip("\n")) if tail.strip() else ""
@@ -93,7 +101,10 @@ def without_last_result_section(body: str) -> str:
         if title == "処理結果" and token.map:
             lines = body.split("\n")
             following = headings[index + 1][0].map if index + 1 < len(headings) else None
-            first = "\n".join(lines[: token.map[0]]).rstrip("\n")
+            section = lines[token.map[1] : following[0] if following else len(lines)]
+            recorded = max((offset for offset, line in enumerate(section) if line.startswith("- 採否:")), default=0)
+            kept = token.map[1] + recorded if any(line.strip() for line in section[:recorded]) else token.map[0]
+            first = "\n".join(lines[:kept]).rstrip("\n")
             return first + "\n\n" + "\n".join(lines[following[0] :]) if following else first + "\n"
     return body
 
@@ -105,7 +116,12 @@ def stamp_result(
     now: datetime.datetime,
     commit: CommitMetadata | list[CommitMetadata] | None = None,
     note: str | None = None,
+    answer_note: str | None = None,
 ) -> None:
+    """採否の記録を1つの一覧として足す。
+
+    メモの2行目以降は字下げして同じ項目に収め、メモの中の見出しで節が切れないようにする。  pyfltr: allow-comment
+    """
     body = path.read_text(encoding="utf-8")
     lines = [
         f"- 採否: {outcome}",
@@ -120,8 +136,15 @@ def stamp_result(
             )
         )
     if note:
-        lines.append(f"- メモ: {note}")
+        lines.append("- メモ: " + "\n".join(f"  {line}" if line else line for line in note.splitlines()).removeprefix("  "))
+    if answer_note:
+        lines.append(f"- {answer_note}" if note else f"- メモ: {answer_note}")
     write_entry_text(path, append_result_lines(body, lines))
+
+
+def is_active(private_notes: pathlib.Path, name: str) -> bool:
+    """名前のWIが、終わっておらず、削除もされていないかを返す。  pyfltr: allow-comment"""
+    return any(path.name == name and entry_state_of(path) in WI_ACTIVE_STATES for path in iter_entry_paths(private_notes))
 
 
 def canonical_repo(value: str, cache: dict[str, str | None]) -> str | None:
@@ -233,12 +256,18 @@ def _read_entries(
     for path in iter_entry_paths(private_notes):
         try:
             text = texts.read(path)
-        except UnicodeDecodeError:
+        except UnicodeDecodeError as error:
             if on_undecodable is None:
-                raise
+                raise ActionableError(
+                    Check.DATA.explain(f"UTF-8として読み取れないWIがある: {path}"), next_action=_undecodable_next_action(path)
+                ) from error
             on_undecodable(path)
             continue
         yield path, text
+
+
+def _undecodable_next_action(path: pathlib.Path) -> str:
+    return f"{path}を別名で複製して元の内容を保全し、内容をUTF-8として保存し直す"
 
 
 def warn_undecodable(paths: Iterable[pathlib.Path]) -> None:
@@ -246,7 +275,7 @@ def warn_undecodable(paths: Iterable[pathlib.Path]) -> None:
     for path in paths:
         _outcome.report_warning(
             f"一覧から除外したファイル: UTF-8として読み取れません: {path}",
-            next_action=f"{path}を別名で複製して元の内容を保全し、内容をUTF-8として保存し直す",
+            next_action=_undecodable_next_action(path),
         )
 
 

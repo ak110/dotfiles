@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import threading
@@ -305,7 +306,8 @@ class FamilyCostWarmer:
             if failure is not None:
                 with self._condition:
                     self._worker_failure = failure
-        if not stopping:
+        # systemdの停止は、serveと同時に別プロセスへもSIGTERMを送る。  pyfltr: allow-comment
+        if not stopping and process.returncode != -signal.SIGTERM:
             logger.warning(
                 "推定費用を背景で算出する別プロセスが終了コード%sで終了したため、背景の算出を止めます。"
                 "画面で開いた記録の推定費用はリクエストの中で算出し、次にセッション一覧を走査し直した時に背景の算出を再開します。"

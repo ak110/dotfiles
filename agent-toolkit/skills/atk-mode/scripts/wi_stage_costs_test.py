@@ -806,3 +806,11 @@ def test_table_parallel_lanes_match_serial_with_missing_records(
     monkeypatch.setattr(records, "read_usage", read_other)
     assert main(args) == 0
     assert capsys.readouterr() == serial
+
+
+def test_lane_event_lists_only_wis_settled_by_that_integration() -> None:
+    treatments = {"a.md": "adopt", "b.md": "done", "c.md": "return", "d.md": "continue", "e.md": "reject"}
+    rows = [{"name": name, "treatment": treatment} for name, treatment in treatments.items()]
+    value = {"phase": "finalized", "record_path": "/lanes/lane-01.json", "new_head": "a", "input": {"wis": rows}}
+    [event], _markers = records._lane_events(None, json.dumps(value))  # noqa: SLF001
+    assert event["wis"] == ["a.md", "c.md", "e.md"]

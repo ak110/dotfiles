@@ -1,17 +1,20 @@
 import codecs
 import contextlib
 import contextvars
+import dataclasses
 import json
 import logging
 import ntpath
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import typing
+import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path, PureWindowsPath
 from typing import cast
@@ -78,15 +81,6 @@ def _reclaim_targets(targets: list[typing.Any]) -> list[typing.Any]:
         with contextlib.suppress(psutil.Error, OSError):
             target.kill()
     return _wait_process_resources(alive)
-
-
-def stop_process_tree(process: subprocess.Popen[typing.Any], *, stdin_grace_seconds: float = 0) -> list[str]:
-    """所有する子と停止前に列挙した子孫を回収し、残存のPIDと名前を返す。
-
-    stdin_grace_secondsを指定した呼出元は、標準入力のEOFによる正常終了を先に待つ。
-    その場合もEOFより前に子孫を列挙し、子の終了後に残る子孫まで回収する。pyfltr: allow-comment
-    """
-    return stop_owned_process(process, stdin_grace_seconds=stdin_grace_seconds)[0]
 
 
 def stop_owned_process(
@@ -356,6 +350,9 @@ def run_subprocess(
         return None
 
 
+_SAVE_AS_UTF8 = "このファイルをUTF-8で保存し直して`update-dotfiles`を再実行する"
+
+
 def load_json_dict(
     path: Path,
     default: dict[str, object] | None = None,
@@ -375,6 +372,12 @@ def load_json_dict(
         raw = path.read_text(encoding=encoding)
     except FileNotFoundError:
         return default
+    except UnicodeDecodeError as e:
+        if tag is not None:
+            logger.info(
+                log_format.format_status(tag, f"{path} をUTF-8として読めない: {e}。{_SAVE_AS_UTF8}"), extra=log_format.SHOW
+            )
+        return None
     except OSError as e:
         if tag is not None:
             logger.info(
@@ -410,6 +413,35 @@ def load_json_dict(
             )
         return None
     return cast("dict[str, object]", data)
+
+
+def link_destination(path: Path) -> Path:
+    """ユーザーがリンクにしたファイルを、リンクのまま保って書き換えるための書き込み先を返す。  pyfltr: allow-comment"""
+    return path.resolve() if path.is_symlink() else path
+
+
+def read_settings(path: Path) -> tuple[str | None, dict]:
+    """アプリの設定（コメント付きのJSON）を、元の文字列と内容で返す。  pyfltr: allow-comment
+
+    ファイルがなければ文字列はNoneとする。空のファイルはアプリと同じく設定なしとし、BOMと改行の種類は問わない。
+    読めない内容は、直すファイルを示すValueErrorにする。
+    """
+    try:
+        source = path.read_text(encoding="utf-8", newline="")
+    except FileNotFoundError:
+        return None, {}
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path} をUTF-8として読めません: {error}。{_SAVE_AS_UTF8}") from error
+    text = source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if not text.strip():
+        return source, {}
+    try:
+        data = pytilpack.jsonc.loads(text)
+    except json.JSONDecodeError as error:
+        raise json.JSONDecodeError(f"{path} をJSONとして読めません: {error.msg}", error.doc, error.pos) from error
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} のルートにはJSONオブジェクトが必要です")
+    return source, data
 
 
 def _atomic_write(
@@ -503,36 +535,66 @@ def json_values_equal(left: object, right: object) -> bool:
     return isinstance(left, bool) == isinstance(right, bool) and left == right
 
 
+@dataclasses.dataclass(frozen=True)
+class _Appended:
+    """スカラーで終わる配列の、最後の要素と、その後ろへ足す要素。  pyfltr: allow-comment"""
+
+    last: object
+    values: list[object]
+
+
 def _collect_value_only_updates(
     original: object,
     updated: object,
     path: tuple[str | int, ...] = (),
+    owned: tuple[str, ...] | None = None,
 ) -> dict[Sequence[str | int], object] | None:
+    if path == owned:
+        return {} if json_values_equal(original, updated) else {path: updated}
     if isinstance(original, dict) and isinstance(updated, dict):
         if original.keys() != updated.keys():
             return None
         result: dict[Sequence[str | int], object] = {}
         for key, value in original.items():
-            sub = _collect_value_only_updates(value, updated[key], (*path, key))
+            sub = _collect_value_only_updates(value, updated[key], (*path, key), owned)
             if sub is None:
                 return None
             result.update(sub)
         return result
     if json_values_equal(original, updated):
         return {}
+    if (
+        isinstance(original, list)
+        and isinstance(updated, list)
+        and original
+        and not isinstance(original[-1], (list, dict))
+        and json_values_equal(original, updated[: len(original)])
+    ):
+        return {(*path, len(original) - 1): _Appended(original[-1], updated[len(original) :])}
     if isinstance(original, (list, dict)) or isinstance(updated, (list, dict)):
         return None
     return {path: updated}
 
 
 def _edit_jsonc_values(source: str, updates: Mapping[Sequence[str | int], object]) -> str:
-    """既存パスのスカラー値だけを置換し、BOMと各行の元の改行を維持する。"""
+    """既存パスのスカラー値の置換と配列の末尾への追加だけを行い、BOMと各行の元の改行を維持する。  pyfltr: allow-comment"""
+    appended = {f"appended-{uuid.uuid4()}": value for value in updates.values() if isinstance(value, _Appended)}
+    placeholders = {id(value): name for name, value in appended.items()}
+    updates = {path: placeholders.get(id(value), value) for path, value in updates.items()}
     prefix = "\ufeff" if source.startswith("\ufeff") else ""
     text = source.removeprefix(prefix)
     # jsonc.editの行コメントはLFで終わる。スカラーのJSON表記は物理行を増減させない。
     line_endings = iter(re.findall(r"\r\n?|\n", text))
     edited = pytilpack.jsonc.edit(re.sub(r"\r\n?", "\n", text), updates)
-    return prefix + re.sub("\n", lambda _: next(line_endings), edited)
+    edited = re.sub("\n", lambda _: next(line_endings), edited)
+    for name, value in appended.items():
+        elements = [json.dumps(element, ensure_ascii=False) for element in (value.last, *value.values)]
+        edited = re.sub(
+            rf'(\s*)"{name}"',
+            lambda matched, elements=elements: matched[1] + f",{matched[1]}".join(elements),
+            edited,
+        )
+    return prefix + edited
 
 
 def _insert_root_settings(source: str, additions: dict, *, has_members: bool) -> str:
@@ -554,7 +616,14 @@ def write_settings_hybrid(
     source: str | None = None,
     preserve_bom: bool = False,
     check_source: bool = False,
+    owned: tuple[str, ...] | None = None,
 ) -> bool:
+    """ユーザーの設定を書き換える。リンクはリンク先へ書き、既存のファイルの権限とコメントを保つ。
+
+    `owned`のパスの値は、キーの構成が変わってもその値だけを置き換え、他の場所のコメントを保つ。  pyfltr: allow-comment
+    """
+    path = link_destination(path)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
     expected = source.encode("utf-8") if source is not None else None
 
     def verify_source() -> None:
@@ -567,16 +636,18 @@ def write_settings_hybrid(
 
     def save(content: str) -> bool:
         if not check_source:
-            return atomic_write_bytes(path, content.encode("utf-8"), tag=tag)
+            return atomic_write_bytes(path, content.encode("utf-8"), mode=mode, tag=tag)
         return _atomic_write(
             path,
             lambda tmp: tmp.write(content.encode("utf-8")),
             binary=True,
-            mode=None,
+            mode=mode,
             tag=tag,
             before_replace=verify_source,
         )
 
+    if source is not None and not source.removeprefix("\ufeff").strip():
+        source = None
     unedited = source
     if source is not None and isinstance(original, dict) and isinstance(data, dict):
         additions = {key: value for key, value in data.items() if key not in original}
@@ -584,7 +655,7 @@ def write_settings_hybrid(
             source = _insert_root_settings(source, additions, has_members=bool(original))
             original = original | additions
     if source is not None or (not check_source and path.exists()):
-        updates = _collect_value_only_updates(original, data)
+        updates = _collect_value_only_updates(original, data, owned=owned)
         if updates is not None:
             with contextlib.suppress(KeyError, IndexError, TypeError, ValueError):
                 if source is None:
@@ -592,10 +663,8 @@ def write_settings_hybrid(
                 if updates:
                     source = _edit_jsonc_values(source, updates)
                 return source == unedited or save(source)
-    if check_source:
-        bom = "\ufeff" if preserve_bom and expected is not None and expected.startswith(codecs.BOM_UTF8) else ""
-        return save(bom + json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-    return atomic_write_json(path, data, tag=tag, preserve_bom=preserve_bom)
+    bom = "\ufeff" if preserve_bom and expected is not None and expected.startswith(codecs.BOM_UTF8) else ""
+    return save(bom + json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def atomic_write_json(path: Path, data: object, *, tag: str | None = None, preserve_bom: bool = False) -> bool:

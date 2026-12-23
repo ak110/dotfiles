@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import itertools
 import json
+import os
 import pathlib
 
 import pytest
@@ -15,7 +16,8 @@ from agent_toolkit._agents_server import (
     session_listing,
     shared_layout,
 )
-from agent_toolkit._common import session_registry, status_reader
+from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._common import process_identity, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._testing.agents_server_support import strip_released_resume_info
 
@@ -142,6 +144,18 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
         "next-turn": True,
         "finished-unread": False,
     }
+    assert "name" not in screen_root and screen_root["status"] == "不明"
+    # スーパーバイザーが起動した担当の根は、会話の記録がなくても何の根かを示す。 pyfltr: allow-comment
+    directory = orchestrator_identity.supervisor_directory(state_root)
+    directory.mkdir(parents=True)
+    (directory / "state.json").write_text(json.dumps({"supervisor_id": _ROOT}), encoding="utf-8")
+    [stopped] = session_listing.serve_agent_listing(include_terminated=False)
+    assert (stopped.get("name"), stopped["status"]) == ("process-loop", "終了")
+    process = process_identity.ProcessIdentity.of(os.getpid())
+    assert process is not None
+    (directory / "runner.json").write_text(json.dumps({"process": process.payload()}), encoding="utf-8")
+    [running] = session_listing.serve_agent_listing(include_terminated=False)
+    assert (running.get("name"), running["status"]) == ("process-loop", "稼働中")
 
 
 def test_registry_end_status_over_all_publication_orders(state_root: pathlib.Path) -> None:

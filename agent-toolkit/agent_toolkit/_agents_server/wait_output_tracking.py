@@ -220,20 +220,10 @@ def consume_agents_wait_output(session: SessionState, text: str) -> None:
     要約が長く保存された場合は標準出力が示す保存先を読む。
     結果ファイルの不在は公開前の状態と区別できないため、回収の根拠に用いない。
     ホストが待機を背景実行へ移した場合は結果本文が出力ファイルへ書かれるため、そのパスを記録し、
-    `consume_agents_wait_background_outputs`が判定の直前に読む。
+    `consume_agents_wait_background_outputs_async`が判定の直前に読む。  pyfltr: allow-comment
     """
     collected = _collected_from_wait_output(text)
     session.agents_wait_background_outputs.update(background_output.output_paths(text))
-    _discard_initial_turn_collections(session, collected)
-
-
-def consume_agents_wait_background_outputs(session: SessionState) -> None:
-    """背景実行の`atk agents wait`が出力ファイルへ書いた終了時の結果の孫sessionを追跡から外す。
-
-    孫sessionの終了判定と未観測の記録の直前に呼ぶ。出力ファイルがない、読めない、終了statusの行がない
-    （待機が未完了、または`status: running`だけ）場合は追跡に残す。
-    """
-    collected = _read_background_outputs(tuple(session.agents_wait_background_outputs))
     _discard_initial_turn_collections(session, collected)
 
 

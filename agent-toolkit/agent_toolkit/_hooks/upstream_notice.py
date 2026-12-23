@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import sqlite3
+lazy import logging
 
 from agent_toolkit._common import delegated_session, session_layout
 from agent_toolkit._common.session_state import read_state
@@ -13,7 +13,6 @@ lazy from agent_toolkit._agents_server import delegation_ownership, notice_inbox
 lazy from agent_toolkit._hooks.notice_render import upstream_notice_summary
 
 _FIELD = "upstream_notice_delivery"
-_LOG = logging.getLogger("agent-toolkit.hooks.upstream-notice")
 
 
 def observe(payload: dict, session_id: str) -> str:
@@ -27,7 +26,9 @@ def observe(payload: dict, session_id: str) -> str:
     try:
         return _announce(payload, session_id)
     except OSError, ValueError, sqlite3.Error:
-        _LOG.exception("上り通知の到着を確認できません。atk agents waitで受信箱を確認してください。")
+        logging.getLogger("agent-toolkit.hooks.upstream-notice").exception(
+            "上り通知の到着を確認できません。atk agents waitで受信箱を確認してください。"
+        )
         return ""
 
 

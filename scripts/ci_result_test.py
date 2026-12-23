@@ -138,6 +138,8 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
         "missing-python-lint",
         "failed-python-lint",
         "root-shard-step-cancelled",
+        "interleaving-skipped",
+        "interleaving-failed",
     ],
 )
 def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
@@ -177,7 +179,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 },
             ]
         )
-        assert len(jobs) == 30
+        assert len(jobs) == 31
     elif evidence in {"plugin-failed", "plugin-running"}:
         plugin = next(job for job in jobs if job["name"] == "plugin-version")
         if evidence == "plugin-running":
@@ -216,6 +218,9 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         build["conclusion"] = "success" if evidence == "launcher-built" else "failure"
     elif evidence == "missing-python-lint":
         jobs.remove(next(job for job in jobs if job["name"] == "python-lint-other (3.15)"))
+    elif evidence.startswith("interleaving-"):
+        job = next(job for job in jobs if job["name"] == "interleaving")
+        job["conclusion"] = "skipped" if evidence == "interleaving-skipped" else "failure"
     elif evidence == "failed-python-lint":
         next(job for job in jobs if job["name"] == "python-lint-other (3.15)")["conclusion"] = "failure"
 
@@ -238,6 +243,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         "unexpanded-success",
         "statusline-built",
         "launcher-built",
+        "interleaving-skipped",
     }
     assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
 

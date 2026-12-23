@@ -6,6 +6,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_COOLDOWN_RECHECK_KEY,
     WI_LEASE_KEY,
     WI_LEGACY_LOW_KEY,
+    WI_OBSERVES_KEY,
     WI_OWNER_KEY,
     WI_PRIORITY_KEY,
     WI_STATE_PROCESSING,
@@ -17,6 +18,8 @@ __all__ = [
     "bundled_adoptions",
     "decode_entry_text",
     "has_merge_branch",
+    "is_counted_adoption",
+    "is_observation",
     "normalize_newlines",
     "parse_frontmatter",
     "serialize_frontmatter",
@@ -59,6 +62,16 @@ def bundled_adoptions(adopted: typing.Mapping[str, typing.Mapping[str, typing.An
         for name in metadata.get("depends_on") or ()
         if origin < name and name in adopted and has_merge_branch(adopted[name]) and adopted[name].get("source") == "implement"
     }
+
+
+def is_observation(metadata: typing.Mapping[str, typing.Any]) -> bool:
+    """別のAWIの完成条件を公開後に確かめるだけのAWIかを返す。  pyfltr: allow-comment"""
+    return bool(metadata.get(WI_OBSERVES_KEY))
+
+
+def is_counted_adoption(metadata: typing.Mapping[str, typing.Any]) -> bool:
+    """採用の件数に数えるAWIかを返す。マージ用と公開後の確認は、元の仕事と二重に数えるため外す。  pyfltr: allow-comment"""
+    return not has_merge_branch(metadata) and not is_observation(metadata)
 
 
 def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:

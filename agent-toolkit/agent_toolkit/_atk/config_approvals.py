@@ -27,6 +27,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common import env_values, operation_approvals
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_settings as _config_settings
+lazy from agent_toolkit._atk import config_usage_view
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 lazy from agent_toolkit._common import claude_quota_guard, usage_forecast, usage_settings
 lazy from agent_toolkit._common.usage_settings import temporary_settings
@@ -199,6 +200,20 @@ def normalize(arguments: Sequence[str], operation: object = None) -> dict[str, A
     return values
 
 
+def _validate_change(tool_input: dict[str, Any]) -> None:
+    """実行時に断られる変更について、ユーザーへ承認を求めない。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import config as _config
+    from agent_toolkit._atk import config_screen
+
+    key, value, until = (tool_input.get(name) for name in ("key", "value", "until"))
+    if tool_input["config_subcommand"] == "update":
+        config_screen.validate_update(config_screen.settings_operation(tool_input["operation"]))
+    elif tool_input["config_subcommand"] == "temporary":
+        config_usage_view.validate_temporary(key, value, until)
+    else:
+        _config.validate_set(str(key), value, account=tool_input.get("account"), clear=bool(tool_input.get("clear")))
+
+
 def build_request(tool_input: dict[str, Any], *, scope: str = "once") -> operation_approvals.OperationRequest:
     return {
         "request_id": secrets.token_hex(8),
@@ -364,6 +379,7 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     tool_input = normalize(arguments, operation)
     if tool_input is None:
         raise ValueError(Check.MISTAKE.explain(f"`atk config`の引数として解析できません: {command_text(arguments)}"))
+    _validate_change(tool_input)
     request = build_request(tool_input, scope=args.scope)
     command = command_text(arguments, operation)
     message = render_message(request, command=command, reason=args.reason)

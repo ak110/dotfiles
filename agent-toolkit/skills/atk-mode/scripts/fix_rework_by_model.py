@@ -30,6 +30,9 @@ _FIELD = "\x1f"
 _RECORD = "\x1e"
 # git blameはfixごとに独立しており、プロセスの起動待ちが大半を占めるため並行させる。  # pyfltr: allow-comment
 _WORKERS = 8
+_WINDOW = datetime.timedelta(days=7)
+# 同じ作業内のレビュー対応による書き換えを除く。  # pyfltr: allow-comment
+_MIN_AGE = datetime.timedelta(hours=3)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -123,14 +126,12 @@ def collect(
     until: datetime.datetime,
     *,
     paths: list[str],
-    window: datetime.timedelta,
-    min_age: datetime.timedelta,
     now: datetime.datetime,
 ) -> dict[str, Any]:
     since_ts = int(since.timestamp())
     until_ts = int(until.timestamp())
-    window_s = int(window.total_seconds())
-    min_age_s = int(min_age.total_seconds())
+    window_s = int(_WINDOW.total_seconds())
+    min_age_s = int(_MIN_AGE.total_seconds())
     observed_limit = int(now.timestamp()) - window_s
     population = _commits(repository, since_ts, until_ts, paths)
     observed = {commit.oid: commit for commit in population if commit.time <= observed_limit}
@@ -167,8 +168,8 @@ def collect(
         "since": since.astimezone().isoformat(),
         "until": until.astimezone().isoformat(),
         "paths": paths,
-        "window_days": window.total_seconds() / 86400,
-        "min_age_hours": min_age.total_seconds() / 3600,
+        "window_days": _WINDOW.total_seconds() / 86400,
+        "min_age_hours": _MIN_AGE.total_seconds() / 3600,
         "commits": len(observed),
         "excluded_unobserved_commits": unobserved,
         "fix_commits_examined": len(fixes),
@@ -185,8 +186,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "期間内の非merge commitを、最初のCo-Authored-By trailerのモデル別に数え、"
-            "追加行の中央値と、観測期間内にfixで書き換えられたcommitの割合をJSONで標準出力へ書く。"
-            "観測期間を経ていないcommitは数えず、件数だけを示す。"
+            "追加行の中央値と、3時間後から7日後までにfixで書き換えられたcommitの割合をJSONで標準出力へ書く。"
+            "書かれてから7日を経ていないcommitは数えず、件数だけを示す。"
         )
     )
     parser.add_argument(
@@ -200,13 +201,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--until", required=True, help="期間の終了。ISO 8601。日付だけならローカル0時")
     parser.add_argument(
         "--path", action="append", dest="paths", help="対象パス。複数指定可。省略時はagent-toolkitとagent-basics"
-    )
-    parser.add_argument("--window-days", type=float, default=7.0, help="fixによる書き換えを数える観測期間の日数（既定7）")
-    parser.add_argument(
-        "--min-age-hours",
-        type=float,
-        default=3.0,
-        help="同じ作業内のレビュー対応を除くため、書かれてからこの時間未満の書き換えを数えない（既定3）",
     )
     args = parser.parse_args(argv)
     try:
@@ -226,8 +220,6 @@ def main(argv: list[str] | None = None) -> int:
             since,
             until,
             paths=args.paths or list(DEFAULT_PATHS),
-            window=datetime.timedelta(days=args.window_days),
-            min_age=datetime.timedelta(hours=args.min_age_hours),
             now=datetime.datetime.now().astimezone(),
         )
     except RuntimeError as error:

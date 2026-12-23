@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import refs as _git_refs
+from agent_toolkit._git import remote as _git_remote
 
 KEY = "target_branch"
 
@@ -133,8 +134,8 @@ def requested_filter(args: argparse.Namespace, repo_ids: tuple[str, ...], branch
         )
     raw = args.target_repo[0] if isinstance(args.target_repo, list) and args.target_repo else args.target_repo
     worktree: pathlib.Path | None = None
-    if isinstance(raw, str) and pathlib.Path(raw).expanduser().exists():
-        worktree = pathlib.Path(raw).expanduser().resolve()
+    if isinstance(raw, str) and (local_path := _git_remote.existing_local_path(raw)) is not None:
+        worktree = local_path.resolve()
     elif raw is None or getattr(args, "target_repo_defaulted", False):
         toplevel = _git_command.run(["rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
         worktree = pathlib.Path(toplevel.stdout.strip()) if toplevel.returncode == 0 else None

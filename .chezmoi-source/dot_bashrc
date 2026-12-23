@@ -344,7 +344,7 @@ function _show_status() {
 }
 PROMPT_COMMAND=${PROMPT_COMMAND//history -a;/}
 PROMPT_COMMAND=${PROMPT_COMMAND//_show_status;/}
-PROMPT_COMMAND="history -a;_show_status;${PROMPT_COMMAND}"
+PROMPT_COMMAND="_show_status;history -a;${PROMPT_COMMAND}"
 
 # tmuxのウィンドウ表示でコマンド実行中と待機中を見分けるため、実行状態を
 # ペイン単位ユーザーオプション @cmd_running へ通知する。表示側は ~/.tmux.conf が

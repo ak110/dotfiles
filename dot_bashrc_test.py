@@ -549,7 +549,7 @@ printf 'PROMPT:%s\\n' "$PROMPT_COMMAND"
     prompt_line = next(line for line in completed.stdout.splitlines() if line.startswith("PROMPT:"))
     prompt_command = prompt_line.removeprefix("PROMPT:")
 
-    assert prompt_command.startswith("history -a;_show_status;")
+    assert prompt_command.startswith("_show_status;history -a;")
     assert prompt_command.endswith("_tmux_cmd_idle;")
     assert prompt_command.count("_tmux_cmd_idle;") == 1
 
@@ -584,7 +584,7 @@ printf 'DEBUG:%s\\n' "$(trap -p DEBUG)"
     )
     outside_lines = outside.stdout.splitlines()
 
-    assert next(line for line in outside_lines if line.startswith("PROMPT:")).endswith("history -a;_show_status;")
+    assert next(line for line in outside_lines if line.startswith("PROMPT:")).endswith("_show_status;history -a;")
     assert next(line for line in outside_lines if line.startswith("DEBUG:")) == "DEBUG:"
     assert not outside_call_log.exists()
 
@@ -724,3 +724,23 @@ def test_bashrc_clears_only_the_previous_shared_mypy_cache(tmp_path: pathlib.Pat
             check=True,
         )
         assert result.stdout == expected
+
+
+def test_prompt_shows_exit_code_of_last_command(tmp_path: pathlib.Path) -> None:
+    result = subprocess.run(
+        [
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-i",
+            "-c",
+            '. "$1"\n(exit 3) | true\neval "$PROMPT_COMMAND"',
+            "bash",
+            str(BASHRC),
+        ],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "TERM": "dumb"},
+        check=False,
+    )
+    assert "Exit code: 3 0" in result.stdout

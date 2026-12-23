@@ -40,6 +40,11 @@ _FIELD_USES = {
         "readinessとlane_deferred・progress_findings",
         "公開後の観測の再開区分・期限・反映の事実を、本文の書き方によらず判定する。手入力しない",
     ),
+    "observed_by": ("transitionsの採用の処理結果", "元のAWIの採用に、未確認の条件が残ることと分けた先を示す。手入力しない"),
+    "observes": (
+        "frontmatter.is_observationとis_counted_adoption",
+        "公開後の確認だけのAWIを、レーンの未割当と採用の件数から外し、元のAWIへつなぐ。手入力しない",
+    ),
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
     "operation_approval_last_use": ("atk wi showで消費記録を読む", "承認を消費した実行を追跡する。手入力しない"),
     "permission_request": ("operation_permissions", "承認対象の操作を限定する。手入力しない"),

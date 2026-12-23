@@ -29,6 +29,7 @@ from agent_toolkit._testing.config_support import (
     _saved,
     _write_config,
 )
+from agent_toolkit._testing.user_directories import replace_user_directories
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
@@ -58,7 +59,7 @@ def test_shared_config_reaches_second_clone_and_local_duplicate_moves_to_shared(
     assert capsys.readouterr().out == override + "\n"
     with monkeypatch.context() as other_host:
         other_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(first))
-        other_host.setattr(platformdirs, "user_state_dir", lambda *_args, **_kw: str(tmp_path / "first-state"))
+        replace_user_directories(other_host, state=tmp_path / "first-state")
         assert _main(tmp_path, "config", "get", "claude_code_mode") == 0
         assert capsys.readouterr().out == model + "\n"
     assert _main(tmp_path, "config", "temporary", "clear") == 0
@@ -380,3 +381,18 @@ def test_restoring_the_default_reports_only_the_saved_value_and_an_active_overri
     else:
         assert code == 2
         assert f"実効値は別の設定を優先している: {source}" in captured.err
+
+
+def test_get_is_not_blocked_by_an_unrelated_invalid_setting(tmp_path, capsys):
+    _write_config(tmp_path, {"serve_port": "99999", "agents_concurrency": "3"})
+    assert _main(tmp_path, "config", "get", "private_notes", "agents_concurrency") == 0
+    assert capsys.readouterr().out.splitlines()[1] == "3"
+    assert _main(tmp_path, "config", "get", "serve_port") == 2
+    assert "serve_port" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [("remove", "remote_hosts", "absent"), ("snapshot", "--observe-usage")])
+def test_rejected_operation_does_not_guide_to_change_a_setting(tmp_path, capsys, argv):
+    assert _main(tmp_path, "config", *argv) == 2
+    error = capsys.readouterr().err
+    assert "理由に示された指定か値を直して再実行する" in error and "atk config set" not in error

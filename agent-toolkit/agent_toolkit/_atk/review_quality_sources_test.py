@@ -212,7 +212,14 @@ def test_adoption_window_ignores_merges_and_other_types(tmp_path: pathlib.Path) 
     end = start + datetime.timedelta(days=1)
     files = {}
     for number, (kind, at, extra) in enumerate(
-        (("awi", start, "kind: bug"), ("awi", end, ""), ("awi", start, "merge_branch: fix/a"), ("uwi", start, "")), 1
+        (
+            ("awi", start, "kind: bug"),
+            ("awi", end, ""),
+            ("awi", start, "merge_branch: fix/a"),
+            ("awi", start, "observes: x.md"),
+            ("uwi", start, ""),
+        ),
+        1,
     ):
         files[f"2026/12/20261210-100000-{number:03}.md"] = (
             f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: adopted\n"

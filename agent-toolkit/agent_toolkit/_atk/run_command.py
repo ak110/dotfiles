@@ -323,7 +323,6 @@ def execute(
     *,
     verification: bool = False,
     capture_inputs: bool = True,
-    input_files: tuple[pathlib.Path, ...] = (),
     extra_env: dict[str, str] | None = None,
     descendant_slot: bool = False,
     slot_wait_timeout: float | None = None,
@@ -447,7 +446,6 @@ def execute(
                     timeout,
                     directory,
                     capture_inputs=capture_inputs,
-                    input_files=input_files,
                     extra_env=extra_env,
                     on_descendant_wait=record_descendant_wait if descendant_slot else None,
                 )
@@ -555,9 +553,7 @@ def execution_conditions(environment: dict[str, str] | None = None) -> Execution
     }
 
 
-def _different_verification_inputs(
-    observed: dict[str, Any], argv: list[str], cwd: pathlib.Path, input_files: tuple[pathlib.Path, ...]
-) -> str | None:
+def _different_verification_inputs(observed: dict[str, Any], argv: list[str], cwd: pathlib.Path) -> str | None:
     version = observed.get("verification_inputs_version")
     if type(version) is not int or version != verification_inputs.VERSION:
         return "保存済み検証の入力の同定方式が異なる"
@@ -565,7 +561,7 @@ def _different_verification_inputs(
     if previous is None:
         cause = observed.get("verification_inputs_failure")
         return "保存済み検証の入力を同定できていない" + (f"（{cause}）" if isinstance(cause, str) and cause else "")
-    current = verification_input_attributes(argv, cwd, input_files=input_files)
+    current = verification_input_attributes(argv, cwd)
     if current is None:
         return "現在の検証入力を同定できない"
     if previous != current:
@@ -579,7 +575,6 @@ def reusable_success(
     cwd: pathlib.Path,
     *,
     equivalent_head: str | None = None,
-    input_files: tuple[pathlib.Path, ...] = (),
     next_action: str = "適合する成功記録が無ければ、必要な検証を実行してください",
 ) -> dict[str, Any] | None:
     """照合先のHEADを変える場合、入力同一性は呼び出し側で確かめる。pyfltr: allow-comment"""
@@ -589,7 +584,6 @@ def reusable_success(
         cwd,
         identity={"argv_digest": argv_digest(argv)},
         equivalent_head=equivalent_head,
-        input_files=input_files,
         next_action=next_action,
     )
 
@@ -602,7 +596,6 @@ def _reusable_success(
     identity: _Identity,
     equivalent_head: str | None,
     next_action: str,
-    input_files: tuple[pathlib.Path, ...] = (),
 ) -> dict[str, Any] | None:
     try:
         observed = json.loads(path.read_text(encoding="utf-8"))
@@ -666,7 +659,7 @@ def _reusable_success(
             for key in ("child_exit_code", "wrapper_exit_code")
         ):
             return None
-        if reason := _different_verification_inputs(observed, argv, cwd, input_files):
+        if reason := _different_verification_inputs(observed, argv, cwd):
             outcome.report_warning(
                 f"保存済み検証を再利用しない: {path}: {reason}",
                 next_action=next_action,
@@ -761,7 +754,6 @@ def _execute(
     directory: pathlib.Path,
     *,
     capture_inputs: bool,
-    input_files: tuple[pathlib.Path, ...],
     extra_env: dict[str, str] | None = None,
     on_descendant_wait: Callable[[_DescendantWait], None] | None = None,
 ) -> tuple[CommandRecord, int, str | None]:
@@ -774,7 +766,7 @@ def _execute(
     pyfltr_evidence = _pyfltr_run_evidence(argv, cwd, child_env) if capture_inputs else None
     git_head, git_status = _git_state(cwd)
     inputs, inputs_failure = (
-        verification_inputs.identify(argv, cwd, input_files=input_files)
+        verification_inputs.identify(argv, cwd)
         if capture_inputs and git_head is not None and git_status == []
         else (None, None if not capture_inputs else "作業ツリーがcleanでない")
     )
@@ -869,7 +861,7 @@ def _execute(
     )
     metadata["verification_inputs_version"] = verification_inputs.VERSION if capture_inputs else None
     if child_exit_code == 0 and inputs is not None:
-        after, after_failure = verification_inputs.identify(argv, cwd, input_files=input_files)
+        after, after_failure = verification_inputs.identify(argv, cwd)
         if after is None:
             inputs, inputs_failure = None, f"実行後に{after_failure}"
         elif after != inputs:

@@ -169,12 +169,19 @@ def _is_standard_library(entry: Path, base: Path) -> bool:
 
 
 def _run_script(script: Path, arguments: list[str]) -> int:
-    import runpy
+    from importlib.machinery import SourceFileLoader
+    from types import ModuleType
 
     sys.argv[:] = [str(script), *arguments]
     code = 0
     try:
-        runpy.run_path(str(script), run_name="__main__")
+        # `runpy.run_path`は毎回コンパイルするため、importと同じ形でコンパイル結果を再利用する。  pyfltr: allow-comment
+        compiled = SourceFileLoader("__main__", str(script)).get_code("__main__")
+        assert compiled is not None
+        module = ModuleType("__main__")
+        module.__file__ = str(script)
+        sys.modules["__main__"] = module
+        exec(compiled, module.__dict__)  # noqa: S102 -- 起動対象のスクリプトを処理系と同じく実行する
     except SystemExit as exc:
         code = _exit_code(exc.code)
     except KeyboardInterrupt:

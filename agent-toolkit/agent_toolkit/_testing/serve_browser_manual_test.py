@@ -20,6 +20,19 @@ def test_manual_atk_requires_cli_directory(tmp_path: Path) -> None:
     assert not (root / "private-notes").exists()
 
 
+def test_another_checkout_is_not_served_as_the_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """作業ツリーと別の版（導入済みの版など）を、作業ツリーの画面として配信しない。  pyfltr: allow-comment"""
+    (tmp_path / "agent-toolkit" / "agent_toolkit").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    (root := tmp_path / "empty").mkdir()
+    with pytest.raises(SystemExit, match="2"):
+        serve_browser_manual._manual_browser_main(["fixture", str(root)])
+    assert "env -u PYTHONPATH" in capsys.readouterr().err
+    assert not list(root.iterdir())
+
+
 def test_manual_cli_registers_repositories_and_reuses_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(atk, "main", calls.append)

@@ -17,7 +17,7 @@ from pathlib import Path
 import pydantic
 lazy import httpx
 
-from pytools._internal import ecoutilities_args
+from pytools._internal import common, ecoutilities_args
 
 _RANDOM_TAKE = 64
 _BLOCK_SIZE = 256
@@ -37,7 +37,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     # 処理対象ごとの失敗を捕捉して続行するモードは失敗件数を返し、1件以上なら終了コード1で終える。
     failures = 0
     if args.mode == "YearMonthFolder256":
-        year_month_folder_256(args.dirs)
+        failures = year_month_folder_256(args.dirs)
     elif args.mode == "DeleteEmptyFolders":
         failures = delete_empty_folders(args.dirs)
     elif args.mode == "FixGVBByFileName":
@@ -51,7 +51,8 @@ def main(args: argparse.Namespace | None = None) -> None:
     sys.exit(1 if failures else 0)
 
 
-def year_month_folder_256(dirs: list[str]) -> None:
+def year_month_folder_256(dirs: list[str]) -> int:
+    failures = 0
     for dir_str in dirs:
         base = Path(dir_str)
         files = sorted(
@@ -76,15 +77,24 @@ def year_month_folder_256(dirs: list[str]) -> None:
             for src in block:
                 dst = folder / src.name
                 if str(src).casefold() != str(dst).casefold():
+                    if dst.exists():
+                        failures += 1
+                        print(
+                            f"移動先に同名のファイルがあるためスキップ: {src} -> {dst}。両方を保持します。"
+                            "どちらかの名前を変えて再実行してください。",
+                            file=sys.stderr,
+                        )
+                        continue
                     shutil.move(str(src), str(dst))
                 print(dst)
+    return failures
 
 
 def delete_empty_folders(dirs: list[str]) -> int:
     failures = 0
     for dir_str in dirs:
         base = Path(dir_str)
-        subdirs = [p for p in base.rglob("*") if p.is_dir()]
+        subdirs = [p for p in base.rglob("*") if p.is_dir() and not common.is_link_like(p)]
         subdirs.sort(key=str, reverse=True)
         for d in subdirs:
             try:
@@ -185,7 +195,7 @@ def run_download_custom(sites_file: str) -> int:
         )
         return 0
     sites = load_sites(path)
-    with httpx.Client(timeout=_HTTP_TIMEOUT) as client:
+    with httpx.Client(timeout=_HTTP_TIMEOUT, follow_redirects=True) as client:
         return download_custom_sites(sites, client)
 
 

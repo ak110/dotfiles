@@ -1,4 +1,5 @@
 import base64
+import dataclasses
 import importlib.util
 import io
 import json
@@ -449,6 +450,37 @@ def test_remote_helper_applies_the_same_exclusion_as_the_local_listing(tmp_path:
 
     assert remote == local == {str(corpus["spoken"]), str(corpus["codex_spoken"])}
     assert all("has_user_message" not in entry for entry in _helper_list(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_half_of_a_cut_emoji_on_a_remote_host_keeps_its_list_readable(tmp_path: pathlib.Path) -> None:
+    remote = tmp_path / "remote"
+    project = remote / ".claude" / "projects" / "proj"
+    for name, message in (("whole", "無事な発話"), ("cut", "切れた\ud83d")):
+        record = _write(project / f"{name}.jsonl", [])
+        entry = {"type": "user", "timestamp": "2026-09-01T00:00:00Z", "message": {"content": message}}
+        record.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    environment = {**os.environ, "HOME": str(remote), "CODEX_HOME": str(remote / "codex")}
+    helper = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
+    resident = subprocess.run(
+        [sys.executable, str(helper), "serve"],
+        input='{"id": 1, "op": "list"}\n',
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        env=environment,
+    )
+    (listed,) = [row for line in resident.stdout.splitlines() if (row := json.loads(line))["type"] == "response"]
+    context = dataclasses.replace(
+        _context(tmp_path / "local", remote_hosts=["remote-host"]), runner=_helper_runner(environment, only_op="list")
+    )
+
+    entries, warnings = await sessions.list_sessions(context)
+
+    assert listed["ok"] and {entry["first_user_message"] for entry in listed["entries"]} == {"無事な発話", "切れた?"}
+    assert {entry.first_user_message for entry in entries} == {"無事な発話", "切れた?"}
+    assert not warnings
 
 
 @pytest.mark.asyncio

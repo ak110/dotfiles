@@ -4,15 +4,12 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
-from agent_toolkit._atk.wi import repo, user_comment
+from agent_toolkit._atk.wi import repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
 from agent_toolkit.atk_test import _write_awi_file
 
 _AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
-
-
-_USER_COMMENT_ERROR = "失敗: " + user_comment.AGENT_USER_COMMENT_EDIT_ERROR
 
 
 def _set_state(path: pathlib.Path, state: str) -> pathlib.Path:

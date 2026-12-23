@@ -49,7 +49,6 @@ from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import ActionableError
 
 CONFIG_KEY = "agents_concurrency"
-DEFAULT_SETTING = "1.5x"
 POLL_SECONDS = 1.0
 
 ADMITTED_GRACE_SECONDS = 60.0

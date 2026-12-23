@@ -3,10 +3,10 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
-import logging
 import pathlib
 import sqlite3
 from collections.abc import AsyncGenerator, Generator, Iterable
+lazy import logging
 
 from agent_toolkit._common import file_lock, session_layout, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -15,7 +15,6 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import wait_journal
 lazy from agent_toolkit._agents_server.file_operations import run_file_operation
 
-_LOG = logging.getLogger(__name__)
 _LOOKUP_CHUNK = 500
 """`lookup_many`が1文で照会するsessionの上限。SQLiteの変数の上限（古い版で999）より小さく取る。  pyfltr: allow-comment"""
 
@@ -160,7 +159,9 @@ def refresh_statusline(root: pathlib.Path) -> bool:
             payload = {"version": 1, "sessions": [dict(zip(keys, row, strict=True)) for row in rows]}
             atomic_write(_database(root).parent.parent / "delegation-statusline.json", json.dumps(payload))
     except OSError, sqlite3.Error:
-        _LOG.warning("statusLineの参照を更新できない。移譲済みの担当を指定してtransfer_ownershipを再実行する", exc_info=True)
+        logging.getLogger(__name__).warning(
+            "statusLineの参照を更新できない。移譲済みの担当を指定してtransfer_ownershipを再実行する", exc_info=True
+        )
         return False
     return True
 

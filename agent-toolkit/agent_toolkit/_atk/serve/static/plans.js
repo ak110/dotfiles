@@ -262,7 +262,7 @@ function setupSentinelObserver() {
 
 async function refreshFiles(timing = {}) {
   try {
-    const res = await timedFetch("plans", BASE_PATH + "/api/plans/files", {}, timing);
+    const res = await timedFetch("plans", BASE_PATH + "/api/plans/files", {fresh: true}, timing);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     files = await res.json();
     listLoaded = true;

@@ -169,7 +169,7 @@ def _maintain(mise_bin: Path) -> bool:
 
 def _maintenance_key(mise_bin: Path) -> str | None:
     cwd = setup_mise_tools.working_tree_with_config()
-    configs = setup_mise_common.run_mise(mise_bin, ["config", "ls", "--json", "--tracked-configs"], cwd=cwd)
+    configs = setup_mise_common.run_mise(mise_bin, ["config", "ls", "--json"], cwd=cwd)
     installed = setup_mise_common.run_mise(mise_bin, ["ls", "--json"], cwd=cwd)
     version = setup_mise_common.run_mise(mise_bin, ["--version"])
     if (

@@ -21,7 +21,7 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "run",
     ): "標準ライブラリだけの中継が、担当を子に持たないツールのプロセスを止め、Popenの終了待機で回収する",
     (
-        "agent-toolkit/scripts/launch.py",
+        "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py",
         "_stop_server_process",
     ): "stdlibだけのbootstrapで、独立sessionとして起動した子のprocess groupを有限時間で回収する",
     (
@@ -231,9 +231,12 @@ def test_timeouts_and_kills_use_process_tree_helpers():
 
 def test_bootstrap_stop_exception_is_limited_to_its_owned_helper():
     source = "def _stop_server_process(process):\n    process.kill()\n"
-    assert not _violations(pathlib.Path("agent-toolkit/scripts/launch.py"), source)
+    assert not _violations(pathlib.Path("agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py"), source)
     assert _violations(pathlib.Path("agent-toolkit/agent_toolkit/atk.py"), source)
-    assert _violations(pathlib.Path("agent-toolkit/scripts/launch.py"), source.replace("_stop_server_process", "main"))
+    assert _violations(
+        pathlib.Path("agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py"),
+        source.replace("_stop_server_process", "main"),
+    )
 
 
 def test_native_update_stop_exception_is_limited_to_tree_owner():

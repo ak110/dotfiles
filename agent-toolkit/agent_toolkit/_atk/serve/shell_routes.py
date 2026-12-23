@@ -1,4 +1,3 @@
-import asyncio
 import dataclasses
 import functools
 import html
@@ -19,6 +18,7 @@ from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._atk.serve.remote import read_failure_payload, read_failure_status
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import web_input as wi_web_input
@@ -264,7 +264,7 @@ def register_shell_routes(app: quart.Quart) -> None:
         return png_response(assets.ICON_512_PNG)
 
 
-def no_store(body: str, content_type: str, *, status: int = 200) -> quart.Response:
+def no_store(body: str | bytes, content_type: str, *, status: int = 200) -> quart.Response:
     return quart.Response(body, status=status, content_type=content_type, headers={"Cache-Control": "no-store"})
 
 
@@ -310,7 +310,9 @@ def read_error_response(error: Exception) -> quart.Response:
 
 
 def json_no_store(payload: typing.Any) -> quart.Response:
-    return no_store(json.dumps(payload, ensure_ascii=False), "application/json; charset=utf-8")
+    # 会話の記録には、UTF-8にできない絵文字の片割れが入ることがある。  pyfltr: allow-comment
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8", "replace")
+    return no_store(body, "application/json; charset=utf-8")
 
 
 def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) -> None:
@@ -403,8 +405,8 @@ def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) ->
 
 
 def _subscription_stream(
-    subscribe: typing.Callable[[], typing.Awaitable[asyncio.Queue[str]]],
-    unsubscribe: typing.Callable[[asyncio.Queue[str]], typing.Awaitable[None]],
+    subscribe: typing.Callable[[], typing.Awaitable[NoticeQueue]],
+    unsubscribe: typing.Callable[[NoticeQueue], typing.Awaitable[None]],
 ) -> quart.Response:
 
     current_state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]

@@ -517,8 +517,6 @@ _DAEMON_HELPER = _codex(11, "codex-code-mode-host", "managed-daemon")
 
 _UPDATE_LOOP = _codex(12, "codex app-server", "update-loop")
 
-_STDIO_DELEGATION = _codex(13, "codex app-server", "session")
-
 
 def _dirty_snapshot(local: pathlib.Path) -> tuple[str, str, str, dict[str, bytes]]:
     return (

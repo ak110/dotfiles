@@ -356,17 +356,14 @@ async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarne
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness, width: int) -> None:
-    """同じ画面の本文（要点・介入のタブ）の左端が1つにそろうことを確かめる。  pyfltr: allow-comment
-
-    「前回集計」は比べない。広い画面ではタブの右に置くもので、集計が30分たつ毎時0分と30分の直後にだけ現れる。
-    """
+    """同じ画面の本文（状況欄の先頭と介入のタブ）の左端が1つにそろうことを確かめる。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/process-loop")
     await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
     await page.locator("#process-loop-log-button").click()
     await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
-    texts = await element_boxes(page.locator("#process-loop-status-summary"))
+    texts = await element_boxes(page.locator(".process-loop-status-tools > :not([hidden])").first)
     await page.locator("#process-loop-intervene-button").click()
     # pyfltr: allow-comment 介入のタブの最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
     first = page.locator("#process-loop-intervene-form > :not([hidden])").first

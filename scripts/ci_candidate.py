@@ -16,6 +16,7 @@ from agent_toolkit._common.state_paths import state_dir
 from agent_toolkit._git import remote as git_remote
 
 _PREFIX = "ci-candidate/"
+_RELEASED = "master"
 _REQUIRED_FILE_COUNT = 200
 _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
@@ -28,6 +29,7 @@ _DESCRIPTION = (
     "レーンの作業ツリーでは、CI全体が要る変更だけを、統合先ごとに1レーンずつの順番で通す。"
     "順番は、統合先へ入った時、CIが失敗した時、候補を直すcommitを足した時、blockedを報告した時、担当が終わった時に次のレーンへ移る。"
     "順番が来た時に統合先が進んでいれば終了2を返すので、統合先を取り込んでから再実行する。"
+    "候補がorigin/masterを含まない時は、pushせずに終了2を返す。"
     "--required-onlyは実行レビューの前に使い、手元で確かめられない変更がある時だけ、順番に並ばずに候補のCIを待つ。"
     "時間内に終わらない時は終了2、CIの結果を照会できない時は終了3を返し、どちらも一時ブランチを残す。"
     "同じ引数で再実行すると同じrunの待機を再開する。"
@@ -140,6 +142,18 @@ def _remote_head(branch: str) -> str:
     return _remote_heads(branch).get(branch, "")
 
 
+def _missing_released(candidate: str) -> str | None:
+    """候補が含まない`master`の先頭を返す。含むか、originに`master`がなければNone。
+
+    `master`だけにある採番や修正を含まない候補は、更新の試験などが必ず落ちる。  pyfltr: allow-comment
+    """
+    if not _remote_head(_RELEASED):
+        return None
+    _run("git", "fetch", "--quiet", "origin", f"+refs/heads/{_RELEASED}:refs/remotes/origin/{_RELEASED}")
+    released = _run("git", "rev-parse", f"refs/remotes/origin/{_RELEASED}")
+    return None if lane_records.is_ancestor(pathlib.Path.cwd(), released, candidate) else released
+
+
 def _delete(branch: str, candidate: str) -> None:
     remote = _remote_head(branch)
     if remote == candidate:
@@ -191,6 +205,12 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
+        if (released := _missing_released(candidate)) is not None:
+            print(
+                f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、pushしなかった。"
+                f"次の操作: `git merge origin/{_RELEASED}`で取り込んでから、同じ引数で再実行する。"
+            )
+            return wait_ci.EXIT_TIMEOUT
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)
         code = wait_ci.main(["--write-baseline", str(baseline), "--sha", candidate, *target])
