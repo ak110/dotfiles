@@ -422,6 +422,40 @@ def test_wi_history_is_read_in_one_git_process(
     assert calls == ["log", "cat-file"]
 
 
+def test_history_outlasts_default_query_limit_and_reports_timeout(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, codex, repo = dataset
+    limits: list[float | None] = []
+    original = git_command.run
+
+    def run(_arguments: Any, cwd: Any = None, *, timeout: float | None = None, **_kwargs: Any) -> Any:
+        limits.append(timeout)
+        return original(["-c", "alias.stall=!sleep 30", "stall"], cwd=cwd, capture_output=True, text=True, timeout=0.2)
+
+    monkeypatch.setattr(git_command, "run", run)
+    options = ["--since", "2026-10-12", "--claude-projects-dir", str(claude), "--codex-sessions-dir", str(codex)]
+    script = argparse.Namespace(script_name="cost-metrics", script_args=["--", *options, "--private-notes", str(repo)])
+    assert run_script.dispatch(script) == 2
+    event = json.loads(capsys.readouterr().out)
+    assert event["kind"] == "error"
+    assert "時間上限" in event["text"] and str(repo) in event["text"]
+    assert "負荷" in event["next_action"]
+    assert limits[0] is not None and limits[0] > git_command.LOCAL_QUERY_TIMEOUT_SECONDS
+
+
+def test_history_git_failure_reports_reason(
+    dataset: tuple[Path, Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude, codex, _ = dataset
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    options = ["--since", "2026-10-12", "--claude-projects-dir", str(claude), "--codex-sessions-dir", str(codex)]
+    script = argparse.Namespace(script_name="cost-metrics", script_args=["--", *options, "--private-notes", str(outside)])
+    assert run_script.dispatch(script) == 2
+    assert "not a git repository" in json.loads(capsys.readouterr().out)["text"]
+
+
 @pytest.mark.parametrize("invalid", ["type: awi\nstate: `adopted`", "type: awi\nstate: broken"])
 def test_history_invalid_wi_identifies_path_and_commit(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], invalid: str

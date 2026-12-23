@@ -22,12 +22,13 @@ from typing import Any
 import session_ci_first_runs as ci_first_runs
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
-from agent_toolkit._atk import config_settings, output_file, review_table, session_record_format
+from agent_toolkit._atk import config_settings, git_sync_diagnostics, output_file, review_table, session_record_format
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
     background_priority,
+    diagnostic_redaction,
     host_homes,
     model_pricing,
     private_notes,
@@ -111,8 +112,18 @@ def _new_week(day: str) -> dict[str, Any]:
 
 
 def _git(repo: Path, *args: str) -> str:
-    result = git_command.run(args, cwd=repo, capture_output=True, text=True, check=True)
+    # 全履歴の照会は約10秒かかり、混んだホストでは照会の既定の上限（30秒）を超える。  pyfltr: allow-comment
+    result = git_command.run(args, cwd=repo, capture_output=True, text=True, check=True, timeout=300)
     return result.stdout
+
+
+def _failure_text(error: Exception) -> str:
+    if isinstance(error, subprocess.TimeoutExpired) and git_command.timeout_cwd(error) is not None:
+        return git_sync_diagnostics.git_timeout_reason(error)
+    if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+        detail = error.stderr.decode("utf-8", errors="replace") if isinstance(error.stderr, bytes) else error.stderr
+        return f"{error} {diagnostic_redaction.diagnostic_excerpt(detail.strip(), tail_chars=600)}"
+    return str(error)
 
 
 def _history(repo: Path) -> list[tuple[str, str, datetime.datetime]]:
@@ -600,7 +611,7 @@ def _add_ci_first_runs(
         try:
             found, problems = ci_first_runs.first_runs(repo, since, until)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            issues.append({"repository": repo, "missing": f"実行一覧を取得できない: {error}"})
+            issues.append({"repository": repo, "missing": f"実行一覧を取得できない: {_failure_text(error)}"})
             continue
         units.extend(found)
         issues.extend({"repository": repo, "missing": problem} for problem in problems)
@@ -848,13 +859,15 @@ def main(argv: list[str] | None = None) -> int:
             mcp_rows, coverage["mcp_tool_calls"] = measure_mcp_tool_calls(
                 state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
             )
-    except (ValueError, OSError, yaml.YAMLError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, yaml.YAMLError, subprocess.SubprocessError) as error:
         print(
             json.dumps(
                 {
                     "kind": "error",
-                    "text": str(error),
-                    "next_action": "次の操作: 日時と記録・private-notesの所在、Git履歴の読取権限を確認して再実行する",
+                    "text": _failure_text(error),
+                    "next_action": "次の操作: ホストの負荷が下がってから再実行する"
+                    if isinstance(error, subprocess.TimeoutExpired)
+                    else "次の操作: 日時と記録・private-notesの所在、Git履歴の読取権限を確認して再実行する",
                 },
                 ensure_ascii=False,
             )
