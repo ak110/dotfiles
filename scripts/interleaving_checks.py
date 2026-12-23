@@ -128,7 +128,6 @@ CHECKS = (
             f"{_ATK}/wi/deferred_merge.py",
             f"{_ATK}/wi/partial_record.py",
             f"{_ATK}/lane_integration_steps.py",
-            f"{_ATK}/lane_plan_save.py",
             f"{_ATK}/lane_integration_input.py",
             f"{_ATK}/lane_activity.py",
             f"{_ATK}/lane_allocation_interleaving_test.py",

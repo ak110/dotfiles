@@ -13,7 +13,6 @@ from agent_toolkit._testing.process_flow_support import (
     _create_lane,
     _edit_elsewhere,
     _Flow,
-    _generate,
     _implement,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -27,8 +26,7 @@ pytestmark = [
 @pytest.mark.parametrize("incomplete", [False, True])
 def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool) -> None:
     wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
-    selection, _ = _generate(flow, dict.fromkeys(wis, "lane-01"))
-    record = _create_lane(flow, selection, "lane-01")
+    record = _create_lane(flow, "lane-01", *wis)
     tree = pathlib.Path(record["worktree"])
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git
@@ -112,8 +110,7 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
 def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
     """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
     wi = _add_awi(flow, "first")
-    selection, _ = _generate(flow, {wi: "lane-01"})
-    record = _create_lane(flow, selection, "lane-01")
+    record = _create_lane(flow, "lane-01", wi)
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git
     monkeypatch.setattr(
@@ -136,7 +133,7 @@ def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow
     flow.ok("wi", "start-processing", following, "--target-repo", str(flow.repo))
     path = pathlib.Path(record["record_path"])
     saved = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps(saved | {"selection_file": None, "wis": [following]}), encoding="utf-8")
+    path.write_text(json.dumps(saved | {"wis": [following]}), encoding="utf-8")
     tree = pathlib.Path(record["worktree"])
     (tree / "second").write_text("続き", encoding="utf-8")
     args[args.index("--reviewed-head") + 1] = successor = git_repository.commit_all(tree, f"feat: 続き\n\nWI: {following}")

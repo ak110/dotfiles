@@ -6171,12 +6171,6 @@
     "選定した項目の列を持つ最上位の欄名。": 1,
     "選定結果の項目の列を新しい欄名へそろえて返す。 最上位が写像で、`選定`か旧欄名`decisions`の値が列の場合だけ列を返し、それ以外は`None`を返す。 写像である項目は旧欄名を新しい欄名へ置き換えた複製を返し、写像でない項目はそのまま返す。 同じ項目に新旧の欄名が並ぶ場合は新しい欄名の値を採用する。": 1
   },
-  "agent-toolkit/agent_toolkit/_plan/selection_estimate.py": {
-    "依存・資源を守る決定論的な構成の見込みを返す。最短性は保証しない。 `machine_limit`はagents_serverがマシン全体で同時に作業させる委譲先の上限で、モデルの同時数をこの値で頭打ちにする。 上限を超える分は起動の順番待ちになり、並行して進まないためである。Noneは上限なしを表す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_plan/selection_estimate_test.py": {
-    "選定のモデル同時数がマシン全体の上限を超える場合、超えた分は順番待ちとして見込む。": 1
-  },
   "agent-toolkit/agent_toolkit/_plan/structure/agent_basics_documents_test.py": {
     "判定は配置の型だけを見るため、実在しない架空のスキルで型ごとに確かめる。": 1
   },
@@ -7706,24 +7700,6 @@
     "公開問い合わせを実行する。": 1,
     "曜日を公開問い合わせから返す課題。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection.py": {
-    "目標の設定は先行する`check`の呼び出しで検証済みのため、ここでは読込の失敗が起きない。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_allocation_test.py": {
-    "巨大成分と独立成分の配分も候補件数から決まる上限へそろえる。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_diagnostics_test.py": {
-    "選定入力の失敗診断を検証する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_integration_test.py": {
-    "mergeが読んだ後でmark-integratedを完了させ、実時間の待機なしで書込の順を固定する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_loading.py": {
-    "選定結果を読み、YAML構文、欄名、必須の欄および値の型を確かめて返す。 ファイルを開けない失敗はパスの誤りとして、読めた内容の誤りは選定結果の修正として、別の次の操作を付けて送出する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_transfer_test.py": {
-    "初回a.md（lane-01）と、追加b.md・c.md（lane-02）、追加d.md（lane-03）を持つ選定を保存する。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/compaction_record.py": {
     "一意なClaudeセッション記録だけを返し、不明な記録で圧縮を置き換えない。": 1,
     "公開modから受け取ったmain会話IDを、既存の原本記録へ解決する。": 1
@@ -7794,19 +7770,6 @@
   "agent-toolkit/skills/atk-mode/scripts/delegation_prompt_test.py": {
     "サーバー側の生成は全体作業契約の解決を前提とするため、実行環境の会話を探索せずに解決できるよう明示する。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/generate_selection_test.py": {
-    "wi listの公開JSON Linesが持つfilenameとstalenessの形を使う。": 1,
-    "個々の有限値の合計が非有限になっても保存前に拒否する。": 1,
-    "公開された選定操作で定型欄を生成して保存し、不正入力の拒否と追加時の履歴保持を確かめる。": 1,
-    "同じ公開生成から合流し、形式・係数・根拠の不整合で既存保存物を保全する。": 1,
-    "同じ既存レーンへ合流する公開操作の入力を組み立てる。": 1,
-    "意味判断の欠落は推測で埋めず、成功済み保存先を変更しない。": 1,
-    "新形式の型違反と工程別の積の不一致は、初回保存先を変更しない。": 1,
-    "未分離の総経過と未計測の待ちは、工程別実測へ置き換えず除外理由と待ちの推定を保存する。": 1,
-    "生成経路でも移転前の保存値を拒否し、所属修正後に同じ候補を保存できる。": 1,
-    "積は正しくても参照なしの非1係数は受理しない。": 1,
-    "隔離した実CLIで旧住所の未取得から編集・一覧・処理開始・完成条件取得まで進む。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/improvement_intake.py": {
     "受付結果と処置をJSONで返す。失敗時は記録の成功を返さない。": 1,
     "観測の受付とメインの処置結果を保存する。正式WIは生成しない。": 1
@@ -7832,16 +7795,6 @@
   "agent-toolkit/skills/atk-mode/scripts/run_commit_test.py": {
     "競合待機者がいてもhookを自己待機させず、commit終了後に次の検証へ枠を返す。": 1,
     "競合状態の故障注入を他の検証から分離し、このテストの子だけで同じ枠を共有する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/selection_contract.py": {
-    "候補情報と意味判断から選定の定型欄を生成し、既知の欄と型を確認する。本文との関係は呼出側が判定する。": 1,
-    "共有待ちの秒数を新しく確定する入力に、算定の区分がなければ送出する。 読取では算定のない保存済みの選定を受理するが、新しく生成する選定と追加の合流入力は未計測と実測を必ず区別させる。 追加側の待ちは合流後の全体の値になるため、区分が欠けると既存側の`実測`を引き継いで未計測を実測と取り違える。": 1,
-    "意味判断を保持し、候補情報と確定入力から定型欄を生成する。分類とモデルは推測しない。": 1,
-    "最終レーンへ渡す費用更新だけを受理する。省略は呼出側で判定する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/selection_merge_test.py": {
-    "公開された選定の統合操作が保存する結果と、失敗時に原本を保持することを検証する。": 1,
-    "追加後の件数やレーン名を初回の算定へ使わず、失敗時に保存先を保持する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_conversation.py": {
     "中ほどを省くユーザー発話と委譲元の依頼に残す、下限のUTF-8バイト数。": 1,

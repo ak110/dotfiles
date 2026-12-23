@@ -96,12 +96,10 @@ def claim(
     callers: frozenset[str],
     *,
     requested: collections.abc.Set[str] = frozenset(),
-    partial: bool = True,
 ) -> Claims:
     """割り当てるWIのうち`inbox`で着手できるものを`processing`にする。
 
-    `requested`は今回新しく割り当てるWIで、その全てを他が所有していれば割り当てる意味が無いため失敗する。
-    `partial=False`（選定原本による割り当て）は、外すWIが1件でもあれば着手せずに失敗する。  pyfltr: allow-comment
+    `requested`は今回新しく割り当てるWIで、その全てを他が所有していれば割り当てる意味が無いため失敗する。  pyfltr: allow-comment
     """
     notes = private_notes.default_private_notes()
     targets = sorted(set(names))
@@ -110,7 +108,7 @@ def claim(
     for attempt in range(1, _ATTEMPTS + 1):
         plan = _plan(notes, targets, callers)
         taken = {name for name, _reason in plan.taken}
-        if taken and (not partial or (requested or set(targets)) <= taken):
+        if taken and (requested or set(targets)) <= taken:
             raise ValueError(
                 Check.OWNER.explain(
                     f"割り当てるWIを別の会話か場所が処理中: {'、'.join(reason for _name, reason in plan.taken)}。"

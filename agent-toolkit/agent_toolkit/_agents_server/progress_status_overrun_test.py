@@ -9,7 +9,7 @@ from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 
 
-@pytest.mark.parametrize("broken", [None, "json", "schema", "selection", "empty_wis", "processed_wis", "label", "legacy_shape"])
+@pytest.mark.parametrize("broken", [None, "json", "schema", "empty_wis", "processed_wis", "label", "legacy_shape"])
 def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, capsys, broken):
     repo = ConfiguredRepository("github.com/example/test", tmp_path, tmp_path / ".git", "develop")
     root = tmp_path / "lanes"
@@ -53,8 +53,6 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
         (records / "lane-09.json").write_text("{", encoding="utf-8")
     elif broken == "schema":
         write("lane-10", "invalid")
-    elif broken == "selection":
-        write("lane-10", [released], selection_file=[])
     elif broken == "empty_wis":
         write("lane-11", "")
     elif broken == "processed_wis":
@@ -79,10 +77,10 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     assigned = progress_evidence.Assignments(
         complete=True,
         lane_records={
-            (repo.key, "running-session"): progress_evidence.LaneEvidence("lane-02", frozenset({running}), frozenset()),
-            (repo.key, "wrong-session"): progress_evidence.LaneEvidence("lane-04", frozenset({foreign_live}), frozenset()),
-            (repo.key, "old-processed-session"): progress_evidence.LaneEvidence("lane-05", frozenset({released}), frozenset()),
-            (repo.key, "old-recovered-session"): progress_evidence.LaneEvidence("lane-06", frozenset({released}), frozenset()),
+            (repo.key, "running-session"): progress_evidence.LaneEvidence("lane-02", frozenset({running})),
+            (repo.key, "wrong-session"): progress_evidence.LaneEvidence("lane-04", frozenset({foreign_live})),
+            (repo.key, "old-processed-session"): progress_evidence.LaneEvidence("lane-05", frozenset({released})),
+            (repo.key, "old-recovered-session"): progress_evidence.LaneEvidence("lane-06", frozenset({released})),
         },
         lane_worktrees={
             (repo.key, "running-session"): tmp_path / "lane-02",
@@ -107,7 +105,6 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
     monkeypatch.setattr(progress_status.session_state, "read_state", lambda _session: {})
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args, **_kwargs: assigned)
     monkeypatch.setattr(progress_findings, "inspect_scope", lambda *_args: observed)
-    monkeypatch.setattr(progress_findings, "priority_publications", lambda *_args: ([], []))
     monkeypatch.setattr(progress_evidence_lifecycle, "worktree_activity", lambda *_args: {})
     monkeypatch.setattr(progress_evidence_lifecycle, "publication_problems", lambda *_args: ())
     for member in ("_sessions", "_versions", "_released_leftovers", "_resources"):

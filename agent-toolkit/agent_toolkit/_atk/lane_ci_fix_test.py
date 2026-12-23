@@ -25,7 +25,6 @@ def _verification_environment(record: pathlib.Path, monkeypatch: pytest.MonkeyPa
         return {}, 0, None
 
     monkeypatch.setattr(lane_integration_steps.run_command, "execute", execute)
-    monkeypatch.setattr(lane_integration_steps.lane_plan_save, "prepare", lambda *_args: (False, None, None))
     monkeypatch.setattr(lane_integration_steps, "_range_input_files", lambda *_args: [])
     monkeypatch.setattr(lane_integration_steps._lane_records, "persist_observed", lambda _record, _key, observed: observed)  # noqa: SLF001
     state: dict[str, Any] = {"completed": [], "input": {"manifest": {}}}
@@ -54,7 +53,7 @@ def test_ci_fix_launch_marks_lane_and_integration_verification_requests_priority
     assert lane_records.mark_ci_fix(tmp_path / "other") is None
     assert lane_records.mark_ci_fix(worktree) == record
     assert _verification_environment(record, monkeypatch, "verification-0") == {delegated_session.SLOT_PRIORITY_ENV: "1"}
-    assert _verification_environment(record, monkeypatch, "plan-save") is None
+    assert _verification_environment(record, monkeypatch, "wis:20261208-000000-001.md:0") is None
 
 
 def test_ci_fix_mark_is_removed_with_the_lane_record(tmp_path: pathlib.Path) -> None:

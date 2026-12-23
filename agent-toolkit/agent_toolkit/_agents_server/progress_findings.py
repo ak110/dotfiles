@@ -28,8 +28,6 @@ CATEGORY_LABELS: dict[str, str] = {
     "tracked_merge": "取り込み結果待ち（再割当不要）",
     "answered_uwi": "回答済みで未着手のUWI",
     "overrun": "見込み超過",
-    "unpushed": "統合済み・未反映",
-    "old_integrated": "旧統合済み表示の要照合",
     "observation_owner": "反映後観測の担当なし",
     "late_start": "着手・再開待ち",
     "unassigned": "処理可能な担当なし",
@@ -102,18 +100,6 @@ def start_status(
     if ready_since is None or not math.isfinite(ready_since) or ready_since > now:
         return "unknown"
     return "action" if now - ready_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
-
-
-def current_restart(body: str, at: float) -> bool:
-    """再実装へ戻した記録より後に、その作業を始めたかを返す。記録の時刻が無ければ確かめられない。  pyfltr: allow-comment"""
-    from agent_toolkit._agents_server.progress_history import checked, read_timestamp
-    from agent_toolkit._atk.wi import observation_record
-
-    value = observation_record.read(body)
-    if value is None or value.observing:
-        return False
-    recorded = checked(lambda: read_timestamp(value.recorded_at, at), None)
-    return recorded is not None
 
 
 type TransferStatus = Literal[
@@ -449,53 +435,6 @@ def classify_new_wis(rows: Sequence[NewWorkItem]) -> tuple[list[NewWorkItem], li
     return pending_merges, regular, tracked
 
 
-def priority_publications(
-    progress: ProgressWiSnapshot,
-    assigned: progress_evidence.Assignments,
-    extra_selections: tuple[pathlib.Path, ...] = (),
-) -> tuple[list[dict[str, str]], list[pathlib.Path]]:
-    from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle
-
-    selections: dict[tuple[str, str, str, str], set[tuple[str | None, tuple[pathlib.Path, str] | None]]] = {}
-    unreadable = []
-    for path in sorted(set(extra_selections) | assigned.selections):
-        parsed = progress_evidence.priority_selections(path.absolute())
-        if parsed is None:
-            unreadable.append(path)
-        else:
-            for repo, branch, name, lane, head, record in parsed:
-                checked_reflection = (path.absolute().parent, record) if record is not None else None
-                selections.setdefault((repo, branch, name, lane), set()).add((head, checked_reflection))
-    rows = []
-    for scope in progress.repositories:
-        if scope.problem:
-            continue
-        repo = scope.repository
-        for (repo_id, branch, name, lane), evidence in sorted(selections.items()):
-            if repo_id != repo.repo_id or repo.branch not in (None, branch):
-                continue
-            if len(evidence) == 1:
-                head, reflection = next(iter(evidence))
-                stage, action = progress_evidence_lifecycle.priority_publication(
-                    scope, assigned, name, lane, branch, expected_head=head, reflection_record=reflection
-                )
-            else:
-                stage, action = "unknown", "先行公開を指す選定原本が複数あるため同じ公開単位を照合する"
-            rows.append({"target": repo.key, "branch": branch, "wi": name, "lane": lane, "stage": stage, "next_action": action})
-    return rows, unreadable
-
-
-PRIORITY_PUBLICATION_STAGES = {
-    "ci_failed": "CI失敗",
-    "awaiting_reflection": "CI成功・反映未確認",
-    "reflected": "反映済み",
-    "ready": "起動候補",
-    "running": "稼働中",
-    "blocked": "解除条件待ち",
-    "unknown": "証拠未確認",
-}
-
-
 def collect_progress_findings(
     session_id: str,
     progress: ProgressWiSnapshot,
@@ -508,14 +447,12 @@ def collect_progress_findings(
     from agent_toolkit._agents_server.progress_history import processing_times
     from agent_toolkit._atk.loop import lane_presence
     from agent_toolkit._atk.managed_temp import find_session_temp
-    from agent_toolkit._atk.wi import constants, observation_record, uwi_scan
+    from agent_toolkit._atk.wi import constants, uwi_scan
 
     assigned = progress_evidence.assignments(session_id, progress, state, now)
     processing_times_at = cache(processing_times)
     complete = assigned.complete
     overrun_rows: list[tuple[float, str, str, str]] = []
-    unpushed_rows: list[tuple[str, str]] = []
-    old_integrated_rows: list[tuple[str, str, str]] = []
     observation_owner_rows: list[tuple[str, str]] = []
     late_start_rows: list[tuple[float, str, str]] = []
     unassigned_rows: list[tuple[str, str, Usage | None, bool]] = []
@@ -577,35 +514,6 @@ def collect_progress_findings(
                     since = "選定確認から" if fallback else "processingから"
                     detail = f"{since}{format_elapsed(elapsed)}、採用{samples}件中央値{format_elapsed(expected)}"
                     overrun_rows.append((-elapsed, key, wi, detail))
-        old_marks = {wi for target, wi in assigned.integrated_marks if target == key}
-        current = {
-            entry[0].name: entry[2]
-            for entry in scope.entries
-            if entry[0].name in old_marks and entry[3] in constants.WI_PROCESSABLE_STATES and entry[4] == constants.WI_TYPE_AWI
-        }
-        for wi in progress_evidence_lifecycle.awaiting_push(
-            scope, assigned, frozenset(entry[0].name for entry in scope.entries)
-        ):
-            unpushed_rows.append((key, wi))
-        for wi, body in sorted(current.items()):
-            identity = (key, wi)
-            owner = assigned.for_wi(key, wi)
-            event = assigned.started.get(identity)
-            reflected, waiting, _ = records.get(wi, (None, None, None))
-            value = observation_record.read(body)
-            if waiting is True or scope.readiness.blocked_reasons.get(wi):
-                status = "待機中"
-            elif owner is True and event and event[1] and current_restart(body, event[0]):
-                status = "実再開を確認"
-            elif wi in observations and reflected is True:
-                status = "反映後の観測・採否が残る"
-            elif wi in ready and value is not None and not value.observing:
-                status = "再実装が残る"
-            elif wi in ready and owner is False:
-                status = "処理可能・担当なし"
-            else:
-                status = "現在の担当・成果を未確認"
-            old_integrated_rows.append((key, wi, status))
         for wi in sorted(observations):
             reflected, waiting, available = records.get(wi, (None, None, None))
             if wi in observed.scheduled_observations or (wi not in ready and scope.readiness.blocked_reasons.get(wi)):
@@ -667,15 +575,6 @@ def collect_progress_findings(
                 verify_capacity = True
         if observed.unattended:
             unassigned_target_rows.append((key, observed.divisions, observed.unattended[0]))
-    priority_rows, unreadable_selections = priority_publications(progress, assigned)
-    for item in priority_rows:
-        if item["stage"] in {"ci_failed", "awaiting_reflection", "unknown", "ready"}:
-            description = PRIORITY_PUBLICATION_STAGES[item["stage"]]
-            lane_issue_rows.append(
-                (item["target"], f"先行公開 {item['lane']} {item['wi']}", f"{description}。{item['next_action']}")
-            )
-    for path in unreadable_selections:
-        unconfirmed_rows.append(("", f"先行群の選定原本を確認する: {path}"))
     for key, issue in progress_evidence_lifecycle.publication_problems(progress, assigned):
         lane_issue_rows.append((key, "公開", issue))
     for key, session, issue in progress_evidence_lifecycle.verification_problems(assigned):
@@ -709,8 +608,6 @@ def collect_progress_findings(
 
     register("answered_uwi", tuple(f"{target} {wi}" for target, wi in sorted(set(answered_uwi_rows))))
     register("overrun", tuple(f"{target} {wi}（{detail}）" for _, target, wi, detail in sorted(overrun_rows)))
-    register("unpushed", tuple(f"{target} {wi}" for target, wi in sorted(set(unpushed_rows))))
-    register("old_integrated", tuple(f"{target} {wi}（{status}）" for target, wi, status in sorted(old_integrated_rows)))
     register("observation_owner", tuple(f"{target} {wi}" for target, wi in sorted(set(observation_owner_rows))))
     register(
         "late_start",
