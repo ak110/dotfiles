@@ -324,3 +324,18 @@ def test_serve_error_with_details_is_one_candidate_before_and_after_severity_is_
         results.append(operations.check(root, [], 100000)[1]["candidates"])
     assert results[0] == results[1]
     assert [row["count"] for row in results[0]] == [1]
+
+
+@pytest.mark.parametrize(
+    ("priority", "message", "times", "expected"),
+    [
+        (4, "WARNING 週次の作業の判定を起動できない", [0], []),
+        (4, "WARNING 週次の作業の判定を起動できない", [0, 900], []),
+        (4, "WARNING 週次の作業の判定を起動できない", [0, 900, 1800], [("warning", 3)]),
+        (6, "INFO app-server daemonは自動再起動しない", [0, 900, 1800], []),
+    ],
+    ids=["single", "twice", "every-15-minutes", "routine-information"],
+)
+def test_warning_repeated_at_long_intervals_is_a_candidate(priority, message, times, expected):
+    events = [(float(stamp), priority, message) for stamp in times]
+    assert [(row["kind"], row["count"]) for row in operations._candidates(events)] == expected

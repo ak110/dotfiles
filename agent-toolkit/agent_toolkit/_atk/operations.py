@@ -38,6 +38,7 @@ _EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exi
 _UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
 _LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
+_REPEATED_WARNINGS = 3
 # 件ごとに変わる識別子（ハッシュ・UUID・日時）と数。原因の比較から外す。  pyfltr: allow-comment
 _VARIABLE = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{8,}(?:-[0-9a-f]{4,})*|\d{8}T\d+|\d+)(?![0-9A-Za-z])")
 
@@ -209,7 +210,9 @@ def _candidates(events: list[tuple[float, int, str]]) -> list[_Candidate]:
     result: list[_Candidate] = []
     for (kind, cause), stamps in groups.items():
         stamps.sort()
-        if kind != "error" and not any(b - a <= 300 for a, b in zip(stamps, stamps[1:], strict=False)):
+        # 間隔が長くても、同じ警告が繰り返されていれば続いている失敗とみなす。  # pyfltr: allow-comment
+        repeated = kind == "warning" and len(stamps) >= _REPEATED_WARNINGS
+        if kind != "error" and not repeated and not any(b - a <= 300 for a, b in zip(stamps, stamps[1:], strict=False)):
             continue
         result.append({"kind": kind, "cause": cause, "count": len(stamps), "first": _iso(stamps[0]), "last": _iso(stamps[-1])})
     return result
