@@ -928,6 +928,14 @@ def test_claude_reserve_release_keeps_other_temporary_settings(tmp_path, capsys,
     assert config_resolution.claude_weekly_guard_enabled() is True
 
 
+def test_past_deadline_is_rejected_and_keeps_other_temporary_settings(tmp_path, capsys):
+    config_usage.update_temporary(_BUDGET, "5", None)
+    past = "1970-01-01T00:00:50+00:00"
+    assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "false", "--until", past) == 2
+    assert "期限が過ぎている" in capsys.readouterr().err
+    assert _shown_temporary(tmp_path, capsys)["effective"] == {_BUDGET: "5"}
+
+
 def test_claude_reserve_and_other_deadlines_expire_separately(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
     usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})

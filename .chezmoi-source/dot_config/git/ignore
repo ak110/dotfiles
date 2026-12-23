@@ -1,7 +1,8 @@
 # 一般
 Thumbs.db
 core
-core.*
+!core/
+core.[0-9]*
 *~
 *.swp
 

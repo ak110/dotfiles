@@ -137,6 +137,13 @@ def restore_worktree(ref: str) -> bool:
     return restored
 
 
+def record_saved_worktree(ref: str) -> None:
+    record_git_recovery(
+        f"未コミット内容は作業ツリーへ戻さず、{ref}に残しています。"
+        f"git statusで進行中の操作がないことを確かめてから、git stash apply --index {ref}で復元してください。"
+    )
+
+
 def record_git_recovery(message: str) -> None:
     """復元・回復の結果と次の操作を画面、永続ログ、同期結果へ残す。"""
     update_dotfiles_runtime.logger.warning(message)

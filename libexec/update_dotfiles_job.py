@@ -30,6 +30,7 @@ from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob  # no
 from update_stopped_services import resume as resume_stopped_services  # noqa: E402
 
 _TIMEOUT = 7200
+_STOP_GRACE_SECONDS = 60
 _RETENTION = 7 * 24 * 60 * 60
 _WARNING = (
     "uvの自己更新に失敗しました。既存のuvでdotfiles更新を実行し、次回のupdate-dotfiles起動時に自己更新を再試行します。"
@@ -173,6 +174,19 @@ def _procfs_parents() -> list[tuple[int, int]]:
     return pairs
 
 
+def _request_stop(process: subprocess.Popen[Any]) -> None:
+    """退避した変更の復元とindexの解放を終えられるよう、強制終了の前に中断を伝えて待つ。
+
+    Windowsのworkerは子と別のコンソールで動き、中断を伝える手段がない。  pyfltr: allow-comment
+    """
+    if sys.platform != "linux" or process.poll() is not None:
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGINT)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=_STOP_GRACE_SECONDS)
+
+
 def _stop_tree(process: subprocess.Popen[Any], windows_job: WindowsJob | None = None) -> None:
     try:
         if sys.platform == "linux":
@@ -310,6 +324,7 @@ def _run_command(command: list[str], job: pathlib.Path, deadline: float, env: di
         finally:
             try:
                 if not completed:
+                    _request_stop(process)
                     _stop_tree(process, windows_job)
             finally:
                 try:
@@ -340,6 +355,8 @@ def _worker(job: pathlib.Path) -> int:
     home_bin = pathlib.Path.home() / ".local/bin"
     code = 1
     try:
+        # 起動元が無視していても、更新本体へ中断を伝えられるようにする。  pyfltr: allow-comment
+        signal.signal(signal.SIGINT, signal.default_int_handler)
         if sys.platform == "linux":
             signal.signal(signal.SIGCHLD, signal.SIG_DFL)
 

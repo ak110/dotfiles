@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     service_transport,
     shared_layout,
 )
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.loop import lane_presence
 from agent_toolkit._atk.wi import lease, listing, listing_candidates
@@ -25,8 +26,10 @@ from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository, subprocess_diagnostics
-from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+from agent_toolkit._testing.atk_support import _setup_notes, _setup_notes_with_pending_commit, _write_awi_file
 from agent_toolkit._testing.service_index_support import OldRegistry
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -784,3 +787,50 @@ def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_atte
     alone = attention(adopted + inbox)
     assert attention(adopted + inbox + held) == alone
     assert alone[0] == 1
+
+
+def test_status_shows_how_to_repair_a_registration_whose_clone_moved(tmp_path):
+    repositories = {"example.test/team/repo": {"edit": "allow", "path": str(tmp_path / "missing"), "process_loop": True}}
+    path = config_settings.config_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"repositories": json.dumps(repositories)}), encoding="utf-8")
+    report = progress_status.collect(_setup_notes(tmp_path), None, pull=False, home=tmp_path, now=1.0)
+    (reason,) = [item["reason"] for item in report.unconfirmed if item["source"] == "wi_queue"]
+    assert str(tmp_path / "missing") in reason
+    assert "atk config repos set example.test/team/repo --path" in reason and "--no-process-loop" in reason
+    assert Check.MISTAKE.value not in reason
+
+
+def test_status_shows_why_released_delegates_cannot_be_read(tmp_path, monkeypatch):
+    def fail():
+        raise PermissionError(13, "許可がない", str(tmp_path / "sessions"))
+
+    monkeypatch.setattr(progress_status.released_leftovers, "released_leftovers", fail)
+    report = progress_status.Report()
+    progress_status._released_leftovers(report)
+    assert "許可がない" in report.unconfirmed[0]["reason"] and "sessions" in report.unconfirmed[0]["reason"]
+
+
+def test_status_shows_why_the_queue_of_one_repository_cannot_be_read(tmp_path, monkeypatch):
+    repo_id = "example.test/team/repo"
+    repo = git_repository.init_repository(tmp_path / "repo", origin=f"https://{repo_id}.git")
+    path = config_settings.config_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    repositories = {repo_id: {"edit": "allow", "path": str(repo), "process_loop": True}}
+    path.write_text(json.dumps({"repositories": json.dumps(repositories)}), encoding="utf-8")
+
+    def fail(*_args, **_kwargs):
+        raise ActionableError("依存の記録が壊れている", next_action="記録を直す")
+
+    monkeypatch.setattr(listing_candidates._wi_readiness, "calculate_readiness", fail)
+    report = progress_status.collect(_setup_notes(tmp_path), None, pull=False, home=tmp_path, now=1.0)
+    (reason,) = [item["reason"] for item in report.unconfirmed if item["source"] == "wi_queue"]
+    assert "依存の記録が壊れている" in reason and "記録を直す" in reason
+
+
+def test_status_shows_why_the_queue_cannot_be_synchronized(tmp_path):
+    notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
+    git_repository.run_git(notes, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    report = progress_status.collect(notes, None, pull=True, home=tmp_path, now=1.0)
+    (reason,) = [item["reason"] for item in report.unconfirmed if item["source"] == "wi_queue"]
+    assert "gone.git" in reason

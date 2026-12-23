@@ -9,7 +9,7 @@ HTML・CSS・クライアント側JavaScriptによるWeb画面と単体HTMLで�
 - セマンティクスとARIA: 実行は`button`・遷移は`a`・可視ラベル結合・見出し階層・スキップリンクを使い、ネイティブ役割への重複ARIAを避ける。
   行対象名を含む操作名や新タブ予告は`aria-label`等で補い、可視文字列と読み上げ名が異なる場合はWCAG 2.5.3に従い可視文字列を含める。
 - フォーカスと対比: `:focus-visible`を固定ヘッダー等で遮らず可視に保ち、モーダルの背景操作不能化（`dialog`や`inert`）・表内に閉じた横スクロール・色以外の識別手段・タッチとキーボードで使える補足表示を確かめ、操作名や必須条件をホバー専用に置かない。
-- フォーム・URL・オーバーレイ: `name`・`autocomplete`・`type`・`inputmode`と貼り付け可否・未保存離脱確認を整え、現在地や検索・ページ条件をURLへ反映して履歴復帰を保つ。
+- フォーム・URL・オーバーレイ: `name`・`autocomplete`・`type`・`inputmode`と貼り付け可否・書きかけの保持（離脱の前に確かめるのは、残せない秘密の値などだけ）を整え、現在地や検索・ページ条件をURLへ反映して履歴復帰を保つ。
   メニュー切り取り防止（`dialog`・Popover API・portal）と全状態（hover〜error）および緊急度別ライブ領域（無変化時の再読上げとフォーカス奪取の防止）を整える。
 - 角丸・文字組み・動き・CLS・`:has()`: 近接する角丸の外側半径は内側半径＋間隔（`calc()`）で揃え、短見出しの`text-wrap: balance`や和文`lang="ja"`＋`word-break: auto-phrase`は実描画で確かめる。
   動きは`prefers-reduced-motion`対応のうえ`transform`と`opacity`を明示指定し（描画負荷を増やす`transition: all`は使わず、`will-change`はカクつき計測時のみ限定付与）、画像寸法と遅延領域の事前確保でCLSを防ぐ。

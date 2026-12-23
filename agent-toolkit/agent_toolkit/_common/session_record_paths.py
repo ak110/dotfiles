@@ -163,13 +163,10 @@ def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | Non
     if (record := antigravity_record(session_id)) is not None:
         return SessionRecord("agy", (record,))
     for engine in ("agy", "opencode"):
-        candidates = [
-            shared_layout.session_log_path(root_session_id, session_id, state_root, engine=engine)
-            for root_session_id in shared_layout.list_root_session_ids(state_root)
-        ]
-        paths = tuple(
-            path for path in (*candidates, agents_db.event_log_path(session_id, engine, state_root)) if path.is_file()
-        )
+        paths = shared_layout.session_log_paths(session_id, state_root, engine=engine)
+        event_log = agents_db.event_log_path(session_id, engine, state_root)
+        if event_log.is_file():
+            paths = (*paths, event_log)
         if paths:
             return SessionRecord(engine, paths)
     return None

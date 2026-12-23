@@ -243,6 +243,14 @@ class TestJsoncCommentPreservation:
         assert result["workbench.colorCustomizations"]["activityBar.background"] == "#123456"
         assert result["markdown-pdf.styles"] == ["/tmp/new.css"]
 
+    @pytest.mark.parametrize("content", ["", "\ufeff{}"], ids=["empty", "bom"])
+    def test_accepts_empty_and_bom_settings(self, tmp_path: Path, content: str) -> None:
+        target = _make_settings_dir(tmp_path, is_windows=False)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        assert mod._apply({"a": 1}, target)  # noqa: SLF001
+        assert json.loads(target.read_text(encoding="utf-8")) == {"a": 1}
+
 
 class TestBuildManagedSettings:
     def test_user_scope_contains_all_keys(self, tmp_path: Path) -> None:

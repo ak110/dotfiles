@@ -243,3 +243,19 @@ def test_github_submission_settings(tmp_path: pathlib.Path) -> None:
     )
     assert config_settings.repository_settings()[repo].get("github_issues", False) is False
     assert config_settings.repository_settings()[repo].get("github_issue_trusted_authors") is None
+
+
+def test_registration_can_be_changed_after_its_clone_is_gone(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo_id, clone, moved = "example.test/team/repo", tmp_path / "clone", tmp_path / "moved"
+    git.init_repository(clone)
+    git.run_git(clone, "remote", "add", "origin", f"https://{repo_id}")
+    assert _main(tmp_path, "config", "repos", "add", repo_id, "--edit", "allow", "--path", str(clone), "--process-loop") == 0
+    clone.rename(moved)
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "repos", "set", repo_id, "--process-loop") == 2
+    assert "cloneではない" in capsys.readouterr().err
+    assert _main(tmp_path, "config", "repos", "set", repo_id, "--edit", "awi", "--no-process-loop") == 0
+    entry = config_settings.repository_settings()[repo_id]
+    assert (entry["edit"], entry["process_loop"]) == ("awi", False)

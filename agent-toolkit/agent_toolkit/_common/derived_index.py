@@ -18,6 +18,8 @@ from agent_toolkit._common.atomic_file import atomic_write
 _INDEX_VERSION = 2
 _RECENT_NS = 2_000_000_000
 """これより新しい更新時刻のファイルは、派生値を保存せず次回も解析する（ナノ秒）。"""
+_PROGRESS_SECONDS = 10
+"""解析が続く間、途中の結果を保存する間隔。時間の上限で打ち切られても、次の実行が続きから解析する。  pyfltr: allow-comment"""
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _IMPORT_PREFIXES = tuple(f"{lazy}{keyword} agent_toolkit" for lazy in ("", "lazy ") for keyword in ("from", "import"))
 
@@ -171,6 +173,7 @@ def refreshed[T](
     kept: dict[str, list[Any]] = {}
     changed = existing and loaded is None
     new_since_checkpoint = 0
+    stored_at = time.monotonic()
     for key, path, current in listed:
         remaining.pop(key, None)
         value = _decoded(saved.get(key), current, decode)
@@ -186,6 +189,9 @@ def refreshed[T](
             values[key] = value
             if current[1] < recent:
                 kept[key] = [*current, *encode(value)]
+        if checkpoint is None and changed and time.monotonic() - stored_at >= _PROGRESS_SECONDS:
+            _store(index_path, code, saved | kept, None)
+            stored_at = time.monotonic()
         if checkpoint is not None and new_since_checkpoint >= checkpoint.every:
             _store(index_path, code, remaining | kept, checkpoint)
             new_since_checkpoint = 0

@@ -352,12 +352,12 @@ def test_check_and_submit_alerts_writes_kind_specific_completion(
     assert gitlab_count.submitted == 1
     awis = _saved_awis_by_heading(notes)
     workflow_completion = (
-        "## 完成条件\n\n対象ワークフロー`CI`の失敗が解消し、ブランチ`main`でそのワークフローが成功する。"
-        "後続の実行で既に成功している場合は、確認結果の記録だけでよく、追加の変更を要しない"
+        "## 完成条件\n\n対象ワークフロー`CI`の失敗の原因が決まり、ブランチ`main`でそのワークフローが成功する。"
+        "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
     )
     pipeline_completion = (
-        "## 完成条件\n\n対象パイプライン`200`の失敗が解消し、ブランチ`main`で後続のパイプラインが成功する。"
-        "後続の実行で既に成功している場合は、確認結果の記録だけでよく、追加の変更を要しない"
+        "## 完成条件\n\n対象パイプライン`200`の失敗の原因が決まり、ブランチ`main`で後続のパイプラインが成功する。"
+        "後続の実行の成功だけを理由に閉じない。原因を直したcommitがあれば、それを記録して閉じてよく、追加の変更を要しない。"
     )
     assert workflow_completion in awis["# ワークフローCI失敗"]
     assert pipeline_completion in awis["# パイプライン200失敗"]

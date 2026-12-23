@@ -19,6 +19,9 @@ https://*/*)
     # HTTPS形式: https://HOST/path → :// と次の / の間がホスト
     host="${remote_url#https://}"
     host="${host%%/*}"
+    # 認証情報（user@、user:token@）とポート番号を除く
+    host="${host##*@}"
+    host="${host%%:*}"
     ;;
 *)
     echo "open-repo: 未対応のURL形式です。git@HOST:pathまたはhttps://HOST/pathをoriginへ指定してください。次の操作: git remote -vで登録を確認し、リポジトリのWebページをブラウザーで直接開いてください。" >&2
