@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import glob
 import json
 import os
 import pathlib
@@ -453,6 +454,40 @@ def resolve_plan_file(
     raise ActionableError("plan_fileが許可された作業先・保存先の外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
 
 
+def _checkout_name(name: str) -> str:
+    """付属記録を`atk wi-processing-lists checkout`で取得する時の、一覧か単独の表の名前を返す。  pyfltr: allow-comment"""
+    kind = _bundle_kinds.kind_of_name(name)
+    if name.startswith(("ci-", "wi-")):
+        return _bundle_kinds.sibling_name(name, _bundle_kinds.EXEC_REVIEW) if kind is _bundle_kinds.SIMILAR_REVIEW else name
+    if kind in (_bundle_kinds.EXEC_REVIEW, _bundle_kinds.BUGS, _bundle_kinds.SIMILAR_REVIEW):
+        return _bundle_kinds.main_name_of(name) or name
+    return name
+
+
+def reject_recreating_saved_table(target: pathlib.Path) -> None:
+    """作業先にない表を新しく作る前に、保存済みの表か一覧があれば取り直しを案内する。  pyfltr: allow-comment
+
+    空の表から作り直すと、次の保存で前回の指摘が見えなくなるか、新しい指摘が保存されずに残る。
+    作業先に一覧がある表と、保存先が見つからない環境では、表を作れるままにする。
+    """
+    name = _checkout_name(target.name)
+    if target.with_name(name).exists():
+        return
+    notes = private_notes_root()
+    for directory in PLAN_DIRECTORIES:
+        if _relative_to(target, working_lists_root(None, directory)) is None:
+            continue
+        root = saved_plans_root(notes, directory)
+        saved = sorted(
+            path for path in (root / "ci" / name, *root.glob(f"[0-9]*/[0-9]*/{glob.escape(name)}")) if path.is_file()
+        )
+        if saved:
+            raise ActionableError(
+                f"この表は保存済みで、作業先にない: {target}",
+                next_action=f"`atk wi-processing-lists checkout {saved[-1]}`で取り直してから、同じコマンドを再実行する",
+            )
+
+
 def reject_saved_plans_root_write(
     target: pathlib.Path | str,
     *,
@@ -476,18 +511,7 @@ def reject_saved_plans_root_write(
     else:
         return
     checkout = pathlib.PurePosixPath(*relative.parts)
-
-    kind = _bundle_kinds.kind_of_name(checkout.name)
-    main_name = _bundle_kinds.main_name_of(checkout.name)
-    standalone_table = checkout.name.startswith(("ci-", "wi-"))
-    if kind is _bundle_kinds.SIMILAR_REVIEW and standalone_table:
-        checkout = checkout.with_name(_bundle_kinds.sibling_name(checkout.name, _bundle_kinds.EXEC_REVIEW))
-    elif (
-        kind in (_bundle_kinds.EXEC_REVIEW, _bundle_kinds.BUGS, _bundle_kinds.SIMILAR_REVIEW)
-        and main_name is not None
-        and not standalone_table
-    ):
-        checkout = checkout.with_name(main_name)
+    checkout = checkout.with_name(_checkout_name(checkout.name))
     next_action = (
         f"`atk wi-processing-lists checkout <保存元の絶対パス>`で {root / checkout} を取得する。"
         "更新後は`atk wi-processing-lists commit <取得先の絶対パス>`で取得元へ保存する"
