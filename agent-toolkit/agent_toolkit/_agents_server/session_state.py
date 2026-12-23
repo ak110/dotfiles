@@ -53,6 +53,8 @@ class SessionState:
     claude_subscription_retry_at: float | None = None
     claude_payg_check_at: float | None = dataclasses.field(default=None, repr=False)
     """利用上限の解除待ちで従量課金の可否を次に確かめる時刻（イベントループの時刻）。 pyfltr: allow-comment"""
+    claude_waiting_check_at: float = dataclasses.field(default=0.0, repr=False)
+    """子を待つ間に、接続を替えるべきかを次に確かめる時刻（イベントループの時計）。  pyfltr: allow-comment"""
 
     payg_turn: payg_spending.Turn | None = dataclasses.field(default=None, repr=False)
     """従量課金の財布へ仮計上した実行中のturn。終了の記録で精算の待ちへ移す。 pyfltr: allow-comment"""

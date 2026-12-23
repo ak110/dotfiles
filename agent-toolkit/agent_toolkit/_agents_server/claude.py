@@ -671,15 +671,18 @@ class ClaudeServerManager(ClaudeStream):
         # 進行中のturnと、CLIが自ら次のturnを始め得る待機（バックグラウンドタスクなど）では所有タスクを止めない。
         held_without_pending = session.awaiting_auto_resume and not resume_waits.has_pending_auto_resume_targets(session)
         role = session.claude_role or engine_types.claude_session_role(session.model_type)
-        if session.terminal or held_without_pending:
-            unlimited = connection_limit.current() is None
-            if unlimited and await run_file_operation(_returns_to_subscription, session):
-                return await self.return_to_subscription(session, prompt, **extra)
-            if (
+        waits_for_children = resume_waits.waits_only_for_children(session)
+        if session.terminal or held_without_pending or waits_for_children:
+            change = await self.connection_change(session)
+            # 確かめる間に、待機が終わってCLIが次のturnを始めることがある。  # pyfltr: allow-comment
+            if change is not None and (not waits_for_children or resume_waits.waits_only_for_children(session)):
+                move, reason = change
+                if notice := resume_waits.stopped_wait_notice(session, reason):
+                    prompt = f"{launch_requests.wrap_delivery_body(notice)}\n{prompt}"
+                return cast(engine_types.ReplyResult, await move(session, prompt, **extra))
+            if not waits_for_children and (
                 session.claude_applied_effort != session.effort
                 or claude_connection.outside_order(session.claude_connection, role)
-                or unlimited
-                and await run_file_operation(_leaves_empty_credits, session)
             ):
                 previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
                 await self._resume_next_turn(session, prompt, **extra)
@@ -764,6 +767,29 @@ class ClaudeServerManager(ClaudeStream):
             session.claude_connection, session.claude_api_env_file, session.claude_subscription_retry_at = saved
             raise
         return {"delivery": "reply_started", "previous_result": previous_result}
+
+    async def leave_empty_credits(
+        self,
+        session: SessionState,
+        prompt: str,
+        *,
+        child_delivery: ChildCompletionDelivery | None = None,
+        finish_on_init_error: bool = True,
+    ) -> engine_types.ReplyResult:
+        """残高のない`credits`を離れ、`resume`が選ぶ次の接続で同じ会話を続ける。  pyfltr: allow-comment"""
+        previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
+        await self._resume_next_turn(session, prompt, child_delivery=child_delivery, finish_on_init_error=finish_on_init_error)
+        return {"delivery": "reply_started", "previous_result": previous}
+
+    async def connection_change(self, session: SessionState) -> tuple[Callable[..., Awaitable[object]], str] | None:
+        """次のturnで今の接続を離れるべきなら、次の接続で再開する処理と理由を返す。  pyfltr: allow-comment"""
+        if connection_limit.current() is not None:
+            return None
+        if await run_file_operation(_returns_to_subscription, session):
+            return self.return_to_subscription, "サブスクリプションの利用枠が戻った"
+        if await run_file_operation(_leaves_empty_credits, session):
+            return self.leave_empty_credits, "特典クレジットの残高不足が分かった"
+        return None
 
     async def _resume_next_turn(
         self,

@@ -70,6 +70,7 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 
 
+WAITING_CHECK_SECONDS = 60.0
 PAYG_CHECK_SECONDS = 300.0
 """利用上限の解除待ちの間に、従量課金での再開か別の候補への引き継ぎができるかを確かめる間隔。  pyfltr: allow-comment"""
 
@@ -152,17 +153,29 @@ def is_background_completion_wait(session: SessionState) -> bool:
 
 
 def waits_only_for_children(session: SessionState) -> bool:
-    """`atk agents wait`だけを背景に残し、子の完了を待っているか。  pyfltr: allow-comment
+    """子の完了だけを待っているか。背景に残るのは`atk agents wait`だけか、何もない時とする。  pyfltr: allow-comment
 
     検査などほかのタスクが動くか、CLIが次のturnを始めうる間は偽を返す。
     CLIが最後に手を空けた後に届いた追送は、まだ読まれていない。止めると失われるため、読み終えるまで偽を返す。
     """
     return (
         is_background_completion_wait(session)
-        and bool(session.live_tasks)
+        and bool(session.live_tasks or session.live_child_session_ids)
         and all(task.waits_for_children for task in session.live_tasks.values())
         and not cli_turn_may_continue(session)
         and session.cli_idle_followups == len(session.followup_prompts)
+    )
+
+
+def stopped_wait_notice(session: SessionState, reason: str) -> str:
+    """接続を替えて止めた`atk agents wait`をやり直させる案内を返す。なければ空にする。  pyfltr: allow-comment"""
+    if not session.live_tasks:
+        return ""
+    outputs = "".join(f"- {path}\n" for path in sorted(session.agents_wait_background_outputs))
+    return (
+        f"{reason}ため、接続先を切り替えて同じ会話を再開した。起動した子は動き続けている。\n"
+        "背景で動いていた`atk agents wait`は止まった。もう一度実行し、子の結果を受け取って続けてください。\n"
+        + (f"前の待機の出力に受け取り済みの結果があれば、それも使ってください:\n{outputs}" if outputs else "")
     )
 
 

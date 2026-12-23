@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import claude, session_views, state, turn_state, wait_output_tracking
+from agent_toolkit._agents_server import api_credits, claude, session_views, state, turn_state, wait_output_tracking
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._testing.agents_server_support_claude import AssistantMessage, claude_manager
 
@@ -107,6 +107,67 @@ async def test_conversation_waiting_only_for_children_returns_during_the_wait(
         assert session.claude_connection == (kinds[-1] if kinds else "payg")
         assert all("atk agents wait" in prompt for prompt in prompts) and len(prompts) == bool(kinds)
         assert session.live_child_session_ids, "子の追跡を失った"
+
+
+@pytest.mark.parametrize("kind", ["payg", "credits"])
+@pytest.mark.parametrize(
+    ("tasks", "moves", "moves_during_wait"),
+    [(("wait",), True, True), ((), True, False), (("wait", "check"), False, False)],
+    ids=["待機のコマンド", "子だけ", "検査が動く"],
+)
+async def test_followup_while_waiting_for_children_leaves_the_connection(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: claude_connection.ConnectionKind,
+    tasks: tuple[str, ...],
+    moves: bool,
+    moves_during_wait: bool,
+) -> None:
+    order: tuple[claude_connection.ConnectionKind, ...] = (
+        ("credits", "subscription") if kind == "credits" else ("subscription", "payg")
+    )
+    connections = tuple(claude_connection.Connection(item) for item in order)
+    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(connections))
+    async with claude_manager(monkeypatch, None) as (owner, backend):
+        used: list[str] = []
+        prompts: list[str] = []
+
+        async def start(prompt: state.ResumePrompt, *_args: object, connection_kind: str, **_options: object) -> Any:
+            used.append(connection_kind)
+
+            async def deliver(value: str) -> None:
+                prompts.append(value)
+
+            await prompt.deliver(deliver)
+            return owner.sessions["waiting"]
+
+        channel = AsyncMock()
+        channel.send = lambda *_a, **_kw: _receipt(used)
+        monkeypatch.setattr(backend, "_start_owned_task", start)
+        monkeypatch.setattr(backend, "_stop_owned_task", AsyncMock())
+
+        def waiting() -> state.SessionState:
+            session = _waiting(tmp_path, tasks=tasks)
+            session.claude_connection = kind
+            if kind == "credits":
+                session.claude_subscription_retry_at = None
+                api_credits.record_shortage("claude")
+            session.live_child_session_ids.add("a2-00000000-0000-4000-8000-000000000001")
+            owner.sessions["waiting"] = session
+            return session
+
+        await owner._advance_child_session_wait(waiting())
+        assert used == ["subscription"] * moves_during_wait
+        used.clear()
+        prompts.clear()
+        session = waiting()
+        monkeypatch.setitem(backend._channels, "waiting", channel)
+        await backend.send_message(session, "追送")
+        assert used == ["subscription" if moves else "payg"], "検査が動く間は、今の接続のCLIへ渡す"
+        assert session.live_child_session_ids, "子の追跡を失った"
+        assert [prompt.endswith("追送") for prompt in prompts] == [True] * moves
+        assert ["atk agents wait" in prompt for prompt in prompts] == [bool(tasks)] * moves
+        monkeypatch.delitem(backend._channels, "waiting")
 
 
 async def test_wait_with_an_unread_followup_is_not_interrupted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

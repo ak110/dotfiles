@@ -15,11 +15,9 @@ from agent_toolkit._agents_server import (
     backends,
     child_registry_reads,
     claude,
-    claude_messages,
     codex,
     codex_providers,
     configured_model,
-    engine_types,
     launch_prompts,
     launch_requests,
     manager_registry,
@@ -318,7 +316,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             return
 
         await consume_agents_wait_background_outputs_async(session)
-        if session.claude_subscription_retry_at is not None and await self._return_waiting_to_subscription(session):
+        if session.engine == "claude" and await self._leave_connection_while_waiting(session):
             return
 
         own_pending = session.pending_result
@@ -485,42 +483,43 @@ class ManagerResume(manager_registry.ManagerRegistry):
             if isinstance(backend, codex.AppServerManager):
                 backend.schedule_archive(session)
 
-    async def _return_waiting_to_subscription(self, session: SessionState) -> bool:
-        """子の完了だけを待つ従量課金の会話を、枠の回復後にサブスクリプションで再開し、真を返す。  pyfltr: allow-comment
+    async def _leave_connection_while_waiting(self, session: SessionState) -> bool:
+        """`atk agents wait`だけを残して待つ会話を、枠の回復か残高不足の後に次の接続で再開し、真を返す。  pyfltr: allow-comment
 
-        次のturnまで待つと、子が動く何時間もの間、従量課金の会話のまま残る。
+        従量課金の会話は、次のturnまで待つと、子が動く何時間もの間そのまま残る。
+        残高のない`credits`の会話は、待機のコマンドが終わるとCLIが次のturnを始めて失敗する。
         止めるのは待機のコマンドだけで、子は別のプロセスで動き続ける。待機をやり直せば結果を受け取れる。
         """
         retry_at = session.claude_subscription_retry_at
-        if retry_at is None or time.time() < retry_at or not resume_waits.waits_only_for_children(session):
-            return False
-        # 戻せない間は、確かめる処理を周回ごとに繰り返さない。  # pyfltr: allow-comment
-        session.claude_subscription_retry_at = time.time() + resume_waits.PAYG_CHECK_SECONDS
-        role = engine_types.claude_connection_role(session.model_type)
+        now = asyncio.get_running_loop().time()
         if (
-            connection_limit.current() is not None
-            or await run_file_operation(claude_messages.subscription_connection, session.claude_connection, retry_at, role)
-            is None
+            not session.live_tasks
+            or now < session.claude_waiting_check_at
+            or session.claude_connection != "credits"
+            and (retry_at is None or time.time() < retry_at)
+            or not resume_waits.waits_only_for_children(session)
         ):
             return False
-        outputs = "".join(f"- {path}\n" for path in sorted(session.agents_wait_background_outputs))
-        prompt = wrap_delivery_body(
-            "サブスクリプションの利用枠が戻ったため、接続先を切り替えて同じ会話を再開した。起動した子は動き続けている。\n"
-            "背景で動いていた`atk agents wait`は止まった。もう一度実行し、子の結果を受け取って続けてください。\n"
-            + (f"前の待機の出力に受け取り済みの結果があれば、それも使ってください:\n{outputs}" if outputs else "")
-        )
+        session.claude_waiting_check_at = now + resume_waits.WAITING_CHECK_SECONDS
         backend = cast(claude.ClaudeServerManager, self._backend(session.engine))
+        if (change := await backend.connection_change(session)) is None:
+            return False
+        move, reason = change
         async with session.turn_control_lock:
             if session.interrupt_requested or not resume_waits.waits_only_for_children(session):
                 return False
+            prompt = wrap_delivery_body(resume_waits.stopped_wait_notice(session, reason))
             held = resume_waits.HeldTurn.of(session)
             try:
-                await backend.return_to_subscription(session, prompt, finish_on_init_error=False)
-            except Exception as error:  # noqa: BLE001  # 戻せない時は元の接続で待機を続ける
+                await move(session, prompt, finish_on_init_error=False)
+            except Exception as error:  # noqa: BLE001  # 移れない時は元の接続で待機を続ける
                 _LOG.warning(
-                    "claude_subscription_return_failed session_id=%s error=%s", session.session_id, type(error).__name__
+                    "claude_waiting_connection_change_failed session_id=%s error=%s", session.session_id, type(error).__name__
                 )
                 held.restore(session)
+                if session.claude_subscription_retry_at is not None:
+                    # 戻せない間は、次のturnごとに試し直さない。  # pyfltr: allow-comment
+                    session.claude_subscription_retry_at = time.time() + resume_waits.PAYG_CHECK_SECONDS
             else:
                 return True
         await self._resume_claude_wait(session, prompt)
