@@ -38,6 +38,7 @@ from agent_toolkit._git import command as _git_command
 
 GIT_TIMEOUT_NEXT_ACTION = _diagnostics.GIT_TIMEOUT_NEXT_ACTION
 GitSyncError = _diagnostics.GitSyncError
+REBASE = _shared_merge.REBASE
 RebaseInProgressError = _diagnostics.RebaseInProgressError
 git_timeout_reason = _diagnostics.git_timeout_reason
 is_reported = _diagnostics.is_reported
@@ -75,11 +76,7 @@ def keep_remote_initial_file(notes: pathlib.Path, filename: str, migration_messa
         return False
     if _git_command.run(["merge-base", "--is-ancestor", base, "@{u}"], cwd=notes, check=False).returncode:
         return False
-    args = (
-        ["reset", "--merge", "@{u}"]
-        if len(commits) == 1
-        else ["-c", "submodule.recurse=false", "rebase", "--onto", "@{u}", migration]
-    )
+    args = ["reset", "--merge", "@{u}"] if len(commits) == 1 else [*REBASE, "--onto", "@{u}", migration]
     _git_command.run(args, cwd=notes, check=True, capture_output=True)
     return True
 
@@ -193,7 +190,7 @@ def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:
 def _rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: _GitRunner) -> None:
     """upstreamへrebaseし、内容の判断が要らない競合は合成して続ける。  pyfltr: allow-comment"""
     try:
-        run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], private_notes, forward_error_output=False)
+        run_git([*REBASE, "@{u}"], private_notes, forward_error_output=False)
     except subprocess.CalledProcessError as error:
         if not _shared_merge.continue_rebase(private_notes, rebasing=is_rebase_in_progress):
             _forward_error_output(error)

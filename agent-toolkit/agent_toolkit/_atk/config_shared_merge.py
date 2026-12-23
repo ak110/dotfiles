@@ -26,6 +26,9 @@ from agent_toolkit._git import command as git_command
 
 _MISSING = object()
 
+# 退避で消えたWIと、似た内容の新しいWIをGitが改名とみなすと、手元の変更を別のWIへ書き込む。  # pyfltr: allow-comment
+REBASE = ("-c", "submodule.recurse=false", "-c", "merge.renames=false", "rebase")
+
 # JSON文字列の1キーに表を入れる設定と、合成する入れ子の深さ。  pyfltr: allow-comment
 # リポジトリの登録はリポジトリ単位、アカウントの設定はアカウントの行と設定キーの単位で合成する。  pyfltr: allow-comment
 _TABLE_DEPTHS = {"repositories": 1, "account_settings": 2}
@@ -169,7 +172,7 @@ def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], b
             return False
         try:
             git_command.run(
-                ["-c", "submodule.recurse=false", "rebase", "--continue"],
+                [*REBASE, "--continue"],
                 env=git_command.repository_environment(GIT_EDITOR="true"),
                 cwd=notes,
                 check=True,

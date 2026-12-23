@@ -110,6 +110,25 @@ def test_changes_made_before_receiving_the_archive(clones: tuple[Path, Path], sy
     assert archive.bodies(first, records(first))[_name(3)] == _awi(3)
 
 
+def test_reopen_is_not_written_into_a_similar_new_item(clones: tuple[Path, Path]) -> None:
+    """退避で消えたWIと似た新しいWIが同時に届いても、再開の変更を別のWIへ書き込まない。  pyfltr: allow-comment"""
+    first, second = clones
+    assert archive_writer.run(first, _NOW)
+    new = first / "2027/01/20270103-000000-001.md"
+    new.parent.mkdir(parents=True)
+    content = _awi(1).replace("# 項目1", "# 新しい項目")
+    new.write_text(content, encoding="utf-8")
+    commit_all(first, "新しいWI")
+    run_git(first, "push")
+    _reopen(second, _name(1))
+
+    _worker(second)
+
+    _assert_shared(first, second)
+    assert new.read_text(encoding="utf-8") == content
+    assert "state: inbox" in _live(first)[_name(1)]
+
+
 @pytest.mark.parametrize("number", [2, 3, 5], ids=["adjacent", "apart", "last"])
 def test_two_clones_reopen_different_items_of_one_month(clones: tuple[Path, Path], number: int) -> None:
     first, second = clones

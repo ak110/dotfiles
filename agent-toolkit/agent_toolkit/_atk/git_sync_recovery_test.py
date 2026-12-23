@@ -111,7 +111,7 @@ def test_push_pending_defers_diverged_history_when_worktree_is_dirty(
     with _atk_git_sync.repo_lock(repo):
         _atk_git_sync.push_pending_commits(repo, run_git=run_git, result_runner=result_runner)
 
-    assert ["-c", "submodule.recurse=false", "rebase", "@{u}"] not in calls
+    assert [*_atk_git_sync.REBASE, "@{u}"] not in calls
     stderr = capsys.readouterr().err
     assert "Git履歴が分岐している" in stderr
     lines = stderr.splitlines()
@@ -295,7 +295,7 @@ def test_pull_suppresses_output_of_recovered_first_merge(
         _atk_git_sync.pull(repo, run_git=run_git, result_runner=result_runner)
 
     assert (["merge", "--ff-only", "@{u}"], False) in calls
-    assert calls[-1] == (["-c", "submodule.recurse=false", "rebase", "@{u}"], False)
+    assert calls[-1] == ([*_atk_git_sync.REBASE, "@{u}"], False)
     assert capsys.readouterr().err == ""
 
 

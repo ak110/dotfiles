@@ -316,7 +316,7 @@ def _rebase(notes: pathlib.Path, status: pathlib.Path, upstream: str, last_fetch
         return False
     try:
         if not git_sync.keep_remote_initial_file(notes, SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE):
-            git.run(["-c", "submodule.recurse=false", "rebase", upstream], cwd=notes, check=True, capture_output=True)
+            git.run([*git_sync.REBASE, upstream], cwd=notes, check=True, capture_output=True)
     except subprocess.CalledProcessError:
         if not git_sync.is_rebase_in_progress(notes):
             raise

@@ -497,7 +497,7 @@ def commit_guarded(
     def push_guarded(notes: pathlib.Path) -> None:
         def integrate(_error: subprocess.CalledProcessError) -> bool:
             verify_upstream()
-            run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], notes, forward_error_output=False)
+            run_git([*_atk_git_sync.REBASE, "@{u}"], notes, forward_error_output=False)
             return True
 
         try:
