@@ -6,7 +6,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._common import git_invocation
-from agent_toolkit._hooks.pretooluse import shell_checks
+from agent_toolkit._hooks.pretooluse import shell_checks, shell_checks_git
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _run
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
@@ -119,6 +119,31 @@ def test_public_shell_warns_before_direct_shared_stash_creation(
     if warned:
         reason = decision["additionalContext"]
         assert "一時コミット" in reason and "専用worktree" in reason
+
+
+@pytest.mark.parametrize(
+    ("command", "warned"),
+    [
+        ("git stash", False),
+        ("cd {shared} && git stash", True),
+        ("git -C {shared} stash", True),
+        ("git -C {linked} stash", True),
+        ("cd {shared} && git -C {single} stash", False),
+        ("cd {single}/new && git init -q . && git stash", False),
+        ('cd "$D" && git init -q . && git stash', False),
+        ('cd "$D" && git stash', True),
+        ("git clone -q . $E; git -C $E stash", False),
+        ("git -C $E stash", True),
+    ],
+)
+def test_stash_warns_only_when_another_worktree_can_share_it(command: str, warned: bool, tmp_path: pathlib.Path) -> None:
+    single = git_repository.init_repository(tmp_path / "single", commit_message="初期履歴")
+    shared = git_repository.init_repository(tmp_path / "shared", commit_message="初期履歴")
+    linked = tmp_path / "linked"
+    git_repository.run_git(shared, "worktree", "add", "-q", "--detach", str(linked))
+    command = command.format(single=single, shared=shared, linked=linked)
+
+    assert bool(shell_checks_git.check_shared_stash_creation(command, str(single))) is warned
 
 
 @pytest.mark.parametrize(

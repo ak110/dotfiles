@@ -206,7 +206,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             shell = _decide_gh_posts(str(command or ""), str(payload.get("cwd") or ""), powershell=True)
         if shell.block is not None:
             return shell
-        if isinstance(command, str) and (message := check_shared_stash_creation(command)):
+        if isinstance(command, str) and (message := check_shared_stash_creation(command, str(payload.get("cwd") or ""))):
             shell = dataclasses.replace(shell, notices=(*shell.notices, message))
         if isinstance(command, str):
             return _decide_model_settings(payload, command, session_id, shell, is_codex=is_codex)
