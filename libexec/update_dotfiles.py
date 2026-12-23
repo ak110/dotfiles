@@ -144,10 +144,12 @@ def _run_step(
     show_heading: bool = True,
     log_step_no: int | None = None,
     timeout: float | None = None,
+    pass_deadline: bool = False,
 ) -> tuple[int, str]:
     """1段を実行し、画面と診断ログへそれぞれの段番号を記録する。
 
     `timeout`秒を超えた場合は、実行中に控えた子孫プロセスも含めて終了し、失敗（終了コード1）として返す。
+    `pass_deadline=True`では、その打ち切りの時刻を子へ環境変数で渡す。  pyfltr: allow-comment
 
     取得を指定しないストリームは子へ継承する。
     `capture_stderr=True`では標準エラーだけを取得し、段の終了後に親の標準エラーへ転送する。
@@ -165,6 +167,9 @@ def _run_step(
     try:
         if argv[0] == "chezmoi":
             argv = [update_dotfiles_runtime.chezmoi_executable(), *argv[1:]]
+        env = update_dotfiles_runtime.child_env()
+        if pass_deadline and timeout is not None:
+            env["UPDATE_DOTFILES_STAGE_DEADLINE"] = str(time.time() + timeout)
         redirect: _Redirect = {}
         if capture or capture_stderr:
             redirect["stderr"] = subprocess.PIPE
@@ -176,7 +181,7 @@ def _run_step(
             argv,
             cwd=update_dotfiles_runtime.DOTFILES_ROOT,
             check=False,
-            env=update_dotfiles_runtime.child_env(),
+            env=env,
             timeout=timeout,
             **redirect,
         )
@@ -419,6 +424,7 @@ def _runners(context: _Context) -> dict[str, update_dotfiles_stages.Runner]:
             ["chezmoi", "apply", "--force"],
             log_step_no=update_dotfiles_runtime.LOG_STAGE_TOTAL,
             timeout=stage.timeout_sec,
+            pass_deadline=True,
         )
         if returncode == 0:
             _warn_missing_local_skill_references(update_dotfiles_runtime.DOTFILES_ROOT)

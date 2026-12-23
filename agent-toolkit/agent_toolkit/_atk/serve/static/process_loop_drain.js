@@ -1,4 +1,5 @@
 import {BASE_PATH, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 // 「介入・停止」の欄の終了待ちの操作。表示中の場所だけを、新しい仕事を受け付けずに仕上げてから止まる状態にする。  // pyfltr: allow-comment
@@ -34,6 +35,8 @@ function setResult(message, tone) {
   if (tone) result.dataset.tone = tone;
   result.setAttribute("role", tone === "error" ? "alert" : "status");
   result.replaceChildren(...textWithIdentifiers(message));
+  // pyfltr: allow-comment 低い画面でも読めるよう、ボタンの下に出す結果を見える所まで送る。
+  if (message && document.activeElement === button) result.scrollIntoView({block: "nearest"});
 }
 
 function setSending(busy) {
@@ -47,7 +50,7 @@ async function send(host, action, failure, done) {
   if (sending) return null;
   setSending(true);
   try {
-    const response = requireAnswer(await fetch(`${BASE_PATH}/api/process-loop/drain`, {
+    const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/process-loop/drain`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({place: host, action}),

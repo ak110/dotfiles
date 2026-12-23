@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _open_filters,
+    _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path, _set_entry_state
 from agent_toolkit._testing.serve_support import _disable_wi_git
@@ -398,7 +399,7 @@ async def test_work_item_url_and_selection_survive_state_change(
     )
     page = harness.page
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     row = page.locator('.entry-select[data-key="awi.md"]')
     await row.click()
     detail = page.locator("#detail-dialog")
@@ -432,7 +433,7 @@ async def test_uwi_detail_offers_answer_and_other_operations_at_once(browser_har
     await page.goto(f"{harness.base_url}/?filename=target.md")
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
 
     footer = detail.locator("#detail-footer")
     for selector in ("#answer-input", "#save-answer-button"):

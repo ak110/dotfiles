@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common import display_time
 from session_evidence_lane_plans import RolloutAssignment, SavedPlan
 from session_evidence_lane_work import plan_costs
 
@@ -69,14 +70,6 @@ def _entries(path: Path) -> Iterator[dict[str, Any]]:
                 if isinstance(obj, dict) and isinstance(obj.get("type"), str) and isinstance(obj.get("payload"), dict)
                 else {}
             )
-
-
-def _timestamp(entry: dict[str, Any]) -> datetime.datetime | None:
-    try:
-        stamp = datetime.datetime.fromisoformat(entry["timestamp"])
-    except KeyError, TypeError, ValueError:
-        return None
-    return stamp if stamp.tzinfo is not None else None
 
 
 def _seconds(values: list[float]) -> dict[str, Any]:
@@ -138,7 +131,7 @@ class _LaneCalls:
                 last_output = None
             call_id = payload.get("call_id")
             if kind in {"function_call", "custom_tool_call"}:
-                stamp = _timestamp(entry)
+                stamp = display_time.parse_aware(entry.get("timestamp"))
                 if last_output is not None and stamp is not None:
                     gap = (stamp - last_output).total_seconds()
                     if 0 <= gap < 600:
@@ -153,7 +146,7 @@ class _LaneCalls:
                     self.gaps["unmatched_calls"] += 1
                 pending[call_id] = stamp, _call_type(payload.get("arguments") or payload.get("input"))
             elif kind in {"function_call_output", "custom_tool_call_output"}:
-                last_output = _timestamp(entry)
+                last_output = display_time.parse_aware(entry.get("timestamp"))
                 pair = pending.pop(call_id, None) if isinstance(call_id, str) else None
                 if pair is None:
                     self.gaps["unmatched_outputs"] += 1

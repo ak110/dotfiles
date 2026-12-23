@@ -17,8 +17,7 @@ Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展�
 ## 導入の形態
 
 既存の外部参照を維持するため、`install-claude.sh`・`install-claude.ps1`と`docs/guide/claude-code-guide.md`の名前は変更しない。
-対応形態はagent-basics単体とdotfiles全体の2つで、dotfilesを入れないローカル端末へagent-toolkitだけを導入する経路は持たない。
-agent-toolkitのクラウド（`install-claude-cloud.sh`）、claude.aiとCowork、公開マーケットプレイスへの掲載は維持する。
+維持する導入の形態は[品質基準の持ち主の決定](concepts-quality-ownership.md)にある。
 
 ## OpenCodeの対話ホストへの導入
 

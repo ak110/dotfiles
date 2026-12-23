@@ -4,12 +4,11 @@ import collections.abc
 import contextlib
 import errno
 import logging
-import ntpath
 import os
 import stat
 import sys
 import tempfile
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from agent_toolkit._common import dotfiles_mode
 lazy import httpx
@@ -38,16 +37,6 @@ def _launcher_path() -> Path:
     return Path.home() / ".local" / "bin" / "herdr"
 
 
-def _comparison_path(path: Path) -> PureWindowsPath:
-    """実体検証後のWindowsパスをnamespace表記に依存せず比較する。"""
-    value = str(path)
-    if value[:8].lower() == "\\\\?\\unc\\":
-        value = "\\\\" + value[8:]
-    elif value.startswith("\\\\?\\"):
-        value = value[4:]
-    return PureWindowsPath(ntpath.normpath(value))
-
-
 def _find_launcher() -> Path | None:
     visible = _launcher_path()
     if sys.platform != "win32":
@@ -66,9 +55,9 @@ def _find_launcher() -> Path | None:
             releases = (standalone / "releases").resolve(strict=True)
             executable = (release / "herdr.exe").resolve(strict=True)
             if (
-                _comparison_path(release) != _comparison_path(releases)
-                and _comparison_path(release).is_relative_to(_comparison_path(releases))
-                and _comparison_path(executable).is_relative_to(_comparison_path(release))
+                common.windows_comparison_path(release) != common.windows_comparison_path(releases)
+                and common.windows_comparison_path(release).is_relative_to(common.windows_comparison_path(releases))
+                and common.windows_comparison_path(executable).is_relative_to(common.windows_comparison_path(release))
                 and stat.S_ISREG(executable.stat().st_mode)
             ):
                 return executable
@@ -82,14 +71,36 @@ def _find_launcher() -> Path | None:
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    """未導入か実行できない時だけ、公式配布のHerdrを導入する。導入済みの更新は`update`が行う。  pyfltr: allow-comment"""
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    if is_usable():
+        setup_cli_common.prepend_path(_launcher_path().parent)
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def is_installed() -> bool:
+    return _find_launcher() is not None
+
+
+def is_usable() -> bool:
+    return setup_cli_common.is_usable(_find_launcher(), tag=_TAG)
+
+
+def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
     """公式配布のHerdrを導入または更新し、実行可能な状態を確認する。
 
     取得・導入・更新の失敗は警告を出力してスキップと数える。
     セッション内の自己更新拒否と、稼働中のサーバーの再起動を要するため導入しなかった更新は延期として返し、
     セッション終了後の手動更新を案内する。
     """
-    if dotfiles_mode.is_minimal():
-        return post_apply_outcome.PostApplyOutcome()
     with _curl_env_overrides() as env_overrides:
         return _run(client, env_overrides)
 

@@ -1,7 +1,9 @@
 import asyncio
 import datetime
+import functools
 import hashlib
 import json
+import logging
 import pathlib
 import shutil
 import subprocess
@@ -14,6 +16,7 @@ from agent_toolkit._atk import antigravity_usage, config, config_settings, usage
 from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._common import (
+    network_retry,
     payg_budget,
     process_tree,
     session_registry,
@@ -704,3 +707,46 @@ async def test_display_payg_budget_reports_zero_without_sessions_and_unknown_whe
     await _tick(usage_client, "budget")
     corrupt_registry = await (await usage_client.get("/api/usage/payg-budget")).get_json()
     assert corrupt_registry["claude"]["usage_state"] == "unknown"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["banner", "exit-124", "timeout"])
+async def test_periodic_settings_failure_is_shown_and_warned_from_the_second_time(
+    usage_client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: str
+) -> None:
+    current = {"failing": False}
+
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        if current["failing"] and failure == "timeout":
+            raise subprocess.TimeoutExpired(command, 5)
+        if current["failing"] and failure == "exit-124":
+            return subprocess.CompletedProcess(command, 124, b"", b"")
+        if current["failing"]:
+            return subprocess.CompletedProcess(command, 255, b"", b"Connection timed out during banner exchange")
+        return subprocess.CompletedProcess(
+            command, 0, json.dumps({"settings": {}, "payg_budget": {"claude": "20"}}).encode(), b""
+        )
+
+    retry = network_retry.retry_call
+    monkeypatch.setattr(network_retry, "retry_call", functools.partial(retry, initial_delay=0.001))
+    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(settings_routes, "_posix_runner", lambda _host: True)
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("host",))
+    caplog.set_level("INFO")
+    shown = []
+    for failing in (False, True, True, False):
+        current["failing"] = failing
+        caplog.clear()
+        await _tick(usage_client, "settings", "host")
+        entry = (await (await usage_client.get("/api/usage")).get_json())["remote_budgets"]["host"]
+        assert entry["payg_budget"] == {"claude": "20"}
+        assert entry["legacy"] is False
+        shown.append((bool(entry["error"]), sum(record.levelno >= logging.WARNING for record in caplog.records)))
+    assert shown == [(False, 0), (False, 0), (True, 1), (False, 0)]
+
+
+@pytest.mark.asyncio
+async def test_first_settings_failure_without_a_previous_value_is_shown(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("host",))
+    retained.for_app(usage_client.app).samples["settings", "host"] = retained.Sample(error=OSError("切断"), failures=1)
+    assert (await (await usage_client.get("/api/usage")).get_json())["remote_budgets"]["host"]["error"]

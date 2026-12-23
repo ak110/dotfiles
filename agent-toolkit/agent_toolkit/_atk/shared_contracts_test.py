@@ -5,7 +5,6 @@ import pytest
 
 from agent_toolkit._common import session_review, usage_forecast
 from agent_toolkit._git import stale_lock
-from agent_toolkit._plan import selection
 
 
 def test_pending_preserves_optional_and_external_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -29,15 +28,6 @@ def test_weekly_window_absence_and_sample_time() -> None:
     assert usage_forecast.forecast({**window, "observed_at": 151200}, now=151200) == usage_forecast.LimitTime(
         "exhausted", at=302400
     )
-
-
-def test_lane_integration_legacy_and_explicit_state() -> None:
-    assert selection.compact_lane_candidate_count({"レーン順序": []}) is None
-    assert selection.compact_lane_candidate_count({"レーン順序": [], "レーン上限の候補数": 0}) == 0
-    assert selection.wi_is_integrated({"lane": "lane-01"}, {"lane-01"})
-    assert not selection.wi_is_integrated({"レーン": "lane-01", "統合状態": "未統合"}, {"lane-01"})
-    assert selection.correction_coefficients({"係数": 1.25}) == (1.25, 1.25)
-    assert selection.correction_coefficients({"実装係数": 1.5, "統合係数": 1.25}) == (1.5, 1.25)
 
 
 def test_unreadable_lock_owner_is_not_an_orphan(tmp_path: Path) -> None:
@@ -74,7 +64,6 @@ if TYPE_CHECKING:
     stale_lock.Assessment("not-known", False)  # ty: ignore[invalid-argument-type]
     session_review.discard_pending({"host": "codex"})  # ty: ignore[invalid-argument-type, missing-typed-dict-key]
     usage_observation.snapshot()["current_window_typo"]  # ty: ignore[invalid-typed-dict-key]
-    selection.correction_coefficients({"係数": "wrong"})  # ty: ignore[invalid-argument-type]
     session_cost.CostRecord("r", "codex", [], "unknown")  # ty: ignore[invalid-argument-type]
     session_cost.CostEstimate().to_json()["known_dollars"]  # ty: ignore[invalid-typed-dict-key]
     claude_connection.Connection("unknown")  # ty: ignore[invalid-argument-type]
@@ -115,9 +104,9 @@ def test_review_snapshot_keeps_all_saved_fields(monkeypatch: pytest.MonkeyPatch)
     from agent_toolkit._atk.serve import process_loop_status, usage_routes
     from agent_toolkit._atk.wi.operation_permissions import permission_status
 
-    def _internal_records(snapshot: Snapshot, counts: process_loop_status.Throughput) -> None:
-        snapshot["verdict_non_merge_3h"] = "unknown"  # ty: ignore[invalid-assignment]
-        counts["verdict_regular"] = "unknown"  # ty: ignore[invalid-assignment]
+    def _internal_records(snapshot: Snapshot, history: process_loop_status.History) -> None:
+        snapshot["neglect"] = {"neglected": []}  # ty: ignore[missing-typed-dict-key]
+        _kind = history.kind  # ty: ignore[missing-attribute]
         snapshot["next_release"] = {"repo": [{"title": "test"}]}  # ty: ignore[invalid-assignment, missing-typed-dict-key]
         wait_ci_forge._gh_job_list("repo", {}, 1)[0]["database"]  # ty: ignore[invalid-typed-dict-key]
         wait_ci_forge._glab_job_list("repo", {}, 1)[0]["allowed"]  # ty: ignore[invalid-typed-dict-key]

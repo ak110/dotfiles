@@ -33,9 +33,7 @@ def test_freeform_assignment_does_not_hide_progress_counts(tmp_path, monkeypatch
 
     common = tmp_path / ".git"
     result = progress_evidence.Assignments(complete=True)
-    scan = progress_evidence._AssignmentScan(
-        result, "owner", dict.fromkeys(launches), {}, 0.0, lambda *_: None, target_keys=((common, "repo"),)
-    )
+    scan = progress_evidence._AssignmentScan(result, "owner", dict.fromkeys(launches), {}, 0.0, target_keys=((common, "repo"),))
     monkeypatch.setattr(session_registry, "resolve", resolve)
     monkeypatch.setattr(progress_evidence_lifecycle, "publication_common", lambda _path: common)
     for session in launches:

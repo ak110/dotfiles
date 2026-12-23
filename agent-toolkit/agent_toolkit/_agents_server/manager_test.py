@@ -17,7 +17,7 @@ from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_file
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import log_files, session_registry, state_paths
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -93,7 +93,6 @@ async def test_concurrent_close_shares_failure_and_retries_once(monkeypatch: pyt
 
 
 def test_server_stop_joins_worker_threads(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    from agent_toolkit._agents_server import logging_config  # noqa: PLC0415
 
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     before = set(threading.enumerate())
@@ -110,8 +109,7 @@ def test_server_stop_joins_worker_threads(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert "agents_serverが正常終了しました" in (tmp_path / "agents-server.log").read_text(encoding="utf-8")
     assert workers and all(not worker.is_alive() for worker in workers)
     assert not any(
-        isinstance(handler, logging_config._LogFileHandler)  # noqa: SLF001
-        for handler in logging.getLogger("agent-toolkit.agents-server").handlers
+        isinstance(handler, log_files.LogFileHandler) for handler in logging.getLogger("agent-toolkit.agents-server").handlers
     )
 
 

@@ -30,7 +30,6 @@ description: >
 
 ## 読込表
 
-- 不変条件のテストの検証対象を探索する前に、直接影響の範囲を決めるため `agent-basics:check-execution/references/verification-scope.md` を全文読む。
 - `atk` のCLIを変更したら、commit前に実プロセスで確かめるため `.claude/skills/verify/SKILL.md` を使う。
 - `/atk-mode review-session` で本リポジトリを振り返るときは、ホストに合う資料を読む。
   Claude Codeでは `~/.claude/docs/session-review-dotfiles.md`、Codexでは `~/.codex/docs/session-review-dotfiles.md` を使う。
@@ -38,7 +37,11 @@ description: >
 
 ## 依存関係の更新
 
-`make update`・`make update-actions` を候補にするときは、先に `.claude/skills/develop-dotfiles/references/dependency-update.md` で対象と手順を確認する。
+`make update` の主な対象は `uv.lock`、`agent-toolkit/scripts/launch.py.lock`（`uv lock --upgrade --script`）、Git管理下のすべての `Cargo.lock` である。
+公開から日の浅い版を採用しない方針は`docs/development/development.md`「サプライチェーン攻撃対策」にある。
+期間（`exclude-newer`）と除外（`exclude-newer-package`）は2か所にある。
+プロジェクトの解決では`pyproject.toml`の`[tool.uv]`、ランチャーの解決では`agent-toolkit/scripts/launch.py`冒頭の`[tool.uv]`が別々に定める。
+公開直後の自作パッケージの版へ上げるときは、両方の除外を確かめる。
 GitHub Actionsのハッシュピンだけなら `make update-actions` を使い、それ以外はスコープ外の差分混入を防ぐため `Makefile` の `update` と子targetが依頼対象を含むときだけ `make update` を候補にする。
 両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact` へ進み、Rustのロックは `Cargo.toml` 制約内で更新してfmt・clippy・testを実行する。
 全体検証の範囲は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」に従う。
@@ -49,7 +52,18 @@ GitHub Actionsのハッシュピンだけなら `make update-actions` を使い�
 タイムアウトと該当なしを区別し、文字列テーブルとJavaScriptソースの双方の一致を取りこぼさないため、`-m`で制限せず全件を保存する。
 未記載設定の見落としを防ぐため、公式資料の欄一覧に載っていない事実だけではホストがその設定を読まない根拠にせず、機能がないと判断する前に本体の文字列を同じ方法で調べる（Antigravityは一覧外の`disable-model-invocation`を本体で読んでいた）。
 Antigravityの観測と再検証は`docs/development/audit-records-antigravity.md`「.claude/skills/develop-dotfiles/SKILL.md：ホスト本体のバイナリの検索：2026年12月8日」にある。
-検索例は`.claude/skills/develop-dotfiles/references/host-binaries.md`にあり、結果は`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
+結果は`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
+
+| 対象 | パス・コマンド |
+| --- | --- |
+| 実体 | `B=$(readlink -f "$(command -v claude)")`、 `C=$(readlink -f "$(command -v codex)")`、 `A=$(readlink -f "$(command -v agy)")`（版は`agy --version`） |
+| 特定版のClaude Code | `~/.local/share/claude/versions/<バージョン>` |
+| 件数 | `timeout 60 rg -a -c -F -- '<検索文字列>' "$B"` |
+| 前後の文 | `timeout 60 rg -a -o -- '.{0,200}<正規表現にエスケープした検索文字列>.{0,200}' "$B"` |
+
+正規表現の `.` は改行や不正なUTF-8シーケンスで止まるため、前後の文は指定より短いことがある。
+`rg`を使うのは、組み込みのugrepとGNU grepでは`.{0,N}`の取得が30秒以内に終わらなかったためである。
+観測は`docs/development/audit-records-project-environment.md`「develop-dotfiles：ホスト本体のバイナリの検索：2026年10月4日」にある。
 
 ## 所要時間と完了条件
 
@@ -65,11 +79,13 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 ## コミットメッセージ方針
 
 commitのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
-共通のメッセージ方針を変えるときはエージェント向け方針とGit入力時案内の両方へ反映する（対応は `.claude/skills/develop-dotfiles/references/commit-message.md`）。
+共通のメッセージ方針を変えるときはエージェントが読む`<plugin root>/skills/commit-changes/SKILL.md`と、Gitで入力する人が読む`.gitmessage`の両方へ反映する。
 
 ## 文書の語調の診断
 
-`agent-doc-tone` の報告では `.claude/skills/develop-dotfiles/references/verification-values-tone.md` の終了状態と閾値を参照し、曖昧な指示語を具体名へ変えて害のない否定を肯定形へ直す。
+`agent-doc-tone`（`make test`とcommit時に動き、単独では`uv run --frozen pyfltr run --commands=agent-doc-tone`）は、エージェントが実行時に読むMarkdownを判定する。
+`_DENIED_PATTERNS`に一致した説明文だけが失敗になり、`_CAUTION_PATTERNS`と密度の超過は終了0の警告で、書き直すかは文脈で決める（指標と閾値は`scripts/check_agent_doc_tone.py`の定数）。
+警告では、曖昧な指示語を具体名へ変えて害のない否定を肯定形へ直す。
 実害を防ぐ禁止、専門用語、正式名称、引用、検出データと保存形式名は用途を区別して保つ。
 
 ## 作業ツリーの準備

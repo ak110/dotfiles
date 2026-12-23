@@ -7,7 +7,6 @@ import pathlib
 import re
 import socket
 import statistics
-import subprocess
 from typing import Any
 
 from agent_toolkit._atk import session_record_format as records
@@ -15,6 +14,7 @@ from agent_toolkit._atk.wi import filters, frontmatter, layout, uwi_thread
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
 from agent_toolkit._common import background_priority, host_homes, markdown_headings, private_notes, runtime_inserted, wi_layout
 from agent_toolkit._common.quotation_heading import FORMER_QUOTATION_HEADING, QUOTATION_HEADING
+from agent_toolkit._git import command as git_command
 
 DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホストで比較する。
 
@@ -131,18 +131,11 @@ def conversations(bounds: Bounds) -> dict[str, Any]:
 
 
 def previously_adopted(root: pathlib.Path, before: datetime.datetime) -> set[str]:
-    git = ["git", "-C", str(root)]
-    revision = subprocess.run(
-        [*git, "rev-list", "-1", f"--before={int(before.timestamp()) - 1}", "HEAD"],
-        capture_output=True,
-        check=False,
-    )
+    revision = git_command.run(["rev-list", "-1", f"--before={int(before.timestamp()) - 1}", "HEAD"], root, capture_output=True)
     if revision.returncode or not revision.stdout.strip():
         return set()
-    snapshot = subprocess.run(
-        [*git, "grep", "-l", "^state: adopted$", revision.stdout.strip().decode("ascii"), "--", "*.md"],
-        capture_output=True,
-        check=False,
+    snapshot = git_command.run(
+        ["grep", "-l", "^state: adopted$", revision.stdout.strip().decode("ascii"), "--", "*.md"], root, capture_output=True
     )
     if snapshot.returncode:
         return set()

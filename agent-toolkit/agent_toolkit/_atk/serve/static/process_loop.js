@@ -1,8 +1,10 @@
 import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, requireAnswer, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_drain.js";
+import {showGlatasks} from "./process_loop_glatasks.js";
 import {prepareIntervention} from "./process_loop_intervene.js";
 
 // process-loop画面。歴代のオーケストレーターの発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
@@ -226,7 +228,10 @@ function showTab(name) {
   }
   scroller.scrollTop = tabTops[name];
   if (name === "repositories" && wantedHost !== null) void refreshRepositories(wantedHost);
-  if (name === "intervene") prepareIntervention();
+  if (name === "intervene") {
+    prepareIntervention();
+    void showGlatasks();
+  }
   if (name === "log" && followingTail) followTail();
   if (name === "log") loadOlderNearTop();
 }
@@ -383,7 +388,7 @@ async function releaseKeptDirective(id, button) {
   setBusy(button, true);
   setDirectivesResult("", "");
   try {
-    const response = requireAnswer(await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
+    const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
     }));

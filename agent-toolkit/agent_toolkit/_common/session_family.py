@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import json
 import re
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
@@ -9,6 +8,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, cast
 
 from agent_toolkit._common import agents_server_tools as _agents_server_tool_names
+from agent_toolkit._common import json_file
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
 from agent_toolkit._common.session_record_data import (
@@ -452,11 +452,7 @@ def _subagent_records(
             )
             continue
         meta_path = path.with_name(f"{path.stem}.meta.json")
-        try:
-            raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except OSError, json.JSONDecodeError, ValueError:
-            raw_meta = {}
-        agent_type = raw_meta.get("agentType") if isinstance(raw_meta, dict) else None
+        agent_type = (json_file.read_object(meta_path) or {}).get("agentType")
         record_id = f"{source.record_id}/{path.stem}"
         legacy_id = path.stem if source.role == "main" else record_id
         selected.append(

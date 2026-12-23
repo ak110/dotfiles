@@ -19,7 +19,7 @@ import time
 from collections.abc import Generator
 from pathlib import Path
 
-from agent_toolkit._common import private_directory
+from agent_toolkit._common import json_file, private_directory
 
 from pytools._internal import claude_plugin_references, common, winutils
 
@@ -260,11 +260,7 @@ def unpublished_commits(root: Path) -> int | None:
 
 
 def published_source(root: Path) -> str | None:
-    try:
-        record = json.loads((root / LOCAL_MARKETPLACE / _PUBLISHED_SOURCE).read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    commit = record.get("commit") if isinstance(record, dict) else None
+    commit = (json_file.read_object(root / LOCAL_MARKETPLACE / _PUBLISHED_SOURCE) or {}).get("commit")
     return commit if isinstance(commit, str) and commit else None
 
 

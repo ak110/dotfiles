@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import os
 import pathlib
 import threading
+import time
 from collections.abc import AsyncGenerator, Generator
 from typing import Any, override
 from unittest.mock import AsyncMock, Mock
@@ -16,7 +18,7 @@ import pytest
 from agent_toolkit._agents_server import cli_turn, mcp_tools, runner, runner_client, state, steward
 from agent_toolkit._common import agents_db, runtime_environment
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
-from agent_toolkit._testing.delegation_flow_support import _service
+from agent_toolkit._testing.delegation_flow_support import _REQUEST, _service
 
 HAIKU = "claude:haiku/low"
 
@@ -93,6 +95,8 @@ class Place:
         """CLIが入っていないengine。  pyfltr: allow-comment"""
         self.waits_for_child = False
         self.takes = True
+        self.skips_backoff = True
+        """実際の常駐と違い、再試行の時刻を待たずに始める。  pyfltr: allow-comment"""
         self.crashes = False
         """会話を始めた後のrunnerを、例外で止める。  pyfltr: allow-comment"""
         self.threads: list[threading.Thread] = []
@@ -105,7 +109,7 @@ class Place:
         if not self.takes or not agents_db.exists():
             return
         with agents_db.connect() as connection:
-            waiting = [row["id"] for row in agents_db.runnable(connection, float("inf"))]
+            waiting = [row["id"] for row in agents_db.runnable(connection, float("inf") if self.skips_backoff else time.time())]
         for agent_id in waiting:
             if not agents_db.held(agents_db.lock_name(agent_id)):
                 self.run(agent_id)
@@ -161,3 +165,21 @@ async def until(condition: Any) -> None:
 
 async def ended(agent_id: str) -> None:
     await until(lambda: not agents_db.held(agents_db.lock_name(agent_id)))
+
+
+class Legacy:
+    """runnerで始めない起動を受ける、管理サービスの側の代役。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.response = {"session_id": "current-side"}
+
+    async def __call__(self) -> Any:
+        self.calls += 1
+        return self.response
+
+
+async def start_explore(manager: Any, cwd: pathlib.Path, legacy: Legacy, model_type: str = HAIKU) -> Any:
+    return await runner_client.start(
+        manager, "explore", _REQUEST, str(cwd), label=None, model_type=model_type, legacy=functools.partial(legacy)
+    )

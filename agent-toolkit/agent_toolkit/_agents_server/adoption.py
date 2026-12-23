@@ -44,19 +44,30 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
     """終わった会話の担当のIDを返す。取り込めない会話ではNoneを返す。  pyfltr: allow-comment"""
     if (existing := agents_db.seat(session_id, state_root)) is not None:
         return existing
-    if not ready(session_id, state_root) or not _released(
-        session_id, session_registry.resolve(session_id, state_root=state_root), state_root
-    ):
+    if not ready(session_id, state_root):
+        return None
+    # 手放してから担当を足すまでの間を、着手したWIを戻す点検が担当の終わりと取り違えないよう予約する。  # pyfltr: allow-comment
+    if session_registry.claim_handoff(session_id, state_root=state_root)[0] != "claimed":
+        return None
+    agent_id = None
+    try:
+        agent_id = _take_over(session_id, state_root, owner)
+    finally:
+        if agent_id is None:
+            session_registry.finish_handoff(session_id, None, state_root=state_root)
+    if agent_id is not None:
+        _LOG.info("runner_adopted agent=%s conversation=%s", agent_id, session_id)
+    return agent_id
+
+
+def _take_over(session_id: str, state_root: pathlib.Path | None, owner: Mapping[str, Any]) -> str | None:
+    if not _released(session_id, session_registry.resolve(session_id, state_root=state_root), state_root):
         return None
     # 今の側の`claim_resume`・`claim_handoff`と同じロックで、同じ会話を両方の側で動かさない。  # pyfltr: allow-comment
     with session_registry.registry_lock(session_id, state_root=state_root):
         resolution = session_registry.resolve(session_id, state_root=state_root)
         info = resolution.resume_info or resolution.handoff_info
-        if (
-            resolution.phase not in session_registry.RELEASED_PHASES
-            or info is None
-            or session_registry.handed_off(session_id, state_root=state_root)
-        ):
+        if resolution.phase not in session_registry.RELEASED_PHASES or info is None:
             return None
         resume = _resume_state(session_id, info)
         with agents_db.connect(state_root) as connection:
@@ -68,7 +79,7 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
                 row=_row(resume, resolution.recorded_at or resolution.released_at),
                 **owner,
             )
-    _LOG.info("runner_adopted agent=%s conversation=%s", agent_id, session_id)
+        session_registry.mark_adopted(session_id, agent_id, state_root=state_root)
     return agent_id
 
 

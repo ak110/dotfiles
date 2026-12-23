@@ -290,3 +290,10 @@ def test_public_terms_pre_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     assert not check_plugin_version._pre_push(checkout, args)
+
+
+def test_starts_without_installed_packages() -> None:
+    """CIは依存を入れない`python3`で起動するため、読み込みの連鎖が`agent_toolkit`を先に要求しない。  pyfltr: allow-comment"""
+    code = f"import sys; sys.path.insert(0, {str(_SCRIPT.parent)!r}); import check_plugin_version"
+    completed = subprocess.run([sys.executable, "-S", "-s", "-c", code], capture_output=True, text=True, check=False)
+    assert completed.returncode == 0, completed.stderr

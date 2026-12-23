@@ -14,14 +14,3 @@ Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋�
 再検証では、値に生の改行を含み末尾の引用符を閉じていないJSON文字列を標準のJSONパーサーへ渡すと解析エラーになり、正しくエスケープした同じ本文は解析できることを比べる。
 不正入力をホストへ再送する必要はない。
 現行のファイル入力は、公開された`start`のスキーマと`agent-toolkit:delegate/roles/add-wi.parent.md`の入力契約を確認し、要求・共通入力をmanaged-tempへ保存して絶対パスを渡し、起動の終了状態と担当が取得した内容を原文と比べる。
-
-## agent-toolkit/skills/exec-review/SKILL.md：指摘管理表：2026年10月8日
-
-agent-toolkit 2.199.0の基準commitは2026年10月8日「Merge pull request #147 from ak110/develop」、`3b3932b5`で、review-table実装の差分はない。
-公開CLIで、通常名と`ci-3b3932b.exec-review.tsv`の表をそれぞれ`atk review-table init <パス>`で作成した。
-両方とも終了コード0で、`wc -c <パス>`は0バイトを示した。
-`atk review-table validate <パス>`も両方が終了コード0で、応答欄を含めた検証結果は0件だった。
-ヘッダーと仮の行は追加していない。
-
-再検証ではmanaged-tempへ異なる通常名とCI名のパスを用意し、前記のinit、バイト数確認、validateを順に実行する。
-列の順序と旧形式の読み取り互換は`atk review-table --help`で確認する。

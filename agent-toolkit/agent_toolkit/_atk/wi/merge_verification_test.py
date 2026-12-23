@@ -305,8 +305,10 @@ def test_github_dispatch_cannot_fall_back_to_publication_ci(monkeypatch, status,
     if conclusion == "success":
         assert "手動起動 CI成功: 4" in merge_verification.check(_body(), head=_COMMIT).message
     else:
-        with pytest.raises(ActionableError, match="CIが成功していない"):
+        pending = status != "completed"
+        with pytest.raises(ActionableError, match="CIが終わっていない" if pending else "CIが成功していない") as caught:
             merge_verification.check(_body(), head=_COMMIT)
+        assert isinstance(caught.value, merge_verification.PendingCiError) is pending
 
 
 @pytest.mark.parametrize(

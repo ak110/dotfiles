@@ -2,6 +2,7 @@
 // 画面ごとの差（取得するAPI、一覧の項目の描画、画面固有の操作）は、各画面が引数の関数として渡す。
 
 import {focusScreenContent} from "./shell.js";
+import {writeRequest} from "./write_request.js";
 
 // 要求ごとに変わる値はHTMLへ埋め込んだJSONブロックから読む。資産ファイルは要求ごとに変わらないためである。
 const bootstrap = readBootstrap();
@@ -14,7 +15,23 @@ export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 // アプリケーション層の暗号化（`atk config`の`serve_encrypted_transport`）が有効か。 pyfltr: allow-comment
 export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
+export function isTransportWorker(worker) {
+  return Boolean(worker) && new URL(worker.scriptURL).pathname === `${BASE_PATH}/__transport/sw.js`;
+}
+
+// 暗号化を無効へ戻した後も、残った暗号化のService Workerがこの画面の通信を中継しているか。登録を解除して読み直す。 pyfltr: allow-comment
+// 読み直す前に始めた更新通知の購読は、Service Workerの側に約5秒残り、同時接続の上限（6本）を埋めて次の画面の取得を止める。 pyfltr: allow-comment
+// このため、読み直す画面では購読を始めない。 pyfltr: allow-comment
+export const LEAVING_TRANSPORT = !ENCRYPTED_TRANSPORT && isTransportWorker(globalThis.navigator?.serviceWorker?.controller);
+if (LEAVING_TRANSPORT) {
+  void navigator.serviceWorker.getRegistration()
+    .then(registration => registration?.unregister())
+    .then(() => location.reload());
+}
+
 export const ATTACHMENT_LIMITS = bootstrap.attachment_limits;
+// この画面のログインに使ったパスキーのID。`serve_auth`が無効なら空。 pyfltr: allow-comment
+export const SIGNED_IN_PASSKEY = bootstrap.signed_in ?? "";
 
 // 停止で打ち切った要求か。保存が終わっている場合があるため、失敗と言い切る前置きを付けない。 pyfltr: allow-comment
 export function interruptedByShutdown(payload) {
@@ -87,6 +104,8 @@ function syncUnloadWarning() {
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
   const response = await nativeFetch(...args);
+  // ログインが切れたら、書きかけが無い時だけ読み直してログイン画面を出す。書きかけがある間は、応答の案内を各操作が示す。 pyfltr: allow-comment
+  if (response.headers.get("X-Atk-Login") && !hasDraft()) location.reload();
   const served = response.headers.get("X-Atk-Assets");
   if (bootstrap.assets && served && served !== bootstrap.assets) {
     assetsChanged = true;
@@ -320,7 +339,7 @@ if (updateStatus) {
   for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, {attributes: true, attributeFilter: ["open"]});
 }
 
-function recoveryDelay(failures) {
+export function recoveryDelay(failures) {
   return Math.min(30_000, 1500 * 2 ** Math.min(5, failures - 1));
 }
 
@@ -384,7 +403,7 @@ document.addEventListener("atk-screen-change", renderUpdateStatus);
 
 const reads = new Map();
 const readFailures = new Map();
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // pyfltr: allow-comment 共有する利用側が残っている間は、個別の中止で通信を止めない。
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
@@ -543,6 +562,8 @@ export function connectEvents(path, handlers) {
   function showDisconnect() {
     subscribed = false;
     failures += 1;
+    // `EventSource`は応答の状態コードを渡さないため、ログイン切れで閉じられたかを別の取得で確かめる。 pyfltr: allow-comment
+    void fetch(BASE_PATH + "/static/common.js", {method: "HEAD", cache: "no-store"}).catch(() => {});
     if (screen && failures >= 2) setUpdateError(screen, "sse", "更新情報を取得できません。", reconnect);
   }
 
@@ -619,7 +640,7 @@ export function connectEvents(path, handlers) {
   }
 
   function start() {
-    if (source || shared) return;
+    if (source || shared || LEAVING_TRANSPORT) return;
     const locks = globalThis.navigator?.locks;
     if (!globalThis.isSecureContext || !locks || typeof BroadcastChannel !== "function") {
       if (!startWorker()) startSource();
@@ -812,7 +833,7 @@ export function beginOperation(screen, operation, {startedAt, ...fields} = {}) {
 // 所要を記録する`fetch`。`timing.operation`を省くとqueryを除いたパスを操作名にする。
 // `timing.trigger`は契機（`click`・`sse`など）、`timing.notify_delay_ms`は変更通知の配信から受信まで、
 // `timing.operation_id`は`beginOperation`が返す操作の識別子を渡す。
-export async function timedFetch(screen, url, options = {}, timing = {}) {
+export async function timedFetch(screen, url, {timeoutMs, ...options} = {}, timing = {}) {
   const requestId = newRequestId();
   const headers = {...(options.headers || {}), "X-Atk-Request-Id": requestId};
   const started = performance.now();
@@ -829,7 +850,7 @@ export async function timedFetch(screen, url, options = {}, timing = {}) {
   let response;
   try {
     const read = !options.method || options.method === "GET" || path === "/api/sessions/search";
-    response = await (read ? recoverRead(screen, url, {...options, headers}) : fetch(url, {...options, headers}));
+    response = await (read ? recoverRead(screen, url, {...options, headers}) : writeRequest(url, {timeoutMs, ...options, headers}));
   } catch (error) {
     // 画面が不要になったリクエストを中止した場合は、通信の失敗と区別して記録する。  // pyfltr: allow-comment
     const outcome = error?.name === "AbortError" ? "aborted" : "network-error";

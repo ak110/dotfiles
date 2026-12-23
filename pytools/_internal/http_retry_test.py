@@ -1,7 +1,9 @@
+import time
+
 import httpx
 import pytest
 
-from pytools._internal import http_retry
+from pytools._internal import common, http_retry
 
 
 @pytest.fixture(autouse=True)
@@ -47,3 +49,20 @@ def test_transient_failure_stops_after_four_attempts() -> None:
     with _client([httpx.ConnectError] * 10, requests) as client, pytest.raises(httpx.ConnectError):
         http_retry.get(client, "https://example.test/file")
     assert len(requests) == 4
+
+
+def test_deadline_limits_the_request_and_is_reported_as_deadline() -> None:
+    limits: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        limits.append(request.extensions["timeout"]["read"])
+        while time.monotonic() < at:
+            pass
+        raise httpx.ReadTimeout("期限", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        at = time.monotonic() + 0.05
+        with pytest.raises(common.DeadlineError), common.deadline(at):
+            http_retry.get(client, "https://example.test/file")
+    assert len(limits) == 1
+    assert limits[0] <= 0.05

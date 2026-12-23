@@ -1,5 +1,5 @@
 ---
-verified-digest: 3de06f9f86141e927f80fcffe43e2f61d14038a3354d035d59b256d829b289e9
+verified-digest: 0b3698f4611e80332471f11e1ab4ab2d36b81e432b9805f6e4005ff9fe044db7
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -19,7 +19,8 @@ verifies:
 
 担当1人について、DBの各書き込みの直前と直後でrunnerを止め、依頼か待機が届く位置と組み合わせて全部実行する。
 検査は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`で、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
-設計は`docs/development/design-agents-server.md`「runnerで動く担当」、検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+設計は`docs/development/design-agents-server.md`「runnerで動く担当」にある。
+変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
@@ -53,7 +54,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。
-- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
+- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`・`runner_client_delivery_test.py`・`steward_test.py`が扱う。
 
 ## 性質と害
 
@@ -68,7 +69,6 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 ## 検査が働く証拠
 
-変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 変異は、変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
 - `resend-taken`: 会話の記録を見ずに、送った後の追送を送り直す。
@@ -87,6 +87,5 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 ## 追従
 
 対象を変えたら、上の全範囲を実行する。
-反例の扱いと、記録の更新・対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。

@@ -12,7 +12,7 @@
 
 ## スキルとサブエージェントの編集
 
-- 実行レビューの契約を変えるときは、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:write-plan/SKILL.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
+- 実行レビューの契約を変えるときは、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:implement/SKILL.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
 - process-wiのモード固有の資料は、共通の契約を参照して読み替えを定義する。
   循環依存を防ぐため共通の側の工程はモード固有の資料に依存させず、起動時に引数に合う資料を選ぶ。
 
@@ -22,14 +22,14 @@
 - `docs/development/`に書くのは、ユーザーの決定、複数の部品にまたがる判断の理由と採らなかった案（1件2〜3文）、外部の仕様を確かめた記録、人かエージェントが実際に行う手順だけにする。
   1つのモジュールに収まる理由は、そのdocstringに書く。
   今の動作の説明は書かない。
-- `agent-toolkit/skills/atk-mode/references/workflow-overview.md`は、エージェントの作業工程の契約を定める。
+- WIの登録から公開までの段と担当は`docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」にある。
   ユーザーの運用形態、WIの登録方法、回答の操作が変わるときは、`docs/guide/claude-code-workflows.md`「推奨ワークフロー」も同じ変更でそろえる。
 - `docs/guide/claude-code-models.md`「設定確認」は、ユーザーが実行する確認のコマンド、期待する結果、復旧の手順が変わるときに直す。
 - `.chezmoi-source/dot_codex/AGENTS.md`は`.chezmoi-source/dot_claude/rules/myprojects-common.md`から生成する。
   Codexのメインへは入口`agent-toolkit:atk-mode`をSessionStartのhook案内で届ける。
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
 - 入口`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
-  各起動の区分へ届く文書は`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」で確かめる。
+  各起動の区分へ届く文書は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」で確かめる。
   `agent-toolkit/skills/delegate/references/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる原本であり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。
 - 読込表は各文書の本文の表に置く。
   読込表の別ファイル化の再発は`agent_basics_standalone_invariant_test.py`が検出する。

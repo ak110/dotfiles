@@ -15,7 +15,7 @@ from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.serve_browser_support import _BrowserHarness
+from agent_toolkit._testing.serve_browser_support import _BrowserHarness, _wait_connected
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 
 
@@ -261,7 +261,7 @@ async def _saved_mutation_commit_failure(
     page = harness.page
     await page.goto(harness.base_url + "/?filename=target.md")
     await playwright.async_api.expect(page.locator("#detail-dialog")).to_be_visible()
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await _record_self_write_warnings(page)
     if operation in {"create", "batch"}:
         await page.keyboard.press("Escape")

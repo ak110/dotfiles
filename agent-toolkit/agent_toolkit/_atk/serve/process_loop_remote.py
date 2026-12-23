@@ -52,6 +52,8 @@ class RunningPlace:
     """伝言の宛先に使う`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
     answered: bool = True
     """偽なら、前回は動いていて、今回の照会に応答しない。  pyfltr: allow-comment"""
+    system: str | None = None
+    """OSの種類。同じPCのWindowsとWSLは同じ名前を名乗る。古い版は返さない。  pyfltr: allow-comment"""
 
 
 async def running_places(
@@ -77,8 +79,10 @@ async def running_places(
             return lost
         if not response.get("ok") or not isinstance(response.get("running"), bool):
             return lost
-        address = response.get("place")
-        return RunningPlace(host, address if isinstance(address, str) else host) if response["running"] else None
+        if not response["running"]:
+            return None
+        address, system = (value if isinstance(value := response.get(key), str) else None for key in ("place", "system"))
+        return RunningPlace(host, address or host, system=system)
 
     found = await asyncio.gather(*(ask(host) for host in context.remote_hosts))
     local = (RunningPlace("", str(place.current())),) if local_running else ()
@@ -213,6 +217,7 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
             limit=limit,
             claude_home=host_homes.claude_config_dir(),
             codex_home=host_homes.codex_home(),
+            after=_position(args.get("after")),
         )
         return {
             "events": page.events,
@@ -220,6 +225,14 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
             "running": state_file.is_running(root),
         }
     raise ValueError(f"process-loopの操作ではない: {op}")
+
+
+def _position(value: object) -> tuple[int, int, int] | None:
+    """接続元が読み終えた最後の発話の位置。送らない版の接続元と、形の違う値では全体を読む。  pyfltr: allow-comment"""
+    match value:
+        case [int(generation), int(offset), int(ordinal)]:
+            return generation, offset, ordinal
+    return None
 
 
 def _collect(at: float | None, previous: object) -> dict[str, typing.Any]:

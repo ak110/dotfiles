@@ -637,16 +637,6 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
                     "send_message",
                     {"session_id": session_id, "instruction": "再判定せよ", "extra_params": params},
                 )
-        with pytest.raises(ToolError, match="検収結果が無い"):
-            pathlib.Path(materials["指摘の扱い"]).write_text("- 扱い: 修正済み\n  直した箇所: 2節\n", encoding="utf-8")
-            await mcp_tools.mcp.call_tool(
-                "send_message",
-                {
-                    "session_id": session_id,
-                    "instruction": "再判定せよ",
-                    "extra_params": {"指摘の扱い": materials["指摘の扱い"], "原稿": materials["原稿"]},
-                },
-            )
         assert len(manager.sessions[session_id].followup_prompts) == 1
         for path in draft_paths:
             path.write_text(f"# 改稿した原稿 {path.stem}\n", encoding="utf-8")

@@ -13,7 +13,7 @@
 - LinuxとWindowsの両対応
 - Python製コマンドラインツール群（`pytools`）の同梱
 - Agent Plugins、Claude Code、Codexで同じルートを共有するagent-toolkitの配布
-- サプライチェーン攻撃対策設定のグローバル適用（uv/npmの公開待機、`pinact`によるGitHub Actionsのコミットハッシュ固定）
+- サプライチェーン攻撃対策設定のグローバル適用（uv・npm・pnpm・miseの公開待機。[詳細](docs/guide/security.md)）
 
 agent-toolkitは、Agent Plugins、Claude Code、Codexで共有できるコーディングエージェント向けツールキットである。
 dotfilesでは、`chezmoi apply`後の処理がagent-toolkitと、使うClaude Code CLI・Codex CLI・uvの導入と更新を担う。
@@ -87,9 +87,10 @@ WindowsでDesktop Commander MCPを利用中の場合、旧版の更新コマン�
 | Claude Code・Codex・Antigravity・OpenCode・Gemini CLI・Herdr、プラグイン・MCP・statusline | 導入 | 導入を省く |
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
-Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、導入済みのgcloudは削除しない。
-更新先のgcloudが未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みのバージョンを調べる。
-`mise exec gcloud@590.0.0 -- gcloud --version`のようにバージョンを指定して実行できる（`590.0.0`は確認したバージョンへ置き換える）。
+Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、使えるgcloudが導入済みなら残す。
+`gcloud`が見つからない場合は、`update-dotfiles`の案内に従う（使えるバージョンがあれば、そのバージョンを指定した`mise exec`を示す）。
+開発者モードなどでシンボリックリンクを作れるようにすると、その後の`update-dotfiles`がgcloudを導入する。
+mise以外で導入したgcloudが使える端末では、そのまま使い続けられる。
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
 組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
 更新は端末の権限やOS設定を変更しない。

@@ -14,6 +14,7 @@ dependencies = [
     "businesstimedelta",
     "claude-agent-sdk>=0.2.144,<0.3",
     "cryptography>=50.0.2",
+    "fido2>=2.3.0",
     "filelock>=3.30",
     "holidays",
     "httpx",
@@ -129,11 +130,6 @@ integration-verification = [
 ]
 verification-retry-exit-code = 75
 
-[tool.agent-toolkit.pick-wi-check]
-# `target-seconds`は本リポジトリを処理する1回の巡回の目標所要（3時間。`.claude/skills/develop-dotfiles/SKILL.md`「所要時間と完了条件」）。
-# 実測から選定量を決める目標。選定後の超過は警告として配分を比較し、着手済みの項目は外さない。
-target-seconds = 10800
-
 [tool.pyfltr]
 preset = "latest"
 python = true
@@ -242,6 +238,7 @@ lychee-exclude = [
     ".chezmoi-source/dot_codex/AGENTS.md",
     # ベースパスを実行時に埋めるプレースホルダーを含むため、静的なリンク解決の対象にしない。
     "agent-toolkit/agent_toolkit/_atk/serve/static/index.html",
+    "agent-toolkit/agent_toolkit/_atk/serve/static/login.html",
 ]
 # profile_ipy/はIPython自動生成プロファイルとして対象外とする。
 # 自作の例と説明は通常の検査へ渡し、原文の引用と検出用データは役割を区別して読む。

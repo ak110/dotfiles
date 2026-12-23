@@ -11,13 +11,12 @@ import typing
 from collections.abc import Iterable
 
 import pytest
-import yaml
 
 from agent_toolkit._atk import agents_exit_session, lane, lane_records
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import delegated_session, file_lock
-from agent_toolkit._testing import git_repository, lane_integration_support, lane_support
+from agent_toolkit._testing import git_repository, lane_support
 from agent_toolkit._testing.lane_support import _invoke
 from agent_toolkit._testing.wi_entry_files import write_awi
 
@@ -25,16 +24,6 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _WI = "20261207-100000-001.md"
 _LANE = "lane-20261207-100000-001"
-
-
-def _selection(path: pathlib.Path, lanes: dict[str, list[str]], *, count: int | None = None) -> None:
-    document: dict[str, object] = {
-        "選定": [{"WI": name, "レーン": lane_id, "鮮度": {}} for lane_id, names in lanes.items() for name in names],
-        "レーン順序": [{"レーン": lane_id, "統合状態": "未統合"} for lane_id in lanes],
-    }
-    if count is not None:
-        document["レーン上限の候補数"] = count
-    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
 
 
 def _held(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
@@ -68,23 +57,11 @@ def test_every_placement_stays_within_the_computed_limit(
 ) -> None:
     repo = _repo(tmp_path)
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: 4)
-    selected = tmp_path / "selection.yaml"
-    _selection(selected, {"lane-07": [], "lane-02": []}, count=99)
-    code, explicit, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", "lane-07", "--selection-file", str(selected))
+    seventh = ("--lane", "lane-07", "--wi", "20261207-100001-001.md")
+    code, explicit, stderr = _create(capsys, monkeypatch, "a", repo, *seventh)
     assert code == 0, stderr
     assert explicit["display_lane"] == "lane-01"
-    code, _placed, stderr = _create(
-        capsys,
-        monkeypatch,
-        "a",
-        repo,
-        "--lane",
-        "lane-07",
-        "--selection-file",
-        str(selected),
-        "--worktree",
-        str(tmp_path / "x"),
-    )
+    code, _placed, stderr = _create(capsys, monkeypatch, "a", repo, *seventh, "--worktree", str(tmp_path / "x"))
     assert code == 0 and _placed["reused"], stderr
     displays = [explicit["display_lane"]]
     for index in range(2, 5):
@@ -97,7 +74,7 @@ def test_every_placement_stays_within_the_computed_limit(
     code, _full, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", _LANE, "--wi", _WI)
     assert code == 2
     assert "上限4の内側に空き番号が無い" in stderr and "atk lane delete --lane" in stderr
-    assert "--handoff-observation <WI>" in stderr and "pick-wi-check --handoff-observation" in stderr
+    assert "atk lane delete --lane <割当識別子> --handoff-observation <WI>" in stderr
     code, _path, stderr = _create(
         capsys,
         monkeypatch,
@@ -115,7 +92,7 @@ def test_every_placement_stays_within_the_computed_limit(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-def test_partial_selection_uses_free_slot_within_repository_limit(
+def test_lane_with_many_wis_uses_free_slot_within_repository_limit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(
@@ -133,9 +110,8 @@ def test_partial_selection_uses_free_slot_within_repository_limit(
         assert code == 0 and record["display_lane"] == f"lane-0{index}", stderr
 
     assert lane_records.lane_limit(repo, "main") == 5
-    selected = tmp_path / "selection.yaml"
-    _selection(selected, {"lane-03": wis[2:10]}, count=8)
-    code, third, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", "lane-03", "--selection-file", str(selected))
+    names = [argument for name in wis[2:10] for argument in ("--wi", name)]
+    code, third, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", "lane-03", *names)
     assert code == 0, stderr
     assert third["display_lane"] == "lane-03" and third["started_wis"] == wis[2:10]
 
@@ -218,34 +194,6 @@ def test_successor_and_owner_of_the_starting_delegate_may_write_the_allocation(
     lane_records.require_writable(record, lane_records.caller_sessions())
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", _LANE, "--discard")
     assert code == 0 and deleted["removed"] == [_LANE], stderr
-
-
-@pytest.mark.cpu_limit(3.0, reason="実Gitで選定原本の失効後も割当の記録から判定する。")
-def test_expired_selection_keeps_the_allocation_from_the_record(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo = _repo(tmp_path)
-    selected = tmp_path / "selection.yaml"
-    _selection(selected, {"lane-01": [_WI]})
-    monkeypatch.setenv(lane.SESSION_ENV, "first")
-    code, created, stderr = _invoke(
-        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
-    )
-    assert code == 0, stderr
-    selected.unlink()
-    record = lane_records.allocation(dict(__import__("json").loads(pathlib.Path(created["record_path"]).read_text())))
-    assert record["lane_wis"] == [_WI] and record["source"] is None
-    _held(monkeypatch, {_WI: "first"})
-    code, kept, _stderr = _invoke(capsys, "delete")
-    assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
-    worktree = pathlib.Path(created["worktree"])
-    (worktree / "result.txt").write_text("統合した成果\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合した成果")
-    git_repository.run_git(repo, "merge", "--ff-only", head)
-    _edit_record(created, processed_wis=[_WI], integration={"phase": "finalized", "new_head": head})
-    _held(monkeypatch, {})
-    code, deleted, stderr = _invoke(capsys, "delete")
-    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
 
 def test_ancestor_check_stops_on_git_failure(tmp_path: pathlib.Path) -> None:
@@ -344,55 +292,9 @@ def test_sweep_removes_locks_without_records_and_empty_directories(tmp_path: pat
     assert not empty.exists()
 
 
-@pytest.mark.usefixtures("leaf_git_commands")
-def test_integrate_checks_selection_structure_before_git_integration(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
-    lane_integration_support._integration_selection(selected, monkeypatch, repo)
-    document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    document["未知の検査欄"] = 1
-    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-    worktree = pathlib.Path(record["worktree"])
-    (worktree / "feature").write_text("成果\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合する成果")
-    target_head = git_repository.git_output(repo, "rev-parse", "HEAD")
-    manifest = lane_integration_support._cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
-
-    code, _result, stderr = _invoke(capsys, *lane_integration_support._integration_args(record, repo, manifest, head))
-
-    assert code == 2, stderr
-    assert "未知の欄: 未知の検査欄" in stderr and f"--work-dir {repo}" in stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
-    saved = yaml.safe_load(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert saved["integration"]["phase"] == "prepared"
-
-
-@pytest.mark.usefixtures("leaf_git_commands")
-def test_integrate_finalizes_selection_without_lane_limit_candidates(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """`レーン上限の候補数`の無い選定原本の統合も、Git統合の後に止まらず最終化まで終わる。
-
-    上限は`atk lane create`が算出し、統合はこの欄を使わない。 pyfltr: allow-comment
-    """
-    repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
-    lane_integration_support._integration_selection(selected, monkeypatch, repo)
-    assert "レーン上限の候補数" not in yaml.safe_load(selected.read_text(encoding="utf-8"))
-    worktree = pathlib.Path(record["worktree"])
-    (worktree / "feature").write_text("成果\n", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "統合する成果")
-    manifest = lane_integration_support._cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
-
-    code, result, stderr = _invoke(capsys, *lane_integration_support._integration_args(record, repo, manifest, head))
-
-    assert code == 0 and result["phase"] == "finalized", stderr
-    assert lane_records.is_ancestor(repo, head, "main")
-
-
 def _edit_record(record: dict, **values: object) -> None:
     path = pathlib.Path(record["record_path"])
-    saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+    saved = json.loads(path.read_text(encoding="utf-8"))
     saved.update(values)
     lane_records.save(path, saved)
 
@@ -400,7 +302,10 @@ def _edit_record(record: dict, **values: object) -> None:
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize(
     ("values", "phase"),
-    [({"integration": {"phase": "git-integrated"}}, "git-integrated"), ({"ready": False}, "not-ready")],
+    [
+        ({"integration": {"phase": "git-integrated"}, "ready": False}, "git-integrated"),
+        ({"ready": False}, "not-ready"),
+    ],
 )
 @pytest.mark.parametrize("unintegrated", [False, True])
 def test_delete_retires_unfinished_lanes_only_when_integrated(
@@ -411,7 +316,7 @@ def test_delete_retires_unfinished_lanes_only_when_integrated(
     phase: str,
     unintegrated: bool,
 ) -> None:
-    repo, _selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    repo, record = lane_support._create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     if unintegrated:
         (worktree / "feature").write_text("未統合\n", encoding="utf-8")
@@ -427,7 +332,7 @@ def test_delete_retires_unfinished_lanes_only_when_integrated(
     else:
         assert code == 0 and not worktree.exists(), stderr
         assert result["removed"] == ["lane-01"]
-        assert result["unfinalized"] == [{"lane": "lane-01", "phase": phase, "wis": []}]
+        assert result["unfinalized"] == [{"lane": "lane-01", "phase": phase, "wis": [lane_support.lane_wi()]}]
         assert "process-wi" not in git_repository.git_output(repo, "branch", "--list", record["branch"])
 
 
@@ -436,7 +341,8 @@ def test_delete_retires_unfinished_lanes_only_when_integrated(
 def test_delete_retires_switched_worktree_and_keeps_shared_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], upstream: bool
 ) -> None:
-    repo, _selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    repo, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    lane_support.settle(record)
     worktree = pathlib.Path(record["worktree"])
     git_repository.run_git(worktree, "switch", "-c", "switched")
     if upstream:
@@ -460,7 +366,7 @@ def test_delete_retires_switched_worktree_and_keeps_shared_branch(
 def test_delete_keeps_switched_worktree_with_unintegrated_head(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _repo_path, _selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    _repo_path, record = lane_support._create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     git_repository.run_git(worktree, "switch", "-c", "switched")
     (worktree / "feature").write_text("未統合\n", encoding="utf-8")
@@ -478,7 +384,8 @@ def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], discard: bool
 ) -> None:
     """統合済みか不要の明示があれば、生成物・未追跡・未commitの中身は回収の可否を変えない。  pyfltr: allow-comment"""
-    _repo_path, _selected, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    _repo_path, record = lane_support._create(tmp_path, monkeypatch, capsys)
+    lane_support.settle(record)
     worktree = pathlib.Path(record["worktree"])
     if discard:
         (worktree / "feature").write_text("未統合\n", encoding="utf-8")
