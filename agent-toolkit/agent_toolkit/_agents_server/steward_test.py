@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import steward
-from agent_toolkit._common import agents_db, process_tree, runtime_environment, storage_locations
+from agent_toolkit._common import agents_db, background_priority, process_tree, runtime_environment, storage_locations
 
 
 @pytest.fixture(name="spawned")
@@ -97,6 +98,77 @@ def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.Mon
         environment = steward._environment()
     assert environment[storage_locations.STORAGE_ROOT_ENV] == "/caller"
     assert not environment.keys() & {agents_db.AGENT_ENV, agents_db.WITHHELD_ENV, "ANTHROPIC_API_KEY"}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="優先度の引き下げはLinuxだけで行う")
+def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    """担当と、担当が起動した子だけが、起動した側より低い優先度になる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(steward, "_agent_scopes_work", lambda _environment: False)
+    _create("a2-worker")
+    _create("a2-orchestrator")
+    with agents_db.connect() as connection:
+        connection.execute("UPDATE agents SET row=? WHERE id='a2-orchestrator'", ('{"model_type": "orchestrate"}',))
+    script = "import os, subprocess, time; time.sleep(0.5); subprocess.run(['sleep', '0']); print(os.getpriority(0, 0))"
+    child = f"import subprocess, sys, time; time.sleep(0.5); subprocess.run([sys.executable, '-c', {script!r}])"
+    start: Any = steward.windows_job.start_independent_process
+
+    def launch(_command: Any, **options: Any) -> subprocess.Popen[bytes]:
+        return start([sys.executable, "-c", child], **{**options, "stdout": subprocess.PIPE})
+
+    monkeypatch.setattr(steward.windows_job, "start_independent_process", launch)
+    own = os.getpriority(os.PRIO_PROCESS, 0)
+    observed = {}
+    for name, arguments in (("steward", ()), ("runner", ("a2-worker",)), ("orchestrator", ("a2-orchestrator",))):
+        with steward.spawn("steward" if name == "steward" else "runner", *arguments) as process:
+            assert process.stdout is not None
+            observed[name] = int(process.stdout.read())
+    lowered = max(own, background_priority.DELEGATE_NICENESS)
+    assert observed == {"steward": own, "runner": lowered, "orchestrator": own}
+
+
+@pytest.mark.parametrize("launcher", ["", steward.loop_cgroup.UNIT, steward.loop_cgroup.AGENT_SLICE])
+@pytest.mark.parametrize(("platform", "works"), [("linux", True), ("linux", False), ("darwin", True)])
+def test_each_agent_but_the_orchestrator_runs_in_its_own_light_scope(
+    monkeypatch: pytest.MonkeyPatch, launcher: str, platform: str, works: bool
+) -> None:
+    """重みは、起動した側がprocess-loopのサービスか担当の中にいるかによらず、担当ごとに決まる。  pyfltr: allow-comment"""
+    _create("a2-worker")
+    _create("a2-orchestrator")
+    with agents_db.connect() as connection:
+        connection.execute("UPDATE agents SET row=? WHERE id='a2-orchestrator'", ('{"model_type": "orchestrate"}',))
+    commands: list[list[str]] = []
+    lowered: list[int] = []
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(steward.loop_cgroup, "_inside", lambda _pid, unit: unit == launcher)
+    monkeypatch.setattr(steward, "_agent_scopes_work", lambda _environment: works)
+    monkeypatch.setattr(steward.background_priority, "lower_delegate", lowered.append)
+    monkeypatch.setattr(
+        steward.windows_job,
+        "start_independent_process",
+        lambda command, **_options: commands.append(command) or SimpleNamespace(pid=len(commands)),
+    )
+    steward.spawn("steward")
+    steward.spawn("runner", "a2-worker")
+    steward.spawn("runner", "a2-orchestrator")
+    light, leaves = platform == "linux", bool(launcher)
+    assert ["--property=CPUWeight=20" in command for command in commands] == [False, light and works, False]
+    assert ["--scope" in command for command in commands] == [leaves, leaves or (light and works), leaves]
+    assert lowered == ([2] if light else [])
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="scopeはLinuxだけで使う")
+def test_process_inside_an_agent_is_told_from_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    group = "0::/user.slice/user-1.slice/user@1.service/app.slice/{}/run-u1.scope\n"
+    for unit, expected in (("app-atkagents.slice", (False, True)), ("atk-process-loop.service", (True, False))):
+        monkeypatch.setattr(pathlib.Path, "read_text", lambda _self, unit=unit, **_options: group.format(unit))
+        assert (steward.loop_cgroup.in_service(1), steward.loop_cgroup.in_agent_scope(1)) == expected
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="scopeはLinuxだけで使う")
+def test_scope_is_not_used_where_the_user_manager_is_missing(tmp_path: pathlib.Path) -> None:
+    environment = {"PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": str(tmp_path)}
+    assert not steward._agent_scopes_work(environment)
+    assert not steward._agent_scopes_work({"PATH": str(tmp_path)})
 
 
 @pytest.mark.parametrize("denied_twice", [False, True])
