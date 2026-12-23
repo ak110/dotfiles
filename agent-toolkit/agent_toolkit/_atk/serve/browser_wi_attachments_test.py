@@ -285,7 +285,7 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
 
     confirmation = page.locator("#confirm-dialog")
     await dialog.get_by_role("button", name="最新の内容を読み込む").click()
-    await _expect(confirmation).to_contain_text("入力した本文を最新の内容に置き換えます。")
+    await _expect(confirmation).to_contain_text("入力した本文を最新の内容に置き換えますか？")
     await page.keyboard.press("Escape")
     await _expect(confirmation).to_be_hidden()
     await _expect(content).to_have_value(mine)

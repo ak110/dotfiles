@@ -852,7 +852,7 @@ export async function reloadEditFromLatest({discard = false} = {}) {
   const current = () => sessionGeneration === wiState.detailSessionGeneration && !byId('edit-panel').hidden;
   if (!discard && byId('edit-content').value !== entry.content) {
     const confirmed = await confirmAction({
-      title: '最新の内容の読み込み', text: '入力した本文を最新の内容に置き換えます。', action: '本文を置き換える', danger: true,
+      title: '本文の置き換えの確認', text: '入力した本文を最新の内容に置き換えますか？', action: '本文を置き換える', danger: true,
     });
     if (!confirmed || !current()) return;
   }
