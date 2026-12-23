@@ -52,14 +52,6 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/session_review.py")),
     (f"{_PLUGIN_PREFIX}:session-review", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
-    (
-        f"{_PLUGIN_PREFIX}:session-review",
-        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
-    ),
-    (
-        f"{_PLUGIN_PREFIX}:session-review-batch",
-        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
-    ),
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/termination_evidence.py",

@@ -83,7 +83,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "利用場面: マージ用WIの取り込み直前。\n"
             "対象と出力: 指定した先端の完全OIDのpush・手動CIを確認する。作業ブランチがCI対象外で実行がなければ、取り込み先のpush CIが確認できるか、同等検証の記録があるかで判定する。\n"
             "前提: WIにtarget_repoとmerge_branchを記録し、そのブランチの先端を取得していること。\n"
-            "復元・後始末: WIとGitは変更しない。保留されていないマージ用WIでは、CIの失敗・未確認は取り込みを止めない（取り込みの判断はimplementスキルの「マージ用AWIの処理」）。"
+            "復元・後始末: WIとGitは変更しない。保留されていないマージ用WIでは、CIの失敗・未確認は取り込みを止めない（取り込みの判断は`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」）。"
         ),
         "epilog": "実行例:\n\n  atk wi verify-merge <WIのファイル名> --head <40桁のSHA>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only\n\n先端のOIDは取り込むブランチを取得してから `git rev-parse <取り込むブランチ>` で確認する。",
     },

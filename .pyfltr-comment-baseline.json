@@ -8466,7 +8466,7 @@
     "付け直す内容は「Base directory for this skill: <導入先の絶対パス>」の1行と、frontmatterを除いた本文である。": 1,
     "先頭の1行の分（約150文字）と余裕を引いた本文の文字数を上限にする。": 1
   },
-  "agent-toolkit/skills/commit-changes/references/history_rewrite_invariant_test.py": {
+  "agent-toolkit/skills/commit-changes/history_rewrite_invariant_test.py": {
     "手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。": 1
   },
   "agent-toolkit/skills/review-session/references/session_review_contract_invariant_test.py": {
