@@ -134,7 +134,8 @@ def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, n
 def _repoint(private_notes: pathlib.Path, original: str, observing: str) -> list[pathlib.Path]:
     """`--recheck`で元のAWIの観測の結果を待つ後続を、確認のAWIにも依存させる。  pyfltr: allow-comment
 
-    元のAWIの採用だけで動き出さないようにする。
+    依存の判定（`readiness`）は`observed_by`をたどるため、書かなくても待つ。
+    書くのは、`observed_by`を読まない旧い版のホストでも、元のAWIの採用だけで動き出さないようにするためである。
     """
     changed = []
     for path, _, text, _, _ in entries.iter_entries(private_notes, WI_ACTIVE_STATES, None, WI_TYPE_AWI):

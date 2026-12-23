@@ -3,7 +3,7 @@ import datetime
 import functools
 import pathlib
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk import config_settings
@@ -12,7 +12,9 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi.constants import (
+    WI_ACTIVE_STATES,
     WI_COOLDOWN_RECHECK_KEY,
+    WI_OBSERVED_BY_KEY,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
     WI_STATE_INBOX,
@@ -234,6 +236,25 @@ def _dependency_names(
     return None
 
 
+def _release_checks(
+    names: Iterable[str], metadata_of: Callable[[str], Mapping[str, object]], *, own: str | None = None
+) -> list[str]:
+    """WIから分けた公開後の確認の名前を、確認からさらに分けた先まで返す。  pyfltr: allow-comment
+
+    `own`は待つ側のWIで、自分とその先を待たないよう、そこでたどるのをやめる。
+    """
+    pending = list(names)
+    seen = {own, *pending}
+    found = []
+    while pending:
+        name = metadata_of(pending.pop()).get(WI_OBSERVED_BY_KEY)
+        if isinstance(name, str) and name not in seen:
+            seen.add(name)
+            found.append(name)
+            pending.append(name)
+    return found
+
+
 def _has_explicit_dependencies(entry: QueueEntry) -> bool:
     parsed = parse_frontmatter(entry.text)
     return parsed is not None and "depends_on" in parsed[0]
@@ -332,15 +353,13 @@ def active_dependency_names(
 def snapshot_from_index(
     entries: list[IndexedEntry], *, resolver_cache: dict[str, str | None] | None = None
 ) -> tuple[_wi_entries.EntryRecord, ...]:
-    """終了項目の本文は依存先と判明するまで読み込まない。  pyfltr: allow-comment"""
+    """自動処理の対象でない項目の本文は、依存先と判明するまで読み込まない。  pyfltr: allow-comment"""
     active = [entry for entry in entries if entry.state in WI_PROCESSABLE_STATES]
     dependency_names = active_dependency_names((entry.metadata for entry in active), resolver_cache=resolver_cache)
-    terminal = (
-        entry
-        for entry in entries
-        if entry.state in (WI_STATE_ADOPTED, WI_STATE_REJECTED) and entry.path.name in dependency_names
-    )
-    return tuple(_indexed_record(entry) for entry in (*active, *terminal))
+    metadata = {entry.path.name: entry.metadata for entry in entries}
+    dependency_names.update(_release_checks(dependency_names, lambda name: metadata.get(name, {})))
+    others = (entry for entry in entries if entry.state not in WI_PROCESSABLE_STATES and entry.path.name in dependency_names)
+    return tuple(_indexed_record(entry) for entry in (*active, *others))
 
 
 def _legacy_dependency_is_satisfied(
@@ -512,9 +531,28 @@ def calculate_readiness(
     all_active = tuple(
         _queue_entry(path, repo, text, kind) for path, repo, text, state, kind in snapshot if state in WI_PROCESSABLE_STATES
     )
-    all_dependency_map = {
-        entry.filename: _effective_dependencies(entry, resolver_cache) for entry in all_active if not entry.frontmatter_broken
-    }
+    saved = {path.name: (state, text) for path, _repo, text, state, _kind in snapshot}
+
+    @functools.cache
+    def metadata_of(name: str) -> Mapping[str, object]:
+        if name in saved:
+            return (parse_frontmatter(saved[name][1]) or ({}, ""))[0]
+        record = wi_archive.records(private_notes, {name}).get(name)
+        return {} if record is None else record.metadata
+
+    def effective_dependencies(entry: QueueEntry) -> tuple[str, ...] | None:
+        """`--recheck`で先行の観測の結果を待つ後続には、先行が分けた公開後の確認のうち終わっていないものを足す。
+
+        保存した`depends_on`だけを読むと、確認を分けた後に足した後続が、先行の採用だけで動き出す。  pyfltr: allow-comment
+        """
+        dependencies = _effective_dependencies(entry, resolver_cache)
+        if not dependencies or WI_COOLDOWN_RECHECK_KEY not in (parse_frontmatter(entry.text) or ({}, ""))[0]:
+            return dependencies
+        checks = _release_checks(dependencies, metadata_of, own=entry.filename)
+        unfinished = (name for name in checks if name in saved and saved[name][0] in WI_ACTIVE_STATES)
+        return tuple(dict.fromkeys((*dependencies, *unfinished)))
+
+    all_dependency_map = {entry.filename: effective_dependencies(entry) for entry in all_active if not entry.frontmatter_broken}
     dependency_names = {
         dependency for dependencies in all_dependency_map.values() if dependencies is not None for dependency in dependencies
     }
@@ -591,9 +629,7 @@ def calculate_readiness(
     broken = tuple(sorted(entry.filename for entry in active if entry.frontmatter_broken))
     broken_needs_uwi = tuple(name for name in broken if (name, "frontmatter") not in existing_repairs)
 
-    dependency_map = {
-        entry.filename: _effective_dependencies(entry, resolver_cache) for entry in active if not entry.frontmatter_broken
-    }
+    dependency_map = {entry.filename: effective_dependencies(entry) for entry in active if not entry.frontmatter_broken}
     all_entries_by_name = {entry.filename: entry for entry in (*all_active, *terminal)}
     invalid_external_user_targets: set[str] = set()
     for entry in active:

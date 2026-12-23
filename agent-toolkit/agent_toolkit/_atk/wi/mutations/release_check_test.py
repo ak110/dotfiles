@@ -5,11 +5,14 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.serve.entry_index import EntryIndex
 from agent_toolkit._atk.wi import frontmatter, readiness
+from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
 
 _NOW = datetime.datetime(2026, 12, 23, 14, 0, 0)
 _NEW = "20261223-140000-001.md"
+_NEXT = "20261223-140000-002.md"
 _DUE = "2099-01-06T09:00:00+09:00"
 _PROCEDURE = "- 条件: 「更新が警告なく終わる」（完成条件2）\n- 見る場所: 更新のログ\n- 不合格: 警告が1行でもある"
 
@@ -106,6 +109,49 @@ def test_follower_waiting_for_the_result_keeps_waiting(notes: pathlib.Path, tmp_
     assert _read(_find(notes, "code.md"))[0]["depends_on"] == ["entry.md"]
     assert "code.md" in readiness.calculate_readiness(notes, None).ready
     assert "result.md" not in readiness.calculate_readiness(notes, None).ready
+
+
+def _is_ready(notes: pathlib.Path, name: str) -> bool:
+    """一覧とprocess-loopが読む2つの経路で、同じ判定になることも確かめる。  pyfltr: allow-comment"""
+    direct = readiness.calculate_readiness(notes, None)
+    indexed, warnings = EntryIndex(notes).scan(WI_STATES)
+    assert not warnings
+    assert readiness.calculate_readiness(notes, None, snapshot=readiness.snapshot_from_index(indexed)) == direct
+    return name in direct.ready
+
+
+@pytest.mark.parametrize("added", ["before the split", "after the split", "after the adoption"])
+def test_follower_waits_for_the_check_whenever_it_was_added(notes: pathlib.Path, tmp_path: pathlib.Path, added: str) -> None:
+    steps = {
+        "after the split": lambda: _split(tmp_path, at="2000-01-01T00:00:00+00:00"),
+        "after the adoption": lambda: _run(tmp_path, "adopt", "entry.md"),
+    }
+    for moment in ("before the split", *steps):
+        assert steps.get(moment, lambda: 0)() == 0
+        if moment == added:
+            waiting = {"depends_on": ["entry.md"], "cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_recheck": "1"}
+            _entry(notes, "result.md", "## 再確認の手順\n\n結果を見る", **waiting)
+            _entry(notes, "code.md", "本文", depends_on=["entry.md"])
+    assert _is_ready(notes, "code.md") and not _is_ready(notes, "result.md")
+    # 不合格で通常のAWIに変わり、そこからさらに確認を分けても、最後の確認まで待つ。  pyfltr: allow-comment
+    draft = tmp_path / "fix.md"
+    draft.write_text(f'---\nobserves: ""\n---\n{_read(_find(notes, _NEW))[1]}\n### 結果\n\n警告が2行ある\n', encoding="utf-8")
+    assert _run(tmp_path, "edit", _NEW, "--body-file", str(draft)) == 0
+    assert _split(tmp_path, name=_NEW) == 0
+    assert _run(tmp_path, "adopt", _NEW) == 0
+    assert not _is_ready(notes, "result.md")
+    assert _run(tmp_path, "adopt", _NEXT) == 0
+    assert _is_ready(notes, "result.md")
+
+
+def test_check_postponed_without_a_known_time_does_not_wait_for_itself(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    assert _split(tmp_path) == 0
+    assert _run(tmp_path, "adopt", "entry.md") == 0
+    path = _find(notes, _NEW)
+    data, text = _read(path)
+    data |= {"cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_recheck": "1"}
+    path.write_text(frontmatter.serialize_frontmatter(data, text), encoding="utf-8")
+    assert _is_ready(notes, _NEW)
 
 
 @pytest.mark.parametrize(
