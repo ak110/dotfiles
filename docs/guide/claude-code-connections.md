@@ -239,7 +239,6 @@ Claude・Codex・Antigravity・OpenCodeの相互切替に対応する。
 欄の値が既に同じなら、`--clear`を使う。
 どちらも保存値を消すだけで、環境変数`AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY`が優先している間は実効値が変わらないため、解除してから`atk config get agents_concurrency`で確かめる（[既定値と固定](claude-code-settings.md#atk-config)）。
 
-## 補足・廃止したキーと保存値の確認
+## 補足・保存値の確認
 
-- 廃止キー: 役割別使用順キー（`claude_worker_connections`等）と旧接続キー（`claude_api_env_file`・`codex_model_providers`等）は廃止済みで、読み込み時に無視する（共有設定に残るキーは次の保存で消える。詳細は[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)）
 - 上書き時の診断: `atk config set`で保存した値が環境変数や一時指定に覆われると、上書き元と解除方法を案内して非0で終わる（上書き解除後に再保存せず`get`で確かめられる）
