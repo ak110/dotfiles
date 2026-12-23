@@ -14,7 +14,7 @@ import pathlib
 import shutil
 import sqlite3
 import typing
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal, cast
 
 from agent_toolkit._agents_server import (
@@ -215,7 +215,11 @@ class ClaudeServerManager(ClaudeStream):
             except claude_plugins.PluginPreparationError:
                 raise
             except (SessionInitializationTimeoutError, session_identity.DuplicateSessionIdentityError) as error:
-                if index and isinstance(error, SessionInitializationTimeoutError):
+                if (
+                    index
+                    and isinstance(error, SessionInitializationTimeoutError)
+                    and not isinstance(error, session_errors.OrganizationSettingsUnavailable)
+                ):
                     error.uncreated = False
                 _LOG.info(
                     "claude_connection_failed connection=%s phase=initialization error_type=%s",
@@ -323,25 +327,27 @@ class ClaudeServerManager(ClaudeStream):
                 prompt.child_delivery.reply_key = (existing_session.turn_seq, existing_session.started_at)
         selected = connection_kind
         _LOG.info("claude_connection_attempt connection=%s role=%s resumed=true", selected, role)
+        start = functools.partial(
+            self._start_owned_task,
+            cwd=cwd,
+            model=model,
+            effort=effort,
+            session_id=session_id,
+            model_type=model_type,
+            launch_kind=launch_kind,
+            excluded_candidates=excluded_candidates,
+            turn_seq=turn_seq + 1,
+            request_prompt=request_prompt,
+            result_contract_recovery_consumed=result_contract_recovery_consumed,
+            api_env_file=api_env_file,
+            connection_kind=selected,
+            existing_session=existing_session,
+            isolation_env_files=isolation_env_files,
+            handoff_prompt=handoff_prompt,
+        )
         try:
-            session = await self._start_owned_task(
-                prompt,
-                cwd,
-                model,
-                effort,
-                session_id=session_id,
-                model_type=model_type,
-                launch_kind=launch_kind,
-                excluded_candidates=excluded_candidates,
-                turn_seq=turn_seq + 1,
-                request_prompt=request_prompt,
-                result_contract_recovery_consumed=result_contract_recovery_consumed,
-                api_env_file=api_env_file,
-                connection_kind=selected,
-                existing_session=existing_session,
-                isolation_env_files=isolation_env_files,
-                handoff_prompt=handoff_prompt,
-                finish_on_init_error=finish_on_init_error,
+            session = await self._resume_until_initialized(
+                start, prompt, existing_session, turn_seq + 1, finish=finish_on_init_error
             )
         except claude_plugins.PluginPreparationError:
             raise
@@ -356,6 +362,41 @@ class ClaudeServerManager(ClaudeStream):
             session.claude_subscription_retry_at = None if selected == "subscription" else subscription_retry_at
         _LOG.info("claude_connection_selected session_id=%s connection=%s", session.session_id, selected)
         return session
+
+    async def _resume_until_initialized(
+        self,
+        start: Callable[[ResumePrompt], Awaitable[SessionState]],
+        prompt: ResumePrompt,
+        existing: SessionState | None,
+        turn_seq: int,
+        *,
+        finish: bool,
+    ) -> SessionState:
+        """組織の設定を読み込めずに終わった再開を、新規の起動と同じ回数と間隔でやり直す。  pyfltr: allow-comment
+
+        やり直す間はturnを失敗で確定しない。確定すると、起動した側が終わったものとして結果を受け取る。
+        """
+        try:
+            for _ in range(shared_state.SESSION_INITIALIZATION_ATTEMPTS - 1):
+                try:
+                    return await start(prompt)
+                except session_errors.OrganizationSettingsUnavailable as error:
+                    again = prompt.again()
+                    if again is None or existing is not None and existing.interrupt_requested:
+                        raise
+                    _LOG.warning("claude_resume_retry reason=organization_settings error=%s", error)
+                    await asyncio.sleep(shared_state.SESSION_INITIALIZATION_RETRY_INTERVAL)
+                    prompt = again
+            return await start(prompt)
+        except BaseException as error:
+            unowned: asyncio.Future[SessionState] = asyncio.get_running_loop().create_future()
+            if (
+                finish
+                and existing is not None
+                and shared_state.finish_unowned_start(unowned, turn_seq, error, session=existing)
+            ):
+                await self._notify_waiters()
+            raise
 
     async def _start_owned_task(
         self,
@@ -376,7 +417,6 @@ class ClaudeServerManager(ClaudeStream):
         existing_session: SessionState | None = None,
         isolation_env_files: tuple[str, ...] = (),
         handoff_prompt: str = "",
-        finish_on_init_error: bool = True,
     ) -> SessionState:
         if limit := connection_limit.current():
             limit.require_match("claude", connection_kind)
@@ -424,7 +464,6 @@ class ClaudeServerManager(ClaudeStream):
                 handoff_prompt=handoff_prompt,
                 diagnostic=diagnostic,
                 payg=payg,
-                finish_on_init_error=finish_on_init_error,
             )
         except BaseException:
             # 最初の問い合わせを送った後か不明の失敗は、見込みのまま数える。  pyfltr: allow-comment
@@ -463,7 +502,6 @@ class ClaudeServerManager(ClaudeStream):
         handoff_prompt: str,
         diagnostic: _InitializationDiagnostic,
         payg: PaygBinding | None,
-        finish_on_init_error: bool = True,
     ) -> SessionState:
         debug_file = await run_file_operation(_prepare_debug_file, launch_kind)
         diagnostic.debug_file = str(debug_file) if debug_file is not None else None
@@ -513,12 +551,6 @@ class ClaudeServerManager(ClaudeStream):
                 f"Claude起動前のプラグイン準備に失敗（段={stage}）: {type(exc).__name__}: {exc}",
                 stage=stage,
             )
-            if (
-                finish_on_init_error
-                and existing_session is not None
-                and shared_state.finish_unowned_start(loop.create_future(), turn_seq, prep_error, session=existing_session)
-            ):
-                await self._notify_waiters()
             _LOG.error("Claude起動前準備失敗: stage=%s error_type=%s error=%s", stage, type(exc).__name__, exc)
             raise prep_error from exc
         initialized: asyncio.Future[SessionState] = loop.create_future()
@@ -553,8 +585,7 @@ class ClaudeServerManager(ClaudeStream):
 
         async def finish_failed_initialization(error: BaseException) -> None:
             await self._release_unstarted_task(task)
-            unowned_reply = existing_session if finish_on_init_error else None
-            if shared_state.finish_unowned_start(initialized, turn_seq, error, session=unowned_reply):
+            if shared_state.finish_unowned_start(initialized, turn_seq, error):
                 await self._notify_waiters()
 
         try:
@@ -565,6 +596,7 @@ class ClaudeServerManager(ClaudeStream):
                         0.0,
                         shared_state.HOST_BACKGROUND_THRESHOLD_SECONDS
                         - shared_state.SESSION_INITIALIZATION_TIMEOUT * shared_state.SESSION_INITIALIZATION_ATTEMPTS
+                        - shared_state.SESSION_INITIALIZATION_RETRY_INTERVAL
                         - shared_state.START_AVAILABILITY_TIMEOUT,
                     )
                     / 2
@@ -585,10 +617,16 @@ class ClaudeServerManager(ClaudeStream):
             timeout.uncreated = session_id is None and initialized.cancelled() and task.done() and not diagnostic.init_received
             raise timeout from exc
         except BaseException as exc:
-            await finish_failed_initialization(exc)
+            blocked = (
+                None if diagnostic.init_received else session_errors.organization_settings_unavailable(exc, connection_kind)
+            )
+            await finish_failed_initialization(blocked or exc)
             diagnostic.record_exception(exc)
             _LOG.error("Claude session初期化失敗: diagnostic=%s", await diagnostic.public_async())
-            raise
+            if blocked is None:
+                raise
+            blocked.uncreated = session_id is None
+            raise delivery_class.mark(blocked, delivery_class.RESENDABLE) from exc
         if debug_file is not None:
             diagnostic.debug_file = str(
                 await run_file_operation(rename_debug_file_for_session, debug_file, session.session_id, launch_kind)

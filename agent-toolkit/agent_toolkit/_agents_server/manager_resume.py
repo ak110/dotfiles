@@ -558,9 +558,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     await self._notify_waiters()
                     return
                 session.clear_hold()
-                session.status = pending["status"]
-                session.agent_message = pending["agent_message"]
-                session.error = {"message": f"{type(exc).__name__}: {exc}", "cause": pending["error"]}
+                # 前の接続の失敗の文は、担当の回答として残さず、経緯（`cause`）にだけ示す。  # pyfltr: allow-comment
+                session.status = "failed"
+                session.agent_message = ""
+                session.error = {
+                    "message": f"接続`{session.claude_connection}`で会話を続けられなかった: {type(exc).__name__}: {exc}",
+                    **({"next_action": exc.next_action} if isinstance(exc, ActionableError) else {}),
+                    "cause": pending["error"],
+                }
                 session.record_turn_completed()
                 session.touch()
                 await self._notify_waiters()

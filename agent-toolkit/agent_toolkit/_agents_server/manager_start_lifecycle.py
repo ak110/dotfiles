@@ -31,6 +31,7 @@ from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import (
+    OrganizationSettingsUnavailable,
     SessionInitializationTimeoutError,
     StartInputError,
     attach_start_failure,
@@ -572,8 +573,13 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                     exc,
                 )
                 if attempt < state.SESSION_INITIALIZATION_ATTEMPTS:
-                    _LOG.warning("session初期化が上限へ達したため同じ候補で再試行します: engine=%s, 試行=%d", engine, attempt)
+                    _LOG.warning("session初期化の失敗を同じ候補で再試行します: engine=%s, 試行=%d", engine, attempt)
+                    if isinstance(exc, OrganizationSettingsUnavailable):
+                        await asyncio.sleep(state.SESSION_INITIALIZATION_RETRY_INTERVAL)
         assert last_timeout is not None
+        if isinstance(last_timeout, OrganizationSettingsUnavailable):
+            last_timeout.uncreated = all_uncreated
+            raise last_timeout
         failure = SessionInitializationTimeoutError(
             f"{engine} session initialization timed out on every attempt: "
             f"attempts={state.SESSION_INITIALIZATION_ATTEMPTS}, cwd={cwd}, "

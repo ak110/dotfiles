@@ -390,7 +390,10 @@ def test_initialization_failure_resolves_before_host_moves_call_to_background() 
     この関係が成立しなくなると、委譲元は`start`の失敗を受け取らないまま待機へ進む。
     上限値を0などへ置換せずに、現行の定数どうしの関係だけを判定する。
     """
-    failure_path = state.SESSION_INITIALIZATION_TIMEOUT * state.SESSION_INITIALIZATION_ATTEMPTS
+    failure_path = (
+        state.SESSION_INITIALIZATION_TIMEOUT * state.SESSION_INITIALIZATION_ATTEMPTS
+        + state.SESSION_INITIALIZATION_RETRY_INTERVAL
+    )
     assert failure_path + server_manager.START_AVAILABILITY_TIMEOUT < state.HOST_BACKGROUND_THRESHOLD_SECONDS
 
 

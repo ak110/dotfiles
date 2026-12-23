@@ -11,6 +11,7 @@ from typing import Any, Literal
 from agent_toolkit._agents_server import state_resume, turn_state
 from agent_toolkit._agents_server.result_projection import append_result_next_action
 from agent_toolkit._common import task_documents
+from agent_toolkit._common.next_action import ActionableError
 
 MODEL_OVERRIDE_RECORD: contextvars.ContextVar[str | None] = contextvars.ContextVar("MODEL_OVERRIDE_RECORD", default=None)
 
@@ -68,6 +69,8 @@ HOST_BACKGROUND_THRESHOLD_SECONDS = 120.0
 # 「agent-toolkit/agent_toolkit/_agents_server/state.py：session初期化の待機上限：2026年9月11日」にある。
 SESSION_INITIALIZATION_TIMEOUT = 50.0
 SESSION_INITIALIZATION_ATTEMPTS = 2
+SESSION_INITIALIZATION_RETRY_INTERVAL = 2.0
+"""組織の設定を読み込めずに起動できなかったClaudeを、起動し直すまでの秒数。上の関係に足して数える。  pyfltr: allow-comment"""
 # 起動直後の可用性失敗を確定するために`start`が終了を待つ上限秒数。
 # Codex CLI 0.152.0で利用上限に達した状態のturnは、backendの起動応答から3.84〜4.27秒後に
 # `turn/completed`で失敗した（2026-09-02、`explore_fast`候補`gpt-5.6-terra/medium`で3回測定）。
@@ -139,9 +142,13 @@ def finish_unowned_start(
         return False
     session.clear_hold()
     session.status = "failed"
-    session.error = append_result_next_action(
-        {"message": f"初期化の受付確定前に所有タスクが終了した: {type(error).__name__}"},
-        "showで元のturnの状態と結果を確認し、新しいturnが始まっていなければ同じ入力を送る",
+    session.error = (
+        {"message": error.reason, "next_action": error.next_action}
+        if isinstance(error, ActionableError)
+        else append_result_next_action(
+            {"message": f"初期化の受付確定前に所有タスクが終了した: {type(error).__name__}"},
+            "showで元のturnの状態と結果を確認し、新しいturnが始まっていなければ同じ入力を送る",
+        )
     )
     session.record_turn_completed()
     session.touch()

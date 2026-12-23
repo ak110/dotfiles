@@ -43,6 +43,17 @@ class ResumePrompt:
         self._watchers: dict[int, list[Callable[[TicketOutcome], None]]] = {}
         self.context: ContextPrefix | None = None
         self.deliveries = ContextDeliveries()
+        self._delivered: str | None = None
+
+    def again(self) -> ResumePrompt | None:
+        """エンジンが依頼を読む前に終わった時に、起動し直したエンジンへ渡す要求を返す。  pyfltr: allow-comment"""
+        if self._delivered is None:
+            return self
+        if type(self) is not ResumePrompt:
+            return None
+        prompt = ResumePrompt(self._delivered)
+        prompt.context, prompt.deliveries = self.context, self.deliveries
+        return prompt
 
     @property
     def delivery(self) -> ResumeDelivery:
@@ -130,6 +141,7 @@ class ResumePrompt:
                         continue
                 delivery_task.result()
                 self._settle(ticket, "delivered")
+                self._delivered = prompt
                 if self.context is not None:
                     self.deliveries.record(self.context)
                 self.record_delivery("reply_started")
