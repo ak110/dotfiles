@@ -25,7 +25,7 @@ description: >
 いずれの試験も網羅検査を代用しない。
 
 ```bash
-uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,bulk_sync_test}.py
+uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,background_sync_refused_test,bulk_sync_test}.py
 ```
 
 workerの最初の受信・送信を一時停止し、通信中に別の主体が作業ツリーのロックを取得できることを確かめる。
@@ -34,6 +34,8 @@ workerの最初の受信・送信を一時停止し、通信中に別の主体�
 共有設定の初回作成が2つのcloneで競合する試験では、裏の同期が先着の共有設定と後発cloneの独立したWIを維持し、rebaseの途中状態を残さないことを確かめる。
 この列挙は、指定した停止位置に各主体が1回だけ更新する場合に限る。
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
+
+`background_sync_refused_test.py`は、裏の同期のpushをremoteが拒否した後の送り直し（参照のロック、上流の連続した前進、恒久的な拒否、一時的な通信障害による拒否、待つ間の停止要求）を確かめる。
 
 ```bash
 cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py

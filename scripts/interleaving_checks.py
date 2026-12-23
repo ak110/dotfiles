@@ -61,6 +61,7 @@ CHECKS = (
             f"{_ATK}/wi/sync.py",
             f"{_ATK}/wi/background_sync.py",
             f"{_ATK}/wi/background_sync_test.py",
+            f"{_ATK}/wi/background_sync_refused_test.py",
             f"{_ATK}/wi/archive.py",
             f"{_ATK}/wi/archive_writer.py",
             f"{_ATK}/wi/archive_writer_test.py",
