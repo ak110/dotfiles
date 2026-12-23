@@ -83,6 +83,18 @@ async def test_sse_multiple_subscribers_and_cleanup(tmp_path: pathlib.Path) -> N
 
 
 @pytest.mark.asyncio
+async def test_sync_results_do_not_push_out_a_change_notice(tmp_path: pathlib.Path) -> None:
+    current = state.ServeState(tmp_path)
+    events = current.events(heartbeat=30)
+    await anext(events)
+    for event in ("changed", "sync-error", "sync-ok"):
+        current.publish(event)
+    assert "event: changed" in await anext(events)
+    assert "event: sync-ok" in await anext(events)
+    await events.aclose()
+
+
+@pytest.mark.asyncio
 async def test_shutdown_awaits_running_background_sync(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started = asyncio.Event()
     allow_finish = threading.Event()

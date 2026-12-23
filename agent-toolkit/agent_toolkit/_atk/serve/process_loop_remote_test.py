@@ -25,6 +25,17 @@ from agent_toolkit._testing.serve_support import serving
 _SESSION = "11111111-0000-4000-8000-000000000009"
 
 
+@pytest.fixture(name="no_repository_counts")
+def _no_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """リポジトリの件数の観測が、導入済みのatkを起動して実際の記録を集計しないようにする。  pyfltr: allow-comment"""
+    collect = process_loop_remote._collect
+
+    def without_counts(at: float | None, previous: typing.Any) -> dict[str, typing.Any]:
+        return {"repositories": []} if at is None else collect(at, previous)
+
+    monkeypatch.setattr(process_loop_remote, "_collect", without_counts)
+
+
 def _supervisor(root: pathlib.Path, *, running: bool, utterances: int = 0) -> pathlib.Path:
     directory = root / "supervisor"
     directory.mkdir(parents=True)
@@ -115,10 +126,15 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
         calls = list(peers["busy"].ops), list(single)
         first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
         second = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}")).get_json()
+        oldest, _, latest = [":".join(map(str, event["position"])) for event in [*second["events"], *first["events"]]]
+        unchanged = await (await client.get(f"/api/process-loop/transcript?limit=2&after={latest}")).get_json()
+        gap = await (await client.get(f"/api/process-loop/transcript?limit=1&after={oldest}")).get_json()
 
         assert calls == (peers["busy"].ops, single)
     assert first["host"] == "busy" and first["running"] is True
     assert [event["text"] for event in first["events"]] == ["応答1", "応答2"]
+    assert unchanged["events"] == [] and unchanged["joined"] is True
+    assert [event["text"] for event in gap["events"]] == ["応答2"] and gap["joined"] is False
     assert first["events"][0]["html"] == "<p>応答1</p>\n"
     assert [event["text"] for event in second["events"]] == ["応答0"] and second["before"] is None
     assert peers["down"].ops == []
@@ -214,6 +230,8 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     requests: list[dict[str, typing.Any]] = []
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.REPOSITORIES:
+            return {"repositories": []}
         assert op == process_loop_remote.STATUS
         requests.append(args)
         return {
@@ -462,6 +480,7 @@ async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: 
         assert body["state"] == "ok" and body["kept"] and body["lane_reason_state"] == "unavailable"
 
 
+@pytest.mark.usefixtures("no_repository_counts")
 @pytest.mark.asyncio
 async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -517,12 +536,16 @@ async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Pat
     async with serving(client.app):
         store = retained.for_app(client.app)
         await _until(lambda: store.loop_hosts == ("busy",))
+        await _until(lambda: store.get("loop-repositories", "busy").value)
         assert await read() == {"host": "busy", "state": "ok", "repositories": [row]}
         answered[:] = [{"name": "repo", "summary": ""}]
+        store.request("loop-repositories")
+        await _until(lambda: store.get("loop-repositories", "busy").error)
         assert await read() == {"host": "busy", "state": "unavailable"}
         peer.running = False
         store.request("loop-host")
         await _until(lambda: not (store.get("loop-host").value or {})["places"])
+        await _until(lambda: store.get("loop-repositories").value)
         assert await read() == {"host": None, "state": "ok", "repositories": []}
 
 
@@ -542,6 +565,7 @@ def test_remote_repositories_are_the_current_ones(monkeypatch: pytest.MonkeyPatc
     assert commands == [["/bin/atk", "wi", "process-loop", "status", "--json", "--local"]]
 
 
+@pytest.mark.usefixtures("no_repository_counts")
 @pytest.mark.asyncio
 async def test_every_running_place_is_listed_and_read_by_choice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

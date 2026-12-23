@@ -34,6 +34,7 @@ from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import deferred_merge, lease, lease_owner, listing_candidates
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import private_notes as wi_private_notes
@@ -287,7 +288,7 @@ def scan_queue(
                 "line": f"{selection.target_name(scope)}: {summary}",
             }
         )
-    candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "回答済みUWI": []}
+    candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "公開後の確認": [], "回答済みUWI": []}
     merge_wait_entries: dict[str, str] = {}
     elsewhere: list[str] = []
     hold_count = 0
@@ -319,7 +320,9 @@ def scan_queue(
                 hold_count += 1
             if division == listing_candidates.UNASSIGNED:
                 branch = wi_filters.merge_branch(row.kind, row.metadata)
-                if branch is None:
+                if wi_frontmatter.is_observation(row.metadata):
+                    candidates["公開後の確認"].append(row.path.name)
+                elif branch is None:
                     candidates["通常"].append(row.path.name)
                 else:
                     candidates["マージ用"].append(row.path.name)

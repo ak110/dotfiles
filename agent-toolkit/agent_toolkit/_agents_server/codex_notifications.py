@@ -351,8 +351,7 @@ class CodexNotificationsMixin:
                 # 未観測の孫sessionが残るturnは、待機表明を完了報告として公開せずに結果を保留する。
                 # 監査記録は`docs/development/audit-records.md`の
                 # 「agent-toolkit/agent_toolkit/_agents_server/codex.py：孫sessionの待機表明と自動再開：2026年10月1日」にある。
-                # MCP層の常駐監視（`_monitor_auto_resume`）が孫の終了を観測し、同じsessionを一度だけ再開する。
-                # 期限到来・追跡先の喪失・再開失敗の確定と未観測識別子の記録も、同じ監視が既存の診断で行う。
+                # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じsessionを再開する。  # pyfltr: allow-comment
                 resume_waits.begin_auto_resume_wait(
                     session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
                 )
@@ -365,7 +364,7 @@ class CodexNotificationsMixin:
                 session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             ):
                 # 起動の可用性確認を過ぎた後の過負荷は時間の経過で解け得るため、結果を保留して待機後に同じsessionで続ける。
-                # 継続の送信はMCP層の常駐監視（`_monitor_auto_resume`）が行う。確認を終える前の過負荷は起動時の候補切替が扱う。
+                # 継続の送信は周回が行う。確認を終える前の過負荷は起動時の候補切替が扱う。  # pyfltr: allow-comment
                 session.status = "running"
             session.compaction_started_at_ms.clear()
         elif method == "hook/completed":

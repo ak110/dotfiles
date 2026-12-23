@@ -11,8 +11,8 @@ agent-toolkitとpytoolsはPython 3.15の`lazy`構文で多くのimportを遅延�
 
 入口と環境は`_ENTRIES`が持つ。
 
-- 依存を入れていないPythonで動く入口: 起動部分（`agent-toolkit/scripts/launch.py`）と、MCPホストが会話ごとに起動する転送側
-  （`agents_server_mcp.py`から`service_forward`まで）。site-packagesを外したPythonで読み込み、静的にも遅延・関数内のimportまで
+- 依存を入れていないPythonで動く入口: 起動部分（`agent-toolkit/scripts/launch.py`）と、MCPホストが会話ごとに起動する中継
+  （`mcp_door`）。site-packagesを外したPythonで読み込み、静的にも遅延・関数内のimportまで
   たどって標準ライブラリ外のimportを失敗にする。入口が呼ばない関数だけが遅延か関数内のimportで読み込む辺は
   `_STDLIB_ALLOWED_EDGES`に根拠とともに置き、その辺の先は読まない。
 - 依存を伴う入口: SSH先で動く`atk serve`のリモートヘルパー、hook・`atk`のCLI・管理サービスが動くagent-toolkitの共有依存環境、
@@ -21,7 +21,7 @@ agent-toolkitとpytoolsはPython 3.15の`lazy`構文で多くのimportを遅延�
   循環importの失敗は最初に読み込んだモジュールで決まるため、循環の一部をなすモジュールはそれぞれ読み込み直して調べる。
 - `lazy`構文を使うファイルが上のどの入口にも属さなければ失敗にし、入口の追加を求める。
 
-2026-12-04に転送側が`send_message`のたびに`psutil`を読み込もうとして終了し、ホストのMCP接続が切断された。
+2026-12-04に当時の転送側が`send_message`のたびに`psutil`を読み込もうとして終了し、ホストのMCP接続が切断された。
 循環importの修正も2026-11-20以降に5件あり、うち1件は遅延を無効にした実行で初めて見えた。本スクリプト自体は依存のない環境で動く。
 pyfltr: allow-comment
 """
@@ -123,9 +123,9 @@ class _Entry:
 
 _ENTRIES: tuple[_Entry, ...] = (
     _Entry(
-        "起動部分と転送側",
-        scripts=("agent-toolkit/scripts/launch.py", "agent-toolkit/agent_toolkit/agents_server_mcp.py"),
-        modules=("agent_toolkit._agents_server.service_forward",),
+        "起動部分とMCPの中継",
+        scripts=("agent-toolkit/scripts/launch.py",),
+        modules=("agent_toolkit._agents_server.mcp_door",),
     ),
     _Entry(
         "atk serveのリモートヘルパー",
@@ -159,46 +159,22 @@ _ENTRIES: tuple[_Entry, ...] = (
 )
 
 
-# pyfltr: allow-comment 許容一覧。値は辺の先を読み込む関数と、起動部分・転送側がそれを呼ばない根拠。
+# pyfltr: allow-comment 許容一覧。値は辺の先を読み込む関数と、起動部分・中継がそれを呼ばない根拠。
 _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
-    ("agent_toolkit.agents_server_mcp", "agent_toolkit._agents_server.mcp_tools"): (
-        "`--check-dependencies`の時だけ読み込む。launch.pyは引数付きの起動を転送せず、共有依存環境のPythonで実行する"
-    ),
-    ("launch", "agent_toolkit._agents_server.plugin_root"): (
-        "`--agents-service`の分岐だけが読み込む。この起動はservice_forward.ensure_serviceが共有依存環境のPythonで行う"
+    ("agent_toolkit._agents_server.launch_runtime", "agent_toolkit._agents_server.plugin_root"): (
+        "`--agents-service`の分岐だけが読み込む。この版は管理サービスを起動しない"
     ),
     ("agent_toolkit._agents_server.logging_config", "psutil"): (
         "_process_create_timeだけが関数内で読み込み、失敗を捕捉してNoneを返す。起動時刻が無くても終了診断の記録は続く"
-    ),
-    ("agent_toolkit._common.agents_generation_index", "psutil"): (
-        "generation_process_livenessだけが使う。呼ぶのは管理サービス側（service_generationsの書込み・公開・退役、"
-        "service_coordinator）とatkのCLIで、転送側のGenerationRegistry.reserve・currentは呼ばない"
-    ),
-    ("agent_toolkit._common.agents_generation_index", "agent_toolkit._common.process_identity"): (
-        "generation_process_livenessだけが使う（psutilの辺と同じ根拠）"
-    ),
-    ("agent_toolkit._common.plugin_root_leases", "psutil"): (
-        "使用記録の生存判定と回収だけが使う。転送側のreserve_startと、起動部分のleased_areas・completed_plugin_copyは使わない"
-    ),
-    ("agent_toolkit._common.plugin_root_leases", "agent_toolkit._common.process_identity"): (
-        "使用記録の生存判定だけが使う（psutilの辺と同じ根拠）"
     ),
     ("agent_toolkit._common.commit_hook_environment", "tomlkit"): (
         "merge_codex_configだけが使い、呼ぶのはscripts/install_git_hooks.py。起動部分のatk_environmentは使わない"
     ),
     ("agent_toolkit._common.storage_locations", "platformdirs"): (
-        "保存先の解決が呼出元の文脈も環境変数も無い時と、隔離の混在の判定だけが使う。転送側は"
-        "service_distribution.normal_namespaceと管理サービスの起動（service_forward.ensure_service）で呼出元の文脈を束縛してから呼び、"
-        "判定は読み込めない保存先を数えない"
+        "保存先の解決が呼出元の文脈も環境変数も無い時と、隔離の混在の判定だけが使う。判定は読み込めない保存先を数えない"
     ),
     ("agent_toolkit._common.windows_powershell", "agent_toolkit._common.process_tree"): (
-        "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・転送側は呼ばない"
-    ),
-    ("agent_toolkit._common.connection_limit", "agent_toolkit._common.session_registry"): (
-        "会話ごとの記録を読み書きする関数だけが使う。転送側のmcp_environmentは環境変数名の定数ENVだけを参照する"
-    ),
-    ("agent_toolkit._agents_server.service_generations", "agent_toolkit._common.service_load"): (
-        "退役と終了済み世代の記録の回収（retire・forget_exited）だけが使い、どちらも管理サービス側から呼ぶ"
+        "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・中継は呼ばない"
     ),
 }
 

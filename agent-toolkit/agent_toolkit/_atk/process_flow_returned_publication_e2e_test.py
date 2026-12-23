@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, lane_cleanup, lane_integration_steps, lane_records
+from agent_toolkit._atk import lane_activity, lane_cleanup, lane_records
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import allow_lanes
@@ -22,14 +22,13 @@ from agent_toolkit._testing.process_flow_publication_support import _published a
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
 from agent_toolkit._testing.process_flow_publication_support import _track as _track
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _claim as _claim
 from agent_toolkit._testing.process_flow_support import _edit_elsewhere as _edit_elsewhere
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
-from agent_toolkit._testing.process_flow_support import _manifest as _manifest
+from agent_toolkit._testing.process_flow_support import _ready as _ready
 from agent_toolkit._testing.process_flow_support import _state as _state
 
 # 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
@@ -40,36 +39,24 @@ def _body(flow: _Flow, wi: str) -> str:
     return flow.ok("wi", "show", wi, "--skip-pull")
 
 
-def _return(flow: _Flow, kind: str, wi: str, upstream: str) -> list[list[str]]:
-    repo = str(flow.repo)
-    if kind == "hold":
-        return [lane_integration_steps.atk_script("wi", "hold", wi, "--target-repo", repo)]
-    return [
-        lane_integration_steps.atk_script("wi", "set-dependencies", wi, "--add", upstream, "--target-repo", repo),
-        lane_integration_steps.atk_script("wi", "return-to-inbox", wi, "--target-repo", repo),
-    ]
-
-
-@pytest.mark.parametrize("kind", ["upstream", "hold"])
 @pytest.mark.cpu_limit(5.0, reason="実Gitで途中成果を残して戻すWIの統合から公開前の照合までを通しで確かめる。")
-def test_returned_wi_is_published_as_partial_result(flow: _Flow, kind: str) -> None:
+def test_returned_wi_is_published_as_partial_result(flow: _Flow) -> None:
     returned, adopted, bare, upstream = (_add_awi(flow, title) for title in ("差し戻し", "採用", "成果なし", "上流"))
     base = _track(flow)
     lane = _publication_lane(flow, returned, adopted, bare)
     _start(flow, returned, adopted, bare)
     _implement(flow, lane, returned)
     head = _implement(flow, lane, adopted)
-    _finalize(
-        flow,
-        lane,
-        head,
-        [
-            {"name": returned, "commands": _return(flow, kind, returned, upstream)},
-            {"name": adopted, "commands": [_adopt(flow, adopted, head)]},
-            {"name": bare, "commands": _return(flow, kind, bare, upstream)},
-        ],
-    )
-    assert _state(flow, returned) == ("hold" if kind == "hold" else "inbox")
+    returns = [option for wi in (returned, bare) for option in ("--return", f"{wi}={upstream}")]
+    _finalize(flow, lane, head, *returns)
+    # 上流を待って戻したWIは、上流が終わるまで選定の候補に出ない。  pyfltr: allow-comment
+    assert _state(flow, returned) == _state(flow, bare) == "inbox"
+    ready = _ready(flow)
+    assert upstream in ready and not {returned, bare} & ready
+    _start(flow, upstream)
+    flow.ok("wi", "adopt", upstream, "--target-repo", str(flow.repo), "--note=上流が終わった")
+    flow.ok("wi", "commit")
+    assert {returned, bare} <= _ready(flow)
     assert partial_record.heads(_body(flow, returned)) == {head} and not partial_record.heads(_body(flow, bare))
     assert _published(flow, base, head) == {returned: "partial", adopted: "adopted"}
 
@@ -81,18 +68,17 @@ def test_partial_result_is_published_across_repeated_integrations(flow: _Flow) -
     lane = _publication_lane(flow, wi, adopted)
     _start(flow, wi, adopted)
     head = _implement(flow, lane, wi)
-    rows: list[dict[str, Any]] = [{"name": wi, "commands": []}, {"name": adopted, "commands": []}]
-    code, _, err = _integrate(flow, lane, head, _manifest(flow, rows, processed_wis=[]))
-    assert code == 2 and wi in err and "partial_continue" in err, err
-    rows[0]["partial_continue"] = True
-    _finalize(flow, lane, head, rows)
+    _finalize(flow, lane, head, "--continue", wi)
     assert _published(flow, base, head) == {wi: "partial"}
     latest = _fix(lane, wi)
     code, out, err = _check_publication(flow, base, head)
     assert code == 0, (out, err)
-    # 同じ入力の再実行は、同じ承認HEADの記録を重ねない。  pyfltr: allow-comment
-    _finalize(flow, lane, latest, rows)
-    _finalize(flow, lane, latest, rows)
+    # 途中成果の記録があるWIは、残りを終えたかを決められないため、扱いを選ぶまで止める。  pyfltr: allow-comment
+    code, _, err = _integrate(flow, lane, latest)
+    assert code == 2 and wi in err and "途中成果の記録があり" in err and "--continue" in err, err
+    # 同じ指定の再実行は、同じ承認HEADの記録を重ねない。  pyfltr: allow-comment
+    _finalize(flow, lane, latest, "--continue", wi)
+    _finalize(flow, lane, latest, "--continue", wi)
     text = _body(flow, wi)
     assert partial_record.heads(text) == {head, latest} and text.count("- 統合commit: ") == 2
     assert _published(flow, base, latest) == {wi: "partial"}
@@ -111,20 +97,19 @@ def test_partial_result_of_no_merge_member_is_published(flow: _Flow, monkeypatch
     second_head = _implement(flow, member, second)
     git_repository.run_git(primary["worktree"], "merge", "--quiet", "--ff-only", second_head)
     head = _implement(flow, primary, first)
-    _finalize(flow, primary, head, [{"name": first, "commands": [_adopt(flow, first, head)]}])
-    rows: list[dict[str, Any]] = [{"name": second, "commands": [], "partial_continue": True}]
-    _finalize(flow, member, second_head, rows, "--no-merge")
+    _finalize(flow, primary, head)
+    _finalize(flow, member, second_head, "--no-merge", "--continue", second)
     assert partial_record.heads(_body(flow, second)) == {second_head}
     assert _published(flow, base, head) == {first: "adopted", second: "partial"}
 
 
-@pytest.mark.parametrize("stopped", ["outside-manifest", "replaced-body"])
+@pytest.mark.parametrize("stopped", ["not-assigned", "replaced-body"])
 @pytest.mark.cpu_limit(5.0, reason="統合の記録がない途中成果の候補を拒否し、診断に出た本文の保存だけで通るかを確かめる。")
 def test_diagnosed_body_settles_partial_result_without_record(flow: _Flow, stopped: str) -> None:
     wi, adopted = (_add_awi(flow, title) for title in ("記録なし", "採用"))
     base = _track(flow)
-    lane = _publication_lane(flow, wi, adopted)
-    _start(flow, wi, adopted)
+    lane = _publication_lane(flow, adopted)
+    _start(flow, wi)
     own = _implement(flow, lane, wi)
     head = _implement(flow, lane, adopted)
     if stopped == "replaced-body":
@@ -133,12 +118,8 @@ def test_diagnosed_body_settles_partial_result_without_record(flow: _Flow, stopp
         draft.write_text(partial_record.body(base), encoding="utf-8")
         flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
         flow.ok("wi", "commit")
-    manifest = _manifest(
-        flow,
-        [{"name": wi, "commands": []}, {"name": adopted, "commands": [_adopt(flow, adopted, head)]}],
-        processed_wis=[adopted],
-    )
-    code, _, err = _integrate(flow, lane, head, manifest, "--force", "--reason", "対照")
+    # 割り当てていないWIの処理中のcommitは、統合の検査では止めず、公開前の照合が見つける。  pyfltr: allow-comment
+    code, _, err = _integrate(flow, lane, head)
     assert code == 0, err
     flow.ok("wi", "return-to-inbox", wi, "--target-repo", str(flow.repo))
     code, out, err = _check_publication(flow, base, head)
@@ -156,11 +137,7 @@ def test_return_during_summary_leaves_lane_removable(flow: _Flow, monkeypatch: p
     lane = _publication_lane(flow, adopted, returned)
     _start(flow, adopted, returned)
     head = _implement(flow, lane, adopted)
-    rows: list[dict[str, Any]] = [
-        {"name": adopted, "commands": [_adopt(flow, adopted, head)]},
-        {"name": returned, "commands": []},
-    ]
-    code, _, err = _integrate(flow, lane, head, _manifest(flow, rows, processed_wis=[adopted]))
+    code, _, err = _integrate(flow, lane, head)
     assert code == 0, err
     inside, resume = threading.Event(), threading.Event()
 

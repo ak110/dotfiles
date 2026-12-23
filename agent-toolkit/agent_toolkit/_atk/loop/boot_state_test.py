@@ -71,7 +71,7 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
     lanes = parts["レーン"]
     assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes
     assert "integration_ready" in lanes and "統合の段階: finalized" in lanes
-    assert "他のセッションのリースを含む" in lanes
+    assert "他のセッションが所有するWIを含む" in lanes
     assert "lane-03" not in lanes, "回収を終えた登録は載せない"
     assert "- lane-01の担当: worker-1（claude/opus/medium、completed、結果は未回収）" in parts["担当"]
     assert "- 名前なし: worker-2（running）" in parts["担当"]
@@ -156,7 +156,6 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
         collected.append(now)
         return boot_state.HEADING
 
-    monkeypatch.setattr(children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(children, "atk", atk)
     monkeypatch.setattr(private_notes, "default_private_notes", lambda: notes)
     monkeypatch.setattr(boot_state, "text", text)

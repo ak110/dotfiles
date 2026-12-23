@@ -1,7 +1,10 @@
 """agent-toolkit/agent_toolkit/_agents_server/api_credits.py のテスト。"""
 
 import json
+import os
 import pathlib
+import subprocess
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -12,6 +15,7 @@ from agent_toolkit._common import env_values, runtime_environment, usage_observa
 
 _CREDITS = claude_connection.Connection("credits", "credits.env", ("credits.env",))
 _SUBSCRIPTION = claude_connection.Connection("subscription", isolation_env_files=("credits.env",))
+_PACKAGE_PARENT = pathlib.Path(__file__).parents[2]
 _TTL = api_credits.CREDIT_SHORTAGE_TTL_SECONDS
 
 
@@ -40,24 +44,38 @@ def test_credits_move_behind_subscription_only_within_ttl(elapsed: float, reorde
 
 def test_observation_is_kept_per_engine() -> None:
     api_credits.record_shortage("codex", now=0.0)
-    assert api_credits.shortage_active("codex", now=1.0)
-    assert not api_credits.shortage_active("claude", now=1.0)
+    assert api_credits.order((_CREDITS, _SUBSCRIPTION), _kind, engine="claude", now=1.0) == (_CREDITS, _SUBSCRIPTION)
     providers = (("credits", "credit-provider"), ("subscription", "openai"))
     assert api_credits.order(providers, lambda item: item[0], engine="codex", now=1.0) == providers[::-1]
 
 
-def test_wall_clock_observation_is_saved_but_does_not_control_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_credits.time, "time", lambda: 1_800_000_000.0)
-    api_credits.record_shortage("claude", now=1.0)
+def test_unidentified_claude_setting_is_shown_but_does_not_reorder_other_conversations() -> None:
+    api_credits.record_shortage("claude", now=1000.0)
     api_credits.clear()
-    assert usage_observation.read_credit_shortage("claude") == 1_800_000_000.0
-    assert not api_credits.shortage_active("claude", now=2.0)
+    assert usage_observation.read_credit_shortage("claude") == 1000.0
+    choices = (_CREDITS, _SUBSCRIPTION)
+    assert api_credits.order(choices, _kind, engine="claude", now=1001.0) == choices
 
 
-def test_clear_forgets_observation() -> None:
-    api_credits.record_shortage("claude", now=0.0)
-    api_credits.clear()
-    assert not api_credits.shortage_active("claude", now=1.0)
+def test_shortage_seen_by_another_process_reorders_credits(tmp_path: pathlib.Path) -> None:
+    """担当は1件ずつ別のプロセスで動くので、終わった担当の観測を次の担当の接続順へ使う。  pyfltr: allow-comment"""
+    reference = _credits_reference(tmp_path / "config.json", "ANTHROPIC_API_KEY=credits-a\n")
+    code = (
+        "import sys; from agent_toolkit._agents_server import api_credits; "
+        "api_credits.record_shortage('claude', source=api_credits.credit_source(sys.argv[1]))"
+    )
+    subprocess.run([sys.executable, "-c", code, reference], check=True, cwd=_PACKAGE_PARENT)
+    credits = claude_connection.Connection("credits", reference, ())
+    assert api_credits.order((credits, _SUBSCRIPTION), _kind, engine="claude") == (_SUBSCRIPTION, credits)
+
+
+def test_unreadable_saved_observation_keeps_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(_name: str) -> float:
+        raise ValueError("broken")
+
+    monkeypatch.setattr(usage_observation, "read_credit_shortage", broken)
+    entries = (("credits", "a"), ("subscription", "b"))
+    assert api_credits.order(entries, lambda item: item[0], engine="codex") == entries
 
 
 @pytest.mark.parametrize(
@@ -75,7 +93,7 @@ def test_credit_shortage_detection_excludes_usage_limits(text: str, expected: bo
 
 
 def _caller(tmp_path: pathlib.Path) -> runtime_environment.CallerContext:
-    return runtime_environment.CallerContext({}, tmp_path)
+    return runtime_environment.CallerContext(dict(os.environ), tmp_path)
 
 
 def _credits_reference(config: pathlib.Path, value: str) -> str:
@@ -126,22 +144,3 @@ def test_codex_shortage_seen_in_another_conversation_reorders_within_ttl(
     with runtime_environment.bind(_caller(tmp_path)):
         ordered = api_credits.order(entries, lambda item: item[0], engine="codex", now=1000.0 + elapsed)
     assert ordered == ((entries[1], entries[0]) if reordered else entries)
-
-
-@pytest.mark.parametrize("first_scoped", [False, True])
-@pytest.mark.parametrize("both_unscoped", [False, True])
-def test_reclaimed_caller_preserves_only_unambiguous_unscoped_observation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, first_scoped: bool, both_unscoped: bool
-) -> None:
-    monkeypatch.setattr(api_credits, "_save_shortage", lambda *_args: None)
-    receiving = _caller(tmp_path)
-    incoming = _caller(tmp_path)
-    kinds = (None, None) if both_unscoped else (("synthetic-source", None) if first_scoped else (None, "synthetic-source"))
-    with runtime_environment.bind(incoming):
-        api_credits.record_shortage("claude", now=100.0, source=kinds[1])
-    with runtime_environment.bind(receiving):
-        api_credits.record_shortage("claude", now=100.0, source=kinds[0])
-        api_credits.merge_caller_observations(incoming.credit_shortages)
-        assert api_credits.shortage_active("claude", now=101.0)
-        choices = api_credits.order((_CREDITS, _SUBSCRIPTION), _kind, engine="claude", now=101.0)
-    assert choices == ((_SUBSCRIPTION, _CREDITS) if both_unscoped else (_CREDITS, _SUBSCRIPTION))

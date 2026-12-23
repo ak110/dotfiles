@@ -1,10 +1,8 @@
 import asyncio
-import contextlib
 import json
 import os
 import pathlib
 import re
-from collections.abc import Generator
 
 import playwright.async_api
 import pytest
@@ -113,22 +111,6 @@ async def _paste_image(page: playwright.async_api.Page, content: playwright.asyn
     await _expect(content).to_have_value(re.compile(r"attachment:image-\d{8}-\d{6}(-\d+)?\.png"))
     found = re.findall(r"attachment:(image-[0-9-]+\.png)", await content.input_value())
     return found[-1]
-
-
-@contextlib.contextmanager
-def _dialogs(page: playwright.async_api.Page) -> Generator[list[str]]:
-    """確認のダイアログをすべて了承し、その文を集める。  pyfltr: allow-comment"""
-    messages: list[str] = []
-
-    async def accept(dialog: playwright.async_api.Dialog) -> None:
-        messages.append(dialog.message)
-        await dialog.accept()
-
-    page.on("dialog", accept)
-    try:
-        yield messages
-    finally:
-        page.remove_listener("dialog", accept)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -301,10 +283,15 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
     await _expect(_rows(dialog)).to_have_text(["old.txt", image])
     assert path.read_text(encoding="utf-8") == latest
 
-    with _dialogs(page) as messages:
-        await dialog.get_by_role("button", name="最新の内容を読み込む").click()
-        await _expect(content).to_have_value(f"{latest}attachment:{image}")
-    assert messages == ["入力した本文を最新の内容に置き換えますか？"]
+    confirmation = page.locator("#confirm-dialog")
+    await dialog.get_by_role("button", name="最新の内容を読み込む").click()
+    await _expect(confirmation).to_contain_text("入力した本文を最新の内容に置き換えますか？")
+    await page.keyboard.press("Escape")
+    await _expect(confirmation).to_be_hidden()
+    await _expect(content).to_have_value(mine)
+    await dialog.get_by_role("button", name="最新の内容を読み込む").click()
+    await confirmation.get_by_role("button", name="本文を置き換える").click()
+    await _expect(content).to_have_value(f"{latest}attachment:{image}")
     await _expect(_rows(dialog)).to_have_text(["old.txt", image])
     await dialog.get_by_role("button", name="保存", exact=True).click()
     await _expect(dialog).to_be_hidden()
@@ -407,9 +394,9 @@ async def test_reloading_the_latest_body_keeps_removed_attachments(browser_harne
     save = dialog.get_by_role("button", name="保存", exact=True)
     await save.click()
     await _expect(dialog.locator("#detail-alert")).to_contain_text("添付の変更は残ります")
-    with _dialogs(page):
-        await dialog.get_by_role("button", name="最新の内容を読み込む").click()
-        await _expect(dialog.locator("#edit-content")).to_have_value(re.compile("別の担当の追記"))
+    await dialog.get_by_role("button", name="最新の内容を読み込む").click()
+    await page.locator("#confirm-dialog").get_by_role("button", name="本文を置き換える").click()
+    await _expect(dialog.locator("#edit-content")).to_have_value(re.compile("別の担当の追記"))
     await _expect(_rows(dialog)).to_have_count(0)
     await _expect(dialog.locator("#edit-content")).not_to_have_value(re.compile("attachment:old"))
     await save.click()
@@ -496,7 +483,7 @@ async def test_dropping_a_file_outside_the_attachment_area_keeps_the_screen(
     for kind in ("dragEnter", "dragOver", "drop"):
         await cdp.send("Input.dispatchDragEvent", {"type": kind, **point, "data": data})
     await cdp.detach()
-    # 落とした後の画面の移動は、次の操作の往復より後に始まらない。 pyfltr: allow-comment
+    # ドロップした後の画面の移動は、次の操作の往復より後に始まらない。 pyfltr: allow-comment
     await page.evaluate("() => new Promise(resolve => setTimeout(resolve, 200))")
     assert (page.url, opened) == (url, [])
     await _expect(target).to_be_visible()

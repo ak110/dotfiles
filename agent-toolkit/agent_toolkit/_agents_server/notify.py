@@ -18,11 +18,9 @@ from agent_toolkit._agents_server import shared_layout, shared_roots
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import agents_db
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
+from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import report_failure
 from agent_toolkit._common.rejection import Check
-
-DELIVERY_ELEMENT = AUTO_INSERTED_ELEMENT
 
 
 def send_notification(

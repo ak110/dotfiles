@@ -10,7 +10,7 @@ from agent_toolkit._agents_server import admission, antigravity, mcp_tools
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 
 
 @pytest.mark.asyncio
@@ -34,7 +34,7 @@ async def test_public_start_waits_for_free_slot_and_reports_wait(
     async with server_manager.AgentsServerManager(None) as current:
         backend = agents_server_support.FakeBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         launch = asyncio.create_task(mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt="依頼"))
         while original(tmp_path / "state").waiting != 1:
             await asyncio.sleep(0.02)

@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import pathlib
 import sys
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Any, Literal, NotRequired, Protocol, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
-from agent_toolkit._common import path_ownership, registry_requests, session_layout, session_registry
+from agent_toolkit._common import registry_requests, session_registry
 from agent_toolkit._common.process_identity import ProcessPayload
 
 
@@ -25,20 +23,6 @@ class _ReleaseRequest(TypedDict):
     owner: ProcessPayload
     owner_identity: ProcessPayload
     worktree_paths: NotRequired[list[str]]
-
-
-class _ReleaseResponse(TypedDict):
-    session_id: str
-    record_digest: str
-    error: NotRequired[str]
-
-
-class OwnedSession(Protocol):
-    @property
-    def terminal(self) -> bool: ...
-
-    @property
-    def cwd(self) -> str: ...
 
 
 def _record(session_id: str, state_root: pathlib.Path | None) -> tuple[str, tuple[session_registry.ProcessIdentity, ...]]:
@@ -126,90 +110,3 @@ def request_release(
             )
             next_progress = now + 5.0
         time.sleep(min(0.05, remaining))
-
-
-def pending(state_root: pathlib.Path | None = None) -> list[tuple[pathlib.Path, dict[str, Any]]]:
-    owner = session_registry.owner_process()
-    if owner is None:
-        return []
-    result = []
-    for path in registry_requests.request_paths(
-        session_registry.registry_directory(state_root), registry_requests.RELEASE_REQUEST_SUFFIX
-    ):
-        try:
-            payload = registry_requests.pending_payload(path, path.with_suffix(".release-response"))
-            if payload is None or not isinstance(payload.get("owner"), dict):
-                continue
-            identity = session_registry.ProcessIdentity.from_payload(payload["owner"], stable=payload.get("owner_identity"))
-            identifier = payload.get("session_id")
-            if identity.compatible_with(owner) and isinstance(identifier, str) and session_layout.valid_session_id(identifier):
-                result.append((path, payload))
-        except OSError, ValueError, KeyError, TypeError:
-            continue
-    return result
-
-
-async def process_requests(
-    sessions: Mapping[str, OwnedSession],
-    stop: Callable[..., Awaitable[object]],
-    *,
-    state_root: pathlib.Path | None = None,
-    requests: Sequence[tuple[pathlib.Path, dict[str, Any]]] | None = None,
-    release_unheld: Callable[[str], Awaitable[bool]] | None = None,
-) -> None:
-    """所有する担当の解放要求に応答する。  pyfltr: allow-comment
-
-    `release_unheld`は、どの会話も保持しない終了済みの担当について、記録の書き手として登録だけを解放する。
-    渡さない場合と解放しない場合は応答せず、要求側の期限で保持の理由を返させる。
-    """
-    for request, payload in pending(state_root) if requests is None else requests:
-        response_path = request.with_suffix(".release-response")
-        try:
-            session_id = payload["session_id"]
-            response: _ReleaseResponse = {"session_id": session_id, "record_digest": payload["record_digest"]}
-            remaining = payload["deadline"] - time.monotonic()
-            if remaining <= 0:
-                continue
-            resolution = session_registry.resolve(session_id, state_root=state_root)
-            session = sessions.get(session_id)
-            if session is None:
-                # 要求の配送中に保持期限か別のstopが解放を完了した場合も、所有側の応答を返す。
-                if resolution.phase in session_registry.RELEASED_PHASES:
-                    registry_requests.respond(request, response_path, response)
-                else:
-                    _digest, current_processes = _record(session_id, state_root)
-                    original_owner = session_registry.ProcessIdentity.from_payload(
-                        payload["owner"], stable=payload.get("owner_identity")
-                    )
-                    if current_processes and not current_processes[0].compatible_with(original_owner):
-                        response["error"] = "要求後に所有または終了状態が変わった"
-                        registry_requests.respond(request, response_path, response)
-                    elif (
-                        resolution.phase in session_registry.END_PHASES
-                        and release_unheld is not None
-                        and await release_unheld(session_id)
-                    ):
-                        registry_requests.respond(request, response_path, response)
-                continue
-            digest, _processes = _record(session_id, state_root)
-            if (
-                not session.terminal
-                or resolution.phase not in session_registry.END_PHASES
-                or digest != payload["record_digest"]
-                or path_ownership.owning_root(
-                    pathlib.Path(session.cwd),
-                    (pathlib.Path(value) for value in payload.get("worktree_paths", [payload["worktree"]])),
-                )
-                != pathlib.Path(payload["worktree"]).resolve()
-            ):
-                response["error"] = "要求後に所有または終了状態が変わった"
-            else:
-                try:
-                    async with asyncio.timeout(remaining):
-                        await stop(session_id, retain_result=True)
-                except Exception as error:  # noqa: BLE001  # 失敗を応答のerrorへ記録する
-                    response["error"] = str(error) or type(error).__name__
-            registry_requests.respond(request, response_path, response)
-        except OSError, ValueError, KeyError, TypeError:
-            # 消費済みの要求との競合や壊れた要求は、CLI側の有限期限と既存掃引で回収する。
-            continue

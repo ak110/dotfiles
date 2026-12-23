@@ -214,9 +214,7 @@ def _temporary_view(state: dict[str, Any], *, active_only: bool = False) -> Temp
     return {"values": values or None, "until": until, usage_settings.CLAUDE_RESERVE_UNTIL: reserve_until}
 
 
-def update_temporary(
-    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
-) -> tuple[str | None, tuple[str, ...]] | None:
+def validate_temporary(key: str | None, value: str | None, until: str | None) -> None:
     if key is not None:
         if key in config_settings.RETIRED_PERMISSIONS:
             raise ValueError(Check.MISTAKE.explain(config_settings.PERMISSION_GUIDANCE))
@@ -248,12 +246,23 @@ def update_temporary(
                 ) from error
     if until is not None:
         try:
-            deadline(until)
+            past = usage_settings.expired(until)
         except ValueError as error:
             raise ActionableError(
                 Check.MISTAKE.explain("一時指定の期限は時差付きISO 8601の日時で指定する"),
                 next_action="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する",
             ) from error
+        if past:
+            raise ActionableError(
+                Check.MISTAKE.explain(f"一時指定の期限が過ぎている: {until}"),
+                next_action="今より後の日時を --until へ指定して `atk config temporary set` を再実行する",
+            )
+
+
+def update_temporary(
+    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
+) -> tuple[str | None, tuple[str, ...]] | None:
+    validate_temporary(key, value, until)
     if key is not None and value is not None:
         config_stage_models.check_new_candidates(key, value, temporary=True)
     changed_deadline = None

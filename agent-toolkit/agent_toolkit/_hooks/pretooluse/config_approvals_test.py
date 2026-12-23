@@ -354,3 +354,66 @@ def test_release_past_the_reset_shows_the_command_without_approval(
     suggested = re.search(r"`(atk config temporary set claude_weekly_reserve off --until [^`]+)`", reason)
     assert suggested is not None
     assert "permissionDecision" not in _decide(capsys, suggested[1], attempt="3")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "reason"),
+    [
+        (("set", _KEY, "abc"), "0以上の数値"),
+        (("set", _KEY), "設定する値"),
+        (("set", _KEY, "5", "--account", "current"), "アカウントごとに値を持てないキー"),
+        (("set", _KEY, "5", "--clear"), "`--clear`では値を指定しない"),
+        (("set", "account_settings", "--clear"), "全ての行を消す"),
+        (("temporary", "set", _KEY, "abc"), "0以上の数値"),
+        (("temporary", "set", _KEY, _VALUE, "--until", "2020-01-01T12:00:00+09:00"), "期限が過ぎている"),
+    ],
+)
+def test_change_rejected_on_execution_is_not_asked_to_the_user(tmp_path, notes, capsys, arguments, reason) -> None:
+    before = git_repository.git_output(notes, "rev-parse", "HEAD")
+    assert _main(tmp_path, "config", config_approvals.SUBCOMMAND, "--reason", "理由", "--", *arguments) == 2
+    asked = capsys.readouterr().err
+    assert reason in asked
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
+    assert _main(tmp_path, "config", *arguments) == 2
+    assert capsys.readouterr().err == asked
+
+
+@pytest.mark.parametrize(
+    ("operation", "reason"),
+    [
+        ({"action": "temporary-remove"}, "keyは文字列で指定してください"),
+        ({"action": "foo"}, "設定の操作が不正です"),
+        ({"action": "set", "key": _KEY, "value": 3}, "valueは文字列で指定してください"),
+        ({"action": "clear", "key": "account_settings"}, "全ての行を消す"),
+        ([], "JSONオブジェクトを指定してください"),
+    ],
+)
+def test_update_rejected_on_execution_is_not_asked_to_the_user(tmp_path, monkeypatch, capsys, operation, reason) -> None:
+    errors = []
+    for arguments in ((config_approvals.SUBCOMMAND, "--dry-run", "--reason", "理由", "--", "update"), ("update",)):
+        monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(operation).encode())))
+        assert _main(tmp_path, "config", *arguments) == 2
+        output = capsys.readouterr()
+        assert not output.out
+        errors.append(output.err)
+    assert reason in errors[0]
+    assert errors[0] == errors[1]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "operation"),
+    [
+        (("set", _KEY, _VALUE), None),
+        (("set", _KEY, "--clear"), None),
+        (_ARGUMENTS, None),
+        (("temporary", "clear", _KEY), None),
+        (("temporary", "clear"), None),
+        (("update",), {"action": "set", "key": _KEY, "value": _VALUE}),
+        (("update",), {"action": "clear", "key": _KEY}),
+        (("update",), {"action": "temporary-remove", "key": _KEY}),
+    ],
+)
+def test_valid_change_is_asked_to_the_user(tmp_path, monkeypatch, capsys, arguments, operation) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(operation)))
+    assert _main(tmp_path, "config", config_approvals.SUBCOMMAND, "--dry-run", "--reason", "理由", "--", *arguments) == 0
+    assert config_approvals.command_text(arguments, operation) in capsys.readouterr().out

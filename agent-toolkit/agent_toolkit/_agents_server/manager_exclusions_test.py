@@ -12,13 +12,20 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, launch_admission, mcp_transport, session_errors
+from agent_toolkit._agents_server import (
+    backends,
+    codex_weekly_reserve,
+    launch_admission,
+    mcp_transport,
+    session_errors,
+    unstarted_switch,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, usage_refresh
 from agent_toolkit._common import claude_quota_guard, unavailable_candidates
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -106,7 +113,7 @@ async def test_model_rejection_applies_across_shell_and_explore(
         await manager.start("chores_fast", "make test", str(tmp_path), launch_kind="shell")
         failure_release.set()
         await asyncio.gather(*delayed.pending)
-        await manager.wait()
+        await manager_conversation.wait(manager)
         available = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", available)
 
@@ -192,8 +199,8 @@ async def test_start_and_show_share_the_preferred_candidate_and_reason(monkeypat
         backend = UnavailableStartBackend(manager.sessions, "codex", error=_codex_model_rejected_error())
         _install_backend(manager, "codex", backend)
         start = await manager.start("plan", "調査", str(tmp_path))
-        [item] = (await manager.list_sessions())["sessions"]
-        show = await manager.show_session(start["session_id"])
+        [item] = (await manager_conversation.listed(manager))["sessions"]
+        show = await manager_conversation.show(manager, start["session_id"], verbose=True)
         assert start["launch_preference"] == {
             "preferred": {"engine": "codex", "model": "first", "effort": "high"},
             "reason": "unavailable",
@@ -437,8 +444,15 @@ def _mark_later_turn(session):
     session.turn_seq = 2
 
 
+async def _switched(manager, session_id):
+    session = manager.sessions[session_id]
+    async with manager._condition:
+        await manager._condition.wait_for(lambda: session.result_available)
+    return await unstarted_switch.switch(manager, session)
+
+
 @pytest.mark.asyncio
-async def test_changed_model_failure_after_running_start_switches_on_wait(monkeypatch, tmp_path):
+async def test_changed_model_failure_after_running_start_switches_candidate(monkeypatch, tmp_path):
     candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
@@ -450,15 +464,16 @@ async def test_changed_model_failure_after_running_start_switches_on_wait(monkey
         claude = _CompletingBackend(manager.sessions, "claude")
         _install_backend(manager, "codex", codex)
         _install_backend(manager, "claude", claude)
-        manager._wait_timeouts["main"] = 5
         started = await manager.start("plan", "調査", str(tmp_path))
         assert started["status"] == "running" and started["engine"] == "codex"
         release.set()
-        result = await manager.wait()
-        assert result["status"] == "completed"
-        assert result["agent_message"] == "切り替え後の結果"
-        assert result["session_id"] == "claude-session"
-        assert [(item["engine"], item["reason"]) for item in result["excluded_candidates"]] == [("codex", "usageLimitExceeded")]
+        successor = await _switched(manager, started["session_id"])
+        assert successor is not None and successor.session_id == "claude-session"
+        assert (successor.status, successor.agent_message) == ("completed", "切り替え後の結果")
+        assert successor.switched_from_candidates is not None
+        assert [(item["engine"], item["reason"]) for item in successor.switched_from_candidates] == [
+            ("codex", "usageLimitExceeded")
+        ]
         assert started["session_id"] not in manager.sessions
         assert claude.start_calls == [("second", "medium", "delegate")]
         assert claude.prompts[0].endswith("調査") or "調査" in claude.prompts[0]
@@ -478,13 +493,11 @@ async def test_changed_model_failure_after_running_start_with_work_keeps_handoff
         claude = _CompletingBackend(manager.sessions, "claude")
         _install_backend(manager, "codex", codex)
         _install_backend(manager, "claude", claude)
-        manager._wait_timeouts["main"] = 5
         started = await manager.start("plan", "調査", str(tmp_path))
         release.set()
-        result = await manager.wait()
-        assert result["status"] == "failed"
-        assert result["session_id"] == started["session_id"]
-        assert result["error"]["configuredModelChanged"] is True
+        assert await _switched(manager, started["session_id"]) is None
+        failed = manager.sessions[started["session_id"]]
+        assert failed.status == "failed" and failed.error["configuredModelChanged"] is True
         assert not claude.start_calls
 
 
@@ -503,13 +516,13 @@ async def test_changed_model_failure_on_every_candidate_stops_after_each_candida
         )
         _install_backend(manager, "codex", codex)
         _install_backend(manager, "claude", claude)
-        manager._wait_timeouts["main"] = 5
         started = await manager.start("plan", "調査", str(tmp_path))
         assert started["status"] == "running" and started["engine"] == "codex"
         release.set()
-        result = await manager.wait()
-        assert result["status"] == "failed"
-        assert result["error"]["configuredModelChanged"] is True
+        session = manager.sessions[started["session_id"]]
+        while (successor := await _switched(manager, session.session_id)) is not None:
+            session = successor
+        assert session.status == "failed" and session.error["configuredModelChanged"] is True
         assert len(codex.start_calls) + len(claude.start_calls) <= len(candidates)
 
 
@@ -693,7 +706,7 @@ async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
             )
         release.set()
         await asyncio.gather(*delayed.pending)
-        await manager.wait()
+        await manager_conversation.wait(manager)
         await asyncio.gather(*manager._candidate_tasks)
     later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
         seconds=unavailable_candidates.UNAVAILABLE_CANDIDATES_RETENTION_SECONDS + 60
@@ -719,7 +732,7 @@ async def test_start_returns_collectable_failure_when_remaining_candidates_never
         _install_backend(manager, skipped[0], skipped_backend)
 
         response = await manager.start("execute", "調査", str(tmp_path))
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
 
         assert (response["status"], response["model"]) == ("failed", "first")
         assert (result["session_id"], result["error"]) == (response["session_id"], error)

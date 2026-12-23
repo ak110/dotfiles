@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from agent_toolkit._agents_server import codex_types, service_io
+from agent_toolkit._agents_server import codex_types
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -108,8 +108,6 @@ async def _send_with_service_tier(
     on_sent: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     metadata = codex_fast_mode.outgoing_metadata(provider, decision, record_start=record_start)
-    if isinstance(client, service_io.CodexResource):
-        return await client.request(method, params, on_sent=on_sent, outgoing_speed=metadata)
     if isinstance(client, JsonRpcProcess):
         return await client.request(
             method, params, before_send=lambda: codex_fast_mode.apply_outgoing_metadata(params, metadata), on_sent=on_sent

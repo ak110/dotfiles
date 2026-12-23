@@ -262,11 +262,6 @@ async def test_usage_hides_internal_fields_even_from_older_hosts(
         assert hidden not in visible
 
 
-async def _wait_usage_loaded(page: playwright.async_api.Page) -> None:
-    """表示後の取り直しによる描き直しが終わるまで待つ。  pyfltr: allow-comment"""
-    await playwright.async_api.expect(page.locator("#usage-refresh")).not_to_have_attribute("aria-busy", "true", timeout=15_000)
-
-
 @pytest.mark.parametrize("width", [1440, 390, 320])
 async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_right_edge(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
@@ -291,12 +286,6 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
     if width >= 1024:
         assert all(abs(link["top"] - boxes["links"][0]["top"]) <= 1 for link in boxes["links"])
         assert boxes["refresh"]["top"] <= boxes["links"][0]["bottom"]
-
-
-_LEFT_OFFSET = """row => {
-  const value = row.querySelector(".settings-host-value");
-  return value.firstElementChild.getBoundingClientRect().left - value.getBoundingClientRect().left;
-}"""
 
 
 async def test_usage_shows_only_values_without_an_account_identifier(

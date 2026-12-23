@@ -235,6 +235,12 @@ def test_incomplete_family_keeps_known_subtotal() -> None:
     assert result["incomplete"]
 
 
+def _weekly_cost(record: session_cost.CostRecord, start: datetime.datetime, end: datetime.datetime) -> float | None:
+    ledger = session_cost.weekly_record_ledger(record, start, end)
+    assert ledger.snapshot is None
+    return None if ledger.unseparated else sum(amount for _, amount in ledger.charges.values())
+
+
 def test_weekly_codex_recovers_delta_before_discarding_outside_rows() -> None:
     start = datetime.datetime(2026, 11, 29, 15, tzinfo=datetime.UTC)
     before = start - datetime.timedelta(seconds=1)
@@ -261,11 +267,11 @@ def test_weekly_codex_recovers_delta_before_discarding_outside_rows() -> None:
             count(end, 2_000_000),
         ],
     )
-    assert session_cost.weekly_record_cost_usd(record, start, end) == pytest.approx(
+    assert _weekly_cost(record, start, end) == pytest.approx(
         model_pricing.response_price("gpt-5.6-sol", {"input_tokens": 250_000})
     )
     record.entries.pop(1)
-    assert session_cost.weekly_record_cost_usd(record, start, end) is None
+    assert _weekly_cost(record, start, end) is None
 
 
 def test_weekly_claude_keeps_the_boundary_and_counts_each_response_once() -> None:
@@ -277,7 +283,7 @@ def test_weekly_claude_keeps_the_boundary_and_counts_each_response_once() -> Non
         _claude("boundary", "claude-opus-5-5", {"input_tokens": 250_000}, timestamp=start.isoformat()),
         _claude("next", "claude-opus-5-5", {"input_tokens": 750_000}, timestamp=end.isoformat()),
     ]
-    assert session_cost.weekly_record_cost_usd(session_cost.CostRecord("claude", "claude", entries), start, end) == 1.0
+    assert _weekly_cost(session_cost.CostRecord("claude", "claude", entries), start, end) == 1.0
 
 
 def test_only_zero_usage_synthetic_responses_are_free() -> None:
@@ -286,7 +292,7 @@ def test_only_zero_usage_synthetic_responses_are_free() -> None:
     entries = [_claude("empty", "<synthetic>", {"input_tokens": 0, "output_tokens": 0})]
     record = session_cost.CostRecord("root", "claude", entries)
     assert session_cost.estimate_family([record])["estimated_usd"] == 0
-    assert session_cost.weekly_record_cost_usd(record, start, end) == 0
+    assert _weekly_cost(record, start, end) == 0
     entries.extend([_claude("paid", "<synthetic>", {"cache_read_input_tokens": 1}), _claude("other", "future", {})])
     assert session_cost.estimate_family([record])["unknown_models"] == {"<synthetic>": 1, "future": 1}
 

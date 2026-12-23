@@ -38,7 +38,8 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
     assert not output.err
     assert "agents_server" in output.out
     assert "atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD" in output.out
-    assert all(name in output.out for name in registered - cli | cli)
+    # 更新の前の版が示した手順のためだけに残すツールは、使い方を案内しない。  # pyfltr: allow-comment
+    assert all(name in output.out for name in registered - {"collect_handoff"} | cli)
 
 
 def test_info_reports_current_environment_without_creating_config(
@@ -605,7 +606,7 @@ def test_other_result_lines_are_unchanged():
     [
         ["lane", "delete", "--discard"],
         ["lane", "recover", "--lane", "lane-99"],
-        ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--manifest", "absent", "--reason", "確認"],
+        ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--reason", "確認"],
         ["run-skill", "--timeout", "0", "--args", "batch", "agent-toolkit:review-session"],
     ],
 )

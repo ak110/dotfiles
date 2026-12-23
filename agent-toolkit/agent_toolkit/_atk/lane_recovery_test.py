@@ -360,7 +360,7 @@ def test_lane_usage_check_keeps_dirty_submodule(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.480秒。"
     ),
 )
-def test_integrate_retries_after_fixing_the_wi_set_and_cleans(
+def test_integrate_retries_after_fixing_the_options_and_cleans(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
@@ -371,27 +371,9 @@ def test_integrate_retries_after_fixing_the_wi_set_and_cleans(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果")
-    handoff = tmp_path / "handoff.md"
-    handoff.write_text("検収済み採否", encoding="utf-8")
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-                "verification": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    args = _integration_args(record, repo, manifest, head)
-    correct = manifest.read_text(encoding="utf-8")
-    wrong = json.loads(correct)
-    wrong["wis"] = [{"name": "other.md", "commands": []}]
-    manifest.write_text(json.dumps(wrong), encoding="utf-8")
-    code, _result, stderr = _invoke(capsys, *args)
-    assert code == 2 and "WI集合" in stderr
-    manifest.write_text(correct, encoding="utf-8")
+    args = _integration_args(record, repo, head)
+    code, _result, stderr = _invoke(capsys, *args, "--adopt", "20261023-000000-077.md")
+    assert code == 2 and "割当に無いWI" in stderr
     code, result, stderr = _invoke(capsys, *args)
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head

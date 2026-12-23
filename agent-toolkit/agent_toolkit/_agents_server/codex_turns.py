@@ -21,7 +21,6 @@ from agent_toolkit._agents_server.codex_protocol import (
 )
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.service_io import CodexResource
 from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import codex_connection, config_resolution
@@ -123,15 +122,12 @@ class CodexTurnsMixin:
     async def _mark_turn_start_ambiguous(
         self: CodexManager, session: SessionState, error: BaseException, client: Any, *, notified_sent: bool | None = None
     ) -> None:
-        relayed = isinstance(client, CodexResource)
-        connection = client.resource.identifier.rsplit(":", 1)[-1][:12] if relayed else _client_pid(client)
         sent = session.turn_start_sent if notified_sent is None else notified_sent
         _LOG.warning(
-            "Codex turn/startの開始不確定: session_id=%s exception_type=%s transport=%s connection=%s sent_notice=%s reason=%s",
+            "Codex turn/startの開始不確定: session_id=%s exception_type=%s connection=%s sent_notice=%s reason=%s",
             session.session_id,
             redact_diagnostic(type(error).__name__),
-            "relay" if relayed else "direct",
-            redact_diagnostic(str(connection)),
+            redact_diagnostic(str(_client_pid(client))),
             sent,
             "send_observed" if sent else "no_pre_write_proof",
         )

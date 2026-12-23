@@ -16,7 +16,9 @@ lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 
-_WAITS_REFERENCE = "待ちと押さえの手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。"
+_WAITS_REFERENCE = (
+    "待たせる手段と、自分の担当にする手段（着手して押さえる）の効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。"
+)
 _REASON_HELP = "--cooldown-untilの時刻の根拠と出所（1行）。"
 _RECHECK_HELP = (
     "時刻の分からない外部の出来事を待つ。24時間ごとに候補へ戻り、本文の`## 再確認の手順`（必須）で確かめ直す。"
@@ -352,6 +354,22 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     _arguments.add_target_repo_arg(edit, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")
     edit.set_defaults(subparser=edit)
     _add_opening_output_arg(edit)
+
+    check = _atk_help.add_command(sub, "check-after-release", **_atk_help.HELP["atk wi check-after-release"])
+    check.add_argument(
+        "filename", metavar="FILENAME", help="確認を分ける元のAWI（`inbox`・`processing`・`hold`のいずれか）。"
+    ).completer = _active_filename_completer  # type: ignore[attr-defined]
+    check.add_argument(
+        "--body-file",
+        metavar="PATH",
+        type=pathlib.Path,
+        required=True,
+        help="未確認の完成条件（元の文のまま）、見る場所、操作、合格と不合格の基準を書いたUTF-8ファイル。",
+    )
+    check.add_argument(
+        "--at", metavar="DATETIME", required=True, help="確かめ始める期日（時差付きISO 8601）。この時刻まで選定されない。"
+    )
+    check.set_defaults(subparser=check)
 
     record = _atk_help.add_command(sub, "record-observation", **_atk_help.HELP["atk wi record-observation"])
     record.add_argument(

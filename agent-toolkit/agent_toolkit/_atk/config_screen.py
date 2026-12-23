@@ -28,6 +28,7 @@ from agent_toolkit._common import (
     usage_settings,
 )
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import codex_provider_check, config_accounts, config_local_migration, publisher
 lazy from agent_toolkit._atk import config as _config
 lazy from agent_toolkit._atk.serve import auth_store
@@ -256,7 +257,13 @@ def operation_text(payload: dict[str, Any], name: str, *, optional: bool = False
     return value
 
 
-def _update_account_setting_from_screen(payload: dict[str, Any]) -> None:
+def settings_operation(payload: object) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError(Check.MISTAKE.explain("標準入力に設定操作のJSONオブジェクトを指定してください"))
+    return payload
+
+
+def _account_setting_target(payload: dict[str, Any]) -> tuple[str, str, str | None]:
     engine = operation_text(payload, "engine")
     key = operation_text(payload, "key")
     value = operation_text(payload, "value", optional=True)
@@ -269,22 +276,62 @@ def _update_account_setting_from_screen(payload: dict[str, Any]) -> None:
         raise ValueError(
             f"このホストの{engine}のアカウントが画面の表示から変わりました。利用枠を再取得してから操作してください"
         )
-    config_accounts.update_account_setting(identifier, key, value)
+    if value is not None:
+        _config_settings.validate_mutable_setting(key, value)
+    return identifier, key, value
 
 
-def update_settings(payload: dict[str, Any]) -> None:
+def _mutable_key(payload: dict[str, Any]) -> str:
+    key = operation_text(payload, "key")
+    if key is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
+        raise ValueError("変更可能な設定を選んでください")
+    return key
+
+
+def validate_update(payload: dict[str, Any]) -> None:
+    """`repo`を除く操作を、保存の前に検査する。承認の依頼も同じ検査を使う。  pyfltr: allow-comment"""
     action = payload.get("action")
+    if action in ("repo", "temporary-clear"):
+        return
     if action == "temporary-remove":
         key = operation_text(payload, "key")
         if not key:
             raise ValueError("解除する一時指定を選んでください")
-        config_usage.update_temporary(key, None, None)
+        config_usage.validate_temporary(key, None, None)
+        return
+    if action == "account-setting":
+        _account_setting_target(payload)
+        return
+    if action == "clear":
+        _config.check_clearable(_mutable_key(payload))
+        return
+    if action not in ("set", "temporary-value", "temporary", "array-add", "array-remove"):
+        raise ValueError("設定の操作が不正です")
+    key, value = _mutable_key(payload), operation_text(payload, "value")
+    if action == "set":
+        confirm_saved = payload.get("confirm_saved", False)
+        if not isinstance(confirm_saved, bool) or (confirm_saved and key not in _config_settings.PAYG_BUDGET_KEYS):
+            raise ValueError("保存値だけを確認できる設定は従量課金の週予算です")
+        _config_settings.validate_mutable_setting(key, value or "")
+    elif action == "temporary-value":
+        config_usage.validate_temporary(key, value, None)
+    elif action == "temporary":
+        config_usage.validate_temporary(key, value, operation_text(payload, "until", optional=True))
+    elif key not in _config_settings.ARRAY_KEYS:
+        raise ValueError("設定の操作が不正です")
+
+
+def update_settings(payload: dict[str, Any]) -> None:
+    validate_update(payload)
+    action = payload.get("action")
+    if action == "temporary-remove":
+        config_usage.update_temporary(operation_text(payload, "key"), None, None)
         return
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
         return
     if action == "account-setting":
-        _update_account_setting_from_screen(payload)
+        config_accounts.update_account_setting(*_account_setting_target(payload))
         return
     if action == "repo":
         operation = operation_text(payload, "operation")
@@ -315,20 +362,16 @@ def update_settings(payload: dict[str, Any]) -> None:
             settings_form=True,
         )
         return
+    key = _mutable_key(payload)
     if action == "clear":
-        _clear_setting_from_screen(payload)
+        _config.clear_mutable_setting(key)
+        config_verify.verify_saved_setting(key, config_defaults.default_value(key))
         return
-    key, value = operation_text(payload, "key"), operation_text(payload, "value")
-    if key is None or value is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
-        raise ValueError("変更可能な設定を選んでください")
+    value = operation_text(payload, "value") or ""
     if action == "set":
-        confirm_saved = payload.get("confirm_saved", False)
-        if not isinstance(confirm_saved, bool) or (confirm_saved and key not in _config_settings.PAYG_BUDGET_KEYS):
-            raise ValueError("保存値だけを確認できる設定は従量課金の週予算です")
-        _config_settings.validate_mutable_setting(key, value)
         normalized = _config_settings.normalize_setting(key, value)
         _config.save_mutable_settings({key: value})
-        if confirm_saved:
+        if payload.get("confirm_saved"):
             if saved_setting_value(key) != normalized:
                 raise ValueError(f"{key}の保存値を確認できません")
         else:
@@ -337,20 +380,10 @@ def update_settings(payload: dict[str, Any]) -> None:
         config_usage.update_temporary(key, value, None, keep_until=True)
     elif action == "temporary":
         config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True))
-    elif action in ("array-add", "array-remove") and key in _config_settings.ARRAY_KEYS:
+    else:
         updated = array_setting_update(key, value, remove=action == "array-remove")
         if updated is not None:
             _config.save_mutable_settings({key: updated})
-    else:
-        raise ValueError("設定の操作が不正です")
-
-
-def _clear_setting_from_screen(payload: dict[str, Any]) -> None:
-    key = operation_text(payload, "key")
-    if key is None or key not in _config_settings.MUTABLE_KEY_DEFAULTS:
-        raise ValueError("変更可能な設定を選んでください")
-    _config.clear_mutable_setting(key)
-    config_verify.verify_saved_setting(key, config_defaults.default_value(key))
 
 
 def _repository_scopes() -> dict[str, str]:
@@ -398,7 +431,7 @@ def array_setting_update(key: str, item: str, *, remove: bool) -> str | None:
     if not isinstance(value, str):
         raise ValueError(f"{key}の保存値はJSON文字列配列を表す文字列で指定する")
     items = list(_config_settings.parse_remote_hosts(value))
-    _config_settings.validate_mutable_setting(key, json.dumps([item]))
+    _config_settings.validate_mutable_setting(key, json.dumps([item]), stored=remove)
     if remove:
         if item not in items:
             raise ValueError(f"要素が存在しない: {item}。現在の一覧: {json.dumps(items, ensure_ascii=False)}")

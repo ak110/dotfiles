@@ -1,4 +1,5 @@
 import pathlib
+import re
 import subprocess
 import sys
 import typing
@@ -125,6 +126,73 @@ class TestPatternFile:
         rename.rename_tree(tmp_path, rules, dirs_only=True)
         assert (tmp_path / "dir").exists()
         assert (tmp_path / "sub_file.txt").exists()
+
+
+class TestCollisionAndScope:
+    @staticmethod
+    def _run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
+        monkeypatch.setattr(sys, "argv", ["py-rename", *args])
+        with pytest.raises(SystemExit) as exc_info:
+            rename.main()
+        return exc_info.value.code
+
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_args_form_overwrites_only_on_request(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, overwrite: bool
+    ) -> None:
+        for number in ("1", "2"):
+            (tmp_path / f"img{number}.txt").write_text(number, encoding="utf-8")
+        options = ["--overwrite"] if overwrite else []
+
+        code = self._run_main(monkeypatch, *options, r"\d", "", str(tmp_path / "img1.txt"), str(tmp_path / "img2.txt"))
+
+        assert code == (0 if overwrite else 1)
+        assert (tmp_path / "img.txt").read_text(encoding="utf-8") == ("2" if overwrite else "1")
+        assert (tmp_path / "img2.txt").exists() is not overwrite
+
+    def test_case_only_rename_is_not_a_collision(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """大文字小文字を区別しないファイルシステムでは、改名先が改名元自身として見つかる。  pyfltr: allow-comment"""
+        source = tmp_path / "foo.txt"
+        source.touch()
+        monkeypatch.setattr(rename.os.path, "lexists", lambda _path: True)
+        monkeypatch.setattr(pathlib.Path, "samefile", lambda _self, _other: True)
+
+        assert self._run_main(monkeypatch, "foo", "Foo", str(source)) == 0
+        assert [path.name for path in tmp_path.iterdir()] == ["Foo.txt"]
+
+    def test_recursive_rename_covers_items_under_renamed_directory(self, tmp_path: pathlib.Path) -> None:
+        (tmp_path / "foo1/foo2").mkdir(parents=True)
+        (tmp_path / "foo1/foo2/foo3.txt").touch()
+        rules = [rename.RenameRule(pattern=re.compile("foo"), replacement="bar")]
+
+        assert rename.rename_tree(tmp_path, rules, recursive=True) == 0
+        assert (tmp_path / "bar1/bar2/bar3.txt").is_file()
+
+    def test_args_form_uses_target_dir_and_filters(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        current, target = tmp_path / "current", tmp_path / "target"
+        current.mkdir()
+        (current / "foo.txt").touch()
+        (target / "foo_dir").mkdir(parents=True)
+        (target / "foo_dir/foo.txt").touch()
+        monkeypatch.chdir(current)
+
+        assert self._run_main(monkeypatch, "-r", "-F", "-t", str(target), "foo", "bar") == 0
+        assert (current / "foo.txt").is_file()
+        assert (target / "foo_dir/bar.txt").is_file()
+
+    @pytest.mark.parametrize(
+        "pattern,replacement,expected",
+        [("a1", "[$0]", "[a1].txt"), ("(a)()()()()()()()()()1", "$100", "0.txt")],
+    )
+    def test_dollar_reference_is_not_read_as_octal(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, pattern: str, replacement: str, expected: str
+    ) -> None:
+        (tmp_path / "a1.txt").touch()
+        rules = tmp_path / "rules"
+        rules.write_text(f"{pattern}\t{replacement}\n", encoding="utf-8")
+
+        assert self._run_main(monkeypatch, "-f", str(rules), "-F", "-t", str(tmp_path)) == 0
+        assert (tmp_path / expected).is_file()
 
 
 class TestExitCode:

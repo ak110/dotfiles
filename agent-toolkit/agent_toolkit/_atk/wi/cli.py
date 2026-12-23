@@ -22,6 +22,7 @@ lazy from agent_toolkit._atk.wi import add_validation as _add_validation
 lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
+lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import filters as _wi_filters
 lazy from agent_toolkit._atk.wi import grep as _grep
@@ -39,6 +40,7 @@ lazy from agent_toolkit._atk.wi import wait as _wait
 lazy from agent_toolkit._atk.wi.mutations import content as _mutation_content
 lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_dependencies
 lazy from agent_toolkit._atk.wi.mutations import observation as _mutation_observation
+lazy from agent_toolkit._atk.wi.mutations import release_check as _mutation_release_check
 lazy from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
 lazy from agent_toolkit._common import private_notes as _private_notes
@@ -219,7 +221,7 @@ def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser
     if note_file is None:
         return
     try:
-        args.note = note_file.read_text(encoding="utf-8")
+        args.note = note_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
         detail = (
             f"--note-fileをUTF-8として読み込めません: {note_file}: {error}。"
@@ -235,7 +237,7 @@ def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParse
     if reply_file is None:
         return
     try:
-        args.reply = reply_file.read_text(encoding="utf-8")
+        args.reply = reply_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
         detail = (
             f"--reply-fileをUTF-8として読み込めません: {reply_file}: {error}。"
@@ -342,23 +344,11 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _reject_note_placeholders(args, parser)
 
 
-def note_placeholder_problem(note: str) -> str | None:
-    found = _add_validation.unfilled_placeholders(note)
-    if not found:
-        return None
-    listed = "、".join(f"{number}行目の{text}" for number, text in found)
-    return (
-        f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
-        "atk lane integrateのmanifestで採否を行うなら--note-file={{expand-file:<絶対パス>}}でテンプレートを渡し、"
-        "直接実行するなら実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
-    )
-
-
 def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command != "wi" or getattr(args, "wi_subcommand", None) not in {"adopt", "reject"}:
         return
     note = getattr(args, "note", None)
-    if isinstance(note, str) and (problem := note_placeholder_problem(note)):
+    if isinstance(note, str) and (problem := _add_validation.note_placeholder_problem(note)):
         parser.error(Check.MISTAKE.explain(problem))
 
 
@@ -498,6 +488,7 @@ def dispatch(
         "edit": lambda: _mutation_content.cmd_edit(args, private_notes),
         "verify-merge": lambda: _merge_verification.cmd_verify_merge(args, private_notes),
         "set-dependencies": lambda: _mutation_dependencies.cmd_set_dependencies(args, private_notes),
+        "check-after-release": lambda: _mutation_release_check.cmd_check_after_release(args, private_notes, now),
         "record-observation": lambda: _mutation_observation.cmd_record_observation(args, private_notes, now),
         "grep": lambda: _grep.cmd_grep(args, private_notes),
         "answer": lambda: _uwi.cmd_answer(args, private_notes),
@@ -518,6 +509,7 @@ def dispatch(
             "reject",
             "rm",
             "set-dependencies",
+            "check-after-release",
             "record-observation",
             "reply",
         }
@@ -526,7 +518,7 @@ def dispatch(
     ) and not getattr(args, "dry_run", False)
     _atk_git_sync.reset_sync_attempt()
     try:
-        with _wi_sync.local_save(local_save):
+        with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts():
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:
         _cli_support.report_rejected(args, error)

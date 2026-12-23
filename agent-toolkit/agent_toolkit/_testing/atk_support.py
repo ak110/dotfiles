@@ -262,18 +262,6 @@ with git_sync.repo_lock(notes):
     subprocess.run(["git", "-C", str(notes), "push", "-q"], check=True)
 """
 
-_REMOVED_RUN_SCRIPTS = (
-    "verification-record",
-    "exec-review-evidence-check",
-    "plan-verify",
-    "review-contract",
-    "review-impact",
-    "reader-fit-prepare",
-    "recurrence-items",
-    "lane-receipt-check",
-    "wi-draft-prepare",
-)
-
 
 def _assert_review_table_recovery_error(error: str) -> None:
     """失敗行に続く次の操作の行が、列位置とtrack値の修復案内を含むことを確かめる。"""

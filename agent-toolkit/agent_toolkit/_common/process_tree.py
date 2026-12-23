@@ -26,7 +26,6 @@ WindowsのCodex App Serverでは、この漏れた孫が一時領域を保持し
 import contextlib
 import contextvars
 import dataclasses
-import logging
 import os
 import signal
 import subprocess
@@ -36,12 +35,11 @@ import time
 from collections.abc import Generator, Iterable
 from typing import Any, Self
 lazy import asyncio
+lazy import logging
 
 lazy import psutil
 
 lazy from agent_toolkit._common import process_scan, windows_job
-
-_LOG = logging.getLogger(__name__)
 
 RECLAIM_TIMEOUT_SECONDS = 5.0
 """終了要求と強制終了のそれぞれで子孫の終了を待つ時間（秒）。
@@ -857,7 +855,7 @@ def log_residual(residual: list[str], *, context: str, retryable: bool = True) -
     `retryable`は、同じ停止操作の再実行で回収を再試行できるかを示す。
     """
     if residual:
-        _LOG.warning("%s", residual_message(residual, context=context, retryable=retryable))
+        logging.getLogger(__name__).warning("%s", residual_message(residual, context=context, retryable=retryable))
 
 
 def residual_message(residual: list[str], *, context: str, retryable: bool = True) -> str:

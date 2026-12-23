@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import pathlib
 
-import platformdirs
 import pytest
 
 from agent_toolkit._atk import (
@@ -25,6 +24,7 @@ from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._common import agents_generation_index, next_action, state_paths
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
+from agent_toolkit._testing.user_directories import replace_user_directories
 
 __all__ = ["_isolate_platformdirs"]
 
@@ -49,8 +49,7 @@ class _Hosts:
     def use(self, name: str, *, pull: bool = True, compatible_acceptor: bool = True) -> pathlib.Path:
         """以降の操作を端末nameの設定ディレクトリとprivate-notesで行う。  pyfltr: allow-comment"""
         root = self.tmp_path / f"host-{name}"
-        self.monkeypatch.setattr(platformdirs, "user_config_dir", lambda _name, **_kwargs: str(root / "config"))
-        self.monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(root / "state"))
+        replace_user_directories(self.monkeypatch, config=root / "config", state=root / "state")
         self.monkeypatch.setattr(state_paths, "state_dir", lambda **_kwargs: root / "state")
         self.monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(self.notes[name]))
         if compatible_acceptor:

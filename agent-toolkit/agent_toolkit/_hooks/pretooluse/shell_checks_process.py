@@ -14,6 +14,7 @@ lazy from agent_toolkit._common.bash_invocations import (
     extract_bash_invocations,
     heredoc_substitution_commands,
 )
+lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
 lazy from agent_toolkit._common.uv_arguments import is_python_token
@@ -164,13 +165,31 @@ def _git_process_kill_match(segment: str, raw_tokens: Sequence[str]) -> bool:
     if len(parsed_segments) != 1 or tuple(raw_tokens) != parsed_segments[0].tokens:
         return True
     subcommand = git_subcommand_tokens(parsed_segments[0])
-    if subcommand is None or subcommand[0] not in {"grep", "log"}:
+    if subcommand is None or subcommand[0] not in {"commit", "grep", "log", "tag"}:
         return True
     name, arguments = subcommand
+    if any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in raw_tokens[: len(raw_tokens) - len(arguments)]):
+        return True
+    if name in {"commit", "tag"}:
+        return False
     safe_indices = (
         _git_grep_literal_pattern_indices(arguments) if name == "grep" else _git_log_literal_search_indices(arguments)
     )
     return any(_PROCESS_KILL_BY_PATTERN_RE.search(token) and index not in safe_indices for index, token in enumerate(arguments))
+
+
+def _script_without_documents(script: str) -> str:
+    """別のシェルへ渡すスクリプトから文書を除き、文書の中で実行する置換を末尾へ加える。  pyfltr: allow-comment
+
+    文書を実行し得る語（シェル・`ssh`・Python）が残る時は、文書も実行されるとみなして元のまま返す。
+    """
+    if "<<" not in script:
+        return script
+    remaining = mask_heredoc_bodies(script)
+    names = [pathlib.PurePosixPath(word).name for word in _WORD_RE.findall(remaining)]
+    if any(name in _SCRIPT_RUNNERS or is_python_token(name) for name in names):
+        return script
+    return "\n".join((remaining, *heredoc_substitution_commands(script)))
 
 
 def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
@@ -200,6 +219,8 @@ def _has_unsafe_process_kill_match(segment: str) -> bool:
     arguments = tokens[1:]
     if name == "git":
         return _git_process_kill_match(segment, raw_tokens)
+    if any(pathlib.PurePosixPath(token).name in _SCRIPT_RUNNERS for token in tokens):
+        arguments = [_script_without_documents(token) for token in arguments]
     if any(_process_kill_command_shaped(token) for token in arguments):
         return True
     if not any(_PROCESS_KILL_BY_PATTERN_RE.search(token) for token in arguments):
@@ -226,7 +247,11 @@ def _has_process_kill_command(command: str) -> bool:
     segments = split_bash_segments(command)
     matching_segments = [segment for segment in segments if "pkill" in segment or "killall" in segment]
     return bool(matching_segments) and (
-        any(_has_unsafe_process_kill_match(segment) for segment in matching_segments)
+        any(
+            pathlib.PurePosixPath(invocation.segment.tokens[0]).name in {"pkill", "killall"}
+            for invocation in extract_bash_invocations(command)
+        )
+        or any(_has_unsafe_process_kill_match(segment) for segment in matching_segments)
         or any(_expands_command_name(segment) for segment in segments)
     )
 
@@ -321,6 +346,8 @@ _ASSIGNED_RE = re.compile(r"(?:(?:export|local|declare|readonly)\s+)?(\w+)=(.*)"
 _READ_RE = re.compile(r"read\s+(?:-\w+\s+)*(\w+)")
 _XARGS_KILL_RE = re.compile(r"xargs\s(?:.*[\s/])?kill(?:\s|$)", re.DOTALL)
 _SHELL_NAMES = frozenset({"bash", "dash", "ksh", "sh", "zsh"})
+_SCRIPT_RUNNERS = _SHELL_NAMES | {"ssh"}
+_WORD_RE = re.compile(r"[\w./+-]+")
 
 
 def _nested_script(command: str) -> str | None:

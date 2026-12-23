@@ -9,7 +9,6 @@ import os
 import shutil
 import socket
 import stat
-import subprocess
 import tempfile
 import threading
 import time
@@ -23,13 +22,13 @@ import pytest_asyncio
 
 from agent_toolkit._atk import antigravity_usage, status_resources, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, process_loop_intervene, timings, usage_exchange, wi_operations
+from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import payg_budget, state_paths, windows_job
+from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
@@ -64,31 +63,6 @@ def guard_ssh(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     if shutil.which("ssh") != str(script):
         raise RuntimeError(f"ブラウザー検証のSSHの遮断がPATHで優先されない: {shutil.which('ssh')}")
     return directory / "calls.log"
-
-
-def guard_process_launch(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """切り離して起動する外部プロセス（介入の`atk run-skill`など）を、記録して受け付ける代わりにする。  pyfltr: allow-comment
-
-    `guard_ssh`と同じく起動の層で一括して止め、画面の操作から実プロセスを起動させない。
-    受け付けた結果に決まるため、起動の成功の後の画面を確かめられる。記録のパスを返す。
-    """
-    directory.mkdir(parents=True, exist_ok=True)
-    log = directory / "launches.log"
-
-    class _Accepted:
-        pid = 0
-
-        def wait(self, timeout: float) -> int:
-            del timeout
-            return 0
-
-    def start(args: list[str], **kwargs: Any) -> _Accepted:
-        with log.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"args": [str(arg) for arg in args], "cwd": str(kwargs.get("cwd"))}) + "\n")
-        return _Accepted()
-
-    monkeypatch.setattr(windows_job, "start_independent_process", start)
-    return log
 
 
 async def _hold_route(
@@ -472,11 +446,6 @@ async def _wait_for_server(port: int) -> None:
         return
 
 
-def _no_registered_repositories(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-    assert command[-4:] == ["config", "repos", "list", "--json"], command
-    return subprocess.CompletedProcess(command, 0, "{}", "")
-
-
 @pytest_asyncio.fixture(loop_scope="session", name="browser")
 async def _browser_fixture(
     request: pytest.FixtureRequest,
@@ -492,15 +461,11 @@ async def _browser_fixture(
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
-    guard_process_launch(tmp_path_factory.mktemp("launch-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     _SERVED_REQUESTS.clear()
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
-    # pyfltr: allow-comment process-loop画面は表示時に介入の対象リポジトリを読む。実ホストのatkを起動せず、登録なしとして返す。
-    # pyfltr: allow-comment 対象を使う試験は、process_loop_intervene_testの_Launchesで登録を差し替える。
-    monkeypatch.setattr(process_loop_intervene, "run_with_timeout", _no_registered_repositories)
     browser = shared_serve_browser
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []

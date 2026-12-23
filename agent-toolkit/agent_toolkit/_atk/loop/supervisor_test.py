@@ -16,7 +16,7 @@ import pytest
 from agent_toolkit._atk import lane_report
 from agent_toolkit._atk.loop import periodic, place_status, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._common import context_policy, quota_failure, service_load
+from agent_toolkit._common import context_policy, quota_failure
 from agent_toolkit._testing.message_box_support import boxed, put
 
 NOW = 1_800_000_000.0
@@ -69,8 +69,6 @@ class FakeOps:
         self.notified: list[str] = []
         self.crash_after: str | None = None
         self.counter = 0
-        self.load: service_load.Snapshot | None = None
-        self.load_reads = 0
         self.lanes: set[str] | None = set()
         self.pressed = False
         self.publishing = True
@@ -190,10 +188,6 @@ class FakeOps:
 
     def _supervisor_id(self) -> str:
         return json.loads((self.tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
-
-    def read_service_load(self) -> service_load.Snapshot | None:
-        self.load_reads += 1
-        return self.load
 
     def registered_lanes(self) -> set[str] | None:
         return None if self.lanes is None else set(self.lanes)

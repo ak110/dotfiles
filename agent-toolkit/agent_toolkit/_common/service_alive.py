@@ -2,22 +2,20 @@
 
 管理サービスの受付記録は状態ディレクトリにあり、名前空間の違うプロセス（Claude CodeのBashのサンドボックスなど）とも共有される。
 記録のプロセス識別子（`<pid>:<開始時刻>`）は書いたプロセスの名前空間での値で、別の名前空間の`/proc`では確かめられない。
-管理サービスは状態ディレクトリの`alive/`に識別子ごとのファイルを置き、寿命の間そのファイルの排他ロックを保持する。
+更新の前から動く管理サービスは、状態ディレクトリの`alive/`に識別子ごとのファイルを置き、寿命の間そのファイルの排他ロックを保持する。
 ロックは同じファイルを開くすべてのプロセスから確かめられるため、`/proc`で確かめられない識別子も、ロックを取れるかで生存を判定できる。
 
 印を置かない旧版の管理サービスと、Windows（名前空間がなく、従来の判定で十分）は印を持たず、従来の判定だけに従う。
-判定に使う状態ディレクトリは、管理サービスと転送側がそれぞれ`register`で登録する。
+判定に使う状態ディレクトリは、受付記録を読む側が`register`で登録する。
 
 2026-12-10、別の名前空間で動いた`update-dotfiles`の起動確認が、生きている常駐を終了と判定して受付を上書きした。
 """
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import os
 import pathlib
-from collections.abc import Generator
 from threading import Lock
 
 if os.name != "nt":
@@ -36,26 +34,6 @@ def register(directory: pathlib.Path) -> None:
     """`held`が印を探す状態ディレクトリを加える。  pyfltr: allow-comment"""
     with _directories_lock:
         _directories.add(directory)
-
-
-@contextlib.contextmanager
-def hold(directory: pathlib.Path, identity: str) -> Generator[None]:
-    """自分の識別子の印を作り、文脈の間だけ排他ロックを保持する。  pyfltr: allow-comment
-
-    受付記録を書く前に保持を始める。記録を読んで判定する側は、印がなければ従来の判定に戻るためである。
-    """
-    if os.name == "nt":
-        yield
-        return
-    path = marker(directory, identity)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        register(directory)
-        try:
-            yield
-        finally:
-            path.unlink(missing_ok=True)
 
 
 def held(identity: object) -> bool:

@@ -23,6 +23,14 @@ def test_repositories_terminal_summary_preserves_json(tmp_path, monkeypatch, cap
     assert json.loads(capsys.readouterr().out)[repo] == {"edit": "awi", "process_loop": False, "platforms": ["linux"]}
 
 
+def test_unknown_user_home_is_refused_with_a_reason(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    unknown = "~no-such-user-for-test/repo"
+    stored = json.dumps({unknown: {"edit": "awi"}})
+    for arguments in (["repos", "add", unknown, "--edit", "awi"], ["set", "repositories", stored]):
+        assert _main(tmp_path, "config", *arguments) == 2
+        assert f"ユーザーがこのホストにいない: {unknown}" in capsys.readouterr().err
+
+
 def test_repository_cli_round_trip(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     repo_id = "example.test/team/repo"
     assert _main(tmp_path, "config", "repos", "add", "git@example.test:team/repo.git", "--edit", "awi") == 0
@@ -243,3 +251,19 @@ def test_github_submission_settings(tmp_path: pathlib.Path) -> None:
     )
     assert config_settings.repository_settings()[repo].get("github_issues", False) is False
     assert config_settings.repository_settings()[repo].get("github_issue_trusted_authors") is None
+
+
+def test_registration_can_be_changed_after_its_clone_is_gone(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo_id, clone, moved = "example.test/team/repo", tmp_path / "clone", tmp_path / "moved"
+    git.init_repository(clone)
+    git.run_git(clone, "remote", "add", "origin", f"https://{repo_id}")
+    assert _main(tmp_path, "config", "repos", "add", repo_id, "--edit", "allow", "--path", str(clone), "--process-loop") == 0
+    clone.rename(moved)
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "repos", "set", repo_id, "--process-loop") == 2
+    assert "cloneではない" in capsys.readouterr().err
+    assert _main(tmp_path, "config", "repos", "set", repo_id, "--edit", "awi", "--no-process-loop") == 0
+    entry = config_settings.repository_settings()[repo_id]
+    assert (entry["edit"], entry["process_loop"]) == ("awi", False)

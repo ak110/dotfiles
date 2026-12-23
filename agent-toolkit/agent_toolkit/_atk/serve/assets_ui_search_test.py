@@ -170,11 +170,12 @@ def test_assets_load_entries_when_current_repo_candidate_request_fails() -> None
     """最新の候補取得が失敗しても、現在の状態による一覧更新は継続する。"""
     result = _run_node_ui(
         """
+// 表示していない側の一覧は裏で取り直すので、`view=`の要求は数えない。
 const listUrls = [];
 fetchHandler = async url => {
   if (url.includes('/api/repos?')) throw new Error('候補取得失敗');
   if (url.includes('/api/entries?')) {
-    listUrls.push(url);
+    if (!url.includes('view=')) listUrls.push(url);
     return {
       ok: true, status: 200, statusText: 'OK',
       json: async () => ({
@@ -266,7 +267,7 @@ process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, can
         "&merge_pending=yes&cooldown=no&target_repo=missing%2Frepo&source=human&q=keyword"
     )
     assert result == {
-        "normalUrls": [normal + "&page=1"],
+        "normalUrls": [normal + "&page=1", "/atk/api/entries?view=waiting&page=1"],
         "searchUrls": [search + "&page=1", search + "&page=2"],
         "retainedTarget": "missing/repo",
         "candidates": ["", "other/repo", "missing/repo"],
@@ -296,7 +297,7 @@ for (const id of Object.keys(values)) {
     values: Object.fromEntries(Object.keys(values).map(field => [field, elements[field].value])),
     answeredDisabled: elements['answer-filter'].disabled,
     conditions: elements['wi-effective-conditions'].textContent,
-    query: fetchCalls.filter(call => call.url.includes('/api/entries?')).at(-1).url});
+    query: fetchCalls.filter(call => call.url.includes('/api/entries?type=')).at(-1).url});
 }
 process.stdout.write(JSON.stringify({results}));
 """
@@ -335,7 +336,7 @@ for (const value of ['human', 'agent', 'implement', 'add-awi-by-user', 'all']) {
   setDisplayMode('search');
   elements['source-filter'].value = value;
   await loadEntries();
-  results.push({value, query: fetchCalls.filter(call => call.url.includes('/api/entries?')).at(-1).url,
+  results.push({value, query: fetchCalls.filter(call => call.url.includes('/api/entries?type=')).at(-1).url,
     conditions: elements['wi-effective-conditions'].textContent});
 }
 process.stdout.write(JSON.stringify({results}));
@@ -365,11 +366,12 @@ for (const mode of ['normal', 'waiting']) {
   elements['search-input'].value = 'keyword';
   elements['state-filter'].value = 'adopted';
   elements['source-filter'].value = 'agent';
+  fetchCalls.length = 0;
   elements[`wi-mode-${mode}`].listeners.change();
   await new Promise(resolve => setImmediate(resolve));
   results.push({mode: displayMode, search: elements['search-input'].value,
     kept: [elements['state-filter'].value, elements['source-filter'].value],
-    query: fetchCalls.filter(call => call.url.includes('/api/entries?')).at(-1).url});
+    query: fetchCalls.filter(call => call.url.includes('/api/entries?')).at(0).url});
 }
 process.stdout.write(JSON.stringify({results}));
 """
@@ -427,7 +429,7 @@ process.stdout.write(JSON.stringify({
   state: elements['state-filter'].value,
   candidates: elements['target-filter'].children.map(option => option.value),
   selected: elements['target-filter'].value,
-  lastListUrl: listUrls.at(-1),
+  lastListUrl: listUrls.filter(url => !url.includes('view=')).at(-1),
   rows: entries.map(entry => entry.filename)
 }));
 """

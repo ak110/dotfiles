@@ -36,7 +36,7 @@ dotfilesの重要な利用経路を一覧（`scripts/golden_paths.json`）にま
 - process-loop-orchestration: 当てる（書き手は1つだが、外部の操作の失敗・待ち・停止要求の組み合わせが多く、12月9日と10日の異常終了と止まり続けは個別の試験が届かない組で起きた）
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
 - process-loop-selection・wi-add-sync: 当てる（リースとWIの同期の競合）
-- agents-delegation: 当てる（委譲の受領と管理サービスの世代交代の競合）
+- agents-delegation: 当てる（委譲の受領、担当のプロセスの終わりと依頼の競合）
 - process-loop-lanes: 当てる（並行する統合と回収で作業を失う害が大きく、修正が最も集中し、試験は順序の一部しか届かない）。
   `.claude/skills/lane-allocation-interleavings`が網羅検査を持つ
 

@@ -18,7 +18,6 @@ from agent_toolkit._common.session_state import read_state
 
 # 待機のコマンドも読むため、読み込むだけで配布物を保持する`plugin_root`は使わない。  pyfltr: allow-comment
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_CLASSIFICATION_PREFIX = "続行できない区分:"
 CONTEXT_HANDOFF_CLASSIFICATION = "context_handoff"
 """委譲先が会話の容量の区切りで、再開情報を残して未完の単位を返した時の続行できない区分。  pyfltr: allow-comment"""
 _CONTEXT_HANDOFF_ACTION = (
@@ -253,11 +252,39 @@ def visible_result_lines(message: str) -> list[str]:
     return lines
 
 
+RESULT_MARKER = re.compile(
+    r"状態[:：][ \t]*`?completed\b"
+    r"|(?:判定|続行できない区分|続行できない理由)[:：][ \t]*[^\s<]"
+    r"|待機中?[:：][^\n]*[0-9A-Za-z]"
+    r"|\A\s*(?:完了[:：]|不?合格\s*$)",
+    re.MULTILINE,
+)
+"""完了・判定・続行不能・待機のどれかを書いた所。行の中の位置は問わず、雛形の`<値>`は数えない。  pyfltr: allow-comment"""
+
+
+def result_lines(message: str) -> list[str]:
+    """結果を読む行を、箇条書きや強調の記号を除いて返す。  pyfltr: allow-comment
+
+    コードブロックの外に結果の行があれば外だけを、なければ囲んだ中も読む。
+    囲みの中は引用のこともあるが、返却の全体を囲んで書く担当もいるためである。
+    """
+    lines = visible_result_lines(message)
+    if not RESULT_MARKER.search("\n".join(lines)):
+        lines = message.splitlines()
+    return [re.sub(r"^[\s>#・-]+", "", line.replace("*", "").replace("`", "")).rstrip() for line in lines]
+
+
+def reported_classifications(message: str) -> set[str]:
+    """続行不能の申告の区分を返す。区分のない理由だけの申告は空文字列で示し、申告がなければ空とする。  pyfltr: allow-comment"""
+    lines = result_lines(message)
+    found = {match[1] for line in lines if (match := re.match(r"続行できない区分[:：]\s*([A-Za-z_]+)", line))}
+    if not found and any(re.match(r"続行できない理由[:：]\s*(?!なし|<)\S", line) for line in lines):
+        found.add("")
+    return found
+
+
 def has_context_handoff(message: object) -> bool:
-    if not isinstance(message, str) or CONTEXT_HANDOFF_CLASSIFICATION not in message:
-        return False
-    pattern = re.compile(r"\s*(?:- )?" + re.escape(_CLASSIFICATION_PREFIX) + r"\s*" + CONTEXT_HANDOFF_CLASSIFICATION + r"\s*")
-    return any(pattern.fullmatch(line) for line in visible_result_lines(message))
+    return isinstance(message, str) and CONTEXT_HANDOFF_CLASSIFICATION in reported_classifications(message)
 
 
 def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[str, tuple[str, ...]]]:

@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import agents_wait, shared_layout, shared_root
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     BlockingResumeBackend,
     FakeBackend,
@@ -44,14 +45,14 @@ async def test_stop_discards_terminal_session(
         response = await manager.stop(session.session_id)
 
         assert response == {}
-        listed = await manager.list_sessions()
+        listed = await manager_conversation.listed(manager)
         assert listed["sessions"] == []
         assert "omitted" not in listed
         assert "terminal" not in manager.sessions
         assert "terminal" not in manager.expired_sessions
         assert manager.stopped_sessions["terminal"].session_id == "terminal"
         assert backend.release_calls == ["terminal"]
-        assert await manager.wait() == {"status": "expired"}
+        assert await manager_conversation.wait(manager) == {"status": "expired"}
 
 
 @pytest.mark.asyncio
@@ -137,9 +138,9 @@ async def test_explicit_stop_discards_only_its_sessions_outstanding_turns(tmp_pa
                 writer.retain_result(previous)
             await writer.flush_async()
             assert not writer.result_exists("child")
-            assert (await manager.list_sessions())["sessions"] == []
-            assert not (await manager.show_session("child"))["result_available"]
-            assert await manager.wait() == {"status": "expired"}
+            assert (await manager_conversation.listed(manager))["sessions"] == []
+            assert not (await manager_conversation.show(manager, "child"))["result_available"]
+            assert await manager_conversation.wait(manager) == {"status": "expired"}
         result, error = writer.take_result("sibling", collector="cli")
         assert error is None and result is not None and result["agent_message"] == "別の子"
         assert backend.release_calls == ["child"]
@@ -348,7 +349,7 @@ async def test_stop_discards_expired_session(tmp_path: pathlib.Path) -> None:
         assert response == {}
         assert session.session_id not in manager.expired_sessions
         assert session.session_id in manager.stopped_sessions
-        listed = await manager.list_sessions()
+        listed = await manager_conversation.listed(manager)
         assert listed["sessions"] == []
         assert "omitted" not in listed
 

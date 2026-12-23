@@ -15,7 +15,6 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
-    codex_spawn_diagnostics,
     manager_types,
     model_override,
     shared_roots,
@@ -578,7 +577,7 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
         return True
     if not codex_models.needs_catalog(same_engine):
         return False
-    catalog = codex_models.list_models(on_spawn=codex_spawn_diagnostics.observe("role_model_catalog"))
+    catalog = codex_models.list_models()
     unresolved = []
     for item in same_engine:
         try:

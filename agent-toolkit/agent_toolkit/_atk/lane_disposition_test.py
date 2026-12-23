@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_deferred, lane_integration_steps, lane_publication
+from agent_toolkit._atk import lane_deferred, lane_publication
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing.wi_entry_files import with_observation
 
@@ -40,35 +40,9 @@ def test_disposition_is_decided_in_one_place(
     assert lane_deferred.disposition(state, text, planned=planned, recorded=lambda _heads: covered) == expected
 
 
-@pytest.mark.parametrize(
-    ("operations", "partial_continue", "expected"),
-    [
-        (["adopt"], False, "adopted"),
-        (["reject"], False, "rejected"),
-        (["return-to-inbox"], False, "partial"),
-        (["hold"], False, "partial"),
-        ([], True, "partial"),
-        ([], False, None),
-        (["edit"], False, None),
-    ],
-)
-def test_planned_disposition_follows_the_manifest_row(
-    operations: list[str], partial_continue: bool, expected: str | None
-) -> None:
-    row: dict[str, Any] = {"name": "wi.md", "commands": [["atk", "wi", operation, "wi.md"] for operation in operations]}
-    if partial_continue:
-        row["partial_continue"] = True
-    assert lane_integration_steps.planned_disposition(row) == expected
-
-
-@pytest.mark.parametrize("partial_continue", [False, True], ids=["deferred", "partial"])
-def test_integration_steps_agree_on_a_declared_partial_result(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, partial_continue: bool
-) -> None:
-    """途中成果と宣言したWIを、延期の候補・統合前の照合・所有の引き渡しのどれでも延期と扱わない。  pyfltr: allow-comment"""
+def test_observation_steps_agree_on_one_wi(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """観測待ちのWIを、延期の候補・統合前の照合・公開前の照合・報告の受理のどれでも延期と扱う。  pyfltr: allow-comment"""
     name = "20261222-000000-001.md"
-    row: dict[str, Any] = {"name": name, "commands": []} | ({"partial_continue": True} if partial_continue else {})
-    manifest = {"wis": [row]}
     found = [(tmp_path / name, "repo", _OBSERVED, "processing", "awi")]
     monkeypatch.setattr(lane_deferred.locations, "private_notes_root", lambda: tmp_path)
     monkeypatch.setattr(lane_deferred.entries, "read_named_entries", lambda *_a, **_kw: (found, []))
@@ -76,33 +50,15 @@ def test_integration_steps_agree_on_a_declared_partial_result(
     monkeypatch.setattr(lane_deferred.git_command, "run", lambda *_a, **_kw: type("Result", (), {"returncode": 0})())
     monkeypatch.setattr(lane_deferred.lane_records, "is_ancestor", lambda _tree, _commit, head: head == "reviewed")
     monkeypatch.setattr(lane_deferred, "wi_commits", lambda *_a: {name: {_OID}})
-    monkeypatch.setattr(
-        lane_deferred.lane_records,
-        "git",
-        lambda _tree, *args: "" if args[0] == "rev-list" and "--ignore-missing" in args else _OID,
-    )
-    deferred = not partial_continue
-    assert set(lane_deferred.observed_deferred_wis(manifest, {name}, tmp_path, "reviewed")) == ({name} if deferred else set())
-    assert lane_deferred.integrating_deferred_wis(manifest, {name}, tmp_path, "target", "reviewed", ()) == (
-        {name} if deferred else set()
-    )
-    assert lane_deferred.integrating_deferred_problems(manifest, {name}, (), tmp_path, "target", "reviewed", ()) == ([], [])
-    plan = lane_integration_steps.planned_disposition(row)
-    assert lane_publication._settlement(tmp_path, frozenset({_OID}), "processing", _OBSERVED, plan) == (
-        "observation" if deferred else "partial"
-    )
-    published = _OBSERVED if deferred else _OBSERVED + "\n" + partial_record.body(_OID)
-    assert lane_publication._settlement(tmp_path, frozenset({_OID}), "processing", published, None) == (
-        "observation" if deferred else "partial"
-    )
-    monkeypatch.setattr(
-        lane_deferred.entries,
-        "read_named_entries",
-        lambda *_a, **_kw: ([(tmp_path / name, "repo", published, *found[0][3:])], []),
-    )
-    record: Any = {"repo": str(tmp_path), "wis": [name], "integration": {"input": {"manifest": manifest}}}
+    monkeypatch.setattr(lane_deferred.lane_records, "git", lambda _tree, *_args: _OID)
+    assert set(lane_deferred.observed_deferred_wis([name], tmp_path, "reviewed")) == {name}
+    assert lane_deferred.integrating_deferred_wis([name], tmp_path, "target", "reviewed", ()) == {name}
+    assert lane_deferred.integrating_deferred_problems([name], tmp_path, "target", "reviewed", ()) == []
+    assert lane_publication._settlement(tmp_path, frozenset({_OID}), "processing", _OBSERVED, None) == "observation"
     outcome = types.SimpleNamespace(deferred=[types.SimpleNamespace(awi=name, commit=_OID)])
     report: Any = types.SimpleNamespace(phase="integrated", outcome=outcome)
-    problems = lane_deferred.reported_deferred_problems(record, report)
-    assert len(problems) == (0 if deferred else 1)
-    assert deferred or "`outcome.deferred`から外す" in problems[0]
+    for treatment, count in (("observe", 0), ("untouched", 0), ("continue", 1)):
+        saved = {"input": {"wis": [{"name": name, "treatment": treatment}]}}
+        record: Any = {"repo": str(tmp_path), "wis": [name], "integration": saved}
+        problems = lane_deferred.reported_deferred_problems(record, report)
+        assert len(problems) == count and all("`outcome.deferred`から外す" in problem for problem in problems)

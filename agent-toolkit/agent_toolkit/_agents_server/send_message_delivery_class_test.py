@@ -21,7 +21,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import delivery_class, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -37,7 +37,7 @@ async def _rejection(**arguments: Any) -> str:
 @pytest.mark.asyncio
 async def test_rejections_carry_the_delivery_class(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session = server_manager.SessionState("8e1c6f0a-2b3d-4c5e-9f70-1a2b3c4d5e6f", str(tmp_path), engine="claude")
         agents_server_support._complete(session)
         manager.sessions[session.session_id] = session
@@ -99,7 +99,7 @@ async def test_admission_timeout_is_resendable(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "1")
     monkeypatch.setattr(admission, "POLL_SECONDS", 0.02)
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session = server_manager.SessionState("5d3c2b1a-0f9e-4d8c-b7a6-958473625140", str(tmp_path), engine="claude")
         agents_server_support._complete(session)
         manager.sessions[session.session_id] = session
@@ -163,7 +163,7 @@ async def test_registry_rejections_carry_the_delivery_class(
     expected: str,
 ) -> None:
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         monkeypatch.setattr(session_registry, "resolve", lambda *_args, **_kwargs: resolution)
         if owner_lost:
 
@@ -185,7 +185,7 @@ async def test_registry_rejections_carry_the_delivery_class(
 @pytest.mark.asyncio
 async def test_backend_exception_is_undetermined(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session = server_manager.SessionState("2f3e4d5c-6b7a-4981-8f0e-1d2c3b4a5968", str(tmp_path), engine="claude")
         agents_server_support._complete(session)
         manager.sessions[session.session_id] = session
@@ -201,7 +201,7 @@ async def test_backend_exception_is_undetermined(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.asyncio
 async def test_missing_working_directory_is_resendable(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with agents_server_support._manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session = server_manager.SessionState("4b5c6d7e-8f90-4a1b-8c2d-3e4f5a6b7c8d", str(tmp_path / "gone"), engine="claude")
         agents_server_support._complete(session)
         manager.sessions[session.session_id] = session

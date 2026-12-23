@@ -4,7 +4,7 @@
 通常の経路はこの1本で進め、ほかの資料は次の条件に当たった時だけ読む。
 判断は次の9つの原則に従う（ここに書いた分で足りるので、`agent-basics:quality-principles`は当てはめに迷った時だけ読む）。
 
-1. 目的・要件・選好・認可は顧客が決め、手段はエージェントが決める。
+1. 目的・要件・選好・認可は顧客が決め、顧客が指定していない手段はエージェントが決める。
 2. 品質が先、費用と時間はその内側。
 3. 観測したことだけを事実として言う。
 4. 回復できない実害を防ぐ。
@@ -19,10 +19,11 @@
 | WIを詳細化するか、方針確認の対象かを確かめる | `agent-toolkit:draft-wi/SKILL.md`（「詳細化と方針確認」「方針確認の印」） |
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
-| 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
+| 画面・通知を変えた（統合の前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
+| 並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変えた（条件は`agent-toolkit:implement/references/pre-check.md`「順序を変える時」） | `agent-toolkit:delegate/roles/order-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
-| ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
-| 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
+| ユーザーだけが決める事項が出たか、ユーザーが指定した手段を替えたくなった | `agent-toolkit:confirm-with-user/SKILL.md` |
+| 差し戻し・途中成果・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
 | `merge_branch`を持つマージ用AWIを取り込む | `agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
 
@@ -58,7 +59,7 @@ related_wis:
 
 ## 実装
 
-- 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の確認をする。
+- 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時と、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の確認をする。
 - 不具合は、WIに`原因分析`があれば、現物と合うことを確かめて直す。
   原因分析がない時、現物と合わない時、直しても同じ失敗が続く時は、`agent-basics:bugfix`を読んで原因を確かめる。
   変更が原因の不具合は同じレーンで直し、範囲外のものは`atk agents notify --body-file <本文>`で委譲元へ伝える。
@@ -82,7 +83,7 @@ related_wis:
 ## 実行レビュー
 
 先に、`WI:`の行の不足など、commitをやり直す誤りがないかを確かめる（ここでは`--reviewed-head`は要らない）。
-今回で採用しないWIがあれば、本書「統合」の入力を先に書き、`--manifest <統合の入力>`を足す（省くと全件の採用として調べ、実施していないWIにも`WI:`の行を求める）。
+出力のWIごとの扱いが違えば、本書「統合」の指定を足す。
 
 ```sh
 atk lane integrate --record <所有登録> --check-only
@@ -144,25 +145,28 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 - 常駐（process-loop）が起動したレーンで、公開担当が別の場所に設定されている。
 - 会話が起動したレーンで、公開担当が設定され、その常駐の停止を確かめられない（応答がないことは停止の根拠にしない）。
 
-1. 統合先を取り込んで検証し、事前に検査する。
-   `--manifest`を省くと、割当の未処置の全件を採用する。
+1. 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
+   統合先を取り込んで検証し、事前に検査する。
+   出力の`treatments`に、割当のWIごとの扱いが1件1行で出る。
 
    ```sh
    atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --check-only
    ```
 
-   採用しないWIがある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
-   WIは割当の全件を並べ、`processed_wis`には今回で採否を終えるものだけを入れる。
+   扱いは`WI:`の行を持つcommitとWIの状態から決まる。
+   実際と違うWIだけを次で指定し、合うまで同じ検査をやり直す（反復でき、統合の時も同じ指定を付ける）。
 
-   - 不採用: `adopt`を`reject`に替える。
-   - 手を付けていないWI、反映後の観測だけが残るWI: `"commands":[]`にし、`processed_wis`に入れない。
-   - 途中成果のcommitを統合して続けるWI: 同じ形に`"partial_continue":true`を足す。
+   - `--adopt <WI>`: `WI:`の行を持つcommitがないWI（調査だけのWI）か、途中成果の残りを終えたWIを採用する。
+     ほかのcommitで済んだWIは`--adopt <WI>=<commit>`とする。
+     採用の根拠を残す時は`--note <WI>=<文>`を足す。
+   - `--reject '<WI>=<理由>'`: 不採用にする。
+   - `--continue <WI>`: 途中成果を統合し、処理中のまま続ける。
+   - `--return <WI>=<上流WI>`: 差し戻す（待つ上流がなければ`--return <WI>`）。
+   - `--leave <WI>`: 今回は扱わない。
 
-   ```sh
-   echo '{"wis":[{"name":"<WI>","commands":[["atk","wi","adopt","<WI>","--note=<採用の根拠>"]]}],"processed_wis":["<WI>"]}' > <統合の入力>
-   ```
+   どの指定でも、レビュー済みHEADのcommitは全て統合先に入る。
+   不採用か差し戻しにするWIの成果を入れない時は、先にそのcommitを除いて検証と実行レビューをやり直す。
 
-   対応commitは`WI:`の行から記録される。
    出力の`project_verification`が空でなければ、そのargvを実行して成功を確かめる。
 2. `integration_ready`を報告し、返事を待たずに、同じコマンドから`--check-only`を外して統合する。
    ほかに書き込んだ担当がいれば、`--writer-session <session_id>`を1件ずつ足す。
@@ -174,7 +178,8 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 
 完了したWIが1件もなければ引き渡さず、未完の理由に応じて続行不能を報告するか、WIを差し戻す。
 
-1. 未完のWIの変更を外し、残りの全件をまとめて検証し、実行レビューを収束させる。
+1. 公開後にしか確かめられない完成条件が残るWIは、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
+   未完のWIの変更を外し、残りの全件をまとめて検証し、実行レビューを収束させる。
 2. `integration_ready`を`"merge":true`、`"wis":[<完了分>]`で報告する。
    `summary`は「公開担当へ引き渡し。未完: <WI名かなし>」で始める。
 3. 引き渡す。

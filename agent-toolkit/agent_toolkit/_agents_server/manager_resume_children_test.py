@@ -5,7 +5,7 @@ from __future__ import annotations
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
-import datetime
+import functools
 import json
 import logging
 import pathlib
@@ -34,23 +34,20 @@ from agent_toolkit._agents_server import (
     wait_output,
     wait_output_tracking,
 )
-from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, _CommandChannel, _DeliveryResult
 from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
-    ThreadReadBackend,
     _complete,
     _install_backend,
     _manager_with_fake,
-    _publish_orphaned_codex,
     _publish_recovered_session,
-    _show_through_tool,
     _use_real_plugin_preflight,
     _write_failing_uv,
 )
@@ -82,7 +79,7 @@ async def test_auto_resume_delivery_failure_terminates_as_failed(
 
         monkeypatch.setattr(backend, "send_message", fail_delivery)
 
-        response = await manager.wait()
+        response = await manager_conversation.wait(manager)
 
         assert response["status"] == "failed"
         assert response["agent_message"] == "待機中: child-terminal"
@@ -139,7 +136,7 @@ async def test_wait_delivers_final_body_without_consuming_child(
         child_writer.flush()
         resume_waits.begin_auto_resume_wait(delegate, {"status": "completed", "agent_message": "担当の最終結果", "error": None})
 
-        response = await manager.wait()
+        response = await manager_conversation.wait(manager)
 
         assert response["status"] == "completed"
         assert response["agent_message"] == "担当の最終結果"
@@ -179,7 +176,7 @@ async def test_wait_delivers_child_session_result_without_kill(
         # 所有側が保持期限で解放した後も、終了時の結果ファイルを第2の根拠に終了と判定する。
         session_registry.release(child.session_id, reason="retention_expired")
 
-        pending = await manager.wait()
+        pending = await manager_conversation.wait(manager)
 
         # 子sessionの終了を観測した待機が、killを伴わずに継続指示を1回配送する。
         assert pending["status"] == "running"
@@ -189,7 +186,7 @@ async def test_wait_delivers_child_session_result_without_kill(
         assert (shared_layout.results_directory("root-session", tmp_path) / f"{child.session_id}.json").is_file()
 
         _complete(delegate, message="子sessionを確認した最終結果")
-        response = await manager.wait()
+        response = await manager_conversation.wait(manager)
 
         assert response["status"] == "completed"
         assert response["agent_message"] == "子sessionを確認した最終結果"
@@ -216,7 +213,7 @@ async def test_shared_wait_delivery_releases_tracking(monkeypatch, tmp_path, cas
                 "root-session", [([f"end:{child}:2:2026-12-04T00:00:00+00:00"], row)], recipient=parent, state_root=tmp_path
             )
 
-        response = await manager.wait()
+        response = await manager_conversation.wait(manager)
         assert response["status"] == "completed" and response["agent_message"] == "担当の最終結果"
         if case == "delivered":
             assert "error" not in response
@@ -277,18 +274,18 @@ async def test_journaled_delivery_preserves_restarted_child(monkeypatch, tmp_pat
             return resolution
 
         monkeypatch.setattr(manager_resume, "run_file_operation", reenter)
-        response = await manager.wait()
+        response = await manager_conversation.wait(manager)
         assert response["status"] == "running"
         assert delegate.live_child_session_ids == {"child-a"}
         assert backend.send_calls == 0
         session_registry.publish(
             "child-a", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path), turn_seq=3
         )
-        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume()
         assert backend.send_calls == 1
         assert "終了したsession/thread: child-a\n" in backend.prompts[-1]
         _complete(delegate, message="子の次のターンを回収した最終結果")
-        assert (await manager.wait())["agent_message"] == "子の次のターンを回収した最終結果"
+        assert (await manager_conversation.wait(manager))["agent_message"] == "子の次のターンを回収した最終結果"
         child_writer.deactivate()
         await manager.close()
 
@@ -380,10 +377,11 @@ async def test_wait_and_monitor_send_child_completion_once(
         monkeypatch.setattr(manager, "_advance_child_session_wait", observe_advance)
         monkeypatch.setattr(manager, "_send_with_resources", complete_send)
 
-        async def monitor() -> bool:
-            return await manager._process_auto_resume(process_controls=False)
+        async def monitor() -> None:
+            await manager._process_auto_resume()
 
-        first, second = (manager.wait, monitor) if first_driver == "wait" else (monitor, manager.wait)
+        waiting = functools.partial(manager_conversation.wait, manager)
+        first, second = (waiting, monitor) if first_driver == "wait" else (monitor, waiting)
         async with asyncio.TaskGroup() as group:
             first_task = group.create_task(first())
             await sending.wait()
@@ -397,7 +395,7 @@ async def test_wait_and_monitor_send_child_completion_once(
         assert parent.status == "completed"
         assert isinstance(result, dict)
         if result["status"] == "running":
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
         assert result["status"] == "completed"
         assert result["agent_message"] == "再開後の結果"
         assert "終了したsession/thread: child-terminal" in backend.prompts[-1]
@@ -421,7 +419,7 @@ async def test_claude_child_completion_orders(
     async with server_manager.AgentsServerManager(status_writer=None) as manager:
         backend = manager._backend("claude")
         assert isinstance(backend, claude.ClaudeServerManager)
-        manager._wait_timeouts["main"] = 0
+        manager_conversation.WAIT_SECONDS[manager] = 0
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude", turn_seq=2)
         parent.cli_turn_state = "idle"
         parent.live_child_session_ids.add("child-terminal")
@@ -486,12 +484,13 @@ async def test_claude_child_completion_orders(
             while True:
                 await backend._handle_command(client, parent, await channel.get(), object(), reloader=reloader)
 
-        async def monitor() -> bool:
-            return await manager._process_auto_resume(process_controls=False)
+        async def monitor() -> None:
+            await manager._process_auto_resume()
 
-        first, second = (manager.wait, monitor) if first_driver == "wait" else (monitor, manager.wait)
+        waiting = functools.partial(manager_conversation.wait, manager)
+        first, second = (waiting, monitor) if first_driver == "wait" else (monitor, waiting)
 
-        async def run_second() -> dict[str, Any] | bool:
+        async def run_second() -> dict[str, Any] | None:
             try:
                 return await second()
             finally:
@@ -542,11 +541,11 @@ async def test_claude_child_completion_orders(
                         await monitor()
 
                 if outcome == "回復不能":
-                    result = await manager.wait()
+                    result = await manager_conversation.wait(manager)
                     assert result["status"] == "failed"
                     assert result["error"]["delivery"] == "reply_failed"
                     assert result["error"]["unobservedSessions"] == ["child-terminal"]
-                    assert await monitor() is False
+                    await monitor()
                     assert not writes
                 elif outcome == "不明":
                     if first_driver == "wait" and cancel_at == "なし":
@@ -554,7 +553,7 @@ async def test_claude_child_completion_orders(
                     elif first_driver == "monitor" and cancel_at == "取出し前" and overlap is not None:
                         result = overlap.result()
                     else:
-                        result = await manager.wait()
+                        result = await manager_conversation.wait(manager)
                     assert isinstance(result, dict) and result["status"] == "failed"
                     assert result["error"]["delivery"] == "reply_ambiguous"
                     assert result["error"]["unobservedSessions"] == ["child-terminal"]
@@ -575,7 +574,7 @@ async def test_claude_child_completion_orders(
                     )
                     assert parent.turn_seq == 3
                     _complete(parent, message="再開後の結果")
-                    assert (await manager.wait())["agent_message"] == "再開後の結果"
+                    assert (await manager_conversation.wait(manager))["agent_message"] == "再開後の結果"
                     if cancel_at == "書込み前" and first_driver == "monitor":
                         _publish_recovered_session(monkeypatch, tmp_path, "child-next", "completed")
                         session_registry.publish(
@@ -596,7 +595,7 @@ async def test_claude_child_completion_orders(
                         assert len(writes) == 2
                         assert "終了したsession/thread: child-next, child-terminal" in writes[-1]
                         _complete(parent, message="次の結果")
-                        assert (await manager.wait())["agent_message"] == "次の結果"
+                        assert (await manager_conversation.wait(manager))["agent_message"] == "次の結果"
                         assert (await backend.send_message(parent, "通常の追送"))["delivery"] == "reply_started"
                         assert writes[-1] == "通常の追送"
                 if replace_during_write:
@@ -609,7 +608,7 @@ async def test_claude_child_completion_orders(
                     assert len(writes) == 2 and "終了したsession/thread: child-new, child-terminal" in writes[-1]
                     assert not parent.terminal_child_session_ids
                     _complete(parent, message="後続の結果")
-                    assert (await manager.wait())["agent_message"] == "後続の結果"
+                    assert (await manager_conversation.wait(manager))["agent_message"] == "後続の結果"
             finally:
                 owner.cancel()
                 await asyncio.gather(owner, return_exceptions=True)
@@ -686,9 +685,9 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
 
             channel = Channel()
             backend._channels[parent_id] = channel
-            manager._wait_timeouts["main"] = 0
+            manager_conversation.WAIT_SECONDS[manager] = 0
             first = asyncio.create_task(
-                manager.wait() if source == "eof-wait" else manager._process_auto_resume(process_controls=False)
+                manager_conversation.wait(manager) if source == "eof-wait" else manager._process_auto_resume()
             )
             await enqueued.wait()
             await backend._receive_idle(parent)
@@ -697,12 +696,12 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
             channel.close()
             await first
         else:
-            await manager._process_auto_resume(process_controls=False)
+            await manager._process_auto_resume()
         assert not writes and parent.pending_result == body
         assert parent.terminal_child_session_ids == {"child-terminal"}
 
-        manager._wait_timeouts["main"] = 5
-        result = await manager.wait()
+        manager_conversation.WAIT_SECONDS[manager] = 5
+        result = await manager_conversation.wait(manager)
         if write_fails:
             assert result["status"] == "failed" and result["error"]["delivery"] == "reply_ambiguous"
             assert "CLIConnectionError" in result["error"]["cause"]
@@ -712,7 +711,7 @@ async def test_claude_child_completion_rehomes_only_after_unsent(
             assert "記録がないか不十分" in action and "同じ通知を再送しない" in action
         else:
             assert result["status"] == "completed" and result["agent_message"] == final_result
-        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume()
         assert len(writes) == 1 and "終了したsession/thread: child-terminal" in writes[0]
         assert not parent.terminal_child_session_ids
 
@@ -917,55 +916,21 @@ async def test_child_set_updated_during_resolution_does_not_abort_wait(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "case", ["in-progress-after", "recorded-turn-running", "live-status-file", "query-failure", "claude-engine"]
-)
-async def test_orphaned_record_keeps_turn_unobserved_unless_takeover_conditions_hold(
-    case: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+@pytest.mark.parametrize("engine", ["codex", "claude"])
+async def test_send_message_does_not_restart_a_turn_recorded_as_running(
+    engine: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """所有者の生存、進行中のturn、照会の失敗、Codex以外のengineでは引き継がず、従来どおり実行中の可能性として拒否する。
-
-    引き継ぐと、別のプロセスが実行中のturnへ同じsessionの新しいturnを重ねて起動する。
-    """
+    """登録簿で実行中の会話へ追送すると、別のプロセスが動かすturnへ新しいturnを重ねる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_id = "01a0f953-44f1-7c23-91ce-7350e83c57ab"
-    _publish_orphaned_codex(monkeypatch, tmp_path, session_id, "turn-1")
-    turns: list[tuple[str, str]] | None = [("turn-1", "interrupted")]
-    error: Exception | None = None
-    if case == "in-progress-after":
-        turns = [("turn-1", "interrupted"), ("turn-2", "inProgress")]
-    elif case == "recorded-turn-running":
-        turns = [("turn-1", "inProgress")]
-    elif case == "query-failure":
-        error = codex_backend.AppServerError("thread/read failed")
-    elif case == "live-status-file":
-        directory = shared_layout.status_directory("owner-root", tmp_path)
-        directory.mkdir(parents=True)
-        heartbeat = datetime.datetime.now(datetime.UTC).isoformat()
-        (directory / "root.json").write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "host_session_id": None,
-                    "heartbeat_at": heartbeat,
-                    "updated_at": heartbeat,
-                    "sessions": [{"session_id": session_id, "status": "running"}],
-                }
-            ),
-            encoding="utf-8",
-        )
-    else:
-        session_registry.publish(
-            session_id, state=session_registry.PublicationState.PENDING_RUNNING, engine="claude", cwd=str(tmp_path), turn_seq=3
-        )
+    session_registry.publish(
+        session_id, state=session_registry.PublicationState.PENDING_RUNNING, engine=engine, cwd=str(tmp_path), turn_seq=3
+    )
     async with server_manager.AgentsServerManager(None) as manager:
-        backend = ThreadReadBackend(manager.sessions, turns, error)
-        _install_backend(manager, "codex", backend)
-
+        backend = FakeBackend(manager.sessions, engine)
+        _install_backend(manager, engine, backend)
         with pytest.raises(ValueError, match="error.recovery=turn_unobserved"):
             await manager.send_message(session_id, "続行")
-        with pytest.raises(ValueError, match="another writer"):
-            await _show_through_tool(monkeypatch, manager, session_id)
         assert session_registry.resolve(session_id).state is session_registry.Resolution.RUNNING
         assert not backend.resume_calls
-        assert (not backend.read_calls) is (case in {"live-status-file", "claude-engine"})
         await manager.close()

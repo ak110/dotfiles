@@ -1,20 +1,14 @@
 from __future__ import annotations
 
-import asyncio
 import itertools
 import json
-import os
 import time
 import uuid
-from unittest.mock import Mock
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult
+from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import allocation_review, caller_credentials, mcp_tools, runner_client, service_transport
-from agent_toolkit._agents_server.manager import AgentsServerManager
-from agent_toolkit._agents_server.service_context import ServiceManagers
-from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
+from agent_toolkit._agents_server import allocation_review, caller_credentials, service_transport
 from agent_toolkit._atk import usage_control, usage_materials
 from agent_toolkit._atk.loop import periodic_notices
 from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation, usage_observation
@@ -56,124 +50,6 @@ def _review_saves(tmp_path):
     if usage_control.local_store().snapshot().last_decision is None:
         return _save(tmp_path)
     return _save_again(tmp_path)
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("agents_server_isolation")
-async def test_start_keeps_running_while_one_review_is_pending(tmp_path, monkeypatch):
-    caller = runtime_environment.CallerContext(
-        {
-            "CODEX_THREAD_ID": str(uuid.uuid4()),
-            "HOME": str(tmp_path),
-            "USERPROFILE": str(tmp_path),
-            "LOCALAPPDATA": str(tmp_path),
-            "APPDATA": str(tmp_path),
-        },
-        tmp_path,
-    )
-    pending = asyncio.Event()
-    release = asyncio.Event()
-    launches = []
-    due_calls = Mock(wraps=usage_control.review_due)
-    target = {
-        "epoch": 1,
-        "generation": "one",
-        "process": service_transport.process_identity(os.getpid()),
-        "server_instance": "test",
-    }
-
-    async def start(_manager, model_type, prompt, _cwd, **kwargs):
-        role = kwargs.get("startup_document")
-        if role is not None:
-            launches.append(role.name)
-            assert model_type == "review_fast" and "atk config allocation claim" in prompt
-            pending.set()
-            await release.wait()
-            assert {row["origin"] for row in _save(tmp_path)["limits"]} == {"decision"}
-        return {"session_id": str(uuid.uuid4()), "status": "completed", "label": "test"}
-
-    monkeypatch.setattr(AgentsServerManager, "start", start)
-    with runtime_environment.bind(caller):
-        async with ServiceManagers(state_root=tmp_path) as managers:
-            service = ServiceCoordinator(target, tmp_path / "services" / "agents-server", managers, Mock(), Mock())
-            monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", managers)
-            managers.review_on_start = allocation_review.on_start(service.start_requests, service.call_tool)
-            monkeypatch.setattr(service, "_current", lambda: target)
-            request = CallToolRequestParams(name="start", arguments={"cwd": str(tmp_path), "mode": "explore", "prompt": "調査"})
-            assert usage_control.review_due()
-            monkeypatch.setattr(usage_control, "review_due", due_calls)
-            try:
-                rejected = await service.call_tool(None, CallToolRequestParams(name="start", arguments={}))
-                assert rejected.is_error and not service.start_requests.tasks
-                results = await asyncio.gather(*(service.call_tool(None, request) for _ in range(3)))
-                assert all(not result.is_error for result in results), results
-                await pending.wait()
-                assert launches == ["allocation-review.subagent.md"]
-            finally:
-                release.set()
-                await asyncio.gather(*service.start_requests.tasks)
-            assert launches == ["allocation-review.subagent.md"]
-            assert due_calls.call_count == 3
-            assert not usage_control.review_due()
-            assert usage_control.projection()["automatic_review"]["failures"] == 0
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("agents_server_isolation")
-async def test_submitted_start_keeps_its_request_id_when_a_review_is_due(tmp_path, monkeypatch):
-    """要求IDから決まる担当のIDを、同時に始まる見直しの担当が先に使わない。  pyfltr: allow-comment"""
-    caller = runtime_environment.CallerContext(
-        {
-            "CODEX_THREAD_ID": str(uuid.uuid4()),
-            **dict.fromkeys(("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA"), str(tmp_path)),
-        },
-        tmp_path,
-    )
-    target = {
-        "epoch": 1,
-        "generation": "one",
-        "process": service_transport.process_identity(os.getpid()),
-        "server_instance": "test",
-    }
-    agents: dict[str, str] = {}
-    reviewed = asyncio.Event()
-
-    async def start(_manager, _mode, _prompt, _cwd, *, startup_document=None, **_kwargs):
-        if startup_document is None:
-            # 見直しが先に担当を作る順序にする。  pyfltr: allow-comment
-            await reviewed.wait()
-        submitted = runner_client.REQUEST_ID.get()
-        agent_id = agents_db.new_agent_id() if submitted is None else runner_client.submitted_agent_id(submitted)
-        assert agent_id not in agents, "見直しと頼まれた起動が同じIDの担当を作る"
-        agents[agent_id] = "requested" if startup_document is None else startup_document.name
-        reviewed.set()
-        return {"session_id": agent_id, "status": "completed", "label": "test"}
-
-    monkeypatch.setattr(runner_client, "start", start)
-    request_id = str(uuid.uuid4())
-    submit = CallToolRequestParams(
-        name="start_submit",
-        arguments={
-            "request_id": request_id,
-            "arguments": {"cwd": str(tmp_path), "mode": "explore", "prompt": "調査"},
-        },
-    )
-    with runtime_environment.bind(caller):
-        async with ServiceManagers(state_root=tmp_path) as managers:
-            service = ServiceCoordinator(target, tmp_path / "services" / "agents-server", managers, Mock(), Mock())
-            monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", managers)
-            managers.review_on_start = allocation_review.on_start(service.start_requests, service.call_tool)
-            monkeypatch.setattr(service, "_current", lambda: target)
-            assert usage_control.review_due()
-            assert not (await service.call_tool(None, submit)).is_error
-            while service.start_requests.tasks:
-                await asyncio.gather(*service.start_requests.tasks)
-            status = await service.call_tool(
-                None, CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
-            )
-    assert status.structured_content["request_status"] == "started", status
-    assert agents[status.structured_content["session_id"]] == "requested"
-    assert "allocation-review.subagent.md" in agents.values()
 
 
 def test_short_sequences(tmp_path):
@@ -240,7 +116,7 @@ def test_reject_missing_limits(tmp_path):
 
 @pytest.mark.asyncio
 async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
-    from mcp.types import CallToolResult, TextContent
+    from mcp.types import TextContent
 
     caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": str(uuid.uuid4()), "HOME": str(tmp_path)}, tmp_path)
     requests = []
@@ -444,16 +320,16 @@ def test_reset_check_claims_while_the_saved_decision_is_fresh(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stop", ["success", "refused", "exception"])
 @pytest.mark.parametrize(
-    ("status", "saved", "confirmed", "expected"),
+    ("status", "saved", "confirmed"),
     [
-        ("completed", True, True, ["allocation-review", "allocation-reset-check"]),
-        ("completed", True, False, ["allocation-review"]),
-        ("completed", False, False, []),
-        ("failed", True, True, []),
-        ("interrupted", True, True, []),
+        ("completed", True, True),
+        ("completed", True, False),
+        ("completed", False, False),
+        ("failed", True, True),
+        ("interrupted", True, True),
     ],
 )
-async def test_discard_saved_review_by_its_owner(tmp_path, monkeypatch, status, saved, confirmed, expected, stop):
+async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, caplog, status, saved, confirmed, stop):
     from mcp.types import CallToolResult
 
     choice = ("a", _W, False)
@@ -477,7 +353,8 @@ async def test_discard_saved_review_by_its_owner(tmp_path, monkeypatch, status, 
         if request.name == "start":
             role = request.arguments["subagent_md_path"]
             owners[role] = owner
-            return CallToolResult(content=[], structured_content={"status": status, "session_id": role})
+            error = {} if status == "completed" else {"error": "engine boom api_key=hidden-value"}
+            return CallToolResult(content=[], structured_content={"status": status, "session_id": role, **error})
         stops.append((request.name, request.arguments["session_id"], owner))
         if stop == "exception":
             raise ConnectionRefusedError
@@ -488,13 +365,19 @@ async def test_discard_saved_review_by_its_owner(tmp_path, monkeypatch, status, 
     assert list(owners) == (["allocation-review", "allocation-reset-check"] if saved else ["allocation-review"])
     assert "original" not in owners.values()
     assert len(set(owners.values())) == len(owners)
-    assert stops == [("stop", role, owners[role]) for role in expected]
+    assert stops == [("stop", role, owners[role]) for role in owners]
     assert checked == ([choice] if confirmed and status == "completed" else [])
     assert finished == [("process", f"判断を保存せずに終了（{status}）", "allocation-review")]
+    unconfirmed = [message for message in caplog.messages if message.startswith("リセット権の判断")]
+    assert len(unconfirmed) == int(saved and not checked)
+    for message in unconfirmed:
+        assert "allocation-reset-check" in message
+        assert ("engine boom" in message) == (status != "completed")
+        assert "hidden-value" not in message
 
 
 def _fail_reviews(monkeypatch, outcomes):
-    """(理由, 会話ID)の順に見直しを失敗させる。理由が無ければ管理サービスが途中で終了したことにする。  pyfltr: allow-comment"""
+    """(理由, 会話ID)の順に見直しを失敗させる。理由が無ければ途中で終了したことにする。  pyfltr: allow-comment"""
     now = [time.time() - 7200]
     store = usage_control.local_store()
     monkeypatch.setattr(store, "_clock", lambda: now[0])
@@ -533,7 +416,8 @@ def test_notice_tells_each_failure_before_and_after_the_stop(tmp_path, monkeypat
     notice = _queue_notice()
     assert "3回続けて失敗して止まっている" in notice and "再開する" in notice
     parts = [
-        notice.index(text) for text in ("start要求が拒否された", "（completed）」（会話 session-2）", "管理サービスが終了」")
+        notice.index(text)
+        for text in ("start要求が拒否された", "（completed）」（会話 session-2）", "見直しのプロセスが終了」")
     ]
     assert parts == sorted(parts)
     assert "hidden-value" not in notice

@@ -180,7 +180,8 @@ def test_note_file_preserves_utf8_text(tmp_path: pathlib.Path, monkeypatch: pyte
         atk.main(["wi", "adopt", "entry.md", "--note-file", str(note_file)], home=tmp_path)
 
     assert exc_info.value.code == 0
-    assert f"- メモ: {note}" in entry.read_text(encoding="utf-8")
+    # 2行目以降は同じ項目に収まるよう字下げする。  # pyfltr: allow-comment
+    assert '- メモ: 1行目\n  "引用"と`backtick`と$記号\n' in entry.read_text(encoding="utf-8")
     assert _wi_entries.entry_state_of(entry) == "adopted"
 
 
@@ -289,7 +290,7 @@ def test_transition_note_with_unfilled_reference_is_rejected(
     assert exc_info.value.code == 2
     message = capsys.readouterr().err
     assert "1行目の{{integrated_head_short}}" in message
-    assert "--note-file={{expand-file:<絶対パス>}}" in message
+    assert "実際の値を書き" in message
     assert entry.read_text(encoding="utf-8") == before
 
 

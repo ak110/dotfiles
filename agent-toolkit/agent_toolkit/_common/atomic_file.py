@@ -7,13 +7,12 @@
 from __future__ import annotations
 
 import contextlib
-import logging
 import os
 import tempfile
 import time
 from pathlib import Path
+lazy import logging
 
-_LOGGER = logging.getLogger(__name__)
 # 短命な読取ハンドルとの競合だけを待つ。保存やbackendの起動は繰り返さない。
 # 表示更新を長く止めないため、待つ時間の合計は1秒未満に収める。
 _REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
@@ -27,7 +26,7 @@ def _replace(source: str, destination: Path) -> None:
         except OSError as error:
             if getattr(error, "winerror", None) not in (5, 32) or attempt == len(_REPLACE_RETRY_DELAYS):
                 error.add_note(f"atomic replace source={source} destination={destination}")
-                _LOGGER.exception("原子的な置換に失敗: source=%s destination=%s", source, destination)
+                logging.getLogger(__name__).exception("原子的な置換に失敗: source=%s destination=%s", source, destination)
                 raise
             time.sleep(_REPLACE_RETRY_DELAYS[attempt])
 

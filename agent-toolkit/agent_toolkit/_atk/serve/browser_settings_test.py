@@ -331,7 +331,7 @@ async def test_saving_the_default_value_removes_the_saved_value(screen_harness: 
     row = page.locator('[data-setting="agents_concurrency"]')
     await _open_setting(row)
     note = row.locator(".settings-row-note")
-    await expect(note).to_contain_text("由来: 端末の設定")
+    await expect(note).to_be_empty()
     await expect(row.get_by_role("button", name="既定値に戻す", exact=True)).to_have_count(0)
     await expect(row.locator(".settings-default-value")).to_have_text(f"既定値: {default}")
     assert await row.locator(".settings-default-value").evaluate(
@@ -342,7 +342,7 @@ async def test_saving_the_default_value_removes_the_saved_value(screen_harness: 
     await field.fill(default)
     await row.get_by_role("button", name="保存").click()
     await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
-    await expect(note).to_contain_text("由来: 既定値")
+    await expect(note).to_be_empty()
     await expect(field).to_have_value(default)
     assert "agents_concurrency" not in config_settings.load_config()
 
@@ -413,7 +413,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     for key in ("agents_concurrency", "claude_code_mode"):
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
-        await expect(row.locator(".settings-row-note")).to_have_text("由来: 既定値")
+        await expect(row.locator(".settings-row-note")).to_be_empty()
 
 
 @pytest.mark.cpu_limit(1.0, reason="画面を320pxで描画し、既定値・不明な値・秘匿化した由来を照合する。")
@@ -472,10 +472,10 @@ async def test_serve_port_distinguishes_the_running_value_from_the_effective_set
     await _open_setting(port)
     expect = playwright.async_api.expect
     note = port.locator(".settings-row-note")
-    if running is None:
-        await expect(note).to_have_text("由来: 端末の設定")
+    if running is None or running == 54001:
+        await expect(note).to_be_empty()
     else:
-        await expect(note).to_have_text(f"実行中: {running} 実効値: 54001（端末の設定）")
+        await expect(note).to_have_text(f"実行中: {running}")
     await expect(port).not_to_contain_text(raw_source)
     assert posts == []
 

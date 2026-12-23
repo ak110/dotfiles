@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import ResultMessage
 
 
@@ -90,24 +91,6 @@ def _reader_fit_reason(session: state.SessionState, message: str) -> str | None:
     return result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
 
 
-def test_reader_fit_accepts_multiline_reason_returned_on_2026_11_13(tmp_path: pathlib.Path) -> None:
-    session, target = _reader_fit_session(tmp_path)
-    message = (
-        f"状態: completed\n未解決の指摘数: 0\n対象別の判定と証拠:\n- 成果物: {target}\n"
-        "  完了状態: completed\n  比較資料: 新規・全文\n  判定: 指摘なし\n  根拠:\n"
-        "  - 画面の各状態の記述を実装の分岐と照合した\n"
-        "  - 用語は画面の表示文言と一致する\n"
-        "    - 逐語引用1: 「送信中は入力欄を無効にする」\n"
-        "    - 逐語引用2: 「エラー時は再送ボタンを表示する」\n"
-        "  - 未確認の範囲は無い\n新しい要件: なし\n"
-    )
-    assert _reader_fit_reason(session, message) is None
-    empty = message.split("  根拠:\n", maxsplit=1)[0] + "  根拠:\n新しい要件: なし\n"
-    reason = _reader_fit_reason(session, empty)
-
-    assert reason is not None and "根拠" in reason and "字下げ" in reason and "同じ行" in reason
-
-
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_explore_common_result_contract_is_published_without_recovery(tmp_path: pathlib.Path) -> None:
@@ -129,18 +112,17 @@ async def test_explore_common_result_contract_is_published_without_recovery(tmp_
         ("結果: 調査済み\n状態: completed", True),
         ("状態: completed  \n結果: 調査済み", True),
         ("状態: complete  \n結果: 調査済み", False),
-        (" 状態: completed  \n結果: 調査済み", False),
+        (" 状態: completed  \n結果: 調査済み", True),
         ("このturnの結果をまとめます。\n\n状態: completed\n\n結果:\n- 処置済み", True),
         ("結果: 調査済み\n状態: completed  \n根拠: 観測済み", True),
-        ("まだ状態: completedとは返せない。\n結果: 途中", False),
+        ("調査は終わった。状態: completed\n結果: 調査済み", True),
+        ("- **状態: completed**\n- 結果: 調査済み", True),
+        ("完了: 調査済み", True),
         ("結果: 読了部分\n続行できない区分: owner_input\n続行できない理由: 入力が必要\n気付いた改善点: 改善案", True),
         ("結果: 読了部分\n  続行できない区分: external_wait\n  続行できない理由: 外部完了待ち\n根拠: 観測済み", True),
-        ("続行できない理由: 入力が必要", False),
-        ("続行できない区分: unknown\n続行できない理由: 入力が必要\n気付いた改善点: 改善案", False),
-        ("続行できない区分: owner_input\n 続行できない理由: 入力が必要", False),
-        ("続行できない区分: owner_input\n続行できない理由:   ", False),
-        ("続行できない区分: owner_input\n続行できない理由: 入力が必要\n続行できない理由: 別入力も必要", False),
-        ("状態: completed  \n続行できない区分: unknown  \n続行できない理由: 入力が必要", False),
+        ("続行できない理由: 入力が必要", True),
+        ("続行できない区分: unknown\n続行できない理由: 入力が必要\n気付いた改善点: 改善案", True),
+        ("続行できない区分: owner_input\n 続行できない理由: 入力が必要", True),
         ("待機中: session-1", True),
         ("結果: 調査済み", False),
     ],
@@ -163,7 +145,7 @@ async def test_freeform_explore_publishes_common_contract(tmp_path: pathlib.Path
         session.result_contract_recovery_consumed = True
         state.begin_reply(session)
         cli_turn.finalize_turn(session, {"status": "completed", "agent_message": message, "error": None})
-        assert session.result_available and session.status == "failed"
+        assert session.result_available and session.status == "completed"
         assert session.agent_message == message
         assert session.error is not None and "resultContract" in session.error
 
@@ -196,40 +178,24 @@ def test_valid_result_is_not_held(tmp_path: pathlib.Path, message: str, rechecke
 
 
 @pytest.mark.parametrize(
-    ("message", "reason"),
+    "message",
     [
-        ("続行できない理由: 入力が必要", "1行目の続行できない理由の直前に同じインデントの続行できない区分がありません"),
-        ("続行できない区分: unknown\n続行できない理由: 入力が必要", "1行目の続行できない区分が閉集合外です: unknown"),
-        (
-            " 続行できない区分: owner_input\n続行できない理由: 入力が必要",
-            "2行目の続行できない理由の直前に同じインデントの続行できない区分がありません",
-        ),
-        ("続行できない区分: owner_input\n続行できない理由:   ", "2行目の続行できない理由が空です"),
-        (
-            "待機中: session-1\n続行できない理由: 入力が必要",
-            "2行目の続行できない理由の直前に同じインデントの続行できない区分がありません。"
-            "返却の固定行または続行できない区分・理由と待機表明が混ざっています。"
-            "待機を続けるなら、返却の固定行や続行できない区分・理由と混ぜず、"
-            "最後の行を「待機中: <実行識別子>」にしてください",
-        ),
+        "続行できない理由: 入力が必要",
+        "続行できない区分: unknown\n続行できない理由: 入力が必要",
+        "```text\n続行できない区分: owner_input\n続行できない理由: 入力が必要\n```",
+        "- 続行できない区分: `owner_input`\n  - 続行できない理由: 入力が必要",
     ],
 )
-def test_invalid_result_is_held_once(tmp_path: pathlib.Path, message: str, reason: str) -> None:
+def test_reported_shortage_is_rechecked_once_in_any_layout(tmp_path: pathlib.Path, message: str) -> None:
     session = _task_session(tmp_path)
     result: dict[str, Any] = {"status": "completed", "agent_message": message, "error": None}
 
     assert result_contract.hold_invalid_result(session, result)
     assert session.awaiting_auto_resume and session.pending_result == result
+    assert session.result_contract_recovery_reason == "不足の前提を再確認し、担当内で補える残工程を完遂してください"
     session.result_contract_recovery_consumed = True
-
     assert not result_contract.hold_invalid_result(session, result)
-    assert result["error"] == {
-        "resultContract": reason,
-        "nextAction": result_contract.RECOVERY_NEXT_ACTION,
-    }
-    assert result["agent_message"] == message
-    assert not result_contract.hold_invalid_result(session, result)
-    assert "agents_server.send_messageのsession_id" in result_contract.RECOVERY_NEXT_ACTION
+    assert result["error"] is None
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "shell", "write"])
@@ -237,18 +203,17 @@ def test_invalid_result_is_held_once(tmp_path: pathlib.Path, message: str, reaso
     ("message", "valid"),
     [
         ("正常な自由本文", False),
-        ("続行できない理由: 入力が必要", False),
+        ("続行できない理由: 入力が必要", True),
         ("状態: completed", True),
         ("続行できない区分: owner_input\n続行できない理由: 入力が必要", True),
         ("待機中: child", True),
         ("残りは子の完了で再開する。\n\n待機中: child\n", True),
-        ("残りは子の完了で再開する。\n待機中: child\nほかの結果もある。", False),
-        ("待機の書式例:\n```text\n待機中: child\n```", False),
-        ("待機の書式例:\n```text\n待機中: child", False),
-        ("```\n状態: completed\n```", False),
+        ("残りは子の完了で再開する。\n待機中: child\nほかの結果もある。", True),
+        ("このturnは待つ。\n```text\n待機中: child\n```", True),
+        ("```\n状態: completed\n```", True),
         ("いまは待機に入る。\n\n状態: completed\n\n結果: 処置済み", True),
-        ("担当の返却:\n```text\n状態: completed\n```\n結果: 処置中", False),
-        ("担当の返却:\n> 状態: completed\n結果: 処置中", False),
+        ("返す形の例: 続行できない区分: <区分>", False),
+        ("担当の返却を待ってから、残りの2件に進みます。", False),
     ],
 )
 def test_freeform_result_contract(tmp_path: pathlib.Path, launch_kind: state.LaunchKind, message: str, valid: bool) -> None:
@@ -257,11 +222,25 @@ def test_freeform_result_contract(tmp_path: pathlib.Path, launch_kind: state.Lau
     assert held is (not valid and launch_kind != "shell")
 
 
-@pytest.mark.parametrize("message", [None, "> 状態: completed", "~~~md\n状態: completed\n~~~"])
-def test_task_result_does_not_accept_missing_body_or_examples(tmp_path: pathlib.Path, message: str | None) -> None:
-    assert result_contract.hold_invalid_result(
-        _task_session(tmp_path), {"status": "completed", "agent_message": message, "error": None}
-    )
+@pytest.mark.parametrize("message", [None, "", "次に試験を実行します。"])
+def test_task_result_without_any_result_line_is_asked_to_continue_once(tmp_path: pathlib.Path, message: str | None) -> None:
+    """途中の報告には1回だけ続きを求め、2回目は注記を付けて完了のまま渡す。  pyfltr: allow-comment"""
+    session = _task_session(tmp_path)
+    result: dict[str, Any] = {"status": "completed", "agent_message": message, "error": None}
+    assert result_contract.hold_invalid_result(session, result)
+    session.result_contract_recovery_consumed = True
+    assert not result_contract.hold_invalid_result(session, result)
+    assert result["status"] == "completed" and result["agent_message"] == message
+    error = result["error"]
+    assert isinstance(error, dict)
+    assert error["resultContract"] and error["nextAction"] == result_contract.RECOVERY_NEXT_ACTION
+
+
+def test_resident_orchestrator_turn_is_not_a_completion_report(tmp_path: pathlib.Path) -> None:
+    session = state.SessionState("resident", str(tmp_path), prompt="巡回せよ", launch_kind="delegate", model_type="orchestrate")
+    result = {"status": "completed", "agent_message": "2レーンとも作業中なので、このturnを終えます。", "error": None}
+    assert not result_contract.hold_invalid_result(session, result)
+    assert result["error"] is None
 
 
 @pytest.mark.parametrize("status", ["failed", "interrupted"])
@@ -283,8 +262,8 @@ def test_non_completed_result_preserves_existing_recovery(tmp_path: pathlib.Path
         ("状態: completed\n結果: 完了\n根拠: 検証済み", False),
         ("結果: 完了\n状態: completed", False),
         ("続行できない区分: owner_input\n続行できない理由: 入力が必要", False),
-        ("続行できない理由: 入力が必要", True),
-        ("続行できない区分: unknown\n続行できない理由: 入力が必要", True),
+        ("続行できない理由: 入力が必要", False),
+        ("次に試験を実行します。", True),
     ],
 )
 @pytest.mark.asyncio
@@ -296,7 +275,7 @@ async def test_backend_terminal_boundary_checks_task_result(
     session.launch_kind = launch_kind
     session.result_contract_recovery_consumed = recovered
     session.agent_message = message
-    fails = recovered and held
+    noted = recovered and held
     recheck = not held and "続行できない理由:" in message
     held = (held or recheck) and not recovered
     if engine == "codex":
@@ -328,8 +307,8 @@ async def test_backend_terminal_boundary_checks_task_result(
         assert session.pending_result["agent_message"] == message
     else:
         assert session.agent_message == message
-        if fails:
-            assert session.status == "failed"
+        assert session.status == "completed"
+        if noted:
             assert session.error is not None and "resultContract" in session.error
 
 
@@ -364,12 +343,7 @@ async def test_manager_recovers_once_and_preserves_delivery_failure(
 
     async def reply(current: state.SessionState, prompt: str) -> dict[str, str]:
         assert current is session and "診断:" in prompt
-        if explore and not role:
-            assert "未読・未走査" in prompt and "状態: completed" in prompt
-            assert "続行できない区分:" in prompt and "同じインデント" in prompt
-            assert "成果と追加報告" in prompt and "全体成功行を付けない" in prompt
-        else:
-            assert "未読・未走査" not in prompt
+        assert "状態: completed" in prompt and "続行できない区分:" in prompt
         state.begin_reply(current, preserve_waits=True)
         return {"delivery": "reply_started"}
 
@@ -382,7 +356,7 @@ async def test_manager_recovers_once_and_preserves_delivery_failure(
         assert sender.await_count == 1
         assert {name: getattr(session, name) for name in children} == children
         if delivery_failure:
-            assert session.agent_message == message and session.status == "failed"
+            assert session.agent_message == message and session.status == "completed"
             assert "配送拒否" in str(session.error) and "resultContract" in str(session.error)
             assert session.error is not None
             assert session.error["nextAction"] == result_contract.RECOVERY_NEXT_ACTION
@@ -421,7 +395,7 @@ async def test_cli_role_model_change_rejects_public_reply_but_keeps_result_recov
         backend = backend_type()
         owner.sessions[session.session_id] = session
         monkeypatch.setattr(owner, "_backend", Mock(return_value=backend))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", owner)
+        manager_conversation.use(monkeypatch, owner)
         monkeypatch.setattr(backend, "_start_turn", started)
         message = "続行できない理由: 入力が必要"
         assert result_contract.hold_invalid_result(session, {"status": "completed", "agent_message": message, "error": None})
@@ -508,7 +482,7 @@ async def test_cli_result_recovery_is_reserved_before_waiting_for_delivery(
             assert session.status == "interrupted" and session.error is None
         elif outcome == "start_error":
             started.assert_awaited_once()
-            assert session.status == "failed"
+            assert session.status == "completed"
             assert session.error is not None and "回復ターンの起動に失敗" in session.error["message"]
         else:
             started.assert_awaited_once()
@@ -577,15 +551,15 @@ async def test_task_rechecks_block_once_and_accepts_second_result(
 
 
 @pytest.mark.parametrize("kind", ["delegate", "write"])
-def test_invalid_freeform_fails_after_one_recovery(kind: state.LaunchKind, tmp_path: pathlib.Path) -> None:
-    """自由本文の再違反は、元の本文を保ち診断付きの失敗にする。"""
+def test_unmarked_freeform_is_delivered_with_a_note_after_one_recovery(kind: state.LaunchKind, tmp_path: pathlib.Path) -> None:
+    """2回目も行がない自由本文は、元の本文を保ち、失敗にせず注記を付けて渡す。  pyfltr: allow-comment"""
     session = state.SessionState("free", str(tmp_path), prompt="自由本文", launch_kind=kind)
     message = "まだ実施していない"
     result: dict[str, Any] = {"status": "completed", "agent_message": message}
     assert result_contract.hold_invalid_result(session, result)
     session.result_contract_recovery_consumed = True
     assert not result_contract.hold_invalid_result(session, result)
-    assert result["status"] == "failed" and result["agent_message"] == message
+    assert result["status"] == "completed" and result["agent_message"] == message
     assert result["error"]["resultContract"]
 
 
@@ -619,5 +593,5 @@ async def test_each_instruction_gets_one_retry(tmp_path: pathlib.Path, monkeypat
         await owner._advance_child_session_wait(session)
         assert sender.await_count == 3
         finish("再び不正")
-        assert session.status == "failed"
+        assert session.status == "completed" and "resultContract" in session.error
         owner.sessions.pop(session.session_id)

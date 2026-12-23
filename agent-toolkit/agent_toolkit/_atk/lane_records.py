@@ -366,7 +366,7 @@ def repository_gone(record: dict[str, typing.Any]) -> bool:
     if not all(path_absent(pathlib.Path(record[key])) for key in ("repo", "common_dir", "worktree")):
         return False
     current = allocation(dict(record))
-    return set(current["lane_wis"]) <= set(current["processed_wis"])
+    return not current["remaining_wis"]
 
 
 def cleanup_repository(record: dict[str, typing.Any]) -> pathlib.Path:
@@ -514,23 +514,33 @@ def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
     return listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0].lane_limit
 
 
-def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """割当のWI（`lane_wis`）・処置済みのWI（`processed_wis`）・すべて処置済みか（`integrated`）を返す。
+SETTLED_TREATMENTS = frozenset({"adopt", "reject", "return", "done"})
+"""割当のWIの処置を終えたとみなす扱い（`lane_treatments.Treatment`）。  pyfltr: allow-comment"""
 
-    登録の`wis`と、統合で処置した`processed_wis`から導く。 pyfltr: allow-comment
+FINALIZED_TREATMENTS = SETTLED_TREATMENTS - {"done"}
+"""その統合が自分でWIの処置を終えた扱い。前の統合や別の操作で終えた`done`を含めない。  pyfltr: allow-comment"""
+
+
+def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """割当のWI（`lane_wis`）・処置を終えていないWI（`remaining_wis`）・すべて処置済みか（`integrated`）を返す。
+
+    登録の`wis`と、統合が最終化で記録した扱い`treatments`から導く。
+    処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
+    WIの状態だけでは、このレーンが着手し直したのか、別のレーンが引き取ったのかを区別できないためである。
+    旧い版が書いた処置済みWIの一覧は、終了済みの扱いへ移す。 pyfltr: allow-comment
     """
     legacy = record.pop("selection", None)
+    processed = record.pop("processed_wis", [])
     if isinstance(legacy, dict) and "wis" not in record:
         record["wis"] = list(legacy.get("lane_wis", []))
-        record["processed_wis"] = sorted({*record.get("processed_wis", []), *legacy.get("processed_wis", [])})
+        processed = [*processed, *legacy.get("processed_wis", [])]
+    if processed:
+        record["treatments"] = dict.fromkeys(processed, "done") | record.get("treatments", {})
+    treatments = record.get("treatments", {})
     finalized = (record.get("integration") or {}).get("phase") == "finalized"
     wis = sorted(record.get("wis", []))
-    processed = sorted(set(record.get("processed_wis", [])) & set(wis))
-    return {
-        "lane_wis": wis,
-        "processed_wis": processed,
-        "integrated": finalized and len(processed) == len(wis),
-    }
+    remaining = [name for name in wis if treatments.get(name) not in SETTLED_TREATMENTS]
+    return {"lane_wis": wis, "remaining_wis": remaining, "integrated": finalized and not remaining}
 
 
 def drop_selection_file(record: dict[str, typing.Any]) -> None:
@@ -720,9 +730,9 @@ def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> 
     if foreign := foreign_leases(record, callers, local_only=True):
         raise ValueError(
             Check.OWNER.explain(
-                f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
-                "そのWIのリースを持つ会話から操作するか、"
-                "リースの解放（期限切れか所有者の終了）を`atk wi list`で確かめてから再実行する"
+                f"割当{record['lane']}のWIは、別の会話が所有して処理中: {', '.join(foreign)}。"
+                "そのWIを所有する会話から操作するか、"
+                "その会話が終わるか`atk wi return-to-inbox`で返して所有が外れたことを`atk wi list`で確かめてから再実行する"
             )
         )
 
@@ -735,10 +745,10 @@ def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[
     if foreign := foreign_leases(record, callers, local_only=False):
         raise ValueError(
             Check.OWNER.explain(
-                f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
+                f"割当{record['lane']}のWIは、別の会話が所有して処理中: {', '.join(foreign)}。"
                 f"統合対象から外すには、`atk lane create --repo {record['repo']} --base-branch {record['base_branch']} "
                 f"--lane {record['lane']} --wi <残るWI>`で割当を縮小してから再実行する"
-                "（同一ホストの他会話リースを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
+                "（同一ホストの他の会話が所有するWIを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
             )
         )
 

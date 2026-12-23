@@ -60,8 +60,11 @@ function! SudoWrite (url) abort
 	if '' != prot
 		let file=strpart(file,strlen(prot)+1)
 	endif
-	set nomod
 	exec '%write !sudo tee >/dev/null "'.file.'"'
+	if v:shell_error
+		throw 'sudo.vim: 書き込みに失敗しました。変更はバッファーに残しています: '.file
+	endif
+	set nomod
 endf
 command! -nargs=1 SudoRead call SudoRead(<f-args>)
 command! -nargs=1 SudoWrite call SudoWrite(<f-args>)

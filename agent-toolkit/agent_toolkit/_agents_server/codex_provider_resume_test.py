@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._agents_server import handoff_next_action, manager, record_paths, session_handoff, state
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
@@ -39,7 +40,7 @@ async def test_provider_registry_lifecycle_and_public_projection(monkeypatch, tm
             assert restored is not None
             assert restored.codex_model_provider == "paid-b"
             assert restored.codex_subscription_provider == "openai"
-            public = json.dumps((await root.show_session("provider-thread")), ensure_ascii=False)
+            public = json.dumps((await manager_conversation.show(root, "provider-thread")), ensure_ascii=False)
             assert "paid-b" not in public and "codex_model_provider" not in public
 
 
@@ -186,7 +187,7 @@ async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tm
         before = sum(method == "turn/start" for method, _params in client.requests)
         response = await root.send_message(session.session_id, "残る作業を続ける")
         assert response["delivery"] == "reply_failed"
-        result = await root.wait()
+        result = await manager_conversation.wait(root)
         assert result["status"] == "failed" and "handoff_from" in result["next_action"]
         assert result["agent_message"] == "編集を完了し、検証が残っている"
         assert sum(method == "turn/start" for method, _params in client.requests) == before
@@ -206,7 +207,7 @@ async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tm
         assert "codex_state_provider" not in public and "paid-b" not in public
 
 
-@pytest.mark.parametrize("lifecycle", ["retained", "released", "restarted", "settings", "legacy_migration"])
+@pytest.mark.parametrize("lifecycle", ["released", "restarted", "settings", "legacy_migration"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, tmp_path, provider_environment, lifecycle):
@@ -239,8 +240,6 @@ async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, t
         clear_connections(monkeypatch)
     async with manager.AgentsServerManager() as root, backend_with_client(monkeypatch, client, root) as backend:
         install_backend(root, "codex", backend)
-        if lifecycle == "retained":
-            await root.show_session("provider-thread")
         response = await root.send_message("provider-thread", "残る工程")
         if lifecycle == "settings":
             assert response["delivery"] == "reply_started"
@@ -248,7 +247,7 @@ async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, t
             assert record.read_bytes() == original
             return
         assert response["delivery"] == "reply_failed"
-        result = await root.wait()
+        result = await manager_conversation.wait(root)
         assert "handoff_from" in result["next_action"]
         restored = root.sessions["provider-thread"]
         assert dict(restored.final_responses)[1] == "編集済み"
@@ -330,4 +329,4 @@ async def test_verified_state_provider_survives_registry_release_and_restart(mon
         restored = await root._restore_registry_session("verified-thread")
         assert restored is not None and restored.codex_state_provider == "paid-b"
         assert restored.codex_model_provider is None
-        assert "codex_state_provider" not in json.dumps(await root.show_session("verified-thread"))
+        assert "codex_state_provider" not in json.dumps(await manager_conversation.show(root, "verified-thread"))

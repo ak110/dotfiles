@@ -7,24 +7,28 @@ import collections
 import concurrent.futures
 import dataclasses
 import datetime
+import io
+import itertools
 import json
 import re
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import session_ci_first_runs as ci_first_runs
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
-from agent_toolkit._atk import config_settings, output_file, review_table, session_record_format
+from agent_toolkit._atk import config_settings, git_sync_diagnostics, output_file, review_table, session_record_format
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
     background_priority,
+    diagnostic_redaction,
     host_homes,
     model_pricing,
     private_notes,
@@ -108,8 +112,18 @@ def _new_week(day: str) -> dict[str, Any]:
 
 
 def _git(repo: Path, *args: str) -> str:
-    result = git_command.run(args, cwd=repo, capture_output=True, text=True, check=True)
+    # 全履歴の照会は約10秒かかり、混んだホストでは照会の既定の上限（30秒）を超える。  pyfltr: allow-comment
+    result = git_command.run(args, cwd=repo, capture_output=True, text=True, check=True, timeout=300)
     return result.stdout
+
+
+def _failure_text(error: Exception) -> str:
+    if isinstance(error, subprocess.TimeoutExpired) and git_command.timeout_cwd(error) is not None:
+        return git_sync_diagnostics.git_timeout_reason(error)
+    if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+        detail = error.stderr.decode("utf-8", errors="replace") if isinstance(error.stderr, bytes) else error.stderr
+        return f"{error} {diagnostic_redaction.diagnostic_excerpt(detail.strip(), tail_chars=600)}"
+    return str(error)
 
 
 def _history(repo: Path) -> list[tuple[str, str, datetime.datetime]]:
@@ -135,6 +149,42 @@ def _history(repo: Path) -> list[tuple[str, str, datetime.datetime]]:
         elif line and timestamp is not None:
             history.append((line, commit, timestamp))
     return history
+
+
+def _wi_texts(
+    repo: Path, history: list[tuple[str, str, datetime.datetime]], since: datetime.datetime
+) -> Iterator[tuple[str, str, datetime.datetime, str]]:
+    """期間の開始後に変更があったWIの版を、期間前の版も含めて履歴の順に返す。
+
+    期間の開始後に変更がないWIは採用数に影響しない。
+    終了後の変更は、束ねた代表を数えない判定に使う。
+    WIの版は増え続けるため、版ごとにgitを起動せずまとめて読む。  pyfltr: allow-comment
+    """
+    # WI共通の列挙契約と同じ年月配置・旧状態配置だけを解析する。
+    entries = [
+        (path, commit, timestamp)
+        for path, commit, timestamp in history
+        if path.endswith(".md")
+        and (
+            len((location := Path(path)).parts) == 2
+            and location.parts[0] in WI_STATES
+            or len(location.parts) == 3
+            and location.match("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+        )
+    ]
+    changed = {Path(path).name for path, _, timestamp in entries if since <= timestamp}
+    selected = (entry for entry in entries if Path(entry[0]).name in changed)
+    for batch in itertools.batched(selected, 256, strict=False):
+        queries = "".join(f"{commit}:{path}\n" for path, commit, _ in batch).encode()
+        result = git_command.run(["cat-file", "--batch"], cwd=repo, capture_output=True, input=queries, check=True)
+        stream = io.BytesIO(result.stdout)
+        for path, commit, timestamp in batch:
+            header = stream.readline().split()
+            if len(header) != 3 or header[1] != b"blob":
+                raise ValueError(f"WI履歴の本文を取得できない: {path} (commit={commit})")
+            text = stream.read(int(header[2])).decode("utf-8")
+            stream.read(1)
+            yield path, commit, timestamp, text.replace("\r\n", "\n")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -207,23 +257,14 @@ def _queue_metrics(
     """採用AWI数とレビュー表の集計を週へ入れる。
 
     `adopted_awi_count`は、private-notesのGit履歴で期間内に採用状態へ変わったAWIを、同名ファイルを週内で1件として数える。
-    初出から採用済みのAWIも数え、配置移行・本文編集・マージ用AWIは数えない。  pyfltr: allow-comment
+    初出から採用済みのAWIも数え、配置移行・本文編集と、複数のAWIを束ねた代表は数えない。  pyfltr: allow-comment
     """
     history = _history(repo)
     adopted: dict[str, set[str]] = collections.defaultdict(set)
     states: dict[str, str] = {}
-    for path, commit, timestamp in history:
+    headers: dict[str, dict[str, Any]] = {}
+    for path, commit, timestamp, text in _wi_texts(repo, history, since):
         location = Path(path)
-        # WI共通の列挙契約と同じ年月配置・旧状態配置だけを解析する。
-        # 期間前の状態も必要なため、候補の履歴は全期間を解析する。
-        if not path.endswith(".md") or not (
-            len(location.parts) == 2
-            and location.parts[0] in WI_STATES
-            or len(location.parts) == 3
-            and location.match("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
-        ):
-            continue
-        text = _git(repo, "show", f"{commit}:{path}")
         if text.startswith("---\n") and "\n---" in text[4:]:
             frontmatter = text[4:].split("\n---", 1)[0]
             try:
@@ -240,12 +281,14 @@ def _queue_metrics(
                     state == "adopted"
                     and states.get(name) != "adopted"
                     and since <= timestamp <= until
-                    and not wi_frontmatter.has_merge_branch(metadata)
+                    and not wi_frontmatter.is_observation(metadata)
                 ):
                     adopted[_week(timestamp)].add(name)
                 states[name] = state
+                headers[name] = metadata
+    bundled = wi_frontmatter.bundled_adoptions({name: headers[name] for name, state in states.items() if state == "adopted"})
     for week, names in adopted.items():
-        weeks[week]["adopted_awi_count"] = len(names)
+        weeks[week]["adopted_awi_count"] = len(names - bundled)
 
     saved = saved_review_tables(repo, history, since, until)
     unique_saved_names = saved.unique_names()
@@ -295,6 +338,7 @@ def _scan_sessions(
     *,
     extra_coverage: tuple[datetime.datetime, dict[str, Any]] | None = None,
     reuse_metadata: bool = False,
+    progress: bool = False,
 ) -> tuple[list[_Session], dict[str, tuple[Path, _Runtime]], dict[str, Any]]:
     sessions: list[_Session] = []
     paths: dict[str, list[tuple[Path, _Runtime]]] = collections.defaultdict(list)
@@ -307,7 +351,7 @@ def _scan_sessions(
             unknown_start_count=0,
         )
     for runtime, root in roots.items():
-        if reuse_metadata:
+        if progress:
             _ci_progress(f"セッション記録の索引を確認中: {runtime}")
         oldest: dict[datetime.datetime, datetime.datetime] = {}
         records = list(root.rglob("*.jsonl"))
@@ -399,7 +443,8 @@ def _session_metrics(
         periods[0].since,
         codex_archive,
         extra_coverage=(since, current_coverage) if previous_ci is not None else None,
-        reuse_metadata=ci_only,
+        reuse_metadata=True,
+        progress=ci_only,
     )
     coverage = scanned if previous_ci is None else current_coverage
     coverages = {since: coverage}
@@ -573,7 +618,7 @@ def _add_ci_first_runs(
         try:
             found, problems = ci_first_runs.first_runs(repo, since, until)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            issues.append({"repository": repo, "missing": f"実行一覧を取得できない: {error}"})
+            issues.append({"repository": repo, "missing": f"実行一覧を取得できない: {_failure_text(error)}"})
             continue
         units.extend(found)
         issues.extend({"repository": repo, "missing": problem} for problem in problems)
@@ -821,13 +866,15 @@ def main(argv: list[str] | None = None) -> int:
             mcp_rows, coverage["mcp_tool_calls"] = measure_mcp_tool_calls(
                 state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
             )
-    except (ValueError, OSError, yaml.YAMLError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, yaml.YAMLError, subprocess.SubprocessError) as error:
         print(
             json.dumps(
                 {
                     "kind": "error",
-                    "text": str(error),
-                    "next_action": "次の操作: 日時と記録・private-notesの所在、Git履歴の読取権限を確認して再実行する",
+                    "text": _failure_text(error),
+                    "next_action": "次の操作: ホストの負荷が下がってから再実行する"
+                    if isinstance(error, subprocess.TimeoutExpired)
+                    else "次の操作: 日時と記録・private-notesの所在、Git履歴の読取権限を確認して再実行する",
                 },
                 ensure_ascii=False,
             )

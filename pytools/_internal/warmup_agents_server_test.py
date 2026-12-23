@@ -3,7 +3,6 @@
 外部コマンド・plugin一覧を差し替え、実際の`uv`を起動せずに対象の列挙、失敗、起動確認を検証する。
 """
 
-import asyncio
 import hashlib
 import json
 import os
@@ -90,33 +89,6 @@ class TestPrerequisites:
         assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
 
 
-class TestElevated:
-    """Windowsで昇格したプロセスから実行した場合。"""
-
-    def test_elevated_run_defers_service_publication_to_next_unelevated_run(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        calls = _setup(monkeypatch, tmp_path)
-        started: list[list[str]] = []
-
-        async def startup(command):
-            started.append(list(command))
-            return _STARTUP_OUTCOME(True, "起動確認済み")
-
-        monkeypatch.setattr(_warmup, "_check_startup", startup)
-        monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: True)
-
-        outcome = _warmup.run()
-
-        assert outcome.failure is None and outcome.deferred
-        assert [notice.command for notice in outcome.notices] == ["update-dotfiles"]
-        assert _warmed(calls) and not started
-
-        monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
-        assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
-        assert len(started) == 1
-
-
 class TestTargets:
     @pytest.mark.parametrize("process_loop_in_shared", [False, True])
     def test_persistent_registration_works_before_and_after_shared_migration(
@@ -147,13 +119,10 @@ class TestTargets:
         assert outcome.failure is None and _warmed(calls)
         assert settings.persistent_repository_registration(repo_id)["process_loop"] is process_loop_in_shared
 
-    def test_update_marker_is_not_a_service_startup_input(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
+    def test_update_marker_is_not_a_startup_input(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         _setup(monkeypatch, tmp_path)
         monkeypatch.setattr(_warmup.post_apply_cache, "record_path", lambda name: tmp_path / f"{name}.json")
         monkeypatch.setattr(_warmup.plugin_warmup, "cleanup_prepared", lambda _prepared, **_kwargs: None)
-        monkeypatch.setattr(_warmup.windows_security, "is_elevated_above_user_processes", lambda: False)
         started: list[list[str]] = []
 
         async def startup(command: list[str]):
@@ -333,9 +302,7 @@ class TestCodexResolution:
         assert _warmup.run() == post_apply_outcome.PostApplyOutcome()
         assert str(codex_script) not in _warmed(calls)
 
-    def test_custom_codex_home_does_not_publish_to_normal_service(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
+    def test_custom_codex_home_is_excluded(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
         calls = _setup(monkeypatch, tmp_path)
         custom_home = tmp_path / "custom-codex"
         monkeypatch.setenv("CODEX_HOME", str(custom_home))
@@ -455,61 +422,3 @@ class TestCoverage:
         _warmup.run()
 
         assert str(repository / "agent-toolkit" / "agent_toolkit" / "agents_server_mcp.py") in _warmed(calls)
-
-
-class TestStartupOrder:
-    @pytest.mark.asyncio
-    async def test_isolated_checks_run_together_after_shared_publication(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-    ) -> None:
-        commands = []
-        for name, version in (("checkout", "1.0.0"), ("claude", "2.0.0"), ("codex", "1.0.0")):
-            root = tmp_path / name / "agent-toolkit"
-            (root / "agent_toolkit" / "_agents_server").mkdir(parents=True)
-            (root / "agent_toolkit" / "_agents_server" / "service.py").touch()
-            (root / ".claude-plugin").mkdir()
-            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
-            commands.append(
-                ["python", "launch.py", "--project", str(root), str(root / "agent_toolkit" / "agents_server_mcp.py")]
-            )
-
-        async def dependency(command, **_kwargs):
-            return _warmup.plugin_warmup.CommandOutcome(list(command), subprocess.CompletedProcess(command, 0, "", ""), 0.0)
-
-        events: list[tuple[str, str, bool, bool]] = []
-        isolated = asyncio.Barrier(2)
-
-        async def startup(command, *, publish_shared=True, permit_alias=False):
-            name = pathlib.Path(command[3]).parent.name
-            events.append(("start", name, publish_shared, permit_alias))
-            if not publish_shared:
-                # 1件ずつ確認すると、もう一方が開始しないため時間切れになる。  # pyfltr: allow-comment
-                await isolated.wait()
-            events.append(("end", name, publish_shared, permit_alias))
-            return _STARTUP_OUTCOME(True, f"{name}を確認")
-
-        monkeypatch.setattr(_warmup.plugin_warmup, "check_command", dependency)
-        monkeypatch.setattr(_warmup, "_check_startup", startup)
-
-        outcomes = await _warmup._check_targets(commands)  # noqa: SLF001
-
-        assert [outcome[1].message for outcome in outcomes if isinstance(outcome, tuple) and outcome[1]] == [
-            "checkoutを確認",
-            "claudeを確認",
-            "codexを確認",
-        ]
-        assert events[:2] == [("start", "claude", True, False), ("end", "claude", True, False)]
-        assert sorted(events[2:4]) == [("start", "checkout", False, True), ("start", "codex", False, True)]
-
-    def test_antigravity_distribution_is_not_published_as_the_shared_service(self, tmp_path: pathlib.Path) -> None:
-        """2026-12-22、導入済みのClaude Code向けより新しいAntigravity向けの配布物が受付先になった。  pyfltr: allow-comment"""
-        commands = []
-        for name, version in (("cache", "2.389.0.16574"), ("agent-toolkit-agy", "2.390.0"), ("agent-toolkit", "2.390.0")):
-            root = tmp_path / name
-            (root / "agent_toolkit" / "_agents_server").mkdir(parents=True)
-            (root / "agent_toolkit" / "_agents_server" / "service.py").touch()
-            (root / ".claude-plugin").mkdir()
-            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
-            commands.append(["python", "launch.py", "--project", str(root)])
-
-        assert _warmup._shared_target(commands) == tmp_path / "agent-toolkit"  # noqa: SLF001

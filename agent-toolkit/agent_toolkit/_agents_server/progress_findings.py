@@ -102,14 +102,6 @@ def start_status(
     return "action" if now - ready_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
 
 
-def assignment_status(*, processable_count: int | None, assigned: bool | None) -> CheckStatus:
-    if processable_count is None:
-        return "unknown"
-    if processable_count == 0 or assigned is True:
-        return "clear"
-    return "unknown" if assigned is None else "action"
-
-
 type TransferStatus = Literal[
     "完了",
     "待機中",
@@ -202,13 +194,11 @@ def transfers(
 def time_overruns(
     scope: RepositorySnapshot,
     processing: dict[str, float] | None,
-    selected: dict[tuple[str, str], float],
     now: float,
     *,
-    selection: frozenset[tuple[str, str]] = frozenset(),
     waiting: frozenset[str] = frozenset(),
     completed: frozenset[str] = frozenset(),
-) -> tuple[tuple[tuple[str, float, float, int, bool], ...], tuple[str, ...]] | None:
+) -> tuple[tuple[Overrun, ...], tuple[str, ...]] | None:
     from functools import partial
     from statistics import median
 
@@ -222,7 +212,6 @@ def time_overruns(
 
     if processing is None:
         return None
-    key = scope.repository.key
     durations: list[float] = []
     for path, _, body, state, kind in scope.entries:
         if state == constants.WI_STATE_ADOPTED and kind == constants.WI_TYPE_AWI and path.name in processing:
@@ -238,29 +227,25 @@ def time_overruns(
     estimate = (median(durations), len(durations))
     overdue = []
     missing = []
-    ready = frozenset(scope.readiness.ready)
     for path, _, _, state, kind in scope.entries:
         name = path.name
-        if kind != constants.WI_TYPE_AWI or name in (waiting | completed) or name in scope.readiness.blocked_reasons:
-            continue
-        identity = (key, name)
-        selection_stamp = selected.get(identity)
-        if state != constants.WI_STATE_PROCESSING and (
-            state != constants.WI_STATE_INBOX or name not in ready or (selection_stamp is None and identity not in selection)
+        if (
+            kind != constants.WI_TYPE_AWI
+            or state != constants.WI_STATE_PROCESSING
+            or name in (waiting | completed)
+            or name in scope.readiness.blocked_reasons
         ):
             continue
-        stamp = processing.get(path.name) if state == constants.WI_STATE_PROCESSING else None
-        from_selection = stamp is None
-        if stamp is None:
-            stamp = selection_stamp
+        stamp = processing.get(name)
         if stamp is None:
             missing.append(name)
         elif now - stamp > estimate[0]:
-            overdue.append((name, now - stamp, *estimate, from_selection))
+            overdue.append((name, now - stamp, *estimate))
     return tuple(sorted(overdue)), tuple(sorted(missing))
 
 
-type Overrun = tuple[str, float, float, int, bool]
+type Overrun = tuple[str, float, float, int]
+"""WI、着手からの経過、採用までの中央値、その件数。  pyfltr: allow-comment"""
 
 
 NEW_LANE_MIN_WIS = 8
@@ -290,7 +275,7 @@ class ScopeEvidence:
     ready: set[str]
     unassigned: set[str]
     live_lanes: set[str]
-    assignment: CheckStatus
+    unattended: tuple[str, ...]
     available_wis: tuple[str, ...]
     overruns: tuple[tuple[Overrun, ...], tuple[str, ...]] | None
     registered_wis: tuple[frozenset[str], ...] = ()
@@ -341,6 +326,28 @@ def observation_deadlines(
     return frozenset(scheduled), tuple(sorted(problems))
 
 
+def _unattended(names: set[str], divisions: Divisions, usage: Usage, lane_rows: list[dict[str, Any]]) -> tuple[str, ...]:
+    """動いている担当がいない対象で、この場所が担当を付けられる`names`のWI。
+
+    会話の委譲の記録には、担当ごとのプロセスで動くprocess-loopの担当が残らないため、レーンの登録と担当の生死で決める。
+    pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.loop import lane_presence
+    from agent_toolkit._atk.wi import listing_candidates
+
+    if lane_presence.RUNNING in usage.states:
+        return ()
+    assignable = (listing_candidates.UNASSIGNED, listing_candidates.RESUME, listing_candidates.IN_LANE)
+    return tuple(
+        sorted(
+            name
+            for name in names
+            if (division := divisions.of.get(name)) in assignable
+            and not lane_presence.in_lane_worker(name, lane_rows, in_lane=division == listing_candidates.IN_LANE)
+        )
+    )
+
+
 def inspect_scope(
     scope: RepositorySnapshot,
     assigned: progress_evidence.Assignments,
@@ -352,7 +359,7 @@ def inspect_scope(
     from agent_toolkit._agents_server import progress_evidence_lifecycle
     from agent_toolkit._atk import lane_create, lane_records
     from agent_toolkit._atk.loop import lane_presence, runner, selection
-    from agent_toolkit._atk.wi import constants, listing, listing_candidates
+    from agent_toolkit._atk.wi import constants, frontmatter, listing, listing_candidates
 
     key = scope.repository.key
     selected = frozenset(name for target, name in assigned.observation_only if target == key)
@@ -364,26 +371,28 @@ def inspect_scope(
     registered = tuple(
         frozenset(lane_records.allocation(record)["lane_wis"]) for _path, record in lane_create.slot_records(scope.repository)
     )
-    divisions = selection.observer(runner.root()).divisions(scope)
-    unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(*registered)
-    usage = lane_presence.usage(scope, lane_presence.resources()[0] if lane_rows is None else lane_rows)
+    here = selection.observer(runner.root())
+    divisions = here.divisions(scope)
+    # 公開後の確認はレーンに割り当てないため、配分を促す件数と対象に入れない。  # pyfltr: allow-comment
+    checks = {
+        path.name
+        for path, _, text, _, _ in scope.entries
+        if frontmatter.is_observation((frontmatter.parse_frontmatter(text) or ({}, ""))[0])
+    }
+    unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(checks, *registered)
+    rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
+    usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-    assignment = assignment_status(
-        processable_count=len(ready),
-        assigned=True if key in assigned.targets else False if assigned.complete and key not in assigned.uncertain else None,
+    # レーンの登録を読めない時は、割り当て済みのWIも未割当と区別できないため判定しない。  # pyfltr: allow-comment
+    unattended = (
+        _unattended(ready - observations, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     )
     overruns = ((), ())
-    if any(
-        state == constants.WI_STATE_PROCESSING or (state == constants.WI_STATE_INBOX and (key, path.name) in assigned.selection)
-        for path, _, _, state, kind in scope.entries
-        if kind == constants.WI_TYPE_AWI
-    ):
+    if any(state == constants.WI_STATE_PROCESSING and kind == constants.WI_TYPE_AWI for _, _, _, state, kind in scope.entries):
         overruns = time_overruns(
             scope,
             processing_times(scope.private_notes, now, scope.revision or "HEAD"),
-            assigned.selected_by,
             now,
-            selection=frozenset(assigned.selection),
             completed=frozenset(wi for wi, (reflected, _, _) in reflections.items() if reflected is True) | others,
             waiting=scheduled_observations
             | frozenset(
@@ -401,7 +410,7 @@ def inspect_scope(
         ready,
         unassigned,
         live_lanes,
-        assignment,
+        unattended,
         available,
         overruns,
         registered,
@@ -448,8 +457,6 @@ def collect_progress_findings(
     answered_uwi_rows: list[tuple[str, str]] = []
     unconfirmed_rows: list[tuple[str, str]] = []
 
-    if assigned.plan_missing:
-        unconfirmed_rows.append(("", "稼働レーンの計画を取得できない"))
     ready_by_target: dict[str, set[str]] = {}
     external_waits: dict[str, set[str]] = {}
     observation_wait: set[str] = set()
@@ -492,11 +499,10 @@ def collect_progress_findings(
                 overdue, unknown = overruns
                 if unknown:
                     unconfirmed_rows.append((key, f"経過の起点未確認{len(unknown)}件（例 {unknown[0]}）"))
-                if any(elapsed > expected * OVERRUN_MULTIPLIER for _, elapsed, expected, _, _ in overdue):
+                if any(elapsed > expected * OVERRUN_MULTIPLIER for _, elapsed, expected, _ in overdue):
                     remarks.add("見込み超過")
-                for wi, elapsed, expected, samples, fallback in overdue:
-                    since = "選定確認から" if fallback else "processingから"
-                    detail = f"{since}{format_elapsed(elapsed)}、採用{samples}件中央値{format_elapsed(expected)}"
+                for wi, elapsed, expected, samples in overdue:
+                    detail = f"processingから{format_elapsed(elapsed)}、採用{samples}件中央値{format_elapsed(expected)}"
                     overrun_rows.append((-elapsed, key, wi, detail))
         for wi in sorted(observations):
             reflected, waiting, available = records.get(wi, (None, None, None))
@@ -557,11 +563,8 @@ def collect_progress_findings(
                 unassigned_rows.append((key, wi, observed.usage, wi in observed.available_wis))
             if observed.available_wis:
                 verify_capacity = True
-        assignment = observed.assignment
-        if assignment == "action":
-            unassigned_target_rows.append((key, observed.divisions, min(ready)))
-        elif assignment == "unknown":
-            unconfirmed_rows.append((key, f"対象の稼働担当未確認（{observed.divisions.text() if observed.divisions else ''}）"))
+        if observed.unattended:
+            unassigned_target_rows.append((key, observed.divisions, observed.unattended[0]))
     for key, issue in progress_evidence_lifecycle.publication_problems(progress, assigned):
         lane_issue_rows.append((key, "公開", issue))
     for key, session, issue in progress_evidence_lifecycle.verification_problems(assigned):

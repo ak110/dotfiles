@@ -1,3 +1,4 @@
+import contextlib
 import os
 import pathlib
 import shlex
@@ -154,6 +155,34 @@ def test_update_waits_for_lockless_git_to_exit(
     assert "ロックを持たない実行中のgitの終了を待っています" in stderr
     assert f"PID {process.pid}" in stderr
     assert "未完了" not in stderr
+    assert _git(local, "rev-parse", "HEAD") == upstream
+
+
+def test_update_waits_again_for_git_started_before_lock(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    local, seed, _remote = _create_git_pair(tmp_path)
+    upstream = _push_upstream_change(local, seed)
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+    locked = update_dotfiles_git._locked_git_index
+    processes: list[subprocess.Popen[str]] = []
+    wait = update_dotfiles_git._wait_for_git_processes
+
+    def start_git_before_lock(index: pathlib.Path, *, wait_seconds: float) -> contextlib.AbstractContextManager[None]:
+        if not processes:
+            processes.append(_start_lockless_git(tmp_path, local, linger=30))
+        return locked(index, wait_seconds=wait_seconds)
+
+    def wait_without_lock(deadline: float) -> str | bool:
+        assert not (local / ".git/index.lock").exists()
+        _lockless_release(tmp_path).touch()
+        return wait(deadline)
+
+    monkeypatch.setattr(update_dotfiles_git, "_locked_git_index", start_git_before_lock)
+    monkeypatch.setattr(update_dotfiles_git, "_wait_for_git_processes", wait_without_lock)
+    try:
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
+    finally:
+        for process in processes:
+            _finish_lockless_git(tmp_path, process)
     assert _git(local, "rev-parse", "HEAD") == upstream
 
 

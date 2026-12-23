@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_file
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import log_files, session_registry, state_paths
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -28,7 +29,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 async def test_context_releases_resources_on_every_exit(
     outcome: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """正常終了、本文の例外、起動失敗で監視とwriterとbackendを回収する。"""
+    """正常終了、本文の例外、起動失敗でwriterとbackendを回収する。  pyfltr: allow-comment"""
     writer = status_file.StatusFileWriter(
         {}, shared_roots.StatusFileIdentity("lifetime-root", "writer.json", None), state_root=tmp_path
     )
@@ -37,15 +38,13 @@ async def test_context_releases_resources_on_every_exit(
         _atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "model", "high")]
     )
     expected = contextlib.nullcontext() if outcome == "success" else pytest.raises(RuntimeError, match="寿命の試験")
-    manager = monitor = heartbeat = None
+    manager = None
     with expected:
         async with server_manager.AgentsServerManager(writer) as manager:
             backend = FakeBackend(manager.sessions, "codex")
             monkeypatch.setattr(backend, "close", closed)
             install_backend(manager, "codex", backend)
-            await manager.activate_async()
-            monitor = manager._auto_resume_task
-            heartbeat = manager._heartbeat_task
+            manager_conversation.activate(manager)
             assert writer.path.exists()
             if outcome == "start_failure":
                 monkeypatch.setattr(backend, "start", AsyncMock(side_effect=RuntimeError("寿命の試験")))
@@ -53,8 +52,6 @@ async def test_context_releases_resources_on_every_exit(
             elif outcome == "body_failure":
                 raise RuntimeError("寿命の試験")
     closed.assert_awaited_once()
-    assert monitor is not None and monitor.done()
-    assert heartbeat is not None and heartbeat.done()
     assert not writer.path.exists()
     assert writer.schedule not in state._TOUCH_LISTENERS
     assert manager is not None
@@ -319,14 +316,12 @@ async def test_close_preserves_backend_failure_when_cleanup_also_fails(
 
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server import manager_base, manager_start_lifecycle
+    from agent_toolkit._agents_server import manager_base
     from agent_toolkit._atk import config_settings
 
     async def _reject_invalid_internal_values(manager: manager_base.ManagerBase, session: state.SessionState) -> None:
         manager._cancel_expiry_on_start(session, "unknown")  # ty: ignore[invalid-argument-type]
         for listener in state._LIFECYCLE_LISTENERS:
             listener(session, "unknown")  # ty: ignore[invalid-argument-type]
-        if finish := manager_start_lifecycle.HANDOFF_FINISH.get():
-            await finish({"status": "running"})  # ty: ignore[invalid-argument-type]
         invalid: config_settings.ConcurrencySetting = ("unknown", 2.0)  # ty: ignore[invalid-assignment]
         del invalid

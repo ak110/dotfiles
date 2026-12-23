@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 from typing import Any
 
@@ -14,8 +15,8 @@ from agent_toolkit._agents_server import (
     manager,
     mcp_tools,
     record_paths,
-    service_projection,
     shared_roots,
+    status_file,
 )
 from agent_toolkit._agents_server.payg_turns_test import _budget
 from agent_toolkit._agents_server.payg_turns_test import _spending_fixture as _spending_fixture
@@ -23,6 +24,7 @@ from agent_toolkit._atk import claude_connection, config_resolution, payg_launch
 from agent_toolkit._atk.loop import supervisor
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import payg_spending
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _complete, install_backend
 from agent_toolkit._testing.agents_server_support_claude import BlockingContinuationClaudeClient, SystemMessage
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
@@ -75,15 +77,14 @@ async def test_payg_orchestrator_start_shares_running_turn(
         return claude_connection.Candidates(choices, role=role)
 
     monkeypatch.setattr(claude_connection, "candidates", connections)
-    hub = service_projection.ProjectionHub("source", tmp_path / "state/services/agents-server")
     identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
     # 集約タイマーでの保存を遅らせ、開始処理で共有し忘れた場合を検出する。  pyfltr: allow-comment
-    writer = service_projection.ServiceStatusWriter({}, identity, hub, aggregate_seconds=3600)
+    writer = status_file.StatusFileWriter({}, identity, state_root=tmp_path / "state", aggregate_seconds=3600)
     try:
         async with manager.AgentsServerManager(writer) as server:
-            monkeypatch.setattr(mcp_tools, "_MANAGER", server)
+            manager_conversation.use(monkeypatch, server)
             backend = claude.ClaudeServerManager(server.sessions, client_factory=lambda _: client)
-            await server.activate_async()
+            manager_conversation.activate(server)
             if handoff:
                 install_backend(server, "claude", StartedBackend(server.sessions, "claude", "reply_started"))
                 record = tmp_path / "handoff.md"
@@ -103,14 +104,10 @@ async def test_payg_orchestrator_start_shares_running_turn(
                 assert modes == ["only"]
             assert identifier == "orchestrator-next"
             session = server.sessions[identifier]
-            shared = hub.writers["parent", "root.json"].sessions[identifier]
-            assert session is not shared
-            assert shared.claude_connection == "payg"
-            assert shared.model_type == "orchestrate"
-            assert shared.status == session.status == "running"
+            assert (session.claude_connection, session.model_type, session.status) == ("payg", "orchestrate", "running")
             assert session.payg_turn is not None
-            assert shared.payg_turn == session.payg_turn
-            assert shared.payg_turn is not session.payg_turn
+            rows = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
+            assert [row["status"] for row in rows if row["session_id"] == identifier] == ["running"]
             assert spending.reserved_usd("claude", "") == 10.0
     finally:
-        await hub.close()
+        await writer.deactivate_async()

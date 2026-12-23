@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,49 @@ def test_registered_source_retry_and_repeat(tmp_path: Path, monkeypatch: pytest.
     assert args[0] == args[1] == args[2]
 
 
+def test_failed_source_shows_the_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    command = "import sys; sys.exit('接続を拒否された password=himitsu-no-atai')"
+    source: config_settings.OpsSource = {"name": "app", "repo": "example.org/team/app", "argv": [sys.executable, "-c", command]}
+    row = operations.check(tmp_path, [source], 100000)[-1]
+    assert row["status"] == "失敗"
+    assert "接続を拒否された" in row.get("error", "") and "himitsu" not in row.get("error", "")
+
+
+@pytest.mark.parametrize(
+    ("command", "cause"),
+    [
+        ("import urllib.request; urllib.request.urlopen('http://127.0.0.1:1')", "refused"),
+        (
+            "def a(): raise ConnectionError('host refused the connection')\ndef b(): a()\ndef c(): b()\ndef d(): c()\nd()",
+            "host refused the connection",
+        ),
+        (
+            "import sys\nfor i in range(6): print(f'Warning: Permanently added host{i} (ED25519) to the list of known hosts.'"
+            " + ' ' + 'x' * 80, file=sys.stderr)\nsys.exit('fatal: Permission denied password=himitsu-no-atai')",
+            "fatal: Permission denied",
+        ),
+    ],
+    ids=["connection-refused", "nested-traceback", "warnings-first"],
+)
+def test_reason_at_the_end_of_long_stderr_is_shown(tmp_path, monkeypatch, command, cause):
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    script = tmp_path / "source.py"
+    script.write_text(command, encoding="utf-8")
+    source: config_settings.OpsSource = {"name": "app", "repo": "example.org/team/app", "argv": [sys.executable, str(script)]}
+    error = operations.check(tmp_path, [source], 100000)[-1].get("error", "")
+    assert cause in error and "himitsu" not in error
+
+
+def test_broken_config_guides_to_the_config_file(tmp_path, capsys):
+    path = config_settings.config_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{", encoding="utf-8")
+    assert _main(tmp_path, "ops", "check") == 1
+    action = capsys.readouterr().err.partition("次の操作: ")[2]
+    assert str(path) in action and "ops_sources" not in action
+
+
 def test_rotated_log_and_single_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(operations, "_journal_available", lambda _: False)
     log = tmp_path / "agents-server.log"
@@ -89,12 +133,31 @@ def test_rotated_log_and_single_warning(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize("name", ["process-loop", "serve"])
-def test_only_running_journals(name, monkeypatch):
+def test_missing_service_has_no_journal(name, monkeypatch):
     monkeypatch.setattr(Path, "exists", lambda _: True)
     monkeypatch.setattr(operations.shutil, "which", lambda _: "journalctl")
-    for state in ["inactive", "active"]:
-        monkeypatch.setattr(operations, "_run", lambda argv, state=state: f"ActiveState={state}\n")
-        assert operations._journal_available(name) == (state == "active")
+    for state in ["not-found", "loaded"]:
+        monkeypatch.setattr(operations, "_run", lambda argv, state=state: f"LoadState={state}\n")
+        assert operations._journal_available(name) == (state == "loaded")
+
+
+def test_failure_of_stopped_service_is_reported(tmp_path, monkeypatch):
+    exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda path: path == Path("/run/systemd/system") or exists(path))
+    monkeypatch.setattr(operations.shutil, "which", lambda _: "journalctl")
+    failure = "atk-process-loop.service: Main process exited, code=exited, status=1/FAILURE"
+
+    def read(argv):
+        if argv[0] == "systemctl":
+            loaded = "loaded" if argv[-1] == "atk-process-loop.service" else "not-found"
+            state = {"ActiveState": "failed", "LoadState": loaded}
+            return "".join(f"{key}={value}\n" for key, value in state.items() if f"--property={key}" in argv)
+        return json.dumps({"__REALTIME_TIMESTAMP": "99000000000", "PRIORITY": "4", "MESSAGE": failure})
+
+    monkeypatch.setattr(operations, "_run", read)
+    loop, serve = operations.check(tmp_path, [], 100000)[:2]
+    assert (loop["status"], [item["kind"] for item in loop["candidates"]]) == ("ok", ["error"])
+    assert serve["status"] == "対象外"
 
 
 def test_update_log_uses_record_time_and_resumes_after_partial_line(tmp_path, monkeypatch):
@@ -139,6 +202,16 @@ def test_priority_and_repetition():
         events.extend([(1, level, message), (301, level, message)])
     events.extend([(1, 4, "late"), (302, 4, "late")])
     assert [item["kind"] for item in operations._candidates(events)] == ["error", "error", "warning", "restart"]
+
+
+def test_same_cause_with_different_identifiers_is_one_candidate():
+    messages = [
+        "接続に失敗: session=218d22d9-05b7-4e2f-961e-17aa178b4ef4 log=20261223T043452674144-a.log model=opus[1m] 230秒待った",
+        "接続に失敗: session=cd72617a-d294-440b-81d2-6d454118d5ee log=20261223T175648634745-a.log model=opus[1m] 9秒待った",
+    ]
+    (warning,) = operations._candidates([(float(stamp), 4, text) for stamp, text in enumerate(messages, 1)])
+    assert (warning["kind"], warning["count"]) == ("warning", 2)
+    assert warning["cause"] == "接続に失敗: session=# log=#-a.log model=opus[1m] #秒待った"
 
 
 def test_loop_failure_prefix_is_scoped_to_its_journal(monkeypatch, capsys):

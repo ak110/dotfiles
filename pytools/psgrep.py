@@ -2,15 +2,12 @@
 
 import argparse
 import fnmatch
-import logging
 import re
 import sys
 
 lazy import psutil
 
 from pytools._internal.cli import enable_completion, setup_logging
-
-logger = logging.getLogger(__name__)
 
 
 def main() -> None:

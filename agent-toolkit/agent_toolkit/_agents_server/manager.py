@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from typing import Any, Self, cast
 
@@ -20,8 +19,8 @@ from agent_toolkit._agents_server import (
     status_descendants,
     status_file,
 )
+from agent_toolkit._agents_server.delivery_uncertainty import DEFAULT_SEND_MESSAGE_TIMEOUT
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
-from agent_toolkit._agents_server.service_forward_delivery import DEFAULT_SEND_MESSAGE_TIMEOUT
 from agent_toolkit._agents_server.session_errors import (
     KILL_NOT_DELIVERED_NEXT_ACTION,
     ActionableTimeoutError,
@@ -40,9 +39,7 @@ from agent_toolkit._agents_server.state_publication import (
 from agent_toolkit._common import (
     process_tree,
     recorded_process,
-    runtime_environment,
     session_registry,
-    session_release,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -64,50 +61,10 @@ class AgentsServerManager(manager_send.ManagerSend):
     async def __aexit__(self, *_exception: object) -> None:
         await self.close()
 
-    def activate(self) -> None:
-        session_registry.declare_effort_receiver()
-        self._auto_resume_task = asyncio.create_task(self._monitor_auto_resume())
-        if self._status_writer is not None:
-            self._status_writer.activate()
-            self._heartbeat_task = asyncio.create_task(self._refresh_heartbeat())
-
-    async def activate_async(self, *, shared_monitor: bool = False) -> None:
-        session_registry.declare_effort_receiver()
-        if self._status_writer is not None:
-            await self._status_writer.activate_async()
-            if not shared_monitor:
-                self._heartbeat_task = asyncio.create_task(self._refresh_heartbeat())
-        if not shared_monitor:
-            self._auto_resume_task = asyncio.create_task(self._monitor_auto_resume())
-
-    async def _monitor_auto_resume(self) -> None:
-        """公開待機操作が呼ばれるかによらず、孫session終了後の自動再開を進める。"""
-        while True:
-            bound = runtime_environment.bind(self._caller_context) if self._caller_context else contextlib.nullcontext()
-            with bound:
-                awaiting = await self._process_auto_resume()
-            await asyncio.sleep(0.1 if awaiting else 1.0)
-
-    async def _process_auto_resume(self, *, process_controls: bool = True) -> bool:
-        if process_controls:
-            await effort_control.process_requests(
-                self.sessions,
-                self._effort_catalog,
-                self._apply_effort,
-                state_root=None if self._status_writer is None else self._status_writer.state_root,
-            )
-        ready_sessions = {key: value for key, value in self.sessions.items() if key not in self._service_paused}
-        await effort_control.resume_changed(ready_sessions, self._send_with_resources)
-        if process_controls:
-            await session_release.process_requests(
-                self.sessions,
-                self.stop,
-                state_root=None if self._status_writer is None else self._status_writer.state_root,
-            )
-        awaiting = [session for session in ready_sessions.values() if session.awaiting_auto_resume]
-        for session in awaiting:
+    async def _process_auto_resume(self) -> None:
+        await effort_control.resume_changed(self.sessions, self._send_with_resources)
+        for session in [session for session in self.sessions.values() if session.awaiting_auto_resume]:
             await self._advance_child_session_wait(session)
-        return bool(awaiting)
 
     async def _await_start_outcome(self, session: SessionState, timeout: float | None = None) -> None:
         """元のモジュールで外部から差し替えられる待機上限を、起動処理へ渡す。"""
@@ -152,18 +109,17 @@ class AgentsServerManager(manager_send.ManagerSend):
             raise ActionableError(Check.OWNER.explain("強制停止の処理中です"), next_action="先行した停止の結果を確認する")
         session = self.sessions.get(session_id)
         pending = self._pending_resumes.get(session_id)
-        recovery = self._recovery_attempts.get(session_id)
         sends = set(self._active_sends.get(session_id, ()))
-        if session is None and pending is None and recovery is None and not sends:
+        if session is None and pending is None and not sends:
             orphaned = await self._force_finalize_orphaned_session(session_id)
             if orphaned is not None:
                 await self._stop_after_terminal_response(session_id, orphaned, stop)
                 return self._kill_notices(orphaned, await self._read_registry_notices(session_id))
             return await self._kill_with_interrupt(session_id, timeout, stop)
         self._force_stopping.add(session_id)
-        self._finish_recovery(session_id)
-        operations = sends | {task for task in (pending.task if pending else None, recovery) if task is not None}
+        operations = sends
         if pending is not None:
+            operations.add(pending.task)
             pending.prompt.close()
         for task in operations:
             task.cancel()
@@ -201,8 +157,6 @@ class AgentsServerManager(manager_send.ManagerSend):
         finally:
             if current := self.sessions.get(session_id):
                 current.interrupt_requested = False
-            if recovery is not None and recovery.done() and self._recovery_attempts.get(session_id) is recovery:
-                del self._recovery_attempts[session_id]
             self._force_stopping.discard(session_id)
             await self._notify_waiters()
 
@@ -213,6 +167,18 @@ class AgentsServerManager(manager_send.ManagerSend):
             if failure is not None:
                 raise ActionableError(failure, next_action="停止できない理由を解消してforce付きkillを再試行する")
         await self._backend(session.engine).release_session(session)
+
+    async def _cancel_owner_loss_recovery(self, identifier: str) -> bool:
+        """持ち主を失って中断した登録を、続きを始めない中断として確定する。  pyfltr: allow-comment"""
+        resolution = await run_file_operation(session_registry.resolve, identifier, state_root=self._state_root())
+        info = resolution.resume_info
+        if info is None or resolution.interruption not in (
+            session_registry.OWNER_PROCESSES_EXITED,
+            session_registry.OWNER_SERVER_STOPPED,
+        ):
+            return False
+        await self._publish_registry_terminal(identifier, info, "interrupted", interruption=None)
+        return True
 
     async def _force_finalize_orphaned_session(self, session_id: str) -> manager_types.Kill | None:
         resolution = await run_file_operation(session_registry.resolve, session_id)
@@ -259,22 +225,10 @@ class AgentsServerManager(manager_send.ManagerSend):
                 return dict(await self._force_kill(session_id, timeout, stop))
         return dict(await self._kill_with_interrupt(session_id, timeout, stop))
 
-    async def interrupt_uncollected(self, session_id: str, timeout: float) -> dict[str, Any]:
-        """実行中のturnを中断し、状態だけを返す。結果と通知は、起動した親の待機が受け取れるよう残す。  pyfltr: allow-comment"""
-        session = self.sessions.get(session_id)
-        if session is None:
-            raise ActionableError(
-                "再開の受付中か終了済みのため、中断は未実行です", next_action="`atk agents show <session_id>`で状態を確かめる"
-            )
-        if session.terminal:
-            return {"status": session.status, "kill_requested": False}
-        return dict(await self._kill_with_interrupt(session_id, timeout, False, collect=False))
-
     async def _kill_with_interrupt(
         self, session_id: str, timeout: float, stop: bool, *, collect: bool = True
     ) -> manager_types.Kill:
         await self._drain_diagnostics()
-        await self._settle_recovery_before_kill(session_id, timeout if timeout > 0 else DEFAULT_SEND_MESSAGE_TIMEOUT)
         observed_session = self.sessions.get(session_id)
         observed_turn = (
             None
@@ -290,7 +244,6 @@ class AgentsServerManager(manager_send.ManagerSend):
         stopped_state = await self._resolve_stopped_session(session_id)
         recovered_state: SessionResumeState | None = None
         if stopped_state is None and session_id not in self.sessions and session_id not in self._pending_resumes:
-            await self.take_over_orphaned_session(session_id)
             owner_lost_response = await self._kill_owner_lost(session_id)
             if owner_lost_response is not None:
                 notices = await self._read_registry_notices(session_id)
@@ -459,14 +412,6 @@ class AgentsServerManager(manager_send.ManagerSend):
             outcomes = await lifetime.wait_for_shutdown(self._resource_release_tasks.values())
             errors.extend(outcome for outcome in outcomes if isinstance(outcome, Exception))
             self._resource_release_tasks.clear()
-        if self._auto_resume_task is not None:
-            self._auto_resume_task.cancel()
-            await lifetime.wait_for_shutdown((self._auto_resume_task,))
-            self._auto_resume_task = None
-        if self._heartbeat_task is not None:
-            self._heartbeat_task.cancel()
-            await lifetime.wait_for_shutdown((self._heartbeat_task,))
-            self._heartbeat_task = None
         pending_resumes = tuple(self._pending_resumes.values())
         for pending in pending_resumes:
             pending.discard_previous_result()

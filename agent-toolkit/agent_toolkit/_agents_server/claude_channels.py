@@ -8,7 +8,7 @@ import dataclasses
 import logging
 from typing import Any, Literal
 
-from agent_toolkit._agents_server import context_usage, resume_waits, service_turns, turn_state
+from agent_toolkit._agents_server import context_usage, resume_waits, turn_state
 from agent_toolkit._agents_server.result_projection import CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR
 from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
 from agent_toolkit._agents_server.session_state import PaygBinding
@@ -141,7 +141,6 @@ class _CommandChannel:
     def __init__(self) -> None:
         self._queue: asyncio.Queue[_Command] = asyncio.Queue()
         self._closed = False
-        self.tickets: dict[asyncio.Future[_DeliveryResult], service_turns.Ticket | None] = {}
 
     def send(
         self,
@@ -154,9 +153,6 @@ class _CommandChannel:
         if self._closed:
             raise SessionOwnerGoneError("the Claude session owner task has ended")
         future: asyncio.Future[_DeliveryResult] = asyncio.get_running_loop().create_future()
-        gate = service_turns.current()
-        self.tickets[future] = gate.capture() if gate else None
-        future.add_done_callback(lambda done: self.tickets.pop(done, None))
         # 所有タスクは送信側のcontextを引き継がないため、新しい指示の印は要求と一緒に渡す。  pyfltr: allow-comment
         self._queue.put_nowait((kind, prompt, future, child_delivery, payg, NEW_INSTRUCTION.get()))
         return future

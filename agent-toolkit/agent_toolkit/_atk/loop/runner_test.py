@@ -1,4 +1,4 @@
-"""スーパーバイザーの起動し直しと、管理サービスの起動待ちの表示の振る舞い。  pyfltr: allow-comment
+"""スーパーバイザーの起動し直しの振る舞い。  pyfltr: allow-comment
 
 起動し直しはスーパーバイザーの上に残るプロセスの段数を増やさず、公開中の配布物が変わった時だけ起こる。
 `os.execv`は偽物で置き換え、渡す引数を確かめる。
@@ -10,9 +10,7 @@ import contextlib
 import json
 import os
 import pathlib
-import signal
 import sys
-import threading
 import types
 from typing import Any, cast
 
@@ -21,7 +19,6 @@ import pytest
 from agent_toolkit._atk.loop import runner
 from agent_toolkit._common import (
     plugin_environment,
-    service_distribution,
 )
 
 
@@ -185,59 +182,6 @@ def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Lo
     return loop
 
 
-def test_long_service_wait_is_announced_until_it_ends(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    loop = _loop(tmp_path, monkeypatch)
-    monkeypatch.setattr(runner, "_WAIT_NOTICE_SECONDS", 0.01)
-    reminded = threading.Event()
-    original_print = print
-
-    def ensure_service(_supervisor_id: str) -> None:
-        assert reminded.wait()
-
-    def recording_print(*args: object, **kwargs: Any) -> None:
-        if args and str(args[0]).startswith("管理サービスの起動を待っている（"):
-            reminded.set()
-        original_print(*args, **kwargs)
-
-    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
-    monkeypatch.setattr("builtins.print", recording_print)
-    monkeypatch.setattr(runner, "generation", lambda _root: loop._signal(signal.SIGTERM, None) or "g1")
-
-    assert loop.run() == (0, None)
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "管理サービスの起動を確かめている"
-    assert any(line.startswith("管理サービスの起動を待っている（") for line in lines[1:])
-    assert lines[-2].startswith("スーパーバイザーを起動した（g1、")
-    assert lines[-1] == "SIGTERMを受けたためスーパーバイザーを止める"
-
-
-def test_ctrl_c_during_service_wait_reports_the_wait_and_returns_130(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    register = signal.signal
-    prior_int = signal.getsignal(signal.SIGINT)
-    prior_term = signal.getsignal(signal.SIGTERM)
-    assert prior_int is not None and prior_term is not None
-    loop = _loop(tmp_path, monkeypatch)
-    monkeypatch.setattr(runner.signal, "signal", register)
-
-    def ensure_service(_supervisor_id: str) -> None:
-        signal.raise_signal(signal.SIGINT)
-
-    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
-
-    try:
-        register(signal.SIGINT, signal.default_int_handler)
-        assert loop.run() == (130, None)
-    finally:
-        register(signal.SIGINT, prior_int)
-        register(signal.SIGTERM, prior_term)
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[-1].startswith("管理サービスの起動待ちを中断した（") and lines[-1].endswith("秒経過）")
-
-
 def _distribution(directory: pathlib.Path, version: str) -> pathlib.Path:
     """起動し直しに使うファイルを持つagent-toolkitの配布物を作る。  pyfltr: allow-comment"""
     (directory / ".claude-plugin").mkdir(parents=True)
@@ -349,7 +293,6 @@ def _run_loop(
     monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, state_dir, box: supervisor)
     monkeypatch.setattr(runner, "AgentsOperations", lambda directory: type("Ops", (), {"supervisor_id": ""})())
     monkeypatch.setattr(runner.sessions, "Waiter", Waiter)
-    monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
     monkeypatch.setattr(runner.children, "_service_scope", None)
     monkeypatch.setattr(runner.leases, "reconcile", lambda session_id, now: None)
     monkeypatch.setattr(runner, "_TICK_SECONDS", 0.0)
@@ -486,42 +429,3 @@ def test_starting_with_launched_code_stays_on_the_worktree(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _start(monkeypatch, tmp_path, (dotfiles / "agent-toolkit").resolve(), launched_code=True) == []
-
-
-@pytest.mark.parametrize("stop_early", [False, True])
-def test_supervisor_stays_running_or_stops_on_request_while_foreign_acceptance_is_held(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stop_early: bool
-) -> None:
-    fake = _FakeSupervisor([])
-    directory = tmp_path / "loop"
-    directory.mkdir()
-    monkeypatch.setattr(runner.sv, "Supervisor", lambda *args, **kwargs: fake)
-    monkeypatch.setattr(runner.children, "pin_service_scope", lambda _scope: None)
-    monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
-    monkeypatch.setattr(runner, "_CHECK_SECONDS", 4)
-    now = 0.0
-    checks = []
-
-    def ensure(_session_id: str) -> None:
-        checks.append(now)
-        if now < 8:
-            raise service_distribution.AcceptanceOutsideNamespace("生存する別受付")
-        (directory / "stop.json").write_text("{}", encoding="utf-8")
-
-    def sleep(seconds: float) -> None:
-        nonlocal now
-        now += seconds
-        if stop_early:
-            (directory / "stop.json").write_text("{}", encoding="utf-8")
-
-    def step(*_args: object) -> str:
-        return "stop"
-
-    monkeypatch.setattr(fake, "step", step)
-    monkeypatch.setattr(runner.leases, "reconcile", lambda *_args: None)
-    monkeypatch.setattr(runner.children, "ensure_service", ensure)
-    monkeypatch.setattr(runner.time, "monotonic", lambda: now)
-    monkeypatch.setattr(runner.time, "sleep", sleep)
-    assert runner._Loop(directory, launched_code=True).run() == (0, None)
-    assert checks == ([0] if stop_early else [0, 4, 8])
-    assert capsys.readouterr().out.count("受付を利用できないため、起動できるまで待つ") == 1

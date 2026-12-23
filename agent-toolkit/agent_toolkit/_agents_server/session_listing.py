@@ -25,6 +25,7 @@ from agent_toolkit._common import (
     status_reader,
     task_documents,
 )
+lazy from agent_toolkit._atk.loop import orchestrator_identity, state_file
 
 
 class ActivitySummary(TypedDict):
@@ -155,7 +156,7 @@ def list_groups(
         groups = _list_logical_children(logical_owner, root_session_id, groups)
     if not include_terminated:
         groups = [
-            (root_id, [s for s in sessions if s.get("status") == "running" or s.get("result_available") is True])
+            (root_id, [s for s in sessions if s.get("status") in {"starting", "running"} or s.get("result_available") is True])
             for root_id, sessions in groups
         ]
     return [(root_id, sessions) for root_id, sessions in groups if sessions or root_id in living_roots]
@@ -289,6 +290,7 @@ def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
     groups = list_groups(human=True, root_session_id=None, include_terminated=include_terminated)
     now = datetime.datetime.now(datetime.UTC)
     roots: list[RootRow] = []
+    supervisor = orchestrator_identity.supervisor()
     for root_id, sessions in groups:
         children: list[ChildRow] = []
         for branches, session in _tree_sessions(sessions):
@@ -329,6 +331,10 @@ def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
                 }
             )
             root["elapsed"] = _elapsed(info.started_at, now)
+        if root_id == supervisor:
+            # スーパーバイザーは会話ではないため、活動の記録を持たない。  pyfltr: allow-comment
+            root["name"] = "process-loop"
+            root["status"] = "稼働中" if state_file.is_running(orchestrator_identity.supervisor_directory()) else "終了"
         roots.append({"id": root_id, **root, "children": children, "root": True})
     return roots
 

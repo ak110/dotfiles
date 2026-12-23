@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -18,10 +17,7 @@ from agent_toolkit._atk.loop import runner, supervisor_handoff, supervisor_recor
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._common import (
     agents_db,
-    agents_generation_index,
     display_time,
-    runtime_environment,
-    service_distribution,
     session_registry,
     storage_locations,
 )
@@ -37,7 +33,6 @@ from agent_toolkit._testing import process_loop_snapshot_support, subprocess_dia
         (1, "unknown session: x", "", "send_failed"),
         (1, "session is being interrupted: x\n配送区分: resendable", "", "send_failed"),
         (1, "send_message timed out: x; delivery is undetermined\n配送区分: undetermined", "", "send_failed"),
-        (1, "", "失敗: 管理サービスが起動していないため、send_messageを実行していません。", "send_failed"),
         (1, "", "失敗: send_messageの成否を確定できません: TimeoutError", "send_failed"),
         (1, "追送は未配送です: 接続先が閉じた", "", "send_failed"),
         (4, "", "失敗: 世代を確かめられない", "send_failed"),
@@ -50,12 +45,11 @@ from agent_toolkit._testing import process_loop_snapshot_support, subprocess_dia
 def test_send_replaces_only_a_missing_conversation_at_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str, stderr: str, expected: str | None
 ) -> None:
-    """管理サービスが同じ内容では送れない（配送区分rejected）と示した会話だけを即時の交代とする。  pyfltr: allow-comment
+    """同じ内容では送れない（配送区分rejected）と示した会話だけを即時の交代とする。  pyfltr: allow-comment
 
     送り直せる・配送不明・区分の無い旧版の応答は一時的な失敗として返し、交代は続いた時間でスーパーバイザーが決める。
     """
     result = subprocess.CompletedProcess([], returncode, stdout, stderr)
-    monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
     assert runner.AgentsOperations(tmp_path).send("orchestrator", "起こす") == expected
 
@@ -64,7 +58,6 @@ def test_send_reports_a_failed_child_as_a_failed_send(tmp_path: pathlib.Path, mo
     def atk(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(["atk"], 180)
 
-    monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", atk)
     operations = runner.AgentsOperations(tmp_path)
     assert operations.send("orchestrator", "起こす") == "send_failed"
@@ -81,12 +74,6 @@ def test_send_reports_a_failed_child_as_a_failed_send(tmp_path: pathlib.Path, mo
         (1, "", "配送区分: rejected", supervisor_records.WakeResult.HANDOFF),
         (1, "", "unknown session: x", supervisor_records.WakeResult.UNCONFIRMED),
         (1, "追送は未配送です: 接続口を閉じた", "", supervisor_records.WakeResult.RETRY),
-        (
-            1,
-            "",
-            "失敗: 管理サービスが起動していないため、send_messageを実行していません。管理領域: test",
-            supervisor_records.WakeResult.RETRY,
-        ),
         (1, "成否の未確定。追送は未配送です: 接続口を閉じた", "", supervisor_records.WakeResult.UNCONFIRMED),
         (0, '{"delivery": "reply_failed"}', "", supervisor_records.WakeResult.UNCONFIRMED),
         (0, '{"delivery": "reply_ambiguous"}', "", supervisor_records.WakeResult.UNCONFIRMED),
@@ -110,7 +97,6 @@ def test_wake_correlates_the_exact_request_and_does_not_interpret_unreliable_res
         assert request == {"session_id": "orch", "delivery_id": "delivery-1", "prompt": "[end-1] 担当が終了", "timeout": 120}
         return result
 
-    monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", send)
     ops = runner.AgentsOperations(tmp_path)
     monkeypatch.setattr(ops, "_wake_mark", lambda *_: None)
@@ -143,9 +129,7 @@ def test_resendable_wake_only_retries_when_no_acceptance_or_unsettled_reservatio
     result = subprocess.CompletedProcess([], 1, "", "配送区分: resendable")
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
     with runner.children.bind_agents_server(
-        runner.children.AgentsServer(
-            ensure=lambda _: None, journal=lambda _: [], delivery=delivery, scope=lambda _: "test", backlog=lambda _r, _w: ()
-        )
+        runner.children.AgentsServer(journal=lambda _: [], delivery=delivery, backlog=lambda _r, _w: ())
     ):
         ops = runner.AgentsOperations(tmp_path)
         assert ops.send_wake("orch", "起こす", "d-1") == expected
@@ -173,30 +157,20 @@ def test_release_requires_formal_end_and_successful_stop_or_a_durable_stop(
             dataclasses.replace(terminal, resume_pending=True),
             terminal,
             terminal,
-            terminal,
             dataclasses.replace(terminal, state=session_registry.Resolution.RELEASED, released_reason="stopped"),
         )
     )
     monkeypatch.setattr(runner.session_registry, "resolve", lambda _: next(rows))
     replies = iter((1, 0))
     calls: list[list[str]] = []
-    ensured: list[str] = []
-
-    def ensure(session: str) -> None:
-        ensured.append(session)
-        if len(ensured) == 1:
-            raise RuntimeError("管理サービスを起動できない")
 
     def stop(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        assert len(ensured) == len(calls) + 2
         calls.append(args)
         return subprocess.CompletedProcess(args, next(replies), "", "")
 
     monkeypatch.setattr(runner.children, "atk", stop)
-    monkeypatch.setattr(runner.children, "ensure_service", ensure)
     ops = runner.AgentsOperations(tmp_path)
-    assert [ops.release_predecessor("orch") for _ in range(9)] == [False] * 7 + [True, True]
-    assert len(ensured) == 3
+    assert [ops.release_predecessor("orch") for _ in range(8)] == [False] * 6 + [True, True]
     assert calls == [["agents", "stop", "--arguments", '{"session_id": "orch"}']] * 2
 
 
@@ -212,46 +186,9 @@ def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.Orchestrat
     }
 
 
-def test_start_and_send_bring_back_a_service_that_ended_while_idle(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """2026-12-10、起動を休む間に管理サービスが無操作で終了し、休止明けの照会が接続拒否で落ちた。  pyfltr: allow-comment"""
-    alive = False
-
-    def ensure_service(_session_id: str) -> None:
-        nonlocal alive
-        alive = True
-
-    def atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        if not alive:
-            return subprocess.CompletedProcess(args, 1, "", "ConnectionRefusedError: [Errno 111] Connection refused")
-        reply = {"delivery": "reply_started"} if args[1] == "send-message" else {"request_status": "started", "session_id": "s"}
-        return subprocess.CompletedProcess(args, 0, json.dumps(reply), "")
-
-    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
-    monkeypatch.setattr(runner.children, "atk", atk)
-    operations = runner.AgentsOperations(tmp_path)
-    assert operations.start("orchestrator:0", _orchestrator_arguments(tmp_path)).session_id == "s"
-    alive = False
-    audit: supervisor_records.AuditArguments = {
-        "cwd": str(tmp_path),
-        "whole_contract_path": str(tmp_path / "contract.md"),
-        "label": "audit",
-        "claude_quota_override": "試験",
-        "mode": "task",
-        "subagent_md_path": "audit.subagent.md",
-        "extra_params": {},
-    }
-    assert operations.start("audit:0", audit).session_id == "s"
-    alive = False
-    assert operations.send("s", "起こす") == "reply_started"
-
-
 @pytest.mark.usefixtures("agents_server_isolation")
-def test_supervisor_queries_local_records_then_wakes_without_an_accepting_generation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """受付なしでも公開CLIのshowを通り、同じ点検の送信の入口が既存の起動処理を使う。 pyfltr: allow-comment"""
+def test_supervisor_reads_the_ended_orchestrator_then_wakes_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """終わったオーケストレーターの状態を実際の`atk agents show`で読み、同じ点検で起こす。  pyfltr: allow-comment"""
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
     fake = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, fake)
@@ -267,35 +204,25 @@ def test_supervisor_queries_local_records_then_wakes_without_an_accepting_genera
     ops.supervisor_id = supervisor.supervisor_id
     monkeypatch.setattr(fake, "info", ops.info)
     monkeypatch.setattr(fake, "send_wake", ops.send_wake)
-    directory = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, tmp_path))
     calls = []
-    started = False
-
-    def ensure(_session_id: str) -> None:
-        nonlocal started
-        calls.append("ensure")
-        assert agents_generation_index.current_generation(directory) is None
-        started = True
 
     def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append(args[1])
         if args[1] == "show":
-            assert agents_generation_index.current_generation(directory) is None
             result = subprocess_diagnostics.run_with_timeout_diagnostics(
                 runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
             )
             assert result.returncode == 0, result.stderr
             assert json.loads(result.stdout)["status"] == "completed"
             return result
-        assert args[1] == "send-message" and started
+        assert args[1] == "send-message"
         request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
         assert request["session_id"] == orchestrator and "worker" in request["prompt"]
         return subprocess.CompletedProcess(args, 0, '{"delivery":"reply_started"}', "")
 
     monkeypatch.setattr(runner.children, "atk", child)
-    monkeypatch.setattr(runner.children, "ensure_service", ensure)
     assert supervisor.step(NOW + 5, "gen-1") == "continue"
-    assert calls == ["show", "ensure", "send-message"]
+    assert calls == ["show", "send-message"]
     assert not supervisor.state.failure_streaks
 
 
@@ -337,26 +264,14 @@ def test_a_closed_orchestrator_is_replaced_at_the_first_undelivered_wake(
         )
 
     monkeypatch.setattr(runner.children, "atk", child)
-    monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     supervisor.step(NOW + 5, "gen-1")
     assert supervisor.state.orchestrator not in {first, closed, None}
     assert supervisor.state.pending_handoff is None and not supervisor.state.wake_release_required
     assert any("worker" in str(item) for item in supervisor.state.pending), "届かなかった通知を後任へ残す"
 
 
-def test_a_service_that_cannot_start_is_a_failed_query(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def ensure_service(_session_id: str) -> None:
-        raise RuntimeError("管理サービスの起動に失敗: exit=1")
-
-    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
-    operations = runner.AgentsOperations(tmp_path)
-    with pytest.raises(ValueError, match="管理サービスを起動できない"):
-        operations.start("orchestrator:0", _orchestrator_arguments(tmp_path))
-    assert operations.send("s", "起こす") == "send_failed"
-
-
 def test_stop_waits_for_the_kill_longer_than_the_service_does(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """killの子の上限は、管理サービスに待たせる時間より長く、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
+    """killの子の上限は、`atk agents kill`に待たせる時間より長く、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
     calls: list[tuple[list[str], float]] = []
 
     def atk(args: list[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:

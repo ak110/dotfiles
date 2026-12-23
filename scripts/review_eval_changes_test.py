@@ -11,8 +11,10 @@ _REPO = pathlib.Path(__file__).resolve().parent.parent
 
 def test_bundled_changes_have_defects_and_controls() -> None:
     changes = review_eval_changes.load_changes(review_eval.CASES_PATH)
-    assert sum(change.defect is not None for change in changes) == 10
-    assert sum(change.defect is None for change in changes) == 5
+    executed = [change for change in changes if change.role == review_eval_changes.EXEC_REVIEW]
+    assert sum(bool(change.defects) for change in executed) == 10
+    assert sum(not change.defects for change in executed) == 5
+    assert sum(len(change.defects) for change in changes if change.role == review_eval_changes.ORDER_REVIEW) == 3
 
 
 def test_reviewer_input_does_not_tell_the_answer() -> None:
@@ -20,14 +22,25 @@ def test_reviewer_input_does_not_tell_the_answer() -> None:
         prompt = review_eval_changes.review_prompt(change, _REPO)
         assert change.head in prompt
         assert change.id not in prompt
-        assert change.defect is None or (change.defect not in prompt and str(change.fixed_by) not in prompt)
+        assert not any(defect.text in prompt or defect.source in prompt for defect in change.defects)
 
 
-@pytest.mark.parametrize("broken", [{"fixed_by": None}, {"head": "abc123"}, {"wis": {}}])
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"defects": [{"text": "壊れる", "source": "abc123"}]},
+        {"head": "abc123"},
+        {"wis": {}},
+        {"role": "order-review"},
+        {"role": "unknown"},
+    ],
+)
 def test_load_rejects_incomplete_change(tmp_path, broken) -> None:
     item = {"id": "x", "base": "0" * 40, "head": "1" * 40, "wis": {"20260101-000000-001.md": "2" * 40}}
     path = tmp_path / "cases.json"
-    path.write_text(json.dumps({"changes": [item | {"defect": "壊れる", "fixed_by": "3" * 40} | broken]}), encoding="utf-8")
+    path.write_text(
+        json.dumps({"changes": [item | {"defects": [{"text": "壊れる", "source": "3" * 40}]} | broken]}), encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="x: "):
         review_eval_changes.load_changes(path)
 
@@ -56,7 +69,7 @@ def test_later_commits_are_not_in_the_copy_given_to_the_reviewer(tmp_path) -> No
         (norms / part / "skills/x/SKILL.md").write_text("手順", encoding="utf-8")
         (norms / part / "skills/x/code.py").write_text("直した後のコード", encoding="utf-8")
     wis = {"20260101-000000-001.md": git(notes, "rev-parse", "HEAD").strip()}
-    change = review_eval_changes.Change("x", oids[0], oids[1], wis, "壊れる", oids[2])
+    change = review_eval_changes.Change("x", oids[0], oids[1], wis=wis)
     out = tmp_path / "out"
     out.mkdir()
     review_eval_changes._prepare(change, review_eval_changes.Reviewer("m", "medium", norms, notes, "m"), source, out)
@@ -72,12 +85,13 @@ def test_later_commits_are_not_in_the_copy_given_to_the_reviewer(tmp_path) -> No
 
 def test_summary_counts_found_and_control_findings() -> None:
     results = [
-        {"case": "a", "findings": 3, "usd": 1.0, "found": True},
-        {"case": "b", "findings": 2, "usd": 1.5, "found": False},
+        {"case": "a", "findings": 3, "usd": 1.0, "found": 1, "defects": 1},
+        {"case": "b", "findings": 2, "usd": 1.5, "found": 1, "defects": 2},
         {"case": "c", "findings": 1, "usd": 0.5},
     ]
     assert review_eval_changes.summarize(results) == {
-        "found": 1,
+        "found": 2,
+        "defects": 3,
         "missed": ["b"],
         "control_findings": 1,
         "controls": 1,

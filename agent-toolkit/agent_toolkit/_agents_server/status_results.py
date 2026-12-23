@@ -167,9 +167,6 @@ class StatusResults:
     async def read_notices_async(self, session_id: str) -> list[PendingNotice]:
         return await run_file_operation(self.read_notices, session_id)
 
-    async def take_notices_async(self, session_id: str) -> list[dict[str, str]]:
-        return consume_notices(await self.read_notices_async(session_id))
-
     def delete_result(self, session_id: str, *, collector: str, expected_end: retained_results.ResultEnd | None = None) -> bool:
         path = self._result_path(session_id)
         if expected_end is None:

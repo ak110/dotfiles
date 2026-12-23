@@ -15,8 +15,6 @@ import platform
 import socket
 from pathlib import Path
 
-lazy import pytilpack.jsonc
-
 from pytools._internal import common, log_format, post_apply_outcome
 
 logger = logging.getLogger(__name__)
@@ -163,10 +161,9 @@ def _build_managed_settings(*, hostname: str | None = None, is_user_scope: bool)
 
 
 def _apply(managed: dict, settings_path: Path, *, legacy_keys: tuple[str, ...] = ()) -> bool | None:
-    """dotfilesが管理する設定項目を`settings.json`にマージして書き込む。
+    """dotfilesが管理する設定項目を`settings.json`にマージして書き込む。  pyfltr: allow-comment
 
     dict値は浅いマージ（既存キーを保持）、それ以外は上書き。
-    VSCodeの`settings.json`はJSONC形式のため`pytilpack.jsonc.loads`でパースする。
     書き込みは`common.write_settings_hybrid`へ委譲する。既存パスの値置換のみ
     で済む場合はJSONCコメント・空行・インデントを維持したまま更新し、構造変化
     （キー追加・list変更）を含む場合は全書き換えするためコメントは保持しない。
@@ -178,7 +175,7 @@ def _apply(managed: dict, settings_path: Path, *, legacy_keys: tuple[str, ...] =
     Returns:
         実際にファイルを書き換えた場合True、変更がない場合False、書き込みに失敗した場合None。
     """
-    data = pytilpack.jsonc.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
+    _, data = common.read_settings(settings_path)
     original = copy.deepcopy(data)
 
     for key in legacy_keys:

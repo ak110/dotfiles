@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import io
 import json
@@ -9,13 +10,13 @@ import pathlib
 import re
 import shlex
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_integration_steps, lane_records
+from agent_toolkit._atk import lane_records, lane_treatments
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
@@ -179,35 +180,10 @@ def _review(flow: _Flow, record: dict[str, Any], wi: str) -> pathlib.Path:
     return table
 
 
-def _adopt(
-    flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None, *, legacy_revision: str | None = None
-) -> list[str]:
-    """採否のargvを作る。`legacy_revision`は撤去した版の照合を付ける旧い手順のargvを再現する。  pyfltr: allow-comment"""
-    arguments = [
-        "wi",
-        "adopt",
-        wi,
-        "--target-repo",
-        str(flow.repo),
-        "--note=通しの試験で統合を検収した",
-        "--commit",
-        commit,
-    ]
-    arguments.extend(["--skip-push"] if legacy_revision is None else ["--expect-revision", legacy_revision])
-    return [*atk_argv, *arguments] if atk_argv is not None else lane_integration_steps.atk_script(*arguments)
-
-
-def _manifest(flow: _Flow, wis: list[dict[str, Any]], **extra: Any) -> pathlib.Path:
-    path = flow.tmp / "integration.json"
-    path.write_text(
-        json.dumps({"plans": [], "wis": wis, "verification": [[sys.executable, "-c", "pass"]], **extra}), encoding="utf-8"
-    )
-    return path
-
-
 def _integrate(
-    flow: _Flow, record: dict[str, Any], head: str, manifest: pathlib.Path, *extra: str, settle: bool = True
+    flow: _Flow, record: dict[str, Any], head: str, *options: str, check: list[str] | None = None, settle: bool = True
 ) -> tuple[int, dict[str, Any], str]:
+    """`options`でWIの扱いなどを渡して統合する。`check`は検証のコマンドで、省くと必ず成功する。  pyfltr: allow-comment"""
     if settle:
         flow.assert_notes_synced()
     code, out, err = flow.atk(
@@ -217,15 +193,34 @@ def _integrate(
         record["record_path"],
         "--reviewed-head",
         head,
-        "--manifest",
-        str(manifest),
         "--run-verification",
-        *extra,
+        shlex.join(check or [sys.executable, "-c", "pass"]),
+        *options,
     )
     if code == 0:
         flow.ok("wi", "commit")
         flow.assert_notes_synced()
     return code, json.loads(out) if out.strip() else {}, err
+
+
+def _ready(flow: _Flow) -> set[str]:
+    """選定が始められるWIの名前を返す。  pyfltr: allow-comment"""
+    out = flow.ok("wi", "list", "--target-repo", str(flow.repo), "--state=processable", "--selection-candidates")
+    rows = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+    return {row["filename"] for row in rows if row.get("ready")}
+
+
+@contextlib.contextmanager
+def _finalization_stopped(monkeypatch: pytest.MonkeyPatch, wi: str) -> Generator[None]:
+    """`wi`の状態を変える操作だけを失敗させ、Git統合の後の途中停止を作る。  pyfltr: allow-comment"""
+    build = lane_treatments.commands
+
+    def failing(row: lane_treatments.Row, directory: pathlib.Path, head: str) -> list[list[str]]:
+        return [[sys.executable, "-c", "raise SystemExit(3)"]] if row["name"] == wi else build(row, directory, head)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_treatments, "commands", failing)
+        yield
 
 
 def _state(flow: _Flow, wi: str) -> str:
