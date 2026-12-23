@@ -95,7 +95,7 @@ def _fetch_follow_snapshot(
     discoveries = [_discover(run_list_fn(follow_sha)) for follow_sha in sorted(follow_shas)]
     candidates = [run for discovery in discoveries for run in discovery.runs]
     _run_ids(candidates)
-    superseded_ids = _superseded_cancelled_ids(candidates)
+    superseded_ids = _superseded_cancelled_ids(candidates) | _replaced_by_later_commit_ids(candidates)
     new_runs = [
         run
         for run in candidates
@@ -154,6 +154,27 @@ def _superseded_cancelled_ids(runs: list[RunRecord]) -> set[int]:
     return superseded
 
 
+def _replaced_by_later_commit_ids(runs: list[RunRecord]) -> set[int]:
+    """後続commitの同じ種類の実行に置き換えられて取り消された実行の識別子を返す。  pyfltr: allow-comment
+
+    同じ種類は、GitHubではworkflow名と起動契機、GitLabでは親パイプラインの起動元の一致とする。
+    GitLabの子パイプラインは起動元で親を区別できないため、取り消された親と一緒に外す。
+    置き換えた実行がない取り消しと、確定した失敗は残す。
+    """
+    groups: dict[tuple[object, object], list[RunRecord]] = {}
+    for run in runs:
+        workflow_name = run.get("workflowName")
+        if workflow_name or "downstreamPipelineIds" in run:
+            groups.setdefault((workflow_name, run.get("event")), []).append(run)
+    replaced: set[int] = set()
+    for group in groups.values():
+        latest = max(group, key=lambda run: run["databaseId"])
+        for run in group:
+            if run.get("conclusion") == "cancelled" and run.get("headSha") != latest.get("headSha"):
+                replaced |= {run["databaseId"], *run.get("downstreamPipelineIds", ())}
+    return {run["databaseId"] for run in runs if run["databaseId"] in replaced and run.get("conclusion") == "cancelled"}
+
+
 def _run_ids(runs: list[RunRecord]) -> set[int]:
     """run一覧の整数ID集合を返し、不正なIDは取得失敗として扱う。"""
     identifiers: set[int] = set()
@@ -171,6 +192,14 @@ def _all_success(runs: list[RunRecord]) -> bool:
 
 def _all_cancelled(runs: list[RunRecord]) -> bool:
     return _all_completed(runs) and all(r.get("conclusion") == "cancelled" for r in runs)
+
+
+def _cancelled_without_failure(runs: list[RunRecord]) -> bool:
+    return (
+        _all_completed(runs)
+        and not _all_success(runs)
+        and all(run.get("conclusion") in {"success", "cancelled"} for run in runs)
+    )
 
 
 def _wait_for_completion(
@@ -239,9 +268,10 @@ def _wait_for_completion(
             if _all_success(runs):
                 return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
-            if follow_mode or not _all_cancelled(runs) or not follow_cancelled:
+            only_cancelled = _cancelled_without_failure(runs) if follow_mode else _all_cancelled(runs)
+            if not only_cancelled or not follow_cancelled:
                 _emit_cancelled_jobs(runs, jobs, forge, repository)
-            if follow_mode or not _all_cancelled(runs):
+            if not only_cancelled or (follow_mode and not follow_cancelled):
                 failed_run = next(run for run in runs if run.get("conclusion") != "success")
                 actions = _logs_next_action(failures, saved_logs, repository, forge, known_jobs=failures)
                 if not any(kind == "run" and record is failed_run for record, kind in failures) and not any(
@@ -484,96 +514,109 @@ def _follow_cancelled(
       （単一run・単一SHAのみで即断せず取りこぼしを防ぐ）
     - 登録猶予終了後は収集済みrun ID集合（`expected_ids`）に属するrunのみを判定対象とし、
       主フェーズの`expected_ids`方式と同じ考え方で扱う
+    - 後続のrunも後のcommitに置き換えられて取り消されたら、置き換えたrunの結果で判定する。
+      置き換えたrunが見つからなければ、登録猶予の間、先端の照会と収集をやり直し、現れなければ失敗とする
     - 混在ケース（一部success/一部cancelled）は本処理の前提（全run cancelled）を満たさないため対象外  pyfltr: allow-comment
     """
     start = now_fn()
     timeout_at = start + remaining_timeout
     follow_shas: set[str] = set()
     expected_ids: set[int] = set()
-    grace_start: float | None = None
     consecutive_failures = 0
+    # 前の回で結果まで見た後続SHA。取り消しだけで終わった回の後は、これより新しいcommitを探す。  pyfltr: allow-comment
+    judged_shas: set[str] = set()
+    grace_start: float | None = None
     while True:
-        failure: RunListError | None = None
-        pending_registration: tuple[str, ...] = ()
-        try:
-            target = follow_target_fn(original_sha)
-            if target.relation == "diverged":
-                _print(now_fn() - start, f"push先のブランチの先端が{original_sha}を祖先に持たない")
-                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
-            follow_shas |= set(target.follow_shas)
-            candidates, jobs, superseded_ids, issues, pending_registration = _fetch_follow_snapshot(
+        detected = False
+        candidates: list[RunRecord] = []
+        while True:
+            failure: RunListError | None = None
+            pending_registration: tuple[str, ...] = ()
+            try:
+                target = follow_target_fn(original_sha)
+                if target.relation == "diverged":
+                    _print(now_fn() - start, f"push先のブランチの先端が{original_sha}を祖先に持たない")
+                    return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
+                follow_shas.update(target.follow_shas)
+                candidates, jobs, superseded_ids, issues, pending_registration = _fetch_follow_snapshot(
+                    follow_shas,
+                    run_list_fn,
+                    job_list_fn,
+                    excluded_ids=excluded_ids,
+                )
+                expected_ids.difference_update(superseded_ids)
+                expected_ids.update(_run_ids(candidates))
+                early = _report_new_failures(candidates, jobs, forge, repository, reported, save)
+                if early is not None:
+                    return early
+                if issues:
+                    raise RunListError("後続run候補の取得が不完全: " + "; ".join(issues))
+                consecutive_failures = 0
+            except RunListError as exc:
+                consecutive_failures += 1
+                failure = exc
+                elapsed = now_fn() - start
+                _print(elapsed, f"後続run取得失敗 (attempt {consecutive_failures}): {exc}")
+                if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
+                    return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
+            elapsed = now_fn() - start
+            if pending_registration and failure is None:
+                _print(elapsed, "後続runの登録の反映待ち: " + "; ".join(pending_registration))
+            if follow_shas != judged_shas and not detected:
+                detected = True
+                grace_start = now_fn()
+                _print(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
+            if pending_registration and failure is None and grace_start is not None:
+                current = now_fn()
+                registration_at = grace_start + registration_grace
+                stop_at = min(timeout_at, registration_at)
+                if current >= stop_at:
+                    if timeout_at < registration_at:
+                        _print(current - start, "後続runの登録反映待ちタイムアウト")
+                        return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+                    return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
+                sleep_fn(min(poll_interval, stop_at - current))
+                continue
+            if grace_start is not None and (now_fn() - grace_start) >= registration_grace:
+                if failure is not None:
+                    _print(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
+                    return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure))
+                _print(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
+                break
+            if elapsed >= remaining_timeout:
+                if not follow_shas:
+                    _print(elapsed, "後続コミット未検出のままタイムアウト")
+                    return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+                break
+            sleep_fn(poll_interval)
+
+        may_continue = follow_shas != judged_shas or any(run.get("status") != "completed" for run in candidates)
+        judged_shas = set(follow_shas)
+        result, runs, _ = _wait_for_completion(
+            start=start,
+            timeout=remaining_timeout,
+            poll_interval=poll_interval,
+            expected_ids=expected_ids,
+            fetch_fn=lambda: _fetch_follow_snapshot(
                 follow_shas,
                 run_list_fn,
                 job_list_fn,
                 excluded_ids=excluded_ids,
-            )
-            expected_ids -= superseded_ids
-            expected_ids |= _run_ids(candidates)
-            early = _report_new_failures(candidates, jobs, forge, repository, reported, save)
-            if early is not None:
-                return early
-            if issues:
-                raise RunListError("後続run候補の取得が不完全: " + "; ".join(issues))
-            consecutive_failures = 0
-        except RunListError as exc:
-            consecutive_failures += 1
-            failure = exc
-            elapsed = now_fn() - start
-            _print(elapsed, f"後続run取得失敗 (attempt {consecutive_failures}): {exc}")
-            if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
-        elapsed = now_fn() - start
-        if pending_registration and failure is None:
-            _print(elapsed, "後続runの登録の反映待ち: " + "; ".join(pending_registration))
-        if follow_shas and grace_start is None:
-            grace_start = now_fn()
-            _print(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
-        if pending_registration and failure is None and grace_start is not None:
-            current = now_fn()
-            registration_at = grace_start + registration_grace
-            stop_at = min(timeout_at, registration_at)
-            if current >= stop_at:
-                if timeout_at < registration_at:
-                    _print(current - start, "後続runの登録反映待ちタイムアウト")
-                    return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
-                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
-            sleep_fn(min(poll_interval, stop_at - current))
-            continue
-        if grace_start is not None and (now_fn() - grace_start) >= registration_grace:
-            if failure is not None:
-                _print(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure))
-            _print(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
-            break
-        if elapsed >= remaining_timeout:
-            if not follow_shas:
-                _print(elapsed, "後続コミット未検出のままタイムアウト")
-                return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
-            break
-        sleep_fn(poll_interval)
-
-    result, _, _ = _wait_for_completion(
-        start=start,
-        timeout=remaining_timeout,
-        poll_interval=poll_interval,
-        expected_ids=expected_ids,
-        fetch_fn=lambda: _fetch_follow_snapshot(
-            follow_shas,
-            run_list_fn,
-            job_list_fn,
-            excluded_ids=excluded_ids,
-        ),
-        select_fn=lambda candidates: [
-            run for run in candidates if run.get("headSha") in follow_shas and run.get("databaseId") in expected_ids
-        ],
-        forge=forge,
-        repository=repository,
-        sleep_fn=sleep_fn,
-        now_fn=now_fn,
-        consecutive_failures=consecutive_failures,
-        follow_mode=True,
-        follow_cancelled=False,
-        reported=reported,
-        save=save,
-    )
-    return result
+            ),
+            select_fn=lambda candidates: [
+                run for run in candidates if run.get("headSha") in follow_shas and run.get("databaseId") in expected_ids
+            ],
+            forge=forge,
+            repository=repository,
+            sleep_fn=sleep_fn,
+            now_fn=now_fn,
+            consecutive_failures=consecutive_failures,
+            follow_mode=True,
+            follow_cancelled=may_continue,
+            reported=reported,
+            save=save,
+        )
+        if not may_continue or result != EXIT_CI_FAILED or not _cancelled_without_failure(runs):
+            return result
+        grace_start = now_fn()
+        _print(grace_start - start, f"後続runも取り消された。置き換えたcommitを登録猶予{registration_grace:.0f}秒の間確かめる")
