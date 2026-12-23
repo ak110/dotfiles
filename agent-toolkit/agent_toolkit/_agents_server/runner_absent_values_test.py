@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import pathlib
+from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, runner_client
+from agent_toolkit._agents_server import manager_send, mcp_tools, runner, runner_client, steward
 from agent_toolkit._common import agents_db
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import Place, conversation, ended, start_explore
+from agent_toolkit._testing.runner_support import Place, conversation, ended, start_explore, until
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.asyncio]
@@ -68,6 +69,7 @@ async def test_absent_values_are_named_to_the_agent_until_they_are_supplied(
         agents_db.update(connection, agent_id, state="active")
     place.skips_backoff = True
     place.ensure()
+    await until(lambda: len(place.prompts) == 2)
     await ended(agent_id)
     assert len(place.prompts) == 2 and place.prompts[1].count(_NAME) == 1, "復旧で名前が届いていない"
     assert caplog.text.count(f"{_RECORD} agent={agent_id} names={_NAME}") == 1
@@ -84,3 +86,38 @@ async def test_absent_values_are_named_to_the_agent_until_they_are_supplied(
     assert "値を渡して続ける" in place.prompts[3] and _NAME not in place.prompts[3]
     assert caplog.text.count(_RECORD) == 2
     _assert_not_stored(caplog)
+
+
+async def test_a_start_without_the_values_names_them_to_the_agent(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """起動した側が渡した値を持たないrunnerが始めた担当にも、最初の依頼で名前を1回だけ伝える。  pyfltr: allow-comment"""
+    monkeypatch.setattr(steward, "spawn", lambda _module, agent_id, **_options: place.run(agent_id))
+    place.skips_backoff = False
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch, **{_NAME: _VALUE}) as (manager, _backend):
+        await ended((await start_explore(manager, caller))["session_id"])
+    assert len(place.prompts) == 1 and place.prompts[0].count(_NAME) == 1
+    assert caplog.text.count(_RECORD) == 1
+    _assert_not_stored(caplog)
+
+
+async def test_absent_values_are_named_again_after_a_message_that_was_not_delivered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """届いたと確かめられない追送の後は、次の追送でも名前を伝える。  pyfltr: allow-comment"""
+    outcomes = iter(("reply_failed", "reply_ambiguous", "reply_started", "reply_started"))
+    prompts: list[str] = []
+
+    async def deliver(_self: Any, _session_id: str, prompt: str, **_arguments: Any) -> dict[str, Any]:
+        prompts.append(prompt)
+        return {"delivery": next(outcomes), "label": None}
+
+    monkeypatch.setattr(manager_send.ManagerSend, "_deliver_message", deliver)
+    manager = object.__new__(runner.RunnerManager)
+    manager._agent_id, manager.request_id, manager.absent, manager._absent_logged = "a2-test", None, (_NAME,), False  # noqa: SLF001
+    for _ in range(4):
+        await manager._deliver_message("conversation", "続ける")  # noqa: SLF001
+    assert [_NAME in prompt for prompt in prompts] == [True, True, True, False]
