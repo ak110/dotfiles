@@ -249,8 +249,7 @@ class _Engine(FakeBackend):
     async def _hold_turn(self, session: state.SessionState) -> None:
         """届いた追送を受け取るまでturnを続け、受け取ってから読むまでにもrunnerを数周動かす。  pyfltr: allow-comment"""
         world = self.world
-        deadline = asyncio.get_running_loop().time() + 1.0
-        while not world.unread and not world.dead and _send_waits() and asyncio.get_running_loop().time() < deadline:
+        while not world.unread and not world.dead and _send_waits():
             await asyncio.sleep(0)
         for _ in range(30 if world.unread else 0):
             await asyncio.sleep(0)
