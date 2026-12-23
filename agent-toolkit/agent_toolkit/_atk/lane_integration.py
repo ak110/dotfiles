@@ -131,6 +131,13 @@ def _missing_trailers(
     )
     present = _wi_trailers(worktree, reviewed, target_head)
     if missing := sorted(required - present):
+        if _lane_records.is_ancestor(worktree, reviewed, target_head):
+            raise ValueError(
+                Check.MISTAKE.explain(
+                    f"承認HEADは統合先に含まれ、統合する変更が無い: {', '.join(missing)}。"
+                    "ほかのレーンが成果を統合済みか、変更なしで完了したなら、同じコマンドに--no-mergeを付けてWIの採否だけを行う"
+                )
+            )
         raise ValueError(
             Check.MISTAKE.explain(
                 f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"

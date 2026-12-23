@@ -43,7 +43,10 @@ def test_aggregate_is_published_after_every_lane_is_finalized(flow: _Flow, monke
     _finalize(flow, primary, candidate, [{"name": first, "commands": [_adopt(flow, first, first_head)]}])
     code, out, err = _check_publication(flow, base, candidate)
     assert code == 1 and not out and f"- {second}（状態 processing）: {second_head}" in err and f"- {first}" not in err, err
-    _finalize(flow, member, second_head, [{"name": second, "commands": [_adopt(flow, second, second_head)]}], "--no-merge")
+    rows = [{"name": second, "commands": [_adopt(flow, second, second_head)]}]
+    code, _, err = _integrate(flow, member, second_head, _manifest(flow, rows))
+    assert code == 2 and "trailerが無い" not in err and "--no-mergeを付けて" in err, err
+    _finalize(flow, member, second_head, rows, "--no-merge")
     assert _published(flow, base, candidate) == {first: "adopted", second: "adopted"}
 
 
