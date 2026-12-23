@@ -35,6 +35,7 @@ from agent_toolkit._atk import (
     lane_publication,
     lane_records,
     lane_report,
+    lane_treatments,
     lane_worktree_cleanup,
     publisher,
     publisher_gate,
@@ -301,6 +302,17 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
         state_name = "adopted" if name in processed and not scenario.leased else "inbox" if scenario.queued else "processing"
         _write_wi(notes, name, state_name)
     world = _World(repo, state, notes, tmp_path / "snapshot", base)
+    # WIの採用を、private-notesの同期を伴わない状態の書き換えで表す。  pyfltr: allow-comment
+    script = "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.write_text(p.read_text().replace('processing', 'adopted'))"
+    monkeypatch.setattr(
+        lane_treatments,
+        "commands",
+        lambda row, *_args: (
+            [[sys.executable, "-c", script, str(wi_entry_files.entry_path(notes, row["name"]))]]
+            if row["treatment"] == "adopt"
+            else []
+        ),
+    )
     if "lane" in scenario.prepared:
         created = lane_create.create(_create_args(repo, _LANE_X, *scenario.wis), frozenset({_CONVERSATIONS["A"]}))
         world.creators[_LANE_X] = _CONVERSATIONS["A"]
@@ -313,14 +325,14 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
             if processed:
                 path = pathlib.Path(created["record_path"])
                 record = json.loads(path.read_text(encoding="utf-8"))
-                manifest = {"wis": [{"name": wi, "commands": []} for wi in scenario.wis], "processed_wis": processed}
+                rows = [{"name": wi, "treatment": "done" if wi in processed else "untouched"} for wi in scenario.wis]
                 record.update(
-                    processed_wis=processed,
+                    treatments=dict.fromkeys(processed, "done"),
                     integration={
                         "phase": "finalized",
                         "new_head": world.head,
                         "integrated_head": world.head,
-                        "input": {"target": str(repo), "branch": "main", "manifest": manifest},
+                        "input": {"target": str(repo), "branch": "main", "wis": rows},
                     },
                 )
                 if scenario.key.startswith("handover"):
@@ -427,15 +439,6 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
         return result
 
     def integrate() -> Any:
-        # WIの採用を、private-notesの同期を伴わない状態の書き換えで表す。  pyfltr: allow-comment
-        script = (
-            "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.write_text(p.read_text().replace('processing', 'adopted'))"
-        )
-        settle = [sys.executable, "-c", script, str(wi_entry_files.entry_path(world.notes, _X))]
-        manifest = world.repo.parent / "integration.json"
-        manifest.write_text(
-            json.dumps({"plans": [], "wis": [{"name": _X, "commands": [settle]}], "verification": []}), encoding="utf-8"
-        )
         record = lane_records.record_path(lane_records.common(repo), "main", _LANE_X)
         args = _args(
             "integrate",
@@ -447,8 +450,6 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             str(repo),
             "--target-branch",
             "main",
-            "--manifest",
-            str(manifest),
         )
         return _attempt(lambda: lane_integration.integrate(args, frozenset({_CONVERSATIONS["A"]})))
 
@@ -550,7 +551,10 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
     records = _records()
     for name in (_X, _Y, _Z):
         pending = [
-            record["lane"] for record in records if name in set(record.get("wis", [])) - set(record.get("processed_wis", []))
+            record["lane"]
+            for record in records
+            if name in record.get("wis", [])
+            and record.get("treatments", {}).get(name) not in {"adopt", "reject", "return", "done"}
         ]
         if len(pending) > 1:
             found.append(f"性質1: 同じWIを2つの割当が持つ（{name}: {pending}）")

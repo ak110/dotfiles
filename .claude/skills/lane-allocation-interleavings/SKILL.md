@@ -3,7 +3,7 @@ name: lane-allocation-interleavings
 user-invocable: false
 description: >
   レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
-  統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`）、
+  統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`・`lane_treatments.py`）、
   統合の順番（`scripts/integration_turn.py`）、作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、統合の順番の重複や停止が起きないかを確かめる時に起動する。
@@ -123,9 +123,11 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 - `returned-reuse-vs-delete`は着手時刻の履歴の取得を差し替える（返却時刻との比較は実行する）。
   履歴の読み取りは`lane_cleanup_test.py`で確かめる。
 - WIの採用は、private-notesの同期を伴わない状態の書き換えで表す。
-- 部分統合の後も処理を続けるWIの拒否はどのシナリオも通らない。
+- 指定した扱いと、扱いを決められないWIの拒否はどのシナリオも通らない。
+  条件の全ての組は`lane_treatments_test.py`、混ざったレーンの通しと差し戻したWIの着手し直しは`process_flow_treatments_e2e_test.py`で確かめる。
+- 今回は扱わないWIのcommitと、中身の足りない観測の記録の拒否はどのシナリオも通らない。
   分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件で確かめる。
-  `test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
+  `test_integration_rejects_commit_of_left_wi`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
 - 延期観測の照合（`wi/deferred_merge.py`）は、部分クローンでは手元のGitオブジェクトだけを読み、replace参照と旧graftsを無視して祖先を判定する。
   この判定は`lane_deferred_metadata_test.py`で確かめる。
 - 公開済みの系統を複数持つ構成（`lane_integration_published_test.py`）、残ったCLIを持つ構成（`lane_leftover_test.py`）、終わった担当が持つWI（`lane_claims_test.py`）はシナリオにない。

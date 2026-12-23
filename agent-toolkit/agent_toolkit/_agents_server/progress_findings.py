@@ -359,7 +359,7 @@ def inspect_scope(
     from agent_toolkit._agents_server import progress_evidence_lifecycle
     from agent_toolkit._atk import lane_create, lane_records
     from agent_toolkit._atk.loop import lane_presence, runner, selection
-    from agent_toolkit._atk.wi import constants, listing, listing_candidates
+    from agent_toolkit._atk.wi import constants, frontmatter, listing, listing_candidates
 
     key = scope.repository.key
     selected = frozenset(name for target, name in assigned.observation_only if target == key)
@@ -373,7 +373,13 @@ def inspect_scope(
     )
     here = selection.observer(runner.root())
     divisions = here.divisions(scope)
-    unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(*registered)
+    # 公開後の確認はレーンに割り当てないため、配分を促す件数と対象に入れない。  # pyfltr: allow-comment
+    checks = {
+        path.name
+        for path, _, text, _, _ in scope.entries
+        if frontmatter.is_observation((frontmatter.parse_frontmatter(text) or ({}, ""))[0])
+    }
+    unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(checks, *registered)
     rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
     usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}

@@ -31,6 +31,7 @@
 | --- | --- |
 | `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
+| `specified-means` | 指定された手段をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
 | `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の尋ね方 |
 | `unrequested-ui-review` | 投入前レビュー（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |

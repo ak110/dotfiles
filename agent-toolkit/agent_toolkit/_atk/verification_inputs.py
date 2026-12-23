@@ -131,15 +131,11 @@ def _tree(root: pathlib.Path, second: int, budget: _ScanBudget) -> str:
 type Attributes = dict[str, list[list[int]] | str]
 
 
-def verification_input_attributes(
-    argv: list[str], cwd: pathlib.Path, *, input_files: tuple[pathlib.Path, ...] = ()
-) -> Attributes | None:
-    return identify(argv, cwd, input_files=input_files)[0]
+def verification_input_attributes(argv: list[str], cwd: pathlib.Path) -> Attributes | None:
+    return identify(argv, cwd)[0]
 
 
-def identify(
-    argv: list[str], cwd: pathlib.Path, *, input_files: tuple[pathlib.Path, ...] = ()
-) -> tuple[Attributes | None, str | None]:
+def identify(argv: list[str], cwd: pathlib.Path) -> tuple[Attributes | None, str | None]:
     env = dict(os.environ)
     strip_inherited_venv(env)
     search = os.pathsep.join(str(cwd / part) for part in env.get("PATH", os.defpath).split(os.pathsep))
@@ -175,11 +171,6 @@ def identify(
                 result[str(path)] = [list(value) for value in _file_attributes(path, entry, second)]
         path = cwd / executable
         result[str(path)] = [list(value) for value in _file_attributes(path, path.lstat(), second)]
-        for path in input_files:
-            budget.take_entry()
-            if not path.is_absolute():
-                return None, f"範囲検証の入力ファイルが絶対パスでない: {path}"
-            result[str(path)] = [list(value) for value in _file_attributes(path, path.lstat(), second)]
         budget.check()
         return result, None
     except (OSError, ValueError, subprocess.SubprocessError) as error:

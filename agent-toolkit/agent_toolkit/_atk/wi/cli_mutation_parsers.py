@@ -355,6 +355,22 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     edit.set_defaults(subparser=edit)
     _add_opening_output_arg(edit)
 
+    check = _atk_help.add_command(sub, "check-after-release", **_atk_help.HELP["atk wi check-after-release"])
+    check.add_argument(
+        "filename", metavar="FILENAME", help="確認を分ける元のAWI（`inbox`・`processing`・`hold`のいずれか）。"
+    ).completer = _active_filename_completer  # type: ignore[attr-defined]
+    check.add_argument(
+        "--body-file",
+        metavar="PATH",
+        type=pathlib.Path,
+        required=True,
+        help="未確認の完成条件（元の文のまま）、見る場所、操作、合格と不合格の基準を書いたUTF-8ファイル。",
+    )
+    check.add_argument(
+        "--at", metavar="DATETIME", required=True, help="確かめ始める期日（時差付きISO 8601）。この時刻まで選定されない。"
+    )
+    check.set_defaults(subparser=check)
+
     record = _atk_help.add_command(sub, "record-observation", **_atk_help.HELP["atk wi record-observation"])
     record.add_argument(
         "filename", metavar="FILENAME", help="記録する`inbox`・`processing`・`hold`のいずれかにあるAWIファイル名。"

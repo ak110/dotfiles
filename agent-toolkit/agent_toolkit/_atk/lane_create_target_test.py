@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit._atk import config_repositories, config_settings, lane
 from agent_toolkit._atk.wi import listing
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_support import _invoke, allow_lanes, lane_wi
 
 
@@ -182,12 +182,12 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     assert code == 0 and repair["worktree"] == str(area) and repair["branch"] != first["branch"], stderr
     code, _, stderr = _invoke(capsys, *resume)
     assert code == 2 and "空き番号が無い" in stderr
-    manifest = tmp_path / "ci-manifest.json"
-    manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": lane_wi(ci), "commands": []}], "verification": []}), encoding="utf-8"
-    )
     (area / "ci-repair").write_text("CIの修正\n", encoding="utf-8")
     repaired = git_repository.commit_all(area, "CIを修正する")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
+    wi_entry_files.entry_path(tmp_path / "notes", lane_wi(ci), state="adopted").write_text(
+        "---\ntype: awi\nstate: adopted\n---\n\n# CIの修正\n", encoding="utf-8"
+    )
     code, integrated, stderr = _invoke(
         capsys,
         "integrate",
@@ -195,8 +195,6 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
         repair["record_path"],
         "--reviewed-head",
         repaired,
-        "--manifest",
-        str(manifest),
     )
     assert code == 0 and integrated["phase"] == "finalized", stderr
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", ci)

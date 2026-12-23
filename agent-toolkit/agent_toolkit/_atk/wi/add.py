@@ -362,7 +362,7 @@ def add_entries_locked(
     entry_type: str,
     scope: str | None,
     question_type: str | None,
-    choices: str | None,
+    choices: tuple[str, ...] | None,
     target_commit: str | None = None,
     depends_on: tuple[str, ...] = (),
     cooldown_until: str | None = None,
@@ -504,7 +504,7 @@ def add_entries(
     entry_type: str = WI_TYPE_AWI,
     scope: str | None = None,
     question_type: str | None = None,
-    choices: str | None = None,
+    choices: str | list[str] | None = None,
     target_commit: str | None = None,
     depends_on: tuple[str, ...] = (),
     cooldown_until: str | None = None,
@@ -560,13 +560,13 @@ def add_entries(
     dedicated = entry_type == WI_TYPE_UWI and _runs_for_one_report()
     if dedicated or (entry_type == WI_TYPE_UWI and source is None and os.environ.get(run_skill_state.RUN_ID_ENV)):
         source = "run-skill"
-    choices = normalize_choices(choices)
+    normalized_choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
         messages=messages,
         target_repo=target_repo,
         entry_type=entry_type,
         question_type=question_type,
-        choices=choices,
+        choices=normalized_choices,
         scope=scope,
         target_commit=target_commit,
         source=source,
@@ -635,7 +635,7 @@ def add_entries(
             entry_type=entry_type,
             scope=scope,
             question_type=question_type,
-            choices=choices,
+            choices=normalized_choices,
             target_commit=target_commit,
             depends_on=depends_on,
             cooldown_until=normalized_cooldown,

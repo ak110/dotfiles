@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 import sys
@@ -15,6 +14,7 @@ from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
+    _verify_with,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke, hold_leases, lane_wi
 
@@ -36,13 +36,8 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
         "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
     )
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
-    # 処置済みでcommandsの無い行は延期になるため、統合の前に実装commitの再開記録を保存する。  pyfltr: allow-comment
     wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
-    manifest = _write_json(
-        tmp_path / "manifest.json",
-        {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]},
-    )
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and result["phase"] == "finalized", stderr
     assert not marker.exists()
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
@@ -52,7 +47,7 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
     (worktree / "next.txt").write_text("次", encoding="utf-8")
     head2 = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
     wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head2)
-    code, result2, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head2), "--run-verification")
+    code, result2, stderr = _invoke(capsys, *_integration_args(record, repo, head2), "--run-verification")
     assert code == 0 and result2["phase"] == "finalized", stderr
     assert marker.exists()
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head2
@@ -74,15 +69,11 @@ def test_explicit_project_verification_even_with_force(
         )
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
     wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
-    manifest = _write_json(
-        tmp_path / "manifest.json",
-        {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "verification": []},
-    )
     options = ["--run-verification", *(["--force"] if exit_code is not None else [])]
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), *options)
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head), *options)
     if exit_code is None:
         assert code == 0 and result["phase"] == "finalized", stderr
-        assert "が空だった" in result["results"]["verification-skipped"]["skipped"]
+        assert "検証の設定もなかった" in result["results"]["verification-skipped"]["skipped"]
         return
 
     assert "verification-skipped" not in result["completed"]
@@ -107,33 +98,25 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     upstream = git_repository.commit_all(repo, "先行統合")
-    manifest = _write_json(
-        tmp_path / "manifest.json",
-        {
-            "plans": [],
-            "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-            "verification": [[sys.executable, "-c", "raise SystemExit(3)"]],
-        },
-    )
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 1 and result.get("merge_verification_required"), stderr
     assert stderr.startswith("警告: 統合先をレーンへmergeした") and "\n次の操作: " in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
 
-    code_retry, retry_result, retry_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code_retry, retry_result, retry_stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code_retry == 1 and retry_result.get("merge_verification_required"), retry_stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
 
-    code_fail, _, _ = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
+    code_fail, _, _ = _invoke(
+        capsys, *_integration_args(record, repo, head, *_verify_with([sys.executable, "-c", "raise SystemExit(3)"]))
+    )
     assert code_fail == 2
-    code_after_fail, after_fail_result, after_fail_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code_after_fail, after_fail_result, after_fail_stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code_after_fail == 1 and after_fail_result.get("merge_verification_required"), after_fail_stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
 
     merged_head = result["merge_verification_required"]
-    code, forced, stderr = _invoke(
-        capsys, *_integration_args(record, repo, manifest, merged_head), "--force", "--reason", "確認済み"
-    )
+    code, forced, stderr = _invoke(capsys, *_integration_args(record, repo, merged_head), "--force", "--reason", "確認済み")
     assert code == 0 and forced["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == merged_head
 
@@ -142,36 +125,24 @@ def test_integrate_force_bypasses_trailer_and_reviewed_head_but_keeps_dirty_tree
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     worktree = pathlib.Path(record["worktree"])
     (worktree / "a.txt").write_text("1", encoding="utf-8")
     first = git_repository.commit_all(worktree, "trailerなしのcommit")
     (worktree / "b.txt").write_text("2", encoding="utf-8")
     second = git_repository.commit_all(worktree, "追加commit")
-    manifest = _write_json(
-        tmp_path / "manifest.json",
-        {
-            "plans": [],
-            "wis": [{"name": "20261023-000000-001.md", "commands": [["atk", "wi", "adopt", "20261023-000000-001.md"]]}],
-        },
-    )
     (worktree / "dirty.txt").write_text("未保存", encoding="utf-8")
-    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first), "--force")
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, first), "--force")
     assert code == 2 and "未commitまたは未追跡の変更" in stderr
     (worktree / "dirty.txt").unlink()
 
-    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first), "--reason", "理由だけ")
+    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, first), "--reason", "理由だけ")
     assert code == 2 and "--reasonは--forceと併せて指定する" in stderr
 
-    manifest_ok = _write_json(
-        tmp_path / "manifest-ok.json",
-        {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]},
-    )
-    code, result, stderr = _invoke(
-        capsys, *_integration_args(record, repo, manifest_ok, first), "--force", "--reason", "誤判定回避"
-    )
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, first), "--force", "--reason", "誤判定回避")
     assert code == 0 and result["phase"] == "finalized", stderr
-    assert result.get("bypass_warnings")
+    assert any("付け忘れと見分けられない" in warning for warning in result["bypass_warnings"])
+    assert [row["treatment"] for row in result["input"]["wis"]] == ["untouched"]
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
 
 
@@ -225,7 +196,7 @@ def test_manual_merge_then_report_force_allows_normal_lane_delete(
     assert code == 0 and reported["phase"] == "integrated", stderr
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "finalized"
-    assert stored["processed_wis"] == [wi]
+    assert stored["treatments"] == {wi: "adopt"}
     assert lane_records.allocation(stored)["integrated"] is True
 
     wi_entry_files.entry_path(notes, wi, state="processing").unlink()
@@ -234,13 +205,11 @@ def test_manual_merge_then_report_force_allows_normal_lane_delete(
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
 
-@pytest.mark.parametrize(
-    "scenario",
-    ["first-report", "legacy-report", "legacy-report-with-reason", "legacy-snapshot", "normal-empty", "present-digest"],
-)
-def test_manual_integration_digest_before_next_check(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scenario: str
+@pytest.mark.parametrize("legacy", [False, True])
+def test_next_integration_follows_manual_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], legacy: bool
 ) -> None:
+    """手動の統合を整合させた記録の後も、旧い版の記録を含めて、次の統合の検査を通る。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
@@ -248,66 +217,38 @@ def test_manual_integration_digest_before_next_check(
     (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
     head = git_repository.commit_all(worktree, "手動統合")
     git_repository.run_git(repo, "merge", "--ff-only", head)
+    lists = {"plans": [], "adopted": [lane_wi()], "rejected": [], "deferred": [], "agent_docs": [], "agent_docs_total": []}
+    heads = {"head": head, "integrated_head": head}
     report = _write_json(
         tmp_path / "report.json",
-        {
-            "lane_id": "lane-01",
-            "phase": "integrated",
-            "head": head,
-            "integrated_head": head,
-            "summary": "手動統合",
-            "outcome": {
-                "plans": [],
-                "adopted": [lane_wi()],
-                "rejected": [],
-                "deferred": [],
-                "agent_docs": [],
-                "agent_docs_total": [],
-            },
-        },
+        {"lane_id": "lane-01", "phase": "integrated", "summary": "手動統合", "outcome": lists, **heads},
     )
     args = ("report", "--record", str(record_path), "--file", str(report), "--force")
-    if scenario in {"legacy-report-with-reason", "legacy-snapshot"}:
-        args = (*args, "--reason", "手動統合の記録")
     code, _, stderr = _invoke(capsys, *args)
     assert code == 0, stderr
-    stored = json.loads(record_path.read_text(encoding="utf-8"))
-    integration = stored["integration"]
-    if scenario != "first-report":
-        integration.pop("input_digest", None)
-        if scenario == "legacy-snapshot":
-            integration["input"]["manifest"]["verification"] = ["0" * 64]
-        elif scenario == "normal-empty":
-            integration["old_head"] = head
-        elif scenario == "present-digest":
-            integration["input_digest"] = "変更前からの値"
+    if legacy:
+        stored = json.loads(record_path.read_text(encoding="utf-8"))
+        rows = [{"name": lane_wi(), "commands": [["atk", "wi", "adopt", lane_wi()]]}]
+        del stored["integration"]["input"]["wis"], stored["treatments"]
+        stored["integration"]["input"]["manifest"] = {
+            "plans": [],
+            "wis": rows,
+            "processed_wis": [lane_wi()],
+            "verification": [],
+        }
+        stored["processed_wis"] = [lane_wi()]
         _write_json(record_path, stored)
-        code, _, stderr = _invoke(capsys, *args)
-        assert code == 0, stderr
-    after = json.loads(record_path.read_text(encoding="utf-8"))
-    assert after["integration"]["input"] == integration["input"]
-    if scenario in {"legacy-snapshot", "normal-empty", "present-digest"}:
-        assert after == stored
-        return
-    expected = hashlib.sha256(
-        json.dumps(after["integration"]["input"], sort_keys=True, ensure_ascii=False).encode("utf-8")
-    ).hexdigest()
-    assert after["integration"]["input_digest"] == expected
-    assert after == {**stored, "integration": {**integration, "input_digest": expected}}
-    record_bytes = record_path.read_bytes()
+    before = record_path.read_bytes()
     code, _, stderr = _invoke(capsys, *args)
-    assert code == 0 and record_path.read_bytes() == record_bytes, stderr
+    assert code == 0 and record_path.read_bytes() == before, stderr
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
+    assert code == 0 and result["phase"] == "finalized", stderr
 
     (worktree / "next.txt").write_text("次の成果", encoding="utf-8")
     next_head = git_repository.commit_all(worktree, "次の成果")
-    manifest = _write_json(
-        tmp_path / "manifest.json", {"plans": [], "wis": [{"name": lane_wi(), "commands": []}], "verification": []}
-    )
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, next_head), "--check-only")
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, next_head), "--check-only")
     assert code == 0 and result["passed"] and result["reviewed_head"] == next_head, stderr
-    assert record_path.read_bytes() == record_bytes
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    assert git_repository.git_output(worktree, "rev-parse", "HEAD") == next_head
 
 
 def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_guard(

@@ -130,6 +130,7 @@ CHECKS = (
             f"{_ATK}/wi/partial_record.py",
             f"{_ATK}/lane_integration_steps.py",
             f"{_ATK}/lane_integration_input.py",
+            f"{_ATK}/lane_treatments.py",
             f"{_ATK}/lane_activity.py",
             f"{_ATK}/lane_allocation_interleaving_test.py",
             "scripts/integration_turn.py",

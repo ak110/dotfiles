@@ -14,6 +14,7 @@ from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_watch
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._common import (
     agents_server_tools,
     display_time,
@@ -31,7 +32,7 @@ MAX_LIST_ENTRIES = 2000
 
 
 # 変更監視が動いている間に前回のローカル一覧を再利用する上限の秒数。
-# watchdogはinotifyのキュー溢れや監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。
+# watchdogは監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。  pyfltr: allow-comment
 LOCAL_LIST_REUSE_SEC = 60.0
 
 
@@ -60,7 +61,7 @@ def read_record_tail(path: pathlib.Path) -> tuple[bytes, int]:
     return data, offset
 
 
-SUBSCRIBER_QUEUE_SIZE = 16
+PENDING_RECORDS_LIMIT = 16
 
 
 STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
@@ -335,7 +336,7 @@ class _LocalListCache:
 @dataclasses.dataclass(slots=True)
 class SessionsState:
     record_changed: typing.Callable[[str], None] | None = None
-    subscribers: set[asyncio.Queue[str]] = dataclasses.field(default_factory=set)
+    subscribers: set[NoticeQueue] = dataclasses.field(default_factory=set)
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 
     host_status: dict[str, str] = dataclasses.field(default_factory=dict)

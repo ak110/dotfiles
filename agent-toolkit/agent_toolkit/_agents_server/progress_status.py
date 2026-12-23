@@ -533,10 +533,9 @@ def _registered_pending_wis(record: dict[str, Any]) -> set[str]:
     selection = lane_records.allocation(dict(record))
     if selection["integrated"]:
         return set()
-    selected, processed = selection["lane_wis"], selection["processed_wis"]
-    if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in (*selected, *processed)):
+    if any(not isinstance(wi, str) or not wi_layout.DATED_NAME.fullmatch(wi) for wi in selection["lane_wis"]):
         raise ValueError("割当のWI名が正しくない")
-    return set(selected) - set(processed)
+    return set(selection["remaining_wis"])
 
 
 def _require_wi_lists(record: dict[str, Any], *fields: str) -> None:

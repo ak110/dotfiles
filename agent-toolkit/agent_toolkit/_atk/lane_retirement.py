@@ -17,7 +17,7 @@ def handed_off(record: dict[str, typing.Any], head: str) -> bool:
     if not handoff or handoff["head"] != head:
         return False
     current = _lane_records.allocation(dict(record))
-    remaining = set(current["lane_wis"]) - set(current["processed_wis"])
+    remaining = set(current["remaining_wis"])
     return remaining <= {*handoff["finished"], *handoff["unfinished"]}
 
 

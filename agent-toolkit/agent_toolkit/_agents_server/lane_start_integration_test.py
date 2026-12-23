@@ -11,10 +11,9 @@ from agent_toolkit._agents_server.launch_requests_materials import prepare_lane_
 from agent_toolkit._atk import lane_create, lane_records
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.agents_server_support import _manager_with_fake, _recording_candidates
 from agent_toolkit._testing.lane_integration_support import (
-    _cleanup_integration_manifest,
     _integration_args,
     _integration_setup,
 )
@@ -108,7 +107,8 @@ async def test_adding_wi_after_finalization_refreshes_same_lane_and_finalizes_ag
         assert code == 0 and restarted["lane_started_at"] == first_time, stderr
         assert "レーン開始時刻" not in prepare_lane_owner_inputs(role, launch_input)
         _integration_setup(tmp_path, monkeypatch, repo)
-        manifest = _cleanup_integration_manifest(tmp_path, handoff_text="再開の証拠")
+        finished = wi_entry_files.entry_path(tmp_path / "notes", done, state="adopted").read_text(encoding="utf-8")
+        wi_entry_files.entry_path(tmp_path / "notes", following, state="adopted").write_text(finished, encoding="utf-8")
         resumed_session, delivered = await delivered_by_separate_start()
         assert resumed_session != first_session
         info = session_registry.ResumeInfo(
@@ -130,7 +130,7 @@ async def test_adding_wi_after_finalization_refreshes_same_lane_and_finalizes_ag
         check_progress({**delivered, "レーン開始時刻": next_time}, done)
         (worktree / "first").write_text("最初の成果", encoding="utf-8")
         first = git_repository.commit_all(worktree, "最初の成果")
-        code, initial, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first))
+        code, initial, stderr = _invoke(capsys, *_integration_args(record, repo, first))
         assert code == 0 and initial["phase"] == "finalized", stderr
         (repo / "other-lane").write_text("他レーンの成果", encoding="utf-8")
         advanced = git_repository.commit_all(repo, "他レーンの成果")
@@ -145,13 +145,10 @@ async def test_adding_wi_after_finalization_refreshes_same_lane_and_finalizes_ag
         check_progress(integrated_inputs, following)
         (worktree / "second").write_text("再開後の成果", encoding="utf-8")
         second = git_repository.commit_all(worktree, "再開後の成果")
-        value = json.loads(manifest.read_text(encoding="utf-8"))
-        value["wis"].append({"name": following, "commands": []})
-        manifest.write_text(json.dumps(value), encoding="utf-8")
-        code, final, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, second))
+        code, final, stderr = _invoke(capsys, *_integration_args(record, repo, second))
         assert code == 0 and final["phase"] == "finalized" and final["integrated_head"] == second, stderr
         values = final["finalization_values"]
         elapsed = datetime.datetime.fromisoformat(values["completed_at"]) - datetime.datetime.fromisoformat(first_time)
         assert int(values["lane_seconds"]) == int(elapsed.total_seconds())
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
-        assert json.loads(record_path.read_text(encoding="utf-8"))["processed_wis"] == [done, following]
+        assert json.loads(record_path.read_text(encoding="utf-8"))["treatments"] == {done: "done", following: "done"}

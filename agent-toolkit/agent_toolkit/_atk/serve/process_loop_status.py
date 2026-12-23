@@ -172,7 +172,7 @@ def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observa
                 del changed[name]
                 continue
             kinds[name] = kind if isinstance(kind := metadata.get("kind"), str) else None
-            if wi_filters.merge_branch("awi", metadata) is not None:
+            if not wi_frontmatter.is_counted_adoption(metadata):
                 merges.add(name)
     return History(added, changed, frozenset(merges), kinds)
 
@@ -424,7 +424,11 @@ class Samples:
                 at_boundary = int(now) == bucket * INTERVAL
                 previous = self._rows.get(bucket - 2, {}).get("boundary_ready") if at_boundary else None
                 row = self._sample(bucket * INTERVAL, previous)
-                self._rows[bucket] = {**row, "boundary_ready": row.get("ready") if at_boundary else None}
+                cached: _CachedThroughput = {**row, "boundary_ready": row.get("ready") if at_boundary else None}
+                # 読めなかった値を次の区切りまで（最長30分）示し続けず、次の取得で読み直す。  pyfltr: allow-comment
+                if any(window["adopted_regular"] is None for window in row["windows"]):
+                    return cached
+                self._rows[bucket] = cached
                 self._rows = {key: value for key, value in self._rows.items() if bucket - 2 <= key <= bucket}
             return self._rows[bucket]
 

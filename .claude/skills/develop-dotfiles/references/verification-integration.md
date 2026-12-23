@@ -41,9 +41,9 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 4. レーン固有の検証、候補のCI、統合時の検証の成功を`integration_ready`の`verification`へ含めて報告し、`atk lane integrate`で統合する。
    統合先が進んで止まった時は、出力の`next_action`に従う。
 
-統合時の検証を手元で再実行させる`--run-verification`は既定で付けず、生成物・設定・型検査のように合成で初めて失敗しうる対象を変えた候補だけに付ける（レーン固有の検証もmanifestの`verification`へ入れる）。
+統合時の検証を手元で再実行させる`--run-verification`は既定で付けず、生成物・設定・型検査のように合成で初めて失敗しうる対象を変えた候補だけに付ける（レーン固有の検証も実行させる時は`--run-verification '<コマンド>'`で渡す）。
 
-- 画面試験（`browser`の印）は既定の選択から外れるため、操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡す（manifestの配列では引用符を除き`-o`、`addopts=`と書く）。
+- 画面試験（`browser`の印）は既定の選択から外れるため、操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡す。
   先に`--collect-only`で1件以上選ばれることを確かめる。
 - 更新経路（`update_dotfiles`系、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`など）の修正は、候補のCIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
   手元の実環境を汚さないため、`scripts/check_update_dotfiles_upgrade.py`は手元で実行しない。
@@ -83,5 +83,4 @@ uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_tool
 選ぶ規則はimport構造から導く単一の規則に保ち、事象ごとの手書き規則を足さない。
 
 試験を変わったものに絞っているのは暫定で、範囲を戻す条件は`docs/development/design-release.md`「統合時の検証の試験の範囲」にある。
-manifestの`verification_timeout`は既定の検証にも掛かるため、実行側に上限のない検証を含む時だけ、両方の所要を覆う値で渡す。
 自分で`verify-command`から実行し直す時は、前回の失敗した実行の`record_path`を環境変数`AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD`で渡すと、範囲が絞られる。

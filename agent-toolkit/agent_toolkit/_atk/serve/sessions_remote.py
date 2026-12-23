@@ -8,7 +8,7 @@ import typing
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import process_loop_remote, resident_client
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
-from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification
+from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification, deliver_refresh
 from agent_toolkit._atk.serve.sessions_models import (
     _NO_FALLBACK_ON_RPC_TIMEOUT,
     BACKOFF_INITIAL_SEC,
@@ -78,6 +78,8 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
                 await self._set_status("connected")
                 if self.state.record_changed is not None:
                     self.state.record_changed(self.host)
+                # 切断中の変更は通知されないため、一覧を取り直させる。  pyfltr: allow-comment
+                await deliver_refresh(self.state)
                 continue
             if event.get("type") == "response":
                 self._resolve_response(event)

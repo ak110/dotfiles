@@ -105,7 +105,7 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 - 同じセッションでCLI・試験・ログから確かめられる結果を優先し、不要な手作業や文面審査だけの委譲を省く。
 - 環境の制約、ユーザー専用の操作、GUIや配布後の挙動という分類を理由に、人手の完成条件や個別のUWIを加えない。
   人手の観測と書かれた条件のうち、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」でユーザーに頼むもの以外は置き換える。
-  置き換え先は`agent-toolkit:process-wi/references/integration.md`「反映後の観測と効果記録」の方法とする。
+  置き換え先は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」の方法とする。
 
 #### 配置規約と導入目的の調査
 

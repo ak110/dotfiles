@@ -290,7 +290,7 @@ def test_transition_note_with_unfilled_reference_is_rejected(
     assert exc_info.value.code == 2
     message = capsys.readouterr().err
     assert "1行目の{{integrated_head_short}}" in message
-    assert "--note-file={{expand-file:<絶対パス>}}" in message
+    assert "実際の値を書き" in message
     assert entry.read_text(encoding="utf-8") == before
 
 

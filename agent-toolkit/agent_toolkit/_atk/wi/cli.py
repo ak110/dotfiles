@@ -40,6 +40,7 @@ lazy from agent_toolkit._atk.wi import wait as _wait
 lazy from agent_toolkit._atk.wi.mutations import content as _mutation_content
 lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_dependencies
 lazy from agent_toolkit._atk.wi.mutations import observation as _mutation_observation
+lazy from agent_toolkit._atk.wi.mutations import release_check as _mutation_release_check
 lazy from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
 lazy from agent_toolkit._common import private_notes as _private_notes
@@ -343,23 +344,11 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _reject_note_placeholders(args, parser)
 
 
-def note_placeholder_problem(note: str) -> str | None:
-    found = _add_validation.unfilled_placeholders(note)
-    if not found:
-        return None
-    listed = "、".join(f"{number}行目の{text}" for number, text in found)
-    return (
-        f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
-        "atk lane integrateのmanifestで採否を行うなら--note-file={{expand-file:<絶対パス>}}でテンプレートを渡し、"
-        "直接実行するなら実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
-    )
-
-
 def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command != "wi" or getattr(args, "wi_subcommand", None) not in {"adopt", "reject"}:
         return
     note = getattr(args, "note", None)
-    if isinstance(note, str) and (problem := note_placeholder_problem(note)):
+    if isinstance(note, str) and (problem := _add_validation.note_placeholder_problem(note)):
         parser.error(Check.MISTAKE.explain(problem))
 
 
@@ -499,6 +488,7 @@ def dispatch(
         "edit": lambda: _mutation_content.cmd_edit(args, private_notes),
         "verify-merge": lambda: _merge_verification.cmd_verify_merge(args, private_notes),
         "set-dependencies": lambda: _mutation_dependencies.cmd_set_dependencies(args, private_notes),
+        "check-after-release": lambda: _mutation_release_check.cmd_check_after_release(args, private_notes, now),
         "record-observation": lambda: _mutation_observation.cmd_record_observation(args, private_notes, now),
         "grep": lambda: _grep.cmd_grep(args, private_notes),
         "answer": lambda: _uwi.cmd_answer(args, private_notes),
@@ -519,6 +509,7 @@ def dispatch(
             "reject",
             "rm",
             "set-dependencies",
+            "check-after-release",
             "record-observation",
             "reply",
         }

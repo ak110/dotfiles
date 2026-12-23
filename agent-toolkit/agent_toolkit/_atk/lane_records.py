@@ -366,7 +366,7 @@ def repository_gone(record: dict[str, typing.Any]) -> bool:
     if not all(path_absent(pathlib.Path(record[key])) for key in ("repo", "common_dir", "worktree")):
         return False
     current = allocation(dict(record))
-    return set(current["lane_wis"]) <= set(current["processed_wis"])
+    return not current["remaining_wis"]
 
 
 def cleanup_repository(record: dict[str, typing.Any]) -> pathlib.Path:
@@ -514,23 +514,33 @@ def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
     return listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0].lane_limit
 
 
-def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """割当のWI（`lane_wis`）・処置済みのWI（`processed_wis`）・すべて処置済みか（`integrated`）を返す。
+SETTLED_TREATMENTS = frozenset({"adopt", "reject", "return", "done"})
+"""割当のWIの処置を終えたとみなす扱い（`lane_treatments.Treatment`）。  pyfltr: allow-comment"""
 
-    登録の`wis`と、統合で処置した`processed_wis`から導く。 pyfltr: allow-comment
+FINALIZED_TREATMENTS = SETTLED_TREATMENTS - {"done"}
+"""その統合が自分でWIの処置を終えた扱い。前の統合や別の操作で終えた`done`を含めない。  pyfltr: allow-comment"""
+
+
+def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """割当のWI（`lane_wis`）・処置を終えていないWI（`remaining_wis`）・すべて処置済みか（`integrated`）を返す。
+
+    登録の`wis`と、統合が最終化で記録した扱い`treatments`から導く。
+    処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
+    WIの状態だけでは、このレーンが着手し直したのか、別のレーンが引き取ったのかを区別できないためである。
+    旧い版が書いた処置済みWIの一覧は、終了済みの扱いへ移す。 pyfltr: allow-comment
     """
     legacy = record.pop("selection", None)
+    processed = record.pop("processed_wis", [])
     if isinstance(legacy, dict) and "wis" not in record:
         record["wis"] = list(legacy.get("lane_wis", []))
-        record["processed_wis"] = sorted({*record.get("processed_wis", []), *legacy.get("processed_wis", [])})
+        processed = [*processed, *legacy.get("processed_wis", [])]
+    if processed:
+        record["treatments"] = dict.fromkeys(processed, "done") | record.get("treatments", {})
+    treatments = record.get("treatments", {})
     finalized = (record.get("integration") or {}).get("phase") == "finalized"
     wis = sorted(record.get("wis", []))
-    processed = sorted(set(record.get("processed_wis", [])) & set(wis))
-    return {
-        "lane_wis": wis,
-        "processed_wis": processed,
-        "integrated": finalized and len(processed) == len(wis),
-    }
+    remaining = [name for name in wis if treatments.get(name) not in SETTLED_TREATMENTS]
+    return {"lane_wis": wis, "remaining_wis": remaining, "integrated": finalized and not remaining}
 
 
 def drop_selection_file(record: dict[str, typing.Any]) -> None:

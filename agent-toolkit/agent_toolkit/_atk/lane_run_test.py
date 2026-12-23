@@ -19,17 +19,16 @@ import pytest
 from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
 from agent_toolkit._atk.loop.supervisor_records import PendingItem
+from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._common import host_homes, state_paths
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
     _add_awi,
-    _adopt,
     _advance_target,
     _create_lane,
     _Flow,
     _integrate,
-    _manifest,
     _state,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -486,8 +485,7 @@ def _finish_by_exec(lane: _Lane, *extra: str) -> None:
     git_repository.run_git(worktree, "add", "-A")
     git_repository.run_git(worktree, "commit", "--quiet", "-m", f"fix: exec\n\nWI: {lane.wi}")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    manifest = _manifest(lane.flow, [{"name": lane.wi, "commands": [_adopt(lane.flow, lane.wi, head)]}])
-    code, result, err = _integrate(lane.flow, lane.record, head, manifest, *extra)
+    code, result, err = _integrate(lane.flow, lane.record, head, *extra)
     assert code == 0 and result["phase"] == "finalized", err
     assert _state(lane.flow, lane.wi) == "adopted"
 
@@ -687,7 +685,7 @@ def test_killed_step_continues_without_repeating(lane: _Lane, killed: str, conve
     if killed == "fix" and not conversation:
         responses[1]["conversation"] = False
     lane.respond(*responses[:index], stop, *responses[index:])
-    argv = lane_integration_steps.atk_script(*lane.command, "opus")
+    argv = atk_script(*lane.command, "opus")
     completed = subprocess.run(argv, capture_output=True, check=False)
     assert completed.returncode == -signal.SIGKILL, completed.stderr
     assert lane.statuses()[-1] == (killed, "running")

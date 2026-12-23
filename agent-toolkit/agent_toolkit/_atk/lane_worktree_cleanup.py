@@ -817,7 +817,7 @@ def eligibility(
             data.reasons.insert(0, str(error))
             return data
     current = _lane_records.allocation(dict(record))
-    remaining = set(current["lane_wis"]) - set(current["processed_wis"])
+    remaining = set(current["remaining_wis"])
     if handed_off:
         if state.worktree_path:
             data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)

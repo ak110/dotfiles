@@ -1,4 +1,4 @@
-import {formatDisplayTime, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
+import {formatDisplayTime, recordUpdateSuccess, setDisplayedReadError, setUpdateError} from "./common.js";
 import {PAGE_SIZE, REFRESH_SIZE, SCREEN, fetchPage, keepTranscript, keptFor, tabTops, view} from "./process_loop_places.js";
 import {renderSessionEvent} from "./session_event.js";
 
@@ -107,6 +107,7 @@ function switchHost(host) {
     return;
   }
   generation += 1;
+  setUpdateError(SCREEN, "older");
   loading = refreshing = false;
   transcript.removeAttribute("aria-busy");
   showLatest(page);
@@ -138,6 +139,8 @@ function showLatest(page) {
 
 async function loadLatest() {
   const current = ++generation;
+  // pyfltr: allow-comment 前の表示の続きを読む再取得を残すと、読み直した発話へ重ねて足す。
+  setUpdateError(SCREEN, "older");
   loading = true;
   refreshing = false;
   transcript.setAttribute("aria-busy", "true");

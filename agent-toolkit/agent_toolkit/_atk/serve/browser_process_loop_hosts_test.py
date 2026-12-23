@@ -295,6 +295,52 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
 
 
+@pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、読み足しの失敗の後にホストを替える")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failed_older_page_is_not_retried_for_the_next_host(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    hosts = {"host-a": _host_records(tmp_path, "host-a", 7, 210), "host-b": _host_records(tmp_path, "host-b", 1, 3)}
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    operations = wi_operations.Operations(tmp_path / "notes")
+    current = {"host": "host-a"}
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return _places(current["host"])
+
+    async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        directory = hosts[host][0]
+        if op == process_loop_remote.STATUS:
+            return {"status": process_loop_status.collect(operations, directory, args["at"], args["previous"])}
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
+        await _open_log(page, port)
+        events = page.locator("#process-loop-transcript .event")
+        notice = page.locator("#update-status")
+        await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
+        await page.route(
+            "**/api/process-loop/transcript?*before=*",
+            lambda route: route.fulfill(status=400, json={"error": "古い発話を読めない"}),
+        )
+        await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
+        await expect(notice).to_contain_text("古い発話を読めない")
+        current["host"] = "host-b"
+        store.request("loop-host")
+        await page.clock.fast_forward(1_000)
+        await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'loop-status'}}))")
+        await expect(events.last).to_contain_text(hosts["host-b"][1][-1])
+        await expect(notice).to_be_hidden()
+        await page.clock.fast_forward(31_000)
+        await expect(events).to_have_count(len(hosts["host-b"][1]))
+
+
 @pytest.mark.cpu_limit(1.0, reason="1ページを超える発話を描画し、応答を保留・遅延させながらホストを3回替える")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_utterances_follow_the_latest_status_host_across_consecutive_switches(

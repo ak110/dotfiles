@@ -23,10 +23,10 @@ from agent_toolkit._atk.lane_activity import session_activity as _session_activi
 from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
 from agent_toolkit._atk.lane_create import prepare as _prepare
 from agent_toolkit._atk.lane_integration_steps import RESUME_WITHOUT_RESTART_REVIEW, IntegrationStepError, verification_summary
-from agent_toolkit._atk.lane_integration_steps import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
+from agent_toolkit._atk.run_command import atk_script as _atk_script
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wait_schedule import get_wait_timeout
@@ -264,17 +264,26 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     integrate_parser.add_argument(
         "--target-branch", help="統合先branch。省略すると所有登録のbase_branchを使う。指定時は所有登録と同じ値にする。"
     )
-    integrate_parser.add_argument(
-        "--manifest",
-        type=pathlib.Path,
-        help=(
-            "不採用・未完・観測待ちのWIがある時だけ渡す入力のJSON（絶対パス）。"
-            "省くと割当の未処置の全件を採用し、途中で止まった統合の再開では保存した入力を使う。"
-            "wisには割当の全件を並べ、processed_wisには今回処置したものだけを入れる。"
-            "ほかのキーは、verification（argvの配列）、verification_records（再利用する成功記録）、verification_input_files、行ごとのno_mergeとpartial_continue。"
-            "argvの{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}は確定値に、{{expand-file:<絶対パス>}}は展開したファイルのパスに替わる。"
+    for option, dest, metavar, text in (
+        (
+            "--adopt",
+            "adopt",
+            "WI[=COMMIT]",
+            "WI:の行を持つcommitがないWI（調査だけのWI、ほかのcommitで済んだWI）か、途中成果の残りを終えたWIを採用する。",
         ),
-    )
+        ("--reject", "reject", "WI=REASON", "不採用にするWIと理由。"),
+        (
+            "--return",
+            "return_wi",
+            "WI[=UPSTREAM]",
+            "差し戻すWI。上流のWI（コンマ区切り）を渡すと、それを待つ依存を付けてから戻す。",
+        ),
+        ("--continue", "continue_wi", "WI", "途中成果を統合し、処理中のまま続けるWI。"),
+        ("--leave", "leave", "WI", "今回の統合では扱わないWI。"),
+        ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
+        ("--note-file", "note_file", "WI=PATH", "採用のメモか不採用の理由を書いたファイル。"),
+    ):
+        integrate_parser.add_argument(option, dest=dest, action="append", metavar=metavar, help=f"{text}反復できる。")
     integrate_parser.add_argument(
         "--no-merge",
         action="store_true",
@@ -289,16 +298,15 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--check-only",
         action="store_true",
         help=(
-            "何も変えずに、入力・WIの集合・HEAD・WI: の行を統合と同じ判定で確かめる。"
+            "何も変えずに、WIごとの扱いを1件1行で示し、HEAD・WI: の行を統合と同じ判定で確かめる。"
             "統合先を取り込み済みなら、先に実行する検証をproject_verificationで返す。"
         ),
     )
     # `atk lane run`だけが使う。検査を続けて実行し、名前を読む担当がいない。  # pyfltr: allow-comment
     integrate_parser.add_argument("--omit-check-names", action="store_true", help=argparse.SUPPRESS)
+    # `atk lane run`だけが使う。取り込んだ候補を自身の検証に通すため、統合の中では取り込まない。  # pyfltr: allow-comment
+    integrate_parser.add_argument("--without-merge", action="store_true", help=argparse.SUPPRESS)
     integrate_parser.add_argument("--session-id", help="操作するセッション。省略すると実行環境から解決する。")
-    integrate_parser.add_argument(
-        "--amend-finalization", action="store_true", help="Git統合の後に、WIの集合を変えずに最終化のコマンドだけを直す。"
-    )
     integrate_parser.add_argument(
         "--writer-session",
         action="append",
@@ -311,9 +319,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     integrate_parser.add_argument(
         "--run-verification",
-        action="store_true",
+        nargs="?",
+        const="",
+        metavar="COMMAND",
         help=(
-            "入力のverificationとリポジトリの検証を、このコマンドの中で実行する。"
+            "プロジェクトの設定（[tool.agent-toolkit.lane-integration]）の検証を、このコマンドの中で実行する。"
+            "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。"
             "付けない統合（既定）では実行せず、担当が先に実行した結果を前提にする。"
         ),
     )
