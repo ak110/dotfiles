@@ -7,7 +7,8 @@
     "agent-toolkit/agent_toolkit/_common/state_paths.py",
     "scripts/golden_paths.py",
     "scripts/ci_pytest_select.py",
-    "scripts/ci_pytest_impact.sh"
+    "scripts/ci_pytest_impact.sh",
+    "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py"
   ],
   "paths": {
     "process-loop-supervisor": {
@@ -220,7 +221,6 @@
       "owners": [
         "agent-toolkit/agent_toolkit/hook.py",
         "agent-toolkit/agent_toolkit/_hooks/**",
-        "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py",
         "agent-toolkit/hooks/hooks*.json",
         "agent-toolkit/scripts/launch.py"
       ],
