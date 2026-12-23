@@ -477,6 +477,19 @@ async def _browser_fixture(
         yield browser
 
 
+async def press_usage_refresh(page: playwright.async_api.Page) -> None:
+    """利用枠の「再取得」を、受け付けられる時に1回だけ押す。
+
+    画面は、最初の読み込みと、前の「再取得」が終わるまでの押下を受け付けない。
+    `click()`は、押せるかの確認と押下の間にその状態へ変わると、押下が失われたまま成功する。
+
+    pyfltr: allow-comment
+    """
+    button = page.locator("#usage-refresh")
+    while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
+        await asyncio.sleep(0.02)
+
+
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:
     row = page.locator('#entry-list .entry-select[data-kind="uwi"]')
     await row.click()
@@ -615,7 +628,7 @@ def _browser_app(
             **{f"計画{index}": spec.path for index, spec in enumerate(plan_roots)},
         },
     )
-    return serve_app.create_app(
+    app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766, encrypted_transport=encrypted_transport),
         current_state if current_state is not None else serve_state.ServeState(tmp_path),
@@ -630,6 +643,8 @@ def _browser_app(
             **sessions_options,
         ),
     )
+    browser_evidence.record_served_requests(app)
+    return app
 
 
 async def watch_retry_presses(page: playwright.async_api.Page) -> None:

@@ -40,11 +40,12 @@ def test_text_subprocesses_use_utf8_with_replacement() -> None:
     violations: list[str] = []
     for path in scan_files(__file__):
         source = path.read_text(encoding="utf-8")
-        if "subprocess" not in source:
+        # テキストモードの起動は、呼び出しと、次のいずれかのキーワードを本文に持つ。  pyfltr: allow-comment
+        if "subprocess." not in source or not any(name in source for name in ("encoding", "text=", "universal_newlines")):
             continue
         tree = ast.parse(source, filename=str(path))
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
+            if type(node) is not ast.Call:
                 continue
             function = node.func
             if not (

@@ -80,11 +80,18 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                         raise OSError("保存失敗")
                     path.write_text("complete")
 
+                async def evaluate(self, _script):
+                    return []
+
                 async def screenshot(self, *, path):
                     self.save(path)
 
                 async def stop(self, *, path):
                     self.save(path)
+
+                async def unroute_all(self, *, behavior):
+                    if self.number == 1 and self.browser.mode == "save-only":
+                        raise RuntimeError("解除失敗")
 
                 async def close(self, **kwargs):
                     self.browser.contexts.remove(self)

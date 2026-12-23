@@ -59,6 +59,7 @@ __all__ = ["_isolate_agent_and_managed_temp_environment"]
         ("wi", True),
         ("wi add --help", True),
         ("wi unknown-operation", False),
+        ("wi glatasks check", False),
         ("serve", False),
         ("run-skill process-wi", False),
         ("", False),

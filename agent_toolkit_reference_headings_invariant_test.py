@@ -149,6 +149,15 @@ def _unresolved_pathless_section_references(
     return unresolved
 
 
+def _reference_lines(content: str) -> str:
+    """節の参照を持ちうる行だけを返す。
+
+    どの参照の形も行をまたがず、「か見出し記号の引用を含む。全行へ正規表現を当てると、大半の行で前方の一致を試す時間がかかる。
+    pyfltr: allow-comment
+    """
+    return "\n".join(line for line in content.split("\n") if "「" in line or "`#" in line)
+
+
 def _unresolved_heading_references(
     root: pathlib.Path,
     sources: list[pathlib.Path],
@@ -162,7 +171,7 @@ def _unresolved_heading_references(
     unresolved: list[tuple[str, pathlib.Path]] = []
     documents = _skill_documents(markdown_paths)
     for source in sources:
-        content = (root / source).read_text(encoding="utf-8")
+        content = _reference_lines((root / source).read_text(encoding="utf-8"))
         unresolved.extend(_unresolved_pathless_section_references(root, source, content, documents))
         matches = [*_HEADING_REFERENCE_PATTERN.finditer(content), *_HEADING_SYMBOL_REFERENCE_PATTERN.finditer(content)]
         for match in matches:

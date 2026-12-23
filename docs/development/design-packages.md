@@ -57,6 +57,10 @@ import文ごとの`lazy`は、全importの遅延が働かない`atk`のほかの
 登録済みの操作に待つ形のオプションを足す時は、同じファイルの`_waits_for_input`でその形を除く。
 
 遅延の対象を自作のモジュールのimportに限定する関数を`sys.set_lazy_imports_filter`へ渡す案は、CPU時間がどの場面でも全体の遅延より多く、hookでは遅延させない場合よりも多かったため採らない。
+全importの遅延は外部パッケージの内部にも及び、初期化が壊れるものがある。
+`httpx`（0.29.0）は公開する名前の属性を書き換えるため、遅延の下では`httpx.Client()`が`AttributeError`になる（2026年12月24日に`atk wi glatasks`が失敗した）。
+このため、`httpx`を使う`wi glatasks`は遅延の対象に登録しない。
+`scripts/check_entry_imports.py`の`_DEFERRED_PROBES`が、`agent_toolkit`の使う外部パッケージを全importの遅延の下で動かし、壊れるものと未登録のものを失敗にする。
 遅延が隠す読み込みの失敗は、`scripts/check_entry_imports.py`が遅延なしの読み込みで検出する。
 独自のloaderと読み込み結果の永続キャッシュは設けない。
 PEP 810は無効化の指定として`-X lazy_imports=none`を記すが、Python 3.15.0はこの値を拒否するため、遅延を無効にした対照は`sys.set_lazy_imports_filter`へ常に偽を返す関数を渡して作る。

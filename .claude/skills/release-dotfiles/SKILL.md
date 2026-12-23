@@ -61,8 +61,8 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
 `release-statusline.yaml`は公開済みの`master`と差分のあるrelease branchごとに、マージより前に`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
 レーン担当は更新の根拠を計画か引き継ぎ記録へ残す。
-配下に差分がある時は統合時検証で版を確かめ、`statusline-version`のCIジョブでも`develop`へのpushとリリースPRで検証する。
-このCIジョブだけでは、masterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
+配下に差分がある時は統合時検証で版を確かめ、CIでも、`develop`へのpushでは`rust-lint`、リリースPRでは`statusline-version`のジョブで検証する。
+CIの検証だけでは、masterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
 依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
 
 ## 手順
@@ -102,7 +102,7 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    BASE_SHA=<候補の完全OID> CURRENT_SHA=<origin/developの完全OID> uv run --frozen python scripts/check_statusline_version.py
    ```
 
-   - 終了1なら、このままでは`develop`のCIの`statusline-version`がリリース後に失敗するので、`develop`の版を未公開の版へ上げる。
+   - 終了1なら、このままでは`develop`のCIの`rust-lint`（statuslineの版の検査）がリリース後に失敗するので、`develop`の版を未公開の版へ上げる。
      両方のOIDと版、診断を添えて委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
      リリースは止めずに続け、統合先への取り込みだけを`merge-pr`の2回目の照合が通るまで待たせる。
    - 終了2（前提の操作の失敗）なら工程8に従う。

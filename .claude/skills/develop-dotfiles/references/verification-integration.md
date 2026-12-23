@@ -45,7 +45,7 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 
 - 画面試験（`browser`の印）は既定の選択から外れるため、操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡す。
   先に`--collect-only`で1件以上選ばれることを確かめる。
-- 更新経路（`update_dotfiles`系、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`など）の修正は、候補のCIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
+- 更新経路（`update_dotfiles`系、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`など）の修正は、候補のCIの`test-linux`と`update-dotfiles-upgrade (windows)`で確かめる。
   手元の実環境を汚さないため、`scripts/check_update_dotfiles_upgrade.py`は手元で実行しない。
 - `atk run-script lane-run`のレーンでは、`scripts/lane_candidate.py --integration`が`--review-static`と手順2をまとめて実行する。
 - 統合の後に`develop`へpushしたcommitのCIが失敗したら、他のレーンへ取り込まず、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」に従う。

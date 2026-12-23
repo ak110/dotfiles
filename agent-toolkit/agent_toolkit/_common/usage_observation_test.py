@@ -76,9 +76,10 @@ def test_duplicate_observation_is_stored_once(tmp_path, monkeypatch):
 def test_observe_work_does_not_scan_dense_history(tmp_path, monkeypatch, count):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 20000.0)
+    monkeypatch.setattr(subject, "HISTORY_LIMIT", 10000)
     base = subject.QuotaWindow("codex", "a", "codex:secondary", 90, 30000, 19997, contract="pro", duration_seconds=604800)
     subject.observe(
-        [replace(base, observed_at=19996 - (count - i) / 20) for i in range(max(0, count - 3))],
+        [replace(base, observed_at=19996 - (count - i) / 20, used_percent=i % 2) for i in range(max(0, count - 3))],
     )
     for stamp, used in ((19997, 90), (19998, 91), (19999, 92)):
         subject.observe([replace(base, observed_at=stamp, used_percent=used)])

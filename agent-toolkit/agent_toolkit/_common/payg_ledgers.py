@@ -361,7 +361,10 @@ def codex_measured_zero(entry: dict[str, Any]) -> datetime.datetime | None:
 
 
 def gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
-    """応答のモデルを返す。応答が無ければ空、使用量・時刻・単価を読めない応答があればNoneを返す。 pyfltr: allow-comment"""
+    """応答のモデルを、起動の候補と比べられるよう推論強度を外した名前で返す。
+
+    応答が無ければ空、使用量・時刻・単価を読めない応答があればNoneを返す。 pyfltr: allow-comment
+    """
     models: set[str] = set()
     for entry in entries:
         body = entry.get("step_update", entry)
@@ -372,7 +375,7 @@ def gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
         if (
             not isinstance(model, str)
             or not model.startswith("gemini-")
-            or model not in model_pricing.MODEL_PRICES
+            or (name := model_pricing.priced_name(model, model_pricing.MODEL_PRICES)) is None
             or not isinstance(usage, dict)
             or not all(type(usage.get(key)) is int and usage[key] >= 0 for key in ("input_tokens", "output_tokens"))
             or type(usage.get("cache_read_tokens", 0)) is not int
@@ -384,5 +387,5 @@ def gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
             datetime.datetime.fromisoformat(entry["timestamp"])
         except ValueError:
             return None
-        models.add(model)
+        models.add(name)
     return models

@@ -35,6 +35,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   1回のトランザクションで、runnerが書かない所有者と起動元の列だけを替えるため、性質1〜5の書き込みとは重ならない。
   結果が新しい届け先へ1回だけ届くことは`direct_test.py`が確かめる。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
+  追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、`runner_admission_test.py`が扱う。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
@@ -51,6 +52,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。
 - 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`・`runner_client_delivery_test.py`・`steward_test.py`が扱う。
+- 起動枠を待つ間と、会話を開き直す間に届く中断は、`runner_admission_test.py`が扱う（この検査は枠の上限を使わない）。
+- 終わりを待たない中断（`timeout`が0）の後の強制終了は、`runner_client_test.py`が扱う。
 
 ## 性質と害
 
