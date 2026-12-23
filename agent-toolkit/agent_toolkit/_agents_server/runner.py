@@ -338,6 +338,7 @@ class Runner:
                 state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
                 manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
                 manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
+                admission.REPLY_AWAITED.set(launch.get("reply_awaited", True)),
             ):
                 response = await self.manager.start(
                     launch["model_type"],
@@ -380,7 +381,9 @@ class Runner:
         token = admission.CALLER_GONE.set(self.gone)
         self.opening = self.manager.request_id = message_id
         try:
-            response = await self.manager.start_handoff(previous, **body["options"])
+            options = dict(body["options"])
+            with admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)):
+                response = await self.manager.start_handoff(previous, **options)
         except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
             _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._revert(message_id, body, error_payload(error))

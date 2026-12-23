@@ -204,6 +204,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             model_type=model_type,
                             # 後任への交代と候補の切り替えは、動いている仕事を続ける。  # pyfltr: allow-comment
                             new=replaces is None,
+                            wait_limit=admission.START_WAIT_SECONDS if admission.REPLY_AWAITED.get() else None,
                         )
                 creation = _CreationProgress()
                 try:

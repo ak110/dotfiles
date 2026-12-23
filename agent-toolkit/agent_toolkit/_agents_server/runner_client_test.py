@@ -621,6 +621,50 @@ async def test_start_stopped_while_waiting_for_admission_is_not_restarted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("handoff", [False, True])
+@pytest.mark.parametrize("awaited", [True, False])
+async def test_only_a_launch_whose_reply_is_awaited_gives_up_waiting_for_a_slot(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    handoff: bool,
+    awaited: bool,
+) -> None:
+    """待つ上限の有無が、別のプロセスで動くrunnerまで届く。  pyfltr: allow-comment"""
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    working = 0
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
+    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(working, 0, 0))
+    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(admission, "START_WAIT_SECONDS", 0.1)
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        started = await mcp_tools.start(
+            str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
+        )
+        predecessor = started["session_id"]
+        await ended(predecessor)
+        working = 1
+
+        async def launch() -> Any:
+            with admission.REPLY_AWAITED.set(awaited):
+                if handoff:
+                    return await mcp_tools.start(handoff_from=predecessor)
+                return await _start(manager, caller, _Legacy())
+
+        task = asyncio.create_task(launch())
+        await asyncio.wait({task}, timeout=20 if awaited else 0.5)
+        if awaited:
+            with pytest.raises(ActionableError, match="担当を起動していない: 試験"):
+                await task
+            return
+        assert not task.done(), "受け付けた起動を、順番が来る前に失敗にした"
+        working = 0
+        await ended((await task)["session_id"])
+
+
+@pytest.mark.asyncio
 async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

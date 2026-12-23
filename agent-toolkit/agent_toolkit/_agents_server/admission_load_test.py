@@ -6,6 +6,7 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import pathlib
@@ -16,9 +17,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import admission
+from agent_toolkit._agents_server import admission, service_rpc
 from agent_toolkit._agents_server.admission_test import _write_status
-from agent_toolkit._common import storage_locations
+from agent_toolkit._common import delivery_class, storage_locations
 
 _CORES = 8
 _WIDE = admission.Limit(32, "agents_concurrency=4x")
@@ -50,8 +51,10 @@ class _Host:
         self.on_tick()
         await asyncio.sleep(0)
 
-    async def start(self, name: str, *, limit: admission.Limit = _WIDE, new: bool = True):
-        ticket = await admission.acquire(None, limit=limit, state_root=self.root, sleep=self.sleep, new=new)
+    async def start(self, name: str, *, limit: admission.Limit = _WIDE, new: bool = True, wait_limit: float | None = None):
+        ticket = await admission.acquire(
+            None, limit=limit, state_root=self.root, sleep=self.sleep, new=new, wait_limit=wait_limit
+        )
         self.started.append(self.now)
         self.run(name)
         ticket.release()
@@ -215,6 +218,21 @@ def test_lagging_load_average_does_not_let_the_queue_through_at_once(host: _Host
     line = admission.LOAD_FACTOR * _CORES
     assert line * 0.6 <= len(host.running) <= line * 1.5
     assert peak <= line * 1.5
+
+
+def test_waiting_start_reports_the_reason_before_the_caller_gives_up(host: _Host) -> None:
+    """依頼元が応答を待つ上限より先に、担当を作っていないことと理由を返し、待ちの記録を残さない。  pyfltr: allow-comment"""
+    host.run("busy")
+    with pytest.raises(admission.AdmissionTimeout) as raised:
+        asyncio.run(
+            host.start("new", limit=admission.Limit(1, "agents_concurrency=1"), wait_limit=admission.START_WAIT_SECONDS)
+        )
+    assert "agents_concurrency=1" in str(raised.value) and "担当を起動していない" in str(raised.value)
+    assert "もう一度出せる" in raised.value.next_action
+    assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
+    assert admission.observe(host.root, now=host.now).waiting == 0
+    timeout = inspect.signature(service_rpc.request).parameters["timeout"].default
+    assert admission.LOAD_INTERVAL_SECONDS < admission.START_WAIT_SECONDS < timeout - 30
 
 
 @pytest.mark.parametrize(("platform", "expected"), [("linux", (99.0, 8)), ("darwin", None), ("win32", None)])

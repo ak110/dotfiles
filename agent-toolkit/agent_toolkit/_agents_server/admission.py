@@ -44,8 +44,9 @@ import psutil
 
 from agent_toolkit._agents_server import manager_types, shared_layout
 from agent_toolkit._atk import config_settings, status_resources
-from agent_toolkit._common import agents_db, atomic_file, file_lock, status_reader, storage_locations
+from agent_toolkit._common import agents_db, atomic_file, delivery_class, file_lock, status_reader, storage_locations
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.next_action import ActionableError
 
 CONFIG_KEY = "agents_concurrency"
 DEFAULT_SETTING = "1.5x"
@@ -67,6 +68,13 @@ LOAD_INTERVAL_SECONDS = 180.0
 
 pyfltr: allow-comment
 """
+START_WAIT_SECONDS = 230.0
+"""応答を待つ依頼元がいる起動（`REPLY_AWAITED`）が、許可を待つ上限。
+
+依頼元が管理サービスの応答を待つ上限（`service_rpc.request`の270秒）より先に、理由を返す。
+
+pyfltr: allow-comment
+"""
 _RECENT_STARTS = "recent-starts"
 """最近始めた担当の時刻の記録。待ちの記録（`*.json`）と区別する名前にする。  pyfltr: allow-comment"""
 _WORKING_STATUSES = frozenset({"starting", "running"})
@@ -80,9 +88,26 @@ def exempt(model_type: object) -> bool:
 CALLER_GONE: contextvars.ContextVar[asyncio.Event | None] = contextvars.ContextVar("admission_caller_gone", default=None)
 """依頼元が応答を待たなくなった時に設定される事象。受付側が作り、許可を待つ起動だけが見る。  pyfltr: allow-comment"""
 
+REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("admission_reply_awaited", default=True)
+"""依頼元が起動の応答を待っているか。同期の`start`と交代は真で、待つ時間に上限がある。  pyfltr: allow-comment
+
+受付だけを先に返す`start_submit`と、起動の後に候補を切り替える処理は偽で、順番が来るまで待ち続ける。
+"""
+
 
 class CallerGone(Exception):
     """許可を待つ間に依頼元が応答を待たなくなったため、起動しなかった。  pyfltr: allow-comment"""
+
+
+class AdmissionTimeout(ActionableError):
+    """許可を待つ上限に達したため、起動しなかった。  pyfltr: allow-comment"""
+
+    def __init__(self, waited: float, reason: str) -> None:
+        super().__init__(
+            f"起動の許可を{waited:.0f}秒待っても空きが出なかったため、担当を起動していない: {reason}",
+            next_action="担当は作られていないので、同じ依頼をもう一度出せる。急がない仕事は、動いている担当が終わってから出す",
+        )
+        delivery_class.mark(self, delivery_class.RESENDABLE)
 
 
 def _waiting_on_children(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None) -> bool:
@@ -319,6 +344,7 @@ async def acquire(
     sleep: Callable[[float], object] | None = None,
     model_type: str | None = None,
     new: bool = False,
+    wait_limit: float | None = None,
 ) -> Admission:
     """起動の許可を得るまで待つ。`new`は新しい担当を増やす起動で、ホストの負荷が高い間も待たせる。
 
@@ -368,6 +394,8 @@ async def acquire(
                     reason = block
                 elif reason is None:
                     reason = f"先に頼まれた起動が待っている（{limit.source}）"
+                if wait_limit is not None and waited >= wait_limit:
+                    raise AdmissionTimeout(waited, reason or limit.source)
                 # 待機の継続を示す時刻を更新する。外から消された場合も依頼順を保てるよう、元の名前で書き直す。
                 _atomic_write(
                     ticket,
