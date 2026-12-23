@@ -28,44 +28,40 @@ class TellError(Exception):
     """伝言を受け付けなかった理由。画面へそのまま示す。  pyfltr: allow-comment"""
 
 
+def _require_notes(private_notes: pathlib.Path) -> None:
+    if not message_box.available(private_notes):
+        raise TellError(f"private-notesのGitリポジトリがありません: {private_notes}")
+
+
+def _post(private_notes: pathlib.Path, record: message_box.Message | str) -> dict[str, typing.Any]:
+    if isinstance(record, str):
+        raise TellError(record)
+    posted = message_box.post(private_notes, record)
+    return {
+        "id": message_box.ident_of(posted.stem, record),
+        "state": "undelivered",
+        "pushed": posted.pushed,
+        "has_remote": posted.has_remote,
+    }
+
+
 def tell(private_notes: pathlib.Path, text: str, *, keep: bool, to: str | None = None) -> dict[str, typing.Any]:
     """依頼文をユーザーの指示の欄に入れ、送信の時刻を発話の時刻とした伝言を保存してpushする。  pyfltr: allow-comment"""
     if not text.strip():
         raise TellError("依頼文が空です")
     if len(text) > process_loop_intervene.MAX_TEXT_CHARS:
         raise TellError(f"依頼文が長すぎます（{process_loop_intervene.MAX_TEXT_CHARS}文字まで）")
-    if not message_box.available(private_notes):
-        raise TellError(f"private-notesのGitリポジトリがありません: {private_notes}")
+    _require_notes(private_notes)
     said_at = datetime.datetime.now().astimezone().isoformat()
-    record = tell_cli.tell_record(text, said_at=said_at, keep=keep, to=to)
-    if isinstance(record, str):
-        raise TellError(record)
-    posted = message_box.post(private_notes, record)
-    return {
-        "id": message_box.ident_of(posted.stem, record),
-        "state": "undelivered",
-        "pushed": posted.pushed,
-        "has_remote": posted.has_remote,
-    }
+    return _post(private_notes, tell_cli.tell_record(text, said_at=said_at, keep=keep, to=to))
 
 
 def release(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any]:
     """解除まで続けて守る指示を解除する伝言を保存してpushする。  pyfltr: allow-comment"""
     if not ident.startswith(_IDENT_PREFIX):
         raise TellError("伝言のIDではありません")
-    if not message_box.available(private_notes):
-        raise TellError(f"private-notesのGitリポジトリがありません: {private_notes}")
-    record = tell_cli.tell_record(None, release=ident)
-    if isinstance(record, str):
-        raise TellError(record)
-    posted = message_box.post(private_notes, record)
-    return {
-        "id": message_box.ident_of(posted.stem, record),
-        "release": ident,
-        "state": "undelivered",
-        "pushed": posted.pushed,
-        "has_remote": posted.has_remote,
-    }
+    _require_notes(private_notes)
+    return {**_post(private_notes, tell_cli.tell_record(None, release=ident)), "release": ident}
 
 
 def status(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any] | None:

@@ -18,6 +18,7 @@ import pathlib
 from typing import Literal, TypedDict
 
 import platformdirs
+from agent_toolkit._common import json_file
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
@@ -53,11 +54,7 @@ def truncate_tail(text: str) -> str | None:
 
 def read() -> dict[str, object]:
     """保存済みの記録を読む。旧形式や壊れた記録も読むため、外部の入力として項目を固定しない。  pyfltr: allow-comment"""
-    try:
-        loaded = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
+    return json_file.read_object(REPORT_PATH) or {}
 
 
 def _write(payload: dict[str, object]) -> None:

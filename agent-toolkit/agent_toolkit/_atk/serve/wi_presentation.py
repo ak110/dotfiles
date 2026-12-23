@@ -25,7 +25,7 @@ from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi.formatters import uwi_question_line
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
-from agent_toolkit._common import wi_archive
+from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._common.markdown_headings import normalize_newlines, top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -67,13 +67,8 @@ def _terminal_processing_time(text: str) -> datetime.datetime | None:
     timestamps = [line.removeprefix(prefix) for line in section if line.startswith(prefix)]
     if len(timestamps) != 1:
         return None
-    try:
-        parsed = datetime.datetime.fromisoformat(timestamps[0])
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return None
-    return parsed.astimezone(datetime.UTC)
+    parsed = display_time.parse_aware(timestamps[0])
+    return None if parsed is None else parsed.astimezone(datetime.UTC)
 
 
 def _without_source_frontmatter(message: str) -> str:

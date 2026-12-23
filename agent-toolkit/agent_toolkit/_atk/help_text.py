@@ -653,6 +653,10 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
                 f"Codexではfunctions.execの中でtools.mcp__agents_server__{value}(...)を呼ぶ。"
                 "名前と引数は同じexec内のALL_TOOLSで確かめる",
             )
+        if action.dest == "wi_subcommand" and value == "append":
+            raise argparse.ArgumentError(
+                action, "追記はeditで行います。次の操作: `atk wi edit <WI> --append --body-file <追記の原稿>`を実行する"
+            )
         super()._check_value(action, value)
 
     @typing.override
