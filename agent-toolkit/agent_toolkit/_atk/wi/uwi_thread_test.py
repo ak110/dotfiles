@@ -46,6 +46,15 @@ def _thread(path: pathlib.Path) -> uwi_thread.Thread:
     return uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8")))
 
 
+def _last_id(path: pathlib.Path) -> str | None:
+    post = uwi_thread.last_user_post(path.read_text(encoding="utf-8"))
+    return None if post is None else post.id
+
+
+def _reply(notes: pathlib.Path, path: pathlib.Path, body: str, question: uwi_thread.QuestionInput | None = None) -> None:
+    uwi_reply.reply_uwi(notes, filename=path.name, body=body, question=question, read_post=_last_id(path))
+
+
 @pytest.fixture
 def notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     root = _setup_notes(tmp_path)
@@ -91,18 +100,18 @@ def test_awaiting_and_pending_follow_posts(notes: pathlib.Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert not uwi_scan.is_uwi_answered(text)
     assert not uwi_scan.has_pending_user_post(text)
-    uwi_reply.reply_uwi(notes, filename=path.name, body="確認中です。")
+    _reply(notes, path, body="確認中です。")
     text = path.read_text(encoding="utf-8")
     assert not uwi_scan.is_uwi_answered(text), "回答前の経過の返事は回答待ちを保つ"
     assert uwi_module.answer_uwi(notes, filename=path.name, answer="A")
     text = path.read_text(encoding="utf-8")
     assert uwi_scan.is_uwi_answered(text)
     assert uwi_scan.has_pending_user_post(text)
-    uwi_reply.reply_uwi(notes, filename=path.name, body="Aで進めます。")
+    _reply(notes, path, body="Aで進めます。")
     text = path.read_text(encoding="utf-8")
     assert uwi_scan.is_uwi_answered(text), "回答後の返事は回答待ちに戻さない"
     assert not uwi_scan.has_pending_user_post(text), "どの種類のエージェントの投稿でも未処理の投稿は解消する"
-    uwi_reply.reply_uwi(notes, filename=path.name, body="", question=_question("どの順にしますか？", ("新しい順", "古い順")))
+    _reply(notes, path, body="", question=_question("どの順にしますか？", ("新しい順", "古い順")))
     text = path.read_text(encoding="utf-8")
     assert not uwi_scan.is_uwi_answered(text), "聞き直しで回答待ちに戻る"
     assert uwi_scan.answer_label(text) == "unanswered"
@@ -111,7 +120,7 @@ def test_awaiting_and_pending_follow_posts(notes: pathlib.Path) -> None:
 def test_question_answer_reply_from_user_without_answer(notes: pathlib.Path) -> None:
     path = _write_thread(notes, "20261214-000000-002.md", uwi_thread.new_question_thread(_question()))
     assert uwi_module.answer_uwi(notes, filename=path.name, answer="Bを選ぶと何が起きますか？")
-    uwi_reply.reply_uwi(notes, filename=path.name, body="Bでは名前順になります。")
+    _reply(notes, path, body="Bでは名前順になります。")
     text = path.read_text(encoding="utf-8")
     assert uwi_scan.is_uwi_answered(text)
     assert not uwi_scan.has_pending_user_post(text)
@@ -125,7 +134,7 @@ def test_user_can_edit_or_cancel_only_until_next_agent_post(notes: pathlib.Path)
     assert uwi_module.answer_uwi(notes, filename=path.name, answer="", edit_latest=True, allow_clear=True)
     assert not uwi_scan.is_uwi_answered(path.read_text(encoding="utf-8"))
     assert uwi_module.answer_uwi(notes, filename=path.name, answer="A", edit_latest=True, allow_clear=True)
-    uwi_reply.reply_uwi(notes, filename=path.name, body="了解しました。")
+    _reply(notes, path, body="了解しました。")
     with pytest.raises(WebInputError, match="取り消せる回答"):
         uwi_module.answer_uwi(notes, filename=path.name, answer="", edit_latest=True, allow_clear=True)
     assert uwi_module.answer_uwi(notes, filename=path.name, answer="やはりB", edit_latest=True, allow_clear=True)
@@ -171,7 +180,7 @@ def test_approval_follows_latest_user_post_after_latest_question(notes: pathlib.
     assert not _approval_matches(path), "エージェントだけが投稿した間は承認にならない"
     uwi_module.answer_uwi(notes, filename=path.name, answer="許可する")
     assert _approval_matches(path), "問いの直後の許可"
-    uwi_reply.reply_uwi(notes, filename=path.name, body="実行します。")
+    _reply(notes, path, body="実行します。")
     assert _approval_matches(path), "許可の後の返事は承認を保つ"
     uwi_module.answer_uwi(notes, filename=path.name, answer="やはり止めてください")
     assert not _approval_matches(path), "許可の後の別の投稿で最新が有効になる"
@@ -192,7 +201,7 @@ def test_reask_invalidates_previous_permission(notes: pathlib.Path) -> None:
         "不要（認可）",
         body="```json\n" + operation_approvals.request_display(_REQUEST) + "\n```",
     )
-    uwi_reply.reply_uwi(notes, filename=path.name, body="", question=reask)
+    _reply(notes, path, body="", question=reask)
     assert not _approval_matches(path), "聞き直しより前の許可は新しい問いの承認に使わない"
     uwi_module.answer_uwi(notes, filename=path.name, answer="許可しない")
     assert not _approval_matches(path), "新しい問いへ許可しなければ承認にならない"
@@ -267,7 +276,7 @@ def test_report_reply_becomes_pending_and_not_awaiting(notes: pathlib.Path) -> N
     assert not uwi_scan.has_pending_user_post(text)
     uwi_module.answer_uwi(notes, filename=path.name, answer="この件を詳しく教えてください")
     assert uwi_scan.has_pending_user_post(path.read_text(encoding="utf-8"))
-    uwi_reply.reply_uwi(notes, filename=path.name, body="詳しくは次のとおりです。")
+    _reply(notes, path, body="詳しくは次のとおりです。")
     assert not uwi_scan.has_pending_user_post(path.read_text(encoding="utf-8"))
 
 
@@ -277,7 +286,7 @@ def test_reask_after_report_reply_counts_as_awaiting(notes: pathlib.Path) -> Non
     )
     uwi_module.answer_uwi(notes, filename=path.name, answer="これはどちらで直しますか")
     assert uwi_scan.answer_label(path.read_text(encoding="utf-8")) == "report", "返信の後もエージェントの問いが無い間は報告"
-    uwi_reply.reply_uwi(notes, filename=path.name, body="", question=_question("AとBのどちらで直しますか？"))
+    _reply(notes, path, body="", question=_question("AとBのどちらで直しますか？"))
     text = path.read_text(encoding="utf-8")
     assert not uwi_scan.is_report(text)
     assert uwi_scan.answer_label(text) == "unanswered"
@@ -360,7 +369,13 @@ def test_closing_reply_is_a_post_and_dispositions_stay_required(notes: pathlib.P
     uwi_module.answer_uwi(notes, filename=path.name, answer="A")
     with pytest.raises(WebInputError):
         _close(notes, path.name, "adopt", "Aで反映しました。")
-    _close(notes, path.name, "adopt", "Aで反映しました。", json.dumps({path.name: {"reason": "選好の回答で保存対象外"}}))
+    _close(
+        notes,
+        path.name,
+        "adopt",
+        "Aで反映しました。",
+        json.dumps({path.name: {"reason": "選好の回答で保存対象外", "post": _last_id(path)}}),
+    )
     thread = _thread(path)
     assert thread.posts[-1].kind == uwi_thread.KIND_CLOSING
     assert thread.posts[-1].body == "Aで反映しました。"
@@ -371,7 +386,9 @@ def test_closing_reply_is_a_post_and_dispositions_stay_required(notes: pathlib.P
 def test_reply_after_close_reopens_to_inbox(notes: pathlib.Path) -> None:
     path = _write_thread(notes, "20261214-000000-011.md", uwi_thread.new_question_thread(_question()))
     uwi_module.answer_uwi(notes, filename=path.name, answer="A")
-    _close(notes, path.name, "reject", "今回は見送ります。", json.dumps({path.name: {"reason": "見送り"}}))
+    _close(
+        notes, path.name, "reject", "今回は見送ります。", json.dumps({path.name: {"reason": "見送り", "post": _last_id(path)}})
+    )
     assert entries.entry_state_of(path) == "rejected"
     assert uwi_module.answer_uwi(notes, filename=path.name, answer="なぜ見送るのですか？")
     text = path.read_text(encoding="utf-8")
@@ -393,7 +410,7 @@ def test_conversation_delivery_once_per_user_post(notes: pathlib.Path) -> None:
     uwi_module.answer_uwi(notes, filename=path.name, answer="A")
     assert deliver() == {"github.com/example/foo": [path.name]}
     assert deliver() == {}, "同じ投稿は二度届けない"
-    uwi_reply.reply_uwi(notes, filename=path.name, body="", question=_question("本当に？", ("はい", "いいえ")))
+    _reply(notes, path, body="", question=_question("本当に？", ("はい", "いいえ")))
     uwi_module.answer_uwi(notes, filename=path.name, answer="はい")
     assert deliver() == {"github.com/example/foo": [path.name]}, "聞き直し後の回答も届く"
     assert path.name in state["uwi_awaiting_answer"]
@@ -432,7 +449,7 @@ def test_legacy_format_unchanged(notes: pathlib.Path) -> None:
     uwi_module.answer_uwi(notes, filename=path.name, answer="", allow_clear=True)
     assert not uwi_scan.is_uwi_answered(path.read_text(encoding="utf-8"))
     with pytest.raises(WebInputError, match="旧形式"):
-        uwi_reply.reply_uwi(notes, filename=path.name, body="", question=_question())
+        _reply(notes, path, body="", question=_question())
 
 
 def test_user_own_question_can_be_edited_until_agent_posts() -> None:
@@ -485,7 +502,13 @@ def test_user_cannot_confirm_report_with_pending_reply(notes: pathlib.Path, monk
     assert entries.entry_state_of(path) == "inbox"
 
     # エージェントが閉じる経路（--replyと--answer-dispositions）は今どおり閉じられる。  pyfltr: allow-comment
-    _close(notes, path.name, "adopt", "名前順にもできます。", json.dumps({path.name: {"reason": "質問への回答で保存対象外"}}))
+    _close(
+        notes,
+        path.name,
+        "adopt",
+        "名前順にもできます。",
+        json.dumps({path.name: {"reason": "質問への回答で保存対象外", "post": _last_id(path)}}),
+    )
     assert entries.entry_state_of(path) == "adopted"
 
     # エージェントの返事の後は、ユーザーが確認できる。  pyfltr: allow-comment
@@ -493,6 +516,6 @@ def test_user_cannot_confirm_report_with_pending_reply(notes: pathlib.Path, monk
         notes, "20261214-000000-031.md", uwi_thread.new_report_thread("# 報告: 通知\n\n本文"), question_type="report"
     )
     uwi_module.answer_uwi(notes, filename=other.name, answer="名前順にもできますか？")
-    uwi_reply.reply_uwi(notes, filename=other.name, body="できます。")
+    _reply(notes, other, body="できます。")
     assert transitions.transition_entries(notes, action="adopt", filenames=[other.name], now=now)
     assert entries.entry_state_of(other) == "adopted"

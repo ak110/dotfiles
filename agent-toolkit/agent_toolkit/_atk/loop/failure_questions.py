@@ -10,6 +10,7 @@ from typing import Any
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import plugin_manifest
 
 
@@ -126,12 +127,17 @@ def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> None
         raise ValueError(f"復旧した失敗とUWIの記録が一致しません: {name}")
     if layout.entry_state_of(path, text) != "inbox" or uwi_scan.is_uwi_answered(text):
         return
-    transitions.transition_entries(
-        notes,
-        filenames=[name],
-        action="adopt",
-        target_repo=_repository(),
-        note="操作の失敗が続かなくなったため、確認は不要になりました。",
-        now=datetime.datetime.now(datetime.UTC),
-        actor_is_agent=True,
-    )
+    try:
+        transitions.transition_entries(
+            notes,
+            filenames=[name],
+            action="adopt",
+            target_repo=_repository(),
+            note="操作の失敗が続かなくなったため、確認は不要になりました。",
+            now=datetime.datetime.now(datetime.UTC),
+            actor_is_agent=True,
+        )
+    except WebInputError:
+        # 上で読んだ後に回答が付いた時は、保存のロックの中の照合が拒む。回答を読む担当に任せて残す。  # pyfltr: allow-comment
+        if not uwi_scan.is_uwi_answered(layout.entry_path(notes, name).read_text(encoding="utf-8")):
+            raise
