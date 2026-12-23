@@ -11,33 +11,25 @@ description: >
 ## 目的
 
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・独立検収・統合・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
-選定と配分は`agent-toolkit:process-wi/references/selection.md`、レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`を参照する。
-引き渡しの受領と、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`を参照する。
-Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照する。
-`lane-run`の下調べ・実装は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`に置く。
-`lane-run`の検収は`agent-toolkit:process-wi/references/lane-run/reviewer.md`に置く。
+レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`、引き渡しの受領とまれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`にある。
+`lane-run`の下調べと実装の手順は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`にある。
+検収の手順は`agent-toolkit:process-wi/references/lane-run/reviewer.md`にある。
 
 ## 主な手順
 
-### オーケストレーターの手順
-
-#### 選定
+### 選定とレーン分け
 
 `atk config repos list`の系統ごとに公開検収まで進める。
-`atk wi list --help`の例と`atk run-script pick-wi-check`で、依存・前提を満たし保留・回答待ちでないAWIを選ぶ。
+AWIの選び方、割り当ての順、レーンへの分け方と準備は`agent-toolkit:process-wi/references/selection.md`に従う。
 
-#### レーン分けと配分
+### 統合・公開を行える場所
 
 マージ用AWIの選定・統合・公開は、公開担当が未設定なら行ってよい。
 設定済みの時は、常駐なら自分の場所が公開担当の時、会話から起動したなら担当の常駐の停止を確かめた時に限る（同じ場所でも確かめる。応答なしや照会先なしは停止ではない）。
 公開担当は`atk config repos list`、稼働は`atk wi process-loop status`で確かめる。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従い渡す。
-割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
-自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
-通常のAWIは8〜12件ずつ、書込先が重なるものを優先して束ねる（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
-複数件か複雑な変更だけ処理対象WI一覧を作る。
 
-#### 進行の観測
+### 進行の観測
 
 レーン担当は計画から統合（統合できない場所では`atk lane handoff`による引き渡し）まで返事を待たずに進むため、オーケストレーターは`plan_ready`と`integration_ready`に返事をしない。
 `atk agents wait`等で`integrated`・`blocked`と終了の返却（`統合完了`・`引き渡し完了`）を受け取り、停滞・`blocked`時は記録から継続・交代・差し戻しを決める。
@@ -48,19 +40,11 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 後任へ渡す条件は、担当が規範（`agent-toolkit:delegate/references/subagent.md`「返却と終了」）と容量の通知から判断する。
 委譲プロンプトへ写すと通知の前提が抜け、着手前の担当まで交代して、後任が資料とコードを読み直す。
 
-#### 監査担当のDependabot判定
+### 監査
 
-GitHubの単回選定前と常駐の監査通知時は`agent-toolkit:process-wi/references/review-audit.md`で監査を手配する。
-監査担当は`pending`の`default_branch`の`revision`で次を判定する。
+GitHubの単回選定前と常駐の監査通知時は、`agent-toolkit:process-wi/references/review-audit.md`でCopilotの指摘とDependabotのアラートの監査を手配する。
 
-- `edit`が`allow`のリポジトリで、マニフェスト不在（404）か、ロックファイルの解決版が当該エコシステムの規則で修正済みと確かめたアラートだけを却下する。
-  却下理由は280文字以内でマニフェスト・パッケージ・確認SHA・両版または不在を示し、`agent-toolkit:review-external-writes`で点検する。
-  API成功・番号一致・`state=dismissed`で確定し、誤却下は`open`に戻す。
-- ベースだけ修正済みなら反映待ち、脆弱な版が残るか修正版不明・比較不能なら要修正として開いたまま報告する。
-- 却下確定・反映待ち・要修正だけ`atk review-audit mark --repo <owner/repo> --revision <確認SHA> dependabot:<番号>`で記録する。
-  却下失敗と未判定は再取得へ残す。
-
-#### 公開の時機と単位（オーケストレーターの判断基準）
+### 公開の時機と単位（オーケストレーターの判断基準）
 
 単回実行は選定分のレーン完了後に公開する。
 常駐は統合のたびに`publication`で統合先（dotfilesでは`origin/develop`）へpushし、便を待たない。
@@ -75,41 +59,9 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 単回でも全件処置・最終化済みで未統合差分がなく、使い終えたレーンの統合報告と検証結果をレーン外へ引き継ぐ。
 `publication`の`回収するレーン`（直接公開は`publish-candidate`の`--lane-record`）に渡して送信後に回収し、残りは理由解消と公開検収の後に`atk lane delete --record <所有登録>`で回収する。
 
-### レーン担当の工程
-
-着手から統合・引き渡し・報告までの手順は`agent-toolkit:process-wi/references/lane.md`に置く。
-単回の`process-wi`で複数のレーンを動かす時も同じ手順とする。
-
-### 公開担当の手順
-
 公開担当の手順は`agent-toolkit:publish-changes/SKILL.md`に置き、CIの失敗は同書「CI修正」に従って直してから再投入する。
-公開担当とレーン担当が`ユーザー操作依頼:`を返したら、オーケストレーターは`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
-
-#### 反映後の観測と効果記録
-
-再開時は最新の記録が観測だけなら再実装せず観測から始める。
-今できる確認を終え、公開後の必須確認だけが残るAWIは`延期adopt`とする。
-統合前に次のコマンドで再開記録を保存する。
-判定は保存した値（frontmatterの`observation`）だけを読み、本文の`## 反映後の観測の再開記録`は値から作った表示なので、本文を直しても再開の判定は変わらない。
-
-```sh
-atk wi record-observation <AWI> --commit <承認HEADに含まれる完全OID> --remaining-file <未達条件・担当・観測先・契機・手段を書いたファイル> --earliest <時差付きISO 8601かunknown> --deadline <時差付きISO 8601の確認期限> --plan <拡張子付きファイル名か計画なし>
-```
-
-更新する時は、変わった値だけを同じコマンドで渡す。
-反映を確かめたら`--reflected-head <実装を含む公開済み完全OID> --reflected-at <時差付きISO 8601> --reflected-result <原本の所在と観測版>`を、待ちがなければ`--no-wait`も渡す。
-公開検収までは`processing`を保ち、自然発生待ちは最終化後に`pick-wi-check`（選定原本なしなら`atk lane delete --lane <割当識別子>`）の`--handoff-observation <WI>`で引き渡す。
-観測だけを残して担当が終了し、`inbox`へ戻ったAWIは、観測できる最も早い時刻まで選定しない。
-時刻が不明なら反映の記録か確認期限を待つ。
-達成時は実装commitを関連付けて採用する。
-未観測なら到達できる環境と起動元を調べ、自力で整えられる前提は自分で整える。
-動作確認が自分でできない時の扱いは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」に従う。
-実行レビューの判定と、ユーザーの画面・設定・クリップボードに触れずに行える確認の結果で採否を決め、確かめられない項目を未確認として`## 処理結果`に書く。
-既知の不良と、明示された要件の未達は、未確認に含めない。
-将来の観測時刻が分かれば既存の遅い期限を保って冷却期限を設定し、不明で後から自力で確認できるなら`processing`で期限までに再確認する。
-観測で未達が判明したら、観測commit・未達条件・操作・実結果・証拠の所在をファイルに書き、`atk wi record-observation <AWI> --resume reimplement --remaining-file <ファイル>`で保存する。
-`atk wi return-to-inbox`で戻すのは公開検収・記録保存・統合済みのマージ指定解除・待ち期限の設定や解除を確認してからとする。
-反映後の稼働観測や事後検証が完成条件に含まれるAWIは、観測結果を確認してWIまたは効果記録へ追記し、即時解消できない異常があればロールバックまたは後続AWI起票で対処する。
+公開担当とレーン担当が`ユーザー操作依頼:`を返したら、`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
+公開後にしか確かめられない条件が残るAWIは、`agent-toolkit:process-wi/references/integration.md`「反映後の観測と効果記録」に従う。
 
 ## 注意点
 

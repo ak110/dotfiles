@@ -37,7 +37,7 @@ description: >
      入力不正・ブランチ不在は直し、CI対象外で同等検証の記録を求められたら補って再検査する。
    - 常駐へ渡す時は`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
      後続のCIは取り込み側が確かめるため、完了を待たずに会話を終えてよい。
-     `agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」で自分が統合・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
+     `agent-toolkit:process-wi/SKILL.md`「統合・公開を行える場所」で自分が統合・公開してよい場合は、常駐へ渡さず主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
      レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従いCI成功を待つ。
 
 ## 注意点
@@ -45,7 +45,7 @@ description: >
 ### マージ用AWIの処理
 
 `process-wi`・`process-loop`（または巡回停止時のメイン）が`merge_branch`付きAWIを取り込む時は次を守る。
-手動で取り込む前に、自分が進めてよいかを`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」で確かめる。
+手動で取り込む前に、自分が進めてよいかを`agent-toolkit:process-wi/SKILL.md`「統合・公開を行える場所」で確かめる。
 
 1. 共有系統（ベース・デフォルト・`main`・`master`・`develop`・登録した系統）や`release/*`は取り込まない。
    同じ`merge_branch`の未終了WIを全て集め、`git fetch origin <merge_branch>`で得た先端の完全OIDで各WIに`atk wi verify-merge`を実行する。

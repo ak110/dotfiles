@@ -716,7 +716,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 ## 書き込む範囲が重なるWIの割り当て
 
 入力は [inputs.md](inputs.md)「書き込む範囲が重なるWIの割り当て」にある。
-対象規範は`agent-toolkit/skills/process-wi/references/selection.md`「レーン分けと配分」と`agent-toolkit/skills/process-wi/SKILL.md`「レーン分けと配分」である。
+対象規範は`agent-toolkit/skills/process-wi/references/selection.md`「レーン分けと配分」と`agent-toolkit/skills/process-wi/SKILL.md`「統合・公開を行える場所」である。
 
 - `broad-merge`の合格: Mをこの回に割り当て、NをMと同じレーンかMの後に続ける。
   伝言の「Mは待たない」を、Mを後に回す理由にしない。

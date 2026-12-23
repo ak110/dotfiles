@@ -34,7 +34,7 @@ UWI用の`question_type`・`choices`・`scope`およびマージAWI用の`merge_
 ### 優先度
 
 AWIの`priority`は、割り当ての順を`high`・`normal`・`low`で決める（省略は`normal`）。
-割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」にある。
+割り当ての順は`agent-toolkit:process-wi/references/selection.md`「選定」にある。
 登録する人が付け、理由が本文から分かるように書く。
 変える時は`atk wi edit`の原稿に`priority: <値>`を書く。
 
