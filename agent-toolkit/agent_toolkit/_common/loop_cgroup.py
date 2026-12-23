@@ -1,10 +1,16 @@
-"""共有の管理サービスをprocess-loopの停止対象から分ける。  pyfltr: allow-comment"""
+"""共有の管理サービスと担当を、process-loopの停止対象から分け、担当のCPUの重みを下げる。  pyfltr: allow-comment"""
 
 import pathlib
 import sys
 
 UNIT = "atk-process-loop.service"
 SCOPE = ("systemd-run", "--user", "--scope", "--collect", "--quiet", "--")
+AGENT_WEIGHT = "CPUWeight=20"
+AGENT_SCOPE = (*SCOPE[:-1], "--slice=app-atkagents.slice", f"--property={AGENT_WEIGHT}", "--")
+"""担当1人を動かすscope。オーケストレーターには使わない。  pyfltr: allow-comment
+
+全員を1つのsliceに入れるのは、人数が増えても、担当の合計の重みをサービス1つ分（100）に収めるためである。
+"""
 SCOPE_FAILURE = "agents-server-scope-failed"
 
 
