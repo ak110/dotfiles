@@ -342,7 +342,7 @@ class RecordSummaryIndex:
             }
             self._dirty = False
             self._saved_at = time.monotonic()
-        content = json.dumps({"version": self._CACHE_VERSION, "records": records}, ensure_ascii=False, separators=(",", ":"))
+        content = json.dumps({"version": self._CACHE_VERSION, "records": records}, separators=(",", ":"))
         try:
             atomic_write(path, content)
         except OSError as error:

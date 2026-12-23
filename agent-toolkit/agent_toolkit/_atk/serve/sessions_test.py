@@ -8,8 +8,9 @@ import typing
 import pytest
 
 from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk.serve import app as serve_app
+from agent_toolkit._atk.serve import config, sessions, sessions_models, state
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
-from agent_toolkit._atk.serve import sessions, sessions_models
 from agent_toolkit._testing import serve_remote_support
 from agent_toolkit._testing.serve_sessions_support import (
     _claude_record,
@@ -100,6 +101,23 @@ async def test_unconfirmed_helper_stop_blocks_reconnect_until_same_process_stops
 )
 def test_remote_record_path_is_validated_before_ssh(raw: str, expected: bool) -> None:
     assert sessions.is_safe_remote_record_path(raw) is expected
+
+
+@pytest.mark.asyncio
+async def test_half_of_a_cut_emoji_in_one_record_keeps_the_list_readable(tmp_path: pathlib.Path) -> None:
+    record = _claude_record(tmp_path)
+    text = record.read_text(encoding="utf-8")
+    record.write_text(text.replace(json.dumps("やあ", ensure_ascii=False), '"やあ\\ud83d"'), encoding="utf-8")
+    context = _context(tmp_path, state_dir=tmp_path / "state")
+    app = serve_app.create_app(
+        tmp_path / "notes", config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path), sessions_context=context
+    )
+
+    response = await app.test_client().get("/api/sessions/list")
+
+    assert response.status_code == 200
+    assert "やあ?" in await response.get_data(as_text=True)
+    assert (tmp_path / "state" / "serve" / "session-list.json").is_file()
 
 
 @pytest.mark.asyncio

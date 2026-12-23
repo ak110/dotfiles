@@ -174,7 +174,7 @@ def _save_local_list(path: pathlib.Path | None, entries: list[SessionSummary]) -
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, json.dumps({"sessions": [entry.to_json() for entry in entries]}, ensure_ascii=False))
+        atomic_write(path, json.dumps({"sessions": [entry.to_json() for entry in entries]}))
     except OSError as error:
         logger.debug("セッション一覧を保存できません: %s: %s", path, error)
 
