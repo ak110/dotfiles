@@ -92,7 +92,7 @@
   語だけでは意味や参照を判定できないため、前後の段落と参照先も読む
 - 当てはまる条件: 日本語の文書やコメントを持つ
 - 適用方法: 読み手が読む範囲で通読し、省略を補い、別文書の節には文書名を添え、移設前後の指示語も確かめ、意味・条件・拘束力・専門用語を保って文を書き直す
-- 参照先: `github.com/ak110/dotfiles`の`docs/guide/`と`agent-basics/skills/writing-standards/references/writing.md`
+- 参照先: `github.com/ak110/dotfiles`の`docs/guide/`と`agent-basics/skills/writing-standards/SKILL.md`
 - 適用済みの見分け方: 各文の主体・対象・動作が文脈から決まり、文書名と節名から参照先へ到達でき、識別子を保った自然な説明になっている
 
 ## 固有の規範を作業順と読込単位で整理する

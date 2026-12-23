@@ -214,7 +214,7 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 - 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
 - 取り込んだ資料と取り込み先:
   - `skills/technical-writing/SKILL.md`「Pick the mode first」「One document, one mode.」。
-    取り込み先は`skills/writing-standards/references/writing-genres.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/writing-standards/references/tone-examples.md`と同じスキルの`SKILL.md`。
   - `skills/principle-build-the-lever/SKILL.md`「Do the first unit by hand…」。
     取り込み先は`skills/coding-standards/SKILL.md`。
   - `skills/principle-type-system-discipline/SKILL.md`「Brand semantic primitives.」。
