@@ -17,8 +17,14 @@ from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import show as _wi_show
+from agent_toolkit._atk.wi import unattended_returns
 from agent_toolkit._atk.wi import waits as _waits
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
+from agent_toolkit._atk.wi.constants import (
+    WI_NEXT_STEP_KEY,
+    WI_NEXT_STEP_MISSING_KEY,
+    WI_STATE_INBOX,
+    normalized_wi_type,
+)
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
 from agent_toolkit._atk.wi.mutations.transitions import Cooldown, apply_bulk_transition, transition_entries
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -49,6 +55,25 @@ def _cooldown(args: argparse.Namespace) -> Cooldown:
             next_action="待ちを外すなら--cooldown-until ''だけを、再確認で待ち直すなら--recheckだけを指定する",
         )
     return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck, clear)
+
+
+def _next_step(args: argparse.Namespace) -> str | None:
+    return " ".join((getattr(args, "next_step", None) or "").split()) or None
+
+
+def _report_next_step(private_notes: pathlib.Path, filenames: list[str]) -> None:
+    missing = []
+    for filename in filenames:
+        parsed = _frontmatter.parse_frontmatter(_wi_entries.entry_path(private_notes, filename).read_text(encoding="utf-8"))
+        data = parsed[0] if parsed is not None else {}
+        if data.get(WI_NEXT_STEP_MISSING_KEY):
+            missing.append(filename)
+        elif kept := data.get(WI_NEXT_STEP_KEY):
+            print(f"{filename}に残る次の一手: {kept}")
+    if missing:
+        _outcome.report_warning(
+            f"次の一手も待ちもないまま戻した: {'、'.join(missing)}", next_action=unattended_returns.RECORD_NEXT_STEP
+        )
 
 
 def _single_target_repo(target_repo: str | typing.Iterable[str] | None) -> str | None:
@@ -100,6 +125,7 @@ def _bulk_transition(
             actor_is_agent=actor_is_agent,
             answer_dispositions=getattr(args, "answer_dispositions", None),
             user_instruction=getattr(args, "user_instruction", False),
+            next_step=_next_step(args),
         )
 
     filenames = _bulk.bulk_apply_entries(
@@ -179,6 +205,8 @@ def _transition(
     if list_paths:
         for filename in filenames:
             print(_wi_entries.entry_path(private_notes, filename))
+    if action == "return-to-inbox":
+        _report_next_step(private_notes, filenames)
     _report_user_fields(private_notes, filenames, starting=action == "start-processing")
 
 
@@ -282,6 +310,7 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         named_options=lambda: {
             "state": args.state,
             "cooldown": _cooldown(args),
+            "next_step": _next_step(args),
             "force_lease_reason": getattr(args, "force_lease", None),
         },
     )

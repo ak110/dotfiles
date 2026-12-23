@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
+    WI_NEXT_STEP_KEY,
     WI_OBSERVED_BY_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
@@ -121,6 +122,8 @@ def _apply_transition(
     actor_is_agent: bool,
     closing_reply: str | None = None,
     handoff: dict[str, tuple[str, str]] | None = None,
+    next_step: str | None = None,
+    unassigned: bool = False,
 ) -> None:
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
@@ -162,6 +165,11 @@ def _apply_transition(
         if handoff and path.name in handoff:
             data["merge_branch"], result = handoff[path.name]
             body = body.rstrip() + "\n\n" + result
+        if action == "return-to-inbox":
+            if next_step is not None:
+                data[WI_NEXT_STEP_KEY] = next_step
+            elif not unassigned and data.get("state") == WI_STATE_PROCESSING:
+                _frontmatter.note_missing_next_step(data)
         data["state"] = destination_name
         if action in {"adopt", "reject"} and not actor_is_agent:
             data.pop("unconfirmed_reply", None)
@@ -280,12 +288,13 @@ def transition_entries(
     unassigned: bool = False,
     handoff: dict[str, tuple[str, str]] | None = None,
     validate_start: collections.abc.Callable[[], bool] | None = None,
+    next_step: str | None = None,
 ) -> list[str]:
     """項目の状態を移す。
 
     `closing_reply`は、閉じるスレッド形式のUWIへ残すユーザーへの最後の一言とする（adopt・rejectだけ）。
     `unassigned`は、担当が引き継ぐ前に割り当てをやめた差し戻しを表す。
-    試して戻した項目として次の一手を求められないようcommitの件名を分け、レーンの登録にも返却を残さない。
+    試して戻した項目として次の一手を求められないよう未記録の印を付けず、レーンの登録にも返却を残さない。
     pyfltr: allow-comment
     """
     cooldown = cooldown or Cooldown()
@@ -381,6 +390,8 @@ def transition_entries(
             actor_is_agent=actor_is_agent,
             closing_reply=closing_reply,
             handoff=handoff,
+            next_step=next_step,
+            unassigned=unassigned,
         )
         for path in attachment_paths:
             path.unlink()
@@ -414,6 +425,7 @@ def apply_bulk_transition(
     actor_is_agent: bool = False,
     answer_dispositions: str | None = None,
     user_instruction: bool = False,
+    next_step: str | None = None,
 ) -> list[str]:
     cooldown = cooldown or Cooldown()
     paths = [entry[0] for entry in candidates]
@@ -447,6 +459,7 @@ def apply_bulk_transition(
             cooldown=cooldown,
             answer_notes=answer_notes,
             actor_is_agent=actor_is_agent,
+            next_step=next_step,
         )
         message = _transition_commit_message(action, len(paths), note)
         changed = restoration.changes(paths)
