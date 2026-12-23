@@ -432,12 +432,17 @@ class Spending:
             return False
         if status.unlimited or status.budget_usd is None:
             return True
-        estimate = self.estimate_usd(status.engine, model, role)
-        reserve = self.estimate_usd("claude", None, "orchestrate") if status.engine == "claude" and role == "delegate" else 0.0
-        if estimate is None or reserve is None:
+        required = self._required(status.engine, model, role)
+        if required is None:
             return False
         needed = _micro(status.used_usd) + _micro(status.reserved_usd) + _micro(status.margin_usd)
-        return needed + _micro(estimate) + _micro(reserve) <= _micro(status.budget_usd)
+        return needed + required <= _micro(status.budget_usd)
+
+    def _required(self, engine: str, model: str | None, role: str) -> int | None:
+        """次のturnの見込みと、Claudeの委譲で残すオーケストレーターの取り置きの合計を返す。 pyfltr: allow-comment"""
+        estimate = self.estimate_usd(engine, model, role)
+        reserve = self.estimate_usd("claude", None, "orchestrate") if engine == "claude" and role == "delegate" else 0.0
+        return None if estimate is None or reserve is None else _micro(estimate) + _micro(reserve)
 
     def exhausted(self, status: payg_budget.PaygBudgetStatus) -> bool:
         """確定した使用額だけで、週予算に次のturnが収まらなくなったかを返す。 pyfltr: allow-comment
@@ -448,7 +453,7 @@ class Spending:
             return False
         spent = _micro(status.used_usd) + _micro(status.margin_usd)
         budget = _micro(status.budget_usd)
-        return spent >= budget or spent + _micro(self.estimate_usd(status.engine, None, "delegate") or 0.0) > budget
+        return spent >= budget or spent + (self._required(status.engine, None, "delegate") or 0) > budget
 
     def bind(self, turn: Turn, session_id: str) -> None:
         """起動後に分かったsession IDを結び付け、そのturnの明細を確定額から外す。 pyfltr: allow-comment"""
