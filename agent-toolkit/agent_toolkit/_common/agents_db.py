@@ -121,14 +121,35 @@ def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path |
     return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
 
 
+def _create_database(path: pathlib.Path) -> None:
+    """最初のDBを、1つのプロセスが作り終えてから置く。  pyfltr: allow-comment
+
+    WALへの切り替えは、ほかの接続があると待たずに失敗する。
+    """
+    with path.with_suffix(".lock").open("a+b") as handle:
+        file_lock.acquire_lock(handle)
+        try:
+            if path.exists():
+                return
+            draft = path.with_suffix(".new")
+            draft.unlink(missing_ok=True)
+            with contextlib.closing(sqlite3.connect(draft)) as connection:
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.executescript(_SCHEMA)
+            draft.replace(path)
+        finally:
+            file_lock.release_lock(handle)
+
+
 @contextlib.contextmanager
 def connect(state_root: pathlib.Path | None = None) -> Generator[sqlite3.Connection]:
     path = database_path(state_root)
     path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
+    if not path.exists():
+        _create_database(path)
     connection = sqlite3.connect(path, timeout=20.0, isolation_level=None)
     try:
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA synchronous=FULL")
         if connection.execute("SELECT 1 FROM sqlite_master WHERE name='conversations'").fetchone() is None:
             connection.executescript(_SCHEMA)
