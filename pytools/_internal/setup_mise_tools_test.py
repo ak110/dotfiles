@@ -1,11 +1,12 @@
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
 
+from pytools._internal import common, prune_installation, setup_mise_tools
 from pytools._internal import setup_mise as _setup_mise
-from pytools._internal import setup_mise_tools
 from pytools._internal.setup_mise_test_helpers import (
     _EXPECTED_ENV_OVERRIDES,
     _EXPECTED_INSTALL_ENV_OVERRIDES,
@@ -45,7 +46,7 @@ class TestRunTrustsWorkingTree:
     def test_trust_skipped_without_env(self, mise_stub: _MiseSubprocessStub):
         """CHEZMOI_WORKING_TREE が未設定のとき trust をスキップする。"""
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
-        _setup_mise.run()
+        _setup_mise.update()
         assert not mise_stub.calls_for("trust")
 
     def test_trust_skipped_when_toml_missing(
@@ -56,7 +57,7 @@ class TestRunTrustsWorkingTree:
     ):
         monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))  # mise.toml は配置しない
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
-        _setup_mise.run()
+        _setup_mise.update()
         assert not mise_stub.calls_for("trust")
 
     def test_trust_failure_does_not_block_install(
@@ -69,7 +70,7 @@ class TestRunTrustsWorkingTree:
         monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
         mise_stub.handlers[("trust",)] = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="boom")
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
-        _setup_mise.run()
+        _setup_mise.update()
         assert mise_stub.calls_for("install")
 
 
@@ -95,7 +96,7 @@ class TestRunNodeProvisioning:
         mise_stub: _MiseSubprocessStub,
     ):
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response(ls_payload)
-        _setup_mise.run()
+        _setup_mise.update()
         use_calls = mise_stub.calls_for("use", "--global")
         if use_expected:
             assert len(use_calls) == 1
@@ -107,14 +108,14 @@ class TestRunNodeProvisioning:
         mise_stub.handlers[("ls", "--global", "--json")] = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="boom"
         )
-        _setup_mise.run()
+        _setup_mise.update()
         assert not mise_stub.calls_for("use", "--global")
 
     def test_invalid_json_skips_use(self, mise_stub: _MiseSubprocessStub, caplog: pytest.LogCaptureFixture):
         mise_stub.handlers[("ls", "--global", "--json")] = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="not json", stderr=""
         )
-        _setup_mise.run()
+        _setup_mise.update()
         assert not mise_stub.calls_for("use", "--global")
         assert any(record.levelname == "WARNING" and "出力 JSON を解析できず" in record.message for record in caplog.records)
 
@@ -123,7 +124,7 @@ class TestRunNodeProvisioning:
         mise_stub.handlers[("use", "--global", "node@lts")] = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="fail"
         )
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
         assert mise_stub.calls_for("install")
 
 
@@ -143,7 +144,7 @@ class TestRunInstallStep:
     ):
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
         mise_stub.handlers[("install",)] = install_response
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
         install_calls = mise_stub.calls_for("install")
         assert len(install_calls) == 1
         assert install_calls[0]["args"] == ["install"]
@@ -167,7 +168,7 @@ class TestRunInstallStep:
         (tmp_path / "mise.toml").write_text("[tools]\n", encoding="utf-8")
         monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
         install_calls = mise_stub.calls_for("install")
         assert len(install_calls) == 1
         assert install_calls[0]["cwd"] == tmp_path
@@ -187,7 +188,7 @@ class TestRunInstallStep:
             args=[], returncode=1, stdout="", stderr="jq@latest is not in the lockfile"
         )
 
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
 
         install_calls = mise_stub.calls_for("install")
         assert len(install_calls) == 1
@@ -206,13 +207,13 @@ class TestRunInstallStep:
         """working treeに`mise.toml`が無い場合は実行位置を指定しない。"""
         monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(tmp_path))
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
         assert mise_stub.calls_for("install")[0]["cwd"] is None
 
     def test_run_reshims_after_install(self, mise_stub: _MiseSubprocessStub) -> None:
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert len(mise_stub.calls_for("prune", "-y")) == 1
         assert len(mise_stub.calls_for("reshim")) == 1
@@ -227,7 +228,7 @@ class TestRunInstallStep:
             args=[], returncode=1, stdout="", stderr="prune failed"
         )
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert len(mise_stub.calls_for("prune", "-y")) == 1
         assert not mise_stub.calls_for("reshim")
@@ -264,7 +265,7 @@ class TestRunRepairsMissingBinPaths:
         mise_stub.handlers[("bin-paths",)] = _completed(f"{paths['actionlint'] / '.mise-bins'}\n{paths['lychee'] / 'bin'}\n")
         mise_stub.handlers[("ls", "--current", "--installed", "--json")] = self._ls_installed(paths)
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert not mise_stub.calls_for("install", "--force")
         assert mise_stub.calls_for("reshim")
@@ -295,7 +296,7 @@ class TestRunRepairsMissingBinPaths:
 
         mise_stub.handlers[("install", "--force")] = _force_install
 
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
 
         force_calls = mise_stub.calls_for("install", "--force")
         assert [call["args"] for call in force_calls] == [["install", "--force", "actionlint@1.7.12"]]
@@ -323,7 +324,7 @@ class TestRunRepairsMissingBinPaths:
         mise_stub.handlers[("ls", "--current", "--installed", "--json")] = self._ls_installed(paths)
 
         with caplog.at_level("WARNING"):
-            _setup_mise.run()
+            _setup_mise.update()
 
         assert not mise_stub.calls_for("install", "--force")
         assert str(shared) in caplog.text
@@ -360,7 +361,7 @@ class TestRunRepairsMissingBinPaths:
         mise_stub.handlers[failing] = response
 
         with caplog.at_level("WARNING"):
-            _setup_mise.run()
+            _setup_mise.update()
 
         assert caplog.records
         if failing == ("install", "--force"):
@@ -380,7 +381,7 @@ def test_install_failure_is_skipped_warning_with_separate_next_action(
         args=[], returncode=1, stdout="", stderr=_MISE_INSTALL_FAILURE_STDERR
     )
     with caplog.at_level("INFO"):
-        outcome = _setup_mise.run()
+        outcome = _setup_mise.update()
 
     assert not outcome.changed
     assert outcome.failure is None
@@ -463,10 +464,10 @@ class TestTypeScriptLspConnection:
     ) -> None:
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_DOTFILES_MODE", "full")
         link, source = self._layout(tmp_path, mise_stub)
-        _setup_mise.run()
+        _setup_mise.update()
         assert os.path.samefile(link, source)
         before = _link_identity(link)
-        _setup_mise.run()
+        _setup_mise.update()
         assert _link_identity(link) == before
         assert (link / "lib" / "tsserver.js").is_file()
 
@@ -487,7 +488,7 @@ class TestTypeScriptLspConnection:
             _link_directory(link, target)
             marker = target / "custom.txt"
         marker.write_text("keep", encoding="utf-8")
-        _setup_mise.run()
+        _setup_mise.update()
         assert marker.read_text(encoding="utf-8") == "keep"
         if kind == "old-link":
             assert os.path.samefile(link, source)
@@ -570,6 +571,131 @@ class TestTypeScriptLspConnection:
         link, _ = self._layout(tmp_path, mise_stub)
         if mode == "failed-install":
             mise_stub.handlers[("install",)] = _completed(returncode=1, stderr="install failed")
-        _setup_mise.run()
+        _setup_mise.update()
         assert not link.exists()
         assert not link.is_symlink()
+
+
+def test_postponed_updates_keep_installed_versions_usable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mise_stub: _MiseSubprocessStub
+) -> None:
+    """未導入の版を指すlockを、更新が済むまで指定に合う導入済みの版へ替え、更新の時に元へ戻す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    lock = tmp_path / ".config" / "mise" / "mise.lock"
+    lock.parent.mkdir(parents=True)
+    shipped = """lockfile_version = 3
+
+[[tools.jq]]
+version = "1.8.2"
+backend = "aqua:jqlang/jq"
+specifiers = ["latest"]
+
+[tools.jq."platforms.linux-x64"]
+checksum = "sha256:00"
+
+[[tools.node]]
+version = "26.15.1"
+backend = "core:node"
+specifiers = ["lts"]
+
+[tools.node."platforms.linux-x64"]
+checksum = "sha256:11"
+
+[[tools."npm:typescript"]]
+version = "7.0.2"
+backend = "npm:typescript"
+specifiers = ["latest"]
+
+[[tools."npm:typescript"]]
+version = "6.0.3"
+backend = "npm:typescript"
+specifiers = ["6"]
+"""
+    lock.write_text(shipped, encoding="utf-8")
+    source = tmp_path / "dotfiles" / ".chezmoi-source" / "dot_config" / "mise" / "mise.lock"
+    source.parent.mkdir(parents=True)
+    source.write_text(shipped, encoding="utf-8")
+    monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path / "dotfiles")
+    mise_stub.handlers[("ls", "--current", "--json")] = _ls_response(
+        {
+            "jq": [{"version": "1.8.2", "installed": True}],
+            "node": [{"version": "26.15.1", "installed": False}],
+            "npm:typescript": [{"version": "7.0.2", "installed": False}, {"version": "6.0.3", "installed": False}],
+        }
+    )
+    mise_stub.handlers[("ls", "--installed", "--json")] = _ls_response(
+        {
+            "jq": [{"version": "1.8.2"}],
+            "node": [{"version": "24.1.0"}, {"version": "26.13.0"}],
+            "npm:typescript": [{"version": "6.0.1"}, {"version": "7.0.1"}],
+        }
+    )
+
+    _setup_mise.run()
+
+    assert not mise_stub.calls_for("install")
+    held = lock.read_text(encoding="utf-8")
+    tools = tomllib.loads(held)["tools"]
+    assert [entry["version"] for name in ("node", "npm:typescript") for entry in tools[name]] == ["26.13.0", "7.0.1", "6.0.1"]
+    assert "sha256:11" not in held
+    assert held.split("[[")[1] == shipped.split("[[")[1]
+
+    seen: list[str] = []
+
+    def install(_cmd: list[str]) -> None:
+        seen.append(lock.read_text(encoding="utf-8"))
+        raise common.DeadlineError
+
+    mise_stub.handlers[("install",)] = install
+    with pytest.raises(common.DeadlineError):
+        _setup_mise.update()
+    assert seen == [shipped]
+    assert lock.read_text(encoding="utf-8") == held
+
+
+@pytest.mark.parametrize("current_place", ["home", "working-tree"])
+@pytest.mark.parametrize("stage", ["update", "after-update"])
+def test_prune_keeps_the_only_usable_versions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mise_stub: _MiseSubprocessStub, current_place: str, stage: str
+) -> None:
+    """設定が選ぶ版が未導入なら、更新の中でも後でも、古い版を整理しない。  pyfltr: allow-comment"""
+    root = tmp_path / "dotfiles"
+    root.mkdir()
+    (root / "mise.toml").write_text("[tools]\n", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
+    outdated = {"shfmt": [{"version": "3.14.1", "installed": False}]}
+    installed = {"jq": [{"version": "1.8.2"}], "shfmt": [{"version": "3.12.0"}]}
+
+    def current(_cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        place = "home" if mise_stub.records[-1]["cwd"] == tmp_path else "working-tree"
+        return _ls_response({"jq": [{"version": "1.8.2", "installed": True}]} | (outdated if place == current_place else {}))
+
+    mise_stub.handlers[("ls", "--current", "--json")] = current
+    mise_stub.handlers[("ls", "--installed", "--json")] = _ls_response(installed)
+    mise_stub.handlers[("install",)] = _completed(returncode=1, stderr="通信の失敗")
+
+    if stage == "update":
+        notices = _setup_mise.update().notices
+        assert ["shfmt" in notice.message for notice in notices] == ([True] if current_place == "working-tree" else [])
+    else:
+        assert prune_installation._remove_installation().failure is None  # noqa: SLF001
+    prunes = [record["args"] for record in mise_stub.calls_for("prune")]
+    assert prunes == [["prune", "-y", "--tools", "jq"]]
+
+    outdated.clear()
+    mise_stub.records.clear()
+    if stage == "update":
+        _setup_mise.update()
+    else:
+        prune_installation._remove_installation()  # noqa: SLF001
+    assert [record["args"] for record in mise_stub.calls_for("prune")] == [["prune", "-y"]]
+
+
+def test_prune_is_skipped_when_selected_versions_are_unknown(
+    mise_stub: _MiseSubprocessStub, caplog: pytest.LogCaptureFixture
+) -> None:
+    mise_stub.handlers[("ls", "--current", "--json")] = _completed(returncode=1)
+    _setup_mise.update()
+    assert not mise_stub.calls_for("prune")
+    assert "使わない版を残した" in caplog.text

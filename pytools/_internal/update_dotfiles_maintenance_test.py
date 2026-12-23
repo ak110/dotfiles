@@ -73,8 +73,8 @@ def test_winget_skips_equal_or_older_candidate(mise, monkeypatch: pytest.MonkeyP
     responses["candidate"] = candidate
     monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
     monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: Path(r"C:\Microsoft\WinGet\Links\mise.exe"))
-    setup_mise.run()
-    setup_mise.run()
+    setup_mise.update()
+    setup_mise.update()
     assert not [call for call in calls if call[:2] == ["winget", "upgrade"]]
     assert len([call for call in calls if call[:2] == ["winget", "show"]]) == 1
 
@@ -88,7 +88,7 @@ def test_winget_repeated_access_denied_guides_diagnosis_without_assuming_a_holde
     ] = subprocess.CompletedProcess([], 0x8A150003, 'remove_all: Access is denied.: "C:\\mise"', "")
     monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
     monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: Path(r"C:\Microsoft\WinGet\Links\mise.exe"))
-    setup_mise.run()
+    setup_mise.update()
     assert any(call[:2] == ["winget", "upgrade"] for call in calls)
     assert "ターミナルやエディターを終了" in caplog.text
     assert "remove_all: Access is denied" in caplog.text
@@ -112,7 +112,7 @@ def test_install_privilege_failure_preserves_error_and_guides_developer_mode(mis
         "mise ERROR failed to extract google-cloud-sdk-590.0.1-windows-x86_64-bundled-python.zip: "
         "クライアントは要求された特権を保有していません。 (os error 1314)",
     )
-    setup_mise.run()
+    setup_mise.update()
     assert "開発者モード" in caplog.text
     assert "os error 1314" in caplog.text
     assert "ネットワーク到達" not in caplog.text
@@ -153,7 +153,7 @@ def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privileg
     for _ in range(2):
         calls.clear()
         responses["environment"].clear()
-        assert setup_mise.run().failure is None
+        assert setup_mise.update().failure is None
         commands = [(command[1:], env) for command, env in zip(calls, responses["environment"], strict=True)]
         assert [(argv, env["MISE_ENABLE_TOOLS"], env["MISE_LOCKED"]) for argv, env in commands if argv[:1] == ["install"]] == [
             (["install"], "node", "1"),
@@ -169,7 +169,7 @@ def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privileg
     blocked = False
     calls.clear()
     responses["environment"].clear()
-    assert setup_mise.run().failure is None
+    assert setup_mise.update().failure is None
     assert any(
         command[1:] == ["install"] and "MISE_ENABLE_TOOLS" not in env and env["MISE_LOCKED"] == "1"
         for command, env in zip(calls, responses["environment"], strict=True)
@@ -180,9 +180,9 @@ def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privileg
 @pytest.mark.parametrize("change", ["config", "lock", "installed", "shim"])
 def test_mise_reuses_only_unchanged_success(mise, change: str) -> None:
     calls, responses, config = mise
-    setup_mise.run()
+    setup_mise.update()
     calls.clear()
-    setup_mise.run()
+    setup_mise.update()
     assert not [call for call in calls if call[1] in {"install", "prune", "reshim"}]
     if change == "config":
         original = config.stat()
@@ -195,7 +195,7 @@ def test_mise_reuses_only_unchanged_success(mise, change: str) -> None:
     else:
         (Path(os.environ["MISE_DATA_DIR"]) / "shims" / "orphan").write_bytes(b"orphan")
     calls.clear()
-    setup_mise.run()
+    setup_mise.update()
     assert [call for call in calls if call[1] == "install"]
     assert [call for call in calls if call[1] == "prune"]
     assert [call for call in calls if call[1] == "reshim"]
