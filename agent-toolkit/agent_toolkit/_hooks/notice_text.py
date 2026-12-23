@@ -175,7 +175,8 @@ PROCESS_SEARCH_MATCHES_SELF = NoticeText(
 )
 REPOSITORY_AUTHORIZATION_UNAVAILABLE = NoticeText(
     "リポジトリの編集可否を確認できない。",
-    "`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。",
+    "`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。"
+    "`origin`がローカルのパスの複製は登録できないため、試すだけなら一時領域（managed-temp）に複製し直してください。",
 )
 
 # セッションの開始、圧縮と一時領域  # pyfltr: allow-comment
