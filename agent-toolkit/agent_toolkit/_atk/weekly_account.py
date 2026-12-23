@@ -75,7 +75,10 @@ def skip(reason: str) -> None:
                     f"# 報告: 週次の作業が1日以上始まっていない（{place.current()}）\n\n"
                     f"{place.current()}で、{since:%Y-%m-%d %H:%M}から週次の作業の自動起動を見送り続けています。\n\n"
                     f"理由: {reason}\n\n"
-                    f"次の操作（{place.current()}で行う）: {_REFRESH}。取得できれば、次の判定から自動で始まります。"
+                    f"次の操作（{place.current()}で行う）: {_REFRESH}。取得できれば、次の判定から自動で始まります。\n"
+                    "取得できない時は、`claude auth status`でログインの状態を確かめてください。\n"
+                    "この端末で週次の作業を使わない時は、有効な`weekly_*_auto_start`を`false`にすると止まります"
+                    "（例: `atk config set weekly_meta_auto_start false`）。\n\n"
                     f"同じ見送りが続く間は、この報告を1回だけ出します。\n\n{marker}\n"
                 ],
                 target_repo=plugin_manifest.required_text(_PLUGIN_ROOT, "repository"),

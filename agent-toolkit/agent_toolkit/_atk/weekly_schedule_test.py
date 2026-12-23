@@ -657,7 +657,8 @@ def test_continued_skips_are_reported_once_until_they_end(weekly, monkeypatch, f
     judge(base + _DAY + 900, True)
     (report,) = reports
     assert (report["entry_type"], report["question_type"]) == ("uwi", "report")
-    assert "atk config usage --refresh" in report["messages"][0]
+    for action in ("atk config usage --refresh", "claude auth status", "atk config set weekly_meta_auto_start false"):
+        assert action in report["messages"][0]
 
 
 @pytest.mark.parametrize("written", [False, True])
