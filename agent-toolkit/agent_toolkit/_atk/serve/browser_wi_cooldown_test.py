@@ -79,12 +79,13 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_observation_awi_is_searchable_without_special_badge(browser_harness: _BrowserHarness) -> None:
+@pytest.mark.parametrize("split", [False, True], ids=["observation", "check-after-release"])
+async def test_observation_awi_is_searchable_without_special_badge(browser_harness: _BrowserHarness, split: bool) -> None:
     harness = browser_harness
     page = harness.page
+    text = "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n観測待ちの本文\n"
     (_entry_path(harness.root, "verify.md")).write_text(
-        with_observation("---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n観測待ちの本文\n"),
-        encoding="utf-8",
+        text.replace("type: awi", "type: awi\nobserves: working.md") if split else with_observation(text), encoding="utf-8"
     )
     (_entry_path(harness.root, "working.md")).write_text(
         "---\ntype: awi\nstate: processing\ntarget_repo: example/repo\nsource: browser\n---\n\n処理中の本文\n", encoding="utf-8"
