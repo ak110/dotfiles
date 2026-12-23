@@ -77,7 +77,7 @@ def test_only_current_question_retries_pending_recipients(tmp_path, monkeypatch,
     sent = []
     fail = True
 
-    def deliver(endpoint, _subscription, _payload):
+    def deliver(endpoint, _payload):
         sent.append(endpoint)
         if fail and endpoint == endpoints[1]:
             raise web_push._DeliveryPending
@@ -129,7 +129,7 @@ def test_partial_baseline_seeds_only_the_unreadable_filename(tmp_path, monkeypat
     push = web_push.WebPush(tmp_path)
     push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
     sent = []
-    monkeypatch.setattr(push, "_deliver", lambda _ep, _sub, payload: sent.append(json.loads(payload)["url"]) or True)
+    monkeypatch.setattr(push, "_deliver", lambda _ep, payload: sent.append(json.loads(payload)["url"]) or True)
 
     def row(name, question, directory="2026/10"):
         return {
@@ -239,6 +239,27 @@ def test_failure_on_the_way_is_sent_again_after_recovery(tmp_path, monkeypatch, 
     assert delivered == ["./?filename=new.md"]
 
 
+@pytest.mark.parametrize("status", [400, 403, 413, None])
+def test_refusal_stays_on_the_subscription_until_a_delivery_succeeds(tmp_path, monkeypatch, status):
+    push = web_push.WebPush(tmp_path)
+    push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+    outcome = status
+
+    def send(_subscription, _payload, _key_path, _timeout):
+        if outcome is None:
+            raise ValueError("機密の宛先: " + ENDPOINT)
+        return outcome
+
+    monkeypatch.setattr(web_push, "_send", send)
+    push.scan([])
+    # 1回の走査に2件あっても、1件目で付けた印のために2件目の宛先を見失わない。 pyfltr: allow-comment
+    push.scan([{**UWI, "filename": "a.md"}, {**UWI, "filename": "b.md"}])
+    assert push.update_subscription(ENDPOINT) == {"endpoint": ENDPOINT, "refused": status}
+    outcome = 201
+    assert push.notify("題名", "./") == web_push.Delivery(1, 1)
+    assert push.update_subscription(ENDPOINT) == {"endpoint": ENDPOINT}
+
+
 def test_payload_never_discloses_title_repository_or_body():
     entry = {"filename": "a+b.md", "summary": "# 内部の表題", "target_repo": "秘密のリポジトリ"}
     assert json.loads(web_push._payload(entry)) == {
@@ -274,7 +295,7 @@ async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_path):
+async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_path, monkeypatch):
     app = quart.Quart(__name__)
     web_push.register(app, lambda: ([], []), directory=tmp_path)
     await app.startup()
@@ -303,6 +324,12 @@ async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_pat
         assert await added.get_json() == {"subscribed": True}
         check = await client.post("/api/web-push", json={"endpoint": ENDPOINT, "check": True})
         assert await check.get_json() == {"subscribed": True}
+        monkeypatch.setattr(web_push, "_send", lambda *_args: 403)
+        web_push.WebPush(tmp_path).notify("題名", "./")
+        check = await client.post("/api/web-push", json={"endpoint": ENDPOINT, "check": True})
+        assert await check.get_json() == {"subscribed": True, "refused": 403}
+        added = await client.post("/api/web-push", json=data)
+        assert await added.get_json() == {"subscribed": True}
         removed = await client.delete("/api/web-push", json={"endpoint": ENDPOINT})
         assert await removed.get_json() == {"subscribed": False}
     finally:

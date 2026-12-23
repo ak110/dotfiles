@@ -1,5 +1,5 @@
 import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, setBusy} from "./common.js";
-import {api, setGlobalError} from "./wi_feedback.js";
+import {api, setGlobalError, showToast} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
 const route = '/api/web-push';
@@ -14,18 +14,39 @@ function request(method, data) {
   return api(route, {method, body: JSON.stringify(data)});
 }
 
+// 購読し直せば直りうる番号。鍵や購読の不一致は、サービスにより400・401・403のどれかになる。 pyfltr: allow-comment
+const RESUBSCRIBABLE = [400, 401, 403];
+const resubscribe = '「閉じていても通知する」で購読し直してください。';
+
+// 購読が残っているのに届かない理由と、次の操作。 pyfltr: allow-comment
+function deliveryFailure(state) {
+  if (!state.subscribed) return `購読が失効し、この端末へ通知が届きません。${resubscribe}`;
+  const {refused} = state;
+  const reason = refused === null ? 'Web Pushを送れず、' : `配信サービスがWeb Pushを断り（HTTP ${refused}）、`;
+  return `${reason}この端末へ通知が届きません。` + (canResubscribe(state)
+    ? `${resubscribe}再発したら、AWIで調査を依頼してください。`
+    : '購読し直しても直らないため、AWIで修正を依頼してください。');
+}
+
+function canResubscribe({subscribed, refused}) {
+  return !subscribed || refused === null || RESUBSCRIBABLE.includes(refused);
+}
+
+// 購読の状態を確かめてボタンへ反映し、届いていなければ画面で知らせる文を返す。 pyfltr: allow-comment
 async function syncButtons() {
   const subscribe = byId('push-subscribe-button');
   const unsubscribe = byId('push-unsubscribe-button');
   subscription = await registration.pushManager.getSubscription();
-  const saved = subscription && await isServerSubscribed(subscription);
-  subscribe.hidden = Boolean(saved) || Notification.permission === 'denied';
-  unsubscribe.hidden = !subscription;
+  const state = subscription && await request('POST', {endpoint: subscription.endpoint, check: true});
+  const failing = Boolean(state) && (!state.subscribed || 'refused' in state);
+  subscribe.hidden = Boolean(state) && !(failing && canResubscribe(state)) || Notification.permission === 'denied';
+  // 購読し直す間は解除を出さない。2つ並べると、狭い画面で同期と新規追加が画面の外へ出る。 pyfltr: allow-comment
+  unsubscribe.hidden = !subscription || !subscribe.hidden;
+  return failing && Notification.permission !== 'denied' ? deliveryFailure(state) : '';
 }
 
-async function isServerSubscribed(subscription) {
-  const result = await request('POST', {endpoint: subscription.endpoint, check: true});
-  return result.subscribed === true;
+function reportDeliveryFailure(message) {
+  if (message) setGlobalError(message, 'push');
 }
 
 export function initializePush() {
@@ -58,7 +79,7 @@ async function setup() {
   publicKey = (await api(route)).public_key;
   subscribe.addEventListener('click', () => { void changeSubscription(false); });
   unsubscribe.addEventListener('click', () => { void changeSubscription(true); });
-  await syncButtons();
+  reportDeliveryFailure(await syncButtons());
 }
 
 async function discardSubscription() {
@@ -75,6 +96,7 @@ async function changeSubscription(remove) {
   busy = true;
   buttons.forEach(button => { button.setAttribute('aria-disabled', 'true'); });
   setBusy(pressed, true);
+  const replacing = !remove && Boolean(subscription);
   try {
     if (remove) {
       subscription = await registration.pushManager.getSubscription();
@@ -85,6 +107,8 @@ async function changeSubscription(remove) {
       // 許可を求める操作は、クリックのユーザー操作が有効なうちに開始する。 pyfltr: allow-comment
       const created = await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey});
       await request('POST', created.toJSON());
+      // 出したままの「届いていません」を、結果の通知に替える。 pyfltr: allow-comment
+      if (replacing) showToast('この端末のWeb Pushを購読し直しました。');
     }
   } catch (error) {
     if (error.outcomeUnknown) {
@@ -111,8 +135,9 @@ async function changeSubscription(remove) {
 
 async function pushHandlesNotifications() {
   try {
-    const subscription = await registration.pushManager.getSubscription();
-    return Boolean(subscription && await isServerSubscribed(subscription));
+    const message = await syncButtons();
+    reportDeliveryFailure(message);
+    return Boolean(subscription) && !message;
   } catch {
     return false;
   }

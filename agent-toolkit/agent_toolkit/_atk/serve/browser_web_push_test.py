@@ -219,3 +219,49 @@ async def test_subscribing_again_replaces_the_subscription_left_in_the_browser(
         await subscribe.click()
         await playwright.async_api.expect(subscribe).to_be_hidden()
         assert list(push._subscriptions()) == [_NEW_ENDPOINT]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        (
+            403,
+            "Web Pushを断り（HTTP 403）、この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。",
+        ),
+        (410, "購読が失効し、この端末へ通知が届きません。「閉じていても通知する」で購読し直してください。"),
+        (413, "（HTTP 413）、この端末へ通知が届きません。購読し直しても直らないため、AWIで修正を依頼してください。"),
+    ],
+)
+async def test_refused_device_shows_the_failure_and_next_action(
+    notification_browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    text: str,
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    _write_entries(tmp_path)
+    push = web_push.WebPush(web_push.default_directory())
+    push.update_subscription(_OLD_ENDPOINT, {"endpoint": _OLD_ENDPOINT, "keys": {}})
+    monkeypatch.setattr(web_push, "_send", lambda *_args: status)
+    push.notify("題名", "./")
+    async with _serve(_browser_app(tmp_path, plans), notification_browser) as (context, page, port):
+        await _open_with_old_subscription(context, page, f"http://127.0.0.1:{port}", push.public_key())
+        notice = page.locator("#operation-notice")
+        await playwright.async_api.expect(notice).to_contain_text(text)
+        subscribe = page.get_by_role("button", name="閉じていても通知する")
+        unsubscribe = page.get_by_role("button", name="Web Pushを解除")
+        if status == 413:
+            await playwright.async_api.expect(unsubscribe).to_be_visible()
+            await playwright.async_api.expect(subscribe).to_be_hidden()
+            return
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await playwright.async_api.expect(page.get_by_role("button", name="新規追加")).to_be_in_viewport(ratio=1)
+        await subscribe.click()
+        await playwright.async_api.expect(notice).to_contain_text("この端末のWeb Pushを購読し直しました。")
+        await playwright.async_api.expect(subscribe).to_be_hidden()
+        assert [item for item in push._subscriptions().values() if "refused" in item] == []
+        await playwright.async_api.expect(unsubscribe).to_be_visible()
