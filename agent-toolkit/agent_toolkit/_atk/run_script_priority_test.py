@@ -38,6 +38,7 @@ def test_direct_run_lowers_priority_only_after_the_grace_cpu_time(tmp_path: path
         "import os, sys, time\n"
         "from agent_toolkit._common import background_priority\n"
         "background_priority.GRACE_CPU_SECONDS = 0.3\n"
+        "background_priority._CHECK_INTERVAL_SECONDS = 0.05\n"
         "background_priority.lower_for_direct_run(sys.argv[1] if len(sys.argv) > 1 else __file__)\n"
         "before = os.getpriority(os.PRIO_PROCESS, 0)\n"
         "while time.process_time() < 2 and os.getpriority(os.PRIO_PROCESS, 0) == before: pass\n"
@@ -57,3 +58,36 @@ def test_direct_run_lowers_priority_only_after_the_grace_cpu_time(tmp_path: path
     assert priorities("-X", "utf8", "-W", "ignore", str(script)) == [before, background_priority.NICENESS]
     # 別のスクリプトが入口のプロセス（`atk run-script`や試験のworkerに当たる）では変えない。  pyfltr: allow-comment
     assert priorities(str(script), str(tmp_path / "other.py")) == [before, before]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="スレッドごとの優先度はLinuxで確かめる")
+def test_work_in_threads_and_their_children_also_yields_after_the_grace(tmp_path: pathlib.Path) -> None:
+    """仕事をスレッドの子に任せる集計でも、全スレッドと後から起動する子を下げる。  pyfltr: allow-comment"""
+    if os.getpriority(os.PRIO_PROCESS, 0) >= background_priority.NICENESS:
+        pytest.skip("呼び出し元が既に下げた優先度で動いており、引き下げを観測できない")
+    script = tmp_path / "threads.py"
+    script.write_text(
+        "import concurrent.futures, os, subprocess, sys, time\n"
+        "from agent_toolkit._common import background_priority\n"
+        "background_priority.GRACE_CPU_SECONDS = time.process_time() + 0.5\n"
+        "background_priority._CHECK_INTERVAL_SECONDS = 0.05\n"
+        "CHILD = 'import os,time\\nwhile time.process_time() < 0.3: pass\\nprint(os.getpriority(os.PRIO_PROCESS, 0))'\n"
+        "def work(_):\n"
+        "    values = []\n"
+        "    while len(values) < 30 and (not values or values[-1] == values[0]):\n"
+        "        values.append(int(subprocess.run([sys.executable, '-c', CHILD], capture_output=True, check=True).stdout))\n"
+        "    return values[-1], os.getpriority(os.PRIO_PROCESS, 0)\n"
+        "background_priority.lower_after_grace()\n"
+        "with concurrent.futures.ThreadPoolExecutor(2) as pool:\n"
+        "    print(*[value for pair in pool.map(work, range(2)) for value in pair])\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(run_script.PLUGIN_ROOT)},
+        timeout=60,
+    )
+    assert completed.stdout.split() == [str(background_priority.NICENESS)] * 4

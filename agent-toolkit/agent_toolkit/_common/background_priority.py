@@ -9,37 +9,49 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import signal
 import sys
-import threading
+import types
 
 NICENESS = 10
 # 普段の集計（CPUで数秒）が終わり、長く動く集計だけが対象になる長さ。  pyfltr: allow-comment
 GRACE_CPU_SECONDS = 60.0
+_CHECK_INTERVAL_SECONDS = 1.0
 _VALUE_OPTIONS = frozenset({"-X", "-W", "--check-hash-based-pycs"})
 
 
 def lower_after_grace() -> None:
-    """このプロセスがCPUを`GRACE_CPU_SECONDS`使った時に優先度を下げる。  pyfltr: allow-comment
+    """このプロセスと終わった子がCPUを合計`GRACE_CPU_SECONDS`使った時に優先度を下げる。  pyfltr: allow-comment
 
-    タイマーは子プロセスへ引き継がれないため、並列に処理する子は自分で呼ぶ。
-    タイマーを使えない環境（メインスレッド以外など）では、すぐに下げる。
+    仕事をスレッドやgitの子に任せる集計もあるため、CPU時間だけを数えるタイマー（`ITIMER_PROF`）は使わず、
+    子を含むCPU時間を定期に読む。タイマーは子へ引き継がれないので、並列に処理する子は自分で呼ぶ。
     """
     if not hasattr(os, "setpriority"):
         return
-    if not hasattr(signal, "setitimer") or threading.current_thread() is not threading.main_thread():
-        lower()
-        return
-    signal.signal(signal.SIGPROF, lambda _signum, _frame: lower())
-    signal.setitimer(signal.ITIMER_PROF, GRACE_CPU_SECONDS)
+
+    def check(_signum: int, _frame: types.FrameType | None) -> None:
+        if sum(os.times()[:4]) >= GRACE_CPU_SECONDS:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            lower()
+
+    signal.signal(signal.SIGALRM, check)
+    signal.setitimer(signal.ITIMER_REAL, _CHECK_INTERVAL_SECONDS, _CHECK_INTERVAL_SECONDS)
 
 
 def lower() -> None:
-    """同じプロセスで複数回呼ばれても累積しないよう、絶対値で1回だけ下げる。  pyfltr: allow-comment"""
-    if hasattr(os, "setpriority") and os.getpriority(os.PRIO_PROCESS, 0) < NICENESS:
-        os.setpriority(os.PRIO_PROCESS, 0, NICENESS)
+    """全スレッドの優先度を絶対値で下げる。同じプロセスで複数回呼ばれても累積しない。  pyfltr: allow-comment
+
+    Linuxの`setpriority`は1つのスレッドにだけ働く。後から作るスレッドと子は、作ったスレッドの値を引き継ぐ。
+    """
+    tasks = pathlib.Path("/proc/self/task")
+    for thread in [int(path.name) for path in tasks.iterdir()] if tasks.is_dir() else [0]:
+        # 列挙の後に終わったスレッドは対象にしない。  pyfltr: allow-comment
+        with contextlib.suppress(ProcessLookupError):
+            if os.getpriority(os.PRIO_PROCESS, thread) < NICENESS:
+                os.setpriority(os.PRIO_PROCESS, thread, NICENESS)
 
 
 def lower_for_direct_run(script: str) -> None:
