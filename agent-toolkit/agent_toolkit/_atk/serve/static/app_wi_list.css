@@ -15,7 +15,6 @@
   flex-direction: column;
   min-block-size: 0;
   overflow: auto;
-  scroll-padding-block-start: calc(var(--control-height) + var(--space-3));
 }
 .wi-screen-scroll > main { flex: none; }
 .wi-screen :is(.connection-status, .secondary-text, .field-hint) {
@@ -27,14 +26,6 @@
 .filter-field > label { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 .wi-screen .filter-field:has(select[hidden]) { display: none; }
 .wi-screen .entry-pane { position: relative; }
-.wi-screen .entry-columns {
-  position: sticky;
-  z-index: var(--layer-raised);
-  inset-block-start: 0;
-  border-start-start-radius: var(--radius-medium);
-  border-start-end-radius: var(--radius-medium);
-  background: var(--color-surface);
-}
 .wi-screen .list-context { flex: 1 1 10rem; flex-wrap: nowrap; min-inline-size: 0; }
 .wi-screen #wi-effective-conditions { overflow-wrap: anywhere; }
 .wi-screen .loading-indicator {

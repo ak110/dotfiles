@@ -50,14 +50,6 @@
   font-size: var(--font-size-heading);
   line-height: var(--line-height-compact);
 }
-@media (height >= 34rem) {
-  .plans-screen .browse-masthead {
-    position: sticky;
-    z-index: var(--layer-toolbar);
-    inset-block-start: 0;
-    background: var(--color-surface);
-  }
-}
 @media (width > 48rem) {
   .browse-workspace .browse-list-return { display: none; }
 }
@@ -66,19 +58,6 @@
 @media (hover: none) {
   .copy-body::after { content: "本文"; }
   .copy-path::after { content: "パス"; }
-}
-.plans-screen .browse-detail:has(.review-preview),
-.plans-screen .review-preview {
-  display: flex;
-  flex-direction: column;
-}
-.plans-screen .browse-detail:has(.review-preview) > .browse-masthead {
-  position: relative;
-  flex: none;
-}
-.plans-screen .review-preview {
-  flex: 1 1 0;
-  min-block-size: calc(4 * var(--control-height));
 }
 @media (width <= 48rem) {
   .browse-workspace.two-pane { grid-template-columns: minmax(0, 1fr); }
@@ -93,7 +72,8 @@
 .plan-metadata dt { color: var(--color-secondary-text); font-weight: normal; }
 .plan-source-identity { display: none; }
 @media (width <= 48rem) {
-  .plan-heading { flex-basis: 100%; }
-  .plan-source-identity:not(:empty) { display: block; overflow-wrap: anywhere; }
+  .plan-heading { display: contents; }
+  .plan-heading > h2 { flex: 1 1 0; }
+  .plan-source-identity:not(:empty) { display: block; order: 1; flex-basis: 100%; overflow-wrap: anywhere; }
 }
 }

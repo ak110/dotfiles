@@ -352,7 +352,7 @@ def review_table_html(text: str) -> str:
     head = "".join(f'<th scope="col">{label}</th>' for label in ("箇所", "指摘内容", "対応"))
     body = "".join(_review_row_html(dict(zip(_review_table_format.COLUMNS, row, strict=True))) for row in rows)
     return (
-        f'<table class="review-table">\n<colgroup>{columns}</colgroup>\n'
+        f'<table class="review-table" aria-label="レビュー指摘一覧">\n<colgroup>{columns}</colgroup>\n'
         f"<thead><tr>{head}</tr></thead>\n<tbody>{body}</tbody>\n</table>\n"
     )
 
