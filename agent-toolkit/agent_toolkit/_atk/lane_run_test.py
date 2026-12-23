@@ -441,6 +441,12 @@ def _refuse_elsewhere(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(lane_run.publisher_gate, "can_publish", lambda repo: repo != "github.com/example/app")
 
 
+def _refuse_queue(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    """列が統合するリポジトリでも、統合の直前で止まる前に断る。  pyfltr: allow-comment"""
+    config = lane_run.merge_queue.Settings(["check"], "guide.md")
+    monkeypatch.setattr(lane_run.merge_queue, "settings", lambda _tree, _commit: config)
+
+
 @pytest.mark.parametrize(
     ("prepare", "reason"),
     [
@@ -451,6 +457,7 @@ def _refuse_elsewhere(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> No
         (_refuse_quota, "週次枠 次の操作: 待つ"),
         (_refuse_integrated, "統合済み"),
         (_refuse_elsewhere, "atk lane handoffで公開担当へ渡す"),
+        (_refuse_queue, "列（マージキュー）が統合先へ入れる"),
     ],
 )
 def test_refuses_to_start(lane: _Lane, monkeypatch: pytest.MonkeyPatch, prepare: Any, reason: str) -> None:

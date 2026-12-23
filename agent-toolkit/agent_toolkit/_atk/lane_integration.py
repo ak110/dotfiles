@@ -503,7 +503,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             _lane_integration_input.check_lane_started_before_now(
                 _lane_integration_input.lane_started_at(record["lane_started_at"])
             )
-        fresh = record.get("integration") is None
         args.target_branch = args.target_branch or record["base_branch"]
         if args.target_branch != record["base_branch"]:
             raise ValueError(Check.DATA.explain("統合先branchが所有登録と異なる"))
@@ -565,8 +564,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             raise ValueError(Check.MISTAKE.explain("reviewed-headは7文字以上の一意なcommit OIDで指定する"))
         reviewed = _lane_records.git(worktree, "rev-parse", "--verify", f"{args.reviewed_head}^{{commit}}")
 
-        if fresh and not check_only and not args.no_merge:
-            _require_no_queue(target, reviewed)
         identity: dict[str, typing.Any] = {
             "reviewed_head": reviewed,
             "target": str(target),
@@ -620,6 +617,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 )
         elif state is not None and args.restart_review:
             state = None
+        # 統合先への取り込みを始めた後の再開だけは、列を使う設定になっていても最後まで進める。  # pyfltr: allow-comment
+        if not check_only and not args.no_merge and (state is None or state["phase"] == "prepared"):
+            _require_no_queue(target, reviewed)
         target_head = _lane_records.git(target, "rev-parse", "HEAD") if state is None else _start_of(state)
         unlabeled: str | None = None
         problems: list[str] = []

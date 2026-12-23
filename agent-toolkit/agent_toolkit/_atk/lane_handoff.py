@@ -15,6 +15,7 @@ from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight, mer
 from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
+from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
@@ -142,6 +143,23 @@ def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
     return any(merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
 
 
+def _settled(names: set[str], record: dict[str, typing.Any], head: str, notes: pathlib.Path) -> set[str]:
+    """渡す前に採用か不採用で終えたWIを返す。渡した後に公開担当が終えたWIは含めない。  pyfltr: allow-comment"""
+    handed = {
+        wi
+        for value in (record.get("handoff"), record.get("handoff_pending"))
+        if value is not None and value["head"] == head
+        for wi in value["finished"]
+    }
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
+        texts = {wi: entries.entry_path(notes, wi).read_text(encoding="utf-8") for wi in names - handed}
+    return {
+        wi
+        for wi, text in texts.items()
+        if (frontmatter.parse_frontmatter(text) or ({}, ""))[0]["state"] not in WI_ACTIVE_STATES
+    }
+
+
 def _head_line(head: str) -> str:
     return f"先端: {head}"
 
@@ -159,18 +177,22 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
             or lane_records.git(tree, "status", "--porcelain")
         ):
             raise ValueError(f"登録のレーンの作業ツリーをcleanにし、レビュー済みの先端を指定する。{REVIEWED_HEAD_RULE}")
-        current = lane_records.allocation(record)
-        names = set(current["remaining_wis"])
+        phase = (record.get("integration") or {}).get("phase", "finalized")
+        if phase not in {"prepared", "finalized"} or not record["ready"]:
+            raise ValueError("統合の途中でない、準備済みのレーンを指定する")
+        notes = locations.private_notes_root()
+        remaining = set(lane_records.allocation(record)["remaining_wis"])
+        settled = _settled(remaining, record, head, notes)
+        names = remaining - settled
         unfinished = set(args.unfinished)
         finished = names - unfinished
-        if not unfinished <= names or record.get("integration") or not record["ready"]:
-            raise ValueError("統合前の準備済みレーンと、割当内の未完のWIを指定する")
+        if not unfinished <= names:
+            raise ValueError("未完のWIには、割当内の終えていないWIを指定する")
         branch = f"handoff/{record['lane']}-{head}"
         ref = f"refs/heads/{branch}"
         result = {"head": head, "merge_branch": branch, "finished": sorted(finished), "unfinished": sorted(unfinished)}
         base = record["base_branch"]
         published = _published_base(tree, base)
-        notes = locations.private_notes_root()
         if (previous := record.get("handoff")) and not _was_returned(previous, notes):
             if previous == result:
                 return result
@@ -213,6 +235,9 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
                 checks[workflow] = text
         lane_records.git(tree, "check-ref-format", ref)
         record["handoff_pending"] = result
+        record["treatments"] = record.get("treatments", {}) | dict.fromkeys(settled, "done")
+        if phase == "prepared":
+            del record["integration"]
         lane_records.save(path, record)
         ci = _publish(tree, ref, head, checks.values(), merge_queue.settings(tree, published))
         now = datetime.datetime.now().astimezone()

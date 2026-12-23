@@ -18,6 +18,7 @@ from agent_toolkit._testing.process_flow_support import (
     _edit_elsewhere,
     _Flow,
     _implement,
+    _integrate,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 
@@ -134,16 +135,22 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
     assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]
 
 
-def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
-    """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
-    wi = _add_awi(flow, "first")
-    record = _create_lane(flow, "lane-01", wi)
+def _bare_origin(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """レーンのGit通信だけをbareへ向け、統合先を公開しておく。  pyfltr: allow-comment"""
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
     git = lane_records.git
     monkeypatch.setattr(
         lane_records, "git", lambda repo, *argv: git(repo, *(str(bare) if value == "origin" else value for value in argv))
     )
     git(flow.repo, "push", "--quiet", str(bare), "HEAD:refs/heads/main")
+    return bare
+
+
+def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
+    """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
+    wi = _add_awi(flow, "first")
+    record = _create_lane(flow, "lane-01", wi)
+    bare = _bare_origin(flow, monkeypatch)
     head = _implement(flow, record, wi)
     report = flow.tmp / "result"
     report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
@@ -262,3 +269,54 @@ def test_queue_repository_decides_the_handoff_with_its_own_command(
     else:
         assert result == 0, err
         assert head in sent and "検証コマンドに合格" in body and f"先端: {head}" in body
+
+
+def _use_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = merge_queue.Settings([sys.executable, "-c", ""], "guide.md")
+    monkeypatch.setattr(merge_queue, "settings", lambda _tree, _commit: config)
+
+
+def test_wis_without_a_commit_are_settled_before_the_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    """列を使うリポジトリで、調査と不採用が混ざるレーンも、実装だけを渡して回収まで終える。  pyfltr: allow-comment"""
+    wis = [_add_awi(flow, title) for title in ("first", "survey", "refused")]
+    record = _create_lane(flow, "lane-01", *wis)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, wis[0])
+    report = flow.tmp / "result"
+    report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
+    flow.ok("wi", "adopt", wis[1], "--target-repo", str(flow.repo), "--note=調べて答えた")
+    flow.ok("wi", "reject", wis[2], "--target-repo", str(flow.repo), "--note=要らない")
+    args = ["lane", "handoff", "--record", record["record_path"], "--reviewed-head", head, "--result", str(report)]
+    result = json.loads(flow.ok(*args))
+    assert result["finished"] == [wis[0]] and result["unfinished"] == []
+    states = [
+        (frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")) or ({}, ""))[0]["state"]
+        for wi in wis
+    ]
+    assert states == ["inbox", "adopted", "rejected"]
+    assert git_repository.git_output(bare, "rev-parse", result["merge_branch"]) == head
+    assert json.loads(flow.ok(*args)) == result
+    code, deleted = _delete(flow, record)
+    assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
+def test_lane_with_a_finished_integration_goes_through_the_queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    """一度統合を終えたレーンの続きも、列を通さずには入らず、引き渡せる。  pyfltr: allow-comment"""
+    first, survey = _add_awi(flow, "first"), _add_awi(flow, "survey")
+    record = _create_lane(flow, "lane-01", first, survey)
+    _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, first)
+    code, integrated, err = _integrate(flow, record, head, "--no-merge", "--adopt", survey, "--continue", first)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    before = git_repository.git_output(flow.repo, "rev-parse", "main")
+    code, _, err = _integrate(flow, record, head, "--adopt", first)
+    assert code != 0 and "atk lane handoff" in err, err
+    assert git_repository.git_output(flow.repo, "rev-parse", "main") == before
+    report = flow.tmp / "result"
+    report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
+    argv = ["lane", "handoff", "--record", record["record_path"], "--reviewed-head", head, "--result", str(report)]
+    assert json.loads(flow.ok(*argv))["finished"] == [first]
+    code, deleted = _delete(flow, record)
+    assert code == 0 and deleted["removed"] == ["lane-01"], deleted

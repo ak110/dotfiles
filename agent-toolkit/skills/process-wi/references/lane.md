@@ -181,8 +181,10 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 ### 公開担当へ渡す
 
 完了したWIが1件もなければ引き渡さず、未完の理由に応じて続行不能を報告するか、WIを差し戻す。
+渡すcommitが1つもなければ引き渡さず、本書「統合」の番号付きの手順でWIを終える。
 
 1. 公開後にしか確かめられない完成条件が残るWIは、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
+   調査だけのWIは`atk wi adopt <WI> --note=<採用の根拠>`、行わないWIは`atk wi reject <WI> --note=<理由>`で先に終える（引き渡しは、終えたWIを除いて進む）。
    未完のWIの変更を外し、残りの全件をまとめて検証し、実行レビューを収束させる。
 2. `integration_ready`を`"merge":true`、`"wis":[<完了分>]`で報告する。
    `summary`は「公開担当へ引き渡し。未完: <WI名かなし>」で始める。

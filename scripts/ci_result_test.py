@@ -406,6 +406,29 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         assert "統合候補のCI https://example.org/actions/runs/31" in values["reason"]
 
 
+@pytest.mark.parametrize("verified", [True, False])
+def test_handoff_branch_does_not_repeat_the_candidate_ci(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified: bool
+) -> None:
+    """検証に合格してから送る引き渡しの枝で、同じcommitのCIをもう一度動かさない。  pyfltr: allow-comment"""
+    run = {"id": 1, "run_attempt": 1, "html_url": "https://example.org/actions/runs/1"}
+    jobs = [{"name": "python-lint-other (3.15)", "steps": _lint_steps("d" * 40)}]
+    seen = []
+
+    def runs(_repository: str, sha: str, prefix: str) -> list[Any]:
+        seen.append((sha, prefix))
+        return [(run, jobs)] if verified else []
+
+    monkeypatch.setattr(ci_owner, "_successful_runs", runs)
+    monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
+    output = _owner_input(tmp_path, monkeypatch, "a" * 40)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/handoff/lane-01-aaaa")
+    ci_owner.main()
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    assert seen == [("a" * 40, "ci-candidate/")]
+    assert values["owns"] == values["lint"] == str(not verified).lower()
+
+
 def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:
     bases = {1: "d" * 40, 2: "c" * 40}
     runs = [

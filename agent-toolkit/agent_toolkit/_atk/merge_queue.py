@@ -16,9 +16,19 @@ import tomllib
 import typing
 from collections.abc import Sequence
 
-from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight, publisher_gate
+from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight
 from agent_toolkit._atk.serve import entry_index
-from agent_toolkit._atk.wi import branches, deferred_merge, entries, frontmatter, observation_record, readiness, sync, waits
+from agent_toolkit._atk.wi import (
+    branches,
+    deferred_merge,
+    entries,
+    frontmatter,
+    observation_record,
+    readiness,
+    sync,
+    user_comment,
+    waits,
+)
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
     WI_MERGE_KEYS,
@@ -114,6 +124,13 @@ def settings(tree: pathlib.Path, commit: str) -> Settings | None:
 def _fetch_base(tree: pathlib.Path, base_branch: str) -> str:
     lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{base_branch}")
     return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
+
+
+def _require_publisher(repository: str) -> None:
+    # publisher_gateは常駐のコードを読み込み、常駐はこのモジュールを読み込む。  # pyfltr: allow-comment
+    from agent_toolkit._atk import publisher_gate  # noqa: PLC0415
+
+    publisher_gate.require_publisher(repository)
 
 
 def _repository(tree: pathlib.Path) -> str:
@@ -325,7 +342,7 @@ def verify(tree: pathlib.Path, argv: list[str], candidate: str) -> None:
 def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[str]) -> dict[str, typing.Any]:
     """作業ツリーのHEADを、条件が全部そろう時だけ統合先へ入れ、入れたWIを採用にする。  pyfltr: allow-comment"""
     repository = _repository(tree)
-    publisher_gate.require_publisher(repository)
+    _require_publisher(repository)
     candidate = lane_records.git(tree, "rev-parse", "HEAD")
     if lane_records.git(tree, "status", "--porcelain"):
         raise ValueError(Check.MISTAKE.explain("候補の作業ツリーに未commitの変更がある"))
@@ -450,7 +467,7 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
     """
     if not reason.strip():
         raise ValueError(Check.MISTAKE.explain("戻す理由を書く"))
-    publisher_gate.require_publisher(_repository(tree))
+    _require_publisher(_repository(tree))
     current = queue(tree, base_branch)
     heads = {item["branch"]: item for item in current["entries"]}
     if (entry := heads.get(branch)) is not None and entry["landed"]:
@@ -465,7 +482,9 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
             f"{_RETURN_HEADING}（{stamp}）\n\n{reason.strip()}\n\n"
             f"{_CONTINUED.format(branch=branch)}（`origin`に残してある。この枝から直し、レビューと検証を受けて渡し直す）\n"
         )
-        return {**data, WI_PRIORITY_KEY: "high"}, f"{body.rstrip()}\n\n{section}"
+        # ユーザーコメントは本文の最後の節でなければ読めない。  # pyfltr: allow-comment
+        before, comment = user_comment.split_before_user_comment(body)
+        return {**data, WI_PRIORITY_KEY: "high"}, f"{before.rstrip()}\n\n{section}{comment and f'\n{comment}'}"
 
     with sync.local_save(False):
         _edit(found[branch], f"chore: {len(found[branch])}件を列から担当へ戻す", update, branch=branch)
