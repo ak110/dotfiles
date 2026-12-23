@@ -31,6 +31,7 @@ from __future__ import annotations
 import ast
 import concurrent.futures
 import dataclasses
+import gc
 import json
 import os
 import pathlib
@@ -77,13 +78,12 @@ class _RuntimeImportVisitor(check_script_imports._ImportVisitor):
         super().visit_ImportFrom(node)
         self._mark_deferred(start, node)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> None:  # noqa: N802
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:  # noqa: N802
         self._depth += 1
         self.generic_visit(node)
         self._depth -= 1
 
     visit_AsyncFunctionDef = visit_FunctionDef  # noqa: N815
-    visit_Lambda = visit_FunctionDef  # noqa: N815
 
     def visit_If(self, node: ast.If) -> None:  # noqa: N802
         if "TYPE_CHECKING" in ast.unparse(node.test):
@@ -172,6 +172,12 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ),
     ("agent_toolkit._common.storage_locations", "platformdirs"): (
         "保存先の解決が呼出元の文脈も環境変数も無い時と、隔離の混在の判定だけが使う。判定は読み込めない保存先を数えない"
+    ),
+    ("agent_toolkit._common.windows_job", "agent_toolkit._common.process_identity"): (
+        "IndependentProcessだけが使う。launchはWindowsJobとstart_owned_processだけを使う"
+    ),
+    ("agent_toolkit._common.windows_job", "psutil"): (
+        "IndependentProcessだけが使う。launchはWindowsJobとstart_owned_processだけを使う"
     ),
     ("agent_toolkit._common.windows_powershell", "agent_toolkit._common.process_tree"): (
         "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・中継は呼ばない"
@@ -391,7 +397,7 @@ def _package_modules(package: str) -> dict[str, pathlib.Path]:
     return modules
 
 
-class _ModuleLevelImports(ast.NodeVisitor):
+class _ModuleLevelImports(check_script_imports._StatementVisitor):
     """起動時に実行されるimport（遅延を含み、関数内と`if TYPE_CHECKING:`を除く）の先を集める。  pyfltr: allow-comment"""
 
     def __init__(self, name: str, is_package: bool) -> None:
@@ -402,7 +408,6 @@ class _ModuleLevelImports(ast.NodeVisitor):
         del node
 
     visit_AsyncFunctionDef = visit_FunctionDef  # noqa: N815
-    visit_Lambda = visit_FunctionDef  # noqa: N815
 
     def visit_If(self, node: ast.If) -> None:  # noqa: N802
         if "TYPE_CHECKING" in ast.unparse(node.test):
@@ -551,4 +556,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # 大量の構文木とモジュールを保つ短命な処理のため、生きている値を何度もたどる自動の回収を止める。  pyfltr: allow-comment
+    gc.disable()
     sys.exit(main())

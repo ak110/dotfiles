@@ -466,6 +466,16 @@ def test_gemini_models_tells_no_record_from_unreadable_record(
     assert payg_budget.gemini_models()[1] == reason
 
 
+def test_gemini_models_returns_the_candidate_name_for_a_record_with_effort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    entries = [{**_RESPONSE, "model": name} for name in ("gemini-helium-medium", "gemini-4-neon-high")]
+    _gemini_records(monkeypatch, tmp_path, {"priced": entries})
+    assert payg_budget.gemini_models() == (frozenset({"gemini-helium", "gemini-4-neon"}), "")
+    _gemini_records(monkeypatch, tmp_path, {"unpriced": [{**_RESPONSE, "model": "gemini-9-neon-medium"}]})
+    assert payg_budget.gemini_models() == (frozenset(), "agyの記録に、使用量か単価を読めない応答があります。")
+
+
 def test_gemini_models_rereads_only_changed_files(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, agents_server_isolation: object
 ) -> None:

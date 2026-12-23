@@ -143,7 +143,7 @@ def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:
     monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: None)
     monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
     monkeypatch.setattr(session_activity, "host_process", object)
-    monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
+    monkeypatch.setattr(run_skill_batch_hook.windows_job, "start_independent_process", spawn)
     run_skill_batch_hook.hook_request(
         {
             "hook_event_name": "SessionStart",
@@ -156,8 +156,8 @@ def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:
 
 
 @pytest.mark.parametrize(("platform", "denied"), [("linux", False), ("win32", False), ("win32", True)])
-def test_hook_launches_existing_cli_detached_without_console_window(tmp_path, monkeypatch, platform, denied) -> None:
-    """Windowsでは非表示で離脱し、離脱できなければJobを継承せずに失敗する。"""
+def test_hook_launches_existing_cli_as_an_independent_process(tmp_path, monkeypatch, platform, denied) -> None:
+    """Windowsでは、hookを所有するJobと一緒に回収されないよう、離脱できなければ失敗する。  pyfltr: allow-comment"""
     calls = []
     argvs = []
 
@@ -166,23 +166,14 @@ def test_hook_launches_existing_cli_detached_without_console_window(tmp_path, mo
         calls.append(kwargs)
         if denied:
             raise PermissionError(5, "アクセスが拒否されました。")
-        return types.SimpleNamespace(pid=None, wait=lambda: 0)
+        return types.SimpleNamespace(pid=None)
 
     monkeypatch.setattr(run_skill_batch_hook, "sys", types.SimpleNamespace(**(vars(sys) | {"platform": platform})))
     _request_batch_start(tmp_path, monkeypatch, spawn)
     assert len(calls) == 1
     assert argvs[0][-4:] == ["run-skill", "--args", "batch", "agent-toolkit:review-session"]
-    assert calls[0]["stdin"] == run_skill_batch.subprocess.DEVNULL
-    if platform == "win32":
-        # Win32のDETACHED_PROCESS=0x8、CREATE_NO_WINDOW=0x08000000、CREATE_NEW_PROCESS_GROUP=0x200。
-        assert calls[0]["creationflags"] & 0x00000008 == 0
-        assert calls[0]["creationflags"] & 0x08000000
-        assert calls[0]["creationflags"] & 0x00000200
-        # hookを所有するJobの終了と一緒に回収されないよう、CREATE_BREAKAWAY_FROM_JOB=0x01000000で離脱する。
-        assert calls[0]["creationflags"] & 0x01000000
-        assert calls[0]["start_new_session"] is False
-    else:
-        assert calls[0]["start_new_session"] is True
+    assert calls[0]["windows"] is (platform == "win32")
+    assert calls[0].get("breakaway", True)
 
     if denied:
         logs = list((session_review.directory() / "launches").glob("*.log"))
@@ -212,9 +203,9 @@ def test_hook_cli_resolves_package_without_editable_install(tmp_path, monkeypatc
         ) as child:
             stdout, stderr = child.communicate(timeout=30)
             results.append((child.returncode, stdout, stderr))
-        return types.SimpleNamespace(pid=None, wait=lambda: 0)
+        return types.SimpleNamespace(pid=None)
 
-    monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
+    monkeypatch.setattr(run_skill_batch_hook.windows_job, "start_independent_process", spawn)
     run_skill_batch_hook.hook_request({"hook_event_name": event, "session_id": "main", "cwd": str(tmp_path)}, host=host)
     assert len(results) == 1
     code, stdout, stderr = results[0]

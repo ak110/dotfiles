@@ -6,7 +6,7 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config_repositories, config_settings
+from agent_toolkit._atk import config_repositories, config_settings, public_model_prices
 from agent_toolkit._atk.wi import alerts, model_price_alerts
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
 from agent_toolkit._common import model_pricing
@@ -35,29 +35,50 @@ def notes(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Pa
     return path
 
 
-def test_submits_one_awi_per_model_missing_from_the_price_table(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    costs = _write_costs(tmp_path / "costs.json", {"future-sol": 2, "gpt-6.2-sol": 5}, {"future-sol": 1, "": 4})
+def _write_public_prices(path: pathlib.Path, *names: str) -> None:
+    price = model_pricing.ModelPrice((4, 8, 0.2, 20), "https://example.test/prices", 100_000, (8, 16, 0.4, 30), 5)
+    payload = {"version": 1, "attempted_at": 0, "models": {name: dataclasses.asdict(price) for name in names}}
+    path.with_name(public_model_prices.FILENAME).write_text(json.dumps(payload), encoding="utf-8")
+
+
+_TITLE = "# 単価表に無いモデルの単価を足す"
+
+
+def test_submits_one_awi_with_every_model_missing_from_the_price_table(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    costs = _write_costs(tmp_path / "costs.json", {"future-sol": 2, "gpt-6.2-sol": 5}, {"future-sol-high": 1, "": 4})
+    _write_public_prices(costs, "claude-opus-9", "gpt-6.2-sol")
     result = model_price_alerts.check_and_submit(notes, now=_NOW, settings=_ALLOW, path=costs)
-    assert result == model_price_alerts.ModelPriceResult(2)
+    assert result == model_price_alerts.ModelPriceResult(1)
     saved = _saved_awis_by_heading(notes)
-    assert sorted(saved) == [
-        "# 単価表に無いモデル`future-sol`の推定費用を出す",
-        "# 単価表に無い名前を読めないモデルの推定費用を出す",
-    ]
-    named = saved["# 単価表に無いモデル`future-sol`の推定費用を出す"]
-    assert "alert_keys: model-price:future-sol" in named
-    assert "source: alert-monitor" in named
-    assert "kind: bug" in named
-    assert f"target_repo: {model_price_alerts.DOTFILES_REPO}" in named
-    assert "応答3件" in named
-    assert "alert_keys: model-price-unnamed" in saved["# 単価表に無い名前を読めないモデルの推定費用を出す"]
+    assert list(saved) == [_TITLE]
+    body = saved[_TITLE]
+    assert "alert_keys: model-price-unnamed,model-price:claude-opus-9,model-price:future-sol" in body
+    assert "source: alert-monitor" in body and "kind: bug" in body
+    assert f"target_repo: {model_price_alerts.DOTFILES_REPO}" in body
+    assert "- `future-sol`（単価不明の応答3件）: 公開のデータから単価を読めない" in body
+    assert "- 名前を読めないモデル（単価不明の応答4件）" in body
+    assert (
+        "- `claude-opus-9`: 入力4・キャッシュ書込8・キャッシュ読取0.2・出力20、5分のキャッシュ書込5、"
+        "入力が100000トークンを超える応答は入力8・キャッシュ書込16・キャッシュ読取0.4・出力30"
+    ) in body
+    assert "gpt-6.2-sol" not in body
 
 
-def test_does_not_submit_the_same_model_twice(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+def test_adds_a_new_model_to_the_waiting_awi_once(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
     costs = _write_costs(tmp_path / "costs.json", {"future-sol": 1})
     assert model_price_alerts.check_and_submit(notes, now=_NOW, settings=_ALLOW, path=costs).submitted == 1
     assert model_price_alerts.check_and_submit(notes, now=_NOW, settings=_ALLOW, path=costs).submitted == 0
-    assert alerts.existing_alert_keys(notes, model_price_alerts.DOTFILES_REPO) == {"model-price:future-sol"}
+    _write_costs(costs, {"future-sol": 1, "future-luna": 2})
+    result = model_price_alerts.check_and_submit(notes, now=_NOW, settings=_ALLOW, path=costs)
+    assert result.submitted == 0 and result.appended is not None
+    saved = _saved_awis_by_heading(notes)
+    assert list(saved) == [_TITLE]
+    assert "## 追記: 単価表に無いモデル\n\n- `future-luna`（単価不明の応答2件）" in saved[_TITLE]
+    assert alerts.existing_alert_keys(notes, model_price_alerts.DOTFILES_REPO) == {
+        "model-price:future-sol",
+        "model-price:future-luna",
+    }
+    assert model_price_alerts.check_and_submit(notes, now=_NOW, settings=_ALLOW, path=costs).appended is None
 
 
 @pytest.mark.parametrize("settings", [{}, {model_price_alerts.DOTFILES_REPO: {"edit": "awi"}}])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from typing import Any, Literal, TypedDict, cast
 
@@ -44,8 +45,15 @@ def _result(response: RpcReply) -> Any:
 
 
 def request_sync(target: Mapping[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270) -> Any:
-    """同期の登録処理を現行writerへ渡し、応答喪失後の変更を再送しない。"""
-    with service_transport.connect(target["endpoint"], target["process"]) as peer:
+    """同期の登録処理を現行writerへ渡し、応答喪失後の変更を再送しない。
+
+    接続できず要求を送っていない時は、`RequestNotSentError`で示す。  pyfltr: allow-comment
+    """
+    with contextlib.ExitStack() as stack:
+        try:
+            peer = stack.enter_context(service_transport.connect(target["endpoint"], target["process"]))
+        except (OSError, EOFError, RuntimeError) as error:
+            raise RequestNotSentError(f"{type(error).__name__}: {error}") from error
         service_transport.send(peer, {"kind": "rpc", "operation": operation, "arguments": arguments})
         if not peer.poll(timeout):
             raise TimeoutError(f"管理サービスの内部操作が未確定: {operation}")

@@ -417,3 +417,16 @@ def test_waiting_start_follows_the_limit_raised_while_it_waits(tmp_path: pathlib
         )
 
     assert asyncio.run(scenario()).limit.value == 2
+
+
+@pytest.mark.asyncio
+async def test_cancelled_request_is_refused_even_without_a_limit(tmp_path: pathlib.Path) -> None:
+    """中断と重なった追送は、上限がなくても会話を開き直さない。  pyfltr: allow-comment"""
+    gone = asyncio.Event()
+    gone.set()
+    token = admission.CALLER_GONE.set(gone)
+    try:
+        with pytest.raises(admission.CallerGone):
+            await admission.acquire(None, limit=admission.Limit(None, "試験"), state_root=tmp_path)
+    finally:
+        admission.CALLER_GONE.reset(token)

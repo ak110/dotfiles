@@ -9,10 +9,19 @@ import time
 from types import SimpleNamespace
 from typing import Any
 
+import psutil
 import pytest
 
 from agent_toolkit._agents_server import steward
-from agent_toolkit._common import agents_db, background_priority, process_tree, runtime_environment, storage_locations
+from agent_toolkit._common import (
+    agents_db,
+    background_priority,
+    process_tree,
+    runtime_environment,
+    storage_locations,
+    windows_job,
+)
+from agent_toolkit._testing import late_descendant
 
 
 @pytest.fixture(name="spawned")
@@ -101,27 +110,32 @@ def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.Mon
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="優先度の引き下げはLinuxだけで行う")
-def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_agents_and_their_children_yield_cpu_but_the_orchestrator_does_not(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
     """担当と、担当が起動した子だけが、起動した側より低い優先度になる。  pyfltr: allow-comment"""
     monkeypatch.setattr(steward, "_agent_scopes_work", lambda _environment: False)
     _create("a2-worker")
     _create("a2-orchestrator")
     with agents_db.connect() as connection:
         connection.execute("UPDATE agents SET row=? WHERE id='a2-orchestrator'", ('{"model_type": "orchestrate"}',))
-    script = "import os, subprocess, time; time.sleep(0.5); subprocess.run(['sleep', '0']); print(os.getpriority(0, 0))"
+    script = "import os; print(os.getpriority(0, 0))"
     child = f"import subprocess, sys, time; time.sleep(0.5); subprocess.run([sys.executable, '-c', {script!r}])"
+    output = tmp_path / "priority"
     start: Any = steward.windows_job.start_independent_process
 
-    def launch(_command: Any, **options: Any) -> subprocess.Popen[bytes]:
-        return start([sys.executable, "-c", child], **{**options, "stdout": subprocess.PIPE})
+    def launch(_command: Any, **options: Any) -> windows_job.IndependentProcess:
+        with output.open("wb") as stdout:
+            return start([sys.executable, "-c", child], **{**options, "stdout": stdout})
 
     monkeypatch.setattr(steward.windows_job, "start_independent_process", launch)
     own = os.getpriority(os.PRIO_PROCESS, 0)
     observed = {}
     for name, arguments in (("steward", ()), ("runner", ("a2-worker",)), ("orchestrator", ("a2-orchestrator",))):
-        with steward.spawn("steward" if name == "steward" else "runner", *arguments) as process:
-            assert process.stdout is not None
-            observed[name] = int(process.stdout.read())
+        process = steward.spawn("steward" if name == "steward" else "runner", *arguments)
+        while process.poll() is None:
+            time.sleep(0.02)
+        observed[name] = int(output.read_bytes())
     lowered = max(own, background_priority.DELEGATE_NICENESS)
     assert observed == {"steward": own, "runner": lowered, "orchestrator": own}
 
@@ -203,7 +217,7 @@ def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatc
         message_id = agents_db.post(connection, "a2-done", "interrupt", {})
         assert message_id is not None
         spawn = steward.spawn
-        started: list[subprocess.Popen[bytes]] = []
+        started: list[windows_job.IndependentProcess] = []
         monkeypatch.setattr(steward, "spawn", lambda *arguments: started.append(spawn(*arguments)))
         steward.ensure()
         (process,) = started
@@ -212,5 +226,44 @@ def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatc
                 assert process.poll() is None, (agents_db.directory() / "steward.log").read_text(encoding="utf-8")
                 time.sleep(0.05)
         finally:
-            process_tree.stop_process_tree(process)
+            process_tree.stop_tree_by_pid(process.pid)
     assert json.loads(response) == {"status": "completed", "kill_requested": False}
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("module", ["steward", "runner"])
+def test_stopping_the_tree_of_a_launcher_keeps_what_it_spawned(module: str, tmp_path: pathlib.Path) -> None:
+    """担当のCLIを子孫ごと止めても、その中から始まった常駐と、直接始めた別の担当は動き続ける。  pyfltr: allow-comment
+
+    CLIが裏に残したコマンドは止まる。
+    """
+    release, command_release = tmp_path / "started.release", tmp_path / "command.release"
+    root = tmp_path / "plugin"
+    package = root / "agent_toolkit" / "_agents_server"
+    package.mkdir(parents=True)
+    for directory in (package.parent, package):
+        (directory / "__init__.py").touch()
+    (package / f"{module}.py").write_text(late_descendant.held_source(release), encoding="utf-8")
+    cli = (
+        "import pathlib, subprocess, sys\n"
+        "from agent_toolkit._agents_server import steward\n"
+        f"command = subprocess.Popen([sys.executable, '-c', {late_descendant.held_source(command_release)!r}])\n"
+        f"started = steward.spawn({module!r}, 'a2-one', plugin_root=pathlib.Path({str(root)!r}))\n"
+        "print(command.pid, started.pid, flush=True)\n"
+        "command.wait()\n"
+    )
+    with subprocess.Popen([sys.executable, "-c", cli], stdout=subprocess.PIPE) as launcher:
+        try:
+            assert launcher.stdout is not None
+            command, started = (psutil.Process(int(pid)) for pid in launcher.stdout.readline().split())
+            while not release.with_suffix(".ready").exists():
+                assert started.is_running()
+                time.sleep(0.01)
+            result = process_tree.stop_tree(psutil.Process(launcher.pid))
+            assert command in result.targets and command not in result.residual, "裏に残したコマンドが止まらない"
+            assert started not in result.targets and started.is_running()
+        finally:
+            release.touch()
+            command_release.touch()
+    assert not process_tree.wait_until_released([started], timeout=30)
+    assert (agents_db.directory() / f"{module}.log").exists(), "試験の保存先の外で始めた"

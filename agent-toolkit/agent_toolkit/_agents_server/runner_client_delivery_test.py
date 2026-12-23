@@ -200,6 +200,8 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
     # 実際の常駐と同じく再試行の時刻を待ち、値を渡す側のrunnerより先に始めない。  # pyfltr: allow-comment
     place.skips_backoff = False
     place.crashes = True
+    # 値を渡したrunnerがロックを取る前に、代役の常駐が値なしで始めないようにする。  pyfltr: allow-comment
+    place.skips_backoff = False
     async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
         agent_id = (await start_explore(manager, caller))["session_id"]
         assert agents_db.is_agent_id(agent_id)

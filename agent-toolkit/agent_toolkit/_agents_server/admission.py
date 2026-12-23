@@ -94,6 +94,17 @@ REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("admission_
 """
 
 
+DEADLINE: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar("admission_deadline", default=None)
+"""許可を待つ時間を数えない期限。依頼が保存され、依頼元が応答を待っていない追送だけが設定する。  pyfltr: allow-comment"""
+
+
+AGENT: contextvars.ContextVar[str | None] = contextvars.ContextVar("admission_agent", default=None)
+"""許可を待つ担当のID。担当のプロセスが設定し、再開を待つ担当を稼働中と数えないために使う。  pyfltr: allow-comment"""
+
+
+_GONE = "依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない"
+
+
 class CallerGone(Exception):
     """許可を待つ間に依頼元が応答を待たなくなったため、起動しなかった。  pyfltr: allow-comment"""
 
@@ -259,6 +270,9 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
         for _path, payload in tickets
         if payload.get("admitted_at") is None and isinstance(payload.get("host_session_id"), str)
     }
+    # 再開を待つ担当は、DBでは動作中である。数えると、待つ担当どうしが互いの枠を塞ぎ、空きが出ない。  # pyfltr: allow-comment
+    # 許可を得た担当は、始まるまで許可の側で数える。  # pyfltr: allow-comment
+    waiting_agents = {payload.get("agent_id") for _path, payload in tickets}
     sessions: dict[str, dict[str, object]] = {}
     failures: list[str] = []
     waiting_parents: set[str] = set()
@@ -279,7 +293,7 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
     active = {
         key: value
         for key, value in sessions.items()
-        if value.get("status") in _WORKING_STATUSES and not exempt(value.get("model_type"))
+        if value.get("status") in _WORKING_STATUSES and not exempt(value.get("model_type")) and key not in waiting_agents
     }
     only_waiting = waiting_hosts | waiting_parents
     working_sessions = tuple(
@@ -356,6 +370,9 @@ async def acquire(
     """
     fixed = limit
     limit = await asyncio.to_thread(configured_limit) if fixed is None else fixed
+    gone = CALLER_GONE.get()
+    if gone is not None and gone.is_set():
+        raise CallerGone(_GONE)
     if limit.value is None or exempt(model_type):
         return Admission(None, 0.0, limit)
     reason: str | None = None
@@ -363,13 +380,26 @@ async def acquire(
     directory = admission_directory(state_root)
     started = time.monotonic()
     ticket = directory / f"{time.time_ns():020d}-{os.getpid()}-{uuid.uuid4().hex}.json"
+    agent_id = AGENT.get()
     with _locked(directory):
-        _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": time.time(), "new": new})
-    gone = CALLER_GONE.get()
+        _atomic_write(
+            ticket,
+            {
+                "pid": os.getpid(),
+                "host_session_id": host_session_id,
+                "agent_id": agent_id,
+                "requested_at": time.time(),
+                "new": new,
+            },
+        )
+    deadline = DEADLINE.get()
+    ends = None if deadline is None else deadline.when()
     try:
         while True:
             if gone is not None and gone.is_set():
-                raise CallerGone("依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない")
+                raise CallerGone(_GONE)
+            if deadline is not None and ends is not None:
+                deadline.reschedule(ends + time.monotonic() - started)
             with _locked(directory):
                 now, waited = time.time(), time.monotonic() - started
                 # 許可されうるのは依頼順の先頭だけなので、全rootの状態ファイルは先頭の待機だけが読む。
@@ -391,7 +421,12 @@ async def acquire(
                             atomic_file.atomic_write(directory / _RECENT_STARTS, json.dumps([*starts, now]))
                         _atomic_write(
                             ticket,
-                            {"pid": os.getpid(), "host_session_id": host_session_id, "admitted_at": now},
+                            {
+                                "pid": os.getpid(),
+                                "host_session_id": host_session_id,
+                                "agent_id": agent_id,
+                                "admitted_at": now,
+                            },
                         )
                         return Admission(ticket, waited, limit, reason)
                     reason = block
@@ -405,6 +440,7 @@ async def acquire(
                     {
                         "pid": os.getpid(),
                         "host_session_id": host_session_id,
+                        "agent_id": agent_id,
                         "requested_at": now,
                         "new": new,
                         "load_wait": load_wait,

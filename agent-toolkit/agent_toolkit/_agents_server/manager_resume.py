@@ -130,7 +130,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 else backend.send_message
             )
         ticket = None
-        if cli_recovery or session.status != "running":
+        if session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
             try:
                 ticket = await admission.acquire(launcher_id, state_root=self._state_root(), model_type=session.model_type)

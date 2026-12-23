@@ -316,15 +316,40 @@ def test_hydrogen_medium_standard_api_cost() -> None:
 
 @pytest.mark.parametrize(
     ("model", "expected"),
-    [("claude-opus-5-5-medium", 0.46), ("claude-sonnet-5-5-medium", 0.23), ("claude-sonnet-5-5-low", 0.23)],
+    [
+        ("claude-opus-5-5-medium", 0.46),
+        ("claude-sonnet-5-5-medium", 0.23),
+        ("claude-sonnet-5-5-low", 0.23),
+        ("claude-opus-5-6-medium", 0.46),
+        ("claude-opus-5-6-20261201-xhigh", 0.46),
+        ("gemini-4-neon-high", 0.345),
+        ("gemini-helium-medium", 0.1725),
+    ],
 )
-def test_agy_claude_effort_suffix_uses_standard_api_cost(model: str, expected: float) -> None:
+def test_agy_effort_suffix_uses_standard_api_cost(model: str, expected: float) -> None:
     """agyの記録は推論強度の接尾辞付きのモデル名で残る（2026-12-16、単価不明70件の検知）。  pyfltr: allow-comment"""
     usage = {"input_tokens": 100_000, "cache_read_tokens": 200_000, "output_tokens": 1000}
     entry = {"step_update": {"step_type": "agent_response", "model": model, "usage": usage}}
     cost = session_cost.estimate_family([session_cost.CostRecord("root", "agy", [entry])])
     assert cost["unknown_models"] == {}
     assert cost["estimated_usd"] == pytest.approx(expected)
+
+
+def test_supplemental_prices_apply_only_to_the_displayed_estimate() -> None:
+    usage = {"input_tokens": 1_000_000}
+    entry = {"step_update": {"step_type": "agent_response", "model": "gemini-9-neon-medium", "usage": usage}}
+    entry["timestamp"] = "2026-12-13T01:00:00+00:00"
+    record = session_cost.CostRecord("root", "gemini", [entry])
+    prices = {
+        "gemini-9-neon": model_pricing.ModelPrice((2, 0, 1, 4), "https://example.test/prices"),
+        "gemini-4-neon": model_pricing.ModelPrice((99, 0, 99, 99), "https://example.test/prices"),
+    }
+    with model_pricing.supplemented(prices):
+        shown = session_cost.estimate_family([record])
+        assert model_pricing.response_price("gemini-4-neon", {"input_tokens": 1_000_000}) == 3
+    assert shown["estimated_usd"] == pytest.approx(2) and "https://example.test/prices" in shown["pricing"]["sources"]
+    # 予算の判定は区間の外で計算し、外部の単価を使わない。 pyfltr: allow-comment
+    assert session_cost.estimate_family([record])["unknown_models"] == {"gemini-9-neon-medium": 1}
 
 
 @pytest.mark.parametrize(("model", "expected"), [("claude-sonnet-5-6", 0.23), ("claude-opus-5-6", 0.46)])

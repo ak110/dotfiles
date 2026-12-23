@@ -75,6 +75,7 @@ def _strings(node: ast.AST, constants: _Constants, seen: frozenset[str] = frozen
 
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_LEAVES = frozenset({ast.Name, ast.Constant, ast.Load, ast.Store, ast.Del, ast.alias})
 
 
 class _ModuleScan:
@@ -110,7 +111,8 @@ class _ModuleScan:
             if isinstance(node, _FUNCTIONS):
                 inner = (*chain, id(node))
                 self.scopes[id(node)] = {}
-            pending.extend((child, inner) for child in ast.iter_child_nodes(node))
+            # 名前・定数・演算子は、集める節もその子も持たないため、たどる対象に入れない。  pyfltr: allow-comment
+            pending.extend((child, inner) for child in ast.iter_child_nodes(node) if type(child) not in _LEAVES)
         self.calls.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
         self.definitions: dict[str, list[ast.AST]] = {
             name: [value for _, value in values] for name, values in self.scopes[0].items()

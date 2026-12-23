@@ -8,6 +8,7 @@ import os
 import pathlib
 import threading
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -334,6 +335,34 @@ def test_agent_stopped_just_before_the_switch_does_not_start_the_next_candidate(
         assert json.loads(agents_db.message(connection, request)["response"])["status"] == "failed"
         assert agents_db.open_requests(connection, _AGENT) == []
     assert _state()["state"] == ("closed" if stop else "done") and _state()["conv_id"] == "codex-session"
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """終わりを待たない中断の後に利用上限で断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
+    _refuse_the_first_candidate(monkeypatch)
+    monkeypatch.setattr(_LateRefusal, "interrupt", AsyncMock())
+    accept = runner.Runner._accept
+    requests: list[int | None] = []
+
+    def stopped_before_the_refusal(self: runner.Runner) -> None:
+        if not requests and self.session is not None and not self.session.result_available and not self._opening():
+            self.session.turn_id = "turn-1"
+            requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"timeout": 0}))
+        accept(self)
+
+    monkeypatch.setattr(runner.Runner, "_accept", stopped_before_the_refusal)
+    _create(tmp_path, model_type="plan")
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (request,) = requests
+        assert request is not None
+        assert json.loads(agents_db.message(connection, request)["response"])["status"] == "running"
+        (report,) = agents_db.pending_reports(connection, [_AGENT])
+    assert json.loads(report["body"])["status"] == "failed"
+    assert _state()["conv_id"] == "codex-session"
 
 
 @pytest.mark.usefixtures("subscription_only_backend")

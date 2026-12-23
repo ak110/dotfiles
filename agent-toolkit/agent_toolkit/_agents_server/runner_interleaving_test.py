@@ -199,9 +199,11 @@ _connect = agents_db.connect
 
 
 @contextlib.contextmanager
-def _connect_without_fsync(state_root: pathlib.Path | None = None) -> Generator[sqlite3.Connection]:
+def _connect_without_fsync(
+    state_root: pathlib.Path | None = None, *, wait: float | None = None
+) -> Generator[sqlite3.Connection]:
     """止めるのは例外であって電源断ではないため、ディスクへの同期を待たない。  pyfltr: allow-comment"""
-    with _connect(state_root) as connection:
+    with _connect(state_root, wait=wait) as connection:
         connection.execute("PRAGMA synchronous=OFF")
         yield connection
 

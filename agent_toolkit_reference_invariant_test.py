@@ -210,9 +210,10 @@ def test_entry_work_names_resolve_only_outside_documents(tmp_path: pathlib.Path)
     ]
 
 
-def test_duration_node_ids_are_not_current_skill_invocations(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("name", ["test_durations.json", "test_file_seconds.json"])
+def test_duration_node_ids_are_not_current_skill_invocations(tmp_path: pathlib.Path, name: str) -> None:
     reference = f"{_PLUGIN_PREFIX}:fixture-only"
-    record = pathlib.Path("agent-toolkit/agent_toolkit/_testing/test_durations.json")
+    record = pathlib.Path("agent-toolkit/agent_toolkit/_testing") / name
     (tmp_path / record).parent.mkdir(parents=True)
     (tmp_path / record).write_text(json.dumps({f"example_test.py::test_legacy[{reference}]": 1.0}), encoding="utf-8")
     current = pathlib.Path("current.md")
@@ -270,14 +271,25 @@ def _docstrings(content: str) -> str:
     )
 
 
+# 解釈後のdocstringに、本文に無い文字の並びを生じうるエスケープ。  pyfltr: allow-comment
+_ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7]")
+
+
 def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list[tuple[str, pathlib.Path]]:
     references: list[tuple[str, pathlib.Path]] = []
     for relative in sources:
         # キーは実行案内ではなく、旧入力や架空の起動名も含むpytest node IDである。
-        if relative == pathlib.Path("agent-toolkit/agent_toolkit/_testing/test_durations.json"):
+        # 試験ファイルの所要の記録も、改名と削除の前のパスを次の記録まで残す。  pyfltr: allow-comment
+        if relative.parent == pathlib.Path("agent-toolkit/agent_toolkit/_testing") and relative.name in {
+            "test_durations.json",
+            "test_file_seconds.json",
+        }:
             continue
         content = (root / relative).read_text(encoding="utf-8")
         if _is_test_code(relative):
+            # 参照は必ずプラグイン名を含む。本文にも文字列のエスケープにも現れなければ、構文解析を省く。  pyfltr: allow-comment
+            if _PLUGIN_PREFIX not in content.replace("\\\n", "") and _ESCAPE_PATTERN.search(content) is None:
+                continue
             # テストは架空の配置を作るため、本文のパスは検査せず、説明（docstring）の参照だけを検査する。
             content = _docstrings(content)
         if _PLUGIN_PREFIX not in content:
