@@ -78,6 +78,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     仕事ごとの渡す条件は`periodic_*_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
+    代用の結果は理由と対象（`subject`）を持たないため、同じ内容を24時間渡さない判定（`_hands_over`）は`supervisor_commands_test.py`で確かめる。
   - 未割当のマージ用AWIの滞留の知らせは、進行中のturnへ送信キューで渡し、定期の配達時刻や公開の締切を進めない。
     滞留の知らせを含む送信は配送IDを保存し、再起動後は最初に受理を照会し、成否が不明なら同じ配送IDの予約に従って再提出する。
     前倒しの条件、観測の途絶、再起動、再試行と重複の抑止は`merge_wait_test.py`と`supervisor_commands_test.py`で確かめる。
