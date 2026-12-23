@@ -14,6 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 from agent_toolkit._agents_server import retained_results, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
+lazy from agent_toolkit._agents_server import runner_client
 lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
@@ -246,7 +247,7 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
     caller = runtime_environment.current()
     assert caller is not None
     # pyfltr: allow-comment 元の会話の完了通知・自動再開・停止対象に見直しを混ぜない。
-    environment = dict(caller.environment)
+    environment = await asyncio.to_thread(runner_client.without_agent, caller.environment)
     for key in (
         "CLAUDE_CODE_SESSION_ID",
         "ANTIGRAVITY_CONVERSATION_ID",
@@ -255,6 +256,7 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         delegated_session.DELEGATED_SESSION_ENV,
         delegated_session.LAUNCH_KIND_ENV,
         delegated_session.HANDOFF_PATH_ENV,
+        delegated_session.RERUN_CALLER,
     ):
         environment.pop(key, None)
     owner_root_id = str(uuid.uuid4())

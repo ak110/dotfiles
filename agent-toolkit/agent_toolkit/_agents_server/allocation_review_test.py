@@ -9,7 +9,7 @@ import uuid
 from unittest.mock import Mock
 
 import pytest
-from mcp.types import CallToolRequestParams
+from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import allocation_review, mcp_tools, service_transport
 from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -17,7 +17,7 @@ from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._atk import usage_control, usage_materials
 from agent_toolkit._atk.loop import periodic_notices
-from agent_toolkit._common import runtime_environment, usage_allocation, usage_observation
+from agent_toolkit._common import agents_db, delegated_session, runtime_environment, usage_allocation, usage_observation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 
 __all__ = ["_isolate_platformdirs"]
@@ -198,6 +198,28 @@ async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
         result = await allocation_review._run(dispatch)  # noqa: SLF001
     assert [request.name for request in requests] == ["start"]
     assert result.reason == "見直しのstart要求が拒否された: 起動できる候補がない: claude: Claude週次枠の保護（閾値=50%）"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_path):
+    """契機になった起動の親の担当、オーケストレーターの印、接続の認証を引き継がない。  pyfltr: allow-comment"""
+    inherited = {
+        agents_db.AGENT_ENV: "a2-parent",
+        agents_db.RUN_ENV: "run",
+        delegated_session.RERUN_CALLER: "orchestrator",
+        "ANTHROPIC_API_KEY": "dummy-connection-key",
+    }
+    caller = runtime_environment.CallerContext({"HOME": str(tmp_path), **inherited}, tmp_path)
+    seen = []
+
+    async def dispatch(_context, _request):
+        seen.append(inherited.keys() & runtime_environment.environment().keys())
+        return CallToolResult(content=[], is_error=True)
+
+    with runtime_environment.bind(caller):
+        await allocation_review._run(dispatch)  # noqa: SLF001
+    assert seen == [set()]
 
 
 _W = 2_000_000_000.0

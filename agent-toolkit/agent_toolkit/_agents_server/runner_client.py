@@ -111,25 +111,31 @@ def _place(manager: ManagerBase, environment: Mapping[str, str]) -> _Place | Non
     return _Place(supervisor, "root.json", supervisor, None, caller)
 
 
+def without_agent(environment: Mapping[str, str]) -> dict[str, str]:
+    """runnerの担当の中の環境から、担当の印と、担当の接続が足した認証を除く。  pyfltr: allow-comment
+
+    認証は、その担当の接続（従量課金など）のための値なので、残すと次に起動する担当が接続を選び直せない。
+    オーケストレーターの`atk`は担当の印を外して起動し直されるため、起動し直した会話がrunnerの担当かでも見分ける。
+    """
+    rerun_caller = environment.get(delegated_session.RERUN_CALLER)
+    removed = {agents_db.AGENT_ENV, agents_db.RUN_ENV}
+    if agents_db.AGENT_ENV in environment or (rerun_caller is not None and agents_db.seat(rerun_caller) is not None):
+        removed |= _authentication_names()
+    return {name: value for name, value in environment.items() if name not in removed}
+
+
+def _authentication_names() -> frozenset[str]:
+    return claude_connection.api_environment_keys(claude_settings.isolation_env_files())
+
+
 def _caller_payload(caller: runtime_environment.CallerContext) -> tuple[dict[str, Any], dict[str, str]] | None:
     """DBへ残す呼出元の情報と、残さずrunnerへ直接渡す資格情報を返す。  pyfltr: allow-comment
 
     エンジンの認証を環境変数で渡す会話では、落ちた後の再開で別の認証に替わるため、Noneを返す。
-    runnerの担当の中の認証は、その担当の接続（従量課金など）が足した値なので、除いて子の接続を選び直す。
-    オーケストレーターの`atk`は担当の印を外して起動し直されるため、起動し直した会話がrunnerの担当かでも見分ける。
     """
-    environment = dict(caller.environment)
-    rerun_caller = environment.get(delegated_session.RERUN_CALLER)
-    chosen_by_runner = agents_db.AGENT_ENV in environment or (
-        rerun_caller is not None and agents_db.seat(rerun_caller) is not None
-    )
-    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
-        environment.pop(name, None)
+    environment = without_agent(caller.environment)
     mcp_environment.strip_conversation_context(environment)
-    keys = claude_connection.api_environment_keys(claude_settings.isolation_env_files())
-    if chosen_by_runner:
-        environment = {name: value for name, value in environment.items() if name not in keys}
-    elif any(environment.get(name) for name in keys):
+    if any(environment.get(name) for name in _authentication_names()):
         return None
     withheld = {name: value for name, value in environment.items() if value and _is_credential(name, value)}
     settings = caller.parent_settings
