@@ -68,7 +68,7 @@ def spawn(
     plugin_root: pathlib.Path | None = None,
     withheld: Mapping[str, str] | None = None,
     environment: Mapping[str, str] | None = None,
-) -> subprocess.Popen[bytes]:
+) -> windows_job.IndependentProcess:
     """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment
 
     `environment`を渡さなければ、呼出元の会話の値を除いた環境で始める。
@@ -93,7 +93,6 @@ def spawn(
             windows=os.name == "nt",
             cwd=agents_db.directory(),
             env=environment,
-            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=stderr,
         )
@@ -166,7 +165,7 @@ def serve() -> int:
             return 0
         with agents_db.connect() as connection:
             agents_db.prune(connection)
-            spawned: dict[str, tuple[subprocess.Popen[bytes], float]] = {}
+            spawned: dict[str, tuple[windows_job.IndependentProcess, float]] = {}
             version, scanned, busy = None, 0.0, time.monotonic()
             while True:
                 moment = time.monotonic()
@@ -186,7 +185,7 @@ def serve() -> int:
                 time.sleep(POLL_SECONDS)
 
 
-def _start(agent_id: str, root: pathlib.Path, spawned: dict[str, tuple[subprocess.Popen[bytes], float]]) -> None:
+def _start(agent_id: str, root: pathlib.Path, spawned: dict[str, tuple[windows_job.IndependentProcess, float]]) -> None:
     if agents_db.held(agents_db.lock_name(agent_id)):
         return
     if (previous := spawned.get(agent_id)) is not None and previous[0].poll() is None:

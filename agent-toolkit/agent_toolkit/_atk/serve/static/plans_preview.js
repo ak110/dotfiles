@@ -22,6 +22,32 @@ export function createPlanPreview({
   let previewRead = null;
   let previewLoadingTimer = null;
   let previewObjectUrls = new Set();
+  // 書きかけの本文や失敗の表示は低く、読む位置が切り詰められる。その後に読者が動かしていなければ、次の本文で元の位置へ戻す。 pyfltr: allow-comment
+  let reading = {position: 0, shown: 0};
+
+  function previewScroller() {
+    return document.getElementById("preview").closest("main");
+  }
+
+  function readingPosition() {
+    const {scrollTop} = previewScroller();
+    return scrollTop === reading.shown ? reading.position : scrollTop;
+  }
+
+  function moveReading(position) {
+    const scroller = previewScroller();
+    scroller.scrollTop = position;
+    const shown = scroller.scrollTop;
+    // 一覧の裏に隠れている間は位置を置けない。覚えたままにすると、開いて先頭から読み始めた後の更新で飛ぶ。 pyfltr: allow-comment
+    const isRendered = scroller.getClientRects().length > 0;
+    reading = {position: isRendered ? position : shown, shown};
+  }
+
+  // 画面が位置を動かした時のイベントでは値が`shown`と一致する。一致しなければ読者が動かしたので、覚えた位置を捨てる。 pyfltr: allow-comment
+  function followReader() {
+    const {scrollTop} = previewScroller();
+    if (scrollTop !== reading.shown) reading = {position: scrollTop, shown: scrollTop};
+  }
 
   function rootEntries(host) {
     const value = getRootDirs()[host];
@@ -71,15 +97,14 @@ export function createPlanPreview({
     if (generation !== previewGeneration) return;
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
-    const scroller = preview.closest("main");
-    const position = scrollTop ?? scroller.scrollTop;
+    const position = scrollTop ?? readingPosition();
     preview.innerHTML = html;
     decorateWiReferences(preview);
     appliedPreviewHtml = null;
     for (const link of preview.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
-    scroller.scrollTop = position;
+    moveReading(position);
     renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
     const mermaid = preview.querySelectorAll(".mermaid-output");
     // 待つ図がない本文は、待っていた再取得が同じ本文を描き直して読む位置を戻さないよう、すぐ適用済みにする。 pyfltr: allow-comment
@@ -197,6 +222,7 @@ export function createPlanPreview({
     error.hidden = false;
   }
 
+  // 本文の上に行を足すと読む位置がずれるため、読み込み表示は高さの変わらない操作の行の中に出す。 pyfltr: allow-comment
   function beginPreviewLoading(generation) {
     if (previewLoadingTimer !== null) clearTimeout(previewLoadingTimer);
     const indicator = document.getElementById("plans-loading-indicator");
@@ -225,6 +251,7 @@ export function createPlanPreview({
       return;
     }
     setUpdateError("plans", "preview");
+    const position = readingPosition();
     document.getElementById("preview").replaceChildren();
     appliedPreviewHtml = null;
     const status = document.getElementById("plans-selection-status");
@@ -235,6 +262,7 @@ export function createPlanPreview({
     alert.setAttribute("role", "status");
     alert.textContent = status.textContent;
     document.getElementById("preview").append(alert);
+    moveReading(position);
   }
 
   // 本文を読み進めていても見えるよう、上端に留まる操作の行の中に出す。 pyfltr: allow-comment
@@ -349,8 +377,7 @@ export function createPlanPreview({
     updateCopyPathButton(host, selection.source);
     renderFiles();
     if (focusDetail) document.getElementById("plans-app").dataset.view = "detail";
-    const main = document.querySelector("#plans-app main");
-    main.scrollTop = 0;
+    moveReading(0);
     if (focusDetail && isMobileViewport()) document.getElementById("plan-title").focus();
     const generation = ++previewGeneration;
     const finishRead = beginPreviewRead();
@@ -366,12 +393,12 @@ export function createPlanPreview({
       }
       if (res.status === 404) {
         showMissingSelection();
-        if (main) main.scrollTop = 0;
+        moveReading(0);
         return;
       }
       if (!res.ok) {
         showPreviewError(updatePreview, res.status, res.headers.get("X-Atk-Read-Failure"));
-        if (main) main.scrollTop = 0;
+        moveReading(0);
         return;
       }
       const html = await (res.text());
@@ -424,7 +451,7 @@ export function createPlanPreview({
   return {
     selection,
     get generation() { return previewGeneration; },
-    beginPreviewLoading, bindCopyButtons, openFile,
+    beginPreviewLoading, bindCopyButtons, followReader, openFile,
     planTarget, updateCopyPathButton, updatePlanIdentity, updatePreview,
   };
 }

@@ -8,8 +8,6 @@ import pathlib
 import sys
 import time
 from typing import Any
-lazy import subprocess
-lazy import threading
 lazy import uuid
 
 lazy from agent_toolkit._atk import config, orchestrator, run_skill_batch, run_skill_batch_records, weekly_schedule
@@ -120,7 +118,6 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
                     ),
                     cwd=root,
                     env=env,
-                    stdin=subprocess.DEVNULL,
                     stdout=log,
                     stderr=log,
                     windows=sys.platform == "win32",
@@ -131,5 +128,4 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
                 return notice
         identity = session_registry.ProcessIdentity.of(process.pid)
         value.attach(identity).save(launch_path)
-    threading.Thread(target=process.wait, daemon=True).start()
     return notice
