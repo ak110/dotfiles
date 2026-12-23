@@ -8,7 +8,7 @@ import re
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import child_environment, resume_waits, wait_output_tracking
+from agent_toolkit._agents_server import child_environment, configured_model, resume_waits, wait_output_tracking
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import claude_connection
 
@@ -66,7 +66,10 @@ def recover_api_retry(session: SessionState, data: dict[str, Any], *, record_not
         "agent_message": session.agent_message,
         "error": {"message": session.usage_limit.describe(), "apiErrorStatus": 429},
     }
-    resume_waits.begin_usage_limit_wait(session, failure)
+    held = resume_waits.begin_usage_limit_wait(session, failure)
+    if not held and configured_model.is_handoff_error(failure["error"]):
+        # 後任と同じ作業を二重に進めないよう、再試行を続けるCLIを止めて失敗で確定する。  # pyfltr: allow-comment
+        raise configured_model.ConfiguredModelChanged(failure["error"])
 
 
 def consume_assistant_message(session: SessionState, message: Any) -> None:

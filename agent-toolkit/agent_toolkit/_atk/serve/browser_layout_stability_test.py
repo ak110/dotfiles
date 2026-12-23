@@ -262,7 +262,6 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
         assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の処理中（幅{width}）")
     await playwright.async_api.expect(submit).not_to_have_attribute("aria-busy", "true")
     assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の完了後（幅{width}）")
-    page.once("dialog", lambda confirmation: confirmation.accept())
     await page.locator("#create-cancel-button").click()
 
     await page.locator('#entry-list .entry-select[data-key="awi.md"]').click()

@@ -16,7 +16,7 @@ description: >
 ### 統合実行ツール経由の起動
 
 - `pyfltr`等の統合検証は正規コマンド（共有実行枠を使う環境では外側に短い`timeout`を被せずツール自身のタイムアウトを使用）で起動し、同一クリーンtreeで成功済みの静的検証を再利用する場合は`atk run-script verify-command`の記録を活用する。
-- テスト結果はドット表示や総件数だけで済ませず、個別テスト名と合否が分かる形式（`pytest -v`等）で出力をmanaged-tempへ保存し、警告有無まで確認する。
+- テスト結果は、失敗したテストを後から特定できる出力をmanaged-tempへ保存し、警告の有無まで確認する。
 - 文章変更を含む場合は`agent-basics:writing-standards/references/text-checks.md`の文章チェックおよび`writing-check-dash`を通す。
 
 ### 完成条件証拠の検証記録と不具合単位の記録

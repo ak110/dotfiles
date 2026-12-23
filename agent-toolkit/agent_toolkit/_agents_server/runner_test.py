@@ -9,8 +9,10 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, runner
+from agent_toolkit._agents_server import claude, configured_model, runner
+from agent_toolkit._agents_server.claude_retry_flow_test import _limit
 from agent_toolkit._common import agents_db, session_record_paths
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
@@ -173,3 +175,33 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
     assert json.loads(report["body"])["status"] == "completed"
     assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
     assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume == _state()["conv_id"]
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    limit_policies.use(monkeypatch, "claude", wait="never", continue_with="candidate")
+    monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _session: True)
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
+    started: list[Any] = []
+
+    def factory(options: Any) -> FakeClaudeClient:
+        started.append(options)
+        rejected = ResultMessage("API Error: 429", is_error=True, api_error_status=429)
+        return FakeClaudeClient([[SystemMessage("conversation"), AssistantMessage("着手"), _limit("seven_day"), rejected]])
+
+    def backend(self: runner.RunnerManager, engine: str) -> Any:
+        if engine not in self._backends:
+            self._backends[engine] = claude.ClaudeServerManager(
+                self.sessions, self._condition, client_factory=factory, publish_registry=False
+            )
+        return self._backends[engine]
+
+    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    _create(tmp_path)
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (report,) = agents_db.pending_reports(connection, [_AGENT])
+    body = json.loads(report["body"])
+    assert body["status"] == "failed" and configured_model.is_handoff_error(body["error"]), body
+    assert len(started) == 1

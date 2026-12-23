@@ -211,7 +211,12 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   `atk config temporary clear claude_weekly_reserve`か期限の到来で通常の判断に戻す。
   契約上の上限や課金の許可は変わらない
 - 上限での待機と自動再開: 方針の待機の範囲（待たない・5時間枠の上限だけ待つ・すべての上限で待つ）に入る上限では、`agents_server`の委譲先と`atk run-skill`が待機理由と予定時刻を表示し、解除後に同じセッションで再開する。
-  範囲の外の上限では待たずに次の候補へ進む。
+  方針の判断が待つと決めた上限では、従量課金などの別の接続が許可されていても移らない。
+  判断がない間のClaudeは、許可済みの別の接続（週予算の内の従量課金を含む）があれば先に使い、なければ待つ。
+  範囲の外の上限では待たず、別の接続か次の候補で続ける（どちらを先に試すかも方針が決める）。
+  次の候補へ移る委譲先は、前の担当を止めてから、それまでの作業を後任が引き継ぐ。
+  Claudeは、続けられる接続も候補もなければ解除を待つ。
+  `atk run-skill`のCodexは、範囲の外の上限では失敗で終わる。
   ユーザーが起動したClaude CodeのセッションもFunction hooks有効時は自動再開する（[Remote Control](https://code.claude.com/docs/en/remote-control)接続中も同様。待機中は起動したままにする）
 - リセット権: Claudeのリセット権は自動では使わず、[Claudeの利用状況画面](https://claude.ai/settings/usage)で確認して手動で使い、使用後に`atk config usage --refresh`で取り直す（Fable限定などの対象を他モデルや別枠へ読み替えない）。
   Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、週次の利用上限に届いたときに1回自動で使い、回復後に委譲を続ける（在庫がないときは上限での待機の方針に従う）。

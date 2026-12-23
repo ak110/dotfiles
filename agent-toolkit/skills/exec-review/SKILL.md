@@ -18,9 +18,9 @@ description: >
 1. 変更範囲の検証と受入シナリオの証拠（`agent-toolkit:verify-changes`）をそろえる。
    AWIに共通の試験手順がなくても、必要な試験の実施と結果を確かめる。
    `agent-toolkit:delegate/roles/exec-review.parent.md`に従い`agents_server.start`（`subagent_md_path: "exec-review"`）を起動する。
-   - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`・`引き継ぎ記録先`を渡せばよく、計画・`review_contract`・指摘管理表の事前作成は不要。
+   - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`を渡せばよく、計画・`review_contract`・指摘管理表の事前作成は不要。
      複数計画や計画外条項がある場合のみ`agent-toolkit:exec-review/references/conditions.md`を参照する。
-   - 画面差分がある場合は`ui-ux-review`を並行起動し、公開インターフェース新設時は必要に応じ`usage-trial`を起動する（読者別探索はレビュー担当側が担う）。
+   - 画面差分がある場合は`ui-ux-review`を並行起動し、公開インターフェースを新設し、自分で使ってみるだけでは初めての人の迷いや誤用が分からない時は`usage-trial`を起動する（読者別探索はレビュー担当側が担う）。
      比較画像を読む観点は前回の指摘の再確認を含めて毎回新しいセッションに渡し、前回確認版と今回の画像のパスを添える。
 2. `atk agents wait`で返却を受領し、`レビューHEAD`の一致・`読者別探索`と`再発防止観点`の実施・`未解決の指摘数`を確かめる。
    不具合を直した時は、各件の`残る経路:`も確かめる。

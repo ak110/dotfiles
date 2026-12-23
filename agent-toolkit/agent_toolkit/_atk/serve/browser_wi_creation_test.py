@@ -325,6 +325,8 @@ async def test_invalid_input_focus_keeps_whole_error_in_dialog_body(
     for case in ("content", "choice", "both", "edit", "answer"):
         await page.goto(harness.base_url + "/")
         await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        # pyfltr: allow-comment 前の条件の書きかけを戻させない。
+        await page.evaluate("localStorage.clear()")
         if case in {"content", "choice", "both"}:
             await page.get_by_role("button", name="新規追加").click()
             dialog = page.get_by_role("dialog", name="新規追加")

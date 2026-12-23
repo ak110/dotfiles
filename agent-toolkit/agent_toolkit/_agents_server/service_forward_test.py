@@ -337,7 +337,7 @@ def test_public_mcp_without_site_packages_reports_missing_service_copy(
                             assert result.is_error
                             message = "\n".join(item.text for item in result.content if isinstance(item, mcp.types.TextContent))
                             assert str(root) in message and f"{name}は実行していません" in message
-                            assert "保全" in message and "原因" in message and "認可の範囲" in message
+                            assert "証拠" in message and "認可の範囲" in message
                             assert "停止を保留" in message
                     finally:
                         displaced.rename(root)

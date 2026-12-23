@@ -266,6 +266,7 @@ async def test_work_item_list_failure_names_server_and_operation(screen_harness:
     await _wait_read_retry(lambda: failing.count)
     notice = page.locator("#update-status")
     await playwright.async_api.expect(notice).to_contain_text("WI一覧を取得できません。")
+    await playwright.async_api.expect(notice).to_contain_text("browser-testで「atk serve」が動いているか確かめてください。")
 
 
 @pytest.mark.asyncio(loop_scope="session")

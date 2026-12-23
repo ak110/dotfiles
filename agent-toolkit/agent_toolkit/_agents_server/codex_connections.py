@@ -36,8 +36,7 @@ from agent_toolkit._agents_server.codex_protocol import (
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, begin_reply
-from agent_toolkit._atk import codex_connection
-from agent_toolkit._atk.usage_limit_policy import should_wait
+from agent_toolkit._atk import codex_connection, usage_limit_policy
 from agent_toolkit._common import codex_fast_mode, connection_limit, session_record_paths, startup_features
 
 if typing.TYPE_CHECKING:
@@ -395,7 +394,7 @@ class CodexConnectionsMixin:
         if isinstance(error, dict) and error.get("codexErrorInfo") == codex_resume_state.WRITER_CONFLICT:
             return False
         limit = error.get("usageLimit") if isinstance(error, dict) else None
-        if isinstance(limit, dict) and should_wait("codex", limit.get("type")):
+        if isinstance(limit, dict) and usage_limit_policy.should_wait("codex", limit.get("type")):
             return False
         if session.codex_provider_resume_pending:
             return True
@@ -404,6 +403,7 @@ class CodexConnectionsMixin:
             status == "failed"
             and is_subscription
             and codex_providers.fallback_failure(error, subscription=True)
+            and usage_limit_policy.routes("codex", limit.get("type") if isinstance(limit, dict) else None)[0] == "candidate"
             and configured_model.has_other_pass1_candidate(session)
         ):
             return False

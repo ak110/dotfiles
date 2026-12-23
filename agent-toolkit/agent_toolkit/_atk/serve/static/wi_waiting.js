@@ -15,7 +15,7 @@ import {
   buildQuery, renderEntries
 } from "./wi_list_render.js";
 import {
-  answerInputChanged, displayEntry, focusLatestPost, syncDetailMutationAvailability
+  displayEntry, focusLatestPost, syncDetailMutationAvailability
 } from "./wi_detail.js";
 
 export function renderWaitingNavigation() {
@@ -60,7 +60,6 @@ function applyWaitingList(payload) {
 export async function moveWaiting(direction) {
   const origin = wiState.currentEntry;
   if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending || wiState.detailMutationPending) return;
-  if (answerInputChanged() && !window.confirm('変更した入力を破棄しますか？')) return;
   const sessionGeneration = wiState.detailSessionGeneration;
   const button = byId(direction > 0 ? 'waiting-next-button' : 'waiting-previous-button');
   const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&

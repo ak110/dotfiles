@@ -166,7 +166,7 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_search_and_unsaved_leave_confirmation(
+async def test_settings_search_and_unsaved_value_survives_leaving(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = screen_harness.page
@@ -182,8 +182,9 @@ async def test_settings_search_and_unsaved_leave_confirmation(
     await _open_setting(editor)
     await editor.get_by_label("browser-test", exact=True).fill("draft-host")
     await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
-    page.once("dialog", lambda dialog: dialog.dismiss())
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="セッション").click()
+    await expect(page.locator("#screen-sessions")).to_be_visible()
+    await page.get_by_role("navigation", name="画面").get_by_role("link", name="設定").click()
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("draft-host")
 
 

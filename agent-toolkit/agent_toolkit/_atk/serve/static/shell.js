@@ -91,14 +91,10 @@ document.addEventListener("keydown", event => {
 function navigateTo(href) {
   const url = new URL(href, location.href);
   const name = screenNameFromUrl(url);
-  if (name === document.body.dataset.screen || !canSwitchScreen(name)) return;
+  if (name === document.body.dataset.screen) return;
   lastScreenUrls.set(document.body.dataset.screen, location.href);
   history.pushState({atkShell: true}, "", lastScreenUrls.get(name) ?? url);
   showScreen(name, true);
-}
-
-function canSwitchScreen(name) {
-  return name === document.body.dataset.screen || document.dispatchEvent(new CustomEvent("atk-screen-will-change", {detail: name, cancelable: true}));
 }
 
 // 各画面は閲覧だけのダイアログを閉じる。入力や操作の途中のダイアログが残れば通知の対象を開かずに断り、サービスワーカーが新しいウィンドウで開く。 pyfltr: allow-comment
@@ -118,12 +114,11 @@ function openNotificationTarget(href) {
   const name = screenNameFromUrl(url);
   document.dispatchEvent(new CustomEvent("atk-notification-target-will-open", {detail: name}));
   if (document.querySelector("dialog[open]")) return false;
-  // 画面を切り替えても各画面の入力は文書に残るため、離脱の確認は出さずに切り替える。 pyfltr: allow-comment
   showScreenTarget(url, name);
   return true;
 }
 
-// 開いているダイアログを上から順に、Escapeと同じ処理で閉じる。入力の破棄や送信中で閉じなければfalseを返す。 pyfltr: allow-comment
+// 開いているダイアログを上から順に、Escapeと同じ処理で閉じる。送信中などで閉じなければfalseを返す。 pyfltr: allow-comment
 function closeOpenDialogs() {
   for (const dialog of [...document.querySelectorAll("dialog[open]")].reverse()) {
     if (!dialog.open) continue;
@@ -137,7 +132,7 @@ function closeOpenDialogs() {
 export function openScreenTarget(href) {
   const url = new URL(href, location.href);
   const name = screenNameFromUrl(url);
-  if (closeOpenDialogs() && canSwitchScreen(name)) showScreenTarget(url, name);
+  if (closeOpenDialogs()) showScreenTarget(url, name);
 }
 
 function showScreenTarget(url, name) {
@@ -158,7 +153,7 @@ window.addEventListener("popstate", event => {
   const closed = closeOpenDialogs();
   // 閉じる処理は今のURLから対象を外すことがあるため、移動先のURLへ戻す。 pyfltr: allow-comment
   if (location.href !== href) history.replaceState(state, "", href);
-  if (!closed || !canSwitchScreen(name)) {
+  if (!closed) {
     history.pushState({atkShell: true}, "", previousUrl);
     event.stopImmediatePropagation();
     return;

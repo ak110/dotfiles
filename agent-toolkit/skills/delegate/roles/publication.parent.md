@@ -18,6 +18,7 @@
 全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `bump種別`、`引き継ぎ記録先`
+  - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 任意入力名: `公開先`、`配備前の準備`、`プロジェクト固有の公開後の操作`、`延期adopt`、`公開対象のadopt済みAWI`、`回収するレーン`
 
 - 定型の継続指示（`send_message`）:
@@ -26,7 +27,7 @@
 
 <!-- input-contract:publication:end -->
 
-状態領域`process-loop/publications/`配下の`pending.md`を`引き継ぎ記録先`として渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する。
+状態領域`process-loop/publications/`配下の`pending.md`を、定期点検が未完の公開をこの名前で探すため`引き継ぎ記録先`として必ず渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する。
 
 `延期adopt`には、統合報告の`outcome.deferred`をJSON配列のまま渡す（例: `[{"awi":"<WIファイル名>","commit":"<実装の完全OID>"}]`）。
 先に済ませる公開工程がある場合は`引き継ぎ記録先`に順序と対象を記す。

@@ -19,10 +19,7 @@ MCPツールや遅延読込ツールを使う時は`ToolSearch`等でスキー�
 
 ### ユーザー確認（AskUserQuestion）
 
-Claude Codeでは方針を`send_to_user`で送り、成功後に`AskUserQuestion`で「〇〇のようにするつもりだが進めてよいか。ほかに要望はあるか」と聞く（`確認区分: 方針の認識合わせ: <方針の要旨>`）。
-ツールのないホストでは本文で聞く。
-
-対話で質問する時と操作の承認を求める時は、`agent-toolkit:confirm-with-user/SKILL.md`に従い、判断の材料を`send_to_user`で送ってから`AskUserQuestion`で聞く。
+対話での方針の確認、質問、操作の承認は、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、判断の材料を`send_to_user`で送ってから`AskUserQuestion`で聞く。
 auto modeの案内にある「承認の問いを本文の最後の段落に書く」は、`AskUserQuestion`がある時には使わない。
 
 ### バックグラウンドタスク完了通知と実プロセスの終了順

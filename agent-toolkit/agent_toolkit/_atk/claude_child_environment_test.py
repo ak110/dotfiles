@@ -26,6 +26,7 @@ def test_cli_descendants_receive_only_configured_empty_keys(
     user = tmp_path / "user"
     user.mkdir()
     (tmp_path / ".claude").mkdir()
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(user))
     locations = {
         "user": user / "settings.json",
