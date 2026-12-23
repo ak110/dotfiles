@@ -399,7 +399,7 @@ def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
     assert shown_a["example.test/team/added"]["edit"] == "awi"
     # 編集項目から外した工程別モデルの保存値も共有設定へ移し、初回候補の参考値として読める。  pyfltr: allow-comment
     assert config_resolution.stage_model_candidates("review") == (
-        "claude:sonnet/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium",
+        "claude:sonnet/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium",
         "initial",
     )
 
@@ -500,7 +500,7 @@ def test_retired_gemini_key_stays_out_of_shared_history(hosts: _Hosts, capsys: p
 
 
 def test_writing_preference_reaches_other_clone(hosts, capsys):
-    candidates = "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium"
+    candidates = "agy:gemini-4-neon/medium,agy:gemini-helium/medium,claude:opus[1m]/medium,codex:astra/medium"
     assert config_settings.MODEL_DEFAULTS["write_model"] == candidates
     hosts.use("a")
     assert _main(hosts.tmp_path, "config", "set", "write_models", candidates) == 0

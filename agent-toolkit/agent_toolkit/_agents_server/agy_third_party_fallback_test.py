@@ -27,7 +27,7 @@ def _exhaust_agy_gemini(resets_at: float) -> None:
                 resets_at,
                 time.time(),
                 duration_seconds=604_800.0,
-                group="gemini-4-neon,gemini-4-hydrogen",
+                group="gemini-4-neon,gemini-helium",
                 limit_name="Gemini Models",
             )
         ],
