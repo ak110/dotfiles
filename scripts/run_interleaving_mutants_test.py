@@ -1,6 +1,7 @@
 """`run_interleaving_mutants`の判定と変異の一覧の試験。  pyfltr: allow-comment"""
 
 import contextlib
+import pathlib
 import subprocess
 from collections.abc import Generator
 from types import SimpleNamespace
@@ -85,6 +86,7 @@ def test_slot_wait_precedes_both_mutant_watchdogs_and_the_measured_run(
         clock += 1
         return subprocess.CompletedProcess(argv, 1, f"{APPLIED}: {mutant.name}\n{mutant.violation}")
 
+    monkeypatch.setattr(runner.short_pytest, "ancestor_slot_directory", lambda: None)
     monkeypatch.setattr(runner.execution_slot, "hold", hold)
     monkeypatch.setattr(runner.process_tree, "run_with_timeout", run)
     monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: clock))
@@ -93,6 +95,15 @@ def test_slot_wait_precedes_both_mutant_watchdogs_and_the_measured_run(
     output = capsys.readouterr().out
     assert output.count("検出: ") == 2
     assert "未検出0件、判定不能0件、実行時間2.0秒" in output
+
+
+def test_run_inside_the_slot_of_its_caller_does_not_wait_for_another(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(runner.short_pytest, "ancestor_slot_directory", lambda: tmp_path)
+    monkeypatch.setattr(runner.execution_slot, "hold", lambda **_kwargs: pytest.fail("祖先の枠を持ったまま別の枠を待った"))
+    monkeypatch.setattr(runner, "_check_mutants", len)
+    assert runner.main([runner.MUTANTS[0].name]) == 1
 
 
 def test_cli_separates_timeout_and_launch_failure_from_undetected_mutant(
