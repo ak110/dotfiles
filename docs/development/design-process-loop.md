@@ -101,7 +101,9 @@ process-loop（`atk wi process-loop run`）でWIが登録から振り返りま�
   そのため、保存してrefへ記録し終えてから、保存した内容と同じファイルだけを1つずつ外す（`_atk/worktree_content.py`）。
   Gitに一括で外させる案は、確かめてから書き換えるまでがファイルの数だけ延びるため採らない。
   残る隙は、1ファイルを読み直してから置き換えるまでの間と、開いたままのファイルへの書き込みである。
-- `git stash create`は単独では未追跡ファイルを含められず、`git pull --autostash`は未追跡内容・indexの保全と競合後の回復を満たさないため採らない。
+- 追跡済みの変更は`git stash create`で写す。
+  未追跡のファイルは含まれないため、別のcommitに写して`git stash push --include-untracked`と同じ形にまとめる。
+- `git pull --autostash`は、未追跡内容・indexの保全と競合後の回復を満たさないため採らない。
 - 他のworktreeの同じラベルの退避と、既存の共有stashは回収しない。
 
 ## オーケストレーターの起動と利用上限

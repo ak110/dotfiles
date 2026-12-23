@@ -193,11 +193,16 @@ def test_edit_during_an_interrupted_conflicting_pull_is_saved(
     assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree") in capsys.readouterr().err
 
 
-def _stop_save(monkeypatch: pytest.MonkeyPatch, label_suffix: str, stopped: str) -> None:
-    """`label_suffix`で終わる退避を、片付けの途中か完了の直後に時間切れで止める。  pyfltr: allow-comment"""
+def _stop_save(monkeypatch: pytest.MonkeyPatch, label_suffix: str, stopped: str, *, put_back: bool = True) -> None:
+    """`label_suffix`で終わる退避を、片付けの途中か完了の直後に時間切れで止める。`put_back`が偽なら、戻す処理も止める。
+
+    pyfltr: allow-comment
+    """
     run_stash = update_dotfiles_stashing._run_worktree_stash
 
     def stop(*arguments: str) -> object:
+        if arguments[0] == "put-back" and not put_back:
+            return None
         if arguments[0] != "save" or not arguments[1].endswith(label_suffix):
             return run_stash(*arguments)
         if stopped == "completed":
@@ -249,6 +254,28 @@ def _run_shown(local: pathlib.Path, guidance: str) -> None:
             _git(local, *arguments)
 
 
+@pytest.mark.parametrize("stopped", ["partial", "completed"])
+def test_save_and_put_back_both_stopped_shows_where_the_changes_are(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
+) -> None:
+    """退避も、外れた変更を戻す処理も時間切れで止まった時は、退避の所在と、そのまま動く戻し方を示す。  pyfltr: allow-comment"""
+    local, _seed = _pair(tmp_path, monkeypatch)
+    _write(local / "other.txt", "更新前の変更\n")
+    _write(local / "memo.txt", "未追跡\n")
+    before = _git(local, "status", "--porcelain")
+    with monkeypatch.context() as patcher:
+        _stop_save(patcher, "", stopped, put_back=False)
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
+
+    ref = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
+    guidance = next(line for line in capsys.readouterr().err.splitlines() if "作業ツリーへ戻さず" in line)
+    assert ref in guidance
+    _run_shown(local, guidance)
+    assert _git(local, "status", "--porcelain") == before
+    assert (local / "other.txt").read_text(encoding="utf-8") == "更新前の変更\n"
+    assert (local / "memo.txt").read_text(encoding="utf-8") == "未追跡\n"
+
+
 def _conflicting_edit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, *, interrupt: bool = False
 ) -> tuple[pathlib.Path, pathlib.Path]:
@@ -297,6 +324,28 @@ def test_stopped_save_during_the_recovery_keeps_the_edit_and_shows_working_comma
     _run_shown(local, back)
     assert _git(local, "rev-parse", "HEAD") == head
     assert (local / "memo.txt").read_text(encoding="utf-8") == "更新前の変更\n"
+
+
+@pytest.mark.parametrize("stopped", ["partial", "completed"])
+def test_recovery_save_and_put_back_both_stopped_shows_where_the_edit_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
+) -> None:
+    """競合の片付けで両方が止まった時も、編集が退避にあることと、そのまま動く戻し方を示す。  pyfltr: allow-comment"""
+    local, _seed = _conflicting_edit(monkeypatch, tmp_path)
+    with monkeypatch.context() as patcher:
+        _stop_save(patcher, "-edits", stopped, put_back=False)
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
+
+    lines = capsys.readouterr().err.splitlines()
+    stopped_line = next(line for line in lines if "競合からの回復を中止しました" in line)
+    assert "変えずに残しています" not in stopped_line
+    guidance = next(line for line in lines if "作業ツリーへ戻さず" in line)
+    ref = next(
+        ref for ref in _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree").splitlines() if "-edits" in ref
+    )
+    assert ref in guidance and ref in stopped_line
+    _run_shown(local, guidance)
+    assert (local / "other.txt").read_text(encoding="utf-8") == "取得の間の編集\n"
 
 
 def test_edit_during_the_recovery_save_can_be_moved_with_the_shown_commands(

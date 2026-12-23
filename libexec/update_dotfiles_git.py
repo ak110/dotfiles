@@ -624,8 +624,14 @@ def _pull_over_saved_changes(
     )
     if not moved:
         steps = update_dotfiles_stashing.clearing_steps()
+        stopped = update_dotfiles_stashing.stopped_save(edits_label) if edits is None else None
         update_dotfiles_stashing.record_git_recovery(
-            "競合からの回復を中止しました。作業ツリーの今の内容は変えずに残しています。"
+            "競合からの回復を中止しました。"
+            + (
+                f"作業ツリーの今の内容の一部は{stopped}にだけあります。先に、{stopped}からの復元として示した操作を実行してください。"
+                if stopped
+                else "作業ツリーの今の内容は変えずに残しています。"
+            )
             + (f"先に次を順に実行してください: {'、'.join(steps)}。" if steps else "")
             + f"上流へ合わせる場合: `git checkout --no-overwrite-ignore --no-track -B {branch} {upstream}`"
             f"（上書きを拒まれたファイルは、別の場所へ移してから再実行する）{return_to_original}"

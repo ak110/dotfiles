@@ -106,7 +106,14 @@ def test_alternate_index_is_passed_only_to_update_git(monkeypatch: pytest.Monkey
 
 def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """ランチャー起動不能はtracebackを抑止して文脈付き失敗にする。"""
-    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: (_ for _ in ()).throw(FileNotFoundError("missing")))
+    real_popen = subprocess.Popen
+
+    def popen(argv: list[str], **kwargs: Any) -> Any:
+        if argv[0] == sys.executable:
+            raise FileNotFoundError("missing")
+        return real_popen(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
 
     assert update_dotfiles_stashing.save_worktree("test") is None
     captured = capsys.readouterr()

@@ -107,12 +107,18 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
 
 
 def save_worktree(label: str) -> str | None:
-    """未コミット内容を退避する。途中で止まれば、作業ツリーから外れた変更を戻してNoneを返す。  pyfltr: allow-comment"""
+    """未コミット内容を退避する。途中で止まれば、作業ツリーから外れた変更を戻してNoneを返す。
+
+    戻す処理も時間切れで止まると、変更は退避にだけ残る。その時は退避の所在と戻し方を示す。
+    pyfltr: allow-comment
+    """
     result = _run_worktree_stash("save", f"--label={label}")
     if result is None:
         failure = update_dotfiles_runtime.last_stderr_tail
         if _run_worktree_stash("put-back", f"refs/worktree/{label}") is not None:
             update_dotfiles_runtime.last_stderr_tail = failure
+        elif (ref := stopped_save(label)) is not None:
+            record_saved_worktree(ref)
         return None
     if result.stderr:
         sys.stderr.write(result.stderr)
@@ -126,6 +132,16 @@ def save_worktree(label: str) -> str | None:
         return None
     update_dotfiles_runtime.logger.info("未コミット内容の退避先: %s", ref)
     return ref
+
+
+def stopped_save(label: str) -> str | None:
+    """途中で止まったまま残っている退避のrefを返す。
+
+    退避を記録する前に止まったか、変更を戻し終えていればNoneを返す。
+    pyfltr: allow-comment
+    """
+    ref = f"refs/worktree/{label}"
+    return ref if update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", ref) else None
 
 
 def restore_worktree(ref: str) -> bool:
