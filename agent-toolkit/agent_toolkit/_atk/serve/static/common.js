@@ -15,6 +15,8 @@ export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
 export const ATTACHMENT_LIMITS = bootstrap.attachment_limits;
+// この画面のログインに使ったパスキーのID。`serve_auth`が無効なら空。 pyfltr: allow-comment
+export const SIGNED_IN_PASSKEY = bootstrap.signed_in ?? "";
 
 // 停止で打ち切った要求か。保存が終わっている場合があるため、失敗と言い切る前置きを付けない。 pyfltr: allow-comment
 export function interruptedByShutdown(payload) {
@@ -87,6 +89,8 @@ function syncUnloadWarning() {
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
   const response = await nativeFetch(...args);
+  // ログインが切れたら、書きかけが無い時だけ読み直してログイン画面を出す。書きかけがある間は、応答の案内を各操作が示す。 pyfltr: allow-comment
+  if (response.headers.get("X-Atk-Login") && !hasDraft()) location.reload();
   const served = response.headers.get("X-Atk-Assets");
   if (bootstrap.assets && served && served !== bootstrap.assets) {
     assetsChanged = true;
@@ -543,6 +547,8 @@ export function connectEvents(path, handlers) {
   function showDisconnect() {
     subscribed = false;
     failures += 1;
+    // `EventSource`は応答の状態コードを渡さないため、ログイン切れで閉じられたかを別の取得で確かめる。 pyfltr: allow-comment
+    void fetch(BASE_PATH + "/static/common.js", {method: "HEAD", cache: "no-store"}).catch(() => {});
     if (screen && failures >= 2) setUpdateError(screen, "sse", "更新情報を取得できません。", reconnect);
   }
 
