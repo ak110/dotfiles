@@ -68,6 +68,7 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
                 row=_row(resume, resolution.recorded_at or resolution.released_at),
                 **owner,
             )
+        session_registry.mark_adopted(session_id, agent_id, state_root=state_root)
     _LOG.info("runner_adopted agent=%s conversation=%s", agent_id, session_id)
     return agent_id
 

@@ -631,13 +631,27 @@ def finish_handoff(predecessor: str, successor: str | None, *, state_root: pathl
             if payload.pop(HANDOFF_SUCCESSOR_KEY, None) is not None:
                 atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
             return None
-        payload[HANDOFF_SUCCESSOR_KEY] = {
-            "state": "started",
-            "session_id": successor,
-            "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
-        }
-        atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
+        _write_successor(path, payload, successor)
         return successor
+
+
+def mark_adopted(session_id: str, agent_id: str, *, state_root: pathlib.Path | None = None) -> None:
+    """runnerの担当に取り込んだ会話へ、担当を後任として残す。登録のロックの中で呼ぶ。  pyfltr: allow-comment
+
+    取り込みを知らない版の管理サービスは、担当のDBを見ないが、後任のある会話への追送と交代は断る。
+    """
+    path = registry_directory(state_root) / f"{session_id}.json"
+    if payload := _read_payload(path):
+        _write_successor(path, payload, agent_id)
+
+
+def _write_successor(path: pathlib.Path, payload: dict[str, Any], successor: str) -> None:
+    payload[HANDOFF_SUCCESSOR_KEY] = {
+        "state": "started",
+        "session_id": successor,
+        "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
+    }
+    atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
 
 
 def handed_off(session_id: str, *, state_root: pathlib.Path | None = None) -> bool:

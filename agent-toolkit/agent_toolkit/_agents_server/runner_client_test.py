@@ -19,6 +19,7 @@ import pytest
 
 from agent_toolkit._agents_server import (
     admission,
+    caller_credentials,
     mcp_tools,
     runner,
     runner_client,
@@ -80,7 +81,7 @@ async def test_start_followup_wait_and_stop(
         assert code == 0 and "依頼2件" in out and "依頼1件" not in out, out
         assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"] == {"status": "accepted"}
 
-        assert await mcp_tools.stop_session(agent_id) == {}
+        assert await runner_client.stop(agent_id) == {}
         with pytest.raises(ActionableError, match="stopped"):
             await mcp_tools.send_message(agent_id, "まだ続ける")
         assert len(place.prompts) == 2
@@ -94,7 +95,7 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
     async with conversation(tmp_path, monkeypatch):
         agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
         with pytest.raises(ActionableError, match="running turn"):
-            await mcp_tools.stop_session(agent_id)
+            await runner_client.stop(agent_id)
         assert (await mcp_tools.kill(agent_id))["status"] == "interrupted"
         await ended(agent_id)
         assert runner_wait.targets("root-session", "root.json", None) == [], "中断した側へ返した結果をもう一度届ける"
@@ -142,7 +143,6 @@ async def _start(manager: Any, cwd: pathlib.Path, legacy: _Legacy, model_type: s
     ("environment", "model_type", "setting"),
     [
         pytest.param({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, HAIKU, None, id="delegated-caller"),
-        pytest.param({"ANTHROPIC_API_KEY": "k"}, HAIKU, None, id="credential-in-environment"),
         pytest.param({}, HAIKU, "legacy", id="setting"),
     ],
 )
@@ -637,39 +637,57 @@ async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
     assert legacy.calls == 0
 
 
-@pytest.mark.parametrize(
-    ("name", "value", "saved"),
-    [
-        ("GITHUB_TOKEN", "dummy", False),
-        ("PGPASSWORD", "dummy", False),
-        ("MYSQL_PWD", "dummy", False),
-        ("GITHUB_PAT", "dummy", False),
-        ("STRIPE_KEY", "dummy", False),
-        ("DATABASE_URL", "postgres://u:dummy@h/db", False),
-        ("PWD", "/work", True),
-        ("SSH_AUTH_SOCK", "/run/agent.sock", True),
-        ("HTTPS_PROXY", "http://proxy.example:8080", True),
-    ],
-)
-def test_credentials_are_never_kept_for_the_runner(tmp_path: pathlib.Path, name: str, value: str, saved: bool) -> None:
-    prepared = runner_client._caller_payload(runtime_environment.CallerContext({"PATH": "/bin", name: value}, tmp_path))
-    assert prepared is not None
-    payload, withheld = prepared
-    assert withheld == ({} if saved else {name: value})
-    assert saved or value not in json.dumps(payload)
+@pytest.mark.asyncio
+async def test_agent_never_changes_who_pays_after_its_process_stops(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent_toolkit._agents_server.conversation_inputs.recorded", lambda *_arguments: True)
+    monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: False)
+    seen: list[str | None] = []
+    created = runner.Runner.__init__
+
+    def record(self: runner.Runner, *arguments: Any) -> None:
+        created(self, *arguments)
+        seen.append(self.caller.environment.get("ANTHROPIC_API_KEY"))
+
+    monkeypatch.setattr(runner.Runner, "__init__", record)
+    place.crashes = True
+    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
+        legacy = _Legacy()
+        agent_id = (await _start(manager, caller, legacy))["session_id"]
+        assert agents_db.is_agent_id(agent_id) and legacy.calls == 0
+        await ended(agent_id)
+        place.crashes = False
+        place.release.set()
+        place.ensure()
+        await until(lambda: (agents_db.read(agent_id) or {})["status"] == "failed")
+        await ended(agent_id)
+        assert len(place.prompts) == 1, "値のない再開で会話を動かした"
+        with agents_db.connect() as connection:
+            (report,) = agents_db.pending_reports(connection, [agent_id])
+            assert "ANTHROPIC_API_KEY" in json.loads(report["body"])["error"]["message"]
+        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        await ended(agent_id)
+    assert seen == ["dummy-value", None, "dummy-value"] and len(place.prompts) == 2
+    async with conversation(tmp_path, monkeypatch):
+        with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY") as refused:
+            await mcp_tools.send_message(agent_id, "値を持たないセッションから続ける")
+        assert delivery_class.classify(refused.value) == delivery_class.REJECTED
+        with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
+            await _start_child(manager, caller, agent_id)
+        # 中断と破棄は会話を動かさないため、値がなくても受け付ける。  # pyfltr: allow-comment
+        await runner_client.stop(agent_id)
+    assert len(place.prompts) == 2
+    with agents_db.connect() as connection:
+        assert "dummy-value" not in "".join(connection.iterdump())
 
 
-def test_children_of_an_agent_on_an_api_connection_choose_their_own(tmp_path: pathlib.Path) -> None:
-    """接続が足した認証は、呼出元が環境変数で渡した認証とみなさない。  pyfltr: allow-comment"""
-    environment = {"PATH": "/bin", "ANTHROPIC_API_KEY": "dummy", agents_db.AGENT_ENV: "a2-parent"}
-    prepared = runner_client._caller_payload(runtime_environment.CallerContext(environment, tmp_path))
-    assert prepared is not None and "ANTHROPIC_API_KEY" not in json.dumps(prepared)
-
-
-def test_credentials_of_an_orchestrator_outside_the_runner_belong_to_its_user(tmp_path: pathlib.Path) -> None:
-    """管理サービスの側のオーケストレーターの鍵は、人が選んだ課金先なので、別の接続へ替えない。  pyfltr: allow-comment"""
-    environment = {"PATH": "/bin", "ANTHROPIC_API_KEY": "dummy", delegated_session.RERUN_CALLER: "conversation"}
-    assert runner_client._caller_payload(runtime_environment.CallerContext(environment, tmp_path)) is None
+async def _start_child(manager: Any, cwd: pathlib.Path, parent: str) -> None:
+    caller = runtime_environment.current()
+    assert caller is not None
+    environment = {**caller.environment, agents_db.AGENT_ENV: parent}
+    with runtime_environment.bind(runtime_environment.CallerContext(environment, caller.cwd)):
+        await _start(manager, cwd, _Legacy())
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
 import time
@@ -96,6 +97,29 @@ def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.Mon
         environment = steward._environment()
     assert environment[storage_locations.STORAGE_ROOT_ENV] == "/caller"
     assert not environment.keys() & {agents_db.AGENT_ENV, agents_db.WITHHELD_ENV, "ANTHROPIC_API_KEY"}
+
+
+@pytest.mark.parametrize("denied_twice", [False, True])
+def test_job_that_refuses_breakaway_keeps_the_process(monkeypatch: pytest.MonkeyPatch, denied_twice: bool) -> None:
+    attempts: list[bool] = []
+
+    def start(_command: list[str], *, breakaway: bool = True, **_options: Any) -> Any:
+        attempts.append(breakaway)
+        if breakaway or denied_twice:
+            raise PermissionError("アクセスが拒否されました")
+        return SimpleNamespace(pid=7)
+
+    monkeypatch.setattr(steward, "os", SimpleNamespace(name="nt", getpid=os.getpid, environ=os.environ))
+    monkeypatch.setattr(steward.windows_job, "start_independent_process", start)
+    log = agents_db.directory() / "runner.log"
+    if denied_twice:
+        with pytest.raises(PermissionError):
+            steward.spawn("runner", "a2-one")
+        assert log.read_text(encoding="utf-8") == ""
+    else:
+        assert steward.spawn("runner", "a2-one").pid == 7
+        assert "離脱を許可していない" in log.read_text(encoding="utf-8")
+    assert attempts == [True, False]
 
 
 def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
