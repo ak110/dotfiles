@@ -64,6 +64,15 @@ def target_repo_budget(path_name: str, bracket_label: str) -> int:
     return max(_TARGET_REPO_MIN_WIDTH, min(_TARGET_REPO_MAX_WIDTH, candidate))
 
 
+def _take(text: str, budget: int) -> str:
+    width = 0
+    for index, character in enumerate(text):
+        width += display_width(character)
+        if width > budget:
+            return text[:index]
+    return text
+
+
 def truncate_target_repo(target_repo: str, max_width: int = _TARGET_REPO_MAX_WIDTH) -> str:
     if display_width(target_repo) <= max_width:
         return target_repo
@@ -74,22 +83,8 @@ def truncate_target_repo(target_repo: str, max_width: int = _TARGET_REPO_MAX_WID
     head_budget = content_budget // 2
     tail_budget = content_budget - head_budget
 
-    def _take(chars, budget: int, from_end: bool) -> str:
-        iterator = reversed(chars) if from_end else iter(chars)
-        collected: list[str] = []
-        width = 0
-        for ch in iterator:
-            ch_width = display_width(ch)
-            if width + ch_width > budget:
-                break
-            collected.append(ch)
-            width += ch_width
-        if from_end:
-            collected.reverse()
-        return "".join(collected)
-
-    head = _take(list(target_repo), head_budget, from_end=False)
-    tail = _take(list(target_repo), tail_budget, from_end=True)
+    head = _take(target_repo, head_budget)
+    tail = _take(target_repo[::-1], tail_budget)[::-1]
     return f"{head}{_ELLIPSIS}{tail}"
 
 
@@ -132,15 +127,7 @@ def _truncate_summary(line: str, available_width: int = _SUMMARY_MAX_LEN) -> str
     content_budget = available_width - display_width(_ELLIPSIS)
     if content_budget <= 0:
         return _ELLIPSIS[:available_width]
-    truncated_chars: list[str] = []
-    width = 0
-    for ch in line:
-        ch_width = display_width(ch)
-        if width + ch_width > content_budget:
-            break
-        truncated_chars.append(ch)
-        width += ch_width
-    return "".join(truncated_chars) + _ELLIPSIS
+    return _take(line, content_budget) + _ELLIPSIS
 
 
 def body_summary(text: str, available_width: int = _SUMMARY_MAX_LEN) -> str:
