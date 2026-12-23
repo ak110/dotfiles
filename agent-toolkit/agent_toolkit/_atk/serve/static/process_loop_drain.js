@@ -34,6 +34,8 @@ function setResult(message, tone) {
   if (tone) result.dataset.tone = tone;
   result.setAttribute("role", tone === "error" ? "alert" : "status");
   result.replaceChildren(...textWithIdentifiers(message));
+  // pyfltr: allow-comment 低い画面でも読めるよう、ボタンの下に出す結果を見える所まで送る。
+  if (message && document.activeElement === button) result.scrollIntoView({block: "nearest"});
 }
 
 function setSending(busy) {

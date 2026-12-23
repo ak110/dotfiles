@@ -52,4 +52,5 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     _loop_cli.build_dotfiles_candidate_parser(
         _atk_help.add_command(loop_sub, "dotfiles-candidate", **_atk_help.HELP["atk wi process-loop dotfiles-candidate"])
     )
+    _atk_help.add_command(loop_sub, "glatasks", **_atk_help.HELP["atk wi process-loop glatasks"])
     _loop_cli.build_stop_parser(_atk_help.add_command(loop_sub, "stop", **_atk_help.HELP["atk wi process-loop stop"]))

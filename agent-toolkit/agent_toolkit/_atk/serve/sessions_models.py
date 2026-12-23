@@ -86,6 +86,7 @@ OPERATION_TIMEOUT_SEC = {
     "process-loop-intervene-targets": 30.0,
     "process-loop-intervene": 30.0,
     "process-loop-drain": 60.0,
+    "process-loop-glatasks": 60.0,
 }
 
 

@@ -63,6 +63,7 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi process-loop handoff",
         "atk wi process-loop exec",
         "atk wi process-loop stop",
+        "atk wi process-loop glatasks",
         "atk wi process-loop judgment",
         "atk wi process-loop periodic-done",
         "atk wi-processing-lists checkout",
