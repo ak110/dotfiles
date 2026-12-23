@@ -107,13 +107,17 @@ CIではブラウザー失敗証拠のartifactにある。
 
 CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の起動形（`--entrypoint bash --user root`、読み取り専用の複製元と専用ボリューム）を使う。
 画面試験では、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）に合わせて`--init`と`--env PYTHONDEVMODE=1 --env UV_FROZEN=1 --env UV_PYTHON=3.15`を加える。
+`--env PYTHONDONTWRITEBYTECODE=`（空の値）も加え、イメージが止めているバイトコードの保存をCIと同じく有効にする。
+省くと手元だけが遅くなり、所要を比べられない。
 コンテナー内の準備は`.github/actions/ci-browser-e2e/action.yml`の手順と同じである。
 複製の後に`uv sync --all-groups --all-extras`、`uv run playwright install --with-deps chromium`を実行する。
 個別の試験を確かめるときは、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
-`addopts`を空にしないと既定の並列実行が残り、コンテナー内では起動準備が時間切れで失敗することがある。
+1件の合否をほかの試験の負荷から切り離すため、`addopts`を空にして既定の並列実行を外す。
+並列のままだと、コンテナー内の起動準備が時間切れで失敗することがある。
 CIでは個々の試験を90秒（`PYTEST_TIMEOUT=90`）、依存の導入から結果の保存までを16分、準備を含むジョブ全体を22分（`browser-e2e-shards`の`timeout-minutes: 22`）で打ち切る。
 試験の失敗箇所と例外は、全件の終了を待たずに `PYTEST_REPORT_FAILURES_IMMEDIATELY=1` でログへ出す。
 試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。
 `--env PYTEST_TIMEOUT=90 --env PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にする。
-pytestには、失敗したjobの`--test-shard=<番号>/4`と、CIと同じ並列数の`-n 4 --dist=worksteal`を付ける。
+pytestには、失敗したjobの`--test-shard=<番号>/3`と、CIと同じ並列数の`-n 4 --dist=worksteal`を付ける。
+こちらは並列の負荷も含めてCIの条件を再現するためである。
 CIのjobのログで、準備の各段と試験の所要、最後に動いていた試験を確かめ、手元では同じ分割の合計所要を測って比べる。

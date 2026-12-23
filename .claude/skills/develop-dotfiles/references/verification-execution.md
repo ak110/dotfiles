@@ -91,7 +91,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    同じ作業ツリーから新しい候補を出すと、前の候補のCIは取り消され、前の候補を待っていた側は、失敗ではなく新しい候補への置き換わりとして終わる。
    成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する。
    引き継ぎの条件は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」にある。
-   更新経路（パスは同じ節にある）の修正は、候補のCIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
+   更新経路（パスは同じ節にある）の修正は、候補のCIの`test-linux`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗した試験だけは`--only-failed --from-run <初回のrun_id>`で実行する。

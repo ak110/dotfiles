@@ -69,7 +69,7 @@
      手編集のない取り込みと、`.claude/skills/*/SKILL.md`だけの変更（`verified-digest`の更新など）では移らない。
      直した時は、commitして実行レビューを受けてから、同じコマンドで並び直す。
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
-   手元の実環境汚染を防ぐため更新経路の修正は手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
+   手元の実環境汚染を防ぐため更新経路の修正は手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、候補CIの`test-linux`と`update-dotfiles-upgrade (windows)`で確かめる。
    並んだ時刻、順番が来た時刻、離れた時刻と理由は、Git共通ディレクトリの`dotfiles-verification-records/integration-turns.json`に残る。
    根拠は`docs/development/design-release.md`「公開前の検証」にある。
 

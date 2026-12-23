@@ -89,9 +89,16 @@
 
 ### pytest分割の所要記録更新
 
-CIの分割（toolkit、直下、ブラウザーE2E、Windows）は、試験ファイルごとの所要の記録（`agent-toolkit/agent_toolkit/_testing/test_file_seconds.json`）で試験ファイルを配る。
+所要の記録は、`agent-toolkit/agent_toolkit/_testing/`に用途の違う2つがある。
+
+- `test_file_seconds.json`: 試験ファイルごとの所要。
+  CIの分割（toolkit、直下、ブラウザーE2E、Windows）が、試験ファイルを配るために使う。
+- `test_durations.json`: 1秒以上の試験ごとの所要。
+  手元で少数の試験を指定した実行が、共有枠を待たずに動かせる短さかの判定（`.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」）だけに使う。
+  分割には影響しない。
+
 偏りがあれば、全件を実行した同じ成功run（統合候補のpushなど）から、名前が`pytest-*-junit-*`と`browser-e2e-junit-*`のJUnit XMLをすべて`gh run download`で取得する。
-本書「pytest分割の計測例」で2つの所要記録を作り直してcommitする。
+分割の偏りは`test_file_seconds.json`だけで直るが、2つの記録の時点をそろえるため、本書「pytest分割の計測例」で両方を作り直してcommitする。
 最長の分割と平均の比を更新前後で比べ、試験集合が同じcommitの収集集合と一致し分割間で重ならないことを確かめる。
 
 ## pytest分割の計測例

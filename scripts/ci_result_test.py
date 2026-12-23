@@ -13,7 +13,6 @@ import pytest
 import yaml
 from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
-from ci_result import main as check_ci_result
 
 
 @pytest.mark.parametrize("owns", ["true", "false", ""])
@@ -52,47 +51,6 @@ def test_required_check_result(
         assert environment["OWNER_REASON"] in process.stdout
 
 
-_LINUX_RESULTS = {
-    "current": {"result": "success", "outputs": {"attempt": "2"}},
-    "previous": {"result": "success", "outputs": {"attempt": "1"}},
-    "no-output": {"result": "success", "outputs": {}},
-    "failed": {"result": "failure", "outputs": {"attempt": "2"}},
-    "skipped": {"result": "skipped", "outputs": {"attempt": "2"}},
-    "cancelled": {"result": "cancelled", "outputs": {"attempt": "2"}},
-    "no-result": {"outputs": {"attempt": "2"}},
-    "missing-job": None,
-}
-
-
-@pytest.mark.parametrize("install", _LINUX_RESULTS)
-@pytest.mark.parametrize("upgrade", _LINUX_RESULTS)
-def test_linux_checks_both_child_results_in_same_attempt(monkeypatch: pytest.MonkeyPatch, install: str, upgrade: str) -> None:
-    needs = {"common-ci-owner": {"result": "success"}}
-    for kind, state in (("install", install), ("upgrade", upgrade)):
-        if evidence := _LINUX_RESULTS[state]:
-            needs[f"test-linux-{kind}"] = evidence
-    monkeypatch.setenv("OWNS", "true")
-    monkeypatch.setenv("NEEDS", json.dumps(needs))
-    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    monkeypatch.setattr(sys, "argv", ["ci_result.py", "--linux"])
-    assert check_ci_result() == (0 if install == upgrade == "current" else 1)
-
-
-@pytest.mark.parametrize(("owns", "expected"), [("false", 0), ("true", 1), ("", 1)])
-def test_linux_missing_current_attempt(monkeypatch: pytest.MonkeyPatch, owns: str, expected: int) -> None:
-    needs = {
-        "common-ci-owner": {"result": "success"},
-        "test-linux-install": _LINUX_RESULTS["current"],
-        "test-linux-upgrade": _LINUX_RESULTS["current"],
-    }
-    monkeypatch.setenv("OWNS", owns)
-    monkeypatch.setenv("OWNER_REASON", "別のrunに検証がある")
-    monkeypatch.setenv("NEEDS", json.dumps(needs))
-    monkeypatch.delenv("GITHUB_RUN_ATTEMPT", raising=False)
-    monkeypatch.setattr(sys, "argv", ["ci_result.py", "--linux"])
-    assert check_ci_result() == expected
-
-
 def _workflow_job_names() -> set[str]:
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
@@ -125,7 +83,7 @@ def _result_job_names() -> dict[str, str]:
 
 def test_merge_verification_recognizes_the_jobs_that_only_summarize() -> None:
     skipped = set(_result_job_names().values())
-    assert len(skipped) == 6
+    assert len(skipped) == 5
     assert all(merge_verification._SKIPPED_RESULT_JOB.fullmatch(name) for name in skipped)
 
 
@@ -158,8 +116,9 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
         "plugin-running",
         "retired-lint-failed",
         "rust-step-missing",
-        "linux-upgrade-step-missing",
-        "linux-install-missing",
+        "linux-step-missing",
+        "launcher-step-missing-on-linux",
+        "launcher-step-missing-on-windows",
         "unexpanded-skipped",
         "unexpanded-in-progress",
         "unexpanded-failure",
@@ -174,9 +133,8 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
         "non-owner",
         "browser-first-step-skipped",
         "browser-second-step-skipped",
-        "missing-atk-launcher-build",
+        "launcher-built",
         "failed-atk-launcher-build",
-        "skipped-atk-launcher-build",
         "missing-python-lint",
         "failed-python-lint",
         "root-shard-step-cancelled",
@@ -219,7 +177,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 },
             ]
         )
-        assert len(jobs) == 34
+        assert len(jobs) == 30
     elif evidence in {"plugin-failed", "plugin-running"}:
         plugin = next(job for job in jobs if job["name"] == "plugin-version")
         if evidence == "plugin-running":
@@ -234,10 +192,12 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         next(job for job in jobs if job["name"] == "statusline-version")["conclusion"] = "skipped"
     elif evidence == "rust-step-missing":
         next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
-    elif evidence == "linux-upgrade-step-missing":
-        next(job for job in jobs if job["name"] == "test-linux (upgrade)")["steps"].clear()
-    elif evidence == "linux-install-missing":
-        jobs.remove(next(job for job in jobs if job["name"] == "test-linux (install)"))
+    elif evidence == "linux-step-missing":
+        unix_job["steps"].clear()
+    elif evidence.startswith("launcher-step-missing-on-"):
+        name = "rust-lint" if evidence.endswith("linux") else "test-windows (codex, atk-launcher)"
+        steps = next(job for job in jobs if job["name"] == name)["steps"]
+        steps[:] = [step for step in steps if step["name"] != "atk-launcherの検証"]
     elif evidence == "root-shard-step-cancelled":
         next(job for job in jobs if job["name"] == "pytest (3.15, 2/2)")["steps"][0]["conclusion"] = "cancelled"
     elif evidence == "unknown-skipped":
@@ -249,14 +209,11 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     elif evidence == "non-owner":
         unix_job["name"] = "test-linux (non-owner)"
     elif evidence in {"browser-first-step-skipped", "browser-second-step-skipped"}:
-        name = "browser-e2e (1/4)" if evidence == "browser-first-step-skipped" else "browser-e2e (4/4)"
+        name = "browser-e2e (1/3)" if evidence == "browser-first-step-skipped" else "browser-e2e (3/3)"
         next(job for job in jobs if job["name"] == name)["steps"][0]["conclusion"] = "skipped"
-    elif evidence.endswith("-atk-launcher-build"):
+    elif evidence in {"launcher-built", "failed-atk-launcher-build"}:
         build = next(job for job in jobs if job["name"] == "atk-launcher-build (windows-latest)")
-        if evidence == "missing-atk-launcher-build":
-            jobs.remove(build)
-        else:
-            build["conclusion"] = "failure" if evidence == "failed-atk-launcher-build" else "skipped"
+        build["conclusion"] = "success" if evidence == "launcher-built" else "failure"
     elif evidence == "missing-python-lint":
         jobs.remove(next(job for job in jobs if job["name"] == "python-lint-other (3.15)"))
     elif evidence == "failed-python-lint":
@@ -274,7 +231,14 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     monkeypatch.setattr(ci_owner, "_second_parent_for_reuse", lambda _sha: second)
     output = _owner_input(tmp_path, monkeypatch, "master-sha")
     ci_owner.main()
-    reuses = evidence in {"complete", "observed-attempt", "unexpanded-skipped", "unexpanded-success", "statusline-built"}
+    reuses = evidence in {
+        "complete",
+        "observed-attempt",
+        "unexpanded-skipped",
+        "unexpanded-success",
+        "statusline-built",
+        "launcher-built",
+    }
     assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
 
 
@@ -283,19 +247,19 @@ def _complete_owner_jobs() -> list[dict[str, Any]]:
         {"name": name, "status": "completed", "conclusion": "success", "steps": []} for name in _workflow_job_names()
     ]
     selected = {
-        "test-linux (upgrade)": "Linuxの旧版更新",
-        "test-linux (install)": "Linuxの新規導入と結果確認",
-        **{f"browser-e2e ({shard}/4)": "ブラウザーE2Eの実行" for shard in range(1, 5)},
-        "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
-        "pytest (3.15, 2/2)": "Python 3.15 pytest 直下",
-        **{f"pytest-toolkit (3.15, {shard}/6)": "Python 3.15 pytest toolkit" for shard in range(1, 7)},
-        "rust-lint": "Rust検証の実行",
+        "test-linux": ["Linuxの旧版更新と新規導入"],
+        **{f"browser-e2e ({shard}/3)": ["ブラウザーE2Eの実行"] for shard in range(1, 4)},
+        "pytest (3.15, 1/2)": ["Python 3.15 pytest 直下"],
+        "pytest (3.15, 2/2)": ["Python 3.15 pytest 直下"],
+        **{f"pytest-toolkit (3.15, {shard}/5)": ["Python 3.15 pytest toolkit"] for shard in range(1, 6)},
+        "rust-lint": ["Rust検証の実行", "atk-launcherの検証"],
+        "test-windows (codex, atk-launcher)": ["atk-launcherの検証"],
     }
     for job in jobs:
-        if job["name"] == "plugin-version" or job["name"].startswith("statusline-build ("):
+        if job["name"] == "plugin-version" or job["name"].startswith(("statusline-build (", "atk-launcher-build (")):
             job["conclusion"] = "skipped"
-        if step := selected.get(job["name"]):
-            job["steps"] = [{"name": step, "conclusion": "success"}]
+        if steps := selected.get(job["name"]):
+            job["steps"] = [{"name": step, "conclusion": "success"} for step in steps]
     return jobs
 
 
@@ -367,7 +331,6 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
         "conflicting-marker",
         "wrong-attempt",
         "unexecuted-marker",
-        "recovered-linux-job",
     ],
 )
 def test_develop_reuses_the_candidate_run_of_the_same_commit(
@@ -385,28 +348,24 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         "event": "push",
         "head_repository": {"full_name": "fork/dotfiles" if candidate == "other-repository" else project},
         "html_url": "https://example.org/actions/runs/31",
-        "run_started_at": "2026-12-20T01:00:00Z",
     }
     jobs = _complete_owner_jobs()
     result_names = _result_job_names()
-    assert len(result_names) == 6
+    assert len(result_names) == 5
     for job in jobs:
-        job["started_at"] = "2026-12-20T01:01:00Z"
         if skipped := result_names.get(job["name"]):
             job.update(name=skipped, conclusion="skipped")
     statusline = next(job for job in jobs if job["name"] == "statusline-version")
     statusline["conclusion"] = "failure" if candidate == "failed-statusline-job" else "skipped"
-    linux = next(job for job in jobs if job["name"] == "test-linux (install)")
+    linux = next(job for job in jobs if job["name"] == "test-linux")
     if candidate == "failed-common-job":
         linux["conclusion"] = "failure"
     elif candidate == "missing-common-job":
         jobs.remove(linux)
     elif candidate == "unexecuted-common-step":
         linux["steps"][0]["conclusion"] = "skipped"
-    elif candidate == "recovered-linux-job":
-        linux["started_at"] = "2026-12-20T00:30:00Z"
     elif candidate == "unexecuted-toolkit-step":
-        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/6)")["steps"][0]["conclusion"] = "skipped"
+        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/5)")["steps"][0]["conclusion"] = "skipped"
     lint = next(job for job in jobs if job["name"] == "python-lint-other (3.15)")
     lint["steps"] = [
         {"name": "Python 3.15 pytest以外の検査", "conclusion": "skipped" if candidate == "unexecuted-lint-step" else "success"},
@@ -453,7 +412,7 @@ def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytes
     bases = {1: "d" * 40, 2: "c" * 40}
     runs = [
         (
-            {"id": number, "run_attempt": 1, "run_started_at": ""},
+            {"id": number, "run_attempt": 1},
             [{"name": "python-lint-other (3.15)", "steps": _lint_steps(base)}],
         )
         for number, base in bases.items()
@@ -478,7 +437,7 @@ def test_develop_reuses_the_second_lane_after_a_late_push(tmp_path: Path, monkey
     monkeypatch.setenv("BEFORE_SHA", "0" * 40)
     recorded = ci_owner.ci_scope.compare_base("push", second, "refs/heads/ci-candidate/aaaaaaaaaaaa")
     assert recorded == base
-    run = {"id": 1, "run_attempt": 1, "run_started_at": "", "html_url": "https://example.org/actions/runs/1"}
+    run = {"id": 1, "run_attempt": 1, "html_url": "https://example.org/actions/runs/1"}
     jobs = [{"name": "python-lint-other (3.15)", "steps": _lint_steps(recorded)}]
     monkeypatch.setattr(ci_owner, "_successful_runs", lambda *_args: [(run, jobs)])
     monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
