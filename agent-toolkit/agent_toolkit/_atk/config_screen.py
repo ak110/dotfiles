@@ -30,6 +30,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import next_action as _next_action
 lazy from agent_toolkit._atk import codex_provider_check, config_accounts, config_local_migration, publisher
 lazy from agent_toolkit._atk import config as _config
+lazy from agent_toolkit._atk.serve import auth_store
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import remote as git_remote
 
@@ -133,6 +134,7 @@ class SettingsSnapshot(TypedDict):
     provider_warnings: list[dict[str, str]]
     usage: list[dict[str, Any]]
     can_observe_usage: bool
+    serve_passkeys: auth_store.PasskeyList
     reset_editor: config_usage.ResetEditor
     codex_account: str | None
     usage_display: config_usage.UsageDisplay
@@ -232,6 +234,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
         ),
         "usage": config_usage.cli_windows(windows),
         "can_observe_usage": True,
+        "serve_passkeys": auth_store.passkey_list(),
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
         "codex_account": current_account("codex"),
         "usage_display": config_usage.usage_display_snapshot(usage, state),

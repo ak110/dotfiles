@@ -74,6 +74,7 @@ def serve_default_port(platform: str | None = None) -> int:
 SERVE_KEY_DEFAULTS = {
     "serve_host": "127.0.0.1",
     "serve_encrypted_transport": "false",
+    "serve_auth": "false",
     "serve_installed": "true",
     "serve_port": str(serve_default_port()),
     "remote_hosts": "[]",
@@ -110,8 +111,9 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
-# サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING, *env_values.GEMINI_KEYS)
+# サービスの起動（process_loop_service）と、パスキーの登録の確認（serve_auth）を保存時に行うため、 pyfltr: allow-comment
+# 環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
+SAVED_ONLY_KEYS = ("ops_sources", "private_terms", PROCESS_LOOP_SERVICE_SETTING, "serve_auth", *env_values.GEMINI_KEYS)
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
@@ -161,6 +163,7 @@ HOST_SETTING_REASONS = {
     PROCESS_LOOP_SERVICE_SETTING: "process-loopを常駐させる端末を1台に選ぶため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
     "serve_encrypted_transport": "画面を開くURLが安全な文脈（HTTPSかlocalhost）かが端末ごとに異なるため",
+    "serve_auth": "パスキーの登録と、他の人も使う環境かが端末ごとに異なるため",
     "serve_installed": "サービスの導入有無が端末ごとに異なるため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
     "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
@@ -437,6 +440,7 @@ def parse_agents_concurrency(value: str) -> ConcurrencySetting | None:
 
 SETTING_CHOICES = {
     "serve_encrypted_transport": ("true", "false"),
+    "serve_auth": ("true", "false"),
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
@@ -504,6 +508,9 @@ _SETTING_DESCRIPTIONS = {
     "serve_encrypted_transport": (
         "ブラウザーとの通信を、HTTPSに重ねてアプリケーション層でも暗号化するか。"
         "HTTPSか127.0.0.1・localhostで開いた画面でだけ使える"
+    ),
+    "serve_auth": (
+        "登録したパスキーでログインした人だけに、atk serveの画面を使わせるか。パスキーを1つ以上登録してから有効にする"
     ),
     "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",

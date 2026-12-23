@@ -327,10 +327,10 @@
 }
 .settings-content .settings-item-result[role="alert"] { color: var(--color-warning); }
 @media (width <= 48rem) {
-  .settings-content .settings-temporary-form .settings-form-actions:has(.settings-long-result:not(:empty)) {
+  .settings-content .settings-form-actions:has(.settings-long-result:not(:empty)) {
     flex-wrap: wrap;
   }
-  .settings-content .settings-temporary-form .settings-long-result {
+  .settings-content .settings-long-result {
     flex-basis: 100%;
     text-align: start;
   }
@@ -344,5 +344,12 @@
   .settings-content .form-actions.settings-form-actions > .settings-form-start { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
   .settings-content .form-actions.settings-form-actions > .settings-item-result { grid-area: 1 / 1; justify-self: end; }
   .settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-area: 1 / 2; }
+  /* pyfltr: allow-comment 長い失敗の文は、ボタンの横の狭い欄ではなく、上の行に全幅で出す。 */
+  .settings-content .form-actions.settings-form-actions:has(> .settings-form-start) > .settings-long-result:not(:empty) {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: start;
+  }
+  .settings-content .form-actions.settings-form-actions:has(> .settings-long-result:not(:empty)) > button:not(.settings-form-start) { grid-area: 2 / 2; }
+  .settings-content .form-actions.settings-form-actions:has(> .settings-long-result:not(:empty)) > .settings-form-start { grid-area: 3 / 1 / 4 / -1; }
 }
 }
