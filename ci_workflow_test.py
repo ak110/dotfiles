@@ -335,7 +335,7 @@ def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, obje
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
-    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/3", "2/3", "3/3"]}}
+    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/4", "2/4", "3/4", "4/4"]}}
     steps = expanded_workflow_steps(job)
     e2e = next(step for step in steps if step.get("uses") == "./.github/actions/ci-browser-e2e")
     assert e2e["if"] == "steps.selection.outputs.selected == 'true'"

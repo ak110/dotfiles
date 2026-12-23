@@ -249,7 +249,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     elif evidence == "non-owner":
         unix_job["name"] = "test-linux (non-owner)"
     elif evidence in {"browser-first-step-skipped", "browser-second-step-skipped"}:
-        name = "browser-e2e (1/3)" if evidence == "browser-first-step-skipped" else "browser-e2e (3/3)"
+        name = "browser-e2e (1/4)" if evidence == "browser-first-step-skipped" else "browser-e2e (4/4)"
         next(job for job in jobs if job["name"] == name)["steps"][0]["conclusion"] = "skipped"
     elif evidence.endswith("-atk-launcher-build"):
         build = next(job for job in jobs if job["name"] == "atk-launcher-build (windows-latest)")
@@ -285,10 +285,10 @@ def _complete_owner_jobs() -> list[dict[str, Any]]:
     selected = {
         "test-linux (upgrade)": "Linuxの旧版更新",
         "test-linux (install)": "Linuxの新規導入と結果確認",
-        **{f"browser-e2e ({shard}/3)": "ブラウザーE2Eの実行" for shard in range(1, 4)},
+        **{f"browser-e2e ({shard}/4)": "ブラウザーE2Eの実行" for shard in range(1, 5)},
         "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
         "pytest (3.15, 2/2)": "Python 3.15 pytest 直下",
-        **{f"pytest-toolkit (3.15, {shard}/8)": "Python 3.15 pytest toolkit" for shard in range(1, 9)},
+        **{f"pytest-toolkit (3.15, {shard}/6)": "Python 3.15 pytest toolkit" for shard in range(1, 7)},
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:
@@ -406,7 +406,7 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     elif candidate == "recovered-linux-job":
         linux["started_at"] = "2026-12-20T00:30:00Z"
     elif candidate == "unexecuted-toolkit-step":
-        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/8)")["steps"][0]["conclusion"] = "skipped"
+        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/6)")["steps"][0]["conclusion"] = "skipped"
     lint = next(job for job in jobs if job["name"] == "python-lint-other (3.15)")
     lint["steps"] = [
         {"name": "Python 3.15 pytest以外の検査", "conclusion": "skipped" if candidate == "unexecuted-lint-step" else "success"},

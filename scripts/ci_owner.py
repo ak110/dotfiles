@@ -11,9 +11,9 @@ import ci_scope
 from check_rejection import Check
 
 _LINT_JOB = "python-lint-other (3.15)"
-_BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
+_BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/4)" for shard in range(1, 5))
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
-_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/8)" for shard in range(1, 9))
+_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/6)" for shard in range(1, 7))
 _LINUX_CHECKS = frozenset({"test-linux (upgrade)", "test-linux (install)"})
 # 結果をまとめるだけのjob。PRとrelease branchのpushだけで動き、統合候補では飛ばされる。  pyfltr: allow-comment
 _RESULT_CHECKS = frozenset(
@@ -28,7 +28,8 @@ _COMMON_CHECKS = frozenset(
         "common-ci-owner",
         *_RESULT_CHECKS,
         *_LINUX_CHECKS,
-        "test-windows (tests)",
+        "test-windows (tests, 1/2)",
+        "test-windows (tests, 2/2)",
         "test-windows (codex)",
         "test-windows (install)",
         "update-dotfiles-upgrade (windows)",

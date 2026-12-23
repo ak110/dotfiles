@@ -1,5 +1,9 @@
 name: ci-test-windows
 description: ci-test-windowsの実処理
+inputs:
+  shard:
+    description: 実行する分割（INDEX/COUNT）
+    required: true
 runs:
   using: composite
   steps:
@@ -8,7 +12,10 @@ runs:
         # 仮想環境をuvのキャッシュと同じ作業ディスク（D:）へ作り、全ファイルの複製（約30秒）を避ける。
         place: 'false'
     - name: Windows境界テスト
+      id: pytest
       shell: pwsh
+      env:
+        TEST_SHARD: ${{ inputs.shard }}
       working-directory: ${{ env.DOTFILES_DIR }}
       # 実の依存環境を新規に作る試験は、依存の全ファイルをuvのキャッシュから環境へ展開する。
       # 既定の一時領域（LOCALAPPDATA配下）はOSディスク（C:）にあり、作業ディスク（D:）のuvのキャッシュからhardlinkできずに全量を複製する。
@@ -16,13 +23,15 @@ runs:
       # 性能回帰検査（perf_regression_test.py）が測った仕事量をOS別の記録として保存する。
       run: |
         $env:AGENT_TOOLKIT_WORK_RECORD = "$env:RUNNER_TEMP/perf-work-windows.jsonl"
-        uv run --frozen --python 3.15 pytest -v -m windows --maxfail=0 --basetemp="$env:RUNNER_TEMP/pytest-windows" --junitxml="$env:RUNNER_TEMP/pytest-windows-junit.xml"
+        $name = "pytest-windows-junit-" + $env:TEST_SHARD.Replace("/", "-of-")
+        "name=$name" >> $env:GITHUB_OUTPUT
+        uv run --frozen --python 3.15 pytest -v -m windows --maxfail=0 --basetemp="$env:RUNNER_TEMP/pytest-windows" --junitxml="$env:RUNNER_TEMP/$name.xml" --test-shard="$env:TEST_SHARD"
     - name: Windows境界テストのJUnit XMLを保存
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: pytest-windows-junit-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/pytest-windows-junit.xml
+        name: ${{ steps.pytest.outputs.name }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/${{ steps.pytest.outputs.name }}.xml
         if-no-files-found: error
         # 週ごとの振り返りで前期の開始より7日前まで遡れるよう、保存時刻と期限のずれを見込んで21日に1日足す。
         retention-days: 22
@@ -32,7 +41,8 @@ runs:
       with:
         name: perf-work-windows-${{ github.run_attempt }}
         path: ${{ runner.temp }}/perf-work-windows.jsonl
-        if-no-files-found: error
+        # 性能回帰検査は一方の分割だけが実行する。
+        if-no-files-found: ignore
     - name: 失敗時の診断ログを保存
       # 時間上限で止まったjobはcancelledで終わるため、その場合も原因調査用のログを残す。
       if: ${{ failure() || cancelled() }}

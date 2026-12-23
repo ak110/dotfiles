@@ -95,6 +95,7 @@ def test_later_failure_is_not_counted_as_a_first_failure(monkeypatch: pytest.Mon
     ("job_name", "expected_name"),
     [
         ("pytest-toolkit (3.15, 1/8)", "pytest-toolkit-junit-1-of-8"),
+        ("test-windows (tests, 2/2)", "pytest-windows-junit-2-of-2-1"),
         ("pytest (3.15, 2/2)", "pytest-root-junit-2-of-2"),
         ("pytest (3.15)", "pytest-root-junit"),
         ("browser-e2e (1/2)", "browser-e2e-junit-1-of-2"),
