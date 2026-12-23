@@ -21,6 +21,7 @@ from agent_toolkit._atk import config_repositories, config_settings, lane_prepar
 from agent_toolkit._atk import place as _place
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import atomic_file, delegated_session, file_lock, private_notes, state_paths, unused_locks
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
@@ -242,7 +243,9 @@ def mark_ci_fix(worktree: pathlib.Path) -> pathlib.Path | None:
             value = json.loads(record.read_text(encoding="utf-8"))
         except OSError, UnicodeError, ValueError:
             continue
-        if isinstance(value, dict) and value.get("worktree") and pathlib.Path(value["worktree"]).resolve() == resolved:
+        if not isinstance(value, dict) or recovered(value):
+            continue
+        if value.get("worktree") and pathlib.Path(value["worktree"]).resolve() == resolved:
             atomic_file.atomic_write(ci_fix_marker(record), "")
             return record
     return None
@@ -317,7 +320,9 @@ def save(path: pathlib.Path, record: dict[str, typing.Any]) -> None:
 def git(repo: pathlib.Path, *argv: str) -> str:
     result = git_command.run(list(argv), repo, capture_output=True, text=True, check=False, timeout=TIMEOUT)
     if result.returncode:
-        raise ValueError(f"git {argv[0]}が終了{result.returncode}: {result.stderr.strip()}")
+        name = argv[2] if argv[0] == "-c" else argv[0]
+        # `git merge`などは、失敗の理由を標準出力だけに書くことがある。  # pyfltr: allow-comment
+        raise ValueError(f"git {name}が終了{result.returncode}: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout.strip()
 
 
@@ -357,6 +362,18 @@ def path_absent(path: pathlib.Path) -> bool:
     except FileNotFoundError:
         return True
     return False
+
+
+def require_worktree(record: dict[str, typing.Any]) -> pathlib.Path:
+    """レーンの作業ツリーのパスを返し、実体が無ければ作り直す操作を示して止める。  pyfltr: allow-comment"""
+    worktree = pathlib.Path(record["worktree"])
+    if path_absent(worktree):
+        raise ActionableError(
+            f"レーンの作業ツリーが無い: {worktree}",
+            next_action="レーンを作った時と同じ引数で`atk lane create`を実行し、commit済みの成果から作業ツリーを作り直す。"
+            f"その後に同じ引数で再実行する（割当識別子は{record['lane']}）",
+        )
+    return worktree
 
 
 def repository_gone(record: dict[str, typing.Any]) -> bool:
