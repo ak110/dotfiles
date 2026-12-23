@@ -434,3 +434,21 @@ def test_text_mode_names_directory_whose_entries_cannot_be_examined(
     with pytest.raises(SystemExit) as exc:
         dirsize.main()
     assert exc.value.code == 0
+
+
+def test_text_mode_does_not_count_links(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    sub = tmp_path / "target/sub"
+    sub.mkdir(parents=True)
+    (sub / "data").write_bytes(b"1" * (2 * 1024 * 1024))
+    try:
+        (tmp_path / "target/linked").symlink_to(sub, target_is_directory=True)
+        (tmp_path / "target/linked-file").symlink_to(sub / "data")
+    except OSError as exc:
+        pytest.skip(f"実リンク作成権限なし: {exc}")
+    monkeypatch.setattr(sys, "argv", ["dirsize", str(tmp_path / "target")])
+    with pytest.raises(SystemExit) as raised:
+        dirsize.main()
+    assert raised.value.code == 0
+    assert capsys.readouterr().out.endswith("\n       2MiB\t.\n")

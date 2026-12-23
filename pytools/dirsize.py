@@ -24,7 +24,7 @@ def main() -> None:
             "ホーム直下のPictures・Photos・OneDrive・Dropbox・iCloudDrive、OneDrive系環境変数の対象と出力先を除外します。"
             "任意配置の写真・同期領域は--excludeで指定してください。未指定の通常ディレクトリは走査されます。"
             "除外・取得不能・消失はHTMLへ表示し、部分取得は終了1で前回比を計算しません。"
-            "レポートを使わない集計も、読めないディレクトリをstderrへ表示して終了1にします。"
+            "レポートを使わない集計も、リンクとjunctionを数えず、読めないディレクトリをstderrへ表示して終了1にします。"
         ),
     )
     parser.add_argument("-r", "--recursive", nargs="?", const=1, type=int, default=0, help="再帰深度 (省略時 0: 直下のみ)")
@@ -76,6 +76,9 @@ def _dir_size(path: pathlib.Path, unreadable: list[OSError], *, depth: int, prog
     try:
         for entry in path.iterdir():
             try:
+                # リンク先を数えると、同じ容量を二重に足し、循環では終わらない。  pyfltr: allow-comment
+                if entry.is_symlink() or entry.is_junction():
+                    continue
                 if entry.is_file():
                     total += entry.stat().st_size
                 elif entry.is_dir():
