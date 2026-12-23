@@ -416,9 +416,8 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         for path, _repo, text, _state, _kind in _wi_entries.iter_entries(
             private_notes, WI_PROCESSABLE_STATES, filter_repo, WI_TYPE_UWI
         ):
-            if _wi_uwi_scan.is_uwi_answered(text):
-                continue
-            targets.append(path)
+            if _wi_uwi_scan.answer_label(text) == "unanswered":
+                targets.append(path)
     if not targets:
         _outcome.report_success("未回答のUWIが無いため回答しなかった（変更は無い）")
         return
