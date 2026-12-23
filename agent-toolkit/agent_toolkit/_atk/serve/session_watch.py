@@ -731,6 +731,11 @@ class RecordWatch:
         events = self._event_types
         if isinstance(event, (events.FileOpenedEvent, events.FileClosedNoWriteEvent)):
             return
+        if isinstance(event, events.EventsLostEvent):
+            # 取りこぼしの中に、監視の対象にする置き場の作成が含まれることがある。  pyfltr: allow-comment
+            self._schedule_roots()
+            self.tracker.structure_changed()
+            return
         if event.is_directory:
             if isinstance(event, (events.DirCreatedEvent, events.DirMovedEvent)) and not self._in_watched_root(
                 pathlib.Path(str(event.src_path))

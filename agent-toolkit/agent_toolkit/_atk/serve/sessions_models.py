@@ -30,7 +30,7 @@ MAX_LIST_ENTRIES = 2000
 
 
 # 変更監視が動いている間に前回のローカル一覧を再利用する上限の秒数。
-# watchdogはinotifyのキュー溢れや監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。
+# watchdogは監視の追加失敗を通知しないため、取りこぼした変更もこの間隔で全件走査に反映する。  pyfltr: allow-comment
 LOCAL_LIST_REUSE_SEC = 60.0
 
 
