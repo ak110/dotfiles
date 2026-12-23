@@ -5687,9 +5687,6 @@
     "自セッションのバックグラウンドタスクの所有記録または対象別の停滞検知完了記録がある`TaskStop`だけを許可する。 停止対象が状態キー`background_task_ids`へ記録済みの場合は遮断しない。 このキーは、PostToolUseがBashの`run_in_background`指定の応答とバックグラウンドタスクへの移行通知から取得したタスクID、 およびAgent・Taskの背景起動の応答が返した`agentId`を記録したものであり、 自セッションが起動して停止用の識別子を保持している対象を表す。 起動主体の確認を要する遮断の対象は、自セッションの起動記録がない停止に限る。 `stall_detection_completed_at_by_task`に5分以内の一致記録がある場合も遮断しない。 この記録は待機手順を完了した主体が対象別に作成し、成功したPostToolUse(TaskStop)が消費する。 いずれの記録もない対象は、再実行回数にかかわらず遮断する。": 1,
     "集合の一致を確かめるテスト（pretooluse/dispatch_test.py）が実装側の集合として参照するため、下線接頭辞を付けない。": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/agent_checks_invariant_test.py": {
-    "起動経路の回帰テストコードと実際の役割文書の対応を検証する。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/agent_checks_test.py": {
     "agent-toolkit/agent_toolkit/_hooks/pretooluse/agent_checks.py のテスト。 対象外の資料配送を分離し、公開hookのexit code・stderr・stdoutを検証する。": 1,
     "エージェント操作固有の通知を、作業契約を作成済みの状態で比較する。": 1,
