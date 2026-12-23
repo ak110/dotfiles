@@ -39,7 +39,7 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
      失敗は、直してcommitし、実行レビューを受けてから同じコマンドで並び直す。
 3. 統合の入力を`atk lane integrate --check-only`で確かめる。
    `project_verification`が空でなければ、そのargvを実行レビュー済みのHEADの作業ツリーで実行する。
-   手順2に成功したHEADのままなら数秒で終わる（本書「統合時の検証の実装と観測」）。
+   HEADそのものがCI全体に成功していれば数秒で終わり、成功後に統合先を取り込んだHEADでは、lintと試験が動く（本書「統合時の検証の実装と観測」）。
    `target_contained`が`false`なら、`project_verification`が空でも検証が不要とは限らないので、`next_action`に従って統合先を取り込み、確かめ直す。
 4. レーン固有の検証、候補のCI、統合時の検証の成功を`integration_ready`の`verification`へ含めて報告し、`atk lane integrate`で統合する。
    統合先が進んで止まった時は、出力の`next_action`に従う。
@@ -80,7 +80,7 @@ uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_tool
 
 このとき確かめるのは、`rust/claude-statusline/`に差分がある時の版の検査と、CIのどのjobも実行しない印付きの試験（`pytools/dirsize_browser_test.py`）の変更である。
 
-上の3条件のどれかを欠くHEADのうち、Pythonファイルか役割文書の変更があり、取り込み前から引き継げる成功記録もないものは、検査を始めずに不合格にする。
+上の3条件のどれかを欠くHEADのうち、Pythonファイルか役割文書の変更があり、HEADそのものの成功記録も、取り込み前から引き継げる成功記録もないものは、検査を始めずに不合格にする。
 ほかのHEADは、変わったファイルのlint、変わった試験と常時対象の試験、印付きの試験の順に実行し、どれかが失敗したら後を起動しない。
 選ぶ規則は`scripts/_pyfltr_precommit_selection.py`、失敗後の再実行を絞る条件は`scripts/_pyfltr_precommit_rerun.py`にある。
 選ぶ規則はimport構造から導く単一の規則に保ち、事象ごとの手書き規則を足さない。
