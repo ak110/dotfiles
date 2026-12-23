@@ -204,6 +204,23 @@ def test_a_late_auditor_from_an_abandoned_launch_is_discarded(tmp_path: pathlib.
     assert "worker-a" in ops.sent[-1][1]
 
 
+def test_an_auditor_starting_after_a_long_queue_audits_with_the_full_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    ops.launch_results["audit:0"] = "pending"
+    requested = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    waited = 3 * supervisor_records.LAUNCH_TIMEOUT_SECONDS
+    for offset in range(0, waited, 300):
+        supervisor.step(requested + offset, "gen-1")
+    assert not supervisor.state.audit_failure_count and not supervisor.state.audit_abandoned
+
+    del ops.launch_results["audit:0"]
+    supervisor.step(requested + waited, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None and set(_audits(ops)) == {"audit:0"}
+    supervisor.step(requested + waited + supervisor_records.AUDIT_TIMEOUT_SECONDS - 1, "gen-1")
+    assert auditor not in ops.stopped, "空きを待った時間を監査役の作業の上限に含めない"
+
+
 def test_only_the_nothing_line_itself_makes_an_audit_quiet(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
