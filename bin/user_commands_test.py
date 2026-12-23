@@ -60,6 +60,22 @@ def test_countfiles_follows_given_link_and_reports_missing_path(tmp_path: pathli
 
 
 @_POSIX
+@pytest.mark.skipif(sys.platform != "win32" and os.geteuid() == 0, reason="rootは権限のないディレクトリも読める")
+def test_countfiles_shows_count_when_part_is_unreadable(tmp_path: pathlib.Path) -> None:
+    denied = tmp_path / "cf/denied"
+    denied.mkdir(parents=True)
+    for path in (tmp_path / "cf/a", tmp_path / "cf/b", denied / "c"):
+        path.touch()
+    denied.chmod(0)
+    try:
+        result = _run("countfiles", "cf", cwd=tmp_path)
+    finally:
+        denied.chmod(0o700)
+    assert (result.returncode, result.stdout) == (1, "cf: 2\n")
+    assert "denied" in result.stderr
+
+
+@_POSIX
 def test_ipy_passes_arguments(tmp_path: pathlib.Path) -> None:
     _stub(tmp_path, "ipython")
     assert _run("ipy", "a b.py", "-i", cwd=tmp_path).stdout.splitlines() == ["--profile=ipy", "a b.py", "-i"]
