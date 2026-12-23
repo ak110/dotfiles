@@ -15,12 +15,11 @@ from agent_toolkit._testing.lane_support import _invoke
 
 
 def _partially_processed(record: dict) -> None:
-    """選定原本の失効後に、割当の一部だけを統合で処置した登録へ変える（中断の対象）。  pyfltr: allow-comment"""
+    """割当の一部だけを統合で処置した登録へ変える（中断の対象）。  pyfltr: allow-comment"""
     path = pathlib.Path(record["record_path"])
     stored = json.loads(path.read_text(encoding="utf-8"))
     stored.update(wis=["20261201-100000-001.md", "20261201-100000-002.md"], processed_wis=["20261201-100000-001.md"])
     path.write_text(json.dumps(stored), encoding="utf-8")
-    pathlib.Path(record["selection_file"]).unlink(missing_ok=True)
 
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")

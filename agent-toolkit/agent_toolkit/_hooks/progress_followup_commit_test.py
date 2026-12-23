@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots, wait_journal
-from agent_toolkit._atk import lane_records, managed_temp
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
 from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import rules_context
@@ -72,8 +72,6 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     git_repository.commit_all(notes, "担当するAWIを保存")
     predecessor, worker, lane = "previous-progress", "transferred-lane", "lane-01"
     repo = tmp_path / "code"
-    selection = managed_temp.resolve_session_temp(_SESSION) / "selection.yaml"
-    selection.write_text(f"選定:\n- WI: {_FIRST}\n  レーン: {lane}\n", encoding="utf-8")
     lane_file = lane_records.record_directory(str(repo / ".git"), "develop") / f"{lane}.json"
     lane_file.parent.mkdir(parents=True)
     lane_file.write_text(
@@ -81,7 +79,6 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
             {
                 "lane": lane,
                 "base_branch": "develop",
-                "selection_file": str(selection),
                 "worktree": str(repo),
                 "common_dir": str(repo / ".git"),
                 "wis": [_FIRST],
@@ -92,7 +89,7 @@ def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(pro
     )
     prompt = (
         f"役割: レーン実行タスク\n入力:\n担当種別: レーン担当\nレーン識別子: {lane}\n"
-        f"所有登録: {lane_file}\n統合先branch: develop\n選定結果の出力先ファイル: {selection}\n\n## 手順・参照資料\n"
+        f"所有登録: {lane_file}\n統合先branch: develop\n\n## 手順・参照資料\n"
     )
     process = session_registry.ProcessIdentity.of(os.getpid())
     assert process is not None

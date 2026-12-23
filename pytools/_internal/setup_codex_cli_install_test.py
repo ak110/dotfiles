@@ -145,7 +145,7 @@ def test_windows_owned_path_namespace_comparison(monkeypatch, module, selected: 
         monkeypatch.setattr(module.common, "run_subprocess", run)
         monkeypatch.setattr(module.setup_cli_common, "prepend_path", lambda path: None)
         monkeypatch.setattr(module.setup_cli_common, "run_official_installer", lambda *args, **kwargs: (None, "not installed"))
-        assert module.run().changed is owned
+        assert module.update().changed is owned
         assert commands == ([[str(native), "update"], [str(native), "--version"]] if owned else [])
 
 
@@ -236,7 +236,7 @@ def test_run_installs_verifies_then_migrates_on_posix(monkeypatch, tmp_path: Pat
     )
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     installer_command, installer_kwargs = calls[0]
     assert installer_command[0] == "sh"
@@ -289,7 +289,7 @@ def test_run_keeps_profile_unchanged_when_legacy_codex_is_on_path(monkeypatch, t
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", fake_run)
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     env_overrides = typing.cast(dict[str, str], calls[0][1]["env_overrides"])
     installer_path = env_overrides["PATH"]
@@ -319,7 +319,7 @@ def test_run_installs_with_preferred_powershell_on_windows(monkeypatch, tmp_path
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert calls[0][0][:5] == ["/usr/bin/pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
     assert calls[1][0] == [str(launcher.resolve()), "--version"]
@@ -373,7 +373,7 @@ def test_run_selects_available_powershell(
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with expectation, _make_client(requests) as client:
-        setup_codex_cli.run(client)
+        setup_codex_cli.update(client)
 
     assert [command[0] for command, _ in calls[:1]] == expected_command
     assert len(requests) == expected_requests
@@ -422,7 +422,7 @@ def test_run_obeys_official_installer_contract(
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client(requests) as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     installer_command, installer_kwargs = calls[0]
     installer_path = Path(installer_command[-1])
@@ -445,7 +445,7 @@ def test_run_reruns_installer_when_launcher_already_exists(monkeypatch, tmp_path
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert calls[0][0][0] == "sh"
     assert calls[1][0] == [str(launcher), "--version"]
@@ -461,7 +461,7 @@ def test_run_accepts_legacy_launcher_layout(monkeypatch, tmp_path: Path, platfor
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     assert calls[1][0] == [str(launcher), "--version"]
 
@@ -485,7 +485,7 @@ def test_run_uses_explicit_codex_home_and_install_dir(monkeypatch, tmp_path: Pat
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
 
     with _make_client() as client:
-        assert setup_codex_cli.run(client).changed
+        assert setup_codex_cli.update(client).changed
 
     installer_kwargs = calls[0][1]
     assert installer_kwargs["env_overrides"] == {
@@ -525,7 +525,7 @@ def test_install_success_prunes_completed_old_packages(monkeypatch, tmp_path: Pa
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls))
     monkeypatch.setattr(prune_codex_packages.codex_processes, "codex_processes", lambda: ())
     with _make_client() as client:
-        assert setup_codex_cli.run(client).failure is None
+        assert setup_codex_cli.update(client).failure is None
     assert all(not path.exists() for path in old)
 
 
@@ -574,7 +574,7 @@ def test_public_install_keeps_native_package_and_official_launcher(
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda *_args, **_kwargs: None)
     with _make_client() as client:
-        outcome = setup_codex_cli.run(client)
+        outcome = setup_codex_cli.update(client)
     assert outcome.failure is None
     assert native.read_bytes() == b"native-package-content"
     if windows:
@@ -610,7 +610,7 @@ def test_public_install_preserves_unmanaged_files(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run([], launcher=native))
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     with _make_client() as client:
-        outcome = setup_codex_cli.run(client)
+        outcome = setup_codex_cli.update(client)
     if name == "codex":
         assert outcome.failure is not None and str(protected) in outcome.failure
     else:

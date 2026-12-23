@@ -5,20 +5,16 @@
 
 from __future__ import annotations
 
-from agent_toolkit._common import opencode_records, runtime_environment, session_record_paths
+from agent_toolkit._common import message_format, opencode_records, runtime_environment, session_record_paths
 
 _USER_LINES = {"claude": '"type":"user"', "codex": '"role":"user"', "agy": '"type":"USER_INPUT"'}
 """ユーザーの入力を書いた行だけが持つ、空白を除いた文字列。応答の中の引用を入力と取り違えない。  pyfltr: allow-comment"""
 
 
-def marker(message_id: int) -> str:
-    """依頼が会話の記録に入ったかを、後から見分ける印。JSONの中でも同じ文字列のまま残る。  pyfltr: allow-comment"""
-    return f"<!-- atk m{message_id} -->"
-
-
 def recorded(engine: str, conversation_id: str, message_id: int) -> bool | None:
     """依頼が会話の記録にあるかを返す。記録がないか読めない時はNoneを返す。  pyfltr: allow-comment"""
-    needle = f"atk m{message_id} "
+    # JSONでは`<`と`>`が別の書き方になることがあるため、印の中の文字だけを探す。  pyfltr: allow-comment
+    needle = message_format.request_marker(message_id).strip("<!->").lstrip()
     if engine == "opencode":
         return opencode_records.has_user_text(conversation_id, needle, runtime_environment.environment())
     if engine == "claude":

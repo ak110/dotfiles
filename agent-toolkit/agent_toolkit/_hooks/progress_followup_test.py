@@ -2,7 +2,6 @@ import datetime
 import json
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +13,6 @@ from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
@@ -96,28 +94,6 @@ def test_verification_uses_current_owned_record(tmp_path, status, result, messag
         receipt["wrapper_exit_code"] = status
     record = {"integration": {"phase": "verified", "new_head": head, "results": {"verification-project-0": receipt}}}
     assert progress_evidence._verification_failure(record, tmp_path) == ((head, message) if message else None)
-
-
-@pytest.mark.usefixtures("leaf_git_commands")
-def test_unpushed_integration_uses_tracking_ref_not_old_selection_mark(tmp_path):
-    worktree = git_repository.init_repository(
-        tmp_path / "repo", initial_branch="main", origin=str(tmp_path / "remote"), commit_message="先行公開"
-    )
-    ref = "refs/remotes/origin/main"
-    git_repository.run_git(worktree, "update-ref", ref, "HEAD")
-    git_repository.run_git(worktree, "branch", "--set-upstream-to=origin/main", "main")
-    git_repository.run_git(worktree, "commit", "--allow-empty", "-m", "新しい統合")
-    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    repo = ConfiguredRepository("github.com/example/foo", worktree, worktree / ".git")
-    scope = RepositorySnapshot(repo, (), ReadinessResult(), tmp_path)
-    old, new = "20261129-022850-001.md", "20261129-022850-002.md"
-    assigned = progress_evidence.Assignments(
-        integrated_marks={(repo.key, old), (repo.key, new)}, integrations={(repo.key, new): (head, "main")}
-    )
-
-    assert progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset({old, new})) == (new,)
-    git_repository.run_git(worktree, "update-ref", ref, "HEAD")
-    assert not progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset({old, new}))
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -280,18 +256,6 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         assert missing.review_history_missing
 
 
-def test_current_restart_requires_a_recorded_boundary():
-    recorded_at = "2026-12-08T10:00:00+09:00"
-    boundary = datetime.datetime.fromisoformat(recorded_at).timestamp()
-    body = with_observation("# WI\n", "reimplement", recorded_at=recorded_at)
-
-    assert not progress_self_check.current_restart(body, boundary - 1)
-    assert progress_self_check.current_restart(body, boundary + 1)
-    assert not progress_self_check.current_restart(with_observation("# WI\n", "reimplement"), boundary + 1)
-    assert not progress_self_check.current_restart(with_observation("# WI\n", recorded_at=recorded_at), boundary + 1)
-    assert not progress_self_check.current_restart("# WI\n", boundary + 1)
-
-
 def test_publication_progress_distinguishes_ci_correction_from_interruption(tmp_path):
     assignments = progress_evidence.Assignments()
     correction = "続行できない区分: owner_input\n続行できない理由: CIの修正が必要\nCIの結果: CI修正待ち\n"
@@ -375,78 +339,6 @@ def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_pa
     assert findings == ((f"{a.key}、{b.key}", f"公開結果の系統を未確認（{issue}）"),)
 
 
-def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_path, monkeypatch):
-    from agent_toolkit._common import session_registry
-
-    wi = "20261129-022850-001.md"
-    key = "github.com/example/foo"
-    common = tmp_path / ".git"
-    old = progress_evidence._LaneSelection(
-        common,
-        frozenset({wi}),
-        frozenset(),
-        frozenset(),
-        {wi: 1200.0},
-        {},
-        None,
-    )
-    new = progress_evidence._LaneSelection(common, frozenset(), frozenset(), frozenset(), {}, {}, None)
-    old_info = ResumeInfo(
-        "codex",
-        str(tmp_path),
-        None,
-        None,
-        "execute",
-        "delegate",
-        1,
-        "completed",
-        LaunchInfo(task_role="exec.subagent.md"),
-    )
-    live_info = ResumeInfo(
-        "codex",
-        str(tmp_path),
-        None,
-        None,
-        "execute",
-        "delegate",
-        1,
-        "running",
-        LaunchInfo(task_role="exec.subagent.md"),
-    )
-    records = {
-        "old": session_registry.SessionResolution(
-            session_registry.Resolution.TERMINAL, resume_info=old_info, owner_root_session_id="root"
-        ),
-        "new": SimpleNamespace(
-            phase=session_registry.Phase.RUNNING,
-            resume_info=live_info,
-            handoff_info=None,
-            live_executors=(SimpleNamespace(pid=1),),
-            owner_root_session_id="root",
-        ),
-    }
-    monkeypatch.setattr(session_registry, "resolve", records.__getitem__)
-    monkeypatch.setattr(progress_evidence, "_current_lane", lambda info, *_args: old if info is old_info else new)
-    assigned = progress_evidence.Assignments(complete=True)
-    scan = progress_evidence._AssignmentScan(
-        assigned,
-        "root",
-        {"new": None},
-        {wi: [(tmp_path, common, key)]},
-        3600,
-        lambda *_args: None,
-        target_keys=((common, key),),
-    )
-    record = {"owner_agent_id": "main"}
-    progress_evidence._assigned_session(scan, "old", record, tmp_path)
-    progress_evidence._assigned_session(scan, "new", record, tmp_path)
-
-    assert assigned.selection == set()
-    assert assigned.for_wi(key, wi) is False
-    assert assigned.selected_by[(key, wi)] == 1200.0
-    assert assigned.lane_pending == {(key, "new"): set()}
-
-
 def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, capsys):
     from agent_toolkit import atk
     from agent_toolkit._atk.wi import listing
@@ -460,7 +352,6 @@ def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, ca
         monkeypatch.delenv(key, raising=False)
     repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     overrun_names = [f"20261201-010000-{index:03}.md" for index in range(1, 25)]
-    unpushed_names = [f"20261201-020000-{index:03}.md" for index in range(1, 12)]
     old_names = [f"20261201-030000-{index:03}.md" for index in range(1, 9)]
     uwi_names = [f"20261201-040000-{index:03}.md" for index in range(1, 13)]
     new_wis = (
@@ -473,17 +364,14 @@ def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, ca
     )
     entries = (
         *((Path(name), repo.key, "", "processing", "awi") for name in overrun_names),
-        *((Path(name), repo.key, "", "processing", "awi") for name in unpushed_names),
         *((Path(name), repo.key, "", "inbox", "awi") for name in old_names),
         *((Path(name), repo.key, "\n## 回答\n\n案Aを採用する。\n", "inbox", "uwi") for name in uwi_names),
     )
     assigned = progress_evidence.Assignments(complete=True)
     assigned.targets.add(repo.key)
-    assigned.integrated_marks.update((repo.key, name) for name in old_names)
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
     overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(overrun_names))
     monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ("長い未確認理由" * 200,) * 42))
-    monkeypatch.setattr(progress_evidence_lifecycle, "awaiting_push", lambda *_args: tuple(unpushed_names))
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
     snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
     monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: snapshot)
@@ -497,8 +385,6 @@ def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, ca
     assert detail["new_wi"]["count"] == 15
     assert detail["answered_uwi"]["count"] == 12
     assert detail["overrun"]["count"] == 24
-    assert detail["unpushed"]["count"] == 11
-    assert detail["old_integrated"]["count"] == 8
     assert session_state.read_state(sid) == before_state
 
     with pytest.raises(SystemExit) as filtered_exit:

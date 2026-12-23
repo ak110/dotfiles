@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _hold_route,
     _wait_async_condition,
+    _wait_connected,
     _wait_read_retry,
 )
 
@@ -56,7 +57,7 @@ async def test_browser_tabs_share_event_streams_and_transfer_ownership(screen_ha
     try:
         await second.goto(screen_harness.base_url + "/?filename=awi.md")
         await playwright.async_api.expect(second.locator("#detail-filename")).to_have_text("awi.md")
-        await playwright.async_api.expect(second.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        await _wait_connected(second)
         assert not opened_streams
         await first.close()
         await asyncio.wait_for(transferred.wait(), timeout=5)
@@ -73,14 +74,14 @@ async def test_browser_tabs_can_open_work_item_links_on_plain_http(screen_harnes
     expect = playwright.async_api.expect
     await first.goto(base + "/")
     assert await first.evaluate("window.isSecureContext") is False
-    await expect(first.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(first)
     await expect(first.locator("#preview")).to_contain_text("本文-初回")
     await expect(first.locator("#detail .event-kind").first).to_be_attached()
     second = await first.context.new_page()
     try:
         await second.goto(base + "/?filename=awi.md")
         await expect(second.locator("#detail-filename")).to_have_text("awi.md")
-        await expect(second.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        await _wait_connected(second)
     finally:
         await second.close()
 

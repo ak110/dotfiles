@@ -1,10 +1,12 @@
 import {BASE_PATH, SERVE_HOST, interruptedByShutdown, requireAnswer, setBusy, unansweredText, valueLabel} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {forgetDraft} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place,
   restoreRowDraft, rowDirty, rowSavable, setHostCaption, setValue,
 } from "./settings_parts.js";
+import {confirmPasskeys, createPasskeyCard} from "./settings_passkeys.js";
 import {createRepositorySection} from "./settings_repositories.js";
 
 
@@ -54,6 +56,7 @@ function reflection(key, item, data) {
   if (overridden(item)) return "上書きの解除後";
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
   if (key === "remote_hosts") return "保存後。計画・セッションは次回起動時";
+  if (key === "serve_auth") return null;
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
   return null;
 }
@@ -124,7 +127,7 @@ export function createSettingsView({content, navigation, actions}) {
       setGlatasksBusy(connectButton);
       setGlatasksMessage("", "");
       try {
-        const response = requireAnswer(await fetch(`${BASE_PATH}/api/glatasks/oauth/start`, {
+        const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/glatasks/oauth/start`, {
           method: "POST",
           headers: {"Content-Type": "application/json"},
           body: JSON.stringify({}),
@@ -147,7 +150,7 @@ export function createSettingsView({content, navigation, actions}) {
       setGlatasksBusy(disconnectButton);
       setGlatasksMessage("", "");
       try {
-        const response = requireAnswer(await fetch(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"}));
+        const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"}));
         if (!response.ok) {
           const payload = await response.json().catch(() => ({}));
           setGlatasksMessage(interruptedByShutdown(payload) ? payload.error : `連携を解除できませんでした（HTTP ${response.status}）。連携は残っています。もう一度押してください。`, "error");
@@ -565,7 +568,7 @@ export function createSettingsView({content, navigation, actions}) {
       details: element("div", "", "settings-setting-details ui-field secondary-text"), hostRows: new Map(), searchText};
     body.append(record.details);
     record.collect = () => [...record.hostRows.values()];
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
       event.preventDefault();
       const rows = record.collect();
       // 保存済みの値へ戻した行の古い失敗は、新しい操作の結果と取り違えるため消す。他の行の未解消の失敗は残す。  pyfltr: allow-comment
@@ -573,7 +576,7 @@ export function createSettingsView({content, navigation, actions}) {
         if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
       }
       const savable = rows.filter(rowSavable);
-      if (savable.length) actions.save(savable);
+      if (savable.length && await confirmPasskeys(savable, data)) actions.save(savable);
     });
     return record;
   }
@@ -765,6 +768,8 @@ export function createSettingsView({content, navigation, actions}) {
     sections, temporaries, data, ready, getState: () => state, actions,
   });
 
+  const passkeyCard = createPasskeyCard({getState: () => state, data, actions});
+
   function renderWarnings() {
     const group = sections.get("connections");
     for (const old of group.querySelectorAll("[data-provider-warning]")) old.remove();
@@ -872,6 +877,7 @@ export function createSettingsView({content, navigation, actions}) {
     }
     reconcileAccounts();
     reconcileRepositories();
+    if (items.has("serve_auth")) passkeyCard.render(items.get("serve_auth").block);
     ensureGlatasksCard();
     void refreshGlatasksStatus();
     renderWarnings();

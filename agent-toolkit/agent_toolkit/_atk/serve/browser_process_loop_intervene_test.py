@@ -34,8 +34,7 @@ def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
     """要打ち手が1件だけの、要因を全て確認できた状況にそろえる。  pyfltr: allow-comment"""
     _record_lanes({"lane-1": frozenset({"20261207-010000-000.md", "20261207-010000-001.md"}), "lane-2": frozenset()})
     monkeypatch.setattr(process_loop_status, "clock", lambda: 1_796_562_000)
-    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
-    monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
+    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: process_loop_status.History({}, {}))
 
 
 @pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、介入の欄を開いて起動する")

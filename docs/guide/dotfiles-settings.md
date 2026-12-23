@@ -1,6 +1,6 @@
 # dotfilesの任意設定
 
-dotfiles環境の任意設定（GitHubトークン、Antigravity CLI、OpenCode委譲先、ホスト単位の切り替え、個人用dotfilesプラグイン）をまとめる。
+dotfiles環境の任意設定（GitHubトークン、回線が遅い時のツールの更新、Antigravity CLI、OpenCode委譲先、ホスト単位の切り替え、個人用dotfilesプラグイン）をまとめる。
 `atk config`と共通の設定は`atk serve`の「設定」画面からも確認・変更できる。
 
 ## GitHubトークンの設定（任意）
@@ -28,6 +28,13 @@ mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`な�
    ```
 
 6. 新しいターミナルを開き直して`update-dotfiles`を再実行する
+
+## 回線が遅い時のツールの更新
+
+`update-dotfiles`は、プラグインと設定を反映した後に導入済みのツール（Codex・Claude Code・HerdrのCLI、miseとmiseが管理するツール。WindowsではAntigravity CLIとGit for Windowsも）を更新する。
+時間内に終わらない更新は途中で止め、最後に「時間内に終わらないため更新を見送ったツール」として名前を示す。
+見送ったツールは今の版のまま使え、次回の`update-dotfiles`で更新する（見送りだけなら成功で終わる）。
+dotfilesの作業ツリーの中でmiseから使う開発用のツールだけは、新しい版を導入するまで起動しないことがあり、その時は名前を示す。
 
 ## Antigravity CLI
 

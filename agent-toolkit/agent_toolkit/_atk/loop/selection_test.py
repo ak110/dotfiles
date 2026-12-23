@@ -1,13 +1,15 @@
+import itertools
 import json
 import pathlib
+import shlex
 import time
 from collections.abc import Callable
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import output_file, place
-from agent_toolkit._atk.loop import cli, judgment, publication_scope, runner, selection, snapshot
+from agent_toolkit._atk import lane_records, output_file, place
+from agent_toolkit._atk.loop import cli, judgment, periodic, publication_scope, runner, selection, snapshot
 from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import session_registry
@@ -16,6 +18,7 @@ from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
 type Run = Callable[..., str]
+_REAL_LANE_WIS = judgment.lane_wis
 
 
 @pytest.fixture(name="notes")
@@ -104,12 +107,12 @@ def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: 
     table = run("candidates")
 
     assert (
-        "## github.com/example/foo: 未割当1件、再開1件、一括着手可1件、先行の処理待ち2件、"
-        "レーンに割り当て済み1件、他のセッションが処理中1件\n表の候補 5件" in table
+        "github.com/example/foo: 未割当1件、再開1件、一括着手可1件、先行の処理待ち2件、"
+        "レーンに割り当て済み1件、他のセッションが処理中1件\n" in table
     )
-    assert f"一括着手可（{merge}）" in _line(table, together)
-    assert f"先行の処理待ち（{own}）" in _line(table, behind)
-    assert f"先行の処理待ち（{behind}）" in _line(table, behind_next)
+    assert "## 次の割り当て: なし（割り当てられるWIがない）\n" in table and "## 割り当ての列 0件" in table
+    assert "## すぐ処置するもの 2件\n" in table and _listed(table) == [merge, own]
+    assert f"先行の処理待ち: 3件（先行: {merge}、{own}）" in table, "先行が列の外にあれば、名前を並べず先行だけを示す"
     assert " マージ用 " in _line(table, merge)
     assert " 再開 " in _line(table, own)
     assert f"他のセッションが処理中: {others}\n" in table
@@ -164,7 +167,7 @@ def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, note
     names = [_name(number) for number in range(1, selection.OLDEST_LIMIT + 5)]
     for name in names:
         _write_awi_file(notes, name)
-    _change(notes, names[-1], "type: awi\n", f"type: awi\ndepends_on: [{names[0]}]\n")
+    _change(notes, names[-1], "type: awi\n", f"type: awi\ndepends_on: [{names[-2]}]\n")
     run("candidates")
     _judge(run, tmp_path, {**dict.fromkeys(names, "順番待ち"), names[-2]: "lane-02の統合の後"})
 
@@ -173,7 +176,7 @@ def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, note
     assert "残りの〔済〕4件" in table
     assert f"- 順番待ち: {names[-4]}、{names[-3]}\n" in table
     assert f"- lane-02の統合の後: {names[-2]}\n" in table
-    assert f"- 一括着手可（{names[0]}） 順番待ち: {names[-1]}\n" in table
+    assert f"- 一括着手可（{names[-2]}） 順番待ち: {names[-1]}\n" in f"{table}\n"
     assert _listed(run("candidates", "--all", session="second")) == names
 
 
@@ -187,12 +190,12 @@ def test_later_tables_in_a_conversation_show_changes_and_the_oldest(
     run("candidates")
     _judge(run, tmp_path, dict.fromkeys(names[:-1], "順番待ち"))
     _change(notes, body, "本文", "追記")
-    _change(notes, waiting, "type: awi\n", f"type: awi\ndepends_on: [{names[0]}]\n")
+    _change(notes, waiting, "type: awi\n", f"type: awi\ndepends_on: [{body}]\n")
 
     table = run("candidates")
     assert _listed(table) == [*names[: selection.OLDEST_LIMIT], body, waiting, unjudged]
-    assert f"表の候補 {len(names)}件" in table
-    assert "変わらない候補: 2件" in table and unchanged not in table
+    assert f"割り当ての列 {len(names)}件" in table
+    assert "変わらない候補: 2件" in table and unchanged not in _listed(table)
 
     _judge(run, tmp_path, {waiting: "先行と同じレーンへ"})
     assert _listed(run("candidates")) == [*names[: selection.OLDEST_LIMIT], body, unjudged]
@@ -212,11 +215,10 @@ def test_judgment_is_reviewed_when_the_prerequisite_starts_or_ends(
     _change(notes, first, "state: inbox\n", "state: adopted\n")
     assert "〔済〕" in _line(run("candidates", "--all"), waiting)
     _change(notes, second, "state: inbox\n", "state: processing\n")
-    line = _line(run("candidates", "--all"), waiting)
-    assert f"先行の処理待ち（{second}）" in line and "〔変〕" in line
+    table = run("candidates", "--all")
+    assert f"先行の処理待ち: 1件（先行: {second}）" in table and waiting not in _listed(table)
 
     _judge(run, tmp_path, {waiting: "lane-02の統合の後"})
-    assert "〔済〕" in _line(run("candidates", "--all"), waiting)
     _change(notes, second, "state: processing\n", "state: adopted\n")
     assert "〔変〕" in _line(run("candidates", "--all"), waiting)
 
@@ -550,3 +552,148 @@ def test_selection_never_revives_a_deleted_ordinary_judgment_after_mixed_interru
     assert recovered[minor].text == "low。代替可"
     assert other not in recovered
     assert not selection.has_pending_mark(runner.root())
+
+
+def _next(table: str) -> list[str]:
+    """`## 次の割り当て`のコマンドを、`atk`に渡す引数にして返す。  pyfltr: allow-comment"""
+    return shlex.split(next(line for line in table.splitlines() if line.startswith("atk lane create ")))[1:]
+
+
+def _wis(argv: list[str]) -> list[str]:
+    return [value for option, value in itertools.pairwise(argv) if option == "--wi"]
+
+
+def test_the_shown_command_assigns_the_oldest_repository_and_then_the_next(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """候補が交互に登録されていても、示されたコマンドの実行で、最も古いWIの側から割り当たる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(judgment, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    first = tmp_path / "repo"
+    second = git_repository.init_repository(
+        tmp_path / "bar",
+        origin="https://github.com/example/bar.git",
+        files={"README.md": "bar", "scripts/lane-commands.json": "{}"},
+    )
+    git_repository.commit_all(second, "first")
+    (first / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(first, "first")
+    settings = {str(path): {"edit": "allow", "path": str(path), "process_loop": True} for path in (first, second)}
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps(settings))
+    old, other, new = map(_name, range(1, 4))
+    _write_awi_file(notes, old)
+    _write_awi_file(notes, other, target_repo="github.com/example/bar")
+    _write_awi_file(notes, new)
+
+    argv = _next(run("candidates"))
+    assert _wis(argv) == [old, new] and str(first) in argv and "--commands-file" not in argv
+    with pytest.raises(SystemExit) as result:
+        atk.main(argv, home=tmp_path)
+    assert result.value.code == 0, capsys.readouterr().err
+    capsys.readouterr()
+
+    argv = _next(run("candidates"))
+    assert _wis(argv) == [other] and argv[-2:] == ["--commands-file", str(second / "scripts/lane-commands.json")]
+
+    _write_awi_file(notes, added := _name(4), body="# 続き")
+    _change(notes, added, "type: awi\n", f"type: awi\ndepends_on: [{old}]\npriority: high\n")
+    table = run("candidates")
+    argv = _next(table)
+    assert "lane-01へ足す" in _line(table, added) and _wis(argv) == [old, new, added]
+    with pytest.raises(SystemExit) as result:
+        atk.main(argv, home=tmp_path)
+    assert result.value.code == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("phase", "editing", "joins"),
+    [
+        ("prepared", False, False),
+        ("merging", False, False),
+        ("verified", False, False),
+        ("git-integrated", False, False),
+        ("finalized", True, False),
+        ("finalized", False, True),
+    ],
+)
+def test_the_shown_command_succeeds_while_a_lane_is_integrating_or_being_edited(
+    phase: str,
+    editing: bool,
+    joins: bool,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """追加を断られるレーンを示し続けると、着手できるWIが残る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(judgment, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", 2)
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+
+    def assign() -> list[str]:
+        argv = _next(run("candidates"))
+        with pytest.raises(SystemExit) as result:
+            atk.main(argv, home=tmp_path)
+        assert result.value.code == 0, capsys.readouterr().err
+        capsys.readouterr()
+        return _wis(argv)
+
+    done, left, added = map(_name, range(1, 4))
+    _write_awi_file(notes, done)
+    _write_awi_file(notes, left)
+    assert assign() == [done, left]
+    path = pathlib.Path(lane_records.list_resources()["records"][0]["record_path"])
+    record = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(
+        json.dumps({**record, "integration": {"phase": phase}, "processed_wis": [done] if phase == "finalized" else []}),
+        encoding="utf-8",
+    )
+    if editing:
+        (pathlib.Path(record["worktree"]) / "README.md").write_text("editing", encoding="utf-8")
+    (repo / "README.md").write_text("other lane", encoding="utf-8")
+    git_repository.commit_all(repo, "other lane")
+
+    _write_awi_file(notes, added)
+    assert assign() == ([done, left, added] if joins else [added])
+
+
+def test_a_wi_entrusted_to_another_place_returns_at_the_next_check_and_stays(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run
+) -> None:
+    head, following, urgent, waiting = map(_name, range(1, 5))
+    for name in (head, following, urgent, waiting):
+        _write_awi_file(notes, name)
+    _change(notes, urgent, "type: awi\n", "type: awi\npriority: high\n")
+    _change(notes, waiting, "type: awi\n", f"type: awi\ndepends_on: [{head}]\n")
+    run("candidates")
+    entrust = f"{selection.ENTRUST}: ak@far"
+    assert "priority: high" in _judge(run, tmp_path, {urgent: entrust}, code=2)
+
+    _judge(run, tmp_path, {head: entrust})
+    table = run("candidates")
+    assert _wis(_next(table)) == [urgent, following], "任せたWIと、それを待つWIは割り当てから外す"
+    assert "別の場所に任せたもの（次のキューの再判定まで） 1件" in table
+    _judge(run, tmp_path, {head: entrust})
+    assert "先行の終了を待つ" in _judge(run, tmp_path, {waiting: entrust}, code=2)
+
+    (runner.root() / periodic.FILE).write_text(json.dumps({"queue": {"at": time.time() + 1}}), encoding="utf-8")
+    table = run("candidates")
+    assert _wis(_next(table)) == [urgent, head, waiting, following]
+    assert "前に1回任せた" in _judge(run, tmp_path, {head: f"{entrust}（2回目）"}, code=2)
+
+
+def test_an_entrusted_wi_returns_when_the_judgment_is_withdrawn(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:
+    _write_awi_file(notes, _name(1))
+    run("candidates")
+    _judge(run, tmp_path, {_name(1): f"{selection.ENTRUST}: ak@far"})
+    _judge(run, tmp_path, {_name(1): ""})
+    assert _wis(_next(run("candidates"))) == [_name(1)]
+    assert "前に1回任せた" in _judge(run, tmp_path, {_name(1): f"{selection.ENTRUST}: ak@far"}, code=2)

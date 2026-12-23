@@ -65,6 +65,7 @@ class Scan:
             listed = git_command.run(
                 [*args, "--", *pathspecs],
                 repository,
+                env=os.environ,
                 capture_output=True,
                 check=True,
                 recover_stale_lock=False,

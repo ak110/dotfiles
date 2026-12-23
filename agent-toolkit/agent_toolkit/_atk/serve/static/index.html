@@ -307,6 +307,7 @@
       <div class="dialog-body ui-dialog-body" tabindex="0">
         <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
         <div id="create-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
+        <div id="create-retry" class="ui-notice" data-tone="warning" data-pinned role="status" hidden></div>
         <div class="dialog-form-fields ui-stack">
           <div class="dialog-field ui-field"><label for="create-kind">種別</label>
           <select id="create-kind" name="type">
@@ -558,6 +559,10 @@
             <div class="ui-actions" data-align="end"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
           </div>
         </form>
+        <section id="process-loop-glatasks" class="ui-section ui-stack" data-density="compact" aria-label="GLATasksの取り込み" hidden>
+          <div class="ui-actions" data-align="end"><button id="process-loop-glatasks-button" class="button-secondary" type="button">GLATasks連携</button></div>
+          <p id="process-loop-glatasks-result" class="ui-notice" role="status" hidden></p>
+        </section>
         <section id="process-loop-drain" class="ui-section ui-stack" data-density="compact" aria-label="受け付けの停止と再開" hidden>
           <div class="ui-split"><span id="process-loop-drain-place"></span><button id="process-loop-drain-button" class="button-secondary" type="button"></button></div>
           <p id="process-loop-drain-result" class="ui-notice" role="status" hidden></p>
@@ -776,7 +781,7 @@
         <h2 id="confirm-dialog-heading" class="page-heading"></h2>
         <button id="confirm-dialog-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
-      <div class="dialog-body ui-dialog-body"><p id="confirm-dialog-message"></p></div>
+      <div class="dialog-body ui-dialog-body"><p id="confirm-dialog-message" class="ui-notice-text"></p></div>
       <footer class="dialog-footer ui-dialog-footer">
         <button id="confirm-dialog-cancel" class="button-secondary" type="button">キャンセル</button>
         <button id="confirm-dialog-submit" type="submit" value="confirm"></button>

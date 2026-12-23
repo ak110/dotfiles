@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import merge_wait, periodic
+from agent_toolkit._atk.loop import glatasks_request, merge_wait, neglect, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, PendingItem, State
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -44,6 +44,7 @@ class Commands:
         st = self.state
         for key in list(st.periodic_runs):
             self._collect_command(key, now)
+        self._take_glatasks_request()
         waiting = {item["periodic"] for item in st.pending if "periodic" in item}
         done = self._periodic_done()
         merge_due = (
@@ -72,6 +73,32 @@ class Commands:
                 self._start_command(
                     key, now, done.get(key, st.periodic_origin or now), lost=False, merge_check_only=merge_check_only
                 )
+
+    def _take_glatasks_request(self) -> None:
+        """その場で始めた取り込みを、急ぐ定期の結果として項目にする。  pyfltr: allow-comment
+
+        定期の回が動いている間は、その結果と重ねないよう終わるまで残す。前の結果が届いていなければ、それを急がせて依頼は捨てる。
+        途中で落ちても同じ依頼からやり直せるよう、ファイルは状態を保存した後に消す。
+        """
+        st, key = self.state, glatasks_request.JOB
+        if key in st.periodic_runs or (request := glatasks_request.read(self.directory)) is None:
+            return
+        if st.drain is None:
+            waiting = next((item for item in st.pending if item.get("periodic") == key), None)
+            if waiting is None:
+                self._record_command(key, request.at)
+                waiting = self._queue_result(key, f"{key}-request-{int(request.at)}", request.text)
+            waiting["urgent"] = True
+            self._save()
+        glatasks_request.remove(self.directory)
+
+    def _queue_result(self, key: str, run: str, text: str) -> PendingItem:
+        body = self.directory / "events" / f"periodic-{run}.md"
+        body.parent.mkdir(exist_ok=True)
+        atomic_write(body, text)
+        item: PendingItem = {"id": f"periodic-{run}", "periodic": key, "body": str(body)}
+        self.state.pending.append(item)
+        return item
 
     def _start_command(self, key: str, now: float, since: float, *, lost: bool, merge_check_only: bool = False) -> None:
         ident = f"{key}-{int(now)}"
@@ -115,14 +142,9 @@ class Commands:
         if not merge_check_only:
             self._record_command(key, run["at"])
         if result.handoff and not merge_check_only:
-            ident = f"periodic-{run['id']}"
-            body = self.directory / "events" / f"{ident}.md"
-            body.parent.mkdir(exist_ok=True)
-            atomic_write(body, result.text)
-            item: PendingItem = {"id": ident, "periodic": key, "body": str(body)}
+            item = self._queue_result(key, run["id"], result.text)
             if result.urgent:
                 item["urgent"] = True
-            st.pending.append(item)
         if key == "queue":
             counts = result.queue_counts or {}
             actual, observed = counts.get("処理量"), counts.get("観測時刻")
@@ -132,6 +154,8 @@ class Commands:
                 st.pending[-1].update(queue_counts=counts, previous=st.delivered_queue.get("queue"))
                 if actual is None:
                     st.pending[-1]["last_throughput"] = st.last_throughput
+            if result.neglect is not None:
+                st.neglect = neglect.advance(st.neglect, result.neglect)
             st.merge_wait = (
                 merge_wait.failed(st.merge_wait)
                 if result.merge_wait is None

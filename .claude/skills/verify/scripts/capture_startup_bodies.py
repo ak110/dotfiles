@@ -230,7 +230,6 @@ _RUN_SKILLS = {
     "review-session": ("agent-toolkit:review-session", None),
     "delegate": ("agent-toolkit:delegate", None),
     "add-awi-by-user": ("agent-toolkit:add-awi-by-user", "要求本文"),
-    "write-plan": ("agent-toolkit:write-plan", None),
 }
 
 

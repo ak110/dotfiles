@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._git.environment import repository_environment
 
 _INPUT = pathlib.PurePosixPath("/mnt/review")
 _TOOLS = "Bash,Read,Grep,Glob"
@@ -113,7 +114,9 @@ def load_changes(path: pathlib.Path) -> list[Change]:
 
 
 def _run(*command: str) -> str:
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
+    result = subprocess.run(
+        command, env=repository_environment(), capture_output=True, text=True, encoding="utf-8", check=False
+    )
     if result.returncode:
         raise RuntimeError(f"{command[0]} {command[1]}が失敗した（終了コード{result.returncode}）: {result.stderr.strip()}")
     return result.stdout
@@ -148,8 +151,8 @@ def review_prompt(change: Change, norms: pathlib.Path) -> str:
     return (
         "次の文書の手順を実行せよ。\n役割: 実行レビュータスク（exec-review）\n入力:\nレビュー基準: WI\n"
         f"WI記録: {' '.join(change.wis)}\n開始時のHEAD: {change.base}\n対象HEAD: {change.head}\n\n{_ENVIRONMENT}\n"
-        '次の資料は全文であり、読み直さない。\n\n<document path="agent-toolkit:exec-review-reviewer/SKILL.md">\n'
-        f"{(skills / 'exec-review-reviewer/SKILL.md').read_text(encoding='utf-8')}</document>\n\n"
+        '次の資料は全文であり、読み直さない。\n\n<document path="agent-toolkit:exec-review/references/reviewer.md">\n'
+        f"{(skills / 'exec-review/references/reviewer.md').read_text(encoding='utf-8')}</document>\n\n"
         f"{(skills / 'delegate/roles/exec-review.subagent.md').read_text(encoding='utf-8')}"
     )
 

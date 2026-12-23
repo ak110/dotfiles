@@ -45,6 +45,8 @@ HTML = (
     .replace("__ICON_SPRITE__", _read_static_text("icons.svg").removesuffix("\n"))
 )
 
+LOGIN_HTML = _read_static_text("login.html")
+
 STYLES = {
     filename: _read_static_text(filename)
     for filename in (
@@ -70,6 +72,7 @@ SCRIPTS = {
     for filename in (
         "shell.js",
         "common.js",
+        "write_request.js",
         "copy_button.js",
         "confirm_dialog.js",
         "drafts.js",
@@ -95,6 +98,7 @@ SCRIPTS = {
         "session_event.js",
         "process_loop.js",
         "process_loop_drain.js",
+        "process_loop_glatasks.js",
         "process_loop_intervene.js",
         "agents.js",
         "settings.js",
@@ -105,6 +109,9 @@ SCRIPTS = {
         "usage.js",
         "usage_display.js",
         "usage_payg.js",
+        "login.js",
+        "passkey.js",
+        "settings_passkeys.js",
     )
 }
 """`/static/<name>.js`で配信するESモジュール。ファイル名を指定して本文を取得する。"""

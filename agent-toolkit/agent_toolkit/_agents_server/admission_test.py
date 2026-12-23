@@ -403,3 +403,17 @@ def test_orchestrator_is_neither_counted_nor_queued_at_full_limit(tmp_path: path
         (await asyncio.wait_for(queued, timeout=10)).release()
 
     asyncio.run(scenario())
+
+
+def test_waiting_start_follows_the_limit_raised_while_it_waits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """待つ間に上げた上限が、先頭の待ちにも効く。  pyfltr: allow-comment"""
+    _write_status(tmp_path, "root", "w", None, {"busy": "running"})
+    settings = iter(["1", "1", "1"])
+    monkeypatch.setattr(config_settings, "raw_mutable_setting", lambda _key: next(settings, "2"))
+
+    async def scenario() -> admission.Admission:
+        return await asyncio.wait_for(
+            admission.acquire(None, state_root=tmp_path, sleep=lambda _s: asyncio.sleep(0.01)), timeout=10
+        )
+
+    assert asyncio.run(scenario()).limit.value == 2

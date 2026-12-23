@@ -8,13 +8,12 @@ import sys
 from typing import Any
 
 import pytest
-import yaml
 
 from agent_toolkit._atk import lane_integration
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
+from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, allow_lanes, assign_wis
 
 _WI = "20261023-000000-001.md"
 _OTHER = "20261023-000000-099.md"
@@ -25,18 +24,14 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fast_forward: bool
 ) -> None:
     """代表以外のレーンは、HEADを承認HEADのままでも合成候補へ進めても、--no-mergeで最終化できる。  pyfltr: allow-comment"""
-    repo, selected, first = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
-    selected_second = selected.with_name("selected-second.yaml")
-    selected_second.write_text(
-        selected.read_text(encoding="utf-8").replace(_WI, _OTHER).replace("lane-01", "lane-02"), encoding="utf-8"
-    )
-    notes = selected.parent / "notes"
+    repo, first = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
+    notes = tmp_path / "notes"
     wi_entry_files.entry_path(notes, _OTHER, state="processing").write_text(
         wi_entry_files.entry_path(notes, _WI, state="processing").read_text(encoding="utf-8"), encoding="utf-8"
     )
     allow_lanes(monkeypatch, 2)
-    code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected_second, lane_id="lane-02")
+    code, second, stderr = _invoke(capsys, *_create_args(repo, "lane-02", _OTHER))
     assert code == 0, stderr
     first_tree, second_tree = (pathlib.Path(record["worktree"]) for record in (first, second))
     wi_entry_files.append_observation_resume(notes, _WI, _commit(first_tree, "first.txt", _WI))
@@ -83,8 +78,8 @@ def _failed_merged_verification(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, dict[str, Any], str]:
     """自レーンと他レーンの成果を含む候補を統合先とmergeし、検証の失敗で止めた状態を作る。  pyfltr: allow-comment"""
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(worktree, "rev-parse", "HEAD")
     # 処置済みでcommandsの無い行は延期になるため、統合の前に実装commitの再開記録を保存する。  pyfltr: allow-comment
@@ -155,8 +150,8 @@ def test_restart_review_rejects_candidate_dropping_finalized_wi(
 def test_no_merge_finalizes_reviewed_head_integrated_by_another_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     reviewed = _commit(worktree, "own", _WI)
     git_repository.run_git(repo, "merge", "--quiet", "--no-edit", reviewed)
@@ -188,8 +183,8 @@ def test_no_merge_finalizes_reviewed_head_integrated_by_another_lane(
 def test_no_merge_rejects_reviewed_head_missing_from_target(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     reviewed = _commit(worktree, "own", _WI)
     _commit(worktree, "next", _OTHER)
@@ -219,12 +214,12 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
 
 
 @pytest.mark.parametrize("change", [None, "restart-review", "moved", "reviewed-head", "manifest"])
-@pytest.mark.cpu_limit(3.0, reason="実Gitの統合を検証で止め、選定の追加後に公開CLIで再開する状態列を通す。")
+@pytest.mark.cpu_limit(3.0, reason="実Gitの統合を検証で止め、割当の追加後に公開CLIで再開する状態列を通す。")
 def test_resume_before_git_integration_keeps_accepted_wis(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str | None
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果")
@@ -238,16 +233,11 @@ def test_resume_before_git_integration_keeps_accepted_wis(
     code, stopped, stderr = _invoke(capsys, *args)
     assert code == 2 and stopped["phase"] == "verified" and stopped["failed_step"] == "verification-0", stderr
 
-    notes = selected.parent / "notes"
+    notes = tmp_path / "notes"
     wi_entry_files.entry_path(notes, late, state="processing").write_bytes(
         wi_entry_files.entry_path(notes, done, state="processing").read_bytes()
     )
-    document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    document["選定"].append(dict(document["選定"][0], WI=late))
-    document["追加WI"] = [late]
-    if change == "moved":
-        document["選定"][0]["レーン"] = "lane-02"
-    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    assign_wis(record, *((late,) if change == "moved" else (done, late)))
     passed.touch()
     if change == "restart-review":
         args = (*args, "--restart-review")
@@ -269,8 +259,6 @@ def test_resume_before_git_integration_keeps_accepted_wis(
             assert "WI集合" in stderr
         return
     assert code == 0 and result["phase"] == "finalized" and target_head == head, stderr
-    rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
-    assert [(row["WI"], row.get("統合状態")) for row in rows] == [(done, "統合済み"), (late, None)]
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["processed_wis"] == [done]
     assert stored["wis"] == [done, late]
@@ -280,8 +268,8 @@ def test_resume_before_git_integration_keeps_accepted_wis(
 def test_restart_review_stopped_after_git_integration_guides_resume_without_flag(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
     marker = tmp_path / "finalization-retried"
     finalize = [
@@ -325,8 +313,8 @@ def _notes_with_remote(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Pa
 def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous_attempt: bool
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     notes, _remote, item = _notes_with_remote(tmp_path)
     head = _commit(pathlib.Path(record["worktree"]), "feature.txt", _WI)
     adopt = [sys.executable, "-m", "agent_toolkit.atk", "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]

@@ -19,17 +19,23 @@ def static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
     root = pathlib.Path.cwd()
     env = static_environment()
     try:
-        state = git_command.run(["diff", "--quiet"], cwd=root, timeout=selection.QUERY_TIMEOUT_SECONDS)
+        state = git_command.run(["diff", "--quiet"], cwd=root, env=os.environ, timeout=selection.QUERY_TIMEOUT_SECONDS)
         if state.returncode:
             return None
         tree = git_command.run(
-            ["write-tree"], cwd=root, capture_output=True, text=True, timeout=selection.QUERY_TIMEOUT_SECONDS
+            ["write-tree"],
+            cwd=root,
+            env=os.environ,
+            capture_output=True,
+            text=True,
+            timeout=selection.QUERY_TIMEOUT_SECONDS,
         )
         if tree.returncode:
             return None
         untracked = git_command.run(
             ["ls-files", "-z", "--others", "--exclude-standard"],
             cwd=root,
+            env=os.environ,
             capture_output=True,
             timeout=selection.QUERY_TIMEOUT_SECONDS,
         )

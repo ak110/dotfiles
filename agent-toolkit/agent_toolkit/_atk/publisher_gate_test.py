@@ -11,7 +11,7 @@ from agent_toolkit._atk.loop import place_status
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -38,8 +38,8 @@ def test_only_publisher_status_matters(monkeypatch, state, local) -> None:
 
 @pytest.mark.usefixtures("own_process_tree")
 def test_other_service_cannot_fast_forward(tmp_path, monkeypatch, capsys) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     tree = pathlib.Path(record["worktree"])
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     (tree / "change").write_text("reviewed", encoding="utf-8")

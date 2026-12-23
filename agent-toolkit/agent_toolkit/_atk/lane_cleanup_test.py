@@ -14,7 +14,6 @@ import time
 from typing import Any
 
 import pytest
-import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import (
@@ -32,8 +31,16 @@ from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
-from agent_toolkit._testing.lane_support import _create, _invoke, allow_lanes, partially_integrated
+from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
+from agent_toolkit._testing.lane_support import (
+    _create,
+    _create_args,
+    _invoke,
+    allow_lanes,
+    lane_wi,
+    partially_integrated,
+    settle,
+)
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -55,7 +62,8 @@ def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, caps
     monkeypatch.setattr(auto_sweep, "schedule", lambda _now: None)
     # 試行の走査は共用ホストの無関係なプロセスを見ない。実OS走査はtrial_worktree_testが検証する。  # pyfltr: allow-comment
     monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
-    repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
+    repo, _registered = _create(tmp_path, monkeypatch, capsys)
+    settle(_registered)
     _published_main(repo)
     path = managed_temp.create_managed_temp("protected-trial") / "worktree"
     trial = trial_worktree.create(repo, path, branch=branch, hold=True)
@@ -72,7 +80,7 @@ def test_lane_orphan_cleanup_keeps_registered_trials(tmp_path, monkeypatch, caps
 def test_exit_removes_only_disposable_orphan_worktrees(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
+    repo, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     (repo / "integrated-only.txt").write_text("記録された統合先だけへの取込み", encoding="utf-8")
     git_repository.commit_all(repo, "対象系統へ取込み")
@@ -114,7 +122,7 @@ def test_exit_removes_only_disposable_orphan_worktrees(
 def test_orphan_list_rechecks_each_worktree_without_repeating_status(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
+    repo, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     (repo / ".gitignore").write_text("*.local\n", encoding="utf-8")
     (repo / "tracked.txt").write_text("初期状態\n", encoding="utf-8")
@@ -169,7 +177,7 @@ def test_orphan_list_rechecks_each_worktree_without_repeating_status(
 def test_list_orphans_retains_locked_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
+    repo, _registered = _create(tmp_path, monkeypatch, capsys)
     retained = repo.parent / "locked"
     git_repository.run_git(repo, "worktree", "add", "--lock", "-b", "orch/locked", str(retained))
 
@@ -193,7 +201,7 @@ def test_exit_uses_only_the_explicit_or_recorded_integration_target(
 
     明示の統合先か、呼出元が登録のある統合先branchを持つ時だけ、その統合先で判定する。  pyfltr: allow-comment
     """
-    repo, selected, _registered = _create(tmp_path, monkeypatch, capsys)
+    repo, _registered = _create(tmp_path, monkeypatch, capsys)
     _published_main(repo)
     feature = repo.parent / "feature"
     retained = repo.parent / "not-integrated"
@@ -217,8 +225,8 @@ def test_exit_uses_only_the_explicit_or_recorded_integration_target(
             "feature",
             "--lane",
             "lane-02",
-            "--selection-file",
-            str(selected),
+            "--wi",
+            lane_wi("lane-02"),
         )
         assert code == 0, stderr
     monkeypatch.chdir(caller)
@@ -257,7 +265,7 @@ def test_recover_retains_resources_and_explains_retry_after_ignore_check_failure
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """中断の中身の判定でignore判定が失敗した時は、原診断と再開条件を返して成果を保持する。  pyfltr: allow-comment"""
-    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    _repo, record = _create(tmp_path, monkeypatch, capsys)
     partially_integrated(record)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "output").mkdir()
@@ -284,11 +292,9 @@ def test_delete_with_lane_touches_only_that_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     allow_lanes(monkeypatch, 2)
-    repo, selected, first = _create(tmp_path, monkeypatch, capsys)
-    code, second, stderr = _invoke(
-        capsys,
-        "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-02", "--selection-file", str(selected),
-    )  # fmt: skip
+    repo, first = _create(tmp_path, monkeypatch, capsys)
+    settle(first)
+    code, second, stderr = _invoke(capsys, *_create_args(repo, "lane-02"))
     assert code == 0, stderr
 
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
@@ -370,7 +376,8 @@ def test_delete_recovers_missing_worktree_registration_without_delete_procedure(
         ),
         encoding="utf-8",
     )
-    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    _repo, record = _create(tmp_path, monkeypatch, capsys, "--commands-file", str(commands))
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     shutil.rmtree(worktree)
 
@@ -392,7 +399,7 @@ def test_delete_recovers_missing_worktree_registration_without_delete_procedure(
     assert "実体の無いレーン登録を回収した" in stderr
 
 
-@pytest.mark.parametrize("state", ["unregistered", "unready", "legacy", "recovered"])
+@pytest.mark.parametrize("state", ["unregistered", "unready", "recovered"])
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
@@ -402,10 +409,8 @@ def test_delete_recovers_missing_worktree_registration_without_delete_procedure(
 def test_delete_recovers_absent_resources_for_each_registration_state(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str
 ) -> None:
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
     path = pathlib.Path(record["record_path"])
-    if state in {"legacy", "recovered"}:
-        _legacy(record)
     if state == "recovered":
         partially_integrated(record)
         code, recovered, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
@@ -438,7 +443,8 @@ def test_delete_recovers_absent_resources_for_each_registration_state(
 def test_delete_recovers_permissions_before_checking_untracked_work(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dirty: bool, operation: str
 ) -> None:
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     locked = worktree / "locked"
     locked.mkdir()
@@ -490,7 +496,8 @@ def test_missing_worktree_cleanup_distinguishes_branch_state(
     registration: str,
     branch: str,
 ) -> None:
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    settle(record)
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
     if branch == "unmerged":
@@ -541,7 +548,7 @@ def test_missing_worktree_query_error_keeps_owned_resources(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Git照会の失敗は未統合の説明へ混ぜず、所有登録と残ったbranchを保持する。"""
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
     original_record = record_path.read_bytes()
@@ -572,7 +579,7 @@ def test_missing_worktree_query_error_keeps_owned_resources(
 
 @pytest.mark.cpu_limit(2.0, reason="消失した統合先の代替照会でも主作業ツリーが保護されることを実Gitで判定する。")
 def test_missing_integration_worktree_does_not_authorize_removing_main(tmp_path, monkeypatch, capsys, idle_lane):
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
     target = tmp_path / "integration"
     git_repository.run_git(repo, "worktree", "add", "--detach", str(target))
     git_repository.run_git(repo, "worktree", "remove", str(target))
@@ -604,8 +611,6 @@ def _settle_later(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     states: dict[str, str],
-    *,
-    selection: bool,
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, pathlib.Path]:
     """統合入力で採否を省いた割当のWIを、最終化の後に別の入口で`states`の状態にしたレーンを作る。
 
@@ -632,14 +637,8 @@ def _settle_later(
         _notes_commit(notes, subjects.get(state, "chore: return 1 entry to inbox"), now - 500 + offset)
     path = pathlib.Path(record["record_path"])
     stored = json.loads(path.read_text(encoding="utf-8"))
-    if selection:
-        selected = pathlib.Path(stored["selection_file"])
-        document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-        document["選定"] += [{"WI": name, "レーン": "lane-01", "統合状態": "未統合"} for name in states]
-        selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-    else:
-        stored.update(selection_file=None, wis=sorted({*stored["wis"], *states}), processed_wis=stored["wis"])
-        path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+    stored.update(wis=sorted({*stored["wis"], *states}), processed_wis=stored["wis"])
+    path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
     assert not lane_records.allocation(json.loads(path.read_text(encoding="utf-8")))["integrated"]
     return repo, record, worktree, notes
 
@@ -648,21 +647,17 @@ def _entries(notes: pathlib.Path) -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(notes.rglob("2026*.md"))}
 
 
-@pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))
 def test_delete_collects_finalized_lane_whose_omitted_wis_were_decided_later(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     idle_lane: None,
-    selection: bool,
 ) -> None:
     """統合入力で採否を省いた2件を後から採用・不採用にしたレーンを、強制なしの回収が片付け、採否を保つ。
 
     pyfltr: allow-comment
     """
-    repo, record, worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"}, selection=selection
-    )
+    repo, record, worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"})
     before = _entries(notes)
 
     code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
@@ -675,17 +670,13 @@ def test_delete_collects_finalized_lane_whose_omitted_wis_were_decided_later(
     assert _entries(notes) == before, "回収はWIの状態を書き換えない"
 
 
-@pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))
 def test_delete_collects_lane_mixing_decided_and_explicitly_returned_wis(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     idle_lane: None,
-    selection: bool,
 ) -> None:
-    _repo, record, _worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=selection
-    )
+    _repo, record, _worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"})
     assert lane_records.record_returns({_RETURNED}, time.time()) == ["lane-01"]
     before = _entries(notes)
 
@@ -727,7 +718,7 @@ def test_delete_collects_lane_after_return_from_any_entry_point(
 ) -> None:
     """Web・個別・一括のどの差し戻しも共通の遷移で返却を残し、WIをinboxのまま通常の回収を通す。  pyfltr: allow-comment"""
     _repo, record, _worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}
     )
 
     assert _return_from_processing(notes, _RETURNED, how) == [_RETURNED]
@@ -745,9 +736,7 @@ def test_edit_after_return_keeps_the_return_as_the_last_transition(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
     """差し戻しの後の内容の編集は状態遷移でないため、返却を処置済みに数えたまま通常の回収を通す。  pyfltr: allow-comment"""
-    _repo, record, _worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=False
-    )
+    _repo, record, _worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"})
     lane_records.record_returns({_RETURNED}, time.time())
     path = wi_entry_files.entry_path(notes, _RETURNED)
     path.write_text(path.read_text(encoding="utf-8") + "\n追記\n", encoding="utf-8")
@@ -764,9 +753,7 @@ def test_reopening_a_decided_wi_is_not_recorded_as_a_return(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
     """採否済みのWIをinboxへ再オープンしても、レーンからの返却に数えず回収を保持する。  pyfltr: allow-comment"""
-    _repo, record, worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"}, selection=False
-    )
+    _repo, record, worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"})
 
     assert wi_operations.Operations(notes).transition("return-to-inbox", [_ADOPTED], state="adopted") == [_ADOPTED]
 
@@ -777,7 +764,6 @@ def test_reopening_a_decided_wi_is_not_recorded_as_a_return(
     assert worktree.exists()
 
 
-@pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))
 @pytest.mark.parametrize("returned", (True, False), ids=("返却を含む", "採否だけ"))
 @pytest.mark.parametrize("change", ("tracked", "untracked"))
 def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
@@ -785,7 +771,6 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     idle_lane: None,
-    selection: bool,
     returned: bool,
     change: str,
 ) -> None:
@@ -795,7 +780,7 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
     """
     other = _RETURNED if returned else _REJECTED
     _repo, record, worktree, _notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", other: "inbox" if returned else "rejected"}, selection=selection
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", other: "inbox" if returned else "rejected"}
     )
     if returned:
         assert lane_records.record_returns({_RETURNED}, time.time()) == ["lane-01"]
@@ -830,9 +815,7 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
 
     pyfltr: allow-comment
     """
-    _repo, record, worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=False
-    )
+    _repo, record, worktree, notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"})
     if case != "返却の記録なし":
         lane_records.record_returns({_RETURNED}, time.time() - 100)
     if case == "返却の後に着手し直した":
@@ -860,7 +843,7 @@ def test_delete_keeps_finalized_lane_with_omitted_wi_still_undecided(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
     """最終化と統合入力の省略だけでは回収を許さない。  pyfltr: allow-comment"""
-    _repo, record, _worktree, _notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "processing"}, selection=False)
+    _repo, record, _worktree, _notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "processing"})
     monkeypatch.setattr(lane_records, "processing_wis", lambda _record: [])
 
     code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")

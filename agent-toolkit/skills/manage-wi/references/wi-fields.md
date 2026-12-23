@@ -34,12 +34,15 @@ UWI用の`question_type`・`choices`・`scope`およびマージAWI用の`merge_
 ### 優先度
 
 AWIの`priority`は、割り当ての順を`high`・`normal`・`low`で決める（省略は`normal`）。
-割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」にある。
+同じ優先度では登録の古い順に割り当てる（`agent-toolkit:process-wi/references/selection.md`「選定」）。
 登録する人が付け、理由が本文から分かるように書く。
 変える時は`atk wi edit`の原稿に`priority: <値>`を書く。
 
 - `high`: 着手が数時間遅れると、決まった期限を過ぎるか、ユーザーの作業が止まり続けるか、データが失われるもの。
-  公開・CI・process-loopの進みを妨げる不具合、改善、再発防止、費用や速度の対策は`normal`にする。
-- `low`: `agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の区分3に当たる不具合と、ユーザーが後でよいと指定したもの。
+  検証・公開・担当の起動のどれかが今止まっていて、回避できない不具合も含める。
+  止まっている記録（失敗した操作と時刻）を本文に書き、解消したら`normal`に戻す。
+  遅いだけのもの、改善、再発防止、費用や速度の対策は`normal`にする。
+- `low`: ユーザーの操作を増やさずに回避でき、成果やデータを失わず、検査や集計の結果も欠けない不具合と、ユーザーが後でよいと指定したもの。
+  ユーザーの依頼（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）と`kind: feature`は、ユーザーが後でよいと求めた時だけ`low`にする。
   依存の版を止めているAWIのように、修正版の公開へ早く気付くほどよいものは`normal`にする。
   公開の確認は短時間で済むため、間隔を延ばした`--cooldown-until`にせず、`--recheck`で毎日確かめる。

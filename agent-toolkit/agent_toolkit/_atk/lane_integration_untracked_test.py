@@ -11,7 +11,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _cleanup_integration_manifest,
     _integration_args,
-    _integration_selection,
+    _integration_setup,
 )
 from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes
 
@@ -24,8 +24,8 @@ def _prepare(
     capsys: pytest.CaptureFixture[str],
     changed: dict[str, str],
 ) -> tuple[pathlib.Path, dict, pathlib.Path, str, pathlib.Path]:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     for name, text in changed.items():
         path = worktree / name
@@ -106,8 +106,8 @@ def test_target_untracked_conflicting_with_diff_is_rejected_before_target_change
 def test_target_untracked_conflicting_with_rename_destination_is_rejected(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     _put(repo, "old.txt", "改名前\n")
     base = git_repository.commit_all(repo, "改名する対象")
     worktree = pathlib.Path(record["worktree"])
@@ -129,8 +129,7 @@ def test_composed_candidate_checks_target_untracked_against_candidate_diff(
 ) -> None:
     repo, record, _worktree, source_head, manifest = _prepare(tmp_path, monkeypatch, capsys, {"work.txt": "成果\n"})
     allow_lanes(monkeypatch, 3)
-    selected = tmp_path / "selection.yaml"
-    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
+    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
     assert code == 0, stderr
     tree = pathlib.Path(candidate["worktree"])
     git_repository.run_git(tree, "merge", "--ff-only", source_head)
@@ -207,8 +206,8 @@ def test_target_tracked_and_staged_changes_are_still_rejected(
     change: str,
     no_merge: bool,
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     _put(repo, "tracked.txt", "基準\n")
     base = git_repository.commit_all(repo, "追跡するファイル")
     worktree = pathlib.Path(record["worktree"])

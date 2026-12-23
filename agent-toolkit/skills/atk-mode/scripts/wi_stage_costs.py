@@ -46,7 +46,6 @@ from wi_stage_costs_records import (
     _created_key,
     _iso,
     _non_cache,
-    _parse_time,
     _RecordSources,
     _Session,
     _total,
@@ -136,7 +135,7 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
             continue
         state = re.search(r"^state: (\S+)$", text, re.MULTILINE)
         stamps = _PROCESSED_AT.findall(text)
-        at = _parse_time(stamps[-1]) if stamps else None
+        at = display_time.parse_or_utc(stamps[-1]) if stamps else None
         if state is None or state[1] not in {"adopted", "rejected"} or at is None:
             continue
         if since - _ATTRIBUTION_BEFORE <= at <= until + _ATTRIBUTION_BEFORE:

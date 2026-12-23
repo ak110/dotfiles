@@ -112,6 +112,37 @@ def test_plain_transition_api_does_not_print_user_fields(
     assert not captured.err
 
 
+@pytest.mark.parametrize(
+    ("extra", "agent", "action", "reported"),
+    [
+        ("", True, "start-processing", 1),
+        ("source: agent\ndetailed: true\n", True, "start-processing", 1),
+        ("", True, "hold", 0),
+        ("", False, "start-processing", 0),
+    ],
+)
+def test_starting_always_gives_the_correction_guidance_to_agents(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra: str,
+    agent: bool,
+    action: str,
+    reported: int,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "direct.md", body="この件、対象に入ってるかな？ 入ってなければ直して。")
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\n{extra}"), encoding="utf-8")
+    _disable_transition_git(monkeypatch)
+    if agent:
+        monkeypatch.setenv("AI_AGENT", "1")
+    options = ["--user-instruction"] if action == "hold" else []
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", action, path.name, *options], home=tmp_path)
+    assert result.value.code == 0
+    assert capsys.readouterr().out.count(user_utterance.CORRECTION_GUIDANCE) == reported
+
+
 def test_failed_transition_does_not_report_user_fields(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
