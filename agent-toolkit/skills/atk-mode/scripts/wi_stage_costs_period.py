@@ -10,7 +10,7 @@ import pathlib
 import sqlite3
 from typing import Any
 
-from agent_toolkit._common import display_time, model_pricing
+from agent_toolkit._common import display_time, model_pricing, usage_observation
 from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
 from wi_stage_costs_records import (
     _LANE_ROLE,
@@ -571,9 +571,10 @@ def weekly_quota_percent_by_account(
                     "観測履歴が残っている期間に絞って再集計してください。"
                 )
                 return {}
+            # 期間より前に始まった行も、まとめた最後の観測が期間に入ることがある。  pyfltr: allow-comment
             rows = db.execute(
                 "SELECT identity, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
-                (since.timestamp(), until.timestamp()),
+                (since.timestamp() - usage_observation.HISTORY_SLOT_SECONDS, until.timestamp()),
             ).fetchall()
     except sqlite3.Error, OSError:
         return {}
@@ -591,7 +592,11 @@ def weekly_quota_percent_by_account(
             continue
         resets_at = window.get("resets_at")
         reset_val = float(resets_at) if isinstance(resets_at, int | float) and not isinstance(resets_at, bool) else None
-        series[(bucket, str(window.get("account")), str(identity))].append((reset_val, float(used)))
+        series[(bucket, str(window.get("account")), str(identity))] += [
+            (reset_val, float(used))
+            for seen in usage_observation.observed_windows(payload)
+            if since.timestamp() <= seen["observed_at"] <= until.timestamp()
+        ]
     by_account: dict[tuple[str, str], float] = {}
     for (bucket, account, _identity), points in series.items():
         if len(points) < 2:

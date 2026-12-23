@@ -703,6 +703,19 @@ def test_weekly_quota_counts_each_percent_once(tmp_path: pathlib.Path) -> None:
     assert weekly_quota_percent_used(tmp_path, day[0], day[1], []) == {"agy:gemini": 10.0, "claude": 19.0, "codex": 5.0}
 
 
+def test_weekly_quota_counts_only_values_observed_in_the_period(tmp_path: pathlib.Path) -> None:
+    """期間の前に始まりまとめた行は、最後の観測が期間に入る時だけ開始の値になる。  pyfltr: allow-comment"""
+    reset = _epoch(13, 0)
+    _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, hour), reset, used) for hour, used in ((0, 10.0), (5.9, 20.0))])
+    _observe(tmp_path, "claude", "weekly_all", [(_epoch(6, 6.4), reset, 21.0), (_epoch(6, 7), reset, 22.0)])
+    period = [datetime.datetime(2026, 12, 6, hour, tzinfo=datetime.UTC) for hour in (6, 9)]
+    assert weekly_quota_percent_used(tmp_path, period[0], period[1], []) == {"claude": 1.0}
+
+    with contextlib.closing(sqlite3.connect(tmp_path / "usage-observations.sqlite3")) as db, db:
+        db.execute("UPDATE history SET payload=json_set(payload, '$.last_observed_at', ?) WHERE seq=2", (_epoch(6, 6.2),))
+    assert weekly_quota_percent_used(tmp_path, period[0], period[1], []) == {"claude": 2.0}
+
+
 def test_quota_efficiency_reports_model_quota_and_integration_ready(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
