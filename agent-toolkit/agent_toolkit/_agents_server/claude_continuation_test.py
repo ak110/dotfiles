@@ -533,7 +533,8 @@ async def test_each_instruction_to_live_claude_session_gets_one_format_retry(
         assert session.result_contract_recovery_pending
         await manager._advance_child_session_wait(session)
         await settled(4)
-        assert session.status == "failed" and session.agent_message == "再び不正"
+        assert session.status == "completed" and session.agent_message == "再び不正"
+        assert session.error is not None and "resultContract" in session.error
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

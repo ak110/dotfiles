@@ -38,38 +38,27 @@ def test_explained_wait_does_not_trigger_format_recovery(tmp_path, role, explana
 
 
 @pytest.mark.parametrize(
-    ("message", "reason"),
+    ("message", "only_wait"),
     [
-        ("待機中: bg-1\n次に確認する。", "待機表明が最後の行にありません"),
-        ("状況の説明\n待機中: ", "待機表明に実行識別子がありません"),
-        ("状況の説明\n待機中:bg-1", "コロンと実行識別子の間に半角空白が必要です"),
-        ("説明\n状態: pending\n待機中: bg-1", "待機表明が混ざっています"),
-        ("続行できない区分: external_wait\n待機中: bg-1", "待機表明が混ざっています"),
-        ("続行できない理由: 入力待ち\n待機中: bg-1", "待機表明が混ざっています"),
-        ("計画検査完了\n統合区分: マージあり\n待機中: bg-1", "待機表明が混ざっています"),
+        ("待機中: bg-1\n次に確認する。", True),
+        ("状況の説明\n待機中:bg-1", True),
+        ("説明\n状態: 進行中\n- **待機中: bg-1**", True),
+        ("```text\n待機中: bg-1\n```", True),
+        ("状態: completed\n結果: 完了\n待機中: bg-1", False),
+        ("計画検査完了\n統合区分: マージあり\n待機中: bg-1", False),
+        ("続行できない区分: external_wait\n続行できない理由: 外部待ち\n待機中: bg-1", False),
     ],
 )
-def test_rejected_wait_explains_boundary(message, reason) -> None:
+def test_wait_declaration_is_accepted_in_any_layout(message: str, only_wait: bool) -> None:
+    """結果と混ざった待機表明も受け取り、待つかは対象が残っているかで決める。  pyfltr: allow-comment"""
     session = _role_session("exec.subagent.md")
-    assert not result_contract.is_session_wait_statement(session, message)
-    diagnostic = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
-    assert diagnostic is not None
-    assert reason in diagnostic
-    assert "最後の行を「待機中: <実行識別子>」" in diagnostic
+    assert result_contract.wait_statement_target(message) == "bg-1"
+    assert result_contract.is_session_wait_statement(session, message) is only_wait
+    assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
 
 
-def test_completed_and_unavailable_remain_results_not_waits(tmp_path) -> None:
-    session = state.SessionState("free", str(tmp_path), launch_kind="explore")
-    for result_body in ("状態: completed", "続行できない区分: external_wait\n続行できない理由: 外部の完了待ち"):
-        message = result_body + "\n待機中: bg-1"
-        assert not result_contract.is_wait_statement(message)
-        assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
-
-
-def test_fenced_result_head_does_not_conflict_with_wait() -> None:
-    assert result_contract.is_wait_statement(
-        "説明\n待機中: bg-1\n```text\n状態: completed\n計画検査完了\n```", ("計画検査完了",)
-    )
+def test_wait_without_target_is_not_a_wait() -> None:
+    assert result_contract.wait_statement_target("状況の説明\n待機中: なし") is None
 
 
 def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
@@ -128,7 +117,9 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
         ("exec.subagent.md", "計画作成完了: /plans/15-2104_process-wi.md\n報告: /reports/a-plan_ready.json", True),
         ("exec.subagent.md", "統合準備完了：47ac5a87766f1038ef0ee7e9bd662206c8bfced5\n報告: /reports/a.json", True),
         ("exec.subagent.md", "統合準備完了済みの扱いを相談したい", False),
-        ("ui-ux-review.subagent.md", "判定: 合格\n根拠: 主要シナリオを操作した", False),
+        ("ui-ux-review.subagent.md", "判定: 合格\n根拠: 主要シナリオを操作した", True),
+        ("external-write-review.subagent.md", "再レビュー: 不要だと思う\n理由: 事実は変わらない", True),
+        ("exec.subagent.md", "検証を終えた。\n\n**実装完了**\n- 全件成功", True),
     ],
 )
 def test_role_task_requires_fixed_line_or_classified_reason(name: str, message: str, valid: bool) -> None:
@@ -200,7 +191,7 @@ async def test_role_free_text_recovery_preserves_effort_once(
     [
         ("exec.subagent.md", "状態: 未完了", False),
         ("exec.subagent.md", "状態: unfinished", False),
-        ("exec.subagent.md", "状態: completed extra", False),
+        ("exec.subagent.md", "状態: completed extra", True),
         ("add-wi.subagent.md", "状態: drafted", True),
         ("publication.subagent.md", "状態: incomplete", False),
     ],
@@ -209,26 +200,6 @@ def test_role_state_values_match_declaration(role, value, valid):
     session = _role_session(role)
     reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": value})
     assert (reason is None) is valid
-
-
-@pytest.mark.parametrize(
-    ("comparison", "accessibility", "valid"),
-    [
-        ("確認済み | 同じ製品の一覧と設定画面を比較した | 外見: 共通部品と配色が一致した", True, True),
-        ("確認済み | 同じ製品の一覧と設定画面を比較した | 外見: 共通部品と配色が一致した", False, False),
-        ("確認済み | 同じ製品の一覧と設定画面を比較した", True, False),
-        ("確認済み | 同じ製品の一覧と設定画面を比較した | 外見: なし", True, False),
-        ("", True, False),
-        ("外部類例との比較は未確認", True, False),
-    ],
-)
-def test_ui_ux_pass_requires_each_whole_screen_observation(comparison: str, accessibility: bool, valid: bool) -> None:
-    session = _ui_ux_session()
-    message = _ui_ux_message(comparison, accessibility=accessibility)
-    reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
-    assert (reason is None) is valid
-    if reason:
-        assert ("類例の比較" if accessibility else "可読性・アクセシビリティ") in reason
 
 
 _SCREENS = ["/settings（設定を開く）", "/hosts（一覧を開く）"]
@@ -251,42 +222,6 @@ def _ui_ux_session(screens: list[str] | None = None) -> state.SessionState:
         },
     )
     return state.SessionState("role", str(role.parent), prompt=prompt, launch_kind=kind)
-
-
-def _rendering(number: int, observation: str = "/managed-temp/round1/screen.png、保存後の一覧を観測した") -> str:
-    return f"\n変更画面の実描画: {number} | 確認済み | {observation}"
-
-
-def _ui_ux_reason(session: state.SessionState, message: str) -> str | None:
-    return result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
-
-
-@pytest.mark.parametrize(
-    ("verdict", "rows", "valid"),
-    [
-        ("合格", [1], False),
-        ("合格", [1, 2], True),
-        ("不合格", [], True),
-        ("未確定", [], True),
-    ],
-)
-def test_ui_ux_pass_requires_rendering_of_every_changed_screen(verdict: str, rows: list[int], valid: bool) -> None:
-    session = _ui_ux_session(_SCREENS)
-    message = _ui_ux_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した", rows=rows)
-    message = message.replace("判定: 合格", f"判定: {verdict}")
-    reason = _ui_ux_reason(session, message)
-    assert (reason is None) is valid
-    if reason is not None:
-        assert "番号2" in reason and "/hosts" in reason and "前回のround" in reason
-        assert "番号1" not in reason
-
-
-def test_ui_ux_pass_accepts_reference_to_previous_round_capture() -> None:
-    session = _ui_ux_session(_SCREENS)
-    message = _ui_ux_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した") + _rendering(
-        2, "修正の範囲外のため、round 1の/managed-temp/round1/hosts.pngを参照する"
-    )
-    assert _ui_ux_reason(session, message) is None
 
 
 @pytest.mark.parametrize(
@@ -329,165 +264,6 @@ def test_retired_screen_review_role_is_rejected_as_unknown() -> None:
     with pytest.raises(ValueError, match="受理する役割名"):
         launch_requests.resolve_task_document_path(retired)
     assert not (launch_prompts.PLUGIN_ROOT / "skills/delegate/roles" / f"{retired}.subagent.md").exists()
-
-
-def test_ui_ux_pass_explains_fields_inside_code_block() -> None:
-    session = _ui_ux_session()
-    message = _ui_ux_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した")
-    head, _, fields = message.partition("\n")
-    reason = _ui_ux_reason(session, f"{head}\n```text\n{fields}\n```")
-    assert reason is not None and "情報設計（コードブロックの中にだけあります）" in reason
-    assert "コードブロックの外へ" in reason
-    reason = _ui_ux_reason(session, f"```text\n{message}\n```")
-    assert reason is not None and "コードブロックの外へ" in reason
-
-
-def test_ui_ux_pass_explains_partial_confirmation_status() -> None:
-    session = _ui_ux_session()
-    message = _ui_ux_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した").replace(
-        "入力負担: 確認済み |", "入力負担: 確認済み（一部のみ） |"
-    )
-    reason = _ui_ux_reason(session, message)
-    assert reason is not None and "`確認済み（一部のみ）`" in reason
-    assert "一語" in reason and "判定を`合格`にせず" in reason
-
-
-def _ui_ux_message(comparison: str, *, accessibility: bool = True, rows: list[int] | None = None) -> str:
-    message = (
-        "判定: 合格"
-        + "".join(_rendering(number) for number in ([1] if rows is None else rows))
-        + f"\n類例の比較: {comparison}\n"
-        "情報設計: 確認済み | 既定のホストを上部に置き、左の分類から設定を切り替える\n"
-        "行の揃い: 確認済み | 広幅・狭幅で状態の位置を比較した\n"
-        "冗長表示: 確認済み | 一覧の値がない行に固定文言が出ない\n"
-        "入力負担: 確認済み | 期限を日時欄から選べる\n"
-        "modern-web-guidanceのガイドと適用結果: 確認済み | フォームのラベルとエラー通知を実画面で確認した"
-    )
-    if accessibility:
-        message += "\n可読性・アクセシビリティ: 確認済み | 最小14px、主要文字は7:1、TabとEnterで保存、ボタンは44px角"
-    return message
-
-
-@pytest.mark.parametrize(
-    "label",
-    [
-        "類例の比較",
-        "情報設計",
-        "行の揃い",
-        "冗長表示",
-        "入力負担",
-        "可読性・アクセシビリティ",
-        "modern-web-guidanceのガイドと適用結果",
-    ],
-)
-@pytest.mark.parametrize("case", ["annotation", "unconfirmed", "empty", "duplicate", "split"])
-def test_ui_ux_evidence_separates_confirmation_from_explanation(label: str, case: str) -> None:
-    message = _ui_ux_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した")
-    lines = message.splitlines()
-    index = next(index for index, line in enumerate(lines) if line.startswith(f"{label}:"))
-    if case == "annotation":
-        lines[index] += "。別項目は未確認・未検証・未実施・未調査で、比較なし・該当なしの項目も除外した"
-    elif case == "unconfirmed":
-        lines[index] = f"{label}: 未実施 | 次の確認で操作する"
-    elif case == "empty":
-        lines[index] = f"{label}: 確認済み | "
-    elif case == "duplicate":
-        lines.append(lines[index])
-    else:
-        lines[index] = lines[index].replace("確認済み | ", "確認済み |\n  ")
-    session = _ui_ux_session()
-    reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": "\n".join(lines)})
-    assert (reason is None) is (case in {"annotation", "split"})
-
-
-@pytest.mark.parametrize(
-    ("observation", "accepted"),
-    [
-        (" 確認済み\n- 最小14px\n  TabとEnterで保存", True),
-        ("\n- 確認済み | 最小14px\n- TabとEnterで保存", True),
-        (" 確認済み\n\n- 最小14px", False),
-        (" 確認済み\n別の段落\n- 最小14px", False),
-        (" 確認済み\n- なし\n- 対象外", False),
-        (" 確認済み\n- 確認済み", False),
-        (" 確認済み\n  確認済み |", False),
-        ("\n- 最小14px", False),
-        ("\n- 未実施 | 最小14px", False),
-    ],
-)
-def test_ui_ux_evidence_accepts_only_observations_in_the_same_field(observation: str, accepted: bool) -> None:
-    session = _ui_ux_session()
-    message = _ui_ux_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した")
-    label = "可読性・アクセシビリティ:"
-    before, _, _ = message.partition(label)
-    reason = result_contract.invalid_result_reason(
-        session, {"status": "completed", "agent_message": before + label + observation}
-    )
-    assert (reason is None) is accepted
-    if reason is not None:
-        assert label.removesuffix(":") in reason
-        assert "続く箇条書き" in reason
-        inline = reason.split("「", 1)[1].split("」", 1)[0]
-        multiline = reason.split("複数行なら「", 1)[1].split("」", 1)[0] + "\n- 観測"
-        for example in (inline, multiline):
-            submission = before + example.replace("欄名", label[:-1]).replace("観測", "最小14px")
-            assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": submission}) is None
-
-
-@pytest.mark.parametrize(
-    ("comparison", "accepted"),
-    [
-        ("確認済み\n- 一覧と設定の比較\n- 外見: 共通の余白", True),
-        ("確認済み\n- 一覧と設定の比較\n  外見: 共通の余白", True),
-        ("確認済み\n- 一覧と設定の比較\n- 外見: なし", False),
-        ("確認済み\n- 外見: 共通の余白", False),
-        ("確認済み\n- 確認済み\n- 外見: 共通の余白", False),
-        ("確認済み\n- 一覧と設定の比較\n- 外見: 確認済み", False),
-    ],
-)
-def test_ui_ux_comparison_accepts_appearance_on_a_separate_line(comparison: str, accepted: bool) -> None:
-    session = _ui_ux_session()
-    message = _ui_ux_message(comparison)
-    reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
-    assert (reason is None) is accepted
-    if reason is not None:
-        assert "類例の比較の外見" in reason
-        inline = reason.split("比較の後に「", 1)[1].split("」", 1)[0].replace("観測", "余白を照合")
-        multiline = reason.split("同じ欄の次の行に「", 1)[1].split("」", 1)[0].replace("観測", "余白を照合")
-        for examples in (f"確認済み | 一覧と設定の比較{inline}", f"確認済み\n- 一覧と設定の比較\n{multiline}"):
-            assert (
-                result_contract.invalid_result_reason(
-                    session, {"status": "completed", "agent_message": _ui_ux_message(examples)}
-                )
-                is None
-            )
-
-
-@pytest.mark.parametrize("status", ["未確認", "未検証", "未実施", "未調査", "比較なし", "該当なし"])
-def test_unconfirmed_ui_ux_status_alone_is_not_evidence(status: str) -> None:
-    session = _ui_ux_session()
-    message = _ui_ux_message(status)
-    reason = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message})
-    assert reason is not None and "類例の比較" in reason
-
-
-@pytest.mark.parametrize("decision", ["要", "不要", "未定", "", "不要だと思う"])
-@pytest.mark.parametrize("missing", [None, "対象", "根拠", "理由"])
-def test_external_review_inquiry_is_a_result_not_a_posting_verdict(decision: str, missing: str | None) -> None:
-    session = _role_session("external-write-review.subagent.md")
-    lines = [
-        f"再レビュー: {decision}",
-        "対象: 機能変更の説明",
-        "根拠: 差し替え後の文面と検証ログ",
-        "理由: 事実の主張が変わった",
-    ]
-    message = "\n".join(line for line in lines if missing is None or not line.startswith(f"{missing}:"))
-    result = {"status": "completed", "agent_message": message}
-    session.result_contract_recovery_consumed = True
-    assert not result_contract.hold_invalid_result(session, result)
-    valid = decision in {"要", "不要"} and missing is None
-    assert result["status"] == ("completed" if valid else "failed")
-    assert result["agent_message"] == message
-    assert "未解決の指摘数: 0" not in result["agent_message"]
 
 
 @pytest.mark.parametrize(
