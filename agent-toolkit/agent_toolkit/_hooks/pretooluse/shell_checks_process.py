@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import re
 import warnings
@@ -13,6 +14,7 @@ lazy from agent_toolkit._common.bash_invocations import (
     _bash_substitution,
     extract_bash_invocations,
     heredoc_substitution_commands,
+    is_unknown_word,
 )
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
@@ -203,9 +205,11 @@ def _runs_arguments(name: str, tokens: Sequence[str]) -> bool:
     return name == "rg" and any(token == "--pre" or token.startswith("--pre=") for token in tokens[1:])
 
 
+_USAGE_ARGUMENTS = frozenset({("--help",), ("-h",), ("--version",), ("-V",)})
+_PARENT_PID_RE = re.compile(r"[1-9]\d+|\$[!$]|\$\w+|\$\{\w+\}")
 _PRINT_COMMANDS = frozenset({"echo", "printf"})
 _SED_LINES_RE = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
-_DATA_COMMANDS = _PRINT_COMMANDS | {"egrep", "fgrep", "grep", "rg"}
+_DATA_COMMANDS = _PRINT_COMMANDS | {"atk", "egrep", "fgrep", "gh", "grep", "rg"}
 
 
 def _may_run_output(segment: str) -> bool:
@@ -225,6 +229,24 @@ def _keeps_arguments_as_data(segment: str, name: str, segments: Sequence[str]) -
     if name not in _DATA_COMMANDS or name in _PRINT_COMMANDS and ">" in segment:
         return False
     return not any(other is not segment and _may_run_output(other) for other in segments)
+
+
+def _kills_only_known_children(tokens: Sequence[str]) -> bool:
+    """`pkill -P <PID>`と使い方の表示は、パターンに一致した他者のプロセスへ届かない。  pyfltr: allow-comment"""
+    if pathlib.PurePosixPath(tokens[0]).name != "pkill":
+        return False
+    return tuple(tokens[1:]) in _USAGE_ARGUMENTS or any(
+        option in {"-P", "--parent"} and (is_unknown_word(value) or _PARENT_PID_RE.fullmatch(value))
+        for option, value in itertools.pairwise(tokens[1:])
+    )
+
+
+def _is_known_children_segment(segment: str) -> bool:
+    try:
+        tokens = _command_position_tokens(split_words(segment))
+    except ValueError:
+        return False
+    return bool(tokens) and not _has_process_kill_substitution(segment) and _kills_only_known_children(tokens)
 
 
 def _has_unsafe_process_kill_match(segment: str, segments: Sequence[str]) -> bool:
@@ -271,10 +293,15 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
 
 def _has_process_kill_command(command: str) -> bool:
     segments = split_bash_segments(command)
-    matching_segments = [segment for segment in segments if "pkill" in segment or "killall" in segment]
+    matching_segments = [
+        segment
+        for segment in segments
+        if ("pkill" in segment or "killall" in segment) and not _is_known_children_segment(segment)
+    ]
     return bool(matching_segments) and (
         any(
             pathlib.PurePosixPath(invocation.segment.tokens[0]).name in {"pkill", "killall"}
+            and not _kills_only_known_children(invocation.segment.tokens)
             for invocation in extract_bash_invocations(command)
         )
         or any(_has_unsafe_process_kill_match(segment, segments) for segment in matching_segments)
