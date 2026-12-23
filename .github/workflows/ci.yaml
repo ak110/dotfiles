@@ -337,6 +337,18 @@ jobs:
         with:
           target: x86_64-unknown-linux-musl
           binary: atk-launcher
+      # developへのpushでは、候補の結果を再利用してRustの検証を省く時も版を確かめる。
+      # 専用のjobにするとdevelopのCIが20jobになるため、この短いjobで実行する（リリースでは必須checkのstatusline-versionが確かめる）。
+      - name: statuslineの検査の準備（develop）
+        id: statusline-tools
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+      - name: statuslineのバージョンとタグを検査（develop）
+        if: ${{ !cancelled() && steps.statusline-tools.outcome == 'success' }}
+        working-directory: ${{ github.workspace }}
+        env:
+          CURRENT_SHA: ${{ github.sha }}
+        run: python3 scripts/check_statusline_version.py
   statusline-build:
     name: statusline-build (${{ matrix.os }})
     needs: common-ci-owner
@@ -437,7 +449,7 @@ jobs:
   statusline-version:
     name: statusline-version
     needs: plugin-version
-    if: always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))))
+    if: always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

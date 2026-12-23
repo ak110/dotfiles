@@ -452,11 +452,11 @@ def test_launcher_checks_run_after_a_failure_without_publishing_rights(
 
 
 def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, object]) -> None:
-    """候補のrunのjobが、同時に動く20ジョブの枠に1つのrunで収まる。  pyfltr: allow-comment"""
+    """候補とdevelopのrunのjobが、同時に動く20ジョブの枠に1つのrunで収まる。  pyfltr: allow-comment"""
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # 配布物・版・集約のjobは候補では動かない。  pyfltr: allow-comment
+        # 版・集約のjobは候補とdevelopでは動かず、配布物のjobは同じソースのReleaseが無い時だけ動く。  pyfltr: allow-comment
         if name.endswith(("-result", "-build", "-version")):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))

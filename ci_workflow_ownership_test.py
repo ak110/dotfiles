@@ -132,9 +132,14 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
     assert "common-ci-owner" not in str(version.get("needs", ""))
     assert version["if"] == (
         "always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || "
-        "(github.event_name == 'push' && (github.ref == 'refs/heads/develop' || "
-        "startsWith(github.ref, 'refs/heads/release/'))))"
+        "(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')))"
     )
+    # developのpushでは、jobを増やさずrust-lintが所有の有無によらず版を確かめる。  pyfltr: allow-comment
+    prepared, checked = workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["rust-lint"]))[-2:]
+    assert str(prepared["uses"]).startswith("jdx/mise-action@")
+    assert prepared["if"] == "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}"
+    assert checked["if"] == f"${{{{ !cancelled() && steps.{prepared['id']}.outcome == 'success' }}}}"
+    assert checked["run"] == "python3 scripts/check_statusline_version.py"
     assert workflow_data["concurrency"] == {
         "group": (
             "ci-${{ github.event_name }}-"
