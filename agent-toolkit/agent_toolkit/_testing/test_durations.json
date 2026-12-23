@@ -400,7 +400,7 @@
   "agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py::test_reports_undelivered_only_after_confirming_the_shared_history": 3.332,
   "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity_test.py::test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath[entry]": 3.486,
   "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity_test.py::test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath[exec]": 5.183,
-  "agent-toolkit/agent_toolkit/_atk/loop/runner_test.py::test_supervisor_queries_local_records_then_wakes_without_an_accepting_generation": 4.732,
+  "agent-toolkit/agent_toolkit/_atk/loop/runner_operations_test.py::test_supervisor_queries_local_records_then_wakes_without_an_accepting_generation": 4.732,
   "agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py::test_every_sequence_keeps_the_supervisor_alive_and_stoppable[short-False]": 2.367,
   "agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py::test_every_sequence_keeps_the_supervisor_alive_and_stoppable[short-True]": 1.352,
   "agent-toolkit/agent_toolkit/_atk/loop/supervisor_messages_test.py::test_kept_instruction_reaches_every_successor_until_released": 1.43,

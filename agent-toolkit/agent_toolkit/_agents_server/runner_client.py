@@ -699,11 +699,13 @@ async def call(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         await asyncio.to_thread(managed_interrupt.check_agent, checked, environment)
     match tool:
         case "send_message":
-            return await send(
-                agent_id,
-                arguments,
-                timeout=float(arguments.get("timeout", SEND_TIMEOUT_SECONDS)),
-                delivery_id=arguments.get("delivery_id"),
+            return await delivery_class.classified(
+                send(
+                    agent_id,
+                    arguments,
+                    timeout=float(arguments.get("timeout", SEND_TIMEOUT_SECONDS)),
+                    delivery_id=arguments.get("delivery_id"),
+                )
             )
         case "kill":
             return await kill(
