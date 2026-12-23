@@ -37,7 +37,10 @@ export function createPlanPreview({
   function moveReading(position) {
     const scroller = previewScroller();
     scroller.scrollTop = position;
-    reading = {position, shown: scroller.scrollTop};
+    const shown = scroller.scrollTop;
+    // 一覧の裏に隠れている間は位置を置けない。覚えたままにすると、開いて先頭から読み始めた後の更新で飛ぶ。 pyfltr: allow-comment
+    const isRendered = scroller.getClientRects().length > 0;
+    reading = {position: isRendered ? position : shown, shown};
   }
 
   // 画面が位置を動かした時のイベントでは値が`shown`と一致する。一致しなければ読者が動かしたので、覚えた位置を捨てる。 pyfltr: allow-comment
@@ -219,6 +222,7 @@ export function createPlanPreview({
     error.hidden = false;
   }
 
+  // 本文の上に行を足すと読む位置がずれるため、読み込み表示は高さの変わらない操作の行の中に出す。 pyfltr: allow-comment
   function beginPreviewLoading(generation) {
     if (previewLoadingTimer !== null) clearTimeout(previewLoadingTimer);
     const indicator = document.getElementById("plans-loading-indicator");
