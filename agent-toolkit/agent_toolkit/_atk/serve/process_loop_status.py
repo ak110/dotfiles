@@ -48,7 +48,7 @@ def _git_read(notes: pathlib.Path, args: list[str], *, request: bytes | None = N
             capture_output=True,
             input=request,
             timeout=5,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
             recover_stale_lock=False,
         )
     except OSError, subprocess.SubprocessError:

@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop import children
 from agent_toolkit._common import loop_cgroup, process_tree
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._git import remote as git_remote
+from agent_toolkit._git.environment import repository_environment
 
 _RUN_SEARCH_LIMIT = 30
 _COMMAND_TIMEOUT = 120
@@ -83,6 +84,7 @@ def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subproce
     return process_tree.run_with_timeout(
         argv,
         cwd=cwd,
+        env=repository_environment(),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

@@ -26,7 +26,9 @@ def _affects_all_paths(path: str) -> bool:
 
 
 def _git(root: pathlib.Path, *arguments: str, data: bytes | None = None) -> bytes:
-    result = git_command.run(["-C", str(root), *arguments], input=data, capture_output=True, check=False, timeout=60)
+    result = git_command.run(
+        ["-C", str(root), *arguments], input=data, env=os.environ, capture_output=True, check=False, timeout=60
+    )
     if result.returncode:
         decoded = subprocess.CompletedProcess(
             result.args, result.returncode, result.stdout.decode("utf-8", "replace"), result.stderr.decode("utf-8", "replace")

@@ -396,10 +396,11 @@ def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.parametrize("inherited", [False, True])
 def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], inherited: bool
 ) -> None:
-    """作業ディレクトリと別のリポジトリを指定すると、指定した方にだけcommitする。
+    """作業ディレクトリや`GIT_DIR`と別のリポジトリを指定すると、指定した方にだけcommitする。
 
     Gitの起動前にcommit先を表示する。  pyfltr: allow-comment
     """
@@ -408,6 +409,8 @@ def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
     current_head = git_repository.git_output(current, "rev-parse", "HEAD")
     target_head = git_repository.git_output(target, "rev-parse", "HEAD")
     monkeypatch.chdir(current)
+    if inherited:
+        monkeypatch.setenv("GIT_DIR", str(current / ".git"))
     result = run_script.dispatch(
         argparse.Namespace(
             script_name="commit-with-timeout",
@@ -415,6 +418,7 @@ def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
         )
     )
     assert result == 0
+    monkeypatch.delenv("GIT_DIR", raising=False)
     assert git_repository.git_output(current, "rev-parse", "HEAD") == current_head, "作業ディレクトリのリポジトリは変えない"
     assert git_repository.git_output(target, "log", "-1", "--format=%P %s") == f"{target_head} 指定先へのcommit"
     shown = capsys.readouterr().err

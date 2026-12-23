@@ -102,7 +102,7 @@ def _git(repo: pathlib.Path, *args: str) -> str:
         check=True,
         text=True,
         timeout=5,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"},
+        env=git_command.repository_environment(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     ).stdout.strip()
 
@@ -195,7 +195,7 @@ def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> s
         capture_output=True,
         check=True,
         timeout=5,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git_command.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     ).stdout
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as package:
