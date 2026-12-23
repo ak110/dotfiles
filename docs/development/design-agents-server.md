@@ -103,7 +103,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 
 - 状態の置き場所: 担当の状態・依頼・結果は、ホストに1つのSQLite（`_common/agents_db.py`、`state_dir()/agents-runner/state.db`）だけに置き、登録簿や状態ファイルへ写さない。
   写すと、管理サービスの復旧処理が動作中の担当を「持ち主のない会話」とみなし、止めて再開する。
-  読む側（一覧、`atk serve`、statusLine、同時数、commitの保護、Stop hook）は、IDが`a2-`で始まる担当をDBから読む。
+  読む側（一覧、`atk serve`、statusLine、同時数、`atk status`と進捗点検の判定、commitの保護、Stop hook）は、IDが`a2-`で始まる担当をDBから読む。
 - 書く主体: 担当の状態を変えるのは、その担当のOSロックを持つrunnerだけとする。
   例外は次の4つで、どれも前提の状態を同じトランザクションで確かめる。
   - どのrunnerも引き受けていない起動の取り下げ（`agents_db.withdraw`）: `run_id`が空で`starting`なら閉じる。
@@ -123,6 +123,12 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 - 常駐（`_agents_server/steward.py`）: 仕事のある担当のrunnerを起動するだけで、担当の状態を書かない。
   仕事がなくなって60秒で自分で終わり、次の操作がまた始める。
   systemdなどへの登録、更新での入れ替え、試し用の保存先の後始末を要らなくするためである。
+  始めた側の子にはしない。
+  担当の中から始まることがあり、担当の終わりにはCLIを子孫ごと止めるため、子のままでは常駐とほかの担当まで止まる（2026-12-24に、同じ形で始まった管理サービスの下の6人が止まった）。
+  OSのセッション（`start_new_session`）・scope・Jobを分けても、親子の関係は残る。
+  そこで、すぐ終わる仲介に始めさせて親を替える（`windows_job.start_independent_process`）。
+  直接始めるrunnerと期間配分の見直しも同じである。
+  `stop_tree`が別のOSのセッションにいる子孫を除く案は、担当が裏に残したコマンドも止まらなくなるため採らない。
 - 担当のIDと会話のID: 担当のIDは会話の交代でも変わらない席とし、会話のIDはDBの列と`conversations`の表（交代の前の会話も残す）に持つ。
   登録簿の解決（`session_registry.resolve`）は`a2-`のIDだけに応える。
   会話のIDでも解決すると、管理サービスの側が同じ会話を別に再開できてしまう。

@@ -97,11 +97,12 @@ check-worktree-venv:
 
 SYNC_VENV = uv sync --all-groups --no-group pytest-impact --all-extras --python "$$(cat .python-version)"
 
-# uv runで旧pyfltrとpyfltr2が共存すると、旧版の除去で共通の実行ファイルも消える。
+# 旧pyfltr・pytilpackと、同じ場所を使うpyfltr2・pytilpack2が共存すると、旧版の除去で新版のファイルも消える。
 sync: check-worktree-venv
 	$(SYNC_VENV)
-	@test -x "$$UV_PROJECT_ENVIRONMENT/bin/pyfltr" || test -x "$$UV_PROJECT_ENVIRONMENT/Scripts/pyfltr.exe" || \
-		$(SYNC_VENV) --reinstall-package pyfltr2
+	@( cd "$$UV_PROJECT_ENVIRONMENT" 2>/dev/null && { test -x bin/pyfltr || test -x Scripts/pyfltr.exe; } && \
+		{ test -e lib/python*/site-packages/pytilpack/__init__.py || test -e Lib/site-packages/pytilpack/__init__.py; } ) || \
+		$(SYNC_VENV) --reinstall-package pyfltr2 --reinstall-package pytilpack2
 
 # CIのcontainer jobと同じimageの中で、CIと同じ依存導入と各Python版の`uv sync`を実行する。
 # 作業ツリーは読み取り専用でマウントし、container内へ仮想環境とビルド生成物を除いて複製してから同期する。

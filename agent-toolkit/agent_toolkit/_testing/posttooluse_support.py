@@ -52,13 +52,6 @@ def _load_posttooluse_module() -> types.ModuleType:
 _POSTTOOLUSE_MODULE = _load_posttooluse_module()
 
 
-def _observe(payload: dict) -> list[str]:
-    parsed = _POSTTOOLUSE_MODULE._parse_hook_payload(json.dumps(payload))
-    if parsed is None:
-        return []
-    return _POSTTOOLUSE_MODULE._observe_tool(*parsed)
-
-
 def _isolate_conversation(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, conversation_session_id: str) -> None:
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", conversation_session_id)
     for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_STATUS_HOST_SESSION"):

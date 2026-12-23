@@ -86,6 +86,10 @@ def test_weekly_metrics(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
         f"---\ntype: awi\nstate: adopted\nsource: implement\nmerge_branch: work\nadopted_at: '{at}'\n---\n# 束ねた代表\n",
         encoding="utf-8",
     )
+    (root / f"{created}-006.md").write_text(
+        f"---\ntype: awi\nstate: adopted\nobserves: 20261201-000000-001.md\nadopted_at: '{at}'\n---\n# 公開後の確認\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(sys, "argv", [*args, "--remote", json.dumps(remote), "--exclude", "offline", "接続不可"])
     metrics.main()
     report = json.loads(capsys.readouterr().out)

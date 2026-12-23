@@ -163,3 +163,41 @@ def test_resync_replaces_legacy_rules_body_and_requires_entry_skill(tmp_path: Pa
     with pytest.raises(ValueError, match="atk-mode"):
         install_opencode_toolkit.sync(root, destination)
     assert legacy.read_text(encoding="utf-8") == '<atk-auto source="dotfiles" kind="opencode-host">\n旧版\n'
+
+
+def test_interrupted_sync_is_completed_by_next_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "dotfiles"
+    _source(root)
+    destination = tmp_path / "opencode"
+    write = common.atomic_write_bytes
+    written: list[Path] = []
+
+    def interrupt(path: Path, data: bytes, **kwargs: object) -> bool:
+        if len(written) == 2:
+            raise KeyboardInterrupt
+        written.append(path)
+        return write(path, data, tag=str(kwargs.get("tag")))
+
+    monkeypatch.setattr(common, "atomic_write_bytes", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        install_opencode_toolkit.sync(root, destination)
+    monkeypatch.setattr(common, "atomic_write_bytes", write)
+    assert install_opencode_toolkit.sync(root, destination)
+    assert not install_opencode_toolkit.sync(root, destination)
+
+
+@pytest.mark.parametrize("instructions", ["", '\n  "instructions": [\n    "/user/rules.md" // 自分の規範\n  ],'])
+def test_sync_keeps_comments_in_user_settings(tmp_path: Path, instructions: str) -> None:
+    root = tmp_path / "dotfiles"
+    _source(root)
+    destination = tmp_path / "opencode"
+    destination.mkdir()
+    config = destination / "opencode.jsonc"
+    config.write_text(f'{{\n  // 社内プロキシ用。消さないこと{instructions}\n  "model": "a/b"\n}}\n', encoding="utf-8")
+    before = common.read_settings(config)[1]
+    assert install_opencode_toolkit.sync(root, destination)
+    source, after = common.read_settings(config)
+    rules = (destination / "agent-toolkit.md").as_posix()
+    assert after == {**before, "instructions": [*before.get("instructions", []), rules]}
+    assert source is not None and "消さないこと" in source
+    assert ("自分の規範" in source) == bool(instructions)

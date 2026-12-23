@@ -118,7 +118,8 @@ def test_launch_does_not_clear_terminal(
     def isatty(fd: int) -> bool:
         return stdout_tty if fd == 1 else stderr_tty
 
-    result = agent_launcher._run_claude(
+    result = agent_launcher._run_model(
+        "claude",
         ("--model=test",),
         argv,
         os_name="nt",
@@ -151,7 +152,8 @@ def test_resolve_claude_bin_prefers_user_install_on_all_platforms(
 
 
 def test_missing_claude_returns_127(capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path) -> None:
-    result = agent_launcher._run_claude(
+    result = agent_launcher._run_model(
+        "claude",
         ("--model=test",),
         [],
         os_name="nt",

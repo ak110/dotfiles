@@ -85,7 +85,7 @@ async def test_hosts_of_one_account_share_one_budget_field(
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(shared).to_have_value("50")
-    await expect(item).to_contain_text("由来: アカウントの設定")
+    await expect(item).not_to_contain_text("由来:")
     assert config_settings.account_row(_ROW) == {_KEY: "50"}
     assert config_settings.load_config()[_KEY] == "unlimited"
     for host, value in (("peer-b", "30"), ("old", "20"), ("outside", "40")):

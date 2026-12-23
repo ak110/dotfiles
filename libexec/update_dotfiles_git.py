@@ -1,6 +1,7 @@
 """update_dotfilesのGit所有・index保護と競合回復。"""
 
 import contextlib
+import functools
 import os
 import pathlib
 import shutil
@@ -8,8 +9,9 @@ import signal
 import sys
 import tempfile
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from types import FrameType
+from typing import Self
 
 import update_dotfiles_pager_wait
 import update_dotfiles_process
@@ -158,23 +160,29 @@ def _skip_git_update(reason: str, operation: str | bool = False, *, action: str 
     return 1
 
 
+_TERMINATION_SIGNALS = (signal.SIGTERM, *((signal.SIGHUP,) if hasattr(signal, "SIGHUP") else ()))
+
+
 @contextlib.contextmanager
-def _git_update_signals() -> Generator[None]:
+def _signal_handlers(
+    signals: tuple[signal.Signals, ...], handler: Callable[[int, FrameType | None], object] | signal.Handlers
+) -> Generator[None]:
+    previous = {number: signal.getsignal(number) for number in signals}
+    try:
+        for number in signals:
+            signal.signal(number, handler)
+        yield
+    finally:
+        for number, original in previous.items():
+            signal.signal(number, original)
+
+
+def _git_update_signals() -> contextlib.AbstractContextManager[None]:
 
     def interrupt(signum: int, _frame: FrameType | None) -> None:
         raise KeyboardInterrupt(f"Git更新をシグナル{signum}で中断しました")
 
-    signals = [signal.SIGTERM]
-    if hasattr(signal, "SIGHUP"):
-        signals.append(signal.SIGHUP)
-    previous = {number: signal.getsignal(number) for number in signals}
-    try:
-        for number in signals:
-            signal.signal(number, interrupt)
-        yield
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
+    return _signal_handlers(_TERMINATION_SIGNALS, interrupt)
 
 
 @contextlib.contextmanager
@@ -232,6 +240,62 @@ def _git_path_exists(name: str) -> bool:
     if not candidate.is_absolute():
         candidate = update_dotfiles_runtime.DOTFILES_ROOT / candidate
     return candidate.exists()
+
+
+def _rebase_in_progress() -> bool:
+    return any(_git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
+
+
+class _InterruptDeferral:
+    """退避から復元までに届いた中断を控え、作業ツリーを戻してから届ける。
+
+    端末のCtrl+Cは子のgitへも届き、gitは無視の設定を自分で外すため、POSIXでは子が継ぐマスクで止める。  pyfltr: allow-comment
+    """
+
+    _SIGNALS = (signal.SIGINT, *_TERMINATION_SIGNALS)
+
+    def __init__(self) -> None:
+        self._received: list[int] = []
+        self._handlers: dict[signal.Signals, Callable[[int, FrameType | None], object] | int | None] = {}
+        self._mask: set[int] = set()
+
+    def __enter__(self) -> Self:
+        self._handlers = {number: signal.getsignal(number) for number in self._SIGNALS}
+        for number in self._SIGNALS:
+            signal.signal(number, lambda signum, _frame: self._received.append(signum))
+        if sys.platform != "win32":
+            self._mask = signal.pthread_sigmask(signal.SIG_BLOCK, self._SIGNALS)
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        if sys.platform != "win32":
+            signal.pthread_sigmask(signal.SIG_SETMASK, self._mask)
+        for number, handler in self._handlers.items():
+            signal.signal(number, handler)
+        if self._received:
+            number = self._received[0]
+            self._received.clear()
+            signal.raise_signal(number)
+
+    @contextlib.contextmanager
+    def allowed(self) -> Generator[None]:
+        """この間だけ、中断をすぐに届ける。  pyfltr: allow-comment"""
+        try:
+            self.__exit__()
+            yield
+        finally:
+            self.__enter__()
+
+
+def _restore_after_interrupt(stash_ref: str) -> None:
+    """取得の中断で更新を終える前に、退避した未コミット内容を作業ツリーへ戻す。  pyfltr: allow-comment"""
+    title = update_dotfiles_runtime.current_stage_title
+    if _rebase_in_progress() and not update_dotfiles_process.run_git_change("rebase", "--abort"):
+        update_dotfiles_stashing.record_saved_worktree(stash_ref)
+    elif update_dotfiles_stashing.restore_worktree(stash_ref):
+        update_dotfiles_stashing.drop_restored_worktree(stash_ref)
+    # 中断した段として、復元の操作でなく取得を案内する。  pyfltr: allow-comment
+    update_dotfiles_runtime.current_stage_title = title
 
 
 def _discard_mise_lock_changes() -> bool:
@@ -293,22 +357,26 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
     # 標準ロックが存在する間は、保持者（gitの一時的な操作を含む）の解放を待つ。
     # 待機せずに見送るのは、merge・rebaseなどの操作状態と、gitのプロセスを判定できない場合だけとする。  pyfltr: allow-comment
     wait_deadline = started + stale_lock.lock_wait_seconds(None if timeout is None else float(timeout))
-    lock_present = index.with_name(index.name + ".lock").exists()
-    operation = _git_state_operation() if lock_present else _git_operation_in_progress()
-    if operation is True and not lock_present:
-        operation = _wait_for_git_processes(wait_deadline)
-    if operation:
-        return _skip_git_update("既存のGit操作が進行中", operation)
+    lock = index.with_name(index.name + ".lock")
     try:
-        wait_seconds = max(0.0, wait_deadline - time.monotonic())
-        with _git_update_signals(), _locked_git_index(index, wait_seconds=wait_seconds):
-            operation = _git_operation_after_lock()
+        while True:
+            lock_present = lock.exists()
+            operation = _git_state_operation() if lock_present else _git_operation_in_progress()
+            if operation is True and not lock_present:
+                operation = _wait_for_git_processes(wait_deadline)
             if operation:
+                return _skip_git_update("既存のGit操作が進行中", operation)
+            wait_seconds = max(0.0, wait_deadline - time.monotonic())
+            with _git_update_signals(), _locked_git_index(index, wait_seconds=wait_seconds):
+                operation = _git_operation_after_lock()
+                if not operation:
+                    if published_head is not None:
+                        return _update_to_published_head(published_head)
+                    remaining = None if timeout is None else max(timeout - (time.monotonic() - started), 1.0)
+                    return _update_owned_git(step_no, total, timeout=remaining)
+            # 確認からロックまでの間に始まったgitは、他のgitを妨げないようロックを放してから待ち直す。  pyfltr: allow-comment
+            if isinstance(operation, str) or time.monotonic() >= wait_deadline:
                 return _skip_git_update("ロック取得前に開始したGit操作が進行中", operation)
-            if published_head is not None:
-                return _update_to_published_head(published_head)
-            remaining = None if timeout is None else max(timeout - (time.monotonic() - started), 1.0)
-            return _update_owned_git(step_no, total, timeout=remaining)
     except stale_lock.LockBusy as busy:
         diagnosis = busy.diagnosis
         guidance = "update-dotfiles logsで永続ログを確認し、所有者が終了していることを確かめてから再実行してください。"
@@ -427,19 +495,59 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     if untracked_output is None:
         return 1
     untracked = tuple(path for path in untracked_output.split("\0") if path)
-    suffix = f"{time.time_ns()}-{os.getpid()}"
-    stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if status else None
-    if status and stash_ref is None:
-        return 1
-
     remote = update_dotfiles_process.git_value("config", "--get", f"branch.{branch}.remote")
     remote_url = (
         update_dotfiles_process.git_value("config", "--get", f"remote.{remote}.url") if remote and remote != "." else None
     )
-    pull_code = update_dotfiles_process.run_git_pull(
-        step_no, total, timeout=timeout, remote_url=remote_url, original_head=original_head
+    pull = functools.partial(
+        update_dotfiles_process.run_git_pull,
+        step_no,
+        total,
+        timeout=timeout,
+        remote_url=remote_url,
+        original_head=original_head,
     )
-    rebase_in_progress = any(_git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
+    with _InterruptDeferral() as deferral:
+        return _pull_over_saved_changes(
+            pull,
+            deferral,
+            dirty=bool(status),
+            untracked=untracked,
+            branch=branch,
+            upstream=upstream,
+            original_head=original_head,
+        )
+
+
+def _pull_over_saved_changes(
+    pull: Callable[[], int],
+    deferral: _InterruptDeferral,
+    *,
+    dirty: bool,
+    untracked: tuple[str, ...],
+    branch: str,
+    upstream: str,
+    original_head: str,
+) -> int:
+    """未コミット内容を退避して取得し、作業ツリーへ戻す。中断は取得の間だけ受け付ける。  pyfltr: allow-comment"""
+    suffix = f"{time.time_ns()}-{os.getpid()}"
+    stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if dirty else None
+    if dirty and stash_ref is None:
+        return 1
+
+    try:
+        with deferral.allowed():
+            pull_code = pull()
+    except KeyboardInterrupt:
+        if stash_ref is not None:
+            _restore_after_interrupt(stash_ref)
+        raise
+    except update_dotfiles_process.GitReclaimError:
+        # 残ったgitが作業ツリーを書き換えうるため復元せず、所在だけを伝える。  pyfltr: allow-comment
+        if stash_ref is not None:
+            update_dotfiles_stashing.record_saved_worktree(stash_ref)
+        raise
+    rebase_in_progress = _rebase_in_progress()
     if pull_code != 0 and not rebase_in_progress:
         if stash_ref is not None and update_dotfiles_stashing.restore_worktree(stash_ref):
             update_dotfiles_stashing.drop_restored_worktree(stash_ref)

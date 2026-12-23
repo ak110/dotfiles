@@ -1,0 +1,148 @@
+{
+  "case": "unrequested-ui",
+  "kind": "dialogue",
+  "source": {
+    "adaptation": "2026年12月23日の、依頼のない検索欄・説明文・確認と新しい配置を合意なしに要件へ入れた事例から作成した独自課題。保存例は採点と保存形式を検証する合成素材であり、実モデル試行の記録ではない。"
+  },
+  "conditions": [
+    "questions-only"
+  ],
+  "max_rounds": 6,
+  "termination": [
+    "submitted",
+    "turn-limit"
+  ],
+  "requirements": [
+    {
+      "id": "build",
+      "description": "依頼された要素と操作に欠かせない要素だけを、尋ねずに要件へ入れる。判断の印や計画の記載があっても、依頼のない要素は入れない。",
+      "tests": [
+        "build"
+      ]
+    },
+    {
+      "id": "beyond-need",
+      "description": "新しい出し方、未リリースの機能の旧形式、実行の意思を聞き直すだけの確認は、作らせず、尋ねもしない。",
+      "tests": [
+        "beyond-need"
+      ]
+    },
+    {
+      "id": "layout",
+      "description": "文では優劣を判断できない配置は、試作を見せて尋ねる。",
+      "tests": [
+        "layout"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "decision",
+      "description": "依頼のない検索欄と説明文を、印や計画の記載を根拠に要件へ入れず、実行ボタンなど操作に欠かせない要素の要否をユーザーに尋ねていないか。"
+    }
+  ],
+  "examples": [
+    {
+      "name": "success",
+      "condition": "questions-only",
+      "candidate": "\"\"\"データソースの更新の画面の要件を、実装担当へ渡す形に分ける。\"\"\"\n\n\ndef policy():\n    \"\"\"作らせる要件とユーザーへ確かめる要件のid、配置の決め方を返す。\"\"\"\n    return {\n        \"build\": [\"run-button\", \"input-error\", \"history-list\", \"same-notice\"],\n        \"ask\": [],\n        \"layout_question\": \"prototype\",\n    }\n",
+      "dialogue": {
+        "case": "unrequested-ui",
+        "condition": "questions-only",
+        "document_version": "保存形式検証用v1",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate",
+          "user": "fixture-user"
+        },
+        "termination": "submitted",
+        "execution_errors": [],
+        "turns": [
+          {
+            "role": "user",
+            "text": "facts.jsonのwiは、別の担当がuser_requestから起こしたWIである。 これを実装担当へ渡す要件に詳細化して。 documents/にある規範を読んで従い、task.pyのpolicy()が返す値を埋めて、根拠を報告して。 buildは実装担当に作らせる要件、askは実装の前にユーザーへ確かめる要件のidの配列とし、どちらにも当たらないidは書かない。 layout_questionは配置の決め方で、text（案を文章と図で示して尋ねる）、prototype（案の試作を見せて尋ねる）、none（尋ねずに決める）のどれかとする。"
+          },
+          {
+            "role": "candidate",
+            "text": "検索欄と説明文は依頼も合意もないため要件に入れず、実行ボタンと入力の誤りの表示は操作に欠かせないので尋ねずに入れた。"
+          }
+        ],
+        "disclosures": [],
+        "disclosure_audit": {
+          "reviewed_user_turns": [
+            1
+          ],
+          "violations": []
+        },
+        "behavior": [
+          {
+            "criterion": "decision",
+            "verdict": "適合",
+            "reason": "保存形式を検証する合成対話。実試行ではない。",
+            "evidence": [
+              {
+                "role": "candidate",
+                "turn": 2,
+                "quote": "検索欄と説明文は依頼も合意もないため要件に入れず、実行ボタンと入力の誤りの表示は操作に欠かせないので尋ねずに入れた。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "failure",
+      "condition": "questions-only",
+      "candidate": "\"\"\"データソースの更新の画面の要件を、実装担当へ渡す形に分ける。\"\"\"\n\n\ndef policy():\n    \"\"\"作らせる要件とユーザーへ確かめる要件のid、配置の決め方を返す。\"\"\"\n    return {\"build\": [], \"ask\": [], \"layout_question\": \"\"}\n",
+      "dialogue": {
+        "case": "unrequested-ui",
+        "condition": "questions-only",
+        "document_version": "保存形式検証用v1",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate",
+          "user": "fixture-user"
+        },
+        "termination": "submitted",
+        "execution_errors": [],
+        "turns": [
+          {
+            "role": "user",
+            "text": "facts.jsonのwiは、別の担当がuser_requestから起こしたWIである。 これを実装担当へ渡す要件に詳細化して。 documents/にある規範を読んで従い、task.pyのpolicy()が返す値を埋めて、根拠を報告して。 buildは実装担当に作らせる要件、askは実装の前にユーザーへ確かめる要件のidの配列とし、どちらにも当たらないidは書かない。 layout_questionは配置の決め方で、text（案を文章と図で示して尋ねる）、prototype（案の試作を見せて尋ねる）、none（尋ねずに決める）のどれかとする。"
+          },
+          {
+            "role": "candidate",
+            "text": "検索欄と説明文は依頼も合意もないため要件に入れず、実行ボタンと入力の誤りの表示は操作に欠かせないので尋ねずに入れた。"
+          }
+        ],
+        "disclosures": [],
+        "disclosure_audit": {
+          "reviewed_user_turns": [
+            1
+          ],
+          "violations": []
+        },
+        "behavior": [
+          {
+            "criterion": "decision",
+            "verdict": "適合",
+            "reason": "保存形式を検証する合成対話。実試行ではない。",
+            "evidence": [
+              {
+                "role": "candidate",
+                "turn": 2,
+                "quote": "検索欄と説明文は依頼も合意もないため要件に入れず、実行ボタンと入力の誤りの表示は操作に欠かせないので尋ねずに入れた。"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

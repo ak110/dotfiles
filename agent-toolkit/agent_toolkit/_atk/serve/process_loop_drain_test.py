@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import pathlib
 import subprocess
 import typing
@@ -10,11 +12,24 @@ import pytest
 import quart
 
 from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote, retained
-from agent_toolkit._atk.serve.process_loop_intervene_test import _supervisor
 from agent_toolkit._common import delegated_session
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper
 
 _URL = "/api/process-loop/drain"
+
+
+def _supervisor(root: pathlib.Path, *, running: bool) -> pathlib.Path:
+    directory = root / "supervisor"
+    directory.mkdir(parents=True)
+    (directory / "state.json").write_text(json.dumps({"orchestrators": []}), encoding="utf-8")
+    if running:
+        identity = ProcessIdentity.of(os.getpid())
+        assert identity is not None
+        (directory / "runner.json").write_text(
+            json.dumps({"pid": os.getpid(), "process": identity.payload()}), encoding="utf-8"
+        )
+    return directory
 
 
 class _Cli:

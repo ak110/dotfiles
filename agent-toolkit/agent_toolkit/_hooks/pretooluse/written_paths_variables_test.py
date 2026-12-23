@@ -49,3 +49,9 @@ def test_variable_write_matches_literal(tmp_path: pathlib.Path, suffix: str, ref
 )
 def test_unresolved_assignment_is_not_a_known_path(prefix: str) -> None:
     assert not _resolved_writes(prefix + "cat > $T/app.py <<'EOF'\nx\nEOF\n")
+
+
+@pytest.mark.parametrize("condition", ["[ -f a ]", "[[ -f a ]]", "[[ $x =~ ^(a|b)$ ]]", "[[ a > b ]]"])
+def test_relative_write_after_condition_is_known(tmp_path: pathlib.Path, condition: str) -> None:
+    target = str((tmp_path / "out.md").resolve())
+    assert write_targets.bash_write_paths(f"{condition} && echo x > out.md", str(tmp_path)) == [target]

@@ -17,8 +17,6 @@ lazy import _pyfltr_precommit_listing as listing
 lazy import _pyfltr_precommit_rerun as rerun
 lazy import _pyfltr_precommit_selection as selection
 lazy import _pyfltr_precommit_static as static_record
-lazy import pyfltr.verification_sync
-lazy import yaml
 lazy from agent_toolkit._common import delegated_session, inherited_venv, process_tree
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._testing import pytest_timeout_floor
@@ -28,12 +26,13 @@ lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
-_VERIFICATION_SKILLS = ".claude/skills/*/SKILL.md"
 # pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。  pyfltr: allow-comment
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
 # live_agentsは実backendを使うため除く。  pyfltr: allow-comment
 _MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
+# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。ほかの場所の試験はどのjobも実行しない。  pyfltr: allow-comment
+_CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
 WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"
@@ -65,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
             "変わった試験（browser・perf_controlsの印を含む）と常時対象の試験を実行する。"
             f"環境変数{rerun.PREVIOUS_RECORD_ENV}で前回の失敗した実行記録を受けた時は、条件を満たせば試験を"
             "前回の失敗とその後に変わった試験と常時対象に絞る。"
+            "HEADそのものが候補のCI全体に成功し、統合先を含み、未commitの変更が無い時は、"
+            "statuslineの版の検査と、CIが実行しない印付きの試験の変更だけを確かめる。"
         ),
     )
     parser.add_argument(
@@ -79,11 +80,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--comment-check", action="store_true", help="除外設定を適用してコメントだけを検査する。")
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
-    parser.add_argument(
-        "--verification-records",
-        action="store_true",
-        help="prekの入口。削除を含むステージ済みの変更に当たる形式検証の記録だけを照合する。",
-    )
     args = parser.parse_args(argv)
     if args.comment_check:
         if (
@@ -92,17 +88,12 @@ def main(argv: list[str] | None = None) -> int:
             or args.static_record
             or args.review_static
             or args.integration
-            or args.verification_records
             or args.verification_manages_slot
         ):
             parser.error(Check.MISTAKE.explain("--comment-checkには対象パスだけを指定する"))
         config = load_config()
         files = [file for file in args.files if targets.excluded(pathlib.Path(file), config) is None]
         return comment_cli.main(["--", *files]) if files else 0
-    if args.verification_records:
-        if args.files or args.hook or args.static_record or args.review_static or args.integration:
-            parser.error(Check.MISTAKE.explain("--verification-recordsは単独で指定する"))
-        return _check_verification_records(_staged_changes())
     base = args.review_static or args.integration
     if sum(value is not None for value in (args.static_record, args.review_static, args.integration)) > 1:
         parser.error(Check.MISTAKE.explain("検証方法を同時に指定できない"))
@@ -162,67 +153,6 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     return _run_fast(args.files, env=static_record.static_environment())
 
 
-def _staged_changes() -> list[str]:
-    """ステージ済みの変更パスを、削除と改名の元を含めて返す（prekは削除したパスをhookへ渡さない）。
-
-    pyfltr: allow-comment
-    """
-    output = git_command.run(
-        ["diff", "--cached", "--no-renames", "--name-only", "-z"],
-        pathlib.Path.cwd(),
-        env=os.environ,
-        capture_output=True,
-        check=True,
-        timeout=_QUERY_TIMEOUT_SECONDS,
-    ).stdout
-    return [os.fsdecode(name) for name in output.split(b"\0") if name]
-
-
-def _check_verification_records(files: list[str]) -> int:
-    """commitする変更に当たる形式検証のスキルだけ、記録（`verified-digest`）をindexの内容と照合する。
-
-    commitで照合しないと、push後のCIで初めて落ちる。全件を照合すると、統合先の記録が古いだけで
-    無関係なcommitまで止めるため、スキル自体か`verifies`に当たるファイル（削除を含む）を含むcommitに限る。
-    当たるかの判定はpyfltrの照合と同じ一致判定（`verification_sync.matches_path`）を使う。
-    pyfltr: allow-comment
-    """
-    root = pathlib.Path.cwd()
-    staged = {pathlib.Path(name).as_posix() for name in files}
-    skills = {
-        skill
-        for path in root.glob(_VERIFICATION_SKILLS)
-        if (skill := path.relative_to(root).as_posix()) in staged or _verifies_any(path, staged)
-    }
-    if not skills:
-        return 0
-    try:
-        diagnostics = pyfltr.verification_sync.check(root, staged=True)
-    except (OSError, subprocess.CalledProcessError) as error:
-        print(f"verification-sync: {error}", file=sys.stderr)
-        return 1
-    failed = [diagnostic for diagnostic in diagnostics if diagnostic.partition(": ")[0] in skills]
-    for diagnostic in failed:
-        print(f"verification-sync: {diagnostic}", file=sys.stderr)
-    if failed:
-        print(Check.MISTAKE, file=sys.stderr)
-    return 1 if failed else 0
-
-
-def _verifies_any(skill: pathlib.Path, files: set[str]) -> bool:
-    try:
-        metadata, _body = pyfltr.verification_sync.parse_frontmatter(skill.read_bytes())
-    except OSError, ValueError, yaml.YAMLError:
-        return False
-    patterns = metadata.get("verifies")
-    if not isinstance(patterns, list):
-        return False
-    return any(
-        isinstance(pattern, str) and pattern and pyfltr.verification_sync.matches_path(name, pattern)
-        for name in files
-        for pattern in patterns
-    )
-
-
 def _run_fast(files: list[str], *, env: dict[str, str] | None = None) -> int:
     entry = pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py")
     # fastサブコマンドは形式検証記録を全件照合する。ここでは軽量コマンドの選定だけを使う。  # pyfltr: allow-comment
@@ -273,12 +203,14 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         .stdout.strip()
         .decode("ascii")
     )
+    ci_record = None
     if tests:
         import _pyfltr_precommit_statusline  # noqa: PLC0415
         import verification_records  # noqa: PLC0415
 
+        ci_record = verification_records.exact_ci_record(root, commit)
         if listing.active():
-            listing.add_preconditions(root, commit, timeout=_QUERY_TIMEOUT_SECONDS)
+            listing.add_preconditions(root, commit, ci_passed=ci_record is not None, timeout=_QUERY_TIMEOUT_SECONDS)
         elif statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
             return statusline
         elif impact_error := verification_records.check_integration_impact_record(root, commit):
@@ -291,6 +223,9 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         timeout=_QUERY_TIMEOUT_SECONDS,
     ).stdout
     paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
+    if ci_record is not None:
+        print(f"{label}: HEADは候補のCI全体に成功済みのため、CIが実行した検査を省く（成功記録: {ci_record}）", flush=True)
+        return _run_tests_outside_ci(root, executable, paths, label=label)
     deleted = False
     lint_paths = paths
     if tests:
@@ -335,10 +270,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     print(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}", flush=True)
     narrowed = rerun.narrowed_tests(root, os.environ.get(rerun.PREVIOUS_RECORD_ENV), label=label)
     # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
-    slot = execution_slot.hold(
-        label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
-    )
-    with contextlib.nullcontext() if listing.active() else slot:
+    with _integration_slot(label):
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
         same_head = narrowed is not None and rerun.previous_head() == rerun.head(root)
         others = [name for name in config.commands if name != "pytest"]
@@ -361,6 +293,25 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             *(path for path in selection.screen_browser_tests(root, paths) if path not in changed_tests),
         ]
         return _run_marked_tests(root, executable, others, marked_tests, label=label)
+
+
+def _integration_slot(label: str) -> contextlib.AbstractContextManager[object]:
+    if listing.active():
+        return contextlib.nullcontext()
+    return execution_slot.hold(
+        label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
+    )
+
+
+def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str], *, label: str) -> int:
+    """候補のCIに成功したHEADで、変わった試験のうちCIが実行しない印付きの試験だけを実行する。  pyfltr: allow-comment"""
+    outside = [path for path in paths if not pathlib.Path(path).relative_to(root).as_posix().startswith(_CI_MARKED_TESTS)]
+    # 印の名前を本文に含むだけの試験の変更で共有枠を待たないよう、該当する試験がある時だけ枠を取る。  pyfltr: allow-comment
+    if not (targets := _marked_tests(root, outside, label=label)):
+        return 1 if targets is None else 0
+    others = [name for name in load_config(config_dir=root).commands if name != "pytest"]
+    with _integration_slot(label):
+        return _launch_marked_tests(root, executable, others, targets, label=label)
 
 
 def _run_review_static(
@@ -441,19 +392,27 @@ def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], 
     `live_agents`は実backendを使うため実行しない。
     pyfltr: allow-comment
     """
+    if not (targets := _marked_tests(root, paths, label=label)):
+        return 1 if targets is None else 0
+    return _launch_marked_tests(root, executable, excluded, targets, label=label)
+
+
+def _marked_tests(root: pathlib.Path, paths: list[str], *, label: str) -> list[str] | None:
+    """`browser`・`perf_controls`の印の試験を持つファイルを返す。収集に失敗したらNoneを返す。  pyfltr: allow-comment"""
     # 印の名前を本文に含まないファイルは収集しない（収集の所要を、印を持ちうるファイルに限る）。  pyfltr: allow-comment
     tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
     if not tests:
-        return 0
+        return []
     # 式は収集と実行の両方に使い、実backendの試験を実行しない。  pyfltr: allow-comment
     collected = _collected_files(root, tests, [f"-m={_MARKED_EXPRESSION}"])
     # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
     if collected is None:
         print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を収集できなかった: {', '.join(tests)}", file=sys.stderr)
-        return 1
-    targets = sorted(collected)
-    if not targets:
-        return 0
+        return None
+    return sorted(collected)
+
+
+def _launch_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], targets: list[str], *, label: str) -> int:
     print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を実行する: {', '.join(targets)}")
     print(rerun.MARKED_STAGE_LINE, flush=True)
     env = _integration_test_environment()

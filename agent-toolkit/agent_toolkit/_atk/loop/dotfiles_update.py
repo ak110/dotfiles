@@ -15,7 +15,7 @@ from typing import Literal
 
 from agent_toolkit._atk.loop import children
 from agent_toolkit._common import loop_cgroup, process_tree
-from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._git.environment import repository_environment
 
@@ -52,6 +52,10 @@ class UpdateResult:
     """候補の照会の結果。照会の失敗と候補がない時を区別する。  pyfltr: allow-comment"""
     versions: Literal["match", "mismatch", "error"] | None = None
     """更新した後の稼働版の照合。更新していなければNone。  pyfltr: allow-comment"""
+    seconds: float | None = None
+    """`update-dotfiles`の所要時間。実行していなければNone。  pyfltr: allow-comment"""
+    output: str = ""
+    """`update-dotfiles`の画面の出力の全文。秘匿値は伏せてある。  pyfltr: allow-comment"""
 
 
 CommandRunner = Callable[[list[str], pathlib.Path, float], subprocess.CompletedProcess[str]]
@@ -283,9 +287,7 @@ def _check_selected_candidate(
 def select_candidate(
     repo: pathlib.Path,
     *,
-    fetch: bool = True,
     run: CommandRunner = _default_run,
-    check_versions: bool = True,
     version_probe: VersionProbe = _versions_up_to_date,
 ) -> CandidateResult:
     """追跡系統の検収済み公開候補の完全OIDを選び、現行配布物より新しいかを返す。  pyfltr: allow-comment"""
@@ -296,11 +298,10 @@ def select_candidate(
     remote_name, _, branch = upstream.partition("/")
     if not remote_name or not branch:
         return CandidateResult("error", reason=f"追跡refの形式が不正: {upstream}")
-    if fetch:
-        fetched = run(["git", "fetch", remote_name, branch], repo, _COMMAND_TIMEOUT)
-        if fetched.returncode != 0:
-            detail = _failure_output(fetched, f"終了コード{fetched.returncode}")
-            return CandidateResult("error", branch=branch, reason=f"git fetchに失敗: {detail}")
+    fetched = run(["git", "fetch", remote_name, branch], repo, _COMMAND_TIMEOUT)
+    if fetched.returncode != 0:
+        detail = _failure_output(fetched, f"終了コード{fetched.returncode}")
+        return CandidateResult("error", branch=branch, reason=f"git fetchに失敗: {detail}")
 
     if branch == "develop":
         slug = _github_repo_slug(repo, run)
@@ -314,9 +315,7 @@ def select_candidate(
 
     if candidate is None:
         return CandidateResult("no_candidate", branch=branch, reason=reason)
-    if check_versions:
-        return _check_selected_candidate(repo, candidate, branch, run, version_probe)
-    return CandidateResult("update", candidate=candidate, branch=branch)
+    return _check_selected_candidate(repo, candidate, branch, run, version_probe)
 
 
 def update_command() -> str | None:
@@ -334,6 +333,29 @@ def _output_excerpt(completed: subprocess.CompletedProcess[str]) -> str:
     return "\n".join(sections) or "出力なし"
 
 
+def _full_output(completed: subprocess.CompletedProcess[str]) -> str:
+    sections = [
+        f"## {label}\n{output.strip()}"
+        for label, output in (("標準エラー", completed.stderr or ""), ("標準出力", completed.stdout or ""))
+        if output.strip()
+    ]
+    return redact_secrets("\n\n".join(sections)) or "出力なし"
+
+
+def saved_log(repo: pathlib.Path, *, run: CommandRunner = _default_run, command: str | None = None) -> str:
+    """直近の更新の保存ログ。工程ごとの所要時間は、画面の出力になく、ここにだけある。  pyfltr: allow-comment"""
+    executable = command or update_command()
+    if not executable:
+        return "読めない: update-dotfilesコマンドが見つからない"
+    try:
+        completed = run([executable, "logs"], repo, _COMMAND_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"読めない: {type(error).__name__}"
+    if completed.returncode != 0:
+        return f"読めない: {_failure_output(completed, f'終了コード{completed.returncode}')}"
+    return redact_secrets(completed.stdout.strip()) or "記録なし"
+
+
 def apply_update(
     repo: pathlib.Path,
     *,
@@ -347,7 +369,7 @@ def apply_update(
 
     `applied`は、前に版の一致を確かめた候補とする。今の版を照合できないだけなら、その候補の更新は繰り返さない。
     """
-    selected = select_candidate(repo, fetch=True, run=run, version_probe=version_probe)
+    selected = select_candidate(repo, run=run, version_probe=version_probe)
     if selected.status == "up_to_date":
         return UpdateResult("up_to_date", candidate=selected.candidate, branch=selected.branch, reason=selected.reason)
     if selected.status != "update" or selected.candidate is None or selected.branch is None:
@@ -377,7 +399,9 @@ def apply_update(
             branch=selected.branch,
             reason="update-dotfilesコマンドが見つからない",
         )
+    started = time.monotonic()
     updated = run([executable, "--published-head", selected.candidate], repo, _UPDATE_TIMEOUT)
+    seconds = time.monotonic() - started
     verification = version_probe(repo, selected.candidate, selected.branch)
     versions = (f"更新前の{selected.reason}、更新後の" if selected.reason else "") + f"版の照合: {verification.reason}"
     if updated.returncode != 0:
@@ -389,6 +413,8 @@ def apply_update(
             exit_code=updated.returncode,
             versions_exit_code=verification.exit_code,
             versions=verification.status,
+            seconds=seconds,
+            output=_full_output(updated),
         )
     return UpdateResult(
         "updated",
@@ -398,4 +424,6 @@ def apply_update(
         exit_code=0,
         versions_exit_code=verification.exit_code,
         versions=verification.status,
+        seconds=seconds,
+        output=_full_output(updated),
     )

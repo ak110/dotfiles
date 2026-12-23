@@ -7,12 +7,18 @@ import pathlib
 from agent_toolkit._agents_server import agents_wait, wait_body_observation, wait_journal
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import session_registry, session_state
-from agent_toolkit._hooks import agents_server_observations, agents_server_session_advisor
+from agent_toolkit._hooks import agents_server_observations
 from agent_toolkit._testing.agents_wait_support import _wait_environment as _wait_environment
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
 _OWNER = "wait-body-owner"
 _CHILD = "wait-body-child"
+
+
+def _pending(recipient: str) -> list[str]:
+    return agents_server_observations.pending_session_ids(
+        session_state.read_state(recipient), "main", conversation_id=recipient
+    )
 
 
 def test_saved_wait_resolves_stop_warning_without_command_recognition(wait_environment, capsys):
@@ -22,7 +28,7 @@ def test_saved_wait_resolves_stop_warning_without_command_recognition(wait_envir
     session_state.update_state(
         recipient, lambda _: {"agents_server_sessions": {child: {"owner_agent_id": "main", "pending_observation": True}}}
     )
-    assert agents_server_session_advisor.outstanding_before_completion(recipient, "main")
+    assert _pending(recipient)
     _write_own_status(results, [{"session_id": child}])
     state_root = results.parents[2]
     session_registry.publish(
@@ -48,9 +54,9 @@ def test_saved_wait_resolves_stop_warning_without_command_recognition(wait_envir
     assert not observed.err
     row = json.loads(observed.out)
     assert row["agent_message"] == "返却 1"
-    assert agents_server_session_advisor.outstanding_before_completion(recipient, "main") is None
+    assert not _pending(recipient)
     pathlib.Path(row["agent_message_path"]).unlink()
-    assert agents_server_session_advisor.outstanding_before_completion(recipient, "main")
+    assert _pending(recipient)
 
 
 def test_pending_observation_requires_delivered_unchanged_body(wait_environment, capsys, monkeypatch):

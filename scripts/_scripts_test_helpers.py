@@ -5,17 +5,10 @@ pytestのprependモードではリポジトリ直下と`scripts/`がともに`sy
 """
 
 import pathlib
-import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TWO_LAYER_WAIT_HEADING = "## agents_serverの二層待機"
-
-
-def markdown_section(text: str, heading: str) -> str:
-    match = re.search(rf"^{re.escape(heading)}\n(?P<body>.*?)(?=^#{{1,3}} |\Z)", text, re.MULTILINE | re.DOTALL)
-    assert match is not None
-    return match.group("body")
 
 
 def _write(tmp_path: pathlib.Path, body: str, *, name: str = "doc.md") -> pathlib.Path:

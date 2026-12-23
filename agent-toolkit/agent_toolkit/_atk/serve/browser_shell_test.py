@@ -168,13 +168,13 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     )
     for _, _, ready in targets:
         await expect(page.locator(ready).first).to_be_attached(timeout=10_000)
+    # pyfltr: allow-comment エージェントの一覧は、開くたびと表示中の一定間隔で取り直すため、回数の比較に入れない。
     paths = {path for pair in _SCREEN_STREAMS.values() for path in pair}
     paths.update(
         {
             "/api/plans/file",
             "/api/sessions/detail",
             "/api/agents/hosts",
-            "/api/agents/list",
             "/api/usage",
             "/api/usage/refresh",
             "/api/settings",

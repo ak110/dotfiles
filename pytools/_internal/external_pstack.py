@@ -17,12 +17,10 @@ MARKETPLACE = "pstack-claude"
 SOURCE = "michael-denyer/pstack-claude"
 
 
-def _command(args: list[str]) -> bool:
+def _command(args: list[str], *, next_action: str = "update-dotfilesで再試行する") -> bool:
     result = claude_common.run_claude(args, timeout=claude_common.PLUGIN_OPERATION_TIMEOUT)
     if result is None or result.returncode != 0:
-        logger.warning(
-            "pstack-claude: `claude %s`に失敗: %s。update-dotfilesで再試行する", " ".join(args), common.format_cli_error(result)
-        )
+        logger.warning("pstack-claude: `claude %s`に失敗: %s。%s", " ".join(args), common.format_cli_error(result), next_action)
         return False
     return True
 
@@ -48,4 +46,14 @@ def run(listing: claude_common.PluginListing | None) -> bool:
         if latest is not None and installed.get("version") == latest:
             return False
         return _command(["plugin", "update", PLUGIN, "--scope=user"])
-    return _command(["plugin", "install", PLUGIN, "--scope=user"]) and _command(["plugin", "disable", PLUGIN, "--scope=user"])
+    if not _command(["plugin", "install", PLUGIN, "--scope=user"]):
+        return False
+    disable = ["plugin", "disable", PLUGIN, "--scope=user"]
+    if _command(disable, next_action="導入を取り消し、次のupdate-dotfilesで導入し直す"):
+        return True
+    # 有効なまま残すと、次の更新ではユーザーが有効にしたものと区別できないため、導入前へ戻す。  pyfltr: allow-comment
+    _command(
+        ["plugin", "uninstall", PLUGIN, "--scope=user"],
+        next_action=f"導入を取り消せず、全てのセッションで有効なまま残った。`claude {' '.join(disable)}`を実行する",
+    )
+    return False

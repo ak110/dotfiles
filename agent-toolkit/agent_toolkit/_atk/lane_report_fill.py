@@ -10,7 +10,7 @@ import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._atk import lane_deferred, lane_integration_input, lane_integration_steps, lane_records
+from agent_toolkit._atk import lane_deferred, lane_records, lane_treatments
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan.structure import is_agent_doc_target_file
@@ -24,13 +24,13 @@ def filled(record: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
         result["head"] = head
     if result.get("phase") == "plan_ready" and "wis" not in result:
         allocated = lane_records.allocation(record)
-        result["wis"] = [name for name in allocated["lane_wis"] if name not in allocated["processed_wis"]]
+        result["wis"] = allocated["remaining_wis"]
     integration = record.get("integration")
     if result.get("phase") == "integrated" and isinstance(integration, dict) and integration.get("phase") == "finalized":
         if "integrated_head" in integration:
             result.setdefault("integrated_head", integration["integrated_head"])
         given = result.get("outcome", {})
-        if isinstance(given, dict) and isinstance((integration.get("input") or {}).get("manifest"), dict):
+        if isinstance(given, dict) and integration.get("input"):
             result["outcome"] = {**_outcome(record, integration), **given}
     return result
 
@@ -54,28 +54,17 @@ def _lane_head(record: dict[str, Any]) -> str | None:
 
 
 def _outcome(record: dict[str, Any], integration: dict[str, Any]) -> dict[str, Any]:
-    manifest = integration["input"]["manifest"]
+    rows = integration["input"]["wis"]
     repo = pathlib.Path(record["repo"])
     integrated_head = integration["integrated_head"]
-    decided: dict[str, list[str]] = {"adopt": [], "reject": []}
-    for row in manifest["wis"]:
-        for operation, names in decided.items():
-            if any(lane_integration_steps.wi_operation(argv) == operation for argv in row["commands"]):
-                names.append(row["name"])
     no_merge = integration["input"]["no_merge"]
     base = integration.get("new_base") or integration.get("verified_base")
     before = integration.get("target_head") or base
-    processed = set(lane_integration_input.processed_wis(manifest))
-    continued = {row["name"] for row in manifest["wis"] if row.get("partial_continue") is True}
-    observed = lane_deferred.observed_deferred_wis(
-        manifest, set(lane_records.allocation(record)["lane_wis"]), repo, integrated_head
-    )
+    observed = lane_deferred.observed_deferred_wis(lane_treatments.observable(rows), repo, integrated_head)
     deferred = [
         {"awi": name, "commit": commit}
         for name, (state, commit) in sorted(observed.items())
-        if state == WI_STATE_PROCESSING
-        and name not in processed | continued
-        and (no_merge or before is None or not lane_records.is_ancestor(repo, commit, before))
+        if state == WI_STATE_PROCESSING and (no_merge or before is None or not lane_records.is_ancestor(repo, commit, before))
     ]
     changed = (
         []
@@ -83,9 +72,9 @@ def _outcome(record: dict[str, Any], integration: dict[str, Any]) -> dict[str, A
         else lane_records.git(repo, "diff", "--name-only", "--no-renames", "-z", base, integrated_head).split("\0")
     )
     return {
-        "plans": [row["name"] for row in manifest["plans"]],
-        "adopted": decided["adopt"],
-        "rejected": decided["reject"],
+        "plans": [],
+        "adopted": lane_treatments.of(rows, {"adopt"}),
+        "rejected": lane_treatments.of(rows, {"reject"}),
         "deferred": deferred,
         "agent_docs": sorted({path for path in changed if path and is_agent_doc_target_file(path)}),
     }

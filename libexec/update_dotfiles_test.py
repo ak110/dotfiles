@@ -393,6 +393,23 @@ def test_removed_or_unknown_argument_exits_2(argument: str) -> None:
     assert exc_info.value.code == 2
 
 
+@pytest.mark.parametrize("argument", ["--help", "-h"])
+def test_job_help_describes_its_id(argument: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        update_dotfiles.main(["job", argument])
+    assert exc_info.value.code == 0
+    assert "job_id" in capsys.readouterr().out
+
+
+def test_job_argument_never_starts_an_update(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(update_dotfiles.sync_report, "write_start", lambda *_args: pytest.fail("更新を始めた"))
+    assert update_dotfiles.main(["job", "不正なID"]) == 1
+    assert "更新jobを取得・開始できません" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc_info:
+        update_dotfiles.main(["logs", "余分"])
+    assert exc_info.value.code == 2
+
+
 class TestFilterApplyPending:
     """`chezmoi status`出力の2列目フィルタを公開インターフェース経由で検証する。"""
 

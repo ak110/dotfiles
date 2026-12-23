@@ -416,9 +416,8 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         for path, _repo, text, _state, _kind in _wi_entries.iter_entries(
             private_notes, WI_PROCESSABLE_STATES, filter_repo, WI_TYPE_UWI
         ):
-            if _wi_uwi_scan.is_uwi_answered(text):
-                continue
-            targets.append(path)
+            if _wi_uwi_scan.answer_label(text) == "unanswered":
+                targets.append(path)
     if not targets:
         _outcome.report_success("未回答のUWIが無いため回答しなかった（変更は無い）")
         return
@@ -444,12 +443,11 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 f"エディターが終了コード{result.returncode}で終了したため中断した",
                 next_action="この回答は反映していない。エディターの設定を確認して再実行する",
             )
-            tmp_path.unlink(missing_ok=True)
             editor_failed = True
             break
         answered = tmp_path.read_bytes()
         if answered == snapshot or (thread and answered.rstrip() == (snapshot + f"\n{ANSWER_MARKER}\n".encode()).rstrip()):
-            tmp_path.unlink(missing_ok=True)
+            _wi_cli_input.discard_draft(tmp_path)
             continue
         edited_text = _frontmatter.decode_entry_text(answered)
         if ANSWER_MARKER not in edited_text:
@@ -457,7 +455,6 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 f"回答欄マーカーが無いため反映しない: {path.name}",
                 next_action="残りの回答は続行します。回答欄マーカーを残したまま回答を書き直す場合は再実行してください",
             )
-            tmp_path.unlink(missing_ok=True)
             continue
         try:
             answer_uwi(
@@ -468,12 +465,12 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             )
         except RuntimeError:
             _outcome.report_warning(
-                f"編集中に他プロセスが対象を変更したため反映しない: {path.name}。編集内容は{tmp_path}に残した。",
-                next_action=f"`atk wi show {path.name}`で最新の内容を確認し、{tmp_path}の回答を移して再実行してください",
+                f"編集中に他プロセスが対象を変更したため反映しない: {path.name}",
+                next_action=f"`atk wi show {path.name}`で最新の内容を確認し、残した編集内容の回答を移して再実行してください",
             )
             had_conflict = True
             continue
-        tmp_path.unlink(missing_ok=True)
+        _wi_cli_input.discard_draft(tmp_path)
         edited.append(path.name)
     if edited:
         _outcome.report_success(f"UWIへ回答を反映した: {len(edited)}件（{', '.join(edited)}）")

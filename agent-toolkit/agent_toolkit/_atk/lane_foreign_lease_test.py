@@ -136,22 +136,10 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
     _mock_leases(monkeypatch, {_WI_A: ("owner-session", local_host), _WI_B: ("remote-session", "other-host")})
 
     # 外さずに統合（--check-only、--force --reason含む）すると終了2で縮小手順を案内する。  # pyfltr: allow-comment
-    manifest_both = tmp_path / "manifest-both.json"
-    manifest_both.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [{"name": _WI_A, "commands": []}, {"name": _WI_B, "commands": []}],
-                "processed_wis": [_WI_A],
-                "verification": [],
-            }
-        ),
-        encoding="utf-8",
-    )
     for extra in (("--check-only",), ("--check-only", "--force", "--reason", "test")):
-        code, _res, stderr = _invoke(capsys, *_integration_args(created, repo, manifest_both, head), *extra)
+        code, _res, stderr = _invoke(capsys, *_integration_args(created, repo, head), *extra)
         assert code == 2, stderr
-        assert "別の会話がリース中" in stderr
+        assert "別の会話が所有して処理中" in stderr
         assert "atk lane create" in stderr and "--wi" in stderr
 
     # 別ホストリースWIを通常のcreate --wi <残り> でbranchを動かさずに外せる。  # pyfltr: allow-comment
@@ -162,19 +150,7 @@ def test_remote_host_lease_allows_normal_shrink_and_guides_integrate(
     assert saved["wis"] == [_WI_A]
 
     # 外した後は残りのWIを統合できる。  # pyfltr: allow-comment
-    manifest_a = tmp_path / "manifest-a.json"
-    manifest_a.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [{"name": _WI_A, "commands": []}],
-                "processed_wis": [_WI_A],
-                "verification": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    code, integrated, stderr = _invoke(capsys, *_integration_args(created, repo, manifest_a, head))
+    code, integrated, stderr = _invoke(capsys, *_integration_args(created, repo, head))
     assert code == 0 and integrated["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
 
@@ -227,13 +203,13 @@ def test_local_host_foreign_lease_requires_force_and_idle_worktree_to_shrink(
     code, _res, stderr = _create_lane(capsys, repo, "--wi", _WI_A)
     assert code == 2 and "--force" in stderr
     code, kept, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--discard")
-    assert code == 1 and "別の会話がリース中" in kept["retained"][0]["reason"]
+    assert code == 1 and "別の会話が所有して処理中" in kept["retained"][0]["reason"]
     code, kept_f, _stderr = _invoke(capsys, "delete", "--lane", _LANE, "--force")
-    assert code == 1 and "別の会話がリース中" in kept_f["retained"][0]["reason"]
+    assert code == 1 and "別の会話が所有して処理中" in kept_f["retained"][0]["reason"]
 
     # 新--wiに他会話リースが残る場合は--forceでも拒否する。  # pyfltr: allow-comment
     code, _res, stderr = _create_lane(capsys, repo, "--wi", _WI_B, "--force")
-    assert code == 2 and "別の会話のリースが残る" in stderr
+    assert code == 2 and "別の会話が所有するWIが残る" in stderr
 
     # 作業ツリーが稼働中なら--force縮小も拒否する。  # pyfltr: allow-comment
     monkeypatch.setattr(lane_activity, "worktree_activity", lambda *_a, **_k: "別の担当が稼働中")

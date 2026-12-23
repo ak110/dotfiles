@@ -19,8 +19,6 @@ from agent_toolkit._testing import isolation, limit_policies, manager_conversati
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
-# 週の45%経過の観測。余裕幅は設定の半分になり、余裕幅10%なら閾値95%、20%なら90%になる。  # pyfltr: allow-comment
-_HALF_MARGIN_REMAINING = 7 * 86400 * 55 // 100
 # 週の始めより前の観測。経過0に切り詰め、閾値は設定どおりになる。  # pyfltr: allow-comment
 _WEEK_START_REMAINING = 7 * 86400 + 3600
 

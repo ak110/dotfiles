@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 from collections.abc import Sequence
 
 from agent_toolkit._agents_server import (
@@ -19,7 +20,7 @@ lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks.host import is_antigravity_payload
-lazy from agent_toolkit._hooks.notice_text import SUBAGENT_KILL_MAIN_ONLY, TASK_STOP_OWNER_MISMATCH
+lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY, TASK_STOP_OWNER_MISMATCH
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
@@ -40,6 +41,24 @@ _AGENTS_SERVER_TOOL_NAMES = (
 )
 
 AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
+
+AGENT_TOOL_NAMES = frozenset({"Agent", "Task"})
+_GENERIC_AGENT_TYPES = frozenset({"", "claude", "general-purpose"})
+_AGENT_REASON = re.compile(r"^[ \t]*Agentを使う理由:[ \t]*\S", re.MULTILINE)
+
+
+def _check_generic_agent_launch(payload: dict, tool_input: dict) -> str | None:
+    """人数の上限とホストの負荷での待ちを通らない、汎用の担当の起動を止める。  pyfltr: allow-comment
+
+    経緯と件数は`docs/development/design-hooks.md`「組み込みの汎用Agent定義の起動」にある。
+    """
+    if is_antigravity_payload(payload) or delegated_session.is_lightweight_delegated(os.environ):
+        return None
+    if (tool_input.get("subagent_type") or "") not in _GENERIC_AGENT_TYPES:
+        return None
+    if _AGENT_REASON.search(str(tool_input.get("prompt") or "")):
+        return None
+    return _block_notice(GENERIC_AGENT_LAUNCH, check=Check.MISTAKE)
 
 
 def _check_subagent_kill(payload: dict, command: str) -> str | None:

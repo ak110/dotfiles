@@ -16,8 +16,9 @@ from typing import Any, Literal, NotRequired, TypedDict
 from agent_toolkit._atk import config_settings, outcome
 from agent_toolkit._common import file_lock, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.diagnostic_redaction import exception_excerpt, redact_secrets
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.next_action import ActionableError
 
 _REPO = "github.com/ak110/dotfiles"
 _JOURNALS = {
@@ -37,6 +38,8 @@ _EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exi
 _UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
 _LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
+# 件ごとに変わる識別子（ハッシュ・UUID・日時）と数。原因の比較から外す。  pyfltr: allow-comment
+_VARIABLE = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{8,}(?:-[0-9a-f]{4,})*|\d{8}T\d+|\d+)(?![0-9A-Za-z])")
 
 
 class _LogPosition(TypedDict, total=False):
@@ -78,14 +81,18 @@ def _journal_available(name: str) -> bool:
     if not Path("/run/systemd/system").exists() or not shutil.which("journalctl"):
         return False
     unit = "atk-process-loop.service" if name == "process-loop" else "atk-serve.service"
-    state = _run(["systemctl", "--user", "show", "--property=ActiveState", unit])
-    return any(line in {"ActiveState=active", "ActiveState=reloading", "ActiveState=activating"} for line in split_lines(state))
+    # 止まっているサービスを対象外にすると、前回位置だけが進み、停止の原因の記録を後の点検でも読めない。  pyfltr: allow-comment
+    return "LoadState=not-found" not in split_lines(_run(["systemctl", "--user", "show", "--property=LoadState", unit]))
 
 
 def _run(argv: list[str]) -> str:
     return process_tree.run_with_timeout(
         argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=True
     ).stdout
+
+
+def _reason(error: Exception) -> str:
+    return f"{type(error).__name__}: {exception_excerpt(error)}"
 
 
 def _journal_message(data: dict[str, Any]) -> str:
@@ -197,7 +204,7 @@ def _candidates(events: list[tuple[float, int, str]]) -> list[_Candidate]:
             kind = "warning"
         else:
             continue
-        cause = re.sub(r"\b\d+\b", "#", message)
+        cause = _VARIABLE.sub("#", message)
         groups[kind, cause].append(stamp)
     result: list[_Candidate] = []
     for (kind, cause), stamps in groups.items():
@@ -234,7 +241,7 @@ def check(root: Path, sources: list[config_settings.OpsSource], now: float) -> l
             cursor = {**old, "failures": old.get("failures", 0) + 1}
             row.update(
                 status="失敗",
-                error=type(exc).__name__,
+                error=_reason(exc),
                 failures=cursor["failures"],
                 next_action="観測元の接続、読取権限、ログの形式を確認して再実行してください",
             )
@@ -261,8 +268,10 @@ def dispatch() -> int:
         rows = _inspect()
     except (OSError, ValueError, TypeError) as exc:
         outcome.report_failure(
-            f"ログの点検を実行できません: {type(exc).__name__}",
-            next_action="ops_sourcesと状態ディレクトリのoperations.jsonの形式と読取・書込権限を確認してください",
+            f"ログの点検を実行できません: {_reason(exc)}",
+            next_action=exc.next_action
+            if isinstance(exc, ActionableError)
+            else "ops_sourcesと状態ディレクトリのoperations.jsonの形式と読取・書込権限を確認してください",
         )
         return 1
     print(json.dumps(rows, ensure_ascii=False))

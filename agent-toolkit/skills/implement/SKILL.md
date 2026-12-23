@@ -4,7 +4,7 @@ argument-hint: "[入力]"
 description: >
   対話で受けた変更のうち、通常のAWIの反映を待てない、この会話の残りの作業に要る、またはprocess-loopに任せられない場合や、
   ユーザーが`/atk-mode implement [入力]`か`/implement`で名指しした時に、
-  押さえたAWIを基準に隔離worktreeで実装・検証・実行レビューし、マージ用AWIにする。
+  自分の担当にしたAWI（`processing`）を基準に隔離worktreeで実装・検証・実行レビューし、マージ用AWIにする。
 ---
 
 # 即時実装とマージ用AWIの投入
@@ -22,7 +22,7 @@ description: >
    - 関連する複数未処理AWIをまとめる場合は代表AWIへ要件と逐語引用を統合し、元AWIに代表への`depends_on`を付ける。
 2. **隔離worktreeでの実装・検証・commit**:
    - 最新のクリーンな統合済みコミットから隔離worktreeと作業ブランチを作成し、実装・変更範囲の検証・commitを行う。
-   - 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の確認をする。
+   - 誤ると作り直しが大きい判断がある時と、常駐・定期の仕組みを足すか、動く数・場所・主体を変える時と、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える時は、実装の前に`agent-toolkit:implement/references/pre-check.md`の確認をする。
    - 単一AWIの実装では処理対象WI一覧（計画ファイル）の作成を省き、AWI本文を基準にそのまま次工程へ進んでよい（複数のWIをまとめて追跡する時だけ、`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」に従って作る）。
 3. **独立コンテキストの実行レビュー収束**:
    - `agent-toolkit:exec-review`に従い、実装者と別コンテキストのレビュー担当で収束させる（画面差分がある場合は`ui-ux-review`合格も通す）。

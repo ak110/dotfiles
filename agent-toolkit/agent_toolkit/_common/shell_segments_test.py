@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent_toolkit._common.heredocs import mask_heredoc_bodies
+from agent_toolkit._common.heredocs import heredoc_bodies, mask_heredoc_bodies
 from agent_toolkit._common.shell_segments import (
     ExecutionSegment,
     extract_execution_segments,
@@ -239,6 +239,22 @@ class TestSplitBashSegments:
 
         comment = "echo ok # <<EOF\nnext command"
         assert mask_heredoc_bodies(comment) == comment
+
+    @pytest.mark.parametrize(
+        ("command", "bodies"),
+        [
+            ("git commit -m \"件名\n\n本文\"; cat <<'EOF'\nbody\nEOF", ["body\n"]),
+            ("x=$(echo \"a\nb\") && cat <<'EOF'\nbody\nEOF", ["body\n"]),
+            ("cat <<'EOF' | sh -c \"a\nb\"\nbody\nEOF", ["body\n"]),
+            ("git commit -m \"$(cat <<'EOF'\nit's \"body\n)\nEOF\n)\" && cat <<EOF\nnext\nEOF", ["it's \"body\n)\n", "next\n"]),
+            ("echo $'it\\'s\n'; cat <<EOF\nbody\nEOF", ["body\n"]),
+            ('echo "${x:-it\'s}"; cat <<EOF\nbody\nEOF', ["body\n"]),
+            ("echo 'a\nb <<EOF\nc'; git status\nEOF", []),
+            ('echo "$((1 << 2))\n"; git status\n2', []),
+        ],
+    )
+    def test_quotes_and_substitutions_are_kept_across_lines(self, command: str, bodies: list[str]) -> None:
+        assert [command[body.start : body.end] for body in heredoc_bodies(command)] == bodies
 
     @pytest.mark.parametrize(
         ("operator", "terminator"),

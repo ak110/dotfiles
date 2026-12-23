@@ -68,7 +68,6 @@ def codex_session_records(codex_home: pathlib.Path) -> Iterator[pathlib.Path]:
     yield from _record_paths.codex_rollouts(codex_home)
 
 
-agy_session_records = _record_paths.agy_session_records
 agy_session_id = _record_paths.agy_session_id
 
 

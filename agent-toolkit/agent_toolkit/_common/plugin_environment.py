@@ -13,7 +13,6 @@ import re
 import shlex
 import sys
 import time
-import tomllib
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -21,6 +20,7 @@ from typing import BinaryIO
 lazy import logging
 lazy import shutil
 lazy import sysconfig
+lazy import tomllib
 
 from agent_toolkit._common import inherited_venv, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write

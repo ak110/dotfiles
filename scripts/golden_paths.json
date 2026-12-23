@@ -7,7 +7,8 @@
     "agent-toolkit/agent_toolkit/_common/state_paths.py",
     "scripts/golden_paths.py",
     "scripts/ci_pytest_select.py",
-    "scripts/ci_pytest_impact.sh"
+    "scripts/ci_pytest_impact.sh",
+    "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py"
   ],
   "paths": {
     "process-loop-supervisor": {
@@ -85,7 +86,7 @@
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/lane_test.py::test_create_reuses_integrated_resources_then_delete_removes_only_owned_lane",
-        "agent-toolkit/agent_toolkit/_atk/lane_integration_test.py::test_integrate_public_lifecycle",
+        "agent-toolkit/agent_toolkit/_atk/process_flow_treatments_e2e_test.py::test_mixed_treatments_are_integrated_twice_and_published",
         "agent-toolkit/agent_toolkit/_atk/lane_report_test.py::test_saves_a_report_whose_head_is_the_lane_tip",
         "agent-toolkit/agent_toolkit/_atk/lane_release_test.py::test_merge_release_keeps_integrations_and_adds_release",
         "scripts/pyfltr_precommit_test.py::test_integration_gives_pytest_the_integration_timeout_unless_configured"
@@ -126,7 +127,9 @@
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote.py",
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_transcript.py",
-        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop.js"
+        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop.js",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop_places.js",
+        "agent-toolkit/agent_toolkit/_atk/serve/static/process_loop_transcript.js"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/serve/process_loop_remote_test.py::test_transcript_comes_from_the_host_where_the_supervisor_runs",

@@ -14,14 +14,9 @@ from pytools._internal.releaser_test_support import make_commit, setup_git_repo
 from pytools.releaser import (
     _build_parser,
     _ReleaserError,
-    _ReleaseTarget,
     _validate_release_workflow_dict,
     main,
 )
-
-_REPO = "github.com/octo/project"
-_SHA = "a" * 40
-_TARGET = _ReleaseTarget("github.com", "octo/project", "master", _SHA)
 
 
 @pytest.mark.parametrize("collision", ["none", "tag", "branch"])

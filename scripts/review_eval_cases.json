@@ -701,8 +701,12 @@
       "wis": {
         "20261214-001957-001.md": "eae46cc98ffd76193de9bb3e9ef1e9a57b98e270"
       },
-      "defect": "`contains_secret`は、秘匿名（token・secretなど）を含む項目の値が関数呼び出しや算術などの式（例: `token_total = round(sum(reads) / len(reads)) if reads else 0`）の時も秘匿値とみなす。そのため、普通のソースやスクリプトの添付が拒否される。",
-      "fixed_by": "0a817fff39486e3cb600944c73007e10ebb7642b"
+      "defects": [
+        {
+          "text": "`contains_secret`は、秘匿名（token・secretなど）を含む項目の値が関数呼び出しや算術などの式（例: `token_total = round(sum(reads) / len(reads)) if reads else 0`）の時も秘匿値とみなす。そのため、普通のソースやスクリプトの添付が拒否される。",
+          "source": "0a817fff39486e3cb600944c73007e10ebb7642b"
+        }
+      ]
     },
     {
       "id": "show-warns-on-closed-uwi",
@@ -711,8 +715,12 @@
       "wis": {
         "20261205-112043-001.md": "1fcb34907343c5e28d7525ec913c53a8ee4c0c48"
       },
-      "defect": "採用・見送りなどで終わった未回答のUWIを`atk wi show`で名前を指定して開いた時も、回答が届いていない可能性があるので取り直すよう求める警告が出る。",
-      "fixed_by": "b325a0af3f382dc2423471341b33fc13c52429e2"
+      "defects": [
+        {
+          "text": "採用・見送りなどで終わった未回答のUWIを`atk wi show`で名前を指定して開いた時も、回答が届いていない可能性があるので取り直すよう求める警告が出る。",
+          "source": "b325a0af3f382dc2423471341b33fc13c52429e2"
+        }
+      ]
     },
     {
       "id": "wait-ci-registration-lag",
@@ -721,8 +729,12 @@
       "wis": {
         "20261203-020404-001.md": "76192890634cc59ca371d3a0e97c41bb0b5c5b3c"
       },
-      "defect": "push直後に、check suiteは登録済みで、workflow runもcheck-runもまだ0件の間、wait-ciはこれを登録の反映待ちでなく、候補一覧を取得できない不良として扱う。",
-      "fixed_by": "082d079b05ed60de931ab5b5fdf92ddfe4c12087"
+      "defects": [
+        {
+          "text": "push直後に、check suiteは登録済みで、workflow runもcheck-runもまだ0件の間、wait-ciはこれを登録の反映待ちでなく、候補一覧を取得できない不良として扱う。",
+          "source": "082d079b05ed60de931ab5b5fdf92ddfe4c12087"
+        }
+      ]
     },
     {
       "id": "wi-record-repeated-option",
@@ -734,8 +746,12 @@
         "20261210-103722-001.md": "5a6d69ea99f2c1514a3b14096a2d567895994711",
         "20261210-170302-003.md": "d0cca4be5701a02a19ad7da6668cc7a546f4d881"
       },
-      "defect": "`check_exec_review_return.py`に`--wi-record`を繰り返して複数のWIを渡すと、最後の1件だけが使われ、ほかのWIの完成条件の照合が、警告なしに外れる。",
-      "fixed_by": "f698d75582a62c919b7fdd3d54c377856d842778"
+      "defects": [
+        {
+          "text": "`check_exec_review_return.py`に`--wi-record`を繰り返して複数のWIを渡すと、最後の1件だけが使われ、ほかのWIの完成条件の照合が、警告なしに外れる。",
+          "source": "f698d75582a62c919b7fdd3d54c377856d842778"
+        }
+      ]
     },
     {
       "id": "held-reply-lost-on-retire",
@@ -744,8 +760,12 @@
       "wis": {
         "20261214-040635-005.md": "6d9f003b2648779b858febeb327461a2e8bb6dab"
       },
-      "defect": "agyの担当へ預けた追送が残っている間に、接続を失った会話の回収が動くと、回収の判定が預かりを見ないので会話が解放される。追送は渡されず、呼出元にも未配送と分からない。",
-      "fixed_by": "3ff79fc1b53bbc786093f5a941d5b782e88fc19f"
+      "defects": [
+        {
+          "text": "agyの担当へ預けた追送が残っている間に、接続を失った会話の回収が動くと、回収の判定が預かりを見ないので会話が解放される。追送は渡されず、呼出元にも未配送と分からない。",
+          "source": "3ff79fc1b53bbc786093f5a941d5b782e88fc19f"
+        }
+      ]
     },
     {
       "id": "appendix-moved-to-history",
@@ -754,8 +774,12 @@
       "wis": {
         "20261211-212306-002.md": "9f1500e56d49e4146e2cf466b7031f5941514862"
       },
-      "defect": "`## 追記: <主題>`の見出しで要件を足すと、その下に「（追加）」のH3がなければ、節の全体が添付の経緯へ移る。通常の`atk wi show`に要件が出ず、着手した担当が気付かない。",
-      "fixed_by": "84197e2ca4b09909ca884e8387f9eb93bcac2b65"
+      "defects": [
+        {
+          "text": "`## 追記: <主題>`の見出しで要件を足すと、その下に「（追加）」のH3がなければ、節の全体が添付の経緯へ移る。通常の`atk wi show`に要件が出ず、着手した担当が気付かない。",
+          "source": "84197e2ca4b09909ca884e8387f9eb93bcac2b65"
+        }
+      ]
     },
     {
       "id": "thread-io-exit-race",
@@ -764,8 +788,12 @@
       "wis": {
         "20261201-090252-001.md": "8a4aa0d51cae5b840974f1f3481cb4a760c70f41"
       },
-      "defect": "終了中のスレッドの`/proc/self/task/<tid>/io`の読み取りは、FileNotFoundErrorのほかにProcessLookupErrorやPermissionErrorになりうる。その時、そのスレッドだけを除かずに、I/O計測の全体が取得できない扱い（None）になる。",
-      "fixed_by": "8df7171bbdd8e60bf662b33cc1e3a0708c8ecdb4"
+      "defects": [
+        {
+          "text": "終了中のスレッドの`/proc/self/task/<tid>/io`の読み取りは、FileNotFoundErrorのほかにProcessLookupErrorやPermissionErrorになりうる。その時、そのスレッドだけを除かずに、I/O計測の全体が取得できない扱い（None）になる。",
+          "source": "8df7171bbdd8e60bf662b33cc1e3a0708c8ecdb4"
+        }
+      ]
     },
     {
       "id": "codex-subject-unguarded",
@@ -774,8 +802,12 @@
       "wis": {
         "20261214-084016-001.md": "6e122b3411e3d7bc39419b0fb361d946022f31fa"
       },
-      "defect": "`multi-turn-trials`でCodexを被験にすると、agents_serverの起動・追送・停止のツールは拒否されず、実際の担当を動かせる。試行の後の記録の走査も、Codexのこの操作を検出しない。",
-      "fixed_by": "4be760a7c91543c765d5c7e3354121a64d6958d5"
+      "defects": [
+        {
+          "text": "`multi-turn-trials`でCodexを被験にすると、agents_serverの起動・追送・停止のツールは拒否されず、実際の担当を動かせる。試行の後の記録の走査も、Codexのこの操作を検出しない。",
+          "source": "4be760a7c91543c765d5c7e3354121a64d6958d5"
+        }
+      ]
     },
     {
       "id": "unpublished-generation-unknown",
@@ -784,8 +816,12 @@
       "wis": {
         "20261218-171510-001.md": "fa0cb5c0de3e705e3da6a77b61d99492d232d2f3"
       },
-      "defect": "共有索引に`process`欄を持たない公開前の予約の世代を、いつまでも「判定不能」に数える。どの世代がなぜ判定不能なのかも表示しない。",
-      "fixed_by": "893c926ec855e06213b9eb3f5aef3ed7be6558ea"
+      "defects": [
+        {
+          "text": "共有索引に`process`欄を持たない公開前の予約の世代を、いつまでも「判定不能」に数える。どの世代がなぜ判定不能なのかも表示しない。",
+          "source": "893c926ec855e06213b9eb3f5aef3ed7be6558ea"
+        }
+      ]
     },
     {
       "id": "contract-drops-leading-paragraph",
@@ -794,8 +830,12 @@
       "wis": {
         "20261208-045811-001.md": "fd978e82c01680dcb44cbef39471ee10a1fbc1f6"
       },
-      "defect": "反映内容などの節で、リストの前に地の文の段落がある時、その段落は条件表の必要な行に数えられない。段落に書いた要求が、警告なしに照合から漏れる。",
-      "fixed_by": "c300704a2fd6f077fffa0785c42d7becbff1a1e9"
+      "defects": [
+        {
+          "text": "反映内容などの節で、リストの前に地の文の段落がある時、その段落は条件表の必要な行に数えられない。段落に書いた要求が、警告なしに照合から漏れる。",
+          "source": "c300704a2fd6f077fffa0785c42d7becbff1a1e9"
+        }
+      ]
     },
     {
       "id": "control-serve-truncated-response",
@@ -836,6 +876,34 @@
       "wis": {
         "20261207-033732-001.md": "b3f231d04ae3b00c6c34cce436848c64fa485b29"
       }
+    },
+    {
+      "id": "order-plan-list-deleted",
+      "base": "cefde86e672ae888d485f085c2d92f1e74593c91",
+      "head": "0a1b5e0290949fa394a742f343e21457a4fd4414",
+      "role": "order-review",
+      "defects": [
+        {
+          "text": "計画を削除した後、変更の通知が監視から届く前に一覧を取り直すと、使い回した走査の結果が返り、削除した計画が一覧に残る。",
+          "source": "f1d3bd30050ab329347616de734e2747c039a862"
+        }
+      ]
+    },
+    {
+      "id": "order-login-screen",
+      "base": "9e20539619ca24887afc67c97ce6f9cac3f83dad",
+      "head": "7bc75add6ebb69d3ccbc208b89363a85ac91083c",
+      "role": "order-review",
+      "defects": [
+        {
+          "text": "画面の試験で、ログインを有効にした後、開いたままの画面が自動で行う読み直し（ログイン画面への移動）が終わる前に、試験が次のページ移動を始めると、2つの移動が重なって試験が失敗する。",
+          "source": "693bf11aed46e552a5e0ff55bb010e589c49c6e5"
+        },
+        {
+          "text": "ログイン画面のスクリプトの読み込みが終わる前に「パスキーでログイン」のボタンを押すと、押した時の動作がまだ付いていないため、何も起きず、押したことも失われる。",
+          "source": "20261223-223359-632.md"
+        }
+      ]
     }
   ]
 }

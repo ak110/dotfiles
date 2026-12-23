@@ -67,8 +67,7 @@ def _terminal_processing_time(text: str) -> datetime.datetime | None:
     timestamps = [line.removeprefix(prefix) for line in section if line.startswith(prefix)]
     if len(timestamps) != 1:
         return None
-    parsed = display_time.parse_aware(timestamps[0])
-    return None if parsed is None else parsed.astimezone(datetime.UTC)
+    return display_time.parse_aware(timestamps[0])
 
 
 def _without_source_frontmatter(message: str) -> str:
@@ -196,6 +195,14 @@ def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | No
     }
 
 
+def _local_isoformat(value: datetime.datetime) -> str:
+    try:
+        return value.astimezone().isoformat()
+    # 無期限の意味で書いた9999年末などは、時差を直すと`datetime`の範囲を出る。  pyfltr: allow-comment
+    except OverflowError:
+        return value.isoformat()
+
+
 def _entry(
     path: pathlib.Path,
     kind: str,
@@ -222,7 +229,7 @@ def _entry(
         "report": report,
         **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
         "awaiting_observation": _awaiting_observation(kind, state, metadata),
-        "cooldown_until": cooldown.astimezone().isoformat() if cooldown is not None else None,
+        "cooldown_until": _local_isoformat(cooldown) if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
         "target_repo": _json_compatible(metadata.get("target_repo")),
         "source": _json_compatible(metadata.get("source")),
@@ -255,7 +262,7 @@ def _awaiting_observation(kind: str, state: str, metadata: dict[str, typing.Any]
     if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
         return False
     value = wi_observation_record.of(metadata)
-    return value is not None and value.observing
+    return frontmatter.is_observation(metadata) or (value is not None and value.observing)
 
 
 def _json_sort_key(value: typing.Any) -> str:

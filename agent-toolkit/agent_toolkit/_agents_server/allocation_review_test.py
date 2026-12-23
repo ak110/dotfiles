@@ -296,16 +296,16 @@ def test_reset_check_claims_while_the_saved_decision_is_fresh(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stop", ["success", "refused", "exception"])
 @pytest.mark.parametrize(
-    ("status", "saved", "confirmed", "expected"),
+    ("status", "saved", "confirmed"),
     [
-        ("completed", True, True, ["allocation-review", "allocation-reset-check"]),
-        ("completed", True, False, ["allocation-review"]),
-        ("completed", False, False, []),
-        ("failed", True, True, []),
-        ("interrupted", True, True, []),
+        ("completed", True, True),
+        ("completed", True, False),
+        ("completed", False, False),
+        ("failed", True, True),
+        ("interrupted", True, True),
     ],
 )
-async def test_discard_saved_review_by_its_owner(tmp_path, monkeypatch, status, saved, confirmed, expected, stop):
+async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, caplog, status, saved, confirmed, stop):
     from mcp.types import CallToolResult
 
     choice = ("a", _W, False)
@@ -329,7 +329,8 @@ async def test_discard_saved_review_by_its_owner(tmp_path, monkeypatch, status, 
         if request.name == "start":
             role = request.arguments["subagent_md_path"]
             owners[role] = owner
-            return CallToolResult(content=[], structured_content={"status": status, "session_id": role})
+            error = {} if status == "completed" else {"error": "engine boom api_key=hidden-value"}
+            return CallToolResult(content=[], structured_content={"status": status, "session_id": role, **error})
         stops.append((request.name, request.arguments["session_id"], owner))
         if stop == "exception":
             raise ConnectionRefusedError
@@ -340,9 +341,15 @@ async def test_discard_saved_review_by_its_owner(tmp_path, monkeypatch, status, 
     assert list(owners) == (["allocation-review", "allocation-reset-check"] if saved else ["allocation-review"])
     assert "original" not in owners.values()
     assert len(set(owners.values())) == len(owners)
-    assert stops == [("stop", role, owners[role]) for role in expected]
+    assert stops == [("stop", role, owners[role]) for role in owners]
     assert checked == ([choice] if confirmed and status == "completed" else [])
     assert finished == [("process", f"判断を保存せずに終了（{status}）", "allocation-review")]
+    unconfirmed = [message for message in caplog.messages if message.startswith("リセット権の判断")]
+    assert len(unconfirmed) == int(saved and not checked)
+    for message in unconfirmed:
+        assert "allocation-reset-check" in message
+        assert ("engine boom" in message) == (status != "completed")
+        assert "hidden-value" not in message
 
 
 def _fail_reviews(monkeypatch, outcomes):

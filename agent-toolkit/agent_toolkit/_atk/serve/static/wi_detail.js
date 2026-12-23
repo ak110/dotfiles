@@ -28,6 +28,7 @@ import {
   BASE_PATH, markUnedited, setUpdateError, setDisplayedReadError
 } from "./common.js";
 
+import {confirmAction} from "./confirm_dialog.js";
 import {resetCopyButton} from "./copy_button.js";
 import {
   answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, commentDraft, decisionDraft, editDraftSaved,
@@ -159,28 +160,9 @@ function renderAttachmentReferences(content, entry) {
   }
 }
 
-function previousAnswer(entry) {
-  if (entry?.thread !== true || entry.posts?.at(-1)?.author !== 'agent') return null;
-  return entry.posts.findLast(post => post.author === 'user' && post.kind === 'answer') ?? null;
-}
-
-function showPreviousAnswerControl(content, entry) {
-  const previous = previousAnswer(entry);
-  if (!previous) return;
-  const posts = Array.from(content.querySelectorAll('.uwi-thread > .uwi-post'));
-  const target = posts.find(post => post.dataset.postId === previous.id);
-  const header = posts.at(-1)?.querySelector('.uwi-post-header');
-  if (!header || !target) return;
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'button-secondary';
-  button.textContent = '前の自分の回答を読む';
-  button.addEventListener('click', () => {
-    target.tabIndex = -1;
-    target.focus({preventScroll: true});
-    target.scrollIntoView({block: 'start'});
-  });
-  header.append(button);
+function hasPreviousAnswer(entry) {
+  return entry?.thread === true && entry.posts?.at(-1)?.author === 'agent' &&
+    entry.posts.some(post => post.author === 'user' && post.kind === 'answer');
 }
 
 // 直せるのは、エージェントの次の投稿がまだない最後の投稿だけ。 pyfltr: allow-comment
@@ -225,7 +207,6 @@ function renderDetailView(entry, part) {
   }
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);
-  showPreviousAnswerControl(content, entry);
   if (part === byId) showAnswerEditControl(content, entry);
   renderMetadata(entry, part('detail-metadata'));
 }
@@ -255,7 +236,7 @@ export function setDetailMode(mode) {
   if (answering) renderAnswerChoices(wiState.currentEntry);
   byId('answer-panel').setAttribute('aria-label', report ? '報告の確認' : word === '返信' ? '返信' : '質問への回答');
   byId('answer-row').hidden = report && !thread;
-  const posted = previousAnswer(wiState.currentEntry) !== null || wiState.currentEntry?.answer_editable === true;
+  const posted = hasPreviousAnswer(wiState.currentEntry) || wiState.currentEntry?.answer_editable === true;
   byId('answer-input').placeholder = posted && !editingAnswer ? `新しい${word}を入力` : `${word}を入力`;
   byId('save-answer-button').textContent = thread ? '送信' : `${word}を保存`;
   const answered = wiState.currentEntry?.answered === true;
@@ -847,9 +828,14 @@ function editInputChanged() {
 export async function reloadEditFromLatest({discard = false} = {}) {
   const entry = wiState.currentEntry;
   if (!entry || byId('edit-panel').hidden) return;
-  if (!discard && byId('edit-content').value !== entry.content && !window.confirm('入力した本文を最新の内容に置き換えますか？')) return;
   const sessionGeneration = wiState.detailSessionGeneration;
   const current = () => sessionGeneration === wiState.detailSessionGeneration && !byId('edit-panel').hidden;
+  if (!discard && byId('edit-content').value !== entry.content) {
+    const confirmed = await confirmAction({
+      title: '本文の置き換えの確認', text: '入力した本文を最新の内容に置き換えますか？', action: '本文を置き換える', danger: true,
+    });
+    if (!confirmed || !current()) return;
+  }
   let latest;
   try {
     latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;

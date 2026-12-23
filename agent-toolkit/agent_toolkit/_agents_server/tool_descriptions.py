@@ -3,12 +3,9 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
+from agent_toolkit._common.message_format import auto_message
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
-
-
-_NORMATIVE_ELEMENT = AUTO_INSERTED_ELEMENT
 
 
 _NORMATIVE_SOURCE = "agents-server"

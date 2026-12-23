@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
+exit_code=0
 for d in "$@"; do
-    echo "$d: $(find "$d" -type f | wc -l)"
+    # 指定したパス自体がリンクなら、リンク先のディレクトリを数える。
+    if ! count=$(find -H "$d" -type f | wc -l); then
+        exit_code=1
+        # 一部を読めない時は数えられた件数を示し、存在しない時は示さない。
+        [ -e "$d" ] || continue
+    fi
+    echo "$d: $count"
 done
+exit "$exit_code"
