@@ -74,6 +74,7 @@ async def _delivered_reader_inputs(
         "description",
         "screen-path",
         "placeholder",
+        "relative-path",
         "omitted",
         "findings-prose",
     ],
@@ -99,6 +100,7 @@ async def test_reader_fit_starts_with_any_wording_and_delivers_it(
         "material-list": json.dumps([{"比較元本文": "新規", "今回差分": "全文", "現行本文": str(artifacts[0])}]),
         "description": "設定保存節を書き直した",
         "screen-path": "画面の/settings/hostsと、/api/versionsの説明",
+        "relative-path": '{"paths": ["agent-toolkit/bin/atk"]}ほか、src/lib/utils.tsと~/lib/a.mdの説明',
         "placeholder": f"{tmp_path}/lane-<番号>/*.mdを見る",
     }.get(form)
     if comparison is not None:
@@ -146,7 +148,7 @@ async def test_reader_fit_materials_are_built_from_two_commits(
     assert ("1節だけを見る" in prompt) is (form == "reversed-prose")
 
 
-@pytest.mark.parametrize("obstacle", ["uncommitted", "one-commit", "unknown-commit"])
+@pytest.mark.parametrize("obstacle", ["uncommitted", "one-commit", "unknown-commit", "listed-commits", "commit-and-worktree"])
 @pytest.mark.asyncio
 async def test_reader_fit_does_not_guess_a_version(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, obstacle: str
@@ -155,7 +157,12 @@ async def test_reader_fit_does_not_guess_a_version(
     repository, base, head = _reader_repository(tmp_path)
     if obstacle == "uncommitted":
         (repository / "guide.md").write_text("未commitの本文\n", encoding="utf-8")
-    comparison = {"one-commit": base, "unknown-commit": f"{base}..{'f' * 40}"}.get(obstacle, f"{base}..{head}")
+    comparison = {
+        "one-commit": base,
+        "unknown-commit": f"{base}..{'f' * 40}",
+        "listed-commits": f"commit {base[:10]}と{head[:10]}がこの文書へ加えた差分だけ",
+        "commit-and-worktree": f"commit {base[:10]} の節。HEADは作業ツリー",
+    }.get(obstacle, f"{base}..{head}")
     params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
     params |= {"成果物": str(repository / "guide.md"), "比較資料": comparison}
 
@@ -307,6 +314,13 @@ async def test_reader_git_materials_continuation_keeps_previous_scope(
         updates["修正範囲"] = scope
 
     followup = continuation_prompt(prompt, instruction="対象を更新して再レビューせよ", extra_params=updates)
+
+    several = continuation_prompt(
+        prompt,
+        instruction="対象を更新して再レビューせよ",
+        extra_params={"成果物": f"{repository / 'guide.md'}\n{pathlib.Path(__file__)}"},
+    )
+    assert json.dumps([str(repository / "guide.md"), str(pathlib.Path(__file__))], ensure_ascii=False) in several
 
     expected = scope if scope is not None else "前回の修正範囲の影響先を引き継ぐ"
     assert f"修正範囲: {expected}（比較元: {head}、対象コミット: {rereviewed}）" in followup.splitlines()

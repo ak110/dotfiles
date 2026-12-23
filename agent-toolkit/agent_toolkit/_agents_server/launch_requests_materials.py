@@ -28,7 +28,7 @@ def _material_error(name: str, reason: str, *, next_action: str | None = None) -
     )
 
 
-_PATH_TOKEN = re.compile(r"`(/[^`\n]+)`|(/[^\s`\"'（）()「」、。，,；;]+)")
+_PATH_TOKEN = re.compile(r"`(/[^`\n]+)`|(?<![A-Za-z0-9_.~\-/])(/[^\s`\"'（）()「」、。，,；;]+)")
 _PROSE = re.compile(r"[`（）「」、。，；;]|\s/")
 _PATH_PLACEHOLDER = re.compile(r"[*?<>{}\[\]$|…]")
 
@@ -75,15 +75,15 @@ def _existing_path(token: str, text: str) -> pathlib.Path:
 def _shown_paths(value: str) -> list[pathlib.Path]:
     """値が示す絶対パスを、書き方（パスだけ、文の中、JSON）によらず取り出す。  pyfltr: allow-comment"""
     paths: list[pathlib.Path] = []
-    for text in _decoded_strings(value):
-        whole = pathlib.Path(text) if text and "\n" not in text else None
-        if whole is not None and whole.is_absolute() and (whole.exists() or whole.drive):
+    for text in (line.strip() for string in _decoded_strings(value) for line in string.splitlines()):
+        whole = pathlib.Path(text)
+        if whole.is_absolute() and (whole.exists() or whole.drive):
             paths.append(whole)
         else:
             shown = [_existing_path(quoted or bare, text) for quoted, bare in _PATH_TOKEN.findall(text)]
-            # 空白を含むパスだけの値は、途中で切らずに示す。  pyfltr: allow-comment
-            cut = whole is not None and whole.is_absolute() and not _PROSE.search(text) and not any(p.exists() for p in shown)
-            paths.extend([whole] if whole is not None and cut else shown)
+            # 空白を含むパスだけの行は、途中で切らずに示す。  pyfltr: allow-comment
+            cut = whole.is_absolute() and not _PROSE.search(text) and not any(p.exists() for p in shown)
+            paths.extend([whole] if cut else shown)
     return list(dict.fromkeys(paths))
 
 
@@ -143,7 +143,11 @@ def _scope_text(params: Mapping[str, str], *, continuation: bool) -> str:
     return params.get("修正範囲", "")
 
 
-_REVISION = re.compile(r"(?:(?<![A-Za-z0-9_/.\-])|(?<=\.\.))(?:[0-9a-f]{7,64}|HEAD(?:[~^]\d*)*)(?![A-Za-z0-9_/\-])")
+_REVISION = r"((?<![A-Za-z0-9_/\-])(?:[0-9a-f]{7,64}|HEAD(?:[~^]\d*)*)(?![A-Za-z0-9_/\-]))"
+_COMMIT_RANGE = re.compile(rf"{_REVISION}\.\.\.?{_REVISION}")
+_LABEL_GAP = r"(?:HEAD|commit|[^A-Za-z0-9\n。]){0,12}"
+_BASE_COMMIT = re.compile(rf"(?:比較元|変更前|開始時点|(?<![A-Za-z])base(?:_commit|_oid)?){_LABEL_GAP}{_REVISION}")
+_HEAD_COMMIT = re.compile(rf"(?:対象|変更後|レビュー(?=HEAD)|(?<![A-Za-z])head(?:_commit|_oid)?){_LABEL_GAP}{_REVISION}")
 
 
 def _git(cwd: pathlib.Path, *args: str) -> bytes | None:
@@ -157,18 +161,23 @@ def _git(cwd: pathlib.Path, *args: str) -> bytes | None:
 
 
 def _compared_commits(text: str, root: pathlib.Path) -> tuple[str, str] | None:
-    """文章が示す2つのcommitを、比較元と対象の順に返す。2つに決まらなければ`None`とする。  pyfltr: allow-comment"""
-    commits: list[str] = []
-    for token in dict.fromkeys(_REVISION.findall(text)):
-        if output := _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{token}^{{commit}}"):
-            commits.append(output.decode().strip())
-    commits = list(dict.fromkeys(commits))
-    if len(commits) != 2:
+    """文章が比較元と対象の組として書いた2つのcommitを返す。1組に決まらなければ`None`とする。  pyfltr: allow-comment
+
+    変更したcommitを並べただけの文章を範囲と読むと、先のcommitの変更が差分から抜ける。
+    """
+    pairs = set(_COMMIT_RANGE.findall(text))
+    if not pairs:
+        pairs = {(base, head) for base in _BASE_COMMIT.findall(text) for head in _HEAD_COMMIT.findall(text)}
+    resolved: set[tuple[str, ...]] = set()
+    for pair in pairs:
+        commits = [_git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{token}^{{commit}}") for token in pair]
+        if None in commits:
+            return None
+        resolved.add(tuple(commit.decode().strip() for commit in commits if commit))
+    if len(resolved) != 1:
         return None
-    for base, head in (commits, reversed(commits)):
-        if _git(root, "merge-base", "--is-ancestor", base, head) is not None:
-            return base, head
-    return None
+    base, head = resolved.pop()
+    return (base, head) if base != head and _git(root, "merge-base", "--is-ancestor", base, head) is not None else None
 
 
 def _git_materials(current: list[pathlib.Path], base: str, head: str, root: pathlib.Path) -> list[dict[str, str]] | None:
