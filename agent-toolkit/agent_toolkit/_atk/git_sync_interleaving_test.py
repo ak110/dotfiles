@@ -13,9 +13,11 @@ remoteの読取同士）はsleep setで1通りだけ実行する。
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import functools
 import hashlib
 import itertools
+import json
 import os
 import pathlib
 import shutil
@@ -30,7 +32,7 @@ import pytest
 from pytilpack import modelcheck
 
 from agent_toolkit._atk import git_sync, git_sync_lock
-from agent_toolkit._atk.wi import attachments, background_sync, entry_merge, filenames
+from agent_toolkit._atk.wi import archive_merge, archive_writer, attachments, background_sync, entry_merge, filenames, restore
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository, interleaving_mutants
@@ -41,6 +43,7 @@ _REMOTE_READS = frozenset({"fetch", "ls-remote"})
 _REMOTE_WRITES = frozenset({"push", "pull", "clone"})
 _STEP_TIMEOUT_SECONDS = 60.0
 _ENTRY_DIRECTORY = "2026/11"
+_ARCHIVED_AT = datetime.datetime(2027, 1, 3, tzinfo=datetime.UTC)
 _ADDED_SECOND = "20261119-000001"
 
 
@@ -50,6 +53,14 @@ def _entry(number: int) -> str:
 
 def _base_content(number: int) -> str:
     return f"---\nstate: inbox\n---\n# 項目{number}\n"
+
+
+def _closed_content(number: int) -> str:
+    """閉じて30日を過ぎ、退避の対象になる項目。  pyfltr: allow-comment"""
+    return (
+        "---\ntype: awi\ntarget_repo: github.com/owner/repo\nadopted_at: '2026-11-01T00:00:00Z'\nstate: adopted\n---\n"
+        f"# 項目{number}\n"
+    )
 
 
 def _merged_contents(updates: tuple[_Update, ...]) -> set[str]:
@@ -82,7 +93,7 @@ class _Update:
     local_only: bool = False
     via_atk: bool = True
     """偽なら`atk`を使わない別ホストのcommit（取得・commit・pushを1手順で行う）。"""
-    kind: Literal["state", "append", "attach"] = "state"
+    kind: Literal["state", "append", "attach", "archive", "reopen"] = "state"
     first_seq: int | None = None
     """指定すると、項目を書き換えず、同じ秒の新しいWIをこの連番から追加する。
 
@@ -99,6 +110,8 @@ class _Update:
     def content(self) -> str:
         if self.kind == "attach":
             return f"{self.actor}の添付\n"
+        if self.kind == "reopen":
+            return _closed_content(self.entry).replace("state: adopted", f"state: inbox\nupdated_by: {self.actor}")
         if self.kind == "append":
             return f"---\nstate: inbox\ncooldown_until: {self.actor}\n---\n{_appended_body(self.entry, self.actor)}"
         return _updated_content(self.entry, self.actor)
@@ -113,6 +126,13 @@ class _Scenario:
     """真なら2つの主体が同じ項目を別の内容へ更新する（性質2）。偽なら全て別の項目（性質1）。"""
     worker_clone: str | None = None
     periodic: bool = False
+    archived: bool = False
+    """真なら、全ての項目が始めから台帳へ退避されている。  pyfltr: allow-comment"""
+
+    @property
+    def base_files(self) -> dict[str, str]:
+        content = _closed_content if any(update.kind == "reopen" for update in self.updates) else _base_content
+        return {_entry(update.entry): content(update.entry) for update in self.updates if update.first_seq is None}
 
 
 _SEPARATE_CLONES = _Scenario(
@@ -180,6 +200,21 @@ _SAME_SECOND_ADD = _Scenario(
     (_Update("A", "x", 1, local_only=True, first_seq=137), _Update("B", "y", 2, first_seq=642)),
     conflict=False,
     worker_clone="x",
+)
+_ARCHIVE_REOPEN = _Scenario(
+    "archive-reopen",
+    "退避と、同じ項目を再開して裏の同期で送る操作",
+    (_Update("A", "x", 1, local_only=True, kind="reopen"), _Update("B", "y", 2, kind="archive")),
+    conflict=False,
+    worker_clone="x",
+)
+_REOPEN_TWO = _Scenario(
+    "reopen-two-archived",
+    "同じ月の退避済みの別々の項目を、別々のcloneで再開し、片方は裏の同期で送信する",
+    (_Update("A", "x", 1, local_only=True, kind="reopen"), _Update("B", "y", 2, kind="reopen")),
+    conflict=False,
+    worker_clone="x",
+    archived=True,
 )
 
 
@@ -266,6 +301,10 @@ _CURRENT: list[_Run | None] = [None]
 _LAUNCHES: list[float] = [0, 0.0]
 
 
+def _worker_files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    return notes.parent / f"{notes.name}.worker.lock", notes.parent / f"{notes.name}.worker.json"
+
+
 @pytest.fixture
 def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
     """製品コードのGitの起動とロックの取得を、探索中の実行の手順として止められるようにする。"""
@@ -321,7 +360,7 @@ def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-11-19T00:00:00+00:00")
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-11-19T00:00:00+00:00")
     monkeypatch.setattr(filenames, "_first_seq", lambda: getattr(_ACTOR, "first_seq", 1))
-    monkeypatch.setattr(background_sync, "_files", lambda notes: (notes.parent / "worker.lock", notes.parent / "worker.json"))
+    monkeypatch.setattr(background_sync, "_files", _worker_files)
     monkeypatch.setattr(git_command, "_launch", launch)
     monkeypatch.setattr(git_sync_lock._RepoLock, "acquire", acquire)
     monkeypatch.setattr(git_sync_lock._RepoLock, "release", release)
@@ -336,12 +375,12 @@ class _Repositories:
             self.work / "seed",
             initial_branch="main",
             origin=str(self.remote),
-            files=initial_files
-            or {_entry(update.entry): _base_content(update.entry) for update in scenario.updates if update.first_seq is None}
-            or {_entry(0): _base_content(0)},
+            files=initial_files or scenario.base_files or {_entry(0): _base_content(0)},
             commit_message="base",
         )
         git_repository.run_git(seed, "push", "-u", "origin", "main")
+        if scenario.archived:
+            assert archive_writer.run(seed, _ARCHIVED_AT)
         self.clones = sorted({update.clone for update in scenario.updates})
         for clone in self.clones:
             git_repository.run_git(self.work, "clone", "--quiet", "--branch", "main", str(self.remote), clone)
@@ -369,6 +408,8 @@ def _remote_commit(repositories: _Repositories, run: _Run, update: _Update) -> s
 def _atk_update(repositories: _Repositories, run: _Run, update: _Update) -> str:
     """WIの状態遷移（`transitions.py`）と同じ排他区間で、1つの項目を書き換えてcommitとpushを行う。"""
     clone = repositories.path(update.clone)
+    if update.kind == "archive":
+        return "archived" if archive_writer.run(clone, _ARCHIVED_AT) else "not-archived"
     with wi_sync.local_save(update.local_only), wi_sync.DEFAULT_STORAGE.mutation(clone, push_pending=True) as mutation:
         path = update.path
         if update.first_seq is not None:
@@ -381,6 +422,10 @@ def _atk_update(repositories: _Repositories, run: _Run, update: _Update) -> str:
             changes = attachments.Changes(added=[(f"{update.actor}.txt", update.content.encode())])
             with changes.applied(clone, pathlib.PurePosixPath(_entry(update.entry)).name):
                 paths = changes.relative_paths(clone)
+        elif update.kind == "reopen":
+            with restore.restored(clone, [pathlib.PurePosixPath(path).name]) as restoration:
+                (clone / path).write_text(update.content, encoding="utf-8")
+                paths = restoration.changes([clone / path])
         else:
             (clone / path).write_text(update.content, encoding="utf-8")
         mutation.commit(f"chore: update by {update.actor}", paths)
@@ -453,11 +498,12 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
     受理する前に失敗を返した操作は、失敗が呼び出し元へ届くため、更新が残らないことだけを確かめる。
     """
     verdict = _Verdict(list(run.trace), {name: _outcome_name(value) for name, value in run.outcomes.items()})
+    writes = [update for update in scenario.updates if update.kind != "archive"]
     for step in run.unlocked:
         verdict.violate("共有cloneの操作はロックの内側", step)
     accepted = {
         update.actor
-        for update in scenario.updates
+        for update in writes
         if update.actor in run.commits or (not update.via_atk and verdict.outcomes.get(update.actor) == "ok")
     }
     remote_blobs = _reachable_blobs(repositories.remote, "main")
@@ -471,6 +517,8 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         outcome = verdict.outcomes.get(update.actor)
         if outcome is None:
             verdict.violate("終了", f"{update.actor}が終わらなかった")
+        elif update not in writes:
+            continue
         elif update.actor not in accepted:
             if outcome in ("ok", "deferred", "local"):
                 verdict.violate("成功は受理を伴う", f"{update.actor}は{outcome}で終わったがcommitしていない")
@@ -507,7 +555,7 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         ) and not (clone == scenario.worker_clone and verdict.outcomes.get("W") == "recovery-required"):
             verdict.violate("rebaseの停止は報告される", f"{clone}がrebaseの途中だが、失敗を返した主体が無い")
     if not scenario.conflict:
-        refused = sorted(update.actor for update in scenario.updates if update.actor not in accepted)
+        refused = sorted(update.actor for update in writes if update.actor not in accepted)
         unpushed = sorted(
             update.actor
             for update in scenario.updates
@@ -533,7 +581,25 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         if _blob_id(next(update.content for update in scenario.updates if update.actor == actor)) not in entry:
             verdict.violate("追加したWIは示した名前で残る", f"{actor}が追加した{run.added[actor]}がremoteに無い")
     _judge_content_conflict(repositories, scenario, run, verdict)
+    if any(update.kind == "reopen" for update in scenario.updates):
+        _judge_archive(repositories, scenario, accepted, verdict)
     return verdict
+
+
+def _judge_archive(repositories: _Repositories, scenario: _Scenario, accepted: set[str], verdict: _Verdict) -> None:
+    """共有先の先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにあることを確かめる。
+
+    pyfltr: allow-comment
+    """
+    remote = repositories.remote
+    files = set(git_repository.git_output(remote, "ls-tree", "-r", "--name-only", "main", "--", _ENTRY_DIRECTORY).splitlines())
+    ledger = git_repository.run_git(remote, "show", "main:wi-archive/202611.json", check=False).stdout
+    archived = {record["path"] for record in json.loads(ledger or "{}").values()}
+    reopened = {update.path for update in scenario.updates if update.kind == "reopen" and update.actor in accepted}
+    if files & archived or files | archived != scenario.base_files.keys() or not reopened <= files:
+        verdict.violate(
+            "再開した項目は元のパスだけにある", f"元のパス: {sorted(files)}、台帳: {sorted(archived)}、再開: {sorted(reopened)}"
+        )
 
 
 def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, run: _Run, verdict: _Verdict) -> None:
@@ -548,7 +614,7 @@ def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, ru
         update
         for update in scenario.updates
         if update.actor in run.commits
-        and update.kind != "attach"
+        and update.kind not in ("attach", "archive", "reopen")
         and update.first_seq is None
         and git_repository.git_output(repositories.path(update.clone), "show", f"{run.commits[update.actor]}^:{update.path}")
         == _base_content(update.entry).strip()
@@ -761,6 +827,8 @@ _SCENARIOS = (
     _WORKER_CONFLICT,
     _WORKER_MERGE,
     _SAME_SECOND_ADD,
+    _ARCHIVE_REOPEN,
+    _REOPEN_TWO,
     dataclasses.replace(_WORKER_EXTERNAL, key="periodic-external", periodic=True),
     dataclasses.replace(_WORKER_CONFLICT, key="periodic-conflict", periodic=True),
 )
@@ -776,6 +844,7 @@ _MUTANT = interleaving_mutants.selected(
         "merge-takes-local",
         "shared-attachment-total",
         "first-seq-always-one",
+        "archive-conflict-stops",
     ),
 )
 """既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
@@ -831,6 +900,11 @@ def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         return
     if _MUTANT == "first-seq-always-one":
         interleaving_mutants.replace(monkeypatch, filenames, "_first_seq", _MUTANT, lambda _real: lambda: 1)
+        return
+    if _MUTANT == "archive-conflict-stops":
+        interleaving_mutants.replace(
+            monkeypatch, archive_merge, "resolve", _MUTANT, lambda _real: lambda _notes, _conflicts: set()
+        )
         return
     if _MUTANT != "rebase-prefers-local":
         return

@@ -1,6 +1,6 @@
 """private-notesのrebaseで競合したファイルのうち、内容の判断が要らないものを合成して続ける。
 
-WIのファイルと経緯は`wi/entry_merge.py`、共有設定（`atk-config.json`）は本モジュールがキー単位で合成する。
+WIのファイルと経緯は`wi/entry_merge.py`、退避・再開と重なった競合は`wi/archive_merge.py`、共有設定（`atk-config.json`）は本モジュールがキー単位で合成する。
 
 共有先へ届かない間にcommitした共有設定は、復帰後の同期で共有先の上へ載せ直す。
 JSONの行単位の比較では、別々のキーの変更でも隣り合う行なら競合するため、
@@ -20,7 +20,7 @@ from typing import Any
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME as FILENAME
-from agent_toolkit._atk.wi import entry_merge, frontmatter
+from agent_toolkit._atk.wi import archive_merge, entry_merge, frontmatter
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
@@ -164,7 +164,8 @@ def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], b
         conflicts = _conflicts(notes)
         if not conflicts:
             return False
-        if not all([_resolve(notes) if name == FILENAME else _resolve_entry(notes, name) for name in conflicts]):
+        rest = set(conflicts) - archive_merge.resolve(notes, conflicts)
+        if not all([_resolve(notes) if name == FILENAME else _resolve_entry(notes, name) for name in sorted(rest)]):
             return False
         try:
             git_command.run(

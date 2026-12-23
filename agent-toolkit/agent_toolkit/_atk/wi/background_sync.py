@@ -322,7 +322,9 @@ def _rebase(notes: pathlib.Path, status: pathlib.Path, upstream: str, last_fetch
             raise
         if git_sync.continue_mergeable_rebase(notes):
             return True
-        _report(status, "recovery-required", last_fetch=last_fetch, reason="private-notesのrebaseを完了できない")
+        names = "、".join(git.lines(["-c", "core.quotepath=false", "diff", "--name-only", "--diff-filter=U"], notes) or ())
+        reason = "private-notesのrebaseを完了できない" + (f"（競合: {names}）" if names else "")
+        _report(status, "recovery-required", last_fetch=last_fetch, reason=reason)
         return False
     return True
 
