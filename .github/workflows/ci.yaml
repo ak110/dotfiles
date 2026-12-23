@@ -19,6 +19,9 @@ concurrency:
 env:
   # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
   PYTEST_TIMEOUT: "90"
+  # コンテナーのイメージはバイトコードの保存を止めている。試験は多数のPythonを起動するため、
+  # 保存しないと起動のたびに全モジュールをコンパイルし直し、toolkitの1分割のCPU時間が約1.8倍になる。空の値で保存を有効にする。
+  PYTHONDONTWRITEBYTECODE: ""
 jobs:
   common-ci-owner:
     name: common-ci-owner
