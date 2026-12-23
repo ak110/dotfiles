@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from pytools._internal import setup_mise as _setup_mise
-from pytools._internal import setup_mise_binary, setup_mise_common
+from pytools._internal import setup_mise_binary, setup_mise_common, setup_mise_tools
 from pytools._internal.setup_mise_test_helpers import (
     _EXPECTED_ENV_OVERRIDES,
     _GCLOUD_PLUGIN_INSTALL,
@@ -69,6 +69,8 @@ class TestRunMiseInstallation:
 
         monkeypatch.setattr(setup_mise_binary, "ensure_mise_installed", install)
 
+        mise_stub.handlers[("ls", "--current", "--json")] = _ls_response({"node": [{"version": "24", "installed": False}]})
+
         assert _setup_mise.run().changed is True
         assert installs == [True]
         assert mise_stub.calls_for("install")
@@ -97,8 +99,9 @@ class TestRunMiseInstallation:
             "ensure_mise_installed",
             lambda: pytest.fail("導入済み環境でインストーラーを呼んだ"),
         )
-        assert _setup_mise.run().changed is True
-        assert mise_stub.calls_for("install")
+        mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
+        assert _setup_mise.run().changed is False
+        assert not mise_stub.calls_for("install")
 
     def test_run_skips_when_installer_download_fails(
         self, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub
@@ -150,7 +153,7 @@ class TestEnsureMiseUpToDate:
     def test_self_update_invoked(self, mise_stub: _MiseSubprocessStub):
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{"version": "24"}]})
 
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
 
         self_update_calls = mise_stub.calls_for("self-update")
         assert self_update_calls and self_update_calls[0]["args"] == ["self-update", "-y"]
@@ -164,7 +167,7 @@ class TestEnsureMiseUpToDate:
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
 
         with caplog.at_level("WARNING"):
-            _setup_mise.run()
+            _setup_mise.update()
 
         assert any("self-update" in record.getMessage() for record in caplog.records if record.levelname == "WARNING")
         assert mise_stub.calls_for("install")
@@ -173,7 +176,7 @@ class TestEnsureMiseUpToDate:
         mise_stub.handlers[("self-update", "-y")] = None
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert mise_stub.calls_for("install")
 
@@ -192,7 +195,7 @@ class TestUpgradeWingetManagedMise:
         return [record for record in mise_stub.records if record["cmd"] == ["winget", *_WINGET_UPGRADE_ARGS]]
 
     def test_winget_upgrade_replaces_self_update(self, mise_stub: _MiseSubprocessStub) -> None:
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert len(self._winget_upgrades(mise_stub)) == 1
         assert not mise_stub.calls_for("self-update")
@@ -207,7 +210,7 @@ class TestUpgradeWingetManagedMise:
         )
 
         with caplog.at_level("WARNING"):
-            _setup_mise.run()
+            _setup_mise.update()
 
         assert not [record for record in caplog.records if record.levelname == "WARNING"]
         assert mise_stub.calls_for("install")
@@ -220,7 +223,7 @@ class TestUpgradeWingetManagedMise:
         )
 
         with caplog.at_level("WARNING"):
-            _setup_mise.run()
+            _setup_mise.update()
 
         assert any("winget upgrade" in record.getMessage() for record in caplog.records if record.levelname == "WARNING")
         assert mise_stub.calls_for("install")
@@ -231,7 +234,7 @@ class TestUpgradeWingetManagedMise:
         """PATHで公式インストーラー版のmiseが先行する場合は、その実体を`self-update`で更新する。"""
         monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: Path(r"C:\Users\user\AppData\Local\mise\bin\mise.exe"))
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert not self._winget_upgrades(mise_stub)
         assert mise_stub.calls_for("self-update")
@@ -249,7 +252,7 @@ class TestUpgradeWingetManagedMise:
         """WinGetの配置先以外にある`winget`という名前のディレクトリでは`self-update`を使う。"""
         monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: Path(path))
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert not self._winget_upgrades(mise_stub)
         assert mise_stub.calls_for("self-update")
@@ -263,7 +266,7 @@ class TestUpgradeWingetManagedMise:
             lambda: Path(r"C:\Users\user\AppData\Local\Microsoft\WinGet\Packages\jdx.mise_Microsoft.Winget.Source\mise.exe"),
         )
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert len(self._winget_upgrades(mise_stub)) == 1
         assert not mise_stub.calls_for("self-update")
@@ -272,10 +275,12 @@ class TestUpgradeWingetManagedMise:
         self, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub
     ) -> None:
         """WinGetで新規導入した直後も、同じ実行の更新は`self-update`ではなく`winget upgrade`を使う。"""
-        binaries = iter((None, _WINGET_MISE))
+        binaries = iter((None, _WINGET_MISE, _WINGET_MISE))
         monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: next(binaries))
+        monkeypatch.setattr(setup_mise_tools, "ensure_windows_user_path_has_shims", lambda: False)
 
         _setup_mise.run()
+        _setup_mise.update()
 
         commands = [record["cmd"][:2] for record in mise_stub.records]
         assert commands.index(["winget", "install"]) < commands.index(["winget", "upgrade"])
@@ -292,7 +297,7 @@ class TestEnsureGcloudPluginUsable:
     def test_broken_version_installs_git_plugin_before_install(self, mise_stub: _MiseSubprocessStub, version: str) -> None:
         mise_stub.handlers[("--version",)] = _version_response(version)
 
-        assert _setup_mise.run().changed is True
+        assert _setup_mise.update().changed is True
 
         args = [record["args"] for record in mise_stub.records]
         assert list(_GCLOUD_PLUGIN_INSTALL) in args
@@ -302,7 +307,7 @@ class TestEnsureGcloudPluginUsable:
     def test_unaffected_version_keeps_embedded_plugin(self, mise_stub: _MiseSubprocessStub, version: str) -> None:
         mise_stub.handlers[("--version",)] = _version_response(version)
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert not mise_stub.calls_for("plugins")
 
@@ -312,7 +317,7 @@ class TestEnsureGcloudPluginUsable:
             args=[], returncode=0, stdout="gcloud  https://github.com/jdx/vfox-gcloud  HEAD 3144d84\n", stderr=""
         )
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert not mise_stub.calls_for(*_GCLOUD_PLUGIN_INSTALL)
 
@@ -325,7 +330,7 @@ class TestEnsureGcloudPluginUsable:
         )
 
         with caplog.at_level("WARNING"):
-            _setup_mise.run()
+            _setup_mise.update()
 
         assert any("gcloud" in record.getMessage() for record in caplog.records if record.levelname == "WARNING")
         assert mise_stub.calls_for("install")
@@ -334,7 +339,7 @@ class TestEnsureGcloudPluginUsable:
         monkeypatch.setattr(_setup_mise.dotfiles_mode, "is_minimal", lambda: True)
         mise_stub.handlers[("--version",)] = _version_response("2026.10.20")
 
-        _setup_mise.run()
+        _setup_mise.update()
 
         assert not mise_stub.calls_for("plugins")
 

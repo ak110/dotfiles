@@ -82,14 +82,32 @@ def _find_launcher() -> Path | None:
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    """未導入か実行できない時だけ、公式配布のHerdrを導入する。導入済みの更新は`update`が行う。  pyfltr: allow-comment"""
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    if is_usable():
+        setup_cli_common.prepend_path(_launcher_path().parent)
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def is_usable() -> bool:
+    return setup_cli_common.is_usable(_find_launcher(), tag=_TAG)
+
+
+def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
     """公式配布のHerdrを導入または更新し、実行可能な状態を確認する。
 
     取得・導入・更新の失敗は警告を出力してスキップと数える。
     セッション内の自己更新拒否と、稼働中のサーバーの再起動を要するため導入しなかった更新は延期として返し、
     セッション終了後の手動更新を案内する。
     """
-    if dotfiles_mode.is_minimal():
-        return post_apply_outcome.PostApplyOutcome()
     with _curl_env_overrides() as env_overrides:
         return _run(client, env_overrides)
 

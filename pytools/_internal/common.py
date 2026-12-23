@@ -1,5 +1,6 @@
 import codecs
 import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -240,6 +241,30 @@ def format_cli_error(result: subprocess.CompletedProcess[str] | None) -> str:
     return " / ".join(parts) if parts else f"exit {result.returncode}"
 
 
+class DeadlineError(Exception):
+    """`deadline`の期限に達したため、コマンドを始めないか途中で止めた。  pyfltr: allow-comment"""
+
+
+_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("subprocess_deadline", default=None)
+
+
+@contextlib.contextmanager
+def deadline(at: float | None) -> Generator[None]:
+    """この中の`run_subprocess`を`time.monotonic`の値`at`までに終える。`None`は外側の期限も外す。  pyfltr: allow-comment"""
+    token = _deadline.set(at)
+    try:
+        check_deadline()
+        yield
+    finally:
+        _deadline.reset(token)
+
+
+def check_deadline() -> None:
+    limit = _deadline.get()
+    if limit is not None and time.monotonic() >= limit:
+        raise DeadlineError
+
+
 def run_subprocess(
     cmd: list[str],
     *,
@@ -264,11 +289,19 @@ def run_subprocess(
     対話入力は想定しない。標準入力は `subprocess.DEVNULL` に固定し、
     CLIがプロンプト表示により無応答状態に陥る事象を防ぐ。
 
+    `deadline`の期限が`timeout`より早い場合は、期限で止めて`DeadlineError`を送出する。  pyfltr: allow-comment
+
     `env_overrides` を指定したときは現プロセスの環境をベースに該当キーを
     上書きしたdictを `env` として渡す（`None` を渡すと現プロセスの環境を継承する）。
     """
     if env is not None and env_overrides is not None:
         raise ValueError("envとenv_overridesは同時に指定できない")
+    check_deadline()
+    limit = _deadline.get()
+    remaining = None if limit is None else limit - time.monotonic()
+    limited = remaining is not None and (timeout is None or remaining < timeout)
+    if limited:
+        timeout = remaining
     child_env: dict[str, str] | None = dict(env) if env is not None else None
     if env_overrides is not None:
         child_env = os.environ.copy()
@@ -288,6 +321,8 @@ def run_subprocess(
             stdout, stderr = process.communicate(timeout=timeout)
             return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
     except subprocess.TimeoutExpired as e:
+        if limited:
+            raise DeadlineError from e
         label = tag or cmd[0]
         rest = " ".join(cmd[1:])
         logger.info(

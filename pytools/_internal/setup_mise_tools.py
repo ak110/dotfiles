@@ -1,9 +1,11 @@
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tomllib
 import typing
 from pathlib import Path
 
@@ -170,6 +172,110 @@ def _install_next_action(result: subprocess.CompletedProcess[str]) -> str:
     return _INSTALL_NEXT_ACTION
 
 
+class MissingTools(typing.NamedTuple):
+    """設定が選ぶ版が未導入のツール。  pyfltr: allow-comment"""
+
+    absent: tuple[str, ...]
+    """どの版も導入していないツール。  pyfltr: allow-comment"""
+    outdated: dict[str, list[str]]
+    """ほかの版は導入済みのツールと、その導入済みの版（古い順）。  pyfltr: allow-comment"""
+
+
+def missing_tools(mise_bin: Path, *, cwd: Path | None) -> MissingTools | None:
+    """照会に失敗した時は`None`を返す。  pyfltr: allow-comment"""
+    current = _list_tools(mise_bin, ["--current"], cwd)
+    installed = _list_tools(mise_bin, ["--installed"], cwd)
+    if current is None or installed is None:
+        return None
+    missing = [
+        name
+        for name, entries in current.items()
+        if any(not entry.get("installed") for entry in entries)
+        and (not dotfiles_mode.is_minimal() or name in setup_mise_common.LIGHTWEIGHT_TOOLS)
+    ]
+    versions = {name: [str(entry["version"]) for entry in installed.get(name, []) if entry.get("version")] for name in missing}
+    return MissingTools(
+        tuple(name for name in missing if not versions[name]), {name: versions[name] for name in missing if versions[name]}
+    )
+
+
+def _list_tools(mise_bin: Path, options: list[str], cwd: Path | None) -> dict[str, list[dict[str, object]]] | None:
+    result = setup_mise_common.run_mise(mise_bin, ["ls", *options, "--json"], cwd=cwd)
+    if result is None or result.returncode != 0:
+        return None
+    try:
+        data = json.loads(result.stdout) if result.stdout.strip() else {}
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    return {
+        name: [entry for entry in entries if isinstance(entry, dict)]
+        for name, entries in data.items()
+        if isinstance(entries, list)
+    }
+
+
+def _global_lock_path() -> Path:
+    return Path.home() / ".config" / "mise" / "mise.lock"
+
+
+def keep_installed_versions(mise_bin: Path) -> None:
+    """更新が済むまで、導入済みの版を使えるようにする。  pyfltr: allow-comment
+
+    miseは、lockの版が未導入なら、ほかの版が導入済みでも起動に失敗する。
+    全体の設定のlockの版を導入済みの版に替えると、`latest`・`lts`・固定の版のどの指定でも、通信なしで導入済みの版に決まる
+    （lockから該当のツールを除く形では、`lts`が通信で得た新しい版に決まり、使えない）。
+    `restore_shipped_lock`か次の`chezmoi apply`が配布元の内容へ戻す。
+    """
+    missing = missing_tools(mise_bin, cwd=Path.home())
+    path = _global_lock_path()
+    if missing is None or not missing.outdated or not path.is_file():
+        return
+    original = path.read_text(encoding="utf-8")
+    kept = _with_installed_versions(original, missing.outdated)
+    if kept != original:
+        common.atomic_write_text(path, kept, tag="mise")
+
+
+def restore_shipped_lock() -> None:
+    root = common.find_dotfiles_root()
+    path = _global_lock_path()
+    if root is None or not path.is_file():
+        return
+    shipped = (root / ".chezmoi-source" / "dot_config" / "mise" / "mise.lock").read_text(encoding="utf-8")
+    if path.read_text(encoding="utf-8") != shipped:
+        common.atomic_write_text(path, shipped, tag="mise")
+
+
+def _with_installed_versions(lock: str, installed: dict[str, list[str]]) -> str:
+    kept: list[str] = []
+    replaced = False
+    for block in re.split(r"(?m)^(?=\[)", lock):
+        # 版ごとのchecksumなどを持つ下位の表は、替えた版に合わないため除く。  pyfltr: allow-comment
+        if replaced and not block.startswith("[["):
+            continue
+        replaced = False
+        tools = tomllib.loads(block).get("tools", {}) if block.startswith("[[tools.") else {}
+        for name, entries in tools.items():
+            entry = entries[0]
+            versions = installed.get(name)
+            if versions is None or entry["version"] in versions:
+                continue
+            replaced = True
+            values = {**entry, "version": _newest_for(entry.get("specifiers", []), versions)}
+            lines = [f"{key} = {json.dumps(values[key])}\n" for key in ("version", "backend", "specifiers") if key in values]
+            block = f"[[tools.{json.dumps(name)}]]\n{''.join(lines)}\n"
+        kept.append(block)
+    return "".join(kept)
+
+
+def _newest_for(specifiers: list[str], versions: list[str]) -> str:
+    """`6`のような版の指定に合うものがあれば、その中で新しい版を選ぶ。  pyfltr: allow-comment"""
+    matching = [version for version in versions if any(version.startswith(f"{specifier}.") for specifier in specifiers)]
+    return (matching or versions)[-1]
+
+
 def ensure_tools_installed(mise_bin: Path, *, enabled_tools: tuple[str, ...] | None = None) -> bool:
     """`mise install` で global/working-tree 設定のツールを取得する。
 
@@ -193,7 +299,7 @@ def ensure_tools_installed(mise_bin: Path, *, enabled_tools: tuple[str, ...] | N
         environment["MISE_ENABLE_TOOLS"] = ",".join(enabled_tools)
     result = setup_mise_common.run_mise(
         mise_bin,
-        ["install", *(setup_mise_common.LIGHTWEIGHT_TOOLS if dotfiles_mode.is_minimal() else ())],
+        ["install", *(enabled_tools or setup_mise_common.LIGHTWEIGHT_TOOLS if dotfiles_mode.is_minimal() else ())],
         timeout=setup_mise_common.MISE_INSTALL_TIMEOUT,
         cwd=working_tree_with_config(),
         extra_env=environment,

@@ -3,7 +3,7 @@
 未導入の場合は公式インストーラーを実行する。
 導入済みの場合、LinuxではAntigravity CLI自身が実行中に自動で更新するため何もしない。
 Windowsではagent-toolkitが起動するagyの自動更新を止めている（更新確認の窓がWindows Terminalを前面に出すため）ので、
-代わりに本ステップが`agy update`で更新する。
+代わりに`update`が`agy update`で更新する。
 導入の失敗は`post_apply_outcome.PostApplyOutcome`の分類に従い、警告1行を出力してスキップと数える。
 公式インストーラーは本体を`*.run.app`から取得するため、そのホストを遮断するネットワークでは導入できず、
 例外で終えると`update-dotfiles`が毎回終了コード1になって他のステップの失敗が埋もれるためである。
@@ -37,6 +37,19 @@ def _launcher_path() -> Path:
     return Path.home() / ".local" / "bin" / "agy"
 
 
+def is_usable() -> bool:
+    return setup_cli_common.is_usable(_launcher_path(), tag=_TAG)
+
+
+def update() -> post_apply_outcome.PostApplyOutcome:
+    """Windowsで導入済みの時だけ、`agy update`で更新する。  pyfltr: allow-comment"""
+    launcher = _launcher_path()
+    if not dotfiles_mode.is_minimal() and sys.platform == "win32":
+        if launcher.is_file():
+            _update(launcher)
+    return post_apply_outcome.PostApplyOutcome()
+
+
 def _update(launcher: Path) -> None:
     result = common.run_subprocess([str(launcher), "update"], timeout=_UPDATE_TIMEOUT, tag=_TAG)
     if result is None or result.returncode != 0:
@@ -48,17 +61,12 @@ def _update(launcher: Path) -> None:
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """未導入なら公式インストーラーで導入し、Windowsで導入済みなら`agy update`で更新する。  pyfltr: allow-comment"""
+    """未導入の時だけ、公式インストーラーで導入する。  pyfltr: allow-comment"""
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     launcher = _launcher_path()
     if launcher.is_file():
-        if sys.platform == "win32":
-            _update(launcher)
-        else:
-            logger.info(
-                log_format.format_status(_TAG, "導入済みのため実行しない（更新はAntigravity CLIが自動で行う）。対応不要"),
-            )
+        logger.info(log_format.format_status(_TAG, "導入済みのため実行しない。対応不要"))
         return post_apply_outcome.PostApplyOutcome()
     result, reason = setup_cli_common.run_official_installer(
         client,

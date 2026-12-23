@@ -9,6 +9,7 @@
 
 import argparse
 import contextlib
+import functools
 import io
 import logging
 import os
@@ -190,6 +191,7 @@ class _StepResult:
     reason: str | None = None
     detail: str | None = None
     deferred: bool = False
+    postponed: str | None = None
 
     reclaim_failed: bool = False
     warned: bool = False
@@ -251,11 +253,59 @@ def _install_antigravity_web_guidance() -> post_apply_outcome.PostApplyOutcome:
     return post_apply_outcome.PostApplyOutcome(changed=external_web_guidance.run("antigravity"))
 
 
+_STAGE_DEADLINE_ENV = "UPDATE_DOTFILES_STAGE_DEADLINE"
+"""`update-dotfiles`がこの段を打ち切る時刻（UNIX時刻の秒）。単独の実行では無い。  pyfltr: allow-comment"""
+
+_AFTER_UPDATES_SECONDS = 120.0
+"""更新の期限から段の打ち切りまでに、使えるかの確認と後の工程（PATHの整理など）を終える時間。  pyfltr: allow-comment"""
+
+
+def _update_deadline() -> float | None:
+    value = os.environ.get(_STAGE_DEADLINE_ENV)
+    if value is None:
+        return None
+    return time.monotonic() + float(value) - time.time() - _AFTER_UPDATES_SECONDS
+
+
+def _run_update(
+    target: str, update: Callable[[], post_apply_outcome.PostApplyOutcome], is_usable: Callable[[], bool]
+) -> post_apply_outcome.PostApplyOutcome:
+    """導入済みのツールを期限まで更新し、終わらなければ次回へ見送る。  pyfltr: allow-comment"""
+    started = False
+    try:
+        with common.deadline(_update_deadline()):
+            started = True
+            return update()
+    except common.DeadlineError:
+        if started and not is_usable():
+            return post_apply_outcome.PostApplyOutcome(
+                failure=f"時間内に終わらず更新を止めた後、{target}を使えることを確かめられない",
+                next_action="通信が安定してから`update-dotfiles`を再実行する",
+            )
+    logger.info("    時間内に終わらないため、%sの更新を次回へ見送った", target)
+    return post_apply_outcome.PostApplyOutcome(postponed=target)
+
+
+def _update_step(
+    name: str,
+    target: str,
+    update: Callable[[], post_apply_outcome.PostApplyOutcome],
+    is_usable: Callable[[], bool],
+    *,
+    full_only: bool = True,
+) -> _StepSpec:
+    return _StepSpec(
+        name, functools.partial(_run_update, target, update, is_usable), after_all_preceding=True, full_only=full_only
+    )
+
+
 _WINDOWS = ("win32",)
 _LINUX = ("linux",)
 _MISE = "mise セットアップ"
-_CODEX_CLI = "Codex CLI の導入と更新"
-_CLAUDE_CLI = "Claude Code CLI の導入と更新"
+_MISE_UPDATE = "mise 管理ツールの更新"
+_CODEX_CLI = "Codex CLI の導入"
+_CODEX_CLI_UPDATE = "Codex CLI の更新"
+_CLAUDE_CLI = "Claude Code CLI の導入"
 _AGY_CLI = "Antigravity CLI の導入"
 _AGY_PLUGIN = "Antigravity plugin の生成と登録"
 _OPENCODE_CLI = "OpenCode CLI の導入"
@@ -296,21 +346,17 @@ DEFAULT_STEPS: list[_StepSpec] = [
     # miseのinstalls・shimsを操作し、codexを起動するため診断ログの復元後に実行する。
     _StepSpec(_CODEX_CLI, setup_codex_cli.run, after=(_MISE, _CODEX_LOGS), full_only=True),
     _StepSpec(_CODEX_CLAUDE_MCP, remove_codex_claude_mcp.run, after=(_CODEX_CLI,), full_only=True),
-    # codex deleteは稼働中のCodexと数えられるため、稼働判定を使うplugin工程の後に起動する。 pyfltr: allow-comment
-    _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_CLI, _CODEX_PLUGIN), full_only=True),
     _StepSpec(_CLAUDE_CLI, setup_claude_cli.run, after=(_MISE,), full_only=True),
     _StepSpec(_AGY_CLI, setup_agy_cli.run, full_only=True),
     _StepSpec(_OPENCODE_CLI, setup_opencode_cli.run, after=(_MISE, _CODEX_CLI, _CLAUDE_CLI), full_only=True),
     _StepSpec("OpenCode toolkit の同期", install_opencode_toolkit.run, after=(_OPENCODE_CLI,), full_only=True),
-    _StepSpec("Herdr CLI の導入と更新", setup_herdr_cli.run, full_only=True),
+    _StepSpec("Herdr CLI の導入", setup_herdr_cli.run, full_only=True),
     _StepSpec(_CODEX_LINKS, setup_codex_links.run, full_only=True),
     _StepSpec(
         _CODEX_LOGS, restore_codex_logs.run, after=(_CODEX_LINKS,), platforms=_LINUX, host_resources=True, full_only=True
     ),
     _StepSpec("Git の版の確認 (Linux)", setup_git_linux.run, platforms=_LINUX),
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
-    # miseと開発環境が導入するprekを使う。  pyfltr: allow-comment
-    _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE,)),
     _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
     # 更新後に installed_plugins.json が参照するプラグインを現行として判定する。
@@ -366,6 +412,17 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("SendTo ショートカット (Windows)", setup_sendto_shortcuts.run, platforms=_WINDOWS),
     _StepSpec("メディアリモコン自動起動 (Windows/media_remote)", setup_media_remote.run, platforms=_WINDOWS),
     _StepSpec("dotfilesプラグインの反映", apply_dotfiles_plugins.run, after_all_preceding=True),
+    # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に1つずつ期限付きで行う。  pyfltr: allow-comment
+    # 1つずつ行うのは、npmとmiseの管理領域を同時に書き換えないためである。  pyfltr: allow-comment
+    _update_step(_CODEX_CLI_UPDATE, "Codex CLI", setup_codex_cli.update, setup_codex_cli.is_usable),
+    _update_step("Claude Code CLI の更新", "Claude Code CLI", setup_claude_cli.update, setup_claude_cli.is_usable),
+    _update_step("Antigravity CLI の更新", "Antigravity CLI", setup_agy_cli.update, setup_agy_cli.is_usable),
+    _update_step("Herdr CLI の更新", "Herdr CLI", setup_herdr_cli.update, setup_herdr_cli.is_usable),
+    _update_step(_MISE_UPDATE, "miseとmiseが管理するツール", setup_mise.update, setup_mise.is_usable, full_only=False),
+    # 作業ツリーのlockが指す版のprekを使う。  pyfltr: allow-comment
+    _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE_UPDATE,)),
+    # codex deleteは稼働中のCodexと数えられるため、稼働判定を使うplugin工程とCLIの更新の後に起動する。 pyfltr: allow-comment
+    _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_PLUGIN, _CODEX_CLI_UPDATE), full_only=True),
     # Gitを使う他の工程が全て終わってから更新する。  pyfltr: allow-comment
     _StepSpec("Git の更新 (Windows)", setup_git_windows.run, after_all_preceding=True, platforms=_WINDOWS),
     # bootstrapが止めたタスクを、miseの更新（mise.exeの`winget upgrade`）を含む他の工程の後に再開する。  pyfltr: allow-comment
@@ -470,6 +527,14 @@ def main(
             notices.append(
                 post_apply_outcome.PostApplyNotice(
                     f"警告が出た工程: {'、'.join(warned)}。各工程の警告にある原因を解消し、`update-dotfiles`を再実行する"
+                )
+            )
+        if postponed := [result.postponed for result in results if result.postponed is not None]:
+            notices.append(
+                post_apply_outcome.PostApplyNotice(
+                    f"時間内に終わらないため更新を見送ったツール: {'、'.join(postponed)}。"
+                    "今の版のまま使える。次回の`update-dotfiles`で更新する。",
+                    warning=False,
                 )
             )
         _record_sync_report(updated=updated, skipped=skipped, failed=failed, notices=notices)
@@ -635,7 +700,9 @@ def _execute_step(step: _StepSpec) -> tuple[_StepResult, list[str], float]:
         )
         return failure, list(ret.recommendations), time.monotonic() - started_at
     return (
-        _StepResult(name=step.name, ok=True, changed=ret.changed, notices=ret.notices, deferred=ret.deferred),
+        _StepResult(
+            name=step.name, ok=True, changed=ret.changed, notices=ret.notices, deferred=ret.deferred, postponed=ret.postponed
+        ),
         list(ret.recommendations),
         time.monotonic() - started_at,
     )

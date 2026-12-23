@@ -19,15 +19,15 @@ class TestDefaultSteps:
     _EXPECTED_PREDECESSORS: dict[str, set[str]] = {
         "mise セットアップ": {"npm/pnpm サプライチェーン対策", "bin PATH 登録 (Windows)"},
         "mise 管理ツールと重複する導入物の削除": {"mise セットアップ", "bin PATH 登録 (Windows)"},
-        "dotfiles の commit・push 検査 hook": {"mise セットアップ"},
+        "dotfiles の commit・push 検査 hook": {"mise 管理ツールの更新"},
         "pnpm サプライチェーン対策": {"mise セットアップ", "mise 管理ツールと重複する導入物の削除"},
-        "Codex CLI の導入と更新": {"mise セットアップ", "Codex 診断ログの通常ストレージ復元 (Linux)"},
+        "Codex CLI の導入": {"mise セットアップ", "Codex 診断ログの通常ストレージ復元 (Linux)"},
         "Codex 診断ログの通常ストレージ復元 (Linux)": {"Codex リンクの同期"},
-        "Codex の Claude MCP 登録削除": {"Codex CLI の導入と更新"},
-        "Codex plugin snapshot の生成": {"Codex CLI の導入と更新"},
-        "Codex 古いセッションの削除": {"Codex CLI の導入と更新", "Codex plugin のインストール"},
-        "Claude Code CLI の導入と更新": {"mise セットアップ"},
-        "OpenCode CLI の導入": {"mise セットアップ", "Codex CLI の導入と更新", "Claude Code CLI の導入と更新"},
+        "Codex の Claude MCP 登録削除": {"Codex CLI の導入"},
+        "Codex plugin snapshot の生成": {"Codex CLI の導入"},
+        "Codex 古いセッションの削除": {"Codex CLI の更新", "Codex plugin のインストール"},
+        "Claude Code CLI の導入": {"mise セットアップ"},
+        "OpenCode CLI の導入": {"mise セットアップ", "Codex CLI の導入", "Claude Code CLI の導入"},
         "OpenCode toolkit の同期": {"OpenCode CLI の導入"},
         "Antigravity plugin の生成と登録": {"Antigravity CLI の導入", "Codex plugin snapshot の生成", "Gemini 設定"},
         "Antigravity Web品質ガイド": {"Antigravity CLI の導入"},
@@ -37,7 +37,7 @@ class TestDefaultSteps:
             "Codex リンクの同期",
             "旧配布物の削除",
         },
-        "Claude Code plugin のインストール": {"Claude Code CLI の導入と更新", "Codex plugin snapshot の生成"},
+        "Claude Code plugin のインストール": {"Claude Code CLI の導入", "Codex plugin snapshot の生成"},
         "Claude Code plugin cache の旧版削除": {"Claude Code plugin のインストール"},
         "agents_serverのuv環境ウォームアップ": {
             "Antigravity plugin の生成と登録",
@@ -45,15 +45,22 @@ class TestDefaultSteps:
             "Codex plugin のインストール",
             "agent-toolkit 状態ディレクトリのACL修復 (Windows)",
         },
-        "旧Codex User scope MCP登録の移行": {"Claude Code CLI の導入と更新", "Codex plugin のインストール"},
+        "旧Codex User scope MCP登録の移行": {"Claude Code CLI の導入", "Codex plugin のインストール"},
         "Claude 設定": {"Claude Code plugin のインストール", "旧Codex User scope MCP登録の移行"},
-        "claude-statusline バイナリの取得": {"Codex CLI の導入と更新"},
+        "claude-statusline バイナリの取得": {"Codex CLI の導入"},
         "libarchive (Windows)": {"mise セットアップ"},
         "agents_server 旧世代の片付け": {"agents_serverのuv環境ウォームアップ"},
         "atk config の資格情報の難読化": {"agents_server 旧世代の片付け"},
         "atk serve の導入設定": {"Claude Code plugin のインストール", "agents_serverのuv環境ウォームアップ"},
         "一時ファイルの経過削除タイマー セットアップ (Linux)": {"atk serve の導入設定"},
     }
+    _UPDATE_STEPS = (
+        "Codex CLI の更新",
+        "Claude Code CLI の更新",
+        "Antigravity CLI の更新",
+        "Herdr CLI の更新",
+        "mise 管理ツールの更新",
+    )
     _WINDOWS_STEPS = {
         "bin PATH 登録 (Windows)",
         "MSYS 環境変数 (Windows)",
@@ -92,6 +99,7 @@ class TestDefaultSteps:
         assert steps[-1].name == "ユーザー PATH 整理 (Windows)"
         assert [step.name for step in steps if step.after_all_preceding] == [
             "dotfilesプラグインの反映",
+            *self._UPDATE_STEPS,
             "Git の更新 (Windows)",
             "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
             "ユーザー PATH 整理 (Windows)",
@@ -137,15 +145,17 @@ class TestDefaultSteps:
 
         assert all(result.ok for result in results)
         assert calls.count(plugin.name) == 1
-        if platform == "win32":
-            assert calls[-4:] == [
-                plugin.name,
-                "Git の更新 (Windows)",
-                "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
-                "ユーザー PATH 整理 (Windows)",
-            ]
-        else:
-            assert calls[-1] == plugin.name
+        prune = "Codex 古いセッションの削除"
+        after = calls[calls.index(plugin.name) + 1 :]
+        assert after.index(prune) > after.index("Codex CLI の更新")
+        after.remove(prune)
+        after.remove("dotfiles の commit・push 検査 hook")
+        windows_only = [
+            "Git の更新 (Windows)",
+            "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
+            "ユーザー PATH 整理 (Windows)",
+        ]
+        assert after == [*self._UPDATE_STEPS, *(windows_only if platform == "win32" else [])]
 
     def test_platform_declarations(self) -> None:
         steps = post_apply.DEFAULT_STEPS  # noqa: SLF001

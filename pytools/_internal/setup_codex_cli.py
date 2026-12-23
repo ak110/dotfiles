@@ -34,14 +34,32 @@ _ADMIN_SKILLS = Path("/etc/codex/skills")
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    """未導入か実行できない時だけ、公式のCodexを導入する。導入済みの更新は`update`が行う。  pyfltr: allow-comment"""
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    if is_usable():
+        setup_cli_common.prepend_path(codex_runtime.visible_bin_dir())
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def is_usable() -> bool:
+    return setup_cli_common.is_usable(codex_runtime.find_standalone_launcher(), tag="codex")
+
+
+def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
+    if dotfiles_mode.is_minimal():
+        return post_apply_outcome.PostApplyOutcome()
+    return _install(client)
+
+
+def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
     """公式のCodexを導入または更新する。
 
     動作確認後にnpmで導入したCLIを案内し、miseから移行する。
     取得・導入・更新と動作確認の失敗は警告を出力してスキップと数える。
     miseで導入したCodexの撤去、公式パッケージの整理、中継の再生成の失敗は失敗と数える。
     """
-    if dotfiles_mode.is_minimal():
-        return post_apply_outcome.PostApplyOutcome()
     _report_missing_admin_skills()
     # 公式インストーラーは、導入先の配置が不完全な場合に導入先のパッケージを削除して入れ直すため、
     # 公式パッケージ全体を置き換える。移行元の削除先は移行の中で照会して判定する。

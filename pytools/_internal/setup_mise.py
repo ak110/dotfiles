@@ -11,9 +11,11 @@ import platformdirs
 from agent_toolkit._common import dotfiles_mode
 
 from pytools._internal import (
+    common,
     log_format,
     post_apply_cache,
     post_apply_outcome,
+    setup_cli_common,
     setup_desktop_commander_mcp,
     setup_mise_binary,
     setup_mise_common,
@@ -29,10 +31,9 @@ from pytools._internal.setup_mise_tools import (
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """Mise セットアップを実行する。
+    """mise本体と、どの版も導入していない管理ツールを導入する。導入済みのツールの更新は`update`が行う。  pyfltr: allow-comment
 
-    mise本体と管理ツールの導入・更新・整理の失敗は警告を出力してスキップと数え、
-    `mise trust`とユーザーPATHの書き換えの失敗は失敗と数える。
+    導入の失敗は警告を出力してスキップと数え、`mise trust`とユーザーPATHの書き換えの失敗は失敗と数える。
     """
     mise_bin = find_mise_binary()
     if mise_bin is None:
@@ -51,11 +52,68 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
     changed = False
     failures: list[str] = []
-    changed |= setup_mise_binary.ensure_mise_up_to_date(mise_bin)
     try:
         changed |= setup_mise_tools.ensure_working_tree_trusted(mise_bin)
     except setup_mise_common.SettingError as error:
         failures.append(str(error))
+    cwd = working_tree_with_config()
+    missing = setup_mise_tools.missing_tools(mise_bin, cwd=cwd)
+    if missing is None:
+        # 古いmiseは設定の`min_version`を満たさず、一覧も返さない。本体の更新から行う。  pyfltr: allow-comment
+        changed |= _maintain(mise_bin)
+    else:
+        if not dotfiles_mode.is_minimal():
+            changed |= setup_mise_tools.ensure_global_node(mise_bin)
+        if missing.absent:
+            changed |= setup_mise_binary.ensure_gcloud_plugin_usable(mise_bin) if not dotfiles_mode.is_minimal() else False
+            skipped = setup_mise_gcloud.skip_install(mise_bin, cwd=cwd)
+            targets = tuple(
+                name for name in missing.absent if skipped is None or not skipped.enabled_tools or name in skipped.enabled_tools
+            )
+            if targets:
+                changed |= setup_mise_tools.ensure_tools_installed(mise_bin, enabled_tools=targets)
+        setup_mise_tools.keep_installed_versions(mise_bin)
+    if setup_mise_common.is_windows():
+        try:
+            changed |= setup_mise_tools.ensure_windows_user_path_has_shims()
+        except setup_mise_common.SettingError as error:
+            failures.append(str(error))
+    return post_apply_outcome.PostApplyOutcome(
+        changed=changed,
+        failure=" / ".join(failures) or None,
+        next_action="問題を解消した後に`update-dotfiles`を再実行する。" if failures else None,
+    )
+
+
+def update() -> post_apply_outcome.PostApplyOutcome:
+    """mise本体と管理ツールを更新し、使わない版を整理する。  pyfltr: allow-comment
+
+    失敗は警告を出力してスキップと数える。
+    更新が済まなかったツールは、導入済みの版のまま使えるようにする。
+    """
+    mise_bin = find_mise_binary()
+    if mise_bin is None:
+        return post_apply_outcome.PostApplyOutcome()
+    setup_mise_tools.restore_shipped_lock()
+    try:
+        return post_apply_outcome.PostApplyOutcome(changed=_maintain(mise_bin))
+    finally:
+        with common.deadline(None):
+            setup_mise_tools.keep_installed_versions(mise_bin)
+
+
+def is_usable() -> bool:
+    """本体と、導入済みのツールを起動できるかを返す。  pyfltr: allow-comment"""
+    mise_bin = find_mise_binary()
+    if not setup_cli_common.is_usable(mise_bin, tag="mise"):
+        return False
+    assert mise_bin is not None
+    missing = setup_mise_tools.missing_tools(mise_bin, cwd=Path.home())
+    return missing is not None and not missing.outdated
+
+
+def _maintain(mise_bin: Path) -> bool:
+    changed = setup_mise_binary.ensure_mise_up_to_date(mise_bin)
     if not dotfiles_mode.is_minimal():
         changed |= setup_mise_tools.ensure_global_node(mise_bin)
         changed |= setup_mise_binary.ensure_gcloud_plugin_usable(mise_bin)
@@ -82,16 +140,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         changed |= pruned and not dotfiles_mode.is_minimal()
         if skipped is None and installed and pruned and (key := _maintenance_key(mise_bin)) is not None:
             post_apply_cache.save("mise-tools", key)
-    if setup_mise_common.is_windows():
-        try:
-            changed |= setup_mise_tools.ensure_windows_user_path_has_shims()
-        except setup_mise_common.SettingError as error:
-            failures.append(str(error))
-    return post_apply_outcome.PostApplyOutcome(
-        changed=changed,
-        failure=" / ".join(failures) or None,
-        next_action="問題を解消した後に`update-dotfiles`を再実行する。" if failures else None,
-    )
+    return changed
 
 
 def _maintenance_key(mise_bin: Path) -> str | None:
