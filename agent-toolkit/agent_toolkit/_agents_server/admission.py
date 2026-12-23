@@ -105,7 +105,11 @@ class AdmissionTimeout(ActionableError):
     def __init__(self, waited: float, reason: str) -> None:
         super().__init__(
             f"起動の許可を{waited:.0f}秒待っても空きが出なかったため、担当を起動していない: {reason}",
-            next_action="担当は作られていないので、同じ依頼をもう一度出せる。急がない仕事は、動いている担当が終わってから出す",
+            next_action=(
+                "担当は作られていないので、同じ依頼をもう一度出せる。"
+                "`start`で出し直すと列の最後に並ぶので、`start_submit`（CLIは`atk agents start-submit`）で頼み、"
+                "空くまで順番を保って待つ"
+            ),
         )
         delivery_class.mark(self, delivery_class.RESENDABLE)
 
