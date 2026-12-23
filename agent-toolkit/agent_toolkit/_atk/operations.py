@@ -119,6 +119,9 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
                 priority = min(priority, 3)
             elif name == "serve" and (match := _JOURNAL_LOG.match(message)):
                 priority = min(priority, _LEVELS.get(match[1], 6))
+            elif name == "serve" and data.get("SYSLOG_IDENTIFIER") == "atk-serve" and data.get("_TRANSPORT") == "stdout":
+                # 例外の詳細の行も同じ重大度で届く。1件のエラーを行の数だけ数えない。  # pyfltr: allow-comment
+                priority = 6
         else:
             stamp = datetime.datetime.fromisoformat(data["time"])
             if stamp.tzinfo is None:

@@ -122,7 +122,7 @@ Codexでの登録は`agent-toolkit/hooks/hooks.codex.json`、Claude Codeでの�
 | plugin `SubagentStop/subagent_stop_advisor` | 空の完了報告での終了をブロックする | 対応 | 対応。空の完了報告をブロックし、内部返却の言語は判定しない |
 | plugin `SessionEnd/session_end_cleanup` | 期限を過ぎたセッション状態を回収する。会話を破棄するときだけ、そのセッションの状態を削除する | 対応 | 対応。終了理由が`other`固定のため、期限切れ状態の回収だけを実行する |
 | plugin `Interrupt/session_activity` | ターンの中断を受け取り、会話の活動記録でその担当を入力待ちにする | 該当なし（Codexだけのイベント） | 対応 |
-| plugin `Stop/stop` | 最終応答の言語、`atk run-skill`の報告の未保存、観測していない`agents_server`の作業、人間の発話への可視の応答の欠落、権限拒否、未配送のタスク完了通知を、終了を止めずに知らせる（`atk run-skill`の報告は、未保存で成果がそろった時だけ続行を求める） | 対応 | 部分対応。最終応答の言語と`atk run-skill`の報告だけを判定し、警告は`systemMessage`へ返す |
+| plugin `Stop/stop` | 最終応答の言語、`atk run-skill`の報告の未保存、観測していない`agents_server`の作業、人間の発話への可視の応答の欠落、権限拒否、未配送のタスク完了通知を、終了を止めずに知らせる（手元への保存を確認できない時は、`atk run-skill`も終了コード1で失敗にする） | 対応 | 部分対応。最終応答の言語と`atk run-skill`の報告だけを判定し、警告は`systemMessage`へ返す |
 | plugin `UserPromptSubmit/user_prompt_submit` | 実入力・手動スキル起動を記録し、例示・調査語の注記の反復を抑える | 対応 | 対応。sessionTitleは付けない |
 | plugin `PermissionRequest/permissionrequest` | 全ツールの確認ダイアログを自動許可し、許可した要求をJSON Lines形式のログへ記録する | 対応 | 非対応。`approvalPolicy: "never"`では危険と判定するコマンドを承認なしに拒否し、PermissionRequest hookを呼ばない。Codex委譲先の標準手順は承認を要しないコマンドで組む |
 | plugin `PostToolUseFailure/posttooluse` | Bashのバックグラウンド実行が失敗した応答にもタスク識別子が含まれる場合は、バックグラウンドタスクの所有記録へ保存する。失敗を成功済み検証として記録しない | 対応 | 非対応。対応するイベントが存在しない |
@@ -165,7 +165,8 @@ atk config set codex_payg_weekly_budget_usd 20
   使う端末ごとに`config.toml`へproviderを定義し、その端末で登録する。
   ChatGPTのtokenをAPIキーとして使わない。
   API料金は接続先の課金規則に従い継続中のセッションにも発生する。
-  直接起動したCodexと`atk run-skill`の接続先は変えない
+  直接起動したCodexの接続先は変えない。
+  `atk run-skill`のCodexは[役割ごとの接続順](claude-code-connections.md#役割ごとの接続順)に従い、サブスクリプションで起動できない時は週予算の内で従量課金も使う
 
 ## 利用上限後の再開
 
@@ -179,17 +180,7 @@ Codexの週の利用枠は、初回方針では取り置かず、適した仕事
 エージェントが期間配分の見直しでCodexの取り置き（手動利用のために残す週の利用枠の割合）を決めた場合だけ、`agents_server`は週次使用率が「100 − 取り置き」に達すると、サブスクリプションを使うCodex委譲の新規起動と既存のセッションの次turnを止める。
 実行中turnは止めない。
 新規起動はClaudeなど次の候補へ進み、既存のセッションへの送信は理由と次回リセット時刻を返す。
-以前のアカウント別設定`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`と、プランごとの既定の取り置き閾値は廃止した（保存済みの値は読まない）。
-アカウント別設定`codex_auto_reset`（初期値`false`）がONのアカウントでは方針によらず取り置かず、委譲は週次の利用上限まで続けて上限到達時にリセット権があれば1回使って続ける。
-ただし、エージェントが期間配分の見直しで今の週の期間はリセット権を温存すると決めた間は、上限に届いても自動では使わず、在庫がないときと同じく扱う。
-温存は、週の期間の始め直し（定期回復、全体リセット、権利の使用）、温存をやめる見直し、アカウントの切り替えで解ける。
-全体リセットは、OpenAIが選んだアカウントの利用枠を一斉に戻すリセットで、在庫に入らず行使も要らず、いつ来るかは事前に分からない。
-温存中の権利は、ユーザーがCodexの画面から自分で使える。
-温存中かは`atk config usage`で確認でき、温存中だけ`Codex リセット権の使用`の行が出る。
-温存はホストごとに保存され、同じアカウントを使う別のホストでは、そのホストの見直しが判断する。
-別のホストは、そのホストの見直しが温存を保存するまでは、上限に届くと権利を使う。
-どのような時に温存するかは[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)のリセット権の項にある。
-在庫がないときは上限での待機の方針に従い待つか、理由と次回リセット時刻を返して止まる。
+`codex_auto_reset`がONの時の扱いと、リセット権を使うか温存するかは、[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)の「リセット権」にある。
 サブスクリプションで起動する新規の委譲では、取り置きの有効・無効によらず、観測でCodexの利用枠（5時間枠と週の利用枠）が上限に達していると分かっている間はCodexを起動せずにClaudeなど次の候補へ進む。
 例外は2つあり、どちらでも従来どおりCodexを起動する。
 1つは上限での待機の方針が解除を待つ種類の上限（初回方針では5時間枠）で、起動して解除を待つ。
@@ -208,11 +199,6 @@ Codexのfast mode（高速の処理）を使うかは設定で決めず、エー
 
 `atk config show`では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
 期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
-
-旧設定キー`codex_fast_mode`は廃止した。
-保存済みの値（`auto`・`true`・`false`のどれでも）と環境変数`AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE`は読み込み時に無視し、速度にも編集欄にも反映しない。
-`atk config set`・`get`・`temporary set`で指定すると、変更できないキーとして拒否する。
-共有設定やアカウント行に残った値は消さなくても動作に影響しない。
 
 ## Codex CLI本体
 

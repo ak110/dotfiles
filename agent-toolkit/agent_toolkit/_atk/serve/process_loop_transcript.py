@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import pathlib
 import re
 import typing
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
@@ -101,10 +102,21 @@ def read_page(
     limit: int,
     claude_home: pathlib.Path,
     codex_home: pathlib.Path,
+    after: Sequence[int] | None = None,
 ) -> Page:
-    """`before`より前の発話を新しい側から`limit`件以上（1行の発話は分けない）読み、古い順で返す。  pyfltr: allow-comment"""
+    """`before`より前の発話を新しい側から`limit`件以上（1行の発話は分けない）読み、古い順で返す。  pyfltr: allow-comment
+
+    `after`（読み終えた最後の発話の`position`）を渡すと、その発話を含む行まで読んで止め、古い記録を読み直さない。
+    その位置に今も発話が無ければ、記録が替わったとみなして`after`を使わない。
+    """
     history = generations(directory)
     numbers = [number for number, _ in history]
+
+    @functools.cache
+    def records_of(session_id: str) -> list[tuple[str, pathlib.Path, int]]:
+        return _records(session_id, directory, claude_home, codex_home)
+
+    floor = None if after is None else _floor(history, after, records_of)
     if before is not None and before.generation not in numbers:
         raise ValueError(f"世代{before.generation}は歴代のオーケストレーターに無い")
     last = numbers.index(before.generation) if before is not None else len(history) - 1
@@ -113,10 +125,12 @@ def read_page(
     for position in range(last, -1, -1):
         number, session_id = history[position]
         end = before.offset if before is not None and number == before.generation else None
-        for engine, path, base in reversed(_records(session_id, directory, claude_home, codex_home)):
+        lower = floor.offset if floor is not None and number == floor.generation else None
+        for engine, path, base in reversed(records_of(session_id)):
             if end is not None and end <= base:
                 continue
-            for offset, line in _lines_before(path, None if end is None else end - base):
+            first = 0 if lower is None else max(0, lower - base)
+            for offset, line in _lines_before(path, None if end is None else end - base, first):
                 events = _utterances(engine, line)
                 if not events:
                     continue
@@ -128,15 +142,43 @@ def read_page(
                 if count >= limit:
                     more = start > 0 or position > 0
                     return Page(_oldest_first(pages), Cursor(number, start) if more else None)
+                if start == lower:
+                    return Page(_oldest_first(pages), None)
     return Page(_oldest_first(pages), None)
+
+
+def _floor(
+    history: list[tuple[int, str]],
+    after: Sequence[int],
+    records_of: Callable[[str], list[tuple[str, pathlib.Path, int]]],
+) -> Cursor | None:
+    """`after`の発話が今も同じ位置にあれば、その行頭を返す。  pyfltr: allow-comment"""
+    generation, target, ordinal = after
+    session_id = dict(history).get(generation)
+    if session_id is None:
+        return None
+    for engine, path, base in reversed(records_of(session_id)):
+        if target < base:
+            continue
+        with contextlib.suppress(FileNotFoundError), path.open("rb") as stream:
+            stream.seek(max(0, target - base - 1))
+            if target > base and stream.read(1) != b"\n":
+                return None
+            if 0 <= ordinal < len(_utterances(engine, stream.readline())):
+                return Cursor(generation, target)
+        return None
+    return None
 
 
 def _oldest_first(pages: list[list[dict[str, typing.Any]]]) -> list[dict[str, typing.Any]]:
     return [event for events in reversed(pages) for event in events]
 
 
-def _lines_before(path: pathlib.Path, end: int | None) -> Iterator[tuple[int, bytes]]:
-    """`end`より前の完全な行を行頭の位置と新しい順に返す。`None`は書きかけの最終行を除く末尾。  pyfltr: allow-comment"""
+def _lines_before(path: pathlib.Path, end: int | None, first: int = 0) -> Iterator[tuple[int, bytes]]:
+    """行頭の位置`first`から`end`より前までの完全な行を、行頭の位置と新しい順に返す。
+
+    `end`の`None`は書きかけの最終行を除く末尾。  pyfltr: allow-comment
+    """
     try:
         stream = path.open("rb")
     except FileNotFoundError:
@@ -146,8 +188,8 @@ def _lines_before(path: pathlib.Path, end: int | None) -> Iterator[tuple[int, by
         position = size if end is None else min(end, size)
         carry = b""
         trim = end is None
-        while position > 0:
-            start = max(0, position - CHUNK_BYTES)
+        while position > first:
+            start = max(first, position - CHUNK_BYTES)
             stream.seek(start)
             block = stream.read(position - start) + carry
             position = start
@@ -160,10 +202,10 @@ def _lines_before(path: pathlib.Path, end: int | None) -> Iterator[tuple[int, by
                 block = block[: cut + 1]
                 trim = False
             parts = block.split(b"\n")
-            carry = parts[0] if start > 0 else b""
-            offset = start + len(carry) + 1 if start > 0 else 0
+            carry = parts[0] if start > first else b""
+            offset = start + len(carry) + 1 if start > first else first
             located: list[tuple[int, bytes]] = []
-            for line in parts[1:] if start > 0 else parts:
+            for line in parts[1:] if start > first else parts:
                 located.append((offset, line))
                 offset += len(line) + 1
             for offset, line in reversed(located):

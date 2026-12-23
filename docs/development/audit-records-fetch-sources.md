@@ -45,21 +45,6 @@
 一覧では成功時の `results[]` と、未取得時の診断を区別する。
 HTTP 429やブロックの応答を受けたら、同じ会話では再試行せず、他経路にも切り替えない。
 
-## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年10月10日
-
-2026年10月10日、FxEmbedの公開原本を読解した。
-[API introduction](https://github.com/FxEmbed/FxEmbed/blob/main/docs/src/content/docs/api/introduction.mdx)のResponse Formatは、HTTP状態とは別に`code`を確認する必要を説明する。
-v1の応答実装（[src/embed/status.ts](https://github.com/FxEmbed/FxEmbed/blob/main/src/embed/status.ts)）は数値の`code`、200の`OK`、401・404・503・500の失敗を分岐し、API応答のHTTP状態にも`code`を設定する。
-これを根拠に、最終HTTP 200かつ数値のcode 200という採用条件を手順へ明示した。
-v1は`/:handle/status/:id`、v2は`/2/`付きであり、v1の応答構造をv2へ読み替えない。
-これは公式実装の読解の記録で、通信失敗や写真なしの実通信は再現していない。
-元ホストの取得条件（X直接取得のHTTP 402など）はその環境の記録であり、全ホスト共通の仕様ではない。
-
-再検証では前記原本の応答生成を取得して`code`の扱いを確かめる。
-通信を試す場合は公開投稿のURL・最終URL・HTTP状態・応答本文を保存し、最終HTTP 200と数値の`code` 200の両方を確認する。
-HTTPだけの成功、codeの不一致・欠落・型の違い、通信とJSONの失敗、必要属性の欠落を未取得として区別する。
-成功応答で写真がない場合の「写真なし」と、写真の取得失敗も区別する。
-
 ## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年11月10日
 
 2026年11月10日、Bash 5.2.37、jq 1.8.2、curl 8.14.1で、保存済みJSONから写真URLを変数へ取得し、引用付きの変数展開で渡す例を確認した。

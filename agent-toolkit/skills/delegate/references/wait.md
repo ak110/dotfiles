@@ -1,6 +1,6 @@
-# 委譲先の待機と停滞の扱い
+# 委譲先の待機・継続・復旧
 
-委譲先とバックグラウンド処理の完了を漏れなく1回ずつ回収し、稼働中担当の誤停止やフォアグラウンド待機での拘束を防ぐ基準を示す。
+委譲先とバックグラウンド処理の完了を漏れなく1回ずつ回収し、稼働中の担当の誤停止、二重実行、書き込みの競合を防ぐ基準を示す。
 
 ## 待機手段の選択
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | 自分が`agents_server`で起動または引き取った子 | `atk agents wait`（単独コマンドで実行） |
 | 常駐の`process-loop`のオーケストレーターが起動した子 | 待たずにturnを終え、スーパーバイザーの通知で再開する |
-| `handoff_from`で引き継いだ子 | `collect_handoff`（`expired`でも前任の子が残る時は`agent-toolkit:delegate/references/continuation.md`「後任の起動と子の回収」） |
+| `handoff_from`で引き継いだ子 | `collect_handoff`（`expired`でも前任の子が残る時は「後任の起動と子の回収」） |
 | Claude Code `Agent` / バックグラウンドタスク | 完了通知（必要に応じ`atk wait-background`） |
 | Codex組み込み委譲 / `exec_command` | `wait_agent` / 同一ターン内の`write_stdin`・`functions.wait` |
 | ユーザー回答待ちUWI | 背景での`atk wi wait --uwi <ファイル名> --timeout <秒>` |
@@ -25,12 +25,12 @@
 
 ## 他の主体の作業を待つ場合
 
-- **他の主体の作業を待つ場合**: CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了・失敗・停滞を終了条件に含めた上限付きバックグラウンド待機を使う（固定`sleep`は数秒のレート制限待ち等に限定する）。
+CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了・失敗・停滞を終了条件に含めた上限付きバックグラウンド待機を使う（固定`sleep`は数秒のレート制限待ち等に限定する）。
 
 ### 成果物側の観測
 
 共有ディレクトリの更新時刻だけで生存を推測せず、自分の呼び出しが返した識別子と`atk agents show`の活動状態（API自動再試行中・利用上限待機中・ツール実行中は正常稼働として待つ）で切り分ける。
-  本当に無活動で停滞が確定した自分が所有するタスクだけを停止して引き取り、他セッション所有のプロセスは停止しない。
+本当に無活動で停滞が確定した自分が所有するタスクだけを停止して引き取り、他セッション所有のプロセスは停止しない。
 
 ## 終了コードと呼び出しの失敗
 
@@ -41,3 +41,25 @@
 
 `send_message`がタイムアウトや`reply_ambiguous`になった時は無闇に再送せず、`atk agents show <session_id> --delivery-id <delivery_id>`で`delivery.mark`を確認する。
 `accepted`なら待機し、`not_delivered`なら同一`delivery_id`で再送し、`unconfirmed`なら`session-review-prepare --agents-session-id <session_id> --conversation-only`で到着を確認する。
+
+### 起動の成否が不明な時
+
+`start_submit`の結果が`unknown`なら、起動を依頼したセッションで同じ要求IDを`start_status`に渡して照会し、分かるまで別のIDで起動しない。
+一覧にないことや時間切れだけでは、起動しなかったとは扱わない。
+`started`は起動の成立だけを示すので、担当の状態は返った`session_id`を`show`で確かめる。
+過去の受付は、状態ディレクトリの`services/agents-server/start-requests/<要求ID>`と`agents-server.log`で確かめる。
+分からないままなら、委譲先は要求IDと診断を委譲元へ返し、最上位ではその起動を保留して他の作業を続ける。
+
+## 継続と新規起動
+
+- 同じタスクの未完作業・指摘対応・再レビューで`model_type`が一致する間は、同一`session_id`へ`send_message`で差分だけを追送する。
+  配送が未確定の追送がある時は「追送の配送が未確定の場合」で先に確定させる。
+- `model_type`変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・`cwd`消失時は新規起動（または前任終了確認後の`start(handoff_from=前任ID)`）へ切り替える。
+- 安全方針拒否を隠して別モデルへ迂回させることはせず、質問や提案のたびに稼働中担当を強制終了しない。
+- Codex組み込み委譲やMCP再起動後（`owner_lost`・`turn_unobserved`）では、元担当の終了と書込解放を確かめるまで同じ作業ツリーへ新担当を重ねない。
+
+## 後任の起動と子の回収
+
+- 前任へ未達となった`reply_handoff_required`の指示は候補適合を確認して後任へ1回送り、終了済み担当から別作業を引き継ぐ時だけ`new_assignment=true`を付ける。
+- `handoff_from`で引き継いだ直属の子は`collect_handoff`、自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完了条件を満たしていれば再起動せず引き取る。
+  `collect_handoff`が`expired`を返しても前任の未回収の子が残る時は、MCPの`transfer_ownership`に`predecessor_session_id`（前任のID）を渡して引き取り、`atk agents wait`で受け取る。

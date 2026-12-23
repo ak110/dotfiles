@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import contextvars
 import dataclasses
 import json
 import math
@@ -192,7 +193,11 @@ def peer_usage(
     left: list[tuple[str, float]] = []
     failures: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(hosts))) as pool:
-        futures = {host: pool.submit(_peer_usage, host, engine, account, week_start) for host in hosts}
+        # `atk serve`の集約したSSH接続はアプリの文脈から選ぶ。  # pyfltr: allow-comment
+        # 文脈を引き継がないと、取得のたびに新しいSSH接続を作る。  # pyfltr: allow-comment
+        futures = {
+            host: pool.submit(contextvars.copy_context().run, _peer_usage, host, engine, account, week_start) for host in hosts
+        }
         for host, future in futures.items():
             try:
                 peer = future.result()

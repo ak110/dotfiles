@@ -46,7 +46,7 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 - テストの配置は`.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」に従う。
 - agent-toolkitの中でGitを起動するときは`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
 - 保存済みの計画とAWIを読む共通の解析（見出し・表・計画メタ情報・原因分析の行頭語）と、`atk wi add`が原因分析の`再発:`の行を確かめる検査は`agent-toolkit/agent_toolkit/_plan/structure/`にある。
-  現行の計画の成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`が定める。
+  現行の計画の成果物契約は`agent-toolkit/skills/process-wi/references/lane.md`「複数のWIの一覧を作る時」が定める。
   解析の追加では、見出しの親子、コードブロック、段落と表の構文境界をテスト入力へ加える。
 
 ## 設定キーとWIのfrontmatterを増やす判断
@@ -134,7 +134,7 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 
 ## 保存済みの計画の読み取り
 
-現行の計画の必須項目は`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」に従う。
+現行の計画の必須項目は`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」に従う。
 後方互換の破綻を防ぐため保存済みの旧形式計画は`atk serve`の表示と参照だけに使い、構造の検査の対象にしない。
 
 ## atk serveの静的資産

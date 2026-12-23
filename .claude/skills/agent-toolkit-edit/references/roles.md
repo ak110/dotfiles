@@ -25,7 +25,8 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
   担当が返却までに行う作業は手順の節へ置く（生成は担当の作業と読める文を拒否する）。
 - 完了、続行不能、通知、追加の報告の共通の返却契約と、省略できる行の扱いは、`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」が持つ。
   同節は軽量の起動にも自動で届く。
-  開き直しの費用を防ぐため、`## 出力`からは「起動時に届いた「返却形式の受け渡し」」と指し、届かないホスト組み込みの委譲のために、届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読むと添える。
+  `## 出力`からは「起動時に届いた「返却形式の受け渡し」」と指す。
+  届かないホスト組み込みの委譲での読み方は、`agent-toolkit:delegate/SKILL.md`「実行手段」の1か所だけに書く。
 
 ## agents_serverのfrontmatter
 
@@ -48,7 +49,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 - 統合対象の誤除外を防ぐため、作業ツリー外（managed-temp・引き継ぎ記録・private-notes）だけに書込が閉じる役割のみ`writes_worktree: false`とし、それ以外は`true`にする。
   新しい役割は書き込み先を明確にし、`writes_worktree`を明示する。
 - `atk lane integrate`は、`false`の担当を書き込み主体の対象から除く。
-- 軽量の起動で届く規範とスキルは`agent-toolkit:atk-mode/references/agent-documents.md`の配送範囲の表で確かめ、必要な判定基準と手順は役割文書の中で完結させる。
+- 軽量の起動で届く規範とスキルは`.claude/skills/agent-toolkit-edit/references/agent-documents.md`の配送範囲の表で確かめ、必要な判定基準と手順は役割文書の中で完結させる。
 - `explore`のmodeでは、すべてのバックエンドで通常の読み取りのコマンドと読み取り用のMCPを使える。
   対象の成果物、委譲の入力、ユーザーデータの変更の禁止は共通のプロンプトから指示し、実行環境が管理するキャッシュ、内部状態、保存出力とは区別する。
 - 同じリビジョンの資料どうしの比較など、役割固有の検収に必要な保存資料は入力の契約の中に保つ。
@@ -68,6 +69,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 ## 起動対象と入力の案内
 
+- 常駐サービスのコードだけが起動して結果を受け取る役割（`agent_toolkit/_common/task_documents.py`の`SERVER_LAUNCHED_ROLES`）は、委譲元が読む契約を持たない。
 - `<役割名>.parent.md`は、H1の直後で最初のH2の手前に`text`のコードブロックを1つ置く。
   その1行目に`起動対象:`と半角スペースに続けて、直接起動する`<役割名>.subagent.md`のファイル名をASCIIカンマ区切りで並べる。
   この行が起動関係を定義する基準になる。

@@ -187,7 +187,7 @@ def test_first_page_is_newest_and_skips_partial_line(tmp_path: pathlib.Path) -> 
 
 def test_cursor_keeps_pointing_at_same_utterances_after_append(tmp_path: pathlib.Path) -> None:
     supervisor, latest = _setup(tmp_path)
-    homes = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
+    homes: dict[str, typing.Any] = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
     first = read_page(supervisor, before=None, limit=4, **homes)
     with latest.open("a", encoding="utf-8") as stream:
         stream.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in _claude_lines("追記", 3)))
@@ -197,6 +197,67 @@ def test_cursor_keeps_pointing_at_same_utterances_after_append(tmp_path: pathlib
 
     assert [event["text"] for event in older.events] == ["g3-起こし2", "g3-応答2", "g3-起こし3", "g3-応答3"]
     assert [event["text"] for event in newest.events] == ["追記-起こし2", "追記-応答2"]
+
+
+def _counted_lines(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    parsed: list[bytes] = []
+    original = vars(process_loop_transcript)["_utterances"]
+
+    def counting(engine: str, line: bytes) -> list[dict[str, typing.Any]]:
+        parsed.append(line.rstrip(b"\n"))
+        return original(engine, line)
+
+    monkeypatch.setattr(process_loop_transcript, "_utterances", counting)
+    return parsed
+
+
+@pytest.mark.parametrize("chunk", [64, 1 << 20])
+def test_reading_after_a_known_utterance_does_not_reread_older_records(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chunk: int
+) -> None:
+    """記録に変化がなければ最後の1行だけ、追記があればその分だけを読む。  pyfltr: allow-comment"""
+    monkeypatch.setattr(process_loop_transcript, "CHUNK_BYTES", chunk)
+    supervisor, latest = _setup(tmp_path)
+    homes: dict[str, typing.Any] = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
+    last = read_page(supervisor, before=None, limit=500, **homes).events[-1]["position"]
+    parsed = _counted_lines(monkeypatch)
+
+    unchanged = read_page(supervisor, before=None, limit=500, after=last, **homes)
+
+    assert [event["position"] for event in unchanged.events] == [last]
+    assert len(set(parsed)) == 1
+
+    parsed.clear()
+    with latest.open("a", encoding="utf-8") as stream:
+        stream.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in _claude_lines("追記", 1)))
+    appended = read_page(supervisor, before=None, limit=500, after=last, **homes)
+
+    assert [event["text"] for event in appended.events] == ["g3-応答5", "追記-起こし0", "追記-応答0"]
+    assert len(set(parsed)) == 5
+
+
+def test_reading_after_an_older_generation_returns_every_newer_utterance(tmp_path: pathlib.Path) -> None:
+    supervisor, _ = _setup(tmp_path)
+    homes: dict[str, typing.Any] = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
+    events = read_page(supervisor, before=None, limit=500, **homes).events
+    index = next(number for number, event in enumerate(events) if event["text"] == "g1-応答3")
+
+    page = read_page(supervisor, before=None, limit=500, after=events[index]["position"], **homes)
+
+    assert page.events == events[index:]
+
+
+@pytest.mark.parametrize("after", [(3, 7, 0), (3, 0, 5), (3, 1 << 30, 0), (9, 0, 0)])
+def test_reading_after_a_position_that_no_longer_exists_reads_everything(
+    tmp_path: pathlib.Path, after: tuple[int, int, int]
+) -> None:
+    """スーパーバイザーの記録が作り直された後に、前の内容を残さない。  pyfltr: allow-comment"""
+    supervisor, _ = _setup(tmp_path)
+    homes: dict[str, typing.Any] = {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex"}
+
+    page = read_page(supervisor, before=None, limit=500, after=after, **homes)
+
+    assert [event["text"] for event in page.events] == _expected()
 
 
 @pytest.mark.parametrize("tool_id", ["toolu_1", "repl_1"])

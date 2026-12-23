@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _observe_screen_requests,
     _open_filters,
+    _wait_connected,
     _wait_read_retry,
     _wait_wi_initial_load,
 )
@@ -344,7 +345,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         await page.locator("#save-answer-button").click()
         await answer_started.wait()
         initial_release.set()
-        await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        await _wait_connected(page)
         answer_release.set()
         await playwright.async_api.expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
         await page.locator("#waiting-next-button").click()
@@ -465,7 +466,7 @@ async def test_waiting_lost_response_preserves_external_conflict(
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await page.locator(f'.entry-select[data-key="{path.name}"]').click()
     expect = playwright.async_api.expect
-    await expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await page.get_by_role("button", name="はい", exact=True).click()
     route = "**/api/entries/answer"
     received: asyncio.Queue[playwright.async_api.Route] = asyncio.Queue()
@@ -504,7 +505,7 @@ async def test_waiting_save_response_lost_then_watch_shows_saved(browser_harness
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await page.locator(f'.entry-select[data-key="{path.name}"]').click()
-    await expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await page.get_by_role("button", name="はい", exact=True).click()
     codes: list[int] = []
 

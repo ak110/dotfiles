@@ -24,7 +24,9 @@ atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記
 atk run-script session-review-evidence -- --claude-session-id <ID> --stats --summary-only
 ```
 
-ホスト別の保存場所・形式やほかの検索例が必要なら`agent-toolkit:query-session-records/references/session-records.md`を使う。
+記録のファイルを直接指す時は`--transcript <絶対パス>`を使う。
+Claude Codeの記録はプロジェクト別のJSONLで、親会話とsubagentの会話に分かれる。
+Codexの記録のファイルを探す時は、`sessions`の日付階層と`archived_sessions`の直下の両方を見る。
 巨大なJSONLは全量表示や無制限の全文検索を避け、件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
 
 ## 集計値の典拠
