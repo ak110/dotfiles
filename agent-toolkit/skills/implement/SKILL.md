@@ -3,7 +3,7 @@ name: implement
 argument-hint: "[入力]"
 description: >
   対話で今の実装が要ると判断した時や、ユーザーが`/atk-mode implement [入力]`か`/implement`で名指しした時に、
-  押さえたAWIを基準に隔離worktreeで実装・検証・実行レビューし、マージ用AWIにする。
+  自分の担当にしたAWI（`processing`）を基準に隔離worktreeで実装・検証・実行レビューし、マージ用AWIにする。
   process-wiが`merge_branch`を持つマージ用AWIを取り込む時にも使う。
 ---
 
