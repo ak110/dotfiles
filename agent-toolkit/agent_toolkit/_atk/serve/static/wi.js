@@ -1,7 +1,8 @@
 import {initializePush} from "./wi_push.js";
 import {
   beginUserListOperation, cancelSearchTimer, clearFilters, enableNotifications, endUserListOperation,
-  isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, refreshKnownEntries, syncNotificationButton
+  isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, prepareOtherLists, refreshKnownEntries,
+  showKeptList, syncNotificationButton
 } from "./wi_list.js";
 import {
   SERVE_HOST, WI_ROOT, beginOperation, bindSearchScopeTooltip, connectEvents, diagnostic, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
@@ -73,6 +74,11 @@ async function handleFilterChange({reloadRepos = false, mode = 'search'} = {}) {
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
+  if (showKeptList()) {
+    endUserListOperation(operation);
+    await loadEntries({showLoading: false});
+    return;
+  }
   try {
     if (reloadRepos) {
       await Promise.all([loadEntries({announce: true}), loadTargetRepos()]);
@@ -135,6 +141,7 @@ async function reloadFromExternalChangeOnce(timing = {}) {
     return;
   }
   await (loadEntries({announce: false, showLoading: false, timing}));
+  void prepareOtherLists();
   await (reloadOpenDetailFromExternalChange({timing}));
 }
 
@@ -342,7 +349,10 @@ function initializeApp() {
       initialLoadStarted = true;
       return Promise.all([loadEntries(), loadTargetRepos(), loadBranchRegistry()]);
     })
-    .then(() => refreshKnownEntries({notify: false}))
+    .then(() => {
+      void prepareOtherLists();
+      return refreshKnownEntries({notify: false});
+    })
     .catch((error) => {
       // 一時的な取得の失敗は、画面の上の帯が知らせて自動でやり直す。 pyfltr: allow-comment
       if (error.wiReason === undefined || readFailure(error.status) !== 'temporary') setGlobalError(error.message);

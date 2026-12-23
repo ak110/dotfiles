@@ -50,12 +50,18 @@ def active(store: retained.Observations, requested: str | None = None) -> str | 
     return remote.select(places(store), requested)
 
 
-def register_history(store: retained.Observations, context: SessionsContext) -> None:
+def register_history(store: retained.Observations, context: SessionsContext, directory: Callable[[], pathlib.Path]) -> None:
+    async def read(host: str, op: str) -> dict[str, Any]:
+        if host:
+            return await remote.read(context, host, op, {})
+        # serveの動く場所の変化も画面へ知らせ、表示していない間の内容を画面が差し替えられるようにする。  pyfltr: allow-comment
+        return await read_thread.run(remote.payload, op, {}, directory())
+
     async def reports(host: str) -> dict[str, Any]:
-        return await remote.read(context, host, remote.REPORTS, {}) if host else {}
+        return await read(host, remote.REPORTS)
 
     async def directives(host: str) -> dict[str, Any]:
-        return await remote.read(context, host, remote.DIRECTIVES, {}) if host else {}
+        return await read(host, remote.DIRECTIVES)
 
     async def transcript(host: str) -> _Transcript:
         if not host:
