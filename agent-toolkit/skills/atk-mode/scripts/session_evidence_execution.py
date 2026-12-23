@@ -11,13 +11,12 @@ from typing import Any, NamedTuple
 import session_evidence_static
 from agent_toolkit._common import heredocs, shell_segments, shell_tokens
 from agent_toolkit._common.codex_execution_inputs import (
-    command_input_observations,
     command_inputs,
     javascript_string,
     javascript_tokens,
 )
 
-__all__ = ["command_input_observations", "command_inputs"]
+__all__ = ["command_inputs"]
 
 _SAVED = re.compile(r"atk-output-|agents-wait-|/tool-results/|/tasks/[^\s'\"]*\.output(?!\w)")
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)*)?$")
@@ -208,67 +207,6 @@ def command_file_inputs(name: str, args: tuple[str, ...]) -> list[str]:
             values.append(value)
         index += 1
     return values
-
-
-_LISTING_ONLY_OPTIONS = frozenset(
-    {
-        "--files",
-        "-l",
-        "-L",
-        "--files-with-matches",
-        "--files-without-match",
-        "-c",
-        "--count",
-        "--count-matches",
-        "-q",
-        "--quiet",
-    }
-)
-
-_GET_CONTENT_VALUE_OPTIONS = frozenset(
-    {
-        "-path",
-        "-literalpath",
-        "-totalcount",
-        "-tail",
-        "-encoding",
-        "-readcount",
-        "-delimiter",
-        "-filter",
-        "-include",
-        "-exclude",
-        "-credential",
-        "-stream",
-    }
-)
-_GET_CONTENT_SWITCHES = frozenset({"-raw", "-wait", "-force", "-asbytestream"})
-
-
-def prints_file_body(name: str, args: tuple[str, ...]) -> bool:
-    if name in {"rg", "grep"} and any(arg in _LISTING_ONLY_OPTIONS for arg in args):
-        return False
-    return not (name == "sed" and any(arg == "--in-place" or arg.startswith(("-i", "--in-place=")) for arg in args))
-
-
-def get_content_targets(args: tuple[str, ...]) -> tuple[list[str], str | None]:
-    targets: list[str] = []
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        option = arg.casefold()
-        if option in _GET_CONTENT_VALUE_OPTIONS:
-            if index + 1 >= len(args):
-                return [], "Get-Contentのオプションと対象の境界を静的に確定できない"
-            if option in ("-path", "-literalpath"):
-                targets.append(args[index + 1])
-            index += 2
-            continue
-        if arg.startswith("-") and option not in _GET_CONTENT_SWITCHES:
-            return [], "Get-Contentのオプションと対象の境界を静的に確定できない"
-        if not arg.startswith("-"):
-            targets.append(arg)
-        index += 1
-    return targets, None
 
 
 def processes_output(command: str) -> bool:
