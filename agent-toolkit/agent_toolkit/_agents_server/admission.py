@@ -8,6 +8,8 @@
 子を持つ委譲元も自身が作業を続けていれば作業中に数える。
 `atk agents wait`で子を待っている最中の委譲元（待機runの記録が実行中）と、子の起動の許可を待っている委譲元は、
 子を待つだけとして数えない。
+空きを待って再開する会話も、許可の印を放すまで数えない。runnerの担当は再開の前から動作中と記録されるため、
+数えると自分の空きを自分で塞ぎ、待つ追送が上限の数だけ重なると誰も始まらない。
 待つだけの親が枠を持つと子や孫を起動できずに全体が止まるためである。
 上限の判定は起動の許可時点で行う。許可を待つ間は依頼元を数えないため、許可後に依頼元が待機へ入らず作業を続けると、
 依頼元1件につき最大1件だけ一時的に上限を超える（2026年11月17日のオーケストレーターの技術判断。起動を待たせたまま即時に返す方式は
@@ -172,6 +174,8 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
         for _path, payload in tickets
         if payload.get("admitted_at") is None and isinstance(payload.get("host_session_id"), str)
     }
+    # 再開する会話は、待つ間は枠を使わず、許可の後は許可の印が1つ分を数える。  # pyfltr: allow-comment
+    resuming = {str(payload["session_id"]) for _path, payload in tickets if payload.get("session_id") is not None}
     sessions: dict[str, dict[str, object]] = {}
     failures: list[str] = []
     waiting_parents: set[str] = set()
@@ -194,7 +198,7 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
         for key, value in sessions.items()
         if value.get("status") in _WORKING_STATUSES and not exempt(value.get("model_type"))
     }
-    only_waiting = waiting_hosts | waiting_parents
+    only_waiting = waiting_hosts | waiting_parents | resuming
     working_sessions = tuple(
         sorted(
             key for key, value in active.items() if key not in only_waiting and value.get("conversation_id") not in only_waiting
@@ -263,9 +267,11 @@ async def acquire(
     state_root: pathlib.Path | None = None,
     sleep: Callable[[float], object] | None = None,
     model_type: str | None = None,
+    session_id: str | None = None,
 ) -> Admission:
+    """`session_id`は、空きを得て再開する会話。新しい担当の起動では渡さない。  pyfltr: allow-comment"""
     with _outside_delivery_limit():
-        return await _acquire(host_session_id, limit, state_root, sleep, model_type)
+        return await _acquire(host_session_id, limit, state_root, sleep, model_type, session_id)
 
 
 async def _acquire(
@@ -274,15 +280,17 @@ async def _acquire(
     state_root: pathlib.Path | None,
     sleep: Callable[[float], object] | None,
     model_type: str | None,
+    session_id: str | None,
 ) -> Admission:
     limit = await asyncio.to_thread(configured_limit) if limit is None else limit
     if limit.value is None or exempt(model_type):
         return Admission(None, 0.0, limit)
     directory = admission_directory(state_root)
+    owner: manager_types.TicketOwner = {"pid": os.getpid(), "host_session_id": host_session_id, "session_id": session_id}
     started = time.monotonic()
     ticket = directory / f"{time.time_ns():020d}-{os.getpid()}-{uuid.uuid4().hex}.json"
     with _locked(directory):
-        _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": time.time()})
+        _atomic_write(ticket, {**owner, "requested_at": time.time()})
     gone = CALLER_GONE.get()
     try:
         while True:
@@ -296,13 +304,10 @@ async def _acquire(
                 if waiting and waiting[0] == ticket:
                     observation = observe(state_root, now=now)
                     if observation.working + observation.admitted < limit.value:
-                        _atomic_write(
-                            ticket,
-                            {"pid": os.getpid(), "host_session_id": host_session_id, "admitted_at": now},
-                        )
+                        _atomic_write(ticket, {**owner, "admitted_at": now})
                         return Admission(ticket, time.monotonic() - started, limit)
                 # 待機の継続を示す時刻を更新する。外から消された場合も依頼順を保てるよう、元の名前で書き直す。
-                _atomic_write(ticket, {"pid": os.getpid(), "host_session_id": host_session_id, "requested_at": now})
+                _atomic_write(ticket, {**owner, "requested_at": now})
             result = (sleep or asyncio.sleep)(POLL_SECONDS)
             if asyncio.iscoroutine(result):
                 await result

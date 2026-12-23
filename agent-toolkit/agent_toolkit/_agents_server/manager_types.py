@@ -74,15 +74,18 @@ class Resolved(TypedDict):
 type LauncherRecord = Unresolved | Missing | Unreadable | Ambiguous | Resolved
 
 
-class WaitingTicket(TypedDict):
+class TicketOwner(TypedDict):
     pid: int
     host_session_id: str | None
+    session_id: NotRequired[str | None]
+    """空きを得て再開する会話。新しい担当の起動ではNone。  pyfltr: allow-comment"""
+
+
+class WaitingTicket(TicketOwner):
     requested_at: float
 
 
-class AdmittedTicket(TypedDict):
-    pid: int
-    host_session_id: str | None
+class AdmittedTicket(TicketOwner):
     admitted_at: float
 
 

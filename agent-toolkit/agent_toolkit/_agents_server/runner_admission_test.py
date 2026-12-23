@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import pathlib
+from collections.abc import Generator
+from typing import Any
 
 import pytest
 
@@ -20,13 +23,22 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.fixture(name="busy", autouse=True)
-def _busy(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """1人だけ動かせるマシンで、ほかに動いている担当の数。  pyfltr: allow-comment"""
+def _busy(monkeypatch: pytest.MonkeyPatch, place: Place) -> Generator[list[int]]:
+    """1人だけ動かせるマシンで、試験の担当のほかに動いている担当の数。  pyfltr: allow-comment"""
     working = [0]
+    observe = admission.observe
+
+    def counted(*args: Any, **kwargs: Any) -> admission.Observation:
+        observed = observe(*args, **kwargs)
+        return dataclasses.replace(observed, working=observed.working + working[0])
+
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
-    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(working[0], 0, 0))
+    monkeypatch.setattr(admission, "observe", counted)
     monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
-    return working
+    yield working
+    # 失敗した試験が待たせた担当を進め、`place`の後始末を終わらせる。  # pyfltr: allow-comment
+    del place
+    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(0, 0, 0))
 
 
 async def _ended_agent(caller: pathlib.Path, place: Place) -> str:
@@ -86,3 +98,66 @@ async def test_kill_cancels_the_send_that_waits_for_a_slot(
     assert answer["status"] == json.loads(selected["row"])["status"] == "completed"
     assert delivery_class.classify(refused.value) == delivery_class.RESENDABLE
     assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [1, 2])
+async def test_sends_waiting_for_a_slot_do_not_occupy_it(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    busy: list[int],
+    count: int,
+) -> None:
+    """上限と同じ数の追送が空きを待っても、互いを待って止まらない。  pyfltr: allow-comment"""
+    async with conversation(tmp_path, monkeypatch):
+        agents = [await _ended_agent(caller, place) for _ in range(count)]
+        monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(count, "試験"))
+        busy[0] = count
+        sending = [asyncio.create_task(mcp_tools.send_message(agent_id, "続けて")) for agent_id in agents]
+        await until(lambda: len(list(admission.admission_directory(None).glob("*.json"))) == count)
+        busy[0] = 0
+        async with asyncio.timeout(5):
+            answers = await asyncio.gather(*sending)
+        for agent_id in agents:
+            await ended(agent_id)
+    assert [answer["delivery"] for answer in answers] == ["reply_started"] * count
+
+
+@pytest.mark.asyncio
+async def test_send_waits_while_another_agent_works(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        place.release.clear()
+        other = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        sending = await _waiting_send(agent_id)
+        await asyncio.sleep(0.3)
+        assert not sending.done() and len(place.prompts) == 2
+        place.release.set()
+        assert (await sending)["delivery"] == "reply_started"
+        await ended(other)
+        await ended(agent_id)
+
+
+async def _crashed_agent(caller: pathlib.Path, place: Place, monkeypatch: pytest.MonkeyPatch) -> str:
+    """動作中にrunnerが止まった担当を残す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(runner.Runner, "_recorded", lambda *_: True)
+    agent_id = await _ended_agent(caller, place)
+    with agents_db.connect() as connection:
+        agents_db.update(connection, agent_id, state="active")
+    return agent_id
+
+
+@pytest.mark.asyncio
+async def test_recovered_agent_does_not_occupy_the_slot_it_waits_for(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _crashed_agent(caller, place, monkeypatch)
+        place.ensure()
+        async with asyncio.timeout(5):
+            await until(lambda: len(place.prompts) == 2)
+        await ended(agent_id)
