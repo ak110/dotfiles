@@ -308,7 +308,7 @@ def test_integrate_uses_registered_composed_candidate(
     hold_leases(monkeypatch, {leased_wi: "another-owner"})
     for candidate_repo, allocation, rejection in (
         (unrelated, ("--wi", lane_wi("lane-03")), "リポジトリ"),
-        (repo, ("--wi", leased_wi), "別の会話がリース中"),
+        (repo, ("--wi", leased_wi), "別の会話が所有して処理中"),
     ):
         monkeypatch.setenv(lane.SESSION_ENV, "another-owner")
         code, foreign, stderr = _invoke(

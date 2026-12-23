@@ -1,5 +1,4 @@
 ---
-verified-digest: 6a0b0bf286311ef2a024398142c2f2e331edb5717324162fe37618a24833a78a
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -8,28 +7,6 @@ description: >
   統合の順番（`scripts/integration_turn.py`）、作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、統合の順番の重複や停止が起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/lane_create.py
-  - agent-toolkit/agent_toolkit/_atk/lane_claims.py
-  - agent-toolkit/agent_toolkit/_atk/lane_merge_groups.py
-  - agent-toolkit/agent_toolkit/_atk/publisher.py
-  - agent-toolkit/agent_toolkit/_atk/publisher_gate.py
-  - agent-toolkit/agent_toolkit/_atk/lane_records.py
-  - agent-toolkit/agent_toolkit/_atk/lane_cleanup.py
-  - agent-toolkit/agent_toolkit/_atk/loop/retired_lane_metrics.py
-  - agent-toolkit/agent_toolkit/_atk/lane_worktree_cleanup.py
-  - agent-toolkit/agent_toolkit/_atk/lane_retirement.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration.py
-  - agent-toolkit/agent_toolkit/_atk/lane_publication.py
-  - agent-toolkit/agent_toolkit/_atk/lane_deferred.py
-  - agent-toolkit/agent_toolkit/_atk/wi/deferred_merge.py
-  - agent-toolkit/agent_toolkit/_atk/wi/partial_record.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration_input.py
-  - agent-toolkit/agent_toolkit/_atk/lane_activity.py
-  - agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
-  - scripts/integration_turn.py
-  - scripts/integration_turn_interleaving_test.py
 ---
 
 # レーンの割当・統合・回収の網羅検査
@@ -39,7 +16,7 @@ verifies:
 `agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py`は有界の網羅検査である。
 実際の`lane_create.create`・`lane_integration.integrate`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 `scripts/integration_turn_interleaving_test.py`は、レーンがCI全体と統合を1本ずつ通す順番（`scripts/integration_turn.py`）を確かめる、もう1つの網羅検査である。
 重要経路の一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
 

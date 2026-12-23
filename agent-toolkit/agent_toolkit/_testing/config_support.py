@@ -5,12 +5,12 @@ import pathlib
 import time
 from typing import cast
 
-import platformdirs
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import codex_models, usage_settings
+from agent_toolkit._testing.user_directories import replace_user_directories
 
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
@@ -24,9 +24,7 @@ _CONNECTION_KEYS = (
 
 @pytest.fixture(autouse=True)
 def _isolate_platformdirs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(platformdirs, "user_config_dir", lambda _name, **_kwargs: str(tmp_path / "config"))
-    monkeypatch.setattr(platformdirs, "user_state_dir", lambda _name, **_kwargs: str(tmp_path / "state"))
-    monkeypatch.setattr(platformdirs, "user_data_dir", lambda _name, **_kwargs: str(tmp_path / "data"))
+    replace_user_directories(monkeypatch, config=tmp_path / "config", state=tmp_path / "state", data=tmp_path / "data")
     for name in (
         *config_module.config_environment_variable_names(),
         *(f"AGENT_TOOLKIT_CONFIG_{key.upper()}" for key in _LEGACY_KEYS),

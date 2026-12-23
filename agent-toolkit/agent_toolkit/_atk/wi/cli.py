@@ -22,6 +22,7 @@ lazy from agent_toolkit._atk.wi import add_validation as _add_validation
 lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
+lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import filters as _wi_filters
 lazy from agent_toolkit._atk.wi import grep as _grep
@@ -219,7 +220,7 @@ def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser
     if note_file is None:
         return
     try:
-        args.note = note_file.read_text(encoding="utf-8")
+        args.note = note_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
         detail = (
             f"--note-fileをUTF-8として読み込めません: {note_file}: {error}。"
@@ -235,7 +236,7 @@ def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParse
     if reply_file is None:
         return
     try:
-        args.reply = reply_file.read_text(encoding="utf-8")
+        args.reply = reply_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
         detail = (
             f"--reply-fileをUTF-8として読み込めません: {reply_file}: {error}。"
@@ -526,7 +527,7 @@ def dispatch(
     ) and not getattr(args, "dry_run", False)
     _atk_git_sync.reset_sync_attempt()
     try:
-        with _wi_sync.local_save(local_save):
+        with _wi_sync.local_save(local_save), _wi_cli_input.editor_drafts():
             exit_code = commands[sub]() or 0
     except (ValueError, _atk_git_sync.RebaseInProgressError) as error:
         _cli_support.report_rejected(args, error)

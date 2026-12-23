@@ -556,7 +556,9 @@ class _Run:
         tail = path.read_text(encoding="utf-8", errors="replace")[-_FAILURE_LENGTH:]
         if returncode == retry_code:
             return _VerificationFailure(
-                f"検証は終了{returncode}で判定待ち。同じHEADで再実行する。出力の全文: {path}\n{tail}", True
+                f"検証は終了{returncode}で判定待ち。次の操作は下の出力に従い、示されていなければ同じHEADで再実行する。"
+                f"出力の全文: {path}\n{tail}",
+                True,
             )
         return _VerificationFailure(f"`{shlex.join(command)}`が終了{returncode}で失敗した。出力の全文: {path}\n{tail}", False)
 

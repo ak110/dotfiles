@@ -16,7 +16,9 @@ lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 
-_WAITS_REFERENCE = "待ちと押さえの手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。"
+_WAITS_REFERENCE = (
+    "待たせる手段と、自分の担当にする手段（着手して押さえる）の効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。"
+)
 _REASON_HELP = "--cooldown-untilの時刻の根拠と出所（1行）。"
 _RECHECK_HELP = (
     "時刻の分からない外部の出来事を待つ。24時間ごとに候補へ戻り、本文の`## 再確認の手順`（必須）で確かめ直す。"

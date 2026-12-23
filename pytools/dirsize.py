@@ -1,7 +1,6 @@
 # PYTHON_ARGCOMPLETE_OK
 
 import argparse
-import logging
 import pathlib
 import sys
 
@@ -9,8 +8,6 @@ from agent_toolkit._atk import outcome
 
 from pytools._internal.cli import enable_completion
 from pytools._internal.dirsize_report import write_report
-
-logger = logging.getLogger(__name__)
 
 _MIB = 1024 * 1024
 

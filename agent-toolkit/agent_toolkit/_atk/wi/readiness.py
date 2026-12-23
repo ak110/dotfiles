@@ -121,13 +121,6 @@ def _normalized_repo_or_none(
     return resolver_cache[value]
 
 
-def count_pending_entries(
-    private_notes: pathlib.Path,
-    target_repo: str | None = None,
-) -> int:
-    return calculate_readiness(private_notes, target_repo).actionable_count
-
-
 def _queue_entry(
     path: pathlib.Path,
     entry_repo: str,

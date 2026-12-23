@@ -720,9 +720,9 @@ def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> 
     if foreign := foreign_leases(record, callers, local_only=True):
         raise ValueError(
             Check.OWNER.explain(
-                f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
-                "そのWIのリースを持つ会話から操作するか、"
-                "リースの解放（期限切れか所有者の終了）を`atk wi list`で確かめてから再実行する"
+                f"割当{record['lane']}のWIは、別の会話が所有して処理中: {', '.join(foreign)}。"
+                "そのWIを所有する会話から操作するか、"
+                "その会話が終わるか`atk wi return-to-inbox`で返して所有が外れたことを`atk wi list`で確かめてから再実行する"
             )
         )
 
@@ -735,10 +735,10 @@ def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[
     if foreign := foreign_leases(record, callers, local_only=False):
         raise ValueError(
             Check.OWNER.explain(
-                f"割当{record['lane']}のWIを別の会話がリース中: {', '.join(foreign)}。"
+                f"割当{record['lane']}のWIは、別の会話が所有して処理中: {', '.join(foreign)}。"
                 f"統合対象から外すには、`atk lane create --repo {record['repo']} --base-branch {record['base_branch']} "
                 f"--lane {record['lane']} --wi <残るWI>`で割当を縮小してから再実行する"
-                "（同一ホストの他会話リースを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
+                "（同一ホストの他の会話が所有するWIを外す場合は、作業ツリーに稼働がないことを確かめて`--force`を付ける）"
             )
         )
 

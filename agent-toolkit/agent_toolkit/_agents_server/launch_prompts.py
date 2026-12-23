@@ -70,9 +70,6 @@ EXPLORE_CAPABILITIES = (
 """探索の起動の本文へ「探索」の節に続けて加える、読取の手段と完遂の条件。"""
 
 
-NORMATIVE_ELEMENT = message_format.AUTO_INSERTED_ELEMENT
-
-
 NORMATIVE_SOURCE = "agent-toolkit"
 
 
@@ -372,7 +369,7 @@ def plugin_resource_instructions(
     # 送った依頼を読む処理は先頭がこの案内であることを前提にするため、別の要素にせず案内の先頭へ置く。  pyfltr: allow-comment
     focused = f"{FOCUSED_READING_NOTICE}\n\n" if starting and _reads_focused(host, role_document) else ""
     resources = _normative(
-        focused + toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root, host) + "\n"
+        focused + toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root) + "\n"
         "`agent-basics:`で始まる品質資料はagent-basicsのroot、"
         "`agent-toolkit:`のスキルと実行基盤の内部資源はagent-toolkitのrootから読んでください。"
         "それぞれの実在する絶対パスを使い、他方のバージョンからcacheパスを組み立てないでください。" + completion,

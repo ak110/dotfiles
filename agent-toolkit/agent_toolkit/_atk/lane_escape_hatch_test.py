@@ -320,7 +320,7 @@ def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_gua
 
     leases = hold_leases(monkeypatch, {"20261023-000000-001.md": "other-session"})
     code, held, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "強制回収テスト")
-    assert code == 1 and "別の会話がリース中" in held["retained"][0]["reason"], stderr
+    assert code == 1 and "別の会話が所有して処理中" in held["retained"][0]["reason"], stderr
     leases.clear()
 
     dirty_file = worktree / "uncommitted.txt"
@@ -424,7 +424,7 @@ def test_wi_force_lease_bypasses_lease_guard_for_individual_transitions_only(
         )
     captured = capsys.readouterr()
     assert hold_ok.value.code == 0, captured.err
-    assert "リース不一致チェックを--force-leaseによりバイパスした" in captured.err
+    assert "自分が所有しないWIを拒否する検査（リース不一致）を--force-leaseにより飛ばした" in captured.err
 
     entry.write_text(entry.read_text(encoding="utf-8").replace("state: hold", "state: processing"), encoding="utf-8")
     git_repository.commit_all(notes, "back to processing")
@@ -443,4 +443,4 @@ def test_wi_force_lease_bypasses_lease_guard_for_individual_transitions_only(
         )
     captured = capsys.readouterr()
     assert adopt_ok.value.code == 0, captured.err
-    assert "リース不一致チェックを--force-leaseによりバイパスした" in captured.err
+    assert "自分が所有しないWIを拒否する検査（リース不一致）を--force-leaseにより飛ばした" in captured.err

@@ -3,13 +3,13 @@ import json
 import pathlib
 import subprocess
 
-import platformdirs
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
+from agent_toolkit._testing.user_directories import replace_user_directories
 from agent_toolkit._testing.wi_listing_support import _NOTICE, _git_repository_with_old_later_commit
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
 from agent_toolkit.atk_test import _setup_notes
@@ -91,7 +91,7 @@ def test_named_staleness_default_storage_lists_named_wis_or_reports_empty_queue(
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_PRIVATE_NOTES", raising=False)
     data = tmp_path / "default-storage"
-    monkeypatch.setattr(platformdirs, "user_data_dir", lambda *_args, **_kwargs: str(data))
+    replace_user_directories(monkeypatch, data=data)
     notes = data / "private-notes"
     names = [f"20260101-{index:06d}-001.md" for index in range(2)]
     month = entry_path(notes, names[0]).parent

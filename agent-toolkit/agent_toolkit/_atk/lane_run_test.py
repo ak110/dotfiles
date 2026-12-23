@@ -188,7 +188,7 @@ def test_completes_all_steps_and_reports_once(lane: _Lane) -> None:
     assert _state(flow, lane.wi) == "adopted"
     body = lane_integration_steps.local_wi_text(lane.wi)
     assert "範囲: 2箇所を探し、1箇所を直した" in body and "判定: 合格" in body
-    assert re.findall(r"^監視: source=.*$", body, re.MULTILINE) == ["監視: source=first-check"]
+    assert re.findall(r"^  (監視: source=.*)$", body, re.MULTILINE) == ["監視: source=first-check"]
     assert "## 再発防止" not in body
 
     data = lane.data()

@@ -105,10 +105,8 @@ def _repository(
         and sum(sizes) < _UNDERFILLED_MEAN * len(sizes)
     ):
         report.issue("lane_underfilled", key, lane_wis=list(sizes), waiting=len(observed.unassigned))
-    if observed.assignment == "action":
-        report.issue("repository_unassigned", key, count=len(observed.ready))
-    elif observed.assignment == "unknown":
-        report.unknown("assignment", "対象の稼働担当を確認できない", key)
+    if observed.unattended:
+        report.issue("repository_unassigned", key, count=len(observed.unattended))
     if observed.available_wis:
         report.issue(
             "lane_capacity_idle",
@@ -117,17 +115,29 @@ def _repository(
             wis=observed.available_wis,
         )
     for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
+        waiting = True if wi in blocked or wi in observed.scheduled_observations else waiting
+        worker = assigned.for_wi(key, wi)
         result = progress_findings.observation_status(
             reflected=reflected,
-            waiting=True if wi in blocked or wi in observed.scheduled_observations else waiting,
-            assigned=assigned.for_wi(key, wi),
+            waiting=waiting,
+            assigned=worker,
             available_since=available_since,
             now=now,
         )
         if result == "action":
             report.issue("observation_unassigned", key, wi=wi)
         elif result == "unknown":
-            report.unknown("observation", "反映・待機・担当の根拠が不足", key, wi=wi)
+            lacking = [
+                text
+                for value, text in (
+                    (reflected, "反映したか（公開したcommitと稼働中の版で確かめる）"),
+                    (waiting, "待つものがあるか（WIの`depends_on`と期限の記録で確かめる）"),
+                    (worker, "観測の担当（`atk agents list`で確かめ、いなければ付ける）"),
+                    (available_since, "観測を始められる時刻（WIの観測の記録で確かめる）"),
+                )
+                if value is None
+            ]
+            report.unknown("observation", f"根拠が不足: {'、'.join(lacking) or '観測を始められる時刻が正しくない'}", key, wi=wi)
     for wi, reason in observed.observation_deadlines:
         report.issue("observation_deadline", key, wi=wi, reason=reason)
     if observed.overruns is None:
@@ -621,16 +631,21 @@ def collect(
     assigned = (
         progress_evidence.assignments(session_id, progress, session_state.read_state(session_id), now, environment=env)
         if session_id
-        else progress_evidence.Assignments()
+        else progress_evidence.Assignments(missing="オーケストレーターの会話を1つに決められない")
     )
     report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
     if not assigned.complete:
-        report.unknown("sessions", "現在のオーケストレーター・稼働・受領記録を照合できない")
+        report.unknown(
+            "sessions",
+            f"{assigned.missing}ため、レビューの未収束・引き継ぎ待ち・停滞・観測の担当を判定していない。"
+            "対象ごとの担当の有無はレーンの登録で判定した。担当ごとの状態は`atk agents list`で確かめる",
+        )
     processing_times = cache(progress_history.processing_times)
     owners = listing.OwnerView(checked_at)
     lane_rows, lanes_unknown = lane_presence.resources() if progress.repositories else ([], False)
     if lanes_unknown:
-        report.unknown("lanes", "レーンまたは割当の一部を照合できない")
+        for text in lane_presence.unreadable(lane_rows):
+            report.unknown("lanes", text)
     for scope in progress.repositories:
         if scope.problem:
             report.unknown("wi_queue", scope.problem, scope.repository.key)

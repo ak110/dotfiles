@@ -7,17 +7,10 @@
 いずれかの条件へ該当するとWARNと本文を返す。呼出側は同じ判定結果から、表示・後続操作・終了の前に日本語への書き直しを求める。
 """
 
-import argparse
 import enum
 import json
-import pathlib
 import re
-import sys
 import unicodedata
-
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-
 
 _MIN_PLAIN_TEXT_LENGTH = 50
 
@@ -191,16 +184,3 @@ def _starts_with_discourse_marker(plain_text: str) -> bool:
 
 def _is_below_word_ratio(japanese_count: int, english_word_count: int) -> bool:
     return japanese_count / (japanese_count + english_word_count) < _MIN_JAPANESE_WORD_RATIO
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="記述言語を共通基準で判定する。")
-    parser.add_argument("--text", required=True, help="判定する本文")
-    args = parser.parse_args(argv)
-    result, reason = check_text(args.text)
-    print(json.dumps({"outcome": result.value, "body": reason, "fix": WARNING_FIX}, ensure_ascii=False))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

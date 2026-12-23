@@ -35,7 +35,7 @@ from agent_toolkit._agents_server.delivery_records import before_send_error
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.session_errors import KILL_NOT_DELIVERED_NEXT_ACTION
-from agent_toolkit._agents_server.state import SessionState, begin_reply, initialize_turn
+from agent_toolkit._agents_server.state import SessionState, begin_reply
 from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import codex_usage_limit, delivery_class
 from agent_toolkit._common.next_action import ActionableError
@@ -503,11 +503,3 @@ class CodexRepliesMixin:
     @staticmethod
     def _capture_result(session: SessionState) -> codex_types.CapturedResult:
         return typing.cast(codex_types.CapturedResult, session.previous_result())
-
-    @staticmethod
-    def _initialize_turn(session: SessionState) -> None:
-        initialize_turn(session)
-
-    @staticmethod
-    def _begin_reply(session: SessionState) -> None:
-        begin_reply(session)

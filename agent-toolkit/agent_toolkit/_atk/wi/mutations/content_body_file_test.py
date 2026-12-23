@@ -261,3 +261,38 @@ class TestEditBodyFile:
 
         assert capsys.readouterr().out.startswith("成功: 差分なし")
         assert not [call for call in git_calls if "commit" in call["cmd"]]
+
+
+@pytest.mark.parametrize("append", [False, True])
+def test_body_file_drops_utf8_bom(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, append: bool) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "entry.md", body="編集前")
+    source = tmp_path / "body.md"
+    source.write_bytes("## 追記: 補足\n\n足した内容\n".encode("utf-8-sig"))
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(
+            [
+                *("wi", "edit", "entry.md", "--target-repo=github.com/example/foo", "--body-file", str(source)),
+                *(["--append"] if append else []),
+            ],
+            home=tmp_path,
+        )
+
+    assert exc_info.value.code == 0
+    assert "\n## 追記: 補足\n" in path.read_text(encoding="utf-8")
+
+
+def test_note_file_drops_utf8_bom(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "entry.md", body="本文")
+    source = tmp_path / "note.md"
+    source.write_bytes("終了".encode("utf-8-sig"))
+    _disable_transition_git(monkeypatch)
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", "adopt", "entry.md", "--note-file", str(source)], home=tmp_path)
+
+    assert exc_info.value.code == 0
+    assert "- メモ: 終了" in path.read_text(encoding="utf-8")

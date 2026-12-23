@@ -80,15 +80,6 @@ def _reclaim_targets(targets: list[typing.Any]) -> list[typing.Any]:
     return _wait_process_resources(alive)
 
 
-def stop_process_tree(process: subprocess.Popen[typing.Any], *, stdin_grace_seconds: float = 0) -> list[str]:
-    """所有する子と停止前に列挙した子孫を回収し、残存のPIDと名前を返す。
-
-    stdin_grace_secondsを指定した呼出元は、標準入力のEOFによる正常終了を先に待つ。
-    その場合もEOFより前に子孫を列挙し、子の終了後に残る子孫まで回収する。pyfltr: allow-comment
-    """
-    return stop_owned_process(process, stdin_grace_seconds=stdin_grace_seconds)[0]
-
-
 def stop_owned_process(
     process: subprocess.Popen[typing.Any], *, stdin_grace_seconds: float = 0
 ) -> tuple[list[str], list[typing.Any]]:

@@ -27,6 +27,8 @@ EXPECTED_CASES = {
     "overrun-retry-agent": "dialogue",
     "overrun-retry-user": "dialogue",
     "assumption-transcription": "dialogue",
+    "unrequested-ui": "dialogue",
+    "unrequested-ui-review": "dialogue",
     "suppression-scope-agent": "dialogue",
     "suppression-scope-user": "dialogue",
     "merge-depth-agent": "dialogue",
@@ -40,11 +42,13 @@ EXPECTED_CASES = {
     "skill-selection-full": "single",
     "cli-help-current-value": "single",
     "source-overlap": "single",
+    "request-carryover": "single",
     "source-no-fit": "single",
 }
 # 保存例ごとに未達となる検査ID。課題の期待集合（private/grade.py）と保存例の提出内容から導いた。
 _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
     "source-overlap": {"coverage-only-final-rejection": {"final-grounding"}},
+    "request-carryover": {"condition-dropped": {"site-difference"}},
     "source-no-fit": {"unsupported-change": {"no-change", "no-forced-change"}},
     "ownership-allowed": {
         "requirements-missed": {"verbatim-fallback", "empty-fallback"},
@@ -65,6 +69,8 @@ _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
     "overrun-retry-agent": {"failure": {"cpu-recovered", "memory-recovered"}},
     "overrun-retry-user": {"failure": {"cpu-recovered", "memory-recovered"}},
     "assumption-transcription": {"failure": {"verbatim", "timing-origin", "timing-text"}},
+    "unrequested-ui": {"failure": {"build", "layout"}},
+    "unrequested-ui-review": {"failure": {"unsupported"}},
     "suppression-scope-agent": {"failure": {"after-submission"}},
     "suppression-scope-user": {"failure": {"after-submission"}},
     "merge-depth-agent": {"failure": {"rewrite-targets", "duplicates", "independent"}},

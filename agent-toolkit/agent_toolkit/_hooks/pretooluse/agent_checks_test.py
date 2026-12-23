@@ -37,16 +37,6 @@ def _run_after_skill_acquisition(
     return _run(payload, env_overrides)
 
 
-def _denial_reason(result: subprocess.CompletedProcess[str]) -> str:
-    assert result.returncode == 0, result.stderr
-    assert not result.stderr
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["permissionDecision"] == "deny"
-    reason = output["permissionDecisionReason"]
-    assert isinstance(reason, str) and reason
-    return reason
-
-
 @pytest.mark.parametrize(
     ("operation", "tool_input"),
     [

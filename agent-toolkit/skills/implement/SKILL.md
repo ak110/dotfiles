@@ -4,7 +4,7 @@ argument-hint: "[入力]"
 description: >
   対話で受けた変更のうち、通常のAWIの反映を待てない、この会話の残りの作業に要る、またはprocess-loopに任せられない場合や、
   ユーザーが`/atk-mode implement [入力]`か`/implement`で名指しした時に、
-  押さえたAWIを基準に隔離worktreeで実装・検証・実行レビューし、マージ用AWIにする。
+  自分の担当にしたAWI（`processing`）を基準に隔離worktreeで実装・検証・実行レビューし、マージ用AWIにする。
 ---
 
 # 即時実装とマージ用AWIの投入

@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import background_sync, repo, user_comment
+from agent_toolkit._atk.wi import background_sync, repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as mutation_targets
@@ -30,9 +30,6 @@ from agent_toolkit.atk_test import (
     _setup_notes,
     _write_awi_file,
 )
-
-_AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
-_USER_COMMENT_ERROR = "失敗: " + user_comment.AGENT_USER_COMMENT_EDIT_ERROR
 
 
 def test_add_empty_awi_keeps_detailed_rejection(

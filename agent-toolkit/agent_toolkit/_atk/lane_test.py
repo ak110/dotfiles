@@ -330,7 +330,7 @@ def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery
     monkeypatch.setenv(lane.SESSION_ENV, "next-session")
     code, _result, stderr = _invoke(capsys, *create)
     assert code == 2
-    assert "別の会話がリース中" in stderr and _LEASED_WI in stderr
+    assert "別の会話が所有して処理中" in stderr and _LEASED_WI in stderr
     assert pathlib.Path(original["record_path"]).is_file() and worktree.is_dir()
     assert unfinished.read_text(encoding="utf-8") == "前回の成果"
     assert sorted(path.name for path in (repo / ".claude" / "worktrees").iterdir()) == ["process-wi-lane-01"]

@@ -691,7 +691,7 @@ def _single_execution_slot_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
 def _reset_warning_context(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
-    monkeypatch.setattr(notice, "_warning_context", {"session_id": "", "blocks": []})
+    monkeypatch.setattr(notice, "_warning_context", {"session_id": ""})
 
 
 @pytest.fixture(autouse=True)

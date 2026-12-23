@@ -134,24 +134,6 @@ async def _show_on_reconnect(root: pathlib.Path, environment: dict[str, str], cw
         return await client.call_tool("show", {"session_id": _SESSION})
 
 
-async def _process_loop_cli(
-    root: pathlib.Path, environment: dict[str, str], cwd: pathlib.Path, *args: str
-) -> subprocess.CompletedProcess[str]:
-    def run() -> subprocess.CompletedProcess[str]:
-        commands = [sys.executable, str(root / "scripts" / "launch.py"), "--project", str(root)]
-        return subprocess_diagnostics.run_with_timeout_diagnostics(
-            [*commands, "agent_toolkit/atk.py", "agents", *args],
-            env=environment,
-            cwd=cwd,
-            capture_output=True,
-            encoding="utf-8",
-            timeout=25,
-            check=False,
-        )
-
-    return await asyncio.to_thread(run)
-
-
 @pytest.mark.windows
 @pytest.mark.timeout(240)
 @pytest.mark.cpu_limit(

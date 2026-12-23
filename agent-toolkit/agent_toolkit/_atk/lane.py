@@ -124,7 +124,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument(
-        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+        "--session-id", help="操作するセッション。割当のWIの所有者と照合する。省略すると実行環境から解決する。"
     )
     delete_parser.add_argument(
         "--lane", help="回収する1つの割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全ての割当の登録を判定して回収する。"
@@ -150,7 +150,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         metavar="WI",
         help=(
             "最終化済みの割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
-            "--laneか--recordと組で反復指定可。WIの状態・リース・観測の記録は変えない。"
+            "--laneか--recordと組で反復指定可。WIの状態・所有・観測の記録は変えない。"
         ),
     )
     delete_parser.add_argument(
@@ -175,7 +175,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "--laneか--recordで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
-            "生成物を退避せずに捨てて回収する。割当のWIを別のセッションがリース中の時、稼働中の担当、主・統合先のworktree、"
+            "生成物を退避せずに捨てて回収する。割当のWIを別のセッションが所有する時、稼働中の担当、主・統合先のworktree、"
             "upstreamを設定したbranch、ロックは保持する。"
             "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
@@ -187,7 +187,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "--laneか--recordで指定した割当について、コマンドの誤検出や破損登録などで回収が停止した時に、"
             "うっかり対策（未処置WI・稼働プロセス誤検出・作業ツリーbranch不一致・他登録の読取エラー・破損登録）を警告へ降格して回収・登録解放する。"
-            "主・呼出元・統合先のworktree、共有・upstream付きbranch、同一ホストの他のセッションがリース中（foreign_leases）の保護は維持する。"
+            "主・呼出元・統合先のworktree、共有・upstream付きbranch、同一ホストの他のセッションがWIを所有中（foreign_leases）の保護は維持する。"
             "未統合の成果を捨てる場合は--discardも併用する。"
         ),
     )
@@ -199,7 +199,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
     recover_parser.add_argument(
-        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+        "--session-id", help="操作するセッション。割当のWIの所有者と照合する。省略すると実行環境から解決する。"
     )
     recover_parser.add_argument(
         "--lane",

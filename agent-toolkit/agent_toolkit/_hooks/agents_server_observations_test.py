@@ -28,6 +28,10 @@ from agent_toolkit._testing import agents_server_support
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
 
+def _session_cwd(saved: dict[str, Any], child: str) -> str | None:
+    return saved.get("agents_server_cwd_by_session", {}).get(child)
+
+
 @pytest.mark.parametrize("operation", ["start", "send_message"])
 @pytest.mark.parametrize(
     ("pending", "previous_owner", "delivery", "resolved"),
@@ -143,7 +147,7 @@ async def test_public_start_after_projection_failure_reaches_hook_records_and_se
             assert _hook(posttooluse.main, {**payload, "tool_response": {"structuredContent": started}}) == 0
 
             recorded = session_state.read_state("observed-root")
-            assert agents_server_observations.session_cwd(recorded, child) == str(tmp_path)
+            assert _session_cwd(recorded, child) == str(tmp_path)
             record = agents_server_observations.session_record(recorded, child)
             assert record is not None and record["owner_agent_id"] == "main" and record["pending_observation"] is True
             assert agents_server_observations.pending_session_ids(recorded, "main") == [child]
@@ -402,7 +406,7 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
         )
         assert not warnings
         saved = session_state.read_state("handoff-root")
-        assert agents_server_observations.session_cwd(saved, successor) == str(tmp_path)
+        assert _session_cwd(saved, successor) == str(tmp_path)
         assert agents_server_observations.pending_session_ids(saved, "main") == [successor]
         saved_session = agents_server_observations.session_record(saved, successor)
         assert saved_session is not None and saved_session["model_type"] == "chores"
@@ -513,7 +517,7 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
         == 0
     )
     saved = session_state.read_state("local")
-    assert agents_server_observations.session_cwd(saved, "owned-child") == str(tmp_path)
+    assert _session_cwd(saved, "owned-child") == str(tmp_path)
     assert agents_server_observations.has_pending_owned_observation(saved, "other-observer")
     record = agents_server_observations.session_record(saved, "owned-child")
     assert record is not None and record["launcher_agent_id"] == actor
@@ -580,9 +584,9 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
         "tool_response": shown,
     }
     assert _hook(posttooluse.main, {**show, "agent_id": "agent-b"}) == 0
-    assert agents_server_observations.session_cwd(session_state.read_state("local"), child) is None
+    assert _session_cwd(session_state.read_state("local"), child) is None
     assert _hook(posttooluse.main, show) == 0
-    assert agents_server_observations.session_cwd(session_state.read_state("local"), child) == cwd
+    assert _session_cwd(session_state.read_state("local"), child) == cwd
     for operation in ("send_message", "kill"):
         decision = dispatch._decide_agents_server_tool(
             {"agent_id": "agent-a"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
@@ -644,7 +648,7 @@ def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
         )
         == 0
     )
-    assert agents_server_observations.session_cwd(session_state.read_state("local"), "child") is None
+    assert _session_cwd(session_state.read_state("local"), "child") is None
     for operation in ("send_message", "kill"):
         result = dispatch._decide_agents_server_tool({}, "mcp__agents_server__" + operation, {"session_id": "child"}, "local")
         assert result.block is None

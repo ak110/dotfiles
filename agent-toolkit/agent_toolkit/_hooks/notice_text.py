@@ -230,7 +230,6 @@ ASSEMBLY: dict[str, str] = {
     "PROGRESS_SELF_CHECK_PREVIOUS_TEXT": "前回の通知から{previous}たった。",
     "AWAITING_RESULT_SUMMARY_BODY": "{identifier}（返却から {seconds} 秒）",
     "PENDING_DELEGATES": "未回収: {identifiers}",
-    "AWAITING_DELEGATES": "応答待ち: {summary}",
     "COMPACT_OWN_WAIT": "自セッションが待機中: {identifiers}。",
     "COMPACT_NO_OWN_WAIT": "自セッションに有効な待機なし。別セッションの待機は自分の待機に数えない。",
     "COMPACT_RESTART_WAIT": "待機の再開が必要: {identifiers}。自セッションから `atk agents wait` で回収してください。",

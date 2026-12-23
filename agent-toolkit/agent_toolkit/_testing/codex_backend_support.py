@@ -229,10 +229,6 @@ async def _return(value: Any) -> Any:
     return value
 
 
-async def _return_none() -> None:
-    return None
-
-
 def _overloaded_turn(session: state.SessionState, error_info: str = "serverOverloaded") -> dict[str, Any]:
     message = _completed_turn(session)
     message["params"]["turn"]["status"] = "failed"

@@ -1,5 +1,4 @@
 ---
-verified-digest: b3eefd824fc0f0a26aa87f6120ce385eeae39cc888255950daa29505ae3f752c
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -7,13 +6,6 @@ description: >
   `prepare`・`_freeze_turns`・`_supervise`・`abort_update`・`commit_update`・`cancel_preparations`と、
   `service_turns.py`の`TurnGate`）の静止、期限、取消、公開、確定の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、
   全ての順序で書き込み所有者の二重化、受理済みのturnの消失、静止の解除漏れが起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_acceptance.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_adoption.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_session_move.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_turns.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py
 ---
 
 # 旧世代の更新準備の受理・静止・取消・公開・確定の網羅検査
@@ -22,7 +14,7 @@ verifies:
 
 `agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py`は、旧世代の更新準備の有界の網羅検査である。
 実際の`ServiceCoordinator`と`TurnGate`のコードを1つのイベントループで動かし、主体ごとの手順の順序を保ったすべての合流を列挙して性質を確かめる。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 

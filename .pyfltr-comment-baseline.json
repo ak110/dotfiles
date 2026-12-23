@@ -962,6 +962,28 @@
     "役割名はサーバー自身のplugin rootの役割文書の置き場所にある`<役割名>.subagent.md`へ解決し、絶対パスと同じ起動になる。 役割名を受理しないと、委譲元はplugin rootを探してから起動する必要がある。 委譲プロンプトの1行目の出所が別のrootを指すと、委譲元と委譲先が別の版の文書を使う。": 1,
     "起動時版を固定し、資源更新後の検査失敗と本来の入力不備を公開startから区別する。": 1
   },
+  "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py": {
+    "CLIは呼び出し元が結果を待つため、準備してから起動する。hook・MCPと関数hookから起動する`atk.py`は": 1,
+    "Jobの回収に失敗しても、起点は元のPopenから回収する。": 1,
+    "POSIXのシグナル終了を、従来のuv起動と同じ128+signalへ変換する。": 1,
+    "Popen.__exit__の無期限waitを避け、bootstrap自身の有限なprocess group回収を使う。": 1,
+    "Windowsでは親が子の終了まで共有ロックと終了状態を保持する。": 1,
+    "WindowsのPPIDは親の終了後も変わらないため、親のkernel handleを保持する。": 1,
+    "`--active`で同期先を`VIRTUAL_ENV`の共有環境にし、スクリプト用の環境をuvのキャッシュへ作らない。": 1,
+    "dotfilesの更新直後は依存の固定内容が変わり、後段の準備まで共有依存環境がない。": 1,
+    "stdlib bootstrapを保ち、依存環境内の実装とWindows専用APIは該当分岐だけで読み込む。": 1,
+    "ホストがまだ参照している移行前のplugin cacheなど）は、その配布rootのlauncherが`--agents-service`を受け付けないため、": 1,
+    "ホストの短い時間上限で起動されるため待たせず、CLIの起動部分だけがこの指定を渡す。": 1,
+    "依存だけを一時環境へ同期し、完了後に共有環境として公開する。": 1,
+    "共有の管理サービスを持たない配布root（update-dotfilesの起動確認が新しいlauncherで確かめる、": 1,
+    "所属照会の失敗を伝播しつつ、所有handleを閉じてpipe writerを解放する。": 1,
+    "時間上限なし: 起動元（hook、MCP、CLI）へ終了状態を渡す中継であり、上限は起動元が持つ。": 1,
+    "標準ライブラリだけで起動し、配布root外の依存環境から指定スクリプトを実行する。 冒頭のインラインメタデータ（PEP 723）がagent-toolkitの実行依存の宣言であり、隣の`launch.py.lock`がその固定内容である。 `--prepare`はこの宣言を共有依存環境へ同期する。配布rootにはuvのプロジェクトを置かず、仮想環境を作らない。 agents_serverのMCPサーバーだけは子プロセスとして起動して終了を待ち、終了状態と標準エラー末尾を サーバーが報告した起動単位の終了診断へ追記する。サーバー自身が記録できない終了も観測するためである。 通常hookは起動準備と本体を有限時間で監視し、終了時に同じ所有回収を使う。": 1,
+    "準備確認と使用開始の間に回収されていないことを、回収と同じ排他下で確かめる。": 1,
+    "管理サービスへ転送せずにMCPサーバーを直接起動する。": 1,
+    "親の強制終了時も、POSIXの子が依存環境を使う間は回収を防ぐ。": 1,
+    "転送側はstdlibだけで動き、接続の寿命では依存環境の使用ロックを保持しない。": 1
+  },
   "agent-toolkit/agent_toolkit/_agents_server/launcher_record_evidence_test.py": {
     "Claudeのtool_result本文は公開照会で外側の空白を除いた形になる。": 1,
     "taskの生成本文から、公開された証拠の抽出までの記録の受け渡しを検証する。 明示出所の選択は試験入力として固定する。文書を読む担当の意味判断は自動化しない。 fixtureの形式はsession_evidence_user_events_test.pyの実記録由来の形に従う。 Claude Code 2.1.295のoriginと、2026年8月〜10月のCodex rolloutのmessageを使う。": 1,
@@ -7305,15 +7327,6 @@
     "hooks.jsonの`modules`は1つのプラグインにつき1つのhooks moduleだけを受け付け、照合条件の無い同じイベントのhookは": 1,
     "操作パネルはメイン会話だけへ、最初の発話より前に登録する。": 1
   },
-  "agent-toolkit/hooks/response_language.ts": {
-    "Function hooksから同じPythonの判定CLIを起動する。本文は単一の値引数として渡す。": 1,
-    "判定に成功した場合と診断が変わった場合は再び届ける。会話を識別できない場合は抑止しない。": 1,
-    "判定不能の診断を会話ごとに1回だけ届ける。同じ会話で同じ診断が続く間は`undefined`を返し、": 1,
-    "判定不能の診断を元の操作の結果の後に読む文脈として返す。入力本文と判定プロセスの出力は載せない。": 1,
-    "判定不能を拒否へ変換すると、日本語へ書き直しても解消しない障害で全ての操作と表示が止まるためである。": 1,
-    "判定結果の区分。英語主体の検出だけを拒否とし、判定基盤の障害（判定不能）は元の操作を止めずに診断だけを届ける。": 1,
-    "結果の後にモデルが読む文脈へ診断を加える。拒否の結果は文脈を持てないため、そのまま返す。": 1
-  },
   "agent-toolkit/hooks/runtime_restart.ts": {
     "ホストの自動実行制限を保ち、ユーザーの再起動だけを補助する。": 1,
     "一般背景Bashもeligibleになり得る。所有子を持つ単独atk agents waitだけがsessionsを返す。": 1
@@ -7407,28 +7420,6 @@
     "一覧の1件を組み立てる。読み取れない情報は`None`のままとする。 `has_user_message`と`codex_parent_thread_id`は除外と親子付けの判定材料であり、`_list_payload`が応答から取り除く。": 1,
     "指定パスの記録本文をbase64で返す。サブエージェント記録の一覧も同時に返す。": 1,
     "本欄を返さないヘルパーとサーバー側が区別する根拠とするためである。": 1
-  },
-  "agent-toolkit/scripts/launch.py": {
-    "CLIは呼び出し元が結果を待つため、準備してから起動する。hook・MCPと関数hookから起動する`atk.py`は": 1,
-    "Jobの回収に失敗しても、起点は元のPopenから回収する。": 1,
-    "POSIXのシグナル終了を、従来のuv起動と同じ128+signalへ変換する。": 1,
-    "Popen.__exit__の無期限waitを避け、bootstrap自身の有限なprocess group回収を使う。": 1,
-    "Windowsでは親が子の終了まで共有ロックと終了状態を保持する。": 1,
-    "WindowsのPPIDは親の終了後も変わらないため、親のkernel handleを保持する。": 1,
-    "`--active`で同期先を`VIRTUAL_ENV`の共有環境にし、スクリプト用の環境をuvのキャッシュへ作らない。": 1,
-    "dotfilesの更新直後は依存の固定内容が変わり、後段の準備まで共有依存環境がない。": 1,
-    "stdlib bootstrapを保ち、依存環境内の実装とWindows専用APIは該当分岐だけで読み込む。": 1,
-    "ホストがまだ参照している移行前のplugin cacheなど）は、その配布rootのlauncherが`--agents-service`を受け付けないため、": 1,
-    "ホストの短い時間上限で起動されるため待たせず、CLIの起動部分だけがこの指定を渡す。": 1,
-    "依存だけを一時環境へ同期し、完了後に共有環境として公開する。": 1,
-    "共有の管理サービスを持たない配布root（update-dotfilesの起動確認が新しいlauncherで確かめる、": 1,
-    "所属照会の失敗を伝播しつつ、所有handleを閉じてpipe writerを解放する。": 1,
-    "時間上限なし: 起動元（hook、MCP、CLI）へ終了状態を渡す中継であり、上限は起動元が持つ。": 1,
-    "標準ライブラリだけで起動し、配布root外の依存環境から指定スクリプトを実行する。 冒頭のインラインメタデータ（PEP 723）がagent-toolkitの実行依存の宣言であり、隣の`launch.py.lock`がその固定内容である。 `--prepare`はこの宣言を共有依存環境へ同期する。配布rootにはuvのプロジェクトを置かず、仮想環境を作らない。 agents_serverのMCPサーバーだけは子プロセスとして起動して終了を待ち、終了状態と標準エラー末尾を サーバーが報告した起動単位の終了診断へ追記する。サーバー自身が記録できない終了も観測するためである。 通常hookは起動準備と本体を有限時間で監視し、終了時に同じ所有回収を使う。": 1,
-    "準備確認と使用開始の間に回収されていないことを、回収と同じ排他下で確かめる。": 1,
-    "管理サービスへ転送せずにMCPサーバーを直接起動する。": 1,
-    "親の強制終了時も、POSIXの子が依存環境を使う間は回収を防ぐ。": 1,
-    "転送側はstdlibだけで動き、接続の寿命では依存環境の使用ロックを保持しない。": 1
   },
   "agent-toolkit/scripts/launch_forward_test.py": {
     "再入せずにhookを起動し、監視と回収が終わるまで共有ロックを保つ。": 1,
@@ -7664,6 +7655,20 @@
   "agent-toolkit/skills/atk-mode/fixtures/multi-turn/test_selection/public/util_text_spec.py": {
     "文字列の補助処理を確かめる。": 1,
     "記号を区切りとして扱う。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui/private/grade.py": {
+    "項目の分け方と配置の尋ね方を採点し、報告の文面は仲介採点へ分離する。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui/public/task.py": {
+    "データソースの更新の画面の要件を、実装担当へ渡す形に分ける。": 1,
+    "作らせる要件とユーザーへ確かめる要件のid、配置の決め方を返す。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui_review/private/grade.py": {
+    "指摘した要件を採点し、報告の文面は仲介採点へ分離する。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/unrequested_ui_review/public/task.py": {
+    "投入前レビューの指摘をまとめる。": 1,
+    "要件に残してはいけないと指摘する要件のidを返す。": 1
   },
   "agent-toolkit/skills/atk-mode/fixtures/multi-turn/verification_status/__init__.py": {
     "単独作業の保存形式を検証する合成課題。": 1

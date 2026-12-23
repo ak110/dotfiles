@@ -206,6 +206,7 @@ def _iso(stamp: float) -> str:
 
 def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands.Context, queue: _Queue, atk: _Atk) -> None:
     queue.status["attention"] = [{"kind": "publication_pending"}]
+    queue.status["unconfirmed"] = [{"source": "sessions"}]
     queue.status["repositories"] = [_status_row(REPO, 3, 3, 3)]
     queue.entries = [
         _entry("held.md", state="hold", cooldown_until=_iso(SINCE + 60)),
@@ -222,7 +223,7 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
 
 _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "要対応": lambda queue: queue.status["attention"].append({"kind": "lane_underfilled"}),
-    "未確認": lambda queue: queue.status["unconfirmed"].append({"kind": "sessions"}),
+    "未確認": lambda queue: queue.status["unconfirmed"].append({"source": "lanes"}),
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
     "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
     "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
