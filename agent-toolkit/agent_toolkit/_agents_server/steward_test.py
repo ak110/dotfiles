@@ -162,11 +162,12 @@ def test_new_release_replaces_the_steward_while_an_agent_keeps_running(
     [
         ("3.0.0.11", "3.0.0.11", True, True),
         ("3.0.0.11", "3.0.0.11", False, False),
-        ("agent-toolkit", "3.0.0.11", True, False),
+        ("agents-server-plugin-root-shared-x/agent-toolkit", "3.0.0.11", True, True),
+        ("agent-toolkit", "3.0.1", True, False),
         ("3.0.0.9", "3.0.0.9", True, False),
         ("unknown", "unknown", True, False),
     ],
-    ids=["newer", "not-prepared", "checkout", "older", "unreadable"],
+    ids=["newer", "not-prepared", "loop-release", "checkout", "older", "unreadable"],
 )
 def test_only_a_newer_ready_release_replaces_the_steward(
     own_release: pathlib.Path,

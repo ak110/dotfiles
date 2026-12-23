@@ -50,6 +50,7 @@ IDLE_EXIT_SECONDS = 60.0
 RESPAWN_SECONDS = 30.0
 """起動したrunnerがロックを取るまで待つ時間。過ぎれば、起動に失敗したものとして起動し直す。  pyfltr: allow-comment"""
 REPLACE_RETRY_SECONDS = 60.0
+_RELEASE_NUMBERS = 4
 SUCCESSOR_POLL_SECONDS = 0.05
 
 _OWN_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -233,13 +234,9 @@ def _version(root: pathlib.Path) -> tuple[int, ...]:
 
 
 def newest_release(roots: Iterable[str]) -> pathlib.Path | None:
-    """配布した版のうち、最も新しいもの。作業ツリーは版の名前のディレクトリに置かれないため選ばない。  pyfltr: allow-comment"""
-    releases = [root for root in map(pathlib.Path, set(roots)) if (version := _version(root)) and _name(version) == root.name]
+    """最も新しい配布版。作業ツリーの版は、配布の時に付く4つ目の番号がないため選ばない。  pyfltr: allow-comment"""
+    releases = [root for root in map(pathlib.Path, set(roots)) if len(_version(root)) == _RELEASE_NUMBERS]
     return max(releases, key=_version, default=None)
-
-
-def _name(version: tuple[int, ...]) -> str:
-    return ".".join(map(str, version))
 
 
 def _newer_release(roots: Iterable[str]) -> pathlib.Path | None:
