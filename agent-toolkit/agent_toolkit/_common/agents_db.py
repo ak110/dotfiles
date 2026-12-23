@@ -664,6 +664,11 @@ def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[st
         conversation_id=selected["conv_id"],
         result_available=any(report["kind"] == "result" for report in pending_reports(connection, [selected["id"]])),
     )
+    if selected["state"] == "done" and any(
+        request["kind"] == "replace" for request in open_requests(connection, selected["id"])
+    ):
+        # 新しい会話が空きを待つ間に、前の会話の終わりを担当の終わりと見せない。  # pyfltr: allow-comment
+        row["status"] = "starting"
     if selected["state"] == "active" and row.get("status") not in {"starting", "running"}:
         row["status"] = "running"
     return row
@@ -708,9 +713,9 @@ def current_conversation(session_id: str) -> str:
 
 
 def working(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
-    """終わっていないか、終わった後の追送を受け取る前の担当かを返す。  pyfltr: allow-comment"""
+    """終わっていないか、終わった後の追送か交代がまだ始まっていない担当かを返す。  pyfltr: allow-comment"""
     return selected["state"] in OPEN_STATES or any(
-        request["kind"] == "send" for request in open_requests(connection, selected["id"])
+        request["kind"] in {"send", "replace"} for request in open_requests(connection, selected["id"])
     )
 
 

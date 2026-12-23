@@ -103,6 +103,13 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "hide-waiting-replacement",
+        "性質6: 始まる前の交代を持つ担当が、終わった担当に見えた",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",

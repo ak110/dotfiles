@@ -382,6 +382,15 @@ def _not_replaceable(connection: sqlite3.Connection, agent_id: str) -> Actionabl
         return unknown(agent_id)
     if selected["state"] == "closed":
         return _closed(agent_id)
+    opening = agents_db.opening_request(connection, agent_id) if selected["state"] == "active" else None
+    replaced = opening is not None and agents_db.message(connection, opening)["kind"] == "replace"
+    if replaced or any(request["kind"] == "replace" for request in agents_db.open_requests(connection, agent_id)):
+        # 前任が動いていると案内すると、応答を失って頼み直した側が、受け付けた交代を`kill`で取り消す。  # pyfltr: allow-comment
+        progress = "が動いています" if selected["state"] == "active" else "が始まるのを待っています"
+        return ActionableError(
+            Check.OWNER.explain(f"交代は受け付け済みで、新しい会話{progress}: {agent_id}"),
+            next_action="交代を頼み直さず、`atk agents wait`で新しい会話の結果を待つ。交代をやめる時だけ`kill`で中断する",
+        )
     return ActionableError(
         Check.OWNER.explain(f"前任は実行中です: {agent_id}"),
         next_action="前任の終了を`atk agents wait`で待つか、同じ前任へ`kill`で中断を要求して終了後に引き継ぐ",
