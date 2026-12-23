@@ -529,6 +529,7 @@ def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str
 
 
 _FIELD_NOTES = {
+    "snapshot": "許可と利用枠の観測。observationsのreset_countが、Codexのリセット権の在庫（nullは未観測）",
     "catalogs": "接続ごとのモデル一覧。nullの接続は取得できなかったので候補にしない",
     "model_observations": "接続ごとに観測したモデルの受理と不受理",
     "demand": "工程ごとの需要と枠の見込み。shared_decisionsにある製品は、そのlimitを使い、工程別の候補はこの環境で選ぶ",
