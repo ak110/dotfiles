@@ -36,9 +36,6 @@ from agent_toolkit._agents_server.launch_requests import (
 )
 from agent_toolkit._agents_server.manager_base import PendingResume
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
-from agent_toolkit._agents_server.responses import (
-    turn_elapsed_seconds,
-)
 from agent_toolkit._agents_server.resume_waits import (
     auto_resume_wait_deadline,
     clear_overload_resume,
@@ -643,16 +640,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         previous = delivery.get("previous_result")
         if self._status_writer is not None and isinstance(previous, PreviousResult) and (end := previous.end) is not None:
             await self._status_writer.delete_result_async(session.session_id, collector="auto-resume", expected_end=end)
-
-    async def _pending_resume_status(self, pending: PendingResume) -> manager_types.ResultState:
-        session = self.sessions.get(pending.state.session_id)
-        if session is not None:
-            return cast(manager_types.ResultState, await self._result_response_async(session, include_result=False))
-        response: manager_types.ResultState = {"status": "running", "progress": ""}
-        elapsed_seconds = turn_elapsed_seconds(pending.state.started_at)
-        if elapsed_seconds is not None:
-            response["elapsed_seconds"] = elapsed_seconds
-        return response
 
     async def _claim_resume(self, resume_state: SessionResumeState) -> bool:
         return await run_file_operation(

@@ -101,8 +101,6 @@ class ClaudeServerManager(ClaudeStream):
 
     """中断の要求にturnの識別子を使わない。"""
 
-    ORPHAN_TAKEOVER: typing.ClassVar[bool] = False
-
     """所有者のいない登録簿の記録を、委譲先CLIの記録から終了として引き継がない。"""
 
     async def __aenter__(self) -> ClaudeServerManager:

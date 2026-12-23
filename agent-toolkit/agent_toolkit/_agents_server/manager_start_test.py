@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.antigravity_acp import AutoModeRejected
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     OutputObservedBackend,
@@ -86,14 +87,14 @@ async def test_start_is_listed_as_starting_until_backend_initialization_finishes
         start_task = asyncio.create_task(manager.start("execute", "調査", str(tmp_path)))
         await registered.wait()
 
-        listed = (await manager.list_sessions())["sessions"]
+        listed = (await manager_conversation.listed(manager))["sessions"]
         assert [(item["session_id"], item["status"]) for item in listed] == [("codex-session", "starting")]
-        assert (await manager.show_session("codex-session"))["status"] == "starting"
+        assert (await manager_conversation.show(manager, "codex-session"))["status"] == "starting"
 
         finish_initialization.set()
         response = await start_task
         assert response["status"] == "running"
-        assert (await manager.show_session("codex-session"))["status"] == "running"
+        assert (await manager_conversation.show(manager, "codex-session"))["status"] == "running"
 
 
 @pytest.mark.asyncio

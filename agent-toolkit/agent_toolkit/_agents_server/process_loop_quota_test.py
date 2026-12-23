@@ -211,7 +211,7 @@ async def _served(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", models)
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
     async with server_manager.AgentsServerManager() as manager:
-        await manager.activate_async()
+        manager_conversation.activate(manager)
         manager_conversation.use(monkeypatch, manager)
         server = _Server(manager, asyncio.get_running_loop(), tmp_path)
         try:

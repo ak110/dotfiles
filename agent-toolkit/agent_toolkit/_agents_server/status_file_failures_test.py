@@ -24,53 +24,6 @@ pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
 
 @pytest.mark.asyncio
-async def test_flush_failures_preserve_diagnostics_and_heartbeat(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, diagnostic_log: pathlib.Path
-) -> None:
-    """予約flushとheartbeatの置換失敗をスタック・両パス・書込主体・sessionとともに残し、次周期で保存を再開する。"""
-    monkeypatch.setattr(subject, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
-    writer = subject.StatusFileWriter(
-        {},
-        shared_roots.StatusFileIdentity("root-session", "nested-host.json", "nested-host"),
-        state_root=tmp_path,
-        aggregate_seconds=0,
-    )
-    async with server_manager.AgentsServerManager(writer) as manager:
-        session = state.SessionState("session-1", str(tmp_path))
-        session.status = "running"
-        session.announced = True
-        manager.sessions[session.session_id] = session
-        manager.activate()
-        before = json.loads(writer.path.read_text(encoding="utf-8"))["heartbeat_at"]
-        refusal = _ReplaceRefusal(monkeypatch, writer.path)
-        try:
-            # 内容の変わらない予約の保存は書き込みを省くため、表示の欄を変えて置換の失敗を起こす。  pyfltr: allow-comment
-            session.label = "予約の保存を試す"
-            writer.schedule()
-            messages = ("予約した共有状態の保存に失敗しました", "heartbeatの保存に失敗しました")
-
-            await _until(diagnostic_log.exists)
-            await _until(lambda: all(message in diagnostic_log.read_text(encoding="utf-8") for message in messages))
-            heartbeat_task = manager._heartbeat_task
-            assert heartbeat_task is not None and not heartbeat_task.done()
-            assert json.loads(writer.path.read_text(encoding="utf-8"))["heartbeat_at"] == before
-            log_text = diagnostic_log.read_text(encoding="utf-8")
-            for message in messages:
-                line = next(line for line in log_text.splitlines() if message in line)
-                assert f"writer={writer.path}" in line and "session-1" in line
-            assert "Traceback (most recent call last)" in log_text
-            assert _replace_failure_logged(log_text, writer.path)
-
-            refusal.active = False
-            await _until(lambda: json.loads(writer.path.read_text(encoding="utf-8"))["heartbeat_at"] > before)
-            assert not heartbeat_task.done()
-            assert not list(writer.path.parent.glob(f".{writer.path.name}.*.tmp"))
-        finally:
-            refusal.active = False
-            await manager.close()
-
-
-@pytest.mark.asyncio
 async def test_terminal_result_write_failure_is_not_reported_as_projection_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, diagnostic_log: pathlib.Path
 ) -> None:

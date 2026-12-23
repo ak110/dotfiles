@@ -2,27 +2,18 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 import logging
-import pathlib
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._agents_server import engine_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState, local_now
-from agent_toolkit._common import effort, effort_requests, message_format, session_registry
+from agent_toolkit._common import effort, message_format
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.effort")
-
-
-class _PendingRequest(TypedDict):
-    session_id: str
-    deadline: float
-    actor: NotRequired[object]
-    direction: NotRequired[object]
 
 
 class AppliedEffort(TypedDict):
@@ -32,69 +23,6 @@ class AppliedEffort(TypedDict):
     at_boundary: bool
     applies: Literal["next_turn"]
     auto_resume: bool
-
-
-async def process_requests(
-    sessions: Mapping[str, SessionState],
-    catalog: Callable[[str], Awaitable[list[dict[str, Any]]]],
-    apply: Callable[[SessionState, str], Awaitable[None]],
-    *,
-    state_root: pathlib.Path | None = None,
-    requests: Sequence[tuple[pathlib.Path, dict[str, Any]]] | None = None,
-) -> None:
-    pending = await run_file_operation(effort_requests.pending, state_root=state_root) if requests is None else requests
-    groups: dict[str, list[tuple[pathlib.Path, _PendingRequest]]] = {}
-    for path, payload in pending:
-        groups.setdefault(str(payload.get("session_id")), []).append((path, cast(_PendingRequest, payload)))
-    await asyncio.gather(*(_process_session(sessions, catalog, apply, group, state_root) for group in groups.values()))
-
-
-async def _process_session(
-    sessions: Mapping[str, SessionState],
-    catalog: Callable[[str], Awaitable[list[dict[str, Any]]]],
-    apply: Callable[[SessionState, str], Awaitable[None]],
-    requests: Sequence[tuple[pathlib.Path, _PendingRequest]],
-    state_root: pathlib.Path | None,
-) -> None:
-    for path, payload in requests:
-        session_id = payload.get("session_id")
-        session = sessions.get(session_id) if isinstance(session_id, str) else None
-        if session is not None and path.stem in session.effort_request_results:
-            try:
-                await run_file_operation(effort_requests.respond, path, session.effort_request_results[path.stem])
-            except OSError:
-                _LOG.exception("effort応答を保存できない。保存先の権限を確認する: path=%s", path)
-            continue
-        response: dict[str, Any] = {"session_id": session_id}
-        try:
-            if session is None:
-                raise ValueError(Check.OWNER.explain("所有MCPに対象sessionが無い。親へ同じ会話の再開を依頼する"))
-            actor = payload.get("actor")
-            if not isinstance(actor, str) or not actor:
-                raise ValueError(Check.MISTAKE.explain("操作主体の会話IDが不正"))
-            record_path = session_registry.registry_directory(state_root) / f"{session_id}.json"
-            record = json.loads(await run_file_operation(record_path.read_text, encoding="utf-8"))
-            if not isinstance(record, dict) or not effort_requests.authorized(actor, session.session_id, record):
-                raise ValueError(Check.OWNER.explain("effortを変更できるのは自身と直接の親だけ"))
-            deadline = payload["deadline"]
-            levels = await supported_levels(session, catalog, deadline)
-            async with session.turn_control_lock:
-                if time.monotonic() >= deadline or not await run_file_operation(path.exists):
-                    continue
-                response.update(await change(session, payload.get("direction"), actor, levels, apply, deadline))
-            warning = await session.publish_registration_async()
-            if warning is not None:
-                raise OSError(f"effort変更後の登録を保存できない: {warning}")
-            await session.drain_registration()
-        except Exception as error:  # noqa: BLE001  # 失敗を要求の応答へ記録する
-            response["error"] = str(error)
-            response["next_action"] = "atk agents showで対象と現在値を確認し、受理段が不明なら親へモデルの対応確認を依頼する"
-        if session is not None:
-            session.effort_request_results[path.stem] = response
-        try:
-            await run_file_operation(effort_requests.respond, path, response)
-        except OSError:
-            _LOG.exception("effort応答を保存できない。次の監視で保存だけ再試行する: path=%s", path)
 
 
 async def supported_levels(

@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import mcp_environment, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _LAUNCHER_ENVIRONMENT_NAMES,
     AssistantMessage,
@@ -102,7 +103,9 @@ async def test_parallel_claude_delegates_get_distinct_session_ids(
                 for identifier in identifiers:
                     session = manager.sessions[identifier]
                     await session.drain_registration()
-                assert all([(await manager.show_session(identifier))["result_available"] for identifier in identifiers])
+                assert all(
+                    [(await manager_conversation.show(manager, identifier))["result_available"] for identifier in identifiers]
+                )
                 assert manager._status_writer is not None
                 await manager._status_writer.flush_async()
                 for identifier in identifiers:
@@ -244,7 +247,8 @@ async def test_start_records_launcher_in_registry_and_keeps_it(
 
         assert json.loads(registry.read_text(encoding="utf-8"))["launcher_session_id"] == expected
         _complete(manager.sessions[session_id])
-        assert (await manager.wait())["status"] == "completed"
+        await manager.sessions[session_id].drain_registration()
+        assert (await manager_conversation.wait(manager))["status"] == "completed"
         assert json.loads(registry.read_text(encoding="utf-8"))["status"] == "completed"
         assert json.loads(registry.read_text(encoding="utf-8"))["launcher_session_id"] == expected
         await manager.stop(session_id)

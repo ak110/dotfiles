@@ -256,11 +256,11 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
 
 async def _wait_terminal(manager: server_manager.AgentsServerManager) -> dict[str, Any]:
     """待機上限へ達した応答は`running`を返すため、終了まで同じ待機を繰り返す。"""
-    result = await manager.wait()
+    result = await manager_conversation.wait(manager)
     for _ in range(10):
         if result["status"] != "running":
             break
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
     return result
 
 
@@ -296,7 +296,7 @@ async def test_live_launch_waits_for_automatic_resume(
                 while not (release.with_suffix(".ready").exists() and session.awaiting_auto_resume):
                     await asyncio.sleep(0.01)
             release.touch()
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
         finally:
             release.touch()
 
@@ -584,12 +584,12 @@ stream_max_retries = 0
                 prompt=f"{_SWITCH_TASK_MARKER}: シェルでコマンドを1回実行して結果を報告せよ。",
                 model_type="chores_fast",
             )
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
             # 待機上限へ達した応答は`running`を返すため、終了まで同じ待機を繰り返す。
             for _ in range(10):
                 if result["status"] != "running":
                     break
-                result = await manager.wait()
+                result = await manager_conversation.wait(manager)
             primary = api.bodies(_PRIMARY_PROVIDER)
             fallback = api.bodies(_FALLBACK_PROVIDER)
 

@@ -82,7 +82,7 @@ async def test_send_message_reports_thread_writer_conflict(
         assert not session.codex_provider_resume_pending
         assert [method for method, _params in client.requests] == ["thread/resume"]
         assert session.codex_model_provider == provider
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         _assert_writer_conflict_action(result["next_action"])
         assert result["error"]["codexErrorInfo"] == "threadWriterConflict"
 
@@ -109,7 +109,7 @@ async def test_auto_resume_publishes_thread_writer_conflict(
         )
         session.status = "running"
         manager.sessions[session.session_id] = session
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "failed"
         assert result["error"]["codexErrorInfo"] == "threadWriterConflict"
         _assert_writer_conflict_action(result["next_action"])
@@ -204,7 +204,7 @@ async def test_send_message_preserves_incompatible_resume_guidance(
         response = await mcp_tools.send_message("opaque-thread", "続行")
         assert response["delivery"] == "reply_failed"
         assert response["next_action"] == responses.REPLY_NEXT_ACTIONS["reply_failed"]
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert result["error"]["codexErrorInfo"] == "threadStateIncompatible"
         assert "handoff_from" in result["next_action"]
         assert [method for method, _params in client.requests] == ["config/read", "thread/read"]

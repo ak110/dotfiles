@@ -13,9 +13,8 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_file
+from agent_toolkit._agents_server import shared_roots, state, status_file
 from agent_toolkit._common import session_registry, session_registry_state, state_paths
-from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, install_backend
 
 
@@ -81,28 +80,6 @@ async def _writer_backed_manager(
         install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
         writer.activate()
         yield manager, writer
-
-
-async def _show_through_tool(
-    monkeypatch: pytest.MonkeyPatch, manager: server_manager.AgentsServerManager, session_id: str
-) -> dict[str, Any]:
-    manager_conversation.use(monkeypatch, manager)
-    return await mcp_tools.show_session(session_id)
-
-
-def _publish_orphaned_codex(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, session_id: str, turn_id: str | None
-) -> None:
-    """所有者が終了を公開せずに終了したCodexの`running`記録を保存する。"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    session_registry.publish(
-        session_id,
-        state=session_registry.PublicationState.PENDING_RUNNING,
-        engine="codex",
-        cwd=str(tmp_path),
-        turn_seq=3,
-        turn_id=turn_id,
-    )
 
 
 def exited_process_identity() -> session_registry.ProcessIdentity:

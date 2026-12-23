@@ -8,6 +8,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import resume_waits, session_errors, state
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete, _set_wait_timeout
 
 
@@ -164,25 +165,6 @@ _LAUNCHER_ENVIRONMENT_NAMES = (
 )
 
 
-class ThreadReadBackend(FakeBackend):
-    """Codex App Serverの`thread/read`へ固定のturn一覧を返すか、照会の失敗を返すバックエンド。"""
-
-    def __init__(
-        self, sessions: dict[str, state.SessionState], turns: list[tuple[str, str]] | None, error: Exception | None = None
-    ) -> None:
-        super().__init__(sessions, "codex")
-        self.turns = turns
-        self.error = error
-        self.read_calls: list[str] = []
-
-    async def read_thread_turns(self, session_id: str) -> list[tuple[str, str]]:
-        self.read_calls.append(session_id)
-        if self.error is not None:
-            raise self.error
-        assert self.turns is not None
-        return self.turns
-
-
 _OVERLOAD_ERROR = {
     "message": "Selected model is at capacity. Please try a different model.",
     "codexErrorInfo": "serverOverloaded",
@@ -192,7 +174,7 @@ _OVERLOAD_ERROR = {
 async def _wait_until_terminal(manager: server_manager.AgentsServerManager, attempts: int = 50) -> dict[str, Any]:
     _set_wait_timeout(manager, 0.2)
     for _ in range(attempts):
-        response = await manager.wait()
+        response = await manager_conversation.wait(manager)
         if response.get("status") in state.TERMINAL_STATUSES:
             return response
     raise AssertionError("終了時の結果を受け取れない")

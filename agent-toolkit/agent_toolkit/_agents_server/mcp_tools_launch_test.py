@@ -76,9 +76,9 @@ async def test_start_tools_accept_model_type_override(monkeypatch: pytest.Monkey
         assert requested == [override] * 4
         for launch_kind, response in responses.items():
             assert any(item["scope"] == "model-override" for item in response["warnings"])
-            shown = await manager.show_session(response["session_id"])
+            shown = await manager_conversation.show(manager, response["session_id"])
             assert shown["model_type"] == override
-            assert "user_instruction" in shown["model_override_record"]
+            assert "user_instruction" in str(manager.sessions[response["session_id"]].model_override_record)
             assert shown["launch_kind"] == launch_kind
 
 
@@ -181,7 +181,9 @@ async def test_start_label_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: p
             "write": await mcp_tools.start(str(tmp_path), mode="write", prompt="起草\n詳細", label="あ" * 32, **_OVERRIDE),
         }
 
-        shown = {key: (await manager.show_session(response["session_id"]))["label"] for key, response in labels.items()}
+        shown = {
+            key: (await manager_conversation.show(manager, response["session_id"]))["label"] for key, response in labels.items()
+        }
         assert shown == {
             "lane": "lane-01-exec",
             "explain": "external-write-review",
@@ -302,7 +304,7 @@ async def test_start_freeform_modes_keep_lightweight_stages_and_explicit_candida
                 )
             else:
                 response = await mcp_tools.start(str(tmp_path), mode=mode, model_type=model_type, **_OVERRIDE, prompt="調査")
-            assert (await manager.show_session(response["session_id"]))["model_type"] == model_type
+            assert (await manager_conversation.show(manager, response["session_id"]))["model_type"] == model_type
         assert requested == models
 
 
@@ -336,7 +338,7 @@ async def test_start_routes_each_mode_to_launch_kind_model_and_label(
         shown = {}
         for mode, arguments in calls.items():
             response = await mcp_tools.start(str(tmp_path), **arguments)
-            shown[mode] = await manager.show_session(response["session_id"])
+            shown[mode] = await manager_conversation.show(manager, response["session_id"])
 
         assert requested == [
             "execute",

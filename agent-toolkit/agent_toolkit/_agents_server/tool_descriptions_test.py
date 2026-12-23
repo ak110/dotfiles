@@ -55,7 +55,7 @@ async def test_start_description_selects_mode_and_lists_minimal_calls(
             response = await mcp_tools.mcp.call_tool("start", arguments)
             assert isinstance(response, CallToolResult)
             assert response.structured_content is not None
-            shown = await manager.show_session(response.structured_content["session_id"])
+            shown = await manager_conversation.show(manager, response.structured_content["session_id"])
             assert shown["launch_kind"] == ({"通常task": "delegate", "軽量task": "explore"}.get(name, name))
 
 

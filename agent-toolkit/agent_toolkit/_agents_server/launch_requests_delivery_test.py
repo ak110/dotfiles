@@ -135,7 +135,7 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
         resume_waits.begin_auto_resume_wait(
             session, {"status": "completed", "agent_message": "待機中: child-session", "error": None}
         )
-        await manager.wait()
+        await manager_conversation.wait(manager)
 
         payloads = [delivery_payload(value) for value in backend.prompts]
 

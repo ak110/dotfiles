@@ -98,19 +98,6 @@ REPLY_NEXT_ACTIONS = {
 EXPIRED_KILL_NEXT_ACTION = "中断対象は無い。未回収の結果は`atk agents wait`で受領する"
 
 
-class PublicSession(TypedDict):
-    session_id: str
-    status: result_types.ListedStatus
-    engine: NotRequired[str]
-    model: NotRequired[str | None]
-    effort: NotRequired[str | None]
-    seconds_since_activity: NotRequired[int]
-    api_error: NotRequired[result_projection.ApiError]
-    owner_server_instance: NotRequired[str]
-    display_status: NotRequired[str]
-    error: NotRequired[object]
-
-
 class StartResponse(TypedDict):
     session_id: str
     status: result_types.SessionStatus
@@ -141,40 +128,9 @@ class ResumeResponse(TypedDict):
     previous_result: NotRequired[state.PreviousResult]
 
 
-class ListedSession(result_projection.Activity):
-    session_id: str
-    status: result_types.ListedStatus
-    progress: str
-    model_type: str | None
-    launch_kind: state.LaunchKind
-    label: str
-    result_available: bool
-    engine: str
-    model: str | None
-    effort: str | None
-    turn_seq: int
-    started_at: NotRequired[str]
-
-
 class RecoveredResult(TypedDict):
     status: result_types.ResumeStatus
     recovery: Literal["result_unavailable"]
-
-
-def listed_public_session(session: Mapping[str, Any]) -> PublicSession:
-    public: PublicSession = {"session_id": session["session_id"], "status": session["status"]}
-    for key in ("engine", "model", "effort"):
-        if key in session:
-            public[key] = session[key]
-    if "seconds_since_activity" in session:
-        public["seconds_since_activity"] = session["seconds_since_activity"]
-    if "api_error" in session:
-        public["api_error"] = session["api_error"]
-    if "owner_server_instance" in session:
-        public["owner_server_instance"] = session["owner_server_instance"]
-    if session["status"] == "interrupted" and (error := session.get("error")):
-        public["error"] = error
-    return public
 
 
 def public_start_response(response: Mapping[str, Any]) -> StartResponse:
@@ -340,40 +296,6 @@ class ManagerResponses(manager_base.ManagerBase):
     def _recovered_result_response(resume_state: SessionResumeState) -> dict[str, Any]:
         result: RecoveredResult = {"status": resume_state.status, "recovery": "result_unavailable"}
         return dict(result)
-
-    @staticmethod
-    def _listed_session(
-        session: SessionState | SessionResumeState,
-        *,
-        status: result_types.ListedStatus,
-        progress: str,
-        result_available: bool,
-    ) -> dict[str, Any]:
-        label = session.label
-        if len(label) > 100:
-            label = f"{label[:100]}…"
-        listed: ListedSession = {
-            "session_id": session.session_id,
-            "status": status,
-            "progress": progress,
-            "model_type": session.model_type,
-            "launch_kind": session.launch_kind,
-            "label": label,
-            "result_available": result_available,
-            "engine": session.engine,
-            "model": session.model,
-            "effort": session.effort,
-            "turn_seq": session.turn_seq,
-        }
-        if session.started_at is not None:
-            listed["started_at"] = session.started_at
-        activity = result_projection.activity_projection(
-            updated_at=session.updated_at,
-            output_updated_at=session.output_updated_at,
-            started_at=session.started_at,
-            api_error=getattr(session, "api_error", None) if status == "running" else None,
-        )
-        return {**listed, **activity}
 
     @staticmethod
     async def _unresolved_session_error(

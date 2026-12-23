@@ -7,15 +7,15 @@ import datetime
 import functools
 import logging
 import pathlib
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Mapping
 
 from agent_toolkit._agents_server import (
     backends,
     engine_availability,
     launch_models,
     launch_requests,
+    manager_resume,
     manager_types,
-    manager_wait,
     peer_sessions,
     session_handoff,
     state,
@@ -54,9 +54,6 @@ from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
-START_RESOURCE_GUARD: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
-    "START_RESOURCE_GUARD", default=None
-)
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 FINISHING_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("FINISHING_LAUNCH", default=False)
 """着手済みの作業を仕上げる起動（後任、未開始の候補の切り替え、レーンの続きの工程）の間だけ真にする。  pyfltr: allow-comment
@@ -214,7 +211,7 @@ def effective_recorded_exclusions(
     return {} if all(item in excluded for item in candidates) else excluded
 
 
-class ManagerStartLifecycle(manager_wait.ManagerWait):
+class ManagerStartLifecycle(manager_resume.ManagerResume):
     async def _start_with_admission(
         self,
         model_type: str,
@@ -534,8 +531,6 @@ class ManagerStartLifecycle(manager_wait.ManagerWait):
                 model_type,
                 launch_kind,
             )
-            if guard := START_RESOURCE_GUARD.get():
-                await guard(None)
             try:
                 session = await self._backend(engine).start(
                     prompt,

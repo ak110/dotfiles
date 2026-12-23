@@ -15,13 +15,14 @@ from agent_toolkit._agents_server import result_types, shared_layout, shared_roo
 from agent_toolkit._agents_server import status_file as subject
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import atomic_file
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend
 
 
 async def _wait_now(manager: server_manager.AgentsServerManager) -> dict[str, typing.Any]:
     """待機せずに現在の終了状態を返すwaitを発行する。"""
-    manager._wait_timeouts["main"] = 0.0
-    return await manager.wait()
+    manager_conversation.WAIT_SECONDS[manager] = 0.0
+    return await manager_conversation.wait(manager)
 
 
 class _WindowsAccessDenied(PermissionError):

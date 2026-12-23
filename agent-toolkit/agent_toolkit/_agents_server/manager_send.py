@@ -212,7 +212,6 @@ class ManagerSend(manager_start.ManagerStart):
             if current is None:
                 current = await self._resolve_stopped_session(session_id)
             if current is None:
-                await self.take_over_orphaned_session(session_id)
                 await self._raise_if_owner_lost(session_id)
                 current = await self._restore_registry_session(session_id)
             registry_resolved = self._is_registry_resume_state(current)
@@ -483,7 +482,6 @@ class ManagerSend(manager_start.ManagerStart):
         await self._wait_for_resource_release(session_id)
         if self._status_writer is not None:
             await self._status_writer.drain()
-        await self.take_over_orphaned_session(session_id)
         prompt = wrap_delivery_body(prompt)
         resume_lock = self._resume_locks.setdefault(session_id, asyncio.Lock())
         while True:

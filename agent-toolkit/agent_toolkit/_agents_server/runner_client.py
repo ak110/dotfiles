@@ -686,6 +686,12 @@ async def kill(agent_id: str, *, timeout: float, stop: bool, force: bool = False
         ) from None
     if (error := response.get("error")) is not None and set(response) == {"error"}:
         raise _raised(error)
+    if result_projection.is_finalized_wait_statement(response) or (
+        not stop and result_projection.has_unobserved_children(response)
+    ):
+        # 中断した側が残った子の結果を受け取れるよう、`atk agents wait`の結果と同じ案内を付ける。  # pyfltr: allow-comment
+        agent = await asyncio.to_thread(agents_db.read, agent_id) or {}
+        return result_projection.with_result_next_action(response, agent.get("label"))
     return response
 
 

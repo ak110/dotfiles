@@ -25,7 +25,7 @@ from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, usage_refresh
 from agent_toolkit._common import claude_quota_guard, unavailable_candidates
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -113,7 +113,7 @@ async def test_model_rejection_applies_across_shell_and_explore(
         await manager.start("chores_fast", "make test", str(tmp_path), launch_kind="shell")
         failure_release.set()
         await asyncio.gather(*delayed.pending)
-        await manager.wait()
+        await manager_conversation.wait(manager)
         available = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", available)
 
@@ -199,8 +199,8 @@ async def test_start_and_show_share_the_preferred_candidate_and_reason(monkeypat
         backend = UnavailableStartBackend(manager.sessions, "codex", error=_codex_model_rejected_error())
         _install_backend(manager, "codex", backend)
         start = await manager.start("plan", "調査", str(tmp_path))
-        [item] = (await manager.list_sessions())["sessions"]
-        show = await manager.show_session(start["session_id"])
+        [item] = (await manager_conversation.listed(manager))["sessions"]
+        show = await manager_conversation.show(manager, start["session_id"], verbose=True)
         assert start["launch_preference"] == {
             "preferred": {"engine": "codex", "model": "first", "effort": "high"},
             "reason": "unavailable",
@@ -707,7 +707,7 @@ async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
             )
         release.set()
         await asyncio.gather(*delayed.pending)
-        await manager.wait()
+        await manager_conversation.wait(manager)
         await asyncio.gather(*manager._candidate_tasks)
     later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
         seconds=unavailable_candidates.UNAVAILABLE_CANDIDATES_RETENTION_SECONDS + 60
@@ -733,7 +733,7 @@ async def test_start_returns_collectable_failure_when_remaining_candidates_never
         _install_backend(manager, skipped[0], skipped_backend)
 
         response = await manager.start("execute", "調査", str(tmp_path))
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
 
         assert (response["status"], response["model"]) == ("failed", "first")
         assert (result["session_id"], result["error"]) == (response["session_id"], error)

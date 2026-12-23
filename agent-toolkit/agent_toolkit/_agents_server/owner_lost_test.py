@@ -2,7 +2,7 @@
 
 委譲元のagents_serverが別のルートの新しいプロセスへ替わった後も、旧サーバーの下で委譲先CLIが作業を続ける状況を再現する。
 記録プロセス（所有サーバーと委譲先CLI）は実プロセスで表し、旧サーバーの状態ファイルは生存の印が失効した形で残す。
-Codexの記録には、専用App Serverの`thread/read`が元turnを終了と返す偽backendを組み合わせる。
+pyfltr: allow-comment
 """
 
 from __future__ import annotations
@@ -44,10 +44,8 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import late_descendant, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
-    ThreadReadBackend,
     _complete,
     _install_backend,
-    _show_through_tool,
     exited_process_identity,
 )
 
@@ -141,9 +139,8 @@ def _backend(
     monkeypatch: pytest.MonkeyPatch,
     manager: server_manager.AgentsServerManager,
     engine: str,
-    turns: list[tuple[str, str]],
 ) -> FakeBackend:
-    backend = ThreadReadBackend(manager.sessions, turns) if engine == "codex" else FakeBackend(manager.sessions, engine)
+    backend = FakeBackend(manager.sessions, engine)
     _install_backend(manager, engine, backend)
     manager_conversation.use(monkeypatch, manager)
     return backend
@@ -184,26 +181,12 @@ async def test_owner_lost_session_stays_running_on_every_entry(
     with _live_process(tmp_path) as (_executor_process, executor), contextlib.ExitStack() as stack:
         owner = stack.enter_context(_live_process(tmp_path))[1] if owner_alive else exited_process_identity()
         record = _publish_running(monkeypatch, tmp_path, engine, (owner, executor))
-        _write_old_root(tmp_path, "公開担当の途中経過")
+        _write_old_root(tmp_path)
         original = record.read_bytes()
 
         async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
-            manager.activate()
-            backend = _backend(monkeypatch, manager, engine, [("turn-1", "interrupted")])
-
-            shown = await _show_through_tool(monkeypatch, manager, _SESSION_ID)
-            assert shown["status"] == "running"
-            assert shown["ownership"] == "owner_lost"
-            assert [(item["role"], item["pid"], item["alive"]) for item in shown["recorded_processes"]] == [
-                ("owner_server", owner.pid, owner_alive),
-                ("executor", executor.pid, True),
-            ]
-            assert shown["owner_root_session_id"] == _OLD_ROOT
-            assert shown["stranded_notice_count"] == 1
-            assert shown["next_action"] == owner_lost.OWNER_LOST_NEXT_ACTION
-            assert "`kill`" in shown["next_action"] and "`atk agents wait`" in shown["next_action"]
-            assert [notice["body"] for notice in shown["notices"]] == ["公開担当の途中経過"]
-            assert not _old_notice_files(tmp_path)
+            manager_conversation.activate(manager)
+            backend = _backend(monkeypatch, manager, engine)
 
             _add_old_notices(tmp_path, "追送前の判断依頼")
             with pytest.raises(ValueError, match="error.recovery=owner_lost") as raised:
@@ -238,8 +221,6 @@ async def test_owner_lost_session_stays_running_on_every_entry(
             assert record.read_bytes() == original
             assert session_registry.resolve(_SESSION_ID).state is session_registry.Resolution.RUNNING
             assert not backend.resume_calls
-            if isinstance(backend, ThreadReadBackend):
-                assert not backend.read_calls
 
 
 @pytest.mark.parametrize("engine", ["codex", "claude"])
@@ -251,8 +232,8 @@ async def test_kill_stops_only_matching_executor_then_send_message_resumes(
         record = _publish_running(monkeypatch, tmp_path, engine, (owner, executor))
         _write_old_root(tmp_path, "停止直前の通知")
         async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
-            manager.activate()
-            backend = _backend(monkeypatch, manager, engine, [("turn-1", "inProgress")])
+            manager_conversation.activate(manager)
+            backend = _backend(monkeypatch, manager, engine)
 
             killed = await mcp_tools.kill(_SESSION_ID)
 
@@ -287,8 +268,8 @@ async def test_kill_keeps_running_until_descendant_of_exited_executor_is_reclaim
             return process_tree.TreeStopResult(list(known), list(known), [])
 
         async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
-            manager.activate()
-            _backend(monkeypatch, manager, "codex", [("turn-1", "inProgress")])
+            manager_conversation.activate(manager)
+            _backend(monkeypatch, manager, "codex")
             monkeypatch.setattr(process_tree, "stop_tree", leave_descendant)
             with pytest.raises(ValueError, match="回収を確認できない"):
                 await mcp_tools.kill(_SESSION_ID)
@@ -311,36 +292,14 @@ async def test_kill_does_not_stop_process_whose_start_time_differs(
         stale = session_registry.ProcessIdentity(reused.pid, reused.create_time - 1000, "other-generation")
         _publish_running(monkeypatch, tmp_path, "codex", (owner, stale))
         async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
-            manager.activate()
-            _backend(monkeypatch, manager, "codex", [("turn-1", "inProgress")])
+            manager_conversation.activate(manager)
+            _backend(monkeypatch, manager, "codex")
             with pytest.raises(ValueError, match="turn_unobserved"):
                 await mcp_tools.kill(_SESSION_ID)
         assert recorded_process.stop_recorded_executor(stale) is None
         assert reused_process.poll() is None
         assert owner_process.poll() is None
         assert recorded_process.stop_recorded_executor(session_registry.ProcessIdentity(os.getpid(), 0.0)) is not None
-
-
-@pytest.mark.asyncio
-async def test_record_whose_executor_exited_under_hung_owner_is_taken_over(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with _live_process(tmp_path) as (owner_process, owner):
-        record = _publish_running(monkeypatch, tmp_path, "codex", (owner, exited_process_identity()))
-        async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
-            manager.activate()
-            backend = _backend(monkeypatch, manager, "codex", [("turn-1", "completed")])
-
-            shown = await _show_through_tool(monkeypatch, manager, _SESSION_ID)
-            assert shown["status"] == "completed"
-            assert "ownership" not in shown
-            assert json.loads(record.read_text(encoding="utf-8"))["status"] == "completed"
-            assert _cli_json(capsys, ["agents", "show", _SESSION_ID])["status"] == "completed"
-
-            response = await mcp_tools.send_message(_SESSION_ID, "続行")
-            assert response["delivery"] == "reply_started"
-            assert backend.resume_calls == [_SESSION_ID]
-        assert owner_process.poll() is None
 
 
 @pytest.mark.parametrize("outcome", ["no-result", "return", "contention", "cancel"])
@@ -368,8 +327,8 @@ async def test_registry_resolved_send_message_collects_stranded_notices(
         _complete(old_turn, message="前の結果")
         old_writer.retain_result(old_turn)
     async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
-        manager.activate()
-        backend = _backend(monkeypatch, manager, "claude", [])
+        manager_conversation.activate(manager)
+        backend = _backend(monkeypatch, manager, "claude")
         if outcome == "cancel":
 
             async def cancel_during_claim(*_args, **_kwargs):
@@ -438,7 +397,7 @@ async def test_closing_server_keeps_record_running_while_executor_survives(
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     with _live_process(tmp_path) as (_process, executor):
         async with server_manager.AgentsServerManager(None) as owner:
-            _backend(monkeypatch, owner, "claude", [])
+            _backend(monkeypatch, owner, "claude")
             session = state.SessionState(_SESSION_ID, str(tmp_path), engine="claude", turn_seq=1)
             session.status = "running"
             session.publish_registry = True
@@ -476,8 +435,8 @@ async def test_stop_of_record_owned_by_live_process_keeps_record_and_result(
         original = record.read_bytes()
         result = shared_layout.results_directory(_OLD_ROOT, tmp_path) / f"{_SESSION_ID}.json"
         async with server_manager.AgentsServerManager(_new_writer(tmp_path)) as manager:
-            manager.activate()
-            _backend(monkeypatch, manager, "claude", [])
+            manager_conversation.activate(manager)
+            _backend(monkeypatch, manager, "claude")
             result.parent.mkdir(parents=True, exist_ok=True)
             result.write_text(
                 json.dumps({"session_id": _SESSION_ID, "status": "completed", "agent_message": "残す結果"}),
@@ -532,7 +491,7 @@ async def test_activation_keeps_same_named_status_file_of_live_writer(
             {}, shared_roots.StatusFileIdentity("conversation-root", "root.json", None), state_root=tmp_path
         )
         async with server_manager.AgentsServerManager(writer) as manager:
-            await manager.activate_async()
+            manager_conversation.activate(manager)
             assert path.read_bytes() == original
             relocated = directory / f"root-p{os.getpid()}.json"
             assert json.loads(relocated.read_text(encoding="utf-8"))["writer_process"]["pid"] == os.getpid()
@@ -547,7 +506,7 @@ async def test_activation_keeps_same_named_status_file_of_live_writer(
         {}, shared_roots.StatusFileIdentity("conversation-root", "root.json", None), state_root=tmp_path
     )
     async with server_manager.AgentsServerManager(writer) as manager:
-        await manager.activate_async()
+        manager_conversation.activate(manager)
         assert json.loads(path.read_text(encoding="utf-8"))["writer_process"]["pid"] == os.getpid()
 
 

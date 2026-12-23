@@ -40,7 +40,7 @@ async def test_audit_task_start_accepts_engine_restrictions(tmp_path: pathlib.Pa
     supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
     arguments = supervisor._audit_arguments()  # noqa: SLF001
     async with server_manager.AgentsServerManager() as manager:
-        await manager.activate_async()
+        manager_conversation.activate(manager)
         for engine in ("claude", "codex"):
             install_backend(manager, engine, StartedBackend(manager.sessions, engine))
         manager_conversation.use(monkeypatch, manager)

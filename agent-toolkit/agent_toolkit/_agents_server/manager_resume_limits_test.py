@@ -13,7 +13,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import resume_waits
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import claude_usage_limit, unavailable_candidates
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _OVERLOAD_ERROR,
     AssistantMessage,
@@ -69,7 +69,6 @@ async def test_overload_wait_is_visible_as_running_with_api_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """待機中の`show`と`list`は`running`、`api_error`の種別`serverOverloaded`と結果の保留を返す。"""
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _m, **_kwargs: [("codex", "gpt-6.1-sol", "high")]
     )
@@ -82,11 +81,11 @@ async def test_overload_wait_is_visible_as_running_with_api_error(
         started = await manager.start("execute", "作業する", str(tmp_path))
         backend.finish_release.set()
         await asyncio.gather(*backend.pending)
-        shown = await manager.show_session(started["session_id"])
-        listed = await manager.list_sessions()
+        shown = await manager_conversation.show(manager, started["session_id"])
+        listed = await manager_conversation.listed(manager)
 
         assert shown["status"] == "running"
-        assert shown["result_held"] is True
+        assert manager.sessions[started["session_id"]].awaiting_auto_resume
         assert shown["api_error"]["type"] == "serverOverloaded"
         assert shown["api_error"]["http_status"] is None
         listed_session = next(item for item in listed["sessions"] if item["session_id"] == started["session_id"])
@@ -217,14 +216,16 @@ async def test_claude_usage_limit_wait_is_visible_and_kill_returns_held_result(
     streams = [_rejected_stream("seven_day_opus", resets_at, before_init=False, session_id="claude-visible")]
     async with _usage_limited_manager(monkeypatch, streams) as (manager, client, codex):
         started = await manager.start("execute", "作業する", str(tmp_path))
-        shown = await manager.show_session(started["session_id"])
+        shown = await manager_conversation.show(manager, started["session_id"])
         listed = next(
-            item for item in (await manager.list_sessions())["sessions"] if item["session_id"] == started["session_id"]
+            item
+            for item in (await manager_conversation.listed(manager))["sessions"]
+            if item["session_id"] == started["session_id"]
         )
 
         assert started["status"] == "running"
         assert shown["status"] == "running"
-        assert shown["result_held"] is True
+        assert manager.sessions[started["session_id"]].awaiting_auto_resume
         expected_reset = datetime.datetime.fromtimestamp(resets_at).astimezone().isoformat()
         assert shown["api_error"]["type"] == "usage_limit"
         assert shown["api_error"]["limit_type"] == "seven_day_opus"

@@ -10,7 +10,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import codex_quota, lifetime, session_errors
 from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS
-from agent_toolkit._agents_server.codex_protocol import AppServerError, ResourceReleaseError
+from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import finish_task
 from agent_toolkit._agents_server.state import LaunchKind, SessionState
@@ -126,22 +126,6 @@ class CodexClientsMixin:
             raise ResourceReleaseError(session_id, list(residual))
         if self._clients.get(session_id) is client:
             del self._clients[session_id]
-
-    async def read_thread_turns(self: CodexManager, session_id: str) -> list[tuple[str, str]]:
-        async with contextlib.AsyncExitStack() as resources:
-            client = await self._ensure_client()
-            resources.push_async_callback(self._discard_client, client)
-            response = await client.request("thread/read", {"threadId": session_id, "includeTurns": True})
-        thread = response.get("thread") if isinstance(response, dict) else None
-        turns = thread.get("turns") if isinstance(thread, dict) else None
-        if not isinstance(turns, list):
-            raise AppServerError("thread/read returned no thread.turns")
-        result: list[tuple[str, str]] = []
-        for turn in turns:
-            if not isinstance(turn, dict) or not isinstance(turn.get("id"), str) or not isinstance(turn.get("status"), str):
-                raise AppServerError("thread/read returned a turn without id or status")
-            result.append((turn["id"], turn["status"]))
-        return result
 
     async def list_models(self: CodexManager) -> list[dict[str, Any]]:
         async with contextlib.AsyncExitStack() as resources:

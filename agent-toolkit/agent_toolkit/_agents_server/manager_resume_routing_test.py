@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import api_credits, child_environment, launch_
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeClaudeClient,
@@ -144,8 +145,8 @@ async def test_single_api_connection_keeps_usage_limit_wait(
             started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
             assert manager.sessions[started["session_id"]].claude_connection == kind
             assert started["status"] == "running"
-            shown = await manager.show_session(started["session_id"])
-            assert shown["status"] == "running" and shown["result_held"]
+            shown = await manager_conversation.show(manager, started["session_id"])
+            assert shown["status"] == "running" and manager.sessions[started["session_id"]].awaiting_auto_resume
             assert len(options_seen) == 1 and options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
         finally:
             await manager.close()

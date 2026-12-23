@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._atk import config
 from agent_toolkit._common import delegated_session, task_documents
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -210,11 +211,11 @@ async def test_reader_fit_recovery_receives_complete_resubmission(tmp_path, monk
         session = owner.sessions[started["session_id"]]
         async with owner._condition:
             await owner._condition.wait_for(lambda: session.result_available or session.result_contract_recovery_pending)
-        result = await owner.wait()
+        result = await manager_conversation.wait(owner)
         if result["status"] == "running":
             async with owner._condition:
                 await owner._condition.wait_for(lambda: session.result_available)
-            result = await owner.wait()
+            result = await manager_conversation.wait(owner)
         assert result["status"] == "completed" and result["agent_message"] == final
         assert len(client.queries) == 2 and session.result_contract_recovery_consumed
 

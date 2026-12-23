@@ -101,21 +101,6 @@ def delegation_children(*, state_root: pathlib.Path | None = None) -> dict[str, 
     return children
 
 
-def descendant_session_ids(roots: Iterable[str], *, state_root: pathlib.Path | None = None) -> set[str]:
-    children: dict[str, list[str]] = {}
-    for sid, entry in entries(state_root).items():
-        if entry.launcher is not None:
-            children.setdefault(entry.launcher, []).append(sid)
-    found = set(roots)
-    queue = list(found)
-    while queue:
-        for child in children.get(queue.pop(), ()):
-            if child not in found:
-                found.add(child)
-                queue.append(child)
-    return found
-
-
 def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
     """期限の掃引から守る会話（未完了・所有元の停止による中断・再開予約・未回収の結果）。  pyfltr: allow-comment
 

@@ -5,8 +5,9 @@ import dataclasses
 import logging
 
 from agent_toolkit._agents_server import (
+    delivery_records,
     logging_config,
-    manager_registry_display,
+    manager_registry_restore,
     manager_types,
     result_projection,
     shared_layout,
@@ -34,14 +35,26 @@ def _stop_refusal(
     session_id: str, expected_owner: tuple[str | None, int | None], *, orphaned: bool = False
 ) -> session_registry.ReleaseRefusal | None:
     """拒否された解放と同じ所有者の束縛で、登録簿の現在の内容から拒否の原因を求める。  pyfltr: allow-comment"""
-    owner = publication_identity.PublicationIdentity(
-        session_registry.owner_process(), session_registry.owner_server_instance(), session_registry.effort_receiver()
-    )
+    owner = publication_identity.PublicationIdentity(session_registry.owner_process(), session_registry.owner_server_instance())
     with publication_identity.CURRENT.set(owner):
         return session_registry.release_refusal(session_id, expected_owner=expected_owner, orphaned=orphaned)
 
 
-class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
+class ManagerRegistry(manager_registry_restore.ManagerRegistryRestore):
+    _delivery_store: delivery_records.DeliveryRecords | None = None
+
+    def _deliveries(self) -> delivery_records.DeliveryRecords:
+        if self._delivery_store is None:
+            writer = self._status_writer
+            self._delivery_store = delivery_records.DeliveryRecords.under(
+                None if writer is None else writer.root_session_id, None if writer is None else writer.state_root
+            )
+        return self._delivery_store
+
+    def status_owner(self) -> tuple[str | None, str | None]:
+        writer = self._status_writer
+        return (None, None) if writer is None else (writer.root_session_id, writer.path.name)
+
     async def stop(self, session_id: str, *, retain_result: bool = False) -> manager_types.Empty:
         """終了済みsessionを破棄し、会話再開用の最小状態だけを保持する。
 

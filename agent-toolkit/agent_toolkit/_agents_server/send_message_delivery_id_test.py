@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import send_delivery_ids, session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -63,7 +64,7 @@ async def test_send_message_timeout_before_send_is_not_delivered_and_resend_deli
         assert _timeout_delivery_id(exc_info.value, sid) == delivery_id
         lock.release()
 
-        shown = await manager.show_session(sid, delivery_id=delivery_id)
+        shown = await manager_conversation.show(manager, sid, delivery_id=delivery_id)
         assert shown["delivery"]["mark"] == "not_delivered"
         assert shown["delivery"]["stage"] == "before_send"
         assert delivered == []
@@ -71,9 +72,9 @@ async def test_send_message_timeout_before_send_is_not_delivered_and_resend_deli
         resent = await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=5.0)
         assert resent["delivery"] == "steered"
         assert sum("統合許可を送る" in body for body in delivered) == 1
-        assert (await manager.show_session(sid, delivery_id=delivery_id))["delivery"]["mark"] == "accepted"
+        assert (await manager_conversation.show(manager, sid, delivery_id=delivery_id))["delivery"]["mark"] == "accepted"
 
-        unknown = await manager.show_session(sid, delivery_id="unknown-delivery-id")
+        unknown = await manager_conversation.show(manager, sid, delivery_id="unknown-delivery-id")
         assert unknown["delivery"]["mark"] == "not_delivered"
         assert unknown["delivery"]["stage"] == "not_received"
 
@@ -107,10 +108,10 @@ async def test_send_message_settled_after_caller_gave_up_is_shown_and_not_delive
         delivery_id = "fwd-" + "a" * 32
         first = asyncio.create_task(manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=5.0))
         await entered.wait()
-        assert (await manager.show_session(sid, delivery_id=delivery_id))["delivery"]["mark"] == "reserved"
+        assert (await manager_conversation.show(manager, sid, delivery_id=delivery_id))["delivery"]["mark"] == "reserved"
         release.set()
         assert (await first)["delivery"] == "steered"
-        assert (await manager.show_session(sid, delivery_id=delivery_id))["delivery"]["mark"] == "accepted"
+        assert (await manager_conversation.show(manager, sid, delivery_id=delivery_id))["delivery"]["mark"] == "accepted"
 
         resent = await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=5.0)
         assert resent["delivery"] == "reply_duplicate"
@@ -150,7 +151,7 @@ async def test_send_message_timeout_during_send_is_settled_as_unconfirmed(
             await manager.send_message(sid, "統合許可を送る", delivery_id=delivery_id, timeout=send_timeout)
         assert deadline.expired()
         assert _timeout_delivery_id(exc_info.value, sid) == delivery_id
-        shown = await manager.show_session(sid, delivery_id=delivery_id)
+        shown = await manager_conversation.show(manager, sid, delivery_id=delivery_id)
         assert shown["delivery"]["mark"] == "unconfirmed"
         assert shown["delivery"]["stage"] == "after_send"
 

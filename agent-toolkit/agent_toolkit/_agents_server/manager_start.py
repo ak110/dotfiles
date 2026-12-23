@@ -42,7 +42,6 @@ from agent_toolkit._agents_server.launch_requests import (
 from agent_toolkit._agents_server.manager_start_lifecycle import (
     CLAUDE_QUOTA_OVERRIDE,
     PAYG_ONLY_ENGINES,
-    START_RESOURCE_GUARD,
     check_model_override,
 )
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
@@ -83,7 +82,6 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 __all__ = [
     "CLAUDE_QUOTA_OVERRIDE",
     "PAYG_ONLY_ENGINES",
-    "START_RESOURCE_GUARD",
     "ManagerStart",
     "check_model_override",
 ]
@@ -637,8 +635,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     if session.status == "starting":
                         session.status = "running"
                     registration_warnings = await self._save_started_session(session)
-                    if guard := START_RESOURCE_GUARD.get():
-                        await guard(session)
                     await self._observe_started_session(session, registration_warnings)
 
                     session.availability_checked = True

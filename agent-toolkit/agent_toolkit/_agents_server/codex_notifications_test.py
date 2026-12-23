@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_manager_contract import CodexManager
 from agent_toolkit._common import session_registry, usage_observation, usage_settings
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, ServerRequestClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _item_started
 
@@ -67,12 +68,6 @@ async def test_registration_publishes_turn_identity_even_when_turn_sequence_and_
     current = session_registry.resolve(session.session_id)
     assert current.recorded_turn_seq == previous.recorded_turn_seq
     assert current.resume_info is not None and current.resume_info.turn_id == "current"
-
-
-@pytest.mark.parametrize("stamp", [True, float("nan"), float("inf"), 10**400])
-def test_quota_notification_wire_rejects_invalid_timestamps(stamp: object) -> None:
-    assert codex_quota.Position.from_wire([0, 1, stamp]) is None
-    assert codex_quota.Position.from_wire([0, 1, 100.0]) == codex_quota.Position(0, 1, 100.0)
 
 
 @pytest.mark.asyncio
@@ -234,10 +229,10 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
                 completion = _completed_turn(session)
                 completion["params"]["turn"]["items"] = [item, stopped, final_item]
                 await backend._handle_notification(completion)
-                result = await manager.wait()
+                result = await manager_conversation.wait(manager)
                 assert result["status"] == "completed"
                 assert result["agent_message"] == "状態: completed\n結果: 親の最終結果"
-                assert (await manager.wait())["status"] == "expired"
+                assert (await manager_conversation.wait(manager))["status"] == "expired"
                 assert not session.live_child_session_ids and not session.terminal_child_session_ids
                 return
             session.agent_message = "待機中: child"
@@ -251,15 +246,14 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
             )
             await backend._handle_notification(completion)
             assert not backend._archive_tasks
-            shown = await manager.show_session(session.session_id)
-            assert shown["status"] == "running" and shown["result_held"]
-            assert shown["live_child_sessions"] == [{"session_id": "child", "cwd": str(tmp_path)}]
+            assert (await manager_conversation.show(manager, session.session_id))["status"] == "running"
+            assert session.live_child_session_ids == {"child"}
             assert not session.result_available
             session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-            pending = await manager.wait()
+            pending = await manager_conversation.wait(manager)
             assert pending["status"] in {"starting", "running"}
             await backend._handle_notification(_completed_turn(session))
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
             assert result["status"] == "completed"
             assert not session.awaiting_auto_resume
         finally:
@@ -327,20 +321,20 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
         original_turns = sum(method == "turn/start" for method, _ in client.requests)
 
         session_registry.publish(finish_first, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume()
         assert parent.awaiting_auto_resume and not parent.result_available
         assert sum(method == "turn/start" for method, _ in client.requests) == original_turns
 
         await observe("start_submit" if finish_first == "child-a" else "start_status", finish_first, "started")
         finish_last = "child-b" if finish_first == "child-a" else "child-a"
         session_registry.publish(finish_last, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        await manager._process_auto_resume(process_controls=False)
-        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume()
+        await manager._process_auto_resume()
         assert sum(method == "turn/start" for method, _ in client.requests) == original_turns + 1
 
         parent.agent_message = "状態: completed\n結果: 子2件を確認した"
         await backend._handle_notification(_completed_turn(parent))
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "completed"
         assert result["agent_message"] == "状態: completed\n結果: 子2件を確認した"
         assert not parent.awaiting_auto_resume

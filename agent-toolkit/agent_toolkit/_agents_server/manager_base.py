@@ -90,9 +90,6 @@ class ManagerBase:
         self._condition = asyncio.Condition()
         self._resume_locks: dict[str, asyncio.Lock] = {}
         self._backends: dict[str, backends.Backend] = {}
-        self._wait_timeouts: dict[str, float] = {}
-        self._heartbeat_task: asyncio.Task[None] | None = None
-        self._auto_resume_task: asyncio.Task[None] | None = None
         self._auto_resume_in_flight: set[str] = set()
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
@@ -205,19 +202,6 @@ class ManagerBase:
         for result in results:
             if isinstance(result, BaseException):
                 raise result
-
-    async def _refresh_heartbeat(self) -> None:
-        assert self._status_writer is not None
-        while True:
-            await asyncio.sleep(status_file.HEARTBEAT_INTERVAL_SECONDS)
-            try:
-                await self._status_writer.flush_async()
-            except OSError:
-                _LOG.exception(
-                    "heartbeatの保存に失敗しました。次回の更新で再試行します: writer=%s sessions=%s",
-                    self._status_writer.path,
-                    sorted(self.sessions),
-                )
 
     def _record_held_reply_undelivered(self, session_id: str, delivery_id: str, stage: str, reason: str) -> None:
         del session_id, delivery_id, stage, reason

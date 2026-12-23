@@ -17,7 +17,6 @@ from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
 from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
-    LISTED_SESSION_KEYS,
     FakeBackend,
     UnavailableStartBackend,
     _complete,
@@ -79,44 +78,6 @@ def test_public_tools_expose_single_start_with_modes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_public_kill_marks_wait_statement_without_review_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """killで保留を打ち切って受け取る待機表明にも、再開結果でないことを案内する。"""
-    result = {
-        "status": "completed",
-        "label": "scope-review",
-        "agent_message": "待機中: child",
-        "error": {"heldResultFinalized": True},
-    }
-    manager = SimpleNamespace(kill=AsyncMock(return_value=result))
-    manager_conversation.use(monkeypatch, manager)
-    answer = await mcp_tools.kill("session-1", 1, False)
-
-    assert answer["error"] == result["error"]
-    assert "`show`" in answer["next_action"]
-    assert "レビュー結果を受領しました" not in answer["next_action"]
-    assert "read_requirements" not in answer
-
-
-@pytest.mark.asyncio
-async def test_public_kill_guides_recovery_of_unobserved_children(monkeypatch: pytest.MonkeyPatch) -> None:
-    result = {
-        "status": "completed",
-        "label": "scope-review",
-        "agent_message": "最終結果",
-        "error": {"unobservedSessions": ["child-1"]},
-    }
-    manager = SimpleNamespace(kill=AsyncMock(return_value=result))
-    manager_conversation.use(monkeypatch, manager)
-
-    answer = await mcp_tools.kill("session-1", 1, False)
-
-    assert answer["error"] == result["error"]
-    assert answer["agent_message"] == "最終結果"
-    assert "`send_message`で元の委譲先に`atk agents wait`" in answer["next_action"]
-    assert "レビュー結果を受領しました" in answer["next_action"]
-
-
-@pytest.mark.asyncio
 async def test_public_start_returns_label_of_started_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -172,7 +133,7 @@ async def test_public_start_returns_label_of_started_session(
         assert len({response["session_id"] for response in responses.values()}) == len(responses)
         for expected, response in responses.items():
             assert response["label"] == expected
-            assert (await manager.show_session(response["session_id"]))["label"] == expected
+            assert (await manager_conversation.show(manager, response["session_id"]))["label"] == expected
 
         candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
         monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
@@ -181,13 +142,17 @@ async def test_public_start_returns_label_of_started_session(
             manager_conversation.use(monkeypatch, switching)
             switched = await mcp_tools.start(cwd, mode="delegate", prompt="切替", model_type="chores", label="switched")
             assert switched["excluded_candidates"]
-            assert switched["label"] == (await switching.show_session(switched["session_id"]))["label"] == "switched"
+            assert (
+                switched["label"] == (await manager_conversation.show(switching, switched["session_id"]))["label"] == "switched"
+            )
 
             _install_backend(switching, "claude", UnavailableStartBackend(switching.sessions, "claude"))
             del claude
             failed = await mcp_tools.start(cwd, mode="delegate", prompt="失敗", model_type="chores", label="all-failed")
             assert failed["status"] == "failed"
-            assert failed["label"] == (await switching.show_session(failed["session_id"]))["label"] == "all-failed"
+            assert (
+                failed["label"] == (await manager_conversation.show(switching, failed["session_id"]))["label"] == "all-failed"
+            )
 
 
 @pytest.mark.asyncio
@@ -324,12 +289,6 @@ async def test_success_response_key_sets_for_all_tools(
 
         session_id = str(started["session_id"])
         session = manager.sessions[session_id]
-        assert (await manager.wait()).keys() == {
-            "session_id",
-            "status",
-            "progress",
-            "elapsed_seconds",
-        }
         assert (await manager.send_message(session_id, "追加指示")).keys() == {"delivery", "label", "root_session_id"}
         session.turn_id = "turn-1"
         assert (await manager.kill(session_id, timeout=0)).keys() == {"status", "kill_requested"}
@@ -337,7 +296,7 @@ async def test_success_response_key_sets_for_all_tools(
         terminal_id = str(explored["session_id"])
         terminal = manager.sessions[terminal_id]
         _complete(terminal, message="完了")
-        assert (await manager.wait()).keys() == {
+        assert (await manager_conversation.wait(manager)).keys() == {
             "session_id",
             "status",
             "agent_message",
@@ -349,14 +308,6 @@ async def test_success_response_key_sets_for_all_tools(
             "observed_identity",
         }
         assert await manager.stop(terminal_id) == {}
-
-        listed = await manager.list_sessions(include_terminated=True)
-        assert listed.keys() == {"sessions", "root_session_id"}
-        assert listed["root_session_id"] == "root-session"
-        assert all(
-            {"session_id", "status"} <= item.keys() <= LISTED_SESSION_KEYS and "launch_preference" not in item
-            for item in listed["sessions"]
-        )
 
 
 @pytest.mark.asyncio
@@ -379,20 +330,6 @@ async def test_send_message_tool_returns_same_root_as_list(monkeypatch: pytest.M
         listed = await mcp_tools.list_sessions()
         assert response["root_session_id"] == listed["root_session_id"] == "root-session"
         assert listed["summary"] == {"running": 1, "idle": 0}
-
-
-@pytest.mark.asyncio
-async def test_list_returns_root_session_id_when_session_list_is_empty(tmp_path: pathlib.Path) -> None:
-    writer = status_file.StatusFileWriter(
-        {},
-        shared_roots.StatusFileIdentity("root-session", "root.json", None),
-        state_root=tmp_path,
-    )
-    async with server_manager.AgentsServerManager(writer) as manager:
-        assert (await manager.list_sessions()) == {
-            "sessions": [],
-            "root_session_id": "root-session",
-        }
 
 
 @pytest.mark.asyncio

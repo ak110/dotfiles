@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,27 +12,6 @@ class Position:
     generation: int
     sequence: int
     observed_at: float
-
-    def wire(self) -> list[int | float]:
-        return [self.generation, self.sequence, self.observed_at]
-
-    @classmethod
-    def from_wire(cls, value: object) -> Position | None:
-        if not isinstance(value, list) or len(value) != 3:
-            return None
-        generation, sequence, observed_at = value
-        if (
-            not isinstance(generation, int)
-            or isinstance(generation, bool)
-            or not isinstance(sequence, int)
-            or isinstance(sequence, bool)
-            or min(generation, sequence) < 0
-            or not isinstance(observed_at, (int, float))
-            or isinstance(observed_at, bool)
-            or not -sys.float_info.max <= observed_at <= sys.float_info.max
-        ):
-            return None
-        return cls(generation, sequence, observed_at)
 
 
 @dataclass(frozen=True)

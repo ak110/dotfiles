@@ -413,7 +413,7 @@ async def test_legacy_codex_disconnect_result_starts_handoff(
             message="編集済みの進捗全文",
             error={"message": "Codex App Server stopped: connection lost"},
         )
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert "handoff_from" in result["next_action"]
         response = await mcp_tools.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]

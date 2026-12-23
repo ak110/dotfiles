@@ -564,7 +564,7 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
                 request.cancel()
                 await asyncio.gather(request, return_exceptions=True)
         child = next(iter(current.sessions))
-        shown = await current.show_session(child)
+        shown = await manager_conversation.show(current, child)
     error = {"isError": True, "content": [{"type": "text", "text": "tools/callの応答が時間切れ"}]}
     assert (
         _hook(

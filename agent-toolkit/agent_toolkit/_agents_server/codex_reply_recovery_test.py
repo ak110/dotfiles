@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -8,7 +7,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit import atk
 from agent_toolkit._agents_server import codex, codex_replies, mcp_tools, state
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._common.next_action import ActionableError
@@ -96,15 +94,8 @@ async def test_codex_reply_delivery(
             assert session.status == "completed"
         else:
             assert len(turns) == original_count + 1
-            shown = await mcp_tools.show_session(session_id)
-            assert shown["status"] == "running"
-            assert shown["turn_start"] == "ambiguous" and not shown["turn_id_known"]
-            assert manager._status_writer is not None
-            await manager._status_writer.flush_async()
-            with pytest.raises(SystemExit, match="0"):
-                atk.main(["agents", "show", session_id])
-            cli = json.loads(capsys.readouterr().out)
-            assert cli["status"] == "running" and cli["turn_start"] == "ambiguous" and not cli["turn_id_known"]
+            assert (await mcp_tools.show_session(session_id))["status"] == "running"
+            assert session.codex_turn_start_fields() == {"turn_start": "ambiguous", "turn_id_known": False}
             with pytest.raises(ActionableError, match="session is running"):
                 await mcp_tools.stop_session(session_id)
             assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
@@ -288,7 +279,7 @@ async def test_evidence_with_disconnected_reader(
             await fake.complete_turn(session_id, turn_id)
             await asyncio.wait_for(finished.wait(), 15)
             assert session.result_available and session.turn_id == turn_id
-            assert (await manager.wait())["status"] == "completed"
+            assert (await manager_conversation.wait(manager))["status"] == "completed"
             assert deadlines[recovery_start] == state.SESSION_INITIALIZATION_TIMEOUT
             assert deadlines[recovery_start + 1 :] and set(deadlines[recovery_start + 1 :]) == {5}
             assert all(id(reader) not in backend._unassigned_clients for reader in readers)

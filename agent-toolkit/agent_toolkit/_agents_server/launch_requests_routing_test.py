@@ -81,7 +81,7 @@ async def test_start_uses_declared_launch_kind(monkeypatch: pytest.MonkeyPatch, 
             extra_params=_observed_input_params(explore_role.name, tmp_path),
         )
 
-        shown = await manager.show_session(response["session_id"])
+        shown = await manager_conversation.show(manager, response["session_id"])
         assert shown["launch_kind"] == "explore"
         assert shown["model_type"] == "review_fast"
 
@@ -116,7 +116,7 @@ async def test_standard_review_task_documents_launch_with_declared_kinds(
             str(tmp_path), subagent_md_path=str(task_document), extra_params=_observed_input_params(task_name, tmp_path)
         )
 
-        shown = await manager.show_session(response["session_id"])
+        shown = await manager_conversation.show(manager, response["session_id"])
         assert shown["launch_kind"] == launch_kind
         assert shown["model_type"] == model_type
 

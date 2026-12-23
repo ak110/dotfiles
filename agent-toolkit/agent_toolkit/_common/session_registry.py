@@ -80,12 +80,6 @@ ReleaseRefusal = Literal["owner_moved", "resume_pending", "server_changed", "tur
 
 
 _OWNER_PROCESS: ProcessIdentity | None = None
-_EFFORT_RECEIVER: ProcessIdentity | None = None
-
-
-def declare_effort_receiver() -> None:
-    global _EFFORT_RECEIVER
-    _EFFORT_RECEIVER = owner_process()
 
 
 def owner_process() -> ProcessIdentity | None:
@@ -100,11 +94,6 @@ def owner_process() -> ProcessIdentity | None:
 def owner_server_instance() -> str | None:
     selected = publication_identity.CURRENT.get()
     return None if selected is None else selected.server_instance
-
-
-def effort_receiver() -> ProcessIdentity | None:
-    selected = publication_identity.CURRENT.get()
-    return _EFFORT_RECEIVER if selected is None else selected.effort_receiver
 
 
 def owner_process_is_cached() -> bool:
@@ -199,14 +188,6 @@ def publish(
         payload["turn_id"] = turn_id
     if processes:
         payload["processes"] = [process_payload(process) for process in processes]
-
-        receiver = effort_receiver()
-        if (
-            receiver is not None
-            and processes[0] == receiver
-            and (receiver.pid == os.getpid() or publication_identity.CURRENT.get() is not None)
-        ):
-            payload["effort_receiver"] = {"version": 1, "process": process_payload(receiver)}
     if interruption is not None:
         payload["interruption"] = interruption
     if engine == "codex" and fast_mode is not None:
@@ -440,13 +421,7 @@ def release(
     state_root: pathlib.Path | None = None,
     expected_owner: tuple[str | None, int | None] | None = None,
     orphaned: bool = False,
-    unheld_since: str | None = None,
 ) -> bool:
-    arguments = locals()
-    if unheld_since is None:
-        arguments.pop("unheld_since")
-    if not orphaned:
-        arguments.pop("orphaned")
     validate_session_id(session_id)
     if reason not in RELEASE_REASONS:
         raise ValueError(f"invalid release reason: {reason}")
@@ -467,15 +442,6 @@ def release(
         }
         launcher = _recorded_launcher(path)
         resolution = resolve(session_id, state_root=state_root)
-        if unheld_since is not None:
-            if (
-                prior_payload.get("updated_at") != unheld_since
-                or resolution.phase is not Phase.RUNNING
-                or resolution.live_executors
-                or resolution.owner_process != owner_process()
-            ):
-                return False
-            prior_payload = dict(prior_payload, status="interrupted", terminal=True)
         if orphaned and resolution.phase is Phase.INFERRED_END:
             prior_payload = dict(prior_payload, status="interrupted", terminal=True, interruption=OWNER_PROCESSES_EXITED)
         info = resolution.resume_info or resolution.handoff_info

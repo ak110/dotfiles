@@ -109,6 +109,42 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("message", "error", "guidance", "receipt"),
+    [
+        ("待機中: child", {"heldResultFinalized": True}, "`show`", False),
+        ("最終結果", {"unobservedSessions": ["child-1"]}, "`send_message`で元の委譲先に`atk agents wait`", True),
+    ],
+)
+async def test_kill_guides_what_to_do_with_the_returned_result(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    error: dict[str, Any],
+    guidance: str,
+    receipt: bool,
+) -> None:
+    result = {"status": "completed", "agent_message": message, "error": error}
+    interrupt = runner.RunnerManager.kill
+
+    async def kill(self: runner.RunnerManager, *arguments: Any, **options: Any) -> Any:
+        await interrupt(self, *arguments, **options)
+        return result
+
+    monkeypatch.setattr(runner.RunnerManager, "kill", kill)
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="scope-review")
+        answer = await mcp_tools.kill(started["session_id"])
+        assert answer["error"] == error and answer["agent_message"] == message
+        assert guidance in answer["next_action"]
+        assert ("レビュー結果を受領しました" in answer["next_action"]) is receipt
+        assert ("read_requirements" in answer) is receipt
+    assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
 async def test_start_nobody_takes_is_withdrawn_and_runs_on_the_current_side(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

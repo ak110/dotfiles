@@ -12,7 +12,6 @@ from agent_toolkit._common.process_identity import ProcessIdentity
 class PublicationIdentity:
     owner: ProcessIdentity | None
     server_instance: str | None
-    effort_receiver: ProcessIdentity | None
 
 
 CURRENT: contextvars.ContextVar[PublicationIdentity | None] = contextvars.ContextVar("registry_owner", default=None)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from typing import Any, Self, cast
 
@@ -40,9 +39,7 @@ from agent_toolkit._agents_server.state_publication import (
 from agent_toolkit._common import (
     process_tree,
     recorded_process,
-    runtime_environment,
     session_registry,
-    session_release,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -64,49 +61,10 @@ class AgentsServerManager(manager_send.ManagerSend):
     async def __aexit__(self, *_exception: object) -> None:
         await self.close()
 
-    def activate(self) -> None:
-        session_registry.declare_effort_receiver()
-        self._auto_resume_task = asyncio.create_task(self._monitor_auto_resume())
-        if self._status_writer is not None:
-            self._status_writer.activate()
-            self._heartbeat_task = asyncio.create_task(self._refresh_heartbeat())
-
-    async def activate_async(self, *, shared_monitor: bool = False) -> None:
-        session_registry.declare_effort_receiver()
-        if self._status_writer is not None:
-            await self._status_writer.activate_async()
-            if not shared_monitor:
-                self._heartbeat_task = asyncio.create_task(self._refresh_heartbeat())
-        if not shared_monitor:
-            self._auto_resume_task = asyncio.create_task(self._monitor_auto_resume())
-
-    async def _monitor_auto_resume(self) -> None:
-        """公開待機操作が呼ばれるかによらず、孫session終了後の自動再開を進める。"""
-        while True:
-            bound = runtime_environment.bind(self._caller_context) if self._caller_context else contextlib.nullcontext()
-            with bound:
-                awaiting = await self._process_auto_resume()
-            await asyncio.sleep(0.1 if awaiting else 1.0)
-
-    async def _process_auto_resume(self, *, process_controls: bool = True) -> bool:
-        if process_controls:
-            await effort_control.process_requests(
-                self.sessions,
-                self._effort_catalog,
-                self._apply_effort,
-                state_root=None if self._status_writer is None else self._status_writer.state_root,
-            )
+    async def _process_auto_resume(self) -> None:
         await effort_control.resume_changed(self.sessions, self._send_with_resources)
-        if process_controls:
-            await session_release.process_requests(
-                self.sessions,
-                self.stop,
-                state_root=None if self._status_writer is None else self._status_writer.state_root,
-            )
-        awaiting = [session for session in self.sessions.values() if session.awaiting_auto_resume]
-        for session in awaiting:
+        for session in [session for session in self.sessions.values() if session.awaiting_auto_resume]:
             await self._advance_child_session_wait(session)
-        return bool(awaiting)
 
     async def _await_start_outcome(self, session: SessionState, timeout: float | None = None) -> None:
         """元のモジュールで外部から差し替えられる待機上限を、起動処理へ渡す。"""
@@ -286,7 +244,6 @@ class AgentsServerManager(manager_send.ManagerSend):
         stopped_state = await self._resolve_stopped_session(session_id)
         recovered_state: SessionResumeState | None = None
         if stopped_state is None and session_id not in self.sessions and session_id not in self._pending_resumes:
-            await self.take_over_orphaned_session(session_id)
             owner_lost_response = await self._kill_owner_lost(session_id)
             if owner_lost_response is not None:
                 notices = await self._read_registry_notices(session_id)
@@ -455,14 +412,6 @@ class AgentsServerManager(manager_send.ManagerSend):
             outcomes = await lifetime.wait_for_shutdown(self._resource_release_tasks.values())
             errors.extend(outcome for outcome in outcomes if isinstance(outcome, Exception))
             self._resource_release_tasks.clear()
-        if self._auto_resume_task is not None:
-            self._auto_resume_task.cancel()
-            await lifetime.wait_for_shutdown((self._auto_resume_task,))
-            self._auto_resume_task = None
-        if self._heartbeat_task is not None:
-            self._heartbeat_task.cancel()
-            await lifetime.wait_for_shutdown((self._heartbeat_task,))
-            self._heartbeat_task = None
         pending_resumes = tuple(self._pending_resumes.values())
         for pending in pending_resumes:
             pending.discard_previous_result()

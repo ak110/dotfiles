@@ -16,7 +16,7 @@ import yaml
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
+from agent_toolkit._common import session_layout, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository
@@ -224,7 +224,6 @@ def test_lane_preserves_session_when_running_or_owner_unresponsive(
         assert packet["request_id"] == request.stem
         assert packet["session_id"] == "held-session"
         assert "result" not in packet
-        assert not session_release.pending()
     else:
         assert not requests
 
@@ -333,7 +332,6 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
         assert "result" not in packet
         sessions.add(packet["session_id"])
     assert sessions == {"unresponsive-0", "unresponsive-1"}
-    assert not session_release.pending()
 
 
 @pytest.mark.cpu_limit(

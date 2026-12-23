@@ -84,7 +84,7 @@ async def test_payg_orchestrator_start_shares_running_turn(
         async with manager.AgentsServerManager(writer) as server:
             manager_conversation.use(monkeypatch, server)
             backend = claude.ClaudeServerManager(server.sessions, client_factory=lambda _: client)
-            await server.activate_async()
+            manager_conversation.activate(server)
             if handoff:
                 install_backend(server, "claude", StartedBackend(server.sessions, "claude", "reply_started"))
                 record = tmp_path / "handoff.md"

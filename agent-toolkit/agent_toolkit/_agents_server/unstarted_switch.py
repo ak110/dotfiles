@@ -16,18 +16,22 @@ def configured_model_changed(session: SessionState) -> bool:
     return configured_model.is_handoff_error(session.error)
 
 
+def applies(session: SessionState) -> bool:
+    return (
+        not session.unstarted_switch_attempted
+        and session.start_request is not None
+        and session.model_type is not None
+        and state.selected_candidate(session) is not None
+        and not session.has_started_work
+        and configured_model_changed(session)
+    )
+
+
 async def switch(manager: ManagerStart, session: SessionState) -> SessionState | None:
     """始まる前に利用上限で断られた会話を、次の候補で始め直して返す。当たらないか失敗ならNoneを返す。  pyfltr: allow-comment"""
     request = session.start_request
     candidate = state.selected_candidate(session)
-    if (
-        session.unstarted_switch_attempted
-        or request is None
-        or candidate is None
-        or session.model_type is None
-        or session.has_started_work
-        or not configured_model_changed(session)
-    ):
+    if not applies(session) or request is None or candidate is None or session.model_type is None:
         return None
     session.unstarted_switch_attempted = True
     excluded = {**session.unstarted_switch_excluded, candidate: engine_availability.usage_limit_reason(session)}
