@@ -75,14 +75,13 @@ def _candidate_events(
     main_record_id: str = "main",
     adhoc_processing: list[dict[str, Any]] | None = None,
     wi_events: list[dict[str, Any]] | None = None,
-    definition_reads: list[dict[str, Any]] | None = None,
     delegate_notices: list[dict[str, Any]] | None = None,
     post_delivery: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """決定的に除外できる入力を省き、同種の候補を全位置付きで集約する。
 
     母集団はhook通知、ユーザー介入、ユーザー確認、WIの記入欄の是正、失敗したツール実行、警告、工程の返却値
-    およびその場のコードによる加工、定義本文の取得、送達後の200文字超の終了本文とする。
+    およびその場のコードによる加工、送達後の200文字超の終了本文とする。
     ユーザー確認（`confirmation-request`）は、提示した選択肢をそのまま選んだ確認への回答と、
     対象セッションが投入したUWI（`wi_events`のうち`submitted-uwi`）とする。確認が必要だったかは振り返りが判定するため、
     回答の形からは除外しない。WIの記入欄の是正（`wi-user-response`）は`_wi_candidate_events`が定める。
@@ -102,6 +101,8 @@ def _candidate_events(
     上限は発生源と区分の組ごとに適用し、フック名のツール部分ごとに最多の種類を残して、件数の少ないツールの通知も候補に残す。
     それ以外に件数上限を設けない。振り返りの契約は、候補が保持する位置の集合と
     判定表の位置の集合の一致を求めるため、位置を失う削減はこの判定と両立しない。
+
+    pyfltr: allow-comment
     """
     groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     seen: set[tuple[str, int, str, str]] = set()
@@ -146,11 +147,6 @@ def _candidate_events(
             ),
         ),
         ("adhoc-processing", iter(adhoc_processing or ())),
-        ("definition-body-read", (event for event in definition_reads or () if event["kind"] == "definition-body-read")),
-        (
-            "definition-read-unresolved",
-            (event for event in definition_reads or () if event["kind"] == "definition-read-unresolved"),
-        ),
         ("confirmation-request", (event for event in wi_events or () if event.get("kind") == "submitted-uwi")),
         ("wi-user-response", (event for event in wi_events or () if event.get("kind") == "wi-user-response")),
         (RESPONSE_CANDIDATE, (event for event in post_delivery or () if event["kind"] == RESPONSE_CANDIDATE)),
@@ -257,12 +253,6 @@ def _candidate_events(
         start=1,
     ):
         locators: list[dict[str, Any]] = [{"record": str(event["record"]), "line": int(event["line"])} for event in events]
-        if key and key[0] in {"definition-body-read", "definition-read-unresolved"}:
-            for event in events:
-                for operation in event.get("operations", []):
-                    line = operation.get("execution_line") if isinstance(operation, dict) else None
-                    if isinstance(line, int):
-                        locators.append({"record": str(event["record"]), "line": line})
         locators = list({(locator["record"], locator["line"]): locator for locator in locators}.values())
         locators.sort(key=lambda locator: (str(locator["record"]), int(locator["line"])))
         for locator in locators:
@@ -299,30 +289,12 @@ def _candidate_events(
         if _is_bounded_hook_group(key):
             candidate["occurrence_count"] = occurrence_count
             candidate["omitted_locator_count"] = omitted_locator_count
-        if key and key[0] in {"adhoc-processing", "definition-body-read", "definition-read-unresolved"}:
+        if key and key[0] == "adhoc-processing":
             ordered = sorted(events, key=lambda event: (str(event["record"]), int(event["line"])))
             candidate["calls"] = [
                 {"record": str(event["record"]), "line": int(event["line"]), "text": str(event.get("text", ""))}
                 for event in ordered
             ]
-            if key[0] in {"definition-body-read", "definition-read-unresolved"}:
-                fields = (
-                    "role",
-                    "role_document",
-                    "tool",
-                    "targets",
-                    "read_range",
-                    "result_line",
-                    "result_observation",
-                    "purpose",
-                    "related_operations",
-                    "acquisition",
-                    "operations",
-                    "recorded_input",
-                    "launch_check",
-                )
-                for row, event in zip(candidate["calls"], ordered, strict=True):
-                    row.update({field: event[field] for field in fields if field in event})
         candidates.append(candidate)
     included_locators.sort(key=lambda locator: (locator["record"], locator["line"]))
     return [
@@ -369,7 +341,7 @@ def _candidate_key(candidate_kind: str, event: dict[str, Any], normalized_text: 
         return candidate_kind, failure_signature(candidate_kind, event)[0]
     if candidate_kind == "escalation":
         return candidate_kind, _normalize_candidate_kind_text(normalized_text), _candidate_mechanism(candidate_kind, event)
-    if candidate_kind in {"adhoc-processing", "definition-body-read", "definition-read-unresolved"}:
+    if candidate_kind == "adhoc-processing":
         return candidate_kind, str(event["record"])
     if candidate_kind in {"confirmation-request", "wi-user-response", RESPONSE_CANDIDATE}:
         return candidate_kind, str(event["record"]), f"{int(event['line']):010d}", str(event.get("tag", ""))

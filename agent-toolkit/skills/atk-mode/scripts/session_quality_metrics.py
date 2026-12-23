@@ -11,8 +11,55 @@ from agent_toolkit._common.shell_segments import ExecutionSegment, extract_execu
 from agent_toolkit._common.shell_tokens import is_atk_command, redirection_kind, strip_redirections
 from session_evidence_candidates_wi import _ADHOC_SHELL_TOOLS
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
-from session_evidence_tool_calls_definitions import _cell_object_fields, _cell_tokens
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
+
+_CELL_TOKEN = re.compile(
+    r'//[^\n]*|/\*[\s\S]*?(?:\*/|$)|"(?:\\[\s\S]|[^"\\])*"|'
+    r"'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|&&|\|\||\?\?|=>|[$\w]+|[^\s]"
+)
+
+
+_CELL_REGEXP = re.compile(r"/(?:\\[^\n]|\[(?:\\[^\n]|[^\]\n\\])*\]|[^/\[\n\\])+/[a-zA-Z]*")
+_REGEXP_CONTEXT = frozenset({"=", "(", ":", "{", ",", "[", "!", "?", ";", "return", "=>", ">", "&&", "||", "??"})
+
+
+def _cell_tokens(source: str) -> list[str]:
+    tokens: list[str] = []
+    offset = 0
+    while match := _CELL_TOKEN.search(source, offset):
+        token = match[0]
+        offset = match.end()
+        if token.startswith(("//", "/*")):
+            continue
+        if (
+            token == "/"
+            and (not tokens or tokens[-1] in _REGEXP_CONTEXT)
+            and (literal := _CELL_REGEXP.match(source, match.start()))
+        ):
+            token, offset = literal[0], literal.end()
+        tokens.append(token)
+    return tokens
+
+
+def _cell_object_fields(tokens: list[str]) -> tuple[dict[str, list[str]], bool]:
+    if not tokens or tokens[0] != "{":
+        return {}, True
+    uncertain = False
+    fields: dict[str, list[str]] = {}
+    depth = 0
+    start = 1
+    for idx, token in enumerate(tokens[1:], 1):
+        if depth == 0 and token in {",", "}"}:
+            field = tokens[start:idx]
+            if len(field) >= 3 and field[1] == ":":
+                fields[field[0].strip("\"'")] = field[2:]
+            elif field:
+                uncertain = True
+            if token == "}":
+                return fields, uncertain or idx != len(tokens) - 1
+            start = idx + 1
+        depth += (token in {"{", "(", "["}) - (token in {"}", ")", "]"})
+    return fields, True
 
 
 def _result_text(value: Any, depth: int = 0) -> str:

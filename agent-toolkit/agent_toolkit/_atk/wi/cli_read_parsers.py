@@ -107,7 +107,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--selection-candidates",
         action="store_true",
         help=(
-            "着手の候補を古い順に全件、JSON Linesで示す。--state=processableと対象を付ける。"
+            "着手の候補を優先度（high・normal・low）と登録の古い順に全件、JSON Linesで示す。--state=processableと対象を付ける。"
             "readyがtrueでstateがinboxのものだけを新しく着手できる。"
         ),
     )

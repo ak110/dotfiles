@@ -266,7 +266,7 @@ def test_restart_continues_the_drain_and_a_user_start_after_the_stop_clears_it(
     assert record is None or (not record.stopping and record.started == {"a.md"})
 
 
-def test_draining_place_is_not_reported_as_short_of_throughput(directory: pathlib.Path, notes: pathlib.Path) -> None:
+def test_draining_place_does_not_count_neglect(directory: pathlib.Path, notes: pathlib.Path) -> None:
     before = snapshot.collect(directory, notes, now=1_800_000_000.0)
     assert before["supervisor"]["drain"] is None and "終了待ち" not in snapshot_format.format_text(before)
     overdue = {row["job"] for row in before["supervisor"]["overdue_periodic"] or []}
@@ -274,7 +274,6 @@ def test_draining_place_is_not_reported_as_short_of_throughput(directory: pathli
 
     data = snapshot.collect(directory, notes, now=1_800_000_000.0)
     text = snapshot_format.format_text(data)
-    assert data["verdict_non_merge_3h"] is None
-    assert "終了待ち: 新しい仕事を受け付けない" in text and "目標とは比べない（終了待ち）" in text and "未達（" not in text
-    assert snapshot.shortfall_lines(directory, notes, now=1_800_000_000.0) == []
+    assert data["neglect"] is None and before["neglect"] is not None
+    assert "終了待ち: 新しい仕事を受け付けない" in text and "放置された" not in text
     assert not {row["job"] for row in data["supervisor"]["overdue_periodic"] or []} & {"queue", "glatasks", "alerts"}, overdue

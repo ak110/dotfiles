@@ -115,9 +115,9 @@ def test_review_snapshot_keeps_all_saved_fields(monkeypatch: pytest.MonkeyPatch)
     from agent_toolkit._atk.serve import process_loop_status, usage_routes
     from agent_toolkit._atk.wi.operation_permissions import permission_status
 
-    def _internal_records(snapshot: Snapshot, counts: process_loop_status.Throughput) -> None:
-        snapshot["verdict_non_merge_3h"] = "unknown"  # ty: ignore[invalid-assignment]
-        counts["verdict_regular"] = "unknown"  # ty: ignore[invalid-assignment]
+    def _internal_records(snapshot: Snapshot, history: process_loop_status.History) -> None:
+        snapshot["neglect"] = {"neglected": []}  # ty: ignore[missing-typed-dict-key]
+        _kind = history.kind  # ty: ignore[missing-attribute]
         snapshot["next_release"] = {"repo": [{"title": "test"}]}  # ty: ignore[invalid-assignment, missing-typed-dict-key]
         wait_ci_forge._gh_job_list("repo", {}, 1)[0]["database"]  # ty: ignore[invalid-typed-dict-key]
         wait_ci_forge._glab_job_list("repo", {}, 1)[0]["allowed"]  # ty: ignore[invalid-typed-dict-key]
