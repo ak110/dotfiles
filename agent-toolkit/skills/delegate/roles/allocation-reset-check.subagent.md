@@ -14,7 +14,8 @@ writes_worktree: false
 1. `atk config allocation claim --save-claim --reset-check`で所有と材料を取得する（`last_decision`不在も所有不成立として終了）。
    materialsのJSONを項目や行で分けて読み、同じ所有のまま判断する。
    表示が欠けてもclaimを取り直さない。
-   submissionの中身を表示せず、JSONの読み書きでdecisionだけを加え、提出先にこのファイルを使う。
+   `submission`には、`claim`と、直前の判断を引き継いだ`decision`の原稿が入っている。
+   `claim`は変えず、`decision`の値だけを書き換えて提出に使う（`reason`は空なので、判断を保つ時は`materials`の`last_decision`の理由を写す）。
    保存後や所有期限切れの時は両ファイルを削除し、期限切れの判断は再利用しない。
 2. `decision.reset_hold`と`reason`を材料と照合し、失効期間の除去や明確な観測読み違いがある時だけ訂正し、見積もり幅の差なら元の選択を保つ。
 3. 保持・訂正のどちらでも`atk config allocation commit --decision-file <パス>`で保存して確認完了を記録する。

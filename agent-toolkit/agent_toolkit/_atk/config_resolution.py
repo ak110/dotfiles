@@ -392,6 +392,38 @@ def model_family(engine: str, model: str) -> tuple[str, str]:
     return engine, model
 
 
+_REPLACED_MODELS = {("agy", "gemini-4-hydrogen"): "gemini-helium"}
+_REPLACED_STAGES = frozenset({"review", "review_fast", "chores_fast", "write"})
+
+
+def replacement_model(stage: str, engine: str, model: str) -> str:
+    """既定から外した系列を、同じ工程で引き継ぐ系列の名前へ替える。それ以外は同じ名前を返す。  pyfltr: allow-comment"""
+    return _REPLACED_MODELS.get((engine, model), model) if stage in _REPLACED_STAGES else model
+
+
+def _replace_retired_families(stage: str, value: str, launch_kind: str | None) -> str:
+    """保存済みの判断と初回候補に残る、既定から外した系列を置き換える。  pyfltr: allow-comment
+
+    並び順とeffortは保ち、使えない置換後の候補と、既に別の位置にある系列は除く。
+    """
+    rows: list[tuple[str, tuple[str, str], bool]] = []
+    for raw in (item for item in value.split(",") if item):
+        engine, model, effort = config_stage_models.parse_stage_model(raw)
+        replaced = replacement_model(stage, engine, model)
+        if replaced != model:
+            raw = f"{engine}:{replaced}" + (f"/{effort}" if effort else "")
+        rows.append((raw, model_family(engine, replaced), replaced != model))
+    kept = {family for _raw, family, replaced in rows if not replaced}
+    result = []
+    for raw, family, replaced in rows:
+        if replaced:
+            if family in kept or not usable_user_candidates(stage, raw, launch_kind):
+                continue
+            kept.add(family)
+        result.append(raw)
+    return ",".join(result)
+
+
 def with_default_families(stage: str, value: str, launch_kind: str | None = None) -> str:
     """工程の既定の系列のうち候補列に無いものを、既定の順とeffortで末尾に補う。  pyfltr: allow-comment
 
@@ -399,7 +431,7 @@ def with_default_families(stage: str, value: str, launch_kind: str | None = None
     1つの枠が尽きた時も、同じ工程のほかの系列が回復しだい次の見直しを待たずに使われるようにするため。
     補う候補はユーザー設定と同じく、許可された接続のいずれかで使えるものに限る。
     """
-    candidates = [raw for raw in value.split(",") if raw]
+    candidates = [raw for raw in _replace_retired_families(stage, value, launch_kind).split(",") if raw]
     present = {model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in candidates}
     missing = []
     for raw in config_settings.MODEL_DEFAULTS[f"{stage}_model"].split(","):

@@ -88,24 +88,26 @@ def build_parser(sub: Any) -> None:
     allocation.add_argument(
         "action",
         choices=("snapshot", "claim", "commit"),
-        help="snapshotは読み取りのみ。claimは見直しの所有を取り、commitは判断を保存する",
+        help="snapshotは読むだけ、claimは見直しの所有を取る、commitは判断を保存する",
     )
     allocation.add_argument(
         "--save-claim",
         action="store_true",
-        help="claim用。担当の一時領域へ応答を保存し、所有情報を除いた材料のパスと提出用のパスを返す",
+        help="claim用。材料（materials）と、decisionの原稿を入れた提出用（submission）のファイルを作り、パスだけを返す",
     )
     allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
     allocation.add_argument(
         "--reset-check",
         action="store_true",
-        help="claim用。役割allocation-reset-checkだけが使う。保存済みの判断が有効な間も所有を取り、リセット権の判断を確かめる",
+        help="claim用。役割allocation-reset-checkだけが使う",
     )
     allocation.add_argument(
         "--decision-file",
         type=pathlib.Path,
-        help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
-        "next_review_atは現在より後、30分以内のUnix時刻（秒）",
+        help=(
+            "commit用。claimとdecisionの組のJSON。claimは受け取ったまま変えず、decisionのreasonは必ず書く。"
+            "next_review_atは30分以内のUnix時刻（秒）"
+        ),
     )
     temporary = help_text.add_command(
         sub,

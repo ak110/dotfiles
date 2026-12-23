@@ -355,12 +355,13 @@ def _run(publication: _Publication) -> str | None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="atk run-script publish-candidate",
-        description="公開すると決めた候補を、公開前の照合（check-lane-publicationと同じ）、push、"
-        "レーンの早期回収、CIの待機の順に進め、終わった時か止まった時に結果のJSONを標準出力へ1行だけ返す。"
-        "WIの採用・不採用が確定し候補に入った一時branchと、候補に入りCIを終えたci-candidate/*は、公開後に先端を照合して削除し、"
-        "残した一時branchは理由を警告に示す。済んだ工程は--recordへ残し、同じ引数で再実行すると続きから進む。"
-        "終了0は全工程の完了、1は途中の停止で、止まった工程は`stopped_at`（check・baseline・push・ci）、"
-        "wait-ciの終了コードは`ci_exit`、回収できなかったレーンの理由は`lanes`に示す。",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="公開前の照合、push、レーンの回収、CIの待機を続けて行い、結果のJSONを1行返す。\n"
+        "終了0は全工程の完了、1は途中の停止（stopped_atが止まった工程を示す）。直した後に同じ引数で再実行すると、続きから進む。",
+        epilog="実行例（取得済みのorigin/<branch>から、統合先と同じbranchへ送る）:\n"
+        "  atk run-script publish-candidate -- --work-dir <作業ツリー> --repository <ホスト/所有者/名前> --branch <branch> "
+        "--base <origin/<branch>の完全OID> --candidate <公開する完全OID> --record <新しい記録の絶対パス>\n"
+        "回収するレーンがあれば--lane-record <所有登録>を足す。",
     )
     lane_publication.add_arguments(parser)
     parser.add_argument(
@@ -372,7 +373,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH",
         action="append",
         default=[],
-        help="送信後に早期回収するレーンの所有登録。複数回指定できる。保持されたレーンはCIの待機の後にもう一度判定する",
+        help="送信後に回収するレーンの所有登録（複数指定可）",
     )
     parser.add_argument("--forge", choices=("auto", "github", "gitlab"), default="auto", help="wait-ciへ渡すforge")
     parser.add_argument(
@@ -382,11 +383,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--pipeline-id",
         type=int,
         metavar="ID",
-        help="push後に明示起動したGitLabの実行ID。起動した後に、同じ引数へ足して再実行すると、その実行と子を待つ",
+        help="push後に自分で起動したGitLabの実行ID。同じ引数に足して再実行する",
     )
-    parser.add_argument(
-        "--skip-ci", action="store_true", help="CI定義がないと確定した時と、CIを判定しない指示がある時に指定する"
-    )
+    parser.add_argument("--skip-ci", action="store_true", help="CIの定義がないか、CIを判定しない指示がある時に付ける")
     args = lane_publication.parse_arguments(parser, argv)
     try:
         publication = _Publication(args)

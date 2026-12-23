@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, overload
 
@@ -245,6 +245,11 @@ class ReviewSnapshot(TypedDict):
     pacing: list[PaceView]
 
 
+class DraftedSnapshot(ReviewSnapshot):
+    decision_draft: dict[str, Any]
+    candidate_choices: list[dict[str, Any]]
+
+
 def _snapshot(snapshot: allocation.Snapshot) -> ReviewSnapshot:
     data = snapshot.model_dump(mode="json")
     return {
@@ -351,6 +356,12 @@ class ReviewDecision(allocation.Decision):
     )
 
 
+_INITIAL_LIMITS = (
+    allocation.LimitPolicy(engine="claude", wait="always"),
+    allocation.LimitPolicy(engine="codex", wait="five-hour"),
+)
+
+
 class Submission(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     claim: allocation.Claim
@@ -358,6 +369,12 @@ class Submission(pydantic.BaseModel):
 
 
 def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
+    _validate_hold(snapshot, decision)
+    for candidate in decision.candidates:
+        _validate_candidate(snapshot, candidate)
+
+
+def _validate_hold(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
     hold = decision.reset_hold
     if hold is not None:
         if not any(
@@ -373,52 +390,121 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
                     "（snapshotの観測のresets_at）を指定する"
                 )
             )
-    for candidate in decision.candidates:
-        defaults = config_settings.MODEL_DEFAULTS[f"{candidate.stage}_model"]
-        allowed = {
-            config_resolution.model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in defaults.split(",")
-        }
-        if config_resolution.model_family(candidate.engine, candidate.model) not in allowed:
-            raise ValueError(
-                Check.AUTHORITY.explain(
-                    f"{candidate.stage}では{candidate.engine}:{candidate.model}は対象外です。既定の系列から選ぶ: {defaults}"
-                )
+
+
+def _validate_candidate(snapshot: allocation.Snapshot, candidate: allocation.Candidate) -> None:
+    defaults = config_settings.MODEL_DEFAULTS[f"{candidate.stage}_model"]
+    allowed = {config_resolution.model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in defaults.split(",")}
+    if config_resolution.model_family(candidate.engine, candidate.model) not in allowed:
+        raise ValueError(
+            Check.AUTHORITY.explain(
+                f"{candidate.stage}では{candidate.engine}:{candidate.model}は対象外です。既定の系列から選ぶ: {defaults}"
             )
-        account = permissions.Account(candidate.engine, candidate.account)
-        row = next((p for p in snapshot.permissions if p.account.account == account), None)
-        if row is None or candidate.fast and candidate.engine != "codex":
-            raise ValueError(Check.AUTHORITY.explain("配分の対象アカウントまたは速度が不正です"))
-        if candidate.payment == permissions.Payment.SUBSCRIPTION:
-            if not config_resolution.subscription_covers_model(candidate.engine, candidate.model):
-                raise ValueError(Check.AUTHORITY.explain("最新の利用枠からFableの同梱分を確認できません"))
-            enabled = row.account.subscription
-        elif candidate.payment == permissions.Payment.CREDITS:
-            enabled = row.account.credits
-        else:
-            enabled = row.account.payg is not None and row.account.payg.weekly_budget_usd != 0 and "payg" in row.connection_refs
-        if candidate.engine == "agy" and candidate.payment != permissions.Payment.SUBSCRIPTION:
-            enabled = enabled and candidate.model.startswith("gemini-")
-            if candidate.payment == permissions.Payment.PAYG:
-                enabled = enabled and candidate.model in payg_budget.gemini_models()[0]
-        if not enabled:
-            raise ValueError(Check.AUTHORITY.explain("許可されていない支払い区分です"))
-        if (
-            candidate.engine != "agy"
-            and config_resolution.current_account(candidate.engine) != f"{candidate.engine}:{candidate.account}"
-        ):
-            raise ValueError(Check.AUTHORITY.explain("現在のアカウントと配分の対象が異なります"))
-        config_settings.validate_stage_model_candidates(
-            f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else "")
         )
-        if candidate.engine == "claude":
-            levels = effort.cli_levels("claude", candidate.model)
-        else:
-            catalog = config_stage_models.connection_catalog(candidate.engine, candidate.payment.value, fetch=False) or {}
-            if candidate.model not in catalog:
-                raise ValueError("モデル一覧を再取得してください")
-            levels = tuple(catalog[candidate.model] or ())
-        if candidate.effort is not None and candidate.effort not in levels:
-            raise ValueError(Check.MISTAKE.explain("指定モデルが受理しないeffortです"))
+    account = permissions.Account(candidate.engine, candidate.account)
+    row = next((p for p in snapshot.permissions if p.account.account == account), None)
+    if row is None or candidate.fast and candidate.engine != "codex":
+        raise ValueError(Check.AUTHORITY.explain("配分の対象アカウントまたは速度が不正です"))
+    if candidate.payment == permissions.Payment.SUBSCRIPTION:
+        if not config_resolution.subscription_covers_model(candidate.engine, candidate.model):
+            raise ValueError(Check.AUTHORITY.explain("最新の利用枠からFableの同梱分を確認できません"))
+        enabled = row.account.subscription
+    elif candidate.payment == permissions.Payment.CREDITS:
+        enabled = row.account.credits
+    else:
+        enabled = row.account.payg is not None and row.account.payg.weekly_budget_usd != 0 and "payg" in row.connection_refs
+    if candidate.engine == "agy" and candidate.payment != permissions.Payment.SUBSCRIPTION:
+        enabled = enabled and candidate.model.startswith("gemini-")
+        if candidate.payment == permissions.Payment.PAYG:
+            enabled = enabled and candidate.model in payg_budget.gemini_models()[0]
+    if not enabled:
+        raise ValueError(Check.AUTHORITY.explain("許可されていない支払い区分です"))
+    if (
+        candidate.engine != "agy"
+        and config_resolution.current_account(candidate.engine) != f"{candidate.engine}:{candidate.account}"
+    ):
+        raise ValueError(Check.AUTHORITY.explain("現在のアカウントと配分の対象が異なります"))
+    config_settings.validate_stage_model_candidates(
+        f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else "")
+    )
+    if candidate.engine == "claude":
+        levels = effort.cli_levels("claude", candidate.model)
+    else:
+        catalog = config_stage_models.connection_catalog(candidate.engine, candidate.payment.value, fetch=False) or {}
+        if candidate.model not in catalog:
+            raise ValueError("モデル一覧を再取得してください")
+        levels = tuple(catalog[candidate.model] or ())
+    if candidate.effort is not None and candidate.effort not in levels:
+        raise ValueError(Check.MISTAKE.explain("指定モデルが受理しないeffortです"))
+
+
+def _accepted(check: Callable[[], None]) -> bool:
+    try:
+        check()
+    except ValueError:
+        return False
+    return True
+
+
+def candidate_choices(snapshot: allocation.Snapshot) -> list[dict[str, Any]]:
+    """今の許可・アカウント・モデル一覧で`commit`が受け付ける候補を、工程ごとの既定の順で返す。  pyfltr: allow-comment"""
+    accounts = {row.account.account.product: row.account.account.identity for row in snapshot.permissions}
+    found = []
+    for key, defaults in config_settings.MODEL_DEFAULTS.items():
+        for raw in defaults.split(","):
+            engine, model, level = config_stage_models.parse_stage_model(raw)
+            if engine not in accounts:
+                continue
+            family = config_resolution.model_family(engine, model)
+            for payment in permissions.Payment:
+                catalog = config_stage_models.connection_catalog(engine, payment.value, fetch=False) or {}
+                names = (
+                    [model]
+                    if engine == "claude"
+                    else [name for name in catalog if config_resolution.model_family(engine, name) == family]
+                )
+                for name in names:
+                    candidate = allocation.Candidate.model_validate(
+                        {
+                            "stage": key.removesuffix("_model"),
+                            "engine": engine,
+                            "model": name,
+                            "effort": level,
+                            "payment": payment,
+                            "account": accounts[engine],
+                        }
+                    )
+                    if _accepted(lambda row=candidate: _validate_candidate(snapshot, row)):
+                        found.append(candidate.model_dump(mode="json", exclude_none=True))
+    return found
+
+
+def decision_draft(snapshot: allocation.Snapshot) -> dict[str, Any]:
+    """値を書き換えれば`commit`が受け付ける判断の原稿を返す。判断の理由は書くまで保存できないよう空にする。
+
+    直前の判断のうち今も受け付ける値を引き継ぐ。  pyfltr: allow-comment
+    """
+    saved = snapshot.last_decision.decision if snapshot.last_decision is not None else None
+    limits = saved.limits if saved is not None and len(saved.limits) == 2 else _INITIAL_LIMITS
+    draft: dict[str, Any] = {
+        "reason": "",
+        "next_review_at": int(time.time()) + 1500,
+        "candidates": [
+            row.model_dump(mode="json", exclude_none=True)
+            for row in (
+                candidate.model_copy(
+                    update={"model": config_resolution.replacement_model(candidate.stage, candidate.engine, candidate.model)}
+                )
+                for candidate in (saved.candidates if saved is not None else ())
+            )
+            if _accepted(lambda row=row: _validate_candidate(snapshot, row))
+        ],
+        "concurrency": (saved.concurrency if saved is not None else None) or 1,
+        "limits": [policy.model_dump(mode="json") for policy in limits],
+    }
+    if saved is not None and saved.reset_hold is not None and _accepted(lambda: _validate_hold(snapshot, saved)):
+        draft["reset_hold"] = saved.reset_hold.model_dump(mode="json")
+    return draft
 
 
 def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str | None]:
@@ -427,14 +513,18 @@ def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str
         raise ValueError("所有の保存には会話の識別子が必要")
     directory = managed_temp.resolve_session_temp(session)
     response = review("claim", None, work_revision=work_revision, reset_check=reset_check)
-    if response["claim"] is None:
+    if "decision_draft" not in response:
         return {"claim": None}
     with (
         tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as submission,
         tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as materials,
     ):
-        json.dump({"claim": response["claim"]}, submission, ensure_ascii=False)
-        json.dump({k: v for k, v in response.items() if k != "claim"}, materials, ensure_ascii=False, indent=2)
+        json.dump(
+            {"claim": response["claim"], "decision": response["decision_draft"]}, submission, ensure_ascii=False, indent=2
+        )
+        json.dump(
+            {k: v for k, v in response.items() if k not in {"claim", "decision_draft"}}, materials, ensure_ascii=False, indent=2
+        )
         return {"materials": materials.name, "submission": submission.name}
 
 
@@ -456,6 +546,8 @@ class Claimed(TypedDict):
     gemini_payg_models: list[str]
     codex_global_resets: Mapping[str, Any] | None
     active_wis: list[dict[str, str | None]] | None
+    decision_draft: dict[str, Any]
+    candidate_choices: list[dict[str, Any]]
     submission_schema: dict[str, Any]
     field_notes: dict[str, str]
     next_action: str
@@ -470,7 +562,7 @@ class Skipped(TypedDict):
 @overload
 def review(
     action: Literal["snapshot"], source: Path | None, *, work_revision: str | None = None, reset_check: bool = False
-) -> ReviewSnapshot: ...
+) -> DraftedSnapshot: ...
 
 
 @overload
@@ -491,10 +583,15 @@ def review(
     *,
     work_revision: str | None = None,
     reset_check: bool = False,
-) -> ReviewSnapshot | Claimed | Skipped | Projection:
+) -> DraftedSnapshot | Claimed | Skipped | Projection:
     store = local_store()
     if action == "snapshot":
-        return _snapshot(store.snapshot())
+        current = store.snapshot()
+        return {
+            **_snapshot(current),
+            "decision_draft": decision_draft(current),
+            "candidate_choices": candidate_choices(current),
+        }
     if action == "claim":
         if reset_check and store.snapshot().last_decision is None:
             return {"claim": None, "snapshot": None, "concurrency": None}
@@ -549,11 +646,14 @@ def review(
                 codex_global_resets.read() if any(row.codex_auto_reset for row in snapshot.permissions) else None
             ),
             "active_wis": usage_materials.active_wi_rows(),
+            "decision_draft": decision_draft(snapshot),
+            "candidate_choices": candidate_choices(snapshot),
             "submission_schema": Submission.model_json_schema(),
             "field_notes": _FIELD_NOTES,
             "next_action": "役割文書`allocation-review`の手順2・3で決める。"
             "model_observationsが不受理とした接続は候補にしない。次の見直しは30分以内に指定し、"
-            "claimとdecisionをJSONにしてatk config allocation commit --decision-file <ファイル>で保存する",
+            "decision_draftの値を書き換え（候補はcandidate_choicesから選ぶ）、claimと組のJSONにして"
+            "atk config allocation commit --decision-file <ファイル>で保存する",
         }
     if action != "commit" or source is None:
         raise ValueError(Check.MISTAKE.explain("配分の保存にはclaimとdecisionを含むJSONファイルが必要です"))
@@ -561,6 +661,8 @@ def review(
         submission = Submission.model_validate_json(source.read_bytes())
     except (OSError, ValueError) as error:
         detail = "配分のJSONを読めません。claimとdecisionの内容を確認してください"
+        if isinstance(error, pydantic.ValidationError):
+            detail += "（" + "、".join(f"{'.'.join(map(str, row['loc']))}: {row['msg']}" for row in error.errors()) + "）"
         if isinstance(error, ValueError):
             detail = Check.MISTAKE.explain(detail)
         raise ValueError(detail) from error

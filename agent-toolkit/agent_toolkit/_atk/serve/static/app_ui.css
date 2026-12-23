@@ -8,8 +8,7 @@
 @layer base {
   html, body { height: 100%; }
   html[data-screen="agents"] { overflow-y: scroll; scrollbar-gutter: stable; }
-  :where(.screen main, .pane-sidebar, .review-scroll, .dialog-body, .wi-screen-scroll,
-         .event > pre) {
+  :where(.screen main, .pane-sidebar, .dialog-body, .wi-screen-scroll) {
     scrollbar-gutter: stable;
   }
 

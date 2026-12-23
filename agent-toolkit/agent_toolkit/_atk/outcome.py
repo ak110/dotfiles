@@ -73,7 +73,6 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk config repos add",
         "atk config repos set",
         "atk config repos remove",
-        "atk config engine-order",
         "atk config approval-request",
         "atk review-table add",
         "atk review-table respond",

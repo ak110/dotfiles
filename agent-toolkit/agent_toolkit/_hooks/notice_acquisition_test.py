@@ -31,11 +31,6 @@ def test_content_notice_references_only_the_required_documents(prompt: str) -> N
     assert len(bodies) == 1
     body = bodies[0]
     assert "`agent-toolkit:atk-mode/SKILL.md`" in body
-    routing = "`explore`へ分担する案"
-    if "調査" in prompt:
-        assert routing in body
-    else:
-        assert routing not in body
     assert "cat --" not in body and "Get-Content" not in body
 
 

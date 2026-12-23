@@ -78,7 +78,8 @@ def _browser_evidence_root_fixture(request: pytest.FixtureRequest) -> pathlib.Pa
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_serve_browser")
 async def _shared_serve_browser_fixture() -> Any:
-    launch: dict[str, Any] = {}
+    # pyfltr: allow-comment 既定ではスクロールバーが描かれず、位置と幅の不備が画像と判定に出ない。
+    launch: dict[str, Any] = {"ignore_default_args": ["--hide-scrollbars"]}
     if sys.platform.startswith("linux"):
         # pyfltr: allow-comment 文字幅に依存する判定を手元とCIで同じにするため、固定したフォントだけで描く。
         fonts = browser_fonts.cache_root(

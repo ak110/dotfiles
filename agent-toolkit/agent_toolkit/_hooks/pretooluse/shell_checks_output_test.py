@@ -1,6 +1,6 @@
 """shell_checks_outputの契約テスト。"""
 
-import os
+import re
 
 import pytest
 
@@ -68,7 +68,7 @@ class TestBashOptionAfterTerminator:
             "git log --oneline -- path",
             "git diff --stat -- a.py b.py",
             "uv run --frozen pytest -- -x",
-            "atk run-script plan-create -- --name example /tmp/plan.md",
+            "atk run-script wi-processing-list-create -- --name example /tmp/plan.md",
             "echo 'rg -- x --glob y'",
             "cat - -- file",
             "rg -n -- pattern - ",
@@ -122,19 +122,14 @@ def test_search_guidance_shortens_after_delivery_and_keeps_changed_diagnosis() -
 def test_atk_output_loss_shows_the_repeat_count_for_another_command() -> None:
     """`atk`の出力を後段へ渡す操作を別のコマンドで繰り返すと、2回目の警告が回数と未処置を示す。  pyfltr: allow-comment"""
     session_id = "atk-output-loss-repeat"
-    first = _additional_context(
-        _run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi list | head"}})
-    )
-    second = _additional_context(
-        _run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk agents list | head -c 3000"}})
-    )
+    base = {"session_id": session_id, "turn_id": "codex-turn", "tool_name": "Bash"}
+    first = _additional_context(_run({**base, "tool_input": {"command": "atk wi list | head"}}))
+    second = _additional_context(_run({**base, "tool_input": {"command": "atk agents list | head -c 3000"}}))
     assert "直接受領できない" in first and "回目" not in first
     assert "直接受領できない" in second and "この原因の警告は2回目" in second
-    plain = _additional_context(_run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi list"}}))
+    plain = _additional_context(_run({**base, "tool_input": {"command": "atk wi list"}}))
     assert "直接受領できない" not in plain
-    again = _additional_context(
-        _run({"session_id": session_id, "tool_name": "Bash", "tool_input": {"command": "atk wi show x.md | tail"}})
-    )
+    again = _additional_context(_run({**base, "tool_input": {"command": "atk wi show x.md | tail"}}))
     assert "直接受領できない" in again and "処置したが" in again, "パイプなしの実行を処置として扱う"
 
 
@@ -193,14 +188,18 @@ class TestBashAtkOutputLoss:
     )
     @pytest.mark.parametrize("extra_payload", [{}, {"turn_id": "codex-turn"}], ids=["claude-code", "codex"])
     def test_atk_output_loss_is_warned(self, command: str, extra_payload: dict[str, str]) -> None:
-        result = _run({"tool_name": "Bash", "tool_input": {"command": command}, **extra_payload})
+        result = _run(
+            {"tool_name": "Bash", "tool_input": {"command": command}, **extra_payload},
+            env_overrides={"CLAUDECODE": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "0"},
+        )
         assert result.returncode == 0
+        if not extra_payload and "agents wait" not in command:
+            assert "直接受領できない" not in _additional_context(result), "Claude Codeでは送り先へ全文が届く"
+            return
         assert auto_message_opening_attributes(_additional_context(result))["source"] == "pretooluse"
         assert "結果と終了状態を直接受領できない入力" in _additional_context(result)
-        background = (
-            not extra_payload and "CLAUDECODE" in os.environ and os.environ.get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") != "1"
-        )
-        assert ("run_in_background" in _additional_context(result)) is (background and "&" in command and "wait" in command)
+        background = not extra_payload and re.search(r"(?<![>&|])&(?![>&\d])", command) is not None
+        assert ("run_in_background" in _additional_context(result)) is background
         context = _additional_context(result)
         assert "次回の呼び出しでは" in context and "サブコマンドと引数は変えずに" in context
         assert "再発行" not in context and "再実行" not in context
@@ -300,7 +299,7 @@ class TestBashAtkOutputLoss:
         ],
     )
     def test_retained_pipe_and_redirect_are_reported_together(self, command, redirected):
-        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
+        result = _run({"turn_id": "codex-turn", "tool_name": "Bash", "tool_input": {"command": command}})
         context = _additional_context(result)
         assert result.returncode == 0
         assert "パイプ" in context and ("リダイレクト" in context) is redirected
@@ -315,12 +314,13 @@ class TestBashAtkOutputLoss:
             ("atk wi list |& cat", False),
             ("atk agents wait | tail", True),
             ("atk agents wait &", True),
-            ("atk wi list > saved.txt", True),
-            ("atk wi list 2>/dev/null | grep x", True),
+            ("atk wi list > saved.txt", False),
+            ("atk wi list 2>/dev/null | grep x", False),
+            ("atk agents wait > saved.txt", True),
         ],
     )
     @pytest.mark.parametrize("fields", [{}, {"turn_id": "codex-turn"}], ids=["claude-code", "codex"])
-    def test_claude_code_pipe_keeps_the_full_output(self, command, warned, fields):
-        """全文が届くClaude Codeのパイプでは警告せず、結果を失う接続と他のホストでは警告する。  pyfltr: allow-comment"""
+    def test_claude_code_destination_keeps_the_full_output(self, command, warned, fields):
+        """Claude Codeのパイプとファイルでは警告せず、結果を失う接続と他のホストでは警告する。  pyfltr: allow-comment"""
         result = _run({"tool_name": "Bash", "tool_input": {"command": command}, **fields}, env_overrides={"CLAUDECODE": "1"})
         assert ("直接受領できない" in _additional_context(result)) is (warned or bool(fields))

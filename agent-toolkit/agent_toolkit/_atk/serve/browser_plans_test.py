@@ -59,7 +59,7 @@ async def test_plan_copy_feedback_preserves_toolbar_positions(
         await page.evaluate(
             "() => { navigator.clipboard.writeText = async () => { throw new Error('clipboard unavailable'); }; }"
         )
-    buttons = page.locator("#screen-plans .detail-toolbar button")
+    buttons = page.locator("#screen-plans .browse-detail").get_by_role("button")
     used_buttons = await buttons.evaluate_all("elements => elements.map(element => element.getBoundingClientRect().toJSON())")
     for selector, label in (("#copy-btn", "本文"), ("#copy-path-btn", "パス")):
         button = page.locator(selector)
@@ -452,7 +452,7 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
         })""",
     )
     assert review_widths["preview"] == pytest.approx(review_widths["main"], abs=1)
-    review = harness.page.get_by_role("region", name="レビュー指摘一覧")
+    review = harness.page.get_by_role("table", name="レビュー指摘一覧")
     headers = review.get_by_role("columnheader")
     expect = playwright.async_api.expect
     await expect(headers).to_have_text(["箇所", "指摘内容", "対応"])
@@ -466,31 +466,37 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     for width in (1280, 1024, 768, 767, 320):
         await harness.page.set_viewport_size({"width": width, "height": 900})
         layout = await review.evaluate(
-            """region => {
-                const cells = [...region.querySelectorAll("th")];
-                const overflowing = [...region.querySelectorAll("td")].filter(cell => cell.scrollWidth > cell.clientWidth + 1);
-                return {full: region.scrollWidth, visible: region.clientWidth, overflowing: overflowing.length,
-                        columns: cells.map(cell => cell.getBoundingClientRect().width)};
+            """table => {
+                const main = table.closest("main");
+                const cells = [...table.querySelector("tbody tr").cells];
+                const overflowing = [...table.querySelectorAll("td")].filter(cell => cell.scrollWidth > cell.clientWidth + 1);
+                return {full: main.scrollWidth, visible: main.clientWidth, overflowing: overflowing.length,
+                        columns: cells.map(cell => cell.getBoundingClientRect().width),
+                        tops: new Set(cells.map(cell => cell.getBoundingClientRect().top)).size};
             }""",
         )
         assert layout["overflowing"] == 0, (width, layout)
-        if width >= 768:
-            assert layout["full"] == layout["visible"], (width, layout)
-        # 長文の指摘内容と対応に、箇所より広い幅を割り当てる。 pyfltr: allow-comment
-        assert min(layout["columns"][1:]) > layout["columns"][0], (width, layout)
+        assert layout["full"] == layout["visible"], (width, layout)
+        if width > 768:
+            assert layout["tops"] == 1, (width, layout)
+            # 長文の指摘内容と対応に、箇所より広い幅を割り当てる。 pyfltr: allow-comment
+            assert min(layout["columns"][1:]) > layout["columns"][0], (width, layout)
+        else:
+            assert layout["tops"] == 3, (width, layout)
     await harness.page.set_viewport_size({"width": 1280, "height": 900})
-    await review.focus()
+    # 題と列見出しは本文と一緒に流れ、操作の行だけが残る。操作の行からキーボードで本文を送れる。 pyfltr: allow-comment
+    main = harness.page.get_by_role("main")
+    first = main.get_by_role("button", name="先頭へ")
+    await first.focus()
     await harness.page.keyboard.press("End")
+    await expect(reason).to_be_in_viewport()
+    await expect(first).to_be_in_viewport(ratio=1)
+    await expect(headers.nth(0)).not_to_be_in_viewport()
+    await expect(main.get_by_role("heading", name="plan.exec-review.tsv")).not_to_be_in_viewport()
+    await first.click()
     await expect(headers.nth(0)).to_be_in_viewport()
-    await expect(headers.nth(1)).to_be_in_viewport()
-    await harness.page.wait_for_function(
-        """() => {
-            const region = document.querySelector(".review-scroll");
-            return region.scrollTop > 0 && region.scrollHeight - region.clientHeight - region.scrollTop <= 1;
-        }"""
-    )
-    await harness.page.get_by_role("button", name="先頭へ").click()
-    await harness.page.wait_for_function("document.querySelector('.review-scroll').scrollTop === 0")
+    await main.get_by_role("button", name="末尾へ").click()
+    await expect(reason).to_be_in_viewport()
 
 
 @pytest.mark.asyncio(loop_scope="session")

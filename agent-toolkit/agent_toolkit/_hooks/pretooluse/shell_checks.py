@@ -82,14 +82,15 @@ def _is_atk_resident_display(tokens: tuple[str, ...]) -> bool:
 def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
     """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。 pyfltr: allow-comment
 
-    `atk`はエージェント環境で短い出力を直接表示し、長い出力を自ら保存して保存先を示す。
-    リダイレクトか、`atk`が全文を流せないパイプを介すと、保存先の行が後段かファイルへ渡り、
-    結果を得るまでに再読の呼び出しが増える。出力の接続先はファイル（`/dev/null`を含む）、別のファイル記述子、
-    未確定のパスを区別せず、標準出力と標準エラーの最終的な接続先が呼び出し元から引き継いだ1と2から変わったかだけで判定する。
+    `atk`はエージェント環境で長い出力を保存し、保存先の行だけを出す。
+    Claude Codeではパイプとファイルへ`atk`が全文を流すため、結果の受領に使う`agents wait`だけを判定する。
+    ほかのホストでは送り先を区別できず、保存先の行だけが後段かファイルへ渡るため、全ての操作を判定する。
+    標準出力と標準エラーの最終的な接続先が、呼び出し元から引き継いだ1と2から変わったかだけで判定する。
     常駐と追従の表示は保存の対象外のため、リダイレクトの判定から除く。
     引数やheredoc本文のリテラル、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
     保存結果や状態の再照会で受領を回復できる手順支援のため、警告とする。
     """
+    claude_bash = is_claude and delegated_session.is_claude_shell(os.environ)
     saw_atk = False
     for invocation in extract_bash_effects(command):
         tokens = atk_advisory_tokens(invocation)
@@ -97,13 +98,11 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
             continue
         saw_atk = True
         is_wait = tokens[1:3] == ("agents", "wait")
+        if claude_bash and not is_wait:
+            continue
         shell_background = is_wait and invocation.background
-        claude_bash = is_claude and delegated_session.is_claude_shell(os.environ)
-        # Claude Codeのパイプには`atk`が全文を流すため、後段で絞り込んでも結果を失わない。  # pyfltr: allow-comment
-        full_pipe = claude_bash and not is_wait and invocation.output_pipe
-        output_pipe = invocation.output_pipe and not full_pipe
-        outputs = invocation.outputs_without_pipes
-        redirected = outputs not in ({(1, 2), (1, 1)} if full_pipe else {(1, 2)}) and not _is_atk_resident_display(tokens)
+        output_pipe = invocation.output_pipe
+        redirected = invocation.outputs_without_pipes != (1, 2) and not _is_atk_resident_display(tokens)
         if not (shell_background or output_pipe or redirected):
             continue
         return _llm_notice(

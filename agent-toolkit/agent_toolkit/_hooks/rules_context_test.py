@@ -286,21 +286,28 @@ def test_session_start_guides_main_to_entry_with_one_line(
 
 @pytest.mark.parametrize("host", ["claude", "codex"])
 @pytest.mark.parametrize("agent_id", [None, "builtin-child"])
-def test_delegated_compaction_points_to_its_own_work_contract(
-    agent_id: str | None, host: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_delegated_compaction_points_to_its_own_records(
+    agent_id: str | None,
+    host: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_toolkit._agents_server import subagent_contract
     from agent_toolkit._hooks import work_contract
 
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     session_id = f"own-contract-{host}-{agent_id}"
-    assert subagent_contract.create(session_id, "目的X を達成する") is None
+    record = tmp_path / "work-contract.md"
+    request = tmp_path / "startup-request.md"
+    request.write_text("目的X を達成する\n", encoding="utf-8")
+    monkeypatch.setattr(work_contract, "record_path", lambda _session: record)
     payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": session_id} | (
         {"agent_id": agent_id} if agent_id else {}
     )
     (rules_context.main if host == "claude" else rules_context_codex.main)(json.dumps(payload))
     output = _output(capsys)
-    assert (str(work_contract.record_path(session_id)) in output) == (agent_id is None)
+    assert (str(request) in output) == (agent_id is None)
+    assert str(record) not in output, "作っていない作業契約を案内する"
 
 
 @pytest.mark.parametrize("mode", ("false", "true"))

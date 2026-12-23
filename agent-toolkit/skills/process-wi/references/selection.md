@@ -4,10 +4,19 @@
 
 ## 選定
 
-- 候補は、常駐では`atk wi process-loop candidates --pull`、単回では`atk wi list --help`の選定例に従って取得し、通信失敗を候補0件と誤認しない。
-  個別確認は`atk wi list --jsonl --state=processable --selection-candidates --target-repo=<絶対パス> --target-branch=auto --pull`を使う。
-  語句検索は`atk wi grep --state=processable <語>`を使う。
-  選定原本の生成・追加・再開・移管は`atk run-script pick-wi-check`で更新する。
+- 候補は、常駐では`atk wi process-loop candidates --pull`、単回では次のコマンドで取り、通信の失敗を候補0件と読み違えない。
+  単回では、標準出力をファイルへ保存して`atk run-script pick-wi-check`の`--candidate-file`へ渡す。
+  選定原本の生成・追加・再開・移管も`pick-wi-check`で行う。
+  CodexとAntigravityでは、長い出力の代わりに保存先の案内だけがファイルへ届くので、単独で呼び、示された保存先を渡す。
+  新しく着手できるのは、`ready`が`true`で`state`が`inbox`のものだけである。
+  単回の実行の初回だけ、`--snapshot-output <開始時集合のJSON>`を足して、開始の時点の集合を残す。
+
+  ```sh
+  atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象の作業ツリー> --target-branch=auto --pull
+  ```
+
+  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（系統の登録があれば`target_branch`も）で分ける。
+- 語句での検索は`atk wi grep --state=processable <語>`を使う。
 - 回答済みのUWI、`high`のAWI、取り込むだけのマージ用AWI、処理の妨げになる不具合、枠の消費を減らすWI、最古の着手できるWI、`low`のAWIの順に割り当てる。
   自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
 - `high`のAWIは、着手できるようになってから1時間以内に担当が動き始めるようにする。

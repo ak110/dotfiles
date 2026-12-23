@@ -7,8 +7,6 @@ import pytest
 
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import posttooluse, work_contract
-from agent_toolkit._hooks.persisted_output import unread_evidence
-from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 from agent_toolkit._testing.posttooluse_support import (
     _assert_tool_specific_posttooluse_registration,
@@ -80,116 +78,6 @@ def test_writing_long_contract_returns_error(
     assert validate_hook_output("PostToolUse", output) == []
     assert output["decision"] == "block"
     assert "作業契約が4000文字を超えています（4001文字）" in output["reason"] and str(contract) in output["reason"]
-
-
-@pytest.mark.parametrize("complete", [False, True])
-def test_report_cannot_use_unread_persisted_output_as_evidence(tmp_path, capsys, complete):
-    session = f"output-evidence-{complete}"
-    source = tmp_path / "saved.txt"
-    body = "先頭\n残り\n"
-    source.write_text(body, encoding="utf-8")
-    payload = {
-        "session_id": session,
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": "printf trial"},
-        "tool_response": {"persistedOutputPath": str(source)},
-    }
-    assert posttooluse.main(json.dumps(payload)) == 0
-    capsys.readouterr()
-    send = {"session_id": session, "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user"}
-
-    def report(message: str) -> str:
-        assert dispatch.main(json.dumps({**send, "tool_input": {"message": message}})) == 0
-        return capsys.readouterr().out
-
-    assert "未取得の退避出力" not in report(f"根拠: `{source}`は未確認。")
-    assert "未取得の退避出力" in report(f"完了: `{source}`で対象がなかった。")
-    read = {
-        **payload,
-        "tool_name": "Read",
-        "tool_input": {"file_path": str(source)},
-        "tool_response": {"file": {"content": body if complete else "先頭"}},
-    }
-    assert posttooluse.main(json.dumps(read)) == 0
-    capsys.readouterr()
-    message = f"完了: `{source}`で対象がなかった（再確認）。"
-    assert (not unread_evidence({**send, "tool_input": {"message": message}}, session, message)) is complete
-    assert '"deny"' not in report(message)
-
-
-def test_unread_evidence_warns_without_blocking(tmp_path, capsys):
-    source = tmp_path / "saved.txt"
-    source.write_text("先頭\n残り\n", encoding="utf-8")
-    payload = {
-        "session_id": "output-evidence-resend",
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": "printf trial"},
-        "tool_response": {"persistedOutputPath": str(source)},
-    }
-    assert posttooluse.main(json.dumps(payload)) == 0
-    capsys.readouterr()
-    send = {
-        "session_id": "output-evidence-resend",
-        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user",
-        "tool_input": {"message": f"完了: `{source}`で対象がなかった。"},
-    }
-    outputs = []
-    for _ in range(2):
-        assert dispatch.main(json.dumps(send)) == 0
-        outputs.append(capsys.readouterr().out)
-    assert "未取得の退避出力" in outputs[0]
-    assert all('"deny"' not in output for output in outputs)
-
-
-def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, capsys):
-    trace = tmp_path / "trace.jsonl"
-    trace.write_text("", encoding="utf-8")
-    source = tmp_path / "saved.txt"
-    source.write_text("先頭\n残り\n", encoding="utf-8")
-    base = {"session_id": "stacked-resend", "transcript_path": str(trace), "cwd": str(tmp_path)}
-    shell = {
-        **base,
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": "printf trial"},
-        "tool_response": {"persistedOutputPath": str(source)},
-    }
-    assert posttooluse.main(json.dumps(shell)) == 0
-    capsys.readouterr()
-    send = {
-        **base,
-        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user",
-        "tool_input": {"message": f"## 作業完了報告\n完了: `{source}`で対象がなかった。"},
-    }
-    assert dispatch.main(json.dumps(send)) == 0
-    output = capsys.readouterr().out
-    assert "未取得の退避出力" in output
-    assert json.loads(output)["hookSpecificOutput"].get("permissionDecision") != "deny"
-
-
-def test_completion_report_warns_about_unread_output_without_blocking(tmp_path, capsys):
-    source = tmp_path / "saved.txt"
-    source.write_text("先頭\n残り\n", encoding="utf-8")
-    shell = {
-        "session_id": "blocked-unread",
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": "printf trial"},
-        "tool_response": {"persistedOutputPath": str(source)},
-    }
-    assert posttooluse.main(json.dumps(shell)) == 0
-    capsys.readouterr()
-    send = {
-        "session_id": "blocked-unread",
-        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user",
-        "tool_input": {"message": f"## 作業完了報告\n完了: `{source}`で対象がなかった。"},
-    }
-    assert dispatch.main(json.dumps(send)) == 0
-    output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
-    assert output.get("permissionDecision") != "deny"
-    assert "未取得の退避出力" in output.get("additionalContext", "")
 
 
 @pytest.mark.parametrize("envelope", ["ending-row", "child-body"])

@@ -71,6 +71,14 @@ def isolated_environment(workdir: pathlib.Path) -> dict[str, str]:
     return environment
 
 
+def tree_environment(tree: pathlib.Path, workdir: pathlib.Path) -> dict[str, str]:
+    """測る木のコードを読ませる環境。  pyfltr: allow-comment
+
+    入口のスクリプトを直接起動すると、開発環境の`.pth`が指す候補側の`agent_toolkit`を読み、基点を測ったことにならない。
+    """
+    return {**isolated_environment(workdir), "PYTHONPATH": str(tree)}
+
+
 def scenario(tree: pathlib.Path, name: str, workdir: pathlib.Path, size: int) -> dict[str, object]:
     """同じプロセス内の操作を`work_scenarios.py`で数える。旧版にない入口は`None`の代わりに例外で区別する。"""
     workdir.mkdir(parents=True, exist_ok=True)
@@ -154,7 +162,7 @@ def _hook(
     """
 
     def measure(tree: pathlib.Path, workdir: pathlib.Path, size: int) -> dict[str, float]:
-        environment = isolated_environment(workdir) | (_DELEGATED if delegated else {})
+        environment = tree_environment(tree, workdir) | (_DELEGATED if delegated else {})
         _shared_state(workdir / "state" / "agent-toolkit", size)
         project = workdir / "project"
         project.mkdir(exist_ok=True)
@@ -211,7 +219,7 @@ def _atk(*arguments: str, sessions: bool = False) -> Callable[[pathlib.Path, pat
         notes, project = _notes(workdir, 1 if sessions else size)
         if sessions:
             _shared_state(workdir / "state" / "agent-toolkit", size)
-        environment = {**isolated_environment(workdir), "AGENT_TOOLKIT_PRIVATE_NOTES": str(notes)}
+        environment = {**tree_environment(tree, workdir), "AGENT_TOOLKIT_PRIVATE_NOTES": str(notes)}
         argv = [sys.executable, str(tree / "agent_toolkit" / "atk.py"), *arguments]
         work = work_probe.run(argv, workdir=workdir, env=environment, cwd=project)
         return {**work.counts(), "seconds": work.seconds}

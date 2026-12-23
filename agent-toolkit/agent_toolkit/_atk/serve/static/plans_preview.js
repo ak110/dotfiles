@@ -2,10 +2,6 @@ import {BASE_PATH, beginOperation, diagnostic, readFailure, recordUpdateSuccess,
 import {bindCopyButton, resetCopyButton} from "./copy_button.js";
 import {decorateWiReferences} from "./wi_reference.js";
 
-export function planPreviewScroller() {
-  return document.querySelector("#preview .review-scroll") ?? document.querySelector("#screen-plans main");
-}
-
 export function createPlanPreview({
   filePageUrl, fileQuery, fileSelectionFromUrl, fileSource, getFiles, getRootDirs,
   isMobileViewport, refreshFiles, renderFiles, showPlanList,
@@ -76,17 +72,6 @@ export function createPlanPreview({
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
     preview.innerHTML = html;
-    const review = preview.querySelector(":scope > .review-table");
-    preview.classList.toggle("review-preview", Boolean(review));
-    if (review) {
-      const region = document.createElement("div");
-      region.className = "review-scroll";
-      region.tabIndex = 0;
-      region.setAttribute("role", "region");
-      region.setAttribute("aria-label", "レビュー指摘一覧");
-      review.before(region);
-      region.append(review);
-    }
     decorateWiReferences(preview);
     appliedPreviewHtml = null;
     for (const link of preview.querySelectorAll("a[data-plan-path]")) {
@@ -95,7 +80,7 @@ export function createPlanPreview({
     await (renderDiagrams(preview, generation));
     if (generation !== previewGeneration) return;
     appliedPreviewHtml = html;
-    planPreviewScroller().scrollTop = scrollTop;
+    preview.closest("main").scrollTop = scrollTop;
   }
 
   async function renderDiagrams(preview, generation) {
@@ -251,7 +236,7 @@ export function createPlanPreview({
     document.getElementById("preview").append(alert);
   }
 
-  // 本文を読み進めていても見えるよう、上端に留まる見出しの中に出す。 pyfltr: allow-comment
+  // 本文を読み進めていても見えるよう、上端に留まる操作の行の中に出す。 pyfltr: allow-comment
   function showCopyError(message) {
     const alert = document.getElementById("plan-copy-alert");
     alert.textContent = message;
@@ -301,7 +286,7 @@ export function createPlanPreview({
   async function updatePreview(timing = {}) {
     while (previewRead) await previewRead;
     if (!selection.path || !selection.host) return;
-    const scrollTop = planPreviewScroller().scrollTop;
+    const scrollTop = document.querySelector("#plans-app main").scrollTop;
     const generation = ++previewGeneration;
     const finishRead = beginPreviewRead();
     beginPreviewLoading(generation);
@@ -339,7 +324,6 @@ export function createPlanPreview({
       setUpdateError("plans", "preview");
       clearCopyResult();
       document.getElementById("preview").replaceChildren();
-      document.getElementById("preview").classList.remove("review-preview");
       appliedPreviewHtml = null;
     }
     selection.host = host;

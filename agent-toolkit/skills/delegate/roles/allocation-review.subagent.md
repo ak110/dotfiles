@@ -30,9 +30,11 @@ skills: []
    返った`materials`と`submission`のファイルを使い、同じ所有のまま判断する。
    材料の欄の意味は`materials`の`field_notes`にある。
    候補にできる接続が1つも残らないか、判断に要る観測が欠けている時は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
-   submissionの中身を表示せず、JSONの読み書きでdecisionだけを加え、提出先にこのファイルを使う。
+   `submission`には、`claim`と、直前の判断を引き継いだ`decision`の原稿が入っている。
+   `claim`は変えず、`decision`の値だけを書き換えて提出に使う（`reason`は空なので必ず書く）。
    保存後や所有期限切れの時は両ファイルを削除し、期限切れの判断は再利用しない。
 2. 「配分の基準」に従い、週の利用枠の残量・従量課金の週予算・`active_wis`から`limits`・`concurrency`と工程別の`candidates`順を決める。
+   候補は、今の許可で受け付ける形を並べた`materials`の`candidate_choices`から写す。
    - `active_wis`・予定と`demand`を照合し、精度・手戻り・費用・失効・締切から工程別に選び、資源の上限内の並行数を`concurrency`に記す。
      `pacing`を見て両製品の`limits`を決め、別の仕事の先行や回復待ちとの得失を`reason`に記す。
    - 上限に届いた作業を待たせるか、別の接続か別の候補で続けるかは、解除までの時間、従量課金の週予算とほかの枠の残り、引き継ぎで失う文脈、急ぎの度合いから、`limits`の`wait`と`continue_with`で製品ごとに決める。

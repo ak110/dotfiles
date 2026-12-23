@@ -22,8 +22,15 @@ startup_documents:
 
 `cwd`のブランチや追跡設定を変えず、起動の本文に入っている`agent-toolkit:publish-changes/SKILL.md`とプロジェクト固有の公開手順に従う。
 push前の最終検証、採番、`atk run-script publish-candidate`でのpush、CI監視、公開後の操作と反映の確認までを一貫して終える。
+push前に公開先を`git fetch`し、`git rev-parse origin/<branch>`で基点の完全OIDを1回だけ求めて、次の形で実行する（統合先と違うbranchへ送る時だけ`--destination`系を足す）。
 `回収するレーン`は各所有登録を`--lane-record`に渡す。
-統合先と同じbranchへ送る時は`--destination`系を付けず`--base`だけを渡す。
+
+```sh
+atk run-script publish-candidate -- --work-dir <公開先branchの作業ツリー> --repository <github.com/所有者/名前> --branch <branch> --base <控えた基点の完全OID> --candidate <公開する完全OID> --record <候補ごとに新しい記録の絶対パス>
+```
+
+途中で止まったら、原因を直して同じ引数で再実行する。
+pushの後は`origin/<branch>`が候補へ進むので、`--base`は求め直さず、控えた値を渡す。
 CI失敗のコード修正は行わず、即時通知と`CI修正待ち`の返却で委譲元へ戻す。
 
 ## 延期adoptの終了
