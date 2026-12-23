@@ -13,8 +13,10 @@ import pathlib
 import signal
 import sys
 import threading
+import time
 import types
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -51,6 +53,8 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     calls: list[tuple[str, list[str]]] = []
 
     class FakeLoop:
+        supervisor = Mock()
+
         def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
             del launched_code
             self.directory = directory
@@ -436,6 +440,8 @@ def _start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, running: pat
     calls: list[str] = []
 
     class FakeLoop:
+        supervisor = Mock()
+
         def __init__(self, directory: pathlib.Path, *, launched_code: bool) -> None:
             del directory, launched_code
 
@@ -525,3 +531,39 @@ def test_supervisor_stays_running_or_stops_on_request_while_foreign_acceptance_i
     assert runner._Loop(directory, launched_code=True).run() == (0, None)
     assert checks == ([0] if stop_early else [0, 4, 8])
     assert capsys.readouterr().out.count("受付を利用できないため、起動できるまで待つ") == 1
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["started", "updated"])
+def test_a_new_start_retries_the_launch_at_once_and_an_update_keeps_the_pause(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, restarted: bool
+) -> None:
+    """失敗による休止は起動し直せば終わり、配布物の更新では理由とともに残る。  pyfltr: allow-comment"""
+    until = time.time() + 1800
+    state = {"supervisor_id": "supervisor-1", "failure_pause_until": until, "failure_pause_cause": "枠切れ"}
+    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    stopped = tmp_path / "stopped.json"
+    stopped.write_text(json.dumps({"at": 1, "detail": "起動できない", "resume_at": until}), encoding="utf-8")
+    seen: list[tuple[float | None, bool]] = []
+
+    class Supervisor(runner.sv.Supervisor):
+        def step(self, now: float, distribution: str) -> Any:
+            del now, distribution
+            seen.append((self.state.failure_pause_until, stopped.exists()))
+            return "stop"
+
+    monkeypatch.setattr(runner.sv, "Supervisor", Supervisor)
+    monkeypatch.setattr(runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(runner, "published_root", lambda running: None)
+    monkeypatch.setattr(runner.children, "current_scope", lambda session_id: "normal")
+    monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
+    monkeypatch.setattr(runner.children, "_service_scope", None)
+    monkeypatch.setattr(runner.leases, "reconcile", lambda session_id, now: None)
+    monkeypatch.setattr(runner, "_claim_publishers", lambda: None)
+    monkeypatch.setattr(runner.signal, "signal", lambda number, handler: None)
+    monkeypatch.delenv(runner.RESTARTED_ENV, raising=False)
+    if restarted:
+        monkeypatch.setenv(runner.RESTARTED_ENV, "1")
+
+    assert runner.run() == 0
+
+    assert seen == ([(until, True)] if restarted else [(None, False)])

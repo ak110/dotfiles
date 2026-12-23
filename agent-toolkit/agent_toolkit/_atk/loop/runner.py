@@ -631,7 +631,10 @@ def run(*, launched_code: bool = False) -> int:
             # 前の実行へ届いた停止の要求で、PCの再起動の後に止まらないようにする。  # pyfltr: allow-comment
             # 配布物の更新による起動し直しは同じ実行の続きなので、要求を残す。  # pyfltr: allow-comment
             (directory / "stop.json").unlink(missing_ok=True)
-        code, target = _Loop(directory, launched_code=launched_code).run()
+        loop = _Loop(directory, launched_code=launched_code)
+        if not restarted:
+            loop.supervisor.end_failure_pause("スーパーバイザーを起動し直した")
+        code, target = loop.run()
     finally:
         lock.release()
     if target is not None:
@@ -680,7 +683,6 @@ class _Loop:
             self.directory / "runner.json",
             json.dumps({"pid": os.getpid(), "process": identity.payload() if identity else None}),
         )
-        (self.directory / "stopped.json").unlink(missing_ok=True)
         self._continue_drain()
         started = time.monotonic()
         try:

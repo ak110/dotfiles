@@ -558,11 +558,21 @@ class Supervisor(Commands, Drains):
         assert st.failure_pause_until is not None
         if now < st.failure_pause_until:
             return "continue"
+        self.end_failure_pause("休止の時間が過ぎた")
+        return None
+
+    def end_failure_pause(self, why: str) -> None:
+        """停止の上限による休止と、その理由の記録を終える。
+
+        ユーザーが原因を直して起動し直した時に、残りの時間を待たせないよう、起動時にも呼ぶ。  pyfltr: allow-comment
+        """
+        st = self.state
+        paused = st.failure_pause_until is not None
         st.failure_pause_until = st.failure_pause_cause = None
         self._save()
         (self.directory / "stopped.json").unlink(missing_ok=True)
-        print("停止の上限による休止を終え、オーケストレーターの起動を再び試す", flush=True)
-        return None
+        if paused:
+            print(f"停止の上限による休止を終え、オーケストレーターの起動を再び試す（{why}）", flush=True)
 
     def record_service_scope(self, scope: str) -> None:
         self.state.service_scope = scope
