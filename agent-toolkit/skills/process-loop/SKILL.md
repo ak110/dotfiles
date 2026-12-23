@@ -61,7 +61,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   方針確認の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
   `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る経路を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
   ユーザーコメントのある通常のAWIも、`lane-run`の担当には是正の原因と再発防止を調べる手順が届かないため、`exec`へ渡す。
-  常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変えるか、並行して動く処理・通知・画面の読み直しの順序を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/references/pre-check.md`の確認が届かないため、`lane-run`を使わず`exec`へ渡す。
+  常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変えるか、並行して動く処理・通知・画面の読み直しの順序か、その順序に依る試験を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/references/pre-check.md`の確認が届かないため、`lane-run`を使わず`exec`へ渡す。
   定期追従のAWI（`source: periodic-followup`）も`lane-run`を使わず`exec`へ渡す。
   完成条件が求める確認記録の保存先が、`lane-run`の実装担当には変更できない作業ツリーの外（private-notes）にあるためである。
   起動の`固有指示`に、`followup-procedure.md`に従い、作業の前に確認記録を読み、全項目の判定を`atk run-script followup-record`で保存して同期するまでが担当の範囲だと書く。
