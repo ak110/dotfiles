@@ -318,3 +318,12 @@ def test_wi_review_checkout_keeps_the_table_already_checked_out(tmp_path: pathli
     with pytest.raises(_wi_web_input.WebInputError, match="作業先に同名ファイルがあります"):
         _atk_plans.checkout_plan(notes, str(saved), home=home)
     assert working.read_bytes() == b"edited"
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_wi_review_saved_in_an_earlier_month_is_updated_in_place(tmp_path: pathlib.Path) -> None:
+    home, notes, saved, working = _checked_out_wi_review(tmp_path)
+    working.write_bytes(b"edited")
+    _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    assert saved.read_bytes() == b"edited"
+    assert list(notes.glob(f"plans/*/*/{saved.name}")) == [saved]
