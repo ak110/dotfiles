@@ -121,10 +121,10 @@ atk wi check-after-release <AWI> --body-file <未確認の条件を元の文の�
 - 合格: 操作、実際の結果、証拠の所在をメモに書いて採用する。
 - 不合格: `atk wi edit`で本文を、結果と直す内容・完成条件に書き換え、frontmatterに`observes: ""`と書いて通常のAWIに変える。
   `inbox`へ戻してレーンで直し、害が続くなら先に変更を取り消す。
-- まだ確かめられない: `atk wi return-to-inbox <AWI> --cooldown-until <次の期日> --cooldown-reason <理由>`で延ばす。
-  次の期日が分からなければ、`--cooldown-until`と`--cooldown-reason`の代わりに`--recheck`を付ける（本文に`## 再確認の手順`が要る）。
-  元のAWIがまだ公開されていない時も同じにする。
-  2回延ばしても確かめられなければ、上の代わりの確認で判定し、確かめられなかった部分を未確認としてメモと報告に書いて採用する。
+- 元のAWIがまだ公開されていない: 公開されるまで、`atk wi return-to-inbox <AWI> --recheck`で待つ。
+- 公開されたが、まだ確かめられない: `atk wi return-to-inbox <AWI> --cooldown-until <次の期日> --cooldown-reason <理由>`で延ばす。
+  次の期日が分からなければ、`--cooldown-until`と`--cooldown-reason`の代わりに`--recheck`を付ける。
+  公開された後に2回延ばしても確かめられなければ、上の代わりの確認で判定し、確かめられなかった部分を未確認としてメモと報告に書いて採用する。
 - 元のAWIが不採用で終わっていれば、分けたAWIも不採用で閉じる。
 
 2026年12月23日までの形で、frontmatterの`observation`が`resume: observe`のまま終わっていないAWIは、所有する担当が本文を追記まで読み、次のどちらかにする。
