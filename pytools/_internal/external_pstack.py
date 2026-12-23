@@ -48,4 +48,10 @@ def run(listing: claude_common.PluginListing | None) -> bool:
         if latest is not None and installed.get("version") == latest:
             return False
         return _command(["plugin", "update", PLUGIN, "--scope=user"])
-    return _command(["plugin", "install", PLUGIN, "--scope=user"]) and _command(["plugin", "disable", PLUGIN, "--scope=user"])
+    if not _command(["plugin", "install", PLUGIN, "--scope=user"]):
+        return False
+    if _command(["plugin", "disable", PLUGIN, "--scope=user"]):
+        return True
+    # 有効なまま残すと、次の更新ではユーザーが有効にしたものと区別できないため、導入前へ戻す。  pyfltr: allow-comment
+    _command(["plugin", "uninstall", PLUGIN, "--scope=user"])
+    return False
