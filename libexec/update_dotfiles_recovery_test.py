@@ -2,6 +2,7 @@ import datetime
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -322,8 +323,50 @@ class TestStashLifecycle:
             assert run_stash("drop", ref) is not None
             assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
 
+    @pytest.mark.parametrize("rebasing", [False, True])
+    def test_interrupted_pull_returns_uncommitted_changes(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, rebasing: bool
+    ) -> None:
+        local, seed, _remote = _create_git_pair(tmp_path)
+        (local / "tracked.txt").write_text("local commit\n", encoding="utf-8")
+        _git(local, "commit", "-am", "local")
+        head = _git(local, "rev-parse", "HEAD")
+        (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
+        _git(seed, "commit", "-am", "upstream")
+        _git(seed, "push")
+        (local / "staged.txt").write_text("staged\n", encoding="utf-8")
+        _git(local, "add", "staged.txt")
+        (local / "tracked.txt").write_text("unstaged\n", encoding="utf-8")
+        (local / "日本語 space.txt").write_text("untracked\n", encoding="utf-8")
+        before = _git(local, "status", "--porcelain=v1")
+        monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
+
+        def pull(*_args: object, **_kwargs: object) -> int:
+            if rebasing:
+                assert not update_dotfiles_process.run_git_change("pull", "--rebase")
+            update_dotfiles_runtime.current_stage_title = "git pull"
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(update_dotfiles_process, "run_git_pull", pull)
+        restore = update_dotfiles_stashing.restore_worktree
+
+        def restore_during_second_interrupt(ref: str) -> bool:
+            signal.raise_signal(signal.SIGINT)
+            return restore(ref)
+
+        monkeypatch.setattr(update_dotfiles_stashing, "restore_worktree", restore_during_second_interrupt)
+
+        with pytest.raises(KeyboardInterrupt):
+            _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
+
+        assert update_dotfiles_runtime.current_stage_title == "git pull"
+        assert _git(local, "status", "--porcelain=v1") == before
+        assert (local / "tracked.txt").read_text(encoding="utf-8") == "unstaged\n"
+        assert _git(local, "rev-parse", "HEAD") == head
+        assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/atk/worktree-stash") == ""
+
     @pytest.mark.windows
-    @pytest.mark.parametrize("origin", ["restore-conflict", "drop-failure", "interrupted"])
+    @pytest.mark.parametrize("origin", ["restore-conflict", "drop-failure", "reclaim-failure"])
     def test_left_backup_is_announced_then_deleted_after_retention(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str
     ) -> None:
@@ -338,8 +381,8 @@ class TestStashLifecycle:
         run_stash = update_dotfiles_stashing._run_worktree_stash
 
         def pull(*_args: object, **_kwargs: object) -> int:
-            if origin == "interrupted":
-                raise KeyboardInterrupt
+            if origin == "reclaim-failure":
+                raise update_dotfiles_process.GitReclaimError("残ったgitを回収できない")
             if origin == "restore-conflict":
                 (local / "tracked.txt").write_text("復元を拒否する変更\n", encoding="utf-8")
             return 0
@@ -349,14 +392,16 @@ class TestStashLifecycle:
 
         monkeypatch.setattr(update_dotfiles_process, "run_git_pull", pull)
         monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", stash)
-        if origin == "interrupted":
-            with pytest.raises(KeyboardInterrupt):
+        if origin == "reclaim-failure":
+            with pytest.raises(update_dotfiles_process.GitReclaimError):
                 _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
         else:
             _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
         left = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree/", "refs/heads/update-dotfiles-*")
         assert left
-        capsys.readouterr()
+        guidance = capsys.readouterr().err
+        if origin == "reclaim-failure":
+            assert f"git stash apply --index {left}" in guidance
 
         assert update_dotfiles_stash.sweep(cwd=local, now=created) == 0
         assert "から7日で自動削除" in capsys.readouterr().out

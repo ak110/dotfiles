@@ -8,7 +8,7 @@ import signal
 import sys
 import tempfile
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from types import FrameType
 
 import update_dotfiles_pager_wait
@@ -158,23 +158,29 @@ def _skip_git_update(reason: str, operation: str | bool = False, *, action: str 
     return 1
 
 
+_TERMINATION_SIGNALS = (signal.SIGTERM, *((signal.SIGHUP,) if hasattr(signal, "SIGHUP") else ()))
+
+
 @contextlib.contextmanager
-def _git_update_signals() -> Generator[None]:
+def _signal_handlers(
+    signals: tuple[signal.Signals, ...], handler: Callable[[int, FrameType | None], object] | signal.Handlers
+) -> Generator[None]:
+    previous = {number: signal.getsignal(number) for number in signals}
+    try:
+        for number in signals:
+            signal.signal(number, handler)
+        yield
+    finally:
+        for number, original in previous.items():
+            signal.signal(number, original)
+
+
+def _git_update_signals() -> contextlib.AbstractContextManager[None]:
 
     def interrupt(signum: int, _frame: FrameType | None) -> None:
         raise KeyboardInterrupt(f"Git更新をシグナル{signum}で中断しました")
 
-    signals = [signal.SIGTERM]
-    if hasattr(signal, "SIGHUP"):
-        signals.append(signal.SIGHUP)
-    previous = {number: signal.getsignal(number) for number in signals}
-    try:
-        for number in signals:
-            signal.signal(number, interrupt)
-        yield
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
+    return _signal_handlers(_TERMINATION_SIGNALS, interrupt)
 
 
 @contextlib.contextmanager
@@ -232,6 +238,25 @@ def _git_path_exists(name: str) -> bool:
     if not candidate.is_absolute():
         candidate = update_dotfiles_runtime.DOTFILES_ROOT / candidate
     return candidate.exists()
+
+
+def _rebase_in_progress() -> bool:
+    return any(_git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
+
+
+def _restore_after_interrupt(stash_ref: str) -> None:
+    """取得の中断で更新を終える前に、退避した未コミット内容を作業ツリーへ戻す。
+
+    1回のCtrl+Cでも、端末とuvの両方から届いて2回目の中断になるため、復元が終わるまで中断を無視する。  pyfltr: allow-comment
+    """
+    title = update_dotfiles_runtime.current_stage_title
+    with _signal_handlers((signal.SIGINT, *_TERMINATION_SIGNALS), signal.SIG_IGN):
+        if _rebase_in_progress() and not update_dotfiles_process.run_git_change("rebase", "--abort"):
+            update_dotfiles_stashing.record_saved_worktree(stash_ref)
+        elif update_dotfiles_stashing.restore_worktree(stash_ref):
+            update_dotfiles_stashing.drop_restored_worktree(stash_ref)
+    # 中断した段として、復元の操作でなく取得を案内する。  pyfltr: allow-comment
+    update_dotfiles_runtime.current_stage_title = title
 
 
 def _discard_mise_lock_changes() -> bool:
@@ -436,10 +461,20 @@ def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int
     remote_url = (
         update_dotfiles_process.git_value("config", "--get", f"remote.{remote}.url") if remote and remote != "." else None
     )
-    pull_code = update_dotfiles_process.run_git_pull(
-        step_no, total, timeout=timeout, remote_url=remote_url, original_head=original_head
-    )
-    rebase_in_progress = any(_git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
+    try:
+        pull_code = update_dotfiles_process.run_git_pull(
+            step_no, total, timeout=timeout, remote_url=remote_url, original_head=original_head
+        )
+    except KeyboardInterrupt:
+        if stash_ref is not None:
+            _restore_after_interrupt(stash_ref)
+        raise
+    except update_dotfiles_process.GitReclaimError:
+        # 残ったgitが作業ツリーを書き換えうるため復元せず、所在だけを伝える。  pyfltr: allow-comment
+        if stash_ref is not None:
+            update_dotfiles_stashing.record_saved_worktree(stash_ref)
+        raise
+    rebase_in_progress = _rebase_in_progress()
     if pull_code != 0 and not rebase_in_progress:
         if stash_ref is not None and update_dotfiles_stashing.restore_worktree(stash_ref):
             update_dotfiles_stashing.drop_restored_worktree(stash_ref)
