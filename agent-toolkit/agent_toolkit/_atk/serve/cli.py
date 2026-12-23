@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import traceback
 
 lazy import hypercorn.asyncio
 lazy import hypercorn.config
@@ -176,10 +177,14 @@ def run(
 
     logging.basicConfig(level=logging.INFO, format=log_file.FORMAT, force=True)
     console = sys.stderr
+    journal = log_files.journal_connected(console)
+    if journal:
+        for output in logging.getLogger().handlers:
+            output.setFormatter(log_files.JournalFormatter(log_file.FORMAT))
     handler = log_file.open_handler()
     logging.getLogger().addHandler(handler)
     try:
-        with contextlib.redirect_stderr(log_files.StderrRecorder(console, handler)):
+        with contextlib.redirect_stderr(log_files.StderrRecorder(console, handler, journal=journal)):
             resolved_home = storage_locations.process_home() if home is None else home
             private_notes = _wi_sync.ensure_environment(resolved_home)
             config = _atk_serve_config.resolve_config(host=host, port=port)
@@ -191,6 +196,8 @@ def run(
         handler.handle(
             logger.makeRecord(logger.name, logging.ERROR, __file__, 0, "atk serveが異常終了しました", (), sys.exc_info())
         )
+        if journal:
+            print(log_files.journal_lines(traceback.format_exc().rstrip(), logging.ERROR), file=console, flush=True)
         raise
     finally:
         logging.getLogger().removeHandler(handler)

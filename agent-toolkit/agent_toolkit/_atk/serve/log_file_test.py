@@ -2,6 +2,7 @@ import contextlib
 import datetime
 import io
 import logging
+import os
 import pathlib
 import sys
 import typing
@@ -143,3 +144,47 @@ def test_failure_to_write_the_log_is_reported_without_repeating(tmp_path: pathli
         handler.close()
     assert console.getvalue().count("失敗: 保存できない\n") == 1
     assert console.getvalue().count("--- Logging error ---") == 1
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_journal_receives_the_severity_of_every_line(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, connected: bool
+) -> None:
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    monkeypatch.setattr(sync, "ensure_environment", lambda _home: tmp_path)
+
+    def crash(coroutine: typing.Coroutine[typing.Any, typing.Any, None]) -> None:
+        coroutine.close()
+        logging.getLogger("hypercorn.error").warning("サーバーの警告")
+        try:
+            raise ValueError("要求の失敗")
+        except ValueError:
+            logging.getLogger("hypercorn.error").exception("要求を処理できない")
+        print("失敗: 同期できない\n次の操作: 接続を確かめる", file=sys.stderr)
+        raise OSError("ポートを使えない")
+
+    monkeypatch.setattr(cli.asyncio, "run", crash)
+    output = tmp_path / "stderr.txt"
+    with output.open("w", encoding="utf-8") as stream:
+        stat = os.fstat(stream.fileno())
+        monkeypatch.setenv("JOURNAL_STREAM", f"{stat.st_dev}:{stat.st_ino if connected else stat.st_ino + 1}")
+        monkeypatch.setattr(sys, "stderr", stream)
+        with pytest.raises(OSError, match="ポート"):
+            cli.run(host="127.0.0.1", port=28766, home=tmp_path)
+    lines = output.read_text(encoding="utf-8").splitlines()
+    assert all("<" not in line[:1] for line in log_file.path().read_text(encoding="utf-8").splitlines())
+    if not connected:
+        assert lines and not any(line.startswith("<") for line in lines)
+        return
+    assert all(line.startswith(("<3>", "<4>", "<6>")) for line in lines)
+    assert [line[:3] for line in lines if "配信します" in line or "サーバーの警告" in line] == ["<6>", "<4>"]
+    errors = [line[3:] for line in lines if line.startswith("<3>")]
+    for text in (
+        "要求を処理できない",
+        "ValueError: 要求の失敗",
+        "失敗: 同期できない",
+        "次の操作: 接続",
+        "OSError: ポートを使えない",
+    ):
+        assert sum(text in line for line in errors) == 1
+    assert errors.count("Traceback (most recent call last):") == 2

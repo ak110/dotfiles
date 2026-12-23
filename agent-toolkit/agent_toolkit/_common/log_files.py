@@ -10,6 +10,7 @@ import asyncio
 import io
 import logging
 import logging.handlers
+import os
 import pathlib
 import queue
 import threading
@@ -111,13 +112,41 @@ class LogFileHandler(logging.Handler):
         super().close()
 
 
+def journal_connected(stream: TextIO) -> bool:
+    """出力先がsystemdのjournalか。子プロセスも環境変数を継ぐため、実際の出力先と照合する。  pyfltr: allow-comment"""
+    try:
+        stat = os.fstat(stream.fileno())
+    except OSError, ValueError:
+        return False
+    return os.environ.get("JOURNAL_STREAM") == f"{stat.st_dev}:{stat.st_ino}"
+
+
+def journal_lines(text: str, level: int) -> str:
+    """journalは1行を1件として重大度を読むため、全ての行に接頭辞（sd-daemonの`<3>`など）を付ける。  pyfltr: allow-comment"""
+    severity = next(
+        (
+            number
+            for floor, number in ((logging.CRITICAL, 2), (logging.ERROR, 3), (logging.WARNING, 4), (logging.INFO, 6))
+            if level >= floor
+        ),
+        7,
+    )
+    return "\n".join(f"<{severity}>{line}" for line in text.split("\n"))
+
+
+class JournalFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return journal_lines(super().format(record), record.levelno)
+
+
 class StderrRecorder(io.TextIOBase):
     """標準エラーへ直接書かれた文を、元の出力先とログファイルの両方へ書く。  pyfltr: allow-comment"""
 
-    def __init__(self, stream: TextIO, handler: logging.Handler) -> None:
+    def __init__(self, stream: TextIO, handler: logging.Handler, *, journal: bool = False) -> None:
         super().__init__()
         self._stream = stream
         self._handler = handler
+        self._journal = journal
         self._pending = threading.local()
 
     def fileno(self) -> int:
@@ -130,14 +159,18 @@ class StderrRecorder(io.TextIOBase):
         return True
 
     def write(self, text: str, /) -> int:
-        self._stream.write(text)
         # ログの書き込みの失敗の報告をログへ書くと、失敗を繰り返して終わらない。  pyfltr: allow-comment
-        if getattr(_failure, "reporting", False):
+        reporting = getattr(_failure, "reporting", False)
+        if reporting or not self._journal:
+            self._stream.write(text)
+        if reporting:
             return len(text)
         pending = getattr(self._pending, "text", "") + text
         self._pending.text = "" if pending.endswith("\n") else pending
         if pending.endswith("\n") and (message := pending.rstrip()):
             level = {"失敗: ": logging.ERROR, "警告: ": logging.WARNING}.get(message[:4], logging.INFO)
+            if self._journal:
+                self._stream.write(journal_lines(message, level) + "\n")
             self._handler.handle(logging.LogRecord("stderr", level, "", 0, message, None, None))
         return len(text)
 
