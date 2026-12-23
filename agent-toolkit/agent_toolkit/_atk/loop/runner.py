@@ -36,6 +36,7 @@ from agent_toolkit._atk.loop import (
     drain,
     launches,
     leases,
+    merge_queue_worker,
     orchestrator_identity,
     place_status,
     publication_scope,
@@ -685,6 +686,16 @@ class _Loop:
                         )
                     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                         _report_failure(f"定時便の確認を再試行する: {error}")
+                    try:
+                        merge_queue_worker.advance(
+                            self.directory,
+                            self.ops,
+                            time.time(),
+                            self.supervisor.add_note,
+                            draining=drain.read(self.directory) is not None,
+                        )
+                    except (OSError, ValueError) as error:
+                        _report_failure(f"マージキューの確認を再試行する: {error}")
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
                     if (target := restart_target(_ROOT, current, launched_code=self.launched_code)) is not None:

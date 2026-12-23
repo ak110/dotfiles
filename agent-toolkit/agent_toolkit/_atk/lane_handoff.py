@@ -9,8 +9,9 @@ import pathlib
 import sys
 import time
 import typing
+from collections.abc import Iterable
 
-from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge, outcome
+from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge, merge_queue, outcome
 from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
@@ -45,15 +46,30 @@ def _verify_commits(tree: pathlib.Path, base: str, head: str, finished: set[str]
         raise ValueError(f"完了分とWI trailerが一致しない。未完分を外して再レビューする: {sorted(traced.keys() ^ finished)}")
 
 
-def _publish(tree: pathlib.Path, ref: str, head: str, text: str) -> str:
+def _publish(tree: pathlib.Path, ref: str, head: str, texts: Iterable[str], queue: merge_queue.Settings | None) -> str:
+    """一時枝を送り、検証の合格を示す文を返す。  pyfltr: allow-comment
+
+    列を使うリポジトリでは、列の担当と同じ検証コマンドで先端を確かめ、合格してから枝を送る。
+    """
+    if queue is not None:
+        merge_queue.verify(tree, queue.verification, head)
+        _send(tree, ref, head)
+        return f"検証コマンドに合格: {' '.join(queue.verification)}"
+    results = []
+    for text in texts:
+        _send(tree, ref, head)
+        verified = _wait_ci(text, ref, head)
+        if verified.info is not None:
+            raise ActionableError(f"一時枝のCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
+        results.append(verified.message)
+    return "、".join(results)
+
+
+def _send(tree: pathlib.Path, ref: str, head: str) -> None:
     if not _remote_head(tree, ref):
         lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}")
     if _remote_head(tree, ref) != head:
         raise ValueError("一時枝の先端がレビュー済みのOIDと異なる。上書きせずに由来を確認する")
-    verified = _wait_ci(text, ref, head)
-    if verified.info is not None:
-        raise ActionableError(f"一時枝のCI成功が必要: {verified.message}", next_action=_unconfirmed_ci_action(ref))
-    return verified.message
 
 
 def _unconfirmed_ci_action(ref: str) -> str:
@@ -191,7 +207,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         lane_records.git(tree, "check-ref-format", ref)
         record["handoff_pending"] = result
         lane_records.save(path, record)
-        ci = "、".join(_publish(tree, ref, head, text) for text in checks.values())
+        ci = _publish(tree, ref, head, checks.values(), merge_queue.settings(tree, published))
         now = datetime.datetime.now().astimezone()
         timestamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
         section = f"## 実装と検証の結果（{timestamp}）\n\n{report}\n\n{_head_line(head)}\nCI: {ci}\n"

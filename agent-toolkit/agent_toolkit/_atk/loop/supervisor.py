@@ -169,6 +169,11 @@ class Supervisor(Commands, Drains):
     def _save(self) -> None:
         atomic_write(self.directory / state_file.NAME, json.dumps(dataclasses.asdict(self.state), ensure_ascii=False))
 
+    def add_note(self, ident: str, text: str) -> None:
+        """オーケストレーターの次の区切りに届ける知らせを足す。  pyfltr: allow-comment"""
+        self.state.pending.append({"id": ident, "note": text})
+        self._save()
+
     def step(self, now: float, distribution: str) -> Outcome:
         """1回の点検。想定外の例外でもプロセスを終えず、保存済みの状態へ戻して次の点検でやり直す。  pyfltr: allow-comment
 

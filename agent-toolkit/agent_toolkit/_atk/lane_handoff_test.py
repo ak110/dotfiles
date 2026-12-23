@@ -1,11 +1,12 @@
 import json
 import pathlib
+import sys
 import types
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_handoff, lane_records
+from agent_toolkit._atk import lane_handoff, lane_records, merge_queue
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification
 from agent_toolkit._common.next_action import ActionableError
@@ -224,3 +225,24 @@ def test_stopped_handoff_finishes_after_publisher_started(flow: _Flow, monkeypat
     assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == before
     code, result = _delete(flow, record)
     assert code == 0 and result["removed"] == ["lane-01"], result
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_queue_repository_decides_the_handoff_with_its_own_command(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """列を使うリポジトリでは、CIサービスの種類によらず、検証コマンドの合否で渡せる。  pyfltr: allow-comment"""
+    wi, _, bare, head, args = _ready_handoff(flow, monkeypatch)
+    monkeypatch.setattr(merge_verification, "check", None)
+    verification = [sys.executable, "-c", f"import sys; print('検証', sys.argv[1]); sys.exit({code})"]
+    config = merge_queue.Settings(verification, "guide.md")
+    monkeypatch.setattr(merge_queue, "settings", lambda _tree, _commit: config)
+    result, _, err = flow.atk(*args)
+    data, body = frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")) or ({}, "")
+    sent = git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    if code:
+        assert result == 2 and "不合格" in err and f"検証 {head}" in err and not sent
+        assert data["state"] == "processing"
+    else:
+        assert result == 0, err
+        assert head in sent and "検証コマンドに合格" in body and f"先端: {head}" in body
