@@ -320,7 +320,7 @@ export async function createEntry(event) {
       outcome = 'sync-incomplete';
       forget();
       await clearFilters({timing: operation.timing});
-      deliverOperationFailure(error, {key: 'create', place});
+      deliverOperationFailure(error, {key: 'create', target: '', place});
       return;
     }
     outcome = 'error';
@@ -338,7 +338,7 @@ export async function createEntry(event) {
       return;
     }
     deliverOperationFailure(error, {
-      key: 'create', place,
+      key: 'create', target: '', place,
       prefix: '項目を追加できませんでした。 ',
       unanswered: unansweredText('項目を追加できた', '入力は残っています。一覧にないことを確かめてから、もう一度追加してください。')
     });

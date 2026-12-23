@@ -10,7 +10,7 @@ import {
 import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   api, clearDetailInputFailure, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage,
-  dropFailures, keepFailuresForNextDetail, openDetailDialog, renderDialogMessages, reportFailure, resolveFailure,
+  dropFailures, openDetailDialog, renderDialogMessages, reportFailure, resolveFailure,
   setFieldError, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {
@@ -474,7 +474,6 @@ export function displayEntry(entry) {
     // 前の項目の知らせを、移った先の項目のものと誤認させない。 pyfltr: allow-comment
     announceDetail('');
     setTextMessage('detail-status', '');
-    keepFailuresForNextDetail();
   }
   if (!byId('detail-view')) {
     const template = byId('detail-view-template');
@@ -643,6 +642,19 @@ function currentDetailMode() {
   return 'view';
 }
 
+// 開いている入力欄を見分ける値。閲覧中は空。回答欄は`displayEntry`が入力を保つため含めない。 pyfltr: allow-comment
+// 採否は保存した結果から送った入力を見分けられないため、メモの内容も含める。 pyfltr: allow-comment
+export function openInput() {
+  const mode = currentDetailMode();
+  if (mode === 'view') return '';
+  return mode.startsWith('decide-') ? `${mode}:${byId('decision-note').value}` : mode;
+}
+
+// 操作を送った時に開いていた入力欄（`sent`）とは別の入力を始めていれば、その欄を閉じる表示をしない。 pyfltr: allow-comment
+export function inputStartedSince(sent) {
+  return openInput() !== '' && openInput() !== sent;
+}
+
 export function refreshUserCommentMode(entry, message) {
   const input = byId('user-comment-input');
   const value = input.value;
@@ -727,20 +739,32 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
   if (unconfirmed?.sessionGeneration === sessionGeneration && unconfirmed.filename === filename) {
     if (unconfirmed.matchesSaved(resolvedEntry)) {
       wiState.unconfirmedDetailSave = null;
-      wiState.detailOriginKey = entryKey(resolvedEntry);
-      displayEntry(resolvedEntry);
       resolveFailure(unconfirmed.failure);
       const message = unconfirmed.savedText?.(resolvedEntry) ?? `${filename}の入力は保存済みです。`;
+      if (inputStartedSince(unconfirmed.input)) {
+        showExternalChange(resolvedEntry, deleteConfirmationInvalidated, message);
+        return true;
+      }
+      wiState.detailOriginKey = entryKey(resolvedEntry);
+      displayEntry(resolvedEntry);
       if (unconfirmed.onSuccess) await unconfirmed.onSuccess(message);
       else setTextMessage('detail-status', message);
       return true;
     }
     if (detailChanged) wiState.unconfirmedDetailSave = null;
   }
+  showExternalChange(resolvedEntry, deleteConfirmationInvalidated);
+}
+
+// 読み直した内容を、書いている途中の入力を保って表示する。保てない欄では表示を変えず、保存を止めて知らせる。 pyfltr: allow-comment
+// cause: 変わった理由。通知が重なって読めなくならないよう、次にすることと1つの文にする。 pyfltr: allow-comment
+function showExternalChange(resolvedEntry, deleteConfirmationInvalidated, cause = '外部で項目が更新されました。') {
+  const detailChanged = resolvedEntry.state !== wiState.currentEntry.state ||
+    resolvedEntry.content !== wiState.currentEntry.content;
   const mode = currentDetailMode();
   if (mode === 'user-comment' && detailChanged) {
     const message = resolvedEntry.user_comment_editable === true
-      ? '外部で項目が更新されました。入力を保持して最新内容を再取得しました。'
+      ? `${cause}入力を保持して最新内容を再取得しました。`
       : `${stateLabel(resolvedEntry.state)}へ移動したためユーザーコメントを保存できません。入力は保持しています。`;
     refreshUserCommentMode(resolvedEntry, message);
     updateCurrentRowSelection();
@@ -765,7 +789,7 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
       if (!wiState.detailRefreshRequired) {
         setTextMessage(
           'detail-alert',
-          '外部で項目が更新されました。' + (mode === 'edit' ? EDIT_CONFLICT_RECOVERY : DETAIL_CONFLICT_RECOVERY)
+          cause + (mode === 'edit' ? EDIT_CONFLICT_RECOVERY : DETAIL_CONFLICT_RECOVERY)
         );
       }
       wiState.detailRefreshRequired = true;
@@ -833,7 +857,7 @@ export async function reloadEditFromLatest({discard = false} = {}) {
   try {
     latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;
   } catch (error) {
-    if (current()) reportFailure(detailFailureMessage(error, '最新の内容を読み込めませんでした。 '), {key: 'reload-edit', inputMode: 'edit'});
+    if (current()) reportFailure(detailFailureMessage(error, '最新の内容を読み込めませんでした。 '), {key: failureKey(entry.filename, 'reload-edit'), inputMode: 'edit'});
     return;
   }
   if (!current()) return;
