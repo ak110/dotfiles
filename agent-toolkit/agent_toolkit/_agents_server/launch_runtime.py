@@ -31,6 +31,7 @@ lazy import datetime
 
 lazy from agent_toolkit._agents_server import logging_config
 lazy from agent_toolkit._common import (
+    batch_arguments,
     diagnostic_redaction,
     dotfiles_mode,
     environment_usage,
@@ -42,6 +43,7 @@ lazy from agent_toolkit._common import (
 )
 lazy from agent_toolkit._common.rejection import Check
 
+_BATCH_COMMAND_LINE_ENV = "AGENT_TOOLKIT_BATCH_COMMAND_LINE"
 _AGENTS_SERVER_TARGET = Path("agent_toolkit") / "agents_server_mcp.py"
 _AGENTS_SERVICE_TARGET = Path("agent_toolkit") / "_agents_server" / "service.py"
 _MCP_DOOR_TARGET = Path("agent_toolkit") / "_agents_server" / "mcp_door.py"
@@ -99,6 +101,12 @@ def main() -> int:
                 "配布root内のスクリプトのパスをtargetへ指定して再実行してください。",
             )
         )
+    if (command_line := os.environ.pop(_BATCH_COMMAND_LINE_ENV, None)) is not None:
+        try:
+            options.arguments = batch_arguments.recover(options.arguments, command_line)
+        except next_action.ActionableError as exc:
+            next_action.report(f"失敗: {exc.reason}", next_action=exc.next_action)
+            return 2
     try:
         if options.persist_claude_env:
             plugin_environment.persist_claude_environment(root, os.environ)

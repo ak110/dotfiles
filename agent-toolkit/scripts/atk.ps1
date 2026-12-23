@@ -21,18 +21,37 @@ sys.path.insert(0, str(Path(launch).parent))
 sys.argv = [launch, '--prepare-if-missing', target, *json.loads(Path(arguments).read_text(encoding='utf-8'))]
 runpy.run_path(launch, run_name='__main__')
 '@
+$hasInput = $MyInvocation.ExpectingInput
 $argumentsFile = [IO.Path]::GetTempFileName()
+# Windows PowerShell 5.1 pipes text in the global encoding (ASCII), and 'Stop' ends at redirected stderr. pyfltr: allow-comment
+$callerEncoding = $global:OutputEncoding
+$global:OutputEncoding = New-Object Text.UTF8Encoding $false
+$ErrorActionPreference = 'Continue'
 try {
     $launcher = Join-Path $env:USERPROFILE '.local/bin/atk-launcher.exe'
     if (Test-Path -LiteralPath $launcher -PathType Leaf) {
         $launchArguments = @('--prepare-if-missing', $scriptPath) + $arguments
         [IO.File]::WriteAllText($argumentsFile, (ConvertTo-Json -Compress -InputObject ([string[]]$launchArguments)))
-        & $launcher $root --argv-json $argumentsFile
+        if ($hasInput) {
+            $input | & $launcher $root --argv-json $argumentsFile
+        } else {
+            & $launcher $root --argv-json $argumentsFile
+        }
         exit $LASTEXITCODE
     }
     [IO.File]::WriteAllText($argumentsFile, (ConvertTo-Json -Compress -InputObject ([string[]]$arguments)))
-    uv.exe run --cache-dir $cache --no-config --no-project --python 3.15 python -P -c $bootstrap $launch $scriptPath $argumentsFile
+    $uvArguments = @('run', '--cache-dir', $cache, '--no-config', '--no-project', '--python', '3.15')
+    $uvArguments += @('python', '-P', '-c', $bootstrap, $launch, $scriptPath, $argumentsFile)
+    if ($hasInput) {
+        $input | uv.exe @uvArguments
+    } else {
+        uv.exe @uvArguments
+    }
     exit $LASTEXITCODE
+} catch {
+    $global:LASTEXITCODE = 1
+    throw
 } finally {
+    $global:OutputEncoding = $callerEncoding
     Remove-Item -LiteralPath $argumentsFile -Force
 }
