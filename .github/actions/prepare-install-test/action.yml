@@ -1,5 +1,9 @@
 name: prepare-install-test
 description: prepare-install-testの実処理
+inputs:
+  place:
+    description: checkoutを$HOME/dotfilesへ複製するか。導入を検証しない試験は"false"で作業ディスクのcheckoutをそのまま使う
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -9,13 +13,21 @@ runs:
       with:
         ssl-revoke-best-effort: ${{ runner.os == 'Windows' && 'true' || 'false' }}
     - name: ~/dotfiles に配置
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.place == 'true'
       shell: bash
       run: bash "$GITHUB_WORKSPACE/dotfiles/scripts/ci_place_linux.sh"
     - name: ~/dotfiles に配置
-      if: runner.os == 'Windows'
+      if: runner.os == 'Windows' && inputs.place == 'true'
       shell: pwsh
       run: '& "$env:GITHUB_WORKSPACE\dotfiles\scripts\ci_place_windows.ps1"'
+    - name: checkoutを試験に使う
+      if: inputs.place != 'true'
+      shell: bash
+      env:
+        CHECKOUT: ${{ github.workspace }}
+      run: echo "DOTFILES_DIR=$CHECKOUT/dotfiles" >> "$GITHUB_ENV"
     - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       with:
         working-directory: ${{ env.DOTFILES_DIR }}
+        # 作業ブランチと候補で保存したキャッシュは他のブランチから読めず、Windowsの1ジョブあたり約10〜30秒の圧縮だけが残る。
+        save-cache: ${{ github.ref == 'refs/heads/master' }}

@@ -4,6 +4,9 @@ runs:
   using: composite
   steps:
     - uses: ./dotfiles/.github/actions/prepare-install-test
+      with:
+        # 仮想環境をuvのキャッシュと同じ作業ディスク（D:）へ作り、全ファイルの複製（約30秒）を避ける。
+        place: 'false'
     - name: Windows境界テスト
       shell: pwsh
       working-directory: ${{ env.DOTFILES_DIR }}
