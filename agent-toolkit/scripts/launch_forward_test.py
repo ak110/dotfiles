@@ -11,7 +11,7 @@ import typing
 
 import psutil
 import pytest
-from agent_toolkit._agents_server import plugin_root, service_forward
+from agent_toolkit._agents_server import mcp_door, plugin_root
 from agent_toolkit._common import plugin_root_leases, process_identity, state_paths
 
 _LAUNCH_PATH = pathlib.Path(__file__).resolve().with_name("launch.py")
@@ -25,29 +25,25 @@ def _load_launch() -> typing.Any:
     return module
 
 
-@pytest.mark.parametrize("has_service", [True, False], ids=["shared-service-root", "legacy-root"])
-def test_agents_server_forwards_only_when_root_has_shared_service(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, has_service: bool
+@pytest.mark.parametrize("has_door", [True, False], ids=["current-root", "legacy-root"])
+def test_agents_server_uses_the_door_only_when_the_root_has_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, has_door: bool
 ) -> None:
-    """管理サービスを持つrootだけを転送し、持たない配布rootはそのlauncherを呼ばずに直接起動する。
-
-    共有の管理サービスを持たない配布rootへ転送すると、そのrootのlauncherが`--agents-service`を受け付けず管理サービスの起動が失敗する
-    （2026-11-18のupdate-dotfilesの更新元からの更新検証で観測）。
-    """
+    """中継を持たない古い配布rootは`--serve`を受け付けないため、直接起動する。  pyfltr: allow-comment"""
     launch = _load_launch()
     root = tmp_path / "root"
     target = root / "agent_toolkit" / "agents_server_mcp.py"
     target.parent.mkdir(parents=True)
     target.write_text("", encoding="utf-8")
-    if has_service:
-        service = root / "agent_toolkit" / "_agents_server" / "service.py"
-        service.parent.mkdir(parents=True)
-        service.write_text("", encoding="utf-8")
+    if has_door:
+        door = root / "agent_toolkit" / "_agents_server" / "mcp_door.py"
+        door.parent.mkdir(parents=True)
+        door.write_text("", encoding="utf-8")
     calls: list[str] = []
 
-    def fake_forward(**kwargs: typing.Any) -> int:
-        del kwargs
-        calls.append("forward")
+    def fake_door(command: list[str], selected: pathlib.Path) -> int:
+        assert command[-2:] == [str(target.resolve()), "--serve"] and selected == root.resolve()
+        calls.append("door")
         return 0
 
     def fake_run(arguments: list[str], environment: dict[str, str], **kwargs: typing.Any) -> int:
@@ -71,7 +67,7 @@ def test_agents_server_forwards_only_when_root_has_shared_service(
         del args, kwargs
         return "uv"
 
-    monkeypatch.setattr(service_forward, "forward", fake_forward)
+    monkeypatch.setattr(mcp_door, "run", fake_door)
     monkeypatch.setattr(launch, "_run_agents_server", fake_run)
     monkeypatch.setattr(launch.environment_usage, "lock", fake_lock)
     monkeypatch.setattr(launch.plugin_environment, "launch_environment", fake_environment)
@@ -82,7 +78,7 @@ def test_agents_server_forwards_only_when_root_has_shared_service(
     monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(root), "agent_toolkit/agents_server_mcp.py"])
 
     assert launch.main() == 0
-    assert calls == (["forward"] if has_service else [f"direct:{target.resolve()}"])
+    assert calls == (["door"] if has_door else [f"direct:{target.resolve()}"])
 
 
 @pytest.mark.parametrize("case", ["pre", "agy", "timeout", "cancel", "changed"])

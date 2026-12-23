@@ -260,7 +260,7 @@ def _seed_manual_failure_streak(supervisor: Path) -> None:
             "logged": True,
             "label": "オーケストレーターの起動",
             "last": now,
-            "hint": "atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+            "hint": "理由のengineを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
         }
     }
     path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")

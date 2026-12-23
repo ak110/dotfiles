@@ -177,7 +177,6 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     monkeypatch.setattr(runner, "AgentsOperations", operations)
     monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(clone(tmp_path, "host")))
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
-    monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
     monkeypatch.setattr(runner, "generation", lambda root: "gen-1")
     # 手元のdotfilesの公開中の配布物へ移らず、試験のコードのまま動かす。  # pyfltr: allow-comment
     monkeypatch.setattr(runner, "published_root", lambda running: None)

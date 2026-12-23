@@ -28,6 +28,8 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 
 | 記録 | 所在 | 読み取れる事実 |
 | --- | --- | --- |
+| 担当のDB（IDが`a2-`で始まる担当） | `agents-runner/state.db`（SQLite）。`atk agents show <担当のID>`で読む | 担当の状態、依頼、結果、持ち主、会話のID |
+| 担当のプロセスの起動のログ | `agents-runner/runner.log`と`agents-runner/steward.log` | 担当のプロセスか、それを始める常駐が起動できなかった理由 |
 | 共通の診断ログ | 診断ログのディレクトリ直下の`agents-server.log`と、存在するバックアップ`agents-server.log.1`〜`.3` | 起動ごとの`engine`・`launch_kind`・`model_type`、初期化の成否とリトライ、状態遷移（`session_transition`）、開始・終了時の稼働数とホストの資源（`resource_snapshot`） |
 | 起動単位の終了診断 | `agents-server-instances/<server_instance>.jsonl`。中断を返す`show`・`atk agents show`・`atk agents wait`の`error.diagnostics.path`や`interrupted_turns[].diagnostics.path`が同じファイルを指す | 起動時の`pid`・`cwd`・`parent_connection_log`、受信シグナル、標準入力の終端、停止で中断したturn、正常・例外終了、ランチャーが観測した終了コードと標準エラー末尾。`diagnostics.status`の`incomplete`はサーバーとランチャーの双方が記録を終えられずに終了したこと、`not_collected`は記録の開始前に中断したことを示す。転送側の要求単位の失敗と異常終了は名前に`-forwarder-`を含むファイル（`writer`は`forwarder`）にある |
 | 共有serviceの起動診断 | `state_dir/services/agents-server/<generation>.stderr.log`と世代ごとのready JSON。受付世代は同じ領域の`generations.json`の`current`。Windowsでは昇格状態に応じて`agents-server-standard`（非昇格）か`agents-server-elevated`（昇格） | 新しい受付世代の起動の成否。診断supervisorがserviceの終了状態と標準エラー末尾（16KiB）を残す |
@@ -37,7 +39,7 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | Antigravity・OpenCodeの公開イベントログ | 状態ディレクトリ配下の`agents-server/<ルートsession識別子>/logs/<session_id>.jsonl`（Antigravity）、`logs/opencode/<session_id>.jsonl`（OpenCode）。IDが`a2-`で始まる担当では`agents-runner/logs/`の下の、担当のIDでなく会話のIDの名前のファイル。`atk agents logs`で読む | 開始、本文、ツール呼び出し、トークン使用量、エラー。OpenCodeの`agent_toolkit_input`は渡した入力と要求モデルの記録で、実モデルの観測ではない。書き込み失敗はbackendの警告ログ、処理の最終状態はセッション状態で判断する |
 | Claude CodeのMCP接続失敗 | 設定ディレクトリ直下の`mcp-needs-auth-cache.json` | プラグインのstdioサーバーへの接続失敗と時刻。新規起動・再開ごとに公開再接続APIを1回試し、回復しなかったものだけが`start`・`show`の警告になる |
 | `atk agents wait`の案内済みの鍵 | `agents-server/<待ち行列のルートsession識別子>/wait-journal/journal.jsonl`。終了コード8の標準エラーが所在を示す | 委譲の木のrootで案内した行（`seq`・`keys`・`recipient`・`row`）。案内済みでもエージェントが読み終えたとは限らない。本文は末尾の行の`row`の`agent_message_path`が指すファイルから読む |
-| セッション登録簿 | 状態ディレクトリの`agents-server/sessions/<session_id>.json`（会話の所有元、`server_instance`、`released_reason`）と、実行ホストの`~/.claude/sessions/<プロセス識別子>.json`（`sessionId`・`cwd`・`kind`・`entrypoint`） | 会話の所有元と起動単位、委譲先プロセスの登録 |
+| セッション登録簿（古い版の管理サービスが動かした担当） | 状態ディレクトリの`agents-server/sessions/<session_id>.json`（会話の所有元、`server_instance`、`released_reason`）と、実行ホストの`~/.claude/sessions/<プロセス識別子>.json`（`sessionId`・`cwd`・`kind`・`entrypoint`） | 会話の所有元と起動単位、委譲先プロセスの登録 |
 | 区間負荷 | サービス領域の`<generation>.load.json` | 稼働中の管理サービスのCPU・I/O・イベント数の約5分ごとの差分（直近9区間） |
 
 ## 診断ログの読み方

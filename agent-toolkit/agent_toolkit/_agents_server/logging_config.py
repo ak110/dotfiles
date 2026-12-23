@@ -111,6 +111,17 @@ def configure_logging(*, state_root: pathlib.Path | None = None) -> pathlib.Path
     return log_path
 
 
+def configure_command_logging() -> None:
+    """1回のコマンドのログを、ほかの部品の警告も含めてファイルだけへ書く。  pyfltr: allow-comment
+
+    MCPのSDKは読み込んだ時に、折り返して表示するログを標準エラーへ出す設定を足し、呼び出し元が読むJSONに混ざる。
+    ルートに先にhandlerがあれば足さない。
+    """
+    configure_logging()
+    handlers = logging.getLogger("agent-toolkit.agents-server").handlers
+    logging.basicConfig(handlers=[handler for handler in handlers if isinstance(handler, LogFileHandler)])
+
+
 @dataclasses.dataclass(frozen=True)
 class ServerInstance:
     instance_id: str

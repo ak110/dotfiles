@@ -1,5 +1,5 @@
 ---
-verified-digest: 3b9159fec1039e1be671da9e3606c36bcaa301d7ce7a990e09ec73ffaa0772c0
+verified-digest: 394e23360710cbeb381111ea3b83ca5f5faeef09772e4c044f5018501e2b6307
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -55,6 +55,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   `service_handoff.py`の、中間の子の稼働の判定と、破棄済みの子を除く判定は試験で確かめていない。
 - 複数の世代からの引き取り（`_agents_server/service_handoff_lineage_test.py`、`_agents_server/delegation_ownership_test.py`）。
 - 対象のない時の引き取りの案内（`_agents_server/delegation_ownership_test.py`、`_agents_server/service_handoff_collection_test.py`）。
+- runnerの担当（IDが`a2-`で始まる）の引き取り（`agents_db.take_over`）。
+  1回のトランザクションで持ち主を替えるため、このモデルの順序は通らない（`_agents_server/direct_test.py`）。
 - 実行中の担当への追送を、同じ所有者の別の会話が持つ時の届け先（`_agents_server/service_running_owner_send_test.py`）。
 - 引き継ぎの起動が後任を作る前に失敗した時の、失敗と成否不明の区分（`_agents_server/service_handoff_failure_test.py`）。
 - 自動再開の待ちを確かめる間隔（`_agents_server/service_context_test.py`）。
