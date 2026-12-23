@@ -18,6 +18,7 @@ from agent_toolkit._common import file_lock, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import exception_excerpt, redact_secrets
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.next_action import ActionableError
 
 _REPO = "github.com/ak110/dotfiles"
 _JOURNALS = {
@@ -268,7 +269,9 @@ def dispatch() -> int:
     except (OSError, ValueError, TypeError) as exc:
         outcome.report_failure(
             f"ログの点検を実行できません: {_reason(exc)}",
-            next_action="ops_sourcesと状態ディレクトリのoperations.jsonの形式と読取・書込権限を確認してください",
+            next_action=exc.next_action
+            if isinstance(exc, ActionableError)
+            else "ops_sourcesと状態ディレクトリのoperations.jsonの形式と読取・書込権限を確認してください",
         )
         return 1
     print(json.dumps(rows, ensure_ascii=False))

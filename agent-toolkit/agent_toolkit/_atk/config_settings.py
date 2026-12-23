@@ -810,6 +810,8 @@ def resolve_configured_repositories(
                 for branch in branches.branches
             )
         return tuple(result)
+    except _next_action.ActionableError:
+        raise
     except (OSError, UnicodeError, ValueError) as error:
         raise _next_action.ActionableError(
             str(error),
@@ -828,8 +830,12 @@ def repository_settings(*, check_paths: bool = True, read_only: bool = False) ->
             if item["process_loop"] and item.get("path"):
                 location = config_repositories.locate(pathlib.Path(item["path"]))
                 if location is None or location.repo_id != repo_id:
-                    raise ValueError(
-                        Check.MISTAKE.explain(f"{repo_id}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要")
+                    raise _next_action.ActionableError(
+                        f"{repo_id}のcloneが登録したpathにない: {item['path']}",
+                        next_action=(
+                            f"`atk config repos set {repo_id} --path <cloneのパス>`で今の場所を登録するか、"
+                            f"`atk config repos set {repo_id} --no-process-loop`で巡回を止める"
+                        ),
                     )
     return merged
 

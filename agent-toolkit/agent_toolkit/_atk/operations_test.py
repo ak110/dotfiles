@@ -110,6 +110,15 @@ def test_reason_at_the_end_of_long_stderr_is_shown(tmp_path, monkeypatch, comman
     assert cause in error and "himitsu" not in error
 
 
+def test_broken_config_guides_to_the_config_file(tmp_path, capsys):
+    path = config_settings.config_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{", encoding="utf-8")
+    assert _main(tmp_path, "ops", "check") == 1
+    action = capsys.readouterr().err.partition("次の操作: ")[2]
+    assert str(path) in action and "ops_sources" not in action
+
+
 def test_rotated_log_and_single_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(operations, "_journal_available", lambda _: False)
     log = tmp_path / "agents-server.log"
