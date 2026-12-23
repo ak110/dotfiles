@@ -19,7 +19,7 @@ const reads = new Map();
 
 const view = createSettingsView({
   content, navigation,
-  actions: {save: saveRows, run: runAction, retryHost: host => void loadHost(host, {retry: true}), changed: afterRender},
+  actions: {save: saveRows, run: runAction, retryHost: host => void loadHost(host, {retry: true}), reload: () => loadHost("", {fresh: true}), changed: afterRender},
 });
 
 function render() {
@@ -42,7 +42,7 @@ async function request(host, {payload, selection, preload = false, wait = false,
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {
     const invalid = response.status === 400 && isProtectionSetting(payload?.key) && data.error;
-    const error = new Error(invalid ? data.error : [data.error, data.next_action].filter(Boolean).join(" "));
+    const error = new Error(invalid ? data.error : data.next_action ? `${data.error.replace(/。$/, "")}。${data.next_action}` : data.error);
     error.status = response.status;
     throw error;
   }

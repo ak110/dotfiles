@@ -22,7 +22,7 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from agent_toolkit._atk.serve import read_thread, wi_operations
+from agent_toolkit._atk.serve import auth_store, read_thread, wi_operations
 from agent_toolkit._common import network_failures, network_retry, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -189,21 +189,38 @@ class WebPush:
         except FileNotFoundError:
             return {}
 
-    def update_subscription(self, endpoint: str, subscription: dict | None = None, *, remove: bool = False) -> bool:
+    def _recipients(self) -> dict:
+        """送ってよい購読を返す。`serve_auth`が有効な間は、続いているログインの購読だけにする。  pyfltr: allow-comment"""
+        subscriptions = self._subscriptions()
+        logins = auth_store.active_logins()
+        if logins is None:
+            return subscriptions
+        return {endpoint: item for endpoint, item in subscriptions.items() if item.get("login") in logins}
+
+    def update_subscription(
+        self, endpoint: str, subscription: dict | None = None, *, remove: bool = False, login: str | None = None
+    ) -> bool:
         with self.lock:
             subscriptions = self._subscriptions()
-            if subscription is not None:
-                subscriptions[endpoint] = subscription
-            elif remove:
+            if remove:
                 subscriptions.pop(endpoint, None)
             else:
-                return endpoint in subscriptions
+                # 購読したブラウザーがログインし直したら、画面の確認の時に今のログインへ結び付け直す。 pyfltr: allow-comment
+                stored = subscriptions.get(endpoint)
+                updated = subscription if subscription is not None else stored
+                if updated is None:
+                    return False
+                if login is not None:
+                    updated = {**updated, "login": login}
+                if updated == stored:
+                    return True
+                subscriptions[endpoint] = updated
             atomic_write(self.subscriptions_path, json.dumps(subscriptions))
             return endpoint in subscriptions
 
     def _deliver(self, endpoint: str, subscription: dict, payload: str) -> bool | None:
         with self.lock:
-            if self._subscriptions().get(endpoint) != subscription:
+            if self._recipients().get(endpoint) != subscription:
                 return None
         status = _send_with_retry(subscription, payload, self.key_path)
         if status in (404, 410):
@@ -222,7 +239,7 @@ class WebPush:
         # 題名はロック画面にも出るため、呼び出し元は報告の中身を入れない。 pyfltr: allow-comment
         payload = json.dumps({"title": title, "body": "", "url": url}, ensure_ascii=False)
         with self.lock:
-            subscriptions = self._subscriptions()
+            subscriptions = self._recipients()
         subscribed = delivered = 0
         for endpoint, subscription in subscriptions.items():
             try:
@@ -300,7 +317,7 @@ class WebPush:
             }
             known.update((observed | settled) - targets.keys())
             added = [(name, entry) for name, entry in targets.items() if name not in known]
-            subscriptions = self._subscriptions() if added else {}
+            subscriptions = self._recipients() if added else {}
         for name, entry in added:
             payload = _payload(entry, name)
             sent = pending.get(name, set())
@@ -395,7 +412,8 @@ def register(
             endpoint = _endpoint(data.get("endpoint"))
             remove = quart.request.method == "DELETE"
             subscription = None if remove or data.get("check") is True else _subscription(data)
-            saved = await asyncio.to_thread(push.update_subscription, endpoint, subscription, remove=remove)
+            login = (quart.request.scope.get("atk_session") or {}).get("id")
+            saved = await asyncio.to_thread(push.update_subscription, endpoint, subscription, remove=remove, login=login)
             return {"subscribed": saved}
         except ValueError:
             return {"error": "購読情報が不正です"}, 400
