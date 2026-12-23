@@ -43,7 +43,7 @@ WI処理の運用の全体像は[process-loopの設計記録](design-process-loo
 委譲の継続可否の条件は`agent-toolkit/skills/delegate/references/wait.md`「継続と新規起動」だけに置く。
 同じ条件を複数の文書へ複製していた時、暫定修正で1文書だけが旧規定のまま残り、実装担当が矛盾を報告したためである。
 
-役割文書は`<役割名>.parent.md`と`<役割名>.subagent.md`の対として`agent-toolkit/skills/delegate/roles/`へ置く。
+役割文書は`agent-toolkit/skills/delegate/roles/`へ置く（`<役割名>.subagent.md`と、委譲元だけが読む決まりがある役割の`<役割名>.parent.md`）。
 `<役割名>.subagent.md`を各スキルの`references/`へ置く案は、複数のスキルから起動する役割の所在が一意に決まらず、起動手順が2か所に分かれるため採らない。
 
 `references/`の資料が別の資料へ規範を委ねてよいのは、`SKILL.md`が同じ読み込み条件で併読を定める兄弟資料に限る。
@@ -68,14 +68,6 @@ auto modeの検証は、検査ごとに担当する契約だけを確かめる�
 対象固有の試験をclassifierの判定の試験として扱わない。
 比較できない総合出力や、実在しないclassifierの判定テストを必須にする案は、変更の成否を見分けられないため採らない。
 
-## ユーザーとの認識合わせ
-
-2026年10月3日まで、確認の要否を「ユーザーだけが持つ値の違いで推奨案が変わるか」の1判定で決めていた。
-この判定は未特定の不確実性と、確認済みで推奨が変わらない状態を区別できず、UWIの書式とホスト別の規範にも同じ扱いが再掲されていた。
-そこで共通の判定を一般化し、参照へそろえた。
-技術判断をユーザーへ委ねる反復を防ぐ目的は、目的と認可が確定した範囲の手段を自分で決める扱いで保つ。
-確認を一律に増やす案と、手順の追記だけで済ませる案は採らない。
-
 ## ルールの配置と配送
 
 全エージェントへ常に読み込ませる規範ファイルは持たない。
@@ -95,7 +87,7 @@ Codexへの配送手段を足す・変える担当は、この対応で届かな
 | Claude Codeの自動読込対象 | Codexでの届け方 |
 | --- | --- |
 | `~/.claude/rules/myprojects-common.md` | `~/.codex/AGENTS.md`への埋め込み（`scripts/sync_codex_agents.py`の`PERSONAL_SOURCE`） |
-| `~/.claude/rules/myprojects.md` | Codexのメインと組み込み委譲先には届けない。ホスト別のプロジェクト一覧と同期方針であり、`myprojects-common.md`冒頭がClaude Codeへの配布と定めるためである |
+| `~/.claude/rules/myprojects.md` | Codexのメインと組み込み委譲先には本文を届けない。ホスト別のプロジェクト一覧と同期方針で、要る作業では`myprojects-common.md`の冒頭が示す所在から読めるためである（`agents_server`の委譲先には起動の指示で届く） |
 | `~/.claude/rules/`直下の`*.local.md`と`~/.claude/CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
 | プロジェクト直下の`.claude/rules/` | `agent-toolkit:host-codex`の読み込み指示 |
 | 作業ディレクトリからルートまでの各ディレクトリの`CLAUDE.local.md`と、同階層に`AGENTS.md`がない場合の`CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |

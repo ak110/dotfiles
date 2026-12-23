@@ -13,7 +13,7 @@
 - LinuxとWindowsの両対応
 - Python製コマンドラインツール群（`pytools`）の同梱
 - Agent Plugins、Claude Code、Codexで同じルートを共有するagent-toolkitの配布
-- サプライチェーン攻撃対策設定のグローバル適用（uv/npmの公開待機、`pinact`によるGitHub Actionsのコミットハッシュ固定）
+- サプライチェーン攻撃対策設定のグローバル適用（uv・npm・pnpm・miseの公開待機。[詳細](docs/guide/security.md)）
 
 agent-toolkitは、Agent Plugins、Claude Code、Codexで共有できるコーディングエージェント向けツールキットである。
 dotfilesでは、`chezmoi apply`後の処理がagent-toolkitと、使うClaude Code CLI・Codex CLI・uvの導入と更新を担う。

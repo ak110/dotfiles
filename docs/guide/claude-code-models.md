@@ -66,7 +66,6 @@ atk config set execute_models --clear
 枠を一時的に使い切った候補は後ろに回し、回復すると再び使う。
 期間配分の判断が許可された支払い区分・接続・予算の内側でモデルを変えるときに、ユーザーの承認は求めない。
 期間配分の判断は許可や予算を編集せず、許可していない接続・課金を有効にしない。
-process-loopがオーケストレーターを自動で選ぶときは、Codexの候補を最後に試す。
 
 現在の各工程の候補と出所は、`atk config usage`（`--json`では`stage_models`）で確認する。
 各工程の「新しい作業の起動」は、新しい作業を始める時に次に使う候補で、「外れる候補」は今起動できない候補と理由・見直しの時刻である。
@@ -142,16 +141,6 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 モデルの単価や`agy`の使用量を確認できないときは、従量課金を使わず、利用枠画面の週予算欄に理由を表示する。
 今週の`agy`の記録に該当する応答がないだけのときは、使用額0と同じため理由を表示しない。
 通常のサブスクリプションはそのまま使える。
-
-### 以前の工程別モデル設定からの移行
-
-工程別モデルの7キー（`orchestrate_model`・`execute_model`・`review_model`・`review_fast_model`・`chores_model`・`chores_fast_model`・`write_model`）は設定項目ではなくなった。
-`atk config set`・`atk config temporary set`で指定すると、変更せずに終了コード2で確認先を案内する。
-設定するには旧キーの末尾に`s`を付ける（例: `execute_models`）。
-
-保存済みの候補列は消さなくてよい。
-移行の時に初回候補として一度だけ読み、判断ができた工程の候補には影響しない。
-以前の一時指定に単数形のキーが残っていても、候補には使わない。
 
 ### 推論強度（effort）の調整
 
@@ -231,8 +220,6 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   温存はホストごとに保存され、同じアカウントを使う別のホストでは、そのホストの見直しが判断する。
   別のホストは、そのホストの見直しが温存を保存するまでは、上限に届くと権利を使う。
   週の期間ごとの最初の判断と、温存するかどうかを変えた判断は、判断とは別のセッションの確認担当が確かめる
-- 旧設定: `claude_worker_quota_guard`、`claude_worker_quota_margin_percent`、`claude_usage_limit_wait` と、対応する `codex_` の各キーは廃止した。
-  保存値・一時指定・環境変数を読み込まず、`atk config set` と `atk config temporary set` は終了コード2を返す
 
 ### アカウント別の設定と主な設定キー
 
@@ -264,9 +251,7 @@ atk config set --account current codex_auto_reset --clear
 
 [Codex利用ガイドの起動速度](codex-guide.md#委譲の起動速度)を参照する。
 
-### 補足・設定共有と旧設定の移行
+### 補足・設定の共有
 
 - 設定の共有: 同じprivate-notesを同期する環境では、Code Modeなどの共有キーとアカウント別設定を共有する（ファイルの場所と共有キーは`atk config show`の標準エラーで確認）。
   特定ホストだけ変える場合は`atk config temporary`か環境変数を使い、`set`後に上書き元の案内が出たらその上書きを解除して`get`で確かめる
-- 旧設定からの移行: アカウントを識別した時に端末や共有設定の`codex_auto_reset`をアカウント行へ自動移行する。
-  廃止された`usage_auto_allocation`や未知キーは読み込み時に無視する（環境変数で指定している場合は解除する。詳細は[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)）

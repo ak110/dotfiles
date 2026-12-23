@@ -3,7 +3,7 @@
 ## Claude Code入力待ちの通知ベル
 
 Claude Codeの入力待ちでは端末ベルを鳴らす。
-応答の終了はagent-toolkitの`Stop`フックが、質問と許可待ちは`Notification`のhookが鳴らす。
+応答の終了はagent-toolkitの`Stop`フックが、質問、許可待ち、MCPの入力の要求、エージェントの入力待ちは`Notification`のhookが鳴らす。
 
 - フックは制御端末のない独立セッションで実行され`/dev/tty`を開けないため、JSON出力の`terminalSequence`フィールドでBELを返し、Claude Code自身の端末への書き込みで送出させる（公式仕様でtmux内動作が明記されている。対話セッションで画面表示中のみ送出される）
 - 質問（`AskUserQuestion`）とツールの許可待ちは、実際に入力を待つと`Notification`の`permission_prompt`で鳴る。
