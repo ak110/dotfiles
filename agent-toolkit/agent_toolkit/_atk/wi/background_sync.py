@@ -35,6 +35,15 @@ _RETRY_WARNING_AFTER_SECONDS = 1800.0
 DISABLE_BACKGROUND_SYNC_ENV = "AGENT_TOOLKIT_DISABLE_BACKGROUND_SYNC"
 
 
+class _PushRefused(Exception):
+    """remoteが参照の更新を拒否し、送ったcommitを受け取っていない。  pyfltr: allow-comment"""
+
+    def __init__(self, error: subprocess.CalledProcessError, last_fetch: float | None) -> None:
+        super().__init__(str(error))
+        self.error = error
+        self.last_fetch = last_fetch
+
+
 def _files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     key = hashlib.sha256(os.fsencode(notes.resolve())).hexdigest()
     root = state_paths.state_dir() / "wi-sync"
@@ -73,18 +82,32 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bo
 
 
 def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, retry_transient: bool) -> None:
+    """同期を終えるまで繰り返す。  pyfltr: allow-comment
+
+    pushをremoteが拒否したら、理由の文言によらず、上限まで間隔を空けて取り直しから送り直す。
+    同時のpushとの競合と恒久的な拒否は、Gitの版とホスティングで文言が違い区別できないので、上限で失敗として残す。
+    通信の一時失敗は、`retry_transient`のときだけ回復するまで繰り返す。
+    """
     delay = _INITIAL_RETRY_SECONDS
+    refusal_delays = iter(git_sync._REMOTE_PUSH_RETRY_DELAYS)
     recovering = False
     while True:
-        # workerの所有は保つが、通信復旧待ちの間は明示同期を妨げない。  # pyfltr: allow-comment
+        refusal_delay = None
+        # workerの所有は保つが、復旧と送り直しを待つ間は明示同期を妨げない。  # pyfltr: allow-comment
         try:
             with filelock.FileLock(lock, timeout=delay if recovering else 0):
-                for _ in range(3):
-                    if not _synchronize(notes, path):
-                        break
+                refused = _synchronize_until_settled(notes, path)
+                if refused is not None:
+                    refusal_delay = next(refusal_delays, None)
+                    state = "failed" if refusal_delay is None else "retry-pending"
+                    _report(path, state, last_fetch=refused.last_fetch, reason=_failure_reason(refused.error))
         except filelock.Timeout:
             if not recovering:
                 raise
+        if refusal_delay is not None:
+            recovering = True
+            _wait_before_resend(refusal_delay)
+            continue
         if not retry_transient or read_status(notes).get("state") != "retry-pending":
             return
         recovering = True
@@ -92,14 +115,42 @@ def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, 
         delay = min(delay * 2, _MAX_RETRY_SECONDS)
 
 
-def _record_git_failure(status: pathlib.Path, error: subprocess.CalledProcessError, last_fetch: float | None) -> bool:
+def _synchronize_until_settled(notes: pathlib.Path, path: pathlib.Path) -> _PushRefused | None:
+    """同期の間に進んだ更新を続けて取り込む。最後のpushをremoteが拒否したままなら、その拒否を返す。  pyfltr: allow-comment"""
+    refused = None
+    for _ in range(3):
+        refused = None
+        try:
+            if not _synchronize(notes, path):
+                break
+        except _PushRefused as error:
+            refused = error
+            # `! [rejected]`は上流が進んだ印なので待たずに取り込み、他は相手の処理の終わりを待つ。  # pyfltr: allow-comment
+            if "[remote rejected]" in _error_text(error.error):
+                break
+    return refused
+
+
+def _wait_before_resend(seconds: float) -> None:
+    stop = PERIODIC_STOP.get()
+    if stop is None:
+        time.sleep(seconds)
+    elif stop.wait(seconds):
+        raise process_tree.ProcessCancelled
+
+
+def _error_text(error: subprocess.CalledProcessError) -> str:
     raw = error.stderr
-    if isinstance(raw, bytes):
-        raw = raw.decode("utf-8", errors="replace")
-    reason = diagnostic_excerpt(raw or str(error), tail_chars=650, collapse_whitespace=True).strip()
-    temporary = network_failures.is_transient_process_failure(error.returncode, raw)
-    _report(status, "retry-pending" if temporary else "failed", last_fetch=last_fetch, reason=reason)
-    return not temporary and any(marker.lower() in (raw or "").lower() for marker in network_failures.NON_FAST_FORWARD_MARKERS)
+    return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw or ""
+
+
+def _failure_reason(error: subprocess.CalledProcessError) -> str:
+    return diagnostic_excerpt(_error_text(error) or str(error), tail_chars=650, collapse_whitespace=True).strip()
+
+
+def _record_git_failure(status: pathlib.Path, error: subprocess.CalledProcessError, last_fetch: float | None) -> None:
+    temporary = network_failures.is_transient_process_failure(error.returncode, _error_text(error))
+    _report(status, "retry-pending" if temporary else "failed", last_fetch=last_fetch, reason=_failure_reason(error))
 
 
 def _generation(request: pathlib.Path) -> str | None:
@@ -293,9 +344,11 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             # 送信中にHEADが進んでも、排他区間で取得したcommitだけを送る。  # pyfltr: allow-comment
             try:
                 with _periodic_transfer(stop):
-                    git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True)
+                    git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True, text=True)
             except subprocess.CalledProcessError as error:
-                return _record_git_failure(status, error, last_fetch)
+                if git_sync.push_refused(error):
+                    raise _PushRefused(error, last_fetch) from error
+                raise
         with _worker_lock(notes, stop):
             current = git.output(["rev-parse", "HEAD"], notes)
         pending = current != head

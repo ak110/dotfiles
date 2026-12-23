@@ -25,8 +25,10 @@ description: >
 いずれの試験も網羅検査を代用しない。
 
 ```bash
-uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,bulk_sync_test}.py
+uv run --frozen pytest -q -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/{background_sync_test,background_sync_refused_test,bulk_sync_test}.py
 ```
+
+`background_sync_refused_test.py`は、裏の同期のpushをremoteが拒否した後の送り直し（参照のロック、上流の連続した前進、恒久的な拒否、待つ間の停止要求）を確かめる。
 
 workerの最初の受信・送信を一時停止し、通信中に別の主体が作業ツリーのロックを取得できることを確かめる。
 受信待ち中のローカルcommit、送信待ち中のローカルcommit、最初の受信後に別cloneが送る更新の有無を独立に振り、8通りすべてでローカルとremoteが最終的に一致し、作った更新が履歴または本文に残ることを確かめる。
