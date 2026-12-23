@@ -219,6 +219,10 @@ def test_gcloud_outside_mise_needs_no_guidance_only_when_it_works(
     assert started == [outside]
     assert any(record.levelname == "WARNING" for record in caplog.records) is not works
 
+    caplog.clear()
+    assert setup_mise_gcloud.skip_install(tmp_path / "mise", cwd=None, announce=False) == skipped
+    assert not caplog.records
+
 
 def test_empty_install_directory_is_not_an_installed_version(mise, tmp_path: Path) -> None:
     """展開に失敗して空の導入先が残っても、使える古い版を残し、新しい版は未導入として扱う。  pyfltr: allow-comment"""

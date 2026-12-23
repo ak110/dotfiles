@@ -66,7 +66,8 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             changed |= setup_mise_tools.ensure_global_node(mise_bin)
         if missing.absent:
             changed |= setup_mise_binary.ensure_gcloud_plugin_usable(mise_bin) if not dotfiles_mode.is_minimal() else False
-            skipped = setup_mise_gcloud.skip_install(mise_bin, cwd=cwd)
+            # 案内は、後で必ず動く`update`が1回だけ出す。  pyfltr: allow-comment
+            skipped = setup_mise_gcloud.skip_install(mise_bin, cwd=cwd, announce=False)
             targets = tuple(
                 name for name in missing.absent if skipped is None or not skipped.enabled_tools or name in skipped.enabled_tools
             )

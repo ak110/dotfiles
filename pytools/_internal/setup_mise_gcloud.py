@@ -61,7 +61,24 @@ def _describe(versions: list[dict[str, object]]) -> tuple[str, str]:
     )
 
 
-def skip_install(mise_bin: Path, *, cwd: Path | None) -> InstallWithoutGcloud | None:
+def _announce(versions: list[dict[str, object]]) -> None:
+    if _usable_outside_mise():
+        setup_mise_common.logger.info(
+            log_format.format_status("mise", "mise外のgcloudを使えるため、gcloudの導入・更新を見送り。対応不要")
+        )
+    else:
+        status, operation = _describe(versions)
+        setup_mise_common.logger.warning(
+            log_format.format_status(
+                "mise",
+                f"シンボリックリンク作成の特権がないためgcloudだけ導入・更新を見送り（{status}）。{operation}"
+                "私用端末では許可されている場合にGoogle公式のユーザー単位の導入も検討してください。"
+                "組織管理端末では承認済みの導入経路を利用するか、管理者へ相談してください。",
+            ),
+        )
+
+
+def skip_install(mise_bin: Path, *, cwd: Path | None, announce: bool = True) -> InstallWithoutGcloud | None:
     if (
         not setup_mise_common.is_windows()
         or dotfiles_mode.is_minimal()
@@ -86,20 +103,8 @@ def skip_install(mise_bin: Path, *, cwd: Path | None) -> InstallWithoutGcloud | 
     if "gcloud" not in active:
         return None
     installed = [tool for tool, versions in tools.items() if any(v.get("installed") is True for v in versions)]
-    if _usable_outside_mise():
-        setup_mise_common.logger.info(
-            log_format.format_status("mise", "mise外のgcloudを使えるため、gcloudの導入・更新を見送り。対応不要")
-        )
-    else:
-        status, operation = _describe(tools["gcloud"])
-        setup_mise_common.logger.warning(
-            log_format.format_status(
-                "mise",
-                f"シンボリックリンク作成の特権がないためgcloudだけ導入・更新を見送り（{status}）。{operation}"
-                "私用端末では許可されている場合にGoogle公式のユーザー単位の導入も検討してください。"
-                "組織管理端末では承認済みの導入経路を利用するか、管理者へ相談してください。",
-            ),
-        )
+    if announce:
+        _announce(tools["gcloud"])
     return InstallWithoutGcloud(
         tuple(tool for tool in active if tool != "gcloud"),
         tuple(tool for tool in installed if tool != "gcloud"),
