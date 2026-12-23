@@ -5,10 +5,9 @@ import pathlib
 import re
 from collections.abc import Iterable
 
-from agent_toolkit._atk import git_sync
+from agent_toolkit._atk import git_sync, interrupted_save
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._common import storage_locations
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
@@ -60,15 +59,16 @@ def read(private_notes: pathlib.Path) -> Subscriptions:
         return {}
 
 
-def _save(private_notes: pathlib.Path, subscriptions: Subscriptions) -> None:
-    atomic_write(private_notes / FILENAME, json.dumps(subscriptions, ensure_ascii=False, indent=2) + "\n")
+def _save(private_notes: pathlib.Path, subscriptions: Subscriptions, message: str) -> None:
+    content = json.dumps(subscriptions, ensure_ascii=False, indent=2) + "\n"
+    interrupted_save.save(private_notes, private_notes / FILENAME, content, message)
 
 
 def _require_clean(private_notes: pathlib.Path) -> None:
     if git.output(["status", "--porcelain", "--ignored=matching", "--", FILENAME], private_notes):
         raise ActionableError(
             Check.DATA.explain(f"{FILENAME}に未保存の変更がある"),
-            next_action=f"private-notesの作業ツリーで{FILENAME}の変更を確認し、解消してから再実行する",
+            next_action=interrupted_save.edited_next_action(private_notes, FILENAME),
         )
 
 
@@ -90,10 +90,11 @@ def migrate(initial: Subscriptions) -> None:
         migrated = existing | {
             field: _values((*existing.get(field, ()), *values), field=field) for field, values in initial.items()
         }
+        message = "chore: migrate X research subscriptions"
         if migrated != existing:
-            _save(notes, migrated)
+            _save(notes, migrated, message)
         # 直前にcommitまで成功しpushに失敗した場合も、設定を消す前に同期する。  # pyfltr: allow-comment
-        transaction.commit("chore: migrate X research subscriptions", [FILENAME] if migrated != existing else [])
+        transaction.commit(message, [])
         _check_push(notes)
 
 
@@ -117,9 +118,10 @@ def update(*, add: Subscriptions, remove: Subscriptions) -> Subscriptions:
             values = tuple(value for value in values if _identity(field, value) not in removed)
             if values != existing.get(field, ()):
                 changed[field] = values
+        message = "chore: update X research subscriptions"
         if changed != existing:
-            _save(notes, changed)
-        transaction.commit("chore: update X research subscriptions", [FILENAME] if changed != existing else [])
+            _save(notes, changed, message)
+        transaction.commit(message, [])
         _check_push(notes)
         return read(notes)
 
