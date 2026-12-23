@@ -118,7 +118,6 @@ def save_worktree(label: str) -> str | None:
         )
         return None
     update_dotfiles_runtime.logger.info("未コミット内容の退避先: %s", ref)
-    print("未コミット変更を一時保存しました。更新後に復元します。")
     return ref
 
 
@@ -155,7 +154,7 @@ def record_git_recovery(message: str) -> None:
 
 def drop_restored_worktree(ref: str) -> bool:
     """復元済みの今回退避だけ回収し、失敗時も復元済み内容を変更しない。"""
-    if _run_worktree_stash("drop", ref) is None:
+    if not drop_worktree(ref):
         print(
             f"復元は成功しましたが退避の回収は未完了です: {ref}。"
             f"復元済み内容は保持しています。atk worktree-stash drop {ref}で再試行してください。",
@@ -166,6 +165,10 @@ def drop_restored_worktree(ref: str) -> bool:
     return True
 
 
+def drop_worktree(ref: str) -> bool:
+    return _run_worktree_stash("drop", ref) is not None
+
+
 def sweep_backups() -> bool:
     result = _run_worktree_stash("sweep")
     if result is None:
@@ -174,7 +177,3 @@ def sweep_backups() -> bool:
         if line.strip():
             print(line, flush=True)
     return True
-
-
-def clean_saved_untracked(paths: tuple[str, ...]) -> bool:
-    return not paths or update_dotfiles_process.run_git_change("clean", "-fd", "--", *paths)
