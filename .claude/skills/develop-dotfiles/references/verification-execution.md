@@ -40,7 +40,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 1. 整形: 変更したファイルと整形ツールを明示して実行し、生成物も更新して内容を確定する（全体への適用が要る時だけ`make format`）。
 2. 静的検査: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
    説明は消し、コードで表せないものだけを失敗の文が示す種類付きの印で残す。
-   ほかの言語のコメントは、commit時の`dotfiles-comments`が同じ基準で確かめる。
+   JavaScript・CSS・Rust・シェルなどのソースのコメントは、commit時の`dotfiles-comments`が同じ基準で確かめる。
    同じ書き方を広げる前に代表の1件で検査が届くかを確かめ、全件が除外された成功は検査済みに数えない。
 3. 試験: 変更ファイルと、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
    広い範囲の試験（`make test`など）を手元で実行しない。
