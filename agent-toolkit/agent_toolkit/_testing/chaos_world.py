@@ -330,6 +330,11 @@ class World:
                 stderr=subprocess.STDOUT,
             )
 
+    def stopped(self, seconds: float) -> int:
+        """停止を求めたスーパーバイザーの終了コード。  pyfltr: allow-comment"""
+        assert self._supervisor is not None
+        return self._supervisor.wait(seconds)
+
     def restart_supervisor(self) -> None:
         """スーパーバイザーを後始末の機会を与えずに止め、起動し直す。担当とオーケストレーターは残す。  pyfltr: allow-comment"""
         assert self._supervisor is not None

@@ -16,7 +16,11 @@ X投稿を`pytilpack fetch`で取得した出力では不足する場面（`agen
 | 投稿者のスレッド | `/2/thread/<投稿ID>` の `thread[]` |
 | 返信一覧 | `/2/conversation/<投稿ID>?ranking_mode=recency` または `ranking_mode=likes` の `replies[]`。親投稿は `status`、次ページのカーソルは `cursor.bottom` |
 | 投稿一覧 | `/2/profile/<ユーザー名>/statuses` の `results[]`。範囲は `count`・`since` |
+| 長文記事の一覧 | `/2/profile/<ユーザー名>/articles` の `results[]`。次ページのカーソルは `cursor.bottom` |
+| FxTwitterの検索 | `/2/search` は使えない（2026-12-24に503を確認。公式の仕様にも使えないとある） |
 | X API v2の検索 | `https://api.x.com/2/tweets/search/recent?query=<語>`、`Authorization: Bearer <トークン>`。範囲は `max_results` と `since_id` または `start_time` |
+
+FxTwitterのAPIの回数の上限は、IPアドレスごとに毎分1,000回である（[公式の文書](https://docs.fxembed.com/api/introduction/)）。
 
 仕様: [FxEmbedのOpenAPI](https://github.com/FxEmbed/FxEmbed/blob/main/docs/specs/fxtwitter-openapi.json)、[X APIの検索仕様](https://docs.x.com/x-api/posts/search-recent-posts)。
 
