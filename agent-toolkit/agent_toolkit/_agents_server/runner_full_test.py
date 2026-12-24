@@ -48,6 +48,9 @@ async def test_refused_start_creates_nothing_and_the_wait_ends_when_it_can_be_re
     monkeypatch.setattr(agents_wait, "_VACANCY_SECONDS", 0.05)
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _kind: 60.0)
     _limit(monkeypatch, 0)
+    checks: list[str] = []
+    vacancy = admission.vacancy
+    monkeypatch.setattr(admission, "vacancy", lambda key, root: checks.append(key) or vacancy(key, root))
     place.release.set()
     async with conversation(tmp_path, monkeypatch) as (manager, _backend):
         with pytest.raises(ActionableError, match="満員のため") as refused:
@@ -55,7 +58,7 @@ async def test_refused_start_creates_nothing_and_the_wait_ends_when_it_can_be_re
         assert refused.value.next_action is not None and "`atk agents wait`" in refused.value.next_action
         assert agents_db.rows() == [] and place.threads == []
         waiting = asyncio.create_task(asyncio.to_thread(_wait, capsys))
-        await asyncio.wait({waiting}, timeout=0.5)
+        await until(lambda: waiting.done() or len(checks) >= 2)
         assert not waiting.done(), "空きを待たずに終わった"
         _limit(monkeypatch, 1)
         code, out = await waiting
