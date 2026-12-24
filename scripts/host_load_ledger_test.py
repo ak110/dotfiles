@@ -39,12 +39,10 @@ used = [resource.getrusage(who) for who in (resource.RUSAGE_SELF, resource.RUSAG
 print(sum(item.ru_utime + item.ru_stime for item in used), flush=True)
 sys.stdin.read()
 """
-    marker = "agent_toolkit/atk.py serve"
-    program = tmp_path / "burn.py"
+    marker = str(tmp_path / "burn.py")
+    program = pathlib.Path(marker)
     program.write_text(script, encoding="utf-8")
-    with subprocess.Popen(
-        [sys.executable, str(program), marker], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-    ) as child:
+    with subprocess.Popen([sys.executable, marker], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         ledger = host_load_ledger.Ledger()
         assert child.stdout is not None and child.stdin is not None
         used = float(child.stdout.readline())
