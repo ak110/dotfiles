@@ -1,5 +1,3 @@
-"""差分判定の失敗理由と全体実行への切替を検証する。"""
-
 import subprocess
 
 import ci_scope
@@ -8,7 +6,6 @@ import pytest
 
 @pytest.mark.parametrize("failure", ["sha", "paths", "git"])
 def test_ci_scope_preserves_fallback_reason(tmp_path, monkeypatch, capsys, failure):
-    """SHA欠落・空差分・Git失敗をログとActionsの値へ残す。"""
     for key, value in {"EVENT_NAME": "pull_request", "PR_BASE_SHA": "base", "CURRENT_SHA": "head"}.items():
         monkeypatch.setenv(key, value)
     output = tmp_path / "output"

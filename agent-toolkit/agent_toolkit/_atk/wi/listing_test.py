@@ -107,7 +107,6 @@ class TestListSingle:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """期限待ちと不正期限を安定した理由で表示し、旧確認キーがあっても期限の理由を保つ。 pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         pending = _write_awi_file(notes, "pending.md")
         invalid = _write_awi_file(notes, "invalid.md")
@@ -150,10 +149,6 @@ class TestListSingle:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """冷却中の項目は期限と根拠（理由か再確認の回数）を、処理中の項目は所有者と判定と経過を、本文を開かずに一覧で読める。
-
-        pyfltr: allow-comment
-        """
         notes = _setup_notes(tmp_path)
 
         def write(name: str, old: str, new: str) -> None:
@@ -221,7 +216,6 @@ class TestListSingle:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """廃止した計画ファイル付きの型の未終了項目は、計画ファイルが無くても待機理由なしで着手可能と表示する。"""
         notes = _setup_notes(tmp_path)
         entry = _write_awi_file(notes, "plan.md")
         entry.write_text(
@@ -276,7 +270,6 @@ class TestListMalformedFrontmatter:
             assert not captured.err
         else:
             assert not captured.out
-            # 終了コード2で打ち切るため、失敗行と次の操作で返す。
             assert "失敗: frontmatterのtypeが不正または欠落" in captured.err
             assert "atk wi edit" in captured.err.split("\n次の操作: ", 1)[1]
 
@@ -408,10 +401,6 @@ def test_run_skill_report_followup_respects_processing_and_terminal_states(
 def test_owner_view_names_the_kind_from_local_lanes_only_and_shows_ended_owners(
     monkeypatch: pytest.MonkeyPatch, holder: tuple[str, _wi_lease.Kind], lane: bool, kind: str, status: str
 ) -> None:
-    """手元のレーンの所有登録で種類を見分けるのは手元のホストの委譲先だけで、別のホストは記録された種類を出す。
-
-    書き換えない読取で終了を確かめた所有者は、既定の`alive`ではなく`ended`と出す。  pyfltr: allow-comment
-    """
     now = datetime.datetime(2026, 12, 8, tzinfo=datetime.UTC)
     host, owner_kind = holder
     process = ProcessIdentity(4242, 1000.0, None) if owner_kind is _wi_lease.Kind.CONVERSATION else None

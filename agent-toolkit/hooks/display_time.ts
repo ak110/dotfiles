@@ -1,4 +1,3 @@
-// modランタイムの子プロセスへTZが渡らないため、試験はtimeZone（IANA名）で表示のタイムゾーンを固定する。 pyfltr: allow-comment
 export function formatDisplayTime(epochMs: number, timeZone?: string): string {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", {

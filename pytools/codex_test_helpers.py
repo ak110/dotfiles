@@ -1,9 +1,3 @@
-"""Codex 0.166の公開RPCを代用し、プロセス境界で起動管理の受入を確認する。
-
-通常TUI・control proxy・daemonコマンドを別プロセスで実行する。
-RPCの形式は生成schemaと隔離したnative TUIの観測に基づき、仕事は所有fixture内の成果物作成で代用する。
-"""
-
 from __future__ import annotations
 
 import json
@@ -64,8 +58,8 @@ def _control(action: str) -> None:
             if _MODE == "corrupt":
                 _PID_FILE.write_text("{invalid-json", encoding="utf-8")
                 return
-        # processIdentityの中身は代用値とし、読取側が解釈しない世代の標識だけを検証する。
         # Windowsのnativeは任意項目のprocessIdentityを書かず、processStartTimeだけを持つ。
+        # pyfltr: allow-comment(外部制約)
         if os.environ.get("CODEX_PEER_PID_FORMAT") == "windows":
             _write(_PID_FILE, {"pid": os.getpid(), "processStartTime": str(uuid.uuid4())})
         else:
@@ -206,6 +200,7 @@ def _proxy() -> None:
             }
             if _MODE == "mcp-unavailable":
                 # 起動に失敗したMCPも一覧に残り、ツールを持たない（Codex 0.170のListMcpServerStatusResponse）。
+                # pyfltr: allow-comment(外部制約)
                 agents = {
                     "name": "agents_server",
                     "tools": {},
@@ -217,6 +212,7 @@ def _proxy() -> None:
             selected = params.get("serverName")
             if selected is None or params.get("threadId") is None:
                 # Codex 0.170は会話の接続を使えない照会で、対象のMCPを新しく起動して破棄する。
+                # pyfltr: allow-comment(外部制約)
                 with (_ROOT / "discovery-launches").open("a", encoding="utf-8") as launches:
                     launches.write(f"{selected or '*'}\n")
             if selected is not None:
@@ -490,13 +486,10 @@ def _actor(arguments: list[str]) -> int:
 
 
 def main() -> int:
-    """公開呼出を代用するpeerを起動する。実サービスと認証情報は使用しない。"""
     arguments = sys.argv[1:]
     if arguments[:2] == ["app-server", "proxy"]:
         _proxy()
         if os.environ.get("CODEX_PEER_LINGER_PIPES") == "1":
-            # 標準出力・標準エラーを継承した孫が終了後も保持し、proxyの終了の観測をpipeのEOFより先にする。
-            # 孫の終了を待たずにproxyを終えるため、withで待機しない。
             subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"], stdout=sys.stdout, stderr=sys.stderr)
         return 0
     if arguments[:2] == ["app-server", "daemon"]:

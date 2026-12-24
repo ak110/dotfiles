@@ -1,5 +1,3 @@
-"""rules_context_tempの契約テスト。"""
-
 from __future__ import annotations
 
 import datetime
@@ -136,7 +134,6 @@ def test_subagent_start_separates_temp_files_and_reuses_agent_directory(
 @pytest.mark.parametrize("error", ["ModuleNotFoundError('agent_toolkit')", "RuntimeError('initialization-failed')"])
 @pytest.mark.parametrize("mode", ["batch", "meta"])
 def test_hook_reports_unaccepted_child_failure_at_next_start(tmp_path, monkeypatch, capsys, host, event, error, mode):
-    """実native子の受付前失敗を、次の規範配送で一度報告しpendingを保持する。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "true")
     slot = datetime.datetime(2026, 11, 30, 14, tzinfo=datetime.UTC)
     monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: slot if mode == "meta" else None)

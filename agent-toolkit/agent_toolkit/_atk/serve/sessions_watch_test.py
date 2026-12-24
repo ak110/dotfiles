@@ -106,18 +106,21 @@ async def test_list_requested_after_a_refresh_does_not_share_an_older_read(
 ) -> None:
     context = _context(tmp_path)
     collected: list[asyncio.Future[tuple[list[sessions.SessionSummary], list[dict[str, str]]]]] = []
+    started: asyncio.Queue[None] = asyncio.Queue()
 
     async def collect(_context: object) -> tuple[list[sessions.SessionSummary], list[dict[str, str]]]:
-        collected.append(asyncio.get_running_loop().create_future())
-        return await collected[-1]
+        reading = asyncio.get_running_loop().create_future()
+        collected.append(reading)
+        started.put_nowait(None)
+        return await reading
 
     monkeypatch.setattr(sessions, "_collect_sessions", collect)
     older = [asyncio.create_task(sessions.list_sessions(context)) for _ in range(2)]
-    await asyncio.sleep(0.01)
+    await started.get()
     assert len(collected) == 1
     await sessions.deliver_refresh(context.state)
     newer = asyncio.create_task(sessions.list_sessions(context))
-    await asyncio.sleep(0.01)
+    await started.get()
     assert len(collected) == 2
     collected[1].set_result(([], [{"host": "new"}]))
     assert (await newer)[1] == [{"host": "new"}]

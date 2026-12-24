@@ -15,7 +15,6 @@ def test_prepare_keeps_whole_flow_and_delegate_statistics(
     parent = tmp_path / "parent.jsonl"
     entries = [support.timestamped_entry("2026-10-10T00:00:00Z", "圧縮前の要求")]
     if compacted:
-        # Claudeの圧縮境界の形はsession-records.mdの記録契約を使う。
         entries.append({"type": "system", "subtype": "compact_boundary", "timestamp": "2026-10-10T00:01:00Z"})
     entries.append(support.timestamped_entry("2026-10-10T00:02:00Z", "現在覚えている要求"))
     support.write_jsonl(parent, entries)
@@ -61,7 +60,6 @@ def test_prepare_keeps_whole_flow_and_delegate_statistics(
 
 def test_codex_prepare_keeps_input_across_compactions(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "codex.jsonl"
-    # response_itemとcompactedはCodex記録を扱う既存のuser-events/compaction試験と同じ形である。
     support.write_jsonl(
         path,
         [

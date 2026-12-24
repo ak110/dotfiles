@@ -1,12 +1,3 @@
-"""Claude Codeの利用上限を、解除を待てば同じClaudeで続けられる種類かで分類する。  pyfltr: allow-comment
-
-agents_serverとprocess-loopの可用性判定は同じ分類を使う。
-Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で
-拒否された場合は、解除を待てば同じClaudeで続けられる。
-待つか、別の接続か別の候補で続けるかは、期間配分の方針（`_atk/usage_limit_policy.py`）が決める。
-HTTP状態の429・529だけからは種類を判別できないため推定せず、Claudeが出力する利用枠情報だけを根拠にする。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -17,7 +8,6 @@ from typing import Any
 
 from agent_toolkit._common import display_time
 
-# SDKのrateLimitTypeに対応する /usage の(kind, scope)。
 REPORT_WINDOWS = {
     "five_hour": ("session", "all"),
     "seven_day": ("weekly_all", "all"),
@@ -27,16 +17,12 @@ REPORT_WINDOWS = {
 FIVE_HOUR_WINDOW_IDS = ("five_hour", REPORT_WINDOWS["five_hour"][0])
 FIVE_HOUR_SECONDS = 5 * 3600
 WAIT_LIMIT_TYPES = frozenset(REPORT_WINDOWS)
-# 解除予定時刻がないか過ぎた場合に、同じClaudeの可用性を確かめ直す間隔。
-# pyfltr: allow-comment 待つ間は回数と総時間の上限を置かない。間隔は確認の起動費用と解除後の再開の遅れの釣り合いで選ぶ。
 RECHECK_SECONDS = 300.0
 _REJECTED = "rejected"
 
 
 @dataclasses.dataclass(frozen=True)
 class UsageLimitState:
-    """Claudeが報告した利用枠の状態。"""
-
     status: str
     limit_type: str | None
     resets_at: int | None

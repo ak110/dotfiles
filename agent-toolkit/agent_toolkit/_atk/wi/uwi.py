@@ -34,7 +34,6 @@ from agent_toolkit._atk.wi.uwi_body import (
     ANSWER_HEADING,
     ANSWER_MARKER,
     QUESTION_HEADING,
-    reject_reserved_uwi_markup,
     strip_unanswered_uwi_wrapper,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -49,12 +48,10 @@ __all__ = [
     "answer_uwi",
     "cmd_answer",
     "confirm_reply",
-    "reject_reserved_uwi_markup",
     "strip_unanswered_uwi_wrapper",
 ]
 
 _ANSWER_TARGET_STATES = (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD)
-"""状態を省略した回答対象の探索順。探索と対象不在のエラー文の双方が参照する。"""
 
 
 def _resolve_active_entry(
@@ -90,14 +87,6 @@ def require_uwi_entry(path: pathlib.Path, text: str) -> None:
 
 
 def _answer_noninteractive(private_notes: pathlib.Path, *, filename: str, answer: str) -> None:
-    """引数で受け取った回答本文をUWIの回答欄へ非対話で反映する。
-
-    回答本文は回答欄マーカー以降へ置く本文だけを受け取る。
-    マーカー自体を含む本文は、反映後にマーカーが二重化するため拒否する。
-    対象解決・種別検証・commit・pushは`answer_uwi`が担う。
-    対象不在時に`_resolve_active_entry`が送出する`FileNotFoundError`は、
-    Tracebackを露出させず他サブコマンドと同じ文面の案内へ変換する。
-    """
     if ANSWER_MARKER in answer:
         _outcome.report_failure(
             f"回答本文に回答欄マーカーを含められない: {filename}",
@@ -135,14 +124,6 @@ def answer_uwi(
     edit_latest: bool = False,
     attachment_changes: attachments.Changes | None = None,
 ) -> bool:
-    """UWIへユーザーの回答を書く。変更したら`True`を返す。
-
-    旧形式は回答欄を置き換える（`allow_clear`なら空で取り消す）。
-    スレッド形式はユーザーの投稿を積む。`edit_latest`では、次のエージェントの投稿がまだない最新のユーザー投稿を
-    書き換え、`allow_clear`なら空で取り消す。閉じたスレッドへの投稿は`inbox`へ戻す。
-    `attachment_changes`はスレッド形式だけが受け付け、投稿と同じcommitで保存する。
-    pyfltr: allow-comment
-    """
     if not answer.strip() and not allow_clear:
         raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
     with storage.mutation(private_notes) as mutation, restore.restored(private_notes, [filename]) as restoration:
@@ -185,7 +166,7 @@ def answer_uwi(
                 Check.MISTAKE.explain(f"回答欄マーカーがありません: {path.name}"),
                 next_action=recover_from_failure(
                     component="UWIの回答反映",
-                    evidence="保存原本",
+                    evidence="保存されたUWIのファイル",
                     first_step="回答を反映できなかったUWIの構造を確認する",
                     retry="元の内容を保持し、保存内容を修復してから未反映の回答を反映する",
                 ),
@@ -241,7 +222,7 @@ def _post_user_answer(
             f"UWIのスレッドを読めません: {path.name}（{error}）",
             next_action=recover_from_failure(
                 component="UWIの回答反映",
-                evidence="保存原本",
+                evidence="保存されたUWIのファイル",
                 first_step=f"`atk wi show {path.name}`で投稿の標識を確認する",
                 retry="元の内容を保持し、保存内容を修復してから未反映の回答を反映する",
             ),
@@ -249,7 +230,6 @@ def _post_user_answer(
     posts = list(thread.posts)
     state = _wi_entries.entry_state_of(path)
     closed = state in (WI_STATE_ADOPTED, WI_STATE_REJECTED)
-    # 閉じたUWIの投稿は編集・取り消しせず、新しい返信として積んでinboxへ戻す。  pyfltr: allow-comment
     editable = None if closed else thread.editable_user_post()
     if edit_latest and editable is not None:
         if not answer.strip():
@@ -274,7 +254,6 @@ def _post_user_answer(
         metadata["state"] = WI_STATE_INBOX
     approval = updated.approval()
     effective = approval[1].body if approval is not None and approval[1] is not None else ""
-    # 検査で拒否する添付があれば、本文も書かずに終える。  pyfltr: allow-comment
     saving = (
         attachment_changes.applied(private_notes, path.name) if attachment_changes is not None else contextlib.nullcontext()
     )
@@ -322,15 +301,9 @@ def confirm_reply(
     expected_content: str,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
 ) -> bool:
-    """エージェントの返事をユーザーが確認したことを保存し、判断待ちから外す。変更したら`True`を返す。
-
-    開いている報告は、返事のない報告の確認と同じく採用済みへ移す。
-    pyfltr: allow-comment
-    """
     with storage.mutation(private_notes) as mutation:
         path = _resolve_active_entry(private_notes, filename, include_closed=True)
         text = _frontmatter.decode_entry_text(path.read_bytes())
-        # 確認の間に届いた新しい返事を、読まないまま確認済みにしない。  pyfltr: allow-comment
         if text != expected_content:
             raise RuntimeError("編集中に他プロセスが対象を変更しました")
         require_uwi_entry(path, text)
@@ -373,14 +346,6 @@ def _is_affirmative_post_approval(text: str, answer: str) -> bool:
 
 
 def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
-    """answerサブコマンド: UWIへ回答する。
-
-    `filename`と`answer_body`の双方を指定した場合は、指定したUWIの回答欄を非対話で更新する。
-    いずれかを省略した場合は、active状態（inbox・processing）のうちfrontmatterの`type`が`uwi`かつ
-    未回答のエントリを1件ずつ画面表示し`$EDITOR`で回答する。
-    エディターが非ゼロ終了コードで終了した場合、以降の対象を中断してexit 1を返す
-    （エディター起動失敗・ユーザーによる強制終了などを成功として扱わないため）。
-    """
     if is_agent_environment():
         _outcome.report_failure(
             "UWIの回答はユーザーだけが書き込む。エージェント環境から起動したatkでは回答できない",
@@ -432,11 +397,8 @@ def cmd_answer(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             print(f"--- {path.name} ---")
             print(path.read_text(encoding="utf-8"))
             snapshot = path.read_bytes()
-        # スレッド形式は回答欄を持たないため、編集用の写しの末尾にだけ回答欄の標識を置く。  pyfltr: allow-comment
-        # 標識の後ろを新しい投稿にする。  pyfltr: allow-comment
         thread = _wi_uwi_scan.is_thread_text(_frontmatter.decode_entry_text(snapshot))
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot + f"\n{ANSWER_MARKER}\n".encode() if thread else snapshot)
-        # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは解放済みである。
         result = subprocess.run([editor, str(tmp_path)], check=False)
         if result.returncode != 0:
             _outcome.report_failure(

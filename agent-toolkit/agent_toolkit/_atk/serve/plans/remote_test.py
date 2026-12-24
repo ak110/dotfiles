@@ -180,11 +180,6 @@ def test_local_hostname_must_not_collide_with_remote_hosts(tmp_path: pathlib.Pat
 async def test_run_does_not_reconnect_when_cancelled_during_cleanup(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """常駐SSHが停止処理と同時に終了しても、停止処理のキャンセルで再接続せずに終わる。
-
-    プロセスグループ全体へSIGTERMが届くと、子のSSHが先に終了して後始末へ入ったタスクへ停止処理のキャンセルが届く。
-    後始末の待機がキャンセルを吸収したまま再接続すると、新しいSSHの出力を待ち続けてatk serveの停止が完了しない。
-    """
     started: list[tuple[typing.Any, ...]] = []
     fake_exec = serve_remote_support.disconnecting_resident_ssh(tmp_path / "cleanup.release", started)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
@@ -206,11 +201,6 @@ async def test_run_does_not_reconnect_when_cancelled_during_cleanup(
 
 @pytest.mark.asyncio
 async def test_rpc_timeout_error_names_operation_and_limit(tmp_path: pathlib.Path) -> None:
-    """常駐接続のRPCの上限超過の例外は、操作名と上限秒数を持つ。
-
-    `asyncio.wait_for`の例外は文字列を持たず、本文の読み取りと検索の失敗の警告が理由を欠く。
-    """
-
     class _Stdin:
         def write(self, data: bytes) -> None:
             del data
@@ -235,13 +225,6 @@ async def test_rpc_timeout_error_names_operation_and_limit(tmp_path: pathlib.Pat
 
 @pytest.mark.asyncio
 async def test_single_shot_ssh_launches_plans_helper_and_reports_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    """計画ファイル画面の単発SSHは、計画ファイル画面のヘルパーを要求全体で30秒の上限の内で起動し、失敗を標準エラー付きで示す。
-
-    計画ファイル画面のbootstrap・op・argsと要求全体の上限を共通の起動へ渡すことを確かめる。
-    共通の起動はPythonのバージョン照会と全ての試行で要求の期限を共有し、最初の起動の試行が上限のほぼ全てを受け取る。
-    共通の起動のPythonのバージョン、依存、起動し直しと期限は、ssh/remote_test.pyが独立した期待値で検証する。
-    pyfltr: allow-comment
-    """
     sent: list[tuple[list[str], float]] = []
 
     async def fake_run_ssh(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:

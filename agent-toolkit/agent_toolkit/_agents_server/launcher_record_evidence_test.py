@@ -1,10 +1,3 @@
-"""taskの生成本文から、公開された証拠の抽出までの記録の受け渡しを検証する。
-
-明示出所の選択は試験入力として固定する。文書を読む担当の意味判断は自動化しない。
-fixtureの形式はsession_evidence_user_events_test.pyの実記録由来の形に従う。
-Claude Code 2.1.295のoriginと、2026年8月〜10月のCodex rolloutのmessageを使う。
-"""
-
 from __future__ import annotations
 
 import json
@@ -15,9 +8,9 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import launch_requests, manager, mcp_tools, record_paths, state, status_file
+from agent_toolkit._agents_server import launch_requests, manager, mcp_tools, record_paths, shared_roots, state
 from agent_toolkit._common import task_documents
-from agent_toolkit._testing import agents_server_support, manager_conversation
+from agent_toolkit._testing import agents_server_support, legacy_status_files, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
@@ -72,7 +65,6 @@ def _evidence(
     if "--user-events" in arguments:
         saved = pathlib.Path(captured.out.splitlines()[0].removeprefix("保存先: "))
     else:
-        # 保存済み位置の単発照会は直接出力する公開仕様なので、検証成果物へ保持する。
         saved = directory / "selected-event.jsonl"
         saved.write_text(captured.out, encoding="utf-8")
     assert saved.is_absolute() and saved.is_file()
@@ -106,13 +98,12 @@ async def test_task_record_reaches_public_evidence(
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
     records = {name: _write_record(tmp_path, engine, name) for name in ("direct-parent", "ancestor", "other", "self")}
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
-        status_file.StatusFileIdentity("ancestor", "nested-writer.json", "direct-parent"),
+        shared_roots.StatusFileIdentity("ancestor", "nested-writer.json", "direct-parent"),
         state_root=tmp_path / "state",
-        aggregate_seconds=0,
     )
-    async with manager.AgentsServerManager(writer) as current:
+    async with legacy_status_files.serving(writer) as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -164,11 +155,6 @@ async def test_task_record_reaches_public_evidence(
 
 
 def _write_observation_record(directory: pathlib.Path, engine: str) -> pathlib.Path:
-    """既存tool_call_sessionがコピーした実記録の形で、発話を持たない観測記録を作成する。  pyfltr: allow-comment
-
-    形式の出所は_testing/session_evidence_support.pyのclaude_call/claude_resultと、
-    tool_call_sessionの2026年10月4日Codex rollout由来のfunction_call/outputである。
-    """
     command = "rg --files /isolated/repo"
     result = "a.py\nb.py\n"
     if engine == "claude":
@@ -217,9 +203,8 @@ async def test_task_record_reaches_public_observation_evidence(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], engine: str
 ) -> None:
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("CODEX_THREAD_ID", "observation-parent")
     transcript = _write_observation_record(tmp_path, engine)
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager(launcher="observation-parent") as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -269,7 +254,6 @@ async def test_task_record_reaches_public_observation_evidence(
         if engine == "claude":
             assert details[0]["input"] == {"command": "rg --files /isolated/repo"}
             assert details[1]["tool"] == "observation-call"
-            # Claudeのtool_result本文は公開照会で外側の空白を除いた形になる。
             assert details[1]["text"] == "a.py\nb.py"
         else:
             assert details[0]["input"] == {"cmd": "rg --files /isolated/repo"}
@@ -299,9 +283,8 @@ async def test_task_starts_with_record_shortage_without_substitute(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, availability: str
 ) -> None:
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    if availability != "unresolved":
-        monkeypatch.setenv("CODEX_THREAD_ID", "direct-parent")
-    async with manager.AgentsServerManager(None) as current:
+    launcher = None if availability == "unresolved" else "direct-parent"
+    async with manager.AgentsServerManager(launcher=launcher) as current:
         backend = _ObservedBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
@@ -313,7 +296,6 @@ async def test_task_starts_with_record_shortage_without_substitute(
             return record_paths.SessionRecord(engine, candidates) if availability == "ambiguous" else None
 
         monkeypatch.setattr(record_paths, "find_session_record", find_record)
-        monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
         started = await _start_task(monkeypatch, tmp_path, "request=github.com/example/repository=awi=記録を取得しない観測")
         assert started["session_id"] == "claude-session"
         context = _context(backend.prompts[0], tmp_path)

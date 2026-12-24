@@ -34,8 +34,9 @@ description: >
 
 ### 起動と受領確認
 
-1. `agent-toolkit:delegate/roles/exec-review.parent.md`に従い`agents_server.start`（`subagent_md_path: "exec-review"`）で起動する。
-   - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`を渡せばよく、計画・`review_contract`・指摘管理表の事前作成は不要。
+1. `agent-toolkit:delegate/roles/exec-review.parent.md`に従い`agents_server.start`（`role: "exec-review"`）で起動する。
+   - 単一AWIでは`レビュー基準: WI`・`WI記録`・`開始時のHEAD`・`対象HEAD`を渡せばよく、計画・指摘管理表の事前作成は不要。
+     レビュー担当は、WIの本文を自分で開いて要求を確かめる。
    - 処理の順序を変えた時（`agent-toolkit:implement/references/pre-check.md`「順序を変える時」）は、`order-review`を並行して1回起動する。
    - 画面差分がある場合は`ui-ux-review`を並行起動し、公開インターフェースを新設し、自分で使ってみるだけでは初めての人の迷いや誤用が分からない時は`usage-trial`を起動する（読者別探索はレビュー担当側が担う）。
      比較画像を読む観点は前回の指摘の再確認を含めて毎回新しいセッションに渡し、前回確認版と今回の画像のパスを添える。
@@ -45,26 +46,16 @@ description: >
 
 ### 複数の計画やWI外の条項を基準にする時
 
-複数計画を束ねる場合、WI外の追加認可条項がある場合、計画なしCI修正のように基準の条項を明示して固定したい場合だけ、次の形の`review_contract`を渡す。
-単一条項は、`条項`・`内容`・`出典`の3行の文字列で渡してもよい。
-
-```markdown
-## 条項1
-
-- 条項: <対象と判定内容>
-- 内容: <契約本文、または参照: <絶対パス>#<見出し>>
-- 出典: <明示入力の出所>
-
-## 判定対象外commit
-
-- <完全OID>: <認可根拠と対象範囲>
-```
+複数の計画は、`計画`へ絶対パスのJSON配列で渡す。
+WIにない認可・基準や、判定の対象から外すcommitがある時は、`WI記録`へ、対象のWIのファイル名（`対象WI:`の行。なければ`記録なし`）に続けて書く。
+基準ごとに、判定する内容と出典（逐語か、ファイルの絶対パスと見出し）を、外すcommitは完全OIDと認可の根拠を書く。
+再レビューの前に認可が加わった時も、同じように`WI記録`で渡す。
 
 ### 指摘管理表
 
 指摘と応答を追跡するレビュー指摘管理表（7列TSV）は`atk review-table`で操作し、初回レビュー担当が指摘登録時に`atk review-table init`で作成する（指摘0件の単一AWIレビューでは表ファイルなしで完了してよい）。
 レビュー指摘ではない実装側の自主メモ（条件除外や競合解消の記録）を表へ残す時だけ、箇所列を`担当の記録:`で書き始める。
-計画の表は統合か引き渡しの前に`atk wi-processing-lists commit`で保存し、計画のないレーンのWI単独の表は`atk lane integrate`が保存する。
+計画の表は`atk lane submit`の前に`atk wi-processing-lists commit`で保存し、計画のないレーンのWI単独の表は、統合先へ取り込む`atk lane submit`が保存する。
 
 ### 返却に含まれる既存不良の受領
 

@@ -24,7 +24,6 @@ def _body(path: pathlib.Path) -> str:
 
 
 def _declared_documents(role: str) -> dict[pathlib.Path, task_documents.StartupDocument]:
-    """役割文書の`startup_documents`が宣言した資料を、このリポジトリの実体のパスで返す。"""
     declaration = task_documents.read_declaration(task_documents.require_role_document(SERVER_PLUGIN_ROOT, role))
     assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
     documents: dict[pathlib.Path, task_documents.StartupDocument] = {}
@@ -35,7 +34,6 @@ def _declared_documents(role: str) -> dict[pathlib.Path, task_documents.StartupD
 
 
 def _assert_only_declared_bodies(prompt: str, delivered: set[pathlib.Path]) -> None:
-    """宣言して届けた資料の全文だけが本文に入り、他のスキル資料の全文は入らない。"""
     for path in delivered:
         assert _body(path) in prompt, path
     roles = task_documents.role_document_directory(SERVER_PLUGIN_ROOT)
@@ -134,7 +132,6 @@ async def test_revised_document_is_delivered_on_next_launch(monkeypatch: pytest.
 
 @pytest.mark.asyncio
 async def test_missing_declared_document_rejects_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """宣言した資料が実在しない役割は、委譲先を起動せずに失敗する。"""
     role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:sample/references/absent.md\n")
     with pytest.raises(Exception, match="absent.md"):
         await _delivered(monkeypatch, tmp_path, str(role), {"対象": "値"})
@@ -143,7 +140,6 @@ async def test_missing_declared_document_rejects_launch(monkeypatch: pytest.Monk
 def test_missing_document_in_selected_installation_names_repair(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """Claude Codeの導入一覧から選んだ導入先に資料が欠けていれば、同じscopeの導入を修復する操作を示して失敗する。"""
     toolkit = tmp_path / "cache/mine/agent-toolkit/9"
     basics = tmp_path / "basics"
     (basics / "skills/sample/references").mkdir(parents=True)

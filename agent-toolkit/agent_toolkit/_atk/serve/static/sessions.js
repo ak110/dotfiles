@@ -1,5 +1,4 @@
 import {bindSearchScopeTooltip, formatDisplayTime, identifierElement, readFailure} from "./common.js";
-// セッション画面。左ペインで保存済み記録を選び、右ペインへ発話を時系列に表示する。
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
@@ -25,7 +24,6 @@ let fullTextRequest = null;
 let fullTextStatus = "";
 let searchInterrupted = false;
 const expandedKeys = new Set();
-// 画面DOMの参照は初回の`init`で確定する。
 let listEl = null;
 let warningsEl = null;
 let filterEl = null;
@@ -50,8 +48,6 @@ function matchesMetadata(entry) {
 }
 
 function treeRows() {
-  // 親と子の実行系（Claude CodeとCodex）は異なり得るため、親はホストとパスで検索し、子の実行系を検索条件に含めない。
-  // 記録のパスはホスト内で一意である。
   const byPath = new Map(sessions.map(entry => [JSON.stringify([entry.host, entry.path]), entry]));
   const children = new Map();
   const roots = [];
@@ -215,12 +211,6 @@ function renderSessions() {
   document.getElementById("sessions-sentinel").hidden = rows.length <= visibleLimit;
 }
 
-// 取得中に再び呼ばれた処理は新しいリクエストを並行して発行せず、進行中の取得の完了後に1回だけ取り直す。  // pyfltr: allow-comment
-// `refresh`通知は新しい記録の作成ごとに届き、一覧の取得より短い間隔で続くことがある。
-// リクエストを重ねるとサーバーで同じ走査が重なり、他の画面の応答も待たされる。  // pyfltr: allow-comment
-// 呼び出し元へは取り直しまで含めた完了を返す。
-// `operation`を渡すと、1回の実行を契機の受信から表示完了までの1件の操作として記録する。まとめた呼び出しは  // pyfltr: allow-comment
-// 最初の受信時刻から測り、実行待ちの時間を含める。`run`へは操作の`timing`（無ければ呼出し側の値）を渡す。
 function coalesced(run, operation = null) {
   let inFlight = null;
   let pending = null;
@@ -254,13 +244,11 @@ function coalesced(run, operation = null) {
   };
 }
 
-// 通知本文の配信時刻から受信までの経過ミリ秒を返す。読めなければ`undefined`。
 function payloadNotifyDelay(payload) {
   return Number.isFinite(payload?.published_at_ms) ? Date.now() - payload.published_at_ms : undefined;
 }
 
 const loadList = coalesced(fetchList);
-// 一覧の取得が選択中の記録の読み直しを始めた場合の、その完了。同じ回の再同期は詳細を重ねて取得せず、これを待つ。  // pyfltr: allow-comment
 let selectionCheck = null;
 let remoteRetry;
 const remoteFailures = new Map();
@@ -307,8 +295,8 @@ async function fetchList(timing = {}) {
     const listChanged = currentKeys.size !== previousKeys.size || [...currentKeys].some(key => !previousKeys.has(key));
     for (const key of expandedKeys) if (!currentKeys.has(key)) expandedKeys.delete(key);
     if (selected && previousKeys.has(sessionKey(selected)) && !currentKeys.has(sessionKey(selected))) {
-      // 一覧から外れても記録が消えたとは限らない。Codexのアーカイブと解除は記録のパスを変え、一覧は件数の上限で古い記録を外す。  // pyfltr: allow-comment
-      // 同じ記録の移動先が一覧にあれば選択を移し、無ければ記録を読み直して、見つからない時だけ選択を外す。  // pyfltr: allow-comment
+      // 一覧から外れても記録が消えたとは限らない。
+      // Codexのアーカイブと解除は記録のパスを変え、一覧は件数の上限で古い記録を外す。 pyfltr: allow-comment(外部制約)
       const previous = previousSessions.find(entry => isSelectedSession(entry));
       const moved = previous?.session_id ? sessions.filter(entry => entry.host === previous.host
         && entry.engine === previous.engine && entry.session_id === previous.session_id) : [];
@@ -353,9 +341,6 @@ function clearMissingSelection(target) {
   if (location.pathname.endsWith("/sessions") && location.search) history.replaceState({atkSession: true}, "", location.pathname);
 }
 
-// 通知は2種類ある。`refresh`は一覧の再取得を促し、選択中の記録も取り直す。
-// `record`は記録1件の更新を示す。選択中の記録自身と、親の集計へ含める子孫の更新を取り込む。
-// JSONとして解析できない本文と他の種類は処理しない。
 function changesSelectedFamily(message) {
   if (!selected || detail.isChild()) return false;
   const current = sessions.find(item => isSelected(selected, item));
@@ -384,7 +369,6 @@ const openSession = (...args) => detail.openSession(...args);
 const refreshSelectedDetail = (...args) => detail.refreshSelectedDetail(...args);
 
 const refreshFromRecord = coalesced(refreshSelectedDetail, "record-reload");
-// 最初の一覧が届くまで、選択中の記録の子孫かどうかを判定できない。  // pyfltr: allow-comment
 const pendingFamily = new Set();
 const SSE_MESSAGE_HANDLERS = {
   observation: payload => document.dispatchEvent(new CustomEvent("atk-observation", {detail: payload})),
@@ -405,8 +389,6 @@ let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
 
 function subscribeEvents() {
-  // HTTPのopenより後に購読キューが登録されるため、登録の合図を初期取得の同期点にする。
-  // 上限後の遅い登録と再接続では、購読していない間の変更を取り直す。
   connectEvents("/api/sessions/events", {
     subscribed: () => {
       document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}));
@@ -425,7 +407,6 @@ const resyncFromServer = coalesced(async (timing) => {
   await loadList({timing});
   const check = selectionCheck;
   selectionCheck = null;
-  // 購読が遅れた間の更新を取り直すときも、取得中の初回本文は捨てずに先に表示する。  // pyfltr: allow-comment
   if (initialDetail) await initialDetail;
   await (check ?? refreshSelectedDetail(timing));
 }, "external-reload");

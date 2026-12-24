@@ -62,7 +62,6 @@ _PHASE_LABELS: dict[RecoveryPhase, str] = {
 
 
 async def _send_to_tui(front: RpcChannel, message: RpcMessage) -> None:
-    # 終了したTUIへの送信は接続リセットで失敗する。中継の終了は受信側が切断として判断する。
     with contextlib.suppress(ConnectionError):
         await front.send(message)
 
@@ -107,7 +106,6 @@ class RecoveryBridge:
         self._deferred_mcp.clear()
 
     def daemon_generation(self) -> tuple[int, str] | None:
-        """nativeの現行世代を返す。所有TUIの終了と再起動の競合にも使用する。"""
         return self._generation()
 
     async def wait_tui_closed(self) -> None:
@@ -165,7 +163,7 @@ class RecoveryBridge:
             return None
         if not content:
             # native 0.166はO_CREAT|O_EXCLで空の予約ファイルを作成してから、
-            # 完全なJSONを別inodeからrenameする。予約状態は世代として使用しない。
+            # 完全なJSONを別inodeからrenameする。予約状態は世代として使用しない。 pyfltr: allow-comment(外部制約)
             now = time.monotonic()
             if self._generation_error_since is None:
                 self._generation_error_since = now
@@ -174,9 +172,8 @@ class RecoveryBridge:
             return None
         self._generation_error_since = None
         value = json.loads(content)
-        # 停止対象の指定には使わず、native自身が公開した世代の変化だけを観測する。
         # nativeのPidRecordはprocessIdentityを省略可能とし、Linux・macOS以外（Windows）では書かない。
-        # 全OSで書くprocessStartTimeを、その場合の同じ世代の識別に使う。
+        # 全OSで書くprocessStartTimeを、その場合の同じ世代の識別に使う。 pyfltr: allow-comment(外部制約)
         identity = value.get("processIdentity") if isinstance(value, dict) else None
         if identity is None and isinstance(value, dict) and isinstance(value.get("processStartTime"), str):
             identity = value["processStartTime"]
@@ -200,9 +197,7 @@ class RecoveryBridge:
                     await self._relay(front)
         except Exception as error:  # noqa: BLE001  # サーバーcallbackの失敗を起動所有者へ返す
             if isinstance(error, PermissionError) and task not in self._authenticated:
-                # 未認証のローカル接続にはHTTP 401を返し、所有TUIの寿命へ作用させない。
                 return
-            # サーバーcallbackの失敗を起動所有者へ返し、正常終了と区別する。
             assert self.failure is not None
             if not self.failure.done():
                 self.phase = RecoveryPhase.FAILED
@@ -279,7 +274,6 @@ class RecoveryBridge:
             if message.get("id") == identifier:
                 self._active_rpc = None
                 if "error" in message:
-                    # RPC本文は認証情報を含み得るため、例外に複製しない。
                     raise RuntimeError(f"Codexの{method}が失敗した。codex doctorで接続を確認して同じ会話をresumeする")
                 return message.get("result")
             await self._forward_native(front, message)
@@ -354,7 +348,6 @@ class RecoveryBridge:
         status = await server_status(request, thread, "agents_server")
         if status.get("runtimeStatus") == "failed":
             self._restore_pending = thread
-            # 再読み込みは予約なので次のターン境界まで接続が変わらない場合がある。 pyfltr: allow-comment
             try:
                 status = await self._mcp_recovery.queue_reload(request, thread, "agents_server") or status
             except RuntimeError, TimeoutError:

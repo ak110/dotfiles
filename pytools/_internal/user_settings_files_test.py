@@ -1,8 +1,4 @@
-"""`update-dotfiles`が読み書きするユーザーの設定ファイルを、どの形の内容でも同じに扱うことの試験。
-
-ユーザーが手で編集しうる設定を新しく扱う時は、`_CASES`へ足す。
-pyfltr: allow-comment
-"""
+"""ユーザーが手で編集しうる設定を新しく扱う時は、`_CASES`へ足す。 pyfltr: allow-comment(判断の理由)"""
 
 import dataclasses
 import json
@@ -36,8 +32,6 @@ _CLAUDE_SETTINGS = '{"enabledPlugins": {"sample@market": false}, "extraKnownMark
 
 @dataclasses.dataclass(frozen=True)
 class _Case:
-    """`path`の設定を`run`が読む。`output`は結果を書くファイルで、読むだけの処理ではNoneとする。  pyfltr: allow-comment"""
-
     name: str
     path: str
     content: str
@@ -175,7 +169,6 @@ def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _run(case: _Case, home: Path, content: bytes) -> tuple[object, str | None]:
-    """設定を`content`にして処理し、戻り値と書いた結果を返す。  pyfltr: allow-comment"""
     if case.output is not None:
         (home / case.output).unlink(missing_ok=True)
     path = home / case.path
@@ -187,7 +180,8 @@ def _run(case: _Case, home: Path, content: bytes) -> tuple[object, str | None]:
         return result, None
     output = home / case.output
     text = output.read_text(encoding="utf-8") if output.exists() else ""
-    # npmとsshは先頭のBOMも語の一部として読む。ほかの形式のアプリは先頭のBOMを読み飛ばす。  pyfltr: allow-comment
+    # npmとsshは先頭のBOMも語の一部として読む。ほかの形式のアプリは先頭のBOMを読み飛ばす。
+    # pyfltr: allow-comment(外部制約)
     return result, text.removeprefix("\ufeff") if output.suffix in {".json", ".toml"} else text
 
 

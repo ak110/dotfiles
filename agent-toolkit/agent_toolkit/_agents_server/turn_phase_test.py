@@ -1,5 +1,3 @@
-"""turnの区分（`TurnPhase`）と、区分ごとの扱いを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib

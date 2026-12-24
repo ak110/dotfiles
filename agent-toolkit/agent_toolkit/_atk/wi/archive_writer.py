@@ -68,7 +68,6 @@ def _candidate(notes: Path, path: str, head: str, blob: str, history: _History) 
     state = metadata.get("state")
     if not kind or state not in (WI_STATE_ADOPTED, WI_STATE_REJECTED) or not metadata.get("target_repo"):
         return None
-    # 未確認の返事は判断待ちに出し続けるため、確認まで現物を残す。  pyfltr: allow-comment
     if uwi_thread.has_unconfirmed_reply(metadata):
         return None
     closed = filters.closed_timestamp(text, state, kind)
@@ -101,12 +100,10 @@ def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -
         existing = {k: v for k, v in wi_archive.records(notes).items() if k.startswith(month)}
         if additions.keys() & existing.keys():
             raise ValueError(f"退避台帳と現物に同じWIがあります: {month}")
-        # 作業中のindexもHEADも動かさず、送信できた分だけ通常の裏同期で取り込む。  # pyfltr: allow-comment
         changes = {item.path: None for item in additions.values()} | {ledger: wi_archive.encode(existing | additions)}
         commit = detached_commit.create(notes, head, changes, f"完了WIを退避: {ledger}（{len(additions)}件）")
         if _shared(notes) != head or changes.keys() & _dirty(notes):
             return None
-        # 同じcloneで確認と送信の間に再開が確定するのを防ぐ。別cloneの先着時は送り直さない。  # pyfltr: allow-comment
         try:
             detached_commit.send(notes, commit, detached_commit.upstream(notes))
         except subprocess.CalledProcessError:
@@ -172,7 +169,6 @@ def _record_path(notes: Path) -> Path:
 
 
 def _last_attempt(notes: Path) -> dict:
-    """終えたか失敗した最後の退避の日付（UTC）と失敗の理由を返す。なければ空。  pyfltr: allow-comment"""
     try:
         return json.loads(_record_path(notes).read_text(encoding="utf-8"))
     except OSError, ValueError:
@@ -191,7 +187,6 @@ def failure_today(notes: Path) -> str | None:
 
 
 def run_recorded(notes: Path) -> None:
-    """退避して結果を記録する。同期と重なって終えられなければ記録せず、次の同期でやり直させる。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
     reason = None
     try:

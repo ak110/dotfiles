@@ -1,5 +1,3 @@
-"""公開前にghの投稿内容を取り出して照合し、読めなかった内容は照合していないと知らせる。  pyfltr: allow-comment"""
-
 import codecs
 import contextlib
 import dataclasses
@@ -43,7 +41,6 @@ _GIST_FLAGS = {"--desc", "-d", "--filename", "-f"}
 _GIST_FILE_FLAGS = {"--add", "-a"}
 _CD_COMMANDS = {"cd", "chdir", "sl", "pushd", "set-location", "push-location"}
 _POWERSHELL_READERS = ("get-", "test-", "select-", "write-", "resolve-", "cat", "gc", "type", "gh", "git")
-# 内容を読んだコマンド置換を、引数の中で指す文字の先頭。  # pyfltr: allow-comment
 _FIRST_SUBSTITUTION = 0xF0000
 _UNREAD_VALUE = re.compile(rf"[{STATIC_UNKNOWN}\U000f0000-\U000ffffd]")
 
@@ -61,8 +58,6 @@ class _Substitution(NamedTuple):
 
 
 class _Write(NamedTuple):
-    """同じコマンドで先に書くファイル。`replaces`は、`conditions`が満たされた時に元の内容を消すか。  pyfltr: allow-comment"""
-
     path: Path
     parts: tuple[_Part, ...]
     replaces: bool = False
@@ -74,19 +69,15 @@ class _Post:
     tokens: tuple[str, ...]
     position: CwdResolution
     stdin: tuple[_Part, ...] | None = None
-    """標準入力の内容。何も渡していないか、渡すものが分からなければ`None`。  pyfltr: allow-comment"""
 
     substitutions: Mapping[str, _Substitution] = dataclasses.field(default_factory=dict)
-    """`tokens`の中の文字が指すコマンド置換の出力。  pyfltr: allow-comment"""
 
     writes: tuple[_Write, ...] = ()
-    """同じコマンドで先に行う書き込み。古い順に並べる。  pyfltr: allow-comment"""
 
     conditions: frozenset[object] = frozenset()
 
 
 def _known(location: str, text: str, post: _Post) -> Iterator[_Part]:
-    """引数に直接書いた値と、その中のコマンド置換の出力を返す。  pyfltr: allow-comment"""
     yield Content(location, text)
     for mark in _UNREAD_VALUE.findall(text):
         found = post.substitutions.get(mark)
@@ -94,7 +85,6 @@ def _known(location: str, text: str, post: _Post) -> Iterator[_Part]:
 
 
 def _located(location: str, parts: Iterable[_Part]) -> Iterator[_Part]:
-    """読めない所を、投稿の引数の名前で示す。  pyfltr: allow-comment"""
     return (part if isinstance(part, Content) else _Unread(location) for part in parts)
 
 
@@ -118,7 +108,6 @@ def _file_content(flag: str, value: str, post: _Post, *, payload: bool = False) 
     if path is None:
         yield _Unread(flag)
         return
-    # 投稿の前に必ず行う上書きだけが、前の内容を消す。ほかは、書いた内容と元の内容の両方を読む。  # pyfltr: allow-comment
     writes = [write for write in post.writes if write.path == path]
     for write in reversed(writes):
         yield from _located(flag, write.parts)
@@ -212,7 +201,6 @@ def _value_flags(positionals: list[str]) -> set[str]:
 
 
 def _arguments(tokens: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
-    # 宛先オプションはコマンド名の前後に置ける。本文などの値は位置引数から除く。  pyfltr: allow-comment
     positionals = []
     repo = None
     it = iter(tokens)
@@ -261,7 +249,6 @@ def _contents(args: tuple[str, ...], post: _Post) -> Iterator[_Part]:
     if args[0] == "gist":
         for flag, value in _options(tokens, _GIST_FLAGS):
             yield from _known(flag, value, post)
-        # 編集は、番号の次の引数と`--add`のファイルを読む。どちらもなければ内容を送らない。  # pyfltr: allow-comment
         added = [path for _, path in _options(tokens, _GIST_FILE_FLAGS)]
         for path in [*args[3:], *added] if args[1] == "edit" else args[2:] or ("-",):
             yield from _file_content("gist", path, post)
@@ -302,7 +289,6 @@ def _is_post(args: tuple[str, ...], post: _Post) -> bool:
 
 
 def _may_mutate(query: str, post: _Post) -> bool:
-    """読めない所があれば、読めた先頭が読み取りの操作でない限り、更新とみなす。  pyfltr: allow-comment"""
     parts = list(_file_content("query", query[1:], post) if query.startswith("@") else _known("query", query, post))
     text = "\n".join(_UNREAD_VALUE.sub("", part.text) for part in parts if isinstance(part, Content)).lstrip()
     unread = any(isinstance(part, _Unread) for part in parts)
@@ -310,7 +296,6 @@ def _may_mutate(query: str, post: _Post) -> bool:
 
 
 def _output(post: _Post) -> tuple[_Part, ...]:
-    """`cat <ファイル>`・`echo`・`tee`などが標準出力へ書く内容を返す。ほかのコマンドの出力は読めない。  pyfltr: allow-comment"""
     name, *args = post.tokens
     if name in _SILENT_COMMANDS:
         return ()
@@ -329,8 +314,6 @@ def _output(post: _Post) -> tuple[_Part, ...]:
 
 
 class _BashFlow:
-    """1つのBashコマンドの中で、出力がコマンド置換・パイプ・ファイルのどこへ渡るかを順に追う。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.substituted: dict[SubstitutionScope, tuple[_Part, ...]] = {}
         self.pipes: dict[SubstitutionScope | None, tuple[StdoutConnection, tuple[_Part, ...]]] = {}
@@ -348,7 +331,6 @@ class _BashFlow:
         for token, scopes in zip(invocation.variable_tokens, invocation.token_substitutions, strict=True):
             if scopes:
                 parts = [part for found in scopes for part in self._substituted(found)]
-                # 置換の数を超える読めない所は、読めない変数である。  # pyfltr: allow-comment
                 if token.count(STATIC_UNKNOWN) > len(scopes):
                     parts.append(_Unread(""))
                 mark = chr(_FIRST_SUBSTITUTION + len(marks))
@@ -374,7 +356,6 @@ class _BashFlow:
         return tuple(parts)
 
     def record(self, invocation: BashInvocation, post: _Post) -> None:
-        """呼び出しの出力を、渡す先へ加える。  pyfltr: allow-comment"""
         if invocation.function_call:
             return
         scope = _substitution_scope(invocation)
@@ -383,11 +364,9 @@ class _BashFlow:
         if post.tokens:
             content = _output(post)
         else:
-            # `$(<file)`は読めない。代入だけの文と`> file`は何も出力しない。  # pyfltr: allow-comment
             content = () if invocation.standalone_assignments or connection is not None else (_Unread(""),)
         if post.tokens[:1] == ("tee",):
             options = [value for value in post.tokens[1:] if value.startswith("-")]
-            # 追記を含まないと分かる指定だけを、上書きとみなす。  # pyfltr: allow-comment
             replaces = all(re.fullmatch(r"--|-[ip]+|--[io].*", option) for option in options)
             for value in post.tokens[1:]:
                 if value not in options and (path := _absolute(value, post.position)) is not None:
@@ -414,7 +393,8 @@ def _substitution_scope(invocation: BashInvocation) -> SubstitutionScope | None:
 
 def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
     flow = _BashFlow()
-    # 変数で名前を渡すコマンドが場所を移すことはまれなので、元の場所のファイルを読む。  # pyfltr: allow-comment
+    # 変数で名前を渡すコマンドが場所を移すことはまれなので、元の場所のファイルを読む。
+    # pyfltr: allow-comment(判断の理由)
     for invocation, position in bash_invocation_cwds(command, cwd, effects=True, script_bodies=True, unknown_moves=False):
         post = flow.post(invocation, position)
         if post.tokens and Path(post.tokens[0]).name in {"gh", "gh.exe"}:
@@ -423,7 +403,6 @@ def _bash_posts(command: str, cwd: str) -> Iterator[_Post]:
 
 
 def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
-    """投稿のほかに書き換えうるファイルは、今の内容に加えて、読めない内容もあるものとして扱う。  pyfltr: allow-comment"""
     commands, outputs = powershell_commands(command)
     names = [Path(tokens[0].replace("\\", "/")).name.lower() for tokens in commands]
     position = CwdResolution(cwd, bool(cwd) and _CD_COMMANDS.isdisjoint(names))
@@ -437,7 +416,7 @@ def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
     writes = tuple(_Write(path, (_Unread(""),)) for path in paths if path is not None)
     for name, tokens in zip(names, commands, strict=True):
         if name in {"gh", "gh.exe"}:
-            # `\`はパスの区切りなので、Windows以外でも同じパスとして読めるよう直す。  # pyfltr: allow-comment
+            # `\`はパスの区切りなので、Windows以外でも同じパスとして読めるよう直す。 pyfltr: allow-comment(判断の理由)
             yield _Post(tuple(token.replace("\\", "/") for token in tokens), position, writes=writes)
 
 

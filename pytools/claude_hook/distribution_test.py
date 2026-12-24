@@ -44,7 +44,6 @@ def _run_hook(subcommand: str, payload: object) -> subprocess.CompletedProcess[s
 
 class TestDistributionPath:
     def test_registered_subcommands_run_without_traceback(self):
-        """登録済みの各サブコマンドがtracebackなしで終了する。"""
         subcommands = _registered_subcommands()
         assert subcommands
         for subcommand in subcommands:
@@ -53,7 +52,6 @@ class TestDistributionPath:
             assert "Traceback" not in result.stderr
 
     def test_powershell_directive_check_warns(self):
-        """必須ディレクティブを欠くPowerShellの書き込みが、終了コード0のまま警告を返す。"""
         result = _run_hook(
             "pretooluse",
             {

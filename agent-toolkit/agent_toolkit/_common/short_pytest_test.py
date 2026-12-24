@@ -29,7 +29,7 @@ def _project(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib
     [
         (["a_test.py::test_sample"], True),
         (["a_test.py", "b_test.py"], True),
-        (["a_test.py::test_sample"] * 5, False),  # 記録の合計が50秒で上限を超える  pyfltr: allow-comment
+        (["a_test.py::test_sample"] * 5, False),
         (["b_test.py"] * 5, True),
         (["b_test.py"] * 6, False),
         ([], False),
@@ -158,7 +158,6 @@ def test_launch_mark_is_read_once_and_not_inherited(monkeypatch: pytest.MonkeyPa
 def test_priority_request_takes_the_filled_short_slot_before_an_earlier_normal_waiter(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """専用の枠を埋めて通常の要求を待たせた後の優先の要求が先に枠を取り、保持者は中断されない。  pyfltr: allow-comment"""
     monkeypatch.setattr(short_pytest, "lock_dir", lambda: tmp_path / "locks")
     order: list[str] = []
     release = threading.Event()

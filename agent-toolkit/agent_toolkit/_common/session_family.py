@@ -94,7 +94,6 @@ class _RecordMetadata(NamedTuple):
 
 
 def _metadata_records(path: Path, recoveries: list[_RecordRecovery]) -> Iterator[_Record]:
-    """メタ走査用にAGYの呼出と結果を対応させ、待機中はIDとツール名だけを保つ。"""
     pending: deque[dict[str, str]] = deque()
     for index, record in enumerate(_iter_record_lines(str(path), recoveries)):
         entry = record.entry
@@ -115,7 +114,6 @@ def _metadata_records(path: Path, recoveries: list[_RecordRecovery]) -> Iterator
 
 
 def _scan_record_metadata(path: Path) -> _RecordMetadata:
-    """全期間の関係と期間判定に必要な値を逐行抽出し、読込失敗時は途中結果を破棄する。"""
     recoveries: list[_RecordRecovery] = []
     runtime: _Runtime | None = None
     priority: dict[_Runtime | None, int] = {None: 0, "claude": 1, "codex": 2, "agy": 3, "opencode": 4}
@@ -240,7 +238,6 @@ def _thread_id_from_mapping(value: Any) -> str | None:
 
 
 def _agents_server_call_ids(records: list[_Record]) -> set[str]:
-    """ClaudeとCodexの直接呼び出し形式にある起動ツールの呼び出しIDを返す。"""
     call_ids: set[str] = set()
     for record in records:
         message = record.entry.get("message")
@@ -266,7 +263,6 @@ def _agents_server_call_ids(records: list[_Record]) -> set[str]:
 
 
 def _codex_mcp_start_item(entry: dict[str, Any]) -> dict[str, Any] | None:
-    """Codexのexec経由で完了したagents_server起動項目を返す。"""
     payload = entry.get("payload")
     item = payload.get("item") if isinstance(payload, dict) else None
     if (
@@ -292,10 +288,6 @@ def _thread_ids_from_record(
     record: _Record,
     agents_server_call_ids: set[str],
 ) -> list[str]:
-    """Claude transcriptとCodex rolloutから委譲先のsession識別子を抽出する。
-
-    識別子は実行系をまたいで一意であるため、呼び出しに現れる実行系の指定は取り出さない。
-    """
     entry = record.entry
     found: list[str] = _native_agent_thread_ids(entry) if "SubAgentActivity" in record.text else []
 
@@ -352,7 +344,6 @@ def _thread_ids_from_record(
 
 
 def _delegation_output_call_id(record: _Record, agents_server_call_ids: set[str]) -> str | None:
-    """agents_server起動に対応するCodexの出力レコードから呼び出しIDを返す。"""
     payload = record.entry.get("payload")
     if not isinstance(payload, dict) or payload.get("type") not in ("custom_tool_call_output", "function_call_output"):
         return None
@@ -361,10 +352,8 @@ def _delegation_output_call_id(record: _Record, agents_server_call_ids: set[str]
 
 
 def _native_agent_thread_ids(value: Any) -> list[str]:
-    """Codexの`SubAgentActivity.agent_thread_id`を構造化フィールドから再帰取得する。
-
-    全記録行の全要素を辿るため、要素ごとの再帰呼び出しとリストの生成を避けて明示的なスタックで走査する。
-    数MBの記録の詳細表示で、この走査が所要の大半を占めていた。並びは再帰と同じく、親の要素を子の要素より先に深さ優先で並べる。
+    """全記録行の全要素を辿るため、要素ごとの再帰呼び出しとリストの生成を避けて明示的なスタックで走査する。
+    数MBの記録の詳細表示で、この走査が所要の大半を占めていた。 pyfltr: allow-comment(判断の理由)
     """
     found: dict[str, None] = {}
     stack: list[Any] = [value]
@@ -385,10 +374,6 @@ def _native_agent_thread_ids(value: Any) -> list[str]:
 
 
 def _resolve_claude_transcript(session_id: str) -> Path:
-    """Claude Codeのセッション識別子から親transcriptを1件解決する。
-
-    委譲先の記録の解決と同じ探索を使い、Claude Codeの`projects`配下にある親セッションの記録だけを受理する。
-    """
     found = _record_paths.find_session_record(session_id)
     if found is None or found.engine != "claude":
         raise ValueError(f"対象記録を解決できない: Claude Codeのセッション識別子{session_id}に一致する記録が無い")
@@ -406,10 +391,6 @@ def _session_path(
     codex_home: str | None = None,
     session_resolver: Callable[[str], tuple[Path, _Runtime] | None] | None = None,
 ) -> tuple[Path, _Runtime] | None:
-    """委譲先の記録を`atk agents logs`と共有する解決処理で探し、記録と実行系を返す。
-
-    Codexの記録が複数一致する場合は、別の委譲先の記録を混入させないよう解決できない扱いとする。
-    """
     if session_resolver is not None:
         return session_resolver(session_id)
     found = _record_paths.find_session_record(session_id, codex_home=Path(codex_home) if codex_home else None)
@@ -427,7 +408,6 @@ def _subagent_records(
     modified_since: datetime.datetime | None = None,
     record_loader: Callable[[str], _RecordLoad] = _load_records_checked,
 ) -> list[_CollectedRecord]:
-    """Claude記録に付随するサブエージェント記録をファイル名順で返す。"""
     if source.runtime != "claude":
         return []
     subagent_dir = source.path.with_suffix("") / "subagents"
@@ -597,7 +577,6 @@ def _collect_records(
 
 
 def _codex_thread_id_from_records(records: list[_Record]) -> str | None:
-    """Codex記録の物理metadataからthread IDを返す。"""
     for record in records:
         entry = record.entry
         payload = entry.get("payload")
@@ -623,7 +602,6 @@ def _physical_record_id(path: Path, records: list[_Record], runtime: _Runtime | 
 
 
 def _codex_record_thread_id(item: _CollectedRecord) -> str | None:
-    """Codex記録が属するthread IDを物理metadataから返す。"""
     if item.runtime != "codex":
         return None
     return _codex_thread_id_from_records(item.records)

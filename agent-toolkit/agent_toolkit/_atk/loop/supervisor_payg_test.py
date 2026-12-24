@@ -1,5 +1,3 @@
-"""従量課金だけで起動したオーケストレーターが止まり続ける時の、接続の切り替え。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -23,7 +21,6 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
 
 @pytest.fixture(name="supervisor")
 def _supervisor(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> sv.Supervisor:
-    """週次枠が尽きたClaudeとCodexを従量課金だけで試すスーパーバイザー。  pyfltr: allow-comment"""
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: True)
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     supervisor.state.rejected_engines = {"claude": _RELEASE, "codex": _RELEASE + 3600}
@@ -39,7 +36,6 @@ def _stop(
     connection: str = "payg",
     quota: quota_failure.Failure | None = None,
 ) -> None:
-    """オーケストレーターを起動し、1分後の点検で会話の失敗を見せる。  pyfltr: allow-comment"""
     if supervisor.state.orchestrator is None:
         assert supervisor.step(at, "gen-1") == "continue"
     current = supervisor.state.orchestrator
@@ -58,7 +54,6 @@ def _paused(supervisor: sv.Supervisor) -> bool:
 def test_repeated_stops_on_one_payg_connection_drop_only_that_connection(
     supervisor: sv.Supervisor, ops: FakeOps, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """2026-12-14、従量課金のClaudeで起動した第72〜75世代が続けて止まり、休止で約1時間巡回しなかった。  pyfltr: allow-comment"""
     for index in range(sv.FAILURE_LIMIT - 1):
         _stop(supervisor, ops, NOW + index * _STEP)
         assert not _paused(supervisor) and not supervisor.state.rejected_payg
@@ -73,7 +68,6 @@ def test_repeated_stops_on_one_payg_connection_drop_only_that_connection(
     output = capsys.readouterr().out
     assert "claudeの従量課金" in output and sv.clock(_RELEASE) in output
 
-    # 切り替えた後は数え直し、もう一方の従量課金も続けて止まればそれも外す。  # pyfltr: allow-comment
     for index in range(sv.FAILURE_LIMIT - 1):
         _stop(supervisor, ops, NOW + (3 + index) * _STEP, engine="codex")
         assert not _paused(supervisor) and "codex" not in supervisor.state.rejected_payg
@@ -107,7 +101,6 @@ def test_mixed_stops_pause_as_before(supervisor: sv.Supervisor, ops: FakeOps, ot
 
 
 def test_payg_chosen_without_the_request_pauses_as_before(supervisor: sv.Supervisor, ops: FakeOps) -> None:
-    """通常の候補のまま従量課金が選ばれた会話は、従量課金を外しても次の候補が変わらない。  pyfltr: allow-comment"""
     del supervisor.state.rejected_engines["claude"]
     for index in range(sv.FAILURE_LIMIT):
         _stop(supervisor, ops, NOW + index * _STEP)
@@ -134,7 +127,6 @@ def test_old_stops_neither_pause_nor_drop(supervisor: sv.Supervisor, ops: FakeOp
 
 
 def test_quota_stop_keeps_its_own_handling(supervisor: sv.Supervisor, ops: FakeOps) -> None:
-    """残高不足の停止は回数に数えず、1回で従量課金を外す。  pyfltr: allow-comment"""
     rejected = {"payg": quota_failure.Connection(quota_failure.CREDIT_SHORTAGE)}
     quota = quota_failure.Failure(quota_failure.CREDIT_SHORTAGE, engine="claude", connections=rejected)
     _stop(supervisor, ops, NOW, quota=quota)
@@ -146,7 +138,6 @@ def test_quota_stop_keeps_its_own_handling(supervisor: sv.Supervisor, ops: FakeO
 def test_request_seen_with_a_changed_choice_keeps_only_the_common_engines(
     supervisor: sv.Supervisor, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受付は最初の要求を使うため、照会の間に変わった指定で起動したとはみなさない。  pyfltr: allow-comment"""
     key = f"orchestrator:{supervisor.state.launch_attempt}"
     monkeypatch.setattr(payg_launch, "available", lambda engine, _role: engine == "codex")
     ops.launch_results[key] = "unknown"

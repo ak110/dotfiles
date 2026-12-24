@@ -1,5 +1,3 @@
-"""rules_contextの契約テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -66,7 +64,6 @@ def test_conversation_identity_notice_is_limited_to_claude_main(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Claude委譲先とCodexへメイン自身の記録取得の通知を配送しない。"""
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     if delegated:
@@ -136,11 +133,6 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """委譲先へは圧縮の後だけ、起動の本文の原本と役割文書の読み直しを1行で求める。メインへは渡さない。
-
-    委譲先は`agents_server`の環境変数か、組み込みの委譲機能の子が入力に持つ`agent_id`で判定する。
-    委譲先の起動時は起動の本文かSubagentStartが入口を届けるため、案内を重ねない。
-    """
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_RUN_SKILL_ID", raising=False)
@@ -163,7 +155,6 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     assert (re.search(r"操作の承認[^。]*AskUserQuestion", output) is not None) == interactive
     assert ("ユーザー向けの本文は最終応答に書いてください" in output) == (host == "claude" and not delegated and without_screen)
     assert output.count(notice_text.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)
-    # 組み込みの子はシステムプロンプトで受け取らないため、SessionStartで届ける。  # pyfltr: allow-comment
     in_system_prompt = host == "claude" and environment is not None and agent_id is None
     assert ("起動部分: " in output) is not in_system_prompt
     if delegated:

@@ -22,8 +22,6 @@ _ACCOUNT = usage_refresh.codex_permission_account({"account": {"email": _EMAIL}}
 
 
 class _Account:
-    """複数の端末が共有するCodexのアカウント。消費の結果はスキーマの4値の意味に従う。  pyfltr: allow-comment"""
-
     def __init__(self, *, used: float = 100, credits: int = 1) -> None:
         self.used = used
         self.credits = credits
@@ -368,7 +366,6 @@ async def test_reset_permission_follows_the_authenticated_account(monkeypatch, o
 @pytest.mark.parametrize("recovered", [False, True], ids=["still-exhausted", "early-recovery"])
 @pytest.mark.asyncio
 async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, monkeypatch, recovered) -> None:
-    """予定より前の回復は権利を使わずに待機を解き、回復していなければ解除予定まで待ち続ける。  pyfltr: allow-comment"""
     from agent_toolkit._common import codex_usage_limit
 
     _settings(False)
@@ -408,7 +405,6 @@ async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, 
 
 @pytest.mark.asyncio
 async def test_five_hour_exhaustion_alone_does_not_use_the_weekly_reset(tmp_path, monkeypatch) -> None:
-    """5時間枠だけの枯渇では、許可と在庫があっても週次枯渇のリセットを送らない。  pyfltr: allow-comment"""
     from agent_toolkit._common import codex_usage_limit
 
     _settings(True)
@@ -470,7 +466,6 @@ def _save_hold(window_end: float | None, *, account: str = "known") -> None:
 )
 @pytest.mark.asyncio
 async def test_hold_keeps_the_right_for_the_same_weekly_window(monkeypatch, case, consumed):
-    """温存は同じアカウントの同じ週窓の間だけ消費を止め、判断全体の版や見直しの期限では解けない。  pyfltr: allow-comment"""
     from agent_toolkit._atk import usage_control
     from agent_toolkit._common import usage_allocation
 
@@ -508,7 +503,6 @@ async def test_hold_keeps_the_right_for_the_same_weekly_window(monkeypatch, case
 
 @pytest.mark.parametrize("jitter", [1, -1])
 def test_idempotency_key_ignores_jitter_of_the_same_window(jitter):
-    """同じ窓の解除予定の揺れでは同じキーになり、別の窓とアカウントでは別のキーになる。  pyfltr: allow-comment"""
     resets_at = 1_799_193_339 - 1_799_193_339 % 3600 + 600
     key = codex_auto_reset.idempotency_key("known", resets_at)
     assert codex_auto_reset.idempotency_key("known", resets_at + jitter) == key

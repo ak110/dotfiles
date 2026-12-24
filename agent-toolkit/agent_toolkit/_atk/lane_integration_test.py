@@ -1,5 +1,3 @@
-"""lane integrationの契約を検証する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -12,21 +10,18 @@ import pytest
 from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import (
-    lane,
     lane_integration,
     lane_integration_input,
     lane_integration_steps,
     lane_records,
     run_script,
 )
-from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
-    _verify_with,
 )
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes, hold_leases, lane_wi
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, lane_wi
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -140,69 +135,6 @@ def test_stash_header_does_not_hide_worktree_changes(tmp_path: pathlib.Path) -> 
     assert not lane_integration_input.has_worktree_changes(repo)
     (repo / "# stash 1").touch()
     assert lane_integration_input.has_worktree_changes(repo)
-
-
-@pytest.mark.cpu_limit(4.0, reason="別リポジトリと複数所有の登録・拒否および実Git統合後の候補内容を確かめる。")
-def test_integrate_uses_registered_composed_candidate(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
-    source = pathlib.Path(record["worktree"])
-    (source / "work.txt").write_text("成果", encoding="utf-8")
-    source_head = git_repository.commit_all(source, "成果")
-    allow_lanes(monkeypatch, 3)
-    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
-    assert code == 0, stderr
-    tree = pathlib.Path(candidate["worktree"])
-    git_repository.run_git(tree, "merge", "--ff-only", source_head)
-    (tree / "composed.txt").write_text("合成", encoding="utf-8")
-    head = git_repository.commit_all(tree, "合成")
-    target_base = git_repository.git_output(repo, "rev-parse", "HEAD")
-    code, _, stderr = _invoke(
-        capsys, *_integration_args(record, repo, source_head), "--candidate-record", candidate["record_path"]
-    )
-    assert code != 0 and "現在HEADがレビュー対象HEADと一致しない" in stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_base
-    unrelated = git_repository.init_repository(tmp_path / "other", initial_branch="main", commit_message="別のリポジトリ")
-    leased_wi = "20261023-000000-009.md"
-    hold_leases(monkeypatch, {leased_wi: "another-owner"})
-    for candidate_repo, allocation, rejection in (
-        (unrelated, ("--wi", lane_wi("lane-03")), "リポジトリ"),
-        (repo, ("--wi", leased_wi), "別の会話が所有して処理中"),
-    ):
-        monkeypatch.setenv(lane.SESSION_ENV, "another-owner")
-        code, foreign, stderr = _invoke(
-            capsys, "create", "--repo", str(candidate_repo), "--base-branch", "main", "--lane", "lane-03", *allocation
-        )
-        assert code == 0, stderr
-        with monkeypatch.context() as origin:
-            origin.setenv(lane.SESSION_ENV, "lane-test-session")
-            code, _, stderr = _invoke(
-                capsys, *_integration_args(record, repo, head), "--candidate-record", foreign["record_path"]
-            )
-        assert code != 0 and rejection in stderr
-        assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_base
-    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
-    session_registry.publish("candidate-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tree))
-    code, _, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--candidate-record", candidate["record_path"])
-    assert code != 0 and "書込所有に含まれない担当が稼働中" in stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_base
-    code, result, stderr = _invoke(
-        capsys,
-        *_integration_args(record, repo, head),
-        "--candidate-record",
-        candidate["record_path"],
-        "--writer-session",
-        "candidate-writer",
-        *_verify_with(["git", "diff", "--check", target_base, "HEAD"]),
-    )
-    assert code == 0 and result["integrated_head"] == head, stderr
-    assert (repo / "composed.txt").read_text(encoding="utf-8") == "合成"
-    assert git_repository.git_output(source, "rev-parse", "HEAD") == source_head
-    verification = json.loads(pathlib.Path(result["results"]["verification-0"]["record_path"]).read_text(encoding="utf-8"))
-    assert verification["timing"]["slot_waits"] is None
-    assert verification["verification_inputs"] is None
 
 
 @pytest.mark.cpu_limit(5.0, reason="実Gitの統合・途中停止・同じ入力での再試行・回収の状態列を通す。")

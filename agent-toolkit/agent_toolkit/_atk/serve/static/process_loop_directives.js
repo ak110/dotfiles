@@ -1,8 +1,8 @@
-import {BASE_PATH, formatDisplayTime, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {BASE_PATH, formatDisplayTime, requireAnswer, setBusy, textWithIdentifiers, unansweredText, loadingState} from "./common.js";
 import {writeRequest} from "./write_request.js";
-import {READING, keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
+import {createCurrentRead} from "./current_read.js";
+import {keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
 
-// pyfltr: allow-comment process-loop画面の「指示」。続けて守る指示と、レーンの段取りを見せる。
 const directivesButton = document.getElementById("process-loop-directives-button");
 const directivesState = document.getElementById("process-loop-directives-state");
 const directivesResult = document.getElementById("process-loop-directives-result");
@@ -11,13 +11,11 @@ const keptEmpty = document.getElementById("process-loop-kept-empty");
 const keptList = document.getElementById("process-loop-kept-list");
 const laneReasonEmpty = document.getElementById("process-loop-lane-reason-empty");
 const laneReasonList = document.getElementById("process-loop-lane-reason-list");
-let directivesHost = null;
-let directivesRequest = null;
 let lastDirectivesKey = null;
 let directivesCount = 0;
 
 export function failDirectives() {
-  directivesRequest?.abort();
+  if (directivesRead.target !== undefined) directivesRead.adopt(directivesRead.target);
   directivesUnavailable();
 }
 
@@ -55,7 +53,6 @@ async function releaseKeptDirective(id, button) {
       return;
     }
     setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${data.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
-    // pyfltr: allow-comment 届いて一覧から外れるまで行は残るため、二重に送らせない。
     setBusy(button, false);
     button.setAttribute("aria-disabled", "true");
     directivesResult.focus();
@@ -119,32 +116,29 @@ function applyDirectives(data) {
   renderDirectives(data.kept, data.lane_reason_state, data.lane_reason ?? null);
 }
 
-export async function refreshDirectives(host) {
-  if (directivesHost !== host) {
-    directivesRequest?.abort();
-    directivesHost = host;
-    lastDirectivesKey = null;
-    tabTops.directives = 0;
-    setDirectivesResult("", "");
-    const data = keptFor("directives", host);
-    if (data) applyDirectives(data);
-    else {
-      directivesBody.hidden = true;
-      directivesState.hidden = false;
-      directivesState.textContent = READING;
-      directivesCount = 0;
-      showDirectivesCount();
-    }
-  } else if (directivesRequest && !directivesRequest.signal.aborted) return;
-  const request = new AbortController();
-  directivesRequest = request;
-  try {
-    const data = await readPlace("directives", host, {signal: request.signal});
-    if (request.signal.aborted) return;
-    applyDirectives(data);
-  } catch {
-    if (!request.signal.aborted) directivesUnavailable();
-  } finally {
-    if (directivesRequest === request) directivesRequest = null;
+const directivesRead = createCurrentRead({
+  read: (host, {signal, opening}) => readPlace("directives", host, {signal, fresh: !opening}),
+  show: applyDirectives,
+  refuse: directivesUnavailable,
+});
+
+export function refreshDirectives(host) {
+  if (host === null) return;
+  if (directivesRead.target === host) {
+    void directivesRead.refresh();
+    return;
   }
+  lastDirectivesKey = null;
+  tabTops.directives = 0;
+  setDirectivesResult("", "");
+  const data = keptFor("directives", host);
+  if (data) applyDirectives(data);
+  else {
+    directivesBody.hidden = true;
+    directivesState.hidden = false;
+    directivesState.replaceChildren(loadingState("指示を取得中"));
+    directivesCount = 0;
+    showDirectivesCount();
+  }
+  void directivesRead.open(host);
 }

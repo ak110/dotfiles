@@ -1,5 +1,3 @@
-"""WI画面のAPI（一覧・詳細・同期・変更）のルートの登録と、要求の検証。"""
-
 import asyncio
 import base64
 import json
@@ -32,7 +30,6 @@ _ANSWERED_FILTERS = {"all", "yes", "no"}
 
 
 _PLAN_FILTERS = {"all", "normal", "plan"}
-"""`plan`は、廃止した計画ファイル付きの型で保存された項目を見分ける読取互換の表示区分である。"""
 
 
 _PERIOD_FILTERS = {"all", *_wi_operations.PERIOD_WEEKS}
@@ -123,8 +120,6 @@ _UPLOAD_PATH = re.compile(r".*/api/entries(?:/[^/]+){0,2}")
 
 
 class UploadRequest(quart.Request):
-    """添付を送る追加・編集・回答の要求だけ、本文の上限と受信の待ち時間を1件の添付の上限に合わせる。  pyfltr: allow-comment"""
-
     def __init__(self, method: str, scheme: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> None:
         if (method == "POST" and path.endswith(("/api/entries", "/api/entries/answer"))) or (
             method == "PUT" and _UPLOAD_PATH.fullmatch(path)
@@ -135,11 +130,9 @@ class UploadRequest(quart.Request):
 
 
 _UPLOAD_TIMEOUT_SEC = 600
-"""遅い回線の端末から、1件の上限までの添付を送り終えるための待ち時間（秒）。  pyfltr: allow-comment"""
 
 
 def upload_body_limit(base: int | None) -> int | None:
-    """本文などの元の上限に、Base64にした1件の添付の上限を加える。  pyfltr: allow-comment"""
     return None if base is None else base + attachments.SCREEN_LIMITS["item"] * 4 // 3
 
 
@@ -228,7 +221,6 @@ def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, fi
 
 
 def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
-    """同期・一覧・詳細・イベント購読ルートを登録する。"""
     ops, workers = runtime.operations, runtime.read_workers
 
     @app.post("/api/sync")
@@ -397,12 +389,6 @@ _CLOCK_MARGIN_SECONDS = 5.0
 
 
 class _Creations:
-    """画面が応答を受け取れずに送り直した追加へ、1回目の結果を返す。  pyfltr: allow-comment
-
-    同じIDの追加は、処理中なら終わりを待ち、終わっていれば成否によらず同じ結果を返す。
-    IDの記録は再起動で消えるため、この起動より前に送り始めた追加は、行わずに確かめ方を返す。
-    """
-
     _LIMIT = 200
 
     def __init__(self) -> None:
@@ -424,7 +410,6 @@ class _Creations:
             if age is not None and time.monotonic() - self._started < age / 1000 + _CLOCK_MARGIN_SECONDS:
                 raise request_parts.RestartedError
             task = self._tasks[request_id] = asyncio.create_task(workers.run(function, *args, **kwargs))
-            # 要求が切れて誰も結果を待たない時の例外は、`BoundedWorkers`が記録する。  # pyfltr: allow-comment
             task.add_done_callback(lambda done: done.cancelled() or done.exception())
             finished = [key for key, value in self._tasks.items() if value.done()]
             for key in finished[: max(0, len(self._tasks) - self._LIMIT)]:
@@ -446,7 +431,6 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if quart.request.method not in {"POST", "PUT"} or not (path == "/api/entries" or path.startswith("/api/entries/")):
             return response
         operation = quart.request.endpoint or "unknown"
-        # 受信できなかった本文を読み直すと、同じ失敗か待ち時間を繰り返して500になる。  pyfltr: allow-comment
         request_data = quart.g.get("request_json")
         filename = (quart.request.view_args or {}).get("filename")
         if filename is None and isinstance(request_data, dict):
@@ -617,7 +601,6 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             raise _wi_operations.WebApiInputError("answerは文字列で指定してください")
         if not isinstance(data["filename"], str):
             raise _wi_operations.WebApiInputError("filenameは文字列で指定してください")
-        # 省いた要求は、更新前に開いた画面からの保存として、今までどおり最後の投稿を書き換える。  pyfltr: allow-comment
         edit_latest = data.get("edit_latest", True)
         if not isinstance(edit_latest, bool):
             raise _wi_operations.WebApiInputError("edit_latestはbooleanで指定してください")
@@ -639,7 +622,6 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             edit_latest=edit_latest,
             attachment_changes=_attachment_changes(data),
         )
-        # 画面が同じ応答で投稿を表示できるよう、保存した内容も返す。  pyfltr: allow-comment
         saved = await runtime.read_workers.run(
             _detail_with_attachments, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"]
         )

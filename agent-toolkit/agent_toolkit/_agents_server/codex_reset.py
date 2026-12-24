@@ -1,5 +1,3 @@
-"""Codexの利用上限での待機と、`codex_auto_reset`がONのアカウントの自動リセット。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,17 +19,11 @@ if typing.TYPE_CHECKING:
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 AUTO_RESET_DEADLINE = 5 * codex_auto_reset.RPC_TIMEOUT
-"""自動リセットの確認中に結果を保留する上限（秒）。4回のRPCの上限に余裕を加えた値。  pyfltr: allow-comment"""
 
 EARLY_RECOVERY_RECHECK_SECONDS = usage_observation.FRESH_SECONDS
-"""解除予定より前の回復を確かめる照会の間隔（秒）。観測の鮮度の上限と同じにする。  pyfltr: allow-comment"""
 
 
 def _recovered_without_reset(raw: dict[str, Any], weekly_id: str, observed_at: float) -> bool:
-    """週と5時間の両方の窓が上限未満で、通常の利用を拒まれていないことを確かめる。  pyfltr: allow-comment
-
-    解除予定より前の回復では窓の解除時刻が新しい値へ変わるため、以前の解除時刻とは比べない。
-    """
     by_id = raw.get("rateLimitsByLimitId")
     bucket = by_id.get("codex") if isinstance(by_id, dict) else raw.get("rateLimits")
     return (
@@ -86,6 +78,18 @@ class CodexResetMixin:
             task.add_done_callback(self._background_tasks.discard)
         return True
 
+    async def ended_by_connection(self: CodexManager, session: SessionState) -> bool:
+        """続きを送ると、保留した途中の応答が消え、同じ失敗だけが残る。 pyfltr: allow-comment(判断の理由)"""
+        result = session.pending_result
+        if result is None or result["status"] != "failed":
+            return False
+        error = result["error"]
+        limit = await self._read_usage_limit_failure(session, error)
+        if limit is not None:
+            return not should_wait("codex", limit.limit_type) and not await self._auto_reset_configured(session)
+        subscription = session.codex_model_provider in {None, session.codex_subscription_provider}
+        return not subscription and codex_providers.connection_rejected(error)
+
     async def _auto_reset_configured(self: CodexManager, session: SessionState) -> bool:
         if session.codex_model_provider not in {None, session.codex_subscription_provider or "openai"}:
             return False
@@ -98,12 +102,6 @@ class CodexResetMixin:
             return False
 
     async def _reset_before_reply(self: CodexManager, session: SessionState, client: Any) -> None:
-        """直近の観測で週次枠が上限なら、新しいturnの前にリセット権を使う。  pyfltr: allow-comment
-
-        回復しなければturnの拒否を通常どおり扱う。
-
-        接続を管理しない新規起動の最初のturnと、既存の会話の次のturnの前に呼ぶ。
-        """
         if not await self._auto_reset_configured(session):
             return
         observed = await run_file_operation(codex_reserve.observed, margin_percent="0")
@@ -121,7 +119,6 @@ class CodexResetMixin:
         *,
         wait: bool,
     ) -> None:
-        """回復したら直ちに継続のturnを送り、回復しなければ通常の利用上限の扱いへ戻す。  pyfltr: allow-comment"""
         client = self._owned_client(session)
         result = (
             await codex_auto_reset.reset_with_client(client)
@@ -148,11 +145,6 @@ class CodexResetMixin:
         await self._notify_waiters()
 
     def recheck_usage_limit_wait(self: CodexManager, session: SessionState) -> None:
-        """解除予定を待つturnについて、予定より前の回復を一定間隔の照会で確かめる。  pyfltr: allow-comment
-
-        照会は利用枠の読取だけで、リセット権を使わない。回復を確かめたら待機を今の時刻へ繰り上げ、
-        監視が既存の解除後の再開と同じ経路で同じ会話を続ける。
-        """
         hold = session.hold
         if session.engine != "codex" or session.interrupt_requested or not isinstance(hold, turn_state.UsageLimitWait):
             return
@@ -164,7 +156,6 @@ class CodexResetMixin:
         checked = self._usage_rechecks.get(session.session_id)
         if checked is not None and now - checked < EARLY_RECOVERY_RECHECK_SECONDS:
             return
-        # 照会前の束縛がない接続でも、同じ接続の次のturnが通るかは取り直した窓で決まる。  pyfltr: allow-comment
         origin = self.session_quota_origin(session)
         self._usage_rechecks[session.session_id] = now
         task = asyncio.create_task(self._release_on_early_recovery(session, hold, origin))

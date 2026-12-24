@@ -1,43 +1,3 @@
-r"""Claude Code plugin agent-toolkit: PostToolUse セッション状態の記録とplan file書式の判定。  pyfltr: allow-comment
-
-Bash / Write / Edit / MultiEdit / apply_patch / Read / Skill / Agent / Task / AskUserQuestion / agents_server MCPの実行後に
-イベントを検出し、セッション状態ファイルに記録する。
-PreToolUse、UserPromptSubmitおよびStopフックが参照して判定に使う。
-本モジュールは実行後の観測と警告だけを行い、操作を遮断しない。
-
-編集入力は`_hook_tool_input`が共通の操作記録へ正規化する。
-Codexから届く正規化済みの入力も同じ操作記録を使う。
-
-検出対象:
-
-1. plan file（`~/.claude/plans/` または
-   保存済み計画root `$(atk config get private_notes)/plans/` 配下）書式の判定 (Write / Edit / MultiEdit / apply_patch)
-2. write-planスキル呼び出し検出 (Skill)
-3. agents_server MCP呼び出しと`atk agents wait`実行後のsession状態記録、開始・再開したsessionの待機対象登録
-4. exit-sessionの実行結果に基づく`process_wi_skill_invoked`のリセット
-5. 現在の計画ファイルパス記録 (Write / Edit / MultiEdit / apply_patch、plan file判定時)
-   （UserPromptSubmitの命名が計画名の解決に使用）
-6. Bashの背景実行、MCP呼び出しの移行通知およびAgent・Taskの背景起動が返した識別子を、
-   バックグラウンドタスクの所有記録へ記録 (Bash / MCP / Agent / Task)
-   PostToolUseFailure: Bash・PowerShellのバックグラウンドタスク識別子を同じ所有記録へ保存し、その他は変更せず終了
-7. PermissionDenied: 承認と実入力の一致を確認するため実際の拒否を記録して終了（再試行は実行しない）
-8. この会話が投入したUWIへ新たに付いた回答の通知（全ツール共通）
-9. このセッションで作成または編集した計画ファイル（メイン）の絶対パス蓄積
-    （編集ツールの操作記録と処理対象WI一覧の作成コマンド（旧入口を含む）の標準出力）
-10. `AskUserQuestion`の自由記述の回答へ、UserPromptSubmitと同じ現物確認・内容別の注記を返す (AskUserQuestion)
-11. ホストの上限を超えて退避した出力の抜粋を、未読と保存先、次の操作を示す本文へ置き換える
-    `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
-12. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
-13. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
-14. ターンの途中に届いた人の発話（セッション記録の`queued_command`）ごとに、発話の冒頭を含む「発話の理解」の通知と、
-    UserPromptSubmitの通常の発話と同じ内容別の注記を1回ずつ返す
-    (全ツール共通。Claude Codeのメインだけ。`queued_utterances`が判定する)
-17. 作業契約を書いた結果が上限の文字数を超えた時の、直し方を添えたエラー
-    (Read以外の全ツール共通。`agents_server`の委譲先を含む、会話のメインだけ。`work_contract`が判定する)
-18. Codexのツール結果に含まれるAPIキーなどの値を、名前付きの印へ置き換えた本文へ差し替える`decision`と`reason`
-    (全ツール共通。Claude Codeは`hooks/redact_secrets.ts`が置き換える。一覧は`_atk/secret_values.py`が集める)
-"""
-
 import json
 import re
 import time
@@ -106,7 +66,6 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
     if not (any(word in text for word in _EXAMPLE_WORDS) or text.count("とか") >= 2):
         return None
     words = (*_EXAMPLE_WORDS, "とか") if text.count("とか") >= 2 else _EXAMPLE_WORDS
-    # 引用内の句点では分けず、該当した文の表記は元の発話から取る。  pyfltr: allow-comment
     masked = _QUOTED_MATERIAL_RE.sub(lambda m: " " * len(m[0]), prompt)
     sentences = [
         prompt[m.start() : m.end()].strip()
@@ -136,8 +95,7 @@ def _wi_filename_notice(prompt: str, source: str, *, subject: str) -> str | None
     取得の手段はWIを扱うスキルを起動した後にしか届かず、ファイル名だけの依頼でファイル検索を続けた事例（2026年12月6日）による。
     入口の常時読み込みの本文へ足す案は、常に読む量が増え発話の直後に読まれる保証もないため採らない。
     誤って出ても1行の情報通知で害が小さいため、コードブロックや引用の中の名前は除かない。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     names = list(dict.fromkeys(_WI_FILENAME.findall(prompt)))
     if not names:
@@ -155,6 +113,7 @@ def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]
 
 _ASK_USER_QUESTION_TOOL = "AskUserQuestion"
 # Claude Codeが選択肢を選ばずに注記だけを残した質問へ入れる`answers`の値（2.1.283の記録で観測）。
+# pyfltr: allow-comment(外部制約)
 _NOTES_ONLY_ANSWER = "(notes only)"
 
 _MULTI_SELECT_SEPARATOR = ", "
@@ -261,7 +220,6 @@ def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] 
     return payload, session_id, tool_name, tool_input, cwd, event_name
 
 
-# フェンス付きコードブロック、インラインコードおよび`>`で始まる引用行は、貼り付けた素材として扱う。  # pyfltr: allow-comment
 _QUOTED_MATERIAL_RE = re.compile(r"^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[^\n]*$|`[^`\n]+`|^[ \t]*>[^\n]*$", re.MULTILINE)
 
 
@@ -296,7 +254,6 @@ def _structured_background_task_id(value: object) -> str | None:
 
 
 def _multi_select_parts(answer: str, labels: set[str]) -> list[str]:
-    """複数選択の回答を分ける。区切りと同じ文字列を含むラベルは、分けずに1つとして返す。  pyfltr: allow-comment"""
     words = answer.split(_MULTI_SELECT_SEPARATOR)
     parts: list[str] = []
     while words:
@@ -355,7 +312,6 @@ def _record_plan_file(session_id: str, file_path: str) -> None:
 
 
 def _observe_edit_tool(session_id: str, tool_name: str, tool_input: dict, cwd: str) -> None:
-    """編集した計画のパスを記録する。  pyfltr: allow-comment"""
     operations = _hook_tool_input.parse_operations(tool_name, tool_input, cwd)
     if operations is None:
         return
@@ -374,7 +330,6 @@ def _observe_bash_tool(payload: dict, session_id: str, tool_input: dict) -> None
     if tool_input.get("run_in_background"):
         task_id = _background_task_id_from_response(payload.get("tool_response"))
     else:
-        # 実行上限に達した前景のBashを実行ホストが背景へ移した場合も、応答は構造化`backgroundTaskId`を返す。
         task_id = _structured_background_task_id(payload.get("tool_response"))
     if task_id is not None:
         _remember_background_bash_launch(payload, session_id, task_id)
@@ -442,9 +397,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         and isinstance(tool_use_id := payload.get("tool_use_id"), str)
         and tool_use_id
     ):
-        # pyfltr: allow-comment -- 送達した報告への警告は、送信結果の外の添付として届ける（`_common/sent_warnings.py`）。
         notices.extend(sent_warnings.take(session_id, tool_use_id))
-    # pyfltr: allow-comment -- 容量の区切りはメイン、委譲先、組み込みの子のそれぞれに処置があるため、主体の判別は通知側が持つ。
     if notice := boundary_notice(session_id, payload):
         notices.append(_llm_notice(notice, tag="notice"))
     if is_main_agent_context(payload) and (queue_notice := process_wi_notifications.build_notice(session_id)):
@@ -484,14 +437,14 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             arguments = tool_input.get("args")
             session_title.observe_skill(session_id, skill, arguments if isinstance(arguments, str) else None)
     elif tool_name == "Monitor" and event_name == "PostToolUse":
-        # pyfltr: allow-comment -- メインはMonitorの通知で再開する常駐の監視に使うため、案内は委譲先に限る。
+        # メインはMonitorの通知で再開する常駐の監視に使うため、案内は委譲先に限る。 pyfltr: allow-comment(判断の理由)
         if resolve_hook_agent_id(payload) != MAIN_AGENT_ID:
             notices.append(_llm_notice(SUBAGENT_MONITOR_LAUNCHED, tag="notice"))
     elif tool_name in _agents_server_observations.AGENTS_SERVER_HOOK_TOOL_NAMES:
         warnings = _agents_server_observations.observe_tool(
             payload, session_id, tool_name, tool_input, moved_to_background=notice_task_id is not None
         )
-        notices.extend(_llm_notice(warning, tag=_WARN_TAG, removable_cause=False) for warning in warnings)
+        notices.extend(_llm_notice(warning, tag=_WARN_TAG) for warning in warnings)
     elif tool_name == "TaskStop":
         response = payload.get("tool_response")
         if (
@@ -512,7 +465,8 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
 def _uwi_answer_notice(payload: dict, session_id: str) -> str | None:
     if not is_main_agent_context(payload) or (answer := _uwi_completion.build_notice(session_id)) is None:
         return None
-    # 2回目以降の回答も通知の文は同じになるため、同文の抑止を通さず、届けた印だけで抑える。  pyfltr: allow-comment
+    # 2回目以降の回答も通知の文は同じになるため、同文の抑止を通さず、届けた印だけで抑える。
+    # pyfltr: allow-comment(判断の理由)
     text = message_format.llm_notice(answer.text, _HOOK_ID, tag="notice")
     stage_delivery(text, session_id, "uwi_answers", "main", answer.receipt, effect="uwi_answers")
     return text
@@ -591,9 +545,9 @@ def main(payload_text: str) -> int:
     notices = list(dict.fromkeys(text for text in notices if text in fresh))
     if answer_notice is not None:
         notices.append(answer_notice)
-    # 途中の発話の通知は本文でなく発話の識別子で抑止する。  pyfltr: allow-comment
     notices.extend(text for text in dict.fromkeys(utterance_notices) if text not in notices)
-    # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。  pyfltr: allow-comment
+    # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。
+    # pyfltr: allow-comment(判断の理由)
     if self_check_notice is not None:
         notices.append(self_check_notice)
     redacted_result = _redacted_result(payload)

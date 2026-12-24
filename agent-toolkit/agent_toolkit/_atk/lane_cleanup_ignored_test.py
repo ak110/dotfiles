@@ -1,5 +1,3 @@
-"""lane cleanupが無視対象・準備出力・teardownを、生成物と手書きのデータに分けて扱う契約を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import base64
@@ -155,7 +153,6 @@ def test_delete_keeps_foreign_ignored_output_until_teardown_is_resolved(
     capsys: pytest.CaptureFixture[str],
     teardown: str,
 ) -> None:
-    """固有撤去の未設定・失敗・撤去漏れは資源を保持し、原因解消後の同じdeleteで再開する。  pyfltr: allow-comment"""
     script = tmp_path / "delete.py"
     script.write_text("raise SystemExit(7)\n" if teardown == "failure" else "pass\n", encoding="utf-8")
     commands = tmp_path / "commands.json"
@@ -253,7 +250,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
         original_owner_check(metadata, path)
 
     monkeypatch.setattr(lane.temp_permissions, "_require_owner", require_owner)
-    code, recovered, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    code, recovered, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 0, stderr
     assert not destination.exists()
     assert recovered["recovered"][0]["head"] == record["initial_head"]
@@ -303,7 +300,14 @@ def test_lane_keeps_foreign_os_owner_and_reports_owner_action(
     try:
         with monkeypatch.context() as patch:
             patch.setattr(os, "scandir", foreign_owner_entries)
-            code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+            code, result, stderr = _invoke(
+                capsys,
+                *(("delete", "--suspend") if operation == "recover" else (operation,)),
+                "--session-id",
+                "lane-test-session",
+                "--lane",
+                "lane-01",
+            )
         assert code == 1, stderr
         retained = result["retained"][0]
         assert str(locked) in retained["reason"] and f"uid={foreign_uid}" in retained["reason"]
@@ -327,7 +331,6 @@ def test_lane_keeps_foreign_os_owner_and_reports_owner_action(
 def test_project_teardown_failure_preserves_record_and_retries_remaining_cleanup(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """固有撤去の失敗後も資源と記録を失わず、成功後の回収へ進める。  pyfltr: allow-comment"""
     permit = tmp_path / "allow-delete"
     commands = tmp_path / "commands.json"
     commands.write_text(
@@ -369,7 +372,6 @@ def test_cleanup_rechecks_git_registration_after_project_teardown(
     settle(record)
     worktree = pathlib.Path(record["worktree"])
     code, deleted, stderr = _invoke(capsys, "delete")
-    # 固有撤去が切り替えたbranchも、統合先から辿れれば同じ回収で除き、切替先のbranchも消す。  # pyfltr: allow-comment
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]
     assert "kept_branches" not in deleted
@@ -407,7 +409,6 @@ def test_selected_lane_removes_ignored_directory_without_identifying_it(tmp_path
 
 
 def _testscope_records(root: pathlib.Path) -> pathlib.Path:
-    """testscope・pyfltr・試験補助が記録の実行で`.testscope/`へ書くファイルを、同じ名前で置く。  pyfltr: allow-comment"""
     records = root / ".testscope"
     (records / "tmp" / "gw0" / "1").mkdir(parents=True)
     contents: dict[str, object] = {

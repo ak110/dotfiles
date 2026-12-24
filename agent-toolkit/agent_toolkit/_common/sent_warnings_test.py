@@ -1,5 +1,3 @@
-"""送達した報告への警告を呼出しごとに預け、一度だけ取り出せることを確かめる。 pyfltr: allow-comment"""
-
 import pathlib
 import tempfile
 
@@ -33,7 +31,6 @@ def test_held_warnings_are_bounded() -> None:
 
 
 def test_stash_reports_failure_so_the_caller_keeps_warnings() -> None:
-    """預け先へ書けない時は偽を返し、呼出し側が警告を結果に残せる。 pyfltr: allow-comment"""
     path = state_path("sid-broken")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.mkdir()

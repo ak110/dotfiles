@@ -217,7 +217,6 @@ def test_draft_is_saved_after_changing_only_its_values(tmp_path: Path, monkeypat
 
 
 def test_unreadable_parts_are_replaced_and_the_rest_is_saved(tmp_path: Path):
-    """書式を誤った上限の方針と過ぎた時刻は、直前の方針と指定なしへ替えて保存する。  pyfltr: allow-comment"""
     store = _seed()
     submit(tmp_path, usage_control.claim(), limits=[{"engine": "claude", "wait": "never"}])
     saved = submit(
@@ -245,7 +244,6 @@ def _reached(*, percent: float = 10, rejected: bool = False, resets_in: float = 
 
 
 def test_ordinary_use_starts_no_review(tmp_path: Path, monkeypatch):
-    """使用率と手動の利用が動く間と、時間がたっただけの間は、何回起動しても見直さない。  pyfltr: allow-comment"""
     _seed()
     _reached()
     submit(tmp_path, usage_control.claim())
@@ -282,7 +280,6 @@ def test_each_change_of_a_window_starts_one_review(tmp_path: Path, change):
 
 
 def test_an_observation_saved_before_the_rejection_field_starts_a_review(tmp_path: Path):
-    """旧版が保存した行が残るホストで、見直しが始まらなかった（2026-12-24）。  pyfltr: allow-comment"""
     _seed()
     _reached()
     submit(tmp_path, usage_control.claim())
@@ -314,7 +311,6 @@ def test_review_at_the_time_chosen_by_the_last_decision(tmp_path: Path, monkeypa
 
 
 def test_change_during_the_review_is_saved_and_reviewed_next(tmp_path: Path):
-    """判断の間に上限へ届いても1回で保存し、次の見直しの契機に残す。  pyfltr: allow-comment"""
     _seed()
     _reached()
     claimed = usage_control.claim()
@@ -391,7 +387,6 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     assert row.account.subscription and row.account.credits
     candidate = {"stage": "execute", "engine": "codex", "model": "gpt-6.3-astra", "effort": "high", "payment": "subscription"}
     submit(tmp_path, claimed, candidates=[candidate])
-    # 判断に載らない既定の系列のうち、この環境で使えるagyの候補が末尾に補われる。  pyfltr: allow-comment
     completed = [("agy", "gemini-4-neon", "medium"), ("agy", "claude-opus-5-5", "medium")]
     decided = [("codex", "gpt-6.3-astra", "high"), *completed]
     assert config.parse_unresolved_model_candidates("execute") == decided
@@ -418,7 +413,6 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         "decision",
     )
     _write_config(tmp_path, values)
-    # 旧キーが一時指定に残っていても判断の候補を使う。  pyfltr: allow-comment
     monkeypatch.setattr(config_resolution, "temporary_settings", lambda: {"execute_model": "codex:temporary/low"})
     assert config.parse_unresolved_model_candidates("execute") == decided
     monkeypatch.setattr(config_resolution, "temporary_settings", dict)
@@ -429,7 +423,6 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     _write_config(tmp_path, values | {"codex_credits_provider": ""})
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
     assert config.parse_unresolved_model_candidates("execute") == decided
-    # 判断の候補がすべて許可外なら、移行時に一度だけ読んだ初回候補へ戻り、その後の保存値は読まない。  pyfltr: allow-comment
     _write_config(tmp_path, {"execute_model": "codex:later/low"})
     _subscription("other")
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low"), *completed]
@@ -672,7 +665,6 @@ def test_changed_work_starts_a_review_once(tmp_path, capsys):
 
 
 def _reset_right(tmp_path: Path, monkeypatch, end: float | None) -> dict[str, float | None]:
-    """リセット権の自動使用を許可し、週の枠の終わりを差し替えられるようにする。  pyfltr: allow-comment"""
     _seed()
     _write_config(tmp_path, {"account_settings": json.dumps({"codex:fixture": {"codex_auto_reset": "true"}})})
     observed = {"end": end}
@@ -682,7 +674,6 @@ def _reset_right(tmp_path: Path, monkeypatch, end: float | None) -> dict[str, fl
 
 
 def test_an_older_review_keeps_the_later_choice_of_the_reset_right(tmp_path, monkeypatch):
-    """前の材料で始めた見直しの保存は、何度保存し直しても、後から決まった温存を消さない。  pyfltr: allow-comment"""
     end = time.time() + 86400
     _reset_right(tmp_path, monkeypatch, end)
     old = usage_control.claim()

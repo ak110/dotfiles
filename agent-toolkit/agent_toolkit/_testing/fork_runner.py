@@ -27,7 +27,7 @@ class ForkServerCommunicationError(RuntimeError):
 
 
 class _ServerStartFailed(Exception):
-    """fork-serverの起動失敗を示す内部例外。呼び出し元でsubprocess.runへフォールバックする。"""
+    pass
 
 
 def run_script(
@@ -40,11 +40,8 @@ def run_script(
     timeout: float | None = None,
     ready_path: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """スクリプトを実行しsubprocess.CompletedProcess互換の結果を返す。
-
-    fork-serverが利用できる環境ではサーバーへリクエストを送って実行し、
-    利用できない場合またはサーバー起動に失敗した場合はsubprocess.runへ委譲する。
-    要求送信後の通信失敗では実行結果が確定しないためForkServerCommunicationErrorを送出し、再実行しない。
+    """要求送信後の通信失敗では実行結果が確定しないためForkServerCommunicationErrorを送出し、再実行しない。
+    pyfltr: allow-comment(判断の理由)
     """
     if _HAS_FORK:
         try:
@@ -112,6 +109,7 @@ def _run_via_server(
                 "stderr_path": str(stderr_path),
                 # env・cwd未指定時も現在の環境・作業ディレクトリを必ず格納する
                 # （fork子がサーバー起動時の環境を継承するとsubprocess.runと同じ環境ではなくなるため）
+                # pyfltr: allow-comment(判断の理由)
                 "env": env if env is not None else os.environ.copy(),
                 "cwd": str(cwd) if cwd is not None else os.getcwd(),
                 "timeout": timeout,
@@ -144,7 +142,6 @@ def _run_via_server(
             stderr_text = stderr_path.read_text(encoding="utf-8", errors="replace") if stderr_path.exists() else ""
     if response.get("timeout"):
         assert timeout is not None  # noqa: S101 -- 上記不変条件の表明
-        # subprocess.runの契約と揃え、タイムアウト時点までの部分出力をoutput/stderrへ格納する。
         raise subprocess.TimeoutExpired(
             [sys.executable, str(script_path), *argv], timeout, output=stdout_text, stderr=stderr_text
         )
@@ -288,7 +285,6 @@ def _handle_request(request: dict) -> dict:
 
 
 def _wait_ready(path: Path) -> None:
-    """準備の時間予算を、検証する実行期限から分ける。"""
     deadline = time.monotonic() + 30
     while not path.exists():
         if time.monotonic() >= deadline:
@@ -334,7 +330,6 @@ def _run_child(request: dict) -> None:
     try:
         runpy.run_path(script, run_name="__main__")
     except SystemExit as exc:
-        # pylintの型推論器がSystemExit.codeを誤って定数と解釈する既知の限界に対する回避。
         exit_code = exc.code if isinstance(exc.code, int) else (1 if exc.code else 0)
     except BaseException:  # noqa: BLE001  # 子プロセスの境界。トレースを出力して終了コードへ変換する
         traceback.print_exc()

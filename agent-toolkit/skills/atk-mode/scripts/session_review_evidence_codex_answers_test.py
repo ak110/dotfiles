@@ -1,5 +1,3 @@
-"""セッション振り返りの試験（session_review_evidence_codex_answers_test）。"""
-
 from __future__ import annotations
 
 import json
@@ -63,7 +61,6 @@ def test_extracts_codex_rollout_events_and_ignores_unconfirmed_items(tmp_path: p
 
 
 def test_codex_question_output_becomes_user_event_at_output_position(tmp_path: pathlib.Path) -> None:
-    """Codexの質問定義と回答をcall_idで対応付け、回答位置へuserイベントを置く。"""
     arguments = {
         "questions": [
             {"id": "first", "question": "最初の質問", "options": [{"label": "提示した選択肢"}]},
@@ -128,7 +125,6 @@ def test_codex_question_output_becomes_user_event_at_output_position(tmp_path: p
                 {"answers": ["最初の回答"]},
                 {"answers": ["次の回答1", "次の回答2"]},
             ],
-            # 最初の回答は提示した選択肢のlabelと一致しないため、Claude Codeの回答と同じく介入として残す。
             "answer_intervention": True,
             "line": 1,
             "timestamp": None,
@@ -170,7 +166,6 @@ def test_codex_question_call_ids_keep_local_question_identity(tmp_path: pathlib.
 
 
 def _known_question_with_output(output: str) -> list[dict]:
-    """`request_user_input`の呼び出しと、指定した出力を持つ結果のCodexの記録を返す。"""
     return [
         {
             "type": "response_item",
@@ -226,7 +221,6 @@ def test_codex_ignores_malformed_or_unmatched_question_payloads(
 
 
 def test_codex_agent_message_block_array_extracts_only_final_answer(tmp_path: pathlib.Path) -> None:
-    """配列形式のFINAL_ANSWERだけを完了報告とし、通常MESSAGEは除外する。"""
     transcript = _write_transcript(
         tmp_path,
         [

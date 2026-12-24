@@ -19,7 +19,6 @@ def _bundle_failed_codex_commands(
     capsys: pytest.CaptureFixture[str],
     cases: list[tuple[list[str], int, str]],
 ) -> list[dict]:
-    """CommandExecutionの失敗列を公開されたbundleコマンドへ渡し、候補レコードを返す。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -97,10 +96,6 @@ def _bundle_failed_commands_of_runtime(
     runtime: str,
     cases: list[tuple[str, int, str]],
 ) -> tuple[list[dict], list[int]]:
-    """シェルのコマンド文字列の失敗列を、Claude CodeのBashかCodexの`CommandExecution`の記録として公開bundleへ渡す。
-
-    候補レコードと、各ケースの失敗を記録した行番号を返す。
-    """
     if runtime == "codex":
         records = _bundle_failed_codex_commands(
             tmp_path, capsys, [(["bash", "-lc", command], code, output) for command, code, output in cases]

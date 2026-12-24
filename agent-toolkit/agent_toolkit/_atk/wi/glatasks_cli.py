@@ -1,5 +1,3 @@
-"""`atk wi glatasks` サブコマンド。GLATasksの対象リストの未完了タスク照会と状態更新を行う。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse

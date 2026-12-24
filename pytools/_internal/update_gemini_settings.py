@@ -9,12 +9,6 @@ logger = logging.getLogger(__name__)
 
 
 def run(*, home: Path | None = None, dotfiles_root: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """両OSでホーム配下のGemini設定を更新し、変更有無または失敗と復旧操作を返す。
-
-    Args:
-        home: 配布先のホーム。省略時はPath.home()を使う。
-        dotfiles_root: 配布原本を持つ作業ツリー。省略時は共通の解決処理を使う。
-    """
     root = dotfiles_root if dotfiles_root is not None else common.find_dotfiles_root()
     if root is None:
         return post_apply_outcome.PostApplyOutcome(

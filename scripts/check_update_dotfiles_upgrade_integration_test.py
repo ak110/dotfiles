@@ -1,5 +1,3 @@
-"""check_update_dotfiles_upgrade.pyの単体テスト。"""
-
 from __future__ import annotations
 
 import os
@@ -29,10 +27,6 @@ __all__ = ["_chezmoi_bin", "fake_preflight_probes", "mock_hosted_runner"]
 def test_initial_apply_retried_once_and_update_verified_only_after_old_version_applied(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], retry_status: int
 ) -> None:
-    """更新元の初期適用を同じコミットで1回だけ再試行する。
-
-    更新元を適用できなければ、更新元が無いままでは成功する操作でも更新の検証を始めない。
-    """
     uv = tmp_path / "uv"
     uv.write_bytes(b"test-uv")
     monkeypatch.setenv("UV", str(uv))
@@ -82,7 +76,6 @@ def test_initial_apply_retried_once_and_update_verified_only_after_old_version_a
 def test_other_upgrade_failures_keep_general_diagnostic(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
-    """cloneと検証対象への更新の失敗では、初期適用の再試行を案内しない。"""
     uv = tmp_path / "uv"
     uv.write_bytes(b"test-uv")
     monkeypatch.setenv("UV", str(uv))
@@ -157,7 +150,6 @@ def test_linux_initial_apply_evidence_is_separate_from_update(
 def test_initial_apply_pins_old_python_version(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, old_pin: str | None, expected: str | None
 ) -> None:
-    """初期適用だけ旧commitの`.python-version`へ固定し、更新は固定せずに実行する。"""
     uv = tmp_path / "uv"
     uv.write_bytes(b"test-uv")
     monkeypatch.setenv("UV", str(uv))
@@ -222,14 +214,11 @@ def test_windows_provisions_managed_python_inside_verification_home(
 
 
 def test_verify_updated_oid_rejects_mismatch() -> None:
-    """更新後OIDが検証開始時の現行OIDと異なる場合は失敗する。"""
     with pytest.raises(upgrade.UpgradeCheckError, match="expected=current actual=other"):
         upgrade.verify_updated_oid("other", "current")
 
 
 def test_create_local_remote_can_advance_checkout(tmp_path: pathlib.Path) -> None:
-    """bare remoteが旧・現行commitのobjectを持ち、旧checkoutを更新できる。"""
-
     def git(*arguments: str | pathlib.Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["git", *map(str, arguments)], check=True, capture_output=True, text=True, encoding="utf-8")
 
@@ -262,8 +251,6 @@ _REG_EXPAND_SZ = 2
 
 
 def _registry_writing_runner(registry: _FakeRegistry, *, fail: bool):
-    """公開ランチャーの実行中にレジストリを書き換え、指定時は失敗する偽のrunnerを返す。"""
-
     def runner(arguments: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         if arguments[0] == "cmd.exe":
             registry.values["LIBARCHIVE"] = ("C:\\temp\\home\\libarchive.dll", _REG_SZ)
@@ -283,7 +270,6 @@ def test_windows_registry_restored(
     capsys: pytest.CaptureFixture[str],
     fail: bool,
 ) -> None:
-    """検証中に追加・変更・削除された値を、成功時と子プロセス失敗時の双方で退避前の値と値型へ戻す。"""
     monkeypatch.setenv("UV", str(tmp_path / "uv"))
     (tmp_path / "uv").write_bytes(b"uv")
     saved: dict[str, tuple[object, int]] = {
@@ -306,7 +292,6 @@ def test_windows_registry_restored(
 
 
 def test_linux_does_not_touch_registry(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Linuxではレジストリの実装を呼ばない。"""
     monkeypatch.setenv("UV", str(tmp_path / "uv"))
     (tmp_path / "uv").write_bytes(b"uv")
     registry = _FakeRegistry({"Path": ("x", _REG_SZ)})
@@ -333,10 +318,6 @@ def test_linux_does_not_touch_registry(tmp_path: pathlib.Path, monkeypatch: pyte
 def test_profile_leak_fails_check(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, platform_name: str, relative: str
 ) -> None:
-    """検証中に通常profile側の監視ディレクトリへ項目が作成されると、そのパスを含む失敗にする。
-
-    失敗文は検証の子プロセスに加え、ランナー側の常駐プロセス・予約タスクとその対処先も確認先として示す。
-    """
     monkeypatch.setenv("UV", str(tmp_path / "uv"))
     (tmp_path / "uv").write_bytes(b"uv")
     env = _profile_env(tmp_path)
@@ -358,7 +339,6 @@ def test_profile_leak_fails_check(
 
 
 def test_profile_unchanged_passes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """既存ファイルの内容が変わっても、項目名が変わらなければ成功する。"""
     monkeypatch.setenv("UV", str(tmp_path / "uv"))
     (tmp_path / "uv").write_bytes(b"uv")
     env = _profile_env(tmp_path)
@@ -376,7 +356,6 @@ def test_profile_unchanged_passes(tmp_path: pathlib.Path, monkeypatch: pytest.Mo
 def test_profile_leak_reported_with_original_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """子プロセスが失敗した検証では元の例外を保ち、通常profileの差分を標準エラーへ書く。"""
     monkeypatch.setenv("UV", str(tmp_path / "uv"))
     (tmp_path / "uv").write_bytes(b"uv")
     env = _profile_env(tmp_path)
@@ -395,7 +374,6 @@ def test_profile_leak_reported_with_original_failure(
 
 
 def _fake_mise_shim(mise_dir: pathlib.Path) -> pathlib.Path:
-    """uv本体ではない起動スクリプトを`uv`として置いたmiseの`shims`を返す。"""
     shims = mise_dir / "shims"
     shims.mkdir(parents=True)
     shim = shims / "uv"
@@ -409,10 +387,6 @@ def _fake_mise_shim(mise_dir: pathlib.Path) -> pathlib.Path:
 def test_upgrade_check_ignores_parent_mise_shims(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, location: str, chezmoi_bin: pathlib.Path
 ) -> None:
-    """親のmiseのshimが`PATH`の先頭にあっても、検証homeへ`UV`のuv本体を置き、子の`PATH`から親のmise配下を除く。
-
-    `uv`の名前解決で選んだshimを複製するか、親の`PATH`を全て継承すると、検証homeでshimとの間のexecが往復して停止する。
-    """
     profile_env = _profile_env(tmp_path)
     parent = tmp_path / "parent"
     for name in ("MISE_DATA_DIR", "XDG_DATA_HOME"):
@@ -427,7 +401,6 @@ def test_upgrade_check_ignores_parent_mise_shims(
         mise_dir = parent / "home" / ".local" / "share" / "mise"
         monkeypatch.setenv("HOME", str(parent / "home"))
     else:
-        # Windowsでは既定の配置に加え、`%LOCALAPPDATA%\mise`も親のmiseのデータディレクトリとして扱う。
         mise_dir = parent / "local-app-data" / "mise"
         monkeypatch.setenv("LOCALAPPDATA", str(mise_dir.parent))
     platform_name = "windows" if location == "LOCALAPPDATA" else "linux"
@@ -459,7 +432,6 @@ def test_upgrade_check_ignores_parent_mise_shims(
 
 
 def test_cli_without_uv_variable_asks_to_restart_with_uv_run(tmp_path: pathlib.Path) -> None:
-    """`UV`の無い起動は、`uv run --script`で起動し直すよう案内して終了コード1で終わる。"""
     env = {name: value for name, value in os.environ.items() if name != "UV"}
 
     result = subprocess.run(
@@ -482,14 +454,6 @@ def test_cli_without_uv_variable_asks_to_restart_with_uv_run(tmp_path: pathlib.P
 def test_upgrade_check_cuts_routes_to_real_home(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, platform_name: str
 ) -> None:
-    """検証homeの子へ、実ホームを探索起点・参照先とする経路を渡さない。
-
-    実ホーム配下の一時領域から祖先探索したmiseが実ホームの設定を読むこと、
-    親の`PATH`と`NVM_DIR`を通して更新処理が実ホームのツール配置を走査することを防ぐ。
-    実ホームの`~/.local/bin`にだけあるchezmoiは、検証homeへ複製して名前で起動できるようにする。
-    Windowsでは、更新処理がwingetを起動するapp execution aliasの`WindowsApps`だけを実ホーム配下でも残し、
-    npmの全体導入先を検証homeの`%APPDATA%\npm`へ向けて`PATH`へ加える。
-    """
     real_home = tmp_path / "real-home"
     home_bin = real_home / ".local" / "bin"
     home_bin.mkdir(parents=True)
@@ -504,7 +468,6 @@ def test_upgrade_check_cuts_routes_to_real_home(
     monkeypatch.setenv("HOME", str(real_home))
     monkeypatch.setenv("USERPROFILE", str(real_home))
     monkeypatch.setenv("NVM_DIR", str(real_home / ".nvm"))
-    # 親の値を引き継いだだけで探索上限が検証rootの外を指す状態を作り、検証rootへの設定を区別する。
     monkeypatch.setenv("MISE_CEILING_PATHS", str(real_home))
     windows_apps = real_home / "AppData" / "Local" / "Microsoft" / "WindowsApps"
     monkeypatch.setenv("LOCALAPPDATA", str(real_home / "AppData" / "Local"))
@@ -560,7 +523,6 @@ def test_upgrade_check_cuts_routes_to_real_home(
 
 
 def test_upgrade_check_reports_missing_chezmoi(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """複製元のchezmoiを解決できない場合は、導入とPATHの確認を案内して止まる。"""
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
     monkeypatch.setenv("PATH", str(empty_bin))
@@ -579,7 +541,6 @@ def test_upgrade_check_reports_missing_chezmoi(tmp_path: pathlib.Path, monkeypat
 def test_verification_root_is_kept_only_when_requested(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, keep: bool
 ) -> None:
-    """使い捨てrunner向けの指定時だけ検証rootを残し、既定では検証の終了時に回収する。"""
     monkeypatch.setenv("UV", str(tmp_path / "uv"))
     (tmp_path / "uv").write_bytes(b"uv")
     temp_root = tmp_path / "temp"
@@ -602,7 +563,6 @@ def test_verification_root_is_kept_only_when_requested(
 
     assert len(applied) == 1
     checkout = applied[0]
-    # 偽のrunnerはcloneしないため、検証が作成する検証rootそのものの残存で判定する。
     verification_root = checkout.parents[1]
     assert verification_root.parent == temp_root
     assert verification_root.is_dir() == keep

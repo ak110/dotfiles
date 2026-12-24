@@ -12,7 +12,6 @@ from agent_toolkit._common import diagnostic_process
 
 
 def test_relay_spawn_failure_offers_recovery(tmp_path: pathlib.Path, capsys) -> None:
-    """起動失敗でも秘密値を保存せず、復旧のための操作を示す。"""
     assert diagnostic_process.relay_diagnostics([str(tmp_path / "missing"), "password=fake-spawn"]) == 1
     saved = capsys.readouterr().err
     assert "FileNotFoundError" in saved

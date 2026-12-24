@@ -1,5 +1,3 @@
-"""定期の回を待たない取り込みが、二重に渡さず、始められない時に理由を示すこと。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json

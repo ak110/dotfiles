@@ -57,7 +57,6 @@ def test_claude_without_listing_keeps_existing_state(monkeypatch):
 
 
 def test_failed_codex_marketplace_upgrade_restores_verified_source(monkeypatch, tmp_path):
-    """CLIが直接更新するmarketplace実体も、失敗前の検証済み版へ戻す。"""
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
     monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
     root = tmp_path / ".codex/.tmp/marketplaces/googlechrome"
@@ -136,10 +135,6 @@ def test_backup_cleanup_does_not_treat_all_access_denials_as_readonly(monkeypatc
 
 @pytest.mark.parametrize("failure", ["command", "verification", "state-read"])
 def test_partial_claude_update_restores_registered_old_version(monkeypatch, tmp_path, failure):
-    """部分更新後も次回の登録先が更新前に検証済みのプラグインとなる。
-
-    別pluginの新しい値は保つ。
-    """
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
     monkeypatch.setattr(guidance.common, "resolve_executable", lambda name, **_kwargs: Path(name))
     home = tmp_path / ".claude"
@@ -193,7 +188,6 @@ def test_partial_claude_update_restores_registered_old_version(monkeypatch, tmp_
 
 
 def test_agy_stages_only_selected_skill(monkeypatch, tmp_path):
-    """取得失敗時は既存の検証済みskill本文を変更しない。"""
     monkeypatch.setattr(guidance.dotfiles_mode, "is_minimal", lambda: False)
     monkeypatch.setattr(guidance.shutil, "which", lambda name: "npx.cmd")
     monkeypatch.setattr(Path, "home", lambda: tmp_path)

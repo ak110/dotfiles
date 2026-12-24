@@ -1,5 +1,3 @@
-"""証拠抽出のカタログ走査（`--catalog-claude-project`・`--catalog-codex-history`）。複数の記録からWI処理と委譲の痕跡を一覧にする。"""
-
 from __future__ import annotations
 
 import collections
@@ -49,7 +47,6 @@ from session_evidence_tool_calls import (
 )
 from session_evidence_user_events import _query_user_events
 
-# 入口`atk-mode`の作業`process-wi`を手動で起動した発話（`/atk-mode process-wi`、Codexの`$atk-mode process-wi`）。
 _ENTRY_PROCESS_WI = re.compile(r"\s*[/$](?:agent-toolkit:)?atk-mode\s+process-wi(?:\s|$)")
 
 
@@ -221,11 +218,6 @@ def _catalog_family_tokens(family: list[_CollectedRecord]) -> dict[str, int] | s
 
 
 def _catalog_agy_child(session_id: str) -> _CollectedRecord | None:
-    """走査rootの外にあるAntigravityの委譲先ログの本文なし所在を返す。
-
-    agyの委譲先の記録はClaude CodeとCodexの履歴ディレクトリに置かれないため、走査rootだけからは子を検索できない。
-    ClaudeとCodexの子は指定root内だけの比較一覧という前提を保つため、走査rootの記録からだけ取得する。
-    """
     found = _record_paths.find_session_record(session_id)
     if found is None or found.engine not in {"agy", "opencode"}:
         return None
@@ -367,7 +359,6 @@ def _catalog_scan(
 
 
 def _catalog_read_item(item: _CollectedRecord) -> _CollectedRecord:
-    """選ばれた家族の所在から本文を再取得する。索引作成後の消失は照会失敗とする。"""
     records = _load_records(str(item.path))
     if records is None:
         raise ValueError(f"索引作成後に記録を読み取れない: {item.path}")

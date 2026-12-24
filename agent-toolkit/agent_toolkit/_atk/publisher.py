@@ -77,7 +77,6 @@ def get_publisher(repo: str) -> Publisher | None:
 
 
 def registered() -> list[Publisher]:
-    """共有の公開担当の記録を、記録のファイル名の順に返す。共有先がなければ空。  pyfltr: allow-comment"""
     settings = config_settings.shared_settings_path()
     if not settings:
         return []
@@ -118,7 +117,6 @@ def _save(settings: Path, repo: str, owner: Publisher, *, initial: bool) -> Publ
 
 
 def _send(notes: Path, path: Path, current: Publisher | None, owner: Publisher) -> None:
-    """担当が`current`のままの間だけ送る。先に送った場所に負けた候補は、手元の履歴にも残さない。  pyfltr: allow-comment"""
     target = detached_commit.upstream(notes)
     content = json.dumps(dataclasses.asdict(owner), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     changes = {path.relative_to(notes).as_posix(): content.encode()}

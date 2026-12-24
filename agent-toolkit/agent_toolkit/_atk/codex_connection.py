@@ -15,18 +15,18 @@ if TYPE_CHECKING:
     from agent_toolkit._common.connection_limit import ConnectionKind
 
 SUBSCRIPTION_PROVIDER = "openai"
-"""サブスクリプション（ChatGPTログイン）で使うprovider ID。"""
 
 API_KEY_SUBSCRIPTION_DIAGNOSTIC = (
     "Codexの有効なアカウントがChatGPTログインではないため、subscription候補から除いた。"
     "APIキーのアカウントを従量課金で使う場合は`atk config set codex_payg_provider openai`、"
     "APIクレジットとして使う場合は`atk config set codex_credits_provider openai`を設定する"
 )
-"""ChatGPTログイン以外のアカウントでsubscriptionを除いたことを示す診断。"""
 
 _PROVIDER_KEYS: dict[ConnectionKind, str] = {"credits": "codex_credits_provider", "payg": "codex_payg_provider"}
 _CHATGPT_LOGIN_STATUS = "Logged in using ChatGPT"
-"""`codex login status`がChatGPTログインを示す出力（Codex CLI 0.165.0の本体文字列で確認）。"""
+"""`codex login status`がChatGPTログインを示す出力（Codex CLI 0.165.0の本体文字列で確認）。
+pyfltr: allow-comment(外部制約)
+"""
 
 _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -115,7 +115,7 @@ def outside_order(provider: str | None, role: str, *, subscription_provider: str
     if not managed():
         return False
     kind = provider_kind(provider, subscription_provider=subscription_provider)
-    return kind is None or kind not in config.connection_order("codex", role)
+    return kind is None or not config_resolution.in_connection_order("codex", kind, role)
 
 
 def subscription_provider_for(provider: str | None) -> str | None:
@@ -173,7 +173,6 @@ def orchestrator_providers(
 
 
 def provider_arguments(provider: str) -> list[str]:
-    """`codex`へproviderを選ばせる公開オプション`-c model_provider=<ID>`を返す。"""
     return ["-c", f"model_provider={json.dumps(provider)}"]
 
 

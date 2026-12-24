@@ -1,5 +1,3 @@
-"""作業完了の報告を保存してから、回答待ちの画面と回答後の遷移まで通す。  pyfltr: allow-comment"""
-
 import datetime
 import os
 import pathlib

@@ -1,5 +1,3 @@
-"""atk agents-exit-sessionが対象CLIを識別して安全に停止することを検証する。"""
-
 import json
 import os
 import pathlib
@@ -167,7 +165,6 @@ def _claude_target(tmp_path: pathlib.Path) -> agents_exit_session.Target:
 def test_exit_requested_with_current_marker(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
 ) -> None:
-    """Function hooksの読込目印が現在のセッションにあるClaude Codeでは、停止シグナルを送らずターン後の終了を要求する。"""
     target = _claude_target(tmp_path)
     monkeypatch.chdir(tmp_path)
     directory = tmp_path / "agent-toolkit-function-hooks"
@@ -245,7 +242,6 @@ def _identify(argv: list[str], executable: pathlib.Path, terminal: str | None = 
 
 
 def test_versioned_executable_with_claude_argv_is_identified(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """ネイティブ導入の実体が版数名でも、argv[0]からClaude Code本体を識別する。"""
     executable = tmp_path / "2.1.269"
     executable.write_text("", encoding="utf-8")
 
@@ -301,7 +297,6 @@ def test_unrelated_process_is_not_identified(tmp_path: pathlib.Path) -> None:
 def test_sweep_function_hook_files_includes_recheck(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, clear: bool
 ) -> None:
-    """受渡しを含む現行会話の記録を保持し、期限切れとclear対象だけを回収する。"""
     directory = tmp_path / "agent-toolkit-function-hooks"
     directory.mkdir()
     now = 10_000_000.0

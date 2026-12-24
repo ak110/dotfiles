@@ -1,5 +1,3 @@
-"""sync_codex_agentsのテスト。"""
-
 from pathlib import Path
 
 import pytest

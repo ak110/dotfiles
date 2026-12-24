@@ -1,15 +1,3 @@
-"""試験と試験補助が、処理の完了を固定の短い上限で待たないことを確かめる。
-
-混んだ環境では、子プロセス・スレッド・サーバー・同じループ内の処理のどれも10秒を超えることがある。
-完了は条件だけで待ち、止まった場合の検出は試験全体の打ち切り（pytest-timeout）に任せる。
-待つ相手の種類では除外しない。同じループ内の待ちを除いた時に、残した5秒の待ちがCIで落ちた。
-成功を指定する独立Python子プロセスは、起動とimportを含み15秒を超えた事例があるため30秒までを検出する。
-除くのは、上限内に完了しないことを確かめる待ちと、時間切れを期待・捕捉する待ちだけとする。
-製品へ渡す期限（引数に渡す時刻と、待つ時間を引数で受ける関数の呼び出し）は見ない。
-
-pyfltr: allow-comment
-"""
-
 import ast
 import functools
 import re
@@ -18,7 +6,6 @@ import pytest
 
 from scripts.verification_scan_rules import scan_files
 
-# 上限は数値、大文字の名前の定数、上限を表す名前の引数のどれかで書かれる。  pyfltr: allow-comment
 _GAP = r"(?:\s|#[^\n]*\n)*"
 _LIMIT = rf"{_GAP}(?!None\b)(?:\d|\.\d|_?[A-Z]|[a-z_]*(?:timeout|limit|seconds|delay))"
 _CANDIDATE = re.compile(
@@ -55,7 +42,6 @@ def _is_checked_python_child(node: ast.Call) -> bool:
 
 
 def _call_limit(node: ast.Call) -> tuple[ast.expr | None, str]:
-    """待つ呼び出しの上限の式と種類を返す。待つ呼び出しでなければ種類を空にする。  pyfltr: allow-comment"""
     if not isinstance(node.func, ast.Attribute):
         return None, ""
     attr = node.func.attr
@@ -106,7 +92,6 @@ class _Source:
         return {child: node for node in ast.walk(self.tree) for child in ast.iter_child_nodes(node)}
 
     def number(self, node: ast.AST | None) -> float | None:
-        """数値か、数値を持つ定数・引数の既定値の秒数を返す。  pyfltr: allow-comment"""
         if isinstance(node, ast.Name):
             node = self._default(node) or self.constants.get(node.id)
         if isinstance(node, ast.Name):
@@ -134,11 +119,6 @@ class _Source:
         return found
 
     def expects_timeout(self, node: ast.AST, attr: str) -> bool:
-        """時間切れの後も続ける待ちかを返す。
-
-        時間切れを失敗へ言い換える所と、製品が返す別の文面の時間切れを期待する所は、完了の待ちとして扱う。
-        pyfltr: allow-comment
-        """
         asynchronous = attr in {"wait_for", "timeout"}
         names = ("TimeoutError",) if asynchronous else _TIMEOUT_NAMES
         inner = node
@@ -178,7 +158,6 @@ class _Source:
         return any("is_alive()" in ast.unparse(statement) for statement in following)
 
     def deadline_limit(self, node: ast.Assign) -> float | None:
-        """完了を待つループの期限の秒数を返す。時計を進める値や、起きないことを見る間のループは除く。  pyfltr: allow-comment"""
         value, target = node.value, node.targets[0]
         if not isinstance(value, ast.BinOp) or not isinstance(value.op, ast.Add) or not isinstance(target, ast.Name):
             return None

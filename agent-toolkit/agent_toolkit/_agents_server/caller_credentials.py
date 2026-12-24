@@ -1,7 +1,5 @@
-"""runnerの担当へ、頼んだ側の環境のうちDBに残さない値を渡す規則。  pyfltr: allow-comment
-
-値は起動した側がrunnerへ直接渡し、DBには名前だけを残す。
-Claudeの課金先を決める値は、ない時に別の課金先へ黙って替わるため、`required`にも名前を残し、値なしで会話を動かさない。
+"""Claudeの課金先を決める値は、ない時に別の課金先へ黙って替わるため、`required`にも名前を残し、値なしで会話を動
+かさない。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -24,20 +22,15 @@ from agent_toolkit._common import (
 )
 
 SETTINGS = "--settings"
-"""起動引数`--settings`のJSONを、環境変数と並べて渡す時の名前。  pyfltr: allow-comment"""
 MISSING = "missing_credentials"
-"""値がないために断った返答の印。値を持つ側が送り直せるかの判定に使う。  pyfltr: allow-comment"""
 _OAUTH = "CLAUDE_CODE_OAUTH_TOKEN"
 _CREDENTIAL_WORDS = frozenset({"auth", "authorization", "cookie", "cookies", "credential", "credentials", "jwt", "pass", "pat"})
 _PLAIN_NAMES = frozenset({"PWD", "OLDPWD", "SSH_AUTH_SOCK"})
 
 
 def without_agent(environment: Mapping[str, str]) -> dict[str, str]:
-    """runnerの担当の印と、担当の接続（従量課金など）が足した認証を除いた環境を返す。  pyfltr: allow-comment
-
-    課金の接続を設定したホストでは、担当の接続が環境変数の認証を必ず置き換えるので、担当の中の認証は次に起動する担当へ渡さない。
-    設定していないホストでは、環境変数の認証がそのまま課金先になるので残す。
-    オーケストレーターの`atk`は担当の印を外して起動し直されるため、起動し直した会話がrunnerの担当かでも見分ける。
+    """課金の接続を設定したホストでは、担当の接続が環境変数の認証を必ず置き換えるので、担当の中の認証は次に起動する担当
+    へ渡さない。 pyfltr: allow-comment(判断の理由)
     """
     rerun_caller = environment.get(delegated_session.RERUN_CALLER)
     in_runner = agents_db.AGENT_ENV in environment or rerun_caller is not None and agents_db.seat(rerun_caller) is not None
@@ -52,10 +45,6 @@ def _authentication_names() -> frozenset[str]:
 
 
 def split(caller: runtime_environment.CallerContext) -> tuple[dict[str, Any], dict[str, str]]:
-    """DBへ残す呼出元の情報と、残さずrunnerへ直接渡す値を返す。  pyfltr: allow-comment
-
-    runnerの担当の中の認証は、`without_agent`で除いて子の接続を選び直す。
-    """
     environment = without_agent(caller.environment)
     mcp_environment.strip_conversation_context(environment)
     managed = claude_settings.managed()
@@ -92,7 +81,6 @@ def required(saved: Mapping[str, Any]) -> frozenset[str]:
 def resupplied(
     saved: Mapping[str, Any], environment: Mapping[str, str], caller: runtime_environment.CallerContext | None
 ) -> dict[str, str]:
-    """起動の時に残さなかった値のうち、続きを頼む側が持つものを返す。  pyfltr: allow-comment"""
     names = saved.get("withheld", ())
     values = {name: environment[name] for name in names if environment.get(name)}
     if SETTINGS in names and caller is not None and (settings := split(caller)[1].get(SETTINGS)) is not None:
@@ -101,10 +89,6 @@ def resupplied(
 
 
 def lost(saved: Mapping[str, Any], caller: runtime_environment.CallerContext, withheld: Mapping[str, str]) -> list[str]:
-    """前の会話か親の課金先を決めた値のうち、新しい会話を頼む側が持たないものの名前を返す。  pyfltr: allow-comment
-
-    接続を設定したホストでは、子の接続を設定から選び直すため、値を要しない。
-    """
     if claude_settings.managed():
         return []
     missing = required(saved).difference(withheld)
@@ -114,7 +98,6 @@ def lost(saved: Mapping[str, Any], caller: runtime_environment.CallerContext, wi
 
 
 def _names_authentication(caller: runtime_environment.CallerContext) -> bool:
-    """設定ファイルが課金先を決めるかを返す。担当のClaudeは、受けたJSONをファイルにして持つ。  pyfltr: allow-comment"""
     settings = _settings(caller)
     if settings is None or settings.startswith("{"):
         return False
@@ -125,21 +108,18 @@ def _names_authentication(caller: runtime_environment.CallerContext) -> bool:
 
 
 def _plain_routing(name: str) -> bool:
-    """課金先の指定のうち、秘匿値を含まない名前かを返す。DBに残し、落ちた後の再開でも使う。  pyfltr: allow-comment"""
     return name.endswith(("_MODEL", "_REGION")) or name.startswith(("CLAUDE_CODE_USE_", "CLAUDE_CODE_SKIP_"))
 
 
 def _selected_authentication(environment: Mapping[str, str]) -> frozenset[str]:
-    """環境変数で課金先を決める名前を返す。AWSの資格情報は、AWSの接続を選んだ時だけ含める。  pyfltr: allow-comment"""
     if any(environment.get(name) for name in claude_connection.PROVIDER_ENV):
         return claude_connection.AUTH_ENV
     return frozenset(name for name in claude_connection.AUTH_ENV if not name.startswith("AWS_"))
 
 
 def _settings(caller: runtime_environment.CallerContext) -> str | None:
-    """`--settings`のJSONか、絶対パスを返す。  pyfltr: allow-comment
-
-    担当のClaudeへ渡した一時の設定は担当の終わりに消えるため、認証のコマンドを持つ時は中身を返す。
+    """担当のClaudeへ渡した一時の設定は担当の終わりに消えるため、認証のコマンドを持つ時は中身を返す。
+    pyfltr: allow-comment(判断の理由)
     """
     settings = (caller.parent_settings or "").lstrip()
     if not settings or settings.startswith("{"):
@@ -171,7 +151,6 @@ def _authenticates(settings: Mapping[str, Any]) -> bool:
 
 
 def _is_credential(name: str, value: str) -> bool:
-    """名前か値の形から資格情報かを返す。誤って当たっても、DBに残らないだけである。  pyfltr: allow-comment"""
     lowered = name.casefold()
     return (
         name not in _PLAIN_NAMES

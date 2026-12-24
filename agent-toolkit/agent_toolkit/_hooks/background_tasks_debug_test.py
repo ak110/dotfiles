@@ -1,5 +1,3 @@
-"""background_tasks_debugの契約テスト。"""
-
 import pathlib
 
 import pytest
@@ -18,12 +16,6 @@ _TEXT = "作業途中です。"
 
 
 class TestDebugOutput:
-    """`AGENT_TOOLKIT_STOP_GATE_DEBUG`環境変数によるstderrデバッグ出力の検証。
-
-    Stop hookの誤判定時に原因を特定する手段として、判定根拠を1行出力する機能を確認する。
-    同値分割: 環境変数値 × 残差有無 で代表ケースを抽出する。
-    """
-
     @pytest.fixture(autouse=True)
     def _clear_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AGENT_TOOLKIT_STOP_GATE_DEBUG", raising=False)
@@ -143,7 +135,6 @@ class TestDebugOutput:
     def test_output_with_async_wait_tool(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """直前tool_useが非同期待機系の場合はそのtool名を出力する。"""
         monkeypatch.setenv("AGENT_TOOLKIT_STOP_GATE_DEBUG", "1")
         t = _write_transcript(
             tmp_path,

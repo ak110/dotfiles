@@ -1,8 +1,3 @@
-"""スーパーバイザーがオーケストレーターを起こす伝言に添える、担当の終了の次の操作と報告。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換え、レーンの所有登録と報告は隔離した領域に置く。
-"""
-
 from __future__ import annotations
 
 import json
@@ -11,9 +6,9 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import lane_report
+from agent_toolkit._atk import lane_result
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines, supervisor_records
+from agent_toolkit._atk.loop import supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._common import display_time
@@ -41,7 +36,6 @@ def test_the_next_action_of_a_worker_end_reaches_the_orchestrator(tmp_path: path
 def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
     tmp_path: pathlib.Path, cutoff_hour: int, slot_hour: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """スーパーバイザーは締切の直前に起こさず、締切の直後に便の締切を送る。  pyfltr: allow-comment"""
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: False)
     cutoff = time.mktime((2026, 12, 9, cutoff_hour, 0, 0, 0, 0, -1))
     ops = FakeOps(tmp_path)
@@ -79,7 +73,6 @@ def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
 def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, lost_delivery: bool
 ) -> None:
-    """締切の後に、伝言より先に後任が立っても、伝言を渡せなくても、後任へ1回届く。  pyfltr: allow-comment"""
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
     cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
     line = f"の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
@@ -129,20 +122,19 @@ def test_a_state_without_the_delivered_cutoff_uses_the_last_wake(
 
 
 def _report(tmp_path: pathlib.Path, name: str, summary: str = "計画") -> pathlib.Path:
-    path = tmp_path / "lanes" / lane_report.REPORTS / f"{name}.json"
+    path = tmp_path / "lanes" / lane_result.REPORTS / f"{name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"lane_id": "lane-01", "summary": summary}, ensure_ascii=False), encoding="utf-8")
     return path
 
 
 def test_short_bodies_and_the_reports_they_point_to_ride_the_wake(tmp_path: pathlib.Path) -> None:
-    """担当の本文と報告は伝言だけで読め、伝言の項目の行と見分けられる。大きいものは所在だけを示す。  pyfltr: allow-comment"""
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
     small, large = _report(tmp_path, "small", "短い報告"), _report(tmp_path, "large", "長い報告" * 2000)
     wrapped = '<atk-auto source="agents-notify" kind="delivery" from="delegate:x">\n- 担当の箇条書き\n報告: {}\n</atk-auto>'
     ops.notice("worker-a", text=wrapped.format(small))
-    ops.end("worker-b", text=f"引き渡し完了\n報告: {large}")
+    ops.end("worker-b", text=f"取り込み待ち\n報告: {large}")
     ops.end("worker-c", text="長い本文" * 2000)
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 10, "gen-1")
@@ -155,53 +147,15 @@ def test_short_bodies_and_the_reports_they_point_to_ride_the_wake(tmp_path: path
     assert all(line.startswith(("[", "- [", "  ")) for line in text.splitlines()), "担当の本文を項目の行と取り違えない"
 
 
-def test_an_end_that_only_repeats_a_delivered_report_waits_for_the_next_wake(tmp_path: pathlib.Path) -> None:
-    ops = FakeOps(tmp_path)
-    supervisor, orchestrator = _started(tmp_path, ops)
-    report = _report(tmp_path, "ready")
-    ops.notice("worker-a", text=f"レーンの報告: lane-01 integration_ready\n報告: {report}")
-    ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 10, "gen-1")
-    ops.status[orchestrator] = "completed"
-    ops.end("worker-a", text=f"\n引き渡し完了\n報告: {report}\n", next_action="応答待ち")
-    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
-    supervisor.step(NOW + 20, "gen-1")
-    assert len(ops.sent) == 1, "報告済みの内容だけでは起こさない"
-    ops.end("worker-b")
-    supervisor.step(NOW + 30, "gen-1")
-    assert _ids(ops.sent[1][1]) == ["end-3", "end-2"], "終了は失わず、次の伝言に添える"
-    repeated = ops.sent[1][1][ops.sent[1][1].index("[end-2]") :]
-    assert "新しい事項は無い" in repeated and "応答待ち" in repeated and "本文の全文" not in repeated
-    assert not supervisor.state.pending
-
-
-def test_a_repeated_end_wakes_alone_at_the_delivery_deadline(tmp_path: pathlib.Path) -> None:
-    ops = FakeOps(tmp_path)
-    supervisor, orchestrator = _started(tmp_path, ops)
-    report = _report(tmp_path, "ready")
-    ops.notice("worker-a", text=f"報告: {report}")
-    ops.end("worker-a", text=f"統合完了\n報告: {report}")
-    ops.status[orchestrator] = "completed"
-    supervisor.step(NOW + 10, "gen-1")
-    assert _ids(ops.sent[0][1]) == ["notice-1", "end-2"], "通知と一緒に溜まった終了は同じ伝言で渡す"
-    ops.status[orchestrator] = "completed"
-    ops.end("worker-a", text=f"統合完了\n報告: {report}")
-    supervisor.step(NOW + 20, "gen-1")
-    supervisor.step(NOW + 20 + sv.DELIVERY_DEADLINE_SECONDS - 1, "gen-1")
-    assert len(ops.sent) == 1
-    supervisor.step(NOW + 20 + sv.DELIVERY_DEADLINE_SECONDS, "gen-1")
-    assert [_ids(text) for _, text in ops.sent[1:]] == [["end-3"]]
-
-
 @pytest.mark.parametrize(
     ("status", "text"),
     [
-        ("completed", "引き渡し完了\n報告: {new}"),
-        ("completed", "引き渡し完了\n判断が要る: 基点が古い\n報告: {known}"),
+        ("completed", "取り込み待ち\n報告: {new}"),
+        ("completed", "取り込み待ち\n判断が要る: 基点が古い\n報告: {known}"),
         ("completed", "判断が要る: 基点が古いので取り込み直してよいか\n報告: {known}"),
         ("completed", "気付いた改善点: 遅い\n報告: {known}"),
-        ("completed", "引き渡し完了"),
-        ("failed", "引き渡し完了\n報告: {known}"),
+        ("completed", "取り込み待ち"),
+        ("failed", "取り込み待ち\n報告: {known}"),
     ],
 )
 def test_ends_with_something_new_carry_their_whole_body(tmp_path: pathlib.Path, status: str, text: str) -> None:
@@ -219,20 +173,6 @@ def test_ends_with_something_new_carry_their_whole_body(tmp_path: pathlib.Path, 
     assert all(line in ops.sent[1][1] for line in text.format(known=known, new=new).splitlines()), "本文の全文を載せる"
 
 
-def test_every_phase_heading_with_a_known_report_is_a_repeated_end(tmp_path: pathlib.Path) -> None:
-    for number, heading in enumerate(sorted(supervisor_inbox.PHASE_HEADINGS)):
-        ops = FakeOps(tmp_path / str(number))
-        supervisor, orchestrator = _started(tmp_path / str(number), ops)
-        report = _report(tmp_path, "known")
-        ops.notice("worker-a", text=f"報告: {report}")
-        ops.status[orchestrator] = "completed"
-        supervisor.step(NOW + 10, "gen-1")
-        ops.status[orchestrator] = "completed"
-        ops.end("worker-a", text=f"{heading}\n報告: {report}")
-        supervisor.step(NOW + 20, "gen-1")
-        assert len(ops.sent) == 1, heading
-
-
 def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
     ops = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, ops)
@@ -240,7 +180,7 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
     ops.notice("worker-a", text=f"報告: {shared}")
     ops.end("worker-a", text=f"実装完了\n報告: {shared}")
     for session, body, notice in (
-        ("worker-b", f"引き渡し完了\n報告: {own}", f"レーンの報告\n報告: {own}"),
+        ("worker-b", f"取り込み待ち\n報告: {own}", f"レーンの報告\n報告: {own}"),
         ("worker-c", "終わった", "長い通知" * 2000),
     ):
         ops.end(session, text=body)
@@ -286,7 +226,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
     if key == "queue":
-        assert "3時間の非マージ採用は今回4件" in large
+        assert "3時間の採用は今回4件" in large
         for label, value in counts.items():
             if label != "処理量":
                 assert f"{label}{value}件（{value - 3:+d}）" in large

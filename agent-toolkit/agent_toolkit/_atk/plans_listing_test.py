@@ -1,5 +1,3 @@
-"""plans listingの契約を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -49,7 +47,6 @@ def test_list_reports_every_working_plan_with_owner_and_update_time(tmp_path: pa
 
 
 def test_list_removes_legacy_sidecar_lock_even_when_table_exists(tmp_path: pathlib.Path) -> None:
-    """一覧は本体の有無を問わず旧sidecarロックを回収し、共有ロックを残す。"""
     home = tmp_path / "home"
     working_root = _plan_file.working_plans_root(home)
     working_root.mkdir(parents=True)
@@ -76,7 +73,6 @@ def test_list_succeeds_when_orphan_lock_cannot_be_removed(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """孤立ロックを削除できない場合も一覧の出力を続ける。"""
     home = tmp_path / "home"
     working_root = _plan_file.working_plans_root(home)
     working_root.mkdir(parents=True)

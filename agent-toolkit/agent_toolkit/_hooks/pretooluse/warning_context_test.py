@@ -1,5 +1,3 @@
-"""PreToolUseの警告一覧整形を検証する。"""
-
 import pathlib
 
 import pytest

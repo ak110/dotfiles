@@ -1,5 +1,3 @@
-"""場所と呼び出し元による統合先の保護。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -49,7 +47,7 @@ def test_other_service_cannot_fast_forward(tmp_path, monkeypatch, capsys) -> Non
     monkeypatch.setattr(publisher, "here", lambda: _LOCAL)
     monkeypatch.setattr(publisher, "claim_publisher", lambda _: _OTHER)
     code, _, error = _invoke(capsys, *args)
-    assert code and "user@host (Windows)" in error and "lane handoff" in error
+    assert code and "user@host (Windows)" in error and "atk lane submit" in error
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     monkeypatch.setattr(publisher, "claim_publisher", lambda _: _LOCAL)
     code, _, error = _invoke(capsys, *args)

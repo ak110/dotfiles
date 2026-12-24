@@ -12,10 +12,6 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
 _VALIDATED: dict[pathlib.Path, dict[str, int]] = {}
-"""登録簿のディレクトリごとに、内容を検証済みの登録のファイル名とinode。
-
-登録は`atomic_write`で置き換えるためinodeが変わり、変わった登録だけを読み直せる。  pyfltr: allow-comment
-"""
 
 
 def read_wait_targets(
@@ -23,11 +19,6 @@ def read_wait_targets(
     owner_status_file: str,
     state_root: pathlib.Path | None = None,
 ) -> tuple[set[str], str | None]:
-    """未回収の待機対象を返し、破損した登録は解放して理由を返す。
-
-    内容は前回の読み取りから置き換わった（inodeが変わった）登録だけを検証し直す。
-    待機は数秒ごとに登録を読み直すため、全登録を毎回読むと仕事が対象数に比例する。  pyfltr: allow-comment
-    """
     directory = wait_targets_directory(root_session_id, owner_status_file, state_root)
     try:
         with os.scandir(directory) as listing:
@@ -68,7 +59,6 @@ def retain_wait_targets(
     session_ids: list[str],
     state_root: pathlib.Path | None = None,
 ) -> None:
-    """待機対象を再発行後も復元できるよう書込主体の登録簿へ残す。"""
     if not session_ids:
         return
     directory = wait_targets_directory(root_session_id, owner_status_file, state_root)
@@ -87,7 +77,6 @@ def release_wait_target(
     session_id: str,
     state_root: pathlib.Path | None = None,
 ) -> None:
-    """回収または明示破棄したsessionを待機対象登録簿から除く。"""
     if not valid_session_id(session_id):
         raise ValueError(Check.MISTAKE.explain(f"invalid session_id: {session_id}"))
     directory = wait_targets_directory(root_session_id, owner_status_file, state_root)
@@ -101,10 +90,6 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.status-file")
 
 
 def active_targets(root_session_id: str, owner_status_file: str, state_root: pathlib.Path | None = None) -> set[str]:
-    """同じ書込主体の`atk agents wait`が実行中なら、その待機対象の登録を返す。
-
-    実行中でなければ空集合を返す。  pyfltr: allow-comment
-    """
     from agent_toolkit._agents_server.shared_layout import status_directory  # noqa: PLC0415
     from agent_toolkit._common import file_lock  # noqa: PLC0415
 

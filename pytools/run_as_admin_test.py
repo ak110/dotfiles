@@ -7,7 +7,6 @@ from pytools import run_as_admin
 
 
 def test_arguments_reach_program_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    """期待値は、Windowsのプログラムが引数を分ける規則（CommandLineToArgvW）による表記。  pyfltr: allow-comment"""
     received: list[object] = []
 
     def execute(*arguments: object) -> int:

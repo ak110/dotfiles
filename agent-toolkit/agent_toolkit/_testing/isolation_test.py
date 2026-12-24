@@ -27,7 +27,6 @@ from agent_toolkit._testing.loop_isolation_support import assert_loop_scope_isol
 
 
 def _external_venv_sentinel(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    """uvの同期先を誤指定した場合に削除される外部venvの識別物を作成する。"""
     venv.EnvBuilder(with_pip=False).create(path)
     python = path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     location = subprocess.run(
@@ -126,7 +125,6 @@ def test_function_loop_scope_prevents_environment_leak_between_tests(tmp_path: p
 
 
 def test_windows_known_folders_use_isolated_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    """共通fixtureはWindowsの実リゾルバーへ公開overrideを渡し、KnownFolder APIへ到達させない。"""
     root = pathlib.PureWindowsPath("C:/isolated-test")
 
     def reject_host_folder(_name: str) -> str:
@@ -321,7 +319,6 @@ def test_commit_hook_context_does_not_escape_nested_test_repository(tmp_path: pa
     ],
 )
 def test_package_cache_environ_follows_tool_rules(platform: str, environ: dict[str, str], expected: dict[str, str]) -> None:
-    """pnpmの公式資料とcorepackの実装が定める保存先の規則どおりに、ホストの位置を求める。"""
     assert isolation.package_cache_environ(environ, platform) == expected
 
 
@@ -384,11 +381,6 @@ def test_child_platformdirs_resolves_inside_isolation(tmp_path: pathlib.Path) ->
 
 
 def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib.Path) -> None:
-    """親の`update-dotfiles`の実行状態と設定上書きを継承した子pytestでも、試験はそれらを持たない状態で始まる。
-
-    `update-dotfiles`はCodex daemonの再起動を経て、エージェントのシェルへこれらの変数を残す。
-    継承されると単独の公開操作を試すテストが更新処理配下の分岐へ入るため、共通隔離で除く。
-    """
     probe = tmp_path / "probe_test.py"
     probe.write_text(
         textwrap.dedent("""\
@@ -464,7 +456,6 @@ def test_parent_update_and_config_override_environment_removed(tmp_path: pathlib
 
 
 def test_host_environ_excludes_parent_venv_operation_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ホスト環境の復元処理でも、親の仮想環境同期先を除外する。"""
     names = (
         "UV_PROJECT_ENVIRONMENT",
         "VIRTUAL_ENV",
@@ -649,7 +640,6 @@ def test_unmarked_test_is_refused_real_host_operations(request: pytest.FixtureRe
         next(os.walk("/proc"))
     refused = request.node.stash[isolation.REFUSED_OPERATIONS]
     assert len(refused) == 10
-    # 試験の終了時の失敗は、意図して起こした拒否では起こさない。  # pyfltr: allow-comment
     refused.clear()
 
 
@@ -760,3 +750,49 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     started.clear()
     asyncio.run(codex_weekly_reserve.refresh())
     assert started == ["Codexの利用枠の取得"]
+
+
+def test_serve_read_outliving_the_test_stays_isolated(tmp_path: pathlib.Path) -> None:
+    observed = tmp_path / "observed"
+    (tmp_path / "conftest.py").write_text(
+        "from agent_toolkit._testing import isolation\n"
+        "isolated_path_value = isolation.isolated_path_value\n"
+        "isolate_development_state = isolation.isolate_development_state\n"
+        "forbid_real_host = isolation.forbid_real_host\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "leftover_test.py").write_text(
+        textwrap.dedent(f"""\
+            import asyncio, os, pathlib, threading, time
+            from agent_toolkit._atk.serve import read_thread
+
+            def test_stopped_server():
+                started, home = threading.Event(), os.environ["HOME"]
+
+                def read():
+                    started.set()
+                    time.sleep(0.5)
+                    pathlib.Path({str(observed)!r}).write_text(str(os.environ["HOME"] == home))
+
+                async def serve():
+                    task = asyncio.create_task(read_thread.run(read))
+                    while not started.is_set():
+                        await asyncio.sleep(0)
+                    task.cancel()
+
+                asyncio.run(serve())
+
+            def test_next():
+                time.sleep(1)
+        """),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "addopts=", str(tmp_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert observed.read_text(encoding="utf-8") == "True"

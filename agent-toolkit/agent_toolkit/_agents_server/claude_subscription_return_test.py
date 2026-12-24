@@ -1,5 +1,3 @@
-"""利用上限で従量課金へ移ったClaudeの会話を、枠の回復後にサブスクリプションへ戻す。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio

@@ -13,6 +13,8 @@
    `atk trial-worktree create <作成先絶対パス> --repo <元worktree> --base <完全OID>`で登録し、IDを控える。
    プロジェクトが作成後の準備を定めていれば、レーンと同じ手順ファイルを`--commands-file`に渡す。
    専用ブランチは`--branch`、消費まで保持する場合は`--hold`を付ける。
-2. 全利用後に`atk trial-worktree finish <ID> --expected-path <作成先>`で回収する。
+2. 依存（`node_modules`・`.venv`など）が要れば、プロジェクトの手順で試行用worktreeの側へ導入する。
+   元worktreeの依存はsymlinkなどで共有しない（パッケージマネージャーがリンク越しに書き換え、稼働中の開発環境を壊すため）。
+3. 全利用後に`atk trial-worktree finish <ID> --expected-path <作成先>`で回収する。
    `--hold`には`--consumed`、未統合の変更も捨ててよいと確認した時だけ`--discard`を付ける。
    保持理由があれば解消してやり直し、worktreeと専用ブランチの不在を確かめる。

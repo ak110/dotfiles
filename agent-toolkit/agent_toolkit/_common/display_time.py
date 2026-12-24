@@ -59,13 +59,11 @@ def _parse_iso(value: object) -> datetime.datetime | None:
 
 
 def parse_aware(value: object) -> datetime.datetime | None:
-    """時差付きのISO 8601だけを受け取る。  pyfltr: allow-comment"""
     parsed = _parse_iso(value)
     return parsed if parsed is not None and parsed.tzinfo is not None else None
 
 
 def parse_or_utc(value: object) -> datetime.datetime | None:
-    """時差のないISO 8601をUTCとみなす。  pyfltr: allow-comment"""
     parsed = _parse_iso(value)
     return parsed.replace(tzinfo=datetime.UTC) if parsed is not None and parsed.tzinfo is None else parsed
 

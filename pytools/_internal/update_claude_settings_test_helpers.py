@@ -1,5 +1,3 @@
-"""update_claude_settings試験の共通fixture・入力と補助関数。"""
-
 import json
 import shutil
 from pathlib import Path
@@ -67,7 +65,6 @@ MANAGED = {
 
 
 def _run(tmp_path: Path, managed: dict, existing: dict | None = None) -> dict:
-    """update_claude_settings でマージしてターゲット結果を返す。"""
     return run_update_claude_settings(tmp_path, managed, existing)
 
 
@@ -91,11 +88,6 @@ def _setup_run_paths(
     managed_settings: dict,
     managed_config: dict | None = None,
 ) -> Path:
-    """`run()` 経由テスト向けに管理設定2件と配置先2件のパスを差し替える。
-
-    管理設定には`managed_settings`、管理configには`managed_config`（省略時は空 dict）を書き込む。
-    `_SETTINGS_PATH`・`_CONFIG_PATH` は未作成のまま返す。
-    """
     managed_settings_path = tmp_path / "managed_settings.json"
     managed_settings_path.write_text(json.dumps(managed_settings, ensure_ascii=False), encoding="utf-8")
     managed_config_path = tmp_path / "managed_config.json"

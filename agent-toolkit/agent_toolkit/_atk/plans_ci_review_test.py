@@ -142,7 +142,6 @@ def test_commit_ci_review_rejects_noncanonical_working_name(tmp_path: pathlib.Pa
 def test_ci_review_name_errors_guide_series_head_format(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """書式に合わない名前の表を指定したときの失敗行と次の操作が、修正系列の開始時のHEAD由来の書式を示す。"""
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
@@ -168,7 +167,7 @@ def test_commit_ci_review_rejects_saved_change_after_checkout(tmp_path: pathlib.
     _init_local_notes(notes)
     name = "ci-fedcba9876543210fedcba9876543210fedcba98.exec-review.tsv"
     saved_relative = pathlib.Path("ci") / name
-    saved = _plan_file.new_plans_root(notes) / saved_relative
+    saved = notes / _plan_file.NEW_PLANS_DIRECTORY / saved_relative
     saved.parent.mkdir(parents=True)
     _review_table.init(saved)
     git_repository.run_git(notes, "add", saved.relative_to(notes).as_posix())
@@ -191,7 +190,7 @@ def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_pat
     _init_local_notes(notes)
     name = "ci-fedcba9876543210fedcba9876543210fedcba98.exec-review.tsv"
     saved_relative = pathlib.Path("ci") / name
-    saved = _plan_file.new_plans_root(notes) / saved_relative
+    saved = notes / _plan_file.NEW_PLANS_DIRECTORY / saved_relative
     saved.parent.mkdir(parents=True)
     _review_table.init(saved)
     git_repository.run_git(notes, "add", saved.relative_to(notes).as_posix())

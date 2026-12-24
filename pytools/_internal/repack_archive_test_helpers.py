@@ -23,11 +23,8 @@ def _make_pdf(path: pathlib.Path, pages: list[tuple[tuple[int, int], str]]) -> N
 
 
 class _Cp932ZipInfo(zipfile.ZipInfo):
-    """ファイル名を CP932 でエンコードし、Unicode flag (bit 11) を未設定にする ZipInfo。
-
-    Python 標準の ``ZipInfo._encodeFilenameFlags`` は非 ASCII 名を UTF-8 に変換して
-    bit 11 をセットする。これを上書きすることで、libarchive が過去の日本語 ZIP として
-    誤解釈するパターン (CP932 生バイト + bit 11 未設定) をテストで再現できる。
+    """Python 標準の ``ZipInfo._encodeFilenameFlags`` は非 ASCII 名を UTF-8 に変換してbit 11 をセットする。
+    pyfltr: allow-comment(外部制約)
     """
 
     def _encodeFilenameFlags(self) -> tuple[bytes, int]:
@@ -74,11 +71,6 @@ def _png_bytes(size: tuple[int, int] = (50, 50), color: tuple[int, int, int] = (
 
 
 def _png_bytes_with_corrupt_text() -> bytes:
-    """TEXt チャンクの CRC を意図的に破損させた PNG バイト列を返す。
-
-    Pillow 通常モード（LOAD_TRUNCATED_IMAGES = False）では UnidentifiedImageError が発生するが、寛容モードでは
-    画像本体が読み込まれる。imageconverter の 2 段構え動作確認用。
-    """
     data = _png_bytes()
     pos = 8
     while pos < len(data):

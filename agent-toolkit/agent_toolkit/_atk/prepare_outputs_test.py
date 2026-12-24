@@ -101,7 +101,6 @@ def test_lane_prepare_outputs_reclaims_or_lists_all_blockers(tmp_path, monkeypat
         (gitdir / "MERGE_HEAD").write_text(record["initial_head"] + "\n", encoding="ascii")
     if operation == "reuse":
         code, replacement, stderr = _create_in(capsys, monkeypatch, "another-owner", repo)
-        # 同じ割当識別子の作成は、別の会話からでも登録と作業ツリーを中身ごと引き継ぐ。  # pyfltr: allow-comment
         assert code == 0, stderr
         assert replacement["reused"]
         assert replacement["worktree"] == str(worktree)
@@ -110,7 +109,14 @@ def test_lane_prepare_outputs_reclaims_or_lists_all_blockers(tmp_path, monkeypat
         return
     if operation == "delete":
         settle(record)
-    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+    code, result, stderr = _invoke(
+        capsys,
+        *(("delete", "--suspend") if operation == "recover" else (operation,)),
+        "--session-id",
+        "lane-test-session",
+        "--lane",
+        "lane-01",
+    )
     if case == "locked":
         assert code == 1 and "ロック" in result["retained"][0]["reason"], stderr
         assert (worktree / "ignored-output").read_text(encoding="ascii") == "prepare"
@@ -195,18 +201,23 @@ def test_lane_prepare_outputs_does_not_adopt_unproven_data(tmp_path, monkeypatch
         assert stored_output["prepare_outputs"] == {"roots": []}
     worktree = pathlib.Path(output["worktree"])
     if case == "failed":
-        # 部分統合済みの割当として中断しても、失敗したprepareの出力は残す。  # pyfltr: allow-comment
         partially_integrated(output)
     else:
         settle(output)
     operation = "recover" if case == "failed" else "delete"
-    code, result, stderr = _invoke(capsys, operation, "--session-id", "lane-test-session", "--lane", "lane-01")
+    code, result, stderr = _invoke(
+        capsys,
+        *(("delete", "--suspend") if operation == "recover" else (operation,)),
+        "--session-id",
+        "lane-test-session",
+        "--lane",
+        "lane-01",
+    )
     if operation == "recover":
         assert code == 1, stderr
         assert ".cache/" in result["retained"][0]["reason"]
         assert (worktree / ".cache/output").exists()
     else:
-        # 統合済みのレーンは、準備出力と確かめられない中身があっても回収し、リンク先は辿らない。  # pyfltr: allow-comment
         assert code == 0 and result["removed"] == ["lane-01"], stderr
         assert not worktree.exists()
     assert external.read_text(encoding="utf-8") == "外側"
@@ -246,7 +257,7 @@ def test_recover_keeps_an_output_git_does_not_ignore(tmp_path, monkeypatch, caps
     assert code == 0, stderr
     partially_integrated(record)
 
-    code, result, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session", "--lane", "lane-01")
+    code, result, stderr = _invoke(capsys, "delete", "--suspend", "--session-id", "lane-test-session", "--lane", "lane-01")
 
     assert code == 1, stderr
     assert "out" in result["retained"][0]["reason"]

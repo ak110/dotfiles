@@ -140,7 +140,6 @@ def test_shared_observation_scans_processes_once_for_all_areas(tmp_path, monkeyp
 
 
 def test_nonblocking_lock_reports_conflict(tmp_path: pathlib.Path) -> None:
-    """非待機の取得は保持中のロックを待たずに失敗を返し、解放後は非待機でも取得できる。"""
     area = tmp_path / "plugin-root"
     area.mkdir()
     with subject.plugin_root_lock(area), pytest.raises(OSError), subject.plugin_root_lock(area, blocking=False):
@@ -194,7 +193,6 @@ def test_legacy_area_judgement_reads_current_generation_despite_cached_previous_
 
 @pytest.mark.parametrize("kind", ["lease", "capability"])
 def test_sweep_removes_records_of_exited_processes_only(tmp_path, monkeypatch, kind):
-    """終了・PID再利用だけを掃引し、生存・取得不能・破損と競合中のロックは残す。"""
     directory = state_paths.state_dir() / "plugin-root-leases"
     directory.mkdir(parents=True, exist_ok=True)
     original = subject.psutil.Process
@@ -236,7 +234,6 @@ def test_sweep_removes_records_of_exited_processes_only(tmp_path, monkeypatch, k
         assert (directory / f"{key}.lock").exists()
     for state, (path, lock) in names.items():
         assert path.exists() is (state not in {"exited", "reused"})
-        # 対応能力の記録は変更前の版の生存を示す。生存・取得不能・破損が残る間はロックを全て残す。
         assert lock.exists() is (kind == "capability" or state not in {"exited", "reused"})
     if kind == "capability":
         for path, _lock in names.values():
@@ -249,7 +246,6 @@ def test_sweep_removes_records_of_exited_processes_only(tmp_path, monkeypatch, k
 
 @pytest.mark.skipif(os.name == "nt", reason="Windowsは開いたロックファイルの削除を拒否する")
 def test_sweep_keeps_locks_while_legacy_server_may_hold_them(tmp_path):
-    """変更前の版がロックを開いてから取得するまでの間に掃引しても、新旧が別々に排他を得ない。"""
     directory = state_paths.state_dir() / "plugin-root-leases"
     directory.mkdir(parents=True, exist_ok=True)
     own = subject.psutil.Process()
@@ -274,7 +270,6 @@ def test_sweep_keeps_locks_while_legacy_server_may_hold_them(tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="Windowsは開いたロックファイルの削除を拒否する")
 def test_lock_is_reacquired_when_removed_during_wait(tmp_path, monkeypatch):
-    """取得待ちで掃引されたファイルのロックを返さず、現在のファイルで排他する。"""
     acquire = subject.file_lock.acquire_lock
     attempts = []
 

@@ -1,5 +1,3 @@
-"""`uwi_scan.py`のUWI走査を検証する。"""
-
 import pathlib
 import subprocess
 from collections.abc import Iterator

@@ -31,8 +31,6 @@ def test_cli_effort_rejects_absolute_levels_and_model_changes(arguments):
 
 
 def test_cli_effort_request_failure_reports_next_action(monkeypatch, capsys):
-    """呼び出し元セッションや受理段を確認できない失敗は、終了1と具体的な次操作を返す。"""
-
     def fail(*_args, **_kwargs):
         raise ValueError("呼び出し元セッションを確認できない")
 

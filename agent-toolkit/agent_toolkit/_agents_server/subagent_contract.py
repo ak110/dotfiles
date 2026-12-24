@@ -1,8 +1,3 @@
-"""委譲先が圧縮・交代の後に読み直す起動依頼を保存し、追送で変わった要求を反映する。
-
-作業契約（`work-contract.md`）は、残す値がある担当だけが同じディレクトリへ自分で作る。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import logging
@@ -76,7 +71,7 @@ async def prepare_launch(prompt: str, request: str | pathlib.Path, warnings: lis
     )
     notice = auto_message(
         f"{delegated_session.OWN_REQUEST_LINE_PREFIX}{path}\n{reading}"
-        f"起動依頼や原本から戻せない目的・制約を残す時だけ、同じディレクトリに`{RECORD_NAME}`を自分で作ります。"
+        f"起動依頼・会話の記録・WI・計画・Git履歴から戻せない目的・制約を残す時だけ、同じディレクトリに`{RECORD_NAME}`を自分で作ります。"
         "成果物の編集先が限定されていても、この2ファイルに限り書き込めます。実行環境が書き込みを拒否した場合は書き込まないでください。",
         source="agents-server",
         kind=delegated_session.OWN_CONTRACT_KIND,

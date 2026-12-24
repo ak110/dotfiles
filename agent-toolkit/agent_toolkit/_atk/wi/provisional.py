@@ -15,14 +15,14 @@ lazy from agent_toolkit._git import command, remote
 
 _HEADING = "先行適用"
 _MARKER = f"### {_HEADING}"
-FORMAT_GUIDANCE = f"""最初のH2の`## 反映内容と反映先`の末尾に次の形で1つだけ置き、
-本文全体を`atk wi edit <ファイル名> --body-file <原稿>`（新規は`atk wi add`）で保存し直す。追記では置けない
+FORMAT_GUIDANCE = f"""次の節を1つだけ置き、4項目を書いて保存し直す（節の位置と項目の順は問わない）
 {_MARKER}
 
 - 対象: <target_repoかagent-toolkitかprocess-loop>
 - 根拠: <1行>
 - 指示: <1行>
 - 解除: <1行>"""
+_FIELD = re.compile(r"\s*(?:[-*+]\s+)?(?:\*\*)?(対象|根拠|指示|解除)(?:\*\*)?\s*[:：](?:\*\*)?\s*(.*)")
 _COMMON = "agent-toolkit"
 _ORCHESTRATOR = "process-loop"
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
@@ -43,7 +43,6 @@ def _policy(text: str) -> Policy | None:
     if not parsed:
         return None
     meta, body = parsed
-    # 採用か反映を確かめた方針は正式版が後を継ぐため、全会話が読む一覧に残さない。 pyfltr: allow-comment
     if meta.get("type") != "awi" or meta.get("state") not in ("inbox", "processing"):
         return None
     observation = observation_record.of(meta)
@@ -62,7 +61,6 @@ def _awaits_detail(meta: Mapping[str, object]) -> bool:
 
 
 def _sections(body: str) -> list[tuple[str, list[str]]]:
-    """引用とコードブロックの外にある先行適用の節を、属するH2の名前とともに返す。  pyfltr: allow-comment"""
     text = markdown_headings.normalize_newlines(body)
     lines = text.split("\n")
     starts = [
@@ -85,18 +83,14 @@ def _sections(body: str) -> list[tuple[str, list[str]]]:
 
 def _undelivered(body: str) -> list[tuple[str, list[str]]]:
     sections = _sections(body)
-    return [] if len(sections) == 1 and _selected(body, "") else sections
+    return [] if _selected(body, "") else sections
 
 
 def _exempt(meta: Mapping[str, object], body: str) -> bool:
     return _HEADING not in body or _awaits_detail(meta) or user_comment.has_user_comment(body)
 
 
-def misplaced(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str, object], str] | None = None) -> bool:
-    """位置か書式の誤りで配られない先行適用の節を、今回の保存が足すか壊すかを返す。
-
-    保存済みの誤った節は、続きに文が足されただけなら今回の誤りに数えない。  pyfltr: allow-comment
-    """
+def undeliverable(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str, object], str] | None = None) -> bool:
     if _exempt(meta, body):
         return False
     sections = _undelivered(body)
@@ -110,23 +104,24 @@ def misplaced(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str
 
 
 def _selected(body: str, repo: str) -> Policy | None:
-    sections = markdown_headings.h2_section_bodies(body)
-    if not sections or sections[0][0] != "反映内容と反映先":
+    sections = _sections(body)
+    if len(sections) != 1:
         return None
-    lines = sections[0][1]
-    if lines.count(_MARKER) != 1:
+    fields: dict[str, str] = {}
+    label = None
+    for line in sections[0][1][1:]:
+        if match := _FIELD.fullmatch(line):
+            label = match[1] if match[1] not in fields else None
+            if label:
+                fields[label] = match[2].strip()
+        elif label and line.startswith((" ", "\t")) and line.strip():
+            fields[label] += line.strip()
+        else:
+            label = None
+    scope, basis, rule, release = (fields.get(name, "") for name in ("対象", "根拠", "指示", "解除"))
+    scope = scope.strip("`")
+    if not (basis and rule and release) or scope not in ("target_repo", _COMMON, _ORCHESTRATOR):
         return None
-    index = lines.index(_MARKER)
-    if not any(t.map and t.map[0] == index for t, _ in markdown_headings.top_level_atx_headings("\n".join(lines), 3)):
-        return None
-    fields = lines[index + 2 : index + 6]
-    labels = ("- 対象: ", "- 根拠: ", "- 指示: ", "- 解除: ")
-    if len(fields) != len(labels) or lines[index + 1].strip() or any(s.strip() for s in lines[index + 6 :]):
-        return None
-    values = [s.removeprefix(k).strip() for s, k in zip(fields, labels, strict=True) if s.startswith(k)]
-    if len(values) != len(labels) or not all(values) or values[0] not in ("target_repo", _COMMON, _ORCHESTRATOR):
-        return None
-    scope, basis, rule, release = values
     return Policy(repo if scope == "target_repo" else scope, basis, rule, release)
 
 
@@ -138,10 +133,8 @@ def _git(root: pathlib.Path, *args: str) -> str:
 
 
 def _head(root: pathlib.Path) -> str:
-    """HEADのcommitを返す。  pyfltr: allow-comment
-
-    ツール呼び出しのたびに照合するため、ブランチの参照がファイルにある通常の形ではGitを起動せずに読む。
-    まとめられた参照（packed-refs）や別の保存形式ではGitへ任せる。
+    """ツール呼び出しのたびに照合するため、ブランチの参照がファイルにある通常の形ではGitを起動せずに読む。
+    pyfltr: allow-comment(判断の理由)
     """
     git_directory = root / ".git"
     with contextlib.suppress(OSError, ValueError):
@@ -159,10 +152,9 @@ def _candidates(root: pathlib.Path, head: str) -> set[str]:
 
 
 def _index(root: pathlib.Path) -> dict[str, Policy]:
-    # 作業中や保存失敗の本文を読まない。保存とpullのどちらも同じcommitを版に使う。 pyfltr: allow-comment
     head = _head(root)
     key = hashlib.sha256(str(root).encode()).hexdigest()
-    cache = state_paths.state_dir() / "wi-policies-v4" / f"{key}.json"
+    cache = state_paths.state_dir() / "wi-policies-v5" / f"{key}.json"
     items: dict[str, Policy] = {}
     try:
         previous, records = json.loads(cache.read_text(encoding="utf-8"))

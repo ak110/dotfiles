@@ -63,6 +63,5 @@ def require_unused(path: pathlib.Path) -> None:
 
 def claim(path: pathlib.Path) -> None:
     require_unused(path)
-    # 同じ空の親を並行して指定しても、pytestがfixturesを初期化できるのは一方だけにする。pyfltr: allow-comment
     with (path.parent / sweep.OWNER_FILE).open("x", encoding="ascii") as stream:
         stream.write(sweep.owner_token())

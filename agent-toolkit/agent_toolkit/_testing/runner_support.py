@@ -1,5 +1,3 @@
-"""runnerで動く担当の試験が共有する、常駐とモデルのCLIの代役。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,24 +16,24 @@ from agent_toolkit._agents_server import (
     cli_turn,
     direct,
     direct_context,
+    mcp_tools,
     runner,
     runner_client,
     runner_manager,
     service_start_requests,
+    shared_roots,
     state,
     steward,
 )
+from agent_toolkit._agents_server.caller_conversation import CallerConversation
 from agent_toolkit._common import agents_db, runtime_environment
-from agent_toolkit._testing import manager_conversation
-from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
-from agent_toolkit._testing.delegation_flow_support import _REQUEST, _service
+from agent_toolkit._testing.agents_server_support import FakeBackend, _complete
+from agent_toolkit._testing.delegation_flow_support import _REQUEST
 
 HAIKU = "claude:haiku/low"
 
 
 class Engine(FakeBackend):
-    """`release`を受けるとturnを終え、受け取った依頼の数を答える。  pyfltr: allow-comment"""
-
     def __init__(self, sessions: dict[str, state.SessionState], place: Place, engine: str = "claude") -> None:
         super().__init__(sessions, engine)
         self.place = place
@@ -61,7 +59,6 @@ class Engine(FakeBackend):
             raise cli_turn.CliTurnManager._not_created(f"{self.engine}がない")
         self.place.prompts.append(prompt)
         session = await super().start(prompt, *args, **kwargs)
-        # 別のrunnerが始めた会話にも、実物と同じく別のIDを付ける。  # pyfltr: allow-comment
         del self.sessions[session.session_id]
         session.session_id = f"{self.engine}-session-{len(self.place.prompts)}"
         self.sessions[session.session_id] = session
@@ -95,20 +92,15 @@ class Engine(FakeBackend):
 
 
 class Place:
-    """常駐の代わりに、仕事のある担当のrunnerをスレッドで始める。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.release = threading.Event()
         self.prompts: list[str] = []
         self.start_error: Exception | None = None
         self.missing: set[str] = set()
-        """CLIが入っていないengine。  pyfltr: allow-comment"""
         self.waits_for_child = False
         self.takes = True
         self.skips_backoff = True
-        """実際の常駐と違い、再試行の時刻を待たずに始める。  pyfltr: allow-comment"""
         self.crashes = False
-        """会話を始めた後のrunnerを、例外で止める。  pyfltr: allow-comment"""
         self.threads: list[threading.Thread] = []
 
     def run(self, agent_id: str, withheld: dict[str, str] | None = None) -> None:
@@ -156,17 +148,15 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
 @contextlib.asynccontextmanager
 async def conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **environment: str
-) -> AsyncGenerator[tuple[Any, FakeBackend]]:
-    """対話のセッションが、MCPのツールを呼べる状態を作る。`environment`は呼出元だけに足す変数。  pyfltr: allow-comment"""
-    async with _service(tmp_path) as (manager, _writer, backend):
-        install_backend(manager, "claude", backend)
-        manager_conversation.use(monkeypatch, manager)
-        kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID") if name in os.environ}
-        caller = runtime_environment.CallerContext(kept | environment, tmp_path)
-        requests = service_start_requests.StartRequests(tmp_path / "start-requests", "runner-test")
-        current = direct.Conversation("root-session", manager, requests)
-        with runtime_environment.bind(caller), direct_context.CURRENT.set(current):
-            yield manager, backend
+) -> AsyncGenerator[CallerConversation]:
+    asker = CallerConversation(shared_roots.StatusFileIdentity("root-session", "root.json", None), environment)
+    monkeypatch.setattr(mcp_tools, "_caller", lambda: asker)
+    kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID") if name in os.environ}
+    caller = runtime_environment.CallerContext(kept | environment, tmp_path)
+    requests = service_start_requests.StartRequests(tmp_path / "start-requests", "runner-test")
+    current = direct.Conversation("root-session", asker, requests)
+    with runtime_environment.bind(caller), direct_context.CURRENT.set(current):
+        yield asker
 
 
 async def until(condition: Any) -> None:
@@ -178,5 +168,5 @@ async def ended(agent_id: str) -> None:
     await until(lambda: not agents_db.held(agents_db.lock_name(agent_id)))
 
 
-async def start_explore(manager: Any, cwd: pathlib.Path, model_type: str = HAIKU) -> Any:
-    return await runner_client.start(manager, "explore", _REQUEST, str(cwd), label=None, model_type=model_type)
+async def start_explore(asker: CallerConversation, cwd: pathlib.Path, model_type: str = HAIKU) -> Any:
+    return await runner_client.start(asker, "explore", _REQUEST, str(cwd), label=None, model_type=model_type)

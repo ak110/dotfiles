@@ -1,11 +1,7 @@
-"""基点からHEADまでに消した・改名したファイルのパスを、同じ範囲で変わったファイルが参照していないか探す。  pyfltr: allow-comment
-
-複数レーンを合成した候補で、一方のレーンが消したファイルを他方のレーンの変更（試験の読み先、文書の参照）が
-参照する不整合を、統合時の検証より前の短い検査で見つける。
-探すのは基点からHEADまでに追加・変更したファイルに限り、`docs/`の記録（履歴として旧パスを述べる文）は除く。
-変わっていないファイルは消した側のレーンにも同じ内容であるため、合成で新たに生じる参照は変わったファイルにだけ現れる。
+"""変わっていないファイルは消した側のレーンにも同じ内容であるため、合成で新たに生じる参照は変わったファイルにだ
+け現れる。
 追跡ファイルの全体を探すと、試験のデータや許可の一覧に残る旧パスの誤検出が増える。
-パス全体に加え、ファイル名がHEADの他のファイルと重ならないときはファイル名でも探す。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -37,7 +33,6 @@ def changed_files(root: pathlib.Path, base: str) -> list[str]:
 
 
 def references(root: pathlib.Path, base: str) -> dict[str, list[str]]:
-    """消したパスごとに、変わったファイルの中の参照（`<ファイル>:<行>`）を返す。  pyfltr: allow-comment"""
     removed = removed_paths(root, base)
     changed = changed_files(root, base)
     if not removed or not changed:
@@ -47,7 +42,8 @@ def references(root: pathlib.Path, base: str) -> dict[str, list[str]]:
     for path in removed:
         name = pathlib.PurePosixPath(path).name
         needles = [path] if name in remaining else [path, name]
-        # 改名で前に語を足したファイル（`queue.py`から`lane_queue.py`）を、旧い名前の参照と数えない。  pyfltr: allow-comment
+        # 改名で前に語を足したファイル（`queue.py`から`lane_queue.py`）を、旧い名前の参照と数えない。
+        # pyfltr: allow-comment(判断の理由)
         pattern = re.compile(rf"(?<![\w.-])(?:{'|'.join(map(re.escape, needles))})", re.ASCII)
         hits = []
         for relative in changed:

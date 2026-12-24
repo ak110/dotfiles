@@ -1,5 +1,3 @@
-"""所有するディレクトリの権限回復と、保持時の元modeの復元を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -36,7 +34,6 @@ def test_directory_restores_retained_mode_after_success_and_failure(tmp_path: pa
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの所有者とsymlinkを検証する")
 def test_directory_preserves_foreign_owner_and_symlink_target(tmp_path: pathlib.Path) -> None:
-    """所有者不一致とsymlinkの拒否では、対象の権限を変えない。"""
     root = tmp_path / "locked"
     root.mkdir()
     root.chmod(0)
@@ -65,7 +62,6 @@ def test_directory_preserves_foreign_owner_and_symlink_target(tmp_path: pathlib.
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXのO_PATHを使う置換検証")
 def test_permission_recovery_changes_only_the_pinned_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """権限回復と再openの間で差し替わっても、リンク先のmodeを保つ。"""
     root = tmp_path / "locked"
     moved = tmp_path / "moved"
     outside = tmp_path / "outside"
@@ -99,7 +95,6 @@ def test_permission_recovery_changes_only_the_pinned_directory(tmp_path: pathlib
     [(8, "remove", True), (1, "remove", False), (8, "inspect", False), (8, "other", False)],
 )
 def test_only_permission_failure_after_selection_is_a_candidate(monkeypatch, days, failure_site, has_candidate):
-    """使用・期限を確かめてから、削除時の権限不足だけを候補にする。"""
     now = datetime.datetime(2026, 10, 25, 12, 0, tzinfo=datetime.UTC)
     target = paths.temp_root() / "permission-sample"
     target.mkdir()

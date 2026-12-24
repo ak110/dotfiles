@@ -1,0 +1,434 @@
+import json
+import pathlib
+import shutil
+import sys
+import types
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import lane_merge_queue, lane_push, lane_records, merge_queue_settings
+from agent_toolkit._atk.wait_ci_records import RunListError
+from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.process_flow_support import (
+    _add_awi,
+    _answer_options,
+    _answered_uwi,
+    _claim,
+    _create_lane,
+    _edit_elsewhere,
+    _Flow,
+    _implement,
+)
+from agent_toolkit._testing.process_flow_support import _flow as _flow
+
+pytestmark = [
+    pytest.mark.usefixtures("own_process_tree"),
+    pytest.mark.cpu_limit(4.0, reason="実Gitで3件を割り当て、送信・CI待ち・再開・一括返却までを試す。"),
+]
+
+
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_a_pushed_lane_waits_for_ci_and_becomes_a_merge_awi(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool
+) -> None:
+    wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
+    record = _create_lane(flow, "lane-01", *wis)
+    tree = pathlib.Path(record["worktree"])
+    bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
+    git = lane_records.git
+    sent = []
+
+    def local(repo: pathlib.Path, *argv: str) -> str:
+        if argv[0] == "push":
+            sent.append(argv)
+        return git(repo, *(str(bare) if value == "origin" else value for value in argv))
+
+    monkeypatch.setattr(lane_records, "git", local)
+    git(tree, "checkout", "--quiet", "--detach")
+    (tree / "published").write_text("published", encoding="utf-8")
+    published = git_repository.commit_all(tree, "feat: published\n\nWI: 20261221-000000-999.md")
+    git(tree, "push", "--quiet", str(bare), f"{published}:refs/heads/main")
+    git(tree, "checkout", "--quiet", record["branch"])
+    for wi in wis[:2] if incomplete else wis:
+        (tree / flow.titles[wi]).write_text(wi, encoding="utf-8")
+        git_repository.commit_all(tree, f"feat: example\n\nWI: {wi}")
+    git(tree, "merge", "--quiet", "--no-edit", published)
+    (tree / "without-wi").write_text("fix", encoding="utf-8")
+    git_repository.commit_all(tree, "fix: WIのない修正")
+    head = git(tree, "rev-parse", "HEAD")
+    report = flow.tmp / "result"
+    report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
+    args = _submit(flow, head, "--result", str(report), *(["--leave", wis[-1]] if incomplete else []))
+    outcomes: list[Exception | merge_verification.Verification | None] = []
+
+    def ci(text: str, *, head: str) -> merge_verification.Verification:
+        result = outcomes.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result or merge_verification.Verification(f"CI成功: {head}")
+
+    monkeypatch.setattr(merge_verification, "check", ci)
+    clock = [0.0]
+    fake = types.SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(lane_push, "time", fake)
+    before = git(flow.notes, "rev-parse", "HEAD")
+    running = merge_verification.PendingCiError("実行中", registered=True)
+    outcomes = [merge_verification.FailedCiError("CIが成功していない", next_action="取り込む")]
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "失敗したジョブのログ" in err and "取り込む" not in err, (out, err)
+    outcomes = [ActionableError("CIを動かせない設定", next_action="取り込む")]
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "委譲元へ伝え" in err and "ジョブ" not in err and "取り込む" not in err, (out, err)
+    outcomes = [merge_verification.Verification("作業ブランチのCI対象外", info="作業ブランチのCI対象外")]
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "委譲元へ伝え" in err, (out, err)
+    outcomes = [running] * 200
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "時間内に終わらない" in err and "`atk lane submit`を再実行" in err, (out, err)
+    outcomes = [merge_verification.PendingCiError("未登録", registered=False)] * 200
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "CIが始まらない" in err, (out, err)
+    unreachable = ActionableError("CIを取得できない", next_action="取り込む")
+    unreachable.__cause__ = RunListError("timeout")
+    outcomes = [unreachable] * 3
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "認証" in err and "ジョブ" not in err and "取り込む" not in err, (out, err)
+    assert git(flow.notes, "rev-parse", "HEAD") == before
+    outcomes = [running, unreachable, unreachable, running, None]
+    code, out, err = flow.atk(*args)
+    assert code == 0, err
+    payload = json.loads(out)
+    assert "失敗:" not in err
+    assert git(bare, "rev-parse", payload["branch"]) == head
+    assert git(flow.notes, "rev-parse", "HEAD^") == before
+    flow.assert_notes_synced()
+    for wi in wis:
+        data, body = frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")) or ({}, "")
+        assert data["state"] == "inbox"
+        if incomplete and wi == wis[-1]:
+            assert flow.titles[wi] not in git(bare, "ls-tree", "--name-only", head).splitlines()
+            assert "merge_branch" not in data
+        else:
+            assert data["merge_branch"] == payload["branch"] and head in body
+    assert flow.atk(*args)[0] == 0
+    assert len(sent) == 1
+    assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]
+
+
+def _submit(flow: _Flow, head: str, *options: str) -> list[str]:
+    return ["lane", "submit", "--push", "--lane", "lane-01", "--repo", str(flow.repo), "--reviewed-head", head, *options]
+
+
+def _finished(record: dict[str, Any]) -> list[str]:
+    return json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["handoff"]["finished"]
+
+
+def _bare_origin(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
+    git = lane_records.git
+    monkeypatch.setattr(
+        lane_records, "git", lambda repo, *argv: git(repo, *(str(bare) if value == "origin" else value for value in argv))
+    )
+    git(flow.repo, "push", "--quiet", str(bare), "HEAD:refs/heads/main")
+    return bare
+
+
+def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
+    wi = _add_awi(flow, "first")
+    record = _create_lane(flow, "lane-01", wi)
+    bare = _bare_origin(flow, monkeypatch)
+    head = _implement(flow, record, wi)
+    report = flow.tmp / "result"
+    report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
+    monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
+    args = _submit(flow, head, "--result", str(report))
+    return wi, record, bare, head, args
+
+
+def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, record, bare, head, args = _ready_handoff(flow, monkeypatch)
+    flow.ok(*args)
+    following = _add_awi(flow, "second")
+    flow.ok("wi", "start-processing", following, "--target-repo", str(flow.repo))
+    path = pathlib.Path(record["record_path"])
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(saved | {"wis": [following]}), encoding="utf-8")
+    tree = pathlib.Path(record["worktree"])
+    (tree / "second").write_text("続き", encoding="utf-8")
+    args[args.index("--reviewed-head") + 1] = successor = git_repository.commit_all(tree, f"feat: 続き\n\nWI: {following}")
+    code, _, err = flow.atk(*args)
+    assert code == 2 and "まだ取り込まれていない" in err, err
+    git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
+    assert json.loads(flow.ok(*args))["branch"] == f"handoff/lane-01-{successor}"
+    assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
+
+
+def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    branch = json.loads(flow.ok(*args))["branch"]
+    with sync.local_save(False):
+        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
+    flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
+    assert json.loads(flow.ok(*args))["branch"] == branch
+    assert "merge_branch: " in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
+    tree = pathlib.Path(record["worktree"])
+    (tree / "fix").write_text("直し", encoding="utf-8")
+    args[args.index("--reviewed-head") + 1] = git_repository.commit_all(tree, f"fix: 直し\n\nWI: {wi}")
+    code, _, err = flow.atk(*args)
+    assert code == 2 and "まだ取り込まれていない" in err, err
+
+
+def test_a_returned_change_whose_new_handoff_stops_is_not_taken_as_finished(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    branch = json.loads(flow.ok(*args))["branch"]
+    with sync.local_save(False):
+        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
+    flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
+    failed = merge_verification.FailedCiError("CIが成功していない", next_action="直す")
+    with monkeypatch.context() as patch:
+        patch.setattr(merge_verification, "check", lambda _text, *, head: (_ for _ in ()).throw(failed))
+        for _ in range(2):
+            code, _, err = flow.atk(*args)
+            assert code == 2 and "CIが成功していない" in err, err
+        assert _states(flow, [wi]) == ["processing"]
+        assert "handoff_pending" in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    flow.ok(*args)
+    assert _states(flow, [wi]) == ["inbox"] and _finished(record) == [wi]
+
+
+def test_a_handoff_stopped_by_the_previous_version_is_finished(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, record, _, head, args = _ready_handoff(flow, monkeypatch)
+    path = pathlib.Path(record["record_path"])
+    pending = {"head": head, "merge_branch": f"handoff/lane-01-{head}", "finished": [wi], "unfinished": []}
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(saved | {"handoff_pending": pending}), encoding="utf-8")
+    assert json.loads(flow.ok(*args))["phase"] == "submitted"
+    assert _states(flow, [wi]) == ["inbox"] and _finished(record) == [wi]
+
+
+def test_a_commit_of_an_answered_uwi_is_refused_before_asking_to_read_the_answer(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wi, uwi = _add_awi(flow, "first"), _answered_uwi(flow, "Bを少し変えた形でお願いします")
+    record = _create_lane(flow, "lane-01", wi, uwi)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    _implement(flow, record, wi)
+    tree = pathlib.Path(record["worktree"])
+    (tree / "answered.py").write_text("B = 2\n", encoding="utf-8")
+    head = git_repository.commit_all(tree, f"feat: 回答のとおりに変えた\n\nWI: {uwi}")
+    monkeypatch.setenv("AI_AGENT", "1")
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk(*_submit(flow, head), *options)
+        assert code == 2 and "UWIのcommitは枝で渡せない" in err and f"--adopt {uwi}" in err, err
+        assert "--answer-dispositions" not in err and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    git_repository.run_git(tree, "commit", "--quiet", "--amend", "-m", f"feat: 回答のとおりに変えた\n\nWI: {wi}")
+    args = [*_submit(flow, head), "--adopt", uwi]
+    flow.ok(*args, *_answer_options(flow.atk(*args)[2], "answered.py"))
+    assert _states(flow, [wi, uwi]) == ["inbox", "adopted"]
+
+
+def _delete(flow: _Flow, record: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    code, out, _ = flow.atk("lane", "delete", "--record", record["record_path"])
+    return code, json.loads(out)
+
+
+@pytest.mark.parametrize("progress", ["claimed", "observing", "adopted"])
+def test_handed_off_lane_is_removed_whatever_the_publisher_does(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, progress: str
+) -> None:
+    wi, record, bare, head, args = _ready_handoff(flow, monkeypatch)
+    flow.ok(*args)
+
+    def edit(data: dict[str, Any], body: str) -> str:
+        if progress == "adopted":
+            data["state"] = "adopted"
+            return body
+        _claim(data, body)
+        if progress == "observing":
+            data.pop("merge_branch")
+            data["observation"] = {"resume": "observe", "commit": head}
+        return body
+
+    _edit_elsewhere(flow, wi, edit)
+    if progress != "claimed":
+        git_repository.run_git(bare, "update-ref", "-d", f"refs/heads/handoff/lane-01-{head}")
+    draft = pathlib.Path(record["worktree"]) / "draft"
+    draft.write_text("未commit", encoding="utf-8")
+    code, result = _delete(flow, record)
+    assert code == 1 and "未commitまたは未追跡" in result["retained"][0]["reason"]
+    draft.unlink()
+    code, result = _delete(flow, record)
+    assert code == 0 and result["removed"] == ["lane-01"], result
+    assert "returned_wis" not in result
+
+
+def test_stopped_handoff_finishes_after_publisher_started(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    save = lane_records.save
+
+    def stopped(path: pathlib.Path, value: dict[str, Any]) -> None:
+        if "handoff" in value:
+            raise OSError("登録を保存できない")
+        save(path, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_records, "save", stopped)
+        assert flow.atk(*args)[0] != 0
+    _edit_elsewhere(flow, wi, _claim)
+    before = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
+    code, out, err = flow.atk(*args)
+    assert code == 0 and json.loads(out)["phase"] == "submitted" and _finished(record) == [wi], err
+    assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == before
+    code, result = _delete(flow, record)
+    assert code == 0 and result["removed"] == ["lane-01"], result
+
+
+def test_a_wi_changed_while_waiting_for_ci_is_named_and_the_rerun_finishes(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wi, _, _, _, args = _ready_handoff(flow, monkeypatch)
+
+    def check(_text: str, *, head: str) -> merge_verification.Verification:
+        _edit_elsewhere(flow, wi, lambda _data, body: f"{body}\n補足を足した。\n")
+        return merge_verification.Verification(f"CI成功: {head}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(merge_verification, "check", check)
+        code, _, err = flow.atk(*args)
+    assert code == 2 and f"WIの内容が変わったため、まだ渡していない: {wi}" in err and "`atk lane submit`を再実行" in err, err
+    flow.ok(*args)
+    assert "補足を足した。" in entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")
+
+
+def test_handoff_of_a_missing_worktree_names_the_command_that_lets_the_rerun_finish(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    shutil.rmtree(record["worktree"])
+
+    code, _, err = flow.atk(*args)
+
+    assert code == 2 and "作業ツリーが無い" in err and "atk lane create" in err, err
+    assert _create_lane(flow, "lane-01", wi)["reused"]
+    flow.ok(*args)
+    assert _finished(record) == [wi]
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_queue_repository_decides_the_handoff_with_its_own_command(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    wi, _, bare, head, args = _ready_handoff(flow, monkeypatch)
+    monkeypatch.setattr(merge_verification, "check", None)
+    verification = [sys.executable, "-c", f"import sys; print('検証', sys.argv[1]); sys.exit({code})"]
+    config = merge_queue_settings.Settings(verification, "guide.md")
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: config)
+    result, _, err = flow.atk(*args)
+    data, body = frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")) or ({}, "")
+    sent = git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    if code:
+        assert result == 2 and "不合格" in err and f"検証 {head}" in err and not sent
+        assert data["state"] == "processing"
+    else:
+        assert result == 0, err
+        assert head in sent and "検証コマンドに合格" in body and f"先端: {head}" in body
+
+
+def _use_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = merge_queue_settings.Settings([sys.executable, "-c", ""], "guide.md")
+    monkeypatch.setattr(lane_merge_queue, "settings", lambda _tree, _commit: config)
+
+
+def _states(flow: _Flow, wis: list[str]) -> list[str]:
+    texts = [entries.entry_path(flow.notes, wi).read_text(encoding="utf-8") for wi in wis]
+    return [(frontmatter.parse_frontmatter(text) or ({}, ""))[0]["state"] for text in texts]
+
+
+def test_an_answered_uwi_is_read_before_the_branch_is_pushed(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, uwi = _add_awi(flow, "first"), _answered_uwi(flow, "Bを少し変えた形でお願いします")
+    record = _create_lane(flow, "lane-01", wi, uwi)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    args = _submit(flow, _implement(flow, record, wi), "--adopt", uwi)
+    monkeypatch.setenv("AI_AGENT", "1")
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk(*args, *options)
+        assert code == 2 and "Bを少し変えた形でお願いします" in err, err
+        assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    flow.ok(*args, *_answer_options(err, "src/first.pyの値"))
+    assert _states(flow, [wi, uwi]) == ["inbox", "adopted"]
+
+
+def test_a_mixed_lane_is_submitted_at_once(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wis = [_add_awi(flow, title) for title in ("first", "survey", "refused", "untouched")]
+    record = _create_lane(flow, "lane-01", *wis)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    head = _implement(flow, record, wis[0])
+    args = _submit(flow, head, "--adopt", wis[1], "--reject", f"{wis[2]}=要らない")
+    args.remove("--push")
+    checked = json.loads(flow.ok(*args, "--check-only"))
+    assert checked["check_only"] and _states(flow, wis) == ["processing"] * 4
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_push, "_return", lambda *_args: (_ for _ in ()).throw(OSError("返却の前に停止")))
+        assert flow.atk(*args)[0] == 2
+    assert _states(flow, wis) == ["processing", "adopted", "rejected", "processing"]
+    result = json.loads(flow.ok(*args))
+    assert [line.split(": ")[1].partition("（")[0] for line in result["treatments"]] == [
+        "採用",
+        "採用",
+        "不採用",
+        "手を付けていない",
+    ]
+    assert _states(flow, wis) == ["inbox", "adopted", "rejected", "inbox"] and _finished(record) == [wis[0]]
+    assert "merge_branch" not in entries.entry_path(flow.notes, wis[3]).read_text(encoding="utf-8")
+    assert git_repository.git_output(bare, "rev-parse", result["branch"]) == head
+    assert json.loads(flow.ok(*args)) == result
+    code, deleted = _delete(flow, record)
+    assert code == 0 and deleted["removed"] == ["lane-01"], deleted
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [(("--continue", "first"), "続けられない"), (("--reject", "first=要らない"), "渡さないWIのcommit")],
+)
+def test_choices_a_branch_cannot_carry_change_nothing(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, options: tuple[str, str], message: str
+) -> None:
+    wi, _, bare, _, args = _ready_handoff(flow, monkeypatch)
+    code, _, err = flow.atk(*args, options[0], options[1].replace("first", wi))
+    assert code == 2 and message in err, err
+    assert _states(flow, [wi]) == ["processing"]
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
+@pytest.mark.parametrize("command", [(), ("true",)])
+def test_a_verification_the_branch_route_never_runs_is_refused(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+) -> None:
+    wi, _, bare, _, args = _ready_handoff(flow, monkeypatch)
+    code, _, err = flow.atk(*args, "--run-verification", *command)
+    assert code == 2 and "`--run-verification`を外して" in err, err
+    assert _states(flow, [wi]) == ["processing"]
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
+def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi = _add_awi(flow, "survey")
+    record = _create_lane(flow, "lane-01", wi)
+    bare = _bare_origin(flow, monkeypatch)
+    args = ["lane", "submit", "--push", "--lane", "lane-01"]
+    code, _, err = flow.atk(*args)
+    assert code == 2 and "渡す変更も、終えるWIもない" in err and _states(flow, [wi]) == ["processing"], err
+    result = json.loads(flow.ok(*args, "--adopt", wi))
+    assert result["branch"] is None and _states(flow, [wi]) == ["adopted"]
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    code, deleted = _delete(flow, record)
+    assert code == 0 and deleted["removed"] == ["lane-01"], deleted

@@ -4,7 +4,9 @@ import json
 import logging
 import os
 import pathlib
+import sqlite3
 import threading
+from collections.abc import Generator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -23,7 +25,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import claude_connection, config, config_env
+from agent_toolkit._atk import claude_connection, config, config_env, config_settings
 from agent_toolkit._common import connection_limit, file_lock, payg_spending, runtime_environment, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing import manager_conversation
@@ -37,7 +39,6 @@ from agent_toolkit._testing.agents_server_support import (
 
 class _McpClient(QueueClaudeClient):
     def __init__(self, error: str, recovered: bool) -> None:
-        # SDK 0.2.168のSystemMessageとMcpStatusResponseの公開フィールドを使う。
         self.servers = [{"name": "plugin:agent-toolkit:agents_server", "status": "failed", "error": error}]
         self.recovered = recovered
         self.reconnections: list[str] = []
@@ -70,7 +71,6 @@ pytestmark = pytest.mark.usefixtures("subscription_only_backend")
 async def test_public_wi_owner_prefers_subscription_with_both_authentications(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, route: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """両認証があり委譲先をサブスクリプション優先にしたWI担当は公開startからbase・上位・subscriptionで起動する。"""
     secret = "test-api-value-not-for-logs"
     config.save_mutable_settings({"claude_payg_env": f"ANTHROPIC_API_KEY={secret}\nCUSTOM_CONNECTION={secret}\n"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
@@ -147,7 +147,6 @@ async def test_explicit_credits_pins_the_agent_sdk_connection(tmp_path, monkeypa
 async def test_connection_initialization_logs_are_value_free(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, resumed: bool, failed: bool
 ) -> None:
-    """新規・再開の初期化成功と失敗を識別し、接続診断へ例外本文や認証値を転記しない。"""
     secret = "test-auth-value-not-for-logs"
     monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
     monkeypatch.setattr(
@@ -185,7 +184,6 @@ async def test_connection_initialization_logs_are_value_free(
 async def test_connection_turn_logs_record_reason_without_failure_body(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, reason: str
 ) -> None:
-    """初期化後の失敗理由とAPI切替を分類値で記録し、元エラーの認証値はログへ渡さない。"""
     secret = "test-turn-auth-value-not-for-logs"
     current = "credits" if reason == "api_credits" else "subscription"
     following = "subscription" if current == "credits" else "credits"
@@ -274,14 +272,104 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     assert (usage_observation.read_credit_shortage("claude") is not None) is writable
 
 
+_CREDIT_SHORTAGE: dict[str, Any] = {
+    "status": "failed",
+    "error": {"message": "credit balance is too low"},
+    "agent_message": "",
+}
+
+
+def _credits_session(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Path, payg_budget: str) -> state.SessionState:
+    config.save_mutable_settings(
+        {"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n", "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n"}
+    )
+    monkeypatch.setenv(config_settings.config_env_name("claude_payg_weekly_budget_usd"), payg_budget)
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
+    session = state.SessionState("blocked", str(directory), engine="claude", claude_connection="credits", model_type="execute")
+    session.availability_checked = True
+    return session
+
+
+@pytest.fixture(name="_short_lock_wait")
+def _short_lock_wait_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usage_observation, "READ_LOCK_WAIT_SECONDS", 0.05)
+
+
+@contextlib.contextmanager
+def _observation_db(*, blocked: bool) -> Generator[None]:
+    usage_observation.record_credit_shortage("other", 1.0)
+    path = usage_observation.state_dir() / "usage-observations.sqlite3"
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as holder:
+        if blocked:
+            holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+            holder.execute("BEGIN EXCLUSIVE")
+            holder.execute("CREATE TABLE blocking(value)")
+        yield
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend", "_short_lock_wait")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", ["100", "0"])
+@pytest.mark.parametrize("start", ["credit_shortage", "subscription_reset", "credits", "payg"])
+async def test_work_resumes_without_payg_while_observation_db_is_blocked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, budget: str, start: str
+) -> None:
+    session = _credits_session(monkeypatch, tmp_path, budget)
+    with _observation_db(blocked=True):
+        if start == "credit_shortage":
+            assert resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE))
+        elif start == "subscription_reset":
+            session.claude_connection = "subscription"
+            session.claude_subscription_retry_at = 1.0
+        elif start == "payg":
+            session.claude_connection = "payg"
+        async with claude.ClaudeServerManager() as backend:
+            started = AsyncMock(return_value=session)
+            monkeypatch.setattr(backend, "_start_owned_task", started)
+            with contextlib.closing(state.ResumePrompt("続行")) as prompt:
+                resuming = backend.resume(
+                    "blocked",
+                    prompt,
+                    str(tmp_path),
+                    model_type="execute",
+                    subscription_retry_at=session.claude_subscription_retry_at,
+                    existing_session=session,
+                )
+                if start == "payg":
+                    with pytest.raises(ValueError, match="database is locked"):
+                        await resuming
+                    started.assert_not_awaited()
+                    return
+                await resuming
+    assert started.await_args is not None
+    assert started.await_args.kwargs["connection_kind"] == ("credits" if start == "credits" else "subscription")
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "_short_lock_wait")
+@pytest.mark.parametrize(("blocked", "expected"), [(False, ["subscription", "payg"]), (True, ["subscription"])])
+def test_credit_shortage_moves_on_while_observation_db_is_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    blocked: bool,
+    expected: list[str],
+) -> None:
+    session = _credits_session(monkeypatch, tmp_path, "100")
+    kinds = []
+    with _observation_db(blocked=blocked):
+        for _ in range(2):
+            if resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE)):
+                kinds.append(session.claude_connection)
+                session.claude_connection_failures["subscription"] = "上限"
+                session.claude_connection = "credits"
+    assert kinds == expected
+    assert ("従量課金を除いて" in caplog.text) is blocked
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_delegate_started_on_subscription_moves_to_api_on_usage_limit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """残高不足の共有でサブスクリプションから始めた委譲先も、turn中の利用上限ではAPIへ切り替える。
-
-    設定上の接続順（api, subscription）で現在より前にあるAPIを、このsessionで未失敗の後続として選ぶ。
-    """
     session = state.SessionState("started-on-subscription", str(tmp_path), engine="claude", claude_connection="subscription")
     session.availability_checked = True
     session.usage_limit = UsageLimitState("rejected", "five_hour", None)
@@ -331,7 +419,6 @@ def test_subscription_limit_after_credit_shortage_follows_effective_order(
 def test_payg_rejection_after_successful_turn_moves_to_next_connection(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, status: int
 ) -> None:
-    """一度成功した従量課金の会話がAPIの認証・権限で拒否されたら、同じ会話を使用順の次の接続へ移す。"""
     monkeypatch.setattr(
         claude_connection,
         "candidates",
@@ -353,7 +440,6 @@ def test_payg_rejection_after_successful_turn_moves_to_next_connection(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_api_recovery_uses_preserved_oauth(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """SDK継承環境からOAuthを外した後も、回復候補の認証判定は保持値を使う。"""
     config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=synthetic-api\nPAYG_ONLY=synthetic\n"})
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
@@ -379,7 +465,6 @@ def test_api_recovery_uses_preserved_oauth(monkeypatch: pytest.MonkeyPatch, tmp_
 def test_only_api_credit_shortage_is_shared_across_new_delegates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, message: str, shared: bool
 ) -> None:
-    """API接続の失敗のうち残高不足だけを共有し、APIの利用上限など他の理由の失敗は共有しない。"""
     session = state.SessionState(
         "credit-share", str(tmp_path), engine="claude", claude_connection="credits", claude_api_env_file="api.env"
     )
@@ -448,7 +533,6 @@ async def test_credit_shortage_of_another_conversation_moves_credits_back_for_ne
         resume_waits.begin_usage_limit_wait(
             failed, {"status": "failed", "error": {"message": "Credit balance is too low"}, "agent_message": ""}
         )
-    # 保存は切り替えを待たせず裏で行うため、次の担当の起動の前に終わらせる。  # pyfltr: allow-comment
     while usage_observation.read_credit_shortage(f"claude:{failed.claude_credit_source}") is None:
         await asyncio.sleep(0.01)
     if change == "value":
@@ -611,7 +695,6 @@ async def test_subscription_sdk_and_settings_isolate_custom_api_keys_on_resume(
 async def test_payg_refusal_reason_reaches_log_and_caller(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """20261216-013328-001の反映内容4: 週予算の拒否の内訳を、ログと呼出元へ返す失敗の理由に出す。  pyfltr: allow-comment"""
     reason = "claudeの実績・未計上の見込み・今回の見込みと反映遅れの余裕の合計が週予算を超える（確定額$1.00、仮計上$2.00）"
     monkeypatch.setattr(
         claude_connection,

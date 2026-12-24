@@ -1,11 +1,3 @@
-"""install_codex_pluginsが旧versionを回収する試験。 pyfltr: allow-comment
-
-期待値は「導入中・目標のversion、直近3導入版、
-稼働中のCodexの起動より後に後継が導入されたversion、使用中で移動できないversionは残す」という規則から導く。
-ただし目標より名前の文字列の順で後ろに並ぶversionは、Codexが目標より優先して選ぶため、使用中でなければ残さない。
-導入時刻は各versionの`.codex-plugin/plugin.json`のmtimeとする。
-"""
-
 import json
 import os
 import shutil
@@ -100,7 +92,6 @@ def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monk
     install_codex_plugins.run()
 
     assert current["version"] == "1.2.3"
-    # 1.3.0と1.4.0は目標の1.2.3より名前の順で後ろに並び、残すとCodexが目標より優先して選ぶ。  # pyfltr: allow-comment
     assert _remaining() == {"1.2.2", "1.2.3"}
 
 
@@ -108,11 +99,6 @@ def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monk
 def test_removes_version_that_codex_selects_by_name_over_target(
     plugin_env: Path, monkeypatch: pytest.MonkeyPatch, running: bool
 ) -> None:
-    """第4成分の桁が増えても、Codexは名前順で後ろのキャッシュを選ぶ。 pyfltr: allow-comment
-
-    Codex 0.172.0は版ディレクトリの名前を文字列の順で比べて最大のものを使う（`2.326.0.9995`を`2.326.0.10035`より優先する）。
-    使用中でない以前のキャッシュは削除して新しい導入先を選ばせ、使用中なら残して延期を伝える。
-    """
     target = "2.326.0.10035"
     (plugin_env / "agent-toolkit-codex/.codex-plugin/plugin.json").write_text(
         json.dumps({"name": "agent-toolkit", "version": target}), encoding="utf-8"
@@ -155,18 +141,14 @@ def test_removes_version_that_codex_selects_by_name_over_target(
 @pytest.mark.parametrize(
     ("processes", "expected"),
     [
-        # 25日前に起動したCodexは、その後に現行でなくなった1.1.0を使い得る。
-        # 更新ループはplugin実体を使わないため、起動時刻が古くても保持の根拠にしない。
         pytest.param(
             (("session", 25), ("update-loop", 60)),
             {"1.1.0", "1.2.0", "1.2.1", "1.2.3"},
             id="session-started-before-retirement",
         ),
-        # 最も早く起動したCodex（管理daemonを含む）を基準にする。
         pytest.param(
             (("session", 1), ("managed-daemon", 35)), {"1.0.0", "1.1.0", "1.2.0", "1.2.1", "1.2.3"}, id="earliest-start"
         ),
-        # 起動時刻を取得できないCodexは、全versionを使い得るものとして扱う。
         pytest.param((("session", None),), {"1.0.0", "1.1.0", "1.2.0", "1.2.1", "1.2.3"}, id="unknown-start"),
     ],
 )
@@ -176,7 +158,6 @@ def test_keeps_versions_that_running_codex_may_use(
     processes: tuple[tuple[codex_processes.CodexRole, float | None], ...],
     expected: set[str],
 ) -> None:
-    """稼働中のCodexの起動より後に後継が導入された版は、期間を過ぎても残す。"""
     now = time.time()
     running = tuple(
         codex_processes.CodexProcess(

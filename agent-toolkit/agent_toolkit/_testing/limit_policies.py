@@ -47,7 +47,6 @@ def seed(
     permissions: tuple[usage_allocation.Permission, ...] = (),
     observations: tuple[usage_allocation.Observation, ...] = (),
 ) -> None:
-    """公開の経路を通さず、利用許可と観測を保存する。  pyfltr: allow-comment"""
     changed = store.snapshot().model_copy(update={"permissions": permissions, "observations": observations})
     with store._writing() as db:
         usage_allocation._write(db, store._environment, changed)
@@ -58,7 +57,6 @@ def commit(*policies: usage_allocation.LimitPolicy) -> None:
 
 
 def submission(claimed: Mapping[str, Any], reason: str = "継続", **decision: object) -> str:
-    """`claim`の応答から、提出するJSONを作る。  pyfltr: allow-comment"""
     return json.dumps({"read": claimed["read"], "decision": {"reason": reason, **review_fields(), **decision}})
 
 

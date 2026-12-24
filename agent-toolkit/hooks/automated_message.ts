@@ -62,7 +62,6 @@ export const compactionNotices = {
     `セッションの圧縮は完了したが、自動再開に失敗した。作業を続ける時は次の入力で再開を指示してください。原因: ${cause}`),
   resumed: () => automatedMessage("compact-conversation", "notice",
     "セッションの圧縮が完了した。作業契約と圧縮前の記録から残る工程を復元し、作業を続けてください。"),
-  // 直後の復元通知が読み取り先を示すため、ここでは再掲しない。 pyfltr: allow-comment
   restoreContext: ({ kept, omitted }: { kept: boolean; omitted: boolean }) => automatedMessage("compact-conversation", "notice",
     "セッションが圧縮され、圧縮前のやり取りと要約は現在のコンテキストにない。" +
     (kept ? "この通知に続く入力とツールの結果だけは残した。圧縮の直前に届き、まだ応答していないものなので、復元の後に必ず扱ってください。" : "") +
@@ -123,9 +122,8 @@ export function permissionRequestNotice({ requestId, display }: { requestId: str
   return automatedMessage("permissions-panel", "notice", fitsNotice(inline) ? inline : reference);
 }
 
-// 本文を次のターンの入力として会話へ投入する。Claude Codeはpluginのpromptを会話がidleになってから実行するため、
-// 実行中のターンには届かず、ターンの終了後にこの本文だけで新しいターンが始まる。
-// 実行中のターンへ届ける本文は、hookのリクエストへの応答（`ui_requests.tsx`の`reason`）に載せ、hookがツール結果へ添える。
+// Claude Codeはpluginのpromptを会話がidleになってから実行するため、実行中のターンには届かず、ターンの終了後にこの本文だ
+// けで新しいターンが始まる。 pyfltr: allow-comment(外部制約)
 function submitNextTurn($: EngineInterface, text: string): Promise<PromptSubmitResult> {
   const bounded = text.length <= HOOK_CONTEXT_CHARS || Array.from(text).length <= HOOK_CONTEXT_CHARS
     ? text
@@ -150,7 +148,6 @@ export async function deliverRecordedTurn(
   try {
     result = await submitNextTurn($, text);
   } catch {
-    // prompt.submitの例外は未受理の証拠にはならない。 pyfltr: allow-comment
     await reportUncertain();
     return;
   }
@@ -174,7 +171,6 @@ type WarningState = { text: string; phase: "reserved" | "sending" | "delivered" 
 export class WarningDelivery {
   private history = new Map<string, WarningState>();
 
-  // pyfltr: allow-comment 未点検は引き続き未点検であり、解消を示すnullの時だけ既往を破棄する。
   reserve(sessionId: string, text: string | null | undefined): WarningReservation | undefined {
     if (text === null) this.history.delete(sessionId);
     if (text == null || this.history.get(sessionId)?.text === text) return undefined;

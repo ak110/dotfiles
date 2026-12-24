@@ -1,9 +1,3 @@
-"""Agent Plugins・Codex向け配布物を生成し、生成物との差を検査する。
-
-生成器の起動スクリプト`scripts/sync_codex_plugin_manifests.py`と、post-applyの「Codex plugin snapshot の生成」工程が使う。
-pyfltr: allow-comment
-"""
-
 import contextlib
 import json
 import os
@@ -77,7 +71,6 @@ CODEX_ROOT_NOTICE = (
     "手動編集しない。\n"
 )
 SHARED_MCP_SERVER_NAMES = frozenset({"agents_server"})
-# `update-dotfiles --published-head`が子へ渡す公開OID。送り手は`libexec/update_dotfiles_runtime.py`。  pyfltr: allow-comment
 PUBLISHED_HEAD_ENV = "UPDATE_DOTFILES_PUBLISHED_HEAD"
 
 
@@ -101,8 +94,6 @@ STDIO_SOURCE_FIELDS = {"command", "args", "env", "cwd"}
 
 
 class StdioServer(TypedDict):
-    """配布するMCP設定の1サーバー。Agent PluginsとCodexが読む固定の項目だけを持つ。  pyfltr: allow-comment"""
-
     type: Literal["stdio"]
     command: str
     args: NotRequired[list[str]]
@@ -122,7 +113,6 @@ type _Files = dict[Path, tuple[bytes, int]]
 
 
 def _read(source: Path | _Files, relative: Path) -> str | None:
-    """作業ツリーか、commitから読んだファイルの集合から、1件の本文を読む。なければ`None`を返す。  pyfltr: allow-comment"""
     if isinstance(source, Path):
         path = source / relative
         return path.read_text(encoding="utf-8") if path.exists() else None
@@ -131,7 +121,6 @@ def _read(source: Path | _Files, relative: Path) -> str | None:
 
 
 def _load(source: Path | _Files, relative: Path) -> dict[str, Any]:
-    """配布元のJSONを読む。項目は各利用先が検査するため、外部の入力として型を固定しない。  pyfltr: allow-comment"""
     text = _read(source, relative)
     if text is None:
         raise FileNotFoundError(f"配布元のファイルがない: {relative}")
@@ -198,11 +187,9 @@ def _agent_mcp(source: dict[str, Any]) -> McpDocument:
 
 
 def _codex_mcp(source: dict[str, Any]) -> McpDocument:
-    """Codex plugin rootをcwdとして解決できるMCP設定へ投影する。"""
     projected = _agent_mcp(source)
     servers = projected["mcpServers"]
     if "agents_server" in servers:
-        # 配布元ではユーザーのキャッシュの絶対パスが未確定。直接導入でも配布物の中には作らない。  # pyfltr: allow-comment
         servers["agents_server"] = {
             "type": "stdio",
             "command": "uv",
@@ -308,8 +295,6 @@ def _outputs(root: Path | _Files) -> dict[Path, str]:
     }
     if _read(root, MCP_SOURCE) is not None:
         source = _load(root, MCP_SOURCE)
-        # `.mcp.json`全体のschemaを先に検証する。Codex向けへ射影しないClaude専用serverも
-        # 不正な定義を残したままにしないため、allowlist適用前に検査する。
         _agent_mcp(source)
         servers = source.get("mcpServers")
         if not isinstance(servers, dict):
@@ -341,7 +326,6 @@ def _output_difference_details(expected: dict[Path, str], existing: dict[Path, s
 
 
 def _differences(expected: dict[Path, str], existing: dict[Path, str]) -> tuple[Path, ...]:
-    """通常の派生JSONで同期を要するパスを返す。"""
     return tuple(path for path, _kind in _output_difference_details(expected, existing))
 
 
@@ -353,7 +337,6 @@ def _codex_root_outputs(
     launch_cache: Path | None = None,
     launcher: Path | None = None,
 ) -> _Files:
-    """`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。"""
     if files is None:
         files = _plugin_files(root, Path("agent-toolkit"), generated)
     outputs = {path: item for path, item in files.items() if path not in CODEX_ROOT_EXCLUDED}
@@ -414,7 +397,6 @@ def _develop_revision(root: Path, commit: str) -> str | None:
 
 
 def _local_marketplace_outputs(root: Path, commit: str) -> _Files:
-    """`commit`の内容だけから、配布物の全ファイルを作る。  pyfltr: allow-comment"""
     files = local_plugin_release.committed_files(root, commit)
     generated = _outputs(files)
     marketplace = _load(files, MARKETPLACE_SOURCE)
@@ -463,9 +445,8 @@ def _local_marketplace_outputs(root: Path, commit: str) -> _Files:
 
 
 def _codex_root_difference_details(root: Path, expected: _Files) -> tuple[tuple[Path, str], ...]:
-    """`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。"""
     target_root = root / CODEX_PLUGIN_ROOT_TARGET
-    # Windowsのchmodが保存できるのは書き込み可否だけ。  # pyfltr: allow-comment
+    # Windowsのchmodが保存できるのは書き込み可否だけ。 pyfltr: allow-comment(外部制約)
     compared_mode = stat.S_IWRITE if os.name == "nt" else 0o7777
     existing = {}
     for path in target_root.rglob("*"):
@@ -497,7 +478,6 @@ def _codex_root_difference_details(root: Path, expected: _Files) -> tuple[tuple[
 
 
 def _sync_codex_root(root: Path, expected: _Files) -> bool:
-    """`agent-toolkit-codex/`を期待集合へ同期する。"""
     target_root = root / CODEX_PLUGIN_ROOT_TARGET
     stale = {path for path, _kind in _codex_root_difference_details(root, expected)}
     if not stale:
@@ -542,21 +522,14 @@ class InstallSync(NamedTuple):
 
 
 def sync_install(root: Path, *, published_head: str | None = None) -> InstallSync:
-    """派生JSONを同期し、ローカル導入用の配布物を公開する。
-
-    配布物は、最初に決めた1つのcommitのGitの内容だけから作る。
-    作業ツリーから作ると、読む間に始まった別の処理の`git merge`で新旧のファイルが混ざり、
-    gitはHEADを最後に動かすため、読み終えた後のHEADの照合でも見つからない。
+    """配布物は、最初に決めた1つのcommitのGitの内容だけから作る。
+    作業ツリーから作ると、読む間に始まった別の処理の`git merge`で新旧のファイルが混ざり、gitはHEADを最後に動かすた
+    め、読み終えた後のHEADの照合でも見つからない。
     作業ツリーの未commitの変更は配布物に入れず、その件数を`uncommitted_files`に返す。
-
-    元にするcommitは、`published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、
-    HEADより前にあれば公開OID、それ以外はHEADとする。
-    HEADに追跡先にないcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、
-    公開中の配布物を残して新しい配布物の公開を見送り、その件数を`held_commits`に返す。
-    追跡先がない作業ツリー（初回導入の直後など）は判定できず、配布物がないと導入できないため公開する。
-    公開中の配布物が`published_head`より新しい版なら作り直さず、理由を`kept_reason`に返す。
-    作業ツリーの派生JSONは、どの場合も作業ツリーの内容に合わせる。
-    pyfltr: allow-comment
+    元にするcommitは、`published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、HEADよ
+    り前にあれば公開OID、それ以外はHEADとする。
+    HEADに追跡先にないcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、公開中の配布物を残
+    して新しい配布物の公開を見送り、その件数を`held_commits`に返す。 pyfltr: allow-comment(判断の理由)
     """
     _, stale = _sync_outputs(root)
     commit = local_plugin_release.head_commit(root)
@@ -587,7 +560,6 @@ def _sync_outputs(root: Path) -> tuple[dict[Path, str], bool]:
 
 
 def sync(root: Path) -> bool:
-    """派生JSONを同期し、差分があった場合は`True`を返す。"""
     expected, stale = _sync_outputs(root)
     return _sync_codex_root(root, _codex_root_outputs(root, expected)) or stale
 

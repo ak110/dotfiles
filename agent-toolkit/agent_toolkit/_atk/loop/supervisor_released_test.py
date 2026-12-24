@@ -1,9 +1,3 @@
-"""保持期限で解放したオーケストレーターを、止まったと誤判定せずに同じ会話で起こす振る舞い。  pyfltr: allow-comment
-
-agents_serverは、turnを終えて保持期限（30分）を過ぎた会話を解放する。
-登録簿に再開の情報が残る会話は照会が終了の状態で示し、残らない会話は照会では不明と示されるが、どちらも送信で再開する。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -62,7 +56,6 @@ def test_a_released_orchestrator_that_cannot_resume_is_replaced_with_the_pending
 def test_a_message_not_taken_replaces_the_orchestrator_only_after_the_limit(
     tmp_path: pathlib.Path, ops: FakeOps, reply: str
 ) -> None:
-    """足せないか受け取られない伝言は一時的なものを含むので、続いた時間が上限に届くまで交代しない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "completed"
     ops.end("worker-a")
@@ -76,7 +69,6 @@ def test_a_message_not_taken_replaces_the_orchestrator_only_after_the_limit(
     ops.replies = []
     supervisor.step(limit, "gen-1")
     if reply == "refused":
-        # 足せるようになれば、同じ会話へ1回だけ渡る。  # pyfltr: allow-comment
         assert [session for session, _ in ops.sent] == [orchestrator] and not ops.stopped
         return
     successor = supervisor.state.orchestrator
@@ -88,7 +80,6 @@ def test_a_message_not_taken_replaces_the_orchestrator_only_after_the_limit(
 
 
 def test_a_running_orchestrator_is_given_time_to_take_the_message(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """会話が動いている間は、伝言が渡らない時間を数えない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "completed"
     ops.end("worker-a")

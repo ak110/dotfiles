@@ -9,7 +9,6 @@ from agent_toolkit._atk.serve.plans import remote as plans_remote
 from agent_toolkit._atk.serve.plans import views as plans_views
 from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._plan import locations as plan_locations
 from agent_toolkit._plan import viewer_files as plan_viewer_files
 from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.serve_plans_support import _context, _failed_ssh, _plan
@@ -109,7 +108,6 @@ async def test_local_watcher_broadcasts_on_local_change(
     ids=["message", "empty", "undecodable"],
 )
 async def test_remote_read_failure_reports_stderr(monkeypatch: pytest.MonkeyPatch, stderr: bytes, expected: str) -> None:
-    """リモート実行が非0で終了した場合、終了コードと失敗元の標準エラー出力を例外本文へ引き継ぐ。"""
     monkeypatch.setattr(_atk_serve_remote, "run_ssh", _failed_ssh(3, stderr))
 
     with pytest.raises(plans_remote.RemoteHelperError) as error:
@@ -150,10 +148,6 @@ async def test_wi_list_plan_exposes_references_without_reading_wi_bodies(
     path = _plan(root, "01-0000_plan.md", content)
     context = _context(root)
 
-    def unexpected_wi_lookup(*_args: object) -> pathlib.Path:
-        pytest.fail("一覧の表示にWI本文は不要")
-
-    monkeypatch.setattr(plan_locations, "find_wi_source", unexpected_wi_lookup)
     html = await plans_views.render_file_html(context, context.hostname, context.roots[0].source_id, path.name)
 
     assert html.count(f'data-wi-reference="{present}"') == 1

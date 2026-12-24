@@ -1,5 +1,3 @@
-"""`snapshot`のレーンの工程と、キューの再判定の伝言へ添える未割当の仕事の試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -146,15 +144,10 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     data = snapshot.collect(sup_dir, notes, now=now)
     assert data["lanes"] is not None and data["recent_integrated_lanes"] is not None
     assert [row["lane"] for row in data["recent_integrated_lanes"]] == ["lane-05"]
-    active = next(row for row in data["lanes"] if row["lane"] == "lane-05")["timeline"]
     (latest,) = data["recent_integrated_lanes"]
-    assert active["ready_to_integrated_running"] is True and active["ready_to_integrated_seconds"] == 900
-    assert latest["timeline"]["ready_to_integrated_running"] is False
-    assert latest["timeline"]["ready_to_integrated_seconds"] == 2700
     assert latest["timeline"]["stages"][-1]["phase"] == "integrated"
     lines = _attached_timeline(data, "lane-05")
-    assert "統合時検証 2回・失敗 1回（" in lines[-1]
-    assert "統合準備から統合まで 45分" in lines[-1]
+    assert "取り込みの検証 2回・失敗 1回（" in lines[-1]
 
     event = sup_dir / "events" / "2.md"
     reports = (lanes_dir / "reports").glob("lane-05-*.json")
@@ -164,7 +157,7 @@ def test_snapshot_includes_recent_partial_integration_and_its_verification(
     recent = snapshot.collect(sup_dir, notes, now=now)["recent_integrated_lanes"]
     assert recent is not None
     (retired,) = recent
-    assert retired["registration"] == "retired" and retired["timeline"]["ready_to_integrated_seconds"] == 2700
+    assert retired["registration"] == "retired"
     assert retired["timeline"]["stages"][-1]["phase"] == "integrated"
 
 
@@ -249,10 +242,6 @@ def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib
 def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """効率の点検でつないだWIはinboxの間キュー再判定に毎回載り、判断置換や交代で消えず、着手・終了で消える。
-
-    pyfltr: allow-comment
-    """
     notes, directory, now = _case(tmp_path, monkeypatch)
     monkeypatch.setattr(assignments, "lane_wis", dict)
     target = "20261207-100200-001.md"
@@ -270,7 +259,6 @@ def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
     periodic.record(directory, "orch-session-2", ["efficiency"], at=now, wi=target)
     assert periodic.efficiency_wi(directory) == target
 
-    # 段取りの書き直しやオーケストレーター交代後も載り続ける。  # pyfltr: allow-comment
     loop_judgment.update_lane_reason(directory, "orch-session-2", "段取りA")
     loop_judgment.update_lane_reason(directory, "orch-session-2", "段取りB")
     state_path = directory / "state.json"

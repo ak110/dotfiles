@@ -1,5 +1,3 @@
-"""process-loopのsnapshotと処理量の試験が共有する、private-notesの履歴とレーン登録の準備。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -28,10 +26,6 @@ def git(repo: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> No
 
 
 def configure_repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *repo_ids: str) -> list[pathlib.Path]:
-    """巡回の対象としてリポジトリを登録する（省略時はdotfiles）。区分とレーン数は登録した対象ごとに数える。
-
-    pyfltr: allow-comment
-    """
     from agent_toolkit._testing import git_repository  # noqa: PLC0415
 
     repos = [
@@ -73,7 +67,9 @@ def init_notes(tmp_path: pathlib.Path, now: int) -> pathlib.Path:
     )
     write_wi(
         normal_adopted,
-        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: adopted",
+        frontmatter=(
+            "target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: adopted\ndepends_on:\n- 20261207-100100-001.md"
+        ),
         body="# 通常AWI",
     )
     git(notes, "add", ".")
@@ -88,8 +84,10 @@ def init_notes(tmp_path: pathlib.Path, now: int) -> pathlib.Path:
     merge_adopted = month / "20261207-100100-001.md"
     write_wi(
         merge_adopted,
-        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: adopted\nmerge_branch: feat/sample",
-        body="# マージ用AWI",
+        frontmatter=(
+            "target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: adopted\nsource: implement\nmerge_branch: feat/sample"
+        ),
+        body="# 束ねた代表",
     )
     git(notes, "add", ".")
     git(
@@ -197,7 +195,6 @@ def setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: py
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     lanes_dir.mkdir(parents=True)
 
-    # 持ち主は割当のWIのリースで決まる。lane-04だけ別の会話がリースを持つ。  # pyfltr: allow-comment
     def current_leases(_notes: pathlib.Path, names: list[str]) -> dict[str, lease.Holder]:
         return {
             name: lease.Owner(

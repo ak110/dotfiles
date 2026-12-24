@@ -90,14 +90,11 @@ def _payg_budgets() -> dict[str, _Budget]:
     hosts = _payg_remote_hosts() or ()
     for engine in payg_budget.ENGINES:
         try:
-            # pyfltr: allow-comment 画面は端末ごとの値を並べてアカウント名で合算するため、自端末分だけを返す。
             budget = config.payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False)
         except OSError, ValueError:
             budgets[engine] = {}
         else:
             display = budget.to_json()
-            # pyfltr: allow-comment 取得できない端末の値は、予算判定が保存した最後の値を画面にも示し、判定と同じ合計にする。
-            # pyfltr: allow-comment 判定と同じく、現在のremote_hostsに登録した端末の値だけを示す。
             stored = payg_peers.stored_peers(engine, budget.account, display["week_start"]) if budget.account else {}
             stored = {host: peer for host, peer in stored.items() if host in hosts}
             budgets[engine] = {
@@ -123,7 +120,6 @@ def _payg_budgets() -> dict[str, _Budget]:
 
 
 def _gemini_key_configured() -> bool:
-    """agyの従量課金用キーが設定されているかを返す。読めない時は使用額0と断定しない。 pyfltr: allow-comment"""
     try:
         return bool(config.resolve_mutable_setting("gemini_payg_api_key"))
     except OSError, ValueError:

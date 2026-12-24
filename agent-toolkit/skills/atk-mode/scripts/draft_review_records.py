@@ -11,14 +11,14 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server import wait_summary
-from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
+from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES, canonical_arguments
 from agent_toolkit._common.session_record_data import _load_records, _record_timestamp
 from session_evidence_calls import _record_tool_calls, _recorded_input, _recorded_result
 
 _FIELD = re.compile(r"^\s*(?:-\s+)?(要求識別子|判定|確認段階|対象資料|未解決指摘|区分):[ \t]*(.*?)\s*$")
 _WRAPPED_CALL = re.compile(r"\btools\.mcp__agents_server__(start_submit|start_status|start|send_message|wait)\s*\(")
 _WRAPPED_ARGUMENT = re.compile(
-    r"""(?:["']?(subagent_md_path|handoff_from|session_id|request_id|label|instruction|原稿|要求識別子)["']?)\s*:\s*"""
+    r"""(?:["']?(role|subagent_md_path|handoff_from|session_id|request_id|label|instruction|原稿|要求識別子)["']?)\s*:\s*"""
     r"""("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')"""
 )
 
@@ -69,7 +69,7 @@ def _wrapped_arguments(source: str) -> dict[str, object]:
         else:
             fields[key] = re.sub(r"\\([\\'])", r"\1", literal[1:-1])
     params = {key: fields.pop(key) for key in ("原稿", "要求識別子") if key in fields}
-    return {**fields, "extra_params": params}
+    return canonical_arguments({**fields, "extra_params": params})
 
 
 def _structured(value: object) -> object:
@@ -341,7 +341,7 @@ def _extract(path: Path) -> _Record | None:
             if operation == "start_submit":
                 arguments = args.get("arguments", args)
                 if isinstance(request_id, str) and isinstance(arguments, dict):
-                    submissions.setdefault(request_id, arguments)
+                    submissions.setdefault(request_id, canonical_arguments(arguments))
                 continue
             if (
                 not isinstance(request_id, str)
@@ -353,6 +353,8 @@ def _extract(path: Path) -> _Record | None:
                 continue
             joined.add((request_id, session))
             operation, args = "start", submissions[request_id]
+        if operation in {"start", "send_message"}:
+            args = canonical_arguments(args)
         if operation == "start" and isinstance(value, dict) and isinstance(session := value.get("session_id"), str):
             role = (
                 _review_role(args.get("subagent_md_path"))

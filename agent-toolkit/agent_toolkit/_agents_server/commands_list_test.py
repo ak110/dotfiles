@@ -1,8 +1,5 @@
-"""commandsのlistの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import argparse
 import datetime
 import json
@@ -14,9 +11,10 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import commands, delegation_ownership, retained_results, shared_layout, shared_roots
+from agent_toolkit._agents_server import commands, delegation_ownership, shared_layout, shared_roots
 from agent_toolkit._atk import environment
 from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._testing import legacy_status_files
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 
 
@@ -42,7 +40,6 @@ def test_agents_list_returns_diagnostic_fields_without_prompt(
         "started_at": "2026-09-13T00:00:00+00:00",
         "result_available": False,
         "seconds_since_activity": session["seconds_since_activity"],
-        # 固定データは60秒以上前に更新されたため、表示用の無活動を伴う。  # pyfltr: allow-comment
         "display_status": f"idle({session['seconds_since_activity']}s)",
     }
 
@@ -265,7 +262,7 @@ def test_list_and_show_follow_only_the_transferred_writer(
             "finalized_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "agent_message": f"{root}/{writer}",
         }
-        retained_results.publish_result(shared_layout.results_directory(root, tmp_path) / "pending.json", result)
+        legacy_status_files.publish_result(shared_layout.results_directory(root, tmp_path) / "pending.json", result)
 
     for flags, expected in [([], {"live", "pending"}), (["--include-terminated"], {"live", "pending", "collected"})]:
         with pytest.raises(SystemExit, match="^0$"):

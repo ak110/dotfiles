@@ -1,4 +1,5 @@
-import {SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
+import {SERVE_HOST, formatDisplayTime, identifierElement, recoverRead, setUpdateError, textWithIdentifiers} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
@@ -9,8 +10,6 @@ import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
 import {followHost, keepTail, loadIfEmpty, loadOlderNearTop, refresh} from "./process_loop_transcript.js";
 
-// process-loop画面の状況欄、場所の選択、タブと、各タブの更新の契機。  // pyfltr: allow-comment
-// オーケストレーターは画面の外で発話を足すため、最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
 const REFRESH_MS = 10_000;
 const scroller = document.getElementById("process-loop-app");
 const transcript = document.getElementById("process-loop-transcript");
@@ -29,14 +28,11 @@ const statusAtText = document.getElementById("process-loop-status-at");
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
 let lastOrchestrator = null;
 let statusHost = null;
-let statusPending = false;
-let statusChanged = false;
 let statusAt = null;
 let sampleTime = null;
 let sampleUnavailable = false;
 let lastStatus = null;
 
-// pyfltr: allow-comment ordinary: 通常の状態。操作が要らないため目に見える所へは出さず、読み上げでだけ確かめられるようにする。
 function statusPairs(rows) {
   return rows.map(([label, value, ordinary = false]) => {
     const pair = document.createElement("div");
@@ -54,10 +50,7 @@ function placeName(place) {
   return place.host || place.place || SERVE_HOST;
 }
 
-// pyfltr: allow-comment 動いている場所が2つ以上の時だけ選択を出し、選んだ場所の内容へ切り替える。
-// pyfltr: allow-comment 「介入」の欄は、表示中の場所を起動先と1回限りの伝言の宛先に使う。
 function showPlaces(places, host, switched) {
-  // pyfltr: allow-comment 開いている選択肢を閉じないよう、選択肢は中身が変わった時だけ作り直す。
   const listKey = JSON.stringify(places);
   if (listKey !== placesKey) {
     placesKey = listKey;
@@ -80,23 +73,22 @@ function announcePlace(place) {
   document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: place}));
 }
 
-// pyfltr: allow-comment 選択の表示は選んだ瞬間に替わるため、応答を受けるまで前の場所の内容と介入の宛先を隠す。
 function selectPlace(host) {
   setUpdateError(SCREEN, "place");
   if (!view.names.has(host)) return;
   view.switching ??= {selection: view.selected};
   view.selected = host;
   placeSelect.value = host;
-  if (statusPending) statusChanged = true;
   if (host === view.wanted) {
     restorePlace();
+    void statusRead.open(host);
     return;
   }
   const data = keptFor("status", host);
   if (data) {
     endSwitching();
     applyStatus({...data, places: lastStatus?.places ?? data.places}, true);
-    if (!statusPending) void refreshStatus();
+    void statusRead.open(host);
     return;
   }
   statusAtText.hidden = true;
@@ -105,7 +97,7 @@ function selectPlace(host) {
   scroller.setAttribute("aria-busy", "true");
   showDirectivesCount();
   document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: {switching: true}}));
-  if (!statusPending) void refreshStatus();
+  void statusRead.open(host);
 }
 placeSelect.addEventListener("change", () => selectPlace(placeSelect.value));
 
@@ -116,7 +108,6 @@ function endSwitching() {
   showDirectivesCount();
 }
 
-// pyfltr: allow-comment 切り替えをやめ、隠していた内容を選択の表示とともに元の場所のものへ戻す。
 function restorePlace() {
   endSwitching();
   placeSelect.value = view.wanted;
@@ -139,7 +130,6 @@ function displayStatus(data) {
   }
   lastOrchestrator = data.orchestrator_status ?? lastOrchestrator;
   const stopped = data.actions[SUPERVISOR_STOPPED];
-  // pyfltr: allow-comment スーパーバイザーが止まっていればオーケストレーターも止まるため、見えるのは原因の側だけにする。
   const ordinary = ["動作中", "待機中", ...(stopped ? ["停止"] : [])];
   statusSummary.replaceChildren(...statusPairs([
     ["スーパーバイザー", state(stopped), stopped === false],
@@ -149,6 +139,7 @@ function displayStatus(data) {
   document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
     host: data.host ?? "",
     running: data.actions[SUPERVISOR_STOPPED] === false,
+    stopped: stopped === true,
     drain: data.drain ?? null,
     publishes: data.publishes ?? [],
   }}));
@@ -189,7 +180,6 @@ function showTab(name) {
     loadOlderNearTop();
   }
 }
-// pyfltr: allow-comment 選んだタブをURLに残し、再読込と別の画面からの復帰で同じタブを開く。
 function chooseTab(name) {
   showTab(name);
   const url = new URL(location.href);
@@ -232,65 +222,55 @@ function applyStatus(data, switched) {
   const previous = view.wanted;
   view.wanted = host;
   followHost(host, previous);
-  void refreshReports(host);
-  void refreshDirectives(host);
-  void refreshRepositories(host);
+  refreshReports(host);
+  refreshDirectives(host);
+  refreshRepositories(host);
   prepareOtherPlaces();
 }
 
-async function refreshStatus() {
-  if (statusPending || document.hidden) return;
-  statusPending = true;
-  const requested = view.selected;
-  try {
-    const response = await recoverRead(SCREEN, placeUrl("status", requested));
+const statusRead = createCurrentRead({
+  screen: SCREEN, key: "status", message: error => error.message, target: null,
+  read: async (_target, {signal, opening}) => {
+    const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
-    const data = await response.json();
-    // pyfltr: allow-comment 応答を待つ間に別の場所が選ばれたら、前の場所の応答は使わない。
-    if (requested !== view.selected) {
-      statusChanged = true;
-      return;
-    }
+    return response.json();
+  },
+  show: data => {
     if (view.selected !== null && view.selected !== (data.host ?? "")) view.selected = null;
     const switched = view.switching !== null;
     if (switched) endSwitching();
     kept.set(`status ${data.host ?? ""}`, data);
     applyStatus(data, switched);
-    recordUpdateSuccess(SCREEN, "status");
-  } catch (error) {
-    if (requested !== view.selected) return;
-    if (view.switching) {
-      view.selected = view.switching.selection;
-      const name = view.names.get(requested);
-      restorePlace();
-      setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
-      return;
-    }
+  },
+  failureKind: () => view.switching ? "restricted" : "temporary",
+  refuse: error => {
+    const requested = view.selected;
+    view.selected = view.switching.selection;
+    const name = view.names.get(requested);
+    restorePlace();
+    setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
+  },
+  beforeNotice: () => {
     showSampleTime(true);
-    // pyfltr: allow-comment 場所の一覧が残る間は、選択表示と違う場所の発話を採らない。
     if (!view.names.size) view.wanted = null;
     failReports();
     failDirectives();
     repositoriesUnavailable("");
     loadIfEmpty();
-    setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
-  } finally {
-    statusPending = false;
-    if (statusChanged) {
-      statusChanged = false;
-      void refreshStatus();
-    }
-  }
+  },
+});
+
+function refreshStatus() {
+  if (!document.hidden) void statusRead.refresh();
 }
 
 let updatedAt = 0;
 function update() {
   updatedAt = Date.now();
-  void refreshStatus();
+  refreshStatus();
   void refresh();
 }
 
-// 開いた時は準備済みの内容をそのまま見せ、新しい発話だけを読み足す。  // pyfltr: allow-comment
 document.addEventListener("atk-screen-change", event => {
   if (event.detail !== SCREEN) return;
   keepTail();
@@ -306,8 +286,7 @@ const OBSERVED = {"loop-status": "status", "loop-reports": "reports", "loop-dire
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind === "resync") {
     if (view.wanted === null) return;
-    // pyfltr: allow-comment 購読が切れていた間の変更は知らせが届いていないため、手元の内容を取り直す。
-    void refreshRepositories(view.wanted, true);
+    refreshRepositories(view.wanted, true);
     for (const host of view.names.keys()) {
       if (host !== view.wanted) for (const kind of KEPT_KINDS) void prepare(kind, host, {fresh: true});
     }
@@ -315,17 +294,15 @@ document.addEventListener("atk-observation", ({detail}) => {
   }
   const kind = OBSERVED[detail.kind];
   if (kind && detail.host !== undefined && detail.host !== view.wanted && view.names.has(detail.host)) {
+    if (kind === "status" && view.switching && detail.host === view.selected) refreshStatus();
     void prepare(kind, detail.host, {fresh: true});
     return;
   }
   if (detail.kind === "loop-log") void refresh();
-  if (kind === "reports") void refreshReports(view.wanted);
-  if (kind === "directives") void refreshDirectives(view.wanted);
-  if (kind === "repositories" && view.wanted !== null) void refreshRepositories(view.wanted, true);
-  if (kind === "status") {
-    if (statusPending) statusChanged = true;
-    else void refreshStatus();
-  }
+  if (kind === "reports") refreshReports(view.wanted);
+  if (kind === "directives") refreshDirectives(view.wanted);
+  if (kind === "repositories" && view.wanted !== null) refreshRepositories(view.wanted, true);
+  if (kind === "status") refreshStatus();
 });
 window.addEventListener("popstate", restoreTabFromUrl);
 registerScreen(SCREEN, {init: () => {

@@ -1,5 +1,3 @@
-"""GLATasksのMCPエンドポイント（Streamable HTTP + OAuth 2.0）と連携するクライアント。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import base64
@@ -28,15 +26,15 @@ _PROTOCOL_VERSION = "2025-03-26"
 
 
 class GlatasksError(Exception):
-    """GLATasks連携の一般エラー。  pyfltr: allow-comment"""
+    pass
 
 
 class GlatasksConfigError(GlatasksError):
-    """URLやリスト名など設定の不備。  pyfltr: allow-comment"""
+    pass
 
 
 class GlatasksAuthError(GlatasksError):
-    """未連携またはトークン失効による再認可の必要。  pyfltr: allow-comment"""
+    pass
 
 
 def normalize_url(url: str) -> str:

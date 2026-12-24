@@ -1,5 +1,3 @@
-"""hookの契約テスト。"""
-
 import importlib
 import io
 import json
@@ -47,7 +45,6 @@ def test_unknown_hook_warning_once_per_payload_session(
     capsys: pytest.CaptureFixture[str],
     argv: list[str],
 ) -> None:
-    """hook入力の会話識別子ごとに、同じ引数不整合の警告を1回だけ表示する。"""
     for identifier in ("first", "first", "second", None, None):
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"session_id": identifier})))
         assert _hook.main(argv) == 0
@@ -56,7 +53,6 @@ def test_unknown_hook_warning_once_per_payload_session(
 
 
 def test_every_hook_command_converts_launch_failure_to_non_blocking() -> None:
-    """全hookの起動コマンドが、起動失敗を非遮断へ変換する末尾を持つ。"""
     missing = [f"{name}: {command}" for name, command in _definition_commands() if not command.endswith(_HOOK_FAILURE_SUFFIX)]
     assert not missing
 
@@ -107,7 +103,6 @@ def test_registered_pretooluse_command_preserves_denial(definition, tmp_path) ->
     assert len(_LAUNCHER.findall(command)) == 1
     command = _LAUNCHER.sub(lambda _match: shlex.quote(sys.executable) + " ", command, count=1)
     environment = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(_SCRIPT.parents[1]), "PLUGIN_ROOT": str(_SCRIPT.parents[1])}
-    # 依存導入を実行せず、試験を実行中のPythonを準備済み環境の境界へ接続する。
     environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
     selected = plugin_environment.project_environment(_SCRIPT.parents[1], environment)
     runner = plugin_environment.python_path(selected)
@@ -161,7 +156,6 @@ def test_failure_merges_with_partial_output_as_one_json(monkeypatch, subcommand,
 
 @pytest.mark.parametrize("event_name", ["PostToolUse", "PostToolUseFailure", "PermissionDenied"])
 def test_failure_keeps_event_output_contract(monkeypatch, event_name: str) -> None:
-    """処理の例外は入力のイベント名で出力契約に合う形へ返し、通知を受理しないイベントでは出力しない。"""
     module = importlib.import_module("agent_toolkit._hooks.posttooluse")
 
     def fail(_payload, **_kwargs):
@@ -192,7 +186,6 @@ def test_failure_keeps_event_output_contract(monkeypatch, event_name: str) -> No
 )
 @pytest.mark.parametrize("session_id", ["bad id/..", "valid-id\n"])
 def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str, event_name: str, session_id: str) -> None:
-    """不正な会話IDの警告は、入力のイベント名で出力契約に合う形へ連結し、受理しないイベントでは出力しない。"""
     payload = {
         "session_id": session_id,
         "hook_event_name": event_name,
@@ -277,15 +270,10 @@ def test_module_failure_never_records_previous_session(monkeypatch):
 @pytest.mark.skipif(os.name == "nt", reason="POSIXシェルでの起動コマンドの終了コードを確かめる")
 @pytest.mark.parametrize(("name", "command"), _definition_commands())
 def test_hook_launch_failure_exits_with_non_blocking_code(tmp_path: pathlib.Path, name: str, command: str) -> None:
-    """起動スクリプトが無い配布rootでhookを起動すると、非遮断の終了コード1で終わる。
-
-    スクリプトが無いとPythonは終了コード2で終わり、ホストはPreToolUseなどの2を遮断として扱う。
-    """
     del name
     shell = shutil.which("sh")
     assert shell is not None
     assert len(_LAUNCHER.findall(command)) == 1
-    # uvの解決は実行環境（miseのshimなど）に左右されるため、同じPythonの起動に置き換えて末尾の変換だけを確かめる。
     resolved = (
         _LAUNCHER.sub(lambda _match: shlex.quote(sys.executable) + " ", command, count=1)
         .replace("${CLAUDE_PLUGIN_ROOT}", str(tmp_path))

@@ -1,9 +1,3 @@
-"""`atk wi reconcile-remote`: 別ホストが所有する処理中の項目を、所有者のホストの照合で確かめさせる。  pyfltr: allow-comment
-
-所有者の判定は所有者のホストだけが行う（`lease.judge`）。このホストからは他のホストの所有を書き換えず、
-`remote_hosts`の該当するホストで`atk wi list`を実行させ、そのホストの照合（`lease.reconcile`）に戻させる。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -21,9 +15,7 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.ssh import config_access
 
 REMOTE_OPERATION = "atk wi list --count"
-"""所有者のホストで照合を起こす操作。`atk wi list`は一覧の前に所有の照合を行い、件数だけを返す。  pyfltr: allow-comment"""
 TIMEOUT_SECONDS = 180
-"""所有者のホストの照合が、private-notesの同期と戻した項目のpushを終えるまでの上限。  pyfltr: allow-comment"""
 
 type Runner = Callable[[str, str, int], subprocess.CompletedProcess[bytes]]
 
@@ -31,7 +23,6 @@ type Runner = Callable[[str, str, int], subprocess.CompletedProcess[bytes]]
 def other_host_items(
     private_notes: pathlib.Path, *, now: datetime.datetime, observer: _lease.Observer
 ) -> dict[_place.Place, list[str]]:
-    """別の場所が所有する処理中の項目を、所有者の場所ごとに返す。  pyfltr: allow-comment"""
     owners: dict[_place.Place, list[str]] = {}
     for name, (holder, status) in sorted(_lease.statuses(private_notes, now=now, observer=observer).items()):
         if status is _lease.Status.OTHER_HOST:
@@ -42,11 +33,9 @@ def other_host_items(
 def match_hosts(
     owners: Iterable[_place.Place], remote_hosts: Iterable[str]
 ) -> dict[_place.Place, list[_place_status.RemoteState]]:
-    """所有者の場所ごとに、照合を頼む接続先を返す。当たる接続先がなければ空。  pyfltr: allow-comment
-
-    `remote_hosts`の値はSSHの別名のことがあり、同じPCのWindowsとWSLは同じ名前を名乗るため、接続先へ照会し、
-    相手が名乗った名前とOSの種類で当てる。旧版の記録などで1つに決まらなければ、当たる全ての接続先へ頼む。
-    応答した接続先に当たらなければ、応答しない接続先を`remote_hosts`の値で当てる。
+    """当たる接続先がなければ空。
+    `remote_hosts`の値はSSHの別名のことがあり、同じPCのWindowsとWSLは同じ名前を名乗るため、接続先へ照会し、相手が名乗
+    った名前とOSの種類で当てる。 pyfltr: allow-comment(外部制約)
     """
     states = _place_status.remote_states(list(remote_hosts))
     answered = [state for state in states if state.state != _place_status.UNANSWERED]
@@ -58,7 +47,6 @@ def match_hosts(
 
 
 def _default_runner(host: str, operation: str, timeout: int) -> subprocess.CompletedProcess[bytes]:
-    # pyfltr: allow-comment 接続とWindowsでの非昇格の実行は、設定画面が他のホストのatkを操作する経路と同じものを使う。
     return config_access.run_remote_atk(host, operation, timeout=timeout)
 
 

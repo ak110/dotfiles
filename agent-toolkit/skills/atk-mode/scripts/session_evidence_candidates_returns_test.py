@@ -7,10 +7,6 @@ from agent_toolkit._testing.session_evidence_support import timeline_event
 
 
 def test_candidate_events_separates_escalations_from_unsuccessful_delegate_returns() -> None:
-    """上位判断を求める返却だけをエスカレーションとし、通常の不成功返却から分離する。
-
-    `続行できない理由:`の行を持つ返却に加え、過去の記録に残る旧形式の状態値の返却も読み取り互換としてエスカレーションとする。
-    """
     timeline = [
         timeline_event("final-result", 20, "status: needs_escalation\nreason: 認可の不足", record="agent-1"),
         timeline_event("final-result", 30, "status: analysis_failed\nreason: 記録の取得に失敗した", record="agent-2"),
@@ -39,13 +35,13 @@ def test_candidate_events_excludes_delegate_returns_that_only_report_success() -
         "status: completed\nreviewed_head: abc1234\nunresolved: 0",
         "状態: completed\nレビューしたHEAD: abc1234\n未解決の指摘数: 0",
         "受け取り済みの結果を返し直す。\n状態: completed\n未解決の指摘数: 0",
-        "```text\n統合完了\nmerged_head: abc1234\n```",
+        "```text\n取り込み完了\nmerged_head: abc1234\n```",
         "実装完了\n検証結果: 終了コード0、警告なし",
         "```text\n判定: 合格\nround: 1\n```",
         "## 判定結果: 適合\n**判定1（読者適合）: 適合**。根拠は次のとおり。",
     ]
     kept_texts = [
-        "統合完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した",
+        "取り込み完了\nmerged_head: abc1234\n想定外事象: 統合後の検査が1件失敗した",
         "status: completed\nreviewed_head: abc1234\nunresolved: 2",
         "状態: completed\nレビューしたHEAD: abc1234\n未解決の指摘数: 2",
         "判定1: 適合\n判定2: 不適合。参照先の見出しが無い",
@@ -75,12 +71,6 @@ def test_candidate_events_excludes_delegate_returns_that_only_report_success() -
 
 
 def test_candidate_events_excludes_successful_shell_delegation_returns() -> None:
-    """コマンド実行の委譲で、報告した終了コードが全て0で失敗・警告・診断が無い返却だけを除く。
-
-    シェル実行の委譲は自由記述で結果を返すため、終了コードと件数の記述から成否を判定する。
-    非0の終了コード、1件以上の失敗・警告・診断、終了コードの記述が無い返却、およびシェル実行でない委譲の
-    同じ本文は、本文の判断を要するため残す。
-    """
     delivery = (
         "<agent-toolkit-auto-inserted> 次のコマンドを実行し、結果を報告せよ。"
         " 実行するコマンド: make test </agent-toolkit-auto-inserted>"
@@ -117,7 +107,6 @@ def test_candidate_events_excludes_successful_shell_delegation_returns() -> None
     ],
 )
 def test_codex_project_instructions_do_not_change_delegation_kind_or_resume(inserted: str) -> None:
-    """Codexの先頭注入を除いた配送本文からshell委譲と再開を判定する。"""
     record = "codex-shell"
     timeline = [
         timeline_event("user", 1, inserted, record=record, runtime_inserted=True),
@@ -176,7 +165,7 @@ def test_candidate_events_aggregates_delegate_returns_sharing_a_reason() -> None
     [
         ("状態: completed\n未解決の指摘数: 0", False),
         ("status: completed\nunresolved: 0", False),
-        ("統合完了", False),
+        ("取り込み完了", False),
         ("実装完了\n検証結果: 成功", False),
         ("判定: 合格", False),
         ("判定1: 適合\n判定2: 適合", False),

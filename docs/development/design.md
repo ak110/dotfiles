@@ -19,13 +19,13 @@
 | 担当の責務と工程間の知識境界 | 選定・実装・統合の担当間で、入力と結果を渡す境界。レーンは並行して作業する担当単位。選定、レーンの配分と統合、処理中の追加と不良、工程別モデル、待機と終了を扱う | [委譲の設計](design-delegation.md)、[選定とレーン](design-lanes.md)、[公開後の確認](design-release.md#公開後の確認) |
 | ホスト間の規範配置と適用境界 | Claude Code・Codexなどの実行ホストへ、エージェントの指示を配置して適用する仕組み。pluginの生成物と導入、認証情報の扱い、規範の集約先と参照方向を扱う | [design-hosts.md](design-hosts.md) |
 | 振り返り・知見集約 | review-sessionは作業終了時の振り返り。候補の抽出、完了報告との関係、採用済み対策の効果確認、AWIなどから得た知見の集約、手動の費用指標を扱う | [design-session-review.md](design-session-review.md) |
-| 計画と実行レビューへの受け渡し | 処理対象WIの一覧の中身と保存、レビュー契約、複数レーンの統合を扱う | [design-planning.md](design-planning.md) |
+| 計画と実行レビューへの受け渡し | 処理対象WIの一覧の中身と保存、実行レビューへ渡す要求と認可、複数レーンの統合を扱う | [design-planning.md](design-planning.md) |
 | レビューと検収 | 実行レビューとUI/UXレビュー、指摘管理表、完成条件の判定、レビューイーの判断、原因分析の形、自動コードレビューの監査を扱う | [design-review.md](design-review.md) |
 | フックの責務・通知・セッション状態 | hookはエージェントの操作前後などに自動で起動する処理。責務境界、遮断・警告の存廃判定、Stopフック、通知の整形、複数ホスト向けの配布、イベントごとの個別設計、進捗のセルフチェック通知、セッション状態の共有を扱う | [design-hooks.md](design-hooks.md) |
 | 一時成果物とキューリポジトリの回復 | managed-tempは一時成果物の管理領域。MQはWIキューの管理層で、項目を保存するGitリポジトリの分岐回復、配布物の保持実体の共有、レーン資源と試行用worktreeの回収を扱う | [一時成果物・保持実体・レーン資源とキューリポジトリの回復](design-storage.md) |
 | Windowsの昇格と状態の権限 | 同じユーザーの昇格したプロセスと非昇格のプロセスが共有する状態ディレクトリの作成と従来の実装が設定したACLの修復、昇格した`update-dotfiles`での古い管理サービスの片付け、sshから非昇格で実行する`ssh-unelevated`を扱う | [design-windows-permissions.md](design-windows-permissions.md) |
 | branch・CI所有権・公開・終了 | developは開発用、masterはリリース用のGit branch。CIは変更の自動検証。CIの実処理所有権、rulesetとマージ後の同期、公開と検証、公開状態の観測を含む公開工程を扱う | [配布とリリース・CI・公開工程](design-release.md) |
-| CLIの入力・結果・公開境界 | atkはagent-toolkitのコマンド。CLIはコマンドラインからの呼び出し口。引数の拒否、結果行と出力の内容、次の操作、長い出力の保存、lane integrateの排他、`atk status`、`atk run-skill`、一時的な通信失敗の再試行を扱う | [design-cli.md](design-cli.md) |
+| CLIの入力・結果・公開境界 | atkはagent-toolkitのコマンド。CLIはコマンドラインからの呼び出し口。引数の拒否、結果行と出力の内容、次の操作、長い出力の保存、取り込みの排他、`atk status`、`atk run-skill`、一時的な通信失敗の再試行を扱う | [design-cli.md](design-cli.md) |
 | 画面統合とセッション・計画一覧 | atk serveは作業状況や計画をブラウザーで確認する画面を提供するコマンド。画面の構成、SSEとサーバーの停止、SSH先のヘルパー、設定、WI画面、計画ファイル画面、セッション画面、画面の部品と作成・検収を扱う | [design-serve.md](design-serve.md)、[画面の部品と作成・検収](design-serve-ui.md) |
 | 独自用語の処置 | agent-toolkitとagent-basicsが独自に定義・使用する用語の定義元、置換・統合・維持の処置と理由 | [design-terminology.md](design-terminology.md) |
 | パッケージと検証環境の配置 | agent-toolkitのPythonパッケージとテスト環境の配置。pyfltrは整形・静的解析・テストをまとめて実行するツール | [パッケージと検証環境](design-packages.md)、[重要経路の一覧とCIでの固定](design-golden-paths.md) |

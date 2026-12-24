@@ -27,11 +27,9 @@
 # exclude-newer = "1 day"
 # exclude-newer-package = { pyfltr2 = false, pytilpack2 = false }
 # ///
-"""配布root外の依存環境から指定スクリプトを実行する起動スクリプト。  pyfltr: allow-comment
-
-冒頭のインラインメタデータ（PEP 723）がagent-toolkitの実行依存の宣言であり、隣の`launch.py.lock`がその固定内容である。
-処理の本体は`agent_toolkit/_agents_server/launch_runtime.py`に置く。
+"""処理の本体は`agent_toolkit/_agents_server/launch_runtime.py`に置く。
 Pythonは起動対象のファイルを毎回コンパイルし、importしたモジュールだけコンパイル結果を再利用するためである。
+pyfltr: allow-comment(外部制約)
 """
 
 import sys

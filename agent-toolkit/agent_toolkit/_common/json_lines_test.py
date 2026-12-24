@@ -1,5 +1,3 @@
-"""JSON Linesの文字列・バイト列の物理行契約と、連結行の分割を検証する。"""
-
 import json
 
 import pytest
@@ -21,7 +19,6 @@ from agent_toolkit._common.json_lines import split_joined_line, split_lines
 )
 @pytest.mark.parametrize("binary", [False, True])
 def test_split_lines_preserves_physical_rows(text: str, expected: list[str], binary: bool) -> None:
-    """空入力・内部空行・最後のLF・CRLF・単独CR・Unicode区切りを区別する。"""
     if binary:
         assert split_lines(text.encode("utf-8")) == [line.encode("utf-8") for line in expected]
     else:

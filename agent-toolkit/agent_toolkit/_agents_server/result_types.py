@@ -6,8 +6,7 @@ from agent_toolkit._common.status_reader import EndStatus
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager_types import ExcludedCandidate
-    from agent_toolkit._common import quota_failure, session_registry, startup_features
-    from agent_toolkit._common.process_identity import ProcessPayload
+    from agent_toolkit._common import quota_failure, session_registry
     from agent_toolkit._common.runtime_identity import PublicIdentity
     from agent_toolkit._common.task_documents import LaunchKind
 
@@ -100,55 +99,9 @@ class RetainedSession(TypedDict):
     error: NotRequired[object]
 
 
-class StoredResult(TerminalPayload):
-    owner_status_file: str
-    session: RetainedSession
-
-
 class SessionRow(RetainedSession, TurnStartProjection):
     progress: str
     last_action: str
     api_error: NotRequired[dict[str, object]]
     claude_usage_limit_waiting: NotRequired[Literal[True]]
     result_held: NotRequired[Literal[True]]
-
-
-class Projection(TypedDict):
-    version: Literal[1]
-    host_session_id: str | None
-    heartbeat_at: str
-    updated_at: str
-    writer_process: ProcessPayload | None
-    sessions: list[SessionRow]
-    aggregate_projection: NotRequired[Literal[True]]
-
-
-class Registration(TypedDict):
-    state: session_registry.PublicationState
-    engine: str
-    cwd: str
-    model: str | None
-    effort: str | None
-    fast_mode: bool | None
-    codex_model_provider: str | None
-    codex_subscription_provider: str | None
-    codex_state_provider: str | None
-    claude_api_env_file: str | None
-    gemini_connection: str | None
-    claude_connection: str | None
-    confirmed_connection: str | None
-    claude_role: str | None
-    model_type: str | None
-    model_override_record: str | None
-    launch_kind: LaunchKind
-    startup_profile: startup_features.StartupProfile | None
-    turn_seq: int
-    launch_info: session_registry.LaunchInfo
-    result_contract_recovery_consumed: bool
-    started_at: str
-    session_updated_at: str | None
-    turn_id: str | None
-    processes: tuple[session_registry.ProcessIdentity, ...]
-    owner_root_session_id: str | None
-    launcher_session_id: str | None
-    start_observation: str | None

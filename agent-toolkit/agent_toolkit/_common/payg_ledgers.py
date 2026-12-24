@@ -1,5 +1,3 @@
-"""従量課金の記録を1件ずつ明細にし、重なりを除いて週の使用額へ合わせる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -17,7 +15,6 @@ lazy from agent_toolkit._common import derived_index, model_pricing, session_cos
 
 _CODE_CHARS = 16
 _UNUSED_SECONDS = 24 * 3600.0
-"""今週の別の版の索引を、最後の書き込みから残す時間。過ぎても使う版があれば、1回だけ作り直す。  pyfltr: allow-comment"""
 
 
 def read_record(path: pathlib.Path) -> tuple[list[dict[str, Any]], bool]:
@@ -51,7 +48,6 @@ class PaygFiles:
     by_session: dict[str, set[FileKey]] = dataclasses.field(default_factory=dict)
     sessions: dict[FileKey, set[str]] = dataclasses.field(default_factory=dict)
     nested: set[FileKey] = dataclasses.field(default_factory=set)
-    """サブエージェントの記録。  pyfltr: allow-comment"""
 
     def add(self, session_id: str, path: pathlib.Path) -> None:
         try:
@@ -69,7 +65,6 @@ class PaygFiles:
         self.sessions.setdefault(key, set()).add(session_id)
 
     def located(self) -> set[str]:
-        """会話自身の記録があるsessionを返す。サブエージェントの記録だけでは全額が分からない。  pyfltr: allow-comment"""
         return {session_id for session_id, keys in self.by_session.items() if keys - self.nested}
 
     def groups(self) -> Iterator[tuple[set[str], set[FileKey]]]:
@@ -117,12 +112,9 @@ def legacy_files(
 class _RecordLedgers(NamedTuple):
     weekly: session_cost.ChargeLedger
     legacy: session_cost.ChargeLedger | None
-    """週次の明細を分けられない記録（`weekly.unseparated`）だけが持つ、旧方式の推定の明細。  pyfltr: allow-comment"""
     complete: bool
     itemized: session_cost.ChargeLedger | None
-    """累計額（`cost-state`）を持つ記録だけが持つ、応答ごとの明細。  pyfltr: allow-comment"""
     readable: bool
-    """壊れた行や使用量を読めない応答がなく、累計か明細で今の全額を出せるか。  pyfltr: allow-comment"""
 
 
 def record_ledgers(
@@ -132,12 +124,11 @@ def record_ledgers(
     end: datetime.datetime,
     state_root: pathlib.Path | None,
 ) -> dict[FileKey, _RecordLedgers]:
-    """記録ごとの週次の明細を、変わらない記録は解析し直さずに返す。
-
-    週の判定は記録の中身の時刻で行い、ファイルの更新時刻を使わない（移動・複製した記録の週内の課金を数えない誤りを防ぐ）。
-    明細は記録の内容と週の範囲だけで決まるため、エンジンと週の開始ごとの索引へ保存し、別のプロセスの集計も再利用する。
-    索引はコードの版ごとに分ける。1つにすると、更新をまたいで2つの版が動く間、交互に相手の索引を無効にし、毎回全件を読み直す。
-    pyfltr: allow-comment
+    """週の判定は記録の中身の時刻で行い、ファイルの更新時刻を使わない（移動・複製した記録の週内の課金を数えない
+    誤りを防ぐ）。
+    索引はコードの版ごとに分ける。
+    1つにすると、更新をまたいで2つの版が動く間、交互に相手の索引を無効にし、毎回全件を読み直す。
+    pyfltr: allow-comment(判断の理由)
     """
     directory = (state_paths.state_dir() if state_root is None else state_root) / "payg-budget"
     code = derived_index.code_version(__name__)
@@ -171,7 +162,6 @@ def record_ledgers(
 
 
 def _discard_unused(directory: pathlib.Path, engine: str, week: str, index: pathlib.Path) -> None:
-    """別の週の索引と、使われなくなった版の索引を消す。  pyfltr: allow-comment"""
     unused = time.time() - _UNUSED_SECONDS
     for previous in directory.glob(f"{engine}-*.json"):
         with contextlib.suppress(OSError):
@@ -264,10 +254,6 @@ def weekly_group_amount(
     legacy: list[session_cost.ChargeLedger],
     nested: list[session_cost.ChargeLedger],
 ) -> float:
-    """会話の組の使用額を返す。`nested`（サブエージェントの明細）は、親の累計が含む時刻までを重ねて数えない。
-
-    pyfltr: allow-comment
-    """
     selected = {ledger.snapshot for ledger in legacy if ledger.snapshot is not None}
     if not selected:
         newest = max(
@@ -375,10 +361,6 @@ def codex_measured_zero(entry: dict[str, Any]) -> datetime.datetime | None:
 
 
 def gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
-    """応答のモデルを、起動の候補と比べられるよう推論強度を外した名前で返す。
-
-    応答が無ければ空、使用量・時刻・単価を読めない応答があればNoneを返す。 pyfltr: allow-comment
-    """
     models: set[str] = set()
     for entry in entries:
         body = entry.get("step_update", entry)

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --frozen python
-"""dotfilesのリリースbranchを、CIが成功したdevelopの候補から作る。  pyfltr: allow-comment
+"""dotfilesのリリースbranchを、CIが成功したdevelopの候補から作る。
 
 `candidate`は便の締切までにpush CIが成功したdevelopの最新のcommitを選び、採番が要るプラグインを示す。
 `prepare`は候補をcheckoutした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・commitを行い、
@@ -33,7 +33,8 @@ _BUMP_KINDS = ("patch", "minor", "major")
 _WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
 _LAUNCHER_DIR = "rust/atk-launcher"
 _STATUSLINE_DIR = "rust/claude-statusline"
-# 配布物名はrelease-atk-launcher.yamlとrelease-statusline.yamlの定義に合わせ、試験で照合する。  pyfltr: allow-comment
+# 配布物名は`release-atk-launcher.yaml`と`release-statusline.yaml`の定義に合わせ、試験で照合する。
+# pyfltr: allow-comment(連動先)
 LAUNCHER_ASSETS = ("atk-launcher-x86_64-unknown-linux-musl", "atk-launcher-x86_64-pc-windows-msvc.exe")
 STATUSLINE_ASSETS = ("claude-statusline-x86_64-unknown-linux-gnu", "claude-statusline-x86_64-pc-windows-msvc.exe")
 
@@ -140,7 +141,6 @@ def select_candidate(
 
 
 def _run_candidate_script(repo: pathlib.Path, script: str, *args: str) -> None:
-    # 候補の世代の実装と依存で動かすため、候補のworktreeの仮想環境で起動する。  pyfltr: allow-comment
     environment = {name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"}
     argv = ["uv", "run", "--frozen", "python", f"scripts/{script}", *args]
     subprocess.run(argv, cwd=repo, env=environment, check=True)
@@ -174,10 +174,10 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
         raise ValueError(Check.MISTAKE.explain("採番が足りない: " + " ".join(failures)))
     head = _oid(repo, "HEAD")
     release_verification.verify(repo, head)
-    # 確認からpushまでの間に作られたbranchへも積まないよう、宛先がないことをpushの条件にする。  pyfltr: allow-comment
     _require_free_release(repo)
     pushed = _git(repo, "push", "--porcelain", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}", check=False)
-    # 同じOIDのbranchが先に作られるとpushは「up to date」で成功するため、新規作成だけを成功とする。  pyfltr: allow-comment
+    # 同じOIDのbranchが先に作られるとpushは「up to date」で成功するため、新規作成だけを成功とする。
+    # pyfltr: allow-comment(外部制約)
     if not any(line.split("\t")[:2] == ["*", f"{head}:{ref}"] for line in pushed.stdout.splitlines()):
         raise ValueError(f"{branch}を新しく作れなかった: {(pushed.stdout + pushed.stderr).strip()}")
     return {"branch": branch, "head": head, "candidate": candidate, "master": master}
@@ -201,7 +201,6 @@ def _release_problems(tag: str, assets: tuple[str, ...]) -> list[str]:
 
 
 def release_assets(repo: pathlib.Path, head: str) -> dict[str, object]:
-    """release branchの先端`head`に対応するReleaseの公開状況を返す。`problems`が空なら公開済み。  pyfltr: allow-comment"""
     head = _oid(repo, head)
     launcher_tree = _git(repo, "rev-parse", f"{head}:{_LAUNCHER_DIR}").stdout.strip()
     tags = [f"atk-launcher-{launcher_tree}"]

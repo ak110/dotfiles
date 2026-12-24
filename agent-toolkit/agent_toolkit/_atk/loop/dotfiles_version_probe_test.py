@@ -1,5 +1,3 @@
-"""隔離したGitとループバックで、実CLIが起動する版照合の子を確かめる。 pyfltr: allow-comment"""
-
 import json
 import os
 import pathlib
@@ -36,7 +34,6 @@ def test_candidate_runs_real_version_child(tmp_path: pathlib.Path) -> None:
     def identity(revision: str | None) -> bytes:
         return json.dumps({"revision": revision}).encode()
 
-    # 版を返せない応答は、取り直しの回数だけ同じものを返す。  # pyfltr: allow-comment
     unusable = [
         (identity(None), 0),
         (f'{{"revision": "{published}", "revision": "{older}"}}'.encode(), 0),

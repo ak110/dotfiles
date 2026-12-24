@@ -1,9 +1,5 @@
-"""`atk`のコマンド木へサブコマンドの登録をこのモジュールだけで行う。
-
-親の一覧へ表示する要約と、そのコマンド自身の`--help`へ表示する説明の双方を必須入力とする。
-argparseは追加設定がなければ前者だけを設定でき、各コマンドの`--help`が自分の目的、対象、前提、後始末を
-示さない状態を許すため、登録する際に双方を要求する。
-定型の見出しと組み込みヘルプの説明も日本語へそろえ、折り返しでは識別子を分割しない。
+"""argparseは追加設定がなければ前者だけを設定でき、各コマンドの`--help`が自分の目的、対象、前提、後始末を示さない状態を
+許すため、登録する際に双方を要求する。 pyfltr: allow-comment(判断の理由)
 """
 
 # ruff: noqa: E501
@@ -50,13 +46,12 @@ ROOT_EPILOG += """
   結果・通知を待つ:
     通常の委譲元は atk agents wait --help。MCPのlist・showは状態照会であり、結果回収ではない。
     process-loopのオーケストレーターはスーパーバイザーの伝言を受け取る。atk agents waitは使わない。
-    レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。自身の相の報告は atk lane report --help。
+    レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。
   レーンを作る: atk lane create --help で入力を調べる。process-loopのオーケストレーターは
     atk lane create … で作る。process-wiのレーン準備は
     agent-toolkit:process-wi を参照。レーン担当や通常の委譲元というだけでは作成役にならない。
-  レーンを公開担当へ渡す: atk lane handoff --help
-  レーンを統合する: atk lane integrate --help。実行レビューを収束させたレーン担当が、許可を待たずに
-    実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。
+  レーンの仕上がりを渡す: atk lane submit --help。実行レビューを収束させたレーン担当が、許可を待たずに
+    実行する。オーケストレーター・通常の委譲元は担当に代わって実行しない。
 
 役割の定義: agent-toolkit:process-loop、agent-toolkit:delegate/roles/exec.subagent.md、
 通常の委譲は agent-toolkit:delegate。MCPはホストに登録されたツールと入力スキーマを調べる。
@@ -64,15 +59,13 @@ ROOT_EPILOG += """
 """
 
 CONNECTION_GUIDE_URL = "https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-connections.md#接続の使い分け"
-"""Claude・Codexの接続の使い分けの説明と条件ごとの設定例を載せたガイドの節。
-
-ガイドはプラグインの配布物に含まれないため、リポジトリの`master`ブランチの公開URLを案内する。
+"""ガイドはプラグインの配布物に含まれないため、リポジトリの`master`ブランチの公開URLを案内する。
+pyfltr: allow-comment(判断の理由)
 """
 
 CONNECTION_GUIDE_NOTICE = (
     f"接続（サブスクリプション・APIクレジット・従量課金API）の使い分けの説明と設定例: {CONNECTION_GUIDE_URL}"
 )
-"""`atk config`と`atk config set`のヘルプへ載せる案内行。"""
 
 HELP: dict[str, dict[str, str]] = {
     **WORKFLOW_HELP,
@@ -302,39 +295,88 @@ HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk agents effort up\n  atk agents effort down <子のsession_id>",
     },
     "atk agents start": {
-        "summary": "MCPツールstartと同じ操作で委譲先を起動する",
-        "description": "MCPツールstartと同じ操作で委譲先を起動する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先を起動できるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`start`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。結果は`atk agents wait`で受け取る。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションは、MCPと同じ規則で、このCLIの環境から決まる。\n復元・後始末: 応答を失ったときは再発行せず、`atk agents list`で起動の有無を確かめる。",
-        "epilog": "実行例:\n\n  atk agents start --schema\n  atk agents start --arguments-file /abs/start.json",
+        "summary": "担当を起動し、依頼を渡す（`--handoff-from <ID>`なら、終わった担当の仕事を後任へ引き継ぐ）",
+        "description": (
+            "担当を起動し、依頼を渡す。\n\n"
+            "目的: 調査・実装・レビュー・定型作業を、別の会話の担当へ頼む。\n"
+            "利用場面: 並行に進めたい仕事か、自分と独立した目で確かめたい仕事があるとき。\n"
+            "対象と出力: 依頼本文と役割から担当を1つ起動し、`session_id`と、省いた値から決めた`defaults`をJSONで書く。結果がエラーなら終了コード1を返す。\n"
+            "前提: 作業ディレクトリは`-C`か`--lane`で決め、どちらも省けばカレントディレクトリになる。役割の入力の名前は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる。\n"
+            "復元・後始末: 結果は`atk agents wait`で受け取る。応答を失ったときは出し直さず、`atk agents list`で起動の有無を確かめる。"
+        ),
+        "epilog": "実行例:\n\n  atk agents start '<依頼本文>' --step chores\n  atk agents start --role explore '<質問と範囲>'\n  atk agents start --role exec-review --param レビュー基準=WI --param WI記録=<WI> -C <作業ツリー>\n  atk agents start --prompt-file <依頼のファイル> --lane lane-03",
     },
     "atk agents start-submit": {
-        "summary": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる",
-        "description": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる。\n\n目的: 起動の応答を失っても同じ担当を二重に起動せず、同じ要求の記録から起動した担当を特定できるようにする。\n利用場面: process-loopのスーパーバイザーなど、再起動や再試行をまたいで同じ起動を照会する呼出元が担当を起動するとき。\n対象と出力: 引数のJSONオブジェクト（request_idとstartと同じarguments）をMCPツール`start_submit`へそのまま渡し、受付の記録（request_status）を標準出力へ書く。起動の完了は待たない。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。request_idは呼出元が起動前に決めて保持するUUID v4で、記録は呼出元のセッションごとに持つ。\n復元・後始末: 応答を失ったときは別のIDで起動し直さず、`atk agents start-status`で同じIDを照会する。",
-        "epilog": "実行例:\n\n  atk agents start-submit --schema\n  atk agents start-submit --arguments-file /abs/submit.json",
+        "summary": "要求IDを付けた起動を1回だけ受け付けさせる",
+        "description": (
+            "要求IDを付けた起動を1回だけ受け付けさせる。\n\n"
+            "目的: 起動の応答を失っても同じ担当を二重に起動せず、同じ要求の記録から起動した担当を特定できるようにする。\n"
+            "利用場面: process-loopのスーパーバイザーなど、再起動や再試行をまたいで同じ起動を照会する呼出元が担当を起動するとき。\n"
+            "対象と出力: 要求IDと、`atk agents start`と同じ引数を受け、受付の記録（request_status）を書く。起動の完了は待たない。結果がエラーなら終了コード1を返す。\n"
+            "前提: 要求IDは、呼出元が起動の前に決めて持つUUID v4とする。記録は呼出元のセッションごとに持つ。\n"
+            "復元・後始末: 応答を失ったときは別のIDで起動し直さず、`atk agents start-status`で同じIDを照会する。"
+        ),
+        "epilog": "実行例:\n\n  atk agents start-submit <UUID v4> '<依頼本文>' --step chores",
     },
     "atk agents start-status": {
-        "summary": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する",
-        "description": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する。\n\n目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n利用場面: `atk agents start-submit`で受け付けた起動か、`handoff_from`の引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n対象と出力: 引数のJSONオブジェクト（request_idだけ）をMCPツール`start_status`へそのまま渡し、request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを標準出力へ書く。担当の今の状態（status）は返さないため、`atk agents show`で確かめる。結果がエラーなら終了コード1を返す。\n前提: 起動を受け付けさせたセッションと同じ呼出元のセッションで実行する。\n復元・後始末: 読み取りだけで、記録を変えない。",
-        "epilog": '実行例:\n\n  atk agents start-status --arguments=\'{"request_id": "<UUID v4>"}\'',
+        "summary": "要求IDの起動結果を照会する",
+        "description": (
+            "要求IDの起動結果を照会する。\n\n"
+            "目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n"
+            "利用場面: `atk agents start-submit`で受け付けた起動か、引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n"
+            "対象と出力: request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを書く。担当の今の状態は`atk agents show`で確かめる。結果がエラーなら終了コード1を返す。\n"
+            "前提: 起動を受け付けさせたセッションと同じ呼出元のセッションで実行する。\n"
+            "復元・後始末: 読み取りだけで、記録を変えない。"
+        ),
+        "epilog": "実行例:\n\n  atk agents start-status <UUID v4>",
     },
     "atk agents send-message": {
-        "summary": "MCPツールsend_messageと同じ操作で委譲先へ追送する",
-        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションは、MCPと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示されたときは、`atk agents show <session_id> --delivery-id <delivery_id>`で配送結果を確かめ、未配送なら同じ宛先・本文に同じ`delivery_id`を付けて出し直す。",
-        "epilog": "実行例:\n\n  atk agents send-message --arguments-file /abs/message.json",
+        "summary": "担当へ追加の指示を送る",
+        "description": (
+            "担当へ追加の指示を送る。\n\n"
+            "目的: 起動した担当へ、訂正・次の依頼・定型の指示を届ける。\n"
+            "利用場面: 実行中の担当の方針を直すときと、終わった担当に同じ会話で続きを頼むとき。\n"
+            "対象と出力: 本文か定型の指示を届け、配送の結果（delivery）をJSONで書く。担当の応答は待たない。結果がエラーなら終了コード1を返す。\n"
+            "前提: 定型の指示の入力の名前は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる。\n"
+            "復元・後始末: 届いたか分からないときは、`atk agents show <session_id> --delivery-id <delivery_id>`で確かめ、未配送なら同じ宛先・本文に同じ`--delivery-id`を付けて出し直す。"
+        ),
+        "epilog": "実行例:\n\n  atk agents send-message <session_id> '<本文>'\n  atk agents send-message <session_id> --instruction 再レビューせよ --param round=2 --param 対象HEAD=<完全OID>",
     },
     "atk agents kill": {
-        "summary": "MCPツールkillと同じ操作で実行中turnを中断する",
-        "description": "MCPツールkillと同じ操作で実行中turnを中断する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先の実行中turnを中断できるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`kill`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 中断した担当の結果は`atk agents wait`で受け取る。",
-        "epilog": '実行例:\n\n  atk agents kill --arguments=\'{"session_id": "<session_id>"}\'',
+        "summary": "担当の実行中のturnを中断する",
+        "description": (
+            "担当の実行中のturnを中断する。\n\n"
+            "目的: 続けなくてよい担当か、指示が届かない担当の作業を止める。\n"
+            "利用場面: 担当の作業が不要になったとき。方針を直すだけなら`atk agents send-message`を使う。\n"
+            "対象と出力: 中断を頼んで終了を待ち、状態をJSONで書く。結果がエラーなら終了コード1を返す。\n"
+            "前提: 対象の`session_id`を1つ指定する。\n"
+            "復元・後始末: 中断した担当の結果は`atk agents wait`で受け取る。"
+        ),
+        "epilog": "実行例:\n\n  atk agents kill <session_id>\n  atk agents kill <session_id> --stop",
     },
     "atk agents stop": {
-        "summary": "MCPツールstopと同じ操作で終了済みsessionを破棄する",
-        "description": "MCPツールstopと同じ操作で終了済みsessionを破棄する。\n\n目的: agents_serverのMCPにつながらない間も、終了済みの委譲sessionを破棄できるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`stop`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 破棄したsessionは継続できず、未受領の終了結果も破棄される。結果は先に`atk agents wait`で受け取る。",
-        "epilog": '実行例:\n\n  atk agents stop --arguments=\'{"session_id": "<session_id>"}\'',
+        "summary": "終わった担当を破棄する",
+        "description": (
+            "終わった担当を破棄する。\n\n"
+            "目的: 続ける予定のない終わった担当を一覧から除き、資源を解放する。\n"
+            "利用場面: 終わった担当がもう要らないとき。\n"
+            "対象と出力: 成功すると空のオブジェクトを書く。結果がエラーなら終了コード1を返す。\n"
+            "前提: 実行中の担当は破棄しない。先に`atk agents kill`で止める。\n"
+            "復元・後始末: 未受領の結果も破棄されるため、先に`atk agents wait`で受け取る。"
+        ),
+        "epilog": "実行例:\n\n  atk agents stop <session_id>",
     },
     "atk agents transfer-ownership": {
-        "summary": "MCPツールtransfer_ownershipと同じ操作で前任の担当を引き取る",
-        "description": "MCPツールtransfer_ownershipと同じ操作で前任の担当を引き取る。\n\n目的: 終了した前任が起動した担当の結果と通知を、後任の`atk agents wait`で受け取れるようにする。\n利用場面: 会話を交代した後、前任の担当が動作中か、結果が未回収で残るとき。process-loopの交代ではスーパーバイザーが自動で行う。\n対象と出力: 引数のJSONオブジェクトをMCPツール`transfer_ownership`へそのまま渡し、引き取った担当を標準出力へ書く。process-loopのオーケストレーターが前任のオーケストレーターを指定すると、退いた全世代の未回収の担当を引き取る。結果がエラーなら終了コード1を返す。\n前提: 前任の会話が終了していること。引数の定義は`--schema`で確かめる。\n復元・後始末: 担当の作業は止めない。同じ引数で再実行しても重複しない。",
-        "epilog": '実行例:\n\n  atk agents transfer-ownership --arguments=\'{"predecessor_session_id": "<前任のsession_id>"}\'',
+        "summary": "前任の会話が起動した担当を引き取る",
+        "description": (
+            "前任の会話が起動した担当を引き取る。\n\n"
+            "目的: 終了した前任が起動した担当の結果と通知を、後任の`atk agents wait`で受け取れるようにする。\n"
+            "利用場面: 会話を交代した後、前任の担当が動作中か、結果が未回収で残るとき。process-loopの交代ではスーパーバイザーが自動で行う。\n"
+            "対象と出力: 引き取った担当を書く。process-loopのオーケストレーターが前任のオーケストレーターを指定すると、退いた全世代の未回収の担当を引き取る。結果がエラーなら終了コード1を返す。\n"
+            "前提: 前任の会話が終了していること。\n"
+            "復元・後始末: 担当の作業は止めない。同じ引数で再実行しても重複しない。"
+        ),
+        "epilog": "実行例:\n\n  atk agents transfer-ownership --predecessor-session-id <前任のsession_id>",
     },
     "atk agents notify": {
         "summary": "自分を起動した委譲元へ本文を1件送る",
@@ -387,7 +429,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",
-        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・recover・delete --discard/--force）は、割当のWIを同一ホストの別のセッションが所有していれば拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストが所有するWIは通常の--wi縮小で外せる）。統合（integrate）は別ホストを含む他のセッションが所有するWIがあれば拒否し、縮小手順を案内する。操作するセッションは環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
+        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備し、仕上がりを渡し、回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・delete --suspend/--discard/--force）は、割当のWIを同一ホストの別のセッションが所有していれば拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストが所有するWIは通常の--wi縮小で外せる）。submitは別ホストを含む他のセッションが所有するWIがあれば拒否し、縮小手順を案内する。操作するセッションは環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --wi <WI>\n  atk lane delete",
     },
     "atk trial-worktree": {
@@ -423,15 +465,14 @@ HELP: dict[str, dict[str, str]] = {
 }
 
 HELP["atk agents"]["description"] += (
-    "\n操作の分担: 開始はMCPサーバーagents_serverのstart、追送はsend_message、実行中turnの中断はkill、"
-    "終了済みsessionの破棄はstopを呼び出す。引数は各MCPツールの公開説明で確認する。"
-    "MCPにつながらない間は、同じ操作を`atk agents start`・`send-message`・`kill`・`stop`で行える。"
-    "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、"
+    "\n操作の分担: 開始はstart、追送はsend-message、実行中turnの中断はkill、"
+    "終了済みsessionの破棄はstop、終了した前任の子や孫の引き取りはtransfer-ownershipで行う。"
+    "MCPサーバーagents_serverのツール（名前の`-`は`_`になる）でも、同じ引数で同じ操作を行える。"
+    "次の操作はMCPのツールだけで行う。操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、"
     "表示前の確認はsend_to_user_preflight、"
     "セッションの圧縮の予約はcompact_conversation、同一セッションへの変更反映予約はapply_runtime_changesを使う。"
-    "終了した前任の子や孫の所有の引き取りはtransfer_ownershipで行う。"
     "これらはMCPにつながっているセッションそのものに作用するため、CLIから実行できない。"
-    "CLIはwaitで自分が起動した子と、引き継いだか引き取った子の待機・回収、notifyで委譲元への通知、"
+    "waitで自分が起動した子と、引き継いだか引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録を表示する。"
 )
 HELP["atk worktree-stash save"]["description"] += (
@@ -462,7 +503,7 @@ HELP["atk wi verify-merge"]["description"] += (
     "\n\n作業ブランチがpush CIの対象外の場合:\n"
     "同じOIDの手動CIもpush起点のCIと同じに判定する。CI実行がなく、取り込み先のpushでCIが動くと確認できたときは、公開工程でCI成功を確認するよう情報行で示す。\n"
     "取り込み先でCIが動くと確認できないときは、対象OIDで行った同等の検証の記録を`merge_local_verification`へ絶対パスで指定する。\n"
-    "記録には`target_repo`、`commit`、実際の`argv`、`exit_code`、出力の絶対パス`output`とSHA-256の`output_sha256`、独立コンテキストレビュー返却の絶対パス`review`を含める。\n"
+    "記録には`target_repo`、`commit`、実際の`argv`、`exit_code`、出力の絶対パス`output`、独立コンテキストレビュー返却の絶対パス`review`を含める。\n"
     "独立コンテキストレビューは実行した検査の同等性を確かめ、未解決0件の対象OIDの返却へ、行頭の空白を除いた次の行を入れる。\n"
     "  同等検証記録SHA-256: <記録ファイルのSHA-256>\n"
 )
@@ -511,7 +552,7 @@ HELP["atk wi show"]["description"] += (
     "3. 投入済みの項目は、目的、変更内容、原因分析、固有の補足条件から完成状態を導き、旧形式の節も読んで対象を確定する。\n"
     "   任意の節や引用位置の記録を省いた本文も、書かれた内容から着手できる。\n"
     "4. キューの原文の変化への追加の対策（原文のスナップショット、ハッシュや差分の比較、変化時の処理の遮断やUWI化）は設けず、既存の取得機能を使う。\n"
-    "   検収のための一時的な原本の保存は、この対策と別に扱い、使ってよい。\n"
+    "   検収のために取得時の本文を一時的に保存することは、この対策と別に扱い、使ってよい。\n"
 )
 
 HELP["atk config list"] = HELP["atk config show"]
@@ -597,11 +638,69 @@ for _command, _result_line in (
     HELP[_command]["description"] = _with_result_line(HELP[_command]["description"], _result_line)
 
 for _command in _outcome.READ_ONLY_COMMANDS - {"atk agents wait"}:
-    _non_failure = "終了コード1（該当0件）" if _command in _outcome.NO_MATCH_COMMANDS else None
-    HELP[_command]["description"] = with_read_only_result(HELP[_command]["description"], non_failure=_non_failure)
+    HELP[_command]["description"] = with_read_only_result(HELP[_command]["description"])
+
+
+MAIN_OPTIONS: dict[str, tuple[str, ...]] = {
+    "atk agents start": ("--role", "--param", "--step", "--lane", "-C", "--prompt-file", "--handoff-from"),
+    "atk agents send-message": ("--instruction", "--param", "--prompt-file"),
+    "atk wi add": ("--body-file", "--question-file", "--type", "--source", "--target-repo", "--depends-on", "--dry-run"),
+    "atk wi list": ("--state", "--target-repo", "--type", "--summary-only", "--selection-candidates"),
+    "atk wi show": ("--section", "--summary-only", "--history", "--all"),
+    "atk wi grep": ("--fixed-strings", "--state", "--target-repo", "--summary-only", "--files-with-matches"),
+    "atk wi edit": ("--append", "--body-file", "--detail", "--dry-run"),
+    "atk wi adopt": ("--note", "--note-file", "--commit"),
+    "atk wi reject": ("--note", "--note-file"),
+    "atk wi return-to-inbox": ("--cooldown-until", "--cooldown-reason", "--recheck"),
+}
+_FORM_WIDTH = 150
+
+
+def _argument_text(action: argparse.Action) -> str:
+    choices = [str(value) for value in action.choices or ()]
+    name = action.metavar or ("|".join(choices) if 0 < len(choices) <= 4 else action.dest.upper())
+    name = name if isinstance(name, str) else " ".join(name)
+    if not action.option_strings:
+        return f"[{name}...]" if action.nargs == "*" else f"[{name}]" if action.nargs == "?" else f"<{name}>"
+    option = next((value for value in action.option_strings if value.startswith("--")), action.option_strings[0])
+    return option if action.nargs == 0 else f"{option} {name}"
+
+
+def argument_form(parser: argparse.ArgumentParser) -> str:
+    shown = [
+        action
+        for action in parser._actions
+        if action.help != argparse.SUPPRESS and action.dest != "help" and not isinstance(action, argparse._SubParsersAction)
+    ]
+    grouped = [
+        [action for action in group._group_actions if action in shown]
+        for group in parser._mutually_exclusive_groups
+        if group.required
+    ]
+    parts = [_argument_text(action) for action in shown if not action.option_strings]
+    parts += ["(" + " | ".join(map(_argument_text, group)) + ")" for group in grouped if group]
+    parts += [_argument_text(action) for action in shown if action.option_strings and action.required]
+    exclusive = [action for group in grouped for action in group]
+    optional = [action for action in shown if action.option_strings and not action.required and action not in exclusive]
+    main = MAIN_OPTIONS.get(parser.prog, ())
+    optional.sort(key=lambda action: next((main.index(name) for name in action.option_strings if name in main), len(main)))
+    form = " ".join(parts)
+    for action in optional:
+        part = f"[{_argument_text(action)}]"
+        if len(form) + len(part) > _FORM_WIDTH:
+            return f"{form} …"
+        form = f"{form} {part}".strip()
+    return form
 
 
 class JapaneseHelpFormatter(argparse.HelpFormatter):
+    @typing.override
+    def _format_action(self, action: argparse.Action) -> str:
+        text = super()._format_action(action)
+        parser = getattr(action, "listed_parser", None)
+        form = argument_form(parser) if parser is not None else ""
+        return f"{text}{' ' * (self._current_indent + 2)}{form}\n" if form else text
+
     def _format_usage(self, *args: Any, **kwargs: Any) -> str:
         return super()._format_usage(*args, **kwargs).replace("usage: ", "使い方: ", 1)
 
@@ -633,18 +732,15 @@ _MCP_ONLY_AGENTS_OPERATIONS = (
 
 
 class GuidedSubcommandParser(argparse.ArgumentParser):
-    """受理しない引数を拒否する時に、そのサブコマンドが受理する形式を示す。  pyfltr: allow-comment
+    """受理しない引数を拒否する時に、そのサブコマンドが受理する形式を示す。
 
     argparseの標準ではサブパーサーが解釈できない引数をトップレベルの`parse_args`が報告し、
     トップレベルのusageだけが出て、拒否したサブコマンドが受理するオプションが出力に入らない。
+    pyfltr: allow-comment(判断の理由)
     """
 
     @typing.override
     def _check_value(self, action: argparse.Action, value: Any) -> None:
-        if action.dest == "agents_subcommand" and value == "send_message":
-            raise argparse.ArgumentError(
-                action, "CLIでの追送はsend-messageです。次の操作: `atk agents send-message --schema`で引数を確かめて実行する"
-            )
         if action.dest == "agents_subcommand" and value in _MCP_ONLY_AGENTS_OPERATIONS:
             raise argparse.ArgumentError(
                 action,
@@ -783,5 +879,6 @@ def add_command(
         **kwargs,
     )
     parser = _configure_parser(parser)
+    subparsers._choices_actions[-1].__dict__["listed_parser"] = parser
     parser.set_defaults(_help_parser=None)
     return parser

@@ -1,5 +1,3 @@
-"""公式インストーラーを利用するCLI導入処理の共通機能。"""
-
 import codecs
 import contextlib
 import dataclasses
@@ -29,25 +27,19 @@ from pytools._internal import common, http_retry, log_format
 
 logger = logging.getLogger(__name__)
 
-# post-applyは互いの成果を使わない工程を並列に実行する。プロセス全体のPATHを読んで書き戻す処理
-# （本モジュールの`prepend_path`とWindowsの`setup_mise`のshims追加）は、同時に実行すると
-# 一方の追加が失われるため、このロックで直列化する。
 PROCESS_PATH_LOCK = threading.Lock()
 
 _MAX_NPM_LAUNCHER_BYTES = 64 * 1024
-"""npmの起動スクリプト（数百バイト）より十分大きい上限。超えるファイルは実行ファイル本体などとみなして読まない。"""
 _NPM_SHIM_FORMS_FILE = Path(__file__).with_name("npm_cmd_shim_forms.json")
-"""Windowsのnpm（同梱のcmd-shim）が生成する起動スクリプトの既知の形。`scripts/gen_npm_cmd_shim_forms.py`が生成する。"""
+"""`scripts/gen_npm_cmd_shim_forms.py`が生成する。 pyfltr: allow-comment(連動先)"""
 
 
 def installer_ssl_verify(*, windows: bool) -> ssl.SSLContext | bool:
-    """`SSL_CERT_FILE`か`SSL_CERT_DIR`で指定したCAを優先し、指定がないWindowsではOSの信頼済みCAを使う。"""
     explicit_ca = os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR")
     return ssl.create_default_context() if windows and not explicit_ca else True
 
 
 def find_powershell() -> str:
-    """利用できるPowerShell 7またはWindows PowerShellを返す。"""
     for name in ("pwsh", "powershell"):
         executable = shutil.which(name)
         if executable is not None:
@@ -65,17 +57,11 @@ def run_official_installer(
     http_timeout: float = 30.0,
     env_overrides: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str] | None, str]:
-    """公式インストーラーを取得して実行し、結果と失敗の理由を返す。
-
-    取得も実行もCLIごとに同じ手順であり、異なるのは取得先URLと記録用のタグだけである。
-    失敗の扱い（例外にするか警告に留めるか）は呼び出し側で決める。
-    """
     windows = sys.platform == "win32"
     temp_path: Path | None = None
     with contextlib.ExitStack() as resources:
         try:
             if client is None:
-                # 明示CAはHTTPXの環境変数処理へ渡し、それ以外のWindowsではOSの信頼済みCAを使う。
                 active_client = resources.enter_context(
                     httpx.Client(timeout=http_timeout, follow_redirects=True, verify=installer_ssl_verify(windows=windows))
                 )
@@ -88,7 +74,7 @@ def run_official_installer(
             if windows:
                 powershell = find_powershell()
                 command = [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(temp_path)]
-                # Windows PowerShell 5.1の出力はロケールのコードページで受け取る。
+                # Windows PowerShell 5.1の出力はロケールのコードページで受け取る。 pyfltr: allow-comment(外部制約)
                 output_encoding = (
                     locale.getpreferredencoding(False) if Path(powershell).stem.lower() == "powershell" else "utf-8"
                 )
@@ -126,11 +112,6 @@ def prepend_path(path: Path) -> None:
 
 
 def format_user_command(executable: Path, arguments: str) -> str:
-    """ユーザーへ実行を案内するコマンドを、表示する文に埋め込む形で返す。
-
-    Windowsでは推奨するPowerShell 7でそのまま実行できるよう、PowerShellのコマンドと明記し、
-    引用した実行パスの前に呼び出し演算子`&`を付ける。
-    """
     if sys.platform == "win32":
         quoted = "'" + str(executable).replace("'", "''") + "'"
         return f"PowerShellで`& {quoted} {arguments}`"
@@ -145,7 +126,6 @@ LEGACY_NPM_LAUNCHERS = frozenset(
 RERUN_AFTER_REPAIR = (
     "直した後に`update-dotfiles`を再実行するとnpm経由で導入したCLIかを確認し、該当する場合は削除コマンドを表示する"
 )
-"""削除対象を確定できず削除コマンドを示せない警告の末尾に置く、再確認の条件。"""
 
 
 def format_command(command: list[str]) -> str:
@@ -297,7 +277,6 @@ class CliProcess:
     pid: int
     evidence: Evidence
     path: str
-    """判定に使った、読めた実行ファイルかスクリプトのパス。どちらも読めない場合は実行名。"""
 
 
 def describe_processes(processes: Iterable[CliProcess], target: str) -> str:
@@ -313,6 +292,7 @@ def find_windows_cli_processes(
     実行ファイルの所在と、パッケージについてはnode・miseが起動したスクリプトの所在でも判定する。
     ほかの場所から起動した同名の実行体（管理daemon、デスクトップアプリに同梱されたCLI、npxのキャッシュなど）は数えない。
     権限がなく所在を読めず、書き換える配置からの起動を否定できないプロセスは数える。
+    pyfltr: allow-comment(判断の理由)
     """
     if sys.platform != "win32":
         return []
@@ -335,25 +315,20 @@ def find_windows_cli_processes(
 
 
 class _NpmQueryError(Exception):
-    """npmのグローバル導入先の照会に失敗した。削除するパッケージがないこととは区別し、移行を見送る。"""
+    pass
 
 
 @dataclasses.dataclass(frozen=True)
 class _NpmPackage:
-    """npmがグローバルに導入したパッケージと、その`uninstall`がパッケージと一緒に削除する既存のファイル。
-
-    npmの`uninstall`は、package.jsonのbinの名前ごとに、Windowsではprefix直下の`<bin>`・`<bin>.cmd`・`<bin>.ps1`を、
-    POSIXでは`bin/<bin>`を、中身を確かめずに削除する（bin-linksのgetPaths）。
+    """npmの`uninstall`は、package.jsonのbinの名前ごとに、Windowsではprefix直下の`<bin>`・`<bin>.cmd`・`<bin>.ps1`を、
+    POSIXでは`bin/<bin>`を、中身を確かめずに削除する（bin-linksのgetPaths）。 pyfltr: allow-comment(外部制約)
     """
 
     npm: Path
     directory: Path
     bins: dict[str, str]
-    """binの名前と、パッケージから見た実体の相対パス（`/`区切り）。"""
     generated: frozenset[Path]
-    """`uninstall`が一緒に削除する、npmの生成物と確かめたファイル。"""
     unconfirmed: dict[Path, str]
-    """`uninstall`が一緒に削除するが、npmの生成物と確かめられないファイルと、その理由。"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -374,7 +349,6 @@ class _NpmShimForm:
         if size <= 0 or remainder:
             return None
         target = content[len(self.parts[0]) : len(self.parts[0]) + size]
-        # cmd-shimは区切りをそろえて書くため、もう一方の区切りを含む参照は生成しない。
         if ("/" if self.separator == "\\" else "\\") in target or target.join(self.parts) != content:
             return None
         return target.replace(self.separator, "/")
@@ -398,10 +372,6 @@ def _npm_shim_targets(launcher: Path) -> set[str]:
 
 
 def _find_npm_package(npm: Path, package_name: str) -> _NpmPackage | _UnreadableNpmPackage | str:
-    """npmがグローバルに導入したパッケージと、その`uninstall`が一緒に削除するファイルの帰属を調べる。
-
-    パッケージを特定できない場合はその理由を返す。npmの導入先の照会に失敗した場合は`_NpmQueryError`を送出する。
-    """
     root = _npm_global_root(npm)
     if isinstance(root, str):
         return root
@@ -412,7 +382,6 @@ def _find_npm_package(npm: Path, package_name: str) -> _NpmPackage | _Unreadable
     bins = _package_bins(manifest)
     if isinstance(bins, str):
         return _UnreadableNpmPackage(directory, manifest, bins)
-    # bin-linksと同じく、Windowsはnode_modulesの親（prefix）、POSIXはprefixの`bin`へ置く。
     bin_dir = root.parent if sys.platform == "win32" else root.parent.parent / "bin"
     generated: set[Path] = set()
     unconfirmed: dict[Path, str] = {}
@@ -426,20 +395,13 @@ def _find_npm_package(npm: Path, package_name: str) -> _NpmPackage | _Unreadable
 
 
 def _existing_launchers(directory: Path, name: str) -> list[Path]:
-    """配置先にある`name`の起動先を返す。Windowsは拡張子なし・`.cmd`・`.ps1`、POSIXは拡張子なしを見る。"""
     suffixes = ("", ".cmd", ".ps1") if sys.platform == "win32" else ("",)
     return [path for suffix in suffixes if (path := directory / f"{name}{suffix}").exists() or path.is_symlink()]
 
 
 def _npm_bin_unconfirmed(path: Path, package_dir: Path, target: str | None) -> str | None:
-    """`path`がnpmの生成物だと確かめられない理由を返す。
-
-    `target`はパッケージを基準にしたbinの実体への相対パスである。
-    POSIXのnpmはbinの実体を直接指すシンボリックリンクを作る。
-    リンク自身の参照先（途中のディレクトリは実体へ解決する）がbinの実体であるものだけを生成物とし、
-    バージョンの切替用のリンクなど、別のリンクを経由してbinの実体へ着くものは生成物とみなさない。
-    Windowsのnpmはリンクを作らず起動スクリプトを書くため、リンクとjunctionなどの再解析点は生成物とみなさない。
-    起動スクリプトは、ファイル全体がnpmの既知の生成形式と一致し、その形が`target`を参照するものだけを生成物とする。
+    """リンク自身の参照先（途中のディレクトリは実体へ解決する）がbinの実体であるものだけを生成物とし、バージョンの切替用
+    のリンクなど、別のリンクを経由してbinの実体へ着くものは生成物とみなさない。 pyfltr: allow-comment(判断の理由)
     """
     entry = package_dir.joinpath(*target.split("/")) if target is not None else None
     if sys.platform != "win32":
@@ -468,7 +430,6 @@ def _npm_bin_unconfirmed(path: Path, package_dir: Path, target: str | None) -> s
 
 
 def _link_target(link: Path) -> Path:
-    """シンボリックリンク自身の参照先を、途中のディレクトリだけを実体へ解決して返す。参照先がリンクでもたどらない。"""
     target = link.parent / link.readlink()
     return common.safe_resolve(target.parent) / target.name
 
@@ -516,15 +477,7 @@ def _iter_noncanonical_launchers(
     extra_search_directories: Iterable[Path] = (),
     excluded_launchers: Iterable[Path] = (),
 ) -> Iterable[Path]:
-    """PATHと追加の配置先にある、npmが導入しうる非正規ランチャーを列挙する。
-
-    `canonical_prefix`の配下と`excluded_launchers`は除く。
-    miseのshimディレクトリにある実行ファイルは除外する。shimはnpmのグローバル導入物では
-    ないため帰属判定が成立せず、対象へ含めると保持の警告だけが毎回出力される。
-    miseで管理するCLIの移行は`setup_codex_cli.py`の`_remove_mise_versions`と`_reshim_mise`が担う。
-    """
     seen: set[str] = set()
-    # PowerShellは`.ps1`を`.cmd`より先に使うため、`.ps1`だけが残った配置も見つける。
     names = (cli_name, f"{cli_name}.cmd", f"{cli_name}.ps1", f"{cli_name}.exe") if sys.platform == "win32" else (cli_name,)
     excluded = {common.safe_resolve(path) for path in excluded_launchers}
     prefix_real = common.safe_resolve(canonical_prefix)
@@ -556,14 +509,8 @@ def _iter_noncanonical_launchers(
 def _find_npm_launchers_left_without_package(
     cli_name: str, package_name: str, extra_search_directories: Iterable[Path]
 ) -> dict[Path, list[Path]]:
-    """パッケージ本体のない配置に残ったnpmの起動スクリプト（Windowsでは拡張子なし・`.cmd`・`.ps1`）を、配置先ごとに返す。
-
-    PowerShellはPATH上の`.ps1`を`.cmd`より先に使うため、本体のない起動スクリプトが残ると正規の起動先より前で起動に失敗する。
-    npmの`uninstall`は起動スクリプトも削除するため、残るのは本体が手で削除された場合などに限られる。
-    npmの起動スクリプトは自身のディレクトリ（`$basedir`・`$basedir_win`・`%dp0%`・`%~dp0`）からの相対で
-    `node_modules/<パッケージ>`を参照するため、その参照を含み、同じディレクトリに`node_modules/<パッケージ>`がないものを集める。
-    シンボリックリンクは、リンク先の本文をリンクの置き場所から実行するものとして同じく判定する。
-    エディターがBOM付きUTF-16で保存し直したもの（PowerShellは`.ps1`として実行する）も読む。
+    """PowerShellはPATH上の`.ps1`を`.cmd`より先に使うため、本体のない起動スクリプトが残ると正規の起動先より前で
+    起動に失敗する。 pyfltr: allow-comment(外部制約)
     """
     bases = ("$basedir", "$basedir_win", "%dp0%", "%~dp0")
     references = tuple(f"{base}/node_modules/{package_name}/" for base in bases)
@@ -583,12 +530,6 @@ def _find_npm_launchers_left_without_package(
 
 
 def _read_npm_launcher(launcher: Path, *, utf16: bool = False) -> str | None:
-    """起動スクリプトとして読めるファイルの本文を返し、それ以外では`None`を返す。
-
-    起動スクリプトより大きいファイル（数百MBの実行ファイル本体など）と復号できないファイルは、
-    実行ファイルなどの起動スクリプトではないものとみなす。npmはUTF-8で書くためUTF-8として復号し、
-    `utf16`ではBOM付きUTF-16も復号する。読み取りの`OSError`は送出する。
-    """
     if not launcher.is_file() or launcher.stat().st_size > _MAX_NPM_LAUNCHER_BYTES:
         return None
     data = launcher.read_bytes()
@@ -604,10 +545,6 @@ def _adjacent_npm(directory: Path) -> Path | None:
 
 
 def _npm_global_root(npm: Path) -> Path | str:
-    """npmのグローバルのnode_modulesを返し、prefixの配下でない場合はその理由を返す。
-
-    npmの導入先の照会に失敗した場合は`_NpmQueryError`を送出する。
-    """
     prefix_result = common.run_subprocess([str(npm), "prefix", "--global"], timeout=common.COMMAND_TIMEOUT, tag=npm.name)
     root_result = common.run_subprocess([str(npm), "root", "--global"], timeout=common.COMMAND_TIMEOUT, tag=npm.name)
     if (
@@ -661,7 +598,6 @@ def _launcher_belongs_to_package(launcher: Path, package: _NpmPackage, package_n
 
 
 def _readable[T](read: Callable[[], T]) -> T | None:
-    """プロセスの属性を読み、権限がなく読めない場合は`None`を返す。終了したプロセスの例外はそのまま送出する。"""
     try:
         return read()
     except psutil.AccessDenied:
@@ -673,10 +609,6 @@ def _windows_paths(paths: Iterable[Path]) -> tuple[PureWindowsPath, ...]:
 
 
 def _located_in(value: str, locations: tuple[PureWindowsPath, ...]) -> bool:
-    r"""Windowsのパスが配置のいずれかと一致するかその配下にあるかを、大文字小文字と区切りの表記に依らず判定する。
-
-    command lineに現れる`\\?\`の接頭辞は除いて比較する。
-    """
     path = PureWindowsPath(value.removeprefix("\\\\?\\"))
     return any(path.is_relative_to(location) for location in locations)
 
@@ -689,12 +621,6 @@ def _process_conflicts(
     exe: str | None,
     cmdline: list[str] | None,
 ) -> tuple[Evidence, str] | None:
-    """読めた属性から、書き換える配置から起動したプロセスか、その可能性を否定できないプロセスかを判定する。
-
-    数える場合は根拠と判定に使ったパスを返す。
-    `name`・`exe`・`cmdline`の`None`は、権限がなく読めなかったことを表す。
-    """
-
     executable = exe or (cmdline[0] if cmdline else "")
     if executable and _located_in(executable, (*native, *packages)):
         return Evidence.STARTED, executable
@@ -713,7 +639,6 @@ def _process_conflicts(
     if PureWindowsPath(entry).anchor:
         located = _located_in(entry, packages) or _located_in(str(common.safe_resolve(Path(entry))), packages)
         return (Evidence.STARTED, entry) if located else None
-    # 相対パスでは削除対象の配置からの起動を否定できない。
     launcher_names = {cli_name, *(f"{cli_name}{suffix}" for suffix in (".exe", ".cmd", ".ps1", ".js"))}
     return (Evidence.NAMED_ONLY, entry) if PureWindowsPath(entry).name.lower() in launcher_names else None
 
@@ -757,7 +682,6 @@ def _package_bins(manifest: Path) -> dict[str, str] | str:
 
 
 def normalize_npm_package_bins(metadata: dict[object, object]) -> dict[str, str]:
-    """npmが起動ファイルの名前と参照先に使うbinの正規化を再現する。"""
     bins = metadata.get("bin")
     if isinstance(bins, str):
         bins = {metadata["name"]: bins} if isinstance(metadata.get("name"), str) and metadata["name"] else {}

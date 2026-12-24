@@ -1,5 +1,3 @@
-"""スーパーバイザーがオーケストレーターへ送る伝言と契約の行の文面。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -24,18 +22,7 @@ RECEIPT_LINE = (
     "（`agent-toolkit:process-loop`「交代とturnの返却」）。"
 )
 INLINE_LIMIT_BYTES = 4096
-"""伝言へ全文を載せる本文・報告の大きさの上限。  pyfltr: allow-comment
-
-超える定期の出力と取り込み待ちには要約と全文を読む理由を添える。
-
-2026年12月16日10時からの24時間では、本文の90%が2,372バイト以下、報告の最大が3,474バイトだった。
-"""
 NOTICE_LABEL = "通知の全文（担当の出力）"
-REPEAT_NOTE = "\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。"
-"""報告済みの内容だけの終了に付ける行。  pyfltr: allow-comment
-
-`wi-stage-costs`は、この行を持つ項目を起こした契機に数えない。
-"""
 _REPORT_PATH = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
 _WRAPPER = re.compile(rf"^</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>\n]*)?>[ \t]*$\n?", re.MULTILINE)
 
@@ -56,10 +43,6 @@ def unsorted_line(count: int) -> str:
 
 
 def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
-    """項目1件の文面。  pyfltr: allow-comment
-
-    `shown`は同じ伝言で全文を添えた報告のパスで、項目をまたいで渡すと同じ報告の全文を1回だけ添える。
-    """
     shown = set() if shown is None else shown
     head = f"- [{item['id']}]"
     if "drain" in item:
@@ -123,10 +106,7 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
         )
     body = item.get("body") or "（本文なし）"
     line = f"{head} 担当 {item.get('session')} のturnが終わった。状態 {item.get('status')}。本文 {body}"
-    if item.get("repeat"):
-        line += REPEAT_NOTE
-    else:
-        line += _inlined(item.get("body"), shown)
+    line += _inlined(item.get("body"), shown)
     if notices := item.get("notices"):
         quoted = _inlined(notices, shown, NOTICE_LABEL)
         unread = "" if quoted.startswith(f"\n  {NOTICE_LABEL}") else "通知のファイルも読み、"
@@ -154,7 +134,6 @@ def _drain_text(item: PendingItem) -> str:
 
 
 def read_body(path: object) -> str | None:
-    """担当の返却・通知・報告のファイルの本文。読めなければNone。  pyfltr: allow-comment"""
     if not isinstance(path, str):
         return None
     try:
@@ -164,7 +143,6 @@ def read_body(path: object) -> str | None:
 
 
 def report_paths(text: str | None) -> list[str]:
-    """本文の`報告: <パス>`の行が指す、レーンの報告ファイル（`atk lane report`が保存したJSON）。  pyfltr: allow-comment"""
     return list(dict.fromkeys(_REPORT_PATH.findall(text or "")))
 
 
@@ -177,14 +155,14 @@ def _throughput(item: PendingItem) -> str:
         stamp = counts.get("観測時刻")
         when = f"（{display_time.format_display_time(stamp, seconds=True)}観測）" if stamp is not None else ""
         kinds = "・".join(f"{key}{value}" for key in ADOPTION_KINDS if (value := counts.get(key)) is not None)
-        return f"3時間の非マージ採用は今回{actual}件{f'（{kinds}）' if kinds else ''}{when}。"
+        return f"3時間の採用は今回{actual}件{f'（{kinds}）' if kinds else ''}{when}。"
     last = item.get("last_throughput")
     previous = (
         f"前回成功{last['count']}件（{display_time.format_display_time(last['at'], seconds=True)}観測）"
         if last
         else "前回値なし"
     )
-    return f"3時間の非マージ採用は今回未確認、{previous}。"
+    return f"3時間の採用は今回未確認、{previous}。"
 
 
 def _capacity(item: PendingItem) -> str:
@@ -227,11 +205,6 @@ def _summary(item: PendingItem, text: str) -> str:
 
 
 def _inlined(path: object, shown: set[str], label: str = "本文の全文（担当の出力）", item: PendingItem | None = None) -> str:
-    """本文と、本文が指すレーンの報告の全文。別に読む手数をなくすために添え、大きいものは所在だけにする。
-
-    本文が上限を超える時も、報告は単独で判定して添える。`shown`にある報告は同じ伝言で既に添えたので省く。
-    担当の出力なので、伝言の項目の行と見分けられるよう字下げし、hook通知と同じ形の囲みを外す。  pyfltr: allow-comment
-    """
     text = _WRAPPER.sub("", read_body(path) or "").strip()
     quoted = _quoted(label, text)
     if item is not None and text and not quoted:
@@ -251,7 +224,6 @@ def _quoted(label: str, text: str) -> str:
 
 
 def _improvement_note(item: PendingItem) -> str:
-    """受付へ保存できなかった本文の改善点の扱い。保存できた項目と改善点のない項目では空。  pyfltr: allow-comment"""
     if not (count := item.get("unsaved_improvements")):
         return ""
     return f"\n  改善点{count}件を受付へ保存できなかった。受付（atk run-script improvement-intake）の状態を直してcaptureする。"

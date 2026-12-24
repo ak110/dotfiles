@@ -7,8 +7,8 @@ from typing import Any
 
 from agent_toolkit._common import atomic_file, state_paths
 
-# 保存の形式か保存する内容を決める処理を変える時に上げ、前の版の保存を使わずに取り直す。  # pyfltr: allow-comment
-# session_ci_failure_evidenceの`_artifact_prefix`の対応を変える時も上げる。  # pyfltr: allow-comment
+# 保存の形式か保存する内容を決める処理を変える時に上げ、前の版の保存を使わずに取り直す。
+# session_ci_failure_evidenceの`_artifact_prefix`の対応を変える時も上げる。 pyfltr: allow-comment(連動先)
 _VERSION = 4
 _MAX_BYTES = 1024 * 1024
 _NAME = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,512}")

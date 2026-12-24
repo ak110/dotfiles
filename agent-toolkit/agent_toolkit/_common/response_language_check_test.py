@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_common/response_language_check.py のテスト。"""
-
 import json
 
 import pytest

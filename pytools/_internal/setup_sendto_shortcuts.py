@@ -1,10 +1,3 @@
-r"""SendTo フォルダーへのショートカット配置（Windowsのみ）。
-
-Windowsの「送る」メニュー（`%APPDATA%\Microsoft\Windows\SendTo`配下）に
-pytools 系コマンドへの `.lnk` ショートカットを冪等に配置する。
-ターゲット未配置・SendTo フォルダー未存在の環境ではスキップする。
-"""
-
 import dataclasses
 import logging
 import os
@@ -31,7 +24,6 @@ _SHORTCUTS: list[_Shortcut] = [
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """SendTo に対象ショートカットを冪等配置する。ショートカットを生成できない場合は失敗と数える。"""
     sendto_dir = _sendto_dir()
     if not sendto_dir.is_dir():
         logger.info(
@@ -83,12 +75,10 @@ def _is_up_to_date(lnk: pathlib.Path, target: pathlib.Path) -> bool:
     actual = _read_shortcut_target(lnk)
     if actual is None:
         return False
-    # Windows のファイルシステムは case-insensitive のため大小文字を揃えて比較する。
     return actual.lower() == str(target).lower()
 
 
 def _read_shortcut_target(lnk: pathlib.Path) -> str | None:
-    """PowerShell で `WScript.Shell` COM 経由で .lnk の TargetPath を読み取る。"""
     script = (
         "$ws = New-Object -ComObject WScript.Shell; "
         f"$s = $ws.CreateShortcut('{_ps_escape(str(lnk))}'); "
@@ -105,7 +95,6 @@ def _read_shortcut_target(lnk: pathlib.Path) -> str | None:
 
 
 def _create_shortcut(lnk: pathlib.Path, target: pathlib.Path) -> bool:
-    """PowerShell で `WScript.Shell` COM 経由で .lnk を生成・上書きする。"""
     script = (
         "$ws = New-Object -ComObject WScript.Shell; "
         f"$s = $ws.CreateShortcut('{_ps_escape(str(lnk))}'); "
@@ -121,5 +110,4 @@ def _create_shortcut(lnk: pathlib.Path, target: pathlib.Path) -> bool:
 
 
 def _ps_escape(value: str) -> str:
-    """PowerShell シングルクオート文字列内のエスケープ（`'` は `''` で表現する）。"""
     return value.replace("'", "''")

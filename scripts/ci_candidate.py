@@ -43,11 +43,7 @@ def _repository() -> str:
 
 
 def _own_branch(prefix: str) -> str:
-    """この作業ツリーの一時ブランチ名を返す。  pyfltr: allow-comment
-
-    同じ名前を使い続けるので、新しい候補をpushすると、CIのconcurrencyが前の候補のrunを取り消す。
-    リポジトリは公開されているため、ホスト名とパスはハッシュにする。
-    """
+    """リポジトリは公開されているため、ホスト名とパスはハッシュにする。 pyfltr: allow-comment(判断の理由)"""
     identity = f"{socket.gethostname()}\0{_run('git', 'rev-parse', '--show-toplevel')}"
     return f"{prefix}{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:12]}"
 
@@ -83,7 +79,6 @@ def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
 
 
 def required_reasons(paths: list[str]) -> list[str]:
-    """統合の前に候補のCI全体を待つ条件のうち、変更ファイルが当たったものを返す。空なら待たない。  pyfltr: allow-comment"""
     reasons = ci_only_reasons(paths)
     if len(paths) >= _REQUIRED_FILE_COUNT:
         reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
@@ -93,7 +88,6 @@ def required_reasons(paths: list[str]) -> list[str]:
 
 
 def ci_only_reasons(paths: list[str]) -> list[str]:
-    """手元で確かめられず、実行レビューの前でもCI全体を待つ変更を返す。  pyfltr: allow-comment"""
     reasons = []
     rules = (
         (
@@ -136,10 +130,6 @@ def _remote_head(branch: str) -> str:
 
 
 def _missing_released(candidate: str) -> str | None:
-    """候補が含まない`master`の先頭を返す。含むか、originに`master`がなければNone。
-
-    `master`だけにある採番や修正を含まない候補は、更新の試験などが必ず落ちる。  pyfltr: allow-comment
-    """
     if not _remote_head(_RELEASED):
         return None
     _run("git", "fetch", "--quiet", "origin", f"+refs/heads/{_RELEASED}:refs/remotes/origin/{_RELEASED}")
@@ -148,7 +138,6 @@ def _missing_released(candidate: str) -> str | None:
 
 
 def _check_locally(candidate: str) -> int:
-    """手元の検査に通った記録がなければ、統合先との分岐点から検査する。通らなければ0以外を返す。  pyfltr: allow-comment"""
     root = pathlib.Path.cwd()
     if not verification_records.needs_review_static(root, candidate):
         return 0
@@ -214,7 +203,6 @@ def verify(
         print(f"ci-candidate: 候補のCI全体を待つ条件に当たる: {'、'.join(reasons)}", flush=True)
     own = _own_branch(prefix)
     heads = _remote_heads(f"{prefix}*")
-    # 同じcommitを別の作業ツリーが確かめている間は、そのrunを待つ。  pyfltr: allow-comment
     shared = heads if share else ()
     branch = next((name for name in (own, *shared) if heads.get(name) == candidate), own)
     repository = _repository()
@@ -227,7 +215,7 @@ def verify(
             return 0
         if local_check and (code := _check_locally(candidate)):
             return code
-        # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。  pyfltr: allow-comment
+        # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。 pyfltr: allow-comment(判断の理由)
         if (released := _missing_released(candidate)) is not None:
             print(
                 f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、pushしなかった。"
@@ -264,7 +252,6 @@ def verify(
         )
         return wait_ci.EXIT_TIMEOUT
     if code == wait_ci.EXIT_GH_ERROR:
-        # 消すと再実行がpushし直しになり、実行中のrunを取り消す。  pyfltr: allow-comment
         print(
             f"ci-candidate: 候補 {candidate} のCIの結果を照会できなかった（終了{code}）。CIの失敗を示すものではない。"
             f"{branch} を残したので、照会できない原因を解消してから同じ引数で再実行すると、同じrunの待機を再開する。"
@@ -274,7 +261,6 @@ def verify(
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へpushして確かめる。", flush=True)
         return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
-    # 別の作業ツリーのブランチは、その作業ツリーの待機が消す。  pyfltr: allow-comment
     if branch == own:
         _delete(branch, candidate)
     if code == wait_ci.EXIT_SUCCESS:

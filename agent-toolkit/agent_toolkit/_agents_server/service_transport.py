@@ -12,8 +12,6 @@ from multiprocessing import connection
 from typing import Any
 
 from agent_toolkit._common import runtime_environment, service_alive, service_distribution
-
-# 同期転送側は軽量に保ち、asyncio・worker・Win32は使う分岐だけで読み込む。
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
 
@@ -43,10 +41,6 @@ def process_identity(pid: int) -> str:
 
 
 def process_visible(identity: object) -> bool:
-    """識別子のプロセスを、この名前空間のプロセス一覧で確かめられるかを返す。  pyfltr: allow-comment
-
-    偽でも、別の名前空間で生きている場合がある。生存の判定には`process_alive`を使う。
-    """
     try:
         pid = int(str(identity).split(":", 1)[0])
         try:
@@ -54,6 +48,7 @@ def process_visible(identity: object) -> bool:
         except PermissionError:
             # 自身のアカウントの/procは常に読めるため、Linuxでの拒否は別アカウントのプロセスを示す。
             # Windowsでは同じアカウントでも、非昇格のプロセスは別ログオンの昇格プロセス（SSH経由で起動した世代など）を開けない。
+            # pyfltr: allow-comment(外部制約)
             if os.name != "nt":
                 return False
             from agent_toolkit._agents_server import windows_service_transport
@@ -64,7 +59,6 @@ def process_visible(identity: object) -> bool:
 
 
 def process_alive(identity: object) -> bool:
-    """識別子のプロセスが生きているかを、名前空間の違う管理サービスの印も含めて返す。  pyfltr: allow-comment"""
     return process_visible(identity) or service_alive.held(identity)
 
 
@@ -101,7 +95,6 @@ def send(peer: connection.Connection, payload: Mapping[str, Any]) -> None:
 
 
 def receive(peer: connection.Connection) -> dict[str, Any]:
-    """認証済み接続のJSON objectを受け取り、境界で外形を確かめる。"""
     payload = json.loads(peer.recv_bytes())
     if not isinstance(payload, dict):
         raise ValueError("管理サービスのメッセージはJSON objectで指定する")

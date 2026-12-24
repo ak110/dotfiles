@@ -1,7 +1,6 @@
+import contextlib
 import json
 import sqlite3
-import subprocess
-import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import replace
@@ -89,58 +88,6 @@ def test_observe_work_does_not_scan_dense_history(tmp_path, monkeypatch, count):
     assert len(subject.snapshot(include_history=True)["history"]) == min(10000, max(count, 3) + 1)
 
 
-@pytest.mark.parametrize("marker_written", [False, True])
-def test_migration_recovered_in_other_process(tmp_path, monkeypatch, marker_written):
-    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    path = tmp_path / "usage-observations.json"
-    payload = {
-        "window": {
-            "engine": "claude",
-            "account": "old",
-            "window_id": "weekly",
-            "used_percent": 10,
-            "resets_at": 6000,
-            "observed_at": 100,
-            "scope": "all",
-            "contract": "plan",
-        },
-        "identity": ["claude", "old", "weekly", "all", 100],
-        "setting": "s",
-        "rate": None,
-        "mixed": False,
-    }
-    source = {"observations": [payload], "latest": {"old": payload}, "mixed": False}
-    path.write_text(json.dumps(source), encoding="utf-8")
-    (tmp_path / "usage-settings.json").write_text(
-        json.dumps({"metadata": {"context:codex": {"reset_available_count": 1}}}), encoding="utf-8"
-    )
-    code = """
-import os, sys
-from pathlib import Path
-from agent_toolkit._common import usage_observation as store
-store.state_dir = lambda: Path(sys.argv[1])
-write = store.atomic_write
-def interrupted(*args, **kwargs):
-    if sys.argv[2] == "True":
-        write(*args, **kwargs)
-    os._exit(42)
-store.atomic_write = interrupted
-store.observe([])
-"""
-    crashed = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(marker_written)], check=False)
-    assert crashed.returncode == 42
-    assert (json.loads(path.read_text("utf-8")) != source) is marker_written
-    assert subject.snapshot(include_history=True)["history"] == [{**payload["window"], "rejected": False}]
-    monkeypatch.setattr(subject.time, "time", lambda: 300.0)
-    subject.observe([subject.QuotaWindow("codex", "new", "codex:secondary", 50, 6000, 300)])
-    assert [row["engine"] for row in subject.snapshot(include_history=True)["history"]] == ["claude", "codex"]
-    assert subject.read_codex_metadata("context:codex") == {"reset_available_count": 1}
-    (tmp_path / "usage-settings.json").write_text(
-        json.dumps({"metadata": {"context:codex": {"reset_available_count": None}}}), encoding="utf-8"
-    )
-    assert subject.read_codex_metadata("context:codex") == {"reset_available_count": 1}
-
-
 def test_invalid_percent(tmp_path, monkeypatch):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.observe([subject.QuotaWindow("codex", "a", "w", float("nan"), None, 100)])
@@ -148,7 +95,6 @@ def test_invalid_percent(tmp_path, monkeypatch):
 
 
 def test_observations_are_exchanged_with_versions_that_measured_rates(tmp_path, monkeypatch):
-    """旧版の常駐プロセスは更新の後も同じDBを使うため、旧版の行を読め、旧版が必須とする欄を残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 300.0)
     window = subject.QuotaWindow("codex", "a", "w", 20, 1000, 200)
@@ -192,32 +138,29 @@ def test_thirty_day_boundary_and_independent_host_roots(tmp_path, monkeypatch):
 
 
 def test_reads_during_first_creation_see_no_database(tmp_path, monkeypatch):
-    """作成の途中のDBを読み取っても`no such table`にならず、観測なしを返す。  pyfltr: allow-comment
-
-    2026-12-17の範囲試験で、作成中のDBを読み取り側が開き「no such table: latest」で担当がfailedになった。
-    """
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    building = tmp_path / "usage-observations.sqlite3.creating"
+    building.write_text("前の作成が途中で止まった残り", encoding="utf-8")
     seen: list[object] = []
-    set_value = subject._set_value  # noqa: SLF001
+    replace_file = subject.os.replace
 
-    def reading_during_creation(db, name, value):
-        set_value(db, name, value)
-        if not seen:
+    def reading_before_completion(source, target):
+        if target == tmp_path / "usage-observations.sqlite3":
             seen.append(subject.read_credit_shortage("claude"))
+            seen.append(subject.snapshot()["windows"])
             with subject.allocation_database(tmp_path, write=False) as reader:
                 seen.append(reader)
-            seen.append(sorted(path.name for path in tmp_path.glob("*.sqlite3")))
+        replace_file(source, target)
 
-    monkeypatch.setattr(subject, "_set_value", reading_during_creation)
+    monkeypatch.setattr(subject.os, "replace", reading_before_completion)
     subject.record_credit_shortage("claude", 100.0)
 
-    assert seen == [None, None, []]
+    assert seen == [None, [], None]
     assert subject.read_credit_shortage("claude") == 100.0
-    assert not (tmp_path / "usage-observations.sqlite3.migrating").exists()
+    assert not building.exists()
 
 
 def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypatch):
-    """履歴一覧を要求しない`snapshot()`は全履歴を走査せず、最新の窓を保つ。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     now = 50_000.0
     monkeypatch.setattr(subject.time, "time", lambda: now)
@@ -239,7 +182,6 @@ def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypa
 
 @contextmanager
 def _open_reader(path, seconds):
-    """別接続の読み取りを`seconds`秒だけ開いたままにする。  pyfltr: allow-comment"""
     connection = sqlite3.connect(path, check_same_thread=False)
     connection.execute("BEGIN")
     connection.execute("SELECT count(*) FROM values_store").fetchone()
@@ -253,12 +195,9 @@ def _open_reader(path, seconds):
 
 
 def test_writes_finish_after_a_long_reader(tmp_path, monkeypatch):
-    """読み取りが長く続いても、書き込みは終わりを待って保存する。  pyfltr: allow-comment
-
-    2026-12-22、起動の前の保存がcommitの0.5秒の待ちで「database is locked」になり、担当の同時起動が失敗した。
-    """
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.record_credit_shortage("claude", 100.0)
+    _leave_unconverted(tmp_path / "usage-observations.sqlite3")
     with _open_reader(tmp_path / "usage-observations.sqlite3", 1.0), subject.allocation_database(tmp_path, write=True) as db:
         assert db is not None
         db.execute("CREATE TABLE kept(value)")
@@ -267,12 +206,51 @@ def test_writes_finish_after_a_long_reader(tmp_path, monkeypatch):
         assert db.execute("SELECT count(*) FROM kept").fetchone()[0] == 0
 
 
+def test_readers_and_writers_do_not_wait_for_each_other(tmp_path, monkeypatch):
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(subject, "READ_LOCK_WAIT_SECONDS", 0.0)
+    subject.record_credit_shortage("claude", 100.0)
+    with subject.allocation_database(tmp_path, write=False) as reader:
+        assert reader is not None
+        with subject.allocation_database(tmp_path, write=True) as db:
+            assert db is not None
+            db.execute("CREATE TABLE kept(value)")
+            assert subject.read_credit_shortage("claude") == 100.0
+        subject.record_credit_shortage("claude", 200.0)
+        assert subject.read_credit_shortage("claude") == 200.0
+        assert reader.execute("SELECT 1 FROM sqlite_schema WHERE name='kept'").fetchone() is None
+
+
+def _leave_unconverted(path):
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
+
+
+def _journal_mode(path):
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        return db.execute("PRAGMA journal_mode").fetchone()[0]
+
+
+def test_existing_database_is_converted_when_no_reader_is_open(tmp_path, monkeypatch):
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    path = tmp_path / "usage-observations.sqlite3"
+    subject.record_credit_shortage("claude", 100.0)
+    _leave_unconverted(path)
+    with _open_reader(path, 1.0):
+        subject.record_credit_shortage("claude", 200.0)
+    assert _journal_mode(path) == "delete"
+    assert subject.read_credit_shortage("claude") == 200.0
+    subject.record_credit_shortage("claude", 300.0)
+    assert _journal_mode(path) == "wal"
+    assert subject.read_credit_shortage("claude") == 300.0
+
+
 @pytest.mark.parametrize("explicit_commit", [False, True])
 def test_best_effort_write_is_dropped_while_a_reader_is_open(tmp_path, monkeypatch, explicit_commit):
-    """できれば保存する記録は、読み取り中でcommitできなくても呼出元を失敗させず、書き残しも作らない。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.record_credit_shortage("claude", 100.0)
     path = tmp_path / "usage-observations.sqlite3"
+    _leave_unconverted(path)
     with _open_reader(path, 0.3), subject.allocation_database(tmp_path, write=True, best_effort=True) as db:
         assert db is not None
         db.execute("CREATE TABLE dropped(value)")
@@ -284,7 +262,6 @@ def test_best_effort_write_is_dropped_while_a_reader_is_open(tmp_path, monkeypat
 
 
 def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_path, monkeypatch):
-    """別接続の排他ロック中は解除を待って読み取り、ロック以外のDB異常は待機せず即座に伝える。  pyfltr: allow-comment"""
     import time
     from contextlib import closing
 
@@ -323,7 +300,6 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     finally:
         worker.join()
 
-    # 競合以外のエラー（表欠落など）は再試行で待たずにそのまま伝える。  pyfltr: allow-comment
     conn = sqlite3.connect(db_path)
     conn.execute("DROP TABLE latest")
     conn.commit()

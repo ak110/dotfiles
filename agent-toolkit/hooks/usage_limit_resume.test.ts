@@ -1,7 +1,6 @@
 import type { On, SessionRateLimit } from "claude-code";
 import { type Engine, expect, mock, test } from "claude-code/testing";
 
-// 入力はClaude Codeの型宣言SessionRateLimit、TurnCompleteInput、StopFailureHookInputに従う。
 const TURN = { answer: "", durationMs: 0, isAborted: false, turnId: "t1", reason: "answer" as const };
 
 function deferred<T>() {
@@ -111,7 +110,6 @@ for (const resetsAt of [undefined, "1970-01-01T00:00:00Z", "invalid"]) {
 }
 
 test("解除時刻後に始まったメインturnへ重複投入しない", async ($, on) => {
-  // timerが遅れて処理されるホストを再現し、turn.startを先に配送する。
   const now = { value: 0 };
   const { clock, prompts, statuses } = await engine($, on, [{ kind: "five_hour", percentUsed: 100, resetsAt: "1970-01-01T00:00:01Z" }], {}, now);
   await $.turn.complete(TURN);

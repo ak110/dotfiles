@@ -1,20 +1,13 @@
-"""セッション一覧と活動取得の親子付け、子孫の解決と表示上限を共有する。
-
-サーバー側`sessions.py`とSSH先で単独実行する`atk_serve_sessions_remote_helper.py`の双方が読み込むため、
-標準ライブラリと`agent_toolkit._common`の標準ライブラリだけを使うモジュールに限ってimportする。
-親子付けの規則を2か所で別に持つと、一方だけに情報源を加えた場合にローカルとリモートで親子が一致しなくなる。
-
+"""サーバー側`sessions.py`とSSH先で単独実行する`atk_serve_sessions_remote_helper.py`の双方が読み込むため、標準ライブラリ
+と`agent_toolkit._common`の標準ライブラリだけを使うモジュールに限ってimportする。
 親子は、記録自身か記録を作成した主体が親を示す情報源だけから決め、時刻や作業ディレクトリから推測しない。
 情報源は次の順に調べ、最初に親が決まったものを採用する。
-
 1. Claude Codeのサブエージェントのmetadata（呼び出し元が`parent_path`として渡す）
 2. 親の記録に残る`agents_server`の`start`系の結果（`delegated_ids`）
 3. Codexの記録の最初の`session_meta`が示す親thread
 4. `agents_server`のsession登録簿が持つ委譲元
-
-登録簿を最後に置くのは、最上位のClaude Codeが起動したMCPサーバーが起動時のsession識別子を保持し続け、
-`/clear`の後は古い会話を指し得るためである。親と子の実行系（Claude CodeとCodex）は異なり得るため、
-3を除き親の検索に実行系を使わない。
+登録簿を最後に置くのは、最上位のClaude Codeが起動したMCPサーバーが起動時のsession識別子を保持し続け、`/clear`の後は古
+い会話を指し得るためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -30,7 +23,6 @@ class ParentSource:
     engine: str
     session_id: str
     subagent_parent_path: str | None
-    """Claude Codeのサブエージェントのmetadataで決まった親の記録のパス。"""
     codex_parent_thread_id: str | None
 
 
@@ -40,11 +32,9 @@ def resolve_parent_paths(
     delegated_ids: typing.Callable[[str, str], typing.Iterable[str]],
     launcher_of: typing.Callable[[str], str | None],
 ) -> dict[str, str]:
-    """記録のパスから親の記録のパスへの対応を返す。親が決まらない記録は含めない。
-
-    `delegated_ids`は記録のパスと実行系から、その記録が`start`系で起動した子sessionの識別子を返す。
-    親の記録に残る起動結果は、Claude Codeのサブエージェント記録を除く全記録から読む。
+    """親の記録に残る起動結果は、Claude Codeのサブエージェント記録を除く全記録から読む。
     Codexのサブエージェントが`agents_server`で起動した委譲先も、その親から外さないためである。
+    pyfltr: allow-comment(判断の理由)
     """
     by_id: dict[str, list[ParentSource]] = collections.defaultdict(list)
     for source in sources:
@@ -107,7 +97,6 @@ def limit_with_ancestors[T](
 
 
 def descendants(roots: typing.AbstractSet[str], parents: typing.Mapping[str, str]) -> frozenset[str]:
-    """起点とその子孫を返す。循環と未掲載の親があっても有限回で解決する。"""
     children: dict[str, list[str]] = collections.defaultdict(list)
     for child, parent in parents.items():
         children[parent].append(child)

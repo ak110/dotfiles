@@ -1,8 +1,3 @@
-"""所有が確定した作業領域で、再生成指定のある未使用環境だけを回収する。
-
-呼出側が消費終了と領域の所有を確定する。記録・原稿・通常のプロジェクト環境は対象にしない。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -42,7 +37,6 @@ class CleanupResult(TypedDict):
 
 
 def log_retained(retained: list[Retained]) -> None:
-    """通常の除外は集約し、再試行できる保持には対象と診断を残す。"""
     logger = logging.getLogger(__name__)
     retryable = [row for row in retained if row["retryable"]]
     excluded = [row for row in retained if not row["retryable"]]
@@ -50,12 +44,11 @@ def log_retained(retained: list[Retained]) -> None:
         logger.info("再生成物%d件の回収を保留した。次回の掃引で再試行する", len(retryable))
         logger.info("再生成物の保留理由: %s", retryable, extra={"post_apply_log_only": True})
     if excluded:
-        logger.info("リンク・原本などの保護対象を回収から除外: %s件", len(excluded))
+        logger.info("リンクやGit管理下のファイルなどの保護対象を回収から除外: %s件", len(excluded))
         logger.debug("再生成物の保護対象: %s", excluded)
 
 
 def _input_stat(path: pathlib.Path, dir_fd: int | None, *, follow_symlinks: bool = True) -> os.stat_result | None:
-    """判定材料の不在と、権限不足などで調べられない場合を区別する。"""
     try:
         return os.stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
     except FileNotFoundError, NotADirectoryError:
@@ -172,8 +165,6 @@ def _empty_marker_stamp(marker: pathlib.Path, metadata: os.stat_result) -> tuple
 
 
 def _git_protects_candidate(path: pathlib.Path, project: pathlib.Path) -> bool:
-    """外側の Git への探索結果では、内側の壊れた目印を有効とみなさない。 pyfltr: allow-comment"""
-
     def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return git_command.run(
             args,
@@ -225,10 +216,9 @@ def path_length_limited(error: BaseException) -> bool:
 
 
 def _transient_error(error: OSError | ManagedTempError | subprocess.SubprocessError) -> bool:
-    """消滅・使用中の競合は手動の対処を求めずに次回の掃引へ回す。"""
     return isinstance(error, OSError) and (
         error.errno in {errno.ENOENT, errno.EBUSY, errno.EAGAIN, errno.ENOTEMPTY}
-        or getattr(error, "winerror", None) in {32, 33}  # 共有違反・ロック違反
+        or getattr(error, "winerror", None) in {32, 33}
     )
 
 
@@ -260,11 +250,6 @@ def cleanup_regenerable(
     references: Callable[[], list[pathlib.Path] | None],
     observe_parent: Callable[[pathlib.Path], Callable[[set[str]], None]] | None = None,
 ) -> CleanupResult:
-    """所有・消費終了を確定した領域の環境を回収し、保持理由も同じ結果へ返す。
-
-    登録worktreeは呼出側で所有を確定する。通常のプロジェクトをこの操作へ渡さない。
-    リンクを辿らず、再生成物の配下へは走査を進めない。
-    """
     result: CleanupResult = {"removed": [], "retained": []}
     if root.is_symlink() or root.is_junction() or not root.is_dir():
         result["retained"].append({"path": str(root), "reason": "所有領域の実体を確認できない", "retryable": True})
@@ -295,7 +280,8 @@ def cleanup_regenerable(
                 if parent_fd is None:
                     if not entry.is_dir():
                         continue
-                    # WindowsのDirEntry.statではファイルIDが0になり、削除直前の照合に使えない。  # pyfltr: allow-comment
+                    # WindowsのDirEntry.statではファイルIDが0になり、削除直前の照合に使えない。
+                    # pyfltr: allow-comment(外部制約)
                     metadata = path.lstat()
                 elif not entry.is_dir(follow_symlinks=False) and not entry.is_symlink():
                     continue
@@ -321,9 +307,8 @@ def cleanup_regenerable(
                 if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
                     reason = "異なる所有者の再生成物"
                 elif protected:
-                    reason = "Git原本または生成物としての無視指定がない"
+                    reason = "Git管理下のファイルか、生成物としての無視指定がない"
                 else:
-                    # 正常な所有・Git保護と、消費終了や確認・修復後に再試行できる保持を区別する。
                     retryable = True
 
                     observed = references()

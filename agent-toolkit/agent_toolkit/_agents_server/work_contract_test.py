@@ -89,7 +89,7 @@ def test_normal_task_gets_one_record_path(
     if explicit:
         assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
         assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(handoff)}
-    assert "原本から戻せない値" in prompt and _WORK_CONTRACT_PROCEDURE not in prompt
+    assert "そこから戻せない値" in prompt and _WORK_CONTRACT_PROCEDURE not in prompt
     assert not handoff.exists()
 
 
@@ -111,7 +111,7 @@ async def test_delegate_preserves_original_and_returns_same_record(
     assert delivered.startswith(original + "\n\n")
     assert f"引き継ぎ記録先: {path}（新規）" in delivered
     assert response["handoff_record_path"] == str(path)
-    assert "原本から戻せない値" in delivered and _WORK_CONTRACT_PROCEDURE not in delivered
+    assert "そこから戻せない値" in delivered and _WORK_CONTRACT_PROCEDURE not in delivered
     assert not path.exists()
 
 
@@ -153,7 +153,6 @@ async def test_lightweight_task_does_not_deliver_contract_materials(
     kind: str,
     explicit_contract: bool,
 ) -> None:
-    """軽量な役割指定taskは全体契約の確認と専用記録・資料の配送を経由しない。"""
     document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     document.parent.mkdir(parents=True)
     document.write_text(_role_document_text(("対象",), mode=kind), encoding="utf-8")
@@ -235,7 +234,6 @@ def test_process_loop_contract_delivers_only_the_kept_user_instructions(tmp_path
 def test_lane_reason_and_drain_are_in_what_the_successor_receives(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """有効な指示があっても、段取りと終了待ちは後任の受け取る本文にあり、担当への契約の案内にはない。  pyfltr: allow-comment"""
     monkeypatch.setattr(judgment, "lanes", lambda: frozenset())
     directory = tmp_path / "supervisor"
     ops = FakeOps(tmp_path)

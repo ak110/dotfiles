@@ -13,7 +13,6 @@ from agent_toolkit._agents_server import (
     direct,
     legacy_service,
     notify,
-    retained_results,
     service_handoff,
     service_start_requests,
     shared_layout,
@@ -21,6 +20,7 @@ from agent_toolkit._agents_server import (
     wait_output,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
+from agent_toolkit._agents_server.caller_conversation import CallerConversation
 from agent_toolkit._common import (
     registry_index,
     runtime_environment,
@@ -29,6 +29,7 @@ from agent_toolkit._common import (
     state_paths,
 )
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import legacy_registry, legacy_status_files
 from agent_toolkit._testing.agents_wait_support import _write_own_status
 
 
@@ -247,8 +248,7 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
     monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": statuses.get(key, "不明")})
 
     async def scenario():
-        manager = Mock()
-        manager.status_owner.return_value = (None, None)
+        manager = CallerConversation(shared_roots.StatusFileIdentity("middle", "root.json", None), {})
         handoff = _handoff(tmp_path)._handoff_sessions
         with pytest.raises(ActionableError, match="稼働中"):
             await handoff("middle", manager, predecessor="former", identifier=None)
@@ -257,10 +257,11 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
             await handoff("middle", manager, predecessor="former", identifier=None)
         statuses["former"] = "終了"
         result = await handoff("middle", manager, predecessor="former", identifier="left")
-        assert result == {"sessions": [{"session_id": "left", "owner": "middle"}], "skipped": []}
+        assert result["sessions"] == [{"session_id": "left", "owner": "middle"}] and not result["skipped"]
         handoff = _handoff(tmp_path)._handoff_sessions
         moved = await handoff("next", manager, predecessor="former", identifier="left")
         assert moved == {
+            "root_session_id": "middle",
             "sessions": [],
             "skipped": [{"session_id": "left", "reason": "別の会話へ移譲済み", "owner": "middle"}],
         }
@@ -276,7 +277,6 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
 
 @pytest.mark.parametrize("caller", ["supervisor", "third"])
 def test_orchestrator_rotation_takes_every_retired_generation_children_once(tmp_path, capsys, monkeypatch, caller):
-    """2026-12-22、2世代前が起動した担当の終了が、直前の世代だけの引き取りから漏れた。  pyfltr: allow-comment"""
     directory = tmp_path / "process-loop" / "supervisor"
     directory.mkdir(parents=True)
     generations = [{"session_id": name} for name in ("first", "second", "third")]
@@ -371,7 +371,6 @@ def test_transfer_serializes_with_an_inflight_child_operation(tmp_path):
 
 
 async def _call(caller, name, tmp_path, **arguments):
-    """1つのMCP接続から、ツールを1回呼ぶ。  pyfltr: allow-comment"""
     tools = direct.Tools(runtime_environment.CallerContext({"CLAUDE_CODE_SESSION_ID": caller, "HOME": str(tmp_path)}, tmp_path))
     try:
         return await tools.call(None, CallToolRequestParams(name=name, arguments=arguments))
@@ -381,15 +380,14 @@ async def _call(caller, name, tmp_path, **arguments):
 
 @pytest.fixture(name="old_agents")
 def _old_agents(monkeypatch, tmp_path):
-    """更新の前に始めた担当だけがあり、それを持つ管理サービスは動いていない。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [])
     monkeypatch.setattr(legacy_service, "directory", lambda _caller: tmp_path / "services" / "agents-server")
 
     def publish(identifier, launcher, status):
-        session_registry.publish(
+        legacy_registry.publish(
             identifier,
-            state=session_registry.PublicationState.from_status(status, result_available=status != "running"),
+            state=legacy_registry.PublicationState.from_status(status, result_available=status != "running"),
             cwd=str(tmp_path),
             turn_seq=1,
             launcher_session_id=launcher,
@@ -438,7 +436,7 @@ async def test_public_transfer_of_a_grandchild(tmp_path, monkeypatch, capsys, ol
         "孫の通知", shared_roots.StatusFileIdentity("middle", "grandchild.json", "grandchild"), state_root=tmp_path
     )
     for root, identifier, message in (("middle", "grandchild", "孫の結果"), ("parent", "middle", "直属の結果")):
-        retained_results.publish_result(
+        legacy_status_files.publish_result(
             shared_layout.results_directory(root, tmp_path) / f"{identifier}.json",
             {
                 "status": "completed",
@@ -508,7 +506,6 @@ def test_public_transfer_delivers_only_unannounced_wait_output(
 
 
 def test_second_transfer_of_a_collected_middle_keeps_the_first_wait_route(tmp_path, monkeypatch):
-    """回収済みの中間の会話から二度目の移譲をしても、待ち行列の経路は最初の移譲のまま変わらない。  pyfltr: allow-comment"""
     assert ownership.move("child", previous="former", successor="middle", source=("former", "root.json"), root=tmp_path)
     monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "終了"})
     controller = _handoff(tmp_path)

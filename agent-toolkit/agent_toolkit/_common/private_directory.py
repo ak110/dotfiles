@@ -1,15 +1,9 @@
-r"""所有者だけが使うディレクトリの作成。
-
-POSIXでは0700で作成する。Windowsでは親から継承するACLに任せる。
-
-Windowsの`os.mkdir(mode=0o700)`と、0o700を固定で渡す`tempfile.mkdtemp`は、
-`D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)`の保護付きDACLを付ける。
-OWNER RIGHTS（OW）は対象の所有者を指し、昇格したプロセスが作ったファイルの所有者は`BUILTIN\Administrators`になる。
-非昇格のtokenでは`BUILTIN\Administrators`が拒否専用のため、同じユーザーの非昇格のプロセスはそのファイルを読めない
-（2026-11-19、SSHで昇格して実行した`update-dotfiles`が書き直した管理サービスの世代索引を、非昇格の旧世代が読めずに停止した）。
+r"""OWNER RIGHTS（OW）は対象の所有者を指し、昇格したプロセスが作ったファイルの所有者は`BUILTIN\Administrators`になる。
+非昇格のtokenでは`BUILTIN\Administrators`が拒否専用のため、同じユーザーの非昇格のプロセスはそのファイルを読め
+ない（2026-11-19、SSHで昇格して実行した`update-dotfiles`が書き直した管理サービスの世代索引を、非昇格の旧世代
+が読めずに停止した）。
 状態を置く`%LOCALAPPDATA%`などのユーザーprofile配下は、継承するACLでユーザー・SYSTEM・Administratorsに限られるため、
-Windowsでは継承に任せても所有者以外へ公開しない。
-呼び出し元が指定した親（`pytools/repack_archive.py`の作業ディレクトリなど）では、親のACLの範囲に公開する。
+Windowsでは継承に任せても所有者以外へ公開しない。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -25,7 +19,7 @@ import tempfile
 from collections.abc import Generator
 
 MODE = 0o777 if os.name == "nt" else 0o700
-"""`Path.mkdir`・`os.mkdir`へ渡すmode。Windowsは0o700以外のmodeを無視して継承するACLで作成する。"""
+"""Windowsは0o700以外のmodeを無視して継承するACLで作成する。 pyfltr: allow-comment(外部制約)"""
 
 
 def make_temporary(parent: pathlib.Path | str, prefix: str) -> pathlib.Path:

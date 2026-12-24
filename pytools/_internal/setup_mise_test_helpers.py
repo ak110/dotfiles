@@ -16,8 +16,6 @@ _EXPECTED_ENV_OVERRIDES = {
 
 
 class _CallRecord(typing.TypedDict):
-    """スタブが記録する`run_subprocess`の呼び出し。試験が照合する引数だけを持つ。  pyfltr: allow-comment"""
-
     cmd: list[str]
     args: list[str]
     env_overrides: dict[str, str] | None
@@ -32,8 +30,6 @@ class _RegistryWrite(typing.TypedDict):
 
 
 class _WindowsState(typing.TypedDict):
-    """Windows分岐の試験でレジストリのスタブが読み書きする状態。  pyfltr: allow-comment"""
-
     existing: tuple[str | None, int]
     system: str
     writes: list[_RegistryWrite]
@@ -47,7 +43,6 @@ _EXPECTED_INSTALL_ENV_OVERRIDES = _EXPECTED_ENV_OVERRIDES | _LOCKED_ENV
 
 
 def _expected_env(record: _CallRecord) -> dict[str, str]:
-    """呼び出しの種類ごとの期待する環境変数を返す。lockedモードは`install`だけに与える。"""
     return _EXPECTED_INSTALL_ENV_OVERRIDES if record["args"] == ["install"] else _EXPECTED_ENV_OVERRIDES
 
 
@@ -98,7 +93,6 @@ def _ls_response(payload: object) -> subprocess.CompletedProcess[str]:
 
 @pytest.fixture(name="mise_stub")
 def _mise_stub(monkeypatch: pytest.MonkeyPatch) -> _MiseSubprocessStub:
-    """個々のテストが差し替えない限り、mise バイナリ検出済み・非 Windows・CHEZMOI_WORKING_TREE 未設定とする。"""
     stub = _MiseSubprocessStub()
     stub.install(monkeypatch)
     monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: Path("/fake/mise"))
@@ -142,13 +136,6 @@ def _windows_env(
     tmp_path: Path,
     mise_stub: _MiseSubprocessStub,
 ) -> _WindowsState:
-    """Windows 分岐のテスト用 fixture。
-
-    `_ensure_windows_user_path_has_shims` が利用する `winutils` 関数群と
-    レジストリの読み書きをスタブで差し替える。``state['existing']`` を
-    更新してから ``run()`` を呼び、``state['writes']`` を観測する。
-    """
-
     mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{}]})
     monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
 

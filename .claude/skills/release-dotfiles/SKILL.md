@@ -160,7 +160,7 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    - 完了条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
 6. PRの完全なURLと工程1の候補の完全OID、冒頭の取り込みの許可の条件（受けたとき）を渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
-   - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk lane merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
+   - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk run-script merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. 利用環境へ反映する。
    `master`を追跡するホストでは`update-dotfiles`から稼働中のバージョンの確認まで行う。
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。

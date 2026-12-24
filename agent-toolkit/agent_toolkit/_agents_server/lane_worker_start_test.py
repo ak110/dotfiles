@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import session_errors, state
 from agent_toolkit._atk import lane_records, lane_run, lane_workers
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import delivery_class, session_registry, task_documents
+from agent_toolkit._testing import legacy_registry
 from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -43,11 +44,11 @@ def _role(name: str, *lines: str) -> str:
 
 
 def _publish(identifier: str, prompt: str, lane: lane_workers.Lane, *, running: bool, launcher: str = _SUPERVISOR) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         identifier,
-        state=session_registry.PublicationState.PENDING_RUNNING
+        state=legacy_registry.PublicationState.PENDING_RUNNING
         if running
-        else session_registry.PublicationState.RESULT_COMPLETED,
+        else legacy_registry.PublicationState.RESULT_COMPLETED,
         cwd=str(lane.record["worktree"]),
         launch_info=session_registry.LaunchInfo(prompt=prompt, label="lane-01-exec"),
         launcher_session_id=launcher,
@@ -128,7 +129,6 @@ async def test_finished_worker_is_not_resumed_beside_its_successor(lane: lane_wo
         session.status = "completed"
         session.record_turn_completed()
         session.touch()
-        await session.drain_registration()
         _publish("successor", "続きの仕事", lane, running=True)
         with pytest.raises(lane_workers.LaneWorkerConflict, match="session_id=successor") as refused:
             await manager.send_message(identifier, "再開せよ")

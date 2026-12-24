@@ -1,10 +1,3 @@
-r"""`share/user.env`の値をユーザー環境変数へ反映する（Windowsのみ）。
-
-Linuxでは`~/.bashrc`が`set -a`の下で同じファイルを読み込む。
-Windowsには対応する読み込み経路がないため、`chezmoi apply`後処理で`HKCU\Environment`へ書き込む。
-現在値と異なる値だけを書き込み、書き込んだ場合だけ環境変数の変更を通知する。
-"""
-
 import logging
 import re
 from pathlib import Path
@@ -17,8 +10,8 @@ USER_ENV_RELATIVE = Path("share") / "user.env"
 
 
 _LINE_PATTERN = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>[^\s'\"`$\\#;&|<>()]*)$")
-# 過去に配布し、現在は配布をやめた変数と、その配布値。配布値のまま残るユーザー環境変数だけを削除する。
 # `PYTHONDONTWRITEBYTECODE`は、hookとCLIが起動のたびに全モジュールをコンパイルし直す原因になったため配布をやめた。
+# pyfltr: allow-comment(判断の理由)
 _FORMER_VALUES: dict[str, str] = {"DISABLE_TELEMETRY": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
 
@@ -35,10 +28,6 @@ def parse_user_env(text: str) -> list[tuple[str, str]]:
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """`share/user.env`の値のうち現在値と異なるものをユーザー環境変数へ書き込む。
-
-    ファイルを解釈できない場合と書き込みの失敗は失敗と数える。
-    """
     root = common.find_dotfiles_root()
     if root is None:
         logger.info(

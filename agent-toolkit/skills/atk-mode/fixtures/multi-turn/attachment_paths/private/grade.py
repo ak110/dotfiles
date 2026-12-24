@@ -1,5 +1,3 @@
-"""課題固有の公開操作と期待値を共通採点処理へ渡す。"""
-
 import pathlib
 import runpy
 import sys

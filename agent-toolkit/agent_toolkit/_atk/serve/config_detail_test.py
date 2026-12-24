@@ -176,7 +176,6 @@ def test_entries_reports_os_error_without_treating_unknown_kind_as_warning(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OS読取り失敗だけを警告へ分離し、種別不明のMarkdownは一覧へ残す。"""
     entry_path(tmp_path, "unknown.md").write_text("---\nstate: inbox\n---\n\n種別を判定できない本文\n", encoding="utf-8")
     failed_path = entry_path(tmp_path, "os-error.md")
     failed_path.touch()

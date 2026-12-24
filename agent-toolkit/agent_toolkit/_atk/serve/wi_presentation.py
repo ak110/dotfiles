@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi import observation_record as wi_observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
+from agent_toolkit._atk.wi import uwi_body as wi_uwi_body
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi.formatters import uwi_question_line
@@ -37,11 +38,9 @@ _ENTRY_STATES = set(wi_constants.WI_STATES)
 
 
 PERIOD_WEEKS = {"2w": 2, "4w": 4, "8w": 8}
-"""一覧の期間の指定と週数。`all`は期間で限定しない。  pyfltr: allow-comment"""
 
 
 _CREATED_AT_RE = re.compile(r"(\d{8}-\d{6})-")
-"""WIファイル名の先頭にある作成日時。`atk wi add`がローカル時刻で付ける。  pyfltr: allow-comment"""
 
 
 MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False}).use(mdit_py_plugins.footnote.footnote_plugin)
@@ -90,9 +89,9 @@ def _summary(body: str, kind: str) -> str:
 
 
 def _created_at(filename: str) -> datetime.datetime | None:
-    """WIファイル名の先頭の作成日時をローカル時刻として返す。読めない名前は`None`を返す。  pyfltr: allow-comment
-
+    """読めない名前は`None`を返す。
     一覧の期間の起点に更新時刻を使わないのは、Gitの取得や同期で変わり、作成からの経過を表さないためである。
+    pyfltr: allow-comment(判断の理由)
     """
     match = _CREATED_AT_RE.match(filename)
     if match is None:
@@ -150,8 +149,6 @@ class ListEntry(_OwnedEntry):
 
 
 class NotificationEntry(_Entry):
-    """新しいUWIと投稿の通知が見る項目。着手できるかの計算を含まない。  pyfltr: allow-comment"""
-
     notice_path: typing.NotRequired[str]
 
 
@@ -181,13 +178,12 @@ class BatchResult(typing.TypedDict):
     warnings: list[str]
 
 
-def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | None) -> _Notifications:
+def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | None, *, report: bool) -> _Notifications:
     if thread is None:
-        return (
-            {"notify_posts": [], "notice_unreadable": True}
-            if kind == wi_constants.WI_TYPE_UWI and wi_uwi_thread.is_thread(body)
-            else {}
-        )
+        # Gitの受信などが書いている途中の内容を、問いのない項目として通知済みに数えない。 pyfltr: allow-comment(判断の理由)
+        legacy = kind == wi_constants.WI_TYPE_UWI and not wi_uwi_thread.is_thread(body)
+        complete = kind == wi_constants.WI_TYPE_AWI or legacy and (report or wi_uwi_body.ANSWER_HEADING in body)
+        return {} if complete else {"notify_posts": [], "notice_unreadable": True}
     return {
         "notify_posts": [post.id for post in thread.notifiable_agent_posts()],
         "question_posts": [post.id for post in thread.posts if post.is_agent and post.kind == wi_uwi_thread.KIND_QUESTION],
@@ -198,7 +194,7 @@ def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | No
 def _local_isoformat(value: datetime.datetime) -> str:
     try:
         return value.astimezone().isoformat()
-    # 無期限の意味で書いた9999年末などは、時差を直すと`datetime`の範囲を出る。  pyfltr: allow-comment
+    # 無期限の意味で書いた9999年末などは、時差を直すと`datetime`の範囲を出る。 pyfltr: allow-comment(外部制約)
     except OverflowError:
         return value.isoformat()
 
@@ -215,7 +211,6 @@ def _entry(
     report = kind == wi_constants.WI_TYPE_UWI and wi_uwi_scan.is_report(text)
     answered = wi_uwi_scan.is_uwi_answered(text) if kind == wi_constants.WI_TYPE_UWI and not report else None
     thread = wi_uwi_thread.parse_or_none(body) if kind == wi_constants.WI_TYPE_UWI else None
-    # 画面用の期限は着手可否判定と同じ適用条件で返す。保存値は詳細の`frontmatter_entries`が別に返す。  # pyfltr: allow-comment
     cooldown = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
     merge_branch = wi_filters.merge_branch(kind, metadata)
     return {
@@ -234,7 +229,7 @@ def _entry(
         "target_repo": _json_compatible(metadata.get("target_repo")),
         "source": _json_compatible(metadata.get("source")),
         "summary": _summary(body, kind),
-        **_notification_fields(kind, body, thread),
+        **_notification_fields(kind, body, thread, report=report),
         "updated_at": updated_at
         if updated_at is not None
         else datetime.datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(),
@@ -330,7 +325,6 @@ def _json_compatible(value: typing.Any, active_ids: set[int] | None = None) -> t
 def _json_compatible_mapping_entries(
     value: collections.abc.Mapping[typing.Any, typing.Any],
 ) -> list[dict[str, typing.Any]]:
-    """マッピングの挿入順とキー型を保持したJSON互換のentry列へ変換する。  pyfltr: allow-comment"""
     active = {id(value)}
     try:
         return [
@@ -434,7 +428,6 @@ def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename
             if state == wi_constants.WI_STATE_PROCESSING
             else None,
         }
-        # 再開記録の値は本文の表示と同じ内容なので、メタデータの欄に重ねて出さない。  pyfltr: allow-comment
         metadata = {key: value for key, value in metadata.items() if key != wi_constants.OBSERVATION_KEY}
         display_text = wi_observation_record.for_display(text)
         if kind == wi_constants.WI_TYPE_UWI and uwi_mutations.ANSWER_MARKER in text:

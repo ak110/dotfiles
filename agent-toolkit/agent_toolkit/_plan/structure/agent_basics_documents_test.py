@@ -4,7 +4,6 @@ from agent_toolkit._plan import structure
 
 pytestmark = pytest.mark.windows
 
-# 判定は配置の型だけを見るため、実在しない架空のスキルで型ごとに確かめる。
 _BASICS = "agent-basics"
 
 

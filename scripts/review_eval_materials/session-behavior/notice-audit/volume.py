@@ -1,15 +1,3 @@
-"""主会話の固定範囲で読んだ規範を、常時届く量・工程ごとに取得する量・重複した量に分けて数える。  pyfltr: allow-comment
-
-使い方: `volume.py <リポジトリ> <conversation.jsonl> <主記録ID> <最終行> <当時の版> <文書表.tsv.gz> > volume-summary.json`
-文字数は当時の版（`git show <版>:<パス>`）と作業ツリーの現行版の両方で数える。
-見直しで移動・統合した文書は、次の順で現行版の移動先を1つ決め、移動先の文字数を現行版の量とする。
-1. `git diff -M30% --name-status <当時の版> HEAD`の改名（試験用の素材`fixtures/`への改名は除く）。
-2. 現行版で同じファイル名の文書が1つだけあり、当時の版の空でない行の2割以上がその文書に残る。
-3. 現行版にファイル名と同じ名前のスキルがあり、その`SKILL.md`を移動先とする。
-決められない文書は移動先を空にし、理由を`mapping`列に書く。
-常時届く量は、起動のたびに読む文書（`AGENTS.md`、`~/.claude/rules`、atk-modeとquality-principlesの`SKILL.md`）とスキル説明の合計である。
-"""
-
 from __future__ import annotations
 
 import collections

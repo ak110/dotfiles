@@ -1,5 +1,3 @@
-"""`wait_ci`のdownstream pipelineとbaseline無し待機の回帰テスト。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -79,7 +77,6 @@ def test_main_wait_sha_uses_all_runs(monkeypatch) -> None:
 
 @pytest.mark.parametrize("sha", ["A" * 40, "invalid"])
 def test_main_restores_signal_handlers_of_the_caller(monkeypatch, sha: str) -> None:
-    """同じプロセスで呼んだ後、正常終了でも引数エラーでも呼び出し元の処理系が残る。  pyfltr: allow-comment"""
     monkeypatch.setattr(wait_ci, "wait_for_ci", mock.Mock(return_value=wait_ci.EXIT_SUCCESS))
 
     def caller(_signum, _frame) -> None:
@@ -99,7 +96,6 @@ def test_main_restores_signal_handlers_of_the_caller(monkeypatch, sha: str) -> N
 
 
 def test_main_emits_utf8_in_non_utf8_environment(tmp_path: pathlib.Path) -> None:
-    """ASCII標準出力で起動しても、公開CLIの引数エラーは日本語をUTF-8で出力する。"""
     environment = {**os.environ, "PYTHONIOENCODING": "ascii", "PYTHONUTF8": "0"}
     result = subprocess.run(
         [sys.executable, str(pathlib.Path(wait_ci.__file__).resolve()), "--wait-sha", "invalid"],

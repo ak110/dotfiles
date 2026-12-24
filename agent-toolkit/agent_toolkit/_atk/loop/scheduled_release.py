@@ -21,10 +21,6 @@ history = report_history.scheduled
 _RETRY_SECONDS = 120
 _RETRY_MAX_SECONDS = 1800
 _FAILURE_LIMIT = 6
-"""起動の失敗と、同じ理由・同じ再開位置での担当の終了を続けて数える上限。  pyfltr: allow-comment
-
-間隔は2分から倍に延ばし30分で頭打ちにするため、6回目の失敗は締切から約1時間後、便の時刻のころになる。
-"""
 
 
 def _iso(stamp: float) -> str:
@@ -42,7 +38,6 @@ def _read(path: pathlib.Path) -> dict[str, Any]:
 
 
 def open_records(directory: pathlib.Path) -> list[pathlib.Path]:
-    """まだ終わっていない便の記録先。片付けで期限を過ぎても残す。  pyfltr: allow-comment"""
     try:
         rows = _read(directory / "scheduled-releases.json")
     except OSError, ValueError:
@@ -106,7 +101,6 @@ def _busy(supervisor_id: str, repo: pathlib.Path) -> bool:
 
 
 def _published(repo: pathlib.Path, slot: str) -> str | None:
-    """その便のrelease branchがmasterへ取り込まれていれば、マージのOIDを返す。  pyfltr: allow-comment"""
     branch = f"release/{slot[:10]}-{slot[11:13]}"
     log = git.run(
         ["log", "--first-parent", "--merges", "-50", "--format=%H %s", "origin/master"],
@@ -125,12 +119,10 @@ def _published(repo: pathlib.Path, slot: str) -> str | None:
 
 
 def _idle(row: dict[str, Any]) -> bool:
-    """担当が一度も始まっていないか、起動の再試行を止めた便。  pyfltr: allow-comment"""
     return bool(row.get("stopped")) or not any(name in row for name in ("session", "since", "previous"))
 
 
 def active(directory: pathlib.Path) -> list[str]:
-    """担当が進めている途中の便。修正の取り込みを待つ便は、担当がいないため含めない。  pyfltr: allow-comment"""
     return [
         str(row["slot"])
         for row in _read(directory / "scheduled-releases.json").values()
@@ -141,7 +133,6 @@ def active(directory: pathlib.Path) -> list[str]:
 def advance(
     directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float, *, draining: bool = False
 ) -> None:
-    """便を1つ進める。`draining`（終了待ち）の間は、担当が始まった便の続きだけを進める。  pyfltr: allow-comment"""
     for name, item in publication_scope.repositories().items():
         repo = pathlib.Path(item["path"])
         marker = repo / ".claude/skills/release-dotfiles/scheduled.md"
@@ -158,8 +149,6 @@ def advance(
         rows = {k: v for k, v in rows.items() if not v.get("done") or k in list(rows)[-10:]}
         atomic_write(path, json.dumps(rows, ensure_ascii=False))
     for stamp, row in rows.items():
-        # 次の便は、より新しい候補を載せるので、担当が一度も始まらなかった古い便は起動し直さない。  # pyfltr: allow-comment
-        # 起動が未確定の便と、担当が途中で止まった便（公開後の検収を含む）は続ける。  # pyfltr: allow-comment
         if int(stamp) < int(cutoff) and not row.get("done") and _idle(row):
             _launch_ended(directory, supervisor_id, f"release-{stamp}-{row['attempt']}")
             row["done"] = True
@@ -178,13 +167,11 @@ def advance(
 
 
 def _brief(text: str) -> str:
-    """状態の1行に収める。応答の末尾に実際の例外が出るため、長い時は両端を残す。  pyfltr: allow-comment"""
     line = " ".join(redact_secrets(text).split())
     return line if len(line) <= 400 else f"{line[:100]} … {line[-300:]}"
 
 
 def _launch_ended(directory: pathlib.Path, supervisor_id: str, key: str) -> None:
-    """担当が始まらなかった試行の、空の記録先と起動の依頼を残さない。  pyfltr: allow-comment"""
     (directory / "launch" / f"start-{launches.request_id(supervisor_id, key)}.json").unlink(missing_ok=True)
     with contextlib.suppress(OSError):
         (directory / key).rmdir()
@@ -239,7 +226,6 @@ def _advance_one(
         if not _ancestor(repo, wait_for, "origin/develop"):
             return
         row.pop("wait_for")
-    # 自分の担当が途中で止まった便は、公開後の検収が残りうるので、公開済みでも担当に続きを任せる。  # pyfltr: allow-comment
     if "previous" not in row and (head := _published(repo, row["slot"])):
         _launch_ended(directory, supervisor_id, key)
         row["done"] = True
@@ -264,12 +250,11 @@ def _advance_one(
         key,
         {
             "cwd": str(repo),
-            "mode": "task",
-            "subagent_md_path": "publication",
+            "role": "publication",
             "whole_contract_path": str(directory / "contract.md"),
             "claude_quota_override": "統合済みの変更を定時便で公開する起動",
             "label": f"定時公開-{row['slot'][:10]}-{row['slot'][11:13]}",
-            "extra_params": {
+            "params": {
                 "bump種別": "工程1の候補から判定",
                 "引き継ぎ記録先": str(base / "handoff.md"),
                 "プロジェクト固有の公開後の操作": task,
@@ -282,7 +267,6 @@ def _advance_one(
         row.pop("since")
         row.pop("failure", None)
     elif launch.state == "pending":
-        # 受け付けた起動は、空きを待つ間も取り消されず後で始まる。待った時間では失敗にしない。  # pyfltr: allow-comment
         row["since"] = now
         row["status"] = "未処理（公開担当の起動待ち。受け付け済みで、空きができしだい始まる）"
     elif launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
@@ -335,7 +319,6 @@ def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status:
             row["resume"] = f"候補または結果の記録不備を確認。{row['resume']}"
     saved = row.get("evidence", {})
     detail = f"{row['resume']}、候補 {saved.get('candidate')}、CI {saved.get('ci_run')}"
-    # 同じ所で止まり続ける担当は、起動の失敗と同じ間隔と上限で止める。進んだ担当は数え直す。  # pyfltr: allow-comment
     row["ended"] = [row["resume"], row.get("wait_for")]
     failures = row["failures"] = row.get("failures", 0) + 1 if row["ended"] == ended_before else 1
     if failures >= _FAILURE_LIMIT:

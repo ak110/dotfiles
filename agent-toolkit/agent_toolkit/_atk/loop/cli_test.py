@@ -1,5 +1,3 @@
-"""`atk wi process-loop status`の稼働の行が、確かめた範囲と動いている場所を示すことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -30,7 +28,6 @@ def _status(
     answers: dict[str, bool | None],
     names: dict[str, str] | None = None,
 ) -> list[tuple[str, ...]]:
-    """手元の稼働とremote_hostsの照会の応答を与え、照会したホストの記録を返す。  pyfltr: allow-comment"""
     asked: list[tuple[str, ...]] = []
 
     def query(hosts: tuple[str, ...]) -> dict[str, place_status.Answer]:
@@ -69,7 +66,6 @@ def test_status_shows_every_place(
     answers: dict[str, bool | None],
     expected: str,
 ) -> None:
-    """手元の稼働によらず全部の接続先を示し、起動の案内はどこでも動いていないと確かめた時だけ出す。  pyfltr: allow-comment"""
     _status(tmp_path, monkeypatch, running=running, answers=answers)
     cli.print_status()
     here, others = capsys.readouterr().out.splitlines()[:2]
@@ -110,7 +106,6 @@ def test_json_status_lists_every_place(
     cli.print_status_json(tmp_path, arguments)
     assert json.loads(capsys.readouterr().out) == {"lanes": 1, "places": [local]} and not asked
 
-    # 対象ごとの集計は、今の値を求める時だけに付け、別の場所の画面が読む取得（`at`の指定）には付けない。  pyfltr: allow-comment
     monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [{"name": "repo", "summary": "未割当0件"}])
     monkeypatch.setattr(cli.config_usage_view, "stage_models_view", list)
     cli.print_status_json(tmp_path, argparse.Namespace(at=None, previous=None, local=True))
@@ -129,7 +124,6 @@ def test_json_status_lists_every_place(
 def test_json_status_does_not_parse_unchanged_items_again(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """2回目からは、変わったWIだけを解析する。以前は閉じたWIを含む全件を毎回解析していた。  pyfltr: allow-comment"""
     notes = tmp_path / "notes"
     paths = [write_awi(notes, f"20261207-10000{index}-001.md", state="adopted") for index in range(5)]
     for path in paths:
@@ -157,7 +151,6 @@ def test_json_status_does_not_parse_unchanged_items_again(
 def test_a_place_behind_an_ssh_alias_is_named_as_an_address(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """別名の接続先は、相手が名乗った名前と接続先を並べ、示した名前は`--to`で相手に当たる。  pyfltr: allow-comment"""
     names = {"ms@circe-wsl": "ms@circe", "aki@euryale": "aki@euryale"}
     _status(tmp_path, monkeypatch, running=True, answers={"ms@circe-wsl": True, "aki@euryale": True}, names=names)
     cli.print_status()
@@ -216,7 +209,6 @@ def test_orchestrator_line_tells_whether_it_runs_and_when_the_next_launch_is(
 
 
 def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """利用上限の解除待ちを、turnの実行中と区別して示す。  pyfltr: allow-comment"""
     error = {
         "type": "usage_limit",
         "limit_type": "seven_day",
@@ -239,7 +231,6 @@ def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.Mo
 def test_status_of_a_stopped_supervisor_promises_no_next_launch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wait: dict[str, float]
 ) -> None:
-    """止まったスーパーバイザーの記録に残る再開の予定を、これから起きることとして示さない。  pyfltr: allow-comment"""
     _status(tmp_path, monkeypatch, running=False, answers={})
     monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, **wait})
     monkeypatch.setattr(orchestrator_status, "session_state", lambda _state: ("completed", {"status": "completed"}))

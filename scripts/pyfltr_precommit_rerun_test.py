@@ -1,17 +1,14 @@
 import contextlib
 import json
 import pathlib
-import subprocess
 from collections.abc import Generator
 from typing import Any
 
 import _pyfltr_precommit_rerun as rerun
 import pyfltr_precommit
 import pytest
-from _pyfltr_precommit_test_support import _REAL_NETWORK_ISOLATION_PREFIX as _REAL_NETWORK_ISOLATION_PREFIX
 from _pyfltr_precommit_test_support import _assume_impact_recorded as _assume_impact_recorded
 from _pyfltr_precommit_test_support import _layout_repository as _layout_repository
-from _pyfltr_precommit_test_support import _no_network_isolation as _no_network_isolation
 from _pyfltr_precommit_test_support import _record_pyfltr as _record_pyfltr
 from _pyfltr_precommit_test_support import _record_pyfltr_with_env as _record_pyfltr_with_env
 from _pyfltr_precommit_test_support import _repository as _repository
@@ -19,7 +16,6 @@ from _pyfltr_precommit_test_support import slot_events as slot_events
 from agent_toolkit._common import delegated_session
 from agent_toolkit._testing.git_repository import commit_all, run_git
 
-# pyfltrは約30秒ごとに経過の行を出し、失敗した試験の実行には生の出力の抜粋の切り詰めを付ける。  pyfltr: allow-comment
 _RUNNING_RECORDS = [{"kind": "command", "command": "pytest", "status": "running", "elapsed": value} for value in (29.84, 59.85)]
 _OUTPUT_TRUNCATED = {
     "lines": 2597,
@@ -55,7 +51,6 @@ def test_integration_does_not_start_pytest_when_lint_fails(
 def test_integration_requests_priority_only_for_ci_fix_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], marked: bool
 ) -> None:
-    """`atk lane integrate`がCI修正担当の印を渡した統合時検証だけが、共有の実行枠を優先で取る。  pyfltr: allow-comment"""
     repo, base = _layout_repository(tmp_path, "together")
     (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
     commit_all(repo, "change")
@@ -123,41 +118,6 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
     assert "収集できなかった" in capsys.readouterr().err
 
 
-def test_marked_tests_run_inside_the_network_isolation_prefix(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    test_file = tmp_path / "browser_test.py"
-    test_file.write_text("import pytest\n\n\n@pytest.mark.browser\ndef test_marked():\n    pass\n", encoding="utf-8")
-    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda *_args: {str(test_file)})
-    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", lambda: ["isolate", "--"])
-    launched: list[list[str]] = []
-    monkeypatch.setattr(
-        pyfltr_precommit.subprocess,
-        "run",
-        lambda argv, **_kw: launched.append(argv) or subprocess.CompletedProcess(argv, 0),
-    )
-
-    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], label="統合時検証")
-
-    assert code == 0
-    assert launched[0][:3] == ["isolate", "--", "pyfltr"]
-
-
-def test_network_isolation_prefix_is_empty_outside_linux(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pyfltr_precommit.sys, "platform", "win32")
-
-    assert _REAL_NETWORK_ISOLATION_PREFIX() == []
-
-
-def test_network_isolation_prefix_hides_host_interfaces() -> None:
-    prefix = _REAL_NETWORK_ISOLATION_PREFIX()
-    if not prefix:
-        pytest.skip("この環境では非特権のネットワーク名前空間を作れない")
-
-    result = subprocess.run([*prefix, "cat", "/proc/net/dev"], capture_output=True, text=True, check=True, timeout=60)
-
-    interfaces = {line.split(":")[0].strip() for line in result.stdout.splitlines()[2:]}
-    assert interfaces == {"lo"}
-
-
 @pytest.mark.parametrize(
     "case",
     [
@@ -179,7 +139,6 @@ def test_network_isolation_prefix_hides_host_interfaces() -> None:
 def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """前回の失敗した統合時検証を受けた再実行は、条件を満たす時だけpytestを絞る。  pyfltr: allow-comment"""
     repo = _repository(tmp_path)
     test = "def test():\n    pass\n"
     for name in ("a_test.py", "b_test.py", "c_test.py"):
@@ -189,7 +148,6 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     (static / "app.js").write_text("const x = 1;\n", encoding="utf-8")
     (static.parent / "screen_ui_test.py").write_text("def test():\n    _run_node_ui('x')\n", encoding="utf-8")
     if case == "maxfail":
-        # 前回の失敗数が上限に達していれば、打ち切りで実行されなかった試験があるとみなす。  pyfltr: allow-comment
         (repo / "pyproject.toml").write_text('[tool.pytest.ini_options]\naddopts = ["--maxfail=1"]\n', encoding="utf-8")
     commit_all(repo, "init")
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
@@ -202,7 +160,6 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         if case == "premise":
             (repo / "src" / "conftest.py").write_text("", encoding="utf-8")
         if case == "screen":
-            # H1から画面のスクリプトが変われば、Nodeの画面試験も再実行の対象へ加える。  pyfltr: allow-comment
             (static / "app.js").write_text("const x = 2;\n", encoding="utf-8")
         commit_all(repo, "H2")
     lint_summary = {"kind": "summary", "exit": 1 if case == "lint-failed" else 0, "completion": "completed"}
@@ -218,7 +175,6 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
             }
         ]
     )
-    # 失敗の一覧が切り詰められた実行では、失敗した試験ファイルが欠けている可能性がある。  pyfltr: allow-comment
     truncated = _OUTPUT_TRUNCATED | ({"diagnostics_total": 60} if case == "diagnostics-truncated" else {})
     lines = [
         "統合の検証: 入力の同定値 " + ("sha256:other" if case == "other-inputs" else rerun.inputs_identity()),
@@ -254,7 +210,6 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
     if same_head:
-        # 前回に成功したlintと試験は実行せず、失敗した試験だけをやり直す。  pyfltr: allow-comment
         assert code == 0
         assert [targets(argv) for argv in launched] == [{"src/b_test.py"}]
         return
@@ -266,9 +221,7 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         assert targets(tests) == {"src/b_test.py", "src/c_test.py", screen_test}
         return
     if case in {"narrowed", "still-failing"}:
-        # 前回の失敗（b）とH1から変わった試験（c）だけを実行し、統合先から変わった試験（a）は除く。  pyfltr: allow-comment
         assert targets(tests) == {"src/b_test.py", "src/c_test.py"}
-        # 絞った実行で前回の失敗が直っていなければ、統合時検証は失敗する。  pyfltr: allow-comment
         assert code == (1 if case == "still-failing" else 0)
         return
     assert code == 0
@@ -312,7 +265,6 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
     record.write_text(json.dumps({"git_head": first, "stdout_path": str(stdout)}), encoding="utf-8")
     monkeypatch.setenv(rerun.PREVIOUS_RECORD_ENV, str(record))
     monkeypatch.chdir(repo)
-    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
     monkeypatch.setattr(
         pyfltr_precommit, "_collected_files", lambda _root, paths, options: set(paths) if options else {repo / "src/a_test.py"}
     )
@@ -324,7 +276,6 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
     if case.startswith("marked"):
         assert targets == [{"two_test.py"}]
     else:
-        # 前回の本体が失敗していた出力は絞る根拠にせず、HEADが進めばlintと印付きの試験の全件を実行する。  pyfltr: allow-comment
         assert len(targets) >= 2 and targets[-1] == {"one_test.py", "two_test.py"}
 
 
@@ -332,7 +283,6 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
 def test_integration_runs_node_screen_tests_when_screen_scripts_change(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
-    """serveの画面のスクリプトが変わった統合だけ、Nodeの画面試験を変わった試験と同じく実行する。  pyfltr: allow-comment"""
     repo = _repository(tmp_path)
     static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
     static.mkdir(parents=True)
@@ -393,7 +343,6 @@ def test_integration_runs_node_screen_tests_when_screen_scripts_change(
 def test_integration_selects_browser_tests_when_serve_static_changes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed_rel: str, expected_names: set[str]
 ) -> None:
-    """serve/static/変更時は対応するbrowser試験が渡され、無関係な変更時は渡されない。  pyfltr: allow-comment"""
     repo = _repository(tmp_path)
     static = repo / "agent-toolkit/agent_toolkit/_atk/serve/static"
     static.mkdir(parents=True)

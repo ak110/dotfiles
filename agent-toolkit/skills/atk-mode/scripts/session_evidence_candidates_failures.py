@@ -21,7 +21,6 @@ from session_evidence_candidates_hooks import _hook_originated_event, _same_hook
 from session_evidence_extract import _HOOK_FAILURE_PREFIX, _OMISSION_MARK, _json_object
 
 _PERMISSION_DENIAL_MARKER = "denied by the Claude Code auto mode classifier"
-"""auto mode classifierの拒否本文に現れる定型句。実行環境が返す本文をそのまま用いる。"""
 
 
 _TRANSIENT_CLASSIFIER_ERROR = "The server-side auto mode classifier gave no verdict (error)"
@@ -37,7 +36,6 @@ _FAILURE_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 
 
 FAILURE_CANDIDATE_KINDS = frozenset({"command-failure", "tool-failure"})
-"""失敗署名で集約する候補種別。"""
 
 
 FAILURE_EVENT_FIELDS = (
@@ -54,18 +52,9 @@ FAILURE_EVENT_FIELDS = (
     "line",
     "hook_notices",
 )
-"""失敗候補の分類と署名が読むイベントの欄。hook_noticesは同じ位置の通知のtextとhook_nameを保持する。  pyfltr: allow-comment
-
-失敗候補の`failure_event`へ代表イベントからコピーし、失敗署名の管理表はこの欄を保存して読込時に判定し直す。
-"""
 
 
 def _is_permission_denial(event: dict[str, Any]) -> bool:
-    """Auto mode classifierの拒否で終わったツール実行であるかを返す。
-
-    拒否は`is_error`のtool_resultとして記録されるため`failed-tool`の一部に当たる。
-    許可ルールの見直しという他の失敗とは別の是正へ結び付くため、独立した候補種別として扱う。
-    """
     if event.get("kind") != "failed-tool":
         return False
     if event.get("tool") == "CommandExecution" or event.get("exit_code") is not None:
@@ -80,7 +69,6 @@ def _is_permission_denial(event: dict[str, Any]) -> bool:
 
 def classify_failure_candidate(candidate_kind: str, event: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
     if candidate_kind == "tool-failure":
-        # Bashの終了コード行より後はコマンドの出力であり、引用内のhook標識を発生源にしない。
         if event.get("tool_name") == "Bash" and re.match(r"Exit code \d+(?:\n|$)", str(event.get("text", ""))):
             return failure_candidate_exclusion(candidate_kind, event), None
         notices = event.get("hook_notices", [])
@@ -97,13 +85,6 @@ def classify_failure_candidate(candidate_kind: str, event: dict[str, Any]) -> tu
 
 
 def failure_candidate_exclusion(candidate_kind: str, event: dict[str, Any]) -> str | None:
-    """失敗候補から除く区分を、1件のイベントの欄（`FAILURE_EVENT_FIELDS`）だけで判定して返す。除かない場合は`None`を返す。
-    pyfltr: allow-comment
-
-    候補の抽出と失敗署名の管理表の読込が同じ判定を使い、除外規則の改訂を記録済みの管理表にも次の準備から適用する。
-    hook通知との対応と置き換えを含む共通の分類は`classify_failure_candidate`が行う。
-    """
-
     attributed = _event_without_cd_prefix(event)
     exclusion = _failure_result_exclusion(candidate_kind, attributed)
     if exclusion is not None:
@@ -127,10 +108,6 @@ def failure_candidate_exclusion(candidate_kind: str, event: dict[str, Any]) -> s
 
 
 def _failure_result_exclusion(candidate_kind: str, attributed: dict[str, Any]) -> str | None:
-    """終了コードを帰属させたイベントが正常な否定結果か待機継続である場合に、その区分を返す。
-
-    hook通知へ置き換える失敗にも適用するため、`failure_candidate_exclusion`から分けている。
-    """
     if candidate_kind == "tool-failure" and _is_normal_negative_tool_failure(attributed):
         return "normal-negative-result"
     if _is_normal_atk_no_match(attributed):
@@ -158,18 +135,12 @@ def _is_help_command_failure(event: dict[str, Any]) -> bool:
 
 
 def _is_normal_nonterminal_result(event: dict[str, Any]) -> bool:
-    """単独の`atk agents wait`が返す終了3を、正常な待機継続として区分する。
-
-    先頭の`cd`の前置は、呼び出し側が`_event_without_cd_prefix`で外してから渡す。
-    """
     if _failure_exit_code(event) != 3:
         return False
     executable, subcommand, command, args = _failure_command_parts(event)
     if executable != "atk" or subcommand != "agents" or args[1:3] != ["agents", "wait"]:
         return False
     tokens = _shell_command_tokens(command)
-    # 連結全体の終了コードを待機へ帰属させず、同じコマンドによる継続だけを除外する。
-    # 演算子形のデータを含む語も従来どおり除外の対象外とし、待機継続の除外範囲を広げない。
     if tokens is None:
         return False
     return not any(set(token.value) <= _SHELL_OPERATOR_CHARS for token in tokens)
@@ -200,10 +171,6 @@ def _is_normal_negative_result(event: dict[str, Any]) -> bool:
 
 
 def _is_normal_atk_no_match(event: dict[str, Any]) -> bool:
-    """単独のatkが結果行と終了1で表す該当0件を、生成側の契約から判定する。
-
-    先頭の`cd`の前置は、呼び出し側が`_event_without_cd_prefix`で外してから渡す。
-    """
     if event.get("tool") != "CommandExecution" and event.get("tool_name") != "Bash":
         return False
     if _failure_exit_code(event) != 1:
@@ -231,11 +198,7 @@ def _is_normal_atk_no_match(event: dict[str, Any]) -> bool:
 
 
 def _is_normal_negative_tool_failure(event: dict[str, Any]) -> bool:
-    """Claude CodeのBashで、読取専用の述語または検索が出力なしで偽を返した事象を区分する。
-
-    Claude Codeは出力のない非0終了を`Exit code <N>`だけの失敗として記録する。
-    `&&`の全段が読取専用の述語であれば、どの段が偽でも正常な否定結果とする。
-    """
+    """Claude Codeは出力のない非0終了を`Exit code <N>`だけの失敗として記録する。 pyfltr: allow-comment(外部制約)"""
     matched = re.fullmatch(r"Exit code (\d+)", str(event.get("text", "")).strip())
     if event.get("tool_name") != "Bash" or matched is None:
         return False
@@ -260,7 +223,6 @@ def _failure_diagnostic(event: dict[str, Any]) -> str:
 
 
 def failure_signature(candidate_kind: str, event: dict[str, Any]) -> tuple[str, str]:
-    """可変値を除いた失敗署名と、`candidates.md`へ表示するコマンド・診断を返す。"""
     name, subcommand, display, _ = _failure_command_parts(event)
     code = _failure_exit_code(event)
     diagnostic = _failure_diagnostic(event)

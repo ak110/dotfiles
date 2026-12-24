@@ -12,7 +12,6 @@ _SCRIPT = pathlib.Path(__file__).with_name("pyfltr_precommit.py")
 
 
 def _repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
-    """起動した検査が自分の名前のファイルを残す2つの検査を持つ。  pyfltr: allow-comment"""
     repo = init_repository(tmp_path / "repo")
     commands = "".join(
         f'[tool.pyfltr.custom-commands.{name}]\ntype = "linter"\npath = {json.dumps(sys.executable)}\n'
@@ -36,7 +35,6 @@ def _integration(repo: pathlib.Path, base: str, *options: str) -> subprocess.Com
 
 
 def _merge_advanced_target(repo: pathlib.Path, base: str) -> str:
-    """統合先を1つ進めて取り込み、進んだ統合先を返す。HEADは取り込み前のCIの成功を引き継ぐ。  pyfltr: allow-comment"""
     branch = run_git(repo, "branch", "--show-current").stdout.strip()
     run_git(repo, "checkout", "-b", "target", base)
     (repo / "target.md").write_text("x\n", encoding="utf-8")
@@ -98,7 +96,6 @@ def test_listed_checks_match_the_checks_integration_runs(
     assert listed.returncode == 0, listed.stderr
     names = set(json.loads(listed.stdout))
     assert not list(tmp_path.glob("ran-*"))
-    # pyfltr: allow-comment pyfltrの計画の外から加える検査も、差分に当たるものだけが載る。
     assert names & {"pytest", "statusline-version", "ci-candidate-record"} == preconditions
     _integration(repo, base)
     ran = {path.name.removeprefix("ran-") for path in tmp_path.glob("ran-*")}

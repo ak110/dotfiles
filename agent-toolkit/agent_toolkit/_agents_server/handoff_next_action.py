@@ -30,10 +30,6 @@ def _registered(session_id: object, state_root: pathlib.Path | None) -> session_
 
 
 def _availability_failure(result: Mapping[str, Any], state_root: pathlib.Path | None) -> bool:
-    """後任の候補を外す判定と同じ条件で、前任の失敗が可用性によるかを返す。  pyfltr: allow-comment
-
-    結果に無いturnの番号と出力の観測は、登録簿の記録で補う。
-    """
     if result.get("status") != "failed":
         return False
     turn_seq, observed = result.get("turn_seq"), result.get("model_output_observed")
@@ -65,10 +61,6 @@ def _predecessor_role(session_id: str, state_root: pathlib.Path | None) -> str |
 
 
 def successor_next_action(session_id: object, state_root: pathlib.Path | None = None) -> str | None:
-    """前任の登録に後任が確定していれば、同じ前任から起動し直さず既存の後任を確かめる案内を返す。  pyfltr: allow-comment
-
-    2026-11-29、後任の起動後に回収した前任の終了結果が引き継ぎを案内し、同じ前任から後任が2件起動した。
-    """
     if not isinstance(session_id, str) or not session_launchers.valid_launcher(session_id):
         return None
     try:
@@ -128,6 +120,5 @@ def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | 
     identifier = json.dumps(session_id, ensure_ascii=False)
     action = f'`start`へ`{{"handoff_from": {identifier}}}`を渡して引き継ぐ。{HANDOFF_MODEL_INPUTS}'
     if _predecessor_role(session_id, state_root) == _REVIEW_ROLE:
-        # 2026-12-08、round5の後任がround1の対象HEADで判定した。追送は自由文で今の入力を取り出せない。  # pyfltr: allow-comment
         action += _REVIEW_HANDOFF_INPUTS
     return action

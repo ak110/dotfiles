@@ -17,9 +17,8 @@ def _describe_pending_background_tasks(transcript_path: str, session_id: str) ->
 
 
 def _host_mcp_notice(task_id: str, tool_name: str = "mcp__agents_server__wait") -> str:
-    """MCP呼び出しが背景へ移ったときにホストが返す移行通知の本文を返す。  pyfltr: allow-comment
-
-    Claude Code 2.1.292のtranscriptで観測した形（テキストの先頭から始まる単独の本文）をコピーする。
+    """Claude Code 2.1.292のtranscriptで観測した形（テキストの先頭から始まる単独の本文）をコピーする。
+    pyfltr: allow-comment(外部制約)
     """
     return (
         f'MCP tool "{tool_name}" is still running after 120s. It was moved to the background as task {task_id}'
@@ -44,11 +43,6 @@ def _user_async_launched_entry(
     sidechain: bool = False,
     agent_id: str = "agent-x",
 ) -> dict:
-    """Background Agent起動を記録するuserエントリを生成する。
-
-    実transcriptフォーマットに合わせ、`toolUseResult.status == "async_launched"`と
-    `message.content`配列内の`tool_result`ブロックを持たせる。
-    """
     return {
         "type": "user",
         "isSidechain": sidechain,
@@ -79,11 +73,6 @@ def _assistant_agent_entry(tool_use_id: str, *, sidechain: bool = True) -> dict:
 
 
 def _user_background_bash_entry(tool_use_id: str, *, sidechain: bool = False) -> dict:
-    """Background Bash起動を記録するuserエントリを生成する。
-
-    実transcriptフォーマットに合わせ、`toolUseResult.backgroundTaskId`を持たせ、
-    `message.content`配列内の`tool_result`ブロックに対応`tool_use_id`を含める。
-    """
     return {
         "type": "user",
         "isSidechain": sidechain,
@@ -152,12 +141,6 @@ def _assistant_sendmessage_entry(tool_use_id: str, *, sidechain: bool = False) -
 def _user_sendmessage_bg_resume_entry(
     tool_use_id: str, *, sidechain: bool = False, text_format: Literal["list", "str"] = "list"
 ) -> dict:
-    """SendMessage背景再開を記録するuserエントリを生成する。
-
-    `text_format="list"`のとき`content`はリスト形式のtextブロック、
-    `text_format="str"`のとき`content`は文字列形式で返す。
-    `_extract_sendmessage_bg_resume_id`が両形式を正しく処理することを検証するために用いる。
-    """
     resume_text = "Agent aecb02dc74cf84e99 resumed from transcript in the background with your message."
     if text_format == "str":
         content: str | list[dict] = resume_text
@@ -254,13 +237,6 @@ def _monitor_launch_entries(tool_use_id: str, task_id: str) -> list[dict]:
 
 
 def _user_non_monitor_task_id_entry(tool_use_id: str, task_id: str) -> dict:
-    """Monitor以外のツールが`taskId`キーを返すuserエントリを生成する（実transcript調査で確認した衝突ケース）。
-
-    `success`・`updatedFields`・`statusChange`キーを伴う形で観測された、
-    Monitor以外の`toolUseResult.taskId`使用例を再現する。対応するassistant tool_useを
-    `name == "Monitor"`以外にすることで、キーの存在だけで真とする誤判定が
-    再発した場合にテストが失敗するようにする。
-    """
     return {
         "type": "user",
         "isSidechain": False,
@@ -280,11 +256,6 @@ def _attachment_task_notification_entry(
     command_mode: str = "task-notification",
     sidechain: bool = False,
 ) -> dict:
-    """`<task-notification>`本文を持つattachmentエントリを生成する（Claude Code 2.1系以降の新形式）。
-
-    `command_mode`を`task-notification`以外に上書きすると、走査対象から外れる否定ケースを再現できる。
-    `tool_use_id`または`task_id`に`None`を渡すと該当要素を省略できる（`_task_notification_body`参照）。
-    """
     notification = _task_notification_body(tool_use_id, task_id=task_id, status=status)
     return {
         "type": "attachment",
@@ -335,11 +306,6 @@ def _write_nested_subagent_fixture(
 
 
 def _user_foreground_agent_entry(tool_use_id: str) -> dict:
-    """Foreground Agent完了を記録するuserエントリを生成する。
-
-    `toolUseResult.status`が`completed`の同期完了パスを再現する。
-    `is_pending_async_work`がforeground Agentを未完了扱いしないことの確認に使う。
-    """
     return {
         "type": "user",
         "isSidechain": False,
@@ -358,5 +324,4 @@ def _user_foreground_agent_entry(tool_use_id: str) -> dict:
 
 
 def _bash_no_bg() -> dict:
-    """非同期でないBash tool_useブロックを返す（最終ターンの末尾を構造的にtool_useで終了するため）。"""
     return {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "echo done"}}

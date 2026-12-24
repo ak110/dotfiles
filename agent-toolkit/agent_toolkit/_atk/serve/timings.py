@@ -1,12 +1,3 @@
-"""`atk serve`の操作の所要を区間別に常時記録する。
-
-遅い操作がどの区間（同時実行枠の待機、`repo_lock`の待機と保持、処理本体、画面の取得・描画・再取得）で
-時間を使ったかを、再現を待たずに後から判別できるようにする。
-記録は状態ディレクトリ配下の`serve/timings.jsonl`へ1行1件のJSONで追記し、上限を超えたら1世代へ回す。
-本文、検索語、入力値は記録しない。WIファイル名、ルート規則、一覧の表示の種類は区間の対応付けに要るため記録する。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import contextvars
@@ -30,20 +21,15 @@ from agent_toolkit._common import state_paths as _state_paths
 logger = logging.getLogger(__name__)
 
 MAX_LOG_BYTES = 1024 * 1024
-"""記録ファイル1世代の上限。超えたら`.1`へ回し、合計2世代（約2MiB）に保つ。"""
 
 REQUEST_ID_HEADER = "X-Atk-Request-Id"
-"""画面の取得記録とサーバーのリクエスト記録を対応付けるリクエストID。画面が生成して送り、無ければサーバーが生成する。"""
 
 _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 _MAX_BROWSER_RECORDS = 200
-"""1回の送信で受理する画面記録の件数の上限。"""
 
 _RECORDED_VIEWS = {"/api/entries": frozenset({"normal", "waiting"})}
-"""`view`の値を記録するルート。軽い「判断待ち」と重い一覧が同じルートのため、分けないと所要を比べられない。
-決まった値だけを記録し、URLへ書かれた任意の文字列を残さない。
-pyfltr: allow-comment"""
+"""軽い「判断待ち」と重い一覧が同じルートのため、分けないと所要を比べられない。 pyfltr: allow-comment(判断の理由)"""
 
 _BROWSER_STRING_FIELDS = frozenset(
     {"screen", "operation", "operation_id", "kind", "route", "request_id", "trigger", "outcome", "filename"}
@@ -54,7 +40,6 @@ _BROWSER_NUMBER_FIELDS = frozenset(
 _MAX_STRING_LENGTH = 200
 
 _UNRECORDED_PATHS = frozenset({"/api/events", "/api/plans/events", "/api/sessions/events", "/api/timings"})
-"""記録しないリクエスト。SSEの購読は応答の開始で終わらない常駐接続であり、所要記録の送信は記録自身である。"""
 
 
 def default_log_path() -> pathlib.Path:
@@ -62,11 +47,6 @@ def default_log_path() -> pathlib.Path:
 
 
 class TimingLog:
-    """記録ファイルへの追記と世代の回転を、プロセス内で直列に行う。
-
-    書き込みの失敗は警告ログだけで終え、操作そのものを失敗させない（記録は補助機能であるため）。
-    """
-
     def __init__(self, path: pathlib.Path | None, *, max_bytes: int = MAX_LOG_BYTES) -> None:
         self.path = path
         self._max_bytes = max_bytes
@@ -113,8 +93,9 @@ class RequestTiming:
 
 
 CURRENT: contextvars.ContextVar[RequestTiming | None] = contextvars.ContextVar("atk_serve_request_timing", default=None)
-"""処理中のリクエストの計測先。`asyncio.to_thread`はcontextをコピーして実行するため、実行枠のスレッドからも参照できる。
-pyfltr: allow-comment"""
+"""`asyncio.to_thread`はcontextをコピーして実行するため、実行枠のスレッドからも参照できる。
+pyfltr: allow-comment(外部制約)
+"""
 
 
 def now_iso() -> str:
@@ -141,7 +122,6 @@ def register(app: quart.Quart, log: TimingLog) -> None:
         timing = RequestTiming(_request_id(quart.request.headers.get(REQUEST_ID_HEADER)), time.perf_counter())
         quart.g.atk_timing = timing
         quart.g.atk_timing_token = CURRENT.set(timing)
-        # `repo_lock`の待機と保持を同じリクエストの記録へ加える。CLIなど観測先を設定しない処理は従来どおり計測しない。
         quart.g.atk_lock_token = _git_sync.LOCK_OBSERVER.set(timing)
 
     @app.after_request
@@ -215,5 +195,4 @@ def _browser_record(record: typing.Any) -> dict[str, typing.Any] | None:
 
 
 def record_event(log: TimingLog, kind: str, **fields: typing.Any) -> None:
-    """リクエストに属さない処理（定期同期、変更通知の発行など）を記録する。"""
     log.write({"at": now_iso(), "source": "server", "kind": kind, **fields})

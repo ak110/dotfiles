@@ -23,7 +23,9 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _CountedRoute,
     _observe_screen_requests,
     _open_filters,
+    _pause_clock,
     _serve,
+    _step_read_retry,
     _wait_read_retry,
     _wait_wi_initial_load,
 )
@@ -39,7 +41,6 @@ pytestmark = [
 async def test_global_error_closed_during_sync_restores_refresh_focus(
     browser_harness: _BrowserHarness,
 ) -> None:
-    """同期進行中に共通エラーを閉じても、同期完了時に同期ボタンへフォーカスが戻る。"""
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
@@ -65,7 +66,6 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
         await page.locator("#detail-dialog").get_by_role("button", name="削除", exact=True).click()
         await page.locator("#delete-submit-button").click()
         await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("削除しました。")
-        # pyfltr: allow-comment 通知を閉じたフォーカスは通知を出した行へ戻るため、削除後の一覧の再取得で行が消えてから閉じる。
         await playwright.async_api.expect(page.locator('.entry-select[data-key="awi.md"]')).to_have_count(0)
 
         await close_button.focus()
@@ -83,7 +83,6 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
 async def test_manual_sync_git_failure_shows_check_and_retry_actions(
     browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """「今すぐ同期」が一般的なGitコマンドの失敗で終わっても、ローカルの一覧を保ち、確認と再試行の操作を表示する。"""
     harness = browser_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
@@ -114,7 +113,6 @@ async def test_invalid_state_warning_shows_saved_path_and_fix_action(browser_har
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
 
-    # 既存fixtureの`invalid.md`と合わせて2件を、折り畳んだ見出しの件数で示す。
     summary = page.get_by_role("alert").locator("summary")
     await playwright.async_api.expect(summary).to_contain_text("一覧から除外したファイルの警告: 2件")
     warning = page.locator("#list-warning > div").filter(has_text="bad-state.md")
@@ -173,7 +171,7 @@ class _GitSyncOperations(_BrowserOperations):
         return wi_operations.Operations.background_sync(self, stop, archive=archive)
 
 
-@pytest.mark.usefixtures("sync_workers")
+@pytest.mark.usefixtures("own_process_tree", "sync_workers")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_git_sync_recovers_open_wi_without_manual_refresh(
     browser: playwright.async_api.Browser,
@@ -197,7 +195,8 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
     changed = git_repository.commit_all(peer, "回線復旧後に取得する差分")
     git_repository.run_git(peer, "push")
 
-    page_ready, link_restored = threading.Event(), threading.Event()
+    page_ready, link_restored, ending, stopped = (threading.Event() for _ in range(4))
+    syncing_at_the_end = git_area / "syncing-at-the-end"
     failures: list[int] = []
     git_run = background_sync.git.run
 
@@ -208,6 +207,12 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
                 failures.append(128)
                 raise subprocess.CalledProcessError(128, args, stderr="Connection reset by peer")
             assert link_restored.wait()
+        if args[0] == "ls-remote" and ending.is_set():
+            held = ["-c", f"alias.hold=!touch '{syncing_at_the_end}'; exec sleep 60", "hold"]
+            try:
+                return git_run(held, *positional, **kwargs)
+            finally:
+                stopped.set()
         return git_run(args, *positional, **kwargs)
 
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
@@ -230,9 +235,15 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
                 await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("回線復旧後の本文")
                 await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{second}"]')).to_be_visible()
                 assert git_repository.git_output(tmp_path, "rev-parse", "HEAD") == changed
+                ending.set()
+                async with asyncio.timeout(30):
+                    while not syncing_at_the_end.exists():
+                        await asyncio.sleep(0.05)
             finally:
                 page_ready.set()
                 link_restored.set()
+    # サービスの終わりは同期のスレッドを待たない。残したスレッドは、次の試験の隔離で失敗する。 pyfltr: allow-comment(判断の理由)
+    assert await asyncio.to_thread(stopped.wait, 30)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -258,7 +269,6 @@ async def test_work_item_warnings_identify_storage_state_and_file(screen_harness
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_list_failure_names_server_and_operation(screen_harness: _ScreenHarness) -> None:
-    """API取得失敗の理由を保ち、通知自身が保存先と一覧操作を示す。"""
     harness = screen_harness
     page = harness.page
     failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "同じ取得失敗"}))
@@ -275,7 +285,6 @@ async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHar
     page = browser_harness.page
     await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
-    # pyfltr: allow-comment 合図が遅れた時の取り直しは開いた詳細も取り直すため、初期読み込みを終えてから取得回数を数える。
     await _wait_wi_initial_load(page)
     await page.locator('.entry-select[data-key="awi.md"]').click()
     detail = page.locator("#detail-dialog")
@@ -298,15 +307,17 @@ async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHar
             await route.continue_()
 
     await page.route("**/api/entries/awi.md", fail_twice)
+    await _pause_clock(page)
     browser_harness.current_state.publish()
     notice = detail.locator("#update-status")
     expect = playwright.async_api.expect
     await expect(notice).to_be_hidden()
-    await _wait_read_retry(lambda: attempts)
+    await _step_read_retry(page, lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     assert attempts == 2
     await expect(field).to_have_value("編集途中の本文")
     await notice.get_by_role("button", name="再取得").press("Enter")
+    await page.clock.run_for(100)
     await expect(notice).to_be_hidden()
     await expect(field).to_be_focused()
     await expect(detail.locator("#detail-alert")).to_have_text("既存の保存結果")
@@ -330,7 +341,10 @@ async def test_shared_failure_notice_has_one_sentence_and_one_action(screen_harn
 @pytest.mark.asyncio(loop_scope="session")
 async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
+    await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
+    # 遅れた購読の読み直しが重なると、再取得がその完了を待つ。 pyfltr: allow-comment(判断の理由)
+    await _wait_wi_initial_load(page)
     await page.locator('.entry-select[data-key="awi.md"]').click()
     attempts = 0
 
@@ -340,12 +354,14 @@ async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_ha
         await route.fulfill(status=503 if attempts <= 2 else 404)
 
     await page.route("**/api/entries/awi.md", fail_then_missing)
+    await _pause_clock(page)
     browser_harness.current_state.publish()
     notice = page.locator("#update-status")
     expect = playwright.async_api.expect
-    await _wait_read_retry(lambda: attempts)
+    await _step_read_retry(page, lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     await notice.get_by_role("button", name="再取得").click()
+    await page.clock.run_for(100)
     await expect(notice).to_be_hidden()
     await expect(page.locator("#detail-dialog")).to_be_hidden()
     await expect(page.locator("#operation-notice")).to_contain_text("削除されたため")

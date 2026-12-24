@@ -1,10 +1,3 @@
-"""共有財布の発行と照合。SSHの着信側では送信元を名乗る値も、要求額も信用しない。
-
-代表が各登録先へ自分でSSH接続し、相手側で保存した要求と明細を読む。
-要求元も同様に登録した代表への接続で得た領収書だけを採用する。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -38,7 +31,6 @@ class _Message(pydantic.BaseModel):
 
 
 class _Observation(pydantic.BaseModel):
-    # 以前の版の端末は、撤去した欄`review`も返す。  pyfltr: allow-comment
     model_config = pydantic.ConfigDict(extra="ignore", strict=True)
     host: str
     topology: wallet.Topology
@@ -151,7 +143,6 @@ def _call(target: str, message: _Message) -> Mapping[str, Any]:
 
 
 def _same_turn(first: wallet.Request, second: wallet.Request) -> bool:
-    """応答を失ったturnの再照会では、観測からの経過で変わる余裕だけを比較しない。pyfltr: allow-comment"""
     return first.key == second.key and first.estimate == second.estimate
 
 

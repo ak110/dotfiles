@@ -1,10 +1,3 @@
-"""prune_claude_plugin_cacheのテスト。 pyfltr: allow-comment
-
-期待値は「現行版と、直近3導入版と、稼働中の参照がある版を残し、
-それ以外の非現行版を削除する」という判定規則から導く。導入時刻は各版の`plugin.json`のmtime
-（欠く場合は版ディレクトリのmtime）とする。
-"""
-
 import contextlib
 import json
 import os
@@ -234,10 +227,6 @@ def test_keeps_old_version_while_a_process_refers_to_it(
 def test_keeps_old_versions_while_claude_runs_despite_clock_correction(
     plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """時計補正で起動日時が導入期間外に動いても、稼働中のClaude Codeが参照し得る古いプラグインキャッシュを保持する。
-
-    セッションは起動時に解決した版のhook・skillを使い続けるため、参照先のパスはプロセス情報に現れない。
-    """
     monkeypatch.setattr(claude_plugin_references, "scan", _REAL_SCAN)
     old = _make_version(plugins_root, "mkt", "tool", "1.0.0", 1 / 24)
     current = _make_version(plugins_root, "mkt", "tool", "2.0.0", 0)
@@ -268,7 +257,6 @@ def test_keeps_old_versions_while_claude_runs_despite_clock_correction(
         assert prune_claude_plugin_cache.run().changed is False
         assert old.is_dir() and older.is_dir()
 
-        # 常に別のClaudeが稼働していても、初回観測の保持候補が終了すれば回収する。
         unrelated = residents.start("claude", cwd=tmp_path)
         residents.stop(resident)
         assert prune_claude_plugin_cache.run().changed is True
@@ -332,7 +320,7 @@ def test_invalidation_cannot_be_overtaken_by_older_snapshot(plugins_root: Path, 
     deferred: list[Callable[[], None]] = []
 
     class Blocked(Exception):
-        """別の操作が排他を保持している。"""
+        pass
 
     @contextlib.contextmanager
     def ordered_lock(_directory, **_kwargs):
@@ -404,7 +392,6 @@ def test_invalidation_cannot_be_overtaken_by_older_snapshot(plugins_root: Path, 
     monkeypatch.setattr(claude_plugin_references, "scan", scan)
     monkeypatch.setattr(psutil, "Process", process)
     monkeypatch.setattr(claude_plugin_references.process_identity, "start_id", start_id)
-    # pyfltr: allow-comment Linuxの保持判定はpsutilを経由せずprocfsのstatを読むため、擬似PIDの観測をそこでもそろえる。
     monkeypatch.setattr(claude_plugin_references.process_identity, "_linux_stat", linux_stat)
     monkeypatch.setattr(
         claude_plugin_references.process_identity, "_boot_id", lambda _root: "00000000-0000-0000-0000-000000000001"

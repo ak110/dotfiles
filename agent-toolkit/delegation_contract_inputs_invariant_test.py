@@ -1,5 +1,3 @@
-"""委譲契約の主題別不変条件を検証する。"""
-
 import pathlib
 import re
 
@@ -24,7 +22,6 @@ from agent_toolkit._testing.delegation_contract_support import (
     ),
 )
 def test_distributed_delegation_contract_is_complete() -> None:
-    """配布する全ての`<役割名>.parent.md`と`<役割名>.subagent.md`が起動契約を満たす。"""
     errors = _contract_errors(pathlib.Path(__file__).resolve().parent)
 
     assert not errors, "\n".join(_format_contract_error(error) for error in errors)
@@ -163,14 +160,12 @@ def test_embedded_launch_contract_keeps_input_coverage(tmp_path: pathlib.Path) -
 
 
 def test_missing_launch_target_reports_parent(tmp_path: pathlib.Path) -> None:
-    """起動対象を持たない`<役割名>.parent.md`をファイル名付きで報告する。"""
     _write_pair(tmp_path, parent_body="# 委譲元\n\n対象リポジトリ: 値\n")
 
     assert "起動対象の構造が不正: task.parent.md" in _contract_errors(tmp_path)
 
 
 def test_nonexistent_recipient_reports_pair(tmp_path: pathlib.Path) -> None:
-    """実在しない`<役割名>.subagent.md`を`<役割名>.parent.md`との組で報告する。"""
     _write_pair(tmp_path, parent_body=_parent_body(marker="起動対象: missing.subagent.md"))
 
     errors = _contract_errors(tmp_path)
@@ -202,7 +197,6 @@ def test_recipient_read_by_launched_recipient_is_assigned_and_needs_parent_input
 
 
 def test_unassigned_recipient_is_reported(tmp_path: pathlib.Path) -> None:
-    """どの`<役割名>.parent.md`からも選ばれない`<役割名>.subagent.md`を報告する。"""
     roles = _write_pair(tmp_path, parent_body=_parent_body())
     (roles / "orphan.subagent.md").write_text(
         f"# 委譲先\n\n## 入力\n\n```text\n{_REQUIRED_INPUT_PREFIX} 対象\n作業ツリーへの書込: あり\n```\n",
@@ -213,7 +207,6 @@ def test_unassigned_recipient_is_reported(tmp_path: pathlib.Path) -> None:
 
 
 def test_duplicate_launch_pair_is_reported(tmp_path: pathlib.Path) -> None:
-    """同じ`<役割名>.parent.md`と`<役割名>.subagent.md`の重複を報告する。"""
     _write_pair(
         tmp_path,
         parent_body=_parent_body(marker="起動対象: task.subagent.md,task.subagent.md"),
@@ -223,7 +216,6 @@ def test_duplicate_launch_pair_is_reported(tmp_path: pathlib.Path) -> None:
 
 
 def test_changed_required_input_fails_without_parent_update(tmp_path: pathlib.Path) -> None:
-    """`<役割名>.subagent.md`だけで変更した必須入力名は契約違反となる。"""
     _write_pair(
         tmp_path,
         parent_body=_parent_body(),
@@ -284,7 +276,6 @@ def test_parent_and_recipient_versions_cannot_be_mixed(tmp_path: pathlib.Path) -
 
 
 def test_incomplete_new_root_keeps_existing_pair_as_fallback(tmp_path: pathlib.Path) -> None:
-    """更新先に`<役割名>.subagent.md`が欠ける場合は切替を失敗とし、稼働中の親子を維持する。"""
     old_root = tmp_path / "old"
     new_root = tmp_path / "new"
     old_roles = _write_pair(old_root, parent_body=_parent_body())
@@ -338,7 +329,6 @@ def test_exact_bullet_label_is_accepted(tmp_path: pathlib.Path, optional: bool) 
 
 
 def test_launch_target_after_h2_is_rejected(tmp_path: pathlib.Path) -> None:
-    """最初のH2以後にある起動対象ブロックを拒否する。"""
     _write_pair(
         tmp_path,
         parent_body="# 委譲元\n\n## 起動\n\n```text\n起動対象: task.subagent.md\n```\n対象リポジトリ: 値\n",
@@ -348,7 +338,6 @@ def test_launch_target_after_h2_is_rejected(tmp_path: pathlib.Path) -> None:
 
 
 def test_launch_target_must_immediately_follow_h1(tmp_path: pathlib.Path) -> None:
-    """H1と起動対象ブロックの間に本文がある文書を拒否する。"""
     _write_pair(
         tmp_path,
         parent_body=("# 委譲元\n\n説明\n\n```text\n起動対象: task.subagent.md\n```\n\n## 起動\n\n対象リポジトリ: 値\n"),
@@ -358,14 +347,12 @@ def test_launch_target_must_immediately_follow_h1(tmp_path: pathlib.Path) -> Non
 
 
 def test_marker_not_on_first_code_block_line_is_rejected(tmp_path: pathlib.Path) -> None:
-    """コードブロックの先頭行でない標識を拒否する。"""
     _write_pair(tmp_path, parent_body=_parent_body(marker="説明\n起動対象: task.subagent.md"))
 
     assert "起動対象の構造が不正: task.parent.md" in _contract_errors(tmp_path)
 
 
 def test_duplicate_launch_target_blocks_are_rejected(tmp_path: pathlib.Path) -> None:
-    """起動対象の標識を持つコードブロックが複数ある文書を拒否する。"""
     duplicate = "```text\n起動対象: task.subagent.md\n```"
     _write_pair(tmp_path, parent_body=_parent_body(after_marker=duplicate))
 
@@ -373,7 +360,6 @@ def test_duplicate_launch_target_blocks_are_rejected(tmp_path: pathlib.Path) -> 
 
 
 def test_required_input_block_must_immediately_follow_heading(tmp_path: pathlib.Path) -> None:
-    """入力見出しと必須入力名ブロックの間に本文がある文書を拒否する。"""
     roles = _write_pair(tmp_path, parent_body=_parent_body())
     (roles / "task.subagent.md").write_text(
         "# 委譲先\n\n## 入力\n\n説明\n\n```text\n必須入力名: 対象リポジトリ\n作業ツリーへの書込: あり\n```\n",
@@ -384,7 +370,6 @@ def test_required_input_block_must_immediately_follow_heading(tmp_path: pathlib.
 
 
 def test_unclosed_marker_block_is_rejected(tmp_path: pathlib.Path) -> None:
-    """閉じていない起動対象コードブロックを拒否する。"""
     _write_pair(
         tmp_path,
         parent_body="# 委譲元\n\n```text\n起動対象: task.subagent.md\n\n## 起動\n対象リポジトリ: 値\n",
@@ -410,11 +395,9 @@ def test_delegated_launch_parent_must_be_in_read_table(tmp_path: pathlib.Path) -
 
 
 _STARTUP_INPUT_PHRASE = re.compile(r"(?:起動時|初回の起動時|初回)に(?:渡|受け取る|受け取り|受け取っ)|起動時の値|起動の入力で渡")
-"""役割が起動の入力として受け取る値を述べる言い回し。"""
 _ROLE_REFERENCE = re.compile(r"roles/([a-z0-9-]+)\.subagent\.md")
 _BACKTICKED = re.compile(r"`([^`]+)`")
 _SERVER_INPUTS = frozenset({"引き継ぎ記録先"})
-"""役割文書の入力宣言によらず、`agents_server`が通常の委譲へ加える入力。"""
 
 
 def _input_like(name: str) -> bool:

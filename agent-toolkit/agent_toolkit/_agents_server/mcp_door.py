@@ -1,9 +1,5 @@
-"""MCPホストの標準入出力と、ツールを実行するプロセス（`mcp_worker.py`）をつなぐ。  pyfltr: allow-comment
-
-ツールの実装は読み込みだけで約100MBを使い、開いている会話の数だけ増えるため、使わない間は止める。
-担当は別のプロセスで動き、状態はDBにあるので、ツールのプロセスが終わっても担当と結果は失われない。
-会話を開いた時の初期化と一覧には保存した応答（`mcp_answers.py`）を返し、最初のツールの呼び出しまで実装を読み込まない。
-本モジュールは標準ライブラリだけで動く。
+"""ツールの実装は読み込みだけで約100MBを使い、開いている会話の数だけ増えるため、使わない間は止める。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -24,8 +20,8 @@ from agent_toolkit._agents_server.mcp_answers import Answers
 from agent_toolkit._common import runtime_environment, storage_locations
 
 IDLE_SECONDS = 300.0
-"""処理中の要求がないまま、ツールのプロセスを残す時間。  pyfltr: allow-comment"""
 _EXIT_SECONDS = 10.0
+_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
 
 
 class _Request(NamedTuple):
@@ -41,13 +37,12 @@ class _Request(NamedTuple):
 
 
 class _Worker:
-    """ツールを実行する1つのプロセス。標準入力を閉じると、応答を返し終えてから終わる。  pyfltr: allow-comment"""
-
     def __init__(self, command: Sequence[str]) -> None:
-        # 時間上限なし: MCPの接続の間、使われる限り動く。止める時の上限は`stop`が持つ。  # pyfltr: allow-comment
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.replayed: set[str] = set()
         self.answered = False
+        self.answering: str | int | None = None
+        self.handshake_free: bool | None = None
 
     def send(self, message: Mapping[str, Any]) -> None:
         assert self.process.stdin is not None
@@ -142,12 +137,16 @@ class Door:
                 self._reply(identifier, {})
                 return
             if idle and not expects_answer:
-                # 初期化の通知は実装を始める時に送り、ほかの通知は届ける相手の処理がない。  # pyfltr: allow-comment
                 return
             self._used_at = time.monotonic()
             try:
-                worker = self._running(replay=method != "initialize")
+                handshake_free = _handshake_free(params)
+                if handshake_free:
+                    self._retire_handshaken()
+                worker = self._running(replay=method != "initialize" and not handshake_free)
                 if expects_answer:
+                    if worker.handshake_free is None:
+                        worker.handshake_free = handshake_free
                     self._pending[identifier] = _Request(worker, message, key)
                 worker.send(message)
             except OSError as error:
@@ -164,6 +163,18 @@ class Door:
                 _not_executed(str(method), failure),
             )
 
+    def _retire_handshaken(self) -> None:
+        """初期化を使わない要求を断る実装を、使われる限り残してしまうため、先に手放す。
+        最初の`server/discover`へ保存した応答を返した後、ホストが試した`initialize`で実装が始まると起こる。
+        pyfltr: allow-comment(判断の理由)
+        """
+        worker = self._worker
+        # ホストは、応答待ちの一覧から外れる前に応答を読み、次の要求を送ることがある。 pyfltr: allow-comment(外部制約)
+        if worker is None or worker.handshake_free is not False or self._pending.keys() - {worker.answering}:
+            return
+        self._worker = None
+        threading.Thread(target=worker.stop, daemon=True).start()
+
     def _running(self, *, replay: bool) -> _Worker:
         if self._worker is not None and self._worker.process.poll() is None:
             return self._worker
@@ -172,6 +183,7 @@ class Door:
         if replay and self._initialize is not None:
             identifier = f"door-{uuid.uuid4().hex}"
             worker.replayed.add(identifier)
+            worker.handshake_free = False
             worker.send({**self._initialize, "id": identifier})
             if self._initialized is not None:
                 worker.send(self._initialized)
@@ -179,21 +191,23 @@ class Door:
 
     def _relay(self, worker: _Worker) -> None:
         assert worker.process.stdout is not None
-        with contextlib.suppress(OSError, ValueError):
+        with contextlib.suppress(OSError, ValueError), worker.process.stdout:
             for line in worker.process.stdout:
                 worker.answered = True
                 answer = _answered(line)
                 identifier = answer.get("id")
                 if identifier in worker.replayed:
                     continue
+                with self._state:
+                    worker.answering = identifier
                 self._write(line)
                 with self._state:
+                    worker.answering = None
                     self._used_at = time.monotonic()
                     request = self._pending.pop(identifier, None)
                     self._state.notify_all()
                 if request is None or request.key is None or not isinstance(result := answer.get("result"), dict):
                     continue
-                # 応答を作る間に配布物が替わっていれば、どちらの中身の応答か分からない。  # pyfltr: allow-comment
                 if self._answers.key(request.message) == request.key:
                     self._answers.save(request.key, result)
         code = worker.process.wait()
@@ -209,7 +223,6 @@ class Door:
         for identifier, request in lost.items():
             label = request.label
             if not worker.answered:
-                # 初期化の応答も出さずに終わったプロセスは、どの要求も始めていない。  # pyfltr: allow-comment
                 self._answer(identifier, -32000, _not_executed(label, f"終了コード{code}"))
                 continue
             self._answer(
@@ -255,6 +268,15 @@ def _not_executed(label: str, reason: str) -> str:
     )
 
 
+def _handshake_free(params: Mapping[str, Any]) -> bool:
+    """ツールのプロセスは、最初に受けた要求で接続の方式を決め、以後はもう一方の方式の要求を断る。
+    2026-07-28の版からの方式の会話でも、ホストが先に`initialize`を試して断られていることがあるので、要求の形で見分ける。
+    pyfltr: allow-comment(外部制約)
+    """
+    metadata = params.get("_meta")
+    return isinstance(metadata, dict) and _PROTOCOL_VERSION in metadata
+
+
 def _answered(line: bytes) -> dict[str, Any]:
     try:
         message = json.loads(line)
@@ -266,7 +288,6 @@ def _answered(line: bytes) -> dict[str, Any]:
 def run(command: Sequence[str], root: pathlib.Path) -> int:
     environment = dict(os.environ)
     environment.setdefault("USERPROFILE" if os.name == "nt" else "HOME", str(storage_locations.process_home()))
-    # 呼出元の環境を渡せば、保存先は標準ライブラリだけで決まる。渡さなければ`platformdirs`が要る。  # pyfltr: allow-comment
     with runtime_environment.bind(runtime_environment.CallerContext(environment, pathlib.Path.cwd())):
         answers = Answers(root, environment)
     return Door(command, answers=answers).run()

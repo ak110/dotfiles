@@ -1,5 +1,3 @@
-"""review table showの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -35,7 +33,6 @@ def test_show_filters_rows_by_round(tmp_path: pathlib.Path, capsys: pytest.Captu
 
 
 def test_show_combines_round_track_and_jsonl(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """ラウンド・track・JSON Linesの指定を同時に適用する。"""
     path = tmp_path / "review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "module.py:10", "対象")
@@ -135,7 +132,6 @@ def test_show_filters_compat_track_without_rewriting_raw_tsv(
 
 
 def test_respond_matches_compat_track_and_rewrites_all_rows_canonically(tmp_path: pathlib.Path) -> None:
-    """応答更新は保存済み旧trackへ一致し、同時に全行を正規値へ移行する。"""
     path = tmp_path / "review.tsv"
     rows = (
         ("1", _COMPAT_TRACK, "module.py:10", "更新対象", "詳細", "yes", "旧応答", ""),

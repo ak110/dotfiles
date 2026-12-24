@@ -23,7 +23,6 @@ _PROGRESS_STREAM: contextvars.ContextVar[TextIO | None] = contextvars.ContextVar
 
 
 def write_progress(text: str) -> None:
-    """処理中に使う短い進捗を、結果の自動保存を待たず標準エラーへ出す。  pyfltr: allow-comment"""
     stream = _PROGRESS_STREAM.get()
     print(text, file=sys.stderr if stream is None else stream, flush=True)
 
@@ -102,8 +101,6 @@ def _utf8_size(text: str) -> int:
 
 
 class _CountingStream(io.TextIOBase):
-    """書いた内容をそのまま元の出力へ渡し、UTF-8のバイト数だけを数える。  pyfltr: allow-comment"""
-
     def __init__(self, target: TextIO) -> None:
         self._target = target
         self.size = 0
@@ -144,7 +141,6 @@ def _report_error_events(path: pathlib.Path) -> int:
                 sys.stdout.write(line)
                 size += _utf8_size(line)
             if isinstance(action, str) and action:
-                # 照会ごとに次の操作の標識の有無が異なるため、表示では標識を1つにそろえる。
                 line = "次の操作: " + action.removeprefix("次の操作:").strip() + "\n"
                 sys.stdout.write(line)
                 size += _utf8_size(line)
@@ -152,7 +148,6 @@ def _report_error_events(path: pathlib.Path) -> int:
 
 
 def _discard_unused(saved: pathlib.Path, discard_directory: Callable[[pathlib.Path], None] | None) -> None:
-    """結果を書かずに失敗した呼び出しの空の保存先と、その生成領域を片付ける。"""
     try:
         saved.unlink()
         if discard_directory is not None:
@@ -171,7 +166,6 @@ def _show_saved_failure(reason: str, action: str, remaining: int) -> None:
 
 
 def _open_file_path(descriptor: int) -> str:
-    """開いている通常ファイルのパスを返す。取得できないOSと失敗では`OSError`を送出する。  pyfltr: allow-comment"""
     if sys.platform == "win32":
         import ctypes
         import msvcrt
@@ -189,12 +183,11 @@ def _open_file_path(descriptor: int) -> str:
 
 
 def _streams_in_full(stream: TextIO) -> bool:
-    """Claude Codeのシェルで、会話ではなく担当が選んだ送り先（パイプ、ファイル、`/dev/null`）への出力かを返す。
-    pyfltr: allow-comment
-
-    Claude Codeは標準出力と標準エラーを`tasks/<ID>.output`で受けて会話へ渡すため、そこへ書く時だけ保存先の案内に替える。
+    """Claude Codeは標準出力と標準エラーを`tasks/<ID>.output`で受けて会話へ渡すため、そこへ書く時だけ保存先の案
+    内に替える。
     送り先を確かめられない通常ファイルは、会話への長い出力を防ぐため受け皿として扱う。
     CodexとAntigravityでは会話への出力もパイプのため、同じ方法では送り先を区別できない。
+    pyfltr: allow-comment(判断の理由)
     """
     if not delegated_session.is_claude_shell(os.environ):
         return False
@@ -216,13 +209,6 @@ def auto_save(
     direct_stdout: bool = False,
     discard_directory: Callable[[pathlib.Path], None] | None = None,
 ) -> Generator[None]:
-    """標準出力と標準エラーを受け取り、終了時に量に応じて表示か保存かを選ぶ。
-
-    `direct_stdout`の呼び出しは標準出力を受け取らずに呼び出し元へ直接書き、標準エラーだけを扱う。
-    出力が届いた後に状態を確定する処理（待機の案内の記録）が、届く前の停止で出力を失わないようにする。  pyfltr: allow-comment
-
-    Claude Codeでパイプかファイルへ送った出力は、送り先が全文を受け取れるよう保存先へ置き換えない。
-    """
     stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
     stdout_in_full, stderr_in_full = _streams_in_full(sys.stdout), _streams_in_full(sys.stderr)
     force_stdout = force_stdout and not stdout_in_full

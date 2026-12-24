@@ -28,7 +28,6 @@ def _run_git(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[
 
 
 def _git_output(args: list[str], cwd: pathlib.Path) -> str | None:
-    """成功したgitコマンドの標準出力を返し、失敗時はNoneを返す。"""
     result = _run_git(args, cwd)
     return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else None
 
@@ -62,7 +61,6 @@ def _is_queue_repository(worktree: pathlib.Path, private_notes: pathlib.Path | N
 
 
 def _ref_exists(ref: str, cwd: pathlib.Path) -> bool | None:
-    """refの存在を返し、照会失敗時はNoneを返す。"""
     result = _run_git(["show-ref", "--verify", "--quiet", ref], cwd)
     if result.returncode == 0:
         return True
@@ -106,11 +104,6 @@ def _remaining(paths: list[str]) -> str:
 
 
 def _return_cleared(ref: str, shared_ref: str, cwd: pathlib.Path) -> bool:
-    """途中で止まった片付けを元へ戻し、戻せたら退避を消す。戻せなければ、残した退避と戻すコマンドを示す。
-
-    呼出元が固定ロックを保持する。
-    pyfltr: allow-comment
-    """
     try:
         oid = _git_output(["rev-parse", "--verify", f"{ref}^{{commit}}"], cwd)
         if oid is None:
@@ -143,7 +136,6 @@ def _worktree_ref(label: str, cwd: pathlib.Path) -> str | None:
 
 
 def _untrack_intent_to_add(worktree: pathlib.Path) -> None:
-    """`git add -N`のファイルがあると`git stash push`が全体を拒むため、未追跡へ戻す。  pyfltr: allow-comment"""
     added = _git_output(["diff", "--no-relative", "--name-only", "--diff-filter=A", "-z"], worktree)
     if added is not None:
         _run_git(["reset", "--quiet", "--", *(f":(top,literal){path}" for path in added.split("\0") if path)], worktree)
@@ -204,10 +196,8 @@ def save(
 
 
 def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path) -> int:
-    """退避を記録し終えてから作業ツリーを片付ける。呼出元が固定ロックを保持する。
-
-    片付けの前にrefを記録するため、どこで止まっても、内容は作業ツリーか`ref`にある。
-    pyfltr: allow-comment
+    """片付けの前にrefを記録するため、どこで止まっても、内容は作業ツリーか`ref`にある。
+    pyfltr: allow-comment(判断の理由)
     """
     _untrack_intent_to_add(worktree)
     try:
@@ -247,10 +237,6 @@ def _save(label: str, ref: str, shared_ref: str, worktree: pathlib.Path) -> int:
 
 
 def put_back(ref: str, *, cwd: pathlib.Path | None = None) -> int:
-    """`save`が途中で止められた時に、作業ツリーから外れた変更を戻す。退避を記録する前に止まっていれば何もしない。
-
-    pyfltr: allow-comment
-    """
     worktree = (cwd or pathlib.Path.cwd()).resolve()
     common_dir = _common_dir(worktree)
     if common_dir is None:
@@ -310,10 +296,6 @@ def drop(
     cwd: pathlib.Path | None = None,
     private_notes: pathlib.Path | None = None,
 ) -> int:
-    """固定ロック下で退避識別子が現在指すOIDを解決して削除する。
-
-    worktree固有refは解決したOIDを条件に`git update-ref -d`で削除し、共有stashは`git stash drop`で削除する。
-    """
     worktree = (cwd or pathlib.Path.cwd()).resolve()
     if _is_queue_repository(worktree, private_notes):
         _outcome.report_failure(_QUEUE_REPOSITORY_ERROR, next_action=_QUEUE_REPOSITORY_NEXT_ACTION, check=Check.DATA)

@@ -28,7 +28,7 @@ UNPUSHED_NEXT_ACTION = "commitはローカルに残っている。`atk wi commit
 
 REPORT_BUG_NEXT_ACTION = recover_from_failure(
     component="計画バンドル",
-    evidence="診断と保存原本",
+    evidence="診断と保存された計画のファイル",
     first_step="表示された保存元と保存先の状態を確認する",
     retry="先行操作の反映範囲を確認してから未処理分だけ再試行する",
 )
@@ -51,8 +51,6 @@ PLAN_CREATE_LOCK_NAME = f".agent-toolkit-plan-create{LOCK_SUFFIX}"
 
 WORKING_RESIDUE_SUFFIXES = (LOCK_SUFFIX, ".bak", ".tmp")
 
-"""計画バンドルへ含めず、作業バンドルの回収時に`~/.claude/plans`から取り除く付随ファイルの拡張子。"""
-
 
 def with_similar_review(table: pathlib.Path) -> tuple[pathlib.Path, ...]:
     record = table.with_name(_bundle_kinds.sibling_name(table.name, _bundle_kinds.SIMILAR_REVIEW))
@@ -60,23 +58,11 @@ def with_similar_review(table: pathlib.Path) -> tuple[pathlib.Path, ...]:
 
 
 def excluded_path(path: pathlib.Path) -> bool:
-    """計画バンドルから一時ファイルと局所記録を除外する。
-
-    所有記録と作成日記録は`~/.claude/plans`の局所状態であり、private-notesへ保存しない。
-    """
     kind = _bundle_kinds.kind_of_name(path.name)
     return path.name.endswith(WORKING_RESIDUE_SUFFIXES) or (kind is not None and not kind.stored)
 
 
 def remove_working_residue(working_main: pathlib.Path) -> None:
-    """指定計画のstemに対応する作業側の付随ファイルを削除する。
-
-    これらは計画バンドルから除外されて`private-notes/plans/`へ移らないため、作業バンドルの回収と
-    同じ時点で取り除く。stemに前方一致する名前だけを対象とするため、計画作成の排他に
-    使う`~/.claude/plans`直下の共有ロックは削除しない。
-    `.bak`と`.tmp`はバンドルの書き込み処理が生成する。兄弟ファイルの`.lock`は
-    レビュー指摘管理表が以前使っていた付随ファイルであり、管理表のロックの置き場所は`~/.claude/plans`の外である。
-    """
     prefix = f"{working_main.stem}."
     for path in working_main.parent.iterdir():
         if path.name.startswith(prefix) and path.name.endswith(WORKING_RESIDUE_SUFFIXES):
@@ -84,7 +70,6 @@ def remove_working_residue(working_main: pathlib.Path) -> None:
 
 
 def as_relative_notes_path(path: pathlib.Path, private_notes: pathlib.Path) -> str:
-    """private-notesからの安全なPOSIX相対パスを返す。"""
     try:
         relative = path.resolve(strict=False).relative_to(private_notes.resolve(strict=False))
     except (OSError, ValueError) as error:

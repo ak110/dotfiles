@@ -1,8 +1,4 @@
-"""担当1人のrunnerを、DBの各書き込みの前後で止め、依頼が届く時点と組み合わせて全部確かめる。
-
-実際の`runner`と`agents_db`を、記録の残る模擬エンジンで動かす。前提・性質は`.claude/skills/runner-agent-interleavings/SKILL.md`にある。
-pyfltr: allow-comment
-"""
+"""前提・性質は`.claude/skills/runner-agent-interleavings/SKILL.md`にある。 pyfltr: allow-comment(連動先)"""
 
 from __future__ import annotations
 
@@ -55,48 +51,38 @@ _MUTANT = interleaving_mutants.selected(
 _AGENT = "a2-model"
 _MAX_RUNS = 8
 _UNREAD = ("send-unread", "send-unread-left")
-"""実行中のturnへ足した追送を、エンジンがすぐには読まない場面。  pyfltr: allow-comment"""
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 _TOKENS = ("依頼その1", "依頼その2")
 _OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
 
 
 class _Killed(BaseException):
-    """プロセスの強制終了。以後の書き込みとエンジンの操作は起きない。  pyfltr: allow-comment"""
+    pass
 
 
 @dataclasses.dataclass
 class _World:
-    """プロセスが止まっても残るものと、止める位置・依頼を届ける位置。  pyfltr: allow-comment"""
-
     record: pathlib.Path
     operation: str
     arrives: int
     kill_at: int | None
     executed: Counter[str] = dataclasses.field(default_factory=Counter)
     finished: list[str] = dataclasses.field(default_factory=list)
-    """終わったturnの返答。続きの指示で作り直した返答は、前の返答を兼ねるので、そこで空に戻す。  pyfltr: allow-comment"""
     boundary: int = 0
     dead: bool = False
     arrived: bool = False
     posted: int | None = None
     unread: list[str] = dataclasses.field(default_factory=list)
-    """動作中のエンジンが受け取り、まだ読んでいない追送。エンジンが止まると失われる。  pyfltr: allow-comment"""
     received: int = 0
-    """実行中のturnが、すぐには読まない追送を受け取った回数。  pyfltr: allow-comment"""
     unanswered: list[str] = dataclasses.field(default_factory=list)
-    """会話の記録に入ったが、応答する前にエンジンが止まった追送。次に会話を続けた時に実行する。  pyfltr: allow-comment"""
     hidden: bool = False
-    """始まる前の交代を持つ担当が、終わった担当に見えたか。  pyfltr: allow-comment"""
     shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
-    """待機が出力した結果の、turnと返答ごとの回数。交代の後の会話では、turnの番号が1から始まる。  pyfltr: allow-comment"""
 
     def alive(self) -> None:
         if self.dead:
             raise _Killed
 
     def cross(self) -> None:
-        """書き込みの直前と直後の1か所を通る。  pyfltr: allow-comment"""
         self.alive()
         if not self.arrived and (self.boundary == self.arrives or self.operation == "replace" and self.boundary > self.arrives):
             self.arrive()
@@ -110,8 +96,6 @@ class _World:
 
     def arrive(self) -> None:
         if self.operation == "replace":
-            # 動作中の担当の交代は断られるので、終わるまで頼み直す。  # pyfltr: allow-comment
-            # 始まらずに閉じた担当の交代は、断られたままになる。  # pyfltr: allow-comment
             self.posted = _request_replacement()
             with _writes_uncounted(), agents_db.connect() as connection:
                 agent = agents_db.agent(connection, _AGENT)
@@ -134,8 +118,6 @@ class _World:
             self.posted = agents_db.post(connection, _AGENT, kind, body)
 
     def wait(self, operation: str = "wait") -> list[str]:
-        """待機の1周を行い、その時点の対象を返す。`operation`は、出力の前後で止まる場面を選ぶ。  pyfltr: allow-comment"""
-
         def show(rows: list[dict[str, Any]]) -> None:
             if operation == "wait-killed-before-print":
                 raise _Killed
@@ -163,13 +145,11 @@ class _World:
             stream.write(json.dumps({"type": kind, "message": {"content": text}}, ensure_ascii=False) + "\n")
 
     def read_unread(self) -> None:
-        """実行中のturnが、ためた追送を読む。  pyfltr: allow-comment"""
         for prompt in self.unread:
             self.deliver(prompt)
         self.unread.clear()
 
     def record_unread(self) -> None:
-        """turnの終わりに残った追送で次のturnを始め、応答する前に止まる。  pyfltr: allow-comment"""
         for prompt in self.unread:
             self.write("user", prompt)
         self.unanswered += self.unread
@@ -194,7 +174,8 @@ def _request_replacement() -> int | None:
 def _waiting_replacement_is_hidden() -> bool:
     with _writes_uncounted(), agents_db.connect() as connection:
         requested = any(request["kind"] == "replace" for request in agents_db.open_requests(connection, _AGENT))
-        # 前のturnの結果が未回収なら待機の対象に残るため、待機の対象では見分けられない。  # pyfltr: allow-comment
+        # 前のturnの結果が未回収なら待機の対象に残るため、待機の対象では見分けられない。
+        # pyfltr: allow-comment(判断の理由)
         return requested and (
             agents_db.rows()[0]["status"] not in {"starting", "running"} or not agents_db.launched()[0].working
         )
@@ -232,15 +213,12 @@ _connect = agents_db.connect
 def _connect_without_fsync(
     state_root: pathlib.Path | None = None, *, wait: float | None = None
 ) -> Generator[sqlite3.Connection]:
-    """止めるのは例外であって電源断ではないため、ディスクへの同期を待たない。  pyfltr: allow-comment"""
     with _connect(state_root, wait=wait) as connection:
         connection.execute("PRAGMA synchronous=OFF")
         yield connection
 
 
 class _Engine(FakeBackend):
-    """turnを数周で終え、実行した依頼を全部並べて答える。会話の記録はプロセスより長く残る。  pyfltr: allow-comment"""
-
     def __init__(self, sessions: dict[str, state.SessionState], condition: asyncio.Condition, world: _World) -> None:
         super().__init__(sessions, "claude")
         self.condition = condition
@@ -264,7 +242,6 @@ class _Engine(FakeBackend):
             await self._notify()
 
     async def _hold_turn(self, session: state.SessionState) -> None:
-        """届いた追送を受け取るまでturnを続け、受け取ってから読むまでにもrunnerを数周動かす。  pyfltr: allow-comment"""
         world = self.world
         while not world.unread and not world.dead and _send_waits():
             await asyncio.sleep(0)
@@ -297,7 +274,6 @@ class _Engine(FakeBackend):
         async def deliver(value: str) -> None:
             self.world.deliver(value)
 
-        # 前のエンジンがためた追送は、エンジンとともに失われている。  # pyfltr: allow-comment
         self.world.unread.clear()
         await prompt.deliver(deliver)
         session = await super().resume(session_id, Mock(deliver=AsyncMock()), *args, **kwargs)
@@ -330,7 +306,6 @@ class _Engine(FakeBackend):
 
 
 def _send_waits() -> bool:
-    """エンジンへ渡っていない追送があるか。  pyfltr: allow-comment"""
     with _writes_uncounted(), agents_db.connect() as connection:
         return any(row["kind"] == "send" and row["response"] is None for row in agents_db.open_requests(connection, _AGENT))
 
@@ -373,7 +348,6 @@ def _rows(connection: sqlite3.Connection, query: str) -> list[sqlite3.Row]:
 
 
 def _run(world: _World) -> list[str]:
-    """仕事がなくなるまでrunnerを起動し直し、破れた性質を返す。  pyfltr: allow-comment"""
     global _world  # noqa: PLW0603 -- 差し替えた`transaction`が今の実行を見る
     _create()
     _world = world
@@ -568,7 +542,6 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
     if operation == "send-held":
-        # 実行中のturnへ追送を足せないエンジン（AntigravityとOpenCode）の扱いにする。  # pyfltr: allow-comment
         monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
 
     def explore(arrives: int, kill_at: int | None) -> int:

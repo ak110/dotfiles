@@ -80,7 +80,6 @@ def test_push_pending_defers_diverged_history_when_worktree_is_dirty(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """履歴分岐と無関係なdirty差分が同時にある場合、rebaseせずpushを保留する。"""
     repo = tmp_path / "repo with spaces"
     repo.mkdir()
     calls: list[list[str]] = []
@@ -132,7 +131,6 @@ def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """状態変更の成功と、未commitの差分によるpush保留、`atk wi commit`での回復を公開CLIで判定する。  pyfltr: allow-comment"""
     local, peer = _init_diverged_mq_repos(tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(local))
     monkeypatch.chdir(tmp_path)
@@ -174,7 +172,6 @@ def test_push_suppresses_output_of_recovered_first_push(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """最初のpush失敗をfast-forwardと再pushで解消した場合はその出力を表示しない。"""
     repo = tmp_path / "repo"
     repo.mkdir()
     calls: list[tuple[list[str], bool]] = []
@@ -205,7 +202,6 @@ def test_push_reports_output_of_unresolved_first_push(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """最初のpush失敗を解消できない場合は保持した出力を表示する。"""
     repo = tmp_path / "repo"
     repo.mkdir()
     original_error = subprocess.CalledProcessError(
@@ -269,7 +265,6 @@ def test_pull_suppresses_output_of_recovered_first_merge(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """最初のff-only失敗をrebaseで解消した場合はその出力を表示しない。"""
     repo = tmp_path / "repo"
     repo.mkdir()
     calls: list[tuple[list[str], bool]] = []
@@ -374,7 +369,6 @@ def test_mq_sync_recovers_duplicate_terminal_commit(
     agent_environment: bool,
     filename: str,
 ) -> None:
-    """処理日時だけが異なる同一終了はpull・pushのどちらでもupstreamへ揃える。"""
     if agent_environment:
         monkeypatch.setenv("AI_AGENT", "1")
     local, peer = _init_diverged_mq_repos(tmp_path, filename=filename)
@@ -447,7 +441,6 @@ def test_mq_pull_reports_dirty_divergence_without_rewriting(
     assert commands and all(argv[:3] == ["git", "-C", str(local)] for argv in commands)
     assert [argv[-1] for argv in commands] == ["status"]
     assert "untracked.txt" in git_repository.git_output(peer, *commands[0][1:])
-    # 分岐の報告に汎用の同期失敗行を重ねず、原因別の失敗行1本にする。
     assert stderr.count("失敗: ") == 1
     assert "private-notesのpullに失敗した" not in stderr
     lines = stderr.splitlines()
@@ -472,7 +465,6 @@ def test_mq_pull_reports_rebase_failure_and_preserves_state(
     capsys: pytest.CaptureFixture[str],
     filename: str,
 ) -> None:
-    """rebase競合時は中間状態を保持し、競合解消手順を表示する。"""
     notes_root = tmp_path / "notes with spaces"
     notes_root.mkdir()
     local, peer = _init_diverged_mq_repos(notes_root, filename=filename)
@@ -508,11 +500,6 @@ def test_mq_pull_reports_rebase_failure_and_preserves_state(
 def test_conflicting_divergence_keeps_rebase_and_rejects_next_mutation(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Webの同期で競合したrebaseは状態と変更を保持し、次のWebの更新を変更前に拒否する。
-
-    Webの保存はremote同期を省略するため、変更前に確かめないと、rebase中の作業ツリーへ書き込んでから
-    commit時に拒否し、競合の解消中の作業ツリーへ無関係な変更を残す。
-    """
     local, peer = _init_diverged_mq_repos(tmp_path)
     original = "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/example/repo\n---\n\n別の項目\n"
     other = entry_path(local, "20260831-101800-001.md")

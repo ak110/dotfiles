@@ -1,10 +1,6 @@
-"""統合と公開前の照合が使う、WI 1件の処置の区分を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
-import types
-from typing import Any
 
 import pytest
 
@@ -41,7 +37,6 @@ def test_disposition_is_decided_in_one_place(
 
 
 def test_observation_steps_agree_on_one_wi(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """観測待ちのWIを、延期の候補・統合前の照合・公開前の照合・報告の受理のどれでも延期と扱う。  pyfltr: allow-comment"""
     name = "20261222-000000-001.md"
     found = [(tmp_path / name, "repo", _OBSERVED, "processing", "awi")]
     monkeypatch.setattr(lane_deferred.locations, "private_notes_root", lambda: tmp_path)
@@ -55,10 +50,3 @@ def test_observation_steps_agree_on_one_wi(monkeypatch: pytest.MonkeyPatch, tmp_
     assert lane_deferred.integrating_deferred_wis([name], tmp_path, "target", "reviewed", ()) == {name}
     assert lane_deferred.integrating_deferred_problems([name], tmp_path, "target", "reviewed", ()) == []
     assert lane_publication._settlement(tmp_path, frozenset({_OID}), "processing", _OBSERVED, None) == "observation"
-    outcome = types.SimpleNamespace(deferred=[types.SimpleNamespace(awi=name, commit=_OID)])
-    report: Any = types.SimpleNamespace(phase="integrated", outcome=outcome)
-    for treatment, count in (("observe", 0), ("untouched", 0), ("continue", 1)):
-        saved = {"input": {"wis": [{"name": name, "treatment": treatment}]}}
-        record: Any = {"repo": str(tmp_path), "wis": [name], "integration": saved}
-        problems = lane_deferred.reported_deferred_problems(record, report)
-        assert len(problems) == count and all("`outcome.deferred`から外す" in problem for problem in problems)

@@ -1,5 +1,3 @@
-"""dotfilesの公開された起動スクリプトがcwdの実装を選び、子の結果を透過させる契約。"""
-
 import json
 import os
 import pathlib
@@ -70,7 +68,6 @@ def _repositories(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> It
 
 
 def _decode_output(output: bytes) -> str:
-    """PythonのUTF-8出力とcmd.exeのCP932診断をそれぞれ復号する。"""
     try:
         return output.decode("utf-8")
     except UnicodeDecodeError:
@@ -132,7 +129,6 @@ def test_missing_worktree_entry_fails_without_using_installed_success(repositori
 
 # test-copy-contract: cmd.exeが解釈する配布batchのCP932/CRLFという公開ファイル形式を保つ。
 def test_windows_entry_preserves_batch_encoding() -> None:
-    """実行可能なWindowsバッチの文字コードと行末を保つ。"""
     content = (_ROOT / "bin" / "atk.cmd").read_bytes()
     assert content.decode("cp932").startswith("@echo off\r\n")
     assert b"\n" not in content.replace(b"\r\n", b"")

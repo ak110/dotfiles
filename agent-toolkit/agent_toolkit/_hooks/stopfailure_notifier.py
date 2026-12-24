@@ -1,10 +1,4 @@
-"""Claude Code plugin agent-toolkit: StopFailure hook。
-
-ターンがAPIエラーで終了したときに発火する観測専用イベント`StopFailure`のフック。
-出力と終了コードは無視されるため、通知やブロックはできない。
-メインのrate_limitとserver_errorは、Function hooksのturn.completeへ1回限りの再開予約要求を渡す。
-pyfltr: allow-comment
-"""
+"""出力と終了コードは無視されるため、通知やブロックはできない。 pyfltr: allow-comment(外部制約)"""
 
 import json
 lazy import os

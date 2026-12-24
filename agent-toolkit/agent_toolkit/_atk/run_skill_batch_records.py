@@ -40,7 +40,6 @@ def lacks_record(target: PendingTarget) -> bool:
             or session_record_paths.find_codex_records(target["session_id"])
         )
     except OSError:
-        # 読取権限や形式の問題は、不在として待ちを消さずprepareの診断へ渡す。  # pyfltr: allow-comment
         return False
     return False
 

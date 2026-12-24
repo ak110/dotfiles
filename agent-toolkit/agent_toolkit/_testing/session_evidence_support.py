@@ -1,8 +1,3 @@
-"""セッション振り返りの証拠抽出のテストが共有する、Claude Code・Codex・Antigravityの記録の組み立てと出力の読み取り。
-
-`agent-toolkit/skills/atk-mode/scripts/`の照会モードごとのテストが使う。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -21,7 +16,6 @@ from agent_toolkit._testing.helpers import _write_transcript
 
 
 def execution_tool_use(tool_id: str, name: str = "Bash") -> dict[str, object]:
-    """実行ツールのClaude呼び出し記録を返す。"""
     return {
         "type": "assistant",
         "message": {
@@ -32,7 +26,6 @@ def execution_tool_use(tool_id: str, name: str = "Bash") -> dict[str, object]:
 
 
 def timestamped_entry(timestamp: str | None, text: str) -> dict:
-    """任意の時刻を持つClaudeユーザーエントリを作成する。"""
     entry: dict = {"type": "user", "message": {"role": "user", "content": text}}
     if timestamp is not None:
         entry["timestamp"] = timestamp
@@ -70,7 +63,6 @@ def read_jsonl(capsys: pytest.CaptureFixture[str], *, raw: bool = False) -> list
 
 
 ERROR_NEXT_ACTION_RE = re.compile(r"`[^`]+`")
-"""エラーイベントの次の操作が名指す操作（バッククォートで囲んだ引数やコマンド）。"""
 
 
 def print_warnings(main: Callable[[list[str]], int], transcript: pathlib.Path, *arguments: str) -> None:
@@ -88,7 +80,6 @@ AGY_ROOT_SESSION = "0741ee80-54a0-44b4-a070-e288e4a71dc0"
 
 
 def agy_delegation_transcript(tmp_path: pathlib.Path, session_id: str) -> pathlib.Path:
-    """`start_write`でagyの委譲先を起動したClaude transcriptを作成する。"""
     return _write_transcript(
         tmp_path,
         [
@@ -122,7 +113,6 @@ def agy_step(step_index: int, step_type: str, state: str, **fields: object) -> d
 
 
 def usage_record(input_tokens: int, output_tokens: int = 0) -> dict[str, int]:
-    """Claude形式の4成分usageを作成する。"""
     return {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
@@ -156,7 +146,6 @@ def codex_tool_use_entry(
     *,
     tool_name: str = "mcp__agents_server__start",
 ) -> dict:
-    """Codex委譲のtool_useを持つassistantエントリを作成する。"""
     return {
         "type": "assistant",
         "timestamp": timestamp,
@@ -181,7 +170,6 @@ def codex_tool_result_entry(
     *,
     engine: str | None = "codex",
 ) -> dict:
-    """Claude形式のagents_server終了時の結果を作成する。"""
     result = {"threadId": thread_id}
     if engine is not None:
         result["engine"] = engine
@@ -198,7 +186,6 @@ def codex_tool_result_entry(
 
 
 def compaction_entry(timestamp: str, metadata: dict | None = None) -> dict:
-    """Claude Codeのコンパクション境界レコードを作成する。"""
     entry: dict = {"type": "system", "subtype": "compact_boundary", "timestamp": timestamp}
     if metadata is not None:
         entry["compactMetadata"] = metadata
@@ -248,11 +235,6 @@ def codex_item(timestamp: str, payload: dict) -> dict:
 
 
 def tool_call_session(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, long_command: str) -> pathlib.Path:
-    """メイン記録、サブエージェント記録、走査rootの外のCodex委譲先記録にツール呼び出しを持つセッションを書く。
-
-    Codex形式の記録は、Codex CLIのrollout（2026年10月4日の記録）の`function_call`・`custom_tool_call`と
-    その出力の形を写した。
-    """
     root = tmp_path / "project"
     transcript = root / "parent-session.jsonl"
     write_jsonl(
@@ -301,11 +283,6 @@ def tool_call_session(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, l
 
 @pytest.fixture(name="local_time_jst")
 def local_time_jst() -> Iterator[None]:
-    """ローカルタイムゾーンをUTC以外のJST（UTC+9）へ固定し、テスト後に元へ戻す。
-
-    タイムゾーンを省いた時刻の解釈を、テストを実行するホストのタイムゾーン設定で変えないため。
-    `agent_toolkit._testing.pytest_plugin`が登録し、収集順によらず`skills/`配下のテストへ提供する。
-    """
     previous = os.environ.get("TZ")
     os.environ["TZ"] = "JST-9"
     time.tzset()

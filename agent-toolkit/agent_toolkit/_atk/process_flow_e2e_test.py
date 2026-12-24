@@ -1,13 +1,3 @@
-"""候補の一覧からレーンの統合・採否・次の割り当てまでを、公開CLIだけでつないで通す。
-
-前の段のコマンドが作った出力（候補の一覧、所有登録、レビュー表、WIの状態）をそのまま次の段へ渡し、
-段どうしの受け渡しの食い違いを統合の前に検出する。段ごとの分岐の網羅は各モジュールの試験が持つ。
-2026-12-01に巡回を止めた事例を回帰の入力にし、未修正の事例は担当のAWIが直すまで`xfail(strict=True)`で置く。
-WIの背景同期は個別の試験で扱い、この通し試験では公開CLIの明示同期で送り先を更新する。
-実Gitとシェルスクリプトの起動を含むため、CIのLinuxのpytestジョブで実行する（Windowsの試験ジョブは`windows`マーカーだけを選ぶ）。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +27,6 @@ from agent_toolkit._testing.process_flow_support import _review as _review
 from agent_toolkit._testing.process_flow_support import _state as _state
 from agent_toolkit._testing.process_flow_support import _stem as _stem
 
-# 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
 pytestmark = pytest.mark.timeout(120)
 
 
@@ -61,7 +50,6 @@ def test_lane_integration_and_next_assignment(flow: _Flow) -> None:
     head = _implement(flow, record, first)
     _review(flow, record, first)
 
-    # 統合先が前進した場合: 他レーンの先行統合をmergeして検証し、最終化でWIを採用する。  pyfltr: allow-comment
     _advance_target(flow)
     flow.ok("wi", "commit")
     code, result, err = _integrate(flow, record, head)
@@ -71,13 +59,10 @@ def test_lane_integration_and_next_assignment(flow: _Flow) -> None:
     assert _stored(record)["treatments"] == {first: "adopt"}
     assert _state(flow, first) == "adopted"
 
-    # 20261201-153138-001: 統合を終えたlane-01へ次のWIを合流させる。  pyfltr: allow-comment
-    # 稼働中のlane-02と合わせて上限に達していても止めない。  pyfltr: allow-comment
     added = _create_lane(flow, "lane-01", first, third)
     assert added["reused"] and added["started_wis"] == [third]
     assert _stored(record)["wis"] == [first, third] and _stored(waiting)["wis"] == others
 
-    # 並べなかったWIは割当から外れ、別のレーンで始められるinboxへ戻る。  pyfltr: allow-comment
     shrunk = _create_lane(flow, "lane-02", *others[:-1])
     assert shrunk["returned_wis"] == [others[-1]] and _stored(waiting)["wis"] == others[:-1]
     assert _state(flow, others[-1]) == "inbox" and _state(flow, others[0]) == "processing"
@@ -94,13 +79,11 @@ def test_partial_integration_observation_handoff_and_delete(flow: _Flow, monkeyp
     record = _create_lane(flow, "lane-01", first, second)
     head = _implement(flow, record, first)
     _review(flow, record, first)
-    # 公開後の観測まで採否を延期し、未着手のWIはレーンに残して、終えた成果だけを統合する。  pyfltr: allow-comment
     _observation_resume(flow, first, head)
     code, result, err = _integrate(flow, record, head)
     assert code == 0 and result["phase"] == "finalized", err
     assert _state(flow, first) == _state(flow, second) == "processing"
 
-    # 観測を引き渡したWIは割当から外れ、残りのWIのためにレーンを保つ。  pyfltr: allow-comment
     delete = ("lane", "delete", "--lane", "lane-01")
     code, out, err = flow.atk(*delete, "--handoff-observation", first)
     assert code == 1 and not json.loads(out)["removed"], out + err
@@ -119,7 +102,6 @@ def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
     common = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     lock = common / "packed-refs.lock"
     lock.touch()
-    # 他のworktreeの`git pack-refs`などが短い間だけ持つロックを模し、統合の開始後に消す。  pyfltr: allow-comment
     release = threading.Timer(1.5, lock.unlink)
     release.start()
     try:
@@ -133,7 +115,6 @@ def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
 @pytest.mark.cpu_limit(2.0, reason="統合先branchを別のworktreeに持つリポジトリでの統合を公開CLIで通す。")
 def test_integration_uses_worktree_with_target_branch(flow: _Flow) -> None:
     first, record, head = _one_lane(flow)
-    # 主checkoutは作業用のbranchへ移り、統合先のmainは別のworktreeにある。  pyfltr: allow-comment
     git_repository.run_git(flow.repo, "switch", "--quiet", "-c", "work")
     target = flow.tmp / "main-worktree"
     git_repository.run_git(flow.repo, "worktree", "add", "--quiet", str(target), "main")
@@ -155,12 +136,10 @@ def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) ->
     merged = git_repository.git_output(worktree, "rev-parse", "HEAD")
     assert merged != head
 
-    # 候補を作り直す: 前回のmergeを外し、レビューした成果だけのHEADへ戻して再レビューする。  pyfltr: allow-comment
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", head)
     ready.touch()
-    code, result, err = _integrate(flow, record, head, "--restart-review", check=check)
+    code, result, err = _integrate(flow, record, head, check=check)
     assert code == 0 and result["phase"] == "finalized", err
-    # 統合先に入るcommitと、最終化で処置したWIの対応が保たれる。  pyfltr: allow-comment
     assert git_repository.run_git(flow.repo, "merge-base", "--is-ancestor", head, "HEAD").returncode == 0
     assert (flow.repo / "README.md").is_file() and (flow.repo / "src" / "first.py").is_file()
     assert _state(flow, first) == "adopted"
@@ -182,15 +161,13 @@ def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> Non
     code, _, err = _integrate(flow, record, head, "--adopt", second, check=check)
     assert code != 0 and "verification-0" in err, err
     worktree = pathlib.Path(record["worktree"])
-    # 候補を作り直す: secondの成果を外し、firstだけのHEADへ戻して再レビューする。  pyfltr: allow-comment
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", kept)
     ready.touch()
-    code, _, err = _integrate(flow, record, kept, "--restart-review", check=check)
-    assert code != 0 and second in err and "--restart-review" in err, err
+    code, _, err = _integrate(flow, record, kept, check=check)
+    assert code != 0 and second in err and "`--leave <WI>`" in err, err
     assert not (flow.repo / "src" / f"{_stem(flow, first)}.py").exists()
-    code, result, err = _integrate(flow, record, kept, "--restart-review", "--leave", second, check=check)
+    code, result, err = _integrate(flow, record, kept, "--leave", second, check=check)
     assert code == 0 and result["phase"] == "finalized", err
-    # 統合先に入るのはfirstの成果だけで、最終化で採用したのもfirstだけである。  pyfltr: allow-comment
     assert (flow.repo / "src" / f"{_stem(flow, first)}.py").is_file()
     assert not (flow.repo / "src" / f"{_stem(flow, second)}.py").exists()
     assert _state(flow, first) == "adopted" and _state(flow, second) == "processing"
@@ -205,7 +182,7 @@ def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) ->
     hook.parent.mkdir(exist_ok=True)
     hook.write_text(f"#!/bin/sh\nkill -9 $(cat '{pid}')\n", encoding="utf-8")
     hook.chmod(0o755)
-    argv = ("lane", "integrate", "--record", record["record_path"], "--reviewed-head", head)
+    argv = ("lane", "submit", "--lane", record["lane"], "--reviewed-head", head)
     with subprocess.Popen(atk_script(*argv, "--run-verification"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
         pid.write_text(str(process.pid), encoding="utf-8")
         output, _ = process.communicate(timeout=60)
@@ -220,27 +197,23 @@ def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) ->
 
 
 @pytest.mark.cpu_limit(2.0, reason="他レーンによる先行統合の後のマージなしの統合を公開CLIで通す。")
-def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
+def test_submit_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
     first = _add_awi(flow, "first")
     second = _add_awi(flow, "second")
     record = _create_lane(flow, "lane-01", first, second)
     reviewed = _implement(flow, record, first)
     _review(flow, record, first)
     worktree = pathlib.Path(record["worktree"])
-    # 合成候補を統合した別のレーンが、このレーンの前回分を統合先へ入れた。  pyfltr: allow-comment
     git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", reviewed)
     _advance_target(flow)
     git_repository.run_git(worktree, "merge", "--quiet", "--ff-only", "main")
     current = git_repository.git_output(worktree, "rev-parse", "HEAD")
     assert current != reviewed
 
-    unrelated = git_repository.commit_all(flow.repo, "レビューしていない変更")
-    code, _, err = _integrate(flow, record, unrelated, "--no-merge")
-    assert code != 0, "レビューしていないHEADの記録は止める"
-    code, result, err = _integrate(flow, record, reviewed, "--no-merge")
+    code, result, err = _integrate(flow, record, reviewed)
     assert code == 0 and result["phase"] == "finalized", err
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert stored["integration"]["input"]["reviewed_head"] == reviewed
+    assert stored["integration"]["input"]["reviewed_head"] == current
     assert _state(flow, first) == "adopted"
 
 
@@ -267,6 +240,5 @@ def test_dry_run_reports_opening_when_draft_base_is_stale(flow: _Flow) -> None:
         "main",
         base,
     )
-    # 基点の食い違いは警告と原因で示し、投入前レビューに要る冒頭の抽出は出す。  pyfltr: allow-comment
     assert "# 下書きの題" in out, out + err
     assert "src/model.py" in out + err

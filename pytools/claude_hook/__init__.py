@@ -1,4 +1,5 @@
 # 起動と例外処理はagent-toolkitに依存させないため、`agent_toolkit/hook.py`と意図的に重複する。
+# pyfltr: allow-comment(判断の理由)
 
 import importlib
 import io
@@ -14,7 +15,6 @@ _MODULE_NAMES: dict[str, str] = {
 
 
 def _configure_standard_output() -> None:
-    """標準出力と標準エラーをUTF-8へ統一する。"""
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if isinstance(sys.stderr, io.TextIOWrapper):
@@ -22,12 +22,8 @@ def _configure_standard_output() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """サブコマンド名から対象モジュールを解決し`main()`を呼び出す。
-
-    標準入力は生バイト列として本関数で1回だけ読み、UTF-8で厳密にデコードして各モジュールへ渡す。
-    符号化を指定せずPythonが環境から選ぶ文字コードに委ねると、UTF-8で送られたpayload内の非ASCII文字が
-    別の符号化でデコードされ、判定対象の文字列が一致しなくなる。
-    デコードできない入力は判定処理へ渡さず通過扱いで終了する。
+    """符号化を指定せずPythonが環境から選ぶ文字コードに委ねると、UTF-8で送られたpayload内の非ASCII文字が別の符号化でデコ
+    ードされ、判定対象の文字列が一致しなくなる。 pyfltr: allow-comment(判断の理由)
     """
     arguments = sys.argv[1:] if argv is None else argv
     if not arguments or arguments[0] not in _SUBCOMMANDS:

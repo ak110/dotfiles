@@ -41,7 +41,6 @@ def _add_target_branch_filter_arg(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_mq_read_sync_args(parser: argparse.ArgumentParser) -> None:
-    """`atk wi`の読み取り専用サブコマンドへ同期制御オプションを登録する。"""
     sync = parser.add_mutually_exclusive_group()
     sync.add_argument(
         "--skip-pull",

@@ -1,5 +1,3 @@
-"""process-loopのsnapshotの本文の整形。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -49,51 +47,39 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
     steps = []
     for index, stage in enumerate(timeline["stages"]):
         label = _PHASE_LABELS.get(stage["phase"], stage["phase"])
-        if kind := stage.get("blocker_kind"):
-            label = f"{label} ({kind})"
         text = f"{label} {_fmt_clock(stage['at'])}"
         if index:
             text += f"(+{_fmt_or_unrecorded(stage['since_previous_seconds'])})"
         steps.append(text)
     if len(steps) == 1:
         steps.append(f"報告 {UNRECORDED}")
-    wait = timeline["ready_to_integrated_seconds"]
-    if wait is None:
-        wait_text = f"統合準備から統合まで {UNRECORDED}（統合準備の報告なし）"
-    elif timeline["ready_to_integrated_running"]:
-        wait_text = f"統合準備から現在まで {_fmt_duration(wait)}（未統合）"
-    else:
-        wait_text = f"統合準備から統合まで {_fmt_duration(wait)}"
     runs = timeline["verification_runs"]
     failures = timeline["verification_failures"]
     if runs is None or failures is None:
-        verify_text = f"統合時検証 {UNRECORDED}"
+        verify_text = f"取り込みの検証 {UNRECORDED}"
     else:
         failure_times = "・".join(_fmt_clock(stamp) for stamp in failures)
-        verify_text = f"統合時検証 {runs}回・失敗 {len(failures)}回" + (f"（{failure_times}）" if failures else "")
+        verify_text = f"取り込みの検証 {runs}回・失敗 {len(failures)}回" + (f"（{failure_times}）" if failures else "")
     reviews = timeline["review_count"]
     review_text = f"実行レビュー {UNRECORDED}" if reviews is None else f"実行レビュー {reviews}回"
-    ready = timeline["integration_ready_count"]
-    ready_text = f"統合準備 {UNRECORDED}" if ready is None else f"統合準備 {ready}回"
-    counts = f"{ready_text} / {verify_text} / {review_text}"
-    return [f"  段階: {' → '.join(steps)}", f"  {wait_text} / {counts}"]
+    return [f"  段階: {' → '.join(steps)}", f"  {verify_text} / {review_text}"]
 
 
 def _throughput_lines(data: Snapshot) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
     kinds = process_loop_status.kinds_text(win3h["adopted_kinds"])
-    w3_nm = _fmt_count(win3h["adopted_non_merge"], "件")
+    w3_adopted = _fmt_count(win3h["adopted_regular"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")
     w3_add = _fmt_count(win3h["added"], "件")
     w3_rot = _fmt_count(win3h["rotations"], "回")
-    w30_nm = _fmt_count(win30["adopted_non_merge"], "件")
+    w30_adopted = _fmt_count(win30["adopted_regular"], "件")
     w30_all = _fmt_count(win30["adopted_total"], "件")
     w30_add = _fmt_count(win30["added"], "件")
     w30_rot = _fmt_count(win30["rotations"], "回")
     return [
-        f"処理量(3時間): 非マージ採用 {w3_nm}（{kinds}、全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
-        f"処理量(30分): 非マージ採用 {w30_nm}（全採用 {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
+        f"処理量(3時間): 採用 {w3_adopted}（{kinds}、束ねた代表と公開後の確認を含めて {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
+        f"処理量(30分): 採用 {w30_adopted}（束ねた代表と公開後の確認を含めて {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
         *([] if data["supervisor"].get("drain") else [neglect.line(neglect.from_json(data["neglect"]))]),
     ]
 
@@ -128,7 +114,6 @@ def _capacity_lines(data: Snapshot) -> list[str]:
 
 
 def summary_lines(data: Snapshot) -> list[str]:
-    """処理量・キュー・資源の行。レーンの工程ごとの所要は含めない。  pyfltr: allow-comment"""
     waiting = data["supervisor"].get("drain")
     return [*([drain.line(waiting)] if waiting else []), *_throughput_lines(data), *_capacity_lines(data)]
 
@@ -179,7 +164,6 @@ def format_text(data: Snapshot) -> str:
     elif not lanes:
         lines.append("レーンごとの工程: このスーパーバイザーのレーンなし")
     else:
-        # レーン数は対象ごとの「レーン 使用中N/上限M」に出し、ここでは本数を数えない。  # pyfltr: allow-comment
         lines.append("レーンごとの工程:")
         for lane in lanes:
             wi_text = f"{lane['wi_count']}件" if lane["wi_count"] is not None else "?件"
@@ -188,11 +172,9 @@ def format_text(data: Snapshot) -> str:
                 if lane["latest_report_phase"]
                 else "報告なし"
             )
-            waiting_tag = "・統合待ち" if lane["integration_ready"] else ""
-            retry_text = f"、統合準備{lane['integration_ready_count']}回" if lane["integration_ready_count"] else ""
             age_text = _fmt_duration(lane["age_seconds"])
             head = f"- {lane['lane']} [{lane['repo']}:{lane['base_branch']}]"
-            lines.append(f"{head} WI {wi_text} / 経過 {age_text} / {report_text}{waiting_tag}{retry_text}")
+            lines.append(f"{head} WI {wi_text} / 経過 {age_text} / {report_text}")
             lines.extend(_timeline_lines(lane["timeline"]))
     recent = data["recent_integrated_lanes"]
     if recent is None:

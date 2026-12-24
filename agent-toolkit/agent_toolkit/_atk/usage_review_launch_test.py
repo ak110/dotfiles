@@ -1,5 +1,3 @@
-"""活動中の担当が公開CLIで配分を更新し、認証や実費なしで別プロセスの起動先を確かめる。  pyfltr: allow-comment"""
-
 import json
 import time
 
@@ -46,7 +44,6 @@ def _review(tmp_path, capsys, action, *args):
 
 def _save(tmp_path, capsys, review, reason, engine, model):
     source = tmp_path / "decision.json"
-    # Claudeの`reserve_percent`は判定に使わないため、取り置かない値を保存する。  pyfltr: allow-comment
     reserve = None
     decision = {
         "reason": reason,

@@ -1,5 +1,3 @@
-"""結果UWIを必要とする週次作業の、実行記録と週枠の確定。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -67,7 +65,6 @@ def resume(
     stage = (getattr(args, "batch_failure", None) or "").partition(":")[0] or f"execution-{code}"
     if not code and not result_saved(definition, slot, args):
         stage, code = "result-uwi", 1
-    # 子の実行中に別の枠へ進んだ場合は、この実行の結果で次の枠の状態を書き戻さない。  # pyfltr: allow-comment
     schedule = weekly_schedule.read_record(definition.mode)
     if schedule.get("slot") == slot:
         if code:

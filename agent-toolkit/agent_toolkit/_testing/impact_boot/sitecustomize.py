@@ -1,8 +1,3 @@
-"""記録の実行で子孫のPythonが読み、起動した子を試験の起動記録へ書く。  pyfltr: allow-comment
-
-testscopeの`sitecustomize`と同じく、本ファイルが隠す次の`sitecustomize`へ続ける。
-"""
-
 import os
 import sys
 
@@ -13,7 +8,6 @@ def _start() -> None:
     directory = os.environ.get("DOTFILES_IMPACT_LAUNCHES")
     if not directory:
         return
-    # 子が後で自分の`agent_toolkit`を読めるよう、パッケージとしてではなくファイルから読む。  pyfltr: allow-comment
     import importlib.util  # noqa: PLC0415
 
     spec = importlib.util.spec_from_file_location(

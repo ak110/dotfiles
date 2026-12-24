@@ -10,13 +10,9 @@ def _git_succeeds(*arguments: str) -> bool:
 
 
 def compare_base(event: str, current: str, ref: str = "") -> str:
-    """増分を比べる検査（ファイル行数の予算、管理対象の設定の削除）へ渡す比較元のOIDを返す。  pyfltr: allow-comment
-
-    PRは基点を使う。pushはpush前のOIDがcommitとして取得できればそれを使う（祖先かどうかは問わない）。
-    統合候補の一時ブランチは作業ツリーごとに使い回し、push前のOIDは前の候補を指す。
+    """統合候補の一時ブランチは作業ツリーごとに使い回し、push前のOIDは前の候補を指す。
     developのpushと同じ基点で比べて結果を再利用できるよう、候補では`origin/develop`とのmerge-baseを使う。
-    強制pushで取得できない時と初回pushは、その旨を1行出して`origin/develop`とのmerge-baseに戻す。
-    merge-baseも求められなければ空を返し、各検査の既定の比較元に任せる。
+    pyfltr: allow-comment(判断の理由)
     """
     if event == "pull_request":
         return os.environ["PR_BASE_SHA"]
@@ -42,7 +38,6 @@ def compare_base(event: str, current: str, ref: str = "") -> str:
 
 
 def main() -> None:
-    """GitHub Actionsの環境入力から判定結果を出力する。"""
     rust = browser = True
     event = os.environ["EVENT_NAME"]
     reason = "判定できない入力のため全体を実行する。"
@@ -50,9 +45,7 @@ def main() -> None:
     integration = event == "push" and (
         ref in {"refs/heads/master", "refs/heads/develop"} or ref.startswith(("refs/heads/release/", _CANDIDATE_REF_PREFIX))
     )
-    # 全件は統合先・公開・統合候補のpushとPRが持ち、作業ブランチへのpushだけが影響選択を使う。  pyfltr: allow-comment
     pytest_impact = event == "push" and not integration
-    # developのpushの全件は依存の記録も取り、作業ブランチのCIの選定に使う（ci_pytest_fetch.py）。  pyfltr: allow-comment
     pytest_record = event == "push" and ref == "refs/heads/develop"
     if integration:
         reason = "master・develop・release・統合候補のbranchへのpushは全体を実行する。"
@@ -117,7 +110,6 @@ def main() -> None:
             if isinstance(error, subprocess.CalledProcessError) and error.stderr:
                 stderr = error.stderr.decode("utf-8", errors="replace") if isinstance(error.stderr, bytes) else error.stderr
                 detail += f": {stderr.strip()}"
-            # GITHUB_OUTPUTの1行の値としても出すため、元の診断の改行を空白へ揃える。
             reason = "比較元・履歴・差分を確認できないため全体を実行する。理由: " + " ".join(detail.splitlines())
     print(f"Rust={str(rust).lower()}, browser={str(browser).lower()}, pytest_impact={str(pytest_impact).lower()}: {reason}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

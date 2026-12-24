@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import sync_generated_files as subject
+from agent_toolkit._agents_server import tool_arguments
 from agent_toolkit._agents_server.launch_requests import validate_start_inputs
 from agent_toolkit._common import agents_server_tools, context_policy, task_documents
 from agent_toolkit._testing.delegation_contract_support import _generated_input_errors
@@ -19,11 +20,10 @@ def test_runs_all_generators_in_order(monkeypatch) -> None:
 
     monkeypatch.setattr(subject, "run_generator", fake_run)
     monkeypatch.setattr(subject, "sync_quality_principles", lambda: called.append("quality"))
-    monkeypatch.setattr(subject, "sync_return_contracts", lambda: called.append("returns"))
     monkeypatch.setattr(subject, "sync_input_contracts", lambda: called.append("inputs"))
     monkeypatch.setattr(subject, "sync_context_settings", lambda: called.append("context"))
     assert subject.main([]) == 0
-    assert called == ["quality", "returns", "inputs", "context", *subject.GENERATORS]
+    assert called == ["quality", "inputs", "context", *subject.GENERATORS]
 
 
 def test_aggregates_failures_without_stopping(monkeypatch, capsys) -> None:
@@ -35,7 +35,6 @@ def test_aggregates_failures_without_stopping(monkeypatch, capsys) -> None:
 
     monkeypatch.setattr(subject, "run_generator", fake_run)
     monkeypatch.setattr(subject, "sync_quality_principles", lambda: None)
-    monkeypatch.setattr(subject, "sync_return_contracts", lambda: None)
     monkeypatch.setattr(subject, "sync_input_contracts", lambda: None)
     monkeypatch.setattr(subject, "sync_context_settings", lambda: None)
     assert subject.main([]) == 1
@@ -85,7 +84,6 @@ def test_sync_reports_only_changes_it_made(
 
     monkeypatch.setattr(subject, "REPO_ROOT", repo)
     monkeypatch.setattr(subject, "sync_quality_principles", update_contracts)
-    monkeypatch.setattr(subject, "sync_return_contracts", lambda: None)
     monkeypatch.setattr(subject, "sync_input_contracts", lambda: None)
     monkeypatch.setattr(subject, "sync_context_settings", lambda: None)
     monkeypatch.setattr(subject, "run_generator", update_generated)
@@ -147,7 +145,6 @@ def test_input_is_handled_before_generation(monkeypatch, capsys, arguments, code
     calls = []
     monkeypatch.setattr(subject.subprocess, "run", lambda *args, **kwargs: calls.append(args))
     monkeypatch.setattr(subject, "sync_quality_principles", lambda: calls.append("quality"))
-    monkeypatch.setattr(subject, "sync_return_contracts", lambda: calls.append("returns"))
     monkeypatch.setattr(subject, "sync_input_contracts", lambda: calls.append("inputs"))
     monkeypatch.setattr(subject, "sync_context_settings", lambda: calls.append("context"))
     with pytest.raises(SystemExit) as error:
@@ -170,7 +167,6 @@ def test_input_is_handled_before_generation(monkeypatch, capsys, arguments, code
     ],
 )
 def test_input_contract_tracks_declaration_changes(tmp_path: Path, embedded: bool, required: str, optional: str) -> None:
-    """新役割の全入力の追加・削除・改名を同期し、内部手順と入力説明を保つ。"""
     plugin = tmp_path / "agent-toolkit"
     source = task_documents.role_document_directory(plugin) / "new-role.subagent.md"
     source.parent.mkdir(parents=True)
@@ -247,41 +243,27 @@ def test_input_contract_detects_a_changed_continuation(tmp_path: Path) -> None:
 
 
 def test_documented_launch_arguments_match_start() -> None:
-    """共通の渡し方（`delegate/SKILL.md`の1か所）どおりに組んだ引数を`start`が受け付ける。  pyfltr: allow-comment"""
     roles = task_documents.role_document_directory(subject.REPO_ROOT / "agent-toolkit")
     role = "wi-draft-review"
     document = (roles / f"{role}.parent.md").read_text(encoding="utf-8")
     section = document.split(f"<!-- input-contract:{role}:start -->", 1)[1].split(f"<!-- input-contract:{role}:end -->", 1)[0]
     procedure = (subject.REPO_ROOT / "agent-toolkit/skills/delegate/SKILL.md").read_text(encoding="utf-8")
-    preparation = "`agents_server.start`" + procedure.split("`agents_server.start`", 1)[1].split("\n\n", 1)[0]
+    preparation = procedure.split("は先に読まず", 1)[1].split("\n\n", 1)[0]
     role_inputs = {
         name: "値"
         for line in section.splitlines()
         if line.startswith("- 必須入力名: ")
         for name in re.findall(r"`([^`]+)`", line)
     }
-    keys = list(dict.fromkeys(re.findall(r"`([a-z_]+)`", preparation)))
-    assert keys == ["subagent_md_path", "extra_params", "mode", "whole_contract_path"]
-    assert "`mode`は省略" in preparation
-    explicit = re.search(r"`mode: (\w+)`", preparation)
-    assert explicit is not None
-    arguments = {
-        keys[0]: str(roles / f"{role}.subagent.md"),
-        keys[1]: role_inputs,
-        keys[3]: str(roles / "whole-contract.md"),
-    }
-    implicit = agents_server_tools.start_mode("start", arguments)
-    assert implicit is not None
-    validate_start_inputs(implicit, **arguments)
-    declared = agents_server_tools.start_mode("start", {"mode": explicit[1], **arguments})
-    assert declared == implicit
-    validate_start_inputs(declared, **arguments)
-    with pytest.raises(ValueError, match="受理しない.*extra_params.*subagent_md_path"):
-        validate_start_inputs("delegate", prompt="依頼", **arguments)
+    keys = [name for name in dict.fromkeys(re.findall(r"`([a-z_]+)`", preparation)) if name != "start"]
+    assert keys == ["role", "params", "prompt", "whole_contract_path"]
+    arguments = {"role": role, "params": role_inputs, "whole_contract_path": str(roles / "whole-contract.md")}
+    assert set(keys) <= {item.name for item in tool_arguments.START if not item.hidden}
+    assert agents_server_tools.start_mode("start", arguments) == "task"
+    validate_start_inputs("task", **agents_server_tools.canonical_arguments(arguments))
 
 
 def test_input_sync_checks_all_boundaries_before_writing(tmp_path: Path) -> None:
-    """後続の生成境界が欠けても、先行契約を変更しない。"""
     plugin = tmp_path / "agent-toolkit"
     roles = task_documents.role_document_directory(plugin)
     roles.mkdir(parents=True)
@@ -338,8 +320,6 @@ def test_quality_source_updates_every_delivery_target(tmp_path: Path) -> None:
 
 
 def test_quality_sync_failure_stops_downstream_generation(monkeypatch, capsys) -> None:
-    """品質核を同期できないときは、旧本文の配布物を生成する前に原因を返す。"""
-
     def fail() -> None:
         raise ValueError("factsの生成境界が一意でない")
 
@@ -380,146 +360,11 @@ def test_real_split_quality_sources_preserve_generated_body(tmp_path, monkeypatc
     assert target.read_text(encoding="utf-8") == after
 
 
-def test_return_targets_cover_all_roles_and_declared_callers() -> None:
+def test_every_role_declares_one_launch_contract() -> None:
     plugin = subject.REPO_ROOT / "agent-toolkit"
-    sources = {path.name.removesuffix(".subagent.md"): path for path in task_documents.role_documents(plugin)}
-    targets = {role: relative for role, relative, _title, _level in subject.RETURN_TARGETS}
-    assert len(targets) == len(subject.RETURN_TARGETS)
-    # 実行レビューと公開は、返却を本文で受け取れば形が分かるため写しを置かない。  pyfltr: allow-comment
-    assert targets.keys() == sources.keys() - {"exec-review", "publication"} - task_documents.SERVER_LAUNCHED_ROLES
-    declared: dict[str, list[str]] = {}
-    for contract, role in task_documents.launch_contract_documents(plugin):
-        declared.setdefault(role, []).append(contract.relative_to(plugin).as_posix())
-    for role in targets:
-        assert declared.get(role) == [targets[role]], role
-
-
-@pytest.mark.parametrize("role,relative,title,level", subject.RETURN_TARGETS)
-def test_return_contract_sync_tracks_output_only(tmp_path, monkeypatch, role, relative, title, level) -> None:
-    monkeypatch.setattr(subject, "RETURN_TARGETS", ((role, relative, title, level),))
-    plugin = tmp_path / "agent-toolkit"
-    separate = subject.RETURN_SOURCES.get(role)
-    source = plugin / separate if separate else task_documents.role_document_directory(plugin) / f"{role}.subagent.md"
-    target = plugin / relative
-    source.parent.mkdir(parents=True)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    (source.parent / "common-contract.md").write_text("# 共通契約\n", encoding="utf-8")
-    output = (
-        "```text\n固有欄: 旧値\n## 逐語の見出し\n```\n\n"
-        "### 解釈\n\n`common-contract.md`と[共通契約](common-contract.md#共通契約)を参照する。\n"
-    )
-    source.write_text(
-        "# 役割\n\n## 内部手順\n\n非公開の手順。\n\n## 出力\n\n" + output + "\n## 内部の後処理\n\n内部記録。\n",
-        encoding="utf-8",
-    )
-    target.write_text(
-        f"# 呼出側\n\n<!-- return-contract:{role}:start -->\n旧契約\n<!-- return-contract:{role}:end -->\n",
-        encoding="utf-8",
-    )
-    subject.sync_return_contracts(tmp_path)
-    first = target.read_bytes()
-    assert "固有欄: 旧値" in first.decode()
-    assert "非公開の手順" not in first.decode()
-    assert "内部準備" not in first.decode()
-    assert "内部記録" not in first.decode()
-    assert "## 逐語の見出し" in first.decode()
-    assert "#" * (level + 1) + " 解釈" in first.decode()
-    reference = subject.relocate_path("common-contract.md#共通契約", source, target)
-    assert f"[共通契約]({reference})" in first.decode()
-    subject.sync_return_contracts(tmp_path)
-    assert target.read_bytes() == first
-    source.write_text(
-        source.read_text(encoding="utf-8").replace("固有欄: 旧値", "固有欄: 改訂値\n追加固有欄: 追加値"), encoding="utf-8"
-    )
-    subject.sync_return_contracts(tmp_path)
-    assert "固有欄: 改訂値" in target.read_text(encoding="utf-8")
-    assert "追加固有欄: 追加値" in target.read_text(encoding="utf-8")
-    after_output = target.read_bytes()
-    source.write_text(source.read_text(encoding="utf-8").replace("非公開の手順", "改訂した内部手順"), encoding="utf-8")
-    subject.sync_return_contracts(tmp_path)
-    assert target.read_bytes() == after_output
-
-
-def test_return_sync_invalid_boundary_does_not_write_any_target(tmp_path, monkeypatch) -> None:
-    targets = [item for item in subject.RETURN_TARGETS if item[0] not in subject.RETURN_SOURCES][:2]
-    monkeypatch.setattr(subject, "RETURN_TARGETS", targets)
-    for role, relative, _title, _level in targets:
-        source = task_documents.role_document_directory(tmp_path / "agent-toolkit") / f"{role}.subagent.md"
-        source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_text("## 出力\n返却形式。\n", encoding="utf-8")
-        target = tmp_path / "agent-toolkit" / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(f"<!-- return-contract:{role}:start -->\n<!-- return-contract:{role}:end -->", encoding="utf-8")
-    last = tmp_path / "agent-toolkit" / targets[-1][1]
-    last.write_text("境界なし", encoding="utf-8")
-    first = tmp_path / "agent-toolkit" / targets[0][1]
-    before = first.read_bytes()
-    with pytest.raises(ValueError, match="生成境界が一意でない"):
-        subject.sync_return_contracts(tmp_path)
-    assert first.read_bytes() == before
-
-
-def _return_block(text: str, role: str) -> str:
-    return text.split(f"<!-- return-contract:{role}:start -->")[1].split(f"<!-- return-contract:{role}:end -->")[0]
-
-
-def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
-    """実在の全役割文書と呼出側から返却契約を生成し、再実行で変わらず、出力節だけを運ぶことを確かめる。"""
-    skills = subject.REPO_ROOT / "agent-toolkit/skills"
-    for path in skills.rglob("*.md"):
-        target = tmp_path / path.relative_to(subject.REPO_ROOT)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(path.read_bytes())
-    plugin = tmp_path / "agent-toolkit"
-    targets = {role: plugin / relative for role, relative, _title, _level in subject.RETURN_TARGETS}
-    subject.sync_return_contracts(tmp_path)
-    first = {path: path.read_bytes() for path in targets.values()}
-    subject.sync_return_contracts(tmp_path)
-    assert first == {path: path.read_bytes() for path in targets.values()}
-    for role, path in targets.items():
-        generated = _return_block(path.read_text(encoding="utf-8"), role)
-        assert generated.strip(), role
-        assert "required_inputs:" not in generated, role
-
-    role = "ui-ux-review"
-    source = task_documents.require_role_document(plugin, role)
-    target = targets[role]
-    original = source.read_text(encoding="utf-8")
-    added = original.replace("## 出力\n", "## 出力\n\n追加固有欄: 節先頭の返却値\n", 1)
-    source.write_text(added + "\n## 内部の追加節\n\n追加した内部手順。\n", encoding="utf-8")
-    subject.sync_return_contracts(tmp_path)
-    after_addition = target.read_text(encoding="utf-8")
-    assert "追加固有欄: 節先頭の返却値" in after_addition
-    assert "追加した内部手順" not in after_addition
-
-    source.write_text(added.replace("追加固有欄: 節先頭の返却値", "改めた固有欄: 節先頭の返却値"), encoding="utf-8")
-    subject.sync_return_contracts(tmp_path)
-    updated = target.read_text(encoding="utf-8")
-    assert "改めた固有欄: 節先頭の返却値" in updated
-    assert "追加固有欄" not in updated
-    after_wording_change = target.read_bytes()
-    subject.sync_return_contracts(tmp_path)
-    assert target.read_bytes() == after_wording_change
-
-
-def test_return_sync_rejects_worker_procedure_in_output(tmp_path, monkeypatch) -> None:
-    role, relative, title, level = subject.RETURN_TARGETS[0]
-    monkeypatch.setattr(subject, "RETURN_TARGETS", ((role, relative, title, level),))
-    monkeypatch.setattr(subject, "RETURN_SOURCES", {})
-    source = task_documents.role_document_directory(tmp_path / "agent-toolkit") / f"{role}.subagent.md"
-    source.parent.mkdir(parents=True)
-    target = tmp_path / "agent-toolkit" / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(f"<!-- return-contract:{role}:start -->\n<!-- return-contract:{role}:end -->\n", encoding="utf-8")
-    before = target.read_bytes()
-    form = "## 出力\n\n```text\n状態: completed\n```\n\n欄が無い時は「なし」と書く。\n"
-    source.write_text(form + "未読の資料は返却前に回収する。\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="担当の作業手順"):
-        subject.sync_return_contracts(tmp_path)
-    assert target.read_bytes() == before
-    source.write_text(form, encoding="utf-8")
-    subject.sync_return_contracts(tmp_path)
-    assert "状態: completed" in target.read_text(encoding="utf-8")
+    roles = {path.name.removesuffix(".subagent.md") for path in task_documents.role_documents(plugin)}
+    declared = [role for _contract, role in task_documents.launch_contract_documents(plugin)]
+    assert sorted(declared) == sorted(roles - task_documents.SERVER_LAUNCHED_ROLES)
 
 
 def test_input_contract_rejects_worker_procedure_in_caller_input(tmp_path: Path) -> None:

@@ -1,5 +1,3 @@
-"""Codex通知の状態反映と子thread追跡。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,27 +41,22 @@ STOP_PRECOMPACT_HOOK = "precompactHook"
 STOP_COMPACTION = "compaction"
 STOP_UNKNOWN = "unknown"
 
-# `item/started`のうちモデル出力に数えないitem種別。
 # `userMessage`はモデル呼び出しより前に届く入力の記録で、利用上限の失敗はその後に起こり得る。
 # codex-cli 0.157.0の通常のturnでは`userMessage`の後に`reasoning`が届いた（2026年9月26日の実行で確認）。
+# pyfltr: allow-comment(外部制約)
 _NON_MODEL_OUTPUT_ITEM_TYPES = frozenset({"userMessage", "hookPrompt", "contextCompaction"})
 
 
-# Codex CLI 0.148.0のServerRequest schemaで確認した全server-initiated request:
-# item/commandExecution/requestApproval・item/fileChange/requestApproval・
-# item/tool/requestUserInput・mcpServer/elicitation/request・
-# item/permissions/requestApproval・item/tool/call・
-# account/chatgptAuthTokens/refresh・attestation/generate・
-# applyPatchApproval・execCommandApproval。
-# 承認用の公開MCP toolは設けず、readerで必ず応答して非対話で受けたリクエストをfailedへ記録する。
+# Codex CLI 0.148.0のServerRequest schemaで確認した全server-initiated request: item/commandExecution/requestApproval・
+# item/fileChange/requestApproval・item/tool/requestUserInput・mcpServer/elicitation/request・
+# item/permissions/requestApproval・item/tool/call・account/chatgptAuthTokens/refresh・attestation/generate・
+# applyPatchApproval・execCommandApproval。 pyfltr: allow-comment(外部制約)
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 QUOTA_RETRY_INTERVAL = 30.0
 QUOTA_RPC_TIMEOUT = 30.0
 
-# (thread, turn)ごとに観測した圧縮の事実。`turn/completed`で失敗の理由の根拠に使い、取り出して消す。  pyfltr: allow-comment
-# 圧縮前フックの停止と圧縮の完了だけを記録するため、件数は圧縮が起きたturnの数に限られる。  pyfltr: allow-comment
 _TURN_COMPACTION_EVIDENCE: dict[tuple[str, str], dict[str, str]] = {}
 
 
@@ -95,11 +88,6 @@ def _precompact_stop_text(run: object) -> str | None:
 def _classify_stop(
     status: EndStatus, error: Any, evidence: Mapping[str, str], compaction_in_progress: bool
 ) -> tuple[EndStatus, Any]:
-    """依頼していない停止と失敗へ、観測した事実に見合う停止理由を`error`へ残す。  pyfltr: allow-comment
-
-    圧縮前フックの停止と、圧縮のitemが完了する前のturnの終了は、圧縮が停止の原因である事実として扱う。
-    圧縮の完了後の失敗は時間の前後しか分からないため、理由を不明とし、その根拠を残す。
-    """
     base = dict(error) if isinstance(error, dict) else {"message": error} if isinstance(error, str) and error else {}
     if (stop_text := evidence.get("precompact_stop")) is not None and status in {"failed", "interrupted"}:
         return "failed", {
@@ -132,11 +120,6 @@ def _classify_stop(
 
 
 class CodexNotificationsMixin:
-    """Codex通知の状態反映と子thread追跡。
-
-    AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
-    """
-
     async def _handle_notification(
         self: CodexManager,
         message: dict[str, Any],
@@ -150,6 +133,7 @@ class CodexNotificationsMixin:
         ``item/completed``がそれぞれミリ秒単位の必須時刻を持つ。
         監査記録は``docs/development/audit-records.md``の
         「agent-toolkit/agent_toolkit/_agents_server/codex.py：コンパクション計測通知：2026年9月10日」に置く。
+        pyfltr: allow-comment(判断の理由)
         """
         affected: set[str] = set()
         method = message.get("method")
@@ -162,7 +146,7 @@ class CodexNotificationsMixin:
         if client is not None and method in MCP_NOTIFICATIONS:
             recovery = getattr(client, "mcp_recovery", None)
             if recovery is not None and (target := recovery.observe(message)) is not None:
-                # 通知はRPC readerの中で処理する。状態照会の応答を読むreaderを止めない。 pyfltr: allow-comment
+
                 async def reconnect() -> None:
                     try:
                         await recovery.queue_reload(client.request, *target)
@@ -324,8 +308,6 @@ class CodexNotificationsMixin:
             session.status = status
             session.error = error
             session.record_turn_completed()
-            if session.status == "completed":
-                session.codex_attempted_provider_ids = {session.codex_model_provider} if session.codex_model_provider else set()
             result = {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             held_by_result_contract = (
                 changed is None
@@ -351,20 +333,20 @@ class CodexNotificationsMixin:
                 # 未観測の孫sessionが残るturnは、待機表明を完了報告として公開せずに結果を保留する。
                 # 監査記録は`docs/development/audit-records.md`の
                 # 「agent-toolkit/agent_toolkit/_agents_server/codex.py：孫sessionの待機表明と自動再開：2026年10月1日」にある。
-                # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じsessionを再開する。  # pyfltr: allow-comment
+                # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じsessionを再開する。
+                # pyfltr: allow-comment(判断の理由)
                 resume_waits.begin_auto_resume_wait(
                     session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
                 )
                 session.status = "running"
-            elif self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset) or self._hold_provider_failure(session):
+            elif self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset):
                 pass
             elif not resume_waits.is_overload_failure(session):
                 resume_waits.clear_overload_resume(session)
+                self._record_credit_shortage(session, session.error)
             elif (session.availability_checked or session.turn_seq > 1) and resume_waits.begin_overload_resume_wait(
                 session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             ):
-                # 起動の可用性確認を過ぎた後の過負荷は時間の経過で解け得るため、結果を保留して待機後に同じsessionで続ける。
-                # 継続の送信は周回が行う。確認を終える前の過負荷は起動時の候補切替が扱う。  # pyfltr: allow-comment
                 session.status = "running"
             session.compaction_started_at_ms.clear()
         elif method == "hook/completed":
@@ -470,7 +452,6 @@ class CodexNotificationsMixin:
         task.add_done_callback(self._background_tasks.discard)
 
     async def _handle_server_request(self: CodexManager, message: dict[str, Any], client: Any) -> None:
-        """リクエストを受信した接続（`client`）へ応答し、その接続が所有するsessionだけへ失敗を反映する。"""
         method = message.get("method")
         params = message.get("params")
         request_id = message.get("id")
@@ -547,7 +528,6 @@ class CodexNotificationsMixin:
         await self._notify_waiters()
 
     async def _handle_client_failure(self: CodexManager, error: BaseException, client: Any) -> None:
-        """reader異常時に、その接続が所有するsessionのactive turnをfailedへ遷移させて待機者を起こす。"""
         detail = str(error) or error.__class__.__name__
         changed = False
         for session in self._client_sessions(client):
@@ -579,11 +559,9 @@ class CodexNotificationsMixin:
         return [session for session in self.sessions.values() if session.engine == "codex"]
 
     def _client_sessions(self: CodexManager, client: Any) -> list[SessionState]:
-        """共有一覧のCodex sessionのうち、`client`の接続を所有するsessionだけを返す。"""
         return [session for session in self._codex_sessions() if self._clients.get(session.session_id) is client]
 
     def _find_thread_owner(self: CodexManager, thread_id: Any) -> SessionState | None:
-        """直接開始したthreadか、その子孫を所有するCodex sessionを返す。"""
         if not isinstance(thread_id, str):
             return None
         return next(
@@ -686,7 +664,6 @@ class CodexNotificationsMixin:
         elif item_type == "commandExecution":
             command = item.get("command")
             output = item.get("aggregatedOutput")
-            # `timeout`などの実行前置語と`bash -c`の展開は、Claudeの待機回収と同じ区間解析で扱う。
             if (
                 item.get("exitCode") == 0
                 and isinstance(command, str)
@@ -717,7 +694,8 @@ class CodexNotificationsMixin:
             return
 
         async def archive() -> None:
-            # pyfltr: allow-comment 通知処理内で応答を待つとreaderも止まるため、追送側でこのリクエストの終了を待つ。
+            # 通知処理内で応答を待つとreaderも止まるため、追送側でこのリクエストの終了を待つ。
+            # pyfltr: allow-comment(判断の理由)
             try:
                 await client.request("thread/archive", {"threadId": identifier})
             except (AppServerError, OSError, TimeoutError) as error:

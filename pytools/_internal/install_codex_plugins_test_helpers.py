@@ -1,5 +1,3 @@
-"""install_codex_plugins試験の共通fixture・入力と補助関数。"""
-
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -26,8 +24,6 @@ _TOOLKIT_PREFIX = "agent-" + "toolkit"
 
 
 def _hook_entry(**overrides: Any) -> dict[str, Any]:
-    """Codex 0.166.0のHooksListResponse・HookMetadataの公開schemaに沿う登録を返す。"""
-    # 出所: codex app-server generate-json-schemaのv2/HooksListResponse.json。
     hook: dict[str, Any] = {
         "handlerType": "command",
         "command": "atk-hook pretooluse",
@@ -51,7 +47,6 @@ def _hook_entry(**overrides: Any) -> dict[str, Any]:
 def _empty_unused_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(install_codex_plugins.external_web_guidance, "run", lambda _host: False)
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ())
-    # 既存のtoolkit固有シナリオは単一対象へ限定し、2件の導入契約は結合シナリオで検証する。
     monkeypatch.setattr(install_codex_plugins, "_MANAGED_PLUGINS", ("agent-toolkit",))
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: False)
 
@@ -82,7 +77,6 @@ def _empty_unused_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="plugin_env")
 def plugin_env_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Codexの設定とdotfilesを一時ディレクトリへ分離する。"""
     monkeypatch.setattr(install_codex_plugins, "_MANAGED_PLUGINS", ("agent-toolkit",))
     root = tmp_path / "dotfiles"
     (root / ".agents/plugins").mkdir(parents=True)
@@ -182,7 +176,6 @@ def _set_json_responses(
 
 
 def _write_claude_plugin_root(root: Path, version: str) -> None:
-    """安定した起動コマンドの復旧元になる最小のClaude Code plugin cacheを作成する。"""
     (root / ".codex-plugin").mkdir(parents=True)
     (root / ".codex-plugin/plugin.json").write_text(json.dumps({"name": "agent-toolkit", "version": version}), encoding="utf-8")
     (root / "scripts").mkdir()

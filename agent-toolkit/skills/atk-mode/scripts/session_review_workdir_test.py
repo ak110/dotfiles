@@ -1,5 +1,3 @@
-"""準備コマンドが通常起動の領域を確保し、生成物と失敗診断を保持する契約。"""
-
 import json
 import pathlib
 
@@ -23,7 +21,6 @@ def test_prepare_allocates_distinct_workdirs_and_keeps_documents(tmp_path: pathl
 
 
 def test_prepare_allocation_error_is_actionable(tmp_path: pathlib.Path, capsys, monkeypatch) -> None:
-    """領域確保の失敗は成功JSONへ変換しない。"""
     transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
 
     def fail(*args, **kwargs):
@@ -38,7 +35,6 @@ def test_prepare_allocation_error_is_actionable(tmp_path: pathlib.Path, capsys, 
 
 
 def test_prepare_keeps_allocated_directory_on_extraction_failure(tmp_path: pathlib.Path, capsys) -> None:
-    """確保後の抽出失敗は保持先を診断に示す。"""
     transcript = tmp_path / "broken.jsonl"
     transcript.write_bytes(b"\xff")
     assert prepare.main(["--transcript", str(transcript)]) == 2

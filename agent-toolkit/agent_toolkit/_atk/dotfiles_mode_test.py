@@ -1,5 +1,3 @@
-"""atk configと初回bootstrapの永続モードの互換を確認する。"""
-
 import argparse
 
 import pytest

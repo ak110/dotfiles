@@ -1,5 +1,3 @@
-"""共有状態ディレクトリから、保持期限を過ぎたルート、session登録簿、コンパクションの計測記録と起動単位の終了診断を除く掃引。"""
-
 from __future__ import annotations
 
 import datetime
@@ -31,10 +29,6 @@ def sweep_stale_shared_state(
     now: float | None = None,
     instance_max_bytes: int = logging_config.INSTANCE_DIRECTORY_MAX_BYTES,
 ) -> None:
-    """7日を超えて更新されていない共有状態を個別失敗で停止せず回収する。
-
-    起動単位の終了診断は、登録簿と終了時の結果の掃引の後に残る参照元が指すものを保持する。
-    """
     root = _state_paths.state_dir() if state_root is None else state_root
     cutoff = datetime.datetime.now(datetime.UTC).timestamp() if now is None else now
     cutoff -= STALE_SHARED_STATE_SECONDS
@@ -113,9 +107,10 @@ def _older_than(path: pathlib.Path, cutoff: float) -> bool:
 
 
 def _sweep_unused_registry_locks(state_root: pathlib.Path, cutoff: float) -> None:
-    """登録簿のない7日超の会話のロックを、待たずに取得できたときだけ消す。  pyfltr: allow-comment
+    """登録簿のない7日超の会話のロックを、待たずに取得できたときだけ消す。
 
     `wait-locks/`と`hosts/`は登録簿の有無で書き手の生存を判定できないため、この掃引の対象にしない。
+    pyfltr: allow-comment(判断の理由)
     """
     registry = session_registry.registry_directory(state_root)
     try:
@@ -135,9 +130,10 @@ def _sweep_unused_registry_locks(state_root: pathlib.Path, cutoff: float) -> Non
 
 
 def _sweep_unused_result_locks(base: pathlib.Path, state_root: pathlib.Path, cutoff: float) -> None:
-    """結果のロックは会話のディレクトリが動いていてもファイルごとに消す。  pyfltr: allow-comment
+    """結果のロックは会話のディレクトリが動いていてもファイルごとに消す。
 
     結果の取り出しと公開は登録簿のロックで直列化しないため、結果も登録簿もないことを両方が起きない根拠とする。
+    pyfltr: allow-comment(判断の理由)
     """
     registry = session_registry.registry_directory(state_root)
     try:
@@ -190,10 +186,8 @@ def _log_unremovable_lock(lock: pathlib.Path, exc: OSError) -> None:
 
 
 def files_under(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    """`directory`以下のファイル。不在は空とし、列挙の失敗は`OSError`で返す。
-
-    `Path.glob`・`Path.rglob`と既定の`os.walk`は列挙の権限エラーを空の結果にするため、保持の判定には使わない。
-    pyfltr: allow-comment
+    """`Path.glob`・`Path.rglob`と既定の`os.walk`は列挙の権限エラーを空の結果にするため、保持の判定には使わない。
+    pyfltr: allow-comment(外部制約)
     """
 
     def fail(error: OSError) -> None:
@@ -206,10 +200,6 @@ def files_under(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
 
 
 def _sweep_dangling_aliases(state_root: pathlib.Path) -> None:
-    """参照先のrootを失った会話のルート索引を回収する。読めない索引は残す。
-
-    rootの回収と同じ掃引で行い、ツール呼び出しごとの索引の書込では全索引を読まない。
-    """
     try:
         paths = tuple(aliases_directory(state_root).glob("*.json"))
     except OSError:
@@ -236,7 +226,6 @@ def _result_server_instances(base: pathlib.Path) -> set[str]:
 
 
 def _sweep_stale_files(directory: pathlib.Path, cutoff: float, *, keep: Callable[[pathlib.Path], bool] | None = None) -> None:
-    """ディレクトリ直下の期限切れファイルを個別失敗で停止せず削除する。`keep`が真を返すファイルは保持する。"""
     try:
         paths = tuple(directory.iterdir())
     except OSError:
@@ -256,7 +245,6 @@ def _sweep_stale_files(directory: pathlib.Path, cutoff: float, *, keep: Callable
 
 
 def _sweep_stale_compaction(directory: pathlib.Path, cutoff: float) -> None:
-    """期限切れJSONLと対応するlockを対として削除する。"""
     try:
         paths = tuple(directory.iterdir())
     except OSError:

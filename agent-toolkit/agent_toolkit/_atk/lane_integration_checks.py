@@ -1,8 +1,7 @@
 """統合の事前確認で示す、統合時の必須検査の内訳を取得する。
 
-設定を`lane-integration`と別の表に置くのは、旧版の`atk lane integrate`が`lane-integration`の知らないキーを拒否し、
-設定を加えたcommitを統合できなくなるためである。
-pyfltr: allow-comment
+設定を`lane-integration`と別の表に置くのは、旧版の統合の処理が`lane-integration`の知らないキーを拒否し、
+設定を加えたcommitを統合できなくなるためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -25,18 +24,9 @@ class Listing(typing.TypedDict):
     status: typing.Literal["未実行"]
     checks: list[str] | None
     reason: str | None
-    """`checks`を取得できず、内訳が不明な理由。  pyfltr: allow-comment"""
 
 
-def describe(cwd: pathlib.Path, base: str, candidate: str, project: list[list[str]], *, skip: bool = False) -> list[Listing]:
-    """必須検査の各argvへ、一覧取得用のargvが返した検査名を対応させる。検査は実行せず、取得の失敗では例外を出さない。
-
-    `skip`なら、数十秒かかる取得を省く。続く統合が検査を自分で実行し、内訳を読む担当がいない時に使う。
-    pyfltr: allow-comment
-    """
-    if skip:
-        reason = "--omit-check-namesの指定により、内訳を取得していない"
-        return [{"argv": argv, "status": "未実行", "checks": None, "reason": reason} for argv in project]
+def describe(cwd: pathlib.Path, base: str, candidate: str, project: list[list[str]]) -> list[Listing]:
     listers = _listers(cwd, base, candidate) if project else {}
     result: list[Listing] = []
     for argv in project:
@@ -50,7 +40,6 @@ def _key(argv: list[str]) -> tuple[str, ...]:
 
 
 def _listers(cwd: pathlib.Path, base: str, candidate: str) -> dict[tuple[str, ...], object]:
-    """必須検査のargvごとの、一覧取得用の設定。両方のcommitにあれば候補の設定を使う。  pyfltr: allow-comment"""
     found: dict[tuple[str, ...], object] = {}
     for commit in (base, candidate):
         if not _lane_records.git(cwd, "ls-tree", commit, "--", "pyproject.toml"):

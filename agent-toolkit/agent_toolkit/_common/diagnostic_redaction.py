@@ -1,8 +1,6 @@
-"""診断として保存する外部由来の本文から資格情報を伏せる。
-
-接続先や子プロセスが返すエラー本文・標準エラーは、接続や実行時の入力に含めた認証値や環境変数を反射しうる。
-診断ログ・終了診断・失敗診断ファイルへ保存する処理は、保存の直前でこの処理を通す。
+"""接続先や子プロセスが返すエラー本文・標準エラーは、接続や実行時の入力に含めた認証値や環境変数を反射しうる。
 エラーコード、例外型、接続先、session識別子、commit OID、パスは原因調査に使うため保持する。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -163,10 +161,6 @@ def _is_named_secret_value(value: str, *, text: str, value_start: int) -> bool:
 
 
 def contains_secret(text: str) -> bool:
-    """添付の拒否判定向けに、第三者が悪用しうる資格情報を含むか返す。  pyfltr: allow-comment
-
-    診断ログの伏せ字（`redact_secrets`）と規則を共有しつつ、秘匿名の項目に入った数値やコードの識別子代入・式は誤拒否しない。
-    """
     if any(
         pattern.search(text) is not None
         for pattern in (_PRIVATE_KEY, _AUTHORIZATION, _SCHEME_CREDENTIAL, _URL_USERINFO, _QUERY_CREDENTIAL, GITHUB_TOKEN)
@@ -213,10 +207,6 @@ def diagnostic_excerpt(
     collapse_whitespace: bool = False,
     omission: str = "",
 ) -> str:
-    """未切り詰めの診断を伏せてから、指定の単位で切り取る。UTF-8の端で分断した文字は捨てる。
-
-    `omission`は、`tail_chars`で先頭を省いたときに抜粋の前へ付ける印である（印は上限に数えない）。
-    """
     safe = redact_secrets(text)
     if collapse_whitespace:
         safe = re.sub(r"\s+", " ", safe)
@@ -238,10 +228,8 @@ def diagnostic_line_excerpt(text: str, *, line_chars: int, select: Callable[[lis
 
 
 def diagnostic_head(data: bytes, *, limit_bytes: int, reached_read_limit: bool) -> str:
-    """先頭から有界に読んだ本文を伏せてから、UTF-8バイト数で先頭を抜粋する。
-
-    読取の上限に達した時（`reached_read_limit`）だけ、末尾の行が認証値の途中で終わっているか判定できないため転載しない。
-    上限に達しない短い読取は、その時点の出力の全体として扱う。
+    """読取の上限に達した時（`reached_read_limit`）だけ、末尾の行が認証値の途中で終わっているか判定できないため
+    転載しない。 pyfltr: allow-comment(判断の理由)
     """
     if reached_read_limit:
         data = data.rpartition(b"\n")[0]
@@ -249,8 +237,6 @@ def diagnostic_head(data: bytes, *, limit_bytes: int, reached_read_limit: bool) 
 
 
 class ByteDiagnosticLine:
-    """未切り詰めのログ行から、UTF-8バイト数を制限した診断行を作る。"""
-
     def __init__(self, text: str, *, line_bytes: int) -> None:
         self.text = diagnostic_excerpt(text, prefix_bytes=line_bytes)
         self.size = len(self.text.encode()) + 1
@@ -267,11 +253,9 @@ def newest_diagnostic_lines(lines: Sequence[ByteDiagnosticLine], *, total_bytes:
 
 
 RETAINED_BYTES = 8 * 1024 * 1024
-"""全体を伏せるために保持する未加工の本文の上限。
-
-末尾だけを保持して窓の中で秘匿の文脈を推定すると、窓より前で始まる鍵や値の文脈を失う。
-そのため上限までは全体を保持して全体を伏せ、超えた本文は転載しない。
+"""末尾だけを保持して窓の中で秘匿の文脈を推定すると、窓より前で始まる鍵や値の文脈を失う。
 2026-11-22の観測では、管理サービスの世代の標準エラー19件は中央値217バイト、最大637KBだった。
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -297,12 +281,6 @@ def _excerpt(
 
 
 class DiagnosticTail:
-    """出力を受け取った順に保持し、全体を伏せてから末尾を抜粋する。
-
-    `unit`は上限の単位で、"bytes"はUTF-8のバイト数、"chars"は文字数を表す。
-    保持の上限（`RETAINED_BYTES`）を超えた出力は、全体を伏せられないため本文を転載しない。
-    """
-
     def __init__(self, limit: int, *, unit: Literal["bytes", "chars"] = "bytes") -> None:
         self.limit = limit
         self.unit: Literal["bytes", "chars"] = unit
@@ -324,7 +302,6 @@ class DiagnosticTail:
 
 
 def read_diagnostic_tail(stream: BinaryIO, *, limit: int) -> DiagnosticExcerpt:
-    """ファイル全体を伏せてから末尾をUTF-8バイト数で抜粋する。保持の上限を超えるファイルは読まない。"""
     size = stream.seek(0, 2)
     if size > RETAINED_BYTES:
         return _excerpt("", limit=limit, unit="bytes", source_bytes=size, overflowed=True)
@@ -336,10 +313,7 @@ def read_diagnostic_tail(stream: BinaryIO, *, limit: int) -> DiagnosticExcerpt:
 
 
 def exception_excerpt(error: BaseException, *, chars: int = 600) -> str:
-    """例外の理由を伏せて1行にする。子プロセスの失敗では、終了コードだけでなく標準エラーを理由とする。  pyfltr: allow-comment
-
-    標準エラーは、警告やTracebackの後に原因が出るため末尾を残す。
-    """
+    """標準エラーは、警告やTracebackの後に原因が出るため末尾を残す。 pyfltr: allow-comment(判断の理由)"""
     raw = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
     detail = (raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw or "").strip()
     if detail:
@@ -348,6 +322,5 @@ def exception_excerpt(error: BaseException, *, chars: int = 600) -> str:
 
 
 def exception_guidance(error: BaseException) -> str:
-    """例外の理由に、例外が持つ次の操作を続けて1行にする。  pyfltr: allow-comment"""
     action = f"。{NEXT_ACTION_PREFIX}{error.next_action}" if isinstance(error, ActionableError) else ""
     return (exception_excerpt(error) or type(error).__name__) + action

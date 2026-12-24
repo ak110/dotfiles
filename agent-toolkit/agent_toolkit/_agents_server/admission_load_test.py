@@ -1,8 +1,3 @@
-"""ホストの負荷が高い間は新しい担当だけを待たせ、待ちが止まらず、起動が一度に通らないことを確かめる。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,8 +20,6 @@ _WIDE = admission.Limit(32, "agents_concurrency=4x")
 
 
 class _Host:
-    """時計と負荷を持つ模擬のホスト。待つたびに`step`秒進む。  pyfltr: allow-comment"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, root: pathlib.Path) -> None:
         self.now = 1_000_000.0
         self.load = 0.0
@@ -37,7 +30,8 @@ class _Host:
         self.on_tick = lambda: None
         monkeypatch.setattr(admission, "host_load", lambda: (self.load, _CORES))
         clock = lambda: self.now  # noqa: E731
-        # 標準の`time`を変えるとイベントループの時計も進むため、このモジュールの名前だけを替える。  # pyfltr: allow-comment
+        # 標準の`time`を変えるとイベントループの時計も進むため、このモジュールの名前だけを替える。
+        # pyfltr: allow-comment(外部制約)
         monkeypatch.setattr(admission, "time", SimpleNamespace(time=clock, monotonic=clock, time_ns=time.time_ns))
 
     def run(self, name: str) -> None:
@@ -66,7 +60,6 @@ def _host(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> _Host:
 
 
 def test_high_load_holds_new_agents_below_the_raised_limit_until_it_falls(host: _Host) -> None:
-    """人数の上限を4xへ上げて空きがあっても、負荷が高い間は始めず、下がれば始める。  pyfltr: allow-comment"""
     host.run("busy")
     host.load = 12.0
     begun = host.now
@@ -83,7 +76,6 @@ def test_high_load_holds_new_agents_below_the_raised_limit_until_it_falls(host: 
 
 
 def test_agents_continue_and_orchestrators_start_under_high_load(host: _Host) -> None:
-    """負荷で待つ起動が先頭にいても、動いている仕事を続ける追送とオーケストレーターは待たない。  pyfltr: allow-comment"""
     host.run("busy")
     host.load = 40.0
 
@@ -104,7 +96,6 @@ def test_agents_continue_and_orchestrators_start_under_high_load(host: _Host) ->
 
 @pytest.mark.parametrize("queued", [1, 2, 6])
 def test_continuations_pass_every_new_agent_that_waits_on_load(host: _Host, queued: int) -> None:
-    """負荷で待つ新しい担当が何人並んでも、追送は待たず、追送どうしの順は変わらない。  pyfltr: allow-comment"""
     host.run("busy")
     host.load = 100.0
     begun = host.now
@@ -134,7 +125,6 @@ def test_continuations_pass_every_new_agent_that_waits_on_load(host: _Host, queu
 
 
 def test_full_limit_still_keeps_request_order_between_starts_and_continuations(host: _Host) -> None:
-    """人数の上限で待つ起動は、後から来た追送に抜かれない。  pyfltr: allow-comment"""
     host.run("busy")
     limit = admission.Limit(1, "one")
 
@@ -163,7 +153,6 @@ def test_full_limit_still_keeps_request_order_between_starts_and_continuations(h
 
 
 def test_constant_high_load_admits_one_agent_per_interval(host: _Host) -> None:
-    """担当以外の仕事で負荷が下がらなくても、起動は止まらず、間隔ごとに1つだけ始まる。  pyfltr: allow-comment"""
     host.run("busy")
     host.load = 100.0
     host.step = 5.0
@@ -187,18 +176,12 @@ def test_load_without_working_agents_does_not_hold_the_first_agent(host: _Host) 
 
 
 def test_lagging_load_average_does_not_let_the_queue_through_at_once(host: _Host) -> None:
-    """遅れて表れる負荷平均で通し過ぎず、担当1人が1コアを使う20件の起動でも、負荷が線の近くに収まる。
-
-    pyfltr: allow-comment
-    """
     host.run("busy")
     count = 20
-    # 全員が約10秒ごとに確かめる時間の進みにする。  # pyfltr: allow-comment
     host.step = 10 / count
     peak = 0.0
 
     def tick() -> None:
-        # 1分の負荷平均は、動く仕事の数へ60秒の時定数で近づく。  # pyfltr: allow-comment
         nonlocal peak
         host.load += (len(host.running) - host.load) * host.step / 60
         peak = max(peak, host.load)
@@ -220,7 +203,6 @@ def test_lagging_load_average_does_not_let_the_queue_through_at_once(host: _Host
 
 
 def test_waiting_start_reports_the_reason_before_the_caller_gives_up(host: _Host) -> None:
-    """依頼元が応答を待つ上限より先に、担当を作っていないことと理由を返し、待ちの記録を残さない。  pyfltr: allow-comment"""
     host.run("busy")
     with pytest.raises(admission.AdmissionTimeout) as raised:
         asyncio.run(

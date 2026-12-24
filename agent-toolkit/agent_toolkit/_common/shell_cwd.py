@@ -25,13 +25,6 @@ class CwdResolution:
 def bash_invocation_cwds(
     command: str, cwd: str = "", *, effects: bool = False, script_bodies: bool = False, unknown_moves: bool = True
 ) -> Iterator[tuple[BashInvocation, CwdResolution]]:
-    """各呼び出しの実行位置を返す。未知の移動後は不明を保ち、絶対移動で解決を再開する。  pyfltr: allow-comment
-
-    子シェル・パイプ・背景実行・置換の移動は、その作用範囲内だけで追跡する。
-    波括弧と複合文の移動は後続へ渡す。実行環境によって結果が変わる移動を元のcwdへ代用しない。
-    `effects`が真なら`extract_bash_effects`の未知の実行も返す。未知の実行はcwdを移す可能性があるため、
-    後続の相対パスは不明として扱う。`unknown_moves`が偽なら、未知の実行はcwdを移さないとみなす。
-    """
     initial = CwdResolution(cwd, bool(cwd))
     positions: dict[tuple[object, ...], CwdResolution] = {(): initial}
     for invocation in (
@@ -93,10 +86,6 @@ def _apply_cd(tokens: list[str], start: int, current_cwd: CwdResolution) -> CwdR
     return _normalize_relative(target, current_cwd)
 
 
-# 引用符・エスケープで保護されたリテラルなメタ文字を解決済みとして救済する試みは、
-# `--`終端・`pushd`オプション以外の全シェル字句規則の再実装を要する。
-# バックスラッシュ・部分引用・`git -C`引数等で継続的に穴が生じた実績があり、費用対効果に見合わない。
-# メタ文字を含む対象は常に解決不能とし、安全側（過剰block/warn）で運用する。
 def _contains_shell_expansion(value: str) -> bool:
     return any(marker in value for marker in ("\x00", "$", "`", "~", "*", "?", "[", "{"))
 

@@ -1,5 +1,3 @@
-"""update_claude_settingsの基本動作の試験。"""
-
 import codecs
 import json
 import shutil
@@ -38,10 +36,7 @@ def _save_after_read(monkeypatch: pytest.MonkeyPatch, path: Path, latest: str) -
 
 
 class TestUpdateClaudeSettings:
-    """~/.claude/settings.json 向けマージテスト。"""
-
     def test_new_file(self, tmp_path: Path):
-        """settings.json が存在しない場合、managed 設定がそのまま出力される。"""
         result = _run(tmp_path, MANAGED)
         assert result["language"] == "japanese"
         assert result["permissions"]["defaultMode"] == "plan"
@@ -54,7 +49,6 @@ class TestUpdateClaudeSettings:
         assert result["enabledPlugins"]["hookify@claude-plugins-official"] is False
 
     def test_managed_disables_account_synced_dotfiles_plugins(self, tmp_path: Path):
-        """claude.aiのアカウントから同期されたコピーを無効にし、他のプラグインの既存値は保つ。  pyfltr: allow-comment"""
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
         others = {
             "engineering@synced": True,
@@ -274,7 +268,6 @@ class TestUpdateClaudeSettings:
         assert result["env"] == {"FOO": "bar", "CLAUDE_CODE_NO_FLICKER": "1"}
 
     def test_managed_project_files_environment_merges_with_existing_rules(self, tmp_path: Path) -> None:
-        """作業ツリーの環境宣言が、Claude Code組み込みの規則を示す`$defaults`とユーザーの独自設定を保持して届く。"""
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
         declaration = next(item for item in managed["autoMode"]["environment"] if item.startswith("Project files: "))
         existing = {
@@ -293,13 +286,10 @@ class TestUpdateClaudeSettings:
 
 
 class TestHomePlaceholder:
-    """`__HOME__`プレースホルダーがホームディレクトリ絶対パスへ置換されることを検証する。"""
-
     @pytest.mark.windows
     def test_placeholder_replaced_in_string(self, tmp_path: Path):
         managed = {"statusLine": {"command": "__HOME__/.local/bin/claude-statusline statusline"}}
         result = _run(tmp_path, managed)
-        # Git Bashへ渡すcommandは、Windowsでもフォワードスラッシュ表記のホームを使う。
         assert result["statusLine"]["command"] == f"{Path.home().as_posix()}/.local/bin/claude-statusline statusline"
 
     @pytest.mark.windows
@@ -500,7 +490,6 @@ class TestJsoncCommentPreservation:
     @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
     @pytest.mark.parametrize("add_key", [False, True], ids=["scalar", "add-keys"])
     def test_update_preserves_file_encoding(self, tmp_path: Path, encoding: str, add_key: bool):
-        """どちらの書き戻しでもBOMの有無とユーザー設定を保ち、値だけの更新ではコメントも残す。"""
         managed: dict[str, str | int] = {"language": "english"}
         if add_key:
             managed.update({"newKey": "newValue", "cleanupPeriodDays": 180})
@@ -524,10 +513,7 @@ class TestJsoncCommentPreservation:
 
 
 class TestUpdateClaudeConfig:
-    """~/.claude.json 向けの単純上書きマージテスト。"""
-
     def test_new_file(self, tmp_path: Path):
-        """claude.json が存在しない場合、managed 設定がそのまま出力される。"""
         result = _run(tmp_path, {"verbose": True})
         assert result == {"verbose": True}
 
@@ -585,7 +571,6 @@ class TestMergeRecursive:
 
 
 def test_run_fails_without_dotfiles_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """作業ツリーを解決できない場合は配置先へ書き込まず、工程を失敗と数える。"""
     settings_path = tmp_path / "settings.json"
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: None)
     monkeypatch.setattr(mod, "_SETTINGS_PATH", settings_path)

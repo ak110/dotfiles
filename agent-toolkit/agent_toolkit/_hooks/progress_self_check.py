@@ -1,10 +1,11 @@
-"""長時間の作業で、取得済みの根拠と残工程の照合を主体ごとに一定間隔で促す。  pyfltr: allow-comment
+"""長時間の作業で、取得済みの根拠と残工程の照合を主体ごとに一定間隔で促す。
 
 機械注入のターン（タスク完了通知など）にも付ける。委譲先を待つ間に届くターンは主に機械注入で、除くと長い待機の間に点検の契機がなくなる。
 発話の有無によらず前回の通知からの経過時間で判定し、発話が続く間も同じ間隔の点検を保つ。
 期日ごとに全文を出すと通知の量が増えたため（2026年12月6日に改めた）、同じ内容の期日は一文だけを届け、
 前の全文がコンテキストにない圧縮の後は全文を出し直す。
 通知の時刻は点検の実施や内容の十分性を証明しないため、履行を確かめる状態や監視は持たない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -25,8 +26,6 @@ from agent_toolkit._agents_server.progress_findings import (
     observation_status,
     start_status,
     time_overruns,
-    transfer_status,
-    transfers,
 )
 from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
@@ -57,15 +56,12 @@ __all__ = [
     "reset_notice",
     "start_status",
     "time_overruns",
-    "transfer_status",
-    "transfers",
 ]
 
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
 _NOTICE_SCOPE = "progress_self_check"
 _RESERVATION_SECONDS = 120
-# 背景の`atk agents wait`は保持期間1hで1740秒（30分の60秒前）に返る。その完了通知で始まるターンを期日に含める。
 _WAIT_RETURN_TOLERANCE_SECONDS = 60
 _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 
@@ -108,7 +104,6 @@ def answered_wi_notice(session_id: str) -> str:
 
 
 def _orphan_worktree_notice(cwd: object, now: float) -> tuple[str, str]:
-    """登録外worktreeの件数の案内と、一覧を取得できなかったときの診断（詳細）を返す。 pyfltr: allow-comment"""
     if not isinstance(cwd, str) or not pathlib.Path(cwd).is_absolute():
         return "", ""
     try:
@@ -244,7 +239,6 @@ def _render_notice(
     instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
     answered = answered_wi_notice(session_id) if parent_notice else ""
     orphans, orphan_details = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ("", "")
-    # 一覧の診断は件数と長さが変わるため詳細へ分け、求める点検を本文に残す。  pyfltr: allow-comment
     substance = instruction + PROGRESS_SELF_CHECK_RECORDS + orphans
     details = orphan_details.strip()
     whole = substance + orphan_details

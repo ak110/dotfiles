@@ -59,11 +59,6 @@ _TABLE = "wi-abcdef0-20261224-000000-000.exec-review.tsv"
 
 
 def _killed(monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path, *, at: str = "commit", new_file: bool = False) -> None:
-    """後始末を通さずに終わるプロセスで、設定の保存を`at`の段階で止める。
-
-    `record`は控えの置き換え、`write`は設定ファイルの置き換え、`commit`はcommitのそれぞれ直前、`committed`はcommitの直後。
-    pyfltr: allow-comment
-    """
     path = notes / (_SETTINGS_NAME if new_file else SHARED_SETTINGS_FILENAME)
     destination = {"record": notes / ".git" / "agent-toolkit-save.json", "write": path}.get(at)
     replace, commit = atomic_file._replace, interrupted_save._commit
@@ -99,7 +94,6 @@ def _sync_through(via: str, notes: pathlib.Path, remote: pathlib.Path) -> None:
         assert background_sync.run(notes)
         assert background_sync.read_status(notes)["state"] == "synced"
     elif via == "table-checkout":
-        # 表がないことは同期の後に分かる。  # pyfltr: allow-comment
         with pytest.raises(WebInputError, match="保存済みレビュー表を読めません"):
             plans_wi_review.checkout_wi_review(notes, pathlib.Path("2026/12", _TABLE), None, directory=None)
     elif via == "table-save":
@@ -200,7 +194,6 @@ def _assert_edit_is_kept(notes: pathlib.Path, *, staged: bool) -> None:
     assert (path.read_text(encoding="utf-8"), git.git_output(notes, "rev-parse", "HEAD")) == (edited, head)
     assert bool(git.git_output(notes, "diff", "--cached", "--name-only")) == staged
 
-    # 案内の操作で、手で編集した値を残したまま次の保存へ進める。  pyfltr: allow-comment
     targets.commit_entries(notes)
     assert _save(notes, glatasks_list_name="x")
     assert _shared(notes) == json.loads(edited) | {"glatasks_list_name": "x"}

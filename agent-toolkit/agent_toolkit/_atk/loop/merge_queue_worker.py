@@ -1,8 +1,5 @@
-"""マージキューに変更がある間、列の担当を1人だけ動かす。  pyfltr: allow-comment
-
-公開担当の場所だけが起こす。担当が何をするかは、リポジトリの設定が指す手順書にある。
-担当は進むたびに記録先の`progress.log`へ追記し、ここではその更新時刻だけで止まりを見つける。
-設計の経緯は`docs/development/design-release.md`「マージキュー」にある。
+"""担当は進むたびに記録先の`progress.log`へ追記し、ここではその更新時刻だけで止まりを見つける。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -16,7 +13,6 @@ from typing import Any
 from agent_toolkit._atk import lane_merge_queue, merge_queue_settings, publisher
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.wi import branches
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
@@ -33,7 +29,7 @@ def read(directory: pathlib.Path) -> dict[str, dict[str, Any]]:
 
 
 def active(directory: pathlib.Path) -> list[str]:
-    """担当が動いているか、起動の空きを待っているリポジトリ。待つ起動も、取り消されず後で始まる。  pyfltr: allow-comment"""
+    """待つ起動も、取り消されず後で始まる。 pyfltr: allow-comment(判断の理由)"""
     return [name for name, row in read(directory).items() if _in_progress(row)]
 
 
@@ -49,10 +45,6 @@ def advance(
     *,
     draining: bool = False,
 ) -> None:
-    """列を持つリポジトリごとに、担当の起動・終わり・止まりを1つ進める。  pyfltr: allow-comment
-
-    `draining`（終了待ち）の間と、公開担当か巡回の対象から外れた後は、始めた担当の終わりだけを見る。
-    """
     rows = read(directory)
     repositories = publication_scope.repositories()
     for name in {**repositories, **rows}:
@@ -92,7 +84,6 @@ def _advance_one(
             return
         del row["session"]
         row["attempt"] += 1
-        # 列に残りがあれば次の点検で起こす。何も進めずに終わり続ける担当は、間隔を空けて知らせる。  # pyfltr: allow-comment
         if row.pop("queue", None) == _signature(name):
             _failed(row, name, f"担当が列を進めずに終わった（{status}）。記録 {base}", now, notify)
         else:
@@ -110,7 +101,8 @@ def _advance_one(
     base = pathlib.Path(row["launch"]["record"])
     base.mkdir(exist_ok=True)
     signature = _signature(name)
-    # 受け付けた起動は後で始まるため、公開担当や設定が変わっても、同じ引数で結果まで見届ける。  # pyfltr: allow-comment
+    # 受け付けた起動は後で始まるため、公開担当や設定が変わっても、同じ引数で結果まで見届ける。
+    # pyfltr: allow-comment(判断の理由)
     launch = ops.start(_key(name, row), row["launch"]["arguments"])
     if launch.session_id:
         row.update(session=launch.session_id, record=str(base), queue=signature, started=now)
@@ -158,15 +150,8 @@ def _forget_launch(row: dict[str, Any]) -> None:
     del row["since"], row["launch"]
 
 
-def _base_branch(name: str) -> str | None:
-    settings = branches.registry().get(name)
-    return settings.default_branch if settings is not None else None
-
-
 def _signature(name: str) -> str:
-    """列にある枝。空なら担当は要らない。通信はしない。  pyfltr: allow-comment"""
-    branch = _base_branch(name)
-    return "" if branch is None else " ".join(lane_merge_queue.waiting_branches(name, branch))
+    return " ".join(lane_merge_queue.waiting_branches(name, publication_scope.merge_target(name)))
 
 
 def _check_stall(

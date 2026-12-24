@@ -1,5 +1,3 @@
-"""atk agents notifyの公開CLI契約を検証する。"""
-
 import json
 import pathlib
 import re
@@ -7,9 +5,10 @@ import re
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import claude_options, launch_prompts, notice_inbox, notify, shared_layout
-from agent_toolkit._common import agents_db, session_registry, state_paths
+from agent_toolkit._agents_server import claude_options, launch_prompts, notify, shared_layout
+from agent_toolkit._common import agents_db, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import agents_wait_support, legacy_registry
 from agent_toolkit._testing.agents_server_claude_support import _capture_options
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 
@@ -87,7 +86,6 @@ def test_agents_notify_does_not_wait_for_managed_temp_sweep(
     ids=["crlf", "shell-metacharacters"],
 )
 def test_agents_notify_reads_body_file_verbatim(notify_environment: pathlib.Path, tmp_path: pathlib.Path, body: str) -> None:
-    """絶対パスのUTF-8ファイルから本文を原文保持で読み込む。"""
     body_path = tmp_path / "body.txt"
     body_path.write_bytes(body.encode())
 
@@ -165,8 +163,8 @@ def test_saved_notice_survives_lost_success_output(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retry: bool
 ) -> None:
     environment = {"AGENT_TOOLKIT_OWNER_SESSION": "root", "CODEX_THREAD_ID": "child"}
-    session_registry.publish(
-        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="root", state_root=tmp_path
+    legacy_registry.publish(
+        "child", state=legacy_registry.PublicationState.PENDING_RUNNING, launcher_session_id="root", state_root=tmp_path
     )
     body = "受け取った事実を保存"
 
@@ -185,7 +183,9 @@ def test_saved_notice_survives_lost_success_output(
         assert len(list(directory.iterdir())) == 2
 
     def collect() -> list[dict[str, str]]:
-        return notice_inbox.take_notices("root", "child", tmp_path, recipient_session_id="root", owner_status_file="root.json")
+        return agents_wait_support.take_notices(
+            "root", "child", tmp_path, recipient_session_id="root", owner_status_file="root.json"
+        )
 
     assert [_notice_body(notice["body"]) for notice in collect()] == [body] * (2 if retry else 1)
     assert not collect()

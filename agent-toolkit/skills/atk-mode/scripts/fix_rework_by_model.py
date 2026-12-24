@@ -1,9 +1,3 @@
-"""変更を書いたモデルごとに、commitの追加行と、その後のfixに書き換えられた割合を数える。  pyfltr: allow-comment
-
-週次のメタ分析でモデル・effortの選び直しと、要求外の追加の点検の効果を判断する材料にする読み取り専用の集計であり、
-閾値の判定や警告は持たない。commitの識別子と本文は出力せず、件数と割合だけを返す。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -28,10 +22,8 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? ")
 _BLAME_HEADER = re.compile(r"^([0-9a-f]{40}) \d+ \d+", re.MULTILINE)
 _FIELD = "\x1f"
 _RECORD = "\x1e"
-# git blameはfixごとに独立しており、プロセスの起動待ちが大半を占めるため並行させる。  # pyfltr: allow-comment
 _WORKERS = 8
 _WINDOW = datetime.timedelta(days=7)
-# 同じ作業内のレビュー対応による書き換えを除く。  # pyfltr: allow-comment
 _MIN_AGE = datetime.timedelta(hours=3)
 
 

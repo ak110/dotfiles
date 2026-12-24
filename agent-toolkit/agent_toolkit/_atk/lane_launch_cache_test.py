@@ -15,7 +15,6 @@ from agent_toolkit._testing.lane_support import _invoke
 
 
 def _partially_processed(record: dict) -> None:
-    """割当の一部だけを統合で処置した登録へ変える（中断の対象）。  pyfltr: allow-comment"""
     path = pathlib.Path(record["record_path"])
     stored = json.loads(path.read_text(encoding="utf-8"))
     stored.update(wis=["20261201-100000-001.md", "20261201-100000-002.md"], processed_wis=["20261201-100000-001.md"])
@@ -90,7 +89,9 @@ def test_old_launch_cache_blocks_only_recover_when_it_contains_unrecognized_data
         assert ended.value.code == 0 and cleanup["removed"] == ["lane-01"], output.err
         assert not worktree.exists()
         return
-    code, cleanup, stderr = _invoke(capsys, operation, *(("--lane", "lane-01") if operation == "recover" else ()))
+    code, cleanup, stderr = _invoke(
+        capsys, *(("delete", "--suspend", "--lane", "lane-01") if operation == "recover" else (operation,))
+    )
     retained = operation == "recover" and change != "none"
     if not retained:
         assert code == 0, stderr

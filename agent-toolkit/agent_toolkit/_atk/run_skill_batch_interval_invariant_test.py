@@ -1,5 +1,3 @@
-"""自動振り返りの起動入力が、終了契約（完了報告の手順書）と、batchだけの手順書の所在を示すことを検査する。"""
-
 import io
 import json
 import pathlib
@@ -11,7 +9,6 @@ from agent_toolkit import hook
 from agent_toolkit._atk.run_skill_test import _engine_env
 from agent_toolkit._atk.wi.run_skill_scope_invariant_test import _skill_invocation
 
-# pytestがモジュールの属性から取得する共有fixtureを公開する。
 __all__ = ["_engine_env", "_skill_invocation"]
 
 

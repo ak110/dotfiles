@@ -1,9 +1,3 @@
-"""Claude CodeのBashツールが背景実行へ移したコマンドの出力ファイルを、ツール結果の通知文から取り出す。
-
-通知文の例: `Command running in background with ID: <id>. Output is being written to: <path>. You will be notified ...`
-フックと`agents_server`の双方がこの形式を読むため、解析を本モジュールへ集約する。
-"""
-
 from __future__ import annotations
 
 import pathlib

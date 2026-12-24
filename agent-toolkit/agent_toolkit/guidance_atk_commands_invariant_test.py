@@ -1,12 +1,3 @@
-"""出力の案内に書いた`atk`のサブコマンドとオプションが、CLIの定義に実在することを確かめる。
-
-拒否や警告の案内が存在しないオプションを勧めると、読んだ担当やユーザーが案内どおりに直せない
-（2026-12-14、`atk wi edit --body-file`の拒否が`atk wi add`の`--question-file`を案内した）。
-ソースの文字列（f-stringを含む）にある`` `atk ...` ``の形の参照を全て取り出し、サブコマンドの並びと`--`で始まる
-オプションを照合する。`--`より後ろはスクリプトへ渡す引数のため照合しない。
-pyfltr: allow-comment
-"""
-
 import ast
 import dataclasses
 import io
@@ -19,17 +10,10 @@ from agent_toolkit.atk_help_test import _walk_commands
 _PACKAGE = pathlib.Path(__file__).parent
 _REFERENCE = re.compile(r"`(atk [^`]*)`")
 _EMBEDDED = "\x00"
-"""f-stringの埋め込みの位置。
-
-サブコマンド名の位置に入ると、どのサブコマンドか分からないため照合しない。
-pyfltr: allow-comment
-"""
 
 
 @dataclasses.dataclass
 class _LiteralFrame:
-    """隣接文字列リテラルまたはf-string 1塊の収集中状態。  pyfltr: allow-comment"""
-
     start_line: int = 0
     parts: list[tuple[str, str]] = dataclasses.field(default_factory=list)
     candidate: bool = False
@@ -67,7 +51,6 @@ def _flush_frame(frame: _LiteralFrame, found: list[tuple[int, str]]) -> None:
 
 
 def _strings(source: str) -> list[tuple[int, str]]:
-    """文字列リテラルとf-string（埋め込みは`_EMBEDDED`に置き換える）のうち参照を含み得るものを返す。  pyfltr: allow-comment"""
     found: list[tuple[int, str]] = []
     stack: list[_LiteralFrame] = [_LiteralFrame()]
 

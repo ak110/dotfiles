@@ -79,7 +79,6 @@ def _run_public_add(
 
 
 def _patch_cmd_add_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`cmd_add`の対象解決・remote同期・commitを差し替える。"""
     monkeypatch.setattr(
         add_module,
         "resolve_add_target",
@@ -113,10 +112,6 @@ def _choice_argv(tmp_path: pathlib.Path, choices: list[str]) -> list[str]:
 
 
 def _prepare_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """git操作を無効化したprivate-notesディレクトリを用意する。
-
-    既存テスト（`test_flat_add_operation_is_public`等）と同じ差し替え方針に揃える。
-    """
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
     monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
@@ -126,8 +121,6 @@ def _prepare_notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> p
 
 
 def _patch_add_git(monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path, *, failing_prefix: list[str] | None = None) -> None:
-    """対象リポジトリの解決に応答するGit fakeへ差し替える。`failing_prefix`で始まるコマンドは失敗させる。"""
-
     def fake_run(cmd: list[str], *_args: object, **kwargs: object) -> subprocess.CompletedProcess[Any]:
         resp = _fake_git_worktree_remote_response(cmd, repo, kwargs)
         if resp is not None:

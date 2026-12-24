@@ -18,10 +18,11 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
 _RESCAN_SECONDS = 30.0
-"""変更の通知が無くても全件を走査し直す間隔。通知の取りこぼしで一覧が古いまま残る期間の上限とする。"""
 
 _TRUSTED_AGE_NS = 2_000_000_000
-"""解析結果を信用するために必要な、走査開始時刻と更新時刻の差。更新時刻の精度が1秒または2秒（FAT）のファイルシステムでも書き換えを区別できる値とする。"""
+"""更新時刻の精度が1秒または2秒（FAT）のファイルシステムでも書き換えを区別できる値とする。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 _CACHE_VERSION = 3
@@ -32,7 +33,6 @@ def _checksum(entries: dict[str, typing.Any]) -> str:
 
 
 _SAVE_INTERVAL_SEC = 60.0
-"""保存した解析結果を書き直す最短の間隔。最初の保存は間隔を待たない。"""
 
 
 def default_cache_path() -> pathlib.Path:
@@ -148,11 +148,9 @@ class _CacheEntry:
     size: int
     parsed: _ParsedFile
     trusted: bool
-    """更新から2秒以上後に解析しており、無効化キーの一致だけで再利用できるか。"""
     updated_at: str
     digest: str
     ctime_ns: int
-    """更新時刻のISO 8601表記。無効化キーが一致する間は同じ値になるため、解析結果とともに保持する。"""
 
 
 def _warning(path: pathlib.Path, state: str, reason: str, next_action: str) -> dict[str, str]:
@@ -166,7 +164,6 @@ def _warning(path: pathlib.Path, state: str, reason: str, next_action: str) -> d
 
 
 def _unreadable_next_action(path: pathlib.Path) -> str:
-    """ファイル情報または本文の読取に失敗したファイルに対する確認の操作を返す。"""
     return f"{path}が実在し、atk serveを実行するOSアカウントから読み取れる権限になっているかを確認する"
 
 
@@ -186,7 +183,6 @@ class EntryIndex:
         verify_content: bool = False,
         save: bool = True,
     ) -> None:
-        """`save`を偽にすると、保存済みの解析結果を読むだけで書き直さない。  pyfltr: allow-comment"""
         self._save = save
         self._verify_content = verify_content
         self._private_notes = private_notes
@@ -204,18 +200,12 @@ class EntryIndex:
         self._pending: set[pathlib.Path] = set()
 
     def enable_change_tracking(self) -> None:
-        """ファイル監視の変更通知を受ける前提で、変更のない間の全件走査を省く。
-
-        監視が動いていない構成（試験や単発の利用）では呼ばず、毎回全件を走査する。
-        通知の取りこぼしに備え、変更の通知がなくても`_RESCAN_SECONDS`ごとに全件を走査し直す。
-        """
         self._tracking = True
 
     def mark_changed(self) -> None:
         self._changed = True
 
     def verified_texts(self) -> list[tuple[pathlib.Path, str, dict[str, typing.Any], int, bool]] | None:
-        """再起動後に同じ本文の解析結果だけを返す。差があれば通常の索引走査に任せる。  pyfltr: allow-comment"""
         if not self._saved:
             return None
         rows = []
@@ -273,7 +263,6 @@ class EntryIndex:
         records = wi_archive.records(self._private_notes)
         for entry in live:
             if entry.path.name in records:
-                # 一覧を読んだ後に退避された。読んだ内容のまま返し、次の走査で退避後の記録に替わる。  pyfltr: allow-comment
                 if not entry.path.exists():
                     del records[entry.path.name]
                     continue
@@ -401,7 +390,6 @@ class EntryIndex:
         }
 
     def _save_if_due(self) -> None:
-        """解析結果が変わっていれば、最初は直ちに、以後は間隔を置いて保存する。失敗は一覧の取得を失敗させない。"""
         if self._cache_path is None or not self._save or not self._saved_dirty:
             return
         if self._saved_at is not None and time.monotonic() - self._saved_at < _SAVE_INTERVAL_SEC:
@@ -541,7 +529,6 @@ class EntryIndex:
         try:
             state = "inbox" if cached.parsed.frontmatter_broken else entry_state_from_metadata(path, cached.parsed.metadata)
         except ActionableError as error:
-            # 不正なstateの修正先は発生源（`wi/layout.py`）が持つ案内を引き継ぐ。
             warnings.append(_warning(path, state, str(error), error.next_action))
             return real_path, cached, None
         return (

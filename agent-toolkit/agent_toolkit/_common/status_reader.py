@@ -26,8 +26,6 @@ type EndStatus = Literal["completed", "failed", "interrupted"]
 
 @dataclasses.dataclass
 class SessionSnapshot:
-    """読み取れたsessionと、完全な集計を妨げた取得失敗を保持する。"""
-
     sessions: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     failures: list[str] = dataclasses.field(default_factory=list)
 
@@ -73,7 +71,9 @@ def owner_processes_exited(
     resolution: session_registry.SessionResolution,
     state_root: pathlib.Path | None = None,
 ) -> bool:
-    """投影の更新は所有の証拠にせず、記録した実行主体と他の実writerの両方を照合する。 pyfltr: allow-comment"""
+    """投影の更新は所有の証拠にせず、記録した実行主体と他の実writerの両方を照合する。
+    pyfltr: allow-comment(判断の理由)
+    """
     return resolution.phase is session_registry.Phase.INFERRED_END and no_live_writer(session_id, resolution, state_root)
 
 
@@ -115,7 +115,6 @@ def no_live_writer(
                 if not processes:
                     return False
                 writer = processes[0]
-                # pyfltr: allow-comment 旧版の集約状態には目印が無い。世代索引で起動単位を確認し、直接writerと区別する。
                 if writer.exists() and not agents_generation_index.registered_live_writer(state_root, writer.pid):
                     return False
     except OSError, UnicodeError, ValueError:
@@ -124,11 +123,9 @@ def no_live_writer(
 
 
 def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> EndStatus | None:
-    """登録簿が同じか後のturnの確定済み終端か解放を示すとき、その終了状態を返す。 pyfltr: allow-comment
-
-    投影の稼働行は書込主体が消えると更新されずに残るため、行ごとに登録簿の記録と突き合わせる。
+    """投影の稼働行は書込主体が消えると更新されずに残るため、行ごとに登録簿の記録と突き合わせる。
     再開予約中、終了の推定（記録プロセスの不在）、読めない・未登録の記録、前のturnの終端は終端と判定しない。
-    稼働中の担当と正当な後続turnを稼働中のまま残すためである。
+    稼働中の担当と正当な後続turnを稼働中のまま残すためである。 pyfltr: allow-comment(判断の理由)
     """
     try:
         resolution = session_registry.resolve(session_id, state_root=state_root)
@@ -145,7 +142,6 @@ def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.P
         recorded = info.turn_seq
     row_turn = turn_seq if isinstance(turn_seq, int) and not isinstance(turn_seq, bool) else None
     if row_turn is None:
-        # turnを持たない旧形式の行は、後続turnの公開で上書きされない解放だけで終端と判定する。 pyfltr: allow-comment
         if resolution.phase not in session_registry.RELEASED_PHASES:
             return None
     elif recorded is not None and recorded < row_turn:
@@ -183,10 +179,6 @@ def load_root(
     reconcile_registry: bool = True,
     owner_status_file: str | None = None,
 ) -> SessionSnapshot:
-    """同じrootの状態を更新時刻で重複排除し、欠損のある観測には取得失敗を添える。 pyfltr: allow-comment
-
-    稼働中の行は`registry_end_status`で登録簿と突き合わせ、確定した終端・解放があればその状態へ置き換える。
-    """
     snapshot = SessionSnapshot()
     if cutoff is None:
         cutoff = heartbeat_cutoff()
@@ -206,7 +198,6 @@ def load_root(
         if owner_status_file is not None and not is_writer_projection(path, owner_status_file, payload):
             continue
         if "heartbeat_at" in payload and not isinstance(payload["heartbeat_at"], str):
-            # 一覧の旧形式との互換性は保ち、壊れた生存情報を完全な資源集計とは扱わない。
             snapshot.failures.append(f"{root_session_id}/{path.name}: invalid heartbeat_at")
         if not heartbeat_is_current(payload, cutoff):
             if display_time.parse_aware(payload.get("heartbeat_at")) is None:
@@ -230,7 +221,6 @@ def load_root(
                 session.get("updated_at")
             ):
                 snapshot.sessions[session_id] = session
-    # runnerで動く担当の状態はDBだけにあり、状態ファイルへは写されない。  # pyfltr: allow-comment
     snapshot.sessions.update(
         (row["session_id"], row) for row in agents_db.rows(root_session_id, state_root, owner_writer=owner_status_file)
     )
@@ -239,7 +229,6 @@ def load_root(
             if session.get("status") in _ACTIVE_STATUSES and (
                 end := registry_end_status(session_id, session.get("turn_seq"), state_root)
             ):
-                # 行は残し、所有する状態ファイルと委譲元の識別を結果・通知の回収経路に保つ。 pyfltr: allow-comment
                 session["status"] = end
                 session["registry_superseded"] = True
     return snapshot

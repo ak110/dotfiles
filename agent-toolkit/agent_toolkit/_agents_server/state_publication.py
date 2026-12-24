@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-# SessionStateが所有する登録の差分と通知の状態を、このモジュールで更新する。
 import asyncio
 import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from agent_toolkit._agents_server import result_types
-from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
+from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
 from agent_toolkit._agents_server.state_resume import local_now
-from agent_toolkit._common import session_registry
+from agent_toolkit._common.process_identity import ProcessIdentity
 lazy from agent_toolkit._agents_server import state
 
 if TYPE_CHECKING:
@@ -64,13 +62,13 @@ def remove_terminal_listener(listener: Callable[[SessionState], None]) -> None:
 def attach_executor(self: SessionState, pid: int | None) -> None:
     if pid is None or (self.executor_process is not None and self.executor_process.pid == pid):
         return
-    self.executor_process = session_registry.ProcessIdentity.of(pid)
+    self.executor_process = ProcessIdentity.of(pid)
 
 
 async def attach_executor_async(self: SessionState, pid: int | None) -> None:
     if pid is None or (self.executor_process is not None and self.executor_process.pid == pid):
         return
-    self.executor_process = await run_file_operation(session_registry.ProcessIdentity.of, pid)
+    self.executor_process = await run_file_operation(ProcessIdentity.of, pid)
 
 
 def touch(self: SessionState) -> None:
@@ -94,26 +92,18 @@ def touch(self: SessionState) -> None:
             self.retention_deadline = asyncio.get_running_loop().time() + state.RESULT_RETENTION_SECONDS
     else:
         self.retention_deadline = None
-    registry_terminal = self.result_available
+    ended = self.result_available
     event: state.LifecycleEvent | None = None
     if self.status == "running" and not self._lifecycle_running:
         self._lifecycle_running = True
         event = "start"
-    elif registry_terminal and self._lifecycle_running:
+    elif ended and self._lifecycle_running:
         self._lifecycle_running = False
         event = "terminal"
     if event is not None:
         for lifecycle_listener in tuple(state._LIFECYCLE_LISTENERS):
             lifecycle_listener(self, event)
-    if self.publish_registry:
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            self.publish_registration()
-        else:
-            if self._registration_task is None or self._registration_task.done():
-                self._registration_task = loop.create_task(_publish_registration_until_current(self))
-    if not registry_terminal:
+    if not ended:
         self._terminal_notified = False
     elif not self._terminal_notified:
         self._terminal_notified = True
@@ -126,131 +116,3 @@ def touch(self: SessionState) -> None:
         for terminal_listener in tuple(state._TERMINAL_LISTENERS):
             terminal_listener(self)
     notify_touch_listeners(self)
-
-
-async def _publish_registration_until_current(self: SessionState) -> str | None:
-    if not session_registry.owner_process_is_cached():
-        await run_file_operation(session_registry.owner_process)
-    while _registration_parameters(self) is not None:
-        error = await self.publish_registration_async()
-        if error is not None:
-            return error
-    return None
-
-
-async def drain_registration(self: SessionState) -> None:
-    task = self._registration_task
-    if task is not None:
-        await finish_task(task)
-
-
-async def publish_registration_async(self: SessionState) -> str | None:
-    async with self._registration_lock:
-        return await _publish_registration_async(self)
-
-
-async def _publish_registration_async(self: SessionState) -> str | None:
-    if not session_registry.owner_process_is_cached():
-        await run_file_operation(session_registry.owner_process)
-    parameters = _registration_parameters(self)
-    if parameters is None:
-        return None
-    executor = self.executor_process
-
-    def remember(_result: None) -> None:
-        _remember_registration(self, parameters, executor)
-
-    try:
-        await run_file_operation(session_registry.publish, self.session_id, on_success=remember, **parameters)
-    except OSError as error:
-        state._LOG.exception("session登録の保存に失敗しました: session_id=%s cwd=%s", self.session_id, self.cwd)
-        return str(error)
-    return None
-
-
-def publish_registration(self: SessionState) -> str | None:
-    """登録簿を更新し、保存不成立でも開始済みのsessionと通知を失わせない。
-
-    成功した値だけを公開済みとして覚えるため、次の状態更新・flushでも保存を再試行できる。
-    この操作だけでは活動時刻を進めない。
-    """
-    parameters = _registration_parameters(self)
-    if parameters is None:
-        return None
-    try:
-        session_registry.publish(self.session_id, **parameters)
-    except OSError as error:
-        state._LOG.exception("session登録の保存に失敗しました: session_id=%s cwd=%s", self.session_id, self.cwd)
-        return str(error)
-    _remember_registration(self, parameters, self.executor_process)
-    return None
-
-
-def _registration_parameters(self: SessionState) -> result_types.Registration | None:
-    if not self.publish_registry or self.result_delivered:
-        return None
-    registry_state = session_registry.PublicationState.from_status(self.status, result_available=self.result_available)
-
-    launch_info = session_registry.LaunchInfo.of(self)
-    if not (
-        registry_state != self._published_registry_state
-        or self.turn_seq != self._published_registry_turn_seq
-        or (self.engine == "codex" and (self.turn_id or None) != self._published_registry_turn_id)
-        or self.launcher_session_id != self._published_registry_launcher
-        or self.fast_mode != self._published_registry_fast_mode
-        or self.result_contract_recovery_consumed != self._published_registry_result_contract_recovery_consumed
-        or launch_info != self._published_registry_launch_info
-        or self.effort != self._published_registry_effort
-        or self.executor_process != self._published_registry_executor
-        or self.owner_root_session_id != self._published_registry_owner_root
-    ):
-        return None
-    owner = session_registry.owner_process()
-    return {
-        "state": registry_state,
-        "engine": self.engine,
-        "cwd": self.cwd,
-        "model": self.model,
-        "effort": self.effort,
-        "fast_mode": self.fast_mode,
-        "codex_model_provider": self.codex_model_provider,
-        "codex_subscription_provider": self.codex_subscription_provider,
-        "codex_state_provider": self.codex_state_provider,
-        "claude_api_env_file": self.claude_api_env_file,
-        "gemini_connection": self.gemini_connection,
-        "claude_connection": self.claude_connection,
-        "confirmed_connection": self.confirmed_connection,
-        "claude_role": self.claude_role,
-        "model_type": self.model_type,
-        "model_override_record": self.model_override_record,
-        "launch_kind": self.launch_kind,
-        "startup_profile": self.startup_profile,
-        "turn_seq": self.turn_seq,
-        "launch_info": launch_info,
-        "result_contract_recovery_consumed": self.result_contract_recovery_consumed,
-        "started_at": self.started_at,
-        "session_updated_at": self.updated_at,
-        "turn_id": self.turn_id or None,
-        # 先頭を所有サーバーとする順序契約を保つため、所有サーバーの識別を得られない場合は委譲先CLIも載せない。
-        "processes": ()
-        if owner is None
-        else tuple(process for process in (owner, self.executor_process) if process is not None),
-        "owner_root_session_id": self.owner_root_session_id,
-        "launcher_session_id": self.launcher_session_id,
-        "start_observation": self.start_observation,
-    }
-
-
-def _remember_registration(
-    self: SessionState, parameters: result_types.Registration, executor: session_registry.ProcessIdentity | None
-) -> None:
-    self._published_registry_effort = parameters["effort"]
-    self._published_registry_launcher = parameters["launcher_session_id"]
-    self._published_registry_state = parameters["state"]
-    self._published_registry_turn_seq = parameters["turn_seq"]
-    self._published_registry_turn_id = parameters["turn_id"]
-    self._published_registry_fast_mode = parameters["fast_mode"]
-    self._published_registry_result_contract_recovery_consumed = parameters["result_contract_recovery_consumed"]
-    self._published_registry_launch_info = parameters["launch_info"]
-    self._published_registry_executor = executor
-    self._published_registry_owner_root = parameters["owner_root_session_id"]

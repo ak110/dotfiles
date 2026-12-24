@@ -17,7 +17,6 @@ from pytools._internal.prune_installation_test_helpers import maintain, prepare
 
 @pytest.mark.parametrize(("mode", "npm_fails"), [("minimal", False), ("minimal", True), ("full", False)])
 def test_npm_prune_uses_installed_node_without_configured_version(tmp_path, monkeypatch, mode, npm_fails):
-    """minimalの設定はNodeの版を持たないため、導入済みの版のnpmでNode削除前に整理し、失敗時は削除へ進まない。"""
     normal_lookup = prune_installation.shutil.which
     real_resolve = common.resolve_executable
     _, calls = prepare(tmp_path, monkeypatch, mode)
@@ -37,7 +36,6 @@ def test_npm_prune_uses_installed_node_without_configured_version(tmp_path, monk
 
     def execute(command, **kwargs):
         if command[0] == str(npm) and mode == "minimal":
-            # aws.tqzh.tkのminimalで観測したshimの応答。設定がNodeの版を持たないため、どの引数でも失敗する。
             calls.append(command)
             return subprocess.CompletedProcess(command, 1, "", "mise ERROR No version is set for shim: npm")
         if command[: len(uninstall)] == uninstall and npm_fails:
@@ -94,7 +92,6 @@ def test_minimal_without_node_skips_npm_prune(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("npm_fails", [False, True])
 def test_minimal_prunes_npm_outside_mise_without_shims(tmp_path, monkeypatch, npm_fails):
-    """fullで導入した先がmise以外のnpm（nvm、OSのNodeなど）でも、minimalでNode削除前に外し、失敗時は削除へ進まない。"""
     normal_lookup = prune_installation.shutil.which
     _, calls = prepare(tmp_path, monkeypatch, "minimal")
     shims = tmp_path / "mise-data" / "shims"
@@ -130,6 +127,7 @@ def test_minimal_prunes_npm_outside_mise_without_shims(tmp_path, monkeypatch, np
     command = calls[system_uninstalls[0]]
     assert set(command[3:]) == {"opencode-ai", "@google/gemini-cli", "aws-cdk"}
     # OSのnpmは`#!/usr/bin/env node`で起動するため、PATHにshimが残るとnodeのshimが失敗する。
+    # pyfltr: allow-comment(外部制約)
     child_path = environments[system_uninstalls[0]]["PATH"].split(os.pathsep)
     assert str(system) in child_path
     assert str(shims) not in child_path

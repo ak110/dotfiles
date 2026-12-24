@@ -1,9 +1,3 @@
-"""配布物のmanifest（plugin.json）を読む各箇所の、読めないときの扱いを固定する。
-
-manifestが無い、JSONとして読めない、objectでない、必要な項目が無い、の4つの状態で、
-各箇所が呼び出し側の意味（不明表示、偽判定、致命的な失敗、専用例外への変換）を保つことを確かめる。  pyfltr: allow-comment
-"""
-
 import asyncio
 import json
 import pathlib

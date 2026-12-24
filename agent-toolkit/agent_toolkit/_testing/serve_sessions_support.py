@@ -32,7 +32,6 @@ def _context(tmp_path: pathlib.Path, **kwargs: typing.Any) -> sessions.SessionsC
 
 
 def _claude_record(tmp_path: pathlib.Path, project: str = "-home-aki-proj") -> pathlib.Path:
-    """Claude Codeのセッション記録1件を作成する。"""
     return _write(
         tmp_path / "claude" / "projects" / project / "11111111-2222-3333-4444-555555555555.jsonl",
         [
@@ -65,7 +64,6 @@ def _claude_record(tmp_path: pathlib.Path, project: str = "-home-aki-proj") -> p
 
 
 def _codex_record(tmp_path: pathlib.Path) -> pathlib.Path:
-    """Codexのロールアウト記録1件を作成する。"""
     return _write(
         tmp_path
         / "codex"
@@ -148,10 +146,6 @@ def _load_remote_helper() -> typing.Any:
 
 
 def _helper_runner(environment: dict[str, str], *, only_op: str | None = None) -> sessions.SshRunner:
-    """実際のリモートヘルパーを`environment`の環境で子プロセスとして起動する単発SSHの代替を返す。
-
-    `only_op`を渡すと、それ以外の操作の呼び出しをテストの失敗にする。
-    """
     helper = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "atk_serve_sessions_remote_helper.py"
 
     async def runner(_host: str, op: str, args: list[str]) -> str:
@@ -205,7 +199,6 @@ def _connected_client(context: sessions.SessionsContext, host: str) -> tuple[ses
 
 
 def _no_user_corpus(root: pathlib.Path) -> dict[str, pathlib.Path]:
-    """発話を持つ記録と持たない記録（Claude Code本体・サブエージェント・Codex）を作成する。"""
     projects = root / ".claude" / "projects" / "repo"
     spoken = _write(projects / "spoken.jsonl", [{"type": "user", "message": {"content": "やあ"}}])
     silent = _write(projects / "silent.jsonl", [{"type": "permission-mode"}, {"type": "system", "subtype": "x"}])

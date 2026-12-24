@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import datetime
 import json
@@ -12,26 +11,21 @@ import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import result_types, shared_layout, shared_roots, state
-from agent_toolkit._agents_server import status_file as subject
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import atomic_file
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend
 
 
 async def _wait_now(manager: server_manager.AgentsServerManager) -> dict[str, typing.Any]:
-    """待機せずに現在の終了状態を返すwaitを発行する。"""
     return await manager_conversation.wait(manager, once=True)
 
 
 class _WindowsAccessDenied(PermissionError):
-    """Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。"""
-
     winerror = 5
 
 
 def _completed_with_retention_deadline(session_id: str, tmp_path: pathlib.Path, *, turn_seq: int = 0) -> state.SessionState:
-    """完了した結果を持ち、0.03秒後に保持期限へ達するsessionを返す。"""
     session = state.SessionState(session_id, str(tmp_path), announced=True, turn_seq=turn_seq)
     session.status = "completed"
     session.agent_message = "完了"
@@ -41,12 +35,11 @@ def _completed_with_retention_deadline(session_id: str, tmp_path: pathlib.Path, 
     return session
 
 
-def _root_writer(sessions: dict[str, state.SessionState], tmp_path: pathlib.Path) -> subject.StatusFileWriter:
-    return subject.StatusFileWriter(
+def _root_writer(sessions: dict[str, state.SessionState], tmp_path: pathlib.Path) -> legacy_status_files.StatusFile:
+    return legacy_status_files.StatusFile(
         sessions,
         shared_roots.StatusFileIdentity("root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
 
 
@@ -85,7 +78,7 @@ def _terminal_parent(tmp_path: pathlib.Path, status: result_types.ResumeStatus) 
     return session
 
 
-def _shown_sessions(writer: subject.StatusFileWriter) -> dict[str, str]:
+def _shown_sessions(writer: legacy_status_files.StatusFile) -> dict[str, str]:
     payload = json.loads(writer.path.read_text(encoding="utf-8"))
     return {item["session_id"]: item["status"] for item in payload["sessions"]}
 
@@ -94,12 +87,11 @@ def _use_candidates(monkeypatch: pytest.MonkeyPatch, *candidates: tuple[str, str
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: list(candidates))
 
 
-def _status_writer(tmp_path: pathlib.Path) -> subject.StatusFileWriter:
-    return subject.StatusFileWriter(
+def _status_writer(tmp_path: pathlib.Path) -> legacy_status_files.StatusFile:
+    return legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root", "root.json", None),
         state_root=tmp_path,
-        aggregate_seconds=0,
     )
 
 
@@ -197,8 +189,6 @@ class _DelayedUnavailableStatusBackend(_FakeStatusBackend):
 
 
 class _ReplaceRefusal:
-    """指定先への置換だけを、Windowsの継続するアクセス拒否として共通保存の置換段階で失敗させる。"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, destination: pathlib.Path) -> None:
         self.destination = destination
         self.active = True
@@ -219,7 +209,6 @@ async def _until(condition: typing.Callable[[], bool]) -> None:
 
 
 def _replace_failure_logged(log_text: str, destination: pathlib.Path) -> bool:
-    """置換元の一時ファイルと置換先を、同じ失敗の診断として読めるかを返す。"""
     source = f"'{destination.parent}/.{destination.name}."
     return f"{source}" in log_text and f".tmp' -> '{destination}'" in log_text
 
@@ -227,7 +216,6 @@ def _replace_failure_logged(log_text: str, destination: pathlib.Path) -> bool:
 class _TerminalBeforeResponseBackend(FakeBackend):
     async def start(self, *args: typing.Any, **kwargs: typing.Any) -> state.SessionState:
         session = await super().start(*args, **kwargs)
-        session.publish_registry = True
         session.status = "completed"
         session.agent_message = "応答前の報告"
         session.record_turn_completed()

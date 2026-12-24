@@ -15,7 +15,6 @@ from agent_toolkit._testing.history_compare_support import _repo as _repo
 def test_conflict_resolution_requires_explicit_and_unique_mapping(
     repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], violation: str
 ) -> None:
-    """競合解消で変わったcommitだけを明示し、件名・変更パス・相対順の対応を公開された呼び出し手段で検収する。"""
     base = _git(repo, "rev-parse", "HEAD")
     first = _commit(repo, "first.txt", "旧変更", "一つ目")
     old_head = _commit(repo, "second.txt", "通常変更", "二つ目")
@@ -80,7 +79,6 @@ def test_rebase_cli_accepts_only_equal_complete_series(
 
 
 def test_rebase_accepts_changed_context_and_hunk_position(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    """上流が周辺行と位置を変えても、変更行が同じなら対応として受理する。"""
     base = _commit(repo, "content.txt", "前\n対象\n後\n", "準備")
     old_head = _commit(repo, "content.txt", "前\n修正\n後\n", "修正")
     _git(repo, "checkout", "-b", "context", base)
@@ -121,7 +119,6 @@ def test_rebase_maps_repeated_patch_only_in_same_order(repo: pathlib.Path, tmp_p
 def test_resolved_conflict_accepts_follow_up_of_new_upstream_file(
     repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """統合先で新しく入ったファイルへの追随を含む競合解消を受理し、増えたパスを成功出力へ示す。"""
     base = _commit(repo, "shared.txt", "共通\n", "準備")
     resolved = _commit(repo, "shared.txt", "レーン変更\n", "名称を改める")
     _git(repo, "checkout", "-b", "upstream", base)
@@ -144,7 +141,6 @@ def test_resolved_conflict_accepts_follow_up_of_new_upstream_file(
 def test_resolved_conflict_accepts_follow_up_of_upstream_rename(
     repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], old_path_remains: bool
 ) -> None:
-    """統合先の改名へ追随した競合解消を受理して旧パスと新パスを示し、旧パスが統合先に残る場合は拒否する。"""
     base = _commit(repo, "shared.txt", "共通\n", "準備")
     resolved = _commit(repo, "shared.txt", "レーン変更\n", "名称を改める")
     _git(repo, "checkout", "-b", "upstream", base)
@@ -179,8 +175,6 @@ def test_resolved_conflict_accepts_follow_up_of_upstream_rename(
 def test_rebase_repeated_patch_boundaries_and_rejection_keeps_output(
     repo: pathlib.Path, tmp_path: pathlib.Path, variant: str
 ) -> None:
-    """繰り返し系列は競合解消を含めて位置で検収し、並びの崩れと曖昧な省略は既存の出力を変えずに拒否する。"""
-
     base = _commit(repo, "content.txt", "基準\n", "基準の内容")
     first = _commit(repo, "content.txt", "導入\n", "導入")
     restored = _commit(repo, "content.txt", "基準\n", "対照へ復元")
@@ -297,7 +291,6 @@ def test_history_compare_rejects_whitespace_only_content_change(
     output = tmp_path / f"{operation}.json"
     assert _compare(repo, output, operation, (base, old_head, new_base, new_head)) == 1
     assert not output.exists()
-    # pyfltr: allow-comment 失敗の案内は、その操作で受け付ける指定か手順書の正規の経路だけを示す。
     guidance = capsys.readouterr().err
     if operation == "rebase":
         assert "--resolved-conflictへ反復指定" in guidance and "--exclude-pathへ反復指定" in guidance
@@ -309,7 +302,6 @@ def test_history_compare_rejects_whitespace_only_content_change(
 def test_rebase_rejects_resolved_conflict_with_same_content_after_parent_change(
     repo: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """3-way適用で同じ内容になる競合解消commitを指定しても内容変化としては扱わない。"""
     base = _commit(repo, "content.txt", "a\nb\nc\nd\ne\n", "準備")
     old_head = _commit(repo, "content.txt", "A\nb\nc\nd\nE\n", "解消")
     _git(repo, "checkout", "-b", "rewritten", base)

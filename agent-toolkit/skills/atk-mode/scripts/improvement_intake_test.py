@@ -71,7 +71,7 @@ def test_invalid_draft_and_saved_state_have_distinct_recovery(tmp_path, monkeypa
     (tmp_path / "improvement-intake.json").write_bytes(body.read_bytes())
     assert improvement_intake.main(["list", "--target-repo", "repo"]) == 2
     error = capsys.readouterr().err
-    assert "原本を保全し、破損前の正常な受付記録から復元" in error and invalid not in error
+    assert "そのファイルを残し、破損前の正常な受付記録から復元" in error and invalid not in error
 
 
 def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, monkeypatch, capsys):
@@ -302,7 +302,6 @@ def test_record_event_refuses_repeated_singleton_options_before_opening_storage(
 
 
 def test_unsorted_improvements_are_listed_and_decided_together(tmp_path, monkeypatch, capsys):
-    """スーパーバイザーが原文だけを保存した受付は、対象のリポジトリを決めずに一覧と処置ができる。  pyfltr: allow-comment"""
     monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     intake_status.capture_unsorted(

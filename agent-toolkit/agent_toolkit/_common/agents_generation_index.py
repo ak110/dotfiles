@@ -41,7 +41,6 @@ _REOPEN_LIMIT = 20
 
 @contextlib.contextmanager
 def _index_lock(directory: pathlib.Path) -> Generator[pathlib.Path]:
-    # 索引の記録を読む側が、名前空間の違う管理サービスの生存を印で判定できるようにする。  # pyfltr: allow-comment
     service_alive.register(directory)
     lock = directory / "generations.lock"
     for _attempt in range(_REOPEN_LIMIT):
@@ -49,7 +48,6 @@ def _index_lock(directory: pathlib.Path) -> Generator[pathlib.Path]:
         try:
             handle = lock.open("a+", encoding="utf-8")
         except FileNotFoundError:
-            # pyfltr: allow-comment 使い終わった隔離領域の削除（service_prune）と重なった時は、作り直した領域で取り直す。
             continue
         with handle:
             file_lock.acquire_lock(handle)
@@ -133,7 +131,6 @@ def _cached_current(path: pathlib.Path, stamp: _IndexStamp) -> dict[str, Any] | 
         if cached is not None:
             os.close(_index_cache.pop(path)[0])
 
-    # 時計が戻っても、保持中のinodeは別の索引に再利用されない。  # pyfltr: allow-comment
     try:
         fd = os.open(path, os.O_PATH)
     except OSError:
@@ -160,10 +157,10 @@ def _cached_current(path: pathlib.Path, stamp: _IndexStamp) -> dict[str, Any] | 
 
 def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
     with _index_lock(directory) as path:
-        # 原子的置換を行うLinuxの読み取りだけを再利用し、変更を決める側は毎回本文を読む。  # pyfltr: allow-comment
+        # 原子的置換を行うLinuxの読み取りだけを再利用し、変更を決める側は毎回本文を読む。
+        # pyfltr: allow-comment(判断の理由)
         if sys.platform == "linux" and (stamp := _file_stamp(path)) is not None:
             mtime, ctime = stamp[-2:]
-            # 秒精度のファイルシステムでは、同じ秒の置換や更新を見落とさないよう直近の本文は毎回読む。  # pyfltr: allow-comment
             coarse = mtime % _SECOND_NS == 0 or ctime % _SECOND_NS == 0
             if not coarse or max(mtime, ctime) // _SECOND_NS < time_ns() // _SECOND_NS:
                 return _cached_current(path, stamp)
@@ -182,15 +179,6 @@ class NonAcceptingObservation(NamedTuple):
 
 
 def observe_non_accepting(directory: pathlib.Path) -> NonAcceptingObservation | None:
-    """共有領域の索引から、受付中でない生存確認済みの登録数と判定不能の登録を返す。  pyfltr: allow-comment
-
-    原子的に保存された索引の1版だけを読み、受付や資源の状態は変更しない。
-    索引のない領域や判定不能の登録を、確認済みの0件と区別する。
-    公開前の予約（`ready`が偽で`process`欄の無い項目）は、起動した世代が書く受付記録のプロセスで判定する。
-    受付記録のファイルが無い予約は、まだプロセスを起動していないため数えない。
-    公開済みなのに`process`欄の無い項目、辞書でない項目、`process`が空の受付記録は壊れた記録として判定不能に数える。
-    予約の記録は、同じ版の旧内容が新しい順序で予約し直すのを防ぐため索引から消さない。
-    """
     try:
         data = _read_index(directory / "generations.json", allow_missing=False)
         current = data["current"]
@@ -287,7 +275,7 @@ def _generation_process_liveness(value: object, *, unknown_start: bool | None) -
         if process.status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
             return False
         if os.name == "nt":
-            # FILETIMEとpsutilのfloat秒で丸めが異なる。書込許可でなく生存側に倒す判定に限る。pyfltr: allow-comment
+            # FILETIMEとpsutilのfloat秒で丸めが異なる。 pyfltr: allow-comment(外部制約)
             return abs(process.create_time() - (started - _WINDOWS_EPOCH) / 10_000_000) <= 0.00001
         try:
             actual = process_identity.start_id(process)

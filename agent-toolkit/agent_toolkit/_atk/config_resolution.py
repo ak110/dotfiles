@@ -45,7 +45,6 @@ _BUDGET_PREVIEW = contextvars.ContextVar("budget_preview", default=False)
 
 @contextlib.contextmanager
 def budget_preview() -> Generator[None]:
-    """表示のために接続順を調べる間は、未精算の仮計上を更新せずに予算へ含める。  pyfltr: allow-comment"""
     with _BUDGET_PREVIEW.set(True):
         yield
 
@@ -88,13 +87,6 @@ def payg_budget_status(
     refresh_peers: bool = False,
     include_reservations: bool = True,
 ) -> payg_budget.PaygBudgetStatus:
-    """従量課金の週次予算の判定を返す。
-
-    `include_peers`は、同じアカウント名を設定したremote_hostsの端末の使用額を合算するかを選ぶ。
-    他端末へ自端末分の使用額を返す`atk config snapshot`は合算しない値を使う。
-    可否は、この端末の財布に仮計上した未確定の見込み額も含めて判定する。
-    pyfltr: allow-comment
-    """
     raw_budget = resolve_mutable_setting(payg_budget.budget_setting_key(engine))
     codex_payg = resolve_mutable_setting("codex_payg_provider")
     account = payg_budget.parse_account(resolve_mutable_setting(payg_budget.account_setting_key(engine)))
@@ -114,7 +106,6 @@ def payg_budget_status(
 
 
 def payg_turn_fits(engine: str, *, model: str | None, role: str) -> bool:
-    """従量課金の新しいturnを、今の週予算と使用額で始められる見込みかを返す。 pyfltr: allow-comment"""
     status = payg_budget_status(engine, refresh_peers=True, include_reservations=False)
     return payg_spending.default().fits(status, model, role)
 
@@ -122,11 +113,6 @@ def payg_turn_fits(engine: str, *, model: str | None, role: str) -> bool:
 def open_payg_turn(
     engine: str, *, launch: str, turn: str, model: str | None, role: str, session_id: str | None = None
 ) -> payg_spending.Turn:
-    """従量課金の新しいturnの見込み額を、最新の週予算と使用額で仮計上する。
-
-    開始しない場合は`payg_spending.Refused`を送出する。
-    pyfltr: allow-comment
-    """
     return payg_spending.default().open(
         payg_budget_status(engine, refresh_peers=True, include_reservations=False),
         reserve_shared=payg_remote.reserve,
@@ -204,25 +190,16 @@ def _allocation_snapshot() -> usage_allocation.Snapshot | None:
 
 
 def allocation_kinds(engine: str) -> frozenset[str]:
-    """ユーザーがこのアカウントに許した接続の種類を返す。読めなければ空集合にして閉じる。  pyfltr: allow-comment
-
-    従量課金は週予算（`connection_order`の判定）で決めるため、ここでは常に含める。
-    """
     return allocation_with_reason(engine)[0]
 
 
 def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissions.Reason | None]:
     from agent_toolkit._atk import billing_connection
 
-    snapshot = _allocation_snapshot()
-    if snapshot is None:
-        return frozenset(), usage_permissions.Reason.PERMISSION_UNKNOWN
     try:
         profile = billing_connection.profile_for_launch(engine)
     except OSError, ValueError:
-        # 観測の記録を読めない時は、未観測と区別して全ての区分を閉じる。  pyfltr: allow-comment
         return frozenset(), usage_permissions.Reason.PERMISSION_UNKNOWN
-    # 区分ごとに読み直すと途中の読取失敗で別の行へ切り替わるため、1回読んだアカウントを使い続ける。  pyfltr: allow-comment
     account = config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
     identity = account.partition(":")[2] if account else None
 
@@ -250,10 +227,6 @@ ALLOCATION_DENIAL = (
 
 
 def connections_managed(engine: str) -> bool:
-    """接続を切り替えて起動するかを返す。  pyfltr: allow-comment
-
-    接続を設定していなくても、サブスクリプションの許可を外したら閉じるために管理する。
-    """
     if connections_configured(engine):
         return True
     return "subscription" not in allocation_kinds(engine)
@@ -266,11 +239,10 @@ STAGE_ORIGINS = {
     "decision": "期間配分の判断",
     "initial": "初回候補",
 }
-"""工程の候補列の出所と表示名。  pyfltr: allow-comment"""
 
 
 def subscription_covers_model(engine: str, model: str) -> bool:
-    """同じTeamでもFableは席種で課金先が変わるため、直近の内数の観測を必要とする。  pyfltr: allow-comment"""
+    """同じTeamでもFableは席種で課金先が変わるため、直近の内数の観測を必要とする。 pyfltr: allow-comment(外部制約)"""
     if engine != "claude" or not model.removesuffix("[1m]").startswith(("fable", "claude-fable-")):
         return True
     from agent_toolkit._atk import config_usage
@@ -299,7 +271,6 @@ def subscription_covers_model(engine: str, model: str) -> bool:
 
 
 def _allocated_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str | None:
-    """保存済みの配分判断のうち、その工程の今許可された候補を設定値の書式で返す。  pyfltr: allow-comment"""
     if snapshot is None or (saved := snapshot.last_decision) is None:
         return None
     candidates = []
@@ -349,7 +320,6 @@ def prefer_metered(stage: str, candidate: ModelCandidate) -> bool:
 def payment_passes(
     stage: str, regular: list[ModelCandidate], metered: list[ModelCandidate], allow_preference: bool
 ) -> list[tuple[PaygMode, list[ModelCandidate]]]:
-    """各候補の従量優先をその候補の位置で試し、指定のない従量接続は最後に回す。  pyfltr: allow-comment"""
     remaining = dict.fromkeys(metered)
     passes: list[tuple[PaygMode, list[ModelCandidate]]] = []
     for candidate in dict.fromkeys(regular):
@@ -365,7 +335,6 @@ def payment_passes(
 
 
 def _legacy_stage_candidates(key: str) -> str | None:
-    """移行前に保存した工程別モデルの値を返す。読めない値と未保存は`None`にする。  pyfltr: allow-comment"""
     try:
         stored = config_settings.local_setting_strings(config_settings.load_config_strict())
         if (path := config_settings.shared_settings_path()) is not None:
@@ -380,10 +349,6 @@ def _legacy_stage_candidates(key: str) -> str | None:
 
 
 def model_family(engine: str, model: str) -> tuple[str, str]:
-    """候補を比べる単位（エンジンとモデルの系列）を返す。  pyfltr: allow-comment
-
-    Codexは系列名と版付きの名前を、Claudeは`[1m]`などの接尾辞の有無をそろえる。
-    """
     if engine == "codex":
         model = codex_models.family_of(model) or model
     elif engine == "claude":
@@ -396,15 +361,10 @@ _REPLACED_STAGES = frozenset({"review", "review_fast", "chores_fast", "write"})
 
 
 def replacement_model(stage: str, engine: str, model: str) -> str:
-    """既定から外した系列を、同じ工程で引き継ぐ系列の名前へ替える。それ以外は同じ名前を返す。  pyfltr: allow-comment"""
     return _REPLACED_MODELS.get((engine, model), model) if stage in _REPLACED_STAGES else model
 
 
 def _replace_retired_families(stage: str, value: str, launch_kind: str | None) -> str:
-    """保存済みの判断と初回候補に残る、既定から外した系列を置き換える。  pyfltr: allow-comment
-
-    並び順とeffortは保ち、使えない置換後の候補と、既に別の位置にある系列は除く。
-    """
     rows: list[tuple[str, tuple[str, str], bool]] = []
     for raw in (item for item in value.split(",") if item):
         engine, model, effort = config_stage_models.parse_stage_model(raw)
@@ -424,11 +384,9 @@ def _replace_retired_families(stage: str, value: str, launch_kind: str | None) -
 
 
 def with_default_families(stage: str, value: str, launch_kind: str | None = None) -> str:
-    """工程の既定の系列のうち候補列に無いものを、既定の順とeffortで末尾に補う。  pyfltr: allow-comment
-
-    期間配分の判断と初回候補が決めるのは並び順とeffortだけで、工程で使う候補の集合は狭めない。
+    """期間配分の判断と初回候補が決めるのは並び順とeffortだけで、工程で使う候補の集合は狭めない。
     1つの枠が尽きた時も、同じ工程のほかの系列が回復しだい次の見直しを待たずに使われるようにするため。
-    補う候補はユーザー設定と同じく、許可された接続のいずれかで使えるものに限る。
+    pyfltr: allow-comment(判断の理由)
     """
     candidates = [raw for raw in _replace_retired_families(stage, value, launch_kind).split(",") if raw]
     present = {model_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in candidates}
@@ -444,11 +402,6 @@ def with_default_families(stage: str, value: str, launch_kind: str | None = None
 
 
 def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str:
-    """判断がない工程の初回候補を返す。  pyfltr: allow-comment
-
-    移行の記録があれば、移行時に一度だけ読んだ値を使い、以後の保存値は読まない。
-    移行前は保存値を、保存値がなければ初回候補の既定値を使う。
-    """
     key = f"{stage}_model"
     if snapshot is not None and snapshot.cutover is not None:
         recorded = dict(snapshot.cutover.initial_models).get(stage)
@@ -460,7 +413,6 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
 
 
 def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
-    """明示した候補は置換せず、許可された接続のいずれかで使えるものを残す。 pyfltr: allow-comment"""
     recorded = candidate_exclusions.current_reasons(
         stage,
         launch_kind or ("write" if stage == "write" else "delegate"),
@@ -505,7 +457,6 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> s
 
 
 def stage_model_candidates(stage: str, *, launch_kind: str | None = None, filtered: list[str] | None = None) -> tuple[str, str]:
-    """環境変数、一時指定、ユーザー設定、期間配分の判断、初回候補の順で候補列と出所を返す。  pyfltr: allow-comment"""
     key = f"{stage}_model"
     if key not in config_settings.MODEL_DEFAULTS:
         raise KeyError(stage)
@@ -548,7 +499,6 @@ def allocated_codex_fast(
     effort: str | None = None,
     now: datetime.datetime | None = None,
 ) -> codex_fast_mode.FastTier | None:
-    """工程・候補・支払いの速度判断を、同額期間の境界まで使う。  pyfltr: allow-comment"""
     if stage is None or model is None or payment is None:
         return None
     snapshot = _allocation_snapshot()
@@ -588,6 +538,14 @@ def connection_order(
     return _apply_decided_payments(engine, tuple(kind for kind in order if kind in kinds))
 
 
+def in_connection_order(engine: str, kind: str | None, role: str) -> bool:
+    """週予算が決めるのは従量課金の可否だけなので、ほかの接続では読まない。
+    読むと、予算の記録を読めない間、従量課金を使わない会話の再開まで失敗する。 pyfltr: allow-comment(判断の理由)
+    """
+    ignores_budget = kind != "payg" and PAYG_MODE.get() != "only"
+    return kind in connection_order(engine, role, payg_mode="exclude" if ignores_budget else None)
+
+
 def _decided_payments(engine: str) -> tuple[ConnectionKind, ...]:
     launch = _LAUNCH_CHOICE.get()
     if launch is None or launch[1][0] != engine:
@@ -599,7 +557,6 @@ def _decided_payments(engine: str) -> tuple[ConnectionKind, ...]:
 
 
 def agy_credits_ready(model: str | None) -> bool:
-    """Gemini系の候補が特典の経路で起動できるかを返す。キーの登録が特典の利用許可を兼ねる。  pyfltr: allow-comment"""
     if not model or not model.startswith("gemini-"):
         return False
     from agent_toolkit._atk import usage_materials
@@ -608,14 +565,6 @@ def agy_credits_ready(model: str | None) -> bool:
 
 
 def agy_payments(model: str | None) -> tuple[str, ...]:
-    """agyの候補が試す支払い区分の順を返す。  pyfltr: allow-comment
-
-    Gemini系は特典を使える間、サブスクリプションの後ろに特典を並べる。判断は両者の順序だけを変え、
-    選ばなかった区分も削らない（`_apply_decided_payments`と同じ規則）。
-    従量課金と使えない特典は、判断が先頭に選んだ時だけ先頭に置く。
-    ただしGemini系の特典が残高不足かキーなしで使えない間は、判断が先頭に選んでもサブスクリプションの後ろに置く。
-    サブスクリプションで起動でき、その枯渇が分かった起動では特典の確認で起動前に外れる。
-    """
     base = ("subscription", "credits") if agy_credits_ready(model) else ("subscription",)
     decided = _decided_payments("agy")
     ranked = tuple(sorted(base, key=lambda kind: decided.index(kind) if kind in decided else len(decided)))
@@ -631,7 +580,6 @@ _AGY_SUBSCRIPTION_EXHAUSTED: contextvars.ContextVar[bool] = contextvars.ContextV
 
 @contextlib.contextmanager
 def agy_subscription_exhausted(exhausted: bool = True) -> Generator[None]:
-    """サブスクリプションの枯渇が分かった起動で、agyの接続にサブスクリプションを選ばせない。  pyfltr: allow-comment"""
     token = _AGY_SUBSCRIPTION_EXHAUSTED.set(exhausted)
     try:
         yield
@@ -640,7 +588,6 @@ def agy_subscription_exhausted(exhausted: bool = True) -> Generator[None]:
 
 
 def agy_payment(model: str | None = None) -> str:
-    """agyの起動が使う支払い区分を返す。枯渇の分かった起動ではサブスクリプションを除く。  pyfltr: allow-comment"""
     payments = agy_payments(model)
     if _AGY_SUBSCRIPTION_EXHAUSTED.get():
         payments = tuple(kind for kind in payments if kind != "subscription") or payments
@@ -648,15 +595,10 @@ def agy_payment(model: str | None = None) -> str:
 
 
 def agy_credits_replace_exhausted(engine: str, model: str, reason: str) -> bool:
-    """agyのサブスクリプションの枯渇による除外を、特典の経路で起動して置き換えられるかを返す。  pyfltr: allow-comment"""
     return engine == "agy" and candidate_exclusions.quota_exclusion(engine, reason) and agy_credits_ready(model)
 
 
 def _apply_decided_payments(engine: str, order: tuple[ConnectionKind, ...]) -> tuple[ConnectionKind, ...]:
-    """サブスクリプションとクレジットの順を判断に合わせる。  pyfltr: allow-comment
-
-    従量課金の位置は週予算と役割の規則のまま保ち、判断が触れない区分は元の順で後ろに置く。
-    """
     decided = [kind for kind in _decided_payments(engine) if kind != "payg"]
     if not decided:
         return order
@@ -677,12 +619,12 @@ def _configured_connection_order(
     payg_mode: PaygMode | None,
 ) -> tuple[ConnectionKind, ...]:
     effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
+    if effective_mode == "exclude":
+        return ("credits", "subscription") if role == "delegate" else ("subscription",)
     budget = payg_budget_status(engine)
     if effective_mode == "only":
         return ("payg",) if budget.allowed else ()
     if role in {"cli", "orchestrator"}:
-        if effective_mode == "exclude":
-            return ("subscription",)
         if orchestrator_prefer_payg is not None:
             prefer_payg = budget.allowed and orchestrator_prefer_payg
         else:
@@ -693,12 +635,8 @@ def _configured_connection_order(
             return ("payg", "subscription")
         return ("subscription", "payg") if budget.allowed else ("subscription",)
     if role == "orchestrate":
-        if effective_mode == "exclude":
-            return ("subscription",)
         return ("subscription", "payg") if budget.allowed else ("subscription",)
     base: tuple[ConnectionKind, ...] = ("credits", "subscription")
-    if effective_mode == "exclude":
-        return base
     return (*base, "payg") if budget.allowed else base
 
 
@@ -746,7 +684,6 @@ def mutable_setting_source(
 
 
 def current_account(engine: str) -> str | None:
-    """このホストで直近に観測したengineのアカウントの行のキーを返す。分からなければ`None`にする。  pyfltr: allow-comment"""
     try:
         profile = usage_settings.read_metadata(engine)
     except OSError, ValueError:
@@ -755,13 +692,11 @@ def current_account(engine: str) -> str | None:
 
 
 def legacy_account_settings() -> dict[str, str]:
-    """端末の保存値に残る、アカウントごとの設定キーの値を返す。値の解決には使わず、移行と表示に使う。  pyfltr: allow-comment"""
     local = config_settings.local_setting_strings(config_settings.load_config_strict())
     return {key: local[key] for key in config_settings.ACCOUNT_SETTING_ENGINE if key in local}
 
 
 def resolve_for_current_account(key: str) -> str:
-    """アカウントごとに値を持てるキーを、このホストの現在のアカウントの行を含めて解決する。  pyfltr: allow-comment"""
     engine = config_settings.ACCOUNT_SETTING_ENGINE[key]
     return resolve_mutable_setting(key, account=current_account(engine))
 
@@ -771,7 +706,6 @@ def codex_auto_reset_enabled() -> bool:
 
 
 def codex_auto_reset_enabled_for(identity: str) -> bool:
-    """RPCで認証したアカウントの行で、リセット権の自動使用の許可を返す。識別できなければ許さない。  pyfltr: allow-comment"""
     account = config_settings.account_identifier("codex", identity)
     if account is None:
         return False
@@ -782,11 +716,9 @@ INITIAL_LIMIT_POLICIES = {
     "claude": usage_allocation.LimitPolicy(engine="claude", wait="always", reserve_percent=None),
     "codex": usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=None),
 }
-"""判断がない時の上限の方針。どちらも週枠を残さない（Claudeの`reserve_percent`は判定に使わない）。  pyfltr: allow-comment"""
 
 
 def limit_policy_in(snapshot: usage_allocation.Snapshot | None, engine: str) -> tuple[usage_allocation.LimitPolicy, str]:
-    """最新の判断の方針と`decision`、なければ初回方針と`initial`を返す。  pyfltr: allow-comment"""
     initial = INITIAL_LIMIT_POLICIES[engine]
     if snapshot is None or (saved := snapshot.last_decision) is None:
         return initial, "initial"
@@ -805,18 +737,10 @@ def limit_policy(engine: str) -> usage_allocation.LimitPolicy:
 
 
 def claude_weekly_guard_enabled() -> bool:
-    """Claudeの週次枠の保護が有効か。一時指定`claude_weekly_reserve off`の間だけ偽を返す。  pyfltr: allow-comment
-
-    期間配分の判断のClaudeの`reserve_percent`は見ない（保存済みの値も保護を入切しない）。
-    """
     return temporary_settings().get("claude_weekly_reserve") != "off"
 
 
 def codex_reserve_margin() -> str | None:
-    """Codexの週次枠を取り置くなら余裕幅（%）を、取り置かないなら`None`を返す。  pyfltr: allow-comment
-
-    `codex_auto_reset`がONのアカウントは利用上限でリセット権を使うため、取り置きを無効として扱う。
-    """
     reserve = limit_policy("codex").reserve_percent
     if reserve is None or codex_auto_reset_enabled():
         return None

@@ -2,7 +2,6 @@ import {formatCliTime} from "./common.js";
 import {createDraftNotice, readDraft, restoreValues, storeValues} from "./drafts.js";
 import {button, control, createRowSummary, element, hostLabel, setValue} from "./settings_parts.js";
 
-// pyfltr: allow-comment 設定画面の一時指定の行を作る。
 export function createOverrideSections({sections, temporaries, data, ready, getState, actions}) {
   function renderTemporary(host) {
     const group = sections.get("temporary");
@@ -32,8 +31,6 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     showCount();
     replacement.append(summary);
     const body = element("div", "", "settings-row-body ui-disclosure-row-body");
-    // pyfltr: allow-comment この値はkeyの一覧に無く、期限も下の入力欄と別なので、値と期限を1行で示す。
-    // pyfltr: allow-comment 解除の後は見せずに場所だけ残し、後続のホストの行を押し上げない。
     const shownRelease = block?.querySelector(".settings-temporary-release")?.textContent;
     const released = Object.hasOwn(values, reserveKey);
     if (released || shownRelease) {
@@ -48,7 +45,6 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       return item.temporary && !item.read_only;
     });
     const output = element("p", "", "settings-item-result");
-    // pyfltr: allow-comment 保存の後の再描画で行を作り直しても、直前の結果の表示を引き継ぐ。
     const previous = block?.querySelector(".settings-item-result");
     output.setAttribute("role", previous?.getAttribute("role") ?? "status");
     output.textContent = previous?.textContent ?? "";
@@ -120,7 +116,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         if (warning.textContent) warning.dataset.notice = warning.textContent;
       };
       until.addEventListener("input", showWarning);
-      // pyfltr: allow-comment 語は`atk config temporary set`の引数にそろえる。入力はこのブラウザーの時刻で、保存時に時差付きへ直す。
+      // 語は`atk config temporary set`の引数にそろえる。 pyfltr: allow-comment(判断の理由)
       const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;
       untilWrapper.append(untilLabel, until);
@@ -128,8 +124,6 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       submit.type = "submit";
       const footer = element("div", "", "form-actions settings-form-actions");
       footer.append(output, submit);
-      // pyfltr: allow-comment 全解除は保存ボタンの下の行の左端に置き、解除する一時指定が無い間は見せない。
-      // pyfltr: allow-comment 見せない間も場所は残し、保存や全解除の後に後続のホストの行を押し出さない。
       const clear = button("一時指定を全解除", () => {
         if (Object.keys(values).length) void actions.run(host, {action: "temporary-clear"}, output);
       }, "button-secondary settings-form-start form-actions-start");
@@ -138,7 +132,6 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const removal = element("div", "", "form-actions settings-form-actions");
       removal.append(remove);
       form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
-      // pyfltr: allow-comment 値と期限の書きかけを、選んだkeyと、書き始めた時の値とともに残す。
       const draftKey = `temporary:${host}`;
       const dirty = () => [valueField, until].some(input => input.value !== input.dataset.initialValue);
       const draftNotice = createDraftNotice(footer, () => {
@@ -158,7 +151,6 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       if (draft && keys.includes(draft.base.key)) {
         keyField.value = draft.base.key;
         renderValue();
-        // pyfltr: allow-comment 書いた欄だけを比べる。書いていない欄は、今の値のまま保存する。
         const latest = [valueField, until].flatMap((input, index) =>
           String(index) in draft.values && input.dataset.initialValue !== draft.base.saved[index] ?
             [`${["value", "until"][index]}: ${(input === until ? input.dataset.initialValue.replace("T", " ") : input.dataset.initialValue) || "なし"}`] : []);
@@ -172,9 +164,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
           {action: "temporary", until: until.value ? new Date(until.value).toISOString() : null};
         const submitted = [valueField, until].map(input => [input, input.value]);
         const saved = await actions.run(host, {...change, key: keyField.value, value: valueField.value}, output);
-        // pyfltr: allow-comment 入力中は再取得しても行を作り直さない。保存に成功したら、入力欄を残したまま保存済みの表示だけを更新する。
         if (!saved || !form.isConnected) return;
-        // pyfltr: allow-comment 行の一部だけを更新したため、次に入力欄を離れて再取得したときは全体を照合し直す。
         delete replacement.dataset.signature;
         values = data(host).temporary.values;
         showCount();

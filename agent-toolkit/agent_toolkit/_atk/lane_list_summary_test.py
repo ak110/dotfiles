@@ -1,5 +1,3 @@
-"""atk lane list --summaryとatk lane delete --list --summaryの要約出力を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -12,7 +10,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config_settings, lane_records, lane_run
 from agent_toolkit._atk.loop import children, periodic_commands
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, legacy_registry
 from agent_toolkit._testing.lane_support import allow_lanes, hold_leases, partially_integrated
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -72,7 +70,7 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
     assert code == 0, err
     rec_rec_wait = json.loads(out)
     partially_integrated(rec_rec_wait, (_WI_2, _WI_3), new_head=rec_rec_wait["initial_head"])
-    code, _, err = _run_lane(capsys, "recover", "--lane", "lane-02", "--repo", str(repo1))
+    code, _, err = _run_lane(capsys, "delete", "--suspend", "--lane", "lane-02", "--repo", str(repo1))
     assert code == 0, err
 
     code, out, err = _run_lane(
@@ -81,7 +79,7 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
     assert code == 0, err
     rec_rec_abs = json.loads(out)
     partially_integrated(rec_rec_abs, (_WI_4, "20261023-000000-005.md"), new_head=rec_rec_abs["initial_head"])
-    code, _, err = _run_lane(capsys, "recover", "--lane", "lane-03", "--repo", str(repo1))
+    code, _, err = _run_lane(capsys, "delete", "--suspend", "--lane", "lane-03", "--repo", str(repo1))
     assert code == 0, err
     git_repository.run_git(repo1, "branch", "-D", rec_rec_abs["branch"])
 
@@ -226,7 +224,6 @@ def test_lane_create_guidance_points_to_summary(
 def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], worker: str
 ) -> None:
-    """WIが処理中のまま保持するレーンを、担当の稼働中は渡さず、終わった後は実際の一覧の出力から渡す。  pyfltr: allow-comment"""
     repo, _other = _setup(tmp_path, monkeypatch)
     code, out, err = _run_lane(
         capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI_1
@@ -253,11 +250,11 @@ def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
     if worker == "session":
         owner = session_registry.owner_process()
         assert owner is not None
-        session_registry.publish(
-            "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=record["worktree"], processes=(owner,)
+        legacy_registry.publish(
+            "child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=record["worktree"], processes=(owner,)
         )
         assert publication() == (True, False)
-        session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=record["worktree"])
+        legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_COMPLETED, cwd=record["worktree"])
     else:
         record_path = pathlib.Path(record["record_path"])
         directory = lane_run._run_directory(record_path, json.loads(record_path.read_text(encoding="utf-8")))  # noqa: SLF001
@@ -285,7 +282,6 @@ def test_registration_of_a_vanished_repository_is_collected_only_without_open_wi
     denied: bool,
     collected: bool,
 ) -> None:
-    """リポジトリごと消えた登録は外し、未処置のWIか不在を確かめられない場所があれば保持する。  pyfltr: allow-comment"""
     repo, _other = _setup(tmp_path, monkeypatch)
     monkeypatch.chdir(repo)
     gone = tmp_path / "gone"

@@ -1,5 +1,3 @@
-"""レーンの番号を上限内の固定の枠に限り、持ち主を会話でなくWIの割当で決めることを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -27,7 +25,6 @@ _LANE = "lane-20261207-100000-001"
 
 
 def _held(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
-    """WIごとに、processingの所有を持つ会話を差し替える。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
 
     def current(_notes: pathlib.Path, names: Iterable[str]) -> dict[str, lease.Holder]:
@@ -134,13 +131,11 @@ def test_allocation_belongs_to_the_wi_lease_not_the_creating_conversation(
     assert code == 1 and "割当のWIが処理中" in kept["retained"][0]["reason"]
     assert "handoff-observation" not in kept["retained"][0]["reason"]
 
-    # 作った会話が終わり、別の会話が同じWIのリースを得れば、同じ割当の成果をそのまま使える。  # pyfltr: allow-comment
     _held(monkeypatch, {_WI: "second"})
     code, reused, stderr = _create(capsys, monkeypatch, "second", repo, "--lane", _LANE, "--wi", _WI)
     assert code == 0 and reused["reused"] and reused["worktree"] == str(worktree), stderr
     assert git_repository.git_output(worktree, "rev-parse", "HEAD").strip() == head
 
-    # 成果を統合し、リースが解けた後は、どの会話からでも回収でき、ロックと置き場所も残らない。  # pyfltr: allow-comment
     git_repository.run_git(repo, "merge", "--ff-only", head)
     _edit_record(created, processed_wis=[_WI], integration={"phase": "finalized", "new_head": head})
     _held(monkeypatch, {})
@@ -163,7 +158,6 @@ def _converse(monkeypatch: pytest.MonkeyPatch, environ: dict[str, str]) -> None:
 def test_successor_and_owner_of_the_starting_delegate_may_write_the_allocation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`atk wi`の着手（acquireとremember）が残す記録で、後任と委譲元は書け、無関係な会話は拒否される。  pyfltr: allow-comment"""
     notes = tmp_path / "notes"
     (notes / "processing").mkdir(parents=True)
     monkeypatch.setattr(lane_records.private_notes, "default_private_notes", lambda *_args, **_kwargs: notes)
@@ -234,7 +228,6 @@ def test_retired_lock_is_reacquired_on_a_fresh_file(tmp_path: pathlib.Path) -> N
 def test_retired_lock_does_not_remove_the_lock_taken_right_after_release(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """回収した登録のロックの解放直後にBが取り直したロックを消さず、Cが同時に取得できない。  pyfltr: allow-comment"""
     record = tmp_path / "lanes" / "repo" / "lane-01.json"
     b_entered, b_finish, c_entered = threading.Event(), threading.Event(), threading.Event()
     release = file_lock.release_lock
@@ -383,7 +376,6 @@ def test_delete_keeps_switched_worktree_with_unintegrated_head(
 def test_delete_ignores_worktree_contents_once_the_outcome_is_settled(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], discard: bool
 ) -> None:
-    """統合済みか不要の明示があれば、生成物・未追跡・未commitの中身は回収の可否を変えない。  pyfltr: allow-comment"""
     _repo_path, record = lane_support._create(tmp_path, monkeypatch, capsys)
     lane_support.settle(record)
     worktree = pathlib.Path(record["worktree"])
@@ -422,12 +414,6 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
     case: str,
     removed: bool,
 ) -> None:
-    """割当の全WIの処置を確かめられない割当は、別の会話の回収と終了時の回収で作業ツリーと未commitの変更を失わない。
-
-    準備を終えた割当は、Gitの状態（開始HEADのまま、一部のWIの統合と最終化、branchの切替）に依らず保持する。
-    準備未完了の割当は、変更が無い時だけ回収する。
-    全WIを統合して最終化した割当は、作業ツリーに残る変更を保持の理由にしない。 pyfltr: allow-comment
-    """
     repo = _repo(tmp_path)
     _converse(monkeypatch, {"CLAUDE_CODE_SESSION_ID": "creator"})
     code, created, stderr = _invoke(
@@ -472,10 +458,6 @@ _OTHER_LANE = "lane-20261207-100000-002"
 def test_record_sharing_a_worktree_is_detached_without_touching_the_current_allocation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """同じworktreeを2つの登録が指す時、使い終えた登録の回収は現行の割当の資源を変えない。
-
-    現行の割当の作業ツリー、未commitの変更、branchが残る。 pyfltr: allow-comment
-    """
     repo = _repo(tmp_path)
     _held(monkeypatch, {_OTHER_WI: "current-owner"})
     monkeypatch.setenv(lane.SESSION_ENV, "old-owner")
@@ -515,10 +497,6 @@ def test_record_sharing_a_worktree_is_detached_without_touching_the_current_allo
 def test_lane_name_shared_by_two_repositories_needs_the_target_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    """同じ割当識別子が2つのリポジトリにある時、`--lane`だけでは何も変えない。
-
-    `--repo`か`--record`で指した1件だけに作用する。 pyfltr: allow-comment
-    """
     monkeypatch.setenv(lane.SESSION_ENV, "owner")
     made = {}
     for name, wi in (("first", _WI), ("second", _OTHER_WI)):
@@ -530,9 +508,9 @@ def test_lane_name_shared_by_two_repositories_needs_the_target_worktree(
         (pathlib.Path(created["worktree"]) / "f").write_text("未統合\n", encoding="utf-8")
         git_repository.commit_all(pathlib.Path(created["worktree"]), "未統合")
         made[name] = (repo, created)
-    extra = ("--discard",) if command == "delete" else ()
+    extra = ("--discard",) if command == "delete" else ("--suspend",)
 
-    code, _result, stderr = _invoke(capsys, command, "--lane", "lane-01", *extra)
+    code, _result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", *extra)
     assert code == 2 and "登録が2件あり" in stderr and "--repo" in stderr
     assert all(pathlib.Path(created["worktree"]).is_dir() for _repo_path, created in made.values())
     assert all(pathlib.Path(created["record_path"]).is_file() for _repo_path, created in made.values())

@@ -221,7 +221,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_delete_conflict_requires_detail_reload() -> None:
-    """削除競合後は古い詳細から再試行させず、開き直しを要求する。"""
     result = _run_node_ui(
         """
 const entry = {
@@ -385,7 +384,6 @@ process.stdout.write(JSON.stringify({before, after:snapshot()}));
 """.replace("OPERATION", repr(operation)).replace("NEXT_DETAIL", repr(next_detail))
     )
     assert result["before"]["entry"] == {"closed": None, "different": "b.md", "reopened": "a.md"}[next_detail]
-    # 失敗は、開いている詳細の中か、閉じていれば操作通知に出す。今の項目・入力・操作の可否は変えない。  # pyfltr: allow-comment
     toast, alert = result["after"].pop("toast"), result["after"].pop("alert")
     failure, elsewhere = (toast, alert) if next_detail == "closed" else (alert, toast)
     assert failure.startswith("a.md") and "競合" in failure and "書きかけは残っています" in failure

@@ -1,23 +1,19 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import datetime
 import json
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
-from uuid import UUID
 
 from agent_toolkit._agents_server import (
     codex_resume_state,
-    delivery_records,
     handoff_next_action,
     manager_base,
-    notice_inbox,
+    manager_types,
     record_paths,
     result_projection,
     result_types,
-    retained_results,
     state,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -25,19 +21,11 @@ from agent_toolkit._agents_server.manager_base import PendingResume
 from agent_toolkit._agents_server.state import (
     TERMINAL_STATUSES,
     ModelCandidate,
-    RegistryResumeState,
     SessionResumeState,
     SessionState,
 )
-from agent_toolkit._common import delivery_class, display_time, session_registry
-from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.rejection import Check
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.runtime_identity import PublicIdentity, distinct_identities
-
-ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = contextvars.ContextVar(
-    "abandoned_resume", default=None
-)
-"""呼び出し元が待たずに去った再開と、その要求の番号。配送管理表を再開の終了時に確定するために渡す。  pyfltr: allow-comment"""
 
 
 def observed_session_identity(session_id: str) -> PublicIdentity | None:
@@ -69,12 +57,6 @@ EXPIRED_SESSION_NEXT_ACTION = (
 )
 
 
-SESSION_ID_NEXT_ACTION = "`start`の応答か`list`が返した`session_id`を指定する"
-
-
-RUNNING_STOP_NEXT_ACTION = "中断が必要なら先に`kill`を発行し、終了を観測してから`stop`を再発行する"
-
-
 _START_FAILED_NEXT_ACTION = "`atk agents wait`で終了時の結果の`error`を受領し、その案内に従う"
 
 
@@ -88,7 +70,6 @@ REPLY_NEXT_ACTIONS = {
         "交代のfailedを確認して再起動するときは、そのIDをhandoff_retry_failedで指定する"
     ),
     "reply_failed": "新しいturnを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
-    "reply_duplicate": "同じ配送IDの指示は受理済みのため配送していない。再送せず、`atk agents wait`で結果を受け取る",
     "reply_ambiguous": f"turnの開始を確定できなかった。{delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION}",
 }
 
@@ -117,29 +98,17 @@ class StartResponse(TypedDict):
     cwd: NotRequired[str]
     model_type: NotRequired[str | None]
     handoff_record_path: NotRequired[str]
+    defaults: NotRequired[dict[str, str]]
 
 
 class ResumeResponse(TypedDict):
     delivery: state.ResumeDelivery
     label: str
     error: NotRequired[object]
-    previous_result: NotRequired[state.PreviousResult]
-
-
-class RecoveredResult(TypedDict):
-    status: result_types.ResumeStatus
-    recovery: Literal["result_unavailable"]
+    previous_result: NotRequired[manager_types.StoppedResult]
 
 
 def public_start_response(response: Mapping[str, Any]) -> StartResponse:
-    """起動の応答のうち委譲元へ公開する項目を返す。
-
-    候補を切り替えて成立した起動だけが、除外した候補と採用した候補を加える。
-    除外した候補のうち実際に作成したsessionは、その識別子も保持する。
-    切り替えが起きない起動は`session_id`、`status`および起動したsessionが保持する担当名の`label`を返す。
-    サーバーがroot sessionの識別子を保持する場合は`root_session_id`も加える。
-    起動直後に失敗で終了した応答は、委譲元が状態値だけで次の行動を決められるよう`next_action`を加える。
-    """
     public: StartResponse = {"session_id": response["session_id"], "status": response["status"], "label": response["label"]}
     if all(key in response for key in ("engine", "model", "effort")):
         public["launch_identity"] = {
@@ -156,7 +125,6 @@ def public_start_response(response: Mapping[str, Any]) -> StartResponse:
     if response.get("warnings"):
         public["warnings"] = response["warnings"]
     for key in ("admission_wait_seconds", "admission_limit"):
-        # マシン全体の同時稼働数の上限で待たせた起動だけが持つ。依頼側が待ちの発生と時間を知るために公開する。
         if key in response:
             public[key] = response[key]
     if response.get("excluded_candidates"):
@@ -188,12 +156,11 @@ class HandoffResponse(TypedDict):
 
 
 class SendResponse(TypedDict):
-    delivery: state.ResumeDelivery | Literal["steered", "queued", "reply_duplicate"]
+    delivery: state.ResumeDelivery | Literal["steered", "queued"]
     label: str | None
     warnings: NotRequired[list[str]]
     root_session_id: NotRequired[str]
     notices: NotRequired[list[dict[str, str]]]
-    delivery_evidence: NotRequired[Mapping[str, object]]
     next_action: NotRequired[str]
 
 
@@ -216,11 +183,7 @@ def public_send_message_response(response: Mapping[str, Any]) -> dict[str, Any]:
         public["root_session_id"] = response["root_session_id"]
     if response.get("notices"):
         public["notices"] = [result_projection.public_notice(notice) for notice in response["notices"]]
-    if response.get("delivery_evidence"):
-        public["delivery_evidence"] = response["delivery_evidence"]
     next_action = REPLY_NEXT_ACTIONS.get(delivery)
-    if (response.get("delivery_evidence") or {}).get("mark") == "not_delivered":
-        next_action = response["delivery_evidence"].get("next_action", delivery_records.RESEND_ACTION)
     error = response.get("error")
     if (
         delivery == "reply_failed"
@@ -238,7 +201,6 @@ def excluded_candidate_payload(
     session_ids: Mapping[ModelCandidate, str] | None = None,
     resets: Mapping[ModelCandidate, datetime.datetime] | None = None,
 ) -> list[result_types.Candidate]:
-    """除外した候補を応答の形にする。解除の時刻が分かる候補は`resets_at`（ISO 8601）を持つ。  pyfltr: allow-comment"""
     payload: list[result_types.Candidate] = []
     for (engine, model, effort), reason in sorted(excluded.items()):
         item: result_types.Candidate = {"engine": engine, "model": model, "effort": effort, "reason": reason}
@@ -290,61 +252,6 @@ class ManagerResponses(manager_base.ManagerBase):
             response = result_projection.append_result_next_action(response, next_action)
         return result_projection.with_result_next_action(response, resume_state.label)
 
-    @staticmethod
-    def _recovered_result_response(resume_state: SessionResumeState) -> dict[str, Any]:
-        result: RecoveredResult = {"status": resume_state.status, "recovery": "result_unavailable"}
-        return dict(result)
-
-    @staticmethod
-    async def _unresolved_session_error(
-        session_id: str,
-        *,
-        label: str,
-        resolution: session_registry.SessionResolution | None = None,
-    ) -> ActionableError:
-        try:
-            parsed = UUID(session_id)
-        except ValueError:
-            parsed = None
-        if parsed is None or str(parsed) != session_id.lower():
-            return delivery_class.mark(
-                ActionableError(
-                    Check.MISTAKE.explain(f"{label} identifier scheme mismatch: {session_id}; expected UUID"),
-                    next_action=SESSION_ID_NEXT_ACTION,
-                ),
-                delivery_class.REJECTED,
-            )
-        if resolution is None:
-            resolution = await run_file_operation(session_registry.resolve, session_id)
-        if resolution.phase in session_registry.RELEASED_PHASES:
-            reason = "retention expired" if resolution.phase is session_registry.Phase.EXPIRED else "stopped"
-            message = (
-                f"unknown {label}: {session_id}; released by the owning agents_server ({reason}, "
-                f"{display_time.format_display_iso(resolution.released_at or '')}); "
-                "its result is no longer retained"
-            )
-            if resolution.interrupted_turns:
-                turns = result_projection.interrupted_turns_projection(resolution.interrupted_turns)
-                message += "; interrupted_turns=" + json.dumps(turns, ensure_ascii=False)
-            return delivery_class.mark(
-                ActionableError(Check.MISTAKE.explain(message), next_action=UNKNOWN_SESSION_NEXT_ACTION),
-                delivery_class.REJECTED,
-            )
-        return delivery_class.mark(
-            ActionableError(
-                Check.MISTAKE.explain(
-                    f"unknown {label}: {session_id}; no agents_server on this host has a record of this session"
-                ),
-                next_action=UNKNOWN_SESSION_NEXT_ACTION,
-            ),
-            delivery_class.REJECTED,
-        )
-
-    async def _read_notices(self, session_id: str) -> list[notice_inbox.PendingNotice]:
-        if self._status_writer is None:
-            return []
-        return await self._status_writer.read_notices_async(session_id)
-
     async def _result_response_async(
         self, session: SessionState, *, include_progress: bool = True, include_result: bool = True
     ) -> dict[str, Any]:
@@ -360,12 +267,6 @@ class ManagerResponses(manager_base.ManagerBase):
             observed_identity=identity,
             identity_read=True,
         )
-
-    @staticmethod
-    def _deliver_notices(response: dict[str, Any], pending: list[notice_inbox.PendingNotice]) -> dict[str, Any]:
-        if notices := notice_inbox.consume_notices(pending):
-            response["notices"] = notices
-        return response
 
     @staticmethod
     def _result_response(
@@ -411,49 +312,11 @@ class ManagerResponses(manager_base.ManagerBase):
             return result_projection.append_result_next_action(dict(response), next_action)
         return dict(response)
 
-    async def _claim_resume_result(
-        self, resume_state: SessionResumeState, response: dict[str, Any], *, collector: str
-    ) -> dict[str, Any] | None:
-        """退避元の違いによらず、同じturnの排他回収に成功した本文だけを返す。"""
-        session_id = resume_state.session_id
-        if isinstance(resume_state, RegistryResumeState) and resume_state.result_root_session_id is not None:
-            claimed, error = await retained_results.take_for_response(
-                resume_state.result_root_session_id,
-                session_id,
-                resume_state.result_owner_status_file,
-                expected_turn_seq=resume_state.turn_seq,
-                expected_finalized_at=resume_state.finalized_at,
-                collector=collector,
-                state_root=self._status_writer.state_root if self._status_writer is not None else None,
-            )
-            if error is not None:
-                raise ActionableError(
-                    f"保存済みの子の結果を回収できない: {session_id}: {error}",
-                    next_action="結果ファイルの読み取り権限と内容を確認し、同じwaitを再実行する",
-                )
-            return None if claimed is None else {**response, **claimed}
-        if self._status_writer is not None:
-            await self._status_writer.retain_result_async(resume_state)
-            claimed, error = await self._status_writer.take_result_async(
-                session_id,
-                collector=collector,
-                expected_turn_seq=resume_state.turn_seq,
-                expected_finalized_at=resume_state.finalized_at,
-            )
-            if error is not None:
-                raise ActionableError(
-                    f"保存済みの子の結果を回収できない: {session_id}: {error}",
-                    next_action="結果ファイルの読み取り権限と内容を確認し、同じwaitを再実行する",
-                )
-            return None if claimed is None else response
-        return response
-
     async def _resume_response(self, pending: PendingResume, ticket: int) -> dict[str, Any]:
         try:
             session = await asyncio.shield(pending.task)
         except asyncio.CancelledError:
             pending.prompt.cancel(ticket)
-            ABANDONED_RESUME.set((pending, ticket))
             raise
         except Exception:
             if not pending.prompt.before_send_error:
@@ -478,7 +341,7 @@ class ManagerResponses(manager_base.ManagerBase):
             response["error"] = {"codexErrorInfo": codex_resume_state.WRITER_CONFLICT}
         previous_result = pending.take_previous_result()
         if previous_result:
-            response["previous_result"] = state.PreviousResult(previous_result, pending.state)
+            response["previous_result"] = previous_result
         admitted = dict(response)
         admitted.update(vars(self).get("_admission_wait_fields", {}).pop(session.session_id, {}))
         return admitted

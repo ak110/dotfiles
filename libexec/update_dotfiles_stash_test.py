@@ -199,7 +199,6 @@ def test_recovery_branches_are_only_announced(tmp_path: pathlib.Path, capsys: py
 
 
 def test_save_uses_the_index_selected_by_the_update(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """更新の間は標準のindexを保護するため、更新本体が渡した複製だけを変える。  pyfltr: allow-comment"""
     repository = _repository(tmp_path / "repo")
     selected = tmp_path / "index"
     shutil.copyfile(repository / ".git" / "index", selected)

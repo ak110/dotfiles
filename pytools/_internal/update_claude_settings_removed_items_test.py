@@ -1,5 +1,3 @@
-"""update_claude_settingsのremoved_itemsの試験。"""
-
 import json
 import logging
 from pathlib import Path
@@ -46,7 +44,6 @@ class TestStripRemovedKeys:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """`run()`はsettings.jsonと.claude.jsonの廃止キーを安全に除去する。"""
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {})
         config_path = tmp_path / "claude.json"
         existing = {"autoMode": {"allowMode": "extend", "allow": ["ユーザー独自ルール"]}}
@@ -64,10 +61,6 @@ class TestStripRemovedKeys:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """`run()`は`~/.claude.json`の`verbose`を除去し、settings.json側の値は保つ。
-
-        表示の指定を`~/.claude/settings.json`の1箇所へ残し、両方が同じ表示を指定する状態を解く。
-        """
         settings_path = _setup_run_paths(tmp_path, monkeypatch, {"verbose": False})
         config_path = tmp_path / "claude.json"
         settings_path.write_text(json.dumps({"verbose": True}, ensure_ascii=False), encoding="utf-8")
@@ -144,10 +137,6 @@ class TestStripRemovedListItems:
         assert result["autoMode"]["allow"] == "not a list"
 
     def test_run_applies_list_items_to_settings_only(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        """`run()`経由で settings.json 側にのみ削除マッピングが適用される。
-
-        .claude.json 側の同名構造（仮にあった場合）は保持されることを検証する回帰テスト。
-        """
         managed_settings_path = tmp_path / "managed_settings.json"
         managed_settings_path.write_text(json.dumps({}, ensure_ascii=False), encoding="utf-8")
         managed_config_path = tmp_path / "managed_config.json"
@@ -287,12 +276,6 @@ class TestStripStaleLabeledListItems:
         assert result == {"language": "japanese"}
 
     def test_missing_target_path_is_noop(self, tmp_path: Path):
-        """配布先（target）側に対象パスが存在しない場合は例外を送出せず通常マージが進む（再発防止テスト）。
-
-        managed側にはラベル付き項目が存在するため`labels`は非空になり、target側の
-        経路解決（`_resolve_dict_container`）がdictでない/存在しないキーで`None`を返す
-        分岐を検証する。初回導入など`settings.json`に`autoMode`キー自体が無いケースに相当する。
-        """
         managed_path = tmp_path / "managed.json"
         managed_path.write_text(
             json.dumps({"autoMode": {"allow": ["Label: 現行文面"]}}, ensure_ascii=False),

@@ -39,14 +39,19 @@ _MAX_EXCERPT_LENGTH = 40
 _SUBJECT_WORD_CONTEXT = 10
 
 _ATTRIBUTION_TERM = "ユーザーの決定などの帰属の注記"
-# 語そのものを扱う判定用データ。説明文の同義語をここでは定めない。
 _DENIED_PATTERNS = {
     "正本": r"(?<!是)正本|正本(?!文)",
     "足すものがない": r"足すものがない",
     "失効が効く": r"失効が効く",
     _ATTRIBUTION_TERM: r"[（(]ユーザーの(?:決定|指定|方針)",
 }
+_NAME_THE_OBJECT = (
+    "1つの抽象語で済ませると、何を指すか、どれを編集するか、どう反映するか、食い違ったらどうするかが読めない。"
+    "「ソース」「一次情報」など別の抽象語へ置き換えず、指している物の名前（ファイル、WI、会話の記録など）へ書き直す。"
+    "写しや自動で作るファイルがある時は、編集するファイル、反映の方法、食い違った時の扱いも書く"
+)
 _DENIED_MESSAGES = {
+    "正本": _NAME_THE_OBJECT,
     _ATTRIBUTION_TERM: (
         "条文に付けた帰属の注記は、技術的な規則を見直せない固定の制約にし、決めた責任をユーザーへ回す。"
         "技術的な規則なら守る害と理由で書き直す。"
@@ -61,6 +66,7 @@ _NAMING = "naming"
 _ABSTRACT = "abstract"
 _CONTRAST = "contrast"
 _VERSION = "version"
+_ORIGINAL = "original"
 _VERSION_SUBJECT = (
     r"(?:ソフトウェア|プラグイン|パッケージ|配布物|実行ファイル|CLI|SDK|API|ツール|ファイルの内容"
     r"|Claude Code|Codex|agent-toolkit|agent-basics|pyfltr|pytilpack|pnpm|Python|Node\.js|mise)"
@@ -83,6 +89,7 @@ _PREVIOUS_SOFTWARE_FALLBACK = re.compile(
     r"[^。！？\n]*[、,] *既存版で(?:続行|起動|実行)"
 )
 _CAUTION_PATTERNS = {
+    "原本": (r"原本(?!文)", _ORIGINAL),
     "道具": (r"道具", _NAMING),
     "置き場": (r"置き場(?!所)", _NAMING),
     "物差し": (r"物差し", _NAMING),
@@ -122,6 +129,7 @@ _CAUTION_PATTERNS = {
     ),
 }
 _CAUTION_MESSAGES = {
+    _ORIGINAL: f"{_NAME_THE_OBJECT}。引用、過去の記録、取得した資料そのものを指す時は残す",
     _NAMING: (
         "`agent-basics:writing-standards/references/naming.md`「名前の出所」に従い、"
         "画面・設定の名前か、分野で通じる名称（ツール、保存先、基準、仮説、バッジなど）に直す"
@@ -144,15 +152,18 @@ _CAUTION_MESSAGES = {
 _TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, pattern in _DENIED_PATTERNS.items())
 _CAUTION_TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, (pattern, _category) in _CAUTION_PATTERNS.items())
 _VERSION_TERM_PATTERNS = tuple(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _VERSION)
+_ORIGINAL_TERM_PATTERNS = (
+    *(pattern for pattern in _TERM_PATTERNS if _DENIED_MESSAGES.get(pattern[0]) == _NAME_THE_OBJECT),
+    *(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _ORIGINAL),
+)
 
-# 計画の列・メタ情報と担当の返却値として保存する名称。周辺の説明も判定する。
-# 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前であるため、この完全一致だけを除く。  pyfltr: allow-comment
-# 名前の一部ではない同じ動詞の用法は引き続き検出する。
+# 周辺の説明も判定する。
+# 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前であるため、この完全一致だけを除く。
+# pyfltr: allow-comment(判断の理由)
 _STRUCTURAL_LABELS = (
     "消費主体と入口",
     "利用者と入口",
     "起動経路",
-    "計画検査完了",
     "書込対象の検査",
     "選択肢と帰結",
     "前提を疑う観点",
@@ -164,14 +175,12 @@ _TERMINAL_ORDER_VALUE_PATTERN = re.compile(
 
 
 def _without_structural_labels(text: str) -> str:
-    """保存形式の名称だけを空白へ置き換え、説明文を残す。"""
     for label in _STRUCTURAL_LABELS:
         text = text.replace(label, " " * len(label))
     return _TERMINAL_ORDER_VALUE_PATTERN.sub(lambda match: match.group(1), text)
 
 
 def _example_lines(text: str, start: int) -> Iterator[tuple[int, str]]:
-    """自作の例と説明を返し、明示された逐語引用を保持する。"""
     quoted = False
     for offset, line in enumerate(text.splitlines()):
         stripped = line.strip()
@@ -185,7 +194,6 @@ def _example_lines(text: str, start: int) -> Iterator[tuple[int, str]]:
 
 
 def _markdown_parser() -> markdown_it.MarkdownIt:
-    """語と文の判定で共用するMarkdownの構文解析器を返す。"""
     return markdown_it.MarkdownIt("commonmark").enable("table")
 
 
@@ -202,7 +210,6 @@ def _paragraph_fragments(text: str, start: int) -> Iterator[tuple[int, str, str]
 
 
 def _markdown_fragments(text: str) -> Iterator[tuple[int, str, str]]:
-    """Markdownの構造から本文・見出し・表・自作の文を行番号付きで返す。"""
     quote_depth = 0
     for token in _markdown_parser().parse(text):
         if token.type == "blockquote_open":
@@ -228,7 +235,6 @@ def _markdown_fragments(text: str) -> Iterator[tuple[int, str, str]]:
 
 
 def _literal_text(node: ast.AST) -> str | None:
-    """実行せずに読める文字列の連結を返す。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.JoinedStr):
@@ -244,14 +250,12 @@ def _literal_text(node: ast.AST) -> str | None:
 
 
 def _call_name(node: ast.AST) -> str:
-    """呼び出す関数またはメソッドの末尾の名前を返す。"""
     if isinstance(node, ast.Name):
         return node.id
     return node.attr if isinstance(node, ast.Attribute) else ""
 
 
 def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tuple[int, str]]:
-    """コメント、docstringと表示用の文字列を返し、識別子と判定データを区別する。"""
     tree = ast.parse(text)
     test_data = any(
         isinstance(node, ast.Import)
@@ -267,7 +271,6 @@ def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tup
     for token in comments:
         if token.type == tokenize.COMMENT:
             yield token.start[0], token.string
-    # 木全体の走査は1ファイルで何度も要るため、節の並びと親を1回の走査で作る。  pyfltr: allow-comment
     nodes: list[ast.AST] = [tree]
     parents: dict[int, ast.AST] = {}
     for node in nodes:
@@ -381,8 +384,6 @@ def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tup
 
 
 def _json_fragments(text: str) -> Iterator[tuple[int, str]]:
-    """JSONのキーを保持し、文字列の値をデコードして返す。"""
-
     def values(value: object, key: str = "") -> Iterator[bool]:
         if isinstance(value, dict):
             for name, item in value.items():
@@ -405,12 +406,10 @@ def _json_fragments(text: str) -> Iterator[tuple[int, str]]:
 
 
 def _path_field(key: str) -> bool:
-    """保存するパスと宣言された欄を、説明の欄と区別する。"""
     return key.lower().split("_")[-1] in {"path", "paths", "filename", "filenames", "directory", "directories", "dir"}
 
 
 def _toml_fragments(text: str) -> Iterator[tuple[int, str]]:
-    """TOMLのキーを保持し、説明のコメントと文字列の値を返す。"""
     tomllib.loads(text)
     value = False
     key = ""
@@ -430,17 +429,14 @@ def _toml_fragments(text: str) -> Iterator[tuple[int, str]]:
 
 
 def term_violations(path: pathlib.Path, text: str) -> list[tuple[int, str]]:
-    """説明文へ戻った失敗対象の語を行番号とともに返す。"""
     return _term_matches(_term_fragments(path, text), _TERM_PATTERNS)
 
 
 def term_cautions(path: pathlib.Path, text: str) -> list[tuple[int, str]]:
-    """説明文にある警告対象の語を行番号とともに返す。"""
     return _term_matches(_term_fragments(path, text), _CAUTION_TERM_PATTERNS)
 
 
 def _mask_term_examples(text: str) -> str:
-    """逐語引用・禁止例として明示した範囲を空白へ置き換え、物理行を保つ。"""
     masked: list[str] = []
     active = False
     for line in text.splitlines(keepends=True):
@@ -456,10 +452,6 @@ def _mask_term_examples(text: str) -> str:
 
 
 def _term_fragments(path: pathlib.Path, text: str) -> list[tuple[int, str, str]]:
-    """語の判定に使う説明文の断片を、保存形式の名称を除いた形で行番号とともに返す。
-
-    構文解析と名称の除去は入力ごとに1回だけ行い、失敗対象と警告対象の語の表で同じ断片を共有する。
-    """
     text = _mask_term_examples(text)
     if path.suffix == ".md":
         return [
@@ -499,7 +491,6 @@ def _version_wording_in_context(text: str, following: str) -> bool:
 def _term_matches(
     fragments: list[tuple[int, str, str]], patterns: tuple[tuple[str, re.Pattern[str]], ...]
 ) -> list[tuple[int, str]]:
-    """断片から指定した語に一致する箇所を行番号とともに返す。"""
     return sorted(
         {
             (line, name)
@@ -512,7 +503,6 @@ def _term_matches(
 
 
 def _frontmatter_end(lines: list[str]) -> int:
-    """先頭のYAML frontmatterの次の行の添字を返し、frontmatterがなければ0を返す。"""
     if not lines or lines[0].strip() != _FRONTMATTER_DELIMITER:
         return 0
     for index, line in enumerate(lines[1:], start=1):
@@ -523,12 +513,6 @@ def _frontmatter_end(lines: list[str]) -> int:
 
 @dataclasses.dataclass(frozen=True)
 class _ProseLine:
-    """本文として数える1行と、入力ファイルの物理行での位置。
-
-    `spans`は`text`の各文字が由来する`source`の範囲を持つ。
-    インラインコードを置換語へ置き換えた文字は、コード全体の範囲を指す。
-    """
-
     line: int
     text: str
     source: str
@@ -536,7 +520,6 @@ class _ProseLine:
 
 
 def _prose_line(line: int, source: str) -> _ProseLine:
-    """インラインコードを固定の置換語へ置き換え、各文字の由来を保持した行を返す。"""
     text: list[str] = []
     spans: list[tuple[int, int]] = []
     position = 0
@@ -554,12 +537,6 @@ def _prose_line(line: int, source: str) -> _ProseLine:
 
 
 def _prose_blocks(text: str) -> Iterator[list[_ProseLine]]:
-    """段落と箇条の本文を、物理行の位置を持つブロックとして返す。
-
-    構文解析が返す段落のinline本文とHTMLブロックを数える。
-    frontmatterとHTMLコメントは含んでいた改行を残して除き、後続の物理行を保つ。
-    引用内の段落も数え、見出し・表・コードの本文を除き、同じブロックの折返しを保持する。
-    """
     without_comments = _HTML_COMMENT_PATTERN.sub(lambda match: "\n" * match.group().count("\n"), text)
     lines = without_comments.splitlines()
     frontmatter_end = _frontmatter_end(lines)
@@ -579,15 +556,12 @@ def _prose_blocks(text: str) -> Iterator[list[_ProseLine]]:
 
 @dataclasses.dataclass(frozen=True)
 class Sentence:
-    """本文の1文と、その文が終わる物理行での文末の抜粋。"""
-
     text: str
     line: int
     excerpt: str
 
 
 def _excerpt(source: str, start: int, end: int) -> str:
-    """行の`start`から`end`までを、長ければ末尾側を残して返す。"""
     fragment = source[start:end].strip()
     if len(fragment) > _MAX_EXCERPT_LENGTH:
         return "…" + fragment[-_MAX_EXCERPT_LENGTH:]
@@ -595,15 +569,10 @@ def _excerpt(source: str, start: int, end: int) -> str:
 
 
 def sentences_with_positions(text: str) -> list[Sentence]:
-    """句点とMarkdownのブロック末で文を区切り、物理行と文末の抜粋を付けて返す。
-
-    同じブロックの折返し行は連結し、文の終わる行は最後の文字を含む物理行とする。
-    """
     return [sentence for block in _prose_blocks(text) for sentence in _block_sentences(block)]
 
 
 def _block_sentences(prose: list[_ProseLine]) -> list[Sentence]:
-    """1ブロックの折返しを連結し、各文末の文字の由来から位置と抜粋を返す。"""
     joined = "".join(item.text for item in prose)
 
     origins = [(row, column) for row, item in enumerate(prose) for column in range(len(item.text))]
@@ -627,26 +596,17 @@ def _block_sentences(prose: list[_ProseLine]) -> list[Sentence]:
 
 
 def split_sentences(text: str) -> list[str]:
-    """本文を句点とMarkdownのブロック末で分割した文の一覧を返す。"""
     return [sentence.text for sentence in sentences_with_positions(text)]
 
 
 @dataclasses.dataclass(frozen=True)
 class Occurrence:
-    """密度の指標が数えた1要素の物理行と、行の中で要素を区別する抜粋。"""
-
     line: int
     excerpt: str
 
 
 @dataclasses.dataclass(frozen=True)
 class DensityMetric:
-    """数えた要素の位置の一覧から件数と比率を導く密度の指標。
-
-    件数は`occurrences`の長さだけから導くため、位置を持たない指標は作成できない。
-    閾値超過の診断も同じ一覧から生成する。
-    """
-
     name: str
     unit: str
     limit: float
@@ -658,20 +618,16 @@ class DensityMetric:
 
     @property
     def count(self) -> int:
-        """数えた要素の件数を返す。"""
         return len(self.occurrences)
 
     @property
     def ratio(self) -> float:
-        """文数に対する要素の比率を返す。"""
         return self.count / self.sentences if self.sentences else 0.0
 
     def exceeded(self) -> bool:
-        """文数が判定の下限以上で、比率が上限を超えるかを返す。"""
         return self.sentences >= _MIN_SENTENCES_FOR_RATIO and self.ratio > self.limit
 
     def summary(self) -> str:
-        """比率、上限、件数と次の操作を1行で返す。"""
         return (
             f"警告: {self.name} {self.ratio:.1%}（目安 {self.limit:.0%}、{self.count}{self.unit}/{self.sentences}文）。"
             f"位置を列挙した{self.element_label}を{self.action}。"
@@ -679,7 +635,6 @@ class DensityMetric:
         )
 
     def element_messages(self) -> list[tuple[int, str]]:
-        """数えた要素ごとの行番号と診断の本文を返す。"""
         return [
             (
                 occurrence.line,
@@ -690,7 +645,6 @@ class DensityMetric:
 
 
 def _subject_word_occurrences(blocks: list[list[_ProseLine]]) -> tuple[Occurrence, ...]:
-    """文数と同じ本文内の対象語を、物理行と前後の抜粋とともに返す。"""
     occurrences: list[Occurrence] = []
     for block in blocks:
         for item in block:
@@ -702,8 +656,6 @@ def _subject_word_occurrences(blocks: list[list[_ProseLine]]) -> tuple[Occurrenc
 
 
 class Metrics:
-    """1ファイルの文体指標。"""
-
     def __init__(self, path: pathlib.Path, text: str) -> None:
         blocks = list(_prose_blocks(text))
         sentences = [sentence for block in blocks for sentence in _block_sentences(block)]
@@ -736,30 +688,24 @@ class Metrics:
 
     @property
     def density_metrics(self) -> tuple[DensityMetric, ...]:
-        """閾値で判定するすべての密度の指標を返す。"""
         return (self.negative_ending, self.subject_word)
 
     @property
     def negative_endings(self) -> int:
-        """否定形で終わる文の数を返す。"""
         return self.negative_ending.count
 
     @property
     def subject_words(self) -> int:
-        """「当該」の出現数を返す。"""
         return self.subject_word.count
 
     def exceeded_metrics(self) -> list[DensityMetric]:
-        """閾値を超えた密度の指標を返す。"""
         return [metric for metric in self.density_metrics if metric.exceeded()]
 
     def violations(self) -> list[str]:
-        """閾値を満たさない指標の要約を返す。"""
         return [metric.summary() for metric in self.exceeded_metrics()]
 
 
 def _print_report(metrics: list[Metrics]) -> None:
-    """全ファイルの指標を表で標準出力へ書く。"""
     header = ("文数", "否定形終端", "当該", "ファイル")
     print("\t".join(header))
     for metric in metrics:
@@ -776,32 +722,30 @@ def _print_report(metrics: list[Metrics]) -> None:
 
 
 class Severity(enum.StrEnum):
-    """pyfltrが`error-pattern`の`severity`グループとして解釈する診断の重大度。"""
-
     ERROR = "error"
     WARNING = "warning"
 
 
 class _Diagnostics:
-    """位置付き診断を標準エラーへ書き、書いた診断の重大度から終了コードを導く。"""
-
     def __init__(self) -> None:
         self._has_error = False
 
     def emit(self, path: pathlib.Path, line: int, severity: Severity, message: str) -> None:
-        """pyfltrが解析する`<パス>:<行番号>: <重大度>: <本文>`の診断を1行書く。"""
         if severity is Severity.ERROR:
             self._has_error = True
         print(f"{path}:{max(1, line)}: {severity}: {message}", file=sys.stderr)
 
     @property
     def returncode(self) -> int:
-        """`error`の診断を1件でも書いていれば1、なければ0を返す。"""
         return 1 if self._has_error else 0
 
 
+def _caution_text(term: str) -> str:
+    message = _DENIED_MESSAGES[term] if term in _DENIED_PATTERNS else _CAUTION_MESSAGES[_CAUTION_PATTERNS[term][1]]
+    return f"警告: 「{term}」を説明に使用している。{message}（終了コードには影響しない）。"
+
+
 def main(argv: list[str] | None = None) -> int:
-    """説明文の語と文体指標を確認し、失敗対象の語か閾値超過があれば1を返す。"""
     parser = argparse.ArgumentParser(description="説明文の語と文体の密度を確認する。")
     parser.add_argument("paths", metavar="PATH", nargs="+", type=pathlib.Path, help="確認する文書またはコードのファイル。")
     parser.add_argument("--report", action="store_true", help="判定せず、全ファイルの指標を表で出力する。")
@@ -826,6 +770,13 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="従来の文体指標に、バージョンの表記の警告だけを加えるディレクトリまたはファイル。",
     )
+    parser.add_argument(
+        "--original-warning-root",
+        type=pathlib.Path,
+        action="append",
+        default=[],
+        help="バージョンの表記だけを調べる対象のうち、編集するファイルを抽象語で呼ぶ書き方の警告も加えるディレクトリ。",
+    )
     args = parser.parse_args(argv)
 
     diagnostics = _Diagnostics()
@@ -845,6 +796,7 @@ def main(argv: list[str] | None = None) -> int:
     term_roots = [root.resolve() for root in args.term_root or []]
     version_roots = [root.resolve() for root in args.version_only_root]
     version_warning_roots = [root.resolve() for root in args.version_warning_root]
+    original_roots = [root.resolve() for root in args.original_warning_root]
     full_terms: set[pathlib.Path] = set()
     version_only: set[pathlib.Path] = set()
     version_warnings: set[pathlib.Path] = set()
@@ -876,14 +828,10 @@ def main(argv: list[str] | None = None) -> int:
                         message = _DENIED_MESSAGES.get(term, "対象と動作が分かる文へ書き直す")
                         diagnostics.emit(path, line, Severity.ERROR, f"「{term}」を説明に使用している。{message}。")
                 cautions = _CAUTION_TERM_PATTERNS if path in full_terms else _VERSION_TERM_PATTERNS
+                if path not in full_terms and any(path.resolve().is_relative_to(root) for root in original_roots):
+                    cautions += _ORIGINAL_TERM_PATTERNS
                 for line, term in _term_matches(fragments, cautions):
-                    diagnostics.emit(
-                        path,
-                        line,
-                        Severity.WARNING,
-                        f"警告: 「{term}」を説明に使用している。{_CAUTION_MESSAGES[_CAUTION_PATTERNS[term][1]]}"
-                        "（終了コードには影響しない）。",
-                    )
+                    diagnostics.emit(path, line, Severity.WARNING, _caution_text(term))
         except (SyntaxError, tokenize.TokenError, json.JSONDecodeError, tomllib.TOMLDecodeError) as error:
             diagnostics.emit(
                 path,

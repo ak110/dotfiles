@@ -1,19 +1,13 @@
-"""保存先の解決。ホーム・XDG・`APPDATA`系の環境変数と`platformdirs`を読むのは本モジュールだけとする。  pyfltr: allow-comment
-
-解決は2つの区分に分ける。
-
-- agent-toolkit自身の保存先（状態、設定、データ、キャッシュ、private-notes）: `AGENT_TOOLKIT_STORAGE_ROOT`の
-  1つの指定ですべてを付け替えられ、実ユーザーの位置への解決を次のときに拒否する。
-  - 試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`か、pytestが試験中に必ず設定する`PYTEST_CURRENT_TEST`）がある。
-    後者は、リポジトリの外に置いた試験のように、共通の隔離が掛からない試験でも実データへの書き込みを止める。
-  - 隔離が混在している。保存先のどれかが一時領域へ付け替えられているのに、解決しようとした保存先が実ユーザーの位置を指す。
-    HOME・XDG・private-notesの差し替えの一部を忘れた手動の検証が、実データへ書き込む型である。
-- 他のツールが場所を決める保存先（`~/.claude`、`~/.codex`、OpenCodeのDBなど）と、起動器が共有する依存環境:
-  環境変数と既定の規則で求め、付け替えと拒否の対象にしない。
-
-実ユーザーの位置は、環境変数に依らずに求めたOSアカウントのホーム（POSIXはパスワードデータベース、WindowsはKnownFolder）
-の既定の配置で判定する。すべてを既定のまま使う通常の利用と、すべてを付け替えた隔離環境は拒否しない。
-SSH先のヘルパーは標準ライブラリと`platformdirs`だけを前提に本モジュールを読む。
+"""解決は2つの区分に分ける。
+- agent-toolkit自身の保存先（状態、設定、データ、キャッシュ、private-notes）: `AGENT_TOOLKIT_STORAGE_ROOT`の1つの指定
+ですべてを付け替えられ、実ユーザーの位置への解決を次のときに拒否する。
+- 試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`か、pytestが試験中に必ず設定する`PYTEST_CURRENT_TEST`）がある。
+後者は、リポジトリの外に置いた試験のように、共通の隔離が掛からない試験でも実データへの書き込みを止める。
+- 隔離が混在している。
+保存先のどれかが一時領域へ付け替えられているのに、解決しようとした保存先が実ユーザーの位置を指す。
+HOME・XDG・private-notesの差し替えの一部を忘れた手動の検証が、実データへ書き込む型である。
+- 他のツールが場所を決める保存先（`~/.claude`、`~/.codex`、OpenCodeのDBなど）と、起動器が共有する依存環境:環境変数と
+既定の規則で求め、付け替えと拒否の対象にしない。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -36,8 +30,6 @@ from agent_toolkit._common import next_action, runtime_environment
 from agent_toolkit._common.rejection import Check
 
 APP_NAME = "agent-toolkit"
-# 実ユーザーの位置は実ホストのOSで決まる。  # pyfltr: allow-comment
-# 試験が`sys.platform`を差し替えている間に初めて判定しても変わらないよう、import時に固定する。  # pyfltr: allow-comment
 _HOST_PLATFORM = sys.platform
 
 STORAGE_ROOT_ENV = "AGENT_TOOLKIT_STORAGE_ROOT"
@@ -125,12 +117,6 @@ MISE_DIRECTORY_NAMES = ("MISE_CONFIG_DIR", "MISE_DATA_DIR", "MISE_STATE_DIR", "M
 
 
 def mise_directories(environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """miseの設定・取得物・状態（信頼登録を含む）・キャッシュの保存先を返す。  pyfltr: allow-comment
-
-    `environ`のホームと保存先の変数から求める。
-    `MISE_*`の指定があればその値を使い、なければXDGの各ディレクトリ（WindowsはLocal AppData）の下の`mise`とする。
-    `environ`を省くと現在の環境から求める。
-    """
     current = runtime_environment.environment() if environ is None else environ
     if sys.platform == "win32":
         config = data = state = cache = local_app_data(environ)
@@ -169,14 +155,10 @@ def _known_folder(folder: str, label: str) -> pathlib.Path:
 
 
 def state_dir(*, os_name: str | None = None) -> pathlib.Path:
-    """agent-toolkitの状態ファイルを置くディレクトリを返す。  pyfltr: allow-comment
-
-    ルートの指定があればその配下の`state/agent-toolkit`を使う。
-    Linuxなどでは`platformdirs`の`user_state_dir`に従い、絶対パスの`XDG_STATE_HOME`だけを受理して、
-    相対値は`HOME/.local/state`へ退避する。相対値は作業ディレクトリごとに別の場所を指すためである。
-    Windowsでは`LOCALAPPDATA`が設定されていればその配下を使い、未設定なら`platformdirs`の値を使う。
-    `appauthor=False`はWindowsでappnameが二重階層になる挙動を防ぐ。
-    `os_name`は`os.name`と同じ値で分岐を選び、省略すると実行中のOSの値を使う。
+    """Linuxなどでは`platformdirs`の`user_state_dir`に従い、絶対パスの`XDG_STATE_HOME`だけを受理して、相対値は
+    `HOME/.local/state`へ退避する。
+    相対値は作業ディレクトリごとに別の場所を指すためである。
+    `appauthor=False`はWindowsでappnameが二重階層になる挙動を防ぐ。 pyfltr: allow-comment(判断の理由)
     """
     return _checked(_state_dir(os_name))
 
@@ -198,20 +180,10 @@ def managed_temp_dir() -> pathlib.Path:
 
 
 def private_notes_dir(home_directory: pathlib.Path | None = None) -> pathlib.Path:
-    """private-notesの位置を返す。  pyfltr: allow-comment
-
-    `AGENT_TOOLKIT_PRIVATE_NOTES`が空でなければその値、それ以外は`implicit_private_notes_dir`の値を返す。
-    位置の実在は確かめず、作成もしない。`home_directory`を省略すると現在のユーザーのホームを使う。
-    """
     return _checked(_private_notes_dir(home_directory))
 
 
 def implicit_private_notes_dir(home_directory: pathlib.Path | None = None) -> pathlib.Path:
-    """`AGENT_TOOLKIT_PRIVATE_NOTES`を使わないときのprivate-notesの位置を返す。  pyfltr: allow-comment
-
-    ルートの指定があればその配下の`private-notes`、次に実在する`~/private-notes`、
-    どちらもなければ`platformdirs`の`user_data_dir`配下の`private-notes`を返す。
-    """
     return _checked(_implicit_private_notes_dir(home_directory))
 
 
@@ -241,9 +213,8 @@ _XDG_DIRECTORIES = {
 
 
 def _platform_directory(kind: Literal["state", "config", "data", "cache"], app_name: str) -> pathlib.Path:
-    """`platformdirs`の`user_<kind>_dir`と同じ位置を返す。  pyfltr: allow-comment
-
-    hookはツール呼び出しのたびに保存先を求めるため、Linuxの通常の形では`platformdirs`を読み込まずに同じ規則で求める。
+    """hookはツール呼び出しのたびに保存先を求めるため、Linuxの通常の形では`platformdirs`を読み込まずに同じ規則で求める。
+    pyfltr: allow-comment(判断の理由)
     """
     home_directory = os.environ.get("HOME", "")
     if sys.platform == "linux" and posixpath.isabs(home_directory) and "ANDROID_ROOT" not in os.environ:
@@ -293,17 +264,12 @@ def _config_dir() -> pathlib.Path:
     try:
         return _platform_directory("config", APP_NAME)
     except ImportError:
-        # `install.sh`・`install.ps1`は依存の導入前の素のPythonでdotfilesモードを保存する。  # pyfltr: allow-comment
-        # platformdirsを読めないため、同じ規則で求める。  # pyfltr: allow-comment
+        # `install.sh`・`install.ps1`は依存の導入前の素のPythonでdotfilesモードを保存する。
+        # platformdirsを読めないため、同じ規則で求める。 pyfltr: allow-comment(判断の理由)
         return standard_library_config_dir()
 
 
 def standard_library_config_dir() -> pathlib.Path:
-    """`platformdirs.user_config_dir`と同じ規則で、標準ライブラリだけで求める。  pyfltr: allow-comment
-
-    Windowsは`WIN_PD_OVERRIDE_LOCAL_APPDATA`か既知フォルダーのLocal AppData、
-    それ以外は絶対パスの`XDG_CONFIG_HOME`か既定の配置を使う。
-    """
     if sys.platform == "win32":
         override = os.environ.get("WIN_PD_OVERRIDE_LOCAL_APPDATA", "").strip()
         base = pathlib.Path(override) if ntpath.isabs(override) else known_local_app_data()

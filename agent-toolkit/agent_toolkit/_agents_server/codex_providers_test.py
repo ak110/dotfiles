@@ -1,5 +1,3 @@
-"""Codex接続先の選定と起動を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,9 +16,10 @@ from agent_toolkit._agents_server import (
     codex_start,
     codex_types,
     codex_weekly_reserve,
+    handoff_next_action,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import candidate_exclusions, codex_connection, config
+from agent_toolkit._atk import candidate_exclusions, codex_connection, config, config_resolution
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
@@ -32,8 +31,6 @@ from agent_toolkit._testing.codex_provider_support import (
     set_connections,
 )
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
-
-# 公開結果とRPCの内部状態を比較する。
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -149,7 +146,6 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
         if identified:
             await complete(backend, session)
         else:
-            # 認証した作業領域を特定できない読取では、同梱分の枯渇後の課金先も確かめられない。  pyfltr: allow-comment
             assert session.status == "failed" and "利用を許可していない支払い区分" in str(session.error)
     methods = [method for method, _ in client.requests]
     assert session.codex_model_provider == "openai"
@@ -414,7 +410,6 @@ async def test_empty_provider_configuration_does_not_switch_to_unbudgeted_provid
 
 @pytest.mark.asyncio
 async def test_provider_order_overrides_codex_default(monkeypatch, tmp_path, provider_environment):
-    """Codexの通常接続がAPIでも、明示した接続先列の先頭にあるサブスクリプションで開始する。"""
     del provider_environment
     client = ProviderClient()
     client.primary = "paid-b"
@@ -422,11 +417,6 @@ async def test_provider_order_overrides_codex_default(monkeypatch, tmp_path, pro
         session = await backend.start("優先順の作業", str(tmp_path))
         assert client.connection == "openai"
         assert session.codex_subscription_provider == "openai"
-        await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
-        response = await backend.send_message(session, "続き")
-        assert response["delivery"] == "reply_started"
-        assert client.connection == "paid-b"
-        assert session.session_id == "thread-codex"
 
 
 @pytest.mark.asyncio
@@ -464,7 +454,6 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
 async def test_start_abandonment_other_than_usage_limit_stays_error(
     monkeypatch, tmp_path, provider_environment, caplog, branch
 ):
-    """接続先の拒否と応答の契約違反は、次のengineへ進める型にせず原因を保ったエラーで返す。"""
     del provider_environment
     limit_policies.use(monkeypatch, "codex", wait="five-hour")
     client = ProviderClient()
@@ -552,7 +541,7 @@ async def test_api_key_account_excludes_subscription_with_diagnostic(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_session_moves_when_its_kind_leaves_the_order_and_does_not_return(monkeypatch, tmp_path, provider_environment):
+async def test_session_hands_off_when_its_kind_leaves_the_order(monkeypatch, tmp_path, provider_environment):
     del provider_environment
     set_connections(monkeypatch, "subscription,payg")
     client = ProviderClient()
@@ -564,16 +553,12 @@ async def test_session_moves_when_its_kind_leaves_the_order_and_does_not_return(
         set_connections(monkeypatch, "subscription")
         client.allowed = True
         response = await backend.send_message(session, "続き")
-        assert response["delivery"] == "reply_started"
-        assert session.codex_model_provider == "openai" and session.codex_subscription_provider == "openai"
-        await complete(backend, session)
-        set_connections(monkeypatch, "subscription,payg")
-        response = await backend.send_message(session, "さらに続き")
-        assert response["delivery"] == "reply_started" and session.codex_model_provider == "openai"
-    assert [params["modelProvider"] for method, params in client.requests if method == "thread/resume"] == [
-        "openai",
-        "openai",
-    ]
+        assert response["delivery"] == "reply_failed" and session.codex_model_provider == "paid-b"
+        action = handoff_next_action.result_next_action(
+            {"engine": session.engine, "session_id": session.session_id, **session.previous_result()}
+        )
+        assert action is not None and "handoff_from" in action
+    assert not any(method == "thread/resume" for method, _ in client.requests)
 
 
 @pytest.mark.asyncio
@@ -650,14 +635,14 @@ async def test_existing_thread_without_providers_preserves_rejection(monkeypatch
 
     del provider_environment
     client = ProviderClient()
-    monkeypatch.setattr(config, "connection_order", lambda *args, **kwargs: ())
+    for module in (config, config_resolution):
+        monkeypatch.setattr(module, "connection_order", lambda *args, **kwargs: ())
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.resume("thread-codex", state.ResumePrompt("継続"), str(tmp_path), model_provider="paid-b")
         assert session.error["message"].startswith("Codex connection rejected the request")
         assert "paid-b" not in session.error["message"]
         assert session.codex_model_provider == "paid-b"
         assert not any(method in {"thread/start", "turn/start"} for method, _ in client.requests)
-        assert not session.codex_provider_resume_pending
 
 
 @pytest.mark.asyncio
@@ -665,7 +650,6 @@ async def test_existing_thread_without_providers_preserves_rejection(monkeypatch
     "failure", [RuntimeError("refresh failed: access_token=synthetic-token-value"), ValueError("no account")]
 )
 async def test_unconfirmed_auth_excludes_codex_so_the_next_engine_starts(tmp_path, provider_environment, failure):
-    """`account/read`が失敗し利用枠も読めない時は、Codexを除き次の候補へ進む例外で理由を返す。  pyfltr: allow-comment"""
     del provider_environment
 
     class Client(ProviderClient):
@@ -688,7 +672,6 @@ async def test_unconfirmed_auth_excludes_codex_so_the_next_engine_starts(tmp_pat
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_stage_start_uses_claude_when_codex_auth_is_unconfirmed(monkeypatch, tmp_path, provider_environment):
-    """工程名の`start`は、Codexの認証を確かめられない時にClaudeで起動し、除外の理由に原因を残す。  pyfltr: allow-comment"""
     del provider_environment
     candidates = [("codex", "gpt-test", "medium"), ("claude", "sonnet[1m]", "medium")]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
@@ -720,7 +703,6 @@ async def test_stage_start_uses_claude_when_codex_auth_is_unconfirmed(monkeypatc
 
 @pytest.mark.asyncio
 async def test_unreadable_provider_config_stays_an_error_without_switching(tmp_path, provider_environment):
-    """実効接続先設定を読めない欠陥は、次の候補へ切り替えずに設定の誤りとして返す。  pyfltr: allow-comment"""
     del provider_environment
 
     class Client(ProviderClient):

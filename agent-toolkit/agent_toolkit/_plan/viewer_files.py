@@ -1,10 +1,9 @@
 """`atk serve`の計画ファイル画面が読む計画rootの定義と、root配下の対象判定、走査、全文検索。
-
-ローカルの計画を読む`_atk/serve/plans/`と、SSH先で動くリモートヘルパー（`atk_serve_plans_remote_helper.py`）が
-本モジュールを共有し、同じ判定で一覧・本文・検索・変更通知の対象を決める。
+ローカルの計画を読む`_atk/serve/plans/`と、SSH先で動くリモートヘルパー（`atk_serve_plans_remote_helper.py`）が本モジ
+ュールを共有し、同じ判定で一覧・本文・検索・変更通知の対象を決める。
 リモートヘルパーは`uv run --no-project --with watchdog --with platformdirs`で起動するため、本モジュールと
-importするすべてのモジュールは標準ライブラリ、`platformdirs`、`watchdog`と、それらだけに依存する`agent_toolkit`の
-モジュールに限る。Markdownの描画など重い依存を持つ処理は`_atk/serve/plans/`に置く。
+importするすべてのモジュールは標準ライブラリ、`platformdirs`、`watchdog`と、それらだけに依存する
+`agent_toolkit`のモジュールに限る。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -26,9 +25,7 @@ from agent_toolkit._plan import locations as _locations
 logger = logging.getLogger(__name__)
 
 NEW_SOURCE_ID = "private-notes-plans"
-"""保存済み計画root（`private-notes/plans/`）の保存元ID。"""
 LEGACY_SOURCE_ID = "claude-plans"
-"""作業中の計画root（`~/.claude/plans`）の保存元ID。"""
 NEW_PORTABLE_ROOT = "$(atk config get private_notes)/plans"
 LEGACY_PORTABLE_ROOT = "~/.claude/plans"
 WI_LISTS_SAVED_SOURCE_ID = "private-notes-wi-processing-lists"
@@ -40,7 +37,6 @@ class RootSpec:
     source_id: str
     path: pathlib.Path
     portable_path: str
-    # root解決前に判明した障害（例: private_notes解決失敗）を保持する。
     warning: str | None = None
 
     migrate_legacy_ctime: bool | None = None
@@ -142,15 +138,8 @@ def default_root_specs() -> tuple[RootSpec, ...]:
 def is_target_path(
     path: pathlib.Path, root: pathlib.Path, source_id: str = "", *, resolved_root: pathlib.Path | None = None
 ) -> bool:
-    """`path`が表示する種別・`root`配下・非dotdirの全条件を満たすか判定する。
-
-    読取・検索・変更監視の3つの処理が同一の対象集合を返すよう、この判定を1箇所へ集約する。
-    `~/.claude/plans`では現行形式の種別だけを真とし、`private-notes/plans/`と設定で明示したrootでは
-    旧形式の付属ファイルも対象に含める。
-    `root`自身がドット配下（`~/.claude/plans`など）でも対象に含めるよう、判定は`root`からの相対パスに対して行う。
-    シンボリックリンクを解決してから相対化するため、`root`外を指すリンクは対象外となる。
-    走査のように同じ`root`で繰り返し判定する呼び出し元は、解決済みの`root`を`resolved_root`へ渡して
-    ファイルごとの`root`の解決を省く。
+    """`root`自身がドット配下（`~/.claude/plans`など）でも対象に含めるよう、判定は`root`からの相対パスに対して行う。
+    pyfltr: allow-comment(判断の理由)
     """
     if not _bundle_kinds.is_viewable_name(path.name, current_only=source_id in (LEGACY_SOURCE_ID, WI_LISTS_WORKING_SOURCE_ID)):
         return False
@@ -218,15 +207,6 @@ def scan_root(
     check_stop: Callable[[], None] | None = None,
     on_unreadable: Callable[[], None] | None = None,
 ) -> tuple[list[dict[str, typing.Any]], str | None]:
-    """`root`を走査し、一覧の項目とroot単位の警告を返す。
-
-    項目は`path`・`name`・`mtime_epoch`・`ctime_epoch`を持つ辞書とし、作成日時は作成日時インデックスで
-    初回観測時刻を保つ。rootの非ディレクトリ・権限不足は呼び出し元が他rootの処理を継続できるよう、
-    警告本文として返す。rootの不在は通常の状態として空の一覧だけを返す。rootは自動作成しない。
-    `check_stop`はファイル1件ごとに呼び、送出した例外で走査を打ち切る。打ち切った走査はインデックスを更新しない。
-    `on_unreadable`は、警告にせず一覧から除いた配下のディレクトリごとに呼ぶ。結果を使い回す呼び出し元が、欠けた一覧を見分ける。
-    pyfltr: allow-comment
-    """
     warning = root_warning(root)
     if warning is not None:
         return [], warning
@@ -274,8 +254,6 @@ def _iter_files(root: pathlib.Path, on_unreadable: Callable[[], None] | None = N
         try:
             iterator = os.scandir(directory)
         except OSError:
-            # `root`自身を読めない失敗は呼び出し側の警告へ渡す。
-            # 配下の読めないディレクトリは`Path.rglob`と同じく走査から除き、結果に含めない。
             if directory == root:
                 raise
             if on_unreadable is not None:
@@ -351,7 +329,7 @@ def search_root(
     except OSError:
         if strict_io:
             raise
-        # 空の検索語は全件の一致を返すため、走査の失敗では途中までの結果を返さない。
+        # 空の検索語は全件の一致を返すため、走査の失敗では途中までの結果を返さない。 pyfltr: allow-comment(判断の理由)
         return matched if needle else set()
     return matched
 

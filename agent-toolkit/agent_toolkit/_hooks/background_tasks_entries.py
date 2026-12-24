@@ -1,5 +1,3 @@
-"""記録を走査した起動と完了集合の構築。"""
-
 import contextlib
 import hashlib
 import json
@@ -56,61 +54,6 @@ def describe_pending_background_entries(
     kinds: collections.abc.Collection[str] = ("agent", "bash", "sendmessage", "mcp"),
     transcript_path: str | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
-    r"""transcript全体からバックグラウンドタスクの起動集合と完了集合を抽出する。  pyfltr: allow-comment
-
-    `include_sidechain`が偽の場合はメインのStop判定用に非sidechainエントリへ限定する。
-    真の場合はSubagentStop判定用にsidechainエントリも走査する。
-    前景起動の`Agent`はメインターン内で同期完了するため対象外。
-
-    起動の記録: 次のいずれかを持つuserエントリ。
-    - `toolUseResult.status == "async_launched"`、または対応するAgent・Taskの`tool_result`本文に
-      `_AGENT_ASYNC_LAUNCH_MARKER`を含み、同期完了statusでない（背景Agent起動）
-    - `toolUseResult.backgroundTaskId`が文字列として存在する（背景Bash起動）
-    - `message.content`内の`tool_result`ブロックの`tool_use_id`がSendMessage呼び出し由来かつ、
-       `toolUseResult.resumedAgentId`が文字列で存在するか、text本文に
-       `_SENDMESSAGE_BG_RESUME_MARKER`を含む（SendMessageによるサブエージェント背景再開）
-    - 非sidechain assistantの`mcp__` tool_useに対応するuser tool_result本文が
-      ホストのMCP移行通知の形で始まる（MCPバックグラウンドタスク）
-
-    完了通知の記録: 次の3形式から`tool_use_id`を抽出する。
-    - 旧形式: 非sidechainのメイン側userエントリの`message.content`内テキストブロックの
-      `<task-notification>`要素の`<tool-use-id>`
-    - 新形式: `type=="attachment"`かつ`attachment.commandMode=="task-notification"`のエントリの
-      `attachment.prompt`文字列（Claude Code 2.1系以降で観測される形式）
-    旧形式・新形式とも`<tool-use-id>`要素が欠落する通知は`<task-id>`要素と
-    `_collect_task_id_tool_use_ids`が構築するagentId→tool_use_id集合マップ
-    （`task_id_map`）で解決するフォールバック処理を共有ヘルパー
-    `_resolve_task_notification_ids`経由で適用する。両者で解決できない通知は
-    `task_notification_unresolved`として常時ログへ明示出力する。
-    - 最上位transcriptの`type == "queue-operation"`エントリの`content`に含まれる
-      `operation == "enqueue"`または`operation == "remove"`の通知（Claude Codeの多段委譲で観測される形式）
-
-    最上位Stop判定では、`transcript_path`が与えられた場合に
-    `Path(transcript_path).with_suffix("") / "subagents"`の固定ディレクトリから
-    `agent-*.jsonl`を列挙し、metadataの親子関係で直接の子に限定する。直接の子の記録にある
-    Agent・Task起動を孫起動として`launched`へ加え、子の`agentId`とtool-use-idの対応を
-    `task_id_map`へ追加する。サブエージェント記録の読取失敗、欠落または無関係なmetadataは既存の最上位transcript
-    の判定を変えずに無視する。`include_sidechain`が偽の最上位Stop判定だけがこのサブエージェント記録を
-    読み取り、SubagentStopの走査範囲を拡張しない。
-
-    TaskStopの停止成功結果も完了集合へ加える。
-    `toolUseResult`が文字列の`task_id`と`_TASK_STOP_SUCCESS_PREFIX`で始まる`message`を持ち、
-    対応する`tool_result`の`is_error`が真でない場合に停止成功とする。
-    `task_id`は背景Bashの`backgroundTaskId`対応表と既存の`task_id_map`で解決し、
-    解決できない停止結果は通知と同じ`task_notification_unresolved`形式で常時ログへ出力する。
-
-    起動集合から完了集合を差し引いて1件以上残れば未完了バックグラウンドタスクありと判定する。
-    `<status>`の値（`completed`・`failed`・`cancelled`等）は問わず終了扱いとする。
-    Agent・Bash・SendMessage背景再開・MCPバックグラウンドタスクとも同一の完了通知機構で通知され共通の抽出処理を用いる。
-    `kinds`は起動集合へ含める種別を`agent`・`bash`・`sendmessage`・`mcp`から指定する。
-    種別を指定しなければ全種別を対象とし、既存の呼び出し元の挙動を維持する。
-    第3要素はStop入力の`background_tasks`が申告する種別の起動集合である。
-
-    走査は2段構成とする。
-    第1段でtranscript全行から非sidechain assistantのSendMessage tool_use id集合を構築する。
-    第2段ではtranscriptを時系列に走査し、`toolUseResult`の起動条件に該当しないuserエントリに対して
-    SendMessage集合を参照した背景再開判定を追加し、背景再開のtool_resultを起動集合へ加算する。
-    """
     launched: set[str] = set()
     completed: set[str] = set()
     host_reported_launched: set[str] = set()
@@ -187,7 +130,7 @@ def describe_pending_background_entries(
             )
         elif entry_type == "attachment":
             # Claude Code 2.1系以降、background task完了通知はattachmentエントリ経由で記録される。
-            # attachment.commandMode == "task-notification"のエントリのみが完了通知本文を持つ。
+            # pyfltr: allow-comment(外部制約)
             attachment = entry.get("attachment")
             if not isinstance(attachment, dict):
                 continue
@@ -222,15 +165,9 @@ def describe_pending_background_entries(
 def _collect_nested_agent_launches(
     transcript_path: str | None,
 ) -> tuple[set[str], dict[str, set[str]]]:
-    """直接の子transcriptから孫Agent起動とtask-id対応表を収集する。
-
-    Claude Codeの子transcriptは最上位transcriptと同じファイル名stemの
-    `subagents`ディレクトリへ配置される。入力値のagent IDをパスへ連結せず、固定の
-    `agent-*.jsonl`列挙とmetadataの親子関係だけで直接の子を選別する。サブエージェント記録の欠落、
-    破損または不正なmetadataは、最上位transcriptの既存判定を維持するため無視する。
-
-    子ごとの結果は、子transcriptとmetadataのサイズ・更新時刻を鍵に保存し、変わった子だけを解析し直す。
+    """子ごとの結果は、子transcriptとmetadataのサイズ・更新時刻を鍵に保存し、変わった子だけを解析し直す。
     Stopごとにすべての子を解析すると、子の多い会話（子149件・207MB）でStop 1回にCPU約1.9秒を使っていた。
+    pyfltr: allow-comment(判断の理由)
     """
     if not isinstance(transcript_path, str) or not transcript_path:
         return set(), {}
@@ -255,7 +192,6 @@ def _collect_nested_agent_launches(
         if result is None:
             parsed = _child_agent_launches(child_path, metadata_path)
             if parsed is None:
-                # 一時的な読取失敗は同じ鍵のまま固定されないよう保存せず、次回に読み直す。
                 continue
             result = _ChildLaunches(stamp=stamp, launched=parsed[0], task_ids=parsed[1])
         current[child_path.name] = result
@@ -273,7 +209,6 @@ def nested_launch_cache_directory() -> pathlib.Path:
 
 
 def sweep_nested_launch_caches(*, max_age_seconds: float, now: float) -> None:
-    """更新が`max_age_seconds`より古い会話の解析結果を回収する。個別の失敗は次回の掃引で再試行する。"""
     try:
         paths = tuple(nested_launch_cache_directory().glob("*.json"))
     except OSError:
@@ -312,10 +247,8 @@ def _cached_result(value: object, stamp: list[int]) -> _ChildLaunches | None:
 def _child_agent_launches(
     child_path: pathlib.Path, metadata_path: pathlib.Path
 ) -> tuple[list[str], dict[str, list[str]]] | None:
-    """1件の子transcriptが起動した孫Agentの起動IDと、agent IDから起動IDへの対応を返す。
-
-    直接の子でないと確定した場合と、transcriptを読めて解析できた場合だけ結果を返す。
-    metadataまたはtranscriptの読取失敗・破損は一時的な失敗の可能性があるため`None`を返し、呼び出し側は保存しない。
+    """metadataまたはtranscriptの読取失敗・破損は一時的な失敗の可能性があるため`None`を返し、呼び出し側は保存しない。
+    pyfltr: allow-comment(判断の理由)
     """
     try:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))

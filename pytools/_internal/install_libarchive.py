@@ -1,9 +1,3 @@
-"""Windows向けlibarchive.dllインストーラー。
-
-`chezmoi apply`後処理（`pytools.post_apply`）から呼ばれ、
-MSYS2リポジトリからlibarchiveと動的依存パッケージのDLLを取得・配置する。
-"""
-
 import compression.zstd
 import contextlib
 import dataclasses
@@ -32,8 +26,6 @@ _MAX_DECOMPRESSED_SIZE = 512 * 1024 * 1024
 
 @dataclasses.dataclass(frozen=True)
 class _Package:
-    """公式DBが指定した取得物と実行時依存。"""
-
     filename: str
     sha256: str
     dependencies: tuple[str, ...]
@@ -44,15 +36,8 @@ class _Package:
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """libarchive.dllを配置し、ユーザーPATHと``LIBARCHIVE``環境変数を登録する。
-
-    導入済みの判定は、消費側（`repack-archive`）と同じDLL探索条件で実際にロードできるかで行う。
-    本体DLLだけが残った部分配置や依存DLLの欠落はロードに失敗するため、取得へ進む。
-    取得後も同じ判定でロードできた場合だけ導入完了とする。
-    ``LIBARCHIVE`` 環境変数の永続化は、DLLの有無にかかわらず毎回実施する。
-    libarchive-cはWindowsでDLLを解決する際に ``LIBARCHIVE`` 環境変数を最優先で
-    参照するため、DLLだけ配置されて環境変数が未設定の環境でも正しく動作させるためのワークアラウンドである。
-    DLLの取得と配置の失敗はスキップ、ユーザーPATHと環境変数の書き込みの失敗は失敗と数える。
+    """libarchive-cはWindowsでDLLを解決する際に ``LIBARCHIVE`` 環境変数を最優先で参照するため、DLLだけ配置されて環境変数
+    が未設定の環境でも正しく動作させるためのワークアラウンドである。 pyfltr: allow-comment(外部制約)
     """
     changed = False
     if _is_loadable():
@@ -107,7 +92,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _download_dlls() -> bool:
-    """公式DBのパッケージと推移依存を取得し、ハッシュを照合してDLLを配置する。"""
     import httpx
 
     _INSTALL_DIR.mkdir(parents=True, exist_ok=True)
@@ -196,7 +180,6 @@ def _decompress_zst(data: bytes) -> bytes:
 
 
 def _extract_dlls(pkg_data: bytes) -> None:
-    """pkg.tar.zst のバイト列を展開し、DLL だけを `_INSTALL_DIR` へ配置する。"""
     raw = _decompress_zst(pkg_data)
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
         for member in tar.getmembers():
@@ -217,7 +200,6 @@ def _extract_dlls(pkg_data: bytes) -> None:
 
 
 def _resolve_dll_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> tarfile.TarInfo:
-    """ハードリンクをアーカイブ内だけで解決し、欠落・循環・通常ファイル以外を拒否する。"""
     seen = set()
     while member.islnk():
         if member.name in seen:
@@ -233,23 +215,6 @@ def _resolve_dll_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> tarfil
 
 
 def _persist_libarchive_env_var() -> bool:
-    """ユーザースコープの ``LIBARCHIVE`` 環境変数を永続化する。
-
-    libarchive-cの ``ffi.py`` はDLL探索時にまず ``LIBARCHIVE`` 環境変数を参照する。
-    `_INSTALL_DIR` 配下の ``libarchive-13.dll`` を直接指すことで、Windowsの
-    ``find_library("archive")`` で解決できないファイル名でも解決できる。
-
-    挙動:
-
-    - DLLが未配置なら何もしない（``False`` を返す）。
-    - 既に同じ値が設定されていればスキップする。
-    - 既存値が別パスを指している場合は上書きせず警告ログのみ出力する
-      （ユーザーが別途libarchiveを導入している可能性に配慮）。
-    - 書き換えに成功したら ``True`` を返す。
-
-    Returns:
-        レジストリを実際に書き換えた場合に ``True``。
-    """
     target_dll = _INSTALL_DIR / libarchive_resolver.DLL_NAME
     if not target_dll.exists():
         return False

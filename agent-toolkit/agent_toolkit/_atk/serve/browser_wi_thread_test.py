@@ -1,5 +1,3 @@
-"""スレッド形式のUWIの詳細を、会話の表示と回答の操作で確かめる。  pyfltr: allow-comment"""
-
 import json
 import re
 
@@ -77,7 +75,6 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await playwright.async_api.expect(detail.locator("#answer-input")).to_have_value("")
     await playwright.async_api.expect(detail.locator("#answer-clear-hint")).to_be_hidden()
 
-    # 聞き直しの後も、前の回答はどれも元の位置に残る。  pyfltr: allow-comment
     await detail.locator("#answer-input").fill("次の並びも日付順で。")
     await detail.locator("#save-answer-button").click()
     await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
@@ -92,7 +89,6 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
 
 
 def _replied_report(harness: _BrowserHarness, filename: str) -> None:
-    """報告・ユーザーの返信・エージェントの長い返事の3件のスレッドを置く。  pyfltr: allow-comment"""
     background = "\n\n".join(f"変更の経緯{index}。" for index in range(40))
     report = uwi_thread.new_report_thread(f"# 報告: 一覧の並びを日付順にした\n\n{background}")
     reply = "\n\n".join(f"返事の説明{index}。" for index in range(40))
@@ -133,14 +129,12 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     await expect(posts).to_have_count(3)
     latest = detail.locator("#uwi-latest-post")
     await expect(latest).to_contain_text("戻せます。")
-    # 開いた直後は最新のエージェントの投稿にフォーカスがあり、先頭が表示域の上端にある。  pyfltr: allow-comment
     await expect(latest).to_be_focused()
     position = await page.evaluate(_LATEST_IN_VIEW)
     assert abs(position["offset"]) <= 2
     await page.keyboard.press("Tab")
     assert (await page.evaluate(_LATEST_IN_VIEW))["visible"], "Tabの後も最新の投稿が表示域に残る"
     await expect(detail.locator("#answer-input")).to_have_attribute("placeholder", "新しい返信を入力")
-    # 前の自分の投稿へは、キーボードでも本文をさかのぼって戻れる。  pyfltr: allow-comment
     await latest.focus()
     await page.keyboard.press("PageUp")
     await expect(posts.nth(1)).to_be_in_viewport()
@@ -149,7 +143,6 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     weight = await posts.first.evaluate("element => getComputedStyle(element).fontWeight")
     assert weight == "400"
 
-    # 閉じる選択は事後承認の選択肢と同じ行・見た目で、その下の保存ボタンが主操作になる。  pyfltr: allow-comment
     save = detail.locator("#save-answer-button")
     confirm = detail.locator("#answer-choices #confirm-report-button")
     answer = detail.locator("#answer-input")
@@ -163,7 +156,6 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     await save.click()
     await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
 
-    # 未処理の返信がある間は確認を押せず、理由を示す。返信を取り消すと確認できる。  pyfltr: allow-comment
     await expect(posts).to_have_count(4)
     await expect(answer).to_have_value("")
     await expect(confirm).to_be_disabled()
@@ -171,7 +163,6 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     await expect(detail.locator("#confirm-report-hint")).to_contain_text("返信への返事を待っている")
     await posts.nth(3).get_by_role("button", name="この返信を編集").click()
     await expect(answer).to_have_value("やはり日付順のままで。")
-    # 理由は1行に収まり、取り消し方の説明は入力欄の下の案内の1か所だけにある。  pyfltr: allow-comment
     lines = await detail.locator("#confirm-report-hint").evaluate(
         "element => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))"
     )
@@ -205,10 +196,8 @@ async def test_own_answer_keeps_answer_wording_and_question_in_view(browser_harn
     detail = page.locator("#detail-dialog")
     await page.goto(harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
-    # 自分の回答の直後は「回答」のまま。  pyfltr: allow-comment
     await expect(detail.locator("#save-answer-button")).to_have_text("送信")
     await expect(detail.get_by_role("button", name="この回答を編集")).to_be_visible()
-    # 最新のエージェントの投稿が1件目なら、問いの表題が表示域に残る。  pyfltr: allow-comment
     await expect(detail.locator("#uwi-latest-post")).to_be_focused()
     title_visible = await page.evaluate(
         """() => {
@@ -240,7 +229,6 @@ async def test_waiting_mode_saves_reply_to_thread_report(browser_harness: _Brows
     await confirm.click()
     await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
     await save.click()
-    # 判断待ちでも閉じず、未処理の返信がある報告は「確認した」を押せない。  pyfltr: allow-comment
     await expect(detail.locator(".uwi-post")).to_have_count(4)
     assert "日付順のままで。" in _entry_path(harness.root, filename).read_text(encoding="utf-8")
     await expect(confirm).to_be_disabled()
@@ -290,11 +278,6 @@ async def test_own_question_is_edited_until_agent_posts(browser_harness: _Browse
 @pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _BrowserHarness, width: int) -> None:
-    """編集の拒否表示は、ユーザーの操作として回答欄を示し、`atk wi reply`をエージェントの操作としてだけ書く。
-
-    `atk wi reply`をユーザーが実行するとエージェントの投稿になるため。390幅でも本文欄を覆わない。
-    pyfltr: allow-comment
-    """
     harness = browser_harness
     filename = f"20200101-000000-05{0 if width == 1280 else 1}.md"
     question, _extra, _type = uwi_thread.question_input_from_json(
@@ -324,7 +307,6 @@ async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _Brow
     assert "--question-file" not in text, text
     alert_box, input_box = await alert.bounding_box(), await edit_input.bounding_box()
     assert alert_box is not None and input_box is not None
-    # 拒否表示はダイアログ上部に重ねて出るため、本文欄の半分以上が覆われずに見えることを確かめる。  pyfltr: allow-comment
     uncovered = input_box["y"] + input_box["height"] - max(input_box["y"], alert_box["y"] + alert_box["height"])
     assert uncovered >= input_box["height"] / 2, f"拒否表示が本文欄を覆う: {alert_box} {input_box}"
     draft = await edit_input.input_value()
@@ -392,7 +374,6 @@ async def test_report_and_post_approval_share_answer_layout(
         save = detail.locator("#save-answer-button")
         await expect(save).to_have_class("button-primary")
         await expect(detail.locator("#answer-input")).to_be_visible()
-        # 回答欄の中の相対位置と見た目を比べる（回答欄の外の「その他の操作」は項目により行数が違う）。  pyfltr: allow-comment
         layouts[name] = await page.evaluate(
             """() => {
               const box = element => element.getBoundingClientRect();

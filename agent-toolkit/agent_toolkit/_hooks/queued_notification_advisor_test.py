@@ -1,5 +1,3 @@
-"""未配送の完了通知の出力ファイルを案内するStop判定を検証する。"""
-
 import io
 import json
 import pathlib

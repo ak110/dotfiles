@@ -47,7 +47,6 @@ let createFilesGeneration = 0;
 let createFilesKept = true;
 let createTextKept = false;
 
-// `sending`は追加の要求を送ってから結果を受け取るまで真にし、その間に閉じた書きかけを、追加済みかもしれないものとして戻す。 pyfltr: allow-comment
 export function storeCreateDraft({sending = false} = {}) {
   const typed = ['create-content', 'create-scope', 'create-choices'].some(id => byId(id).value !== '');
   const confirmPlan = byId('create-confirm-plan').checked;
@@ -77,7 +76,6 @@ createAttachments.onEdit(async () => {
   }
   if (generation !== createFilesGeneration) return;
   createFilesKept = true;
-  // 残している間に追加を終えていることがあるため、文は書き直さない。 pyfltr: allow-comment
   if (byId('create-dialog').open) markCreateKept(createTextKept);
 });
 
@@ -87,7 +85,6 @@ function restoreCreateDraft() {
   const draft = readDraft(CREATE_DRAFT);
   if (!draft) return;
   const target = draft.values['create-target'];
-  // 候補を読み終える前に開いても、選んでいた対象を保つ。 pyfltr: allow-comment
   if (target && ![...byId('create-target').options].some(option => option.value === target)) {
     byId('create-target').append(new Option(target, target));
   }
@@ -138,7 +135,6 @@ export function updateCreateFields() {
   byId('awi-fields').hidden = !isAwi || showFormatHint;
   byId('uwi-fields').hidden = !isUwi || showFormatHint;
   byId('choice-fields').hidden = !isChoice;
-  // 一括登録は各エントリのfrontmatterの値だけを用いるため、対象リポジトリ欄を隠す。
   byId('create-repo-fields').hidden = isBatch || showFormatHint;
   if (isBatch || showFormatHint) clearCreateTargetError();
   byId('create-content-label').textContent = isBatch || showFormatHint ? 'show形式テキスト' : '本文';
@@ -153,8 +149,6 @@ export function clearCreateTargetError() {
   setFieldError(byId('create-target'), byId('create-target-error'), '');
 }
 
-// 入力した対象repositoryが系統を登録している場合だけ系統を選ぶ欄を出し、初期選択を`default_branch`の系統にする。
-// 系統を登録していないrepositoryや対象repositoryが空の入力では、欄を出さず系統を送らない。
 export function updateCreateBranchChoices() {
   const field = byId('create-branch-fields');
   const select = byId('create-branch');
@@ -180,6 +174,7 @@ export function updateCreateBranchChoices() {
 }
 
 // サーバーの`is_show_batch_format`と同じく、先頭エントリより前に構造行（空行・種別見出し・target_repo見出し）だけを許す。
+// pyfltr: allow-comment(連動先)
 function isShowFormatCandidate(content) {
   const lines = content.replace(/\r\n?/g, '\n').split('\n');
   const first = lines.findIndex((line, index) => /^### \S+\.md(?: \[[^\]]*\])?$/.test(line) && lines[index + 1] === '---');
@@ -214,7 +209,6 @@ function createResultMessage(isBatch, result) {
   const filenames = Array.isArray(result.filenames) ? result.filenames : [];
   const warnings = Array.isArray(result.warnings) ? result.warnings : [];
   const renamed = Object.entries(result.mapping || {}).filter(([original, saved]) => original !== saved);
-  // 種別awi・uwiのまま送ったshow形式の本文をサーバーが一括登録として取り込んだ場合、応答の`batch`が真になる。
   const autoBatch = !isBatch && result.batch === true;
   const ignored = Array.isArray(result.ignored_fields) ? result.ignored_fields : [];
   const summary = isBatch || autoBatch
@@ -228,7 +222,6 @@ function createResultMessage(isBatch, result) {
   return warnings.length ? diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 項目登録`, `${summary} 警告: ${warnings.join('、')}`) : summary;
 }
 
-// 応答が届いていない追加。同じ内容の送り直しへ同じIDを付け、サーバーに二重の追加を防がせる。 pyfltr: allow-comment
 let unansweredCreation = null;
 
 async function sendCreation(path, payload, timing) {
@@ -261,13 +254,11 @@ export async function createEntry(event) {
   clearCreateErrors();
   const type = byId('create-kind').value;
   const isBatch = type === 'batch';
-  // 一括登録は原文保持のため、送信値へtrimを適用せず入力の生テキストをそのまま送る。
   const rawContent = byId('create-content').value;
   const message = rawContent.trim();
   const targetRepo = byId('create-target').value.trim();
   clearCreateTargetError();
   const choices = choiceValues();
-  // show形式の候補は単件用の選択肢検証を保留し、保存形式の確定と本文検証をサーバーへ渡す。
   const showFormatHint = isShowFormatCandidate(rawContent);
   setFieldError(
     byId('create-content'), byId('create-content-error'),
@@ -280,7 +271,6 @@ export async function createEntry(event) {
     createAttachments.showError('一括登録では添付を保存できません。添付を外してから追加してください。');
     return;
   }
-  // 単件でも未trimの入力を添え、show形式の本文ならサーバーが原文のまま一括登録へ切り替える。
   const payload = isBatch ? {text: rawContent} : {type, messages: [message], raw_text: rawContent};
   if (!isBatch) {
     if (targetRepo) payload.target_repo = targetRepo;
@@ -297,7 +287,6 @@ export async function createEntry(event) {
       if (payload.question_type === 'choice') payload.choices = choices;
     }
   }
-  // 所要は追加ボタンから、ダイアログを閉じた後の一覧の再描画と結果の表示までを1件の操作として残す。
   const operation = beginOperation('wi', 'mutation:create', {trigger: 'click'});
   let outcome = 'ok';
   storeCreateDraft({sending: true});
@@ -314,7 +303,6 @@ export async function createEntry(event) {
     const skipped = Array.isArray(result.skipped) ? result.skipped : [];
     deliverOperationMessage(createResultMessage(isBatch, result), false, [...filenames, ...Object.values(result.mapping || {}), ...skipped]);
   } catch (error) {
-    // 応答の前に追加のダイアログを閉じていれば、いま開いている詳細を閉じても残す。 pyfltr: allow-comment
     const place = byId('create-dialog').open ? 'near' : 'both';
     if (error.payload?.code === 'sync_incomplete') {
       outcome = 'sync-incomplete';
@@ -324,7 +312,6 @@ export async function createEntry(event) {
       return;
     }
     outcome = 'error';
-    // 要求を送る前か、サーバーが断った時は、追加されていない。 pyfltr: allow-comment
     const refused = error.wiReason === undefined || error.status !== undefined && !error.outcomeUnknown;
     if (refused && byId('create-dialog').open) storeCreateDraft();
     if (error.payload?.code === 'missing_target_repo' && byId('create-dialog').open) {

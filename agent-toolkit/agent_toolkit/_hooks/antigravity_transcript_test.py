@@ -1,5 +1,3 @@
-"""原本読取の診断が公開hookの応答とfail-openを保ち、復旧後はquietになることを確かめる。"""
-
 import io
 import json
 import pathlib
@@ -57,7 +55,7 @@ def test_transcript_read_failure_keeps_public_response_and_recovers(
     expected = {} if event == "PreInvocation" else {"decision": "allow"}
     body, diagnostic = call()
     assert body == expected
-    assert "原本を読めない" in diagnostic and str(transcript) in diagnostic
+    assert "会話の記録を読めない" in diagnostic and str(transcript) in diagnostic
     assert diagnostic.count("次の操作:") == 1
     assert f"`{transcript}`" in diagnostic and "所在と読取権限" in diagnostic
     assert "cat --" not in diagnostic and "Get-Content" not in diagnostic

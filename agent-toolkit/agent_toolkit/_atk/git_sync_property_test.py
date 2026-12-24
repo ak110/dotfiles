@@ -1,5 +1,3 @@
-"""Git同期の履歴と未commit内容の保持を、実Gitの生成操作と分岐の再現で確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import ast
@@ -67,7 +65,6 @@ def test_generated_operations_preserve_history_and_uncommitted_content(tmp_path:
         local_changes: set[str] = {"base.txt"}
         remote_changes = set(local_changes)
         dirty = False
-        # 固定の操作列で分岐・保留・再試行を通し、以後の順序は生成値から選ぶ。
         prefix = ["local", "remote", "edit", "push", "pull", "clean", "pull", "push"]
         operations: list[str | int] = [*prefix, *choices]
         with git_sync.repo_lock(local):
@@ -124,7 +121,6 @@ def test_generated_operations_preserve_history_and_uncommitted_content(tmp_path:
 
 
 def test_sync_operations_keep_rebase_in_progress_unchanged(tmp_path: pathlib.Path) -> None:
-    """競合で止まったrebase中間状態では、pullとpushがRebaseInProgressErrorを送出してHEADと作業ツリーを変えない。"""
     _, local, actor = _init_synced_repositories(tmp_path)
     with git_sync.repo_lock(local):
         for target, value in ((actor, "remote conflict\n"), (local, "local conflict\n")):

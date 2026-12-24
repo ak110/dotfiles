@@ -1,7 +1,7 @@
 """途中で終わった記録行の回復と、回復できない破損の診断を公開CLIで検証する。
 
 Codex CLI 0.164.0のrolloutで、JSONの文字列やUTF-8の多バイト文字の途中で終わった行の直後に、
-同じ`ordinal`と`type`の完全な行が書かれた記録を観測した（2026年10月24日）。
+同じ`ordinal`と`type`の完全な行が書かれた記録を観測した（2026年10月24日）。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ _FIXED_NOW = datetime.datetime(2026, 10, 24, 12, 0, 0, tzinfo=datetime.UTC)
 
 
 def _line(ordinal: int, entry_type: str, payload: dict, second: int) -> bytes:
-    """Codexのrolloutと同じ先頭項目の順序で1行を直列化する。"""
     record = {"timestamp": f"2026-10-24T00:00:{second:02d}Z", "ordinal": ordinal, "type": entry_type, "payload": payload}
     return json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
@@ -55,7 +54,6 @@ def test_superseded_partial_line_is_recovered_with_position(
 ) -> None:
     complete = _line(1, "response_item", _assistant(partial_text), 1)
     marker = complete.index(partial_text.encode("utf-8"))
-    # 多バイト文字の途中で終わる行は、UTF-8として成立しない。
     cut = marker - complete.index(b'"payload":') + (4 if cut_inside_multibyte else 3)
     partial = _truncated(complete, cut)
     path = _rollout(
@@ -154,7 +152,6 @@ def test_child_record_failure_keeps_reason_in_unconfirmed_scope(
 
 
 def _claude(entry_type: str, text: str, second: int) -> bytes:
-    """Claude Codeのセッション記録の1行を直列化する。"""
     role = "assistant" if entry_type == "assistant" else "user"
     record = {
         "type": entry_type,
@@ -182,7 +179,6 @@ _JOINED_TEXT = "途切れる応答の本文"
     [
         ("after", 3, "joined-fragment-superseded"),
         ("before", 3, "joined-fragment-superseded"),
-        # 完全な版が無く、断片がUTF-8の多バイト文字の途中で途切れている。
         (None, 4, "joined-fragment-lost"),
     ],
 )

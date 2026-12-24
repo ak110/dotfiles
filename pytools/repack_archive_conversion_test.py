@@ -20,8 +20,6 @@ from pytools._internal.repack_archive_test_helpers import (
 
 
 class TestImageConversionBackupRetention:
-    """画像変換の警告・失敗で原本バックアップが保持されることの検証。"""
-
     @pytest.mark.cpu_limit(
         1.5, reason="実PNGのCRC異常をPillowで読みZIP更新と原本保持まで確かめる最小2エントリ（Linux CI CPU0.611秒）"
     )
@@ -77,7 +75,6 @@ class TestImageConversionBackupRetention:
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """警告・失敗が無い場合はバックアップがゴミ箱送りされる (回帰防止)。"""
         trashed: list[str] = []
         monkeypatch.setattr(
             "pytools.repack_archive.send2trash.send2trash",
@@ -95,8 +92,6 @@ class TestImageConversionBackupRetention:
 
 
 class TestMainFailureSummary:
-    """複数 target の失敗集約と終了コードの検証。"""
-
     def test_failure_summary_lists_failed_targets(
         self,
         tmp_path: pathlib.Path,
@@ -115,7 +110,6 @@ class TestMainFailureSummary:
             repack_archive.main()
         assert exc_info.value.code == 1
 
-        # 良い target は出力 ZIP が残り、失敗 target はサマリーに列挙される
         assert (tmp_path / "good.zip").exists()
         summary = "\n".join(r.getMessage() for r in caplog.records)
         assert "失敗したターゲット" in summary
@@ -123,14 +117,6 @@ class TestMainFailureSummary:
 
 
 class TestZeroTargetAfterFilter:
-    """フィルタ後に対象ファイルが 0 件となった入力を ``ValueError`` でスキップする挙動の検証。
-
-    3経路 (``_extract_zip`` / ``_extract_with_libarchive`` / ``_copy_filtered``) それぞれで、
-    全エントリが ignore 対象になり展開・コピー対象が 0 件になるケースを再現する。
-    ``main()`` の try/except が ``ValueError`` を捕捉して ``failed_targets`` に集約し、
-    後続 target の処理を継続することを、良好な target との同時実行で検証する。
-    """
-
     def test_extract_zip_all_ignored_raises(
         self,
         tmp_path: pathlib.Path,
@@ -298,11 +284,6 @@ class TestProcessPdf:
 
 
 class TestPreparationFailureRestoresOriginal:
-    """原本の退避後、作業領域の準備段で失敗しても公開`main`の後に原本が元のパスへ戻る。
-
-    退避と復元の保護区間が分かれていると、準備段の例外は原本をバックアップ先だけに残す。
-    """
-
     @pytest.mark.parametrize("kind", ["zip", "directory", "pdf"])
     def test_workdir_creation_failure_restores_original(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str

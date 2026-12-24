@@ -124,8 +124,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=(
             "質問のUWIのJSON（形は下の例）。choicesは2つ以上。"
-            "reasonは「[出所: なし]」か「[出所: ユーザー要件: <出典と変更点>]」で始め、"
-            "verificationには実行できる確認コマンドか「不要（理由）」を書く。"
+            "reasonには尋ねる理由、verificationには実行できる確認コマンドか、確かめる操作が要らない理由を書く。"
             "複数回指定できる。"
         ),
     )
@@ -276,7 +275,6 @@ def _add_mq_transition_parsers(sub: Any) -> None:
             "--allとは併用できない。"
         ),
     )
-    # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     reject.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     _arguments.add_force_lease_arg(reject)
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
@@ -412,7 +410,9 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     record.add_argument(
         "--reflected-at", metavar="DATETIME", default=None, help="反映を確かめた時刻。タイムゾーン付きISO 8601。"
     )
-    record.add_argument("--reflected-result", metavar="TEXT", default=None, help="反映の結果の原本の所在と、観測した版。")
+    record.add_argument(
+        "--reflected-result", metavar="TEXT", default=None, help="反映の結果を保存したファイルの所在と、観測した版。"
+    )
     record.add_argument("--no-wait", action="store_true", help="観測を待つ理由が残っていないことを記録する。")
     _arguments.add_target_repo_arg(record, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")
     record.set_defaults(subparser=record)

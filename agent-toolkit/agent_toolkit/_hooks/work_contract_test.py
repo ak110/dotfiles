@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import delegated_session, message_format, session_registry
 from agent_toolkit._hooks import work_contract
+from agent_toolkit._testing import legacy_registry
 
 _WORK_CONTRACT_SKILL = "agent-toolkit:work-contract/SKILL.md"
 
@@ -38,7 +39,7 @@ def test_compact_contract_announces_location_without_body(tmp_path: pathlib.Path
     notice, details = result
     assert str(path) in notice and not details
     assert "長" * 50 not in notice
-    assert "作業契約の原本を読み取りツールで全文読み" in notice
+    assert "作業契約のファイルを読み取りツールで全文読み" in notice
     assert "作業契約が4000文字を超えています" not in notice
     assert "成果物を編集する前に作業契約を直して" in notice
     assert _WORK_CONTRACT_SKILL in notice
@@ -112,9 +113,9 @@ def test_owned_delegations_do_not_reread_unchanged_registry(monkeypatch: pytest.
     settled = 1_000_000_000
     directory = session_registry.registry_directory()
     for index in range(5):
-        session_registry.publish(
+        legacy_registry.publish(
             f"child-{index}",
-            state=session_registry.PublicationState.PENDING_RUNNING,
+            state=legacy_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             launcher_session_id="owner" if index < 3 else "other",
         )
@@ -135,8 +136,8 @@ def test_owned_delegations_do_not_reread_unchanged_registry(monkeypatch: pytest.
     assert work_contract.owned_delegations("owner") == expected
     assert not reads
 
-    session_registry.publish(
-        "child-3", state=session_registry.PublicationState.PENDING_RUNNING, engine="claude", launcher_session_id="owner"
+    legacy_registry.publish(
+        "child-3", state=legacy_registry.PublicationState.PENDING_RUNNING, engine="claude", launcher_session_id="owner"
     )
     reads.clear()
     assert work_contract.owned_delegations("owner") == expected | {"child-3"}

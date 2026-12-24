@@ -1,5 +1,3 @@
-"""Claude Code plugin の user scope の有効設定を読み取り、導入前の明示的な無効化を復元する。"""
-
 from typing import cast
 
 from pytools._internal import claude_common, common
@@ -12,7 +10,6 @@ class PluginSettingsError(RuntimeError):
 
 
 def disable_plugin(plugin_id: str) -> str | None:
-    """User scope で無効化し、失敗した場合は CLI の診断を返す。"""
     result = claude_common.run_claude(["plugin", "disable", plugin_id, "--scope=user"])
     if result is None or result.returncode != 0:
         return f"disable に失敗: {common.format_cli_error(result)}"
@@ -20,7 +17,6 @@ def disable_plugin(plugin_id: str) -> str | None:
 
 
 def restore_disabled_plugins(plugin_ids: list[str]) -> None:
-    """導入前の明示的な false を CLI で戻し、失敗しても残りの対象を試す。"""
     if not plugin_ids:
         return
     enabled = read_enabled_plugins()

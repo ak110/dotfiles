@@ -1,5 +1,3 @@
-"""review table batchの契約を検証する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -19,7 +17,6 @@ __all__ = ["_isolated_home"]
 def test_public_add_items_preserves_bodies_and_uses_one_locked_save_and_readback(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """複数本文を共通roundで追記し、既存行を含めて同じロックで1回保存・読戻しする。"""
     path = tmp_path / "plan.exec-review.tsv"
     table.add(path, "1", _TRACK, "元の位置", "保持する指摘")
     assert capsys.readouterr().out.startswith("成功: 指摘行を1件追加した:")
@@ -138,7 +135,6 @@ def test_public_add_items_rejects_single_options(tmp_path: pathlib.Path, option:
 
 @pytest.mark.parametrize("content", [b"[]", b"{}", b"[", b"\xff"])
 def test_public_add_items_rejects_invalid_document_without_creating_table(tmp_path: pathlib.Path, content: bytes) -> None:
-    """空配列・型不正・JSON不正・UTF-8不正を表の作成前に拒否する。"""
     path = tmp_path / "plan.exec-review.tsv"
     source = tmp_path / "items.json"
     source.write_bytes(content)
@@ -155,7 +151,6 @@ def test_public_add_items_rejects_invalid_document_without_creating_table(tmp_pa
 def test_public_add_items_detects_changed_saved_rows(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], alter_existing: bool
 ) -> None:
-    """追加行のレベルと既存行の変更を、保存後の全行読戻しで失敗にする。"""
     path = tmp_path / "plan.exec-review.tsv"
     table.add(path, "1", _TRACK, "既存", "保持する指摘")
     source = tmp_path / "items.json"

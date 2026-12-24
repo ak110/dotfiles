@@ -1,5 +1,3 @@
-"""Codexが省略したBashの出力へ、元の量と回収の操作を示す通知を公開hookで確かめる。"""
-
 import json
 
 import pytest
@@ -19,7 +17,6 @@ _RECOVERY_CONTRACT_POINTS = (
     [(True, _TRUNCATED, True), (True, "全文の出力\n", False), (False, {"stdout": _TRUNCATED, "stderr": ""}, False)],
 )
 def test_truncated_codex_output_gets_recovery_notice(tmp_path, codex: bool, response: object, notified: bool) -> None:
-    """Codexの省略の包絡だけへ通知し、省略の無い出力とClaude Codeの出力には出さない。"""
     payload = {
         "session_id": "codex-truncation",
         "cwd": str(tmp_path),

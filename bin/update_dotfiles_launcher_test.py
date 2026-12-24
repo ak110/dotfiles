@@ -1,5 +1,3 @@
-"""`update-dotfiles`ランチャーのuv解決契約を検証する。"""
-
 import os
 import pathlib
 import shutil
@@ -26,7 +24,7 @@ _WINDOWS_LAUNCHER = _ROOT / "bin" / "update-dotfiles.cmd"
 _LINUX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="BashランチャーはLinuxで検証する")
 # 更新本体を起動するuvは、前回の更新が始めたuvの全消去がキャッシュを排他する最長600秒
 # （`pytools/_internal/prune_installation.py`の`_command`の時間上限）より長くロックを待つ。
-# uvの既定の300秒では、全消去が長い場合に更新本体の開始前にロック待ちで失敗する。
+# uvの既定の300秒では、全消去が長い場合に更新本体の開始前にロック待ちで失敗する。 pyfltr: allow-comment(外部制約)
 _LOCK_WAIT_ASSERTION = "assert int(os.environ.get('UV_LOCK_TIMEOUT', '300')) > 600, os.environ.get('UV_LOCK_TIMEOUT')"
 _UPDATE_WARNING = (
     "uvの自己更新に失敗しました。既存のuvでdotfiles更新を実行し、次回のupdate-dotfiles起動時に自己更新を再試行します。"
@@ -118,7 +116,6 @@ def _make_path(tmp_path: pathlib.Path, *, with_uv: bool) -> pathlib.Path:
 
 @pytest.fixture(name="real_uv")
 def _real_uv(host_environ: Callable[[], dict[str, str]], monkeypatch: pytest.MonkeyPatch) -> str:
-    # pyfltr: allow-comment 呼び出し元の凍結指定を継承しても、ランチャーが単独スクリプトを起動できることを確かめる。
     monkeypatch.setenv("UV_FROZEN", "1")
     monkeypatch.setenv("UV_LOCKED", "1")
     environment = host_environ()
@@ -146,7 +143,6 @@ def _run_launcher(
     stall_stage: str = "",
     body_completed: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
-    """隔離したHOMEとPATHでLinuxランチャーを実行する。"""
     home = tmp_path / "home"
     home.mkdir()
     (home / ".local/state/agent-toolkit").mkdir(parents=True)
@@ -235,7 +231,6 @@ def _run_launcher(
 def test_receipt_mismatch_reinstalls_at_native_location_and_preserves_run_exit(
     tmp_path: pathlib.Path, installer_exit: int
 ) -> None:
-    """receipt不一致だけを公式再導入へ送り、成功・取得失敗の双方で本処理の終了値を保つ。"""
     message = "The current executable is at native but the standalone installer was used to install uv to old"
     result, calls = _run_launcher(
         tmp_path,
@@ -257,7 +252,6 @@ def test_receipt_mismatch_reinstalls_at_native_location_and_preserves_run_exit(
 
 @_LINUX_ONLY
 def test_native_uv_updates_before_run_and_preserves_arguments(tmp_path: pathlib.Path) -> None:
-    """公式パスをPATHより優先し、更新後のrunへ全引数を渡す。"""
     arguments = ["--force", "value with spaces"]
 
     result, calls = _run_launcher(
@@ -291,10 +285,6 @@ def test_native_uv_updates_before_run_and_preserves_arguments(tmp_path: pathlib.
 @pytest.mark.parametrize("body_completed", [True, False])
 @_LINUX_ONLY
 def test_continued_failures_still_reach_cleanup(tmp_path: pathlib.Path, body_completed: bool) -> None:
-    """続行した失敗だけで終えた本体（終了コード1と印）は整理へ進み、中断した本体は進まない。
-
-    Windowsでは常駐が使う管理Pythonの更新を毎回見送り、終了コード1で整理とMCPの事前構築が常に省かれていた。
-    """
     result, _calls = _run_launcher(tmp_path, native_uv=True, path_uv=True, run_exit=1, body_completed=body_completed)
 
     assert result.returncode == 1
@@ -304,7 +294,6 @@ def test_continued_failures_still_reach_cleanup(tmp_path: pathlib.Path, body_com
 @pytest.mark.parametrize("run_exit", [0, 23])
 @_LINUX_ONLY
 def test_native_uv_update_failure_runs_and_preserves_run_exit(tmp_path: pathlib.Path, run_exit: int) -> None:
-    """自己更新が失敗してもrunを実行し、その終了コードと最終案内を保持する。"""
     result, calls = _run_launcher(
         tmp_path,
         native_uv=True,
@@ -392,7 +381,6 @@ def test_logs_public_launcher_reads_saved_log_without_writing_state(
         "PROGRAMDATA",
     ):
         monkeypatch.setenv(variable, str(tmp_path / variable))
-    # WindowsのKnownFolder APIも子へ継承する公開overrideで隔離する。
     monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", os.environ["LOCALAPPDATA"])
     monkeypatch.setenv("UV_PYTHON", sys.executable)
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
@@ -425,7 +413,6 @@ def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, vers
     environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
     if version != "current":
-        # pyfltr: allow-comment 旧版のランチャーは凍結指定を外せないため、継承の確認は今の版だけで行う。
         environment.pop("UV_FROZEN", None)
         environment.pop("UV_LOCKED", None)
     home = tmp_path / "home"
@@ -476,7 +463,6 @@ def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, vers
 
 
 def test_launcher_runs_cleanup_after_continued_failures_only(tmp_path: pathlib.Path, real_uv: str) -> None:
-    """本体が続行した失敗だけで終えた印を残せば、終了コード1を保ったまま整理へ進む（cmd.exeとbashの両方）。"""
     environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
     home = tmp_path / "home"
@@ -583,7 +569,6 @@ def test_launcher_bootstrap_diagnostic_survives_runtime_launch_failure(
 
 @_LINUX_ONLY
 def test_path_uv_is_not_used_when_native_uv_is_absent(tmp_path: pathlib.Path) -> None:
-    """公式パスが存在しない場合はPATH上のuvを選ばず終了する。"""
     result, calls = _run_launcher(tmp_path, native_uv=False, path_uv=True)
 
     assert result.returncode == 127
@@ -594,7 +579,6 @@ def test_path_uv_is_not_used_when_native_uv_is_absent(tmp_path: pathlib.Path) ->
 
 @_LINUX_ONLY
 def test_missing_uv_returns_127(tmp_path: pathlib.Path) -> None:
-    """公式パスとPATHの双方にuvが無い場合は127を返す。"""
     result, calls = _run_launcher(tmp_path, native_uv=False, path_uv=False)
 
     assert result.returncode == 127
@@ -604,7 +588,6 @@ def test_missing_uv_returns_127(tmp_path: pathlib.Path) -> None:
 
 
 def _windows_warning_script(content: str) -> str:
-    """自己更新失敗時の警告を出力するPowerShell本文を一意に取り出す。"""
     (warning_line,) = [
         line
         for line in content.splitlines()
@@ -617,7 +600,6 @@ def _windows_warning_script(content: str) -> str:
 
 # test-copy-contract: Windowsの配布形式と旧batchが再開する終了処理の構造を検査する。
 def test_windows_launcher_preserves_encoding_and_uv_contract() -> None:
-    """WindowsはCP932・CRLFと解析済み終了処理を保ち、起動前の更新を補助へ委ねる。"""
     raw = _WINDOWS_LAUNCHER.read_bytes()
     assert b"\n" not in raw.replace(b"\r\n", b"")
     content = raw.decode("cp932")
@@ -631,7 +613,6 @@ def test_windows_launcher_preserves_encoding_and_uv_contract() -> None:
 
 @pytest.mark.skipif(shutil.which("powershell.exe") is None, reason="Windows PowerShellが必要")
 def test_windows_warning_redirects_as_utf8_without_bom() -> None:
-    """Windows警告のリダイレクト出力がBOMなしUTF-8になる。"""
     content = _WINDOWS_LAUNCHER.read_bytes().decode("cp932")
     script = _windows_warning_script(content)
     environment = os.environ.copy()
@@ -725,11 +706,6 @@ def test_public_launcher_prune_boundary_with_real_uv(
     prune_exit: int,
     arguments: list[str],
 ) -> None:
-    """公開入口の制御を実uvで動かし、終了後のprune回数と失敗伝播を検証する。
-
-    削除先CLIだけを無害なPythonへ束縛する。POSIXではuvの共有cache lockも排他取得で確認する。
-    Windowsのcmd.exe制御はWindows CIで同じ試験を実行する。
-    """
     home = tmp_path / "home with spaces !literal!"
     native_uv = home / ".local/bin" / ("uv.exe" if os.name == "nt" else "uv")
     native_uv.parent.mkdir(parents=True)
@@ -757,6 +733,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
     probe = tmp_path / "prune.py"
     probe.write_text(
         "import os, pathlib, sys\n"
+        "assert 'PYTHONPATH' not in os.environ\n"
         f"assert sys.argv[1:] == {['--prune-only-if-minimal', *arguments]!r}\n"
         f"with pathlib.Path({str(calls)!r}).open('a', encoding='utf-8') as stream:\n"
         "    stream.write('post-apply\\n')\n"
@@ -805,6 +782,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
             "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
             "PRUNE_PROBE_PYTHON": sys.executable,
             "PRUNE_PROBE_SCRIPT": str(probe),
+            "PYTHONPATH": str(tmp_path / "distribution"),
         }
     )
     command.extend(arguments)
@@ -921,7 +899,6 @@ def test_public_codex_launcher_uses_native_worker_and_saved_job(
 
 @_LINUX_ONLY
 def test_missing_python_aborts_after_install_recovery(tmp_path: pathlib.Path) -> None:
-    """既存3.15が無く、再試行しても導入できない場合は本体へ進まない。"""
     result, calls = _run_launcher(tmp_path, native_uv=True, path_uv=False, python_upgrade_exit=17, python_find_exit=2)
     assert result.returncode == 17
     assert calls.count(["native", "python", "install", "3.15"]) == 2
@@ -938,7 +915,6 @@ def test_missing_timeout_never_starts_unbounded_update(tmp_path: pathlib.Path) -
 
 @_LINUX_ONLY
 def test_bootstrap_timeout_continues_with_existing_python(tmp_path: pathlib.Path) -> None:
-    """管理Python更新の無期限停止を時間切れに変換し、既存Pythonで本体へ進む。"""
     result, calls = _run_launcher(tmp_path, native_uv=True, path_uv=False, stall_upgrade=True)
     assert result.returncode == 0, result.stderr
     assert "exit=124" in result.stderr
@@ -949,7 +925,6 @@ def test_bootstrap_timeout_continues_with_existing_python(tmp_path: pathlib.Path
 @pytest.mark.parametrize("failure_code", [17, 124])
 @_LINUX_ONLY
 def test_bootstrap_native_failures_from_public_launcher(tmp_path: pathlib.Path, stage: str, failure_code: int) -> None:
-    """Python起動前の4段でもnative失敗/timeout結果を分類し、続行段は本体へ進む。"""
     result, calls = _run_launcher(
         tmp_path,
         native_uv=stage != "uvの導入",

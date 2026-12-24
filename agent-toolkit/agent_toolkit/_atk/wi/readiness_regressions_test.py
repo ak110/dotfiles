@@ -67,7 +67,6 @@ def _answer_text(answered: bool) -> str:
     ],
 )
 def test_satisfied_legacy_conditions_are_ready(tmp_path: pathlib.Path, dependency: str) -> None:
-    """空キューと再確認期限の同値境界を着手可能として扱う。"""
     write_awi(tmp_path, "only.md", legacy_dependency=dependency)
     result = _wi_readiness.calculate_readiness(
         tmp_path, "github.com/example/repo", now=datetime.datetime(2026, 8, 12, tzinfo=datetime.UTC)
@@ -110,7 +109,6 @@ def test_invalid_legacy_conditions_require_repair(tmp_path: pathlib.Path, depend
 
 
 def test_cooldown_result_preserves_deadline(tmp_path: pathlib.Path) -> None:
-    """表示と再確認に使う元の期限を判定結果へ保持する。"""
     deadline = "2026-08-13T09:00:00+09:00"
     write_awi(tmp_path, "pending.md", cooldown_until=deadline)
     result = _wi_readiness.calculate_readiness(tmp_path, None, now=datetime.datetime(2026, 8, 12, tzinfo=datetime.UTC))
@@ -192,7 +190,6 @@ def test_unanswered_cross_repository_fallback_and_missing_target() -> None:
 
 @pytest.mark.parametrize("value", [1, True, ["2026-08-12"], {"date": "2026-08-12"}])
 def test_public_cooldown_parser_rejects_non_string_values(value: object) -> None:
-    """真な非文字列を期限として解析せず、不適用の結果を返す。"""
     assert _wi_readiness.applicable_cooldown_until("awi", value) is None
 
 

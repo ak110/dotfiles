@@ -1,5 +1,3 @@
-"""install_codex_pluginsのdaemonの試験。"""
-
 import shutil
 from pathlib import Path
 from typing import Any
@@ -264,9 +262,7 @@ def test_plugin_add_registers_shipped_hooks_without_notice(plugin_env: Path, mon
     ("retained_version", "running", "expect_registration", "expect_notice"),
     [
         pytest.param("1.2.2", False, True, None, id="upgrade"),
-        # Codexは名前の順で後ろの版を選ぶため、使用中でなければ削除して導入した版を信頼する。  # pyfltr: allow-comment
         pytest.param("1.2.4", False, True, None, id="retained-later-name-unused"),
-        # 使用中で残した版をCodexが選ぶ間は、導入した版の信頼も`/hooks`の案内も出さず、延期を伝える。  # pyfltr: allow-comment
         pytest.param("1.2.4", True, False, "deferred", id="retained-later-name-in-use"),
     ],
 )

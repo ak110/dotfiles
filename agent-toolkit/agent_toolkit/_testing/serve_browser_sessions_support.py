@@ -127,7 +127,6 @@ def _assistant_record(text: str) -> dict[str, Any]:
 
 
 def _write_local_session(tmp_path: Path, name: str, *records: dict[str, Any]) -> str:
-    """ローカルのClaude Codeの記録1件を、開始日時が既存の記録より新しい形で作成する。"""
     path = tmp_path / "claude" / "projects" / "-home-aki-md" / f"{name}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     first = {"type": "user", "timestamp": "2026-09-30T00:00:00Z", "cwd": "/home/aki/md", "message": {"content": "整形の確認"}}

@@ -1,14 +1,3 @@
-"""スキル配下のファイルへの参照が実在し、移動の追従を一括置換だけで済ませられる形で書かれていることを検査する。
-
-スキルや資料を動かした時の追従は、「旧`<skill>/<相対パス>`→新`<skill>/<相対パス>`」の固定文字列の置換だけで済ませる。
-そのため参照は、どこに書く場合も`<スキルのディレクトリ名>/<スキル内の相対パス>`が連続した文字列として現れる形に限る
-（エージェント向け文書では`agent-toolkit:<skill>/references/<file>.md`の形）。
-スキル名を欠く相対表記やスキル内のMarkdownリンクは、置換の対象に現れないため移動の後に古いまま残る。
-
-個々のパスは列挙せず、リポジトリの全ファイルから参照を抜き出して確かめる。
-テストコードは架空の配置を作るため実在の検査から外し、実在のファイルを読むテストはそのテスト自身の失敗で検出する。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -27,7 +16,6 @@ _QUALIFIED = re.compile(rf"{_BOUNDARY}(?P<plugin>agent-toolkit|agent-basics):{_R
 _BASES = r"agent-toolkit|agent-basics|\.claude|\$\{CLAUDE_PLUGIN_ROOT\}"
 _REPOSITORY = re.compile(rf"{_BOUNDARY}(?P<base>{_BASES})/skills/{_RELATIVE}")
 
-# 配布する個人用の規範が書く`.claude/skills/`は、配布先の各プロジェクトのスキルを指す。
 _DISTRIBUTED_SOURCES = ".chezmoi-source/"
 
 
@@ -65,17 +53,14 @@ def _missing_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
 
 _AGENT_DOCUMENT_PREFIXES = tuple(f"{skill_root.as_posix()}/" for skill_root in _SKILL_ROOTS)
 _PLUGIN_DOCUMENT_PREFIXES = tuple(f"{plugin}/skills/" for plugin in _PLUGINS)
-# 人向けの記録。スキル名を欠く表記は同じく移動に追従できないため、名前の形だけを検査する。
 _HUMAN_DOCUMENT_PREFIX = "docs/"
 
 _PATH = r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.md"
 _BARE_SKILL_RELATIVE = re.compile(rf"(?<![A-Za-z0-9_/.:${{}}-])(?:references|roles|scripts|agents|assets)/{_PATH}")
 _UNPREFIXED = re.compile(rf"(?<![A-Za-z0-9_/.:~-])(?P<skill>[a-z0-9-]+)/(?:references|roles)/{_PATH}")
 _BARE_FILE_NAME = re.compile(r"(?<![A-Za-z0-9_/.:<>-])(?P<name>[A-Za-z0-9_][A-Za-z0-9_.-]*\.md)(?![A-Za-z0-9_/])")
-# `../`とMarkdownのリンクは書いた文書の位置からの相対パスで、移動で解決先が変わる。
 _PARENT = re.compile(rf"(?<![A-Za-z0-9_/.-])(?:\.\./)+{_PATH}")
 _LINK = re.compile(r"\]\((?!https?:)(?P<target>[^)\s#]*\.md)(?:#[^)\s]*)?\)")
-# プラグインの文書の中のリポジトリパス。配布先にはリポジトリの構成が無い。生成元の注記は除く。
 _PLUGIN_REPOSITORY_PATH = re.compile(rf"(?<![A-Za-z0-9_.:/-])(?:agent-toolkit|agent-basics)/skills/[a-z0-9-]+/{_PATH}")
 _GENERATED_NOTE = "<!-- 生成元:"
 _FENCE = ("```", "~~~")
@@ -104,7 +89,6 @@ def _is_under_skill_root(root: pathlib.Path, target: pathlib.Path) -> bool:
 
 
 def _unfenced_lines(text: str) -> list[tuple[int, str]]:
-    """コードフェンスの外の行を返す。フェンスの中は機械契約の例（`起動対象:`など）で、形の規則の対象外とする。"""
     lines: list[tuple[int, str]] = []
     fenced = False
     for number, line in enumerate(text.splitlines(), 1):

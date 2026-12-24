@@ -23,7 +23,6 @@ _BACKGROUND_OUTPUT_NOTICE = (
 
 @pytest.fixture(autouse=True)
 def _isolate_failure_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """失敗署名の発生記録の保存先をテストごとの状態ディレクトリへ限定する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
 
 
@@ -39,7 +38,6 @@ def _bundle_rows(record: dict[str, Any], filename: str) -> list[dict[str, Any]]:
 
 
 def _write_claude_transcript(tmp_path: pathlib.Path) -> pathlib.Path:
-    """初期要求、英語の状況説明と`pretooluse`の警告通知、失敗したコマンド、2000文字を超えるユーザー介入を持つtranscriptを書き込む。"""
     entries = [
         {"type": "user", "timestamp": "2026-09-06T12:00:00Z", "message": {"role": "user", "content": "初期要求"}},
         {

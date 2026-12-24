@@ -1,9 +1,3 @@
-"""`atk wi`の拡張サブコマンド・オプションのテスト。
-
-`add --source`・`list`/`show`のremote同期・`commit`・`list`の状態に基づく抽出・
-エディター経由の`add`・`add`の`--target-repo`の単体テストを集約する。
-"""
-
 import pathlib
 import re
 import subprocess
@@ -39,7 +33,7 @@ def _git_succeeds(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
 
 @pytest.fixture
 def real_git() -> None:
-    """実Gitを使う試験が要求し、Gitを成功させる既定の代役を外す。 pyfltr: allow-comment"""
+    pass
 
 
 def _add_with_target_repo(home: pathlib.Path, body_file: pathlib.Path) -> None:
@@ -187,7 +181,6 @@ def test_read_commands_fast_forward_remote_entry(
     capsys: pytest.CaptureFixture[str],
     argv: list[str],
 ) -> None:
-    """別cloneが送った本文を公開pull/list/showが同期し、結果に反映する。"""
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     seed = git_repository.init_repository(
         tmp_path / "seed", initial_branch="main", origin=str(origin), files={".gitkeep": ""}, commit_message="base"
@@ -525,7 +518,6 @@ class TestUwiAddTargetRepoOption:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """旧REPO_PATH位置引数形式が併用された場合、`--target-repo`より優先される。"""
         notes = _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()

@@ -159,7 +159,6 @@ async def test_pending_edit_and_closed_delete_route_results(browser_harness: _Br
 async def test_edit_success_does_not_depend_on_auxiliary_detail_get(
     browser_harness: _BrowserHarness,
 ) -> None:
-    """本文保存の成功を後続の詳細取得失敗へ変換しない。"""
     harness = browser_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
@@ -225,7 +224,6 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
     finally:
         release.set()
 
-    # 回答は開いたまま結果を出し、ほかの操作は閉じて通知する。  pyfltr: allow-comment
     answering = case_name in {"answer", "answer-auto-adopt"}
     message = "#detail-announcement" if answering else "#operation-notice-message"
     await playwright.async_api.expect(page.locator(message)).to_have_text(f"{key}{case.message}")
@@ -269,10 +267,6 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
 async def test_detail_mutation_conflict_keeps_input(
     browser_harness: _BrowserHarness, mode_button: str | None, field: str, submit: str, failure: str
 ) -> None:
-    """送信中に他プロセスが本文を変えてサーバーが409を返した場合は、入力を残して失敗と回復の手順を示す。
-
-    保留した詳細の再読込は失敗時に実行するが、その警告で失敗の表示を上書きしない。
-    """
     await _detail_conflict(browser_harness, mode_button, field, submit, failure)
 
 
@@ -332,6 +326,9 @@ async def test_edit_conflict_cancel_shows_the_latest_content_and_keeps_the_draft
     await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
     await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text("他プロセスが変えた質問")
     await playwright.async_api.expect(detail.locator("#detail-alert")).to_be_hidden()
+    await playwright.async_api.expect(detail.locator("#detail-status")).to_have_text(
+        "編集中に外部で更新されたため、最新の内容を表示しました。"
+    )
     await detail.locator("#edit-button").dispatch_event("click")
     await playwright.async_api.expect(detail.locator("#edit-content")).to_have_value(re.compile("入力の追記"))
     await playwright.async_api.expect(detail.locator("#save-entry-button")).to_be_disabled()
@@ -367,7 +364,6 @@ async def test_edit_conflict_recovery_preserves_saved_input_and_external_change(
     await page.locator('.entry-select[data-key="target.md"]').click()
     await detail.locator("#detail-more summary").click()
     await detail.get_by_role("button", name="編集", exact=True).click()
-    # pyfltr: allow-comment 書きかけは戻り、捨てると最新の内容になる。
     await playwright.async_api.expect(field).to_have_value(copied)
     await detail.locator("#edit-panel").get_by_role("button", name="書きかけを捨てる").click()
     await playwright.async_api.expect(field).to_have_value(re.compile("他プロセスが変えた質問"))
@@ -477,7 +473,6 @@ async def test_answer_rebase_in_progress_shows_recovery(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness: _BrowserHarness) -> None:
-    """本文末尾までスクロールした保存失敗でも結果をダイアログ本文の上端へ留める。"""
     harness = browser_harness
     path = _entry_path(harness.root, "long-entry.md")
     path.write_text(

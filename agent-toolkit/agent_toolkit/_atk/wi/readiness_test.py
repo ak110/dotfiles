@@ -27,7 +27,6 @@ class TestReadiness:
         assert result.actionable_count == 1
 
     def test_startable_together_requires_every_prerequisite_in_inbox(self, tmp_path: pathlib.Path) -> None:
-        """先行が処理中なら、その先を待つWIも含めて、一緒に割り当ててもすぐには始められない。  pyfltr: allow-comment"""
         repo = "github.com/example/repo"
         write_awi(tmp_path, "first.md")
         write_awi(tmp_path, "second.md", depends_on=("first.md",))
@@ -56,7 +55,6 @@ class TestReadiness:
         assert result.ready == ("current.md", "legacy.md")
 
     def test_cooldown_uses_utc_boundary_and_does_not_block_other_ready_entries(self, tmp_path: pathlib.Path) -> None:
-        """期限前だけ対象項目を抑制し、同値境界では通常の着手可否へ戻す。"""
         now = datetime.datetime(2026, 8, 12, tzinfo=datetime.UTC)
         write_awi(tmp_path, "cooldown.md", cooldown_until="2026-08-12T09:00:00+09:00")
         write_awi(tmp_path, "ready.md")
@@ -79,7 +77,6 @@ class TestReadiness:
         tmp_path: pathlib.Path,
         value: object,
     ) -> None:
-        """不正期限をblockedの単一修復対象として数える。"""
         write_awi(tmp_path, "awi.md", cooldown_until=value)
 
         result = _wi_readiness.calculate_readiness(
@@ -93,7 +90,6 @@ class TestReadiness:
         assert result.actionable_count == 1
 
     def test_uwi_cooldown_is_invalid_instead_of_suppressing_user_decision(self, tmp_path: pathlib.Path) -> None:
-        """外部編集でUWIへ設定された期限はユーザー判断待ちへ適用しない。"""
         write_uwi(tmp_path, "uwi.md")
         path = tmp_path / "2026/10/uwi.md"
         path.write_text(
@@ -115,10 +111,6 @@ class TestReadiness:
         assert result.actionable_count == 1
 
     def test_readiness_and_serve_api_share_cooldown_applicability(self, tmp_path: pathlib.Path) -> None:
-        """同じ未来期限を持つAWIとUWIで、着手可否と画面用APIが同じ種別条件を使う。
-
-        画面用APIが日時の解析だけで期限を返すと、着手可否が不正期限とするUWIを画面が冷却中と示す。
-        """
         deadline = "2099-01-02T00:00:10+00:00"
         write_awi(tmp_path, "awi.md", cooldown_until=deadline)
         write_uwi(tmp_path, "uwi.md")
@@ -144,7 +136,6 @@ class TestReadiness:
         }
 
     def test_pending_cooldown_suppresses_existing_repairs_until_deadline(self, tmp_path: pathlib.Path) -> None:
-        """期限前は既存修復診断を抑制し、期限到達後に再び有効化する。"""
         now = datetime.datetime(2026, 8, 12, tzinfo=datetime.UTC)
         write_awi(
             tmp_path,
@@ -203,12 +194,10 @@ class TestReadiness:
         _with_frontmatter(write_awi(tmp_path, "required.md"), "confirmation: required")
         _with_frontmatter(write_awi(tmp_path, "typo.md"), "confirmation: yes")
         _with_frontmatter(write_awi(tmp_path, "confirmed.md"), "confirmation: confirmed")
-        # 旧確認キーがあっても不正な期限と欠落した依存先を検出する。
         _with_frontmatter(
             write_awi(tmp_path, "required-broken.md", cooldown_until="not-a-date", depends_on=("absent.md",)),
             "confirmation: required",
         )
-        # 未到来の期限は維持し、期限を過ぎれば着手可能になる。
         _with_frontmatter(
             write_awi(tmp_path, "confirmed-cooldown.md", cooldown_until="2026-08-13T00:00:00+00:00"),
             "confirmation: confirmed",
@@ -485,7 +474,6 @@ class TestReadiness:
         assert not terminal.blocked
 
     def test_explicit_dependency_blocks_again_when_terminal_target_is_retried(self, tmp_path: pathlib.Path) -> None:
-        """終了依存先をprocessingへ戻した再試行では依存元を再びblockedにする。"""
         write_uwi(tmp_path, "answer.md", answer="回答済み")
         write_awi(tmp_path, "awi.md", depends_on=("answer.md",))
         answer = tmp_path / "2026/10/answer.md"
@@ -544,7 +532,6 @@ class TestReadiness:
         tmp_path: pathlib.Path,
         legacy_dependency: str,
     ) -> None:
-        """旧schemaの必須値欠落を依存なしや恒久待機へ変換しない。"""
         write_awi(tmp_path, "awi.md", legacy_dependency=legacy_dependency)
 
         result = _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo")
@@ -554,7 +541,6 @@ class TestReadiness:
         assert not result.ready
 
     def test_cross_repo_cycle_is_actionable_for_each_target_repo(self, tmp_path: pathlib.Path) -> None:
-        """対象repoをまたぐ明示依存の循環も修復対象として検出する。"""
         write_awi(tmp_path, "first.md", depends_on=("second.md",), target_repo="github.com/example/first")
         write_awi(tmp_path, "second.md", depends_on=("first.md",), target_repo="github.com/example/second")
 
@@ -603,7 +589,6 @@ def _readiness_with_dependencies(tmp_path: pathlib.Path) -> pathlib.Path:
 def test_readiness_reuses_parsed_dependencies_and_terminal_metadata(
     readiness_with_dependencies: pathlib.Path, snapshot: bool
 ) -> None:
-    """依存・冷却期限・sourceの判定まで各本文を1回だけ解析する。"""
     notes = readiness_with_dependencies
     with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
         acquired = tuple(_wi_entries.iter_entries(notes, ("inbox", "adopted"), None)) if snapshot else None
@@ -671,7 +656,6 @@ class TestUpstreamCrossRepoDependency:
         assert not readiness.blocked
 
     def test_unreferenced_terminal_entry_in_other_repo_does_not_release_wait(self, tmp_path: pathlib.Path) -> None:
-        """別リポジトリの未参照項目の終了は、指定した依存先の待機へ作用しない。"""
         write_awi(tmp_path, "downstream.md", depends_on=("upstream.md",), target_repo="github.com/example/downstream")
         write_awi(tmp_path, "upstream.md", target_repo="github.com/example/downstream")
         write_awi(tmp_path, "other.md", state="adopted", target_repo="github.com/example/other")

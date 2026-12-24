@@ -118,14 +118,15 @@ def _has_pending(current: dict[str, typing.Any]) -> bool:
 
 def _holds_slot(record: dict[str, typing.Any], common: str) -> bool:
     """回収していない割当は、作業ツリーと番号を持ち続ける。作成の空き番号の判定とレーン数の表示が同じ条件を使う。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     return record.get("common_dir") == common and not _lane_records.recovered(record)
 
 
 def slot_records(repository: config_settings.ConfiguredRepository) -> list[tuple[pathlib.Path, dict[str, typing.Any]]]:
-    """対象（リポジトリと系統）のレーンの番号を使っている割当の登録。読めない登録は数えない。  pyfltr: allow-comment"""
+    """対象（リポジトリと系統）のレーンの番号を使っている割当の登録。読めない登録は数えない。
+    pyfltr: allow-comment(判断の理由)
+    """
     common = str(repository.common_dir)
     return [
         (pathlib.Path(entry["record_path"]), record)
@@ -164,7 +165,7 @@ def _held_by_other_allocation(common: str, worktree: pathlib.Path, lane: str) ->
 
 
 def _require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis: list[str]) -> None:
-    """同じ統合先の他の割当が未処置のまま持つWIを、別の割当へ重ねて割り当てない。  pyfltr: allow-comment"""
+    """同じ統合先の他の割当が未処置のまま持つWIを、別の割当へ重ねて割り当てない。 pyfltr: allow-comment(判断の理由)"""
     shared: dict[str, list[str]] = {}
     for entry in _lane_records.list_resources()["records"]:
         record = entry["record"]
@@ -220,8 +221,8 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
             f"上限{limit}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
             "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
             "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
-            "統合を最終化した割当は公開前でも回収できる。"
-            "延期adoptだけが残る最終化済みの割当は、先に延期のWIへ観測担当を記録する"
+            "取り込みを終えた割当は公開前でも回収できる。"
+            "延期adoptだけが残る取り込みを終えた割当は、先に延期のWIへ観測担当を記録する"
             "（`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行う）"
         )
     )
@@ -272,7 +273,7 @@ def _integration_input(args: argparse.Namespace) -> tuple[pathlib.Path, str] | N
 
 
 def create(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
-    """準備の前に割当を登録し、準備済み資源を返す。失敗時も登録を保持する。  pyfltr: allow-comment"""
+    """準備の前に割当を登録し、準備済み資源を返す。失敗時も登録を保持する。 pyfltr: allow-comment(判断の理由)"""
     if target := _integration_input(args):
         worktree, branch = target
         limit_branch = _lane_records.registered_branch(worktree, branch)
@@ -343,7 +344,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
     limit = _lane_records.lane_limit(repo, getattr(args, "limit_branch", None) or args.base_branch)
     fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
     if fixed is not None and _held_by_other_allocation(common, fixed, args.lane):
-        # 番号を引き継いだ新しい割当が使用中なら、元の割当を保ったまま空き番号で準備し直す。  # pyfltr: allow-comment
         fixed, automatic = None, True
     path = _lane_records.record_path(common, args.base_branch, args.lane)
     with _lane_records.lane_locked(path) as lock:
@@ -364,7 +364,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 _lane_records.require_writable(existing, callers)
                 wis_only = _adds_wis_only(existing, args)
             existing["wis"] = sorted(set(args.wi))
-            # 再開した割当のWIは再び担当するため、前の回の返却を回収の根拠に残さない。  # pyfltr: allow-comment
             existing.pop(_lane_records.RETURNED_KEY, None)
             drain.require_assignable(set(existing["wis"]) - set(previous_wis))
             with _lane_records.placement_locked(common, scope):
@@ -373,7 +372,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 current = _lane_records.allocation(existing)
                 _require_current_merge_work(repo, args.base_branch, set(current["lane_wis"]) - set(previous_wis))
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
-                # 他の作成が同じWIを重ねないよう、割当のWIだけを排他の中で先に保存する。  # pyfltr: allow-comment
                 saved = json.loads(path.read_text(encoding="utf-8"))
                 saved["wis"] = existing["wis"]
                 for key in ("selection_file", _lane_records.RETURNED_KEY):
@@ -445,7 +443,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             raise ValueError(
                 Check.DATA.explain(f"専用branchが既にある: {branch}。登録のあるレーンを再利用するか別名を指定する")
             )
-        # 同時の作成要求が同じ番号を選ばないよう、登録の保存までを排他する。  # pyfltr: allow-comment
         with _lane_records.placement_locked(common, scope):
             display = args.lane
             occupied = _occupied(common, path)
@@ -507,7 +504,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         try:
             claims = _claim(callers, _lane_records.allocation(record), requested=set(allocated))
         except BaseException:
-            # 着手できない割り当ての登録を残すと、番号と作成先を占有し続ける。  # pyfltr: allow-comment
             _lane_records.retire_record(path, lock)
             raise
         if _drop_taken(record, claims):
@@ -521,7 +517,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
 
 
 def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
-    """割り当ての未処置のWIに着手する。  pyfltr: allow-comment"""
+    """割り当ての未処置のWIに着手する。 pyfltr: allow-comment(判断の理由)"""
     pending = set(current["remaining_wis"])
     return _lane_claims.claim(pending, callers, requested=requested & pending)
 
@@ -529,7 +525,8 @@ def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested
 def _restarted(record: dict[str, typing.Any], callers: frozenset[str]) -> set[str]:
     """処置を終えた後に、操作する会話が着手し直して処理中にしているWIを返す。
 
-    着手していないWIは、WIを足すために割当の全件を並べただけの場合があるため含めない。  pyfltr: allow-comment
+    着手していないWIは、WIを足すために割当の全件を並べただけの場合があるため含めない。
+    pyfltr: allow-comment(判断の理由)
     """
     current = _lane_records.allocation(record)
     settled = set(current["lane_wis"]) - set(current["remaining_wis"])
@@ -538,14 +535,16 @@ def _restarted(record: dict[str, typing.Any], callers: frozenset[str]) -> set[st
 
 
 def _reopen(record: dict[str, typing.Any], names: set[str]) -> None:
-    """着手し直したWIを未処置へ戻す（保存は呼び出し側が行う）。  pyfltr: allow-comment"""
+    """着手し直したWIを未処置へ戻す（保存は呼び出し側が行う）。 pyfltr: allow-comment(判断の理由)"""
     _lane_records.allocation(record)
     for name in names:
         del record["treatments"][name]
 
 
 def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
-    """別の会話か場所が所有するWIを割り当てから外し、外したかを返す（保存は呼び出し側が行う）。  pyfltr: allow-comment"""
+    """別の会話か場所が所有するWIを割り当てから外し、外したかを返す（保存は呼び出し側が行う）。
+    pyfltr: allow-comment(判断の理由)
+    """
     taken = {name for name, _reason in claims.taken}
     if taken:
         record["wis"] = [name for name in record["wis"] if name not in taken]
@@ -553,9 +552,9 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
 
 
 def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
-    """消えた作業ツリーの登録だけが指すcommitがあれば、残し方を示して止める。  pyfltr: allow-comment
+    """消えた作業ツリーの登録だけが指すcommitがあれば、残し方を示して止める。
 
-    登録を外すと、どの枝にも含まれないcommitへ辿れなくなる。
+    登録を外すと、どの枝にも含まれないcommitへ辿れなくなる。 pyfltr: allow-comment(判断の理由)
     """
     rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
     fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
@@ -591,9 +590,9 @@ def _reuse(
         existing["commands"] = commands
     recovery = existing.get("recovery", {})
     if recovery.get("suspended") and recovery.get("phase") == "started":
-        raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
+        raise ValueError("中断でworktreeの解放が未完了。同じ`atk lane delete --suspend`を再実行する")
     registered = _lane_records.worktrees(repo).get(existing["worktree"])
-    # 中断したレーンの番号は別のレーンが使っていることがあり、その登録は外さない。  # pyfltr: allow-comment
+    # 中断したレーンの番号は別のレーンが使っていることがあり、その登録は外さない。 pyfltr: allow-comment(判断の理由)
     if (
         registered is not None
         and not _lane_records.recovered(existing)
@@ -601,7 +600,6 @@ def _reuse(
     ):
         if not registered:
             _keep_detached_commits(repo, existing)
-        # 実体の無い登録が残ると、branchの成果から作業ツリーを作り直せない。  # pyfltr: allow-comment
         _lane_records.git(repo, "worktree", "remove", "--force", existing["worktree"])
         registered = None
     lost_worktree = (
@@ -637,7 +635,7 @@ _UNFINISHED_INTEGRATION = frozenset({"prepared", "merging", "verified", "git-int
 
 
 def _is_wi_shrink(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
-    """既存の割当からWIを外す縮小の指定かを返す。  pyfltr: allow-comment"""
+    """既存の割当からWIを外す縮小の指定かを返す。 pyfltr: allow-comment(判断の理由)"""
     if args.commands_file is not None:
         return False
     return set(args.wi) < set(existing.get("wis", []))
@@ -655,7 +653,7 @@ def _validate_wi_shrink(
     """WI縮小の可否を検証し、branchを動かさずにwisだけを更新してよいかを返す。
 
     外すWIのすべてが他会話リース中の場合だけbranch非移動の縮小（True）とし、
-    通常WIを含む縮小は既存の再利用経路（False）へ渡す。  pyfltr: allow-comment
+    通常WIを含む縮小は既存の再利用経路（False）へ渡す。 pyfltr: allow-comment(判断の理由)
     """
     if remaining_foreign := _lane_records.foreign_leases_for_wis(args.wi, callers, local_only=False):
         raise ValueError(
@@ -701,8 +699,8 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
     """既存の割当をすべて含めてWIを足すだけの指定かを返す。
 
     統合準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
-    `atk lane integrate`が入力を保存してから最終化するまでの間は、統合の集合が変わるため足さずに止める。
-    pyfltr: allow-comment
+    `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、統合の集合が変わるため足さずに止める。
+    pyfltr: allow-comment(判断の理由)
     """
     if args.commands_file is not None:
         return False
@@ -710,7 +708,7 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
 
 
 def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
-    """WIを足す時に、branchを統合先へ進めずに済むか。統合の途中なら断る。  pyfltr: allow-comment"""
+    """WIを足す時に、branchを統合先へ進めずに済むか。統合の途中なら断る。 pyfltr: allow-comment(判断の理由)"""
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
@@ -727,7 +725,7 @@ def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
 
 
 def _restore_wis(common: str, scope: str | None, path: pathlib.Path, previous: list[str], attempted: list[str]) -> str | None:
-    """失敗した作成が先に保存した割当のWIを戻し、戻せなければ理由を返す。  pyfltr: allow-comment"""
+    """失敗した作成が先に保存した割当のWIを戻し、戻せなければ理由を返す。 pyfltr: allow-comment(判断の理由)"""
     with _lane_records.placement_locked(common, scope):
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
@@ -741,7 +739,7 @@ def _restore_wis(common: str, scope: str | None, path: pathlib.Path, previous: l
 
 
 def require_addable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
-    """準備を終えたレーンへWIを足せなければ、`atk lane create`と同じ条件で断る。  pyfltr: allow-comment"""
+    """準備を終えたレーンへWIを足せなければ、`atk lane create`と同じ条件で断る。 pyfltr: allow-comment(判断の理由)"""
     if _keeps_branch(record):
         return
     if _lane_records.worktrees(pathlib.Path(record["repo"])).get(record["worktree"]) != record["branch"]:
@@ -755,7 +753,9 @@ def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typ
 
 
 def _forward_base(record: dict[str, typing.Any], current: dict[str, typing.Any], callers: frozenset[str]) -> str | None:
-    """最終化したレーンを早送りする先の統合先のcommit。早送りが要らなければNoneを返す。  pyfltr: allow-comment"""
+    """最終化したレーンを早送りする先の統合先のcommit。早送りが要らなければNoneを返す。
+    pyfltr: allow-comment(判断の理由)
+    """
     integration = record.get("integration", {})
     if integration.get("phase") != "finalized" or current["integrated"]:
         return None
@@ -764,7 +764,7 @@ def _forward_base(record: dict[str, typing.Any], current: dict[str, typing.Any],
     base = _lane_records.git(pathlib.Path(record["repo"]), "rev-parse", f"refs/heads/{record['base_branch']}")
     if _lane_integration_input.has_worktree_changes(worktree):
         raise ValueError(
-            Check.DATA.explain("再開するレーンに最終化後の成果か未コミット変更がある。現在の担当へ戻して成果を検収する")
+            Check.DATA.explain("再開するレーンに取り込みの後の成果か未コミット変更がある。現在の担当へ戻して成果を検収する")
         )
     if head == base:
         return None

@@ -1,5 +1,3 @@
-"""応答を待たずに次へ進んだ時と、別の更新が重なった時に、入力と失敗の知らせが残るかを確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import pathlib
 import typing
@@ -29,8 +27,6 @@ _expect = playwright.async_api.expect
 
 
 class _Held:
-    """指定したメソッドの最初の要求を止める。`respond`を省くと、サーバーの応答を得てから止める。  pyfltr: allow-comment"""
-
     def __init__(self, method: str, respond: dict[str, typing.Any] | None = None) -> None:
         self.method = method
         self.respond = respond
@@ -58,8 +54,6 @@ _UNSYNCED = {"status": 500, "json": {"error": "保存しましたが、同期を
 
 
 async def _lose_response(page: playwright.async_api.Page, url: str) -> None:
-    """次の1件は、サーバーが処理した後に応答だけを失わせる。  pyfltr: allow-comment"""
-
     async def lose(route: playwright.async_api.Route) -> None:
         await route.fetch()
         await route.abort("connectionreset")
@@ -102,7 +96,6 @@ async def _open(page: playwright.async_api.Page, filename: str) -> playwright.as
 
 
 async def _submit(page: playwright.async_api.Page, operation: str) -> str:
-    """詳細を開いた項目へ操作を送り、入力した文を返す。  pyfltr: allow-comment"""
     if operation == "priority":
         await _open_detail_more_if_needed(page, "#priority-select")
         await page.locator("#priority-select").select_option("high")
@@ -198,7 +191,6 @@ async def _answer_then_hold_next(
     first_response: dict[str, typing.Any] | None = None,
     second_response: dict[str, typing.Any] | None = None,
 ) -> tuple[playwright.async_api.Locator, _Held, _Held]:
-    """1件目へ回答して応答を待たずに閉じ、2件目を保留して、2つの応答を止めたまま返す。  pyfltr: allow-comment"""
     page = harness.page
     _write(harness, "first.md", _FREE_FORM_UWI)
     _write(harness, "second.md", _AGENT_AWI)
@@ -236,7 +228,6 @@ async def test_failure_remains_until_closed_when_another_operation_ends_later(
     later = "second.mdを保留できませんでした。" if second_fails else "second.mdを保留しました。"
     await _expect(notice).to_contain_text(later)
     await _expect(notice).to_contain_text(failed)
-    # 成功の知らせだけが、失敗のない時と同じ6秒で消える。  pyfltr: allow-comment
     await page.clock.fast_forward(6000)
     await (_expect(notice).to_contain_text if second_fails else _expect(notice).not_to_contain_text)(later)
     await _expect(notice).to_be_visible()
@@ -298,7 +289,6 @@ async def test_failure_in_the_detail_survives_an_unrelated_update(browser_harnes
     await _expect(alert).to_contain_text("保存先の失敗")
     await _submit(page, "hold")
     await _expect(detail).to_be_hidden()
-    # 同じ操作がやり直しで済めば、前の失敗は残さない。  pyfltr: allow-comment
     await _expect(page.locator("#operation-notice")).to_have_text("target.mdを保留しました。")
 
 
@@ -324,7 +314,6 @@ async def test_only_the_entry_being_sent_is_locked(browser_harness: _BrowserHarn
     await _expect(detail.locator("#priority-select")).to_be_disabled()
     first.release.set()
     await _expect(page.locator("#operation-notice")).to_contain_text("first.mdへ回答しました。")
-    # 1件目が終わっても、送信中の2件目は止めたままにし、ほかの項目は使える。  pyfltr: allow-comment
     await _expect(detail.locator("#priority-select")).to_be_disabled()
     await _expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
     await detail.locator("#detail-close-button").click()
@@ -350,7 +339,6 @@ async def test_reopened_entry_waits_for_its_answer_and_shows_the_result(browser_
     saved = path.read_text(encoding="utf-8")
     assert saved != before
     await detail.locator("#detail-close-button").click()
-    # 応答より先に開き直した画面は、保存の前の内容を受け取ることがある。  pyfltr: allow-comment
     path.write_text(before, encoding="utf-8")
     await _open(page, "first.md")
     path.write_text(saved, encoding="utf-8")
@@ -453,7 +441,6 @@ async def test_unsent_answer_names_its_entry_in_the_next_detail(browser_harness:
     await detail.locator("#waiting-next-button").click()
     await _expect(detail.locator("#detail-filename")).not_to_have_text("first.md")
     await _expect(alert).to_contain_text(f"first.md: {reason}")
-    # 元の項目へ戻れば、その項目の中の文に戻る。  pyfltr: allow-comment
     await detail.locator("#waiting-previous-button").click()
     await _expect(detail.locator("#detail-filename")).to_have_text("first.md")
     await _expect(alert).to_contain_text(reason)
@@ -513,7 +500,6 @@ async def test_input_started_after_a_lost_response_stays_open_when_the_save_is_f
     field = await _start_input(page, typed)
     harness.current_state.publish()
     await _expect(alert).to_contain_text(result)
-    # 保存を止めた理由と操作の結果は、重なって隠れないよう1つの通知に出す。  pyfltr: allow-comment
     await _expect(detail.locator("#detail-status")).to_be_hidden()
     await _expect(alert).not_to_contain_text("確かめられません")
     await _expect(alert).not_to_contain_text("未確認")
@@ -600,7 +586,6 @@ async def test_list_reload_after_a_change_does_not_reuse_an_earlier_read(browser
     await _open(page, "target.md")
     held = _Held("GET")
     await page.route("**/api/entries?*", held)
-    # 回答の保存が一覧を読み始めた後に、別の担当が項目を足す。  pyfltr: allow-comment
     await _submit(page, "answer")
     await held.started.wait()
     _write(harness, "added.md", _FREE_FORM_UWI)

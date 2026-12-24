@@ -9,7 +9,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 ## `<役割名>.parent.md`と`<役割名>.subagent.md`の構成
 
-- `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`subagent_md_path`、`extra_params`、`mode`、`model_type`）へ渡す役割固有の値を書き、`subagent_md_path`には役割名を指定する。
+- `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`role`、`params`、`step`）へ渡す役割固有の値を書き、`role`には役割名を指定する。
   共通の起動と省略値は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」に従う。
 - 二重定義を防ぐため、委譲先の恒常手順がClaude Codeの`agents/`に定義済みのときは`<役割名>.parent.md`だけを置き、`起動対象:`にスコープ付き識別子を書く。
   入力名は、Claude Code用のfrontmatterとは別に、定義本文の`## 入力`のtextコードブロックで`必須入力名: 対象, 観点`のようにASCIIカンマ区切りで宣言する。
@@ -20,9 +20,12 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 ## 返却形式の設計
 
 - 役割固有の返却形式の定義元は、`roles/<役割名>.subagent.md`の`## 出力`である。
-  一部の担当種別だけが使う形式は、`startup_documents`で条件付きに届ける資料の`## 出力`へ置き、`scripts/sync_generated_files.py`の`RETURN_SOURCES`に載せる（`exec`）。
-- 委譲元文脈への不要な手順混入を防ぐため、`## 出力`と`## 入力`の`caller-input`境界には返却形式と委譲元が決める入力だけを書く。
-  担当が返却までに行う作業は手順の節へ置く（生成は担当の作業と読める文を拒否する）。
+  一部の担当種別だけが使う形式は、`startup_documents`で条件付きに届ける資料の`## 出力`へ置く（`exec`）。
+  委譲元の文書には写さない。
+  返却は本文として届くため、委譲元は形を先に知らなくても検収でき、確かめる項目だけを受領の節に書く。
+- `## 入力`の`caller-input`境界には、委譲元が決める入力だけを書く。
+  この範囲は委譲元の文書へ写すため、担当の作業と読める文は生成が拒否する。
+  担当が返却までに行う作業は手順の節へ置く。
 - 完了、続行不能、通知、追加の報告の共通の返却契約と、省略できる行の扱いは、`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」が持つ。
   同節は軽量の起動にも自動で届く。
   `## 出力`からは「起動時に届いた「返却形式の受け渡し」」と指す。
@@ -48,7 +51,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 - 作業ツリーへ書く手順を含む役割、対象のプロンプトを自由に操作する役割、書き込み先を限らない検証環境を起動する役割は`writes_worktree: true`にする。
 - 統合対象の誤除外を防ぐため、作業ツリー外（managed-temp・引き継ぎ記録・private-notes）だけに書込が閉じる役割のみ`writes_worktree: false`とし、それ以外は`true`にする。
   新しい役割は書き込み先を明確にし、`writes_worktree`を明示する。
-- `atk lane integrate`は、`false`の担当を書き込み主体の対象から除く。
+- `atk lane submit`は、`false`の担当を書き込み主体の対象から除く。
 - 軽量の起動で届く規範とスキルは`.claude/skills/agent-toolkit-edit/references/agent-documents.md`の配送範囲の表で確かめ、必要な判定基準と手順は役割文書の中で完結させる。
 - `explore`のmodeでは、すべてのバックエンドで通常の読み取りのコマンドと読み取り用のMCPを使える。
   対象の成果物、委譲の入力、ユーザーデータの変更の禁止は共通のプロンプトから指示し、実行環境が管理するキャッシュ、内部状態、保存出力とは区別する。
@@ -103,7 +106,7 @@ continuations:
 
 | キー | 値と意味 |
 | --- | --- |
-| `mode` | `delegate`・`explore`・`shell`・`write`のいずれか。後の3種は同名のmodeの軽量な起動条件を使う |
+| `mode` | `delegate`・`explore`・`shell`・`write`のいずれか。後の3種は`start`の同名の`role`と同じ軽量な起動条件を使う |
 | `model_type` | `execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`。起動時の上書きは `agent-toolkit:delegate/SKILL.md`「工程別モデル設定」の条件に従う |
 | `required_inputs` | すべての受領条件で必須の入力名の配列 |
 | `optional_inputs` | 任意か条件付きで必要な入力名の配列 |
@@ -112,4 +115,5 @@ continuations:
 | `skills` | 起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキルの完全名の配列。プロジェクト・ユーザー・ほかのプラグインのスキルは常に残る。省くと一覧を絞らない。`mode: delegate`のClaude Codeの担当だけに効き、使わないツール（`_agents_server/claude_skills.py`の`UNUSED_TOOLS`）も外れる。外したスキルは`Skill`で起動できないので、担当が使う資料はファイルのパスで示す |
 | `result_heads` | 返却形式が共通の状態行（`状態:`）のほかに定める固定行の配列。agents_serverが、終わったかを示す行がないことを理由に1回続きを求めるのは、完了・判定・続行不能・待機の行も、この固定行も、返却のどこにもない時だけである。行の位置、箇条書き、コードブロックは問わない。ほかに続きを求める条件は`docs/development/design-delegation.md`「固定書式の返却」にある |
 
-必須入力の不足と未宣言の入力は起動前に拒否される。
+必須入力が足りない時は、依頼本文があれば起動して応答の`warnings`で知らせ、本文もなければ起動前に断る。
+宣言していない名前の入力も担当へ届き、`warnings`で知らせる。

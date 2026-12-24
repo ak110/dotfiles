@@ -18,18 +18,8 @@ def _repository(tmp_path: pathlib.Path) -> pathlib.Path:
     return repository
 
 
-_REAL_NETWORK_ISOLATION_PREFIX = pyfltr_precommit._network_isolation_prefix
-
-
-@pytest.fixture(autouse=True)
-def _no_network_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """起動の記録はpyfltrを先頭の引数で見分けるため、名前空間の前置きは専用の試験だけで確かめる。  pyfltr: allow-comment"""
-    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
-
-
 @pytest.fixture(autouse=True)
 def _assume_impact_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """候補のCIの記録照合はverification_records_test.pyで確かめるため、本ファイルの既定では通す。  pyfltr: allow-comment"""
     monkeypatch.setattr(verification_records, "check_integration_impact_record", lambda _root, _base: 0)
 
 
@@ -62,7 +52,6 @@ def _record_pyfltr(
     events: list[str] | None = None,
     whole: list[list[str]] | None = None,
 ) -> list[list[str]]:
-    """pyfltrの起動を記録する。全体へかける検査は`launched`でなく`whole`へ入れる。  pyfltr: allow-comment"""
     launched: list[list[str]] = []
     actual_run = subprocess.run
     actual_which = pyfltr_precommit.shutil.which
@@ -88,7 +77,6 @@ def _record_pyfltr(
 def _record_pyfltr_with_env(
     monkeypatch: pytest.MonkeyPatch, events: list[str] | None = None, whole: list[list[str]] | None = None
 ) -> list[tuple[list[str], dict[str, str] | None]]:
-    """pyfltrの起動を環境変数とともに記録する。全体へかける検査は`_record_pyfltr`と同じ。  pyfltr: allow-comment"""
     launched: list[tuple[list[str], dict[str, str] | None]] = []
     actual_run = subprocess.run
     actual_which = pyfltr_precommit.shutil.which
@@ -112,7 +100,6 @@ def _record_pyfltr_with_env(
 
 
 def _layout_repository(tmp_path: pathlib.Path, layout: str) -> tuple[pathlib.Path, str]:
-    # togetherは常時対象なし、alwaysは常時対象を収集でき、separateは常時対象がマーカー除外で外れる。  pyfltr: allow-comment
     repo = _repository(tmp_path)
     if layout != "together":
         (repo / "pyproject.toml").write_text(

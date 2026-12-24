@@ -79,7 +79,8 @@ _BROWSER_SUPPORT_MODULE = "agent_toolkit._testing.serve_browser_manual"
 def _other_checkout(cwd: Path) -> Path | None:
     """作業ツリーと別の場所の`agent_toolkit`を読み込んでいれば、その場所を返す。
 
-    委譲先の`PYTHONPATH`は導入済みの版を指すため、そのままでは変更前の画面を配信する。  pyfltr: allow-comment
+    `PYTHONPATH`が導入済みの版を指していると、作業ツリーでなく変更前の画面を配信する。
+    pyfltr: allow-comment(判断の理由)
     """
     loaded = Path(__file__).resolve().parents[1]
     here = cwd / "agent-toolkit" / "agent_toolkit"
@@ -170,20 +171,10 @@ _REMOTE_HOST = "helios"
 
 
 def guard_manual_ssh(root: Path, patch: pytest.MonkeyPatch) -> Path:
-    """fixtureモードのSSHを、記録して失敗するだけの代わりへ置き換え、記録のパスを返す。  pyfltr: allow-comment
-
-    2台目のホストの常駐接続は試行され続け、起動ログに接続の失敗が出る。実ホストへは届かない。
-    """
     return guard_ssh(root / "ssh-guard", patch)
 
 
 def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[str, typing.Any]:
-    """CLIでは作れない状態を合成する。  pyfltr: allow-comment
-
-    稼働中の委譲先、動いているスーパーバイザー、2台目のホスト、登録済みのリポジトリを用意する。
-
-    2台目のホストへの読み取りは応答を合成する。それ以外の経路のSSHは`guard_manual_ssh`が止める。
-    """
     _isolate_process_loop_pressure(patch)
     supervisor = orchestrator_identity.supervisor_directory()
     supervisor.mkdir(parents=True, exist_ok=True)
@@ -214,7 +205,6 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
     }
 
 
-# pyfltr: allow-comment 合成のWIの宛先を、設定に登録したリポジトリへ置き換える対応。略称は短縮名あり・URLの末尾の両方を含める。
 _MANUAL_REPOSITORIES = {
     "example/repo": ("example.test/team/alpha", {"edit": "allow", "short_name": "アルファ", "process_loop": True}),
     "adopted/repo": ("example.test/team/zeta", {"edit": "awi", "platforms": "linux", "process_loop": True}),
@@ -223,10 +213,6 @@ _MANUAL_REPOSITORIES = {
 
 
 def _seed_manual_repositories(root: Path, notes: Path) -> None:
-    """リポジトリを設定へ登録し、合成のWIの宛先をその登録へそろえる。  pyfltr: allow-comment
-
-    設定のリポジトリの節、作業項目画面が、同じ登録から同じ略称を出すかを確かめられるようにする。
-    """
     for repo, attributes in _MANUAL_REPOSITORIES.values():
         payload = {"action": "repo", "operation": "add", "repo": repo, **attributes}
         if attributes.get("process_loop"):
@@ -238,20 +224,17 @@ def _seed_manual_repositories(root: Path, notes: Path) -> None:
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
-            # pyfltr: allow-comment 読めないWIを表す合成データはそのまま残す。
             continue
         replaced = text
         for source, (repo, _attributes) in _MANUAL_REPOSITORIES.items():
             replaced = replaced.replace(f"\ntarget_repo: {source}\n", f"\ntarget_repo: {repo}\n")
         if replaced != text:
-            # pyfltr: allow-comment 更新日時の表示を確かめる合成データのため、書き換えの前の更新日時を保つ。
             times = path.stat()
             path.write_text(replaced, encoding="utf-8")
             os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
 
 
 def _seed_manual_failure_streak(supervisor: Path) -> None:
-    """スーパーバイザーが失敗し続けている操作を1件合成し、process-loop画面の要打ち手に失敗の行を出す。  pyfltr: allow-comment"""
     path = supervisor / state_file.NAME
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     now = datetime.datetime.now(datetime.UTC).timestamp()
@@ -270,7 +253,6 @@ def _seed_manual_failure_streak(supervisor: Path) -> None:
 
 
 def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
-    """`atk.serve_agent_listing`の実際の行と同じ項目（label入りの名前、行動、経過時間など）を返す。  pyfltr: allow-comment"""
     return [
         {
             "id": "11111111-2222-3333-4444-555555555555",
@@ -319,7 +301,6 @@ async def _manual_remote_runner(_host: str, op: str, _args: list[str]) -> str:
             "elapsed": "48s",
             "usage": "8.2k/2%",
         }
-        # pyfltr: allow-comment 他のホストの補助プロセスは、根の題名と記録の所在を付けて返す（serveのホストの根と同じ形）。
         root = {
             "id": "remote-root",
             "engine": "codex",

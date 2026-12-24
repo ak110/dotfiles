@@ -14,7 +14,6 @@ from agent_toolkit._testing.session_evidence_support import timeline_event
 
 
 def _legacy_loop_goal() -> str:
-    """撤去した旧オーケストレーターが起動時に渡した目的文。過去の記録を判別できることを確かめる。  pyfltr: allow-comment"""
     return automated_prompt.wrap(
         skill_modes.entry_launch("process-loop", free_text=False),
         source=automated_prompt.SOURCE_PROCESS_LOOP,
@@ -152,7 +151,6 @@ def test_claude_answers_from_transcript_are_classified_by_offered_choices(tmp_pa
 
 
 def test_codex_answers_from_transcript_are_classified_by_offered_choices(tmp_path: pathlib.Path) -> None:
-    """Codexの回答も、選択肢どおりなら確認の候補、選択肢と一致しなければユーザー介入候補にする。"""
     entries: list[dict[str, object]] = [
         {
             "type": "response_item",
@@ -186,20 +184,16 @@ def test_candidate_events_excludes_runtime_generated_user_messages() -> None:
 
 
 def _claude_user(content: object, **fields: object) -> dict[str, object]:
-    """Claude Codeのユーザーロールの記録を返す。"""
     return {"type": "user", "message": {"role": "user", "content": content}, **fields}
 
 
 def _codex_user(text: str) -> dict[str, object]:
-    """Codexのユーザーロールのmessage記録を返す。"""
     return {
         "type": "response_item",
         "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]},
     }
 
 
-# Claude Codeの各記録は2.1.281〜2.1.291の実記録（`~/.claude/projects`配下）、Codexの各記録は2026年8月〜10月の
-# rollout（`~/.codex/sessions`配下）から、本文の格納先と構造の項目の形を写した。本文は短縮した。
 _INTERRUPT = "[Request interrupted by user]"
 
 
@@ -220,11 +214,6 @@ _CODEX_GENERATED = (
 def test_bundle_keeps_interrupt_markers_and_excludes_runtime_outputs(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], host: str
 ) -> None:
-    """中断の標識は介入候補と会話の流れに残し、実行環境の出力は除外件数へ数えて会話の流れから除く。
-
-    中断の標識が候補から消えると、振り返りはツール実行の拒否・中断を検討できない。
-    実行環境の出力が候補に残ると、人間の介入として誤って分析される。
-    """
     if host == "claude":
         entries = [
             _claude_user("最初の依頼", origin={"kind": "human"}),
@@ -286,7 +275,6 @@ def test_first_human_request_after_automated_start_is_initial_request() -> None:
 @pytest.mark.parametrize(
     ("goal_event", "expected_excluded"),
     [
-        # Claude Codeはスラッシュコマンドを生成本文として記録し、`_event`が実行環境の挿入へ分類する。
         (
             {
                 "text": "<command-name>/goal</command-name>\n"
@@ -295,7 +283,6 @@ def test_first_human_request_after_automated_start_is_initial_request() -> None:
             },
             {"runtime-inserted": 2},
         ),
-        # Codexは前置きのない本文として記録し、起動の目的文を初期要求として除く。
         (
             {"text": f"/goal `{skill_modes.PROCESS_WI}`を完遂してください。", "runtime_inserted": False},
             {"runtime-inserted": 1, "initial-request": 1},
@@ -306,7 +293,6 @@ def test_first_human_request_after_automated_start_is_initial_request() -> None:
 def test_human_intervention_after_process_loop_start_remains_candidate(
     goal_event: dict[str, object], expected_excluded: dict[str, int]
 ) -> None:
-    """process-loopが自動起動した記録では、最初の人間の発話を初期要求へ除かず介入の候補に残す。"""
     timeline = [
         timeline_event("user", 1, "<atk-auto>規範", runtime_inserted=True),
         {"kind": "user", "record": "main", "line": 2, **goal_event},

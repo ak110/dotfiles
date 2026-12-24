@@ -1,10 +1,3 @@
-"""ssh_unelevatedの試験。
-
-予定タスクを使う接続先の処理はWindowsでしか動かないため、ここでは結果の解釈と、pwshで動かせる部分
-（sshの起動部から`remote.ps1`へ引数が届くこと、本文が届かない場合に起動部が上限で終わること、
-`runner.ps1`が出力と終了コードを残すこと、予定タスクのジョブの外でスクリプトを起動できない場合に理由を残すこと）を確かめる。
-"""
-
 import base64
 import codecs
 import io
@@ -107,7 +100,6 @@ def _remote_stdout(output: bytes, result: dict[str, object], run_id: str = _RUN_
     ],
 )
 def test_interpret_maps_remote_status(result: dict[str, object], exit_code: int, diagnostic_parts: list[str] | None) -> None:
-    """接続先の状態ごとに終了コードを決め、スクリプトの出力はLFの改行で返す。"""
     outcome = _cli.interpret(_remote_stdout("日本語\r\n".encode(), result), 0, run_id=_RUN_ID, host="stheno", timeout=60)
     assert outcome.exit_code == exit_code
     assert outcome.output == "日本語\n"
@@ -129,7 +121,6 @@ def test_interpret_keeps_result_lines_of_other_runs_in_output() -> None:
 
 @pytest.mark.parametrize(("returncode", "exit_code", "part"), [(255, 255, "接続できなかった"), (1, 125, "結果が返らなかった")])
 def test_interpret_without_result_line(returncode: int, exit_code: int, part: str) -> None:
-    """結果の行が無い場合は、sshの接続失敗とそれ以外を分け、届いた出力は残す。"""
     outcome = _cli.interpret(b"partial", returncode, run_id=_RUN_ID, host="stheno", timeout=60)
     assert outcome.exit_code == exit_code
     assert outcome.output == "partial"
@@ -159,15 +150,9 @@ def test_main_rejects_non_utf8_script(tmp_path: pathlib.Path, capsys: pytest.Cap
 def test_main_delivers_large_script_to_remote(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """数十KBのスクリプトでも、起動部がremote.ps1を引数付きで実行し、その結果の行を読み取る。
-
-    Linuxのpwshにはタスクスケジューラーへ接続するCOMが無いため、remote.ps1はその失敗を結果の行で返す。
-    引数が届かない場合や起動部が本文を復元できない場合は、結果の行が無い失敗になる。
-    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_ssh = bin_dir / "ssh"
-    # 最後の引数（接続先で実行するコマンド行）を、Windowsのsshdの代わりにpwshで実行する。
     fake_ssh.write_text("#!/bin/sh\nfor command; do :; done\nexec pwsh ${command#powershell }\n", encoding="utf-8")
     fake_ssh.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
@@ -190,11 +175,6 @@ def test_main_delivers_large_script_to_remote(
 def test_main_reports_stdin_not_arriving(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """標準入力の本文が届かない場合、接続先のPowerShellは上限で自ら終了し、診断付きの終了コード125を返す。
-
-    偽のsshは、起動部のpwshの標準入力を開いたまま何も書かない。
-    手元の上限（--timeoutとsshの余裕の和）より先に終わることで、接続先のプロセスが残らないことを確かめる。
-    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_ssh = bin_dir / "ssh"
@@ -258,7 +238,6 @@ def _run_runner(tmp_path: pathlib.Path, script: str, shell: str = "pwsh", stdin:
         ("Write-Output '日本語'\nexit 7", "日本語", "7"),
         ("Write-Output 'before'\nthrow '意図した失敗'", "意図した失敗", "1"),
         ("& (Get-Process -Id $PID).Path -NoProfile -Command 'exit 3'", "", "3"),
-        # PowerShellの既定のとおり、エラーで止めず、未定義の変数も参照できる。
         ("Get-Item -LiteralPath '/nonexistent/path'\nWrite-Output \"after=$undefinedVariable.\"", "after=.", "0"),
     ],
 )
@@ -274,7 +253,6 @@ def test_runner_records_output_and_exit_code(
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("shell", _SHELLS)
 def test_runner_gives_the_script_an_ended_standard_input(tmp_path: pathlib.Path, shell: str) -> None:
-    """入力を待つプログラムは、runnerの標準入力が開いたままでも、空の入力の終わりを読んで終わる。  pyfltr: allow-comment"""
     reader = tmp_path / "reader.py"
     reader.write_text("import sys\nprint('read', repr(sys.stdin.buffer.read()))\n", encoding="utf-8")
     read_end, write_end = os.pipe()
@@ -291,10 +269,6 @@ def test_runner_gives_the_script_an_ended_standard_input(tmp_path: pathlib.Path,
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("shell", _SHELLS)
 def test_runner_keeps_stop_script_running_on_native_stderr(tmp_path: pathlib.Path, shell: str) -> None:
-    """Stopのスクリプトが、リダイレクトを書かずに標準エラーへ出力する外部コマンドを呼んでも最後まで進む。  pyfltr: allow-comment
-
-    runnerがスクリプトの出力をPowerShellのリダイレクトで受けると、Windows PowerShell 5.1では最初の1行で例外になる。
-    """
     script = (
         "$ErrorActionPreference = 'Stop'\n"
         "& (Get-Process -Id $PID).Path -NoProfile -Command \"[Console]::Error.WriteLine('native-progress'); exit 0\"\n"
@@ -310,11 +284,6 @@ def test_runner_keeps_stop_script_running_on_native_stderr(tmp_path: pathlib.Pat
 @pytest.mark.linux_vm
 @_requires_pwsh
 def test_runner_reports_failure_to_leave_task_job(tmp_path: pathlib.Path) -> None:
-    """ジョブの外で起動し直せない場合は、スクリプトを実行せずに理由を出力へ残し、終了コードを残さない。
-
-    remote.ps1は終了コードが無いことを結果なし（終了コード125）として返し、出力の理由をユーザーへ見せる。
-    Linuxのpwshにはプロセスを生成するWMIが無いため、起動し直しが失敗する。
-    """
     runner = tmp_path / "runner.ps1"
     runner.write_bytes(pathlib.Path(_cli.__file__).with_name("runner.ps1").read_bytes())
     (tmp_path / "script.ps1").write_bytes(codecs.BOM_UTF8 + b"Write-Output 'script-ran'")
@@ -431,10 +400,6 @@ foreach ($name in '$outputFileSource', 'Clear-OutputWriter') {
 @pytest.mark.timeout(120)
 @pytest.mark.skipif(sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要")
 def test_leftover_output_writer_is_stopped_and_redirected_daemon_is_kept(tmp_path: pathlib.Path) -> None:
-    """残ったプロセスのうち、output.txtへ書くものだけを止める。  pyfltr: allow-comment
-
-    出力を別へつないで切り離したプロセスも、引き継いだハンドルでoutput.txtを開いたままにする。
-    """
     script = tmp_path / "test-writer.ps1"
     script.write_bytes(codecs.BOM_UTF8 + _STOP_WRITER_SCRIPT.encode("utf-8"))
     remote = pathlib.Path(_cli.__file__).with_name("remote.ps1")

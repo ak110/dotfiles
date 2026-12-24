@@ -13,7 +13,6 @@ from agent_toolkit._testing.serve_sessions_support import _load_remote_helper, _
 def test_remote_helper_sends_uncompressed_record_when_compression_does_not_shrink(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """圧縮で小さくならない本文は、圧縮を要求されても従来の`data`で返す。 pyfltr: allow-comment"""
     monkeypatch.setenv("HOME", str(tmp_path))
     helper = _load_remote_helper()
     path = _write(tmp_path / ".claude/projects/repo/s.jsonl", [{"type": "user"}])
@@ -43,7 +42,6 @@ def test_remote_helper_sends_uncompressed_record_when_compression_does_not_shrin
 async def test_remote_detail_rejects_invalid_compressed_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, broken: typing.Any
 ) -> None:
-    """不正な圧縮の本文や上限を超える展開は、成功として表示しない。 pyfltr: allow-comment"""
     monkeypatch.setenv("HOME", str(tmp_path))
     helper = _load_remote_helper()
     path = _write(tmp_path / ".claude/projects/repo/s.jsonl", [{"type": "user", "message": {"content": "やあ"}}])

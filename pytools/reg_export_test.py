@@ -10,7 +10,6 @@ _KEY = "HKCU\\Software\\dotfiles-reg-export-test"
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="Windowsのレジストリを使う")
 def test_exported_file_restores_values(tmp_path: pathlib.Path) -> None:
-    """引用符・円記号・バイナリ・既定の値を書き出し、削除した後に同じ内容へ戻せる。  pyfltr: allow-comment"""
     values = [
         ["/v", 'a"b\\c', "/t", "REG_SZ", "/d", 'C:\\日本語 "x"\\'],
         ["/v", "bin", "/t", "REG_BINARY", "/d", "00ff10"],

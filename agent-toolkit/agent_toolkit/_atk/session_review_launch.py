@@ -1,5 +1,3 @@
-"""hook終了後もWindowsの振り返り起動を回収する。"""
-
 import pathlib
 import subprocess
 import sys

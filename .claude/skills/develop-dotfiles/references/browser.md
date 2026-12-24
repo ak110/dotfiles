@@ -9,7 +9,7 @@
 判断か操作を名指しできない要素は置かない。
 
 画面の配置は次に従い、実装前とUI/UXレビューで通常幅・狭幅を同種画面と比べる。
-画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
+画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを、画面の方針を書いた資料として渡す。
 
 - 端末間の設定差の見落としを防ぐため、端末ごとの比較・編集は切替ドロップダウンで隠さず1端末1行で並べる（一覧フィルター・狭幅移動・単一作成先選択は除く）。
   同じアカウントの複数の端末の値は1つにまとめ、合算できないときは理由を添える。
@@ -36,7 +36,7 @@
 | 観点 | `atk serve`で確かめる条件 |
 | --- | --- |
 | 群の間隔 | 変えた操作群の隣り合う間隔を`getBoundingClientRect()`で測り（`ui-actions`は`agent_toolkit._testing.serve_layout_guard`の`ACTION_GAPS_SCRIPT`で入れ子を畳んで測れる）、群の内側どうしと、足した部品の両隣が等しいか |
-| 幅と表示設定 | 1280×800と320×640（狭い幅の一覧と、低い画面のダイアログ）、ライトとダーク |
+| 幅と表示設定 | 1280×800と320×640（狭い幅の一覧と、低い画面のダイアログ）、ライトとダーク。狭い幅は、Playwrightの`has_touch`と`is_mobile`でスマホとしても描く（幅を狭めただけでは、スマホだけの表示の`hover: none`と`pointer: coarse`が出ない） |
 | データ | 長いリポジトリ名・WIファイル名・モデル名、0件と大量件数、長い会話 |
 | 状態 | 同期・再取得・保存の処理中、保存失敗のダイアログ、空の一覧、開閉の前後、縦スクロールバーの有無で外寸と位置を比べる。失敗の文が枠の幅で折り返し、スクロールなしで読めるか |
 | キーボードと押下 | Tabの順、Escapeで閉じた後のフォーカスの戻り先、処理中のフォーカス、ダイアログ内のラベルと余白の押下 |
@@ -81,7 +81,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 | --- | --- |
 | 製品の`atk serve`を合成データで隔離起動する | 空のディレクトリを先に作り、`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual cli <その空のディレクトリの絶対パス> --port <空きポート>`。`http://127.0.0.1:<空きポート>/`を開く。中身のあるディレクトリは拒否される |
 | 製品のCLIを通さず、画面の試験と同じ試験用アプリを合成データで起動する | 同コマンドの `cli` を `fixture` にした形式（空のディレクトリの要件と確認先は同じ）。2台目のホストは応答を合成し、`ssh`は記録して失敗する代わりに置き換えるため、起動ログに接続の失敗が出る |
-| 短い表示の観測（共有の実行枠を待たない） | 上の`fixture`の形式で起動し、`uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/<画面のパス> <保存先.png>`で撮る。操作を伴う観測は同じ起動先へPlaywrightのスクリプトから接続する。必須の画面試験（`-m browser`）の代わりにはしない |
+| 短い表示の観測（共有の実行枠を待たない） | 上の`fixture`の形式で起動し、`uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/<画面のパス> <保存先.png>`で撮る。操作を伴う観測は同じ起動先へPlaywrightのスクリプトから接続する。Linuxでは表の後の例の形にまとめる。必須の画面試験（`-m browser`）の代わりにはしない |
 | Chromiumとシステム依存、Ubuntu/Debian用PowerShell | `make setup-browser`、 `make setup-pwsh`（端末所有者向け） |
 | ブラウザーバイナリ | `~/.cache/ms-playwright` |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
@@ -97,7 +97,29 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
    `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
    終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
 
-手動の起動は`env -u PYTHONPATH timeout <秒> uv run ...`で背景に置き（委譲先の`PYTHONPATH`は、作業ツリーでなく導入済みの版を指す）、直後の`$!`のPIDを控える。
+Linuxで、Playwrightのコマンドかスクリプトで画面を撮るか操作する時は、`network_isolation`を1回だけ前に置き、その中の1つのシェルで、サーバーの起動、ブラウザーの操作、停止までを行う。
+同じホストで別の作業のコンテナーが起動・終了すると、Chromiumが読み込みを打ち切り（`net::ERR_NETWORK_CHANGED`）、画面の一部が欠けるためである。
+
+```bash
+uv run --frozen python -m agent_toolkit._testing.network_isolation bash -c '
+  timeout 300 uv run --frozen python -m agent_toolkit._testing.serve_browser_manual fixture <空のディレクトリの絶対パス> --port <空きポート> &
+  server=$!
+  curl --silent --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:<空きポート>/
+  uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/ <保存先.png>
+  result=$?
+  kill "$server"; wait "$server"
+  exit "$result"
+'
+```
+
+終了コードは撮影の結果である。
+終わった直後はサーバーの子孫が短い間残るため、終了を確かめてから一時領域を消す（後述の「止める時」）。
+別々に前へ置くと、サーバーとブラウザーが別のネットワークになり、つながらない。
+ブラウザーツールなど、外で動いているブラウザーから開く時は、`network_isolation`を使わない。
+外部とは通信できないため、依存の同期とブラウザーの導入は先に済ませる。
+`-m browser`のpytestと`make test-browser`は、共通のpytestプラグインが自動で切り離すので、前に何も置かない。
+
+手動の起動は`timeout <秒> uv run ...`で背景に置き、直後の`$!`のPIDを控える。
 止める時はそのPIDだけへ`kill`を送り、先に`ps`で控えた子孫（`uv`、`python`、`--isolated-child`付きの`python`）も終わったことを確かめてから一時領域を回収する（名前の一致では止めない）。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
 

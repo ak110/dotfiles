@@ -50,7 +50,6 @@ def _deliver(monkeypatch, subcommand: str, build: Callable[[], dict], payload: d
     [("pretooluse", "PreToolUse"), ("posttooluse", "PostToolUse"), ("user_prompt_submit", "UserPromptSubmit")],
 )
 def test_corrective_notice_is_copied_in_full_with_wrapper(monkeypatch, subcommand, event):
-    """警告・案内を同じ包装付きの全文でコピーし、エージェント宛ての欄は変えない。  pyfltr: allow-comment"""
     built, delivered = _deliver(monkeypatch, subcommand, lambda: _response(_warning(), event=event))
     assert delivered["hookSpecificOutput"] == built["hookSpecificOutput"]
     assert delivered["systemMessage"] == _WARNING_COPY
@@ -130,15 +129,12 @@ def test_notice_text_not_generated_in_this_call_is_not_copied(monkeypatch):
     ],
 )
 def test_subagents_delegates_other_hosts_and_events_get_no_copy(monkeypatch, payload, subcommand, environment):
-    """サブエージェント、委譲先、他ホスト、対象外のイベントの応答には、ユーザー宛ての欄を加えない。"""
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     assert "systemMessage" not in _deliver(monkeypatch, subcommand, lambda: _response(_warning()), payload)[1]
 
 
 def test_copy_failure_keeps_agent_notice(monkeypatch):
-    """コピーの組み立てが失敗しても、エージェント宛ての通知をそのまま配送する。  pyfltr: allow-comment"""
-
     def fail(_response: dict, _generated: object) -> str:
         raise RuntimeError("copy failed")
 

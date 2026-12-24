@@ -1,6 +1,5 @@
 """wi-stage-costsの、レーンの1回分を工程・役割・round別に分ける集計と、レビューのやり直しの突き合わせ。
-
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -10,6 +9,7 @@ import datetime
 import re
 from typing import Any
 
+from agent_toolkit._common import renamed_fields
 from wi_stage_costs_records import (
     _LANE_PREFIX,
     _LANE_ROLE,
@@ -93,7 +93,7 @@ def _match_turns(prompts: list[str], turns: list[_Turn]) -> tuple[dict[int, int]
     turnで最初に見つかった指示はそのturnを始めた指示、同じturnで後に見つかった指示は実行中のturnへの追送とする。
     最初の指示が見つからなければ、消費のある最初のturnを始めた指示とする。
     返り値は、turnの番号から始めた指示の番号への対応、追送の指示の番号、見つからない指示の番号。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     started: dict[int, int] = {}
     steered: list[int] = []
@@ -136,8 +136,7 @@ def _requested_round(prompt: str, inputs: dict[str, str], previous: dict[str, st
 
     依頼の語（再レビュー、レビューの依頼、レビュー第N回、round Nとして・round Nの依頼など）を持つ指示を依頼とする。
     訂正・追記の語を持たずに新しい`対象HEAD`（`対象HEAD:`の行、または「第N回の固定HEAD」）を渡した指示も依頼とする。
-    どちらでもない指示（訂正・回答・追記）はNoneを返す。
-    pyfltr: allow-comment
+    どちらでもない指示（訂正・回答・追記）はNoneを返す。 pyfltr: allow-comment(判断の理由)
     """
     if "round" in inputs:
         return None
@@ -330,8 +329,7 @@ def review_reruns(reviews: list[dict[str, Any]]) -> dict[str, Any]:
     同じレーン・役割・種類と系統・`対象HEAD`・評価前提の2回目以降を、やり直しとする。
     同じ会話の継続は`repeated_same_owner`、別の会話からの起動は`repeated_after_rotation`に分ける。
     `対象HEAD`がないか継続で省かれた起動は対応付けられないため、未測定として別に数える。
-    各起動の消費は、その起動から次の起動までの同じ担当のturnの合計である。
-    pyfltr: allow-comment
+    各起動の消費は、その起動から次の起動までの同じ担当のturnの合計である。 pyfltr: allow-comment(判断の理由)
     """
     seen: dict[tuple[Any, ...], dict[str, Any]] = {}
     heads: set[tuple[str, str, str]] = set()
@@ -346,7 +344,7 @@ def review_reruns(reviews: list[dict[str, Any]]) -> dict[str, Any]:
             bucket = result["unmatched"]
         else:
             track = (inputs.get("レビュー種別", ""), inputs.get("レビュー基準", ""))
-            premise = tuple(inputs.get(key, "") for key in _PREMISE_KEYS)
+            premise = tuple(renamed_fields.value(inputs, key) or "" for key in _PREMISE_KEYS)
             key = (review["lane"], review["role"], track, head, premise)
             head_key = (review["lane"], review["role"] or "", head)
             first = seen.get(key)

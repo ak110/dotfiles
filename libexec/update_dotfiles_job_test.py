@@ -108,7 +108,6 @@ def _project(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
     (native / "uv").write_text(
         "#!/usr/bin/env bash\n"
         'printf "%s\\n" "$*" >> "$CALLS"\n'
-        # REAL_UVの指定時は、Pythonの解決だけを実uvへ渡し、要求版をこの試験のPythonへ置き換える。
         'if [[ "$1 $2" == "python find" && -n "${REAL_UV:-}" ]]; then\n'
         '  arguments=(); for argument in "$@"; do\n'
         '    if [[ "$argument" == 3.15 ]]; then arguments+=("$NATIVE_PYTHON"); else arguments+=("$argument"); fi\n'
@@ -148,7 +147,6 @@ def _invoke(project: tuple[pathlib.Path, dict[str, str]], *arguments: str) -> su
 
 
 def _wait_file(path: pathlib.Path) -> str:
-    """同期点のファイルを読めるまで待ち、本文を返す。"""
     deadline = time.monotonic() + 15
     while (text := helpers.read_published(path)) is None:
         if time.monotonic() >= deadline:
@@ -205,11 +203,6 @@ def test_public_codex_job_orders_pipeline_and_retrieves_same_result(
 def test_python_lookup_does_not_wait_for_uv_cache_cleanup(
     project: tuple[pathlib.Path, dict[str, str]], tmp_path: pathlib.Path
 ) -> None:
-    """前回の更新が始めたuvの全消去がキャッシュを排他している間も、jobの起動前のPython解決は待たずに成功する。
-
-    uvの全消去はキャッシュの量に比例する時間（2026-11-19に68秒を観測）排他ロックを保持する。
-    キャッシュを使う`uv python find`はその間ロックを待ち、60秒の上限を超えると更新を開始できなかった。
-    """
     import fcntl  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
 
     _root, environment = project
@@ -218,10 +211,8 @@ def test_python_lookup_does_not_wait_for_uv_cache_cleanup(
     assert real_uv is not None
     cache = tmp_path / "uv-cache"
     cache.mkdir()
-    # 待機の上限を短くし、ロックを待つ解決を60秒の上限まで待たずに失敗させる。
     environment.update({"REAL_UV": real_uv, "UV_CACHE_DIR": str(cache), "UV_LOCK_TIMEOUT": "2"})
     with (cache / ".lock").open("a", encoding="utf-8") as cleanup:
-        # uvの全消去と同じく、キャッシュのロックを排他で保持する。
         fcntl.flock(cleanup, fcntl.LOCK_EX)
         result = _invoke(project)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -234,7 +225,6 @@ def test_codex_logs_and_help_do_not_start_jobs(
     project: tuple[pathlib.Path, dict[str, str]],
     arguments: list[str],
 ) -> None:
-    """Codexからの表示専用操作は更新jobとuv自己更新を実行しない。"""
     _root, environment = project
     result = _invoke(project, *arguments)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -260,7 +250,6 @@ def test_process_loop_job_skips_uv_self_update(project: tuple[pathlib.Path, dict
 
 @_POSIX
 def test_worker_drops_a_distribution_pythonpath_before_post_apply(project: tuple[pathlib.Path, dict[str, str]]) -> None:
-    """会話のシェルに残った配布物の`PYTHONPATH`を、post-applyへ渡さない。他の要素は保つ。  pyfltr: allow-comment"""
     root, environment = project
     package = root / "agent-toolkit/agent_toolkit"
     for name in (
@@ -288,10 +277,8 @@ def test_worker_drops_a_distribution_pythonpath_before_post_apply(project: tuple
 
 @_POSIX
 def test_python_upgrade_failure_continues_with_existing_python(project: tuple[pathlib.Path, dict[str, str]]) -> None:
-    """Pythonを起動する前に更新し、失敗しても既存版でjobを完了する。"""
     _root, environment = project
     environment["PYTHON_EXIT"] = "17"
-    # 本体で集約する契約はmainの統合試験で固定し、ここではその1をworkerが伝播することを確認する。
     environment["RUN_EXIT"] = "1"
     result = _invoke(project)
     assert result.returncode == 1, result.stdout + result.stderr
@@ -395,7 +382,6 @@ def test_public_job_collects_output_after_parent_exit(
 def test_public_job_limits_output_wait_after_parent_exit(
     project: tuple[pathlib.Path, dict[str, str]], output_child: pathlib.Path, cancel: bool
 ) -> None:
-    """直接の親が終了しても、未閉鎖pipeの待機へ上限と停止要求を適用する。"""
     script = project[0] / "libexec/update_dotfiles_job.py"
     source = script.read_text(encoding="utf-8")
     script.write_text(source.replace("_TIMEOUT = 7200", "_TIMEOUT = 2"), encoding="utf-8")
@@ -482,11 +468,6 @@ def test_public_job_preserves_service_with_closed_output(project: tuple[pathlib.
 def test_native_worker_output_contract(
     project: tuple[pathlib.Path, dict[str, str]], output_child: pathlib.Path, scenario: str
 ) -> None:
-    """native workerの結果保存まで、実Win32所有とpipe回収、読取失敗を検証する。  pyfltr: allow-comment
-
-    外部ツールの呼出だけを標準Pythonへコピーし、uvの導入や実HOMEの更新を避ける。
-    Linuxでの公開ランチャー試験と分け、WindowsではJob APIと生存サービスも実行する。
-    """
     root, environment = project
     environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
     state = pathlib.Path(environment["LOCALAPPDATA"] if sys.platform == "win32" else environment["XDG_STATE_HOME"])
@@ -582,7 +563,6 @@ def test_native_worker_output_contract(
 def test_job_retrieval_rejects_result_without_exit_code(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], result: object
 ) -> None:
-    """終了コードか終了時刻を欠く結果は成功とみなさず、取得の失敗として伝える。  pyfltr: allow-comment"""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", str(tmp_path))
     job = update_dotfiles_job.state_root() / str(uuid.uuid4())
@@ -599,14 +579,12 @@ def test_job_retrieval_rejects_result_without_exit_code(
 def test_job_retrieval_waits_for_result_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """workerが結果を置換で公開している間に取得しても、失敗せず公開後の終了値を返す。"""
     monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", str(tmp_path))
     job = update_dotfiles_job.state_root() / str(uuid.uuid4())
     job.mkdir(parents=True)
     for name in ("stdout.log", "stderr.log"):
         (job / name).write_bytes(b"")
     (job / "result.json").write_text(json.dumps({"exit_code": 7, "finished_at": "2026-11-19T00:00:00+00:00"}), "utf-8")
-    # `ctypes.WinDLL`と`ctypes.get_last_error`はWindows専用属性のため、getattr経由で取得して型解析を回避する。
     kernel = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)  # noqa: B009
     kernel.CreateFileW.restype = ctypes.wintypes.HANDLE
     kernel.CreateFileW.argtypes = [
@@ -619,7 +597,6 @@ def test_job_retrieval_waits_for_result_publication(
         ctypes.wintypes.HANDLE,
     ]
     kernel.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
-    # 置換中のworkerと同じく、公開した名前をDELETE権限で開いたまま保つ（共有は全て許可、OPEN_EXISTING）。
     handle = kernel.CreateFileW(str(job / "result.json"), 0x00010000, 0x7, None, 3, 0, None)
     assert handle not in (None, ctypes.c_void_p(-1).value), getattr(ctypes, "get_last_error")()  # noqa: B009
     released = threading.Timer(0.5, kernel.CloseHandle, (handle,))
@@ -636,7 +613,6 @@ def test_job_retrieval_waits_for_result_publication(
 def test_job_retrieval_does_not_wait_on_denied_result(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """結果の読取がACLで拒否された場合は、置換の完了を待たずに取得の失敗を返す。"""
     monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", str(tmp_path))
     job = update_dotfiles_job.state_root() / str(uuid.uuid4())
     job.mkdir(parents=True)
@@ -645,7 +621,6 @@ def test_job_retrieval_does_not_wait_on_denied_result(
     result = job / "result.json"
     result.write_text(json.dumps({"exit_code": 7, "finished_at": "2026-11-19T00:00:00+00:00"}), "utf-8")
     user = f"*{windows_security.user_sid()}"
-    # 本文の読取（RD）だけを拒否する。READ_CONTROLまで拒否すると、後で拒否の項目を外せない。
     subprocess.run(["icacls", str(result), "/deny", f"{user}:(RD)"], check=True, capture_output=True, timeout=30)
     monkeypatch.setattr(update_dotfiles_job.time, "sleep", lambda _seconds: pytest.fail("権限の拒否を共有違反として読み直した"))
     try:
@@ -679,7 +654,6 @@ def test_controller_lifetime_and_cancel_are_distinct(
             if cancel:
                 os.killpg(controller.pid, signal.SIGINT)
             else:
-                # Bashの子native controllerも停止する。同じSIDから分離したworkerは対象外。
                 os.killpg(controller.pid, signal.SIGKILL)
                 pathlib.Path(environment["RELEASE"]).touch()
             controller.communicate(timeout=20)
@@ -687,7 +661,6 @@ def test_controller_lifetime_and_cancel_are_distinct(
             result = _invoke(project, "job", job.name)
             assert result.returncode == (130 if cancel else 0), result.stdout + result.stderr
             if sys.platform == "linux":
-                # 更新本体は、中断を受けてから退避した変更を戻す。  pyfltr: allow-comment
                 assert pathlib.Path(environment["READY"]).with_suffix(".restored").exists() is cancel
         finally:
             pathlib.Path(environment["RELEASE"]).touch()
@@ -715,11 +688,6 @@ def test_job_timeout_records_failure_and_reaps_child(
     tmp_path: pathlib.Path,
     ps_missing: bool,
 ) -> None:
-    """短縮した全体上限で、停止した更新子の回収と終了記録を検証する。
-
-    ps-missingでは、使われたら記録して失敗する`ps`をPATHの先頭に置き、
-    procpsの無いLinuxでも停止経路が子孫を回収できることを確かめる。
-    """
     root, environment = project
     ps_used = tmp_path / "ps-used"
     if ps_missing:
@@ -757,7 +725,6 @@ def test_job_timeout_records_failure_and_reaps_child(
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのprocess groupとSIGKILLの停止経路を検証する")
 def test_tree_listing_failure_still_reaps_direct_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    """子孫の列挙失敗を保持し、直接の子の無期限waitも防ぐ。"""
     process = Mock(spec=subprocess.Popen)
     process.pid = 42
     process.poll.return_value = None
@@ -770,7 +737,6 @@ def test_tree_listing_failure_still_reaps_direct_child(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(update_dotfiles_job, "_procfs_parents", fail_listing)
     with pytest.raises(PermissionError):
-        # 停止所有関数の失敗分岐へ故障を注入する。
         update_dotfiles_job._stop_tree(process)
     kill_group.assert_called_once_with(42, signal.SIGKILL)
     process.kill.assert_called_once_with()
@@ -787,10 +753,6 @@ def test_job_rejects_non_uuid_without_running_update(identifier: str, capsys: py
     "platform,expected", [("linux", {"start_new_session": True}), ("win32", {"creationflags": 0x09000200})]
 )
 def test_worker_separation_is_platform_specific(platform: str, expected: dict[str, object]) -> None:
-    """WindowsのJob分離とPOSIXのSID分離を各OS値から選ぶ。
-
-    WindowsはDETACHED_PROCESS（0x8）を使わず、CREATE_NO_WINDOW（0x08000000）で子孫の可視ウィンドウを防ぐ。
-    """
     assert update_dotfiles_job.separation_options(platform) == expected
 
 
@@ -818,10 +780,6 @@ def test_only_expired_completed_jobs_are_collected(
 
 
 def test_unreadable_jobs_are_skipped_during_collection(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """結果を読めないjobは回収を見送り、ほかの期限切れのjobを回収して更新へ進む。
-
-    従来のupdate-dotfilesが昇格したプロセスで作成したjobは、Windowsで非昇格のプロセスが読めない。読取の失敗はOSErrorとして同じ扱いになる。
-    """
     monkeypatch.setattr(update_dotfiles_job, "state_root", lambda: tmp_path)
     unreadable, expired = (tmp_path / str(uuid.uuid4()) for _ in range(2))
     (unreadable / "result.json").mkdir(parents=True)
@@ -865,7 +823,6 @@ def test_state_root_stays_in_isolated_platform_directory(
 def test_fallback_does_not_claim_reclaimed_group_after_root_exit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """非Linux分岐の所有不明を成功にせず、未知groupへの停止要求も出さない。"""
     source = (
         "import subprocess,sys; child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
         "print(child.pid,flush=True)"

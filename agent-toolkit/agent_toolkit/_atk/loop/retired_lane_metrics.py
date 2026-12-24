@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._atk import lane_records, lane_result
 from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline
 from agent_toolkit._common import atomic_file, state_paths
 
@@ -154,7 +154,7 @@ def _identity(record: dict[str, Any]) -> tuple[str, str, str, float, float | Non
 
 def _matches_report(path: pathlib.Path, lane: str, head: str, integrated_head: str) -> bool:
     with contextlib.suppress(OSError, ValueError):
-        report = lane_report.read_report(path)
+        report = lane_result.read_report(path)
         return (
             report.lane_id == lane
             and report.phase == "integrated"
@@ -186,11 +186,9 @@ def _prepare_record(
     at, report = latest
     previous = record.get("previous_integration")
     if isinstance(previous, dict) and (previous.get("new_head"), previous.get("integrated_head")) == (head, integrated_head):
-        # 同じOIDの前回があり、報告本文だけではどちらの組かを区別できない。  # pyfltr: allow-comment
         return None, None
     if at < completed or at <= now - RETENTION_SECONDS or not _matches_report(report, lane, head, integrated_head):
         return None, None
-    # 同じ秒に同じOIDの報告が重なる場合は、秒単位の確定時刻から前後を区別できない。  # pyfltr: allow-comment
     if at < math.floor(completed) + 1 and any(
         phase == "integrated" and other != report and _matches_report(other, lane, head, integrated_head)
         for _, phase, other in entries
@@ -200,7 +198,6 @@ def _prepare_record(
 
 
 def prepare(records: list[tuple[pathlib.Path, dict[str, Any]]], now: float) -> dict[pathlib.Path, Capture]:
-    """同じ統合の報告を確認できた回収候補を、有効な登録が残る間に集計する。  pyfltr: allow-comment"""
     candidates = []
     pending = {}
     for path, record in records:

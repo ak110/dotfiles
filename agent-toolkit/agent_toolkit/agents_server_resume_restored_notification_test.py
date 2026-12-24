@@ -1,5 +1,3 @@
-"""起動し直したClaude CLIから復元通知の後に依頼turnの結果を受け取る。"""
-
 import asyncio
 import contextlib
 import pathlib

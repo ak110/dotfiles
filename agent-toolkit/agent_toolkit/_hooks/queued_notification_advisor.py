@@ -1,6 +1,5 @@
-"""未配送のタスク完了通知を一度案内する。ホストの終了や配送は止めない。  pyfltr: allow-comment
-
-委譲先での実行可否: 同じキューが現れるため除外しない。Codexにはこのキューがない。
+"""委譲先での実行可否: 同じキューが現れるため除外しない。
+Codexにはこのキューがない。 pyfltr: allow-comment(実行時に参照)
 """
 
 import json
@@ -86,7 +85,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             ],
             agent_tasks=agent_tasks,
         )
-        text = _notice(item, removable_cause=True, summary=item.body)
+        text = _notice(item)
         if text:
             stage_delivery(
                 text, session_id, _SESSION_STATE_KEY, _DELIVERED, json.dumps(sorted(notified | keys)), merge_snapshot=True

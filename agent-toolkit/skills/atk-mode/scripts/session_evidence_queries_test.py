@@ -1,5 +1,3 @@
-"""区別可能な照会を同じ記録へまとめる公開CLIの契約を検証する。"""
-
 import json
 import pathlib
 

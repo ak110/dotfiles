@@ -1,9 +1,3 @@
-"""process-loopと複数の担当を動かしながら、障害と操作を乱数で選んで重ねる場面。  pyfltr: allow-comment
-
-`seed`が同じなら、同じ操作を同じ順と間隔で始める。プロセスの進み方までは再現しないため、破れた時は同じ`seed`を何度か動かす。
-見るのは公開のコマンドと偽のエンジンの記録だけである。依頼と伝言には番号を付け、エンジンに届いた回数を数える。
-"""
-
 from __future__ import annotations
 
 import concurrent.futures
@@ -33,8 +27,6 @@ _UNSURE = "配送できたか確かめられない"
 
 @dataclasses.dataclass
 class _Request:
-    """担当へ頼んだ1件。`accepted`は、受け付けた・断られた・応答を見ていないのどれか。  pyfltr: allow-comment"""
-
     number: int
     worker: str | None
     accepted: bool | None = None
@@ -42,8 +34,6 @@ class _Request:
 
 
 class Storm:
-    """1回の場面の記録と操作。  pyfltr: allow-comment"""
-
     def __init__(self, world: World, seed: int) -> None:
         self.world = world
         self.random = random.Random(seed)
@@ -54,7 +44,6 @@ class Storm:
         self.workers: list[str] = []
         self.stopped: dict[str, float] = {}
         self.disturbed: list[tuple[str, float]] = []
-        """強制終了か中断をした担当と時刻。その前後に終わったturnの結果は、届くとは限らない。  pyfltr: allow-comment"""
         self.waits: list[tuple[bool, str]] = []
         self.events: list[str] = []
         self.settling = threading.Event()
@@ -81,25 +70,23 @@ class Storm:
             self.requests.append(request)
         return request
 
-    # ここから、重ねる操作。どれも、途中で止まるか断られることがある。  # pyfltr: allow-comment
-
     def start(self, seconds: float) -> None:
         request = self._request(None)
-        arguments = {"cwd": str(self.world.work), "mode": "delegate", "model_type": "execute"}
+        arguments = {"cwd": str(self.world.work), "step": "execute"}
         code, out = self._call("start", {**arguments, "prompt": self._text(request.number, seconds)})
         request.accepted, request.answer = code == 0, out
         if code == 0:
             answer = json.loads(out)
             request.worker = answer["session_id"]
             if answer["status"] == "failed":
-                # 起動の失敗は呼び出し元へ知らせ済みで、依頼が実行されたかだけが決まらない。  # pyfltr: allow-comment
+                # 起動の失敗は呼び出し元へ知らせ済みで、依頼が実行されたかだけが決まらない。
+                # pyfltr: allow-comment(判断の理由)
                 request.accepted = None
             with self._lock:
                 self.workers.append(str(request.worker))
         self.note(f"起動{request.number}: {request.worker or out[-200:]}")
 
     def send(self, worker: str, seconds: float, cut: float | None) -> None:
-        """追送する。`cut`があれば、その秒数で送る側を強制終了し、同じ配送IDで送り直す。  pyfltr: allow-comment"""
         request = self._request(worker)
         arguments: dict[str, Any] = {"session_id": worker, "prompt": self._text(request.number, seconds)}
         if cut is not None:
@@ -107,7 +94,6 @@ class Storm:
             self._call("send-message", arguments, cut)
         code, out = self._call("send-message", arguments)
         request.answer = out
-        # 成否を確定できない失敗は、受け付けたとも断ったとも扱わない。  # pyfltr: allow-comment
         refused = "delivery_class: rejected" in out or "delivery_class: resendable" in out
         request.accepted = True if code == 0 and not _undelivered(out) else False if refused else None
         self.note(f"追送{request.number}（{worker[-4:]}、切断{cut}）: 終了{code} {out[-160:]!r}")
@@ -124,19 +110,16 @@ class Storm:
         self.note(f"中断（{worker[-4:]}、破棄{stop}）: 終了{code} {out[-160:]!r}")
 
     def kill(self, worker: str, part: str) -> None:
-        """担当のrunnerかエンジンを、後始末の機会を与えずに止める。  pyfltr: allow-comment"""
         self._disturb(worker)
         found = self._processes(worker, part)
         for process in found:
             with contextlib.suppress(psutil.Error):
                 process.kill()
         if found and (since := self.frozen.get(worker)) is not None:
-            # 止まっている間に強制終了したrunnerは、止まった時から何も書いていない。  # pyfltr: allow-comment
             self._disturb(worker, since)
         self.note(f"強制終了（{worker[-4:]}、{part}）: {len(found)}個")
 
     def freeze(self, worker: str, seconds: float) -> None:
-        """混み合ったホストの代わりに、担当のrunnerだけを止めて動かす。  pyfltr: allow-comment"""
         found = self._processes(worker, "runner")
         self.frozen[worker] = time.time()
         for process, number in ((process, number) for number in (signal.SIGSTOP, signal.SIGCONT) for process in found):
@@ -184,8 +167,6 @@ class Storm:
         self.finish(current)
         self.note(f"交代の申し出（{current[-4:]}）: 終了{code} {out[-120:]!r}")
 
-    # ここまで。  # pyfltr: allow-comment
-
     def _call(self, name: str, arguments: Mapping[str, Any], seconds: float = 330) -> tuple[int, str]:
         document = json.dumps(arguments, ensure_ascii=False)
         return self.world.atk("agents", name, "--arguments", document, session=self.session, seconds=seconds)
@@ -205,7 +186,6 @@ class Storm:
         return found
 
     def wait_loop(self) -> None:
-        """結果を受け取り続ける。場面の途中は、待機をときどき強制終了する。  pyfltr: allow-comment"""
         source = random.Random(self.random.random())
         while not self.settling.is_set():
             process = self.world.spawn("agents", "wait", session=self.session)
@@ -220,7 +200,6 @@ class Storm:
             time.sleep(1)
 
     def settle(self) -> None:
-        """障害を外し、残る仕事と結果がなくなるまで進める。  pyfltr: allow-comment"""
         deadline = time.monotonic() + _SETTLE_SECONDS
         while True:
             code, out = self.world.atk("agents", "wait", session=self.session, seconds=60)
@@ -244,7 +223,6 @@ def _undelivered(out: str) -> bool:
 
 
 def _event(storm: Storm) -> tuple[Callable[..., None], tuple[Any, ...], dict[str, Any]]:
-    """次に重ねる操作を1つ選ぶ。  pyfltr: allow-comment"""
     source = storm.random
     worker = source.choice(storm.workers)
     names = ("send", "cut", "finish", "interrupt", "stop", "start", "runner", "engine", "freeze", "steward", "fault")
@@ -280,7 +258,6 @@ def _event(storm: Storm) -> tuple[Callable[..., None], tuple[Any, ...], dict[str
 
 
 def storm(world: World, seed: int) -> str:
-    """障害と操作を重ねた後、依頼・結果・伝言・着手済みのWIが失われず、二重にもならないこと。  pyfltr: allow-comment"""
     current = Storm(world, seed)
     repository = world.repository()
     item = world.item(repository, "持ち主が終わる仕事")
@@ -288,7 +265,6 @@ def storm(world: World, seed: int) -> str:
     if (result := world.atk(*register))[0] != 0:
         raise NotReady(f"リポジトリを登録できない: {result[1][-1000:]}")
     first = world.supervise()
-    # 以後のオーケストレーターと、落ちた後の続きは、短いturnで終わらせる。  # pyfltr: allow-comment
     (world.faults / "plan").write_text('{"sleep": 8}', encoding="utf-8")
     owner = _owner(world, repository, item, first)
     try:
@@ -319,9 +295,8 @@ def storm(world: World, seed: int) -> str:
 
 
 def _owner(world: World, repository: Any, item: str, orchestrator: str) -> str:
-    """オーケストレーターの担当にWIを持たせ、そのIDを返す。  pyfltr: allow-comment"""
     plan = {"sleep": 20, "result": "続行できない区分: owner_input\n続行できない理由: 場面の仕事"}
-    arguments = {"cwd": str(repository), "mode": "delegate", "model_type": "execute"}
+    arguments = {"cwd": str(repository), "step": "execute"}
     arguments["prompt"] = f"CHAOS{json.dumps(plan, ensure_ascii=False)} WIの仕事"
     code, out = world.atk("agents", "start", "--arguments", json.dumps(arguments), session=world.inside(orchestrator))
     if code != 0:
@@ -413,7 +388,6 @@ def _loop_problems(current: Storm, item: str, owner: str) -> list[str]:
         return [number for number, sent in current.tells if sent and not any(f"伝言{number}。" in text for text in texts)]
 
     def end_missing() -> bool:
-        # 起動の依頼に載る担当の一覧と取り違えないよう、知らせの文で探す。  # pyfltr: allow-comment
         return not any(f"担当 {owner} のturnが終わった" in text for text in _loop_texts(current))
 
     try:
@@ -426,7 +400,6 @@ def _loop_problems(current: Storm, item: str, owner: str) -> list[str]:
             problems.append(f"オーケストレーターの担当の終わりが届かない（{owner}）: {ended}")
     rows = [row for row in _inputs(world) if row["worker"] not in current.workers]
     for number, _ in current.tells:
-        # 前任へ届けた伝言を後任へ示す案内は、設計どおりの引き継ぎなので数えない。  # pyfltr: allow-comment
         item_line = re.compile(rf"^- \[msg-[^\]]+\].*伝言{number}。", re.MULTILINE)
         if len(found := [row for row in rows if item_line.search(row["text"])]) > 1:
             told = [f"{row['worker'][-4:]} {row['at'] - current.began:.0f}秒" for row in found]

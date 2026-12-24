@@ -1,5 +1,3 @@
-"""hookの所要を、入力本文を含めずセッションの一時領域へ記録する。"""
-
 import json
 import time
 from collections.abc import Generator, Iterable

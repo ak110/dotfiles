@@ -57,8 +57,6 @@ class TestRename:
 
 
 class TestPatternFile:
-    """rgrename 互換のパターンファイル機能のテスト。"""
-
     def test_rename_tree_with_pattern_file(self, tmp_path: pathlib.Path) -> None:
 
         (tmp_path / "img_01.txt").touch()
@@ -105,8 +103,6 @@ class TestPatternFile:
         assert (tmp_path / "$_90.txt").exists()
 
     def test_backslash_in_replacement_is_literal(self, tmp_path: pathlib.Path) -> None:
-        """rgrename 互換: 置換側の ``\\`` はリテラルとして残り、Python 流の ``\\1`` は機能しない。"""
-
         (tmp_path / "abc.txt").touch()
         pf = tmp_path / "rules.txt"
 
@@ -151,7 +147,6 @@ class TestCollisionAndScope:
         assert (tmp_path / "img2.txt").exists() is not overwrite
 
     def test_case_only_rename_is_not_a_collision(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """大文字小文字を区別しないファイルシステムでは、改名先が改名元自身として見つかる。  pyfltr: allow-comment"""
         source = tmp_path / "foo.txt"
         source.touch()
         monkeypatch.setattr(rename.os.path, "lexists", lambda _path: True)
@@ -196,8 +191,6 @@ class TestCollisionAndScope:
 
 
 class TestExitCode:
-    """続行した改名の失敗を終了コードへ反映するテスト。"""
-
     @staticmethod
     def _run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
         monkeypatch.setattr(sys, "argv", ["py-rename", *args])
@@ -217,7 +210,6 @@ class TestExitCode:
         monkeypatch.setattr(pathlib.Path, "rename", flaky_rename)
 
     def test_args_form_exit_code_one_on_failure(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """引数形: 1件の改名が失敗しても残りを改名し、終了コード1で終える。"""
         (tmp_path / "foo_a.txt").touch()
         (tmp_path / "foo_b.txt").touch()
         self._fail_rename_of(monkeypatch, "foo_a.txt")
@@ -229,14 +221,12 @@ class TestExitCode:
         assert (tmp_path / "bar_b.txt").exists()
 
     def test_args_form_exit_code_zero_without_failure(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """引数形: 失敗が無ければ終了コード0で終える。"""
         (tmp_path / "foo_a.txt").touch()
 
         assert self._run_main(monkeypatch, "foo", "bar", str(tmp_path / "foo_a.txt")) == 0
         assert (tmp_path / "bar_a.txt").exists()
 
     def test_pattern_file_form_exit_code_one_on_failure(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """パターンファイル形: 1件の改名が失敗しても残りを改名し、終了コード1で終える。"""
         target = tmp_path / "target"
         target.mkdir()
         (target / "foo_a.txt").touch()
@@ -252,7 +242,6 @@ class TestExitCode:
     def test_pattern_file_form_exit_code_zero_without_failure(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """パターンファイル形: 失敗が無ければ終了コード0で終える。"""
         target = tmp_path / "target"
         target.mkdir()
         (target / "foo_a.txt").touch()

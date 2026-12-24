@@ -1,5 +1,3 @@
-"""Codexのthread_configを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,8 +18,6 @@ from agent_toolkit._common import codex_fast_mode, plugin_environment, startup_f
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.codex_backend_support import _TierClient
 from agent_toolkit._testing.codex_plugin_support import _make_plugin_root, _owned_async_child
-
-# backendの内部境界を直接検証する。
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
@@ -132,7 +128,6 @@ async def test_inner_mcp_uses_actual_app_server_parent_environment(
         "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT": "stale-parent-plugin-root",
     }
     client = _TierClient()
-    # App Serverの生成後に外側の環境が変わっても、実際の配送元は起動時のsnapshotである。
     client.parent_environment = {**os.environ, **supplied}
     client.parent_environment.pop("MISSING_CUSTOM_SETTING", None)
     monkeypatch.setenv("NOT_IN_APP_SERVER_ENV", "not-deliverable")
@@ -151,7 +146,6 @@ async def test_inner_mcp_uses_actual_app_server_parent_environment(
         server = params["config"]["mcp_servers"]["agents_server"]
         assert "NOT_IN_APP_SERVER_ENV" not in server["env_vars"]
         assert "CLAUDE_CODE_SESSION_ID" not in server["env_vars"]
-        # Codexのenv_varsとenvの解決順をstdio子の環境へ射影する。実CodexのMCP起動は別の受入観測で検収する。
         child_environment = {name: client.parent_environment[name] for name in server["env_vars"]}
         child_environment.update(server["env"])
         keys = [*supplied, "MISSING_CUSTOM_SETTING"]
@@ -262,11 +256,6 @@ async def test_start_and_resume_pass_the_same_stable_plugin_root_to_all_launch_k
 def test_developer_instructions_include_user_rules_except_embedded(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`~/.claude/rules/`配下の規範ファイルを委譲先の指示へ連結し、全体指示ファイルが埋め込むものだけを除く。
-
-    連結しないとCodexの委譲先はClaudeの委譲先が受け取るホスト固有の制約を知らずに操作し、
-    埋め込み済みの本文を重ねると指示が重複する。起動時に読んだ値を使い回すと、ユーザーの編集が再開へ反映されない。
-    """
     home = tmp_path / "home"
     codex_home = tmp_path / "codex-home"
     monkeypatch.setenv("HOME", str(home))

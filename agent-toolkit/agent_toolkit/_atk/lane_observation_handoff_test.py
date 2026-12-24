@@ -1,5 +1,3 @@
-"""公開後の観測を待つWIを割当から外す操作を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -92,7 +90,6 @@ def test_returns_are_recorded_only_in_lanes_allocating_the_wi_and_replace_older_
 def test_return_during_integration_warns_and_keeps_the_return(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """統合中で登録を書けなくても差し戻しは成立したまま、発火元付きの警告で保持される理由を示す。  pyfltr: allow-comment"""
     path = _registered(monkeypatch, tmp_path, "lane-20261207-133253-001", [_DEFERRED])
     with lane_records.lane_locked(path):
         wi_transitions._record_lane_returns([_DEFERRED])  # noqa: SLF001

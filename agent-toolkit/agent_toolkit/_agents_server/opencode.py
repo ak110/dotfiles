@@ -14,10 +14,8 @@ from agent_toolkit._common import host_homes, message_format
 
 
 def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
-    """本文を除く起動コマンドを返す。本文は標準入力で渡す。  pyfltr: allow-comment
-
-    Windowsでは`opencode.cmd`を経由するため、改行を含む引数はmiseのshimが拒むか`cmd.exe`が改行の後を落とし、
-    `cmd.exe`の上限（約8,191文字）を超える引数でも起動に失敗する。
+    """Windowsでは`opencode.cmd`を経由するため、改行を含む引数はmiseのshimが拒むか`cmd.exe`が改行の後を落とし、`cmd.exe`
+    の上限（約8,191文字）を超える引数でも起動に失敗する。 pyfltr: allow-comment(外部制約)
     """
     del prompt
     if not model:
@@ -31,7 +29,6 @@ def build_command(prompt: str, model: str | None, effort: str | None, conversati
 
 
 def rate_limited(error: Mapping[str, Any]) -> bool:
-    """失敗の本文が、OpenCodeのerrorイベントのHTTP 429（`APIError`の`statusCode`）かを返す。  pyfltr: allow-comment"""
     try:
         payload = json.loads(str(error.get("message") or ""))
     except ValueError:
@@ -41,10 +38,6 @@ def rate_limited(error: Mapping[str, Any]) -> bool:
 
 
 def system_prompt(launch_kind: LaunchKind) -> str:
-    """起動の本文とユーザー規範を本文先頭へ連結する。  pyfltr: allow-comment
-
-    `~/.claude/rules/agent-toolkit/`は旧い配布物の保存先で、更新時に回収するため読まない。
-    """
     root = plugin_roots.SERVER_PLUGIN_ROOT
     sections = [launch_prompts.launch_prompt(launch_kind), launch_prompts.cli_runtime_instructions(root)]
     sections.append(f"agent-toolkit plugin root: {root}\nagent-toolkitのskillと内部資源はこのrootから読む。")
@@ -66,7 +59,6 @@ class OpenCodeManager(CliTurnManager):
     NAME = "OpenCode CLI"
     LOG = logging.getLogger("agent-toolkit.agents-server.opencode")
 
-    # CLIのJSONイベントには起動入力がないため、ログの消費側へturn入力を補う。
     RECORD_INPUT = True
     PROMPT_STDIN = True
     build_command = staticmethod(build_command)
@@ -74,7 +66,6 @@ class OpenCodeManager(CliTurnManager):
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
-        """利用上限とモデルの拒否は出力の後でも除外し、ほかの失敗は共通の判定に従う。  pyfltr: allow-comment"""
         error = engine_availability.failure_error(session)
         if error is not None and rate_limited(error):
             return str(error["message"])

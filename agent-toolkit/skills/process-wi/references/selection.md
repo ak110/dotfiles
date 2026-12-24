@@ -59,7 +59,7 @@
 
 ## レーン分けと配分
 
-- 公開へ進めない場所（`agent-toolkit:process-wi/SKILL.md`「統合・公開を行える場所」）ではマージ用AWIを選ばない。
+- 公開へ進めない場所（`agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」）ではマージ用AWIを選ばない。
   列（マージキュー）を使うリポジトリでは、どの場所でも選ばない（候補には「公開担当の取り込み待ち」と出る）。
   ほかのリポジトリでは、同じ`merge_branch`を持つ未終了の全件を1人の担当に任せ、`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」で取り込む。
 - ほかのAWIは、`low`も含めて1レーンに8〜12件を1組としてまとめる。

@@ -1,5 +1,3 @@
-"""スーパーバイザーが使う、古い管理サービスの領域と、担当のDBの伝言の行。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -33,7 +31,6 @@ def _home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
 
 
 def _child_directory(loop: runner._Loop) -> pathlib.Path:
-    """子のatkが、古い管理サービスと起動の受付の記録を探す領域。  pyfltr: allow-comment"""
     environment = children.environment(loop.supervisor.supervisor_id)
     return legacy_service.directory(runtime_environment.CallerContext(environment, pathlib.Path.cwd()))
 
@@ -41,7 +38,6 @@ def _child_directory(loop: runner._Loop) -> pathlib.Path:
 def test_a_recorded_scope_is_kept_and_a_new_supervisor_uses_the_normal_scope(
     tmp_path: pathlib.Path, home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """前の版のスーパーバイザーが隔離した領域で始めた担当を、更新の後も同じ領域で見つける。  pyfltr: allow-comment"""
     del home
     normal = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, tmp_path))
     loop = runner._Loop(tmp_path / "new", launched_code=False)
@@ -65,7 +61,6 @@ _ORCHESTRATOR = "a2-orchestrator"
 def test_a_message_is_handed_over_once_when_the_supervisor_is_killed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, killed: str
 ) -> None:
-    """伝言を実際のDBへ足す前後と、担当が受け取った後にスーパーバイザーが落ちても、担当へ1回だけ渡る。  pyfltr: allow-comment"""
     monkeypatch.setattr(runner_client, "_spawn_runner", lambda *_args: None)
     monkeypatch.setattr(steward, "ensure", lambda: None)
     fake = FakeOps(tmp_path)

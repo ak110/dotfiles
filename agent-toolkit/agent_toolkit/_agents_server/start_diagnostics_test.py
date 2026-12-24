@@ -28,7 +28,7 @@ def _missing_agy(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_public_start_agy_missing_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _missing_agy(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "agy:gemini-test/medium")
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         manager_conversation.use(monkeypatch, current)
         with pytest.raises(ToolError) as error:
             await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
@@ -74,7 +74,7 @@ async def test_public_start_usage_limit_and_mixed_causes(
     candidates = "codex:gpt-6-sol/medium" + (",agy:gemini-test/medium" if mixed else "")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", candidates)
     client = _LimitedClient(known_reset)
-    async with manager.AgentsServerManager(None) as current, codex.AppServerManager(current.sessions) as limited:
+    async with manager.AgentsServerManager() as current, codex.AppServerManager(current.sessions) as limited:
 
         async def ensure_client(*_args: Any, **_kwargs: Any) -> _LimitedClient:
             return client
@@ -118,7 +118,7 @@ async def test_public_start_unknown_reason_is_not_a_retry_or_authentication_diag
             "opaque-saved-reason",
             now=datetime.datetime.now(datetime.UTC),
         )
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         backend = agents_server_support.FakeBackend(current.sessions, "agy")
         attempted: list[str | None] = []
 
@@ -147,7 +147,7 @@ async def test_public_start_preserves_successful_fallback_and_prelaunch_denial(
 ) -> None:
     _missing_agy(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "agy:gemini-test/medium,claude:test/medium")
-    async with manager.AgentsServerManager(None) as current:
+    async with manager.AgentsServerManager() as current:
         selected = agents_server_support.OutputObservedBackend(current.sessions, "claude", current._condition)
         agents_server_support.install_backend(current, "claude", selected)
         manager_conversation.use(monkeypatch, current)

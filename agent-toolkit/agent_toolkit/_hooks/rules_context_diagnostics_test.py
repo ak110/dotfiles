@@ -1,5 +1,3 @@
-"""SessionStartが復元操作と周辺の診断を通知することを検証する。"""
-
 import json
 
 from agent_toolkit._hooks import rules_context

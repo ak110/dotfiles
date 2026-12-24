@@ -2,14 +2,6 @@
 # requires-python = ">=3.15"
 # dependencies = ["platformdirs>=4.0", "watchdog>=6.0.0,!=7.0.0"]
 # ///
-"""`atk serve`の計画ファイル画面が使うリモートホスト側ヘルパー。
-
-操作種別はargvで受け取る（`list`・`read`・`search`・`watch`・`serve`）。
-各サブコマンドの入出力プロトコルは対応する関数のdocstringを参照。
-計画rootの定義、対象判定、走査、検索と作成日時インデックスは、同じcheckoutの`agent_toolkit`のうち
-リモートの実行環境（`platformdirs`と`watchdog`だけを与える）でimportできる`_plan`配下の共有モジュールを読み込む。
-本ファイルは入出力のプロトコルと変更監視だけを持つ。
-"""
 
 import base64
 import json
@@ -39,15 +31,13 @@ def _root_specs() -> tuple[viewer_files.RootSpec, ...]:
 _PING_INTERVAL_SEC = 30.0
 
 # stdoutへの書き込みは観測スレッドとRPC応答スレッドの双方から発生し得る。
-# print内のwrite/flushが分割されると行JSONが破損するため、emit側で排他する。
+# print内のwrite/flushが分割されると行JSONが破損するため、emit側で排他する。 pyfltr: allow-comment(判断の理由)
 _STDOUT_LOCK = threading.Lock()
 
 
 def _host_info() -> dict[str, str]:
-    """このリモートホストの`host_info`エントリ（`root`・`home`・`os_type`・`os_name`）を組み立てる。
-
-    `root`は作業中の計画root（`~/.claude/plans`）とし、正規化は`viewer_files.host_info`が定める
-    （クライアント側`copySelectedPath`が`root`・`home`を`/`区切り前提で解析するため）。
+    """`root`は作業中の計画root（`~/.claude/plans`）とし、正規化は`viewer_files.host_info`が定める（クライアント側
+    `copySelectedPath`が`root`・`home`を`/`区切り前提で解析するため）。 pyfltr: allow-comment(連動先)
     """
     return viewer_files.host_info(locations.working_plans_root().resolve())
 
@@ -78,7 +68,6 @@ def _scan_entries() -> list[dict[str, typing.Any]]:
 
 
 def _resolve_target(source_or_rel_b64: str, rel_b64: str | None = None) -> pathlib.Path:
-    """Source IDと相対パスから安全な実体を解決する。旧1引数形式も受理する。"""
     if rel_b64 is None:
         source_id = ""
         rel_b64 = source_or_rel_b64
@@ -139,17 +128,9 @@ def _emit(payload: dict[str, typing.Any]) -> None:
 
 
 def _start_observer(stop_event: threading.Event) -> typing.Any:
-    """Watchdog Observerとping送信スレッドを起動し、Observerを返す。
-
-    `serve`/`watch`の両サブコマンドで共通利用する。rootは自動作成せず、
-    不在・権限不足・監視失敗をroot単位のsnapshot状態へ記録する。
-    """
-
     import watchdog.events
     from agent_toolkit._common import watch_observer
 
-    # 読み取り由来の`FileOpenedEvent`/`FileClosedNoWriteEvent`は除外し、
-    # `FileMovedEvent`はatomic-write rename対応のためdest側も判定対象に含める。
     watched_types = (
         watchdog.events.FileCreatedEvent,
         watchdog.events.FileModifiedEvent,
@@ -177,8 +158,6 @@ def _start_observer(stop_event: threading.Event) -> typing.Any:
                 dest_ok = viewer_files.is_target_path(dest, self.spec.path, self.spec.source_id)
                 if not (src_ok or dest_ok):
                     return
-                # rename処理でsrcのみ`.md`の場合は元パス側を削除扱い、
-                # destが`.md`なら新パス側をupsertする。
                 if src_ok and not dest_ok:
                     payload: dict[str, typing.Any] = {
                         "type": "deleted",
@@ -285,14 +264,13 @@ def _wait_until_stopped(stop_event: threading.Event, observer: typing.Any) -> in
 
 
 def _watch_files() -> int:
-    """`watch`サブコマンド: `~/.claude/plans`配下をwatchdogで監視し、行区切りJSONをstdoutへ出力する。
-
-    行プロトコル（行区切りJSON）:
-        - {"type":"snapshot","entries":[{"path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}, ...],
-           "host_info":{"root":..., "home":..., "os_type":..., "os_name":...}}
-        - {"type":"upsert","path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}
-        - {"type":"deleted","path":...}
-        - {"type":"ping"}  ※30秒間隔。SSHの切断後は書き込みがSIGPIPEを起こすため、生存確認に使う
+    """行プロトコル（行区切りJSON）:
+    - {"type":"snapshot","entries":[{"path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}, ...],
+    "host_info":{"root":..., "home":..., "os_type":..., "os_name":...}}
+    - {"type":"upsert","path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}
+    - {"type":"deleted","path":...}
+    - {"type":"ping"}  ※30秒間隔。
+    SSHの切断後は書き込みがSIGPIPEを起こすため、生存確認に使う pyfltr: allow-comment(外部制約)
     """
     stop_event = threading.Event()
     observer = _start_observer(stop_event)
@@ -327,17 +305,6 @@ def _handle_request(req: dict[str, typing.Any]) -> dict[str, typing.Any]:
 
 
 def _serve() -> int:
-    """`serve`サブコマンド: watchの行ストリームに加え、stdinのRPCリクエストへ応答する常駐モード。
-
-    watch行プロトコルは`_watch_files`と共通。
-    RPCプロトコル（行区切りJSON）:
-        リクエスト（stdin）: {"id":<int>, "op":"read", "path":"<base64>"}
-                            または{"id":<int>, "op":"search", "query":"<base64>"}
-        応答（stdout）:
-            成功: {"type":"response", "id":<int>, "ok":true, "data":"<base64本文>"}
-            失敗: {"type":"response", "id":<int>, "ok":false, "error":"<msg>"}
-            不在: 失敗応答に"error_type":"not_found"を持つ。通信障害と区別する。
-    """
     stop_event = threading.Event()
     observer = _start_observer(stop_event)
 

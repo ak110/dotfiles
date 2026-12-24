@@ -148,8 +148,6 @@ class TestRunMiseInstallation:
 
 
 class TestEnsureMiseUpToDate:
-    """`mise self-update -y` の呼び出しと失敗時の後続ステップ継続を検証する。"""
-
     def test_self_update_invoked(self, mise_stub: _MiseSubprocessStub):
         mise_stub.handlers[("ls", "--global", "--json")] = _ls_response({"node": [{"version": "24"}]})
 
@@ -160,7 +158,6 @@ class TestEnsureMiseUpToDate:
         assert self_update_calls[0]["env_overrides"] == _EXPECTED_ENV_OVERRIDES
 
     def test_self_update_failure_does_not_block_install(self, mise_stub: _MiseSubprocessStub, caplog: pytest.LogCaptureFixture):
-        """`self-update` の失敗は警告として残し、後続ステップは継続する。"""
         mise_stub.handlers[("self-update", "-y")] = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="mise ERROR not available via package manager"
         )
@@ -182,8 +179,6 @@ class TestEnsureMiseUpToDate:
 
 
 class TestUpgradeWingetManagedMise:
-    """WinGetで導入したmiseは`self-update`の代わりに`winget upgrade`で更新する。"""
-
     @pytest.fixture(autouse=True)
     def _windows_winget_mise(self, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub) -> None:
         monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: _WINGET_MISE)
@@ -231,7 +226,6 @@ class TestUpgradeWingetManagedMise:
     def test_mise_outside_winget_uses_self_update(
         self, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub
     ) -> None:
-        """PATHで公式インストーラー版のmiseが先行する場合は、その実体を`self-update`で更新する。"""
         monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: Path(r"C:\Users\user\AppData\Local\mise\bin\mise.exe"))
 
         _setup_mise.update()
@@ -249,7 +243,6 @@ class TestUpgradeWingetManagedMise:
     def test_unrelated_winget_directory_is_not_winget_managed(
         self, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub, path: str
     ) -> None:
-        """WinGetの配置先以外にある`winget`という名前のディレクトリでは`self-update`を使う。"""
         monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: Path(path))
 
         _setup_mise.update()
@@ -274,7 +267,6 @@ class TestUpgradeWingetManagedMise:
     def test_new_winget_install_is_updated_with_winget(
         self, monkeypatch: pytest.MonkeyPatch, mise_stub: _MiseSubprocessStub
     ) -> None:
-        """WinGetで新規導入した直後も、同じ実行の更新は`self-update`ではなく`winget upgrade`を使う。"""
         binaries = iter((None,))
         monkeypatch.setattr(_setup_mise, "find_mise_binary", lambda: next(binaries, _WINGET_MISE))
         monkeypatch.setattr(setup_mise_tools, "ensure_windows_user_path_has_shims", lambda: False)

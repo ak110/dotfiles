@@ -1,5 +1,3 @@
-"""engine別のbackendの操作結果（`_agents_server/backends.py`）を検証する。"""
-
 import asyncio
 import pathlib
 from typing import Any
@@ -78,8 +76,7 @@ def test_unsupported_engine_has_no_backend() -> None:
 async def test_start_exception_only_advances_cli_candidates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
 ) -> None:
-    """実backendの開始境界が失敗した場合、CLI型だけが次候補へ進む。"""
-    async with manager.AgentsServerManager(None) as owner:
+    async with manager.AgentsServerManager() as owner:
         backend = owner._backend(engine)  # noqa: SLF001
 
         async def failed_start(*_args: Any, **_kwargs: Any) -> state.SessionState:
@@ -110,7 +107,7 @@ async def test_start_exception_only_advances_cli_candidates(
 async def test_start_localizes_codex_catalog_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str, mixed: bool
 ) -> None:
-    async with manager.AgentsServerManager(None) as owner:
+    async with manager.AgentsServerManager() as owner:
         codex = FakeBackend(owner.sessions, "codex")
         claude = FakeBackend(owner.sessions, "claude")
         install_backend(owner, "codex", codex)
@@ -159,7 +156,7 @@ async def test_start_localizes_codex_catalog_failure(
 async def test_start_keeps_usable_series_and_avoids_unneeded_catalog(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request_catalog: bool
 ) -> None:
-    async with manager.AgentsServerManager(None) as owner:
+    async with manager.AgentsServerManager() as owner:
         codex = FakeBackend(owner.sessions, "codex")
         install_backend(owner, "codex", codex)
         catalog = AsyncMock(
@@ -181,7 +178,7 @@ async def test_start_keeps_usable_series_and_avoids_unneeded_catalog(
 async def test_start_does_not_hide_unrelated_catalog_exceptions(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
 ) -> None:
-    async with manager.AgentsServerManager(None) as owner:
+    async with manager.AgentsServerManager() as owner:
         codex = FakeBackend(owner.sessions, "codex")
         install_backend(owner, "codex", codex)
         monkeypatch.setattr(codex, "list_models", AsyncMock(side_effect=error("一覧の別の例外")))

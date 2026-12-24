@@ -1,9 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""正規表現でリネーム。
-
-単発のパターン指定に加えて、rgrename互換のパターンファイル（TAB区切りUTF-8）も
-`-f/--pattern-file`で読み込める。
-"""
 
 import argparse
 import dataclasses
@@ -144,14 +139,12 @@ def main() -> None:
 
 
 def _list_entries(root: pathlib.Path, *, recursive: bool) -> list[pathlib.Path]:
-    """親の改名で子のパスが無効にならないよう、深い階層から並べて返す。  pyfltr: allow-comment"""
     entries = list(root.rglob("*") if recursive else root.iterdir())
     entries.sort(key=lambda p: (-len(p.parts), not p.is_dir()))
     return entries
 
 
 def _is_occupied(src: pathlib.Path, dst: pathlib.Path) -> bool:
-    """改名先を別の項目が使っているかを返す（大小文字だけの改名は除く）。  pyfltr: allow-comment"""
     if not os.path.lexists(dst):
         return False
     return src.name.casefold() != dst.name.casefold() or not src.samefile(dst)
@@ -167,20 +160,8 @@ def _rename(src: pathlib.Path, dst: pathlib.Path, *, make_parents: bool, overwri
 
 
 def load_pattern_file(path: pathlib.Path, *, ignore_case: bool = False) -> list[RenameRule]:
-    r"""Rgrename 互換のパターンファイルを読み込む。  pyfltr: allow-comment
-
-    行形式 (TAB 区切り):
-
-    - ``正規表現\\t置換文字列`` (ファイル・ディレクトリ両方)
-    - ``F\\t正規表現\\t置換文字列`` (ファイルのみ)
-    - ``D\\t正規表現\\t置換文字列`` (ディレクトリのみ)
-
-    行頭 ``#`` と空行はスキップする。
-
-    置換文字列は rgrename 互換で ``$N`` をキャプチャ参照、``$$`` をリテラル ``$`` として
-    解釈する。Python の ``re.sub`` は ``\1`` 系のみを解釈するため、ロード時に ``$N``→
-    ``\g<N>``・``$$``→``$`` への変換を行い、置換文字列内の既存 ``\`` は ``\\`` に
-    エスケープする。YAML 直書きルール側はこの変換の対象外で、Python 流の ``\1`` 記法を保つ。
+    r"""Python の ``re.sub`` は ``\1`` 系のみを解釈するため、ロード時に ``$N``→ ``\g<N>``・``$$``→``$`` への変換を行い、
+    置換文字列内の既存 ``\`` は ``\\`` にエスケープする。 pyfltr: allow-comment(外部制約)
     """
     flags = re.IGNORECASE if ignore_case else 0
     rules: list[RenameRule] = []
@@ -255,10 +236,6 @@ def rename_tree(
     overwrite: bool = False,
     dry_run: bool = False,
 ) -> int:
-    """ディレクトリツリーを走査してルールを適用し、捕捉して続行した改名の失敗件数を返す。  pyfltr: allow-comment
-
-    ディレクトリの改名は下位ツリーのパスを無効化するため、深い階層から処理する。
-    """
     if files_only and dirs_only:
         raise ValueError("files_only と dirs_only は同時に指定できません")
 

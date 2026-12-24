@@ -8,8 +8,7 @@ optional_inputs:
 - 計画
 - CI記録
 - WI記録
-- review_contract
-- 評価用WI原本
+- 評価用WIの一覧
 - 修正系列の開始時のHEAD
 - 原因commitOID
 - 開始時のHEAD
@@ -23,7 +22,7 @@ optional_inputs:
 - 担当モデル
 - rewrite_map
 - 受理済みの完成条件証拠
-- 検証結果の返却原本
+- 検証結果のファイル
 writes_worktree: false
 continuations:
 - instruction: 再レビューせよ
@@ -31,16 +30,16 @@ continuations:
   - round
   optional:
   - 対象HEAD
-  - review_contract
+  - WI記録
   - rewrite_map
-  - 検証結果の返却原本
+  - 検証結果のファイル
   paths:
   - rewrite_map
   path_lists:
-  - 検証結果の返却原本
+  - 検証結果のファイル
   references:
-  - review_contract
-  condition: 計画外の認可が更新された場合はreview_contract、前回レビュー後の履歴書換えではrewrite_map、返却を検証結果の原本にした場合は今回の対象HEADと検証結果の返却原本を渡す
+  - WI記録
+  condition: WIにない認可や基準が加わった場合はWI記録、前回レビュー後の履歴書換えではrewrite_map、検証結果が更新された場合は今回の対象HEADと検証結果のファイルを渡す
 startup_documents:
 - agent-toolkit:exec-review/references/reviewer.md
 ---
@@ -63,12 +62,8 @@ startup_documents:
 ## 出力
 
 起動時に届いた「返却形式の受け渡し」に沿い、以下の規定行だけを返す。
-長い返却は自分のmanaged-tempに同じ内容を保存し、読み戻して次の2行で渡せる。
-
-```text
-状態: completed
-正式原本: <今回の返却原本の絶対パス>
-```
+長くても、全部の行を最終応答に書く。
+自分のmanaged-tempへ保存してパスだけを返すと、担当の終了後に回収されて、`atk lane submit`がレビューした先端を読めない。
 
 ```text
 状態: completed

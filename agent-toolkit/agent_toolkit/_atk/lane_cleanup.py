@@ -1,4 +1,4 @@
-"""レーン資源の安全な回収と旧所有登録の回復。"""
+"""レーン資源の安全な回収と旧所有登録の回復。 pyfltr: allow-comment(判断の理由)"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import typing
 
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_report, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp, outcome
+from agent_toolkit._atk import lane_result, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp, outcome
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
 from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _hashed_output_blocker
@@ -43,7 +43,9 @@ def _cleanup_state(record: dict[str, typing.Any], repo: pathlib.Path) -> _lane_r
 def _record_discarded_head(
     path: pathlib.Path, record: dict[str, typing.Any], repo: pathlib.Path, *, force: bool = False
 ) -> None:
-    """不要と確定したときのbranchの先端を登録へ保存し、再試行では同じ先端のときだけ処置を続ける。  pyfltr: allow-comment"""
+    """不要と確定したときのbranchの先端を登録へ保存し、再試行では同じ先端のときだけ処置を続ける。
+    pyfltr: allow-comment(判断の理由)
+    """
     head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}^{{commit}}")
     saved = record.get("discarded_head")
     if saved is None or (force and saved != head):
@@ -73,7 +75,7 @@ def _last_head(record: dict[str, typing.Any], repo: pathlib.Path, state: _lane_r
 def _delete_switched_branch(repo: pathlib.Path, record: dict[str, typing.Any], switched: dict[str, str | None]) -> dict | None:
     """切り替えた先のbranchは、統合先から辿れ、upstreamがなく、他のworktreeと登録が使っていないときだけ消す。
 
-    残したら名前と先端を返す。  pyfltr: allow-comment
+    残したら名前と先端を返す。 pyfltr: allow-comment(判断の理由)
     """
     branch, head = switched["branch"], switched["head"]
     if not branch or branch == record["branch"]:
@@ -101,13 +103,14 @@ def cleanup(
     force: bool = False,
     reason: str | None = None,
 ) -> dict[str, typing.Any]:
-    """すべての割当の登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。  pyfltr: allow-comment
+    """すべての割当の登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。
 
     持ち主の会話に依らず、割当のWIの処理状態とGitの事実で判定するため、終了した会話の割当も回収できる。
     targetを指定すると、その1つの登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
     discardは不要の明示で、未統合の成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
     forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有branch、他会話リース）は維持する。
+    pyfltr: allow-comment(判断の理由)
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
     judge = functools.partial(
@@ -128,7 +131,6 @@ def cleanup(
         records: list[tuple[pathlib.Path, dict[str, typing.Any], _lane_records.LaneLock]] = []
         for path in paths:
             try:
-                # 統合中のレーンは待たずに保持する。  # pyfltr: allow-comment
                 lock = lane_locks.enter_context(_lane_records.lane_locked(path, blocking=False))
                 try:
                     record = json.loads(path.read_text(encoding="utf-8"))
@@ -159,7 +161,6 @@ def cleanup(
                 state = _lane_records.resource_state(record, lookup=repo)
                 data = judge(record, repo, state, record_path=path)
                 bypass_warnings.extend(data.bypass_warnings)
-                # 中断した割当は保持の理由がある間だけ再開を待ち、なくなれば回収する。  # pyfltr: allow-comment
                 if _lane_records.recovered(record) and not state.absent and data.reason:
                     result["recovered"].append({"record_path": str(path), **record["recovery"], "reason": data.reason})
                     continue
@@ -187,7 +188,6 @@ def cleanup(
         result_path = managed_temp.create_managed_temp("lane-cleanup") / "cleanup-result.json"
         result["result_path"] = str(result_path)
         result["pending"] = [record["lane"] for _path, record, _lock in records]
-        # 保存先を確保して全登録の判定を残してから削除する。保存失敗では資源を保持する。
         _lane_records.save(result_path, result)
         metrics = retired_lane_metrics.prepare([(path, record) for path, record, _lock in records], time.time())
         assigned = {path: _lane_records.allocation(dict(record)) for path, record, _lock in records if discard or force}
@@ -217,7 +217,6 @@ def cleanup(
         _lane_records.save(result_path, result)
     _lane_records.sweep()
     retired_lane_metrics.prune(time.time())
-    # 担当がいなくなる割り当てのWIを処理中のまま残さない。登録の排他を解いてからWIを変える。  # pyfltr: allow-comment
     abandoned = {name for path, current in assigned.items() if not path.exists() for name in current["remaining_wis"]}
     if abandoned:
         result["returned_wis"] = _lane_claims.release(abandoned, callers)
@@ -305,7 +304,6 @@ def _remove(
         if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
             raise ValueError(Check.DATA.explain("登録の統合先branchを確認できない"))
         if discard:
-            # 不要と確定したときの先端のままのときだけ消し、別用途へ進んだbranchは保持する。  # pyfltr: allow-comment
             _record_discarded_head(path, record, repo, force=force)
             head = record["discarded_head"]
         else:
@@ -330,7 +328,7 @@ def _finish(
     result: dict[str, typing.Any],
     metrics: retired_lane_metrics.Capture | None,
 ) -> None:
-    """Gitの資源を片付けた後の、専用の一時領域・統合の証拠・登録の後始末。  pyfltr: allow-comment"""
+    """Gitの資源を片付けた後の、専用の一時領域・統合の証拠・登録の後始末。 pyfltr: allow-comment(判断の理由)"""
     if record["managed_temp"]:
         managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
     integration = record.get("integration")
@@ -342,17 +340,14 @@ def _finish(
                 "wis": _lane_records.allocation(record)["lane_wis"],
             }
         )
-    # 回収後に読めなくなる証拠を、移動と登録の削除より先に保存する。  # pyfltr: allow-comment
     receipt = retired_lane_metrics.stage(path, metrics)
     integration_directory = _lane_records.integration_directory(record)
     if integration_directory.exists():
-        # 統合の対応表と検証記録は証拠として回収結果と同じ期限付き領域へ移し、状態ディレクトリから外す。
         moved = pathlib.Path(result["result_path"]).parent / integration_directory.name
         shutil.move(integration_directory, moved)
         result.setdefault("integration_materials", {})[record["lane"]] = str(moved)
-    reports = sorted(lane_report.reports_directory(path).glob(f"{record['lane']}-*.json"))
+    reports = sorted(lane_result.reports_directory(path).glob(f"{record['lane']}-*.json"))
     if reports:
-        # 相の報告も証拠として回収結果と同じ期限付き領域へ移す。  # pyfltr: allow-comment
         moved_reports = pathlib.Path(result["result_path"]).parent / f"{record['lane']}-reports"
         moved_reports.mkdir(parents=True, exist_ok=True)
         for report in reports:
@@ -391,9 +386,10 @@ def _detach(
     discard: bool = False,
     force: bool = False,
 ) -> None:
-    """別の登録と資源を共有する不要な登録を、worktreeとbranchに触れずに外す。  pyfltr: allow-comment
+    """別の登録と資源を共有する不要な登録を、worktreeとbranchに触れずに外す。
 
     branchは、discardが指定され、どのworktreeもcheckoutせず他の登録も指さないときだけ捨てる。
+    pyfltr: allow-comment(判断の理由)
     """
     shared = set(lane_worktree_cleanup.sharing_records(record, path, ignore_errors=force))
     branch_shared = any(
@@ -478,14 +474,13 @@ def _worktree_age(path: str | None, now: float) -> int | None:
         stat = (worktree / ".git").stat()
     except FileNotFoundError, NotADirectoryError:
         return None
-    # 作成時刻がない場合はGit登録時に作る.gitファイルを使い、内容編集で古さが変わるworktree本体を使わない。pyfltr: allow-comment
     return int(max(0, now - getattr(stat, "st_birthtime", stat.st_mtime)))
 
 
 def classify_orphans(
     repo: pathlib.Path, registered: list[dict[str, typing.Any]], *, caller: pathlib.Path, now: float | None = None
 ) -> list[dict[str, typing.Any]]:
-    """登録外の候補を、回収と同じ判定（読み取りだけ）で分類する。  pyfltr: allow-comment"""
+    """登録外の候補を、回収と同じ判定（読み取りだけ）で分類する。 pyfltr: allow-comment(判断の理由)"""
     candidates = lane_retirement.orphan_candidates(repo, registered, caller=caller)
     if not candidates:
         return []
@@ -545,7 +540,7 @@ def cleanup_orphans(repo: pathlib.Path, base: str, caller: pathlib.Path) -> dict
 def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str] | None:
     """終了時に登録外資源を回収する統合先。
 
-    明示がなければ、呼出元の作業ツリーが統合先branchを持つときだけ使う。  pyfltr: allow-comment
+    明示がなければ、呼出元の作業ツリーが統合先branchを持つときだけ使う。 pyfltr: allow-comment(判断の理由)
     """
     repo = repository_at(pathlib.Path.cwd() if explicit is None else explicit.resolve(strict=True))
     if repo is None:
@@ -557,7 +552,6 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
     try:
         base = _lane_records.git(repo, "symbolic-ref", "HEAD")
     except ValueError:
-        # branchを持たない呼出元は統合先でないため、明示がなければ対象外とする。  pyfltr: allow-comment
         if explicit is None:
             return None
         raise
@@ -574,12 +568,12 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
 
 
 def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
-    """部分統合済みの割当の成果と登録を保ち作業ツリーを外す。  pyfltr: allow-comment"""
+    """部分統合済みの割当の成果と登録を保ち作業ツリーを外す。 pyfltr: allow-comment(判断の理由)"""
     if record.get("recovery") is None:
         current = _lane_records.allocation(record)
         finalized = record.get("integration", {}).get("phase") == "finalized"
         if not finalized or current["remaining_wis"] == current["lane_wis"] or current["integrated"]:
-            raise ValueError(Check.MISTAKE.explain("一部の統合を最終化し、未処置WIが残るレーンだけを中断できる"))
+            raise ValueError(Check.MISTAKE.explain("一部の取り込みを終え、未処置WIが残るレーンだけを中断できる"))
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if _lane_records.common(repo) != record["common_dir"]:
@@ -652,7 +646,7 @@ def summarize_resources(
     """全所有登録を資源を変えずに読み取りだけで判定し、1割当1件の要約と判定不能の有無を返す。
 
     登録の排他を取ると、その間の回収と差し戻しの記録が断られる。登録は置き換えで書かれ、排他なしでも途中の内容は読まない。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     listed = _lane_records.list_resources()
     target_repo = None if repo is None else repo.resolve()
@@ -673,7 +667,7 @@ def summarize_resources(
                 "recovered": False,
                 "delete_action": "indeterminate",
                 "reason": str(error_item["reason"]),
-                "next_action": "所有登録の原本と読取権限を確認する",
+                "next_action": "所有登録のファイルの内容と読取権限を確認する",
                 "record_path": str(error_item["record_path"]),
             }
         )
@@ -741,7 +735,6 @@ def summarize_resources(
             continue
 
         if not path.exists():
-            # 読む間に回収されたレーン。  # pyfltr: allow-comment
             continue
         if is_recovered and state.absent:
             entries.append({**base_entry, "delete_action": "recovered_absent"})
@@ -771,7 +764,7 @@ def summarize_resources(
 def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None) -> dict[str, typing.Any]:
     """部分統合済みの1割当を中断して番号を空ける。
 
-    再開は`atk lane create --integration-worktree`で行う。  pyfltr: allow-comment
+    再開は`atk lane create --integration-worktree`で行う。 pyfltr: allow-comment(判断の理由)
     """
     path = _lane_records.find_lane(lane, repo)
     result: dict[str, typing.Any] = {"recovered": [], "retained": []}
@@ -790,10 +783,6 @@ def recover(callers: frozenset[str], lane: str, repo: pathlib.Path | None = None
 
 
 def cleanup_for_exit(repo: pathlib.Path | None) -> dict[str, typing.Any]:
-    """主の会話の終了時に、使い終えた割当のレーン資源と登録外資源を回収する。
-
-    委譲先の終了では回収しない。  pyfltr: allow-comment
-    """
     if delegated_session.is_delegated(os.environ):
         return {"removed": [], "retained": [], "recovered": [], "missing": []}
     orphan_target = None

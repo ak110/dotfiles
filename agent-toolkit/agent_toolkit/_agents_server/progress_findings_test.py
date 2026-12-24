@@ -51,8 +51,6 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     past = (now - datetime.timedelta(days=1)).isoformat()
     cooling, scheduled, due = (f"20261210-00000{n}-001.md" for n in (1, 2, 3))
     for name, deadline in ((cooling, None), (scheduled, future), (due, past)):
-        # 別の場所の処理中はその場所が示すため、生きている会話（この試験のプロセス）が持つ、  pyfltr: allow-comment
-        # この場所の所有にする。  pyfltr: allow-comment
         here = place.current()
         owner = lease.Owner(
             "abcd" * 4,
@@ -104,7 +102,6 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
 def test_capacity_needs_the_minimum_batch_while_lanes_run(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, waiting: int, running: bool, expected: int
 ) -> None:
-    """稼働中のレーンがある時は、8件に満たない未割当WIで新しいレーンを促さない。  pyfltr: allow-comment"""
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     lane = [f"20261218-100000-{n:03d}.md" for n in range(12)]
     others = [f"20261218-110000-{n:03d}.md" for n in range(waiting)]

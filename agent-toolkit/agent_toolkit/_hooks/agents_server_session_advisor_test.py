@@ -1,5 +1,3 @@
-"""agents_serverの未観測作業を通知するStopフックを検証する。"""
-
 import json
 import os
 import pathlib
@@ -7,7 +5,7 @@ import re
 
 import pytest
 
-from agent_toolkit._agents_server import continuation_wait
+from agent_toolkit._agents_server import continuation_wait, runner_wait, shared_roots
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._common import agents_db, session_registry, session_state, state_paths, task_documents
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
@@ -20,7 +18,6 @@ from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _HOOK = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
 _STOP_CHECK_RUNNER = pathlib.Path(_stop_check_runner.__file__)
-# 警告の契約: 未観測の作業が残ることと、実在する観測手段（`atk agents wait`）・破棄手段（`kill`）を次の操作として示すこと。
 _WARNING_BODY = "`agents_server`の`session`に、観測を試みていない作業が残っている。"
 _NEXT_ACTION_PATTERN = re.compile(r"\n[^\n]*`atk agents wait`[^\n]*`kill\(session_id\)`")
 
@@ -80,10 +77,6 @@ def _run_stop(
     last_assistant_message: str | None = None,
     delegated: bool = False,
 ) -> str:
-    """指定セッションでStopフックを実行しstdoutを返す。
-
-    `delegated`はagents_serverのClaude委譲先として起動された形態（自動再開で継続を所有する主体がある）を表す。
-    """
     payload: dict[str, object] = {"session_id": local_session_id, "stop_hook_active": stop_hook_active}
     if agent_id is not None:
         payload["agent_id"] = agent_id
@@ -112,7 +105,7 @@ def _run_stop(
         ("待機中: child\n説明", {"child"}),
         ("説明\n```text\n待機中: child\n```", {"child"}),
         ("説明\n待機中: child\n```text\n待機中: other\n```", {"child"}),
-        ("統合準備完了\n待機中: child", {"child"}),
+        ("実装完了\n待機中: child", {"child"}),
         ("状態: completed\n結果: 完了", set()),
     ],
 )
@@ -143,7 +136,6 @@ def test_unobserved_stop_advice_matches_host(monkeypatch, host_fields):
     [("orchestrator", True, False), ("orchestrator", False, True), ("lane", True, True)],
 )
 def test_the_orchestrator_is_not_asked_to_wait_for_ends_the_supervisor_delivers(monkeypatch, session_id, running, warned):
-    """スーパーバイザーが動いている間の今のオーケストレーターにだけ、待機を求めない。  pyfltr: allow-comment"""
     directory = orchestrator_identity.supervisor_directory()
     directory.mkdir(parents=True)
     (directory / state_file.NAME).write_text(
@@ -159,7 +151,6 @@ def test_the_orchestrator_is_not_asked_to_wait_for_ends_the_supervisor_delivers(
 
 
 def test_a_just_started_orchestrator_is_recognized_by_its_agent_id(monkeypatch):
-    """スーパーバイザーがまだ記録していない間も、担当のIDで見分ける。  pyfltr: allow-comment"""
     seen = []
     monkeypatch.setenv(agents_db.AGENT_ENV, "a2-next")
     monkeypatch.setattr(
@@ -267,11 +258,6 @@ def test_main_stop_warns_only_sessions_started_by_main(tmp_path: pathlib.Path) -
 
 
 def test_subagent_transcript_path_does_not_identify_the_caller(tmp_path: pathlib.Path) -> None:
-    """サブエージェント名を含む`transcript_path`だけでは呼出主体を分けない。
-
-    Claude Codeはサブエージェント内で発火したフックでも`transcript_path`へ
-    セッション本体の記録を渡すため、判別に使うと全ての記録をメインのものと判定する。
-    """
     local_session_id = "transcript-not-owner"
     _record_operation(
         tmp_path,
@@ -402,7 +388,6 @@ def test_public_reopened_child_preserves_other_owner_and_pending_child(tmp_path,
     ],
 )
 def test_public_failed_observation_preserves_notice(tmp_path, monkeypatch, operation, event):
-    """失敗した観測・追送は未解消状態と配送記録を変更しない。"""
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
     session, remote = "failed-observation", "remote-failed"
     _record_start(tmp_path, session, remote)
@@ -429,7 +414,6 @@ def test_public_failed_observation_preserves_notice(tmp_path, monkeypatch, opera
 
 @pytest.mark.parametrize("exemption", ["lock", "declaration", "active-stop"])
 def test_temporary_stop_exemption_preserves_delivered_fingerprint(tmp_path, monkeypatch, exemption):
-    """観測所有・待機表明・再入による一時免除では実解消済みと扱わない。"""
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("agents_server_session_advisor",))
     session, remote = "temporary-exemption", "remote-temporary"
     payload: dict[str, object] = {"session_id": session}
@@ -510,7 +494,6 @@ def test_agents_wait_through_assigned_variable(tmp_path: pathlib.Path, command: 
 
 
 def test_background_agents_wait_after_env_prefix_clears_pending_observation(tmp_path: pathlib.Path) -> None:
-    """`env -u`を前に付けた`atk agents wait`をバックグラウンドで実行して回収したsessionは警告しない。  pyfltr: allow-comment"""
     local_session_id = "agents-wait-env-background"
     _record_start(tmp_path, local_session_id, "remote-env-background")
     _record_bash(
@@ -523,7 +506,6 @@ def test_background_agents_wait_after_env_prefix_clears_pending_observation(tmp_
 
 
 def test_agents_wait_resolves_pending_observation_for_all_owned_sessions(tmp_path: pathlib.Path) -> None:
-    """待機は呼出主体が所有する全sessionの未観測状態を解消する。"""
     local_session_id = "agents-wait-owned"
     for remote_session_id in ("remote-first", "remote-second"):
         _record_start(tmp_path, local_session_id, remote_session_id)
@@ -539,7 +521,6 @@ def _status_directory(state_directory: pathlib.Path, local_session_id: str) -> p
 
 
 def _register_wait_target(state_directory: pathlib.Path, local_session_id: str, owner: str, remote_session_id: str) -> None:
-    """待機主体の待機対象登録簿へ対象を書く。"""
     directory = _status_directory(state_directory, local_session_id) / "wait-targets" / owner
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{remote_session_id}.json").write_text(
@@ -549,14 +530,12 @@ def _register_wait_target(state_directory: pathlib.Path, local_session_id: str, 
 
 
 def _owner_wait_lock_path(state_directory: pathlib.Path, local_session_id: str, owner: str) -> pathlib.Path:
-    """待機主体の待機所有権ロックのパスを返す。"""
     lock_directory = _status_directory(state_directory, local_session_id) / "wait-locks"
     lock_directory.mkdir(parents=True, exist_ok=True)
     return lock_directory / f"{owner}.lock"
 
 
 def test_running_agents_wait_lock_satisfies_observation(tmp_path: pathlib.Path) -> None:
-    """待機主体がロックを保持し、対象を登録簿へ残している間は警告しない。"""
     local_session_id = "agents-wait-running"
     remote_session_id = "remote-running"
     owner = "root.json"
@@ -571,7 +550,6 @@ def test_running_agents_wait_lock_satisfies_observation(tmp_path: pathlib.Path) 
 
 
 def test_wait_target_without_held_lock_still_warns(tmp_path: pathlib.Path) -> None:
-    """登録簿に対象が残っていても、待機主体のロックが解放されていれば警告する。"""
     local_session_id = "agents-wait-released"
     remote_session_id = "remote-released"
     owner = "root.json"
@@ -583,7 +561,6 @@ def test_wait_target_without_held_lock_still_warns(tmp_path: pathlib.Path) -> No
 
 
 def test_held_lock_without_registered_target_still_warns(tmp_path: pathlib.Path) -> None:
-    """待機主体がロックを保持していても、対象が登録簿に無ければ警告する。"""
     local_session_id = "agents-wait-unregistered"
     remote_session_id = "remote-unregistered"
     owner = "root.json"
@@ -597,7 +574,6 @@ def test_held_lock_without_registered_target_still_warns(tmp_path: pathlib.Path)
 
 
 def test_waiting_declaration_without_continuation_owner_still_warns(tmp_path: pathlib.Path) -> None:
-    """継続を所有する主体を起動形態から確かめられない場合（run-skillの単一入力起動やメイン）は、待機表明でも警告する。"""
     local_session_id = "waiting-declared"
     remote_session_id = "remote-waiting-declared"
     _record_start(tmp_path, local_session_id, remote_session_id)
@@ -621,7 +597,6 @@ def test_wait_help_leaves_the_result_unobserved(tmp_path: pathlib.Path, option: 
 
 
 def test_delegate_waiting_declaration_is_excluded_only_for_that_stop(tmp_path: pathlib.Path) -> None:
-    """委譲先の待機表明はそのStopだけ除外し、未観測を保存したまま次のStopで再び警告する。実受領で解消する。"""
     local_session_id = "waiting-declared-later"
     remote_session_id = "remote-waiting-declared-later"
     _record_start(tmp_path, local_session_id, remote_session_id)
@@ -641,7 +616,6 @@ def test_delegate_waiting_declaration_is_excluded_only_for_that_stop(tmp_path: p
 
 
 def test_send_message_acceptance_and_declaration_do_not_resolve(tmp_path: pathlib.Path) -> None:
-    """追送の受理と待機表明は観測ではないため、未観測を解消しない。"""
     local_session_id = "waiting-send"
     remote_session_id = "remote-waiting-send"
     _record_start(tmp_path, local_session_id, remote_session_id)
@@ -655,7 +629,6 @@ def test_send_message_acceptance_and_declaration_do_not_resolve(tmp_path: pathli
 
 
 def test_waiting_declaration_for_another_session_still_warns(tmp_path: pathlib.Path) -> None:
-    """待機表明が別のsessionを指す場合は未観測のsessionを警告する。"""
     local_session_id = "waiting-other"
     remote_session_id = "remote-waiting-other"
     _record_start(tmp_path, local_session_id, remote_session_id)
@@ -667,7 +640,6 @@ def test_waiting_declaration_for_another_session_still_warns(tmp_path: pathlib.P
 
 
 def test_response_without_waiting_declaration_still_warns(tmp_path: pathlib.Path) -> None:
-    """待機表明を持たない応答では未観測のsessionを警告する。"""
     local_session_id = "waiting-absent"
     remote_session_id = "remote-waiting-absent"
     _record_start(tmp_path, local_session_id, remote_session_id)
@@ -683,7 +655,6 @@ def test_response_without_waiting_declaration_still_warns(tmp_path: pathlib.Path
 
 
 def test_wait_response_resolves_pending_observation_for_unselected_sessions(tmp_path: pathlib.Path) -> None:
-    """終了1件を返した待機でも、同じ呼出主体の残るsessionの未観測状態を解消する。"""
     local_session_id = "wait-unselected"
     for remote_session_id in ("remote-selected", "remote-unselected"):
         _record_start(tmp_path, local_session_id, remote_session_id)
@@ -694,7 +665,6 @@ def test_wait_response_resolves_pending_observation_for_unselected_sessions(tmp_
 
 
 def test_agents_wait_bash_clears_expired_session_without_result(tmp_path: pathlib.Path) -> None:
-    """保持期限切れで結果のないsessionもagents waitの実行後は警告しない。"""
     local_session_id = "agents-wait-expired"
     remote_session_id = "remote-expired"
     state_path = session_state.state_path(local_session_id)
@@ -770,7 +740,11 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
 
     def resolve(identifier, **_kwargs):
         seq = 2 if identifier == "answered" else 1
-        head = "統合完了" if identifier == "finished" else "続行できない区分: owner_input\n続行できない理由: 統合先の選択が要る"
+        head = (
+            "取り込み完了"
+            if identifier == "finished"
+            else "続行できない区分: owner_input\n続行できない理由: 統合先の選択が要る"
+        )
         launch = session_registry.LaunchInfo(prompt=task_documents.task_prompt_header(path), final_responses=((1, head),))
         return session_registry.SessionResolution(
             session_registry.Resolution.TERMINAL,
@@ -800,7 +774,7 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
             }
         },
     )
-    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_: [])
+    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_, **_kwargs: [])
     monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
 
     assert continuation_wait.continuation_wait_seconds("answered") is None
@@ -812,7 +786,7 @@ def test_recovered_results_only_warn_for_child_still_awaiting_reply(monkeypatch:
 
 
 def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
-    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_: [])
+    monkeypatch.setattr(agents_server_observations, "retained_running_session_ids", lambda *_, **_kwargs: [])
     turn_seq = 1
     monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (turn_seq, 42))
     session_state.update_state(
@@ -836,3 +810,128 @@ def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
     assert "awaiting" in advisor.compact_wait_notice("owner", "main")
     turn_seq = 2
     assert advisor.evaluate(payload) == first
+
+
+def test_runner_agent_is_pending_until_the_wait_hands_over_its_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
+    attempted = False
+
+    def warned() -> bool:
+        session_state.update_state(
+            "owner",
+            lambda state: {
+                **state,
+                "agents_server_sessions": {
+                    "a2-child": {"owner_agent_id": "main", "pending_observation": not attempted},
+                    "a2-other": {"owner_agent_id": "subagent", "pending_observation": True},
+                },
+            },
+        )
+        decision, body = advisor.evaluate(json.dumps({"session_id": "owner"}))
+        assert "a2-other" not in body
+        return decision == "notify" and "a2-child" in body
+
+    with agents_db.connect() as connection:
+        for agent_id in ("a2-child", "a2-other"):
+            agents_db.create(
+                connection,
+                agent_id=agent_id,
+                owner_root="owner",
+                owner_writer="root.json",
+                launcher="owner",
+                parent_id=None,
+                cwd="/work",
+                caller={"environment": {}},
+                plugin_root="/plugin",
+                launch={"mode": "explore"},
+                row={"turn_seq": 1},
+            )
+        assert warned()
+        attempted = True
+        assert warned()
+        opening = agents_db.opening_request(connection, "a2-child")
+        assert opening is not None
+        agents_db.finish_turn(
+            connection, "a2-child", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"}, answers={opening: {}}
+        )
+        assert warned()
+        agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-child"])])
+        assert not warned()
+        attempted = False
+        assert not warned()
+
+
+@pytest.mark.parametrize("by_replacement", [True, False])
+@pytest.mark.parametrize("left", ["running", "result", "reply"])
+def test_runner_agent_received_by_another_conversation_is_not_pending(
+    monkeypatch: pytest.MonkeyPatch, by_replacement: bool, left: str
+) -> None:
+    monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
+    record = {"agents_server_sessions": {"a2-child": {"owner_agent_id": "main", "pending_observation": False}}}
+    monkeypatch.setattr(advisor, "read_state", lambda _: record)
+    monkeypatch.setattr(agents_server_observations, "_registered_wait_targets", lambda *_: {"a2-child"})
+    if left == "reply":
+        monkeypatch.setattr(advisor, "continuation_wait_snapshot", lambda _: (1, 42))
+
+    active = session_registry.ACTIVE_PHASES
+
+    def receivers() -> list[str]:
+        found = []
+        for conversation in ("before", "after"):
+            identity = shared_roots.StatusFileIdentity(conversation, "root.json", None)
+            monkeypatch.setattr(shared_roots, "resolve_wait_identity", lambda *_, identity=identity: identity)
+            decision, _ = advisor.evaluate(json.dumps({"session_id": conversation}))
+            waits = runner_wait.targets(conversation, "root.json", conversation) != []
+            pending = agents_server_observations.has_pending_owned_observation(record, "main", conversation_id=conversation)
+            assert pending is waits
+            retained = agents_server_observations.retained_running_session_ids(record, "main", conversation_id=conversation)
+            assert retained == (["a2-child"] if waits and session_registry.resolve("a2-child").phase in active else [])
+            if decision == "notify":
+                found.append(conversation)
+        return found
+
+    with agents_db.connect() as connection:
+        opening = agents_db.create(
+            connection,
+            agent_id="a2-child",
+            owner_root="before",
+            owner_writer="root.json",
+            launcher="before",
+            parent_id=None,
+            cwd="/work",
+            caller={"environment": {}},
+            plugin_root="/plugin",
+            launch={"mode": "explore"},
+            row={"turn_seq": 1},
+        )
+        assert receivers() == ["before"]
+        result = {"status": "completed"} if left == "result" else None
+        agents_db.update(connection, "a2-child", resume={})
+        agents_db.finish_turn(connection, "a2-child", turn_seq=1, row={"turn_seq": 1}, result=result, answers={opening: {}})
+        assert receivers() == ([] if left == "running" else ["before"])
+        if by_replacement:
+            replacement = agents_db.request_replacement(
+                connection,
+                "a2-child",
+                {},
+                owner_root="after",
+                owner_writer="root.json",
+                launcher="after",
+                parent_id=None,
+                caller=None,
+                plugin_root="/plugin",
+            )
+            assert replacement is not None
+            agents_db.answer(connection, replacement, {})
+        else:
+            agents_db.take_over(
+                connection,
+                ["before"],
+                owner_root="after",
+                owner_writer="root.json",
+                launcher="after",
+                parent_id=None,
+            )
+        if left == "running":
+            agents_db.update(connection, "a2-child", state="active")
+        assert receivers() == ["after"]

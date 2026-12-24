@@ -16,7 +16,6 @@ from agent_toolkit._common.bash_invocations import extract_bash_effects, extract
     ],
 )
 def test_execution_prefix_assignments_are_retained(command: str, expected: list[tuple[str, ...]]) -> None:
-    """前置代入は子シェルへ継承し、通常引数や後続の独立した実行へ混入させない。"""
     assert [item.environment_assignments for item in extract_bash_invocations(command)] == expected
 
 
@@ -75,7 +74,6 @@ def test_assignment_only_effect_retains_environment_metadata() -> None:
     ],
 )
 def test_compound_execution_positions(command: str, names: list[str]) -> None:
-    """実行され得る条件と本体だけを抽出し、データや不確定な構文を補完しない。"""
     assert [item.segment.tokens[0] for item in extract_bash_invocations(command)] == names
 
 
@@ -132,7 +130,6 @@ def test_reserved_pipeline_prefix_preserves_execution_positions(prefix: str, bod
 @pytest.mark.parametrize("prefix", ["time -p", "time --", "time -p --", "! time", "coproc", "coproc WORKER"])
 @pytest.mark.parametrize("connection", ["", "| cat", "|& cat", "> output.log", "2> errors.log", "&"])
 def test_prefixed_compound_connections(prefix: str, connection: str) -> None:
-    """外側の接続とcoprocの暗黙パイプ・非同期を条件と本体へ継承する。"""
     calls = extract_bash_invocations(f"{prefix} if test -f marker; then atk wi list; fi {connection}")
     inner = [item for item in calls if item.segment.tokens[0] in {"test", "atk"}]
     assert len(inner) == 2
@@ -162,7 +159,6 @@ def test_prefixed_compound_connections(prefix: str, connection: str) -> None:
     ],
 )
 def test_prefix_names_and_non_prefix_inputs(command: str, names: list[str]) -> None:
-    """coprocの任意名と、外部名・引用・引数・不確定な入力を区別する。"""
     assert [item.segment.tokens[0] for item in extract_bash_invocations(command)] == names
 
 
@@ -181,7 +177,6 @@ def test_time_option_terminator_preserves_arguments(prefix: str) -> None:
     ids=["unknown-command", "redirect-only", "assignment-only"],
 )
 def test_effects_keep_static_outputs_of_unknown_executions(command: str) -> None:
-    """実行するコマンドが未知でも、構文から確定した出力先は実行位置と独立して保持する。"""
     assert not extract_bash_invocations(command)
     effects = extract_bash_effects(command)
     assert [item.execution_known for item in effects] == [False]

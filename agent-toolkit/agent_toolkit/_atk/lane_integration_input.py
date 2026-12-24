@@ -14,7 +14,6 @@ from agent_toolkit._plan import locations, path_kinds, related_wis
 
 
 def unsaved_plans(record: dict[str, typing.Any]) -> list[pathlib.Path]:
-    """レーンの割当のWIを扱い、作業先に残っている計画を返す。読めない計画は数えない。  pyfltr: allow-comment"""
     assigned = set(_lane_records.allocation(record)["lane_wis"])
     found = []
     for directory in locations.PLAN_DIRECTORIES:
@@ -74,7 +73,6 @@ def _worktree_status(tree: pathlib.Path) -> tuple[bool, list[str]]:
             untracked.append(entry[2:])
             continue
         if entry.startswith("2 "):
-            # 改名・複製の行は、直後のNUL区切りの要素に元のパスを持つ。  pyfltr: allow-comment
             next(entries, None)
         if not entry.startswith("1 .M SC.. "):
             tracked = True
@@ -97,13 +95,12 @@ def default_target_worktree(repo: pathlib.Path, branch: str) -> pathlib.Path:
     if targets:
         raise ValueError(
             Check.DATA.explain(
-                f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。--target-worktree <絶対パス>で指定する"
+                f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。取り込みに使う1つだけを残す"
             )
         )
     raise ValueError(
         Check.DATA.explain(
-            f"統合先branch {branch} をcheckoutするworktreeがない。"
-            f"git worktree listで確認し、{branch}をcheckoutした後に--target-worktree <絶対パス>で指定する"
+            f"統合先branch {branch} をcheckoutするworktreeがない。リポジトリ（{repo}）で{branch}をcheckoutしてから再実行する"
         )
     )
 
@@ -135,15 +132,6 @@ def _wait_for_shared_lock(lock: pathlib.Path) -> None:
 def assert_integration_tree(
     record: dict[str, typing.Any], target: pathlib.Path, branch: str, *, target_state: bool = True
 ) -> pathlib.Path:
-    """レーンと統合先の登録と、作業ツリー・中断状態を確かめる。
-
-    `target_state`をFalseにすると統合先の作業ツリーと中断状態を確かめない。
-    統合先は他レーンの短い更新が統合先単位の排他の中で一時的にロックファイルを作るため、
-    その排他の外（統合の開始時）では登録だけを確かめ、作業ツリーと中断状態は排他の中で確かめる。
-    レーン側は検証を実行する場所なので未追跡ファイルも拒否する。
-    統合先の未追跡ファイルは、差分を進める直前に`assert_target_untracked_clear`で差分のパスと照合する。
-    pyfltr: allow-comment
-    """
     worktree = pathlib.Path(record["worktree"])
     if not record.get("ready") or _lane_records.common(target) != record["common_dir"]:
         raise ValueError(Check.DATA.explain("準備状態または統合先のGit共通ディレクトリが所有記録と異なる"))
@@ -152,11 +140,10 @@ def assert_integration_tree(
         actual = registered.get(str(tree))
         if tree == target and actual != expected:
             candidates = sorted(path for path, checked_out in registered.items() if checked_out == expected)
-            suggestion = f"--target-worktree {candidates[0]}" if len(candidates) == 1 else "--target-worktree <絶対パス>"
             raise ValueError(
                 Check.DATA.explain(
                     f"worktreeとbranchの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
-                    f"候補: {candidates}）。{suggestion}を指定する"
+                    f"候補: {candidates}）"
                 )
             )
         if actual != expected or _lane_records.common(tree) != record["common_dir"]:
@@ -176,26 +163,18 @@ def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = 
     for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {name}"))
-    # reftable形式ではrefs/headsがファイルなので、`--git-path`へ渡すとGitが失敗する。  # pyfltr: allow-comment
+    # reftable形式ではrefs/headsがファイルなので、`--git-path`へ渡すとGitが失敗する。 pyfltr: allow-comment(外部制約)
     branch_lock = f"refs/heads/{branch}.lock"
     if (pathlib.Path(_lane_records.common(tree)) / branch_lock).exists():
         raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {branch_lock}"))
 
 
 def _paths_conflict(untracked: str, changed: str) -> bool:
-    # 入れ子のリポジトリと登録済みworktreeは末尾`/`付きのディレクトリ1件で返る。  pyfltr: allow-comment
     untracked = untracked.rstrip("/")
     return untracked == changed or changed.startswith(f"{untracked}/") or untracked.startswith(f"{changed}/")
 
 
 def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
-    """統合先の`HEAD`から`new_head`までの差分のパスと衝突する未追跡ファイルを拒否する。
-
-    衝突は同じパス、差分のパスの祖先（未追跡の`a`と差分の`a/b`）、子孫（未追跡の`a/b`と差分のファイル`a`）とする。
-    統合先へ行う操作はfast-forwardだけなので、衝突しない未追跡ファイルは統合の結果を変えない。
-    `--force`でも外さない。未追跡ファイルは変更しない。
-    pyfltr: allow-comment
-    """
     _tracked, untracked = _worktree_status(target)
     if not untracked:
         return
@@ -206,6 +185,6 @@ def assert_target_untracked_clear(target: pathlib.Path, new_head: str) -> None:
         raise ValueError(
             Check.DATA.explain(
                 f"統合先の作業ツリーに、統合の差分のパスと衝突する未追跡ファイルがある: {target}: {conflicts}。"
-                "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じlane integrateを再実行する"
+                "統合先を変えずに止めた。担当外のファイルは削除せず統合先の外へ移して退避し、同じ`atk lane submit`を再実行する"
             )
         )

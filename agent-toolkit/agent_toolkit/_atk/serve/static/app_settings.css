@@ -1,7 +1,4 @@
-/* 設定の画面。項目の行・ホストごとの値・保存の操作は、画面に固有の部品として層componentsに置く。 pyfltr: allow-comment
-   画面の側（screens）に置く指定はない。共通の操作群（form-actions）の右寄せと間隔は従来のまま使う。 */
 @layer components {
-/* 分類ごとの区画。見出しは分類の一覧と同じ言葉なので、検索で複数の分類を並べる時だけ見せる。 pyfltr: allow-comment */
 .settings-group { position: relative; }
 .settings-content:not([data-searching="true"]) .settings-section-heading > h3 {
   position: absolute;
@@ -15,7 +12,6 @@
   border-radius: 50%;
 }
 
-/* 保存の結果の帯（ui-noticeのdata-band）。 pyfltr: allow-comment */
 .settings-status {
   box-sizing: border-box;
   background: var(--color-primary-quiet);
@@ -24,19 +20,16 @@
 .settings-content [role="alert"]:empty {
   display: none;
 }
-/* 索引と項目の2列（ui-grid）。 pyfltr: allow-comment */
 .settings-layout {
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
 }
-/* 分類の切替（ui-cluster）。 pyfltr: allow-comment */
 .settings-group-links {
   align-content: start;
   align-items: stretch;
 }
 .settings-nav > :is(select, .settings-guide) { display: none; }
 @media (width <= 48rem) {
-  /* 狭い幅では、分類の選択の横にその分類のガイドを置く。 pyfltr: allow-comment */
   .settings-nav:not([hidden]) { display: flex; align-items: center; }
   .settings-nav > .settings-group-picker { display: block; flex: 1; min-inline-size: 0; }
   .settings-nav > .settings-guide { display: inline-grid; flex: none; }
@@ -51,11 +44,9 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-/* 分類ごとの区画（ui-panelのdata-size="page"）。 pyfltr: allow-comment */
 .settings-content > section > a {
   font-size: var(--font-size-secondary);
 }
-/* 入力の欄（ui-fieldとui-field-inline）。 pyfltr: allow-comment */
 .settings-field:not([hidden]) { justify-items: start; }
 @media (width <= 48rem) {
   .settings-field:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
@@ -86,7 +77,6 @@
   .settings-group-links { flex-direction: column; }
 }
 
-/* 検索と分類の索引（ui-stack）。 pyfltr: allow-comment */
 .settings-screen .settings-index {
   align-content: start;
   min-inline-size: 0;
@@ -94,17 +84,15 @@
 .settings-screen :is(.settings-work, .settings-group-links) {
   overflow-wrap: anywhere;
 }
-.settings-screen .settings-group-links button { text-align: start; }
+.settings-screen .settings-group-links button { inline-size: 100%; text-align: start; }
 
 .settings-content details.settings-row {
   border-block-start: 1px solid var(--color-border);
 }
-/* pyfltr: allow-comment 検索で一部の行を隠した時も、見えている最初の行だけは罫線を引かない。 */
 .settings-content details.settings-row:not([hidden], [data-search-excluded]):not(.settings-row:not([hidden], [data-search-excluded]) ~ *) {
   border-block-start: 0;
 }
 .settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
-/* 開閉する項目の行（ui-disclosure-row）。 pyfltr: allow-comment */
 .settings-content details.settings-row > summary {
   display: flex;
   align-items: baseline;
@@ -112,14 +100,6 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.settings-content details.settings-row > summary::before {
-  flex: none;
-  content: "";
-  border-block: var(--event-disclosure-half-height) solid transparent;
-  border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
-}
-.settings-content details.settings-row[open] > summary::before { transform: rotate(90deg); }
-.settings-content details.settings-row > summary::-webkit-details-marker { display: none; }
 .settings-content details.settings-row > summary:hover,
 .settings-content details.settings-row[open] > summary {
   border-radius: var(--radius-small);
@@ -133,7 +113,6 @@
   font-weight: normal;
 }
 .settings-content details.settings-row[open] .settings-row-label { font-weight: var(--weight-label); }
-/* pyfltr: allow-comment 未保存の印は項目名の後ろに置き、値の右端を開いた時の入力欄の右端とそろえる。 */
 .settings-content .settings-current-values {
   order: 1;
   flex: 1 1 0;
@@ -162,7 +141,6 @@
 .settings-content .settings-row-body { display: grid; }
 .settings-content .settings-setting-details:empty { display: none; }
 
-/* ホストごとの値のラベルと欄（ui-field-grid）。 pyfltr: allow-comment */
 .settings-content .settings-host-rows { grid-template-columns: max-content minmax(0, 1fr); }
 .settings-content .settings-host-row { display: contents; }
 .settings-content .settings-host-row > label {
@@ -170,7 +148,6 @@
   font-weight: var(--weight-label);
 }
 .settings-content .settings-host-row > :not(label) { grid-column: 2; }
-/* 1つのホストの値の欄と補足（ui-cluster）。 pyfltr: allow-comment */
 .settings-content .settings-host-value {
   justify-content: flex-start;
   align-items: baseline;
@@ -180,14 +157,11 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-/* アカウントごとの設定（ui-subsection）。 pyfltr: allow-comment */
 .settings-content .account-settings:has([data-search-excluded]) { display: none; }
 .settings-content .settings-host-error { color: var(--color-warning); }
-/* pyfltr: allow-comment 工程別モデルの値は取得するまで長さが分からないため、短い値でも複数行の入力欄と同じ場所を取る。 */
 .settings-group[data-settings-group="models"] .settings-host-value {
   min-block-size: calc(3lh + 2 * var(--space-2) + 2px);
 }
-/* pyfltr: allow-comment 取得中の表示は入力欄と同じ高さと文字の大きさで中央に置き、取得の前後で行の高さとラベルの位置を変えない。 */
 .settings-content :is(.settings-host-value, .settings-field) > .inline-loading {
   display: inline-block;
   font-size: inherit;
@@ -195,7 +169,6 @@
 }
 .settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 .settings-content .settings-row-note[hidden] { display: none; }
-/* pyfltr: allow-comment 期限の予告を消した後も、直前の文が折り返した分だけ場所を残す。 */
 .settings-content .settings-temporary-form .settings-row-note[data-notice]:empty {
   display: block;
   visibility: hidden;
@@ -204,7 +177,6 @@
 .settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
 .settings-content .settings-row-result { scroll-margin-block: var(--space-1); }
 .settings-content .settings-item-form > .form-actions { align-items: baseline; }
-/* 全解除は保存の行の下の行頭に、内容の幅で置く。 pyfltr: allow-comment */
 .settings-content .settings-temporary-form > .form-actions-start { justify-self: start; }
 
 @media (width <= 48rem) {
@@ -220,7 +192,6 @@
   }
   .settings-screen .settings-nav { position: static; align-self: stretch; }
 }
-/* 区画の中の通知（取得失敗・提供元の警告）は、部品（ui-panel）が見出しと設定の行から同じ間隔で離す。 pyfltr: allow-comment */
 @media (width <= 48rem) {
   .settings-content details.settings-row > summary {
     flex-wrap: wrap;
@@ -241,21 +212,17 @@
   }
 }
 
-/* pyfltr: allow-comment 設定画面の入力欄は、全ての節でラベルの列の幅と入力欄の幅を1つの規則にそろえる。 */
 .settings-content {
   --settings-label-width: 12rem;
-  /* pyfltr: allow-comment 入力欄の右端を、閉じた行の値の右端とそろえる。 */
   --settings-control-width: 100%;
   --settings-row-width: 100%;
 }
 .settings-content .settings-host-rows { grid-template-columns: var(--settings-label-width) minmax(0, 1fr); }
-/* pyfltr: allow-comment ホスト名などの識別子は途中で折り返さない。ラベルの列に収まらない長さは省略し、全文はtitleで示す。 */
 .settings-content .settings-host-row > label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* pyfltr: allow-comment 複数の端末をまとめた見出しは端末名の間で折り返し、1つの端末名は省略する。 */
 .settings-content .settings-host-row > label:has(> .settings-host-name) {
   overflow: visible;
   white-space: normal;
@@ -277,7 +244,6 @@
     grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
   }
 }
-/* リポジトリの入力の並び（ui-stack）と、共有の値・ホストごとの値のまとまり（ui-fieldset）。 pyfltr: allow-comment */
 .settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form) {
   display: grid;
 }
@@ -309,7 +275,6 @@
   }
   .settings-content .settings-repository-host-fields > :not(.settings-field) { grid-column: 1 / -1; }
 }
-/* pyfltr: allow-comment 保存ボタンは入力欄の右端の下に置き、保存中と結果はその左に短く出して後続の行を押し出さない。 */
 .settings-content .form-actions.settings-form-actions {
   box-sizing: border-box;
   inline-size: var(--settings-row-width);
@@ -336,7 +301,6 @@
   }
   .settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
   .settings-content .form-actions.settings-form-actions { inline-size: var(--settings-control-width); }
-  /* pyfltr: allow-comment 狭い幅は保存とは別の操作を保存の下の行に分け、その出入りで保存ボタンを動かさない。 */
   .settings-content .form-actions.settings-form-actions:has(> .settings-form-start) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -344,7 +308,6 @@
   .settings-content .form-actions.settings-form-actions > .settings-form-start { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
   .settings-content .form-actions.settings-form-actions > .settings-item-result { grid-area: 1 / 1; justify-self: end; }
   .settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-area: 1 / 2; }
-  /* pyfltr: allow-comment 長い失敗の文は、ボタンの横の狭い欄ではなく、上の行に全幅で出す。 */
   .settings-content .form-actions.settings-form-actions:has(> .settings-form-start) > .settings-long-result:not(:empty) {
     grid-area: 1 / 1 / 2 / -1;
     justify-self: start;

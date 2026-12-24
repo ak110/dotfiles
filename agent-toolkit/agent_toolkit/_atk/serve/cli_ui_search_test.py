@@ -22,7 +22,6 @@ process.stdout.write(JSON.stringify({rows: entries, urls: fetchCalls.map(call =>
 """
     )
     assert not result["rows"]
-    # 表示していない一覧は、切り替えに備えて裏で用意するため（`view=`の取得）、数えない。  pyfltr: allow-comment
     shown = [url for url in result["urls"] if "view=" not in url]
     assert shown == ["/atk/api/entries?type=all&status=active&answered=all&period=4w&q=terminal&page=1"]
     assert result["state"] == "active"

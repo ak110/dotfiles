@@ -14,7 +14,7 @@ Codexのhook定義は、`pytools/_internal/codex_plugin_manifests.py`が許可�
 ## 配布時の採番
 
 タグや公開バージョンの衝突を防ぐため、プラグインの公開用バージョン番号は`.claude/skills/release-dotfiles/SKILL.md`「手順」のrelease branchでのみ更新する。
-採番のcommitは`develop`へ直接積まず、リリース後に`atk lane merge-release`で`develop`へ取り込む。
+採番のcommitは`develop`へ直接積まず、リリース後に`atk run-script merge-release`で`develop`へ取り込む。
 `develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 

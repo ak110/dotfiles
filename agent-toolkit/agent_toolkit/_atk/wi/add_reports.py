@@ -1,5 +1,3 @@
-"""run-skill報告の同期確認と、原稿冒頭の比較・表示、先送りの候補の表示。"""
-
 import contextlib
 import contextvars
 import dataclasses
@@ -36,20 +34,12 @@ from agent_toolkit._git import refs as _git_refs
 
 @dataclasses.dataclass(frozen=True)
 class RunReportGap:
-    """報告の同期を確認できなかった段階。  pyfltr: allow-comment
-
-    `reason`は段階ごとの固定の区分で、失敗の識別に使える。
-    `detail`は段階に固有の観測値（ファイル名、commitなど）で、失敗の調査に使う。
-    `confirmed_unsynced`は未同期を観測できた場合だけ真となる。
-    """
-
     reason: str
     detail: dict[str, object]
     confirmed_unsynced: bool = False
 
 
 _CANDIDATE_LIMIT = 5
-"""報告用UWIが見つからない時に示す、近い候補の上限件数。  pyfltr: allow-comment"""
 
 
 def _report_communication_gap(error: OSError | subprocess.SubprocessError) -> RunReportGap:
@@ -60,7 +50,6 @@ def _report_communication_gap(error: OSError | subprocess.SubprocessError) -> Ru
 
 
 def has_synced_run_report(private_notes: pathlib.Path, *, run_id: str) -> bool:
-    """当該実行の報告UWIが、保存本文と同じ内容でcommit・必要なpushへ到達したかを返す。  pyfltr: allow-comment"""
     return check_run_report_sync(private_notes, run_id=run_id) is None
 
 
@@ -73,11 +62,6 @@ def check_run_report_sync(
     weekly_slot: str | None = None,
     synced_names: list[str] | None = None,
 ) -> RunReportGap | None:
-    """同期済みなら`None`、未同期なら確認できなかった段階を返す。  pyfltr: allow-comment
-
-    報告は、CLIが保存時に書く実行ID（`run_id`）か週枠（`weekly_slot`）だけで見分ける。
-    条件に合う報告用UWIが複数あれば、最も同期に近い段階を返す。
-    """
     if not private_notes.is_dir():
         return RunReportGap("private-notesが無い", {"private_notes": str(private_notes)})
     with _wi_sync.repo_lock(private_notes, timeout=30):
@@ -349,11 +333,6 @@ _dry_run_warnings: contextvars.ContextVar[list[tuple[int, str]] | None] = contex
 
 
 def report_dry_run_result(check: str, target: str = "") -> None:
-    """dry-runの結果行を書く。同じdry-runで警告が出ていれば成功の行を出さず、警告の結果行にする。
-
-    判定は`saving_dry_run_output`が集めた警告で行い、警告の発生元ごとの分岐を持たない。
-    pyfltr: allow-comment
-    """
     suffix = f": {target}" if target else ""
     warnings = _dry_run_warnings.get()
     if not warnings:
@@ -371,15 +350,6 @@ def _output_directory() -> Callable[[], pathlib.Path]:
 
 @contextlib.contextmanager
 def saving_dry_run_output() -> Generator[Callable[[], pathlib.Path]]:
-    """dry-runの標準出力と標準エラーの警告を発生順に保存し、標準出力の最後に保存先を示す。
-
-    保存先のディレクトリを作る関数を渡し、冒頭の抽出を同じディレクトリへ置けるようにする。
-
-    レビュー担当へ先送りの候補を含む出力をファイルで渡せるよう、呼び出し元にリダイレクトさせずに保存する。
-    保存を終えてから標準出力へ書くため、保存に失敗した実行は表示を有効な結果として残さずに非0で終了する。
-    検証の失敗など本体が正常に終わらなかったときは、保存せずに受け取った出力をそのまま標準出力へ書く。
-    pyfltr: allow-comment
-    """
     buffer = io.StringIO(newline="")
     warnings: list[tuple[int, str]] = []
     directory = _output_directory()
@@ -451,7 +421,6 @@ def _deferral_rows(message: str) -> list[tuple[int, str, tuple[str, ...]]]:
             following = headings[index + 1][0].map if index + 1 < len(headings) else None
             start, end = token.map[0], following[0] if following is not None else len(lines)
             lines[start:end] = [""] * (end - start)
-    # 判定は可視部分の行で行い、表示は原稿の行のままにする（可視部分は`&page=1`などの実体参照を変える）  # pyfltr: allow-comment
     source_lines = body.split("\n")
     return [
         (offset + index + 1, source_lines[index].strip(), phrases)
@@ -469,7 +438,6 @@ _REVIEW_NOTICE_TAIL = (
 
 
 def appended_requirement_heading(message: str) -> str | None:
-    """追記原稿のうち、要件を足す追記の見出し（`## 追記:`で始まるH2）を返す。なければ`None`。  pyfltr: allow-comment"""
     for _token, heading in _markdown_headings.parse_headings(_frontmatter.normalize_newlines(message), 2):
         if heading.strip().startswith("追記:"):
             return heading.strip()
@@ -502,12 +470,10 @@ def print_body_length(body: str, source: str | None) -> None:
 
 
 def print_requirement_review_notice(reason: str, filename: str) -> None:
-    """エージェントがAWIの要件を変えうる保存をしたとき、別担当の検収が要ることを`情報:`行で示す。  pyfltr: allow-comment"""
     _outcome.report_info(f"要件を変えうる保存（{filename}、{reason}）。{_REVIEW_NOTICE_TAIL}")
 
 
 def print_deferral_candidates(messages: list[str], sources: list[str], *, previous: str | None = None) -> None:
-    """AWIの原稿ごとに先送りの候補を`情報:`の行で示す。候補がない原稿は何も出さない。"""
     for message, source in zip(messages, sources, strict=True):
         candidates = _deferral_rows(message)
         if previous is not None:

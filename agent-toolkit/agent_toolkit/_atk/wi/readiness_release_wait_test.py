@@ -1,5 +1,3 @@
-"""公開後の確認が、元の実装の公開を待つことを、実際のGitのリポジトリで確かめる。  pyfltr: allow-comment"""
-
 import datetime
 import json
 import pathlib
@@ -28,7 +26,7 @@ def _repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
         (path / "a").write_text(str(number), encoding="utf-8")
         git.commit_all(path, f"implementation {number}")
     _register(monkeypatch, path)
-    # 60秒の間は確かめ直さないので、次の判定までに61秒たったことにする。  pyfltr: allow-comment
+    # 60秒の間は確かめ直さないので、次の判定までに61秒たったことにする。 pyfltr: allow-comment(判断の理由)
     clock = iter(range(0, 10**9, 61))
     monkeypatch.setattr(time, "monotonic", lambda: float(next(clock)))
     return path
@@ -55,10 +53,6 @@ def _queue(tmp_path: pathlib.Path, commits: list[str], *, state: str = "adopted"
 
 
 def _reason(notes: pathlib.Path) -> str | None:
-    """着手できるならNoneを返す。  pyfltr: allow-comment
-
-    全体の判定、索引からの判定、候補の表が使う対象ごとの判定が一致することも確かめる。
-    """
     result = readiness.calculate_readiness(notes, None)
     entries = snapshot.scan_entries(notes)
     assert entries is not None

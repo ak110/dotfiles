@@ -139,7 +139,6 @@ def update_repositories(
     fields = {key for unit in config_repositories.SHARED_UNITS if set(unit) & shared_fields for key in unit}
     changes_shared = args.repos_subcommand != "set" or bool(fields)
     if shared_path is not None and item is not None and repo_id not in shared:
-        # 共有にない登録（共有へ移す前の端末側の登録）を変えるときは、共有へ登録してから端末側を書く。  pyfltr: allow-comment
         changes_shared = True
     short_name_argument = getattr(args, "short_name", None)
     if (
@@ -156,7 +155,6 @@ def update_repositories(
         return _ShortNameSaved(repo_id)
 
     if item is not None:
-        # 登録済みのcloneが無くなった後も、巡回の停止と共有の属性の変更はできるようにする。  pyfltr: allow-comment
         if args.repos_subcommand == "add" or args.path is not None or args.process_loop:
             _require_matching_origin(repo_id, item.get("path"))
         if args.branches is not None:
@@ -206,7 +204,6 @@ def update_repositories(
             raise ValueError(Check.MISTAKE.explain(f"同じリポジトリの端末登録が重複している: {repo_id}"))
         old_key, current = matches[0] if matches else (repo_id, None)
         if corrected_path is not None and isinstance(current, dict):
-            # 旧形式を読む受付を妨げないよう、パス以外は正規化しない。  # pyfltr: allow-comment
             config_repositories.parse_local_entry(old_key, current)
             entries[old_key] = {**current, "path": corrected_path}
         elif shared_path is None:

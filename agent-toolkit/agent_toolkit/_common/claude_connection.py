@@ -1,5 +1,3 @@
-"""Claudeの認証検出・環境隔離・起動設定を、CLIとSDKで共有する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -103,10 +101,8 @@ AUTH_ENV = frozenset(
 type ConnectionKind = Literal["inherit", "subscription", "credits", "payg", "api"]
 
 API_KINDS = frozenset({"credits", "payg"})
-"""API環境ファイルで接続する種別（有限のAPIクレジットと従量課金API）。"""
 
 LEGACY_API_KIND = "api"
-"""接続種別を区別する前に登録簿へ保存したAPI接続の種別。再開時に`credits`か`payg`へ読み替える。"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -159,14 +155,13 @@ def merge_settings(
     if startup_overrides is not None:
         for key, override in startup_overrides.items():
             current = settings.get(key)
-            # プラグインの有効・無効は親の指定へ重ね、親が有効にした他のプラグインを消さない。  pyfltr: allow-comment
             settings[key] = {**current, **override} if isinstance(current, dict) and isinstance(override, dict) else override
     inherited = settings.get("env")
     if isolate_auth and (
         "apiKeyHelper" in settings or "apiKeyHelper" in claude_settings_sources.setting_keys(cwd, project=project_settings)
     ):
-        # 継承する設定のhelperだけを空値で打ち消す。定義がないのに空値を渡すと、Claude Codeは
-        # helperの指定ありと扱い、Code Modeなどhelperと併用できない機能を無効にする（2.1.326で観測）。
+        # 定義がないのに空値を渡すと、Claude Codeはhelperの指定ありと扱い、Code Modeなどhelperと併用できない機能を無効
+        # にする（2.1.326で観測）。 pyfltr: allow-comment(外部制約)
         settings["apiKeyHelper"] = ""
     if key_helper_command is not None:
         settings["apiKeyHelper"] = key_helper_command
@@ -239,13 +234,10 @@ def subscription_available(
     platform: str = sys.platform,
     isolation_keys: frozenset[str] = AUTH_ENV,
 ) -> bool:
-    """OAuth環境またはClaude CodeのOAuth資格情報の存在を値の公開なしに判定する。"""
     environment = runtime_environment.environment() if env is None else env
     if environment.get("CLAUDE_CODE_OAUTH_TOKEN"):
         return True
     if platform == "darwin":
-        # CLI自身のauth statusを使い、CLAUDE_CONFIG_DIR別のKeychainエントリをCLIに解決させる。
-        # 公開仕様: https://code.claude.com/docs/en/cli-reference#cli-commands
         try:
             result = subprocess.run(
                 ["claude", "--settings", merge_settings(None, {}, None, isolation_keys=isolation_keys), "auth", "status"],
@@ -267,7 +259,6 @@ def subscription_available(
 
 
 def inherited_subscription(env: Mapping[str, str], *, cwd: str | pathlib.Path, parent: str | None) -> bool:
-    """認証を引き継ぐ起動がサブスクリプションになると確かめられるか。設定を読めなければ偽を返す。  pyfltr: allow-comment"""
     try:
         settings = _parent_values(parent)
         inherited = settings.get("env")
@@ -283,7 +274,6 @@ def clean_environment(
     *,
     isolation_keys: frozenset[str] = AUTH_ENV,
 ) -> dict[str, str]:
-    """親のAPI接続変数を除去する。OAuthはサブスクリプションの認証として維持する。"""
     return {key: value for key, value in env.items() if key not in isolation_keys}
 
 

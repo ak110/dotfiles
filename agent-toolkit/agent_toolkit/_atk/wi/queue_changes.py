@@ -1,8 +1,3 @@
-"""巡回の開始時集合と現在のWIキューを比べ、新着のAWIと新たに回答されたUWIを求める。
-
-PostToolUseの通知（`_hooks/process_wi_notifications`）が使う。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -17,15 +12,6 @@ from agent_toolkit._atk.wi.frontmatter import has_merge_branch, parse_frontmatte
 def scan(
     notes: pathlib.Path, sources: dict, notified: set[str]
 ) -> tuple[dict[str, list[str]], dict[str, tuple[str, list[str]]]]:
-    """未通知の変化を、通知の識別子（`<種類>:<ファイル名>`）から`[種類の表示, 対象repo, 項目]`への対応で返す。
-
-    スレッド形式のUWIは、未処理のユーザー投稿ごとに`uwi:<ファイル名>#<投稿ID>`を識別子とし、投稿ごとに1回届ける。
-
-    通知側は種類と対象repoが同じ項目をまとめ、件数を添えて1回だけ種類と対象repoを書く。
-
-    2つ目の戻り値は、投入元の会話（`submitter_session`）を持つ回答済みUWIを、投入元と同じ形の値の組で返す。
-    宛先の判定は呼び出し側が行う。  pyfltr: allow-comment
-    """
     configured = {(repo.repo_id, repo.branch): repo for repo in config.resolve_configured_repositories()}
     targets = []
     baselines = {}
@@ -57,7 +43,6 @@ def scan(
             elif (
                 kind == WI_TYPE_UWI
                 and token is not None
-                # スレッド形式は開始時に届け済みとした投稿の鍵だけを除き、後の投稿は基準によらず届ける。  pyfltr: allow-comment
                 and (token not in pending_at_start if "#" in token else identity in unanswered or identity not in baseline)
             ):
                 label = "新たに回答されたUWI"

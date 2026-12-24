@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 import re
@@ -66,10 +63,6 @@ async def test_start_explore_result_matches_delivered_role(
 
 @pytest.mark.asyncio
 async def test_start_uses_declared_launch_kind(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """`mode: explore`を宣言した`<役割名>.subagent.md`は`start_explore`と同じ軽量な起動条件で起動する。
-
-    起動条件はsession記録の`launch_kind`と、backendへ渡すシステム指示・許可ツールを決める種別で確かめる。
-    """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
@@ -103,10 +96,6 @@ async def test_standard_review_task_documents_launch_with_declared_kinds(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """定型の委譲を移した`<役割名>.subagent.md`は、`<役割名>.parent.md`が定める入力だけで`start`から起動し、宣言した起動条件と段位で動く。
-
-    起動条件が通常委譲へ戻ると読み取り専用の探索が規範とプロジェクト規範を読み込み、段位を誤ると監査を下位モデルで行う。
-    """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
@@ -206,7 +195,7 @@ def test_lane_owner_launch_with_wrong_value_is_rejected(
         launch_requests._validate_required_prompt_inputs(task_document, extra_params)
 
 
-def test_lane_launch_does_not_accept_or_deliver_a_start_timestamp(tmp_path: pathlib.Path) -> None:
+def test_lane_launch_does_not_deliver_a_start_timestamp(tmp_path: pathlib.Path) -> None:
     inputs = _observed_input_params("exec.subagent.md", tmp_path)
     path = pathlib.Path(inputs["所有登録"])
     original = "2026-10-08T00:38:16Z"
@@ -216,9 +205,6 @@ def test_lane_launch_does_not_accept_or_deliver_a_start_timestamp(tmp_path: path
     path.write_text(json.dumps(saved), encoding="utf-8")
     before = path.read_bytes()
     assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", inputs)
-    explicit = {**inputs, "レーン開始時刻": original}
-    with pytest.raises(ActionableError, match="宣言していない入力です: レーン開始時刻"):
-        launch_requests.builtin_task_prompt("exec", explicit)
     assert path.read_bytes() == before
 
 
@@ -259,9 +245,6 @@ async def test_lane_start_checks_worktree_before_launch(
     with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
         launch_requests.builtin_task_prompt("exec", params, cwd=str(first))
     assert record.read_bytes() == before
-    with pytest.raises(ActionableError, match="宣言していない入力です: レーン開始時刻"):
-        await mcp_tools.start(str(second), subagent_md_path="exec", extra_params={**params, "レーン開始時刻": original})
-    manager.start.assert_not_awaited()
     await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
     assert "レーン開始時刻:" not in manager.start.await_args.args[1]
     assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
@@ -337,9 +320,8 @@ async def test_reader_fit_public_start_accepts_declared_review_inputs(
     with pytest.raises(ActionableError, match="修正範囲"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=missing_scope)
     manager.start.assert_not_awaited()
-    with pytest.raises(ActionableError, match="宣言"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params={**params, "追加説明": "全体を再走査"})
-    manager.start.assert_not_awaited()
+    await mcp_tools.start(str(tmp_path), role=str(task), params={**params, "追加説明": "全体を再走査"})
+    assert "追加説明: 全体を再走査" in manager.start.await_args.args[1]
 
 
 @pytest.mark.asyncio
@@ -450,12 +432,12 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
             "引き継ぎ記録先": str(tmp_path / "handoff.md"),
             "round": "1",
         },
-        "wi-draft-review": {key: str(tmp_path / f"{key}.md") for key in ("原稿", "要求原本", "引き継ぎ記録先")},
+        "wi-draft-review": {key: str(tmp_path / f"{key}.md") for key in ("原稿", "要求の全文", "引き継ぎ記録先")},
         "refine-prompt": {"対象プロンプト": str(tmp_path / "prompt.md"), "シナリオ": "なし"},
     }
     inputs = additional_inputs[role] if role in additional_inputs else _observed_input_params(f"{role}.subagent.md", tmp_path)
     if role == "wi-draft-review":
-        for key in ("原稿", "要求原本"):
+        for key in ("原稿", "要求の全文"):
             pathlib.Path(inputs[key]).write_text("# 資料\n", encoding="utf-8")
     if role == "ui-ux-review":
         pathlib.Path(inputs["ユーザー像"]).write_text("## ユーザー像\n", encoding="utf-8")
@@ -467,7 +449,6 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
 @pytest.mark.parametrize("role", ["ui-ux-review", "usability-review"])
 @pytest.mark.asyncio
 async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path, monkeypatch, role):
-    """改名前の画面レビューの役割名は、同じ入力でも互換の解決をせず未知の役割として起動しない。  pyfltr: allow-comment"""
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
     manager_conversation.use(monkeypatch, manager)
     policy = tmp_path / "screen-policy.md"
@@ -488,7 +469,7 @@ async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path
         assert manager.start.await_args.args[0] == "review"
         assert f"対象HEAD: {inputs['対象HEAD']}" in manager.start.await_args.args[1].splitlines()
         return
-    with pytest.raises(ActionableError, match=f"accepted role name: {role}（役割名に対応する文書が無い）"):
+    with pytest.raises(ActionableError, match=f"役割を決められません: {role}（役割名に対応する文書が無い）"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     manager.start.assert_not_awaited()
 
@@ -498,7 +479,6 @@ async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path
 async def test_publication_start_migrates_only_toolkit_roles(
     reference: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """公開担当の旧役割名と改名前の配布パスだけを現行の役割へ解決する。外部の同名文書は拒否する。  pyfltr: allow-comment"""
     publication = launch_requests.resolve_task_document_path("publication")
     legacy = "session-termination"
     if reference == "更新済みのパス":
@@ -517,7 +497,7 @@ async def test_publication_start_migrates_only_toolkit_roles(
     manager_conversation.use(monkeypatch, manager)
     inputs = _observed_input_params(publication.name, tmp_path)
     if reference == "外部文書":
-        with pytest.raises(ActionableError, match="is not an agent-toolkit task document"):
+        with pytest.raises(ActionableError, match="agent-toolkitの役割文書ではありません"):
             await mcp_tools.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
         manager.start.assert_not_awaited()
         return
@@ -534,7 +514,7 @@ def test_wi_draft_review_requires_material_for_selected_stage(tmp_path: pathlib.
     document = launch_requests.resolve_task_document_path("wi-draft-review")
     path = tmp_path / "資料.md"
     path.write_text("# 資料\n", encoding="utf-8")
-    params = {name: str(path) for name in ("要求原本", "引き継ぎ記録先")}
+    params = {name: str(path) for name in ("要求の全文", "引き継ぎ記録先")}
     if stage is not None:
         params["確認段階"] = stage
     material = launch_requests_materials.WI_DRAFT_REVIEW_STAGE_MATERIALS[stage or "本文"]
@@ -562,7 +542,6 @@ def test_wi_draft_review_document_lists_declared_stages() -> None:
 async def test_ci_fix_start_marks_lane_and_delivers_slot_priority(
     kind: str, marked: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CI修正担当の起動だけが、起動本文から優先の印を導き、作業場のレーンへ統合時検証の印を置く。  pyfltr: allow-comment"""
     worktree = tmp_path / "lane"
     worktree.mkdir()
     record = lane_records.record_directory("/repo/.git", "develop") / "lane-20261208-000000-001.json"

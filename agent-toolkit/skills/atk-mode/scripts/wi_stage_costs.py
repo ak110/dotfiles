@@ -3,7 +3,7 @@
 `lane`はレーン担当のIDから、`period`は期間に統合を終えたレーンのすべてと、レーンを起動した主体（オーケストレーター）から集計する。
 担当の木と役割は`agents_server`の登録記録（`launcher_session_id`・`task_role`・`label`・`handoff_successor`）、
 トークンは各担当のセッション記録（Claude Codeのtranscript、Codexのrollout）から取る。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
+from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
@@ -96,8 +97,7 @@ def lane_instances(
 
     同じレーン識別子は統合と削除の後に別の割当で作り直されるため、統合までの担当を1回分とする。
     交代と担当の起動し直しは同じ所有登録を受け取るため、同じ1回分に入る。
-    `only`を渡すと、その担当と同じまとまりの記録だけを読む。
-    pyfltr: allow-comment
+    `only`を渡すと、その担当と同じまとまりの記録だけを読む。 pyfltr: allow-comment(判断の理由)
     """
 
     def group_key(item: _Session) -> str:
@@ -125,7 +125,11 @@ def lane_instances(
 
 
 def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetime.datetime) -> list[dict[str, Any]]:
+    """採用か不採用にした作業項目。束ねた代表は、費用を取り込みへ分けるために残し、`counted`で採用の件数から外す。
+    pyfltr: allow-comment(判断の理由)
+    """
     found = []
+    adopted: dict[str, dict[str, Any]] = {}
     for path in sorted(wi_dir.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")):
         try:
             text = path.read_text(encoding="utf-8")
@@ -144,7 +148,12 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
             if parsed is not None and wi_frontmatter.is_observation(parsed[0]):
                 continue
             merge = parsed is not None and wi_frontmatter.has_merge_branch(parsed[0])
+            if state[1] == "adopted":
+                adopted[path.name] = parsed[0] if parsed is not None else {}
             found.append({"name": path.name, "state": state[1], "at": at, "repo": repo[1] if repo else None, "merge": merge})
+    counted = wi_frontmatter.counted_adoptions(adopted, bundle_origins.read(wi_dir, adopted))
+    for wi in found:
+        wi["counted"] = wi["name"] in counted
     return found
 
 
@@ -158,8 +167,7 @@ def assign_wis(
 
     統合の出力の`processed_wis`にあるWIは、そのレーンへ付ける（複数のレーンにあれば最後に統合したレーン）。
     残りは、会話でそのWIに触れ、処理日時から統合までの差が最も小さいレーンへ付ける。
-    割り当てられないWIは返り値に残す。
-    pyfltr: allow-comment
+    割り当てられないWIは返り値に残す。 pyfltr: allow-comment(判断の理由)
     """
     owner: dict[str, tuple[datetime.datetime, int]] = {}
     for index, instance in enumerate(instances):
@@ -218,7 +226,7 @@ def launcher_costs(
     """レーンを起動した主体が直接起動した、レーン担当以外の担当（公開、WIの登録、回復・検収など）の期間内の消費。
 
     子孫は直下の担当の工程へ含める。母集団に入らなかったレーン担当（統合に至らないか期間外に統合）は、工程へ数えず別に返す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     children = _children(sessions)
     stages: dict[str, dict[str, Any]] = collections.defaultdict(_bucket)
@@ -257,7 +265,7 @@ def orchestrator_costs(
     """オーケストレーターの期間内のトークン、起こされた回数（turn）と、交代後の最初のturnの消費を集計する。
 
     最初のturnのうち交代で生じた分は、同じオーケストレーターの後のturnの中央値を引いた値を下限、最初のturn全体を上限とする。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     since, until = period
     rows = []
@@ -381,7 +389,6 @@ def _summarize(
 
 
 def period_costs(args: argparse.Namespace) -> dict[str, Any]:
-    # 配置が変わった時は索引を一度作り直し、変化が続くか照合できない場合は従来の個別探索を使う。  # pyfltr: allow-comment
     if not args.self_reviews:
         for _ in range(2):
             homes = _homes(args, indexed=True)
@@ -406,7 +413,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         warnings,
         "process-loopを動かしていない環境なら無視し、動かしていれば--state-dirか--supervisor-dirを確かめる",
     )
-    # スーパーバイザーは旧スケジューラーの記録を消す前にscheduler_idを自分の記録へ移す。  # pyfltr: allow-comment
     legacy_scheduler = supervisor.get("legacy_scheduler_id")
     scheduler_warnings: list[str] = []
     scheduler = _read_state(
@@ -418,7 +424,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     if not scheduler and isinstance(legacy_scheduler, str) and legacy_scheduler:
         scheduler = {"scheduler_id": legacy_scheduler}
     elif not supervisor:
-        # スーパーバイザーの記録があり旧IDを持たなければ、旧方式は使われていない。  pyfltr: allow-comment
         warnings += scheduler_warnings
     pruned_until = supervisor.get("orchestrators_pruned_until")
     pruned = (
@@ -432,12 +437,10 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         )
     sessions = load_registry(args.state_dir)
     cache: dict[str, _Usage] = {}
-    # 記録は会話のIDでたどるため、runnerの担当のIDを、その担当の会話のIDへ替える。  # pyfltr: allow-comment
     orchestrator_rows = [
         (conversation, entry)
         for entry in supervisor.get("orchestrators") or []
-        for conversation in sorted(agents_db.with_conversations([str(entry.get("session_id"))], args.state_dir))
-        if not agents_db.is_agent_id(conversation)
+        for conversation in _conversations(str(entry.get("session_id")), args.state_dir)
     ]
     if (args.table or args.summary) and not args.self_reviews and args.private_notes is None:
         homes.table_since = args.since
@@ -534,19 +537,10 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
             summary[mode]["self_reviews"] = wi_review_findings.self_review_costs(
                 items, receipts, lambda session_id: _cached(cache, session_id, homes)
             )
-    integration_ready_count = sum(
-        1
-        for lane in lanes
-        for sid in lane["lane_sessions"]
-        for stamp, phase in _cached(cache, sid, homes).markers
-        if phase == "integration_ready" and period[0] <= stamp < period[1]
-    )
     return {
         "kind": "wi-stage-costs-period",
         "api_cost": api_cost_result,
-        "quota_efficiency": quota_efficiency(
-            args.state_dir, period[0], period[1], api_cost_result, integration_ready_count, warnings
-        ),
+        "quota_efficiency": quota_efficiency(args.state_dir, period[0], period[1], api_cost_result, warnings),
         "since": _iso(period[0]),
         "until": _iso(period[1]),
         "warnings": warnings,
@@ -594,7 +588,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
 
 def _self_review_receipts(args: argparse.Namespace, homes: _RecordSources) -> dict[str, list[draft_review_rounds._Receipt]]:
     roots = args.record_root or [homes.claude / "projects", *session_record_paths.codex_record_roots(homes.codex)]
-    # 索引は`review-second-round`と同じ名前で、`--state-dir`の下に置く。  pyfltr: allow-comment
     index = args.state_dir / "session-review" / "draft-review-index" / draft_review_rounds.index_path(roots).name
     return wi_review_findings.collect_receipts(roots, index)
 
@@ -727,8 +720,7 @@ def _places(
     args: argparse.Namespace, api_cost: dict[str, Any], warnings: list[str]
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """この場所と、`--remote`で受け取った場所の集計。期間が違うか読めない場所は、理由を付けて受け取れない場所へ回す。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     by_account = weekly_quota_percent_by_account(args.state_dir, args.since, args.until, warnings)
     local = place_summary(api_cost, by_account, args.host, args.since, args.until)
@@ -751,6 +743,43 @@ def _places(
     return places, excluded
 
 
+def _conversations(session_id: str, state_dir: pathlib.Path) -> list[str]:
+    return [
+        value for value in sorted(agents_db.with_conversations([session_id], state_dir)) if not agents_db.is_agent_id(value)
+    ]
+
+
+def _requested_lanes(args: argparse.Namespace) -> list[dict[str, Any]]:
+    sessions = load_registry(args.state_dir)
+    homes = _homes(args)
+    cache: dict[str, _Usage] = {}
+    lanes = []
+    done: set[str] = set()
+    missing = []
+    for requested in args.agents_session_id:
+        conversations = _conversations(requested, args.state_dir)
+        measured = bool(done.intersection(conversations))
+        for session_id in conversations:
+            if session_id in done:
+                continue
+            instances = lane_instances(sessions, homes, cache, only=session_id) if session_id in sessions else []
+            chain = next(
+                (item["sessions"] for item in instances if session_id in item["sessions"]), lane_chain(sessions, session_id)
+            )
+            if not any(_cached(cache, member, homes).turns for member in chain):
+                continue
+            measured = True
+            done.update(chain)
+            lane = lane_costs(sessions, chain, homes, cache)
+            lane["review_reruns"] = review_reruns([dict(review, lane=chain[0]) for review in lane["reviews"]])
+            lanes.append(lane)
+        if not measured:
+            missing.append(requested)
+    if missing:
+        raise ValueError(f"担当の会話の記録が見つからない: {', '.join(missing)}")
+    return lanes
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "period" and (args.remote or args.exclude) and not args.table:
@@ -761,21 +790,7 @@ def main(argv: list[str] | None = None) -> int:
     args.state_dir = args.state_dir or _state_paths.state_dir()
     try:
         if args.command == "lane":
-            sessions = load_registry(args.state_dir)
-            homes = _homes(args)
-            cache: dict[str, _Usage] = {}
-            lanes = []
-            done: set[str] = set()
-            for session_id in args.agents_session_id:
-                if session_id in done:
-                    continue
-                instances = lane_instances(sessions, homes, cache, only=session_id) if session_id in sessions else []
-                chain = next((item["sessions"] for item in instances if session_id in item["sessions"]), [session_id])
-                done.update(chain)
-                lane = lane_costs(sessions, chain, homes, cache)
-                lane["review_reruns"] = review_reruns([dict(review, lane=chain[0]) for review in lane["reviews"]])
-                lanes.append(lane)
-            result: dict[str, Any] = {"kind": "wi-stage-costs-lane", "lanes": lanes}
+            result: dict[str, Any] = {"kind": "wi-stage-costs-lane", "lanes": _requested_lanes(args)}
         else:
             args.supervisor_dir = args.supervisor_dir or args.state_dir / "process-loop" / "supervisor"
             args.scheduler_state = args.scheduler_state or args.state_dir / "process-loop" / "state.json"

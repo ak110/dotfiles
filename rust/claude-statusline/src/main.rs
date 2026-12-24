@@ -1,10 +1,5 @@
-//! Claude Code statusLine 用CLIエントリポイント。
-//!
-//! 第1引数でモードを選択する。単一バイナリに2モードを持たせる理由は、GitHub Releaseの
-//! 配布アセットを1個に抑え、post_apply側のダウンロード・配置ロジックを単純化するため。
-//!
-//! - `statusline`: セッション状況とagents_server sessionを表示する
-//! - `agy-statusline`: Antigravity CLIのstatuslineをClaude Codeと同じ体裁で表示する
+//! 単一バイナリに2モードを持たせる理由は、GitHub Releaseの配布アセットを1個に抑え、post_apply側のダウンロード・配置ロジ
+//! ックを単純化するため。 pyfltr: allow-comment(判断の理由)
 
 mod agents_server;
 mod agy;

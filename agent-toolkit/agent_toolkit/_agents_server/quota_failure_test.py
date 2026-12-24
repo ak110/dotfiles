@@ -1,5 +1,3 @@
-"""利用上限・残高不足の判定を、agents_serverの生成コードが作った`error`で確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -19,7 +17,6 @@ _NOW = samples.WEEKLY_RESETS_AT - 4 * 86400.0
 
 
 def _legacy(error: dict) -> dict:
-    """接続ごとの判定の構造化欄を持たない、旧版のagents_serverが作った形。  pyfltr: allow-comment"""
     return {key: value for key, value in error.items() if key != quota_failure.CONNECTION_DETAILS_KEY}
 
 
@@ -44,9 +41,7 @@ def test_compound_failure_is_classified_per_connection(
         assert (subscription.limit_type, subscription.resets_at) == ("seven_day", _WEEKLY_ISO)
         assert failure.limit_type == "seven_day"
     else:
-        # 旧来の形の本文は上限の種類と解除予定を構造で持たないため、読取側は既定の間隔に倒す。  # pyfltr: allow-comment
         assert (subscription.limit_type, subscription.resets_at) == (None, None)
-    # 残高不足の接続は解除予定を持たないため、どれか1つが回復しうる既定の間隔の後までengineを外す。  # pyfltr: allow-comment
     assert failure.retry_at(_NOW, 1800) == _NOW + 1800
 
 
@@ -120,7 +115,6 @@ def test_single_failures_of_each_engine_are_classified() -> None:
 def test_structured_details_do_not_change_engine_availability(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, subscription_first: bool
 ) -> None:
-    """全不成立の`error`に足した構造化欄は、同じ`error`を読む可用性の判定の結果を変えない。  pyfltr: allow-comment"""
     error = samples.compound_error(monkeypatch, tmp_path, subscription_first=subscription_first)
 
     def reason(value: dict) -> tuple[str | None, bool]:

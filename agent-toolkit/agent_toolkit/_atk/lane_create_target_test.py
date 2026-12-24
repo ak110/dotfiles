@@ -18,10 +18,6 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_integration_worktree_limit_counts_candidates_of_registered_upstream_branch(tmp_path, monkeypatch, capsys):
-    """系統を登録したリポジトリでは、作業branchでなくupstreamの登録した系統の候補数で上限を算出する。
-
-    作業branchのまま数えると候補が0件になり、上限が1へ下がって2本目以降を作れなかった。  pyfltr: allow-comment
-    """
     monkeypatch.setenv(lane.SESSION_ENV, "lane-registered-upstream")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="develop_x", commit_message="初期状態")
     target = tmp_path / "integration"
@@ -69,7 +65,6 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
     assert record["base_branch"] == "process-loop" and record["initial_head"] == target_head
     record_path = pathlib.Path(record["record_path"])
     saved = record_path.read_bytes()
-    # 統合先の異なる割当は別の登録になり、上限1の番号を占める元の割当を変えない。  pyfltr: allow-comment
     code, _, stderr = _invoke(capsys, "create", "--integration-worktree", str(repo), *fixed)
     assert code == 2 and "空き番号が無い" in stderr
     assert record_path.read_bytes() == saved
@@ -97,7 +92,6 @@ def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, 
         assert record_path.read_bytes() == saved
         assert git_repository.git_output(record["worktree"], "rev-parse", "HEAD") == target_head
     git_repository.run_git(repo, "worktree", "move", str(moved), str(target))
-    # 作った会話と別の会話も、同じ割当識別子で同じ登録を引き継ぐ。  pyfltr: allow-comment
     code, reused, stderr = _invoke(capsys, *create, "--session-id", "replacement")
     assert code == 0 and reused["reused"] and reused["integration_worktree"] == str(target), stderr
     assert reused["record_path"] == str(record_path) and record_path.is_file()
@@ -137,7 +131,6 @@ def test_allocation_beyond_the_limit_keeps_its_id_when_recreated(tmp_path, monke
     source_path = None
     if prior != "absent":
         code, old, stderr = _invoke(capsys, "create", "--repo", str(repo), "--base-branch", "main", *fixed)
-        # 上限外の番号は空き番号へ置き、割当識別子は保つ。  pyfltr: allow-comment
         assert code == 0 and old["lane"] == lane_id and old["display_lane"] == "lane-01", stderr
         area = pathlib.Path(old["worktree"])
         (area / "pending").write_text("未統合の成果\n", encoding="utf-8")
@@ -146,7 +139,6 @@ def test_allocation_beyond_the_limit_keeps_its_id_when_recreated(tmp_path, monke
             git_repository.run_git(repo, "worktree", "remove", str(area))
         source_path = pathlib.Path(old["record_path"])
         if prior == "transfer_branch":
-            # 作った会話と別の会話が、同じ割当識別子で成果を引き継ぐ。  pyfltr: allow-comment
             extra = ("--session-id", "replacement")
 
     code, result, stderr = _invoke(capsys, "create", "--integration-worktree", str(repo), *fixed, *extra)
@@ -175,7 +167,7 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     info = json.loads(record.read_bytes())
     info.update(integration={"phase": "finalized"}, processed_wis=[done])
     record.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-    code, recovered, stderr = _invoke(capsys, "recover", "--lane", original)
+    code, recovered, stderr = _invoke(capsys, "delete", "--suspend", "--lane", original)
     assert code == 0 and recovered["recovered"][0]["head"] == pending, stderr
     assert not area.exists() and record.is_file()
     code, repair, stderr = _invoke(capsys, *base, ci, "--wi", lane_wi(ci))
@@ -190,9 +182,9 @@ def test_partial_lane_can_lend_one_slot_to_ci_then_resume(tmp_path, monkeypatch,
     )
     code, integrated, stderr = _invoke(
         capsys,
-        "integrate",
-        "--record",
-        repair["record_path"],
+        "submit",
+        "--lane",
+        repair["lane"],
         "--reviewed-head",
         repaired,
     )
@@ -211,7 +203,6 @@ _REPO_WI = "20261205-081038-001.md"
 
 
 def test_repo_below_the_worktree_top_is_rejected_without_resources(tmp_path, monkeypatch, capsys):
-    """作業ツリーの配下を`--repo`に渡すと、登録も作業ツリーも作らずに最上位を示して止まる。  pyfltr: allow-comment"""
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     (repo / "sub").mkdir()
@@ -233,7 +224,6 @@ def test_repo_below_the_worktree_top_is_rejected_without_resources(tmp_path, mon
 
 
 def test_bare_repository_with_explicit_worktree_is_accepted(tmp_path, monkeypatch, capsys):
-    """bare repoは作業ツリーを持たないため、`--worktree`の作成先と組めば`--repo`に渡せる。  pyfltr: allow-comment"""
     monkeypatch.setenv(lane.SESSION_ENV, "lane-target-worktree")
     source = git_repository.init_repository(tmp_path / "source", initial_branch="main", commit_message="初期状態")
     bare = tmp_path / "bare.git"

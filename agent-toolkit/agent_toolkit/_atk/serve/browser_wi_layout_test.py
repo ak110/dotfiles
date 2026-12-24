@@ -81,7 +81,6 @@ async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_ha
         for fragments in geometry["bounds"]
     ), geometry
     await row.locator(".entry-select").click()
-    # pyfltr: allow-comment 詳細のキーと値の欄は`atk wi show`と同じ保存値で示す（一覧の列は共通の日時の書式）。
     await expect(page.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02T00:00:10+00:00")
 
 
@@ -178,8 +177,6 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     assert row_box is not None
     kind_box = await row.locator(".entry-kind").bounding_box()
     assert kind_box is not None
-    # pyfltr: allow-comment 狭幅では行を段に組み（ファイル名／ラベル・種別・リポジトリ／タイトル）、
-    # pyfltr: allow-comment 横スクロールせずに全ての列を読める。
     assert filename_box["y"] < status_box["y"] < summary_box["y"]
     assert abs(status_box["y"] - kind_box["y"]) < status_box["height"]
     assert abs(status_box["y"] - target_box["y"]) < status_box["height"]
@@ -218,7 +215,6 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
 async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     browser_harness: _BrowserHarness,
 ) -> None:
-    """共通エラーをキーボードで消去し、後続の失敗で再表示できることを検証する。"""
     page = browser_harness.page
     await page.set_viewport_size({"width": 390, "height": 844})
     await page.goto(browser_harness.base_url + "/")
@@ -391,7 +387,6 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_entry_counts_scroll_with_the_list(browser_harness: _BrowserHarness) -> None:
-    """件数の行は一覧と一緒に流れ、画面の切替だけが残る。  pyfltr: allow-comment"""
     page = browser_harness.page
     await page.set_viewport_size({"width": 1280, "height": 360})
     await page.goto(browser_harness.base_url + "/")
@@ -598,6 +593,27 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_detail_header_icons_show_no_labels_on_a_phone_as_the_user_asked(
+    browser_harness: _BrowserHarness, browser: playwright.async_api.Browser
+) -> None:
+    # ユーザーの指定（20261224-204314-269.md）。 pyfltr: allow-comment(判断の理由)
+    context = await browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    try:
+        page = await context.new_page()
+        await page.goto(browser_harness.base_url + "/")
+        await page.locator('.entry-select[data-key="awi.md"]').tap()
+        assert await page.evaluate("matchMedia('(hover: none)').matches")
+        actions = page.locator("#detail-scroll-actions")
+        for name in ("ファイル名をコピー", "先頭へ", "末尾へ"):
+            button = actions.get_by_role("button", name=name, exact=True)
+            await playwright.async_api.expect(button).to_be_visible()
+            assert await button.evaluate("node => getComputedStyle(node, '::after').content") == "none"
+            assert await button.evaluate("node => node.getBoundingClientRect().width") <= 48
+    finally:
+        await context.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_active_awi_detail_highlights_edit_without_highlighting_adoption(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
@@ -651,7 +667,6 @@ async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_har
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_row_link_reads_out_the_shown_repository_name(browser_harness: _BrowserHarness) -> None:
-    """一覧の行のリンクとリポジトリのセルは、表示と同じ文字を読み上げ、画面に出ないURLを読ませない。  pyfltr: allow-comment"""
     page = browser_harness.page
     _entry_path(browser_harness.root, "20251201-235500-009.md").write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: example.test/team/solo\n---\n\n# 略称だけの行\n", encoding="utf-8"

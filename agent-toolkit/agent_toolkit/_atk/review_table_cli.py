@@ -25,6 +25,7 @@ from agent_toolkit._review.review_table_format import (
     _COLUMN_COUNT,
     _TRACK_INPUT_VALUES,
     _TRACK_READ_VALUES,
+    DISPOSITION_VALUES,
     LEVEL_VALUES,
     RECHECK_VERDICTS,
     _decode_cell,
@@ -32,6 +33,7 @@ from agent_toolkit._review.review_table_format import (
     _parse_text,
     _require_issue_text,
     _row_position,
+    decision_body,
     mark_issue,
 )
 from agent_toolkit._review.table_inputs import require_repair_decisions
@@ -64,7 +66,6 @@ def _add_cell_options(parser: argparse.ArgumentParser, option: str, description:
 
 
 def _read_cell_file(option: str, raw_path: str) -> str:
-    """セル本文を記載したファイルをUTF-8で読む。"""
     path = Path(raw_path).expanduser()
     try:
         return path.read_text(encoding="utf-8")
@@ -98,7 +99,6 @@ def _required_value(args: argparse.Namespace, option: str) -> str:
 
 
 def _read_add_items(raw_path: str, round_value: str, track: str) -> list[list[str]]:
-    """UTF-8 JSON配列の指摘本文とレベルを、共通round・trackの行へ変換する。"""
     guidance = "--items-fileへlocation・issueを必須とし、levelを省略できる非空JSON配列をUTF-8で保存して指定する"
     try:
         items = json.loads(_read_cell_file("--items-file", raw_path))
@@ -203,11 +203,12 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         _add_cell_options(respond_parser, name, description)
     _add_cell_options(respond_parser, "response", "対応要とした指摘へ記録する対応内容")
     _add_cell_options(respond_parser, "no-response-reason", "対応不要とした指摘へ記録する理由")
-    _add_cell_options(
-        respond_parser,
-        "decision",
-        "修正前に単独で記録する採否本文（--row-idで行を指定する。例: 採否: 採用）",
+    respond_parser.add_argument(
+        "--decision",
+        choices=DISPOSITION_VALUES,
+        help="採否。--row-idの行へ、応答の前に単独で、または応答と一緒に記録する。",
     )
+    _add_cell_options(respond_parser, "decision", "採否の理由（任意。書き方は問わない）")
     recheck_parser = _atk_help.add_command(
         sub,
         "recheck",
@@ -255,6 +256,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     )
     show_parser.add_argument(
         "--format",
+        type=lambda value: "jsonl" if value == "json" else value,
         choices=("tsv", "jsonl", "summary"),
         default="tsv",
         help="出力形式。tsvは先頭にrow-idを付けたTSV、jsonlはrow-idとデコード済み各列のJSON Lines。"
@@ -326,13 +328,15 @@ def dispatch(args: argparse.Namespace) -> int:
                 next_action="--row-id・--round・--track・--location-file・--issue-fileのいずれかで行を指定する",
             )
         decision = None
-        if args.decision_file is not None:
+        if args.decision is not None or args.decision_file is not None:
             if args.row_id is None:
                 raise _ActionableError(
                     Check.MISTAKE.explain("採否の記録には--row-idが必要である"),
-                    next_action="--row-idと--decision-fileを指定する",
+                    next_action="--row-idと--decisionを指定する",
                 )
             decision = _cell_value(args, "decision")
+            if args.decision is not None:
+                decision = decision_body(args.decision, decision)
             if args.response_file is None and args.no_response_reason_file is None:
                 return record_decision(args.path, args.row_id, decision)
         return respond(

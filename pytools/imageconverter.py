@@ -28,13 +28,8 @@ _TYPE_SUFFIXES = {"jpeg": ".jpg", "png": ".png", "webp": ".webp"}
 _WILDCARD_CHARS = ("*", "?", "[")
 
 _NON_JPEG_TARGET_MODES = frozenset({"L", "LA", "RGB", "RGBA"})
-"""PNGとWebPの出力でメタデータ除去の往復へ渡すモード。
-
-`np.asarray`と`PIL.Image.fromarray`の往復でモードが変わらず、どちらの形式も保存できる。
-"""
 
 _LUMINANCE_MODES = frozenset({"1", "L", "LA", "La", "I", "I;16", "F"})
-"""単一の輝度チャンネルで画素を表す画像モード。透過情報の有無に応じて`L`と`LA`へ変換する。"""
 
 OutputType = typing.Literal["jpeg", "png", "webp"]
 EventSeverity = typing.Literal["warning", "error"]
@@ -48,28 +43,6 @@ class ConvertSummary:
 
 
 def open_image_with_exif(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
-    """EXIF情報に従い回転補正した画像と寛容モードフラグを返す。
-
-    Pillow 12.xはPNG補助チャンク（tEXtなど）のCRCが不整合だと、`LOAD_TRUNCATED_IMAGES`が初期値の`False`のとき
-    `UnidentifiedImageError`を送出して`Image.open`が失敗するが、ImageMagickなどの他ツールでは警告レベルで読み込めるケースがある。
-    まず通常モード（`LOAD_TRUNCATED_IMAGES = False`）で`PIL.Image.open`を試み、
-    シグネチャ判定または本体読み込みで失敗した場合のみ
-    `PIL.ImageFile.LOAD_TRUNCATED_IMAGES = True`へ切り替えて再試行する。再試行で成功した場合は
-    第2戻り値を`True`として返す。
-
-    `PIL.ImageOps.exif_transpose`が例外を送出した場合は元画像のコピーへフォールバックする。
-
-    Raises:
-        PIL.UnidentifiedImageError: `Image.open`段階で発生し、寛容モードでも回復しなかった場合に伝播する。
-            「非画像」を示す。
-        OSError: `Image.open`または`img.load`段階で発生し、寛容モードでも回復しなかった場合に元の例外型のまま伝播する。
-            シグネチャ判定は通過したが本体読み込みに失敗したことを示す。
-        SyntaxError: `img.load`段階で発生し、寛容モードでも回復しなかった場合に同様に伝播する。
-
-    Returns:
-        `(image, used_truncated_fallback)`のタプル。第2要素が`True`のとき、
-        Pillowが通常モードで読み込みに失敗し寛容モードへフォールバックしたことを示す。
-    """
     with contextlib.ExitStack() as images:
         used_fallback = False
         img: PIL.Image.Image | None = None
@@ -98,7 +71,6 @@ def open_image_with_exif(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
 
 @contextlib.contextmanager
 def _truncated_images_enabled() -> typing.Generator[None]:
-    """`PIL.ImageFile.LOAD_TRUNCATED_IMAGES` を True にして実行するコンテキスト。"""
     prev = PIL.ImageFile.LOAD_TRUNCATED_IMAGES
 
     PIL.ImageFile.LOAD_TRUNCATED_IMAGES = True  # ty: ignore[invalid-assignment]
@@ -165,12 +137,9 @@ def main() -> None:
 
 def _expand_target(target: str) -> list[pathlib.Path]:
     if any(c in target for c in _WILDCARD_CHARS):
-        # Windowsの`cmd`は`*`を展開しないため、Linuxシェル相当の展開をPython側で行う。
-        # `**`を書けば再帰、`*`なら非再帰の挙動になる。
         results: list[pathlib.Path] = []
         for raw in glob.glob(target, recursive=True):
             path = pathlib.Path(raw)
-            # `*`の非再帰仕様を保つため、ワイルドカード由来のディレクトリは再帰展開しない。
             if path.is_file():
                 results.append(path)
         return results
@@ -195,27 +164,6 @@ def convert_directory(
     progress: tqdm.tqdm | None = None,
     log_root: pathlib.Path | None = None,
 ) -> ConvertSummary:
-    """ディレクトリまたは単一ファイルの画像を変換する。
-
-    ディレクトリを渡した場合は配下を再帰探索する。ファイルを渡した場合はその1件を処理する。
-    `_IGNORE_SUFFIXES`に該当する拡張子はスキップする。
-
-    Args:
-        target_path: 処理対象のディレクトリまたはファイル。
-        output_type: 出力形式。
-        max_width: 出力最大幅（これを超える場合は縮小する）。
-        max_height: 出力最大高さ（これを超える場合は縮小する）。
-        jpeg_quality: JPEG出力時の品質。
-        repack_png: PNG入力時にwandで再パックしてメタデータを除去する。
-        remove_failed: 変換に失敗したファイルを削除する。
-        progress: 呼び元で作成済みのtqdm。未指定なら内部で作成する。
-        log_root: 進捗ログのパス表示で起点にするディレクトリ。指定時はPOSIX区切りの
-            相対パスで表示する。未指定時は絶対パスのまま表示する。
-
-    Returns:
-        画像変換の集計結果（`ConvertSummary`）。`events`は警告・失敗イベント一覧、
-        `success_count`は変換成功（warning含む）数。
-    """
     if target_path.is_file():
         candidates: list[pathlib.Path] = [target_path]
     else:
@@ -278,17 +226,10 @@ def convert_paths(
 
 
 def _normalize_mode(img: PIL.Image.Image, output_type: OutputType) -> PIL.Image.Image:
-    """メタデータ除去の往復で保たれ、出力形式が保存できるモードへ変換した画像を返す。  pyfltr: allow-comment
-
-    メタデータの除去は画素を`numpy`配列へコピーしてから画像を組み直す。`PIL.Image.fromarray`は
-    配列の形状と要素型だけからモードを推定するため、往復の入力を推定結果が元と一致する
-    モードへ限定する。限定しないと、`CMYK`はJPEGが保存できない`RGBA`として再構成され、
-    パレット画像は索引値を輝度とする`L`になって色を失う。
-
-    JPEGはアルファチャンネルと4チャンネルの色空間を保存しないため、輝度だけを持つ入力を`L`へ、
-    それ以外を`RGB`へ変換する。PNGとWebPでは`_NON_JPEG_TARGET_MODES`へ限定し、透過情報を持つ入力を
-    `LA`または`RGBA`へ、持たない入力を`L`または`RGB`へ変換する。
-    16bitの`I;16`と1bitの`1`もこの集合の外にあるため、この変換で8bitの`L`になる。
+    """`PIL.Image.fromarray`は配列の形状と要素型だけからモードを推定するため、往復の入力を推定結果が元と一致する
+    モードへ限定する。
+    限定しないと、`CMYK`はJPEGが保存できない`RGBA`として再構成され、パレット画像は索引値を輝度とする`L`になっ
+    て色を失う。 pyfltr: allow-comment(外部制約)
     """
     if output_type == "jpeg":
         target = "L" if img.mode in _LUMINANCE_MODES else "RGB"
@@ -313,20 +254,11 @@ def _convert_one(
     remove_failed: bool,
     log_root: pathlib.Path | None = None,
 ) -> tuple[ConvertEvent | None, bool]:
-    """1ファイル分の変換処理。  pyfltr: allow-comment
-
-    Returns:
-        `(event, ok)`のタプル。`ok`は処理成功（warning含む）を示す。
-        - 変換成功時: `(None, True)`、寛容モードフォールバック時は`(warning_event, True)`
-        - 非画像と判定されてスキップした場合: `(None, False)`、拡張子が画像のものなら`(warning_event, False)`
-        - 画像認識後の変換失敗時: `(error_event, False)`
-    """
     save_path = path.with_suffix(suffix)
     temp_path = path.parent / f"{secrets.token_urlsafe(8)}{suffix}"
     temp_png_path = path.parent / f"{secrets.token_urlsafe(8)}.png"
     repacking = False
     try:
-        # 大文字小文字を区別しない環境では、拡張子の表記だけが違う出力先は変換元自身を指す。  pyfltr: allow-comment
         in_place = save_path.exists() and save_path.samefile(path)
         if repack_png and path.suffix.lower() == ".png":
             repacking = True
@@ -373,10 +305,8 @@ def _convert_one(
     except Exception as e:  # noqa: BLE001  # 変換失敗を記録して失敗件数へ数える
         temp_path.unlink(missing_ok=True)
         temp_png_path.unlink(missing_ok=True)
-        # 権限や空き容量などの失敗は画像の破損ではないため、`remove_failed`でも原本を残す。  pyfltr: allow-comment
         if not _is_corrupt_png(e) if repacking else isinstance(e, OSError) and e.errno is not None:
             remove_failed = False
-        # Pillowが画像と認識したファイルのみ変換失敗扱いで`remove_failed`に従って削除する。
         disposition = ("原本を削除します。バックアップから復元してください。") if remove_failed else "原本を保持します。"
         message = (
             f"convert failed ({e})。"
@@ -404,11 +334,6 @@ def _convert_one(
 
 
 def _format_log_path(path: pathlib.Path, log_root: pathlib.Path | None) -> str:
-    """進捗ログのパス表示を整形する。
-
-    ``log_root`` が指定され、かつ ``path`` がその配下にある場合のみPOSIX区切りの
-    相対パスへ変換する。それ以外は絶対パス文字列をそのまま返す。
-    """
     if log_root is None:
         return str(path)
     try:
@@ -429,10 +354,6 @@ def _require_wand() -> None:
 
 
 def _is_corrupt_png(error: Exception) -> bool:
-    """`_repack_png`の失敗が、入力したPNGの破損によるかを判定する。  pyfltr: allow-comment
-
-    途中で切れたPNGなど、ImageMagickが理由を示さず読取に失敗した時は、wandが`WandRuntimeError`を送る。
-    """
     import wand.exceptions
 
     return isinstance(
@@ -459,7 +380,8 @@ def _repack_png(input_path: pathlib.Path, output_path: pathlib.Path) -> None:
             try:
                 img.save(filename=str(output_path))
             except Exception as error:
-                # 書き込みの失敗も破損と同じ`CoderError`で届くため、読めた後の失敗は別の型にする。  pyfltr: allow-comment
+                # 書き込みの失敗も破損と同じ`CoderError`で届くため、読めた後の失敗は別の型にする。
+                # pyfltr: allow-comment(外部制約)
                 raise OSError(str(error)) from error
 
 

@@ -1,10 +1,3 @@
-"""managed-temp（管理対象一時ディレクトリ）の作成、セッションのmanaged-tempの解決、回収と期限掃引を責務別のサブモジュールに持つパッケージ。
-
-領域は一時root直下の実体だけで管理し、登録簿・管理情報・ロックを新たに作成しない。
-パッケージ外の呼び出し元が使う名前だけを定義元から再exportする。
-"""
-
-# pyfltr: allow-comment 旧update-dotfilesは更新後のelevationを旧プロセスで読み込む。再exportの実装は参照時まで読み込まない。
 lazy from agent_toolkit._atk.managed_temp.creation import (
     READER_MATERIALS_PREFIX,
     SESSION_TEMP_PREFIX,

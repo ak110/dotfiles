@@ -1,15 +1,11 @@
-"""従量課金の接続で工程の候補を起動できるかの判定。agents_serverの起動とprocess-loopで共有する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from agent_toolkit._atk import claude_connection, codex_connection, config_resolution
 
 
 def available(engine: str, model_type: str, *, include_reservations: bool = True) -> bool:
-    """週予算が残り、従量課金の接続が設定されているかを返す。  pyfltr: allow-comment
-
-    表示は`include_reservations=False`を渡す。未確定の仮計上の精算を呼ばないよう、
-    Claudeでは接続の順（精算を伴う）を組まず、従量課金の接続の設定の有無で判定する。
+    """未確定の仮計上の精算を呼ばないよう、Claudeでは接続の順（精算を伴う）を組まず、従量課金の接続の設定の有無
+    で判定する。 pyfltr: allow-comment(判断の理由)
     """
     role = codex_connection.role_of(model_type)
     if engine == "claude":

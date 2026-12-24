@@ -1,5 +1,3 @@
-"""Codexの起動設定と委譲指示。"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -39,13 +37,11 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
 _BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([^"]*)"')
-"""`atk-auto`要素の開始タグから`path`属性の値を取り出す。"""
 
 
 async def logged_in_payment(
     request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]], auth: dict[str, Any] | None
 ) -> typing.Literal["subscription"] | None:
-    """接続を切り替えない起動の支払い区分を、ChatGPTのログインならサブスクリプションとする。  pyfltr: allow-comment"""
     if auth is None:
         try:
             auth = await request("account/read", {"refreshToken": False})
@@ -69,11 +65,6 @@ async def _current_service_tier(
     model: str | None = None,
     effort: str | None = None,
 ) -> codex_fast_mode.FastTier:
-    """Codexに送る速度の候補を得る。  pyfltr: allow-comment
-
-    期間配分の判断がその工程・モデルの速度を決めていればそれを使う。
-    判断がなければ、契約・接続・提供期間から初回判断する（対象Businessの同額期間内だけ高速）。
-    """
     payment = (
         "subscription"
         if subscription
@@ -120,11 +111,6 @@ async def _send_with_service_tier(
 
 
 def _embedded_rule_paths() -> set[str]:
-    """Codexが読む全体指示ファイルが`atk-auto`要素で埋め込む規範の`path`属性の集合を返す。
-
-    全体指示ファイルは`CODEX_HOME`が設定済みなら`$CODEX_HOME/AGENTS.md`、未設定なら`~/.codex/AGENTS.md`とする。
-    ファイルがないか読めない場合は空集合を返し、呼び出し側は`~/.claude/rules/`配下の全ファイルを委譲先へ渡す。
-    """
     agents_md = _host_homes.codex_home() / "AGENTS.md"
     try:
         text = agents_md.read_text(encoding="utf-8")
@@ -134,16 +120,6 @@ def _embedded_rule_paths() -> set[str]:
 
 
 def _user_rules_instructions() -> str:
-    """`~/.claude/rules/`配下の規範ファイルのうち、全体指示ファイルが埋め込まないものの本文を連結して返す。
-    pyfltr: allow-comment
-
-    Claude backendの委譲先はユーザー設定の読込元から同じファイル群を受け取る。Codex backendの委譲先へも
-    同じ集合を渡し、engineの選択で委譲先が従う規範が変わらないようにする。
-    ファイル先頭の`atk-auto`要素の`path`属性が全体指示ファイルの埋め込みと一致するファイルは、同じ本文が
-    既に届くため除く。`rules/agent-toolkit/`は旧い配布物の保存先で、更新時に回収するため読まない。
-    ユーザーの編集を次の起動と再開から反映するため、呼び出しのたびに読み直す。
-    対象がない場合は空文字列を返す。
-    """
     rules_dir = _host_homes.claude_config_dir() / "rules"
     if not rules_dir.is_dir():
         return ""
@@ -202,11 +178,6 @@ def codex_instruction_fields(launch_kind: LaunchKind | None = None) -> codex_typ
 
 
 class CodexInstructionsMixin:
-    """Codexの起動設定と委譲指示。
-
-    AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
-    """
-
     def _thread_config(
         self: CodexManager, session_id: str | None = None, *, lightweight: bool, client: Any = None
     ) -> tuple[codex_types.ThreadConfig, str | None, str | None]:
@@ -224,10 +195,6 @@ class CodexInstructionsMixin:
 
     @staticmethod
     def _agents_server_config(owner_session_id: str, writer_session_id: str, client: Any = None) -> codex_types.ServerConfig:
-        """内側のMCPサーバーへ状態ファイルの書込主体を配送する設定を返す。
-
-        `env_vars`は内側MCPを起動するApp Server（`client`）へ実際に渡した環境から選ぶ。
-        """
         plugin_root = plugin_roots.SERVER_PLUGIN_ROOT
         parent_environment = getattr(client, "parent_environment", None)
         if parent_environment is None:
@@ -258,14 +225,11 @@ class CodexInstructionsMixin:
 
     @staticmethod
     def _base_thread_config(*, lightweight: bool) -> codex_types.ThreadConfig:
-        """thread開始・再開のリクエストへ常に載せる設定を返す。
-
-        `bypass_hook_trust`は、hookの定義が変わった後もcodexが承認済みの記録を要求せずにhookを実行するために渡す。
-        `agents_server`が開始する委譲先は対話UIを持たず、承認リクエストへ応答する主体が存在しないため、
-        このキーがないとプラグインの更新のたびに委譲先が起動しない。
-        この制約は`launch_kind`によらず同じであるため、軽量起動と通常の委譲で分けない。
-        `bypass_hook_trust`は`codex app-server`のコマンドラインオプションとしても`-c`による設定上書きとしても受理されず、
-        `thread/start`系リクエストの`config`だけが受理する。
+        """`bypass_hook_trust`は、hookの定義が変わった後もcodexが承認済みの記録を要求せずにhookを実行するために渡す。
+        `agents_server`が開始する委譲先は対話UIを持たず、承認リクエストへ応答する主体が存在しないため、このキーがない
+        とプラグインの更新のたびに委譲先が起動しない。
+        `bypass_hook_trust`は`codex app-server`のコマンドラインオプションとしても`-c`による設定上書きとしても受理され
+        ず、`thread/start`系リクエストの`config`だけが受理する。 pyfltr: allow-comment(外部制約)
         """
 
         config: codex_types.ThreadConfig = {
@@ -280,8 +244,7 @@ class CodexInstructionsMixin:
     def _explore_config(config: codex_types.ThreadConfig) -> codex_types.ThreadConfig:
         root = plugin_roots.SERVER_PLUGIN_ROOT
         # pluginを無効にする探索にも、出力省略の回収案内をPostToolUse（Bash）から届ける。
-        # 回収可能な省略を理由に続行不能を返した委譲先に探索担当が含まれていた。資料本文は返さない。
-        # shell・writeはpluginのhookをそのまま受けるため、ここで重ねて接続しない。
+        # 回収可能な省略を理由に続行不能を返した委譲先に探索担当が含まれていた。 pyfltr: allow-comment(判断の理由)
         groups = json.loads((root / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]
         hooks: codex_types.ExploreHooks = {
             "PostToolUse": [

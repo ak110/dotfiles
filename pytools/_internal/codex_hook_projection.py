@@ -1,19 +1,13 @@
-"""agent-toolkitのhook定義をCodexとローカル導入用へ射影する規則。
-
-`codex_plugin_manifests`がCodex向け配布物とローカル導入用の配布物を作るときに使う。pyfltr: allow-comment
-"""
-
 import json
 import shlex
 from pathlib import Path
 from typing import Any, NamedTuple
 
-# hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、
-# ホストはPreToolUse・UserPromptSubmit・Stopの終了コード2を遮断として扱う。起動の失敗で全操作が
-# 止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。hook.pyは判定をJSONで返し、
-# 終了コード2を使わないため判定結果は変わらない。
+# hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、ホストはPreToolUse・
+# UserPromptSubmit・Stopの終了コード2を遮断として扱う。
+# 起動の失敗で全操作が止まらないよう、非0を非遮断のhookエラー（終了コード1）へ変換する。
+# pyfltr: allow-comment(外部制約)
 HOOK_FAILURE_SUFFIX = " || exit 1"
-# pyfltr: allow-comment hookの故障で操作を止めないことを、Codexの既定値に頼らず定義で明示する。
 CODEX_HOOK_FAILURE_POLICY = {"onFailure": "continue"}
 _CLAUDE_HOOK_PREFIX = (
     'cd / && uv run --no-cache --no-config --no-project --python 3.15 python "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" '
@@ -45,9 +39,9 @@ def local_codex_hook_manifest(content: str, launcher: Path | None = None) -> str
                         "agent-toolkit/hooks/hooks.jsonのcommandを確認し、"
                         "scripts/sync_codex_plugin_manifests.pyを再実行してください"
                     )
-                # pyfltr: allow-comment local用はWindowsのCodexが使うシェルを公開文書で確かめられず、
-                # pyfltr: allow-comment PowerShell 5.1では` || `が構文エラーになり全hookが常に失敗するため、
-                # pyfltr: allow-comment 末尾の変換を付けない。
+                # local用はWindowsのCodexが使うシェルを公開文書で確かめられず、
+                # PowerShell 5.1では` || `が構文エラーになり全hookが常に失敗するため、
+                # 末尾の変換を付けない。 pyfltr: allow-comment(判断の理由)
                 subcommand = command.removesuffix(HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1]
                 if launcher is None:
                     hook["command"] = f"atk-hook {subcommand}"
@@ -88,23 +82,16 @@ CODEX_SESSION_END_COMMAND = _hook_command("session_end_cleanup")
 CODEX_RULES_CONTEXT_COMMAND = _hook_command("rules_context")
 CODEX_SESSION_START_COMMAND = _hook_command("rules_context", persist_environment=True)
 
-# pyfltr: allow-comment CodexのSessionEndとInterruptは既定の時間切れが1秒のため、上限の3秒を明示する。
+# CodexのSessionEndとInterruptは既定の時間切れが1秒のため、上限の3秒を明示する。 pyfltr: allow-comment(外部制約)
 CODEX_SESSION_END_TIMEOUT_SECONDS = 3
 CODEX_INTERRUPT_TIMEOUT_SECONDS = 3
 
 
 class CodexHookProjection(NamedTuple):
-    """Codexへ射影するhandlerと、ホスト差に合わせた上書き値。
-
-    `matcher`が`None`の場合は`agent-toolkit/hooks/hooks.json`のmatcherをそのまま引き継ぐ。
-    Claude向けの空matcher（全ツール対象）をそのまま配布すると、
-    入力契約を確認していないCodexのツールでもhandlerが起動するため、
-    ツール名を限定する場合は明示する。
-
+    """Claude向けの空matcher（全ツール対象）をそのまま配布すると、入力契約を確認していないCodexのツールでもhandlerが起動
+    するため、ツール名を限定する場合は明示する。
     Codexは上限を指定しない場合、およそ2,500トークンを超える`additionalContext`を退避する。
-    条文全文を渡す射影は`additional_context_limit=0`で無効化する。この指定は、
-    handlerの出力量が条文ファイルで固定され、`rules_context_test.py`の上限検査で
-    拘束される場合に限る。
+    pyfltr: allow-comment(外部制約)
     """
 
     commands: tuple[str, ...]
@@ -114,7 +101,6 @@ class CodexHookProjection(NamedTuple):
     additional_context_limit: int | None = None
 
     def project(self, group: dict[str, Any], handlers: list[dict[str, Any]]) -> dict[str, Any]:
-        """`hooks.json`のmatcher groupへ上書き値を適用した射影結果を返す。"""
         chosen = []
         for handler in handlers:
             projected_handler = dict(handler)
@@ -157,7 +143,6 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
     "PostToolUse": CodexHookProjection(
         (CODEX_POST_TOOL_USE_COMMAND,),
         output_command=_codex_hook_command("posttooluse"),
-        # どのツールの結果に含まれる秘匿値も伏せるため、全ツールの結果を受け取る。  # pyfltr: allow-comment
         matcher="*",
     ),
     "Stop": CodexHookProjection((CODEX_STOP_COMMAND,), output_command=_codex_hook_command("stop")),
@@ -173,7 +158,6 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
         output_command=_codex_hook_command("session_end_cleanup"),
     ),
 }
-# InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。
 CODEX_ONLY_HOOKS: dict[str, list[dict[str, Any]]] = {
     "Interrupt": [
         {
@@ -188,7 +172,6 @@ CODEX_ONLY_HOOKS: dict[str, list[dict[str, Any]]] = {
         }
     ],
 }
-# Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。
 CODEX_EVENTS = {
     "PreToolUse",
     "PostToolUse",

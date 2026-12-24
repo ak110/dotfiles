@@ -71,7 +71,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
             "`atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終えてください。"
         )
     if agent_id is not None:
-        # pyfltr: allow-comment -- 組み込みの子も自分で圧縮を予約できないため、委譲先と同じく後任へ渡す。
+        # 組み込みの子も自分で圧縮を予約できないため、委譲先と同じく後任へ渡す。 pyfltr: allow-comment(外部制約)
         return (
             f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
             f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
@@ -81,7 +81,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
             "委譲元が後任を起動します。"
         )
     if delegated:
-        # pyfltr: allow-comment -- 軽量起動の委譲先はスキルを読まないため、処置の要点を通知に含める。
+        # 軽量起動の委譲先はスキルを読まないため、処置の要点を通知に含める。 pyfltr: allow-comment(判断の理由)
         return (
             f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
             f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
@@ -98,10 +98,6 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
 
 
 def _is_orchestrator(payload: dict) -> bool:
-    """process-loopのオーケストレーターか。  pyfltr: allow-comment
-
-    スーパーバイザーはオーケストレーターを自分の記録の中の作業ディレクトリで起動する。
-    """
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not cwd:
         return False

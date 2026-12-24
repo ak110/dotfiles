@@ -16,7 +16,7 @@ import shlex
 from pathlib import Path, PureWindowsPath
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import host_homes, private_notes, session_record_paths, task_documents
+from agent_toolkit._common import host_homes, private_notes, renamed_fields, session_record_paths, task_documents
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_identity import distinct_identities
 from agent_toolkit._review import review_table_format
@@ -30,13 +30,12 @@ _ROLE_MARKER = re.compile(
     + re.escape(task_documents.ROLE_DOCUMENT_DIRECTORY)
     + r")/exec-review\.subagent\.md"
 )
-# Codexの記録で、モデルの出力として現れる`response_item`の種類。これより前の入力だけを依頼文の候補にする。
 _CODEX_OUTPUT_TYPES = frozenset({"reasoning", "function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
 _ROLE_DOCUMENT = re.compile(r"(?<![\w.-])roles/exec-review\.subagent\.md(?![\w.-])")
 _ASSIGNED = re.compile(r'<atk-auto source="agents-server" kind="delivery">\s*(.*?)</atk-auto>', re.DOTALL)
 _REVIEW_PATH = re.compile(r'((?:[A-Za-z]:)?[/\\][^\s"\x60]+?)(\.md|\.exec-review\.tsv)(?=\s|$|["\x60])')
 _RESULT_TABLE = re.compile(r"^(?:- )?レビュー指摘管理表: (.+?\.exec-review\.tsv)`?(?:（[^\n]*）)?$", re.MULTILINE)
-_RESULT_ORIGINAL = re.compile(r"^(?:- )?正式原本: ([^\n]+)$", re.MULTILINE)
+_RESULT_FILE = re.compile(rf"^(?:- )?(?:{'|'.join(renamed_fields.REVIEW_RESULT_FILE_LABELS)}): ([^\n]+)$", re.MULTILINE)
 _MODEL_UNKNOWN = "モデル不明"
 _REASON_NO_RECORD = "登録を確かめられる担当の記録が無い"
 _REASON_AMBIGUOUS = "本文が複数の記録に一致する"
@@ -93,7 +92,6 @@ def _requested_tables(texts: list[str]) -> tuple[str, ...]:
 
 
 def _meta(payload: object) -> tuple[str | None, str | None]:
-    """Codex記録のスレッドIDと、組み込み委譲による親IDを得る。"""
     if not isinstance(payload, dict):
         return None, None
     thread = payload.get("id")
@@ -241,7 +239,7 @@ def _confirmed_free_review_tables(text: str, requested: set[str]) -> set[str]:
             if _formal_result(message):
                 completed.update(_reported_paths(_RESULT_TABLE, message) & requested & registered)
             if "状態: completed" in split_lines(message):
-                for path in _reported_paths(_RESULT_ORIGINAL, message):
+                for path in _reported_paths(_RESULT_FILE, message):
                     completed.update(inspected.get(path, set()) & registered)
             continue
         if not isinstance(call := payload.get("call_id"), str):
@@ -257,7 +255,7 @@ def _confirmed_free_review_tables(text: str, requested: set[str]) -> set[str]:
                 registered.update(match[2].replace("\\", "/") for match in ADD_RECEIPT.finditer(output))
             if _formal_result(output):
                 reported = _reported_paths(_RESULT_TABLE, output + "\n" + command) & requested & registered
-                originals = _reported_paths(_RESULT_ORIGINAL, output + "\n" + command)
+                originals = _reported_paths(_RESULT_FILE, output + "\n" + command)
                 if original := _read_original_name(command):
                     originals.add(original)
                 for original in originals:

@@ -1,5 +1,3 @@
-"""`.github/workflows/`のpytestコマンドの対象の実在と、途中終了時の結果保持を検証する。"""
-
 import ast
 import shlex
 
@@ -25,7 +23,6 @@ def test_direct_pytest_targets_exist(workflow_data: dict[str, object]) -> None:
     targets = direct_pytest_targets(workflow_data)
     assert targets
     for target in targets:
-        # pytestのnode指定はファイルパスの後に::でクラス名やテスト名を持つ。
         filename, *selectors = target.split("::")
         path = REPO_ROOT / filename
         assert path.exists(), target
@@ -64,10 +61,6 @@ def _pytest_arguments(command: str) -> list[str] | None:
 
 
 def test_pytest_steps_report_each_completed_test(workflow_data: dict[str, object]) -> None:
-    """CIのpytestは完了した試験ごとに名前と結果を出力し、外側の打ち切りでも失敗した試験名を保存ログへ残す。
-
-    簡略進捗は失敗した試験名をsession末尾の要約だけへ出力するため、時間上限やjobの停止で要約へ到達しないと特定できない。
-    """
     commands = [
         workflow_step_source(step)
         for job in workflow_jobs(workflow_data).values()

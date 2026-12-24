@@ -60,6 +60,7 @@ current_stage_title: str | None = None
 last_stderr_tail: str | None = None
 
 # 直前の段が待機上限で打ち切られたか。同じ原因の再発が見込まれるため、実行器は再試行しない。
+# pyfltr: allow-comment(判断の理由)
 last_step_timed_out: bool = False
 
 continued_failures: list[_ContinuedFailure] = []
@@ -69,8 +70,6 @@ update_index: pathlib.Path | None = None
 
 @dataclasses.dataclass(frozen=True)
 class _ContinuedFailure:
-    """失敗しても後続の段を続けた段と、その段の次の操作。"""
-
     title: str
     action: str
     detail: str | None
@@ -80,7 +79,6 @@ PRUNE_READY_ENV = "DOTFILES_PRUNE_READY_FILE"
 
 
 def continue_after_failure(title: str, action: str, detail: str | None = None) -> None:
-    """後続の段の前提を壊さない段の失敗を記録し、呼び出し側が後続の段を続けられるようにする。"""
     logger.error("stage失敗のまま続行: %s", title)
     continued_failures.append(_ContinuedFailure(title, action, detail))
 
@@ -140,11 +138,6 @@ def _python_upgrade_warning() -> str | None:
 
 
 def finish(returncode: int) -> int:
-    """実行終了を記録し、失敗時は次の操作と診断ログの位置・表示コマンドを1回だけ案内する。
-
-    同期結果の構造化記録も本関数だけが確定させる。すべての終了経路で本関数を実行するため、
-    記録の欠落と、成功した段を失敗として残す書き分けの誤りを避けられる。
-    """
     if current_run_id is not None:
         try:
             for failure in update_dotfiles_report.bootstrap_failures(LOG_PATH.parent):
@@ -198,7 +191,6 @@ def finish(returncode: int) -> int:
 
 
 def _record_parent_diagnostics(returncode: int) -> bool:
-    """更新本体が持つ失敗理由を記録する。標準エラーを継承した子の終了値だけでは診断先を案内しない。"""
     details = [f"{failure.title}: {failure.detail or failure.action}" for failure in continued_failures]
     if returncode and last_stderr_tail:
         details.append(last_stderr_tail)
@@ -214,10 +206,9 @@ def _record_parent_diagnostics(returncode: int) -> bool:
 
 
 def _mark_body_completed() -> None:
-    """続行した失敗だけで終えた場合も、ランチャーがキャッシュ整理と事前構築へ進めるよう印を残す。
-
-    終了コード1は続行した失敗と中断の両方を表すため、ランチャーは終了コードだけでは区別できない。
+    """終了コード1は続行した失敗と中断の両方を表すため、ランチャーは終了コードだけでは区別できない。
     Windowsでは常駐が管理Pythonを使う間その更新を毎回見送り、整理とMCPの事前構築が常に省かれていた。
+    pyfltr: allow-comment(判断の理由)
     """
     path = os.environ.get(PRUNE_READY_ENV)
     if not path:
@@ -229,11 +220,6 @@ def _mark_body_completed() -> None:
 
 
 def _report_continued_failures(returncode: int) -> int:
-    """続行した段の失敗の一覧を標準エラーへ表示し、同期記録へ残す内容を整える。
-
-    続行した失敗だけで終えた場合は終了コード1にし、記録する段と標準エラーの末尾を続行した失敗の一覧から作成する。
-    後続の前提になる段が失敗した場合は、その段の記録を保ち、一覧は標準エラーと永続ログへ残す。
-    """
     global current_stage_title, last_stderr_tail  # noqa: PLW0603
     lines = ["失敗しても後続の段を続けた段:"]
     for failure in dict.fromkeys(continued_failures):
@@ -249,18 +235,13 @@ def _report_continued_failures(returncode: int) -> int:
 
 
 def child_env() -> dict[str, str]:
-    """各工程のサブプロセスへ渡す環境を構成する。
-
-    `MISE_AUTO_INSTALL=0`は、実行ファイル名で起動したコマンドがmiseのshimへ解決された場合に、
-    呼び出したコマンドと無関係なツールの自動導入が実行されるのを防ぐ。この自動導入が失敗すると
-    shimが非ゼロ終了し、更新処理が最初の工程で止まる。
-    post-apply工程が実行する明示的な`mise install`はこの設定の影響を受けないため、
-    ツールの導入自体は従来どおり行われる。
+    """`MISE_AUTO_INSTALL=0`は、実行ファイル名で起動したコマンドがmiseのshimへ解決された場合に、呼び出したコマンドと無関
+    係なツールの自動導入が実行されるのを防ぐ。
+    この自動導入が失敗するとshimが非ゼロ終了し、更新処理が最初の工程で止まる。 pyfltr: allow-comment(外部制約)
     """
     env = repository_environment()
     env.pop("VIRTUAL_ENV", None)
     env.pop("VIRTUAL_ENV_PROMPT", None)
-    # 会話のシェルに残った配布物の`PYTHONPATH`で、post-applyが旧い版から生成物を書き戻さないようにする。  pyfltr: allow-comment
     inherited_venv.strip_distribution_pythonpath(env, keep_under=DOTFILES_ROOT)
     env["MISE_AUTO_INSTALL"] = "0"
     env["PYTHONIOENCODING"] = "utf-8:replace"
@@ -295,14 +276,11 @@ _WINDOWS = sys.platform == "win32"
 
 
 def chezmoi_executable() -> str:
-    """更新の各段がchezmoiを起動する実行ファイルを返す。
-
-    WindowsのCreateProcessは拡張子のない名前に`.exe`だけを補うため、PATHにmiseのshim（`chezmoi.cmd`）しかないと
-    名前での直接起動がWinError 2になる。cmdを介すと引数の解釈がcmdの規則に変わるため、実体のexeを絶対パスで起動する。
+    """WindowsのCreateProcessは拡張子のない名前に`.exe`だけを補うため、PATHにmiseのshim（`chezmoi.cmd`）しかないと名前で
+    の直接起動がWinError 2になる。
+    cmdを介すと引数の解釈がcmdの規則に変わるため、実体のexeを絶対パスで起動する。
     miseのshimの`chezmoi.exe`は親に残る`mise.exe`がmise自身の更新を妨げるため、名前で見つけても使わない。
-    shimでないPATH上のchezmoi.exeを優先し、なければ`mise which chezmoi`を各段と同じ作業ディレクトリと環境で実行して、
-    導入済みの実体を取得する（`child_env`の`MISE_AUTO_INSTALL=0`により追加の導入はしない）。
-    POSIXの起動経路は変えず、名前のまま起動する。pyfltr: allow-comment
+    pyfltr: allow-comment(外部制約)
     """
     if not _WINDOWS:
         return "chezmoi"

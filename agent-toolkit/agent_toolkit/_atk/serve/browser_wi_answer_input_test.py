@@ -1,5 +1,3 @@
-"""会話形式のUWIの回答欄で、添付、続けての投稿、直前の投稿の書き換え、Ctrl+Enterの保存を確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import os
 import pathlib
@@ -69,7 +67,6 @@ async def _open(harness: _BrowserHarness, *, waiting: bool = False) -> playwrigh
 
 
 async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
-    """`ATTACHMENT_EVIDENCE`を渡した時だけ、通常幅と狭い幅の画面を保存する。  pyfltr: allow-comment"""
     if not (directory := os.environ.get("ATTACHMENT_EVIDENCE")):
         return
     original = page.viewport_size
@@ -92,7 +89,6 @@ async def test_waiting_answer_sends_a_pasted_image_with_ctrl_enter(browser_harne
     await answer.press("Control+v")
     await _expect(detail.locator("#answer-attachment-list .attachment-row")).to_have_count(1)
     await _screenshot(page, "waiting-attached")
-    # 変換の確定では送らず、Enterだけなら改行する。  pyfltr: allow-comment
     await answer.dispatch_event("keydown", {"key": "Enter", "ctrlKey": True, "isComposing": True, "bubbles": True})
     await answer.press("Enter")
     assert _bodies(path) == []
@@ -108,7 +104,6 @@ async def test_waiting_answer_sends_a_pasted_image_with_ctrl_enter(browser_harne
 async def test_second_post_follows_the_first_and_choices_keep_the_attachment(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness.root, "A attachment:mine.txt")
-    # 答えた後に聞き直され、新しい問いの選択肢が出ている。  pyfltr: allow-comment
     question, _extra, _type = uwi_thread.question_input_from_json(
         '{"question": "もう一度、どちらにしますか？", "choices": [{"label": "B"}, {"label": "C"}], "body": ""}'
     )
@@ -118,13 +113,11 @@ async def test_second_post_follows_the_first_and_choices_keep_the_attachment(bro
     await _expect(detail.locator("#answer-choices button:visible")).to_have_text(["B", "C"])
     answer = detail.locator("#answer-input")
     await _expect(answer).to_have_value("")
-    # 前の投稿とエージェントの添付は並ばず、同じ名前のファイルは別の名前になる。  pyfltr: allow-comment
     await _expect(detail.locator("#answer-attachment-list")).to_be_hidden()
     await detail.locator("#answer-attachment-input").set_input_files(
         [{"name": name, "mimeType": "", "buffer": b"new"} for name in ("mine.txt", "agent.txt")]
     )
     await _expect(answer).to_have_value("attachment:mine-2.txt\nattachment:agent-2.txt")
-    # 選択肢は欄の文を置き換えるが、一覧に残る添付は保存で本文に入る。  pyfltr: allow-comment
     await detail.get_by_role("button", name="B", exact=True).click()
     await answer.press("Meta+Enter")
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
@@ -147,7 +140,6 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await _expect(detail.locator("#answer-clear-hint")).to_be_visible()
     await _expect(edit).to_be_hidden()
     await _screenshot(page, "editing")
-    # 外部の更新が届いても、書き換え中のまま続けられる。  pyfltr: allow-comment
     await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
     await _expect(detail.locator("#cancel-answer-edit-button")).to_be_visible()
     await answer.fill("書きかけ")
@@ -156,7 +148,6 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await _expect(detail.locator("#answer-attachment-list")).to_be_hidden()
     await _expect(edit).to_be_focused()
 
-    # 直しかけの文は、もう一度編集を開くと戻る。  pyfltr: allow-comment
     await edit.click()
     await _expect(answer).to_have_value("書きかけ")
     await answer.fill("2件目を直した attachment:mine.txt")
@@ -164,7 +155,6 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     assert _bodies(path) == ["1件目", "2件目を直した attachment:mine.txt"]
 
-    # 開いたまま、直した投稿をもう一度書き換えられる。  pyfltr: allow-comment
     await _expect(answer).to_have_value("")
     await _expect(detail.locator(".uwi-post-user").last).to_contain_text("2件目を直した")
     await edit.click()
@@ -196,7 +186,6 @@ async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_post
     await detail.locator("#answer-input").press("Control+Enter")
     await _expect(detail.locator("#detail-alert")).to_contain_text("同じ入力のまま「送信」")
     await page.unroute("**/api/entries/answer", lose)
-    # もう一度送っても、新しい投稿を増やさず、保存済みと知らせる。  pyfltr: allow-comment
     await detail.locator("#answer-input").press("Control+Enter")
     await _expect(detail.locator("#detail-announcement")).to_contain_text("入力は保存済みです")
     await _expect(detail.locator("#detail-alert")).to_be_hidden()
@@ -224,7 +213,6 @@ async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: 
     assert abs(layout["rowGap"]) < 0.5 and abs(layout["offset"]) < 1, layout
     assert abs(layout["heights"][0] - layout["heights"][1]) < 0.5, layout
 
-    # 空の保存のエラーは、書き換えを始めた時に消える。  pyfltr: allow-comment
     await answer.press("Control+Enter")
     await _expect(detail.locator("#answer-input-error")).to_be_visible()
     await _expect(answer).to_be_focused()

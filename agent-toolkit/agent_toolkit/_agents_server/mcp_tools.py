@@ -1,5 +1,3 @@
-"""agents_serverのMCPツールの定義と、MCPサーバーのlifespanおよび依存の確認。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -12,7 +10,7 @@ import pathlib
 from collections.abc import AsyncGenerator, Mapping
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from mcp.types import CallToolRequestParams, ToolAnnotations
+from mcp.types import CallToolRequestParams, ListToolsResult, ToolAnnotations
 from pydantic import Field
 
 from agent_toolkit._agents_server import (
@@ -21,9 +19,10 @@ from agent_toolkit._agents_server import (
     logging_config,
     manager_types,
     send_retry,
+    tool_arguments,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.mcp_session_tools import register_session_tools
+from agent_toolkit._agents_server.mcp_session_tools import register_session_tools, tool_argument_types
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_start_requests import register_start_request_tools
 from agent_toolkit._agents_server.tool_descriptions import (
@@ -58,23 +57,19 @@ lazy from agent_toolkit._common.operation_approvals import request_display
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.manager import AgentsServerManager
+    from agent_toolkit._agents_server.caller_conversation import CallerConversation
 
 
 _UI_DELEGATED = delegated_session.is_delegated(os.environ)
-_SELECTED_MANAGER: contextvars.ContextVar[AgentsServerManager | None] = contextvars.ContextVar(
-    "agents_server_request_manager", default=None
-)
+CALLER: contextvars.ContextVar[CallerConversation | None] = contextvars.ContextVar("agents_server_caller", default=None)
 
 
-def _manager() -> AgentsServerManager:
-    manager = _SELECTED_MANAGER.get()
-    assert manager is not None, "操作を頼んだ会話を決める前に、ツールの関数が呼ばれた"
-    return manager
+def _caller() -> CallerConversation:
+    caller = CALLER.get()
+    assert caller is not None, "操作を頼んだ会話を決める前に、ツールの関数が呼ばれた"
+    return caller
 
 
-# 会話内modが応答しない場合（ホストUIのない実行、mod未導入、Codex）の、要求とホストごとの回復操作。
-# Codexには会話内modがなく、MCPサーバーとpluginは会話の起動時に読み込まれる。
 _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
     "apply_runtime_changes": {
         "claude": (
@@ -102,8 +97,8 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
     caller = runtime_environment.current()
     if _UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment):
         raise ValueError(Check.OWNER.explain("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。"))
-    manager = _manager()
-    identifier = manager.launcher_session_id()
+    conversation = _caller()
+    identifier = conversation.launcher_session_id()
     if identifier is None:
         raise ValueError("呼出元会話を解決できない。Claude CodeでMCPへ再接続する。")
     try:
@@ -130,7 +125,7 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
         raise ActionableError(str(error), next_action=next_action) from error
     except TimeoutError as error:
         if caller is None:
-            is_codex = manager.launcher_is_codex(identifier)
+            is_codex = conversation.launcher_is_codex(identifier)
         else:
             is_codex = identifier == caller.environment.get("CODEX_THREAD_ID") and identifier != caller.environment.get(
                 "CLAUDE_CODE_SESSION_ID"
@@ -145,7 +140,7 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
 
 
 _TOOL_USE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agents_server_tool_use_id", default=None)
-"""Claude CodeがMCPリクエストの`_meta`へ渡す呼び出しのtool_use_id。送達表示を呼び出し単位で区別するために使う。"""
+"""Claude CodeがMCPリクエストの`_meta`へ渡す呼び出しのtool_use_id。 pyfltr: allow-comment(外部制約)"""
 
 
 @contextlib.asynccontextmanager
@@ -158,7 +153,6 @@ async def _request_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
         _TOOL_USE_ID.reset(token)
 
 
-# 委譲先の起動時の文脈を減らすため、担当には使う操作だけを示す。  pyfltr: allow-comment
 _DELEGATED_INSTRUCTIONS = (
     "委譲は`atk agents start`・`atk agents send-message`・`atk agents wait`で行う。"
     "起動した担当は、`wait`で終了を受け取るか`kill`で止めてからターンを終える。"
@@ -173,9 +167,8 @@ _ORCHESTRATOR_INSTRUCTIONS = (
 _MAIN_INSTRUCTIONS = (
     "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
     "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
-    "新規起動は`start`の`mode`で`<役割名>.subagent.md`の定型作業（task）、自由本文の委譲（delegate）、"
-    "読み取り専用の調査（explore）、確定済みの書込（write）、コマンド実行（shell）を選ぶ。"
-    "入力とmodeごとの条件は`start`と各引数の説明が定める。"
+    "新規起動は`start`の`prompt`へ依頼を書く。定型作業は`role`に役割名を、"
+    "読み取りだけの調査・決まった内容の書き込み・コマンドの実行は`role`に`explore`・`write`・`shell`を渡す。"
     "Codexでは新規起動を`start_submit`で受け付け、同じ要求IDを`start_status`へ渡して起動結果を受け取る。\n"
     "終了と結果本文は引数なしの単独コマンド`atk agents wait`で受け取る。"
     "`wait`はsession_idの位置引数を取らず、登録済みsessionの終了を待ち、応答の時点で終了したsessionの結果を返す。"
@@ -189,7 +182,6 @@ _MAIN_INSTRUCTIONS = (
 
 
 def instructions_for(environment: Mapping[str, str]) -> str:
-    """接続した会話に合う説明を返す。  pyfltr: allow-comment"""
     if not delegated_session.is_delegated(environment):
         text = _MAIN_INSTRUCTIONS
     elif orchestrator_identity.ends_are_delivered(
@@ -201,6 +193,16 @@ def instructions_for(environment: Mapping[str, str]) -> str:
     return schema_text(text, kind=KIND_MCP_INSTRUCTIONS)
 
 
+_MAIN_ONLY_TOOLS = frozenset({"send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes"})
+
+
+async def list_tools_for(environment: Mapping[str, str]) -> ListToolsResult:
+    listed = await mcp.list_tools()
+    if delegated_session.is_delegated(environment):
+        listed = [tool for tool in listed if tool.name not in _MAIN_ONLY_TOOLS]
+    return ListToolsResult(tools=listed)
+
+
 mcp = AgentsServerMCP(
     "agents_server",
     instructions=instructions_for(os.environ),
@@ -209,9 +211,8 @@ mcp = AgentsServerMCP(
 
 
 start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session = register_session_tools(
-    # テストはリクエストを処理する前の例外を確かめるため、マネージャーの解決自体を差し替える。 pyfltr: allow-comment
     mcp,
-    lambda: _manager(),
+    lambda: _caller(),
 )
 register_start_request_tools(mcp)
 
@@ -223,14 +224,8 @@ register_start_request_tools(mcp)
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True),
     structured_output=True,
 )
-async def transfer_ownership(
-    predecessor_session_id: Annotated[
-        str | None, Field(description="前任の会話ID。省略してsession_idを渡すと孫を引き取る。")
-    ] = None,
-    session_id: Annotated[
-        str | None, Field(description="対象のsession_id。前任のみを指定した場合はその子をすべて引き取る。")
-    ] = None,
-) -> dict[str, Any]:
+@tool_argument_types(tool_arguments.TRANSFER)
+async def transfer_ownership(predecessor_session_id: str | None = None, session_id: str | None = None) -> dict[str, Any]:
     return await direct_context.current().transfer(predecessor_session_id, session_id)
 
 
@@ -264,11 +259,15 @@ async def send_to_user_preflight(
 async def send_to_user(
     message: Annotated[str | None, Field(description="表示する日本語のMarkdown本文。body_refとは排他的。")] = None,
     kind: Annotated[
-        str | None, Field(description="後にツール呼び出しが続く完了報告では completion。それ以外は省略する。")
+        str | None,
+        Field(
+            description="後にツール呼び出しが続く完了報告では completion。それ以外は省略する。",
+            json_schema_extra={"enum": ["completion", None]},
+        ),
     ] = None,
     misdetection: Annotated[
         list[dict[str, str]] | None,
-        Field(description="誤検出のときだけcheckとreasonを指定する。表示済みの警告にはさらにdelivery_idを指定する。"),
+        Field(description="誤検出のときだけcheckとreasonを指定する。"),
     ] = None,
     body_ref: Annotated[str | None, Field(description="拒否通知に示されたこの会話の参照。messageとは排他的。")] = None,
 ) -> dict[str, Any]:
@@ -283,9 +282,7 @@ async def send_to_user(
         )
     tool_use_id = _TOOL_USE_ID.get()
     claims, error = send_misdetection.parse(misdetection)
-    session_id = _manager().launcher_session_id()
-    if not error and claims:
-        error = send_misdetection.validate_displayed(session_id or "", claims)
+    session_id = _caller().launcher_session_id()
     retry = send_misdetection.retry_checks(claims)
     if not error and retry and retry - send_misdetection.rejection_sources(session_id or "", retry, message).keys():
         error = "同じ本文と判定の未送達記録を確認できない。"
@@ -308,7 +305,7 @@ async def send_to_user(
         check, explanation = rejection
         action = await run_file_operation(
             resend_guidance,
-            _manager().launcher_session_id(),
+            _caller().launcher_session_id(),
             message,
             tool_name=CLAUDE_TOOL_NAME,
             tool_use_id=tool_use_id,
@@ -327,8 +324,6 @@ async def send_to_user(
         inputs["kind"] = kind
     if tool_use_id:
         inputs["tool_use_id"] = tool_use_id
-    if retry:
-        inputs["misdetection_checks"] = sorted(retry)
     request = functools.partial(_ui_request, original_message=message)
     result, sources = await send_retry.deliver(request, dict(inputs), session_id, retry, message)
     if kind == COMPLETION_KIND:
@@ -343,22 +338,13 @@ async def send_to_user(
         guidance += "\n本文は表示済みだが、誤検出の申告は記録できなかった。本文は再掲しない。"
     if result.get("ok") is True:
         result["next_action"] = DELIVERED_NEXT_ACTION
-    relayed = result.pop("warnings", None)
-    warnings = [
-        text
-        for text in [*(relayed if isinstance(relayed, list) else []), guidance, misdetection_warning]
-        if isinstance(text, str) and text
-    ]
-    if warnings and (warning_session := _manager().launcher_session_id()):
-        await run_file_operation(send_misdetection.remember_warnings, warning_session, warnings)
+    warnings = [text for text in (guidance, misdetection_warning) if text]
     if (
         warnings
         and tool_use_id
-        and (session_id := _manager().launcher_session_id())
+        and (session_id := _caller().launcher_session_id())
         and sent_warnings.stash(session_id, tool_use_id, warnings)
     ):
-        # pyfltr: allow-comment -- 警告は送信結果の本文（データとして読まれる）に入れない。
-        # pyfltr: allow-comment -- PostToolUseのhookが同じ呼び出しの添付として届ける。預けられなければ結果に残す。
         pass
     elif warnings:
         reason = result.get("reason")
@@ -389,8 +375,8 @@ async def permissions(
     ] = None,
     scope: Annotated[str | None, Field(description="prepareで表示する試行範囲。onceまたはcount:N")] = None,
 ) -> dict[str, Any]:
-    manager = _manager()
-    identifier = manager.launcher_session_id()
+    conversation = _caller()
+    identifier = conversation.launcher_session_id()
     if identifier is None:
         raise ValueError("呼出元会話を解決できない")
     if action == "list":
@@ -457,19 +443,18 @@ async def compact_conversation(
     annotations=ToolAnnotations(destructive_hint=False),
 )
 async def apply_runtime_changes(
-    targets: Annotated[list[str], Field(min_length=1, description="pluginsとagents_serverから重複せず指定")],
+    targets: Annotated[
+        list[Literal["plugins", "agents_server"]], Field(min_length=1, description="pluginsとagents_serverから重複せず指定")
+    ],
 ) -> dict[str, Any]:
-    if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server"}:
+    if len(set(targets)) != len(targets):
         raise ValueError(Check.MISTAKE.explain("targetsはpluginsとagents_serverから重複せず指定する"))
-    return await _ui_request("apply_runtime_changes", dict(manager_types.RuntimeChanges(targets=targets)))
+    return await _ui_request("apply_runtime_changes", dict(manager_types.RuntimeChanges(targets=list(targets))))
 
 
 def _prepare_child_environment() -> None:
-    """起動元の仮想環境と会話contextを、以降に起動する委譲先から取り除く。
-
-    Claude backendが渡す`ClaudeAgentOptions.env`は継承環境へ重なる仕様であり、
-    キーの削除を表現できない。Codex backendのApp Server子プロセスも本プロセスの環境を継承する。
-    このため両方の処理を起動する本プロセスの環境を、起動時に1回だけ整える。
+    """Claude backendが渡す`ClaudeAgentOptions.env`は継承環境へ重なる仕様であり、キーの削除を表現できない。
+    Codex backendのApp Server子プロセスも本プロセスの環境を継承する。 pyfltr: allow-comment(外部制約)
     """
     from agent_toolkit._agents_server import launch_requests
 
@@ -482,12 +467,10 @@ def _prepare_child_environment() -> None:
 
 
 def _configure_logging() -> pathlib.Path:
-    """標準エラーと永続ファイルへagents_serverの診断ログを出力する。"""
     return logging_config.configure_logging()
 
 
 def check_dependencies() -> int:
-    """委譲先の環境を整え、Claude Agent SDKの依存を読み込んでoptionsを構築できることを確かめる。"""
     from agent_toolkit._agents_server import claude as claude_backend
 
     _prepare_child_environment()

@@ -48,7 +48,7 @@ _ANSWER_DISPOSITIONS_NEXT = (
 
 
 def answer_disposition_notes(
-    paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, raw: str | None
+    paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, raw: str | None, command: tuple[str, ...] = ()
 ) -> dict[pathlib.Path, str]:
     if action not in {"adopt", "reject"} or not (actor_is_agent or raw is not None):
         return {}
@@ -69,7 +69,7 @@ def answer_disposition_notes(
         raise WebInputError(
             Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"), next_action=_ANSWER_DISPOSITIONS_NEXT
         )
-    values = _read_dispositions(required, values, action=action)
+    values = _read_dispositions(required, values, command=command or ("atk", "wi", action, *required))
     invalid = []
     notes = {}
     for name, path in required.items():
@@ -102,13 +102,8 @@ def answer_disposition_notes(
 
 
 def _read_dispositions(
-    required: dict[str, pathlib.Path], values: dict[str, typing.Any], *, action: str
+    required: dict[str, pathlib.Path], values: dict[str, typing.Any], *, command: tuple[str, ...]
 ) -> dict[str, typing.Any]:
-    """読んだ最後の投稿のIDを照合し、IDを除いた判定を返す。
-
-    回答を読んでから閉じるまでにユーザーが書き直すと、古い回答のまま閉じるため、保存のロックの中で確かめる。
-    pyfltr: allow-comment
-    """
     checked, corrected, unread = dict(values), dict(values), []
     for name, path in required.items():
         value = values.get(name)
@@ -121,12 +116,12 @@ def _read_dispositions(
             unread.append(uwi_thread.unread_message(name, posts))
             corrected[name] = {**(fields or {"artifact": "<反映箇所と判断の1行>"}), "post": posts[-1].id}
     if unread:
-        command = ["atk", "wi", action, *required, "--answer-dispositions", json.dumps(corrected, ensure_ascii=False)]
+        rerun = [*command, "--answer-dispositions", json.dumps(corrected, ensure_ascii=False)]
         raise WebInputError(
             Check.MISTAKE.explain("最後のユーザーの投稿を読んだと確かめられない。\n" + "\n\n".join(unread)),
             next_action=(
                 "上の投稿を読み、反映と判定が合っているかを確かめる。合っていれば、付けていたほかの引数も添えて再実行する: "
-                + shlex.join(command)
+                + shlex.join(rerun)
             ),
         )
     return checked
@@ -157,7 +152,6 @@ _AGENT_HOLD_NEXT_ACTION = (
 
 
 def reject_agent_hold(paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, user_instruction: bool) -> None:
-    """エージェント環境の保留・保留解除・保留からの着手を、ユーザーの指示の指定がなければ拒否する。  pyfltr: allow-comment"""
     if not actor_is_agent or user_instruction:
         return
     if action in {"hold", "unhold"}:
@@ -247,11 +241,6 @@ def resolve_transition_paths(
 
 
 def _reject_unowned_processing_removal(private_notes: pathlib.Path, records: list[tuple[pathlib.Path, str, str]]) -> None:
-    """エージェントがprocessingの項目を削除できるのは、所有を持つ会話（着手した会話か委譲元が控える会話）に限る。
-
-    中止や代表の組み替えで自分が押さえた項目を片付けるためで、別の担当の着手と所有の記録のない着手は守る。
-    所有の照合は削除のときにも`lease.guard`が上流と突き合わせる。  pyfltr: allow-comment
-    """
     for path, text, actual in records:
         if actual != WI_STATE_PROCESSING:
             continue

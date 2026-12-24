@@ -10,7 +10,6 @@ _PYTHON_TOKEN_PATTERN = re.compile(r"^python[0-9.]*(?:\.exe)?$", re.IGNORECASE)
 
 
 _UV_TERMINAL_OPTIONS: frozenset[str] = frozenset({"--help", "-h", "--version", "-V"})
-"""後続の指定を実行しない終端オプション。走査中のコマンド自身を実行位置として確定する。"""
 
 
 _UV_GLOBAL_OPTIONS_WITH_VALUE: frozenset[str] = frozenset(
@@ -23,13 +22,10 @@ _UV_GLOBAL_OPTIONS_WITH_VALUE: frozenset[str] = frozenset(
         "--project",
     }
 )
-"""`uv --help`（uv 0.12.3）の出力から機械抽出した、値を1つ取るグローバルオプション。
-
-長形と短縮形の双方を保持する。`sudo`・`env`・`xargs`・`timeout`が表を持たず`-`始まりトークンで
-一律に実行位置未確定へ倒すのに対し、`uv`だけがオプション表を持つのは、導入済みのuvの`--help`出力から
-オプション全体を一次資料として取得できるためである。
-表にない`-`始まりトークンは意味を確定できないため、その区間を実行位置未確定として扱う。
-uvの更新でオプションが増減した場合は、`uv --help`と`uv run --help`の出力から本表と関連3表を再作成する。
+"""長形と短縮形の双方を保持する。
+`sudo`・`env`・`xargs`・`timeout`が表を持たず`-`始まりトークンで一律に実行位置未確定へ倒すのに対し、`uv`だけがオプシ
+ョン表を持つのは、導入済みのuvの`--help`出力からオプション全体を一次資料として取得できるためである。
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -50,7 +46,6 @@ _UV_GLOBAL_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
         "-v",
     }
 )
-"""`uv --help`の出力から機械抽出した、値を取らないグローバルオプション。取得元は`_UV_GLOBAL_OPTIONS_WITH_VALUE`参照。"""
 
 
 _UV_RUN_OPTIONS_WITH_VALUE: frozenset[str] = frozenset(
@@ -106,7 +101,6 @@ _UV_RUN_OPTIONS_WITH_VALUE: frozenset[str] = frozenset(
         "-w",
     }
 )
-"""`uv run --help`の出力から機械抽出した、値を1つ取る`run`オプション。取得元は`_UV_GLOBAL_OPTIONS_WITH_VALUE`参照。"""
 
 
 _UV_RUN_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
@@ -156,7 +150,6 @@ _UV_RUN_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
         "-v",
     }
 )
-"""`uv run --help`の出力から機械抽出した、値を取らない`run`オプション。取得元は`_UV_GLOBAL_OPTIONS_WITH_VALUE`参照。"""
 
 
 _UV_TOOL_OPTIONS_WITH_VALUE = _UV_GLOBAL_OPTIONS_WITH_VALUE | {
@@ -356,7 +349,6 @@ def resolve_runtime_invocation(tokens: Sequence[str]) -> RuntimeInvocation:
 
 
 def is_python_token(token: str) -> bool:
-    """`python`・`python3`・`python3.12`などの実行ファイル名なら真を返す。"""
     return _PYTHON_TOKEN_PATTERN.match(token) is not None
 
 
@@ -365,12 +357,6 @@ def has_uv_terminal_option(tokens: Sequence[str]) -> bool:
 
 
 def resolve_uv_execution_index(tokens: list[str], uv_index: int) -> int | None:
-    """`uv`トークンの位置から実行位置の添字を求める。実行位置未確定の場合はNoneを返す。
-
-    `uv`のグローバル区間と`run`区間へ同じ優先順位の走査（`_scan_uv_options`）を適用する。
-    終端オプションを含む区間と`run`以外のサブコマンドは、`uv`自身を実行位置として確定する
-    （検証コマンド・`codex exec`のいずれとも一致しないため検出対象にならない）。
-    """
     index, state = _scan_uv_options(tokens, uv_index + 1, _UV_GLOBAL_OPTIONS_WITH_VALUE, _UV_GLOBAL_OPTIONS_WITHOUT_VALUE)
     if state == "terminal":
         return uv_index
@@ -431,24 +417,6 @@ def _scan_uv_options(
     *,
     expanded: bool = False,
 ) -> tuple[int, Literal["terminal", "reached", "unresolved"]]:
-    """`uv`のオプション列を走査し、到達位置と走査結果の状態を返す。
-
-    解析の前提は「意味を確定できる構文だけを受理する」ことであり、個別のオプション名を事象ごとに追加しない。
-    各トークンは次の5状態のいずれか1つへ排他的に定まる。判定はこの優先順位で行い、
-    先に一致した状態で確定して以降の状態を評価しない。
-
-    1. 終端状態: 終端オプション。この区間は後続の指定を実行しないため走査を終える（状態`terminal`）
-    2. 値あり状態: 値ありオプション表と完全一致する。トークンと続く1トークンを走査対象から除く。
-       `--name=value`形式は`--name`が同表と完全一致する場合に1トークンだけを除く
-    3. 値なし状態: 値なしオプション表と完全一致する。トークン1つを除く
-    4. 非オプション状態: `-`で始まらない。そのトークンを走査の到達点とする（状態`reached`）
-    5. 未分類状態: 上記のいずれにも当たらない（表にない長形、2文字以上の結合短縮形、表にない短縮形など）。
-       区間全体を実行位置未確定とする（状態`unresolved`）
-
-    5状態は排他かつ網羅であり、優先順位が固定されているため同じトークンが2つの状態へ当たることはない。
-    値なしオプション表に`--help`・`-h`が含まれていても、終端状態を最優先で判定するため状態1で確定する。
-    新しいオプションや未知の記法が現れても個別の規則追加を要さず状態5へ倒れ、助言するかの判定では検出しない。
-    """
     index = start
     while index < len(tokens):
         token = tokens[index]

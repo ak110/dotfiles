@@ -1,6 +1,3 @@
-"""progress_self_check.py の通常記録・観測・受領照合のテスト。  pyfltr: allow-comment"""
-
-import json
 import uuid
 from types import SimpleNamespace
 
@@ -80,30 +77,10 @@ def test_progress_uses_prepared_registration_and_branch_settings_without_reloadi
     assert [tuple(row.readiness.ready) for row in progress.repositories] == [(name,), ()]
 
 
-def test_progress_receipt_uses_formal_plan_fields_not_quoted_or_comment_lines(tmp_path):
+def test_progress_receipt_uses_formal_fields_not_quoted_lines():
     from agent_toolkit._agents_server.wait_journal import assignment_wis
 
-    first = "20261129-003252-001.md"
-    second = "20261129-003433-001.md"
-    third = "20261129-004455-001.md"
-    unrelated = "20261129-004455-002.md"
-    report = tmp_path / "reports" / "lane-01-1-plan_ready.json"
-    report.parent.mkdir()
-    report.write_text(
-        json.dumps(
-            {
-                "lane_id": "lane-01",
-                "phase": "plan_ready",
-                "head": "0" * 40,
-                "summary": "計画を作った",
-                "merge": True,
-                "wis": [first, second, third],
-            }
-        ),
-        encoding="utf-8",
-    )
-    body = f"計画検査完了  \r\n報告: {report}  \r\n\r\n```text\r\nAWI: {unrelated}\r\n```"
-    assert assignment_wis(body) == {first, second, third}
-    assert not assignment_wis(f"計画検査完了\n報告: {tmp_path / 'missing.json'}")
+    first, second, unrelated = (f"20261129-00325{number}-001.md" for number in range(3))
+    assert assignment_wis(f"受領WI: {first}\n受領WI: `{second}`\n結果: {unrelated}\n受領WI: {unrelated}") == {first, second}
     assert not assignment_wis(f"```\n受領WI: {first}\n```")
     assert not assignment_wis(f"結果: 引き継ぎ例\n担当なし: {first}")

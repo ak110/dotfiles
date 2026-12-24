@@ -1,5 +1,3 @@
-"""サービスと登録した読み取りコマンドの増分を点検する。起票の判断は巡回が行う。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -34,14 +32,12 @@ _JOURNALS = {
 _FILES = ("agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json")
 _LEVELS = {"CRITICAL": 2, "FATAL": 2, "ERROR": 3, "WARNING": 4, "WARN": 4}
 _JOURNAL_LOG = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ \S+ (\w+) ")
-# process-loopのjournalの行。1回でも知らせる失敗はERROR、次の点検で試し直す失敗はWARNINGで書く。  # pyfltr: allow-comment
 _LOOP_LOG = re.compile(r"^(ERROR|WARNING) process-loop:")
 _EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exited), status=[1-9]|Failed with result '")
 _UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
 _LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
 _REPEATED_WARNINGS = 3
-# 件ごとに変わる識別子（ハッシュ・UUID・日時）と数。原因の比較から外す。  pyfltr: allow-comment
 _VARIABLE = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{8,}(?:-[0-9a-f]{4,})*|\d{8}T\d+|\d+)(?![0-9A-Za-z])")
 
 
@@ -84,7 +80,6 @@ def _journal_available(name: str) -> bool:
     if not Path("/run/systemd/system").exists() or not shutil.which("journalctl"):
         return False
     unit = "atk-process-loop.service" if name == "process-loop" else "atk-serve.service"
-    # 止まっているサービスを対象外にすると、前回位置だけが進み、停止の原因の記録を後の点検でも読めない。  pyfltr: allow-comment
     return "LoadState=not-found" not in split_lines(_run(["systemctl", "--user", "show", "--property=LoadState", unit]))
 
 
@@ -121,7 +116,6 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
         if name in _JOURNALS:
             ts = int(data["__REALTIME_TIMESTAMP"]) / 1_000_000
             priority = int(data.get("PRIORITY", 6))
-            # 子プロセスのLinux pwshが出すsyslog警告（ScriptBlock・Command_Health等）を除く。  pyfltr: allow-comment
             if name == "process-loop" and data.get("SYSLOG_IDENTIFIER") == "powershell" and priority == 4:
                 continue
             message = _journal_message(data)
@@ -130,7 +124,6 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
             elif name == "serve" and (match := _JOURNAL_LOG.match(message)):
                 priority = min(priority, _LEVELS.get(match[1], 6))
             elif name == "serve" and data.get("SYSLOG_IDENTIFIER") == "atk-serve" and data.get("_TRANSPORT") == "stdout":
-                # 例外の詳細の行も同じ重大度で届く。1件のエラーを行の数だけ数えない。  # pyfltr: allow-comment
                 priority = 6
         else:
             stamp = datetime.datetime.fromisoformat(data["time"])
@@ -212,7 +205,6 @@ def _candidates(events: list[tuple[float, int, str]]) -> list[_Candidate]:
     result: list[_Candidate] = []
     for (kind, cause), stamps in groups.items():
         stamps.sort()
-        # 間隔が長くても、同じ警告が繰り返されていれば続いている失敗とみなす。  # pyfltr: allow-comment
         repeated = kind == "warning" and len(stamps) >= _REPEATED_WARNINGS
         if kind != "error" and not repeated and not any(b - a <= 300 for a, b in zip(stamps, stamps[1:], strict=False)):
             continue

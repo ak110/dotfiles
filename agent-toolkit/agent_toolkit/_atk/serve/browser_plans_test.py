@@ -1,5 +1,3 @@
-"""`atk serve`の計画ファイル画面の実ブラウザー統合テスト（一覧・本文・複写・失敗の表示）。"""
-
 import asyncio
 import datetime
 import functools
@@ -21,8 +19,6 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _write_entries,
 )
 from agent_toolkit._testing.serve_browser_mermaid_support import route_mermaid
-
-# pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserOperations,
@@ -31,8 +27,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
     _isolate_screen_server,
     _observe_screen_requests,
+    _pause_clock,
     _serve,
     _shift_click_default_prevented,
+    _step_read_retry,
     _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -49,7 +47,6 @@ pytestmark = [
 async def test_plan_copy_feedback_preserves_toolbar_positions(
     screen_harness: _ScreenHarness, width: int, failure: bool
 ) -> None:
-    """本文・パスのコピー成功と失敗の表示で、ボタン幅と隣接操作の位置が変わらない。"""
     page = screen_harness.page
     await page.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
     await page.set_viewport_size({"width": width, "height": 800})
@@ -134,12 +131,6 @@ async def test_plan_list_shows_the_distinguishing_end_of_long_filenames(screen_h
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("delay_auto_opened_body", [False, True])
 async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarness, delay_auto_opened_body: bool) -> None:
-    """一覧表示後に削除された計画ファイルを選ぶと、再試行を求めず移動または削除済みを示して一覧を更新する。
-
-    広い画面は一覧の表示後に先頭の計画を自動で開き、本文を取得する。
-    この取得が削除より後にサーバーへ届くと404から一覧が取り直され、選ぶ項目がDOMから外れる。
-    負荷の高いCIで起きるこの到着順を、本文の応答の遅延で再現しても成功することを確かめる。
-    """
     harness = screen_harness
     page = harness.page
 
@@ -159,7 +150,6 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     item = page.locator("#files .file", has_text="plan.md")
     await item.wait_for(state="visible")
     release_body.set()
-    # 自動で開いた先頭の計画の本文表示を待ち、本文の取得と削除を競合させない。
     await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
 
     harness.plan_path.unlink()
@@ -302,7 +292,6 @@ async def test_same_mtime_rewrites_refresh_plan_preview(screen_harness: _ScreenH
     await harness.page.locator("#preview h1", has_text="更新2").wait_for()
     assert await harness.page.locator("#preview h1").all_inner_texts() == ["更新2"]
     await playwright.async_api.expect(harness.page.locator("#preview .diagram-mermaid svg")).to_contain_text("更新2")
-    # 配信するCSS・コードの色付け・Mermaidが図に埋め込む規則のどれも、層の外に残らない。 pyfltr: allow-comment
     assert await harness.page.locator("#preview .diagram-mermaid svg style").count() > 0
     assert await harness.page.evaluate(UNLAYERED_RULES_SCRIPT) == []
     current_image = harness.page.locator("#preview .diagram-svg img")
@@ -327,10 +316,6 @@ class TestPlanOperationTimings:
     @pytest.mark.asyncio(loop_scope="session")
     @pytest.mark.timeout(45)
     async def test_plan_operations_record_open_and_notified_reload(self, screen_harness: _ScreenHarness) -> None:
-        """選択から図の描画まで、変更通知から一覧とプレビューの再描画までを、それぞれ1件の操作として取得と対応付けて記録する。
-
-        取得単位の記録は本文の受信直後で終わり、図の非同期描画や通知後の再取得全体の所要を追跡できない。
-        """
         harness = screen_harness
         page = harness.page
         await route_mermaid(harness.page)
@@ -397,7 +382,6 @@ class TestPlanOperationTimings:
         await page.set_viewport_size({"width": 320, "height": 900})
         await page.goto(harness.base_url + "/plans")
 
-        # 未選択時の一覧更新を先に記録し、同名の操作があっても本文更新を取り違えないことを確かめる。 pyfltr: allow-comment
         await harness.notify_file_update(_valid_diagram_markdown("選択前"))
         await wait_for_operation("external-reload", "sse", {"/api/plans/files"}, set())
         await page.locator("#files .file", has_text=harness.plan_path.name).click()
@@ -456,7 +440,6 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
     headers = review.get_by_role("columnheader")
     expect = playwright.async_api.expect
     await expect(headers).to_have_text(["箇所", "指摘内容", "対応"])
-    # 箇所は折り畳まずに全文を表示し、短い列（ラウンド・系統・指摘レベル）は箇所の下へまとめる。 pyfltr: allow-comment
     await expect(review.locator("details")).to_have_count(0)
     await expect(review.get_by_text(long_location, exact=True)).to_be_visible()
     await expect(review.locator(".review-meta").first).to_have_text("ラウンド1 · implementation-review · 要件")
@@ -479,12 +462,10 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
         assert layout["full"] == layout["visible"], (width, layout)
         if width > 768:
             assert layout["tops"] == 1, (width, layout)
-            # 長文の指摘内容と対応に、箇所より広い幅を割り当てる。 pyfltr: allow-comment
             assert min(layout["columns"][1:]) > layout["columns"][0], (width, layout)
         else:
             assert layout["tops"] == 3, (width, layout)
     await harness.page.set_viewport_size({"width": 1280, "height": 900})
-    # 題と列見出しは本文と一緒に流れ、操作の行だけが残る。操作の行からキーボードで本文を送れる。 pyfltr: allow-comment
     main = harness.page.get_by_role("main")
     first = main.get_by_role("button", name="先頭へ")
     await first.focus()
@@ -502,7 +483,6 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("failure", ["body", "clipboard", "svg"])
 async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harness: _ScreenHarness, failure: str) -> None:
-    """選択した計画の取得の失敗とブラウザー側の処理の失敗を区別して表示し、表示中の本文を保つ。"""
     harness = screen_harness
     page = harness.page
     await page.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
@@ -510,7 +490,6 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
     if failure == "body":
         await page.route("**/api/plans/file?*", failing)
     elif failure == "clipboard":
-        # コピーの失敗だけを確かめるため、共有の入力にある図を除き、外部CDNの読込を待たずに描画を終える。
         harness.plan_path.write_text("# 初回\n\nコピーの失敗の検証\n", encoding="utf-8")
         await page.add_init_script(
             "Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {throw new Error('書込拒否')}}})"
@@ -520,7 +499,6 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
     await page.goto(harness.base_url + "/plans")
     if failure == "clipboard":
         await page.locator("#preview h1").wait_for(state="visible")
-        # 見出しは図の描画より先に現れる。初期描画の完了後にコピーして失敗表示を検証する。
         await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
         await page.locator("#copy-btn").click()
     if failure == "body":
@@ -574,7 +552,6 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("failure", ["list", "search"])
 async def test_plan_collection_failures_show_operation(screen_harness: _ScreenHarness, failure: str) -> None:
-    """計画ファイルの一覧と検索の取得に失敗した場合は、エラー表示にserveのホストと、失敗した操作または検索条件を示す。"""
     harness = screen_harness
     page = harness.page
     route = "**/api/plans/files" if failure == "list" else "**/api/plans/search?*"
@@ -778,11 +755,13 @@ async def test_search_recovers_after_notifying_without_another_input(screen_harn
 
     await page.route("**/api/plans/search?*", fail_twice)
     await page.goto(screen_harness.base_url + "/plans")
+    await _pause_clock(page)
     await page.locator("#plans-filter").fill("本文-初回")
     notice = page.locator("#update-status")
-    await _wait_read_retry(lambda: attempts)
+    await _step_read_retry(page, lambda: attempts)
     await playwright.async_api.expect(notice).to_be_visible()
     assert attempts == 2
+    await _step_read_retry(page, lambda: attempts, count=3)
     await playwright.async_api.expect(page.locator("#files .file").first).to_be_visible()
     await playwright.async_api.expect(notice).to_be_hidden()
     assert attempts == 3
@@ -856,37 +835,40 @@ async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHar
 async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarness, during_first: bool) -> None:
     page = screen_harness.page
     old_attempts = 0
-    started = asyncio.Event()
-    release = asyncio.Event()
+    release, answered = asyncio.Event(), asyncio.Event()
 
     async def search(route: playwright.async_api.Route) -> None:
         nonlocal old_attempts
         if "q=old-query" in route.request.url:
             old_attempts += 1
-            started.set()
             if during_first:
                 await release.wait()
             await route.fulfill(status=503)
+            answered.set()
         else:
             await route.fulfill(json=[])
 
     await page.route("**/api/plans/search?*", search)
     await page.goto(screen_harness.base_url + "/plans")
-    await page.clock.install()
+    await _pause_clock(page)
     query = page.locator("#plans-filter")
     await query.fill("old-query")
     notice = page.locator("#update-status")
     try:
-        if during_first:
-            await started.wait()
-        else:
-            await _wait_read_retry(lambda: old_attempts)
+        await _step_read_retry(page, lambda: old_attempts, count=1 if during_first else 2)
+        if not during_first:
             await playwright.async_api.expect(notice).to_be_visible()
         await query.fill("new-query")
+        await page.clock.run_for(300)
         await playwright.async_api.expect(page.locator("#plans-empty")).to_be_visible()
     finally:
         release.set()
-    await page.clock.fast_forward(31_000)
+    await answered.wait()
+    # 再取得は応答を読んでから予約され、要求の前に0秒の待ちも挟むため、一度に進めると見逃す。 pyfltr: allow-comment(判断の理由)
+    for _ in range(3):
+        await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
+        await page.clock.run_for(10_000)
+    await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
     assert old_attempts == (1 if during_first else 2)
     await playwright.async_api.expect(notice).to_be_hidden()
 
@@ -915,15 +897,12 @@ async def test_preview_retries_only_the_temporary_remote_failure(
     await page.route(pattern, read_plan)
     await page.route("**/api/plans/events*", delayed)
     try:
-        # pyfltr: allow-comment 実時間の時計では、負荷で購読の登録が初期取得の待ちの上限より遅れると、
-        # pyfltr: allow-comment 購読の確立による取り直しが本文を余分に要求する。時計を止めて初期取得を購読の後にそろえる。
         await page.clock.install()
         await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1))
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         preview = page.locator("#preview")
         if kind == "unknown":
             await playwright.async_api.expect(preview).to_contain_text("「atk serve」のログに原因が残っています。")
-            # 遅れた購読が届いてから数える。  # pyfltr: allow-comment
             await asyncio.sleep(subscription_delay + 0.5)
             await page.clock.run_for(3_000)
             await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
@@ -944,7 +923,7 @@ async def test_preview_retries_only_the_temporary_remote_failure(
 async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     (screen_harness.root / "second.md").write_text("# 別の計画\n\n切替先の本文", encoding="utf-8")
-    old_calls = 0
+    old_calls = new_calls = 0
     release_events = asyncio.Event()
 
     async def hold_events(route: playwright.async_api.Route) -> None:
@@ -952,27 +931,29 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
         await route.continue_()
 
     async def fail_old(route: playwright.async_api.Route) -> None:
-        nonlocal old_calls
+        nonlocal old_calls, new_calls
         target = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query).get("path")
         if target == ["plan.md"]:
             old_calls += 1
             await route.fulfill(status=503)
         else:
+            new_calls += 1
             await route.continue_()
 
     await page.route("**/api/plans/events", hold_events)
     await page.route("**/api/plans/file?*", fail_old)
-    await page.clock.install()
+    await _pause_clock(page)
     try:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         notice = page.locator("#update-status")
-        await _wait_read_retry(lambda: old_calls)
+        await _step_read_retry(page, lambda: old_calls)
         await playwright.async_api.expect(notice.filter(has_text="処理対象WI一覧の本文を取得できません。")).to_be_visible()
         assert old_calls == 2
         await page.locator("#files .file").filter(has_text="second.md").click()
         await playwright.async_api.expect(page.locator("#preview")).to_contain_text("切替先の本文")
         await page.clock.fast_forward(31_000)
+        await page.evaluate("url => fetch(url).then(response => response.text())", screen_harness.base_url + "/plans")
         await playwright.async_api.expect(notice).to_be_hidden()
-        assert old_calls == 2
+        assert (old_calls, new_calls) == (2, 1)
     finally:
         release_events.set()

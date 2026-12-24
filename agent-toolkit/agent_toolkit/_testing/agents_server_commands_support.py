@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import dataclasses
 import datetime
 import json
@@ -36,7 +35,6 @@ _LONG_REPLY = "長" * 2100
 
 
 def _write_mixed_claude_record(tmp_path: pathlib.Path) -> None:
-    """発話、思考、ツール呼び出し、成功・失敗したツール結果、長い本文を含むClaude Codeの記録を作成する。"""
     _write_jsonl(
         tmp_path / "projects" / "sample" / "session-1.jsonl",
         [

@@ -15,7 +15,6 @@ from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
 
 def context_id() -> str:
-    """認証内容を複製せず、同じホスト設定の観測だけを再利用する。"""
     values = [
         os.environ.get("CODEX_HOME"),
         os.environ.get("CLAUDE_CONFIG_DIR"),
@@ -27,8 +26,8 @@ def context_id() -> str:
 
 def read_metadata(engine: str) -> dict[str, Any]:
     key = f"{context_id()}:{engine}"
-    if engine == "codex" and (metadata := usage_observation.read_codex_metadata(key)) is not None:
-        return metadata
+    if engine == "codex":
+        return usage_observation.read_codex_metadata(key)
     return read_settings().get("metadata", {}).get(key, {})
 
 
@@ -78,11 +77,9 @@ class ReserveRelease(TypedDict):
 
 
 def claude_reserve_release(state: dict[str, Any]) -> ReserveRelease | None:
-    """Claudeの取り置きの解除（`until`と対象の`account`）を返す。  pyfltr: allow-comment
-
-    `values`に解除を含む保存値は、期限を1つで共有していた版が書いたものなので、共有の期限を解除の期限として読む。
-    今の版は期限だけを`values`の外へ置く。更新前の版が、他の一時指定の期限まで解除が続くと読まないためである。
-    更新前の版は一時指定を書き込むたびに`reserve_account`を消すため、その版で戻した後の解除は無効になる。
+    """`values`に解除を含む保存値は、期限を1つで共有していた版が書いたものなので、共有の期限を解除の期限として読む。
+    今の版は期限だけを`values`の外へ置く。
+    更新前の版が、他の一時指定の期限まで解除が続くと読まないためである。 pyfltr: allow-comment(判断の理由)
     """
     account = state.get("reserve_account")
     if CLAUDE_RESERVE_KEY in _saved_values(state):
@@ -108,7 +105,6 @@ def temporary_values(state: dict[str, Any]) -> dict[str, str]:
 
 
 def temporary_deadlines(state: dict[str, Any]) -> tuple[Any, Any]:
-    """Claudeの取り置きの解除を除く一時指定の期限と、その解除の期限を返す。  pyfltr: allow-comment"""
     shared = state.get("until") if temporary_values(state).keys() - {CLAUDE_RESERVE_KEY} else None
     release = claude_reserve_release(state)
     return shared, None if release is None else release.get("until")
@@ -119,7 +115,6 @@ def expired(until: object) -> bool:
 
 
 def temporary_settings(state: dict[str, Any] | None = None) -> dict[str, str]:
-    """期限切れは現在の通常設定へ戻し、過去の保存値を書き戻さない。"""
     if state is None:
         state = read_settings()
     values = temporary_values(state)
@@ -137,7 +132,6 @@ def temporary_settings(state: dict[str, Any] | None = None) -> dict[str, str]:
 def record_metadata(
     engine: str, metadata: dict[str, Any], *, identified_account: str = "", observed_at: float | None = None
 ) -> None:
-    """契約から読めた課金・reset情報を残量と分けて表示する。"""
     try:
         _save_metadata(engine, metadata, identified_account=identified_account, observed_at=observed_at)
     except (OSError, ValueError, KeyError, TypeError) as error:

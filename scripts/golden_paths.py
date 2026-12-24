@@ -1,4 +1,4 @@
-"""重要経路の一覧（`scripts/golden_paths.json`）から経路の試験を選び、実行されたかを確かめる。  pyfltr: allow-comment
+"""重要経路の一覧（`scripts/golden_paths.json`）から経路の試験を選び、実行されたかを確かめる。
 
 一覧の各経路は、持ち主のファイルのglob（`owners`）と経路を確かめる試験のpytest node ID（`tests`）を持つ。
 `shared`のglobに当たるファイルか一覧そのものを変えたときは全経路、それ以外は持ち主のglobに当たった経路を選ぶ。
@@ -33,8 +33,6 @@ _FIX = (
 
 @dataclasses.dataclass(frozen=True)
 class GoldenPath:
-    """一覧の1経路。  pyfltr: allow-comment"""
-
     identifier: str
     owners: tuple[str, ...]
     tests: tuple[str, ...]
@@ -42,14 +40,11 @@ class GoldenPath:
 
 @dataclasses.dataclass(frozen=True)
 class Ledger:
-    """一覧の全体。  pyfltr: allow-comment"""
-
     shared: tuple[str, ...]
     paths: tuple[GoldenPath, ...]
 
 
 def load(root: pathlib.Path) -> Ledger | None:
-    """一覧を読む。一覧がなければNoneを返す。形式の誤りではValueErrorを送出する。  pyfltr: allow-comment"""
     path = root / LEDGER_PATH
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -78,18 +73,15 @@ def _strings(value: object) -> bool:
 
 
 def matches(path: str, pattern: str) -> bool:
-    """リポジトリルートからの相対パスがglob（`**`を含む）に当たるか。  pyfltr: allow-comment"""
     return _compiled(pattern).fullmatch(path.removeprefix("./")) is not None
 
 
 @functools.cache
 def _compiled(pattern: str) -> re.Pattern[str]:
-    # 追跡ファイルとglobの全ての組を調べるため、`PurePosixPath.full_match`と同じ変換を1回だけ行う。  pyfltr: allow-comment
     return re.compile(glob.translate(pattern, recursive=True, include_hidden=True, seps="/"))
 
 
 def matched_paths(ledger: Ledger, changed: Iterable[str]) -> dict[str, str]:
-    """変更ファイルに当たった経路の識別子と理由を返す。  pyfltr: allow-comment"""
     changed = list(changed)
     everything = [path for path in changed if path == LEDGER_PATH or any(matches(path, glob) for glob in ledger.shared)]
     if everything:
@@ -104,7 +96,6 @@ def matched_paths(ledger: Ledger, changed: Iterable[str]) -> dict[str, str]:
 
 
 def spec_matches_node(spec: str, node: str) -> bool:
-    """試験の指定（ファイル、クラス、関数のnode ID）が収集したnodeを含むか。  pyfltr: allow-comment"""
     return node == spec or node.startswith((spec + "::", spec + "["))
 
 
@@ -117,7 +108,6 @@ def under(path: str, targets: Iterable[str]) -> bool:
 
 
 def spec_files(ledger: Ledger, identifiers: Iterable[str], targets: list[str]) -> list[str]:
-    """経路の試験の指定のうち、選定の範囲（targets）にあるファイルを返す。  pyfltr: allow-comment"""
     wanted = set(identifiers)
     files: list[str] = []
     for golden in ledger.paths:
@@ -129,10 +119,8 @@ def spec_files(ledger: Ledger, identifiers: Iterable[str], targets: list[str]) -
 def select(
     ledger: Ledger, reasons: dict[str, str], collected: list[str], spec_collected: list[str], targets: list[str]
 ) -> tuple[list[str], list[str], list[str]]:
-    """選んだ経路の試験のnode、選定の説明、収集できなかった指定の診断を返す。  pyfltr: allow-comment
-
-    `collected`は今回の分割の収集、`spec_collected`は経路の試験のファイルだけを分割なしで収集した結果である。
-    分割の収集には他の分割のnodeがないため、収集0件と指定の不在は`spec_collected`で判定する。
+    """分割の収集には他の分割のnodeがないため、収集0件と指定の不在は`spec_collected`で判定する。
+    pyfltr: allow-comment(判断の理由)
     """
     nodes: list[str] = []
     notes: list[str] = []
@@ -157,7 +145,7 @@ class _Case:
 
 
 def _cases(junit: pathlib.Path) -> list[_Case]:
-    tree = ET.parse(junit)  # noqa: S314  # 自分のpytestが書いたファイルだけを読む  pyfltr: allow-comment
+    tree = ET.parse(junit)  # noqa: S314  # 自分のpytestが書いたファイルだけを読む
     return [
         _Case(case.get("classname", ""), case.get("name", ""), case.find("skipped") is not None)
         for case in tree.iter("testcase")
@@ -179,12 +167,6 @@ def _case_matches(spec: str, case: _Case) -> bool:
 
 
 def check_junit(ledger: Ledger, junit: pathlib.Path, selected: list[str] | None) -> list[str]:
-    """経路の試験が実行されなかった指定の診断を返す。空なら合格。  pyfltr: allow-comment
-
-    `selected`は影響選択が選んだ試験の指定で、nodeか、その下の全件を表すファイル・ディレクトリである。
-    与えたときは、選んだ経路の試験がすべてJUnitにあり、skipでないことを求める。
-    与えない時（全件の実行）は、JUnitに現れた経路の試験がskipでないことを求める。
-    """
     cases = _cases(junit)
     problems = []
     for golden in ledger.paths:

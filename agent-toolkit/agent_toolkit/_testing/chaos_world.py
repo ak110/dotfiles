@@ -1,10 +1,3 @@
-"""管理サービスとprocess-loopを、普段の環境から切り離した保存先で実プロセスとして動かす土台。  pyfltr: allow-comment
-
-調べる版の`atk`とMCPの起動部分だけを使い、製品のコードを読み込まない。
-担当は、製品が返す担当のIDで指す。会話のIDは、偽のエンジンの記録から探す。
-環境は空から作る。普段の会話、ホーム、保存先、systemd、エージェントCLIは、場面の中から参照できない。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -30,18 +23,17 @@ from agent_toolkit._common import isolated_environment, storage_locations
 ENGINE = pathlib.Path(__file__).with_name("chaos_engine.py")
 _PASSED = ("LANG", "LC_ALL", "TERM")
 _BLOCKED = ("claude", "agy", "opencode", "systemctl", "loginctl", "gh")
-"""場面の中では使えない外部の操作。失敗するだけの同名のコマンドを先に置き、普段の環境へ届かせない。  pyfltr: allow-comment"""
 type Session = str | Mapping[str, str] | None
 _STAGES = ("EXECUTE", "REVIEW", "REVIEW_FAST", "CHORES", "CHORES_FAST", "ORCHESTRATE", "WRITE")
 _SCAN_SECONDS = 0.05
 
 
 class SceneFailed(AssertionError):
-    """守る条件が破れた。  pyfltr: allow-comment"""
+    pass
 
 
 class NotReady(RuntimeError):
-    """場面の準備ができなかった。条件の成否は分からない。  pyfltr: allow-comment"""
+    pass
 
 
 def until[T](check: Callable[[], T], seconds: float, what: str, error: type[Exception] = NotReady) -> T:
@@ -54,8 +46,6 @@ def until[T](check: Callable[[], T], seconds: float, what: str, error: type[Exce
 
 
 class Host:
-    """委譲元の会話。MCPの接続を1本持つ。  pyfltr: allow-comment"""
-
     def __init__(self, world: World, session: str | Mapping[str, str]) -> None:
         self.world = world
         self.session = session
@@ -130,8 +120,6 @@ class Host:
 
 
 class World:
-    """1つの場面が使う隔離した環境。`plugin`は調べる版の`agent-toolkit`。  pyfltr: allow-comment"""
-
     def __init__(self, plugin: pathlib.Path, root: pathlib.Path, shared: World | None = None) -> None:
         self.plugin = plugin.resolve()
         self.root = root.resolve()
@@ -152,8 +140,6 @@ class World:
     def _environment(self) -> dict[str, str]:
         variables = {name: value for name in _PASSED if (value := os.environ.get(name)) is not None}
         variables.update(isolated_environment.directory_variables(self.root))
-        # 普段の環境では、保存先の指定の有無によらず同じ場所になる。  # pyfltr: allow-comment
-        # 違えると、管理サービス自身の判定だけが別の場所を読む。  # pyfltr: allow-comment
         for name, directory in (("CONFIG", "config"), ("CACHE", "cache"), ("DATA", "data"), ("STATE", "state")):
             variables[f"XDG_{name}_HOME"] = str(self.storage / directory)
         mise = storage_locations.mise_directories()
@@ -182,7 +168,6 @@ class World:
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "UV_CACHE_DIR": _host("uv", "cache", "dir"),
                 "UV_PYTHON_INSTALL_DIR": _host("uv", "python", "dir"),
-                # ほかの作業の負荷で同時に動く数を絞ると、担当どうしが重ならない。  # pyfltr: allow-comment
                 "AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY": "off",
                 **{f"AGENT_TOOLKIT_CONFIG_{stage}_MODEL": "codex:chaos/low" for stage in _STAGES},
                 "CHAOS_LOG": str(self.logs / "engine.jsonl"),
@@ -196,7 +181,6 @@ class World:
         _script(binaries / "codex", f'exec "{pathlib.Path(sys.executable).resolve()}" "{ENGINE}" "$@"')
         for name in _BLOCKED:
             _script(binaries / name, f'echo "{name} $*" >> "{self.logs}/blocked.log"\nexit 1')
-        # 担当の中から場面を動かすと、製品は常駐をscope経由で始める。systemdへ頼まず、直に始める。  # pyfltr: allow-comment
         _script(binaries / "systemd-run", 'while [ "$1" != "--" ]; do [ $# -gt 0 ] || exit 1; shift; done\nshift\nexec "$@"')
         for name in ("uv", "uvx"):
             (binaries / name).symlink_to(self._uv.with_name(name))
@@ -218,7 +202,6 @@ class World:
                 ["git", "-C", notes, "push", "--quiet", "--set-upstream", "origin", "main"],
             ]
         else:
-            # 別のホストの役。送り先だけを共有し、リンクを外している間は送り先と通信できない。  # pyfltr: allow-comment
             self.remote.symlink_to(shared.remote)
             commands.append(["git", "clone", "--quiet", str(self.remote), notes])
         for command in commands:
@@ -226,7 +209,6 @@ class World:
 
     @contextlib.contextmanager
     def offline(self) -> Generator[None]:
-        """別のホストの役が、WIの送り先へ届かない間を作る。  pyfltr: allow-comment"""
         target = self.remote.readlink()
         self.remote.unlink()
         try:
@@ -235,7 +217,6 @@ class World:
             self.remote.symlink_to(target)
 
     def environment(self, session: Session = None) -> dict[str, str]:
-        """`session`は、人の会話のIDか、`inside`が返す担当の環境。省くと会話の外の端末にする。  pyfltr: allow-comment"""
         if isinstance(session, str):
             session = {"CLAUDE_CODE_SESSION_ID": session, "CLAUDECODE": "1", "AI_AGENT": "claude-code"}
         return {**self._base, **(session or {})}
@@ -293,24 +274,21 @@ class World:
         return [row for row in self.engine("turn") if row["worker"] == worker]
 
     def finish(self, worker: str) -> None:
-        """担当の今のturnを、決めた時間を待たずに終える。  pyfltr: allow-comment"""
         turns = len(self.engine("turn-end"))
         (self.faults / f"end-{worker}").touch()
         until(lambda: len(self.engine("turn-end")) > turns, 30, "turnの終わり")
 
     def inside(self, worker: str) -> dict[str, str]:
-        """担当の中で動くコマンドの環境。担当のCLIが受け取った環境に、Codexがシェルへ足すものを足す。  pyfltr: allow-comment"""
         latest = self.turns(worker)[-1]
         return {**psutil.Process(latest["pid"]).environ(), "CODEX_CI": "1", "CODEX_THREAD_ID": latest["thread"]}
 
     def inner_host(self, worker: str) -> Host:
-        """担当の会話の中のMCP。Codexは会話IDを渡さず、起動の依頼で指定された環境変数を足す。  pyfltr: allow-comment"""
+        """Codexは会話IDを渡さず、起動の依頼で指定された環境変数を足す。 pyfltr: allow-comment(外部制約)"""
         environment = psutil.Process(self.turns(worker)[-1]["pid"]).environ()
         added = next(row["env"] for row in reversed(self.engine("mcp")) if row["worker"] == worker)
         return self.host({**environment, **added})
 
     def supervise(self) -> str:
-        """process-loopを動かし、最初のオーケストレーターのIDを返す。求めるまでturnを終えない。  pyfltr: allow-comment"""
         (self.faults / "plan").write_text('{"sleep": 900}', encoding="utf-8")
         self._launch_supervisor()
         try:
@@ -331,12 +309,10 @@ class World:
             )
 
     def stopped(self, seconds: float) -> int:
-        """停止を求めたスーパーバイザーの終了コード。  pyfltr: allow-comment"""
         assert self._supervisor is not None
         return self._supervisor.wait(seconds)
 
     def restart_supervisor(self) -> None:
-        """スーパーバイザーを後始末の機会を与えずに止め、起動し直す。担当とオーケストレーターは残す。  pyfltr: allow-comment"""
         assert self._supervisor is not None
         with contextlib.suppress(psutil.Error):
             tree = [self._supervisor, *psutil.Process(self._supervisor.pid).children(recursive=True)]
@@ -350,19 +326,16 @@ class World:
 
     @staticmethod
     def _keeps(process: psutil.Process | subprocess.Popen[bytes]) -> bool:
-        """スーパーバイザーが起動した担当のプロセスか。systemdの下では別のスコープに残る。  pyfltr: allow-comment"""
         with contextlib.suppress(psutil.Error):
             command = " ".join(psutil.Process(process.pid).cmdline())
             return "_agents_server.runner" in command or "_agents_server.steward" in command or "app-server" in command
         return False
 
     def _recorded(self, worker: str) -> str:
-        """記録の前に操作すると、オーケストレーターの操作と見なされない。  pyfltr: allow-comment"""
         until(lambda: worker in self.atk("wi", "process-loop", "status", "--local")[1], 120, "オーケストレーターの記録")
         return worker
 
     def rotate(self, current: str) -> str:
-        """オーケストレーターに交代を申し出させ、次のオーケストレーターのIDを返す。  pyfltr: allow-comment"""
         note = self.work / "handoff.md"
         note.write_text("# 引き継ぎ\n\n続きを行う。\n", encoding="utf-8")
         code, out = self.atk("wi", "process-loop", "handoff", "--file", str(note), session=self.inside(current))
@@ -373,7 +346,6 @@ class World:
         return self._recorded(self.orchestrators()[-1])
 
     def kill_all(self, host: Host) -> None:
-        """委譲元のMCP、管理サービス、担当のCLIを、後始末の機会を与えずに強制終了する。  pyfltr: allow-comment"""
         host.kill()
         while left := self.processes():
             for process in left:
@@ -382,7 +354,6 @@ class World:
             time.sleep(_SCAN_SECONDS)
 
     def interrupt_service(self, host: Host) -> None:
-        """管理サービスを終えさせ、委譲元のMCPも強制終了する。担当のプロセスは残す。  pyfltr: allow-comment"""
         for process in self.services():
             process.send_signal(signal.SIGINT)
         until(lambda: not self.services(), 60, "管理サービスの終了")
@@ -395,13 +366,11 @@ class World:
         ).stdout
 
     def orchestrators(self) -> list[str]:
-        """起動したオーケストレーターのIDを、起動した順に返す。  pyfltr: allow-comment"""
         started = {row["worker"] for row in self.engine("turn")}
         rows = [row["worker"] for row in self.engine("thread") if str(row["cwd"]).endswith("/process-loop/supervisor/work")]
         return [worker for worker in rows if worker in started]
 
     def repository(self) -> pathlib.Path:
-        """WIの対象にするリポジトリを作る。送り先も場面の中に置く。  pyfltr: allow-comment"""
         path = self.root / "target"
         remote = str(self.root / "target.git")
         for command in (
@@ -417,7 +386,6 @@ class World:
         return path
 
     def item(self, repository: pathlib.Path, title: str) -> str:
-        """AWIを1件投入し、ファイル名を返す。  pyfltr: allow-comment"""
         body = self.work / "body.md"
         body.write_text(f"# {title}\n\n## 反映内容\n\n- {title}\n", encoding="utf-8")
         code, out = self.atk("wi", "add", "--target-repo", str(repository), "--body-file", str(body))
@@ -426,7 +394,6 @@ class World:
         return name[0]
 
     def processes(self) -> list[psutil.Process]:
-        """この場面の環境で動くプロセスだけを、環境変数の保存先で見分けて返す。  pyfltr: allow-comment"""
         found = []
         for process in psutil.process_iter():
             with contextlib.suppress(psutil.Error, OSError):
@@ -438,7 +405,6 @@ class World:
         return self._running(lambda command: "/services/agents-server" in command and "--agents-service" not in command)
 
     def runners(self) -> list[psutil.Process]:
-        """担当ごとのプロセスと、それを起動する常駐。  pyfltr: allow-comment"""
         modules = ("agent_toolkit._agents_server.runner", "agent_toolkit._agents_server.steward")
         return self._running(lambda command: any(module in command for module in modules))
 
@@ -451,7 +417,6 @@ class World:
         return found
 
     def close(self) -> None:
-        """自分で起動したものを、残らず止める。  pyfltr: allow-comment"""
         if self._supervisor is not None:
             self._supervisor.terminate()
             with contextlib.suppress(subprocess.TimeoutExpired):

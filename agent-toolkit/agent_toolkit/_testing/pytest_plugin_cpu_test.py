@@ -355,8 +355,6 @@ def test_unavailable_worker_clock_uses_the_existing_accounting(monkeypatch, meth
 def test_cpu_report_preserves_outcomes_and_records_total(
     outcome: Literal["passed", "failed", "skipped"], times: dict[str, float]
 ) -> None:
-    """合算で境界を検出し、元の失敗・skipと段階値をreportへ残す。"""
-
     class Item:
         def __init__(self) -> None:
             self.stash = pytest.Stash()
@@ -438,7 +436,6 @@ def test_exclusions_do_not_hide_budget_or_gross_overrun(
     item = pytest.Function.from_parent(request.node.parent, name="cpu_probe", callobj=lambda: None)
     if net_limit != 0.5:
         item.add_marker(pytest.mark.cpu_limit(net_limit, reason="必要な境界の制御入力"))
-    # 制御入力は倍率1の境界値。外側のpytestの設定を合成itemへ持ち込まない。
     with monkeypatch.context() as patch:
         patch.setattr(request.config.option, "cpu_limit_scale", 1.0)
         pytest_plugin.pytest_collection_modifyitems(request.config, [item])
@@ -516,8 +513,8 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
     automatic = gc.isenabled()
 
     gc.disable()
-    # pyfltr: allow-comment snapshotは全スレッドの自動GCを数えるため、止めてから基準を取り、
-    # pyfltr: allow-comment 他のスレッドの実時間の自動GCを差分へ入れない。
+    # snapshotは全スレッドの自動GCを数えるため、止めてから基準を取り、
+    # 他のスレッドの実時間の自動GCを差分へ入れない。 pyfltr: allow-comment(外部制約)
     before = cpu_accounting.snapshot()
     try:
         with monkeypatch.context() as patch:
@@ -539,7 +536,6 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
 
 @pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのsignal方式はPOSIXだけで使われる")
 def test_timeout_during_gc_accounting_still_stops_test(tmp_path: pathlib.Path) -> None:
-    # GCの計測処理の中で時間上限を迎えさせるため、最初のGCで計測の時計を1秒止める。pyfltr: allow-comment
     (tmp_path / "gc_timeout_test.py").write_text(
         "import time\n"
         "from agent_toolkit._testing import cpu_accounting\n"

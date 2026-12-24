@@ -143,8 +143,6 @@ def test_update_waits_for_lockless_git_to_exit(
     upstream = _push_upstream_change(local, seed)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", local)
     process = _start_lockless_git(tmp_path, local, linger=30)
-    # 待機に入るまでgitを生存させ、最初の待機で終了させる。  pyfltr: allow-comment
-    # 経過は仮想の時計で数え、起動の遅さに左右されない。  pyfltr: allow-comment
     monkeypatch.setattr(update_dotfiles_git, "time", _PacedTime(_lockless_release(tmp_path).touch))
     try:
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
@@ -198,7 +196,6 @@ def test_update_skips_when_lockless_git_outlives_wait(
     paced = _PacedTime()
     monkeypatch.setattr(update_dotfiles_git, "time", paced)
     try:
-        # 期限は仮想の1秒とし、待機の走査を数回に抑える。  pyfltr: allow-comment
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=1) == 1
         assert process.poll() is None
     finally:
@@ -286,7 +283,6 @@ def test_update_skips_while_git_commit_in_progress(
         arguments = ["commit", *(["-a"] if phase == "commit-a" else []), "-m", "同期点"]
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", target)
     monkeypatch.setattr(update_dotfiles_stashing, "sweep_backups", lambda: pytest.fail("変更開始"))
-    # 保持したcommitはfinallyまで終了しない。競合の解消を待たず、見送りと内容の保全を検査する。
     monkeypatch.setattr(stale_lock, "DEFAULT_WAIT_SECONDS", 0.0)
     if scope != "same":
         monkeypatch.setattr(update_dotfiles_git, "_update_owned_git", lambda *_args, **_kwargs: 0)
@@ -359,7 +355,6 @@ def test_update_recovers_index_after_interrupted_git_change(
     tmp_path: pathlib.Path,
     outcome: str,
 ) -> None:
-    """成功・失敗・中断のindexを公開し、自身の一時物とロックだけ回収する。"""
     local, _seed, _remote = _create_git_pair(tmp_path)
     _prepare_dirty(local)
     other = tmp_path / "other"
@@ -424,7 +419,6 @@ def test_update_preserves_index_when_ownership_is_not_ready(
     tmp_path: pathlib.Path,
     race: str,
 ) -> None:
-    """ロック後の再確認と準備中断でも、既存indexと別主体のロックを保持する。"""
     local, _seed, _remote = _create_git_pair(tmp_path)
     _prepare_dirty(local)
     before = _dirty_snapshot(local)
@@ -440,7 +434,6 @@ def test_update_preserves_index_when_ownership_is_not_ready(
 
         monkeypatch.setattr(update_dotfiles_git, "_git_operation_in_progress", started_after_first_check)
     elif race == "foreign-lock":
-        # 生存中の別主体のロックは、待機の上限まで待っても回収しない。
         monkeypatch.setattr(stale_lock, "POLL_INITIAL_SECONDS", 0.01)
         lock.write_bytes(b"foreign")
         stale_lock.write_record(lock.parent, lock.with_name("index"), lock.stat())
@@ -511,7 +504,6 @@ def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path) -> None:
 
 
 def _distribution(tmp_path: pathlib.Path, folder: str = "plugin-input") -> pathlib.Path:
-    """読まれたら失敗する`agent_toolkit`を持つ、呼出元に残った配布物の代わり。  pyfltr: allow-comment"""
     root = tmp_path / folder / "agent-toolkit"
     (root / "agent_toolkit").mkdir(parents=True)
     (root / "agent_toolkit/__init__.py").write_text("raise ImportError('配布物のagent_toolkitを読んだ')\n", encoding="utf-8")
@@ -528,11 +520,6 @@ def test_child_env_drops_a_distribution_pythonpath(tmp_path: pathlib.Path, monke
 def test_child_env_drops_a_published_release_inside_the_checkout(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """公開版の置き場は作業ツリーの中にあるが、更新の子には作業ツリーの版だけを読ませる。  pyfltr: allow-comment
-
-    2026-12-22、process-loopの旧版が起動した更新で、新しい`pytools`と旧版の`PruneReport`が組み合わさり
-    「agents_server 旧世代の片付け」が`AttributeError`で失敗した。
-    """
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
     monkeypatch.setenv("PYTHONPATH", str(_distribution(tmp_path, ".local-plugin-marketplace/releases/0123")))
     assert "PYTHONPATH" not in update_dotfiles_runtime.child_env()
@@ -541,7 +528,6 @@ def test_child_env_drops_a_published_release_inside_the_checkout(
 def test_codex_snapshot_through_child_env_ignores_a_distribution_pythonpath(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """post-applyのCodex plugin snapshotの生成は、配布物の`PYTHONPATH`によらず作業ツリーの版で作る。  pyfltr: allow-comment"""
     root = update_dotfiles_runtime.DOTFILES_ROOT
     source = (
         "import pathlib,sys\n"

@@ -128,7 +128,6 @@ class TestShowMultipleFiles:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """同一対象リポジトリの複数指定は1回の取得で対象を絞り、`--skip-pull`では同期しない。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", target_repo="github.com/example/foo", body="本文1")
         _write_awi_file(notes, "fb-002.md", target_repo="github.com/example/foo", body="本文2")

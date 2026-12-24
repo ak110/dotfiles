@@ -1,5 +1,3 @@
-"""Linuxの一時ファイル経過削除タイマーを有効化する。"""
-
 import logging
 import os
 import pathlib
@@ -85,7 +83,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _enable_tmpfiles_clean_timer() -> bool:
-    """ユーザーの経過削除タイマーを有効化する。ユーザーsystemdがない環境では見送る。"""
     tag = "tmpfiles-clean"
     next_action = "systemdのユーザーセッションがある環境で`update-dotfiles`を再実行する"
     if shutil.which("systemctl") is None:
@@ -96,7 +93,6 @@ def _enable_tmpfiles_clean_timer() -> bool:
         return False
     manager = common.run_subprocess(["systemctl", "--user", "show-environment"], timeout=15.0, tag=tag)
     if manager is None or manager.returncode != 0:
-        # systemdのユーザーセッションを持たないホスト（コンテナーなど）でも配布するため、失敗とせず見送る。
         logger.info(
             log_format.format_status(
                 tag,

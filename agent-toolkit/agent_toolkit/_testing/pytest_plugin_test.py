@@ -278,10 +278,6 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
 
 @pytest.mark.skipif(sys.platform == "win32", reason="ブラウザーの試験はPOSIXだけで実行する")
 def test_browser_evidence_does_not_require_access_to_the_users_managed_temp(tmp_path: pathlib.Path) -> None:
-    """試験中は実ユーザーの保存先を解決できなくても、証拠の保存先はCIの指定なしで用意できる。  pyfltr: allow-comment
-
-    実ユーザーのホームは、入れ子のpytestの中でだけ一時領域へ置き換えて模す。
-    """
     home = tmp_path / "home"
     home.mkdir()
     (tmp_path / "conftest.py").write_text(
@@ -307,7 +303,6 @@ def test_browser_evidence_does_not_require_access_to_the_users_managed_temp(tmp_
             """),
         encoding="utf-8",
     )
-    # 外側の試験の隔離と標識、CIの指定を渡さない。  # pyfltr: allow-comment
     environment = {"PATH": os.environ["PATH"], "HOME": str(home)}
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-rP", "-o", "addopts=", "-p", pytest_plugin.__name__, str(probe)],
@@ -337,8 +332,6 @@ async def test_forbid_backend_process_rejects_every_supported_backend(
     async def unexpected_process(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("遮断fixtureがイベントループの子プロセス生成へ到達した")
 
-    # 検証対象のguardが壊れた場合も、さらに下層で実SDK/CLIへの到達を止める。
-    # 期待するAssertionErrorと異なる例外にして、guardの欠落を成功と数えない。
     monkeypatch.setattr(claude_agent_sdk, "ClaudeSDKClient", unexpected_client)
     monkeypatch.setattr(asyncio.get_running_loop(), "subprocess_exec", unexpected_process)
     if engine == "agy":
@@ -415,7 +408,6 @@ def test_validate_import_root_skips_name_only_external_fixture(tmp_path: pathlib
 
 @pytest.mark.parametrize("mode", ["pass", "fail", "interrupt", "xdist", "explicit"])
 def test_pytest_owns_fixture_directory_and_reclaims_children(tmp_path: pathlib.Path, mode: str) -> None:
-    """公開pytestの正常・失敗・中断とworker終了で専用領域を回収し、証拠と明示領域を保つ。"""
     evidence = tmp_path / "evidence.json"
     probe = tmp_path / "probe_test.py"
     probe.write_text(
@@ -463,7 +455,6 @@ def test_pytest_owns_fixture_directory_and_reclaims_children(tmp_path: pathlib.P
     assert pathlib.Path(observed["basetemp"]).exists() == (mode == "explicit")
     if mode != "explicit":
         base = pathlib.Path(observed["basetemp"])
-        # xdist側ではworkerの領域が記録される。controllerが所有する最上位領域も回収される。
         directory = next(path for path in (base, *base.parents) if path.name == "fixtures")
         assert not directory.parent.exists()
     with contextlib.suppress(psutil.NoSuchProcess):
@@ -471,7 +462,6 @@ def test_pytest_owns_fixture_directory_and_reclaims_children(tmp_path: pathlib.P
 
 
 def test_concurrent_controllers_keep_other_fixtures_and_saved_outputs(tmp_path: pathlib.Path) -> None:
-    """別controllerが待機中の領域を残し、自分の領域だけを回収して両出力を保持する。"""
     probe = tmp_path / "concurrent_test.py"
     probe.write_text(
         textwrap.dedent("""\
@@ -558,7 +548,6 @@ def test_concurrent_controllers_keep_other_fixtures_and_saved_outputs(tmp_path: 
 
 @pytest.mark.parametrize("parent_first", [False, True])
 def test_collection_order_preserves_isolation_and_overrides(tmp_path: pathlib.Path, parent_first: bool) -> None:
-    """親を間に配置する収集でも7件が適用され、範囲外・個別差し替え・実物待機への復帰を保つ。"""
     package = tmp_path / "sample"
     for suffix in ("", "_atk", "_atk/managed_temp", "_atk/wi", "_atk/wi/mutations"):
         directory = package / suffix
@@ -767,11 +756,11 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     expected_numprocesses: int,
     expected_maxprocesses: int,
 ) -> None:
-    """少数の試験の判定とホストのCPU数による上限を、同じhookで両方適用する。  pyfltr: allow-comment"""
     monkeypatch.setattr(pytest_plugin, "_is_short_run", lambda config: short)
     monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda: 3)
     monkeypatch.delenv(pytest_plugin.short_pytest.LAUNCH_ENV, raising=False)
-    config = SimpleNamespace(option=SimpleNamespace(numprocesses=4, maxprocesses=maxprocesses), stash={})
+    option = SimpleNamespace(numprocesses=4, maxprocesses=maxprocesses, collectonly=False, markexpr="")
+    config = SimpleNamespace(option=option, stash={})
     hook = pytest_plugin.pytest_cmdline_main(cast(Any, config))
     next(hook)
     assert (config.option.numprocesses, config.option.maxprocesses) == (expected_numprocesses, expected_maxprocesses)

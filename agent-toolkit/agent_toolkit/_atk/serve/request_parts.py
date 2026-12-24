@@ -1,9 +1,3 @@
-"""画面が分けて送る大きい本文（添付など）を受け取る。
-
-暗号化した接続ではService Workerが送信を代行し、画面は送信の進みを観測できない。
-小さく分けて1つずつ応答を返すと、遅い回線で送信が続いている状態と、途絶えた状態を画面が区別できる。  pyfltr: allow-comment
-"""
-
 import asyncio
 import json
 import re
@@ -19,16 +13,13 @@ RESTARTED = {
     "最新の内容を確かめ、反映されていない時だけやり直してください。",
     "code": "shutdown",
 }
-"""前の起動が受け取った内容を、今の起動が知らない時の応答。画面は停止中の応答と同じに扱う。  pyfltr: allow-comment"""
 
 
 class RestartedError(Exception):
-    """前の起動が受け取った要求の続きで、済んでいるかを今の起動から確かめられない。  pyfltr: allow-comment"""
+    pass
 
 
 class RequestParts:
-    """分けて届いた本文を集め、最後の要求の本文としてアプリへ渡す。  pyfltr: allow-comment"""
-
     def __init__(self, inner: typing.Any, body_limit: typing.Callable[[], int | None]) -> None:
         self._inner = inner
         self._body_limit = body_limit
@@ -52,7 +43,6 @@ class RequestParts:
             await _respond(send, 409, RESTARTED)
             return
         self._keep(parts[1].decode())
-        # 空の本文を残すと、アプリが後から受け取って本文の続きと扱う。  pyfltr: allow-comment
         while (message := await receive()).get("more_body", False):
             pass
         if message["type"] != "http.request":
@@ -86,7 +76,6 @@ class RequestParts:
         if offset > len(body):
             await _respond(send, 409, RESTARTED)
             return
-        # 送り直しは受け取り済みの範囲と重なるため、続きだけを足す。  pyfltr: allow-comment
         body += part[len(body) - offset :]
         self._bodies[upload] = body
         self._keep(upload)

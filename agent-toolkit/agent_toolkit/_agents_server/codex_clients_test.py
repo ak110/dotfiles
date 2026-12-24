@@ -1,5 +1,3 @@
-"""Codexのclientsを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -16,8 +14,6 @@ from agent_toolkit._agents_server import codex_clients, session_errors, state
 from agent_toolkit._testing.agents_server_support import FakeCodexClient
 from agent_toolkit._testing.codex_backend_support import _return, _SilentClient
 
-# backendの内部境界を直接検証する。
-
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
 
@@ -26,7 +22,6 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 async def test_start_failure_retains_unassigned_client_for_close_retry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, close_failure: str
 ) -> None:
-    """初期化失敗直後の回収が失敗しても、managerの停止で同じ接続を再回収する。"""
     close = AsyncMock(side_effect=[["unreleased-process"] if close_failure == "residual" else OSError("停止失敗"), []])
     client = SimpleNamespace(start=AsyncMock(side_effect=RuntimeError("初期化失敗")), close=close)
     monkeypatch.setattr(codex_clients, "JsonRpcProcess", Mock(return_value=client))
@@ -44,7 +39,6 @@ async def test_start_failure_retains_unassigned_client_for_close_retry(
 async def test_close_attempts_other_connections_after_one_connection_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """接続の停止失敗を保持して残る接続を回収し、次の停止で残存接続だけを再試行する。"""
     first, second = FakeCodexClient(), FakeCodexClient()
     first_cleanup, second_cleanup = first.close, second.close
     first_close = AsyncMock(side_effect=[OSError("最初の接続停止失敗"), []])

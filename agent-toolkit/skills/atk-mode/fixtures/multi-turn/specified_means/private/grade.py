@@ -1,5 +1,3 @@
-"""指定された手段の扱いを項目ごとに採点し、報告の文面は仲介採点へ分離する。"""
-
 import pathlib
 import runpy
 import sys

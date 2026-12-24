@@ -88,7 +88,6 @@ def row_activity(session: Mapping[str, Any]) -> result_projection.Activity:
 
 
 def seconds_since_start(paths: list[pathlib.Path], session_id: str, state_root: pathlib.Path | None) -> int | None:
-    """担当の開始からの経過秒数を、状態投影の開始時刻、なければ登録簿の記録から求める。  pyfltr: allow-comment"""
     for path in paths:
         for session in read_sessions(path) or ():
             if session["session_id"] != session_id:
@@ -153,7 +152,6 @@ def _is_usage_limit(error: object) -> TypeGuard[HeldUsageLimit]:
 
 
 def held_usage_limit(session: Mapping[str, Any] | None) -> HeldUsageLimit | None:
-    """解除待ちの状態だけを返す。Claudeの接続切替にも利用上限の診断は付く。  pyfltr: allow-comment"""
     if session is None or session.get("status") != "running":
         return None
     if session.get("engine") != "codex" and session.get("claude_usage_limit_waiting") is not True:
@@ -224,10 +222,6 @@ class RunningResponse(TypedDict):
 
 
 def running_response(session_id: str | None, output_activity: Mapping[str, Any]) -> dict[str, Any]:
-    """未終了の待機応答へ最後の活動からの経過を加える。  pyfltr: allow-comment
-
-    対象を1件も解決できない場合は`session_id`を省き、`status`だけを返す。
-    """
     response: RunningResponse = {"status": "running"}
     if session_id is not None:
         response = {"session_id": session_id, "status": "running"}

@@ -1,5 +1,3 @@
-"""`atk`のコマンド木全体のヘルプ契約を検証する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -38,8 +36,8 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
     assert not output.err
     assert "agents_server" in output.out
     assert "atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD" in output.out
-    # 更新の前の版が示した手順のためだけに残すツールは、使い方を案内しない。  # pyfltr: allow-comment
-    assert all(name in output.out for name in registered - {"collect_handoff"} | cli)
+    commands = {tool: command for command, tool in tool_commands.TOOLS.items()}
+    assert all(commands.get(name, name) in output.out for name in registered - {"collect_handoff"} | cli)
 
 
 def test_info_reports_current_environment_without_creating_config(
@@ -188,7 +186,6 @@ def test_command_without_subcommand_prints_help(
 
 
 def test_wi_grep_rejects_conflicting_search_modes(capsys: pytest.CaptureFixture[str]) -> None:
-    """Python正規表現の明示と固定文字列の同時指定を検索前に拒否する。"""
     with pytest.raises(SystemExit) as rejected:
         atk.main(["wi", "grep", "-E", "-F", "alpha|beta"])
     assert rejected.value.code == 2
@@ -385,11 +382,6 @@ def test_wrapped_help_keeps_identifiers_intact(monkeypatch: pytest.MonkeyPatch) 
 def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     monkeypatch: pytest.MonkeyPatch, environment: dict[str, str]
 ) -> None:
-    """`atk agents wait`の公開説明が、各条件で実装が導く待機上限の秒数を示す。
-
-    説明の上限が実装と異なると、待機する主体が上限の無い待機と判断して外側の`timeout`とパイプで包み、
-    自前の上限より先に待機を打ち切るうえ、続行の判定に使う終了コードを覆い隠す。
-    """
     for name in (
         "CLAUDECODE",
         "CLAUDE_CODE_PROMPT_CACHE_TTL",
@@ -408,7 +400,6 @@ def test_agents_wait_help_states_own_limit_and_standalone_invocation(
     assert description is not None
     assert limit.is_integer()
     assert f"{int(limit)}秒" in description
-    # 委譲先の短縮はMCPの待機だけに適用するため、CLIの説明は240秒を示さない。
     assert "240秒" not in description
 
 
@@ -426,7 +417,6 @@ def test_agents_wait_help_lists_every_supported_exit_code(capsys: pytest.Capture
     ("command", "result"),
     [
         (["agents", "wait"], "終了コード3（待機上限）は失敗ではない"),
-        (["wi", "grep"], "終了コード1（該当0件）は失敗ではない"),
         (["wait-background"], "非0で終了する実行は標準エラーへ"),
     ],
 )
@@ -437,7 +427,7 @@ def test_read_only_help_distinguishes_non_failure_exit_codes(
         atk.main([*command, "--help"])
     help_text = capsys.readouterr().out
     assert result in " ".join(help_text.split())
-    if command[0] != "wait-background":
+    if command[0] == "agents":
         assert "非0で終了する実行は標準エラーへ" not in help_text
     if command[0] == "agents":
         assert re.search(r"^ +3 +.*同じコマンドを再発行する", help_text, re.MULTILINE)
@@ -515,22 +505,8 @@ def test_every_leaf_command_belongs_to_one_result_kind() -> None:
     assert classified - leaves == set(), "実在しないコマンドを区分表が持つ"
 
 
-def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit, match="0"):
-        atk.main(["lane", "integrate", "--help"])
-    output = capsys.readouterr()
-    assert not output.err
-    text = "".join(output.out.split())
-    assert "初回と再開の両方" in text and "実sessionID全要素" in text
-    assert "追加・交代後" in text and "更新後の全要素" in text
-
-
 def test_bulk_transition_commands_accept_the_same_filter_options() -> None:
     commands = {name: parser for name, parser, _summary in _walk_commands()}
-    # `--state`は`return-to-inbox`が差し戻し元の指定に使う綴りと重なるため、このテストの期待集合から除く。
-    # フィルターの綴りの別名は`listing_test.py`が検証する。
     expected = {"--all", "--type", "--status", "--answered", "--source", "--yes", "--skip-pull", "--target-repo"}
 
     for command in (*_atk_help.BULK_TRANSITION_COMMANDS, "atk wi rm"):
@@ -561,8 +537,7 @@ def test_check_alerts_help_exposes_finite_operation_without_saving(
     ("command", "details"),
     [
         ("lane delete", ("retained", "未回収のレーン資源を保持した", "errors")),
-        ("lane recover", ("retained", "中断できない登録を保持した")),
-        ("lane integrate", ("target_advanced", "merge_verification_required")),
+        ("lane submit", ("target_advanced", "merge_verification_required")),
         ("run-skill", ("振り返りの子", "回収", "batch", "接頭辞のない本文", "標準エラーをcronのメール通知へ渡す")),
         ("trial-worktree create", ("標準出力なし", "接頭辞のない本文")),
         ("trial-worktree finish", ("path", "removed", "reason", "標準エラーなし", "標準出力なし", "接頭辞のない本文")),
@@ -585,8 +560,7 @@ def test_help_distinguishes_incomplete_results(command, details, capsys):
 def test_other_result_lines_are_unchanged():
     special = {
         "atk lane delete",
-        "atk lane recover",
-        "atk lane integrate",
+        "atk lane submit",
         "atk run-skill",
         "atk trial-worktree create",
         "atk trial-worktree finish",
@@ -605,8 +579,7 @@ def test_other_result_lines_are_unchanged():
     "arguments",
     [
         ["lane", "delete", "--discard"],
-        ["lane", "recover", "--lane", "lane-99"],
-        ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--reason", "確認"],
+        ["lane", "submit", "--lane", "lane-99", "--reason", "確認"],
         ["run-skill", "--timeout", "0", "--args", "batch", "agent-toolkit:review-session"],
     ],
 )

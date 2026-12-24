@@ -48,7 +48,6 @@ def test_lock_update_renders_full_and_preserves_host_mode(tmp_path, monkeypatch)
 
 
 def test_failed_lock_update_preserves_sources(tmp_path, monkeypatch):
-    """取得失敗時は配布元のlockとテンプレートを保持する。"""
     source = tmp_path / ".chezmoi-source/dot_config/mise"
     source.mkdir(parents=True)
     (source / "config.toml.tmpl").write_text('[tools]\ndotnet = "10.0.1"\n')

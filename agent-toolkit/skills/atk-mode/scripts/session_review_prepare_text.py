@@ -11,7 +11,6 @@ _SUMMARY_TOP_COUNT = 10
 
 
 _SUMMARY_LENGTH = 200
-"""候補の概要へ載せる文字数。通読の本文と操作入力の全文は別に保持する。"""
 
 
 def _read_jsonl(path: pathlib.Path) -> list[dict[str, Any]]:
@@ -19,7 +18,6 @@ def _read_jsonl(path: pathlib.Path) -> list[dict[str, Any]]:
 
 
 def _parse_jsonl(text: str, source: str) -> list[dict[str, Any]]:
-    """ensure_ascii=FalseとLFで生成したJSONLを、物理行の位置を保って読む。"""
     events = []
     for number, line in enumerate(split_lines(text), 1):
         if not line.strip():
@@ -40,7 +38,6 @@ def _one_line(text: str, limit: int = _SUMMARY_LENGTH) -> str:
 
 
 def _clip_utf8(text: str, limit: int) -> str:
-    """UTF-8の文字境界を保ち、本文を指定バイト数以内へ縮める。"""
     encoded = text.encode("utf-8")
     if len(encoded) <= limit:
         return text
@@ -84,7 +81,6 @@ def _comparison_document_full(events: list[dict[str, Any]], detail_command: str)
 
 
 def _comparison_document(events: list[dict[str, Any]], detail_command: str) -> str:
-    """区分と担当を巡回して選び、索引全体のUTF-8容量を制限する。"""
     categories: tuple[str, ...] = ("delegation", "explicit-read", "opaque-command")
     queues: dict[str, dict[str, list[int]]] = {category: {} for category in categories}
     for index, event in enumerate(events):

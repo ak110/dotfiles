@@ -1,10 +1,3 @@
-"""Codex接続先の実効設定・認証境界と有限な代替候補を解釈する。
-
-Codex CLI 0.162.0のconfig/read・account/read・account/rateLimits/readの
-公開schemaを入力契約とする。資格情報を複製せず、Codexが持つprovider定義を使う。
-種別とprovider IDの対応は`agent_toolkit._atk.codex_connection`が設定から解決する。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,7 +25,6 @@ from agent_toolkit._common.rejection import Check
 if TYPE_CHECKING:
     from agent_toolkit._common.usage_allocation import ResetRight
 
-CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
@@ -68,12 +60,6 @@ def recovered_subscription_windows(bucket: dict[str, Any], weekly_id: str, obser
 
 @dataclasses.dataclass(frozen=True)
 class ProviderSelection:
-    """実効接続先と、通常接続がChatGPT認証を使うかの判定。
-
-    `candidates`は使用順で`primary`より後ろにある利用可能なprovider ID、`diagnostics`は候補から除いた理由である。
-    `usage_limit_resets_at`は枯渇した利用枠の解除予定（UNIX秒）で、取得できない場合は`None`である。
-    """
-
     primary: str
     subscription: bool
     candidates: tuple[str, ...]
@@ -94,10 +80,6 @@ def has_provider_configuration() -> bool:
 
 
 def independent_api_auth(provider: dict[str, Any]) -> bool:
-    """ChatGPT認証を要求せず、接続先自身のAPI認証が与えられているかを返す。
-
-    認証の内容は呼び出し元へ返さず、環境変数をCodexの子プロセスが解決する既存方式を保つ。
-    """
     return codex_connection.independent_api_auth(provider, runtime_environment.environment())
 
 
@@ -136,13 +118,6 @@ async def select(
     recovery_windows: bool = False,
     project_allocation: bool = False,
 ) -> ProviderSelection:
-    """cwdを含むCodex設定と現在の認証種別から、役割の使用順に沿って接続先を選ぶ。
-
-    `primary`を渡す継続の会話はそのproviderを使い続け、後続候補だけを使用順から求める。
-    委譲先では、APIクレジットの残高不足を観測してから1時間は`credits`を使用順の後ろへ回す。
-    `recovery_windows`は、利用上限の回復の確認に使う週次・短期の窓の解除時刻を求める。 pyfltr: allow-comment
-    """
-    # 課金先の観測の取り直しはapp-serverを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
     await run_file_operation(config_resolution.allocation_kinds, "codex")
     response = await codex_fast_mode.read_with_retry(request, "config/read", {"cwd": cwd, "includeLayers": False})
     effective = response.get("config")
@@ -365,10 +340,8 @@ def usage_matches_account(auth: dict[str, Any], usage: dict[str, Any]) -> bool:
 
 
 def reset_inventory(raw: dict[str, Any]) -> tuple[int | None, tuple[ResetRight, ...] | None]:
-    """利用枠の応答から、リセット権の在庫数と使用できる権利の一覧を読む。  pyfltr: allow-comment
-
-    応答に在庫が無い場合と形が読めない場合は、在庫0と区別して`None`を返す。
-    権利ごとの対象窓はApp Serverの応答に無いため未取得（`None`）とし、期限の無い権利は期限を`None`にする。
+    """権利ごとの対象窓はApp Serverの応答に無いため未取得（`None`）とし、期限の無い権利は期限を`None`にする。
+    pyfltr: allow-comment(外部制約)
     """
     from agent_toolkit._common import usage_allocation
 
@@ -499,12 +472,9 @@ async def record_quota_notification(binding: codex_quota.Binding, observation: c
         _LOG.warning("Codexの利用枠の観測を省略する: %s", error)
 
 
-def fallback_failure(error: Any, *, subscription: bool) -> bool:
-    """サブスクリプションの接続先では利用上限の失敗だけを、移行済みAPIの接続先では候補が受け付けなかった失敗も、次の候補へ進む失敗と判定する。"""
+def connection_rejected(error: Any) -> bool:
     if not isinstance(error, dict):
         return False
-    if subscription:
-        return error.get("codexErrorInfo") == "usageLimitExceeded"
     info = error.get("codexErrorInfo")
     if isinstance(info, dict):
         return any(

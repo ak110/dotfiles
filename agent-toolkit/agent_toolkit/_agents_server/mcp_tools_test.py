@@ -1,8 +1,5 @@
-"""mcp_toolsの基本動作の契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 from types import SimpleNamespace
@@ -10,12 +7,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, shared_roots, state, status_file, tool_names
+from agent_toolkit._agents_server import mcp_tools, shared_roots, state, tool_arguments
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
-from agent_toolkit._testing import manager_conversation
+from agent_toolkit._testing import legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     UnavailableStartBackend,
@@ -31,44 +27,16 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-def test_public_tools_expose_single_start_with_modes() -> None:
+def test_public_start_shows_only_current_arguments_and_accepts_former_ones() -> None:
     assert set(mcp_tools.mcp._tool_manager._tools) == EXPECTED_TOOL_NAMES
     start_tool = _start_tool()
     properties = start_tool.parameters["properties"]
-    assert properties.keys() == {
-        "cwd",
-        "mode",
-        "subagent_md_path",
-        "extra_params",
-        "prompt",
-        "command",
-        "summary_policy",
-        "label",
-        "model_type",
-        "model_override",
-        "model_override_evidence",
-        "handoff_from",
-        "handoff_record_only",
-        "handoff_retry_failed",
-        "whole_contract_path",
-        "start_observation",
-        "startup_profile",
-        "claude_quota_override",
-        "excluded_engines",
-        "payg_only_engines",
-    }
-    assert {"engine", "model", "effort"}.isdisjoint(properties)
-    assert tuple(properties["mode"]["anyOf"][0]["enum"]) == tool_names.START_MODES
-    assert properties["mode"]["default"] is None
-    assert "whole_contract_pathを渡すと`delegate`" in properties["mode"]["description"]
-    for name in ("excluded_engines", "payg_only_engines"):
-        description = properties[name]["description"]
-        assert "process-loopのスーパーバイザーが" in description, "設定する主体を示す"
-        assert "エージェントは指定しない" in description, "委譲するエージェント向けの引数でないと示す"
+    assert properties.keys() == {item.name for item in tool_arguments.START if not item.hidden}
+    assert {"mode", "subagent_md_path", "extra_params", "model_type", "engine", "model", "effort"}.isdisjoint(properties)
+    accepted = start_tool.fn_metadata.arg_model.model_fields
+    assert {item.name for item in tool_arguments.START} == accepted.keys(), "以前の名前も受け付け続ける"
     assert "required" not in start_tool.parameters
-    assert properties["handoff_record_only"]["default"] is False
-    for name in properties.keys() - {"cwd", "mode", "handoff_record_only"}:
-        assert properties[name]["default"] is None, name
+    assert all(item["default"] is None for item in properties.values())
     kill_tool = mcp_tools.mcp._tool_manager.get_tool("kill")
     assert kill_tool is not None
     assert kill_tool.parameters["properties"]["stop"]["default"] is False
@@ -82,11 +50,6 @@ async def test_public_start_returns_label_of_started_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """全modeの公開`start`の応答が、起動したsessionの保持する担当名を`label`で返す。  pyfltr: allow-comment
-
-    応答に担当名が無いか別のsessionの値を返すと、複数の委譲先を起動した委譲元が`session_id`と担当を対応付けられず、
-    追送を別の担当へ送る。明示・省略の指定、taskの引き継ぎ記録付き応答、候補の切替と起動直後の失敗を含める。
-    """
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "model", "high")]
     )
@@ -160,11 +123,6 @@ async def test_send_message_returns_label_of_delivered_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """公開`send_message`の応答が、配送した宛先sessionの担当名を`label`で返す。
-
-    実行中turnへのsteer、終了後のreply、保持期限の経過後と破棄後の再開の各配送で、
-    宛先以外のsessionや追送本文から担当名を返すと、委譲元は誤送を応答から検出できない。
-    """
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "model", "high")]
     )
@@ -187,7 +145,7 @@ async def test_send_message_returns_label_of_delivered_session(
         assert (resumed_after_expiry["delivery"], resumed_after_expiry["label"]) == ("reply_started", "add-wi-568")
 
         _complete(manager.sessions[second_id])
-        await manager.stop(second_id)
+        await manager_conversation.release(manager, second_id)
         resumed_after_stop = await mcp_tools.send_message(second_id, "続行")
         assert (resumed_after_stop["delivery"], resumed_after_stop["label"]) == ("reply_started", "add-wi-569")
 
@@ -252,12 +210,12 @@ async def test_success_response_key_sets_for_all_tools(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
         state_root=tmp_path,
     )
-    async with server_manager.AgentsServerManager(writer) as manager:
+    async with legacy_status_files.serving(writer) as manager:
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
         monkeypatch.setattr(
             _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "model", "high")]
@@ -276,7 +234,6 @@ async def test_success_response_key_sets_for_all_tools(
             "model",
             "effort",
             "model_type",
-            "root_session_id",
             "launch_preference",
         }
         assert started.keys() == start_keys
@@ -289,7 +246,7 @@ async def test_success_response_key_sets_for_all_tools(
 
         session_id = str(started["session_id"])
         session = manager.sessions[session_id]
-        assert (await manager.send_message(session_id, "追加指示")).keys() == {"delivery", "label", "root_session_id"}
+        assert (await manager.send_message(session_id, "追加指示")).keys() == {"delivery", "label"}
         session.turn_id = "turn-1"
         assert (await manager.kill(session_id, timeout=0)).keys() == {"status", "kill_requested"}
 
@@ -307,21 +264,20 @@ async def test_success_response_key_sets_for_all_tools(
             "launch_identity",
             "observed_identity",
         }
-        assert await manager.stop(terminal_id) == {}
 
 
 @pytest.mark.asyncio
 async def test_send_message_tool_returns_same_root_as_list(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    writer = status_file.StatusFileWriter(
+    writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),
         state_root=tmp_path,
     )
-    async with server_manager.AgentsServerManager(writer) as manager:
+    async with legacy_status_files.serving(writer) as manager:
         manager_conversation.use(monkeypatch, manager)
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))
-        _complete(session, message="計画作成完了")
+        _complete(session, message="実装完了")
         manager.sessions[session.session_id] = session
 
         response = await mcp_tools.send_message(session.session_id, "実装開始")
@@ -403,7 +359,6 @@ async def test_completion_display_only_normalizes_the_end(monkeypatch, tmp_path,
     message = body + tail
     result = await mcp_tools.send_to_user(message=message, kind=kind)
     assert result["ok"] is True
-    # 圧縮で条文が落ちても、送達の直後の結果が再掲の禁止と条文の所在を示す。 pyfltr: allow-comment
     assert result["next_action"] == (
         "表示済み。後の送達と最後の回答では、この本文を繰り返さず言い換えもしない。"
         "この後に決まった結果、変わった点、ユーザーにしてもらう操作を書き、この本文の結論が要る時は「先に送ったとおり」と指す"

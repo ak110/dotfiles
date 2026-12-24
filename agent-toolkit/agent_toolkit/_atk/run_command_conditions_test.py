@@ -186,7 +186,6 @@ def test_saved_success_explains_conditions_and_preserves_normalization(
 def test_tool_caches_written_by_the_check_keep_inputs_identified(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, written: str
 ) -> None:
-    """検証が書き換えるツールのキャッシュは入力に含めず、入力が実際に変わった時は理由を記録へ残す。  pyfltr: allow-comment"""
     repo = git_repository.init_repository(
         tmp_path / "repo",
         files={".gitignore": ".textlintcache\n.launch-uv-cache/\ndata/\n", "agent-toolkit/keep.txt": ""},
@@ -217,7 +216,6 @@ def test_tool_caches_written_by_the_check_keep_inputs_identified(
 def test_virtual_environment_is_identified_by_installed_distributions(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    """`uv run`によるeditableの再導入では同定値を保ち、導入内容が変わった時だけ再利用しない。  pyfltr: allow-comment"""
     repo = git_repository.init_repository(tmp_path / "repo", files={".gitignore": ".venv/\n"}, commit_message="基準")
     venv = repo / ".venv"
     distribution = venv / "lib" / "python3.15" / "site-packages" / "pkg-1.0.dist-info"
@@ -259,7 +257,6 @@ def test_virtual_environment_is_identified_by_installed_distributions(
 def test_reuse_ignores_only_per_launch_values(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, reused: bool
 ) -> None:
-    """起動ごとに変わるだけの値の違いでは再利用し、検証の結果を変えうる値の違いでは再利用しない。  pyfltr: allow-comment"""
     repo = git_repository.init_repository(tmp_path / "repo", files={"input": "same"}, commit_message="基準")
     output = tmp_path / "output"
     output.mkdir()

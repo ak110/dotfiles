@@ -1,5 +1,3 @@
-"""委譲先の子プロセスへ、起動層が設定した共有依存環境を渡さない契約を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,6 +20,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     launch_requests_preflight,
     mcp_tools,
+    runner,
 )
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import delegated_session, inherited_venv, plugin_environment, runtime_environment
@@ -79,7 +78,6 @@ def test_preflight_child_receives_caller_project_environment(
 async def test_codex_app_server_receives_caller_project_environment(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bound: bool, user: str | None
 ) -> None:
-    """Codex App Serverの起動環境も同じ契約で共有依存環境を外す。"""
     captured: dict[str, str] = {}
 
     async def spawn(*_args: Any, **kwargs: Any) -> Any:
@@ -100,7 +98,6 @@ async def test_codex_app_server_receives_caller_project_environment(
 def test_cli_turn_child_receives_caller_project_environment(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bound: bool, user: str | None
 ) -> None:
-    """1ターンずつ起動するCLIの委譲先も同じ契約で共有依存環境を外す。"""
     with _launched(monkeypatch, tmp_path, bound=bound, user=user):
         env = cli_turn._child_env(None, "")
 
@@ -122,7 +119,6 @@ def test_cli_turn_marks_child_as_agent(monkeypatch: pytest.MonkeyPatch, parent: 
 async def test_claude_sdk_child_receives_caller_project_environment(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bound: bool, user: str | None
 ) -> None:
-    """Claude SDKの子は継承環境とSDK環境の合成を受け取るため、管理サービスの起動時整備と要求ごとの分離の両方で外す。"""
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", None)
     selected = claude_connection.Connection("inherit")
@@ -156,7 +152,6 @@ def _exec_prompt(role: str) -> str:
 def test_cli_turn_child_marks_only_ci_fix_role_for_slot_priority(
     monkeypatch: pytest.MonkeyPatch, role: str, expected: str | None
 ) -> None:
-    """CI修正担当の起動本文だけが実行枠の優先の印を付け、親が持つ印は他の担当へ渡さない。  pyfltr: allow-comment"""
     monkeypatch.setenv(delegated_session.SLOT_PRIORITY_ENV, "1")
     env = cli_turn._child_env(None, _exec_prompt(role))
     assert env.get(delegated_session.SLOT_PRIORITY_ENV) == expected
@@ -164,24 +159,37 @@ def test_cli_turn_child_marks_only_ci_fix_role_for_slot_priority(
 
 
 def test_slot_priority_requires_exec_role_and_ci_fix_input_line() -> None:
-    """本文中の引用や他の役割の`担当種別`の語では印を付けない。  pyfltr: allow-comment"""
     assert delegated_session.launch_environment(_exec_prompt("CI修正担当")) == {delegated_session.SLOT_PRIORITY_ENV: "1"}
     assert delegated_session.launch_environment("役割: 実行レビュー（exec-review）\n担当種別: CI修正担当\n") == {}
     assert delegated_session.launch_environment("役割: レーン実行タスク（exec）\n- `担当種別: CI修正担当`の時\n") == {}
 
 
 def test_inherited_drops_a_distribution_pythonpath_from_the_caller(tmp_path: pathlib.Path) -> None:
-    """呼出元のシェルに手で入った配布物の`PYTHONPATH`を委譲先へ渡さない。  pyfltr: allow-comment"""
     distribution = tmp_path / "agents-server-plugin-root" / "agent-toolkit"
     (distribution / "agent_toolkit").mkdir(parents=True)
     (distribution / "agent_toolkit" / "__init__.py").write_text("", encoding="utf-8")
     caller = {"PATH": os.defpath, "PYTHONPATH": os.pathsep.join([str(distribution), str(tmp_path / "lib")])}
     assert child_environment.inherited(caller)["PYTHONPATH"] == str(tmp_path / "lib")
     assert "PYTHONPATH" not in child_environment.inherited({"PATH": os.defpath, "PYTHONPATH": str(distribution)})
+    with runtime_environment.bind(runtime_environment.CallerContext(caller, tmp_path)):
+        assert cli_turn._child_env(None, "")["PYTHONPATH"] == str(tmp_path / "lib")
+
+
+def test_runner_does_not_leave_the_distribution_in_the_environment_under_the_agent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    root = pathlib.Path(runner.__file__).resolve().parents[2]
+    seen: list[dict[str, str]] = []
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    monkeypatch.setattr(sys, "argv", ["runner", "a2-one"])
+    monkeypatch.setattr(runner.logging_config, "configure_logging", lambda: None)
+    monkeypatch.setattr(runner.plugin_root_leases, "register_plugin_root_use", lambda _root: None)
+    monkeypatch.setattr(runner, "run", lambda *_arguments: seen.append(dict(os.environ)) or 0)
+    assert runner.main() == 0
+    assert "PYTHONPATH" not in seen[0]
 
 
 def test_provisional_exclusion_comes_only_from_its_own_launch_line(monkeypatch: pytest.MonkeyPatch) -> None:
-    """先行適用から除くWIは起動本文の行から導き、親の値を孫へ渡さない。  pyfltr: allow-comment"""
     prompt = "洗い出しを頼む\n先行適用から除くWI: 2026/12/20261221-132149-003.md 20261220-000000-001.md\n"
     expected = {delegated_session.PROVISIONAL_EXCLUDE_ENV: "20261221-132149-003.md 20261220-000000-001.md"}
     assert delegated_session.launch_environment(prompt) == expected

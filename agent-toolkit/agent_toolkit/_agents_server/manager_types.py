@@ -5,7 +5,6 @@ from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import engine_types
 from agent_toolkit._common.agents_server_tools import StartMode
-from agent_toolkit._common.process_identity import ProcessPayload
 from agent_toolkit._common.startup_features import StartupProfile
 
 type Status = Literal["starting", "running", "completed", "failed", "interrupted"]
@@ -76,9 +75,7 @@ class WaitingTicket(TypedDict):
     agent_id: str | None
     requested_at: float
     new: bool
-    """担当を増やす起動。追送・再開・交代では偽。  pyfltr: allow-comment"""
     load_wait: NotRequired[bool]
-    """直前の判定で、人数の上限でなくホストの負荷だけを理由に待った。  pyfltr: allow-comment"""
 
 
 class AdmittedTicket(TypedDict):
@@ -170,9 +167,8 @@ type BackendReply = engine_types.DeliveryResult
 
 
 class Delivered(TypedDict):
-    delivery: Literal["reply_started", "reply_failed", "reply_duplicate", "reply_ambiguous", "steered", "queued"]
+    delivery: Literal["reply_started", "reply_failed", "reply_ambiguous", "steered", "queued"]
     label: str | None
-    delivery_evidence: NotRequired[dict[str, str]]
     error: NotRequired[object]
     previous_result: NotRequired[Mapping[str, object] | None]
     root_session_id: NotRequired[str]
@@ -195,9 +191,7 @@ class ResultState(TypedDict):
 
 class Kill(ResultState):
     kill_requested: bool
-    stop_skipped_reason: NotRequired[str]
     next_action: NotRequired[str]
-    stopped_processes: NotRequired[list[ProcessPayload]]
     error: NotRequired[object]
 
 
@@ -209,7 +203,6 @@ class UserMessage(TypedDict):
     message: str
     kind: NotRequired[str]
     tool_use_id: NotRequired[str]
-    misdetection_checks: NotRequired[list[str]]
 
 
 class RuntimeChanges(TypedDict):

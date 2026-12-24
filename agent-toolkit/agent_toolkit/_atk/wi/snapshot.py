@@ -54,7 +54,6 @@ def _write_snapshot(path: pathlib.Path, encoded: bytes) -> None:
 
 
 def read(path: pathlib.Path, *, expected_digest: str | None = None) -> frozenset[Identifier]:
-    """保存した集合を検証して読み、不正・読取不能は基準を変更せず失敗させる。"""
     try:
         encoded = path.read_bytes()
         if expected_digest is not None and hashlib.sha256(encoded).hexdigest() != expected_digest:
@@ -128,7 +127,7 @@ def _record_unavailable(session_id: str, error: Exception, mark: Callable[[dict]
     if not session_state.update_state(session_id, mark or (lambda state: {**state, _START_UNAVAILABLE: True})):
         raise ActionableError(
             "処理の開始時集合と失敗の記録を保存できない",
-            next_action="保存先の障害を解消して初回取得の原本を回復する。現在の一覧を開始時集合の代わりに使わない",
+            next_action="保存先の障害を解消して初回に取得した一覧の保存ファイルを回復する。現在の一覧を開始時集合の代わりに使わない",
         ) from error
 
 
@@ -148,9 +147,6 @@ def _save_start(
     ready_by_target: dict[str, list[str]] | None,
 ) -> None:
     digest = save(directory / "baseline.json", entries)
-    # スレッド形式は、開始時に未処理のユーザー投稿がある項目だけを処理待ちの基準に残し、  pyfltr: allow-comment
-    # その投稿を届け済みとして控える。  pyfltr: allow-comment
-    # 後の投稿（聞き直しへの回答、閉じた後の返信）は控えにない鍵として1回ずつ届く。  pyfltr: allow-comment
     pending_at_start = sorted(
         token
         for entry in entries
@@ -216,7 +212,6 @@ def record_list_start(
                 location = str(directory.resolve())
                 if not session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location}):
                     raise OSError("初回取得の保存先を記録できなかった")
-            # ディレクトリが残っていれば、保存したプロセスが終了しても現在の一覧で作り直さない。  # pyfltr: allow-comment
             if registered is None and _claim_or_record_failure(directory, session_id):
                 _save_start(directory, private_notes, entries, configured_start, ready_by_target)
     except (OSError, ActionableError) as error:
@@ -249,7 +244,7 @@ def _claim_start(directory: pathlib.Path) -> bool:
 
 
 def _unavailable(reason: str, output: pathlib.Path | None) -> None:
-    action = "初回取得の診断を確認し、原本を回復するまで現在の一覧を開始時集合の代わりに使わない"
+    action = "初回取得の診断を確認し、初回に取得した一覧の保存ファイルを回復するまで現在の一覧を開始時集合の代わりに使わない"
     if output is not None:
         raise ActionableError(reason, next_action=action)
     next_action.report(reason, next_action=action)

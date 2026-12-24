@@ -1,5 +1,3 @@
-"""process-loopのsnapshotが示すレーンの行（稼働中と、直近に統合した分）の集計。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -7,7 +5,7 @@ import re
 from collections.abc import Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._atk import lane_records, lane_result
 from agent_toolkit._atk.loop import (
     lane_review_rounds,
     lane_timeline,
@@ -32,17 +30,14 @@ class LaneRow(TypedDict):
     age_seconds: int | None
     latest_report_phase: str | None
     latest_report_age_seconds: int | None
-    integration_ready: bool
-    integration_ready_count: int | None
     timeline: lane_timeline.Timeline
 
 
-def _lane_reports_summary(entries: Sequence[tuple[float, str, pathlib.Path]], now: float) -> tuple[str | None, int | None, int]:
+def _lane_reports_summary(entries: Sequence[tuple[float, str, pathlib.Path]], now: float) -> tuple[str | None, int | None]:
     if not entries:
-        return None, None, 0
+        return None, None
     latest_stamp, latest_phase, _path = entries[-1]
-    ready_count = sum(phase == "integration_ready" for _stamp, phase, _path in entries)
-    return latest_phase, max(0, int(now - latest_stamp)), ready_count
+    return latest_phase, max(0, int(now - latest_stamp))
 
 
 def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
@@ -65,10 +60,6 @@ def _active_wis(record: dict[str, Any], callers: frozenset[str], worker_lanes: s
 
 
 def _fully_processed(record: dict[str, Any]) -> bool:
-    """統合を終え、割当の全WIを処置したレーンかを返す。部分統合の後も作業が続くレーンは偽とする。
-
-    割当を読めない登録は、統合段階だけで判定する。  pyfltr: allow-comment
-    """
     try:
         return bool(lane_records.allocation(dict(record))["integrated"])
     except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、統合段階で振り分ける
@@ -91,7 +82,7 @@ def _lane_row(
     lane_name = str(record.get("lane") or "")
     repo_raw = str(record.get("repo") or "")
     entries = [entry for entry in lane_timeline.report_entries(record_path, lane_name) if entry[0] <= now]
-    latest_phase, latest_age, ready_count = _lane_reports_summary(entries, now)
+    latest_phase, latest_age = _lane_reports_summary(entries, now)
     return {
         "lane": lane_name,
         "display_lane": record.get("display_lane"),
@@ -101,24 +92,15 @@ def _lane_row(
         "age_seconds": _age_seconds(record.get("lane_started_at"), now),
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": latest_age,
-        "integration_ready": latest_phase == "integration_ready",
-        "integration_ready_count": ready_count,
         "timeline": lane_timeline.collect(record, record_path, now, entries, review_sessions=reviews.get(lane_name, [])),
     }
 
 
 _EVENT_REPORT = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
-# 回収済みのレーンの段階を探すevents/の範囲。直近3時間に統合したレーンの起動と計画の報告まで含める。  pyfltr: allow-comment
 _EVENT_SCAN_SECONDS = retired_lane_metrics.RETENTION_SECONDS
 
 
 def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list[tuple[float, str, pathlib.Path]]]:
-    """スーパーバイザーがコピーした担当の返却（`events/`）の「報告:」の行から、レーンごとの段階の時刻を返す。
-    pyfltr: allow-comment
-
-    レーンを回収すると所有登録と報告のファイルが消えるが、返却のコピーは保持期間まで残る。
-    報告のファイル名がレーン・時刻・段階を持つため、ファイルが消えた後も段階を復元できる。
-    """
     found: dict[str, set[tuple[float, str, pathlib.Path]]] = {}
     try:
         paths = list((directory / "events").glob("*.md"))
@@ -133,16 +115,12 @@ def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list
             continue
         for match in _EVENT_REPORT.finditer(text):
             report = pathlib.Path(match.group(1))
-            if (parsed := lane_report.parse_report_name(report)) is not None and parsed[1] / 1_000_000_000 <= now:
+            if (parsed := lane_result.parse_report_name(report)) is not None and parsed[1] / 1_000_000_000 <= now:
                 found.setdefault(parsed[0], set()).add((parsed[1] / 1_000_000_000, parsed[2], report))
     return {lane: sorted(entries, key=lambda item: item[0]) for lane, entries in found.items()}
 
 
 def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float) -> LaneRow:
-    """所有登録が回収されたレーンの行。  pyfltr: allow-comment
-
-    同じ統合報告の回収時点の集計を読み、記録がない時は従来の表示を保つ。
-    """
     saved = retired_lane_metrics.read(entries, now)
     metrics = saved[0] if saved is not None else None
     started = metrics.started_at if metrics is not None else None
@@ -153,11 +131,6 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
         ]
     latest_stamp, latest_phase, _path = entries[-1]
     timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, entries)
-    # 統合準備の報告が残らないときは、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
-    ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
-    if ready_count is None:
-        timeline["integration_ready_count"] = None
-        timeline["review_count"] = None
     if metrics is not None:
         timeline.update(
             verification_runs=metrics.verification_runs,
@@ -175,8 +148,6 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
         "age_seconds": _age_seconds(started, now),
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": max(0, int(now - latest_stamp)),
-        "integration_ready": latest_phase == "integration_ready",
-        "integration_ready_count": ready_count,
         "timeline": timeline,
     }
 
@@ -184,13 +155,11 @@ def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now:
 def _collect_lanes(
     supervisor_id: object, now: float, directory: pathlib.Path | None = None
 ) -> tuple[list[LaneRow] | None, list[LaneRow] | None]:
-    # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録をすべて数える。  # pyfltr: allow-comment
     try:
         registrations = lane_records.list_resources()
     except OSError, ValueError:
         return None, None
     if registrations.get("errors"):
-        # 読めない登録は持ち主を判定できず、本数を確定できないので取得不能とする。  # pyfltr: allow-comment
         return None, None
     callers = frozenset({supervisor_id}) if isinstance(supervisor_id, str) and supervisor_id else frozenset()
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []

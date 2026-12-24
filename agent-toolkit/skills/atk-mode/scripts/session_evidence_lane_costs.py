@@ -1,5 +1,3 @@
-"""保存したレーン計画・Codex rolloutを、指定したファイル集合だけで再集計する。"""
-
 from __future__ import annotations
 
 import datetime

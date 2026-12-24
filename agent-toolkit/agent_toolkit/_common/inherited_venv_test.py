@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_common/inherited_venv.py のテスト。"""
-
 import ast
 import json
 import os
@@ -36,11 +34,8 @@ def test_launch_restoration_keeps_later_edits_and_ignores_malformed_records() ->
 
 
 class TestStripInheritedVenv:
-    """`VIRTUAL_ENV`と対応する`PATH`要素だけを取り除く契約。"""
-
     @pytest.mark.parametrize("bin_dir_name", ["bin", "Scripts"])
     def test_removes_venv_bin_dir_for_each_platform_layout(self, bin_dir_name: str) -> None:
-        """POSIXの`bin`とWindowsの`Scripts`のどちらの配置でも、対応する要素だけを取り除く。"""
         venv_root = "/tmp/launcher-venv"
         env = {
             "VIRTUAL_ENV": venv_root,
@@ -51,7 +46,6 @@ class TestStripInheritedVenv:
         assert env["PATH"] == os.pathsep.join(["/usr/local/bin", "", "/usr/bin"])
 
     def test_keeps_unrelated_entries_that_share_the_bin_dir_name(self) -> None:
-        """除去対象は`VIRTUAL_ENV`から導いたパスに限り、同名ディレクトリを持つ他の要素は残す。"""
         venv_root = "/tmp/launcher-venv"
         env = {
             "VIRTUAL_ENV": venv_root,
@@ -61,14 +55,12 @@ class TestStripInheritedVenv:
         assert env["PATH"] == os.pathsep.join(["/opt/other-venv/bin", "/usr/bin"])
 
     def test_keeps_path_unchanged_without_virtual_env(self) -> None:
-        """`VIRTUAL_ENV`が無い環境では`PATH`を変更しない。"""
         original = os.pathsep.join(["/usr/local/bin", "", "/usr/bin"])
         env: dict[str, str] = {"PATH": original}
         _inherited_venv.strip_inherited_venv(env)
         assert env["PATH"] == original
 
     def test_removes_virtual_env_without_path(self) -> None:
-        """`PATH`が無い環境でも`VIRTUAL_ENV`は取り除き、`PATH`を新設しない。"""
         env: dict[str, str] = {"VIRTUAL_ENV": "/tmp/launcher-venv"}
         _inherited_venv.strip_inherited_venv(env)
         assert not env
@@ -109,12 +101,6 @@ class TestStripInheritedVenv:
 
 @pytest.mark.parametrize("caller_pythonpath", [None, "/caller/lib"])
 def test_value_changed_after_recording_is_restored_for_children(caller_pythonpath):
-    """記録の作成後に起動層が差し替えたPYTHONPATHも、共有依存環境と同じく呼出元の値へ戻す。
-
-    管理サービスは共有依存環境を指す環境を記録した後に、PYTHONPATHを保持rootへ差し替えて起動する。
-    差し替えが記録から漏れると、委譲先のBashへ共有依存環境とコード配置が残り、
-    対象worktreeでの`uv run`が共有依存環境を書き換えた（2026-11-17の観測）。
-    """
     caller = {"PATH": "/usr/bin", **({"PYTHONPATH": caller_pythonpath} if caller_pythonpath else {})}
     env = {**caller, "UV_PROJECT_ENVIRONMENT": "/shared/env", "PYTHONPATH": "/dotfiles/agent-toolkit"}
     _inherited_venv.record_launch_changes(env, caller)
@@ -149,7 +135,6 @@ def _records_launch_value(function: ast.AST) -> bool:
 
 
 _NARROWING_ONLY = frozenset({"strip_distribution_pythonpath"})
-"""要素を外すだけで起動のための値を足さないため、戻す記録が要らない関数。  pyfltr: allow-comment"""
 
 
 def test_launch_pythonpath_assignments_record_caller_value() -> None:

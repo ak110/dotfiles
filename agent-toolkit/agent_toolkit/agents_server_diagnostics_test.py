@@ -1,5 +1,3 @@
-"""Codex App Server起動失敗時の診断情報を検証する。"""
-
 import asyncio
 import pathlib
 import sys
@@ -101,7 +99,6 @@ async def test_app_server_stderr_redacts_before_taking_tail(monkeypatch: pytest.
 
 
 def test_claude_initialization_stderr_redacts_before_taking_tail() -> None:
-    """Claude SDKの初期化の標準エラーも、末尾の上限を取る前に伏せる。"""
     from agent_toolkit._agents_server import claude_diagnostics
 
     diagnostic = claude_diagnostics._InitializationDiagnostic()

@@ -8,6 +8,7 @@ import session_evidence_continuations as continuations
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.message_format import auto_message
+from agent_toolkit._testing import legacy_registry
 
 _PLUGIN_ROOT = pathlib.Path(continuations.__file__).resolve().parents[3]
 _EXEC = task_documents.require_role_document(_PLUGIN_ROOT, "exec")
@@ -355,9 +356,9 @@ def _claude_assistant(model: str, effort: str | None, content: list[dict]) -> di
 
 
 def _publish(session_id: str, engine: str, turn_seq: int, launch_info: session_registry.LaunchInfo, **kwargs) -> None:
-    session_registry.publish(
+    legacy_registry.publish(
         session_id,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state=legacy_registry.PublicationState.RESULT_COMPLETED,
         engine=engine,
         cwd="/work",
         model_type="chores",

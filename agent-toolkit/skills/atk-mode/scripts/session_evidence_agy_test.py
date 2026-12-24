@@ -1,5 +1,3 @@
-"""Antigravityの対話・委譲先ログを証拠抽出の公開照会で検証する。"""
-
 import datetime
 import json
 from pathlib import Path
@@ -133,7 +131,6 @@ def test_native_delegates_cost_discovery_and_quote_import(
 
 
 def test_delegated_stream_still_extracts_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """委譲先公開JSONストリームの失敗標識と使用量を引き続き取得する。"""
     path = tmp_path / "delegate.jsonl"
     write_jsonl(
         path,

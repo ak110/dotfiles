@@ -1,5 +1,3 @@
-"""rules_context_startupの契約テスト。"""
-
 from __future__ import annotations
 
 import datetime
@@ -21,7 +19,6 @@ from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND,
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 
 _ANSWER_TRANSITIONS = "manage-wi/SKILL.md"
-# 完了報告の手順書の所在は本番の定義から取り、plugin rootの違いに依らないよう相対部分で照合する。
 _COMPLETION_PLAYBOOK = rules_context.completion_playbook_path().relative_to(plugin_resources.plugin_root()).as_posix()
 
 
@@ -103,13 +100,11 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
     assert len(str(root)) == root_length
     session_temp = root / "cache" / "agent-toolkit" / "managed-temp" / "session-0123456789abcdef"
     monkeypatch.setenv("PATH", "/user/tools")
-    # 仮のrootでも、Windowsでは引用の説明を含む長い方の通知を測る。
     monkeypatch.setattr(windows_powershell, "can_run_script", lambda _script: True)
     cli_instructions = plugin_environment.cli_instructions
     monkeypatch.setattr(plugin_environment, "cli_instructions", lambda _root: cli_instructions(root, windows=windows))
     monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda _session_id: session_temp)
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
-    # 圧縮後は作業契約の通知も同じ本文へ加わるため、契約の有無と長さを変えても上限へ収まることを確かめる。
     record = tmp_path / "work-contract.md"
     if contract:
         record.write_text("目的: 継続\n" + ("要件の記録\n" * (2000 if contract == "long" else 1)), encoding="utf-8")
@@ -133,7 +128,6 @@ def test_session_start_context_fits_cap_with_maximum_instruction(
 def test_direct_hooks_deliver_cli_when_bash_environment_file_is_unavailable(
     host: str, event: str, windows: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Bashの環境ファイルが無くても、hookの出力が実在するCLIの絶対パスとPOSIX・PowerShellでの呼び方を届ける。"""
     monkeypatch.delenv("CLAUDE_ENV_FILE", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
@@ -181,7 +175,6 @@ def test_startup_input_is_delivered_only_to_main(source, host, actor, monkeypatc
         encoded = context.split(marker, 1)[1].splitlines()[0]
         assert json.loads(html.unescape(encoded)) == data
         assert "&lt;/atk-auto&gt;" in encoded
-        # 過去の実行のUWIの照会は開始前の契約であり、終了契約の案内に含めない。
         before, contract = context.split("終了契約", 1)
         assert "作業を始める前" in before and _ANSWER_TRANSITIONS in before
         guidance = contract.splitlines()[0]
@@ -220,7 +213,6 @@ def test_large_startup_input_keeps_all_data_within_hook_cap(tmp_path, monkeypatc
 
 @pytest.mark.parametrize("skill", ["agent-toolkit:review-session", skill_modes.PROCESS_WI])
 def test_startup_input_does_not_inject_launch(skill, monkeypatch, capsys):
-    """作業の始め方は目的文が示し、SessionStartは起動を差し込まずに終了契約の所在だけを示す。  pyfltr: allow-comment"""
     data = {"source": "run-skill", "skill": skill, "arguments": "入力"}
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
@@ -241,11 +233,6 @@ def test_startup_input_does_not_inject_launch(skill, monkeypatch, capsys):
 )
 @pytest.mark.parametrize("actor", ["main", "delegated", "compact"])
 def test_startup_input_sets_autonomous_state(data, autonomous, kind, actor, monkeypatch, capsys, tmp_path):
-    """自律モードの状態は起動入力が作業`process-wi`を名指しした最上位のセッションでだけ立てる。
-
-    圧縮後のSessionStartでは再び設定しない。エージェントによる入口の起動から立てないことは、
-    PostToolUseの試験（`posttooluse_process_wi_test.py`）が確かめる。
-    """
     session_id = f"autonomous-{actor}-{data['skill'].replace(':', '-')}-{autonomous}"
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data, ensure_ascii=False))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
@@ -262,7 +249,6 @@ def test_startup_input_sets_autonomous_state(data, autonomous, kind, actor, monk
 
 
 def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, capsys):
-    """batchの手順全体を終了契約として案内せず、開始前のUWI照会と区別する。"""
     data = {"source": "run-skill", "skill": "agent-toolkit:review-session", "batch_manifest": "/batch/manifest.json"}
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0

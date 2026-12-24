@@ -1,5 +1,3 @@
-"""公開設定操作と実際の候補解決の一致、期限後の最新設定を検証する。"""
-
 import datetime
 import json
 import pathlib
@@ -132,7 +130,6 @@ def test_quota_observations_do_not_change_candidate_order(
     key = f"{stage}_model"
     chosen = "claude:opus/high,codex:sol/low,claude:sonnet/medium"
     other = "codex:sol/medium,claude:opus/low"
-    # 移行前の保存値は初回候補になり、環境変数はその起動の明示した候補として優先する。  pyfltr: allow-comment
     _write_config(tmp_path, {key: chosen if override == "initial" else other})
     if override == "environment":
         monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", chosen)
@@ -151,7 +148,6 @@ def test_quota_observations_do_not_change_candidate_order(
         ("codex", "sol", "low"),
         ("claude", "sonnet", "medium"),
     ]
-    # 初回候補だけは、欠けた既定の系列のうちこの環境で使えるagyの候補を指定の後ろに補う。  pyfltr: allow-comment
     added = candidates[3:]
     assert (not added) if override == "environment" else (added and all(engine == "agy" for engine, *_ in added))
 
@@ -407,7 +403,6 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
 
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
     monkeypatch.setattr(payg_launch, "available", lambda *_args, **_kwargs: False)
-    # 表示は起動の判定を使うため、接続の設定がなくサブスクリプションで起動する状態にする。  pyfltr: allow-comment
     monkeypatch.setattr(claude_connection, "managed", lambda: False)
     monkeypatch.setattr(claude_quota_guard, "observed", lambda **kwargs: (window, prediction))
     monkeypatch.setattr(claude_quota_guard, "released_at", release)
@@ -495,7 +490,6 @@ def test_usage_output_includes_claude_quota_guard(
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "現在停止中" in guard_line
 
-    # 期間配分の判断の`reserve_percent`がnullでも、保護は無効にならない。  pyfltr: allow-comment
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
@@ -511,7 +505,6 @@ def test_usage_output_includes_claude_quota_guard(
 def test_usage_output_follows_codex_reserve_settings(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # 表示は起動の判定を使うため、接続の設定がなくサブスクリプションで起動する状態にする。  pyfltr: allow-comment
     monkeypatch.setattr(codex_connection, "managed", lambda: False)
     now = time.time()
     usage_refresh.record_codex(
@@ -534,7 +527,6 @@ def test_usage_output_follows_codex_reserve_settings(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD", "true")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_MARGIN_PERCENT", "20")
     line = reserve_line()
-    # 止めるかは設定値から組み立てず、起動の判定（`launch_admission`）の結果を工程ごとの行に出す。  pyfltr: allow-comment
     launch_admission: Any = launch_admission_port.admissions()
     assert "設定=無効" in line and "止め" not in line
     assert codex_reserve.REASON_PREFIX not in (launch_admission.judge(("codex", "", ""), "execute", new_work=True).reason or "")
@@ -663,8 +655,6 @@ def test_usage_display_snapshot_merges_accounts_without_exposing_identifiers() -
 def _observe_report_then_value_less_event(
     monkeypatch: pytest.MonkeyPatch, *, percent: float, event_offset: float, rounded: bool
 ) -> tuple[float, float]:
-    # pyfltr: allow-comment /usageのリセット時刻は小数秒、通知は整数秒で届く。
-    # pyfltr: allow-comment roundedがFalseなら、分の境界へそろえる前に保存した履歴を作る。
     reset = 1_796_615_400.0
     report_at, event_at = reset - 3600, reset - 3420
     usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "max"})
@@ -784,10 +774,6 @@ def test_config_usage_shows_agy_groups_with_remaining_and_reset(tmp_path, monkey
 
 
 def test_config_usage_shows_reached_agy_third_party_limit_until_reset(tmp_path, monkeypatch, capsys) -> None:
-    """`/usage`が残量を示しても、起動で受けたthird-party上限をリセットまで到達済みとして示す。  pyfltr: allow-comment
-
-    2026-12-16、`/usage`が残81.96%を示す間にagyのClaude系の起動4件が上限で失敗した。
-    """
     now = 1_796_700_000.0
     monkeypatch.setattr(time, "time", lambda: now)
     observe_agy_usage(monkeypatch)
@@ -810,7 +796,6 @@ def test_config_usage_shows_reached_agy_third_party_limit_until_reset(tmp_path, 
 
 
 def test_serve_usage_snapshot_leaves_agy_to_its_direct_display(monkeypatch) -> None:
-    """`atk serve`の画面はagyを直接取得して出すため、観測の窓を重ねない。  pyfltr: allow-comment"""
     observe_agy_usage(monkeypatch)
     snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
     assert not [window for window in snapshot["windows"] if window["engine"] == "agy"]
@@ -915,7 +900,6 @@ def test_claude_reserve_release_keeps_other_temporary_settings(tmp_path, capsys,
         "claude_weekly_reserve_until": _RESERVE_UNTIL,
     }
     assert _shown_temporary(tmp_path, capsys)["temporary"] == later
-    # pyfltr: allow-comment 期限を共有していた版は`values`だけを読む。解除が他の期限まで続くと読まれないよう外へ置く。
     assert _RESERVE not in usage_settings.read_settings()["values"]
     config_usage.update_temporary("claude_code_mode", None, None)
     if other is not None:
@@ -961,7 +945,6 @@ def test_claude_reserve_and_other_deadlines_expire_separately(tmp_path, monkeypa
 
 
 def test_release_saved_with_a_shared_deadline_stays_until_that_deadline(tmp_path, capsys):
-    """解除の期限の欄を持たない版が保存した解除を、更新後も同じ期限まで保つ。  pyfltr: allow-comment"""
     usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
     state = usage_settings.read_settings()
     state.update(values={_RESERVE: "off", _BUDGET: "5"}, until=_RESERVE_UNTIL, reserve_account="one")
@@ -979,7 +962,6 @@ def test_release_saved_with_a_shared_deadline_stays_until_that_deadline(tmp_path
 
 
 def test_release_ends_when_a_shared_deadline_version_clears_it(tmp_path, capsys):
-    """解除の期限の欄を知らない版で戻した後は、その欄が残っても解除を有効と読まない。  pyfltr: allow-comment"""
     usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
     config_usage.update_temporary(_RESERVE, "off", _RESERVE_UNTIL)
     state = usage_settings.read_settings()

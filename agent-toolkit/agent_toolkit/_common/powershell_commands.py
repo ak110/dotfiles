@@ -1,5 +1,3 @@
-"""PowerShellのコマンドを、制御構文は解釈せずに、実行ごとの語へ分ける。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import re
@@ -7,7 +5,7 @@ import re
 from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 from agent_toolkit._common.shell_segments import extract_execution_segments, resolve_execution_segment, shell_c_argument
 
-# 引用の中の記号を区切りと読まないよう、先に1文字の印へ置き換える。  # pyfltr: allow-comment
+# 引用の中の記号を区切りと読まないよう、先に1文字の印へ置き換える。 pyfltr: allow-comment(判断の理由)
 _FIRST_MARK = 0xF0000
 _LITERAL = re.compile(
     r"""@'[ \t]*\r?\n(?P<here>.*?)\r?\n'@"""
@@ -36,10 +34,6 @@ def _expand(text: str) -> str:
 
 
 def powershell_commands(command: str) -> tuple[list[tuple[str, ...]], list[str]]:
-    """括弧と波括弧の中と代入の右辺も含む各コマンドの語と、リダイレクトで書くファイルを返す。  pyfltr: allow-comment
-
-    括弧の中は外側のコマンドの引数としては読めない値になる。変数の値は、同じコマンドで入れたものも読まず、`STATIC_UNKNOWN`にする。
-    """
     literals: list[str] = []
 
     def stash(match: re.Match[str]) -> str:

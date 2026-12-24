@@ -1,7 +1,5 @@
-"""リポジトリ直下のテストが共有する補助関数と定数。
-
-`scripts/`配下のテストの補助は`scripts/_scripts_test_helpers.py`が持つ。pytestのprependモードでは直下と`scripts/`が
-ともに`sys.path`へ入り、同名のトップレベルモジュールは先に読み込んだ方だけが`sys.modules`に残るため、名前を分ける。
+"""pytestのprependモードでは直下と`scripts/`がともに`sys.path`へ入り、同名のトップレベルモジュールは先に読み込んだ方だけ
+が`sys.modules`に残るため、名前を分ける。 pyfltr: allow-comment(外部制約)
 """
 
 import errno
@@ -145,7 +143,6 @@ def make_command_stubs(
     log_path.touch()
     executable_mode = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
 
-    # 限定PATHでも、インストーラーが使うPython 3をテスト実行環境から提供する。
     if omit != "python3":
         python_stub = bin_dir / "python3"
         python_stub.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8")
@@ -179,11 +176,6 @@ def run_installer(
     extra_env: dict[str, str] | None = None,
     basics_only: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    """インストーラーを隔離したHOMEとstubのPATHで公開された起動コマンドから実行する。
-
-    agent-basicsだけを導入する`--basics-only`が既定で、`basics_only=False`で付けない呼び出しを試す。
-    `codex_plugin_before`・`codex_plugin_after`はagent-basicsのversionと有効状態で、afterのversionはmarketplaceが持つ期待値になる。
-    """
     path_parts = [str(stub_bin)] if stub_bin is not None else []
     path_parts.extend(["/usr/bin", "/bin"])
     if kind == "ps1" and (pwsh := shutil.which("pwsh")):
@@ -324,7 +316,6 @@ def workflow_jobs(workflow: dict[str, object]) -> dict[str, object]:
 
 def load_workflow() -> dict[str, object]:
     with WORKFLOW_PATH.open(encoding="utf-8") as stream:
-        # BaseLoaderはYAML 1.1の`on`キーを真偽値へ変換せず、安全なスカラー値だけを構築する。
         value = yaml.load(stream, Loader=yaml.BaseLoader)
     return workflow_mapping(value)
 
@@ -360,7 +351,6 @@ def direct_pytest_targets(workflow: dict[str, object]) -> list[str]:
 
 
 def render_chezmoi_modify_template(template: pathlib.Path, content: str, environment: dict[str, str] | None = None) -> str:
-    """chezmoiのmodifyテンプレートへ既存の配布先本文を標準入力で渡し、評価結果を返す。"""
     result = subprocess.run(
         ["chezmoi", "execute-template", "--file", str(template), "--with-stdin", "--working-tree", str(REPO_ROOT)],
         input=content,
@@ -380,10 +370,6 @@ _PLUGIN_PREFIX = repository_references.PLUGIN_PREFIX
 
 
 def resolve_plugin_reference(value: str, root: pathlib.Path) -> pathlib.Path | None:
-    """`agent-toolkit:<スキル>/<パス>`・`agent-toolkit:/<パス>`・`agent-basics:<スキル>/<パス>`の論理名を、checkout内のパスへ解決する。
-
-    スキル名だけの論理名はそのスキルの`SKILL.md`を指す。節の指定（`#`以降）は外す。論理名でない値は`None`を返す。
-    """
     plugin, separator, rest = value.split("#", 1)[0].partition(":")
     if not separator or plugin not in (_PLUGIN_PREFIX, "agent-basics") or not rest or " " in rest:
         return None
@@ -433,7 +419,6 @@ def _workflow_fixture() -> dict[str, object]:
 
 
 _OWNS = "needs.common-ci-owner.outputs.owns == 'true'"
-# masterのrulesetの必須checkに名前が要る実行だけで、結果をまとめるjobを動かす。  pyfltr: allow-comment
 _RESULT_RUNS = "(github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/'))"
 
 
@@ -483,7 +468,6 @@ def markdown_section_body(text: str, heading_name: str | None) -> str:
     return "\n".join(lines[start + 1 : end])
 
 
-# POSIX上のPowerShell試験ではWin32 Jobの代わりに実Processのパイプを読む。
 POSIX_UPDATE_STAGE_JOB = """Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;

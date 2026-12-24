@@ -1,4 +1,4 @@
-"""Claude Code agent-toolkit: hook間で共有するセッション状態ファイルのアクセスヘルパー。  pyfltr: allow-comment
+"""Claude Code agent-toolkit: hook間で共有するセッション状態ファイルのアクセスヘルパー。
 
 並列ツール呼び出しで複数のhookプロセスが同一の状態ファイルへ同時書き込みする
 仕様に対応するため、状態は排他ロック付き`update_state`経由で書き込む。
@@ -12,7 +12,7 @@
 再起動で保存先が変わって起動済みの委譲先への追送を拒否しないためである。
 キーはsnake_caseで新設し、既存のキー名は配布をまたいで動く会話が読む契約として改名しない（改名する時は旧キーの引き継ぎを持たせる）。
 
-状態の共有・置き場所・回収の設計理由は`docs/development/design-hooks.md`「セッション状態の共有」にある。pyfltr: allow-comment
+状態の共有・置き場所・回収の設計理由は`docs/development/design-hooks.md`「セッション状態の共有」にある。
 """
 
 from __future__ import annotations
@@ -50,11 +50,8 @@ AUTOMATED_SESSION_KEY = "automated_session"
 AUTOMATED_STATE_MAX_AGE_SECONDS = 24 * 60 * 60
 
 STALE_STATE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
-"""状態ファイルを回収するまでの経過時間。
-
-セッションは終了イベントの後も`--continue`・`--resume`・`/resume`で同じ`session_id`へ戻れるため、
-終了イベントを契機に削除すると再開後の記録が失われる。回収は再開の実用的な範囲を十分に超える
-期間だけ更新が無かったものに限る。
+"""セッションは終了イベントの後も`--continue`・`--resume`・`/resume`で同じ`session_id`へ戻れるため、終了イベントを契機に
+削除すると再開後の記録が失われる。 pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -69,7 +66,6 @@ def _lock_path(path: pathlib.Path) -> pathlib.Path:
 
 @contextlib.contextmanager
 def _locked_state(path: pathlib.Path) -> Generator[None]:
-    """状態rootの共有ロックを取得し、JSONの更新区間を実行する。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _lock_path(path).open("a+", encoding="utf-8") as lock_file:
         _acquire_lock(lock_file)
@@ -90,7 +86,6 @@ def _read_optional_json_dict(path: pathlib.Path) -> dict | None:
 
 
 def automated_session_records(state_root: pathlib.Path | None = None) -> tuple[set[str] | None, set[str]]:
-    """自動再開のため早期回収から保護する会話IDと、完了済みrun-skillの会話IDを返す。  pyfltr: allow-comment"""
     root = state_paths.state_dir() if state_root is None else state_root
     protected: set[str] = set()
     completed_run_skill: set[str] = set()
@@ -179,20 +174,9 @@ def sweep_stale_states(
     automated_max_age_seconds: float = AUTOMATED_STATE_MAX_AGE_SECONDS,
     protected_sessions: Callable[[], set[str]] | None = None,
 ) -> int:
-    """期限を過ぎた状態ファイルを回収し、削除した件数を返す。  pyfltr: allow-comment
-
-    `keep_session_id`を渡すと、指定したセッションの状態を
-    期限にかかわらず回収対象から除く。セッション終了イベントを契機に呼ぶ場合、
-    そのセッションは`--continue`・`--resume`・`/resume`で戻れる一方、
-    更新時刻は最後の記録時点のままとなり、長く記録がないだけで削除されうるため。
-
-    自動起動セッションの状態は`automated_max_age_seconds`（既定1日）、
-    それ以外の通常の状態は`max_age_seconds`（既定14日）を超えた場合に削除する。
-    `protected_sessions`は、この層から読めない保護対象（WIの所有者など）を返す。
-    `OSError`か`ValueError`なら、保護対象が分からないため自動起動の状態を回収しない。
-    固定1個の共有ロックは保持する。
-
-    個別の削除失敗は無視して走査を継続する。
+    """`keep_session_id`を渡すと、指定したセッションの状態を期限にかかわらず回収対象から除く。
+    セッション終了イベントを契機に呼ぶ場合、そのセッションは`--continue`・`--resume`・`/resume`で戻れる一方、更新時刻
+    は最後の記録時点のままとなり、長く記録がないだけで削除されうるため。 pyfltr: allow-comment(判断の理由)
     """
     directory = state_path("unused").parent
     reference_now = time.time() if now is None else now
@@ -218,8 +202,6 @@ def sweep_stale_states(
     )
     if not stale and not automated_stale:
         return 0
-    # 相談が開いたまま入力待ちを続けても、自動振り返りの抑止を期限で失わない。
-    # 生存する会話の全件確認は、期限切れの候補がある場合だけ行う。
     living = session_activity.living_root_session_ids()
     consultations = {
         state_path(session_id).name for session_id in living if read_state(session_id).get("add_awi_skill_invoked") is True
@@ -235,7 +217,6 @@ def sweep_stale_states(
 
 
 def _collect_stale_state(path: pathlib.Path, threshold: float) -> bool:
-    """期限切れ状態を、ロックを使うプロセスがいない間に回収する。対応するロックは削除しない。"""
     try:
         with _locked_state(path):
             if not _is_stale(path, threshold):
@@ -253,7 +234,6 @@ def _is_stale(path: pathlib.Path, threshold: float) -> bool:
 
 
 def _unlink_quietly(path: pathlib.Path) -> bool:
-    """削除に成功した場合だけ真を返す。失敗は無視する。"""
     try:
         path.unlink()
     except OSError:
@@ -276,10 +256,11 @@ def read_state(session_id: str, *, state_root: pathlib.Path | None = None) -> di
 
 
 def inherit_state_from_transcript(session_id: str, transcript_path: str) -> bool:
-    """現行の状態がない時に、transcriptから一意に決まる前身の状態を継承する。  pyfltr: allow-comment
+    """現行の状態がない時に、transcriptから一意に決まる前身の状態を継承する。
 
     時間のかかるtranscriptの走査と継承候補の準備はロックの外で行い、ロックを短く保つ。
     保存は同じロックの下で現行の状態がまだないことを確かめ直してからにし、並行したhookによる二重の継承を防ぐ。
+    pyfltr: allow-comment(判断の理由)
     """
     if not isinstance(session_id, str) or not session_id or not isinstance(transcript_path, str) or not transcript_path:
         return False
@@ -323,20 +304,16 @@ def inherit_state_from_transcript(session_id: str, transcript_path: str) -> bool
 
 
 def _scan_cursor_path(target: pathlib.Path) -> pathlib.Path:
-    """継承元の探索で読んだ位置の保存先。  pyfltr: allow-comment
+    """継承元の探索で読んだ位置の保存先。
 
-    名前が状態ファイルと同じ形のため、期限切れの回収の対象に含まれる。
+    名前が状態ファイルと同じ形のため、期限切れの回収の対象に含まれる。 pyfltr: allow-comment(判断の理由)
     """
     return target.with_name(f"{target.name.removesuffix(_FILENAME_SUFFIX)}{_SCAN_CURSOR_SUFFIX}")
 
 
 def _transcript_predecessors(session_id: str, transcript_path: str, target: pathlib.Path) -> list[str]:
-    """記録に現れた別の会話IDを出現順に返し、読んだ位置を次の呼び出しへ残して追記分だけを読む。  pyfltr: allow-comment
-
-    状態ファイルがない会話では、hookが呼ばれるたびに継承元を探す。
-    大きな記録を毎回全体から読み直さないよう、読み終えた完全な行の位置と、そこまでに見た会話IDを保存する。
-    記録の置き換え（識別子か直前の内容の不一致、縮小）を検知したら先頭から読み直す。
-    Antigravityの記録を変換した行は会話IDの鍵を持たないため、変換前の行は継承元の候補から外す。
+    """Antigravityの記録を変換した行は会話IDの鍵を持たないため、変換前の行は継承元の候補から外す。
+    pyfltr: allow-comment(判断の理由)
     """
     try:
         stat = os.stat(transcript_path)
@@ -408,19 +385,6 @@ def _add_predecessors(predecessors: list[str], lines: list[bytes], session_id: s
 
 
 def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, state_root: pathlib.Path | None = None) -> bool:
-    """セッション状態を排他ロック下で読み取り・変更・書き込みする。  pyfltr: allow-comment
-
-    `mutator`は現在の状態辞書を受け取り、書き込むべき新しい辞書を返す。
-    変更不要時は`None`を返すと書き込みをスキップする。
-    実際に書き込みを実施した場合は`True`、それ以外は`False`を返す。
-
-    並列ツール呼び出しで同一セッションのhookが同時起動する場合に備え、
-    ロックファイル経由でOS別排他ロックを取得する（POSIX: `fcntl.flock(LOCK_EX)`、
-    Windows: `msvcrt.locking(LK_NBLCK, 1)`の試し直し）。
-    書き込みは同一ディレクトリの一時ファイルへ出力後、`os.replace`でアトミックに反映する。
-
-    `session_id`が無効、書き込みに失敗した場合はベストエフォートで例外を抑制する。
-    """
     if not isinstance(session_id, str) or not session_id:
         return False
     path = state_path(session_id, state_root=state_root)
@@ -437,13 +401,6 @@ def update_state(session_id: str, mutator: Callable[[dict], dict | None], *, sta
 
 
 PROCESS_WI_STATE_KEY = "process_wi_skill_invoked"
-"""作業`process-wi`か、会話の中で回す`process-loop`の実行中（自律モード）を表す状態の鍵。  pyfltr: allow-comment
-
-ユーザーの入力（入口`atk-mode`への作業の名指しと、スキルの直接の名指し）と、
-`atk run-skill`・`atk wi process-loop`の起動入力からだけ立てる。
-エージェントによる入口の起動からは立てない（エージェントが自分の判断で自律モードへ入れなくする）。
-`atk agents-exit-session`の起動で偽へ戻す。
-"""
 
 PROCESS_WI_STARTED_AT_KEY = "process_wi_started_at"
 
@@ -464,7 +421,6 @@ def set_process_wi_invoked(state: dict) -> dict | None:
 
 
 def delete_state(session_id: str) -> bool:
-    """有効なセッションの通常状態を安全に削除する。対応するロックは削除しない。"""
     if not isinstance(session_id, str) or not session_id:
         return False
     path = state_path(session_id)
@@ -472,14 +428,12 @@ def delete_state(session_id: str) -> bool:
 
 
 def clear_session_state(session_id: str) -> bool:
-    """会話破棄時に状態を削除する。対応するロックは削除しない。"""
     if not isinstance(session_id, str) or not session_id:
         return False
     return delete_state(session_id)
 
 
 def _delete_state_paths(paths: tuple[pathlib.Path, ...]) -> bool:
-    """指定状態を、ロックを使うプロセスがいない間に削除する。対応するロックは削除しない。"""
     succeeded = True
     try:
         with _locked_state(paths[0]):
@@ -494,7 +448,6 @@ def _delete_state_paths(paths: tuple[pathlib.Path, ...]) -> bool:
 
 
 def _read_locked(path: pathlib.Path) -> dict:
-    """ロック取得後に状態ファイルを読み込む。不在・破損時は空辞書を返す。"""
     _migrate_legacy_state(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -504,7 +457,6 @@ def _read_locked(path: pathlib.Path) -> dict:
 
 
 def _migrate_legacy_state(path: pathlib.Path) -> None:
-    """現行状態がない場合だけ、同じsessionの旧JSONを排他下で移す。"""
     if path.exists():
         return
     legacy = pathlib.Path(tempfile.gettempdir()) / path.name
@@ -526,7 +478,6 @@ def _migrate_legacy_state(path: pathlib.Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Function hooksへ命名に必要な通常状態を渡し、更新を既存の排他制御で保存する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-id", required=True)
     fields = parser.add_mutually_exclusive_group()

@@ -1,11 +1,3 @@
-"""レーン所属の起動へ、所有登録の表示番号を付けた`lane-NN-<名前>`の担当名を付ける。 pyfltr: allow-comment
-
-割当の識別子（選定の`レーン`）と表示番号は寿命が異なるため、名前の番号は現在の所有登録から得る。
-所有登録の入力がない起動は、作業ディレクトリを含む有効な所有登録の作業ツリーからレーン所属を判定する。
-役割文書の起動はレーンの役割を名前にし、自由本文の起動は呼び出し側の名前（省けば`exec`）に番号を付ける。
-レーンに属さない起動は呼び出し側の名前をそのまま使う。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -69,10 +61,6 @@ _NUMBERED = re.compile(r"lane-[0-9]{2}-(?P<name>.+)")
 
 
 def write_label(cwd: str, explicit: str | None = None) -> str | None:
-    """自由本文の委譲・書き込みの名前。  pyfltr: allow-comment
-
-    レーンでは呼び出し側の名前（省けば`exec`）に今の表示番号を付ける。
-    """
     record = lane_record(cwd)
     if record is None or _is_wi_name(explicit):
         return explicit
@@ -87,5 +75,6 @@ def choose(lane_label: str | None, explicit: str | None) -> str | None:
 
 
 def _is_wi_name(explicit: str | None) -> bool:
-    # WI名の明示ラベルは、WIのユーザーコメントのモデル指定を後任・追送で照合する鍵のため保つ。  # pyfltr: allow-comment
+    # WI名の明示ラベルは、WIのユーザーコメントのモデル指定を後任・追送で照合する鍵のため保つ。
+    # pyfltr: allow-comment(判断の理由)
     return explicit is not None and wi_layout.DATED_NAME.fullmatch(f"{explicit}.md") is not None

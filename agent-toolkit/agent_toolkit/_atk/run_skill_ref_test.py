@@ -1,5 +1,3 @@
-"""報告UWIの同期判定がGitの参照名前空間の衝突によらず成立することを確かめる。"""
-
 import datetime
 import pathlib
 

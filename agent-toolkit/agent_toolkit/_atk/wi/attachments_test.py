@@ -81,7 +81,6 @@ def _sources(directory: pathlib.Path, sizes: list[int]) -> list[pathlib.Path]:
 
 
 def _prepare(notes: pathlib.Path, *, existing: int, stored: int) -> None:
-    """全WIの添付を合わせて`stored`バイトにし、読まれないはずの旧版の記録も置く。  pyfltr: allow-comment"""
     folder = notes / "attachments" / _NAME.removesuffix(".md")
     folder.mkdir(parents=True)
     if existing:

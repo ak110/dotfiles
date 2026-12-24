@@ -85,7 +85,6 @@ def test_reject_overwrite(notes: Path) -> None:
 
 @pytest.mark.parametrize("length", [0, 20, None], ids=["empty", "part", "whole"])
 def test_reopen_after_interruption(notes: Path, length: int | None) -> None:
-    """元のパスへ書いた直後に終わった再開を、次の再開が引き継ぐ。  pyfltr: allow-comment"""
     path = notes / "2026/01" / _AWI
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_TEXT.encode()[:length])
@@ -98,7 +97,6 @@ def test_reopen_after_interruption(notes: Path, length: int | None) -> None:
 
 @pytest.mark.parametrize("edited", [False, True])
 def test_commit_after_interruption_keeps_one_place(notes: Path, edited: bool) -> None:
-    """再開の途中で終わった後の`atk wi commit`は、同じWIをファイルと台帳の両方に保存しない。  pyfltr: allow-comment"""
     path = notes / "2026/01" / _AWI
     path.parent.mkdir(parents=True, exist_ok=True)
     text = _TEXT.replace("adopted", "inbox") if edited else _TEXT
@@ -110,13 +108,11 @@ def test_commit_after_interruption_keeps_one_place(notes: Path, edited: bool) ->
 
 
 class _Killed(BaseException):
-    """強制終了の代わりに、後始末を持たない所で操作を終わらせる。  pyfltr: allow-comment"""
+    pass
 
 
 @pytest.fixture(name="interrupted", params=["edited", "ledger"])
 def _interrupted(notes: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """AWIの再開を、元のパスの本文を書き換えた後か、台帳を書いた後に終わらせる。  pyfltr: allow-comment"""
-
     def kill(*_args: object, **_kwargs: object) -> None:
         raise _Killed
 
@@ -132,7 +128,6 @@ def _interrupted(notes: Path, request: pytest.FixtureRequest, monkeypatch: pytes
 
 
 def test_next_operation_saves_the_interrupted_one(interrupted: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """書き終えた後・commitの前に終わった再開を、同じ月の別のWIへの返信が保存し、返信も通る。  pyfltr: allow-comment"""
     assert uwi.answer_uwi(interrupted, filename=_UWI, answer="追伸", storage=_LOCAL)
     warning = capsys.readouterr().err
     assert _AWI in warning and "次の操作: " in warning
@@ -143,7 +138,6 @@ def test_next_operation_saves_the_interrupted_one(interrupted: Path, capsys: pyt
 
 
 def test_same_item_after_interruption_is_named(interrupted: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """途中で終わったWIをもう一度再開すると、保存したことと次の操作が分かる。  pyfltr: allow-comment"""
     with pytest.raises(SystemExit):
         mutations.transition_entries(
             interrupted, action="return-to-inbox", filenames=[_AWI], state="adopted", now=_NOW, storage=_LOCAL
@@ -156,7 +150,6 @@ def test_same_item_after_interruption_is_named(interrupted: Path, capsys: pytest
 
 
 def test_unrelated_edit_is_not_saved_by_an_operation(notes: Path) -> None:
-    """人が未保存で編集しているWIは、同じ月の別のWIの再開で保存しない。  pyfltr: allow-comment"""
     other = notes / "2026/01/20260101-120000-003.md"
     other.write_text(_TEXT, encoding="utf-8")
     commit_all(notes, "追加")

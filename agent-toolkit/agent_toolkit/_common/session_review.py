@@ -1,8 +1,3 @@
-"""非同期振り返りの待ち集合と、実際に準備した記録範囲を保全する。
-
-活動判定、モデル起動、WI操作は呼出側が所有する。本モジュールは短時間の状態交換だけを直列化する。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -53,10 +48,7 @@ BATCH_ENV = "AGENT_TOOLKIT_SESSION_REVIEW_BATCH"
 TARGET_ENV = "AGENT_TOOLKIT_RUN_SKILL_TARGET_REPO"
 LAUNCH_ENV = "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH"
 EVALUATION_SUBJECT_ENV = "AGENT_TOOLKIT_EVALUATION_SUBJECT"
-"""規範の評価の試行が起動した評価対象の印。振り返りの待ちへ登録しない。  pyfltr: allow-comment
-
-委譲先の印は委譲先向けの通知を変えるため流用しない。
-"""
+"""委譲先の印は委譲先向けの通知を変えるため流用しない。 pyfltr: allow-comment(判断の理由)"""
 
 
 def evaluation_subject_environment(base: Mapping[str, str]) -> dict[str, str]:
@@ -131,7 +123,6 @@ class ReviewBatch(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="after")
     def check_failure(self) -> Self:
-        """失敗状態は診断と報告識別子を必須とする。"""
         if self.status == BatchStatus.FAILED and (not self.failure_key or not self.error):
             raise ValueError("失敗batchにfailure_keyまたはerrorが無い")
         if self.status == BatchStatus.USAGE_LIMIT_PAUSED and self.usage_resume_at is None:
@@ -168,8 +159,6 @@ class TargetStatus(enum.StrEnum):
 
 
 class PendingGeneration(pydantic.BaseModel):
-    """待ちの入力世代。失敗報告の状態は同じ世代にだけ適用する。"""
-
     model_config = pydantic.ConfigDict(extra="allow", frozen=True, strict=True)
     generation: str
     key: str
@@ -180,7 +169,6 @@ class PendingGeneration(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="after")
     def check_failure(self) -> Self:
-        """未報告の失敗には再開対象を識別するキーを伴わせる。"""
         if self.failure_unreported and not self.failure_key:
             raise ValueError("未報告の失敗にfailure_keyが無い")
         if self.key != key(self.host, self.session_id):
@@ -192,8 +180,6 @@ class PendingGeneration(pydantic.BaseModel):
 
 
 class TargetGeneration:
-    """pendingとreviewedの世代交換を、呼出側と共通の短時間ロック内で所有する。"""
-
     def __init__(self, host: str, session_id: str) -> None:
         name = key(host, session_id)
         self.pending_path = directory() / "pending" / f"{name}.json"
@@ -212,7 +198,6 @@ class TargetGeneration:
         write(self.pending_path, self.pending.payload())
 
     def fail(self, generation: str, failure_key: str, *, reported: bool, version: str | None = None) -> None:
-        """遅れた失敗結果で後続の入力世代を変更しない。"""
         if self.pending is not None and self.pending.generation == generation:
             self.register(
                 {
@@ -240,8 +225,6 @@ class TargetGeneration:
 
 
 class BatchWriter:
-    """別プロセスのfinishと起動側の更新を同じロックで交換する。"""
-
     def __init__(self, path: pathlib.Path) -> None:
         self.path = path
 
@@ -276,11 +259,6 @@ class BatchWriter:
         diagnostics: dict[str, Any] | None = None,
         source: dict[str, Any] | None = None,
     ) -> session_review_storage.SavedBatch:
-        """失敗報告を所有する未確定のbatchへ移す。  pyfltr: allow-comment
-
-        `diagnostics`は失敗の識別に使わない観測値（ファイル名、commitなど）で、`failure_diagnostics`へ保存する。
-        省略時は、同じ理由の報告し直しなら保存済みの診断を保ち、理由が変われば消す。
-        """
         with locked():
             value = self._active()
             same_failure = value.get("error") == reason
@@ -291,7 +269,6 @@ class BatchWriter:
             if diagnostics is not None:
                 value["failure_diagnostics"] = diagnostics
             elif value.get("error") != reason:
-                # 未報告の失敗を同じ理由で報告し直すときだけ、前回の診断を保つ。  # pyfltr: allow-comment
                 value.pop("failure_diagnostics", None)
             update: session_review_storage.FailureUpdate = {
                 "status": BatchStatus.FAILED,
@@ -303,7 +280,6 @@ class BatchWriter:
             return self._save({**value, **update})
 
     def report_failure(self, *, synced: bool) -> session_review_storage.SavedBatch:
-        """失敗報告の同期結果を対象の入力世代へ反映する。"""
         with locked():
             value = self._active()
             if value["status"] != BatchStatus.FAILED:
@@ -355,7 +331,6 @@ class BatchWriter:
     def select(
         self, targets: list[session_review_storage.PendingTarget], target_repo: str
     ) -> session_review_storage.SavedBatch:
-        """活動再開や準備失敗を除いた実行対象へ更新する。"""
         with locked():
             value = self._active()
             return self._save({**value, "targets": targets, "target_repo": target_repo})
@@ -371,7 +346,6 @@ class BatchWriter:
             )
 
     def complete(self, *, report_synced: bool = False, report_committed: bool = False) -> session_review_storage.SavedBatch:
-        """分析と報告のローカル保存が揃った範囲だけを成功確定する。  pyfltr: allow-comment"""
         with locked():
             value = self._active()
             if not (report_synced or report_committed):
@@ -386,7 +360,6 @@ class BatchWriter:
             return saved
 
     def retry_interrupted(self, reason: str) -> session_review_storage.SavedBatch:
-        """診断を残さずに実行プロセスが終了した回を終了扱いにし、対象を待ちに残して次の選定で再試行させる。"""
         with locked():
             value = self._active()
             if value["status"] != BatchStatus.RUNNING:
@@ -394,7 +367,6 @@ class BatchWriter:
             return self._save({**value, "status": BatchStatus.RESOLVED, "error": reason, "interrupted_retry": True})
 
     def resolve(self, *, waiting: set[str] | None = None) -> session_review_storage.SavedBatch:
-        """通常対象がない回、または失敗対象が解消した回を終了する。"""
         with locked():
             value = self._active()
             if value["status"] == BatchStatus.FAILED:
@@ -410,7 +382,6 @@ def timestamp() -> str:
 
 
 def key(host: str, session_id: str) -> str:
-    """hostと会話IDをファイル名へ安全に対応付ける。"""
     if host not in {"claude", "codex", "agy", "opencode"} or session_launchers.valid_launcher(session_id) is None:
         raise ValueError("振り返り対象のhostまたは会話IDが不正")
     return f"{host}-{session_id}"
@@ -422,7 +393,6 @@ def write(path: pathlib.Path, value: Mapping[str, object]) -> None:
 
 @contextlib.contextmanager
 def locked(*, timeout: float = 10) -> Generator[None]:
-    """記録と完了を同じ短時間ロックで直列化する。"""
     root = directory()
     root.mkdir(parents=True, exist_ok=True)
     with filelock.FileLock(str(root / "state.lock"), timeout=10, is_singleton=True).acquire(timeout=timeout):
@@ -435,7 +405,6 @@ def discard_pending(target: session_review_storage.PendingTarget) -> bool:
 
 
 def failure_version(target: session_review_storage.PendingTarget, current: str) -> str:
-    """失敗時のプラグインバージョンを保存していない旧記録は最初の照会時のバージョンで固定し、後続の登録世代は変更しない。"""
     with locked():
         state = TargetGeneration(target["host"], target["session_id"])
         if state.pending is not None and state.pending.generation == target["generation"]:
@@ -487,12 +456,10 @@ def consultation_open() -> bool:
 
 
 def is_review_run() -> bool:
-    """非同期振り返り自身は重ねて自動起動せず、通常の分析対象とも区別する。"""
     return bool(os.environ.get(BATCH_ENV)) or launched_scope() in WEEKLY_SCOPES
 
 
 def launched_scope() -> str | None:
-    """`atk run-skill`が渡した起動入力から、この実行の起動単位（報告用UWIの`scope`）を返す。  pyfltr: allow-comment"""
     try:
         data = json.loads(os.environ.get(mcp_environment.SESSION_START_INPUT_ENV, ""))
     except ValueError:
@@ -507,7 +474,6 @@ def _launch_path() -> pathlib.Path | None:
     launch_id = os.environ.get(LAUNCH_ENV)
     if launch_id is None:
         return None
-    # 環境から任意パスを指定できないよう、生成したUUIDの形式だけを受け付ける。
     if len(launch_id) != 32 or any(character not in "0123456789abcdef" for character in launch_id):
         raise ValueError("振り返りの起動試行IDが不正")
     return directory() / "launches" / f"{launch_id}.json"
@@ -531,13 +497,11 @@ def launch_exited(code: int) -> None:
 
 
 def launching(mode: str) -> bool:
-    """同じ作業を始めたプロセスが、実行の受付の前でまだ動いているかを返す。`locked`の中で呼ぶ。  pyfltr: allow-comment"""
     for path in (directory() / "launches").glob("*.json"):
         value = read(path)
         if value.get("status") != LaunchStatus.STARTING or value.get("mode") != mode:
             continue
         attempt = LaunchAttempt.model_validate(value)
-        # `process`の記録の前は、起動しているhook自身の`owner`で判定する。 pyfltr: allow-comment
         running = attempt.process or (None if attempt.exited else attempt.owner)
         if running is not None and running.exists():
             return True
@@ -604,7 +568,6 @@ def record(payload: Mapping[str, Any], *, host: str, target_repo: str | None = N
         prior = state.pending.model_dump(exclude_unset=True) if state.pending is not None else {}
         previous = state.reviewed.model_dump(exclude_unset=True) if state.reviewed is not None else {}
         transcript = payload.get("transcript_path") or prior.get("transcript_path")
-        # Claudeの準備はtranscript指定で始める。記録先のないhook再生入力を実対象へ登録しない。
         if host == "claude" and (not isinstance(transcript, str) or pathlib.Path(transcript).name != f"{session_id}.jsonl"):
             return False
         value = {
@@ -771,7 +734,7 @@ def cleanup_prepared(
         return _cleanup_prepared(prepared, completed_before, allow_partial_analysis, active_bundles)
     except (OSError, ValueError, KeyError, TypeError) as error:
         logging.getLogger(__name__).warning(
-            "bundle回収を保留: %s: %s。対象の内容とアクセス権を確認し、破損した記録は原本から復元してください。"
+            "bundle回収を保留: %s: %s。対象の内容とアクセス権を確認し、破損した記録は元の会話の記録から作り直してください。"
             "原因の解消後、atk run-skill --args batch agent-toolkit:review-session で回収を再試行できます",
             prepared.get("scope_path", "scopeの所在不明"),
             error,
@@ -807,7 +770,8 @@ def _cleanup_prepared(prepared: Mapping[str, Any], before: float | None, partial
         except (OSError, ValueError, KeyError) as error:
             logging.getLogger(__name__).warning(
                 "旧bundle回収を保留: %s: %s。scopeと成功済み範囲記録の内容・アクセス権を確認してください。"
-                "破損した記録は原本から復元し、atk run-skill --args batch agent-toolkit:review-session で再試行してください",
+                "破損した記録は元の会話の記録から作り直し、"
+                "atk run-skill --args batch agent-toolkit:review-session で再試行してください",
                 scope,
                 error,
             )

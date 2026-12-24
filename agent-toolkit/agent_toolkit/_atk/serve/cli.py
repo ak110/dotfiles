@@ -35,7 +35,6 @@ logger = logging.getLogger(__name__)
 
 
 def _journal_available() -> bool:
-    """systemdで起動していない環境（コンテナーなど）では、`journalctl`があってもサービスの記録がない。  pyfltr: allow-comment"""
     return shutil.which("journalctl") is not None and pathlib.Path("/run/systemd/system").is_dir()
 
 
@@ -83,11 +82,8 @@ async def _serve(
     *,
     weekly: bool = False,
 ) -> None:
-    """Quartアプリをhypercornで起動し、シグナル受信でgraceful shutdownする。
-
-    シグナル（SIGINT・SIGTERM・SIGHUP）を単一の`shutdown_trigger`へ集約する。
-    hypercornが標準で行うシグナル処理はSIGHUPを含まないため、プロセス監視ツール等からの
-    SIGHUP到達時も購読中のSSE接続を片付けてから終了できるようにする。
+    """hypercornが標準で行うシグナル処理はSIGHUPを含まないため、プロセス監視ツール等からのSIGHUP到達時も購読中のSSE接続
+    を片付けてから終了できるようにする。 pyfltr: allow-comment(判断の理由)
     """
     async with _atk_serve_state.ServeState(private_notes) as state:
         await _serve_with_state(private_notes, config, state, agent_listing=agent_listing, weekly=weekly)
@@ -112,7 +108,6 @@ async def _serve_with_state(
     hypercorn_config.bind = [f"{config.host}:{config.port}"]
 
     hypercorn_config.accesslog = None
-    # hypercornに専用の出力を作らせず、ほかの記録と同じ書式でコンソールとファイルへ1回ずつ書く。  # pyfltr: allow-comment
     hypercorn_config.errorlog = logging.getLogger("hypercorn.error")
 
     hypercorn_config.graceful_timeout = 1.0
@@ -157,7 +152,6 @@ async def _weekly_loop(stop: asyncio.Event) -> None:
         except OSError as error:
             logger.warning("週次の作業の判定を起動できない。次の判定で再試行する: %s", error)
         except Exception:
-            # 想定外の例外でも周期の処理を終えない。終えると、再起動まで週次の作業が始まらない。  # pyfltr: allow-comment
             logger.exception("週次の作業の判定で想定外の例外が起きた。次の判定で再試行する")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), _weekly_command.SERVE_CHECK_SECONDS)
@@ -192,7 +186,6 @@ def run(
             with _console_title.console_title(build_console_title(), stream=console):
                 asyncio.run(_serve(private_notes, config, agent_listing, weekly=True))
     except Exception:
-        # コンソールへは呼び出し元が示すため、ファイルにだけ残す。  # pyfltr: allow-comment
         handler.handle(
             logger.makeRecord(logger.name, logging.ERROR, __file__, 0, "atk serveが異常終了しました", (), sys.exc_info())
         )

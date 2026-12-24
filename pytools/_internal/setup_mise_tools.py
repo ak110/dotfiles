@@ -22,10 +22,10 @@ from pytools._internal import (
 
 
 def working_tree_with_config() -> Path | None:
-    """`mise.toml` を持つchezmoi working treeを返す。該当しない場合は`None`を返す。"""
     # `find_dotfiles_root()`を使わず`CHEZMOI_WORKING_TREE`を読む。
     # 値が作業ツリーの位置に加えて「chezmoiから起動された」ことの判定を兼ね、
     # `dotfiles-post-apply`の単独実行では作業ツリーの`mise.toml`を実行位置に使わないためである。
+    # pyfltr: allow-comment(判断の理由)
     if dotfiles_mode.is_minimal():
         return Path.home()
     working_tree = os.environ.get("CHEZMOI_WORKING_TREE")
@@ -36,17 +36,9 @@ def working_tree_with_config() -> Path | None:
 
 
 def ensure_working_tree_trusted(mise_bin: Path) -> bool:
-    """Chezmoi workingTree直下の `mise.toml` を `mise trust` 対象にする。
-
-    未trustのままではmise CLIが毎回警告を表示して設定を無視するため、冪等にtrustする。
-    workingTreeは `CHEZMOI_WORKING_TREE` 環境変数経由で受け取る（未設定ならCLI単体実行
-    とみなしてスキップ）。既にtrust済みであっても `mise trust` は重複登録しない仕様のため、
-    事前チェックは行わず毎回実行する。副作用がないため、成功時はchanged判定も常にTrueを
-    返す（サマリで「更新」扱いになるが、ノイズよりも実行事実を確認できる方を優先する）。
+    """副作用がないため、成功時はchanged判定も常にTrueを返す（サマリで「更新」扱いになるが、ノイズよりも実行事実を確認で
+    きる方を優先する）。 pyfltr: allow-comment(判断の理由)
     """
-    # `find_dotfiles_root()`を使わず`CHEZMOI_WORKING_TREE`を読む。
-    # 値が作業ツリーの位置に加えて「chezmoiから起動された」ことの判定を兼ね、
-    # `dotfiles-post-apply`の単独実行ではtrustをスキップするためである。
     working_tree = os.environ.get("CHEZMOI_WORKING_TREE")
     if not working_tree:
         setup_mise_common.logger.info(
@@ -145,11 +137,8 @@ def _list_item_is_node(item: object) -> bool:
     return isinstance(name, str) and name == "node"
 
 
-# 作業ツリーを実行位置とする`mise install`だけへ与える環境変数。
 _LOCKED_INSTALL_ENV = {"MISE_LOCKED": "1", "MISE_LOCKED_SCOPES": "project"}
 
-# 案内した手動操作や再実行でも失敗が続く場合の報告先。dotfiles側で対処できない失敗は
-# miseの出力が原因を示すため、その出力を添えてmiseの開発元へ報告する。
 _MISE_REPORT_FALLBACK = "手動でも同じ失敗が続く場合は、表示されたmiseの出力を添えてmiseの開発元（GitHubの`jdx/mise`）へ報告する"
 
 
@@ -162,7 +151,6 @@ _INSTALL_NEXT_ACTION = (
 
 
 def _install_next_action(result: subprocess.CompletedProcess[str]) -> str:
-    """展開時の権限不足には、その場で必要なWindows設定を案内する。"""
     if "os error 1314" in common.format_cli_error(result):
         return (
             "シンボリックリンクの作成権限を確認する。Windowsの設定で「開発者モード」を検索して有効にし、"
@@ -173,16 +161,11 @@ def _install_next_action(result: subprocess.CompletedProcess[str]) -> str:
 
 
 class MissingTools(typing.NamedTuple):
-    """設定が選ぶ版が未導入のツール。  pyfltr: allow-comment"""
-
     absent: tuple[str, ...]
-    """どの版も導入していないツール。  pyfltr: allow-comment"""
     outdated: dict[str, list[str]]
-    """ほかの版は導入済みのツールと、その導入済みの版（古い順）。  pyfltr: allow-comment"""
 
 
 def missing_tools(mise_bin: Path, *, cwd: Path | None) -> MissingTools | None:
-    """照会に失敗した時は`None`を返す。  pyfltr: allow-comment"""
     current = _list_tools(mise_bin, ["--current"], cwd)
     installed = _list_tools(mise_bin, ["--installed"], cwd)
     if current is None or installed is None:
@@ -235,11 +218,6 @@ def unusable_working_tree_tools(mise_bin: Path) -> tuple[str, ...]:
 
 
 def prune_arguments(mise_bin: Path, *, tools: tuple[str, ...] | None = None) -> list[str] | None:
-    """使わない版を消す`mise`の引数を返す。設定が選ぶ版を確かめられない時は`None`を返す。  pyfltr: allow-comment
-
-    設定が選ぶ版が未導入のツールは、`mise prune`が「使わない版」とみなす古い版しか使えないため、対象から外す。
-    `tools`は対象をそのツールに限る。
-    """
     kept: set[str] = set()
     for directory in (Path.home(), _dotfiles_config_directory()):
         if directory is None:
@@ -265,12 +243,10 @@ def _global_lock_path() -> Path:
 
 
 def keep_installed_versions(mise_bin: Path) -> None:
-    """更新が済むまで、導入済みの版を使えるようにする。  pyfltr: allow-comment
-
-    miseは、lockの版が未導入なら、ほかの版が導入済みでも起動に失敗する。
-    全体の設定のlockの版を導入済みの版に替えると、`latest`・`lts`・固定の版のどの指定でも、通信なしで導入済みの版に決まる
-    （lockから該当のツールを除く形では、`lts`が通信で得た新しい版に決まり、使えない）。
-    `restore_shipped_lock`か次の`chezmoi apply`が配布元の内容へ戻す。
+    """miseは、lockの版が未導入なら、ほかの版が導入済みでも起動に失敗する。
+    全体の設定のlockの版を導入済みの版に替えると、`latest`・`lts`・固定の版のどの指定でも、通信なしで導入済みの版に決
+    まる（lockから該当のツールを除く形では、`lts`が通信で得た新しい版に決まり、使えない）。
+    pyfltr: allow-comment(外部制約)
     """
     missing = missing_tools(mise_bin, cwd=Path.home())
     path = _global_lock_path()
@@ -296,7 +272,6 @@ def _with_installed_versions(lock: str, installed: dict[str, list[str]]) -> str:
     kept: list[str] = []
     replaced = False
     for block in re.split(r"(?m)^(?=\[)", lock):
-        # 版ごとのchecksumなどを持つ下位の表は、替えた版に合わないため除く。  pyfltr: allow-comment
         if replaced and not block.startswith("[["):
             continue
         replaced = False
@@ -315,28 +290,15 @@ def _with_installed_versions(lock: str, installed: dict[str, list[str]]) -> str:
 
 
 def _newest_for(specifiers: list[str], versions: list[str]) -> str:
-    """`6`のような版の指定に合うものがあれば、その中で新しい版を選ぶ。  pyfltr: allow-comment"""
     matching = [version for version in versions if any(version.startswith(f"{specifier}.") for specifier in specifiers)]
     return (matching or versions)[-1]
 
 
 def ensure_tools_installed(mise_bin: Path, *, enabled_tools: tuple[str, ...] | None = None) -> bool:
-    """`mise install` で global/working-tree 設定のツールを取得する。
-
-    miseは実行時のカレントディレクトリから設定ファイルを探索するため、chezmoi後処理の
-    カレントディレクトリ（配布先ホーム）のままでは working tree の `mise.toml` が対象外になり、
-    そこにだけ定義されたツールが恒久的に未導入のまま残る。working tree を実行位置に指定すると
-    global設定も併合されるため、`CHEZMOI_WORKING_TREE` に `mise.toml` がある場合は
-    そこを実行位置として1回だけ実行する。
-
-    working treeの`mise.lock`を書き戻さないよう、プロジェクトのlockfileに対してlockedモード
-    （`MISE_LOCKED=1`・`MISE_LOCKED_SCOPES=project`）で実行する。global設定はlockにURLを持たない
-    ツールを含むため対象外とする。lockedモードで失敗しても、lockの書き戻しを招くため
-    lockedを外した再実行はしない。
-
-    終了コード非ゼロ・タイムアウト・例外は警告して吸収し、後続ステップを止めない。
-    取得・導入の失敗は`PostApplyOutcome`の契約どおりスキップと数えるためFalseを返す。
-    インストール差分の厳密判定は出力からは行えないため、成功時の`changed`は実行事実を記録してTrueを返す。
+    """miseは実行時のカレントディレクトリから設定ファイルを探索するため、chezmoi後処理のカレントディレクトリ（配布先ホー
+    ム）のままでは working tree の `mise.toml` が対象外になり、そこにだけ定義されたツールが恒久的に未導入のまま残る。
+    lockedモードで失敗しても、lockの書き戻しを招くためlockedを外した再実行はしない。
+    pyfltr: allow-comment(外部制約)
     """
     environment = _LOCKED_INSTALL_ENV.copy()
     if enabled_tools is not None:
@@ -377,7 +339,6 @@ def ensure_tools_installed(mise_bin: Path, *, enabled_tools: tuple[str, ...] | N
 
 
 def _stored_target(link: Path) -> Path:
-    """リンクが格納する参照先を、参照先を辿らずに返す。Windowsのジャンクションが返す拡張パスの接頭辞は外す。"""
     return Path(os.fspath(link.readlink()).removeprefix("\\\\?\\"))
 
 
@@ -390,8 +351,8 @@ def _connect_typescript_lsp(installs: dict[Path, tuple[str, str]]) -> bool:
         if len(typescripts) != 1:
             raise OSError("現行のTypeScript 6導入先を一意に取得できない")
         source = typescripts[0] / "node_modules" / "typescript"
-        # aubeの導入物では`source`自体がリンクになる。SSH配下のWindowsはRedirectionGuardにより、
-        # 非管理者が作ったジャンクションの通過をWinError 448で拒否するため、格納先を読んで実体で確かめる。
+        # SSH配下のWindowsはRedirectionGuardにより、非管理者が作ったジャンクションの通過をWinError 448で拒否するため、
+        # 格納先を読んで実体で確かめる。 pyfltr: allow-comment(外部制約)
         package = source.parent / _stored_target(source) if source.is_symlink() or source.is_junction() else source
         if not (package / "lib" / "tsserver.js").is_file():
             raise OSError(f"tsserver.jsが見つからない: {source}")
@@ -402,8 +363,6 @@ def _connect_typescript_lsp(installs: dict[Path, tuple[str, str]]) -> bool:
                 previous = _stored_target(link)
                 if previous == source:
                     continue
-                # この処理が作る絶対リンクと同じmise管理prefixだけを更新する。
-                # dangling linkも字句上の配置で判定し、参照先の実体は削除しない。
                 if (
                     not previous.is_absolute()
                     or previous.parent.name != "node_modules"
@@ -420,12 +379,11 @@ def _connect_typescript_lsp(installs: dict[Path, tuple[str, str]]) -> bool:
             temporary = link.with_name(f".typescript-{secrets.token_hex(8)}")
             try:
                 if sys.platform == "win32":
-                    # シンボリックリンクは開発者モードか管理者権限が要る（WinError 1314）。ジャンクションは要らない。
                     import _winapi  # noqa: PLC0415 -- Windows専用
 
                     _winapi.CreateJunction(str(source), str(temporary))
                     if linked:
-                        # Windowsの置換は既存のディレクトリ項目へ上書きできない。
+                        # Windowsの置換は既存のディレクトリ項目へ上書きできない。 pyfltr: allow-comment(外部制約)
                         link.unlink()
                 else:
                     temporary.symlink_to(source, target_is_directory=True)
@@ -445,19 +403,9 @@ def _connect_typescript_lsp(installs: dict[Path, tuple[str, str]]) -> bool:
 
 
 def ensure_tool_bin_paths_present(mise_bin: Path, *, keep_gcloud: bool = False) -> bool:
-    """導入済みツールの実行ファイルの配置先が欠落していれば、同じバージョンを強制再インストールする。
-
-    `symlink_bins`など配置先を変えるツールオプションは導入時にだけ配置を生成し、導入済みのバージョンへ遡及しない。
-    `mise install`は導入済みのバージョンを再導入せず、`mise install --dry-run-code`と`mise doctor`も欠落を示さないため、
-    配布設定の変更後も導入済みのホストではコマンドを解決できないまま残る。
-    欠落の原因となるオプションを列挙せず、mise自身が現在の設定から導く配置先（`mise bin-paths`）の実在で判定する。
+    """`symlink_bins`など配置先を変えるツールオプションは導入時にだけ配置を生成し、導入済みのバージョンへ遡及しない。
     `mise bin-paths --json`は実在しない配置先を含まないため、引数なしの出力を使う。
-    実行位置は`_ensure_tools_installed`と同じとし、working treeの`mise.toml`にだけあるツールも対象にする。
-    バージョンを明示して再導入するため、バージョンの解決とlockfileは変わらない。
-    検出・再導入の失敗は警告して後続のステップを止めない。
-
-    Returns:
-        再導入を1件以上実行した場合True。
+    pyfltr: allow-comment(外部制約)
     """
     cwd = working_tree_with_config()
     missing = _missing_bin_paths(mise_bin, cwd)
@@ -492,8 +440,9 @@ def ensure_tool_bin_paths_present(mise_bin: Path, *, keep_gcloud: bool = False) 
     changed = False
     for tool, version in targets:
         spec = f"{tool}@{version}"
-        # lockedモードを与えない。mise 2026.9.17では、lockにURLがあってもlockedモードの`install --force <ツール>@<バージョン>`は
-        # 「No lockfile URL found」で失敗する。同じmiseでバージョンを明示した再導入はlockfileを書き戻さないと確かめた。
+        # mise 2026.9.17では、lockにURLがあってもlockedモードの`install --force <ツール>@<バージョン>`は
+        # 「No lockfile URL found」で失敗する。
+        # 同じmiseでバージョンを明示した再導入はlockfileを書き戻さないと確かめた。 pyfltr: allow-comment(外部制約)
         result = setup_mise_common.run_mise(
             mise_bin, ["install", "--force", spec], timeout=setup_mise_common.MISE_INSTALL_TIMEOUT, cwd=cwd
         )
@@ -544,7 +493,6 @@ def ensure_tool_bin_paths_present(mise_bin: Path, *, keep_gcloud: bool = False) 
 
 
 def _missing_bin_paths(mise_bin: Path, cwd: Path | None) -> list[Path] | None:
-    """`mise bin-paths`が返す配置先のうち実在しないものを返す。取得に失敗した場合は警告して`None`を返す。"""
     result = setup_mise_common.run_mise(mise_bin, ["bin-paths"], cwd=cwd)
     if result is None:
         setup_mise_common.logger.warning(
@@ -571,10 +519,6 @@ def _missing_bin_paths(mise_bin: Path, cwd: Path | None) -> list[Path] | None:
 
 
 def _installed_tool_paths(mise_bin: Path, cwd: Path | None) -> dict[Path, tuple[str, str]] | None:
-    """導入済みで現在の設定から選ばれるバージョンについて、導入先ディレクトリからツール名とバージョンへの対応を返す。
-
-    取得または解析に失敗した場合は警告して`None`を返す。
-    """
     result = setup_mise_common.run_mise(mise_bin, ["ls", "--current", "--installed", "--json"], cwd=cwd)
     if result is None:
         setup_mise_common.logger.warning(
@@ -692,11 +636,6 @@ def ensure_orphan_shims_removed(mise_bin: Path, *, prune_tools: tuple[str, ...] 
 
 
 def ensure_windows_user_path_has_shims() -> bool:
-    r"""HKCU\Environment\Path に mise の shims ディレクトリを追加する (Windows 専用).
-
-    Returns:
-        レジストリを更新したら True。
-    """
     localappdata = os.environ.get("LOCALAPPDATA")
     if not localappdata:
         setup_mise_common.logger.info(
@@ -731,11 +670,8 @@ def ensure_windows_user_path_has_shims() -> bool:
             log_format.format_status("mise", f"ユーザー PATH に {setup_mise_common.WINDOWS_SHIMS_ENTRY} は既に登録済み")
         )
 
-    # 現プロセスの PATH にも反映しておく (post_apply の後続ステップが shims 内の
-    # コマンドを参照できるようにするため)。冪等性のため重複追加は避ける。
-    # 並列に動く他工程のPATH追加を失わないよう、読み取りから書き戻しまでを直列化する。
-    # shimはPATHからmise本体を探して起動するため、本体の配置（WinGetのLinksなど）が
-    # 現プロセスのPATHになければ併せて加える。ないとshim経由の実行がすべて失敗する。
+    # shimはPATHからmise本体を探して起動するため、本体の配置（WinGetのLinksなど）が現プロセスのPATHになければ併
+    # せて加える。 pyfltr: allow-comment(外部制約)
     mise_bin = setup_mise_binary.find_mise_binary()
     with setup_cli_common.PROCESS_PATH_LOCK:
         entries = [entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]

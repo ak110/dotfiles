@@ -1,9 +1,3 @@
-"""Codex診断ログDBを共有メモリーから通常ストレージへ安全に復元する。
-
-`chezmoi apply`後処理から呼ばれ、旧配置が所有する3ファイルだけを対象とする。
-復元と共有メモリー側の回収を別のpost-apply実行へ分け、競合時は両方を保持する。
-"""
-
 import hashlib
 import logging
 import os
@@ -27,17 +21,11 @@ def run(
     home_dir: pathlib.Path | None = None,
     shm_root: pathlib.Path = _SHM_ROOT,
 ) -> post_apply_outcome.PostApplyOutcome:
-    """管理対象の診断ログを通常ストレージへ復元し、安全な後続実行で旧targetを回収する。
-
-    稼働中のCodexや競合で復元を延期する場合は警告を出力して変更なしを返し、ファイル操作の失敗は例外として送出する。
-    稼働中のCodexによる延期は`deferred`で返し、終了後の手動再実行を案内する。
-    """
     changed, deferred = _restore(home_dir=home_dir, shm_root=shm_root)
     return post_apply_outcome.PostApplyOutcome(changed=changed, deferred=deferred)
 
 
 def _restore(*, home_dir: pathlib.Path | None, shm_root: pathlib.Path) -> tuple[bool, bool]:
-    """復元または回収を1段だけ進め、配布先の変更の有無と、稼働中のCodexによる延期の有無を返す。"""
     codex_dir = (home_dir or pathlib.Path.home()) / ".codex"
     pairs = _database_pairs(codex_dir, shm_root)
     states = {home_path: _home_state(home_path, target_path) for home_path, target_path in pairs}
@@ -125,7 +113,8 @@ def _restore(*, home_dir: pathlib.Path | None, shm_root: pathlib.Path) -> tuple[
         )
         return changed, False
 
-    # atomic_writeへ寄せない。複数ファイルを揃えて置換し、Codexの起動を検知したら延期するため。  pyfltr: allow-comment
+    # atomic_writeへ寄せない。複数ファイルを揃えて置換し、Codexの起動を検知したら延期するため。
+    # pyfltr: allow-comment(判断の理由)
     temporary_paths = _copy_to_temporary_files(restore_pairs)
     try:
         running = codex_processes.running_codex_processes()
@@ -167,7 +156,6 @@ def _home_state(home_path: pathlib.Path, target_path: pathlib.Path) -> str:
 
 
 def _unrelated_reason(home_path: pathlib.Path, target_path: pathlib.Path) -> str:
-    """管理対象外へ分類した根拠を、symlinkの参照先または実体の種別で表す。"""
     if home_path.is_symlink():
         return f"symlinkの参照先が管理対象と異なる: 参照先={home_path.readlink()}・管理対象={target_path}"
     return f"通常ファイルでもsymlinkでもない実体: {_path_kind(home_path)}"
@@ -250,7 +238,6 @@ def _save_conflict_snapshot(
     codex_dir: pathlib.Path,
     pairs: tuple[tuple[pathlib.Path, pathlib.Path], ...],
 ) -> pathlib.Path:
-    """共有メモリー側の全現存ファイルを所有者限定の競合snapshotへ保存する。"""
     codex_dir.mkdir(parents=True, exist_ok=True)
     temporary = private_directory.make_temporary(codex_dir, ".logs_2-restore-conflict-")
     temporary.chmod(0o700)
@@ -300,7 +287,6 @@ def _warn_conflict(
     pairs: tuple[tuple[pathlib.Path, pathlib.Path], ...],
     snapshot: pathlib.Path,
 ) -> None:
-    """自動復元を止めた競合と、ユーザーが行う復旧・回収手順を警告する。"""
     home_paths = ", ".join(str(home_path) for home_path, _ in pairs)
     target_paths = ", ".join(str(target_path) for _, target_path in pairs)
     logger.warning(

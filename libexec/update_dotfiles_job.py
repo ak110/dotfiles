@@ -46,8 +46,6 @@ def state_root(platform: str = sys.platform) -> pathlib.Path:
 
 
 class SeparationOptions(TypedDict):
-    """workerを起動元から分離する`subprocess.Popen`の引数。OSごとにどちらか一方だけを持つ。  pyfltr: allow-comment"""
-
     creationflags: NotRequired[int]
     start_new_session: NotRequired[bool]
 
@@ -64,11 +62,7 @@ class JobResult(TypedDict):
 
 
 def separation_options(platform: str = sys.platform) -> SeparationOptions:
-    """起動元のセッションまたはWindows Job Objectからworkerを分離する。"""
     if platform == "win32":
-        # Win32 CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB。
-        # DETACHED_PROCESSはコンソールを持たせず、workerが起動するコンソールアプリへ可視ウィンドウを割り当てさせる。
-        # CREATE_NO_WINDOWの非表示コンソールは起動元の端末と独立し、子孫も同じ非表示コンソールを継承する。
         return {"creationflags": 0x00000200 | 0x08000000 | 0x01000000}
     return {"start_new_session": True}
 
@@ -88,10 +82,8 @@ def _write_json(path: pathlib.Path, value: JobInput | JobResult) -> None:
 
 
 def _read_published_json(path: pathlib.Path) -> JobResult:
-    """`_write_json`が公開したJSONを読む。
-
-    Windowsでは置換で公開した直後の名前を、置換したプロセスが閉じるまで開けない（PermissionError）。
-    この共有違反は置換の完了で解けるため、短い上限の間だけ読み直す。権限の拒否は読み直さずに伝える。
+    """Windowsでは置換で公開した直後の名前を、置換したプロセスが閉じるまで開けない（PermissionError）。
+    pyfltr: allow-comment(外部制約)
     """
     deadline = time.monotonic() + 5
     while True:
@@ -110,22 +102,19 @@ def _read_published_json(path: pathlib.Path) -> JobResult:
 
 
 def _sharing_violation(path: pathlib.Path) -> bool:
-    """`open`が読めなかった名前を同じ共有指定で開き直し、共有違反による失敗かを返す。
-
-    Windowsの`open`はerrnoだけを報告し、共有違反と権限の拒否を区別しないため、OSのエラーコードを取り直す。
-    開き直せた場合は、直前の失敗が既に解けた共有違反である。
+    """Windowsの`open`はerrnoだけを報告し、共有違反と権限の拒否を区別しないため、OSのエラーコードを取り直す。
+    pyfltr: allow-comment(外部制約)
     """
     if sys.platform != "win32":
         return False
     import _winapi  # noqa: PLC0415  # Windows専用
 
     try:
-        # `open`の読取と同じGENERIC_READとFILE_SHARE_READ|FILE_SHARE_WRITEで、既存の名前を開く。
         handle = _winapi.CreateFile(
             str(path), _winapi.GENERIC_READ, 0x1 | 0x2, _winapi.NULL, _winapi.OPEN_EXISTING, 0, _winapi.NULL
         )
     except OSError as error:
-        return getattr(error, "winerror", None) == 32  # ERROR_SHARING_VIOLATION
+        return getattr(error, "winerror", None) == 32  # ERROR_SHARING_VIOLATION pyfltr: allow-comment(外部制約)
     _winapi.CloseHandle(handle)
     return True
 
@@ -145,7 +134,6 @@ def _cleanup() -> None:
             owned = _job_path(path.name)
             result = json.loads((owned / "result.json").read_text(encoding="utf-8"))
             finished = datetime.datetime.fromisoformat(result["finished_at"]).timestamp()
-        # 従来のupdate-dotfilesが昇格したプロセスで作成したjobは、非昇格のプロセスが読めないため回収を見送る。
         except ValueError, KeyError, TypeError, OSError:
             continue
         if time.time() - finished > _RETENTION:
@@ -153,10 +141,6 @@ def _cleanup() -> None:
 
 
 def _procfs_parents() -> list[tuple[int, int]]:
-    """Linuxの全プロセスの`(pid, ppid)`をprocfsから返す。
-
-    最小構成のコンテナーなどprocpsのない環境でも子孫を停止できるよう、`ps`を使わない。
-    """
     pairs: list[tuple[int, int]] = []
     for entry in pathlib.Path("/proc").iterdir():
         if not entry.name.isdigit():
@@ -171,10 +155,7 @@ def _procfs_parents() -> list[tuple[int, int]]:
 
 
 def _request_stop(process: subprocess.Popen[Any]) -> None:
-    """退避した変更の復元とindexの解放を終えられるよう、強制終了の前に中断を伝えて待つ。
-
-    Windowsのworkerは子と別のコンソールで動き、中断を伝える手段がない。  pyfltr: allow-comment
-    """
+    """Windowsのworkerは子と別のコンソールで動き、中断を伝える手段がない。 pyfltr: allow-comment(外部制約)"""
     if sys.platform != "linux" or process.poll() is not None:
         return
     with contextlib.suppress(ProcessLookupError):
@@ -236,7 +217,6 @@ def _stop_tree(process: subprocess.Popen[Any], windows_job: WindowsJob | None = 
                 time.sleep(0.1)
         process.wait(timeout=30)
     finally:
-        # 列挙・子孫回収の診断時にも、Popenの無期限waitへ進めない。
         if process.poll() is None:
             if sys.platform != "win32":
                 with contextlib.suppress(ProcessLookupError):
@@ -330,8 +310,6 @@ def _run_command(command: list[str], job: pathlib.Path, deadline: float, env: di
                     if any(reader.is_alive() for reader in readers):
                         raise RuntimeError("更新出力の読取threadの終了確認が未完了です")
                 finally:
-                    # 停止失敗で読取が残っても、失敗結果公開後のログへの転送を止める。
-                    # raw pipeはBufferedReaderの読取lockを持たず、終了時closeも待ち続けない。
                     with output_lock:
                         forwarding.clear()
             if not errors.empty():
@@ -346,24 +324,21 @@ def _worker(job: pathlib.Path) -> int:
     inherited_venv.strip_distribution_pythonpath(env, keep_under=_ROOT)
     env["DOTFILES_PRUNE_OUTSIDE_UV"] = "1"
     env["PYTHONIOENCODING"] = "utf-8:replace"
-    # 前回の更新が始めたuvの全消去は最長600秒キャッシュを排他するため、uvの既定の待機上限（300秒）より長く待つ。
     env.setdefault("UV_LOCK_TIMEOUT", "900")
     home_bin = pathlib.Path.home() / ".local/bin"
     code = 1
     try:
-        # 起動元が無視していても、更新本体へ中断を伝えられるようにする。  pyfltr: allow-comment
         signal.signal(signal.SIGINT, signal.default_int_handler)
         if sys.platform == "linux":
             signal.signal(signal.SIGCHLD, signal.SIG_DFL)
 
             libc = ctypes.CDLL(None, use_errno=True)
-            if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+            if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER pyfltr: allow-comment(外部制約)
                 raise OSError(ctypes.get_errno(), "更新workerの子孫所有を設定できません")
         ready = job / "prune-ready"
         env["DOTFILES_PRUNE_READY_FILE"] = str(ready)
         print("更新本体の起動: uvキャッシュの整理中は待つ場合があります。Ctrl+Cで中断できます。", file=sys.stderr, flush=True)
         code = _run_command([sys.executable, str(_ROOT / "libexec/update_script_run.py"), *arguments], job, deadline, env)
-        # 続行した失敗だけで終えた本体も、整理と事前構築へ進める。終了コードは本体の値を保つ。
         if code == 0 or ready.exists():
             prune_code = _run_command(
                 [
@@ -383,7 +358,6 @@ def _worker(job: pathlib.Path) -> int:
         code = 1
         return code
     finally:
-        # 呼び出し元はworkerより先に終わりうるため、更新を終えるworkerが止めた常駐を再開する。  pyfltr: allow-comment
         resume_stopped_services()
         sys.stdout.flush()
         sys.stderr.flush()
@@ -412,7 +386,6 @@ def _retrieve(job: pathlib.Path, *, wait: bool, worker: subprocess.Popen[Any] | 
             if not wait:
                 print(f"job {job.name}: 未完了。update-dotfiles job {job.name} で再取得してください。", flush=True)
                 return 1
-            # resultの公開とworker終了の競合では、次の反復で公開済み結果を優先する。
             if worker is not None and worker.poll() is not None and not result_path.exists():
                 print(f"job {job.name}: workerが結果を保存せず終了しました。保存出力を確認してください。", file=sys.stderr)
                 return 1

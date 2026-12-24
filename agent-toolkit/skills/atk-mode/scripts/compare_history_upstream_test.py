@@ -1,5 +1,3 @@
-"""履歴比較で上流に存在する変更の保持を検証する。"""
-
 import json
 import pathlib
 

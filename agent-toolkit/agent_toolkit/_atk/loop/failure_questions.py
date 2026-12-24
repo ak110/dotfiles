@@ -1,5 +1,3 @@
-"""担当の不在中に続いた失敗だけを、ワークアイテムの回答待ちに載せる。  pyfltr: allow-comment"""
-
 import datetime
 import pathlib
 import socket
@@ -50,7 +48,6 @@ def _action_lines(context: Mapping[str, Any] | None) -> str:
                 "上流の修正を待っているか、必要なら`update-dotfiles`の実行とログを確認してください。"
             )
         if output:
-            # 出力の見出しや記号を質問の書式として解釈させない。  # pyfltr: allow-comment
             lines.append("\n" + textwrap.indent(output, "    ") + "\n")
     return "\n".join(lines)
 
@@ -87,7 +84,7 @@ def open_question(
             uwi_thread.Choice("はい", "復旧後の担当が確認できるよう、秘密情報を含めずに状況を補足してください。"),
             uwi_thread.Choice("いいえ", "追加の対応は不要と伝えます。"),
         ),
-        reason="[出所: なし] このホストでご覧になった状況はログだけでは分かりません。",
+        reason="このホストでご覧になった状況はログだけでは分かりません。",
         verification=f"{host}で `atk wi process-loop logs` を実行すると直近の失敗を確認できます。",
         body=(
             f"{action}\n回答を待たずに自動で再試行し、復旧すると処理を再開します。\n"
@@ -138,6 +135,5 @@ def close_question(notes: pathlib.Path, proposal: str, name: str | None) -> None
             actor_is_agent=True,
         )
     except WebInputError:
-        # 上で読んだ後に回答が付いた時は、保存のロックの中の照合が拒む。回答を読む担当に任せて残す。  # pyfltr: allow-comment
         if not uwi_scan.is_uwi_answered(layout.entry_path(notes, name).read_text(encoding="utf-8")):
             raise

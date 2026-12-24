@@ -4,7 +4,7 @@
 起動対象: exec.subagent.md
 ```
 
-`process-wi`のレーン計画・実装・実行レビュー・統合準備、または個別実装・レビュー修正・CI修正を担う役割`exec`の起動契約を示す。
+`process-wi`のレーンの計画から取り込みまで、または個別実装・レビュー修正・CI修正を担う役割`exec`の起動契約を示す。
 
 ## 入力
 
@@ -25,35 +25,16 @@
 <!-- input-contract:exec:end -->
 
 `書込担当一覧`は起動時に必ず渡す。
-統合の入力（`統合区分`、`実行レビュー済みHEAD`、`AWI終了区分`、起動後に加わった書込担当を含む`書込担当一覧`、任意の`完成条件証拠`・`プロジェクト固有の公開後の操作の順序`）はレーン担当が統合の時に自分で決めるため、委譲元は統合の前に追送しない。
+WIごとの扱いなど取り込みの指定はレーン担当が自分で決めるため、委譲元は取り込みの前に追送しない。
 
-`atk lane create`で用意した専用worktreeを`cwd`とし、`subagent_md_path: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane handoff`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
+`atk lane create`で用意した専用worktreeを`cwd`とし、`role: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane submit`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`exec`を指定して起動する。
+`agents_server`の`start`で`role`に`exec`を指定して起動する。
 
 ## 読込表
 
-- 相報告（`integrated`・`blocked`）と終了の返却（`統合完了`・`引き渡し完了`）を検収する前は、`agent-toolkit:process-wi/SKILL.md`「進行の観測」を読む。
-  `引き渡し完了`は`agent-toolkit:process-wi/references/integration.md`「公開担当の場所へ渡し終えた報告（引き渡し完了）の受領」で確かめる。
+- 終了の返却（`取り込み完了`・`取り込み待ち`・`続行できない区分`）を検収する前は、`agent-toolkit:process-wi/SKILL.md`「進行の観測」を読む。
+  `取り込み待ち`は`agent-toolkit:process-wi/references/integration.md`「取り込み待ちのレーンの受領」で確かめる。
 - レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`を読む。
-
-<!-- return-contract:exec:start -->
-<!-- 生成元: skills/delegate/references/exec-worker.md「出力」。手動編集しない。 -->
-## レーン担当の返却契約
-
-`実装担当`と`CI修正担当`は、すべてのcommitと変更範囲の検証を終えたら次の形式だけを返す。
-`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/fix.md`「修正の完了報告」の形式だけを返す。
-`レーン担当`は、相の区切りを`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
-共通の返却契約は、起動時に届いた「返却形式の受け渡し」に従う。
-
-```text
-実装完了
-検証結果: <実行した検証の原本の所在と、条件ごとの判定に必要で原本にない補足。原本を渡せない場合は結果をここに書く。WIへ直接寄せられた質問の回答下書きの絶対パス>
-画面差分: <あり（変更した画面資産・通知の文面の生成元の相対パスの列挙）|なし>
-同種の既存画面: <画面・部品、状態を出す操作、再利用・相違と理由 | なし（検索語と範囲）>
-```
-
-`同種の既存画面:`は画面差分や画面仕様変更がある場面で必須とし（既存仕様変更は全呼び出し元への適用有無、通知変更は既存通知との比較を含め、非該当なら省略可）、終了結果では担当モデル・起動候補・物理記録から観測した`engine`・`model`・`effort`と未確認値を区別する。
-<!-- return-contract:exec:end -->

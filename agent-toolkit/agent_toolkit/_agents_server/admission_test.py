@@ -1,5 +1,3 @@
-"""マシン全体の同時稼働数の上限で、起動が待たされ空きで進み、親子の組が止まらないことを確かめる。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -95,7 +93,6 @@ def test_working_parents_are_counted_and_only_parents_waiting_for_admission_are_
 
 
 def test_runner_agents_share_the_limit_and_parents_waiting_for_children_are_not_counted(tmp_path: pathlib.Path) -> None:
-    """runnerの担当は、起動の許可を待つ間を数えず、始まれば今の側の担当と合わせて数える。  pyfltr: allow-comment"""
     _write_status(tmp_path, "root", "w1", None, {"current": "running"})
     with agents_db.connect(tmp_path) as connection:
         for agent_id in ("a2-starting", "a2-active", "a2-done"):
@@ -124,7 +121,6 @@ def test_runner_agents_share_the_limit_and_parents_waiting_for_children_are_not_
 
 
 def test_tickets_of_dead_processes_release_slots(tmp_path: pathlib.Path) -> None:
-    """異常終了したプロセスの許可・待機は枠を持ち続けない。"""
     tickets = admission.admission_directory(tmp_path)
     tickets.mkdir(parents=True)
     dead = tickets / "0001.json"
@@ -174,7 +170,6 @@ def test_launches_beyond_limit_wait_and_proceed_in_request_order(tmp_path: pathl
         tasks = []
         for index, name in enumerate(("a", "b", "c", "d")):
             tasks.append(asyncio.create_task(launch(name)))
-            # 依頼順を固定するため、前の依頼が許可されるか待機として登録されるまで次を依頼しない。
             await _until(lambda index=index: len(order) + admission.observe(tmp_path).waiting > index)
         assert order == ["a", "b"]
         assert admission.observe(tmp_path).waiting == 2
@@ -255,7 +250,6 @@ def test_disabled_limit_never_waits(tmp_path: pathlib.Path) -> None:
 
 
 def test_stale_waiting_ticket_does_not_block_request_order(tmp_path: pathlib.Path) -> None:
-    """更新の止まった待機記録は、生存中のプロセスのものでも依頼順の先頭を塞がない。"""
     tickets = admission.admission_directory(tmp_path)
     tickets.mkdir(parents=True)
     stale = tickets / "00000000000000000001-lost.json"
@@ -269,15 +263,10 @@ _HELD_LOCKS: list[subprocess.Popen[bytes]] = []
 
 
 def _record_wait(state_root: pathlib.Path, root: str, writer: str, *, alive: bool = True) -> None:
-    """`atk agents wait`が書込主体ごとに待機中に保持する排他を再現する。
-
-    終わった待機は排他のファイルだけを残す。  pyfltr: allow-comment
-    """
     locks = state_root / "agents-server" / root / "wait-locks"
     locks.mkdir(parents=True, exist_ok=True)
     (locks / f"{writer}.json.lock").touch()
     if alive:
-        # 待機プロセスが保持する排他を別プロセスで保持し、同じプロセス内のロックの再取得と区別する。
         holder = subprocess.Popen(
             [sys.executable, "-c", _HOLD_LOCK, str(locks / f"{writer}.json.lock")], stdout=subprocess.PIPE
         )
@@ -342,7 +331,6 @@ def test_wait_detection_uses_wait_lock_not_command_text(
 
 
 def test_grandchild_starts_while_grandparent_waits_and_unrelated_work_finishes(tmp_path: pathlib.Path) -> None:
-    """上限2で祖父が子を待ち、別の担当が作業中でも、子は孫を起動できる。祖父が作業中なら待機へ入るまで待つ。"""
     limit = admission.Limit(2, "test")
     _write_status(tmp_path, "root", "w0", None, {"grandparent": "running", "other": "running"})
     _write_status(tmp_path, "root", "w1", "grandparent", {"child": "running"})
@@ -354,7 +342,6 @@ def test_grandchild_starts_while_grandparent_waits_and_unrelated_work_finishes(t
         await _until(lambda: admission.observe(tmp_path).waiting == 1)
         await asyncio.sleep(0.05)
         assert not task.done()
-        # 祖父が子の待機へ入ると、別担当が作業中のままでも孫の起動が許可される。
         _record_wait(tmp_path, "root", "w1")
         (await task).release()
 
@@ -369,11 +356,10 @@ def test_requester_is_not_counted_while_waiting_and_counts_again_after_admission
     _write_status(tmp_path, "root", "w1", "parent", {"child": "running"})
     assert admission.observe(tmp_path).working == 2
     _record_wait(tmp_path, "root", "w1")
-    assert admission.observe(tmp_path).working == 1  # 親が待機へ入ると上限内へ戻る
+    assert admission.observe(tmp_path).working == 1
 
 
 def test_orchestrator_is_neither_counted_nor_queued_at_full_limit(tmp_path: pathlib.Path) -> None:
-    """上限が埋まり先行の待ちがあっても、オーケストレーターは待たずに許可され、作業中にも数えない。pyfltr: allow-comment"""
     limit = admission.Limit(1, "test")
     _write_status(
         tmp_path,
@@ -400,7 +386,6 @@ def test_orchestrator_is_neither_counted_nor_queued_at_full_limit(tmp_path: path
 
 
 def test_waiting_start_follows_the_limit_raised_while_it_waits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """待つ間に上げた上限が、先頭の待ちにも効く。  pyfltr: allow-comment"""
     _write_status(tmp_path, "root", "w", None, {"busy": "running"})
     settings = iter(["1", "1", "1"])
     monkeypatch.setattr(config_settings, "raw_mutable_setting", lambda _key: next(settings, "2"))
@@ -413,7 +398,6 @@ def test_waiting_start_follows_the_limit_raised_while_it_waits(tmp_path: pathlib
 
 @pytest.mark.asyncio
 async def test_cancelled_request_is_refused_even_without_a_limit(tmp_path: pathlib.Path) -> None:
-    """中断と重なった追送は、上限がなくても会話を開き直さない。  pyfltr: allow-comment"""
     gone = asyncio.Event()
     gone.set()
     token = admission.CALLER_GONE.set(gone)

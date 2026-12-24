@@ -1,5 +1,3 @@
-"""文体検査の主題別契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -8,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 
+import check_agent_doc_tone
 import pyfltr.command.targets
 import pyfltr.config.config
 import pytest
@@ -58,6 +57,35 @@ def test_version_lint_selects_nested_scripts_and_installers() -> None:
         if flag == "--version-only-root"
     ]
     assert all(any(path.is_relative_to(root) for root in roots) for path in paths)
+
+
+@pytest.mark.parametrize(
+    ("directory", "warned"),
+    [("docs", True), (".claude/skills/a", True), (".chezmoi-source/dot_claude/rules", True), ("pytools", False)],
+)
+def test_original_words_are_warned_only_in_documents_of_this_repository(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    directory: str,
+    warned: bool,
+) -> None:
+    repository = pathlib.Path(__file__).resolve().parents[1]
+    with (repository / "pyproject.toml").open("rb") as stream:
+        args = tomllib.load(stream)["tool"]["pyfltr"]["custom-commands"]["agent-doc-tone"]["args"]
+    monkeypatch.chdir(tmp_path)
+    path = pathlib.Path(directory)
+    path.mkdir(parents=True)
+    document = _write(path, "原本を読む。\n正本を直す。\n受け口を使う。\n")
+
+    assert check_agent_doc_tone.main([*args[args.index("scripts/check_agent_doc_tone.py") + 1 :], str(document)]) == 0
+
+    warnings = [line for line in capsys.readouterr().err.splitlines() if ": warning: " in line]
+    assert ["「原本」" in "".join(warnings), "「正本」" in "".join(warnings)] == [warned, warned]
+    assert not any("受け口" in line for line in warnings)
+    assert all(
+        "物の名前" in line and "食い違った時の扱い" in line for line in warnings if "「原本」" in line or "「正本」" in line
+    )
 
 
 def test_project_textlint_runs_current_rules(tmp_path: pathlib.Path) -> None:

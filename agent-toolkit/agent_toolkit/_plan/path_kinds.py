@@ -12,7 +12,6 @@ def _resolve(path: pathlib.Path) -> pathlib.Path:
 
 
 def _legacy_direct_name(file_path: str, home: pathlib.Path | str | None) -> str | None:
-    """旧`~/.claude/plans/`直下のファイル名を返す。"""
     if not file_path:
         return None
     try:
@@ -27,7 +26,6 @@ def _legacy_direct_name(file_path: str, home: pathlib.Path | str | None) -> str 
 
 
 def _new_plan_kind(file_path: str | os.PathLike[str], home: pathlib.Path | str | None) -> _bundle_kinds.BundleKind | None:
-    """`~/.claude/plans`または`private-notes/plans/`内の計画ファイルの種別を返す。"""
     try:
         path = _resolve(pathlib.Path(file_path))
         working_roots = tuple(_resolve(_locations.working_lists_root(home, d)) for d in _locations.PLAN_DIRECTORIES)

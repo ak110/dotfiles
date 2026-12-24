@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit._agents_server import effort_control
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import effort_requests, session_layout, session_registry
-from agent_toolkit._testing import legacy_service_requests
+from agent_toolkit._testing import legacy_registry, legacy_service_requests
 
 
 @pytest.mark.parametrize("engine", ["agy", "opencode"])
@@ -23,7 +23,7 @@ async def test_cli_without_conversation_environment_resolves_only_own_executor(e
     session = _session()
     session.engine = engine
     session.attach_executor(os.getpid())
-    session.publish_registration()
+    legacy_registry.publish_session(session)
     legacy_service_requests.declare_effort_receiver("child")
     directory = session_layout.status_directory("test-root")
     directory.mkdir(parents=True)
@@ -53,9 +53,9 @@ async def test_cli_without_conversation_environment_resolves_only_own_executor(e
         assert await asyncio.shield(request) == {"session_id": "child", "effort": "medium"}
     finally:
         await asyncio.gather(request, return_exceptions=True)
-    other = SessionState("other", "/work", engine=engine, model_type="review", publish_registry=True)
+    other = SessionState("other", "/work", engine=engine, model_type="review")
     other.attach_executor(os.getpid())
-    other.publish_registration()
+    legacy_registry.publish_session(other)
     (directory / "root.json").write_text(
         json.dumps({"sessions": [{"session_id": "child"}, {"session_id": "other"}]}), encoding="utf-8"
     )
@@ -67,9 +67,8 @@ async def test_cli_without_conversation_environment_resolves_only_own_executor(e
 
 def _session(cwd="/work"):
     session = SessionState(session_id="child", cwd=cwd, model="test-model", effort="low", model_type="review", turn_seq=1)
-    session.publish_registry = True
     session.launcher_session_id = "parent"
-    session.publish_registration()
+    legacy_registry.publish_session(session)
     legacy_service_requests.declare_effort_receiver("child")
     return session
 
@@ -109,7 +108,6 @@ async def test_failed_application_does_not_change_effort():
 
 
 def test_persistent_read_denial_is_reported_with_path_and_error(monkeypatch):
-    """応答の読取拒否が期限まで続けば、期限切れに応答のパスと最後のOSエラーを加え、現在値の確認と再送しない案内を残す。"""
     _session()
     original_read = pathlib.Path.read_text
     denied: list[pathlib.Path] = []
@@ -198,7 +196,6 @@ async def test_effort_resume_releases_result_after_interrupt_or_send_failure(int
     assert sent == ([] if interrupted else ["child"])
     assert session.effort_resume_turn is None and not session.effort_resuming
     assert session.result_available
-    # 予約の取消で結果が公開できる状態になったturnは、公開に使う終了時刻を持つ。  pyfltr: allow-comment
     assert session.finalized_at is not None
     if not interrupted:
         assert session.error["message"] == "再開の送信に失敗"

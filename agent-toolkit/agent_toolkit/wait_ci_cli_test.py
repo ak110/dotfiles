@@ -1,5 +1,3 @@
-"""CI待機の主題別テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -404,7 +402,6 @@ class TestMainEntrypoint:
 
 class TestBaselineOnlyAndUsageErrors:
     def test_baseline_only_waits_with_saved_context(self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        """`--baseline`だけの起動が、baselineの保存値を渡して実行一覧の取得関数を作成し、待機を終える。"""
         baseline = tmp_path / "baseline.json"
         _write_test_baseline(baseline, source_ref="refs/heads/develop")
         list_calls: list[tuple[object, ...]] = []

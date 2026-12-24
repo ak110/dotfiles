@@ -1,5 +1,3 @@
-"""集約した統合とCI修正を公開前に照合する公開CLIの通し試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -23,7 +21,6 @@ from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
 from agent_toolkit._testing.process_flow_support import _state as _state
 
-# 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
 pytestmark = pytest.mark.timeout(120)
 
 
@@ -42,7 +39,7 @@ def test_aggregate_is_published_after_every_lane_is_finalized(flow: _Flow, monke
     _finalize(flow, primary, candidate)
     code, out, err = _check_publication(flow, base, candidate)
     assert code == 1 and not out and f"- {second}（状態 processing）: {second_head}" in err and f"- {first}" not in err, err
-    _finalize(flow, member, second_head, "--no-merge")
+    _finalize(flow, member, second_head)
     assert _published(flow, base, candidate) == {first: "adopted", second: "adopted"}
 
 
@@ -62,7 +59,6 @@ def test_ci_fix_of_settled_wi_is_published(flow: _Flow, settlement: str, sent: b
         base = _track(flow)
     fixed = _fix(lane, wi)
     if settlement == "observation":
-        # 統合前の検査は、未公開の範囲にある実装commitを記録が示すことを求める。  pyfltr: allow-comment
         _observation_resume(flow, wi, fixed)
     _finalize(flow, lane, fixed)
     assert _published(flow, base, fixed) == {wi: settlement}

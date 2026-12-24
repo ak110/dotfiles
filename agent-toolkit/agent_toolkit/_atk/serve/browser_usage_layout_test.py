@@ -1,5 +1,3 @@
-"""利用枠の対象ごとのまとまりと、時刻の分からない枠の次回リセットの行を実ブラウザーで確かめる。  pyfltr: allow-comment"""
-
 import datetime
 import os
 import pathlib
@@ -25,7 +23,6 @@ def _real_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     isolation.allow_usage_refresh(monkeypatch)
 
 
-# pyfltr: allow-comment 行の字下げは行の内側（見出しの下の線と余白）で示すため、行の左端は行の見出しの文字の始まりで測る。
 _GROUP_BOXES = """groups => groups.map(group =>
     [...group.querySelectorAll(':scope > h4, :scope > article.metric-row')].map(node => {
         const box = node.getBoundingClientRect();
@@ -63,7 +60,6 @@ def _record_scoped_claude_limits(monkeypatch: pytest.MonkeyPatch, *, now: int | 
 async def test_quota_rows_sit_under_their_target(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """全体の5時間・週とFableの週を、見出しの下の字下げとまとまりの間隔で見分けられる。  pyfltr: allow-comment"""
     _record_scoped_claude_limits(monkeypatch)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
@@ -74,15 +70,12 @@ async def test_quota_rows_sit_under_their_target(
     await expect(groups).to_have_count(2)
     await expect(groups.locator("> h4")).to_have_text(["全体", "Fable"])
     await expect(groups.first).to_be_visible()
-    # pyfltr: allow-comment 再描画でDOMが差し替わっても切り離された要素を測らないよう、1回の評価で取得する。
     whole, scoped = await groups.evaluate_all(_GROUP_BOXES)
     for boxes in (whole, scoped):
         heading, *rows = boxes
         assert rows, boxes
-        # pyfltr: allow-comment 期間の行は対象の見出しより右から始まり、同じ対象の行は左端がそろう。
         assert all(row["left"] > heading["left"] + 4 for row in rows), boxes
         assert len({round(row["left"]) for row in rows}) == 1, boxes
-    # pyfltr: allow-comment まとまりの間は、まとまりの中の行の間より広く空ける。
     inner = whole[2]["top"] - whole[1]["bottom"]
     between = scoped[0]["top"] - whole[-1]["bottom"]
     assert between > inner, (inner, between)
@@ -93,9 +86,6 @@ async def test_quota_rows_sit_under_their_target(
 async def test_same_usage_redraw_keeps_metric_section_node(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """同じ利用枠データの再描画ではmetric-sectionをDOMから差し替えずに保つ。  pyfltr: allow-comment"""
-    # pyfltr: allow-comment claude_reset_atの60秒丸めと実時計の0.1%・時間境界またぎを切り離すため、
-    # pyfltr: allow-comment 分境界の基準時刻と固定時計を使い、境界から離れた1秒経過で再描画を検証する。
     base = (int(time.time()) // 60) * 60
     _record_scoped_claude_limits(monkeypatch, now=base)
     page = screen_harness.page
@@ -125,7 +115,6 @@ async def test_same_usage_redraw_keeps_metric_section_node(
 async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """agyの5時間枠は次回リセットの時刻が無い時も、週枠と同じ位置に不明の行を残す。  pyfltr: allow-comment"""
     now = int(time.time())
     buckets = [
         {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
@@ -148,7 +137,6 @@ async def test_antigravity_five_hour_keeps_an_unknown_reset_row(
     await expect(weekly.get_by_text("次回リセット", exact=True)).to_be_visible()
     await expect(short.get_by_text("次回リセット", exact=True)).to_be_visible()
     await expect(short.locator(".metric-details dd")).to_have_text("不明")
-    # pyfltr: allow-comment 期限を過ぎた時刻は次回として示さず、不明とする。
     expired = card.get_by_role("group", name="Claude Models").locator("article.metric-row")
     await expect(expired.locator(".metric-details dd")).to_have_text("不明")
     positions = await gemini.locator("article.metric-row .metric-details dt").evaluate_all(

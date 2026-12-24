@@ -1,21 +1,7 @@
-"""Gitの標準ロック（`<path>.lock`）の競合を待機し、所有者が終了した残存ロックだけを回収する共通モジュール。
-
-強制終了などで残ったロックは、待っても消えない。
+"""強制終了などで残ったロックは、待っても消えない。
 一方で、経過時間だけを根拠にした削除は、生存中の操作のロックを壊しうる。
-そのため、所有者の生存を確かめられた場合だけ回収し、確かめられない場合は保持して診断を返す。
-
-- 所有記録: update-dotfilesが作るindexのロックには、同じ管理ディレクトリへ所有記録（`RECORD_NAME`）を置く。
-  Gitの標準ロックの中身はGitの読み取りと衝突しうるため、所有情報は別ファイルへ書く。
-  記録のPIDと開始時刻が一致するプロセスが居れば生存、居なければ（PIDの再利用を含め）終了と判定する。
-- 記録のないロック（Git自身のロックや、所有記録を残さない同期処理のロック）: 対象を操作する生存中のGitと、
-  他のupdate-dotfilesの更新主体が居らず、同じロックを2回続けて観測できた場合だけ回収できる。
-  走査中のプロセスを確認できない場合は回収しない。
-- 回収の排他: `RECLAIM_NAME`へOSのファイルロックを取得した主体だけが回収する。
-  OSのファイルロックは保持者の終了で解放されるため、残存した排他を経過時間で判定して削除する必要がない。
-  回収は、標準ロックを別名へ移し、移した実体が判定時と同じ`st_dev`・`st_ino`・`st_mtime_ns`であることを確かめてから削除する。
-  別の実体だった場合は元の名前へ戻す。確認から削除までの間に別主体が作り直したロックを削除しないためである。
-- 回収後、または待機後にロックが消えていれば、呼び出し側は変更開始前の取得・実行を再試行できる。
-  Gitはロック作成に失敗した時点でまだ変更を始めていないため、同じコマンドの再実行は安全である。
+Gitの標準ロックの中身はGitの読み取りと衝突しうるため、所有情報は別ファイルへ書く。
+pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -37,27 +23,22 @@ from agent_toolkit._common import atomic_file, display_time, file_lock
 from agent_toolkit._git import command
 
 RECORD_NAME = "update-dotfiles-index-lock.json"
-"""update-dotfilesが作ったindexロックの所有記録の名前。"""
 
 RECLAIM_NAME = "update-dotfiles-index-reclaim.lock"
-"""残存ロックを回収できる主体を1つに限定する、OSのファイルロックの対象ファイルの名前。"""
 
 RECORD_FORMAT = 1
 DEFAULT_WAIT_SECONDS = 120.0
-"""ロック取得の待機の上限（秒）。呼び出し側が短い上限を指定しない場合に使う。"""
 
 POLL_INITIAL_SECONDS = 0.5
 POLL_MAX_SECONDS = 2.0
-"""ポーリング間隔は初期値から上限まで倍々に増やす。"""
 
 _GIT_NAMES = frozenset({"git", "git.exe"})
 _MOVED_INFIX = ".reclaim-"
-"""回収中のロックを一時的に移す別名の、ロック名の後ろに付ける接頭辞。"""
 _UPDATER_STEMS = frozenset({"update_dotfiles", "update-dotfiles", "update_dotfiles_job"})
 _UPDATER_EXECUTABLE_PREFIXES = ("python", "uv", "update-dotfiles", "update_dotfiles")
 _OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
 # Gitのエラー文はロケールで翻訳されるため、「File exists」には依存せず、引用された`.lock`のパスで検出する。
-# 実在しないパスや判定できないロックは回収せず、元の失敗をそのまま返す。
+# pyfltr: allow-comment(外部制約)
 _LOCK_PATH_PATTERN = re.compile(r"'([^'\n]+\.lock)'")
 
 type _ProcessState = Literal["alive", "dead", "unknown"]
@@ -65,9 +46,8 @@ type _Key = tuple[int, int, int]
 
 
 def _basename(value: str) -> str:
-    r"""区切りが`/`でも`\`でも末尾の名前を返す。
-
-    実行中のOSと異なるOSのコマンドライン（Windowsの`C:\...\git.exe`など）も判定できるよう、`pathlib`を使わない。
+    r"""実行中のOSと異なるOSのコマンドライン（Windowsの`C:\...\git.exe`など）も判定できるよう、`pathlib`を使わない。
+    pyfltr: allow-comment(判断の理由)
     """
     return re.split(r"[\\/]", value)[-1]
 
@@ -96,8 +76,6 @@ class Target:
 
 @dataclasses.dataclass(frozen=True)
 class Record:
-    """update-dotfilesのindexロックの所有記録。"""
-
     pid: int
     create_time: float
     host: str
@@ -145,10 +123,7 @@ def scan_update_dotfiles_processes() -> ProcessScan:
 
 @dataclasses.dataclass(frozen=True)
 class LockContext:
-    """記録のないロックの判定に使う、Git操作とプロセスの確認手段。"""
-
     git_operation: Callable[[], str | bool]
-    """対象を操作中のGit（進行中の操作状態、生存中のgit、確認不能を含む）があれば真を返す。"""
 
     scan_git: Callable[[], ProcessScan]
     scan_updaters: Callable[[], ProcessScan] = scan_update_dotfiles_processes
@@ -156,8 +131,6 @@ class LockContext:
 
 @dataclasses.dataclass(frozen=True)
 class Assessment:
-    """ロックの判定結果。`verdict`は診断の文言を選ぶ。"""
-
     verdict: Literal[
         "gone",
         "owner-alive",
@@ -171,7 +144,6 @@ class Assessment:
     ]
     reclaimable: bool
     immediate: bool = False
-    """所有記録が一致して所有者の終了を確認できており、再観測を待たずに回収できる。"""
     key: _Key | None = None
     candidates: tuple[ProcessInfo, ...] = ()
 
@@ -200,7 +172,6 @@ class Diagnosis:
         return _REASONS.get(self.assessment.verdict, "ロックの状態を判定できない")
 
     def text(self, guidance: str) -> str:
-        """ロックの所在、待機、候補、残存物と、次の行動の案内を1つの文にまとめる。"""
         modified = display_time.format_display_time(None if self.modified_ns is None else self.modified_ns / 1e9, seconds=True)
         candidates = ", ".join(f"{item.name}(PID {item.pid})" for item in self.assessment.candidates) or "なし"
         parts = [
@@ -215,8 +186,6 @@ class Diagnosis:
 
 
 class LockBusy(Exception):  # noqa: N818  # 例外名は「競合が解消しなかった」状態を表す。
-    """期限内にロックを取得できず、回収もできなかった。"""
-
     def __init__(self, diagnosis: Diagnosis) -> None:
         super().__init__(diagnosis.reason)
         self.diagnosis = diagnosis
@@ -224,8 +193,6 @@ class LockBusy(Exception):  # noqa: N818  # 例外名は「競合が解消しな
 
 @dataclasses.dataclass(frozen=True)
 class Recovery:
-    """失敗したGit実行を再試行してよいか。再試行しない場合は診断を持つ。"""
-
     retry: bool
     diagnosis: Diagnosis | None = None
 
@@ -281,7 +248,6 @@ def read_record(directory: pathlib.Path) -> Record | None:
 
 
 def write_record(directory: pathlib.Path, index: pathlib.Path, identity: os.stat_result) -> None:
-    """作成したロックの所有記録を、一時ファイルからの置換で公開する。"""
     payload: dict[str, Any] = {
         "format": RECORD_FORMAT,
         "pid": os.getpid(),
@@ -295,7 +261,6 @@ def write_record(directory: pathlib.Path, index: pathlib.Path, identity: os.stat
 
 
 def _remove_record(directory: pathlib.Path, dev: int, ino: int) -> None:
-    """記録が指すロックが`dev`・`ino`と一致する場合だけ、所有記録を消す。"""
     try:
         record = read_record(directory)
     except RecordUnreadable:
@@ -305,7 +270,6 @@ def _remove_record(directory: pathlib.Path, dev: int, ino: int) -> None:
 
 
 def release(lock: pathlib.Path, identity: os.stat_result) -> None:
-    """自分が作ったロックと所有記録を、同一性を確かめて解放する。"""
     try:
         try:
             current = lock.stat()
@@ -393,7 +357,6 @@ def resolve_target(cwd: pathlib.Path | str | None) -> Target | None:
 
 
 def command_context(lock: pathlib.Path, cwd: pathlib.Path | str | None) -> LockContext:
-    """`_git/command.py`経由の実行で見つけたロックの判定手段を作る。"""
     probe_cwd = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
 
     def scan() -> ProcessScan:
@@ -412,7 +375,6 @@ def command_context(lock: pathlib.Path, cwd: pathlib.Path | str | None) -> LockC
 
 
 def assess(lock: pathlib.Path, context: LockContext) -> Assessment:
-    """ロックが回収できるかを判定する。所有記録を優先し、ない・不一致なら生存中の主体の不在を確かめる。"""
     try:
         status = lock.stat()
     except FileNotFoundError:
@@ -443,10 +405,9 @@ def assess(lock: pathlib.Path, context: LockContext) -> Assessment:
 
 
 def _reclaim(lock: pathlib.Path, expected: _Key, exclusion_dir: pathlib.Path) -> bool:
-    """回収の排他を取得し、判定時と同じロックだけを削除する。回収したら真を返す。
-
-    排他の対象ファイルは、Gitの管理ディレクトリ（`exclusion_dir`）の直下へ置く。
+    """排他の対象ファイルは、Gitの管理ディレクトリ（`exclusion_dir`）の直下へ置く。
     ロックが`refs/`配下などにあっても、作業ツリーやref名前空間へファイルを作らないためである。
+    pyfltr: allow-comment(判断の理由)
     """
     with (exclusion_dir / RECLAIM_NAME).open("a+b") as exclusion:
         try:
@@ -461,11 +422,6 @@ def _reclaim(lock: pathlib.Path, expected: _Key, exclusion_dir: pathlib.Path) ->
 
 
 def _settle_interrupted_reclaims(lock: pathlib.Path) -> None:
-    """回収の排他を保持した状態で、以前の回収が別名へ移したまま中断して残したファイルを片付ける。
-
-    排他の保持者は1つだけなので、残っている別名のファイルの作成者は終了している。
-    元の名前が空いていれば戻し（次の判定が改めて回収の要否を決める）、空いていなければ破棄する。
-    """
     for leftover in lock.parent.glob(f"{lock.name}{_MOVED_INFIX}*"):
         with contextlib.suppress(OSError):
             os.link(leftover, lock)
@@ -473,12 +429,6 @@ def _settle_interrupted_reclaims(lock: pathlib.Path) -> None:
 
 
 def _remove_if_unchanged(lock: pathlib.Path, expected: _Key) -> bool:
-    """ロックを別名へ移し、移した実体が`expected`と一致する場合だけ削除する。
-
-    確認してから削除するまでの間に別主体がロックを作り直すと、その新しいロックを削除してしまう。
-    移した後の実体を確認することで、この取り違えを確認の時点に限定せず検出できる。
-    別の実体だった場合は、元の名前へ戻す。
-    """
     moved = lock.with_name(f"{lock.name}{_MOVED_INFIX}{os.getpid()}-{time.time_ns()}")
     try:
         os.rename(lock, moved)
@@ -489,7 +439,6 @@ def _remove_if_unchanged(lock: pathlib.Path, expected: _Key) -> bool:
             moved.unlink()
             _remove_record(lock.parent, expected[0], expected[1])
             return True
-        # 戻す先に別のロックが既にあれば戻せないため、その場合は取り込んだ実体を残さない。
         with contextlib.suppress(OSError):
             os.link(moved, lock)
         moved.unlink(missing_ok=True)
@@ -501,7 +450,6 @@ def _remove_if_unchanged(lock: pathlib.Path, expected: _Key) -> bool:
 def _alternates(directory: pathlib.Path) -> tuple[str, ...]:
     try:
         names = [path.name for path in directory.glob("update-dotfiles-index-*")]
-        # 回収の途中で強制終了して残った別名のロック。
         names += [path.name for path in directory.glob(f"*{_MOVED_INFIX}*")]
     except OSError:
         return ()
@@ -519,10 +467,6 @@ def _diagnose(lock: pathlib.Path, assessment: Assessment, waited: float) -> Diag
 def _settle[T](
     lock: pathlib.Path, context: LockContext, wait_seconds: float, attempt: Callable[[], T | None], exclusion_dir: pathlib.Path
 ) -> T:
-    """`attempt`が成功するまで、期限内でロックの解消を待ち、回収できる残存ロックを回収する。
-
-    回収は、所有記録で所有者の終了を確認できた場合を除き、同じロックを2回続けて観測してから行う。
-    """
     started = time.monotonic()
     deadline = started + max(wait_seconds, 0.0)
     interval = POLL_INITIAL_SECONDS
@@ -549,12 +493,6 @@ def _settle[T](
 
 
 def acquire(lock: pathlib.Path, *, index: pathlib.Path, context: LockContext, wait_seconds: float) -> os.stat_result:
-    """標準ロックを排他的に作成して所有記録を公開し、ロックの同一性を返す。
-
-    競合している間は期限まで待機し、所有者が終了した残存ロックは回収して作成を再試行する。
-    取得できなければ`LockBusy`を送出する。ロック作成以外の`FileExistsError`は扱わない。
-    """
-
     def attempt() -> os.stat_result | None:
         try:
             with lock.open("xb") as owned:
@@ -566,14 +504,12 @@ def acquire(lock: pathlib.Path, *, index: pathlib.Path, context: LockContext, wa
     try:
         write_record(lock.parent, index, identity)
     except BaseException:
-        # 記録を公開できないまま中断すると、所有者の分からない残存ロックを作ってしまう。
         release(lock, identity)
         raise
     return identity
 
 
 def lock_wait_seconds(*limits: float | None) -> float:
-    """待機の上限（`DEFAULT_WAIT_SECONDS`）と、指定された上限（`None`は指定なし）のうち最も短いものを返す。"""
     return max(0.0, min([DEFAULT_WAIT_SECONDS, *(value for value in limits if value is not None)]))
 
 
@@ -583,30 +519,23 @@ def _inside(lock: pathlib.Path, target: Target) -> bool:
 
 
 def _released(lock: pathlib.Path) -> Callable[[], bool | None]:
-    """ロックが消えていれば真、残っていれば`None`を返す待機の判定。"""
     return lambda: True if not os.path.lexists(lock) else None
+
+
+def remaining_locks(stderr: str, cwd: pathlib.Path | str | None) -> list[pathlib.Path]:
+    base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
+    paths = dict.fromkeys(base / match for match in _LOCK_PATH_PATTERN.findall(stderr))
+    return [path for path in paths if os.path.lexists(path)]
 
 
 def recover_after_failure(
     stderr: str, cwd: pathlib.Path | str | None, *, wait_seconds: float, context: LockContext | None = None
 ) -> Recovery:
-    """失敗したGit実行の標準エラーが示すロックの解消を待ち、再実行してよいかを返す。
-
-    ロックを示さない失敗、または存在しないロックでは何もせず再試行しない。
-    ロックが消えた、または残存ロックを回収できた場合に限り`retry`が真になる。
-    """
-    base = pathlib.Path(cwd) if cwd is not None else pathlib.Path.cwd()
-    candidates: list[pathlib.Path] = []
-    for match in _LOCK_PATH_PATTERN.findall(stderr):
-        candidate = pathlib.Path(match)
-        if not candidate.is_absolute():
-            candidate = base / candidate
-        if candidate not in candidates and os.path.lexists(candidate):
-            candidates.append(candidate)
+    candidates = remaining_locks(stderr, cwd)
     if not candidates:
         return Recovery(False)
-    # 標準エラーに引用された`.lock`のうち、Git自身が解決した管理ディレクトリ（共通ディレクトリを含む）の中だけを対象にする。
     # 作業ツリー内のユーザーのファイル（例: pathspecに指定した`foo.lock`）は、Gitのロックではないため回収しない。
+    # pyfltr: allow-comment(判断の理由)
     target = resolve_target(cwd)
     if target is None:
         return Recovery(False)

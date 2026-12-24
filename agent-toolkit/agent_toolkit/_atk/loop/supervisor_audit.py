@@ -1,5 +1,3 @@
-"""スーパーバイザーが原則1時間ごとに起動する監査役の起動・回収・受領。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -34,23 +32,14 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redac
 AUDIT_QUERY = "audit_query"
 AUDIT_QUERY_LABEL = "監査役の起動照会"
 AUDIT_MODEL_TYPE = "review"
-"""監査役の役割文書（`process-loop-audit.subagent.md`）の`model_type`。従量課金の接続の有無をこの工程で判定する。
-
-pyfltr: allow-comment
-"""
 
 
 def _execution_exhausted(now: float) -> bool:
-    """新規レーンの候補がすべて今は起動できず、従量課金でも始められないと確かめたときだけ真を返す。  pyfltr: allow-comment
-
-    起動が試す順と候補ごとの可否は、起動と同じ判定（`launch_admission.evaluate`）の結果をそのまま使う。
-    """
     del now
     launch_admission = launch_admission_port.admissions()
 
     try:
         admissions = launch_admission.evaluate("execute")
-        # 従量課金の巡も起動と同じ順で判定に含まれる。  pyfltr: allow-comment
         return bool(admissions) and launch_admission.next_candidate(admissions) is None
     except OSError, ValueError, RuntimeError:
         return False
@@ -73,14 +62,11 @@ def _paced(now: float) -> bool:
 
 
 class Audits(FailureStreaks):
-    """監査役の起動と結果の受領。`Supervisor`が継承する。  pyfltr: allow-comment"""
-
     directory: pathlib.Path
     ops: Operations
     state: State
     box: pathlib.Path | None
     _orchestrator_seen: tuple[str, SessionInfo] | None = None
-    """この点検で照会したオーケストレーターと結果。点検の始めに消し、同じ点検の照会を1回にする。  pyfltr: allow-comment"""
 
     if TYPE_CHECKING:
 
@@ -95,7 +81,6 @@ class Audits(FailureStreaks):
         def _discard(self, session_id: str) -> None: ...
 
     def _due_jobs(self, now: float) -> list[periodic.Due]:
-        """期日を過ぎたオーケストレーターの仕事。判定は`periodic.due_jobs`が持つ。  pyfltr: allow-comment"""
         st = self.state
         due = periodic.due_jobs(
             self._periodic_done(),
@@ -145,13 +130,9 @@ class Audits(FailureStreaks):
         return True
 
     def _audit(self, now: float) -> None:
-        """監査役を原則1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。
-
-        同時には1つだけ起動する。前回の監査の起動から間隔が過ぎても、その後にオーケストレーターを起こしておらず、
-        届けるべき項目（それだけでは起こさない伝言のない監査結果を除く）も残っていなければ省く（点検する新しい行動がないため）。
-        起こしの配送が失敗し続けて項目が残る間は、止まっている状態を見つけるために起動する。監査役はスーパーバイザーが起動し、結果はスーパーバイザーがオーケストレーターへ渡す。
-        オーケストレーターに起動と受領を任せると、都合の悪い指摘を起動しないか、受け取っても処置せずに済ませられるためである。
-        監査役の起動・停止の失敗はオーケストレーターの運転を止めないので、記録して次の点検へ回す。  pyfltr: allow-comment
+        """監査役はスーパーバイザーが起動し、結果はスーパーバイザーがオーケストレーターへ渡す。
+        オーケストレーターに起動と受領を任せると、都合の悪い指摘を起動しないか、受け取っても処置せずに済ませ
+        られるためである。 pyfltr: allow-comment(判断の理由)
         """
         st = self.state
         self._reap_audits(now)
@@ -159,7 +140,6 @@ class Audits(FailureStreaks):
             assert st.audit_started_at is not None
             if st.audit_ended or now - st.audit_started_at >= AUDIT_TIMEOUT_SECONDS:
                 if not st.audit_ended:
-                    # 待機記録が畳まれて終了の行を読めなかったときも、実際の状態を理由に残す。  # pyfltr: allow-comment
                     status = self.ops.info(st.audit_session).status
                     print(
                         "WARNING process-loop: "
@@ -183,7 +163,6 @@ class Audits(FailureStreaks):
             ):
                 return
             since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
-            # 定期の仕事が単独で起こす期限を過ぎたまま届かないときも、伝言の積残と同じく監査する。  # pyfltr: allow-comment
             undelivered = (
                 bool(st.wake_attempts)
                 or any(not item.get("quiet") for item in st.pending)
@@ -191,7 +170,6 @@ class Audits(FailureStreaks):
             )
             if now - since < AUDIT_INTERVAL_SECONDS or (st.last_wake_at < since and not undelivered):
                 return
-            # 解除待ちの間は監査役も同じ上限で失敗するため、解除の後の点検で起動する。  # pyfltr: allow-comment
             quota = self._orchestrator_info().quota
             if quota is not None and quota.kind == quota_failure.USAGE_LIMIT:
                 return
@@ -211,9 +189,7 @@ class Audits(FailureStreaks):
             self._save()
         key = f"audit:{st.audit_attempt}"
         try:
-            # 引数は受付に記録が無い時だけ送るため、その時点の判定を渡す。  # pyfltr: allow-comment
             payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)
-            # 終了待ちに入る前の要求が受付に届いていなければ、起動せずに失敗とする。  # pyfltr: allow-comment
             launch = self.ops.start(key, self._audit_arguments(payg)) if st.drain is None else self.ops.launch_status(key)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
@@ -230,7 +206,6 @@ class Audits(FailureStreaks):
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
         elif launch.state == "pending":
-            # 受け付けた起動は空きを待った後に始まるので、待った時間では見限らない。  # pyfltr: allow-comment
             return
         else:
             if launch.state != "failed":
@@ -247,10 +222,6 @@ class Audits(FailureStreaks):
         self._save()
 
     def _orchestrator_info(self) -> SessionInfo:
-        """オーケストレーターの照会結果。同じ点検で照会済みならそれを返す。  pyfltr: allow-comment
-
-        監査役の判定と点検の本体が同じ時点の状態を読み、照会を1点検に1回へ保つ。
-        """
         orchestrator = self.state.orchestrator
         assert orchestrator is not None
         seen = self._orchestrator_seen
@@ -260,18 +231,12 @@ class Audits(FailureStreaks):
         return seen[1]
 
     def _reap_audits(self, now: float) -> None:
-        """見限った起動から後で現れた監査役を破棄する。監査役は常に1つにする。
-
-        起動の記録が確定しないまま打ち切りの時間を過ぎた鍵は照会をやめる（その頃には監査役のturnも打ち切りの対象である）。
-        pyfltr: allow-comment
-        """
         st = self.state
         if not st.audit_abandoned:
             return
         kept: dict[str, float] = {}
         for key, since in st.audit_abandoned.items():
             try:
-                # 記録が無い鍵の照会は新しい起動になり、現れた会話は破棄するため従量課金を使わない。  # pyfltr: allow-comment
                 launch = (
                     self.ops.start(key, self._audit_arguments(places=st.audit_abandoned_places.get(key, {})))
                     if st.drain is None
@@ -299,25 +264,23 @@ class Audits(FailureStreaks):
         self._save()
 
     def _audit_arguments(self, payg: list[str] | None = None, *, places: dict[str, str] | None = None) -> AuditArguments:
-        """監査役の起動引数。`payg`は利用上限で外れ、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
         directory = self.directory / AUDIT_DIRECTORY
         directory.mkdir(exist_ok=True)
         last = directory / AUDIT_LAST
         arguments: AuditArguments = {
             "cwd": str(directory),
-            "mode": "task",
-            "subagent_md_path": AUDIT_ROLE,
+            "role": AUDIT_ROLE,
             "whole_contract_path": str(self._write_contract()),
             "label": AUDIT_LABEL,
             "claude_quota_override": FINISHING_REASON,
-            "extra_params": {
+            "params": {
                 "スーパーバイザーの記録": str(self.directory),
                 "前回の監査結果": str(last) if last.is_file() else "なし",
             },
         }
         targets = self.state.audit_places if places is None else places
         if targets:
-            arguments["extra_params"]["点検する場所"] = json.dumps(targets, ensure_ascii=False, sort_keys=True)
+            arguments["params"]["点検する場所"] = json.dumps(targets, ensure_ascii=False, sort_keys=True)
         if history := scheduled_release.history(self.directory):
             atomic_write(directory / "releases.txt", "\n".join(history))
         if payg:
@@ -332,11 +295,6 @@ class Audits(FailureStreaks):
         st.audit_last_failure_reason = compact or "理由不明"
 
     def _receive_audit(self, seq: int, row: Mapping[str, Any], now: float) -> None:
-        """監査役の返却を次の監査役へ残し、伝言があればオーケストレーターへ渡す項目にする。  pyfltr: allow-comment
-
-        次の監査役が前回の指摘の処置を確かめられるよう、直近の返却だけを`audit/last.md`へ上書きで残す。
-        別の場所のオーケストレーターへの依頼は共有の受付へ保存し、その伝言のIDを返却の後に添える。
-        """
         st = self.state
         st.audit_ended = True
         source = row.get("agent_message_path")
@@ -373,8 +331,5 @@ class Audits(FailureStreaks):
         if saved := audit_requests.deliver(self.box, text):
             text = "\n".join([text.rstrip(), "", AUDIT_REQUESTS_SAVED, *saved, ""])
         atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
-        # 結果はオーケストレーターの会話に残し、process-loop画面の会話の表示に時系列で出す。  # pyfltr: allow-comment
-        # 監査のための別の記録は溜めない。  # pyfltr: allow-comment
-        # 伝言のない結果は、それだけでは起こさずに次の起こしへ添える。  # pyfltr: allow-comment
         quiet = any(line.strip() == AUDIT_NOTHING for line in text.splitlines())
         st.pending.append({"id": f"audit-{seq}", "audit": text.strip(), "quiet": quiet})

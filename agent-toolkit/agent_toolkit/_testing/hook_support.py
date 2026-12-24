@@ -36,7 +36,6 @@ sys.exit(code)
 
 
 def _registered_subcommands() -> tuple[str, ...]:
-    """Claude Code・Codexのhook定義が`hook.py`（`atk-hook`）へ渡すサブコマンドの和集合を返す。"""
     names: set[str] = set()
     for path in _HOOK_DEFINITIONS:
         definitions = json.loads(path.read_text(encoding="utf-8"))["hooks"]

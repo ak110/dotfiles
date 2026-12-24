@@ -1,8 +1,5 @@
-"""記録（JSONL）ごとの本文を持たない値を、変わらない記録について解析し直さずに返す。
-
-振り返りのカタログ走査（review-sessionの`session_evidence_catalog`）は、窓の外の記録も含む走査rootの全記録から
-親子関係と期間を決めるため、全記録の値が要る。全記録（Codexの履歴で約1万件・20GB超）を照会のたびに解析し直すと、
-仕事量が記録の総量に比例する。値は`derived_index`で走査rootごとの索引へ保存し、全記録のstatは照会のたびに行う。
+"""全記録（Codexの履歴で約1万件・20GB超）を照会のたびに解析し直すと、仕事量が記録の総量に比例する。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -48,7 +45,7 @@ def summaries(root: Path, runtime: str, paths: list[Path]) -> dict[Path, RecordS
 
     def derive(_key: str, path: Path) -> RecordSummary | None:
         value = _summary(path)
-        # 読取自体の失敗はstatが同じまま復旧し得るので、その回の欠測にだけ使う。pyfltr: allow-comment
+        # 読取自体の失敗はstatが同じまま復旧し得るので、その回の欠測にだけ使う。 pyfltr: allow-comment(判断の理由)
         if value.failure is not None and value.failure.line is None:
             unindexed[path] = value
             return None
@@ -58,7 +55,6 @@ def summaries(root: Path, runtime: str, paths: list[Path]) -> dict[Path, RecordS
         try:
             listed.append((str(path), path, derived_index.identity(path.stat())))
         except OSError:
-            # 列挙の後に消えた記録も、解析して読込失敗として返す。
             unindexed[path] = _summary(path)
     values = derived_index.refreshed(index, derived_index.code_version(__name__), listed, derive, _encode, _decode)
     return {path: unindexed[path] if path in unindexed else values[str(path)] for path in paths}

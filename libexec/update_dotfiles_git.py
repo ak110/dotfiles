@@ -1,5 +1,3 @@
-"""update_dotfilesのGit所有・index保護と競合回復。"""
-
 import contextlib
 import functools
 import os
@@ -47,11 +45,9 @@ def _git_state_operation() -> str | bool:
 
 
 _last_exemption: frozenset[int] = frozenset()
-"""直前の走査で外したPID。同じ組を待つ間に同じ記録を繰り返さないため、変わった時だけ記録する。  pyfltr: allow-comment"""
 
 
 def _scan_blocking_git_processes() -> stale_lock.ProcessScan:
-    """Git更新の開始を待たせるgit。表示の終了待ちだけが残った`git branch`を除く。  pyfltr: allow-comment"""
     global _last_exemption
     scan = _scan_git_processes()
     exempt = update_dotfiles_pager_wait.finished_branch_listings(scan.processes, base_env=update_dotfiles_runtime.child_env)
@@ -65,7 +61,6 @@ def _scan_blocking_git_processes() -> stale_lock.ProcessScan:
 
 
 def _any_git_operation() -> str | bool:
-    """標準ロックの回収判定に使う。表示待ちのgitも含め、全ての関連gitを数える。  pyfltr: allow-comment"""
     state = _git_state_operation()
     if state:
         return state
@@ -82,15 +77,12 @@ def _git_operation_in_progress() -> str | bool:
 
 
 _PROCESS_EXIT_GRACE_SECONDS = 2.0
-"""ロック取得後に、直前のロック保持者のgitが終了するまで待つ秒数。
-
-gitはロックを解放してからプロセスが終了するため、取得直後の走査にはまだ生存中として現れうる。
-操作状態（merge・rebaseなど）は終了を待たず、この猶予の対象にしない。
+"""gitはロックを解放してからプロセスが終了するため、取得直後の走査にはまだ生存中として現れうる。
+pyfltr: allow-comment(外部制約)
 """
 
 
 def _git_operation_after_lock() -> str | bool:
-    """ロック取得後の`_git_operation_in_progress`。直前の保持者の終了だけを短時間待つ。"""
     deadline = time.monotonic() + _PROCESS_EXIT_GRACE_SECONDS
     while True:
         operation = _git_operation_in_progress()
@@ -103,7 +95,6 @@ _PROCESS_POLL_SECONDS = 0.25
 
 
 def _wait_for_git_processes(deadline: float) -> str | bool:
-    """`git fetch`が残す`git gc --auto`など、ロックを持たないgitは待てば終わるため期限まで待つ。  pyfltr: allow-comment"""
     announced = False
     while True:
         state = _git_state_operation()
@@ -151,7 +142,6 @@ def skip_message(reason: str, operation: str | bool, action: str | None) -> str:
 
 
 def _skip_git_update(reason: str, operation: str | bool = False, *, action: str | None = None) -> int:
-    """未完了の理由と再試行契機をすべての診断先へ残す。"""
     update_dotfiles_runtime.current_stage_title = "Git更新の所有確認"
     message = skip_message(reason, operation, action)
     update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(message)
@@ -187,12 +177,7 @@ def _git_update_signals() -> contextlib.AbstractContextManager[None]:
 
 @contextlib.contextmanager
 def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[None]:
-    """標準ロックを保持し、終了状態の代替indexを公開して自身の一時物を回収する。
-
-    競合中は`wait_seconds`まで待ち、所有者が終了した残存ロックは回収する。取得できなければ`LockBusy`を送出する。
-    """
     lock = index.with_name(index.name + ".lock")
-    # 取得に成功したロックだけをfinallyで扱う。
     identity = stale_lock.acquire(
         lock,
         index=index,
@@ -213,7 +198,6 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
         yield
     finally:
         update_dotfiles_runtime.update_index = None
-        # 更新子はすべて回収してからここへ戻る。完了済みGit操作のindexは失敗・中断時も公開する。
         try:
             if alternate is not None:
                 current = lock.stat()
@@ -233,9 +217,8 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
 
 
 class _InterruptDeferral:
-    """退避から復元までに届いた中断を控え、作業ツリーを戻してから届ける。
-
-    端末のCtrl+Cは子のgitへも届き、gitは無視の設定を自分で外すため、POSIXでは子が継ぐマスクで止める。  pyfltr: allow-comment
+    """端末のCtrl+Cは子のgitへも届き、gitは無視の設定を自分で外すため、POSIXでは子が継ぐマスクで止める。
+    pyfltr: allow-comment(外部制約)
     """
 
     _SIGNALS = (signal.SIGINT, *_TERMINATION_SIGNALS)
@@ -265,7 +248,6 @@ class _InterruptDeferral:
 
     @contextlib.contextmanager
     def allowed(self) -> Generator[None]:
-        """この間だけ、中断をすぐに届ける。  pyfltr: allow-comment"""
         try:
             self.__exit__()
             yield
@@ -274,23 +256,20 @@ class _InterruptDeferral:
 
 
 def _untracked_tree(stash: str | None) -> str:
-    """退避が持つ未追跡ファイルのtreeを返す。未追跡ファイルがなければ空にする。  pyfltr: allow-comment"""
     tree = update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", f"{stash}^3^{{tree}}") if stash else None
     return tree if tree and update_dotfiles_process.git_value("ls-tree", tree) else ""
 
 
 def _move_worktree(label: str, branch: str, commit: str, *, saved: str | None) -> tuple[bool, str | None]:
-    """競合した作業ツリーを片付け、`branch`を`commit`に置く。成否と、更新の間に加わった編集の退避先を返す。
-
-    ほかの人やエージェントが同時に編集しうるため、内容を捨てる操作（`reset --hard`、`clean`、`rebase --abort`）は使わない。
+    """ほかの人やエージェントが同時に編集しうるため、内容を捨てる操作（`reset --hard`、`clean`、`rebase --abort`
+    ）は使わない。
     今の内容をすべて退避し、その後に加わった編集は、上書きになる移動をGitに拒ませて残す。
-    Gitの競合と`saved`の復元だけで生じた内容は作り直せるため、退避を残さない。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     git_value = update_dotfiles_process.git_value
     run_git_change = update_dotfiles_process.run_git_change
     conflicted = git_value("rev-parse", "--verify", "--quiet", "AUTO_MERGE^{tree}")
-    # 未解決のindexのままでは退避できない。  pyfltr: allow-comment
+    # 未解決のindexのままでは退避できない。 pyfltr: allow-comment(外部制約)
     if not run_git_change("add", "--update", "--", ":/"):
         return False, None
     status = git_value("status", "--porcelain=v1", "--untracked-files=all")
@@ -320,7 +299,6 @@ def _edits_guidance(edits: str | None) -> str:
 
 
 def _restore_after_interrupt(stash_ref: str, *, label: str, branch: str, original_head: str) -> None:
-    """取得の中断で更新を終える前に、退避した未コミット内容を作業ツリーへ戻す。  pyfltr: allow-comment"""
     title = update_dotfiles_runtime.current_stage_title
     moved, edits = True, None
     if update_dotfiles_stashing.rebase_in_progress():
@@ -331,7 +309,6 @@ def _restore_after_interrupt(stash_ref: str, *, label: str, branch: str, origina
         update_dotfiles_stashing.record_saved_worktree(stash_ref, branch=branch)
     elif update_dotfiles_stashing.restore_worktree(stash_ref):
         update_dotfiles_stashing.drop_restored_worktree(stash_ref)
-    # 中断した段として、復元の操作でなく取得を案内する。  pyfltr: allow-comment
     update_dotfiles_runtime.current_stage_title = title
 
 
@@ -379,11 +356,6 @@ _LOG_GUIDANCE = "update-dotfiles logsで永続ログと原因を確認し、解�
 
 
 def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, published_head: str | None = None) -> int:
-    """最初の変更前に所有を確認し、Git更新区間を標準indexロックで保護する。
-
-    `timeout`はロックを持たないgitの終了待ち、ロックの待機、更新の合計の上限であり、  pyfltr: allow-comment
-    待機に使った時間は更新へ渡す上限から差し引く。
-    """
     started = time.monotonic()
     value = update_dotfiles_process.git_value("rev-parse", "--git-path", "index")
     if value is None:
@@ -391,8 +363,6 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
     index = pathlib.Path(value)
     if not index.is_absolute():
         index = update_dotfiles_runtime.DOTFILES_ROOT / index
-    # 標準ロックが存在する間は、保持者（gitの一時的な操作を含む）の解放を待つ。
-    # 待機せずに見送るのは、merge・rebaseなどの操作状態と、gitのプロセスを判定できない場合だけとする。  pyfltr: allow-comment
     wait_deadline = started + stale_lock.lock_wait_seconds(None if timeout is None else float(timeout))
     lock = index.with_name(index.name + ".lock")
     try:
@@ -411,7 +381,6 @@ def update_git_with_recovery(step_no: int, total: int, *, timeout: int | None, p
                         return _update_to_published_head(published_head)
                     remaining = None if timeout is None else max(timeout - (time.monotonic() - started), 1.0)
                     return _update_owned_git(step_no, total, timeout=remaining)
-            # 確認からロックまでの間に始まったgitは、他のgitを妨げないようロックを放してから待ち直す。  pyfltr: allow-comment
             if isinstance(operation, str) or time.monotonic() >= wait_deadline:
                 return _skip_git_update("ロック取得前に開始したGit操作が進行中", operation)
     except stale_lock.LockBusy as busy:
@@ -447,7 +416,6 @@ def _update_to_published_head(published_head: str) -> int:
             f"対象checkoutで公開OID（{published_head}）が未解決",
             action="対象checkoutでgit fetchを実行し、追跡refが公開OIDを含むことを確かめてから再実行してください。",
         )
-    # 追跡先が公開OIDより先へ進んでいても、fast-forwardは公開OIDまでなので未検証のcommitは入らない。  pyfltr: allow-comment
     if git_value("merge-base", upstream_head, published_head, local_only=True) != published_head:
         return _skip_git_update(
             f"追跡先の取得済みOID（{upstream_head}）が公開OID（{published_head}）を含まない",
@@ -466,7 +434,6 @@ def _update_to_published_head(published_head: str) -> int:
         return _skip_git_update("HEADを解決できない", action=_LOG_GUIDANCE)
     merge_base = git_value("merge-base", head, published_head, local_only=True)
     if merge_base == published_head and head != published_head:
-        # push前の統合を残すためHEADを戻さず、配布物はpost-applyが公開OIDから作る。  pyfltr: allow-comment
         update_dotfiles_runtime.logger.info("HEAD（%s）が公開OID（%s）より先行しているためHEADを保つ", head, published_head)
         return 0
     if merge_base != head:
@@ -479,7 +446,6 @@ def _update_to_published_head(published_head: str) -> int:
 
 
 def _update_owned_git(step_no: int, total: int, *, timeout: float | None) -> int:
-    """所有区間内で更新し、競合時は復旧参照を保持して上流へ合わせる。"""
     if update_dotfiles_runtime.update_index is None:
         raise RuntimeError("Git更新にはindexの所有が必要です")
     if not update_dotfiles_stashing.sweep_backups():
@@ -560,7 +526,6 @@ def _pull_over_saved_changes(
     upstream: str,
     original_head: str,
 ) -> int:
-    """未コミット内容を退避して取得し、作業ツリーへ戻す。中断は取得の間だけ受け付ける。  pyfltr: allow-comment"""
     suffix = f"{time.time_ns()}-{os.getpid()}"
     edits_label = f"update-dotfiles-{suffix}-edits"
     stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if dirty else None
@@ -577,7 +542,6 @@ def _pull_over_saved_changes(
             _restore_after_interrupt(stash_ref, label=edits_label, branch=branch, original_head=original_head)
         raise
     except update_dotfiles_process.GitReclaimError:
-        # 残ったgitが作業ツリーを書き換えうるため復元せず、所在だけを伝える。  pyfltr: allow-comment
         if stash_ref is not None:
             update_dotfiles_stashing.record_saved_worktree(stash_ref, branch=branch)
         raise

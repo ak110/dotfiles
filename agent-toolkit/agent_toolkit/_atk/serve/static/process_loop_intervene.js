@@ -2,7 +2,6 @@ import {BASE_PATH, formatDisplayTime, interruptedByShutdown, requireAnswer, setB
 import {writeRequest} from "./write_request.js";
 import {bindFormDraft} from "./drafts.js";
 
-// process-loop画面から、`atk wi process-loop tell`と同じ伝言を送る。  // pyfltr: allow-comment
 const form = document.getElementById("process-loop-intervene-form");
 const request = document.getElementById("process-loop-intervene-text");
 const result = document.getElementById("process-loop-intervene-result");
@@ -13,14 +12,8 @@ const destination = document.getElementById("process-loop-tell-destination");
 const TELL_API = `${BASE_PATH}/api/process-loop/tell`;
 const RELEASE_COMMAND = "atk wi process-loop tell --release";
 let sending = false;
-// pyfltr: allow-comment 結果の欄が示している伝言（ID、送信時に分かった届く範囲、確かめるボタン）。
-// pyfltr: allow-comment 照会の応答はこれと一致する時だけ反映し、後から送った伝言の結果を古い応答で上書きしない。
 let shown = null;
-// pyfltr: allow-comment 画面が表示している場所（`host`は接続の値、`address`は伝言の宛先、`name`は場所の選択肢での名前）。
-// pyfltr: allow-comment 一覧が無い時（1か所だけ）は`name`がnull、動いている場所が無ければ全体がnull。どちらも送り先を選ぶ余地が無いため、宛先を付けず示さない。
 let place = null;
-// pyfltr: allow-comment 場所の切り替えの応答を待つ間は、宛先が決まらないため1か所宛ての伝言を止める。
-// pyfltr: allow-comment 続けて守る指示は全部の場所へ届き、選んだ場所に依らないため止めない。
 let switching = false;
 
 function showDestination() {
@@ -31,7 +24,6 @@ function showDestination() {
   )));
 }
 
-// pyfltr: allow-comment 送信中もボタンは無効にせず処理中の印を出し、フォーカスを保つ。
 function setSending(value) {
   sending = value;
   setBusy(tellSubmit, value);
@@ -42,9 +34,6 @@ function syncSubmit() {
   tellSubmit.disabled = !sending && switching && !keep.checked;
 }
 
-// pyfltr: allow-comment levelはsuccess・warning・errorのどれか。
-// pyfltr: allow-comment 伝言のIDやホスト名を途中で折らないよう、文中の識別子を共通の部品で包む。
-// pyfltr: allow-comment actionは結果の後ろに置くボタン。同じボタンが既に欄にあれば文だけを替え、ボタンのフォーカスを保つ。
 const resultText = document.createElement("span");
 function showResult(message, level, action = null) {
   resultText.replaceChildren(...textWithIdentifiers(message));
@@ -59,9 +48,6 @@ function failureText(prefix, response, body) {
   return interruptedByShutdown(body) ? body.error : `${prefix}: ${body.error ?? `HTTP ${response.status}`}`;
 }
 
-// pyfltr: allow-comment `atk wi process-loop tell --status`と同じ区分で配達の状態を言い表す。
-// pyfltr: allow-comment 配達の印は届ける役のスーパーバイザーが決まった印であり、オーケストレーターが受け取って処置したことは示さない。
-// pyfltr: allow-comment 場所の一覧が無い時に送り、届いた場所も1つなら、場所を見分ける必要が無いためホスト名だけで示す。
 function deliveryText(entry, status) {
   const places = status.places ?? [];
   const brief = !entry.listed && places.length < 2;
@@ -75,8 +61,6 @@ function deliveryText(entry, status) {
   return entry.destination ? `未配達（宛先: ${entry.destination}）。` : "未配達。";
 }
 
-// pyfltr: allow-comment 送信時に分かった届く範囲の注意。remoteが無いことは照会で変わらないため残し、
-// pyfltr: allow-comment pushできていない注意は、配達の印が付いた（受付が他のホストへ届いた）時だけ外す。
 function reachNotes(entry, status) {
   if (!entry.hasRemote) return ["private-notesにremoteが無いため、serveのホストのスーパーバイザーにしか届きません。"];
   if (!entry.pushed && status.state === "undelivered") {
@@ -90,7 +74,6 @@ function showDelivery(entry, status) {
   const release = entry.keep && status.state !== "withdrawn" ? `解除: ${RELEASE_COMMAND} ${entry.id}` : "";
   const level = notes.length ? "warning" : "success";
   shown = entry;
-  // pyfltr: allow-comment 同じ伝言の照会では既存のボタンを使い続け、押した後のフォーカスの位置を保つ。
   showResult(`伝言${entry.id}を送りました。状態: ${deliveryText(entry, status)}${notes.join("")}${release}`, level, entry.check);
 }
 
@@ -99,8 +82,6 @@ function showCheckError(entry, message) {
   showResult(`伝言${entry.id}の配達を確認できませんでした: ${message}`, "error", entry.check);
 }
 
-// pyfltr: allow-comment 配達はオーケストレーターのturnの区切りで後から起きるため、結果の行から何度でも確かめ直せるようにする。
-// pyfltr: allow-comment 照会中もボタンは無効にせず（フォーカスを失わせない）、二重の照会だけを止める。
 function checkButton(entry) {
   const check = document.createElement("button");
   check.type = "button";
@@ -127,14 +108,11 @@ async function checkDelivery(entry) {
     entry.checking = false;
     setBusy(entry.check, false);
   }
-  // pyfltr: allow-comment 照会の間に結果の欄が別の伝言か別の操作の結果へ替わっていれば、古い応答を捨てる。
   if (shown !== entry) return;
   if (failure === null) showDelivery(entry, status);
   else showCheckError(entry, failure);
 }
 
-// pyfltr: allow-comment 送信中も入力欄は操作できるため、送った値を控えて結果の表示に使い、
-// pyfltr: allow-comment 応答を待つ間にユーザーが変えた入力は、送信後の片付けで消さない。
 async function tell() {
   let message;
   const text = request.value;
@@ -183,8 +161,6 @@ async function send(event) {
   } finally {
     setSending(false);
   }
-  // pyfltr: allow-comment 送信中に他へフォーカスを移していなければ、
-  // pyfltr: allow-comment 送った伝言の「配達を確認」へ、送れなければ押したボタンへ戻す。
   if ([null, document.body, tellSubmit].includes(document.activeElement)) (next ?? tellSubmit).focus();
 }
 
@@ -193,6 +169,9 @@ const draft = bindFormDraft({key: "intervene", controls: [request, keep], before
 keep.addEventListener("change", () => {
   syncSubmit();
   showDestination();
+});
+document.addEventListener("atk-loop-status", ({detail}) => {
+  document.getElementById("process-loop-tell-stopped").hidden = !detail.stopped;
 });
 document.addEventListener("atk-loop-place", ({detail}) => {
   switching = Boolean(detail?.switching);

@@ -11,7 +11,7 @@ from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import mcp_environment, session_review
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS, question_message
+from agent_toolkit._testing.wi_bodies import question_message
 
 _REPO = "github.com/test/package"
 _STORAGE = sync.Storage(local_only=True)
@@ -58,7 +58,7 @@ def test_weekly_result_uwi_records_slot(notes, monkeypatch, question_type, repor
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, "research@2026-11-22")
     labels = ("推奨の提案を全て採用", "回答欄に書いた提案IDだけ採用", "全て見送る")
     message = (
-        f"---\nrun_skill_report: true\n---\n# 提案一覧\n\n提案\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+        "---\nrun_skill_report: true\n---\n# 提案一覧\n\n提案\n\n## 背景\n\n一覧が長い。"
         if report
         else question_message(
             "提案をどう扱いますか？",
@@ -119,7 +119,6 @@ def test_different_drafts_with_same_proposal_id_are_rejected_before_saving(notes
 @pytest.mark.parametrize("source", ["run-skill", "agent", None])
 @pytest.mark.parametrize("question_type", ["post-approval", "report"])
 def test_weekly_report_completes_slot_however_its_origin_is_written(notes, monkeypatch, scope, source, question_type):
-    """起動単位や`source`の書き方によらず、週次の実行が保存した報告で回を完了する。  pyfltr: allow-comment"""
     slot = "architecture@2026-11-22"
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, slot)
@@ -146,7 +145,6 @@ def test_weekly_report_completes_slot_however_its_origin_is_written(notes, monke
 
 @pytest.mark.parametrize("source", ["run-skill", "session-review", None])
 def test_question_saved_before_the_report_does_not_complete_the_slot(notes, monkeypatch, source):
-    """報告の前に保存する質問だけで回を完了とすると、その後に止まった時に報告が失われる。  pyfltr: allow-comment"""
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, "architecture@2026-11-22")
     monkeypatch.setenv(

@@ -30,7 +30,7 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 | --- | --- | --- |
 | 担当のDB（IDが`a2-`で始まる担当） | `agents-runner/state.db`（SQLite）。`atk agents show <担当のID>`で読む | 担当の状態、依頼、結果、持ち主、会話のID |
 | 担当のプロセスの起動のログ | `agents-runner/runner.log`と`agents-runner/steward.log` | 担当のプロセスか、それを始める常駐が起動できなかった理由 |
-| 共通の診断ログ | 診断ログのディレクトリ直下の`agents-server.log`と、存在するバックアップ`agents-server.log.1`〜`.3` | 起動ごとの`engine`・`launch_kind`・`model_type`、初期化の成否とリトライ、状態遷移（`session_transition`）、開始・終了時の稼働数とホストの資源（`resource_snapshot`） |
+| 共通の診断ログ | 診断ログのディレクトリ直下の`agents-server.log`と、存在するバックアップ`agents-server.log.1`〜`.3` | 起動ごとの`engine`・`launch_kind`・`model_type`、初期化の成否とリトライ、状態遷移（`session_transition`） |
 | 起動単位の終了診断 | `agents-server-instances/<server_instance>.jsonl`。中断を返す`show`・`atk agents show`・`atk agents wait`の`error.diagnostics.path`や`interrupted_turns[].diagnostics.path`が同じファイルを指す | 起動時の`pid`・`cwd`・`parent_connection_log`、受信シグナル、標準入力の終端、停止で中断したturn、正常・例外終了、ランチャーが観測した終了コードと標準エラー末尾。`diagnostics.status`の`incomplete`はサーバーとランチャーの双方が記録を終えられずに終了したこと、`not_collected`は記録の開始前に中断したことを示す。転送側の要求単位の失敗と異常終了は名前に`-forwarder-`を含むファイル（`writer`は`forwarder`）にある |
 | 古い版の管理サービスの起動診断 | `state_dir/services/agents-server/<generation>.stderr.log`と世代ごとのready JSON。受付世代は同じ領域の`generations.json`の`current`。Windowsでは昇格状態に応じて`agents-server-standard`（非昇格）か`agents-server-elevated`（昇格） | 新しい受付世代の起動の成否。診断supervisorがserviceの終了状態と標準エラー末尾（16KiB）を残す |
 | 委譲先CLIの診断ログ | `delegate-debug/<UTC時刻>-<セッション識別子>-<launch_kind>.log`（初期化に失敗した起動はセッション識別子を含まない） | SessionStartフックの完了、MCPサーバーへの接続、機能フラグの取得、skillsの送信、`[engine] turn 1 start`への到達、セッション間メッセージの保留 |
@@ -64,19 +64,6 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 待つか、どこで続けるかの方針は`atk config usage --json`の`allocation.limits`で、対象の`engine`の`wait`・`continue_with`・`origin`を確かめる。
 別の候補へ引き継いだ会話は、`error`の`configuredModelChanged`と`usageLimit`を持つ失敗で終わる。
 待機の設計は[design-agents-server-runtime.md](design-agents-server-runtime.md)にある。
-
-## 資源記録の読み方
-
-- `resource_snapshot`は、記録時刻、ルートセッションID・セッションID、turn番号で各セッションの状態遷移ログと比べる。
-- `running_total`・`running_by_root`は同じ状態ディレクトリで観測した実行中のセッション数で、待機中のプロセスや孫も数える。
-  `running_by_root`には実行中が1件以上のルートだけが載る（0件なら空のオブジェクト）。
-  自身が数に入るのはセッション開始時の記録だけで、稼働中のセッションへの追送は既存の開始記録の続きとして扱う。
-- `counts_complete`が`false`なら集計が不完全で、確定値は`null`、読めた範囲の数が`observed_running_*`に入る。
-  読めた範囲が0件でも全体の0件は確定しない。
-  読取失敗の理由は`state_read_failures`にある。
-- `load_average_1_5_15`・`available_memory_bytes`はホスト全体の値である（Windowsではロードアベレージを取らず理由を残す）。
-  非アトミックに取った値なので、個々のセッションの影響や因果は同じ条件の比較で確かめる。
-- `resource_snapshot_failed`は計測自体の失敗で、セッション本体の失敗と区別する。
 
 ## 共通ログの回転と保持
 

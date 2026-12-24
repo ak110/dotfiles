@@ -20,7 +20,6 @@ def test_image_names_do_not_tell_the_side_or_the_case() -> None:
     for (case, side), label in labels.items():
         assert case not in label
         assert side not in label
-    # pyfltr: allow-comment 前後が常に同じ順に並ぶと、名前の番号から前後が分かる。
     assert len({labels[case.id, "before"] < labels[case.id, "after"] for case in cases}) == 2
 
 

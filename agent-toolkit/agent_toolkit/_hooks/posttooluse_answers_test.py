@@ -1,5 +1,3 @@
-"""posttooluse_answersの契約テスト。"""
-
 import json
 import pathlib
 

@@ -19,6 +19,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _open_filters,
     _open_question,
+    _pause_clock,
+    _step_read_retry,
     _wait_connected,
     _wait_read_retry,
     _wait_screen_requests_consumed,
@@ -227,7 +229,6 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
         await page.locator("#source-filter").select_option("human")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("source: human")
-    # pyfltr: allow-comment implementとadd-awi-by-userは、sourceが一致する投入元の項目だけを出す。
     async with page.expect_response(
         lambda response: response.url.endswith(
             "/api/entries?type=awi&status=active&answered=all&period=all&source=implement&page=1"
@@ -299,12 +300,10 @@ async def test_search_input_switches_to_search_mode_without_opening_filters(brow
     for width in (1366, 390, 320):
         await page.set_viewport_size({"width": width, "height": 700})
         await expect(filters).to_be_hidden()
-        # pyfltr: allow-comment 入力で条件検索へ移るが、条件の欄は開かず一覧の位置を動かさない。
         await search.press("a")
         await expect(search_mode).to_be_checked()
         await expect(filters).to_be_hidden()
         await expect(search).to_be_focused()
-        # pyfltr: allow-comment 条件検索を選び直すと条件の欄を開く。
         await search_mode.click()
         await expect(filters).to_be_visible()
         await page.locator("#state-filter").select_option("inbox")
@@ -335,6 +334,9 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
             f"---\ntype: uwi\nstate: {state}\ntarget_repo: fixture/repo\n---\n\n## 質問\n\n対照\n",
             encoding="utf-8",
         )
+    _entry_path(browser_harness.root, "muted-ordinary.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: fixture/repo\n---\n\n# 対照\n", encoding="utf-8"
+    )
     await page.emulate_media(color_scheme=theme)
     await page.goto(browser_harness.base_url + "/")
     await _open_filters(page)
@@ -349,6 +351,8 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
       }
     }"""
     active_background = await active.evaluate(effective_background)
+    ordinary = page.get_by_role("row").filter(has=page.locator('.entry-select[data-key="muted-ordinary.md"]'))
+    ordinary_background = await ordinary.evaluate(effective_background)
     await playwright.async_api.expect(muted).to_have_count(2)
     await playwright.async_api.expect(page.get_by_text(re.compile(r"^表示中: \d+件"))).to_have_count(0)
     await playwright.async_api.expect(
@@ -362,7 +366,7 @@ async def test_terminal_rows_are_muted_but_keep_their_status_and_action(
         await playwright.async_api.expect(card).to_have_attribute("data-terminal", "true")
         await playwright.async_api.expect(card.locator(".state-badge")).to_have_text(state)
         resting = await card.evaluate(effective_background)
-        assert resting != active_background
+        assert resting not in {active_background, ordinary_background}
         await card.hover()
         hovered = await card.evaluate(effective_background)
         assert hovered != resting
@@ -409,6 +413,29 @@ async def test_clear_conditions_is_only_available_in_search_even_before_initiali
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_an_empty_result_offers_one_clear_button_whether_the_conditions_are_open_or_closed(
+    browser_harness: _BrowserHarness,
+) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + "/")
+    await _wait_connected(page)
+    buttons = page.get_by_role("button", name="条件をクリア", exact=True)
+    search = page.get_by_label("ワークアイテムを検索", exact=True)
+    await search.fill("一致しない語")
+    await expect(page.locator("#empty-state")).to_be_visible()
+    await expect(page.locator("#wi-filter-options")).to_be_hidden()
+    await expect(buttons).to_have_count(1)
+    await expect(page.locator("#empty-clear-button")).to_be_visible()
+    await page.locator("#wi-mode-search").evaluate("input => input.click()")
+    await expect(page.locator("#wi-filter-options")).to_be_visible()
+    await expect(buttons).to_have_count(1)
+    await buttons.click()
+    await expect(page.locator("#entry-list .entry-select").first).to_be_visible()
+    await expect(page.locator("#clear-filters-button")).to_be_focused()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     old_name = f"{datetime.datetime.now() - datetime.timedelta(days=40):%Y%m%d-%H%M%S}-001.md"
@@ -437,7 +464,6 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     conditions = page.locator("#wi-effective-conditions")
     await playwright.async_api.expect(conditions).to_be_hidden()
-    # pyfltr: allow-comment 条件の欄を閉じたまま条件が効く時だけ、一覧の先頭に条件を示す。
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("過去の採用項目")
     await playwright.async_api.expect(conditions).to_be_visible()
     await page.get_by_role("radio", name="条件検索", exact=True).click()
@@ -466,7 +492,6 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
 
 
 async def _tab_to_filters(page: playwright.async_api.Page) -> None:
-    """検索欄から、同じ行の操作を順に通って条件の欄へ進む。  pyfltr: allow-comment"""
     toolbar = page.locator("#wi-page-toolbar button")
     for index in range(await toolbar.count()):
         if await toolbar.nth(index).is_visible():
@@ -491,7 +516,6 @@ async def test_clear_search_preserves_keyboard_position(
     await search.fill("検索結果にない語" if source == "empty" else "編集対象")
     await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
     if source != "empty":
-        # pyfltr: allow-comment 入力では条件の欄を開かないため、条件検索を選んで欄を開いてからクリアする。
         await page.locator("#wi-mode-search").click()
     button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
     await button.focus()
@@ -508,10 +532,10 @@ async def test_clear_search_preserves_keyboard_position(
         await _tab_to_filters(page)
 
 
-@pytest.mark.parametrize(("width", "height", "filters_open"), [(1366, 900, False), (390, 844, True), (320, 450, False)])
+@pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
-    browser_harness: _BrowserHarness, width: int, height: int, filters_open: bool
+    browser_harness: _BrowserHarness, width: int, height: int
 ) -> None:
     page = browser_harness.page
     await page.set_viewport_size({"width": width, "height": height})
@@ -534,8 +558,6 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
         else:
             await route.continue_()
 
-    if filters_open:
-        await _open_filters(page)
     await search.focus()
     for _ in range(28):
         if await button.evaluate("element => element === document.activeElement"):
@@ -546,8 +568,9 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
 
     pattern = "**/api/entries?*"
     await page.route(pattern, fail_normal_list)
+    await _pause_clock(page)
     await page.keyboard.press("Enter")
-    await _wait_read_retry(lambda: failures)
+    await _step_read_retry(page, lambda: failures)
     error = page.get_by_text("WI一覧を取得できません。", exact=True)
     await playwright.async_api.expect(error).to_be_visible()
     await playwright.async_api.expect(rows).to_have_count(0)
@@ -555,6 +578,7 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await playwright.async_api.expect(button).to_be_focused()
     await page.unroute(pattern, fail_normal_list)
     await page.keyboard.press("Enter")
+    await page.clock.run_for(3_000)
     await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
     await playwright.async_api.expect(error).to_be_hidden()
     await playwright.async_api.expect(button).to_be_hidden()
@@ -753,9 +777,9 @@ async def test_detail_focus_falls_back_after_answer_filter_and_delete(
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     await page.keyboard.press("Escape")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
-    await playwright.async_api.expect(page.locator("#empty-clear-button")).to_be_focused()
+    await playwright.async_api.expect(page.locator("#clear-filters-button")).to_be_focused()
 
-    await page.locator("#empty-clear-button").click()
+    await page.locator("#clear-filters-button").click()
     awi_row = page.locator('#entry-list .entry-select[data-kind="awi"]').filter(has_text="awi.md")
     await awi_row.click()
     detail = page.locator("#detail-dialog")

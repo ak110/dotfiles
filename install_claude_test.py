@@ -1,5 +1,3 @@
-"""単体インストーラー（agent-basicsだけを導入する）の公開契約を検証する。"""
-
 import codecs
 import os
 import pathlib
@@ -15,7 +13,6 @@ from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa:
 
 @pytest.mark.parametrize("kind", installer_runners())
 def test_without_basics_only_refuses_and_changes_nothing(kind: str, tmp_path: pathlib.Path, raw_base_url: str) -> None:
-    """agent-toolkitの単体導入は非対応のため、--basics-only無しの起動はCLIを呼ばず案内して終了コード2で止まる。"""
     home = tmp_path / "home"
     home.mkdir()
     stub_bin, stub_log = make_command_stubs(tmp_path)
@@ -59,7 +56,6 @@ def test_basics_only_preserves_rules_and_home_operations(kind: str, tmp_path: pa
 @pytest.mark.parametrize("kind", installer_runners())
 @pytest.mark.parametrize("fault", ["", "add", "version", "enabled", "skills"])
 def test_basics_install_verifies_update_and_retains_previous_caches(kind: str, tmp_path: pathlib.Path, fault: str) -> None:
-    """basics更新の成功・失敗を検収し、CLIが削除する既存cacheを全版復旧する。"""
     home = tmp_path / "home"
     home.mkdir()
     cache = home / ".codex/plugins/cache/ak110-dotfiles/agent-basics"
@@ -122,7 +118,6 @@ for line in sys.stdin.buffer:
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要")
 def test_marketplace_migration_reaches_codex_from_a_utf8_console(tmp_path: pathlib.Path) -> None:
-    """コンソールの入力がUTF-8でも、codexへの最初の要求にBOMを付けない。  pyfltr: allow-comment"""
     (tmp_path / "server.py").write_text(_CODEX_SERVER, encoding="utf-8")
     (tmp_path / "codex.cmd").write_text(f'@"{sys.executable}" "{tmp_path / "server.py"}"\n', encoding="utf-8")
     script = tmp_path / "migrate.ps1"

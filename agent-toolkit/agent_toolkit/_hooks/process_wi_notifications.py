@@ -1,5 +1,3 @@
-"""巡回の開始時集合とローカルに取り込まれたWIを比べ、未通知の変化を届ける。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -85,7 +83,6 @@ def _route_answers(
             if submitter == session_id or submitter in (active_submitters or ()):
                 pending[key] = answer
                 continue
-            # 生存判定の間に投入元が受領して終了した場合も、巡回へは重ねて通知しない。  # pyfltr: allow-comment
             if _uwi_answers.delivered(session_state.read_state(submitter), token):
                 continue
         result[key] = line
@@ -115,7 +112,8 @@ def build_notice(session_id: str) -> QueueNotice | None:
             current = live.get(_STATE_KEY, {})
             same_index = current.get("notes") == str(notes) and stamp == current.get("stamp")
             if same_index:
-                # 投入元の終了・受領はindexを変更しないため、前回保留した回答の宛先だけ判定し直す。  # pyfltr: allow-comment
+                # 投入元の終了・受領はindexを変更しないため、前回保留した回答の宛先だけ判定し直す。
+                # pyfltr: allow-comment(判断の理由)
                 result: dict[str, list[str]] = {}
                 answers = current.get("pending_answers", {})
             else:
@@ -145,7 +143,6 @@ def build_notice(session_id: str) -> QueueNotice | None:
                 }
             )
     except ActionableError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, filelock.Timeout, SystemExit:
-        # 走査に失敗したWIキューの状態は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
         return None
 
     return QueueNotice(wi_queue_changes(changes=list(result.values()), guidance=guidance), receipt, full_guidance)

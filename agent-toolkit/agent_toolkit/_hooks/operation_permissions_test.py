@@ -1,5 +1,3 @@
-"""UWIの通常投入・回答保存から設定PreToolUseの実際の許可応答までを通す。"""
-
 from __future__ import annotations
 
 import datetime
@@ -100,7 +98,6 @@ def test_uwi_creation_answer_and_pretooluse(
     reason_text = "[出所: なし] 実行主体は自分の操作を承認できない。"
     choices = (request["allow_choice"], "拒否する")
     if legacy:
-        # 旧形式で保存済みの、frontmatterに要求を持たないUWIの互換を確かめる。  # pyfltr: allow-comment
         filename = "20261115-000000-001.md"
         legacy_path = entries.entry_path(notes, filename)
         legacy_path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,5 +1,3 @@
-//! 状態ディレクトリの解決と状態ファイルの読込・検証。
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +7,6 @@ use serde_json::{Map, Value};
 
 use super::{ApiError, Session, StateFile, HEARTBEAT_EXPIRY_SECONDS, STATE_VERSION};
 
-/// OS種別と環境変数からルートsessionの状態ディレクトリを解決する。
 pub(crate) fn state_directory(
     os: &str,
     env: impl Fn(&str) -> Option<String>,
@@ -64,7 +61,6 @@ pub(super) fn valid_session_id(session_id: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
 }
 
-/// 指定ディレクトリ内の状態ファイルを全て読み、解釈できるものだけを返す。
 pub(crate) fn read_state_files(directory: &Path) -> Vec<StateFile> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
@@ -122,10 +118,6 @@ pub(super) fn has_result(directory: &Path, session: &Session) -> bool {
         })
 }
 
-/// 終了sessionは未回収の結果があるか、稼働中の子孫へつながる場合だけ残す。
-///
-/// 子孫の判定は全状態ファイルの親子関係を解決した後に行う。
-/// 親自身の結果回収だけで行を除くと、稼働中の孫が親を失った行として残る。
 pub(super) fn retain_displayed_sessions(
     files: &mut [StateFile],
     mut result_exists: impl FnMut(&Session) -> bool,
@@ -142,10 +134,6 @@ pub(super) fn retain_displayed_sessions(
     }
 }
 
-/// 稼働中のsessionを子孫に持つsession識別子を返す。
-///
-/// 状態ファイルの`host_session_id`はそのファイルのsessionを起動した親を指す。
-/// 生存の印が失効したファイルは解釈の段階で除かれ、稼働の根拠にならない。
 fn live_descendant_hosts(files: &[StateFile]) -> HashSet<String> {
     let mut live = HashSet::new();
     loop {
@@ -213,7 +201,6 @@ fn optional_string(object: &Map<String, Value>, key: &str) -> Option<Option<Stri
     }
 }
 
-/// 不在とnullを空文字として受理し、文字列以外だけを解釈失敗として返す。
 fn absent_as_empty_string(object: &Map<String, Value>, key: &str) -> Option<String> {
     match object.get(key) {
         None | Some(Value::Null) => Some(String::new()),
@@ -239,7 +226,7 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
         model,
         effort,
         fast_mode: object.get("fast_mode").and_then(Value::as_bool),
-        // 更新前から動く`agents_server`が書く行も表示するため、任意項目とする。  pyfltr: allow-comment
+        // 更新前から動く`agents_server`が書く行も表示するため、任意項目とする。 pyfltr: allow-comment(判断の理由)
         connection: object
             .get("connection")
             .and_then(Value::as_str)
@@ -247,9 +234,9 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
         launch_kind: required_string(object, "launch_kind")?,
         status: required_string(object, "status")?,
         progress: required_string(object, "progress")?,
-        // `last_action`は任意項目とする。長命なMCPサーバープロセスは起動時に読み込んだ
-        // モジュールを保持し続けるため、statuslineだけが先に更新される間は
-        // この項目がない状態ファイルが書き込まれ続ける。必須項目にすると、その間は行を表示できない。
+        // 長命なMCPサーバープロセスは起動時に読み込んだモジュールを保持し続けるため、statuslineだけが先に更新される間は
+        // この項目がない状態ファイルが書き込まれ続ける。
+        // 必須項目にすると、その間は行を表示できない。 pyfltr: allow-comment(判断の理由)
         last_action: absent_as_empty_string(object, "last_action")?,
         label: required_string(object, "label")?,
         started_at: required_string(object, "started_at")?,

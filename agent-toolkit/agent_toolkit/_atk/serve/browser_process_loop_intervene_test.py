@@ -1,5 +1,3 @@
-"""process-loop画面の依頼文の書きかけと、狭い画面で状況欄を低く保つことを実ブラウザーで確かめる。  pyfltr: allow-comment"""
-
 import os
 import pathlib
 
@@ -23,7 +21,6 @@ pytestmark = [pytest.mark.browser]
 
 
 def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
-    """要打ち手が1件だけの、要因を全て確認できた状況にそろえる。  pyfltr: allow-comment"""
     _record_lanes({"lane-1": frozenset({"20261207-010000-000.md", "20261207-010000-001.md"}), "lane-2": frozenset()})
     monkeypatch.setattr(process_loop_status, "clock", lambda: 1_796_562_000)
     monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: process_loop_status.History({}, {}))
@@ -47,7 +44,6 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
         narrow = await _status_layout(page)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-390x844.png")
-        # pyfltr: allow-comment 稼働と進捗を縦に並べても、ログの表示に画面の半分以上を残す。
         assert narrow["appTop"] <= 844 / 2
         _assert_status_is_compact(narrow)
 
@@ -59,7 +55,6 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-intervene-390x844.png")
 
-        # pyfltr: allow-comment 1280px幅でも、状況欄は低いままにする。
         await page.set_viewport_size({"width": 1280, "height": 800})
         await expect(intervene).to_be_visible()
         wide = await _status_layout(page)
@@ -73,7 +68,6 @@ async def test_narrow_status_is_short_and_keeps_its_height_on_the_intervene_tab(
 async def test_draft_stays_while_another_tab_is_read(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """書きかけの依頼文は、ログを読みに行って戻っても残る。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _steady_status(monkeypatch)
     expect = playwright.async_api.expect

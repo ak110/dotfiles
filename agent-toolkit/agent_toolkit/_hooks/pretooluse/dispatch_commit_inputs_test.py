@@ -1,5 +1,3 @@
-"""dispatch_commit_inputsの契約テスト。"""
-
 import json
 import pathlib
 import shlex
@@ -58,7 +56,6 @@ def test_codex_commit_input_checks_format_without_blocking(
 def test_claude_commit_does_not_judge_unresolved_message_inputs(
     capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path, command: str
 ) -> None:
-    """実行位置が不明な相対パスの本文と、メッセージに作用しうる語の未知語は、従来どおり判定しない。"""
     (tmp_path / "message.txt").write_text("fix: 変更\n", encoding="utf-8")
 
     assert pretooluse.main(json.dumps(_claude_commit_hook_payload(tmp_path, command))) == 0

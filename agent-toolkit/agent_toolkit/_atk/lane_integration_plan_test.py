@@ -1,5 +1,3 @@
-"""計画の保存と切り離したレーンの統合を、実際のGitリポジトリで通して確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -26,7 +24,6 @@ _ATK = [sys.executable, "-m", "agent_toolkit.atk"]
 def _prepare(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, pathlib.Path]:
-    """2件のWIを割り当てたレーン、private-notes、計画の作業先を用意する。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     assign_wis(record, _WI, _OTHER_WI)
@@ -75,7 +72,6 @@ def test_lane_with_saved_plan_integrates_twice(
         git_repository.run_git(notes, "remote", "set-url", "origin", str(tmp_path / "unreachable"))
     _lists(capsys, "commit", source)
     if change == "sync-failed":
-        # 統合先の公開担当の判定は同期を要するため、保存の直後の失敗だけを再現する。  # pyfltr: allow-comment
         git_repository.run_git(notes, "remote", "set-url", "origin", str(tmp_path / "remote"))
     saved = notes / "plans" / "2026" / "10" / _NAME
     for index, wi in enumerate((_WI, _OTHER_WI)):
@@ -100,7 +96,6 @@ def test_lane_with_saved_plan_integrates_twice(
 def test_findings_added_after_save_keep_earlier_findings(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane: str
 ) -> None:
-    """保存した後の指摘の記録は、空の表を作らずに取り直しを案内し、前回の指摘を失わせない。  pyfltr: allow-comment"""
     repo, record, notes, working = _prepare(tmp_path, monkeypatch, capsys)
     if lane == "plan":
         source, table = _working_plan(working, record["worktree"])
@@ -152,15 +147,13 @@ def test_unsaved_plan_is_reported_without_stopping(
     before = source.read_bytes(), review.read_bytes()
     head = _commit(record, _WI)
     args = _integration_args(record, repo, head)
-    before_review = [value for value in args if value not in {"--reviewed-head", head}]
-    code, _, stderr = _invoke(capsys, *before_review, "--check-only")
-    assert code == 0 and "計画が保存されずに残っている" not in stderr, "レビューの前は保存を求めない"
-    for options in (("--check-only",), ()):
-        code, result, stderr = _invoke(capsys, *args, *options)
-        assert code == 0, stderr
-        [line] = [line for line in stderr.splitlines() if "計画が保存されずに残っている" in line]
-        assert str(source) in line and unrelated.name not in line and unreadable.name not in line
-        assert "atk wi-processing-lists commit" in stderr
+    code, _, stderr = _invoke(capsys, *args, "--check-only")
+    assert code == 0 and "計画が保存されずに残っている" not in stderr, "渡す前の確認では保存を求めない"
+    code, result, stderr = _invoke(capsys, *args)
+    assert code == 0, stderr
+    [line] = [line for line in stderr.splitlines() if "計画が保存されずに残っている" in line]
+    assert str(source) in line and unrelated.name not in line and unreadable.name not in line
+    assert "atk wi-processing-lists commit" in stderr
     assert result["phase"] == "finalized"
     assert (source.read_bytes(), review.read_bytes()) == before
 
@@ -170,7 +163,6 @@ def test_unsaved_plan_is_reported_without_stopping(
 def test_integration_started_by_old_version_finishes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
 ) -> None:
-    """計画の保存で止まった旧い記録を、入力を渡さずに終えられる。  pyfltr: allow-comment"""
     repo, record, notes, working = _prepare(tmp_path, monkeypatch, capsys)
     source, _ = _working_plan(working, record["worktree"])
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
@@ -178,7 +170,6 @@ def test_integration_started_by_old_version_finishes(
     save = [*_ATK, "wi-processing-lists", "commit", str(source)]
     note = tmp_path / "note.md"
     note.write_text("{{integrated_head_short}}で統合した", encoding="utf-8")
-    # 旧い版の配布物は世代交代で消えているため、起動部分を今の版へ置き換えて実行する。  pyfltr: allow-comment
     gone = str(tmp_path / "generation-old" / "scripts" / "atk")
     adopt = [gone, "wi", "adopt", _WI, "--target-repo", str(repo), "--note-file", f"{{{{expand-file:{note}}}}}"]
     manifest = {
@@ -247,7 +238,6 @@ def test_lane_integrate_finalizes_after_one_temporary_wi_push_rejection(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "change").touch()
     head = git_repository.commit_all(worktree, f"レーンの成果\n\nWI: {_WI}")
-    # 採否は手元へ保存し、続くwi commitが送る。その送信が一時的な拒否から送り直す。  pyfltr: allow-comment
     prefix = [sys.executable, "-m", "agent_toolkit.atk", "wi"]
     adopt = [*prefix, "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
     monkeypatch.setattr(lane_treatments, "commands", lambda *_args: [adopt, [*prefix, "commit"]])

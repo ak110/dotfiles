@@ -1,8 +1,3 @@
-"""process-loop画面の終了待ちの操作を、実ブラウザーで表示・確認・送信・回復まで確かめる。  pyfltr: allow-comment
-
-実際の`atk wi process-loop stop`は起動せず、記録だけを書き換える。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +29,6 @@ _OVERFLOW = """dialog => [...dialog.querySelectorAll("*")]
 
 
 class _Cli:
-    """`stop --drain`・`--resume`の代わりに、手元の記録を書き換える。  pyfltr: allow-comment"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[str] = []
         self.error = ""
@@ -177,7 +170,6 @@ async def test_drain_is_confirmed_shown_and_resumed(
 async def test_shutdown_does_not_claim_the_request_failed(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """停止と重なった要求は、終わっている場合があるので、失敗と言い切らない。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _steady_status(monkeypatch)
     _Cli(monkeypatch)
@@ -228,7 +220,6 @@ async def test_shutdown_does_not_claim_the_request_failed(
 async def test_confirmed_place_that_stopped_is_not_replaced_by_another(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """選んだ別の場所だけを宛先にし、押した時に動いていなければ、手元の場所を止めない。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _steady_status(monkeypatch)
     cli = _Cli(monkeypatch)

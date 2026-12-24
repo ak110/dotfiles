@@ -1,9 +1,3 @@
-"""やり直しや形の修正を求める通知の判定器。通知が求めた行動を同じ対象で観測した時だけ実行とする。  pyfltr: allow-comment
-
-対象は通知以前の同じターンの呼び出しから決め、atkのサブコマンド、出現の少ないパス、通知本文が挙げる値などで照合する。
-見出しの範囲抽出の警告は同じ文書の全文取得を、帰属行の案内とcommitの遮断は必要な`Co-Authored-By:`の行を含むcommitを求める。
-"""
-
 from __future__ import annotations
 
 import collections

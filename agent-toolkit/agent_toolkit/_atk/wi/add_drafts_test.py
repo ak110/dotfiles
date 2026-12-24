@@ -23,7 +23,6 @@ def _drafts_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
         for index, message in enumerate(messages):
             path = tmp_path / f"draft-{index}.md"
             path.write_text(message, encoding="utf-8")
-            # 質問の入力（JSON）は--question-file、それ以外の原稿は--body-fileで渡す。  pyfltr: allow-comment
             argv.extend(("--question-file" if message.startswith("{") else "--body-file", str(path)))
         with pytest.raises(SystemExit) as result:
             atk.main(argv, home=tmp_path, now=_FIXED_DT)
@@ -45,7 +44,6 @@ def _draft(key: str, *, needs: str = "", proposal: str | None = None, reference:
 
 
 def _uwi_draft(key: str | None, *, needs: str = "") -> str:
-    """原稿の鍵と依存をfrontmatterに持つ質問の入力（JSON）を返す。  pyfltr: allow-comment"""
     metadata: dict[str, object] = {"key": key} if key is not None else {}
     if needs:
         metadata["needs"] = [needs]
@@ -183,7 +181,6 @@ def test_cli_rejects_detailed_marker_in_draft(
 def test_cli_takes_dependencies_from_the_shown_frontmatter(
     drafts: tuple[pathlib.Path, Callable[..., int]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`atk wi show`が出す`depends_on`を残した原稿を、そのまま投入できる。  pyfltr: allow-comment"""
     notes, add = drafts
     shown = _draft("A").replace("---\n", "---\ndepends_on:\n- before.md\n", 1)
 

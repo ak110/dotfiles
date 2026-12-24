@@ -16,7 +16,7 @@
 | `missing_token_records` | 最古の読めた記録より前に始まる週ではtrueとなる。この週の0は使用量0の証拠にならない |
 
 `first_pass` の `stage: ci`（公開CIの初回）は、`--only ci` か `--ci-failure-evidence` を指定したときだけ、GitHub Actionsの実行一覧から数える。
-会話の記録でCIを待ったかどうかは数え方に関わらず、誰も待たなかったpushも数える。
+誰も待たなかったpushも数える。
 対象は `atk config repos` に登録したGitHubのリポジトリで、`gh` で実行一覧と最初の試行を読み取れる権限が要る。
 数えるのは `push` イベントで起動したrunだけで、`pull_request`・`schedule`・`workflow_dispatch`・`release` などのrunは数えない。
 commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
@@ -30,7 +30,7 @@ commit・workflow・ブランチ・起動元リポジトリが同じrunのうち
 振り返りでCI失敗の原因を分類するときは、この欄が付いたrunを初回失敗の母数に含めない。
 実行一覧そのものを取得できなかったリポジトリのrunは、集計行にも `unknown_count` にも現れない。
 照会したリポジトリ、先行runを探すために期間の開始から前へ広げた日数（`lookback_days`）、取得できなかったリポジトリと理由は `cost-metrics-coverage` の `ci_runs`（`repositories`・`issues`）に示す。
-`--only ci` は進捗を標準エラーへ出し、標準出力の `cost-metrics-ci-period` に各期の初回失敗・初回未確定・セッション記録の取得状況をまとめる。
+`--only ci` は進捗を標準エラーへ出し、標準出力の `cost-metrics-ci-period` に各期の初回失敗・初回未確定をまとめる。
 初回失敗の `run_url` は、同じ期の `cost-metrics-week.first_pass[].units[]` の `ci_failure_evidence` を読むための照合キーである。
 2期で照会した一覧の共通欠測は `cost-metrics-ci-comparison-coverage` に出す。
 一覧の取得に欠けがあるときは、初回失敗と初回未確定を別々に数える。
@@ -38,8 +38,7 @@ commit・workflow・ブランチ・起動元リポジトリが同じrunのうち
 CIの比較では、前期は当期の開始直前まで、当期は指定した終了日時を含めて集計する。
 照会した範囲は、最も早い期間の開始の`lookback_days`日前から、最も遅い期間の終わりまでである。
 集計行がないことや `unknown_count` が0であることを、欠測なしと読まない。
-会話の記録でCIを待ったrunには、その記録を出典（`source`）として添え、実行レビューの管理表へ結び付く場合は `review_tables` に示す。
-集計行の `workflow` は出典の会話の作業の種類で、出典がないrunは `unknown` の行に入る。
+公開CIの集計行は週ごとに1つで、会話の記録とは結び付けない。
 GitHub Actionsのworkflow名は、各単位（`units[]`）の `work` の末尾にある。
 `--ci-failure-evidence` と `--only ci` では、初回が失敗したrunに外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
 GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJUnitのnode ID、同じcommitのhook設定を示す。
@@ -61,7 +60,8 @@ MCPは下限を含み上限を含まないため、連続する2期の比較で�
 終了だけが残った呼び出しは件数に加えない。
 開始だけが残った呼び出しは結果不明とし、記録の欠落数や対象期間より最古の記録が新しい場合は `cost-metrics-coverage` の `mcp_tool_calls` で区別する。
 `--only mcp` はMCPの計測行とそのカバレッジだけを返し、セッションや作業項目の記録を開かない。
-`--only ci` は公開CIの要約に加え、暦週の `first_pass` のうち公開CIとその失敗の証拠、セッション記録とCI実行一覧のカバレッジを返す。
+`--only ci` は公開CIの要約に加え、暦週の `first_pass` のうち公開CIとその失敗の証拠、CI実行一覧のカバレッジを返す。
+セッションや作業項目の記録は開かない。
 通常の全体集計にCI失敗の証拠を追加する場合は、従来どおり `--ci-failure-evidence` を使う。
 `--only efficiency` は、直近7日の予算・利用枠による起動待ちの秒数、採用の種類、現在の見送りを返す（定期の効率の点検が使う）。
 `--batch-observation` は非同期振り返りの起動区間ごとに、期待した工程の実施を確認・対象外・未観測・明確な未達を数える。

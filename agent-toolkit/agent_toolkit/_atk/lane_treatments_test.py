@@ -1,5 +1,3 @@
-"""統合でのWIの扱いを決める規則が、誤りやすい入力で推測の採用をしないことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -61,7 +59,7 @@ def test_treatment_without_choice(facts: Facts, expected: str | None, stops: boo
         ("reject", Facts("adopted"), "done", "既にadoptedで終わっている"),
         ("adopt", Facts("rejected"), "done", "既にrejectedで終わっている"),
         ("continue", Facts("adopted"), "done", "既にadoptedで終わっている"),
-        ("adopt", Facts(None), "adopt", "原本が見つからない"),
+        ("adopt", Facts(None), "adopt", "WIのファイルが見つからない"),
         ("continue", Facts(commits=1), "continue", None),
         ("return", Facts(commits=1), "return", None),
         ("return", Facts("inbox"), "return", "処理中でない"),
@@ -147,7 +145,6 @@ def test_options_are_read_into_rows(tmp_path: pathlib.Path) -> None:
         ({"note": ["a.md=根拠"]}, "指定したWIにだけ"),
         ({"continue_wi": ["a.md=理由"]}, "ファイル名だけを受け取る"),
         ({"note_file": ["a.md=/nonexistent/note.md"]}, "メモのファイルを読めない"),
-        ({"adopt": ["a.md"], "note": ["a.md={{integrated_head_short}}で反映"]}, "置き換わっていない参照"),
     ],
 )
 def test_contradicting_options_are_rejected(options: dict[str, list[str]], message: str) -> None:

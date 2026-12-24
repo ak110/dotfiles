@@ -23,12 +23,8 @@ def _claude_call_hint(block_input: Any) -> str | None:
 
 
 def _codex_call_hint(payload: dict[str, Any]) -> str | None:
-    """Codexのツール呼び出しpayloadから反復照会の識別に用いる対象値を取得する。 pyfltr: allow-comment
-
-    実行内容の格納先は呼び出しの種類で異なり、`arguments`のJSONへ`command`または`cmd`を持つ
-    呼び出しと、`arguments`を持たず自由形式の`input`へ実行内容を埋め込む呼び出し（`exec`など）が
-    実在する。前者から取得できない場合は`input`の文字列をそのままヒントとする。
-    値は`_claude_call_hint`と同じ理由で先頭行へも文字数へも切り詰めず全体を返す。
+    """実行内容の格納先は呼び出しの種類で異なり、`arguments`のJSONへ`command`または`cmd`を持つ呼び出しと、`arguments`を
+    持たず自由形式の`input`へ実行内容を埋め込む呼び出し（`exec`など）が実在する。 pyfltr: allow-comment(外部制約)
     """
     arguments = _json_object(payload.get("arguments"))
     if arguments is not None:
@@ -100,7 +96,6 @@ class _ToolCall(NamedTuple):
 
 
 def _record_turn_id(entry: dict[str, Any]) -> str | None:
-    """Codexの外側セルと内側実行記録を比較するため、記録済みturnだけを返す。 pyfltr: allow-comment"""
     payload = entry.get("payload")
     if not isinstance(payload, dict):
         return None
@@ -112,13 +107,6 @@ def _record_turn_id(entry: dict[str, Any]) -> str | None:
 
 
 def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
-    """呼び出し識別子ごとにツールと結果を対応付ける。 pyfltr: allow-comment
-
-    会話の流れ、`adhoc-processing`候補および`--tool-calls`が共有する抽出であり、
-    Claude Code形式の`tool_use`要素とCodex形式の`function_call`・`custom_tool_call`のpayloadを1件の呼び出しとする。
-    結果はClaude Code形式の`tool_result`の`tool_use_id`と、Codex形式の`function_call_output`・
-    `custom_tool_call_output`の`call_id`で対応付ける。
-    """
     boundaries = [index for index, record in enumerate(records) if index and record.entry.get("_record_gap_before")]
     if boundaries:
         starts = [0, *boundaries, len(records)]
@@ -232,7 +220,6 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
 
 
 def _claude_call_input(name: str, block_input: Any) -> str:
-    """`Write`・`Edit`の代表入力には対象ファイルだけを入れる。 pyfltr: allow-comment"""
     hint = _claude_call_hint(block_input)
     if hint is not None:
         return hint
@@ -245,7 +232,6 @@ def _claude_call_input(name: str, block_input: Any) -> str:
 
 
 def _codex_call_input(name: str, payload: dict[str, Any]) -> str:
-    """パッチの代表入力には対象ファイルだけを入れ、差分の本文を含めない。 pyfltr: allow-comment"""
     raw = payload.get("input")
     if name == "apply_patch" and isinstance(raw, str):
         return " ".join(_APPLY_PATCH_FILE.findall(raw)) or name

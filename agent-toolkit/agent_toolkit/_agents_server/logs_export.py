@@ -108,7 +108,6 @@ def export_logs(
 
 
 def _bulk_targets(project_dir: pathlib.Path | None) -> list[RecordTarget]:
-    """Claude Codeの親セッションとCodexの全記録を件数制限なしに列挙する。"""
     targets: list[RecordTarget] = []
     project = os.path.abspath(os.fspath(project_dir)) if project_dir is not None else None
     claude_projects = host_homes.claude_config_dir() / "projects"
@@ -152,7 +151,6 @@ def _target(engine: str, path: pathlib.Path, session_id: str) -> RecordTarget:
 
 
 def _first_codex_cwd(path: pathlib.Path) -> str | None:
-    """Codexの先頭`session_meta`だけをプロジェクト選択の根拠にする。"""
     try:
         with path.open(encoding="utf-8", errors="replace") as stream:
             first_line = next(stream, "")
@@ -199,11 +197,6 @@ def _render_text(target: RecordTarget, records: list[dict[str, typing.Any]], *, 
 def text_items(
     engine: str, records: typing.Iterable[dict[str, typing.Any]], *, verbose: bool, since: logs_since.Instant | None = None
 ) -> list[str]:
-    """text表示の項目を1件1文字列で返す。項目の間には呼び出し側が空行を1行置く。
-
-    `verbose`が偽の場合は会話の流れを要約し、振り返りの通常表示と同じ基準でツール呼び出し、成功したツール結果と思考を除き、
-    本文を同じ上限で切り詰める。失敗したツール結果は会話の流れに作用するため残す。`verbose`は全イベントを全文で返す。
-    """
     items: list[str] = []
     for event in session_record_format.record_events(engine, records):
         if since is not None and not logs_since.is_later(event.timestamp, since):

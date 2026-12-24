@@ -27,16 +27,10 @@ from agent_toolkit._common import display_time, stream_lines
 logger = logging.getLogger("agent_toolkit._atk.serve.sessions")
 
 
-# 単発SSHの失敗の表現と標準エラー出力の整形は計画ファイル画面と共通の契約とする。
 RemoteHelperError = _atk_serve_remote.RemoteHelperError
 
 
 async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:
-    """SSH経由でこの画面のリモートヘルパーを単発実行し、stdoutをUTF-8文字列で返す。
-
-    `list`には常駐接続と同じ接続確立の打ち切りと生存確認を付け、上限が長くても
-    到達できないホストの失敗を接続確立の段階で数秒のうちに返す。
-    """
     return await _atk_serve_remote.run_remote_read(REMOTE_BOOTSTRAP, host, op, args, timeout=OPERATION_TIMEOUT_SEC[op])
 
 
@@ -55,10 +49,6 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
         self.state = state
 
     async def request(self, op: str, args: dict[str, typing.Any] | None = None) -> dict[str, typing.Any]:
-        """常駐SSH接続経由でRPCリクエストを送信し、応答辞書を返す。
-
-        応答が操作ごとの上限（`OPERATION_TIMEOUT_SEC`）までに届かない場合は、操作名と上限秒数を含む`TimeoutError`を送出する。
-        """
         return await self._request(op, args or {}, timeout=OPERATION_TIMEOUT_SEC[op])
 
     async def _read_events(self, stream: asyncio.StreamReader) -> None:
@@ -78,7 +68,6 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
                 await self._set_status("connected")
                 if self.state.record_changed is not None:
                     self.state.record_changed(self.host)
-                # 切断中の変更は通知されないため、一覧を取り直させる。  pyfltr: allow-comment
                 await deliver_refresh(self.state)
                 continue
             if event.get("type") == "response":
@@ -122,7 +111,6 @@ async def _remote_call(context: SessionsContext, host: str, op: str, args: dict[
 
 
 async def read_remote(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """常駐RPCを優先し、未接続・失敗と、`_NO_FALLBACK_ON_RPC_TIMEOUT`以外の期限超過では単発SSHへ切り替える。"""
     client = context.state.clients.get(host)
     key = (host, op)
     if client is not None and client.is_connected():
@@ -184,7 +172,6 @@ async def read_remote(context: SessionsContext, host: str, op: str, args: dict[s
 
 
 async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[SessionSummary], dict[str, str] | None]:
-    """1台のリモートホストの一覧を取得する。取得できない場合は失敗の内容を警告として返す。"""
     try:
         payload = await _remote_call(context, host, "list", {})
     except Exception as error:  # noqa: BLE001  # 失敗を分類して警告として返す
@@ -222,12 +209,6 @@ async def _remote_sessions(context: SessionsContext, host: str) -> tuple[list[Se
 
 
 def _remote_subagents(engine: str, payload: dict[str, typing.Any]) -> tuple[list[dict[str, typing.Any]] | None, bool]:
-    """リモートの読み取り応答から、サブエージェント一覧と判定不能かどうかを返す。
-
-    リモートホストのdotfilesが古く、サブエージェント一覧を返さないリモートヘルパーが動いている場合は、
-    読み取り自体が成功したままその欄だけが欠ける。サブエージェントがない場合と区別するため、
-    欄がない応答は判定不能として扱う。Codexの記録はサブエージェントを持たないため判定不能としない。
-    """
     if engine != "claude":
         return None, False
     found = payload.get("subagents")

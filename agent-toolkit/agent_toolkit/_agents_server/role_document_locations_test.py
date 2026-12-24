@@ -124,8 +124,8 @@ async def test_start_guides_old_plugin_cache_users_to_restart(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("params", "expected"),
-    [({"対象": "値"}, "目的"), ({"対象": "値", "目的": "値", "宣言外": "値"}, "宣言外")],
-    ids=["missing-required", "undeclared"],
+    [({"対象": "値"}, "目的")],
+    ids=["missing-required"],
 )
 async def test_declared_input_check_rejects_before_launch(
     params: dict[str, str],
@@ -166,11 +166,10 @@ def test_unknown_role_lists_only_roles_in_role_directory(plugin: pathlib.Path) -
     with pytest.raises(ValueError) as rejected:
         launch_requests.resolve_task_document_path("missing")
 
-    assert "受理する役割名: located, other。" in str(rejected.value)
+    assert "受理する役割名: explore, shell, write, located, other。" in str(rejected.value)
 
 
 def test_parent_contract_resolves_in_role_directory(plugin: pathlib.Path) -> None:
-    """入力の拒否が案内する起動・受領契約は、役割文書と同じ置き場所から解決する。"""
     document = _place(plugin)
     contract = _place(
         plugin,

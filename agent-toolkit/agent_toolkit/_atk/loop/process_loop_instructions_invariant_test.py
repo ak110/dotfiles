@@ -1,8 +1,3 @@
-"""オーケストレーターへの委譲プロンプトとprocess-loop系のスキルが指示する`atk`の操作の実在。  pyfltr: allow-comment
-
-重要経路の試験である。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -13,7 +8,7 @@ import re
 import shlex
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import periodic_notices, supervisor_inbox, supervisor_lines
+from agent_toolkit._atk.loop import periodic_notices, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 
 _ROOT = pathlib.Path(__file__).resolve().parents[3] / "skills"
@@ -22,7 +17,6 @@ _SKILLS = [*sorted((_ROOT / "process-loop").rglob("*.md")), _AUDIT]
 
 
 def _commands(text: str) -> list[list[str]]:
-    """本文の`atk ...`を引数の列にする（`--`の後は渡し先の引数なので除く）。  pyfltr: allow-comment"""
     commands = []
     for match in re.findall(r"`(atk [^`]+)`", text):
         words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", match.strip()))[1:]
@@ -42,7 +36,7 @@ def _rejection(words: list[str]) -> str | None:
         except SystemExit as error:
             if error.code not in (0, None):
                 return "atk " + " ".join(words)
-    # 説明文はほかの操作のオプションにも触れるため、使い方の行だけで確かめる。  # pyfltr: allow-comment
+    # 説明文はほかの操作のオプションにも触れるため、使い方の行だけで確かめる。 pyfltr: allow-comment(判断の理由)
     accepted = re.findall(r"--[a-z][a-z-]*", output.getvalue().partition("\n\n")[0])
     if missing := [option for option in options if option not in accepted]:
         return f"atk {' '.join(words)}（無いオプション: {', '.join(missing)}）"
@@ -50,7 +44,6 @@ def _rejection(words: list[str]) -> str | None:
 
 
 def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
-    """委譲プロンプトとprocess-loopのスキルが指示する`atk`のサブコマンドとオプションがCLIに実在する。  pyfltr: allow-comment"""
     commands = _commands(sv.BOOT_PROMPT) + [
         words for skill in _SKILLS for words in _commands(skill.read_text(encoding="utf-8"))
     ]
@@ -65,13 +58,6 @@ def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> 
     assert "「次の割り当て」のコマンドをprocess-wi/references/selection.md「選定」に従って実行する" in line
     assert "割り当てる" not in line
     assert "periodic-done" not in line, "実施はスーパーバイザーが記録する"
-
-
-def test_phase_headings_match_the_lane_role() -> None:
-    """レーン担当が相の報告の後に返す見出しと、報告済みの終了の判定が使う見出しが一致する。  pyfltr: allow-comment"""
-    procedure = pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-wi" / "references" / "lane.md"
-    line = next(line for line in procedure.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
-    assert set(re.findall(r"`([^`]+完了)`", line)) == supervisor_inbox.PHASE_HEADINGS
 
 
 def test_audit_role_atk_examples_have_no_pipe_or_redirect() -> None:

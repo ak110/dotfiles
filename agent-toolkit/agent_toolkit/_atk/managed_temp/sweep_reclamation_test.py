@@ -161,7 +161,6 @@ def test_pressure_reclaims_newly_expired_session_between_daily_sweeps(monkeypatc
 def test_cache_removal_does_not_renew_session(
     monkeypatch: pytest.MonkeyPatch, age_days: int, first: str, next_daily: bool
 ) -> None:
-    """7日ちょうどなら記録だけを残し、内部キャッシュを回収した時刻で期限を延ばさない。"""
     if first == "pressure":
         _first_sweep_done()
     session = _area(
@@ -522,7 +521,6 @@ def test_pressure_invalid_record_retries(monkeypatch: pytest.MonkeyPatch, record
 
 
 def test_pressure_busy_lock_does_not_wait_or_scan(monkeypatch: pytest.MonkeyPatch) -> None:
-    """他の試行がロックを保持する間は待たず、共有領域の再帰走査を重ねない。"""
     _first_sweep_done()
     monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 950, 50))
     monkeypatch.setattr(sweep, "_inspect_tree", lambda *_args: pytest.fail("並行走査した"))

@@ -1,14 +1,3 @@
-"""agent-toolkit pluginのuvプロジェクト環境を事前構築する。
-
-Claude Code・Codexのhookと`agents_server_mcp.py`のMCPサーバーは、scripts/launch.pyが解決する
-書き込み可能なデータ領域のuvプロジェクト環境で起動する。プロジェクト環境が未構築の初回実行では、
-Python本体の解決・依存パッケージの取得・venv構築がhookの制限時間やMCPの起動上限に収まらず、
-hook出力が破棄されるかMCPサーバーを利用できない状態でセッションが始まる。
-`chezmoi apply`後処理で実際の参照先の配布ディレクトリごとに1回、`agents_server_mcp.py`を依存検査付きで起動する。
-scripts/launch.pyは起動時に提供されたデータ領域か、ユーザーの既定データ領域へ環境を構築する。
-hookとMCPに同じデータ領域が提供される場合は同じ配布物の環境を共用する。
-"""
-
 import asyncio
 import logging
 import os
@@ -40,6 +29,16 @@ _INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
 _STARTUP_TIMEOUT = 30.0
 _UNCHANGED = "コード・起動条件が同じためMCP起動確認を省略"
 _REPO_ID = "github.com/ak110/dotfiles"
+_UPDATE_ONLY_PREFIXES = (
+    "CHEZMOI",
+    "DOTFILES_PRUNE_",
+    "DOTFILES_PYTOOLS_",
+    "DOTFILES_SHOW_CACHE_WAIT",
+    "MISE_AUTO_INSTALL",
+    "PYTHONIOENCODING",
+    "UPDATE_DOTFILES_",
+    "UV_LOCK_TIMEOUT",
+)
 logger = logging.getLogger(__name__)
 
 
@@ -128,7 +127,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             else:
                 failures.append(startup.message)
     if reclaim_errors:
-        # 回収不能は他の確認失敗と分け、post-applyが後続工程を開始しないよう例外で伝える。
         raise reclaim_errors[0]
     if failures:
         return post_apply_outcome.PostApplyOutcome(
@@ -142,11 +140,12 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _replace_steward(roots: Sequence[str]) -> None:
-    """担当が途切れないホストでも、更新の後の担当を新しい版の常駐に始めさせる。  pyfltr: allow-comment"""
     if windows_security.is_elevated_above_user_processes() or (release := steward.newest_release(roots)) is None:
         return
-    # 配布先の古い版は次の更新で消えるため、担当と同じく保持する複製から始める。  # pyfltr: allow-comment
-    if steward.replace_older(plugin_root.resolve_stable_plugin_root(release)):
+    # 配布先の古い版は次の更新で消えるため、担当と同じく保持する複製から始める。
+    # 常駐は次の更新まで動き、担当のシェルへ自分の環境を引き継ぐ。 pyfltr: allow-comment(判断の理由)
+    lasting = {name: value for name, value in os.environ.items() if not name.startswith(_UPDATE_ONLY_PREFIXES)}
+    if steward.replace_older(plugin_root.resolve_stable_plugin_root(release), environment=lasting):
         logger.info(log_format.format_status(_TAG, f"担当を始める常駐を{release.name}へ交代"), extra=log_format.SHOW)
 
 
@@ -167,11 +166,6 @@ def _exception_summary(error: BaseException) -> str:
 
 
 async def _check_targets(commands: Sequence[Sequence[str]], *, skip_startup: str | None = None) -> list[_Outcome]:
-    """依存とMCPの起動を並列に確かめ、1つの失敗でも全対象の結果を返す。  pyfltr: allow-comment
-
-    `skip_startup`を指定すると起動の確認を省き、その理由を確認結果として返す。
-    """
-
     async def check(command: Sequence[str]) -> _Outcome:
         dependency = await plugin_warmup.check_command([*command, "--check-dependencies"])
         if not dependency.ok:
@@ -184,8 +178,6 @@ async def _check_targets(commands: Sequence[Sequence[str]], *, skip_startup: str
 
 
 async def _check_startup(command: Sequence[str]) -> _StartupOutcome:
-    """公開しているstdioへ接続し、ホストの起動上限内にツールの一覧を得られるかを確かめる。  pyfltr: allow-comment"""
-    # minimal導入と単なる対象解決ではMCP SDKを読み込まない。
     import anyio  # noqa: PLC0415
     from mcp import ClientSession  # noqa: PLC0415
     from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: PLC0415

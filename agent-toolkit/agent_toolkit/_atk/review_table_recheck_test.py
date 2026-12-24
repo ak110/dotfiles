@@ -1,5 +1,3 @@
-"""前回指摘の再確認、未再確認の件数、および自由形式の指摘・応答受理の契約を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -62,18 +60,19 @@ def test_cli_add_accepts_freeform_issues_and_rejects_empty(
 @pytest.mark.parametrize(
     ("response", "reason"),
     [
-        ("直した\n再確認:", ""),
+        ("直した\n再確認: ラウンド2 完了", ""),
         ("", "既存契約\n再確認: ラウンド2 完了"),
     ],
     ids=["response-recheck-label", "reason-recheck-label"],
 )
-def test_respond_rejects_recheck_label(tmp_path: pathlib.Path, response: str, reason: str) -> None:
+def test_recheck_line_in_response_is_not_counted_as_verdict(tmp_path: pathlib.Path, response: str, reason: str) -> None:
     path = tmp_path / "plan.exec-review.tsv"
     table.add(path, "1", _TRACK, "module.py:10", "指摘A", "仕様")
-    saved = path.read_bytes()
-    with pytest.raises(ValueError):
-        table.respond(path, "", "", "", "", response, reason, row_id=1)
-    assert path.read_bytes() == saved
+    assert table.respond(path, "", "", "", "", response, reason, row_id=1) == 0
+    (row,) = table.read_rows(path)
+    cell = row[5] or row[6]
+    assert review_table_format.response_content(cell) == (response or reason)
+    assert not review_table_format.recheck_entries(cell, 1)
 
 
 def _answered_round_one(path: pathlib.Path) -> None:

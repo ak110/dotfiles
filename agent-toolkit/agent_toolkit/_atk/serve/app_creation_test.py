@@ -93,7 +93,6 @@ async def test_add_replaces_half_of_a_cut_emoji(tmp_path: pathlib.Path, monkeypa
 @pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])
 @pytest.mark.asyncio
 async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
-    """応答を受け取れずに送り直した追加は、処理中でも終わった後でも、1回目の結果を返す。  pyfltr: allow-comment"""
     started, release = threading.Event(), threading.Event()
     calls: list[str] = []
 
@@ -122,7 +121,6 @@ async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatc
     assert await send("first") == ["1.md"]
     assert await send("second") == ["2.md"], "別の追加まで同じ結果にする"
 
-    # 記録の消えた再起動の後は、済んだ追加を繰り返さず、確かめ方を返す。  pyfltr: allow-comment
     restarted = (
         await _serve_app(tmp_path)
         .test_client()
@@ -214,10 +212,6 @@ async def test_web_batch_checks_later_draft_before_saving(tmp_path, monkeypatch,
 
 @pytest.mark.asyncio
 async def test_entries_api_period_limits_by_filename_creation_time(tmp_path: pathlib.Path) -> None:
-    """一覧APIの`period`はファイル名の作成日時で限定し、省略時と`all`は全期間、不正値は400を返す。
-
-    更新時刻で限定すると、Gitの取得や同期で古いWIの更新時刻が新しくなり期間の内側へ戻る。
-    """
     inbox = _fixed_path(tmp_path, "entry.md").parent
     inbox.mkdir(parents=True, exist_ok=True)
     now = datetime.datetime.now()
@@ -332,7 +326,6 @@ async def test_add_api_resolves_target_repo_into_frontmatter(
     payload: dict[str, object],
     expected_target: str,
 ) -> None:
-    """追加APIがCLIと同じ解決契約のtarget_repoをfrontmatterへ保存する。"""
     monkeypatch.setenv("AI_AGENT", "1")
 
     def resolve(value: str | None, *, cwd: pathlib.Path | None = None) -> str:
@@ -608,7 +601,6 @@ async def test_single_entry_api_rejects_invalid_show_format_without_saving(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """show形式の構造に該当しエントリ検証に失敗する本文は、一括登録と同じエラーで拒否し何も保存しない。"""
     _patch_single_add_operations(monkeypatch)
     invalid = "### broken.md [inbox]\n---\ntype: awi\n---\n\n対象リポジトリの無い本文\n"
     batch_response = await _serve_app(tmp_path / "batch").test_client().post("/api/entries/batch", json={"text": invalid})

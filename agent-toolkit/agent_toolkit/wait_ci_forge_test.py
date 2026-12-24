@@ -1,5 +1,3 @@
-"""CI待機の主題別テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -39,11 +37,9 @@ class TestResolveForge:
         assert _resolve_forge("github", "owner/repository")[0] == "github"
 
     def test_auto_detects_github_from_repository_host(self) -> None:
-        """ホスト名のラベルがgithubと一致する場合はgithubと判定する（SSH短縮形式）。"""
         assert _resolve_forge("auto", "git@github.com:o/r.git")[0] == "github"
 
     def test_auto_detects_github_enterprise_host(self) -> None:
-        """GitHub Enterprise Serverの標準的なホスト名もgithubと判定する。"""
         assert _resolve_forge("auto", "https://github.example.com/o/r.git")[0] == "github"
 
     def test_auto_detects_gitlab_for_self_hosted_host(self) -> None:
@@ -99,7 +95,6 @@ class TestNormalizeGitlabPipeline:
         assert record["headSha"] == "abc"
 
     def test_canceled_spelling_is_converted(self) -> None:
-        """GitLabのcanceledをGitHub綴りのcancelledへ変換する。"""
         record = _normalize_gitlab_pipeline({"id": 8, "status": "canceled"})
         assert record["conclusion"] == "cancelled"
         assert _all_cancelled([dict(record)]) is True
@@ -125,10 +120,7 @@ class TestNormalizeGitlabPipeline:
 
 
 class TestRunJsonCommand:
-    """forge CLIのJSON出力をbytes境界でUTF-8として厳格にデコードする。"""
-
     def test_decodes_utf8_from_binary_subprocess(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """CP932ロケールでもbytes境界からUTF-8の非ASCII JSONを取得する。"""
         code = (
             "import json, sys; "
             "value = chr(0x65e5) + chr(0x672c) + chr(0x8a9e) + chr(0x2014); "
@@ -160,7 +152,6 @@ class TestRunJsonCommand:
         assert payload == {"name": "日本語—"}
 
     def test_non_utf8_output_raises_run_list_error(self) -> None:
-        """不正UTF-8をJSON型エラーへ変質させず境界エラーとして返す。"""
         code = "import sys; sys.stdout.buffer.write(bytes([0xff]))"
 
         with pytest.raises(wait_ci.RunListError, match="UTF-8") as exc_info:
@@ -170,8 +161,6 @@ class TestRunJsonCommand:
 
 
 class TestGhRunList:
-    """GitHub一覧取得がrepository・ref・SHAの全てを明示することを確認する。"""
-
     @pytest.mark.parametrize(
         ("repository", "ref", "short_ref"),
         [

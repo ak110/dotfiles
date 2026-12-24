@@ -97,7 +97,6 @@ def test_add_recheck_saves_first_wait(
 
     assert _run(tmp_path, ["add", "--target-repo", "github.com/example/repo", "--body-file", str(body), "--recheck"]) == 0
 
-    # 成功出力は根拠の「未記録」ではなく、再確認の待ちと回数を示す。  # pyfltr: allow-comment
     out = capsys.readouterr().out
     assert "cooldown_reason" not in out
     assert "    cooldown_recheck: 1（時刻の分からない出来事の再確認待ち。数値は待ち直した回数）" in out.splitlines()
@@ -174,7 +173,6 @@ def test_return_recheck_after_restart_counts_the_wait_again(
 def test_processing_edit_sets_recheck_and_return_keeps_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path
 ) -> None:
-    """押さえている間に`atk wi edit --recheck`で待ちを付け、指定なしの差し戻しがその待ちを保つ。  pyfltr: allow-comment"""
     path = _write_awi_file(notes, "entry.md", body=f"要求\n\n{_PROCEDURE}")
     _start(notes, monkeypatch)
 

@@ -17,11 +17,6 @@ VALID_TOKEN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ-_0123A"
 
 @pytest.fixture(autouse=True)
 def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """`LOCALAPPDATA`等の環境変数を`tmp_path`配下へ隔離する。
-
-    `default_token_path()`/`default_pid_path()`は`LOCALAPPDATA`を参照するため、
-    テスト実行環境の値が漏れ込まないよう全テストで一括隔離する。
-    """
     monkeypatch.setenv("HOME", str(tmp_path))
 
 
@@ -38,10 +33,16 @@ def _make_client(
 
 
 @pytest.mark.asyncio
-async def test_index_without_token_returns_401():
+async def test_missing_token_tells_how_to_reopen():
     client, _ = _make_client()
-    resp = await client.get("/")
-    assert resp.status_code == 401
+    opened = await client.get("/")
+    pressed = await client.post("/api/key/mute")
+    assert (opened.status_code, pressed.status_code) == (401, 401)
+    message = await pressed.get_data(as_text=True)
+    assert message.startswith("認証が切れています。")
+    page = await opened.get_data(as_text=True)
+    assert f"<p>{message}</p>" in page
+    assert 'name="viewport"' in page
 
 
 @pytest.mark.asyncio
@@ -90,6 +91,27 @@ async def test_api_key_unknown_returns_404(name: str):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("origin", "status"),
+    [("http://localhost", 204), ("http://localhost:8000", 403), ("https://evil.example", 403), ("null", 403)],
+)
+async def test_keys_are_sent_only_from_own_screen(origin: str, status: int):
+    client, captured = _make_client()
+    client.set_cookie("localhost", _app.COOKIE_NAME, VALID_TOKEN)
+    resp = await client.post("/api/key/mute", headers={"Origin": origin})
+    assert resp.status_code == status
+    assert captured == (["mute"] if status == 204 else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/", f"/?t={VALID_TOKEN}"])
+async def test_screen_refuses_embedding(path: str):
+    client, _ = _make_client()
+    resp = await client.get(path)
+    assert resp.headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+
+
+@pytest.mark.asyncio
 async def test_manifest_returns_json():
     client, _ = _make_client()
     client.set_cookie("localhost", _app.COOKIE_NAME, VALID_TOKEN)
@@ -109,7 +131,6 @@ class _FakeUser32:
         vks = [inputs[i].ki.wVk for i in range(n_inputs)]
         flags = [inputs[i].ki.dwFlags for i in range(n_inputs)]
         self.calls.append((n_inputs, vks, cb_size))
-        # 押下イベントはKEYEVENTF_KEYUP無、解放イベントはKEYEVENTF_KEYUP有を確認する。
         assert flags[0] & _keys.KEYEVENTF_KEYUP == 0
         assert flags[1] & _keys.KEYEVENTF_KEYUP
         return self.return_count
@@ -176,7 +197,6 @@ def test_url_subcommand_prints_url_and_qr(tmp_path: pathlib.Path, capsys: pytest
     assert exit_code == 0
     expected_url = f"http://10.0.0.1:29123/?t={VALID_TOKEN}"
     assert expected_url in captured.out
-    # `render_qr_ansi`の出力（ANSIブロック文字）が末尾に含まれることを確認する。
     assert _cli.render_qr_ansi(expected_url).strip() in captured.out
 
 
@@ -187,8 +207,6 @@ def test_serve_subcommand_rejects_non_windows(tmp_path: pathlib.Path, monkeypatc
 
 
 class _WindowBackend:
-    """決定論的なイベント配送とWindows境界をserveへ与える。"""
-
     def __init__(self) -> None:
         self.events: queue.Queue[Any] = queue.Queue()
         self.stopped = threading.Event()
@@ -487,7 +505,6 @@ def test_serve_stops_monitor_and_keeps_media_api(window_serve: Any, monkeypatch:
     keys: list[str] = []
     monkeypatch.setattr(_keys, "send_key", keys.append)
 
-    # 認証値を生成する境界だけを固定し、HTTPから送信までの実装を通す。
     monkeypatch.setattr(_token, "load_or_create_token", lambda *args, **kwargs: VALID_TOKEN)
 
     async def authenticated_scenario(backend: _WindowBackend, app: Any) -> None:
@@ -512,7 +529,6 @@ def test_doctor_subcommand_renders_all_sections(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    """Windowsモック実行でlisten・process・profile・firewall・url・recommendationsが揃って出力される。"""
     monkeypatch.setattr(_cli.sys, "platform", "win32")
 
     pid_path = _cli.default_pid_path()
@@ -522,7 +538,6 @@ def test_doctor_subcommand_renders_all_sections(
     token_path = tmp_path / "token.txt"
     token_path.write_text(VALID_TOKEN + "\n", encoding="utf-8")
 
-    # 各PowerShell呼び出しのスクリプト内容で分岐してダミー出力を返す。
     def fake_run(
         cmd: list[str],
         *,

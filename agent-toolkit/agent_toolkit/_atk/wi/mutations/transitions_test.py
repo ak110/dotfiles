@@ -321,7 +321,6 @@ def test_set_dependencies_uses_graph_refreshed_after_pull(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """pullで競合更新された依存を読んでから新しい閉路を拒否する。"""
     notes = _setup_notes(tmp_path)
     first = _write_convert_awi(notes, "first.md")
     _write_convert_awi(notes, "second.md")
@@ -343,10 +342,6 @@ def test_cooldown_return_sets_one_utc_deadline_and_start_keeps_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """複数AWIへ同じUTC期限と根拠を設定し、着手し直しても期限と根拠を保つ。
-
-    本文だけ直して戻した項目が期限より前に選定されないためである。  pyfltr: allow-comment
-    """
     notes = _setup_notes(tmp_path)
     first = _write_awi_file(notes, "first.md")
     second = _write_awi_file(notes, "second.md")
@@ -417,10 +412,6 @@ def test_cooldown_return_without_reason_is_rejected_before_saving(
 def test_return_changes_saved_wait_only_when_specified(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, saved: str, extra: tuple[str, ...], kept: bool
 ) -> None:
-    """待ちのある項目を着手で押さえて戻す時、待ちの指定が無ければ期限・根拠・再確認の回数を保ち、空文字列の指定でだけ外す。
-
-    pyfltr: allow-comment
-    """
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "first.md", body="要求\n\n## 再確認の手順\n\n`gh release list`で確かめる\n")
     _disable_transition_git(monkeypatch)
@@ -462,7 +453,6 @@ def test_return_rejects_clearing_together_with_recheck(
 
 @pytest.mark.parametrize("action", ["adopt", "reject"])
 def test_finishing_drops_the_saved_wait(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
-    """終了した項目に役目を終えた待ちを残さず、誤った採否から戻した項目がすぐ選定へ戻るようにする。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "first.md")
     _disable_transition_git(monkeypatch)
@@ -562,8 +552,6 @@ def test_return_to_inbox_missing_file_reports_processing_state(
 
 
 class TestAdoptZeroArgs:
-    """adoptサブコマンド: ファイル名引数0件でexit 2となる（nargs="+"のargparse制約）。"""
-
     def test_no_args_exits(
         self,
         monkeypatch: pytest.MonkeyPatch,

@@ -152,7 +152,7 @@
    `github.com/ak110/dotfiles`が未登録か`edit=deny`なら`web:model-reputation`読取と指針更新を省く。
    それ以外は`agent-toolkit:delegate/references/model-reputation.md`を読んで評価する。
    `status`が`read`で`items`がある情報源と`model_sources`は、この回ですべて読む。
-2. 固定変更履歴（`changelog:*`・`web:antigravity`）の全未読版を原本・詳細リンクまで読む。
+2. 固定変更履歴（`changelog:*`・`web:antigravity`）の全未読版を、変更履歴の本文と詳細リンクまで読む。
 3. 「どのモードでも守ること」で挙げた不満ごとに、良くする手がかりを読んだ情報源から探し、足りなければ検索で補う。
    手がかりは元の本文まで読んで束ね、何がどう良くなるかと、小さく試して確かめる方法を持つ案にする。
    方針は`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」に従い、維持・削除・統合・置換の案と比べる。

@@ -26,7 +26,6 @@ def _agent_output_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="remote_sync")
 def _remote_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gitを代替するテストでは、同期の前提となるupstreamの照会も同じ外部応答へ含める。"""
     original = git_sync._run_git_result
 
     def query(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -94,15 +93,6 @@ def reject_pushes(
     deliver: bool = False,
     only_if: tuple[str, str] = (".", ""),
 ) -> pathlib.Path:
-    """bareのremoteのmainへのpushを`times`回だけ拒否し、送信側のGitに`! [remote rejected] main -> main (<reason>)`を表示させる。
-
-    proc-receive hookが拒否の理由を返すため、送信側のGitの状態行（色の装飾を含む）は実物になる。
-    `advance_to`を渡すと、拒否するときにmainをそのcommitへ移し、他の主体のpushとの競合を模す。
-    `deliver`を真にすると、拒否するときにmainを送られたcommitへ移し、remoteが手元のHEADを既に持つ状態を模す。
-    `reason`の`{old}`と`{new}`は、送信側が期待した値と送ったcommitのOIDに置き換える。
-    `only_if`の(パス, 文字列)は、送られたcommitのそのパスに文字列を含むpushだけを拒否の対象にする。
-    返す記録ファイルには、受け取ったpushごとに`rejected`か`accepted`を1行ずつ書く。  pyfltr: allow-comment
-    """
     script = remote / "proc-receive.py"
     state = remote / "proc-receive.json"
     log = remote / "proc-receive.log"
@@ -128,4 +118,34 @@ def reject_pushes(
     hook.write_text(f'#!/bin/sh\nexec "{python}" "{script.as_posix()}" "{state.as_posix()}"\n', encoding="utf-8")
     hook.chmod(0o755)
     git_repository.run_git(remote, "config", "receive.procReceiveRefs", "refs/heads/main")
+    return log
+
+
+_INTERFERED_UPLOAD_PACK = """\
+import os, pathlib, subprocess, sys
+
+repo, commit, interference, log = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
+code = subprocess.run(["git", "upload-pack", *sys.argv[5:]]).returncode
+first = not log.exists()
+with log.open("a") as file:
+    file.write("fetch\\n")
+if first and interference == "advance":
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    git = ["git", "-C", str(repo)]
+    while subprocess.run([*git, "cat-file", "-e", commit], env=env, stderr=subprocess.DEVNULL).returncode:
+        pass
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", commit], check=True, env=env)
+elif first:
+    (repo / ".git/refs/remotes/origin/main.lock").touch()
+sys.exit(code)
+"""
+
+
+def interfere_with_fetch(repo: pathlib.Path, commit: str, interference: str) -> pathlib.Path:
+    """Gitのfetchは、送り手のプロセスの終わりを待ってからrefを更新する。 pyfltr: allow-comment(外部制約)"""
+    script, log = repo.with_name(f"{repo.name}-upload-pack.py"), repo.with_name(f"{repo.name}-fetches.log")
+    script.write_text(_INTERFERED_UPLOAD_PACK, encoding="utf-8")
+    python = pathlib.Path(sys.executable).as_posix()
+    words = [python, script.as_posix(), repo.as_posix(), commit, interference, log.as_posix()]
+    git_repository.run_git(repo, "config", "remote.origin.uploadpack", " ".join(f'"{word}"' for word in words))
     return log

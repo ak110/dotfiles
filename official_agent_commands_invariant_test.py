@@ -19,7 +19,6 @@ _OFFICIAL = r"(?:claude|codex)"
 def _bash(host_environ: Callable[[], dict[str, str]]) -> tuple[str, dict[str, str]]:
     host = host_environ()
     if os.name == "nt":
-        # pyfltr: allow-comment -- System32のbash.exeはWSL起動用であり、Windows CIではGit Bashを使う。
         paths = [
             pathlib.Path(host[key]) / "Git" / "bin" / "bash.exe" for key in ("ProgramFiles", "ProgramW6432") if host.get(key)
         ]

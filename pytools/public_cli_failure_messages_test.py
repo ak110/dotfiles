@@ -1,5 +1,3 @@
-"""公開された起動コマンドの失敗時に復旧操作と元の終了・保持契約を検収する。"""
-
 import io
 import pathlib
 import sys
@@ -112,7 +110,6 @@ def test_hook_failure_passes_and_reports_recovery(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """入力・依存・実行の失敗でも通過と復旧先を返す。"""
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\xff" if failure == "decode" else b"{}")))
 
     class FailingHook:
@@ -146,7 +143,6 @@ def test_media_windows_only_rejection_does_not_create_token(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """OS拒否は終了1でWindows側の同じ起動コマンドを案内する。"""
     monkeypatch.setattr(media_cli.sys, "platform", "linux")
     token = tmp_path / "token"
     assert media_cli.main([command, "--token-file", str(token)]) == 1
@@ -173,7 +169,6 @@ def test_rename_empty_rules_rejects_without_changes(
 def test_windows_cli_rejects_before_operating(
     module: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """OS外での実行は終了1を保ちWindowsでの実行へ案内する。"""
     monkeypatch.setattr(sys, "platform", "linux")
     with pytest.raises(SystemExit) as exit_info:
         module.main()
@@ -183,7 +178,6 @@ def test_windows_cli_rejects_before_operating(
 
 @pytest.mark.asyncio
 async def test_media_authentication_failure_provides_new_url_without_sending_key() -> None:
-    """無効な認証値から有効URLの取得へ案内し、キーを送出しない。"""
     sent: list[str] = []
     app = media_app.create_app("expected", send_key=sent.append)
     response = await app.test_client().post("/api/key/play_pause?t=invalid")

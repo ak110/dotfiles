@@ -20,7 +20,14 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    _pause_clock,
+    _step_read_retry,
+    press_usage_refresh,
+    retry_pressed,
+    watch_retry_presses,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -158,8 +165,6 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     )
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: refreshed)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
-    # CLIはプロセスの、画面はブラウザーのローカル時刻で出す。  pyfltr: allow-comment
-    # 同じ端末で見る比較になるよう、ブラウザーに固定した時間帯へCLIもそろえる。  pyfltr: allow-comment
     with _process_timezone("Asia/Tokyo"):
         assert _main(tmp_path, "config", "usage") == 0
     report = capsys.readouterr().out
@@ -432,9 +437,11 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
 
     await page.route("**/api/usage/refresh", hold_refresh)
     await screen_harness.prepare_values()
+    await _pause_clock(page)
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     banner = page.locator("#update-status")
+    await _step_read_retry(page, lambda: attempts)
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
@@ -455,17 +462,48 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
         assert await retrying.bounding_box() == retry_box
         assert await links.bounding_box() == link_box
         await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
-        await expect(banner.get_by_role("status")).to_have_text("再取得しています。")
+        await expect(banner.get_by_role("status")).to_contain_text("再取得しています。")
         await retrying.press("Enter")
         assert refresh_calls == 1
         await links.focus()
         await expect(links).to_be_focused()
     finally:
         release.set()
+    # 結果の通知は次の描画で読むため、時計を止めたままでは反映されない。 pyfltr: allow-comment(判断の理由)
+    await page.clock.resume()
     await expect(banner).to_be_hidden()
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_be_enabled()
     await expect(links).to_be_focused()
     assert attempts == 3
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    refresh = page.locator("#usage-refresh")
+    await expect(refresh).to_be_enabled()
+
+    async def fail(route: playwright.async_api.Route) -> None:
+        if await retry_pressed(page):
+            await route.continue_()
+        else:
+            await route.fulfill(status=503, json={"error": "一時失敗"})
+
+    await page.route("**/api/usage", fail)
+    await page.route("**/api/usage/refresh", fail)
+    await refresh.press("Enter")
+    banner = page.locator("#update-status")
+    await expect(banner).to_contain_text("利用枠を取得できません。")
+    await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
+    retry = banner.get_by_role("button", name="再取得")
+    await expect(retry).to_be_focused()
+    await watch_retry_presses(page)
+    await retry.press("Enter")
+    await expect(banner).to_be_hidden()
+    await expect(refresh).to_be_focused()
 
 
 @pytest.mark.cpu_limit(
@@ -577,17 +615,18 @@ async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
     page = screen_harness.page
     await page.route("**/api/usage/payg-budget", lambda route: route.fulfill(json={}))
     await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
-    await page.clock.install()
+    await _pause_clock(page)
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     banner = page.locator("#update-status")
-    await page.clock.fast_forward(1800)
+    await _step_read_retry(page, lambda: attempts)
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     recovered = True
     screen_harness.observations.request("local-usage")
     await page.clock.fast_forward(300_000)
+    await page.clock.resume()
     await expect(banner).to_be_hidden()
     await expect(page.locator("#screen-usage").get_by_role("button", name="再取得", exact=True)).to_be_enabled()
     assert attempts == 3

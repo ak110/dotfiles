@@ -32,7 +32,7 @@ test("圧縮置換以外の実登録matcherは組織ガードの保護対象を�
 });
 
 for (const trigger of ["manual", "auto", "plugin", "precompute"] as const) {
-  test(`main会話の${trigger}は原本を参照して要約を呼ばない`, async ($, on) => {
+  test(`main会話の${trigger}は会話の記録を参照して要約を呼ばない`, async ($, on) => {
     mock.env(on, {});
     let summaries = 0;
     on("session.id", () => ({ value: "current-session" }));
@@ -62,8 +62,9 @@ const toolUse = (id: string) => ({ tool_use_id: id, tool: "Bash", input: { comma
 const toolResult = (id: string, text = "結果") => ({ tool_use_id: id, text, isError: false, result: undefined });
 const answered = [row("user", "依頼1"), row("assistant", "返答1")];
 
-// `handle`は本体が渡した行を指し、その行に付いた添付（実行中に届いた入力とhookの通知）も一緒に残す。 pyfltr: allow-comment
-// 本体での確認は監査記録の「agent-toolkit/hooks/compact_conversation.ts：未応答の入力を残す圧縮：2026年12月24日」にある。 pyfltr: allow-comment
+// `handle`は本体が渡した行を指し、その行に付いた添付（実行中に届いた入力とhookの通知）も一緒に残す。
+// 本体での確認は監査記録の「agent-toolkit/hooks/compact_conversation.ts：未応答の入力を残す圧縮：2026年12月24日」にある。
+// pyfltr: allow-comment(外部制約)
 for (const { name, messages, kept, omitted } of [
   { name: "応答済み", messages: answered, kept: [], omitted: false },
   { name: "応答の後に届いた入力", messages: [...answered, row("user", "依頼2"), row("user", "依頼3")], kept: ["依頼2", "依頼3"], omitted: false },
@@ -101,7 +102,7 @@ for (const { name, messages, kept, omitted } of [
 }
 
 for (const condition of ["subagent", "unresolved", "failure", "truncated"] as const) {
-  test(`原本置換できない${condition}では標準圧縮を保つ`, async ($, on) => {
+  test(`会話の記録の参照へ置換できない${condition}では標準圧縮を保つ`, async ($, on) => {
     mock.env(on, {});
     let summaries = 0;
     let resolutions = 0;

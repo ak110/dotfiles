@@ -1,5 +1,3 @@
-"""`_atk/wi/repo.py`の対象リポジトリの解決とtarget_repoの一致判定が失敗した際の出力を検証する。"""
-
 import pathlib
 import shlex
 
@@ -15,7 +13,6 @@ from agent_toolkit.atk_test import _setup_notes
 
 
 def _failure_and_next_action(stderr: str, check: Check | None = None) -> tuple[str, str]:
-    """標準エラーの失敗行と次の操作の行を返す。失敗行が1本だけであることも確かめる。"""
     lines = stderr.splitlines()
     assert [line for line in lines if line.startswith("失敗: ")] == [lines[0]]
     if check is not None:
@@ -32,7 +29,6 @@ def test_resolve_repo_id_or_raise_guides_target_repo_option() -> None:
 
 
 def test_resolve_repo_id_reports_one_failure_line(capsys: pytest.CaptureFixture[str]) -> None:
-    """CLIで対象の解決に失敗した場合は失敗行1本と次の操作の行で終了コード2になる。"""
     with pytest.raises(SystemExit) as exc_info:
         repo_module.resolve_repo_id("not-a-repository")
 
@@ -85,7 +81,6 @@ def test_resolve_head_commit_without_commit_asks_to_check_history(
 def test_edit_without_target_repo_guides_to_executable_show(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], content: str, exit_code: int
 ) -> None:
-    """対象repoを指定した編集の失敗から案内されたshowを実行でき、保存状態を保つ。"""
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main")
     path = entry_path(notes, "20260101-000000-001.md")

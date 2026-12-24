@@ -39,6 +39,8 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 1. 整形: 変更したファイルと整形ツールを明示して実行し、生成物も更新して内容を確定する（全体への適用が要る時だけ`make format`）。
 2. 静的検査: 変更したPythonファイルのコメントは`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <ファイル...>`で確かめる。
+   説明は消し、コードで表せないものだけを失敗の文が示す種類付きの印で残す。
+   JavaScript・CSS・Rust・シェルなどのソースのコメントは、commit時の`dotfiles-comments`が同じ基準で確かめる。
    同じ書き方を広げる前に代表の1件で検査が届くかを確かめ、全件が除外された成功は検査済みに数えない。
 3. 試験: `.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」の範囲で実行する。
 4. commit: 本書「操作例3」で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く。
@@ -46,7 +48,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    変わった試験（`*_test.py`）もここで動く。
    成功記録のないHEADを`scripts/ci_candidate.py`へ渡すと、pushの前に同じ検査が動き、落ちればpushされない。
 
-関所と実行レビューの後、`atk lane handoff`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
+関所と実行レビューの後、`atk lane submit`が候補をCI全体に通す（`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
 手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がありうる時は、レビューへ渡す前にもCIに通す。
 `uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行すると、当たる変更がなければpushせずに終了0で返る。
 
@@ -68,7 +70,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれない。
 - miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で起動する。
 - レーンの検証でstatuslineかClaude Code同梱の型の生成物が要る時は、`uv run --frozen python scripts/capture_lane_generated.py <statusline|claude-types>`で作る（対象ディレクトリがない状態で使う）。
-  別の方法で作ると、`atk lane recover`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
+  別の方法で作ると、`atk lane delete --suspend`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
   生成物が要らなければ何もしなくてよく、統合を終えたレーンの回収は作り方に依らない。
 
 ### 網羅検査の変異と記録
@@ -82,6 +84,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - 対象の順序・ロック・保存の仕方か、検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で変異が今も検出されることを確かめる。
   差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先とスキルの一覧を合わせて直す。
   性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
+- 各検査の「止まらない」「いつか届く」の性質は、宣言した範囲と手順数の内側での判定であり、その外は未確認として扱う。
 - 反例が出たら、各手順が実際のコードで起こりうるかを確かめる。
   起こらない手順があれば、検査の枠組みの誤りとして直す。
   すべて起こりうる時の扱いと、性質を変えてよい条件は、`agent-basics:formal-verification/SKILL.md`「作成の手順」4と「追従の手順」4に従う。
@@ -102,6 +105,8 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
   どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
   通常の試験へ混ぜず、変数がなければ`skip`になる。
+  `git_sync_interleaving_test.py`と`message_box_interleaving_test.py`は、変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS`なしで単独に起動すると、収集0件の終了5になる。
+  何も確かめていないので、`.claude/skills/git-sync-interleavings/SKILL.md`のコマンドで起動し直す。
 
 ## テストとCIの所要基準
 

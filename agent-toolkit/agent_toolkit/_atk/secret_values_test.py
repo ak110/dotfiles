@@ -12,7 +12,6 @@ from agent_toolkit._testing.config_support import _config_file, _isolate_platfor
 
 _ = _isolate_platformdirs
 
-# 検出の規則に合う文字列をソースに置かないよう、実行時に組み立てる。  # pyfltr: allow-comment
 _BODY = "k7Qz" * 10
 _FORMATS = {
     "AnthropicのAPIキー": f"sk-ant-api03-{_BODY}",
@@ -305,7 +304,7 @@ def test_unreadable_source_keeps_the_rest_and_is_named(monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(storage_locations.home() / ".config"))
     _home(".config/gh/hosts.yml", "github.com:\n    oauth_token: fx-gh-47\n").chmod(0)
     catalog = secret_values.collect()
-    if os.name != "nt" and os.geteuid() != 0:  # 権限を外しても、Windowsと管理者では読める。  # pyfltr: allow-comment
+    if os.name != "nt" and os.geteuid() != 0:
         assert catalog.problems == ("~/.config/gh/hosts.yml",)
     assert secret_values.redact("fx-corp-31", catalog) == secret_values.marker("MYCORP_API_KEY")
 

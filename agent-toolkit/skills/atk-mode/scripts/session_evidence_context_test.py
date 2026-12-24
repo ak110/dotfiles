@@ -114,7 +114,6 @@ def test_context_at_judges_claude_context_across_compaction(tmp_path: pathlib.Pa
 
 
 def test_context_at_keeps_codex_replacement_history(tmp_path: pathlib.Path, capsys) -> None:
-    """Codexの`compacted`レコードが保持する本文は、圧縮後の事象行で`present`（`channel`は`compaction-retained`）となる。"""
     transcript = _write_transcript(
         tmp_path,
         [

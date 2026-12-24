@@ -170,7 +170,6 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     )
     for _, _, ready in targets:
         await expect(page.locator(ready).first).to_be_attached(timeout=10_000)
-    # pyfltr: allow-comment エージェントの一覧は、開くたびと表示中の一定間隔で取り直すため、回数の比較に入れない。
     paths = {path for pair in _SCREEN_STREAMS.values() for path in pair}
     paths.update(
         {
@@ -230,7 +229,6 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
     finally:
         release.set()
     await expect(page.locator("#settings-content [data-setting]").first).to_be_visible()
-    # 先読みの表示の後に最新の値を1回だけ読み直し、切替の分は重ねない。  pyfltr: allow-comment
     await latest_read.wait()
     page.remove_listener("requestfinished", finished)
     assert preloads == [True, False]
@@ -417,7 +415,6 @@ async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _Scre
     await page.goto(screen_harness.base_url + "/usage")
     await expect(page.locator("#load-error")).to_be_visible()
     await expect(page.locator("#usage-refresh")).to_have_css("opacity", "0.55")
-    # 読み込めた画面は、そのまま使える。 pyfltr: allow-comment
     await page.locator("#screen-usage").get_by_role("link", name="ワークアイテム").click()
     await page.locator("#create-button").click()
     await expect(page.locator("#create-dialog")).to_be_visible()

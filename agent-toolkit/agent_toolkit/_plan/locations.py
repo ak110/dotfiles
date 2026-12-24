@@ -11,19 +11,19 @@ from typing import Literal
 
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import private_notes as _private_notes
-from agent_toolkit._common import wi_layout as _wi_layout
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 
 PORTABLE_PLAN_PREFIX = "$(atk config get private_notes)/"
-"""キューmetadataの`plan_file`と、計画本文に残る既存参照で受理する固定可搬接頭辞。"""
 
 NEW_PLANS_DIRECTORY: Literal["plans"] = "plans"
 
 WI_PROCESSING_LISTS_DIRECTORY: Literal["wi-processing-lists"] = "wi-processing-lists"
 type PlanDirectory = Literal["plans", "wi-processing-lists"]
 CREATION_DIRECTORY: PlanDirectory = NEW_PLANS_DIRECTORY
-"""新規の一覧の保存先。両方の保存先を読める版が各ホストへ届いてから`wi-processing-lists`へ切り替える。  pyfltr: allow-comment"""
+"""新規の一覧の保存先。両方の保存先を読める版が各ホストへ届いてから`wi-processing-lists`へ切り替える。
+pyfltr: allow-comment(判断の理由)
+"""
 PLAN_DIRECTORIES: tuple[PlanDirectory, ...] = (NEW_PLANS_DIRECTORY, WI_PROCESSING_LISTS_DIRECTORY)
 
 _UNRESOLVED_PRIVATE_NOTES_DIRNAME = ".plans-viewer-private-notes-unresolved"
@@ -32,7 +32,6 @@ _UNRESOLVED_PRIVATE_NOTES_DIRNAME = ".plans-viewer-private-notes-unresolved"
 _MAIN_CANDIDATE_KINDS = (_bundle_kinds.MAIN, _bundle_kinds.HANDOFF)
 _FORBIDDEN_NAME_CHARACTERS = set('/\\:*?"<>|')
 PLAN_NAME_FORMAT = "dd-HHmm_<名称>.md（衝突時は名称の後に-<小文字16進数4桁>）"
-"""現行の計画作成処理が生成する名前の説明。"""
 _CURRENT_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<time>[0-9]{4})_(?P<label>.+)\.md\Z")
 _CANONICAL_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<label>.+)-(?P<token>[0-9a-f]{4})\.md\Z")
 _MIGRATED_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<legacy_name>.+\.md)\Z")
@@ -55,48 +54,21 @@ def private_notes_root(
     *,
     home: pathlib.Path | str | None = None,
 ) -> pathlib.Path:
-    """private-notesのrootを解決する。
-
-    明示値、`AGENT_TOOLKIT_PRIVATE_NOTES`、既存の`~/private-notes`、
-    `platformdirs`の順で採用する。root自体を自動作成しない。
-    """
     if private_notes is not None:
         return pathlib.Path(private_notes).expanduser()
     return _private_notes.default_private_notes(pathlib.Path(home).expanduser() if home is not None else None)
 
 
-def find_wi_source(name: str, root: pathlib.Path) -> pathlib.Path | None:
-    fixed = next((path for path in _wi_layout.iter_entry_paths(root) if path.name == name), None)
-    if fixed is not None:
-        return fixed
-    return next(
-        (directory / name for directory in sorted(root.iterdir()) if directory.is_dir() and (directory / name).is_file()), None
-    )
-
-
-def new_plans_root(private_notes: pathlib.Path | str | None = None) -> pathlib.Path:
-    return private_notes_root(private_notes) / NEW_PLANS_DIRECTORY
-
-
 def working_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
-    """実行レビュー完了まで使う、Claude Codeの設定ディレクトリ配下の`plans`の絶対パスを返す。
-
-    `CLAUDE_CONFIG_DIR`が未設定なら`~/.claude/plans`となる。
-    """
     home_path = pathlib.Path(home).expanduser() if home is not None else None
     return _host_homes.claude_config_dir(home=home_path) / "plans"
 
 
 def legacy_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
-    """旧直下形式も残る`~/.claude/plans`の絶対パスを返す。"""
     return working_plans_root(home)
 
 
 def unresolved_private_notes_plans_root(home: pathlib.Path | str | None = None) -> pathlib.Path:
-    """private-notesを解決できない場合に保存済み計画rootとして示す、実在しないディレクトリの絶対パスを返す。
-
-    Claude Codeの設定ディレクトリ配下に置き、`atk serve`の計画ファイル画面とSSH先のヘルパーが同じ値を使う。
-    """
     home_path = pathlib.Path(home).expanduser() if home is not None else None
     return _host_homes.claude_config_dir(home=home_path) / _UNRESOLVED_PRIVATE_NOTES_DIRNAME
 
@@ -275,11 +247,6 @@ def _creation_epoch(path: pathlib.Path) -> float | None:
 
 
 def _birth_epoch(path: pathlib.Path) -> float:
-    """保存先の年月を決める日時を返す。
-
-    作成日時を取得できない環境では、日付付きの名前は更新日時以前で
-    名前の日を満たす最も近い有効日付を使い、一般名は更新日時を使う。
-    """
     creation = _creation_epoch(path)
     if creation is not None:
         return creation
@@ -377,12 +344,6 @@ def resolve_plan_file(
     allow_legacy_absolute: bool = True,
     allow_working_fallback: bool = True,
 ) -> pathlib.Path:
-    """保存済みの参照を実ファイルパスへ解決する。 pyfltr: allow-comment
-
-    portable値はprivate-notes内へ限定する。保存先が存在せず、作業先に同じ年月とファイル名の記録が
-    ある場合は作業実体を返す。同名でも年月の異なる作業ファイルは別記録とする。過去の絶対パスは
-    既存データを読むために互換形式として受理する。
-    """
     raw = os.fspath(value)
     if not raw:
         raise ActionableError("plan_fileが空です", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
@@ -455,7 +416,6 @@ def resolve_plan_file(
 
 
 def _checkout_name(name: str) -> str:
-    """付属記録を`atk wi-processing-lists checkout`で取得する時の、一覧か単独の表の名前を返す。  pyfltr: allow-comment"""
     kind = _bundle_kinds.kind_of_name(name)
     if name.startswith(("ci-", "wi-")):
         return _bundle_kinds.sibling_name(name, _bundle_kinds.EXEC_REVIEW) if kind is _bundle_kinds.SIMILAR_REVIEW else name
@@ -465,11 +425,6 @@ def _checkout_name(name: str) -> str:
 
 
 def reject_recreating_saved_table(target: pathlib.Path) -> None:
-    """作業先にない表を新しく作る前に、保存済みの表か一覧があれば取り直しを案内する。  pyfltr: allow-comment
-
-    空の表から作り直すと、次の保存で前回の指摘が見えなくなるか、新しい指摘が保存されずに残る。
-    作業先に一覧がある表と、保存先が見つからない環境では、表を作れるままにする。
-    """
     name = _checkout_name(target.name)
     if target.with_name(name).exists():
         return
@@ -493,10 +448,6 @@ def reject_saved_plans_root_write(
     *,
     private_notes: pathlib.Path | str | None = None,
 ) -> None:
-    """保存済み計画rootの配下を指すパスへの直接書き込みを`ActionableError`で拒否する。 pyfltr: allow-comment
-
-    書込補助処理が保存済みのファイルを直接書き換えると、private-notesに所有者のいない未コミット差分が残る。
-    """
     notes = private_notes_root(private_notes)
     path = pathlib.Path(target)
     for directory in reversed(PLAN_DIRECTORIES):
@@ -525,10 +476,6 @@ def to_portable_plan_file(
     private_notes: pathlib.Path | str | None = None,
     home: pathlib.Path | str | None = None,
 ) -> str:
-    """保存先または作業先の下にある絶対パスを、元の保存先を識別できる可搬値に変換する。 pyfltr: allow-comment
-
-    旧直下形式または過去のroot外絶対パスは読み取り互換のため絶対表記を維持する。
-    """
     notes = _resolve(private_notes_root(private_notes))
     resolved = resolve_plan_file(path, private_notes=notes, home=home)
     relative = _relative_to(resolved, notes)

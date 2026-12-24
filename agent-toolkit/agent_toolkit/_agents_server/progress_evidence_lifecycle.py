@@ -1,5 +1,3 @@
-"""点検に使うレビュー・受領・公開と稼働の証拠を読み取る。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -17,6 +15,7 @@ from agent_toolkit._agents_server.progress_history import (
     read_timestamp,
     review_requests,
 )
+from agent_toolkit._common import renamed_fields
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
@@ -95,14 +94,13 @@ def _wait_receipt_names(reference: str, session: str, current: SessionResolution
 
 
 _COUNT = re.compile(r"[0-9]{1,6}(?![0-9])")
-"""件数の後に、指摘管理表のパスなどの補足が続く返却もある。  pyfltr: allow-comment"""
 
 
 def _review_fields(session: str, response: str) -> tuple[str, int] | None:
     from agent_toolkit._atk.managed_temp import find_session_temp
 
     lines = response.splitlines()
-    if source := evidence_field(lines, "正式原本", bullet=False):
+    if source := renamed_fields.labeled_value(lines, renamed_fields.REVIEW_RESULT_FILE_LABELS):
         root = find_session_temp(session)
         review = checked(partial(read_owned_evidence, root, source), None) if root is not None else None
         lines = review.splitlines() if review is not None else []
@@ -124,17 +122,11 @@ def read_review(
     conversation: str | None = None,
     lane: str | None = None,
 ) -> None:
-    """作業ディレクトリごとに、最後に頼んだレビューの結果を残す。  pyfltr: allow-comment
-
-    `conversation`は、`session`が担当のIDの時に、担当の一時領域を持つ会話である。
-    `lane`は、レビューを頼んだレーンの担当である。
-    """
     cwd = pathlib.Path(info.cwd)
     when = checked(partial(read_timestamp, info.session_updated_at, now), None)
     if not cwd.is_absolute() or when is None:
         return
     requests = review_requests(inputs.get("対象HEAD", ""), inputs.get("round", "1"), info.launch_info.followup_prompts)
-    # 動作中のturnへ足した補足はturnを増やさないため、数が合わない時は今のturnを最後の依頼とする。  # pyfltr: allow-comment
     exact = len(requests) == info.turn_seq
     turn = max(number for number, request in enumerate(requests, 1) if request) if exact else info.turn_seq
     expected_head, round_number = next(request for request in reversed(requests) if request)
@@ -171,7 +163,6 @@ def _review_input_is_current(cwd: pathlib.Path, head: str) -> bool:
 
 
 def review_problems(assigned: Assignments) -> tuple[tuple[str, str, str], ...]:
-    # レーンは、自分の作業ツリーとは別の作業ツリーでもレビューを頼む。  # pyfltr: allow-comment
     return tuple(
         (target, session, fact)
         for (target, session), worktree in sorted(assigned.lane_worktrees.items())
@@ -188,7 +179,7 @@ def terminal_handoff(result_waiting: Callable[[], bool], info: ResumeInfo, now: 
     if info.status != "completed" or stamp is None or now - stamp < 1800.0 or not responses:
         return None
     first = responses[-1][1].split("\n", 1)[0]
-    if first not in {"実装完了", "統合準備完了", "引き渡し完了"}:
+    if first != "実装完了":
         return None
     if result_waiting():
         return "完了返却が未回収"

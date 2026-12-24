@@ -75,8 +75,6 @@ def test_is_high_utilization_respects_threshold_and_expiry() -> None:
     assert not usage_forecast.is_high_utilization({"used_percent": 95.0, "resets_at": now - 1}, now=now)
 
 
-# euryaleの観測（2026-12-08 22:25 JST）。最新の週次の窓が`seven_day`で使用率と期間を欠く。  pyfltr: allow-comment
-# 使用率は`weekly_all`から補われる。  pyfltr: allow-comment
 _EURYALE_RESET = 1797094800.0
 _EURYALE_NOW = 1796736300.0
 
@@ -106,7 +104,6 @@ _EURYALE_WINDOWS = [
 def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, object]]) -> claude_quota_guard.GuardStatus:
     monkeypatch.setattr(claude_quota_guard.usage_settings, "read_metadata", lambda _engine: {"account": "acct"})
     monkeypatch.setattr(claude_quota_guard.usage_observation, "latest_windows", lambda _engine, _account: windows)
-    # 止めるかは起動の判定が渡す。ここでは起動の判定が使う週次枠の評価をそのまま渡す。  pyfltr: allow-comment
     window, prediction = claude_quota_guard.observed(now=_EURYALE_NOW)
     decision = claude_quota_guard.evaluate(prediction, window=window)
     blocked = claude_quota_guard.blocks_new_work(decision, payg_available=False)
@@ -145,7 +142,6 @@ def test_forecast_status(
 
 
 def test_weekly_guard_forecasts_from_seven_day_window_without_duration(monkeypatch: pytest.MonkeyPatch) -> None:
-    """最新が期間`null`の`seven_day`でも、保護は週次枠の行と同じ見込みを得て委譲を止める。  pyfltr: allow-comment"""
     status = _guard_status(monkeypatch, _EURYALE_WINDOWS)
 
     assert status["forecast_kind"] == "exhausted"
@@ -154,7 +150,6 @@ def test_weekly_guard_forecasts_from_seven_day_window_without_duration(monkeypat
 
 
 def test_weekly_guard_keeps_the_forecast_when_weekly_all_is_latest(monkeypatch: pytest.MonkeyPatch) -> None:
-    """最新が`weekly_all`の観測（circeの組み合わせ）では、修正の前後で見込みと判定が変わらない。  pyfltr: allow-comment"""
     windows = [{**window, "duration_seconds": None} for window in _EURYALE_WINDOWS if window["window_id"] == "weekly_all"]
     status = _guard_status(monkeypatch, windows)
 
@@ -170,7 +165,6 @@ def test_weekly_guard_does_not_block_without_observation(monkeypatch: pytest.Mon
 
 
 def test_five_hour_window_without_duration_has_a_forecast() -> None:
-    """最新が期間`null`の`session`でも、5時間枠の見込みが`missing`にならない。  pyfltr: allow-comment"""
     reset = _EURYALE_NOW + 3600
     windows = [
         {**_claude_window("five_hour", 40.0, _EURYALE_NOW - 60), "resets_at": reset},

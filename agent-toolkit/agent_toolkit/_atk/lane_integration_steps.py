@@ -19,10 +19,7 @@ from agent_toolkit._common.rejection import Check
 
 PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 
-RESUME_WITHOUT_RESTART_REVIEW = (
-    "--restart-reviewを付けていれば外し、同じ--reviewed-headで同じatk lane integrateを再実行する"
-    "（Git統合後の再開では--restart-reviewを受け付けない）"
-)
+_RESUME = "同じ`atk lane submit`を再実行する"
 
 
 def _local_wi(name: str) -> tuple[pathlib.Path, str] | None:
@@ -81,13 +78,11 @@ _VERIFICATION_KEY = re.compile(r"verification(?:-project)?-[0-9]+")
 
 
 def empty_range(cwd: pathlib.Path, base: str, candidate: str) -> str | None:
-    """統合先が候補の変更を全て含み差分が空なら、その範囲を`<基点>..<候補>`で返す。  pyfltr: allow-comment"""
     trees = {_lane_records.git(cwd, "rev-parse", f"{commit}^{{tree}}") for commit in (base, candidate)}
     return f"{base}..{candidate}" if len(trees) == 1 else None
 
 
 def verification_summary(state: typing.Mapping[str, typing.Any]) -> list[str]:
-    """統合時の検査ごとの終了コードを、統合コマンド自体の終了コードと分けて1行ずつ返す。  pyfltr: allow-comment"""
     lines = []
     if scope := state.get(EMPTY_RANGE_KEY):
         lines.append(f"差分（{scope}）: 対象が空で検査なし。差分によらない検査は各行のrcで示す")
@@ -157,10 +152,9 @@ def integration_command(
         history = pathlib.Path(observed["record_path"]).parents[1]
         unstable = verification_failures.unstable_note(history, {**result, "record_path": observed["record_path"]})
     if code:
-        resume = RESUME_WITHOUT_RESTART_REVIEW if state["phase"] == "git-integrated" else "同じlane integrateで再開する"
         notes = (verification_failures.describe_running(observed.get("running")), unstable)
         detail = "".join(f"。{note}" for note in notes if note)
-        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}{detail}。{resume}"
+        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}{detail}。{_RESUME}"
         raise IntegrationStepError(message, state, record["record_path"], key)
     if unstable:
         outcome.report_warning(
@@ -172,10 +166,6 @@ _TRANSITION_STATES = {"adopt": "adopted", "reject": "rejected", "return-to-inbox
 
 
 def _already_in_state(key: str, argv: list[str]) -> bool:
-    """WIが既に目的の状態にあり、状態を変える操作を実行しなくてよいかを返す。
-
-    前の実行がローカルへの保存の後に止まったか、統合の途中で別に処置を終えた場合に当たる。  pyfltr: allow-comment
-    """
     group, _, rest = key.partition(":")
     if group != "wis":
         return False
@@ -194,10 +184,7 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
             wi_sync.push_pending_commits(notes)
         background_sync.explicit_sync_finished(notes)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, git_sync_diagnostics.GitSyncError) as error:
-        message = (
-            f"統合の{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。"
-            f"原因を解消し、{RESUME_WITHOUT_RESTART_REVIEW}"
-        )
+        message = f"統合の{key}: ローカルで済んだWIの状態変更をprivate-notesへ送れなかった: {error}。原因を解消し、{_RESUME}"
         raise IntegrationStepError(message, state, record["record_path"], key) from error
     results = state.setdefault("results", {})
     results[key] = {
@@ -211,13 +198,6 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
 def _previous_failure(
     record: dict[str, typing.Any], state: dict[str, typing.Any], key: str, argv: list[str], cwd: pathlib.Path
 ) -> str | None:
-    """同じ段の前の回が同じargvのまま試験の失敗で終わり、そのHEADが今のHEADか、その祖先なら記録を返す。
-
-    前の回は、この統合の再開ならその前の実行、`--restart-review`の後の初回なら前の統合の実行とする。
-
-    時間切れ・シグナル・保存の失敗で終わった実行と、記録やそのHEADを読めない場合は返さない（検証コマンドは全体を実行する）。
-    pyfltr: allow-comment
-    """
     results = [source.get("results", {}).get(key, {}) for source in (state, record.get("previous_integration", {}))]
     previous = next((path for result in results if (path := result.get("record_path"))), None)
     if not isinstance(previous, str) or not previous:
@@ -246,7 +226,6 @@ def _previous_failure(
 
 
 def _same_conditions(previous: str, environment: dict[str, str] | None) -> bool:
-    """前回の実行条件（Pythonと環境変数）が、受け渡しの環境変数を除いて今回と一致するかを返す。pyfltr: allow-comment"""
     try:
         observed = json.loads(pathlib.Path(previous).read_text(encoding="utf-8")).get("execution_conditions")
     except OSError, ValueError, AttributeError:

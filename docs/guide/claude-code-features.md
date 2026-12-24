@@ -41,7 +41,8 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 #### 週次分析と外部情報の調査
 
 週次ジョブ（`meta`・`research`・`architecture`・`ablation`）は、Claude週間上限リセットの12時間後に始まる1週間ごとに1回、`atk serve`常駐か`atk weekly install`で登録したOSスケジューラから起動する。
-未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する（見送りが1日以上続くと、UWIで1回だけ知らせる）。
+未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送る。
+見送りが1日以上続くとUWIで1回だけ知らせるので、`atk config usage --refresh`で利用枠を取得する。
 
 - 自動起動の切替（ホスト別設定。同じキューの複数ホストでは1台だけ残して止める）:
   - `weekly_meta_auto_start`: 初期値`true`（`session_review_auto_start`が`false`でも停止）
@@ -56,7 +57,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
   - `atk config repos`の登録先を対象とするため、起動ホストに1件以上の実在Git作業ツリーを登録する
   - X購読はprivate-notesの`research-subscriptions.json`で共有する。
     結果UWIの回答、または`atk run-script research-sources -- --add-account=<アカウント>` / `--add-query=<検索語>`（削除は`--remove-account` / `--remove-query`）で編集する
-  - X APIは`weekly_research_x_api`を`true`にし、次項の認証を設定したホストだけで呼ぶ。
+  - X APIは`weekly_research_x_api`を`true`にし、下の`X_BEARER_TOKEN`を設定したホストだけで呼ぶ。
     支出の上限は、有効にする前に[X Developer Consoleの支出上限](https://docs.x.com/x-api/getting-started/pricing#spending-limits)で設定する。
     調査が1回に読む件数は100投稿・20ユーザーまでである。
     購読1件ごとに最低でもアカウントは5投稿、検索語は10投稿を割り当てる。

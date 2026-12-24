@@ -1,6 +1,6 @@
-"""マージキューの候補（HEAD）を、CI全体とCIが動かさない検査に通す。  pyfltr: allow-comment
+"""マージキューの候補（HEAD）を、CI全体とCIが動かさない検査に通す。
 
-`atk lane land`と`atk lane handoff`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
+`atk lane land`と`atk lane submit`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
 終了コードは、0が合格、1が不合格、75がまだ終わっていない、3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
 """
@@ -19,7 +19,7 @@ from agent_toolkit._git import command as git
 PASSED, FAILED, UNKNOWN, PENDING = 0, 1, 3, 75
 _PREFIX = "ci-candidate/"
 _CI_SECONDS = 1200.0
-"""1回に待つ秒数。列の担当がこの間隔で進みを記録できるようにする。  pyfltr: allow-comment"""
+"""列の担当がこの間隔で進みを記録できるようにする。 pyfltr: allow-comment(判断の理由)"""
 _CI_RESULTS = {
     wait_ci.EXIT_SUCCESS: PASSED,
     wait_ci.EXIT_CI_FAILED: FAILED,
@@ -34,7 +34,6 @@ _CROSS_FILE_TESTS = (
 
 
 def _local_checks(base: str) -> list[list[str]]:
-    """別々の変更が合わさって初めて落ちる検査と、CIのどのjobも動かさない検査。  pyfltr: allow-comment"""
     python = [sys.executable, "-E"]
     return [
         [*python, "scripts/check_file_lines.py", "--integration-base", base],
@@ -49,10 +48,9 @@ def _local_checks(base: str) -> list[list[str]]:
 
 def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
     """型はClaude Codeの更新のたびに用意し直すため、Function hooksを変えた候補だけで求め、なければ変更のせいにしない。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
-    # hooksは`_common`の.tsも読み込むため、hooks/の外の変更も対象にする。  pyfltr: allow-comment
+    # hooksは`_common`の.tsも読み込むため、hooks/の外の変更も対象にする。 pyfltr: allow-comment(判断の理由)
     checked = [path for path in changed if path.startswith("agent-toolkit/") and path.endswith((".ts", ".tsx"))]
     if not checked and "scripts/check_function_hooks_types.py" not in changed:
         return PASSED
@@ -98,10 +96,11 @@ def verify(root: pathlib.Path, candidate: str) -> int:
     if result := _function_hooks_result(root, changed):
         return result
     if ci_candidate.required_reasons(changed):
-        # 枝をまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、列の全員が遅れる。  pyfltr: allow-comment
+        # 枝をまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、列の全員が遅れる。
+        # pyfltr: allow-comment(判断の理由)
         code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS, local_check=False)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
-            # 手元の検査の間にリリースが入った候補は、待っても終わらない。  # pyfltr: allow-comment
+            # 手元の検査の間にリリースが入った候補は、待っても終わらない。 pyfltr: allow-comment(判断の理由)
             return UNKNOWN if result == PENDING and _lacks_release(candidate) else result
     return PASSED if pyfltr_precommit.main(["--integration", base]) == 0 else FAILED
 

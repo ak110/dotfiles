@@ -1,9 +1,10 @@
-"""hook出力をイベントごとに検証し、PreToolUseとStopはホストの契約を区別する。  pyfltr: allow-comment
+"""hook出力をイベントごとに検証し、PreToolUseとStopはホストの契約を区別する。
 
 契約外のフィールドはホストが実行時に破棄し、終了コードに現れないため、公式のHooksリファレンスの契約値を写してテストで照合する。
 判別共用体の枝を`oneOf`と`additionalProperties: false`で表せるためJSON Schemaを使い、
 検証器を自作する案と、各hookが実行時に自己検証する案は採らない。
 CodexのStopの`systemMessage`は、Codex 0.172.0で`hook/completed`の警告として届き、本文と終了の可否を変えないことを確かめた。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -231,7 +232,7 @@ _CODEX_PRETOOLUSE_SCHEMA = _event_schema(
         "additionalContext": {"type": "string"},
     },
 )
-# Codex rust-v0.162.1のhooks/src/engine/output_parser.rsが定める受理条件。
+# Codex rust-v0.162.1のhooks/src/engine/output_parser.rsが定める受理条件。 pyfltr: allow-comment(外部制約)
 _CODEX_PRETOOLUSE_SCHEMA["properties"]["hookSpecificOutput"]["allOf"] = [
     {
         "if": {"properties": {"permissionDecision": {"const": "allow"}}, "required": ["permissionDecision"]},
@@ -253,7 +254,6 @@ _CODEX_PRETOOLUSE_SCHEMA["properties"]["hookSpecificOutput"]["allOf"] = [
 
 
 def validate_hook_output(event_name: str, output: object, *, host: str = "claude-code") -> list[str]:
-    """hook出力がイベントの契約を満たすか確かめ、違反内容を文字列で返す。"""
     schema = HOOK_OUTPUT_SCHEMAS.get(event_name)
     if host == "codex" and event_name == "PreToolUse":
         schema = _CODEX_PRETOOLUSE_SCHEMA

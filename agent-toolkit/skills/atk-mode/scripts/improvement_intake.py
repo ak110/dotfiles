@@ -38,12 +38,6 @@ class _SingleEventArgument(argparse.Action):
 
 
 def _repo(value: str, cache: dict[str, str | None]) -> str:
-    """リポジトリの表記（URL、作業ツリーのパス）を正規化する。
-
-    正規化できない表記（ホストのないowner/repo）は、ホストを推測せず元のまま返す。
-
-    pyfltr: allow-comment
-    """
     return canonical_repo(value, cache) or value
 
 
@@ -71,9 +65,9 @@ def _load(path: Path) -> dict[str, dict[str, Any]]:
     except FileNotFoundError:
         return {}
     except ValueError, RecursionError:
-        raise _IntakeError("保存済みの受付記録の形式が不正。原本を保全し、破損前の正常な受付記録から復元する。") from None
+        raise _IntakeError("保存済みの受付記録の形式が不正。そのファイルを残し、破損前の正常な受付記録から復元する。") from None
     if not isinstance(value, dict) or any(not isinstance(row, dict) for row in value.values()):
-        raise _IntakeError("受付記録の書式を確認できない。原本を保護して復元する。")
+        raise _IntakeError("受付記録の書式を確認できない。そのファイルを残し、破損前の正常な受付記録から復元する。")
     return value
 
 
@@ -82,7 +76,6 @@ def _now() -> str:
 
 
 def _row(row: dict[str, Any], now: datetime.datetime | None = None) -> dict[str, Any]:
-    """時刻を記録する前の受付と処置も、時刻がないことを`null`で示して返す。pyfltr: allow-comment"""
     decision = row.get("decision")
     result = {**row, "captured_at": row.get("captured_at")}
     if isinstance(decision, dict):
@@ -127,7 +120,6 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
     ids = tuple(dict.fromkeys(args.id))
     if any(identifier not in records for identifier in ids):
         raise _IntakeError("受付IDを特定できない。listで候補を確かめる。")
-    # pyfltr: allow-comment スーパーバイザーが原文だけを保存した未仕分けの受付は、対象のリポジトリを持たない。
     targets = {records[identifier]["report"].get("target_repo") for identifier in ids} - {None}
     if len({_repo(target, repos) for target in targets}) > 1:
         raise _IntakeError("異なるリポジトリの候補を同じ処置に含められない。")
@@ -184,7 +176,6 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """受付結果と処置をJSONで返す。失敗時は記録の成功を返さない。"""
     parser = argparse.ArgumentParser(description=__doc__)
     operations = parser.add_subparsers(dest="operation", required=True, help="保存・照会・処置から操作を選ぶ")
     capture = operations.add_parser("capture", help="観測を保存する")

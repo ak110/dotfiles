@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_atk/codex_connection.py のテスト。"""
-
 import pathlib
 import subprocess
 import tomllib
@@ -11,7 +9,6 @@ from agent_toolkit._atk import codex_connection
 
 
 def test_probe_definition_arguments_reproduce_config_toml_definition(tmp_path: pathlib.Path) -> None:
-    """可用性判定へ渡す`-c`の値は、`config.toml`のprovider定義と同じ内容のTOMLとして読める。"""
     definition = (
         '[model_providers."my.provider"]\nname = "名前 \\"引用\\""\nbase_url = "https://example.test/v1"\n'
         "requires_openai_auth = false\nstream_max_retries = 0\n"
@@ -27,7 +24,6 @@ def test_probe_definition_arguments_reproduce_config_toml_definition(tmp_path: p
 
 @pytest.mark.parametrize("content", [None, "invalid = [", '[model_providers.other]\nname = "other"\n'])
 def test_probe_definition_arguments_skip_missing_definitions(tmp_path: pathlib.Path, content: str | None) -> None:
-    """`config.toml`が無い・読めない・定義が無い場合は、組み込みproviderとして何も加えない。"""
     if content is not None:
         (tmp_path / "config.toml").write_text(content, encoding="utf-8")
     assert not codex_connection.probe_definition_arguments("openai", {"CODEX_HOME": str(tmp_path)})
@@ -54,8 +50,6 @@ def test_subscription_provider_follows_api_assignment(
 def test_chatgpt_login_reads_public_status(
     monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str, expected: bool
 ) -> None:
-    """`codex login status`の公開出力がChatGPTログインを示す場合だけ真を返す。"""
-
     def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         assert argv == ["codex", "login", "status"]
         return subprocess.CompletedProcess(argv, returncode, stdout, "")

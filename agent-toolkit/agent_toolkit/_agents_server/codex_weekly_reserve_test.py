@@ -25,7 +25,6 @@ def _reserve_like_promax(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _record(percent: float, plan: str = "promax", *, remaining: int = 7 * 86400 + 3600) -> None:
-    # 既定は週の始めより前の観測で、経過0に切り詰めて閾値は設定どおりになる（余裕幅は週の経過で減る）。  # pyfltr: allow-comment
     now = time.time()
     bucket = {
         "limitId": "codex",
@@ -225,7 +224,6 @@ def _account_settings(**settings: str) -> None:
 @pytest.mark.parametrize("auto_reset", [False, True], ids=["reserve_disabled", "auto_reset_without_credit"])
 @pytest.mark.asyncio
 async def test_check_start_excludes_codex_at_observed_limit_without_reserve(monkeypatch, auto_reset) -> None:
-    """取り置きが無効でも、上限到達の新しい観測があればCodexを利用枠の理由で外す（在庫0を含む）。  pyfltr: allow-comment"""
     if auto_reset:
         _account_settings(codex_auto_reset="true")
     else:
@@ -242,10 +240,6 @@ async def test_check_start_excludes_codex_at_observed_limit_without_reserve(monk
 
 @pytest.mark.asyncio
 async def test_config_usage_shows_the_start_judgement_at_observed_limit(monkeypatch, capsys, tmp_path) -> None:
-    """取り置きが無効でも上限到達で起動を止める時、`atk config usage`は同じ理由でCodexを外す。  pyfltr: allow-comment
-
-    変更前は、起動前の判定が上限到達で止めるのに、表示が設定値から「閾値以上でも止めない」と出していた（12-21 circe）。
-    """
     from agent_toolkit._atk import codex_connection
     from agent_toolkit._testing.config_support import _main
 
@@ -265,7 +259,6 @@ async def test_config_usage_shows_the_start_judgement_at_observed_limit(monkeypa
 
 @pytest.mark.asyncio
 async def test_check_start_excludes_codex_at_non_weekly_limit(monkeypatch) -> None:
-    """週次でない窓（無料プランの窓など）の上限到達も外す。自動リセットは週次の窓しか回復させない。  pyfltr: allow-comment"""
     _account_settings(codex_auto_reset="true")
     limit_policies.use(monkeypatch, "codex", wait="never")
     _record_limits({"codex": _bucket("primary", 100.0, 300)}, reset_credits=3, plan="free")
@@ -286,7 +279,6 @@ async def test_check_start_excludes_codex_at_non_weekly_limit(monkeypatch) -> No
 )
 @pytest.mark.asyncio
 async def test_check_start_leaves_limit_to_wait_setting(monkeypatch, wait, buckets, excluded) -> None:
-    """上限の方針（wait）が解除を待つ種類の上限では外さず、従来どおり起動して解除を待たせる。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "codex", wait=wait, reserve_percent=None)
     _record_limits(buckets, reset_credits=0)
     if excluded:
@@ -314,7 +306,6 @@ async def test_check_start_ignores_limit_of_model_specific_bucket(monkeypatch) -
 @pytest.mark.parametrize(("refreshed", "blocked"), [(None, False), (100.0, True), (0.0, False)])
 @pytest.mark.asyncio
 async def test_check_start_refreshes_stale_limit_observation(monkeypatch, refreshed, blocked) -> None:
-    """古い上限到達の観測は取り直し、取り直せなければ起動を試す。早いリセットは取り直しで反映する。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record_limits(_weekly(100.0), age=codex_reserve.STALE_SECONDS + 60)
     calls = 0
@@ -337,10 +328,6 @@ async def test_check_start_refreshes_stale_limit_observation(monkeypatch, refres
 @pytest.mark.parametrize(("reserve", "percent", "blocked"), [(5, 99.0, True), (None, 100.0, False)], ids=["reserve", "limit"])
 @pytest.mark.asyncio
 async def test_check_start_after_failed_refresh_judges_without_refetching(monkeypatch, reserve, percent, blocked) -> None:
-    """取得が失敗し続けても、2回目の起動は取得を待たずに直近の観測で判定する。  pyfltr: allow-comment
-
-    取り置きは古い観測で止め、上限到達は古い観測では起動を試す（理由は設計資料）。
-    """
     isolation.allow_usage_refresh(monkeypatch)
     limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
     _record_limits(_weekly(percent), age=codex_reserve.STALE_SECONDS + 60)
@@ -363,8 +350,6 @@ async def test_check_start_after_failed_refresh_judges_without_refetching(monkey
 
 @pytest.mark.asyncio
 async def test_check_start_without_observation_tries_codex(monkeypatch) -> None:
-    """観測が無く取り直しても得られない時は、従来どおり起動を試す。  pyfltr: allow-comment"""
-
     async def refresh() -> None:
         return None
 
@@ -375,7 +360,6 @@ async def test_check_start_without_observation_tries_codex(monkeypatch) -> None:
 @pytest.mark.parametrize("fallback", [True, False], ids=["next_candidate", "quota_exhausted"])
 @pytest.mark.asyncio
 async def test_manager_does_not_start_codex_at_observed_limit(monkeypatch, tmp_path, fallback) -> None:
-    """Codexを起動せず、次の候補で起動するか、全候補が外れたら`quota_exhausted`にする。  pyfltr: allow-comment"""
     candidates = [("codex", "gpt-test", "high")] + ([("claude", "fallback", "medium")] if fallback else [])
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
     config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
@@ -398,10 +382,6 @@ async def test_manager_does_not_start_codex_at_observed_limit(monkeypatch, tmp_p
 @pytest.mark.parametrize("fallback", [True, False], ids=["with_other_candidate", "codex_only"])
 @pytest.mark.asyncio
 async def test_manager_starts_codex_to_wait_for_five_hour_limit(monkeypatch, tmp_path, fallback) -> None:
-    """既定の`five-hour`では、5時間の窓の上限到達でも従来どおりCodexを起動する。  pyfltr: allow-comment
-
-    解除待ちは起動後の経路が担う。
-    """
     candidates = [("codex", "gpt-test", "high")] + ([("claude", "fallback", "medium")] if fallback else [])
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
     config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
@@ -515,10 +495,6 @@ async def _noop() -> None:
 @pytest.mark.parametrize("same_window", [True, False], ids=["held_window", "other_window"])
 @pytest.mark.asyncio
 async def test_check_start_excludes_codex_while_decision_holds_the_right(monkeypatch, same_window) -> None:
-    """判断が今の週窓の権利を温存している間は、リセット権で回復できる扱いにせずCodexを外す。  pyfltr: allow-comment
-
-    週窓が変われば試す。
-    """
     from agent_toolkit._atk import usage_control
 
     limit_policies.use(monkeypatch, "codex", reserve_percent=None)
@@ -554,7 +530,6 @@ async def test_check_start_excludes_codex_while_decision_holds_the_right(monkeyp
     ids=["使う", "温存", "在庫0", "自動使用を許可しない"],
 )
 def test_reset_choice_reads_the_current_weekly_window(monkeypatch, auto_reset, credits, held, expected) -> None:
-    """確認の起動を決める選択は、今のアカウントの今の週窓と保存済みの温存から作る。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import allocation_review
     from agent_toolkit._atk import usage_control
 

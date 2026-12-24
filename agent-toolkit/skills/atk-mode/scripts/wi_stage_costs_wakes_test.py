@@ -1,5 +1,3 @@
-"""オーケストレーターの消費を、起こした契機ごとに分ける集計。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -8,7 +6,6 @@ import pathlib
 from typing import Any
 
 import pytest
-from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 from wi_stage_costs_period import cost_table
@@ -16,8 +13,9 @@ from wi_stage_costs_records import wake_kind
 from wi_stage_costs_test import ORCHESTRATOR, SUPERVISOR, _run
 
 _MODEL = "claude-sonnet-5"
-_REPEATED = supervisor_lines.item_line(
-    {"id": "end-2", "session": "a", "status": "completed", "body": "/events/2.md", "repeat": True, "next_action": "応答待ち"}
+_REPEATED = (
+    "- [end-2] 担当 a のturnが終わった。状態 completed。本文 /events/2.md"
+    "\n  本文は先に通知で届いた報告を指すだけで、新しい事項は無い。\n  次の操作: 応答待ち"
 )
 
 
@@ -111,7 +109,6 @@ def test_period_splits_the_orchestrator_cost_by_wake(tmp_path: pathlib.Path, cap
 
 
 def test_the_table_names_every_role_in_cost_order() -> None:
-    """点検がJSONの一部だけを読んで、オーケストレーター自身の費用を見落とさないための表。  pyfltr: allow-comment"""
     wake = {"turns": 2, "responses": 10, "mean_context_tokens": 150_000, "known_usd": 20.0}
     api = {
         "known_usd": 80.0,
@@ -141,7 +138,6 @@ def test_the_table_names_every_role_in_cost_order() -> None:
     }
     since = datetime.datetime(2026, 12, 16, 1, tzinfo=datetime.UTC)
     table = cost_table(api, {"claude": 20.0}, since, since + datetime.timedelta(days=1)).splitlines()
-    # 60ドルで20%を使ったので枠は300ドル。900件で割ると1件0.33ドル、実績は60ドル÷全採用10件。  pyfltr: allow-comment
     assert "| claude | 20.0% | 60.00 | 0.33 | 6.00 | 18.0倍 |" in table
     assert "| codex | 不明 | 20.00 | 不明 | 2.00 | 不明 |" in table
     assert "| 合計 |  | 80.00 | 0.33 | 8.00 | 24.0倍 |" in table

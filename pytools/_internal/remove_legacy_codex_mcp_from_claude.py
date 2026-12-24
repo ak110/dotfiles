@@ -1,5 +1,3 @@
-"""旧Codex User scope MCP登録を明示的な導入経路から移行する。"""
-
 from __future__ import annotations
 
 import logging
@@ -18,7 +16,6 @@ _CLAUDE_CONFIG_PATH = claude_common.CLAUDE_CONFIG_PATH
 
 
 def _load_user_codex() -> dict[str, Any] | None:
-    """User scope設定のcodex定義を読み取る。"""
     try:
         _, data = common.read_settings(_CLAUDE_CONFIG_PATH)
     except (OSError, ValueError) as error:
@@ -35,12 +32,9 @@ def _load_user_codex() -> dict[str, Any] | None:
 
 
 def is_legacy_definition(value: object) -> bool:
-    """過去installerが生成した完全一致の定義であるかを返す。
-
-    受理するフィールドの集合は移行元の実生成物を基準とする。旧installerが使う
-    `claude mcp add`は`-e`を指定しない場合も`env`を空dictとして書き込むため、
-    値を持たない`env`だけを受理し、値を持つ`env`はユーザーが加えた設定として保持する。
-    判定ケースは`legacy_codex_mcp_cases.json`にあり、同じケースでテストする。
+    """受理するフィールドの集合は移行元の実生成物を基準とする。
+    旧installerが使う`claude mcp add`は`-e`を指定しない場合も`env`を空dictとして書き込むため、値を持たない`env`だけを
+    受理し、値を持つ`env`はユーザーが加えた設定として保持する。 pyfltr: allow-comment(外部制約)
     """
     if not isinstance(value, dict) or not set(value).issubset(_ALLOWED_FIELDS):
         return False
@@ -56,11 +50,6 @@ def is_legacy_definition(value: object) -> bool:
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """完全一致するUser scope旧定義だけを`claude mcp remove --scope user`で削除する。
-
-    設定を読めない場合も何もせずに終える。post-applyは他のステップを続ける必要があるため、
-    判定できない設定では失敗させない。
-    """
     if claude_common.resolve_claude() is None:
         logger.info(
             log_format.format_status("legacy-codex-mcp", "claude CLI 未検出のためスキップ。未導入のため対応不要"),

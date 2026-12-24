@@ -1,9 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""ファイルを内容の MD5 ハッシュ値へリネームする (C# rename2hash の Python 移植)。
-
-互換性維持のため既存資産にならい MD5 を使用する。重複検出用途で
-暗号学的衝突耐性は不要のため、ここでは問題にならない。
-"""
 
 import argparse
 import contextlib
@@ -47,7 +42,6 @@ def rename_to_hash(
     dry_run: bool = False,
     log_fp: io.TextIOBase | None = None,
 ) -> int:
-    """ディレクトリ内のファイルを内容ハッシュの名前へリネームし、読み込みに失敗した件数を返す。"""
     failures = 0
     iterator = path.rglob(pattern) if recursive else path.glob(pattern)
     for file in iterator:
@@ -72,7 +66,6 @@ def rename_to_hash(
         if file.name.lower() == new_name.lower():
             continue
         if new_path.exists():
-            # ハッシュ名を付けた後に編集したファイルは、名前と内容が一致しない。  pyfltr: allow-comment
             if _md5_of_file(new_path) != digest:
                 failures += 1
                 logger.warning(
