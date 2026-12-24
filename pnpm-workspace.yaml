@@ -1,0 +1,11 @@
+# 公開直後の悪性な版を取り込まない。
+minimumReleaseAge: 1440
+# 新しい作業ツリーと版を上げた後に、検査の起動だけでロックファイルの版をそろえる。
+verifyDepsBeforeRun: install
+# 検査の起動でロックファイルを書き換えない。
+frozenLockfile: true
+# 上流がまだ取り込んでいない、脆弱性を直した版。上流が取り込んだら消す。
+overrides:
+  glob: ">=14.0.6"
+  katex: ">=0.18.2"
+  minimatch: ">=11.0.8"
