@@ -553,6 +553,7 @@
           <div id="process-loop-intervene-fields" class="ui-stack" data-density="compact">
             <label for="process-loop-intervene-text">依頼文</label>
             <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
+            <p id="process-loop-tell-stopped" class="secondary-text" role="status" hidden>スーパーバイザーは停止しています。伝言は、次に起動したスーパーバイザーが届けます。</p>
             <p id="process-loop-tell-destination" class="visually-hidden" hidden></p>
             <p id="process-loop-intervene-result" class="ui-notice" role="status" hidden></p>
             <div class="ui-split"><div class="process-loop-intervene-option ui-cluster" data-density="compact"><input id="process-loop-tell-keep" name="keep" type="checkbox"><label for="process-loop-tell-keep">解除まで続けて守る指示にする<span id="process-loop-tell-scope" hidden>（全部の場所へ送る）</span></label></div><button id="process-loop-tell-submit" class="button-primary" type="submit" aria-describedby="process-loop-tell-destination">伝言を送る</button></div>

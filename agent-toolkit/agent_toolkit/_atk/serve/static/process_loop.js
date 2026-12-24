@@ -139,6 +139,7 @@ function displayStatus(data) {
   document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
     host: data.host ?? "",
     running: data.actions[SUPERVISOR_STOPPED] === false,
+    stopped: stopped === true,
     drain: data.drain ?? null,
     publishes: data.publishes ?? [],
   }}));

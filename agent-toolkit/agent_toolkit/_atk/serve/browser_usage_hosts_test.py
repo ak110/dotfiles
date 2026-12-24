@@ -285,7 +285,7 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
         assert boxes["refresh"]["top"] <= boxes["links"][0]["bottom"]
 
 
-async def test_usage_shows_only_values_without_an_account_identifier(
+async def test_usage_suggests_retry_without_an_account_identifier(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = time.time()
@@ -299,7 +299,7 @@ async def test_usage_shows_only_values_without_an_account_identifier(
     section = page.locator('section[aria-labelledby="usage-claude"]')
     await expect(section.locator(".account-settings")).to_have_count(0)
     await expect(section.locator(".metric-percent")).not_to_have_count(0)
-    await expect(section).not_to_contain_text("アカウントを識別できません")
+    await expect(section).to_contain_text("アカウントを識別できません。利用枠を再取得してください。")
 
 
 async def test_used_percent_is_shown_as_a_rounded_integer(
