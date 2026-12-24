@@ -52,7 +52,7 @@
 @media (width <= 48rem) {
   .process-loop-status-tools:has(> select:not([hidden])) { display: grid; grid-template-columns: fit-content(55%) minmax(0, 1fr); }
   .process-loop-status-tools > select { min-inline-size: 0; }
-  .process-loop-status-tools > .process-loop-status-at { flex-basis: 100%; }
+  .process-loop-status-tools > .process-loop-status-at { flex-basis: 100%; text-align: end; }
   .process-loop-status-tools:has(> select:not([hidden])) > :is(.ui-tabs, .process-loop-status-at) { grid-column: 1 / -1; order: 1; }
   .process-loop-status-tools > .process-loop-summary { align-self: center; }
   .process-loop-summary dd { font-size: inherit; }
