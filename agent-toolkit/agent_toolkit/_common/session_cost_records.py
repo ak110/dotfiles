@@ -88,7 +88,7 @@ def estimate_detail_family(
         record_loader=record_loader,
     )
     records = [_cost_record(item, engine if index == 0 else "unknown") for index, item in enumerate(family)]
-    complete = not unresolved and broken_lines == 0
+    complete = not unresolved and broken_lines == 0 and not any(item.gaps for item in family)
     return DetailCost(
         session_cost.estimate_family(records, incomplete=not complete),
         tuple(item.path for item in family),

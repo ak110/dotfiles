@@ -12,8 +12,8 @@ import session_evidence_execution
 import session_evidence_unit_costs
 from agent_toolkit._common.agy_records import normalize_entries, usage_tokens
 from agent_toolkit._common.bash_invocations import extract_bash_effects
-from agent_toolkit._common.compaction_copies import original_id
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.record_rows import is_codex_event, is_compact_boundary, original_id
 from agent_toolkit._common.runtime_identity import distinct_identities as _distinct_identities
 from session_evidence_calls import _claude_call_hint, _codex_call_hint
 from session_evidence_extract import (
@@ -188,7 +188,7 @@ def _turn_completion_data(
         if timestamp is None:
             continue
         entry = record.entry
-        if runtime == "codex" and entry.get("type") == "event_msg":
+        if runtime == "codex" and is_codex_event(entry):
             payload = entry.get("payload")
             payload_type = payload.get("type") if isinstance(payload, dict) else None
             if payload_type == "task_started" and started is None:
@@ -370,7 +370,7 @@ def _claude_compaction_fields(metadata: Any) -> dict[str, Any]:
 def _compaction_event(record: _Record, record_id: str) -> dict[str, Any] | None:
     entry = record.entry
     entry_type = entry.get("type")
-    if entry_type == "system" and entry.get("subtype") == "compact_boundary":
+    if is_compact_boundary(entry):
         engine: _Runtime = "claude"
     elif entry_type == "compacted":
         engine = "codex"

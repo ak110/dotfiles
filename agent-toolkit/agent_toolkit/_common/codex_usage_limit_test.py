@@ -1,12 +1,11 @@
 import json
 import os
 import pathlib
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from agent_toolkit._common import codex_usage_limit
+from agent_toolkit._common import codex_usage_limit, record_rows
 
 
 @pytest.mark.parametrize("following", [None, "task_started", "task_complete"])
@@ -164,16 +163,17 @@ def test_rollout_decodes_escaped_events_but_not_unrelated_records(
         b'{"codex_error_info":"usage_limit_exceeded"}}}'
     )
     path.write_bytes(token + b'\n{"type":"response_item","payload":{}}\n' * ignored_lines + limited)
-    decoded: list[str] = []
+    decoded: list[bytes] = []
+    decode = record_rows.decode_row
 
-    def loads(line: str) -> Any:
+    def counted(line: bytes) -> dict[str, Any] | None:
         decoded.append(line)
-        return json.loads(line)
+        return decode(line)
 
-    monkeypatch.setattr(codex_usage_limit, "json", SimpleNamespace(loads=loads))
+    monkeypatch.setattr(record_rows, "decode_row", counted)
     assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "five_hour")
     assert 2 <= len(decoded) <= 3
-    assert all("response_item" not in line for line in decoded)
+    assert all(b"response_item" not in line for line in decoded)
 
 
 def _write_rollout(path: pathlib.Path, events: list[dict[str, Any]], *, mtime: float | None = None) -> pathlib.Path:

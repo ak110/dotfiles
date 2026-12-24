@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from agent_toolkit._common.record_rows import is_codex_event, is_codex_item
 from agent_toolkit._common.runtime_inserted import is_runtime_generated as _is_runtime_generated
 from agent_toolkit._common.session_family import _codex_text_blocks
 from session_evidence_extract_claude import _failure_diagnostic, _set_entry_timestamp
@@ -49,21 +50,20 @@ def _codex_entry_events(
     pending_questions: _CodexPendingQuestions,
 ) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
-    entry_type = entry.get("type")
     payload = entry.get("payload")
     if not isinstance(payload, dict):
         return events
     payload_type = payload.get("type")
-    if entry_type == "response_item" and payload_type == "function_call":
+    if is_codex_item(entry) and payload_type == "function_call":
         question_call = _codex_question_call(payload)
         if question_call is not None:
             call_id, questions = question_call
             pending_questions[call_id] = (line, questions)
-    elif entry_type == "response_item" and payload_type == "function_call_output":
+    elif is_codex_item(entry) and payload_type == "function_call_output":
         event = _codex_question_output_event(payload, pending_questions)
         if event:
             events.append(event)
-    elif entry_type == "response_item" and payload_type == "message":
+    elif is_codex_item(entry) and payload_type == "message":
         role = payload.get("role")
         kind = "user" if role == "user" else "assistant" if role == "assistant" else None
         if kind is not None:
@@ -81,16 +81,16 @@ def _codex_entry_events(
                     if isinstance(phase, str):
                         event["phase"] = phase
                     events.append(event)
-    elif entry_type == "response_item" and payload_type == "agent_message":
+    elif is_codex_item(entry) and payload_type == "agent_message":
         text = _codex_agent_message(payload)
         if text.lstrip().startswith("Message Type: FINAL_ANSWER"):
             event = _event("agent-completion", text)
             if event:
                 events.append(event)
-    elif entry_type == "event_msg" and payload_type == "turn_aborted":
+    elif is_codex_event(entry) and payload_type == "turn_aborted":
         event = _event("interrupt", json.dumps(payload, ensure_ascii=False))
         events.append(event or {"kind": "interrupt", "text": "turn_aborted"})
-    elif entry_type == "event_msg" and payload_type == "item_completed":
+    elif is_codex_event(entry) and payload_type == "item_completed":
         event = _codex_command_event(payload)
         if event:
             events.append(event)

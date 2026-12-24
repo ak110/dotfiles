@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-import io
 import itertools
 import json
 import math
@@ -11,8 +10,9 @@ import pathlib
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from agent_toolkit._common import display_time, host_homes, session_record_paths
+from agent_toolkit._common import display_time, host_homes, record_rows, session_record_paths
 from agent_toolkit._common.claude_usage_limit import RECHECK_SECONDS
+from agent_toolkit._common.json_lines import split_lines
 
 _TAIL_BYTES = 64 * 1024
 type _Version = tuple[int, int, int, int, int]
@@ -48,19 +48,15 @@ def thread_id_from_stream_lines(lines: Iterable[str]) -> str | None:
 
 
 def _records(path: pathlib.Path, *, events_only: bool = False) -> Iterator[dict[str, Any]]:
-    with path.open(encoding="utf-8", errors="replace") as stream:
+    with path.open("rb") as stream:
         yield from _decode_records(stream, events_only=events_only)
 
 
-def _decode_records(lines: Iterable[str], *, events_only: bool) -> Iterator[dict[str, Any]]:
+def _decode_records(lines: Iterable[bytes], *, events_only: bool) -> Iterator[dict[str, Any]]:
     for line in lines:
-        if events_only and "event_msg" not in line and "\\u" not in line:
+        if events_only and not record_rows.may_be_codex_event(line):
             continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(record, dict):
+        if (record := record_rows.decode_row(line)) is not None:
             yield record
 
 
@@ -116,8 +112,7 @@ def _read_rollout(path: pathlib.Path) -> UsageLimitState | None:
         if len(tail) == before.st_size - offset and _version(before) == _version(path.stat()):
             if offset:
                 _, _, tail = tail.partition(b"\n")
-            with io.StringIO(tail.decode("utf-8", errors="replace"), newline=None) as lines:
-                known, latest = _limit_state(_decode_records(lines, events_only=True), complete=offset == 0)
+            known, latest = _limit_state(_decode_records(split_lines(tail), events_only=True), complete=offset == 0)
             if known:
                 return latest
     except OSError:
@@ -134,8 +129,8 @@ def _limit_state(records: Iterable[dict[str, Any]], *, complete: bool) -> tuple[
     latest: UsageLimitState | None = None
     rate_limits: Any = None
     for record in records:
-        payload = record.get("payload")
-        if record.get("type") != "event_msg" or not isinstance(payload, dict):
+        payload = record_rows.codex_event(record)
+        if payload is None:
             continue
         kind = payload.get("type")
         if kind == "token_count":

@@ -5,6 +5,7 @@ pyfltr: allow-comment(外部制約)
 import datetime
 import json
 import pathlib
+import re
 import typing
 import zlib
 
@@ -13,12 +14,19 @@ import pytest
 from agent_toolkit._agents_server import commands
 from agent_toolkit._atk.completion_correction import claim_unresolved_correction_hold
 from agent_toolkit._atk.managed_temp.creation import resolve_session_temp
+from agent_toolkit._atk.run_script import registered_script_path
 from agent_toolkit._atk.serve.process_loop_transcript import read_page
-from agent_toolkit._atk.session_record_format import claude_events, parse_records, parsed_records
-from agent_toolkit._common import host_homes, payg_ledgers, session_cost, session_cost_records, session_cost_slim
+from agent_toolkit._atk.serve.sessions_models import build_detail
+from agent_toolkit._atk.session_record_format import parse_records, record_events
+from agent_toolkit._common import host_homes, payg_ledgers, record_rows, session_cost, session_cost_records, session_cost_slim
 from agent_toolkit._common.correction_evidence import latest_turn, source_lines_match
 from agent_toolkit._common.session_record_data import _load_records_checked
 from agent_toolkit._common.transcript import read_transcript_entries
+from agent_toolkit._testing.sys_path import temporary_sys_path
+
+with temporary_sys_path(registered_script_path("session-review-evidence").parent):
+    import session_evidence_calls as calls
+    import session_evidence_extract as extraction
 
 _SESSION = "913585cd-d81f-4870-ba35-0b89834c7f58"
 
@@ -60,30 +68,160 @@ def _write(path: pathlib.Path, rows: list[_Row]) -> pathlib.Path:
     return path
 
 
-def _bodies(rows: typing.Iterable[_Row]) -> list[str | None]:
-    return [event.text or event.name for event in claude_events(rows)[0] if event.kind != "compact_boundary"]
+def _response(identifier: str, message_id: str, tokens: int, text: str = "調べる") -> _Row:
+    usage = {"input_tokens": tokens, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}
+    row = _message("assistant", identifier, [{"type": "text", "text": text}])
+    return {**row, "message": {**row["message"], "id": message_id, "model": "claude-opus-4-5", "usage": usage}}
 
 
-_READERS: dict[str, typing.Callable[[pathlib.Path], typing.Iterable[_Row]]] = {
-    "digest": lambda path: [record.entry for record in _load_records_checked(str(path)).records or []],
-    "digest-partial": lambda path: [
-        record.entry for record in _load_records_checked(str(path), allow_partial_records=True).records or []
-    ],
-    "serve-and-logs": lambda path: parse_records(path.read_text(encoding="utf-8"))[0],
-    "stream": parsed_records,
-    "hooks": lambda path: read_transcript_entries(str(path)),
+def _line(row: _Row) -> bytes:
+    return json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _damaged_claude() -> bytes:
+    """実際の記録で観測した破損を1つの会話へ集めた見本。 pyfltr: allow-comment(外部制約)"""
+    answer = _line(_response("resumed", "msg_1", 10, "続きを書く"))
+    side = {**_message("user", "side", "子への依頼"), "isSidechain": True}
+    return b"\n".join(
+        [
+            _line(_RECORD[0]),
+            _line(_response("text", "msg_0", 10)),
+            *map(_line, _KEPT[1:]),
+            *map(_line, _AFTER),
+            answer[:60],
+            b"\0" * 512,
+            b"\0" * 64 + b'"tail"}]}}',
+            answer[: answer.index("続き".encode()) + 4] + answer,
+            _line(_response("emoji", "msg_2", 10, "切れた")).replace("切れた".encode(), "切れた".encode() + b"\\ud83d"),
+            _line(_response("bytes", "msg_3", 10, "化けた")).replace("化けた".encode(), "化けた".encode() + b"\xff"),
+            _line(side),
+            _line(_ANSWER),
+            answer[:40],
+        ]
+    )
+
+
+_CLAUDE_USER = ["依頼", "そこは違う"]
+_CLAUDE_ANSWERS = ["調べる", "続きを書く", "切れた\ufffd", "化けた\ufffd", "分類: 是正"]
+
+
+def _codex(ordinal: int, kind: str, payload: _Row) -> bytes:
+    return _line({"timestamp": f"2026-12-23T20:28:{ordinal:02}.000Z", "ordinal": ordinal, "type": kind, "payload": payload})
+
+
+def _codex_message(ordinal: int, role: str, text: str) -> bytes:
+    content = [{"type": "input_text" if role == "user" else "output_text", "text": text}]
+    return _codex(ordinal, "response_item", {"type": "message", "role": role, "content": content})
+
+
+def _codex_usage(ordinal: int) -> bytes:
+    usage = {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 5, "total_tokens": 15 * ordinal}
+    info = {"last_token_usage": usage, "total_token_usage": usage}
+    return _codex(ordinal, "event_msg", {"type": "token_count", "info": info})
+
+
+def _damaged_codex() -> bytes:
+    answer = _codex_message(7, "assistant", "続きを書く")
+    call = {"call_id": "call_0", "name": "exec_command", "arguments": "{}"}
+    return b"\n".join(
+        [
+            _codex(1, "session_meta", {"id": _SESSION, "timestamp": "2026-12-23T20:28:01.000Z", "cwd": "/work"}),
+            _codex(2, "turn_context", {"model": "gpt-5.6-sol", "turn_id": "turn_0"}),
+            _codex_message(3, "user", "依頼"),
+            _codex(4, "response_item", {"type": "function_call", **call}),
+            _codex(5, "response_item", {"type": "function_call_output", "call_id": "call_0", "output": "結果"}),
+            _codex_usage(6),
+            answer[: answer.index("続き".encode()) + 4],
+            answer,
+            b"\0" * 512 + b"AUKfgHHqcc88",
+            _codex_message(8, "user", "そこは違う"),
+            b'{"timestamp":"2026-12-23T20:28:09.000Z","ordinal":9,"type":"resp',
+            _codex_message(10, "assistant", "切れた").replace("切れた".encode(), "切れた".encode() + b"\\ud83d"),
+            _codex_usage(11),
+        ]
+    )
+
+
+_CODEX_ANSWERS = ["続きを書く", "切れた\ufffd"]
+_SAMPLES = {
+    "claude": (_damaged_claude, _CLAUDE_USER, _CLAUDE_ANSWERS, 4),
+    "codex": (_damaged_codex, _CLAUDE_USER, _CODEX_ANSWERS, 2),
+    "codex-archived": (_damaged_codex, _CLAUDE_USER, _CODEX_ANSWERS, 2),
 }
 
 
-@pytest.mark.parametrize("read", _READERS.values(), ids=_READERS)
-def test_kept_rows_are_read_once(tmp_path: pathlib.Path, read: typing.Callable[[pathlib.Path], typing.Iterable[_Row]]) -> None:
-    resent = _message("user", "resent", "そこは違う", **_HUMAN)
-    record = _write(tmp_path / "record.jsonl", [*_RECORD, resent])
-    assert _bodies(read(record)) == ["依頼", *_ONCE, "分類: 是正", "そこは違う"]
+def _place(name: str, data: bytes) -> pathlib.Path:
+    path = {
+        "claude": host_homes.claude_config_dir() / "projects" / "-work" / f"{_SESSION}.jsonl",
+        "codex": host_homes.codex_home() / f"sessions/2026/12/23/rollout-2026-12-23T20-28-01-{_SESSION}.jsonl",
+        "codex-archived": host_homes.codex_home() / f"archived_sessions/rollout-2026-12-23T20-28-01-{_SESSION}.jsonl",
+    }[name]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
 
-    # 会話を分岐した記録は圧縮の境界から始まり、元の行を含まない。 pyfltr: allow-comment(外部制約)
-    fork = _write(tmp_path / "fork.jsonl", [*_AFTER, _ANSWER])
-    assert _bodies(read(fork)) == [*_ONCE, "分類: 是正"]
+
+def _supervisor(tmp_path: pathlib.Path) -> pathlib.Path:
+    supervisor = tmp_path / "supervisor"
+    supervisor.mkdir()
+    state = {"orchestrators": [{"generation": 1, "session_id": _SESSION}]}
+    (supervisor / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    return supervisor
+
+
+@pytest.mark.parametrize("name", _SAMPLES)
+def test_every_surface_reads_the_same_conversation(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    sample, users, answers, responses = _SAMPLES[name]
+    engine = name.partition("-")[0]
+    path = _place(name, sample())
+    kinds = {"user", "assistant"}
+    utterances = {*(("user", text) for text in users), *(("assistant", text) for text in answers)}
+
+    records, _ = parse_records(path.read_bytes())
+    detail = build_detail(engine, records, broken_lines=0, subagents=None, subagents_unavailable=False)
+    shown = [(event["kind"], event["text"] or event["name"]) for event in detail["events"]]
+    assert sorted(item for item in shown if item[0] in {"user", "assistant"}) == sorted(utterances)
+    assert [kind for kind, _ in shown if kind.startswith("tool")] == ["tool_call", "tool_result"]
+
+    claude_home, codex_home = host_homes.claude_config_dir(), host_homes.codex_home()
+    page = read_page(_supervisor(tmp_path), before=None, limit=99, claude_home=claude_home, codex_home=codex_home)
+    assert sorted((event["kind"], event["text"]) for event in page.events) == sorted(utterances)
+
+    assert commands._show_logs(_SESSION, follow=False, verbose=True, since=None) == 0
+    logged = [line.partition("] ")[2] for line in capsys.readouterr().out.split("\n\n")]
+    assert sorted(line for line in logged if line.startswith(("user: ", "assistant: "))) == sorted(
+        f"{kind}: {text}" for kind, text in utterances
+    )
+    assert [line.partition(":")[0] for line in logged if line.startswith("tool")] == ["tool_call", "tool_result"]
+
+    review = [(event["kind"], event.get("text")) for event in extraction.load_and_extract(str(path))]
+    assert sorted(text or "" for kind, text in review if kind in {"user", "assistant", "final-result"}) == sorted(
+        text for _, text in utterances
+    )
+    assert len(calls._record_tool_calls(_load_records_checked(str(path)).records or [])) == 1
+
+    entries, complete = payg_ledgers.read_record(path)
+    assert complete is False
+    assert sum(bool(price.usd) for price in session_cost.response_prices(engine, entries)) == responses
+
+    hook_events = record_events(engine, read_transcript_entries(str(path)))
+    assert sorted((event.kind, event.text or "") for event in hook_events if event.kind in kinds) == sorted(utterances)
+
+
+def test_raw_record_fields_are_read_only_through_the_entry() -> None:
+    root = pathlib.Path(__file__).resolve().parents[1]
+    names = re.compile("|".join((*record_rows.RAW_FIELDS, "split_joined_line")))
+    found = {
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*.py")
+        if not path.name.endswith("_test.py")
+        and "_testing" not in path.parts
+        and ".venv" not in path.parts
+        and names.search(path.read_text(encoding="utf-8"))
+    }
+    assert found == {"agent_toolkit/_common/record_rows.py"}
 
 
 def test_process_loop_page_shows_kept_rows_once(tmp_path: pathlib.Path) -> None:
@@ -143,12 +281,6 @@ def test_unresolved_correction_holds_completion_once_across_compaction(tmp_path:
     _write(path, _RECORD)
     assert claim_unresolved_correction_hold(_SESSION, str(path)) is True
     assert claim_unresolved_correction_hold(_SESSION, str(path)) is False
-
-
-def _response(identifier: str, message_id: str, tokens: int) -> _Row:
-    usage = {"input_tokens": tokens, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}
-    row = _message("assistant", identifier, [{"type": "text", "text": "調べる"}])
-    return {**row, "message": {**row["message"], "id": message_id, "model": "claude-opus-4-5", "usage": usage}}
 
 
 def _without_usage(row: _Row) -> _Row:

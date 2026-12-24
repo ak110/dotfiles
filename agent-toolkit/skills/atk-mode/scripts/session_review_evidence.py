@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import functools
 import os
 import re
 import sys
@@ -201,7 +200,7 @@ def main(
             next_action="`--grep`・`--hook-notices`・`--user-events`を別々に実行する。他のkindを返す照会は併用できる",
         )
     catalog_root = args.catalog_claude_project or args.catalog_codex_history
-    if catalog_root is not None and (args.failure_fixed_string is not None or args.allow_partial_records):
+    if catalog_root is not None and args.failure_fixed_string is not None:
         return _print_error(
             "失敗・部分取得の照会は単一記録または横断走査を指定する",
             next_action="カタログ指定を単一記録または--scan-claude-projects・--scan-codex-historyへ変更する",
@@ -396,21 +395,12 @@ def main(
     if opencode_collected is not None:
         records = opencode_collected[0].records
     else:
-        loaded = _load_records_checked(transcript_path, allow_partial_records=args.allow_partial_records)
+        loaded = _load_records_checked(transcript_path)
         records, main_recoveries = loaded.records, loaded.recoveries
         if records is None:
-            failure = loaded.failure
-            if failure is not None and failure.line is not None:
-                return _print_error(
-                    f"対象記録を読み込めない: {transcript_path}（{failure.reason}）",
-                    next_action=(
-                        f"`--transcript`の対象の{failure.line}行目のUTF-8とJSONを、原本を変更せず読取専用で確かめる。"
-                        "正常部分だけを調査する場合は--allow-partial-recordsを付け、欠測位置とpartialを確認する。"
-                        "完全な記録が必要な調査は、欠測範囲を未確認として保持する"
-                    ),
-                )
+            reason = f"（{loaded.failure.reason}）" if loaded.failure is not None and loaded.failure.line is not None else ""
             return _print_error(
-                f"対象記録を読み込めない: {transcript_path}",
+                f"対象記録を読み込めない: {transcript_path}{reason}",
                 next_action="`--transcript`の対象の存在・読み取り権限・UTF-8を確かめて再実行する",
             )
     boundary = None
@@ -443,7 +433,6 @@ def main(
             boundary,
             main_only=main_only,
             main_recoveries=main_recoveries,
-            record_loader=functools.partial(_load_records_checked, allow_partial_records=args.allow_partial_records),
         )
     compaction_record_dir = _state_paths.state_dir() / "agents-server" / "compaction"
     if loaded is not None and loaded.gaps:

@@ -2,6 +2,7 @@ import re
 
 from agent_toolkit._common import transcript
 from agent_toolkit._common.message_format import starts_with_auto_element
+from agent_toolkit._common.record_rows import is_sidechain
 
 _COMMAND_INPUT = re.compile(
     r"\s*<command-name>/[^<\s]+</command-name>\s*"
@@ -10,7 +11,7 @@ _COMMAND_INPUT = re.compile(
 
 
 def human_prompt_text(entry: dict) -> str | None:
-    if not isinstance(entry, dict) or entry.get("isSidechain"):
+    if not isinstance(entry, dict) or is_sidechain(entry):
         return None
     raw_text = input_text(entry)
     return human_prompt(entry, raw_text) if raw_text is not None else None

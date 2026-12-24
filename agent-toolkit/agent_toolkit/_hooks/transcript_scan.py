@@ -2,11 +2,11 @@ import contextlib
 import contextvars
 import dataclasses
 import functools
-import json
 lazy import collections.abc
 lazy import time
 
 lazy from agent_toolkit._common import transcript as _transcript
+lazy from agent_toolkit._common.record_rows import is_sidechain
 
 _TRANSCRIPT_ENTRIES_CACHE: dict[str, list[dict]] = {}
 
@@ -44,7 +44,7 @@ def read_stop_transcript(path: str) -> _transcript.TranscriptSnapshot | None:
 
 def read_stop_entries(path: str) -> list[dict]:
     snapshot = read_stop_transcript(path)
-    return [] if snapshot is None else list(snapshot.entries_by_line.values())
+    return [] if snapshot is None else snapshot.entries
 
 
 def read_transcript_entries_cached(transcript_path: str) -> list[dict]:
@@ -54,7 +54,7 @@ def read_transcript_entries_cached(transcript_path: str) -> list[dict]:
     if transcript_path in _TRANSCRIPT_ENTRIES_CACHE:
         return _TRANSCRIPT_ENTRIES_CACHE[transcript_path]
     snapshot = _waited_snapshot(transcript_path)
-    entries = [] if snapshot is None else list(snapshot.entries_by_line.values())
+    entries = [] if snapshot is None else snapshot.entries
     _TRANSCRIPT_ENTRIES_CACHE.clear()
     _TRANSCRIPT_ENTRIES_CACHE[transcript_path] = entries
     return entries
@@ -92,7 +92,7 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
             snapshot = _transcript.read_transcript_snapshot(transcript_path)
             if snapshot is None:
                 return None
-            if _latest_assistant_ended(snapshot.lines):
+            if _latest_assistant_ended(snapshot.entries):
                 break
         if time.monotonic() >= deadline:
             break
@@ -104,13 +104,9 @@ def wait_for_end_turn(transcript_path: str, *, timeout: float = 0.3) -> _transcr
     return None
 
 
-def _latest_assistant_ended(lines: list[str]) -> bool:
-    for line in reversed(lines):
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError, ValueError:
-            continue
-        if not isinstance(entry, dict) or entry.get("type") != "assistant" or entry.get("isSidechain"):
+def _latest_assistant_ended(entries: list[dict]) -> bool:
+    for entry in reversed(entries):
+        if entry.get("type") != "assistant" or is_sidechain(entry):
             continue
         message = entry.get("message")
 
@@ -119,7 +115,7 @@ def _latest_assistant_ended(lines: list[str]) -> bool:
 
 
 def entry_in_scan_scope(entry: dict, *, include_sidechain: bool) -> bool:
-    return include_sidechain or entry.get("isSidechain") is not True
+    return include_sidechain or not is_sidechain(entry)
 
 
 def iter_assistant_blocks(entries: list[dict], *, include_sidechain: bool = False) -> collections.abc.Iterator[dict]:
@@ -135,7 +131,7 @@ def iter_assistant_blocks(entries: list[dict], *, include_sidechain: bool = Fals
 
 def last_tool_use_block(entries: list[dict]) -> dict | None:
     for entry in reversed(entries):
-        if entry.get("type") != "assistant" or entry.get("isSidechain"):
+        if entry.get("type") != "assistant" or is_sidechain(entry):
             continue
         message = entry.get("message")
         if not isinstance(message, dict):
