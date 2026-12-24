@@ -26,7 +26,7 @@ description: >
    - 単一AWIの実装では処理対象WI一覧（計画ファイル）の作成を省き、AWI本文を基準にそのまま次工程へ進んでよい（複数のWIをまとめて追跡する時だけ、`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」に従って作る）。
 3. **独立コンテキストの実行レビュー収束**:
    - `agent-toolkit:exec-review`に従い、実装者と別コンテキストのレビュー担当で収束させる（画面差分がある場合は`ui-ux-review`合格も通す）。
-4. **一時ブランチpushとマージ用AWI引き渡し**:
+4. **一時ブランチのpushとマージ用AWIの登録**:
    - ユーザーやプロジェクトがpushを禁じた時は公開せず、隔離worktreeを保ち、所在・完全OID・検証結果と未統合であることをAWIに残す。
    - 公開できる単発の実装は作業ブランチを`git push origin HEAD:refs/heads/<ブランチ名>`で送る。
      原稿先頭のfrontmatterに`merge_branch: <ブランチ名>`を書く。

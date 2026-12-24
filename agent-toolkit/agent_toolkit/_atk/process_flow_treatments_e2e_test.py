@@ -66,7 +66,9 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
     }
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == base
 
-    _finalize(flow, lane, head, *chosen)
+    code, integrated, err = _integrate(flow, lane, head, *chosen)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    assert f"{continued}の残りを同じレーンで" in integrated["next_action"] and "終える" not in integrated["next_action"]
     assert {wi: _state(flow, wi) for wi in assigned} == {
         adopted: "adopted",
         observed: "processing",

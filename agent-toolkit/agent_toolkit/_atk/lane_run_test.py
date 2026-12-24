@@ -27,6 +27,7 @@ from agent_toolkit._testing.process_flow_support import (
     _add_awi,
     _advance_target,
     _create_lane,
+    _finalization_stopped,
     _Flow,
     _integrate,
     _state,
@@ -706,6 +707,28 @@ def test_killed_step_continues_without_repeating(lane: _Lane, killed: str, conve
         assert ("抜粋: src/model.py" in resumed["prompt"]) is not conversation
     elif killed != "check":
         assert stopped["session"] != resumed["session"]
+
+
+def test_an_integration_past_the_target_update_finishes_after_the_publisher_moved(
+    lane: _Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+
+    def atk(_run: Any, *arguments: str) -> str:
+        with _finalization_stopped(monkeypatch, lane.wi):
+            code, _, err = lane.flow.atk(*arguments, "--lane", "lane-01")
+        assert code == 2, err
+        raise _Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_run._Run, "atk", atk)
+        with pytest.raises(_Killed):
+            lane.run()
+    assert (lane.flow.repo / "src" / "first.py").is_file() and _state(lane.flow, lane.wi) == "processing"
+    _refuse_elsewhere(lane, monkeypatch)
+    code, out = lane.run()
+    assert code == 0 and _report(out).phase == "integrated", out
+    assert _state(lane.flow, lane.wi) == "adopted"
 
 
 @pytest.mark.parametrize("point", ["before", "after"])

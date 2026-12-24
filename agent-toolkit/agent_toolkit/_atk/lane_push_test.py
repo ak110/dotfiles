@@ -186,6 +186,59 @@ def test_returned_change_is_handed_off_again(flow: _Flow, monkeypatch: pytest.Mo
     assert code == 2 and "まだ取り込まれていない" in err, err
 
 
+def test_a_returned_change_whose_new_handoff_stops_is_not_taken_as_finished(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """戻された後に同じ先端を渡し直して検証に落ちた時、前に渡した時の記録で終えたとみなさない。  pyfltr: allow-comment"""
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    branch = json.loads(flow.ok(*args))["branch"]
+    with sync.local_save(False):
+        lane_merge_queue._edit([wi], "test: 戻す", lambda data, body: (data, f"{body}\n続きの枝: `{branch}`\n"), branch=branch)
+    flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
+    failed = merge_verification.FailedCiError("CIが成功していない", next_action="直す")
+    with monkeypatch.context() as patch:
+        patch.setattr(merge_verification, "check", lambda _text, *, head: (_ for _ in ()).throw(failed))
+        for _ in range(2):
+            code, _, err = flow.atk(*args)
+            assert code == 2 and "CIが成功していない" in err, err
+        assert _states(flow, [wi]) == ["processing"]
+        assert "handoff_pending" in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    flow.ok(*args)
+    assert _states(flow, [wi]) == ["inbox"] and _finished(record) == [wi]
+
+
+def test_a_handoff_stopped_by_the_previous_version_is_finished(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, record, _, head, args = _ready_handoff(flow, monkeypatch)
+    path = pathlib.Path(record["record_path"])
+    pending = {"head": head, "merge_branch": f"handoff/lane-01-{head}", "finished": [wi], "unfinished": []}
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(saved | {"handoff_pending": pending}), encoding="utf-8")
+    assert json.loads(flow.ok(*args))["phase"] == "submitted"
+    assert _states(flow, [wi]) == ["inbox"] and _finished(record) == [wi]
+
+
+def test_a_commit_of_an_answered_uwi_is_refused_before_asking_to_read_the_answer(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wi, uwi = _add_awi(flow, "first"), _answered_uwi(flow, "Bを少し変えた形でお願いします")
+    record = _create_lane(flow, "lane-01", wi, uwi)
+    bare = _bare_origin(flow, monkeypatch)
+    _use_queue(monkeypatch)
+    _implement(flow, record, wi)
+    tree = pathlib.Path(record["worktree"])
+    (tree / "answered.py").write_text("B = 2\n", encoding="utf-8")
+    head = git_repository.commit_all(tree, f"feat: 回答のとおりに変えた\n\nWI: {uwi}")
+    monkeypatch.setenv("AI_AGENT", "1")
+    for options in (["--check-only"], []):
+        code, _, err = flow.atk(*_submit(flow, head), *options)
+        assert code == 2 and "UWIのcommitは枝で渡せない" in err and f"--adopt {uwi}" in err, err
+        assert "--answer-dispositions" not in err and not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+    git_repository.run_git(tree, "commit", "--quiet", "--amend", "-m", f"feat: 回答のとおりに変えた\n\nWI: {wi}")
+    args = [*_submit(flow, head), "--adopt", uwi]
+    flow.ok(*args, *_answer_options(flow.atk(*args)[2], "answered.py"))
+    assert _states(flow, [wi, uwi]) == ["inbox", "adopted"]
+
+
 def _delete(flow: _Flow, record: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     code, out, _ = flow.atk("lane", "delete", "--record", record["record_path"])
     return code, json.loads(out)

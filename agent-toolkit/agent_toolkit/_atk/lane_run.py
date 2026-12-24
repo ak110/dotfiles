@@ -677,10 +677,11 @@ class _Run:
 
     def integrate(self, approved: str, notes: dict[str, str]) -> pathlib.Path:
         """合格したHEADへ統合先を取り込み、`atk lane submit`で採用まで終えて、結果のパスを返す。  pyfltr: allow-comment"""
-        try:
-            self.check_integrable()
-        except _Refused as error:
-            raise _Blocked("integrate", "other", str(error)) from error
+        if not lane_integration.in_progress(json.loads(self.record_path.read_text(encoding="utf-8")), self.worktree):
+            try:
+                self.check_integrable()
+            except _Refused as error:
+                raise _Blocked("integrate", "other", str(error)) from error
         self.abort_merge()
         options = self.adoptions(notes)
         for _ in range(_TARGET_ADVANCE_LIMIT):

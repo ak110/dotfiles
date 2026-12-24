@@ -185,7 +185,7 @@ def test_retry_early_delete_only_finishes_the_original_resources(
     args = ("delete", "--early", "--record", str(path))
     git = lane_records.git
 
-    def unavailable(*_args: Any) -> None:
+    def unavailable(*_args: Any, **_kwargs: Any) -> None:
         raise OSError("一時的な障害")
 
     def fail_ref(root: pathlib.Path, *argv: str, **kwargs: Any) -> str:

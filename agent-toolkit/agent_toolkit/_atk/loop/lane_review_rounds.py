@@ -84,7 +84,11 @@ def _field(lines: Sequence[str], label: str) -> str:
     return found[0] if len(found) == 1 else ""
 
 
-def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
+def _completed_return(session: str, body: str) -> tuple[list[str], str | None] | None:
+    """終えたレビューの返却の行と、原本のパスを返す。  pyfltr: allow-comment
+
+    2026-12-24までの役割文書は、返却を原本のパスだけで渡すことを認めていた。
+    """
     lines = body.splitlines()
     if source := _field(lines, "正式原本"):
         if _field(lines, "状態") != "completed":
@@ -105,15 +109,33 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
                 lines = [line for line in stream if line.startswith(_EVIDENCE_PREFIXES)]
         except OSError, UnicodeError, ValueError:
             return None
-    if (
-        _field(lines, "状態") != "completed"
-        or any(line.startswith(("続行できない区分:", "続行できない理由:")) for line in lines)
-        or not _field(lines, "再レビュー").startswith(("要", "不要"))
+    if _field(lines, "状態") != "completed" or any(
+        line.startswith(("続行できない区分:", "続行できない理由:")) for line in lines
     ):
+        return None
+    return lines, source or None
+
+
+def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
+    if (returned := _completed_return(session, body)) is None:
+        return None
+    lines, source = returned
+    if not _field(lines, "再レビュー").startswith(("要", "不要")):
         return None
     review_head = _field(lines, "レビューHEAD")
     remaining = _field(lines, "未解決の指摘数")
-    return (review_head, source or None) if _OID.fullmatch(review_head) and re.fullmatch(r"[0-9]{1,6}", remaining) else None
+    return (review_head, source) if _OID.fullmatch(review_head) and re.fullmatch(r"[0-9]{1,6}", remaining) else None
+
+
+def _last_head(session: str, info: dict[str, Any]) -> str | None:
+    """最後の返却が示すレビューHEAD。頼んだ返却がまだなければ、前の返却で代えない。  pyfltr: allow-comment"""
+    responses = LaunchInfo.from_record(info).final_responses
+    if not responses or responses[-1][0] != info.get("turn_seq"):
+        return None
+    if (returned := _completed_return(session, responses[-1][1])) is None:
+        return None
+    head = _field(returned[0], "レビューHEAD")
+    return head if _OID.fullmatch(head) else None
 
 
 def _requested_rounds(head: str, initial: str, followups: Sequence[str]) -> list[tuple[str, str]]:
@@ -169,12 +191,10 @@ def count(sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
     return len(results) or None
 
 
-def last_reviewed_head(
-    state_root: pathlib.Path, lane: str, worktree: pathlib.Path, since: datetime.datetime | None
-) -> str | None:
-    """最後に動いた実行レビューの、最後の返却が示すレビューHEAD。
+def reviewed_heads(state_root: pathlib.Path, lane: str, worktree: pathlib.Path, since: datetime.datetime | None) -> list[str]:
+    """レーンの実行レビューごとの、最後の返却が示すレビューHEADを、新しく動いた順に返す。  pyfltr: allow-comment
 
-    返却の途中か、読めない時は、前のレビューのHEADで代えずにNoneを返す。  pyfltr: allow-comment
+    最後に動いたレビューが返却の途中か、読めない時は、前のレビューのHEADで代えずに空で返す。
     """
     lanes: set[str] = set()
     reviews: list[tuple[datetime.datetime, str, str | None, dict[str, Any]]] = []
@@ -194,14 +214,8 @@ def last_reviewed_head(
             owner = parent if isinstance(parent, str) else None
             reviews.append((active, session, None if _in_tree(payload, info, worktree) else owner, info))
     mine = [(active, session, info) for active, session, owner, info in reviews if owner is None or owner in lanes]
-    if not mine:
-        return None
-    _active, session, info = max(mine, key=lambda item: item[:2])
-    responses = LaunchInfo.from_record(info).final_responses
-    if not responses or responses[-1][0] != info.get("turn_seq"):
-        return None
-    evidence = _return_evidence(session, responses[-1][1])
-    return None if evidence is None else evidence[0]
+    heads = [_last_head(session, info) for _active, session, info in sorted(mine, key=lambda item: item[:2], reverse=True)]
+    return [head for head in heads if head is not None] if heads and heads[0] is not None else []
 
 
 def _in_tree(payload: Mapping[str, Any], info: Mapping[str, Any], worktree: pathlib.Path) -> bool:

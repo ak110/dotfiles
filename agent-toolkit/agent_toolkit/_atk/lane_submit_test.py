@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration, lane_result, publisher_gate
+from agent_toolkit._atk import lane_integration, lane_result, publisher_gate, runner_records_port
+from agent_toolkit._atk.loop import lane_review_rounds
 from agent_toolkit._atk.wi import entries, uwi_thread
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.session_registry_records import LaunchInfo
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import (
@@ -21,11 +22,13 @@ from agent_toolkit._testing.process_flow_support import (
     _answered_uwi,
     _create_lane,
     _edit_elsewhere,
+    _finalization_stopped,
     _Flow,
     _implement,
     _state,
 )
 from agent_toolkit._testing.process_flow_support import _flow as _flow
+from agent_toolkit._testing.runner_review_support import record_review
 
 pytestmark = [
     pytest.mark.usefixtures("own_process_tree"),
@@ -33,9 +36,13 @@ pytestmark = [
 ]
 
 
+def _return(head: str, remaining: str = "0") -> str:
+    return f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: {remaining}\n再レビュー: 不要"
+
+
 def _reviewed(lane: dict[str, Any], head: str, *, name: str = "review", turn: int = 1) -> None:
     """レーンの作業ツリーで動いた実行レビューの返却を、担当の登録簿へ置く。  pyfltr: allow-comment"""
-    body = f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: 0\n再レビュー: 不要"
+    body = _return(head)
     session_registry.publish(
         name,
         state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -102,6 +109,74 @@ def test_a_running_rereview_is_not_replaced_by_the_previous_result(flow: _Flow, 
     assert code == 2 and "1つに決められない" in err, err
 
 
+@pytest.mark.parametrize("remaining", ["0", "2（指摘管理表: /tmp/table.tsv）"])
+def test_the_last_return_of_a_runner_review_decides_the_reviewed_head(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, remaining: str
+) -> None:
+    wi, lane, head = _lane(flow)
+    tree = pathlib.Path(lane["worktree"])
+    (tree / "late.py").write_text("LATE = 1\n", encoding="utf-8")
+    fixed = git_repository.commit_all(tree, f"fix: 指摘を直した\n\nWI: {wi}")
+    record_review(lane["worktree"], _return(head, "1"), _return(fixed, remaining))
+    records = runner_records_port.launch_records(state_paths.state_dir())
+    assert lane_review_rounds.count(list(records.items())) == (2 if remaining == "0" else None)
+    monkeypatch.chdir(tree)
+    (tree / "later.py").write_text("LATER = 1\n", encoding="utf-8")
+    git_repository.commit_all(tree, f"feat: レビューの後に足した\n\nWI: {wi}")
+    code, _, err = flow.atk("lane", "submit")
+    assert code == 2 and "later.py" in err and "late.py" not in err, err
+    git_repository.run_git(tree, "reset", "--quiet", "--hard", fixed)
+    assert json.loads(flow.ok("lane", "submit"))["integrated_head"] == fixed
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "状態: completed\n結果: 直すべき点は3件",
+        "続行できない区分: owner_input\n続行できない理由: 対象がない\nレビューHEAD: {head}",
+        "状態: completed\nレビューHEAD: {head}\nレビューHEAD: {base}\n未解決の指摘数: 0\n再レビュー: 不要",
+    ],
+)
+def test_a_return_without_one_reviewed_head_stops(flow: _Flow, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    _, lane, head = _lane(flow)
+    base = git_repository.git_output(flow.repo, "rev-parse", "main")
+    record_review(lane["worktree"], body.format(head=head, base=base))
+    monkeypatch.chdir(lane["worktree"])
+    code, _, err = flow.atk("lane", "submit")
+    assert code == 2 and "1つに決められない" in err, err
+
+
+@pytest.mark.parametrize("extra", [None, "commit", "merge"])
+def test_separately_reviewed_changes_need_no_review_of_their_automatic_merge(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, extra: str | None
+) -> None:
+    """WIごとに別の作業ツリーでレビューを受けた変更は、合流だけなら止めず、ほかの変更があれば示す。  pyfltr: allow-comment"""
+    wis = [_add_awi(flow, title) for title in ("first", "second")]
+    lane = _create_lane(flow, "lane-01", *wis)
+    tree = pathlib.Path(lane["worktree"])
+    base = git_repository.git_output(tree, "rev-parse", "HEAD")
+    heads = []
+    for wi in wis:
+        git_repository.run_git(tree, "checkout", "--quiet", "--detach", base)
+        heads.append(_implement(flow, lane, wi))
+    git_repository.run_git(tree, "checkout", "--quiet", lane["branch"])
+    git_repository.run_git(tree, "merge", "--quiet", "--ff-only", heads[0])
+    git_repository.run_git(tree, "merge", "--quiet", "--no-edit", heads[1])
+    record_review(lane["worktree"], _return(heads[0]), name="one")
+    record_review(lane["worktree"], _return(heads[1]), name="two", active="2099-01-02")
+    if extra is not None:
+        (tree / "late.py").write_text("LATE = 1\n", encoding="utf-8")
+        git_repository.run_git(tree, "add", "late.py")
+        amend = ["--amend", "--no-edit"] if extra == "merge" else ["-m", f"feat: 後から足した\n\nWI: {wis[0]}"]
+        git_repository.run_git(tree, "commit", "--quiet", *amend)
+    monkeypatch.chdir(tree)
+    code, out, err = flow.atk("lane", "submit")
+    if extra is None:
+        assert code == 0 and json.loads(out)["phase"] == "integrated", err
+    else:
+        assert code == 2 and "late.py" in err and "second" not in err.partition("late.py")[0], err
+
+
 @pytest.mark.parametrize("difference", ["merged", "reworded"])
 def test_differences_git_can_explain_need_no_new_review(flow: _Flow, monkeypatch: pytest.MonkeyPatch, difference: str) -> None:
     wi, lane, head = _lane(flow)
@@ -150,6 +225,81 @@ def test_the_target_advancing_during_submit_is_retried(flow: _Flow, monkeypatch:
     result = json.loads(flow.ok("lane", "submit", "--run-verification", "git diff --check HEAD"))
     assert result["phase"] == "integrated" and _state(flow, wi) == "adopted"
     assert (flow.repo / "README.md").read_text(encoding="utf-8") == "先行統合\n"
+
+
+@pytest.mark.parametrize("moment", ["before-merge", "after-merge", "verifying"])
+def test_a_commit_added_while_submitting_is_not_integrated(flow: _Flow, monkeypatch: pytest.MonkeyPatch, moment: str) -> None:
+    """確かめた後にほかの担当が足したcommitを、統合先が進んだ時も取り込まない。  pyfltr: allow-comment"""
+    wi, lane, head = _lane(flow)
+    _reviewed(lane, head)
+    tree = pathlib.Path(lane["worktree"])
+    monkeypatch.chdir(tree)
+
+    def add() -> None:
+        if not (tree / "late.py").exists():
+            (tree / "late.py").write_text("LATE = 1\n", encoding="utf-8")
+            git_repository.commit_all(tree, f"feat: 後から足した\n\nWI: {wi}")
+
+    if moment == "verifying":
+        real_freeze = lane_integration._freeze_observations  # pylint: disable=protected-access
+
+        def freeze(*args: Any, **kwargs: Any) -> None:
+            real_freeze(*args, **kwargs)
+            if not (tree / "late.py").exists():
+                _advance_target(flow)
+                add()
+
+        monkeypatch.setattr(lane_integration, "_freeze_observations", freeze)
+    else:
+        _advance_target(flow)
+        real_git = lane_integration._lane_records.git  # pylint: disable=protected-access
+
+        def git(repo: pathlib.Path, *argv: str) -> str:
+            merging = "merge" in argv and "--no-edit" in argv
+            if merging and moment == "before-merge":
+                add()
+            output = real_git(repo, *argv)
+            if merging and moment == "after-merge":
+                add()
+            return output
+
+        monkeypatch.setattr(lane_integration._lane_records, "git", git)  # pylint: disable=protected-access
+    base = git_repository.git_output(flow.repo, "rev-parse", "main")
+    code, _, err = flow.atk("lane", "submit", "--reviewed-head", head, "--run-verification", "git diff --check HEAD")
+    assert code == 2 and "レーンの先端が" in err and "変わった" in err, err
+    target = git_repository.git_output(flow.repo, "ls-tree", "-r", "--name-only", "main")
+    assert "late.py" not in target and "first.py" not in target and _state(flow, wi) == "processing"
+    assert (git_repository.git_output(flow.repo, "rev-parse", "main") == base) is (moment != "verifying")
+    code, _, err = flow.atk("lane", "submit", "--reviewed-head", head)
+    assert code == 2 and "late.py" in err, err
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_the_lane_is_kept_until_the_result_is_saved(flow: _Flow, monkeypatch: pytest.MonkeyPatch, stopped: bool) -> None:
+    """取り込みの直後に回収が来ても、仕上がりの記録は回収より先に残り、回収結果へ移る。  pyfltr: allow-comment"""
+    wi, lane, head = _lane(flow)
+    submit = ("lane", "submit", "--lane", "lane-01", "--reviewed-head", head)
+    delete = ("lane", "delete", "--lane", "lane-01")
+    if stopped:
+        with _finalization_stopped(monkeypatch, wi):
+            assert flow.atk(*submit)[0] == 2
+        assert git_repository.git_output(flow.repo, "rev-parse", "main") == head and _state(flow, wi) == "processing"
+    integrate = lane_integration.integrate
+    kept = []
+
+    def integrated(*args: Any) -> dict[str, Any]:
+        result = integrate(*args)
+        kept.append(json.loads(flow.atk(*delete)[1]))
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_integration, "integrate", integrated)
+        result = json.loads(flow.ok(*submit))
+    assert not kept[0]["removed"] and result["phase"] == "integrated" and _state(flow, wi) == "adopted"
+    assert pathlib.Path(result["report"]).is_file()
+    deleted = json.loads(flow.ok(*delete))
+    assert deleted["removed"] == ["lane-01"] and not pathlib.Path(result["report"]).exists()
+    assert (pathlib.Path(deleted["reports"]["lane-01"]) / pathlib.Path(result["report"]).name).is_file()
 
 
 def test_other_publishers_repository_is_submitted_by_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:

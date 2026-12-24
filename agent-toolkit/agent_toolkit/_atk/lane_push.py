@@ -26,7 +26,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
-from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
@@ -166,10 +166,15 @@ def _completed(pending: dict[str, typing.Any], notes: pathlib.Path) -> bool:
     """記録の保存の前に止まった受け渡しが、WIの返却まで終えていたかを返す。
 
     返却は全件を1つのcommitで行い、取り込む担当は後で`state`と`merge_branch`を変えるため、本文に残る先端だけで判定する。
+    その後に列から戻された先端は、前の受け渡しのものである。
     pyfltr: allow-comment
     """
+    head, branch = pending["head"], pending["merge_branch"]
     texts = _texts(pending["finished"], notes)
-    return bool(texts) and all(_head_line(pending["head"]) in text.splitlines() for text in texts.values())
+    return bool(texts) and all(
+        _head_line(head) in text.splitlines() and not lane_merge_queue.was_returned(text, branch, head)
+        for text in texts.values()
+    )
 
 
 def _same_request(saved: dict[str, typing.Any], request: Request, head: str) -> bool:
@@ -209,6 +214,12 @@ def _plan(request: Request, record: dict[str, typing.Any], tree: pathlib.Path, h
             )
         elif fact.commits and treatment in {"adopt", "observe"}:
             finished.append(name)
+            if (frontmatter.parse_frontmatter(fact.text) or ({}, ""))[0].get("type") == WI_TYPE_UWI:
+                problems.append(
+                    f"{name}: UWIのcommitは枝で渡せない。commitの`WI:`の行を、このUWIから一緒に渡す通常のAWIへ替え、"
+                    f"`--adopt {name}`を足して再実行する（UWIは枝と別に閉じる）。"
+                    "割当にAWIがなければ、変更のAWIを起票し、割当の全件と並べて`atk lane create`の`--wi`へ渡して足す"
+                )
         elif fact.commits:
             problems.append(f"{name}: 渡さないWIのcommitが枝にある。そのcommitを除いて再レビューするか、`--adopt {name}`で渡す")
         elif fact.state == WI_STATE_PROCESSING and treatment in {"untouched", "observe"}:
@@ -272,89 +283,92 @@ def _settle(
 
 
 def push(request: Request, callers: frozenset[str], head: str) -> dict[str, typing.Any]:
-    """`head`（検証とレビューを確かめたレーンの先端）を枝としてpushし、WIをマージ用AWIにして返す。  pyfltr: allow-comment"""
+    """`head`（検証とレビューを確かめたレーンの先端）を枝としてpushし、WIをマージ用AWIにして返す。
+
+    呼び出し元がレーンの排他（`lane_locked`）を持つ。  pyfltr: allow-comment
+    """
     path = request.record
-    with lane_records.lane_locked(path):
-        record = json.loads(path.read_text(encoding="utf-8"))
-        tree = lane_records.require_worktree(record)
-        lane_records.validate_repository(record, tree)
-        if (
-            not record["ready"]
-            or lane_records.git(tree, "symbolic-ref", "HEAD") != f"refs/heads/{record['branch']}"
-            or lane_records.git(tree, "rev-parse", "HEAD") != head
-            or lane_records.git(tree, "status", "--porcelain")
-        ):
-            raise ValueError(
-                Check.DATA.explain(
-                    f"レーンの作業ツリー（{tree}）が、{record['branch']}をcheckoutして未commitの変更がない状態でない。"
-                    "変更をcommitするか除いてから、同じ`atk lane submit`を再実行する"
-                )
+    record = json.loads(path.read_text(encoding="utf-8"))
+    tree = lane_records.require_worktree(record)
+    lane_records.validate_repository(record, tree)
+    if (
+        not record["ready"]
+        or lane_records.git(tree, "symbolic-ref", "HEAD") != f"refs/heads/{record['branch']}"
+        or lane_records.git(tree, "rev-parse", "HEAD") != head
+        or lane_records.git(tree, "status", "--porcelain")
+    ):
+        raise ValueError(
+            Check.DATA.explain(
+                f"レーンの作業ツリー（{tree}）が、{record['branch']}をcheckoutして未commitの変更がない状態でない。"
+                "変更をcommitするか除いてから、同じ`atk lane submit`を再実行する"
             )
-        notes = locations.private_notes_root()
-        published = request.base
-        previous = record.get("handoff")
-        if previous and not _was_returned(previous, notes):
-            if _same_request(previous, request, head) and lane_records.allocation(json.loads(json.dumps(record)))[
-                "lane_wis"
-            ] == previous.get("wis", sorted({*previous["finished"], *previous["unfinished"]})):
-                return previous
-            # 区切って渡すレーンは、割当を替えて同じ枝の続きを渡す。  # pyfltr: allow-comment
-            if not lane_records.is_ancestor(tree, previous["head"], published):
-                raise ActionableError(
-                    f"前に渡した枝（{previous['merge_branch']}）がまだ取り込まれていない",
-                    next_action="取り込まれた後に、同じ`atk lane submit`を再実行する",
-                )
-        pending = record.get("handoff_pending")
-        resumed = pending if pending and _same_request(pending, request, head) else None
-        if resumed is not None and _completed(resumed, notes):
-            return _finish(path, record)
-        lane_records.require_integrable_leases(record, callers)
-        if resumed is not None and resumed.get("completed"):
-            # 採否の一部を終えた後の再実行では、変わった状態から扱いを決め直さない。  # pyfltr: allow-comment
-            plan = Plan(resumed["rows"], resumed["treatments"], resumed["finished"], resumed["unfinished"])
-            lane_treatments.check_answers(plan.rows, request.answers)
-        else:
-            plan = _plan(request, record, tree, head)
-        branch = f"handoff/{record['lane']}-{head}"
-        ref = f"refs/heads/{branch}"
-        report = (request.result or "").strip() or _summary(tree, published, head)
-        texts = _texts([*plan.finished, *plan.returned], notes)
-        for wi in plan.returned:
-            if (frontmatter.parse_frontmatter(texts[wi]) or ({}, ""))[0].get("state") != WI_STATE_PROCESSING:
-                del texts[wi]
-        checks = _merge_texts(plan, record, texts, tree, branch, report)
-        lane_records.git(tree, "check-ref-format", ref)
-        if request.check_only:
-            return {"head": head, "merge_branch": branch if plan.finished else None, "treatments": plan.described}
-        state = {
-            "phase": "submitting",
-            "head": head,
-            "merge_branch": branch if plan.finished else None,
-            "finished": plan.finished,
-            "unfinished": plan.returned,
-            "wis": lane_records.allocation(record)["lane_wis"],
-            "chosen": [row for row in plan.rows if row.get("chosen")],
-            "rows": plan.rows,
-            "treatments": plan.described,
-            "completed": resumed["completed"] if resumed is not None else [],
-        }
-        record["handoff_pending"] = state
-        # 統合先へ入れる前に止まった取り込みは、枝で渡せば続きが要らない。  # pyfltr: allow-comment
-        if (record.get("integration") or {}).get("phase", "finalized") != "finalized":
-            del record["integration"]
-        lane_records.save(path, record)
-        ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published)) if plan.finished else ""
-        # CIを待つ間に書き直された回答を、読まずに閉じない。  # pyfltr: allow-comment
-        lane_treatments.check_answers(plan.rows)
-        _settle(record, state, plan.rows, tree)
-        record["treatments"] = record.get("treatments", {}) | {
-            row["name"]: row["treatment"]
-            for row in plan.rows
-            if row["treatment"] in lane_records.SETTLED_TREATMENTS and row["name"] not in plan.finished
-        }
-        lane_records.save(path, record)
-        _return(plan, tree, ref, head, branch, f"{report}\n\n{_head_line(head)}\nCI: {ci}\n", texts, notes)
+        )
+    notes = locations.private_notes_root()
+    published = request.base
+    previous = record.get("handoff")
+    if previous and not _was_returned(previous, notes):
+        if _same_request(previous, request, head) and lane_records.allocation(json.loads(json.dumps(record)))[
+            "lane_wis"
+        ] == previous.get("wis", sorted({*previous["finished"], *previous["unfinished"]})):
+            return previous
+        # 区切って渡すレーンは、割当を替えて同じ枝の続きを渡す。  # pyfltr: allow-comment
+        if not lane_records.is_ancestor(tree, previous["head"], published):
+            raise ActionableError(
+                f"前に渡した枝（{previous['merge_branch']}）がまだ取り込まれていない",
+                next_action="取り込まれた後に、同じ`atk lane submit`を再実行する",
+            )
+    pending = record.get("handoff_pending")
+    resumed = pending if pending and _same_request(pending, request, head) else None
+    if resumed is not None and _completed(resumed, notes):
         return _finish(path, record)
+    lane_records.require_integrable_leases(record, callers)
+    if resumed is not None and resumed.get("completed"):
+        # 採否の一部を終えた後の再実行では、変わった状態から扱いを決め直さない。  # pyfltr: allow-comment
+        plan = Plan(resumed["rows"], resumed["treatments"], resumed["finished"], resumed["unfinished"])
+        lane_treatments.check_answers(plan.rows, request.answers)
+    else:
+        plan = _plan(request, record, tree, head)
+    branch = f"handoff/{record['lane']}-{head}"
+    ref = f"refs/heads/{branch}"
+    report = (request.result or "").strip() or _summary(tree, published, head)
+    texts = _texts([*plan.finished, *plan.returned], notes)
+    for wi in plan.returned:
+        if (frontmatter.parse_frontmatter(texts[wi]) or ({}, ""))[0].get("state") != WI_STATE_PROCESSING:
+            del texts[wi]
+    checks = _merge_texts(plan, record, texts, tree, branch, report)
+    lane_records.git(tree, "check-ref-format", ref)
+    if request.check_only:
+        return {"head": head, "merge_branch": branch if plan.finished else None, "treatments": plan.described}
+    state = {
+        "phase": "submitting",
+        "head": head,
+        "merge_branch": branch if plan.finished else None,
+        "finished": plan.finished,
+        "unfinished": plan.returned,
+        "wis": lane_records.allocation(record)["lane_wis"],
+        "chosen": [row for row in plan.rows if row.get("chosen")],
+        "rows": plan.rows,
+        "treatments": plan.described,
+        # 更新の前の版が残した受け渡しは、WIごとの扱いを持たない。  # pyfltr: allow-comment
+        "completed": resumed.get("completed", []) if resumed is not None else [],
+    }
+    record["handoff_pending"] = state
+    # 統合先へ入れる前に止まった取り込みは、枝で渡せば続きが要らない。  # pyfltr: allow-comment
+    if (record.get("integration") or {}).get("phase", "finalized") != "finalized":
+        del record["integration"]
+    lane_records.save(path, record)
+    ci = _publish(tree, ref, head, checks.values(), lane_merge_queue.settings(tree, published)) if plan.finished else ""
+    # CIを待つ間に書き直された回答を、読まずに閉じない。  # pyfltr: allow-comment
+    lane_treatments.check_answers(plan.rows)
+    _settle(record, state, plan.rows, tree)
+    record["treatments"] = record.get("treatments", {}) | {
+        row["name"]: row["treatment"]
+        for row in plan.rows
+        if row["treatment"] in lane_records.SETTLED_TREATMENTS and row["name"] not in plan.finished
+    }
+    lane_records.save(path, record)
+    _return(plan, tree, ref, head, branch, f"{report}\n\n{_head_line(head)}\nCI: {ci}\n", texts, notes)
+    return _finish(path, record)
 
 
 def _return(
