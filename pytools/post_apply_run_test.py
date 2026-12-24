@@ -28,7 +28,7 @@ class TestRun:
             ("npm/pnpm サプライチェーン対策", _make_step("npmrc", calls, changed=True)),
             ("mise セットアップ", _make_step("mise", calls)),
             ("Claude Code plugin のインストール", _make_step("plugins", calls)),
-            ("旧Codex User scope MCP登録の移行", _make_step("codex-migration", calls)),
+            ("Codex plugin のインストール", _make_step("codex-plugins", calls)),
             ("libarchive (Windows)", _make_step("libarchive", calls)),
             ("atk serve 再起動 (Linux)", _make_step("atk-serve-restart-linux", calls)),
         ]
@@ -44,7 +44,7 @@ class TestRun:
                 "npmrc",
                 "mise",
                 "plugins",
-                "codex-migration",
+                "codex-plugins",
                 "libarchive",
                 "atk-serve-restart-linux",
             ]

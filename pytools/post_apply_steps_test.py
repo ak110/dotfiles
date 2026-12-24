@@ -18,9 +18,7 @@ class TestDefaultSteps:
         "mise 管理ツールと重複する導入物の削除": {"mise セットアップ", "bin PATH 登録 (Windows)"},
         "dotfiles の commit・push 検査 hook": {"mise 管理ツールの更新"},
         "pnpm サプライチェーン対策": {"mise セットアップ", "mise 管理ツールと重複する導入物の削除"},
-        "Codex CLI の導入": {"mise セットアップ", "Codex 診断ログの通常ストレージ復元 (Linux)"},
-        "Codex 診断ログの通常ストレージ復元 (Linux)": {"Codex リンクの同期"},
-        "Codex の Claude MCP 登録削除": {"Codex CLI の導入"},
+        "Codex CLI の導入": {"mise セットアップ"},
         "Codex plugin snapshot の生成": {"Codex CLI の導入"},
         "Codex 古いセッションの削除": {"Codex CLI の更新", "Codex plugin のインストール"},
         "Claude Code CLI の導入": {"mise セットアップ"},
@@ -29,7 +27,6 @@ class TestDefaultSteps:
         "Antigravity plugin の生成と登録": {"Antigravity CLI の導入", "Codex plugin snapshot の生成", "Gemini 設定"},
         "Antigravity Web品質ガイド": {"Antigravity CLI の導入"},
         "Codex plugin のインストール": {
-            "Codex の Claude MCP 登録削除",
             "Codex plugin snapshot の生成",
             "Codex リンクの同期",
             "旧配布物の削除",
@@ -42,8 +39,7 @@ class TestDefaultSteps:
             "Codex plugin のインストール",
             "agent-toolkit 状態ディレクトリのACL修復 (Windows)",
         },
-        "旧Codex User scope MCP登録の移行": {"Claude Code CLI の導入", "Codex plugin のインストール"},
-        "Claude 設定": {"Claude Code plugin のインストール", "旧Codex User scope MCP登録の移行"},
+        "Claude 設定": {"Claude Code plugin のインストール"},
         "claude-statusline バイナリの取得": {"Codex CLI の導入"},
         "libarchive (Windows)": {"mise セットアップ"},
         "agents_server 旧世代の片付け": {"agents_serverのuv環境ウォームアップ"},
@@ -73,7 +69,6 @@ class TestDefaultSteps:
         "ユーザー PATH 整理 (Windows)",
     }
     _LINUX_STEPS = {
-        "Codex 診断ログの通常ストレージ復元 (Linux)",
         "Git の版の確認 (Linux)",
         "tmux プラグインの導入 (Linux)",
         "一時ファイルの経過削除タイマー セットアップ (Linux)",

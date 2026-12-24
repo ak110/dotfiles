@@ -143,12 +143,11 @@ def test_canonical_root_or_explicit_override_runs_steps(
 
 
 class TestSubstitutedHome:
-    """`systemctl --user`や`/dev/shm`はHOMEで解決されないため、手動観測やテストでHOMEだけを差し替えても実機の
-    `atk-serve.service`の再起動や共有メモリー上のファイルの削除が起こる。 pyfltr: allow-comment(外部制約)
+    """`systemctl --user`はHOMEで解決されないため、手動観測やテストでHOMEだけを差し替えても実機の
+    `atk-serve.service`の再起動が起こる。 pyfltr: allow-comment(外部制約)
     """
 
     _HOST_RESOURCE_STEPS = (
-        "Codex 診断ログの通常ストレージ復元 (Linux)",
         "atk serve の導入設定",
         "一時ファイルの経過削除タイマー セットアップ (Linux)",
     )
@@ -172,9 +171,9 @@ class TestSubstitutedHome:
 
         assert not calls
         assert not systemctl_calls
-        assert [(result.ok, result.changed) for result in results] == [(True, False)] * 3
+        assert [(result.ok, result.changed) for result in results] == [(True, False)] * 2
         for index, name in enumerate(self._HOST_RESOURCE_STEPS, start=1):
-            record = next(r for r in caplog.records if r.getMessage().startswith(f"[{index}/3] {name}: "))
+            record = next(r for r in caplog.records if r.getMessage().startswith(f"[{index}/2] {name}: "))
             assert "HOMEが実行ユーザーのホームと異なるため" in record.getMessage()
 
             assert not post_apply.log_format.is_log_only(record)

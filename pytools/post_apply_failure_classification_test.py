@@ -32,11 +32,8 @@ from pytools._internal import (
     prune_claude_plugin_cache,
     prune_codex_sessions,
     prune_foreign_tools,
-    remove_codex_claude_mcp,
-    remove_legacy_codex_mcp_from_claude,
     removed_paths,
     restore_agent_toolkit_acl,
-    restore_codex_logs,
     setup_agy_cli,
     setup_cli_common,
     setup_codex_cli,
@@ -359,12 +356,6 @@ def _pnpm_config_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, stderr="EACCES"))
 
 
-def _codex_claude_mcp_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(remove_codex_claude_mcp.codex_runtime, "find_runtime_launcher", lambda **_kwargs: tmp_path / "codex")
-    results = iter([_completed(0, stdout="{}"), _completed(1, stderr="permission denied")])
-    monkeypatch.setattr(remove_codex_claude_mcp.common, "run_subprocess", lambda *_args, **_kwargs: next(results))
-
-
 def _opencode_toolkit_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
     monkeypatch.setattr(setup_opencode_cli, "find_launcher", lambda: tmp_path / "opencode")
@@ -377,11 +368,6 @@ def _codex_link_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path / "dotfiles")
     monkeypatch.setattr(setup_codex_links, "CODEX_HOME", tmp_path / ".codex")
     monkeypatch.setattr(setup_codex_links, "_LINKS", {Path("skills/x"): Path("src")})
-
-
-def _codex_logs_copy_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    del tmp_path
-    monkeypatch.setattr(restore_codex_logs, "_restore", _raise(OSError("No space left on device")))
 
 
 def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -405,14 +391,6 @@ def _codex_session_prune_start_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 def _codex_snapshot_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync", _raise(OSError("派生JSONの書き込みに失敗")))
-
-
-def _legacy_codex_mcp_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(common, "resolve_executable", lambda _name, **_kwargs: tmp_path / "claude")
-    monkeypatch.setattr(
-        remove_legacy_codex_mcp_from_claude, "_load_user_codex", lambda: {"command": "codex", "args": ["mcp-server"]}
-    )
-    monkeypatch.setattr(claude_common, "run_claude", lambda *_args, **_kwargs: _completed(1, stderr="locked"))
 
 
 def _claude_settings_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -578,7 +556,6 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "pnpm サプライチェーン対策": [(_pnpm_config_write_fails, 1)],
     "Codex CLI の導入": [(_codex_cli_installer_fails, 0)],
     "Codex CLI の更新": [(_codex_cli_installer_fails, 0)],
-    "Codex の Claude MCP 登録削除": [(_codex_claude_mcp_removal_fails, 1)],
     "Claude Code CLI の導入": [(_claude_cli_installer_fails, 0)],
     "Claude Code CLI の更新": [(_claude_cli_installer_fails, 0)],
     "Antigravity CLI の導入": [(_agy_cli_installer_fails, 0)],
@@ -589,7 +566,6 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Herdr CLI の導入": [(_herdr_cli_installer_fails, 0)],
     "Herdr CLI の更新": [(_herdr_cli_installer_fails, 0)],
     "Codex リンクの同期": [(_codex_link_blocked, 1)],
-    "Codex 診断ログの通常ストレージ復元 (Linux)": [(_codex_logs_copy_fails, 1)],
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],
     "dotfiles の commit・push 検査 hook": [(_commit_hook_install_fails, 0)],
     "Claude Code plugin のインストール": [(_claude_plugins_install_fails, 0)],
@@ -600,7 +576,6 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "agents_serverのuv環境ウォームアップ": [(_uv_environment_build_fails, 1)],
     "agents_server 旧世代の片付け": [(_agents_generations_registry_unreadable, 1)],
     "atk config の資格情報の難読化": [(_config_secrets_write_fails, 1)],
-    "旧Codex User scope MCP登録の移行": [(_legacy_codex_mcp_removal_fails, 1)],
     "Claude 設定": [(_claude_settings_write_fails, 1)],
     "Gemini 設定": [(_gemini_settings_write_fails, 1)],
     "Antigravity plugin の生成と登録": [(_agy_plugin_write_fails, 1)],
