@@ -9,14 +9,20 @@ from pathlib import Path
 from typing import NamedTuple
 
 from agent_toolkit._atk.config_settings import saved_private_terms
-from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, BashInvocation, StdoutConnection, SubstitutionScope
-from agent_toolkit._common.powershell_commands import powershell_commands
+from agent_toolkit._common.bash_invocations import (
+    STATIC_UNKNOWN,
+    BashInvocation,
+    StdoutConnection,
+    SubstitutionScope,
+    unread_sources,
+)
+from agent_toolkit._common.powershell_commands import powershell_commands, powershell_unread_sources
 from agent_toolkit._common.public_terms import Content, find_matches
 from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
 from agent_toolkit._git.public_destination import default_repo, private_repository
 from agent_toolkit._hooks.notice import NoticeText
 from agent_toolkit._hooks.notice_render import posted_content_not_checked
-from agent_toolkit._hooks.notice_text import PRIVATE_TERMS_UNAVAILABLE
+from agent_toolkit._hooks.notice_text import GITHUB_COMMAND_NOT_READ, PRIVATE_TERMS_UNAVAILABLE
 
 _ACTIONS = {
     "issue": {"create", "edit", "comment", "close", "reopen"},
@@ -43,6 +49,22 @@ _CD_COMMANDS = {"cd", "chdir", "sl", "pushd", "set-location", "push-location"}
 _POWERSHELL_READERS = ("get-", "test-", "select-", "write-", "resolve-", "cat", "gc", "type", "gh", "git")
 _FIRST_SUBSTITUTION = 0xF0000
 _UNREAD_VALUE = re.compile(rf"[{STATIC_UNKNOWN}\U000f0000-\U000ffffd]")
+_SPREAD = "\U000ffffd"
+_BASH_SPREAD = re.compile(r"\$[@*]|\$\{[@*][^}]*\}|\$\{\w+\[[@*]\][^}]*\}")
+# `@me`と`@copilot`は、ghが担当者の名前として読む値である。 pyfltr: allow-comment(外部制約)
+_POWERSHELL_SPREAD = re.compile(r"@(?!(?:me|copilot)$)[A-Za-z_]\w*")
+_ACTION = "|".join(
+    rf"{group}(?:\s+(?:-R|--repo)[ =]\S+)*\s+(?:{'|'.join(sorted(actions))})\b" for group, actions in _ACTIONS.items()
+)
+_ANY_ACTION = re.compile(rf"\b(?:{_ACTION}|api\s)")
+_WRITTEN_POST = re.compile(rf"\bgh(?:\.exe)?[\"']?(?:\s+(?:-R|--repo|--hostname)[ =]\S+)*\s+(?:{_ACTION}|api\b)")
+_LINE_CONTINUATION = re.compile(r"[\\`]\r?\n")
+_WITHOUT_TEXT = re.compile(
+    r"--(?:(?:add|remove|enable|allow)-.+|repo|hostname|web|merge|squash|rebase|delete-branch|auto|disable-auto|admin"
+    r"|match-head-commit|author-email|reason|duplicate-of|approve|delete-last|milestone|remove|base|draft|latest|prerelease|tag"
+    r"|target|verify-tag|discussion-category|visibility|accept-visibility-change-consequences|default-branch|homepage"
+    r"|delete-branch-on-merge|template|color)|-[RwmsrdaBAhc]"
+)
 
 
 class _Unread(NamedTuple):
@@ -272,6 +294,34 @@ def _contents(args: tuple[str, ...], post: _Post) -> Iterator[_Part]:
             yield from _known(flag, value, post)
 
 
+def _unread_arguments(args: tuple[str, ...], post: _Post, *, found: bool) -> Iterator[_Unread]:
+    if _SPREAD in args:
+        yield _Unread("まとめて渡した引数")
+    if args[0] == "api":
+        return
+    plain = [
+        token
+        for before, token in zip(post.tokens, post.tokens[1:], strict=False)
+        if not token.startswith("-") and not before.startswith("-")
+    ]
+    if args[0] in {"pr", "issue"}:
+        # 本文を取らない位置に、中身の分からない語があれば、1つの変数に入れたオプションの並びとみなす。
+        # pyfltr: allow-comment(判断の理由)
+        expected = 2 if args[1] == "create" else 3
+        if any(len(token) == 1 and token != _SPREAD and _UNREAD_VALUE.match(token) for token in plain[expected:]):
+            yield _Unread("変数で渡した引数")
+    if found:
+        return
+    options = [token.partition("=")[0] if token.startswith("--") else token[:2] for token in post.tokens if token[:1] == "-"]
+    if args[1] in {"create", "comment"}:
+        if not {"--web", "-w", "--delete-last"}.intersection(options):
+            yield _Unread("本文")
+        return
+    if not options and args[1] == "edit" and any(_UNREAD_VALUE.search(token) for token in args[2:]):
+        yield _Unread("変数で渡した引数")
+    yield from (_Unread(option) for option in options if not _WITHOUT_TEXT.fullmatch(option))
+
+
 def _is_post(args: tuple[str, ...], post: _Post) -> bool:
     if not args or "--help" in args:
         return False
@@ -280,8 +330,10 @@ def _is_post(args: tuple[str, ...], post: _Post) -> bool:
             len(args) > 1 and args[1] in _ACTIONS.get(args[0], set()) and not (args[0] == "repo" and "--private" in post.tokens)
         )
     options = list(_options(post.tokens[1:], _FIELDS | {"--method", "-X", "--input"}))
-    if not options or any(k in {"--method", "-X"} and v.upper() in {"GET", "HEAD", "OPTIONS"} for k, v in options):
+    if any(k in {"--method", "-X"} and v.upper() in {"GET", "HEAD", "OPTIONS"} for k, v in options):
         return False
+    if not options:
+        return _SPREAD in args
     if "graphql" not in args:
         return True
     queries = [value for _, value in options if value.startswith("query=")]
@@ -328,8 +380,12 @@ class _BashFlow:
             stdin = pipe[1]
         marks: dict[str, _Substitution] = {}
         tokens = []
-        for token, scopes in zip(invocation.variable_tokens, invocation.token_substitutions, strict=True):
-            if scopes:
+        for token, source, scopes in zip(
+            invocation.variable_tokens, invocation.sources, invocation.token_substitutions, strict=True
+        ):
+            if _BASH_SPREAD.fullmatch(source.strip('"')):
+                token = _SPREAD
+            elif scopes:
                 parts = [part for found in scopes for part in self._substituted(found)]
                 if token.count(STATIC_UNKNOWN) > len(scopes):
                     parts.append(_Unread(""))
@@ -417,19 +473,25 @@ def _powershell_posts(command: str, cwd: str) -> Iterator[_Post]:
     for name, tokens in zip(names, commands, strict=True):
         if name in {"gh", "gh.exe"}:
             # `\`はパスの区切りなので、Windows以外でも同じパスとして読めるよう直す。 pyfltr: allow-comment(判断の理由)
-            yield _Post(tuple(token.replace("\\", "/") for token in tokens), position, writes=writes)
+            values = (_SPREAD if _POWERSHELL_SPREAD.fullmatch(token) else token.replace("\\", "/") for token in tokens)
+            yield _Post(tuple(values), position, writes=writes)
 
 
 def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[str, NoticeText | None]:
     notice = None
+    hidden = False
+    posted = False
     for post in (_powershell_posts if powershell else _bash_posts)(command, cwd):
         args, explicit_repo = _arguments(post.tokens[1:])
         if not _is_post(args, post):
+            hidden |= _SPREAD in args[: 1 if args[:1] == (_SPREAD,) else 2]
             continue
+        posted = True
         terms = saved_private_terms()
         if not terms:
             return "", PRIVATE_TERMS_UNAVAILABLE
         parts = list(_contents(args, post))
+        parts.extend(_unread_arguments(args, post, found=bool(parts)))
         unread = list(dict.fromkeys(part.location for part in parts if isinstance(part, _Unread)))
         matches = find_matches([part for part in parts if isinstance(part, Content)], terms)
         if not matches and not unread:
@@ -441,4 +503,10 @@ def check_posts(command: str, cwd: str, *, powershell: bool = False) -> tuple[st
             match = matches[0]
             return f"{match.location}: 非公開の語 {match.term!r} を取り除いてから投稿してください。", None
         notice = notice or posted_content_not_checked(unread)
+    text = _LINE_CONTINUATION.sub(" ", command)
+    unread_command = (powershell_unread_sources if powershell else unread_sources)(command)
+    if (unread_command and _WRITTEN_POST.search(text)) or (hidden and not posted and _ANY_ACTION.search(text)):
+        if not saved_private_terms():
+            return "", PRIVATE_TERMS_UNAVAILABLE
+        notice = notice or GITHUB_COMMAND_NOT_READ
     return "", notice

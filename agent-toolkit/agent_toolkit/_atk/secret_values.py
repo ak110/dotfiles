@@ -353,10 +353,17 @@ def redact_tree(value: Any, catalog: Catalog) -> Any:
     return value
 
 
-def exported(catalog: Catalog) -> dict[str, Any]:
+def general_rules() -> dict[str, Any]:
     return {
         "minimumLength": MINIMUM_LENGTH,
         "blocks": [{"marker": marker(PRIVATE_KEY_NAME), "source": _PRIVATE_KEY}],
+        "patterns": [{"marker": marker(name), "source": source} for name, source in PATTERNS],
+    }
+
+
+def exported(catalog: Catalog) -> dict[str, Any]:
+    return {
+        **general_rules(),
         "values": [{"marker": marker(name), "value": form} for name, value in catalog.values for form in _written_forms(value)],
         "patterns": [{"marker": marker(name), "source": source} for name, source in catalog.patterns()],
         "problems": list(catalog.problems),
