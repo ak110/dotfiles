@@ -66,7 +66,7 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
     assert document is not None
     output = document.read_text(encoding="utf-8").split("\n## 出力\n", maxsplit=1)[1]
     blocks = [block.split("\n```", maxsplit=1)[0] for block in output.split("```text\n")[1:]]
-    success, _, correction, interrupted = blocks
+    success, correction, interrupted = blocks
 
     assert "CIの結果: CI修正待ち" in correction.splitlines()
     assert success.startswith("公開完了\n")

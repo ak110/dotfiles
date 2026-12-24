@@ -9,7 +9,6 @@ from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
 from agent_toolkit._testing.process_flow_publication_support import _fix as _fix
-from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_publication_support import _published as _published
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
@@ -43,25 +42,20 @@ def test_aggregate_is_published_after_every_lane_is_finalized(flow: _Flow, monke
     assert _published(flow, base, candidate) == {first: "adopted", second: "adopted"}
 
 
-@pytest.mark.parametrize("settlement", ["adopted", "observation"])
 @pytest.mark.parametrize("sent", [True, False], ids=["sent", "unsent"])
-@pytest.mark.cpu_limit(5.0, reason="採用済み・観測待ちのWIのCI修正を、元の統合の送信前後で正規CLIの統合から照合まで通す。")
-def test_ci_fix_of_settled_wi_is_published(flow: _Flow, settlement: str, sent: bool) -> None:
+@pytest.mark.cpu_limit(5.0, reason="採用済みのWIのCI修正を、元の統合の送信前後で正規CLIの統合から照合まで通す。")
+def test_ci_fix_of_settled_wi_is_published(flow: _Flow, sent: bool) -> None:
     wi = _add_awi(flow, "修正元")
     base = _track(flow)
     lane = _publication_lane(flow, wi)
     _start(flow, wi)
     head = _implement(flow, lane, wi)
-    if settlement == "observation":
-        _observation_resume(flow, wi, head)
     _finalize(flow, lane, head)
     if sent:
         base = _track(flow)
     fixed = _fix(lane, wi)
-    if settlement == "observation":
-        _observation_resume(flow, wi, fixed)
     _finalize(flow, lane, fixed)
-    assert _published(flow, base, fixed) == {wi: settlement}
+    assert _published(flow, base, fixed) == {wi: "adopted"}
 
 
 @pytest.mark.usefixtures("own_process_tree")

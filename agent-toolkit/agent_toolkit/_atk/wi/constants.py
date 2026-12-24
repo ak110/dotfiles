@@ -48,10 +48,6 @@ PROCESS_LOOP_GOAL_BODY = (
 ーを判別するために残すので、本文は変えない。 pyfltr: allow-comment(連動先)
 """
 
-OBSERVATION_RESUME_HEADING = "反映後の観測の再開記録"
-
-OBSERVATION_KEY = "observation"
-
 PARTIAL_INTEGRATION_HEADING = "途中成果の統合記録"
 
 WI_STATE_INBOX = "inbox"

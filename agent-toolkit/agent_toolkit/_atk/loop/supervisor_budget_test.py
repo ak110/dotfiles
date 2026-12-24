@@ -62,7 +62,7 @@ def test_budget_wait_survives_restart_until_a_turn_fits(tmp_path, budget, runnin
     budget[0] = dataclasses.replace(budget[0], budget_usd=120, allowed=True)
     ops.server_start = None
     loop.step(now + supervisor_payg.CHECK_SECONDS, "gen-1")
-    assert loop.state.orchestrator not in (None, first)
+    assert loop.state.generation == 2
     assert loop.state.budget_wait is None
     assert ops.arguments[-1]["payg_only_engines"] == ["claude"]
     assert len(ops.notified) == 1

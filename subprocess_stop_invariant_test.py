@@ -32,6 +32,10 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "agent-toolkit/agent_toolkit/_agents_server/runner_requests.py",
         "_interrupt",
     ): "プロセスでなく担当のturnを中断するmanagerの操作で、CLIの停止はbackendが共通関数で行う",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/runner_requests.py",
+        "_give_way",
+    ): "プロセスでなく担当のturnを中断するmanagerの操作で、CLIの停止はbackendが共通関数で行う",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "reclaim_processes"): "子孫回収の共通実装",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "_stop_owned_tree"): "生成を止めてから子孫を回収する共通実装",
     (

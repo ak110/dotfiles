@@ -499,40 +499,22 @@ def test_read_paths_treats_ranges_of_the_same_file_as_one_document() -> None:
     assert _read_paths("sed -n '1,9p' docs/a.md") & _read_paths("cat docs/a.md")
 
 
-def test_period_uses_scheduler_id_kept_by_supervisor_and_warns_about_pruned_generations(
+def test_period_warns_about_pruned_generations_and_missing_records(
     homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    state = homes["state"]
-    _rollout(
-        homes["codex"],
-        OTHER_LANE,
-        [_started("2026-12-06T06:00:00Z"), _report("2026-12-06T06:30:00Z", "lane-02", "integrated")],
-    )
     period = ("period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
-    before = _run(homes, capsys, *period)
-    assert before["modes"]["scheduler"]["lanes"] == 1
-    (state / "process-loop" / "state.json").unlink()
-    supervisor = state / "process-loop" / "supervisor" / "state.json"
+    (homes["state"] / "process-loop" / "state.json").unlink()
+    supervisor = homes["state"] / "process-loop" / "supervisor" / "state.json"
     value = json.loads(supervisor.read_text(encoding="utf-8"))
     pruned_until = datetime.datetime(2026, 12, 6, tzinfo=datetime.UTC).timestamp()
-    supervisor.write_text(
-        json.dumps({**value, "legacy_scheduler_id": SCHEDULER, "orchestrators_pruned_until": pruned_until}), encoding="utf-8"
-    )
-    after = _run(homes, capsys, *period)
-    assert after["modes"]["scheduler"] == before["modes"]["scheduler"]
-    assert not any("常駐スケジューラーの記録" in warning for warning in after["warnings"])
-    assert any("保持期間" in warning for warning in after["warnings"])
-    supervisor.write_text(json.dumps({**value, "legacy_scheduler_id": None}), encoding="utf-8")
-    unused = _run(homes, capsys, *period)
-    assert not any("常駐スケジューラーの記録" in warning for warning in unused["warnings"])
-    supervisor.unlink()
-    unknown = _run(homes, capsys, *period)
-    assert any("常駐スケジューラーの記録" in warning for warning in unknown["warnings"])
-    supervisor.write_text(
-        json.dumps({**value, "legacy_scheduler_id": SCHEDULER, "orchestrators_pruned_until": pruned_until}), encoding="utf-8"
-    )
+    supervisor.write_text(json.dumps({**value, "orchestrators_pruned_until": pruned_until}), encoding="utf-8")
+    pruned = _run(homes, capsys, *period)["warnings"]
+    assert any("保持期間" in warning for warning in pruned)
+    assert not any("常駐スケジューラーの記録" in warning for warning in pruned)
     later = _run(homes, capsys, "period", "--since", "2026-12-06T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
     assert not any("保持期間" in warning for warning in later["warnings"])
+    supervisor.unlink()
+    assert any("常駐スケジューラーの記録" in warning for warning in _run(homes, capsys, *period)["warnings"])
 
 
 def test_period_price_separates_adoptions_and_includes_unfinished(

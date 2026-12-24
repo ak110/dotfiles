@@ -128,7 +128,7 @@ async def test_a_submitted_start_is_answered_by_another_process(
                 break
             await asyncio.sleep(0.05)
         [listed] = (await _call(second, "list"))["sessions"]
-        assert listed["session_id"] == value["session_id"] == runner_client.submitted_agent_id(request_id)
+        assert listed["session_id"] == value["session_id"] == agents_db.submitted_agent_id(request_id)
     assert spawned == [("allocation_review", str(tmp_path))]
 
 

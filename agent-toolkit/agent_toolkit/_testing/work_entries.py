@@ -175,7 +175,6 @@ def _notes(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path, pathlib.Path
         wi_entry_files.write_awi(notes, f"20261001-{index:06d}-001.md", target_repo="github.com/example/repo")
     subprocess.run(["git", "-C", str(notes), "add", "-A"], check=True, env=environment)  # noqa: S607
     subprocess.run(["git", "-C", str(notes), "commit", "-qm", "fixture"], check=True, env=environment)  # noqa: S607
-    (notes / ".git" / "atk-observation-values").write_text("1\n", encoding="utf-8")
     project = workdir / "project"
     project.mkdir()
     subprocess.run(["git", "init", "-q", str(project)], check=True, env=environment)  # noqa: S607

@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Generator
 from typing import Any
 
@@ -20,6 +21,7 @@ from agent_toolkit._common import (
     agents_db,
     agents_db_reads,
     agents_db_storage,
+    agents_replacement,
     session_launchers,
     session_registry,
     status_reader,
@@ -224,6 +226,33 @@ def test_first_database_is_created_by_many_starts_at_once(tmp_path: pathlib.Path
         assert len(agents_db.rows(state_root=tmp_path / str(attempt))) == 8
 
 
+@pytest.mark.parametrize("direct", [False, True])
+def test_a_replacement_waiting_for_its_direct_runner_is_not_started_by_the_steward(
+    tmp_path: pathlib.Path, direct: bool
+) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        assert agents_db.begin_run(connection, "a2-one", "run") is not None
+        agents_db.answer(connection, start, {})
+        agents_db.insert_message(connection, "a2-one", "replace", {})
+        if direct:
+            agents_db.update(connection, "a2-one", retry_at=1.0)
+        moment = time.time()
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result=None)
+        assert bool(agents_db.runnable(connection, moment + 5)) is not direct
+        assert agents_db.runnable(connection, moment + agents_db.GIVE_WAY_SECONDS + 60)
+
+
+def test_a_rerun_in_the_same_process_leaves_a_replacement_to_the_next_runner(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        start = _create(connection)
+        agents_db.answer(connection, start, {})
+        replacement = agents_db.insert_message(connection, "a2-one", "replace", {})
+        assert agents_db.begin_run(connection, "a2-one", "run", reruns=True) is None
+        begun = agents_db.begin_run(connection, "a2-one", "run")
+        assert begun is not None and begun["newest_message"] == replacement
+
+
 def _unversioned(root: pathlib.Path) -> None:
     path = agents_db.database_path(root)
     path.parent.mkdir(parents=True)
@@ -300,7 +329,7 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
             assert number is not None
             assert seen() == (expected, expected is phases.RUNNING)
             agents_db.answer(connection, number, {"delivery": "reply_started"})
-        replacement = agents_db.request_replacement(
+        replacement = agents_replacement.request_replacement(
             connection,
             "a2-one",
             {},

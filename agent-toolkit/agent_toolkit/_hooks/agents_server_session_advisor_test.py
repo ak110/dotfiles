@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit._agents_server import continuation_wait, runner_wait, shared_roots
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
-from agent_toolkit._common import agents_db, session_registry, session_state, state_paths, task_documents
+from agent_toolkit._common import agents_db, agents_replacement, session_registry, session_state, state_paths, task_documents
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._hooks import agents_server_observations, notice, stop
 from agent_toolkit._hooks import agents_server_session_advisor as advisor
@@ -910,7 +910,7 @@ def test_runner_agent_received_by_another_conversation_is_not_pending(
         agents_db.finish_turn(connection, "a2-child", turn_seq=1, row={"turn_seq": 1}, result=result, answers={opening: {}})
         assert receivers() == ([] if left == "running" else ["before"])
         if by_replacement:
-            replacement = agents_db.request_replacement(
+            replacement = agents_replacement.request_replacement(
                 connection,
                 "a2-child",
                 {},

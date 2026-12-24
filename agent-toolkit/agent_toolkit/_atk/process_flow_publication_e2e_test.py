@@ -10,7 +10,6 @@ from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
 from agent_toolkit._testing.process_flow_publication_support import _fix as _fix
-from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
 from agent_toolkit._testing.process_flow_publication_support import _publication_lane as _publication_lane
 from agent_toolkit._testing.process_flow_publication_support import _published as _published
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
@@ -128,25 +127,6 @@ def test_idle_wi_commit_is_rejected_before_integration_and_publication(flow: _Fl
     assert code == 0, err
     code, out, err = _check_publication(flow, base, head)
     assert code == 1 and not out and f"- {stray}（状態 {state}）: {head}" in err and f"- {wi}" not in err, err
-
-
-@pytest.mark.cpu_limit(4.0, reason="反映後の観測だけを残す先行を持つWIの統合を、公開済みの先行と合わせて照合する。")
-def test_publication_accepts_dependent_of_observed_wi(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    allow_lanes(monkeypatch, 2)
-    prior, wi = (_add_awi(flow, title) for title in ("先行", "後続"))
-    flow.ok("wi", "set-dependencies", wi, "--add", prior, "--target-repo", str(flow.repo))
-    lane = _publication_lane(flow, prior)
-    _start(flow, prior)
-    sent = _implement(flow, lane, prior)
-    _observation_resume(flow, prior, sent)
-    _finalize(flow, lane, sent)
-    base = _track(flow)
-    later = _publication_lane(flow, wi)
-    flow.ok("wi", "return-to-inbox", prior, "--target-repo", str(flow.repo))
-    flow.ok("wi", "commit")
-    head = _implement(flow, later, wi)
-    _finalize(flow, later, head)
-    assert _published(flow, base, head) == {wi: "adopted"}
 
 
 @pytest.mark.parametrize("ahead", [False, True], ids=["integrated", "commit-after-finalization"])

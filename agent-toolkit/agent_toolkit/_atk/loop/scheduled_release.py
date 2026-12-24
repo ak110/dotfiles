@@ -275,13 +275,11 @@ def _advance_one(
         # 受け付けた起動は後で始まるので、待った時間では失敗にしない。 pyfltr: allow-comment(判断の理由)
         row["since"] = now
         row["status"] = "未処理（公開担当の起動待ち）"
-    elif launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
+    else:
         _launch_ended(directory, supervisor_id, key)
         row["attempt"] += 1
         row.pop("since")
         _launch_failed(row, launch, now)
-    else:
-        row["status"] = f"未処理（起動 {launch.state}）"
 
 
 def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status: str | None, now: float) -> None:

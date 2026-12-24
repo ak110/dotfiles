@@ -238,7 +238,7 @@ def _delete(flow: _Flow, record: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return code, json.loads(out)
 
 
-@pytest.mark.parametrize("progress", ["claimed", "observing", "adopted"])
+@pytest.mark.parametrize("progress", ["claimed", "adopted"])
 def test_handed_off_lane_is_removed_whatever_the_publisher_does(
     flow: _Flow, monkeypatch: pytest.MonkeyPatch, progress: str
 ) -> None:
@@ -250,9 +250,6 @@ def test_handed_off_lane_is_removed_whatever_the_publisher_does(
             data["state"] = "adopted"
             return body
         _claim(data, body)
-        if progress == "observing":
-            data.pop("merge_branch")
-            data["observation"] = {"resume": "observe", "commit": head}
         return body
 
     _edit_elsewhere(flow, wi, edit)

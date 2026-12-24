@@ -76,6 +76,42 @@ async def test_send_left_at_the_end_of_the_turn_is_delivered_once(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("answered", [False, True])
+async def test_send_whose_turn_was_cut_by_a_slow_stop_is_continued(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    record: pathlib.Path,
+    answered: bool,
+) -> None:
+
+    def write(message_id: int) -> None:
+        with record.open("a", encoding="utf-8") as stream:
+            stream.write(_line("user", message_format.request_marker(message_id)) + _line("assistant", "着手"))
+
+    async with conversation(tmp_path, monkeypatch) as asker:
+        agent_id = (await start_explore(asker, caller))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        (sent,) = _sends(agent_id)
+        if answered:
+            write(sent["id"])
+        cut = [] if answered else [sent["id"]]
+
+        async def close(_self: Engine) -> None:
+            while cut:
+                write(cut.pop())
+            raise TimeoutError("停止が期限を過ぎた")
+
+        monkeypatch.setattr(Engine, "close", close)
+        place.release.set()
+        await ended(agent_id)
+    assert len(place.prompts) == (2 if answered else 3)
+    assert answered or runner._CONTINUE in place.prompts[-1]
+    assert _sends(agent_id)[0]["consumed_at"] is not None and _reports(agent_id, "notice") == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("crashed", [False, True])
 @pytest.mark.parametrize("stop", [False, True])
 @pytest.mark.usefixtures("record")

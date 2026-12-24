@@ -18,7 +18,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.state import SessionResumeState
 from agent_toolkit._atk.loop_state import orchestrator_identity
-from agent_toolkit._common import agents_db, process_identity, session_registry, status_reader
+from agent_toolkit._common import agents_db, agents_replacement, process_identity, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import legacy_registry, legacy_status_files
@@ -198,7 +198,7 @@ async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root:
         request = (
             agents_db.post(connection, "a2-one", "send", {"prompt": "続き"})
             if kind == "send"
-            else agents_db.request_replacement(
+            else agents_replacement.request_replacement(
                 connection,
                 "a2-one",
                 {},

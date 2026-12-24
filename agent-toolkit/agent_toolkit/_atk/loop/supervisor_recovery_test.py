@@ -22,10 +22,12 @@ class _Ops(FakeOps):
         self.refused = False
         self.early_end = False
 
-    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
+    def start(
+        self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
+    ) -> supervisor_records.Launch:
         if self.refused:
             raise ConnectionRefusedError(111, "Connection refused")
-        launch = super().start(key, arguments)
+        launch = super().start(key, arguments, replaces)
         if key.startswith("audit:") and self.early_end and launch.session_id:
             self.early_end = False
             self.status[launch.session_id] = "failed"
@@ -283,3 +285,17 @@ def test_a_broken_state_is_set_aside_before_starting_over(
     (kept,) = directory.glob("state.broken-*.json")
     assert kept.read_text(encoding="utf-8") == content and str(kept) in capsys.readouterr().err
     assert json.loads((directory / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
+
+
+@pytest.mark.parametrize(("orchestrator", "kept"), [("a2-orchestrator", False), ("managed-orchestrator", True)])
+def test_a_judgment_of_the_previous_conversation_is_not_used_for_the_successor(
+    tmp_path: pathlib.Path, ops: _Ops, orchestrator: str, kept: bool
+) -> None:
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    supervisor.state.orchestrator = supervisor.state.orchestrators[-1]["session_id"] = orchestrator
+    ops.status[orchestrator] = "running"
+    ops.end(orchestrator, "failed")
+    ops.entries[-1]["row"][quota_failure.JOURNAL_KEY] = {"kind": quota_failure.USAGE_LIMIT, "waits": True, "engine": "claude"}
+    supervisor.step(NOW + 5, "gen-1")
+    assert (orchestrator in supervisor.state.quota_seen) is kept

@@ -246,11 +246,11 @@ def test_lane_reason_and_drain_are_in_what_the_successor_receives(
     judgment.update_lane_reason(directory, first, "lane-01の統合後にレーンを足す")
 
     def rotate(at: float) -> tuple[str, str]:
-        previous = supervisor.state.orchestrator
+        previous, generation = supervisor.state.orchestrator, supervisor.state.generation
         assert previous is not None
         ops.status[previous] = "failed"
         supervisor.step(at, "gen-1")
-        assert supervisor.state.orchestrator not in (None, previous)
+        assert supervisor.state.generation == generation + 1
         arguments = ops.arguments[-1]
         contract = arguments["whole_contract_path"]
         body, _ = launch_requests.delegate_request(arguments["prompt"], whole_contract_path=contract)

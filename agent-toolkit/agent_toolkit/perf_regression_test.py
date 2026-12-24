@@ -22,7 +22,7 @@ _SPAWN_BUDGETS = {
 
 _LINUX_ONLY_BUDGETS = frozenset({"atk_wi_hold"})
 
-_UNCHANGED_BUDGETS = {"serve_idle": ("readiness", "markdown", "plan_scan")}
+_UNCHANGED_BUDGETS = {"serve_idle": ("readiness", "plan_scan")}
 
 
 @pytest.mark.windows

@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 import re
 import subprocess
 from collections.abc import Callable
 from functools import cache, partial
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from agent_toolkit._agents_server.progress_history import (
     checked,
@@ -17,20 +16,15 @@ from agent_toolkit._agents_server.progress_history import (
 )
 from agent_toolkit._common import renamed_fields
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 
 if TYPE_CHECKING:
-    from agent_toolkit._agents_server.progress_evidence import Assignments, RepositoryIdentity
-    from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
-    from agent_toolkit._common.session_registry import ResumeInfo, SessionResolution
+    from agent_toolkit._agents_server.progress_evidence import Assignments
+    from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
+    from agent_toolkit._common.session_registry import ResumeInfo
 
 MAX_RECORD_BYTES = 512 * 1024
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
-
-type Publication = Literal["published", "not_covered", "unknown"]
-type Reflection = tuple[bool | None, bool | None, float | None]
-_UNKNOWN_REFLECTION: Reflection = (None, None, None)
 
 
 def read_evidence(path: pathlib.Path) -> str:
@@ -50,47 +44,6 @@ def read_owned_evidence(root: pathlib.Path, raw: object) -> str:
     if not source.is_absolute() or not source.resolve().is_relative_to(root.resolve()):
         raise ValueError(Check.OWNER.explain("対象一覧が所有する証拠ではない"))
     return read_evidence(source)
-
-
-def _published(repo: pathlib.Path, integrated: str | None, public: str | None) -> Publication:
-    if integrated is None or public is None:
-        return "unknown"
-    result = git.run(
-        ["merge-base", "--is-ancestor", integrated, public],
-        cwd=repo,
-        capture_output=True,
-        timeout=2.0,
-        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
-        recover_stale_lock=False,
-    )
-    if result.returncode == 0:
-        return "published"
-    return "not_covered" if result.returncode == 1 else "unknown"
-
-
-def _wait_receipt_names(reference: str, session: str, current: SessionResolution, root: pathlib.Path) -> frozenset[str]:
-    from agent_toolkit._agents_server import wait_journal
-
-    parsed = wait_journal.parse_reference(reference)
-    if parsed is None:
-        return frozenset()
-    path, seq = parsed
-    if not wait_journal.is_journal_path(path) or path.is_symlink() or not path.is_file():
-        return frozenset()
-    if path.stat().st_size > MAX_RECORD_BYTES:
-        return frozenset()
-    entry = wait_journal.find(path, seq)
-    if entry is None or (row := entry["row"]).get("session_id") != session:
-        return frozenset()
-    names: set[str] = {name for name in row.get(wait_journal.NOTICE_WIS_KEY) or () if isinstance(name, str)}
-    if row.get("status") == "completed" and (receipt := row.get("agent_message_path")):
-        body = read_owned_evidence(root, receipt)
-        info = current.resume_info or current.handoff_info
-        if info is not None and any(
-            n == row.get("turn_seq") and text.strip() == body.strip() for n, text in info.launch_info.final_responses
-        ):
-            names.update(wait_journal.assignment_wis(body))
-    return frozenset(names)
 
 
 _COUNT = re.compile(r"[0-9]{1,6}(?![0-9])")
@@ -257,40 +210,6 @@ def verification_problems(assigned: Assignments) -> tuple[tuple[str, str, str], 
     )
 
 
-def read_deferred_observations(
-    result: Assignments, info: ResumeInfo, inputs: dict[str, str], by_wi: dict[str, list[RepositoryIdentity]]
-) -> None:
-    if info.status != "completed" or not info.launch_info.final_responses:
-        return
-    _, response = info.launch_info.final_responses[-1]
-    if not response.startswith("公開完了\n") or len(response) > MAX_RECORD_BYTES:
-        return
-    lines = response.splitlines()
-    try:
-        offered = json.loads(inputs.get("延期adopt", "[]"))
-        returned = json.loads(evidence_field(lines, "反映後の観測だけが残るAWI") or "{}")
-    except ValueError:
-        return
-    if (
-        not isinstance(offered, list)
-        or not isinstance(returned, dict)
-        or not isinstance(target := returned.get("対象"), str)
-        or not isinstance(observations := returned.get("AWI"), list)
-    ):
-        return
-    names = {row["awi"] for row in offered if isinstance(row, dict) and isinstance(row.get("awi"), str)}
-    accepted = {name for name in observations if isinstance(name, str) and DATED_NAME.fullmatch(name)} & names
-    cwd = pathlib.Path(info.cwd)
-    if not cwd.is_absolute():
-        return
-    cwd = cwd.resolve()
-    common = cache(publication_common)
-    for name in accepted:
-        possible = [(path, directory) for path, directory, key in by_wi.get(name, ()) if key == target]
-        if len(possible) == 1 and (cwd == possible[0][0] or common(cwd) == possible[0][1]):
-            result.observation_only.add((target, name))
-
-
 def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
     try:
         output = git.run(
@@ -305,24 +224,6 @@ def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
         return common.resolve() if output.returncode == 0 and common.is_absolute() else None
     except OSError, ValueError, subprocess.SubprocessError:
         return None
-
-
-def read_receipt(
-    record: dict, session: str, current: SessionResolution, root: pathlib.Path | None, wanted: frozenset[str]
-) -> frozenset[str]:
-    raw = record.get("progress_receipt")
-    bindings = raw.get("wis") if isinstance(raw, dict) else None
-    if not isinstance(bindings, dict) or root is None:
-        return frozenset()
-    by_source: dict[str, set[str]] = {}
-    for name in wanted:
-        if isinstance(path := bindings.get(name), str):
-            by_source.setdefault(path, set()).add(name)
-    names: set[str] = set()
-    for path, expected in by_source.items():
-        received: frozenset[str] = checked(partial(_wait_receipt_names, path, session, current, root), frozenset())
-        names.update(received & expected)
-    return frozenset(names)
 
 
 def _last_commit(worktree: pathlib.Path, now: float) -> float | None:
@@ -382,39 +283,3 @@ def stalled_lanes(
         return ()
     activity_by_lane = worktree_activity(assigned) if active_commands is None else active_commands
     return tuple(sorted(item for item in items if activity_by_lane.get(item[:2]) is False))
-
-
-def reflection(
-    scope: RepositorySnapshot, text: str, now: float, ancestry: Callable[[pathlib.Path, str, str], Publication]
-) -> Reflection:
-    from agent_toolkit._atk.wi import observation_record
-
-    value = observation_record.read(text)
-    if value is None:
-        return None, None, None
-    wait_until = checked(partial(read_timestamp, value.earliest, now, future=True), None)
-    if wait_until is not None and wait_until > now:
-        return None, True, None
-    waiting_flag = False if value.waiting == observation_record.WAITING_NONE else None
-    evidence = value.reflection
-    if (
-        evidence is None
-        or observation_record.reflection_problems(evidence, now)
-        or not value.commit
-        or not OID.fullmatch(value.commit)
-        or ancestry(scope.repository.worktree, value.commit, evidence.head) != "published"
-    ):
-        return None, waiting_flag, None
-    reflected_at = read_timestamp(evidence.confirmed_at, now)
-    if reflected_at is None:
-        return None, waiting_flag, None
-    return True, waiting_flag, max(reflected_at, wait_until) if wait_until is not None else None
-
-
-def read_reflections(scope: RepositorySnapshot, observations: frozenset[str], now: float) -> dict[str, Reflection]:
-    ancestry = cache(_published)
-    return {
-        path.name: checked(partial(reflection, scope, body, now, ancestry), _UNKNOWN_REFLECTION)
-        for path, _, body, _, _ in scope.entries
-        if path.name in observations
-    }

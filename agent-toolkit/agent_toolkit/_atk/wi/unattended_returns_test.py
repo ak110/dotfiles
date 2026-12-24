@@ -124,12 +124,11 @@ def test_return_keeps_the_next_step_and_flags_only_missing_ones(
 @pytest.mark.parametrize(
     "metadata",
     [
-        {"observation": {"resume": "observe"}},
         {"cooldown_until": "2999-01-01T00:00:00+00:00", "cooldown_reason": "回復時刻"},
         {"depends_on": [_ASSIGNED]},
         {"merge_branch": "proposal"},
     ],
-    ids=["observation", "deadline", "dependency", "merge"],
+    ids=["deadline", "dependency", "merge"],
 )
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_recorded_continuation_is_not_flagged(

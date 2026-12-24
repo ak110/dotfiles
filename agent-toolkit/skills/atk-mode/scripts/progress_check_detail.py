@@ -42,7 +42,7 @@ def _collect_all(session_id: str, now: float) -> tuple[dict[str, progress_findin
         categories[key] = progress_findings.ProgressCategory(
             key, progress_findings.CATEGORY_LABELS[key], items, items[0] if items else ""
         )
-    findings, _, _, _, _ = progress_findings.collect_progress_findings(session_id, progress, now, state)
+    findings, _, _, _ = progress_findings.collect_progress_findings(session_id, progress, now, state)
     categories.update(findings)
     return categories, progress
 
