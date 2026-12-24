@@ -69,8 +69,6 @@ Disable-ScheduledTask -TaskName McpAuthProxy
   起動のたびに最新版を取らず、版の更新はmiseの公開待ちを経て`update-dotfiles`で入る。
 - 設定と秘密情報は`~/.config/mcp-auth-proxy`に置き、リポジトリには入れない。
   ログ（`bridge.log`、`proxy.log`）も同じ場所にあり、起動時に10MBを超えていたら`.1`へ移す。
-  `proxy.log`の各行は時差付きの時刻と重大度（`INFO`・`WARNING`・`ERROR`）で始まり、期間と重大度で失敗を絞れる。
-- `McpAuthProxy`が同時に扱う接続は128件までで、超えた分は閉じる（環境変数`MCP_MAX_CONNECTIONS`で変えられる）。
 
 ## update-dotfiles中も使い続ける
 
