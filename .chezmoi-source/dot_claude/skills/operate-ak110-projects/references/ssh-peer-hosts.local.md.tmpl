@@ -56,11 +56,11 @@ sthenoではUAC昇格と認証境界による権限破損・ハングを防ぐ�
 - 接続不能や操作失敗のホストは誤完了を防ぐため実施済みにせず、未実施操作と理由を残作業および環境別案内に含める。
 - 手作業と公開後確認は次の境界内で認可済みとし、実施と案内（通知UWIと操作依頼UWIの区別）は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」および「ユーザーへ操作を依頼する場合」と`agent-toolkit:publish-changes/SKILL.md`「使い方が変わる変更」に従う。
 {{- if has "circe" $peers }}
-  circeはユーザーが主に使うため、本節で認可済みなのは、読み取りと、エージェントが入れた一時設定・残置物の片付けに限る。
-  ユーザーの作業・会話・設定に影響しうる操作と、circeへの反映は、別途認可を確かめる。
+  circeはユーザーが主に使うため、本節で認可済みなのは、読み取り、エージェントが入れた一時設定・残置物の片付け、公開後の反映（次の項）に限る。
+  ユーザーの作業・会話・設定に影響しうるほかの操作は、別途認可を確かめる。
 {{- end }}
   対話ログイン・資格情報入力などユーザー自身の操作が必須のものは除き、取り消しにくい操作に共通規範が求める事前確認も省略せず適用する。
-- sthenoとeuryaleの`~/dotfiles`は`develop`を追跡するため、公開工程の一部として`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い反映と効果確認を行う。
+- stheno・euryale・circeの`~/dotfiles`は`develop`を追跡するため、公開工程の一部として`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い反映と効果確認を行う。
 {{- if has $hostname .host_roles.ssh_peers }}
   反映の認可は`~/.claude/rules/myprojects.md`（dotfilesリポジトリ内では`.chezmoi-source/dot_claude/rules/myprojects.md.tmpl`）「dotfilesの公開後の利用環境への反映」によるものとし、権限拡大を防ぐため接続規範や`remote_hosts`記載だけを反映認可の根拠にしない。
 {{- else }}
