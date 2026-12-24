@@ -747,8 +747,8 @@ class Handler(BaseHTTPRequestHandler):
         if cookie_val and trusted:
             auth_block = "<p>ログイン済みです。ボタンを押すだけで承認できます。</p>"
         else:
-            auth_block = """<p>承認するにはこのマシンの <code>owner_code</code> を入力してください。</p>
-<p><input type="password" name="owner_code" placeholder="owner code" style="width:100%;padding:8px"></p>"""
+            auth_block = """<p><label for="owner_code">承認するにはこのマシンの <code>owner_code</code> を入力してください。</label></p>
+<p><input type="password" id="owner_code" name="owner_code" required style="box-sizing:border-box;width:100%;padding:8px;font-size:1rem"></p>"""
         if trusted:
             warn = ""
         else:
@@ -759,7 +759,8 @@ class Handler(BaseHTTPRequestHandler):
                     f'このマシンの操作権限がそのサイトに渡ります。</p>')
         csrf = _csrf_token(cookie_val, client_id, redirect_uri)
         page = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
-<title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px 16px;overflow-wrap:anywhere">
 <h2>MCP 接続の承認</h2>
 <p>クライアント {who}（名前は自己申告で未検証）が <code>/mcp</code> へのアクセスを求めています。</p>
 <p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span style="font-size:0.875em;color:#555"><code>{esc(redirect_uri)}</code></span></p>

@@ -64,7 +64,7 @@ details { margin: 16px 0; } li { overflow-wrap: anywhere; margin-block: 8px; }
 <label for="scope">表示範囲<select id="scope"><option value="all">すべて</option><option value="directory">ディレクトリ</option><option value="file">ファイル</option><option value="issues">除外・未取得</option></select></label>
 </div>
 <p id="count" role="status"></p>
-<div class="table-wrap"><table><thead><tr><th scope="col">パス / 種類</th><th scope="col">サイズ</th><th scope="col">前回比</th><th scope="col">取得状態 / 整理の影響</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="table-wrap" role="region" aria-label="パス別の容量と影響の表" tabindex="0"><table><thead><tr><th scope="col">パス / 種類</th><th scope="col">サイズ</th><th scope="col">前回比</th><th scope="col">取得状態 / 整理の影響</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev" type="button">前のページ</button><span id="page"></span><button id="next" type="button">次のページ</button></div>
 <h2>整理候補とスクリプト</h2>
 <p class="candidate-intro">uvキャッシュ全体を選んだ場合だけ、<code>uv cache prune</code>のスクリプトを生成できる。
@@ -143,7 +143,7 @@ function drawMap() {
     if (r.items.length === 1) {
       const n = r.items[0], tile = document.createElement("div"); tile.className = "tile";
       Object.assign(tile.style, {left:r.x+"%", top:r.y+"%", width:r.w+"%", height:r.h+"%"});
-      tile.textContent = n.path + " " + sizes(n.size); tile.title = tile.textContent; tile.setAttribute("aria-hidden", "true"); map.append(tile); continue;
+      tile.textContent = (n.path.startsWith(report.target) ? n.path.slice(report.target.length).replace(/^[\\/]/, "") || n.path : n.path) + " " + sizes(n.size); tile.title = n.path + " " + sizes(n.size); tile.setAttribute("aria-hidden", "true"); map.append(tile); continue;
     }
     const mid = Math.ceil(r.items.length / 2), left = r.items.slice(0,mid), right = r.items.slice(mid);
     const sum = items => items.reduce((s,n) => s+n.size,0), ratio = sum(left) / sum(r.items);
