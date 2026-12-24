@@ -36,6 +36,7 @@ from agent_toolkit._agents_server.state_publication import add_touch_listener, r
 from agent_toolkit._common import (
     agents_db,
     environment_usage,
+    inherited_venv,
     plugin_root_leases,
     process_tree,
     runtime_environment,
@@ -388,6 +389,8 @@ def _record_failure(connection: sqlite3.Connection, agent_id: str, runner: Runne
 def main() -> int:
     # 子のプロセスへ、まとめた形のまま渡さない。  # pyfltr: allow-comment
     withheld = json.loads(os.environ.pop(agents_db.WITHHELD_ENV, "{}"))
+    # Claudeを起動する部品は渡した環境をこの環境に重ねるため、残すと担当のシェルへ届く。  # pyfltr: allow-comment
+    inherited_venv.strip_distribution_pythonpath(os.environ)
     logging_config.configure_logging()
     root = pathlib.Path(__file__).resolve().parents[2]
     with contextlib.ExitStack() as uses:

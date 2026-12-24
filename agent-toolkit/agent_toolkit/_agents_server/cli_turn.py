@@ -56,6 +56,7 @@ _STOP_TIMEOUT = 5.0
 def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     env = dict(runtime_environment.environment())
     inherited_venv.strip_inherited_venv(env)
+    inherited_venv.strip_distribution_pythonpath(env)
     mcp_environment.strip_conversation_context(env)
     env.pop(_delegated_session.SLOT_PRIORITY_ENV, None)
     # pyfltr: allow-comment 親の会話環境を除いた後に設定し、端末上でもエージェントの実行と分かるようにする。

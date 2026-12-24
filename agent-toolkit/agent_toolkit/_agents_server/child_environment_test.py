@@ -22,6 +22,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     launch_requests_preflight,
     mcp_tools,
+    runner,
 )
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import delegated_session, inherited_venv, plugin_environment, runtime_environment
@@ -178,6 +179,27 @@ def test_inherited_drops_a_distribution_pythonpath_from_the_caller(tmp_path: pat
     caller = {"PATH": os.defpath, "PYTHONPATH": os.pathsep.join([str(distribution), str(tmp_path / "lib")])}
     assert child_environment.inherited(caller)["PYTHONPATH"] == str(tmp_path / "lib")
     assert "PYTHONPATH" not in child_environment.inherited({"PATH": os.defpath, "PYTHONPATH": str(distribution)})
+    with runtime_environment.bind(runtime_environment.CallerContext(caller, tmp_path)):
+        assert cli_turn._child_env(None, "")["PYTHONPATH"] == str(tmp_path / "lib")
+
+
+def test_runner_does_not_leave_the_distribution_in_the_environment_under_the_agent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """Claude Agent SDKは、渡した環境をrunnerの環境へ重ねる。常駐が足した場所が残ると、担当のシェルへ届く。
+
+    2026-12-24、担当のシェルに残った配布物を、作業ツリーの試験と`update-dotfiles`の最後の工程が読んだ。
+    pyfltr: allow-comment
+    """
+    root = pathlib.Path(runner.__file__).resolve().parents[2]
+    seen: list[dict[str, str]] = []
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    monkeypatch.setattr(sys, "argv", ["runner", "a2-one"])
+    monkeypatch.setattr(runner.logging_config, "configure_logging", lambda: None)
+    monkeypatch.setattr(runner.plugin_root_leases, "register_plugin_root_use", lambda _root: None)
+    monkeypatch.setattr(runner, "run", lambda *_arguments: seen.append(dict(os.environ)) or 0)
+    assert runner.main() == 0
+    assert "PYTHONPATH" not in seen[0]
 
 
 def test_provisional_exclusion_comes_only_from_its_own_launch_line(monkeypatch: pytest.MonkeyPatch) -> None:
