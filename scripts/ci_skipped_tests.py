@@ -14,20 +14,19 @@ from check_rejection import Check
 # JUnit XMLのファイル名の先頭。1つでも欠けたら、照合の対象が足りない。  pyfltr: allow-comment
 _SOURCES = ("pytest-root-junit-", "pytest-toolkit-junit-", "pytest-windows-junit-", "linux-vm-junit")
 _CODEX = "Codex CLIが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
-_LOCAL_CLI = "手元に導入したCLIとの照合で、CIには導入しない"
 _CMD = "cmd.exeかWindows PowerShellが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
 _TOOLKIT = "agent-toolkit.agent_toolkit."
 _EXCLUDED = {
-    f"{_TOOLKIT}_agents_server.codex_rpc_test::test_initialize_request_matches_installed_codex_cli_schema": _LOCAL_CLI,
+    f"{_TOOLKIT}_agents_server.codex_rpc_test::test_initialize_request_matches_installed_codex_cli_schema": _CODEX,
     f"{_TOOLKIT}_agents_server.codex_sandbox_integration_test::test_explore_start_reaches_normal_commands": _CODEX,
     f"{_TOOLKIT}_atk.serve.remote_ssh_quoting_test::test_windows_ssh_preserves_space_free_greater_than_when_host_reachable": (
         "SSHで届くホストを設定した実機のWindowsだけで確かめる"
     ),
-    f"{_TOOLKIT}_hooks.stop_intermission_test::test_runtime_stop_then_function_hook": _LOCAL_CLI,
+    f"{_TOOLKIT}_hooks.stop_intermission_test::test_runtime_stop_then_function_hook": (
+        "Claude Codeの本体が要るが、CIには導入しない"
+    ),
     "bin.update_dotfiles_launcher_test::test_launcher_replacement_preserves_update_exit": _CMD,
     "bin.update_dotfiles_launcher_test::test_windows_warning_redirects_as_utf8_without_bom": _CMD,
-    "pytools._internal.codex_plugin_manifests_projection_test::"
-    "test_codex_plugin_validator_reports_only_known_schema_deviations": _LOCAL_CLI,
     "pytools._internal.codex_plugin_manifests_proxy_test::"
     "test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust": _CODEX,
     "pytools._internal.codex_plugin_manifests_proxy_test::test_codex_stdio_inherits_proxy_variables": _CODEX,
