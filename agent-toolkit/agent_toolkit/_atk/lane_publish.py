@@ -193,7 +193,7 @@ def _contains(work: pathlib.Path, branch: str, head: str, candidate: str) -> boo
 
 
 def _branch_ci(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> commit_ci.CommitCi:
-    forge, repository = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
+    forge, repository = wait_ci_forge.resolve_forge(args.forge, args.repository, work)
     return commit_ci.query(forge, repository, f"refs/heads/{branch}", head, _CI_QUERY_TIMEOUT)
 
 

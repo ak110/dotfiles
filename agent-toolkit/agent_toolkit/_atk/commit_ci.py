@@ -156,7 +156,7 @@ def run_list_fn(
 ) -> wait_ci_records.WaitRunListFn:
     if forge == "gitlab":
         return functools.partial(
-            wait_ci_forge._glab_pipeline_list,
+            wait_ci_forge.glab_pipeline_list,
             repository,
             ref,
             subprocess_timeout=timeout,

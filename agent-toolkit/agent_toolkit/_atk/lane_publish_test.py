@@ -102,7 +102,7 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
 
     monkeypatch.setattr(git_remote, "normalize_remote_url", lambda url: _REPOSITORY if url == str(bare) else normalize(url))
     monkeypatch.setattr(git_command, "run", spy)
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", site.gh)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", site.gh)
     monkeypatch.setattr(
         lane_publish.wait_ci, "main", lambda argv: wait([*argv, "--registration-grace", "0", "--poll-interval", "0.01"])
     )

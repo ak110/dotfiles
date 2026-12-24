@@ -54,8 +54,8 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
         )
 
     monkeypatch.setattr(commit_ci, "run_list_fn", list_for)
-    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
-    monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
+    monkeypatch.setattr(wait_ci_forge, "gh_job_list", lambda *_args: jobs)
+    monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
         assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のpush CI成功")
@@ -69,7 +69,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
 @pytest.mark.parametrize("configured", [False, True])
 def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypatch, configured):
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [])
-    monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: configured)
+    monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: configured)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     report = tmp_path / "verify.out"
     report.write_text("検証の出力", encoding="utf-8")
@@ -131,8 +131,8 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
         "workflowName": workflow,
     }
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [run])
-    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
-    monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
+    monkeypatch.setattr(wait_ci_forge, "gh_job_list", lambda *_args: jobs)
+    monkeypatch.setattr(wait_ci_forge, "github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
         assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のpush CI成功")
@@ -218,8 +218,8 @@ def test_gitlab_merge_gate_preserves_observed_pipeline_source(monkeypatch, sourc
         assert "pipelines/7/jobs?" in command[2]
         return [{"id": 8, "name": "test", "status": "success", "allow_failure": False}]
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", forge_json)
-    monkeypatch.setattr(wait_ci_forge, "_gitlab_ci_exclusion", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", forge_json)
+    monkeypatch.setattr(wait_ci_forge, "gitlab_ci_exclusion", lambda *_args, **_kwargs: None)
     if allowed:
         kind = "push" if source == "push" else "手動起動"
         assert merge_verification.check(body, head=_COMMIT).message.endswith(f"{kind} CI成功: 7")
@@ -254,7 +254,7 @@ def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatc
         return subprocess.CompletedProcess(command, 0, stdout=log.encode(), stderr=b"")
 
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [run])
-    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
+    monkeypatch.setattr(wait_ci_forge, "gh_job_list", lambda *_args: jobs)
     monkeypatch.setattr(process_tree, "run_with_timeout", fake_run)
 
     with pytest.raises(ActionableError) as failure:
@@ -280,7 +280,7 @@ def test_github_dispatch_cannot_fall_back_to_publication_ci(monkeypatch, status,
         "workflowName": "CI",
     }
     monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_args: lambda _sha: [run])
-    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: [{"name": "test", "conclusion": "success"}])
+    monkeypatch.setattr(wait_ci_forge, "gh_job_list", lambda *_args: [{"name": "test", "conclusion": "success"}])
 
     def unexpected(*_args):
         pytest.fail("対象OIDでCIが実行されていたため、公開先のCIを照会しない")
@@ -364,7 +364,7 @@ def test_gitlab_publication_queries_target_ref_at_candidate_oid(monkeypatch, tar
             raise wait_ci_forge.RunListError("fixture: CI Lint unavailable")
         return {"valid": True, "jobs": target_jobs, "merged_yaml": merged if dry_run == "true" else candidate_yaml}
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", response)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", response)
     if allowed:
         assert "公開工程のCI成功" in (merge_verification.check(body, head=_COMMIT).info or "")
     else:
@@ -400,7 +400,7 @@ def test_gitlab_bridge_only_parent_uses_its_candidate_child_jobs(monkeypatch, st
             case _:
                 pytest.fail(f"予期しないGitLab照会: {command}")
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", response)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", response)
     if error is None:
         assert "手動起動 CI成功: 7" in merge_verification.check(body, head=_COMMIT).message
     else:

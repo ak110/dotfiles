@@ -49,7 +49,7 @@ def _forge(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         jobs = [{"id": number, "status": "completed", **job} for number, job in enumerate(site["jobs"], 1)]
         return [{"jobs": jobs}]
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", query)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", query)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     return site
 
@@ -210,5 +210,5 @@ def test_gitlab_pipelines_follow_the_same_rules(monkeypatch: pytest.MonkeyPatch,
         {"id": number, "sha": _SHA, "source": source or "push", "status": status}
         for number, (source, _, status) in enumerate((value.rpartition(":") for value in statuses), 1)
     ]
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", lambda *_args, **_kwargs: pipelines)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", lambda *_args, **_kwargs: pipelines)
     assert commit_ci.query("gitlab", "gitlab.example.com/group/project", "main", _SHA, 10.0).state is expected

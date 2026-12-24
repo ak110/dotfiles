@@ -65,7 +65,7 @@ def test_port_endpoint_baseline_wait_resume(
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(payload).encode(), stderr=b"")
 
     monkeypatch.setattr(json_command.subprocess, "run", run)
-    monkeypatch.setattr(wait_ci, "_resolve_sha", lambda *_args: "a" * 40)
+    monkeypatch.setattr(wait_ci, "resolve_sha", lambda *_args: "a" * 40)
     baseline = tmp_path / "baseline.json"
     options = _port_endpoint_options(repository)
     assert wait_ci.main(["--write-baseline", str(baseline), "--sha", "a" * 40, *options]) == 0

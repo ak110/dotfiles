@@ -177,7 +177,7 @@ class TestMainEntrypoint:
         assert not baseline.exists()
         assert wait_ci.main([*args, "--sha", "b" * 40]) == wait_ci.EXIT_SUCCESS
         assert calls == ["b" * 40]
-        monkeypatch.setattr(wait_ci, "_resolve_sha", lambda *_args: pytest.fail("完全長SHAをローカルで解決した"))
+        monkeypatch.setattr(wait_ci, "resolve_sha", lambda *_args: pytest.fail("完全長SHAをローカルで解決した"))
         monkeypatch.setattr(wait_ci, "wait_for_ci", lambda *_args, **_kwargs: wait_ci.EXIT_SUCCESS)
         assert wait_ci.main(["--baseline", str(baseline), "--sha", "b" * 40]) == wait_ci.EXIT_SUCCESS
 
@@ -541,7 +541,7 @@ def test_cli_resolves_short_repository(
     monkeypatch.setattr(git_remote, "remote_urls", lambda *_args, **_kwargs: [remote])
     repository = "github.example.com/group/project" if expected == "github.example.com/group/project" else "group/project"
     commands = mock.Mock(side_effect=[[], [{"total_count": 0, "check_suites": []}]])
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", commands)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", commands)
     args = ["--repo", repository, "--ref", "main", "--source-ref", "HEAD", *override]
     result = wait_ci.main([*args, "--write-baseline", str(tmp_path / "baseline.json"), "--sha", _FULL_SHA])
     if expected is None:
@@ -575,7 +575,7 @@ def test_cli_resumes_saved_gitlab_target(
     monkeypatch.setenv("API_PROTOCOL", "http")
     monkeypatch.setenv("GITLAB_TOKEN", "test-token")
     calls = mock.Mock(return_value=[])
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", calls)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", calls)
 
     def wait_for_ci(*_args: object, repository: str, **_kwargs: object) -> int:
         assert repository == ("group/project" if legacy else "gitlab.example.com/group/project")
@@ -620,7 +620,7 @@ def test_cli_resumes_saved_gitlab_target(
 def test_cli_rejects_short_repository_for_explicit_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_kind: str
 ) -> None:
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", mock.Mock(return_value=[]))
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", mock.Mock(return_value=[]))
     wait = mock.Mock(return_value=wait_ci.EXIT_SUCCESS)
     monkeypatch.setattr(wait_ci, "wait_for_ci", wait)
     record = tmp_path / "record.json"

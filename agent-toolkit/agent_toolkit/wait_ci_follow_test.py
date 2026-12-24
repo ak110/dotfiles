@@ -22,7 +22,7 @@ __all__ = ["_git_repository"]
 
 class TestUnifiedCompletionLoop:
     def _run_completion(self, fetch, follow_mode: bool, now_fn):
-        return wait_ci._wait_for_completion(  # noqa: SLF001
+        return wait_ci.wait_for_completion(  # noqa: SLF001
             start=0.0,
             timeout=10.0,
             poll_interval=1.0,
@@ -497,7 +497,7 @@ class TestFollowTargetQuery:
             ],
             f"compare/{_BASE}...{_TIP}": [{"status": compare_status, "commits": [{"sha": "3" * 40}, {"sha": _TIP}]}],
         }
-        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
+        monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", _fake_forge(responses, calls))
 
         assert _follow_target("github", "owner/repository", "refs/heads/main", _BASE, 10.0) == expected
         assert calls == [
@@ -517,7 +517,7 @@ class TestFollowTargetQuery:
         self, monkeypatch: pytest.MonkeyPatch, matching: list[dict[str, Any]], expected: wait_ci.FollowTarget
     ) -> None:
         calls: list[str] = []
-        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge({"matching-refs": matching}, calls))
+        monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", _fake_forge({"matching-refs": matching}, calls))
 
         assert _follow_target("github", "owner/repository", "main", _BASE, 10.0) == expected
         assert len(calls) == 1
@@ -541,14 +541,14 @@ class TestFollowTargetQuery:
             "repository/merge_base": {"id": merge_base},
             "repository/compare": {"commits": [{"id": "3" * 40}, {"id": _TIP}]},
         }
-        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
+        monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", _fake_forge(responses, calls))
 
         assert _follow_target("gitlab", "group/project", "refs/heads/main", _BASE, 10.0) == expected
 
     def test_query_failure_is_reported_as_run_list_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         calls: list[str] = []
         failure = wait_ci.RunListError("gh api failed")
-        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge({"matching-refs": failure}, calls))
+        monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", _fake_forge({"matching-refs": failure}, calls))
 
         with pytest.raises(wait_ci.RunListError):
             _follow_target("github", "owner/repository", "refs/heads/main", _BASE, 10.0)
@@ -598,14 +598,14 @@ class TestFollowFromPushDestination:
             merge_sha: [_run(conclusion=follow_conclusion, db_id=2, head_sha=merge_sha)],
         }
         monkeypatch.setattr(commit_ci, "run_list_fn", lambda *_a, **_k: lambda sha: runs.get(sha, []))
-        monkeypatch.setattr(wait_ci_polling, "_github_ci_configured", lambda *_a: True)
-        monkeypatch.setattr(wait_ci_polling, "_gh_job_list", lambda *_a, **_k: [])
+        monkeypatch.setattr(wait_ci_polling, "github_ci_configured", lambda *_a: True)
+        monkeypatch.setattr(wait_ci_polling, "gh_job_list", lambda *_a, **_k: [])
         calls: list[str] = []
         responses = {
             "git/matching-refs/": [{"ref": ref, "object": {"sha": merge_sha}}],
             f"compare/{base_sha}...{merge_sha}": [{"status": "ahead", "commits": [{"sha": merge_sha}]}],
         }
-        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
+        monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", _fake_forge(responses, calls))
 
         result = wait_ci.main(
             [

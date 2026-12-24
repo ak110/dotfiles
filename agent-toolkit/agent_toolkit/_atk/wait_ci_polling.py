@@ -7,15 +7,15 @@ from collections.abc import Callable
 
 from agent_toolkit._atk import commit_ci
 from agent_toolkit._atk.wait_ci_forge import (
-    _follow_target,
-    _gh_job_list,
-    _github_ci_configured,
-    _gitlab_ci_exclusion,
-    _glab_expand_pipelines,
-    _glab_job_list,
-    _glab_named_pipeline,
-    _glab_published_pipelines,
-    _parse_repository,
+    follow_target,
+    gh_job_list,
+    github_ci_configured,
+    gitlab_ci_exclusion,
+    glab_expand_pipelines,
+    glab_job_list,
+    glab_named_pipeline,
+    glab_published_pipelines,
+    parse_repository,
 )
 from agent_toolkit._atk.wait_ci_records import (
     _MAX_CONSECUTIVE_SNAPSHOT_FAILURES,
@@ -39,17 +39,17 @@ from agent_toolkit._atk.wait_ci_records import (
     RunListError,
     RunRecord,
     WaitRunListFn,
-    _emit_cancelled_jobs,
-    _emit_failures,
-    _emit_summary,
-    _failure_next_action,
-    _failures,
-    _finish,
-    _forge_error_next_action,
-    _logs_next_action,
-    _print,
-    _report_new_failures,
-    _snapshot_completed,
+    emit_cancelled_jobs,
+    emit_failures,
+    emit_summary,
+    failure_next_action,
+    find_failures,
+    finish,
+    forge_error_next_action,
+    logs_next_action,
+    print_progress,
+    report_new_failures,
+    snapshot_completed,
 )
 
 type _WaitSnapshot = tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...], tuple[str, ...]]
@@ -98,11 +98,11 @@ def _fetch_follow_snapshot(
     )
 
 
-def _all_cancelled(runs: list[RunRecord]) -> bool:
+def all_cancelled(runs: list[RunRecord]) -> bool:
     return bool(runs) and all(commit_ci.run_state(run) is commit_ci.State.CANCELLED for run in runs)
 
 
-def _wait_for_completion(
+def wait_for_completion(
     *,
     start: float,
     timeout: float,
@@ -129,69 +129,69 @@ def _wait_for_completion(
             consecutive_failures += 1
             elapsed = now_fn() - start
             prefix = "後続run取得失敗" if follow_mode else "run list error"
-            _print(elapsed, f"{prefix} (attempt {consecutive_failures}): {exc}")
+            print_progress(elapsed, f"{prefix} (attempt {consecutive_failures}): {exc}")
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc)), [], elapsed
+                return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc)), [], elapsed
             sleep_fn(poll_interval)
             continue
         elapsed = now_fn() - start
         if added := commit_ci.run_ids(candidates) - expected_ids:
-            _print(elapsed, f"追加登録されたrunを待機対象へ追加（{len(added)}件）")
+            print_progress(elapsed, f"追加登録されたrunを待機対象へ追加（{len(added)}件）")
             expected_ids |= added
         runs = select_fn(candidates)
         if issues:
             consecutive_failures += 1
-            _print(elapsed, f"run候補の取得が不完全（{len(runs)}件は監視）: {'; '.join(issues)}")
-            early = _report_new_failures(runs, jobs, forge, repository, reported, save)
+            print_progress(elapsed, f"run候補の取得が不完全（{len(runs)}件は監視）: {'; '.join(issues)}")
+            early = report_new_failures(runs, jobs, forge, repository, reported, save)
             if early is not None:
                 return early, runs, elapsed
             if elapsed >= timeout or consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository)), runs, elapsed
+                return finish(EXIT_GH_ERROR, forge_error_next_action(repository)), runs, elapsed
             sleep_fn(poll_interval)
             continue
         consecutive_failures = 0
         if len(runs) < len(expected_ids):
             noun = "期待後続run集合" if follow_mode else "期待run集合"
-            _print(elapsed, f"{noun}の一部が取得結果から欠落（{len(runs)}/{len(expected_ids)}）")
+            print_progress(elapsed, f"{noun}の一部が取得結果から欠落（{len(runs)}/{len(expected_ids)}）")
             if elapsed >= timeout:
-                _emit_summary(runs)
-                return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT), runs, elapsed
+                emit_summary(runs)
+                return finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT), runs, elapsed
             sleep_fn(poll_interval)
             continue
-        early = _report_new_failures(runs, jobs, forge, repository, reported, save)
+        early = report_new_failures(runs, jobs, forge, repository, reported, save)
         if early is not None:
             return early, runs, elapsed
-        if _snapshot_completed(runs, jobs):
-            _emit_summary(runs)
-            failures = _failures(runs, jobs)
-            saved_logs = _emit_failures(failures, forge)
+        if snapshot_completed(runs, jobs):
+            emit_summary(runs)
+            failures = find_failures(runs, jobs)
+            saved_logs = emit_failures(failures, forge)
             state = commit_ci.judge(runs)
             if state is commit_ci.State.SUCCESS:
-                return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
+                return finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
-            only_cancelled = state is commit_ci.State.CANCELLED if follow_mode else _all_cancelled(runs)
+            only_cancelled = state is commit_ci.State.CANCELLED if follow_mode else all_cancelled(runs)
             if not only_cancelled or not follow_cancelled:
-                _emit_cancelled_jobs(runs, jobs, forge, repository)
+                emit_cancelled_jobs(runs, jobs, forge, repository)
             if not only_cancelled or (follow_mode and not follow_cancelled):
                 failed_run = next(run for run in runs if commit_ci.run_state(run) is not commit_ci.State.SUCCESS)
-                actions = _logs_next_action(failures, saved_logs, repository, forge, known_jobs=failures)
+                actions = logs_next_action(failures, saved_logs, repository, forge, known_jobs=failures)
                 if not any(kind == "run" and record is failed_run for record, kind in failures) and not any(
                     kind == "job" and record.get("runId") == failed_run.get("databaseId") for record, kind in failures
                 ):
-                    actions.append(_failure_next_action(failed_run, "run", repository, forge))
-                return _finish(EXIT_CI_FAILED, "。".join(actions)), runs, elapsed
+                    actions.append(failure_next_action(failed_run, "run", repository, forge))
+                return finish(EXIT_CI_FAILED, "。".join(actions)), runs, elapsed
             return EXIT_CI_FAILED, runs, elapsed
         if elapsed >= timeout:
             message = "後続run追跡タイムアウト" if follow_mode else f"タイムアウト（{timeout:.0f}秒経過）"
-            _print(elapsed, message)
-            _emit_summary(runs)
-            return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT), runs, elapsed
+            print_progress(elapsed, message)
+            emit_summary(runs)
+            return finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT), runs, elapsed
         pending = [run.get("name", "?") for run in runs if run.get("status") != "completed"]
         if follow_mode:
             pending = pending or ["<未検出>"]
-            _print(elapsed, f"後続run未完了: {', '.join(pending)}")
+            print_progress(elapsed, f"後続run未完了: {', '.join(pending)}")
         else:
-            _print(elapsed, f"未完了run: {', '.join(pending)}")
+            print_progress(elapsed, f"未完了run: {', '.join(pending)}")
         sleep_fn(poll_interval)
 
 
@@ -219,42 +219,42 @@ def wait_for_ci(
     use_default_fetchers = run_list_fn is None and job_list_fn is None
     if pipeline_id is not None:
         if forge != "gitlab" or type(pipeline_id) is not int or pipeline_id <= 0 or pipeline_id in baseline_ids:
-            return _finish(EXIT_GH_ERROR, "GitLabの今回の実行IDを指定し、baseline内の既存実行と区別する")
+            return finish(EXIT_GH_ERROR, "GitLabの今回の実行IDを指定し、baseline内の既存実行と区別する")
         run_list_fn = functools.partial(
-            _glab_named_pipeline, repository=repository, ref=ref, pipeline_id=pipeline_id, subprocess_timeout=subprocess_timeout
+            glab_named_pipeline, repository=repository, ref=ref, pipeline_id=pipeline_id, subprocess_timeout=subprocess_timeout
         )
         follow_cancelled = False
         registration_grace = 0
     elif run_list_fn is None:
         run_list_fn = commit_ci.run_list_fn(forge, repository, ref, subprocess_timeout)
     if job_list_fn is None:
-        job_fetcher = _glab_job_list if forge == "gitlab" else _gh_job_list
+        job_fetcher = glab_job_list if forge == "gitlab" else gh_job_list
         job_list_fn = functools.partial(job_fetcher, repository, subprocess_timeout=subprocess_timeout)
-    follow_target_fn = follow_target_fn or (lambda base: _follow_target(forge, repository, ref, base, subprocess_timeout))
+    follow_target_fn = follow_target_fn or (lambda base: follow_target(forge, repository, ref, base, subprocess_timeout))
     start = now_fn()
-    if forge == "github" and use_default_fetchers and _github_ci_configured(repository, sha, subprocess_timeout) is False:
-        _print(0.0, "CI定義が無いため監視対象なし")
-        return _finish(EXIT_NO_CI_CONFIG, _NEXT_ACTION_NO_CI_CONFIG)
+    if forge == "github" and use_default_fetchers and github_ci_configured(repository, sha, subprocess_timeout) is False:
+        print_progress(0.0, "CI定義が無いため監視対象なし")
+        return finish(EXIT_NO_CI_CONFIG, _NEXT_ACTION_NO_CI_CONFIG)
     if forge == "gitlab" and use_default_fetchers and pipeline_id is None:
-        errors = _gitlab_ci_exclusion(repository, sha, ref, subprocess_timeout)
+        errors = gitlab_ci_exclusion(repository, sha, ref, subprocess_timeout)
         if errors is not None:
             try:
                 listed = commit_ci.related(
-                    _glab_published_pipelines(repository, ref, sha, subprocess_timeout), forge, key="source"
+                    glab_published_pipelines(repository, ref, sha, subprocess_timeout), forge, key="source"
                 )
             except RunListError as exc:
-                _print(0.0, f"GitLabの監視対象の照会に失敗: {exc}")
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
+                print_progress(0.0, f"GitLabの監視対象の照会に失敗: {exc}")
+                return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc))
             if all(item["id"] in baseline_ids for item in listed):
-                target = _parse_repository(repository)
+                target = parse_repository(repository)
                 project = f"{target.authority}/{target.project_path}" if target.hostname is not None else target.project_path
-                _print(0.0, f"CI実行対象外: project={project}, commit={sha}, ref={ref}, errors={json.dumps(errors)}")
-                return _finish(EXIT_CI_EXCLUDED, _NEXT_ACTION_CI_EXCLUDED)
+                print_progress(0.0, f"CI実行対象外: project={project}, commit={sha}, ref={ref}, errors={json.dumps(errors)}")
+                return finish(EXIT_CI_EXCLUDED, _NEXT_ACTION_CI_EXCLUDED)
 
             def list_excluded_ref_pipelines(selected: str) -> list[RunRecord]:
-                pipelines = _glab_published_pipelines(repository, ref, selected, subprocess_timeout)
+                pipelines = glab_published_pipelines(repository, ref, selected, subprocess_timeout)
                 roots = [item for item in commit_ci.related(pipelines, forge, key="source") if item["id"] not in baseline_ids]
-                return _glab_expand_pipelines(repository, roots, subprocess_timeout)
+                return glab_expand_pipelines(repository, roots, subprocess_timeout)
 
             run_list_fn = list_excluded_ref_pipelines
     runs: list[RunRecord] = []
@@ -267,7 +267,7 @@ def wait_for_ci(
         "。初回のIDを誤指定したと確認した場合だけ、元の記録を残し、新しい`--failure-record`か"
         "実行IDを固定する前に保存した`--baseline`で正しいIDの待機を始める"
         if pipeline_id is not None
-        else _forge_error_next_action(repository)
+        else forge_error_next_action(repository)
     )
     timeout_at = start + timeout
     registration_at = start + registration_grace
@@ -281,7 +281,7 @@ def wait_for_ci(
             )
             expected_ids -= superseded_ids
             expected_ids |= commit_ci.run_ids(runs)
-            early = _report_new_failures(runs, jobs, forge, repository, reported, save_failures)
+            early = report_new_failures(runs, jobs, forge, repository, reported, save_failures)
             if early is not None:
                 return early
             if issues:
@@ -290,36 +290,36 @@ def wait_for_ci(
         except RunListError as exc:
             consecutive_failures += 1
             failure = exc
-            _print(now_fn() - start, f"run list error (attempt {consecutive_failures}): {exc}")
+            print_progress(now_fn() - start, f"run list error (attempt {consecutive_failures}): {exc}")
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc, fallback=discovery_recovery))
+                return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc, fallback=discovery_recovery))
         current = now_fn()
         elapsed = current - start
         if pending_registration and failure is None:
-            _print(elapsed, "登録の反映待ち: " + "; ".join(pending_registration))
+            print_progress(elapsed, "登録の反映待ち: " + "; ".join(pending_registration))
             stop_at = min(timeout_at, registration_at)
             if current >= stop_at:
                 if timeout_at < registration_at:
-                    _print(elapsed, f"タイムアウト（登録猶予中に{timeout:.0f}秒経過）")
-                    return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
-                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
+                    print_progress(elapsed, f"タイムアウト（登録猶予中に{timeout:.0f}秒経過）")
+                    return finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+                return finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
             sleep_fn(min(poll_interval, stop_at - current))
             continue
         if elapsed >= registration_grace:
             if failure is not None:
-                _print(elapsed, "CI実行一覧またはジョブ一覧の取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure, fallback=discovery_recovery))
+                print_progress(elapsed, "CI実行一覧またはジョブ一覧の取得失敗により期待run集合を確定できないまま登録猶予が経過")
+                return finish(EXIT_GH_ERROR, forge_error_next_action(repository, failure, fallback=discovery_recovery))
             if not expected_ids:
-                _print(elapsed, f"run未登録のまま登録猶予{registration_grace:.0f}秒超過")
-                return _finish(EXIT_NO_RUNS, _NEXT_ACTION_NO_RUNS)
-            _print(elapsed, f"期待run集合確定（{len(expected_ids)}件）")
+                print_progress(elapsed, f"run未登録のまま登録猶予{registration_grace:.0f}秒超過")
+                return finish(EXIT_NO_RUNS, _NEXT_ACTION_NO_RUNS)
+            print_progress(elapsed, f"期待run集合確定（{len(expected_ids)}件）")
             break
         if elapsed >= timeout:
-            _print(elapsed, f"タイムアウト（登録猶予中に{timeout:.0f}秒経過）")
-            return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+            print_progress(elapsed, f"タイムアウト（登録猶予中に{timeout:.0f}秒経過）")
+            return finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
         sleep_fn(min(poll_interval, max(1.0, registration_grace - elapsed)))
 
-    result, expected_runs, elapsed = _wait_for_completion(
+    result, expected_runs, elapsed = wait_for_completion(
         start=start,
         timeout=timeout,
         poll_interval=poll_interval,
@@ -336,15 +336,15 @@ def wait_for_ci(
         reported=reported,
         save=save_failures,
     )
-    if result != EXIT_CI_FAILED or not _all_cancelled(expected_runs):
+    if result != EXIT_CI_FAILED or not all_cancelled(expected_runs):
         return result
     if not follow_cancelled:
-        return _finish(
+        return finish(
             result,
             "全runが取り消された。後続のpushで置き換えられた場合は`--follow-cancelled`を付けて再実行し、"
             "後続runの結果を確かめる。それ以外は取り消した主体と理由を確かめる",
         )
-    _print(elapsed, f"全runがcancelled。push先{ref}の先端から{sha}の後続SHA集合を取得し追跡へ移行")
+    print_progress(elapsed, f"全runがcancelled。push先{ref}の先端から{sha}の後続SHA集合を取得し追跡へ移行")
     return _follow_cancelled(
         sha,
         max(0.0, timeout - elapsed),
@@ -396,8 +396,8 @@ def _follow_cancelled(
             try:
                 target = follow_target_fn(original_sha)
                 if target.relation == "diverged":
-                    _print(now_fn() - start, f"push先のブランチの先端が{original_sha}を祖先に持たない")
-                    return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
+                    print_progress(now_fn() - start, f"push先のブランチの先端が{original_sha}を祖先に持たない")
+                    return finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
                 follow_shas.update(target.follow_shas)
                 candidates, jobs, superseded_ids, issues, pending_registration = _fetch_follow_snapshot(
                     follow_shas,
@@ -407,7 +407,7 @@ def _follow_cancelled(
                 )
                 expected_ids.difference_update(superseded_ids)
                 expected_ids.update(commit_ci.run_ids(candidates))
-                early = _report_new_failures(candidates, jobs, forge, repository, reported, save)
+                early = report_new_failures(candidates, jobs, forge, repository, reported, save)
                 if early is not None:
                     return early
                 if issues:
@@ -417,43 +417,43 @@ def _follow_cancelled(
                 consecutive_failures += 1
                 failure = exc
                 elapsed = now_fn() - start
-                _print(elapsed, f"後続run取得失敗 (attempt {consecutive_failures}): {exc}")
+                print_progress(elapsed, f"後続run取得失敗 (attempt {consecutive_failures}): {exc}")
                 if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                    return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, exc))
+                    return finish(EXIT_GH_ERROR, forge_error_next_action(repository, exc))
             elapsed = now_fn() - start
             if pending_registration and failure is None:
-                _print(elapsed, "後続runの登録の反映待ち: " + "; ".join(pending_registration))
+                print_progress(elapsed, "後続runの登録の反映待ち: " + "; ".join(pending_registration))
             if follow_shas != judged_shas and not detected:
                 detected = True
                 grace_start = now_fn()
-                _print(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
+                print_progress(elapsed, f"後続コミット検出（{len(follow_shas)}件）。登録猶予{registration_grace:.0f}秒を開始")
             if pending_registration and failure is None and grace_start is not None:
                 current = now_fn()
                 registration_at = grace_start + registration_grace
                 stop_at = min(timeout_at, registration_at)
                 if current >= stop_at:
                     if timeout_at < registration_at:
-                        _print(current - start, "後続runの登録反映待ちタイムアウト")
-                        return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
-                    return _finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
+                        print_progress(current - start, "後続runの登録反映待ちタイムアウト")
+                        return finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+                    return finish(EXIT_GH_ERROR, _NEXT_ACTION_REGISTRATION_PENDING)
                 sleep_fn(min(poll_interval, stop_at - current))
                 continue
             if grace_start is not None and (now_fn() - grace_start) >= registration_grace:
                 if failure is not None:
-                    _print(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                    return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository, failure))
-                _print(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
+                    print_progress(elapsed, "後続run取得失敗により期待run集合を確定できないまま登録猶予が経過")
+                    return finish(EXIT_GH_ERROR, forge_error_next_action(repository, failure))
+                print_progress(elapsed, f"後続run集合確定（SHA{len(follow_shas)}件・run{len(expected_ids)}件）")
                 break
             if elapsed >= remaining_timeout:
                 if not follow_shas:
-                    _print(elapsed, "後続コミット未検出のままタイムアウト")
-                    return _finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
+                    print_progress(elapsed, "後続コミット未検出のままタイムアウト")
+                    return finish(EXIT_TIMEOUT, _NEXT_ACTION_TIMEOUT)
                 break
             sleep_fn(poll_interval)
 
         may_continue = follow_shas != judged_shas or any(run.get("status") != "completed" for run in candidates)
         judged_shas = set(follow_shas)
-        result, runs, _ = _wait_for_completion(
+        result, runs, _ = wait_for_completion(
             start=start,
             timeout=remaining_timeout,
             poll_interval=poll_interval,
@@ -480,4 +480,6 @@ def _follow_cancelled(
         if not may_continue or result != EXIT_CI_FAILED or commit_ci.judge(runs) is not commit_ci.State.CANCELLED:
             return result
         grace_start = now_fn()
-        _print(grace_start - start, f"後続runも取り消された。置き換えたcommitを登録猶予{registration_grace:.0f}秒の間確かめる")
+        print_progress(
+            grace_start - start, f"後続runも取り消された。置き換えたcommitを登録猶予{registration_grace:.0f}秒の間確かめる"
+        )

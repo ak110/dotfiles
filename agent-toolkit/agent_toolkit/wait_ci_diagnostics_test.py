@@ -52,7 +52,7 @@ class TestSignalHandling:
             f"    pathlib.Path({str(ready)!r}).touch()\n"
             "    assert threading.Event().wait(30), '照会の保持上限'\n"
             "    return []\n"
-            "wait_ci_forge._gh_run_list = query\n"
+            "wait_ci_forge.gh_run_list = query\n"
             f"raise SystemExit(wait_ci.main({arguments!r}))\n"
         )
         with subprocess.Popen(
@@ -376,7 +376,7 @@ def test_wait_ci_distinguishes_registration_delay_and_real_fetch_failure(
             "conclusion": "success",
         }
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", response)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", response)
     discover = commit_ci.run_list_fn("github", "owner/repository", "main", 10.0)
 
     def runs(sha):

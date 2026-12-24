@@ -21,7 +21,7 @@ from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 
 _SHA = re.compile(r"[a-f0-9]{40}")
-_TIMEOUT = 15.0
+_TIMEOUT = 30.0
 _TEST_JOB = re.compile(r"test", re.IGNORECASE)
 _RETRY = (
     "対象ブランチと完全OIDのCIを確認する。"
@@ -245,11 +245,9 @@ def _no_run_verification(
 ) -> Verification | None:
     config_missing = False
     if forge == "github":
-        absent = (
-            _declared_github_exclusion(sha, branch) or wait_ci_forge._github_ci_configured(location, sha, _TIMEOUT) is False
-        )
+        absent = _declared_github_exclusion(sha, branch) or wait_ci_forge.github_ci_configured(location, sha, _TIMEOUT) is False
     else:
-        errors = wait_ci_forge._gitlab_ci_exclusion(location, sha, branch, _TIMEOUT, include_missing_config=True)
+        errors = wait_ci_forge.gitlab_ci_exclusion(location, sha, branch, _TIMEOUT, include_missing_config=True)
         absent = errors is not None
         config_missing = errors == ["Missing CI config file"]
     if absent:
@@ -271,7 +269,7 @@ def _no_run_verification(
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
-    lint = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT)
+    lint = wait_ci_forge.gitlab_ci_lint(location, sha, branch, _TIMEOUT)
     if not (
         lint
         and lint.get("valid") is True
@@ -281,7 +279,7 @@ def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
         and merged.strip()
     ):
         return False
-    candidate = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT, dry_run=False)
+    candidate = wait_ci_forge.gitlab_ci_lint(location, sha, branch, _TIMEOUT, dry_run=False)
     return bool(
         candidate
         and candidate.get("valid") is True
@@ -341,7 +339,7 @@ def _run_groups(runs: list[RunRecord], fetched: list[RunRecord], sha: str) -> li
 
 def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) -> Verification | None:
     try:
-        forge, location = wait_ci_forge._resolve_forge("auto", repository)
+        forge, location = wait_ci_forge.resolve_forge("auto", repository)
         events = ("push", "workflow_dispatch") if forge == "github" else ("push", "api", "web")
         groups: list[list[RunRecord]] = []
 
@@ -359,7 +357,7 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
             return _no_run_verification(text, repository, forge, location, branch, sha, workflow)
         if ci.state is commit_ci.State.RUNNING:
             raise PendingCiError(f"対象OID {sha} のCIが終わっていない: {ci.describe()}", registered=True)
-        jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list
+        jobs = wait_ci_forge.gh_job_list if forge == "github" else wait_ci_forge.glab_job_list
         if ci.state is not commit_ci.State.SUCCESS:
             detail = merge_ci_failures.describe(forge, location, ci.runs, jobs, _TIMEOUT)
             raise FailedCiError(f"対象OID {sha} のCIが成功していない: {ci.describe()}{detail}", next_action=_RETRY)

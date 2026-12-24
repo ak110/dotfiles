@@ -125,7 +125,7 @@ def _failed(record: dict) -> bool:
 
 
 def _pipeline_state(pipeline: dict) -> commit_ci.State:
-    return commit_ci.run_state(dict(wait_ci_forge._normalize_gitlab_pipeline(pipeline)))
+    return commit_ci.run_state(dict(wait_ci_forge.normalize_gitlab_pipeline(pipeline)))
 
 
 def _run_context(created_at: str, sha: str, repo: str, branch: str, head_fn: HeadFn) -> RunContext:
