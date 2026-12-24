@@ -251,19 +251,21 @@
           <ul id="answer-attachment-list" class="attachment-list answer-attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
           <input id="answer-attachment-input" type="file" multiple hidden>
           <div class="answer-choices ui-actions" data-tail>
-            <button id="confirm-report-button" class="button-primary" type="button" aria-describedby="confirm-report-hint" hidden>確認した</button>
-            <button id="answer-attachment-button" class="button-secondary" type="button" title="ファイルを選ぶ" data-wide="icon"><svg class="app-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg><span>ファイルを選ぶ</span></button>
             <button id="cancel-answer-edit-button" class="button-secondary" type="button" hidden>編集をやめる</button>
             <button id="save-answer-button" class="button-primary" type="button" data-end title="Ctrl+Enter / ⌘+Enter" aria-keyshortcuts="Control+Enter Meta+Enter">送信</button>
+            <button id="confirm-report-button" class="button-primary" type="button" aria-describedby="confirm-report-hint" hidden>確認した</button>
           </div>
           <p id="answer-clear-hint" class="field-hint" hidden>空にして保存すると未回答に戻ります。</p>
           <p id="answer-input-error" class="inline-error" hidden></p>
           <p id="answer-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
-          <div id="waiting-navigation" class="waiting-navigation ui-split" hidden>
-            <p id="waiting-progress" class="secondary-text" role="status"></p>
-            <div class="ui-actions" data-together>
-              <button id="waiting-previous-button" class="button-secondary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前へ</span></button>
-              <button id="waiting-next-button" class="button-secondary" type="button"><span>次へ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+          <div class="ui-actions">
+            <button id="answer-attachment-button" class="button-secondary" type="button" aria-label="ファイルを選ぶ" title="ファイルを選ぶ" data-icon><svg class="app-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg></button>
+            <div id="waiting-navigation" class="waiting-navigation ui-actions" hidden>
+              <p id="waiting-progress" class="secondary-text" role="status"></p>
+              <div class="ui-actions" data-together data-end>
+                <button id="waiting-previous-button" class="button-secondary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前へ</span></button>
+                <button id="waiting-next-button" class="button-secondary" type="button"><span>次へ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+              </div>
             </div>
           </div>
         </section>
@@ -511,20 +513,20 @@
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
       <p id="process-loop-switching" class="ui-pinned-status" role="status"></p>
       <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
-        <div id="process-loop-history" class="ui-actions">
+        <div id="process-loop-history" class="ui-actions" hidden>
           <span class="visually-hidden">点検報告</span>
           <span id="report-time" class="process-loop-report-time"></span>
-          <div id="report-navigation" class="ui-actions" data-together data-end hidden>
+          <div class="ui-actions" data-together data-end>
             <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
             <button type="button" id="report-next" class="button-secondary" aria-label="次の報告"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
             <button type="button" id="report-latest" class="button-secondary">最新</button>
           </div>
         </div>
-        <p id="process-loop-report-state" role="status"><span class="loading-state" role="progressbar" aria-label="点検報告を取得中"></span></p>
+        <p id="process-loop-report-state" class="empty-state" role="status"><span class="loading-state" role="progressbar" aria-label="点検報告を取得中"></span></p>
         <article id="process-loop-report" class="markdown-body" data-density="document"></article>
       </section>
       <section hidden id="process-loop-repositories-panel" role="tabpanel" aria-labelledby="process-loop-repositories-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
-        <p id="process-loop-repositories-state" role="status"><span class="loading-state" role="progressbar" aria-label="リポジトリごとの件数を取得中"></span></p>
+        <p id="process-loop-repositories-state" class="empty-state" role="status"><span class="loading-state" role="progressbar" aria-label="リポジトリごとの件数を取得中"></span></p>
         <table id="process-loop-repositories" class="process-loop-repositories ui-grid-table" role="table" hidden>
           <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
           <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
@@ -537,12 +539,12 @@
         <div id="process-loop-directives-body" class="ui-stack" hidden>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-kept-heading">
             <h3 id="process-loop-kept-heading" class="section-heading">解除まで続けて守る指示</h3>
-            <p id="process-loop-kept-empty" class="secondary-text" hidden>登録されている指示はありません。</p>
+            <p id="process-loop-kept-empty" class="empty-state" hidden>登録されている指示はありません。</p>
             <ul id="process-loop-kept-list" class="process-loop-directive-list ui-list ui-ruled"></ul>
           </section>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-lane-reason-heading">
             <h3 id="process-loop-lane-reason-heading" class="section-heading">この場所の段取り（lane_reason）</h3>
-            <p id="process-loop-lane-reason-empty" class="secondary-text" hidden>記録されている段取りはありません。</p>
+            <p id="process-loop-lane-reason-empty" class="empty-state" hidden>記録されている段取りはありません。</p>
             <ul id="process-loop-lane-reason-list" class="process-loop-directive-list ui-list ui-ruled"></ul>
           </section>
         </div>

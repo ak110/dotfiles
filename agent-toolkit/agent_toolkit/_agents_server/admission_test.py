@@ -400,6 +400,10 @@ def test_high_load_refuses_only_the_new_work_of_the_process_loop(
     _ask(tmp_path, "a2-publish", loop)
     # 起動の時刻はDBが実際の時刻で記録するため、止めた時計からでなく今から数える。 pyfltr: allow-comment(判断の理由)
     clock.now = time.time() + admission.LOAD_INTERVAL_SECONDS + 1
+    with pytest.raises(admission.Full, match="作業中4人"):
+        _ask(tmp_path, "a2-second", loop, new_work=True)
+    with agents_db.connect(tmp_path) as connection:
+        agents_db.update(connection, "a2-publish", state="done")
     _ask(tmp_path, "a2-second", loop, new_work=True)
 
 

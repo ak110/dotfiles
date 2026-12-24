@@ -144,7 +144,7 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     assert weight == "400"
 
     save = detail.locator("#save-answer-button")
-    confirm = detail.locator("#answer-choices #confirm-report-button")
+    confirm = detail.locator("#confirm-report-button")
     answer = detail.locator("#answer-input")
     await expect(save).to_have_text("送信")
     await expect(confirm).to_have_class("button-secondary")
@@ -222,7 +222,7 @@ async def test_waiting_mode_saves_reply_to_thread_report(browser_harness: _Brows
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await expect(detail.locator("#uwi-latest-post")).to_be_focused()
     save = detail.get_by_role("button", name="送信", exact=True)
-    confirm = detail.locator("#answer-choices").get_by_role("button", name="確認した", exact=True)
+    confirm = detail.get_by_role("button", name="確認した", exact=True)
     await detail.locator("#answer-input").fill("日付順のままで。")
     await expect(confirm).to_have_class("button-secondary")
     await expect(save).to_have_class("button-primary")
@@ -327,9 +327,7 @@ async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _Brow
 @pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.parametrize("waiting", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_report_and_post_approval_share_answer_layout(
-    browser_harness: _BrowserHarness, width: int, waiting: bool
-) -> None:
+async def test_closing_actions_are_next_to_the_answer(browser_harness: _BrowserHarness, width: int, waiting: bool) -> None:
     harness = browser_harness
     report_name = f"20200101-000000-04{0 if waiting else 1}.md"
     approval_name = f"20200101-000000-04{2 if waiting else 3}.md"
@@ -361,9 +359,8 @@ async def test_report_and_post_approval_share_answer_layout(
     await page.goto(harness.base_url + "/")
     if waiting:
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    layouts = {}
     for name, closing in (
-        (report_name, ["確認した"]),
+        (report_name, []),
         (approval_name, ["その対応で問題無い", "問題がある"]),
     ):
         await page.locator(f'.entry-select[data-key="{name}"]').click()
@@ -374,18 +371,27 @@ async def test_report_and_post_approval_share_answer_layout(
         save = detail.locator("#save-answer-button")
         await expect(save).to_have_class("button-primary")
         await expect(detail.locator("#answer-input")).to_be_visible()
-        layouts[name] = await page.evaluate(
-            """() => {
-              const box = element => element.getBoundingClientRect();
-              const panel = box(document.getElementById('answer-panel'));
-              const choice = document.querySelector('#answer-choices button:not([hidden])');
-              const input = document.getElementById('answer-input');
-              const save = document.getElementById('save-answer-button');
-              const at = element => [Math.round(box(element).left - panel.left), Math.round(box(element).top - panel.top)];
-              return {choice: at(choice), choiceHeight: Math.round(box(choice).height), input: at(input), save: at(save),
-                      choiceBelowInput: box(choice).top > box(input).top};
-            }"""
+        boxes = await page.evaluate(
+            """() => Object.fromEntries(Object.entries({
+              choice: '#answer-choices button:not([hidden])', input: '#answer-input', save: '#save-answer-button',
+              confirm: '#confirm-report-button', attach: '#answer-attachment-button', progress: '#waiting-progress',
+              next: '#waiting-next-button',
+            }).flatMap(([name, selector]) => {
+              const element = document.querySelector(selector);
+              return element?.checkVisibility() ? [[name, element.getBoundingClientRect().toJSON()]] : [];
+            }))"""
         )
+        assert ("next" in boxes) == ("progress" in boxes) == waiting
+        assert boxes["attach"]["top"] >= boxes["input"]["bottom"]
+        assert abs(boxes["attach"]["left"] - boxes["input"]["left"]) < 1
+        if name == approval_name:
+            assert boxes["choice"]["bottom"] <= boxes["input"]["top"]
+            assert "confirm" not in boxes
+        else:
+            assert boxes["confirm"]["left"] >= boxes["save"]["right"]
+            assert abs(boxes["confirm"]["top"] - boxes["save"]["top"]) < 1
+        if waiting:
+            assert boxes["progress"]["left"] >= boxes["attach"]["right"]
+            last = boxes["confirm" if name == report_name else "save"]
+            assert abs(boxes["next"]["right"] - last["right"]) < 1
         await page.keyboard.press("Escape")
-    assert layouts[report_name] == layouts[approval_name], layouts
-    assert not layouts[report_name]["choiceBelowInput"], "閉じる選択は入力欄の上に並ぶ"

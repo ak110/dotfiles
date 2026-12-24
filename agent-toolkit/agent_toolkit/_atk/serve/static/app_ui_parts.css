@@ -288,7 +288,7 @@
     display: grid;
     place-items: center;
     min-block-size: var(--field-height);
-    border-block-end: 2px solid transparent;
+    border-block-end: var(--tab-indicator-width) solid transparent;
     color: var(--color-secondary-text);
     white-space: nowrap;
     cursor: pointer;
@@ -297,7 +297,6 @@
   .ui-segmented label:has(:checked) {
     border-block-end-color: var(--color-primary);
     color: var(--color-primary);
-    font-weight: var(--weight-label);
   }
   .ui-segmented label:has(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
   .ui-segmented input { position: absolute; opacity: 0; }
@@ -448,9 +447,8 @@
     .ui-composer > * { flex: 1 0 100%; }
     .ui-composer > [data-grow] { flex: 1 1 20rem; }
     .ui-composer > [data-tail] { flex: none; }
-    .ui-composer button[data-wide="icon"] { inline-size: var(--field-height); padding: 0; }
-    .ui-composer button[data-wide="icon"] > span { position: absolute; clip-path: inset(50%); }
   }
+  .ui-composer button[data-icon] { inline-size: var(--field-height); padding: 0; }
   /* 数の多い操作群は、狭い幅でボタンを小さくして段数を減らす。 pyfltr: allow-comment(判断の理由) */
   @media (width <= 38rem) {
     .ui-actions[data-narrow="dense"] > button { min-block-size: 2.25rem; padding-inline: var(--space-2); }

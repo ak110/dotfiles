@@ -8,7 +8,7 @@
 共有枠の対象と具体コマンドは本書「共有枠の対応表」を使う。
 
 読み取り専用のサンドボックスでは、pytestと枠を使う検証は試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。
-起動オプションを変えて再試行せず、対象のcommitと一致する成功記録を`pyfltr list-runs`で探し、なければ同じコマンドをホストの承認手段でサンドボックスの外で実行する（承認されなければ理由を添えて未実行とする）。
+起動オプションを変えて再試行せず、対象のcommitと一致する成功記録を`pyfltr list-runs`で探し、なければ同じコマンドをホストの承認手段でサンドボックスの外で実行する（承認されなければ理由を添えて未検証とする）。
 
 ### 短い検証を共有枠の外で進める
 
@@ -112,7 +112,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 ## テストとCIの所要基準
 
-テストの種類別の改善判断値は本書「所要時間の基準値」にあり、通常の試験はローカルの実時間で1秒未満を目安にする。
+テストの種類別の改善判断値は本書「所要時間の基準値」にある。
 
 - pytestは試験が所有するCPU（子プロセスと待機は除く）と実時間を別に判定する。
   net CPUが0.5秒以上（暗号化した通信で動かす画面の試験は1秒以上）なら警告だけで、マージまで進めてよい。
@@ -160,7 +160,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
-| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、commitの後に1回だけ、自分の統合時検証と重ねずに実行する |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査、変わった試験、横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、自分の統合時検証と重ねずに実行する。実行する時機は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」が定める |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
@@ -200,7 +200,7 @@ uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の
 ### 操作例5
 
 ```text
-env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin -m browser <ファイルかnode ID...>
+env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin -m browser <node ID...>
 ```
 
 ## 所要時間の基準値

@@ -1,6 +1,6 @@
 import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError} from "./common.js";
 import {settleAnswer, writeRequest} from "./write_request.js";
-import {registerScreen} from "./shell.js";
+import {registerScreen, writeSearch} from "./shell.js";
 import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
@@ -325,9 +325,13 @@ function afterRender() {
 }
 
 bindSearchScopeTooltip(search);
-search.addEventListener("input", filterSettings);
+search.addEventListener("input", () => {
+  writeSearch(search);
+  filterSettings();
+});
 document.getElementById("settings-search-clear").addEventListener("click", () => {
   search.value = "";
+  writeSearch(search);
   filterSettings();
   search.focus();
 });
@@ -340,9 +344,9 @@ content.addEventListener("change", updateUnsaved);
 
 function restoreSettingsFromUrl() {
   if (document.body.dataset.screen !== "settings") return;
-  const group = new URLSearchParams(location.search).get("group");
-  if (!group) return;
-  view.setActiveGroup(group);
+  const query = new URLSearchParams(location.search);
+  search.value = query.get("q") ?? "";
+  if (query.has("group")) view.setActiveGroup(query.get("group"));
   if (entries.get("")?.data) filterSettings();
 }
 

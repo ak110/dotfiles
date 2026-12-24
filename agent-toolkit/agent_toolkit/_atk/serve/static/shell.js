@@ -54,7 +54,6 @@ function isSameOriginNavigation(link, event) {
   if (event.defaultPrevented) return false;
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   if (link.target && link.target !== "_self") return false;
-  if (link.hasAttribute("download")) return false;
   return new URL(link.href, location.href).origin === location.origin;
 }
 
@@ -113,6 +112,37 @@ function openNotificationTarget(href) {
   return true;
 }
 
+// 項目だけを指すURL（通知・ほかの画面からのリンク）で開いた時は、そのURLに一覧の条件がない。
+// 使っていた条件を保ち、呼び出し元が条件の入ったURLへ書き直す。 pyfltr: allow-comment(判断の理由)
+export function openedAsTarget() {
+  return history.state?.atkTarget === true;
+}
+
+export function replaceUrl(url) {
+  const state = {...history.state};
+  delete state.atkTarget;
+  history.replaceState(state, "", url);
+}
+
+export function writeSearch(input) {
+  const url = new URL(location.href);
+  const value = input.value.trim();
+  if (value) url.searchParams.set("q", value);
+  else url.searchParams.delete("q");
+  replaceUrl(url);
+}
+
+export function restoreSearch(input) {
+  if (openedAsTarget()) {
+    writeSearch(input);
+    return false;
+  }
+  const value = new URLSearchParams(location.search).get("q") ?? "";
+  if (value === input.value.trim()) return false;
+  input.value = value;
+  return true;
+}
+
 function closeOpenDialogs() {
   for (const dialog of [...document.querySelectorAll("dialog[open]")].reverse()) {
     if (!dialog.open) continue;
@@ -130,7 +160,7 @@ export function openScreenTarget(href) {
 
 function showScreenTarget(url, name) {
   if (name !== document.body.dataset.screen) lastScreenUrls.set(document.body.dataset.screen, location.href);
-  history.pushState({atkShell: true}, "", url.href);
+  history.pushState({atkShell: true, atkTarget: true}, "", url.href);
   showScreen(name, true);
   window.dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
 }
@@ -147,6 +177,12 @@ window.addEventListener("popstate", event => {
     history.pushState({atkShell: true}, "", previousUrl);
     event.stopImmediatePropagation();
     return;
+  }
+  if (name !== document.body.dataset.screen) {
+    // ダイアログは閉じたので、次にこの画面へ戻るURLから、開いていた項目を外す。 pyfltr: allow-comment(判断の理由)
+    const left = new URL(previousUrl);
+    left.searchParams.delete("filename");
+    lastScreenUrls.set(document.body.dataset.screen, left.href);
   }
   showScreen(name, !hadDialog || name !== document.body.dataset.screen);
 });

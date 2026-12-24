@@ -18,10 +18,8 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.progress_agents import RunnerAgent
 from agent_toolkit._agents_server.progress_evidence_lifecycle import (
     OID,
-    read_deferred_observations,
     read_evidence,
     read_owned_evidence,
-    read_receipt,
     read_review,
     record_publication,
     terminal_handoff,
@@ -56,7 +54,6 @@ class Assignments:
     targets: set[str] = dataclasses.field(default_factory=set)
     failed_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    observation_only: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     uncertain: set[str] = dataclasses.field(default_factory=set)
     started: dict[tuple[str, str], tuple[float, bool]] = dataclasses.field(default_factory=dict)
     complete: bool = False
@@ -224,14 +221,12 @@ def assignments(
     outgoing = {grant.session_id for grant in physical if grant.owner != session_id}
     covered_records = tracked.keys() - outgoing - grants.keys()
     for session in covered_records:
-        _assigned_session(assign, session, tracked[session], root)
+        _assigned_session(assign, session, tracked[session])
     old_records: dict[str, dict] = {}
     for session, grant in grants.items():
         if grant.physical_parent not in old_records:
             old_records[grant.physical_parent] = _tracked_sessions(grant.physical_parent)
-        _assigned_session(
-            assign, session, old_records[grant.physical_parent].get(session), root, physical_root=grant.source_root
-        )
+        _assigned_session(assign, session, old_records[grant.physical_parent].get(session), physical_root=grant.source_root)
     if live is not None:
         covered = _lane_reviews(assign, {session for _, session in result.lane_worktrees})
         if live.keys() - covered_records - grants.keys() - covered:
@@ -278,7 +273,7 @@ class _Worker:
     session: str
     info: ResumeInfo
     active: bool
-    received: Callable[[frozenset[str]], frozenset[str]]
+    received: bool
     result_waiting: Callable[[], bool]
     conversation: str | None = None
     ancestors: tuple[str, ...] = ()
@@ -306,7 +301,7 @@ def _runner_agents(scan: _AssignmentScan, agents: list[RunnerAgent]) -> None:
                 agent.session,
                 info,
                 agent.active,
-                lambda pending, started=agent.conversation is not None: pending if started else frozenset(),
+                agent.conversation is not None,
                 lambda waiting=agent.result_waiting: waiting,
                 agent.conversation,
                 ancestors,
@@ -362,9 +357,7 @@ def _assign_freeform(scan: _AssignmentScan, info: ResumeInfo) -> None:
             scan.result.wis.update((key, name) for name in names)
 
 
-def _assigned_session(
-    scan: _AssignmentScan, session: str, record: object, root: pathlib.Path | None, *, physical_root: str | None = None
-) -> None:
+def _assigned_session(scan: _AssignmentScan, session: str, record: object, *, physical_root: str | None = None) -> None:
     from agent_toolkit._common import session_registry
 
     result, live = scan.result, scan.live
@@ -402,7 +395,7 @@ def _assigned_session(
             session,
             info,
             active,
-            partial(read_receipt, record, session, current, root),
+            False,
             lambda: retained_results.read_retained_result(scan.owner, session, expected_turn_seq=info.turn_seq) is not None,
         ),
     )
@@ -421,8 +414,6 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
         return
     if role in {"publication", "session-termination"}:
         record_publication(result, info, terminal, scan.now)
-        if terminal:
-            read_deferred_observations(result, info, inputs, scan.by_wi)
         return
     if role == "exec-review":
         read_review(
@@ -447,7 +438,6 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
         return
     pending = lane.pending
     handoff = terminal_handoff(worker.result_waiting, info, scan.now) if terminal and pending else None
-    received = worker.received(pending)
     launched = max(
         (
             stamp
@@ -487,7 +477,7 @@ def _project(scan: _AssignmentScan, worker: _Worker) -> None:
                 result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
         if active:
             result.selection.add(identity)
-        if name in received:
+        if worker.received:
             if active:
                 result.wis.add(identity)
                 result.receipts.add((session, key, name))

@@ -33,6 +33,11 @@ LOAD_RAMP_SECONDS = 60.0
 """
 LOAD_INTERVAL_SECONDS = 180.0
 """担当のほかの仕事で負荷が高いままの時に、新しい作業が永久に止まらないようにする。 pyfltr: allow-comment(判断の理由)"""
+LOAD_TIMED_STARTS_CORE_SHARE = 0.5
+"""負荷が高いままでも時間で始める人数を、論理CPU数のこの割合までに限る。
+限りがないと、負荷が高いまま人数だけが増え続けた（2026年12月25日、12コアで9人から16人）。
+pyfltr: allow-comment(判断の理由)
+"""
 CLAIM_SECONDS = 60.0
 """一度に全員を起こすと、起きた親どうしが互いを作業中と数え、全員がまた断られ続けうる。 pyfltr: allow-comment(判断の理由)"""
 _WORKING_STATUSES = frozenset({"starting", "running"})
@@ -130,10 +135,13 @@ def _load_block(working: int, state_root: pathlib.Path | None, now: float) -> Bl
     average, cores = load
     starts = agents_capacity.recent_starts(now - LOAD_INTERVAL_SECONDS, state_root)
     ramping = sum(now - started < LOAD_RAMP_SECONDS for started, _new_work in starts)
-    if average + ramping < LOAD_FACTOR * cores or not any(new_work for _started, new_work in starts):
+    if average + ramping < LOAD_FACTOR * cores:
+        return None
+    if working < cores * LOAD_TIMED_STARTS_CORE_SHARE and not any(new_work for _started, new_work in starts):
         return None
     return Block(
-        f"ホストの負荷が高い（1分の負荷平均{average:.1f}、直近1分の起動{ramping}件、論理CPU {cores}の{LOAD_FACTOR}倍以上）",
+        f"ホストの負荷が高い（1分の負荷平均{average:.1f}、直近1分の起動{ramping}件、論理CPU {cores}の{LOAD_FACTOR}倍以上、"
+        f"作業中{working}人）",
         load=True,
     )
 
@@ -171,7 +179,7 @@ def _observe(
     only_waiting: set[object] = set()
     cutoff = status_reader.heartbeat_cutoff()
     for root_session_id in shared_layout.list_root_session_ids(state_root):
-        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff)
+        snapshot = status_reader.load_root(root_session_id, state_root, cutoff=cutoff, agents=())
         sessions.update(snapshot.sessions)
         failures.extend(snapshot.failures)
         owners = {
@@ -179,6 +187,7 @@ def _observe(
             for value in snapshot.sessions.values()
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
         }
+        owners |= agents_db.owners(root_session_id, state_root)
         only_waiting.update(host for owner, host in owners if _wait_running(root_session_id, owner, state_root))
     for key, refusal in refusals.items():
         if refusal["claimed_at"] is None:

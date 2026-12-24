@@ -581,8 +581,10 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await playwright.async_api.expect(button).to_be_in_viewport(ratio=1)
     await playwright.async_api.expect(button).to_be_focused()
     await page.unroute(pattern, fail_normal_list)
+    # 操作より先に待ちの時刻が過ぎた状態にする。時計を進めるだけでは、操作の処理と前後して結果が変わる。
+    # pyfltr: allow-comment(判断の理由)
+    await page.clock.set_system_time(await page.evaluate("Date.now() + 3_000"))
     await page.keyboard.press("Enter")
-    await page.clock.run_for(3_000)
     await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
     await playwright.async_api.expect(error).to_be_hidden()
     await playwright.async_api.expect(button).to_be_hidden()

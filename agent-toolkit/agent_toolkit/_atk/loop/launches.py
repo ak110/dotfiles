@@ -1,29 +1,33 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import json
 import pathlib
+import sqlite3
+import subprocess
 import uuid
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard
+from collections.abc import Callable, Generator
+from typing import TYPE_CHECKING, Any, Literal
 
 from agent_toolkit._atk.loop import children
+from agent_toolkit._common import agents_db, agents_replies
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
 
-State = Literal["not_found", "pending", "full", "started", "failed", "unknown"]
-_RECORDED: frozenset[State] = frozenset({"not_found", "pending", "started", "failed", "unknown"})
-_QUERY_SECONDS = 60
+State = Literal["pending", "full", "started", "failed"]
+_SUBMIT_SECONDS = 60
+_NOT_SUBMITTED = "起動を受け付けた記録がない"
 
 
 @dataclasses.dataclass(frozen=True)
 class Launch:
     state: State
-    request_id: str
     session_id: str | None = None
+    conversation_id: str | None = None
     detail: str = ""
     failure: dict[str, Any] | None = None
 
@@ -33,56 +37,100 @@ def request_id(supervisor_id: str, key: str) -> str:
     return str(uuid.UUID(bytes=digest[:16], version=4))
 
 
-def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments], directory: pathlib.Path) -> Launch:
+def session_id(supervisor_id: str, key: str) -> str:
+    return agents_db.submitted_agent_id(request_id(supervisor_id, key))
+
+
+def ensure(
+    supervisor_id: str,
+    key: str,
+    arguments: Callable[[str | None], LaunchArguments],
+    directory: pathlib.Path,
+    replaces: Callable[[], str | None] = lambda: None,
+) -> Launch:
     rid = request_id(supervisor_id, key)
-    current = _status(supervisor_id, rid)
-    if current.state == "not_found":
-        path = directory / f"start-{rid}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"request_id": rid, "arguments": arguments()}, ensure_ascii=False), encoding="utf-8")
-        submitted = children.atk(
-            ["agents", "start-submit", "--arguments-file", str(path)], session_id=supervisor_id, timeout=_QUERY_SECONDS
-        )
-        current = _status(supervisor_id, rid)
-        if current.state == "not_found" and _full(submitted.stdout):
-            return Launch("full", rid)
-        if current.state == "not_found":
-            return Launch("failed", rid, detail=f"起動を受け付けなかった: {children.tail(submitted, 400)}")
-    return current
-
-
-def status(supervisor_id: str, key: str) -> Launch:
-    return _status(supervisor_id, request_id(supervisor_id, key))
-
-
-def _status(supervisor_id: str, rid: str) -> Launch:
-    arguments = json.dumps({"request_id": rid})
-    result = children.atk(
-        ["agents", "start-status", "--arguments", arguments], session_id=supervisor_id, timeout=_QUERY_SECONDS
+    if (known := _read(rid)) is not None:
+        return known
+    replaced = replaces()
+    path = directory / f"start-{rid}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"request_id": rid, "arguments": arguments(replaced)}, ensure_ascii=False), encoding="utf-8")
+    submitted = children.atk(
+        ["agents", "start-submit", "--arguments-file", str(path)],
+        session_id=supervisor_id,
+        timeout=_SUBMIT_SECONDS,
+        variables=None if replaced is None else {agents_db.REPLACES_ENV: replaced},
     )
-    if result.returncode != 0:
-        raise ValueError(f"起動の記録を照会できない（{rid}）: {children.tail(result, 300)}")
-    return _parse(rid, children.json_output(result))
+    if (known := _read(rid)) is not None:
+        return known
+    if _submitting(submitted):
+        return Launch("pending")
+    if _reply(submitted).get("request_status") == "full":
+        # 失敗で確定すると、空いた時に同じ要求を頼み直せない。 pyfltr: allow-comment(判断の理由)
+        return Launch("full")
+    return _settled(rid, f"起動を受け付けなかった: {children.tail(submitted, 400)}", _refusal(submitted))
 
 
-def _full(output: str) -> bool:
+def settled(supervisor_id: str, key: str) -> Launch:
+    rid = request_id(supervisor_id, key)
+    return _read(rid) or _settled(rid, _NOT_SUBMITTED)
+
+
+def withdraw(supervisor_id: str, key: str, reason: str) -> bool:
+    with database() as connection:
+        return agents_db.settle_unstarted(connection, request_id(supervisor_id, key), {"message": reason})
+
+
+@contextlib.contextmanager
+def database() -> Generator[sqlite3.Connection]:
     try:
-        value = json.loads(output)
+        with agents_db.connect() as connection:
+            yield connection
+    except sqlite3.Error as error:
+        raise OSError(f"担当のDBを読み書きできない: {error}") from error
+
+
+def _read(rid: str) -> Launch | None:
+    if not agents_db.exists():
+        return None
+    with database() as connection:
+        request = agents_db.submission(connection, rid)
+        if request is None:
+            return None
+        if request["consumed_at"] is None:
+            return Launch("pending")
+        response = json.loads(request["response"])
+        if (error := response.get("error")) is None or "session_id" in response:
+            selected = agents_db.agent(connection, request["agent_id"])
+            return Launch("started", request["agent_id"], None if selected is None else selected["conv_id"])
+        reason, _action = agents_replies.failed_opening(error, stopped=agents_db.stopped_after(connection, request))
+    failure = error.get("start_failure")
+    return Launch("failed", detail=redact_secrets(reason), failure=failure if isinstance(failure, dict) else None)
+
+
+def _settled(rid: str, reason: str, failure: dict[str, Any] | None = None) -> Launch:
+    error: dict[str, Any] = {"message": reason}
+    if failure is not None:
+        error["start_failure"] = failure
+    with database() as connection:
+        agents_db.settle_unstarted(connection, rid, error)
+    settled_now = _read(rid)
+    assert settled_now is not None
+    return settled_now
+
+
+def _reply(submitted: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    try:
+        value = children.json_output(submitted)
     except ValueError:
-        return False
-    return isinstance(value, dict) and value.get("request_status") == "full"
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
-def _known_state(value: object) -> TypeGuard[State]:
-    return value in _RECORDED
+def _submitting(submitted: subprocess.CompletedProcess[str]) -> bool:
+    return submitted.returncode == 0 and _reply(submitted).get("request_status") == "pending"
 
 
-def _parse(rid: str, value: dict[str, Any]) -> Launch:
-    state = value.get("request_status")
-    if not _known_state(state):
-        raise ValueError(f"起動の記録の状態を読めない: {redact_secrets(str(value))}")
-    session = value.get("session_id") if state == "started" else None
-    detail = "; ".join(str(item) for item in value.get("diagnostics", ())) or str(value.get("next_action", ""))
-    detail = redact_secrets(detail)
-    failure = value.get("start_failure") if state == "failed" else None
-    return Launch(state, rid, str(session) if session else None, detail, failure if isinstance(failure, dict) else None)
+def _refusal(submitted: subprocess.CompletedProcess[str]) -> dict[str, Any] | None:
+    failure = _reply(submitted).get("start_failure")
+    return failure if isinstance(failure, dict) else None

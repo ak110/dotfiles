@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import pathlib
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from agent_toolkit._atk import candidate_exclusions, config_resolution, config_stage_models
 from agent_toolkit._atk.loop import (
@@ -23,13 +23,12 @@ from agent_toolkit._atk.loop.supervisor_records import (
     HANDOFF_RETRY_SECONDS,
     KEPT_HEADING,
     LANE_REASON_HEADING,
-    LATE_LAUNCH_INTERVAL_SECONDS,
-    LATE_LAUNCH_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
     Outcome,
     SessionInfo,
 )
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common import session_launchers
@@ -46,8 +45,6 @@ USAGE_LIMIT_WAIT_SECONDS = 1800
 LABEL = session_launchers.SUPERVISOR_LABEL
 LAUNCH = "launch"
 LAUNCH_LABEL = "オーケストレーターの起動"
-WAKE_RELEASE = "wake_release"
-CHILDREN = "children"
 STOPS = "stops"
 STOPS_LABEL = "オーケストレーター"
 
@@ -97,8 +94,6 @@ def _handoff_text(note: str, text: str) -> tuple[str, str]:
 
 
 class Handoffs(Wakes):
-    state_dir: pathlib.Path | None
-    _legacy_done: bool
     _swept_at: float | None
 
     if TYPE_CHECKING:
@@ -106,8 +101,10 @@ class Handoffs(Wakes):
         def _excluded_engines(self, now: float) -> list[str]: ...
 
         def _query_launch(
-            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
+            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments, replaces: str | None
         ) -> supervisor_records.Launch | None: ...
+
+        def _withdraw_launch(self, now: float, key: str, reason: str) -> bool | None: ...
 
         def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool: ...
 
@@ -202,6 +199,8 @@ class Handoffs(Wakes):
             return f"{BOOT_PROMPT}{sections}"
         note = pending.get("note")
         body = "引き継ぎの記録はない。起動時点の状態と元の記録から続ける。"
+        if not note and (received := self._received_note()):
+            body += f"前任が始める時に受け取った引き継ぎは`{received}`にある。前任が引き継いだ伝言が下に載る時だけ開く。"
         if note:
             try:
                 body, text = _handoff_text(note, pathlib.Path(note).read_text(encoding="utf-8", errors="replace"))
@@ -238,7 +237,7 @@ class Handoffs(Wakes):
         value, _ = config_resolution.stage_model_candidates("orchestrate", filtered=filtered)
         return [raw for raw in value.split(",") if config_stage_models.parse_stage_model(raw)[0] not in excluded]
 
-    def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
+    def _launch(self, now: float, replaces: str | None = None) -> tuple[supervisor_records.Launch | None, Outcome | None]:
         """照会できない間は成否が分からないため、番号を進めずに次の点検で同じ要求を照会する（進めると二重に起動
         しうる）。 pyfltr: allow-comment(判断の理由)
         """
@@ -249,7 +248,7 @@ class Handoffs(Wakes):
         skipped = [engine for engine in excluded if engine not in payg]
         supervisor_payg.record_request(st, payg)
         self._save()
-        launch = self._query_launch(now, key, self._arguments(skipped, payg))
+        launch = self._query_launch(now, key, self._arguments(skipped, payg), replaces)
         if launch is None:
             return None, None
         if launch.state == "started" and launch.session_id:
@@ -262,7 +261,7 @@ class Handoffs(Wakes):
             if st.launch_wait_engines is not None:
                 st.launch_wait_engines = None
                 print("利用上限・残高不足による起動の待機を終え、後任を起動した", flush=True)
-            return launch.session_id, None
+            return launch, None
         quota, rejected = supervisor_records.launch_quota(launch, skipped)
         if quota:
             supervisor_records.record_exhaustion(st, now, supervisor_records.blocked_connections(launch, skipped))
@@ -319,9 +318,12 @@ class Handoffs(Wakes):
             if st.launch_since is None:
                 st.launch_since = now
                 self._save()
-            if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS:
+            reason = f"起動を{LAUNCH_TIMEOUT_SECONDS}秒以内に引き受けるプロセスがなかった"
+            # 引き受けた後の起動は、必ず成功か失敗で終わるため待つ。取り下げずに次を始めると2つ動く。
+            # pyfltr: allow-comment(判断の理由)
+            if now - st.launch_since < LAUNCH_TIMEOUT_SECONDS or not self._withdraw_launch(now, key, reason):
                 return None, None
-            st.abandoned[key] = now
+            launch = supervisor_records.Launch("failed", detail=reason)
         st.launch_attempt += 1
         st.launch_since = None
         self._failure_continues(
@@ -338,33 +340,10 @@ class Handoffs(Wakes):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
         return None, None
 
-    def _reap_abandoned(self, now: float) -> None:
-        """照会をやめると、確定しないまま動く会話を見失い、オーケストレーターが2つになる。
-        pyfltr: allow-comment(判断の理由)
-        """
-        st = self.state
-        late = [key for key, since in st.abandoned.items() if now - since >= LATE_LAUNCH_SECONDS]
-        turn = late[0] if late and now - st.abandoned_checked >= LATE_LAUNCH_INTERVAL_SECONDS else None
-        kept = dict(st.abandoned)
-        for key, since in st.abandoned.items():
-            if key in late and key != turn:
-                continue
-            launch = self._query_launch(now, key, self._arguments() if st.drain is None else None)
-            del kept[key]
-            if launch is not None and launch.state == "started" and launch.session_id:
-                if launch.session_id != st.orchestrator:
-                    self._discard(launch.session_id)
-            elif launch is None or launch.state != "failed":
-                kept[key] = since
-        if turn is not None or kept != st.abandoned:
-            st.abandoned = kept
-            st.abandoned_checked = now if turn is not None else st.abandoned_checked
-            self._save()
-
     def _start(self, now: float, distribution: str) -> Outcome:
-        session, stopped = self._launch(now)
-        if session is not None:
-            self._adopt(session, now, distribution, reason="起動", predecessor=None)
+        launch, stopped = self._launch(now)
+        if launch is not None:
+            self._adopt(launch, now, distribution, "起動")
         return stopped or "continue"
 
     def _begin_handoff(
@@ -383,7 +362,6 @@ class Handoffs(Wakes):
         if not failure:
             self._failure_ended(STOPS)
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now):
-            self.ops.stop(st.orchestrator)
             cause = supervisor_limits.cause(st)
             self._failure_continues(
                 now,
@@ -407,17 +385,23 @@ class Handoffs(Wakes):
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note}
         if kind:
             st.pending_handoff["kind"] = kind
-        if st.wake_attempts:
-            # 前任が残る伝言で動き出すと、後任と同時に書き込む。 pyfltr: allow-comment(判断の理由)
-            st.pending_handoff["release"] = "waiting"
         self._save()
 
     def _handoff_note(self) -> str:
         return (self.state.handoff_suspended or {}).get("note") or self._requested_note()
 
+    def _received_note(self) -> str:
+        rows = self.state.orchestrators
+        return str(rows[-1].get("note") or "") if rows else ""
+
+    def _requested_now(self, request: Mapping[str, Any] | None) -> TypeGuard[Mapping[str, Any]]:
+        st = self.state
+        state = {"orchestrator": st.orchestrator, "orchestrators": st.orchestrators}
+        return request is not None and orchestrator_identity.requested_by_current(request, state, self.directory.parent.parent)
+
     def _requested_note(self) -> str:
         request = self._read_request("handoff.json")
-        if request is None or request.get("session_id") != self.state.orchestrator:
+        if not self._requested_now(request):
             return ""
         return str(request.get("note") or "")
 
@@ -425,27 +409,9 @@ class Handoffs(Wakes):
         st = self.state
         pending = st.pending_handoff
         assert pending is not None
-        if pending.get("release") == "waiting":
-            if not self.ops.release_predecessor(pending["predecessor"]):
-                self._failure_continues(
-                    now,
-                    WAKE_RELEASE,
-                    "前任オーケストレーターの破棄",
-                    "破棄できたか確かめられない",
-                    pending["predecessor"],
-                    notify_user=False,
-                    hint="次の点検で破棄し直す。後任はまだ起動しない",
-                )
-                return "continue"
-            pending["release"] = "done"
-            self._save()
-        self._failure_ended(WAKE_RELEASE)
-        self._settle_wakes(now)
-        if st.wake_attempts:
-            return "continue"
         attempt = st.launch_attempt
-        session, stopped = self._launch(now)
-        if session is None:
+        launch, stopped = self._launch(now, pending["predecessor"])
+        if launch is None:
             if (
                 stopped is None
                 and st.launch_attempt != attempt
@@ -454,19 +420,8 @@ class Handoffs(Wakes):
                 return self._suspend_handoff(now, pending)
             self._save()
             return stopped or "continue"
-        st.rotation_notice = dict(pending)
-        if st.turn_items:
-            st.rotation_notice["delivered"] = "、".join(
-                item["inline"].removeprefix("- ").replace("\n", "\n    ")
-                if "inline" in item
-                else f"[{item['id']}]" + (f"（本文: {item['body']}）" if item.get("body") else "")
-                for item in st.turn_items
-            )
-        st.turn_items = []
         st.pending_handoff = None
-        self._adopt(session, now, distribution, reason=pending["reason"], predecessor=pending["predecessor"])
-        if pending.get("release") != "done":
-            self.ops.stop(pending["predecessor"])
+        self._adopt(launch, now, distribution, pending["reason"], pending)
         return "continue"
 
     def _suspend_handoff(self, now: float, pending: dict[str, str]) -> Outcome:
@@ -483,11 +438,25 @@ class Handoffs(Wakes):
         )
         return "continue"
 
-    def _adopt(self, session_id: str, now: float, distribution: str, *, reason: str, predecessor: str | None) -> None:
+    def _adopt(
+        self,
+        launch: supervisor_records.Launch,
+        now: float,
+        distribution: str,
+        reason: str,
+        pending: Mapping[str, str] | None = None,
+    ) -> None:
         st = self.state
-        self._claim_early_end(session_id)
-        if st.orchestrators:
-            st.children_from = st.orchestrators[-1]["session_id"]
+        received = "" if pending is None else pending["note"] or self._received_note()
+        session_id = launch.session_id
+        assert session_id is not None
+        if session_id not in self.orchestrator_sessions():
+            self._claim_early_end(session_id)
+        for wake in st.wake_attempts.values():
+            wake["idle_since"], wake["token_notice"] = None, False
+        # 前の会話へ渡した先行適用の一覧は、後任の依頼に載せた一覧より古いことがある。
+        # pyfltr: allow-comment(判断の理由)
+        self._accepted_policies = None
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution
@@ -506,32 +475,22 @@ class Handoffs(Wakes):
             {
                 "generation": st.generation,
                 "session_id": session_id,
+                "conversation_id": launch.conversation_id,
                 "started_at": now,
                 "reason": reason,
-                "predecessor": predecessor,
+                "predecessor": None if pending is None else pending["predecessor"],
+                "note": received,
             }
         )
+        request = self._read_request("handoff.json")
+        if request is not None and (request.get("conversation_id") is None or not self._requested_now(request)):
+            # 会話を書かない前の版の求めを残すと、担当のIDが同じ後任の求めと見分けられない。
+            # pyfltr: allow-comment(判断の理由)
+            (self.directory / "handoff.json").unlink(missing_ok=True)
         self._save()
-
-    def _take_over_children(self, now: float) -> None:
-        st = self.state
-        if st.children_from is None or st.orchestrator is None:
-            return
-        failure = self.ops.take_over_children(st.children_from)
-        if failure is None:
-            self._failure_ended(CHILDREN)
-            st.children_from = None
-            self._save()
-            return
-        self._failure_continues(now, CHILDREN, "前任オーケストレーターの担当の引き取り", "引き取れない", failure)
 
     def _housekeep(self, now: float) -> None:
         loop = self.directory.parent
-        if not self._legacy_done and self.state_dir is not None:
-            self._legacy_done = True
-            self._adopt_legacy_scheduler(self.state_dir / "process-loop" / "state.json")
-            for path in retention.remove_legacy(self.state_dir, _report):
-                print(f"旧方式のprocess-loopの記録を消した: {path}", flush=True)
         if self._swept_at is not None and now - self._swept_at < retention.SWEEP_INTERVAL_SECONDS:
             return
         self._swept_at = now
@@ -540,30 +499,17 @@ class Handoffs(Wakes):
             print(f"保持期間を過ぎたprocess-loopの記録を{len(removed)}件消した", flush=True)
         self._prune_orchestrators(now)
 
-    def _adopt_legacy_scheduler(self, path: pathlib.Path) -> None:
-        st = self.state
-        if st.legacy_scheduler_id is not None:
-            return
-        try:
-            value = json.loads(path.read_text(encoding="utf-8")).get("scheduler_id")
-        except OSError, ValueError, AttributeError:
-            return
-        if isinstance(value, str) and value:
-            st.legacy_scheduler_id = value
-            self._save()
-
     def _kept_files(self) -> list[pathlib.Path]:
         st = self.state
         kept = [pathlib.Path(str(item[key])) for item in st.pending for key in ("body", "notices") if item.get(key)]
-        for notice in (st.rotation_notice, st.pending_handoff):
-            if notice and notice.get("note"):
-                kept.append(pathlib.Path(notice["note"]))
+        if st.pending_handoff and (note := st.pending_handoff.get("note")):
+            kept.append(pathlib.Path(note))
+        if received := self._received_note():
+            kept.append(pathlib.Path(received))
         kept += scheduled_release.open_records(self.directory)
         handoffs = self.directory / "handoffs"
-        if st.orchestrator:
-            kept.append(handoffs / f"{st.orchestrator}.md")
-        if st.orchestrators and st.orchestrators[-1].get("predecessor"):
-            kept.append(handoffs / f"{st.orchestrators[-1]['predecessor']}.md")
+        recent = orchestrator_identity.generations({"orchestrators": st.orchestrators[-2:]}, self.directory.parent.parent)
+        kept += [handoffs / f"{name}.md" for row, names in recent for name in (row["session_id"], *names)]
         return kept
 
     def _prune_orchestrators(self, now: float) -> None:

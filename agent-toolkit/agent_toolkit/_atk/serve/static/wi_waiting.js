@@ -1,9 +1,7 @@
 import {
   setBusy
 } from "./common.js";
-import {
-  byId, pendingDetailButton, wiState
-} from "./wi_state.js";
+import {byId, wiState} from "./wi_state.js";
 import {
   adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
@@ -11,7 +9,7 @@ import {
   api, deliverOperationFailure, deliverOperationMessage, resolveFailure
 } from "./wi_feedback.js";
 import {
-  buildQuery, renderEntries
+  buildQuery, renderEntries, writeListUrl
 } from "./wi_list_render.js";
 import {
   detailRead, displayEntry, focusLatestPost, reloadOpenDetailFromExternalChange
@@ -25,9 +23,9 @@ export function renderWaitingNavigation() {
   if (navigation.hidden) return;
   const index = wiState.entries.findIndex(item => item.filename === entry.filename);
   byId('waiting-progress').textContent = index < 0
-    ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
+    ? `判断待ち ${wiState.pagination.total_count}件`
     : `判断待ち ${(wiState.currentPage - 1) * wiState.pagination.page_size + index + 1} / ${wiState.pagination.total_count}件`;
-  const waitingFor = button => pendingDetailButton() || wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
+  const waitingFor = button => wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
   const [previous, next] = [byId('waiting-previous-button'), byId('waiting-next-button')];
   previous.disabled = Boolean(waitingFor(previous)) ||
     !(wiState.currentPage > 1 || wiState.entries.some(item => item.filename < entry.filename));
@@ -53,11 +51,12 @@ function applyWaitingList(payload) {
   wiState.entries = payload.entries;
   applyPagination(payload);
   adoptDisplayedList();
+  writeListUrl();
 }
 
 export async function moveWaiting(direction) {
   const origin = wiState.currentEntry;
-  if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending || pendingDetailButton()) return;
+  if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending) return;
   const {visit} = detailRead;
   const button = byId(direction > 0 ? 'waiting-next-button' : 'waiting-previous-button');
   const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&

@@ -83,9 +83,7 @@ class Explorer:
         st, world = node.state, node.world
         if sv.STEP in st.failure_streaks:
             self.violate("性質1: 点検が想定外の例外を出した", node)
-        unresolved = {
-            world.keys.get(key) for key in (f"orchestrator:{st.launch_attempt}", f"audit:{st.audit_attempt}", *st.abandoned)
-        } | {world.keys.get(key) for key in st.audit_abandoned}
+        unresolved = {world.keys.get(key) for key in (f"orchestrator:{st.launch_attempt}", f"audit:{st.audit_attempt}")}
         for session_id, session in world.sessions.items():
             if session.status is not None and session_id not in {st.orchestrator, st.audit_session} | unresolved:
                 paused = session.role == "orchestrator" and st.failure_pause_until is not None
@@ -119,7 +117,9 @@ class Explorer:
         if world.overlapping_wake or any(count > 1 for count in world.wake_deliveries.values()):
             self.violate("性質9: 同じ項目を2回渡した、又は前の伝言が渡る前に次の伝言を足した", node)
         if world.conflicting_launch:
-            self.violate("性質10: 前任が残る伝言で動き出しうる間に後任を起動した", node)
+            self.violate("性質10: 前任を破棄する前に、別の担当を後任として起動した", node)
+        if world.replaced_resumed:
+            self.violate("性質19: 利用上限の解除で再開した前任を、交代で止めた", node)
         if world.wrong_audit_payg:
             self.violate("性質11: 監査役の起動の従量課金の指定が、その時点の判定と一致しない", node)
         items = {item["id"] for item in st.pending} | doubted
@@ -177,7 +177,7 @@ class Explorer:
     def _probe_handoff_recovery(self, node: Node) -> None:
         if not node.state.wake_attempts or node.state.orchestrator is None:
             return
-        predecessor = node.state.orchestrator
+        predecessor, generation = node.state.orchestrator, node.state.generation
         child = copy.deepcopy(node)
         child.world.hidden.clear()
         handoff = self.directory / "handoff.json"
@@ -196,7 +196,7 @@ class Explorer:
                     attempt["session"] != child.state.orchestrator for attempt in child.state.wake_attempts.values()
                 )
                 if (
-                    child.state.orchestrator not in (None, predecessor)
+                    child.state.generation > generation
                     and not retired_wakes
                     and (not has_worker or "worker" in child.world.delivered)
                     and child.world.owed_items() <= child.world.received_items
@@ -207,7 +207,7 @@ class Explorer:
         finally:
             handoff.unlink(missing_ok=True)
         child.trace = (*node.trace, f"交代({predecessor}→後任)後に以後の外部の操作は全て成功")
-        self.violate("性質7: 交代の後に前任宛ての伝言が決着せず、後任へ項目が届かなかった", child)
+        self.violate("性質7: 交代の後に、残る伝言の項目が後任へ届かなかった", child)
 
     def probe_all(self, node: Node) -> None:
         self._probe_stop(node)
@@ -260,6 +260,19 @@ def fingerprint(node: Node) -> str:
         "distribution_update_status",
     ):
         raw.pop(name)
+    session = node.world.sessions.get(node.state.orchestrator or "")
+    quota = None if session is None else session.quota
+    raw["usage_wait_seen"] = (
+        session is not None
+        and quota is not None
+        and node.state.usage_wait_seen
+        == [
+            node.state.generation,
+            quota.engine,
+            quota.limit_type,
+            quota.resets_at,
+        ]
+    )
 
     def relative(value: Any) -> Any:
         if isinstance(value, float) and value > NOW / 2:
@@ -288,6 +301,7 @@ def fingerprint(node: Node) -> str:
             sessions,
             world.keys,
             world.payg_requests,
+            world.replacing,
             sorted(world.hidden),
             rows,
             sorted(world.delivered),
@@ -295,6 +309,7 @@ def fingerprint(node: Node) -> str:
             doubted,
             world.overlapping_wake,
             world.conflicting_launch,
+            world.replaced_resumed,
             world.wrong_audit_payg,
             world.other_candidate,
             world.claude_back,

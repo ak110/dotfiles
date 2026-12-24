@@ -114,7 +114,7 @@ def test_dotfiles_update(
         return update
 
     monkeypatch.setattr(dotfiles_update, "apply_update", apply_update)
-    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda *_args: "記録なし")
     assert periodic_commands.execute("dotfiles-update", context).handoff is handoff
     periodic_commands.execute("dotfiles-update", context)
     again = {"a" * 40} if update.versions == "mismatch" else set()
@@ -128,7 +128,13 @@ def test_dotfiles_update_output_includes_the_step_times(
     (tmp_path / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
     result = dotfiles_update.UpdateResult(
-        "updated", candidate="a" * 40, exit_code=0, versions="match", seconds=70.0, output="## 標準出力\n完了: 更新 1 件"
+        "updated",
+        candidate="a" * 40,
+        exit_code=0,
+        versions="match",
+        seconds=70.0,
+        output="## 標準出力\n完了: 更新 1 件",
+        request="own-request",
     )
     monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, **_known: result)
     calls: list[list[str]] = []
@@ -138,12 +144,29 @@ def test_dotfiles_update_output_includes_the_step_times(
         return subprocess.CompletedProcess(argv, 0, "[1/2] 環境の準備 (68.6秒)\npassword=fake-log-credential\n", "")
 
     real = dotfiles_update.saved_log
-    monkeypatch.setattr(dotfiles_update, "saved_log", lambda repo: real(repo, run=run, command="fixture-update"))
+    monkeypatch.setattr(
+        dotfiles_update, "saved_log", lambda repo, request: real(repo, request, run=run, command="fixture-update")
+    )
     assert periodic_commands.execute("dotfiles-update", context).handoff
-    assert calls == [["fixture-update", "logs"]]
+    assert calls == [["fixture-update", "logs", "--request", "own-request"]]
     (path,) = (context.directory / "commands").glob("dotfiles-output-*.txt")
     text = path.read_text(encoding="utf-8")
     assert "完了: 更新 1 件" in text and "環境の準備 (68.6秒)" in text and "fake-log-credential" not in text
+
+
+@pytest.mark.parametrize(
+    ("request_id", "code", "stdout"),
+    [(None, 0, "別の実行"), ("own", 1, "別の実行"), ("own", 0, "")],
+    ids=["no-id", "failed", "empty"],
+)
+def test_an_unidentified_log_is_not_replaced_by_another_run(
+    tmp_path: pathlib.Path, request_id: str | None, code: int, stdout: str
+) -> None:
+    def run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, code, stdout, "開始記録がない")
+
+    log = dotfiles_update.saved_log(tmp_path, request_id, run=run, command="fixture-update")
+    assert "特定できない" in log and "別の実行" not in log
 
 
 def test_dotfiles_update_output_is_kept_for_comparison_with_earlier_runs(
@@ -151,7 +174,7 @@ def test_dotfiles_update_output_is_kept_for_comparison_with_earlier_runs(
 ) -> None:
     (tmp_path / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
-    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda *_args: "記録なし")
     texts = []
     for turn in range(12):
         result = dotfiles_update.UpdateResult(
@@ -568,12 +591,11 @@ def test_contended_queue_counts_adoptions_at_the_reported_revision(
 
 
 def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, queue: _Queue) -> None:
-    queue.status["attention"] = [{"kind": "observation_deadline"}, {"kind": "processing_long"}]
+    queue.status["attention"] = [{"kind": "time_overrun"}, {"kind": "processing_long"}]
     queue.queue["unassigned"].update({"通常": {"count": 7}, "マージ用": {"count": 4}})
     queue.neglect("idle.md")
     assert queue.run(context).queue_counts == {
         "要対応": 2,
-        "観測期限": 1,
         "未割当通常": 7,
         "未割当マージ用": 4,
         "処理量": None,

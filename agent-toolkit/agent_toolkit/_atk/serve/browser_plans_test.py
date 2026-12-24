@@ -695,7 +695,7 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
         await page.route("**/api/plans/file?*", temporary_error)
         try:
             if warm:
-                await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                await page.evaluate("window.dispatchEvent(new Event('focus'))")
             else:
                 await page.goto(screen_harness.base_url + "/plans")
             await first.wait()

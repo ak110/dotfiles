@@ -107,7 +107,8 @@ def write_error(session_id: str, tool_input: dict, *, writes: bool) -> str | Non
     return (
         f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています（{length}文字）: `{path}`。"
         "次の作業へ進む前に、`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従い、"
-        "現行の要求・制約を保ち、会話の記録・WI・計画・Git履歴から戻せる履歴を除いてください。"
+        "`## 完遂事項`の要求の行（済んだ要求も含む）と現行の制約は消さず、"
+        "会話の記録・WI・計画・Git履歴から戻せる履歴と、終えた細かい作業の行を除いてください。"
     )
 
 

@@ -72,9 +72,6 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 
 任意の設定は[dotfilesの任意設定](docs/guide/dotfiles-settings.md)、miseの導入失敗時は[導入の補足](docs/guide/dotfiles-installation.md)を参照する。
 
-WindowsでDesktop Commander MCPを利用中の場合、旧版の更新コマンドは実行中の処理を止める。
-旧版からの移行時は、先に[ソースの更新手順](docs/guide/desktop-commander-mcp.md#update-dotfiles中も使い続ける)を確認する。
-
 ## 導入モード
 
 既定の`full`はAIエージェントと開発環境を導入する。

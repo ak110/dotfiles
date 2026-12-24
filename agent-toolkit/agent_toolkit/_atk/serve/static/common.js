@@ -214,7 +214,6 @@ function readBootstrap() {
 const updateErrors = new Map();
 const updateStatus = document.getElementById("update-status");
 
-const updateTimes = new Map();
 let lastFocus;
 let retryFocus;
 
@@ -275,11 +274,37 @@ export async function runUpdateRetry(screen, retrieve) {
   }
 }
 
+// 端末は、画面が隠れている間に通信を止め、表へ戻してから数秒は通信できないことがある。
+// 隠れている間と戻した直後の失敗は、自動のやり直しで直るまで待ってから知らせる。 pyfltr: allow-comment(外部制約)
+const RESUME_SETTLE_MS = 15_000;
+let settlingUntil = 0;
+let settlingTimer;
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  clearTimeout(settlingTimer);
+  settlingUntil = Date.now() + RESUME_SETTLE_MS;
+  settlingTimer = setTimeout(() => {
+    settlingUntil = 0;
+    renderUpdateStatus();
+  }, RESUME_SETTLE_MS);
+  renderUpdateStatus();
+  for (const history of readFailures.values()) {
+    history.count = 0;
+    retryReadNow(history);
+  }
+  for (const entry of [...displayedRetries.values()]) {
+    entry.count = 0;
+    void entry.run();
+  }
+});
+
 function renderUpdateStatus() {
   if (!updateStatus) return;
   const screen = document.body.dataset.screen;
-  const retrying = updateRetriesInProgress.has(screen);
-  const failures = [...(updateErrors.get(screen)?.values() ?? [])];
+  const settling = Date.now() < settlingUntil;
+  const retrying = !settling && updateRetriesInProgress.has(screen);
+  const failures = settling ? [] : [...(updateErrors.get(screen)?.values() ?? [])];
   const button = updateStatus.querySelector("button");
   const panel = document.getElementById(`screen-${screen}`);
   const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
@@ -303,11 +328,14 @@ function renderUpdateStatus() {
   if (retrying) delete updateStatus.dataset.tone;
   else updateStatus.dataset.tone = "warning";
   const status = updateStatus.querySelector("[data-update-message]");
-  const messages = [...new Set(failures.map(error => error.message))];
+  // 通信できない時は全ての読み取りが同時に失敗するため、場所を示す文のほかは1つにまとめる。
+  // pyfltr: allow-comment(判断の理由)
+  const located = failures.filter(item => item.located).map(item => item.message);
+  const general = new Set(failures.filter(item => !item.located).map(item => item.message));
+  const message = [...new Set(located), ...(general.size > 1 ? ["一部の情報を更新できません。"] : general)].join(" ");
   // 再取得の間も失敗の文を残す。短い文へ替えると、狭い幅で帯の行数が変わり、押したボタンが動く。
   // pyfltr: allow-comment(判断の理由)
   updateStatus.querySelector("[data-update-retrying]").textContent = retrying ? "再取得しています。" : "";
-  const message = messages.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" : messages.join(" ");
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
   if (advice) advice.textContent = !failures.length ? "" : updateAdvice([...updateErrors.get(screen).keys()]);
@@ -315,7 +343,7 @@ function renderUpdateStatus() {
     if (retrying) return;
     rememberRetryFocus();
     for (const history of readFailures.values()) {
-      if (history.screen === screen) history.next = Date.now();
+      if (history.screen === screen) retryReadNow(history);
     }
     new Set(failures.map(item => item.retry)).forEach(retry => retry());
   };
@@ -356,7 +384,7 @@ export function retryDisplayedRead(screen, key, retry, manual = retry) {
     }
   }
   const delay = recoveryDelay(count);
-  const entry = {count, pending: false, timer: setTimeout(run, delay)};
+  const entry = {count, pending: false, run: () => run(), timer: setTimeout(run, delay)};
   displayedRetries.set(id, entry);
   return () => run(manual);
 }
@@ -368,28 +396,29 @@ export function setDisplayedReadError(screen, key, message, retry, manual = retr
 export function setUpdateError(screen, key, message, retry) {
   if (!updateErrors.has(screen)) updateErrors.set(screen, new Map());
   const errors = updateErrors.get(screen);
-  const historyKey = JSON.stringify([screen, key]);
   if (message) {
-    errors.set(key, {message, retry, stale: updateTimes.has(historyKey)});
+    errors.set(key, {message, retry, located: key === "place" || key.startsWith("host:")});
   } else {
     stopDisplayedRetry(screen, key);
     errors.delete(key);
-    updateTimes.delete(historyKey);
   }
   renderUpdateStatus();
 }
 
 export function recordUpdateSuccess(screen, key) {
   setUpdateError(screen, key);
-  const historyKey = JSON.stringify([screen, key]);
-  if (updateTimes.size >= 256) updateTimes.delete(updateTimes.keys().next().value);
-  updateTimes.set(historyKey, Date.now());
 }
 
 document.addEventListener("atk-screen-change", renderUpdateStatus);
 
 const reads = new Map();
 const readFailures = new Map();
+
+function retryReadNow(history) {
+  history.next = Date.now();
+  history.wake?.();
+}
+
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
@@ -415,8 +444,12 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
       let failure;
       for (let attempt = 0; attempt < 2; attempt++) {
         const history = readFailures.get(key);
-        if (history) {
-          await pause(Math.max(0, history.next - Date.now()));
+        const wait = (history?.next ?? 0) - Date.now();
+        if (wait > 0) {
+          await new Promise(resolve => {
+            history.wake = resolve;
+            setTimeout(resolve, wait);
+          });
         }
         read.controller.signal.throwIfAborted();
         try {
@@ -497,6 +530,11 @@ export function createReadRecovery(signal, attempt) {
       pending = false;
     }
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !failures) return;
+    failures = 0;
+    void run();
+  }, {signal});
   return run;
 }
 
@@ -536,13 +574,23 @@ export function connectEvents(path, handlers) {
     open();
   }
 
+  function restart() {
+    failures = 0;
+    reconnect();
+  }
+
+  function resume() {
+    if (document.visibilityState !== "visible") return;
+    if (failures > 0 || source && Date.now() - lastSeen > limit) restart();
+  }
+
   function showDisconnect() {
     subscribed = false;
     failures += 1;
     // `EventSource`は応答の状態コードを渡さないため、ログイン切れで閉じられたかを別の取得で確かめる。
     // pyfltr: allow-comment(外部制約)
     void fetch(BASE_PATH + "/static/common.js", {method: "HEAD", cache: "no-store"}).catch(() => {});
-    if (screen && failures >= 2) setUpdateError(screen, "sse", "更新情報を取得できません。", reconnect);
+    if (screen && failures >= 2) setUpdateError(screen, "sse", "更新情報を取得できません。", restart);
   }
 
   function disconnected() {
@@ -612,7 +660,7 @@ export function connectEvents(path, handlers) {
       startSource();
     }
     else if (name === "probe" && source && subscribed) broadcast("available");
-    else if (name === "retry" && source) reconnect();
+    else if (name === "retry" && source) restart();
     else if (!source && name === "available" && !subscribed) deliver("subscribed", new MessageEvent("subscribed"));
     else if (!source && eventNames.has(name)) deliver(name, new MessageEvent(name, {data}));
   }
@@ -671,6 +719,7 @@ export function connectEvents(path, handlers) {
   }
 
   start();
+  document.addEventListener("visibilitychange", resume);
   globalThis.addEventListener?.("pagehide", close);
   globalThis.addEventListener?.("pageshow", (event) => { if (event.persisted) start(); });
   return {close, reopen: start};

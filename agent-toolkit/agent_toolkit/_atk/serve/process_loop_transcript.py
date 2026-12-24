@@ -19,7 +19,6 @@ from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
 from agent_toolkit._common.record_rows import decode_row, recorded_before
 from agent_toolkit._common.session_record_paths import find_session_record
-lazy from agent_toolkit._common import agents_db
 
 if typing.TYPE_CHECKING:
     import quart
@@ -52,24 +51,15 @@ class Page:
     before: Cursor | None
 
 
-def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
-    records = (state_file.read(directory) or {}).get("orchestrators")
-    found: dict[int, str] = {}
-    for value in records if isinstance(records, list) else []:
-        if not isinstance(value, dict):
-            continue
-        number, session_id = value.get("generation"), value.get("session_id")
-        if isinstance(number, int) and isinstance(session_id, str):
-            found[number] = session_id
+def generations(directory: pathlib.Path) -> list[tuple[int, tuple[str, ...]]]:
+    rows = orchestrator_identity.generations(state_file.read(directory), directory.parent.parent)
+    found = {row["generation"]: names for row, names in rows if isinstance(row.get("generation"), int)}
     return sorted(found.items())
 
 
 def _records(
-    session_id: str, directory: pathlib.Path, claude_home: pathlib.Path, codex_home: pathlib.Path
+    names: tuple[str, ...], claude_home: pathlib.Path, codex_home: pathlib.Path
 ) -> list[tuple[str, pathlib.Path, int]]:
-    names = [session_id]
-    if agents_db.is_agent_id(session_id):
-        names = [name for name in agents_db.with_conversations(names, directory.parent.parent) if name != session_id]
     records = [find_session_record(name, claude_home=claude_home, codex_home=codex_home) for name in names]
     found = []
     for record in records:
@@ -97,8 +87,8 @@ def read_page(
     numbers = [number for number, _ in history]
 
     @functools.cache
-    def records_of(session_id: str) -> list[tuple[str, pathlib.Path, int]]:
-        return _records(session_id, directory, claude_home, codex_home)
+    def records_of(names: tuple[str, ...]) -> list[tuple[str, pathlib.Path, int]]:
+        return _records(names, claude_home, codex_home)
 
     floor = None if after is None else _floor(history, after, records_of)
     if before is not None and before.generation not in numbers:
@@ -107,10 +97,10 @@ def read_page(
     pages: list[list[dict[str, typing.Any]]] = []
     count = 0
     for position in range(last, -1, -1):
-        number, session_id = history[position]
+        number, names = history[position]
         end = before.offset if before is not None and number == before.generation else None
         lower = floor.offset if floor is not None and number == floor.generation else None
-        for engine, path, base in reversed(records_of(session_id)):
+        for engine, path, base in reversed(records_of(names)):
             if end is not None and end <= base:
                 continue
             first = 0 if lower is None else max(0, lower - base)
@@ -132,15 +122,15 @@ def read_page(
 
 
 def _floor(
-    history: list[tuple[int, str]],
+    history: list[tuple[int, tuple[str, ...]]],
     after: Sequence[int],
-    records_of: Callable[[str], list[tuple[str, pathlib.Path, int]]],
+    records_of: Callable[[tuple[str, ...]], list[tuple[str, pathlib.Path, int]]],
 ) -> Cursor | None:
     generation, target, ordinal = after
-    session_id = dict(history).get(generation)
-    if session_id is None:
+    names = dict(history).get(generation)
+    if names is None:
         return None
-    for engine, path, base in reversed(records_of(session_id)):
+    for engine, path, base in reversed(records_of(names)):
         if target < base:
             continue
         with contextlib.suppress(FileNotFoundError), path.open("rb") as stream:

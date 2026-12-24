@@ -7,7 +7,6 @@ from collections.abc import Mapping, MutableMapping
 
 from agent_toolkit._atk.wi.constants import (
     DEFERRAL_LIMIT,
-    OBSERVATION_KEY,
     RECHECK_INTERVAL_HOURS,
     RECHECK_PROCEDURE_HEADING,
     WI_ACTIVE_STATES,
@@ -169,7 +168,7 @@ def flag_missing_next_step(data: MutableMapping[str, object], private_notes: pat
     pyfltr: allow-comment(判断の理由)
     """
     data.pop(WI_NEXT_STEP_MISSING_KEY, None)
-    if normalized_wi_type(data.get("type")) != WI_TYPE_AWI or has_merge_branch(data) or data.get(OBSERVATION_KEY):
+    if normalized_wi_type(data.get("type")) != WI_TYPE_AWI or has_merge_branch(data):
         return
     deadline = display_time.parse_aware(data.get("cooldown_until"))
     if deadline is not None and deadline > now.astimezone():

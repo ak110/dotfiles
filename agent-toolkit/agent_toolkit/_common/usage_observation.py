@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, TypeGuard, overload
 
-from agent_toolkit._common import file_lock, state_paths
+from agent_toolkit._common import file_lock, sqlite_sync, state_paths
 
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
 FRESH_SECONDS = 300.0
@@ -235,6 +235,7 @@ def _open_connection(
         try:
             db = sqlite3.connect(target, uri=uri, timeout=attempt_timeout)
             db.row_factory = sqlite3.Row
+            sqlite_sync.configure(db)
             begin(db)
         except sqlite3.Error as error:
             if db is not None:

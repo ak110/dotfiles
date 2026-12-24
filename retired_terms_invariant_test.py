@@ -119,6 +119,19 @@ _RETIRED_TERMS = (
             ("終端区分", "終了区分"),
         )
     ),
+    *(
+        _RetiredTerm(
+            term=term,
+            replacement="公開後の確認（`atk wi check-after-release`で分けるAWI）",
+            allowed=(
+                _AllowedLocation(
+                    "docs/development/design-release.md", "`atk wi record-observation`は、2026年12月24日に撤去した"
+                ),
+                _AllowedLocation("retired_terms_invariant_test.py"),
+            ),
+        )
+        for term in ("record-observation", "延期adopt")
+    ),
     _RetiredTerm(
         term="近接検証",
         replacement="変更範囲の検証",
@@ -535,7 +548,7 @@ _RETIRED_TERMS = (
             ("抽出器", "`atk run-script session-review-evidence`"),
             ("準備スクリプト", "`atk run-script session-review-prepare`"),
             ("証拠を確認するコマンド", "実行レビューの返却の条件別判定行"),
-            ("上流投入情報", "委譲の入力`上流投入結果`"),
+            ("上流投入情報", "委譲の入力`固有指示`"),
             ("バリデーター", "検証する処理の名前"),
             ("pendingの取得", "`atk review-audit pending`"),
             ("管理CLI", "コマンド名"),
@@ -835,11 +848,11 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
     ("relative", "body", "rejected"),
     [
         (
-            "docs/development/concepts-planning.md",
+            "docs/development/concepts-workflows-lanes.md",
             "  「終端工程」は内容に応じて「公開工程」「公開後の操作」「終了工程」を指す。\n",
             False,
         ),
-        ("docs/development/concepts-planning.md", "終端工程を開始する。\n", True),
+        ("docs/development/concepts-workflows-lanes.md", "終端工程を開始する。\n", True),
         ("docs/development/design-review.md", "過去の標識「証拠行」を読む。\n", True),
         ("docs/development/design-review.md", "証拠行を新たに記す。\n", True),
         ("docs/development/design-review.md", "振り返り担当を起動する。\n", True),

@@ -34,10 +34,11 @@ def _init_repo(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
     [
         ("src/mod.py", "VALUE = 2\n", True),
         ("agent-toolkit/skills/delegate/roles/example.subagent.md", "# updated role\n", True),
+        ("agent-toolkit/agent_toolkit/_atk/serve/static/app.js", "const value = 2;\n", True),
         ("README.md", "# updated title\n", False),
     ],
 )
-def test_integration_requires_impact_record_for_python_and_role_docs(
+def test_integration_requires_impact_record_for_changes_ci_must_run(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -46,6 +47,7 @@ def test_integration_requires_impact_record_for_python_and_role_docs(
     requires_record: bool,
 ) -> None:
     repo, base = _init_repo(tmp_path)
+    (repo / rel_path).parent.mkdir(parents=True, exist_ok=True)
     (repo / rel_path).write_text(content, encoding="utf-8")
     commit_all(repo, "change")
     head = _head(repo)

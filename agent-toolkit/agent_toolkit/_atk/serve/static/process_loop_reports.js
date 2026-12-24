@@ -41,7 +41,7 @@ function renderReleases(releases) {
 function renderReport(index) {
   reportIndex = index;
   const row = reports[index];
-  document.getElementById("report-navigation").hidden = !row;
+  document.getElementById("process-loop-history").hidden = !row;
   document.getElementById("report-time").textContent = row ? formatDisplayTime(row.at * 1000) : "";
   previousReport.disabled = index >= reports.length - 1;
   nextReport.disabled = latestReport.disabled = index === 0;

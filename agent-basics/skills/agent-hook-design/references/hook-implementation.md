@@ -47,7 +47,7 @@ Codexでは未確認ツールでのハンドラー起動を防ぐため対象ツ
 - エージェントへの案内は`hookSpecificOutput.additionalContext`を主に使い、標準エラー出力は終了コード2の遮断と組にする場面だけで使う。
 - `systemMessage`はユーザーの判断や是正確認に要る通知のコピーに使う。
   定常の自動補正や規範配送までコピーすると画面を埋めて重要通知を見逃させるため対象外とし、コピーにはエージェント宛てと同じ標識を付ける。
-- `Stop`・`SubagentStop`での`decision: "block"`＋`reason`による継続強制は、終了前に必須の是正がある場面に限定する（助言レベルで強制するとターンを終えられなくなるため`additionalContext`や関連操作の通知にとどめる）。
+- `Stop`・`SubagentStop`での`decision: "block"`＋`reason`による継続強制は、終了前に必須の是正がある場面に限定する（助言レベルで強制するとターンを終えられなくなる。両イベントでは`additionalContext`も継続を強制するため、助言は関連操作の通知か文書に置く）。
 - `PreToolUse`の警告は`permissionDecision`を省いて`additionalContext`だけを返す。
   その呼び出し自体を止めたい場面では`permissionDecision: "deny"`を使い、理由は`permissionDecisionReason`か`additionalContext`の片方へまとめる（努力目標）。
 

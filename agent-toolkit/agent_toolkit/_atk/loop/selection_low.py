@@ -11,7 +11,17 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._git import command
 
-_USER_SOURCES = {None, "", "human", "add-awi-by-user", "glatasks", "process-user-comments"}
+_USER_SOURCES = {
+    None,
+    "",
+    "human",
+    "user",
+    "add-awi-by-user",
+    "glatasks",
+    "process-user-comments",
+    "implement",
+    "intervene",
+}
 
 
 def revision(text: str) -> str:

@@ -35,7 +35,7 @@ def test_progress_reads_allocation_from_the_lane_registration(
         "統合先worktree": str(repo),
         "統合先branch": "main",
         "レーン識別子": lane,
-        "環境構築": "レーン担当が実行",
+        "固有指示": "環境はレーン担当が用意する",
     }
     info = session_registry.ResumeInfo(
         engine="claude",

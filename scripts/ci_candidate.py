@@ -83,7 +83,7 @@ def required_reasons(paths: list[str]) -> list[str]:
     if len(paths) >= _REQUIRED_FILE_COUNT:
         reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
     if verification_records.requires_impact_record(paths):
-        reasons.append("Pythonファイルか役割文書")
+        reasons.append("Pythonファイル・役割文書・画面の資産")
     return reasons
 
 
@@ -135,6 +135,17 @@ def _missing_released(candidate: str) -> str | None:
     _run("git", "fetch", "--quiet", "origin", f"+refs/heads/{_RELEASED}:refs/remotes/origin/{_RELEASED}")
     released = _run("git", "rev-parse", f"refs/remotes/origin/{_RELEASED}")
     return None if lane_records.is_ancestor(pathlib.Path.cwd(), released, candidate) else released
+
+
+def queue_release_action(released: str) -> str:
+    """列の候補がリリースを含まない時の次の操作を、今の`develop`から決める。 pyfltr: allow-comment(判断の理由)"""
+    _run("git", "fetch", "--quiet", "origin", "+refs/heads/develop:refs/remotes/origin/develop")
+    if lane_records.is_ancestor(pathlib.Path.cwd(), released, "refs/remotes/origin/develop"):
+        return (
+            "次の操作: `origin/develop`の先端を取り込んで渡し直す"
+            "（レーンの枝は`git merge origin/develop`、列の候補はその先端から作り直す）。"
+        )
+    return "次の操作: リリースの戻しのmergeが`develop`へ入るのを待つ（`origin/develop`もまだ含まない）。"
 
 
 def _check_locally(candidate: str) -> int:
@@ -217,10 +228,13 @@ def verify(
             return code
         # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。 pyfltr: allow-comment(判断の理由)
         if (released := _missing_released(candidate)) is not None:
-            print(
-                f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、pushしなかった。"
+            # 手元の検査を省くのは列の検証だけである。 pyfltr: allow-comment(判断の理由)
+            action = (
                 f"次の操作: `git merge origin/{_RELEASED}`で取り込んでから、同じ引数で再実行する。"
+                if local_check
+                else queue_release_action(released)
             )
+            print(f"ci-candidate: 候補 {candidate} がorigin/{_RELEASED}（{released}）を含まないため、pushしなかった。{action}")
             return wait_ci.EXIT_TIMEOUT
         baseline.parent.mkdir(parents=True, exist_ok=True)
         baseline.unlink(missing_ok=True)

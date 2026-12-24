@@ -48,7 +48,7 @@ def test_attachments_sync_and_remove(
     _command(second, monkeypatch, "attachments", _NAME)
     assert "attachments/20261125-101303-001/log.txt" in capsys.readouterr().out
     _command(second, monkeypatch, "show", "--skip-pull", _NAME)
-    assert "添付: log.txt (attachments/20261125-101303-001/log.txt)" in capsys.readouterr().out
+    assert "/attachments/20261125-101303-001/log.txt)" in capsys.readouterr().out
     assert attachments.read_attachment(second, _NAME, log.name) == (b"test log", None)
 
     _command(second, monkeypatch, "detach", _NAME, log.name)

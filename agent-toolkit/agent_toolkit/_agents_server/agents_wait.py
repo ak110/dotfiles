@@ -117,7 +117,6 @@ class JournalRow(TypedDict):
     quota_failure: NotRequired[quota_failure.PublicFailure | quota_failure.Authentication]
     delivery_diagnostic: NotRequired[delivery_diagnostic.DeliveryDiagnostic]
     saved_body_receipt: NotRequired[SavedBodyReceipt]
-    notice_wis: NotRequired[list[str]]
     undelivered_reply: NotRequired[bool]
 
 
@@ -516,8 +515,11 @@ class _Route:
         ordered_ids: Iterable[str],
         sessions: Mapping[str, dict[str, Any]] | None = None,
     ) -> dict[str, RunningSession]:
+        ordered_ids = tuple(ordered_ids)
         if sessions is None:
-            sessions = status_reader.load_root(self.root_session_id, self.state_root, reconcile_registry=False).sessions
+            sessions = status_reader.load_root(
+                self.root_session_id, self.state_root, reconcile_registry=False, agents=ordered_ids
+            ).sessions
         transferred: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
         running = {}
         for session_id in ordered_ids:
@@ -527,7 +529,11 @@ class _Route:
                 origin = (grant.source_root, grant.source_writer)
                 if origin not in transferred:
                     transferred[origin] = status_reader.load_root(
-                        grant.source_root, self.state_root, reconcile_registry=False, owner_status_file=grant.source_writer
+                        grant.source_root,
+                        self.state_root,
+                        reconcile_registry=False,
+                        owner_status_file=grant.source_writer,
+                        agents=ordered_ids,
                     ).sessions
                 session = transferred[origin].get(session_id)
             else:
@@ -575,7 +581,9 @@ class _Route:
 
         status_paths = shared_layout.list_status_files(self.root_session_id, self.state_root)
         retry_status = wait_status.WaitRetryStatus(status_paths)
-        owners = status_reader.load_root(self.root_session_id, self.state_root, reconcile_registry=False).sessions
+        owners = status_reader.load_root(
+            self.root_session_id, self.state_root, reconcile_registry=False, agents=ordered_ids
+        ).sessions
         stranded_roots: list[str] | None = None
         body_writer = wait_output.BodyFileWriter()
         collected: list[_Collected] = []
@@ -852,17 +860,6 @@ class _Route:
                 "recipient": self.recipient,
                 "sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
             }
-        session_id = row.get("session_id")
-        names = sorted(
-            {
-                name
-                for notice in row.get("notices") or ()
-                if isinstance(notice, dict) and isinstance(notice.get("body"), str) and isinstance(session_id, str)
-                for name in wait_journal.assignment_wis(wait_journal.assignment_notice_body(session_id, notice["body"]))
-            }
-        )
-        if names:
-            recorded[wait_journal.NOTICE_WIS_KEY] = names
         if any(isinstance(notice, dict) and notice.get("undelivered") for notice in row.get("notices") or ()):
             recorded["undelivered_reply"] = True
         return recorded

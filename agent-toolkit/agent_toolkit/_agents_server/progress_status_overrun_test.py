@@ -91,8 +91,6 @@ def test_status_identifies_overrun_lane_registrations(tmp_path, monkeypatch, cap
         },
     )
     observed = progress_findings.ScopeEvidence(
-        observations=frozenset(),
-        reflections={},
         ready=set(),
         unassigned=set(),
         live_lanes={"running-session", "wrong-session", "old-processed-session", "old-recovered-session"},

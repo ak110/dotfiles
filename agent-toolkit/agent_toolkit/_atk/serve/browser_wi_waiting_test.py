@@ -72,6 +72,7 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#confirm-report-button")).to_be_hidden()
     await expect(detail.locator("#waiting-next-button")).to_be_focused()
+    await expect(detail.locator("#waiting-progress")).to_have_text("判断待ち 2件")
     await detail.locator("#waiting-next-button").click()
     await expect(detail.locator("#detail-filename")).to_have_text(question.name)
     await expect(detail.locator("#answer-input")).to_be_visible()
@@ -90,6 +91,64 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await page.get_by_role("status").filter(has_text="確認済みにしました").wait_for(state="visible")
     assert wi_entries.entry_state_of(normal_report) == "adopted"
     await expect(page.locator(f'.entry-select[data-key="{normal_report.name}"]')).to_have_count(0)
+
+
+@routed_responses
+@pytest.mark.parametrize("outcome", ["after-move", "before-move", "refused-after-move", "refused-before-move"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_moving_does_not_wait_for_the_confirmation(browser_harness: _BrowserHarness, outcome: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
+    report = _report(harness.root, "20200101-000000-001.md")
+    following = _report(harness.root, "20200101-000000-002.md")
+    expect = playwright.async_api.expect
+    detail = page.locator("#detail-dialog")
+    adopting, adopt, moving, move = (asyncio.Event() for _ in range(4))
+
+    async def hold_adopt(route: playwright.async_api.Route) -> None:
+        adopting.set()
+        await adopt.wait()
+        if outcome.startswith("refused"):
+            await route.fulfill(status=409, json={"error": "ほかの処理が保存中です", "code": "lock_conflict"})
+        else:
+            await route.continue_()
+
+    async def hold_move(route: playwright.async_api.Route) -> None:
+        moving.set()
+        await move.wait()
+        await route.continue_()
+
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{report.name}"]').click()
+    await page.route("**/api/entries/adopt", hold_adopt)
+    await page.route(f"**/api/entries/{following.name}", hold_move)
+    await detail.locator("#confirm-report-button").click()
+    await adopting.wait()
+    await expect(detail.locator("#confirm-report-button")).to_have_attribute("aria-busy", "true")
+    await detail.locator("#waiting-next-button").click()
+    await moving.wait()
+    if outcome.endswith("before-move"):
+        async with page.expect_response("**/api/entries/adopt"):
+            adopt.set()
+        await expect(detail.locator("#confirm-report-button")).not_to_have_attribute("aria-busy", "true")
+        move.set()
+    else:
+        move.set()
+        await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+        await expect(detail.locator("#confirm-report-button")).to_be_enabled()
+        adopt.set()
+    await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+    if outcome.startswith("refused"):
+        await expect(detail.locator("#detail-alert")).to_contain_text(f"{report.name}を確認済みにできませんでした。")
+    else:
+        harness.current_state.publish()
+        await expect(detail.locator("#waiting-progress")).to_have_text("判断待ち 1 / 1件")
+        assert wi_entries.entry_state_of(report) == "adopted"
+    await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+    await expect(detail.locator("#confirm-report-button")).to_be_enabled()
+    await expect(detail.locator("#confirm-report-button")).not_to_have_attribute("aria-busy", "true")
+    assert wi_entries.entry_state_of(following) == "inbox"
 
 
 @pytest.mark.asyncio(loop_scope="session")

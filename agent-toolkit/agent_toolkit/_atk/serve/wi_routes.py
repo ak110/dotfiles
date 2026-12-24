@@ -16,6 +16,7 @@ from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
+from agent_toolkit._atk.ssh.remote import read_failure_status
 from agent_toolkit._atk.wi import attachments, history_view
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -312,7 +313,17 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             except ValueError as error:
                 raise _wi_operations.WebApiInputError(str(error)) from error
 
-        data, raster = await workers.run(load)
+        try:
+            data, raster = await workers.run(load)
+        except OSError as error:
+            # 別のタブへ直接表示されるため、JSONではなく読める文で返す。 pyfltr: allow-comment(判断の理由)
+            reason = "見つかりません" if isinstance(error, FileNotFoundError) else "読み取れません"
+            return quart.Response(
+                f"添付「{name}」が{reason}。このタブを閉じ、WIを開き直して、もう一度ダウンロードしてください。",
+                status=read_failure_status(error),
+                content_type="text/plain; charset=utf-8",
+                headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+            )
         disposition = "inline" if raster else "attachment"
         return quart.Response(
             data,

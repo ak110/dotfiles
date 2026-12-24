@@ -15,8 +15,7 @@
 
 - [docs/development/design.md](design.md): 機構の設計記録の索引。
   主題別の本文から目的・構造の理由・知識境界・却下案を読む
-- [docs/development/concepts.md](concepts.md): ユーザーが決めた目的・要件・選好・認可。
-  運用と実行環境の決定は分冊[concepts-operations.md](concepts-operations.md)にある
+- [docs/development/concepts.md](concepts.md): ユーザーが決めた目的・要件・選好・認可の要旨と、本文への案内
 - 障害と撤去した仕組みの経緯は、是正・撤去のcommit本文に`再発:`・`撤去:`の行で残し、`git log -i -E --grep=<働きを表す語>`で引く。
   2026年11月22日に障害事例集（`incidents*.md`）と撤去管理表（`removed-mechanisms*.md`）を削除した。
   本文中の「削除前の障害事例集」「削除前の撤去管理表」は、削除したコミットの親コミット時点の資料を指す。

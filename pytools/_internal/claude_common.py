@@ -9,7 +9,6 @@ from pytools._internal import common, log_format
 logger = logging.getLogger(__name__)
 
 CLAUDE_HOME = Path.home() / ".claude"
-CLAUDE_CONFIG_PATH = Path.home() / ".claude.json"
 SETTINGS_JSON_PATH = CLAUDE_HOME / "settings.json"
 
 INSTALLED_PLUGINS_PATH = CLAUDE_HOME / "plugins" / "installed_plugins.json"

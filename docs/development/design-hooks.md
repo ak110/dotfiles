@@ -217,7 +217,7 @@ CodexとAntigravityでは、全ての操作の警告を続ける。
 
 ## メインの会話圧縮予約
 
-ユーザーの決定（要約モデルを呼ばず会話の記録から復元する。2026年11月1日に会話の記録の参照へ置換、12月8日の是正）は[concepts-operations.md](concepts-operations.md)のCodexのコンテキスト長設定の節にある。
+ユーザーの決定（要約モデルを呼ばず会話の記録から復元する。2026年11月1日に会話の記録の参照へ置換、12月8日の是正）は[concepts-codex-context.md](concepts-codex-context.md#claude-codeのメイン会話の圧縮)にある。
 実機の観測と再検証は[監査記録](audit-records-compaction.md)「agent-toolkit/hooks/compact_conversation.ts：要約モデルを呼ばない圧縮：2026年12月8日」にある。
 
 - 最後の応答より後の行は、会話の記録から発話を抜き出す要約（「圧縮後の要約と入口の案内」）へ任せず、本体が渡した行のまま残す。

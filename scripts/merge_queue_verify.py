@@ -81,8 +81,8 @@ def _lacks_release(candidate: str) -> bool:
     if (released := ci_candidate._missing_released(candidate)) is None:
         return False
     print(
-        f"merge-queue: developがorigin/master（{released}）を含まないため、CIで確かめられない。"
-        "リリースの戻しのmergeがdevelopへ入るのを待つ。"
+        f"merge-queue: 候補{candidate}がorigin/master（{released}）を含まないため、CIで確かめられない。"
+        f"{ci_candidate.queue_release_action(released)}"
     )
     return True
 

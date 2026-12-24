@@ -51,8 +51,12 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     choice = detail.locator("#priority-select")
     mark = detail.locator("#priority-button")
     await expect(choice).to_have_value("normal")
-    await expect(mark).to_be_hidden()
+    await expect(mark).to_be_disabled()
+    delete = detail.locator("#delete-button")
+    before = await delete.bounding_box()
     await choice.select_option("low")
+    await expect(mark).to_be_enabled()
+    assert await delete.bounding_box() == before, "priorityを選ぶと、隣の「削除」が動く"
     for width in (1280, 320):
         await page.set_viewport_size({"width": width, "height": 800})
         if await actions.get_attribute("open") is None:

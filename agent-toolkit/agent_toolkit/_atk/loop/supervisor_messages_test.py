@@ -73,26 +73,19 @@ def _deliver(supervisor: sv.Supervisor, ops: FakeOps, at: float) -> str:
     return ops.sent[-1][1]
 
 
-def _rotate_three_times(
-    supervisor: sv.Supervisor, ops: FakeOps, directory: pathlib.Path, first: str, base: float
-) -> tuple[str, str, str]:
+def _rotate_three_times(supervisor: sv.Supervisor, ops: FakeOps, directory: pathlib.Path, first: str, base: float) -> None:
     ops.status[first] = "completed"
     supervisor.step(base + 20, "gen-2")
     ops.status[first] = "completed"
     supervisor.step(base + 20 + sv.DISTRIBUTION_QUIET_SECONDS, "gen-2")
-    second = supervisor.state.orchestrator
-    assert second not in (None, first)
-    ops.status[second] = "failed"
+    assert supervisor.state.generation == 2
+    ops.status[first] = "failed"
     supervisor.step(base + 700, "gen-2")
-    third = supervisor.state.orchestrator
-    assert third not in (None, first, second)
-    (directory / "handoff.json").write_text(json.dumps({"session_id": third}), encoding="utf-8")
-    ops.status[third] = "completed"
+    assert supervisor.state.generation == 3
+    (directory / "handoff.json").write_text(json.dumps({"session_id": first}), encoding="utf-8")
+    ops.status[first] = "completed"
     supervisor.step(base + 710, "gen-2")
-    fourth = supervisor.state.orchestrator
-    assert fourth not in (None, first, second, third)
-    assert second is not None and third is not None and fourth is not None
-    return second, third, fourth
+    assert supervisor.state.generation == 4 and supervisor.state.orchestrator == first
 
 
 def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
@@ -330,27 +323,25 @@ def test_lane_reason_reaches_every_successor_until_cleared(
         judgment("someone-else", "lane-reason", "--text", "他の会話からは記録しない")
 
     base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
-    _, _, fourth = _rotate_three_times(supervisor, ops, directory, first, base)
+    _rotate_three_times(supervisor, ops, directory, first, base)
     assert len(ops.contracts) >= 4
     for contract in ops.contracts[-3:]:
         assert sv.LANE_REASON_HEADING in contract and "Codexの枠待ち" in contract
 
-    judgment(fourth, "lane-reason", "--text", "起動はlane-02を先にする")
-    (directory / "handoff.json").write_text(json.dumps({"session_id": fourth}), encoding="utf-8")
-    ops.status[fourth] = "completed"
+    judgment(first, "lane-reason", "--text", "起動はlane-02を先にする")
+    (directory / "handoff.json").write_text(json.dumps({"session_id": first}), encoding="utf-8")
+    ops.status[first] = "completed"
     supervisor.step(base + 720, "gen-2")
-    fifth = supervisor.state.orchestrator
-    assert fifth not in (None, fourth)
+    assert supervisor.state.generation == 5
     contract = ops.contracts[-1]
     assert contract.count(sv.LANE_REASON_HEADING) == 1 and "起動はlane-02を先にする" in contract
     assert "Codexの枠待ち" not in contract
 
-    assert fifth is not None
-    judgment(fifth, "lane-reason", "--clear")
-    (directory / "handoff.json").write_text(json.dumps({"session_id": fifth}), encoding="utf-8")
-    ops.status[fifth] = "completed"
+    judgment(first, "lane-reason", "--clear")
+    (directory / "handoff.json").write_text(json.dumps({"session_id": first}), encoding="utf-8")
+    ops.status[first] = "completed"
     supervisor.step(base + 730, "gen-2")
-    assert supervisor.state.orchestrator not in (None, fifth)
+    assert supervisor.state.generation == 6
     assert sv.LANE_REASON_HEADING not in ops.contracts[-1]
 
 
@@ -368,7 +359,7 @@ def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     assert set(json.loads(path.read_text(encoding="utf-8"))) == {"lane_reason"}
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
-    assert supervisor.state.orchestrator not in (None, first)
+    assert supervisor.state.generation == 2
     assert "旧版の判断" not in ops.contracts[-1] and "枠待ち" in ops.contracts[-1]
 
 
@@ -475,14 +466,13 @@ def test_lane_reason_recovers_after_read_error(
     assert path.read_bytes() == original
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
-    second = supervisor.state.orchestrator
-    assert second not in (None, first)
+    assert supervisor.state.generation == 2
     assert "`judgment.json`を読めなかった" in ops.contracts[-1]
     assert "別名へ移して" not in ops.contracts[-1]
     assert "壊れていない" not in ops.contracts[-1]
-    ops.status[second] = "failed"
+    ops.status[first] = "failed"
     supervisor.step(NOW + 1400, "gen-2")
-    assert supervisor.state.orchestrator not in (None, first, second)
+    assert supervisor.state.generation == 3
     assert "公開は検収後" in ops.contracts[-1]
 
 
@@ -498,13 +488,13 @@ def test_broken_lane_reason_record_is_kept_and_the_contract_asks_to_move_it_asid
         judgment_module.update_lane_reason(directory, first, "")
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
-    assert supervisor.state.orchestrator not in (None, first)
+    assert supervisor.state.generation == 2
     contract = ops.contracts[-1]
     assert "`judgment.json`の内容が壊れていて読めない" in contract
     assert f"`{path}`を同じディレクトリの別名へ移して" in contract
     assert path.read_text(encoding="utf-8") == "{broken"
     path.rename(directory / "judgment.json.broken")
-    judgment_module.update_lane_reason(directory, supervisor.state.orchestrator, "退避の後に書き直した段取り")
+    judgment_module.update_lane_reason(directory, first, "退避の後に書き直した段取り")
     reason = judgment_module.lane_reason(directory)
     assert reason is not None and reason["text"] == "退避の後に書き直した段取り"
 

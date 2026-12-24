@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import re
 import typing
 import urllib.parse
 
@@ -432,3 +433,123 @@ async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _Scre
     await page.get_by_role("link", name="画面を読み直してください").click()
     await expect(page.locator("#load-error")).to_be_hidden()
     await expect(page.locator("[data-starting]")).to_have_count(0)
+
+
+_UPDATE_FAILED = re.compile("(取得|更新|検索)できません。")
+_SET_VISIBILITY = """state => {
+  Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
+  Object.defineProperty(document, 'hidden', {configurable: true, get: () => state === 'hidden'});
+  document.dispatchEvent(new Event('visibilitychange'));
+}"""
+
+
+@routed_responses
+@pytest.mark.parametrize("path", ["/", "/plans", "/sessions"])
+@pytest.mark.parametrize("recovers", [True, False])
+@pytest.mark.cpu_limit(2.5, reason="通信できない間に隠して戻した画面を、実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reopened_screen_reports_only_lasting_disconnection(
+    screen_harness: _ScreenHarness, path: str, recovers: bool
+) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    offline = False
+
+    async def connect(route: playwright.async_api.Route) -> None:
+        if offline:
+            await route.abort("internetdisconnected")
+        else:
+            await route.fallback()
+
+    await page.clock.install()
+    await page.route("**/*", connect)
+    async with page.expect_response(lambda response: response.url.endswith("/events")):
+        await page.goto(screen_harness.base_url + path)
+    status = page.locator("#update-status")
+    await page.evaluate(_SET_VISIBILITY, "hidden")
+    offline = True
+    for _ in range(12):
+        await page.clock.run_for(5_000)
+    await expect(status).to_contain_text(_UPDATE_FAILED)
+
+    await page.evaluate(_SET_VISIBILITY, "visible")
+    await expect(status).to_be_hidden()
+    await page.clock.run_for(3_000)
+    await expect(status).to_be_hidden()
+    if not recovers:
+        await page.clock.run_for(15_000)
+        await expect(status).to_contain_text(_UPDATE_FAILED)
+        return
+    offline = False
+    async with page.expect_response(lambda response: response.url.endswith("/events")):
+        await page.clock.run_for(10_000)
+    await expect(status).to_be_hidden()
+    await page.clock.run_for(20_000)
+    await expect(status).to_be_hidden()
+
+
+@routed_responses
+@pytest.mark.parametrize(
+    ("path", "read", "search"),
+    [
+        ("/", "/api/entries?", None),
+        ("/plans", "/api/plans/search?", "#plans-filter"),
+        ("/sessions", "/api/sessions/search", "#sessions-filter"),
+    ],
+)
+@pytest.mark.cpu_limit(4.0, reason="通信できない間にやり直しの間隔が延びた画面を、実サーバーとブラウザーで開き直す。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
+    screen_harness: _ScreenHarness, path: str, read: str, search: str | None
+) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    offline = False
+    failed = 0
+
+    def count_failure(request: playwright.async_api.Request) -> None:
+        nonlocal failed
+        failed += read in request.url
+
+    async def connect(route: playwright.async_api.Route) -> None:
+        if offline:
+            await route.abort("internetdisconnected")
+        else:
+            await route.fallback()
+
+    page.on("requestfailed", count_failure)
+    await page.clock.install()
+    await page.route("**/*", connect)
+    async with page.expect_response(lambda response: response.url.endswith("/events")):
+        await page.goto(screen_harness.base_url + path)
+    offline = True
+    if search is None:
+        await page.locator("#refresh-button").click()
+    else:
+        await page.locator(search).fill("本文")
+    status = page.locator("#update-status")
+    for _ in range(100):
+        await page.clock.run_for(5_000)
+        if failed >= 6:
+            break
+    assert failed >= 6
+    await expect(status).to_contain_text(_UPDATE_FAILED)
+
+    # 時計を止めないと、延びた間隔のやり直しが実時間の経過で始まり、合格してしまう。 pyfltr: allow-comment(判断の理由)
+    await page.clock.pause_at(await page.evaluate("Date.now() + 100"))
+    await page.evaluate(_SET_VISIBILITY, "hidden")
+    await page.evaluate(_SET_VISIBILITY, "visible")
+    before = failed
+    # 1回の取得は中で2回まで試し、延びた間隔が残れば、3回目の失敗は30秒近く後になる。 pyfltr: allow-comment(判断の理由)
+    for _ in range(40):
+        await page.clock.run_for(300)
+        if failed >= before + 3:
+            break
+    assert failed >= before + 3
+    offline = False
+    async with page.expect_response(lambda response: read in response.url and response.ok):
+        # 一度に進めると、失敗を受け取る前に時計が進み終わり、やり直しが始まらないことがある。 pyfltr: allow-comment(判断の理由)
+        for _ in range(25):
+            await page.clock.run_for(300)
+    await page.clock.run_for(8_000)
+    await expect(status).to_be_hidden()

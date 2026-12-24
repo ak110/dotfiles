@@ -11,7 +11,6 @@ from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import listing, readiness, snapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_entry_files import with_observation
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
@@ -272,14 +271,9 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
     git_repository.init_repository(notes, initial_branch="main")
     before = "20261123-140000-001.md"
     _write_awi_file(notes, before, source="implement")
-    observation = "20261123-140001-001.md"
-    reopened = "20261123-140002-001.md"
-    quoted = "20261123-140003-001.md"
-    quotation = "```yaml\nobservation:\n  resume: observe\n```"
-    for name, body, resume in ((observation, "", "observe"), (reopened, "", "reimplement"), (quoted, quotation, None)):
-        entry = _write_awi_file(notes, name, body=body, source="implement")
-        text = entry.read_text(encoding="utf-8").replace("state: inbox", "state: processing")
-        entry.write_text(with_observation(text, resume) if resume else text, encoding="utf-8")
+    processing = "20261123-140001-001.md"
+    entry = _write_awi_file(notes, processing, source="implement")
+    entry.write_text(entry.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
     git_repository.commit_all(notes, "begin")
     git_repository.run_git(notes, "remote", "add", "origin", str(server))
     git_repository.run_git(notes, "push", "-u", "origin", "main")
@@ -315,8 +309,7 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
     assert progress.registered == (repository, other_repo)
     (hydrated,) = progress.repositories
     assert hydrated.repository == repository
-    assert {entry[0].name for entry in hydrated.candidates} == {before, observation, reopened, quoted, new}
-    assert listing.recorded_observation_wis(hydrated) == (observation,)
+    assert {entry[0].name for entry in hydrated.candidates} == {before, processing, new}
 
 
 @pytest.mark.parametrize("configured", [False, True])

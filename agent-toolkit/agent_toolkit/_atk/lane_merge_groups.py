@@ -3,7 +3,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Mapping
 
-from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter
+from agent_toolkit._atk.wi import entries, frontmatter
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
 from agent_toolkit._common.rejection import Check
 
@@ -18,7 +18,7 @@ def missing(notes: pathlib.Path, texts: Mapping[str, str]) -> dict[tuple[str, st
     result: dict[tuple[str, str], set[str]] = {}
     if keys:
         for path, _, text, _, _ in entries.iter_entries(notes, WI_ACTIVE_STATES, None, "awi", indexed=True):
-            if path.name in texts or deferred_merge.observation_only(text):
+            if path.name in texts:
                 continue
             if (key := branch_key(text)) in keys:
                 result.setdefault(key, set()).add(path.name)

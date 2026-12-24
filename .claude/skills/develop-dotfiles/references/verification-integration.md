@@ -20,8 +20,8 @@
 
 枝で渡すため、`atk lane submit`の`--run-verification`は使えない（付けると止まる）。
 
-- 画面試験（`browser`の印）は既定の選択から外れるため、操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で、手順1のうちに実行する。
-  先に`--collect-only`で1件以上選ばれることを確かめる。
+- `agent-toolkit/agent_toolkit/_atk/serve/`の画面試験（`browser`の印）は、手順2の中で動くCIが確かめるので、手順1では実行しない。
+  ほかの場所の画面試験（`pytools/dirsize_browser_test.py`）を変えた時は、統合時の検証が手元で動かす。
 - 更新経路（`update_dotfiles`系、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`など）の修正は、候補のCIの`test-linux`と`update-dotfiles-upgrade (windows)`で確かめる。
   手元の実環境を汚さないため、`scripts/check_update_dotfiles_upgrade.py`は手元で実行しない。
 - 統合の後に`develop`へpushしたcommitのCIが失敗したら、他のレーンへ取り込まず、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」に従う。
@@ -53,7 +53,7 @@ uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_tool
 
 このとき確かめるのは、`rust/claude-statusline/`に差分がある時の版の検査と、CIのどのjobも実行しない印付きの試験（`pytools/dirsize_browser_test.py`）の変更である。
 
-上の3条件のどれかを欠くHEADのうち、Pythonファイルか役割文書の変更があり、HEADそのものの成功記録も、取り込み前から引き継げる成功記録もないものは、検査を始めずに不合格にする。
+上の3条件のどれかを欠くHEADのうち、Pythonファイル・役割文書・画面の資産（`_atk/serve/static/`）のどれかの変更があり、HEADそのものの成功記録も、取り込み前から引き継げる成功記録もないものは、検査を始めずに不合格にする。
 ほかのHEADは、変わったファイルのlint、変わった試験と常時対象の試験、印付きの試験の順に実行し、どれかが失敗したら後を起動しない。
 選ぶ規則は`scripts/_pyfltr_precommit_selection.py`、失敗後の再実行を絞る条件は`scripts/_pyfltr_precommit_rerun.py`にある。
 選ぶ規則はimport構造から導く単一の規則に保ち、事象ごとの手書き規則を足さない。

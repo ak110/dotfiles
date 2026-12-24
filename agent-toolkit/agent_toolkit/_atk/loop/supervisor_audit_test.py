@@ -180,41 +180,43 @@ def test_an_audit_without_messages_rides_on_the_next_wake(tmp_path: pathlib.Path
     assert ops.sent[-1][1].index("worker-a") < ops.sent[-1][1].index("[audit-"), "監査の項目は伝言の末尾に置く"
 
 
-def test_a_late_auditor_from_an_abandoned_launch_is_discarded(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    ops.launch_results["audit:0"] = "unknown"
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
-    assert supervisor.state.audit_session is None
-    del ops.launch_results["audit:0"]
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
-    late = ops.launch_results["audit:0"]
-    assert late in ops.stopped, "見限った起動から現れた監査役は破棄する"
-    ops.status[orchestrator] = "completed"
-    ops.end(late)
-    ops.end("worker-a")
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
-    assert ops.sent and late not in ops.sent[-1][1], "破棄した監査役の終了を担当の終了として送らない"
-    assert "worker-a" in ops.sent[-1][1]
-
-
-def test_an_abandoned_launch_refused_while_full_is_not_requested_again(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_an_audit_launch_that_nobody_takes_is_withdrawn(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _orchestrator = _started(tmp_path, ops)
-    ops.launch_results["audit:0"] = "unknown"
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
-    assert "audit:0" in supervisor.state.audit_abandoned
+    ops.launch_results["audit:0"] = "pending"
+    requested = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    supervisor.step(requested, "gen-1")
+    supervisor.step(requested + supervisor_records.LAUNCH_TIMEOUT_SECONDS - 1, "gen-1")
+    assert supervisor.state.audit_launching
+    supervisor.step(requested + supervisor_records.LAUNCH_TIMEOUT_SECONDS, "gen-1")
+    assert ops.launch_results["audit:0"] == "failed" and not supervisor.state.audit_launching
+    assert supervisor.state.audit_failure_count == 1
+
+
+def test_an_audit_refused_while_full_keeps_its_request_and_its_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
     ops.launch_results["audit:0"] = "full"
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
-    assert "audit:0" not in supervisor.state.audit_abandoned
+    requested = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    waited = 3 * supervisor_records.LAUNCH_TIMEOUT_SECONDS
+    for offset in range(0, waited, 300):
+        supervisor.step(requested + offset, "gen-1")
+    ops.launch_results["audit:0"] = "pending"
+    supervisor.step(requested + waited, "gen-1")
+    assert ops.launch_results["audit:0"] == "pending", "満員だった時間を、引き受けを待つ期限に含めない"
+    del ops.launch_results["audit:0"]
+    supervisor.step(requested + waited + 30, "gen-1")
+    assert supervisor.state.audit_session is not None and set(_audits(ops)) == {"audit:0"}
+    assert not supervisor.state.audit_failure_count
 
 
 def test_an_auditor_starting_after_a_long_queue_audits_with_the_full_time_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, _orchestrator = _started(tmp_path, ops)
     ops.launch_results["audit:0"] = "pending"
+    ops.taken.add("audit:0")
     requested = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
     waited = 3 * supervisor_records.LAUNCH_TIMEOUT_SECONDS
     for offset in range(0, waited, 300):
         supervisor.step(requested + offset, "gen-1")
-    assert not supervisor.state.audit_failure_count and not supervisor.state.audit_abandoned
+    assert not supervisor.state.audit_failure_count and supervisor.state.audit_launching
 
     del ops.launch_results["audit:0"]
     supervisor.step(requested + waited, "gen-1")
@@ -336,21 +338,6 @@ def test_audit_tries_payg_only_where_the_orchestrator_would(
     assert bool(calls) != rejected_payg, "従量課金も拒否されたengineは可否を照会しない"
 
 
-def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> None:
-    supervisor, _orchestrator = _started(tmp_path, ops)
-    _claude_rejected(supervisor, True, monkeypatch)
-    ops.launch_results["audit:0"] = "unknown"
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
-    assert ops.arguments[-1].get("payg_only_engines") == ["claude"]
-    assert "audit:0" in supervisor.state.audit_abandoned
-    supervisor.state.audit_places = {"other@peer[Linux]": "other@peer"}
-    del ops.launch_results["audit:0"]
-    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
-    queries = [ops.arguments[i] for i, key in enumerate(ops.launches) if key == "audit:0"]
-    assert len(queries) == 2 and "payg_only_engines" not in queries[1]
-    assert queries[0]["params"]["点検する場所"] == queries[1]["params"]["点検する場所"]
-
-
 def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     from agent_toolkit._atk.loop import cli
     from agent_toolkit._atk.loop_state import state_file
@@ -411,10 +398,8 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
             items=["m"],
             at=NOW + 10,
             periodic={},
-            rotation=None,
             cutoff=None,
             token_notice=False,
-            in_turn=False,
             idle_since=None,
         )
         supervisor._accept_wake(attempt)  # noqa: SLF001

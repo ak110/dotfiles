@@ -4,15 +4,16 @@ import asyncio
 import json
 import os
 import pathlib
+import threading
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from agent_toolkit._agents_server import claude, configured_model, manager, runner, runner_manager, runner_requests
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit
 from agent_toolkit._atk import config
-from agent_toolkit._common import agents_db, session_record_paths
+from agent_toolkit._common import agents_db, agents_replacement, session_record_paths
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
 from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend, FakeBackend
@@ -76,6 +77,23 @@ def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypat
     assert checked[-1] == "R1" and len(ran) == 1
 
 
+@pytest.mark.parametrize("endless", [False, True])
+def test_leftovers_started_while_stopping_are_stopped(monkeypatch: pytest.MonkeyPatch, endless: bool) -> None:
+    running = [Mock(pid=-1)]
+    reclaimed: list[int] = []
+
+    def reclaim(targets: list[Mock]) -> list[Mock]:
+        reclaimed.extend(target.pid for target in targets)
+        running[:] = [Mock(pid=-1 - len(reclaimed))] if endless or len(reclaimed) == 1 else []
+        return []
+
+    monkeypatch.setattr(runner, "_marked_processes", lambda _run_id: list(running))
+    monkeypatch.setattr(runner.process_tree, "reclaim_processes", reclaim)
+    monkeypatch.setattr(runner.process_tree, "describe", lambda process: f"pid {process.pid}")
+    assert bool(runner.stop_leftovers("R1")) is endless
+    assert reclaimed == list(range(-1, -1 - (runner.MAX_SWEEPS if endless else 2), -1))
+
+
 def test_finished_run_leaves_detached_processes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     checked: list[str | None] = []
     monkeypatch.setattr(runner, "stop_leftovers", lambda run_id: checked.append(run_id) or [])
@@ -124,7 +142,7 @@ def test_handoff_lost_before_its_input_was_recorded_returns_to_the_previous_conv
         agents_db.update(connection, _AGENT, conv_id="previous", opening=start, resume={"saved": "previous"}, state="done")
         agents_db.answer(connection, start, {})
         before = _state()
-        request = agents_db.request_replacement(
+        request = agents_replacement.request_replacement(
             connection,
             _AGENT,
             {},
@@ -263,7 +281,7 @@ def test_opening_without_the_claude_credentials_is_refused(
             assert message_id is not None
             agents_db.update(connection, _AGENT, conv_id="previous", opening=message_id, resume={}, state="done")
             agents_db.answer(connection, message_id, {})
-            message_id = agents_db.request_replacement(
+            message_id = agents_replacement.request_replacement(
                 connection,
                 _AGENT,
                 {},
@@ -319,6 +337,45 @@ class _CompletingBackend(FakeBackend):
         session = await super().start(*args, **kwargs)
         _complete(session, message="状態: completed\n結果: 完了")
         return session
+
+
+class _UnclosableBackend(_CompletingBackend):
+    async def close(self) -> None:
+        await super().close()
+        raise TimeoutError("停止taskが期限内に終了しませんでした")
+
+
+@pytest.mark.parametrize("stoppable", [True, False])
+def test_finished_turn_survives_an_engine_that_is_slow_to_stop(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stoppable: bool
+) -> None:
+    reclaimed: list[tuple[str | None, int, bool]] = []
+
+    def stop_leftovers(run_id: str | None) -> list[str]:
+        if run_id is None:
+            return []
+        with agents_db.connect() as connection:
+            reports = len(agents_db.pending_reports(connection, [_AGENT]))
+        reclaimed.append((run_id, reports, threading.current_thread() is threading.main_thread()))
+        return [] if stoppable and len(reclaimed) == 1 else ["pid 1"]
+
+    monkeypatch.setattr(runner, "stop_leftovers", stop_leftovers)
+    monkeypatch.setattr(
+        runner_manager.RunnerManager,
+        "_backend",
+        lambda self, engine: self._backends.setdefault(engine, _UnclosableBackend(self.sessions, engine)),
+    )
+    _create(tmp_path)
+    assert runner.run(_AGENT) == (0 if stoppable else 1)
+    with agents_db.connect() as connection:
+        reports = [json.loads(report["body"]) for report in agents_db.pending_reports(connection, [_AGENT])]
+        remaining = agents_db.runnable(connection, float("inf"))
+    agent = _state()
+    assert [(report["turn_seq"], report["status"]) for report in reports] == ([(1, "completed")] if stoppable else [])
+    assert (agent["state"], agent["fail_count"], len(remaining)) == (("done", 0, 0) if stoppable else ("active", 1, 1))
+    assert reclaimed[0][1:] == (0, False)
+    if not stoppable:
+        assert agent["run_id"] == reclaimed[0][0]
 
 
 def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -15,7 +15,7 @@ import {
   byId, wiState
 } from "./wi_state.js";
 import {
-  refreshCooldownDisplays, setDisplayMode
+  refreshCooldownDisplays, restoreListFromUrl, setDisplayMode, writeListUrl
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, detailRead, reloadOpenDetailFromExternalChange,
@@ -24,9 +24,6 @@ import {
 import {
   enterDecision, enterEdit, enterUserComment, reloadEditFromLatest
 } from "./wi_detail_inputs.js";
-import {
-  syncPriorityButton
-} from "./wi_detail_view.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
@@ -75,11 +72,20 @@ async function synchronizeAndLoad() {
 }
 
 async function handleFilterChange({reloadRepos = false, mode = 'search'} = {}) {
-  cancelSearchTimer();
-  const operation = beginUserListOperation();
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
+  writeListUrl();
+  await showConditions({reloadRepos});
+}
+
+async function restoreFromUrl() {
+  await Promise.all([restoreListFromUrl() && showConditions({reloadRepos: true}), restoreEntryFromUrl()]);
+}
+
+async function showConditions({reloadRepos}) {
+  cancelSearchTimer();
+  const operation = beginUserListOperation();
   if (showKeptList()) {
     const loaded = loadEntries({showLoading: false});
     endUserListOperation(operation);
@@ -173,6 +179,7 @@ function handleSearchInput(event) {
   setDisplayMode('search', {openOptions: false});
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
+  writeListUrl();
   wiState.searchTimer = setTimeout(() => {
     wiState.searchTimer = null;
     void loadEntries({announce: true}).finally(() => endUserListOperation(operation));
@@ -193,7 +200,7 @@ function bindEvents() {
   document.addEventListener('atk-repository-settings-change', () => {
     void initialization.then(() => Promise.all([loadBranchRegistry(), reloadFromExternalChange()]));
   });
-  globalThis.addEventListener?.('popstate', () => { void restoreEntryFromUrl(); });
+  globalThis.addEventListener?.('popstate', () => { void restoreFromUrl(); });
   document.addEventListener('atk-notification-target-will-open', closeIdleDetailForNotification);
   keepOperationNoticeSpace();
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
@@ -247,7 +254,7 @@ function bindEvents() {
   byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('priority-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('priority-select').addEventListener('change', () => { syncPriorityButton(); syncDetailMutationAvailability(); });
+  byId('priority-select').addEventListener('change', syncDetailMutationAvailability);
   byId('priority-button').addEventListener('click', () => { void changePriority(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
@@ -375,6 +382,7 @@ async function init() {
   });
   resetDetailActions();
   document.addEventListener('focusin', handleFocusIn);
+  restoreListFromUrl();
   initializeApp();
   await initialization;
   if (!detailRead.used) await restoreEntryFromUrl();

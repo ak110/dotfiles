@@ -95,8 +95,9 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 コメント・レビューへの返信・チャット・メール・ユーザーが提出する申請や申告、コミットメッセージ・会話での報告は対象外とし、今回の作業でユーザーが`write_models`のモデルの利用を指定したときだけ使う。
 
 候補や上書きの指定を付けない`start`（`role`は`write`）へ、読者と求める行動、要点と根拠、変えない原文、書かないこと、文章規範の絶対パス、出力ファイル1つ（`cwd`は作業ツリー外の一時ディレクトリ）を渡す。
-文章規範は`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`があればそれ、なければ`agent-basics:writing-standards/SKILL.md`とする。
-返った文は、依頼元が意図・根拠・原文と照合し、意味の違い、抜け、根拠のない追加を直してから、文章チェックとレビューを経て保存する。
+文章規範は`agent-basics:writing-standards/SKILL.md`とする。
+`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`があれば推敲用に添え、食い違う所は前者に従うと書く。
+返った文は、依頼元が意図・根拠・原文と照合し、意味の違い、抜け、根拠のない追加を直してから、文章チェック（対象は`agent-basics:writing-standards/references/text-checks.md`の冒頭の節で決める）とレビューを経て保存する。
 執筆の候補がすべて使えないときや返却を直しきれないときは、別のモデルを起動せず依頼元が仕上げ、その理由を報告に残す。
 
 ### 終了と報告内容の確認
