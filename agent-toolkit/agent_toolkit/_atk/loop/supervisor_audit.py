@@ -192,6 +192,10 @@ class Audits(FailureStreaks):
             st.audit_launching = st.audit_refused_full = False
             self._save()
             return
+        if st.audit_refused_full:
+            # 応答を失っても、受け付けられた起動を満員と読まないよう、頼む前に印を下ろす。 pyfltr: allow-comment(判断の理由)
+            st.audit_refused_full = False
+            self._save()
         key = f"audit:{st.audit_attempt}"
         try:
             payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)

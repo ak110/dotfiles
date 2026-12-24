@@ -77,7 +77,7 @@ codex-daemon-restart
 
 #### 手動で再起動・起動し直す場合
 
-無接続と`codex app-server daemon version`での稼働を確かめてから実行する。
+`codex-daemon-restart --check`で接続も実行中の作業もないことを、`codex app-server daemon version`で稼働を確かめてから実行する。
 Bashでは`codex app-server daemon restart`、Windows PowerShell 5.1（`ssh-unelevated`経由を含む）では次を実行する。
 PowerShell 5.1は正常な進行通知も標準エラーへ出すため、`$ErrorActionPreference = 'Stop'`のまま呼ぶと停止通知を例外として扱い、起動を待たずに終わることがある。
 

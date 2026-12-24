@@ -580,3 +580,29 @@ def test_line_range_reads_the_conversation_in_order(tmp_path: pathlib.Path, caps
     assert evidence.main([str(transcript), "--detail", "2"]) == 0
     assert read_jsonl(capsys)[0]["text"] == "依頼" * 1000, "1行の照会は全文を返す"
     assert evidence.main([str(transcript), "--detail", "main:90-99"]) == 2
+
+
+def test_line_range_includes_every_message_that_user_events_returns(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def queued(prompt: str, **extra: object) -> dict[str, object]:
+        return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt, **extra}}
+
+    delivery = '<atk-auto source="agents-server" kind="delivery">\n追送の本文\n</atk-auto>'
+    transcript = _write_transcript(
+        tmp_path,
+        [
+            {"type": "user", "message": {"role": "user", "content": "依頼"}},
+            queued("途中の訂正", origin={"kind": "human"}),
+            queued(delivery),
+            queued("完了の通知", commandMode="task-notification"),
+            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "返答"}]}},
+        ],
+    )
+    assert evidence.main([str(transcript), "--user-events"]) == 0
+    listed = {event["line"] for event in read_jsonl(capsys) if event["kind"] == "user"}
+    assert evidence.main([str(transcript), "--detail", "1-5"]) == 0
+    events = read_jsonl(capsys)
+    assert [(event["line"], event["role"]) for event in events] == [(1, "user"), (2, "user"), (3, "user"), (5, "assistant")]
+    assert events[1]["text"] == "途中の訂正" and "追送の本文" in events[2]["text"]
+    assert {1, 2} <= listed <= {event["line"] for event in events}

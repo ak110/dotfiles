@@ -7,7 +7,7 @@ import time
 import psutil
 from agent_toolkit._common import json_lines
 
-from pytools._internal import codex_daemon_clients, codex_runtime, common, post_apply_outcome
+from pytools._internal import codex_daemon_clients, codex_plugin_cache, codex_runtime, common, post_apply_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -85,11 +85,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _plugins_installed_at() -> float | None:
-    """版のディレクトリの更新時刻は、使い始めた後のファイルの追加でも進むため、導入時だけ書かれるmanifestで見る。
-    pyfltr: allow-comment(判断の理由)
-    """
-    cache = codex_runtime.codex_home() / "plugins" / "cache" / _PLUGIN_MARKETPLACE
-    return max((path.stat().st_mtime for path in cache.glob("*/*/.codex-plugin/plugin.json")), default=None)
+    return codex_plugin_cache.last_installed_at(codex_runtime.codex_home() / "plugins" / "cache" / _PLUGIN_MARKETPLACE)
 
 
 def _out_of_time() -> bool:

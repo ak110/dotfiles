@@ -139,6 +139,28 @@ def test_audit_refused_as_full_is_not_a_failure_of_the_drain(
     assert supervisor.state.audit_failure_count == 0 and "WARNING" not in capsys.readouterr().out
 
 
+def test_audit_accepted_after_a_full_refusal_is_not_forgotten_by_the_drain(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    supervisor.state.audit_launching = True
+    supervisor.state.audit_started_at = NOW
+
+    def lost(_key: str, _arguments: object) -> Launch:
+        raise ValueError("起動の記録を照会できない")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "start", lambda _key, _arguments: Launch("full"))
+        supervisor.step(NOW + 10, "gen-1")
+        patch.setattr(ops, "start", lost)
+        supervisor.step(NOW + 20, "gen-1")
+    supervisor = sv.Supervisor(supervisor.directory, ops)
+    monkeypatch.setattr(ops, "launch_status", lambda _key: Launch("started", "audit-accepted"))
+    assert drain.request(supervisor.directory, NOW + 21, set())
+    supervisor.step(NOW + 30, "gen-1")
+    assert supervisor.state.audit_session == "audit-accepted"
+
+
 def test_items_left_without_a_worker_wake_the_orchestrator_hourly(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _draining(tmp_path, ops, Remains(0, (), ("処理中のWI: a.md",)))
     reminders = []

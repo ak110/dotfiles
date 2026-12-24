@@ -144,24 +144,13 @@ def _claude_entry_events(
         interrupt = _event("interrupt", json.dumps(entry, ensure_ascii=False))
         events.append(interrupt or {"kind": "interrupt", "text": "interrupt"})
 
-    attachment = entry.get("attachment")
-    if entry_type == "attachment" and isinstance(attachment, dict):
-        origin = attachment.get("origin")
-        if (
-            attachment.get("type") == "queued_command"
-            and isinstance(origin, dict)
-            and origin.get("kind") == "human"
-            and attachment.get("commandMode") != "task-notification"
-            and (prompt := _transcript.queued_prompt_text(attachment.get("prompt"))) is not None
-        ):
-            event = _event("user", prompt)
-            if event:
-                events.append(event)
-        elif (delivery := _transcript.queued_delegation_delivery(attachment)) is not None:
-            event = _event("user", delivery)
-            if event:
+    if entry_type == "attachment" and (queued := _transcript.queued_message(entry.get("attachment"))) is not None:
+        text, runtime_generated = queued
+        event = _event("user", text)
+        if event:
+            if runtime_generated:
                 event["runtime_generated"] = True
-                events.append(event)
+            events.append(event)
     if isinstance(message, dict):
         role = message.get("role")
         if entry_type == "user" and role == "user":

@@ -16,7 +16,7 @@ description: >
 `agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
 agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
 代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13と18の判定は同じ場所の`supervisor_explorer_support.py`にある。
-終了待ちの性質15〜17と19の判定・変異・範囲は試験ファイルにある。
+終了待ちの性質15〜17と19・20の判定・変異・範囲は試験ファイルにある。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
@@ -39,6 +39,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - `test_early_recovery_ends_the_claude_wait`も毎回実行する。
   後任を起動できずに待つ状態と、止まった会話の解除を待つ状態を初期値とし、2点検分の回復の有無と起動の結果を列挙する。
   どちらも、確認の起点の記録（`claude_rejection`）がある場合と、記録を書かない版の状態から起動し直した場合を調べる。
+- `test_audit_after_a_full_refusal_is_settled_by_the_drain`も毎回実行する。
+  監査役の起動が満員で断られた状態を初期値とし、次の起動の全ての結果の後に終了待ちを求める。
 - 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。
   失敗したときは、破れた性質ごとに最も短い反例を、点検ごとの経過時間・出来事・外部の操作の結果の列で示す。
 
@@ -125,6 +127,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 性質16: 担当が残る間と、残る仕事を照会できない間は止まらない | 仕掛かりの仕事と担当の結果を失う |
 | 性質17: 残る仕事がなくなれば、サービスを無効にし、オーケストレーターを残さずに止まる。解除の後は止まらず通常の巡回に戻る | 止まらずに利用枠を使い続けるか、PCの再起動で動き出すか、再開したつもりの場所が止まる |
 | 性質19: 終了待ちの間は、満員で断られて受付に記録のない起動の結果を尋ねない | 起動していない監査役を失敗と数え、不要な警告を出す |
+| 性質20: 受け付けられた監査役の起動は、終了待ちの間に結果を尋ねて引き取る（満員で断られた後に受け付けられ、応答を失った場合を含む） | 動いている監査役を誰も受け取らず、終了待ちが進まない |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。

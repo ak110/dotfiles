@@ -79,6 +79,12 @@ class _DrainExplorer(Explorer):
             child.trace = (*node.trace, label, "以後の外部の操作は全て成功")
             if child.world.new_work:
                 self.violate("性質15: 終了待ちの間に新しい仕事を始めた", child)
+            held = {child.state.audit_session, *(child.world.keys.get(key) for key in child.state.audit_abandoned)}
+            if any(
+                session.role == "audit" and session.status == "running" and session_id not in held
+                for session_id, session in child.world.sessions.items()
+            ):
+                self.violate("性質20: 受け付けられた監査役の起動の結果を尋ねずに捨てた", child)
             if child.world.asked_refused:
                 self.violate("性質19: 満員で断られた起動の結果を尋ね、失敗と数えた", child)
             orchestrators = [s for s in child.world.sessions.values() if s.role == "orchestrator" and s.status == "running"]
@@ -269,6 +275,26 @@ def test_early_recovery_ends_the_claude_wait(
     assert not explorer.violations, _report(explorer)
     assert ("なし", "Claudeの枠が早く回復") in launched
     assert ("なし", "なし") not in launched
+
+
+def test_audit_after_a_full_refusal_is_settled_by_the_drain(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
+    monkeypatch.setattr(periodic, "JOBS", _JOBS)
+    explorer = _DrainExplorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    node = Node(explorer.supervisor.state, World(), ())
+    explorer.step(node)
+    key = f"audit:{node.state.audit_attempt}"
+    node.state.audit_launching = node.state.audit_refused_full = True
+    node.state.audit_started_at = node.world.now
+    node.world.refused_full.add(key)
+    answered = set()
+    for child, _outcome, choices in explorer.branches(node, ADVANCES[0], "なし", limit=2):
+        explorer.judge(child)
+        answered.update(label for label, _, _ in choices.taken if label.startswith(f"start {key}"))
+        explorer.probe_drain(child, busy=False, failures=False)
+    assert not explorer.violations, _report(explorer)
+    assert {f"start {key}=full", f"start {key}=lost-response"} <= answered
 
 
 def _explore(

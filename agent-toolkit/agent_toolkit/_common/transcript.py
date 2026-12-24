@@ -37,6 +37,23 @@ def queued_delegation_delivery(attachment: dict[str, typing.Any]) -> str | None:
     return prompt if prompt is not None and message_format.delegation_delivery_body(prompt) is not None else None
 
 
+def queued_message(attachment: object) -> tuple[str, bool] | None:
+    """作業中に届いた、人の発話か委譲元の追送の本文と、委譲元の追送かを返す。 pyfltr: allow-comment(判断の理由)"""
+    if not isinstance(attachment, dict):
+        return None
+    origin = attachment.get("origin")
+    if (
+        attachment.get("type") == "queued_command"
+        and isinstance(origin, dict)
+        and origin.get("kind") == "human"
+        and attachment.get("commandMode") != "task-notification"
+        and (prompt := queued_prompt_text(attachment.get("prompt"))) is not None
+    ):
+        return prompt, False
+    delivery = queued_delegation_delivery(attachment)
+    return None if delivery is None else (delivery, True)
+
+
 def read_transcript_bytes(transcript_path: str, *, offset: int = 0) -> bytes | None:
     try:
         with pathlib.Path(transcript_path).open("rb") as stream:

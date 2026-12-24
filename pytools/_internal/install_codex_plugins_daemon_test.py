@@ -1,4 +1,6 @@
+import os
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
@@ -6,6 +8,7 @@ import pytest
 
 from pytools._internal import (
     codex_hook_trust,
+    codex_plugin_cache,
     codex_processes,
     install_codex_plugins,
 )
@@ -34,6 +37,36 @@ def test_plugin_update_leaves_the_daemon_to_the_restart_step(plugin_env: Path, m
     assert [notice.command for notice in outcome.notices] == ["/hooks"]
     assert "SessionStart" in outcome.notices[0].message
     assert calls == [["plugin", "add", "agent-toolkit@ak110-dotfiles"]]
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_installation_time_is_when_the_version_became_usable(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, staged: bool
+) -> None:
+    cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles"
+    manifest = cache / "agent-toolkit/1.2.3/.codex-plugin/plugin.json"
+
+    def install() -> None:
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text("{}", encoding="utf-8")
+        os.utime(manifest, (1000.0, 1000.0))
+
+    def command(args: list[str]) -> bool:
+        if args[:2] == ["plugin", "add"]:
+            install()
+        return True
+
+    if staged:
+        shutil.rmtree(cache / "agent-toolkit/1.2.3")
+        monkeypatch.setattr(install_codex_plugins, "_stage_update", lambda *_args, **_kwargs: install())
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
+    monkeypatch.setattr(install_codex_plugins, "_command", command)
+    before = time.time() - 2
+
+    assert install_codex_plugins.run().changed
+
+    installed_at = codex_plugin_cache.last_installed_at(cache)
+    assert installed_at is not None and installed_at >= before
 
 
 def test_plugin_update_omits_trust_notice_when_hooks_are_not_registered(

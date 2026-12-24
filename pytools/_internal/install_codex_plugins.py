@@ -380,6 +380,7 @@ def _sync_local_plugin(
             _stage_update(root, destination, plugin_id, toolkit_plugin=toolkit_plugin)
         else:
             _install_directly(cache_root, saved_root, version, plugin_id, toolkit_plugin=toolkit_plugin)
+        codex_plugin_cache.stamp_installed(destination)
         if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
             if toolkit_plugin:

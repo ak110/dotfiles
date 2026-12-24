@@ -205,6 +205,8 @@ def _codex_detail_events(line: int, entry: dict[str, Any], budget: _DetailBudget
 
 
 def _message_texts(entry: dict[str, Any]) -> list[tuple[str, str]]:
+    if entry.get("type") == "attachment" and (queued := _transcript.queued_message(entry.get("attachment"))) is not None:
+        return [("user", queued[0])] if queued[0].strip() else []
     message = entry.get("message")
     if (
         isinstance(message, dict)
