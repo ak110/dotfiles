@@ -10,7 +10,6 @@ import json
 import logging
 import pathlib
 import stat
-import threading
 from collections.abc import Generator, Iterator, Mapping
 from typing import Any, NotRequired, TypedDict, cast
 
@@ -139,85 +138,10 @@ def mark_published(path: pathlib.Path, end: ResultEnd) -> None:
         marker.touch()
 
 
-_RESULT_END_CACHE_LIMIT = 256
-_RESULT_END_CACHE_LOCK = threading.Lock()
-_RESULT_END_CACHE: dict[pathlib.Path, tuple[tuple[int, int, int], ResultEnd | None, str | None]] = {}
-
-
-def _cached_result_end(candidate: pathlib.Path) -> tuple[bool, ResultEnd | None, str | None]:
-    """結果ファイルの`stat()`が不変ならJSON読み直しを省き、`(実在, ResultEnd, 読取失敗理由)`を返す。  pyfltr: allow-comment"""
-    try:
-        info = candidate.stat()
-    except FileNotFoundError:
-        with _RESULT_END_CACHE_LOCK:
-            _RESULT_END_CACHE.pop(candidate, None)
-        return False, None, None
-    except OSError as error:
-        return True, None, f"{candidate}: {error}"
-    stamp = info.st_ino, info.st_mtime_ns, info.st_size
-    with _RESULT_END_CACHE_LOCK:
-        cached = _RESULT_END_CACHE.get(candidate)
-        if cached is not None and cached[0] == stamp:
-            return True, cached[1], cached[2]
-    try:
-        payload = _read(candidate)
-    except _UnreadableResult as error:
-        entry: tuple[tuple[int, int, int], ResultEnd | None, str | None] = (stamp, None, str(error))
-        found = True
-    else:
-        if payload is None:
-            with _RESULT_END_CACHE_LOCK:
-                _RESULT_END_CACHE.pop(candidate, None)
-            return False, None, None
-        entry = (stamp, result_end(payload), None)
-        found = True
-    with _RESULT_END_CACHE_LOCK:
-        if len(_RESULT_END_CACHE) >= _RESULT_END_CACHE_LIMIT and candidate not in _RESULT_END_CACHE:
-            _RESULT_END_CACHE.pop(next(iter(_RESULT_END_CACHE)))
-        _RESULT_END_CACHE[candidate] = entry
-    return found, entry[1], entry[2]
-
-
-def result_state(path: pathlib.Path, end: ResultEnd, *, inspect_only: bool = False) -> result_types.ResultState:
-    marker = _published(path, end)
-    if inspect_only:
-        try:
-            metadata = marker.lstat()
-        except FileNotFoundError:
-            published = False
-        except OSError:
-            return "unreadable"
-        else:
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != 0:
-                return "unreadable"
-            published = True
-    else:
-        published = marker.exists()
-    unreadable: list[str] = []
-    candidates = (path.with_suffix(f".{_suffix(end)}.json"), path)
-    for candidate in candidates:
-        found, observed_end, error = _cached_result_end(candidate)
-        if not found:
-            continue
-        if error is not None:
-            unreadable.append(error)
-            continue
-        if inspect_only and observed_end != end and (candidate == candidates[0] or observed_end is None):
-            return "unreadable"
-        if observed_end == end:
-            if not published and not inspect_only:
-                mark_published(path, end)
-            return "published"
-    if unreadable and (published or candidates[0].exists()):
-        return "unreadable"
-
-    return "consumed" if published else "unpublished"
-
-
 def turn_result_state(path: pathlib.Path, turn_seq: int) -> result_types.ResultState:
     """終了時刻を知らない側が、そのturnの結果を公開したか・回収済みか・読めるかを返す。  pyfltr: allow-comment
 
-    公開の印ごとに、終了別の原本（`<session>.<印>.json`）と通常名の原本を`result_state`の読取だけの判定と同じ基準で調べる。
+    公開の印ごとに、終了別の原本（`<session>.<印>.json`）と通常名の原本を、印も原本も変えずに調べる。
     原本が無いか、通常名の原本が終了識別の揃った別の終了なら回収済みとし、
     原本が読めないか、通常名の原本の終了識別が欠けるか、終了別の原本の識別が印と違えば`unreadable`を返す。
     """

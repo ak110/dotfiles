@@ -1,9 +1,9 @@
-"""所有サーバーを失った実行中のsessionの診断と委譲先CLIの停止、所有者のいない他ルートからの通知・終了時の結果の回収。
+"""所有サーバーを失った実行中のsessionの診断と、所有者のいない他ルートからの通知・終了時の結果の回収。
 pyfltr: allow-comment
 
 所有サーバーを失った実行中とは、生存の印が有効な状態ファイルがsessionを載せておらず、登録簿の記録プロセスのうち
 委譲先CLIが実在する状態である。判定は`session_registry.running_ownership`へ集約し、本モジュールはその結果を
-照会の応答・案内と停止の操作へコピーする。
+照会の応答と案内へコピーする。
 
 通知と終了時の結果は、委譲先の起動時のルート（所有サーバーのルート）へ届く。Codexを親とするMCPサーバーは起動単位ごとに
 別のルートへ結び付くため、委譲元のサーバーが替わると届いた先を新しいサーバーが読まなくなる。
@@ -14,7 +14,6 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
 import pathlib
 from collections.abc import Iterator
@@ -77,13 +76,6 @@ class OwnerLost:
             "owner_root_session_id": resolution.owner_root_session_id,
             "stranded_notice_count": self.stranded_notice_count,
         }
-
-    def message(self) -> str:
-        return (
-            f"error.recovery=owner_lost: {self.session_id}; the owning agents_server no longer publishes this session, "
-            "and the delegate CLI running the turn is still alive; "
-            + json.dumps(self.diagnostics(), ensure_ascii=False, separators=(",", ":"))
-        )
 
 
 def diagnose(

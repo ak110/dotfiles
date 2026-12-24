@@ -157,7 +157,11 @@ async def test_only_a_launch_whose_reply_is_awaited_gives_up_waiting_for_a_slot(
                 return await start_explore(asker, caller)
 
         task = asyncio.create_task(launch())
-        await asyncio.wait({task}, timeout=20 if awaited else 0.5)
+        if awaited:
+            await asyncio.wait({task}, timeout=20)
+        async with asyncio.timeout(20):
+            while len(requests) < 2:
+                await asyncio.sleep(0.01)
         assert requests == [(True, 0.1), (not handoff, 0.1 if awaited else None)]
         if awaited:
             with pytest.raises(ActionableError, match="担当を起動していない: 試験"):
