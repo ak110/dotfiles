@@ -26,6 +26,7 @@ from agent_toolkit._common import runtime_environment, storage_locations
 IDLE_SECONDS = 300.0
 """処理中の要求がないまま、ツールのプロセスを残す時間。  pyfltr: allow-comment"""
 _EXIT_SECONDS = 10.0
+_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
 
 
 class _Request(NamedTuple):
@@ -146,7 +147,7 @@ class Door:
                 return
             self._used_at = time.monotonic()
             try:
-                worker = self._running(replay=method != "initialize")
+                worker = self._running(replay=method != "initialize" and not _handshake_free(params))
                 if expects_answer:
                     self._pending[identifier] = _Request(worker, message, key)
                 worker.send(message)
@@ -253,6 +254,16 @@ def _not_executed(label: str, reason: str) -> str:
         f"MCPのツールを動かすプロセスを始められず、{label}は実行していません（{reason}）。\n"
         "次の操作: 同じ操作を`atk agents`で行う。更新で古い配布物が消えた後も続く時は、新しい会話を開くと直る"
     )
+
+
+def _handshake_free(params: Mapping[str, Any]) -> bool:
+    """2026-07-28の版からの、初期化を使わない方式の要求かを返す。  pyfltr: allow-comment
+
+    ツールのプロセスは、最初に受けた要求で接続の方式を決め、以後はもう一方の方式の要求を断る。
+    この方式の会話でも、ホストが先に`initialize`を試して断られていることがあるので、要求の形で見分ける。
+    """
+    metadata = params.get("_meta")
+    return isinstance(metadata, dict) and _PROTOCOL_VERSION in metadata
 
 
 def _answered(line: bytes) -> dict[str, Any]:

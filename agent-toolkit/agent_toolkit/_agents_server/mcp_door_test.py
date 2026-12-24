@@ -31,6 +31,7 @@ _WORKER = textwrap.dedent(
     if (record.parent / "broken").exists():
         sys.exit(3)
     initialized = False
+    handshake = None
     for line in sys.stdin:
         message = json.loads(line)
         with record.open("a", encoding="utf-8") as stream:
@@ -38,7 +39,16 @@ _WORKER = textwrap.dedent(
         method = message.get("method")
         if method == "initialize":
             initialized = True
-        tool = (message.get("params") or {}).get("name")
+        params = message.get("params") or {}
+        tool = params.get("name")
+        envelope = "io.modelcontextprotocol/protocolVersion" in params.get("_meta", {})
+        if "id" in message:
+            # mcpの`serve_dual_era_loop`と同じく、最初の要求が接続の方式を決める。
+            handshake = not envelope if handshake is None else handshake
+            if handshake == envelope:
+                error = {"code": -32600, "message": "wrong era"}
+                print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "error": error}), flush=True)
+                continue
         if tool == "crash":
             os._exit(7)
         if "id" in message and tool != "slow":
@@ -179,6 +189,25 @@ def test_an_idle_worker_stops_and_the_next_request_sees_an_initialized_one(tmp_p
         assert answer["result"]["pid"] != first and answer["result"]["initialized"]
         sent = [row["message"]["method"] for row in host.records() if row.get("pid") == answer["result"]["pid"]]
         assert sent == ["initialize", "notifications/initialized", "tools/call"]
+
+
+def test_a_connection_that_refused_the_handshake_works_after_the_worker_stops(tmp_path: pathlib.Path) -> None:
+    """会話`106c5c44`（2026-12-24）は、断られた初期化を休止の後に送り直され、以後の全ての呼び出しを断られた。
+
+    pyfltr: allow-comment
+    """
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+    with _Host(tmp_path, idle=0.2) as host:
+        host.send("server/discover", 1, _meta=envelope)
+        first = host.receive()["result"]["pid"]
+        host.send("initialize", 2)
+        assert host.receive()["id"] == 2
+        _wait_ended(first)
+        host.send("tools/call", 3, name="list", _meta=envelope)
+        second = host.receive()["result"]["pid"]
+        assert second != first
+        sent = [row["message"]["method"] for row in host.records() if row.get("pid") == second]
+        assert sent == ["tools/call"]
 
 
 def test_a_running_request_keeps_the_worker_beyond_the_idle_limit(tmp_path: pathlib.Path) -> None:
