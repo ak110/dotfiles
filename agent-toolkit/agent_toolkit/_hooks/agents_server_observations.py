@@ -5,6 +5,8 @@
 PostToolUseがagents_serverのMCPツールと`atk agents wait`の実行結果を本モジュールで記録し、
 Stopの未観測作業の警告（`agents_server_session_advisor`）・Stopの継続判定（`background_tasks`）・
 PreToolUseの続行判定（`pretooluse/agent_checks`）が同じ記録を本モジュールで読む。
+runnerで動く担当は、記録からは呼出主体だけを使い、受け取るものが残るかを担当のDBで決める。
+待機の実行は受け取りの証拠にならず、待機が期限で終わった担当も、受け取り済みと扱うと結果を失うためである。
 記録の形を知るモジュールを1つにし、書き手と読み手の食い違いを防ぐ。
 """
 
@@ -21,8 +23,15 @@ from agent_toolkit._common import agents_server_tools
 
 # 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
 lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_body_observation, wait_targets
+lazy from agent_toolkit._common import (
+    agents_db,
+    send_delivery_ids,
+    session_launchers,
+    session_registry,
+    state_paths,
+    task_documents,
+)
 lazy from agent_toolkit._common import delegated_session as _delegated_session
-lazy from agent_toolkit._common import send_delivery_ids, session_launchers, session_registry, state_paths, task_documents
 lazy from agent_toolkit._common.file_lock import acquire_lock, release_lock
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -817,13 +826,15 @@ def _pending_owned_observations(state: dict, owner_agent_id: str, conversation_i
     sessions = state.get(_AGENTS_SERVER_SESSION_STATE_KEY)
     if not isinstance(sessions, dict):
         return
-    for session_id, record in sessions.items():
-        if (
-            not isinstance(session_id, str)
-            or not isinstance(record, dict)
-            or record.get("pending_observation") is not True
-            or record.get("owner_agent_id") != owner_agent_id
-        ):
+    owned = {
+        session_id: record
+        for session_id, record in sessions.items()
+        if isinstance(session_id, str) and isinstance(record, dict) and record.get("owner_agent_id") == owner_agent_id
+    }
+    runner_agents = {session_id for session_id in owned if agents_db.is_agent_id(session_id)}
+    yield from agents_db.awaited_ids(runner_agents)
+    for session_id, record in owned.items():
+        if session_id in runner_agents or record.get("pending_observation") is not True:
             continue
         reference = record.get("wait_result_run")
         if (

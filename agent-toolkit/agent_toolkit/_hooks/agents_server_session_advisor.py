@@ -4,6 +4,7 @@
 新しい作業を発生させる。実行中turnへの`steered`配送は新しい作業の発生に含めない。
 PostToolUseがその応答と呼出主体を`agents_server_sessions`へ記録し、
 本フックは`pending_observation`が真で、呼出主体が一致する記録を警告対象にする。
+runnerで動く担当は、`pending_observation`でなく、担当のDBに受け取るものが残るかで決める。
 観測を試みた後にも同じ主体の待機対象登録へ残る実行中sessionは、既存の登録簿から別に解決する。
 有効なCLI待機も同sessionの自動再開もなければ、現在の待機を継続する非遮断の案内を返す。
 応答待ちの警告は同じ返却について1回だけ届ける。
@@ -38,6 +39,7 @@ from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, resolve_notice, s
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import wait_statement_target
+lazy from agent_toolkit._common import agents_db
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common.completion_exit import conversation_tool_blocks
 lazy from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX, reference_path
@@ -222,8 +224,8 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText |
         if isinstance(sessions, dict) and any(
             isinstance(record, dict)
             and record.get("owner_agent_id") == owner_agent_id
-            and record.get("pending_observation") is False
-            for record in sessions.values()
+            and (record.get("pending_observation") is False or agents_db.is_agent_id(identifier))
+            for identifier, record in sessions.items()
         ):
             # 観測・破棄の証拠でだけ解除し、下の一時的な観測所有・待機表明では保持する。
             resolve_notice(session_id, _HOOK_ID, "evaluate", subject=owner_agent_id)

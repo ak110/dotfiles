@@ -44,11 +44,7 @@ def targets(root: str, writer: str, recipient: str | None, state_root: Any = Non
     if not agents_db.exists(state_root):
         return []
     with agents_db.connect(state_root) as connection:
-        return [
-            row["id"]
-            for row in _owned(connection, root, writer, recipient, parent)
-            if agents_db.working(connection, row) or agents_db.pending_reports(connection, [row["id"]])
-        ]
+        return [row["id"] for row in _owned(connection, root, writer, recipient, parent) if agents_db.awaited(connection, row)]
 
 
 def collect(agent_ids: list[str], result_row: ResultRow, record: Record, state_root: Any = None) -> int | None:

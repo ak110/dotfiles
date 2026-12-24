@@ -82,7 +82,7 @@ def pending_conversations(state_root: pathlib.Path | None = None) -> set[str]:
     """`pending_session_ids`に、未終了か結果が未回収のrunnerの担当の会話と、その親を加える。  pyfltr: allow-comment"""
     pending = pending_session_ids(state_root)
     known = conversation_entries(state_root)
-    waiting = [name for name, agent in runner_conversations(state_root).items() if agent.working or agent.uncollected]
+    waiting = [name for name, agent in runner_conversations(state_root).items() if agent.awaited]
     while waiting:
         name = waiting.pop()
         if name in pending:

@@ -189,6 +189,8 @@ CHECKS = (
         "runner-agent",
         targets=(
             "agent-toolkit/agent_toolkit/_common/agents_db.py",
+            "agent-toolkit/agent_toolkit/_common/agents_db_reads.py",
+            "agent-toolkit/agent_toolkit/_common/agents_db_storage.py",
             f"{_SERVER}/runner.py",
             f"{_SERVER}/conversation_inputs.py",
             f"{_SERVER}/runner_wait.py",

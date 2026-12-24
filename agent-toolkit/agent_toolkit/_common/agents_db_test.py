@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import functools
 import pathlib
 import signal
@@ -11,7 +12,7 @@ import threading
 
 import pytest
 
-from agent_toolkit._common import agents_db, session_launchers, session_registry
+from agent_toolkit._common import agents_db, agents_db_storage, session_launchers, session_registry
 
 
 def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
@@ -171,3 +172,117 @@ def test_first_database_is_created_by_many_starts_at_once(tmp_path: pathlib.Path
         with concurrent.futures.ThreadPoolExecutor(8) as executor:
             list(executor.map(functools.partial(start, tmp_path / str(attempt)), range(8)))
         assert len(agents_db.rows(state_root=tmp_path / str(attempt))) == 8
+
+
+def _unversioned(root: pathlib.Path) -> None:
+    """番号を持たない版が作り、会話の一覧もまだないDBを置く。  pyfltr: allow-comment"""
+    path = agents_db.database_path(root)
+    path.parent.mkdir(parents=True)
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.executescript(agents_db_storage._SCHEMA)
+        connection.execute("DROP TABLE conversations")
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+
+
+def test_unversioned_database_is_upgraded_once_and_keeps_its_agents(tmp_path: pathlib.Path) -> None:
+    _unversioned(tmp_path)
+    with contextlib.closing(sqlite3.connect(agents_db.database_path(tmp_path), isolation_level=None)) as old:
+        old.row_factory = sqlite3.Row
+        _create(old, "a2-old")
+        ready = threading.Barrier(8)
+
+        def open_together(number: int) -> int:
+            ready.wait()
+            with agents_db.connect(tmp_path) as connection:
+                _create(connection, f"a2-{number}")
+                return agents_db_storage._schema_version(connection)
+
+        with concurrent.futures.ThreadPoolExecutor(8) as executor:
+            assert set(executor.map(open_together, range(8))) == {agents_db_storage.SCHEMA_VERSION}
+        # 更新の前から開いたままの古い版も、同じDBへ書き続けられる。  # pyfltr: allow-comment
+        _create(old, "a2-old-later")
+    assert len(agents_db.rows(state_root=tmp_path)) == 10
+
+
+def test_newer_database_stays_usable_and_keeps_its_version(tmp_path: pathlib.Path) -> None:
+    newer = agents_db_storage.SCHEMA_VERSION + 1
+    with agents_db.connect(tmp_path) as connection:
+        connection.execute("ALTER TABLE agents ADD COLUMN added TEXT")
+        connection.execute("ALTER TABLE messages ADD COLUMN added INTEGER NOT NULL DEFAULT 0")
+        connection.execute("ALTER TABLE settings ADD COLUMN added TEXT")
+        connection.execute(f"PRAGMA user_version={newer}")
+    with agents_db.connect(tmp_path) as connection:
+        _create(connection)
+        agents_db.set_setting(connection, "key", "value")
+        agents_db.finish_turn(connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        assert agents_db.result_waiting(connection, "a2-one")
+        assert agents_db.setting(connection, "key") == "value"
+        assert agents_db_storage._schema_version(connection) == newer
+
+
+def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) -> None:
+    """登録簿の形、一覧、待機、hookの読み方のどれでも、稼働と受け取りの答えがそろう。  pyfltr: allow-comment"""
+
+    def seen() -> tuple[session_registry.Phase, bool]:
+        phase = session_registry.resolve("a2-one", state_root=tmp_path).phase
+        (agent,) = agents_db.launched(tmp_path)
+        assert agent.working is (phase in session_registry.ACTIVE_PHASES)
+        assert agents_db.awaited_ids(["a2-one", "a2-none"], tmp_path) == ({"a2-one"} if agent.awaited else set())
+        return phase, agent.awaited
+
+    phases = session_registry.Phase
+    with agents_db.connect(tmp_path) as connection:
+        _create(connection)
+        assert seen() == (phases.RUNNING, True)
+        # ロックを持つrunnerがいない間も、次のrunnerが続けるので終わりとしない。  # pyfltr: allow-comment
+        agents_db.update(connection, "a2-one", state="active", conv_id="first", resume={}, row={"turn_seq": 1})
+        assert not agents_db.held(agents_db.lock_name("a2-one"), tmp_path)
+        assert seen() == (phases.RUNNING, True)
+        opening = agents_db.opening_request(connection, "a2-one")
+        assert opening is not None
+        agents_db.finish_turn(
+            connection, "a2-one", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"}, answers={opening: {}}
+        )
+        assert seen() == (phases.ENDED, True)
+        agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-one"])])
+        assert seen() == (phases.ENDED, False)
+        for kind, expected in (("effort", phases.ENDED), ("interrupt", phases.ENDED), ("send", phases.RUNNING)):
+            number = agents_db.post(connection, "a2-one", kind, {"prompt": "続き"})
+            assert number is not None
+            assert seen() == (expected, expected is phases.RUNNING)
+            agents_db.answer(connection, number, {"delivery": "reply_started"})
+        replacement = agents_db.request_replacement(
+            connection,
+            "a2-one",
+            {},
+            owner_root="root",
+            owner_writer="root.json",
+            launcher="launcher",
+            parent_id=None,
+            caller=None,
+            plugin_root="/plugin",
+        )
+        assert replacement is not None
+        assert seen() == (phases.RUNNING, True)
+        agents_db.update(connection, "a2-one", state="closed")
+        assert seen() == (phases.STOPPED, False)
+
+
+def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection, agents_db.connect(tmp_path) as other:
+        _create(connection)
+        modes: list[str] = []
+        connection.set_trace_callback(lambda sql: modes.append(sql.rpartition("=")[2]) if "synchronous=" in sql else None)
+        agents_db.update(connection, "a2-one", synced=False, row={"turn_seq": 1, "label": "途中"})
+        assert modes == ["NORMAL", "2"]
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        selected = agents_db.agent(other, "a2-one")
+        assert selected is not None
+        assert "途中" in selected["row"]
+        with pytest.raises(sqlite3.IntegrityError):
+            agents_db.update(connection, "a2-one", synced=False, state=None)
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        modes.clear()
+        agents_db.update(connection, "a2-one", row={"turn_seq": 1})
+        assert modes == []

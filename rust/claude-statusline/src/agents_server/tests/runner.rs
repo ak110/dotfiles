@@ -3,7 +3,8 @@ use rusqlite::{params, Connection};
 
 /// 表の形の持ち主はPython側なので、その定義をそのまま使って作る。  pyfltr: allow-comment
 fn schema() -> &'static str {
-    let source = include_str!("../../../../../agent-toolkit/agent_toolkit/_common/agents_db.py");
+    let source =
+        include_str!("../../../../../agent-toolkit/agent_toolkit/_common/agents_db_storage.py");
     let (_, rest) = source.split_once("_SCHEMA = \"\"\"").unwrap();
     rest.split_once("\"\"\"").unwrap().0
 }

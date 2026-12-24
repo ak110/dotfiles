@@ -8,7 +8,7 @@ import re
 import pytest
 
 from agent_toolkit._agents_server import continuation_wait
-from agent_toolkit._common import session_registry, session_state, state_paths, task_documents
+from agent_toolkit._common import agents_db, session_registry, session_state, state_paths, task_documents
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._hooks import agents_server_observations, notice, stop
 from agent_toolkit._hooks import agents_server_session_advisor as advisor
@@ -801,3 +801,53 @@ def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
     assert "awaiting" in advisor.compact_wait_notice("owner", "main")
     turn_seq = 2
     assert advisor.evaluate(payload) == first
+
+
+def test_runner_agent_is_pending_until_the_wait_hands_over_its_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    """待機の実行の有無によらず、担当のDBに受け取るものが残る間だけ警告する。  pyfltr: allow-comment"""
+    monkeypatch.setattr(advisor, "_notice", lambda item, **_kwargs: item.body)
+    attempted = False
+
+    def warned() -> bool:
+        session_state.update_state(
+            "owner",
+            lambda state: {
+                **state,
+                "agents_server_sessions": {
+                    "a2-child": {"owner_agent_id": "main", "pending_observation": not attempted},
+                    "a2-other": {"owner_agent_id": "subagent", "pending_observation": True},
+                },
+            },
+        )
+        decision, body = advisor.evaluate(json.dumps({"session_id": "owner"}))
+        assert "a2-other" not in body
+        return decision == "notify" and "a2-child" in body
+
+    with agents_db.connect() as connection:
+        for agent_id in ("a2-child", "a2-other"):
+            agents_db.create(
+                connection,
+                agent_id=agent_id,
+                owner_root="owner",
+                owner_writer="root.json",
+                launcher="owner",
+                parent_id=None,
+                cwd="/work",
+                caller={"environment": {}},
+                plugin_root="/plugin",
+                launch={"mode": "explore"},
+                row={"turn_seq": 1},
+            )
+        assert warned()
+        attempted = True
+        assert warned()
+        opening = agents_db.opening_request(connection, "a2-child")
+        assert opening is not None
+        agents_db.finish_turn(
+            connection, "a2-child", turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"}, answers={opening: {}}
+        )
+        assert warned()
+        agents_db.consume(connection, [row["id"] for row in agents_db.pending_reports(connection, ["a2-child"])])
+        assert not warned()
+        attempted = False
+        assert not warned()
