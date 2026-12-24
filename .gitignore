@@ -249,3 +249,6 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 .testscope/
+
+# 検査ツール（package.json）の導入先
+/node_modules/

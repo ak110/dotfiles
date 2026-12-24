@@ -36,7 +36,9 @@ workerの最初の受信・送信を一時停止し、通信中に別の主体�
 この列挙は、指定した停止位置に各主体が1回だけ更新する場合に限る。
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
 
-`background_sync_refused_test.py`は、裏の同期のpushをremoteが拒否した後の送り直し（参照のロック、上流の連続した前進、恒久的な拒否、一時的な通信障害による拒否、待つ間の停止要求）を確かめる。
+`background_sync_refused_test.py`は、裏の同期のpushをremoteが拒否した後の送り直し（参照のロック、上流の連続した前進、恒久的な拒否、一時的な通信障害による拒否）を確かめる。
+`atk serve`の定期の同期は、先端を照会し、変化があれば同じworkerを始めるだけなので列挙しない。
+照会・受信・rebase・送信の途中でサービスが止まっても次の同期が人の操作なしで終わることは、`serve/periodic_sync_test.py`で確かめる。
 
 ```bash
 cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file git_sync_interleaving_test.py
@@ -73,19 +75,15 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   非同期のAは`wi_sync.local_save(True)`を使う。
   Wは同じcloneの`background_sync.run`を1回実行する。
   `atk serve`の`Operations`も`Storage(local_only=True)`で変更を確定する。
-  `periodic-external`と`periodic-conflict`では、下表の`worker-external`と`worker-conflict`のWだけを定期同期に替える。
-  通常cloneの定期同期では先端を照会し、変更があれば一時領域へ受信して再照会する。
-  作業側への取り込みと追跡refの更新には共有ロックが要る。
-  停止要求は列挙に含めず、`serve/periodic_sync_test.py`で共有ロック・照会・受信・再照会の待機と書き込みを分けて確かめる。
-  明示同期も同じGit同期と排他の関数を使う。
+  明示同期も同じ取り込み・送り直し・排他の関数を使う。
 - 対象の関数は次のとおりである。
-  - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`_recover_matching_tree_divergence`、`_recover_redundant_divergence`、`ensure_not_rebasing`。
-  - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_mergeable_rebase`。
-  - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
+  - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`ensure_not_rebasing`。
+  - 上流の取り込みを全ての経路で担う`git_sync.integrate_upstream`と、送り直しを担う`git_sync.push_with_retry`、止まったrebaseを続ける`continue_mergeable_rebase`。
+  - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`redundant_terminal_divergence`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/archive_merge.py`の`resolve`（退避・再開と重なって競合したWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
   - `wi/entry_merge.py`の`merge`（競合したWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
-  - `wi/background_sync.py`の`run`、同期専用refまたは一時領域への受信、排他中の統合、確定したOIDの送信。
+  - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の統合、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
   その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。
@@ -202,10 +200,10 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 次の一覧のうち、`reopened-stays-archived`までの7つは変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
 `last-mark-wins`・`kept-to-one-place`・`follower-by-own-mark`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
-- `rebase-prefers-local`: `git_sync._rebase_onto_upstream`を、rebaseのコマンドへ`-Xtheirs`を加えるGitの実行関数を元の関数へ渡す版へ差し替える。
+- `rebase-prefers-local`: `git_sync.integrate_upstream`を、rebaseのコマンドへ`-Xtheirs`を加えるGitの実行関数を元の関数へ渡す版へ差し替える。
   期待する失敗は、`conflict`の10通り目で本書「性質と害」の性質2（内容の衝突で止まる）が破れることである。
-- `unlocked-periodic-tracking`: 定期同期の受信時に排他の外で追跡refを読み直す。
-  `periodic-external`で性質「共有cloneの操作はロックの内側」が破れる。
+- `unlocked-worker-tracking`: 裏の同期の受信時に排他の外で追跡refを読む。
+  `worker-external`で性質「共有cloneの操作はロックの内側」が破れる。
 - `merge-takes-local`: `entry_merge.merge`を、手元の内容をそのまま返す版へ差し替える。
   `merge`で性質2（合成した時は両方の更新が残る）が破れる。
 - `shared-attachment-total`: 添付の保存のたびに、全WIで1つのファイルも書き換える。

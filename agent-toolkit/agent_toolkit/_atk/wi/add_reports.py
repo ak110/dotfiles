@@ -227,41 +227,16 @@ def check_run_report_sync(
             return RunReportGap("報告用UWIの保存先を確認できない", {"path": read_errors[0].filename})
         repaired = matched == 1 and len(unsaved) == 1
         if repaired:
-            if remote_revision is not None and _git_command.output(["rev-parse", "HEAD"], private_notes) != remote_revision:
-                return RunReportGap("報告の回復を保留", {"理由": "HEADがリモート先端と異なるため、通常の同期が必要"})
-            stage = "commit"
             try:
                 _wi_sync.commit_and_push(private_notes, "chore: 振り返りbatchの報告を同期", unsaved, skip_push=True)
-                if remote_revision is not None:
-                    stage = "push"
-                    head = _git_command.output(["rev-parse", "HEAD"], private_notes)
-                    parents = _git_command.output(["rev-list", "--parents", "-n", "1", head], private_notes).split()
-                    if parents != [head, remote_revision]:
-                        return RunReportGap("報告の回復を保留", {"理由": "報告1件のcommitだけを確認できない"})
-                    _git_command.run(
-                        [
-                            "push",
-                            "--no-follow-tags",
-                            "--recurse-submodules=no",
-                            f"--force-with-lease={merge_ref}:{remote_revision}",
-                            remote,
-                            f"{head}:{merge_ref}",
-                        ],
-                        private_notes,
-                        check=True,
-                        capture_output=True,
-                        text=True,
-                        timeout=30,
-                    )
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                 stderr = getattr(error, "stderr", None)
                 if isinstance(stderr, bytes):
                     stderr = stderr.decode("utf-8", errors="replace")
                 message = redact_secrets(stderr or str(error))[-2000:]
-                return RunReportGap("報告の回復に失敗", {"段階": stage, "診断": message})
+                return RunReportGap("報告の回復に失敗", {"段階": "commit", "診断": message})
     if repaired:
-        if local_only:
-            background_sync.finish_local_save(private_notes, 0, skip=False)
+        background_sync.finish_local_save(private_notes, 0, skip=False)
         return check_run_report_sync(
             private_notes, run_id=run_id, local_only=local_only, weekly_slot=weekly_slot, synced_names=synced_names
         )
