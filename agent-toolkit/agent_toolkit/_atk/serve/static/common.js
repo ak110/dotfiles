@@ -525,7 +525,9 @@ export function createReadRecovery(signal, attempt) {
     }
   }
   document.addEventListener("visibilitychange", () => {
-    if (failures > 0 && document.visibilityState === "visible") void run();
+    if (document.visibilityState !== "visible" || !failures) return;
+    failures = 0;
+    void run();
   }, {signal});
   return run;
 }

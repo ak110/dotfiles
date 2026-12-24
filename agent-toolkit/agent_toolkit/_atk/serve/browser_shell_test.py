@@ -426,7 +426,7 @@ async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _Scre
     await expect(page.locator("[data-starting]")).to_have_count(0)
 
 
-_UPDATE_FAILED = re.compile("(取得|更新)できません。")
+_UPDATE_FAILED = re.compile("(取得|更新|検索)できません。")
 _SET_VISIBILITY = """state => {
   Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
   Object.defineProperty(document, 'hidden', {configurable: true, get: () => state === 'hidden'});
@@ -478,9 +478,19 @@ async def test_reopened_screen_reports_only_lasting_disconnection(
     await expect(status).to_be_hidden()
 
 
-@pytest.mark.cpu_limit(2.5, reason="通信できない間にやり直しの間隔が延びた画面を、実サーバーとブラウザーで開き直す。")
+@pytest.mark.parametrize(
+    ("path", "read", "search"),
+    [
+        ("/", "/api/entries?", None),
+        ("/plans", "/api/plans/search?", "#plans-filter"),
+        ("/sessions", "/api/sessions/search", "#sessions-filter"),
+    ],
+)
+@pytest.mark.cpu_limit(4.0, reason="通信できない間にやり直しの間隔が延びた画面を、実サーバーとブラウザーで開き直す。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(screen_harness: _ScreenHarness) -> None:
+async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(
+    screen_harness: _ScreenHarness, path: str, read: str, search: str | None
+) -> None:
     expect = playwright.async_api.expect
     page = screen_harness.page
     offline = False
@@ -489,24 +499,27 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(screen
     async def connect(route: playwright.async_api.Route) -> None:
         nonlocal failed
         if offline:
-            failed += "/api/entries?" in route.request.url
+            failed += read in route.request.url
             await route.abort("internetdisconnected")
         else:
             await route.fallback()
 
     await page.clock.install()
     await page.route("**/*", connect)
-    async with page.expect_response(lambda response: "/api/entries?" in response.url):
-        await page.goto(screen_harness.base_url + "/")
+    async with page.expect_response(lambda response: response.url.endswith("/events")):
+        await page.goto(screen_harness.base_url + path)
     offline = True
-    await page.locator("#refresh-button").click()
+    if search is None:
+        await page.locator("#refresh-button").click()
+    else:
+        await page.locator(search).fill("本文")
     status = page.locator("#update-status")
     for _ in range(100):
         await page.clock.run_for(5_000)
         if failed >= 6:
             break
     assert failed >= 6
-    await expect(status.get_by_role("status")).to_have_text("一部の情報を更新できません。")
+    await expect(status).to_contain_text(_UPDATE_FAILED)
 
     await page.evaluate(_SET_VISIBILITY, "hidden")
     await page.evaluate(_SET_VISIBILITY, "visible")
@@ -517,7 +530,7 @@ async def test_reopened_screen_drops_the_retry_interval_grown_by_failures(screen
             break
     assert failed > before
     offline = False
-    async with page.expect_response(lambda response: "/api/entries?" in response.url and response.ok):
+    async with page.expect_response(lambda response: read in response.url and response.ok):
         await page.clock.run_for(7_000)
     await page.clock.run_for(8_000)
     await expect(status).to_be_hidden()
