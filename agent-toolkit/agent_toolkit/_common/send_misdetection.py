@@ -16,7 +16,6 @@ lazy from agent_toolkit._common.file_lock import locked_rotate_and_append
 class Claim(TypedDict):
     check: str
     reason: str
-    delivery_id: str | None
 
 
 RETRY = frozenset(
@@ -25,17 +24,6 @@ RETRY = frozenset(
         "decision-request",
     }
 )
-DISPLAYED = frozenset(
-    {
-        "clock-claim",
-        "status-unnecessary-kind",
-        "status-planned-kind",
-        "status-missing",
-        "uninvestigated-reason",
-        "deferral-comparison",
-    }
-)
-_WARNING = re.compile(r'<atk-auto source="send-to-user" kind="warn" check="([a-z-]+)" delivery_id="([a-f0-9]{32})">')
 
 
 def parse(value: object) -> tuple[list[Claim], str | None]:
@@ -44,29 +32,22 @@ def parse(value: object) -> tuple[list[Claim], str | None]:
     if not isinstance(value, list) or not value:
         return [], "misdetectionには判定名と理由の組を1件以上指定する。"
     claims: list[Claim] = []
-    pairs: set[tuple[str, str | None]] = set()
     for item in value:
-        if not isinstance(item, dict) or set(item) - {"check", "reason", "delivery_id"}:
-            return [], "申告はcheck・reasonと任意のdelivery_idで指定する。"
-        check, reason, delivery = (item.get(key) for key in ("check", "reason", "delivery_id"))
-        if not isinstance(check, str) or check not in (RETRY if delivery is None else DISPLAYED):
-            return [], f"申告できる判定: 未送達={', '.join(sorted(RETRY))}、表示済み={', '.join(sorted(DISPLAYED))}。"
+        if not isinstance(item, dict) or set(item) - {"check", "reason"}:
+            return [], "申告はcheckとreasonだけで指定する。"
+        check, reason = item.get("check"), item.get("reason")
+        if not isinstance(check, str) or check not in RETRY:
+            return [], f"申告できる判定: {', '.join(sorted(RETRY))}。"
         if not isinstance(reason, str) or not reason.strip() or len(reason.splitlines()) != 1:
             return [], "申告のreasonには、誤検出と判断した理由を1行で書く。"
-        if delivery is not None and (not isinstance(delivery, str) or not re.fullmatch(r"[a-f0-9]{32}", delivery)):
-            return [], "delivery_idには警告に付いた送達識別子を指定する。"
-        pair = (check, delivery)
-        if pair in pairs:
-            return [], "判定と送達識別子の同じ組を重ねて指定できない。"
-        pairs.add(pair)
-        claims.append({"check": check, "reason": reason.strip(), "delivery_id": delivery})
-    if any(c["delivery_id"] is None for c in claims) and any(c["delivery_id"] is not None for c in claims):
-        return [], "表示済み警告の申告と未送達本文の再送は同じ呼び出しに混ぜない。"
+        if any(claim["check"] == check for claim in claims):
+            return [], "同じ判定を重ねて指定できない。"
+        claims.append({"check": check, "reason": reason.strip()})
     return claims, None
 
 
 def retry_checks(claims: list[Claim]) -> set[str]:
-    return {claim["check"] for claim in claims if claim["delivery_id"] is None}
+    return {claim["check"] for claim in claims}
 
 
 def retry_hint(check: str) -> str:
@@ -119,17 +100,6 @@ def rejection_sources(session_id: str, checks: set[str], message: object) -> dic
     return {check: source for check, source in entry["sources"].items() if check in checks}
 
 
-def warning_pair(text: str) -> tuple[str, str] | None:
-    match = _WARNING.match(text)
-    if match is None or match[1] not in DISPLAYED:
-        return None
-    return match[1], match[2]
-
-
-def resolved(session_id: str) -> set[tuple[str, str]]:
-    return {tuple(pair) for pair in session_state.read_state(session_id).get("send_misdetection_resolved", [])}
-
-
 class RejectionStateError(RuntimeError):
     """確認済みの未送達記録を更新できなかった。 pyfltr: allow-comment"""
 
@@ -175,25 +145,12 @@ def finish_rejection(session_id: str, message: str, *, failed: bool) -> None:
 def record(session_id: str, claims: list[Claim], delivery_id: str | None, *, sources: dict[str, str] | None = None) -> bool:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
         return False
-    handled = [(item["check"], identifier) for item in claims if (identifier := item["delivery_id"]) is not None]
-    if handled:
-
-        def update(state: dict) -> dict:
-            state["send_misdetection_resolved"] = [
-                *state.get("send_misdetection_resolved", []),
-                *handled,
-            ][-200:]
-            return state
-
-        if not session_state.update_state(session_id, update):
-            return False
     timestamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
     for item in claims:
         logged = json.dumps(
             {
                 **item,
-                "source": item["delivery_id"] or (sources or {}).get(item["check"], delivery_id),
-                "phase": "displayed" if item["delivery_id"] else "retry",
+                "source": (sources or {}).get(item["check"], delivery_id),
                 "session_id": session_id,
             },
             ensure_ascii=False,
@@ -224,7 +181,7 @@ def summary(session_id: str) -> str:
                 claim = json.loads(data)
             except ValueError:
                 continue
-            if isinstance(claim, dict) and isinstance(claim.get("check"), str) and claim["check"] in RETRY | DISPLAYED:
+            if isinstance(claim, dict) and isinstance(claim.get("check"), str) and claim["check"] in RETRY:
                 grouped[claim["check"]].append(claim)
     if not grouped:
         return ""
@@ -238,29 +195,3 @@ def summary(session_id: str) -> str:
         lines.append(f"- {check}: {len(claims)}件")
         lines.extend(f"  - {claim.get('source')}: {claim.get('reason')}" for claim in claims)
     return "\n".join(lines) + "\n"
-
-
-def validate_displayed(session_id: str, claims: list[Claim]) -> str | None:
-    requested = [(item["check"], identifier) for item in claims if (identifier := item["delivery_id"]) is not None]
-    if not requested:
-        return None
-    state = session_state.read_state(session_id)
-    seen = [tuple(pair) for pair in state.get("send_misdetection_warnings", [])]
-    handled = {tuple(pair) for pair in state.get("send_misdetection_resolved", [])}
-    candidates = [pair for pair in seen if pair not in handled]
-    if any(candidates.count(pair) != 1 for pair in requested):
-        listed = ", ".join(f"{check}/{identifier}" for check, identifier in candidates) or "なし"
-        return f"申告の対象を一意に確定できない。未対応の候補: {listed}。"
-    return None
-
-
-def remember_warnings(session_id: str, warnings: list[str]) -> None:
-    pairs = [pair for text in warnings if (pair := warning_pair(text)) is not None]
-    if not pairs or not re.fullmatch(r"[A-Za-z0-9_-]+", session_id):
-        return
-
-    def update(state: dict) -> dict:
-        state["send_misdetection_warnings"] = [*state.get("send_misdetection_warnings", []), *pairs][-200:]
-        return state
-
-    session_state.update_state(session_id, update)

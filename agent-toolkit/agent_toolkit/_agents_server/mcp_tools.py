@@ -261,7 +261,7 @@ async def send_to_user(
     ] = None,
     misdetection: Annotated[
         list[dict[str, str]] | None,
-        Field(description="誤検出のときだけcheckとreasonを指定する。表示済みの警告にはさらにdelivery_idを指定する。"),
+        Field(description="誤検出のときだけcheckとreasonを指定する。"),
     ] = None,
     body_ref: Annotated[str | None, Field(description="拒否通知に示されたこの会話の参照。messageとは排他的。")] = None,
 ) -> dict[str, Any]:
@@ -277,8 +277,6 @@ async def send_to_user(
     tool_use_id = _TOOL_USE_ID.get()
     claims, error = send_misdetection.parse(misdetection)
     session_id = _caller().launcher_session_id()
-    if not error and claims:
-        error = send_misdetection.validate_displayed(session_id or "", claims)
     retry = send_misdetection.retry_checks(claims)
     if not error and retry and retry - send_misdetection.rejection_sources(session_id or "", retry, message).keys():
         error = "同じ本文と判定の未送達記録を確認できない。"
@@ -320,8 +318,6 @@ async def send_to_user(
         inputs["kind"] = kind
     if tool_use_id:
         inputs["tool_use_id"] = tool_use_id
-    if retry:
-        inputs["misdetection_checks"] = sorted(retry)
     request = functools.partial(_ui_request, original_message=message)
     result, sources = await send_retry.deliver(request, dict(inputs), session_id, retry, message)
     if kind == COMPLETION_KIND:
@@ -336,14 +332,7 @@ async def send_to_user(
         guidance += "\n本文は表示済みだが、誤検出の申告は記録できなかった。本文は再掲しない。"
     if result.get("ok") is True:
         result["next_action"] = DELIVERED_NEXT_ACTION
-    relayed = result.pop("warnings", None)
-    warnings = [
-        text
-        for text in [*(relayed if isinstance(relayed, list) else []), guidance, misdetection_warning]
-        if isinstance(text, str) and text
-    ]
-    if warnings and (warning_session := _caller().launcher_session_id()):
-        await run_file_operation(send_misdetection.remember_warnings, warning_session, warnings)
+    warnings = [text for text in (guidance, misdetection_warning) if text]
     if (
         warnings
         and tool_use_id

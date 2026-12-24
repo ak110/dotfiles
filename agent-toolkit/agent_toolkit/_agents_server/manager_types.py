@@ -205,7 +205,6 @@ class UserMessage(TypedDict):
     message: str
     kind: NotRequired[str]
     tool_use_id: NotRequired[str]
-    misdetection_checks: NotRequired[list[str]]
 
 
 class RuntimeChanges(TypedDict):

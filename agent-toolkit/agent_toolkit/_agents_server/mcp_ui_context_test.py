@@ -298,8 +298,8 @@ async def test_send_to_user_keeps_warnings_in_result_when_stash_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, *, stashed: bool
 ) -> None:
     """預けられた警告は結果から除き、預けられなかった警告は結果に残す（警告を消さない）。 pyfltr: allow-comment"""
-    warning = '<atk-auto source="send-to-user" kind="warn">\n本文は表示済みである。\n</atk-auto>'
-    request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed", "warnings": [warning]})
+    arguments = {"message": "確認が完了した。", "misdetection": [{"check": "unknown", "reason": "引用"}]}
+    request = AsyncMock(return_value={"ok": True, "id": "a" * 32})
     monkeypatch.setattr(function_hook_requests, "request", request)
     manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
@@ -311,17 +311,17 @@ async def test_send_to_user_keeps_warnings_in_result_when_stash_fails(
 
     monkeypatch.setattr(mcp_tools.sent_warnings, "stash", stash)
     params = CallToolRequestParams.model_validate(
-        {"name": "send_to_user", "arguments": {"message": "確認が完了した。"}, "_meta": {"claudecode/toolUseId": "toolu_01"}}
+        {"name": "send_to_user", "arguments": arguments, "_meta": {"claudecode/toolUseId": "toolu_01"}}
     )
     with runtime_environment.bind(
         runtime_environment.CallerContext({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path)
     ):
         async with mcp_tools._request_scope(params):
-            response = await mcp_tools.mcp.call_tool("send_to_user", {"message": "確認が完了した。"})
-    assert calls == [("launcher-main", "toolu_01", [warning])]
+            response = await mcp_tools.mcp.call_tool("send_to_user", arguments)
+    ((session_id, tool_use_id, (warning,)),) = calls
+    assert (session_id, tool_use_id) == ("launcher-main", "toolu_01") and "誤検出の申告は受理しなかった" in warning
     assert isinstance(response, CallToolResult)
     assert response.structured_content is not None
-    assert "warnings" not in response.structured_content
     if stashed:
         assert "guidance" not in response.structured_content
     else:
@@ -370,10 +370,7 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
     request.assert_awaited_once_with(
         "misdetection-mcp",
         "send_to_user",
-        {
-            "message": message,
-            "misdetection_checks": ["response-language"],
-        },
+        {"message": message},
     )
     summary = send_misdetection.summary("misdetection-mcp")
     assert "response-language: 1件" in summary
