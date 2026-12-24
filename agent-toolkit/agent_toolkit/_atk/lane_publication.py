@@ -222,7 +222,7 @@ def check(args: argparse.Namespace) -> Publication:
             Check.AUTHORITY.explain(f"公開先の基点（{args.base}）が取得済み追跡ref（{observed_tips[2]}）と一致しない")
         )
     if args.base == args.candidate or not lane_records.is_ancestor(work, args.base, args.candidate):
-        raise ValueError(Check.AUTHORITY.explain("候補は公開先の基点から進んだ統合結果ではない"))
+        raise ValueError(Check.AUTHORITY.explain("候補は公開先の基点から進んだ取り込み結果ではない"))
 
     published = published_heads(work, args.branch) if args.destination is None else ()
     wis = trailer_wis(work, args.base, args.candidate, published, for_publication=True)
@@ -235,7 +235,7 @@ def check(args: argparse.Namespace) -> Publication:
                 "終えるWIは、そのレーンを`atk lane submit`で終えるか、`atk wi adopt`などで処置する。"
                 "途中成果として送って処理を続けるWIは、次の本文を`atk wi edit <WI> --append --body-file <原稿>`で保存する。"
                 "ファイルなしのWIは、`atk wi pull`で取得する。"
-                "それでも見つからなければ、trailerのファイル名の誤記を直して統合からやり直す。"
+                "それでも見つからなければ、trailerのファイル名の誤記を直して取り込みからやり直す。"
                 f"全て済んだら同じコマンドを再実行する\n\n{partial_record.body(args.candidate)}"
             ),
         )
@@ -334,7 +334,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="atk run-script check-lane-publication",
         description="公開範囲（基点から候補まで）のcommitの`WI:` trailerが示すWIが全て処置を終えているかと、"
         "基点が公開先の先端かを照合し、公開に渡す固定候補をJSONで返す。push・同期は行わない。"
-        "処置済みは、採用（adopted）、不採用（rejected）、反映後の観測だけが残る再開記録（observation）、"
+        "処置済みは、採用（adopted）、不採用（rejected）、公開後の確認だけが残る再開記録（observation）、"
         "範囲のcommitを全て含む途中成果の統合記録（partial）のどれかで、`wis`の`settlement`に示す。"
         "`commits_without_wi`はtrailerのないcommit（mergeを除く）の件数である。",
     )

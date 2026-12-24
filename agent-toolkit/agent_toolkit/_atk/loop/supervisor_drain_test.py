@@ -54,7 +54,7 @@ def test_drain_finishes_the_running_work_and_then_stops(tmp_path: pathlib.Path, 
 
     resumed = sv.Supervisor(supervisor.directory, ops)
     resumed.step(NOW + 400, "gen-1")
-    assert resumed.state.orchestrator not in (None, orchestrator), "次の起動は通常の巡回を始める"
+    assert resumed.state.orchestrator not in (None, orchestrator), "次の起動は通常の処理を始める"
     assert "## 終了待ち" not in ops.contracts[-1]
 
 

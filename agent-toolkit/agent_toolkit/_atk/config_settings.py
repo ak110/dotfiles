@@ -797,7 +797,7 @@ def repository_settings(*, check_paths: bool = True, read_only: bool = False) ->
                         f"{repo_id}のcloneが登録したpathにない: {item['path']}",
                         next_action=(
                             f"`atk config repos set {repo_id} --path <cloneのパス>`で今の場所を登録するか、"
-                            f"`atk config repos set {repo_id} --no-process-loop`で巡回を止める"
+                            f"`atk config repos set {repo_id} --no-process-loop`でprocess-loopの対象から外す"
                         ),
                     )
     return merged

@@ -42,7 +42,7 @@ description: >
 - `.sh.tmpl`の`set`のオプションは`.chezmoi-source/run_after_post-apply.sh.tmpl`に合わせる。
 - 実行できる側は実際に動かし、直接実行できない側は構文を確かめ、両者の結果を分けて示す。
   両方のパスを`.claude/skills/develop-dotfiles/references/verification-execution.md`の短い検証に渡す。
-  Windowsの実OSの動作とCIだけのジョブは、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」で確かめる。
+  Windowsの実OSの動作とCIだけのジョブは、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」で確かめる。
 
 ## 実装規約
 

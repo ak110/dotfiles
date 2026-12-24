@@ -142,7 +142,7 @@ def _successor_prompt(tmp_path: pathlib.Path, ops: FakeOps, text: str) -> tuple[
     supervisor.step(NOW + 10, "gen-1")
     note = tmp_path / "note.md"
     note.write_text(text, encoding="utf-8")
-    judgment.update_lane_reason(tmp_path / "supervisor", orchestrator, "lane-01は統合しない")
+    judgment.update_lane_reason(tmp_path / "supervisor", orchestrator, "lane-01は取り込まない")
     (tmp_path / "supervisor" / "handoff.json").write_text(
         json.dumps({"session_id": orchestrator, "note": str(note)}), encoding="utf-8"
     )
@@ -163,7 +163,7 @@ def test_a_long_handoff_keeps_the_ways_to_reach_ids_workers_and_lane_reason(tmp_
     for name in sections:
         found = re.search(rf"^- (\d+)行目: ## {name}$", prompt, re.MULTILINE)
         assert found is not None and lines[int(found[1]) - 1] == f"## {name}"
-    assert "lane-01は統合しない" in (tmp_path / "supervisor" / "contract.md").read_text(encoding="utf-8")
+    assert "lane-01は取り込まない" in (tmp_path / "supervisor" / "contract.md").read_text(encoding="utf-8")
     successor = supervisor.state.orchestrator
     assert successor is not None
     ops.end("worker-c")

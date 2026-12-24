@@ -201,7 +201,8 @@ def _require_current_merge_work(repo: pathlib.Path, base_branch: str, wis: set[s
     if obsolete:
         raise ValueError(
             Check.MISTAKE.explain(
-                f"統合済みで観測だけが残るWI（{', '.join(obsolete)}）。観測は元の担当で続け、そのWIを割り当てから外す"
+                f"取り込み済みで公開後の確認だけが残るWI（{', '.join(obsolete)}）。"
+                "確認は元の担当で続け、そのWIを割り当てから外す"
             )
         )
 
@@ -222,7 +223,7 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
             "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
             "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
             "取り込みを終えた割当は公開前でも回収できる。"
-            "延期adoptだけが残る取り込みを終えた割当は、先に延期のWIへ観測担当を記録する"
+            "延期adoptだけが残る取り込みを終えた割当は、先に延期のWIへ公開後の確認の担当を記録する"
             "（`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行う）"
         )
     )
@@ -652,7 +653,7 @@ def _validate_wi_shrink(
 ) -> bool:
     """WI縮小の可否を検証し、branchを動かさずにwisだけを更新してよいかを返す。
 
-    外すWIのすべてが他会話リース中の場合だけbranch非移動の縮小（True）とし、
+    外すWIのすべてが他会話の所有中の場合だけbranch非移動の縮小（True）とし、
     通常WIを含む縮小は既存の再利用経路（False）へ渡す。 pyfltr: allow-comment(判断の理由)
     """
     if remaining_foreign := _lane_records.foreign_leases_for_wis(args.wi, callers, local_only=False):
@@ -672,7 +673,7 @@ def _validate_wi_shrink(
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
-            Check.OWNER.explain(f"統合の途中（{phase}）のレーンからはWIを外せない。統合の完了後に同じ指定で再実行する")
+            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンからはWIを外せない。取り込みの完了後に同じ指定で再実行する")
         )
     if local_foreign := _lane_records.foreign_leases_for_wis(removed, callers, local_only=True):
         if not force:
@@ -698,8 +699,8 @@ def _validate_wi_shrink(
 def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
     """既存の割当をすべて含めてWIを足すだけの指定かを返す。
 
-    統合準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
-    `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、統合の集合が変わるため足さずに止める。
+    取り込み準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
+    `atk lane submit`が統合先を更新し始めてからWIの採否を終えるまでの間は、取り込みの集合が変わるため足さずに止める。
     pyfltr: allow-comment(判断の理由)
     """
     if args.commands_file is not None:
@@ -708,11 +709,11 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
 
 
 def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
-    """WIを足す時に、branchを統合先へ進めずに済むか。統合の途中なら断る。 pyfltr: allow-comment(判断の理由)"""
+    """WIを足す時に、branchを統合先へ進めずに済むか。取り込みの途中なら断る。 pyfltr: allow-comment(判断の理由)"""
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
-            Check.OWNER.explain(f"統合の途中（{phase}）のレーンへはWIを足せない。統合の完了後に同じ指定で再実行する")
+            Check.OWNER.explain(f"取り込みの途中（{phase}）のレーンへはWIを足せない。取り込みの完了後に同じ指定で再実行する")
         )
     worktree = pathlib.Path(existing["worktree"])
     if not existing.get("ready") or existing.get("recovery") or not worktree.is_dir():

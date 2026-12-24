@@ -706,7 +706,7 @@ def living_root_session_ids(*, state_root: pathlib.Path | None = None) -> frozen
 
 
 def sweep_exited_records(*, state_root: pathlib.Path | None = None) -> int:
-    """SessionEndが届かずに終わった会話の記録は活動の判定に使われないまま残り、一覧のたびに全件が読まれる（2026-11-19の
+    """SessionEndが届かずに終わったセッション記録は活動の判定に使われないまま残り、一覧のたびに全件が読まれる（2026-11-19の
     実環境で3,276件中3,263件）。 pyfltr: allow-comment(判断の理由)
     """
     directory = activity_directory(state_root)

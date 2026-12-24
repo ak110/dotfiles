@@ -100,7 +100,7 @@ def _finish_first(process: subprocess.Popen[bytes], tmp_path: pathlib.Path) -> t
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "一方の検証の実行中に他方が統合を終え、先行側は統合先の前進を検出して更"
+        "一方の検証の実行中に他方が取り込みを終え、先行側は統合先の前進を検出して更"
         + "新しない。 実Gitの2レーンと有限barrierで短い更新の排他と前"
         + "進拒否を確認する。Linux同群CPU最大0.593秒。"
     ),
@@ -168,7 +168,7 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
         code, second, stderr = _invoke(capsys, *second_args)
         assert code == 0 and second["phase"] == "finalized", stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == second["new_head"]
-        assert process.poll() is None, "先行側の最終化が後続の統合の前に終わった"
+        assert process.poll() is None, "先行側の最終化が後続の取り込みの前に終わった"
     finally:
         released.write_text("done", encoding="utf-8")
         code, first, stderr = _finish_first(process, tmp_path)
@@ -211,8 +211,8 @@ def test_target_advance_before_short_update_keeps_target(
 
     def advance_target(*arguments: Any, **options: Any) -> None:
         original(*arguments, **options)
-        (repo / "other.txt").write_text(f"別の統合{len(advanced)}", encoding="utf-8")
-        advanced.append(git_repository.commit_all(repo, "別の統合"))
+        (repo / "other.txt").write_text(f"別の取り込み{len(advanced)}", encoding="utf-8")
+        advanced.append(git_repository.commit_all(repo, "別の取り込み"))
 
     monkeypatch.setattr(lane_integration_steps, "verify", advance_target)
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, record["reviewed_head"], *_verify_with(_PASS)))
@@ -234,7 +234,7 @@ def test_target_advance_before_short_update_keeps_target(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "他レーンの短い更新が統合先のロックファイルを作っている間に始めた統合が"
+        "他レーンの短い更新が統合先のロックファイルを作っている間に始めた取り込みが"
         + "、中断状態と誤判定せずに更新を待つ。 実Gitの2レーンと有限"
         + "barrierで短い更新の排他と前進拒否を確認する。Linux同群"
         + "CPU最大0.593秒。"
@@ -277,7 +277,7 @@ def test_lane_starts_while_other_lane_updates_target(
         assert thread.is_alive() and not outcome
         index_lock.unlink()
     thread.join(timeout=_WAIT_SECONDS)
-    assert not thread.is_alive(), "排他の解放後に統合が終わらなかった"
+    assert not thread.is_alive(), "排他の解放後に取り込みが終わらなかった"
     code, result, stderr = outcome[0]
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == record["reviewed_head"]
@@ -286,7 +286,7 @@ def test_lane_starts_while_other_lane_updates_target(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "排他を保持する統合が無いのに残る統合先の中断状態と未commitの変更"
+        "排他を保持する取り込みが無いのに残る統合先の中断状態と未commitの変更"
         + "は、短い更新で拒否して統合先を変えない。 実Gitの2レーンと有限"
         + "barrierで短い更新の排他と前進拒否を確認する。Linux同群"
         + "CPU最大0.593秒。"
@@ -315,7 +315,7 @@ def test_residual_target_state_is_still_rejected(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "統合中のレーンは待たずに保持し、資源と所有登録を残す。 実Gitの2レ"
+        "取り込み中のレーンは待たずに保持し、資源と所有登録を残す。 実Gitの2レ"
         + "ーンと有限barrierで短い更新の排他と前進拒否を確認する。"
         + "Linux同群CPU最大0.593秒。"
     ),
@@ -329,5 +329,5 @@ def test_delete_retains_lane_while_its_integration_runs(
         code, result, _stderr = _invoke(capsys, "delete")
     assert code == 1
     reasons = {pathlib.Path(row["record_path"]).stem: row["reason"] for row in result["retained"]}
-    assert "統合が実行中" in reasons["lane-01"]
+    assert "取り込みが実行中" in reasons["lane-01"]
     assert pathlib.Path(record["worktree"]).is_dir() and pathlib.Path(record["record_path"]).is_file()

@@ -219,7 +219,7 @@ def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str,
     if not runs or any(run["status"] != "completed" or run.get("conclusion") != "success" for run in runs):
         return f"{missing}。CI未完了か成功を確認できない。{hint}"
     if not lane_records.is_ancestor(work, head, args.candidate):
-        return f"未統合（先端を公開していない）。{hint}"
+        return f"未取り込み（先端を公開していない）。{hint}"
     notes = locations.private_notes_root()
     since = int(lane_records.git(work, "show", "-s", "--format=%ct", head)) - 86400
     history = lane_records.git(
@@ -258,7 +258,7 @@ def _retention_reason(
     if not all(_records_head(body, head) for _, _, body in group):
         return f"判定不能（先端{head[:12]}がWIの記録と違い、別の作業が使っている場合がある）"
     if not _contains(work, branch, head, args.candidate):
-        return "未統合（公開した候補に入っていないcommitがある）"
+        return "未取り込み（公開した候補に入っていないcommitがある）"
     return _ci_in_use(args, work, branch, head) if ci_branch or branch.startswith("handoff/") else None
 
 
@@ -301,7 +301,7 @@ def _remove_published_branches(publication: _Publication) -> None:
     if retained:
         report_warning(
             f"一時branchを{len(retained)}件残した:\n" + "\n".join(retained),
-            next_action="「使用中」と「未統合」は操作が要らない（次の公開で自動で判定し直す）。"
+            next_action="「使用中」と「未取り込み」は操作が要らない（次の公開で自動で判定し直す）。"
             "「判定不能」が続くものだけ、理由の示すWIかCIを確かめる",
         )
 

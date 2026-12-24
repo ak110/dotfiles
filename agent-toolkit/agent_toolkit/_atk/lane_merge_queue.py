@@ -258,7 +258,7 @@ def _verify_merges(tree: pathlib.Path, base: str, candidate: str, heads: set[str
 
 
 def _verify_wis(tree: pathlib.Path, base: str, candidate: str, names: set[str]) -> None:
-    """列から外した変更のcommitが、別の枝に含まれて入ることを防ぐ。 pyfltr: allow-comment(判断の理由)"""
+    """マージキューから外した変更のcommitが、別の枝に含まれて入ることを防ぐ。 pyfltr: allow-comment(判断の理由)"""
     traced = lane_deferred.wi_commits(tree, base, candidate)
     if extra := sorted(traced.keys() - names):
         raise ValueError(
@@ -370,7 +370,8 @@ def _chosen(current: Queue, chosen: Sequence[str]) -> list[Entry]:
         reasons = {item["branch"]: item["reason"] for item in (*current["unfit"], *current["waiting"])}
         raise ValueError(
             Check.AUTHORITY.explain(
-                "列にない枝は入れない: " + "、".join(f"{branch}（{reasons.get(branch, '列にない')}）" for branch in missing)
+                "マージキューにない枝は取り込まない: "
+                + "、".join(f"{branch}（{reasons.get(branch, 'マージキューにない')}）" for branch in missing)
             )
         )
     return [known[branch] for branch in chosen]
@@ -402,7 +403,7 @@ def _settle(tree: pathlib.Path, repository: str, base_branch: str, items: Sequen
         if observed:
             _edit(
                 observed,
-                f"chore: 反映後の観測だけが残る{len(observed)}件の枝の指定を外す",
+                f"chore: 公開後の確認だけが残る{len(observed)}件の枝の指定を外す",
                 _await_observation,
             )
     return {"adopted": adopted, "observing": observed}
@@ -428,7 +429,7 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
         raise ValueError(Check.AUTHORITY.explain(f"{branch}は統合先に入っている。戻さず、landで採用を終える"))
     found: dict[str, list[str]] = {item["branch"]: item["wis"] for item in (*current["entries"], *current["unfit"])}
     if branch not in found:
-        raise ValueError(Check.MISTAKE.explain(f"列にない枝は戻せない: {branch}"))
+        raise ValueError(Check.MISTAKE.explain(f"マージキューにない枝は戻せない: {branch}"))
     stamp = display_time.format_display_time_with_offset(datetime.datetime.now().astimezone().replace(microsecond=0))
 
     def update(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:

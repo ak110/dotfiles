@@ -191,7 +191,9 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
     target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     for extra in (("--check-only",), ()):
         code, _, err = _integrate(flow, lane, reviewed, "--leave", continuing, *extra)
-        assert code == 2 and f"- {continuing}: 扱わないWIのcommitが統合の範囲にある" in err and f"- {regular}" not in err, err
+        assert code == 2 and f"- {continuing}: 扱わないWIのcommitが取り込みの範囲にある" in err and f"- {regular}" not in err, (
+            err
+        )
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
     git_repository.run_git(worktree, "reset", "--hard", "--quiet", start)
     reviewed = _implement(flow, lane, regular)

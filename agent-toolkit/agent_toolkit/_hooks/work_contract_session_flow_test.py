@@ -162,5 +162,5 @@ def test_compaction_oversized_contract_delivers_location(tmp_path, monkeypatch, 
     )
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert context.count(str(path)) == 1
-    assert "会話の記録・WI・計画・Git履歴から戻せる履歴を除いてください" not in context
+    assert "セッション記録・WI・計画・Git履歴から戻せる履歴を除いてください" not in context
     assert "要件" * 10 not in context

@@ -41,7 +41,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    先送りしてよい条件に当たるものだけをAWIとして登録する。
    妥当でない指摘は登録せず、判断の根拠を報告に残す。
    すべての指摘の処置を終えてからマージへ進む。
-   リリースPRにマージを止めるべき指摘（このPRの配布物に重大な不具合がある）がある時は、マージせずに停止し、修正を`develop`へ統合してから次の便か緊急便で作り直す。
+   リリースPRにマージを止めるべき指摘（このPRの配布物に重大な不具合がある）がある時は、マージせずに停止し、修正を`develop`へ取り込んでから次の便か緊急便で作り直す。
 4. マージする。
    永続データ（スキーマ・保存形式・移行）、認可・権限、公開・配布（リリース物、プラグイン・hook、外部公開）を変えるか、ユーザーへの重大な影響が見込まれるPRでは、次をマージ前に短く示す。
    確認対象の `headRefOid` に結び付け、元へ戻す手段と戻せない影響、問題を最初に検知する手段、残るリスクを書く（PR本文と確認の結果を再利用し、対象外のPRには求めない）。
@@ -59,7 +59,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    1. `git fetch origin master`の後、PRの`mergeCommit.oid`と`origin/master`が一致することを確かめ、以降のGit操作は`origin/master`を基準にする。
    2. リリースのcommitを`develop`へ戻して公開する。
       統合先は`git worktree list --porcelain`の`branch refs/heads/develop`のworktree、上流は`git fetch origin develop`の直後の`origin/develop`とし、完全OIDを記録する。
-      - 許可の範囲: 起動時に取り込みの許可の条件（上流のOIDと、含めてよい統合を載せた統合先HEADのOID）を受けたら、今の値と一致することを確かめる。
+      - 許可の範囲: 起動時に取り込みの許可の条件（上流のOIDと、含めてよい取り込みを載せた統合先HEADのOID）を受けたら、今の値と一致することを確かめる。
         常駐が起動した定時便では、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の照合を通ったOIDを、受けた条件として扱う。
       - statuslineの版: 次の終了0を確かめる（`release-dotfiles`の工程2の照合の2回目）。
 
@@ -82,7 +82,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       巻き戻しと強制pushはしない。
       `master`と`origin/develop`と`merged_head`のOID、止まった理由、照合の出力、再開条件を依頼者（委譲されたときは委譲元）へ返す。
       版上げや再開・CI修正の手配は、委譲元がオーケストレーターならそこへ任せ、直接の依頼では自分で行う（照合の終了1の原因の分け方は`release-dotfiles`の工程2と同じ。終了2は標準エラーが示す失敗した操作を直す）。
-      再開では、上流を取り直して照合し直し、記録した候補で未完了の工程から進める（上流が進んだ時は、通常のレーンで最新の上流を統合し、再検証したOIDで公開する）。
+      再開では、上流を取り直して照合し直し、記録した候補で未完了の工程から進める（上流が進んだ時は、通常のレーンで最新の上流を取り込み、再検証したOIDで公開する）。
    3. `origin/master`がrelease branchの先端を含むことを確かめてから、`git push origin --delete <headのbranch>`でrelease branchを削除する。
    4. マージコミットの完全OIDと一致する`master` pushのCIの結果を確かめる。
       release branchのCIの再利用（`common-ci-owner`の判定。`docs/development/design-release.md`「必須checkとCIの実処理所有権」）を含む成功を受理し、対象外でスキップしたジョブを失敗に数えない。

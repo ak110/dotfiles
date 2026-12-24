@@ -19,9 +19,9 @@
 
 <!-- input-contract:publication:end -->
 
-状態領域`process-loop/publications/`配下の`pending.md`を、定期点検が未完の公開をこの名前で探すため`引き継ぎ記録先`として必ず渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する。
+状態領域`process-loop/publications/`配下の`pending.md`を、定期の仕事が未完の公開をこの名前で探すため`引き継ぎ記録先`として必ず渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する。
 
-`延期adopt`には、統合報告の`outcome.deferred`をJSON配列のまま渡す（例: `[{"awi":"<WIファイル名>","commit":"<実装の完全OID>"}]`）。
+`延期adopt`には、取り込み報告の`outcome.deferred`をJSON配列のまま渡す（例: `[{"awi":"<WIファイル名>","commit":"<実装の完全OID>"}]`）。
 先に済ませる公開工程がある場合は`引き継ぎ記録先`に順序と対象を記す。
 `回収するレーン`は送信後に回収してよい所有登録の絶対パスで渡す。
 

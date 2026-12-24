@@ -99,7 +99,7 @@ export function register(on: On): void {
     const record: unknown = JSON.parse(resolved.stdout);
     const path = typeof record === "object" && record !== null ? (record as { record_path?: unknown }).record_path : undefined;
     if (typeof path !== "string" || !path) return next(e);
-    if (e.trigger === "precompute") return { skip: "会話の記録を参照する圧縮では要約の先行生成を行わない。" };
+    if (e.trigger === "precompute") return { skip: "セッション記録を参照する圧縮では要約の先行生成を行わない。" };
     const { rows, omitted } = unansweredRows(e.messages);
     return {
       messages: [{

@@ -38,7 +38,7 @@ commit・workflow・ブランチ・起動元リポジトリが同じrunのうち
 CIの比較では、前期は当期の開始直前まで、当期は指定した終了日時を含めて集計する。
 照会した範囲は、最も早い期間の開始の`lookback_days`日前から、最も遅い期間の終わりまでである。
 集計行がないことや `unknown_count` が0であることを、欠測なしと読まない。
-公開CIの集計行は週ごとに1つで、会話の記録とは結び付けない。
+公開CIの集計行は週ごとに1つで、セッション記録とは結び付けない。
 GitHub Actionsのworkflow名は、各単位（`units[]`）の `work` の末尾にある。
 `--ci-failure-evidence` と `--only ci` では、初回が失敗したrunに外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
 GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJUnitのnode ID、同じcommitのhook設定を示す。
@@ -104,5 +104,5 @@ JSONを1つ返し、永続状態を持たない。
 - 再レビューの返却は直した後に残る指摘を数えるため、見つかった欠陥の数は`first_return_findings`で読む。
 - `unmatched`・`returns_without_count`・`unmeasured_sessions`・`processed_wis_unassigned`・`later_rounds_unlinked`は、数えられなかった分であり、0件と区別する。
 
-登録記録と会話の記録は、保持期間を過ぎると母集団から外れる。
+登録記録とセッション記録は、保持期間を過ぎると母集団から外れる。
 別のホストの記録は`--state-dir`・`--codex-home`・`--claude-home`に読み取り専用のコピーを渡して集計する。

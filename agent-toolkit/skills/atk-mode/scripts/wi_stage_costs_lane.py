@@ -157,7 +157,7 @@ def _lane_phase(at: datetime.datetime | None, markers: list[tuple[datetime.datet
         return _LANE_UNKNOWN
     end = readies[-1] if readies else reviews[1] if reviews else None
     if end is not None and at > end:
-        return "統合"
+        return "取り込み"
     if reviews is not None and at >= reviews[0]:
         return _LANE_REVIEW_FIX
     if not plans:

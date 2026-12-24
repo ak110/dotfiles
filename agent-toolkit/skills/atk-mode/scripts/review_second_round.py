@@ -196,7 +196,9 @@ def main(argv: list[str] | None = None) -> int:
         help="今回の期間の終了日時。省略時は現在時刻。直前の同じ長さの期間もJSONの previous として出力する。",
     )
     parser.add_argument("--release-date", metavar="DATE", help="累計を数え始める配布日。")
-    parser.add_argument("--private-notes", type=Path, metavar="DIR", help="管理表を保存したprivate-notesの作業ツリー。")
+    parser.add_argument(
+        "--private-notes", type=Path, metavar="DIR", help="レビュー指摘管理表を保存したprivate-notesの作業ツリー。"
+    )
     parser.add_argument("--draft-review", action="store_true", help="投入前レビューの受領記録も集計する。")
     parser.add_argument("--other-reviews", action="store_true", help="計画・読者別・画面・投稿前の受領記録も集計する。")
     parser.add_argument(

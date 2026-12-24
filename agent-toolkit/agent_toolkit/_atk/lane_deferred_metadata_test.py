@@ -242,7 +242,7 @@ def test_concurrent_notes_update_invalidates_old_observation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, competing_update: str, *, before_sync: bool
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="分岐点")
-    head = git_repository.commit_all(repo, "統合済み")
+    head = git_repository.commit_all(repo, "取り込み済み")
     git_repository.run_git(repo, "branch", _BRANCH, head)
     notes = tmp_path / "notes"
     wi_entry_files.write_awi(notes, _WI, state="processing", target_repo="github.com/example/repo")
@@ -373,7 +373,7 @@ def test_replay_old_finalization_only_with_original_owned_observation(
 def test_new_allocation_rechecks_deleted_merge_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="統合済みの実装")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="取り込み済みの実装")
     _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     _test_owner(monkeypatch)
     head = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
@@ -389,7 +389,7 @@ def test_new_allocation_rechecks_deleted_merge_branch(
     git_repository.init_repository(notes, initial_branch="main", commit_message="観測待ち")
     assert _WI not in _listed(capsys, tmp_path, "--selection-candidates")
     code, _record, error = _invoke(capsys, *_create_args(repo, "lane-01", _WI))
-    assert code != 0 and "統合済みで観測だけが残る" in error
+    assert code != 0 and "取り込み済みで公開後の確認だけが残る" in error
     assert wi.read_bytes() == original
     git_repository.run_git(repo, "update-ref", f"refs/remotes/origin/{_BRANCH}", head)
     assert _WI in _listed(capsys, tmp_path, "--selection-candidates")

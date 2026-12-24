@@ -299,8 +299,8 @@ def test_worktree_changes_neither_restart_nor_change_the_distribution(
 ) -> None:
     worktree_module = dotfiles / "agent-toolkit" / "agent_toolkit" / "module.py"
     actions = [
-        lambda: worktree_module.write_text("# 統合1\n", encoding="utf-8"),
-        lambda: (dotfiles / "agent-toolkit" / "scripts" / "launch.py").write_text("# 統合2\n", encoding="utf-8"),
+        lambda: worktree_module.write_text("# 取り込み1\n", encoding="utf-8"),
+        lambda: (dotfiles / "agent-toolkit" / "scripts" / "launch.py").write_text("# 取り込み2\n", encoding="utf-8"),
         lambda: _publish(dotfiles, "b"),
     ]
 
@@ -347,7 +347,7 @@ def test_launched_code_restarts_only_when_its_own_generation_changes(
     worktree = (dotfiles / "agent-toolkit").resolve()
     actions = [
         lambda: _publish(dotfiles, "b"),
-        lambda: (worktree / "agent_toolkit" / "module.py").write_text("# 統合\n", encoding="utf-8"),
+        lambda: (worktree / "agent_toolkit" / "module.py").write_text("# 取り込み\n", encoding="utf-8"),
     ]
 
     target, distributions = _run_loop(monkeypatch, tmp_path, worktree, actions, launched_code=True)

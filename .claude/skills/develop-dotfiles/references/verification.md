@@ -46,7 +46,7 @@
 - 共有契約（`_common/`配下、通知の`source`や`kind`、`atk`のサブコマンド登録・終了コード・標準出力・標準エラー、2つ以上のサブコマンドが呼ぶ共通処理、`agents_server`のMCPツールと`atk agents wait`の公開レスポンス）を変えたら、渡す前に利用側も追従させる。
   変えた関数名、旧い値の比較（`returncode == 3`など）、旧い値を返す条件を作る入力を`git grep`で試験と呼び出し側の全体から探す。
   パッケージ外の呼び出し元（`agent-toolkit/skills/*/scripts/`、`agent-toolkit/`直下、`pytools/`、`scripts/`、`libexec/`、リポジトリ直下の結合テスト）も含める。
-  `atk`などのコマンド名だけで子プロセスを起動する試験は、統合時の検証に選ばれない。
+  `atk`などのコマンド名だけで子プロセスを起動する試験は、`統合時の検証`に選ばれない。
 - 通知・復旧案内・目的文の文言を変えたら、生成関数名と旧文言の両方で、別ファイルのmockと期待値も探す。
 - 参照コメントの撤去では、それだけが監査見出しを契約へ結び付けていないかを調べ、唯一なら接続を保つ。
 
@@ -67,7 +67,7 @@
 | 共有のGit処理 | `libexec/update_dotfiles.py`・`update_dotfiles_stash.py`の試験 |
 | 配布パッケージのバージョンの指定（`agent-toolkit/.mcp.json`と生成物、直下の`pyproject.toml`と`agent-toolkit/scripts/launch.py`の`dependencies`、`.chezmoi-source/`の導入・更新処理が渡す値） | `uv run --frozen pytest -v -p no:cacheprovider install_sh_test.py`。直下の`dependencies`か`override-dependencies`なら、`docs/development/development.md`「依存のバージョン指定を変えるときの検証」の`uvx`による解決も |
 | 配布名とimport名が違う依存 | `scripts/check_script_imports.py`の`_DEPENDENCY_IMPORT_NAMES`へ対応を加え、`pyfltr run --commands=check-script-imports` |
-| Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`） | `claude plugin test <worktree>/agent-toolkit`と、変更パスを渡した`pyfltr run`の`function-hooks-types`（CIは生成型を用意しない。成功の条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」の手順2。一時設定と型はcommitしない） |
+| Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`） | `claude plugin test <worktree>/agent-toolkit`と、変更パスを渡した`pyfltr run`の`function-hooks-types`（CIは生成型を用意しない。成功の条件は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前チェックとCIだけが実行するチェック」の手順2。一時設定と型はcommitしない） |
 | CIのコンテナージョブで`uv sync`が読む入力（`.python-version`、`ci.yaml`のmatrixのPythonと「ネイティブ依存インストール」ステップ、直下の`uv.lock`、`pyproject.toml`の依存の宣言・`[tool.uv]`） | `make ci-deps-check`（lockだけの更新を含む。Dockerが必要で、1バージョンあたり約1分） |
 | Windowsの実装・fixtureで、Linuxで同じ境界を観測できないもの | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「Windowsだけで動く変更」 |
 

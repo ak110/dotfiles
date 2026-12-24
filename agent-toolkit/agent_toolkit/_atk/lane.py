@@ -146,7 +146,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="append",
         metavar="WI",
         help=(
-            "取り込みを終えた割当で、公開後の観測（延期adopt）を待つWIを割当から外してから回収する。"
+            "取り込みを終えた割当で、公開後の確認（延期adopt）を待つWIを割当から外してから回収する。"
             "--laneか--recordと組で反復指定可。WIの状態・所有・観測の記録は変えない。"
         ),
     )
@@ -171,7 +171,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--discard",
         action="store_true",
         help=(
-            "--laneか--recordで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
+            "--laneか--recordで指定した割当を不要と確定した時に、未取り込みのcommit、未commit・未追跡の変更、"
             "生成物を退避せずに捨てて回収する。割当のWIを別のセッションが所有する時、稼働中の担当、主・統合先のworktree、"
             "upstreamを設定したbranch、ロックは保持する。"
             "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
@@ -185,7 +185,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "--laneか--recordで指定した割当について、コマンドの誤検出や破損登録などで回収が停止した時に、"
             "うっかり対策（未処置WI・稼働プロセス誤検出・作業ツリーbranch不一致・他登録の読取エラー・破損登録）を警告へ降格して回収・登録解放する。"
             "主・呼出元・統合先のworktree、共有・upstream付きbranch、同一ホストの他のセッションがWIを所有中（foreign_leases）の保護は維持する。"
-            "未統合の成果を捨てる場合は--discardも併用する。"
+            "未取り込みの成果を捨てる場合は--discardも併用する。"
         ),
     )
     delete_parser.add_argument(
@@ -198,7 +198,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--suspend",
         action="store_true",
         help=(
-            "--laneで指定した部分統合済みの割当を中断し、branchと登録を残して作業ツリーだけを外し、番号を空ける。"
+            "--laneで指定した部分取り込み済みの割当を中断し、branchと登録を残して作業ツリーだけを外し、番号を空ける。"
             "同じ引数のatk lane createで再開する。"
         ),
     )
@@ -219,7 +219,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
                 "--branch", action="append", required=True, help="候補に入れた枝。列のentriesのbranch。複数回指定可。"
             )
         elif name == "unqueue":
-            queued.add_argument("--branch", required=True, help="列から外して担当へ戻す枝。")
+            queued.add_argument("--branch", required=True, help="マージキューから外して担当へ戻す枝。")
             queued.add_argument(
                 "--reason-file", type=pathlib.Path, required=True, help="戻す理由と、失敗の説明・証拠の所在を書いたファイル。"
             )
@@ -365,7 +365,7 @@ def dispatch(args: argparse.Namespace) -> int:
         for missing in result.get("missing", []):
             outcome.report_warning(
                 f"実体の無いレーン登録を回収した: lane={missing['lane']}, last_head={missing['last_head']}",
-                next_action="消失の原因を確認し、統合されていない成果があれば記録したHEADから復元してください",
+                next_action="消失の原因を確認し、取り込まれていない成果があれば記録したHEADから復元してください",
             )
         if result.get("merge_verification_required"):
             head_oid = result["merge_verification_required"]

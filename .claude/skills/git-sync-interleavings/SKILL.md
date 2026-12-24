@@ -7,7 +7,7 @@ description: >
   完了WIの退避（`_atk/wi/archive_writer.py`）と再開（`_atk/wi/restore.py`）、
   添付の保存（`_atk/wi/attachments.py`）、`_atk/wi/legacy.py`の旧形式の移行、
   `_atk/wi/filenames.py`の新しいWIの連番の決め方を変える時と、
-  それらへ触れた変更を検査せずに統合した後に、
+  それらへ触れた変更を検査せずに取り込んだ後に、
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
 ---
 
@@ -84,7 +84,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/archive_merge.py`の`merge_month`（退避・再開と重なったWIと台帳の合成）、`wi/archive_writer.py`の`run`、`wi/restore.py`の`restored`（退避済みのWIの再開）。
   - `wi/entry_merge.py`の`merge`（両側で変わったWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
-  - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の統合、確定したOIDの送信。
+  - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の取り込み、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
   その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。

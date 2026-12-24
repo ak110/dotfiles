@@ -582,7 +582,7 @@ def test_processing_observation_waits_until_its_deadline_regardless_of_assignmen
         reason = "invalid" if record == "invalid" else "missing" if deadline_delta is None else "expired"
         assert rows["observation_deadline"]["reason"] == reason
         report.freshness["checked_at"] = now.isoformat()
-        assert "反映後の観測の確認期限" in progress_status.format_text(report)
+        assert "公開後の確認の期限" in progress_status.format_text(report)
 
 
 def test_overrun_without_a_live_lane_shows_the_legacy_registration(

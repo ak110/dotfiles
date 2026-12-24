@@ -34,11 +34,11 @@ auto modeの案内にある「承認の問いを本文の最後の段落に書�
   区切りのよい到達点と再開位置を残しておく。
 - メインは`agent-toolkit:report-to-user/SKILL.md`「工程」で完了報告の送達と自動終了の条件を確かめ、送達済みの本文を再掲しない。
 
-### 自身の会話の記録
+### 自身のセッション記録
 
 - メインは開始通知のtranscriptパスとセッションIDを使い、パスがなければ`CLAUDE_CODE_SESSION_ID`を`--claude-session-id`に渡す。
   別の会話を取り違えないよう更新時刻順で選ばない。
-- 自身の会話トランスクリプト（JSONL）を調べる必要がある時は`agent-toolkit:query-session-records/SKILL.md`に従い`session-review-evidence`で部分照会する。
+- 自身のセッション記録（JSONL）を調べる必要がある時は`agent-toolkit:query-session-records/SKILL.md`に従い`session-review-evidence`で部分照会する。
 
 ### 時刻を決めた作業の予約
 

@@ -1,6 +1,6 @@
 # WIを待たせる手段、自分の担当にする手段（着手）、frontmatterの値の効果
 
-WIの待機手段・所有押さえ・主要frontmatterキーの動作を示す。
+WIの待機手段・着手・主要frontmatterキーの動作を示す。
 
 ## 待ちの手段
 
@@ -8,27 +8,27 @@ WIの待機手段・所有押さえ・主要frontmatterキーの動作を示す�
 
 | 待つ対象 | 設定方法 | 選定への復帰条件 |
 | --- | --- | --- |
-| 先行WIの成果 | `atk wi set-dependencies <WI> --add <先行WI>` | 先行WI終了後。同じリポジトリの先行は、実装が公開され、反映後の観測だけが残った時も復帰 |
-| 先行WIの観測の結果 | 上の依存＋`atk wi edit <WI> --recheck`（本文`## 再確認の手順`に、見る結果を書く） | 先行WI終了後（再確認の期限が過ぎても待つ）。先行の公開後の確認が別のAWI（先行の`observed_by`）に分かれていれば、依存に書かれていなくても、その終了まで待つ |
+| 先行WIの成果 | `atk wi set-dependencies <WI> --add <先行WI>` | 先行WI終了後。同じリポジトリの先行は、実装が公開され、`公開後の確認`だけが残った時も復帰 |
+| 先行WIの観測の結果 | 上の依存＋`atk wi edit <WI> --recheck`（本文`## 再確認の手順`に、見る結果を書く） | 先行WI終了後（再確認の期限が過ぎても待つ）。先行の`公開後の確認`が別のAWI（先行の`observed_by`）に分かれていれば、依存に書かれていなくても、その終了まで待つ |
 | 既知の到来時刻 | `--cooldown-until <時差付きISO時刻> --cooldown-reason <根拠>`（3回目見送りは拒否） | 期限到来後 |
 | 時刻不明の外部事象 | `--recheck`＋本文`## 再確認の手順` | 24時間後の再判定時 |
 | ユーザーの回答・認可 | 事前承認型UWI保存＋元項目への`depends_on`追加 | UWI終了後 |
 
 冷却期限の解除には`--cooldown-until ''`を使う。
 
-## 自分の担当にする操作（押さえ）と所有判定
+## 自分の担当にする操作と所有判定
 
 場所はホスト名、OSユーザー、OSの種類で分ける。
 所有者の場所で終了を確かめ、プロセス記録がない会話のみ、本文と添付の最後のcommitから24時間以上たてば照合時に解放する。
 委譲先の保持期限が切れても再開できる委譲元が生きている間は所有を保つ。
 
-エージェントの押さえは`atk wi start-processing`（または`add --start-processing`）による`owner`所有だけとし、ユーザーの`hold`と分離する。
+エージェントの着手は`atk wi start-processing`（または`add --start-processing`）による`owner`所有だけとし、ユーザーの`hold`と分離する。
 上の例外を除き所有に固定時間制限はなく、ホスト上の会話プロセス・`agents_server`登録・`process_loop`生存照会で終了が確認された項目は自動で`inbox`へ戻る（別ホスト所有は`atk wi reconcile-remote`で回収する）。
 
 ## frontmatterの値
 
 次のキーはCLIに任せる: `owner`・`lease`・`next_step_missing`・`detailed`・`target_commit`・`cooldown_recheck`・`submitter_session`・`adopted_at`・`observes`・`observed_by`・各種`fingerprint`など。
-公開後の確認で不合格のAWIを通常のAWIに変える時の`observes: ""`と、確認のAWIが待つ系統を後から変える時の`observes_branch: <系統>`だけは、原稿に書く。
+`公開後の確認`で不合格のAWIを通常のAWIに変える時の`observes: ""`と、確認のAWIが待つ系統を後から変える時の`observes_branch: <系統>`だけは、原稿に書く。
 基本属性（`target_repo`・`target_branch`・`type`・`kind`・`depends_on`・`cooldown_until`・`cooldown_reason`・`source`・`proposal_id`）はCLIまたは原稿frontmatterで指定する。
 UWI用の`question_type`・`choices`・`scope`およびマージAWI用の`merge_branch`・`merge_ci_workflow`・`merge_local_verification`も目的に応じて指定する。
 

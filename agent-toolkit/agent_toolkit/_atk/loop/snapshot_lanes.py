@@ -62,7 +62,7 @@ def _active_wis(record: dict[str, Any], callers: frozenset[str], worker_lanes: s
 def _fully_processed(record: dict[str, Any]) -> bool:
     try:
         return bool(lane_records.allocation(dict(record))["integrated"])
-    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、統合段階で振り分ける
+    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、取り込み段階で振り分ける
         return (record.get("integration") or {}).get("phase") == "finalized"
 
 

@@ -53,7 +53,7 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 
 ## 継続と新規起動
 
-- 同じタスクの未完作業・指摘対応・再レビューで工程（`step`）が一致する間は、同一`session_id`へ`send_message`で差分だけを追送する。
+- 同じタスクの未完作業・指摘対応・`再レビュー`で工程（`step`）が一致する間は、同一`session_id`へ`send_message`で差分だけを追送する。
   配送が未確定の追送がある時は「追送の配送が未確定の場合」で先に確定させる。
 - 工程の変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・`cwd`消失時は新規起動（または前任終了確認後の`start(handoff_from=前任ID)`）へ切り替える。
 - 安全方針拒否を隠して別モデルへ迂回させることはせず、質問や提案のたびに稼働中担当を強制終了しない。
@@ -62,5 +62,5 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 ## 後任の起動と子の回収
 
 - 前任へ未達となった`reply_handoff_required`の指示は候補適合を確認して後任へ1回送り、終了済み担当から別作業を引き継ぐ時だけ`new_assignment=true`を付ける。
-- `handoff_from`で引き継いだ子と自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完了条件を満たしていれば再起動せず引き取る。
+- `handoff_from`で引き継いだ子と自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完成条件を満たしていれば再起動せず引き取る。
   別の会話として始まった後任に前任の子が見えない時は、MCPの`transfer_ownership`に`predecessor_session_id`（前任のID）を渡して引き取り、`atk agents wait`で受け取る。

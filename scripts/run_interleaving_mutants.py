@@ -251,7 +251,7 @@ MUTANTS = (
         f"{_ATK}/lane_allocation_interleaving_test.py",
         "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
         "stale-publisher",
-        "性質9: 移転と統合判定が一致しない",
+        "性質9: 移転と取り込み判定が一致しない",
         ("test_publisher_order[move]",),
         (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
     ),

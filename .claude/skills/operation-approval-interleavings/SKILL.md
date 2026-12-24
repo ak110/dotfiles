@@ -3,7 +3,7 @@ name: operation-approval-interleavings
 user-invocable: false
 description: >
   WIの操作承認（`agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py`、`agent-toolkit/agent_toolkit/_common/operation_approvals.py`）の
-  照合、消費、取消、保存の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、
+  照合、消費、取消、保存の扱いを変える時と、それらへ触れた変更を検査せずに取り込んだ後に、
   並行する要求と取消の全ての順序で、承認の範囲を超える許可と承認済みの操作の拒否が起きないかを確かめる時に起動する。
 ---
 

@@ -137,7 +137,7 @@ def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops:
     ("note", "marker"),
     [
         ("処理中のWI 20261208-102619-001.mdへ訂正を追記した", "20261208-102619-001"),
-        ("CI修正のレーンを先に単独で統合して", "CI修正"),
+        ("CI修正のレーンを先に単独で取り込んで", "CI修正"),
     ],
     ids=["fact", "request"],
 )
@@ -173,12 +173,12 @@ def test_release_withdraws_undelivered_and_announces_delivered_messages(
     tmp_path: pathlib.Path, ops: FakeOps, tell, started
 ) -> None:
     supervisor, _ = started()
-    _, out = tell("lane-01を先に統合する", "--keep")
+    _, out = tell("lane-01を先に取り込む", "--keep")
     pending = _id(out)
     assert tell("--release", pending)[0] == 0
     ops.end("worker-a")
     text = _deliver(supervisor, ops, NOW + 10)
-    assert "lane-01を先に統合する" not in text and "取り消した" not in text, "未配達の伝言は配達せずに取り下げる"
+    assert "lane-01を先に取り込む" not in text and "取り消した" not in text, "未配達の伝言は配達せずに取り下げる"
     assert "有効なユーザーの指示" not in _contract(tmp_path)
 
     _, out = tell("lane-02を止めて")
@@ -325,7 +325,7 @@ def test_lane_reason_reaches_every_successor_until_cleared(
         assert cli.cmd_judgment(parser.parse_args(list(argv))) == 0
         return capsys.readouterr().out
 
-    judgment(first, "lane-reason", "--text", "Codexの枠待ち。lane-01の統合後にレーンを足す")
+    judgment(first, "lane-reason", "--text", "Codexの枠待ち。lane-01の取り込み後にレーンを足す")
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
         judgment("someone-else", "lane-reason", "--text", "他の会話からは記録しない")
 

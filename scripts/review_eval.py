@@ -667,7 +667,7 @@ def score(case: _Case, table: pathlib.Path) -> _ScoreResult:
             ) from error
         raise ActionableError(
             Check.MISTAKE.explain(str(error)),
-            next_action=f"事例{case.id}の管理表を確認する: {table}",
+            next_action=f"事例{case.id}のレビュー指摘管理表を確認する: {table}",
         ) from error
     if missing := sorted({item.field for item in (*case.detect, *case.absent) if item.field and not fields.get(item.field)}):
         raise ActionableError(
@@ -789,13 +789,13 @@ def main(argv: list[str] | None = None) -> int:
     prep.add_argument("--repo", action="append", default=[], help="<名前>=<絶対パス>。省略時はdotfilesと~/glatasks")
     prep.add_argument("--private-notes", type=pathlib.Path, default=pathlib.Path.home() / "private-notes")
     sc = sub.add_parser(
-        "score", help="投入前レビューの返却原文か他のレビューの指摘管理表を採点し、事例別の結果と合計をJSON Linesで出す"
+        "score", help="投入前レビューの返却原文か他のレビューのレビュー指摘管理表を採点し、事例別の結果と合計をJSON Linesで出す"
     )
     sc.add_argument(
         "--result",
         action="append",
         required=True,
-        help="<事例ID>=<絶対パス>（反復指定）。投入前レビューは単一原稿の返却原文、他の役割は指摘管理表を指定する",
+        help="<事例ID>=<絶対パス>（反復指定）。投入前レビューは単一原稿の返却原文、他の役割はレビュー指摘管理表を指定する",
     )
     sc.add_argument("--retain-worktree", action="store_true", help="後続参照のため評価worktreeを保持する")
     st = sub.add_parser("store", help="評価用の計画をprivate-notesへ保存し、事例定義のfixturesへ書く値をJSONで出す")

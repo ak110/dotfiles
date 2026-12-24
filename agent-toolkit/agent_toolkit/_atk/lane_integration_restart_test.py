@@ -72,8 +72,8 @@ def _failed_merged_verification(
     if not options:
         wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, own)
     reviewed = _commit(worktree, "other", _OTHER)
-    (repo / "upstream").write_text("先行統合", encoding="utf-8")
-    git_repository.commit_all(repo, "先行統合")
+    (repo / "upstream").write_text("先行取り込み", encoding="utf-8")
+    git_repository.commit_all(repo, "先行取り込み")
     failing = _verify_with([sys.executable, "-c", "raise SystemExit(3)"])
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, reviewed, *failing, *options))
     assert code == 2 and "verification-0" in stderr, stderr
@@ -82,7 +82,7 @@ def _failed_merged_verification(
     return repo, record, state, base
 
 
-@pytest.mark.cpu_limit(3.0, reason="実Gitの統合・検証失敗・候補の作り直し・再開の状態列を通す。")
+@pytest.mark.cpu_limit(3.0, reason="実Gitの取り込み・検証失敗・候補の作り直し・再開の状態列を通す。")
 def test_a_new_attempt_accepts_candidate_without_previous_verified_head(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -105,7 +105,7 @@ def test_a_new_attempt_accepts_candidate_without_previous_verified_head(
     assert stored["integration"]["old_head"] == reviewed
 
 
-@pytest.mark.cpu_limit(3.0, reason="実Gitの統合・検証失敗・候補の作り直しで、最終化するWIの成果を外した再開の拒否を通す。")
+@pytest.mark.cpu_limit(3.0, reason="実Gitの取り込み・検証失敗・候補の作り直しで、最終化するWIの成果を外した再開の拒否を通す。")
 def test_a_new_attempt_rejects_candidate_dropping_finalized_wi(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -125,7 +125,7 @@ def test_a_new_attempt_rejects_candidate_dropping_finalized_wi(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_before
 
 
-@pytest.mark.cpu_limit(3.0, reason="実Gitで他レーンの統合とレーンの次の作業を作り、採否だけを終える。")
+@pytest.mark.cpu_limit(3.0, reason="実Gitで他レーンの取り込みとレーンの次の作業を作り、採否だけを終える。")
 def test_submit_finalizes_a_head_integrated_by_another_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -157,7 +157,7 @@ def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: p
 
 
 @pytest.mark.parametrize("change", [None, "added", "moved"])
-@pytest.mark.cpu_limit(3.0, reason="実Gitの統合を検証で止め、割当の変更後に公開CLIで再開する状態列を通す。")
+@pytest.mark.cpu_limit(3.0, reason="実Gitの取り込みを検証で止め、割当の変更後に公開CLIで再開する状態列を通す。")
 def test_resume_before_git_integration_follows_the_allocation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str | None
 ) -> None:
@@ -191,7 +191,7 @@ def test_resume_before_git_integration_follows_the_allocation(
     assert stored.get("treatments", {}) == {name: value for name, value in expected.items() if value != "untouched"}
 
 
-@pytest.mark.cpu_limit(3.0, reason="実Gitの統合を最終化で止め、公開CLIで再開する状態列を通す。")
+@pytest.mark.cpu_limit(3.0, reason="実Gitの取り込みを最終化で止め、公開CLIで再開する状態列を通す。")
 def test_a_stopped_finalization_is_resumed_by_the_same_command(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -225,7 +225,7 @@ def _notes_with_remote(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Pa
 
 @pytest.mark.parametrize("previous_attempt", [True, False])
 @pytest.mark.cpu_limit(
-    3.0, reason="実Gitの統合と、bare remoteを持つprivate-notesへの採用の保存から、公開CLIで再開する状態列を通す。"
+    3.0, reason="実Gitの取り込みと、bare remoteを持つprivate-notesへの採用の保存から、公開CLIで再開する状態列を通す。"
 )
 def test_resume_completes_adoption_saved_locally_by_failed_previous_attempt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous_attempt: bool

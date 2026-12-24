@@ -133,7 +133,7 @@ def _predecessor_notice(engine: str, session_id: str | None) -> str:
     where = "、".join(f"`{path}`" for path in record.paths) if record is not None else "見つからない"
     return (
         f"この工程は{engine}のセッション`{session_id or '不明'}`が始めたが、利用上限で止まったため、あなたが引き継いだ。"
-        f"前のセッションは終了している。会話の記録（{where}）と残っている成果物から進み具合を確かめ、残る作業だけを続ける。"
+        f"前のセッションは終了している。セッション記録（{where}）と残っている成果物から進み具合を確かめ、残る作業だけを続ける。"
     )
 
 

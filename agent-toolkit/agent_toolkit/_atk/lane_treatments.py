@@ -104,7 +104,7 @@ def _chosen(row: Row, facts: Facts) -> tuple[Row, str | None]:
     if treatment in {"untouched", "done"}:
         automatic, problem = _automatic(facts)
         if automatic == "adopt" or (problem is not None and facts.commits):
-            return row, f"扱わないWIのcommitが統合の範囲にある。{CHOICES}。外すなら、そのcommitを除いて再レビューする"
+            return row, f"扱わないWIのcommitが取り込みの範囲にある。{CHOICES}。外すなら、そのcommitを除いて再レビューする"
         return {**row, "treatment": automatic}, None
     if facts.state is None:
         return row, "WIのファイルが見つからない。`atk wi pull`で取得する"
@@ -223,7 +223,7 @@ def resolve(rows: Mapping[str, Row], tree: pathlib.Path, reviewed: str, target_h
                 continue
             heads = (target_head,) if no_merge else (target_head, reviewed)
             if not any(lane_records.is_ancestor(tree, row["commit"], head) for head in heads):
-                problems.append(f"{name}: 統合の後も統合先に入らないcommitでは採用できない: {row['commit']}")
+                problems.append(f"{name}: 取り込みの後も統合先に入らないcommitでは採用できない: {row['commit']}")
         for upstream in row.get("upstream", ()):
             if upstream == name or lane_integration_steps.local_wi_state(upstream) is None:
                 problems.append(f"{name}: 待つWIのファイルが見つからない: {upstream}")
@@ -362,7 +362,7 @@ def describe(row: Row, facts: Facts) -> str:
     if row.get("chosen"):
         basis = f"指定、`WI:`の行を持つcommit {facts.commits}件"
     elif row["treatment"] == "observe":
-        basis = "反映後の観測だけを残す記録"
+        basis = "公開後の確認だけを残す記録"
     else:
         basis = f"`WI:`の行を持つcommit {facts.commits}件"
     detail = "".join(

@@ -135,7 +135,7 @@ def _launch_arguments(
 ) -> dict[str, Any]:
     base = directory / key
     prompt = (
-        f"{repo / config.guide}に従い、列にある変更を{branch}へ入れる。列が空になったら終える。\n"
+        f"{repo / config.guide}に従い、マージキューの変更を{branch}へ取り込む。マージキューが空になったら終える。\n"
         f"統合先のリポジトリ: {repo}\n記録先: {base}（進むたびに`progress.log`へ1行追記する）\n"
     )
     arguments = {
@@ -143,7 +143,7 @@ def _launch_arguments(
         "mode": "delegate",
         "model_type": "chores_fast",
         "whole_contract_path": str(directory / "contract.md"),
-        "claude_quota_override": "検証済みの変更を統合先へ入れる起動",
+        "claude_quota_override": "検証済みの変更を統合先へ取り込む起動",
         "label": "マージキュー",
         "prompt": prompt,
     }

@@ -50,7 +50,7 @@ def merge_release(
                     raise ValueError(
                         Check.DATA.explain(
                             f"統合先を公開済みの上流 {upstream} へ fast-forward できない。上流OIDと未公開の変更を確認する"
-                            "（含めてよい統合を載せたHEADなら--accepted-headにその完全OIDを渡す）"
+                            "（含めてよい取り込みを載せたHEADなら--accepted-headにその完全OIDを渡す）"
                         )
                     )
                 lane_records.git(target, "merge", "--ff-only", upstream)
@@ -87,7 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--accepted-head",
         help=(
-            "省略可。--upstream-headと併用する。委譲元が同じpushに含めてよいと認めた未pushの統合を載せた統合先HEADの完全OID。"
+            "省略可。--upstream-headと併用する。委譲元が同じpushに含めてよいと認めた未pushの取り込みを載せた統合先HEADの完全OID。"
             "HEADがこのOIDと一致し上流がその祖先なら、fast-forwardせずにその上へ取り込む。一致しなければ終了2。"
         ),
     )

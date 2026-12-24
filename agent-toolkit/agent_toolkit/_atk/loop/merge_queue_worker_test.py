@@ -202,6 +202,6 @@ def test_target_comes_from_the_tracked_branch_when_no_line_is_registered(
     assert ops.start.call_count == int(state == "tracked")
     if state == "tracked":
         prompt = ops.start.call_args.args[1]["prompt"]
-        assert "列にある変更をdevelopへ入れる" in prompt and str(repo / "develop.md") in prompt
+        assert "マージキューの変更をdevelopへ取り込む" in prompt and str(repo / "develop.md") in prompt
     assert listing_candidates.publishable_here(_REPO) is (state == "unused")
     assert [("統合先を決められない" in note) for note in notes] == ([True] if state == "untracked" else [])

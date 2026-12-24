@@ -30,8 +30,8 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 
 | 操作 | スキル |
 | --- | --- |
-| 環境・worktreeの準備、依存更新、整形、検証の選定・実行・統合・公開前チェック、commit方針、画面・実ブラウザー検証、ホスト本体のバイナリ検索 | `develop-dotfiles` |
-| dotfilesを含む `process-wi` の所要目標と完了条件の適用 | `develop-dotfiles` |
+| 環境・worktreeの準備、依存更新、整形、検証の選定・実行・取り込み・`公開前チェック`、commit方針、画面・実ブラウザー検証、ホスト本体のバイナリ検索 | `develop-dotfiles` |
+| dotfilesを含む `process-wi` の所要目標と完成条件の適用 | `develop-dotfiles` |
 | `atk` のCLIを変更し、実際の操作で確かめる | `verify` |
 | 稼働中のホストの負荷（load average、CPUの使用）を下げる調査・WIの起草・実装。`atk serve`など1つの部品だけが重いという報告も含む | 先に`docs/development/design-performance-regression.md`「稼働中のホストの負荷を直すとき」を読む |
 | `develop` と `master` のリリース運用、周期に沿った判定と実施 | `release-dotfiles` |

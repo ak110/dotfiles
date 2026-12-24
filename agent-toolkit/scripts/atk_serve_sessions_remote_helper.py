@@ -424,7 +424,7 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
 
 
 def main() -> int:
-    # 会話の記録にはUTF-8にできない絵文字の片割れが入ることがあり、1件のために応答の全体を失わない。
+    # セッション記録にはUTF-8にできない絵文字の片割れが入ることがあり、1件のために応答の全体を失わない。
     # pyfltr: allow-comment(外部制約)
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="replace")

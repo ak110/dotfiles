@@ -65,7 +65,7 @@ def _interactive_codex(thread_id: str) -> bool:
 
 
 def interactive_antigravity(conversation_id: str) -> bool:
-    """会話の最初の入力の行には会話IDがまだ無いため、本文と時刻が会話の記録の最初の入力と一致するかで判定する。
+    """会話の最初の入力の行には会話IDがまだ無いため、本文と時刻がセッション記録の最初の入力と一致するかで判定する。
     2026-12-21にeuryaleとcirceで、最初の入力の記録が残り、同じ時刻の行がある対話の会話32件は全て本文も一致し、ほかの
     会話997件に時刻の近い行は無かった。 pyfltr: allow-comment(判断の理由)
     """

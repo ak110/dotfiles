@@ -130,7 +130,7 @@ def test_idle_wi_commit_is_rejected_before_integration_and_publication(flow: _Fl
     assert code == 1 and not out and f"- {stray}（状態 {state}）: {head}" in err and f"- {wi}" not in err, err
 
 
-@pytest.mark.cpu_limit(4.0, reason="反映後の観測だけを残す先行を持つWIの統合を、公開済みの先行と合わせて照合する。")
+@pytest.mark.cpu_limit(4.0, reason="公開後の確認だけを残す先行を持つWIの統合を、公開済みの先行と合わせて照合する。")
 def test_publication_accepts_dependent_of_observed_wi(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     allow_lanes(monkeypatch, 2)
     prior, wi = (_add_awi(flow, title) for title in ("先行", "後続"))

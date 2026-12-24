@@ -10,8 +10,8 @@ NOTICES = {
         "公開担当の起動、前回の反映の完了、レーンの片付けのうち要るものを判断する。理由と対象が変わらなければ、次は24時間後に届く",
     ),
     "report": (
-        "画面への点検報告",
-        "process-loop/references/upkeep.md「画面への点検報告」に従いatk wi process-loop judgment reportで記録する",
+        "点検報告",
+        "process-loop/references/upkeep.md「点検報告」に従いatk wi process-loop judgment reportで記録する",
     ),
     "operations": ("サービスのログ点検", "候補を既存WIと照合して起票か追記をし、失敗した観測元を確かめる"),
     "glatasks": (

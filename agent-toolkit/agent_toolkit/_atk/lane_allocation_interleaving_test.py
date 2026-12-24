@@ -150,7 +150,7 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
         if not blocking:
             modelcheck.step(key, write=True, label=f"try-lock:{path.stem}")
             if key in world.held:
-                raise ValueError(f"{path.stem}の統合が実行中。統合の終了後に同じ操作を再実行する")
+                raise ValueError(f"{path.stem}の取り込みが実行中。取り込みの終了後に同じ操作を再実行する")
         with hold(key, f"lock:{path.stem}"), real_lane_locked(path, blocking=blocking) as handle:
             yield handle
 
@@ -363,7 +363,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
         if "commit" in scenario.prepared:
             worktree = pathlib.Path(created["worktree"])
             (worktree / "feature").write_text("成果\n", encoding="utf-8")
-            world.head = git_repository.commit_all(worktree, f"統合する成果\n\nWI: {_X}")
+            world.head = git_repository.commit_all(worktree, f"取り込む成果\n\nWI: {_X}")
             if "landed" in scenario.prepared:
                 _landed(monkeypatch, world.head)
             if "integrated" in scenario.prepared:
@@ -396,7 +396,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
                                 "phase": "integrated",
                                 "head": world.head,
                                 "integrated_head": world.head,
-                                "summary": "試験で統合を確定",
+                                "summary": "試験で取り込みを確定",
                             }
                         ),
                         encoding="utf-8",
@@ -406,8 +406,8 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
             if "returned" in scenario.prepared:
                 _returned(notes, monkeypatch, _Y)
             if "ahead" in scenario.prepared:
-                (worktree / "pending").write_text("統合を待つ成果\n", encoding="utf-8")
-                world.head = git_repository.commit_all(worktree, "統合を待つ成果")
+                (worktree / "pending").write_text("取り込みを待つ成果\n", encoding="utf-8")
+                world.head = git_repository.commit_all(worktree, "取り込みを待つ成果")
     shutil.copytree(work, world.snapshot / "work", symlinks=True)
     if state.exists():
         shutil.copytree(state, world.snapshot / "state", symlinks=True)
@@ -560,7 +560,7 @@ def _label(value: Any) -> str:
     if "removed" in value:
         return "回収" if value["removed"] else "保持"
     if "phase" in value:
-        return f"統合{value['phase']}"
+        return f"取り込み{value['phase']}"
     return "再利用" if value.get("reused") else "作成"
 
 
@@ -595,11 +595,11 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
         found.append("性質2: 空きがあるのにどの作成も成功しない")
     for name, oid in world.commits.items():
         if not _reachable(world.repo, oid):
-            found.append(f"性質3: {name}の未統合のcommit {oid[:12]}がどのbranchからも辿れない")
+            found.append(f"性質3: {name}の未取り込みのcommit {oid[:12]}がどのbranchからも辿れない")
     for name, worktree in world.worktrees.items():
         oid = world.commits.get(name)
         if not worktree.is_dir() and not (oid and lane_records.is_ancestor(world.repo, oid, "main")):
-            found.append(f"性質3: 作成・再利用が成功した{name}の作業ツリーを、成果の統合前に回収した")
+            found.append(f"性質3: 作成・再利用が成功した{name}の作業ツリーを、成果の取り込み前に回収した")
     for name, work in world.uncommitted.items():
         if not work.is_file():
             found.append(f"性質3: {name}の未commitの変更を失った")
@@ -612,7 +612,7 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
         and isinstance(integrated, dict)
         and (integrated.get("phase") != "integrated" or not lane_records.is_ancestor(world.repo, str(world.head), "main"))
     ):
-        found.append("性質4: 統合が成功したのに統合先が成果を含まない")
+        found.append("性質4: 取り込みが成功したのに統合先が成果を含まない")
     if integrating and not isinstance(integrated, dict) and lane_records.is_ancestor(world.repo, str(world.head), "main"):
         found.append(f"性質4: 統合先が成果を含むのに、取り込みが失敗したと返した（{integrated}）")
     left = [path.name for path in lane_records.lanes_root().glob(f"*/{lane_result.REPORTS}/{_LANE_X}-*.json")]
@@ -626,7 +626,7 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
         if unsettled and isinstance(checked, dict):
             found.append(f"性質6: 処置を終えていないWIのcommitが公開前の照合を通った（{unsettled}）")
         if not unsettled and not isinstance(checked, dict):
-            found.append(f"性質6: 全てのWIの処置を終えた統合を公開前の照合が止めた（{checked}）")
+            found.append(f"性質6: 全てのWIの処置を終えた取り込みを公開前の照合が止めた（{checked}）")
     if scenario.key.startswith("handover"):
         removed = [name for name, value in returns.items() if isinstance(value, dict) and _LANE_X in value["removed"]]
         present = any(record["lane"] == _LANE_X for record in records)
@@ -792,8 +792,8 @@ def _move_publisher(monkeypatch: pytest.MonkeyPatch) -> None:
                 passed = False
             else:
                 passed = True
-            assert passed == (place == owner), f"性質9: 移転と統合判定が一致しない {order=} {event=}"
-    print("移転と統合判定: 順序6通り")
+            assert passed == (place == owner), f"性質9: 移転と取り込み判定が一致しない {order=} {event=}"
+    print("移転と取り込み判定: 順序6通り")
 
 
 def _extend_group(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

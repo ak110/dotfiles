@@ -5,14 +5,14 @@
 ## 公開前の検証
 
 push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3で比較する。
-`develop`へは次節のpush前チェックを済ませてからpushし、CI全体を並行させる。
-レーンか統合で対象と同じtreeに対して済んだ広域の検証は繰り返さない（次節の3つのチェックを除く）。
+`develop`へは次節の`公開前チェック`を済ませてからpushし、CI全体を並行させる。
+レーンか取り込みで対象と同じtreeに対して済んだ`全体検証`は繰り返さない（次節の3つのチェックを除く）。
 リリースの候補はpush CIが成功した`develop`のcommitから選ぶため、`develop`のCIの失敗はリリースを止めない。
 
 - 既存の公開用checkoutでは、反映後の最初のpushより前に`make install-plugin-version-hook`でバージョン検査を導入する。
 - `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。
 
-## push前のチェックとCIだけが実行するチェック
+## 公開前チェックとCIだけが実行するチェック
 
 次の3つを実行し、成功の行を確かめてから公開する（省ける条件は`.claude/skills/develop-dotfiles/SKILL.md`「検証で守ること」）。
 公開担当の返却の「実行した公開工程」には、それぞれの結果か、再利用した成功記録の所在を書く。
@@ -28,7 +28,7 @@ push前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「
 3. `uv run --frozen pyfltr run --no-fix --no-always-targets --commands=claude-plugin-validate --short-static=claude-plugin-validate <ファイル...>`を実行する。
    ファイルには`git ls-files '*.claude-plugin/plugin.json' '*.claude-plugin/marketplace.json'`が出す全件を渡す。
 
-statuslineの版は、統合時の検証とCI（ジョブは本書「CIで持つ検証」）が確かめる。
+statuslineの版は、`統合時の検証`とCI（ジョブは本書「CIで持つ検証」）が確かめる。
 `plugin-version`は、リリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめる。
 どちらも手元では実行しない。
 
@@ -58,7 +58,7 @@ CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反
 ## 公開した変更でCIが失敗したとき
 
 変更と無関係な試験の失敗は、`agent-basics:bugfix/references/prevention-and-ci.md`「試験の成否が揺れた時の扱い」に従う。
-同じcommitの再実行で通れば、AWIへ記録して、統合と`develop`への公開を先へ進める。
+同じcommitの再実行で通れば、AWIへ記録して、取り込みと`develop`への公開を先へ進める。
 `master`への公開は、原因の調査が終わっていないことだけでは止めず、`.claude/skills/release-dotfiles/SKILL.md`工程1の既知の退行の確認に当たる時だけ止める。
 
 次のどれかが起きたら、直し方を考える前に、原因の変更を取り消す。
@@ -74,10 +74,10 @@ CIへの対策の効果を確かめる時は、対策を含む最初のOIDと反
    外部の障害と、原因の変更が分からない時は取り消さない。
 2. 工程`chores_fast`の担当に、本書「取り消しの手順」を渡して起動する。
    競合や手順にない事態で止まったら、自分で引き取る。
-   「実行レビューが要る」と返ったら、`atk wi start-processing <取り消しのWI>`で押さえてから、`exec-review`にWIと枝を渡す。
+   「実行レビューが要る」と返ったら、`atk wi start-processing <取り消しのWI>`で自分の担当にしてから、`exec-review`にWIと枝を渡す。
    合格したら`atk wi return-to-inbox <取り消しのWI>`で戻し、手順5から自分で続ける。
    不合格なら、取り消しのWIを`atk wi reject`で終え、追加修正へ進む。
-3. 結果を`atk wi show <取り消しのWI>`で5分ごとに見る（列の担当からの知らせは、復旧の担当には届かない）。
+3. 結果を`atk wi show <取り消しのWI>`で5分ごとに見る（マージキュー担当からの知らせは、復旧の担当には届かない）。
    - 採用済み: 取り消しが`develop`に入った。
      対象のWIの全部に`## 取り消した変更（<取り消しのWI>）`があることを確かめ、なければ`.claude/skills/develop-dotfiles/references/merge-queue.md`「取り消しが入った時」を自分で行う。
      それから復旧を報告する。
@@ -207,8 +207,8 @@ EOF
 atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 ```
 
-列は取り消しを先頭に置き、CI全体を通してから、ほかの変更より先に入れる。
-対象のWIは、取り消しが入った後に、列の担当が開き直す。
+マージキューは取り消しを先頭に置き、CI全体を通してから、ほかの変更より先に取り込む。
+対象のWIは、取り消しが入った後に、マージキュー担当が開き直す。
 ここでは変えない。
 
 #### 6. 終える
@@ -218,7 +218,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 
 ### 取り消しが入らなかった時
 
-列の担当は、入らなかった取り消しのWIを`inbox`へ戻し、理由を書いて知らせる。
+マージキュー担当は、入らなかった取り消しのWIを`inbox`へ戻し、理由を書いて知らせる。
 対象のWIは元のままなので、復旧の担当は取り消しのWIだけを`atk wi reject <取り消しのWI> --note '<理由>'`で終え、次のとおり続ける。
 
 - CIが落ちた: 原因の判定が誤っている。
@@ -238,7 +238,7 @@ atk wi edit <取り消しのWI> --append --body-file <記録先>/handoff.md
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`以外のブランチ（一時ブランチ。再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`・`handoff/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
-  `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす（列の検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
+  `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす（マージキューの検証`scripts/merge_queue_verify.py`から呼ぶ時は省く）。
   `handoff/*`は、`atk lane submit`がpushの後にその枝のCIの成功を待ち、全体の型検査と影響する試験をCIが動かす。
 
 ## CIで持つ検証

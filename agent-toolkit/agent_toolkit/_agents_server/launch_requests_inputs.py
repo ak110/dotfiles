@@ -66,7 +66,8 @@ def check_declared_inputs(
         table = extra_params.get("レビュー指摘管理表")
         if role == "レビュー修正担当" and table is None:
             raise ActionableError(
-                Check.MISTAKE.explain("レビュー指摘管理表がありません"), next_action="現在の管理表を指定してstartを再発行する"
+                Check.MISTAKE.explain("レビュー指摘管理表がありません"),
+                next_action="現在のレビュー指摘管理表を指定してstartを再発行する",
             )
         if role in ("レビュー修正担当", "CI修正担当") and table is not None:
             for path in input_file_list("レビュー指摘管理表", table):

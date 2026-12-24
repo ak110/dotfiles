@@ -17,7 +17,7 @@ dotfilesとagent-toolkitの導入・設定・日常操作を、目的から探�
 
 | 目的 | 次に読む |
 | --- | --- |
-| どの方法で作業を頼むか選ぶ | [5つの作業パターン（一時巡回型を含む）](claude-code-workflows.md) |
+| どの方法で作業を頼むか選ぶ | [5つの作業パターン（単回実行型を含む）](claude-code-workflows.md) |
 | WIを登録・回答する、process-loopを運用する | [WIの登録と回答](claude-code-wi.md) |
 | 画面で回答・通知・状態を確認する | [atk serveの画面](claude-code-serve.md#atk-serveの画面) |
 | 他のAIからPCを操作する | [Desktop Commanderの初回準備と停止](desktop-commander-mcp.md) |

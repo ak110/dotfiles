@@ -13,7 +13,7 @@ description: >
 
 ## 読込表
 
-- 実行・UI/UXレビュー: `agent-basics:review-standards/references/execution-review.md`
+- 実行・`UI/UXレビュー`: `agent-basics:review-standards/references/execution-review.md`
 - 設計に異論がある時や重要な出荷前: `agent-basics:review-standards/references/adversarial-review.md`
 
 ## レビューの中心と判断の初動
@@ -52,7 +52,7 @@ description: >
 
 ### 完成時の自己点検
 
-独立コンテキストレビューがない時は、圧縮後の主語・条件・拘束力、定義の到達性、語義、見出しと本文の対応を点検する。
+`独立コンテキストレビュー`がない時は、圧縮後の主語・条件・拘束力、定義の到達性、語義、見出しと本文の対応を点検する。
 
 ### 限定の反証
 
@@ -70,7 +70,7 @@ description: >
 - 要求・契約の未達、根拠不足、通常利用の実害を、再現方法・検収方法とともに実害順に示す。
   障害・中断からの復旧と、常駐や反復が使う資源も調べる。
 - 同じ条件への違反は全利用先を調べて1件にまとめる。
-- 既存の不備や任意の提案は`追加改善`として、合否・再レビュー条件と分ける。
+- 既存の不備や任意の提案は`追加改善`として、合否・`再レビュー`条件と分ける。
   ただし、変更した画面に残る不備は`agent-basics:review-standards/references/execution-review.md`「UI/UXレビューの判定」で合否を決める。
 
 ## 再レビューの場合

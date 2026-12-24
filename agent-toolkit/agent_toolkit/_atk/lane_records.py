@@ -168,7 +168,7 @@ def retire_record(path: pathlib.Path, lock: LaneLock, *, receipt: pathlib.Path |
 
 
 def ci_fix_marker(record_path: pathlib.Path) -> pathlib.Path:
-    """統合は登録を読み込んだまま保存し直すため、登録の外のファイルに置いて統合中の起動でも失わない。
+    """取り込みは登録を読み込んだまま保存し直すため、登録の外のファイルに置いて取り込み中の起動でも失わない。
     pyfltr: allow-comment(判断の理由)
     """
     return record_path.with_suffix(".ci-fix")
@@ -520,7 +520,7 @@ def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str
         record = json.loads(record_path.read_text(encoding="utf-8"))
         lane = record.get("lane")
         if (record.get("integration") or {}).get("phase") != "finalized":
-            raise ValueError(Check.MISTAKE.explain(f"{lane}は統合を終えていない。公開後の観測は取り込みの後に引き取る"))
+            raise ValueError(Check.MISTAKE.explain(f"{lane}は取り込みを終えていない。公開後の確認は取り込みの後に引き取る"))
         wis = set(record.get("wis", []))
         if missing := sorted(names - wis):
             raise ValueError(Check.MISTAKE.explain(f"{lane}の割当に無いWI: {', '.join(missing)}"))

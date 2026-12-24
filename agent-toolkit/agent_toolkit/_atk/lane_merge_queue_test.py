@@ -211,7 +211,7 @@ def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
     place = "waiting" if change == "hold" else "unfit"
     assert [item["branch"] for item in listed[place]] == [branch]
     code, _, err = queue.land(branch)
-    assert code == 2 and "列にない枝は入れない" in err
+    assert code == 2 and "マージキューにない枝は取り込まない" in err
     assert queue.tip() == queue.base
 
 

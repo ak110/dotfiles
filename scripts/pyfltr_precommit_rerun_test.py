@@ -111,7 +111,7 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
         pyfltr_precommit, "_run_pyfltr", lambda _root, _exe, _excluded, targets, **_kw: launched.append(targets) or 0
     )
 
-    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], label="統合時検証")
+    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], label="統合時の検証")
 
     assert code == 1
     assert not launched

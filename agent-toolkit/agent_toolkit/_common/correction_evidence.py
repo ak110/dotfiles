@@ -26,7 +26,7 @@ def _reverse_lines(path: str) -> Iterator[bytes]:
             stream.seek(start)
             chunk = stream.read(end - start)
             if len(chunk) != end - start or (first and not chunk.endswith(b"\n")):
-                raise ValueError("会話の記録が途中で途切れています")
+                raise ValueError("セッション記録が途中で途切れています")
             lines = (chunk + partial).split(b"\n")
             if first:
                 lines.pop()

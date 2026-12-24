@@ -26,9 +26,9 @@ _PARTIAL_THEN_OBSERVED = with_observation(_PARTIAL, commit=_OID)
         pytest.param(Facts(text=_PLAIN, commits=1), "adopt", False, id="commitあり"),
         pytest.param(Facts(text=_PLAIN), "untouched", False, id="commitなし"),
         pytest.param(Facts(text=_OBSERVED, commits=1), "observe", False, id="観測だけが残る"),
-        pytest.param(Facts(text=_OBSERVED), "observe", False, id="前の統合で入れた観測待ち"),
+        pytest.param(Facts(text=_OBSERVED), "observe", False, id="前の取り込みで入れた観測待ち"),
         pytest.param(Facts(text=_PARTIAL, commits=1), None, True, id="途中成果の後の新しいcommit"),
-        pytest.param(Facts(text=_PARTIAL), "untouched", False, id="途中成果の2回目の統合で変更なし"),
+        pytest.param(Facts(text=_PARTIAL), "untouched", False, id="途中成果の2回目の取り込みで変更なし"),
         pytest.param(Facts(text=_OBSERVED_THEN_PARTIAL, commits=1), None, True, id="観測の後に途中成果"),
         pytest.param(Facts(text=_PARTIAL_THEN_OBSERVED, commits=1), "observe", False, id="途中成果の後に観測"),
         pytest.param(Facts("adopted", _PLAIN, 1), "done", False, id="採用で終了済み"),
@@ -38,9 +38,11 @@ _PARTIAL_THEN_OBSERVED = with_observation(_PARTIAL, commit=_OID)
         pytest.param(Facts("hold", _PLAIN, 1), "untouched", False, id="保留のWIは採用しない"),
         pytest.param(Facts(None, "", 1), None, True, id="原本なしのcommit"),
         pytest.param(Facts(None), "untouched", False, id="原本もcommitもない"),
-        pytest.param(Facts(text=_PLAIN, landed=True), None, True, id="ほかのレーンが統合したcommitだけがある"),
-        pytest.param(Facts(text=_PARTIAL, landed=True), "untouched", False, id="統合済みの途中成果に今回は手を付けていない"),
-        pytest.param(Facts(text=_PLAIN, commits=1, unlanded=True), None, True, id="Gitを変えない統合で未統合"),
+        pytest.param(Facts(text=_PLAIN, landed=True), None, True, id="ほかのレーンが取り込んだcommitだけがある"),
+        pytest.param(
+            Facts(text=_PARTIAL, landed=True), "untouched", False, id="取り込み済みの途中成果に今回は手を付けていない"
+        ),
+        pytest.param(Facts(text=_PLAIN, commits=1, unlanded=True), None, True, id="Gitを変えない取り込みで未取り込み"),
     ],
 )
 def test_treatment_without_choice(facts: Facts, expected: str | None, stops: bool) -> None:
@@ -67,7 +69,7 @@ def test_treatment_without_choice(facts: Facts, expected: str | None, stops: boo
         ("untouched", Facts(landed=True), "untouched", None),
         ("done", Facts(), "untouched", None),
         ("untouched", Facts(text=_OBSERVED, commits=1), "observe", None),
-        ("untouched", Facts(commits=1), "untouched", "扱わないWIのcommitが統合の範囲にある"),
+        ("untouched", Facts(commits=1), "untouched", "扱わないWIのcommitが取り込みの範囲にある"),
         ("untouched", Facts("adopted", commits=1), "done", None),
     ],
 )

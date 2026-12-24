@@ -114,7 +114,7 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
     auditor = supervisor.state.audit_session
     assert auditor is not None
-    report = "状態: completed\nオーケストレーターへの伝言:\n- 統合レーンを2件ずつに分けた\n"
+    report = "状態: completed\nオーケストレーターへの伝言:\n- 取り込みレーンを2件ずつに分けた\n"
     _audit_end(ops, auditor, report)
     ops.status[orchestrator] = "completed"
     received = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30
@@ -126,7 +126,7 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     assert len(audited) == 1
     assert auditor not in audited[0], "監査役のturn終了を担当の終了として送らない"
     assert re.search(r"^- \[audit-\d+\] ", audited[0], re.M), "画面が監査の項目を見分ける見出し"
-    assert "統合レーンを2件ずつに分けた" in audited[0], "結果はオーケストレーターの会話に残す"
+    assert "取り込みレーンを2件ずつに分けた" in audited[0], "結果はオーケストレーターの会話に残す"
     last = tmp_path / "supervisor" / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST
     assert last.read_text(encoding="utf-8") == report, "次の監査役へ直近の返却だけを残す"
 
@@ -176,7 +176,7 @@ def test_an_audit_without_messages_rides_on_the_next_wake(tmp_path: pathlib.Path
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
     assert len(ops.sent) == sent + 1
     assert "worker-a" in ops.sent[-1][1]
-    assert "数えた値: レーン0" in ops.sent[-1][1], "次の起こしに添えて会話の記録に残す"
+    assert "数えた値: レーン0" in ops.sent[-1][1], "次の起こしに添えてセッション記録に残す"
     assert ops.sent[-1][1].index("worker-a") < ops.sent[-1][1].index("[audit-"), "監査の項目は伝言の末尾に置く"
 
 

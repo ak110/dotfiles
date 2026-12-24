@@ -17,7 +17,8 @@ class _AllowedLocation:
     line_exact: str | None = None
 
     def allows(self, path: str, line: str) -> bool:
-        if not pathlib.PurePosixPath(path).match(self.path_pattern):
+        relative = pathlib.PurePosixPath(path)
+        if not (relative.match(self.path_pattern) or relative.full_match(self.path_pattern)):
             return False
         return (self.line_substring is None or self.line_substring in line) and (
             self.line_exact is None or self.line_exact == line
@@ -74,6 +75,16 @@ _ENDING_TERM_ALLOWED = (
     _AllowedLocation(
         "docs/development/concepts*.md", line_exact="  「終端完了」という公開担当の成功返却値は「公開完了」を指す。"
     ),
+)
+
+_FORMAL_NAME_ALLOWED = (
+    _AllowedLocation("retired_terms_invariant_test.py"),
+    _AllowedLocation("docs/development/design-terminology.md"),
+    _AllowedLocation("docs/development/concepts*.md"),
+    _AllowedLocation("docs/development/audit-records*.md"),
+    _AllowedLocation("agent-toolkit/skills/atk-mode/fixtures/**/*"),
+    _AllowedLocation("scripts/review_eval_materials/*/*"),
+    _AllowedLocation("scripts/review_eval_materials/*/*/*"),
 )
 
 _RETIRED_TERMS = (
@@ -558,6 +569,25 @@ _RETIRED_TERMS = (
             ("直前push OID", "なし（入力`直前にpushしたcommit`ごと撤去）"),
             ("managed設定", "説明へ"),
             ("従来の取得と判定", "説明へ"),
+        )
+    ),
+    *(
+        _RetiredTerm(term=term, replacement=replacement, allowed=_FORMAL_NAME_ALLOWED)
+        for term, replacement in (
+            ("独立文脈レビュー", "独立コンテキストレビュー"),
+            ("独立したレビュー", "独立コンテキストレビュー"),
+            ("独立した検収", "投入前レビュー・実行レビュー・独立コンテキストレビュー（指す工程で選ぶ）"),
+            ("独立検収", "投入前レビュー・実行レビュー・独立コンテキストレビュー（指す工程で選ぶ）"),
+            ("原稿レビュー", "投入前レビュー"),
+            ("順序のレビュー", "順序レビュー"),
+            ("方針の事前確認", "方針確認"),
+            ("列の担当", "マージキュー担当"),
+            ("公開検収", "公開後の確認"),
+            ("反映検収", "公開後の確認"),
+            ("関所", "レビュー前チェック"),
+            ("広域の検証", "全体検証"),
+            ("統合の最終検証", "統合時の検証"),
+            ("横断同期", "プロジェクト間の同期"),
         )
     ),
     _RetiredTerm(

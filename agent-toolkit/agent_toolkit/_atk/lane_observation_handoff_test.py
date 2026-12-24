@@ -40,8 +40,8 @@ def test_handoff_removes_the_wi_from_the_allocation(tmp_path: pathlib.Path) -> N
 @pytest.mark.parametrize(
     ("fields", "names", "message"),
     [
-        ({"integration": {"phase": "integrating"}}, {_DEFERRED}, "統合を終えていない"),
-        ({"integration": None}, {_DEFERRED}, "統合を終えていない"),
+        ({"integration": {"phase": "integrating"}}, {_DEFERRED}, "取り込みを終えていない"),
+        ({"integration": None}, {_DEFERRED}, "取り込みを終えていない"),
         ({}, {"20261207-000000-009.md"}, "割当に無いWI"),
     ],
 )

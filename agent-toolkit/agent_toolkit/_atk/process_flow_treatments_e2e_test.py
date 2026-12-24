@@ -156,7 +156,7 @@ def test_same_choices_resume_a_stopped_finalization(flow: _Flow, monkeypatch: py
     assert (_state(flow, chosen), _state(flow, following)) == (expected, "processing")
     flow.ok("wi", "commit")
     code, _, err = _integrate(flow, lane, head, "--continue", chosen)
-    assert code == 2 and f"{chosen}: 統合後の操作の一部を済ませたため" in err, err
+    assert code == 2 and f"{chosen}: 取り込み後の操作の一部を済ませたため" in err, err
     _finalize(flow, lane, head, *options)
     assert (_state(flow, chosen), _state(flow, following)) == (expected, "adopted")
     _finalize(flow, lane, head, *options)

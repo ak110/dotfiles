@@ -263,7 +263,7 @@ def _no_run_verification(
                 publish_ci = _gitlab_push_confirmed(location, sha, target_branch)
             if publish_ci:
                 return Verification(
-                    f"対象OID {sha} は作業ブランチのCI対象外",
+                    f"対象OID {sha} は候補のCIの対象外",
                     f"{target_branch}: {_PUBLISH_CI}",
                 )
         return None

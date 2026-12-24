@@ -37,7 +37,7 @@ def test_early_delete_discards_ignored_outputs_of_settled_lane(
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / ".gitignore").write_text("/generated/\n", encoding="utf-8")
-    (worktree / "feature.txt").write_text("統合済み\n", encoding="utf-8")
+    (worktree / "feature.txt").write_text("取り込み済み\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "統合対象")
     code, result, err = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and result["phase"] == "finalized", err
@@ -92,7 +92,7 @@ def test_early_delete_preserves_late_changes(
     at_git: bool,
 ) -> None:
     _repo, record, worktree, _head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済み"
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み"
     )
     marker = worktree / name
     path = pathlib.Path(record["record_path"])
@@ -123,7 +123,7 @@ def test_early_delete_preserves_late_changes(
     if name == "new.txt":
         marker.unlink()
     else:
-        marker.write_text("統合済み", encoding="utf-8")
+        marker.write_text("取り込み済み", encoding="utf-8")
     code, deleted, stderr = _invoke(capsys, "delete", "--early", "--record", str(path))
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not worktree.exists() and not path.exists()
@@ -147,7 +147,7 @@ def test_early_delete_requires_exclusive_and_inspectable_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, guard: str
 ) -> None:
     _repo, record, worktree, _head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済み"
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み"
     )
     path = pathlib.Path(record["record_path"])
     saved = json.loads(path.read_text(encoding="utf-8"))
@@ -169,7 +169,7 @@ def test_early_delete_requires_exclusive_and_inspectable_worktree(
     code, held, stderr = _invoke(capsys, "delete", "--record", str(path), "--early")
 
     assert code == 1 and held["retained"], stderr
-    assert (worktree / "feature.txt").read_text(encoding="utf-8") == "統合済み"
+    assert (worktree / "feature.txt").read_text(encoding="utf-8") == "取り込み済み"
     assert path.exists() and not (worktree / "ran").exists()
 
 
@@ -178,7 +178,7 @@ def test_retry_early_delete_only_finishes_the_original_resources(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, failure: str
 ) -> None:
     repo, record, worktree, head = _finalize_lane_for_cleanup(
-        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済み"
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="取り込み済み"
     )
     path = pathlib.Path(record["record_path"])
     ref = f"refs/heads/{record['branch']}"

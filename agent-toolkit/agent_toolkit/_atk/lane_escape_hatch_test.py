@@ -96,8 +96,8 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     (worktree / "feature").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
     wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
-    (repo / "upstream").write_text("先行統合", encoding="utf-8")
-    upstream = git_repository.commit_all(repo, "先行統合")
+    (repo / "upstream").write_text("先行取り込み", encoding="utf-8")
+    upstream = git_repository.commit_all(repo, "先行取り込み")
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 1 and result.get("merge_verification_required"), stderr
     assert stderr.startswith("警告: 統合先をレーンへmergeした") and "\n次の操作: " in stderr
@@ -130,8 +130,8 @@ def test_resuming_a_merged_lane_with_nothing_to_verify_is_refused(
     (worktree / "feature").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
     wi_entry_files.append_observation_resume(tmp_path / "notes", "20261023-000000-001.md", head)
-    (repo / "upstream").write_text("先行統合", encoding="utf-8")
-    upstream = git_repository.commit_all(repo, "先行統合")
+    (repo / "upstream").write_text("先行取り込み", encoding="utf-8")
+    upstream = git_repository.commit_all(repo, "先行取り込み")
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     merged = result["merge_verification_required"]
     assert code == 1 and merged, stderr
@@ -179,8 +179,8 @@ def test_submit_after_a_manual_merge_settles_the_wi_and_allows_delete(
     wi = "20261023-000000-001.md"
     notes = tmp_path / "notes"
     worktree = pathlib.Path(record["worktree"])
-    (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
-    head = git_repository.commit_all(worktree, f"手動統合\n\nWI: {wi}")
+    (worktree / "manual.txt").write_text("手動取り込み", encoding="utf-8")
+    head = git_repository.commit_all(worktree, f"手動取り込み\n\nWI: {wi}")
 
     git_repository.run_git(repo, "merge", "--ff-only", head)
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
@@ -204,8 +204,8 @@ def test_next_integration_follows_manual_integration(
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     record_path = pathlib.Path(record["record_path"])
-    (worktree / "manual.txt").write_text("手動統合", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "手動統合")
+    (worktree / "manual.txt").write_text("手動取り込み", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "手動取り込み")
     git_repository.run_git(repo, "merge", "--ff-only", head)
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     rows: dict[str, Any] = {"wis": [{"name": lane_wi(), "treatment": "adopt"}]}
@@ -271,8 +271,8 @@ def test_lane_delete_force_detach_preserves_unmerged_branch_without_discard(
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
-    (worktree / "feature.txt").write_text("未統合成果", encoding="utf-8")
-    git_repository.commit_all(worktree, "未統合成果")
+    (worktree / "feature.txt").write_text("未取り込み成果", encoding="utf-8")
+    git_repository.commit_all(worktree, "未取り込み成果")
     record_path = pathlib.Path(record["record_path"])
     twin_path = record_path.with_name("lane-02.json")
     twin = {**record, "lane": "lane-02", "record_path": str(twin_path), "branch": "other-branch"}
@@ -347,7 +347,7 @@ def test_wi_force_lease_bypasses_lease_guard_for_individual_transitions_only(
         )
     captured = capsys.readouterr()
     assert hold_ok.value.code == 0, captured.err
-    assert "自分が所有しないWIを拒否する検査（リース不一致）を--force-leaseにより飛ばした" in captured.err
+    assert "自分が所有しないWIを拒否する検査（所有の不一致）を--force-leaseにより飛ばした" in captured.err
 
     entry.write_text(entry.read_text(encoding="utf-8").replace("state: hold", "state: processing"), encoding="utf-8")
     git_repository.commit_all(notes, "back to processing")
@@ -361,9 +361,9 @@ def test_wi_force_lease_bypasses_lease_guard_for_individual_transitions_only(
                 "github.com/example/repo",
                 "--skip-push",
                 "--force-lease",
-                "手動統合後の採用回復",
+                "手動取り込み後の採用回復",
             ]
         )
     captured = capsys.readouterr()
     assert adopt_ok.value.code == 0, captured.err
-    assert "自分が所有しないWIを拒否する検査（リース不一致）を--force-leaseにより飛ばした" in captured.err
+    assert "自分が所有しないWIを拒否する検査（所有の不一致）を--force-leaseにより飛ばした" in captured.err

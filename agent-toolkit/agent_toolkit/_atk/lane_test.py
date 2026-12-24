@@ -636,8 +636,8 @@ def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, cap
         git_repository.run_git(repo, "worktree", "remove", str(worktree))
         git_repository.run_git(repo, "branch", "-D", record["branch"])
     elif variant == "unmerged":
-        (worktree / "unmerged.txt").write_text("残す未統合成果", encoding="utf-8")
-        git_repository.commit_all(worktree, "残す未統合成果")
+        (worktree / "unmerged.txt").write_text("残す未取り込み成果", encoding="utf-8")
+        git_repository.commit_all(worktree, "残す未取り込み成果")
     elif variant == "dirty":
         (worktree / "notes.txt").write_text("残す変更", encoding="utf-8")
     elif variant == "busy":

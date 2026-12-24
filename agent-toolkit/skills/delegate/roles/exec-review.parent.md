@@ -4,7 +4,7 @@
 起動対象: exec-review.subagent.md
 ```
 
-統合・公開前に実装者と別コンテキストで原要求の充足と過剰追加の有無を検収する役割`exec-review`の起動契約を示す（全体手順は`agent-toolkit:exec-review/SKILL.md`）。
+取り込み・公開前に実装担当と別コンテキストで原要求の充足と過剰追加の有無を`実行レビュー`で確かめる役割`exec-review`の起動契約を示す（全体手順は`agent-toolkit:exec-review/SKILL.md`）。
 
 ## 起動
 

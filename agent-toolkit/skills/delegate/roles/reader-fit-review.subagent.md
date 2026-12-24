@@ -72,5 +72,5 @@ continuations:
 <指摘が無い観点ごとの「指摘なし」>
 ```
 
-再レビューは`agent-basics:review-standards`「再レビューの要否」で判定し、複数行の値は3文字以上字下げか先頭2空白の` - `で続ける。
+`再レビュー`は`agent-basics:review-standards`「再レビューの要否」で判定し、複数行の値は3文字以上字下げか先頭2空白の` - `で続ける。
 外部前提不足の対象は`blocked`と続行不能2行にして他対象の判定を保ち、全対象`completed`のときだけ先頭に全体の`状態: completed`を置く。

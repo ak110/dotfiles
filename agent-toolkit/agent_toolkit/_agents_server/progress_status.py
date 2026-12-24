@@ -665,8 +665,8 @@ _LABELS = {
     "repository_unassigned": "対象の担当なし",
     "lane_capacity_idle": "追加で配分できるレーンあり",
     "lane_underfilled": "レーンのWIが少なく着手可能なWIが待っている",
-    "observation_unassigned": "反映後の観測担当なし",
-    "observation_deadline": "反映後の観測の確認期限",
+    "observation_unassigned": "公開後の確認の担当なし",
+    "observation_deadline": "公開後の確認の期限",
     "time_overrun": "見込み超過",
     "review_unresolved": "実行レビュー未収束",
     "handoff_pending": "完了返却・引き継ぎ待ち",
@@ -697,7 +697,7 @@ def format_text(report: Report) -> str:
         elif item["kind"] == "observation_deadline":
             reason = {
                 "expired": "期限に到達。観測の結果を確かめ、必要なら代替の観測へ進む",
-                "missing": "未記録。観測担当と確認期限を記録する",
+                "missing": "未記録。確認の担当と確認期限を記録する",
                 "invalid": "記録が不正。再開記録の確認期限を時差付きISO 8601で記録する",
             }[item["reason"]]
             detail += f"（{reason}）"

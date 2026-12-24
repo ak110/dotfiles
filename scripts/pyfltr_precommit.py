@@ -1,4 +1,4 @@
-"""commitの軽量な静的検査と、初回実行レビュー前の静的検査を扱う。"""
+"""commitの軽量な静的検査と、レビュー前チェックを扱う。"""
 
 import argparse
 import contextlib
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         print("pyfltr-precommit: pyfltrが見つからない。`uv sync --frozen`で開発環境を準備する。", file=sys.stderr)
         return 2
     if base is not None:
-        label = "統合の検証" if args.integration is not None else "初回実行レビュー前の静的検査"
+        label = "統合時の検証" if args.integration is not None else "レビュー前チェック"
         try:
             run = functools.partial(
                 _run_changed, pathlib.Path.cwd(), pyfltr, base, label=label, tests=args.integration is not None
