@@ -43,7 +43,8 @@
 .event > summary::before {
   position: absolute;
   inset-inline-start: calc(var(--event-gutter) - var(--disclosure-mark-size) - var(--space-1));
-  inset-block: 0;
+  /* 仮名と漢字の中心は行の中央より少し上にあるため、印も合わせる。 pyfltr: allow-comment */
+  inset-block: 0 1px;
   margin: auto 0;
 }
 .event .event-time {
