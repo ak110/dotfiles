@@ -7,22 +7,21 @@ pyfltr: allow-comment
 
 import io
 import pathlib
-import subprocess
 import sys
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._testing.atk_support import _make_subprocess_fake
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import entry_path
+from agent_toolkit._testing.wi_mutations_support import _init_notes_with_origin
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 _REPOSITORIES = ("github.com/ak110/dotfiles", "github.com/ak110/pyfltr", "github.com/ak110/pytilpack")
 _FILTER = [f"--target-repo={repository}" for repository in _REPOSITORIES]
 _MOVED = ("dotfiles-awi.md", "pyfltr-awi.md", "pytilpack-uwi.md")
+_LATE = "pyfltr-late-awi.md"
 _KEPT = "other-awi.md"
-_PULLS: list[pathlib.Path] = []
 
 
 class _TtyInput(io.StringIO):
@@ -31,16 +30,20 @@ class _TtyInput(io.StringIO):
 
 
 @pytest.fixture(name="notes")
-def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+def _notes(tmp_path: pathlib.Path) -> pathlib.Path:
+    """別の環境が最後のWIを足して送った後の、まだ取り込んでいないprivate-notesを返す。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, _MOVED[0], target_repo=_REPOSITORIES[0], body="dotfilesの本文")
     _write_awi_file(notes, _MOVED[1], target_repo=_REPOSITORIES[1], body="pyfltrの本文")
     _write_uwi_file(notes, _MOVED[2], question="pytilpackの質問", target_repo=_REPOSITORIES[2])
     _write_awi_file(notes, _KEPT, target_repo="github.com/ak110/other", body="残る本文")
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-    monkeypatch.setattr(_wi_sync, "pull_remote", lambda notes, **_kwargs: _PULLS.append(notes))
-    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda _notes, _message, _paths: None)
-    _PULLS.clear()
+    remote = tmp_path / "origin.git"
+    _init_notes_with_origin(notes, remote)
+    base = git_repository.git_output(notes, "rev-parse", "HEAD")
+    _write_awi_file(notes, _LATE, target_repo=_REPOSITORIES[1], body="後から届いた本文")
+    git_repository.commit_all(notes, "added elsewhere")
+    git_repository.run_git(notes, "push", "--quiet")
+    git_repository.run_git(notes, "reset", "--hard", "--quiet", base)
     return notes
 
 
@@ -56,9 +59,8 @@ def test_transfer_commands_select_only_the_listed_repositories(
     notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     listed = _run(tmp_path, capsys, ["wi", "list", "--pull", *_FILTER])
-    assert _PULLS
     shown = _run(tmp_path, capsys, ["wi", "show", "--all", "--skip-pull", *_FILTER])
-    for name in _MOVED:
+    for name in (*_MOVED, _LATE):
         assert name in listed
         assert name in shown
     assert _KEPT not in listed
@@ -68,5 +70,9 @@ def test_transfer_commands_select_only_the_listed_repositories(
     monkeypatch.setattr(sys, "stdin", _TtyInput("y\n"))
     _run(tmp_path, capsys, ["wi", "rm", "--all", "--skip-pull", *_FILTER])
 
-    assert [entry_path(notes, name).exists() for name in _MOVED] == [False, False, False]
+    assert [entry_path(notes, name).exists() for name in (*_MOVED, _LATE)] == [False] * 4
     assert entry_path(notes, _KEPT).exists()
+    # 作業ツリーだけで消えていると、次の同期で戻る。送り先へ渡るcommitに削除が入ることまで確かめる。  pyfltr: allow-comment
+    assert git_repository.git_output(notes, "status", "--porcelain") == ""
+    saved = {path.rsplit("/", 1)[-1] for path in git_repository.git_output(notes, "ls-files").splitlines()}
+    assert _KEPT in saved and not saved.intersection((*_MOVED, _LATE))

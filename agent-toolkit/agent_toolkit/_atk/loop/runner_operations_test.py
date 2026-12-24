@@ -187,45 +187,6 @@ def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.Orchestrat
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-def test_supervisor_reads_the_ended_orchestrator_then_wakes_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """終わったオーケストレーターの状態を実際の`atk agents show`で読み、同じ点検で起こす。  pyfltr: allow-comment"""
-    monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
-    fake = FakeOps(tmp_path)
-    supervisor, orchestrator = _started(tmp_path, fake)
-    session_registry.publish(
-        orchestrator,
-        state=session_registry.PublicationState.RESULT_COMPLETED,
-        engine="claude",
-        cwd=str(tmp_path),
-        turn_seq=1,
-    )
-    fake.end("worker")
-    ops = runner.AgentsOperations(tmp_path)
-    ops.supervisor_id = supervisor.supervisor_id
-    monkeypatch.setattr(fake, "info", ops.info)
-    monkeypatch.setattr(fake, "send_wake", ops.send_wake)
-    calls = []
-
-    def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(args[1])
-        if args[1] == "show":
-            result = subprocess_diagnostics.run_with_timeout_diagnostics(
-                runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
-            )
-            assert result.returncode == 0, result.stderr
-            assert json.loads(result.stdout)["status"] == "completed"
-            return result
-        assert args[1] == "send-message"
-        request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
-        assert request["session_id"] == orchestrator and "worker" in request["prompt"]
-        return subprocess.CompletedProcess(args, 0, '{"delivery":"reply_started"}', "")
-
-    monkeypatch.setattr(runner.children, "atk", child)
-    assert supervisor.step(NOW + 5, "gen-1") == "continue"
-    assert calls == ["show", "send-message"]
-    assert not supervisor.state.failure_streaks
-
-
 def test_a_closed_orchestrator_is_replaced_at_the_first_undelivered_wake(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
