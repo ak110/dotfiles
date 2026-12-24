@@ -125,7 +125,6 @@ class _Scenario:
     conflict: bool
     """真なら2つの主体が同じ項目を別の内容へ更新する（性質2）。偽なら全て別の項目（性質1）。"""
     worker_clone: str | None = None
-    periodic: bool = False
     archived: bool = False
     """真なら、全ての項目が始めから台帳へ退避されている。  pyfltr: allow-comment"""
 
@@ -723,9 +722,7 @@ def _schedules(
         _ACTOR.name = "W"
         assert scenario.worker_clone is not None
         notes = repositories.path(scenario.worker_clone)
-        with background_sync.PERIODIC_STOP.set(threading.Event() if scenario.periodic else None):
-            reached = background_sync.run(notes)
-        if reached:
+        if background_sync.run(notes):
             return "synced"
         return str(background_sync.read_status(notes).get("state") or "unknown")
 
@@ -829,8 +826,6 @@ _SCENARIOS = (
     _SAME_SECOND_ADD,
     _ARCHIVE_REOPEN,
     _REOPEN_TWO,
-    dataclasses.replace(_WORKER_EXTERNAL, key="periodic-external", periodic=True),
-    dataclasses.replace(_WORKER_CONFLICT, key="periodic-conflict", periodic=True),
 )
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
 """現在のコードで反例が見つかっている性質。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「既知の反例」にある。"""
@@ -840,7 +835,7 @@ _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
     (
         "rebase-prefers-local",
-        "unlocked-periodic-tracking",
+        "unlocked-worker-tracking",
         "merge-takes-local",
         "shared-attachment-total",
         "first-seq-always-one",
@@ -869,15 +864,16 @@ def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
 
     pyfltr: allow-comment
     """
-    if _MUTANT == "unlocked-periodic-tracking":
+    if _MUTANT == "unlocked-worker-tracking":
 
-        def unlocked(real: Callable[..., str]) -> Callable[..., str]:
-            def receive(notes: pathlib.Path, remote: str, ref: str, _before: str, env: dict[str, str]) -> str:
-                return real(notes, remote, ref, git_command.output(["rev-parse", "@{u}"], notes), env)
+        def unlocked(real: Callable[..., None]) -> Callable[..., None]:
+            def fetch(transfer: background_sync._Transfer) -> None:
+                git_command.output(["rev-parse", "@{u}"], transfer.notes)
+                real(transfer)
 
-            return receive
+            return fetch
 
-        interleaving_mutants.replace(monkeypatch, background_sync, "_receive", _MUTANT, unlocked)
+        interleaving_mutants.replace(monkeypatch, background_sync._Transfer, "fetch", _MUTANT, unlocked)
         return
     if _MUTANT == "merge-takes-local":
 
@@ -925,18 +921,18 @@ def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         return
 
     def make(real: Callable[..., None]) -> Callable[..., None]:
-        def rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: Callable[..., None]) -> None:
+        def integrate(private_notes: pathlib.Path, *, run_git: Callable[..., None] = git_sync._run_git, **options: Any) -> None:
             def prefer_local(args: list[str], cwd: pathlib.Path, **kwargs: object) -> None:
                 if "rebase" in args:
                     index = args.index("rebase") + 1
                     args = [*args[:index], "-Xtheirs", *args[index:]]
                 run_git(args, cwd, **kwargs)
 
-            real(private_notes, run_git=prefer_local)
+            real(private_notes, run_git=prefer_local, **options)
 
-        return rebase_onto_upstream
+        return integrate
 
-    interleaving_mutants.replace(monkeypatch, git_sync, "_rebase_onto_upstream", _MUTANT, make)
+    interleaving_mutants.replace(monkeypatch, git_sync, "integrate_upstream", _MUTANT, make)
 
 
 def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:

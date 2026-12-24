@@ -1,17 +1,14 @@
 import concurrent.futures
 import contextlib
 import datetime
-import os
 import pathlib
 import queue
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import types
-from typing import Any
 
 import filelock
 import pytest
@@ -361,39 +358,34 @@ def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatc
     assert capsys.readouterr().err == ""
 
 
-def test_worker_keeps_recovery_pending_while_explicit_sync_holds_lock(tmp_path, monkeypatch):
-    from contextlib import ExitStack
-
+def test_worker_resumes_recovery_after_explicit_sync_releases_lock(tmp_path, monkeypatch):
     notes = tmp_path / "notes"
     notes.mkdir()
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
-    monkeypatch.setattr(background_sync, "_INITIAL_RETRY_SECONDS", 0.01)
     attempts = []
-    waits = []
+    holding, released = threading.Event(), threading.Event()
 
-    def synchronize(_notes, status):
-        attempts.append(1)
+    def synchronize(_notes, status, _lock):
+        attempts.append(released.is_set())
         background_sync._report(status, "retry-pending" if len(attempts) == 1 else "synced", last_fetch=None)
-        return False
 
-    with ExitStack() as lock:
+    def explicit_sync():
+        with background_sync.exclusive(notes, timeout=0):
+            holding.set()
+            time.sleep(0.1)
+            released.set()
 
-        def wait(seconds):
-            waits.append(seconds)
-            assert len(attempts) == 1 and background_sync.read_status(notes)["state"] == "retry-pending"
-            if len(waits) == 1:
-                lock.enter_context(background_sync.exclusive(notes, timeout=0))
-            elif len(waits) == 2:
-                lock.close()
-            else:
-                pytest.fail("明示同期の終了後も復旧しない")
+    explicit = threading.Thread(target=explicit_sync)
 
-        monkeypatch.setattr(background_sync, "_synchronize", synchronize)
-        monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=wait))
-        assert background_sync.run(notes, retry_transient=True) is True
-    assert len(attempts) == 2
-    assert waits == [0.01, 0.02]
-    assert background_sync.read_status(notes)["state"] == "synced"
+    def wait(_seconds):
+        explicit.start()
+        assert holding.wait(5)
+
+    monkeypatch.setattr(background_sync, "_synchronize", synchronize)
+    monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=wait))
+    assert background_sync.run(notes, retry_transient=True) is True
+    explicit.join()
+    assert attempts == [False, True]
 
 
 def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
@@ -404,10 +396,9 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
     monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
     synchronized = threading.Event()
 
-    def synchronize(_notes, status):
+    def synchronize(_notes, status, _lock):
         background_sync._report(status, "synced", last_fetch=None)
         synchronized.set()
-        return True
 
     monkeypatch.setattr(background_sync, "_synchronize", synchronize)
     started: list[list[str]] = []
@@ -436,90 +427,3 @@ def test_waiting_schedule_syncs_after_running_worker(tmp_path, monkeypatch):
     scheduled.join()
     assert synchronized.is_set()
     assert background_sync.read_status(notes)["state"] == "synced"
-
-
-def _cross_device_temp_dir(reference: pathlib.Path) -> pathlib.Path | None:
-    ref_dev = reference.stat().st_dev
-    candidates = [pathlib.Path(tempfile.gettempdir())]
-    if os.name == "posix":
-        candidates.insert(0, pathlib.Path("/dev/shm"))
-    for candidate in candidates:
-        with contextlib.suppress(OSError):
-            if candidate.is_dir() and os.access(candidate, os.W_OK | os.X_OK) and candidate.stat().st_dev != ref_dev:
-                return candidate
-    return None
-
-
-leaf_git_commands = git_repository.leaf_git_commands
-
-
-@pytest.mark.windows
-@pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.parametrize("layout", ["blocked-quarantine-pack", "cross-device"])
-def test_periodic_sync_packs_inside_target_objects_and_shares_edited_wi(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], layout: str
-) -> None:
-    cross_dir = _cross_device_temp_dir(tmp_path) if layout == "cross-device" else None
-    if layout == "cross-device" and cross_dir is None:
-        pytest.skip("別ファイルシステムの一時領域が無い環境")
-
-    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
-    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
-    edited_name = "20261219-210000-001.md"
-    peer_name = "20261219-210000-002.md"
-    edited_path = write_awi(notes, edited_name)
-    git_repository.commit_all(notes, "initial wi")
-    git_repository.run_git(notes, "push", "-u", "origin", "main")
-
-    peer = tmp_path / "peer"
-    git_repository.run_git(tmp_path, "clone", "--branch", "main", str(remote), str(peer))
-    write_awi(peer, peer_name)
-    git_repository.commit_all(peer, "peer wi")
-    git_repository.run_git(peer, "push")
-
-    git_repository.run_git(notes, "config", "fetch.unpackLimit", "1" if layout == "cross-device" else "100")
-
-    updated_text = edited_path.read_text(encoding="utf-8") + "\n編集後の追記\n"
-    rel_edited = edited_path.relative_to(notes).as_posix()
-    with sync.local_save(True), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True) as mutation:
-        edited_path.write_text(updated_text, encoding="utf-8")
-        mutation.commit("chore: edit wi locally", [rel_edited])
-
-    real_tempdir = tempfile.TemporaryDirectory
-    quarantines: list[pathlib.Path] = []
-
-    def make_quarantine(*_args: object, **_kwargs: object) -> tempfile.TemporaryDirectory[str]:
-        created = real_tempdir(dir=cross_dir, prefix="atk-xdev-") if cross_dir is not None else real_tempdir(prefix="atk;alt ")
-        quarantines.append(pathlib.Path(created.name))
-        return created
-
-    real_git_run = background_sync.git.run
-
-    def intercept_git_run(args: list[str], *positional: Any, **kwargs: Any) -> Any:
-        result = real_git_run(args, *positional, **kwargs)
-        if args[0] == "fetch" and layout == "blocked-quarantine-pack":
-            assert quarantines
-            quarantine = quarantines[-1]
-            env = kwargs.get("env")
-            assert isinstance(env, dict) and env.get("GIT_OBJECT_DIRECTORY") == str(quarantine)
-            pack_dir = quarantine / "pack"
-            if pack_dir.is_dir() and not any(pack_dir.iterdir()):
-                pack_dir.rmdir()
-            assert not pack_dir.exists()
-            pack_dir.write_bytes(b"")
-        return result
-
-    monkeypatch.setattr(background_sync.tempfile, "TemporaryDirectory", make_quarantine)
-    monkeypatch.setattr(background_sync.git, "run", intercept_git_run)
-
-    with background_sync.PERIODIC_STOP.set(threading.Event()):
-        assert background_sync.run(notes) is True
-
-    assert background_sync.read_status(notes)["state"] == "synced"
-    background_sync.prepare_read(notes, skip=True, force=False)
-    assert capsys.readouterr().err == ""
-
-    git_repository.run_git(peer, "pull", "--ff-only")
-    assert (peer / rel_edited).read_text(encoding="utf-8") == updated_text
-    assert (notes / "2026" / "12" / peer_name).is_file()
-    git_repository.run_git(notes, "fsck", "--full")

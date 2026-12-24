@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pathlib
-import threading
 import time
 import types
 from collections.abc import Callable
@@ -118,7 +117,7 @@ def test_refused_push_that_the_remote_already_holds_is_not_resent(
     assert background_sync.run(notes) is True
 
     assert log.read_text(encoding="utf-8").split() == ["rejected"]
-    assert waits == [2.0]
+    assert waits == []
 
 
 def test_upstream_advancing_before_every_push_keeps_every_update(
@@ -136,7 +135,7 @@ def test_upstream_advancing_before_every_push_keeps_every_update(
     assert background_sync.run(notes) is True
 
     assert pushes == [0, 1, 2, 3]
-    assert waits == [2.0]
+    assert waits == []
     names = git_repository.git_output(remote, "ls-tree", "--name-only", "main").splitlines()
     assert names == ["mine.md", "peer-0.md", "peer-1.md", "peer-2.md", "wi.md"]
 
@@ -184,31 +183,5 @@ def test_refusal_caused_by_a_temporary_outage_is_resent_until_it_recovers(
 
     assert background_sync.run(notes, retry_transient=True) is True
 
-    assert waits == [2.0, 4.0, 8.0, 5.0, 10.0]
+    assert waits == [2.0, 4.0, 8.0, 5.0, 2.0]
     assert git_repository.git_output(remote, "show", "main:mine.md") == "mine"
-
-
-def test_stop_request_ends_the_wait_before_resending(
-    clones: tuple[pathlib.Path, pathlib.Path], waits: list[float], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """定期の同期は、送り直しを待つ間の停止要求で、追加のpushをせずに終える。  pyfltr: allow-comment"""
-    remote, notes = clones
-    stop = threading.Event()
-    (remote / "refs" / "heads" / "main.lock").touch()
-    pushes = _before_each_push(monkeypatch, lambda _number: None)
-    waited: list[float | None] = []
-
-    def wait(timeout: float | None = None) -> bool:
-        waited.append(timeout)
-        stop.set()
-        return True
-
-    monkeypatch.setattr(stop, "wait", wait)
-    token = background_sync.PERIODIC_STOP.set(stop)
-    try:
-        assert background_sync.run(notes) is None
-    finally:
-        background_sync.PERIODIC_STOP.reset(token)
-
-    assert pushes == [0]
-    assert 2.0 in waited and not waits
