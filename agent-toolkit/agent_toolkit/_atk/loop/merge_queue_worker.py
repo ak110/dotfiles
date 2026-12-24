@@ -13,7 +13,6 @@ from typing import Any
 from agent_toolkit._atk import lane_merge_queue, merge_queue_settings, publisher
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop_state import publication_scope
-from agent_toolkit._atk.wi import branches
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
@@ -151,14 +150,8 @@ def _forget_launch(row: dict[str, Any]) -> None:
     del row["since"], row["launch"]
 
 
-def _base_branch(name: str) -> str | None:
-    settings = branches.registry().get(name)
-    return settings.default_branch if settings is not None else None
-
-
 def _signature(name: str) -> str:
-    branch = _base_branch(name)
-    return "" if branch is None else " ".join(lane_merge_queue.waiting_branches(name, branch))
+    return " ".join(lane_merge_queue.waiting_branches(name, publication_scope.merge_target(name)))
 
 
 def _check_stall(

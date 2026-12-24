@@ -84,6 +84,8 @@ def responsible_here(repo: str) -> bool:
 def publishable_here(repo: str) -> bool:
     try:
         return responsible_here(repo) and _publication_scope.merge_queue_of(repo) is None
+    except _publication_scope.UndecidedTargetError:
+        return False
     except OSError, ValueError, subprocess.SubprocessError:
         return True
 

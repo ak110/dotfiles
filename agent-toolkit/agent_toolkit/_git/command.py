@@ -314,7 +314,10 @@ def _network_operation(
     def retryable(error: Exception) -> bool:
         if not isinstance(error, subprocess.CalledProcessError):
             return False
-        if not network_failures.is_transient_process_failure(error.returncode, error.stderr) or before is None:
+        raced = command == "fetch" and _lost_ref_race(error.stderr, cwd)
+        if not raced and not network_failures.is_transient_process_failure(error.returncode, error.stderr):
+            return False
+        if before is None:
             return False
         try:
             return snapshot() == before
@@ -332,6 +335,19 @@ def _network_operation(
             print(_decode(result.stderr), end="", file=sys.stderr)
         return subprocess.CompletedProcess(result.args, result.returncode, result.stdout)
     return result
+
+
+def _lost_ref_race(stderr: bytes | None, cwd: _Cwd) -> bool:
+    """refごとの結果の行（`! `で始まる）で見分ける。その行を出さない
+    `--quiet`と`--atomic`は、訳されない`cannot lock ref`で見分ける。
+    `! [rejected]`（早送りできない更新とタグの上書き）は、取り直しても変わらない。 pyfltr: allow-comment(外部制約)
+    """
+    if not isinstance(stderr, bytes):
+        return False
+    refused = [line for line in map(bytes.strip, stderr.splitlines()) if line.startswith(b"! ")]
+    if any(line.startswith(b"! [rejected]") for line in refused) or not (refused or b"cannot lock ref" in stderr):
+        return False
+    return not stale_lock.remaining_locks(stderr.decode("utf-8", errors="replace"), cwd)
 
 
 def _attempt(

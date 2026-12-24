@@ -168,6 +168,16 @@ def test_full_run_groups_short_scenarios_into_one_section(monkeypatch: pytest.Mo
     assert [arguments for arguments, _ in calls][:2] == [heavy[:4], heavy[4:]]
 
 
+@pytest.mark.parametrize("name", [check.name for check in checks.CHECKS if check.audit])
+def test_every_full_run_is_split_into_sections(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    heavy = [f"a_test.py::test_a[{number}]" for number in range(12)]
+    calls = _fake_pytest(monkeypatch, heavy, lambda _arguments: 0)
+    assert checks.main(["run", "--full", name]) == 0
+    sections = [arguments for arguments, _ in calls]
+    assert [scenario for section in sections[:-1] for scenario in section] == heavy
+    assert max(map(len, sections[:-1])) <= 4
+
+
 def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

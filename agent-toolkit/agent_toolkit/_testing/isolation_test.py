@@ -750,3 +750,49 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     started.clear()
     asyncio.run(codex_weekly_reserve.refresh())
     assert started == ["Codexの利用枠の取得"]
+
+
+def test_serve_read_outliving_the_test_stays_isolated(tmp_path: pathlib.Path) -> None:
+    observed = tmp_path / "observed"
+    (tmp_path / "conftest.py").write_text(
+        "from agent_toolkit._testing import isolation\n"
+        "isolated_path_value = isolation.isolated_path_value\n"
+        "isolate_development_state = isolation.isolate_development_state\n"
+        "forbid_real_host = isolation.forbid_real_host\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "leftover_test.py").write_text(
+        textwrap.dedent(f"""\
+            import asyncio, os, pathlib, threading, time
+            from agent_toolkit._atk.serve import read_thread
+
+            def test_stopped_server():
+                started, home = threading.Event(), os.environ["HOME"]
+
+                def read():
+                    started.set()
+                    time.sleep(0.5)
+                    pathlib.Path({str(observed)!r}).write_text(str(os.environ["HOME"] == home))
+
+                async def serve():
+                    task = asyncio.create_task(read_thread.run(read))
+                    while not started.is_set():
+                        await asyncio.sleep(0)
+                    task.cancel()
+
+                asyncio.run(serve())
+
+            def test_next():
+                time.sleep(1)
+        """),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "addopts=", str(tmp_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert observed.read_text(encoding="utf-8") == "True"
