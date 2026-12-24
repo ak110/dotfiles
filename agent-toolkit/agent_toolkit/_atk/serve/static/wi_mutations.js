@@ -6,14 +6,21 @@ import {
   dropFailures, firstInvalid, focusBelowAlert, openDialog, resolveFailure, setFieldError, showToast
 } from "./wi_feedback.js";
 import {
-  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerAttachments, answerDraft, answerInputChanged, answerSavedIn, answerWord, announceDetail,
-  closeDetailDialog, confirmableEntry, displayArrivedEntry, displaySentAnswer, editAttachments, editDraft, entryButtonForKey, failureKey, inputStartedSince,
-  invalidateDeleteConfirmation, openInput, refreshEditAttachments, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode
+  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, announceDetail, closeDetailDialog, detailRead,
+  displayArrivedEntry, displaySentAnswer, entryButtonForKey, failureKey, invalidateDeleteConfirmation,
+  refreshUserCommentMode, reloadOpenDetailFromExternalChange
 } from "./wi_detail.js";
+import {
+  answerAttachments, answerDraft, answerInputChanged, answerSavedIn, editAttachments, editDraft, inputStartedSince,
+  openInput, refreshEditAttachments
+} from "./wi_detail_inputs.js";
+import {
+  answerWord, confirmableEntry, setDetailMode
+} from "./wi_detail_view.js";
 import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {commentDraft, decisionDraft} from "./wi_drafts.js";
 import {
-  loadEntries
+  loadEntriesAfterChange
 } from "./wi_list.js";
 import {
   beginOperation, unansweredText
@@ -25,12 +32,11 @@ import {
 // 操作の対象と、送る時の詳細の様子。応答の後の表示と読み直しは、全てこれと今の詳細を比べて決める。 pyfltr: allow-comment
 // input: 送る時に開いていた入力欄。後から始めた入力を、読み直しで閉じないために使う。 pyfltr: allow-comment
 const sentFromDetail = () => ({
-  filename: wiState.currentEntry.filename, sessionGeneration: wiState.detailSessionGeneration, input: openInput()
+  filename: wiState.currentEntry.filename, visit: detailRead.visit, input: openInput()
 });
 
-function isCurrentMutationDetail({filename, sessionGeneration}) {
-  return byId('detail-dialog').open && wiState.currentEntry?.filename === filename &&
-    wiState.detailSessionGeneration === sessionGeneration;
+function isCurrentMutationDetail({filename, visit}) {
+  return byId('detail-dialog').open && wiState.currentEntry?.filename === filename && detailRead.isCurrent(visit);
 }
 
 // 照合に失敗した操作の、今の内容を読む。表示を替えてはいけない時（別の入力を始めた時を含む）は`null`を返す。 pyfltr: allow-comment
@@ -135,7 +141,7 @@ function failureInDetail({sent, operation, failed, unanswered = '', draft = fals
 function finishDetailMutation(sent, message, timing = {}) {
   const sameDetail = isCurrentMutationDetail(sent);
   if (sameDetail) closeDetailDialog();
-  const reloaded = loadEntries({showLoading: false, timing}).then(() => {
+  const reloaded = loadEntriesAfterChange({showLoading: false, timing}).then(() => {
     if (!sameDetail || document.activeElement !== document.body) return;
     (entryButtonForKey(sent.filename) || document.querySelector('.entry-select') ||
       (!byId('empty-clear-button').hidden && byId('empty-clear-button')) || byId('search-input')).focus();
@@ -154,10 +160,9 @@ async function runDetailMutation(pendingKey, button, request, successMessage, on
   if (pendingDetailButton()) return;
   const operation = beginOperation('wi', `mutation:${pendingKey}`, {trigger: 'click'});
   const sent = sentFromDetail();
-  const {filename, sessionGeneration} = sent;
+  const {filename, visit} = sent;
   wiState.detailMutations.set(filename, {button, operation: pendingKey});
   resolveFailure(failureKey(filename, pendingKey));
-  wiState.detailReloadDeferred = false;
   syncDetailMutationAvailability();
   const settle = () => {
     wiState.detailMutations.delete(filename);
@@ -167,9 +172,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, on
   // 閉じて開き直した同じ項目は、操作の前の内容を表示していることがあるため、必ず読み直す。 pyfltr: allow-comment
   const takeDeferredReload = () => {
     if (wiState.currentEntry?.filename !== filename) return false;
-    const deferred = wiState.detailReloadDeferred || sessionGeneration !== wiState.detailSessionGeneration;
-    wiState.detailReloadDeferred = false;
-    return deferred;
+    return detailRead.takePending() || !detailRead.isCurrent(visit);
   };
   let result;
   try {
@@ -182,8 +185,8 @@ async function runDetailMutation(pendingKey, button, request, successMessage, on
       };
       wiState.unconfirmedDetailSave = unconfirmed;
       if (takeDeferredReload()) {
-        const saved = await reloadOpenDetailFromExternalChange({timing: operation.timing});
-        if (saved) {
+        await reloadOpenDetailFromExternalChange({timing: operation.timing});
+        if (unconfirmed.saved) {
           operation.end('ok');
           return;
         }
@@ -204,7 +207,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, on
         deliverOperationFailure(error, failure);
         await reloadOpenDetailFromExternalChange({timing: operation.timing});
       }
-      await loadEntries({showLoading: false, timing: operation.timing});
+      await loadEntriesAfterChange({showLoading: false, timing: operation.timing});
       operation.end('sync-incomplete');
       return;
     }
@@ -216,6 +219,7 @@ async function runDetailMutation(pendingKey, button, request, successMessage, on
     throw error;
   }
   settle();
+  if (isCurrentMutationDetail(sent)) detailRead.outdate();
   // 削除した項目へのほかの操作の失敗は、もう直しようがない。 pyfltr: allow-comment
   if (pendingKey === 'delete') dropFailures(failure => failure.key.endsWith(`:${filename}`));
   const reloadDeferred = takeDeferredReload();
@@ -290,7 +294,7 @@ export async function saveEntry() {
 
 // 送信か確認の後に、開いたままの詳細へ結果を表示する。送信中に閉じた時は通知だけを出す。 pyfltr: allow-comment
 function shownInOpenDetail(sent, message, show) {
-  void loadEntries({showLoading: false});
+  void loadEntriesAfterChange({showLoading: false});
   if (isCurrentMutationDetail(sent)) return show();
   showToast(message);
   return undefined;

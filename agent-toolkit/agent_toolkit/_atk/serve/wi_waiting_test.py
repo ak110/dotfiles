@@ -278,7 +278,7 @@ oldList({ok: true, json: async () => ({entries: [first], warnings: [],
   pagination: {page: 1, page_size: 100, page_count: 1, total_count: 1}})});
 await stale;
 process.stdout.write(JSON.stringify({filename: currentEntry.filename, keys: entries.map(item => item.filename),
-  pending: userListOperationPending || listRequestPending}));
+  pending: userListOperation !== null || listRequestPending}));
 """)
     assert result == {"filename": "c.md", "keys": ["a.md", "b.md", "c.md", "z.md"], "pending": False}
 

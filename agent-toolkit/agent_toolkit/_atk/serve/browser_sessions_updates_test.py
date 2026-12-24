@@ -588,7 +588,8 @@ async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHar
         item = page.locator("#sessions .session-item").first
         if warm:
             await item.click()
-            await page.locator("#detail .event").first.wait_for(state="visible")
+        # 広い幅では先頭の記録を自動で開く。その取得を終えてから、失敗させる取得を数える。  pyfltr: allow-comment
+        await page.locator("#detail .event").first.wait_for(state="visible")
         calls = 0
 
         async def inject(route):

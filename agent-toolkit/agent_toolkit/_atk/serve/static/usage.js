@@ -1,4 +1,5 @@
-import {orderedHosts, textWithIdentifiers, recordUpdateSuccess, recentlyObserved, runUpdateRetry, setBusy, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {orderedHosts, textWithIdentifiers, recentlyObserved, runUpdateRetry, setBusy, BASE_PATH, SERVE_HOST} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {renderPayg, usePaygSnapshot, updateRemotePaygHosts} from "./usage_payg.js";
@@ -8,13 +9,8 @@ const refreshButton = document.getElementById("usage-refresh");
 const antigravity = document.getElementById("usage-antigravity");
 const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
-let waitingForUpdate = false;
-// pyfltr: allow-comment 自動の読み直しの間に押された「再取得」。読み直しが終わったら、改めて取得を求める。
-let waitingForRefresh = false;
-let refreshingByUser = false;
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
-let pending = false;
 let timer;
 let data;
 
@@ -302,20 +298,15 @@ async function request(path, body) {
   return result;
 }
 
-async function update(force) {
-  if (pending) {
-    waitingForUpdate = true;
-    if (force) waitingForRefresh = true;
-    renderRefreshButton();
-    return;
-  }
-  pending = true;
-  refreshingByUser = force;
-  if (!data) document.getElementById("usage-loading").hidden = false;
-  renderRefreshButton();
-  try {
+let usageBusy = {reading: false, options: null, queued: null};
+const usageRead = createCurrentRead({
+  screen: "usage", key: "refresh", message: "利用枠を取得できません。", target: "usage",
+  read: async (_target, {options}) => {
     const requestedAt = Date.now();
-    const next = force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
+    const next = options.force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
+    return {next, requestedAt};
+  },
+  show: ({next, requestedAt}) => {
     remoteHostList = orderedHosts(next.payg_remote_hosts).slice(1);
     remoteUsage.clear();
     for (const [host, sample] of Object.entries(next.remote_usage ?? {})) remoteUsage.set(host, sample);
@@ -325,29 +316,26 @@ async function update(force) {
       renderAntigravity(next.antigravity);
     }
     data = next;
-    const failed = Boolean(data.refresh_failures?.length) && (data.manual || !quietFailure(data));
+    const failed = reportsFailure(data);
     render(data, failed);
-    if (failed) {
-      setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
-    } else {
-      recordUpdateSuccess("usage", "refresh");
-    }
     refreshButton.toggleAttribute("data-concealed", failed && !data.refreshing);
-  } catch {
-    setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
-  } finally {
-    pending = false;
-    refreshingByUser = false;
-    const refreshNext = waitingForRefresh;
-    waitingForRefresh = false;
+  },
+  problem: ({next}) => reportsFailure(next) ? new Error("利用枠を取得できません。") : null,
+  retryManually: retryFromNotice,
+  onBusy: state => {
+    usageBusy = state;
     renderRefreshButton();
-    document.getElementById("usage-loading").hidden = true;
-    antigravityLoading.hidden = !data?.antigravity_refreshing;
-    if (waitingForUpdate) {
-      waitingForUpdate = false;
-      void update(refreshNext);
-    }
-  }
+    document.getElementById("usage-loading").hidden = !state.reading || Boolean(data);
+    antigravityLoading.hidden = state.reading ? antigravityLoading.hidden : !data?.antigravity_refreshing;
+  },
+});
+
+function reportsFailure(usage) {
+  return Boolean(usage.refresh_failures?.length) && (usage.manual || !quietFailure(usage));
+}
+
+function update(force) {
+  return usageRead.refresh(force ? {force} : {});
 }
 
 function renderAntigravity(result) {
@@ -405,14 +393,18 @@ function retryFromNotice() {
   return runUpdateRetry("usage", refreshProviders);
 }
 
+// pyfltr: allow-comment 「再取得」を押した取得と、自動の読み直しの間に押されて次に行う取得。
+function refreshRequested() {
+  return Boolean(usageBusy.options?.force || usageBusy.queued?.force);
+}
+
 function renderRefreshButton() {
   // pyfltr: allow-comment 値を示した後の自動の読み直しの間は押せるので、処理中と示さない。
-  const busy = (pending && !data) || refreshingByUser || waitingForRefresh || Boolean(data?.refreshing);
-  setBusy(refreshButton, busy);
+  setBusy(refreshButton, (usageBusy.reading && !data) || refreshRequested() || Boolean(data?.refreshing));
 }
 
 function refreshProviders() {
-  if (!refreshingByUser && !waitingForRefresh && !data?.refreshing) return update(true);
+  if (!refreshRequested() && !data?.refreshing) return update(true);
 }
 
 function visibility() {

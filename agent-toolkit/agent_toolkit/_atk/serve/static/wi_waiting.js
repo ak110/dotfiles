@@ -6,7 +6,7 @@ import {
   byId, pendingDetailButton, wiState
 } from "./wi_state.js";
 import {
-  applyPagination, beginUserListOperation, endUserListOperation
+  adoptDisplayedList, applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
 import {
   api, deliverOperationFailure, deliverOperationMessage, resolveFailure
@@ -15,7 +15,7 @@ import {
   buildQuery, renderEntries
 } from "./wi_list_render.js";
 import {
-  displayEntry, focusLatestPost
+  detailRead, displayEntry, focusLatestPost, reloadOpenDetailFromExternalChange
 } from "./wi_detail.js";
 import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 
@@ -56,15 +56,16 @@ async function waitingNeighbors(filename, direction) {
 function applyWaitingList(payload) {
   wiState.entries = payload.entries;
   applyPagination(payload);
+  adoptDisplayedList();
 }
 
 export async function moveWaiting(direction) {
   const origin = wiState.currentEntry;
   if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending || pendingDetailButton()) return;
-  const sessionGeneration = wiState.detailSessionGeneration;
+  const {visit} = detailRead;
   const button = byId(direction > 0 ? 'waiting-next-button' : 'waiting-previous-button');
   const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&
-    sessionGeneration === wiState.detailSessionGeneration && wiState.currentEntry?.filename === origin.filename;
+    detailRead.isCurrent(visit) && wiState.currentEntry?.filename === origin.filename;
   const listOperation = beginUserListOperation();
   setBusy(button, true);
   wiState.waitingMovePending = true;
@@ -85,8 +86,6 @@ export async function moveWaiting(direction) {
       if (!stillCurrent()) return;
       applyWaitingList(payload);
       renderEntries(payload.warnings || []);
-      wiState.detailSessionGeneration += 1;
-      wiState.detailRequestGeneration += 1;
       wiState.detailOriginKey = detail.filename;
       displayEntry(detail);
       byId('detail-dialog-body').scrollTop = 0;
@@ -102,9 +101,10 @@ export async function moveWaiting(direction) {
   } finally {
     setBusy(button, false);
     wiState.waitingMovePending = false;
-    wiState.detailReloadDeferred = false;
     syncDetailMutationAvailability();
     endUserListOperation(listOperation);
+    // 移る間に届いた変更は、移った先の応答に入っていないことがある。 pyfltr: allow-comment
+    if (detailRead.takePending()) void reloadOpenDetailFromExternalChange();
   }
   if (!stillCurrent()) return;
   if (exhausted) deliverOperationMessage(`判断待ちの${direction > 0 ? '後ろ' : '前'}に項目はありません。`);

@@ -1,4 +1,5 @@
 import {formatDisplayTime} from "./common.js";
+import {createCurrentRead} from "./current_read.js";
 import {READING, keptFor, readPlace} from "./process_loop_places.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 
@@ -9,8 +10,6 @@ const latestReport = document.getElementById("report-latest");
 const reportBody = document.getElementById("process-loop-report");
 const reportState = document.getElementById("process-loop-report-state");
 let reportIndex = 0;
-let reportHost = null;
-let reportRequest = null;
 let reports = [];
 
 function renderReleases(releases) {
@@ -57,7 +56,7 @@ nextReport.addEventListener("click", () => renderReport(reportIndex - 1));
 latestReport.addEventListener("click", () => renderReport(0));
 
 export function failReports() {
-  reportRequest?.abort();
+  if (reportRead.target !== undefined) reportRead.adopt(reportRead.target);
   reportUnavailable();
 }
 
@@ -96,29 +95,26 @@ function applyReports(data) {
   renderReport(selected ? Math.max(0, reports.findIndex(row => row.session === selected.session && row.at === selected.at)) : 0);
 }
 
-export async function refreshReports(host) {
-  if (reportHost !== host) {
-    reportRequest?.abort();
-    document.getElementById("scheduled-releases")?.remove();
-    reportHost = host;
-    reports = [];
-    renderReport(0);
-    const data = keptFor("reports", host);
-    if (data) applyReports(data);
-    else {
-      reportState.hidden = false;
-      reportState.textContent = READING;
-    }
-  } else if (reportRequest && !reportRequest.signal.aborted) return;
-  const request = new AbortController();
-  reportRequest = request;
-  try {
-    const data = await readPlace("reports", host, {signal: request.signal});
-    if (request.signal.aborted) return;
-    applyReports(data);
-  } catch {
-    if (!request.signal.aborted) reportUnavailable();
-  } finally {
-    if (reportRequest === request) reportRequest = null;
+const reportRead = createCurrentRead({
+  read: (host, {signal, opening}) => readPlace("reports", host, {signal, fresh: !opening}),
+  show: applyReports,
+  refuse: reportUnavailable,
+});
+
+export function refreshReports(host) {
+  if (host === null) return;
+  if (reportRead.target === host) {
+    void reportRead.refresh();
+    return;
   }
+  document.getElementById("scheduled-releases")?.remove();
+  reports = [];
+  renderReport(0);
+  const data = keptFor("reports", host);
+  if (data) applyReports(data);
+  else {
+    reportState.hidden = false;
+    reportState.textContent = READING;
+  }
+  void reportRead.open(host);
 }
