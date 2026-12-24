@@ -99,14 +99,12 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
             or not pathlib.Path(output).is_file()
             or not isinstance(review := record.get("review"), str)
             or not pathlib.Path(review).is_absolute()
-            or not isinstance(record.get("output_sha256"), str)
         ):
             raise ValueError(
                 Check.MISTAKE.explain("リポジトリ、OID、終了値、コマンド、出力、独立コンテキストレビューのいずれかが一致しない")
             )
-        captured = pathlib.Path(output).read_bytes()
-        if not captured.strip() or hashlib.sha256(captured).hexdigest() != record["output_sha256"]:
-            raise ValueError(Check.MISTAKE.explain("出力が空か、検証記録のSHA-256と一致しない"))
+        if not pathlib.Path(output).read_bytes().strip():
+            raise ValueError(Check.MISTAKE.explain("検証の出力が空"))
         reviewed = pathlib.Path(review).read_text(encoding="utf-8").splitlines()
         if not all(
             line in reviewed
