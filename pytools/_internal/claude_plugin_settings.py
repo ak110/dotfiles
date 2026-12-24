@@ -1,6 +1,5 @@
 """Claude Code plugin の user scope の有効設定を読み取り、導入前の明示的な無効化を復元する。"""
 
-import json
 from typing import cast
 
 from pytools._internal import claude_common, common
@@ -47,19 +46,13 @@ def restore_disabled_plugins(plugin_ids: list[str]) -> None:
 def read_enabled_plugins() -> dict[str, bool]:
     path = claude_common.SETTINGS_JSON_PATH
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except FileNotFoundError:
-        return {}
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        _, data = common.read_settings(path)
+    except ValueError as error:
         raise PluginSettingsError(
-            f"{path} の JSON を読み取れません: {error}", "settings.json を有効な UTF-8 の JSON に直す。"
+            str(error), "settings.json を、トップレベルがオブジェクトの有効な UTF-8 の JSON に直す。"
         ) from error
     except OSError as error:
         raise PluginSettingsError(f"{path} を読み取れません: {error}", "settings.json の読み取り権限を確認する。") from error
-    if not isinstance(data, dict):
-        raise PluginSettingsError(
-            f"{path} が JSON オブジェクトではありません", "settings.json のトップレベルをオブジェクトに直す。"
-        )
     enabled = data.get("enabledPlugins", {})
     if not isinstance(enabled, dict):
         raise PluginSettingsError(f"{path} の enabledPlugins が不正です", "enabledPlugins の値を JSON オブジェクトに直す。")

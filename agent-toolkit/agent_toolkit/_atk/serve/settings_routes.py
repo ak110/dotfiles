@@ -437,7 +437,8 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     async def read_local(host: str) -> LocalSettings:
         async with locks.setdefault(host, asyncio.Lock()):
-            snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
+            # 利用枠の確認でclaudeやcodexを起動することがあり、終わりを待つと停止の上限を超える。  # pyfltr: allow-comment
+            snapshot = await remote_reads.run(app, config_screen.settings_snapshot, storage_locations.process_home())
             listen: dict[str, list[str | int]] = {
                 "serve_host": [serve.host, serve.host_source],
                 "serve_port": [serve.port, serve.port_source],

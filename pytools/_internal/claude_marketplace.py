@@ -246,8 +246,12 @@ def _load_known_marketplace_entry() -> dict[str, object] | None:
 
 def _load_extra_known_marketplace_entry() -> dict[str, object] | None:
     """settings.json.extraKnownMarketplaces から対象 marketplace のエントリを読み込む。"""
-    data = common.load_json_dict(_SETTINGS_JSON_PATH, encoding="utf-8-sig")
-    if data is None:
+    try:
+        _, data = common.read_settings(_SETTINGS_JSON_PATH)
+    except (OSError, ValueError) as error:
+        logger.info(
+            log_format.format_status("marketplace", f"設定を読めないため登録を確かめられない: {error}"), extra=log_format.SHOW
+        )
         return None
     extra = data.get("extraKnownMarketplaces")
     if not isinstance(extra, dict):

@@ -370,8 +370,22 @@ def _install(directory: pathlib.Path, runner: str, *, claude: bool = False) -> b
 def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bool:
     import tomlkit  # noqa: PLC0415
 
-    original = path.read_text(encoding="utf-8") if path.exists() else ""
-    document = tomlkit.parse(original)
+    # ユーザーが手で編集する設定のため、リンク・権限・BOMを保って書き換える。  # pyfltr: allow-comment
+    path = path.resolve() if path.is_symlink() else path
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
+    try:
+        source = path.read_text(encoding="utf-8") if mode is not None else ""
+        original = source.removeprefix("\ufeff")
+        document = tomlkit.parse(original)
+    except ValueError as error:
+        raise ValueError(f"{path} を読めません: {error}。このファイルをUTF-8のTOMLに直して、同じ操作を再実行する") from error
+
+    def save() -> bool:
+        atomic_file.atomic_write(path, source.removesuffix(original) + tomlkit.dumps(document))
+        if mode is not None:
+            path.chmod(mode)
+        return True
+
     policy = document.setdefault("shell_environment_policy", {})
     settings = policy.setdefault("set", {})
     previous = settings.get("GIT_CONFIG_PARAMETERS", "")
@@ -388,8 +402,7 @@ def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bo
             settings["GIT_CONFIG_PARAMETERS"] = previous
         else:
             settings.pop("GIT_CONFIG_PARAMETERS", None)
-        atomic_file.atomic_write(path, tomlkit.dumps(document))
-        return True
+        return save()
     settings[HOOKS_ENV] = directory.as_posix()
     settings["GIT_CONFIG_PARAMETERS"] = (previous + " " + config_parameter(directory)).strip()
     if includes := policy.get("include_only"):
@@ -399,11 +412,7 @@ def merge_codex_config(path: pathlib.Path, directory: pathlib.Path | None) -> bo
     if (filters := policy.get("filters")) and "include" in filters.values():
         for name in (HOOKS_ENV, "GIT_CONFIG_PARAMETERS"):
             filters.setdefault(name, "include")
-    generated = tomlkit.dumps(document)
-    if original == generated:
-        return False
-    atomic_file.atomic_write(path, generated)
-    return True
+    return original != tomlkit.dumps(document) and save()
 
 
 def is_executable_hook(path: pathlib.Path) -> bool:

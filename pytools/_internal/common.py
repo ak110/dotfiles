@@ -358,7 +358,6 @@ def load_json_dict(
     default: dict[str, object] | None = None,
     *,
     tag: str | None = None,
-    encoding: str = "utf-8",
 ) -> dict[str, object] | None:
     """JSONファイルをトップレベルdictとして読み込む。
 
@@ -369,7 +368,7 @@ def load_json_dict(
     if default is None:
         default = {}
     try:
-        raw = path.read_text(encoding=encoding)
+        raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return default
     except UnicodeDecodeError as e:
@@ -420,18 +419,41 @@ def link_destination(path: Path) -> Path:
     return path.resolve() if path.is_symlink() else path
 
 
+def _settings_destination(path: Path) -> tuple[Path, int | None]:
+    destination = link_destination(path)
+    return destination, stat.S_IMODE(destination.stat().st_mode) if destination.exists() else None
+
+
+def read_settings_text(path: Path, *, newline: str | None = None) -> str | None:
+    """ユーザーが手で編集しうる設定ファイルを、BOMを残した文字列で返す。ファイルがなければNoneとする。
+
+    UTF-8として読めない内容は、直すファイルを示すValueErrorにする。
+    新しい設定ファイルを扱う時は、`user_settings_files_test.py`の表へ足し、空・BOM・UTF-8以外・リンクの扱いを確かめる。
+    pyfltr: allow-comment
+    """
+    try:
+        return path.read_text(encoding="utf-8", newline=newline)
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path} をUTF-8として読めません: {error}。{_SAVE_AS_UTF8}") from error
+
+
+def write_settings_text(path: Path, content: str, *, mode: int | None = None, tag: str | None = None) -> bool:
+    """ユーザーの設定を書き換える。リンクはリンク先へ書き、`mode`を省けば既存の権限を保つ。  pyfltr: allow-comment"""
+    destination, current = _settings_destination(path)
+    return atomic_write_text(destination, content, mode=current if mode is None else mode, tag=tag)
+
+
 def read_settings(path: Path) -> tuple[str | None, dict]:
     """アプリの設定（コメント付きのJSON）を、元の文字列と内容で返す。  pyfltr: allow-comment
 
     ファイルがなければ文字列はNoneとする。空のファイルはアプリと同じく設定なしとし、BOMと改行の種類は問わない。
     読めない内容は、直すファイルを示すValueErrorにする。
     """
-    try:
-        source = path.read_text(encoding="utf-8", newline="")
-    except FileNotFoundError:
+    source = read_settings_text(path, newline="")
+    if source is None:
         return None, {}
-    except UnicodeDecodeError as error:
-        raise ValueError(f"{path} をUTF-8として読めません: {error}。{_SAVE_AS_UTF8}") from error
     text = source.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if not text.strip():
         return source, {}
@@ -622,8 +644,7 @@ def write_settings_hybrid(
 
     `owned`のパスの値は、キーの構成が変わってもその値だけを置き換え、他の場所のコメントを保つ。  pyfltr: allow-comment
     """
-    path = link_destination(path)
-    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
+    path, mode = _settings_destination(path)
     expected = source.encode("utf-8") if source is not None else None
 
     def verify_source() -> None:
