@@ -13,7 +13,7 @@ import re
 import shlex
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import periodic_notices, supervisor_inbox, supervisor_lines
+from agent_toolkit._atk.loop import periodic_notices, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 
 _ROOT = pathlib.Path(__file__).resolve().parents[3] / "skills"
@@ -63,13 +63,6 @@ def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> 
     assert "「次の割り当て」のコマンドをprocess-wi/references/selection.md「選定」に従って実行する" in line
     assert "割り当てる" not in line
     assert "periodic-done" not in line, "実施はスーパーバイザーが記録する"
-
-
-def test_phase_headings_match_the_lane_role() -> None:
-    """レーン担当が相の報告の後に返す見出しと、報告済みの終了の判定が使う見出しが一致する。  pyfltr: allow-comment"""
-    procedure = pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-wi" / "references" / "lane.md"
-    line = next(line for line in procedure.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
-    assert set(re.findall(r"`([^`]+完了)`", line)) == supervisor_inbox.PHASE_HEADINGS
 
 
 def test_audit_role_atk_examples_have_no_pipe_or_redirect() -> None:

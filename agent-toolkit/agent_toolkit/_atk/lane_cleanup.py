@@ -16,7 +16,7 @@ import typing
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_report, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp
+from agent_toolkit._atk import lane_result, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
 from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _hashed_output_blocker
 from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as _matches_projection_file
@@ -350,9 +350,9 @@ def _finish(
         moved = pathlib.Path(result["result_path"]).parent / integration_directory.name
         shutil.move(integration_directory, moved)
         result.setdefault("integration_materials", {})[record["lane"]] = str(moved)
-    reports = sorted(lane_report.reports_directory(path).glob(f"{record['lane']}-*.json"))
+    reports = sorted(lane_result.reports_directory(path).glob(f"{record['lane']}-*.json"))
     if reports:
-        # 相の報告も証拠として回収結果と同じ期限付き領域へ移す。  # pyfltr: allow-comment
+        # 仕上がりの記録も証拠として回収結果と同じ期限付き領域へ移す。  # pyfltr: allow-comment
         moved_reports = pathlib.Path(result["result_path"]).parent / f"{record['lane']}-reports"
         moved_reports.mkdir(parents=True, exist_ok=True)
         for report in reports:
@@ -579,7 +579,7 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         current = _lane_records.allocation(record)
         finalized = record.get("integration", {}).get("phase") == "finalized"
         if not finalized or current["remaining_wis"] == current["lane_wis"] or current["integrated"]:
-            raise ValueError(Check.MISTAKE.explain("一部の統合を最終化し、未処置WIが残るレーンだけを中断できる"))
+            raise ValueError(Check.MISTAKE.explain("一部の取り込みを終え、未処置WIが残るレーンだけを中断できる"))
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     if _lane_records.common(repo) != record["common_dir"]:

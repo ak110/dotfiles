@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
+from agent_toolkit._atk import lane_integration_steps, lane_records, lane_result, lane_run
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
 from agent_toolkit._atk.loop.supervisor_records import PendingItem
 from agent_toolkit._atk.run_command import atk_script
@@ -156,12 +156,12 @@ def _last(out: str) -> str:
     return out.rstrip("\n").splitlines()[-1]
 
 
-def _report(out: str) -> lane_report.LaneReport:
+def _report(out: str) -> lane_result.LaneResult:
     """最後の行が指す報告を読み、スーパーバイザーがその終了を待たずに1回で渡すことも確かめる。  pyfltr: allow-comment"""
     assert _last(out).startswith("報告: ")
     (path,) = supervisor_lines.report_paths(out)
     _assert_urgent(out)
-    return lane_report.read_report(pathlib.Path(path))
+    return lane_result.read_report(pathlib.Path(path))
 
 
 def _assert_urgent(out: str) -> None:
@@ -169,7 +169,7 @@ def _assert_urgent(out: str) -> None:
     body.parent.mkdir(parents=True, exist_ok=True)
     body.write_text(_last(out), encoding="utf-8")
     item: PendingItem = {"id": "lane-report", "status": "completed", "body": str(body), "queued_at": 0.0}
-    assert not supervisor_wakes._can_wait(item, 0.0, ())
+    assert not supervisor_wakes._can_wait(item, 0.0)
 
 
 def test_completes_all_steps_and_reports_once(lane: _Lane) -> None:
@@ -181,7 +181,8 @@ def test_completes_all_steps_and_reports_once(lane: _Lane) -> None:
     assert code == 0, out
     report = _report(out)
     assert report.phase == "integrated"
-    assert report.outcome is not None and report.outcome.adopted == (lane.wi,)
+    assert report.treatments == (f"{lane.wi}: 採用",)
+    assert report.integrated_head == git_repository.git_output(flow.repo, "rev-parse", "main")
     assert (flow.repo / "src" / "first.py").read_text(encoding="utf-8") == "1\n"
     assert (flow.repo / "README.md").is_file()
     assert _state(flow, lane.wi) == "adopted"
@@ -456,7 +457,7 @@ def _refuse_queue(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
         (_refuse_followup, "execで担当を起動する"),
         (_refuse_quota, "週次枠 次の操作: 待つ"),
         (_refuse_integrated, "統合済み"),
-        (_refuse_elsewhere, "atk lane handoffで公開担当へ渡す"),
+        (_refuse_elsewhere, "公開担当は別の場所"),
         (_refuse_queue, "列（マージキュー）が統合先へ入れる"),
     ],
 )
@@ -470,7 +471,7 @@ def test_refuses_to_start(lane: _Lane, monkeypatch: pytest.MonkeyPatch, prepare:
     assert not lane.calls()
 
 
-def _finish_by_exec(lane: _Lane, *extra: str) -> None:
+def _finish_by_exec(lane: _Lane) -> None:
     """既存のレーン担当が、同じ所有登録で残りを直して統合する。  pyfltr: allow-comment"""
     worktree = lane.worktree
     git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "-X", "theirs", "main")
@@ -479,7 +480,7 @@ def _finish_by_exec(lane: _Lane, *extra: str) -> None:
     git_repository.run_git(worktree, "add", "-A")
     git_repository.run_git(worktree, "commit", "--quiet", "-m", f"fix: exec\n\nWI: {lane.wi}")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    code, result, err = _integrate(lane.flow, lane.record, head, *extra)
+    code, result, err = _integrate(lane.flow, lane.record, head)
     assert code == 0 and result["phase"] == "finalized", err
     assert _state(lane.flow, lane.wi) == "adopted"
 
@@ -534,7 +535,7 @@ def test_blocked_is_reported_and_lane_can_continue(
     if case == "question":
         assert (lane.worktree / "src" / "first.py").read_text(encoding="utf-8") == "途中\n"
         git_repository.commit_all(lane.worktree, "途中")
-    _finish_by_exec(lane, *(["--restart-review"] if case == "verification" else []))
+    _finish_by_exec(lane)
 
 
 def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _Lane) -> None:
@@ -575,7 +576,7 @@ def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _La
 
 
 def test_target_advanced_during_the_own_verification_is_merged_in_the_same_run(lane: _Lane) -> None:
-    """`lane-run`自身の検証中に統合先が進むと、`atk lane integrate`の検証中とは別の検査が拒否する。  pyfltr: allow-comment"""
+    """`lane-run`自身の検証中に統合先が進むと、`atk lane submit`の検証中とは別の検査が拒否する。  pyfltr: allow-comment"""
     log = _require_verification(lane)
     repo, remaining = lane.flow.repo, lane.root / "remaining"
     script = lane.root / "candidate.py"
@@ -707,18 +708,17 @@ def test_killed_step_continues_without_repeating(lane: _Lane, killed: str, conve
         assert stopped["session"] != resumed["session"]
 
 
-@pytest.mark.parametrize("point", ["merged", "before", "after"])
+@pytest.mark.parametrize("point", ["before", "after"])
 def test_killed_integration_continues(lane: _Lane, monkeypatch: pytest.MonkeyPatch, point: str) -> None:
     _advance_target(lane.flow)
     lane.respond(_RESEARCH, lane.work(), _PASS)
     original = lane_run._Run.atk
 
-    def atk(run: Any, cwd: pathlib.Path, *arguments: str) -> str:
-        reached = "--check-only" if point == "merged" else "--run-verification"
-        if reached not in arguments:
-            return original(run, cwd, *arguments)
+    def atk(run: Any, *arguments: str) -> str:
+        if "--run-verification" not in arguments:
+            return original(run, *arguments)
         if point == "after":
-            original(run, cwd, *arguments)
+            original(run, *arguments)
         raise _Killed
 
     with monkeypatch.context() as patch:

@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._atk import lane_records, lane_result
 from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline
 from agent_toolkit._common import atomic_file, state_paths
 
@@ -154,7 +154,7 @@ def _identity(record: dict[str, Any]) -> tuple[str, str, str, float, float | Non
 
 def _matches_report(path: pathlib.Path, lane: str, head: str, integrated_head: str) -> bool:
     with contextlib.suppress(OSError, ValueError):
-        report = lane_report.read_report(path)
+        report = lane_result.read_report(path)
         return (
             report.lane_id == lane
             and report.phase == "integrated"

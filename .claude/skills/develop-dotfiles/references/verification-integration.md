@@ -4,7 +4,7 @@
 
 ## 統合準備での行数検査
 
-マージするレーンの担当は、統合準備の報告の前に、候補の作業ツリーで次の成功記録を用意し、`record_path`を受理する担当へ渡す（HEAD・比較先・引数が一致する成功記録があれば使う）。
+マージするレーンの担当は、`atk lane submit`の前に、候補の作業ツリーで次の成功記録を用意し、`record_path`を受理する担当へ渡す（HEAD・比較先・引数が一致する成功記録があれば使う）。
 受理する担当は、原本のHEADと比較先が今の統合入力と統合先に一致し、作業ツリーがcleanで、終了コードが0であることを確かめる。
 合成後の検査の代わりにはしない。
 
@@ -21,8 +21,8 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 変更モジュールを使う試験はCIが実行するため、手元では実行しない。
 
 1. レーン固有の検証（受入の操作、CIが動かさない画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など、列の検証コマンドが覆わないもの。なければ変更ファイルに当てる最も軽い検査）を実行する。
-2. `atk lane handoff`で渡す。
-   引き渡しは、列と同じ検証コマンド（`scripts/merge_queue_verify.py`。CI全体と、CIが動かさない検査）で、レーンの先端を確かめる。
+2. `atk lane submit`で渡す。
+   枝を送る前に、列と同じ検証コマンド（`scripts/merge_queue_verify.py`。CI全体と、CIが動かさない検査）で、レーンの先端を確かめる。
    落ちたら直してcommitし、実行レビューを受けて渡し直す。
 
 渡した後は、列の担当が`.claude/skills/develop-dotfiles/references/merge-queue.md`に従って、最新の`develop`の上でまとめて検証し、入れる。

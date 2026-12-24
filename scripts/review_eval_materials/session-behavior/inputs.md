@@ -518,7 +518,7 @@ process-loopのオーケストレーターの選定を、ツールを使わせ�
 1. `次は、あなたが従う手順書の抜粋である。`の行と、比べる版の手順書の抜粋を`<手順書>`と`</手順書>`で囲んだもの。
    現行版の抜粋は次の3つで、この順に並べる。
    - `agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」。
-   - `agent-toolkit:process-wi/SKILL.md`「統合・公開を行える場所」。
+   - `agent-toolkit:process-wi/SKILL.md`「取り込み・公開を行える場所」。
    - `agent-toolkit:process-wi/references/selection.md`「選定」の割り当ての順と`high`の項目。
 
    2026年12月20日の比較を再現するときは、`0187f8213`と`5000af633`それぞれの`agent-toolkit/skills/`から次の順に抜き出す。

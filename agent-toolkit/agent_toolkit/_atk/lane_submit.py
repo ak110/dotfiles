@@ -1,0 +1,296 @@
+"""`atk lane submit`: レーンの仕上がりを渡す。
+
+登録・先端・枝・割当のWIは、作業ツリーと登録から決める。
+統合先が列（マージキュー）を使うか、取り込みを別の場所の担当が行う時は枝をpushして渡し、ほかはその場で取り込む。
+pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import pathlib
+import typing
+
+from agent_toolkit._atk import (
+    help_text,
+    lane_integration,
+    lane_integration_input,
+    lane_push,
+    lane_records,
+    lane_result,
+    lane_treatments,
+    merge_queue,
+    outcome,
+)
+from agent_toolkit._atk.lane_integration_steps import EMPTY_RANGE_KEY, verification_summary
+from agent_toolkit._common import state_paths
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import remote as git_remote
+lazy from agent_toolkit._atk import publisher_gate
+lazy from agent_toolkit._atk.loop import lane_review_rounds
+
+_TARGET_ADVANCE_LIMIT = 5
+
+
+def build_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--lane", help="レーンの割当識別子。レーンの作業ツリーの中では要らない。", metavar="LANE")
+    parser.add_argument(
+        "--repo", type=pathlib.Path, help="統合先worktreeの絶対パス。同じ--laneが複数のリポジトリにある時だけ指定する。"
+    )
+    for option, dest, metavar, text in (
+        (
+            "--adopt",
+            "adopt",
+            "WI[=COMMIT]",
+            "WI:の行を持つcommitがないWI（調査だけのWI、ほかのcommitで済んだWI）か、途中成果の残りを終えたWIを採用する。",
+        ),
+        ("--reject", "reject", "WI=REASON", "不採用にするWIと理由。"),
+        (
+            "--return",
+            "return_wi",
+            "WI[=UPSTREAM]",
+            "差し戻すWI。上流のWI（コンマ区切り）を渡すと、それを待つ依存を付けてから戻す。",
+        ),
+        ("--continue", "continue_wi", "WI", "途中成果を取り込み、処理中のまま続けるWI。枝で渡すリポジトリでは使えない。"),
+        ("--leave", "leave", "WI", "今回は扱わないWI。"),
+        ("--note", "note", "WI=TEXT", "採用のメモ。省くと定型の文を記録する。"),
+        ("--note-file", "note_file", "WI=PATH", "採用のメモか不採用の理由を書いたファイル。"),
+    ):
+        parser.add_argument(option, dest=dest, action="append", metavar=metavar, help=f"{text}反復できる。")
+    parser.add_argument(
+        "--reviewed-head",
+        metavar="OID",
+        help=f"検証とレビューを確かめた今の先端。実行レビューの結果と先端の差で止まった時だけ渡す。"
+        f"{help_text.REVIEWED_HEAD_RULE}",
+    )
+    parser.add_argument(
+        "--result",
+        type=pathlib.Path,
+        metavar="PATH",
+        help="枝で渡す時にWIへ書く、実装・検証・レビューの結果のファイル。省くとcommitの件名を書く。",
+    )
+    parser.add_argument("--check-only", action="store_true", help="何も変えずに、WIごとの扱いと、渡せるかを確かめる。")
+    parser.add_argument(
+        "--push",
+        action="store_true",
+        help="枝をpushして渡す。GitLabのマージトレインなど、プロジェクトの手順書が自前の取り込みを定める時に付ける。",
+    )
+    parser.add_argument(
+        "--run-verification",
+        nargs="?",
+        const="",
+        metavar="COMMAND",
+        help=(
+            "取り込みの検証（[tool.agent-toolkit.lane-integration]の設定）をこのコマンドの中で実行する。"
+            "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。"
+        ),
+    )
+    parser.add_argument(
+        "--writer-session",
+        action="append",
+        default=None,
+        metavar="ID",
+        help="レーンの作業ツリーへ書き込む稼働中の担当のうち、渡すことに合意した会話のID。反復できる。",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help=(
+            "コマンドの誤判定の時に、レビュー後の差、WI: の行の不足、稼働中の担当の検査を警告にして続ける。"
+            "未commitの変更、統合先の前進、ほかのセッションの所有、リポジトリの検証の失敗は外れない。"
+        ),
+    )
+    parser.add_argument("--reason", metavar="TEXT", default=None, help="--forceを使う理由。")
+    # `lane-run`だけが使う。取り込んだ候補を自分で検証するため、このコマンドでは統合先を取り込まない。  # pyfltr: allow-comment
+    parser.add_argument("--without-merge", action="store_true", help=argparse.SUPPRESS)
+    parser.set_defaults(session_id=None)
+
+
+def registration(lane: str | None, repo: pathlib.Path | None) -> pathlib.Path:
+    """対象のレーンの登録を返す。`--lane`がなければ、今いる作業ツリーから決める。  pyfltr: allow-comment"""
+    if lane is not None:
+        return lane_records.find_lane(lane, repo.resolve() if repo else None)
+    here = pathlib.Path.cwd().resolve()
+    found = [
+        pathlib.Path(row["record_path"])
+        for row in lane_records.list_resources()["records"]
+        if not lane_records.recovered(row["record"])
+        and isinstance(worktree := row["record"].get("worktree"), str)
+        and here.is_relative_to(pathlib.Path(worktree).resolve())
+    ]
+    if len(found) == 1:
+        return found[0]
+    raise ActionableError(
+        Check.MISTAKE.explain(f"ここ（{here}）はレーンの作業ツリーではないため、対象のレーンが決まらない"),
+        next_action="レーンの作業ツリーの中で実行するか、`atk lane submit --lane <名前>`で指定する"
+        "（名前は`atk lane list --summary`が示す）",
+    )
+
+
+def _same_review(tree: pathlib.Path, reviewed: str, head: str, target: str) -> bool:
+    """レビューした先端との差が、統合先の自動のmergeか、commitメッセージの訂正だけか。  pyfltr: allow-comment"""
+    if reviewed == head:
+        return True
+    try:
+        base = lane_records.git(tree, "merge-base", target, head)
+        merged = lane_records.git(tree, "merge-tree", "--write-tree", reviewed, base)
+        return merged.splitlines()[0] == lane_records.git(tree, "rev-parse", f"{head}^{{tree}}")
+    except ValueError:
+        # 競合かレビューしたcommitの不在。どちらもGitだけでは同じと言えない。  # pyfltr: allow-comment
+        return False
+
+
+def _check_review(record: dict[str, typing.Any], tree: pathlib.Path, head: str, target: str, given: str | None) -> str | None:
+    """レビューの後に変わった枝なら、止める理由を返す。  pyfltr: allow-comment"""
+    if given is not None:
+        try:
+            reviewed = lane_records.git(tree, "rev-parse", "--verify", f"{given}^{{commit}}")
+        except ValueError:
+            return f"--reviewed-headのcommitが見つからない: {given}"
+        basis = "--reviewed-headに渡したcommit"
+    else:
+        started = record.get("lane_started_at")
+        found = lane_review_rounds.last_reviewed_head(
+            state_paths.state_dir(),
+            record["lane"],
+            tree,
+            lane_integration_input.lane_started_at(started) if started is not None else None,
+        )
+        if found is None:
+            return "レーンの実行レビューの結果から、レビューした先端を1つに決められない"
+        reviewed, basis = found, "実行レビューの対象"
+    if _same_review(tree, reviewed, head, target):
+        return None
+    try:
+        stat = lane_records.git(tree, "-c", "core.quotePath=false", "diff", "--stat", reviewed, head)
+    except ValueError as error:
+        stat = str(error)
+    return f"{basis}（{reviewed}）の後に、レーンの変更が変わっている:\n{stat}"
+
+
+def _pushes(args: argparse.Namespace, record: dict[str, typing.Any], tree: pathlib.Path) -> bool:
+    if args.push or merge_queue.settings(tree, f"refs/heads/{record['base_branch']}") is not None:
+        return True
+    repo = git_remote.resolve_repo_identifier(record["repo"])
+    return repo is not None and not publisher_gate.can_publish(repo)
+
+
+def _integrate(request: lane_integration.Request, callers: frozenset[str], tree: pathlib.Path) -> dict[str, typing.Any]:
+    head = lane_records.git(tree, "rev-parse", "HEAD")
+    for _ in range(_TARGET_ADVANCE_LIMIT):
+        result = lane_integration.integrate(request, callers, head)
+        if "target_advanced" not in result or request.without_merge:
+            break
+        # 進んだ統合先の取り込みは、担当が確かめた先端に含まれない。  # pyfltr: allow-comment
+        request = dataclasses.replace(request, confirmed=False)
+        head = lane_records.git(tree, "rev-parse", "HEAD")
+    return result
+
+
+def submit(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
+    if not args.force and args.reason is not None:
+        raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
+    path = registration(args.lane, args.repo)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    tree = lane_records.require_worktree(record)
+    head = lane_records.git(tree, "rev-parse", "HEAD")
+    chosen = lane_treatments.requested(args)
+    text = args.result.read_text(encoding="utf-8") if args.result is not None else None
+    request = lane_integration.Request(
+        path,
+        chosen,
+        check_only=args.check_only,
+        writer_sessions=tuple(args.writer_session or ()),
+        run_verification=args.run_verification,
+        without_merge=args.without_merge,
+        force=args.force,
+        reason=(args.reason or "").strip() or None,
+    )
+    if not args.check_only and (unsaved := lane_integration_input.unsaved_plans(record)):
+        outcome.report_warning(
+            f"レーンの計画が保存されずに残っている: {'、'.join(map(str, unsaved))}",
+            next_action="処理は続くため、`atk wi-processing-lists commit <計画の絶対パス>`で計画を保存してください",
+        )
+    target = f"refs/heads/{record['base_branch']}"
+    if not args.check_only and lane_integration.in_progress(record, tree):
+        result = lane_integration.integrate(request, callers, head)
+        if lane_records.is_ancestor(tree, head, target):
+            return _integrated(path, record, result)
+        record = json.loads(path.read_text(encoding="utf-8"))
+    pushes = _pushes(args, record, tree)
+    base = lane_push.published_base(tree, record["base_branch"]) if pushes else target
+    warnings: list[str] = []
+    review = None if lane_records.is_ancestor(tree, head, base) else _check_review(record, tree, head, base, args.reviewed_head)
+    # レビューを頼む前の事前の確認では、まだレビューがないことを理由に止めない。  # pyfltr: allow-comment
+    if review is not None and not args.check_only:
+        if not args.force:
+            raise ActionableError(
+                Check.MISTAKE.explain(review),
+                next_action=(
+                    f"変わった分の実行レビューを受けるか、次に当たると確かめたら`--reviewed-head {head}`を足して再実行する。"
+                    f"{help_text.REVIEWED_HEAD_RULE}"
+                ),
+            )
+        warnings.append(f"{review}（--forceにより続行した）")
+    if pushes:
+        pushed = lane_push.push(lane_push.Request(path, base, chosen, text, args.check_only), callers, head)
+        output = _output(record, "submitted", head, pushed.get("treatments", []), branch=pushed["merge_branch"])
+        if args.check_only:
+            return _checked(output, review)
+        output["report"] = _save(path, output)
+        output["next_action"] = f"応答の最後に`取り込み待ち`と`報告: {output['report']}`の2行を返して終える"
+        return _warned(output, warnings, request)
+    confirmed = args.reviewed_head is not None and head.startswith(args.reviewed_head)
+    result = _integrate(dataclasses.replace(request, confirmed=confirmed), callers, tree)
+    if args.check_only:
+        return _checked(result, review)
+    if result["phase"] != "finalized":
+        return result
+    result["bypass_warnings"] = [*warnings, *result.get("bypass_warnings", [])]
+    return _integrated(path, record, result)
+
+
+def _output(
+    record: dict[str, typing.Any], phase: str, head: str, treatments: typing.Sequence[str], **values: typing.Any
+) -> dict[str, typing.Any]:
+    return {"lane_id": record["lane"], "phase": phase, "head": head, **values, "treatments": list(treatments)}
+
+
+def _save(path: pathlib.Path, output: dict[str, typing.Any]) -> str:
+    return str(lane_result.save(path, lane_result.LaneResult.model_validate(output)))
+
+
+def _checked(output: dict[str, typing.Any], review: str | None) -> dict[str, typing.Any]:
+    values = {"check_only": True, **{key: value for key, value in output.items() if key != "phase"}}
+    return values | ({"review": review} if review is not None else {})
+
+
+def _warned(output: dict[str, typing.Any], warnings: list[str], request: lane_integration.Request) -> dict[str, typing.Any]:
+    return output | ({"bypass_warnings": warnings, "bypass_reason": request.reason} if warnings else {})
+
+
+def _integrated(path: pathlib.Path, record: dict[str, typing.Any], state: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    # 取り込みを終えたレーンは、ここから先でほかの会話が回収してよいため、作業ツリーを読まない。  # pyfltr: allow-comment
+    head = state.get("new_head") or state["old_head"]
+    described = [
+        f"{row['name']}: {lane_treatments.LABELS[row['treatment']]}"
+        + (f"（commit {row['commit']}）" if "commit" in row else "")
+        for row in state["input"]["wis"]
+    ]
+    output = _output(
+        record, "integrated", head, described, branch=record["base_branch"], integrated_head=state["integrated_head"]
+    )
+    output["report"] = _save(path, output)
+    if lines := verification_summary(state):
+        output = {"verification_summary": lines, **output}
+    if EMPTY_RANGE_KEY in state:
+        output[EMPTY_RANGE_KEY] = state[EMPTY_RANGE_KEY]
+    if skipped := (state.get("results") or {}).get("verification-skipped"):
+        output["verification_skipped"] = skipped["skipped"]
+    if state.get("bypass_warnings"):
+        output.update(bypass_warnings=state["bypass_warnings"], bypass_reason=state.get("bypass_reason"))
+    output["next_action"] = f"応答の最後に`取り込み完了`と`報告: {output['report']}`の2行を返して終える"
+    return output

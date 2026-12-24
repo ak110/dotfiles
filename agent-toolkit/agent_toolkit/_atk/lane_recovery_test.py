@@ -417,7 +417,7 @@ def test_recover_keeps_registrations_that_cannot_be_suspended(
     _repo, record = _create(tmp_path, monkeypatch, capsys)
     before = pathlib.Path(record["record_path"]).read_bytes()
     for _ in range(2):
-        code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+        code, result, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
         assert stderr.startswith("警告: 中断できない登録を保持した\n次の操作: ")
         assert code == 1 and "未処置WIが残るレーンだけを中断できる" in result["retained"][0]["reason"]
         assert pathlib.Path(record["record_path"]).read_bytes() == before
@@ -467,13 +467,13 @@ def test_recover_protects_unfinished_work_and_resumes_after_failure(
             return original(repo_path, *argv)
 
         monkeypatch.setattr(_lane_records, "git", _fail_once)
-    code, result, _stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    code, result, _stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 1 and result["retained"]
     assert worktree.is_dir()
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     if condition == "partial-failure":
         assert stored["recovery"]["phase"] == "started"
-        code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+        code, result, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
         assert code == 0 and result["recovered"][0]["phase"] == "done", stderr
         assert not worktree.exists()
         assert record["branch"] in git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
@@ -587,7 +587,7 @@ def test_recover_keeps_main_worktree_even_when_record_points_to_it(tmp_path, mon
     stored.update(worktree=str(repo), branch="main")
     path.write_text(json.dumps(stored), encoding="utf-8")
     before = path.read_bytes()
-    code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    code, result, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 1 and "主・呼出元・統合先" in result["retained"][0]["reason"], stderr
     assert path.read_bytes() == before
     assert git_repository.git_output(repo, "symbolic-ref", "--short", "HEAD") == "main"
@@ -607,7 +607,7 @@ def test_delete_collects_suspended_lane_once_its_allocation_is_processed(
     (worktree / "lane.txt").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "レーンの成果")
     record_path = partially_integrated(record, ("20261023-000000-001.md", _HELD_WI), new_head=head)
-    code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
+    code, result, stderr = _invoke(capsys, "delete", "--suspend", "--lane", "lane-01")
     assert code == 0 and result["recovered"][0]["phase"] == "done", stderr
     assert not worktree.exists()
     if case != "pending":

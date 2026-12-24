@@ -625,16 +625,12 @@ def quota_efficiency(
     since: datetime.datetime,
     until: datetime.datetime,
     api_cost: dict[str, Any],
-    integration_ready_count: int,
     warnings: list[str],
 ) -> dict[str, Any]:
-    """モデル別の週枠1%あたり採用件数、3時間あたり採用件数、統合準備1回あたりWI数を集計する。  pyfltr: allow-comment"""
+    """モデル別の週枠1%あたり採用件数、3時間あたり採用件数を集計する。  pyfltr: allow-comment"""
     adopted = api_cost.get("adopted")
     period_3h = (until - since).total_seconds() / 10800.0
     adopted_per_3h = round(adopted / period_3h, 3) if isinstance(adopted, int) and period_3h > 0 else None
-    wis_per_integration_ready = (
-        round(adopted / integration_ready_count, 3) if isinstance(adopted, int) and integration_ready_count > 0 else None
-    )
     weekly_used = weekly_quota_percent_used(state_dir, since, until, warnings)
     by_model_raw = api_cost.get("by_model") or {}
     total_responses = sum(int(stats.get("responses", 0)) for stats in by_model_raw.values())
@@ -665,8 +661,6 @@ def quota_efficiency(
     return {
         "adopted": adopted,
         "adopted_per_3h": adopted_per_3h,
-        "integration_ready_count": integration_ready_count,
-        "wis_per_integration_ready": wis_per_integration_ready,
         "weekly_quota_percent_used": weekly_used,
         "by_model": by_model,
     }

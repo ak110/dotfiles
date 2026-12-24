@@ -107,13 +107,9 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk review-audit mark",
         "atk agents-exit-session",
         "atk lane create",
-        "atk lane report",
         "atk lane delete",
-        "atk lane handoff",
-        "atk lane integrate",
         "atk lane land",
-        "atk lane merge-release",
-        "atk lane recover",
+        "atk lane submit",
         "atk lane unqueue",
         "atk trial-worktree create",
         "atk trial-worktree finish",
@@ -168,11 +164,6 @@ NO_MATCH_COMMANDS = frozenset({"atk wi grep"})
 _WARNING_LINES = f"標準エラーに`{WARNING_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _FAILURE_LINES = f"標準エラーに`{FAILURE_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _LANE_FAILURE = f"処理の失敗は終了2で、{_FAILURE_LINES}"
-_SUSPEND_RESULT = (
-    "中断できない登録があれば終了1。標準出力のJSONのretainedに理由を示し、"
-    f"標準エラーに`{WARNING_PREFIX}中断できない登録を保持した`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
-    f"{_LANE_FAILURE}"
-)
 _TRIAL_EXCEPTION = "処理の例外は終了1。標準出力なしで、標準エラーに接頭辞のない本文だけを書く。"
 
 NONZERO_RESULT_HELP = {
@@ -182,9 +173,8 @@ NONZERO_RESULT_HELP = {
         "--repoなしの--listで登録を読み取れない場合は終了1で、標準出力のJSONのerrorsに示す（標準エラーなし）。"
         f"{_LANE_FAILURE}"
     ),
-    "atk lane recover": _SUSPEND_RESULT,
-    "atk lane integrate": (
-        "統合先の前進（target_advanced）かmerge後の検証待ち（merge_verification_required）では終了1。"
+    "atk lane submit": (
+        "統合先を取り込んだ後の検証待ち（merge_verification_required）と、統合先が進み続けた時（target_advanced）は終了1。"
         f"標準出力のJSONに該当するキーを示し、{_WARNING_LINES}{_LANE_FAILURE}"
     ),
     "atk run-skill": (

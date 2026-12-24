@@ -36,13 +36,13 @@ def test_conflict_resolution_resumes_with_resolved_head(
 ) -> None:
     repo, worktree, record, approved = _prepare(tmp_path, monkeypatch, capsys, shared="共有.txt")
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, approved))
-    assert code == 2 and "競合した: 共有.txt" in stderr and "--restart-review" in stderr, stderr
+    assert code == 2 and "競合した: 共有.txt" in stderr and "--reviewed-head" in stderr, stderr
     (worktree / "共有.txt").write_text("レーンの成果\n統合先の変更\n", encoding="utf-8")
     git_repository.run_git(worktree, "add", "共有.txt")
     git_repository.run_git(worktree, "commit", "--no-edit")
     resolved = git_repository.git_output(worktree, "rev-parse", "HEAD")
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, approved))
-    assert code == 2 and "追随だけなら再レビューしない" in stderr and "--restart-review" in stderr
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, resolved), "--restart-review")
+    assert code == 2 and "共有.txt" in stderr and f"--reviewed-head {resolved}" in stderr
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, resolved))
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == resolved

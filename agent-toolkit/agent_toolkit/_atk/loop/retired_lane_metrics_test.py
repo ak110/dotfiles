@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_activity, lane_cleanup, lane_records, lane_report, status_resources
+from agent_toolkit._atk import lane_activity, lane_cleanup, lane_records, lane_result, status_resources
 from agent_toolkit._atk.loop import retired_lane_metrics, runner, snapshot
 from agent_toolkit._common import atomic_file, session_launchers, state_paths
 from agent_toolkit._testing import git_repository
@@ -27,8 +27,11 @@ def _reports(
     record: dict[str, Any], path: pathlib.Path, supervisor: pathlib.Path, now: int, head: str, plan: pathlib.Path
 ) -> list[pathlib.Path]:
     lane_id = record["lane"]
-    directory = lane_report.reports_directory(path)
+    directory = lane_result.reports_directory(path)
     directory.mkdir(exist_ok=True)
+    # 準備の取り込みが今の時刻で書いた記録は、時刻を決めた記録より後になるため除く。  # pyfltr: allow-comment
+    for written in directory.glob("*.json"):
+        written.unlink()
     result = []
     for offset, phase, fields in [
         (1000, "plan_ready", {"plan_files": [str(plan)], "merge": True}),
@@ -45,29 +48,14 @@ def _reports(
 
 
 def _accept_same_second_report(
-    capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     record: pathlib.Path,
     example: pathlib.Path,
     now: int,
 ) -> pathlib.Path:
-    payload = json.loads(example.read_text(encoding="utf-8"))
-    payload["outcome"] = {key: [] for key in ("plans", "adopted", "rejected", "deferred", "agent_docs", "agent_docs_total")}
-    source = record.parent / "same-second-source.json"
-    source.write_text(json.dumps(payload), encoding="utf-8")
     with monkeypatch.context() as patch:
-        for name in (
-            "AGENT_TOOLKIT_OWNER_SESSION",
-            "AGENT_TOOLKIT_DELEGATED_SESSION",
-            "CLAUDE_CODE_SESSION_ID",
-            "CODEX_THREAD_ID",
-        ):
-            patch.delenv(name, raising=False)
-        patch.setattr(lane_report.time, "time_ns", lambda: (now - 100) * 1_000_000_000 + 500_000_000)
-        code, reply, stderr = _invoke(capsys, "report", "--record", str(record), "--file", str(source))
-    source.unlink()
-    assert code == 0 and "bypass_warnings" not in reply, stderr
-    return pathlib.Path(reply["report"])
+        patch.setattr(lane_result.time, "time_ns", lambda: (now - 100) * 1_000_000_000 + 500_000_000)
+        return lane_result.save(record, lane_result.read_report(example).model_copy(update={"summary": "同じ秒の記録"}))
 
 
 def _verification(record: dict[str, Any], now: int) -> pathlib.Path:
@@ -192,7 +180,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     plan = tmp_path / "plan.md"
     reports = _reports(record, path, supervisor, now, head, plan)
     if route in {"same-second", "same-second-ambiguous"}:
-        accepted = _accept_same_second_report(capsys, monkeypatch, path, reports[-1], now)
+        accepted = _accept_same_second_report(monkeypatch, path, reports[-1], now)
         if route == "same-second":
             reports.pop().unlink()
             (supervisor / "events" / "100.md").unlink()
@@ -296,7 +284,7 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     assert timeline["review_count"] == 2
     text = _snapshot(capsys, as_json=False)
     assert "起動から統合まで 18分20秒" in text
-    for expected in ("統合時検証 2回・失敗 1回", "実行レビュー 2回", "段階: 起動 "):
+    for expected in ("取り込みの検証 2回・失敗 1回", "実行レビュー 2回", "段階: 起動 "):
         assert expected in text
     assert "起動 未記録" not in text
     if route == "publish-error":

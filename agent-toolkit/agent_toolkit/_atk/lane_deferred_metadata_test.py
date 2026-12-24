@@ -141,7 +141,6 @@ def test_finalize_observation_before_both_handoffs(
     args = _integration_args(record, repo, head)
     if already_integrated:
         git_repository.run_git(repo, "merge", "--ff-only", head)
-        args = (*args, "--no-merge")
     if interruption is not None:
         original_finalize = lane_deferred.finalize_observation_metadata
 

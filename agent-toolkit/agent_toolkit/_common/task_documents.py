@@ -4,10 +4,11 @@
 
 現行形式は先頭のYAML frontmatterで、mode・モデル段位・用途・入力・継続・書込を宣言する。
 従来の役割文書の`## 入力`直後の`text`コードブロックにある宣言行は、保持された役割文書とsessionの読取互換として扱う。
-`agents_server`の`start`、`Agent`ツール・自由本文の起動を確認するPreToolUseフック、`atk lane integrate`の稼働判定が
+`agents_server`の`start`、`Agent`ツール・自由本文の起動を確認するPreToolUseフック、`atk lane submit`の稼働判定が
 同じ宣言を読むため、解析を本モジュールへ集約する。解析が複数箇所へ分かれると、一方だけが新しい行を受理し、
 同じ委譲プロンプトがサーバーでは拒否されフックでは受理される（またはその逆の）不一致が生じる。
-`atk lane integrate`（`_atk`）からも読むため、共通層へ置く。
+`atk lane submit`（`_atk`）からも読むため、共通層へ置く。
+pyfltr: allow-comment
 """
 
 import dataclasses

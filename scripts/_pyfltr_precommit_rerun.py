@@ -15,7 +15,7 @@ import _pyfltr_precommit_selection as selection
 from agent_toolkit._common import json_lines
 from agent_toolkit._git import command as git_command
 
-# atk lane integrateが、失敗後に直した候補の再実行で前回の実行記録（record.json）を渡す環境変数。  pyfltr: allow-comment
+# atk lane submitが、失敗後に直した候補の再実行で前回の実行記録（record.json）を渡す環境変数。  pyfltr: allow-comment
 PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 INPUTS_LINE = "統合の検証: 入力の同定値 "
 LINT_REUSED_LINE = "統合の検証: 前回のlintを使う: "

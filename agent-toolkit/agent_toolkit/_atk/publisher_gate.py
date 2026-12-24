@@ -84,7 +84,7 @@ def require_publisher(repo: str) -> None:
     if not _allowed(owner, caller):
         raise RuntimeError(
             Check.AUTHORITY.explain(
-                f"公開担当は{owner}。統合せず、レビュー後にatk lane handoffで担当へ渡す。"
+                f"公開担当は{owner}。統合先へ入れず、atk lane submitで担当へ渡す。"
                 f"ユーザーが指示した時だけ、移転先でatk config repos set {repo} --publisher here --user-instructionを使う"
             )
         )

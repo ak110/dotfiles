@@ -30,11 +30,11 @@ from agent_toolkit._atk import (
     lane_claims,
     lane_cleanup,
     lane_create,
-    lane_integration,
     lane_merge_groups,
     lane_publication,
     lane_records,
-    lane_report,
+    lane_result,
+    lane_submit,
     lane_treatments,
     lane_worktree_cleanup,
     publisher,
@@ -57,6 +57,7 @@ _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
     (
         "conversation-owner",
+        "result-reads-worktree",
         "publication-ignores-state",
         "claim-ignores-holder",
         "discard-keeps-started",
@@ -135,6 +136,7 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     """排他の取得、登録の読み書き、作業ツリーとbranchの変更を、検査の1手順として止める。  pyfltr: allow-comment"""
     real_lane_locked, real_keyed = lane_records.lane_locked, lane_records._keyed_locked
     real_save, real_list, real_retire = lane_records.save, lane_records.list_resources, lane_records.retire_record
+    real_integrated = lane_submit._integrated
     real_prove, real_remove = lane_cleanup.lane_retirement.prove, lane_worktree_cleanup.remove_registered_worktree
 
     @contextlib.contextmanager
@@ -185,6 +187,11 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
         modelcheck.step(("lane-branch",), write=True, label="remove-worktree")
         real_remove(repo, worktree, data)
 
+    def integrated(path: pathlib.Path, record: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+        modelcheck.step(("lane-branch",), write=False, label="report")
+        return real_integrated(path, record, state)
+
+    monkeypatch.setattr(lane_submit, "_integrated", integrated)
     monkeypatch.setattr(lane_records, "lane_locked", lane_locked)
     monkeypatch.setattr(lane_records, "_keyed_locked", keyed_locked)
     monkeypatch.setattr(lane_records, "save", save)
@@ -247,6 +254,17 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
         interleaving_mutants.replace(
             monkeypatch, lane_publication, "_settlement", _MUTANT, lambda _real: lambda *_args: "adopted"
         )
+        return
+    if _MUTANT == "result-reads-worktree":
+
+        def reading(real: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+            def integrated(path: pathlib.Path, record: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+                lane_records.require_worktree(record)
+                return real(path, record, state)
+
+            return integrated
+
+        interleaving_mutants.replace(monkeypatch, lane_submit, "_integrated", _MUTANT, reading)
         return
     if _MUTANT == "claim-ignores-holder":
         interleaving_mutants.replace(monkeypatch, lane_records, "foreign_holders", _MUTANT, lambda _real: lambda *_args: {})
@@ -338,7 +356,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
                     now = int(time.time())
                     record["lane_started_at"] = now - 20
                     record["integration"]["finalization_values"] = {"completed_at": now - 10}
-                    reports = lane_report.reports_directory(path)
+                    reports = lane_result.reports_directory(path)
                     reports.mkdir(exist_ok=True)
                     stamp = now - 5
                     report = reports / f"{_LANE_X}-{stamp * 1_000_000_000}-integrated.json"
@@ -438,19 +456,8 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
         return result
 
     def integrate() -> Any:
-        record = lane_records.record_path(lane_records.common(repo), "main", _LANE_X)
-        args = _args(
-            "integrate",
-            "--record",
-            str(record),
-            "--reviewed-head",
-            str(world.head),
-            "--target-worktree",
-            str(repo),
-            "--target-branch",
-            "main",
-        )
-        return _attempt(lambda: lane_integration.integrate(args, frozenset({_CONVERSATIONS["A"]})))
+        args = _args("submit", "--lane", _LANE_X, "--reviewed-head", str(world.head))
+        return _attempt(lambda: lane_submit.submit(args, frozenset({_CONVERSATIONS["A"]})))
 
     def publish() -> Any:
         """統合先の先端を読み、次の手順で公開前の照合を行う。  pyfltr: allow-comment"""
@@ -582,9 +589,15 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
     if (
         scenario.key.startswith("integrate-vs-")
         and isinstance(integrated, dict)
-        and (integrated.get("phase") != "finalized" or not lane_records.is_ancestor(world.repo, str(world.head), "main"))
+        and (integrated.get("phase") != "integrated" or not lane_records.is_ancestor(world.repo, str(world.head), "main"))
     ):
         found.append("性質4: 統合が成功したのに統合先が成果を含まない")
+    if (
+        scenario.key.startswith("integrate-vs-")
+        and not isinstance(integrated, dict)
+        and lane_records.is_ancestor(world.repo, str(world.head), "main")
+    ):
+        found.append(f"性質4: 統合先が成果を含むのに、取り込みが失敗したと返した（{integrated}）")
     if world.unsettled_publications:
         found.append(f"性質6: 処置を終えていないWIのcommitが公開前の照合を通った（{world.unsettled_publications}）")
     candidate = git_repository.git_output(world.repo, "rev-parse", "main")

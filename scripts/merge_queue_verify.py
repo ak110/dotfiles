@@ -1,6 +1,6 @@
 """マージキューの候補（HEAD）を、CI全体とCIが動かさない検査に通す。  pyfltr: allow-comment
 
-`atk lane land`と`atk lane handoff`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
+`atk lane land`と`atk lane submit`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
 終了コードは、0が合格、1が不合格、75がまだ終わっていない、3が判定できない（CIの障害など、変更が原因と言えない）。
 短い手元の検査を先に行い、落ちる候補でCIを動かさない。
 """

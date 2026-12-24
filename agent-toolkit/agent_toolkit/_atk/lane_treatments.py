@@ -1,6 +1,6 @@
 """統合でのWI 1件ごとの扱い。
 
-commitの`WI:`の行とWIの状態から決め、違う時だけ担当が`atk lane integrate`のオプションで指定する。
+commitの`WI:`の行とWIの状態から決め、違う時だけ担当が`atk lane submit`のオプションで指定する。
 1つに決まらない時は、推測で採用せずに止める。  pyfltr: allow-comment
 """
 
@@ -154,14 +154,14 @@ def decide(
         suspected = (
             f"`WI:`の行がないcommit（{'、'.join(oid[:12] for oid in unlabeled)}）と、"
             f"commitのないWI（{'、'.join(unlabeled_wis)}）の両方があり、付け忘れと見分けられない。"
-            "commitメッセージに該当する`WI: <ファイル名>`を付け、treeが同じなら現在HEADをそのまま--reviewed-headに渡す。"
-            "付け忘れでなければ、扱わないWIを`--leave <WI>`で示す"
+            "commitメッセージに該当する`WI: <ファイル名>`を付け、treeが同じなら再レビューせずに同じ`atk lane submit`を"
+            "再実行する。付け忘れでなければ、扱わないWIを`--leave <WI>`で示す"
         )
     return Decision(rows, problems, suspected)
 
 
 def requested(args: argparse.Namespace) -> dict[str, Row]:
-    """`atk lane integrate`のオプションから、担当が指定した扱いを読む。  pyfltr: allow-comment"""
+    """`atk lane submit`のオプションから、担当が指定した扱いを読む。  pyfltr: allow-comment"""
     rows: dict[str, Row] = {}
     problems: list[str] = []
 
@@ -224,7 +224,7 @@ def require(problems: Sequence[str]) -> None:
     if problems:
         raise ValueError(
             Check.MISTAKE.explain(
-                "WIの扱いを決められない:\n- " + "\n- ".join(problems) + "\n直して同じatk lane integrateを再実行する"
+                "WIの扱いを決められない:\n- " + "\n- ".join(problems) + "\n直して同じ`atk lane submit`を再実行する"
             )
         )
 

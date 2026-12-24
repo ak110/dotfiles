@@ -54,7 +54,7 @@ def test_integrate_checks_wi_trailer_before_moving_target(
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, head, *options))
 
     if expected is None:
-        assert rc == 2 and _WI in stderr and "--reviewed-head" in stderr
+        assert rc == 2 and _WI in stderr and "`--leave <WI>`" in stderr
     else:
         assert rc == 0 and result["phase"] == "finalized", stderr
         assert [row["treatment"] for row in result["input"]["wis"]] == [expected]

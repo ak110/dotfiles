@@ -84,7 +84,9 @@ def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path,
     notes = [line for line in stderr.splitlines() if line.startswith("- ")]
     assert len(notes) == 2
     assert notes == [line for line in push_output.splitlines() if line.startswith("- ")]
-    code, outcome, stderr = _invoke(capsys, *args, "--check-only", "--no-merge", "--adopt", _FIRST_WI, "--adopt", _SECOND_WI)
+    git_repository.run_git(repo, "merge", "--quiet", "--ff-only", head)
+    code, outcome, stderr = _invoke(capsys, *args, "--check-only", "--adopt", _FIRST_WI, "--adopt", _SECOND_WI)
+    git_repository.run_git(repo, "reset", "--quiet", "--hard", base)
     assert code == 0, stderr
     assert outcome["publication_commit_format"]["status"] == "not_applicable"
 

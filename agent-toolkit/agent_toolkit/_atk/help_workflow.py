@@ -14,23 +14,31 @@ def _labels(labels: tuple[str, ...]) -> str:
 
 
 REVIEWED_HEAD_RULE = (
-    "実行レビューの後の差が、統合先の取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）か、"
-    "commitメッセージだけの訂正（treeが同じ）か、レビュー担当が`再レビュー: 不要`とした指摘の直しだけなら、レビューを取り直さず、検証した現在HEADを渡す。"
+    "実行レビューの後の差が、統合先の変更への追随だけの競合の解消か、レビュー担当が`再レビュー: 不要`とした指摘の直しだけなら、"
+    "レビューを取り直さず、検証した今の先端を渡す（統合先の自動のmergeと、commitメッセージだけの訂正はコマンドが見分ける）。"
 )
 
 WORKFLOW_HELP: dict[str, dict[str, str]] = {
-    "atk lane handoff": {
-        "summary": "レーンを一時ブランチで公開担当へ渡す。",
+    "atk lane submit": {
+        "summary": "レーンの仕上がりを渡す（取り込むか、枝をpushして渡す）",
         "description": (
-            "レーンの成果を公開担当へ渡す。\n\n目的: 統合先を変えずに1本の一時ブランチで全件を渡す。"
-            "\n利用場面: 公開を担当しない場所で実行レビューが収束したとき。"
-            "\n対象と出力: originへpushしてCIの完了を最長30分待ち、成功したら結果とmerge_branchを記録して全件を1回のcommitでinboxへ戻す。"
-            "ブランチ名、完全OIDと各WI名をJSONで返す。"
-            "\n前提: 未完分の変更をレビュー前に外し、未完のWIは--unfinishedで指定する。未完分は結果と枝を付けずに戻す。"
-            "調査だけのWIと不採用のWIは、先にatk wi adoptかatk wi rejectで終える（渡すWIに数えない）。"
-            "\n復元・後始末: 途中で切れたら同じ引数で再実行する（pushを繰り返さず続きを待つ）。成功後は担当が作業を終え、委譲元がatk lane deleteで回収する。"
+            "レーンの仕上がりを渡す。レーンの作業ツリーの中で、引数なしで実行する。\n\n"
+            "目的: レビューを終えた変更を統合先へ入れ、割り当てたWIの採否まで終える。\n"
+            "すること: 割当のWIごとの扱いをcommitのWI:の行とWIの状態から決める。"
+            "列（マージキュー）を使うリポジトリと、取り込みを別の場所が担当するリポジトリでは、枝をpushして検証の合格を待ち（CIなら最長30分）、"
+            "マージ用AWIにして返す。ほかでは統合先を取り込んで検証し、統合先へ入れてWIの採否を記録する。\n"
+            "扱いが実際と違うWIだけを--adopt・--reject・--return・--continue・--leaveで指定する。--check-onlyは、何も変えずに扱いを示す。\n"
+            "止まる時: 実行レビューの後に変更が変わった、WI:の行の付け忘れが疑われる、統合先と競合した、検証が要る時は、"
+            "理由と次の操作を示して終える。直して同じコマンドを再実行すれば、終えた操作を繰り返さずに続く。\n"
+            "出力: WIごとの扱い（treatments）、先端、枝、結果のファイル（report）、次の操作のJSON。"
         ),
-        "epilog": "実行例:\n\n  atk lane handoff --record <登録> --reviewed-head <完全OID> --result <結果のファイル>",
+        "epilog": (
+            "実行例:\n\n"
+            "  atk lane submit --check-only\n"
+            "  atk lane submit\n"
+            "  atk lane submit --reject '<WI1>=<理由>' --adopt <WI2>\n"
+            "  atk lane submit --lane lane-01"
+        ),
     },
     "atk lane queue": {
         "summary": "渡された変更を、入れる順に並べて返す",
@@ -42,8 +50,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "entriesのlandedは、統合先に入ったがWIの採用が残る変更を示し、landで終える。"
             "\n前提: originから取得できる。何も変えない。"
             "\n取り消しの渡し方: 公開済みの変更を取り消すcommitを専用のAWIで渡す時は、"
-            "atk lane handoffの--resultのファイルに`取り消すcommit: <完全OID>`を行頭から1行で書く。"
-            "列の先頭に並び、revertがtrueになる。レビュー済みの先端（`先端: <完全OID>`の行）はhandoffが書く。"
+            "atk lane submitの--resultのファイルに`取り消すcommit: <完全OID>`を行頭から1行で書く。"
+            "列の先頭に並び、revertがtrueになる。レビュー済みの先端（`先端: <完全OID>`の行）はsubmitが書く。"
         ),
         "epilog": "実行例:\n\n  atk lane queue --target-branch develop",
     },
@@ -72,32 +80,6 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n前提: 公開担当の場所で実行する。枝は消さないので、次のレーンが続きから直せる。"
         ),
         "epilog": "実行例:\n\n  atk lane unqueue --target-branch develop --branch <枝> --reason-file <理由のファイル>",
-    },
-    "atk lane integrate": {
-        "summary": "レビュー済みレーンを統合し最終化する",
-        "epilog": (
-            "実行例:\n"
-            "\n"
-            "  atk lane integrate --record <所有登録の絶対パス> --check-only\n"
-            "  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <レビュー済みHEAD>\n"
-            "  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <レビュー済みHEAD> --reject '<WI1>=<理由>' --continue <WI2>\n"
-        ),
-        "description": (
-            "レビュー済みレーンを統合し最終化する。\n"
-            "\n"
-            "目的: レーンの変更を統合先へ取り込み、WIの採否・割当の記録の更新まで行う（止まっても再開できる）。"
-            "\n"
-            "利用場面: レーンのレビューと検証が終わったとき。--check-onlyは、レビューを頼む前と統合の直前に使う。"
-            "公開担当の制限で統合できない場合はatk lane handoffで渡す。"
-            "\n"
-            "対象と出力: 割当のWIごとの扱いを、commitのWI:の行とWIの状態から決める。--check-onlyで一覧を見て、違うWIだけをオプションで指定する。"
-            "工程・HEAD・実行記録をJSONで返す。\n"
-            "前提: レーンの作業ツリーに未commitの変更と未追跡ファイルがなく、レビューしたHEADが今のHEADと一致する。"
-            "\n"
-            "復元・後始末: 統合先が先に進んだ時と競合を解消した後は、現在のHEADと--restart-reviewで再開する。"
-            "Git統合の後に止まった時は、--restart-reviewを外して同じ入力で再開する。"
-            "競合ではmerge commitを作ってから再開する。"
-        ),
     },
     "atk run-script": {
         "summary": "登録済みの補助スクリプトを実行する",
@@ -286,7 +268,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi check-after-release": {
         "summary": "公開後にしか確かめられない完成条件を、期日付きの別のAWIに分ける",
-        "description": '公開後にしか確かめられない完成条件を、期日付きの別のAWIに分ける。\n\n目的: 実装を終えたAWIを統合の時に採用し、残る確認だけを期日に、選定と計画をやり直さずに行えるようにする。\n利用場面: 今できる確認を終え、公開後の確認だけが残る時に、採用か`atk lane handoff`の前に実行する。\n対象と出力: 確かめる条件と手段、元のAWIのユーザー発言の引用を写したAWIをinboxに作り、元のAWIに分けた先を記録して、1つのcommitでpushする。元のAWIを採用すると、処理結果に未確認の条件が残ることと分けた先が入る。`--recheck`で元のAWIの観測の結果を待つ後続は、依存を付けた順序によらず、分けたAWIが終わるまで待つ。\n前提: 元のAWIがinbox・processing・holdにあること。前に分けたAWIが終わっていなければ、分け直しは拒否する。\n復元・後始末: 確かめる内容は`atk wi edit`で直す。不合格を同じAWIで直す時は、本文を直す内容へ変え、frontmatterに`observes: ""`と書いて保存する。',
+        "description": '公開後にしか確かめられない完成条件を、期日付きの別のAWIに分ける。\n\n目的: 実装を終えたAWIを統合の時に採用し、残る確認だけを期日に、選定と計画をやり直さずに行えるようにする。\n利用場面: 今できる確認を終え、公開後の確認だけが残る時に、採用か`atk lane submit`の前に実行する。\n対象と出力: 確かめる条件と手段、元のAWIのユーザー発言の引用を写したAWIをinboxに作り、元のAWIに分けた先を記録して、1つのcommitでpushする。元のAWIを採用すると、処理結果に未確認の条件が残ることと分けた先が入る。`--recheck`で元のAWIの観測の結果を待つ後続は、依存を付けた順序によらず、分けたAWIが終わるまで待つ。\n前提: 元のAWIがinbox・processing・holdにあること。前に分けたAWIが終わっていなければ、分け直しは拒否する。\n復元・後始末: 確かめる内容は`atk wi edit`で直す。不合格を同じAWIで直す時は、本文を直す内容へ変え、frontmatterに`observes: ""`と書いて保存する。',
         "epilog": "実行例:\n\n  atk wi check-after-release <WIのファイル名> --body-file=<確かめる条件と手段のファイル> --at=2027-01-06T09:00:00+09:00",
     },
     "atk wi record-observation": {
@@ -360,7 +342,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop snapshot": {
         "summary": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する",
-        "description": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターのセッションを読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残（配送保留を除く）・確証待ちの配送と項目、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数と、その要望・不具合・種別なしの内訳）・新規件数・交代回数、放置されたWI（進められるのに担当がいない時間の合計が6時間以上の通常のAWI）と枠待ちの件数、次のリリースに入る採用済みAWI（origin/developだけに対応commitがあるもの）のファイル名と表題、キューのマージ用・hold・cooldown・未回答UWI件数、リポジトリと系統ごとのWIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち）の件数とレーン数（「使用中N/上限M（担当が動作中・担当停止・回収待ち）」。使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値）、このスーパーバイザーの稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合時検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターのセッションを読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残（配送保留を除く）・確証待ちの配送と項目、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数と、その要望・不具合・種別なしの内訳）・新規件数・交代回数、放置されたWI（進められるのに担当がいない時間の合計が6時間以上の通常のAWI）と枠待ちの件数、次のリリースに入る採用済みAWI（origin/developだけに対応commitがあるもの）のファイル名と表題、キューのマージ用・hold・cooldown・未回答UWI件数、リポジトリと系統ごとのWIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち）の件数とレーン数（「使用中N/上限M（担当が動作中・担当停止・回収待ち）」。使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値）、このスーパーバイザーの稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・取り込み・受け渡し・停止）の時刻と隣り合う段階の所要・取り込み時の検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop snapshot\n  atk wi process-loop snapshot --json",
     },
     "atk wi process-loop candidates": {
@@ -515,34 +497,10 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-01 --wi <WI1> --wi <WI2>"
         ),
     },
-    "atk lane merge-release": {
-        "summary": "公開済みのリリースを統合先のbranchへ戻す",
-        "description": (
-            "公開済みのリリースのcommitを、統合先の排他の中で統合先のbranchへmergeする。"
-            "\n\n目的: リリースbranchで行った採番を、統合を止めずに開発branchへ戻す。"
-            "\n利用場面: リリースのPRをマージした後。"
-            "\n対象と出力: 統合先worktreeとリリースのcommitの完全OIDを受け取り、merge後のHEADを返す。取り込み済みならalready_mergedを返す。"
-            "--upstream-headを渡すと、統合先が上流へfast-forwardできない場合は終了2で止まる。"
-            "委譲元が含めてよいと認めた未pushの統合を載せたHEADは、そのOIDを--accepted-headに渡すと、上流がその祖先のときだけ受理する。"
-            "\n前提: リリースのcommitを取得済みで、統合先がcleanで中断状態がないこと。"
-            "\n復元・後始末: 競合したらmergeを中止して終了2とし、指定された上流へのfast-forwardだけを保持する。CLIはpushしない。dotfilesでは呼び出し側が同じ公開工程で検収済みのOIDをpushする。"
-        ),
-        "epilog": "実行例:\n\n  atk lane merge-release --target-worktree <絶対パス> --release-head <完全OID>",
-    },
     "atk lane delete": {
         "summary": "使い終えたレーン資源を割当ごとに判定して回収する",
-        "description": "使い終えたレーン資源を割当ごとに判定して回収する。\n\n使い終えたレーンの作業ツリー・branch・登録を片付ける。利用中の資源、処理中のWIがある割当、統合先から辿れない成果は残し、理由を`retained`に示す。\n使う形: `--list --summary`で確かめ（削除しない）、`--lane <割当>`で1件を回収する。同じ名前が複数あれば`--repo`か`--record`で1件に限る。未回収があると終了1、入力不正は2。\n失うもの: 通常の回収は、成果が統合先にあると確かめた後、作業ツリーに残る変更・生成物・中断したGit操作も消す。`--discard`は不要と確定した割当の指定で、未統合の成果も捨て、未処置のWIをinboxへ戻す。戻せないので、先に成果が要らないことを確かめる。\n残るもの: 稼働中の担当、主・統合先の作業ツリー、upstreamのあるbranchはどの指定でも消さない。途中で失敗しても同じ操作で続けられる。",
+        "description": "使い終えたレーン資源を割当ごとに判定して回収する。\n\n使い終えたレーンの作業ツリー・branch・登録を片付ける。利用中の資源、処理中のWIがある割当、統合先から辿れない成果は残し、理由を`retained`に示す。\n使う形: `--list --summary`で確かめ（削除しない）、`--lane <割当>`で1件を回収する。同じ名前が複数あれば`--repo`か`--record`で1件に限る。未回収があると終了1、入力不正は2。\n中断: `--suspend --lane <割当>`は、一部のWIを取り込んだ割当の作業ツリーだけを外して番号を空ける。branchと登録は残る。担当を止めて変更をcommitした後に使い、残りは同じ引数の`atk lane create`で再開する。\n失うもの: 通常の回収は、成果が統合先にあると確かめた後、作業ツリーに残る変更・生成物・中断したGit操作も消す。`--discard`は不要と確定した割当の指定で、未統合の成果も捨て、未処置のWIをinboxへ戻す。戻せないので、先に成果が要らないことを確かめる。\n残るもの: 稼働中の担当、主・統合先の作業ツリー、upstreamのあるbranchはどの指定でも消さない。途中で失敗しても同じ操作で続けられる。",
         "epilog": "実行例:\n\n  atk lane delete --lane lane-01\n  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n  atk lane delete --list\n  atk lane delete --list --summary --repo <統合先worktreeの絶対パス>\n  atk lane delete --lane lane-01 --handoff-observation <反映後の観測だけが残るWI>",
-    },
-    "atk lane recover": {
-        "summary": "部分統合済みのレーンを中断して番号を空ける",
-        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当について、成果（branch）と所有登録・統合の記録を残したまま作業ツリーだけを外し、上限内の番号を空ける。\n利用場面: レーン数が満枠でCI修正や新しいレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にあるときは--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先を占有しない。`atk lane delete`は、保持の理由（未処置のWIなど）がある間は中断した登録を残し、全WIを処置して成果が統合先に入れば再開を待たずに旧登録と旧branchだけを回収する。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを同一ホストの別のセッションが所有していないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更がないこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 未処置WIが残るレーンの再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --wi <割当の全件>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
-        "epilog": "実行例:\n\n  atk lane recover --lane lane-01",
-    },
-    "atk lane report": {
-        "summary": "レーン担当が相の区切りの報告を検証して保存する",
-        "description": "レーン担当が相の区切りの報告を検証して保存する。\n\n目的: process-loop（`atk wi process-loop run`）のオーケストレーターがレーンを検収する根拠を、担当のセッションの終わり方に依らないファイルで受け取る。\n利用場面: オーケストレーターが起動したレーン担当が、計画の準備（plan_ready）、統合準備（integration_ready）、統合の完了（integrated）、続行できない時（blocked）の区切りに達したとき。返却やturnの終了より先に保存する。\n対象と出力: --fileのJSONを報告の形（`--schema`）で検証し、Gitの事実（`head`がレーンのbranchの先端であること、integratedでは`integrated_head`を統合先branchが含み、所有登録の統合が`atk lane integrate`で完了していること）と、相ごとの必須欄（integration_readyのreviewとverification、integratedのintegrated_head、blockedのblocker）を確かめてから、所有登録と同じディレクトリの`reports/`へ1件のファイルとして保存する。保存したパスをJSONで返す。`lane_id`・`head`、plan_readyの`wis`、integratedの`integrated_head`と`outcome`は、省くと所有登録とGitから補う（書いた値は変えずに確かめる）。形と事実の誤りは項目ごとの理由を示して終了1で、何も保存しない。所有登録と報告のファイルを読めないときは終了2。\n前提: --recordは`atk lane create`が返した所有登録の絶対パス（`--schema`では省ける）。\n復元・後始末: 保存した報告はオーケストレーターが読む。報告は所有登録とともに`atk lane delete`の回収に従う。",
-        "epilog": "実行例:\n\n  atk lane report --schema\n  atk lane report --record <所有登録の絶対パス> --file <報告のJSONの絶対パス>",
     },
     "atk review-table": {
         "summary": "レビュー指摘管理表（7列TSV）を操作する",

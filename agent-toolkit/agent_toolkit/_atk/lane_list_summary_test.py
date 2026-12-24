@@ -72,7 +72,7 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
     assert code == 0, err
     rec_rec_wait = json.loads(out)
     partially_integrated(rec_rec_wait, (_WI_2, _WI_3), new_head=rec_rec_wait["initial_head"])
-    code, _, err = _run_lane(capsys, "recover", "--lane", "lane-02", "--repo", str(repo1))
+    code, _, err = _run_lane(capsys, "delete", "--suspend", "--lane", "lane-02", "--repo", str(repo1))
     assert code == 0, err
 
     code, out, err = _run_lane(
@@ -81,7 +81,7 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
     assert code == 0, err
     rec_rec_abs = json.loads(out)
     partially_integrated(rec_rec_abs, (_WI_4, "20261023-000000-005.md"), new_head=rec_rec_abs["initial_head"])
-    code, _, err = _run_lane(capsys, "recover", "--lane", "lane-03", "--repo", str(repo1))
+    code, _, err = _run_lane(capsys, "delete", "--suspend", "--lane", "lane-03", "--repo", str(repo1))
     assert code == 0, err
     git_repository.run_git(repo1, "branch", "-D", rec_rec_abs["branch"])
 

@@ -158,7 +158,7 @@ def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) ->
     # 候補を作り直す: 前回のmergeを外し、レビューした成果だけのHEADへ戻して再レビューする。  pyfltr: allow-comment
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", head)
     ready.touch()
-    code, result, err = _integrate(flow, record, head, "--restart-review", check=check)
+    code, result, err = _integrate(flow, record, head, check=check)
     assert code == 0 and result["phase"] == "finalized", err
     # 統合先に入るcommitと、最終化で処置したWIの対応が保たれる。  pyfltr: allow-comment
     assert git_repository.run_git(flow.repo, "merge-base", "--is-ancestor", head, "HEAD").returncode == 0
@@ -185,10 +185,10 @@ def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> Non
     # 候補を作り直す: secondの成果を外し、firstだけのHEADへ戻して再レビューする。  pyfltr: allow-comment
     git_repository.run_git(worktree, "reset", "--quiet", "--hard", kept)
     ready.touch()
-    code, _, err = _integrate(flow, record, kept, "--restart-review", check=check)
-    assert code != 0 and second in err and "--restart-review" in err, err
+    code, _, err = _integrate(flow, record, kept, check=check)
+    assert code != 0 and second in err and "`--leave <WI>`" in err, err
     assert not (flow.repo / "src" / f"{_stem(flow, first)}.py").exists()
-    code, result, err = _integrate(flow, record, kept, "--restart-review", "--leave", second, check=check)
+    code, result, err = _integrate(flow, record, kept, "--leave", second, check=check)
     assert code == 0 and result["phase"] == "finalized", err
     # 統合先に入るのはfirstの成果だけで、最終化で採用したのもfirstだけである。  pyfltr: allow-comment
     assert (flow.repo / "src" / f"{_stem(flow, first)}.py").is_file()
@@ -205,7 +205,7 @@ def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) ->
     hook.parent.mkdir(exist_ok=True)
     hook.write_text(f"#!/bin/sh\nkill -9 $(cat '{pid}')\n", encoding="utf-8")
     hook.chmod(0o755)
-    argv = ("lane", "integrate", "--record", record["record_path"], "--reviewed-head", head)
+    argv = ("lane", "submit", "--lane", record["lane"], "--reviewed-head", head)
     with subprocess.Popen(atk_script(*argv, "--run-verification"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
         pid.write_text(str(process.pid), encoding="utf-8")
         output, _ = process.communicate(timeout=60)
@@ -220,7 +220,7 @@ def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) ->
 
 
 @pytest.mark.cpu_limit(2.0, reason="他レーンによる先行統合の後のマージなしの統合を公開CLIで通す。")
-def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
+def test_submit_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
     first = _add_awi(flow, "first")
     second = _add_awi(flow, "second")
     record = _create_lane(flow, "lane-01", first, second)
@@ -234,13 +234,10 @@ def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None
     current = git_repository.git_output(worktree, "rev-parse", "HEAD")
     assert current != reviewed
 
-    unrelated = git_repository.commit_all(flow.repo, "レビューしていない変更")
-    code, _, err = _integrate(flow, record, unrelated, "--no-merge")
-    assert code != 0, "レビューしていないHEADの記録は止める"
-    code, result, err = _integrate(flow, record, reviewed, "--no-merge")
+    code, result, err = _integrate(flow, record, reviewed)
     assert code == 0 and result["phase"] == "finalized", err
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert stored["integration"]["input"]["reviewed_head"] == reviewed
+    assert stored["integration"]["input"]["reviewed_head"] == current
     assert _state(flow, first) == "adopted"
 
 

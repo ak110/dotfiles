@@ -36,18 +36,8 @@ def _finalize_lane_for_cleanup(
 
 
 def _integration_args(record: dict[str, Any], repo: pathlib.Path, head: str, *options: str) -> tuple[str, ...]:
-    return (
-        "integrate",
-        "--record",
-        record["record_path"],
-        "--reviewed-head",
-        head,
-        "--target-worktree",
-        str(repo),
-        "--target-branch",
-        "main",
-        *options,
-    )
+    """先端のレビューを終えたと示して、作業ツリーの外から渡す引数。  pyfltr: allow-comment"""
+    return ("submit", "--lane", record["lane"], "--reviewed-head", head, *options)
 
 
 def _verify_with(argv: list[str]) -> tuple[str, str]:
@@ -76,7 +66,7 @@ def prepare_lane_verification(
     capsys: pytest.CaptureFixture[str],
     verification_argv: list[str],
 ) -> list[str]:
-    """共有実行枠の競合試験へ、公開createで準備したlane integrateのargvを渡す。"""
+    """共有実行枠の競合試験へ、公開createで準備した`atk lane submit`のargvを渡す。  pyfltr: allow-comment"""
     tmp_path.mkdir(parents=True, exist_ok=True)
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)

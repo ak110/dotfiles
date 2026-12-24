@@ -657,7 +657,7 @@ def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str
         record = json.loads(record_path.read_text(encoding="utf-8"))
         lane = record.get("lane")
         if (record.get("integration") or {}).get("phase") != "finalized":
-            raise ValueError(Check.MISTAKE.explain(f"{lane}は統合を終えていない。公開後の観測は統合と最終化の後に引き取る"))
+            raise ValueError(Check.MISTAKE.explain(f"{lane}は統合を終えていない。公開後の観測は取り込みの後に引き取る"))
         wis = set(record.get("wis", []))
         if missing := sorted(names - wis):
             raise ValueError(Check.MISTAKE.explain(f"{lane}の割当に無いWI: {', '.join(missing)}"))

@@ -22,7 +22,7 @@ from agent_toolkit._atk import lane, lane_integration_steps, lane_records
 from agent_toolkit._common import file_lock
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _verify_with
-from agent_toolkit._testing.lane_support import _create_args
+from agent_toolkit._testing.lane_support import _create_args, _invoke, assign_wis
 
 _SESSION = "lane-parallel-session"
 
@@ -33,14 +33,6 @@ _WIS = {
 _PASS = [sys.executable, "-c", "pass"]
 _WAIT_SECONDS = 20
 """印ファイルを待つ上限秒数。正常時は数秒で揃う。試験全体の時間上限（60秒）より短くし、待機の失敗を診断として返す。"""
-
-
-def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, dict[str, Any], str]:
-    with pytest.raises(SystemExit) as ended:
-        atk.main(["lane", *args])
-    output = capsys.readouterr()
-    assert isinstance(ended.value.code, int)
-    return ended.value.code, json.loads(output.out) if output.out.strip() else {}, output.err
 
 
 def _prepare(
@@ -144,23 +136,11 @@ def test_second_lane_integrates_while_first_lane_verifies(
         released.write_text("done", encoding="utf-8")
         code, first, stderr = _finish_first(process, tmp_path)
 
-    assert code == 1 and first["phase"] == "verified", stderr
-    assert first["target_advanced"]["actual"] == records["lane-02"]["reviewed_head"]
-    assert "--restart-review" in first["next_action"]
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == records["lane-02"]["reviewed_head"]
-
-    code, restarted, stderr = _invoke(
-        capsys,
-        *_integration_args(
-            records["lane-01"],
-            repo,
-            records["lane-01"]["reviewed_head"],
-        ),
-        "--restart-review",
-        *_verify_with(_PASS),
-    )
-    assert code == 0 and restarted["phase"] == "finalized", stderr
-    assert restarted["new_base"] == records["lane-02"]["reviewed_head"]
+    # 先行側は、進んだ統合先を取り込み直し、検証もやり直して、同じ呼び出しで終える。  # pyfltr: allow-comment
+    assert code == 0 and first["phase"] == "integrated", stderr
+    state = json.loads(pathlib.Path(records["lane-01"]["record_path"]).read_text(encoding="utf-8"))["integration"]
+    assert state["new_base"] == records["lane-02"]["reviewed_head"]
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == first["integrated_head"]
 
 
 @pytest.mark.cpu_limit(
@@ -178,6 +158,7 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
     started, released = tmp_path / "first-finalization.started", tmp_path / "second.done"
     # 待つ操作を採否の代わりに置くため、argvを保存した旧い版の記録から始める。  # pyfltr: allow-comment
     record, first_wi = records["lane-01"], _WIS["lane-01"][0]
+    assign_wis(record, first_wi)
     manifest = {
         "plans": [],
         "wis": [{"name": first_wi, "commands": [[*_barrier(started, released), "wi", "adopt"]]}],
@@ -185,7 +166,9 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
     }
     head, base = record["reviewed_head"], record["initial_head"]
     identity = {"reviewed_head": head, "target": str(repo), "branch": "main", "no_merge": False, "manifest": manifest}
-    state = {"phase": "prepared", "completed": [], "input": identity, "old_head": head, "target_head": base}
+    git_repository.run_git(repo, "merge", "--quiet", "--ff-only", head)
+    state = {"phase": "git-integrated", "completed": [], "input": identity, "old_head": head, "target_head": base}
+    state |= {"new_base": base, "new_head": head, "integrated_head": head}
     path = pathlib.Path(record["record_path"])
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "integration": state}), encoding="utf-8")
     process = _start_first(_integration_args(records["lane-01"], repo, records["lane-01"]["reviewed_head"]), started, tmp_path)
@@ -202,7 +185,7 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
     finally:
         released.write_text("done", encoding="utf-8")
         code, first, stderr = _finish_first(process, tmp_path)
-    assert code == 0 and first["phase"] == "finalized", stderr
+    assert code == 0 and first["phase"] == "integrated", stderr
     assert first["integrated_head"] == records["lane-01"]["reviewed_head"]
     # メインの受領条件（exec-parent-integration.md「統合の受領」の2と7）を、統合先が先へ進んだ状態の両レーンへ当てはめる。
     target_head = git_repository.git_output(repo, "rev-parse", "main")
@@ -226,8 +209,8 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "準備の後に統合先が進んだら古い前提で更新せず、記録した工程から--"
-        + "restart-reviewで追随できる。 実Gitの2レーンと有限"
+        "準備の後に統合先が進んだら古い前提で更新せず、取り込み直して検証から"
+        + "やり直す。 実Gitの2レーンと有限"
         + "barrierで短い更新の排他と前進拒否を確認する。Linux同群"
         + "CPU最大0.593秒。"
     ),
@@ -242,22 +225,22 @@ def test_target_advance_before_short_update_keeps_target(
 
     def advance_target(*arguments: Any, **options: Any) -> None:
         original(*arguments, **options)
-        if not advanced:
-            (repo / "other.txt").write_text("別の統合", encoding="utf-8")
-            advanced.append(git_repository.commit_all(repo, "別の統合"))
+        (repo / "other.txt").write_text(f"別の統合{len(advanced)}", encoding="utf-8")
+        advanced.append(git_repository.commit_all(repo, "別の統合"))
 
     monkeypatch.setattr(lane_integration_steps, "verify", advance_target)
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, record["reviewed_head"], *_verify_with(_PASS)))
-    assert code == 1 and result["phase"] == "verified", stderr
-    assert stderr.startswith("警告: 統合先が準備の時点から進んだ") and "\n次の操作: " in stderr
-    assert result["target_advanced"] == {"expected": record["initial_head"], "actual": advanced[0]}
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == advanced[0]
+    assert code == 1 and result["phase"] == "verified" and len(advanced) == 5, stderr
+    assert "警告: 統合先が進み続けている" in stderr and "同じ`atk lane submit`を再実行" in stderr
+    assert result["target_advanced"] == {"expected": advanced[-2], "actual": advanced[-1]}
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == advanced[-1]
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "verified"
     monkeypatch.setattr(lane_integration_steps, "verify", original)
-    args = _integration_args(record, repo, record["reviewed_head"], *_verify_with(_PASS))
-    code, result, stderr = _invoke(capsys, *args, "--restart-review")
-    assert result["new_base"] == advanced[0], stderr
+    merged = git_repository.git_output(record["worktree"], "rev-parse", "HEAD")
+    args = _integration_args(record, repo, merged, *_verify_with(_PASS))
+    code, result, stderr = _invoke(capsys, *args)
+    assert result["new_base"] == advanced[-1], stderr
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == result["new_head"]
 
@@ -282,8 +265,9 @@ def test_lane_starts_while_other_lane_updates_target(
         git_repository.git_output(repo, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
     )
     outcome: list[tuple[int, dict[str, Any], str]] = []
-    # --no-mergeは統合先を書かないが、統合先の作業ツリーと中断状態を確かめるため同じ待機を観測する。
-    extra = ("--no-merge",) if no_merge else ()
+    # 取り込む変更がない時も、統合先の作業ツリーと中断状態を確かめるため同じ待機を観測する。  # pyfltr: allow-comment
+    if no_merge:
+        git_repository.run_git(repo, "merge", "--ff-only", record["reviewed_head"])
     contended = threading.Event()
     acquire_lock = file_lock.acquire_lock
 
@@ -301,7 +285,7 @@ def test_lane_starts_while_other_lane_updates_target(
     with lane_records.target_locked(record, "main"):
         index_lock.write_text("", encoding="utf-8")
         thread = threading.Thread(
-            target=lambda: outcome.append(_invoke(capsys, *_integration_args(record, repo, record["reviewed_head"]), *extra))
+            target=lambda: outcome.append(_invoke(capsys, *_integration_args(record, repo, record["reviewed_head"])))
         )
         thread.start()
         # 統合が統合先の排他の取得を試みて待機したことを観測してから、他レーンの更新を終える。  # pyfltr: allow-comment
@@ -312,8 +296,7 @@ def test_lane_starts_while_other_lane_updates_target(
     assert not thread.is_alive(), "排他の解放後に統合が終わらなかった"
     code, result, stderr = outcome[0]
     assert code == 0 and result["phase"] == "finalized", stderr
-    expected_head = record["initial_head"] if no_merge else record["reviewed_head"]
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == expected_head
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == record["reviewed_head"]
 
 
 @pytest.mark.cpu_limit(

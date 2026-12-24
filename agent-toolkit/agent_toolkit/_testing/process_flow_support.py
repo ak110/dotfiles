@@ -188,19 +188,23 @@ def _integrate(
         flow.assert_notes_synced()
     code, out, err = flow.atk(
         "lane",
-        "integrate",
-        "--record",
-        record["record_path"],
+        "submit",
+        "--lane",
+        record["lane"],
         "--reviewed-head",
         head,
         "--run-verification",
         shlex.join(check or [sys.executable, "-c", "pass"]),
         *options,
     )
+    result = json.loads(out) if out.strip() else {}
     if code == 0:
         flow.ok("wi", "commit")
         flow.assert_notes_synced()
-    return code, json.loads(out) if out.strip() else {}, err
+        if "report" in result:
+            # 応答にない統合の途中経過も試すため、登録に残る状態を合わせて返す。  pyfltr: allow-comment
+            result |= json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]
+    return code, result, err
 
 
 def _ready(flow: _Flow) -> set[str]:
