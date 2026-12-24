@@ -282,6 +282,21 @@ def fingerprint(node: Node) -> str:
         "distribution_update_status",
     ):
         raw.pop(name)
+    # 後の点検を変えるのは、今の待ちを記録し終えたかだけである。  # pyfltr: allow-comment
+    session = node.world.sessions.get(node.state.orchestrator or "")
+    quota = None if session is None else session.quota
+    raw["usage_wait_seen"] = (
+        session is not None
+        and quota is not None
+        and node.state.usage_wait_seen
+        == [
+            node.state.generation,
+            f"{session.conversation}-{session.turn}",
+            quota.engine,
+            quota.limit_type,
+            quota.resets_at,
+        ]
+    )
 
     def relative(value: Any) -> Any:
         if isinstance(value, float) and value > NOW / 2:

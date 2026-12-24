@@ -37,7 +37,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - `test_sequences_from_caller_only_wait_check_candidate_recovery`は範囲の指定とは別に毎回実行する。
   呼出元の除外だけで待っている状態を初期値とし、2点検分の候補復帰の有無と起動の結果を列挙する。
 - `test_early_recovery_ends_the_claude_wait`も毎回実行する。
-  後任を起動できずに待つ状態と、止まった会話の解除を待つ状態を初期値とし、2点検分の回復の有無と起動の結果を列挙する。
+  後任を起動できずに待つ状態、止まった会話の解除を待つ状態、替える先がなく解除を待つ会話を残す状態を初期値とし、2点検分の回復の有無と起動の結果を列挙する。
   どちらも、確認の起点の記録（`claude_rejection`）がある場合と、記録を書かない版の状態から起動し直した場合を調べる。
 - `test_a_predecessor_that_resumed_is_not_replaced`も毎回実行する。
   利用上限で決めた交代を始める前の状態を初期値とし、2点検分の前任の再開と外部の操作の結果を列挙する。
@@ -118,7 +118,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 | 性質6: モデルのturnが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う | 止めたつもりのprocess-loopが後任を起動し続ける |
 | 性質7: 外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く | 原因が消えた後もprocess-loopが止まり続ける |
 | 性質8: 従量課金で起動できる間は、使える候補がないとして待たない | 予算が残るのに週次の解除まで止まる |
-| 性質9: 同じ項目を、どの会話にも合わせて2回渡さない。渡ったか確かめられない項目は送り直さずに知らせる。前の伝言が渡るまで次の伝言を足さない | 同じ指示を2回実行するか、届いたか分からない項目に誰も気付かない |
+| 性質9: 同じ項目を渡すのは、前任と後任を含む全ての会話を通じて1回までである。渡ったか確かめられない項目は送り直さずに知らせる。前の伝言が渡るまで次の伝言を足さない | 同じ指示を2回実行するか、届いたか分からない項目に誰も気付かない |
 | 性質10: 前任を破棄する前に、別の担当を後任として起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 | 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除まで巡回が止まる |
@@ -209,6 +209,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
 - `stage-candidate-return-ignored`: 候補の復帰を無視し、性質12が破れる（試験は本節末尾）。
 - `claude-recovery-ignored`: Claudeの枠の回復を確かめない。
   `test_early_recovery_ends_the_claude_wait`で性質18が破れる。
+- `usage-wait-renewed`: 会話を残して解除を待つ間、点検のたびに同じ拒否を記録し直す。
+  同じ試験で性質18が破れる。
 - `wake-timeout-ignored`: 伝言を受け取らない会話の期限を無視する。
   `test_wake_deadline`で900秒たっても交代せず、性質14が破れる。
 - `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。
