@@ -255,3 +255,22 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
         assert seen() == (phases.RUNNING, True)
         agents_db.update(connection, "a2-one", state="closed")
         assert seen() == (phases.STOPPED, False)
+
+
+def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection, agents_db.connect(tmp_path) as other:
+        _create(connection)
+        modes: list[str] = []
+        connection.set_trace_callback(lambda sql: modes.append(sql.rpartition("=")[2]) if "synchronous=" in sql else None)
+        agents_db.update(connection, "a2-one", synced=False, row={"turn_seq": 1, "label": "途中"})
+        assert modes == ["NORMAL", "2"]
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        selected = agents_db.agent(other, "a2-one")
+        assert selected is not None
+        assert "途中" in selected["row"]
+        with pytest.raises(sqlite3.IntegrityError):
+            agents_db.update(connection, "a2-one", synced=False, state=None)
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        modes.clear()
+        agents_db.update(connection, "a2-one", row={"turn_seq": 1})
+        assert modes == []

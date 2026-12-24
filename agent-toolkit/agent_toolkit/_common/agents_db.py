@@ -25,7 +25,7 @@ import json
 import pathlib
 import sqlite3
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._common import delivery_class
@@ -180,6 +180,22 @@ REPORTS: tuple[Kind, ...] = ("result", "notice")
 
 def new_agent_id() -> str:
     return f"{ID_PREFIX}{uuid.uuid4()}"
+
+
+@contextlib.contextmanager
+def _unsynced(connection: sqlite3.Connection) -> Generator[None]:
+    """ディスクへの同期を待たない`transaction`。  pyfltr: allow-comment
+
+    同期は書き込みの順番を握ったまま待つ。動作中の担当が数秒ごとに書く分まで同期すると、ディスクの混んだホストで順番が
+    回らなくなり、ほかのプロセスが待ち切れずに`database is locked`で失敗する。
+    """
+    previous = connection.execute("PRAGMA synchronous").fetchone()[0]
+    connection.execute("PRAGMA synchronous=NORMAL")
+    try:
+        with transaction(connection):
+            yield
+    finally:
+        connection.execute(f"PRAGMA synchronous={previous}")
 
 
 def create(
@@ -498,12 +514,15 @@ def update(
     *,
     answers: Answers | None = None,
     opening: int | None = None,
+    synced: bool = True,
     **columns: Any,
 ) -> None:
     """状態と、その状態を前提にする返答を1回で確定する。  pyfltr: allow-comment
 
     別々に書くと、間で止まった時に返答と違う状態が残る。
     `opening`は、`conv_id`の会話を始めた依頼の番号である。
+    `synced`を偽にすると、ディスクへの同期を待たない。ほかのプロセスからはすぐ見え、このプロセスが落ちても残るが、
+    電源断では失われうるため、次の保存で置き換わる進み具合だけに使う。
     """
     allowed = {"state", "conv_id", "resume", "row", "engine_pid", "engine_start", "retry_at", "fail_count", "caller"}
     if unknown := columns.keys() - allowed:
@@ -513,7 +532,7 @@ def update(
         for key, value in columns.items()
     }
     assignments = ", ".join(f"{key}=?" for key in values)
-    with transaction(connection):
+    with transaction(connection) if synced else _unsynced(connection):
         if (conversation := columns.get("conv_id")) is not None:
             _remember_conversation(connection, agent_id, conversation, opening)
         connection.execute(

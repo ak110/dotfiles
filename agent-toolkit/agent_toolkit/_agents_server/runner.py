@@ -268,6 +268,7 @@ class Runner:
         self.save(force=True)
 
     def save(self, *, force: bool = False) -> None:
+        """動作中の担当の状態を残す。`force`のない定期の保存は同期を待たない。  pyfltr: allow-comment"""
         session = self.session
         if session is None or not force and (not self._dirty or time.monotonic() - self._saved_at < SAVE_SECONDS):
             return
@@ -275,6 +276,7 @@ class Runner:
         agents_db.update(
             self.connection,
             self.agent_id,
+            synced=force,
             state="active",
             conv_id=self.conv_id,
             opening=self.opening,
