@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import datetime
 import functools
 import json
@@ -64,7 +63,6 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._common import (
     connection_limit,
     runtime_environment,
-    session_launchers,
     startup_documents,
     startup_features,
     stop_reasons,
@@ -162,103 +160,51 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         task_role: str | None = None,
         replaces: str | None = None,
     ) -> manager_types.Started:
-        observation = session_launchers.START_OBSERVATION.get()
-        if observation is not None:
-            in_flight = self._in_flight_starts.get(observation)
-            if in_flight is not None:
-                return (await asyncio.shield(in_flight)).copy()
-            existing = self._existing_start_observation_response(observation)
-            if existing is not None:
-                return existing
-            future: asyncio.Future[manager_types.Started] = asyncio.get_running_loop().create_future()
-            future.add_done_callback(lambda item: item.exception() if not item.cancelled() else None)
-            self._in_flight_starts[observation] = future
-        else:
-            future = None
-        try:
-            with confirm_before_creation("start_inputs"):
-                validate_prompt(prompt)
-                validate_cwd(cwd)
-            async with self._lane_worker(prompt, cwd, launch_kind, replaces=replaces):
-                with confirm_before_creation("launch_admission"):
-                    ticket = await admission.acquire(
-                        await run_file_operation(self.launcher_session_id),
-                        model_type=model_type,
-                        # 後任への交代と候補の切り替えは、動いている仕事を続ける。  # pyfltr: allow-comment
-                        new=replaces is None,
-                        wait_limit=admission.START_WAIT_SECONDS if admission.REPLY_AWAITED.get() else None,
+        with confirm_before_creation("start_inputs"):
+            validate_prompt(prompt)
+            validate_cwd(cwd)
+        async with self._lane_worker(prompt, cwd, launch_kind, replaces=replaces):
+            with confirm_before_creation("launch_admission"):
+                ticket = await admission.acquire(
+                    await run_file_operation(self.launcher_session_id),
+                    model_type=model_type,
+                    # 後任への交代と候補の切り替えは、動いている仕事を続ける。  # pyfltr: allow-comment
+                    new=replaces is None,
+                    wait_limit=admission.START_WAIT_SECONDS if admission.REPLY_AWAITED.get() else None,
+                )
+            creation = _CreationProgress()
+            try:
+                retry_after_override = True
+                while True:
+                    response = await self._start_admitted(
+                        model_type,
+                        prompt,
+                        cwd,
+                        launch_kind=launch_kind,
+                        label=label,
+                        excluded_candidates=excluded_candidates,
+                        last_candidate=last_candidate,
+                        startup_document=startup_document,
+                        startup_inputs=startup_inputs,
+                        explicit_role_model=explicit_role_model,
+                        task_role=task_role,
+                        retry_after_override=retry_after_override,
+                        creation=creation,
                     )
-                creation = _CreationProgress()
-                try:
-                    retry_after_override = True
-                    while True:
-                        response = await self._start_admitted(
-                            model_type,
-                            prompt,
-                            cwd,
-                            launch_kind=launch_kind,
-                            label=label,
-                            excluded_candidates=excluded_candidates,
-                            last_candidate=last_candidate,
-                            startup_document=startup_document,
-                            startup_inputs=startup_inputs,
-                            explicit_role_model=explicit_role_model,
-                            task_role=task_role,
-                            retry_after_override=retry_after_override,
-                            creation=creation,
-                        )
-                        if response is not None:
-                            break
-                        retry_after_override = False
-                except Exception as error:
-                    # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
-                    if not creation.possible and start_not_created_evidence(error) is None:
-                        mark_start_not_created(error, "candidate_preparation")
-                    raise
-                finally:
-                    ticket.release()
-            if fields := ticket.response_fields():
-                response["admission_wait_seconds"] = fields["admission_wait_seconds"]
-                response["admission_limit"] = fields["admission_limit"]
-        except BaseException as error:
-            if future is not None and not future.done():
-                future.set_exception(error)
-            raise
-        else:
-            if observation is not None and future is not None:
-                self._completed_start_responses.pop(observation, None)
-                self._completed_start_responses[observation] = response.copy()
-                if len(self._completed_start_responses) > 128:
-                    oldest = next(iter(self._completed_start_responses))
-                    self._completed_start_responses.pop(oldest, None)
-                if not future.done():
-                    future.set_result(response.copy())
-            return response
-        finally:
-            if observation is not None and future is not None:
-                self._in_flight_starts.pop(observation, None)
-
-    def _existing_start_observation_response(self, observation: str) -> manager_types.Started | None:
-        saved = self._completed_start_responses.get(observation)
-        if saved is not None:
-            response: manager_types.Started = saved.copy()
-            session = self.sessions.get(response["session_id"])
-            if session is not None:
-                response["status"] = cast(manager_types.Status, session.status)
-            return response
-        for session in self.sessions.values():
-            if session.start_observation == observation:
-                observed: manager_types.Started = {
-                    "session_id": session.session_id,
-                    "status": cast(manager_types.Status, session.status),
-                    "engine": session.engine,
-                    "model_type": session.model_type,
-                    "model": session.model,
-                    "effort": session.effort,
-                    "label": session.label,
-                }
-                return observed
-        return None
+                    if response is not None:
+                        break
+                    retry_after_override = False
+            except Exception as error:
+                # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
+                if not creation.possible and start_not_created_evidence(error) is None:
+                    mark_start_not_created(error, "candidate_preparation")
+                raise
+            finally:
+                ticket.release()
+        if fields := ticket.response_fields():
+            response["admission_wait_seconds"] = fields["admission_wait_seconds"]
+            response["admission_limit"] = fields["admission_limit"]
+        return response
 
     async def _restart_after_credits_rejection(
         self,
@@ -624,7 +570,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     )
 
                     session.launcher_session_id = self.launcher_session_id()
-                    session.start_observation = session_launchers.START_OBSERVATION.get()
                     if session.status == "starting":
                         session.status = "running"
                     await self._save_started_session(session)

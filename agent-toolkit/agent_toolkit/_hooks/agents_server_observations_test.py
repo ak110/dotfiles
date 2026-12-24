@@ -1,6 +1,5 @@
 """agent-toolkit/agent_toolkit/_hooks/agents_server_observations.py のテスト。"""
 
-import asyncio
 import contextlib
 import copy
 import io
@@ -512,79 +511,6 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
     assert record is not None and record["launcher_agent_id"] == actor
     after = dispatch._decide_agents_server_tool(payload, namespace + operation, inputs, "local")
     assert after.allow and after.block is None
-
-
-@pytest.mark.asyncio
-async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path, monkeypatch):
-    """公開startの起動後に応答を止め、同じ呼出主体だけがshowで回復することを確かめる。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
-    for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "local")
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    cwd = str(tmp_path)
-    payload = {"session_id": "local", "agent_id": "agent-a", "cwd": cwd}
-    start = {
-        **payload,
-        "tool_name": "mcp__agents_server__start",
-        "tool_input": {"cwd": cwd, "mode": "delegate", "prompt": "処理", "model_type": "chores"},
-    }
-    with contextlib.redirect_stdout(io.StringIO()) as output:
-        assert pretooluse.main(json.dumps(start, ensure_ascii=False)) == 0
-    launch = json.loads(output.getvalue())["hookSpecificOutput"]["updatedInput"]
-    writer = legacy_status_files.StatusFile(
-        {}, shared_roots.StatusFileIdentity("local", "root.json", None), state_root=tmp_path
-    )
-    async with legacy_status_files.serving(writer) as current:
-        agents_server_support.install_backend(current, "claude", _RegisteredBackend(current.sessions, "claude"))
-        manager_conversation.use(monkeypatch, current)
-        writer.flush()
-        started = asyncio.Event()
-
-        async def drop_response():
-            result = await mcp_tools.start(**launch)
-            started.set()
-            await asyncio.Future()
-            return result
-
-        request = asyncio.create_task(drop_response())
-        try:
-            await started.wait()
-            with pytest.raises(TimeoutError):
-                await asyncio.wait_for(request, timeout=0)
-        finally:
-            if not request.done():
-                request.cancel()
-                await asyncio.gather(request, return_exceptions=True)
-        child = next(iter(current.sessions))
-        shown = await manager_conversation.show(current, child)
-    error = {"isError": True, "content": [{"type": "text", "text": "tools/callの応答が時間切れ"}]}
-    assert (
-        _hook(
-            posttooluse.main,
-            {**payload, "tool_name": "mcp__agents_server__start", "tool_input": launch, "tool_response": error},
-        )
-        == 0
-    )
-    show = {
-        **payload,
-        "tool_name": "mcp__agents_server__show",
-        "tool_input": {"session_id": child},
-        "tool_response": shown,
-    }
-    assert _hook(posttooluse.main, {**show, "agent_id": "agent-b"}) == 0
-    assert _session_cwd(session_state.read_state("local"), child) is None
-    assert _hook(posttooluse.main, show) == 0
-    assert _session_cwd(session_state.read_state("local"), child) == cwd
-    for operation in ("send_message", "kill"):
-        decision = dispatch._decide_agents_server_tool(
-            {"agent_id": "agent-a"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
-        )
-        assert decision.allow and decision.block is None
-        other = dispatch._decide_agents_server_tool(
-            {"agent_id": "agent-b"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
-        )
-        assert other.block is not None
 
 
 @pytest.mark.parametrize(

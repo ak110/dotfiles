@@ -30,7 +30,6 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks import (
     tool_input as _hook_tool_input,
 )
-lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
@@ -55,11 +54,9 @@ lazy from agent_toolkit._hooks.notice_text import (
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import gh_content, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
-    _AGENTS_SERVER_KILL_TOOLS,
     _AGENTS_SERVER_SEND_TOOLS,
     _AGENTS_SERVER_TOOL_NAMES,
     AGENT_TOOL_NAMES,
-    _check_agents_server_continuation_target,
     _check_generic_agent_launch,
     _check_subagent_kill,
 )
@@ -258,16 +255,8 @@ def _emit(
 
 
 def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> Decision:
-    if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
-        actor = _agent_id.resolve_hook_agent_id(payload)
-        decision = _check_agents_server_continuation_target(session_id, tool_input, actor=actor)
-        if decision.allow and tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
-            updated = send_delivery_ids.reserve(session_id, tool_input, actor)
-            if updated is not None:
-                return dataclasses.replace(decision, updated_input=updated)
-        return decision
-    if tool_name.endswith("__start") and not is_codex_payload(payload):
-        updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
+    if tool_name in _AGENTS_SERVER_SEND_TOOLS and not is_codex_payload(payload):
+        updated = send_delivery_ids.reserve(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
         return Decision(allow=True, updated_input=updated)
     return Decision(allow=True)
 

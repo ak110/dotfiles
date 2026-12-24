@@ -1,25 +1,15 @@
 from __future__ import annotations
 
-import contextvars
 import json
 import os
 import pathlib
 import re
 import typing
 
-from agent_toolkit._common import json_file
 lazy from agent_toolkit._common import agents_db, state_paths
 
 LAUNCHER_KEY = "launcher_session_id"
 """sessionを作成した時点の委譲元sessionの識別子を保持する、登録簿のレコードの項目名。"""
-
-START_OBSERVATION = contextvars.ContextVar[str | None]("start_observation", default=None)
-START_OBSERVATION_KEY = "start_observation"
-
-
-def valid_start_observation(value: object) -> str | None:
-    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value) else None
-
 
 _SESSION_ID_PATTERN = re.compile(r"[0-9A-Za-z_-]+")
 
@@ -51,14 +41,6 @@ def launcher_of(session_id: str, *, state_root: pathlib.Path | None = None) -> s
     with agents_db.connect(root) as connection:
         selected = agents_db.agent(connection, agent_id)
         return None if selected is None else valid_launcher(selected["launcher"])
-
-
-def read_start_observation(path: pathlib.Path, launcher: str, cwd: str) -> str | None:
-    """起動元と作業場所が一致する永続登録から起動識別子を読む。"""
-    data = json_file.read_object(path)
-    if data is None or data.get(LAUNCHER_KEY) != launcher or data.get("cwd") != cwd:
-        return None
-    return valid_start_observation(data.get(START_OBSERVATION_KEY))
 
 
 def launcher_reader(state_root: pathlib.Path | None) -> typing.Callable[[str], str | None]:

@@ -35,7 +35,6 @@ from agent_toolkit._common import (
     agents_db,
     agents_server_tools,
     delivery_class,
-    session_launchers,
     startup_features,
     task_documents,
 )
@@ -122,7 +121,6 @@ def register_session_tools(
         whole_contract_path: str | None = None,
         model_override: Literal["user_instruction", "observation", "fallback_failure"] | None = None,
         model_override_evidence: str | None = None,
-        start_observation: str | None = None,
         startup_profile: startup_features.StartupProfile | None = None,
         claude_quota_override: str | None = None,
         excluded_engines: list[str] | None = None,
@@ -279,9 +277,6 @@ def register_session_tools(
             )
             scopes.enter_context(startup_features.selection(startup_profile))
             scopes.enter_context(state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None))
-            scopes.enter_context(
-                session_launchers.START_OBSERVATION.set(session_launchers.valid_start_observation(start_observation))
-            )
             handoff_path = None
             contract_warning: str | None = None
             ci_fix = False

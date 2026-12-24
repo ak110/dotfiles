@@ -36,19 +36,15 @@ _OVERRIDE: _OverrideInputs = {"model_override": "user_instruction"}
 
 
 @pytest.mark.asyncio
-async def test_start_observation_is_bound_before_returning_to_mcp(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    """公開startは応答より先に、実際に起動したsessionへ起動識別子を渡す。"""
+async def test_start_accepts_arguments_added_by_an_older_hook(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """更新の途中では、前の版のhookが、今の版にない起動識別子を入力へ足す。  pyfltr: allow-comment"""
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
-        token = "0123456789abcdef" * 2
-        response = await mcp_tools.start(
-            str(tmp_path), mode="explore", prompt="調査", model_type="codex:model/high", start_observation=token, **_OVERRIDE
-        )
-        assert manager.sessions[response["session_id"]].start_observation == token
-        assert "start_observation" not in response
+        given = {"cwd": str(tmp_path), "role": "explore", "prompt": "調査", "step": "codex:model/high", **_OVERRIDE}
+        result = await mcp_tools.mcp.call_tool("start", {**given, "start_observation": "0123456789abcdef" * 2})
+        assert isinstance(result, CallToolResult) and result.structured_content is not None
+        assert result.structured_content["session_id"] in manager.sessions
 
 
 @pytest.mark.asyncio

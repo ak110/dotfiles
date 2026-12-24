@@ -170,7 +170,6 @@ START = (
         hidden=True,
         flags=("--handoff-retry-failed",),
     ),
-    Argument("start_observation", str | None, "起動応答を失った場合の回復用。PreToolUseが設定する。", hidden=True),
     Argument(
         "startup_profile", Literal["lightweight", "default", "full"] | None, f"起動時の追加機能。{_INTERNAL}", hidden=True
     ),

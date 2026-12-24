@@ -95,7 +95,6 @@ def publish(
     processes: Sequence[ProcessIdentity] = (),
     interruption: InterruptionReason | None = None,
     launcher_session_id: str | None = None,
-    start_observation: str | None = None,
     owner_root_session_id: str | None = None,
     result_contract_recovery_consumed: bool | None = None,
     state_root: pathlib.Path | None = None,
@@ -166,10 +165,6 @@ def publish(
         launcher = launcher_session_id if launcher_session_id is not None else session_launchers.read_launcher(path)
         if launcher is not None:
             payload[LAUNCHER_KEY] = launcher
-        key = session_launchers.START_OBSERVATION_KEY
-        observation = prior.get(key) or session_launchers.valid_start_observation(start_observation)
-        if observation is not None:
-            payload[key] = observation
         if isinstance(handoff := prior.get(HANDOFF_SUCCESSOR_KEY), dict):
             payload[HANDOFF_SUCCESSOR_KEY] = handoff
         atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n")
@@ -255,6 +250,5 @@ def publish_session(session: SessionState, *, launcher: str | None = None, state
         turn_id=session.turn_id or None,
         processes=tuple(process for process in (owner, session.executor_process) if process is not None),
         launcher_session_id=session.launcher_session_id or launcher,
-        start_observation=session.start_observation,
         state_root=state_root,
     )

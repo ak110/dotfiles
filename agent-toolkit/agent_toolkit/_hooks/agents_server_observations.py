@@ -15,7 +15,6 @@ import json
 import os
 import pathlib
 import re
-import secrets
 from collections.abc import Iterator
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
@@ -28,7 +27,6 @@ lazy from agent_toolkit._common import (
     send_delivery_ids,
     session_launchers,
     session_registry,
-    state_paths,
     task_documents,
 )
 lazy from agent_toolkit._common import delegated_session as _delegated_session
@@ -373,63 +371,6 @@ def _live_child_session_cwds(structured: dict) -> list[tuple[str, str]]:
     return pairs
 
 
-_START_OBSERVATIONS_KEY = "agents_server_start_observations"
-_PENDING_START_OBSERVATIONS_KEY = "agents_server_pending_start_observations"
-
-
-def _start_request_fingerprint(actor: str, tool_input: dict) -> str:
-    cleaned = {key: value for key, value in tool_input.items() if key != session_launchers.START_OBSERVATION_KEY}
-    payload = json.dumps({"actor": actor, "input": cleaned}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def start_observation_input(session_id: str, tool_input: dict, actor: str) -> dict | None:
-    cwd = tool_input.get("cwd")
-    if not shared_layout.valid_session_id(session_id) or not _is_nonempty_absolute_cwd(cwd):
-        return None
-    fingerprint = _start_request_fingerprint(actor, tool_input)
-    selected_token: str | None = None
-
-    def remember(state: dict) -> dict:
-        nonlocal selected_token
-        pending = state.get(_PENDING_START_OBSERVATIONS_KEY)
-        pending_map = dict(pending) if isinstance(pending, dict) else {}
-        existing = pending_map.get(fingerprint)
-        token = existing if isinstance(existing, str) and existing else secrets.token_hex(16)
-        selected_token = token
-        pending_map.pop(fingerprint, None)
-        pending_map[fingerprint] = token
-        state[_PENDING_START_OBSERVATIONS_KEY] = dict(list(pending_map.items())[-128:])
-        observations = {**state.get(_START_OBSERVATIONS_KEY, {}), token: actor}
-        state[_START_OBSERVATIONS_KEY] = dict(list(observations.items())[-128:])
-        return state
-
-    if not update_state(session_id, remember) or selected_token is None:
-        return None
-    return {**tool_input, session_launchers.START_OBSERVATION_KEY: selected_token}
-
-
-def _clear_pending_start_observation(session_id: str, actor: str, tool_input: dict) -> None:
-    fingerprint = _start_request_fingerprint(actor, tool_input)
-    observed = tool_input.get(session_launchers.START_OBSERVATION_KEY)
-
-    def clear(state: dict) -> dict | None:
-        pending = state.get(_PENDING_START_OBSERVATIONS_KEY)
-        if not isinstance(pending, dict):
-            return None
-        updated = {
-            key: value
-            for key, value in pending.items()
-            if key != fingerprint and (not isinstance(observed, str) or value != observed)
-        }
-        if len(updated) == len(pending):
-            return None
-        state[_PENDING_START_OBSERVATIONS_KEY] = updated
-        return state
-
-    update_state(session_id, clear)
-
-
 def _record_child_session_cwds(session_id: str, structured: dict, tool_input: dict, owner_agent_id: str) -> None:
     """成功した`show`の応答から、対象と稼働中の子のcwdを回復する。  pyfltr: allow-comment
 
@@ -444,7 +385,6 @@ def _record_child_session_cwds(session_id: str, structured: dict, tool_input: di
         (remote_session_id, structured.get("cwd")),
         *(pair for pair in _live_child_session_cwds(structured) if pair[0] != remote_session_id),
     ]
-    directory = session_launchers.registry_directory(state_paths.state_dir())
     pairs = [
         (remote_id, cwd)
         for remote_id, cwd in pairs
@@ -460,24 +400,7 @@ def _record_child_session_cwds(session_id: str, structured: dict, tool_input: di
         changed = False
         for child_session_id, child_cwd in pairs:
             record = session_record(state, child_session_id)
-            if record is None:
-                if child_session_id != remote_session_id or not isinstance(child_cwd, str):
-                    continue
-                token = session_launchers.read_start_observation(directory / f"{child_session_id}.json", session_id, child_cwd)
-                observations = state.get(_START_OBSERVATIONS_KEY, {})
-                if token is None or observations.get(token) != owner_agent_id:
-                    continue
-                observations.pop(token)
-                state.setdefault(_AGENTS_SERVER_SESSION_STATE_KEY, {})[child_session_id] = {
-                    "session_id": child_session_id,
-                    "launcher_agent_id": owner_agent_id,
-                    "recovered_start": True,
-                    "owner_agent_id": owner_agent_id,
-                    "status": structured.get("status"),
-                    "pending_observation": True,
-                }
-                changed = True
-            elif record.get("launcher_agent_id") != owner_agent_id:
+            if record is None or record.get("launcher_agent_id") != owner_agent_id:
                 continue
             if cwd_map.get(child_session_id) != child_cwd:
                 cwd_map[child_session_id] = child_cwd
@@ -768,7 +691,6 @@ def observe_tool(
         return warnings
     fallback_status_host_session = session_id if tool_name.startswith("mcp__agents_server__") else None
     if tool_name in _AGENTS_SERVER_START_TOOLS:
-        _clear_pending_start_observation(session_id, owner_agent_id, tool_input)
         cwd_value = _agents_server_recorded_cwd(session_id, payload, structured, tool_name)
         if isinstance(tool_input.get("handoff_from"), str):
             restored_type = structured.get("model_type")

@@ -182,7 +182,6 @@ class SessionState:
     codex_self_message_observed: bool = False
     codex_self_message_repair_consumed: bool = False
     launcher_session_id: str | None = dataclasses.field(default=None, repr=False)
-    start_observation: str | None = dataclasses.field(default=None, repr=False)
     # turnを実行する委譲先CLIのプロセスの識別。停止と、残ったCLIの確認に使う。  pyfltr: allow-comment
     executor_process: session_registry.ProcessIdentity | None = dataclasses.field(default=None, repr=False)
 

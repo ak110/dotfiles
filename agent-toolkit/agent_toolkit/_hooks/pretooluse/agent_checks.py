@@ -15,14 +15,11 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import managed_interrupt, tool_arguments
 lazy from agent_toolkit._common import delegated_session, session_launchers
-lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks import agent_id as _agent_id
-lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks.host import is_antigravity_payload
-lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY, TASK_STOP_OWNER_MISMATCH
-lazy from agent_toolkit._hooks.pretooluse.decision import Decision
+lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
 # Claude CodeとCodexが生成するagents_serverの完全修飾MCP tool名。
@@ -107,14 +104,3 @@ def _kill_arguments(tokens: Sequence[str]) -> dict | None:
     if not session_launchers.valid_launcher(arguments.get("session_id")):
         return None
     return arguments
-
-
-def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:
-    remote_session_id = tool_input.get("session_id")
-    if not isinstance(remote_session_id, str) or not remote_session_id:
-        return Decision(allow=True)
-    state = read_state(session_id)
-    record = _agents_server_observations.session_record(state, remote_session_id)
-    if record is not None and record.get("recovered_start") is True and record.get("launcher_agent_id") != actor:
-        return Decision(block=_block_notice(TASK_STOP_OWNER_MISMATCH, check=Check.OWNER))
-    return Decision(allow=True)

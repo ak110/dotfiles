@@ -76,10 +76,6 @@ REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
     "送達指定のあるセッションで、ツール呼び出しと同じ応答に通常本文があります。",
     "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、最後の回答は通常のテキストで書いてください。",
 )
-TASK_STOP_OWNER_MISMATCH = NoticeText(
-    "起動を回復した主体と操作の呼出主体が異なる。",
-    "起動時の主体から操作してください。",
-)
 GENERIC_AGENT_LAUNCH = NoticeText(
     "汎用の担当を`Agent`で起動しようとした。`Agent`の担当は、人数の上限にもホストの負荷での待ちにも入らない。",
     "同じ依頼を`agents_server`の`start_submit`（または`atk agents start-submit`）で出してください。"

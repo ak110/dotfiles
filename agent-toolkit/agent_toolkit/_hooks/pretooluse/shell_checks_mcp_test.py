@@ -95,9 +95,8 @@ class TestCodexMcpExecution:
         )
         assert result.returncode == 0
         out = json.loads(result.stdout)
-        updated = out["hookSpecificOutput"]["updatedInput"]
-        assert isinstance(updated.pop("start_observation"), str)
-        assert updated == tool_input
+        assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
+        assert "updatedInput" not in out["hookSpecificOutput"]
         assert "systemMessage" not in out
 
     @pytest.mark.parametrize("sandbox", ["network-only", "read-only", "workspace-write"])
@@ -113,9 +112,8 @@ class TestCodexMcpExecution:
         )
         assert result.returncode == 0
         out = json.loads(result.stdout)
-        updated = out["hookSpecificOutput"]["updatedInput"]
-        assert isinstance(updated.pop("start_observation"), str)
-        assert updated == tool_input
+        assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
+        assert "updatedInput" not in out["hookSpecificOutput"]
         assert "systemMessage" not in out
 
     def test_preserves_sidechain_sandbox(self, state_dir: dict[str, str]):
@@ -131,9 +129,8 @@ class TestCodexMcpExecution:
         )
         assert result.returncode == 0
         out = json.loads(result.stdout)
-        updated = out["hookSpecificOutput"]["updatedInput"]
-        assert isinstance(updated.pop("start_observation"), str)
-        assert updated == tool_input
+        assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
+        assert "updatedInput" not in out["hookSpecificOutput"]
         assert "systemMessage" not in out
 
     def test_preserves_explicit_defaults(self, state_dir: dict[str, str]):
@@ -154,9 +151,8 @@ class TestCodexMcpExecution:
         assert result.returncode == 0
         out = json.loads(result.stdout)
         assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
-        updated = out["hookSpecificOutput"]["updatedInput"]
-        assert isinstance(updated.pop("start_observation"), str)
-        assert updated == tool_input
+        assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
+        assert "updatedInput" not in out["hookSpecificOutput"]
         assert "systemMessage" not in out
 
     def test_preserves_explicit_approval_policy(self, state_dir: dict[str, str]):
@@ -176,9 +172,8 @@ class TestCodexMcpExecution:
         )
         assert result.returncode == 0
         out = json.loads(result.stdout)
-        updated = out["hookSpecificOutput"]["updatedInput"]
-        assert isinstance(updated.pop("start_observation"), str)
-        assert updated == tool_input
+        assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
+        assert "updatedInput" not in out["hookSpecificOutput"]
         assert "systemMessage" not in out
 
 
