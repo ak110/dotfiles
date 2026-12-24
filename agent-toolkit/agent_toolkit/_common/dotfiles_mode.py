@@ -15,7 +15,7 @@ from typing import Literal
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from agent_toolkit._common import atomic_file, storage_locations  # noqa: E402
+from agent_toolkit._common import atomic_file, next_action, storage_locations  # noqa: E402
 
 Mode = Literal["full", "minimal"]
 MODES = ("full", "minimal")
@@ -89,9 +89,9 @@ def dispatch_arguments(arguments: list[str]) -> int | None:
                 print(f"環境変数{MODE_ENV}が優先されます。保存値を使う場合は解除してください。", file=sys.stderr)
             return 0
     except (OSError, ValueError) as error:
-        print(
-            f"モード設定に失敗しました: {error}。atk config set dotfiles_mode fullまたはminimalで再実行してください。",
-            file=sys.stderr,
+        next_action.report(
+            f"モード設定に失敗しました: {error}",
+            next_action=next_action.for_error(error, hint="`atk config set dotfiles_mode`にはfullかminimalを渡す"),
         )
         return 2
     return None
@@ -104,7 +104,7 @@ def main() -> int:
     try:
         print(select(arguments.mode))
     except (OSError, ValueError) as error:
-        print(f"モード設定に失敗しました: {error}。設定ファイルと権限を確認して再実行してください。", file=sys.stderr)
+        next_action.report(f"モード設定に失敗しました: {error}", next_action=next_action.for_error(error))
         return 2
     return 0
 

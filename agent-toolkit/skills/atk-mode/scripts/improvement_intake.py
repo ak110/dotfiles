@@ -14,6 +14,7 @@ from typing import Any
 
 from agent_toolkit._atk.loop import intake_status
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error, report
 from agent_toolkit._common.state_paths import state_dir
 from agent_toolkit._git.remote import canonical_repo
 from filelock import FileLock, Timeout
@@ -231,7 +232,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"受付の保存先が使用中。即時通知は継続し、解放後に {args.operation} を同じ引数で実行する。", file=sys.stderr)
         return 2
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"受付または処置を完了できない: {type(error).__name__}。入力と状態ディレクトリを確かめる。", file=sys.stderr)
+        report(
+            f"受付または処置を完了できない: {type(error).__name__}: {error}",
+            next_action=for_error(error, hint="入力と状態ディレクトリも確かめる"),
+        )
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0

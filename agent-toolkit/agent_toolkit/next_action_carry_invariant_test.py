@@ -31,11 +31,23 @@ def _overwrites(source: str) -> list[int]:
         names = _names(handler.type)
         if not (names & _BROAD and names & _MIXED):
             continue
-        for call in (node for node in ast.walk(handler) if isinstance(node, ast.Call)):
-            for keyword in call.keywords:
-                if keyword.arg == "next_action" and "for_error" not in ast.unparse(keyword.value):
-                    lines.append(call.lineno)
+        for node in ast.walk(handler):
+            lines += [action.lineno for action in _actions(node) if "for_error" not in ast.unparse(action)]
     return lines
+
+
+def _actions(node: ast.AST) -> list[ast.expr]:
+    if isinstance(node, ast.Dict):
+        return [
+            value
+            for key, value in zip(node.keys, node.values, strict=True)
+            if isinstance(key, ast.Constant) and key.value == "next_action"
+        ]
+    if not isinstance(node, ast.Call):
+        return []
+    place = {"with_next_action": 1, "next_action_line": 0}.get(ast.unparse(node.func).rpartition(".")[2])
+    positional = [] if place is None else node.args[place : place + 1]
+    return positional + [keyword.value for keyword in node.keywords if keyword.arg == "next_action"]
 
 
 def test_handlers_of_mixed_causes_never_replace_the_action_of_the_lower_layer() -> None:
@@ -50,13 +62,15 @@ def test_handlers_of_mixed_causes_never_replace_the_action_of_the_lower_layer() 
 
 
 @pytest.mark.parametrize(
-    ("caught", "action", "expected"),
+    ("caught", "statement", "expected"),
     [
-        ("(OSError, ValueError)", "'固定'", [4]),
-        ("(OSError, ValueError)", "for_error(error, hint='手掛かり')", []),
-        ("ValueError", "'原因が1つの案内'", []),
+        ("(OSError, ValueError)", "report('理由', next_action='固定')", [4]),
+        ("(OSError, ValueError)", "print({'text': '理由', 'next_action': '固定'})", [4]),
+        ("(OSError, ValueError)", "print(with_next_action('理由', '固定'))", [4]),
+        ("(OSError, ValueError)", "report('理由', next_action=for_error(error, hint='手掛かり'))", []),
+        ("(OSError, ValueError)", "print({'next_action': next_action_line(for_error(error))})", []),
+        ("ValueError", "report('理由', next_action='原因が1つの案内')", []),
     ],
 )
-def test_overwriting_handlers_are_found(caught: str, action: str, expected: list[int]) -> None:
-    source = f"try:\n    work()\nexcept {caught} as error:\n    report('理由', next_action={action})\n"
-    assert _overwrites(source) == expected
+def test_overwriting_handlers_are_found(caught: str, statement: str, expected: list[int]) -> None:
+    assert _overwrites(f"try:\n    work()\nexcept {caught} as error:\n    {statement}\n") == expected

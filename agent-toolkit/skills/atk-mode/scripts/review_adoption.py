@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 from agent_toolkit._common import host_homes, private_notes, record_rows, session_record_paths, task_documents
 from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._common.next_action import for_error, next_action_line
 from agent_toolkit._common.runtime_identity import distinct_identities
 from agent_toolkit._review import review_table_format
 from cost_metrics import _history, saved_review_tables
@@ -441,7 +442,9 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "kind": "error",
                     "text": str(error),
-                    "next_action": "次の操作: 日時、private-notesとセッション記録の所在、Git履歴の読取権限を確認して再実行する",
+                    "next_action": next_action_line(
+                        for_error(error, hint="日時、private-notesとセッション記録の所在も確かめる")
+                    ),
                 },
                 ensure_ascii=False,
             )

@@ -47,7 +47,7 @@ from agent_toolkit._agents_server.tool_arguments import Argument
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
 from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
+from agent_toolkit._common.next_action import ActionableError, for_error, recover_from_failure, with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 _WAITING_STATUS = {
@@ -296,7 +296,7 @@ def _actionable_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
             raise ToolError(error.message) from error
         except Exception as error:
             reason = str(error) or type(error).__name__
-            raise ToolError(with_next_action(reason, _unexpected_error_next_action(error))) from error
+            raise ToolError(with_next_action(reason, for_error(error, known=_unexpected_error_next_action(error)))) from error
         return result
 
     return wrapper

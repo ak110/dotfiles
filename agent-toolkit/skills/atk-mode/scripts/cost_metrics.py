@@ -40,7 +40,7 @@ from agent_toolkit._common import (
     session_record_paths,
     state_paths,
 )
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error, next_action_line
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations
@@ -789,9 +789,15 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "kind": "error",
                     "text": _failure_text(error),
-                    "next_action": "次の操作: ホストの負荷が下がってから再実行する"
-                    if isinstance(error, subprocess.TimeoutExpired)
-                    else "次の操作: 日時と記録・private-notesの所在、Git履歴の読取権限を確認して再実行する",
+                    "next_action": next_action_line(
+                        for_error(
+                            error,
+                            known="ホストの負荷が下がってから再実行する"
+                            if isinstance(error, subprocess.TimeoutExpired)
+                            else None,
+                            hint="日時と記録・private-notesの所在も確かめる",
+                        )
+                    ),
                 },
                 ensure_ascii=False,
             )
