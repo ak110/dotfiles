@@ -182,7 +182,15 @@ def _delete(branch: str, candidate: str) -> None:
         print(f"ci-candidate: 一時ブランチ {branch} は別のcommit {remote} を指すため削除しなかった。")
 
 
-def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool = False, share: bool = True) -> int:
+def verify(
+    base: str | None,
+    *,
+    prefix: str,
+    timeout: float,
+    required_only: bool = False,
+    share: bool = True,
+    local_check: bool = True,
+) -> int:
     candidate = _run("git", "rev-parse", "HEAD")
     if (
         base is not None
@@ -217,7 +225,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
             print(f"ci-candidate: 候補 {candidate} はCI全体に成功済み: {url}")
             verification_records.record_impact_success(pathlib.Path.cwd(), candidate)
             return 0
-        if code := _check_locally(candidate):
+        if local_check and (code := _check_locally(candidate)):
             return code
         # 手元の検査は順番待ちを含めて数分かかりうるので、その間のリリースも見る。  pyfltr: allow-comment
         if (released := _missing_released(candidate)) is not None:
@@ -265,7 +273,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     baseline.unlink(missing_ok=True)
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へpushして確かめる。", flush=True)
-        return verify(base, prefix=prefix, timeout=timeout, share=False)
+        return verify(base, prefix=prefix, timeout=timeout, share=False, local_check=local_check)
     # 別の作業ツリーのブランチは、その作業ツリーの待機が消す。  pyfltr: allow-comment
     if branch == own:
         _delete(branch, candidate)

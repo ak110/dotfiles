@@ -18,7 +18,9 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base: bool(calls.append(f"local {base}")))
-    monkeypatch.setattr(ci_candidate, "verify", lambda _base, **_kw: calls.append("ci") or 0)
+    monkeypatch.setattr(
+        ci_candidate, "verify", lambda _base, **kw: calls.append("review-static" if kw.get("local_check", True) else "ci") or 0
+    )
     monkeypatch.setattr(verify.pyfltr_precommit, "main", lambda argv: calls.append(" ".join(argv)) or 0)
     return calls
 

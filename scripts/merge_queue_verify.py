@@ -98,7 +98,8 @@ def verify(root: pathlib.Path, candidate: str) -> int:
     if result := _function_hooks_result(root, changed):
         return result
     if ci_candidate.required_reasons(changed):
-        code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS)
+        # 枝をまとめた候補には成功記録がない。CIと同じ検査を手元でも待つと、列の全員が遅れる。  pyfltr: allow-comment
+        code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS, local_check=False)
         if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
             # 手元の検査の間にリリースが入った候補は、待っても終わらない。  # pyfltr: allow-comment
             return UNKNOWN if result == PENDING and _lacks_release(candidate) else result
