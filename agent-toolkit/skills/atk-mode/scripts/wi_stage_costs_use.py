@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import collections
 import itertools
-import json
 import re
 import shlex
 from collections.abc import Iterator
@@ -21,6 +20,7 @@ from typing import Any
 from agent_toolkit._common import model_pricing, session_cost
 from agent_toolkit._common.agy_records import normalize_tool_call
 from agent_toolkit._common.bash_invocations import BashInvocation, extract_bash_effects
+from agent_toolkit._common.record_operations import codex_call, codex_result
 from agent_toolkit._common.record_rows import is_codex_item
 from agent_toolkit._common.session_record_data import _Record
 from session_evidence_execution import read_operands
@@ -213,12 +213,8 @@ def _calls(entry: dict[str, Any], runtime: str) -> Iterator[tuple[object, str, d
         payload = entry.get("payload")
         if not isinstance(payload, dict) or not str(payload.get("type")).endswith("_call"):
             return
-        tool_input: object = {"input": payload.get("input")}
-        if payload.get("type") == "function_call":
-            try:
-                tool_input = json.loads(payload.get("arguments") or "{}")
-            except ValueError:
-                tool_input = {}
+        call = codex_call(payload)
+        tool_input: object = call.decoded_input if call is not None and call.encoded else {"input": payload.get("input")}
         yield payload.get("call_id"), str(payload.get("name")), tool_input if isinstance(tool_input, dict) else {}
         return
     for block in _blocks(entry):
@@ -237,10 +233,8 @@ def _blocks(entry: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _tool_output(entry: dict[str, Any], runtime: str) -> list[tuple[object, str]]:
     if runtime == "codex":
-        payload = entry.get("payload")
-        if isinstance(payload, dict) and payload.get("type") in {"function_call_output", "custom_tool_call_output"}:
-            return [(payload.get("call_id"), _text_of(payload.get("output")))]
-        return []
+        result = codex_result(entry.get("payload"))
+        return [] if result is None else [(result.call_id, _text_of(result.output))]
     return [
         (block.get("tool_use_id"), _text_of(block.get("content")))
         for block in _blocks(entry)

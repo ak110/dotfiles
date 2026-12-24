@@ -2,7 +2,7 @@ import pathlib
 import re
 from typing import NamedTuple
 
-from agent_toolkit._common import json_lines, record_rows, session_record_paths
+from agent_toolkit._common import json_lines, record_operations, record_rows, session_record_paths
 
 _TAIL_BYTES = 256 * 1024
 _AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -138,10 +138,8 @@ def _latest(
                 anchored = True
             tokens = _usage_sum(payload.get("usage"), ("input_tokens", "output_tokens"))
             sampled = True
-        elif not sampled and codex_event and event == "token_count":
-            info = payload.get("info")
-            last_usage = info.get("last_token_usage") if isinstance(info, dict) else None
-            tokens = _usage_sum(last_usage, ("input_tokens", "output_tokens"))
+        elif not sampled and codex_event and (count := record_operations.token_count(payload)) is not None:
+            tokens = _usage_sum(count.last, ("input_tokens", "output_tokens"))
             sampled = True
     return tokens if anchored else None, compacted_at
 

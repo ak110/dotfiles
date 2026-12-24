@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from agent_toolkit._common import host_homes, task_documents
+from agent_toolkit._common.record_operations import codex_call
 from agent_toolkit._common.record_rows import CODEX_ITEM
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text
 from agent_toolkit._common.session_family import _codex_text_blocks
@@ -100,7 +101,7 @@ class RolloutAssignment:
                     self.assignments.add(assignment)
             if self.assignments and not self.calls_started:
                 self.assigned_before_calls = True
-        elif payload.get("type") in {"function_call", "custom_tool_call"}:
+        elif codex_call(payload) is not None:
             self.calls_started = True
 
     def pair(self, worktree: str, plans: list[SavedPlan]) -> tuple[Path, frozenset[str]] | str:

@@ -13,6 +13,7 @@ from agent_toolkit._common import record_metadata_index as _record_metadata_inde
 from agent_toolkit._common import shell_tokens as _shell_tokens_module
 from agent_toolkit._common import skill_modes as _skill_modes
 from agent_toolkit._common.next_action import for_error
+from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
@@ -152,21 +153,22 @@ def _successful_wi_operations(item: _CollectedRecord) -> list[dict[str, Any]]:
         payload = entry.get("payload")
         if not isinstance(payload, dict):
             continue
-        payload_type = payload.get("type")
-        if payload_type in {"function_call", "custom_tool_call"} and isinstance(payload.get("call_id"), str):
+        tool_call = codex_call(payload)
+        tool_result = codex_result(payload)
+        command_item = completed_item(payload) if is_codex_event(entry) else None
+        if tool_call is not None and tool_call.identifier is not None:
             operation = _wi_command(_payload_command_tokens(payload))
             if operation is not None:
-                pending[payload["call_id"]] = (record.line, operation)
+                pending[tool_call.identifier] = (record.line, operation)
             else:
                 arguments = _json_object(payload.get("arguments")) or {}
                 for key in ("session_id", "cell_id"):
                     call = sessions.get(str(arguments.get(key)))
                     if call is not None:
-                        pending[payload["call_id"]] = call
-        elif payload_type in {"function_call_output", "custom_tool_call_output"} and isinstance(payload.get("call_id"), str):
-            call = pending.pop(payload["call_id"], None)
-            output = payload.get("output")
-            succeeded, session = _terminal_result(output)
+                        pending[tool_call.identifier] = call
+        elif tool_result is not None and tool_result.identifier is not None:
+            call = pending.pop(tool_result.identifier, None)
+            succeeded, session = _terminal_result(tool_result.output)
             if call is not None and session is not None:
                 sessions[session] = call
             if call is not None and succeeded:
@@ -174,10 +176,7 @@ def _successful_wi_operations(item: _CollectedRecord) -> list[dict[str, Any]]:
                 completed = {"operation": operation, "locator": {"record": item.record_id, "line": line}}
                 if completed not in operations:
                     operations.append(completed)
-        elif is_codex_event(entry) and payload_type == "item_completed":
-            command_item = payload.get("item")
-            if not isinstance(command_item, dict) or command_item.get("type") != "CommandExecution":
-                continue
+        elif command_item is not None and command_item.get("type") == "CommandExecution":
             operation = _wi_command(_payload_command_tokens(payload))
             succeeded, _session = _terminal_result(command_item)
             if operation is not None and succeeded and command_item.get("status") in {"completed", "success", "succeeded"}:

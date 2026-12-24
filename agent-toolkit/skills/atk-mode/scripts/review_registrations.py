@@ -9,7 +9,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
-from agent_toolkit._common import heredocs, record_rows
+from agent_toolkit._common import heredocs, record_operations, record_rows
 from agent_toolkit._common.bash_invocations import (
     STATIC_UNKNOWN,
     BashInvocation,
@@ -22,7 +22,6 @@ from agent_toolkit._common.shell_segments import shell_c_argument
 from agent_toolkit._common.shell_tokens import is_atk_command
 from agent_toolkit._review import review_table_format
 
-CODEX_TOOL_TYPES = frozenset({"function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
 _DIGEST = rf"[0-9a-f]{{{review_table_format.ISSUE_DIGEST_LENGTH}}}"
 _ADD_RECEIPT_PREFIX = "成功: 指摘行を"
 _RECHECK_RECEIPT_PREFIX = "成功: 再確認を記録した:"
@@ -416,12 +415,12 @@ def _command_input(value: object) -> str:
 
 
 def _completed_item(line: str) -> dict[str, Any] | None:
-    if '"item_completed"' not in line or not any(kind in line for kind in ('"CommandExecution"', '"FileChange"')):
+    if not record_operations.may_be_completed_item(line) or not any(
+        kind in line for kind in ('"CommandExecution"', '"FileChange"')
+    ):
         return None
     entry = record_rows.decode_row(line.encode("utf-8", "surrogatepass"))
-    event = record_rows.codex_event(entry) if entry is not None else None
-    item = event.get("item") if isinstance(event, dict) and event.get("type") == "item_completed" else None
-    return item if isinstance(item, dict) else None
+    return record_operations.completed_item(record_rows.codex_event(entry)) if entry is not None else None
 
 
 def _last_possible_issue_receipt(lines: list[str]) -> int:
@@ -528,26 +527,23 @@ def receipt_digests(text: str) -> set[str]:
             continue
         if (entry := record_rows.decode_row(line.encode("utf-8", "surrogatepass"))) is None:
             continue
-        payload = entry.get("payload")
         message = entry.get("message")
-        if record_rows.is_codex_event(entry) and isinstance(payload, dict) and payload.get("type") == "item_completed":
-            item = payload.get("item")
+        if (item := record_operations.completed_item(record_rows.codex_event(entry))) is not None:
             if (
-                isinstance(item, dict)
-                and item.get("type") == "CommandExecution"
+                item.get("type") == "CommandExecution"
                 and item.get("status") == "completed"
                 and type(item.get("exit_code")) is int
                 and item["exit_code"] == 0
                 and isinstance(output := item.get("aggregated_output"), str)
             ):
                 digests |= _receipt_digests_in(_command_input(item.get("command")), output)
-        elif record_rows.is_codex_item(entry) and isinstance(payload, dict) and isinstance(payload.get("call_id"), str):
-            if payload.get("type") in CODEX_TOOL_TYPES and isinstance(
-                command := payload.get("input", payload.get("arguments")), str
-            ):
-                calls[payload["call_id"]] = command
-            elif payload.get("type") in {"custom_tool_call_output", "function_call_output"} and payload["call_id"] in calls:
-                digests |= _receipt_digests_in(calls.pop(payload["call_id"]), successful_output(payload.get("output")))
+        elif (payload := record_rows.codex_item(entry)) is not None:
+            call = record_operations.codex_call(payload)
+            result = record_operations.codex_result(payload)
+            if call is not None and call.identifier is not None and isinstance(call.input, str):
+                calls[call.identifier] = call.input
+            elif result is not None and result.identifier in calls:
+                digests |= _receipt_digests_in(calls.pop(result.identifier), successful_output(result.output))
         elif (
             entry.get("type") in {"assistant", "user"}
             and isinstance(message, dict)

@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.lane_records import FINALIZED_TREATMENTS
 from agent_toolkit._common import background_priority, display_time, renamed_fields, session_cost, session_record_paths
 from agent_toolkit._common.bash_invocations import extract_bash_effects
+from agent_toolkit._common.record_operations import codex_call
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_execution import read_operands
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
@@ -463,19 +464,18 @@ def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
     entry = record.entry
     calls: list[tuple[object, str]] = []
     if runtime == "codex":
-        payload = entry.get("payload")
+        call = codex_call(entry.get("payload"))
+        if call is None:
+            return calls
         command: object = None
-        if isinstance(payload, dict) and payload.get("type") == "function_call":
-            try:
-                arguments = json.loads(payload.get("arguments") or "{}")
-            except ValueError:
-                arguments = {}
+        if call.encoded:
+            arguments = call.decoded_input
             command = arguments.get("cmd") or arguments.get("command") if isinstance(arguments, dict) else None
             command = " ".join(command) if isinstance(command, list) else command
-        elif isinstance(payload, dict) and payload.get("type") == "custom_tool_call" and isinstance(payload.get("input"), str):
-            command = "\n".join(match[1:-1] for match in _EXEC_CELL_COMMAND.findall(payload["input"]))
-        if isinstance(payload, dict) and isinstance(command, str) and command and _is_read(command):
-            calls.append((payload.get("call_id"), command))
+        elif isinstance(call.input, str):
+            command = "\n".join(match[1:-1] for match in _EXEC_CELL_COMMAND.findall(call.input))
+        if isinstance(command, str) and command and _is_read(command):
+            calls.append((call.call_id, command))
         return calls
     content = (entry.get("message") or {}).get("content")
     for block in content if entry.get("type") == "assistant" and isinstance(content, list) else []:

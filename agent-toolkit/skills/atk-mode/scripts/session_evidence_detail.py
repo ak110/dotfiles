@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 from pathlib import Path
@@ -8,6 +7,7 @@ from typing import Any
 
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX
+from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import CODEX_EVENT, CODEX_ITEM, is_codex_item
 from session_evidence_extract import (
     _BODY_KEYS,
@@ -143,25 +143,20 @@ def _codex_detail_events(line: int, entry: dict[str, Any], budget: _DetailBudget
                     if text.strip()
                 ]
             return [{**common, "role": role, "text": budget.clip(text)} for role, text in _message_texts(entry)]
-        if kind in {"function_call", "custom_tool_call"}:
-            raw = payload.get("arguments") if kind == "function_call" else payload.get("input")
-            if kind == "function_call" and isinstance(raw, str):
-                with contextlib.suppress(json.JSONDecodeError):
-                    raw = json.loads(raw)
+        if (call := codex_call(payload)) is not None:
             return [
                 {
                     **common,
-                    "name": payload.get("name"),
-                    "call_id": payload.get("call_id"),
-                    "input": _clip_structure(raw, budget),
+                    "name": call.name,
+                    "call_id": call.call_id,
+                    "input": _clip_structure(call.decoded_input, budget),
                 }
             ]
-        if kind in {"function_call_output", "custom_tool_call_output"}:
-            output = payload.get("output", "")
-            text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
-            return [{**common, "tool": payload.get("call_id"), "call_id": payload.get("call_id"), "text": budget.clip(text)}]
-    item = payload.get("item")
-    if kind != "item_completed" or not isinstance(item, dict):
+        if (result := codex_result(payload)) is not None:
+            text = result.output if isinstance(result.output, str) else json.dumps(result.output, ensure_ascii=False)
+            return [{**common, "tool": result.call_id, "call_id": result.call_id, "text": budget.clip(text)}]
+    item = completed_item(payload)
+    if item is None:
         return []
     if item.get("type") == "CommandExecution":
         output = next(

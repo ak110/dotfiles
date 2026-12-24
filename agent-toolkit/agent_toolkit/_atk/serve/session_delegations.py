@@ -1,6 +1,7 @@
 import json
 import typing
 
+from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import is_codex_event
 from agent_toolkit._common.session_family import _analysis_entry
 
@@ -75,28 +76,23 @@ class DelegationCollector:
         payload = record.get("payload")
         if not isinstance(payload, dict):
             return
-        item = payload.get("item")
+        item = completed_item(payload)
         if (
             is_codex_event(record)
-            and payload.get("type") == "item_completed"
-            and isinstance(item, dict)
+            and item is not None
             and item.get("type") == "McpToolCall"
             and item.get("server") == "agents_server"
             and isinstance(item.get("tool"), str)
             and item["tool"].startswith("start")
         ):
             self._add_result(item.get("result"))
-        name = payload.get("name")
-        if payload.get("type") in {"custom_tool_call", "function_call"} and isinstance(name, str) and _is_start_tool(name):
-            call_id = payload.get("call_id")
-            if isinstance(call_id, str):
-                self._call_ids.add(call_id)
-        if (
-            payload.get("type") in {"custom_tool_call_output", "function_call_output"}
-            and payload.get("call_id") in self._call_ids
-        ):
-            self._add_result(payload.get("output"))
-            self._call_ids.discard(payload.get("call_id"))
+        call = codex_call(payload)
+        if call is not None and call.identifier is not None and isinstance(call.name, str) and _is_start_tool(call.name):
+            self._call_ids.add(call.identifier)
+        result = codex_result(payload)
+        if result is not None and result.call_id in self._call_ids:
+            self._add_result(result.output)
+            self._call_ids.discard(result.call_id)
 
 
 def _is_start_tool(name: str) -> bool:

@@ -6,7 +6,7 @@ import pathlib
 import time
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import record_rows, session_record_paths
+from agent_toolkit._common import record_operations, record_rows, session_record_paths
 lazy from agent_toolkit._common import derived_index, model_pricing, session_cost, state_paths
 
 _CODE_CHARS = 16
@@ -134,12 +134,10 @@ def valid_usage(engine: str, entry: dict[str, Any]) -> bool:
         usage = message.get("usage") if isinstance(message, dict) else None
         keys = model_pricing.TOKEN_COMPONENTS
     elif engine == "codex" and (payload := record_rows.codex_event(entry)) is not None:
-        if payload.get("type") != "token_count":
+        count = record_operations.token_count(payload)
+        if count is None or not count.recorded:
             return True
-        info = payload.get("info")
-        if not isinstance(info, dict):
-            return True
-        usage = info.get("last_token_usage") or info.get("total_token_usage")
+        usage = count.last or count.total
         keys = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
     else:
         return True
