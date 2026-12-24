@@ -79,7 +79,7 @@ _BROWSER_SUPPORT_MODULE = "agent_toolkit._testing.serve_browser_manual"
 def _other_checkout(cwd: Path) -> Path | None:
     """作業ツリーと別の場所の`agent_toolkit`を読み込んでいれば、その場所を返す。
 
-    委譲先の`PYTHONPATH`は導入済みの版を指すため、そのままでは変更前の画面を配信する。
+    `PYTHONPATH`が導入済みの版を指していると、作業ツリーでなく変更前の画面を配信する。
     pyfltr: allow-comment(判断の理由)
     """
     loaded = Path(__file__).resolve().parents[1]

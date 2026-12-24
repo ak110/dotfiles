@@ -29,6 +29,16 @@ _INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
 _STARTUP_TIMEOUT = 30.0
 _UNCHANGED = "コード・起動条件が同じためMCP起動確認を省略"
 _REPO_ID = "github.com/ak110/dotfiles"
+_UPDATE_ONLY_PREFIXES = (
+    "CHEZMOI",
+    "DOTFILES_PRUNE_",
+    "DOTFILES_PYTOOLS_",
+    "DOTFILES_SHOW_CACHE_WAIT",
+    "MISE_AUTO_INSTALL",
+    "PYTHONIOENCODING",
+    "UPDATE_DOTFILES_",
+    "UV_LOCK_TIMEOUT",
+)
 logger = logging.getLogger(__name__)
 
 
@@ -132,8 +142,10 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 def _replace_steward(roots: Sequence[str]) -> None:
     if windows_security.is_elevated_above_user_processes() or (release := steward.newest_release(roots)) is None:
         return
-    # 配布先の古い版は次の更新で消えるため、担当と同じく保持する複製から始める。 pyfltr: allow-comment(判断の理由)
-    if steward.replace_older(plugin_root.resolve_stable_plugin_root(release)):
+    # 配布先の古い版は次の更新で消えるため、担当と同じく保持する複製から始める。
+    # 常駐は次の更新まで動き、担当のシェルへ自分の環境を引き継ぐ。 pyfltr: allow-comment(判断の理由)
+    lasting = {name: value for name, value in os.environ.items() if not name.startswith(_UPDATE_ONLY_PREFIXES)}
+    if steward.replace_older(plugin_root.resolve_stable_plugin_root(release), environment=lasting):
         logger.info(log_format.format_status(_TAG, f"担当を始める常駐を{release.name}へ交代"), extra=log_format.SHOW)
 
 

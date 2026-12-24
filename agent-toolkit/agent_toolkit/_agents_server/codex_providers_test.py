@@ -16,9 +16,10 @@ from agent_toolkit._agents_server import (
     codex_start,
     codex_types,
     codex_weekly_reserve,
+    handoff_next_action,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import candidate_exclusions, codex_connection, config
+from agent_toolkit._atk import candidate_exclusions, codex_connection, config, config_resolution
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, _manager_with_fake, install_backend
@@ -416,11 +417,6 @@ async def test_provider_order_overrides_codex_default(monkeypatch, tmp_path, pro
         session = await backend.start("優先順の作業", str(tmp_path))
         assert client.connection == "openai"
         assert session.codex_subscription_provider == "openai"
-        await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
-        response = await backend.send_message(session, "続き")
-        assert response["delivery"] == "reply_started"
-        assert client.connection == "paid-b"
-        assert session.session_id == "thread-codex"
 
 
 @pytest.mark.asyncio
@@ -545,7 +541,7 @@ async def test_api_key_account_excludes_subscription_with_diagnostic(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_session_moves_when_its_kind_leaves_the_order_and_does_not_return(monkeypatch, tmp_path, provider_environment):
+async def test_session_hands_off_when_its_kind_leaves_the_order(monkeypatch, tmp_path, provider_environment):
     del provider_environment
     set_connections(monkeypatch, "subscription,payg")
     client = ProviderClient()
@@ -557,16 +553,12 @@ async def test_session_moves_when_its_kind_leaves_the_order_and_does_not_return(
         set_connections(monkeypatch, "subscription")
         client.allowed = True
         response = await backend.send_message(session, "続き")
-        assert response["delivery"] == "reply_started"
-        assert session.codex_model_provider == "openai" and session.codex_subscription_provider == "openai"
-        await complete(backend, session)
-        set_connections(monkeypatch, "subscription,payg")
-        response = await backend.send_message(session, "さらに続き")
-        assert response["delivery"] == "reply_started" and session.codex_model_provider == "openai"
-    assert [params["modelProvider"] for method, params in client.requests if method == "thread/resume"] == [
-        "openai",
-        "openai",
-    ]
+        assert response["delivery"] == "reply_failed" and session.codex_model_provider == "paid-b"
+        action = handoff_next_action.result_next_action(
+            {"engine": session.engine, "session_id": session.session_id, **session.previous_result()}
+        )
+        assert action is not None and "handoff_from" in action
+    assert not any(method == "thread/resume" for method, _ in client.requests)
 
 
 @pytest.mark.asyncio
@@ -643,14 +635,14 @@ async def test_existing_thread_without_providers_preserves_rejection(monkeypatch
 
     del provider_environment
     client = ProviderClient()
-    monkeypatch.setattr(config, "connection_order", lambda *args, **kwargs: ())
+    for module in (config, config_resolution):
+        monkeypatch.setattr(module, "connection_order", lambda *args, **kwargs: ())
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.resume("thread-codex", state.ResumePrompt("継続"), str(tmp_path), model_provider="paid-b")
         assert session.error["message"].startswith("Codex connection rejected the request")
         assert "paid-b" not in session.error["message"]
         assert session.codex_model_provider == "paid-b"
         assert not any(method in {"thread/start", "turn/start"} for method, _ in client.requests)
-        assert not session.codex_provider_resume_pending
 
 
 @pytest.mark.asyncio

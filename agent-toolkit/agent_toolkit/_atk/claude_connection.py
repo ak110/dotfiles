@@ -159,7 +159,7 @@ def candidates(
             api_files[kind] = path
         if warning and kind in order:
             warnings.append(warning)
-    if "payg" in api_files and "payg" not in order:
+    if effective_mode != "exclude" and "payg" in api_files and "payg" not in order:
         budget = payg_budget_status("claude")
         if budget.budget_usd is not None and budget.budget_usd > 0:
             diagnostics.append(
@@ -192,7 +192,7 @@ def candidates(
 def outside_order(kind: str | None, role: str) -> bool:
     if kind == settings.LEGACY_API_KIND or not managed():
         return False
-    return (kind == "inherit" or kind in CONNECTION_KINDS) and kind not in connection_order("claude", role)
+    return (kind == "inherit" or kind in CONNECTION_KINDS) and not config_resolution.in_connection_order("claude", kind, role)
 
 
 def apply_current_settings(

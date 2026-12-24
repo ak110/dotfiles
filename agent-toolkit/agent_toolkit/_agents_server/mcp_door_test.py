@@ -9,10 +9,13 @@ import subprocess
 import sys
 import textwrap
 import threading
+import time
 from typing import Any
 
 import psutil
 import pytest
+
+from agent_toolkit._agents_server import mcp_answers, mcp_door
 
 pytestmark = [pytest.mark.real_host, pytest.mark.timeout(60)]
 
@@ -29,6 +32,7 @@ _WORKER = textwrap.dedent(
     if (record.parent / "broken").exists():
         sys.exit(3)
     initialized = False
+    handshake = None
     for line in sys.stdin:
         message = json.loads(line)
         with record.open("a", encoding="utf-8") as stream:
@@ -36,7 +40,16 @@ _WORKER = textwrap.dedent(
         method = message.get("method")
         if method == "initialize":
             initialized = True
-        tool = (message.get("params") or {}).get("name")
+        params = message.get("params") or {}
+        tool = params.get("name")
+        envelope = "io.modelcontextprotocol/protocolVersion" in params.get("_meta", {})
+        if "id" in message:
+            # mcpの`serve_dual_era_loop`と同じく、最初の要求が接続の方式を決める。
+            handshake = not envelope if handshake is None else handshake
+            if handshake == envelope:
+                error = {"code": -32600, "message": "wrong era"}
+                print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "error": error}), flush=True)
+                continue
         if tool == "crash":
             os._exit(7)
         if "id" in message and tool != "slow":
@@ -125,6 +138,13 @@ def _wait_ended(pid: int) -> None:
         psutil.Process(pid).wait(_WAIT)
 
 
+def _wait_saved(directory: pathlib.Path) -> None:
+    deadline = time.monotonic() + _WAIT
+    while not (directory / "answers.json").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
 def test_a_worker_is_started_only_by_the_first_message(tmp_path: pathlib.Path) -> None:
     with _Host(tmp_path) as host:
         assert not host.record.exists()
@@ -172,6 +192,72 @@ def test_an_idle_worker_stops_and_the_next_request_sees_an_initialized_one(tmp_p
         assert answer["result"]["pid"] != first and answer["result"]["initialized"]
         sent = [row["message"]["method"] for row in host.records() if row.get("pid") == answer["result"]["pid"]]
         assert sent == ["initialize", "notifications/initialized", "tools/call"]
+
+
+def test_a_connection_that_refused_the_handshake_works_after_the_worker_stops(tmp_path: pathlib.Path) -> None:
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+    with _Host(tmp_path, idle=0.2) as host:
+        host.send("server/discover", 1, _meta=envelope)
+        first = host.receive()["result"]["pid"]
+        host.send("initialize", 2)
+        assert host.receive()["id"] == 2
+        _wait_ended(first)
+        host.send("tools/call", 3, name="list", _meta=envelope)
+        second = host.receive()["result"]["pid"]
+        assert second != first
+        sent = [row["message"]["method"] for row in host.records() if row.get("pid") == second]
+        assert sent == ["tools/call"]
+
+
+def test_a_handshake_after_a_saved_discovery_does_not_refuse_the_following_calls(tmp_path: pathlib.Path) -> None:
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+    with _Host(tmp_path) as host:
+        host.send("server/discover", 1, _meta=envelope)
+        saved = host.receive()["result"]
+        _wait_saved(tmp_path)
+    with _Host(tmp_path) as host:
+        host.send("server/discover", 1, _meta=envelope)
+        assert host.receive()["result"] == saved
+        host.send("initialize", 2)
+        handshaken = host.receive()["result"]["pid"]
+        assert handshaken != saved["pid"]
+        host.send("tools/call", 3, name="echo", _meta=envelope)
+        worker = host.receive()["result"]["pid"]
+        assert worker != handshaken
+        _wait_ended(handshaken)
+        host.send("tools/call", 4, name="echo", _meta=envelope)
+        assert host.receive()["result"]["pid"] == worker
+
+
+def test_a_call_sent_as_soon_as_the_handshake_is_answered_is_not_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = tmp_path / "worker.py"
+    worker.write_text(_WORKER, encoding="utf-8")
+    answers = mcp_answers.Answers(tmp_path / "plugin", {}, tmp_path / "answers.json")
+    door = mcp_door.Door([sys.executable, str(worker), str(tmp_path / "worker.jsonl")], answers=answers)
+    written: queue.Queue[dict[str, Any]] = queue.Queue()
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "echo", "_meta": envelope}}
+
+    def write(line: bytes) -> None:
+        answer = json.loads(line)
+        written.put(answer)
+        if answer["id"] == 1:
+            door._receive(json.dumps(call).encode())  # noqa: SLF001
+
+    monkeypatch.setattr(door, "_write", write)
+    before = set(threading.enumerate())
+    try:
+        door._receive(b'{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}')  # noqa: SLF001
+        assert written.get(timeout=_WAIT)["id"] == 1
+        answer = written.get(timeout=_WAIT)
+        assert answer["id"] == 2 and "result" in answer
+    finally:
+        if (running := door._worker) is not None:  # noqa: SLF001
+            running.stop()
+        for thread in set(threading.enumerate()) - before:
+            thread.join(_WAIT)
 
 
 def test_a_running_request_keeps_the_worker_beyond_the_idle_limit(tmp_path: pathlib.Path) -> None:
