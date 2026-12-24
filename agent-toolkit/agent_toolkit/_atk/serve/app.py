@@ -24,7 +24,6 @@ from agent_toolkit._atk.serve import (
     web_push,
 )
 from agent_toolkit._atk.serve import config as serve_config
-from agent_toolkit._atk.serve import entry_index as _entry_index
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import sessions as serve_sessions
@@ -33,6 +32,7 @@ from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.serve import wi_routes as _wi_routes
+from agent_toolkit._atk.wi import entry_index as _entry_index
 from agent_toolkit._common import state_paths as _state_paths
 
 

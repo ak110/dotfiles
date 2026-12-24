@@ -11,9 +11,11 @@ from collections.abc import Sequence
 import pytest
 
 from agent_toolkit._atk import config
-from agent_toolkit._atk.serve import process_loop_remote, sessions_remote, ssh_mux
-from agent_toolkit._atk.serve import remote as serve_remote
+from agent_toolkit._atk.loop_state import place_status
+from agent_toolkit._atk.serve import sessions_remote
 from agent_toolkit._atk.serve.plans import remote as plans_remote
+from agent_toolkit._atk.ssh import remote as serve_remote
+from agent_toolkit._atk.ssh import ssh_mux
 
 _SHELL_OPERATORS = frozenset({">", ">>", "<", "|", "&", "&&", "||", ";"})
 _EXPECTED_WITH = [
@@ -172,8 +174,8 @@ def test_query_running_uses_fixed_single_shot_ssh(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(serve_remote, "run_ssh", fake_run_ssh)
     serve_remote._remote_pythons.pop("remote-host", None)
 
-    answers = process_loop_remote.query_running(["remote-host"])
-    assert answers["remote-host"] == process_loop_remote.Answer(True, "dev@remote-host", "Linux")
+    answers = place_status.query_running(["remote-host"])
+    assert answers["remote-host"] == place_status.Answer(True, "dev@remote-host", "Linux")
 
 
 @pytest.mark.windows

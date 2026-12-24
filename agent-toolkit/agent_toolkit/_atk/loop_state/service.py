@@ -28,7 +28,7 @@ from contextlib import contextmanager
 import psutil
 
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
-from agent_toolkit._atk.loop import drain
+from agent_toolkit._atk.loop_state import drain, orchestrator_identity, state_file
 from agent_toolkit._common import file_lock, loop_cgroup, process_tree, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
@@ -124,16 +124,10 @@ def supported() -> bool:
 
 
 def _state_directory() -> pathlib.Path:
-    # スーパーバイザーの部品は設定のモジュールを読む。  # pyfltr: allow-comment
-    # 設定の保存から呼ばれるときの循環を避けて、使うときだけ読む。  # pyfltr: allow-comment
-    from agent_toolkit._atk.loop import runner  # noqa: PLC0415
-
-    return runner.root()
+    return orchestrator_identity.supervisor_directory()
 
 
 def _supervisor_pid() -> int | None:
-    from agent_toolkit._atk.loop import state_file  # noqa: PLC0415
-
     directory = _state_directory()
     if not state_file.is_running(directory):
         return None

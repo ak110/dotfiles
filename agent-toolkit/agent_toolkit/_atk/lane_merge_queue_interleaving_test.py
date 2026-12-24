@@ -1,4 +1,4 @@
-"""列の担当が2人に重なった時の、「入れる」（`merge_queue.land`）の有界の網羅検査。
+"""列の担当が2人に重なった時の、「入れる」（`lane_merge_queue.land`）の有界の網羅検査。
 
 実際の`land`を、統合先・WI・検証をメモリーに置いて動かし、読み書きの直前で止めて全ての順序を列挙する。
 2人の担当AとBが同じ列の別々の候補を入れ、ユーザーUがWIを取り消し、Aは統合先を進めた直後に止まることがある。
@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from pytilpack import modelcheck
 
-from agent_toolkit._atk import lane_records, merge_queue, publisher_gate
+from agent_toolkit._atk import lane_merge_queue, lane_records, merge_queue_settings, publisher_gate
 from agent_toolkit._atk.wi import deferred_merge, entries
 from agent_toolkit._testing import interleaving_mutants
 
@@ -70,11 +70,11 @@ class _World:
             self.violations.append("性質13: 検証の間に取り消した変更が入った")
         self.develop = target
 
-    def queue(self, _tree: pathlib.Path, _branch: str) -> merge_queue.Queue:
+    def queue(self, _tree: pathlib.Path, _branch: str) -> lane_merge_queue.Queue:
         modelcheck.step("develop", write=False, label="queue:develop")
         base = self.develop
         modelcheck.step("wis", write=False, label="queue:wis")
-        rows: list[merge_queue.Entry] = [
+        rows: list[lane_merge_queue.Entry] = [
             {
                 "branch": name,
                 "head": name,
@@ -115,7 +115,7 @@ class _World:
 
     def land(self, tree: pathlib.Path, chosen: list[str]) -> None:
         with contextlib.suppress(ValueError, RuntimeError):
-            merge_queue.land(tree, "main", base=_BASE, chosen=chosen)
+            lane_merge_queue.land(tree, "main", base=_BASE, chosen=chosen)
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> None:
@@ -123,21 +123,23 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
     monkeypatch.setattr(
         lane_records, "is_ancestor", lambda _tree, head, tip: world.contents.get(head, {head}) <= world.contents[tip]
     )
-    monkeypatch.setattr(merge_queue, "queue", world.queue)
-    monkeypatch.setattr(merge_queue, "verify", world.verify)
-    monkeypatch.setattr(merge_queue, "transition_entries", world.adopt)
-    monkeypatch.setattr(merge_queue, "_repository", lambda _tree: "repo")
-    monkeypatch.setattr(merge_queue, "settings", lambda _tree, _commit: merge_queue.Settings(["check"], "guide.md"))
-    # 候補の形と中身の検査は、実Gitを使う`merge_queue_test.py`で確かめる。  # pyfltr: allow-comment
+    monkeypatch.setattr(lane_merge_queue, "queue", world.queue)
+    monkeypatch.setattr(lane_merge_queue, "verify", world.verify)
+    monkeypatch.setattr(lane_merge_queue, "transition_entries", world.adopt)
+    monkeypatch.setattr(lane_merge_queue, "_repository", lambda _tree: "repo")
+    monkeypatch.setattr(
+        lane_merge_queue, "settings", lambda _tree, _commit: merge_queue_settings.Settings(["check"], "guide.md")
+    )
+    # 候補の形と中身の検査は、実Gitを使う`lane_merge_queue_test.py`で確かめる。  # pyfltr: allow-comment
     for name in ("_verify_merges", "_verify_wis"):
-        monkeypatch.setattr(merge_queue, name, lambda *_values: None)
+        monkeypatch.setattr(lane_merge_queue, name, lambda *_values: None)
     for name in ("_delete_branch", "_advance_checkout"):
-        monkeypatch.setattr(merge_queue, name, lambda *_values: None)
+        monkeypatch.setattr(lane_merge_queue, name, lambda *_values: None)
     monkeypatch.setattr(publisher_gate, "require_publisher", lambda _repository: None)
     monkeypatch.setattr(entries, "entry_path", lambda _notes, _name: pathlib.Path(__file__))
     monkeypatch.setattr(deferred_merge, "observation_only", lambda _text: False)
     if kill:
-        settle = merge_queue._settle
+        settle = lane_merge_queue._settle
 
         def stopped(tree: pathlib.Path, *values: Any) -> dict[str, Any]:
             if tree.name == "A" and not world.killed:
@@ -145,7 +147,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, world: _World, *, kill: bool) -> N
                 raise _Killed
             return settle(tree, *values)
 
-        monkeypatch.setattr(merge_queue, "_settle", stopped)
+        monkeypatch.setattr(lane_merge_queue, "_settle", stopped)
 
 
 def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
@@ -165,7 +167,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     elif _MUTANT == "skip-reread":
         interleaving_mutants.replace(
             monkeypatch,
-            merge_queue,
+            lane_merge_queue,
             "_chosen",
             _MUTANT,
             lambda _real: (
@@ -175,7 +177,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     elif _MUTANT == "adopt-before-check":
         interleaving_mutants.replace(
             monkeypatch,
-            merge_queue,
+            lane_merge_queue,
             "verify",
             _MUTANT,
             lambda real: (
@@ -187,7 +189,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
         )
 
 
-def _all_entries(_world: _World) -> list[merge_queue.Entry]:
+def _all_entries(_world: _World) -> list[lane_merge_queue.Entry]:
     return [
         {
             "branch": name,

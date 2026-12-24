@@ -4,7 +4,7 @@ import json
 import logging
 import typing
 
-from agent_toolkit._atk.serve import remote
+from agent_toolkit._atk.ssh import remote
 
 
 class ResidentHelperClient:

@@ -201,7 +201,7 @@ SSH_CREATIONFLAGS = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else
 
 
 async def run_ssh(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
-    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415
+    from agent_toolkit._atk.ssh import ssh_mux  # noqa: PLC0415
 
     proc = await ssh_mux.create_process(
         *cmd,
@@ -261,6 +261,9 @@ def remote_bootstrap(helper_name: str) -> str:
         "__file__ = str(p); "
         "exec(compile(p.read_text(encoding='utf-8'), str(p), 'exec'))"
     )
+
+
+SESSIONS_BOOTSTRAP = remote_bootstrap("atk_serve_sessions_remote_helper.py")
 
 
 def _time_left(deadline: float, command: list[str]) -> float:
@@ -564,7 +567,7 @@ async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *
 
 
 async def _shared_ssh_options(host: str, options: tuple[str, ...], timeout: float) -> tuple[tuple[str, ...], float, str | None]:
-    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415
+    from agent_toolkit._atk.ssh import ssh_transport  # noqa: PLC0415
     from agent_toolkit._common import process_tree  # noqa: PLC0415
 
     loop = asyncio.get_running_loop()
@@ -636,12 +639,12 @@ async def start_resident_helper(
     常駐の起動は成否が後から分かるため、起動の前に同じ依存のPythonを単発SSHで起動して、索引へ出ずに起動できる
     Pythonのバージョンを`_launch`で確かめる。
     """
-    from agent_toolkit._atk.serve import ssh_transport  # noqa: PLC0415
+    from agent_toolkit._atk.ssh import ssh_transport  # noqa: PLC0415
 
     options, remaining, socket = await _shared_ssh_options(host, ssh_options, _PREPARE_TIMEOUT_SEC)
     python, _ = await _launch(host, options, ["-c", "pass"], timeout=remaining)
 
-    from agent_toolkit._atk.serve import ssh_mux  # noqa: PLC0415
+    from agent_toolkit._atk.ssh import ssh_mux  # noqa: PLC0415
 
     proc = await ssh_mux.create_process(
         "ssh",

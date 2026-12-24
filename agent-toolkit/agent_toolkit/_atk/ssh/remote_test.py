@@ -20,7 +20,7 @@ from collections.abc import Generator
 import pytest
 
 from agent_toolkit._atk.serve import plans, sessions
-from agent_toolkit._atk.serve import remote as serve_remote
+from agent_toolkit._atk.ssh import remote as serve_remote
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import late_descendant
 

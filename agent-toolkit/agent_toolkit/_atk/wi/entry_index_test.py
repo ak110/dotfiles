@@ -8,8 +8,9 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, entry_index, wi_operations, wi_presentation
+from agent_toolkit._atk.serve import config, wi_operations, wi_presentation
 from agent_toolkit._atk.serve import state as serve_state
+from agent_toolkit._atk.wi import entry_index
 
 
 def _write_entry(root: pathlib.Path, state: str, filename: str, body: str) -> pathlib.Path:

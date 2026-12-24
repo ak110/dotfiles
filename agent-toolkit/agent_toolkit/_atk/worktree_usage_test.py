@@ -14,7 +14,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane
-from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._common import session_layout, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees

@@ -15,20 +15,8 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_claims_test as claims
 from agent_toolkit._atk import lane_run, place, publisher
-from agent_toolkit._atk.loop import (
-    cli,
-    drain,
-    drain_remains,
-    orchestrator_identity,
-    periodic_commands,
-    publication_scope,
-    runner,
-    scheduled_release,
-    service,
-    snapshot,
-    snapshot_format,
-    state_file,
-)
+from agent_toolkit._atk.loop import cli, drain_remains, periodic_commands, runner, scheduled_release, snapshot, snapshot_format
+from agent_toolkit._atk.loop_state import drain, orchestrator_identity, publication_scope, service, state_file
 from agent_toolkit._common import session_launchers, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi

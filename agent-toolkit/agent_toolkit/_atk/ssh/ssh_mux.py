@@ -31,7 +31,7 @@ import threading
 import time
 import typing
 
-from agent_toolkit._atk.serve import remote
+from agent_toolkit._atk.ssh import remote
 from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested, close_pipes
 
 TOKEN_PREFIX = "atk-ssh-mux:"

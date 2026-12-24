@@ -171,7 +171,7 @@ GitHubの仕様は、2026年8月26日時点の[Rulesets REST API](https://docs.g
 
 レーンが順番とCIを待たずに終われるよう、渡された変更を1人の担当がまとめて検証し、`develop`へ入れる。
 担当の手順は`.claude/skills/develop-dotfiles/references/merge-queue.md`にある。
-条件を確かめるコードは`agent-toolkit/agent_toolkit/_atk/merge_queue.py`にある。
+条件を確かめるコードは`agent-toolkit/agent_toolkit/_atk/lane_merge_queue.py`にある。
 担当を起こす側は`agent-toolkit/agent_toolkit/_atk/loop/merge_queue_worker.py`にある。
 
 - コードが持つのは、間違えると戻せない操作（`atk lane land`・`atk lane unqueue`）と、仕事があるかの点検だけとする。

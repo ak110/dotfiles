@@ -7,14 +7,14 @@ import sys
 
 import pytest
 
-from agent_toolkit._atk import lane_activity, lane_records
+from agent_toolkit._atk import lane_records, worktree_usage
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create_in, _invoke, partially_integrated, settle
 
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 @pytest.mark.usefixtures("idle_lane")

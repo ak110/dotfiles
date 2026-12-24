@@ -18,7 +18,7 @@ from collections.abc import Collection, Generator, Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._atk import publisher
-from agent_toolkit._atk.loop import orchestrator_identity, publication_scope, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, publication_scope, state_file
 from agent_toolkit._atk.wi import lease_owner
 from agent_toolkit._common import delegated_session, file_lock
 from agent_toolkit._common.atomic_file import atomic_write

@@ -9,7 +9,8 @@ from unittest.mock import Mock
 import pytest
 
 from agent_toolkit._atk import config_settings, publisher
-from agent_toolkit._atk.loop import periodic_commands, publication_scope, runner
+from agent_toolkit._atk.loop import periodic_commands, runner
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import process_loop_alerts
 
 APP = "github.com/example/app"

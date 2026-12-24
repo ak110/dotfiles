@@ -10,7 +10,6 @@ from collections.abc import Callable, Iterable, Iterator
 
 lazy import psutil
 
-from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common import (
     delegated_session,
@@ -33,6 +32,9 @@ lazy from agent_toolkit._common import (
     shell_segments,
     task_documents,
 )
+
+_GIT_SECONDS = 120
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
 _RELEASE_WAIT_SECONDS = 30.0
@@ -110,7 +112,7 @@ def running_sessions(worktree: pathlib.Path, *, inspection: ReadOnlyActivityInsp
     resolved = (
         inspection.owners
         if inspection is not None
-        else git_worktrees.resolve_worktrees(git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT))
+        else git_worktrees.resolve_worktrees(git_worktrees.list_worktrees(worktree, timeout=_GIT_SECONDS))
     )
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
     running: list[RunningSession] = []
@@ -190,7 +192,7 @@ def caller_chain() -> frozenset[str]:
     chain: set[str] = set()
     for name in delegated_session.CURRENT_CONVERSATION_ENVS:
         current = os.environ.get(name)
-        while current and _lane_records.ID.fullmatch(current) and current not in chain:
+        while current and _SESSION_ID.fullmatch(current) and current not in chain:
             chain.add(current)
             if (seat := agents_db.seat(current)) is not None:
                 chain.add(seat)
@@ -208,7 +210,7 @@ def unowned_writers(trees: tuple[pathlib.Path, ...], excluded: frozenset[str]) -
 
 
 def process_activity(worktree: pathlib.Path) -> str | None:
-    entries = git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT)
+    entries = git_worktrees.list_worktrees(worktree, timeout=_GIT_SECONDS)
     resolved = git_worktrees.resolve_worktrees(entries)
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
     return next(
@@ -259,7 +261,7 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
     （取り込みに失敗した旧CLIを新しいCLIが置き換えた場合）ため、プロセスの親と作業ディレクトリで照合する。
     """
     state_root = state_paths.state_dir()
-    resolved = git_worktrees.resolve_worktrees(git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT))
+    resolved = git_worktrees.resolve_worktrees(git_worktrees.list_worktrees(worktree, timeout=_GIT_SECONDS))
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
     if target is None:
         return []
@@ -504,7 +506,7 @@ def worktree_activity(
     deadline: float | None = None
     released: list[str] = []
     if inspection is None:
-        entries = git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT)
+        entries = git_worktrees.list_worktrees(worktree, timeout=_GIT_SECONDS)
         resolved = git_worktrees.resolve_worktrees(entries)
     else:
         assert read_only
@@ -604,9 +606,18 @@ def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
         return False
 
 
+def _tracked(worktree: pathlib.Path) -> list[str]:
+    result = git_command.run(
+        ["ls-files", "--cached", "-z"], worktree, capture_output=True, text=True, check=False, timeout=_GIT_SECONDS
+    )
+    if result.returncode:
+        raise ValueError(f"git ls-filesが終了{result.returncode}: {result.stderr.strip()}")
+    return result.stdout.split("\0")
+
+
 def prepare_unignored(worktree: pathlib.Path) -> None:
     tracked: set[str] = set()
-    for name in _lane_records.git(worktree, "ls-files", "--cached", "-z").split("\0"):
+    for name in _tracked(worktree):
         if name:
             path = pathlib.PurePosixPath(name)
             tracked.update(item.as_posix() for item in (path, *path.parents))
@@ -621,7 +632,7 @@ def prepare_unignored(worktree: pathlib.Path) -> None:
             capture_output=True,
             text=True,
             check=False,
-            timeout=_lane_records.TIMEOUT,
+            timeout=_GIT_SECONDS,
         )
         if result.returncode not in {0, 1}:
             raise ValueError(

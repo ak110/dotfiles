@@ -11,10 +11,11 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, sessions_remote, ssh_transport, state, timings, wi_operations
+from agent_toolkit._atk.serve import config, sessions_remote, state, timings, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import remote as serve_plan_remote
+from agent_toolkit._atk.ssh import ssh_transport
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._testing.serve_app_support import _REBASE_AWI, _rebasing_notes
 from agent_toolkit._testing.serve_support import serving

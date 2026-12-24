@@ -17,8 +17,6 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
-from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
-from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
     FINISHING_REASON,
@@ -34,6 +32,8 @@ from agent_toolkit._atk.loop.supervisor_records import (
     SessionInfo,
 )
 from agent_toolkit._atk.loop.supervisor_wakes import Wakes
+from agent_toolkit._atk.loop_state.orchestrator_identity import WORK_DIRECTORY
+from agent_toolkit._atk.loop_state.service import LOGS_COMMAND
 from agent_toolkit._common.atomic_file import atomic_write
 
 FAILURE_LIMIT = 3

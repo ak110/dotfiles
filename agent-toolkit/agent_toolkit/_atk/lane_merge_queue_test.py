@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_records, merge_queue
+from agent_toolkit._atk import lane_merge_queue, lane_records
 from agent_toolkit._atk.help_text import HELP
 from agent_toolkit._atk.wi import entries, frontmatter, sync, user_comment
 from agent_toolkit._common.next_action import ActionableError
@@ -43,7 +43,7 @@ class _Queue:
         self.base = git_repository.commit_all(self.repo, "chore: 列の設定")
         self.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
         # 担当の会話は、配布版のコードを指す値を引き継いでいる。  pyfltr: allow-comment
-        monkeypatch.setenv("PYTHONPATH", str(pathlib.Path(merge_queue.__file__).parents[2]))
+        monkeypatch.setenv("PYTHONPATH", str(pathlib.Path(lane_merge_queue.__file__).parents[2]))
 
     def local(self, argv: tuple[str, ...]) -> list[str]:
         return [str(self.origin) if value == "origin" else value for value in argv]
@@ -224,13 +224,13 @@ def test_changed_entry_is_not_landed(queue: _Queue, change: str) -> None:
 def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: pytest.MonkeyPatch) -> None:
     wi, branch, head = queue.add("first", {"a": "1"})
     queue.merge(head)
-    verify = merge_queue.verify
+    verify = lane_merge_queue.verify
 
     def commented(*args: Any) -> None:
         verify(*args)
         _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
 
-    monkeypatch.setattr(merge_queue, "verify", commented)
+    monkeypatch.setattr(lane_merge_queue, "verify", commented)
     assert queue.land(branch)[0] == 2
     assert queue.tip() == queue.base
 
@@ -243,7 +243,7 @@ def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatc
         raise OSError("private-notesへ書けない")
 
     with monkeypatch.context() as patch:
-        patch.setattr(merge_queue, "_settle", stopped)
+        patch.setattr(lane_merge_queue, "_settle", stopped)
         assert queue.land(first[1], second[1])[0] == 2
     assert queue.tip() == candidate
     assert [item["landed"] for item in queue.listed()["entries"]] == [True, True]
@@ -271,7 +271,7 @@ def test_failed_return_changes_no_entry(queue: _Queue) -> None:
     second = _add_awi(queue.flow, "second")
     before = queue.wi(first)
     with sync.local_save(False), pytest.raises(ActionableError, match=second):
-        merge_queue._edit([first, second], "test: 戻す", lambda data, body: (data, body), branch=branch)
+        lane_merge_queue._edit([first, second], "test: 戻す", lambda data, body: (data, body), branch=branch)
     assert queue.wi(first) == before
 
 

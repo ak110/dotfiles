@@ -12,7 +12,7 @@ from collections.abc import Iterable
 
 import pytest
 
-from agent_toolkit._atk import agents_exit_session, lane, lane_records
+from agent_toolkit._atk import lane, lane_cleanup, lane_records
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import delegated_session, file_lock
@@ -452,7 +452,7 @@ def test_lane_without_settled_outcome_keeps_uncommitted_work(
     if entry == "delete":
         _code, result, _stderr = _invoke(capsys, "delete")
     else:
-        result = agents_exit_session._cleanup_for_exit(None, None)
+        result = lane_cleanup.cleanup_for_exit(None)
 
     assert worktree.exists() is not removed
     assert result["removed"] == ([_LANE] if removed else [])

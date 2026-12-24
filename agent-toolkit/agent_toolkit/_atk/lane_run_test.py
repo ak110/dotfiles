@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
+from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run, merge_queue_settings
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
 from agent_toolkit._atk.loop.supervisor_records import PendingItem
 from agent_toolkit._atk.run_command import atk_script
@@ -443,8 +443,8 @@ def _refuse_elsewhere(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> No
 
 def _refuse_queue(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
     """列が統合するリポジトリでも、統合の直前で止まる前に断る。  pyfltr: allow-comment"""
-    config = lane_run.merge_queue.Settings(["check"], "guide.md")
-    monkeypatch.setattr(lane_run.merge_queue, "settings", lambda _tree, _commit: config)
+    config = merge_queue_settings.Settings(["check"], "guide.md")
+    monkeypatch.setattr(lane_run.lane_merge_queue, "settings", lambda _tree, _commit: config)
 
 
 @pytest.mark.parametrize(

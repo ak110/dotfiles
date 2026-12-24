@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
-from collections.abc import Sequence
-from typing import Any
+import json
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any, NamedTuple
 
 from agent_toolkit._atk import place
+lazy from agent_toolkit._atk.ssh import remote
 
+logger = logging.getLogger(__name__)
+RUNNING_OPERATION = "process-loop-running"
+"""接続先のヘルパーへ稼働を尋ねる操作。  pyfltr: allow-comment"""
+RUNNING_SECONDS = 5.0
 RUNNING = "running"
 STOPPED = "stopped"
 UNANSWERED = "unanswered"
@@ -81,17 +89,60 @@ def find_destination(target: str) -> Destination:
     return Destination([], problem)
 
 
+async def _run_helper(host: str, op: str, args: list[str]) -> str:
+    return await remote.run_remote_read(remote.SESSIONS_BOOTSTRAP, host, op, args, timeout=RUNNING_SECONDS)
+
+
+class Answer(NamedTuple):
+    """CLIからの単発照会の応答。応答しない・読めないホストはすべてNone（確かめていない）。  pyfltr: allow-comment"""
+
+    running: bool | None = None
+    name: str | None = None
+    """相手が名乗った`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
+    system: str | None = None
+    """相手のOSの種類。同じPCのWindowsとWSLは同じ名前を名乗るため、場所の照合に使う。  pyfltr: allow-comment"""
+    audit: dict[str, Any] | None = None
+
+
+def query_running(
+    hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
+) -> dict[str, Answer]:
+    """`hosts`の各ホストでスーパーバイザーが動くかと、相手が名乗った場所を、serveの常駐接続を持たないCLIから単発SSHで照会する。
+
+    判定は画面と同じヘルパーの`RUNNING_OPERATION`の応答に任せ、上限は画面の照会と同じ数秒とする。
+    応答しない・読めないホストは確かめていないとし、稼働していないことと区別する。  pyfltr: allow-comment
+    """
+    call = _run_helper if runner is None else runner
+
+    async def one(host: str) -> Answer:
+        try:
+            data = json.loads(await call(host, RUNNING_OPERATION, []))
+        except Exception as error:  # noqa: BLE001
+            logger.debug("process-loopのスーパーバイザーの単発照会に失敗 host=%s: %s", host, error)
+            return Answer()
+        if not isinstance(data, dict) or not isinstance(running := data.get("running"), bool) or "read_failure" in data:
+            return Answer()
+        return Answer(
+            running,
+            *(value if isinstance(value := data.get(key), str) else None for key in ("place", "system")),
+            audit=data["audit"] if isinstance(data.get("audit"), dict) else None,
+        )
+
+    async def gather() -> list[Answer]:
+        return list(await asyncio.gather(*(one(host) for host in hosts)))
+
+    return dict(zip(hosts, asyncio.run(gather()), strict=True))
+
+
 def remote_states(hosts: Sequence[str] | None = None) -> list[RemoteState]:
     """`remote_hosts`の接続先ごとの稼働を、atk serveの画面と同じ判定で照会する。  pyfltr: allow-comment"""
-    from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415
-
     hosts = _remote_hosts() if hosts is None else hosts
     if not hosts:
         return []
     labels = {True: RUNNING, False: STOPPED, None: UNANSWERED}
     return [
         RemoteState(host, answer.name or host, labels[answer.running], answer.system, answer.audit)
-        for host, answer in process_loop_remote.query_running(hosts).items()
+        for host, answer in query_running(hosts).items()
     ]
 
 

@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from typing import TypedDict
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import sections
+from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._git import command
 
 

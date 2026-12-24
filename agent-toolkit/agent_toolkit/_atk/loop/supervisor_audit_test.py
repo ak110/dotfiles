@@ -360,7 +360,8 @@ def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: Fa
 
 
 def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    from agent_toolkit._atk.loop import cli, state_file
+    from agent_toolkit._atk.loop import cli
+    from agent_toolkit._atk.loop_state import state_file
 
     supervisor, _orchestrator = _started(tmp_path, ops)
     supervisor.state.periodic_origin = NOW - 24 * 3600
@@ -460,7 +461,8 @@ def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_b
 def test_remote_audit_defers_only_while_covering_this_place(tmp_path, ops, monkeypatch, outcome):
     import json
 
-    from agent_toolkit._atk.loop import cli, place_status
+    from agent_toolkit._atk.loop import cli
+    from agent_toolkit._atk.loop_state import place_status
 
     supervisor, _ = _started(tmp_path, ops)
     local = supervisor_audit.local_key()

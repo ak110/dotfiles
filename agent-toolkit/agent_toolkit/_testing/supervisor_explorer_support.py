@@ -15,8 +15,9 @@ import re
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from agent_toolkit._atk.loop import drain, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._testing.supervisor_world_support import NOW, Choices, Session, Supervisor, World, events
 
 ADVANCES = (30.0, sv.USAGE_LIMIT_WAIT_SECONDS + 1.0, supervisor_records.AUDIT_INTERVAL_SECONDS + 1.0)

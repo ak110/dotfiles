@@ -10,7 +10,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.serve import remote, ssh_mux, ssh_mux_server, ssh_transport
+from agent_toolkit._atk.ssh import remote, ssh_mux, ssh_mux_server, ssh_transport
 from agent_toolkit._testing import process_state
 
 _BOOTSTRAP = remote.MUX_SERVER_BOOTSTRAP

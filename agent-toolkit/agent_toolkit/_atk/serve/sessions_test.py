@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, sessions, sessions_models, state
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._testing import serve_remote_support
 from agent_toolkit._testing.serve_sessions_support import (
     _claude_record,

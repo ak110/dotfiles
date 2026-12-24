@@ -10,9 +10,9 @@ from functools import partial
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane, lane_activity, lane_deferred
-from agent_toolkit._atk.loop import judgment, snapshot
-from agent_toolkit._atk.wi import deferred_merge, frontmatter, lease, readiness, sync
+from agent_toolkit._atk import lane, lane_deferred, worktree_usage
+from agent_toolkit._atk.loop import snapshot
+from agent_toolkit._atk.wi import assignments, deferred_merge, frontmatter, lease, readiness, sync
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import _create, _create_args, _invoke
@@ -110,8 +110,8 @@ def test_finalize_observation_before_both_handoffs(
     )
     assert code == 0, stderr
     _test_owner(monkeypatch)
-    monkeypatch.setattr(judgment, "lane_wis", dict)
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _tree: None)
+    monkeypatch.setattr(assignments, "lane_wis", dict)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _tree: None)
     notes = tmp_path / "notes"
     wi_path = wi_entry_files.entry_path(notes, _WI)
     later = wi_entry_files.entry_path(notes, _OTHER)

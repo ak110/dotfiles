@@ -68,8 +68,8 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import config_accounts, git_sync
-lazy from agent_toolkit._atk.serve import auth_store
+lazy from agent_toolkit._atk import auth_store, config_accounts, git_sync
+lazy from agent_toolkit._atk.loop_state import service as _loop_service
 lazy from agent_toolkit._atk.wi import background_sync
 
 __all__ = [
@@ -115,10 +115,6 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     key = _config_settings.PROCESS_LOOP_SERVICE_SETTING
     if key in updates:
         # サービスを先にそろえ、失敗したら設定を保存しない。保存に失敗したらサービスを戻す。  # pyfltr: allow-comment
-        # loop.serviceはスーパーバイザーの部品を読み、その部品はこのモジュールを読む。  # pyfltr: allow-comment
-        # 循環を避けるため、使うときだけ読み込む。  # pyfltr: allow-comment
-        from agent_toolkit._atk.loop import service as _loop_service  # noqa: PLC0415
-
         _config_settings.validate_mutable_setting(key, updates[key])
         with _loop_service.saving(_config_settings.normalize_setting(key, updates[key])) as restore:
             try:
@@ -137,7 +133,7 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
 
 
 def save_service_setting(value: str) -> None:
-    """サービスの状態を先にそろえた`loop.service`が、`process_loop_service`の保存値だけを合わせる。  pyfltr: allow-comment"""
+    """サービスの状態を先にそろえた`loop_state.service`が、設定の保存値だけを合わせる。  pyfltr: allow-comment"""
     _save_mutable_settings({_config_settings.PROCESS_LOOP_SERVICE_SETTING: value})
 
 

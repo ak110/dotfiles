@@ -15,9 +15,10 @@ import subprocess
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from agent_toolkit._atk.loop import state_file
+from agent_toolkit._atk.loop_state import state_file
 from agent_toolkit._common import delegated_session, state_paths
-lazy from agent_toolkit._common import agents_db, session_launchers
+lazy from agent_toolkit._atk import child_atk
+lazy from agent_toolkit._common import agents_db, plugin_environment, session_launchers
 
 MODEL_TYPE = "orchestrate"
 """オーケストレーターを起動する時の`model_type`。  pyfltr: allow-comment"""
@@ -143,12 +144,9 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
         supervisor = supervisor_of_agent(agent_id)
     if not caller or supervisor is None:
         return None
-    # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かったときだけ読み込む。  # pyfltr: allow-comment
-    from agent_toolkit._atk.loop import children  # noqa: PLC0415
-
     env = environment(supervisor)
     env[delegated_session.RERUN_CALLER] = caller
-    return subprocess.run(children.argv(list(argv)), env=env, check=False).returncode
+    return subprocess.run(child_atk.argv(list(argv)), env=env, check=False).returncode
 
 
 def environment(supervisor: str) -> dict[str, str]:
@@ -158,11 +156,8 @@ def environment(supervisor: str) -> dict[str, str]:
     入口は起動層が足した配布rootの`PYTHONPATH`を戻した後に呼ぶため、子が`-m agent_toolkit.atk`を解決できるよう、
     `children.environment`と同じく`direct_environment`で配布rootを`PYTHONPATH`へ入れ直す。
     """
-    from agent_toolkit._atk.loop import children  # noqa: PLC0415
-    from agent_toolkit._common import plugin_environment  # noqa: PLC0415
-
     caller = {key: value for key, value in os.environ.items() if key not in delegated_session.CURRENT_CONVERSATION_ENVS}
-    env = plugin_environment.direct_environment(children.PLUGIN_ROOT, caller)
+    env = plugin_environment.direct_environment(child_atk.PLUGIN_ROOT, caller)
     env["CLAUDE_CODE_SESSION_ID"] = supervisor
     # 担当の親もスーパーバイザーにし、交代の後も同じ宛先で結果を受け取る。  # pyfltr: allow-comment
     env.pop(agents_db.AGENT_ENV, None)

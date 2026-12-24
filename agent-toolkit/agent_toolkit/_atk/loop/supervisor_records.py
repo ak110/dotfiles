@@ -15,9 +15,9 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import place_status, state_file
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
 from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
+from agent_toolkit._atk.loop_state import place_status, state_file
 from agent_toolkit._common import claude_quota_guard, quota_failure
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
 

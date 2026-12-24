@@ -12,16 +12,16 @@ import os
 import pathlib
 import re
 import subprocess
-import tomllib
 import typing
 from collections.abc import Sequence
 
-from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight
-from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk import lane_deferred, lane_merge_preflight, lane_records
+from agent_toolkit._atk.merge_queue_settings import settings
 from agent_toolkit._atk.wi import (
     branches,
     deferred_merge,
     entries,
+    entry_index,
     frontmatter,
     observation_record,
     readiness,
@@ -60,12 +60,6 @@ PENDING = 75
 """検証コマンドの終了コード。ほかの値は「判定できない」とする。  pyfltr: allow-comment"""
 
 
-class Settings(typing.NamedTuple):
-    verification: list[str]
-    guide: str
-    """列の担当の手順書。リポジトリの最上位からのパス。  pyfltr: allow-comment"""
-
-
 class Entry(typing.TypedDict):
     branch: str
     head: str
@@ -92,33 +86,6 @@ class Queue(typing.TypedDict):
     """このままでは入れられず、担当へ戻す変更。  pyfltr: allow-comment"""
     waiting: list[Unfit]
     """割り当て中・保留など、今は列の担当が触らない変更。  pyfltr: allow-comment"""
-
-
-def settings(tree: pathlib.Path, commit: str) -> Settings | None:
-    """`commit`の時点の列の設定を返す。列を使わないリポジトリではNone。  pyfltr: allow-comment
-
-    候補でなく統合先のcommitから読み、候補が自分の検証を差し替えられないようにする。
-    """
-    if not lane_records.git(tree, "ls-tree", commit, "--", "pyproject.toml"):
-        return None
-    tables = tomllib.loads(lane_records.git(tree, "show", f"{commit}:pyproject.toml"))
-    table = tables.get("tool", {}).get("agent-toolkit", {}).get("merge-queue")
-    if table is None:
-        return None
-    verification, guide = table.get("verification"), table.get("guide")
-    if (
-        not isinstance(verification, list)
-        or not verification
-        or not all(isinstance(value, str) and value for value in verification)
-        or not isinstance(guide, str)
-        or not guide
-    ):
-        raise ValueError(
-            Check.MISTAKE.explain(
-                "pyproject.tomlの[tool.agent-toolkit.merge-queue]には、verification（空でないargv配列）とguide（手順書のパス）が要る"
-            )
-        )
-    return Settings(verification, guide)
 
 
 def _fetch_base(tree: pathlib.Path, base_branch: str) -> str:
@@ -195,7 +162,7 @@ def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
 def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str, str, str]], tip: str) -> str | None:
     for name, _, text in rows:
         try:
-            merge_preflight.preflight(text, tree, base_branch)
+            lane_merge_preflight.preflight(text, tree, base_branch)
         except ValueError as error:
             return f"{name}: {error}"
         recorded = _recorded_head(text)

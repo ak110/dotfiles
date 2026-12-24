@@ -20,7 +20,7 @@ import typing
 from collections.abc import Callable, Iterator, Sequence
 
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
 from agent_toolkit._common.session_record_paths import find_session_record

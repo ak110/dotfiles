@@ -27,19 +27,17 @@ from agent_toolkit._atk.loop import (
     dotfiles_update,
     glatasks_request,
     neglect,
-    publication_scope,
     publication_workers,
     report_history,
     snapshot,
-    state_file,
 )
 from agent_toolkit._atk.loop.followup_records import FOLLOWUP_RECORDS, read_record, record_path
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
-from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.loop_state import publication_scope, state_file
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import lease, listing_candidates, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import entry_index, lease, listing_candidates, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import inherited_venv, json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write

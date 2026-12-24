@@ -14,7 +14,7 @@ from collections.abc import Sequence
 import pytest
 
 from agent_toolkit._atk import config, config_screen
-from agent_toolkit._atk.loop import service
+from agent_toolkit._atk.loop_state import service
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main

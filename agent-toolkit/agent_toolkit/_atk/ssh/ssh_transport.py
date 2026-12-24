@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 import quart
 
-from agent_toolkit._atk.serve import ssh_mux
+from agent_toolkit._atk.ssh import ssh_mux
 from agent_toolkit._common import private_directory
 from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested, run_with_timeout, stop_process_tree
 

@@ -35,7 +35,7 @@ from agent_toolkit._agents_server import (
     tool_names,
 )
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     agents_db,
     delegated_session,

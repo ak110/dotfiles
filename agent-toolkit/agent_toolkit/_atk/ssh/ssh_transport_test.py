@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import quart
 
-from agent_toolkit._atk.serve import ssh_mux, ssh_transport
+from agent_toolkit._atk.ssh import ssh_mux, ssh_transport
 from agent_toolkit._common import process_tree
 
 

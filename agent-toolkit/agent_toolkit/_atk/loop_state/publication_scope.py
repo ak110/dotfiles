@@ -6,7 +6,7 @@ import pathlib
 
 from agent_toolkit._atk import config_repositories, config_settings, publisher
 from agent_toolkit._atk.wi import branches
-lazy from agent_toolkit._atk import merge_queue
+lazy from agent_toolkit._atk import merge_queue_settings
 
 
 def repositories() -> dict[str, config_repositories.RepositoryEntry]:
@@ -21,13 +21,13 @@ def responsible(repo: str) -> bool:
     return owner is None or owner == publisher.here()
 
 
-def merge_queue_of(repo: str) -> tuple[str, merge_queue.Settings] | None:
+def merge_queue_of(repo: str) -> tuple[str, merge_queue_settings.Settings] | None:
     """列を使うリポジトリの、統合先ブランチと設定。取得済みの統合先から読み、通信しない。  pyfltr: allow-comment"""
     item, settings = repositories().get(repo), branches.registry().get(repo)
     if item is None or settings is None:
         return None
     branch = settings.default_branch
-    config = merge_queue.settings(pathlib.Path(item["path"]), f"refs/remotes/origin/{branch}")
+    config = merge_queue_settings.settings(pathlib.Path(item["path"]), f"refs/remotes/origin/{branch}")
     return None if config is None else (branch, config)
 
 

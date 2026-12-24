@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_activity, lane_publication, lane_publish, lane_records, wait_ci_forge
+from agent_toolkit._atk import lane_publication, lane_publish, lane_records, wait_ci_forge, worktree_usage
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -86,7 +86,7 @@ class _Site:
 
 @pytest.fixture(name="site")
 def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
     wi = _add_awi(flow, "公開対象")
     base = _track(flow)
     lane = _publication_lane(flow, wi)
@@ -232,7 +232,7 @@ def test_explicit_pipeline_is_waited_by_the_same_command(site: _Site, monkeypatc
 @pytest.mark.parametrize("released", [True, False])
 def test_publication_judges_busy_lane_again_after_ci(site: _Site, monkeypatch: pytest.MonkeyPatch, released: bool) -> None:
     monkeypatch.setattr(
-        lane_activity, "worktree_activity", lambda *_a, **_k: None if released and site.queries > before else "使用中"
+        worktree_usage, "worktree_activity", lambda *_a, **_k: None if released and site.queries > before else "使用中"
     )
     before = site.queries + 2  # 送信前の記録の2回の照会より後（CIの待機中）に空く。  pyfltr: allow-comment
     code, result, err = site.publish()
@@ -310,8 +310,8 @@ def _commit(site: _Site, parent: str, tree: str, message: str) -> str:
 def test_publication_removes_settled_contained_branches_and_explains_the_rest(
     site: _Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    registered = lane_publish.merge_preflight.shared_branches
-    monkeypatch.setattr(lane_publish.merge_preflight, "shared_branches", lambda *args: registered(*args) | {"registered"})
+    registered = lane_publish.lane_merge_preflight.shared_branches
+    monkeypatch.setattr(lane_publish.lane_merge_preflight, "shared_branches", lambda *args: registered(*args) | {"registered"})
     # 同じ変更を別のcommitで取り込んだ枝と、候補に入っていない変更を持つ枝。  pyfltr: allow-comment
     rebased = _commit(site, site.base, site.candidate, "取り込み前の同じ変更")
     (site.flow.repo / "unpublished").write_text("候補にない変更\n", encoding="utf-8")

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from agent_toolkit._common import dotfiles_mode
 lazy import httpx
-lazy from agent_toolkit._atk.loop import service as loop_service
+lazy from agent_toolkit._atk.loop_state import service as loop_service
 
 from pytools._internal import (
     codex_runtime,

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk.loop import service
+from agent_toolkit._atk.loop_state import service
 from agent_toolkit._testing.config_support import _main
 
 
