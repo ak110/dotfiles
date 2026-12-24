@@ -105,7 +105,8 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - 環境変数で動かす重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）が試験全体の打ち切りを外し、CPU上限を列挙の量に合わせる。
   どの起動の形でも打ち切りで落ちず、ハングは手順ごとの上限（`step_timeout`、60秒か30秒）で検出する。
   通常の試験へ混ぜず、変数がなければ`skip`になる。
-  全体が重いGit同期の2ファイルは、変数なしで単独に起動すると収集0件の終了5になる。
+  `git_sync_interleaving_test.py`と`message_box_interleaving_test.py`は、変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS`なしで単独に起動すると、収集0件の終了5になる。
+  何も確かめていないので、`.claude/skills/git-sync-interleavings/SKILL.md`のコマンドで起動し直す。
 
 ## テストとCIの所要基準
 
