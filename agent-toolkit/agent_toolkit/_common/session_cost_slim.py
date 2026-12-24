@@ -15,9 +15,11 @@ import threading
 import typing
 import zlib
 
+from agent_toolkit._common import record_rows
 from agent_toolkit._common import session_family as _family
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.record_rows import is_codex_event
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +41,12 @@ _MAX_MEMORY_ENTRIES = 400_000
 
 _LAUNCH_TOOL_NAMES = _family._AGENTS_SERVER_TOOL_NAMES | {"invoke_subagent"}
 _KEPT_TYPES = frozenset({"cost-state", "queue-operation"})
-_DETECTED_TYPES = frozenset({"event_msg", "response_item", "user", "assistant"})
+_DETECTED_TYPES = frozenset({record_rows.CODEX_EVENT, record_rows.CODEX_ITEM, "user", "assistant"})
 
 
 def _base(entry: dict[str, typing.Any]) -> dict[str, typing.Any]:
     kept = {"type": entry.get("type")}
-    for key in ("timestamp", "isSidechain", "sessionID", "copyOf"):
+    for key in ("timestamp", record_rows.SIDECHAIN, "sessionID", record_rows.COPY):
         if key in entry:
             kept[key] = entry[key]
     return kept
@@ -105,12 +107,12 @@ def _slim_codex(entry: dict[str, typing.Any], payload: dict[str, typing.Any], ca
         return {**_base(entry), "payload": {"id": payload.get("id")}}
     if kind == "turn_context":
         return {**_base(entry), "payload": {"model": payload.get("model")}}
-    if kind == "event_msg" and payload_type == "token_count":
+    if is_codex_event(entry) and payload_type == "token_count":
         info = payload.get("info")
         if isinstance(info, dict):
             info = {key: info[key] for key in ("last_token_usage", "total_token_usage") if key in info}
         return {**_base(entry), "payload": {"type": payload_type, "info": info}}
-    if kind == "event_msg" and payload_type == "item_completed":
+    if is_codex_event(entry) and payload_type == "item_completed":
         return entry if _family._codex_mcp_start_item(entry) is not None else None
     call_id = payload.get("call_id")
     if payload_type in {"custom_tool_call", "function_call"} and isinstance(call_id, str):
@@ -283,26 +285,20 @@ class SlimRecordStore:
             if previous is not None
             else _Slim(0, 0, 0, b"", b"", 0, set(), set(), [])
         )
-        for raw in data.split(b"\n")[:-1] if data else []:
-            slim.lines += 1
-            raw = raw.removesuffix(b"\r")
-            if not raw.strip():
-                continue
-            try:
-                parsed = json.loads(raw)
-            except ValueError:
-                return None
-            if not isinstance(parsed, dict):
-                continue
-            entry = _family._analysis_entry(parsed)
-            kept = _slim_entry(raw, entry, slim.calls)
+        skipped: list[record_rows.Skipped] = []
+        for row in record_rows.rows(data, skipped=skipped):
+            entry = _family._analysis_entry(row.entry)
+            kept = _slim_entry(row.raw, entry, slim.calls)
             kind = entry.get("type")
             if kept is None and (not slim.entries or (kind in _DETECTED_TYPES and kind not in slim.seen)):
                 kept = _base(entry)
             if isinstance(kind, str):
                 slim.seen.add(kind)
             if kept is not None:
-                slim.entries.append((slim.lines, kept))
+                slim.entries.append((slim.lines + row.number, kept))
+        if record_rows.lost(skipped):
+            return None
+        slim.lines += data.count(b"\n")
         end = start + len(data)
         whole_tail = (previous.tail if previous is not None else b"") + data
         slim.offset = end

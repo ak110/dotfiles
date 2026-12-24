@@ -7,7 +7,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import functools
-import json
 import os
 import pathlib
 import re
@@ -18,7 +17,7 @@ from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
-from agent_toolkit._common.compaction_copies import recorded_before
+from agent_toolkit._common.record_rows import decode_row, recorded_before
 from agent_toolkit._common.session_record_paths import find_session_record
 
 if typing.TYPE_CHECKING:
@@ -183,11 +182,8 @@ def _lines_before(path: pathlib.Path, end: int | None, first: int = 0) -> Iterat
 
 
 def _utterances(engine: str, line: bytes, path: pathlib.Path, offset: int) -> list[dict[str, typing.Any]]:
-    try:
-        record = json.loads(line)
-    except ValueError:
-        return []
-    if not isinstance(record, dict) or recorded_before(path, record, offset):
+    record = decode_row(line)
+    if record is None or recorded_before(path, record, offset):
         return []
     utterances = []
     for event in session_record_format.record_events(engine, [record]):

@@ -107,6 +107,35 @@ def test_select_develop_candidate_skips_unverified_first_attempt(tmp_path: pathl
     assert result.candidate == good
 
 
+@pytest.mark.parametrize(
+    ("newer", "candidate"),
+    [
+        (("in_progress", None), True),
+        (("completed", "cancelled"), True),
+        (("completed", "success"), True),
+        (("completed", "failure"), False),
+        (None, False),
+    ],
+)
+def test_later_run_of_the_commit_does_not_hide_its_first_success(
+    tmp_path: pathlib.Path, newer: tuple[str, str | None] | None, candidate: bool
+) -> None:
+    sha = "a" * 40
+
+    def fake_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+        if argv[:3] == ["gh", "run", "list"]:
+            return _completed(argv, 0, json.dumps([{"databaseId": run_id, "headSha": sha} for run_id in (2, 1)]))
+        if argv[:2] == ["gh", "api"]:
+            attempt = newer if "/runs/2/" in argv[2] else ("completed", "success")
+            if attempt is None:
+                return _completed(argv, 1)
+            return _completed(argv, 0, json.dumps({"status": attempt[0], "conclusion": attempt[1]}))
+        return _completed(argv)
+
+    selected, _ = dotfiles_update._select_develop_candidate(tmp_path, "o/r", "origin/develop", fake_run)  # noqa: SLF001
+    assert selected == (sha if candidate else None)
+
+
 def test_apply_update_runs_once_per_candidate_and_skips_when_no_candidate(tmp_path: pathlib.Path) -> None:
     candidate = "f" * 40
     update_calls: list[list[str]] = []

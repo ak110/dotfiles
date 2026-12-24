@@ -14,6 +14,7 @@ from typing import Any
 
 from agent_toolkit._common import background_priority
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._git import command as _git_command
 
 DEFAULT_PATHS = ("agent-toolkit", "agent-basics")
@@ -200,7 +201,8 @@ def main(argv: list[str] | None = None) -> int:
         until = _parse_time(args.until)
     except ValueError as error:
         _next_action.report_failure(
-            f"失敗: 日時を解釈できない: {error}", next_action="--sinceと--untilをISO 8601で指定して再実行する"
+            f"失敗: 日時を解釈できない: {error}",
+            next_action=for_error(error, known="--sinceと--untilをISO 8601で指定して再実行する"),
         )
         return 2
     if until <= since:
@@ -215,7 +217,9 @@ def main(argv: list[str] | None = None) -> int:
             now=datetime.datetime.now().astimezone(),
         )
     except RuntimeError as error:
-        _next_action.report_failure(f"失敗: {error}", next_action="--repoが対象リポジトリを指していることを確かめて再実行する")
+        _next_action.report_failure(
+            f"失敗: {error}", next_action=for_error(error, known="--repoが対象リポジトリを指していることを確かめて再実行する")
+        )
         return 1
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")

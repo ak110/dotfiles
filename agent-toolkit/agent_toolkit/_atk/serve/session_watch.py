@@ -10,6 +10,7 @@ import typing
 from agent_toolkit._atk.serve import session_delegations
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX, as_text
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.record_rows import decode_row
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
 lazy from agent_toolkit._common import watch_observer
 
@@ -41,7 +42,7 @@ def _is_user_record(record: dict[str, typing.Any], engine: str) -> bool:
 
 SummaryFields = tuple[str | None, str | None, bool | None, str | None]
 
-_USER_MARKER = '"user"'
+_USER_MARKER = b'"user"'
 
 
 def _codex_parent_thread_id(payload: dict[str, typing.Any]) -> str | None:
@@ -72,14 +73,12 @@ class _SummaryScan:
     def done(self) -> bool:
         return self.first_visible_user_seen and self._identified()
 
-    def wants(self, line: str) -> bool:
+    def wants(self, line: bytes) -> bool:
         if self.done:
             return False
         return not self._identified() or _USER_MARKER in line
 
-    def feed(self, record: typing.Any) -> None:
-        if not isinstance(record, dict):
-            return
+    def feed(self, record: dict[str, typing.Any]) -> None:
         if self.first_timestamp is None and isinstance(record.get("timestamp"), str):
             self.first_timestamp = record["timestamp"]
         if self.engine == "claude":
@@ -137,7 +136,6 @@ def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) ->
 
     全件で保持する選別メタ情報だけを返し、表示本文は選択後に`first_user_message`で取得する。
     行は要約と子セッションIDのどちらかが結果を変え得る場合だけJSONとして解析する。
-    文字コードは要約側が不正なバイトを置換して読み、子セッションIDの側はUTF-8として復号できる行だけを使う。
     記録を読み取れない場合は、要約の発話の有無を`None`、子セッションIDを空集合とする。
 
     記録単位の値を加える時は、記録を別に開く関数を足さずこの走査へ加える。値ごとに開くと、起動直後や単発の`list`の
@@ -153,19 +151,11 @@ def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) ->
             for raw in stream:
                 if collector is None and summary.done:
                     break
-                try:
-                    line = raw.decode("utf-8")
-                    decodable = True
-                except UnicodeDecodeError:
-                    line = raw.decode("utf-8", errors="replace")
-                    decodable = False
-                summary_wants = summary.wants(line)
-                delegation_wants = collector is not None and decodable and collector.wants(line)
+                summary_wants = summary.wants(raw)
+                delegation_wants = collector is not None and collector.wants(raw)
                 if not summary_wants and not delegation_wants:
                     continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
+                if (record := decode_row(raw)) is None:
                     continue
                 if summary_wants:
                     summary.feed(record)
@@ -181,13 +171,9 @@ def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) ->
 def first_user_message(path: pathlib.Path, engine: str) -> str | None:
     summary = _SummaryScan(engine, include_message=True)
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
+        with path.open("rb") as stream:
             for line in stream:
-                if _USER_MARKER not in line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
+                if _USER_MARKER not in line or (record := decode_row(line)) is None:
                     continue
                 summary.feed(record)
                 if summary.first_visible_user_seen:
@@ -199,15 +185,11 @@ def first_user_message(path: pathlib.Path, engine: str) -> str | None:
 
 def has_user_message(path: pathlib.Path, engine: str) -> bool | None:
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
+        with path.open("rb") as stream:
             for line in stream:
-                if _USER_MARKER not in line:
+                if _USER_MARKER not in line or (record := decode_row(line)) is None:
                     continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(record, dict) and _is_user_record(record, engine):
+                if _is_user_record(record, engine):
                     return True
     except OSError:
         return None

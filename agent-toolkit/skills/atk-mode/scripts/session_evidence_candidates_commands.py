@@ -7,13 +7,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_read_predicate
+from agent_toolkit._common.bash_tokens import bash_tokens
 from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.shell_quoting import QuotingScanner as _QuotingScanner
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from session_evidence_extract import _ENV_ASSIGNMENT, _SHELL_NAMES, _basename, _json_object, _shell_tokens
-
-_SHELL_OPERATOR_CHARS = frozenset(";&|<>()\n")
-
 
 _CHECK_COMMANDS = frozenset(
     {
@@ -267,59 +264,12 @@ class _ShellToken(NamedTuple):
     operator: bool
 
 
-_DOUBLE_QUOTE_ESCAPABLE = frozenset('$`"\\\n')
-
-
 def _shell_command_tokens(command: str) -> list[_ShellToken] | None:
-    scanner = _QuotingScanner(command)
-
-    pieces: list[tuple[str, bool] | None] = []
-    while scanner.index < len(command):
-        char = command[scanner.index]
-        quote_before = scanner.quote
-        escaped_before = scanner.escaped
-        if scanner.consume_quoted():
-            if escaped_before:
-                if quote_before == '"' and char not in _DOUBLE_QUOTE_ESCAPABLE:
-                    pieces.append(("\\" + char, False))
-                elif char != "\n":
-                    pieces.append((char, False))
-            elif scanner.escaped:
-                pass
-            elif quote_before is not None and scanner.quote is None:
-                pieces.append(("", False))
-            else:
-                pieces.append((char, False))
-            continue
-        if char in {"'", '"'}:
-            pieces.append(("", False))
-            scanner.enter_quote(char)
-            continue
-        scanner.index += 1
-        if char == "\n":
-            pieces.append((char, True))
-        elif char.isspace():
-            pieces.append(None)
-        elif char in _SHELL_OPERATOR_CHARS:
-            pieces.append((char, True))
-        elif char == "#" and (not pieces or pieces[-1] is None or pieces[-1][1]):
-            break
-        else:
-            pieces.append((char, False))
-    if scanner.quote is not None or scanner.escaped:
+    try:
+        tokens = bash_tokens(command)
+    except ValueError:
         return None
-    tokens: list[_ShellToken] = []
-    current: list[tuple[str, bool]] = []
-    for piece in [*pieces, None]:
-        operator = None if piece is None else piece[1]
-        if current and operator != current[0][1]:
-            tokens.append(_ShellToken("".join(text for text, _ in current), current[0][1]))
-            current = []
-        if piece is not None:
-            current.append(piece)
-    if not tokens:
-        return None
-    return tokens
+    return [_ShellToken(token.value if token.operator else token.literal, token.operator) for token in tokens] or None
 
 
 def _is_negative_search_command(tokens: list[_ShellToken], exit_code: int) -> bool:

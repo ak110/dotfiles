@@ -4,6 +4,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._common import git_invocation
+from agent_toolkit._common.bash_invocations import extract_bash_invocations
 from agent_toolkit._hooks.pretooluse import shell_checks, shell_checks_git
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _run
@@ -34,9 +35,9 @@ from agent_toolkit._testing.shell_checks_support import _run_git_commit_message_
 def test_git_subcommand_tokens_recognizes_only_the_fixed_commit_wrapper(
     command: str, expected: tuple[str, tuple[str, ...]] | None
 ) -> None:
-    segments = shell_checks.extract_execution_segments(command)
+    segments = extract_bash_invocations(command)
     assert len(segments) == 1
-    assert shell_checks.git_subcommand_tokens(segments[0]) == expected
+    assert shell_checks.git_subcommand_tokens(segments[0].segment) == expected
 
 
 @pytest.mark.parametrize("tool_name", ["Bash", "exec_command"])
@@ -154,5 +155,5 @@ def test_stash_warns_only_when_another_worktree_can_share_it(command: str, warne
     ],
 )
 def test_git_global_options_returns_the_commit_target_of_the_wrapper(command: str, expected: tuple[str, ...] | None) -> None:
-    segments = shell_checks.extract_execution_segments(command)
-    assert git_invocation.git_global_options(segments[0]) == expected
+    segments = extract_bash_invocations(command)
+    assert git_invocation.git_global_options(segments[0].segment) == expected

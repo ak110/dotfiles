@@ -48,6 +48,7 @@ from agent_toolkit._atk.wi.lease_owner import owns as owns
 from agent_toolkit._atk.wi.lease_owner import remember as remember
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.display_time import format_display_time
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
@@ -537,7 +538,7 @@ def reconcile(
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         _outcome.report_warning(
             f"processingの所有を確かめられなかった（{type(error).__name__}: {error}）",
-            next_action="同期の状態を確かめ、次の`atk wi list`か`atk status`で再判定させる",
+            next_action=for_error(error, known="同期の状態を確かめ、次の`atk wi list`か`atk status`で再判定させる"),
         )
         return None
     if result.released:

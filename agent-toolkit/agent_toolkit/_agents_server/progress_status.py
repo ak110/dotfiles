@@ -41,8 +41,7 @@ from agent_toolkit._common import (
     state_paths,
     wi_layout,
 )
-from agent_toolkit._common.diagnostic_redaction import exception_guidance
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, exception_guidance
 from agent_toolkit._git import command as git
 
 
@@ -331,11 +330,13 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
             continue
         _tracking, branch = versions.latest_publication(checkout, local_only=True)
         published = _head(checkout)
+        serve_installed = True
         serve_revision = None
         try:
+            serve_installed = serve_config.installed()
             config = serve_config.resolve_config(read_only=True)
             host = {"0.0.0.0": "127.0.0.1", "::": "::1", "localhost": "127.0.0.1"}.get(config.host, config.host)
-            if ipaddress.ip_address(host).is_loopback:
+            if serve_installed and ipaddress.ip_address(host).is_loopback:
                 serve_revision = versions.serve_running(host, config.port)
         except ActionableError, OSError, ValueError:
             pass
@@ -344,7 +345,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
             published,
             published_branch=branch,
             serve_revision=serve_revision,
-            include_serve=True,
+            include_serve=serve_installed,
             agents=(False, None),
         )
         for check in observed:

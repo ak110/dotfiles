@@ -92,15 +92,16 @@ def test_superseded_partial_line_is_recovered_with_position(
         lambda complete: [_truncated_in_text(complete, "完全な応答")],
     ],
 )
-def test_unrecoverable_line_fails_with_line_number(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], rows) -> None:
+def test_unrecoverable_line_is_reported_with_the_rest_read(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], rows
+) -> None:
     complete = _line(1, "response_item", _assistant("完全な応答の本文"), 1)
     path = _rollout(tmp_path, [_line(0, "response_item", _user("依頼"), 0), *rows(complete)])
 
-    assert evidence.main([str(path)]) == 2
-    (event,) = read_jsonl(capsys, raw=True)
-    assert event["kind"] == "error"
-    assert "2行目" in event["text"]
-    assert "2行目" in event["next_action"]
+    assert evidence.main([str(path)]) == 0
+    events = read_jsonl(capsys, raw=True)
+    assert [event["line"] for event in events if event["kind"] == "record-gap"] == [2]
+    assert any(event["kind"] == "user" and event["text"] == "依頼" for event in events)
 
 
 def test_prepare_reports_recovered_lines_apart_from_unconfirmed_scope(
@@ -222,16 +223,16 @@ def test_joined_fragment_is_dropped_and_following_record_is_read(
         lambda complete: complete + _claude("user", "後半", 2),
     ],
 )
-def test_line_that_is_not_a_joined_fragment_still_fails(
+def test_line_that_is_not_a_joined_fragment_is_reported(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], joined
 ) -> None:
     complete = _claude("assistant", _JOINED_TEXT, 1)
     path = _claude_record(tmp_path, [_claude("user", "依頼", 0), joined(complete)])
 
-    assert evidence.main([str(path)]) == 2
-    (event,) = read_jsonl(capsys, raw=True)
-    assert event["kind"] == "error"
-    assert "2行目" in event["text"]
+    assert evidence.main([str(path)]) == 0
+    events = read_jsonl(capsys, raw=True)
+    assert [event["line"] for event in events if event["kind"] == "record-gap"] == [2]
+    assert any(event["kind"] == "user" and event["text"] == "依頼" for event in events)
 
 
 def test_prepare_reports_dropped_fragment_with_complete_version(

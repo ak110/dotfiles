@@ -25,7 +25,7 @@ from agent_toolkit._atk.run_command import atk_script as _atk_script
 from agent_toolkit._atk.worktree_usage import process_activity as _process_activity
 from agent_toolkit._atk.worktree_usage import session_activity as _session_activity
 from agent_toolkit._atk.worktree_usage import worktree_activity as _worktree_activity
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
@@ -254,7 +254,7 @@ def dispatch(args: argparse.Namespace) -> int:
             _print_result(listed)
             return 1 if listed["errors"] else 0
         except (OSError, ValueError) as error:
-            outcome.report_failure(str(error), next_action="指定したリポジトリと登録の保存先・読取権限を確認する")
+            outcome.report_failure(str(error), next_action=for_error(error))
             return 2
     callers = _lane_records.caller_sessions(args.session_id)
     try:
@@ -366,8 +366,7 @@ def dispatch(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, managed_temp.ManagedTempError) as error:
         if isinstance(error, IntegrationStepError):
             _print_result(_with_verification_summary(error.result))
-        next_action = "理由に示された指定か状態を直してから実行してください。登録と残った資源は`atk lane list`で確かめられます"
-        if isinstance(error, ActionableError):
-            next_action = error.next_action
-        outcome.report_failure(str(error), next_action=next_action)
+        outcome.report_failure(
+            str(error), next_action=for_error(error, hint="登録と残った資源は`atk lane list`で確かめられます")
+        )
         return 2

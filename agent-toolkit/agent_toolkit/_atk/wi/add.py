@@ -56,6 +56,7 @@ from agent_toolkit._common import display_time, markdown_headings, session_revie
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import uwi_watch as _uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
@@ -169,7 +170,7 @@ def validate_report_destination(
     except (OSError, ValueError) as error:
         raise WebInputError(
             Check.AUTHORITY.explain("観測用run-skillの報告先を確認できない"),
-            next_action="起動元で実行記録と隔離環境を確認し、元の実行から保存し直す",
+            next_action=for_error(error, hint="直した後は、元の実行から保存し直す"),
         ) from error
     for target in report_targets:
         if not isinstance(target, str):

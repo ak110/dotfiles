@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import private_notes
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 
 _ATTEMPTS = 3
@@ -147,7 +148,7 @@ def release(names: collections.abc.Iterable[str], callers: frozenset[str]) -> li
         except (subprocess.CalledProcessError, OSError, ValueError, SystemExit) as error:
             outcome.report_warning(
                 f"割り当てから外したWIをinboxへ戻せなかった（{'、'.join(names_to_return)}: {error}）",
-                next_action=f"`atk wi return-to-inbox {' '.join(names_to_return)}`を実行してください",
+                next_action=for_error(error, known=f"`atk wi return-to-inbox {' '.join(names_to_return)}`を実行してください"),
                 source="lane-claim-release",
             )
             continue

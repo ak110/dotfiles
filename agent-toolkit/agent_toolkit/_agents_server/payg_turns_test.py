@@ -20,7 +20,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery
 from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._atk import config_resolution
-from agent_toolkit._common import payg_budget, payg_spending
+from agent_toolkit._common import payg_budget, payg_ledgers, payg_spending
 from agent_toolkit._testing import agents_wait_support, legacy_status_files
 from agent_toolkit._testing.agents_server_support_claude import (
     BlockingContinuationClaudeClient,
@@ -60,6 +60,17 @@ def _budget(monkeypatch: pytest.MonkeyPatch, budget: float) -> None:
     monkeypatch.setattr(config_resolution, "payg_budget_status", status)
 
 
+def _charge(monkeypatch: pytest.MonkeyPatch, usd: float) -> None:
+    monkeypatch.setattr(
+        payg_ledgers,
+        "session_charges",
+        lambda engine, sessions, *_args, **_kwargs: {
+            session: payg_ledgers.Charges({session: (_NOW.timestamp(), usd)}, True)
+            for session in sessions & payg_spending.default().ended_sessions(engine)
+        },
+    )
+
+
 def _codex_session(tmp_path: pathlib.Path, provider: str = _PROVIDER) -> state.SessionState:
     return state.SessionState("payg-thread", str(tmp_path), engine="codex", model="gpt-6.2-sol", codex_state_provider=provider)
 
@@ -69,17 +80,17 @@ async def test_codex_payg_turn_reserves_before_start_and_settles_on_completion(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending
 ) -> None:
     _budget(monkeypatch, 100.0)
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 3.0})
+    _charge(monkeypatch, 3.0)
     client = _TierClient()
     async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         session = _codex_session(tmp_path)
         await manager._start_turn(session, "続ける", cast(Any, client))
     assert session.payg_turn is not None
-    assert spending.reserved_usd("codex", "") == 10.0
+    assert spending.reserved_usd("codex") == 10.0
     session.record_turn_completed()
     assert session.payg_turn is None
-    spending.settle()
-    assert spending.reserved_usd("codex", "") == 0.0
+    spending.refresh("codex")
+    assert spending.reserved_usd("codex") == 0.0
 
 
 @pytest.mark.asyncio
@@ -92,7 +103,7 @@ async def test_codex_payg_turn_is_not_started_without_budget(
         with pytest.raises(payg_spending.Refused):
             await manager._start_turn(_codex_session(tmp_path), "続ける", cast(Any, client))
     assert not [method for method, _ in client.requests if method == "turn/start"]
-    assert spending.reserved_usd("codex", "") == 0.0
+    assert spending.reserved_usd("codex") == 0.0
 
 
 @pytest.mark.asyncio
@@ -114,9 +125,9 @@ async def test_codex_turn_not_sent_releases_the_reservation(
         with pytest.raises(OSError, match="送信前"):
             await manager._start_turn(session, "続ける", cast(Any, client))
     assert session.payg_turn is None
-    assert spending.reserved_usd("codex", "") == 10.0
-    spending.settle()
-    assert spending.reserved_usd("codex", "") == 0.0
+    assert spending.reserved_usd("codex") == 10.0
+    spending.refresh("codex")
+    assert spending.reserved_usd("codex") == 0.0
 
 
 @pytest.mark.asyncio
@@ -129,11 +140,11 @@ async def test_codex_subscription_turn_does_not_touch_the_wallet(
         session = _codex_session(tmp_path, provider="openai")
         await manager._start_turn(session, "続ける", cast(Any, client))
     assert session.payg_turn is None
-    assert spending.reserved_usd("codex", "") == 0.0
+    assert spending.reserved_usd("codex") == 0.0
 
 
 async def _launch_claude(
-    backend: claude.ClaudeServerManager, tmp_path: pathlib.Path, session_id: str | None
+    backend: claude.ClaudeServerManager, tmp_path: pathlib.Path, session_id: str | None, connection_kind: Any = "payg"
 ) -> state.SessionState:
     return await backend._start_owned_task(
         "開始",
@@ -145,7 +156,7 @@ async def _launch_claude(
         launch_kind="delegate",
         excluded_candidates=frozenset(),
         turn_seq=1,
-        connection_kind="payg",
+        connection_kind=connection_kind,
     )
 
 
@@ -176,8 +187,28 @@ async def test_claude_payg_start_reserves_and_releases_on_launch_failure(
                 await launch
         else:
             assert (await launch).payg_turn is not None
-    spending.settle()
-    assert spending.reserved_usd("claude", "") == (0.0 if fails else 10.0)
+    spending.refresh("claude")
+    assert spending.reserved_usd("claude") == (0.0 if fails else 10.0)
+
+
+@pytest.mark.asyncio
+async def test_claude_turn_on_another_connection_closes_the_payg_period(tmp_path, monkeypatch, spending) -> None:
+    _budget(monkeypatch, 100)
+    turn = config_resolution.open_payg_turn(
+        "claude", launch="s", turn="1", model="opus", role="delegate", session_id="claude-session"
+    )
+    spending.end(turn, "finished")
+    left: list[str] = []
+    monkeypatch.setattr(spending, "leave", left.append)
+
+    async def start(*_args: Any, **_kwargs: Any) -> state.SessionState:
+        return state.SessionState("claude-session", str(tmp_path), engine="claude")
+
+    async with claude.ClaudeServerManager(client_factory=lambda _options: None) as backend:
+        monkeypatch.setattr(backend, "_start_reserved_task", start)
+        for session_id, kind in (("claude-session", "payg"), ("claude-session", "inherit"), (None, "inherit")):
+            await _launch_claude(backend, tmp_path, session_id, kind)
+    assert left == ["claude-session"]
 
 
 @pytest.mark.asyncio
@@ -194,8 +225,8 @@ async def test_claude_ambiguous_initial_query(tmp_path, monkeypatch, spending, s
         monkeypatch.setattr(backend, "_start_reserved_task", start)
         with pytest.raises(error):
             await _launch_claude(backend, tmp_path, session_id)
-    spending.settle()
-    assert spending.reserved_usd("claude", "") == 10
+    spending.refresh("claude")
+    assert spending.reserved_usd("claude") == 10
 
 
 @pytest.mark.asyncio
@@ -223,8 +254,8 @@ async def test_claude_next_query_releases_only_before_dispatch(tmp_path, monkeyp
         backend._channels[session.session_id] = channel
         with pytest.raises(error or claude.SessionOwnerGoneError):
             await backend.send_message(session, "続行")
-    spending.settle()
-    assert spending.reserved_usd("claude", "") == (10 if error and dispatched else 0)
+    spending.refresh("claude")
+    assert spending.reserved_usd("claude") == (10 if error and dispatched else 0)
 
 
 @pytest.mark.asyncio
@@ -243,8 +274,8 @@ async def test_codex_ambiguous_start_keeps_reservation(tmp_path, monkeypatch, sp
     async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         with pytest.raises(OSError, match="送信後"):
             await manager._start_turn(_codex_session(tmp_path), "続ける", cast(Any, client))
-    spending.settle()
-    assert spending.reserved_usd("codex", "") == 10
+    spending.refresh("codex")
+    assert spending.reserved_usd("codex") == 10
 
 
 @pytest.mark.asyncio
@@ -258,7 +289,7 @@ async def test_recheck_workspace_credits_before_sending_next_turn(tmp_path, spen
         with pytest.raises(ValueError, match="支払い区分"):
             await manager._start_turn(session, "続ける", cast(Any, client))
     assert not [method for method, _ in client.requests if method == "turn/start"]
-    assert spending.reserved_usd("codex", "") == 0
+    assert spending.reserved_usd("codex") == 0
 
 
 async def _running_session(
@@ -311,15 +342,15 @@ async def test_failed_payg_turn_delivers_the_failure_reason(
 @pytest.fixture(name="charged")
 def _charged_fixture(monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending) -> payg_spending.Spending:
     _budget(monkeypatch, 100.0)
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 3.0})
+    _charge(monkeypatch, 3.0)
     monkeypatch.setattr(claude.claude_connection, "outside_order", lambda *_args: False)
     monkeypatch.setattr(claude, "_returns_to_subscription", lambda *_args: False)
     return spending
 
 
 def _reserved(spending: payg_spending.Spending, engine: str = "claude") -> float:
-    spending.settle()
-    return spending.reserved_usd(engine, "")
+    spending.refresh(engine)
+    return spending.reserved_usd(engine)
 
 
 def _claude_session(tmp_path: pathlib.Path, *, held: bool = False) -> state.SessionState:
@@ -523,7 +554,7 @@ async def test_codex_rejected_start_releases_the_reservation(tmp_path, monkeypat
         return response
 
     monkeypatch.setattr(client, "request", reject)
-    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {})
+    _charge(monkeypatch, 0.0)
     session = _codex_session(tmp_path)
     async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         with pytest.raises(JsonRpcResponseError):

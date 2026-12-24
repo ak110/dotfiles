@@ -8,7 +8,14 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import commit_hook_environment, delegated_session, message_format, send_delivery_ids
+lazy from agent_toolkit._common import (
+    commit_hook_environment,
+    config_confirmations,
+    delegated_session,
+    message_format,
+    operation_approvals,
+    send_delivery_ids,
+)
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 lazy from agent_toolkit._hooks import agent_id as _agent_id
@@ -257,39 +264,28 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
 
 
 def _decide_model_settings(payload: dict, command: str, session_id: str, shell: Decision, *, is_codex: bool) -> Decision:
-    changes = setting_changes.protected_changes(command, powershell=payload.get("tool_name") == "PowerShell")
+    actor = _agent_id.resolve_hook_agent_id(payload)
+    config_confirmations.discard(session_id, actor)
+    powershell = payload.get("tool_name") == "PowerShell"
+    changes = setting_changes.protected_changes(command, powershell=powershell)
     if not changes:
         return shell
-    writes = changes.writes
-    tool_use_id = payload.get("tool_use_id")
-    if (
-        not changes.substituted
-        and len(writes) == 1
-        and (
-            approved := config_approvals.consume_for_command(
-                writes[0],
-                command,
-                session_id=session_id,
-                tool_use_id=tool_use_id if isinstance(tool_use_id, str) else "",
-            )
-        )
-    ):
+    pending = setting_changes.unapproved(changes)
+    if not pending:
         return dataclasses.replace(
-            shell, allow=True, context=f"UWI {approved}でユーザーが承認した接続・課金の設定の変更と一致したため通す。"
+            shell,
+            allow=not powershell and setting_changes.is_plain(command),
+            context="接続・課金の設定の変更は、ユーザーが承認したUWIの内容と一致している。",
         )
-    guidance = config_approvals.pace_release_guidance(writes) + config_approvals.unread_key_guidance(writes)
-    # Antigravityのhookは確認を出す応答を持たないため、確認に答える人がいない実行と同じく止める。
+    # Antigravityのhookは確認を出す応答を持たない。確認に答える人がいない実行は、`atk config`が断る。
     # pyfltr: allow-comment(外部制約)
     if is_codex or is_antigravity_payload(payload) or delegated_session.is_delegated(os.environ):
-        return Decision(
-            block=Check.AUTHORITY.explain(
-                "接続・課金の設定または一時指定の変更には、ユーザーの承認が要ります。" + guidance + config_approvals.NEXT_ACTION
-            )
-        )
+        return shell
+    config_confirmations.record(session_id, actor, map(operation_approvals.fingerprint, pending))
     return dataclasses.replace(
         shell,
         ask="接続・課金の設定または一時指定の変更を許可しますか。"
-        + guidance
+        + config_approvals.pace_release_guidance(pending)
         + f"（確認に答える人がいない実行では、エージェントは`atk config {config_approvals.SUBCOMMAND}`で承認のUWIを出す）",
     )
 

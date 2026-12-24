@@ -32,6 +32,7 @@ from agent_toolkit._atk.wi.repo import (
     verify_target_repo_content,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 
 _AGENT_REMOVE_NEXT_ACTION = "削除はユーザーへ依頼する。不要になった項目なら`atk wi reject`で不採用にする"
@@ -63,7 +64,8 @@ def answer_disposition_notes(
         values = {} if raw is None else json.loads(raw)
     except ValueError as exc:
         raise WebInputError(
-            Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"), next_action=_ANSWER_DISPOSITIONS_NEXT
+            Check.MISTAKE.explain("--answer-dispositionsはJSONオブジェクトで指定する"),
+            next_action=for_error(exc, known=_ANSWER_DISPOSITIONS_NEXT),
         ) from exc
     if not isinstance(values, dict):
         raise WebInputError(

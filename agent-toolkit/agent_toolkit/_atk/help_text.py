@@ -186,7 +186,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config approval-request": {
         "summary": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す",
-        "description": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す。\n\n目的: 確認に答える人がいない実行（agents_serverの担当、Codex）でも、ユーザーが承認した接続・課金の設定と一時指定の変更だけを実行できるようにする。工程別のモデルは期間配分の判断が許可の範囲で選ぶため、承認の対象にしない。\n利用場面: `atk config set`の保護対象のキー、`temporary set`・`temporary clear`（claude_weekly_reserveを次回リセットまで外す操作とその解除を除く）、保護対象の`update`を、確認に答える人がいない実行で行う前（hookに拒否されてからでも、承認が要ると分かった時点で先に出してもよい）。\n対象と出力: `--`に続く`atk config`の引数（`update`は標準入力の操作のJSON）と`--reason`から、固定の雛形で本文を組み立て、選択肢「許可する」「許可しない」の質問のUWIをprivate-notesへ保存する。本文は実行するコマンド、変わるキーの現在の実効値と変更後、期限、理由を示す。保存したファイル名と、回答後に実行するコマンドを標準出力へ書く。ユーザーが「許可する」と回答すると、中身（サブコマンド、キー、値、期限、操作）が一致するコマンドを`--scope`の回数までhookが確認なしで通す。\n前提: 承認の要らない操作と解析できない引数は終了コード2で拒否する。\n復元・後始末: 不要になったUWIは`atk wi reject`で終える。回数を使い終えた承認は再び使えない。",
+        "description": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す。\n\n目的: 確認に答える人がいない実行（agents_serverの担当、Codex）でも、ユーザーが承認した接続・課金の設定と一時指定の変更だけを実行できるようにする。工程別のモデルは期間配分の判断が許可の範囲で選ぶため、承認の対象にしない。\n利用場面: `atk config set`の保護対象のキー、`temporary set`・`temporary clear`（claude_weekly_reserveを次回リセットまで外す操作とその解除を除く）、保護対象の`update`を、確認に答える人がいない実行で行う前（`atk config`に断られてからでも、承認が要ると分かった時点で先に出してもよい）。\n対象と出力: `--`に続く`atk config`の引数（`update`は標準入力の操作のJSON）と`--reason`から、固定の雛形で本文を組み立て、選択肢「許可する」「許可しない」の質問のUWIをprivate-notesへ保存する。本文は実行するコマンド、変わるキーの現在の実効値と変更後、期限、理由を示す。保存したファイル名と、回答後に実行するコマンドを標準出力へ書く。ユーザーが「許可する」と回答すると、中身（サブコマンド、キー、値、期限、操作）が一致する変更を`--scope`の回数まで`atk config`が確認なしで保存する。\n前提: 承認の要らない操作と解析できない引数は終了コード2で拒否する。\n復元・後始末: 不要になったUWIは`atk wi reject`で終える。回数を使い終えた承認は再び使えない。",
         "epilog": "実行例:\n\n  atk config approval-request --reason '締切前の修正に従量課金を使う' -- temporary set codex_payg_weekly_budget_usd 30 --until 2030-01-01T12:00:00+09:00\n  atk config approval-request --reason 'Claudeの従量課金の週予算を決める' -- set claude_payg_weekly_budget_usd 50",
     },
     "atk config snapshot": {
@@ -445,7 +445,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk trial-worktree finish": {
         "summary": "試行用worktreeの使用を終え、処分条件を満たせば回収する",
-        "description": "試行用worktreeの使用を終え、処分条件を満たせば回収する。\n\n目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n利用場面: 試行の消費工程（検証、結果の受領、採点など）がすべて終わったとき。\n対象と出力: 位置引数にcreateが返した32桁の16進IDまたは登録済みの作成先パスを受け取り、回収結果をJSONで返す。\n前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未統合の合成コミットを捨ててよいときだけ指定する。--discardで記録した状態から後で変わった内容は保持する。--holdで作った試行は--consumedが必要。\n復元・後始末: 保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。",
+        "description": "試行用worktreeの使用を終え、処分条件を満たせば回収する。\n\n目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n利用場面: 試行の消費工程（検証、結果の受領、採点など）がすべて終わったとき。\n対象と出力: 位置引数にcreateが返した32桁の16進IDまたは登録済みの作成先パスを受け取り、回収結果をJSONで返す。--discardで変更・未追跡ファイル・未統合のcommitのある試行を回収した時は、30日間の控えのref・期限・復元のコマンドをarchiveで返す（無視対象のファイルとサブモジュール内の変更は控えに含めない）。\n前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未統合の合成コミットが要らないときだけ指定する。--discardで記録した状態から後で変わった内容は保持する。--holdで作った試行は--consumedが必要。\n復元・後始末: 誤って回収した内容は、archiveのrestoreのコマンドで取り出す。未commitだった内容は控えのcommitの中身にあり、ステージ済みの内容が作業中と違えばその第2親にある。保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。",
         "epilog": "実行例:\n\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <作成先の絶対パス> --consumed --discard",
     },
     "atk worktree-stash": {

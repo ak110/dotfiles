@@ -213,7 +213,7 @@ def _read_payload(path_b64: str, *, compress: str | None = None, prices_b64: str
     codex_home = host_homes.codex_home()
     # Codexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。 pyfltr: allow-comment(外部制約)
     path, (data, omitted) = read_codex_record(path, codex_home, sessions_models.read_record_tail)
-    records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"))
+    records, broken = session_record_format.parse_records(data)
     engine = (
         "codex" if any(path.resolve().is_relative_to(root.resolve()) for root in codex_record_roots(codex_home)) else "claude"
     )

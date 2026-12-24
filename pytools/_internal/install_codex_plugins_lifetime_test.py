@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agent_toolkit._common import process_tree
 
-from pytools._internal import codex_processes, common, install_codex_plugins, install_codex_plugins_test
+from pytools._internal import codex_processes, install_codex_plugins, install_codex_plugins_test
 
 plugin_env_fixture = install_codex_plugins_test.plugin_env_fixture
 
@@ -45,7 +46,7 @@ def test_plugin_update_reclaims_hook_process_after_reader_start_failure(
         for stream in (child.stdin, child.stdout):
             if stream is not None:
                 rescue.callback(stream.close)
-        rescue.callback(common.stop_owned_process, child)
+        rescue.callback(process_tree.stop_owned_process, child, context="試験")
         return child
 
     def fail_start(_reader: threading.Thread, **_kwargs: Any) -> None:

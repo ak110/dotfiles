@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import datetime
 import json
-import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
+from agent_toolkit._common import record_rows
 from agent_toolkit._common.agy_records import is_agy_entry, normalize_entries
-from agent_toolkit._common.compaction_copies import RowHistory
-from agent_toolkit._common.json_lines import split_joined_line
 
 _Runtime = Literal["claude", "codex", "agy", "opencode"]
 
@@ -21,7 +19,7 @@ class _Record(NamedTuple):
 
     @property
     def raw_entry(self) -> dict[str, Any]:
-        return json.loads(self.text)
+        return record_rows.decode_row(self.text.encode()) or {}
 
 
 class _RecordRecovery(NamedTuple):
@@ -30,7 +28,7 @@ class _RecordRecovery(NamedTuple):
     ordinal: int | None
     entry_type: str | None
     length: int
-    method: Literal["superseded", "zero-filled-skipped", "joined-fragment-superseded", "joined-fragment-lost"] = "superseded"
+    method: str = "superseded"
 
 
 class _RecordLoadFailure(NamedTuple):
@@ -43,6 +41,10 @@ class _RecordLoad(NamedTuple):
     recoveries: tuple[_RecordRecovery, ...] = ()
     failure: _RecordLoadFailure | None = None
     gaps: tuple[_RecordLoadFailure, ...] = ()
+
+    @property
+    def broken_lines(self) -> int:
+        return len(self.gaps) + sum(item.method == "joined-fragment-lost" for item in self.recoveries)
 
 
 def _text_blocks(content: Any) -> list[str]:
@@ -72,11 +74,11 @@ def _detect_runtime(entries: list[dict[str, Any]]) -> _Runtime | None:
         return "opencode"
     if any(is_agy_entry(entry) for entry in entries):
         return "agy"
-    entry_types = {entry.get("type") for entry in entries}
-    if entry_types & {"response_item", "event_msg"}:
+    if any(record_rows.is_codex_item(entry) or record_rows.is_codex_event(entry) for entry in entries):
         return "codex"
+    entry_types = {entry.get("type") for entry in entries}
     if entry_types & {"user", "assistant", "interrupt", "attachment", "queue-operation"} or any(
-        entry.get("isSidechain") is True or "toolUseResult" in entry for entry in entries
+        record_rows.is_sidechain(entry) or "toolUseResult" in entry for entry in entries
     ):
         return "claude"
     return None
@@ -91,66 +93,7 @@ def _analysis_entry(entry: dict[str, Any]) -> dict[str, Any]:
     return entry
 
 
-_PARTIAL_HEAD = re.compile(rb'^\{"timestamp":"[^"]*","ordinal":(\d+),"type":"([^"]+)",')
-
-
-def _superseding_line(broken: bytes, following: list[tuple[int, bytes]]) -> _RecordRecovery | None:
-    """成立しない行が、直後の完全な行の途中までの書き込みであれば対応を返す。
-    Codexのrolloutでは、途中で終わった行（JSONの文字列やUTF-8の多バイト文字の途中で終わった行）の直後に、同じ
-    `ordinal`の完全な行が書かれた記録を観測した。 pyfltr: allow-comment(外部制約)
-    """
-    head = _PARTIAL_HEAD.match(broken)
-    marker = broken.find(b'"payload":')
-    if head is None or marker < 0:
-        return None
-    ordinal, entry_type, body = int(head.group(1)), head.group(2), broken[marker:]
-    for number, line in following:
-        if not line.strip():
-            continue
-        candidate = _PARTIAL_HEAD.match(line)
-        start = line.find(b'"payload":')
-        if candidate is None or int(candidate.group(1)) != ordinal or candidate.group(2) != entry_type:
-            return None
-        if start < 0 or not line[start:].startswith(body):
-            return None
-        try:
-            json.loads(line.decode("utf-8"))
-        except ValueError:
-            return None
-        return _RecordRecovery(0, number, ordinal, entry_type.decode("utf-8", "replace"), len(broken))
-    return None
-
-
-def _skipped_zero_filled_lines(
-    broken: tuple[int, bytes], lines: Iterator[tuple[int, bytes]], previous_ordinal: int | None
-) -> tuple[list[_RecordRecovery], tuple[int, bytes]] | None:
-    """OSの異常終了後のCodexのrolloutで、NULの並びに続いて断片だけが残る行を観測した。
-    pyfltr: allow-comment(外部制約)
-    """
-    if previous_ordinal is None or not broken[1].startswith(b"\0"):
-        return None
-    skipped = [broken]
-    for number, value in lines:
-        value = value.removesuffix(b"\n").removesuffix(b"\r")
-        if not value.strip():
-            continue
-        if value.startswith(b"\0"):
-            skipped.append((number, value))
-            continue
-        head = _PARTIAL_HEAD.match(value)
-        if head is None or int(head.group(1)) != previous_ordinal + 1:
-            return None
-        try:
-            json.loads(value.decode("utf-8"))
-        except ValueError:
-            return None
-        entry_type = head.group(2).decode("utf-8", "replace")
-        recoveries = [
-            _RecordRecovery(line, number, previous_ordinal + 1, entry_type, len(raw), "zero-filled-skipped")
-            for line, raw in skipped
-        ]
-        return recoveries, (number, value)
-    return None
+_RECOVERY_METHODS = {"superseded": "superseded", "zero-filled": "zero-filled-skipped"}
 
 
 class _RecordReadError(ValueError):
@@ -164,11 +107,7 @@ def _joined_fragment_recovery(path: Path, number: int, fragment: bytes) -> _Reco
         for other, value in enumerate(stream, start=1):
             if other == number or not value.startswith(fragment):
                 continue
-            try:
-                complete = json.loads(value.removesuffix(b"\n").removesuffix(b"\r").decode("utf-8"))
-            except ValueError:
-                continue
-            if isinstance(complete, dict):
+            if (complete := record_rows.decode_row(value)) is not None:
                 entry_type = complete.get("type")
                 return _RecordRecovery(
                     number,
@@ -181,74 +120,51 @@ def _joined_fragment_recovery(path: Path, number: int, fragment: bytes) -> _Reco
     return _RecordRecovery(number, None, None, None, len(fragment), "joined-fragment-lost")
 
 
-def _iter_record_lines(raw_path: str | None, recoveries: list[_RecordRecovery]) -> Iterator[_Record]:
-    """バイナリ反復を使い、JSON文字列内のU+2028を行区切りとしない。 pyfltr: allow-comment(判断の理由)"""
-    if not raw_path:
-        raise _RecordReadError(_RecordLoadFailure("記録のパスが指定されていない"))
-    path = Path(raw_path)
-    if not path.is_absolute():
-        raise _RecordReadError(_RecordLoadFailure(f"記録のパスが絶対パスでない: {raw_path}"))
+def _recoveries(path: Path, skipped: list[record_rows.Skipped]) -> tuple[_RecordRecovery, ...]:
+    return tuple(
+        _joined_fragment_recovery(path, item.number, item.raw)
+        if item.reason == "joined"
+        else _RecordRecovery(
+            item.number, item.replaced_by, item.ordinal, item.entry_type, len(item.raw), _RECOVERY_METHODS[item.reason]
+        )
+        for item in skipped
+        if item.reason != "unreadable"
+    )
+
+
+def _gaps(skipped: list[record_rows.Skipped]) -> tuple[_RecordLoadFailure, ...]:
+    return tuple(
+        _RecordLoadFailure(f"{item.number}行目を読めない", item.number) for item in skipped if item.reason == "unreadable"
+    )
+
+
+def _iter_records(
+    path: Path, skipped: list[record_rows.Skipped], *, history: record_rows.RowHistory | None = None
+) -> Iterator[_Record]:
     try:
         with path.open("rb") as stream:
-            lines = enumerate(stream, start=1)
-            previous_ordinal: int | None = None
-            for number, raw in lines:
-                raw = raw.removesuffix(b"\n").removesuffix(b"\r")
-                if not raw.strip():
-                    continue
-                try:
-                    line = raw.decode("utf-8")
-                    parsed = json.loads(line)
-                except ValueError as error:
-                    zero_filled = _skipped_zero_filled_lines((number, raw), lines, previous_ordinal)
-                    if zero_filled is not None:
-                        skipped, (number, raw) = zero_filled
-                        recoveries.extend(skipped)
-                    elif raw.startswith(b"\0"):
-                        raise _RecordReadError(_RecordLoadFailure(f"{number}行目を読めない: {error}", number)) from error
-                    elif _PARTIAL_HEAD.match(raw) is None and (joined := split_joined_line(raw)) is not None:
-                        start = joined[0]
-                        recoveries.append(_joined_fragment_recovery(path, number, raw[:start]))
-                        raw = raw[start:]
-                    else:
-                        following = next(
-                            ((n, value.removesuffix(b"\n").removesuffix(b"\r")) for n, value in lines if value.strip()),
-                            None,
-                        )
-                        recovery = _superseding_line(raw, [following] if following is not None else [])
-                        if recovery is None:
-                            raise _RecordReadError(_RecordLoadFailure(f"{number}行目を読めない: {error}", number)) from error
-                        recoveries.append(recovery._replace(line=number))
-                        assert following is not None
-                        number, raw = following
-                        del following
-                    line = raw.decode("utf-8")
-                    parsed = json.loads(line)
-                ordinal = parsed.get("ordinal") if isinstance(parsed, dict) else None
-                previous_ordinal = ordinal if isinstance(ordinal, int) else None
-                if isinstance(parsed, dict):
-                    yield _Record(number, line, _analysis_entry(parsed))
+            for row in record_rows.rows(stream, history=history, skipped=skipped):
+                yield _Record(row.number, row.raw.decode("utf-8", "replace"), _analysis_entry(row.entry))
     except OSError as error:
         raise _RecordReadError(_RecordLoadFailure(f"記録を読み取れない: {error}")) from error
 
 
-def _load_records_checked(raw_path: str | None, *, allow_partial_records: bool = False) -> _RecordLoad:
-    # 部分取得でも正常な全行を解析するため、先に厳密な読み取りを重ねない。 pyfltr: allow-comment(判断の理由)
-    if allow_partial_records and raw_path and Path(raw_path).is_absolute():
-        return _partial_record_load(Path(raw_path))
-    recoveries: list[_RecordRecovery] = []
+def _load_records_checked(raw_path: str | None) -> _RecordLoad:
+    if not raw_path:
+        return _RecordLoad(None, failure=_RecordLoadFailure("記録のパスが指定されていない"))
+    path = Path(raw_path)
+    if not path.is_absolute():
+        return _RecordLoad(None, failure=_RecordLoadFailure(f"記録のパスが絶対パスでない: {raw_path}"))
+    skipped: list[record_rows.Skipped] = []
     try:
-        records = list(_iter_record_lines(raw_path, recoveries))
+        records = list(_iter_records(path, skipped, history=record_rows.RowHistory()))
     except _RecordReadError as error:
         return _RecordLoad(None, failure=error.failure)
-    records = _without_copies(records)
-    normalized = normalize_entries([record.entry for record in records])
-    return _RecordLoad(_with_entries(records, normalized), tuple(recoveries))
-
-
-def _without_copies(records: list[_Record]) -> list[_Record]:
-    history = RowHistory()
-    return [record for record in records if not history.repeats(record.entry)]
+    records = _with_entries(records, normalize_entries([record.entry for record in records]))
+    gaps = _gaps(skipped)
+    if gaps and not records:
+        return _RecordLoad(None, failure=gaps[0])
+    return _RecordLoad(_mark_record_gaps(records, gaps) if gaps else records, _recoveries(path, skipped), gaps=gaps)
 
 
 def _with_entries(records: list[_Record], entries: list[dict[str, Any]]) -> list[_Record]:
@@ -258,54 +174,7 @@ def _with_entries(records: list[_Record], entries: list[dict[str, Any]]) -> list
     ]
 
 
-def _partial_record_load(path: Path) -> _RecordLoad:
-    try:
-        with path.open("rb") as stream:
-            lines = [(number, raw.removesuffix(b"\n").removesuffix(b"\r")) for number, raw in enumerate(stream, 1)]
-    except OSError as error:
-        return _RecordLoad(None, failure=_RecordLoadFailure(f"記録を読み取れない: {error}"))
-    records = []
-    recoveries = []
-    gaps = []
-    skipped: set[int] = set()
-    previous_ordinal = None
-    for index, (number, raw) in enumerate(lines):
-        if number in skipped or not raw.strip():
-            continue
-        try:
-            text = raw.decode("utf-8")
-            entry = json.loads(text)
-            if not isinstance(entry, dict):
-                raise ValueError("JSON objectではない")
-        except ValueError as error:
-            following = next(((n, value) for n, value in lines[index + 1 :] if value.strip()), None)
-            replacement = _superseding_line(raw, [following] if following else [])
-            zero = _skipped_zero_filled_lines((number, raw), iter(lines[index + 1 :]), previous_ordinal)
-            if zero is not None:
-                recovered, _ = zero
-                recoveries.extend(recovered)
-                skipped.update(item.line for item in recovered)
-                continue
-            if replacement is not None:
-                recoveries.append(replacement._replace(line=number))
-                continue
-            joined = split_joined_line(raw) if _PARTIAL_HEAD.match(raw) is None else None
-            if joined is None:
-                gaps.append(_RecordLoadFailure(str(error), number))
-                continue
-            start = joined[0]
-            recoveries.append(_joined_fragment_recovery(path, number, raw[:start]))
-            text = raw[start:].decode("utf-8")
-            entry = json.loads(text)
-        ordinal = entry.get("ordinal")
-        previous_ordinal = ordinal if isinstance(ordinal, int) else None
-        records.append(_Record(number, text, _analysis_entry(entry)))
-    records = _without_copies(records)
-    records = _with_entries(records, normalize_entries([record.entry for record in records]))
-    return _RecordLoad(_mark_record_gaps(records, gaps), tuple(recoveries), gaps=tuple(gaps))
-
-
-def _mark_record_gaps(records: list[_Record], gaps: list[_RecordLoadFailure]) -> list[_Record]:
+def _mark_record_gaps(records: list[_Record], gaps: tuple[_RecordLoadFailure, ...]) -> list[_Record]:
     previous = 0
     marked = []
     for record in records:

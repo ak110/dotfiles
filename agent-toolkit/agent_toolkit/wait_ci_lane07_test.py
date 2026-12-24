@@ -35,9 +35,9 @@ def test_gitlab_pipeline_list_includes_same_project_downstream(monkeypatch) -> N
         commands.append(command)
         return responses.pop(0)
 
-    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", fake_run)
+    monkeypatch.setattr(wait_ci_forge, "run_forge_json_command", fake_run)
 
-    runs = wait_ci._glab_pipeline_list(
+    runs = wait_ci.glab_pipeline_list(
         "gitlab.example.com/group/project",
         "refs/heads/main",
         "a" * 40,

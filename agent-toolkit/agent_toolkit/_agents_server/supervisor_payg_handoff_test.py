@@ -97,4 +97,4 @@ async def test_payg_orchestrator_start_shares_running_turn(
         assert session.payg_turn is not None
         rows = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
         assert [row["status"] for row in rows if row["session_id"] == identifier] == ["running"]
-        assert spending.reserved_usd("claude", "") == 10.0
+        assert spending.reserved_usd("claude") == 10.0

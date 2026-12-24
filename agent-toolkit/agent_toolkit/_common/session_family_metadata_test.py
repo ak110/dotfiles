@@ -45,19 +45,16 @@ def test_metadata_matches_checked_jsonl_boundary(tmp_path: Path, ending: bytes, 
     path.write_bytes(ending.join(lines) + ending)
     loaded = _load_records_checked(str(path))
     meta = _scan_record_metadata(path)
-    assert meta.failure == loaded.failure
-    if loaded.records is None:
-        assert meta.record_count == 0
-        assert not meta.child_ids
-        assert meta.runtime is None
-        return
+    assert loaded.records is not None and loaded.failure is None
+    assert [gap.line for gap in loaded.gaps] == ([2, 4] if isinstance(damage, bytes) else [2])
+    assert meta.failure == loaded.gaps[0]
     assert meta.record_count == len(loaded.records)
     assert meta.recoveries == loaded.recoveries
-    assert [record.line for record in loaded.records] == ([3, 6] if damage else [3])
+    assert [record.line for record in loaded.records] == ([3, 6] if isinstance(damage, str) else [3])
     assert meta.runtime == "codex"
     assert meta.start == datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
     assert meta.start_value == meta.end_value == "2026-10-01T00:00:00Z"
-    if damage:
+    if isinstance(damage, str):
         assert meta.recoveries[0].line == 4 and meta.recoveries[0].superseded_by == 6
 
 
@@ -151,15 +148,18 @@ def test_zero_filled_fragments_are_excluded_between_consecutive_ordinals(tmp_pat
         pytest.param([b'{"type":"user"}', *_FRAGMENTS, _codex_line(4)], 2, id="previous-without-ordinal"),
     ],
 )
-def test_zero_filled_fragments_fail_when_gap_cannot_be_ruled_out(tmp_path: Path, lines: list[bytes], failure_line: int) -> None:
+def test_zero_filled_fragments_are_reported_when_gap_cannot_be_ruled_out(
+    tmp_path: Path, lines: list[bytes], failure_line: int
+) -> None:
     path = tmp_path / "rollout-zero.jsonl"
     path.write_bytes(b"\n".join(lines) + b"\n")
     loaded = _load_records_checked(str(path))
-    assert loaded.failure is not None and loaded.failure.line == failure_line
-    assert _scan_record_metadata(path).failure == loaded.failure
+    assert loaded.records
+    assert loaded.gaps[0].line == failure_line
+    assert _scan_record_metadata(path).failure == loaded.gaps[0]
 
 
-def test_metadata_discards_ids_before_late_failure(tmp_path: Path) -> None:
+def test_metadata_keeps_ids_before_unreadable_row(tmp_path: Path) -> None:
     path = tmp_path / "rollout-broken.jsonl"
     write_jsonl(
         path,
@@ -172,12 +172,12 @@ def test_metadata_discards_ids_before_late_failure(tmp_path: Path) -> None:
         stream.write(b"\xff\n")
     meta = _scan_record_metadata(path)
     assert meta.failure is not None and meta.failure.line == 3
-    assert not meta.record_id and not meta.child_ids
-    assert meta.start is None and meta.record_count == 0
+    assert meta.record_id == "codex:parent" and meta.child_ids == ("child",)
+    assert meta.record_count == 2
 
 
 @pytest.mark.parametrize("mode", ["subagent", "session"])
-def test_family_preserves_failure_line_separately_from_reference(tmp_path: Path, mode: str) -> None:
+def test_family_reads_the_rest_of_a_damaged_child(tmp_path: Path, mode: str) -> None:
     parent = tmp_path / "parent.jsonl"
     timestamp = "2026-10-01T00:00:00Z"
     entries = [codex_tool_use_entry(timestamp, "start", "child"), codex_tool_result_entry(timestamp, "start", "child")]
@@ -196,9 +196,6 @@ def test_family_preserves_failure_line_separately_from_reference(tmp_path: Path,
         return child, "claude"
 
     collected, unresolved = _collect_records(str(parent), loaded.records, session_resolver=resolve)
-    assert len(collected) == 1
-    assert len(unresolved) == 1
-    failure = unresolved[0]
-    assert failure.line == (0 if mode == "subagent" else 2)
-    assert failure.failure_line == 2
-    assert failure.reason and "2行目" in failure.reason
+    assert not unresolved
+    assert [len(item.records) for item in collected] == [len(entries), 1]
+    assert [[gap.line for gap in item.gaps] for item in collected] == [[], [2]]

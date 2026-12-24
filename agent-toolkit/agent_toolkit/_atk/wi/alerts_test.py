@@ -107,7 +107,7 @@ def _gitlab_schedule_api(endpoints: list[str]) -> alerts.GlabApiFn:
 
 def test_collect_new_alerts_reports_schedule_failure_hidden_by_later_pipeline(tmp_path: pathlib.Path) -> None:
     endpoints: list[str] = []
-    branch_pipelines = [{"id": 437860, "status": "running"}, {"id": 437813, "status": "failed"}]
+    branch_pipelines = [{"id": 437860, "status": "running"}, {"id": 437813, "status": "failed", "source": "schedule"}]
     result = alerts.collect_new_alerts(
         "gitlab.example.com/group/sub/repo",
         "develop",
@@ -150,6 +150,22 @@ def test_collect_gitlab_ci_failures_only_when_latest_failed() -> None:
     failed = [{"id": 2, "status": "failed", "web_url": "u", "sha": "abc12345"}]
     result = alerts.collect_gitlab_ci_failures("owner/repo", "master", ci_list_fn=lambda _r, _b: failed)
     assert [alert.keys for alert in result] == [("gitlab-pipeline:2",)]
+
+
+@pytest.mark.parametrize(
+    ("newest", "reported"),
+    [
+        ({"status": "running"}, True),
+        ({"status": "canceled"}, True),
+        ({"status": "success", "source": "schedule"}, True),
+        ({"status": "success"}, False),
+        ({"status": "manual"}, False),
+    ],
+)
+def test_gitlab_failure_is_reported_until_a_later_pipeline_concludes(newest: dict[str, object], reported: bool) -> None:
+    pipelines = [{"id": 3, **newest}, {"id": 2, "status": "failed"}]
+    result = alerts.collect_gitlab_ci_failures("owner/repo", "master", ci_list_fn=lambda _r, _b: pipelines)
+    assert [alert.keys for alert in result] == ([("gitlab-pipeline:2",)] if reported else [])
 
 
 def test_resolve_target_branch_paths() -> None:

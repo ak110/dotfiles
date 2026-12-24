@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import datetime
-import json
 import logging
 from typing import Any
 
-from agent_toolkit._common import claude_usage_limit, session_record_paths
+from agent_toolkit._common import claude_usage_limit, record_rows, session_record_paths
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
@@ -40,14 +39,8 @@ def retry_usage_limit(session_id: str, retry: dict[str, Any], *, started_at: str
         record = session_record_paths.find_session_record(session_id)
         if record is None or record.engine != "claude" or len(record.paths) != 1:
             return None
-        with record.paths[0].open(encoding="utf-8") as lines:
-            for line in lines:
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(event, dict):
-                    continue
+        with record.paths[0].open("rb") as lines:
+            for event in (row.entry for row in record_rows.rows(lines)):
                 if event.get("type") == "assistant":
                     matched = None
                 if event.get("type") != "system" or event.get("subtype") != "api_error":
@@ -72,7 +65,7 @@ def retry_usage_limit(session_id: str, retry: dict[str, Any], *, started_at: str
                     or not 0 <= delay < initial_delay
                 ):
                     matched = None
-    except (OSError, UnicodeError) as exc:
+    except OSError as exc:
         _LOG.debug("claude_retry_record_unavailable session_id=%s error_type=%s", session_id, type(exc).__name__)
         return None
     except ValueError:

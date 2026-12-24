@@ -685,7 +685,7 @@ def _execute_step(step: _StepSpec) -> tuple[_StepResult, list[str], float]:
             changed=False,
             reason=f"{type(error).__name__}: {error}",
             detail=sync_report.truncate_tail(traceback.format_exc()),
-            reclaim_failed=isinstance(error, (common.ProcessReclaimError, process_tree.ReclaimError)),
+            reclaim_failed=isinstance(error, process_tree.ReclaimError),
         )
         return failure, [], time.monotonic() - started_at
     if not isinstance(ret, post_apply_outcome.PostApplyOutcome):

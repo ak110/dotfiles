@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import datetime
-import json
 import logging
 import pathlib
 from typing import Any
@@ -27,6 +26,7 @@ from agent_toolkit._agents_server.state import (
 )
 from agent_toolkit._agents_server.state_publication import add_lifecycle_listener, add_terminal_listener
 from agent_toolkit._common import (
+    record_rows,
     record_tail,
     recorded_process,
     runtime_identity,
@@ -195,13 +195,13 @@ class ManagerBase:
         engine = context["record_engine"]
         try:
             for line in record_tail.lines_from_end(pathlib.Path(context["record_path"])):
-                entry = json.loads(line)
-                if isinstance(entry, dict) and (model := runtime_identity.observed_model(entry, engine)):
+                entry = record_rows.decode_row(line)
+                if entry is not None and (model := runtime_identity.observed_model(entry, engine)):
                     return engine, model
-        except OSError, UnicodeError, json.JSONDecodeError:
+        except OSError:
             _LOG.warning(
                 "助言依頼用の委譲元モデルを解決できないため、この起動では助言依頼の通知を省きます: session_id=%s。"
-                "記録%sの読取権限と、UTF-8のJSON Linesとして読めるかを確認してください",
+                "記録%sの読取権限を確認してください",
                 launcher,
                 context["record_path"],
                 exc_info=True,

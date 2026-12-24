@@ -50,11 +50,15 @@ def test_heavy_scenarios_disable_whole_test_timeout_and_light_ones_keep_default(
     ["agent_toolkit._atk.git_sync_interleaving_test", "agent_toolkit._atk.loop.message_box_interleaving_test"],
 )
 def test_git_sync_interleavings_run_only_when_selected(module_name, monkeypatch):
-    for name in ("agent_toolkit._atk.git_sync_interleaving_test", module_name):
+    modules = {"agent_toolkit._atk.git_sync_interleaving_test", module_name}
+    for name in modules:
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.delenv(_GIT_SYNC_MODE, raising=False)
     with pytest.raises(pytest.skip.Exception):
-        importlib.import_module(module_name)
+        importlib.import_module(module_name).pytest_generate_tests(None)
+    for name in modules:
+        monkeypatch.delitem(sys.modules, name)
     monkeypatch.setenv(_GIT_SYNC_MODE, "all")
     module = importlib.import_module(module_name)
+    module.pytest_generate_tests(None)
     assert _TIMEOUT in module.pytestmark and _CPU_LIMIT in module.pytestmark

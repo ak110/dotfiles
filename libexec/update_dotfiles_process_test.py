@@ -10,6 +10,7 @@ import typing
 
 import psutil
 import pytest
+from agent_toolkit._common import process_tree
 from agent_toolkit._testing import late_descendant, process_state
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
@@ -32,8 +33,6 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402
     from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
     from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402
-
-    from pytools._internal import common  # noqa: E402
 
 
 @pytest.mark.parametrize(("text", "expected"), [("0", None), ("5", 5)])
@@ -83,7 +82,7 @@ def test_run_git_pull_invocation_environment_and_decoding(monkeypatch: pytest.Mo
     assert environments[0]["MISE_AUTO_INSTALL"] == "0"
     argv = calls[0]
     assert argv[argv.index("-c") + 1] == "submodule.recurse=false"
-    assert argv.index("-c") < argv.index("pull")
+    assert argv.index("-c") < argv.index("fetch")
     assert encodings == ["utf-8"]
 
 
@@ -149,7 +148,7 @@ def test_transport_recovery_preserves_terminal_and_explicit_unlimited_wait(
     monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(isatty=lambda: interactive))
     assert update_dotfiles_process.run_git_pull(1, 4, timeout=timeout, remote_url="git@github.com:example/dotfiles.git") == 0
     assert len(calls) == 1
-    assert "pull" in calls[0]
+    assert "fetch" in calls[0]
     assert not any("insteadOf" in argument for argument in calls[0])
 
 
@@ -321,7 +320,7 @@ def test_git_pull_closes_real_pipes_after_detached_descendant_timeout(
         assert libc.prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER pyfltr: allow-comment(外部制約)
         cleanup.callback(restore_subreaper)
         process = cleanup.enter_context(
-            common.process_scope(
+            process_tree.process_scope(
                 [sys.executable, "-c", child_code, str(pid_path)],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

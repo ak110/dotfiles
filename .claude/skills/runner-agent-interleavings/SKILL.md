@@ -26,25 +26,9 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として動く（依頼のない場面は間引かない）。
 通常の範囲の所要は約3分と推定する（全範囲の1組あたりのCPU時間0.14秒から求めた）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲の組の数は次のとおりである。
-全部で29,522組である。
+全範囲は29,522組である（「停止が期限を過ぎる追送」の2,568組は推定）。
 「停止が期限を過ぎる追送」を足す前の26,954組は、2026年12月24日に、負荷平均20〜30の12コアのホストで優先度を最も低くして140分、CPU時間は63分だった。
 負荷のないホストの所要は測っておらず、CPU時間に近い1時間余りと推定する。
-
-| 場面 | 組 |
-| --- | --- |
-| 最初の依頼だけ | 24 |
-| すぐ読まれる追送、預かる追送 | 各2,280 |
-| しばらく読まれない追送 | 2,568 |
-| 読まれずに残る追送 | 2,628 |
-| 停止が期限を過ぎる追送 | 2,568（推定） |
-| 交代 | 2,352 |
-| process-loopの交代: 追送と同時 | 4,692 |
-| process-loopの交代: 追送を受け取った後 | 1,080 |
-| process-loopの交代: 追送をまだ読まない間 | 1,112 |
-| process-loopの交代: 後任も替える2つ | 各1,920 |
-| 止める依頼の3つ | 各766 |
-| 待機の3つ | 各600 |
 
 ## 範囲と前提
 
@@ -107,36 +91,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 
 ## 検査が働く証拠
 
-変異は、変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
-
-- `resend-taken`: 会話の記録を見ずに、送った後の追送を送り直す。
-  期待する失敗は性質1である。
-- `drop-late-send`: 終わった担当に残る依頼を、仕事と数えない。
-  期待する失敗は性質4である。
-- `leave-open-on-close`: 破棄の時に、残りの依頼へ断りを返さない。
-  期待する失敗は性質2である。
-- `drop-previous-result`: 次のturnを始める前に、終わったturnの結果を残さない。
-  期待する失敗は性質3である。
-- `forget-conversation`: 交代で替わった会話の一覧を残さない。
-  期待する失敗は性質3である。
-- `settle-steered`: 実行中のturnへ足した追送を、読まれたと確かめる前に済みにする。
-  期待する失敗は性質2である。
-- `hide-waiting-replacement`: 始まる前の交代を持つ担当を、実行中と数えない。
-  期待する失敗は性質6である。
-- `silent-failed-opening`: 応答を待たずに受け付けた起動と交代の失敗を知らせない。
-  期待する失敗は性質2である。
-- `consume-before-print`: 待機が、出力の前に受け取りの印を付ける。
-  期待する失敗は性質6である。
-- `drop-last-turn`: 前の会話の最後のturnの追送を、新しい会話の依頼に載せない。
-  期待する失敗は性質7である。
-- `carry-earlier-generations`: 会話の替わり目を見ずに、担当が受け取った全ての追送を載せる。
-  期待する失敗は性質7である。
-- `refuse-unread-on-replacement`: 交代で止めたturnが読まなかった追送を、新しい会話へ渡さずに断る。
-  期待する失敗は性質2である。
-- `serve-late-replacement`: 後から届いた交代を、次のrunnerに任せずに始める。
-  期待する失敗は性質8である。
-- `fail-on-close`: エンジンの停止が失敗したら、残りを止められるかを見ずに例外で終わる。
-  期待する失敗は性質5である。
+変異の名前・ねらい・破れる性質は、`uv run --frozen python scripts/run_interleaving_mutants.py --list`で出す。
+`--list`を名前に替えると、その変異を当てて検出を確かめる。
 
 交代で終わるrunnerの後を、資格情報を渡されたrunnerが常駐より先に継ぐことは、プロセスをまたぐ待ちなので範囲の外である（`agents_db_test.py`と`runner_replacement_test.py`が確かめる）。
 

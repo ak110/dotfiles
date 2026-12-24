@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import json
 import pathlib
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import (
     config_defaults,
@@ -21,6 +21,7 @@ from agent_toolkit._common import (
     env_values,
     model_catalog,
     payg_budget,
+    payg_spending,
     runtime_environment,
     usage_observation,
     usage_settings,
@@ -126,7 +127,8 @@ class SettingsSnapshot(TypedDict):
     publisher_here: NotRequired[str]
     protected: secret_values.Screen
     migration_notices: list[dict[str, str]]
-    payg_protocol: Literal[1]
+    payg_protocol: int
+    payg_reserved: dict[str, float]
     payg_budget: dict[str, payg_budget.BudgetSnapshot]
     provider_warnings: list[dict[str, str]]
     usage: list[dict[str, Any]]
@@ -219,7 +221,8 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
         "repository_scopes": _repository_scopes(),
         "protected": secret_values.screen(secret_values.collect()),
         "migration_notices": config_local_migration.notices(),
-        "payg_protocol": 1,
+        "payg_protocol": payg_budget.WALLET_PROTOCOL,
+        "payg_reserved": {engine: payg_spending.default().reserved_usd(engine) for engine in payg_budget.ENGINES},
         "payg_budget": {engine: _payg_display(engine) for engine in payg_budget.ENGINES},
         "provider_warnings": codex_provider_check.provider_warnings(
             {

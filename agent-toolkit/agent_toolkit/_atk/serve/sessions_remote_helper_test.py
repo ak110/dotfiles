@@ -469,8 +469,8 @@ async def test_half_of_a_cut_emoji_on_a_remote_host_keeps_its_list_readable(tmp_
 
     entries, warnings = await sessions.list_sessions(context)
 
-    assert listed["ok"] and {entry["first_user_message"] for entry in listed["entries"]} == {"無事な発話", "切れた?"}
-    assert {entry.first_user_message for entry in entries} == {"無事な発話", "切れた?"}
+    assert listed["ok"] and {entry["first_user_message"] for entry in listed["entries"]} == {"無事な発話", "切れた\ufffd"}
+    assert {entry.first_user_message for entry in entries} == {"無事な発話", "切れた\ufffd"}
     assert not warnings
 
 

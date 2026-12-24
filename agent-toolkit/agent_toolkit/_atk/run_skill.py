@@ -47,7 +47,7 @@ from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import run_skill_state as _run_state
@@ -136,7 +136,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 raise ValueError(Check.MISTAKE.explain("--resumeのスキルが元の実行と一致しない"))
         except (OSError, ValueError) as error:
             _outcome.report_failure(
-                str(error), next_action="ログの実行識別子と保存した入力を確認し、--resume <RUN_ID>で再実行する"
+                str(error), next_action=for_error(error, hint="直した後は、`--resume <RUN_ID>`で実行し直す")
             )
             return 2
         scope = skill_modes.invocation_scope(saved_skill, record.input.arguments)
@@ -190,7 +190,7 @@ def _dispatch_once(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         _outcome.report_failure(
             f"観測用run-skillを起動できない: {error}",
-            next_action="通常と別の試行用HOME・状態領域・Gitキューを指定する",
+            next_action=for_error(error, hint="通常と別の試行用HOME・状態領域・Gitキューを指定する"),
         )
         return 2
     args.isolated_private_notes = notes
@@ -202,7 +202,7 @@ def _dispatch_once(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         _outcome.report_failure(
             f"観測用run-skillを続行できない: {error}",
-            next_action="起動時の実行記録と隔離環境を確認する",
+            next_action=for_error(error),
         )
         return 2
     finally:
@@ -333,7 +333,11 @@ def _dispatch_with_log(
             run_skill_isolation.check_cwd(repo_root, notes)
         except ValueError as error:
             return _log_preflight_failure(
-                args, log, "isolation-cwd", str(error), next_action="試行領域内の作業ディレクトリを指定する"
+                args,
+                log,
+                "isolation-cwd",
+                str(error),
+                next_action=for_error(error, known="試行領域内の作業ディレクトリを指定する"),
             )
     _write_header(log, repo_root=repo_root, args=args)
     for (engine, model, effort), reason in excluded:
@@ -341,9 +345,7 @@ def _dispatch_with_log(
     try:
         _remove_expired_logs(_state_paths.state_dir() / _LOG_DIRNAME, now=time.time())
     except (OSError, ValueError) as error:
-        return _log_preflight_failure(
-            args, log, "log-sweep", str(error), next_action="run-skill/runsの実行記録とログの保存先を確認して再実行する"
-        )
+        return _log_preflight_failure(args, log, "log-sweep", str(error), next_action=for_error(error))
     lock = filelock.FileLock(
         str(
             _lock_path(

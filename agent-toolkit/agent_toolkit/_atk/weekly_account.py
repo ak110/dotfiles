@@ -10,6 +10,7 @@ from agent_toolkit._atk.wi import add, layout
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_TYPE_UWI
 from agent_toolkit._common import plugin_manifest, private_notes, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.next_action import for_error
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SKIP_REPORT_SECONDS = 24 * 60 * 60
@@ -88,5 +89,6 @@ def skip(reason: str) -> None:
         session_review.write(path, {**record, "reported": True})
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         outcome.report_warning(
-            f"週次の見送りを報告できない: {redact_secrets(str(error))}", next_action="次の見送りで再試行します。操作は不要です"
+            f"週次の見送りを報告できない: {redact_secrets(str(error))}",
+            next_action=for_error(error, known="次の見送りで再試行します。操作は不要です"),
         )
