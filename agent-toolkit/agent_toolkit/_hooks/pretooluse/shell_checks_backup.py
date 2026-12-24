@@ -144,5 +144,5 @@ def _remote_scripts(command: str, cwd: str) -> list[str]:
 
 def _warn_backup_copy_outside_temp(command: str, cwd: str = "") -> str | None:
     if _local_backup_copy(command) or any(_local_backup_copy(script) for script in _remote_scripts(command, cwd)):
-        return _llm_notice(BACKUP_COPY_OUTSIDE_TEMP, tag=_WARN_TAG, subject=command, removable_cause=True)
+        return _llm_notice(BACKUP_COPY_OUTSIDE_TEMP, tag=_WARN_TAG, subject=command)
     return None

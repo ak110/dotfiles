@@ -115,7 +115,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         append_stop_log(session_id, "run_skill_report_check_error", {**checked, "error": str(error)})
-        return "notify_user", _notice(SKILL_TRIAL_SAVE_TARGET_MISSING, tag="warn", removable_cause=True)
+        return "notify_user", _notice(SKILL_TRIAL_SAVE_TARGET_MISSING, tag="warn")
     confirmed_unsynced = False
     name = ""
     try:
@@ -137,6 +137,5 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     reason = _notice(
         skill_report_unsaved(playbook=str(completion_playbook_path())),
         tag="warn",
-        removable_cause=True,
     )
     return "notify_user", reason

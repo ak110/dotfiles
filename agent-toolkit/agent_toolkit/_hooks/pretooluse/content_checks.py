@@ -60,7 +60,6 @@ def _collect_edit_operation_warnings(
             boundary_warning = _llm_notice(
                 trailing_tool_boundary(path=display_path),
                 tag=_WARN_TAG,
-                removable_cause=True,
             )
     candidates = [
         _warn_mojibake(tool_name, fields, subject=display_path),
@@ -80,7 +79,6 @@ def _warn_mojibake(tool_name: str, fields: list[tuple[str, str]], *, subject: st
         return _llm_notice(
             notice_render.replacement_character(tool_name=tool_name, field=field, value=value, position=position),
             tag=_WARN_TAG,
-            removable_cause=True,
             subject=subject,
         )
     return None
@@ -104,6 +102,5 @@ def _check_ps1_eol(tool_name: str, fields: list[tuple[str, str]], file_path: str
         return _llm_notice(
             powershell_line_endings(tool_name=tool_name, field=field, path=file_path),
             tag=_WARN_TAG,
-            removable_cause=True,
         )
     return None

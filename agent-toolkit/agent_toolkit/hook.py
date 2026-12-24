@@ -192,7 +192,6 @@ def _failure_response(
             f"agent-toolkitの自動処理{subcommand}で想定外のエラーが起きた: {type(error).__name__}: {error}。"
             "この診断は元の操作の成否を示さない。",
             tag="warn",
-            removable_cause=False,
             fix=(
                 "元の操作は、成否を確かめて続けてください。自動処理の不具合は、直せる範囲ならその場で直し、"
                 "直せなければ`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従ってください。"
@@ -318,7 +317,6 @@ def _invoke_module(
             warning = _notice_formatter("hook")(
                 input_warning,
                 tag="warn",
-                removable_cause=False,
                 fix=recover_from_failure(
                     component="ホストが渡すセッションID",
                     evidence="hook入力の診断",

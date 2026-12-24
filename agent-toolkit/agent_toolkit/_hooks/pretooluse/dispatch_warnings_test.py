@@ -1,6 +1,5 @@
 """dispatch_warningsの契約テスト。"""
 
-import json
 import pathlib
 import textwrap
 
@@ -8,7 +7,6 @@ import pytest
 
 from agent_toolkit import hook
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
-from agent_toolkit._hooks.pretooluse.decision import Decision
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.pretooluse_support import (
     _additional_context,
@@ -84,48 +82,6 @@ def test_second_removable_warning_is_suppressed(tmp_path: pathlib.Path) -> None:
     assert "CRLF" in _additional_context(first)
     assert _additional_context(second) == ""
     assert second.stderr == ""
-
-
-def test_irremovable_warning_does_not_advance_removable_repeat_count(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-
-    def emit_controlled_warning(_tool_name: str, tool_input: dict, _cwd: str) -> Decision:
-        notice = pretooluse._llm_notice(  # noqa: SLF001
-            "controlled warning",
-            tag=pretooluse._WARN_TAG,  # noqa: SLF001
-            fix="retry",
-            removable_cause=bool(tool_input["removable"]),
-        )
-        return Decision(context=notice)
-
-    monkeypatch.setattr(pretooluse, "_decide_edit_tool", emit_controlled_warning)
-
-    def run(removable: bool) -> int:
-        return pretooluse.main(
-            json.dumps(
-                {
-                    "tool_name": "SyntheticEdit",
-                    "tool_input": {"removable": removable},
-                    "session_id": "dispatch-mixed-removability",
-                }
-            )
-        )
-
-    irremovable = run(False)
-    first_removable = run(True)
-    second_removable = run(True)
-
-    captured = capsys.readouterr()
-    assert irremovable == 0
-    assert first_removable == 0
-    assert second_removable == 0
-    assert "この通知は同一セッションで2件目である" not in captured.out
-    assert captured.out.count("controlled warning") == 1
-    assert captured.err == ""
 
 
 def test_masked_clock_warning_is_left_to_successful_display():

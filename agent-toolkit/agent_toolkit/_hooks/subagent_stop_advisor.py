@@ -36,7 +36,6 @@ def main(payload_text: str) -> int:
         reason = _notice(
             SUBAGENT_EMPTY_RESULT,
             tag="warn",
-            removable_cause=True,
         )
         emit_response({"systemMessage": reason})
         return 0

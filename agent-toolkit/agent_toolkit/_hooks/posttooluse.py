@@ -497,7 +497,7 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         warnings = _agents_server_observations.observe_tool(
             payload, session_id, tool_name, tool_input, moved_to_background=notice_task_id is not None
         )
-        notices.extend(_llm_notice(warning, tag=_WARN_TAG, removable_cause=False) for warning in warnings)
+        notices.extend(_llm_notice(warning, tag=_WARN_TAG) for warning in warnings)
     elif tool_name == "TaskStop":
         response = payload.get("tool_response")
         if (

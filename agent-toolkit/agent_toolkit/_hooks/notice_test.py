@@ -68,13 +68,9 @@ def test_warning_formatter_never_escalates_repetition(monkeypatch: pytest.Monkey
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     format_warning = warning_formatter("test/hook")
 
-    first = format_warning(
-        "warning", fix="retry", cause="same-cause", session_id="session-1", removable_cause=True, escalate_on_repeat=True
-    )
+    first = format_warning("warning", fix="retry", cause="same-cause", session_id="session-1")
     record_delivery(first)
-    second = format_warning(
-        "warning", fix="retry", cause="same-cause", session_id="session-1", removable_cause=True, escalate_on_repeat=True
-    )
+    second = format_warning("warning", fix="retry", cause="same-cause", session_id="session-1")
 
     assert "retry" in first
     assert second == ""
@@ -86,14 +82,14 @@ def test_warning_formatters_reject_missing_or_empty_fix(fix: str) -> None:
     format_notice = formatter("test/hook")
 
     with pytest.raises(ValueError):
-        format_warning("警告本文", fix=fix, cause="empty", session_id="session-1", removable_cause=False)
+        format_warning("警告本文", fix=fix, cause="empty", session_id="session-1")
     with pytest.raises(ValueError):
-        format_notice("警告本文", tag="warn", fix=fix, removable_cause=False)
+        format_notice("警告本文", tag="warn", fix=fix)
     with pytest.raises(ValueError):
-        format_notice("警告本文", tag="warn", removable_cause=False)
+        format_notice("警告本文", tag="warn")
     with pytest.raises(TypeError):
         format_warning(  # type: ignore[call-arg]
-            "警告本文", cause="missing", session_id="session-1", removable_cause=False
+            "警告本文", cause="missing", session_id="session-1"
         )
 
 
@@ -108,8 +104,6 @@ def test_repeated_warning_keeps_action_in_the_first_notice_only(monkeypatch: pyt
             "警告本文\n対処は本文中の別の表記で書かれている。",
             tag="warn",
             fix="対象を直して再実行する。",
-            removable_cause=True,
-            escalate_on_repeat=True,
         )
 
     messages = []
@@ -127,11 +121,9 @@ def test_warning_formatter_separates_causes_and_sessions(monkeypatch: pytest.Mon
     format_warning = warning_formatter("test/hook")
 
     for _ in range(3):
-        record_delivery(
-            format_warning("warning", fix="retry", cause="first-cause", session_id="session-1", removable_cause=True)
-        )
-    other_cause = format_warning("warning", fix="retry", cause="second-cause", session_id="session-1", removable_cause=True)
-    other_session = format_warning("warning", fix="retry", cause="first-cause", session_id="session-2", removable_cause=True)
+        record_delivery(format_warning("warning", fix="retry", cause="first-cause", session_id="session-1"))
+    other_cause = format_warning("warning", fix="retry", cause="second-cause", session_id="session-1")
+    other_session = format_warning("warning", fix="retry", cause="first-cause", session_id="session-2")
     record_delivery(other_cause)
     record_delivery(other_session)
 
@@ -141,54 +133,11 @@ def test_warning_formatter_separates_causes_and_sessions(monkeypatch: pytest.Mon
     assert len(read_state("session-2")["notice_fingerprints"]) == 1
 
 
-def test_warning_formatter_omits_repeat_note_for_irremovable_cause(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    format_warning = warning_formatter("test/hook")
-
-    messages = []
-    removable_messages = []
-    for _ in range(3):
-        message = format_warning("warning", fix="retry", cause="fixed-cause", session_id="session-1", removable_cause=False)
-        messages.append(message)
-        record_delivery(message)
-    for _ in range(3):
-        message = format_warning(
-            "warning", fix="retry", cause="other-cause", session_id="session-1", removable_cause=True, escalate_on_repeat=True
-        )
-        removable_messages.append(message)
-        record_delivery(message)
-
-    assert "この通知は同一セッションで" not in messages[0]
-    assert messages[1:] == ["", ""]
-    assert "この通知は同一セッションで" not in removable_messages[0]
-    assert removable_messages[1:] == ["", ""]
-
-
-def test_removable_warning_does_not_escalate_without_explicit_choice(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    format_warning = warning_formatter("test/hook")
-
-    messages = []
-    for _ in range(2):
-        message = format_warning("警告本文", fix="retry", cause="same", session_id="session-1", removable_cause=True)
-        messages.append(message)
-        record_delivery(message)
-
-    assert messages[1] == ""
-
-
-def test_formatter_rejects_warn_without_removability() -> None:
-    format_notice = formatter("test/hook")
-
-    with pytest.raises(ValueError):
-        format_notice("warning", tag="warn", fix="retry")
-
-
 def test_notice_lifecycle_separates_subjects_and_releases_resolved_causes() -> None:
     format_warning = warning_formatter("test/hook")
 
     def warn(body: str = "対象A") -> str:
-        message = format_warning(body, fix="retry", cause="same", session_id="lifecycle", removable_cause=True)
+        message = format_warning(body, fix="retry", cause="same", session_id="lifecycle")
         record_delivery(message)
         return message
 
@@ -211,7 +160,7 @@ def test_identical_warning_text_keeps_distinct_operation_subjects() -> None:
     format_notice = formatter("test/operation")
 
     def warn(subject: str) -> str:
-        message = format_notice("診断が破棄される", tag="warn", fix="診断を保持する", removable_cause=True, subject=subject)
+        message = format_notice("診断が破棄される", tag="warn", fix="診断を保持する", subject=subject)
         record_delivery(message)
         return message
 
@@ -224,11 +173,11 @@ def test_identical_warning_text_keeps_distinct_operation_subjects() -> None:
 def test_formatting_is_not_delivery_but_system_message_is(capsys) -> None:
     warning = warning_formatter("pure")
     with notice_cycle("pure", "operation", "main"):
-        text = warning("警告", fix="確認せよ", cause="cause", session_id="pure", removable_cause=True)
+        text = warning("警告", fix="確認せよ", cause="cause", session_id="pure")
         assert not read_state("pure").get("notice_fingerprints")
         emit_response({"systemMessage": text})
         assert read_state("pure")["notice_fingerprints"]
-        assert not warning("警告", fix="確認せよ", cause="cause", session_id="pure", removable_cause=True)
+        assert not warning("警告", fix="確認せよ", cause="cause", session_id="pure")
     assert not capsys.readouterr().err
 
 
@@ -260,7 +209,7 @@ def test_explicit_resolution_keeps_other_actor_and_cause() -> None:
 
 def test_discarded_candidate_can_be_delivered_on_next_invocation(capsys) -> None:
     warning = warning_formatter("discarded-candidate")
-    arguments = {"fix": "取得する", "cause": "unread", "session_id": "discarded-candidate", "removable_cause": True}
+    arguments = {"fix": "取得する", "cause": "unread", "session_id": "discarded-candidate"}
     begin_delivery()
     first = warning("取得案内", **arguments)
     begin_delivery()
@@ -282,7 +231,6 @@ def test_counted_warning_shows_repeat_count_until_the_cause_is_resolved() -> Non
             fix="対処の操作",
             cause="same-cause",
             session_id=session_id,
-            removable_cause=True,
             fingerprint_input=target,
             count_repeats=counted,
         )
@@ -311,7 +259,6 @@ def test_undelivered_warning_is_not_counted_and_uncounted_sources_keep_the_text(
             fix="対処の操作",
             cause="other-cause",
             session_id=session_id,
-            removable_cause=True,
             fingerprint_input=target,
             count_repeats=counted,
         )
@@ -331,7 +278,7 @@ def test_repeat_count_ignores_the_subject_fingerprint_of_the_cause() -> None:
     with notice_cycle("notice-repeat-subject", "pretooluse", "main"):
 
         def _check_same_rule(subject: str) -> str:
-            text = format_notice("警告本文", fix="対処の操作", tag="warn", subject=subject, removable_cause=True)
+            text = format_notice("警告本文", fix="対処の操作", tag="warn", subject=subject)
             record_delivery(text)
             return text
 
@@ -349,7 +296,6 @@ def test_treated_cause_is_not_reported_as_untreated_on_the_next_repeat() -> None
             fix="対処の操作",
             cause="reset-cause",
             session_id=session_id,
-            removable_cause=True,
             fingerprint_input=target,
             count_repeats=True,
         )

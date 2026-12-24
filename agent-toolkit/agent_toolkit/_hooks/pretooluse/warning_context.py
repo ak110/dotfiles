@@ -60,7 +60,7 @@ def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキ
                 problem=problem, operation_denied=operation_denied, error_type=error_type
             )
             output_budget.shrink_codex(field, limit - notice_bytes(item) - 2)
-            return "\n\n".join(filter(None, (field.inline(), format_notice(item, tag="warn", removable_cause=False))))
+            return "\n\n".join(filter(None, (field.inline(), format_notice(item, tag="warn"))))
 
         if not session_id:
             return unavailable("session")
@@ -74,7 +74,7 @@ def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキ
             output_budget.shrink_codex(field, limit - reference_bytes - 2)
             saved = field.saved()
             path = directory / f"codex-pretooluse-notices-{hashlib.sha256(saved.encode('utf-8')).hexdigest()}.md"
-            reference = format_notice(notice_render.codex_notice_reference(path=str(path)), tag="warn", removable_cause=False)
+            reference = format_notice(notice_render.codex_notice_reference(path=str(path)), tag="warn")
             if reference:
                 output_budget.save_if_missing(path, saved, atomic_write)
         except (OSError, ValueError, managed_temp.ManagedTempError) as error:

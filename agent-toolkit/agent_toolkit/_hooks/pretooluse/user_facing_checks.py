@@ -61,7 +61,6 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
                 _llm_notice(
                     user_facing_language(field_name=name),
                     tag="warn",
-                    removable_cause=True,
                 )
             )
             break

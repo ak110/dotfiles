@@ -130,7 +130,6 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
                     _llm_notice(
                         bash_completion_record_failed(),
                         tag="warn",
-                        removable_cause=False,
                     )
                 )
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
@@ -386,8 +385,6 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
                     notice,
                     tag=_WARN_TAG,
                     fix="設定画面で非公開の語の一覧を確認してください。",
-                    removable_cause=True,
-                    escalate_on_repeat=False,
                 )
             )
     return Decision(notices=tuple(warnings))

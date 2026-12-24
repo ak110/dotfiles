@@ -382,7 +382,6 @@ def test_codex_context_keeps_bodies_when_details_cannot_be_saved(
         long = notice.formatter("fixture")(
             "確認: 実行状況を確認する。",
             tag="warn",
-            removable_cause=False,
             fix="保存済みの状態を読み戻す。",
             details="診断" * 1300,
         )
@@ -407,7 +406,7 @@ def test_explicit_fix_stays_when_notices_are_merged_over_the_total(
     body = "この是正の処置前の記録がありません。必要な応急処置は止めません。"
     fix = "原因と再発防止の方針を、既存の作業記録に残してください。処置後に確認する点は、予定を記入してください。"
     with message_format.record_generated() as generated:
-        correction = notice.formatter("fixture")(body, fix=fix, tag="warn", removable_cause=False)
+        correction = notice.formatter("fixture")(body, fix=fix, tag="warn")
         others = [llm_notice(f"同じ欄の別の通知{index}:" + "X" * length, "fixture") for index in range(1 if codex else 5)]
     merged = "\n\n".join([*others, correction])
     if codex:

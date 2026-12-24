@@ -117,7 +117,6 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
             ),
             tag=_WARN_TAG,
             subject=command,
-            removable_cause=True,
             count_repeats=True,
         )
     if saw_atk:
@@ -212,6 +211,5 @@ def _warn_windows_drive_letter_path(command: str, *, is_codex: bool) -> str | No
     return _llm_notice(
         git_bash_path(entries=found),
         tag=_WARN_TAG,
-        removable_cause=True,
         subject=command,
     )

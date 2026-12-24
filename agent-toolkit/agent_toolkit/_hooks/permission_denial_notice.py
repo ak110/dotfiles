@@ -138,7 +138,6 @@ def next_notice(payload: dict, session_id: str) -> str:
     return _warn(
         permission_denial(main_agent=is_main_agent_context(payload), retry=retry, tool_name=denied_tool),
         tag="warn",
-        removable_cause=False,
     )
 
 

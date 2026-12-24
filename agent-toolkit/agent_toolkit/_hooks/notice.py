@@ -434,9 +434,6 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
         *,
         tag: str = default_tag,
         fix: str | None = None,
-        removable_cause: bool | None = None,
-        escalate_on_repeat: bool = False,
-        summary: str | None = None,
         subject: str = "",
         repeat_identity: str | None = None,
         details: str = "",
@@ -451,8 +448,6 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
         if subject:
             cause += "|" + hashlib.sha256(subject.encode("utf-8")).hexdigest()
         if tag == _WARN_TAG:
-            if removable_cause is None:
-                raise ValueError("warn通知のremovable_causeは真偽値で指定する必要がある")
             if fix is None:
                 raise ValueError("warn通知のfixは空文字列以外で指定する必要がある")
             session_id = _warning_context.get("session_id")
@@ -461,9 +456,6 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
                 fix=fix,
                 cause=cause,
                 session_id=session_id if isinstance(session_id, str) else "",
-                removable_cause=removable_cause,
-                escalate_on_repeat=escalate_on_repeat,
-                summary=summary,
                 repeat_identity=repeat_identity,
                 details=details,
                 count_repeats=count_repeats,
@@ -515,9 +507,6 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
         fix: str | None = None,
         cause: str,
         session_id: str,
-        removable_cause: bool,
-        escalate_on_repeat: bool = False,
-        summary: str | None = None,
         fingerprint_input: str | None = None,
         repeat_identity: str | None = None,
         details: str = "",
@@ -530,7 +519,6 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
             raise TypeError("warn通知にはfixが必要です")
         if fix is None or not fix.strip():
             raise ValueError("warn通知のfixは空文字列以外で指定する必要がある")
-        del removable_cause, escalate_on_repeat, summary
         return _claim_notice(
             session_id,
             hook_id,

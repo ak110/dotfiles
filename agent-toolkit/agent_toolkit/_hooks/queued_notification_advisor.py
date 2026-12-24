@@ -86,7 +86,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             ],
             agent_tasks=agent_tasks,
         )
-        text = _notice(item, removable_cause=True, summary=item.body)
+        text = _notice(item)
         if text:
             stage_delivery(
                 text, session_id, _SESSION_STATE_KEY, _DELIVERED, json.dumps(sorted(notified | keys)), merge_snapshot=True

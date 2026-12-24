@@ -124,7 +124,7 @@ def check_shared_stash_creation(command: str) -> str | None:
                 continue
             if _stash_help_only(args):
                 continue
-        return _llm_notice(GIT_STASH_SHARED, tag="warn", removable_cause=True)
+        return _llm_notice(GIT_STASH_SHARED, tag="warn")
     return None
 
 
@@ -266,7 +266,7 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | N
                 continue
             notice = git_autosquash_ambiguous(flag=flag, oid=subject, revise=bool(revise))
             if revise:
-                return _llm_notice(notice, tag="warn", removable_cause=True), False
+                return _llm_notice(notice, tag="warn"), False
             return _block_notice(notice, check=Check.MISTAKE), True
     return None
 
@@ -324,7 +324,6 @@ def _git_commit_warning(messages: Iterable[str]) -> str | None:
     return _llm_notice(
         git_commit_guidance(violations=violations),
         tag="warn",
-        removable_cause=True,
     )
 
 

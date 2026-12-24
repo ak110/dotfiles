@@ -176,5 +176,5 @@ def _warn_container_root_bind_mount(command: str) -> str | None:
                 writable |= fields.get("type") == "bind" and not readonly
         if not writable or user is not None and user.split(":", 1)[0] not in {"root", "0"}:
             continue
-        return _llm_notice(CONTAINER_WRITABLE_HOST_MOUNT, tag=_WARN_TAG, subject=command, removable_cause=True)
+        return _llm_notice(CONTAINER_WRITABLE_HOST_MOUNT, tag=_WARN_TAG, subject=command)
     return None

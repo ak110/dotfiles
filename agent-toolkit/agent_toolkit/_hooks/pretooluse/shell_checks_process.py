@@ -430,5 +430,5 @@ def _self_matching_pgrep(source: str, command: str) -> str | None:
         except re.error:
             continue
         if matches_itself:
-            return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn", removable_cause=True)
+            return _llm_notice(PROCESS_SEARCH_MATCHES_SELF, tag="warn")
     return None

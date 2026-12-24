@@ -268,7 +268,6 @@ def test_structured_denial_defers_notice_receipts_until_injection(tmp_path, monk
             fix="確認せよ",
             cause="cause",
             session_id=session_id,
-            removable_cause=True,
         )
         notice.stage_delivery(warning, session_id, "operation_skill_delivered_agents", "read-guidance:test", "main")
         return Decision(block="拒否理由", notices=(warning,))

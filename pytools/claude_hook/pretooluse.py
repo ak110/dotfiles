@@ -85,7 +85,6 @@ def main(payload_text: str) -> int:
                             " | ".join(body for body, _ in warnings),
                             tag="warn",
                             fix=" | ".join(fix for _, fix in warnings),
-                            removable_cause=True,
                         ),
                     }
                 },

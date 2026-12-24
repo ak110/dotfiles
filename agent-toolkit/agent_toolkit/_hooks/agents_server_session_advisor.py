@@ -208,7 +208,7 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
     if not item:
         return "approve", ""
     identity = json.dumps([item.body, item.fix, sorted((child, seq) for child, (seq, _) in awaiting.items())])
-    text = _notice(item, removable_cause=True, summary=item.body, repeat_identity=identity if awaiting else None)
+    text = _notice(item, repeat_identity=identity if awaiting else None)
     for child, (turn_seq, _) in awaiting.items():
         stage_delivery(text, session_id, _REPLY_NOTICES, f"{owner_agent_id}:{child}", str(turn_seq), replace=True)
     return "notify", text

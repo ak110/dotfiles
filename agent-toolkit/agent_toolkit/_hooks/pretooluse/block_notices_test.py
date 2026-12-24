@@ -77,8 +77,6 @@ def test_repeated_warning_preserves_normal_operation(capsys: pytest.CaptureFixtu
             fix="入力を直す",
             cause="case",
             session_id="escalated-block",
-            removable_cause=True,
-            escalate_on_repeat=True,
         )
     body = capsys.readouterr().err
     assert not body

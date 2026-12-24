@@ -209,7 +209,7 @@ def _check_bash_option_after_terminator(command: str, session_id: str, actor: st
         name = "search_options"
         template, first = guidance_text(read_state(session_id), actor, name)
         body, _, fix = template.format(label=label, count=len(found), options="、".join(found)).partition("\n")
-        text = _llm_notice(body, fix=fix, tag=_WARN_TAG, subject=command, removable_cause=True)
+        text = _llm_notice(body, fix=fix, tag=_WARN_TAG, subject=command)
         if first:
             stage_delivery(text, session_id, GUIDANCE_STATE, actor, name)
         return text
