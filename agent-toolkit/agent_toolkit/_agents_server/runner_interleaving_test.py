@@ -29,7 +29,14 @@ from agent_toolkit._agents_server import (
     steward,
     wait_output,
 )
-from agent_toolkit._common import agents_db, agents_replacement, agents_replies, session_record_paths
+from agent_toolkit._common import (
+    agents_db,
+    agents_db_reads,
+    agents_replacement,
+    agents_replies,
+    session_record_paths,
+    session_registry,
+)
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
@@ -603,10 +610,16 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         case "hide-waiting-replacement":
             interleaving_mutants.replace(
                 monkeypatch,
-                agents_db,
-                "working",
+                agents_db_reads,
+                "phase",
                 _MUTANT,
-                lambda _original: lambda _connection, selected: selected["state"] in agents_db.OPEN_STATES,
+                lambda _original: (
+                    lambda _connection, selected: (
+                        session_registry.Phase.RUNNING
+                        if selected["state"] in agents_db.OPEN_STATES
+                        else session_registry.Phase.ENDED
+                    )
+                ),
             )
         case "silent-failed-opening":
             interleaving_mutants.replace(
