@@ -43,6 +43,7 @@ description: >
 - 公開する担当は、`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つを、pushの前に実行する。
   CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
   同じtreeでそのチェック自身が成功した記録があれば省ける。
+  `function-hooks-types`は、記録にある版が今の`claude --version`とも同じ時に限る。
 
 ## 読込表
 
