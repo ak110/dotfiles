@@ -9,9 +9,10 @@ import pytest
 
 from agent_toolkit._agents_server import launch_requests, mcp_tools, session_handoff
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk.loop import drain, judgment, supervisor_records
+from agent_toolkit._atk.loop import judgment, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._common import delegated_session, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import manager_conversation
