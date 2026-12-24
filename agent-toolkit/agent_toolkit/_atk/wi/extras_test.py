@@ -163,7 +163,7 @@ def test_local_only_commit_reports_skipped_remote_operations(
     clean = capsys.readouterr().out
     assert "外部編集の差分は無い" in clean
     assert "remoteかupstreamが無いためpushしていない" in clean
-    (notes / "external.txt").write_text("外部編集\n", encoding="utf-8")
+    setup.write_text("外部編集\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "commit"], home=tmp_path)
     edited = capsys.readouterr().out

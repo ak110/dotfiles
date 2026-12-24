@@ -114,7 +114,8 @@ def is_copy(path: str) -> bool:
 
 def pending(notes: Path, filename: str) -> list[str]:
     folder = notes / "attachments" / filename.removesuffix(".md")
-    return sorted(path.name for path in folder.glob("conflict-*") if is_copy(path.name))
+    # 一覧はWIごとに呼ぶため、添付のないWIでディレクトリを読まない。 pyfltr: allow-comment(判断の理由)
+    return sorted(path.name for path in folder.glob("conflict-*") if is_copy(path.name)) if folder.is_dir() else []
 
 
 def next_action(filename: str) -> str:
