@@ -85,6 +85,7 @@ Git上の取り消しだけで稼働環境は戻らない。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`以外のブランチ（implementの一時ブランチ。修正や統合先のmerge後の再pushを含む）: 送るcommitに対する`--review-static`の成功記録が無いときは送信を止め、実行コマンドを示す。
   有効な記録は、HEADが一致し、基点がそのHEADの祖先で統合先に含まれるものとする。
 - `develop`・`master`・`main`・`release/*`・`ci-candidate/*`、ブランチの削除、統合先（`develop`か`origin/develop`）に含まれるcommit、ブランチ以外のrefは`--review-static`の照合対象外とする。
+  `ci-candidate/*`は、`scripts/ci_candidate.py`がpushの前に同じ条件で照合し、記録がなければ検査を動かす。
 
 ## CIで持つ検証
 

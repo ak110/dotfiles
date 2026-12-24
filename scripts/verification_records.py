@@ -125,6 +125,31 @@ def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str
     return seen
 
 
+def integration_refs(repo_root: pathlib.Path) -> list[str]:
+    """統合先を指すローカルとremote追跡のrefのうち、実在するものを返す。  pyfltr: allow-comment"""
+    refs = ("refs/heads/develop", "refs/remotes/origin/develop")
+    return [ref for ref in refs if _git(repo_root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0]
+
+
+def _is_ancestor(repo_root: pathlib.Path, ancestor: str, descendant: str) -> bool:
+    return _git(repo_root, "merge-base", "--is-ancestor", ancestor, descendant).returncode == 0
+
+
+def needs_review_static(repo_root: pathlib.Path, head: str) -> bool:
+    """統合先に入っていないcommitで、`--review-static`の有効な成功記録がないか返す。
+
+    基点が統合先に含まれ、対象の祖先である記録だけを有効とする。
+    pyfltr: allow-comment
+    """
+    refs = integration_refs(repo_root)
+    if any(_is_ancestor(repo_root, head, ref) for ref in refs):
+        return False
+    return not any(
+        base != head and _is_ancestor(repo_root, base, head) and any(_is_ancestor(repo_root, base, ref) for ref in refs)
+        for base in matching_review_static_bases(repo_root, head)
+    )
+
+
 def requires_impact_record(relative_paths: list[str]) -> bool:
     """Pythonファイルまたは役割文書の変更を含むか返す。  pyfltr: allow-comment"""
     return any(
