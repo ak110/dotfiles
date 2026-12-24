@@ -47,6 +47,11 @@ class ActionableError(ValueError):
         return with_next_action(self.reason, self.next_action)
 
 
+def exception_guidance(error: BaseException) -> str:
+    action = f"。{NEXT_ACTION_PREFIX}{error.next_action}" if isinstance(error, ActionableError) else ""
+    return (diagnostic_redaction.exception_excerpt(error) or type(error).__name__) + action
+
+
 def for_error(error: BaseException, *, known: str | None = None, hint: str | None = None) -> str:
     carried: BaseException | None = error
     while carried is not None:

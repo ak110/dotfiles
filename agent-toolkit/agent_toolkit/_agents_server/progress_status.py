@@ -41,8 +41,7 @@ from agent_toolkit._common import (
     state_paths,
     wi_layout,
 )
-from agent_toolkit._common.diagnostic_redaction import exception_guidance
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, exception_guidance
 from agent_toolkit._git import command as git
 
 
