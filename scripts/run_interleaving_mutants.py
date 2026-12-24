@@ -106,6 +106,13 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "settle-steered",
+        "性質2: 受け付けた依頼を実行していない",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[send-unread]",),
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",

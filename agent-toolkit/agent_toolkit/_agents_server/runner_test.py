@@ -398,19 +398,35 @@ def test_agent_stopped_just_before_the_switch_does_not_start_the_next_candidate(
 
 
 @pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("timeout", [0, 0.01])
 def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: float
 ) -> None:
-    """終わりを待たない中断の後に利用上限で断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
+    """終わりを待たないか、待つ時間を過ぎた中断の後に断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
     _refuse_the_first_candidate(monkeypatch)
     monkeypatch.setattr(_LateRefusal, "interrupt", AsyncMock())
+    interrupted = asyncio.Event()
+    interrupt = runner.Runner._interrupt
+
+    async def refused_after_the_interrupt(self: _LateRefusal, session: Any) -> None:
+        await interrupted.wait()
+        await DelayedUnavailableBackend._fail_after_response(self, session)
+
+    async def interrupt_then_refuse(self: runner.Runner, *args: Any, **kwargs: Any) -> None:
+        try:
+            await interrupt(self, *args, **kwargs)
+        finally:
+            interrupted.set()
+
+    monkeypatch.setattr(_LateRefusal, "_fail_after_response", refused_after_the_interrupt)
+    monkeypatch.setattr(runner.Runner, "_interrupt", interrupt_then_refuse)
     accept = runner.Runner._accept
     requests: list[int | None] = []
 
     def stopped_before_the_refusal(self: runner.Runner) -> None:
         if not requests and self.session is not None and not self.session.result_available and not self._opening():
             self.session.turn_id = "turn-1"
-            requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"timeout": 0}))
+            requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"timeout": timeout}))
         accept(self)
 
     monkeypatch.setattr(runner.Runner, "_accept", stopped_before_the_refusal)
@@ -419,7 +435,11 @@ def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
     with agents_db.connect() as connection:
         (request,) = requests
         assert request is not None
-        assert json.loads(agents_db.message(connection, request)["response"])["status"] == "running"
+        response = json.loads(agents_db.message(connection, request)["response"])
+        if timeout == 0:
+            assert response["status"] == "running"
+        else:
+            assert "kill timed out" in response["error"]["message"]
         (report,) = agents_db.pending_reports(connection, [_AGENT])
     assert json.loads(report["body"])["status"] == "failed"
     assert _state()["conv_id"] == "codex-session"

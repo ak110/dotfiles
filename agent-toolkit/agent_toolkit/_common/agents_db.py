@@ -313,9 +313,11 @@ def post(
     dedup_key: str | None = None,
     steward_after: float | None = None,
     plugin_root: str | None = None,
+    resend: bool = False,
 ) -> int | None:
     """依頼を1行足す。同じ`dedup_key`の、未配送と確定していない依頼があれば足さず、その番号を返す。  pyfltr: allow-comment
 
+    `resend`は、結果不明の依頼が会話の記録にないと確かめた時に、未配送と同じに扱う。
     破棄した担当か、ない担当なら、足さずにNoneを返す。
     `plugin_root`は、終わった担当を起動した時の版が扱えない依頼を足す時に、代わりに動かす版とする。
     """
@@ -326,7 +328,8 @@ def post(
         if dedup_key is not None:
             previous = sent(connection, dedup_key)
             if previous is not None:
-                if sent_mark(previous) != "not_delivered" or previous["body"] == REVOKED_BODY:
+                undelivered = {"not_delivered", *(["unconfirmed"] if resend else [])}
+                if sent_mark(previous) not in undelivered or previous["body"] == REVOKED_BODY:
                     return previous["id"]
                 # 渡らなかった追送だけは、同じ配送IDで送り直せるようにする。  # pyfltr: allow-comment
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
@@ -434,14 +437,11 @@ def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None
 
     中断と破棄は、担当が止まって目的を果たしたので、成功として返す。
     """
-    refusal = json.dumps({"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}, ensure_ascii=False)
-    stopped = json.dumps({"status": "interrupted", "kill_requested": True})
-    connection.executemany(
-        "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
-        [
-            (stopped if request["kind"] in STOPS else refusal, now(), request["id"])
-            for request in open_requests(connection, agent_id)
-        ],
+    refusal = {"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}
+    stopped = {"status": "interrupted", "kill_requested": True}
+    _answer(
+        connection,
+        {request["id"]: stopped if request["kind"] in STOPS else refusal for request in open_requests(connection, agent_id)},
     )
 
 
@@ -565,7 +565,10 @@ def delivery_mark(request: sqlite3.Row, response: Mapping[str, Any]) -> Delivery
 
 def sent_mark(request: sqlite3.Row) -> DeliveryMark:
     """保存した追送の、今の配送の状態を返す。  pyfltr: allow-comment"""
-    return "reserved" if request["consumed_at"] is None else delivery_mark(request, json.loads(request["response"]))
+    response = json.loads(request["response"] or "{}")
+    if request["consumed_at"] is None and response.get("delivery") != "steered":
+        return "reserved"
+    return delivery_mark(request, response)
 
 
 def sent(connection: sqlite3.Connection, dedup_key: str) -> sqlite3.Row | None:

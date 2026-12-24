@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     admission,
     adoption,
     caller_credentials,
+    conversation_inputs,
     delivery_records,
     launch_requests,
     managed_interrupt,
@@ -452,12 +453,22 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
             dedup_key=dedup_key,
             steward_after=_steward_after(withheld, saved),
             plugin_root=root,
+            resend=agent is not None and dedup_key is not None and _lost(connection, agent, dedup_key),
         )
     if message_id is not None and agent is not None:
         _spawn_runner(agent_id, root or agent["plugin_root"], withheld)
         return message_id
     known = agent is not None
     raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
+
+
+def _lost(connection: sqlite3.Connection, agent: sqlite3.Row, dedup_key: str) -> bool:
+    """結果不明で終えた前の追送が、終わった担当の会話の記録にないか。  pyfltr: allow-comment"""
+    previous = agents_db.sent(connection, dedup_key)
+    if agent["state"] != "done" or previous is None or agents_db.sent_mark(previous) != "unconfirmed":
+        return False
+    engine = json.loads(agent["row"])["engine"]
+    return conversation_inputs.recorded(engine, agent["conv_id"], previous["id"]) is False
 
 
 def _resupplied(agent: sqlite3.Row, environment: Mapping[str, str]) -> dict[str, str]:

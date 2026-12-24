@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     shared_layout,
     turn_state,
+    unread_sends,
     wait_journal,
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
@@ -87,8 +88,17 @@ class ResumeClaimBusy(ResumeDeferred):
     """backendの再開より前に、別の処理が再開を確保していた。  pyfltr: allow-comment"""
 
 
+def _continuation(text: str, followups: tuple[str, ...]) -> str:
+    """止まった会話を続ける本文に、まだ読まれていない追送を添える。  pyfltr: allow-comment"""
+    return wrap_delivery_body(unread_sends.attach(text, followups))
+
+
 class ManagerResume(manager_registry.ManagerRegistry):
     """孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。"""
+
+    async def _unread_followups(self, session: SessionState) -> tuple[str, ...]:
+        """止まったturnへ届いていて、担当がまだ読んでいない追送を返す。  pyfltr: allow-comment"""
+        return resume_waits.retry_followups(session)
 
     async def _effort_catalog(self, engine: str) -> list[dict[str, Any]]:
         """所有backendが公開するモデル一覧で、Codexの実受理段を確認する。
@@ -278,12 +288,10 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session.claude_api_resume_pending:
             await self._resume_claude_wait(
                 session,
-                wrap_delivery_body(
-                    "直前のturnはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
-                    "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
-                    "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
-                    "接続の切替と最初からの実行は想定外事象として報告しないでください。"
-                ),
+                "直前のturnはClaudeの接続の失敗で止まったため、接続先を切り替えて同じ会話を再開した。"
+                "この会話に残っている操作と成果物が実際の進み具合である。それを確かめて残る作業を続け、所定の返却形式を返してください。"
+                "この会話に操作と成果物が残っていなければ、依頼を最初から実行してください。"
+                "接続の切替と最初からの実行は想定外事象として報告しないでください。",
             )
             return
         if session.codex_provider_resume_pending:
@@ -291,7 +299,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
             assert pending is not None
             try:
                 await self._send_with_resources(
-                    session, wrap_delivery_body(codex_providers.CONTINUE_PROMPT), codex_provider_retry=True
+                    session,
+                    _continuation(codex_providers.CONTINUE_PROMPT, await self._unread_followups(session)),
+                    codex_provider_retry=True,
                 )
             except Exception:  # noqa: BLE001  # 送信失敗時は保留していた結果へ戻す
                 session.clear_hold()
@@ -511,7 +521,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
         async with session.turn_control_lock:
             if session.interrupt_requested or not resume_waits.waits_only_for_children(session):
                 return False
-            prompt = wrap_delivery_body(resume_waits.stopped_wait_notice(session, reason))
+            text = resume_waits.stopped_wait_notice(session, reason)
+            prompt = _continuation(text, await self._unread_followups(session))
             held = resume_waits.HeldTurn.of(session)
             try:
                 await move(session, prompt, finish_on_init_error=False)
@@ -525,19 +536,22 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     session.claude_subscription_retry_at = time.time() + resume_waits.PAYG_CHECK_SECONDS
             else:
                 return True
-        await self._resume_claude_wait(session, prompt)
+        await self._resume_claude_wait(session, text)
         return True
 
-    async def _resume_claude_wait(self, session: SessionState, body: str) -> None:
+    async def _resume_claude_wait(self, session: SessionState, text: str) -> None:
         """CLI内の再試行を所有単位ごと回収し、killと同じ境界で同じ会話を再開する。"""
         async with session.turn_control_lock:
             if session.interrupt_requested or not session.awaiting_auto_resume or session.pending_result is None:
                 return
             pending = session.pending_result
             held = resume_waits.HeldTurn.of(session)
-            prompt = ResumePrompt(body)
-            prompt.deliveries = session.context_deliveries
+            prompt = None
             try:
+                # 止まったCLIが残りの追送を読み始めた後に照合しないよう、先に止める。  # pyfltr: allow-comment
+                await self._backend(session.engine).release_session(session)
+                prompt = ResumePrompt(_continuation(text, await self._unread_followups(session)))
+                prompt.deliveries = session.context_deliveries
                 prompt.context = await run_file_operation(
                     launch_prompts.resource_prefix, prompt.deliveries, "server", SERVER_PLUGIN_ROOT, session.engine, session.cwd
                 )
@@ -574,7 +588,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 if not isinstance(exc, Exception):
                     raise
             finally:
-                prompt.close()
+                if prompt is not None:
+                    prompt.close()
 
     def _checking_recovery(self, session: SessionState) -> bool:
         """解除を待つClaudeの会話で、枠の早い回復を間隔ごとに確かめ始め、確かめている間は真を返す。  pyfltr: allow-comment
@@ -632,7 +647,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if not isinstance(selected, claude_connection.Connection):
             await self._hand_off_claude_wait(session, selected)
             return
-        followups = resume_waits.retry_followups(session)
         after_credits = session.claude_connection == "credits"
         resume_waits.begin_payg_retry(session, selected)
         if after_credits:
@@ -640,11 +654,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
             return
         await self._resume_claude_wait(
             session,
-            wrap_delivery_body(
-                "直前のturnはClaudeの利用上限で中断したが、従量課金の余地が戻ったため、解除を待たずに同じ会話を再開した。\n"
-                + "".join(f"待っている間に届いた追送（未読）:\n{followup}\n" for followup in followups)
-                + "中断前の作業を続け、所定の返却形式を返せ。"
-            ),
+            "直前のturnはClaudeの利用上限で中断したが、従量課金の余地が戻ったため、解除を待たずに同じ会話を再開した。\n"
+            "中断前の作業を続け、所定の返却形式を返せ。",
         )
 
     async def _hand_off_claude_wait(self, session: SessionState, error: configured_model.ChangedModelError) -> None:
@@ -673,10 +684,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
         assert pending_result is not None
         error = pending_result["error"]
         message = error.get("message") if isinstance(error, dict) else None
-        prompt = wrap_delivery_body(
+        prompt = _continuation(
             "直前のturnはモデルの過負荷（serverOverloaded）で中断した。\n"
             f"失敗の内容: {message or 'serverOverloaded'}\n"
             "中断前の作業を続け、所定の返却形式を返せ。",
+            await self._unread_followups(session),
         )
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
@@ -702,15 +714,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
         error = pending_result["error"]
         usage_limit = error.get("usageLimit") if isinstance(error, dict) else None
         limit_type = usage_limit.get("type") if isinstance(usage_limit, dict) else None
-        followups = resume_waits.retry_followups(session)
-        prompt = wrap_delivery_body(
+        text = (
             f"直前のturnは{session.engine}の利用上限（{limit_type or '不明'}）で中断し、解除を待った。\n"
-            + "".join(f"待っている間に届いた追送（未読）:\n{followup}\n" for followup in followups)
-            + "中断前の作業を続け、所定の返却形式を返せ。",
+            "中断前の作業を続け、所定の返却形式を返せ。"
         )
         if session.engine == "claude":
-            await self._resume_claude_wait(session, prompt)
+            await self._resume_claude_wait(session, text)
             return
+        prompt = _continuation(text, await self._unread_followups(session))
         finalize_pending_result(session, touch=False, keep_resume_chain=True)
         try:
             delivery = await self._send_with_resources(session, prompt)

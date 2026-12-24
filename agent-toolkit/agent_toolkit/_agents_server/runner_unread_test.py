@@ -1,0 +1,259 @@
+"""届けた追送を担当が読む前にturnが止まるか終わっても、1回だけ渡すか、未配送を返すことを確かめる。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import pathlib
+from typing import Any
+
+import pytest
+
+from agent_toolkit._agents_server import claude, mcp_tools, runner
+from agent_toolkit._agents_server.runner_test import _AGENT, _create
+from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
+from agent_toolkit._common import agents_db, delivery_class, message_format, session_record_paths
+from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
+from agent_toolkit._testing.delegation_flow_support import _caller as _caller
+from agent_toolkit._testing.runner_support import Engine, Place, conversation, ended, start_explore, until
+from agent_toolkit._testing.runner_support import _place as _place
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+_DONE = "状態: completed\n結果: 完了"
+
+
+def _line(kind: str, text: str) -> str:
+    return json.dumps({"type": kind, "message": {"content": text}}, ensure_ascii=False) + "\n"
+
+
+@pytest.fixture(name="record")
+def _record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """起動の依頼だけが入った、Claudeの会話の記録。  pyfltr: allow-comment"""
+    path = tmp_path / "record.jsonl"
+    path.write_text(_line("user", message_format.request_marker(1)) + _line("assistant", "着手"), encoding="utf-8")
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id, **_options: (path,))
+    return path
+
+
+def _sends(agent_id: str) -> list[Any]:
+    with agents_db.connect() as connection:
+        return connection.execute("SELECT * FROM messages WHERE agent_id=? AND kind='send'", (agent_id,)).fetchall()
+
+
+def _reports(agent_id: str, kind: str) -> list[dict[str, Any]]:
+    with agents_db.connect() as connection:
+        rows = connection.execute("SELECT body FROM messages WHERE agent_id=? AND kind=? ORDER BY id", (agent_id, kind))
+        return [json.loads(row["body"]) for row in rows]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answered", [None, False, True], ids=["unread", "unanswered", "answered"])
+async def test_send_left_at_the_end_of_the_turn_is_delivered_once(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    record: pathlib.Path,
+    answered: bool | None,
+) -> None:
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        (sent,) = _sends(agent_id)
+        assert sent["consumed_at"] is None and agents_db.sent_mark(sent) == "accepted"
+        if answered is not None:
+            with record.open("a", encoding="utf-8") as stream:
+                stream.write(_line("user", message_format.request_marker(sent["id"])))
+                if answered:
+                    stream.write(_line("assistant", "了解"))
+        place.release.set()
+        await ended(agent_id)
+    (sent,) = _sends(agent_id)
+    assert sent["consumed_at"] is not None and agents_db.sent_mark(sent) == "accepted"
+    assert len(place.prompts) == (2 if answered else 3)
+    if not answered:
+        assert ("追加の指示" if answered is None else runner._CONTINUE) in place.prompts[-1]
+    assert len(_reports(agent_id, "result")) == (1 if answered else 2) and _reports(agent_id, "notice") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("crashed", [False, True])
+@pytest.mark.parametrize("stop", [False, True])
+@pytest.mark.usefixtures("record")
+async def test_unread_send_to_a_stopped_agent_is_reported(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, crashed: bool, stop: bool
+) -> None:
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        if crashed:
+            await _crash(place, agent_id)
+        assert (await mcp_tools.kill(agent_id, stop=stop))["status"] == "interrupted"
+        await ended(agent_id)
+    assert len(place.prompts) == 2
+    (notice,) = _reports(agent_id, "notice")
+    assert "追送は届いていない" in notice["body"] and "追加の指示" in notice["body"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("record")
+async def test_crashed_agent_continues_with_the_unread_send(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """落ちた後の続きの指示に、読まれていない追送を1回だけ添える。  pyfltr: allow-comment"""
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
+        await _crash(place, agent_id)
+        place.release.set()
+        place.ensure()
+        await until(lambda: len(place.prompts) == 3)
+        await ended(agent_id)
+    assert len(place.prompts) == 3
+    assert runner._CONTINUE in place.prompts[-1] and place.prompts[-1].count("追加の指示") == 1
+    (sent,) = _sends(agent_id)
+    assert sent["consumed_at"] is not None and _reports(agent_id, "notice") == []
+
+
+async def _crash(place: Place, agent_id: str) -> None:
+    place.crashes = True
+    await ended(agent_id)
+    place.crashes = False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("crashed", [False, True])
+@pytest.mark.parametrize("stop", [False, True])
+@pytest.mark.usefixtures("record")
+async def test_send_held_for_the_next_turn_runs_after_a_kill_unless_discarded(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, crashed: bool, stop: bool
+) -> None:
+    """担当のプロセスが動いていても落ちていても、預かった追送の扱いは同じになる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "queued"
+        assert len(place.prompts) == 1
+        if crashed:
+            await _crash(place, agent_id)
+        assert (await mcp_tools.kill(agent_id, stop=stop))["status"] == "interrupted"
+        if not stop:
+            await until(lambda: len(place.prompts) == 2)
+        place.release.set()
+        await ended(agent_id)
+    assert sum("追加の指示" in prompt for prompt in place.prompts) == (0 if stop else 1)
+    assert len(place.prompts) == (1 if stop else 2)
+    assert len(_reports(agent_id, "notice")) == (1 if stop else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("record")
+async def test_send_timed_out_while_reopening_is_sent_again(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """会話を開き直す途中の時間切れで、届いたか不明のまま終えない。  pyfltr: allow-comment"""
+    resume = Engine.resume
+    failures = [True]
+
+    async def fail_once(*args: Any, **options: Any) -> Any:
+        if failures:
+            failures.pop()
+            raise ActionableTimeoutError("時間切れ", next_action="待つ")
+        return await resume(*args, **options)
+
+    monkeypatch.setattr(Engine, "resume", fail_once)
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller))["session_id"]
+        await ended(agent_id)
+        assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "reply_started"
+        await ended(agent_id)
+    assert failures == [] and len(place.prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_unread_send_survives_the_switch_of_the_connection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record: pathlib.Path
+) -> None:
+    """残高不足で接続を替える時、読まれていない追送を続きの指示に添え、会話の記録で済みにする。  pyfltr: allow-comment"""
+    observe_stopping_subscriptions()
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
+    clients: list[FakeClaudeClient] = []
+
+    steered = asyncio.Event()
+
+    class Client(FakeClaudeClient):
+        def receive_messages(self) -> Any:
+            messages = super().receive_messages()
+
+            async def stream() -> Any:
+                async for message in messages:
+                    if self is clients[0] and isinstance(message, ResultMessage):
+                        await steered.wait()
+                    yield message
+
+            return stream()
+
+        async def query(self, prompt: str) -> None:
+            await super().query(prompt)
+            if self is not clients[0]:
+                with record.open("a", encoding="utf-8") as stream:
+                    stream.write(_line("user", prompt) + _line("assistant", _DONE))
+
+    def factory(options: Any) -> FakeClaudeClient:
+        first = [AssistantMessage("着手"), ResultMessage("Credit balance is too low", is_error=True)]
+        messages = [SystemMessage(options.resume or "conversation"), *(first if not clients else _completed())]
+        clients.append(Client([messages]))
+        return clients[-1]
+
+    def backend(self: runner.RunnerManager, engine: str) -> Any:
+        return self._backends.setdefault(
+            engine,
+            claude.ClaudeServerManager(self.sessions, self._condition, client_factory=factory, publish_registry=False),
+        )
+
+    accept = runner.Runner._accept
+
+    def steered_before_the_failure(self: runner.Runner) -> None:
+        if not self.unread and self.session is not None and len(clients) == 1:
+            message_id = agents_db.post(self.connection, _AGENT, "send", {"prompt": "追加の指示"})
+            assert message_id is not None
+            agents_db.take(self.connection, message_id, self.run_id)
+            agents_db.acknowledge(self.connection, message_id, {"delivery": "steered"})
+            self.unread.add(message_id)
+            steered.set()
+            self.tasks[message_id] = asyncio.create_task(asyncio.sleep(0), name="send")
+        accept(self)
+
+    monkeypatch.setattr(runner.Runner, "_accept", steered_before_the_failure)
+    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    _create(tmp_path)
+    assert await asyncio.to_thread(runner.run, _AGENT) == 0
+    assert len(clients) == 2 and sum(query.count("追加の指示") for query in clients[1].queries) == 1
+    (sent,) = _sends(_AGENT)
+    assert sent["consumed_at"] is not None and _reports(_AGENT, "notice") == []
+    assert [report["status"] for report in _reports(_AGENT, "result")] == ["completed"]
+
+
+def _completed() -> list[Any]:
+    return [AssistantMessage("再開"), ResultMessage(_DONE)]
+
+
+def test_unread_send_to_an_agent_that_kept_failing_can_be_sent_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record: pathlib.Path
+) -> None:
+    del record
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: ["pid 1"])
+    _create(tmp_path, state="active", conv_id="conversation", run_id="R1", fail_count=runner.MAX_FAILURES - 1)
+    with agents_db.connect() as connection:
+        agents_db.answer(connection, 1, {})
+        message_id = agents_db.post(connection, _AGENT, "send", {"prompt": "追加の指示"})
+        assert message_id is not None
+        agents_db.take(connection, message_id, "R1")
+        assert runner.run(_AGENT) == 1
+        response = json.loads(agents_db.message(connection, message_id)["response"])
+    assert response["error"]["delivery_class"] == delivery_class.RESENDABLE
