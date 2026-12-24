@@ -29,6 +29,7 @@ from pydantic import ValidationError
 
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import (
+    FULL_STAGE,
     START_FAILURE_KEY,
     START_NOT_CREATED_EXCEPTION_KEY,
     START_NOT_CREATED_KEY,
@@ -81,6 +82,8 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
         return "cancelled"
     if isinstance(error, CandidatesQuotaExhausted):
         return "quota_exhausted"
+    if (evidence := start_not_created_evidence(error)) is not None and evidence[0] == FULL_STAGE:
+        return "full"
     return "unexpected_error"
 
 
