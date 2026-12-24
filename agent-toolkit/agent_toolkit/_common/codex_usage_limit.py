@@ -10,7 +10,7 @@ import pathlib
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from agent_toolkit._common import display_time, host_homes, record_rows, session_record_paths
+from agent_toolkit._common import display_time, host_homes, record_operations, record_rows, session_record_paths
 from agent_toolkit._common.claude_usage_limit import RECHECK_SECONDS
 from agent_toolkit._common.json_lines import split_lines
 
@@ -133,8 +133,8 @@ def _limit_state(records: Iterable[dict[str, Any]], *, complete: bool) -> tuple[
         if payload is None:
             continue
         kind = payload.get("type")
-        if kind == "token_count":
-            rate_limits = payload.get("rate_limits")
+        if (count := record_operations.token_count(payload)) is not None:
+            rate_limits = count.rate_limits
             limits_known = True
         elif kind == "task_started":
             latest = None

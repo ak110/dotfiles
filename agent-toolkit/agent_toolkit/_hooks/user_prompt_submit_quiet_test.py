@@ -24,17 +24,3 @@ def test_initial_preparation_does_not_receive_missing_skill_warning(
         assert user_prompt_submit.main(payload) == 0
     output = capsys.readouterr().out
     assert "未取得" not in output and 'kind="warn"' not in output
-
-
-def test_only_manual_claude_input_contributes_to_demand(monkeypatch, capsys):
-    from agent_toolkit._common import usage_demand
-
-    seen = []
-    monkeypatch.setattr(usage_demand, "record_manual", lambda: seen.append(True))
-    monkeypatch.setattr(user_prompt_submit, "is_delegated", lambda _: False)
-    monkeypatch.setattr(user_prompt_submit.session_title, "proposed_title", lambda *_args: None)
-    for overrides in ({}, {"source": "machine"}, {"turn_id": "codex"}, {"agent_id": "child"}):
-        payload = {"session_id": "manual", "prompt": "続けて", **overrides}
-        assert user_prompt_submit.main(json.dumps(payload)) == 0
-        capsys.readouterr()
-    assert seen == [True]

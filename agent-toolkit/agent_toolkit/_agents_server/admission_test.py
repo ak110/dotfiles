@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import admission, session_errors
+from agent_toolkit._agents_server import admission, session_errors, tool_arguments
 from agent_toolkit._atk import config_settings
 from agent_toolkit._common import agents_db, delivery_class, storage_locations
 
@@ -393,6 +393,8 @@ def test_high_load_refuses_only_the_new_work_of_the_process_loop(
     with pytest.raises(admission.Full, match="ホストの負荷が高い") as refused:
         _ask(tmp_path, "a2-second", loop, new_work=True)
     assert "仕上げか`high`の仕事なら、`claude_quota_override`" in refused.value.next_action
+    named = [item for item in tool_arguments.START if item.flags and f"`{item.name}" in refused.value.next_action]
+    assert named and all(item.flags[0] in refused.value.next_action for item in named)
     assert not _told(tmp_path, "supervisor")
     _ask(tmp_path, "a2-review", admission.Asker("lane", "root", "lane.json"))
     _ask(tmp_path, "a2-publish", loop)

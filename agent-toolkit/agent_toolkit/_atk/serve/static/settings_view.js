@@ -1,5 +1,5 @@
-import {BASE_PATH, SERVE_HOST, interruptedByShutdown, requireAnswer, setBusy, unansweredText, valueLabel} from "./common.js";
-import {writeRequest} from "./write_request.js";
+import {BASE_PATH, setBusy, valueLabel} from "./common.js";
+import {settleAnswer, writeRequest} from "./write_request.js";
 import {forgetDraft} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
@@ -90,6 +90,7 @@ export function createSettingsView({content, navigation, actions}) {
     else delete glatasksCard.message.dataset.tone;
     glatasksCard.message.setAttribute("role", kind === "error" ? "alert" : "status");
     glatasksCard.message.textContent = text;
+    if (text && document.activeElement?.matches("button")) glatasksCard.message.scrollIntoView({block: "nearest"});
   }
 
   function setGlatasksBusy(pressed) {
@@ -123,43 +124,31 @@ export function createSettingsView({content, navigation, actions}) {
       if (glatasksBusy) return;
       setGlatasksBusy(connectButton);
       setGlatasksMessage("", "");
-      try {
-        const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/glatasks/oauth/start`, {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({}),
-        }));
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.authorize_url) {
-          setGlatasksMessage(payload.error ?? `連携を始められませんでした（HTTP ${response.status}）。もう一度押してください。`, "error");
-          setGlatasksBusy(null);
-          return;
-        }
+      const {state, payload, message: failure} = await settleAnswer(writeRequest(`${BASE_PATH}/api/glatasks/oauth/start`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({}),
+      }), {action: "連携を始められ", check: "「atk serve」が動いているか確かめて、もう一度押してください。"});
+      if (state === "done") {
         window.location.assign(payload.authorize_url);
-      } catch {
-        setGlatasksMessage(`連携を始められませんでした。${SERVE_HOST}から応答がありません。「atk serve」が動いているか確かめて、もう一度押してください。`, "error");
-        setGlatasksBusy(null);
+        return;
       }
+      setGlatasksMessage(failure, "error");
+      setGlatasksBusy(null);
     }, "button-primary");
     connectButton.disabled = true;
     const disconnectButton = button("連携を解除", async () => {
       if (glatasksBusy) return;
       setGlatasksBusy(disconnectButton);
       setGlatasksMessage("", "");
-      try {
-        const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"}));
-        if (!response.ok) {
-          const payload = await response.json().catch(() => ({}));
-          setGlatasksMessage(interruptedByShutdown(payload) ? payload.error : `連携を解除できませんでした（HTTP ${response.status}）。連携は残っています。もう一度押してください。`, "error");
-        } else {
-          setGlatasksMessage("GLATasksとの連携を解除しました。", "success");
-        }
-      } catch {
-        setGlatasksMessage(unansweredText("連携を解除できた", "上に出る今の連携状態を確かめて、残っていればもう一度押してください。"), "error");
-      } finally {
-        setGlatasksBusy(null);
-        void refreshGlatasksStatus();
-      }
+      const {state, message: failure} = await settleAnswer(
+        writeRequest(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"}),
+        {action: "連携を解除でき", check: "上に出る今の連携状態を確かめて、残っていればもう一度押してください。"},
+      );
+      if (state === "done") setGlatasksMessage("GLATasksとの連携を解除しました。", "success");
+      else setGlatasksMessage(failure, "error");
+      setGlatasksBusy(null);
+      void refreshGlatasksStatus();
     }, "button-secondary");
     disconnectButton.hidden = true;
     const retryButton = button("再取得", async () => {

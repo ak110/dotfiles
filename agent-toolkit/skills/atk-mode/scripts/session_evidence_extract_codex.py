@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from agent_toolkit._common.record_operations import codex_call, codex_result, completed_item
 from agent_toolkit._common.record_rows import is_codex_event, is_codex_item
 from agent_toolkit._common.runtime_inserted import is_runtime_generated as _is_runtime_generated
 from agent_toolkit._common.session_family import _codex_text_blocks
@@ -54,12 +55,12 @@ def _codex_entry_events(
     if not isinstance(payload, dict):
         return events
     payload_type = payload.get("type")
-    if is_codex_item(entry) and payload_type == "function_call":
+    if is_codex_item(entry) and codex_call(payload) is not None:
         question_call = _codex_question_call(payload)
         if question_call is not None:
             call_id, questions = question_call
             pending_questions[call_id] = (line, questions)
-    elif is_codex_item(entry) and payload_type == "function_call_output":
+    elif is_codex_item(entry) and codex_result(payload) is not None:
         event = _codex_question_output_event(payload, pending_questions)
         if event:
             events.append(event)
@@ -90,16 +91,15 @@ def _codex_entry_events(
     elif is_codex_event(entry) and payload_type == "turn_aborted":
         event = _event("interrupt", json.dumps(payload, ensure_ascii=False))
         events.append(event or {"kind": "interrupt", "text": "turn_aborted"})
-    elif is_codex_event(entry) and payload_type == "item_completed":
-        event = _codex_command_event(payload)
+    elif is_codex_event(entry) and (item := completed_item(payload)) is not None:
+        event = _codex_command_event(item)
         if event:
             events.append(event)
     return events
 
 
-def _codex_command_event(payload: dict[str, Any]) -> dict[str, Any] | None:
-    item = payload.get("item")
-    if not isinstance(item, dict) or item.get("type") != "CommandExecution":
+def _codex_command_event(item: dict[str, Any]) -> dict[str, Any] | None:
+    if item.get("type") != "CommandExecution":
         return None
     status = item.get("status")
     output = _codex_command_output(item)

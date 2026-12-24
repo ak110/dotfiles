@@ -5,6 +5,7 @@ from typing import Any
 from agent_toolkit._common import shell_segments as _shell_segments
 from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.bash_tokens import bash_tokens
+from agent_toolkit._common.record_operations import tool_results
 from agent_toolkit._common.session_family import _json_object, _Record
 from agent_toolkit._common.shell_tokens import ShellWord
 from session_evidence_extract_common import _ENV_ASSIGNMENT, _PATH_SEPARATORS, _SCRIPT_RUNNERS, _SELF_SCRIPT_STEM, _SHELL_NAMES
@@ -119,24 +120,7 @@ def _payload_command_input(payload: dict[str, Any]) -> str | list[str]:
 
 
 def _result_call_ids(entry: dict[str, Any]) -> set[str]:
-    call_ids: set[str] = set()
-    message = entry.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    if isinstance(content, list):
-        call_ids |= {
-            block["tool_use_id"]
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "tool_result" and isinstance(block.get("tool_use_id"), str)
-        }
-
-    payload = entry.get("payload")
-    if (
-        isinstance(payload, dict)
-        and payload.get("type") in ("function_call_output", "custom_tool_call_output")
-        and isinstance(payload.get("call_id"), str)
-    ):
-        call_ids.add(payload["call_id"])
-    return call_ids
+    return {result.identifier for result in tool_results(entry) if result.identifier is not None}
 
 
 _RECORD_LOCATOR_NEXT_ACTION = (

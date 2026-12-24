@@ -17,6 +17,7 @@ from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
 from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX
+from agent_toolkit._common.record_operations import codex_result, completed_item, tool_calls
 from agent_toolkit._common.record_rows import decode_row, is_codex_event
 from session_evidence_detail import (
     _persisted_result,
@@ -175,24 +176,11 @@ def _execution_kind_name(name: str, arguments: Any) -> str:
 def _warning_tool_names(records: list[_Record]) -> dict[str, str]:
     names: dict[str, str] = {}
     for record in records:
-        entry = record.entry
-        message = entry.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        if isinstance(content, list):
-            for block in content:
-                if not isinstance(block, dict) or block.get("type") != "tool_use":
-                    continue
-                tool_id = block.get("id")
-                name = block.get("name")
-                if isinstance(tool_id, str) and isinstance(name, str):
-                    names[tool_id] = _execution_kind_name(name, block.get("input"))
-        payload = entry.get("payload")
-        if not isinstance(payload, dict) or payload.get("type") not in {"function_call", "custom_tool_call"}:
-            continue
-        call_id = payload.get("call_id")
-        name = payload.get("name")
-        if isinstance(call_id, str) and isinstance(name, str):
-            names[call_id] = name
+        for call in tool_calls(record.entry):
+            if call.identifier is not None and isinstance(call.name, str):
+                names[call.identifier] = (
+                    _execution_kind_name(call.name, call.input) if isinstance(call.input, dict) else call.name
+                )
     return names
 
 
@@ -224,19 +212,12 @@ def _warning_result_values(entry: dict[str, Any], tool_names: dict[str, str]) ->
             tool_name = tool_names.get(tool_id) if isinstance(tool_id, str) else None
             values.append((block, False, tool_name is not None and _is_execution_tool_name(tool_name)))
 
-    payload = entry.get("payload")
-    if isinstance(payload, dict) and payload.get("type") == "function_call_output":
-        call_id = payload.get("call_id")
-        tool_name = tool_names.get(call_id) if isinstance(call_id, str) else None
-        values.append((payload.get("output"), False, tool_name is not None and _is_execution_tool_name(tool_name)))
-    if isinstance(payload, dict) and payload.get("type") == "custom_tool_call_output":
-        call_id = payload.get("call_id")
-        tool_name = tool_names.get(call_id) if isinstance(call_id, str) else None
-        values.append((payload.get("output"), False, tool_name is not None and _is_execution_tool_name(tool_name)))
-    if is_codex_event(entry) and isinstance(payload, dict) and payload.get("type") == "item_completed":
-        item = payload.get("item")
-        if isinstance(item, dict) and item.get("type") == "CommandExecution":
-            values.extend((item.get(key), False, True) for key in ("aggregated_output", "output", "stdout", "stderr"))
+    if (result := codex_result(entry.get("payload"))) is not None:
+        tool_name = tool_names.get(result.identifier) if result.identifier is not None else None
+        values.append((result.output, False, tool_name is not None and _is_execution_tool_name(tool_name)))
+    item = completed_item(entry.get("payload")) if is_codex_event(entry) else None
+    if item is not None and item.get("type") == "CommandExecution":
+        values.extend((item.get(key), False, True) for key in ("aggregated_output", "output", "stdout", "stderr"))
 
     values.extend((hook_record, True, True) for hook_record in _hook_records(entry))
     return values
@@ -641,8 +622,8 @@ def _codex_stop_contexts(rollout: Path, occurrences: set[str]) -> tuple[dict[str
         payload = record.entry.get("payload")
         if not is_codex_event(record.entry) or not isinstance(payload, dict):
             continue
-        turn_id, item = payload.get("turn_id"), payload.get("item")
-        if payload.get("type") != "item_completed" or not isinstance(turn_id, str) or not isinstance(item, dict):
+        turn_id, item = payload.get("turn_id"), completed_item(payload)
+        if not isinstance(turn_id, str) or item is None:
             continue
         if item.get("type") != "AgentMessage":
             continue

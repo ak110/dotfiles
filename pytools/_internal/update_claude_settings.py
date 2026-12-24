@@ -14,7 +14,6 @@ from pytools._internal import (
     log_format,
     post_apply_outcome,
     removal_registry,
-    remove_legacy_codex_mcp_from_claude,
 )
 
 logger = logging.getLogger(__name__)
@@ -246,7 +245,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         dotfiles_root / _MANAGED_CONFIG_RELATIVE,
         _CONFIG_PATH,
         removed_keys=removal_registry.values(_REMOVED_CONFIG_KEYS),
-        strip_legacy_codex_timeout=True,
     )
     failures = [
         f"{log_format.home_short(path)} の書き込みに失敗"
@@ -286,12 +284,9 @@ def _updated_settings_data(
     removed_list_items: tuple[tuple[str, str], ...],
     stale_labeled_list_paths: tuple[str, ...],
     *,
-    strip_legacy_codex_timeout: bool,
     strip_model_auto_compact_window: bool,
 ) -> dict:
     data = copy.deepcopy(original)
-    if strip_legacy_codex_timeout:
-        _strip_legacy_codex_timeout(data)
     if strip_model_auto_compact_window:
         _strip_model_auto_compact_window(data)
     _strip_removed_hooks(data, removed_hook_substrings)
@@ -323,7 +318,6 @@ def preview_managed_settings_update(original: dict, managed: dict) -> dict:
         removal_registry.values(_REMOVED_LIST_ITEM_SUBSTRINGS),
         removal_registry.values(_REMOVED_LIST_ITEMS),
         _STALE_LABELED_LIST_PATHS,
-        strip_legacy_codex_timeout=False,
         strip_model_auto_compact_window=True,
     )
 
@@ -338,7 +332,6 @@ def update_claude_settings(
     removed_list_item_substrings: tuple[tuple[str, str], ...] = (),
     removed_list_items: tuple[tuple[str, str], ...] = (),
     stale_labeled_list_paths: tuple[str, ...] = (),
-    strip_legacy_codex_timeout: bool = False,
     strip_model_auto_compact_window: bool = False,
 ) -> bool | None:
     managed = effective_managed_settings(
@@ -357,7 +350,6 @@ def update_claude_settings(
             removed_list_item_substrings,
             removed_list_items,
             stale_labeled_list_paths,
-            strip_legacy_codex_timeout=strip_legacy_codex_timeout,
             strip_model_auto_compact_window=strip_model_auto_compact_window,
         )
         return source, original, data
@@ -382,17 +374,6 @@ def update_claude_settings(
     for line in _diff_lines(original, data):
         logger.info(line)
     return True
-
-
-def _strip_legacy_codex_timeout(data: dict) -> None:
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict):
-        return
-    codex = servers.get("codex")
-    if not remove_legacy_codex_mcp_from_claude.is_legacy_definition(codex):
-        return
-    assert isinstance(codex, dict)
-    codex.pop("timeout", None)
 
 
 def _strip_model_auto_compact_window(data: dict) -> None:

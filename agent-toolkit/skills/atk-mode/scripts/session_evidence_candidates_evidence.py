@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common.record_operations import tool_calls
 from session_evidence_delivery import RESPONSE_CANDIDATE
 from session_evidence_detail import _clip_event_body, _entry_detail_events, _entry_timestamp
 from session_evidence_extract import _CollectedRecord, _DetailBudget, _result_call_ids
@@ -138,33 +139,16 @@ def _tool_use_index(collected: list[_CollectedRecord]) -> dict[tuple[str, str], 
     index: dict[tuple[str, str], dict[str, Any]] = {}
     for item in collected:
         for record in item.records:
-            message = record.entry.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            if isinstance(content, list):
-                for block in content:
-                    if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("id"), str):
-                        index[(item.record_id, block["id"])] = {
-                            "kind": "tool-use",
-                            "line": record.line,
-                            "timestamp": _entry_timestamp(record.entry),
-                            "name": str(block.get("name", "")),
-                            "call_id": block["id"],
-                            "input": block.get("input"),
-                        }
-            payload = record.entry.get("payload")
-            if (
-                isinstance(payload, dict)
-                and payload.get("type") in {"function_call", "custom_tool_call"}
-                and isinstance(payload.get("call_id"), str)
-            ):
-                index[(item.record_id, payload["call_id"])] = {
-                    "kind": "tool-use",
-                    "line": record.line,
-                    "timestamp": _entry_timestamp(record.entry),
-                    "name": str(payload.get("name", "")),
-                    "call_id": payload["call_id"],
-                    "input": payload.get("arguments", payload.get("input")),
-                }
+            for call in tool_calls(record.entry):
+                if call.identifier is not None:
+                    index[(item.record_id, call.identifier)] = {
+                        "kind": "tool-use",
+                        "line": record.line,
+                        "timestamp": _entry_timestamp(record.entry),
+                        "name": str(call.recorded.get("name", "")),
+                        "call_id": call.identifier,
+                        "input": call.input,
+                    }
     return index
 
 

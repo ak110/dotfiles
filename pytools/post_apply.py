@@ -49,11 +49,8 @@ from pytools._internal import (
     prune_codex_sessions,
     prune_foreign_tools,
     prune_installation,
-    remove_codex_claude_mcp,
-    remove_legacy_codex_mcp_from_claude,
     removed_paths,
     restore_agent_toolkit_acl,
-    restore_codex_logs,
     setup_agy_cli,
     setup_atk_launcher,
     setup_atk_serve,
@@ -331,10 +328,7 @@ _CODEX_LINKS = "Codex リンクの同期"
 _CLEANUP = "旧配布物の削除"
 _NPM_SUPPLY_CHAIN = "npm/pnpm サプライチェーン対策"
 _BIN_PATH = "bin PATH 登録 (Windows)"
-_CODEX_LOGS = "Codex 診断ログの通常ストレージ復元 (Linux)"
-_CODEX_CLAUDE_MCP = "Codex の Claude MCP 登録削除"
 _CODEX_SNAPSHOT = "Codex plugin snapshot の生成"
-_LEGACY_CODEX_MCP = "旧Codex User scope MCP登録の移行"
 _ATK_SERVE = "atk serve の導入設定"
 _AGENTS_WARMUP = "agents_serverのuv環境ウォームアップ"
 _ATK_ACL = "agent-toolkit 状態ディレクトリのACL修復 (Windows)"
@@ -356,27 +350,23 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(_MISE, setup_mise.run, after=(_NPM_SUPPLY_CHAIN, _BIN_PATH)),
     _StepSpec(_FOREIGN_TOOLS, prune_foreign_tools.run, after=(_MISE, _BIN_PATH)),
     _StepSpec("pnpm サプライチェーン対策", update_npmrc.configure_pnpm, after=(_MISE, _FOREIGN_TOOLS)),
-    _StepSpec(_CODEX_CLI, setup_codex_cli.run, after=(_MISE, _CODEX_LOGS), full_only=True),
-    _StepSpec(_CODEX_CLAUDE_MCP, remove_codex_claude_mcp.run, after=(_CODEX_CLI,), full_only=True),
+    _StepSpec(_CODEX_CLI, setup_codex_cli.run, after=(_MISE,), full_only=True),
     _StepSpec(_CLAUDE_CLI, setup_claude_cli.run, after=(_MISE,), full_only=True),
     _StepSpec(_AGY_CLI, setup_agy_cli.run, full_only=True),
     _StepSpec(_OPENCODE_CLI, setup_opencode_cli.run, after=(_MISE, _CODEX_CLI, _CLAUDE_CLI), full_only=True),
     _StepSpec("OpenCode toolkit の同期", install_opencode_toolkit.run, after=(_OPENCODE_CLI,), full_only=True),
     _StepSpec("Herdr CLI の導入", setup_herdr_cli.run, full_only=True),
     _StepSpec(_CODEX_LINKS, setup_codex_links.run, full_only=True),
-    _StepSpec(
-        _CODEX_LOGS, restore_codex_logs.run, after=(_CODEX_LINKS,), platforms=_LINUX, host_resources=True, full_only=True
-    ),
     _StepSpec("Git の版の確認 (Linux)", setup_git_linux.run, platforms=_LINUX),
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
     _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
     _StepSpec("Claude Code plugin cache の旧版削除", prune_claude_plugin_cache.run, after=(_CLAUDE_PLUGIN,), full_only=True),
-    # 稼働判定の前にCodex CLI工程とMCP照会を終え、後続のwarmupのCodex照会と重ねない。 pyfltr: allow-comment(判断の理由)
+    # 稼働判定の前にCodex CLI工程を終え、後続のwarmupのCodex照会と重ねない。 pyfltr: allow-comment(判断の理由)
     _StepSpec(
         _CODEX_PLUGIN,
         install_codex_plugins.run,
-        after=(_CODEX_CLAUDE_MCP, _CODEX_SNAPSHOT, _CODEX_LINKS, _CLEANUP),
+        after=(_CODEX_SNAPSHOT, _CODEX_LINKS, _CLEANUP),
         full_only=True,
     ),
     _StepSpec(
@@ -386,8 +376,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(
         "atk config の資格情報の難読化", obfuscate_config_secrets.run, after=("agents_server 旧世代の片付け",), full_only=True
     ),
-    _StepSpec(_LEGACY_CODEX_MCP, remove_legacy_codex_mcp_from_claude.run, after=(_CLAUDE_CLI, _CODEX_PLUGIN), full_only=True),
-    _StepSpec("Claude 設定", update_claude_settings.run, after=(_CLAUDE_PLUGIN, _LEGACY_CODEX_MCP), full_only=True),
+    _StepSpec("Claude 設定", update_claude_settings.run, after=(_CLAUDE_PLUGIN,), full_only=True),
     _StepSpec(_GEMINI_SETTINGS, update_gemini_settings.run, full_only=True),
     _StepSpec(
         _AGY_PLUGIN,

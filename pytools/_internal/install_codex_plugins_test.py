@@ -305,7 +305,6 @@ def test_post_apply_update_continues_with_new_warmup_version(
 
     def install() -> post_apply_outcome.PostApplyOutcome:
         assert "Codex CLI の導入" in reached
-        assert "Codex の Claude MCP 登録削除" in reached
         assert "warmup" not in reached
         return install_codex_plugins.run()
 
@@ -324,7 +323,6 @@ def test_post_apply_update_continues_with_new_warmup_version(
     assert current == {"version": "1.2.3" if enabled else "1.2.2", "enabled": enabled}
     assert "Codex plugin snapshot の生成" in reached
     assert "Claude Code plugin のインストール" in reached
-    assert "旧Codex User scope MCP登録の移行" in reached
     assert "atk serve の導入設定" in reached
 
 

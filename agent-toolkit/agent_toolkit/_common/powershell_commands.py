@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from agent_toolkit._common.bash_invocations import bash_commands
+from agent_toolkit._common.bash_invocations import bash_commands, unread_sources
 from agent_toolkit._common.bash_tokens import STATIC_UNKNOWN
 from agent_toolkit._common.shell_segments import resolve_execution_segment, shell_c_argument
 
@@ -34,7 +34,23 @@ def _expand(text: str) -> str:
     return _EXPANSION.sub(replace, text)
 
 
+def powershell_unread_sources(command: str) -> tuple[str, ...]:
+    if re.search("['\"]", _LITERAL.sub(" ", command)):
+        return (command,)
+    scripts = [script for tokens in _statements(command)[0] if (script := shell_c_argument(tokens)) is not None]
+    return tuple(source for script in scripts for source in unread_sources(script))
+
+
 def powershell_commands(command: str) -> tuple[list[tuple[str, ...]], list[str]]:
+    commands: list[tuple[str, ...]] = []
+    statements, outputs = _statements(command)
+    for tokens in statements:
+        script = shell_c_argument(tokens)
+        commands.extend([tokens] if script is None else bash_commands(script))
+    return commands, outputs
+
+
+def _statements(command: str) -> tuple[list[tuple[str, ...]], list[str]]:
     literals: list[str] = []
 
     def stash(match: re.Match[str]) -> str:
@@ -62,11 +78,6 @@ def powershell_commands(command: str) -> tuple[list[tuple[str, ...]], list[str]]
         for statement in _SEPARATOR.split(_REDIRECTION.sub(" ", source)):
             words = [restore(word) for word in _PREFIX.sub("", statement, count=1).split()]
             segment = resolve_execution_segment(words)
-            if not segment.resolved:
-                continue
-            script = shell_c_argument(segment.tokens)
-            if script is None:
+            if segment.resolved:
                 commands.append(segment.tokens)
-            else:
-                commands.extend(bash_commands(script))
     return commands, outputs

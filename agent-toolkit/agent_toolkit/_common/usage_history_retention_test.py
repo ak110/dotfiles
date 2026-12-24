@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import random
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
 
-from agent_toolkit._common import usage_demand, usage_observation, usage_pacing
+from agent_toolkit._common import usage_consumption, usage_observation, usage_pacing
 
 _DAY = 86400
 _NOW = 2_000_000_000 // 1800 * 1800 + 1000.0
@@ -38,42 +39,51 @@ def _stored() -> list[usage_observation.StoredWindow]:
     return usage_observation.snapshot(include_history=True)["history"]
 
 
-def test_notifications_of_unchanged_values_do_not_push_out_four_weeks(clock: list[float], tmp_path) -> None:
+def _consumed(history: Sequence[usage_observation.StoredWindow]) -> float:
+    rows = (
+        usage_consumption.Observation(row["observed_at"], row["window_id"], row["resets_at"], row["used_percent"])
+        for row in reversed(history)
+        if row["used_percent"] is not None
+    )
+    return sum(row.percent for row in usage_consumption.increases(rows))
+
+
+def _history(until: float = _NOW) -> list[usage_observation.StoredWindow]:
+    rows = usage_observation.claude_weekly_history("a", observed_since=_NOW - 28 * _DAY)
+    return [row for row in rows if row["observed_at"] <= until]
+
+
+def test_notifications_of_unchanged_values_do_not_push_out_four_weeks(tmp_path) -> None:
     past = _NOW - 7 * _DAY
     old_reset = _RESET - 7 * _DAY
-    slot = int(past) // 1800
     usage_observation.observe([_weekly(past + step * 60, 10 + step, old_reset) for step in range(10)])
     rows = [_short(_NOW - 2 * _DAY + step * (2 * _DAY / 10000), None) for step in range(10000)]
     usage_observation.observe(rows)
     usage_observation.observe([_weekly(_NOW - 60, 50), _weekly(_NOW, 50)])
 
-    history = usage_observation.claude_weekly_history("a", observed_since=_NOW - 28 * _DAY)
-    report = usage_demand.estimate([slot], history, clock[0])
-
-    assert report["manual_window_percent"] == 9
+    assert _consumed(_history(past + 1800)) == 9
     with usage_observation.allocation_database(tmp_path, write=False) as db:
         assert db is not None and db.execute("SELECT count(*) FROM history").fetchone()[0] < 200
 
 
-def test_steady_use_is_measured_in_every_half_hour() -> None:
+def test_steady_use_is_kept_in_every_half_hour() -> None:
     past = _NOW - 7 * _DAY
     old_reset = _RESET - 7 * _DAY
     slot = int(past) // 1800
     usage_observation.observe([_weekly(past + step * 290, 20, old_reset) for step in range(30)])
     usage_observation.observe([_weekly(past + 30 * 290, 23, old_reset), _weekly(_NOW, 50)])
 
-    history = usage_observation.claude_weekly_history("a", observed_since=_NOW - 28 * _DAY)
-    report = usage_demand.estimate(list(range(slot, slot + 6)), history, _NOW)
-
-    assert report["manual_window_percent"] == 3
+    kept = _history(past + 30 * 290)
+    assert {int(row["observed_at"]) // 1800 for row in kept} == set(range(slot, slot + 6))
+    assert _consumed(kept) == 3
 
 
 def test_latest_unchanged_observation_ends_the_history() -> None:
     usage_observation.observe([_weekly(_NOW - 600, 50), _weekly(_NOW - 300, 50), _weekly(_NOW, 50)])
 
-    history = usage_observation.claude_weekly_history("a", observed_since=_NOW - 28 * _DAY)
+    history = _history()
     assert [row["observed_at"] for row in history] == [_NOW, _NOW - 600]
-    assert usage_demand.estimate([], history, _NOW)["other_window_percent"] == 0
+    assert _consumed(history) == 0
     assert [row["observed_at"] for row in usage_observation.pacing_history(_NOW)] == [_NOW - 600, _NOW]
     assert [row["observed_at"] for row in _stored()] == [_NOW - 600, _NOW]
     assert usage_observation.snapshot()["windows"][0]["observed_at"] == _NOW
@@ -125,7 +135,7 @@ def test_history_limit_removes_the_oldest_rows(monkeypatch: pytest.MonkeyPatch) 
 def _read_and_raw(rows: list[usage_observation.QuotaWindow]) -> tuple[list[usage_observation.StoredWindow], list]:
     usage_observation.observe(rows)
     raw = [usage_observation.stored_window(row) for row in reversed(rows)]
-    return usage_observation.claude_weekly_history("a", observed_since=_NOW - 28 * _DAY), raw
+    return _history(), raw
 
 
 @pytest.mark.parametrize("phase", [0, 700])
@@ -134,29 +144,13 @@ def test_sparse_observations_are_measured_like_the_full_history(interval: int, p
     start = (int(_NOW) // 1800 - 336) * 1800.0
     stamps = [start + phase + step * interval for step in range((8 * 3600 - phase) // interval + 1)]
     rows = [_weekly(stamp, 20 + (stamp - start) // 6000, _RESET - 7 * _DAY) for stamp in stamps]
-    history, raw = _read_and_raw([*rows, _weekly(_NOW, 50, _RESET + 6 * 3600)])
-    slots = sorted({int(stamp) // 1800 for stamp in stamps[:-1]})
+    history, raw = _read_and_raw(rows)
 
-    report = usage_demand.estimate(slots, history, _NOW)
-
-    assert report["matching_half_hours"] == len(slots) >= 15
-    assert report["manual_window_percent"] == (stamps[-1] - start) // 6000
-    assert report == usage_demand.estimate(slots, raw, _NOW)
-
-
-def test_interrupted_observation_stays_unmeasured() -> None:
-    slot = int(_NOW) // 1800 - 336
-    reset = _RESET - 7 * _DAY
-    rows = [_weekly(slot * 1800 + offset, used, reset) for offset, used in ((1790, 20), (3700, 20), (3900, 24), (5300, 24))]
-    history, _raw = _read_and_raw([*rows, _weekly(_NOW, 50)])
-
-    assert usage_demand.estimate([slot], history, _NOW)["manual_window_percent"] is None
-    assert usage_demand.estimate([slot + 1], history, _NOW)["manual_window_percent"] is None
-    assert usage_demand.estimate([slot + 2], history, _NOW)["manual_window_percent"] == 4
+    assert _consumed(history) == _consumed(raw) == (stamps[-1] - start) // 6000
 
 
 @pytest.mark.parametrize("seed", range(12))
-def test_merged_history_gives_the_same_estimate_as_every_observation(seed: int) -> None:
+def test_merged_history_gives_the_same_consumption_and_pace_as_every_observation(seed: int) -> None:
     chance = random.Random(seed)
     stamp, used, reset = _NOW - 23 * 3600, 5, _RESET
     rows = []
@@ -172,8 +166,9 @@ def test_merged_history_gives_the_same_estimate_as_every_observation(seed: int) 
     history, raw = _read_and_raw([*rows, _weekly(_NOW, used, reset)])
     assert len(history) < len(raw)
 
-    for manual in ([], [slot for slot in range(int(_NOW) // 1800 - 48, int(_NOW) // 1800) if chance.random() < 0.5]):
-        assert usage_demand.estimate(manual, history, _NOW) == usage_demand.estimate(manual, raw, _NOW)
+    assert _consumed(history) == pytest.approx(_consumed(raw))
+    pace = usage_pacing.estimate(usage_observation.pacing_history(_NOW), _NOW)
+    assert pace == usage_pacing.estimate(raw[::-1], _NOW)
 
 
 def test_last_value_before_a_notification_keeps_its_observed_time() -> None:
