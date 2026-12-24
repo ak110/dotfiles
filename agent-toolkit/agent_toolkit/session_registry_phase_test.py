@@ -136,7 +136,7 @@ def _listed(scene: _Scene) -> object:
 def _payg_completion(scene: _Scene) -> object:
     ledger = object.__new__(payg_spending.Spending)
     ledger._state_root = scene.root
-    return ledger._completion(_ID, "claude", "1", 0.0) is not None
+    return ledger._completion(_ID, "claude", 0.0) is not None
 
 
 def _activity(scene: _Scene) -> object:
