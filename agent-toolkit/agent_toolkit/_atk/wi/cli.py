@@ -140,11 +140,6 @@ def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
         args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
 
 
-def transition_argument_problem(subcommand: str, arguments: list[str]) -> str | None:
-    """対象リポジトリの解決と--note-fileの読み込みは実行時に決まるため判定に含めない。  pyfltr: allow-comment"""
-    return transition_arguments(subcommand, arguments)[1]
-
-
 def transition_arguments(subcommand: str, arguments: list[str]) -> tuple[argparse.Namespace | None, str | None]:
     parser = argparse.ArgumentParser(prog="atk wi", add_help=False)
     build_parser(parser, subcommand)

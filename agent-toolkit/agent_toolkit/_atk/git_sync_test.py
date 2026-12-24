@@ -414,19 +414,6 @@ def test_sync_failure_classifies_git_output(
     assert expected_operation in next_action
 
 
-def test_require_upstream_names_set_upstream_command(tmp_path: pathlib.Path) -> None:
-    """upstreamを解決できない場合は、上流を設定するコマンドを次の操作として持つ。"""
-
-    def result_runner(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
-        del cwd
-        return subprocess.CompletedProcess(["git", *args], 128, "", "fatal: no upstream configured")
-
-    with pytest.raises(_atk_git_sync.GitSyncError) as exc_info:
-        _atk_git_sync.require_upstream(tmp_path, result_runner=result_runner)
-
-    assert "branch --set-upstream-to=<remote>/<branch>" in exc_info.value.next_action
-
-
 @REAL_GIT_CPU
 def test_rebase_in_progress_error_keeps_reason_and_next_action(tmp_path: pathlib.Path) -> None:
     """rebase中の拒否は理由だけを`str()`で返し、競合解消の手順を次の操作として持つ。"""

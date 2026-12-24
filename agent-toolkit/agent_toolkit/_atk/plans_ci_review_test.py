@@ -168,7 +168,7 @@ def test_commit_ci_review_rejects_saved_change_after_checkout(tmp_path: pathlib.
     _init_local_notes(notes)
     name = "ci-fedcba9876543210fedcba9876543210fedcba98.exec-review.tsv"
     saved_relative = pathlib.Path("ci") / name
-    saved = _plan_file.new_plans_root(notes) / saved_relative
+    saved = notes / _plan_file.NEW_PLANS_DIRECTORY / saved_relative
     saved.parent.mkdir(parents=True)
     _review_table.init(saved)
     git_repository.run_git(notes, "add", saved.relative_to(notes).as_posix())
@@ -191,7 +191,7 @@ def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_pat
     _init_local_notes(notes)
     name = "ci-fedcba9876543210fedcba9876543210fedcba98.exec-review.tsv"
     saved_relative = pathlib.Path("ci") / name
-    saved = _plan_file.new_plans_root(notes) / saved_relative
+    saved = notes / _plan_file.NEW_PLANS_DIRECTORY / saved_relative
     saved.parent.mkdir(parents=True)
     _review_table.init(saved)
     git_repository.run_git(notes, "add", saved.relative_to(notes).as_posix())

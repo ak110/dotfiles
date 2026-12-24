@@ -232,17 +232,6 @@ def reset_mark(resets_at: float) -> int:
     return round(resets_at / SAME_WINDOW_SECONDS)
 
 
-def window_mark(resets_at: float | None, used_percent: float | None, *, rejected: bool | None) -> int | str | None:
-    """窓の切り替わりだけで変わる値。  pyfltr: allow-comment
-
-    未使用の窓の解除予定は「観測時刻＋窓の長さ」で、切り替わらなくても観測のたびに先へ動くため、解除予定を使わない。
-    使い始めと、使用中の窓から未使用の窓への切り替わりでは変わる。
-    """
-    if resets_at is None:
-        return None
-    return "unused" if used_percent == 0 and not rejected else reset_mark(resets_at)
-
-
 def codex_weekly_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],

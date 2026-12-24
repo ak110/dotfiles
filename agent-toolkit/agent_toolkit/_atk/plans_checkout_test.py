@@ -127,7 +127,7 @@ def test_commit_accepts_legacy_dated_working_absolute_path(tmp_path: pathlib.Pat
     listed = _atk_plans.list_working_plans(home)
     result = _atk_plans.commit_plan(notes, str(listed[0]["path"]), home=home, skip_push=True)
     assert result["plan_file"] == relative.as_posix()
-    assert (_plan_file.new_plans_root(notes) / relative).read_text(encoding="utf-8") == "# 旧計画\n"
+    assert (notes / _plan_file.NEW_PLANS_DIRECTORY / relative).read_text(encoding="utf-8") == "# 旧計画\n"
     assert not working.exists()
 
 
