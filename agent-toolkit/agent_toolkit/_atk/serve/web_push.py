@@ -166,6 +166,8 @@ class WebPush:
         self.subscriptions_path = directory / "subscriptions.json"
         self.lock = threading.Lock()
         self.scan_lock = threading.Lock()
+        self.stopping = threading.Event()
+        """走査は次の宛先へ送る前に見て、残りを未送信のまま保存して終える。  pyfltr: allow-comment"""
 
     def public_key(self) -> str:
         with self.lock:
@@ -326,6 +328,9 @@ class WebPush:
                 recipient = hashlib.sha256(endpoint.encode()).hexdigest()
                 if recipient in sent:
                     continue
+                if self.stopping.is_set():
+                    remaining = True
+                    break
                 try:
                     if self._deliver(endpoint, subscription, payload) is not None:
                         sent.add(recipient)
@@ -454,5 +459,6 @@ def register(
             _LOGGER.warning("Web Pushの鍵を準備できませんでした")
         task = asyncio.create_task(run())
         yield
+        push.stopping.set()
         stop.set()
         await task
