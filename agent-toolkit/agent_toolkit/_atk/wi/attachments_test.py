@@ -192,3 +192,4 @@ def test_unusable_items_do_not_hide_attachments(tmp_path: pathlib.Path) -> None:
     (folder / "log.txt").write_text("本文", encoding="utf-8")
 
     assert [path.name for path in attachments.paths(tmp_path, _NAME)] == ["log.txt"]
+    assert attachments.skipped_names(tmp_path, _NAME) == ["__pycache__", "work", "メモ.txt"]

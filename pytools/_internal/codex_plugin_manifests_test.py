@@ -15,7 +15,12 @@ from agent_toolkit._common import mcp_environment, plugin_environment
 
 from pytools._internal import claude_plugin_references, local_plugin_release
 from pytools._internal import codex_plugin_manifests as subject
-from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PREFIX, _basics_plugin_data, _plugin_data
+from pytools._internal.codex_plugin_manifests_test_helpers import (
+    _CODEX_HOOK_PREFIX,
+    _basics_plugin_data,
+    _install,
+    _plugin_data,
+)
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
@@ -23,7 +28,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
 def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) -> None:
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     installed = subject.local_marketplace(manifest_root) / subject.MARKETPLACE_TARGET
     installed_before = installed.read_bytes()
     subject.sync(manifest_root)
@@ -44,7 +49,7 @@ def test_worktree_and_install_catalogs_have_distinct_names(manifest_root: Path) 
 def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     launcher = manifest_root / "user bin" / "atk-launcher"
     monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     local = _release(manifest_root)
     claude = json.loads((local / subject.MCP_SOURCE).read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
     assert claude["command"] == str(launcher)
@@ -74,7 +79,7 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
     git("symbolic-ref", "HEAD", "refs/heads/develop")
     git("add", ".")
     git("commit", "-m", "初回")
-    assert subject.sync(manifest_root, for_install=True)
+    assert subject.sync_install(manifest_root).changed
     local = _release(manifest_root)
     for path in (subject.PLUGIN_SOURCE, subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json"):
         assert version(local / path) == "1.2.3.1"
@@ -88,27 +93,27 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
         "--cache-dir",
         str(plugin_environment.launch_uv_cache()),
     ]
-    assert not subject.sync(manifest_root, for_install=True)
+    assert not subject.sync_install(manifest_root).changed
 
     changed = Path("agent-toolkit/marker.txt")
     (manifest_root / changed).write_text("新しい配布物", encoding="utf-8")
     git("add", str(changed))
     git("commit", "-m", "版数を変えずに更新")
-    assert subject.sync(manifest_root, for_install=True)
+    assert subject.sync_install(manifest_root).changed
     local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3.2"
     assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3.2"
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
 
     git("branch", "-m", "master")
-    assert subject.sync(manifest_root, for_install=True)
+    assert subject.sync_install(manifest_root).changed
     local = _release(manifest_root)
     assert version(local / subject.PLUGIN_SOURCE) == "1.2.3"
     assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3"
 
 
 def test_failed_release_keeps_previous_release_published(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     published = _release(manifest_root)
     marker = manifest_root / "agent-toolkit/marker.txt"
     marker.write_text("新しい配布物", encoding="utf-8")
@@ -122,12 +127,12 @@ def test_failed_release_keeps_previous_release_published(manifest_root: Path, mo
     with monkeypatch.context() as context:
         context.setattr(Path, "write_bytes", fail_marker)
         with pytest.raises(OSError, match="書き込みに失敗"):
-            subject.sync(manifest_root, for_install=True)
+            _install(manifest_root)
     assert _release(manifest_root) == published
     assert not (published / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).exists()
     assert [path.name for path in published.parent.iterdir()] == [published.name]
 
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     local = _release(manifest_root)
     assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).read_text(encoding="utf-8") == "新しい配布物"
 
@@ -135,7 +140,7 @@ def test_failed_release_keeps_previous_release_published(manifest_root: Path, mo
 def test_denied_release_rename_records_users_and_keeps_previous_release(
     manifest_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     published = _release(manifest_root)
     (manifest_root / "agent-toolkit/marker.txt").write_text("新しい配布物", encoding="utf-8")
     rename = Path.rename
@@ -157,7 +162,7 @@ def test_denied_release_rename_records_users_and_keeps_previous_release(
     with monkeypatch.context() as context:
         context.setattr(Path, "rename", deny_staging)
         with caplog.at_level("WARNING"), pytest.raises(PermissionError, match="1回目の拒否"):
-            subject.sync(manifest_root, for_install=True)
+            _install(manifest_root)
     assert "改名が拒否された" in caplog.text
     assert "使用者の診断" in caplog.text
     assert "拒否の時点の改名先: なし" in caplog.text
@@ -172,7 +177,7 @@ def test_denied_release_rename_records_users_and_keeps_previous_release(
 def test_release_rename_denied_once_is_published_after_diagnosis(
     manifest_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     published = _release(manifest_root)
     (manifest_root / "agent-toolkit/marker.txt").write_text("新しい配布物", encoding="utf-8")
     rename = Path.rename
@@ -197,7 +202,7 @@ def test_release_rename_denied_once_is_published_after_diagnosis(
     monkeypatch.setattr(local_plugin_release, "time", fake_time)
     monkeypatch.setattr(Path, "rename", deny_first)
     with caplog.at_level("WARNING"):
-        assert subject.sync(manifest_root, for_install=True)
+        assert _install(manifest_root)
     release = _release(manifest_root)
     assert release == denied[0]
     assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
@@ -283,7 +288,7 @@ def test_published_release_is_never_rewritten(manifest_root: Path, monkeypatch: 
     # 参照先の分からない会話を置き、置き換えた版を残させる。  pyfltr: allow-comment
     unknown = claude_plugin_references.ReferencingProcess(1, "不明 (pid 1)", claude=True, values=(), complete=False)
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: (unknown,))
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     first = _release(manifest_root)
     before = _tree(first)
     module = manifest_root / "agent-toolkit/agent_toolkit/new_module.py"
@@ -291,17 +296,17 @@ def test_published_release_is_never_rewritten(manifest_root: Path, monkeypatch: 
     module.write_text("VALUE = 1\n", encoding="utf-8")
     (manifest_root / "agent-toolkit/marker.txt").write_text("更新後\n", encoding="utf-8")
 
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     second = _release(manifest_root)
     assert second != first
     assert before.items() <= _tree(first).items()
     assert (second / "agent-toolkit/agent_toolkit/new_module.py").read_text(encoding="utf-8") == "VALUE = 1\n"
     assert (second / subject.CODEX_PLUGIN_ROOT_TARGET / "agent_toolkit/new_module.py").is_file()
-    assert not subject.sync(manifest_root, for_install=True)
+    assert not _install(manifest_root)
 
     module.unlink()
     (manifest_root / "agent-toolkit/marker.txt").unlink()
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     assert _release(manifest_root) == first
     assert _tree(first) == before
 
@@ -354,7 +359,7 @@ def test_unused_releases_are_removed_at_the_next_switch(manifest_root: Path, mon
     with monkeypatch.context() as patch:
         patch.setattr(subject.common, "atomic_write_bytes", lambda *_args, **_kwargs: False)
         with pytest.raises(OSError, match="marketplace"):
-            subject.sync(manifest_root, for_install=True)
+            _install(manifest_root)
     assert _release(manifest_root) == first
     (unpublished,) = (path for path in first.parent.iterdir() if path not in {first, staging})
 
@@ -416,7 +421,7 @@ def _scan_only(monkeypatch: pytest.MonkeyPatch, pids: set[int]) -> None:
 
 
 def _publish(root: Path) -> Path:
-    subject.sync(root, for_install=True)
+    _install(root)
     return _release(root)
 
 
@@ -865,6 +870,54 @@ def test_install_publishes_published_head_newer_than_release(manifest_root: Path
     # 同じ公開OIDでの再実行は、記録した元commitと一致するので配布物を保つ。  pyfltr: allow-comment
     assert subject.sync_install(manifest_root, published_head=published).kept_reason is None
     assert subject.local_release(manifest_root) == release
+
+
+@pytest.mark.windows
+def test_install_publishes_one_commit_while_another_process_merges(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """gitはファイルを書いてからHEADを動かす。その間に公開しても、配布物に新旧を混ぜない。  pyfltr: allow-comment"""
+    sources = [manifest_root / "agent-toolkit" / name for name in ("a_first.txt", "z_last.txt")]
+    for source in sources:
+        source.write_text("旧", encoding="utf-8")
+    _install(manifest_root)
+    commit = _rev(manifest_root, "HEAD")
+    (manifest_root / subject.LOCAL_MARKETPLACE / "published-source.json").unlink()
+    read_bytes = Path.read_bytes
+
+    def merge_starts_after_first_read(path: Path) -> bytes:
+        content = read_bytes(path)
+        if path == sources[0]:
+            for source in sources:
+                source.write_text("新", encoding="utf-8")
+        return content
+
+    monkeypatch.setattr(Path, "read_bytes", merge_starts_after_first_read)
+    subject.sync_install(manifest_root)
+    monkeypatch.undo()
+
+    release = _release(manifest_root)
+    for root in ("agent-toolkit", subject.CODEX_PLUGIN_ROOT_TARGET):
+        assert {(release / root / source.name).read_text(encoding="utf-8") for source in sources} == {"旧"}
+    assert local_plugin_release.published_source(manifest_root) == commit
+
+
+@pytest.mark.windows
+def test_install_leaves_out_uncommitted_changes_and_counts_them(manifest_root: Path) -> None:
+    marker = manifest_root / "agent-toolkit/marker.txt"
+    marker.write_text("commit済み", encoding="utf-8")
+    _install(manifest_root)
+    marker.write_text("未commit", encoding="utf-8")
+    (manifest_root / "agent-basics/untracked.txt").write_text("未追跡", encoding="utf-8")
+    (manifest_root / "outside.txt").write_text("範囲外", encoding="utf-8")
+
+    result = subject.sync_install(manifest_root)
+
+    assert result == subject.InstallSync(changed=False, held_commits=0, uncommitted_files=2)
+    release = _release(manifest_root)
+    assert (release / "agent-toolkit/marker.txt").read_text(encoding="utf-8") == "commit済み"
+    assert not (release / "agent-basics/untracked.txt").exists()
+    assert marker.read_text(encoding="utf-8") == "未commit"
 
 
 def test_install_publishes_without_upstream(manifest_root: Path) -> None:

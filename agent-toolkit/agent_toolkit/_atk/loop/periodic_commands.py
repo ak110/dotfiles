@@ -373,7 +373,8 @@ def _queue(context: Context) -> CommandResult:
     startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
     if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)
-    confirmed = not (status.returncode or remote.returncode)
+    # 別ホストの所有の照合に失敗しても、`atk status --pull`が同期したキューの観測は正しい。  # pyfltr: allow-comment
+    confirmed = not status.returncode
     observed = queue.get("merge_wait_entries") if confirmed else None
     state = state_file.read(context.directory)
     idle = snapshot.observe_neglect(context.directory, entries, queue, rows, observed_at) if confirmed else None

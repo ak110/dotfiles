@@ -130,6 +130,12 @@ def record_delivery(text: str) -> None:
             process_wi_notifications.finish_notice(receipt["session_id"], receipt["value"])
             _delivery_candidates.remove(receipt)
             continue
+        if receipt.get("effect") == "uwi_answers":
+            from agent_toolkit._hooks import uwi_completion
+
+            uwi_completion.finish_notice(receipt["session_id"], receipt["value"])
+            _delivery_candidates.remove(receipt)
+            continue
 
         def record(state: dict, item: dict[str, str] = receipt) -> dict:
             mapping = state.get(item["field"], {})

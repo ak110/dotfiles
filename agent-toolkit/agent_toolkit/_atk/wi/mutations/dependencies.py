@@ -13,7 +13,13 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI
+from agent_toolkit._atk.wi.constants import (
+    WI_NEXT_STEP_MISSING_KEY,
+    WI_STATE_HOLD,
+    WI_STATE_INBOX,
+    WI_STATE_PROCESSING,
+    WI_TYPE_AWI,
+)
 from agent_toolkit._atk.wi.mutations.targets import atomic_write_text, resolve_active_targets
 from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
@@ -116,6 +122,7 @@ def set_entry_dependencies(
         data.pop("queue_schedule", None)
         if canonical_dependencies:
             data["depends_on"] = list(canonical_dependencies)
+            data.pop(WI_NEXT_STEP_MISSING_KEY, None)
         else:
             data.pop("depends_on", None)
         updated_text = _frontmatter.serialize_frontmatter(data, body)

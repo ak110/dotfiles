@@ -1,6 +1,7 @@
 """`uwi_completion.py`が、会話の投入したUWIへ付いた回答だけを通知することを検証する。"""
 
 import pathlib
+import time
 
 import pytest
 
@@ -44,6 +45,14 @@ def _put(
     return name
 
 
+def _notify(session: str = _SESSION) -> str | None:
+    notice = _uwi_completion.build_notice(session)
+    if notice is None:
+        return None
+    _uwi_completion.finish_notice(session, notice.receipt)
+    return notice.text
+
+
 def _awaiting() -> list[str]:
     return uwi_watch.awaiting(session_state.read_state(_SESSION))
 
@@ -64,7 +73,7 @@ class TestBuildNotice:
         foreign = _put(root, 3, answer="回答\n", submitter="other-session")
         assert uwi_watch.add(_SESSION, [answered, unanswered])
 
-        notice = _uwi_completion.build_notice(_SESSION)
+        notice = _notify()
 
         assert notice is not None
         assert _REPO in notice
@@ -74,14 +83,14 @@ class TestBuildNotice:
 
         assert user_utterance.CORRECTION_GUIDANCE in notice
         assert _awaiting() == [unanswered]
-        assert _uwi_completion.build_notice(_SESSION) is None
+        assert _notify() is None
 
     def test_notifies_answers_of_every_target_repository(self, root: pathlib.Path) -> None:
         first = _put(root, 1, answer="回答\n")
         second = _put(root, 2, answer="回答\n", target_repo="example.com/x/y")
         assert uwi_watch.add(_SESSION, [first, second])
 
-        notice = _uwi_completion.build_notice(_SESSION)
+        notice = _notify()
 
         assert notice is not None
         for target_repo, name in ((_REPO, first), ("example.com/x/y", second)):
@@ -92,7 +101,7 @@ class TestBuildNotice:
     def test_finished_uwi_leaves_record_without_notice(self, root: pathlib.Path, state: str) -> None:
         assert uwi_watch.add(_SESSION, [_put(root, 1, answer="回答\n", state=state)])
 
-        assert _uwi_completion.build_notice(_SESSION) is None
+        assert _notify() is None
         assert not _awaiting()
 
     @pytest.mark.parametrize("case", ["hold", "missing", "broken"])
@@ -107,7 +116,7 @@ class TestBuildNotice:
             path.write_text("frontmatterの無い本文\n", encoding="utf-8")
         assert uwi_watch.add(_SESSION, [name])
 
-        assert _uwi_completion.build_notice(_SESSION) is None
+        assert _notify() is None
         assert _awaiting() == [name]
 
     def test_does_not_notify_when_record_cannot_be_updated(self, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,6 +127,24 @@ class TestBuildNotice:
 
         monkeypatch.setattr(_uwi_completion, "update_state", _update_state)
         assert _uwi_completion.build_notice(_SESSION) is None
+
+    def test_unfinished_notice_is_reissued_after_claim_expires(
+        self, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        name = _put(root, 1, answer="回答\n")
+        assert uwi_watch.add(_SESSION, [name])
+        now = time.time()
+        monkeypatch.setattr(_uwi_completion.time, "time", lambda: now)
+
+        assert _uwi_completion.build_notice(_SESSION) is not None
+        assert _uwi_completion.build_notice(_SESSION) is None
+        assert _awaiting() == [name]
+
+        now += _uwi_completion._CLAIM_SECONDS
+        assert name in (_notify() or "")
+        now += _uwi_completion._CLAIM_SECONDS
+        assert _notify() is None
+        assert _uwi_completion._CLAIMS_KEY not in session_state.read_state(_SESSION)
 
 
 class TestAdoptScanState:
@@ -135,7 +162,7 @@ class TestAdoptScanState:
         assert session_state.update_state(_SESSION, lambda _state: legacy)
         assert uwi_watch.add(_SESSION, [recorded])
 
-        notice = _uwi_completion.build_notice(_SESSION)
+        notice = _notify()
 
         assert notice is not None
         assert unnotified in notice
@@ -161,13 +188,13 @@ class TestAdoptScanState:
                 patch.setattr(_uwi_scan, "private_notes_root", lambda: None)
             else:
                 broken.write_text("frontmatterの無い本文\n", encoding="utf-8")
-            assert _uwi_completion.build_notice(_SESSION) is None
+            assert _notify() is None
         state = session_state.read_state(_SESSION)
         assert state["uwi_answered_by_repo"] == {"main": {_REPO: []}}
         assert uwi_watch.awaiting(state) == []
 
         broken.unlink(missing_ok=True)
-        notice = _uwi_completion.build_notice(_SESSION)
+        notice = _notify()
 
         assert notice is not None and unnotified in notice
         state = session_state.read_state(_SESSION)
@@ -183,11 +210,11 @@ class TestAdoptScanState:
         assert uwi_watch.add(_SESSION, [recorded])
         monkeypatch.setattr(_uwi_completion, "_ADOPT_RETRY_SECONDS", 0.0)
 
-        notice = _uwi_completion.build_notice(_SESSION)
+        notice = _notify()
         assert notice is not None and recorded in notice
         broken.unlink()
 
-        assert _uwi_completion.build_notice(_SESSION) is None
+        assert _notify() is None
         state = session_state.read_state(_SESSION)
         assert "uwi_answered_by_repo" not in state
         assert not uwi_watch.awaiting(state)
@@ -198,11 +225,11 @@ class TestAdoptScanState:
         broken.write_text("frontmatterの無い本文\n", encoding="utf-8")
         recorded = _put(root, 1, answer="回答\n")
         assert session_state.update_state(_SESSION, lambda _state: {"uwi_answered_by_repo": {"main": {_REPO: []}}})
-        assert _uwi_completion.build_notice(_SESSION) is None
+        assert _notify() is None
         assert uwi_watch.add(_SESSION, [recorded])
         broken.unlink()
 
-        notice = _uwi_completion.build_notice(_SESSION)
+        notice = _notify()
 
         assert notice is not None and recorded in notice
         assert "uwi_answered_by_repo" in session_state.read_state(_SESSION)

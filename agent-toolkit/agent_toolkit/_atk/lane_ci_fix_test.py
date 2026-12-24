@@ -10,10 +10,10 @@ from agent_toolkit._atk import lane_integration_steps, lane_records
 from agent_toolkit._common import delegated_session
 
 
-def _record(worktree: pathlib.Path) -> pathlib.Path:
-    path = lane_records.record_directory("/repo/.git", "develop") / "lane-20261208-000000-001.json"
+def _record(worktree: pathlib.Path, lane: str = "lane-20261208-000000-001", **values: Any) -> pathlib.Path:
+    path = lane_records.record_directory("/repo/.git", "develop") / f"{lane}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"lane": "lane-20261208-000000-001", "worktree": str(worktree)}), encoding="utf-8")
+    path.write_text(json.dumps({"lane": lane, "worktree": str(worktree), **values}), encoding="utf-8")
     return path
 
 
@@ -53,6 +53,16 @@ def test_ci_fix_launch_marks_lane_and_integration_verification_requests_priority
     assert lane_records.mark_ci_fix(worktree) == record
     assert _verification_environment(record, monkeypatch, "verification-0") == {delegated_session.SLOT_PRIORITY_ENV: "1"}
     assert _verification_environment(record, monkeypatch, "wis:20261208-000000-001.md:0") is None
+
+
+def test_ci_fix_mark_goes_to_the_lane_that_borrowed_the_slot(tmp_path: pathlib.Path) -> None:
+    worktree = tmp_path / "lane"
+    worktree.mkdir()
+    suspended = _record(worktree, "lane-20261207-000000-001", recovery={"phase": "done"})
+    current = _record(worktree)
+
+    assert lane_records.mark_ci_fix(worktree) == current
+    assert not lane_records.ci_fix_marker(suspended).exists()
 
 
 def test_ci_fix_mark_is_removed_with_the_lane_record(tmp_path: pathlib.Path) -> None:

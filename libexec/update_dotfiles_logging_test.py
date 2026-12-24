@@ -75,7 +75,7 @@ def test_main_closes_persistent_log_when_start_record_is_interrupted(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(update_dotfiles_runtime.update_log, "ProcessSafeRotatingFileHandler", handler)
-    monkeypatch.setattr(update_dotfiles.sync_report, "write_start", interrupt)
+    monkeypatch.setattr(update_dotfiles.update_dotfiles_process, "git_timeout", interrupt)
     with pytest.raises(KeyboardInterrupt):
         update_dotfiles.main([])
     assert len(created) == 1
