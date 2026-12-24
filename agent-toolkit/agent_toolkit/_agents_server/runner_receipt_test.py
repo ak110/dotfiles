@@ -15,13 +15,17 @@ from mcp.types import CallToolRequestParams, CallToolResult
 from agent_toolkit._agents_server import (
     admission,
     mcp_tools,
+    runner_answers,
     runner_client,
     service_start_requests,
     service_transport,
     session_errors,
+    steward,
     wait_journal,
 )
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop import orchestrator_identity, supervisor
+from agent_toolkit._atk.loop.supervisor_records import Delivery
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import agents_db, delivery_class, runtime_environment, session_record_paths
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -103,6 +107,68 @@ def test_a_message_lost_after_it_was_steered_is_carried_only_by_the_notice(check
         (notice,) = agents_db.pending_reports(connection, [_ID])
     assert "起こし" in json.loads(notice["body"])["body"]
     assert _deliver(None) == "accepted"
+
+
+@pytest.mark.usefixtures("caller")
+@pytest.mark.parametrize("checked", [True, False])
+@pytest.mark.parametrize("failed", [True, False])
+def test_a_message_lost_unread_reaches_the_successor_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], checked: bool, failed: bool
+) -> None:
+    """失敗の結果と同じ行に載る知らせも、オーケストレーターの終わりと一緒に捨てない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(runner_client, "_spawn_runner", lambda *_args: None)
+    monkeypatch.setattr(steward, "ensure", lambda: None)
+    monkeypatch.setattr(steward, "ensure_for_open_agents", lambda: None)
+    _ended_agent()
+    ops = FakeOps(tmp_path)
+    loop = supervisor.Supervisor(tmp_path / "supervisor", ops)
+    loop.state.supervisor_id = "root-session"
+    loop.state.orchestrator = _ID
+    loop.state.orchestrators = [{"session_id": _ID, "reason": "", "at": NOW}]
+    loop.state.last_wake_at = NOW
+    ops.status[_ID] = "completed"
+    caller = runtime_environment.CallerContext(dict(os.environ), pathlib.Path.cwd())
+    sent: list[str] = []
+
+    def deliver(session: str, ident: str, text: str | None) -> Delivery:
+        if session == _ID:
+            return Delivery(runner_client.deliver(session, ident, text, caller))
+        sent.append(text or "")
+        return Delivery.ACCEPTED
+
+    monkeypatch.setattr(ops, "deliver", deliver)
+    loop.state.pending.append({"id": "end-9", "session": "worker", "status": "failed", "body": None, "queued_at": NOW})
+    loop.step(NOW + 10, "gen-1")
+    with agents_db.connect() as connection:
+        (request,) = agents_db.open_requests(connection, _ID)
+        agents_db.take(connection, request["id"], "run")
+        agents_db.update(connection, _ID, state="active")
+        agents_db.acknowledge(connection, request["id"], {"delivery": "steered"})
+    ops.status[_ID] = "running"
+    if checked:
+        loop.step(NOW + 20, "gen-1")
+        assert not loop.state.wake_attempts
+    end = {"turn_seq": 2, "status": "failed", "label": "l", "finalized_at": "t2"}
+    with agents_db.connect() as connection:
+        agents_db.finish_turn(
+            connection,
+            _ID,
+            turn_seq=2,
+            row={**end, "prompt": "", "engine": "claude"},
+            result={**end, "agent_message": "", "error": {"message": "m"}} if failed else None,
+            answers={request["id"]: runner_answers.undelivered(_ID, runner_answers.FAILED)},
+        )
+    _wait(capsys)
+    entries = wait_journal.entries(wait_journal.journal_path("root-session"))
+    monkeypatch.setattr(ops, "journal", lambda: entries)
+    ops.status[_ID] = "failed"
+    for index in range(3, 8):
+        loop.step(NOW + 10 * index, "gen-1")
+        if (successor := loop.state.orchestrator) not in (None, _ID):
+            ops.status[successor] = "completed"
+    assert loop.state.orchestrator != _ID and not loop.state.pending
+    lost = json.loads(request["body"])["prompt"].splitlines()[-1]
+    assert "".join(sent).count(lost) == 1
 
 
 @pytest.mark.parametrize(("record", "sent_again"), [("", True), ("atk m2 ", False), (None, False)])
