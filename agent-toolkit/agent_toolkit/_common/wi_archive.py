@@ -66,6 +66,18 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
+def decode(raw: bytes, month: str, wanted: set[str] | None = None) -> dict[str, Record]:
+    data = json.loads(raw, object_pairs_hook=_unique)
+    if not isinstance(data, dict):
+        raise ValueError("退避台帳の形式が不正です")
+    result = {}
+    for name, fields in sorted(data.items()):
+        if wanted is None or name in wanted:
+            result[name] = Record(**fields)
+            _validate(name, month, result[name])
+    return result
+
+
 def records(notes: Path, names: Iterable[str] | None = None) -> dict[str, Record]:
     wanted = None if names is None else set(names)
     root = notes / "wi-archive"
@@ -86,15 +98,9 @@ def records(notes: Path, names: Iterable[str] | None = None) -> dict[str, Record
                 if wanted is not None and not path.is_symlink():
                     continue
                 raise
-            data = json.loads(raw, object_pairs_hook=_unique)
-            if not isinstance(data, dict) or path != ledger_path(notes, path.stem):
+            if path != ledger_path(notes, path.stem):
                 raise ValueError("退避台帳の形式が不正です")
-            for name, fields in sorted(data.items()):
-                if wanted is not None and name not in wanted:
-                    continue
-                record = Record(**fields)
-                _validate(name, path.stem, record)
-                result[name] = record
+            result.update(decode(raw, path.stem, wanted))
     except (OSError, ValueError, TypeError, RecursionError) as error:
         raise ActionableError(
             f"完了WIの退避台帳を読み取れません: {path}: {error}",

@@ -45,6 +45,7 @@ class _Site:
     bare: pathlib.Path
     ci: list[tuple[str, str | None]] = dataclasses.field(default_factory=lambda: [("completed", "success")])
     ci_down: bool = False
+    ci_defined: bool = True
     branch_ci: dict[str, list[tuple[str, str | None]] | None] = dataclasses.field(default_factory=dict)
     queries: int = 0
     pushes: list[list[str]] = dataclasses.field(default_factory=list)
@@ -68,7 +69,8 @@ class _Site:
             raise RunListError("gh: 接続できない")
         target = " ".join(command)
         if "/git/trees/" in target:
-            return {"truncated": False, "tree": [{"type": "blob", "path": ".github/workflows/ci.yaml"}]}
+            tree = [{"type": "blob", "path": ".github/workflows/ci.yaml"}] if self.ci_defined else []
+            return {"truncated": False, "tree": tree}
         if "check-suites" in target:
             return [{"total_count": 0, "check_suites": []}]
         branch = command[command.index("--branch") + 1] if "--branch" in command else ""
@@ -220,12 +222,39 @@ def test_explicit_pipeline_is_waited_by_the_same_command(site: _Site, monkeypatc
         return 0 if "--pipeline-id" in argv else first
 
     monkeypatch.setattr(lane_publish.wait_ci, "main", wait)
-    assert site.publish("--forge", "gitlab")[1]["ci_exit"] == first
+    code, result, err = site.publish("--forge", "gitlab")
+    assert (code, result["ci_exit"]) == (0, first), err
     for _ in range(2):
         code, result, err = site.publish("--forge", "gitlab", "--pipeline-id", "7")
         assert code == 0 and result["ci_exit"] == 0, err
     assert len(waits) == 2 and waits[1][waits[1].index("--pipeline-id") + 1] == "7"
     assert len(site.pushes) == 1
+
+
+@pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を、監視するCIがない公開先へ公開し、CIの後の工程と再開を確かめる。")
+@pytest.mark.parametrize("passed", [wait_ci.EXIT_NO_CI_CONFIG, wait_ci.EXIT_CI_EXCLUDED])
+def test_publication_without_monitored_ci_completes(site: _Site, monkeypatch: pytest.MonkeyPatch, passed: int) -> None:
+    site.ci_defined = False
+    waits: list[str] = []
+    wait = lane_publish.wait_ci.main
+
+    def observe(argv: list[str]) -> int:
+        waits.append(argv[0])
+        # GitLabの対象外の判定は、wait-ciの試験が確かめる。  pyfltr: allow-comment
+        return passed if argv[0] == "--baseline" and passed == wait_ci.EXIT_CI_EXCLUDED else wait(argv)
+
+    monkeypatch.setattr(lane_publish.wait_ci, "main", observe)
+    # レーンは待機が始まるまで使用中とし、待機の後の回収だけが外せる。  pyfltr: allow-comment
+    monkeypatch.setattr(worktree_usage, "worktree_activity", lambda *_a, **_k: None if "--baseline" in waits else "使用中")
+    _push(site, site.base, "ready")
+    _record_wi(site, 1, "adopted", "ready", site.base)
+
+    code, result, err = site.publish()
+    assert (code, result["stopped_at"], result["ci_exit"]) == (0, None, passed), err
+    assert result["lanes"] == {str(site.lane): {"removed": True}} and not _remaining(site), err
+
+    code, result, err = site.publish()
+    assert (code, result["ci_exit"]) == (0, passed) and waits.count("--baseline") == 1, err
 
 
 @pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を、使用中のレーンを残して公開する。")

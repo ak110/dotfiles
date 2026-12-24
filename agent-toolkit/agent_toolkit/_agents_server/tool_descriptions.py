@@ -44,6 +44,8 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 
 応答の`delivery`:
 - `steered`: 実行中turnの配送キューへ入れた。既読は示さず、単一の長いコマンドの実行中はturnの区切りまで届かない。
+  読まれる前にturnが終わるか止まった時は、同じ会話へ1回だけ渡し直す。
+  渡せないまま終わった時だけ、未配送の通知が届く。
 - `queued`: 実行中turnを中断せずに預かった（Antigravity。IDが`a2-`で始まる担当ではOpenCodeも）。
   そのturnの終了（中断を含む）の後、預かった順に1つの次のturnとして渡す。
 - `reply_started`: 新しいturnを開始した。

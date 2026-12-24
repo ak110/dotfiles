@@ -16,6 +16,7 @@ from agent_toolkit._hooks import notice
 lazy from agent_toolkit._atk.wi import uwi_scan
 lazy from agent_toolkit._common import session_state, transcript, uwi_watch
 lazy from agent_toolkit._common.claude_turn import human_prompt, input_text
+lazy from agent_toolkit._common.compaction_copies import recorded_before
 lazy from agent_toolkit._common.completion_exit import send_attempts, ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
@@ -151,9 +152,11 @@ def _progress_turn(path: str, session_id: str, *, reuse_cursor: bool = True) -> 
             entry = joined[1] if joined is not None else None
         if not isinstance(entry, dict) or entry.get("isSidechain"):
             continue
+        if recorded_before(path, entry, position - len(raw) - 1):
+            continue
         if not required and send_required([entry]):
             if not finished:
-                return _current_turn(_conversation_entries(transcript.read_transcript_lines(path) or []))
+                return _current_turn(_conversation_entries(path))
             required = True
             if offset > boundary:
                 return _progress_turn(path, session_id, reuse_cursor=False)
@@ -175,16 +178,8 @@ def _progress_turn(path: str, session_id: str, *, reuse_cursor: bool = True) -> 
     return turn if required else []
 
 
-def _conversation_entries(lines: list[str]) -> list[dict]:
-    entries: list[dict] = []
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(entry, dict) and not entry.get("isSidechain"):
-            entries.append(entry)
-    return entries
+def _conversation_entries(path: str) -> list[dict]:
+    return [entry for entry in transcript.read_transcript_entries(path) if not entry.get("isSidechain")]
 
 
 def current_turn_delivery(entries_path: str) -> tuple[list[dict], bool | None]:

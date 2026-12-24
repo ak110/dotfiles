@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     admission,
     adoption,
     caller_credentials,
+    conversation_inputs,
     delivery_records,
     launch_requests,
     managed_interrupt,
@@ -38,6 +39,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     agents_db,
+    agents_replies,
     delegated_session,
     delivery_class,
     runtime_environment,
@@ -60,7 +62,7 @@ REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_
 pyfltr: allow-comment
 """
 ON_ACCEPTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar("runner_on_accepted", default=None)
-"""起動の依頼が、受付のプロセスが終わっても失われなくなった時に呼ぶ。  pyfltr: allow-comment"""
+"""起動か交代の依頼が、受付のプロセスが終わっても失われなくなった時に呼ぶ。  pyfltr: allow-comment"""
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
@@ -150,6 +152,7 @@ async def adopt(manager: ManagerBase, session_id: str) -> str | None:
     )
 
 
+@session_errors.confirm_before_creation("candidate_resolution")
 def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
     """始まるまでの一覧に出すengineとして、候補の先頭を返す。実際のengineはrunnerが決める。  pyfltr: allow-comment"""
     try:
@@ -251,11 +254,12 @@ async def start(
         try:
             response = await _response(message_id, TAKE_SECONDS)
         except TimeoutError:
-            if await asyncio.to_thread(_withdraw, agent_id):
+            refused = refuse_start(parent)
+            if await asyncio.to_thread(_withdraw, agent_id, refused):
                 _LOG.warning("runner_not_started agent=%s", agent_id)
                 if await asyncio.to_thread(_stop_requested, agent_id):
                     raise _interrupted(agent_id) from None
-                raise refuse_start(parent) from None
+                raise refused from None
             # runnerが引き受けた後は、同時に動く数の空きを待つ間も含めて返答を待つ。  # pyfltr: allow-comment
             response = await _response(message_id)
     except asyncio.CancelledError:
@@ -281,17 +285,34 @@ def submitted_agent_id(request_id: str) -> str:
     return f"{agents_db.ID_PREFIX}{request_id}"
 
 
-def submitted_outcome(request_id: str) -> dict[str, Any] | None:
-    """非同期の受付で始めた担当の、起動の返答を返す。返答がまだなら空、担当がなければNoneを返す。  pyfltr: allow-comment"""
+class Submitted(NamedTuple):
+    """非同期の受付で保存した起動か交代の、今の結果。返答がまだなら全てNoneとする。  pyfltr: allow-comment"""
+
+    result: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    """失敗した時の返答の`error`。  pyfltr: allow-comment"""
+    reason: str = ""
+    next_action: str = ""
+
+
+def submitted_outcome(request_id: str) -> Submitted | None:
+    """要求IDで受け付けた起動か交代の結果を返す。依頼が保存されていなければNoneを返す。  pyfltr: allow-comment"""
     if not agents_db.exists():
         return None
     with agents_db.connect() as connection:
-        started = connection.execute(
-            "SELECT response, consumed_at FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
-        ).fetchone()
-    if started is None:
-        return None
-    return {} if started["consumed_at"] is None else json.loads(started["response"])
+        request = connection.execute(
+            "SELECT * FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
+        ).fetchone() or agents_db.sent(connection, agents_db.submission_key(request_id))
+        if request is None:
+            return None
+        if request["consumed_at"] is None:
+            return Submitted()
+        response = json.loads(request["response"])
+        if (error := response.get("error")) is None or "session_id" in response:
+            return Submitted(result=response)
+        return Submitted(
+            None, error, *agents_replies.failed_opening(error, stopped=agents_db.stopped_after(connection, request))
+        )
 
 
 async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
@@ -308,6 +329,7 @@ def refuse_start(parent: str | None) -> ActionableError:
     )
 
 
+@session_errors.confirm_before_creation("credentials")
 def _require_credentials_of(source: str | None, caller: runtime_environment.CallerContext, withheld: Mapping[str, str]) -> None:
     """前任か、頼んだ側の担当の課金先を決める値がない時に、新しい会話を別の課金先で始めない。  pyfltr: allow-comment"""
     if source is None or (agent_id := agents_db.seat(source)) is None:
@@ -340,7 +362,9 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
     if payload is not None and place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
     options["reply_awaited"] = admission.REPLY_AWAITED.get()
+    submitted = REQUEST_ID.get()
 
+    @session_errors.confirm_before_creation("replacement_request")
     def request() -> int:
         root = _own_root()
         with agents_db.connect() as connection:
@@ -355,6 +379,7 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
                 caller=payload,
                 plugin_root=root,
                 steward_after=_steward_after(withheld, payload) or time.time() + DIRECT_SECONDS,
+                dedup_key=None if submitted is None else agents_db.submission_key(submitted),
             )
             if message_id is None:
                 raise _not_replaceable(connection, agent_id)
@@ -363,6 +388,9 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
         return message_id
 
     message_id = await asyncio.to_thread(request)
+    # 空きを待つ間に受付のプロセスが終わっても新しい会話が始まるよう、常駐を先に始める。  # pyfltr: allow-comment
+    await asyncio.to_thread(steward.ensure)
+    _accepted()
     try:
         response = await _response(message_id, TAKE_SECONDS)
     except TimeoutError:
@@ -383,6 +411,15 @@ def _not_replaceable(connection: sqlite3.Connection, agent_id: str) -> Actionabl
         return unknown(agent_id)
     if selected["state"] == "closed":
         return _closed(agent_id)
+    opening = agents_db.opening_request(connection, agent_id) if selected["state"] == "active" else None
+    replaced = opening is not None and agents_db.message(connection, opening)["kind"] == "replace"
+    if replaced or any(request["kind"] == "replace" for request in agents_db.open_requests(connection, agent_id)):
+        # 前任が動いていると案内すると、応答を失って頼み直した側が、受け付けた交代を`kill`で取り消す。  # pyfltr: allow-comment
+        progress = "が動いています" if selected["state"] == "active" else "が始まるのを待っています"
+        return ActionableError(
+            Check.OWNER.explain(f"交代は受け付け済みで、新しい会話{progress}: {agent_id}"),
+            next_action="交代を頼み直さず、`atk agents wait`で新しい会話の結果を待つ。交代をやめる時だけ`kill`で中断する",
+        )
     return ActionableError(
         Check.OWNER.explain(f"前任は実行中です: {agent_id}"),
         next_action="前任の終了を`atk agents wait`で待つか、同じ前任へ`kill`で中断を要求して終了後に引き継ぐ",
@@ -422,9 +459,10 @@ def _spawn_directly(agent_id: str, plugin_root: str, withheld: Mapping[str, str]
         _LOG.warning("runner_not_spawned agent=%s error=%s", agent_id, error)
 
 
-def _withdraw(agent_id: str) -> bool:
+def _withdraw(agent_id: str, refused: ActionableError) -> bool:
+    error = {"type": type(refused).__name__, "message": str(refused), "next_action": refused.next_action}
     with agents_db.connect() as connection:
-        return agents_db.withdraw(connection, agent_id)
+        return agents_db.withdraw(connection, agent_id, error)
 
 
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
@@ -452,12 +490,22 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
             dedup_key=dedup_key,
             steward_after=_steward_after(withheld, saved),
             plugin_root=root,
+            resend=agent is not None and dedup_key is not None and _lost(connection, agent, dedup_key),
         )
     if message_id is not None and agent is not None:
         _spawn_runner(agent_id, root or agent["plugin_root"], withheld)
         return message_id
     known = agent is not None
     raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
+
+
+def _lost(connection: sqlite3.Connection, agent: sqlite3.Row, dedup_key: str) -> bool:
+    """結果不明で終えた前の追送が、終わった担当の会話の記録にないか。  pyfltr: allow-comment"""
+    previous = agents_db.sent(connection, dedup_key)
+    if agent["state"] != "done" or previous is None or agents_replies.sent_mark(previous) != "unconfirmed":
+        return False
+    engine = json.loads(agent["row"])["engine"]
+    return conversation_inputs.recorded(engine, agent["conv_id"], previous["id"]) is False
 
 
 def _resupplied(agent: sqlite3.Row, environment: Mapping[str, str]) -> dict[str, str]:
@@ -606,7 +654,7 @@ def receipt(agent_id: str, delivery_id: str) -> dict[str, str]:
         key = _delivery_key(agent_id, delivery_id)
         refusal = {"error": {"type": "Revoked", "message": "届く前に送った側が未配送と確かめた追送である"}}
         sent = agents_db.posted_or_revoked(connection, agent_id, key, refusal)
-    return {"mark": agents_db.sent_mark(sent), "attempt": delivery_class.wake_attempt(delivery_id) or ""}
+    return {"mark": agents_replies.sent_mark(sent), "attempt": delivery_class.wake_attempt(delivery_id) or ""}
 
 
 def _delivery_key(agent_id: str, delivery_id: str) -> str:
@@ -619,7 +667,7 @@ def delivery(agent_id: str, delivery_id: str) -> dict[str, str]:
         sent = agents_db.sent(connection, _delivery_key(agent_id, delivery_id))
     if sent is None:
         return delivery_records.absent(delivery_id)
-    mark = agents_db.sent_mark(sent)
+    mark = agents_replies.sent_mark(sent)
     error = (json.loads(sent["response"] or "{}").get("error") or {}) if mark != "accepted" else {}
     described = {"delivery_id": delivery_id, "mark": mark, "next_action": delivery_records.RECEIPT_ACTION[mark]}
     if error.get("next_action"):

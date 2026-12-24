@@ -7,15 +7,24 @@ import functools
 import pathlib
 import re
 import shlex
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 
-from agent_toolkit._common.heredocs import heredoc_bodies, mask_heredoc_bodies
+from agent_toolkit._common.bash_tokens import (
+    BASH_REDIRECTION,
+    STATIC_UNKNOWN,
+    UNKNOWN_BASH_WORD,
+    BashToken,
+    active_substitutions,
+    bash_tokens,
+)
+from agent_toolkit._common.heredocs import heredoc_bodies
 from agent_toolkit._common.shell_segments import (
     ENV_ASSIGN_PATTERN,
     PIPE_SEPARATORS,
     ExecutionSegment,
     resolve_execution_segment,
     shell_c_argument,
+    shell_execution_target,
 )
 from agent_toolkit._common.shell_tokens import ShellWord, is_atk_command
 
@@ -26,6 +35,29 @@ class _BashOutput(enum.Enum):
 
 
 type _OutputTarget = str | int | _BashOutput
+type _Conditions = frozenset[object]
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class SubstitutionScope:
+    """1つのコマンド置換。出力を引数や標準入力へ渡す先と対応付ける。  pyfltr: allow-comment"""
+
+    process: bool = False
+    """`<(…)`のように、出力ではなく出力を読むパスへ展開されるか。  pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class StdoutConnection:
+    """リダイレクトかパイプ1つ。同じ実体を持つ呼び出しは、出力を順に同じ先へ書く。  pyfltr: allow-comment"""
+
+    append: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class _StdinText:
+    text: str
+    expands: bool = False
+    substitutions: tuple[tuple[str, SubstitutionScope], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -65,6 +97,32 @@ class BashInvocation:
     standalone_assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
     outputs_without_pipes: tuple[_OutputTarget, _OutputTarget] = (1, 2)
+    stdin_text: str | None = None
+    """標準入力になるheredoc・here-stringの本文。`cat <<E |`で渡るものを含む。なければ`None`。  pyfltr: allow-comment"""
+
+    stdin_expands: bool = False
+    """`stdin_text`が展開を含みうり、実行時の値と一致すると確定できないか。  pyfltr: allow-comment"""
+
+    stdin_substitutions: tuple[tuple[str, SubstitutionScope], ...] = ()
+    """`stdin_text`の中のコマンド置換の表記と、その実行の範囲。  pyfltr: allow-comment"""
+
+    token_substitutions: tuple[tuple[SubstitutionScope, ...], ...] = ()
+    """`variable_tokens`の各語に含まれるコマンド置換。  pyfltr: allow-comment"""
+
+    stdout_connection: StdoutConnection | None = None
+    """標準出力のリダイレクトかパイプ。囲むシェルの標準出力を継承するなら`None`。  pyfltr: allow-comment"""
+
+    conditions: _Conditions = frozenset()
+    """実行に要る条件。前の呼び出しの条件が後の呼び出しの条件に全部含まれる時だけ、後の実行時に前も実行済みである。
+
+    条件は、`&&`・`||`の後ろ、分岐・繰り返しの本体、途中で終わりうる子シェルと関数、背景実行で加わる。  pyfltr: allow-comment
+    """
+
+    stdout_conditions: _Conditions = frozenset()
+    """`stdout_connection`を開くのに要る条件。  pyfltr: allow-comment"""
+
+    function_call: bool = False
+    """関数の呼び出しの語。本体の実行も続けて返すため、出力と書き込みは本体の側だけが持つ。  pyfltr: allow-comment"""
 
     @property
     def output_pipe(self) -> bool:
@@ -75,35 +133,8 @@ class BashInvocation:
         return self.outputs != (1, 2)
 
 
-@dataclasses.dataclass(frozen=True)
-class _BashToken:
-    value: str
-    operator: bool = False
-    known: bool = True
-    nested: tuple[str, ...] = ()
-    assignment: bool = False
-    static_value: str = ""
-    reserved: bool = False
-    unquoted: str = ""
-    variable_value: str = ""
-    unknown_word_source: str = ""
-
-
-_BASH_REDIRECTION = re.compile(r"[0-9]*(?:&>>|&>|<<-|<<<|>>|<<|<>|<&|>&|>\||>|<)")
-
-
-_BASH_OPERATORS = ("&&", "||", "|&", ";;&", ";;", ";&", ";", "&", "|", "(", ")", "{", "}", "\n")
-
-
-_ARRAY_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
-
-
-_UNKNOWN_BASH_WORD = "\x00"
-STATIC_UNKNOWN = "\ue000"
-
-
 def is_unknown_word(token: str) -> bool:
-    return _UNKNOWN_BASH_WORD in token
+    return UNKNOWN_BASH_WORD in token
 
 
 def is_unknown_output(target: object) -> bool:
@@ -153,14 +184,21 @@ _DECLARATION_COMMANDS = frozenset({"export", "declare", "local", "typeset", "rea
 _SELF_EXPANSION = r"\$(?:{name}\b|\{{{name}\}})"
 
 
-def extract_bash_effects(command: str) -> list[BashInvocation]:
-    return list(_cached_bash_invocations(command, True, resolve_variables=True))
+# 呼び出しの位置で読む、関数の全ての定義（本体の始まる語の並びと位置）。Noneなら本体を読まない。  pyfltr: allow-comment
+_FUNCTIONS: contextvars.ContextVar[dict[str, tuple[tuple[Sequence[BashToken], int], ...]] | None] = contextvars.ContextVar(
+    "functions", default=None
+)
+
+
+def extract_bash_effects(command: str, *, script_bodies: bool = False) -> list[BashInvocation]:
+    """`script_bodies`が真なら、呼び出した関数の本体と、シェルが標準入力から読む本文の中の実行も返す。  pyfltr: allow-comment"""
+    return list(_cached_bash_invocations(command, True, resolve_variables=True, script_bodies=script_bodies))
 
 
 def atk_advisory_tokens(invocation: BashInvocation) -> tuple[str, ...]:
     if invocation.segment.resolved:
         tokens = invocation.segment.tokens
-    elif invocation.segment.tokens[:1] == (_UNKNOWN_BASH_WORD,):
+    elif invocation.segment.tokens[:1] == (UNKNOWN_BASH_WORD,):
         tokens = invocation.variable_tokens
         if not tokens or STATIC_UNKNOWN in tokens[0]:
             return ()
@@ -175,16 +213,18 @@ def extract_bash_invocations(command: str) -> list[BashInvocation]:
 
 @functools.lru_cache(maxsize=256)
 def _cached_bash_invocations(
-    command: str, include_unknown: bool, *, resolve_variables: bool = False
+    command: str, include_unknown: bool, *, resolve_variables: bool = False, script_bodies: bool = False
 ) -> tuple[BashInvocation, ...]:
+    functions = _FUNCTIONS.set({} if script_bodies else None)
     token = _INCLUDE_UNKNOWN_EXECUTIONS.set(include_unknown)
     try:
-        tokens = _bash_tokens(command)
+        tokens = bash_tokens(command)
         invocations, end = _bash_command_list(tokens, 0)
     except ValueError:
         return ()
     finally:
         _INCLUDE_UNKNOWN_EXECUTIONS.reset(token)
+        _FUNCTIONS.reset(functions)
     if end != len(tokens):
         return ()
     if resolve_variables and "$" in command:
@@ -252,7 +292,7 @@ def bash_reference_words(command: str) -> tuple[str | None, ...]:
     pending = [command]
     seen = {command}
     while pending:
-        tokens = _bash_tokens(pending.pop())
+        tokens = bash_tokens(pending.pop())
         sources: list[str] = []
         replacements: dict[int, str | None] = {}
         token = _REFERENCE_SOURCES.set(sources)
@@ -278,253 +318,15 @@ def bash_reference_words(command: str) -> tuple[str | None, ...]:
     return tuple(words)
 
 
-def _bash_tokens(command: str) -> list[_BashToken]:
-    heredoc_substitutions = {
-        body.operator_start: tuple(source for _, source in _active_substitutions(command[body.start : body.end]))
-        for body in heredoc_bodies(command)
-        if body.expands
-    }
-    masked = mask_heredoc_bodies(command)
-    tokens: list[_BashToken] = []
-    index = 0
-    while index < len(masked):
-        if masked[index] in " \t\r":
-            index += 1
-            continue
-        if masked.startswith("\\\n", index):
-            index += 2
-            continue
-        if masked[index] == "#":
-            end = masked.find("\n", index)
-            index = len(masked) if end < 0 else end
-            continue
-        if masked.startswith("((", index):
-            _, index = _bash_substitution(command, index)
-            tokens.append(_BashToken(_UNKNOWN_BASH_WORD, known=False))
-            continue
-
-        redirect = None if masked[index : index + 2] in {"<(", ">("} else _BASH_REDIRECTION.match(masked, index)
-        operator = next((value for value in _BASH_OPERATORS if masked.startswith(value, index)), None)
-        if operator in {"{", "}"} and not _is_brace_group_boundary(masked, index, tokens):
-            operator = None
-        if redirect is not None or operator is not None:
-            value = redirect.group() if redirect is not None else operator
-            assert value is not None
-            nested = heredoc_substitutions.get(index + len(value) - len(value.lstrip("0123456789")), ()) if redirect else ()
-            tokens.append(_BashToken(value, operator=True, nested=nested))
-            index += len(value)
-            continue
-        word_start = index
-        word, index = _bash_word(command, index)
-        tokens.append(word)
-        if command[word_start:index] == "[[" and (len(tokens) == 1 or tokens[-2].operator or tokens[-2].reserved):
-            index = _bash_conditional(command, index, tokens)
-    return tokens
-
-
-def _bash_conditional(command: str, start: int, tokens: list[_BashToken]) -> int:
-    """`[[`から`]]`までの語を加える。中の括弧と記号は条件式の演算子であり、コマンドの区切りにしない。  pyfltr: allow-comment"""
-    index = start
-    while index < len(command):
-        if command[index].isspace() or command[index] in ";&|()<>" and command[index : index + 2] not in {"<(", ">("}:
-            index += 1
-            continue
-        word, end = _bash_word(command, index)
-        tokens.append(word)
-        if command[index:end] == "]]":
-            return end
-        index = end
-    raise ValueError("閉じない条件式")
-
-
-def _is_brace_group_boundary(command: str, index: int, tokens: Sequence[_BashToken]) -> bool:
-    """波括弧がグループの境界かを返す。`{}`や`{a,b}`のような引数の語では偽を返す。  pyfltr: allow-comment"""
-    following = command[index + 1 : index + 2]
-    if command[index] == "{":
-        return not following or following.isspace()
-    previous = tokens[-1] if tokens else None
-    return (not following or following in " \t\r\n;&|()<>") and (
-        previous is None or previous.operator or previous.reserved and previous.value in {"done", "fi", "esac"}
-    )
-
-
-def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
-    pieces: list[str] = []
-    static_pieces: list[str] = []
-    variable_pieces: list[str] = []
-    nested: list[str] = []
-    unquoted: list[str] = []
-    quote: str | None = None
-    known = True
-    index = start
-    while index < len(command):
-        char = command[index]
-        if char == "\\" and quote != "'":
-            if index + 1 >= len(command):
-                raise ValueError("閉じないエスケープ")
-            if command[index + 1] != "\n":
-                pieces.append(command[index : index + 2])
-                static_pieces.append(command[index : index + 2])
-                variable_pieces.append(command[index : index + 2])
-            index += 2
-            continue
-        if quote is None and command.startswith("$'", index):
-            end = index + 2
-            while end < len(command) and command[end] != "'":
-                end += 2 if command[end] == "\\" else 1
-            if end >= len(command):
-                raise ValueError("閉じない引用")
-            literal = "$'" + command[index + 2 : end].replace("\\'", "'\"'\"'") + "'"
-            pieces.append(literal)
-            static_pieces.append(literal)
-            variable_pieces.append(literal)
-            index = end + 1
-            continue
-        if quote is None and char == "(" and _ARRAY_ASSIGNMENT.fullmatch("".join(unquoted)):
-            body, index = _bash_substitution(command, index - 1)
-            nested.extend(source for token in _bash_tokens(body or "") for source in token.nested)
-            pieces.append(_UNKNOWN_BASH_WORD)
-            static_pieces.append(STATIC_UNKNOWN)
-            variable_pieces.append(STATIC_UNKNOWN)
-            known = False
-            continue
-        if char == quote:
-            quote = None
-            pieces.append(char)
-            static_pieces.append(char)
-            variable_pieces.append(char)
-            index += 1
-            continue
-        if quote != "'" and (
-            command.startswith(("$(", "${"), index)
-            or char == "`"
-            or (quote is None and command[index : index + 2] in {"<(", ">("})
-        ):
-            start_expansion = index
-            body, index = _bash_substitution(command, index)
-            if body is not None:
-                nested.append(body)
-            pieces.append(_UNKNOWN_BASH_WORD)
-            static_pieces.append(STATIC_UNKNOWN)
-            reference = re.fullmatch(r"\$\{([a-zA-Z_][a-zA-Z_0-9]*)\}", command[start_expansion:index])
-            variable_pieces.append(f"\x00{'!' if quote is None else ''}{reference[1]}\x00" if reference else STATIC_UNKNOWN)
-            known = False
-            continue
-        if (
-            quote != "'"
-            and char == "$"
-            and index + 1 < len(command)
-            and (command[index + 1].isalnum() or command[index + 1] in "_@*#?!-$")
-        ):
-            end = index + 2
-            if command[index + 1].isalpha() or command[index + 1] == "_":
-                while end < len(command) and (command[end].isalnum() or command[end] == "_"):
-                    end += 1
-            pieces.append(command[index:end])
-            static_pieces.append(STATIC_UNKNOWN)
-            reference = command[index + 1 : end]
-            variable_pieces.append(
-                f"\x00{'!' if quote is None else ''}{reference}\x00"
-                if re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", reference)
-                else STATIC_UNKNOWN
-            )
-            known = False
-            index = end
-            continue
-        if quote is None and char in {"'", '"'}:
-            quote = char
-        elif quote is None and (char.isspace() or char in ";&|()<>"):
-            break
-        elif (
-            quote != "'"
-            and char == "$"
-            and index + 1 < len(command)
-            and (command[index + 1].isalnum() or command[index + 1] in "{_@*#?!-$")
-            or quote is None
-            and (char in "*?[" or (char == "~" and index == start))
-        ):
-            known = False
-        if quote is None:
-            unquoted.append(char)
-        pieces.append(char)
-        static_pieces.append(STATIC_UNKNOWN if quote is None and (char in "*?[" or (char == "~" and index == start)) else char)
-        variable_pieces.append(
-            STATIC_UNKNOWN if quote is None and (char in "*?[" or (char == "~" and index == start)) else char
-        )
-        index += 1
-    if quote is not None or not pieces:
-        raise ValueError("閉じない引用または未対応の語")
-    values = shlex.split("".join(pieces), posix=True)
-    if len(values) != 1:
-        raise ValueError("シェル語を確定できない")
-    value = values[0]
-    if value in {"[", "[["}:
-        known = True
-        static_pieces = variable_pieces = [value]
-    if not known:
-        assignment = ENV_ASSIGN_PATTERN.match(value)
-        value = (assignment.group() if assignment else "") + _UNKNOWN_BASH_WORD
-    return _BashToken(
-        value,
-        known=known,
-        nested=tuple(nested),
-        assignment=ENV_ASSIGN_PATTERN.match("".join(pieces)) is not None,
-        static_value=shlex.split("".join(static_pieces), posix=True)[0],
-        reserved="".join(pieces) == value,
-        unquoted="".join(unquoted),
-        variable_value=shlex.split("".join(variable_pieces), posix=True)[0],
-        unknown_word_source=command[start:index] if not known else "",
-    ), index
-
-
-def _bash_substitution(command: str, start: int) -> tuple[str | None, int]:
-    backtick = command[start] == "`"
-    parameter = command.startswith("${", start)
-    arithmetic = command.startswith("((", start)
-    opening, closing = ("{", "}") if parameter else ("(", ")")
-    cursor = start + (1 if backtick else 2)
-    body_start = cursor
-    heredoc_ends = (
-        {body_start + body.start: body_start + body.terminator_end for body in heredoc_bodies(command[body_start:])}
-        if not (backtick or parameter or arithmetic) and "<<" in command[body_start:]
-        else {}
-    )
-    depth = 2 if arithmetic else 1
-    quote: str | None = None
-    while cursor < len(command):
-        if quote is None and (body_end := heredoc_ends.get(cursor, cursor)) > cursor:
-            cursor = body_end
-            continue
-        char = command[cursor]
-        if char == "\\" and quote != "'":
-            cursor += 2
-            continue
-        if backtick and char == "`":
-            return command[body_start:cursor], cursor + 1
-        if char == quote:
-            quote = None
-        elif quote is None and char in {"'", '"'}:
-            quote = char
-        elif quote != "'" and (command.startswith(("$(", "${"), cursor) or (char == "`" and not backtick)):
-            _, cursor = _bash_substitution(command, cursor)
-            continue
-        elif quote is None and char == opening:
-            depth += 1
-        elif quote is None and char == closing:
-            depth -= 1
-            if depth == 0:
-                body = command[body_start:cursor]
-                return (None if parameter or arithmetic or body.startswith("(") else body), cursor + 1
-        cursor += 1
-    raise ValueError("閉じない置換")
-
-
 def _bash_command_list(
-    tokens: Sequence[_BashToken], start: int, closing: str | frozenset[str] | None = None
+    tokens: Sequence[BashToken], start: int, closing: str | frozenset[str] | None = None
 ) -> tuple[list[BashInvocation], int]:
     result: list[BashInvocation] = []
     pipeline_start = 0
-    conditional = False
+    list_start = 0
+    conditional = ""
+    succeeded: _Conditions = frozenset()
+    failed: _Conditions = frozenset()
     index = start
     while index < len(tokens):
         if _bash_closes(tokens[index], closing):
@@ -543,31 +345,40 @@ def _bash_command_list(
         if compound:
             current, index = _bash_compound(tokens, index)
             current = [dataclasses.replace(item, assignments_definite=False) for item in current]
-            words: list[_BashToken] = []
+            words: list[BashToken] = []
         elif function:
             assert function_body is not None
-            _, index = _bash_command_list(tokens, function_body + 1, ")" if tokens[function_body].value == "(" else "}")
+            index = _define_function(tokens, index, function_body)
             current, words = [], []
         elif grouped:
             subshell = tokens[index].value == "("
             inner_closing = ")" if tokens[index].value == "(" else "}"
             current, index = _bash_command_list(tokens, index + 1, inner_closing)
             if subshell:
-                current = _isolated_cwd_scope(current)
+                current = _subshell(current)
             words = []
         else:
             current = []
             words = []
-        redirects: list[tuple[str, _BashToken]] = []
+        redirects: list[tuple[str, BashToken]] = []
+        stdin: _StdinText | None = None
         heredoc_commands: list[BashInvocation] = []
         while index < len(tokens):
             token = tokens[index]
             if token.operator:
-                if _BASH_REDIRECTION.fullmatch(token.value):
+                if BASH_REDIRECTION.fullmatch(token.value):
                     if index + 1 >= len(tokens) or tokens[index + 1].operator:
                         raise ValueError("リダイレクト先がない")
                     redirects.append((token.value, tokens[index + 1]))
-                    heredoc_commands.extend(_captured_invocations(token.nested))
+                    scopes = [SubstitutionScope() for _ in token.nested]
+                    if token.value.lstrip("0").startswith("<"):
+                        stdin = None
+                        if token.heredoc is not None:
+                            text, expands, displays = token.heredoc
+                            stdin = _StdinText(text, expands, tuple(zip(displays, scopes, strict=True)))
+                        elif token.value.lstrip("0") == "<<<" and tokens[index + 1].known:
+                            stdin = _StdinText(tokens[index + 1].value)
+                    heredoc_commands.extend(_captured_invocations(token.nested, scopes))
                     index += 2
                     continue
                 break
@@ -594,12 +405,21 @@ def _bash_command_list(
             coprocess=coprocess,
         )
         outputs_without_pipes = _bash_output_targets(redirects, "") if coprocess or separator in PIPE_SEPARATORS else outputs
+        operators = [raw.lstrip("0123456789") for raw, _ in redirects if not raw.startswith("2") and "<" not in raw]
+        connection = StdoutConnection(operators[-1:] in ([">>"], ["&>>"])) if variable_outputs[0] != 1 else None
         current = [
-            _inherit_bash_outputs(item, outputs, static_outputs, variable_outputs, outputs_without_pipes) for item in current
+            _inherit_bash_outputs(item, outputs, static_outputs, variable_outputs, outputs_without_pipes, connection)
+            for item in current
         ]
         current = [*heredoc_commands, *current]
+        # `&&`・`||`の並びが成功した時と失敗した時に、実行済みと分かる条件を求める。  # pyfltr: allow-comment
+        own: _Conditions = frozenset({object()}) if conditional else frozenset()
         if conditional:
-            current = [dataclasses.replace(item, assignments_definite=False) for item in current]
+            required = succeeded if conditional == "&&" else failed
+            current = _conditional([dataclasses.replace(item, assignments_definite=False) for item in current], required | own)
+        succeeded, failed = (
+            (succeeded & (failed | own), failed | own) if conditional == "||" else (succeeded | own, failed & (succeeded | own))
+        )
         inline_input = False
         for raw, _operand in redirects:
             operator = raw.lstrip("0123456789")
@@ -607,10 +427,28 @@ def _bash_command_list(
                 inline_input = operator in {"<<", "<<-", "<<<"}
         if pipeline_start < len(result):
             inline_input |= any(item.inline_input for item in result[pipeline_start:])
+            upstream = result[-1]
+            if not any(raw.lstrip("0").startswith("<") for raw, _ in redirects) and upstream.segment.tokens == ("cat",):
+                stdin = (
+                    _StdinText(upstream.stdin_text, upstream.stdin_expands, upstream.stdin_substitutions)
+                    if upstream.stdin_text is not None
+                    else None
+                )
+        if stdin is not None:
+            # グループ全体の入力は、読むコマンドを確定できないため、単独のコマンドだけに持たせる。  # pyfltr: allow-comment
+            current = [
+                item
+                if grouped or item.captured or item.stdin_text is not None
+                else dataclasses.replace(
+                    item, stdin_text=stdin.text, stdin_expands=stdin.expands, stdin_substitutions=stdin.substitutions
+                )
+                for item in current
+            ]
+            current = [script for item in current for script in _stdin_script_invocations(item)]
         if inline_input:
             current = [dataclasses.replace(item, inline_input=True) for item in current]
         if coprocess or separator in PIPE_SEPARATORS or pipeline_start < len(result):
-            current = _isolated_cwd_scope(current)
+            current = _subshell(current) if grouped or coprocess else _isolated_cwd_scope(current)
         if coprocess:
             current = [dataclasses.replace(item, background=True) for item in current]
         result.extend(current)
@@ -618,12 +456,15 @@ def _bash_command_list(
             result[pipeline_start:] = _isolated_cwd_scope(
                 [dataclasses.replace(item, background=True) for item in result[pipeline_start:]]
             )
+            result[list_start:] = _conditional(result[list_start:], frozenset({object()}))
         if separator in {";", "\n", "&&", "||", "&"}:
             pipeline_start = len(result)
         if separator in {";", "\n", "&"}:
-            conditional = False
+            list_start = len(result)
+            conditional = ""
+            succeeded = failed = frozenset()
         elif separator in {"&&", "||"}:
-            conditional = True
+            conditional = separator
         if index < len(tokens) and _bash_closes(tokens[index], closing):
             return result, index + 1
         if not separator:
@@ -634,7 +475,7 @@ def _bash_command_list(
     return result, index
 
 
-def _bash_pipeline_prefixes(tokens: Sequence[_BashToken], start: int) -> tuple[int, bool]:
+def _bash_pipeline_prefixes(tokens: Sequence[BashToken], start: int) -> tuple[int, bool]:
     index = start
     coprocess = False
     while index < len(tokens) and tokens[index].reserved and tokens[index].value in {"time", "!", "coproc"}:
@@ -652,7 +493,7 @@ def _bash_pipeline_prefixes(tokens: Sequence[_BashToken], start: int) -> tuple[i
     return index, coprocess
 
 
-def _bash_prefixed_compound(tokens: Sequence[_BashToken], start: int) -> bool:
+def _bash_prefixed_compound(tokens: Sequence[BashToken], start: int) -> bool:
     index = start
     while index < len(tokens) and tokens[index].reserved and tokens[index].value in {"time", "!"}:
         kind = tokens[index].value
@@ -670,12 +511,12 @@ def _bash_prefixed_compound(tokens: Sequence[_BashToken], start: int) -> bool:
     )
 
 
-def _bash_closes(token: _BashToken, closing: str | frozenset[str] | None) -> bool:
+def _bash_closes(token: BashToken, closing: str | frozenset[str] | None) -> bool:
     values = frozenset({closing}) if isinstance(closing, str) else closing or frozenset()
     return (token.operator or token.reserved) and token.value in values
 
 
-def _bash_function_body(tokens: Sequence[_BashToken], start: int) -> int | None:
+def _bash_function_body(tokens: Sequence[BashToken], start: int) -> int | None:
     keyword = tokens[start].reserved and tokens[start].value == "function"
     index = start + int(keyword)
     if index >= len(tokens) or tokens[index].operator:
@@ -691,7 +532,7 @@ def _bash_function_body(tokens: Sequence[_BashToken], start: int) -> int | None:
     return index if index < len(tokens) and tokens[index].operator and tokens[index].value in {"{", "("} else None
 
 
-def _bash_compound(tokens: Sequence[_BashToken], start: int) -> tuple[list[BashInvocation], int]:
+def _bash_compound(tokens: Sequence[BashToken], start: int) -> tuple[list[BashInvocation], int]:
     kind = tokens[start].value
     index = start + 1
     result: list[BashInvocation] = []
@@ -717,33 +558,35 @@ def _bash_compound(tokens: Sequence[_BashToken], start: int) -> tuple[list[BashI
             if index == len(tokens):
                 break
             branch, index = _bash_command_list(tokens, index + 1, frozenset({";;", ";&", ";;&", "esac"}))
-            result.extend(branch)
+            result.extend(_conditional(branch, frozenset({object()})))
             if tokens[index - 1].value == "esac":
                 return result, index
         raise ValueError("閉じないcase文")
     if kind == "if":
+        reached: _Conditions = frozenset()
         while True:
             condition, index = _bash_command_list(tokens, index, "then")
-            result.extend(condition)
+            result.extend(_conditional(condition, reached))
             branch, index = _bash_command_list(tokens, index, frozenset({"elif", "else", "fi"}))
-            result.extend(branch)
+            result.extend(_conditional(branch, reached | {object()}))
+            reached |= {object()}
             ending = tokens[index - 1].value
             if ending == "elif":
                 continue
             if ending == "else":
                 branch, index = _bash_command_list(tokens, index, "fi")
-                result.extend(branch)
+                result.extend(_conditional(branch, reached))
             return result, index
     if kind in {"while", "until"}:
         condition, index = _bash_command_list(tokens, index, "do")
         result.extend(condition)
     body, index = _bash_command_list(tokens, index, "done")
-    return [*result, *body], index
+    return [*result, *_conditional(body, frozenset({object()}))], index
 
 
-def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
+def _bash_word_invocations(words: Sequence[BashToken]) -> list[BashInvocation]:
     result: list[BashInvocation] = []
-
+    scopes = [tuple(SubstitutionScope(word.unknown_word_source.startswith("<(")) for _ in word.nested) for word in words]
     values: list[str] = [
         ShellWord(word.value, expansion=not word.known, raw=shlex.quote(word.value), unquoted=word.unquoted) for word in words
     ]
@@ -763,30 +606,36 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
         ).tokens == ("true",):
             segment = ExecutionSegment(tuple(values[position:]), True)
             break
-    known = not any(_UNKNOWN_BASH_WORD in token for token in segment.tokens)
-    if segment.resolved and segment.tokens and _UNKNOWN_BASH_WORD not in segment.tokens[0]:
+    known = not any(UNKNOWN_BASH_WORD in token for token in segment.tokens)
+    if segment.resolved and segment.tokens and UNKNOWN_BASH_WORD not in segment.tokens[0]:
         assignments = tuple(value for value in values[: len(values) - len(segment.tokens)] if ENV_ASSIGN_PATTERN.match(value))
         shell = shell_c_argument(segment.tokens)
 
-        if shell is not None and _UNKNOWN_BASH_WORD not in shell:
+        body = _function_invocations(segment.tokens[0])
+        nested: list[BashInvocation] = []
+        if shell is not None and UNKNOWN_BASH_WORD not in shell:
             if (references := _REFERENCE_SOURCES.get()) is not None:
                 references.append(shell)
             else:
-                nested = extract_bash_effects(shell) if _INCLUDE_UNKNOWN_EXECUTIONS.get() else extract_bash_invocations(shell)
+                nested = _script_invocations(shell) if _INCLUDE_UNKNOWN_EXECUTIONS.get() else extract_bash_invocations(shell)
                 result.extend(
                     dataclasses.replace(item, environment_assignments=(*assignments, *item.environment_assignments))
-                    for item in _isolated_cwd_scope(nested)
+                    for item in _subshell(nested)
                 )
-        else:
+        # 読めた本文を実行に置き換える。関数の本体と、読めない本文は、呼び出しの語に置き換わらない。  # pyfltr: allow-comment
+        if shell is None or UNKNOWN_BASH_WORD in shell or not nested and _FUNCTIONS.get() is not None:
             result.append(
                 BashInvocation(
                     segment,
                     known,
                     static_tokens=tuple(word.static_value for word in words[-len(segment.tokens) :]),
                     variable_tokens=tuple(word.variable_value for word in words[-len(segment.tokens) :]),
+                    token_substitutions=tuple(scopes[-len(segment.tokens) :]),
                     environment_assignments=assignments,
+                    function_call=body is not None,
                 )
             )
+        result.extend(body or ())
     elif _INCLUDE_UNKNOWN_EXECUTIONS.get():
         result.append(
             BashInvocation(
@@ -794,21 +643,76 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
                 False,
                 static_tokens=tuple(word.static_value for word in words[prefix:]),
                 variable_tokens=tuple(word.variable_value for word in words[prefix:]),
+                token_substitutions=tuple(scopes[prefix:]),
                 standalone_assignments=tuple(word.variable_value for word in words[:prefix]) if prefix == len(words) else (),
                 execution_known=False,
                 environment_assignments=tuple(values[:prefix]),
             )
         )
-    return [*_captured_invocations(body for word in words for body in word.nested), *result]
+    sources = [body for word in words for body in word.nested]
+    return [*_captured_invocations(sources, [scope for found in scopes for scope in found]), *result]
 
 
-def _replace_reference(token: _BashToken, replacement: str | None) -> None:
+def _define_function(tokens: Sequence[BashToken], start: int, body: int) -> int:
+    """関数の定義を読み飛ばして次の位置を返す。本体を読む時は、名前と本体を覚える。  pyfltr: allow-comment"""
+    functions = _FUNCTIONS.get()
+    token = _FUNCTIONS.set(None)
+    try:
+        _, end = _bash_command_list(tokens, body + 1, ")" if tokens[body].value == "(" else "}")
+    finally:
+        _FUNCTIONS.reset(token)
+    if functions is not None:
+        name = tokens[start + (tokens[start].value == "function")].value
+        functions[name] = *functions.get(name, ()), (tokens, body)
+    return end
+
+
+def _function_invocations(name: str) -> list[BashInvocation] | None:
+    """定義済みの関数の本体を、呼び出した位置の実行として返す。関数でなければ`None`。  pyfltr: allow-comment
+
+    どの定義が有効かは実行しないと決まらないことがあるため、同じ名前の定義は全部読む。
+    """
+    functions = _FUNCTIONS.get()
+    if functions is None or name not in functions:
+        return None
+    # 本体の中の同じ名前は読まず、自分を呼ぶ関数でも終わるようにする。  # pyfltr: allow-comment
+    token = _FUNCTIONS.set({key: value for key, value in functions.items() if key != name})
+    result: list[BashInvocation] = []
+    try:
+        for tokens, body in functions[name]:
+            subshell = tokens[body].value == "("
+            found, _ = _bash_command_list(tokens, body + 1, ")" if subshell else "}")
+            result.extend(_subshell(found) if subshell else _conditional(found, frozenset({object()})))
+    finally:
+        _FUNCTIONS.reset(token)
+    return result
+
+
+def _script_invocations(script: str) -> list[BashInvocation]:
+    return extract_bash_effects(script, script_bodies=_FUNCTIONS.get() is not None)
+
+
+def _stdin_script_invocations(item: BashInvocation) -> list[BashInvocation]:
+    """本体を読む時、標準入力の本文を実行するシェルを、読めた本文の中の実行へ置き換える。  pyfltr: allow-comment"""
+    tokens = item.segment.tokens
+    if (
+        _FUNCTIONS.get() is None
+        or item.stdin_text is None
+        or shell_execution_target((*tokens[:1], "script")) is None
+        or shell_execution_target(tokens) is not None
+    ):
+        return [item]
+    outputs = item.outputs, item.static_outputs, item.variable_outputs, item.outputs_without_pipes, item.stdout_connection
+    return [_inherit_bash_outputs(nested, *outputs) for nested in _subshell(_script_invocations(item.stdin_text))] or [item]
+
+
+def _replace_reference(token: BashToken, replacement: str | None) -> None:
     """参照候補の観測中なら、語の代わりに観測する値を記録する。展開でコマンドを実行する語は対象外。  pyfltr: allow-comment"""
     if (replacements := _REFERENCE_REPLACEMENTS.get()) is not None and not token.operator and not token.nested:
         replacements[id(token)] = replacement
 
 
-def _replace_self_appending_assignment(token: _BashToken) -> None:
+def _replace_self_appending_assignment(token: BashToken) -> None:
     """代入先の変数自身だけを展開する代入（`PATH=/bin:$PATH`など）は、文字どおりの部分だけを参照の候補にする。
 
     展開する値は代入前の同じ変数の値で、本文の前の代入として観測済みか、プロセスが受け取った環境の値である。
@@ -825,21 +729,48 @@ def _replace_self_appending_assignment(token: _BashToken) -> None:
     _replace_reference(token, token.static_value.replace(STATIC_UNKNOWN, ""))
 
 
-def _captured_invocations(sources: Iterable[str]) -> Iterator[BashInvocation]:
+def _captured_invocations(
+    sources: Sequence[str], scopes: Sequence[SubstitutionScope] | None = None
+) -> Iterator[BashInvocation]:
     if (references := _REFERENCE_SOURCES.get()) is not None:
         references.extend(sources)
         return
-    for source in sources:
-        yield from _isolated_cwd_scope([dataclasses.replace(item, captured=True) for item in extract_bash_invocations(source)])
+    for source, scope in zip(sources, scopes or [SubstitutionScope() for _ in sources], strict=True):
+        found = _substitution_invocations(source)
+        yield from _subshell([dataclasses.replace(item, captured=True) for item in found], scope)
 
 
-def _isolated_cwd_scope(invocations: list[BashInvocation]) -> list[BashInvocation]:
-    scope = object()
+def _substitution_invocations(source: str) -> list[BashInvocation]:
+    if _FUNCTIONS.get() is None:
+        return extract_bash_invocations(source)
+    try:
+        # 置換の中では、外側で定義した関数も呼べる。  # pyfltr: allow-comment
+        return _bash_command_list(bash_tokens(source), 0)[0]
+    except ValueError:
+        return []
+
+
+def _isolated_cwd_scope(invocations: list[BashInvocation], scope: object | None = None) -> list[BashInvocation]:
+    scope = scope or object()
     return [dataclasses.replace(item, cwd_scope=(scope, *item.cwd_scope)) for item in invocations]
 
 
+def _conditional(invocations: Sequence[BashInvocation], conditions: _Conditions) -> list[BashInvocation]:
+    return [
+        dataclasses.replace(
+            item, conditions=item.conditions | conditions, stdout_conditions=item.stdout_conditions | conditions
+        )
+        for item in invocations
+    ]
+
+
+def _subshell(invocations: list[BashInvocation], scope: object | None = None) -> list[BashInvocation]:
+    """子シェルの実行として返す。中の`exit`で途中で終わっても外側は続くため、条件付きにする。  pyfltr: allow-comment"""
+    return _isolated_cwd_scope(_conditional(invocations, frozenset({object()})), scope)
+
+
 def _bash_output_targets(
-    redirects: Sequence[tuple[str, _BashToken]], separator: str, *, coprocess: bool = False
+    redirects: Sequence[tuple[str, BashToken]], separator: str, *, coprocess: bool = False
 ) -> tuple[_OutputTarget, _OutputTarget]:
     outputs: dict[int, _OutputTarget] = {1: _BashOutput.PIPE if coprocess or separator in PIPE_SEPARATORS else 1, 2: 2}
     for raw, operand in redirects:
@@ -867,7 +798,9 @@ def _inherit_bash_outputs(
     static_outputs: tuple[_OutputTarget, _OutputTarget],
     variable_outputs: tuple[_OutputTarget, _OutputTarget],
     outputs_without_pipes: tuple[_OutputTarget, _OutputTarget],
+    connection: StdoutConnection | None,
 ) -> BashInvocation:
+    inherits_stdout = invocation.variable_outputs[0] == 1 and not invocation.captured
     inherited = tuple(
         outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
         for value in invocation.outputs
@@ -890,29 +823,9 @@ def _inherit_bash_outputs(
         static_outputs=(static_inherited[0], static_inherited[1]),
         variable_outputs=(variable_inherited[0], variable_inherited[1]),
         outputs_without_pipes=(inherited_without_pipes[0], inherited_without_pipes[1]),
+        stdout_connection=connection if inherits_stdout else invocation.stdout_connection,
+        stdout_conditions=frozenset() if inherits_stdout else invocation.stdout_conditions,
     )
-
-
-def _active_substitutions(body: str) -> Iterator[tuple[str, str]]:
-    body = re.sub(r"\\[^\n]|\\\n", lambda match: "" if match[0].endswith("\n") else match[0], body)
-    index = 0
-    while index < len(body):
-        char = body[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char == "`" or (body.startswith("$(", index) and not body.startswith("$((", index)):
-            try:
-                source, end = _bash_substitution(body, index)
-            except ValueError:
-                line_end = body.find("\n", index)
-                end = len(body) if line_end < 0 else line_end
-                source = ""
-            if source is not None:
-                yield body[index:end], source
-            index = end
-            continue
-        index += 1
 
 
 def heredoc_command_substitutions(command: str) -> list[str]:
@@ -928,22 +841,22 @@ def _heredoc_substitutions(command: str) -> Iterator[tuple[str, str]]:
         return
     for body in heredoc_bodies(command):
         if body.expands:
-            for display, source in _active_substitutions(command[body.start : body.end]):
+            for display, source in active_substitutions(command[body.start : body.end]):
                 yield display, source
                 if source:
                     yield from _heredoc_substitutions(source)
     try:
-        tokens = _bash_tokens(command)
+        tokens = bash_tokens(command)
     except ValueError:
         tokens = []
     for nested in _nested_shell_texts(tokens):
         yield from _heredoc_substitutions(nested)
 
 
-def _nested_shell_texts(tokens: Sequence[_BashToken]) -> list[str]:
+def _nested_shell_texts(tokens: Sequence[BashToken]) -> list[str]:
     texts: list[str] = []
-    words: list[_BashToken] = []
-    for token in [*tokens, _BashToken(";", operator=True)]:
+    words: list[BashToken] = []
+    for token in [*tokens, BashToken(";", operator=True)]:
         if not token.operator:
             words.append(token)
             texts.extend(token.nested)
@@ -953,6 +866,6 @@ def _nested_shell_texts(tokens: Sequence[_BashToken]) -> list[str]:
         if not segment.resolved or not segment.tokens:
             continue
         shell = shell_c_argument(segment.tokens)
-        if shell is not None and _UNKNOWN_BASH_WORD not in shell:
+        if shell is not None and UNKNOWN_BASH_WORD not in shell:
             texts.append(shell)
     return texts

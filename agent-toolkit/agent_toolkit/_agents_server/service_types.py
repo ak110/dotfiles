@@ -89,6 +89,7 @@ class Failed(StartIdentity):
     state: Literal["failed"]
     diagnostics: list[str]
     start_failure: NotRequired[dict[str, Any]]
+    next_action: NotRequired[str]
 
 
 class Unknown(StartIdentity):

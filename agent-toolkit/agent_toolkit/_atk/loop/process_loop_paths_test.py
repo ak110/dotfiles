@@ -86,6 +86,9 @@ class _Agents:
     def quota_pressed(self, now: float) -> bool:
         return False
 
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        return False
+
     def publishing_place(self) -> bool:
         return True
 

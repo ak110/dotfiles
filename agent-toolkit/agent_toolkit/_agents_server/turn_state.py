@@ -5,6 +5,7 @@
 
 import dataclasses
 import enum
+import time
 from collections import deque
 from typing import Any
 
@@ -89,6 +90,8 @@ class OverloadWait:
 class UsageLimitWait:
     result: dict[str, Any]
     resume_at: float
+    since: float = dataclasses.field(default_factory=time.time)
+    """待ち始めた時刻（epoch秒）。これより後の利用枠の観測だけを、回復の根拠にする。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)

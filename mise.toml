@@ -5,6 +5,7 @@ min_version = "2026.9.16"
 # aqua backendの旧アセット名ではv4以降を取得できない。
 "github:editorconfig-checker/editorconfig-checker" = "latest"
 git-cliff = "latest"
+gitleaks = "latest"
 shellcheck = "latest"
 shfmt = "latest"
 pinact = "latest"

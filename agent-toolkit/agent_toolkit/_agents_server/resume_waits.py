@@ -79,6 +79,18 @@ PAYG_FAILED_CHECK_SECONDS = 1800.0
 """従量課金の接続そのものが拒否された後の間隔。残高不足などの間に起動と失敗を繰り返さない長さにする。  pyfltr: allow-comment"""
 
 
+RECOVERY_CHECK_SECONDS = 300.0
+"""利用上限の解除待ちの間に、枠が解除予定より前に回復したかを確かめる間隔。  pyfltr: allow-comment"""
+
+
+RECOVERED_BELOW_PERCENT = 95.0
+"""上限に達した枠が回復したとみなす使用率の境目。  pyfltr: allow-comment
+
+拒否より先に始まった応答の通知は、拒否の後に99%などの値で届く。100%未満を回復とすると、待つ会話を起こしてまた拒否される。
+枠のリセットでは使用率が0%の近くへ戻るため、解除予定が変わらない早いリセットもこの値で見分けられる。
+"""
+
+
 @dataclasses.dataclass(frozen=True)
 class HeldTurn:
     """追送が拒否された場合に戻す保留結果。待機対象は現在の集合を維持し、観測済みの完了を取り消さない。"""
@@ -622,6 +634,16 @@ def _waits_for_credits(session: SessionState) -> bool:
     )
 
 
+def waited_limit_type(session: SessionState) -> str | None:
+    """サブスクリプションの解除を待つ会話の、待っている利用枠の種類を返す。待っていなければNoneを返す。  pyfltr: allow-comment
+
+    `session.usage_limit`は、待ち始めた後に別の枠の通知で変わりうるため使わない。
+    """
+    if not _waits_for_subscription(session):
+        return None
+    return session.claude_connection_failure_details[session.claude_connection or "inherit"].get("limitType")
+
+
 def payg_check_due(session: SessionState) -> bool:
     """解除予定より前に、ほかの接続で再開できるかを確かめる時刻かを返す。  pyfltr: allow-comment
 
@@ -764,27 +786,52 @@ def _connection_detail(
 
 
 def usage_recovered(limit_type: str | None, since: float) -> bool:
-    """同じアカウントの該当する利用枠が、再試行待ちに入った後の観測で上限未満に戻ったかを返す。  pyfltr: allow-comment
+    """同じアカウントの該当する利用枠が、`since`より後の観測で回復したかを返す。  pyfltr: allow-comment
 
     窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で
     名前と範囲の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
-    再試行待ちに入った後の観測だけを根拠にし、使用率を測っていない観測は上限未満に数えない。
-    動いているturnを無用に止めないためである。
+    待ちに入った後の観測だけを根拠にする。動いているturnを無用に止めないためである。
+    使用率も拒否も示さない観測は読まない。5時間枠の通知は使用率を持たないことが多く、
+    数えると、直前の`/usage`が示した回復を隠す。
+    `limit_type`がNone（どの枠で拒否されたか不明）なら、週の枠の回復と、5時間枠が尽きていないことの両方を見る。
     """
+    if limit_type is None:
+        session = _latest_window("five_hour")
+        ended = session is None or not _exhausted(session) or 0 < (session.get("resets_at") or 0.0) <= time.time()
+        return ended and usage_recovered("seven_day", since)
+    latest = _latest_window(limit_type)
+    return latest is not None and (latest.get("observed_at") or 0.0) > since and not _exhausted(latest)
+
+
+def usage_observed_at(limit_type: str | None) -> float | None:
+    """同じアカウントの該当する利用枠を最後に観測した時刻を返す。種類が不明なら古い方を返す。  pyfltr: allow-comment"""
+    if limit_type is None:
+        weekly = usage_observed_at("seven_day")
+        session = usage_observed_at("five_hour")
+        return weekly if weekly is None or session is None else min(weekly, session)
+    latest = _latest_window(limit_type)
+    return None if latest is None else latest.get("observed_at")
+
+
+def _exhausted(window: usage_observation.StoredWindow) -> bool:
+    """拒否されたか、`RECOVERED_BELOW_PERCENT`以上使われているか。  pyfltr: allow-comment"""
+    used = window.get("used_percent")
+    return bool(window.get("rejected")) or not isinstance(used, (int, float)) or used >= RECOVERED_BELOW_PERCENT
+
+
+def _latest_window(limit_type: str) -> usage_observation.StoredWindow | None:
     if limit_type not in claude_usage_limit.REPORT_WINDOWS:
-        return False
+        return None
     target = claude_usage_limit.REPORT_WINDOWS[limit_type]
     account = usage_settings.read_metadata("claude").get("account", "local-claude")
     windows = [
         window
         for window in usage_observation.latest_windows("claude", account)
-        if (normalized := config_usage.normalized_window(window))["window_id"] == target[0] and normalized["scope"] == target[1]
+        if (window.get("rejected") or window.get("used_percent") is not None)
+        and (normalized := config_usage.normalized_window(window))["window_id"] == target[0]
+        and normalized["scope"] == target[1]
     ]
-    latest = max(windows, key=lambda window: window.get("observed_at") or 0.0, default=None)
-    if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected"):
-        return False
-    used = latest.get("used_percent")
-    return isinstance(used, (int, float)) and used < 100.0
+    return max(windows, key=lambda window: window.get("observed_at") or 0.0, default=None)
 
 
 def resume_on_usage_recovery(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> bool:

@@ -1,5 +1,6 @@
-import type { On } from "claude-code";
+import type { On, SessionMessage } from "claude-code";
 import { type Engine, expect, mock, test } from "claude-code/testing";
+import { compactionNotices } from "./automated_message.ts";
 import { register } from "./register.ts";
 
 function registrationViolations(event: unknown, matcher: unknown): string[] {
@@ -52,6 +53,50 @@ for (const trigger of ["manual", "auto", "plugin", "precompute"] as const) {
       expect(text).not.toMatch(/会話の要約生成を省き|会話ID:|原本ログ:|\/records\/current-session.jsonl/);
       expect("usage" in result).toBe(false);
     }
+  });
+}
+
+const row = (role: "user" | "assistant", handle: string, rest: Partial<SessionMessage> = {}): SessionMessage =>
+  ({ role, text: handle, toolUses: [], handle, ...rest });
+const toolUse = (id: string) => ({ tool_use_id: id, tool: "Bash", input: { command: "true" } });
+const toolResult = (id: string, text = "結果") => ({ tool_use_id: id, text, isError: false, result: undefined });
+const answered = [row("user", "依頼1"), row("assistant", "返答1")];
+
+// `handle`は本体が渡した行を指し、その行に付いた添付（実行中に届いた入力とhookの通知）も一緒に残す。 pyfltr: allow-comment
+// 本体での確認は監査記録の「agent-toolkit/hooks/compact_conversation.ts：未応答の入力を残す圧縮：2026年12月24日」にある。 pyfltr: allow-comment
+for (const { name, messages, kept, omitted } of [
+  { name: "応答済み", messages: answered, kept: [], omitted: false },
+  { name: "応答の後に届いた入力", messages: [...answered, row("user", "依頼2"), row("user", "依頼3")], kept: ["依頼2", "依頼3"], omitted: false },
+  {
+    name: "実行中に届いた入力を添えたツール結果",
+    messages: [...answered, row("user", "依頼2"), row("assistant", "思考"), row("assistant", "呼び出し", { toolUses: [toolUse("a")] }), row("user", "結果a", { toolResults: [toolResult("a")] })],
+    kept: ["思考", "呼び出し", "結果a"], omitted: false,
+  },
+  {
+    name: "最後の呼び出しの後に先の呼び出しの結果が届いた並列実行",
+    messages: [...answered, row("user", "依頼2"), row("assistant", "呼び出しa", { toolUses: [toolUse("a")] }), row("user", "途中"), row("assistant", "呼び出しb", { toolUses: [toolUse("b")] }), row("user", "結果a", { toolResults: [toolResult("a")] }), row("user", "結果b", { toolResults: [toolResult("b")] })],
+    kept: ["呼び出しa", "途中", "呼び出しb", "結果a", "結果b"], omitted: false,
+  },
+  {
+    name: "上限を超えるツール結果",
+    messages: [...answered, row("assistant", "呼び出し", { toolUses: [toolUse("a")] }), row("user", "結果a", { toolResults: [toolResult("a", "x".repeat(100_001))] }), row("user", "中断の後の依頼")],
+    kept: ["中断の後の依頼"], omitted: true,
+  },
+  { name: "上限を超える入力", messages: [...answered, row("user", "長い依頼", { text: "x".repeat(100_001) })], kept: [], omitted: true },
+  {
+    name: "前の圧縮の後に応答がない会話",
+    messages: [row("user", "前の復元の案内", { text: compactionNotices.restoreContext({ kept: true, omitted: false }) }), row("user", "依頼2")],
+    kept: ["依頼2"], omitted: false,
+  },
+]) {
+  test(`圧縮の直前に届いて応答していない入力を残す: ${name}`, async ($, on) => {
+    mock.env(on, {});
+    on("session.id", () => ({ value: "current-session" }));
+    on("process.run", () => ({ value: { exitCode: 0, stdout: JSON.stringify({ record_path: "/records/current-session.jsonl" }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }));
+    const result = await $.session.compact({ trigger: "auto", messages });
+    const [notice, ...rest] = result.messages ?? [];
+    expect(rest.map((message) => message.handle)).toEqual(kept);
+    expect(notice?.text).toBe(compactionNotices.restoreContext({ kept: kept.length > 0, omitted }));
   });
 }
 

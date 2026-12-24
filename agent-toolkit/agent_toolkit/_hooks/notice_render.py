@@ -22,6 +22,11 @@ def language_completion(*, plain_text: str) -> NoticeText:
     )
 
 
+def posted_content_not_checked(locations: Sequence[str]) -> NoticeText:
+    notice = templates.POSTED_CONTENT_NOT_CHECKED
+    return notice._replace(body=notice.body.format(locations="、".join(f"`{location}`" for location in locations[:8])))
+
+
 def progress_self_check(*, elapsed: str | None, previous: str | None, substance: str, answered: str) -> NoticeText:
     # 未回収・回答済み項目の案内は共通の出力制限で全文を保存できるようにする。  pyfltr: allow-comment
     elapsed_text = (

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import pathlib
@@ -354,15 +355,11 @@ def sweep_function_hook_files(*, keep_session_id: str | None = None, clear: bool
             resume_own = pattern in ("rate-limit-*.txt", "server-error-*.txt") and path.name.startswith(
                 f"{pattern.removesuffix('*.txt')}{keep_session_id}."
             )
-            if own_paths and (path in own_paths or resume_own or ui_name is not None and ui_name[1] == keep_session_id):
-                if clear:
-                    path.unlink(missing_ok=True)
-                continue
-            try:
-                if path.stat().st_mtime < threshold:
+            own = own_paths and (path in own_paths or resume_own or ui_name is not None and ui_name[1] == keep_session_id)
+            # 開かれていて消せないファイルは次の掃引へ残し、ほかのファイルの回収を続ける。 pyfltr: allow-comment
+            with contextlib.suppress(OSError):
+                if clear if own else path.stat().st_mtime < threshold:
                     path.unlink()
-            except FileNotFoundError:
-                continue
 
 
 def request_termination(

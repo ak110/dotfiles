@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     runner,
     runner_client,
+    runner_manager,
     runner_wait,
     session_handoff,
     state,
@@ -118,13 +119,13 @@ async def test_kill_guides_what_to_do_with_the_returned_result(
     receipt: bool,
 ) -> None:
     result = {"status": "completed", "agent_message": message, "error": error}
-    interrupt = runner.RunnerManager.kill
+    interrupt = runner_manager.RunnerManager.kill
 
-    async def kill(self: runner.RunnerManager, *arguments: Any, **options: Any) -> Any:
+    async def kill(self: runner_manager.RunnerManager, *arguments: Any, **options: Any) -> Any:
         await interrupt(self, *arguments, **options)
         return result
 
-    monkeypatch.setattr(runner.RunnerManager, "kill", kill)
+    monkeypatch.setattr(runner_manager.RunnerManager, "kill", kill)
     async with conversation(tmp_path, monkeypatch):
         started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="scope-review")
         answer = await mcp_tools.kill(started["session_id"])
@@ -469,7 +470,7 @@ async def test_failed_handoff_returns_to_the_previous_conversation(
     place.release.set()
     unavailable: set[str] = {"claude-session-2"}
     monkeypatch.setattr(
-        runner.RunnerManager,
+        runner_manager.RunnerManager,
         "_unavailable_reason",
         lambda _self, session: "usage limit" if session.session_id in unavailable else None,
     )
