@@ -16,7 +16,8 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
    この表には、対象の会話の行と、process-loopが起動した担当の会話のうち受付に入っていない行が載る（後者は行だけが集められ、会話は対象に入らない）。
    会話の待ちがなく、この表だけの回もある。
    同じ事象を言い換えた行は、1行を代表にして残りの理由に代表の行IDを書く。
-   空の行がある間は、`finish`が完了を断る。
+   `採用`の行は、本書「報告と終了」1でAWIを登録した後に、理由へWI名を書く。
+   採否か理由が空の行、WI名のない`採用`の行、結論に扱いのない必須候補が残る間は、`finish`が完了を断り、足りないものを示す。
 2. 当期と前期の比較として、実行レビュー採否（`atk run-script review-adoption -- --since <開始日時> --until <終了日時>`）を集計する。
    公開CIは`atk run-script cost-metrics -- --only ci --previous-since <前期開始> --since <当期開始> --until <次期開始の1マイクロ秒前>`で集計する。
    MCPは各期に`--only mcp --since <開始> --until <次期開始>`を使う。

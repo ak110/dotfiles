@@ -164,26 +164,43 @@ def _written(analysis: pathlib.Path) -> dict[str, Decision]:
     return found
 
 
-def _valid(decision: Decision | None) -> bool:
-    if decision is None or decision["status"] not in STATUSES or not runtime_inserted.has_content(decision["reason"]):
-        return False
-    return decision["status"] != "採用" or DATED_NAME.search(decision["reason"]) is not None
+def _problem(decision: Decision | None) -> str | None:
+    if decision is None:
+        return "表に行がない"
+    if decision["status"] not in STATUSES:
+        return f"採否が空か、{'・'.join(STATUSES)}のどれでもない"
+    if not runtime_inserted.has_content(decision["reason"]):
+        return "理由がない"
+    if decision["status"] == "採用" and DATED_NAME.search(decision["reason"]) is None:
+        return "採用の理由に、登録したWI名がない"
+    return None
 
 
 def unfinished(analysis: pathlib.Path, ids: Iterable[str]) -> list[str]:
     written = _written(analysis)
-    missing = [identifier for identifier in ids if not _valid(written.get(identifier))]
+    missing = [f"行{identifier}（{problem}）" for identifier in ids if (problem := _problem(written.get(identifier)))]
     rest = [f"ほか{len(missing) - _SHOWN_LIMIT}行"] if len(missing) > _SHOWN_LIMIT else []
-    return [*(f"行{identifier}" for identifier in missing[:_SHOWN_LIMIT]), *rest]
+    return [*missing[:_SHOWN_LIMIT], *rest]
 
 
 def settle(analysis: pathlib.Path, ids: Iterable[str], *, now: float) -> None:
     written = _written(analysis)
     with edit() as ledger:
         for identifier in ids:
-            if _valid(decision := written.get(identifier)) and decision is not None:
+            decision = written.get(identifier)
+            if decision is not None and _problem(decision) is None:
                 decide(ledger, identifier, decision["status"], decision["reason"], now=now)
+
+
+def clear_failure() -> None:
+    with edit() as ledger:
         ledger.pop("failure", None)
+
+
+def undecided_in(analysis: pathlib.Path, ids: list[str]) -> list[str]:
+    if not analysis.is_file() or not _written(analysis).keys() >= set(ids):
+        atomic_file.atomic_write(analysis, "\n".join(table(ids)))
+    return unfinished(analysis, ids)
 
 
 def record_failure(failure: Failure) -> None:

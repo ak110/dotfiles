@@ -370,6 +370,7 @@ class BatchWriter:
                 complete(prepared, allow_partial_analysis=True)
             if line_ids := value.get("line_ids"):
                 session_review_lines.settle(batch_analysis_path(self.path), line_ids, now=time.time())
+                session_review_lines.clear_failure()
             saved = self._save({**value, "status": BatchStatus.COMPLETED, "report_committed": True})
             for prepared in saved["prepared"]:
                 cleanup_prepared(prepared, allow_partial_analysis=True)

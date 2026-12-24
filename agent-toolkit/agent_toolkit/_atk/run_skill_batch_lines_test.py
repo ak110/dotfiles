@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -165,8 +166,12 @@ def _args() -> argparse.Namespace:
     return argparse.Namespace(skill="agent-toolkit:review-session", args="batch", timeout=60, target_repo=None, work_dir=None)
 
 
+def _state(*arguments: str) -> int:
+    return run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=list(arguments)))
+
+
 def _finish() -> int:
-    return run_script.dispatch(argparse.Namespace(script_name="session-review-state", script_args=["finish"]))
+    return _state("finish")
 
 
 @pytest.mark.cpu_limit(2.0, reason="モデル呼出しは代用し、実Gitの報告保存だけを実行する。")
@@ -208,6 +213,31 @@ def test_batch_without_waiting_conversations_decides_every_line(monkeypatch, cap
     for path in (session_review.directory() / "runs").glob("*.json"):
         session_review.write(path, {**session_review.read(path), "started_at": "2026-01-01T00:00:00+09:00"})
     assert run_skill_batch.dispatch(_args(), lambda _args: pytest.fail("評価済みの行だけで起動した")) == 0
+
+
+def test_manual_review_completes_only_after_every_line_is_decided(tmp_path, capsys) -> None:
+    record = _transcript("manual", _claude("気付いた改善点: 手動で評価する"))
+    digest = hashlib.sha256(record.read_text(encoding="utf-8").rstrip("\n").encode()).hexdigest()
+    scope = tmp_path / "scope.json"
+    session_review.write(
+        scope, {"version": 1, "records": {"manual": {"path": str(record), "through_line": 1, "digest": digest}}}
+    )
+    saved = tmp_path / "prepare.json"
+    prepared = {"host": "claude", "session_id": "manual", "scope_path": str(scope), "work_dir": str(tmp_path)}
+    session_review.write(saved, {**prepared, "improvement_lines": ["気付いた改善点: 手動で評価する"]})
+    complete = ("complete", "--prepared", str(saved))
+
+    assert _state(*complete) == 1
+    assert "採否が空" in capsys.readouterr().err
+    assert session_review.previous_scope({"host": "claude", "session_id": "manual"}) is None
+    table = tmp_path / "lines.md"
+    empty = table.read_text(encoding="utf-8")
+    table.write_text(empty.replace("|  |  |", "| 採用 | 登録した |"), encoding="utf-8")
+    assert _state(*complete) == 1
+    assert "登録したWI名がない" in capsys.readouterr().err
+    table.write_text(empty.replace("|  |  |", "| 見送り | 登録の基準に当たらない |"), encoding="utf-8")
+    assert _state(*complete) == 0
+    assert session_review_lines.undecided(session_review_lines.load()) == []
 
 
 def test_failed_lines_wait_until_the_failure_is_handled(monkeypatch) -> None:

@@ -13,7 +13,7 @@ _HOOK = """
 import os
 from pathlib import Path
 
-from agent_toolkit._atk import run_skill_batch, run_skill_batch_hook
+from agent_toolkit._atk import run_skill_batch_hook, run_skill_weekly
 from agent_toolkit._common import session_activity, session_review
 
 session_activity.host_process = object
