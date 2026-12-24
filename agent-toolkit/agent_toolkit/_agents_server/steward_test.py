@@ -31,7 +31,7 @@ from agent_toolkit._testing import late_descendant
 def _spawned(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     calls: list[tuple[str, ...]] = []
 
-    def spawn(module: str, *arguments: str, plugin_root: pathlib.Path | None = None) -> Any:
+    def spawn(module: str, *arguments: str, plugin_root: pathlib.Path | None = None, **_options: Any) -> Any:
         del plugin_root
         calls.append((module, *arguments))
         return SimpleNamespace(poll=lambda: 0, pid=1)
@@ -131,7 +131,7 @@ def test_new_release_replaces_the_steward_while_an_agent_keeps_running(
             published.set()
         real_sleep(0.001)
 
-    def spawn(module: str, *arguments: str, plugin_root: pathlib.Path | None = None) -> Any:
+    def spawn(module: str, *arguments: str, plugin_root: pathlib.Path | None = None, **_options: Any) -> Any:
         spawned.append((module, steward._OWN_ROOT))
         if module == "runner":
             with agents_db.connect() as connection:
@@ -208,7 +208,7 @@ def test_update_replaces_a_steward_that_never_ends_by_itself(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, same_release: bool
 ) -> None:
     newer = _release(tmp_path / "3.0.0.11", "3.0.0.11")
-    assert not steward.replace_older(newer), "常駐のいないホストで始めた"
+    assert not steward.replace_older(newer, environment={}), "常駐のいないホストで始めた"
     _create("a2-open")
     script = (
         "import subprocess, sys, time\n"
@@ -225,13 +225,13 @@ def test_update_replaces_a_steward_that_never_ends_by_itself(
             assert old.stdout is not None
             child = int(old.stdout.readline())
 
-            def start_successor(started: pathlib.Path) -> bool:
-                assert started == newer
+            def start_successor(started: pathlib.Path, environment: dict[str, str]) -> bool:
+                assert started == newer and environment["LANG"] == "C"
                 assert old.poll() is None, "後任が待つ前に止めた"
                 return True
 
             monkeypatch.setattr(steward, "_start_successor", start_successor)
-            assert steward.replace_older(newer) is not same_release
+            assert steward.replace_older(newer, environment={"LANG": "C"}) is not same_release
             if same_release:
                 assert old.poll() is None
             else:

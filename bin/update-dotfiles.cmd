@@ -23,6 +23,8 @@ set "RUN_PRUNE=0"
 if "!UPDATE_DOTFILES_EXIT!"=="0" set "RUN_PRUNE=1"
 if defined DOTFILES_PRUNE_READY_FILE if exist "!DOTFILES_PRUNE_READY_FILE!" set "RUN_PRUNE=1"
 if "!RUN_PRUNE!"=="1" if "%DOTFILES_PRUNE_OUTSIDE_UV%"=="1" if "!PRUNE_REQUESTED!"=="1" (
+    rem 会話のシェルに残った配布物の版と、作業ツリーの版を混ぜて読ませない。整理は利用者のPYTHONPATHも使わない。
+    set "PYTHONPATH="
     "!USERPROFILE!\.local\bin\dotfiles-post-apply.exe" --prune-only-if-minimal %*
     if "!UPDATE_DOTFILES_EXIT!"=="0" set "UPDATE_DOTFILES_EXIT=!ERRORLEVEL!"
 )

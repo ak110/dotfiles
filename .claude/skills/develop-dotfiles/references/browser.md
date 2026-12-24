@@ -101,7 +101,7 @@ Linuxで、Playwrightのコマンドかスクリプトで画面を撮るか操�
 同じホストで別の作業のコンテナーが起動・終了すると、Chromiumが読み込みを打ち切り（`net::ERR_NETWORK_CHANGED`）、画面の一部が欠けるためである。
 
 ```bash
-env -u PYTHONPATH uv run --frozen python -m agent_toolkit._testing.network_isolation bash -c '
+uv run --frozen python -m agent_toolkit._testing.network_isolation bash -c '
   timeout 300 uv run --frozen python -m agent_toolkit._testing.serve_browser_manual fixture <空のディレクトリの絶対パス> --port <空きポート> &
   server=$!
   curl --silent --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:<空きポート>/
@@ -119,7 +119,7 @@ env -u PYTHONPATH uv run --frozen python -m agent_toolkit._testing.network_isola
 外部とは通信できないため、依存の同期とブラウザーの導入は先に済ませる。
 `-m browser`のpytestと`make test-browser`は、共通のpytestプラグインが自動で切り離すので、前に何も置かない。
 
-手動の起動は`env -u PYTHONPATH timeout <秒> uv run ...`で背景に置き（委譲先の`PYTHONPATH`は、作業ツリーでなく導入済みの版を指す）、直後の`$!`のPIDを控える。
+手動の起動は`timeout <秒> uv run ...`で背景に置き、直後の`$!`のPIDを控える。
 止める時はそのPIDだけへ`kill`を送り、先に`ps`で控えた子孫（`uv`、`python`、`--isolated-child`付きの`python`）も終わったことを確かめてから一時領域を回収する（名前の一致では止めない）。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
 

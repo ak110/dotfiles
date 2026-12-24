@@ -11,7 +11,9 @@ import pytest
 import quart
 import requests
 
-from agent_toolkit._atk.serve import web_push
+from agent_toolkit._atk.serve import web_push, wi_operations
+from agent_toolkit._atk.wi import uwi_thread
+from agent_toolkit._testing import wi_entry_files
 
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/test"
 UWI = {"state": "inbox", "kind": "uwi", "answered": False}
@@ -125,6 +127,35 @@ def test_only_current_question_retries_pending_recipients(tmp_path, monkeypatch,
     sent.clear()
     restarted.scan([thread("q2", ["old", "q1", "q2"])])
     assert sent == []
+
+
+@pytest.mark.parametrize("threaded", [False, True])
+def test_item_read_while_being_written_is_sent_once_after_it_is_complete(tmp_path, monkeypatch, threaded):
+    notes = tmp_path / "notes"
+    wi_entry_files.write_uwi(notes, "20261224-000000-001.md")
+    path = wi_entry_files.entry_path(notes, "20261224-000000-001.md")
+    whole = path.read_text(encoding="utf-8")
+    if threaded:
+        question = uwi_thread.QuestionInput(
+            "確認事項", (uwi_thread.Choice("はい"), uwi_thread.Choice("いいえ")), "理由", "確認"
+        )
+        whole = whole.partition("\n## 質問")[0] + uwi_thread.new_question_thread(question).render()
+    path.unlink()
+    sent: list[str] = []
+    monkeypatch.setattr(web_push, "atomic_write", lambda target, text, **_options: target.write_text(text, encoding="utf-8"))
+    for size in range(0, len(whole), 3):
+        push = web_push.WebPush(tmp_path / str(size))
+        push.known_path.parent.mkdir()
+        push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+        monkeypatch.setattr(push, "_deliver", lambda _endpoint, payload: sent.append(json.loads(payload)["url"]) or True)
+        operations = wi_operations.Operations(notes)
+        push.scan(*operations.notification_entries())
+        for text in (whole[:size], whole, whole):
+            path.write_text(text, encoding="utf-8")
+            push.scan(*operations.notification_entries())
+        path.unlink()
+        assert sent == ["./?filename=20261224-000000-001.md"], whole[:size]
+        sent.clear()
 
 
 def test_partial_baseline_seeds_only_the_unreadable_filename(tmp_path, monkeypatch):

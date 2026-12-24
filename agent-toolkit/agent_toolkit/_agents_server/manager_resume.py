@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import functools
 import logging
 import sqlite3
 import time
@@ -15,7 +14,6 @@ from agent_toolkit._agents_server import (
     child_registry_reads,
     claude,
     codex,
-    codex_providers,
     configured_model,
     launch_prompts,
     launch_requests,
@@ -124,7 +122,6 @@ class ManagerResume(responses.ManagerResponses):
         prompt: str,
         *,
         result_recovery: bool = False,
-        codex_provider_retry: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> manager_types.BackendReply:
         await run_file_operation(connection_limit.require_session_scope, session.session_id)
@@ -139,11 +136,7 @@ class ManagerResume(responses.ManagerResponses):
         if result_recovery and isinstance(backend, CliTurnManager):
             send = backend.recover_result_contract
         else:
-            send = (
-                functools.partial(backend.send_message, provider_retry=True)
-                if codex_provider_retry and isinstance(backend, codex.AppServerManager)
-                else backend.send_message
-            )
+            send = backend.send_message
         ticket = None
         if session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
@@ -283,23 +276,6 @@ class ManagerResume(responses.ManagerResponses):
                 "接続の切替と最初からの実行は想定外事象として報告しないでください。",
             )
             return
-        if session.codex_provider_resume_pending:
-            pending = session.pending_result
-            assert pending is not None
-            try:
-                await self._send_with_resources(
-                    session,
-                    _continuation(codex_providers.CONTINUE_PROMPT, await self._unread_followups(session)),
-                    codex_provider_retry=True,
-                )
-            except Exception:  # noqa: BLE001  # 送信失敗時は保留していた結果へ戻す
-                session.clear_hold()
-                session.status = pending["status"]
-                session.agent_message = pending["agent_message"]
-                session.error = pending["error"]
-                session.record_turn_completed()
-                session.touch()
-            return
         if session.overload_resume_at is not None:
             if asyncio.get_running_loop().time() >= session.overload_resume_at:
                 await self._resume_after_overload(session)
@@ -364,6 +340,15 @@ class ManagerResume(responses.ManagerResponses):
             and not session.codex_self_message_repair_consumed
         ):
             identifiers = sorted(session.terminal_child_session_ids | session.codex_terminal_subagent_thread_ids)
+            if isinstance(backend := self._backends.get(session.engine), codex.AppServerManager):
+                failed_by_connection = await backend.ended_by_connection(session)
+                if session.pending_result is not own_pending:
+                    return
+                if failed_by_connection:
+                    session.discard_child_completions(identifiers)
+                    session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
+                    self._publish_pending_result(session, unobserved_sessions=set(identifiers))
+                    return
             repair_message = session.codex_self_message_observed and not session.codex_self_message_repair_consumed
             prompt = wrap_delivery_body(
                 (

@@ -45,10 +45,12 @@ SUCCESSOR_POLL_SECONDS = 0.05
 _OWN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def _environment() -> dict[str, str]:
+def _environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
     caller = runtime_environment.environment()
     environment = {
-        name: value for name, value in os.environ.items() if name not in storage_locations.RESOLUTION_ENVIRONMENT_NAMES
+        name: value
+        for name, value in (os.environ if source is None else source).items()
+        if name not in storage_locations.RESOLUTION_ENVIRONMENT_NAMES
     }
     environment |= {name: caller[name] for name in storage_locations.RESOLUTION_ENVIRONMENT_NAMES if name in caller}
     environment = mcp_environment.shared_service_environment(
@@ -203,10 +205,10 @@ def _newer_release(roots: Iterable[str]) -> pathlib.Path | None:
     return newest
 
 
-def _start_successor(root: pathlib.Path) -> bool:
+def _start_successor(root: pathlib.Path, environment: Mapping[str, str] | None = None) -> bool:
     _LOG.info("steward_successor root=%s", root)
     try:
-        process = spawn("steward", _SUCCESSOR, plugin_root=root)
+        process = spawn("steward", _SUCCESSOR, plugin_root=root, environment=environment)
     except OSError as error:
         _LOG.warning("steward_successor_not_started root=%s error=%s", root, error)
         return False
@@ -219,11 +221,11 @@ def _start_successor(root: pathlib.Path) -> bool:
     return False
 
 
-def replace_older(root: pathlib.Path) -> bool:
+def replace_older(root: pathlib.Path, *, environment: Mapping[str, str]) -> bool:
     if not agents_db.exists() or not agents_db.held(LOCK):
         return False
     older = _running_before(_version(root))
-    if not older or not _start_successor(root):
+    if not older or not _start_successor(root, _environment(environment)):
         return False
     for process in older:
         with contextlib.suppress(psutil.Error):

@@ -733,6 +733,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
     probe = tmp_path / "prune.py"
     probe.write_text(
         "import os, pathlib, sys\n"
+        "assert 'PYTHONPATH' not in os.environ\n"
         f"assert sys.argv[1:] == {['--prune-only-if-minimal', *arguments]!r}\n"
         f"with pathlib.Path({str(calls)!r}).open('a', encoding='utf-8') as stream:\n"
         "    stream.write('post-apply\\n')\n"
@@ -781,6 +782,7 @@ def test_public_launcher_prune_boundary_with_real_uv(
             "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
             "PRUNE_PROBE_PYTHON": sys.executable,
             "PRUNE_PROBE_SCRIPT": str(probe),
+            "PYTHONPATH": str(tmp_path / "distribution"),
         }
     )
     command.extend(arguments)
