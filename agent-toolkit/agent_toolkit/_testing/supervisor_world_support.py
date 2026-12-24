@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import dataclasses
 import datetime
 import re
@@ -309,6 +310,9 @@ class World:
             self.claude_unchecked_since = None
         elif self.claude_unchecked_since is None:
             self.claude_unchecked_since = self.now
+
+    def vacancy(self) -> contextlib.AbstractContextManager[bool]:
+        return contextlib.nullcontext(False)
 
     def publishing_place(self) -> bool:
         return True

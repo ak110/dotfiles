@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -72,6 +73,9 @@ class _Agents:
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool:
         return False
+
+    def vacancy(self) -> contextlib.AbstractContextManager[bool]:
+        return contextlib.nullcontext(False)
 
     def publishing_place(self) -> bool:
         return True
