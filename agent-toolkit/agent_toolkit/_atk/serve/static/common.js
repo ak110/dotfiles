@@ -917,7 +917,6 @@ export function orderedHosts(remote, local = "") {
   return [...new Set([local, ...hosts])];
 }
 
-// 処理中の操作。disabledにするとフォーカスが外れるため、aria-disabledで受け付けを止める。 pyfltr: allow-comment
 // 画面・区画・一覧の最初の内容を待つ間の印。値や操作の1か所を待つ印は、文を添えた`inline-loading`を使う。 pyfltr: allow-comment
 export function loadingState(label) {
   const mark = document.createElement("span");
@@ -927,6 +926,7 @@ export function loadingState(label) {
   return mark;
 }
 
+// 処理中の操作。disabledにするとフォーカスが外れるため、aria-disabledで受け付けを止める。 pyfltr: allow-comment
 // 処理中の印（回転）はapp.cssの`button[aria-busy="true"]`が、ボタンの外寸を保ったまま出す。 pyfltr: allow-comment
 export function setBusy(button, busy) {
   if (busy) {
