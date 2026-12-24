@@ -21,7 +21,8 @@ import fido2.utils
 import fido2.webauthn
 import quart
 
-from agent_toolkit._atk.serve import assets, auth_store, retained, versions
+from agent_toolkit._atk import auth_store
+from agent_toolkit._atk.serve import assets, retained, versions
 from agent_toolkit._atk.serve.shell_routes import json_no_store, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import ActionableError

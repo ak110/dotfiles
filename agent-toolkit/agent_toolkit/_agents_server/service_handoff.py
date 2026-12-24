@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import retained_results, shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import registry_index, session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check

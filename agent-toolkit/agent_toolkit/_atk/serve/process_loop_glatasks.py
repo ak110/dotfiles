@@ -47,7 +47,7 @@ def payload() -> dict[str, typing.Any]:
 
 async def _run(context: SessionsContext) -> str:
     # SSH先のヘルパーにはpydanticがなく、設定の読み込みを伴う2つはserveだけが使う。  # pyfltr: allow-comment
-    from agent_toolkit._atk.loop import publication_scope
+    from agent_toolkit._atk.loop_state import publication_scope
     from agent_toolkit._atk.serve import process_loop_remote
 
     if await read_thread.run(publication_scope.publishing_place):

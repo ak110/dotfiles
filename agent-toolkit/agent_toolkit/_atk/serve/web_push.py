@@ -22,7 +22,8 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from agent_toolkit._atk.serve import auth_store, read_thread, wi_operations
+from agent_toolkit._atk import auth_store
+from agent_toolkit._atk.serve import read_thread, wi_operations
 from agent_toolkit._common import network_failures, network_retry, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -166,6 +167,8 @@ class WebPush:
         self.subscriptions_path = directory / "subscriptions.json"
         self.lock = threading.Lock()
         self.scan_lock = threading.Lock()
+        self.stopping = threading.Event()
+        """走査は次の宛先へ送る前に見て、残りを未送信のまま保存して終える。  pyfltr: allow-comment"""
 
     def public_key(self) -> str:
         with self.lock:
@@ -354,6 +357,9 @@ class WebPush:
                 recipient = hashlib.sha256(endpoint.encode()).hexdigest()
                 if recipient in sent:
                     continue
+                if self.stopping.is_set():
+                    remaining = True
+                    break
                 try:
                     # 断られた宛先には送り直さない。購読し直す画面の一覧に、未回答のUWIが出ている。 pyfltr: allow-comment
                     if self._deliver(endpoint, payload) is not None:
@@ -499,5 +505,6 @@ def register(
             _LOGGER.warning("Web Pushの鍵を準備できませんでした")
         task = asyncio.create_task(run())
         yield
+        push.stopping.set()
         stop.set()
         await task

@@ -12,9 +12,10 @@ import time
 import pytest
 
 from agent_toolkit._atk import lane_report
-from agent_toolkit._atk.loop import publication_scope, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._common import display_time
 
 
@@ -78,7 +79,7 @@ def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
 def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, lost_delivery: bool
 ) -> None:
-    """締切の後に、伝言より先に後任が立っても、伝言の配送が打ち切られても、後任へ1回届く。  pyfltr: allow-comment"""
+    """締切の後に、伝言より先に後任が立っても、伝言を渡せなくても、後任へ1回届く。  pyfltr: allow-comment"""
     monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
     cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
     line = f"の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
@@ -89,9 +90,9 @@ def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
     assert first is not None
     if lost_delivery:
         ops.status[first] = "completed"
-        ops.replies = ["timeout"]
+        ops.replies = ["not_delivered"]
         supervisor.step(cutoff + 1, "gen-1")
-        assert len(supervisor.state.wake_attempts) == 1 and not ops.sent
+        assert len(ops.wakes) == 1 and not ops.sent
     successor = _rotate(supervisor, cutoff + 10, ops)
 
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -255,7 +256,7 @@ def test_one_wake_quotes_the_same_report_once(tmp_path: pathlib.Path) -> None:
     assert "通知の全文" not in long and "通知のファイルも読み" in long
 
 
-@pytest.mark.parametrize("key", ["queue", "merge_wait", "publication", "operations"])
+@pytest.mark.parametrize("key", ["queue", "publication", "operations"])
 def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Path, key: str) -> None:
     body = tmp_path / "body.md"
     counts: dict[str, int] = {
@@ -274,10 +275,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         "queue_counts": {**counts, **capacity},
         "previous": previous,
     }
-    if key == "merge_wait":
-        item["merge_wait"] = True
-    else:
-        item["periodic"] = key
+    item["periodic"] = key
     text = "x" * supervisor_lines.INLINE_LIMIT_BYTES
     body.write_text(text, encoding="utf-8")
     small = supervisor_lines.item_line(item)
@@ -287,8 +285,8 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
     if key == "queue":
         assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
-    if key in {"queue", "merge_wait"}:
-        assert ("3時間の非マージ採用は今回4件" in large) is (key == "queue")
+    if key == "queue":
+        assert "3時間の非マージ採用は今回4件" in large
         for label, value in counts.items():
             if label != "処理量":
                 assert f"{label}{value}件（{value - 3:+d}）" in large

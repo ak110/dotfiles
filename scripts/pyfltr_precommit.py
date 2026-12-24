@@ -29,12 +29,13 @@ _COLLECT_TIMEOUT_SECONDS = 600
 # pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。  pyfltr: allow-comment
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
-# live_agentsは実backendを使うため除く。  pyfltr: allow-comment
-_MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
+_MARKED_EXPRESSION = "browser or perf_controls"
 # 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。ほかの場所の試験はどのjobも実行しない。  pyfltr: allow-comment
 _CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
+# ステージした差分だけを読むため、commit済みの変更を調べる段では何も調べずに成功する検査。  pyfltr: allow-comment
+_STAGED_LINTERS = ("gitleaks",)
 WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"
 _FAST_ENTRY = str(pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py"))
 
@@ -53,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
             "着手時のコミットからHEADまでに.pyで撤去・改名したPythonの定義名への残った参照の検査"
             "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
             "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
-            "リポジトリ全体の型検査、横断の不変条件の試験を初回実行レビューの前に実行する。"
+            "リポジトリ全体の型検査、変わった試験と横断の不変条件の試験を初回実行レビューの前に実行する。"
         ),
     )
     parser.add_argument(
@@ -258,7 +259,11 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             verification_records.record_review_static_for_head(root, commit)
         return 0
     config = load_config(config_dir=root)
-    excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
+    excluded = [
+        name
+        for name, tool in config.commands.items()
+        if name in _STAGED_LINTERS or (tool.type != "linter" and not (tests and name == "pytest"))
+    ]
     if not tests:
         if (code := _run_review_static(root, executable, excluded, paths, config, label=label)) == 0:
             import verification_records  # noqa: PLC0415
@@ -317,7 +322,7 @@ def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str],
 def _run_review_static(
     root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str
 ) -> int:
-    """変更ファイルのlintに加え、リポジトリ全体の型検査・重複検査と横断の不変条件の試験を、担当の選択によらず実行する。
+    """変更ファイルのlintに加え、リポジトリ全体の型検査・重複検査、変わった試験、横断の不変条件の試験を、担当の選択によらず実行する。
 
     変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更名から
     選ばれないため、push後のCIで初めて落ちていた。統合時検証と同じ常時対象の試験と全体の検査を、初回の実行レビューの前へ前倒しする。
@@ -329,8 +334,10 @@ def _run_review_static(
         if whole := _run_whole_tree_linters(root, executable, config):
             return whole
         always = _always_tests(root, config.values.get("pytest-always-targets", []))
-        selected = _collected_files(root, always, []) if always else set()
-        targets = always if selected is None else [path for path in always if path in selected]
+        tests = list(dict.fromkeys([*(path for path in paths if path.endswith("_test.py")), *always]))
+        # 既定の印で全件が外れるファイルだけを渡すとpytestが終了5になるため、外す。  pyfltr: allow-comment
+        selected = _collected_files(root, tests, []) if tests else set()
+        targets = tests if selected is None else [path for path in tests if path in selected]
         if not targets:
             return 0
         others = [name for name in config.commands if name != "pytest"]
@@ -389,7 +396,6 @@ def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], 
     """既定の`-m`で外れる`browser`・`perf_controls`の試験を、変わった試験にあれば印を含めて実行する。
 
     importで選ぶ試験の画面試験・性能の試験は、developへのpush後のCIの`browser-e2e`と`perf_controls`が実行する。
-    `live_agents`は実backendを使うため実行しない。
     pyfltr: allow-comment
     """
     if not (targets := _marked_tests(root, paths, label=label)):
@@ -403,7 +409,6 @@ def _marked_tests(root: pathlib.Path, paths: list[str], *, label: str) -> list[s
     tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
     if not tests:
         return []
-    # 式は収集と実行の両方に使い、実backendの試験を実行しない。  pyfltr: allow-comment
     collected = _collected_files(root, tests, [f"-m={_MARKED_EXPRESSION}"])
     # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
     if collected is None:

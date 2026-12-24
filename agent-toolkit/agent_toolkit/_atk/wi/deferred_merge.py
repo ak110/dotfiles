@@ -1,6 +1,7 @@
 import os
 import pathlib
 import re
+import time
 from functools import partial
 
 from agent_toolkit._atk.wi import filters, observation_record, partial_record
@@ -157,3 +158,40 @@ def published(tree: pathlib.Path, text: str, *, base_branch: str | None) -> bool
         return False
     _PUBLISHED.add(key)
     return True
+
+
+_RECHECK_SECONDS = 60.0
+_awaiting: dict[tuple[pathlib.Path, str | None, tuple[str, ...]], tuple[float, bool]] = {}
+"""公開待ちかを確かめた時刻と結果。`atk serve`が一覧のたびにgitを動かさないために持つ。  pyfltr: allow-comment"""
+
+
+def base_known(tree: pathlib.Path, base_branch: str | None) -> bool:
+    """公開された系統の取得済みrefが手元にあるかを返す。  pyfltr: allow-comment"""
+    if not tree.is_dir() or (options := _local_options(tree)) is None:
+        return False
+    base = _base_head(tree, base_branch, options)
+    return base is not None and _capture(tree, ["rev-parse", "--verify", "--quiet", base[0]], prefix=options) is not None
+
+
+def awaits_release(tree: pathlib.Path, commits: tuple[str, ...], *, base_branch: str | None) -> bool:
+    """commitのどれかが、公開された系統の取得済みrefにまだ含まれないかを返す。
+
+    手元にないcommitは、ほかの場所で採用されてまだ公開されていないとみなす。
+    系統のrefが手元になければ、待っても判定が変わらないため、待たせない。  pyfltr: allow-comment
+    """
+    if all((tree, base_branch, commit) in _PUBLISHED for commit in commits):
+        return False
+    key = (tree, base_branch, commits)
+    checked_at, awaiting = _awaiting.get(key, (float("-inf"), False))
+    if time.monotonic() - checked_at < _RECHECK_SECONDS:
+        return awaiting
+    options = _local_options(tree)
+    base = None if options is None else _base_head(tree, base_branch, options)
+    if options is not None and base is not None:
+        arguments = ["rev-list", "--max-count=1", *commits, "--not", base[0], "--"]
+        if _capture(tree, arguments, prefix=options) == "":
+            _PUBLISHED.update((tree, base_branch, commit) for commit in commits)
+            return False
+    awaiting = base_known(tree, base_branch)
+    _awaiting[key] = (time.monotonic(), awaiting)
+    return awaiting

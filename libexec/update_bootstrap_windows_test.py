@@ -16,6 +16,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _PS = shutil.which("powershell.exe") or shutil.which("pwsh")
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellが利用できない")
 def test_stage_command_line_quotes_empty_quotes_and_trailing_backslash() -> None:
     assert _PS is not None
@@ -207,6 +208,7 @@ def test_stage_timeout_diagnostic_preserves_outputs_and_owned_targets(tmp_path, 
     assert "TREE_READY=False" in diagnostic
 
 
+@pytest.mark.linux_vm
 def test_stage_classification(tmp_path: pathlib.Path) -> None:
     result = _run_stage(
         tmp_path,
@@ -226,6 +228,7 @@ def test_stage_classification(tmp_path: pathlib.Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.linux_vm
 def test_stage_timeout_and_unknown_ownership(tmp_path: pathlib.Path) -> None:
     """時間切れ124と、continueでも回収不明を伝播する契約を分ける。"""
     result = _run_stage(
@@ -240,6 +243,7 @@ def test_stage_timeout_and_unknown_ownership(tmp_path: pathlib.Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.linux_vm
 def test_install_stage_retries_once_only_after_recoverable_failure(tmp_path: pathlib.Path) -> None:
     """両方の導入段で使う再試行が、回収不能を再起動に変えないことを確かめる。"""
     result = _run_stage(
@@ -257,6 +261,7 @@ def test_install_stage_retries_once_only_after_recoverable_failure(tmp_path: pat
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.linux_vm
 def test_install_stage_does_not_retry_if_stop_and_dispose_fail(tmp_path: pathlib.Path) -> None:
     """回収と終了処理の両方が例外でも、再試行せず両方の理由を返す。"""
     result = _run_stage(
@@ -378,6 +383,7 @@ def _run_exact_python_bootstrap(
     )
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 @pytest.mark.parametrize("probe", ["ready", "missing", "alias"])
 def test_bootstrap_does_not_reinstall_resolvable_exact_python(
@@ -431,6 +437,7 @@ def test_bootstrap_does_not_reinstall_resolvable_exact_python(
         assert "os error 5" in result.stderr
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 def test_report_only_recovers_diagnostic_when_runtime_did_not_start(tmp_path: pathlib.Path) -> None:
     directory = tmp_path / "agent-toolkit"
@@ -455,6 +462,7 @@ def test_report_only_recovers_diagnostic_when_runtime_did_not_start(tmp_path: pa
     assert not report.exists()
 
 
+@pytest.mark.linux_vm
 def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """continueの記録は更新結果で失敗として消費され、成功に埋もれない。"""
     monkeypatch.syspath_prepend(str(_ROOT / "libexec"))
@@ -480,6 +488,7 @@ def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, m
     assert not report.exists()
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 @pytest.mark.parametrize("outcome", ["success", "failure", "interrupted"])
 def test_bootstrap_keeps_desktop_commander_running(
@@ -549,6 +558,7 @@ function Invoke-UpdateInstallStage {
         assert "DesktopCommanderBridgeを再開しました" in result.stderr
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
 def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_resume(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

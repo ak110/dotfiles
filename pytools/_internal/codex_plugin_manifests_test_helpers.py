@@ -3,8 +3,6 @@
 import contextlib
 import http.server
 import json
-import os
-import shutil
 import subprocess
 import threading
 from collections.abc import Awaitable, Callable, Iterator
@@ -16,12 +14,6 @@ from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import codex_quota, codex_rpc
 
 from pytools._internal import codex_plugin_manifests as subject
-
-_CODEX_HOME = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser()
-
-_CODEX_PLUGIN_VALIDATOR = _CODEX_HOME / "skills/.system/plugin-creator/scripts/validate_plugin.py"
-
-_CODEX_PLUGIN_VALIDATOR_AVAILABLE = shutil.which("codex") is not None and _CODEX_PLUGIN_VALIDATOR.is_file()
 
 _CODEX_HOOK_PREFIX = (
     'cd / && uv run --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/launch-uv-cache" '

@@ -2,7 +2,6 @@ import asyncio
 import pathlib
 import subprocess
 import threading
-from collections.abc import Callable
 from typing import Any
 
 import playwright.async_api
@@ -29,6 +28,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers
 
 pytestmark = [
     pytest.mark.browser,
@@ -169,10 +169,11 @@ async def test_background_sync_failure_recovers_the_list_in_browser(browser_harn
 
 
 class _GitSyncOperations(_BrowserOperations):
-    def background_sync(self, begin: Callable[[], bool]) -> bool | None:
-        return wi_operations.Operations.background_sync(self, begin)
+    def background_sync(self, stop: threading.Event, *, archive: bool = False) -> bool | None:
+        return wi_operations.Operations.background_sync(self, stop, archive=archive)
 
 
+@pytest.mark.usefixtures("sync_workers")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_git_sync_recovers_open_wi_without_manual_refresh(
     browser: playwright.async_api.Browser,
@@ -200,17 +201,17 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
     failures: list[int] = []
     git_run = background_sync.git.run
 
-    def intermittent_fetch(args: list[str], *positional: Any, **kwargs: Any) -> Any:
-        if args[0] == "fetch" and kwargs.get("cwd") == tmp_path:
+    def intermittent_query(args: list[str], *positional: Any, **kwargs: Any) -> Any:
+        if args[0] == "ls-remote":
             assert page_ready.wait()
             if len(failures) < 2:
                 failures.append(128)
-                raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
+                raise subprocess.CalledProcessError(128, args, stderr="Connection reset by peer")
             assert link_restored.wait()
         return git_run(args, *positional, **kwargs)
 
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
-    monkeypatch.setattr(background_sync.git, "run", intermittent_fetch)
+    monkeypatch.setattr(background_sync.git, "run", intermittent_query)
     monkeypatch.setattr(runtime, "_BACKGROUND_SYNC_INTERVAL_SECONDS", 0.5)
     monkeypatch.setattr(runtime, "_SYNC_RETRY_INTERVAL_SECONDS", 0.1)
     async with state.ServeState(tmp_path) as current_state:

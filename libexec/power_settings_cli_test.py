@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 _POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
-pytestmark = pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実機を要する")
+pytestmark = [pytest.mark.linux_vm, pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実機を要する")]
 
 
 @pytest.mark.parametrize("name", ["keep-awake.ps1", "optimize-power-settings.ps1"])

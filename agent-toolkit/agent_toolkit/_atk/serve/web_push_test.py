@@ -3,6 +3,7 @@ import base64
 import gc
 import json
 import logging
+import threading
 import warnings
 from typing import Any
 
@@ -212,6 +213,37 @@ def test_temporary_failure_retries_and_failed_recipient_remains_pending_after_re
     assert calls == [first, first, second, second, second, second]
     assert json.loads(push.known_path.read_text(encoding="utf-8")) == {"known": ["new.md"], "pending": {}}
     assert ENDPOINT not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_shutdown_leaves_remaining_deliveries_to_the_next_start(tmp_path, monkeypatch):
+    """送信先が応答しない間に停止しても、送信中の1件だけを待ち、残りは次の起動で送る。  pyfltr: allow-comment"""
+    push = web_push.WebPush(tmp_path)
+    endpoints = [f"{ENDPOINT}/1", f"{ENDPOINT}/2"]
+    for endpoint in endpoints:
+        push.update_subscription(endpoint, {"endpoint": endpoint})
+    push.scan([])
+    entries: Any = [{**UWI, "filename": name} for name in ("a.md", "b.md")]
+    calls = []
+    sending = threading.Event()
+
+    def send(subscription, payload, _key_path, _timeout):
+        calls.append((json.loads(payload)["url"], subscription["endpoint"]))
+        sending.set()
+        assert push.stopping.wait(30)
+        return 201
+
+    restarted = web_push.WebPush(tmp_path)
+    monkeypatch.setattr(web_push, "_send", send)
+    monkeypatch.setattr(web_push, "WebPush", lambda _directory: push)
+    app = quart.Quart(__name__)
+    web_push.register(app, lambda: (entries, []), lambda: None, directory=tmp_path)
+    await app.startup()
+    assert await asyncio.to_thread(sending.wait, 30)
+    await app.shutdown()
+    assert len(calls) == 1
+    restarted.scan(entries)
+    assert sorted(calls) == sorted((f"./?filename={name}", endpoint) for name in ("a.md", "b.md") for endpoint in endpoints)
 
 
 @pytest.mark.parametrize("failure", [requests.exceptions.SSLError("証明書を確かめられない"), 406])

@@ -2,11 +2,11 @@
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
-  レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
+  レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`・`wi/assignments.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
   統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`・`lane_treatments.py`）、
-  統合の順番（`scripts/integration_turn.py`）、作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
+  マージキューの「入れる」（`lane_merge_queue.py`）、作業ツリーの使用判定（`worktree_usage.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
-  WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、統合の順番の重複や停止が起きないかを確かめる時に起動する。
+  WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、列の変更の喪失や二重の採用が起きないかを確かめる時に起動する。
 ---
 
 # レーンの割当・統合・回収の網羅検査
@@ -17,20 +17,14 @@ description: >
 実際の`lane_create.create`・`lane_integration.integrate`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
 変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-`scripts/integration_turn_interleaving_test.py`は、レーンがCI全体と統合を1本ずつ通す順番（`scripts/integration_turn.py`）を確かめる、もう1つの網羅検査である。
 重要経路の一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
 
 ## 実行
 
 ```bash
 cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen pytest -s -n0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
-uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_interleaving_test.py
 ```
 
-- 1行目は割当・統合・回収（性質1から10）、2行目は統合の順番（性質11から13）を確かめる。
-  `scripts/integration_turn.py`か2行目の試験だけを変えた時は、2行目だけを実行する。
-  2行目は、環境変数なしで、通常の試験とCIでも動く。
-  次の3項目は1行目について述べる。
 - 変数がないときは全シナリオが`skip`になる。
   シナリオごとに実Gitの作業ツリーを作り直すため約1分かかり、通常の試験から外している。
 - 出力はシナリオごとに、順序の数、所要、主体ごとの結果（作成・再利用・拒否・回収・保持・統合の相、未統合のcommitの有無）の分布、違反した性質、性質ごとの最初の反例（主体と手順の列）である。
@@ -58,7 +52,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
   - 1つの会話は操作を1つずつ行う。
     同じ会話が`--discard`と同じWIの作成を同時に行うと、WIが割り当てに入ったまま`inbox`へ戻る順序がある。
     この順序は範囲の外で、レーンの担当の着手で`processing`へ戻る。
-  - 作業ツリーを使うプロセスの検査（`lane_activity.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
+  - 作業ツリーを使うプロセスの検査（`worktree_usage.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
   - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力のないレーンである。
   - 早期回収では送信と引き渡しの成立を前提とし、除去直前の書き込みは`lane_early_cleanup_test.py`で確かめる。
 
@@ -77,17 +71,18 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
   反映後の観測だけを残すWIは組の不足に数えない（`lane_merge_groups.missing`）。
   この除外は列挙せず、`lane_claims_test.py`の試験で確かめる。
 
-### 統合の順番
+### マージキュー
 
-`scripts/integration_turn_interleaving_test.py`の対応と前提を示す。
+`agent-toolkit/agent_toolkit/_atk/lane_merge_queue_interleaving_test.py`は、実際の`lane_merge_queue.land`を、統合先・WI・検証をメモリーに置いて動かす。
+常に全範囲を通常の試験で動かす（1秒ほど）。
 
-- 主体は3レーンで、手順は、列に並ぶか順番を確かめる（`integration_turn.enter`）、統合、CIの失敗（`integration_turn.leave`）、`blocked`の報告、候補の直し、担当の終了である。
-  列の読み書きはファイルロックの内側で終わるため、`enter`と`leave`をそれぞれ1手順とし、列はメモリーに置く。
-- 統合先に含まれるか、最後の報告が`blocked`か、候補を直したか、担当が動作中かは、実装が読む判定の結果で表す。
-  失敗・`blocked`・直しの後に並び直すのは、レーンごとに1回までとする。
-- 実際の列のファイル、Git、報告の読み取りは`scripts/integration_turn_test.py`、担当の稼働の判定は`lane_worker_start_test.py`で確かめる。
-- 範囲の外: 終了したと判定された担当が再開し、並び直さずに統合する順序。
-  後のレーンは統合先を取り込み直すため、成果は失われず、CIを1回やり直す。
+- 主体は、同じ`develop`から別々の候補を作った担当AとB（公開担当の交代や、2か所のスーパーバイザーで二重に起動した場合に当たる）と、WIを保留にするユーザーUである。
+- 1手順は、統合先の取得、列の読み取り（統合先とWIで2手順）、検証の終わり、push、WIの採用、WIの保留である。
+- シナリオは、同じ変更を含む候補（`same-changes`）、別の変更（`other-change`）、検証の間の取り消し（`canceled`）、Aがpushの直後に止まる場合（`killed-after-push`）の4つである。
+- pushの直前の読み直しより後の取り消しは間に合わない。
+  変更は入り、WIは保留のまま残って、保留を解いた後に採用になる。
+- 範囲の外: 候補の形と中身の検査、枝の先端の更新、実Gitでのpushの拒否は`lane_merge_queue_test.py`で確かめる。
+  スーパーバイザーが担当を1人だけ起こすことは`loop/merge_queue_worker_test.py`で確かめる。
 
 ## 性質と害
 
@@ -105,9 +100,11 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 | 性質8: 初回登録の両者の返却値と共有先の担当が一致する | 公開を2か所で始める | `claim` |
 | 性質9: 統合の判定時に担当の場所だけが進む | 移転後も旧担当が統合するか、新担当が止まる | `move` |
 | 性質10: その時点の組がそろう時だけ割当と取り込みの照合を通る | 未割当のWIの変更が混入する | `group` |
-| 性質11: 順番を持つレーンは、統合先ごとに1本までである | 並行して出したCIが、先の統合の後にやり直しになる | `integration_turn_interleaving_test.py` |
-| 性質12: 並んだ順に順番を得る | 後から来たレーンに抜かれ、統合が遅れ続ける | 同上 |
-| 性質13: 順番を持つレーンがなければ、先頭で待つレーンが順番を得る | 途中で終わった担当の順番が残り、統合が止まる | 同上 |
+| 性質11: 検証に合格した候補だけが統合先へ入る | 壊れた変更が`develop`に入る | マージキューの全シナリオ |
+| 性質12: 統合先に入った変更は、別の担当の「入れる」で消えない | 公開前の変更が失われる | マージキューの全シナリオ |
+| 性質13: 検証の間に取り消した変更は入らない | ユーザーが止めた変更が公開される | `canceled` |
+| 性質14: 採用になるのは入った変更のWIだけで、1回だけである。担当がpushの直後に止まっても、次の担当が採用を終える | 入っていない変更が採用済みと記録されるか、入った変更のWIが残り続ける | マージキューの全シナリオ |
+| 性質15: 入れられる変更があれば、どれかは入る | 列が進まなくなる | マージキューの全シナリオ |
 | 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | すべて |
 
 ## シナリオと範囲外
@@ -139,7 +136,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 - 公開のコマンドの工程の順と再開は`lane_publish_test.py`、保存した計画と未保存の計画があるレーンの統合は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
 - WI 1件の処置の区分（`lane_deferred.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
-- 担当の終了の判定は、`lane_activity._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`lane_activity_test.py`で確かめる。
+- 担当の終了の判定は、`worktree_usage._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`worktree_usage_test.py`で確かめる。
   `released_delegate_leftovers`と`_orphaned_executors`の区分は試験で確かめていない。
 - 回収した登録の集計（統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
 
@@ -160,7 +157,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 | `discard-vs-create` | Aが作った`lane-<X>`（X）を、Aが`--discard`で回収し、Bが`lane-<Y>`を`--wi X`で作成 | Aの回収とBの作成か、Aの回収だけでBは拒否（Xは`inbox`へ戻り、Bの再実行で作成できる） |
 
 検査の場所には終了待ちの記録がなく、終了待ちの間の拒否は通らない。
-拒否する組は`agent-toolkit/agent_toolkit/_atk/loop/drain_test.py`で直接確かめる。
+拒否する組は`agent-toolkit/agent_toolkit/_atk/loop_state/drain_test.py`で直接確かめる。
 
 ## 検査が働く証拠
 
@@ -181,16 +178,18 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 - `claim-local`: 初回登録後に共有先を無視し自分の場所を返すと、`claim`で性質8が破れる。
 - `stale-publisher`: 移転後も旧担当を返すと、`move`で性質9が破れる。
 - `partial-group`: 不足を常に空とすると、`group`で性質10が破れる。
-- `dead-worker-keeps-turn`: 終わった担当も動作中とみなすと、性質13が破れる（変数は`INTEGRATION_TURN_INTERLEAVINGS_MUTANT`）。
-- `fix-keeps-turn`: 候補を直したレーンにも順番を残すと、性質13が破れる（変数は同上）。
-- `newcomer-goes-first`: 前にいるレーンの数を常に0とすると、性質11が破れる（変数は同上）。
+
+マージキューの変異は、変数`AGENT_TOOLKIT_MERGE_QUEUE_INTERLEAVINGS_MUTANT`で当てる。
+
+- `push-without-lease`: 統合先が候補を作った時のままかを確かめずにpushすると、`other-change`で性質12が破れる。
+- `skip-reread`: 検証の後に列を読み直した結果を使わないと、`canceled`で性質13が破れる。
+- `adopt-before-check`: 検証の前に採用すると、`same-changes`で性質14が破れる。
 
 ## 反例の読み方
 
 反例の各行は、主体と、その主体が止まった手順の名前である。
 手順の名前は、`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`と、WIの状態を扱う`read-queue`、`start-processing`、`return-to-inbox`、`start-elsewhere`である。
-統合の順番の反例は`lane-01:enter → lane-02:enter`の形で、`enter`（並ぶか確かめる）、`integrate`（統合）、`fail`（CIの失敗）、`block`（`blocked`の報告）、`fix`（候補の直し）、`die`（担当の終了）を使う。
-起こらない手順がある時に疑う検査の枠組みは、統合の順番では`_World`、ほかは`_instrument`の差し替え、`_restore`の作り直し、前提である。
+起こらない手順がある時に疑う検査の枠組みは、`_instrument`の差し替え、`_restore`の作り直し、前提である。
 
 ## 追従
 

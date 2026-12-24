@@ -33,6 +33,7 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 | `make format` | 整形・軽量lint・自動修正 |
 | `make test` | 全チェック実行（コミット可否判定） |
 | `make update` | 依存更新（リポジトリ直下の`uv.lock`と`agent-toolkit/scripts/launch.py.lock`を含む）、container内での依存導入の検証、Rustの検査と試験。Pythonの検査は含まないため、続けて`make test`を実行する |
+| `make update-lint-tools` | textlint・markdownlint・oxlintと規則の版を更新し、新しい指摘の有無を確認 |
 | `make update-mise-locks` | リポジトリ用と配布用のmise lockfileを更新 |
 | `make update-actions` | GitHub Actionsのハッシュピン更新（pinact経由） |
 
@@ -94,8 +95,9 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 ロックファイル尊重・公開待機・ピン留め運用・脆弱性検知の4点を貫徹する。
 
 - ロックファイル尊重: Python依存は`Makefile`とCIが常時有効化する`UV_FROZEN=1`により、`uv.lock`を再resolveせず使用する。
-  mise管理ツールはルートと配布用設定に対応する2つの`mise.lock`を優先する
-- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`、mise管理ツールは`mise.toml`の`minimum_release_age`が定める期間を公開から経たものだけを採用する
+  mise管理ツールはルートと配布用設定に対応する2つの`mise.lock`を優先する。
+  textlint・markdownlint・oxlintは`pnpm-lock.yaml`の版を使い、`pnpm-workspace.yaml`の設定が検査の起動時に導入をそろえる
+- 公開待機: Python依存は`pyproject.toml`の`exclude-newer`、mise管理ツールは`mise.toml`の`minimum_release_age`、検査ツールは`pnpm-workspace.yaml`の`minimumReleaseAge`が定める期間を公開から経たものだけを採用する
 - ピン留め運用: GitHub Actionsはコミットハッシュで固定し、pinactで更新を管理する
 - 脆弱性検知: dotfilesは実行可能なコマンドラインツール群を配布するため、依存がエンドユーザーの実行環境へ
   波及する。
@@ -106,6 +108,10 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
   紐づく誤検知は却下し、実在する脆弱性は依存更新へ回す。
   AWIは起票しない。
   Code Scanning由来のアラートはこの処理の対象に含めない
+
+鍵やトークンの混入は、commit時に`gitleaks`がステージした差分から探して止める。
+試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。
+採否の根拠は[秘匿値の検出を足した理由](audit-records-agent-readiness.md#秘匿値の検出を足した理由)にある。
 
 設定値の詳細は`Makefile`・`.github/workflows/*.yaml`・`.pre-commit-config.yaml`（prekが読む
 設定ファイルで、ファイル名自体は変更しない）を参照する。

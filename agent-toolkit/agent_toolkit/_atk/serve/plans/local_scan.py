@@ -10,7 +10,6 @@ import watchdog.events
 import watchdog.observers
 import watchdog.observers.api
 
-from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve.plans.roots import (
     _PYGMENTS_CSS_CLASS,
     _PYGMENTS_FORMATTER,
@@ -20,6 +19,7 @@ from agent_toolkit._atk.serve.plans.roots import (
     make_file_entry,
     schedule_broadcast,
 )
+from agent_toolkit._atk.ssh import remote as _atk_serve_remote
 from agent_toolkit._plan import viewer_files as _viewer_files
 
 # リモート側で実行する短いPython bootstrap。組み立ての制約は`_atk_serve_remote`が定める。

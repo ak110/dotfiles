@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane, lane_activity, managed_temp
+from agent_toolkit._atk import agents_exit_session, lane, managed_temp, worktree_usage
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, partially_integrated, settle
 
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 @pytest.fixture(name="idle_lane")
 def _idle_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
 
 
 @pytest.mark.parametrize("operation", ["delete", "exit"])
@@ -484,3 +484,14 @@ def test_packaged_cleanup_preserves_projection_without_manifest(tmp_path):
     root.mkdir()
     (root / "GENERATED.md").write_text("# 自動生成ファイル\n", encoding="utf-8")
     assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, root.name + "/")
+
+
+def test_only_pnpm_installation_with_lockfile_is_regenerable(tmp_path):
+    from agent_toolkit._atk import lane_worktree_cleanup
+
+    modules = tmp_path / "node_modules"
+    modules.mkdir()
+    (modules / ".modules.yaml").write_text("layoutVersion: 5\n", encoding="utf-8")
+    assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, "node_modules/")
+    (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+    assert lane_worktree_cleanup._registered_generated_directory(tmp_path, "node_modules/")

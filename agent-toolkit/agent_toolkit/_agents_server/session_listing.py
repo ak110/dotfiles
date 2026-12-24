@@ -25,7 +25,7 @@ from agent_toolkit._common import (
     status_reader,
     task_documents,
 )
-lazy from agent_toolkit._atk.loop import orchestrator_identity, state_file
+lazy from agent_toolkit._atk.loop_state import orchestrator_identity, state_file
 
 
 class ActivitySummary(TypedDict):

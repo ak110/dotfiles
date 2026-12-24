@@ -123,7 +123,7 @@ def test_review_static_uses_only_existing_committed_changes(
 
 
 @pytest.mark.parametrize("configured", [None, "10"])
-def test_review_static_types_whole_repository_and_runs_always_target_tests(
+def test_review_static_types_whole_repository_and_runs_changed_and_always_target_tests(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], configured: str | None
 ) -> None:
     repo = _repository(tmp_path)
@@ -132,6 +132,7 @@ def test_review_static_types_whole_repository_and_runs_always_target_tests(
     commit_all(repo, "init")
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "changed_test.py").write_text("def test_changed():\n    pass\n", encoding="utf-8")
     commit_all(repo, "change")
     monkeypatch.chdir(repo)
     if configured is None:
@@ -148,11 +149,14 @@ def test_review_static_types_whole_repository_and_runs_always_target_tests(
     [typed] = whole
     commands = set(load_config(config_dir=repo).commands)
     assert {"ty", "arid", "pytest"} <= set(lint[3].split(","))
-    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "src" / "a.py")]
+    assert [path for path in lint if path.startswith(str(repo))] == [str(repo / "changed_test.py"), str(repo / "src" / "a.py")]
     assert set(typed[3].split(",")) == commands - {"ty", "arid"}
     assert not [path for path in typed if path.startswith(str(repo))]
     assert set(tests[3].split(",")) == commands - {"pytest"}
-    assert [path for path in tests if path.startswith(str(repo))] == [str(repo / "scan_invariant_test.py")]
+    assert [path for path in tests if path.startswith(str(repo))] == [
+        str(repo / "changed_test.py"),
+        str(repo / "scan_invariant_test.py"),
+    ]
     assert lint_env is None
     assert tests_env is not None and tests_env["PYTEST_TIMEOUT"] == (configured or "60")
 
@@ -362,8 +366,7 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
 ) -> None:
     repo = _repository(tmp_path)
     (repo / "pytest.ini").write_text(
-        '[pytest]\naddopts = -m "not browser and not perf_controls and not live_agents"\n'
-        "markers =\n    browser: 画面\n    perf_controls: 性能\n    live_agents: 実backend\n",
+        '[pytest]\naddopts = -m "not browser and not perf_controls"\nmarkers =\n    browser: 画面\n    perf_controls: 性能\n',
         encoding="utf-8",
     )
     mark = "import pytest\n\n\n@pytest.mark.{}\ndef test_marked():\n    pass\n"
@@ -383,13 +386,10 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         "perf_test.py": "import runner_support\n\n" + mark.format("perf_controls"),
         "browser_direct_test.py": "import core\n\n" + mark.format("browser"),
         "browser_support_test.py": "import core_support\n\n" + mark.format("browser"),
-        "live_test.py": "import core\n\n" + mark.format("live_agents"),
         "mixed_support_test.py": "import core_support\n\n"
         + mark.format("browser")
         + "\n\n"
         + mark.format("perf_controls").replace("test_marked", "test_perf"),
-        "browser_live_test.py": "import core\nimport pytest\n\n\n"
-        "@pytest.mark.browser\n@pytest.mark.live_agents\ndef test_both():\n    pass\n",
     }
     (repo / "pkg").mkdir()
     (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
@@ -415,20 +415,18 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     (lint, _), (tests, _), (marked, marked_env) = launched
     selected = {
         "mixed_support_test.py",
-        "browser_live_test.py",
         "via_support_test.py",
         "snippet_test.py",
         "module_arg_test.py",
         "perf_test.py",
         "browser_direct_test.py",
         "browser_support_test.py",
-        "live_test.py",
     }
     assert targets(lint) == {"core.py", "pkg/core.py", *selected}
     # importで選んだが変わっていない試験は、pytestにも印付きの試験にも渡さない（push後のCIが実行する）。  pyfltr: allow-comment
     assert targets(tests) == {"via_support_test.py"}
     assert targets(marked) == {"browser_direct_test.py", "browser_support_test.py"}
-    assert marked_env is not None and '"-m=(browser or perf_controls) and not live_agents"' in marked_env["PYTEST_ADDOPTS"]
+    assert marked_env is not None and '"-m=browser or perf_controls"' in marked_env["PYTEST_ADDOPTS"]
 
 
 @pytest.mark.parametrize("invariant", ["selected", "deselected"])

@@ -244,9 +244,7 @@ def test_pressure_recognizes_legacy_session_marker_without_reference(monkeypatch
 @pytest.mark.parametrize("descriptor_walk", [False, True])
 @pytest.mark.parametrize("change", ["write-during", "rename-during", "rename-after"])
 def test_cache_removal_keeps_a_concurrent_handoff(monkeypatch: pytest.MonkeyPatch, change: str, descriptor_walk: bool) -> None:
-    monkeypatch.setattr(
-        sweep, "_DESCRIPTOR_WALK", descriptor_walk and os.scandir in os.supports_fd and os.open in os.supports_dir_fd
-    )
+    monkeypatch.setattr(sweep, "_DESCRIPTOR_WALK", descriptor_walk and sweep._DESCRIPTOR_WALK)
     session = _area(
         "session-resumed",
         days=7,

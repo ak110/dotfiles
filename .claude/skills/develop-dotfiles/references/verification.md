@@ -24,6 +24,9 @@
   ホストの状態自体を検証するテストだけが`host_environ()`で`env`を作り、渡せない形態では`restore_host_environment(monkeypatch)`で対象の設定と状態を別の一時ディレクトリへ退避し、`ci.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <runtime名> -- <pytest引数>`で確かめる。
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
+- コンテナーのCIに無い道具（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
+  付けた試験は`test-linux`が動かし、どのjobでも動かない試験は`skip-check`が失敗にする。
+  `skip-check`は試験の名前で突き合わせるため、OSで値が変わるパラメーターには同じ`ids`を付ける。
 - `scripts/`配下はテストから直接importできる。
   import対象はアンダースコア区切りで名付け、shebangを持つものには実行権限を付ける。
 
@@ -37,7 +40,8 @@
 - 横断テストは`--review-static`が全件実行する。
   それだけなら`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
   同じパッケージの複数のモジュールから呼び出し元などを列挙する試験は、名前でも横断テストとしても選ばれないため、列挙の範囲が変われば加える。
-- コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限だけを確かめる。
+- コミットフックは、変更ファイルの整形・軽量なlint・textlint・行数上限と、鍵やトークンの混入だけを確かめる。
+  鍵やトークンの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
 - 共有契約（`_common/`配下、通知の`source`や`kind`、`atk`のサブコマンド登録・終了コード・標準出力・標準エラー、2つ以上のサブコマンドが呼ぶ共通処理、`agents_server`のMCPツールと`atk agents wait`の公開レスポンス）を変えたら、利用側を統合準備の前に追従させる。
   変えた関数名、旧い値の比較（`returncode == 3`など）、旧い値を返す条件を作る入力を`git grep`で試験と呼び出し側の全体から探す。
@@ -54,6 +58,7 @@
 | `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`と、それが呼ぶ実装（`_atk/`の`lane*.py`と`wi/`、`_agents_server/`） | `agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py` |
 | 役割の新設 | `scripts/sync_generated_files_test.py` |
 | `start`の公開入力の受理条件 | `agent-toolkit/agent_toolkit/_agents_server`全体 |
+| `_agents_server/`の`codex_*.py`のうち接続先・利用上限・`thread/resume`の処理と、`_common/quota_failure.py`のCodexの判定 | `agent-toolkit/agent_toolkit/_agents_server/codex_usage_limit_integration_test.py`（CIでは動かない。`codex`のあるLinuxで実行し、skipを成功に数えない） |
 | 会話・委譲の環境変数入力 | `agent-toolkit/session_environment_invariant_test.py` |
 | `_atk/serve/static/`の`common.js`・`wi.js`・`wi_*.js`・`index.html`と`_testing/serve_support.py` | `uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`。`_atk/serve/static/`か`browser_*_test.py`を変えたレーンは、統合準備の報告の前に`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」も行う |
 | serveのAPIの辞書の項目 | 辞書全体を完全一致で比べる試験（`_atk/serve/`の`assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など） |

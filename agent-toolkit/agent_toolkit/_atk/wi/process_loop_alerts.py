@@ -8,7 +8,7 @@ import shlex
 
 from agent_toolkit._atk import config_repositories, config_settings, publisher
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk.loop import publication_scope
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import alerts as _alerts
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import github_submission as _github_submission

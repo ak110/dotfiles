@@ -271,7 +271,7 @@ def test_audit_starts_while_only_due_periodic_jobs_keep_failing_to_arrive(tmp_pa
     """
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.state.periodic_origin = NOW - 24 * 3600
-    ops.replies = [supervisor_records.SEND_FAILED] * 1000
+    ops.replies = ["refused"] * 1000
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
     auditor = supervisor.state.audit_session
     assert auditor is not None
@@ -360,7 +360,8 @@ def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: Fa
 
 
 def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    from agent_toolkit._atk.loop import cli, state_file
+    from agent_toolkit._atk.loop import cli
+    from agent_toolkit._atk.loop_state import state_file
 
     supervisor, _orchestrator = _started(tmp_path, ops)
     supervisor.state.periodic_origin = NOW - 24 * 3600
@@ -414,12 +415,15 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
         st.pending.append({"id": "m", "periodic": "publication"} if decision == "publication" else {"id": "m"})
         attempt = supervisor_records.WakeAttempt(
             session=orchestrator,
+            text="伝言",
             items=["m"],
             at=NOW + 10,
             periodic={},
             rotation=None,
             cutoff=None,
             token_notice=False,
+            in_turn=False,
+            idle_since=None,
         )
         supervisor._accept_wake(attempt)  # noqa: SLF001
     if decision == "pending":
@@ -460,7 +464,8 @@ def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_b
 def test_remote_audit_defers_only_while_covering_this_place(tmp_path, ops, monkeypatch, outcome):
     import json
 
-    from agent_toolkit._atk.loop import cli, place_status
+    from agent_toolkit._atk.loop import cli
+    from agent_toolkit._atk.loop_state import place_status
 
     supervisor, _ = _started(tmp_path, ops)
     local = supervisor_audit.local_key()

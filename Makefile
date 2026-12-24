@@ -20,6 +20,7 @@ help:
 update: check-worktree-venv
 	env --unset=UV_FROZEN uv sync --upgrade --reinstall-package pyfltr2 --all-groups --no-group pytest-impact --all-extras
 	env --unset=UV_FROZEN uv lock --upgrade --script agent-toolkit/scripts/launch.py
+	$(MAKE) update-lint-tools
 	$(MAKE) ci-deps-check
 	mise exec -- prek autoupdate
 	$(MAKE) update-mise-locks
@@ -31,6 +32,14 @@ update: check-worktree-venv
 		mise exec -- cargo clippy --manifest-path "$$manifest" --locked --all-targets --all-features -- -D warnings; \
 		mise exec -- cargo test --manifest-path "$$manifest" --locked; \
 	done
+
+# textlint・markdownlint・oxlintと規則の版を上げ、新しい指摘がないことを確かめる。
+# 監査で脆弱性が出たら、直った版をpnpm-workspace.yamlの`overrides`へ書いて再実行する。
+update-lint-tools: check-worktree-venv
+	pnpm self-update
+	pnpm update --latest
+	pnpm audit
+	env --unset=UV_PYTHON uv run --frozen pyfltr run --no-fix --commands=textlint,markdownlint,oxlint
 
 # リポジトリ用と配布用のmise lockfileを更新
 # rustとdotnetは版を明示指定しており、明示指定した版は`mise lock --bump`が自分自身へ解決して
@@ -140,8 +149,4 @@ test-browser: sync
 	# addoptsの解除後も、共有ブラウザーと失敗証拠の寿命を管理するpluginは登録する。
 	PYTHONDEVMODE=1 $(PYTEST_RUN) -p agent_toolkit._testing.pytest_plugin -m browser agent-toolkit/agent_toolkit/_atk/serve
 
-# agents_serverの実backendを使うライブ一体テスト
-test-agents-live: sync
-	$(PYTEST_RUN) -m live_agents agent-toolkit/agent_toolkit/agents_server_live_test.py
-
-.PHONY: help update update-mise-locks update-actions setup install-plugin-version-hook setup-browser setup-pwsh check-worktree-venv sync ci-deps-check format test test-browser test-agents-live
+.PHONY: help update update-lint-tools update-mise-locks update-actions setup install-plugin-version-hook setup-browser setup-pwsh check-worktree-venv sync ci-deps-check format test test-browser

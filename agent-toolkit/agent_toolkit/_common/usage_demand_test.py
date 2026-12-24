@@ -68,6 +68,10 @@ def test_recovery_within_same_reset_restarts_count_and_ignores_stale_series():
     assert _other(*before, *after, ("weekly_all", 1), ("weekly_all", 3)) == 2 + 5 + 2
 
 
+def test_wobble_of_one_percent_is_not_consumption():
+    assert _other(*(("weekly_all", used) for used in (50, 49, 50, 49, 50, 52))) == 2
+
+
 def test_manual_activity_is_scoped_by_account_and_host(monkeypatch, tmp_path):
     monkeypatch.setattr(usage_demand, "time", types.SimpleNamespace(time=lambda: 1_800_000_001.0))
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)

@@ -16,15 +16,14 @@ import dataclasses
 import json
 import pathlib
 import subprocess
-import sys
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import orchestrator
+from agent_toolkit._atk.child_atk import PLUGIN_ROOT, argv
 from agent_toolkit._common import plugin_environment, process_tree, service_distribution
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
-PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 STATUS_HOST_ENV = "AGENT_TOOLKIT_STATUS_HOST_SESSION"
 KILL_WAIT_SECONDS = 270
@@ -53,11 +52,6 @@ def environment(session_id: str | None, *, status_host: str | None = None) -> di
     if _service_scope is not None:
         env[service_distribution.SCOPE_ENV] = _service_scope
     return env
-
-
-def argv(args: Sequence[str]) -> list[str]:
-    # 子がシグナルで落ちた時、落ちた位置を標準エラーへ残す。  pyfltr: allow-comment
-    return [sys.executable, "-X", "faulthandler", "-m", "agent_toolkit.atk", *args]
 
 
 def atk(
@@ -120,7 +114,8 @@ class AgentsServer:
     """agents_serverの層の部品。`_atk`からimportできないため、起動層（`atk.py`）が渡す。  pyfltr: allow-comment"""
 
     journal: Callable[[str], Iterable[Mapping[str, Any]]]
-    delivery: Callable[[str, str, str], dict[str, str] | None]
+    deliver: Callable[[str, str, str, str | None], str]
+    """root・担当・配送ID・本文を受け、担当へ1回だけ渡す伝言の状態を返す（`runner_client.deliver`）。  pyfltr: allow-comment"""
     backlog: Callable[[str, str], tuple[str, ...]]
     """rootと書込主体を受け、その書込主体の宛先に残る待機の材料の識別を返す（空なら待っても回収できない）。
 

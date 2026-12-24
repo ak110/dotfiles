@@ -28,7 +28,7 @@ WIの待機手段・所有押さえ・主要frontmatterキーの動作を示す�
 ## frontmatterの値
 
 次のキーはCLIに任せる: `owner`・`lease`・`next_step_missing`・`detailed`・`target_commit`・`cooldown_recheck`・`submitter_session`・`adopted_at`・`observes`・`observed_by`・各種`fingerprint`など。
-公開後の確認で不合格のAWIを通常のAWIに変える時の`observes: ""`だけは、原稿に書く。
+公開後の確認で不合格のAWIを通常のAWIに変える時の`observes: ""`と、確認のAWIが待つ系統を後から変える時の`observes_branch: <系統>`だけは、原稿に書く。
 基本属性（`target_repo`・`target_branch`・`type`・`kind`・`depends_on`・`cooldown_until`・`cooldown_reason`・`source`・`proposal_id`）はCLIまたは原稿frontmatterで指定する。
 UWI用の`question_type`・`choices`・`scope`およびマージAWI用の`merge_branch`・`merge_ci_workflow`・`merge_local_verification`も目的に応じて指定する。
 

@@ -70,6 +70,7 @@ def test_accepts_standalone_directory_without_git(tmp_path: Path) -> None:
     verify_worktree_venv.verify(tmp_path, Path(".venv"))
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(os.name == "nt" or shutil.which("make") is None, reason="Makeのシェル起動をPOSIXで検証する")
 @pytest.mark.parametrize("target", ["sync", "test", "setup-browser"])
 @pytest.mark.parametrize("empty_environment", [False, True])

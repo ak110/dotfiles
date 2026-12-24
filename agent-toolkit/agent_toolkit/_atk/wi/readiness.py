@@ -7,14 +7,16 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import sections as _wi_sections
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
     WI_COOLDOWN_RECHECK_KEY,
     WI_OBSERVED_BY_KEY,
+    WI_OBSERVES_BRANCH_KEY,
+    WI_OBSERVES_KEY,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
     WI_STATE_INBOX,
@@ -23,6 +25,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
+from agent_toolkit._atk.wi.entry_index import IndexedEntry
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
@@ -30,6 +33,15 @@ from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._git import remote as _git_remote
 
 type RepairKind = Literal["frontmatter"]
+
+RELEASE_WAIT_LIMIT = datetime.timedelta(days=7)
+"""期日からこの時間が過ぎたら、公開を待たずに確認を候補に出す。
+
+別の場所からの公開を取得していない時や、公開の前にcommitを作り直した時は、手元の判定が公開待ちのまま変わらない。
+pyfltr: allow-comment
+"""
+RELEASE_WAIT = "release-pending"
+"""公開後の確認が、元の実装の公開を待つ理由。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -65,6 +77,7 @@ class ReadinessResult:
     unconfirmed_branches: frozenset[str] = frozenset()
     unconfirmed_dependency_waits: tuple[tuple[str, str], ...] = ()
     unanswered_uwi_waits: frozenset[str] = frozenset()
+    release_waits: frozenset[str] = frozenset()
     internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
     startable_together: frozenset[str] = frozenset()
     """内部の先行を待つWIのうち、自分も先行の全ても`inbox`で、1組で割り当てれば始められるもの。  pyfltr: allow-comment"""
@@ -79,6 +92,7 @@ class ReadinessResult:
             if filename not in self.unconfirmed_branches
         }
         reasons.update(self.unconfirmed_dependency_waits)
+        reasons.update(dict.fromkeys(self.release_waits, RELEASE_WAIT))
         for reason, filenames in (
             ("cooldown-until", self.cooldown_pending),
             ("cyclic-dependency", self.cyclic_dependencies),
@@ -431,7 +445,7 @@ def _dependency_targets(
 
 
 class _PublishedPrecedents:
-    """公開済みで反映後の観測だけが残る先行を見分ける。登録とgitは、当たり得る先行がある時だけ読む。  pyfltr: allow-comment"""
+    """先行の実装が公開済みかを見分ける。登録とgitは、当たり得る先行がある時だけ読む。  pyfltr: allow-comment"""
 
     def __init__(self, branch_settings: _wi_branches.Registry | None, resolver_cache: dict[str, str | None]) -> None:
         self._given_branches = branch_settings
@@ -466,6 +480,30 @@ class _PublishedPrecedents:
         return worktree is not None and deferred_merge.published(
             worktree, target.text, base_branch=_wi_branches.effective(entry.text, repo, self._branches)
         )
+
+    def awaits_release(self, entry: QueueEntry, source: QueueEntry | None, now: datetime.datetime) -> bool:
+        """公開後の確認が、採用された元のAWIの実装の公開を待つかを返す。
+
+        手元で確かめられない時まで待たせると、確認が候補に出なくなる。リポジトリか系統の取得済みrefか対応commitがなければ待たせない。
+        pyfltr: allow-comment
+        """
+        if source is None:
+            return False
+        original = (parse_frontmatter(source.text) or ({}, ""))[0]
+        metadata = (parse_frontmatter(entry.text) or ({}, ""))[0]
+        if original.get("state") != WI_STATE_ADOPTED:
+            return False
+        due = display_time.parse_aware(metadata.get("cooldown_until")) or display_time.parse_aware(original.get("adopted_at"))
+        if due is not None and now - due > RELEASE_WAIT_LIMIT:
+            return False
+        repo = _normalized_repo_or_none(source.target_repo, self._resolver_cache)
+        worktree = None if repo is None else self._worktrees.get(repo)
+        commits = _wi_sections.adopted_commits(source.text)
+        if repo is None or worktree is None or not worktree.is_dir() or not commits:
+            return False
+        branch = metadata.get(WI_OBSERVES_BRANCH_KEY)
+        base = branch if isinstance(branch, str) else _wi_branches.effective(source.text, repo, self._branches)
+        return deferred_merge.awaits_release(worktree, commits, base_branch=base)
 
 
 def _repository_comparison_names(
@@ -665,6 +703,7 @@ def calculate_readiness(
     ready: set[tuple[str, str | None]] = set()
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
+    release_waits: set[str] = set()
     published = _PublishedPrecedents(branch_settings, resolver_cache)
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
@@ -697,6 +736,15 @@ def calculate_readiness(
             )
         key = (entry.filename, entry.target_repo)
         unconfirmed = entry.filename in unconfirmed_branches
+        observed = (parse_frontmatter(entry.text) or ({}, ""))[0].get(WI_OBSERVES_KEY)
+        if (
+            not waiting
+            and isinstance(observed, str)
+            and published.awaits_release(entry, all_entries_by_name.get(observed), now_utc)
+        ):
+            blocked.append(entry.filename)
+            release_waits.add(entry.filename)
+            continue
         if not waiting:
             if unconfirmed:
                 blocked.append(entry.filename)
@@ -746,6 +794,7 @@ def calculate_readiness(
             for (name, repo), targets in unconfirmed_wait_targets.items()
         ),
         unanswered_uwi_waits=frozenset(unanswered_uwi_waits),
+        release_waits=frozenset(release_waits),
         internal_prerequisites=tuple(
             sorted(
                 (name, tuple(dict.fromkeys(target.filename for target in targets)))

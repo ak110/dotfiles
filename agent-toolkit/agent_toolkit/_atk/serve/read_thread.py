@@ -11,7 +11,7 @@ _SLOTS = threading.BoundedSemaphore(min(32, (os.process_cpu_count() or 1) + 4))
 
 
 async def run[**P, R](function: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> R:
-    """永続的な変更のない処理だけに使う。取消後もOSの読み取り自体は続くことがある。  pyfltr: allow-comment"""
+    """終わりを待たずにプロセスが終わるため、途中で終わっても保存した内容が矛盾しない処理だけに使う。  pyfltr: allow-comment"""
     result: concurrent.futures.Future[R] = concurrent.futures.Future()
 
     def invoke() -> None:

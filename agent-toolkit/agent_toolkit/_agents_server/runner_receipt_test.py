@@ -15,14 +15,19 @@ from mcp.types import CallToolRequestParams, CallToolResult
 from agent_toolkit._agents_server import (
     admission,
     mcp_tools,
+    runner_answers,
     runner_client,
     service_start_requests,
     service_transport,
     session_errors,
+    steward,
     wait_journal,
 )
-from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._common import agents_db, delivery_class, session_record_paths
+from agent_toolkit._atk.loop import supervisor
+from agent_toolkit._atk.loop.supervisor_records import Delivery
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
+from agent_toolkit._atk.loop_state import orchestrator_identity
+from agent_toolkit._common import agents_db, delivery_class, runtime_environment, session_record_paths
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, until
@@ -53,6 +58,11 @@ def _ended_agent(agent_id: str = _ID, conversation: str = "conversation-1") -> N
         agents_db.update(connection, agent_id, state="done", conv_id=conversation)
 
 
+def _deliver(text: str | None) -> str:
+    caller = runtime_environment.CallerContext(dict(os.environ), pathlib.Path.cwd())
+    return runner_client.deliver(_ID, "wake-1", text, caller)
+
+
 @pytest.mark.parametrize(
     ("response", "mark"),
     [
@@ -68,14 +78,98 @@ def _ended_agent(agent_id: str = _ID, conversation: str = "conversation-1") -> N
         pytest.param({"error": {"message": "m"}}, "unconfirmed", id="unknown-failure"),
     ],
 )
-def test_receipt_of_a_wake(response: dict[str, Any] | None, mark: str) -> None:
+def test_a_message_is_saved_once_and_its_state_is_read(response: dict[str, Any] | None, mark: str) -> None:
     _ended_agent()
-    message_id = runner_client._post(_ID, "send", {"prompt": "起こし"}, runner_client._delivery_key(_ID, "wake-1"))
-    if response is not None:
-        with agents_db.connect() as connection:
-            agents_db.take(connection, message_id, "run")
-            agents_db.answer(connection, message_id, response)
-    assert runner_client.receipt(_ID, "wake-1")["mark"] == mark
+    assert _deliver("起こし") == "reserved"
+    with agents_db.connect() as connection:
+        (request,) = agents_db.open_requests(connection, _ID)
+        if response is not None:
+            agents_db.take(connection, request["id"], "run")
+            agents_db.answer(connection, request["id"], response)
+    assert _deliver("起こし") == _deliver(None) == mark
+    with agents_db.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM messages WHERE kind='send'").fetchone()[0] == 1
+        assert agents_db.pending_reports(connection, [_ID]) == [], "行を読む側へ、失敗を待機でも知らせない"
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_a_message_lost_after_it_was_steered_is_carried_only_by_the_notice(checked: bool) -> None:
+    """結果を確かめる前に失われても、未配送と通知の両方で同じ項目を渡さない。  pyfltr: allow-comment"""
+    _ended_agent()
+    _deliver("起こし")
+    with agents_db.connect() as connection:
+        (request,) = agents_db.open_requests(connection, _ID)
+        agents_db.take(connection, request["id"], "run")
+        agents_db.acknowledge(connection, request["id"], {"delivery": "steered"})
+    if checked:
+        assert _deliver(None) == "accepted"
+    with agents_db.connect() as connection:
+        agents_db.answer(connection, request["id"], {"error": {"message": "m", "delivery_class": delivery_class.REJECTED}})
+        (notice,) = agents_db.pending_reports(connection, [_ID])
+    assert "起こし" in json.loads(notice["body"])["body"]
+    assert _deliver(None) == "accepted"
+
+
+@pytest.mark.usefixtures("caller")
+@pytest.mark.parametrize("checked", [True, False])
+@pytest.mark.parametrize("failed", [True, False])
+def test_a_message_lost_unread_reaches_the_successor_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], checked: bool, failed: bool
+) -> None:
+    """失敗の結果と同じ行に載る知らせも、オーケストレーターの終わりと一緒に捨てない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(runner_client, "_spawn_runner", lambda *_args: None)
+    monkeypatch.setattr(steward, "ensure", lambda: None)
+    monkeypatch.setattr(steward, "ensure_for_open_agents", lambda: None)
+    _ended_agent()
+    ops = FakeOps(tmp_path)
+    loop = supervisor.Supervisor(tmp_path / "supervisor", ops)
+    loop.state.supervisor_id = "root-session"
+    loop.state.orchestrator = _ID
+    loop.state.orchestrators = [{"session_id": _ID, "reason": "", "at": NOW}]
+    loop.state.last_wake_at = NOW
+    ops.status[_ID] = "completed"
+    caller = runtime_environment.CallerContext(dict(os.environ), pathlib.Path.cwd())
+    sent: list[str] = []
+
+    def deliver(session: str, ident: str, text: str | None) -> Delivery:
+        if session == _ID:
+            return Delivery(runner_client.deliver(session, ident, text, caller))
+        sent.append(text or "")
+        return Delivery.ACCEPTED
+
+    monkeypatch.setattr(ops, "deliver", deliver)
+    loop.state.pending.append({"id": "end-9", "session": "worker", "status": "failed", "body": None, "queued_at": NOW})
+    loop.step(NOW + 10, "gen-1")
+    with agents_db.connect() as connection:
+        (request,) = agents_db.open_requests(connection, _ID)
+        agents_db.take(connection, request["id"], "run")
+        agents_db.update(connection, _ID, state="active")
+        agents_db.acknowledge(connection, request["id"], {"delivery": "steered"})
+    ops.status[_ID] = "running"
+    if checked:
+        loop.step(NOW + 20, "gen-1")
+        assert not loop.state.wake_attempts
+    end = {"turn_seq": 2, "status": "failed", "label": "l", "finalized_at": "t2"}
+    with agents_db.connect() as connection:
+        agents_db.finish_turn(
+            connection,
+            _ID,
+            turn_seq=2,
+            row={**end, "prompt": "", "engine": "claude"},
+            result={**end, "agent_message": "", "error": {"message": "m"}} if failed else None,
+            answers={request["id"]: runner_answers.undelivered(_ID, runner_answers.FAILED)},
+        )
+    _wait(capsys)
+    entries = wait_journal.entries(wait_journal.journal_path("root-session"))
+    monkeypatch.setattr(ops, "journal", lambda: entries)
+    ops.status[_ID] = "failed"
+    for index in range(3, 8):
+        loop.step(NOW + 10 * index, "gen-1")
+        if (successor := loop.state.orchestrator) not in (None, _ID):
+            ops.status[successor] = "completed"
+    assert loop.state.orchestrator != _ID and not loop.state.pending
+    lost = json.loads(request["body"])["prompt"].splitlines()[-1]
+    assert "".join(sent).count(lost) == 1
 
 
 @pytest.mark.parametrize(("record", "sent_again"), [("", True), ("atk m2 ", False), (None, False)])
@@ -104,13 +198,20 @@ def test_message_held_for_the_next_turn_is_not_reported_as_undelivered() -> None
         assert agents_db.pending_reports(connection, [_ID]) == []
 
 
-def test_wake_that_was_never_saved_cannot_arrive_after_the_receipt() -> None:
+def test_checking_a_message_that_was_never_saved_adds_nothing() -> None:
     _ended_agent()
-    assert runner_client.receipt(_ID, "wake-1")["mark"] == "not_delivered"
-    late = runner_client._post(_ID, "send", {"prompt": "遅れて届いた起こし"}, runner_client._delivery_key(_ID, "wake-1"))
+    assert _deliver(None) == "not_delivered"
     with agents_db.connect() as connection:
-        assert agents_db.message(connection, late)["consumed_at"] is not None
         assert agents_db.open_requests(connection, _ID) == []
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_an_agent_that_cannot_continue_is_gone(known: bool) -> None:
+    if known:
+        _ended_agent()
+        with agents_db.connect() as connection:
+            agents_db.update(connection, _ID, state="closed")
+    assert _deliver("起こし") == "gone"
 
 
 def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: pathlib.Path) -> None:

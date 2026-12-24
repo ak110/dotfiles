@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import (
-    drain,
-    lane_timeline,
-    neglect,
-)
+from agent_toolkit._atk.loop import lane_timeline, neglect
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import display_time
 
@@ -116,7 +113,7 @@ def _capacity_lines(data: Snapshot) -> list[str]:
         lines += [f"- {row['line']}" for row in queue["repositories"] or []]
         if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
             oldest = queue["merge_elsewhere"]["oldest"]
-            lines.append(f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所が取り込む")
+            lines.append(f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所か列の担当が取り込む")
     res = data["resources"]
     vq = res["verification_queue"]
     cpu = res["cpu_load"]
@@ -146,7 +143,7 @@ def format_text(data: Snapshot) -> str:
     if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
         pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
     if held := sup.get("held_wakes"):
-        pending_text += f"、受理・未配送の確証待ち {len(held)}配送"
+        pending_text += f"、担当へ渡るのを待つ伝言 {len(held)}通"
     if sup.get("overdue_periodic") is None:
         pending_text += "、定期の期限超過 未確認（状態か実施の記録を読めない）"
     elif overdue := sup["overdue_periodic"]:

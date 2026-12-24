@@ -12,6 +12,7 @@ from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, remote_reads, retained, settings_routes, state, usage_routes
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import codex_models, process_tree
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -55,9 +56,9 @@ def _app(tmp_path: pathlib.Path) -> quart.Quart:
 async def _start_settings_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
     def snapshot(_host: str, **_kwargs: typing.Any) -> tuple[dict[str, typing.Any], typing.Any]:
         read.block()
-        return {"settings": {}}, settings_routes._ssh
+        return {"settings": {}}, config_access.run_posix
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     store = retained.for_app(app)
     store.sources = {"settings": store.sources["settings"]}
     await app.startup()
@@ -100,11 +101,25 @@ async def _start_catalog_read(app: quart.Quart, read: _SlowRead, monkeypatch: py
     await app.startup()
 
 
+async def _start_local_settings_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
+    """設定の照会も停止で打ち切る（2026-12-24、利用枠の確認の子を待ってSIGKILLされた）。  pyfltr: allow-comment"""
+
+    def snapshot(_home: pathlib.Path) -> dict[str, typing.Any]:
+        read.block()
+        return {"settings": {}}
+
+    monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", snapshot)
+    store = retained.for_app(app)
+    store.sources = {"local-settings": store.sources["local-settings"]}
+    await app.startup()
+
+
 _STARTS = {
     "start_remote": _start_settings_read,
     "refresh_remote_usage": _start_usage_read,
     "refresh_local_usage": _start_local_usage_read,
     "refresh_catalogs": _start_catalog_read,
+    "read_local_settings": _start_local_settings_read,
 }
 
 
@@ -114,7 +129,7 @@ async def test_shutdown_waits_for_remote_reads_started_apart_from_requests(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
     """待たないと、取得のスレッドが停止の後もsshを起動し、次の試験の時間帯へ持ち越す。  pyfltr: allow-comment"""
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (_HOST,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (_HOST,))
     read = _SlowRead(asyncio.get_running_loop())
     app = _app(tmp_path)
     try:
@@ -133,7 +148,7 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
 ) -> None:
     limit = 0.5
     monkeypatch.setattr(remote_reads, "STOP_SECONDS", limit)
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (_HOST,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (_HOST,))
     read = _SlowRead(asyncio.get_running_loop(), child=False)
     app = _app(tmp_path)
     try:
@@ -146,6 +161,28 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
         assert not read.finished.is_set()
     finally:
         read.release.set()
+
+
+def test_process_ends_while_a_settings_read_is_still_running(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`asyncio.run`は既定executorのスレッドを待つため、照会をそこへ置くと停止の上限を超える。  pyfltr: allow-comment"""
+    monkeypatch.setattr(remote_reads, "STOP_SECONDS", 0.1)
+    reads: list[_SlowRead] = []
+
+    async def serve() -> None:
+        read = _SlowRead(asyncio.get_running_loop(), child=False)
+        reads.append(read)
+        app = _app(tmp_path)
+        try:
+            await _start_local_settings_read(app, read, monkeypatch)
+            await read.started.wait()
+        finally:
+            await app.shutdown()
+
+    try:
+        asyncio.run(serve())
+        assert not reads[0].finished.is_set(), "終了処理が照会の終わりを待った"
+    finally:
+        reads[0].release.set()
 
 
 def test_app_server_wait_is_cut_short_by_the_cancel_signal() -> None:

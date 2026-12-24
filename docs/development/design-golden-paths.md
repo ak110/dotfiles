@@ -29,6 +29,25 @@ dotfilesの重要な利用経路を一覧（`scripts/golden_paths.json`）にま
 - オーケストレーターが読むスキルは作り直しのたびに書き直され（修正25件）、指示するコマンドと実装の食い違いを捕まえる守りがなかったため、`process-loop-orchestrator-instructions`でサブコマンドとオプションの実在を確かめる。
 - レーンの統合と回収は修正が最も多いため、公開入口から通す既存の試験を結び付けた。
 
+## 偽物に替えた部品を壊す確認
+
+2026年12月24日に、`process-loop-lanes`を除く10経路の本物の部品を2か所以上ずつ（うち1か所は、試験が偽物に替えている部品か、そこへ渡す引数）壊し、経路の試験が落ちるかを確かめた。
+最初は、壊した24か所のうち15か所で経路の試験が落ちず、うち6か所は広い範囲の試験でも落ちなかった。
+変更の後は、`run_after_post-apply.sh.tmpl`が渡す引数の1か所を除き、経路の試験が落ちる。
+壊した所と落ちた試験の対応は`20261224-142713-084.md`の`## 処理結果`にある。
+`process-loop-lanes`は、経路の作り替えの後に別のAWIで確かめる。
+
+- process-loopは、オーケストレーターの起動から、担当の終了の案内、伝言、停止までを、モデルのCLIだけを替えた実プロセスで通す試験を1本置いた（`process_loop_real_test.py`、約67秒）。
+  偽の担当・待機・記録を使う速い試験は、状態の組み合わせを確かめるために残した。
+  伝言を担当のDBの1行で扱う変更（`a0d06bdaf4`）と合わせた後は、照会先のオーケストレーターを取り違えてもこの試験は落ちない。
+  これは`runner_operations_test.py`の`test_supervisor_reads_the_ended_orchestrator_then_wakes_it`が見つけるので、減らさずに経路へ結び付けた。
+- 画面の記録の読み取りは、SSHの代わりに手元のプロセスで動かした実際の常駐ヘルパーを通す。
+- 別環境への移送は、実際のGitのリポジトリと送り先を使う。
+- `update-dotfiles`がchezmoiへ渡す引数は、本物のchezmoiに`--help`を付けて解釈させる。
+  CIの更新の検査（`scripts/check_update_dotfiles_upgrade.py`）は旧い版の更新スクリプトを動かすので、`init`の引数を壊した版でもCI全体が成功した（run 51533261705）。
+- `run_after_post-apply.sh.tmpl`が渡す引数は、その更新の検査が守る。
+  壊した版では`test-linux`が失敗した（run 51533424835）。
+
 ## 形式検証の判定
 
 - wi-transfer: 当てない（逐次の一覧・表示・削除で、削除の同期の競合はwi-add-syncの検証が扱う）
@@ -47,3 +66,9 @@ dotfilesの重要な利用経路を一覧（`scripts/golden_paths.json`）にま
 - update-dotfilesのランチャーからchezmoi・post-applyまでを1本で通す確認は、pytestではなくCIのstep（`scripts/check_update_dotfiles_upgrade.py`）が持つため、経路の試験は公開入口ごとの試験にした。
 - process-loop画面の実描画の試験（`browser`の印）は通常のpytestで動かないため、経路の試験はAPIの試験にした。
 - オーケストレーターの判断は上記の理由で載せない。
+- 本物のClaude・Codex・agyで委譲を動かす試験（`make test-agents-live`）は2026年12月24日に撤去した。
+  確かめていた流れ（背景実行の完了後の再開、`explore`の読取とコマンド実行、同じsessionの継続、孫を待つ再開）は日々の委譲が同じ部品で通り、動かなくなれば利用中に分かる。
+  手で動かすだけの試験は動かされず、2026年11月30日から失敗したまま気付かれなかった。
+  状態の保存先を隔離すると残高不足と利用枠の観測が見えず、Claudeの接続がAPIクレジットになる問題もあった。
+  Codexの利用上限後の終わり方だけは、偽のCodexでは本物との食い違いを見つけられないため、擬似APIを使う`codex_usage_limit_integration_test.py`として残した。
+  CIのCodexは拒否を観測した版より古く、Windowsにしかないため、接続と利用上限の処理を変えた担当が手元で動かす（`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」）。

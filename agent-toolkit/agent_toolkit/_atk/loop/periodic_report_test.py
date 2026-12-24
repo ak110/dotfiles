@@ -12,12 +12,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import place
-from agent_toolkit._atk.loop import (
-    periodic_commands,
-    publication_scope,
-    report_history,
-    snapshot,
-)
+from agent_toolkit._atk.loop import periodic_commands, report_history, snapshot
 from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     NOW,
     REPO,
@@ -28,6 +23,7 @@ from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
     _worktree,
 )
 from agent_toolkit._atk.loop.periodic_publication_test import _publication
+from agent_toolkit._atk.loop_state import publication_scope
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading

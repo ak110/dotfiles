@@ -4,7 +4,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_activity, lane_records
+from agent_toolkit._atk import lane, lane_records, worktree_usage
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _create_args, _invoke, settle
@@ -70,11 +70,11 @@ def test_submodule_lane_uses_its_real_main_worktree_and_cleans_its_registered_pa
         git_repository.git_output(child, "check-ignore", ".claude/worktrees/")
         assert lane_records.worktrees(child)[str(child)] == "main"
         assert lane_records.main_worktree(area) == child
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(((area, "fixture in use"),)))
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(((area, "fixture in use"),)))
     code, held, stderr = _invoke(capsys, "delete", "--lane", record["lane"])
     assert code == 1 and not held["removed"] and area.is_dir(), (stderr, held)
     assert "fixture in use" in str(held["retained"]), held
-    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda **_kwargs: iter(()))
+    monkeypatch.setattr(worktree_usage, "_external_process_paths", lambda **_kwargs: iter(()))
     code, retired, stderr = _invoke(capsys, "delete", "--lane", record["lane"])
     assert code == 0 and retired["removed"] == [record["lane"]], (stderr, retired)
     assert not area.exists()

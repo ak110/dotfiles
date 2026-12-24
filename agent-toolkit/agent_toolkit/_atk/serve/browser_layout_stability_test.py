@@ -16,7 +16,8 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen
-from agent_toolkit._atk.serve import settings_routes, usage_routes
+from agent_toolkit._atk.serve import usage_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -43,6 +44,27 @@ _WIDTHS = (1280, 390)
 
 # pyfltr: allow-comment 検索の遅延（250ms）と一覧の読み直しを待つ時間。
 _SETTLE_MS = 800
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_element_boxes_measures_elements_on_screen_while_they_are_rebuilt(screen_harness: _ScreenHarness) -> None:
+    """要素を作り直し続ける画面でも、画面にある要素を欠かさず測る。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.evaluate(
+        """() => {
+          const build = () => {
+            const block = document.createElement("div");
+            block.id = "rebuilt";
+            block.innerHTML = "<p>1</p><p>2</p>";
+            document.querySelector("#rebuilt")?.remove();
+            document.body.append(block);
+          };
+          build();
+          setInterval(build, 1);
+        }"""
+    )
+    counts = {len(await element_boxes(page.locator("#rebuilt p"))) for _ in range(50)}
+    assert counts == {2}
 
 
 async def _assert_typing_keeps_in_place(
@@ -657,7 +679,7 @@ async def test_retained_host_order_and_late_update(
     week_start = payg_budget.week_start_jst()
     now = week_start + datetime.timedelta(hours=40)
     week = week_start.isoformat()
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: hosts)
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: hosts)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: hosts)
 
     async def ssh(_host, _op, _args):

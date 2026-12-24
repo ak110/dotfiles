@@ -174,7 +174,8 @@ async def test_process_loop_status_shows_the_same_stage_rows_as_config_usage(mon
     """
 
     from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
-    from agent_toolkit._atk.loop import cli, runner, service
+    from agent_toolkit._atk.loop import cli, runner
+    from agent_toolkit._atk.loop_state import service
     from agent_toolkit._atk.serve import process_loop_status
 
     _atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
