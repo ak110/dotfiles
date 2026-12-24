@@ -47,6 +47,13 @@ _ATTEMPT_LIMIT = 256
 _RECENT_SECONDS = 5 * 60
 """パスキーの登録と削除に、直前の確認を求める時間。置き忘れたブラウザーから鍵を足されるのを防ぐ。  pyfltr: allow-comment"""
 
+_CROSS_SITE = {"error": "別のサイトからは操作できません。atk serveの画面を直接開いて操作してください。"}
+_NO_EMBEDDING = (b"content-security-policy", b"frame-ancestors 'none'")
+"""ほかのサイトがこの画面を枠に埋め込み、ユーザーに気付かれずに押させることを防ぐ。  pyfltr: allow-comment"""
+
+_OUTER_ORIGIN = "atk_serve.outer_origin"
+"""最も外側の要求の`Origin`を、復号した後の判定へ渡すscopeのキー。  pyfltr: allow-comment"""
+
 _LOGIN_REQUIRED = {
     "error": "ログインが必要です。別のタブでこの画面を開いてログインすると、入力を残したまま続けられます。",
     "code": "login_required",
@@ -79,6 +86,42 @@ def _cookie(record: auth_store.Record, token: str, *, secure: bool) -> str:
     if secure:
         morsel["secure"] = True
     return morsel.OutputString()
+
+
+class SiteGuard:
+    """別のサイトの画面からの更新と、別のサイトの枠への埋め込みを断る。  pyfltr: allow-comment
+
+    CookieのSameSiteは同じサイトの別のホスト・ポートを区別しないため、ログインの有無によらず確かめる。
+    暗号化した通信では、別のサイトのフォーム送信もService Workerが同じサイトの要求として送り直し、ログインのCookieが付く。
+    送信元は復号した後の`Origin`に残るため、自分の画面の送信元を示す外側の`Origin`と比べる。
+    画面の応答ヘッダーも内側だけにある。このため、最も外側と、復号した後の両方へ置く。
+    """
+
+    def __init__(self, inner: typing.Any) -> None:
+        self._inner = inner
+
+    async def __call__(self, scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
+        if scope.get("type") != "http":
+            await self._inner(scope, receive, send)
+            return
+
+        async def guarded_send(message: dict[str, typing.Any]) -> None:
+            if message["type"] == "http.response.start":
+                headers = [item for item in message.get("headers", ()) if item[0].lower() != _NO_EMBEDDING[0]]
+                message = {**message, "headers": [*headers, _NO_EMBEDDING]}
+            await send(message)
+
+        headers = _headers(scope)
+        origin = headers.get(b"origin")
+        outer_origin = scope.setdefault(_OUTER_ORIGIN, origin)
+        other_site = headers.get(b"sec-fetch-site") in (b"cross-site", b"same-site") or (
+            origin is not None and origin != outer_origin
+        )
+        if other_site and scope["method"] not in ("GET", "HEAD"):
+            body = json.dumps(_CROSS_SITE, ensure_ascii=False)
+            await _respond(guarded_send, 403, b"application/json; charset=utf-8", body)
+            return
+        await self._inner(scope, receive, guarded_send)
 
 
 class Gate:
@@ -158,14 +201,18 @@ class Gate:
         else:
             body = json.dumps(_LOGIN_REQUIRED, ensure_ascii=False)
             content_type = b"application/json; charset=utf-8"
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 401,
-                "headers": [(b"content-type", content_type), (b"cache-control", b"no-store"), (b"x-atk-login", b"required")],
-            }
-        )
-        await send({"type": "http.response.body", "body": body.encode("utf-8"), "more_body": False})
+        await _respond(send, 401, content_type, body, (b"x-atk-login", b"required"))
+
+
+async def _respond(send: typing.Any, status: int, content_type: bytes, body: str, *headers: tuple[bytes, bytes]) -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [(b"content-type", content_type), (b"cache-control", b"no-store"), *headers],
+        }
+    )
+    await send({"type": "http.response.body", "body": body.encode("utf-8"), "more_body": False})
 
 
 def _route_path(scope: dict[str, typing.Any]) -> str:

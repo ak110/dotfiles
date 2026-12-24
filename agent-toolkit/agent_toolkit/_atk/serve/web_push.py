@@ -399,8 +399,6 @@ def register(
                     200,
                     {"Cache-Control": "no-store"},
                 )
-            if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
-                return {"error": "別のサイトから購読を変更できません"}, 403
             if not quart.request.is_json or (quart.request.content_length or 0) > 8192:
                 raise ValueError
             raw = await quart.request.get_data()

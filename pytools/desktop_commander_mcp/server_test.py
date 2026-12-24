@@ -4,8 +4,11 @@ import contextlib
 import http.client
 import http.server
 import json
+import logging
 import pathlib
 import queue
+import re
+import socket
 import threading
 import time
 import types
@@ -188,8 +191,7 @@ def _client(gateway: _Gateway, monkeypatch: pytest.MonkeyPatch, tmp_path: pathli
     monkeypatch.setattr(server, "MASTER_BEARER_FILE", str(bearer))
     monkeypatch.setattr(server, "STORE_FILE", str(tmp_path / "store.json"))
     monkeypatch.setattr(server, "_upstream", _sessions.UpstreamSessions("127.0.0.1", gateway.server_port))
-    proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    proxy.daemon_threads = True
+    proxy = server.ProxyServer(("127.0.0.1", 0), server.Handler)
     with _serving(proxy):
         yield _Client(proxy.server_port)
 
@@ -398,3 +400,44 @@ def test_owner_can_approve_while_others_keep_failing(
 
     clock[0] += server.AUTH_FAIL_WINDOW + 1
     assert approve("correct", "203.0.113.1")[0] == 302
+
+
+def test_idle_connections_do_not_add_threads_beyond_the_limit() -> None:
+    proxy = server.ProxyServer(("127.0.0.1", 0), server.Handler, limit=1)
+
+    def healthy() -> bool:
+        connection = http.client.HTTPConnection("127.0.0.1", proxy.server_port, timeout=10)
+        with contextlib.closing(connection):
+            try:
+                connection.request("GET", "/healthz")
+                return connection.getresponse().status == 200
+            except ConnectionError:
+                return False
+
+    with _serving(proxy):
+        with socket.create_connection(("127.0.0.1", proxy.server_port), timeout=10):
+            assert not healthy()
+        while not healthy():
+            time.sleep(0.01)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [("/healthz", "INFO 127.0.0.1 GET /healthz"), ("/none?code=value", "WARNING 127.0.0.1 [redacted]")],
+)
+def test_log_shows_when_and_how_severe(client: _Client, capsys: pytest.CaptureFixture[str], path: str, expected: str) -> None:
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    root.handlers = []
+    try:
+        server.configure_logging()
+        connection = http.client.HTTPConnection("127.0.0.1", client.port, timeout=10)
+        with contextlib.closing(connection):
+            connection.request("GET", path)
+            connection.getresponse().read()
+    finally:
+        root.handlers = handlers
+        root.setLevel(level)
+    line = capsys.readouterr().out
+    assert re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4} ", line)
+    assert expected in line and "value" not in line

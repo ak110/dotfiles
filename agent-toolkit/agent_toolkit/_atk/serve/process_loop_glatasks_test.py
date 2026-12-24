@@ -108,7 +108,7 @@ async def test_another_publishing_place_is_operated_by_its_helper(
 
 
 @pytest.mark.asyncio
-async def test_an_unreachable_publishing_place_and_foreign_requests_start_nothing(
+async def test_an_unreachable_publishing_place_and_form_requests_start_nothing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cli: _Cli
 ) -> None:
     monkeypatch.setattr(publisher, "registered", lambda: [_FAR])
@@ -119,6 +119,5 @@ async def test_an_unreachable_publishing_place_and_foreign_requests_start_nothin
     stopped = await client.post(_URL, json={})
     for response in (disconnected, stopped):
         assert response.status_code == 409 and "公開担当の場所（aki@far (Linux)）" in (await response.get_json())["error"]
-    cross_site = await client.post(_URL, json={}, headers={"Sec-Fetch-Site": "cross-site"})
     form = await client.post(_URL, form={})
-    assert [cross_site.status_code, form.status_code] == [403, 400] and cli.calls == []
+    assert form.status_code == 400 and cli.calls == []

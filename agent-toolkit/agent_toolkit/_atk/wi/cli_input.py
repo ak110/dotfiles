@@ -66,9 +66,15 @@ def copy_to_tempfile(content: bytes) -> pathlib.Path:
     エディターをロック外で起動する処理（`cmd_edit`など）が、ロック保持下で取得した
     対象ファイルのスナップショットを一時ファイルへ複製する用途に用いる。
     """
-    with tempfile.NamedTemporaryFile(mode="wb", suffix=".md", delete=False) as f:
-        f.write(content)
-    path = pathlib.Path(f.name)
+    path: pathlib.Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", suffix=".md", delete=False) as f:
+            path = pathlib.Path(f.name)
+            f.write(content)
+    except BaseException:
+        if path is not None:
+            path.unlink(missing_ok=True)
+        raise
     _DRAFTS.get({})[path] = content
     return path
 

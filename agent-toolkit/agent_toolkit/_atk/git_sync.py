@@ -701,23 +701,6 @@ def commit_and_push(
     return push_fn(private_notes)
 
 
-def require_upstream(
-    private_notes: pathlib.Path,
-    *,
-    result_runner: _GitResultRunner = _run_git_result,
-) -> str:
-    result = result_runner(
-        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-        private_notes,
-    )
-    if result.returncode != 0 or not result.stdout.strip():
-        raise GitSyncError(
-            "upstreamを解決できないため移行を開始できません",
-            next_action=(f"`git -C {private_notes} branch --set-upstream-to=<remote>/<branch>`で上流を設定して再実行する"),
-        )
-    return result.stdout.strip()
-
-
 def remote_contains_head(
     private_notes: pathlib.Path,
     *,
@@ -726,13 +709,4 @@ def remote_contains_head(
     return _is_ancestor("HEAD", "@{u}", private_notes, run_git=run_git)
 
 
-_git_common_dir = git_common_dir
-_repo_lock_path = repo_lock_path
 _repo_lock = repo_lock
-_assert_repo_lock_held = assert_repo_lock_held
-_has_remote = has_remote
-_is_rebase_in_progress = is_rebase_in_progress
-_ensure_not_rebasing = ensure_not_rebasing
-_pull = pull
-_push_pending_commits = push_pending_commits
-_commit_and_push = commit_and_push

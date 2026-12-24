@@ -34,6 +34,28 @@ dotfilesのcheckoutで、`tag` に検証するReleaseのタグを指定して実
 [リポジトリの証明一覧](https://github.com/ak110/dotfiles/attestations)も参照できる。
 来歴証明の導入前に公開したリリースは対象外であり、`update-dotfiles` の取得処理は変更しない。
 
+## atk-launcher配布バイナリのビルド来歴を検証する
+
+atk-launcherのReleaseは、クレートのGitツリーごとに1つあり、`develop`へのpushからは`atk-launcher-develop-`で始まる試験版、release branchへのpushからは`atk-launcher-`で始まる正式版を公開する。
+来歴を署名するのは、そのコミットをビルドした`ci.yaml`である。
+Releaseが指すコミットを`gh release view`の`targetCommitish`で得て、次のとおり検証する。
+
+```bash
+(
+  set -e
+  tag='atk-launcher-<GitツリーのOID>'
+  source_sha=$(gh release view "$tag" --repo ak110/dotfiles --json targetCommitish --jq .targetCommitish)
+  gh release download "$tag" --repo ak110/dotfiles --pattern 'atk-launcher-x86_64-*'
+  for asset in atk-launcher-x86_64-unknown-linux-musl atk-launcher-x86_64-pc-windows-msvc.exe; do
+    gh attestation verify "$asset" --repo ak110/dotfiles \
+      --signer-workflow ak110/dotfiles/.github/workflows/ci.yaml \
+      --source-digest "$source_sha"
+  done
+)
+```
+
+両方の検証が成功したことを出力で確かめる。
+
 ## mypyのキャッシュの旧設定の解除
 
 配布する`.bashrc`は、旧設定の`$HOME/.cache/mypy`を継承した場合だけ`MYPY_CACHE_DIR`を解除する。

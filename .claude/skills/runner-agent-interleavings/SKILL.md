@@ -10,6 +10,8 @@ description: >
 
 # runnerで動く担当の、強制終了と依頼の重なりの網羅検査
 
+このスキルが扱う網羅検査は、強制終了と依頼がどこで重なっても、依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないことを確かめるためにある。
+
 担当1人について、DBの各書き込みの直前と直後でrunnerを止め、依頼か待機が届く位置と組み合わせて全部実行する。
 検査は`agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py`で、実際の`runner`・`agents_db`・`runner_wait`とSQLiteを、模擬のエンジンで動かす。
 設計は`docs/development/design-agents-server.md`「runnerで動く担当」にある。

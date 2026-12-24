@@ -21,6 +21,8 @@ _MUTANT = interleaving_mutants.selected(
 _Status = Literal["idle", "waiting", "holding", "integrated", "dead"]
 _NAMES = ("lane-01", "lane-02", "lane-03")
 _ACTIVE = ("idle", "waiting", "holding")
+_REQUIRED = ("enter", "integrate", "fail", "block", "fix", "die", "waiting", "holding", "保持と待ちの同時")
+"""性質を確かめるために必ず届くべき操作と状態。届かない検査は、実装が壊れても成功し続ける。  pyfltr: allow-comment"""
 
 
 class _World:
@@ -144,8 +146,12 @@ def test_every_order_keeps_one_lane_at_a_time(tmp_path: pathlib.Path, monkeypatc
     pending: collections.deque[tuple[tuple[Any, ...], tuple[str, ...]]] = collections.deque([(initial, ())])
     violations: dict[str, tuple[str, ...]] = {}
     steps = 0
+    reached: collections.Counter[str] = collections.Counter()
     while pending:
         state, path = pending.popleft()
+        statuses = set(dict(state[1]).values())
+        reached.update(statuses & {"waiting", "holding"})
+        reached["保持と待ちの同時"] += {"waiting", "holding"} <= statuses
         world.restore(state)
         if world.stuck():
             violations.setdefault("性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない", path)
@@ -153,6 +159,7 @@ def test_every_order_keeps_one_lane_at_a_time(tmp_path: pathlib.Path, monkeypatc
         for operation, name in world.operations():
             world.restore(state)
             steps += 1
+            reached[operation] += 1
             trace = (*path, f"{name}:{operation}")
             for violation in world.apply(operation, name):
                 violations.setdefault(violation, trace)
@@ -160,4 +167,6 @@ def test_every_order_keeps_one_lane_at_a_time(tmp_path: pathlib.Path, monkeypatc
                 seen.add(following)
                 pending.append((following, trace))
     print(f"統合の順番: 状態{len(seen)}、手順{steps}、{time.perf_counter() - started:.1f}秒、違反: {violations or 'なし'}")
+    print("到達: " + "、".join(f"{name} {reached[name]}" for name in _REQUIRED))
     assert not violations, "\n".join(f"{name}: {' → '.join(path)}" for name, path in violations.items())
+    assert all(reached[name] for name in _REQUIRED), f"届かなかった操作か状態がある: {dict(reached)}"

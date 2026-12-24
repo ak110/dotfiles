@@ -62,12 +62,13 @@ INDEX_HTML = """\
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Media Remote</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#4f46e5">
 <style>
+  :root { --radius-button: 16px; --shadow-button: 0 2px 6px rgba(0,0,0,0.3); }
   html, body { height: 100%; margin: 0; background: #1f2937; color: #f9fafb;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
   body { display: flex; flex-direction: column; padding: 16px; box-sizing: border-box; }
@@ -75,13 +76,13 @@ INDEX_HTML = """\
   #grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; flex: 1; }
   button {
     font-size: 20px; font-weight: 600; color: #f9fafb;
-    background: #4338ca; border: 0; border-radius: 16px; padding: 24px 8px;
+    background: #4338ca; border: 0; border-radius: var(--radius-button); padding: 24px 8px;
     cursor: pointer; touch-action: manipulation;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    box-shadow: var(--shadow-button);
   }
   button:active { background: #3730a3; transform: translateY(1px); }
   button.wide { grid-column: 1 / span 2; }
-  #status { margin-top: 12px; min-height: 1.5em; text-align: center; font-size: 13px; color: #a5b4fc; }
+  #status { margin-top: 12px; min-height: 1.5em; text-align: center; font-size: 14px; color: #a5b4fc; }
 </style>
 </head>
 <body>

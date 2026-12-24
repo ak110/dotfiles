@@ -10,7 +10,9 @@ import typing
 import pytest
 
 from agent_toolkit._atk import config, config_settings
-from agent_toolkit._atk.serve import auth, auth_store, versions, web_push
+from agent_toolkit._atk.serve import auth, auth_store, state, versions, web_push
+from agent_toolkit._atk.serve import config as config_module
+from agent_toolkit._atk.serve.app import create_app
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.serve_app_support import _serve_app
 
@@ -78,6 +80,46 @@ async def test_every_route_needs_login_without_restart(tmp_path: pathlib.Path) -
     assert page.status_code == 401
     assert "パスキーでログイン" in await page.get_data(as_text=True)
     assert (await client.get("/api/repos", headers={"Cookie": cookie})).status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+@pytest.mark.parametrize(("enabled", "encrypted"), [(True, False), (False, False), (True, True)])
+async def test_every_route_refuses_changes_and_embedding_from_other_sites(
+    tmp_path: pathlib.Path, site: str, enabled: bool, encrypted: bool
+) -> None:
+    serve_config = config_module.ServeConfig("127.0.0.1", 28766, encrypted_transport=encrypted)
+    app: typing.Any = create_app(tmp_path, serve_config, state.ServeState(tmp_path))
+    headers = {"Cookie": _signed_in(), "Sec-Fetch-Site": site}
+    if enabled:
+        _enable()
+    client = app.test_client(use_cookies=False)
+    changes = [
+        (rule.rule, method)
+        for rule in app.url_map.iter_rules()
+        for method in typing.cast(set[str], rule.methods) - {"GET", "HEAD", "OPTIONS"}
+    ]
+    assert changes
+    for path, method in changes:
+        response = await client.open(path, method=method, headers=headers)
+        assert response.status_code == 403, (path, method)
+        assert "別のサイト" in (await response.get_json())["error"]
+    # 別のサイトのリンクから開く操作と、OAuthの戻りは通す。 pyfltr: allow-comment
+    navigation = {"Accept": "text/html", "Host": "localhost", "Sec-Fetch-Mode": "navigate"}
+    opened = await client.get("/", headers=navigation | headers)
+    assert opened.status_code == 200
+    assert (await client.get("/api/glatasks/oauth/callback", headers=headers)).status_code == 200
+    unsigned = await client.get("/", headers=navigation)
+    assert unsigned.status_code == (401 if enabled and not encrypted else 200)
+    for page in (opened, unsigned):
+        assert page.headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", ["same-origin", "none"])
+async def test_own_screen_can_change(tmp_path: pathlib.Path, site: str) -> None:
+    client = _serve_app(tmp_path).test_client(use_cookies=False)
+    assert (await client.post("/api/auth/logout", headers={"Sec-Fetch-Site": site})).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -307,3 +349,18 @@ async def test_web_push_reaches_only_signed_in_browsers(tmp_path: pathlib.Path, 
     assert push.notify("題", "./").subscribed == 1
     auth_store.end_session(token)
     assert push.notify("題", "./").subscribed == 0
+
+
+@pytest.mark.parametrize(
+    ("purpose", "host", "accepted"), [("login", "a", True), ("login", "b", False), ("register", "a", False)]
+)
+def test_challenge_is_used_once_for_its_purpose_and_host(purpose: str, host: str, accepted: bool) -> None:
+    attempts = auth._Attempts()  # noqa: SLF001
+    key = attempts.add("login", "a", None)
+    if accepted:
+        assert attempts.take(key, purpose, host).host == "a"
+    else:
+        with pytest.raises(ActionableError):
+            attempts.take(key, purpose, host)
+    with pytest.raises(ActionableError):
+        attempts.take(key, "login", "a")

@@ -287,13 +287,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
     interleaving_mutants.replace(monkeypatch, message_box, "git_command", _MUTANT, make)
 
 
-pytestmark = [
-    pytest.mark.skipif(
-        frame._MODE not in ("all", "first"),  # noqa: SLF001
-        reason="全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
-    ),
-    *HEAVY_SCENARIO_MARKS,
-]
+pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 
 @pytest.mark.usefixtures("scheduled_git")

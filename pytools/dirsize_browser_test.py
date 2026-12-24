@@ -223,6 +223,10 @@ def test_cli_html_at_narrow_width_with_large_default_text(
         expect(page.locator("#count")).to_have_text("一致するパスなし。検索条件・表示範囲を変更する。")
         page.keyboard.press("Tab")
         expect(page.get_by_label("表示範囲")).to_be_focused()
+        # 横にあふれる表は、キーボードだけでも送れる。 pyfltr: allow-comment
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("region", name="パス別の容量と影響の表")).to_be_focused()
+        expect(page.locator(".tile")).to_have_text("sample.txt 17 B")
 
 
 def test_search_matches_ascii_path_with_turkish_locale(tmp_path, monkeypatch, browser):

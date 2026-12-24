@@ -784,13 +784,13 @@ pyfltr: allow-comment
 """
 _EXPLORATIONS: dict[str, _Exploration] = {}
 
-pytestmark = [
-    pytest.mark.skipif(
-        _MODE not in ("all", "first"),
-        reason="全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
-    ),
-    *HEAVY_SCENARIO_MARKS,
-]
+if _MODE not in ("all", "first"):
+    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。  pyfltr: allow-comment
+    pytest.skip(
+        "全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
+        allow_module_level=True,
+    )
+pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 
 @pytest.fixture(name="mutant")

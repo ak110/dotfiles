@@ -90,6 +90,27 @@ async def test_api_key_unknown_returns_404(name: str):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("origin", "status"),
+    [("http://localhost", 204), ("http://localhost:8000", 403), ("https://evil.example", 403), ("null", 403)],
+)
+async def test_keys_are_sent_only_from_own_screen(origin: str, status: int):
+    client, captured = _make_client()
+    client.set_cookie("localhost", _app.COOKIE_NAME, VALID_TOKEN)
+    resp = await client.post("/api/key/mute", headers={"Origin": origin})
+    assert resp.status_code == status
+    assert captured == (["mute"] if status == 204 else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/", f"/?t={VALID_TOKEN}"])
+async def test_screen_refuses_embedding(path: str):
+    client, _ = _make_client()
+    resp = await client.get(path)
+    assert resp.headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+
+
+@pytest.mark.asyncio
 async def test_manifest_returns_json():
     client, _ = _make_client()
     client.set_cookie("localhost", _app.COOKIE_NAME, VALID_TOKEN)

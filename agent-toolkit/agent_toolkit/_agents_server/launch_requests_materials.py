@@ -564,9 +564,6 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
             raise _material_error("review_contract", str(error)) from error
 
 
-READER_FIT_TARGETS_FORM = "reader-fitの`成果物`は、実在するファイルの絶対パス1件か、重複の無いその空でないJSON配列で渡す"
-
-
 def reader_fit_targets(value: str) -> list[str]:
     """reader-fitの`成果物`入力を対象の一覧へ解釈する。不正なら理由を`ValueError`で返す。 pyfltr: allow-comment"""
     text = value.strip()

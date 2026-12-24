@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 import quart
 
@@ -28,7 +29,17 @@ def create_app(token: str, send_key: Callable[[str], None] | None = None) -> qua
                 ("認証に失敗しました。Windows側でdotfiles-media-remote urlを実行し、表示されたURLを開いてください。"),
                 status=401,
             )
+        # 同じPCの別のポートで開いた画面からの操作は、CookieのSameSiteでは断れない。  pyfltr: allow-comment
+        # 平文のHTTPではブラウザーがSec-Fetch-Siteを付けないため、OriginとHostを比べる。  pyfltr: allow-comment
+        origin = quart.request.headers.get("Origin")
+        if origin is not None and urlsplit(origin).netloc != quart.request.host:
+            return quart.Response("別のサイトからは操作できません。Media Remoteの画面を開いて操作してください。", status=403)
         return None
+
+    @app.after_request
+    async def _refuse_embedding(response: quart.Response) -> quart.Response:
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+        return response
 
     @app.get("/")
     async def index() -> quart.Response:
