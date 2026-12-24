@@ -42,7 +42,8 @@ _WAIT_NEXT_ACTION = (
     "空いた時に起こされる）、空いたら、その時に始めたい順に、断られるまで続けて頼む"
 )
 _LOAD_NEXT_ACTION = (
-    "公開・統合・実行レビューなどの仕上げか`high`の仕事なら、`claude_quota_override`に理由を書いて、すぐ頼み直す。"
+    "公開・統合・実行レビューなどの仕上げか`high`の仕事なら、"
+    "`claude_quota_override`（`atk agents start`では`--claude-quota-override <理由>`）に理由を書いて、すぐ頼み直す。"
     f"それ以外の新しい作業なら、{_WAIT_NEXT_ACTION}"
 )
 

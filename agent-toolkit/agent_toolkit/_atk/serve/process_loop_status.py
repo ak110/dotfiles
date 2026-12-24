@@ -193,7 +193,7 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
     until = f"、{estimate}" if estimate else ""
     finishing = (
         "。レーンの担当などが起動する担当は仕上げとして止めない。オーケストレーターが着手済みの作業を仕上げる起動は"
-        "`claude_quota_override`を付けて起動できる"
+        "`claude_quota_override`（`atk agents start`では`--claude-quota-override <理由>`）を付けて起動できる"
         if explain_release
         else ""
     )
