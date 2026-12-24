@@ -30,7 +30,8 @@ def test_prevention_kinds_match_prevention_document() -> None:
     text = (_BUGFIX / "references" / "prevention-and-ci.md").read_text(encoding="utf-8")
     section = text.split("\n### `再発防止:`の行\n", 1)[1].split("\n## ", 1)[0]
     items = [line.split("（", 1)[0] for line in section.splitlines() if line.startswith("- ")]
-    assert [kind for item in items for kind in re.findall(r"`([^`]+)`", item)] == list(prevention_kinds.PREVENTION_KINDS)
+    kinds = [*prevention_kinds.ADOPTED_KINDS, *prevention_kinds.NOT_ADOPTED_KINDS, "引き継ぎ"]
+    assert [kind for item in items for kind in re.findall(r"`([^`]+)`", item)] == kinds
 
 
 def _listed_kinds(line: str, lead: str, tail: str) -> list[str]:

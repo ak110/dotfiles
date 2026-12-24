@@ -3,11 +3,6 @@
 from agent_toolkit._common import skill_modes
 from agent_toolkit._review import table_inputs
 
-
-def _labels(labels: tuple[str, ...]) -> str:
-    return "・".join(f"`{label}`" for label in labels)
-
-
 REVIEWED_HEAD_RULE = (
     "実行レビューの後の差が、統合先の取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）か、"
     "commitメッセージだけの訂正（treeが同じ）か、レビュー担当が`再レビュー: 不要`とした指摘の直しだけなら、レビューを取り直さず、検証した現在HEADを渡す。"
