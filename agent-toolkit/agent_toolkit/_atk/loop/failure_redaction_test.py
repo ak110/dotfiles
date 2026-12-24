@@ -83,7 +83,7 @@ def test_a_launch_refused_while_full_is_not_a_failure(tmp_path: pathlib.Path, mo
 def test_distribution_update_reasons_are_redacted(tmp_path: pathlib.Path, failing: str) -> None:
     head = "a" * 40
 
-    def run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], _cwd: pathlib.Path, _timeout: float, **_options: object) -> subprocess.CompletedProcess[str]:
         if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
             return _completed(128, stderr=_LEAK) if failing == "upstream" else _completed(0, stdout="origin/develop\n")
         if argv[:2] == ["git", "fetch"]:
