@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import run_skill_batch, run_skill_batch_hook
+from agent_toolkit._atk import run_skill_batch_failures, run_skill_batch_hook
 from agent_toolkit._common import session_activity, session_review, windows_job
 
 pytestmark = [pytest.mark.windows, pytest.mark.skipif(sys.platform != "win32", reason="Windowsの実プロセスで検証する")]
@@ -17,7 +17,7 @@ from agent_toolkit._atk import run_skill_batch, run_skill_batch_hook
 from agent_toolkit._common import session_activity, session_review
 
 session_activity.host_process = object
-run_skill_batch.weekly_auto_start_due = lambda *args, **kwargs: False
+run_skill_weekly.weekly_auto_start_due = lambda *args, **kwargs: False
 root = Path(os.environ["REVIEW_TEST_ROOT"])
 if os.environ["REVIEW_TEST_OUTCOME"] == "accepted":
     transcript = root / "target.jsonl"
@@ -88,7 +88,7 @@ def _launch_review(tmp_path, monkeypatch, outcome, *, visible_console=False):
     monkeypatch.setenv("REVIEW_TEST_ROOT", str(tmp_path))
     monkeypatch.setenv("REVIEW_TEST_OUTCOME", outcome)
     monkeypatch.setenv("REVIEW_TEST_VISIBLE_CONSOLE", "1" if visible_console else "0")
-    monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(run_skill_batch.PLUGIN_ROOT), str(tmp_path))))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(run_skill_batch_failures.PLUGIN_ROOT), str(tmp_path))))
     monkeypatch.delenv(session_review.LAUNCH_ENV, raising=False)
     with windows_job.WindowsJob() as job:
         parent = windows_job.start_owned_process([sys.executable, "-c", _HOOK], job=job, cwd=tmp_path)

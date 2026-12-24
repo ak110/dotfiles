@@ -261,7 +261,7 @@ class Inbox(Audits):
         return str(target)
 
 
-def _notice_improvements(session: object, text: str) -> list[str]:
+def notice_improvements(session: object, text: str) -> list[str]:
     prefix = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">'
     if not isinstance(session, str) or not session or not text.startswith('<atk-auto source="agents-notify" '):
         return runtime_inserted.reported_improvement_lines(text)
@@ -290,7 +290,7 @@ def _capture_improvements(session: object, result: str | None = None, notices: s
             text = pathlib.Path(body).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        lines = _notice_improvements(session, text) if body == notices else runtime_inserted.reported_improvement_lines(text)
+        lines = notice_improvements(session, text) if body == notices else runtime_inserted.reported_improvement_lines(text)
         found.extend((line, body) for line in lines)
     if not found:
         return 0

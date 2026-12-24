@@ -20,6 +20,7 @@ description: >
 1. 手動では`atk run-script session-review-prepare`で会話・候補・統計を取得し、出力の1行JSONを保存する。
    `batch`では準備済みの記録を使う。
    表示外も含め`review_index_path`で候補を照合し、`mandatory_candidates`は全件評価する。
+   担当とメインは振り返りが拾う前提で`気付いた改善点:`と`振り返り候補:`の行を書くため、準備結果の`improvement_lines`と`reflection_candidate_lines`も全件に採否と理由を付ける（`batch`は分析記録の表に書く）。
 2. 軌道修正・差し戻し・繰り返し警告・長時間停滞・高コスト箇所を優先する。
    ユーザーの介入、不適切な確認、不要な手間をかけさせた事象、品質への悪影響、所要時間目標の超過は前例を問わず再発防止策を必ず検討する。
    AWIにするかは`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で決め、見送りは理由を残す。

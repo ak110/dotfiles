@@ -112,6 +112,10 @@ def report_lines(text: str) -> list[str]:
 _NO_IMPROVEMENT = re.compile(r"(?:特に)?(?:なし|無し|ありません)[。．.]?\s*(?:[（(].*[）)][。．.]?)?")
 
 
+def has_content(text: str) -> bool:
+    return bool(text.strip()) and _NO_IMPROVEMENT.fullmatch(text.strip()) is None
+
+
 def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
@@ -158,7 +162,7 @@ def improvement_entries(text: str) -> Iterator[tuple[int, int, str]]:
         for first, last, found in entries:
             after = last
             content = found.removeprefix(IMPROVEMENT_MARKER).strip()
-            if content and not _NO_IMPROVEMENT.fullmatch(content):
+            if has_content(content):
                 yield first, last, body if detail else f"{IMPROVEMENT_MARKER} {content}"
 
 
