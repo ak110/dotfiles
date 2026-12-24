@@ -26,6 +26,7 @@
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
 - コンテナーのCIに無い道具（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
   付けた試験は`test-linux`が動かし、どのjobでも動かない試験は`skipped-tests`が失敗にする。
+  `skipped-tests`は試験の名前で突き合わせるため、OSで値が変わるパラメーターには同じ`ids`を付ける。
 - `scripts/`配下はテストから直接importできる。
   import対象はアンダースコア区切りで名付け、shebangを持つものには実行権限を付ける。
 
