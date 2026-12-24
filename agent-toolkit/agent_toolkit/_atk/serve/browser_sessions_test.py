@@ -185,6 +185,45 @@ async def test_closed_events_share_row_height_regardless_of_kind(screen_harness:
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [320, 1280])
+async def test_event_disclosure_mark_follows_the_text_as_the_user_chose(screen_harness: _ScreenHarness, width: int) -> None:
+    # ユーザーが試作で選んだ位置（20261222-215459-201.mdのui3-loop-log.png）。 pyfltr: allow-comment(判断の理由)
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
+    rows = page.locator("#detail > details.event")
+    await playwright.async_api.expect(page.locator("#detail > details.kind-tool_call").first).to_be_visible()
+    measure = """rows => rows.map(row => {
+      const summary = row.querySelector(":scope > summary");
+      const after = getComputedStyle(summary, "::after");
+      const texts = [...summary.children].filter(child => !child.matches(".event-link") && child.getClientRects().length);
+      const link = summary.querySelector(".event-link");
+      const style = getComputedStyle(summary);
+      const end = link ? link.getBoundingClientRect().left :
+        summary.getBoundingClientRect().right - parseFloat(style.paddingRight);
+      const mark = parseFloat(style.columnGap) + parseFloat(after.marginLeft) + parseFloat(after.width);
+      return {
+        kind: row.className,
+        before: getComputedStyle(summary, "::before").content,
+        after: after.content,
+        size: parseFloat(after.width),
+        room: end - Math.max(...texts.map(child => child.getBoundingClientRect().right)) - mark,
+      };
+    })"""
+    for _ in range(2):
+        for metric in await rows.evaluate_all(measure):
+            assert (metric["before"], metric["after"]) == ("none", '""'), metric
+            assert metric["size"] > 0 and metric["room"] >= -1, metric
+        summary = page.locator("#detail > details.kind-tool_call > summary").first
+        await summary.press("Enter")
+        await playwright.async_api.expect(summary).to_be_focused()
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        await page.locator("#detail").screenshot(path=Path(directory) / f"event-disclosure-mark-{width}.png")
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_session_list_omits_message_preview(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")

@@ -33,13 +33,6 @@
 }
 .event > summary:hover { background: var(--color-normal-hover); }
 .event > summary:focus-visible { outline-offset: -2px; }
-.event > summary::before {
-  position: absolute;
-  inset-inline-start: calc(var(--event-gutter) - var(--disclosure-mark-size) - var(--space-1));
-  /* 仮名と漢字の中心は行の中央より少し上にあるため、印も合わせる。 pyfltr: allow-comment(判断の理由) */
-  inset-block: 0 1px;
-  margin: auto 0;
-}
 .event .event-time {
   flex: 0 0 auto;
   color: var(--color-hint-text);
