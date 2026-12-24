@@ -35,6 +35,7 @@ from pytools._internal import (
     remove_codex_claude_mcp,
     remove_legacy_codex_mcp_from_claude,
     removed_paths,
+    restart_codex_daemon,
     restore_agent_toolkit_acl,
     restore_codex_logs,
     setup_agy_cli,
@@ -402,6 +403,19 @@ def _codex_session_prune_start_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     monkeypatch.setattr(prune_codex_sessions.prune_installation, "start_detached_post_apply", _raise(OSError("spawn failed")))
 
 
+def _codex_daemon_restart_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    del tmp_path
+    monkeypatch.setattr(restart_codex_daemon, "_plugins_installed_at", lambda: 200.0)
+    monkeypatch.setattr(restart_codex_daemon.codex_daemon_clients, "daemon_started_at", lambda: 100.0)
+    monkeypatch.setattr(
+        restart_codex_daemon.codex_daemon_clients,
+        "judge",
+        lambda: restart_codex_daemon.codex_daemon_clients.Judgement("no-clients"),
+    )
+    monkeypatch.setattr(restart_codex_daemon.shutil, "which", lambda _name: "codex")
+    monkeypatch.setattr(restart_codex_daemon.common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, "", "denied"))
+
+
 def _codex_snapshot_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync", _raise(OSError("派生JSONの書き込みに失敗")))
@@ -594,6 +608,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "dotfiles の commit・push 検査 hook": [(_commit_hook_install_fails, 0)],
     "Claude Code plugin のインストール": [(_claude_plugins_install_fails, 0)],
     "Claude Code plugin cache の旧版削除": [(_plugin_cache_removal_fails, 1)],
+    "Codex の共有daemonの再起動": [(_codex_daemon_restart_fails, 0)],
     "Codex 古いセッションの削除": [(_codex_session_prune_start_fails, 1)],
     "Codex plugin snapshot の生成": [(_codex_snapshot_write_fails, 1)],
     "Codex plugin のインストール": [(_codex_plugins_add_fails, 0)],

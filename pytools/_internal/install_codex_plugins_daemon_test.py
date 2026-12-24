@@ -4,7 +4,6 @@ from typing import Any
 
 import pytest
 
-from pytools import post_apply
 from pytools._internal import (
     codex_hook_trust,
     codex_processes,
@@ -20,78 +19,21 @@ from pytools._internal.install_codex_plugins_test_helpers import (
 )
 from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixture as plugin_env_fixture
-from pytools._internal.post_apply_test_helpers import _isolate_sync_report as _isolate_sync_report
-from pytools._internal.post_apply_test_helpers import _isolate_update_log as _isolate_update_log
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 
-def test_plugin_update_keeps_hook_notice_when_daemon_is_stopped(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[list[str]] = []
-    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
-    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls, daemon_running=False))
-
-    outcome = install_codex_plugins.run()
-
-    assert outcome.changed is True
-    assert [notice.command for notice in outcome.notices] == ["/hooks"]
-    assert "SessionStart" in outcome.notices[0].message
-
-
-def test_plugin_update_leaves_running_daemon_and_reports_restart(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_plugin_update_leaves_the_daemon_to_the_restart_step(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
     monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
-    monkeypatch.setattr(
-        install_codex_plugins.common,
-        "run_subprocess",
-        lambda *_args, **_kwargs: pytest.fail("稼働daemonを自動再起動してはいけない"),
-    )
 
     outcome = install_codex_plugins.run()
 
     assert outcome.changed and outcome.failure is None
-    assert [notice.command for notice in outcome.notices] == ["/hooks", "codex-daemon-restart"]
-    restart_notice = outcome.notices[-1].render()
-    assert "更新を担当するエージェント:" in restart_notice
-    assert "すべての進行中の作業が終わるまで待つ" in restart_notice
-    assert "接続が無ければ再起動して終了コード0を返す" in restart_notice
-    assert "再起動せず終了コード2を返すため、延期して示された時機に再実行する" in restart_notice
-    assert "実行元だけなら再起動しない" in restart_notice
-    assert "ユーザーに再起動を依頼しない" in restart_notice
-    assert restart_notice.endswith("\n    codex-daemon-restart")
-    assert calls[-1] == ["app-server", "daemon", "version"]
-    monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "update")
-    with pytest.raises(SystemExit) as result:
-        post_apply.main(runner=lambda: post_apply.run([("Codex plugin", lambda: outcome)]))
-
-    assert result.value.code == 0
-    captured = capsys.readouterr()
-    assert captured.out.splitlines()[1:] == ["    codex-daemon-restart"]
-    assert "docs/guide/codex-guide.md" in captured.out
-    assert "codex app-server daemon restart" not in captured.out
-    assert captured.err.count("/hooks") == 1
-
-
-def test_plugin_update_does_not_restart_stopped_daemon(
-    plugin_env: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[list[str]] = []
-    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
-    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls, daemon_running=False))
-    monkeypatch.setattr(
-        install_codex_plugins.common,
-        "run_subprocess",
-        lambda *_args, **_kwargs: pytest.fail("停止中daemonを再起動してはいけない"),
-    )
-
-    outcome = install_codex_plugins.run()
-
-    assert outcome.changed is True
     assert [notice.command for notice in outcome.notices] == ["/hooks"]
+    assert "SessionStart" in outcome.notices[0].message
+    assert calls == [["plugin", "add", "agent-toolkit@ak110-dotfiles"]]
 
 
 def test_plugin_update_omits_trust_notice_when_hooks_are_not_registered(
@@ -99,7 +41,7 @@ def test_plugin_update_omits_trust_notice_when_hooks_are_not_registered(
 ) -> None:
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
-    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls, daemon_running=False))
+    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
     monkeypatch.setattr(
         install_codex_plugins,
         "_hooks_list",
@@ -139,7 +81,7 @@ def test_plugin_hook_trust_notice_filters_registered_hooks(
 ) -> None:
     calls: list[list[str]] = []
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
-    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls, daemon_running=False))
+    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
     monkeypatch.setattr(
         install_codex_plugins,
         "_hooks_list",
@@ -162,7 +104,7 @@ def test_hook_trust_notice_for_each_install_state(
         responses.append(_installed_state())
     _set_json_responses(monkeypatch, responses)
     calls: list[list[str]] = []
-    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls, daemon_running=False))
+    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success(calls))
     monkeypatch.setattr(
         install_codex_plugins,
         "_hooks_list",
@@ -182,9 +124,7 @@ def test_hook_trust_notice_for_each_install_state(
 
     assert [notice.command for notice in outcome.notices] == ["/hooks"]
     assert outcome.changed is (version != "1.2.3")
-    assert calls == (
-        [["plugin", "add", "agent-toolkit@ak110-dotfiles"], ["app-server", "daemon", "version"]] if version != "1.2.3" else []
-    )
+    assert calls == ([["plugin", "add", "agent-toolkit@ak110-dotfiles"]] if version != "1.2.3" else [])
 
 
 @pytest.mark.parametrize(
@@ -230,7 +170,7 @@ def test_plugin_add_registers_shipped_hooks_without_notice(plugin_env: Path, mon
     (plugin_env / "agent-toolkit-codex/agent_toolkit").mkdir()
     (plugin_env / "agent-toolkit-codex/agent_toolkit/hook.py").write_text("hook", encoding="utf-8")
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
-    record = _recording_success([], daemon_running=False)
+    record = _recording_success([])
     cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
 
     def command(args: list[str]) -> bool:

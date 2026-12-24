@@ -12,8 +12,6 @@ from pytools._internal import (
     install_codex_plugins,
 )
 
-from ._test_helpers import _FakeResult
-
 _REAL_CODEX_PROCESSES = codex_processes.codex_processes
 
 _SESSION = codex_processes.CodexProcess(pid=4242, label="codex app-server", role="session")
@@ -51,14 +49,6 @@ def _empty_unused_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: False)
 
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,))
-    real_run = common.run_subprocess
-
-    def safe_run(args: list[str], **kwargs: Any) -> Any:
-        if args[1:] == ["app-server", "daemon", "restart"]:
-            return _FakeResult(returncode=0)
-        return real_run(args, **kwargs)
-
-    monkeypatch.setattr(common, "run_subprocess", safe_run)
     monkeypatch.setattr(
         install_codex_plugins,
         "_hooks_list",
@@ -154,11 +144,11 @@ def _installed_state(*, version: str = "1.2.3", enabled: bool = True) -> dict[st
     }
 
 
-def _recording_success(calls: list[list[str]], *, daemon_running: bool = True) -> Callable[[list[str]], bool]:
+def _recording_success(calls: list[list[str]]) -> Callable[[list[str]], bool]:
 
     def command(args: list[str]) -> bool:
         calls.append(args)
-        return daemon_running if args == ["app-server", "daemon", "version"] else True
+        return True
 
     return command
 

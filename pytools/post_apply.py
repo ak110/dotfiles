@@ -52,6 +52,7 @@ from pytools._internal import (
     remove_codex_claude_mcp,
     remove_legacy_codex_mcp_from_claude,
     removed_paths,
+    restart_codex_daemon,
     restore_agent_toolkit_acl,
     restore_codex_logs,
     setup_agy_cli,
@@ -327,6 +328,7 @@ _OPENCODE_CLI = "OpenCode CLI の導入"
 _GEMINI_SETTINGS = "Gemini 設定"
 _CLAUDE_PLUGIN = "Claude Code plugin のインストール"
 _CODEX_PLUGIN = "Codex plugin のインストール"
+_CODEX_DAEMON = "Codex の共有daemonの再起動"
 _CODEX_LINKS = "Codex リンクの同期"
 _CLEANUP = "旧配布物の削除"
 _NPM_SUPPLY_CHAIN = "npm/pnpm サプライチェーン対策"
@@ -431,7 +433,16 @@ DEFAULT_STEPS: list[_StepSpec] = [
         full_only=False,
     ),
     _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE_UPDATE,)),
-    _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_PLUGIN, _CODEX_CLI_UPDATE), full_only=True),
+    _StepSpec(
+        _CODEX_DAEMON,
+        restart_codex_daemon.run,
+        after=(_CODEX_PLUGIN, _CODEX_CLI_UPDATE),
+        host_resources=True,
+        full_only=True,
+    ),
+    # 独立プロセスで動く`codex delete`が共有daemonへの接続と数えられないよう、再起動の後に始める。
+    # pyfltr: allow-comment(判断の理由)
+    _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_DAEMON,), full_only=True),
     # Gitを使う他の工程が全て終わってから更新する。
     # 確認の後に動くGitのインストーラーは管理者の権限を持つため、
     # 期限で`winget`を止めても、そのまま終わりうる。 pyfltr: allow-comment(外部制約)
