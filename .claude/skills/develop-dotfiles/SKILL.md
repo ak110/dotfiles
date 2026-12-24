@@ -36,13 +36,14 @@ description: >
 コマンドと細目は上の表の資料にある。
 
 - 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
-  広い範囲の試験（`make test`など）は手元で実行せず、候補のCIに任せる。
+  広い範囲の試験（`make test`など）と画面の試験のファイル全体は手元で実行せず、候補のCIに任せる（画面は`.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」）。
   共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
   この検査は、別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
   レビュー指摘の修正や統合先の取り込みの後は、実行し直さず`atk lane submit`へ進む（pushの前に、`scripts/merge_queue_verify.py`が候補を確かめる）。
   Pythonか役割文書などを変えた候補は、CI全体の成功も待つ（条件は`scripts/ci_candidate.py`の`required_reasons`にある）。
+  pushの前のフックが成功記録を求める一時ブランチ（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前フックの仕様」）を自分で送る時だけ、送るHEADで実行し直す。
 - 公開する担当は、`make sync`・`function-hooks-types`・`claude-plugin-validate`の3つを、pushの前に実行する。
   CIのpyfltrがこの検査を無効にしており、欠陥がCIを通ってホストへ届くため、候補のCIや統合時の検証の合格では代えられない。
   同じtreeでそのチェック自身が成功した記録があれば省ける。

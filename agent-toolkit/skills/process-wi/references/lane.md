@@ -76,6 +76,7 @@ related_wis:
 
 <!-- exec-review:verification-result:start -->
 <!-- 生成元: agent-toolkit/skills/exec-review/SKILL.md「検証結果の書き方」。手動編集しない。 -->
+managed-tempに1つのファイルを作り、レビュー担当へ`検証結果のファイル`として渡す。
 実行したコマンド・終了コード・対象HEADの完全OID（未commitなら差分の保存先）・ログの絶対パスを書く。
 実施していない項目は`未検証`、出力が欠けた項目は`判定不能`と理由を書く。
 不具合を直した時は、再発防止策も書く。

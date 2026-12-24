@@ -67,7 +67,7 @@ def test_ssh_rule_sources_list_other_targets_and_stheno_rules_only_with_stheno(h
         assert (f"`{command}`" in text) is (command in expected)
     assert ("ssh-unelevated ms@stheno" in text) is ("ssh ms@stheno" in expected)
     assert "手作業と公開後確認は次の境界内で認可済みとし" in text
-    assert ("circeは用途が異なるため本節の認可対象から除き" in text) is ("ssh eco@circe" in expected)
+    assert ("circeはユーザーが主に使うため、本節で認可済みなのは" in text) is ("ssh eco@circe" in expected)
 
 
 def test_ssh_rule_sources_do_not_widen_reflection_authorization() -> None:
