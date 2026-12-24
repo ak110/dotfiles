@@ -8,8 +8,12 @@ from agent_toolkit._agents_server import session_errors
 from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 
-DELIVERED = {"delivery": "reply_started", "label": ""}
+DELIVERED = {"delivery": "steered", "label": ""}
+"""その追送でturnが始まったかは確かめられない。`reply_started`にすると、同じturnが先に受け取った追送を交代で落とす。
+pyfltr: allow-comment(判断の理由)
+"""
 STOPPED = "担当が中断か破棄を頼まれたため、始まる前の追送を取りやめた"
+REPLACEMENT_STOPPED = {"type": "OpeningStopped", "message": "担当が中断を頼まれたため、始まる前の交代を取りやめた"}
 FAILED = "担当のturnが失敗で終わったため、読まれる前の追送を渡せなかった"
 
 

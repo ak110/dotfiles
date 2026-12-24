@@ -14,6 +14,7 @@ import pytest
 
 from agent_toolkit._atk.loop import runner
 from agent_toolkit._common import (
+    native_launch,
     plugin_environment,
 )
 
@@ -278,7 +279,7 @@ def _run_loop(
             pass
 
     monkeypatch.setattr(runner, "_ROOT", running)
-    monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, state_dir, box: supervisor)
+    monkeypatch.setattr(runner.sv, "Supervisor", lambda directory, ops, box: supervisor)
     monkeypatch.setattr(runner, "AgentsOperations", lambda directory: type("Ops", (), {"supervisor_id": ""})())
     monkeypatch.setattr(runner.sessions, "Waiter", Waiter)
     monkeypatch.setattr(runner.children, "_service_scope", None)
@@ -331,14 +332,26 @@ def test_a_new_published_distribution_restarts_through_its_launcher(dotfiles: pa
 
 @pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Windowsの起動し直しの経路")
-def test_a_new_published_distribution_restarts_through_its_cmd_launcher(dotfiles: pathlib.Path) -> None:
+@pytest.mark.parametrize("native", [False, True])
+def test_a_new_published_distribution_restarts_through_its_windows_launcher(
+    dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, native: bool
+) -> None:
+    launcher = tmp_path / "atk-launcher.exe"
+    for module in (plugin_environment, native_launch):
+        monkeypatch.setattr(module, "native_launcher", lambda: launcher if native else None)
     _publish(dotfiles, "b")
 
     target = runner.restart_target(_release(dotfiles, "a"), "unused", launched_code=False)
 
     assert target == _release(dotfiles, "b")
     argv = runner.restart_argv(target, ["wi", "process-loop", "run"])
-    assert argv[1:] == ["/d", "/c", str(_release(dotfiles, "b") / "scripts" / "atk.cmd"), "wi", "process-loop", "run"]
+    root = _release(dotfiles, "b")
+    launch = (
+        [str(launcher), str(root), "--prepare-if-missing", str(root / "agent_toolkit" / "atk.py")]
+        if native
+        else [argv[0], "/d", "/c", str(root / "scripts" / "atk.cmd")]
+    )
+    assert argv == [*launch, "wi", "process-loop", "run"]
 
 
 def test_launched_code_restarts_only_when_its_own_generation_changes(

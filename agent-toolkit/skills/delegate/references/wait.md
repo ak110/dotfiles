@@ -7,7 +7,8 @@
 | 待機対象 | 待機手段 |
 | --- | --- |
 | 自分が`agents_server`で起動したか、`handoff_from`か引き取りで受け継いだ子 | `atk agents wait`（単独コマンドで実行） |
-| 常駐の`process-loop`のオーケストレーターが起動した子 | 待たずにturnを終え、スーパーバイザーの通知で再開する |
+| 満員で断られた起動の空き | 同じ`atk agents wait`（待つ担当がいなくても待てる。`status: vacancy`の行が出たら、始めたい順に、断られるまで続けて頼む） |
+| 常駐の`process-loop`のオーケストレーターが起動した子と、断られた起動の空き | 待たずにturnを終え、スーパーバイザーの通知で再開する |
 | Claude Code `Agent` / バックグラウンドタスク | 完了通知（必要に応じ`atk wait-background`） |
 | Codex組み込み委譲 / `exec_command` | `wait_agent` / 同一ターン内の`write_stdin`・`functions.wait` |
 | ユーザー回答待ちUWI | 背景での`atk wi wait --uwi <ファイル名> --timeout <秒>` |
@@ -43,7 +44,8 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 
 ### 起動の成否が不明な時
 
-`start_submit`の結果が`unknown`なら、起動を依頼したセッションで同じ要求IDを`start_status`に渡して照会し、分かるまで別のIDで起動しない。
+`start_submit`の結果が`full`なら、担当も受付の記録も作られていないので、空いた後に同じ要求IDで出し直せる。
+`unknown`なら、起動を依頼したセッションで同じ要求IDを`start_status`に渡して照会し、分かるまで別のIDで起動しない。
 一覧にないことや時間切れだけでは、起動しなかったとは扱わない。
 `started`は起動の成立だけを示すので、担当の状態は返った`session_id`を`show`で確かめる。
 過去の受付は、状態ディレクトリの`services/agents-server/start-requests/<要求ID>`と`agents-server.log`で確かめる。
@@ -55,7 +57,7 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
   配送が未確定の追送がある時は「追送の配送が未確定の場合」で先に確定させる。
 - 工程の変更・独立性が必要な別観点レビュー・前提崩壊・`context_handoff`・`cwd`消失時は新規起動（または前任終了確認後の`start(handoff_from=前任ID)`）へ切り替える。
 - 安全方針拒否を隠して別モデルへ迂回させることはせず、質問や提案のたびに稼働中担当を強制終了しない。
-- Codex組み込み委譲やMCP再起動後（`owner_lost`・`turn_unobserved`）では、元担当の終了と書込解放を確かめるまで同じ作業ツリーへ新担当を重ねない。
+- Codex組み込み委譲と、`show`の`ownership`が`owner_lost`の担当では、元担当の終了と書込解放を確かめるまで同じ作業ツリーへ新担当を重ねない。
 
 ## 後任の起動と子の回収
 

@@ -147,7 +147,9 @@ def _notice_owners(
     for root_session_id in roots:
         if not _has_notice_for(root_session_id, session_id, state_root):
             continue
-        owner = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions.get(session_id, {})
+        owner = status_reader.load_root(
+            root_session_id, state_root, reconcile_registry=False, agents={session_id}
+        ).sessions.get(session_id, {})
         owner_file = owner.get("owner_status_file") if owner.get("host_session_id") == recipient_session_id else None
         yield root_session_id, owner_file
 

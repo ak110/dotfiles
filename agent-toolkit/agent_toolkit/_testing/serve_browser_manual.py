@@ -162,7 +162,7 @@ def _manual_browser_main(argv: list[str]) -> int:
     _seed_manual_browser(root, plans, root)
     with pytest.MonkeyPatch.context() as patch:
         guard_manual_ssh(root, patch)
-        app = _browser_app(root, plans, **_seed_manual_fixture_states(root, patch))
+        app = _browser_app(root, plans, encrypted_transport=False, **_seed_manual_fixture_states(root, patch))
         asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
     return 0
 

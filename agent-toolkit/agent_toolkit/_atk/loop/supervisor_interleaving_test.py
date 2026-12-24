@@ -4,6 +4,7 @@ import contextlib
 import copy
 import dataclasses
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -17,27 +18,20 @@ from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_limit
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.loop_state import drain, place_status
-from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 from agent_toolkit._testing.supervisor_explorer_support import ADVANCES, RECOVERY_STEP, RECOVERY_STEPS, Explorer, Node
-from agent_toolkit._testing.supervisor_world_support import AUDIT_PAYG_SUBMISSIONS, NOW, Choices, Supervisor, World, events
+from agent_toolkit._testing.supervisor_world_support import (
+    AUDIT_PAYG_SUBMISSIONS,
+    NOW,
+    Choices,
+    Supervisor,
+    World,
+    events,
+    failure,
+)
 
 _ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
-_MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
-    (
-        "launch-query-uncaught",
-        "stop-ignored",
-        "stage-candidate-return-ignored",
-        "claude-recovery-ignored",
-        "command-result-dropped",
-        "wake-timeout-ignored",
-        "remote-audit-ignored",
-        "drain-starts-audit",
-        "drain-remains-ignored",
-        "drain-never-stops",
-    ),
-)
 _LIMIT_RELEASE = 86400.0
 _JOBS = tuple(job for job in periodic.JOBS if job.key in ("queue", periodic.EFFICIENCY_JOB))
 
@@ -106,62 +100,159 @@ class _DrainExplorer(Explorer):
             self.violate("性質17: 解除の後に止まった", node)
 
 
-def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
-    if _MUTANT == "launch-query-uncaught":
+def _uncaught_query(_real: Any) -> Any:
+    def query_launch(
+        supervisor: sv.Supervisor,
+        _now: float,
+        key: str,
+        arguments: supervisor_records.LaunchArguments,
+        replaces: str | None,
+    ) -> supervisor_records.Launch | None:
+        return supervisor.ops.start(key, arguments, replaces)
 
-        def uncaught(_real: Any) -> Any:
-            def query_launch(
-                supervisor: sv.Supervisor, _now: float, key: str, arguments: supervisor_records.LaunchArguments
-            ) -> supervisor_records.Launch | None:
-                return supervisor.ops.start(key, arguments)
+    return query_launch
 
-            return query_launch
 
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
-    elif _MUTANT == "wake-timeout-ignored":
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_wake_expired", _MUTANT, lambda _real: lambda *_args: False)
-    elif _MUTANT == "remote-audit-ignored":
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_plan_audit", _MUTANT, lambda _real: lambda *_args: True)
-    elif _MUTANT == "stop-ignored":
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
-    elif _MUTANT == "stage-candidate-return-ignored":
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_stage_candidates", _MUTANT, lambda _real: lambda *_args: [])
-    elif _MUTANT == "claude-recovery-ignored":
-        interleaving_mutants.replace(
-            monkeypatch, sv.Supervisor, "_release_recovered_claude", _MUTANT, lambda _real: lambda *_args: None
-        )
-    elif _MUTANT == "drain-starts-audit":
+def _forget_predecessor(real: Any) -> Any:
+    return lambda supervisor, now, key, arguments, _replaces: real(supervisor, now, key, arguments, None)
 
-        def with_audit(real: Any) -> Any:
-            def audit(supervisor: sv.Supervisor, now: float) -> None:
-                kept, supervisor.state.drain = supervisor.state.drain, None
-                try:
-                    real(supervisor, now)
-                finally:
-                    supervisor.state.drain = kept
 
-            return audit
+def _only_look(_real: Any) -> Any:
+    return lambda supervisor, _now: supervisor.ops.info(supervisor.state.orchestrator) and None
 
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_audit", _MUTANT, with_audit)
-    elif _MUTANT == "drain-remains-ignored":
 
-        def forgetful(real: Any) -> Any:
-            def check(supervisor: sv.Supervisor, now: float, *, fresh: bool = False) -> None:
-                real(supervisor, now, fresh=fresh)
-                if supervisor.state.drain is not None:
-                    supervisor.state.drain["working"] = []
+def _renew_usage_wait(real: Any) -> Any:
+    def note(supervisor: sv.Supervisor, *arguments: Any) -> None:
+        supervisor.state.usage_wait_seen = None
+        real(supervisor, *arguments)
 
-            return check
+    return note
 
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_check_drain", _MUTANT, forgetful)
-    elif _MUTANT == "drain-never-stops":
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_drained", _MUTANT, lambda _real: lambda *_a, **_k: False)
-    elif _MUTANT == "command-result-dropped":
 
-        def dropped(real: Any) -> Any:
-            return lambda supervisor, key, _result: real(supervisor, key, CommandResult(False))
+def _audit_while_draining(real: Any) -> Any:
+    def audit(supervisor: sv.Supervisor, now: float) -> None:
+        kept, supervisor.state.drain = supervisor.state.drain, None
+        try:
+            real(supervisor, now)
+        finally:
+            supervisor.state.drain = kept
 
-        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_finish_command", _MUTANT, dropped)
+    return audit
+
+
+def _forget_remains(real: Any) -> Any:
+    def check(supervisor: sv.Supervisor, now: float, *, fresh: bool = False) -> None:
+        real(supervisor, now, fresh=fresh)
+        if supervisor.state.drain is not None:
+            supervisor.state.drain["working"] = []
+
+    return check
+
+
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "remote-audit-ignored",
+            "別の場所の監査を無視して、監査役を起動する。",
+            "別の場所の監査を見落とした",
+            (Swap(sv.Supervisor, "_plan_audit", lambda _real: lambda *_args: True),),
+            ("test_remote_audit_retry",),
+        ),
+        Mutant(
+            "launch-query-uncaught",
+            "起動の照会の例外を捕まえない。",
+            "性質1: 点検が想定外の例外を出した",
+            (Swap(sv.Supervisor, "_query_launch", _uncaught_query),),
+        ),
+        Mutant(
+            "stop-ignored",
+            "停止要求を読まない。",
+            "性質6: 停止要求に従わなかった",
+            (Swap(sv.Supervisor, "_take_stop", lambda _real: lambda _supervisor: False),),
+        ),
+        Mutant(
+            "launch-left-behind",
+            "引き受けられた起動も取り下げたとみなして、次を起動する。",
+            "性質2: 誰も持たないorchestratorの会話が残った",
+            (Swap(sv.Supervisor, "_withdraw_launch", lambda _real: lambda *_args: True),),
+        ),
+        Mutant(
+            "handoff-starts-agent",
+            "交代で前任の会話を替えず、前任を残したまま別の担当を起動する。",
+            "性質10: 前任を破棄する前に、別の担当を後任として起動した",
+            (Swap(sv.Supervisor, "_query_launch", _forget_predecessor),),
+        ),
+        Mutant(
+            "resumed-predecessor-replaced",
+            "前任が解除で再開しても、交代を取り消さない。",
+            "性質19: 利用上限の解除で再開した前任を、交代で止めた",
+            (Swap(sv.Supervisor, "_cancel_usage_handoff", _only_look),),
+            ("test_a_predecessor_that_resumed_is_not_replaced",),
+        ),
+        Mutant(
+            "stage-candidate-return-ignored",
+            "他エンジンの候補の復帰を無視する。",
+            "性質12: 他エンジンの候補が復帰しても起動を試さなかった",
+            (Swap(sv.Supervisor, "_stage_candidates", lambda _real: lambda *_args: []),),
+            ("test_sequences_from_caller_only_wait_check_candidate_recovery",),
+        ),
+        Mutant(
+            "claude-recovery-ignored",
+            "Claudeの枠の回復を確かめない。",
+            "性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
+            (Swap(sv.Supervisor, "_release_recovered_claude", lambda _real: lambda *_args: None),),
+            ("test_early_recovery_ends_the_claude_wait",),
+        ),
+        Mutant(
+            "usage-wait-renewed",
+            "会話を残して解除を待つ間、点検のたびに同じ拒否を記録し直す。",
+            "性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
+            (Swap(sv.Supervisor, "_note_usage_wait", _renew_usage_wait),),
+            ("test_early_recovery_ends_the_claude_wait",),
+        ),
+        Mutant(
+            "wake-timeout-ignored",
+            "伝言を受け取らない会話の期限を無視する。",
+            "性質14: 渡らない伝言が期限で交代に至らない",
+            (Swap(sv.Supervisor, "_wake_expired", lambda _real: lambda *_args: False),),
+            ("test_wake_deadline",),
+        ),
+        Mutant(
+            "drain-starts-audit",
+            "終了待ちの間も、監査役を起動する。",
+            "性質15: 終了待ちの間に新しい仕事を始めた",
+            (Swap(sv.Supervisor, "_audit", _audit_while_draining),),
+            ("test_draining_place_stops_exactly_when_the_work_is_done",),
+        ),
+        Mutant(
+            "drain-remains-ignored",
+            "終了待ちで、残る担当を無視する。",
+            "性質16: 担当が残る間に止まった",
+            (Swap(sv.Supervisor, "_check_drain", _forget_remains),),
+            ("test_draining_place_stops_exactly_when_the_work_is_done",),
+        ),
+        Mutant(
+            "drain-never-stops",
+            "残る仕事がなくなっても、終了待ちを終えない。",
+            "性質17: 残る仕事がなくなっても、サービスを無効にして止まらなかった",
+            (Swap(sv.Supervisor, "_drained", lambda _real: lambda *_args, **_options: False),),
+            ("test_draining_place_stops_exactly_when_the_work_is_done",),
+        ),
+        Mutant(
+            "command-result-dropped",
+            "定期の仕事のコマンドの、渡すと決まった結果も、渡すものなしとして扱う。",
+            "性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
+            (
+                Swap(
+                    sv.Supervisor,
+                    "_finish_command",
+                    lambda real: lambda supervisor, key, _result: real(supervisor, key, CommandResult(False)),
+                ),
+            ),
+        ),
+    ),
+)
 
 
 def _stage_candidates_for_test(explorer: Explorer, filtered: list[str] | None = None) -> tuple[str, str]:
@@ -185,13 +276,12 @@ def _mock_stage_candidates(explorer: Explorer, monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_sequences_from_caller_only_wait_check_candidate_recovery(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
     explorer = Explorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
-    if _MUTANT == "stage-candidate-return-ignored":
-        _mutate(monkeypatch)
+    MUTANTS.apply(request)
     state = explorer.supervisor.state
     state.rejected_engines = {"claude": NOW + 3600}
     state.launch_wait_until = NOW + 3600
@@ -214,16 +304,15 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
     assert "start" in visited
 
 
-@pytest.mark.parametrize("wait", ["launch", "conversation"])
+@pytest.mark.parametrize("wait", ["launch", "conversation", "kept-conversation"])
 @pytest.mark.parametrize("recorded", [True, False])
 def test_early_recovery_ends_the_claude_wait(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str, recorded: bool
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str, recorded: bool
 ) -> None:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
     explorer = Explorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
-    if _MUTANT == "claude-recovery-ignored":
-        _mutate(monkeypatch)
+    MUTANTS.apply(request)
     state = explorer.supervisor.state
     if recorded:
         state.claude_rejection = {"at": NOW, "limit_type": "seven_day"}
@@ -232,6 +321,13 @@ def test_early_recovery_ends_the_claude_wait(
     if wait == "launch":
         state.rejected_engines = {"claude": NOW + 4 * _LIMIT_RELEASE}
         state.launch_wait_until = NOW + 4 * _LIMIT_RELEASE
+    elif wait == "kept-conversation":
+        state.orchestrator = world._launch("orchestrator:0")  # noqa: SLF001
+        world.sessions[state.orchestrator].quota = failure("running-wait", NOW)
+        state.launch_attempt = 1
+        state.claude_rejection = None
+        if not recorded:
+            state.rejected_engines = {"claude": NOW + _LIMIT_RELEASE}
     else:
         state.usage_limit_until = NOW + 4 * _LIMIT_RELEASE
         state.usage_wait_claude = True
@@ -239,14 +335,16 @@ def test_early_recovery_ends_the_claude_wait(
         world.sessions[state.orchestrator].status = "failed"
         state.launch_attempt = 1
     node = Node(state, world, ())
-    if recorded:
+    if recorded and wait != "kept-conversation":
         world.note_claude_wait({})
     else:
         explorer.step(node)
     recovery = {"なし", "Claudeの枠が早く回復"}
     launched = set()
-    for first in sorted(events(world).keys() & recovery):
-        for child, _outcome, _choices in explorer.branches(node, supervisor_payg.CHECK_SECONDS, first):
+    for first, elapsed in itertools.product(
+        sorted(events(world).keys() & recovery), (supervisor_payg.CHECK_SECONDS, ADVANCES[1])
+    ):
+        for child, _outcome, _choices in explorer.branches(node, elapsed, first):
             explorer.judge(child)
             for second in sorted(events(child.world).keys() & recovery):
                 for outcome, _status, choices in explorer.branches(child, supervisor_payg.CHECK_SECONDS, second):
@@ -258,7 +356,46 @@ def test_early_recovery_ends_the_claude_wait(
     assert ("なし", "なし") not in launched
 
 
+@pytest.mark.parametrize("requested", [False, True])
+def test_a_predecessor_that_resumed_is_not_replaced(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, requested: bool
+) -> None:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
+    explorer = Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    MUTANTS.apply(request)
+    state, world = explorer.supervisor.state, World()
+    world.state = state
+    world.other_candidate = True
+    state.orchestrator = predecessor = world._launch("orchestrator:0")  # noqa: SLF001
+    world.sessions[predecessor].quota = failure("running-wait", NOW)
+    state.launch_attempt = 1
+    state.rejected_engines = {"claude": NOW + 3600}
+    state.pending_handoff = {
+        "predecessor": predecessor,
+        "reason": "利用上限",
+        "note": "",
+        "kind": supervisor_records.HANDOFF_USAGE,
+    }
+    if requested:
+        world.keys["orchestrator:1"], world.replacing["orchestrator:1"] = "pending", predecessor
+        state.launch_since = NOW
+    node = Node(state, world, ())
+    ends = set()
+    wanted = {"なし", f"{predecessor}が解除で再開"}
+    for first in sorted(events(world).keys() & wanted):
+        for child, _outcome, _choices in explorer.branches(node, ADVANCES[0], first):
+            explorer.judge(child)
+            for second in sorted(events(child.world).keys() & wanted):
+                for outcome, _status, _picked in explorer.branches(child, ADVANCES[0], second):
+                    explorer.judge(outcome)
+                    ends.add((first != "なし" or second != "なし", outcome.world.sessions[predecessor].conversation))
+    assert not explorer.violations, _report(explorer)
+    assert {(True, 1), (False, 2)} <= ends
+
+
 def _explore(
+    request: pytest.FixtureRequest,
     directory: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     bounds: tuple[int, int],
@@ -269,7 +406,7 @@ def _explore(
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
     monkeypatch.setattr(supervisor_limits, "observed_reset", lambda _engine, now: now + _LIMIT_RELEASE if payg else None)
     monkeypatch.setattr(periodic, "JOBS", _JOBS)
-    _mutate(monkeypatch)
+    MUTANTS.apply(request)
     AUDIT_PAYG_SUBMISSIONS.clear()
     started = time.monotonic()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -319,9 +456,9 @@ def _report(explorer: Explorer) -> str:
     ],
 )
 def test_every_sequence_keeps_the_supervisor_alive_and_stoppable(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool
 ) -> None:
-    explorer = _explore(tmp_path / "supervisor", monkeypatch, bounds, payg)
+    explorer = _explore(request, tmp_path / "supervisor", monkeypatch, bounds, payg)
     assert explorer.outcomes and not explorer.violations, _report(explorer)
 
 
@@ -349,9 +486,14 @@ def test_every_sequence_keeps_the_supervisor_alive_and_stoppable(
     ],
 )
 def test_draining_place_stops_exactly_when_the_work_is_done(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], failures: bool, payg: bool
+    request: pytest.FixtureRequest,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bounds: tuple[int, int],
+    failures: bool,
+    payg: bool,
 ) -> None:
-    explorer = _explore(tmp_path / "supervisor", monkeypatch, bounds, payg, drain_failures=failures)
+    explorer = _explore(request, tmp_path / "supervisor", monkeypatch, bounds, payg, drain_failures=failures)
     assert explorer.outcomes and not explorer.violations, _report(explorer)
 
 
@@ -359,17 +501,21 @@ def test_draining_place_stops_exactly_when_the_work_is_done(
 @pytest.mark.parametrize("duration", [899, 900])
 @pytest.mark.parametrize("payg", [False, True])
 def test_wake_deadline(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: str, duration: int, payg: bool
+    request: pytest.FixtureRequest,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    duration: int,
+    payg: bool,
 ) -> None:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
     explorer = Explorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
-    if _MUTANT == "wake-timeout-ignored":
-        _mutate(monkeypatch)
+    MUTANTS.apply(request)
     world = World()
     node = Node(explorer.supervisor.state, world, ())
     explorer.step(node)
-    original = node.state.orchestrator
+    original, generation = node.state.orchestrator, node.state.generation
     assert original
     world.sessions[original].status = "completed"
     world.end("worker", "failed")
@@ -381,7 +527,7 @@ def test_wake_deadline(
     explorer.step(node)
     world.now += duration
     explorer.step(node)
-    changed = node.state.orchestrator != original or node.state.pending_handoff is not None
+    changed = node.state.generation != generation or node.state.pending_handoff is not None
     assert changed == (duration == 900), "性質14: 渡らない伝言が期限で交代に至らない"
     monkeypatch.setattr(world, "_pick", pick)
     for _ in range(4):
@@ -398,9 +544,8 @@ def test_wake_deadline(
 @pytest.mark.parametrize("status", ["running", "success", "failed"])
 @pytest.mark.parametrize("age", [0, 3599, 3600])
 @pytest.mark.parametrize("covered", [True, False])
-def test_remote_audit_retry(tmp_path, monkeypatch, status, age, covered):
-    if _MUTANT == "remote-audit-ignored":
-        _mutate(monkeypatch)
+def test_remote_audit_retry(request, tmp_path, monkeypatch, status, age, covered):
+    MUTANTS.apply(request)
     world = World()
     supervisor = Supervisor(tmp_path / "supervisor", world)
     places = [supervisor_audit.local_key()] if covered else []

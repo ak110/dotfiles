@@ -1,17 +1,16 @@
 """保存済みCodex会話の再開拒否を分類し、不透明な状態の生成先を確かめる。
 
-観測した記録形と架空fixtureの境界は`docs/development/audit-records.md`の
+観測した記録形と架空fixtureの境界は`docs/development/audit-records-agents-server.md`の
 「agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日」にある。
 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import session_record_paths
+from agent_toolkit._common import record_rows, session_record_paths
 
 INCOMPATIBLE_STATE = "threadStateIncompatible"
 WRITER_CONFLICT = "threadWriterConflict"
@@ -60,11 +59,10 @@ def validate_resume(
     metadata_providers: set[str | None] = set()
     opaque = False
     try:
-        with paths[0].open(encoding="utf-8") as stream:
-            for line in stream:
-                record = json.loads(line)
-                if not isinstance(record, dict):
-                    raise ValueError("rollout record is not an object")
+        skipped: list[record_rows.Skipped] = []
+        with paths[0].open("rb") as stream:
+            for row in record_rows.rows(stream, skipped=skipped):
+                record = row.entry
                 payload = record.get("payload")
                 if record.get("type") == "session_meta" and isinstance(payload, dict):
                     if payload.get("id") != session_id:
@@ -76,9 +74,11 @@ def validate_resume(
                     history = payload.get("replacement_history")
 
                     opaque = _opaque(payload) if isinstance(history, list) else opaque or _opaque(payload)
-                elif record.get("type") == "response_item":
+                elif record_rows.is_codex_item(record):
                     opaque = opaque or _opaque(payload)
-    except (OSError, UnicodeError, ValueError) as error:
+        if record_rows.lost(skipped):
+            raise ValueError("rollout record has unreadable lines")
+    except (OSError, ValueError) as error:
         raise IncompatibleResumeError("Codexのセッション記録を読めず、再開先との状態互換性を確認できない") from error
     if not metadata_found:
         raise IncompatibleResumeError("Codexのセッション記録に開始情報が無く、再開先との状態互換性を確認できない")

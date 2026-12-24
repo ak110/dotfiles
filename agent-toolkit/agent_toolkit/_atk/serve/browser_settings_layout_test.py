@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -112,6 +113,7 @@ async def _fill(control: playwright.async_api.Locator, value: str) -> None:
         await control.fill(value)
 
 
+@routed_responses
 @pytest.mark.parametrize("width", (1280, 390))
 @pytest.mark.cpu_limit(1.5, reason="別ホストの設定の取得を止め、取得中と取得後の行の位置と高さを実ブラウザーで比べる。")
 @pytest.mark.asyncio(loop_scope="session")

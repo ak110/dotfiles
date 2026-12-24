@@ -6,6 +6,7 @@ import logging
 import pathlib
 import sys
 
+from pytools._internal import file_ops
 from pytools._internal.cli import enable_completion, setup_logging
 
 logger = logging.getLogger(__name__)
@@ -27,25 +28,27 @@ def main() -> None:
                 target,
             )
             continue
-        relocate(target, dry_run=args.dry_run)
+        failures += relocate(target, dry_run=args.dry_run)
     sys.exit(1 if failures else 0)
 
 
-def relocate(target: pathlib.Path, *, dry_run: bool = False) -> None:
+def relocate(target: pathlib.Path, *, dry_run: bool = False) -> int:
     target = target.resolve()
-    for file in target.rglob("*"):
-        if not file.is_file():
-            continue
-        mtime = datetime.datetime.fromtimestamp(file.stat().st_mtime)
-        new_root = target.with_name(f"{target.name}-{mtime:%Y%m}")
-        rel = file.relative_to(target)
-        new_file = new_root / rel
-        if new_file.exists():
-            continue
-        logger.info("%s -> %s", file, new_file)
-        if not dry_run:
-            new_file.parent.mkdir(parents=True, exist_ok=True)
-            file.rename(new_file)
+    failures = file_ops.Failures()
+    for file in file_ops.scan(target, failures):
+        with failures.keep_going(file):
+            if not file_ops.is_file(file):
+                continue
+            mtime = datetime.datetime.fromtimestamp(file.stat().st_mtime)
+            new_file = target.with_name(f"{target.name}-{mtime:%Y%m}") / file.relative_to(target)
+            if not file_ops.is_missing(new_file):
+                failures.add(file, f"移動先に同名の項目がある: {new_file}")
+                continue
+            logger.info("%s -> %s", file, new_file)
+            if not dry_run:
+                new_file.parent.mkdir(parents=True, exist_ok=True)
+                file_ops.move(file, new_file)
+    return failures.count
 
 
 if __name__ == "__main__":

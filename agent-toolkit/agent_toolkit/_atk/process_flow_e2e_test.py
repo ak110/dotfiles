@@ -12,7 +12,6 @@ import pytest
 from agent_toolkit._atk import worktree_usage
 from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.process_flow_publication_support import _observation_resume as _observation_resume
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _advance_target as _advance_target
 from agent_toolkit._testing.process_flow_support import _candidates as _candidates
@@ -72,28 +71,26 @@ def _stored(record: dict[str, Any]) -> dict[str, Any]:
     return json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
 
 
-@pytest.mark.cpu_limit(3.0, reason="部分統合・延期adopt・観測の引き渡し・残りの統合・回収を公開CLIで通す。")
-def test_partial_integration_observation_handoff_and_delete(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.cpu_limit(3.0, reason="部分統合・残りの統合・回収を公開CLIで通す。")
+def test_partial_integration_keeps_the_lane_until_the_rest_is_integrated(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(worktree_usage, "process_activity", lambda _worktree: None)
     first, second = (_add_awi(flow, name) for name in ("first", "second"))
     record = _create_lane(flow, "lane-01", first, second)
     head = _implement(flow, record, first)
     _review(flow, record, first)
-    _observation_resume(flow, first, head)
     code, result, err = _integrate(flow, record, head)
     assert code == 0 and result["phase"] == "finalized", err
-    assert _state(flow, first) == _state(flow, second) == "processing"
+    assert (_state(flow, first), _state(flow, second)) == ("adopted", "processing")
 
     delete = ("lane", "delete", "--lane", "lane-01")
-    code, out, err = flow.atk(*delete, "--handoff-observation", first)
+    code, out, err = flow.atk(*delete)
     assert code == 1 and not json.loads(out)["removed"], out + err
-    assert _stored(record)["wis"] == [second] and _state(flow, first) == "processing"
     head = _implement(flow, record, second)
     _review(flow, record, second)
     code, result, err = _integrate(flow, record, head)
     assert code == 0 and result["phase"] == "finalized", err
     assert json.loads(flow.ok(*delete))["removed"] == ["lane-01"]
-    assert _state(flow, second) == "adopted" and _state(flow, first) == "processing"
+    assert _state(flow, second) == "adopted"
 
 
 @pytest.mark.cpu_limit(2.0, reason="一時的なロックの下での統合を公開CLIで通す。")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from agent_toolkit._common.record_rows import is_codex_item, is_compact_summary
 from agent_toolkit._common.runtime_identity import latest_identity as _latest_identity
 from session_evidence_detail import (
     _entry_timestamp,
@@ -131,7 +132,7 @@ def _context_channels(records: list[_Record]) -> dict[int, dict[str, Any]]:
             )
             if entry_type == "assistant":
                 channel = {"channel": "assistant"}
-            elif entry.get("isCompactSummary"):
+            elif is_compact_summary(entry):
                 channel = {"channel": "compact-summary"}
             elif entry.get("isMeta"):
                 channel = {"channel": "meta"}
@@ -141,7 +142,7 @@ def _context_channels(records: list[_Record]) -> dict[int, dict[str, Any]]:
                 channel = {"channel": "user"}
         elif entry_type == "compacted":
             channel = {"channel": "compaction-retained"}
-        elif entry_type == "response_item" and isinstance(payload, dict):
+        elif is_codex_item(entry) and isinstance(payload, dict):
             payload_type = payload.get("type")
             call_id = payload.get("call_id")
             if payload_type == "message" and isinstance(payload.get("role"), str):

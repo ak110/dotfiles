@@ -228,6 +228,7 @@ def test_branch_divergence_preserves_local_commit(tmp_path: Path, monkeypatch: p
     assert not (dest / "remote").exists()
 
 
+@pytest.mark.real_host
 @pytest.mark.parametrize("operation", ["clone", "fetch", "pull"])
 def test_transfer_timeout_warns_and_continues(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, operation: str

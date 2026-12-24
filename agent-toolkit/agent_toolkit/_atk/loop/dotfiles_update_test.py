@@ -38,9 +38,11 @@ def _mismatch(*_args: object) -> dotfiles_update._VersionResult:  # noqa: SLF001
 
 def test_only_the_updater_leaves_the_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
+    environments: list[dict[str, str]] = []
 
     def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         calls.append(argv)
+        environments.append({name: value for name, value in options["env"].items() if name in {"KEPT", "REQUEST"}})
         if "stdout" in options:
             options["stdout"].write(b"updated")
             options["stderr"].write(b"warning")
@@ -49,11 +51,14 @@ def test_only_the_updater_leaves_the_service(tmp_path: pathlib.Path, monkeypatch
     monkeypatch.setattr(loop_cgroup, "in_service", lambda _: True)
     monkeypatch.setattr(process_tree, "run_with_timeout", run)
     command = ["update-dotfiles", "--published-head", "a" * 40]
-    result = dotfiles_update._default_run(command, tmp_path, 10)  # noqa: SLF001
+    monkeypatch.setenv("KEPT", "1")
+    result = dotfiles_update._default_run(command, tmp_path, 10, environment={"REQUEST": "a"})  # noqa: SLF001
+    assert environments.pop() == {"KEPT": "1", "REQUEST": "a"}
     assert (result.stdout, result.stderr) == ("updated", "warning")
     dotfiles_update._default_run(["git", "status"], tmp_path, 10)  # noqa: SLF001
     monkeypatch.setattr(loop_cgroup, "in_service", lambda _: False)
-    dotfiles_update._default_run(command, tmp_path, 10)  # noqa: SLF001
+    dotfiles_update._default_run(command, tmp_path, 10, environment={"REQUEST": "b"})  # noqa: SLF001
+    assert environments == [{"KEPT": "1"}, {"KEPT": "1", "REQUEST": "b"}]
     assert calls == [[*loop_cgroup.SCOPE, *command], ["git", "status"], command]
 
 
@@ -107,11 +112,40 @@ def test_select_develop_candidate_skips_unverified_first_attempt(tmp_path: pathl
     assert result.candidate == good
 
 
+@pytest.mark.parametrize(
+    ("newer", "candidate"),
+    [
+        (("in_progress", None), True),
+        (("completed", "cancelled"), True),
+        (("completed", "success"), True),
+        (("completed", "failure"), False),
+        (None, False),
+    ],
+)
+def test_later_run_of_the_commit_does_not_hide_its_first_success(
+    tmp_path: pathlib.Path, newer: tuple[str, str | None] | None, candidate: bool
+) -> None:
+    sha = "a" * 40
+
+    def fake_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+        if argv[:3] == ["gh", "run", "list"]:
+            return _completed(argv, 0, json.dumps([{"databaseId": run_id, "headSha": sha} for run_id in (2, 1)]))
+        if argv[:2] == ["gh", "api"]:
+            attempt = newer if "/runs/2/" in argv[2] else ("completed", "success")
+            if attempt is None:
+                return _completed(argv, 1)
+            return _completed(argv, 0, json.dumps({"status": attempt[0], "conclusion": attempt[1]}))
+        return _completed(argv)
+
+    selected, _ = dotfiles_update._select_develop_candidate(tmp_path, "o/r", "origin/develop", fake_run)  # noqa: SLF001
+    assert selected == (sha if candidate else None)
+
+
 def test_apply_update_runs_once_per_candidate_and_skips_when_no_candidate(tmp_path: pathlib.Path) -> None:
     candidate = "f" * 40
     update_calls: list[list[str]] = []
 
-    def fake_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+    def fake_run(argv: list[str], cwd: pathlib.Path, timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
         if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
             return _completed(argv, 0, "origin/master\n")
         if argv[:2] == ["git", "fetch"]:
@@ -233,7 +267,7 @@ _FAKE_SECRET = "fake-update-credential"
 
 
 def _failed_update(tmp_path: pathlib.Path) -> dotfiles_update.UpdateResult:
-    def run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], _cwd: pathlib.Path, _timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
         if argv[0] == "fixture-update":
             return _completed(
                 argv,
@@ -254,7 +288,7 @@ def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib
     (home / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: home)
     monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, **_known: result)
-    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda *_args: "記録なし")
     context = periodic_commands.Context(tmp_path / "loop", "supervisor", NOW, NOW, tmp_path / "notes")
     handed = periodic_commands.execute("dotfiles-update", context)
     assert handed.handoff
@@ -324,7 +358,7 @@ def test_version_error_does_not_hold_back_the_published_update(
         }[case]
         return _completed([], int(case == "nonzero"), stdout)
 
-    def git_only(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+    def git_only(argv: list[str], _cwd: pathlib.Path, _timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
         if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
             return _completed(argv, stdout="origin/master")
         if argv[:2] == ["git", "fetch"]:
@@ -358,7 +392,7 @@ def test_update_result_keeps_why_the_versions_could_not_be_read_before_it(
         dotfiles_update._VersionResult("match", 0, "一致"),  # noqa: SLF001
     ]
 
-    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
         return _completed(argv, exit_code) if argv[0] == "fixture-update" else run_ci(argv, cwd, timeout)
 
     result = dotfiles_update.apply_update(
@@ -390,7 +424,7 @@ def test_updater_exit_and_failed_post_probe_remain_distinct(tmp_path: pathlib.Pa
         ]
     )
 
-    def fake_run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+    def fake_run(argv: list[str], _cwd: pathlib.Path, _timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
         if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
             return _completed(argv, stdout="origin/master")
         if argv[:2] == ["git", "fetch"]:
@@ -414,6 +448,26 @@ def test_updater_exit_and_failed_post_probe_remain_distinct(tmp_path: pathlib.Pa
     assert "・一致" not in result.reason
 
 
+def test_a_timed_out_update_names_the_command_for_its_own_log(checkout: tuple[pathlib.Path, str, str, str]) -> None:
+    repo, _old, head, _divergent = checkout
+    run_ci = _fixture_ci(repo, head, head)
+    requests: list[str] = []
+
+    def run(
+        argv: list[str], cwd: pathlib.Path, timeout: float, *, environment: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[0] != "fixture-update":
+            return run_ci(argv, cwd, timeout)
+        assert environment is not None
+        requests.extend(environment.values())
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    with pytest.raises(RuntimeError, match="timed out") as caught:
+        dotfiles_update.apply_update(repo, attempted=set(), run=run, command="fixture-update", version_probe=_mismatch)
+    (request,) = requests
+    assert f"`update-dotfiles logs --request {request}`" in str(caught.value)
+
+
 @pytest.fixture(name="checkout")
 def _checkout(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str, str, str]:
     repo = tmp_path / "dotfiles"
@@ -433,7 +487,7 @@ def _checkout(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str, str, str]:
 def _fixture_ci(
     repo: pathlib.Path, rerun: str, published: str, updater_calls: list[str] | None = None
 ) -> dotfiles_update.CommandRunner:
-    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
         assert cwd == repo
         if argv == ["git", "rev-parse", "--abbrev-ref", "@{upstream}"]:
             return _completed(argv, stdout="origin/develop")
@@ -565,7 +619,7 @@ def test_periodic_update_runs_once_for_a_candidate_whose_versions_cannot_always_
     probes: list[str] = []
     updates: list[str] = []
 
-    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float, **_options: Any) -> subprocess.CompletedProcess[str]:
         if argv[0] == "fixture-update":
             updates.append(argv[-1])
             return _completed(argv)
@@ -579,7 +633,7 @@ def test_periodic_update_runs_once_for_a_candidate_whose_versions_cannot_always_
         return real_apply(path, run=run, command="fixture-update", version_probe=probe, **known)
 
     monkeypatch.setattr(dotfiles_update, "apply_update", apply)
-    monkeypatch.setattr(dotfiles_update, "saved_log", lambda _repo: "記録なし")
+    monkeypatch.setattr(dotfiles_update, "saved_log", lambda *_args: "記録なし")
     for observed in (["mismatch", "match"], ["match"], ["error"], ["match"], ["error"]):
         probes[:] = observed
         assert periodic_commands.execute("dotfiles-update", context).handoff is (len(observed) == 2) and not probes

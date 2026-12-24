@@ -9,7 +9,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, NamedTuple
 from urllib.parse import unquote, urlsplit
 
-from agent_toolkit._common import heredocs
+from agent_toolkit._common import heredocs, record_rows
 from agent_toolkit._common.bash_invocations import (
     STATIC_UNKNOWN,
     BashInvocation,
@@ -418,11 +418,8 @@ def _command_input(value: object) -> str:
 def _completed_item(line: str) -> dict[str, Any] | None:
     if '"item_completed"' not in line or not any(kind in line for kind in ('"CommandExecution"', '"FileChange"')):
         return None
-    try:
-        entry = json.loads(line)
-    except ValueError, RecursionError:
-        return None
-    event = entry.get("payload") if isinstance(entry, dict) and entry.get("type") == "event_msg" else None
+    entry = record_rows.decode_row(line.encode("utf-8", "surrogatepass"))
+    event = record_rows.codex_event(entry) if entry is not None else None
     item = event.get("item") if isinstance(event, dict) and event.get("type") == "item_completed" else None
     return item if isinstance(item, dict) else None
 
@@ -529,15 +526,11 @@ def receipt_digests(text: str) -> set[str]:
     for line in split_lines(text):
         if "review-table" not in line and ".tsv" not in line:
             continue
-        try:
-            entry = json.loads(line)
-        except ValueError, RecursionError:
-            continue
-        if not isinstance(entry, dict):
+        if (entry := record_rows.decode_row(line.encode("utf-8", "surrogatepass"))) is None:
             continue
         payload = entry.get("payload")
         message = entry.get("message")
-        if entry.get("type") == "event_msg" and isinstance(payload, dict) and payload.get("type") == "item_completed":
+        if record_rows.is_codex_event(entry) and isinstance(payload, dict) and payload.get("type") == "item_completed":
             item = payload.get("item")
             if (
                 isinstance(item, dict)
@@ -548,7 +541,7 @@ def receipt_digests(text: str) -> set[str]:
                 and isinstance(output := item.get("aggregated_output"), str)
             ):
                 digests |= _receipt_digests_in(_command_input(item.get("command")), output)
-        elif entry.get("type") == "response_item" and isinstance(payload, dict) and isinstance(payload.get("call_id"), str):
+        elif record_rows.is_codex_item(entry) and isinstance(payload, dict) and isinstance(payload.get("call_id"), str):
             if payload.get("type") in CODEX_TOOL_TYPES and isinstance(
                 command := payload.get("input", payload.get("arguments")), str
             ):

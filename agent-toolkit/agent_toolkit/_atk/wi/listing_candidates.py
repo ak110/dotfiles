@@ -11,7 +11,6 @@ from typing import Literal, NotRequired, TypedDict
 from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import branches as _wi_branches
-from agent_toolkit._atk.wi import deferred_merge
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import lease_owner as _lease_owner
@@ -34,8 +33,7 @@ from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_bod
 from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common.diagnostic_redaction import exception_guidance
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, exception_guidance
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
@@ -141,13 +139,7 @@ class RepositorySnapshot:
 
     @property
     def candidates(self) -> tuple[_wi_entries.EntryRecord, ...]:
-        return tuple(
-            entry
-            for entry in selection_candidates(self.entries, self.readiness)
-            if not deferred_merge.obsolete(
-                self.repository.worktree, entry[2], entry[3], entry[4], base_branch=self.repository.branch
-            )
-        )
+        return selection_candidates(self.entries, self.readiness)
 
     @property
     def has_work(self) -> bool:

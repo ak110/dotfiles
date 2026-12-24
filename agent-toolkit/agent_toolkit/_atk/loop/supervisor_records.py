@@ -10,6 +10,7 @@ import sys
 import time
 import uuid
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
@@ -37,6 +38,7 @@ ACTIVE_STATUSES = frozenset({"pending", "starting", "running"})
 class Launch:
     state: launches.State
     session_id: str | None = None
+    conversation_id: str | None = None
     detail: str = ""
     failure: Mapping[str, Any] | None = None
 
@@ -231,10 +233,8 @@ class WakeAttempt(TypedDict):
     items: list[str]
     at: float
     periodic: dict[str, float | None]
-    rotation: str | None
     cutoff: float | None
     token_notice: bool
-    in_turn: bool
     idle_since: float | None
     policies: NotRequired[str]
 
@@ -268,15 +268,11 @@ type LaunchArguments = OrchestratorArguments | AuditArguments | QueueArguments
 
 
 class Operations(Protocol):
-    def start(self, key: str, arguments: LaunchArguments) -> Launch: ...
+    def start(self, key: str, arguments: LaunchArguments, replaces: str | None = None) -> Launch: ...
+
     def stop(self, session_id: str) -> None: ...
     def info(self, session_id: str) -> SessionInfo: ...
     def deliver(self, session_id: str, delivery_id: str, text: str | None) -> Delivery: ...
-
-    def release_predecessor(self, session_id: str) -> bool: ...
-
-    def take_over_children(self, predecessor: str) -> str | None:
-        pass
 
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
@@ -290,6 +286,8 @@ class Operations(Protocol):
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool: ...
 
+    def vacancy(self) -> AbstractContextManager[bool]: ...
+
     def publishing_place(self) -> bool: ...
 
     def start_command(self, ident: str, key: str, since: float) -> None: ...
@@ -297,6 +295,10 @@ class Operations(Protocol):
     def command_result(self, ident: str) -> CommandResult | CommandState: ...
     def stop_command(self, ident: str) -> None: ...
     def launch_status(self, key: str) -> Launch: ...
+
+    def withdraw(self, key: str, reason: str) -> bool: ...
+
+    def retire(self, key: str) -> None: ...
 
     def drain_remains(self) -> Remains: ...
     def disable_service(self) -> str | None: ...
@@ -317,13 +319,8 @@ FAILURE_NOTICE_SECONDS = 1800
 伝言を受け取らない会話の交代（`WAKE_TIMEOUT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
 pyfltr: allow-comment(判断の理由)
 """
-LATE_LAUNCH_SECONDS = 3600
-LATE_LAUNCH_INTERVAL_SECONDS = 600
-"""`LATE_LAUNCH_SECONDS`を過ぎた起動を、古く照会した順に1件ずつ照会する間隔。
-
-1件ずつにするのは、見限った起動が増え続けても、時間あたりの照会の数を一定に保つためである。
-pyfltr: allow-comment(判断の理由)
-"""
+VACANCY_SECONDS = 10.0
+"""1回ごとに全会話の状態を数えるため、点検のたびには確かめない。 pyfltr: allow-comment(判断の理由)"""
 LAUNCH_TIMEOUT_SECONDS = 600
 DELIVERY_DEADLINE_SECONDS = 540
 """届けるべき項目の最古がこの時間を超えたら、急がない項目だけでも、モデルのturnの途中でも送る。
@@ -399,6 +396,7 @@ class PendingItem(TypedDict, total=False):
     last_throughput: dict[str, int] | None
     drain: Literal["start", "resumed", "remains"]
     remains: list[str]
+    vacancy: bool
 
 
 class DrainState(TypedDict):
@@ -451,8 +449,7 @@ class State:
     generation: int = 0
     launch_attempt: int = 0
     launch_since: float | None = None
-    abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
-    abandoned_checked: float = 0.0
+    legacy_launches: list[str] = dataclasses.field(default_factory=list)
     distribution: str = ""
     ingested: int = 0
     pending: list[PendingItem] = dataclasses.field(default_factory=list)
@@ -465,10 +462,8 @@ class State:
     token_notice: bool = False
     orchestrators: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     pending_handoff: dict[str, str] | None = None
-    rotation_notice: dict[str, str] | None = None
     handoff_suspended: dict[str, str] | None = None
     handoff_retry_at: float | None = None
-    turn_items: list[dict[str, str]] = dataclasses.field(default_factory=list)
     failures: list[float] = dataclasses.field(default_factory=list)
     failure_pause_until: float | None = None
     service_scope: str | None = None
@@ -481,6 +476,7 @@ class State:
     usage_limit_until: float | None = None
     rejected_engines: dict[str, float] = dataclasses.field(default_factory=dict)
     claude_rejection: dict[str, Any] | None = None
+    usage_wait_seen: list[Any] | None = None
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
     launch_payg: dict[str, Any] | None = None
@@ -508,10 +504,8 @@ class State:
     undelivered: int = 0
     undelivered_at: float | None = None
     journal_restarts: int = 0
-    legacy_scheduler_id: str | None = None
     audit_session: str | None = None
     audit_places: dict[str, str] = dataclasses.field(default_factory=dict)
-    audit_abandoned_places: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
     audit_deferred_to: str | None = None
     audit_retry_at: float = 0
     audit_attempt: int = 0
@@ -522,12 +516,9 @@ class State:
     audit_last_failure_reason: str | None = None
     audit_launching: bool = False
     audit_ended: bool = False
-    audit_abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
-    audit_discarded: list[str] = dataclasses.field(default_factory=list)
     wake_attempts: dict[str, WakeAttempt] = dataclasses.field(default_factory=dict)
     wake_sequence: int = 0
     drain: DrainState | None = None
-    children_from: str | None = None
 
     def held_wake_items(self) -> set[str]:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
@@ -555,14 +546,18 @@ def load(directory: pathlib.Path) -> State:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
     state = State(**{key: value for key, value in raw.items() if key in fields})
-    if isinstance(raw.get("abandoned"), list):
-        state.abandoned = dict.fromkeys(raw["abandoned"], 0.0)
+    state.legacy_launches += [*raw.get("abandoned", ()), *raw.get("audit_abandoned", ())]
     if "cutoff_delivered" not in raw and state.last_wake_at:
         state.cutoff_delivered = state.last_wake_at
+    if notice := raw.get("rotation_notice"):
+        note = notice.get("note") or "（無し）"
+        text = f"前任 {notice['predecessor']} から交代した（理由: {notice['reason']}）。引き継ぎ: {note}"
+        if delivered := notice.get("delivered"):
+            text += f"。前任の最後のturnへ届けた伝言: {delivered}"
+        state.pending.insert(0, {"id": f"rotation-{state.generation}", "note": text})
     for attempt in state.wake_attempts.values():
         # 前の版は、マージ待ちの知らせを含む伝言だけに本文を残した。 pyfltr: allow-comment(判断の理由)
         attempt.setdefault("text", None)
-        attempt.setdefault("in_turn", False)
         attempt.setdefault("idle_since", None)
     return state
 

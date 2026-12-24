@@ -15,10 +15,10 @@ from collections.abc import Mapping
 import psutil
 
 from agent_toolkit._agents_server import (
-    admission,
     backends,
     logging_config,
     runner_answers,
+    state,
     unread_sends,
     unstarted_switch,
 )
@@ -33,12 +33,13 @@ from agent_toolkit._common import (
     process_tree,
     runtime_environment,
 )
-from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 POLL_SECONDS = 0.2
 MAX_FAILURES = 5
 HANDOVER_SECONDS = 30.0
+REPLACEMENT_SECONDS = state.DEFAULT_KILL_TIMEOUT + 120.0
+MAX_SWEEPS = 5
 WRITE_WAIT_SECONDS = 300.0
 _CONTINUE = (
     "この担当を動かすプロセスが途中で止まったため、同じ会話を続きから再開した。裏で動いていたコマンドも止まっている。\n"
@@ -50,12 +51,28 @@ _LOST_START = "起動の途中で担当のプロセスが止まり、依頼が�
 def stop_leftovers(run_id: str | None) -> list[str]:
     if not run_id:
         return []
-    targets = []
+    # 列挙した後、止まる前に始まった子も止めるため、見つからなくなるまで列挙し直す。
+    # pyfltr: allow-comment(判断の理由)
+    for _ in range(MAX_SWEEPS):
+        if not (targets := _marked_processes(run_id)):
+            return []
+        if residual := process_tree.reclaim_processes(targets):
+            return [process_tree.describe(process) for process in residual]
+    return [process_tree.describe(process) for process in _marked_processes(run_id)]
+
+
+def _marked_processes(run_id: str) -> list[psutil.Process]:
+    found = []
     for process in psutil.process_iter():
         with contextlib.suppress(psutil.Error, OSError):
             if process.pid != os.getpid() and process.environ().get(agents_db.RUN_ENV) == run_id:
-                targets.append(process)
-    return [process_tree.describe(process) for process in process_tree.reclaim_processes(targets)]
+                found.append(process)
+    return found
+
+
+def _ensure_stopped(run_id: str | None) -> None:
+    if residual := stop_leftovers(run_id):
+        raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
 
 
 class Runner(RequestHandler):
@@ -70,8 +87,15 @@ class Runner(RequestHandler):
             match request["kind"]:
                 case "start":
                     work = self._start(request["id"], body)
+                case "replace" if self.switching is not None or self._busy("send"):
+                    if self.switching is not None or self.reopening:
+                        self.stopped.set()
+                    continue
+                case "replace" if self.yields:
+                    continue
                 case "replace":
-                    work = self._replace(request["id"], body)
+                    late = request["id"] > self.newest_message
+                    work = self._give_way(request["id"]) if late else self._replace(request["id"])
                 case "send" | "effort" if self.yields or self._ends_with_unread():
                     continue
                 case "effort" if not held and not self.closing and not self._busy("send") and not self._busy("effort"):
@@ -86,10 +110,14 @@ class Runner(RequestHandler):
                     self.reopening = self.session is None or self.session.result_available
                     work = self._send(request["id"], body)
                 case "interrupt" | "close" if starting:
-                    self.gone.set()
+                    # まだ会話を開いていない起動だけを取り消し、始まった起動は成立してから中断する。
+                    # pyfltr: allow-comment(判断の理由)
+                    self.stopped.set()
                     continue
                 case "interrupt" | "close" if self.reopening and self._busy("send"):
-                    self.gone.set()
+                    # まだ開いていない再開だけを取り消す。始まった再開は、止めると追送の返答を失う。
+                    # pyfltr: allow-comment(判断の理由)
+                    self.stopped.set()
                     continue
                 case "interrupt" | "close":
                     work = self._interrupt(request["id"], body, close=request["kind"] == "close" or bool(body.get("stop")))
@@ -112,7 +140,7 @@ class Runner(RequestHandler):
         with agents_db.snapshot(self.connection):
             started = [
                 child["id"]
-                for child in agents_db.children(self.connection, self.agent_id)
+                for child in agents_db.children(self.connection, self.agent_id, unsettled=True)
                 if child["id"] not in session.live_child_session_ids
                 and (
                     agents_db.working(self.connection, child)
@@ -128,6 +156,9 @@ class Runner(RequestHandler):
         unread: dict[int, str] = {}
         if continuing and self._stops():
             self._stop_unresumed()
+            continuing = False
+        elif continuing and self._replacing():
+            self._end_unresumed(reports=True)
             continuing = False
         for request in agents_db.open_requests(self.connection, self.agent_id):
             if request["taken_by"] is None or request["kind"] not in {"start", "replace", "send"}:
@@ -172,23 +203,7 @@ class Runner(RequestHandler):
                 self.fail(_LOST_START)
                 return
             self._restore()
-            token = admission.CALLER_GONE.set(self.gone)
-            watch = asyncio.create_task(self._watch_stops())
-            try:
-                response = await self.manager.send_message(
-                    self.conv_id, unread_sends.attach(_CONTINUE, unread.values()), excludes_admission_wait=True
-                )
-            except ActionableError as error:
-                if not isinstance(error.__cause__, admission.CallerGone):
-                    raise
-                self.manager.expired_sessions.pop(self.conv_id, None)
-                self._stop_unresumed()
-                return
-            finally:
-                admission.CALLER_GONE.reset(token)
-                watch.cancel()
-                await asyncio.gather(watch, return_exceptions=True)
-                self.gone.clear()
+            response = await self.manager.send_message(self.conv_id, unread_sends.attach(_CONTINUE, unread.values()))
             if self.session is None:
                 raise RuntimeError(f"続きの指示を配送できない: {response.get('error') or response['delivery']}")
             self.save(force=True)
@@ -198,22 +213,28 @@ class Runner(RequestHandler):
     def _stops(self) -> list[sqlite3.Row]:
         return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]
 
-    async def _watch_stops(self) -> None:
-        while not self._stops():
-            await asyncio.sleep(POLL_SECONDS)
-        self.gone.set()
+    def _replacing(self) -> bool:
+        return any(
+            row["kind"] == "replace" and row["taken_by"] is None
+            for row in agents_db.open_requests(self.connection, self.agent_id)
+        )
 
     def _stop_unresumed(self) -> None:
         """止める依頼より前の追送も同じ書き込みで確定する。
         残すと、止めたと返した後に会話を開き直す。 pyfltr: allow-comment(判断の理由)
         """
-        row = json.loads(self.agent["row"])
-        row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
         stops = self._stops()
         for request in stops:
             self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
             self.answers[request["id"]] = {"status": "interrupted", "kill_requested": True}
         for request in agents_db.open_requests(self.connection, self.agent_id):
+            if request["kind"] == "replace" and request["taken_by"] is None:
+                agents_db.update(
+                    self.connection,
+                    self.agent_id,
+                    caller=json.loads(request["body"])["previous"]["caller"],
+                    answers={request["id"]: {"error": runner_answers.REPLACEMENT_STOPPED}},
+                )
             if request["kind"] != "send" or request["id"] > stops[-1]["id"]:
                 continue
             held = request["taken_by"] is None and json.loads(request["response"] or "{}").get("delivery") == "queued"
@@ -224,19 +245,22 @@ class Runner(RequestHandler):
                 self.answers[request["id"]] = (
                     runner_answers.DELIVERED if recorded else runner_answers.undelivered(self.agent_id, runner_answers.STOPPED)
                 )
-        acknowledged = all(request["response"] is not None for request in stops)
+        self._end_unresumed(reports=all(request["response"] is not None for request in stops))
+
+    def _end_unresumed(self, *, reports: bool) -> None:
+        row = json.loads(self.agent["row"])
+        row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
         agents_db.finish_turn(
             self.connection,
             self.agent_id,
             turn_seq=row["turn_seq"],
             row=row,
-            result=runner_answers.without_session(row) if acknowledged else None,
+            result=runner_answers.without_session(row) if reports else None,
             state="closed" if self.closing else "done",
             answers=self._take_answers(),
         )
 
     async def run(self) -> None:
-        admission.AGENT.set(self.agent_id)
         listener = self._dirty_listener
         add_touch_listener(listener, sessions=self.manager.sessions, on_session=self._touched)
         try:
@@ -250,7 +274,19 @@ class Runner(RequestHandler):
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await self._stop_engine()
+
+    async def _stop_engine(self) -> bool:
+        try:
             await self.manager.close()
+        except Exception:  # noqa: BLE001 -- 失敗の種類によらず、残ったプロセスで判定する
+            _LOG.warning("runner_close_failed agent=%s stopped=%s", self.agent_id, self.engine_stopped, exc_info=True)
+            if not self.engine_stopped:
+                await asyncio.to_thread(_ensure_stopped, self.run_id)
+            self.engine_stopped = True
+            return False
+        self.engine_stopped = True
+        return True
 
     def _all_tasks(self) -> list[asyncio.Task[None]]:
         return [*self.tasks.values(), *([] if self.switching is None else [self.switching])]
@@ -273,12 +309,19 @@ class Runner(RequestHandler):
         self.tasks = {key: task for key, task in self.tasks.items() if self._unanswered(key)}
         session = self.session
         if session is not None and self._switchable(session):
+            # 始め直す間も中断の依頼を受け付けるよう、周回を止めずに始め直す。 pyfltr: allow-comment(判断の理由)
             self.switching = asyncio.create_task(self._switch(session))
             return False
         if session is not None and not session.result_available:
             return False
         if session is not None and self.unread:
-            await self._confirm_read(session)
+            # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。
+            # pyfltr: allow-comment(判断の理由)
+            before = await unread_sends.outcomes(session, self.unread)
+            stopped_itself = await self._stop_engine()
+            # 停止が長引く間に始まった次のturnは途中で止めたので、その応答を読んだ証拠にしない。
+            # pyfltr: allow-comment(判断の理由)
+            await self._confirm_read(session, None if stopped_itself else before)
             return True
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:
@@ -286,7 +329,7 @@ class Runner(RequestHandler):
                 self.finish(session)
             return False
         if session is not None:
-            await self.manager.close()
+            await self._stop_engine()
             self.finish(session)
         elif self.closing:
             self._close(self._take_answers())
@@ -308,26 +351,35 @@ class Runner(RequestHandler):
         return agents_db.message(self.connection, message_id)["consumed_at"] is None
 
 
+def _await_previous(agent_id: str) -> None:
+    started = time.monotonic()
+    with agents_db.connect() as connection:
+        while agents_db.held(agents_db.lock_name(agent_id)):
+            requests = agents_db.open_requests(connection, agent_id)
+            replacing = any(row["kind"] == "replace" and row["taken_by"] is None for row in requests)
+            if time.monotonic() - started >= (REPLACEMENT_SECONDS if replacing else HANDOVER_SECONDS):
+                return
+            time.sleep(POLL_SECONDS)
+
+
 def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
     if withheld:
-        deadline = time.monotonic() + HANDOVER_SECONDS
-        while agents_db.held(agents_db.lock_name(agent_id)) and time.monotonic() < deadline:
-            time.sleep(POLL_SECONDS)
+        _await_previous(agent_id)
     with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect(wait=WRITE_WAIT_SECONDS) as connection:
         if handle is None:
             return 0
+        reruns = False
         while True:
             agent = agents_db.agent(connection, agent_id)
             if agent is None:
                 return 0
-            run_id = uuid.uuid4().hex
+            run_id = f"{agents_db.FRESH_RUN}{uuid.uuid4().hex}"
             runner: Runner | None = None
             try:
                 # 残りが止まったと確かめるまで前の印を保ち、次のrunnerも調べられるようにする。
                 # pyfltr: allow-comment(判断の理由)
-                if residual := stop_leftovers(agent["run_id"]):
-                    raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
-                agent = agents_db.begin_run(connection, agent_id, run_id)
+                _ensure_stopped(agent["run_id"])
+                agent = agents_db.begin_run(connection, agent_id, run_id, reruns=reruns)
                 if agent is None:
                     return 0
                 runner = Runner(connection, agent, run_id, withheld)
@@ -337,7 +389,8 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
                 _LOG.exception("runner_failed agent=%s", agent_id)
                 _record_failure(connection, agent_id, runner, error)
                 return 1
-            if not runner.reruns:
+            reruns = runner.reruns
+            if not reruns:
                 return 0
 
 

@@ -7,6 +7,7 @@ from typing import Any
 
 from agent_toolkit._atk import outcome, run_skill_state, weekly_schedule
 from agent_toolkit._common import weekly_work
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 
 
@@ -50,10 +51,10 @@ def resume(
             not (slot or "").startswith(f"{work}@u") and date.weekday() != weekly_schedule.SLOT_WEEKDAY
         ):
             raise ValueError
-    except ValueError:
+    except ValueError as error:
         outcome.report_failure(
             "元の実行の回が未記録か不正",
-            next_action="保存記録とログを確認する。現在の回を新規実行するには--resumeを外す",
+            next_action=for_error(error, known="保存記録とログを確認する。現在の回を新規実行するには--resumeを外す"),
             check=Check.MISTAKE,
         )
         return 2

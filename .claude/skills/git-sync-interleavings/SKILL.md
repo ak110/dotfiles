@@ -46,7 +46,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 - 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
   `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
-  既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
+  既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける（登録したら、反例と扱いを本書に書く）。
   変数がなければ、通常のテスト（`make test`、CIのpytest）はこの検査を省いて進み、このファイルだけの起動は収集0件の終了5になる。
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 全シナリオで約50分かかるため、通常のテストから外している。
@@ -111,22 +111,8 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 ## シナリオ
 
-主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommitで、`x`・`y`・`z`はcloneの名前である。
-
-| シナリオ（テストのID） | 主体と項目 |
-| --- | --- |
-| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 |
-| `shared-clone` | A@x項目1、B@x項目2、C@z項目3 |
-| `conflict` | A@x項目1、B@y項目1、C@z項目3。内容が衝突した順序では、競合を保って止まる |
-| `conflict-shared-clone` | A@x項目1、B@y項目1、D@x項目4。同上で、Dが`RebaseInProgressError`で拒否される順序がある |
-| `worker-external` | A@x項目1、W@x、C@z項目2（AとCは更新各1回、Wは裏の同期を1回起動） |
-| `worker-conflict` | A@x項目1、W@x、B@y項目1（AとBは更新各1回、Wは裏の同期を1回起動） |
-| `attach-separate-clones` | A@xが項目1へ、B@yが項目2へ添付 |
-| `merge` | A@xが項目1の状態を変え、B@yが項目1に期限と追記を足す |
-| `worker-merge` | A@xが項目1に期限と追記を足してWが送り、B@yが項目1の状態を変える |
-| `same-second-add` | A@xとB@yが同じ秒に新しいWIを追加し、Wが裏の同期で送る |
-| `archive-reopen` | A@xが項目1を再開し、B@yが項目1と2を退避して、Wが裏の同期で送る |
-| `reopen-two-archived` | 退避済みの項目1をA@x、項目2をB@yが再開し、Wが裏の同期で送る |
+シナリオは`_SCENARIOS`にある。
+主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommit、Wは裏の同期で、`x`・`y`・`z`はcloneの名前である。
 
 通信失敗はこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
 
@@ -138,10 +124,6 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 従来のシナリオでは各更新主体が1回ずつ更新する。
 workerのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
 Wの起動1回の内側にある再試行は、製品コードの上限を使う。
-
-## 既知の反例
-
-`_KNOWN_FINDINGS`へ性質の違反を登録した時だけ、反例と扱いをここに書く。
 
 ## tellの共有の受付
 
@@ -175,12 +157,6 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
   履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
 - 同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は、確認不能とする。
 
-シナリオは次の6つで、宛先と続けて守る指示を含む。
-
-- `tell-two-supervisors`、`release-two-supervisors`
-- `addressed-two-supervisors`（S2だけを宛先にした伝言）
-- `keep-two-supervisors`（続けて守る指示）、`release-kept-two-supervisors`（先に置いた続けて守る指示の取り消し）、`replace-kept-two-supervisors`（同じく置き換え）
-
 旧版の印と混在する順序、後から動かし始める場所は列挙せず、`message_box_test.py`の直接試験で確かめる。
 
 列挙する場所はどれも終了待ちでなく、終了待ちの場所の受け取りは`agent-toolkit/agent_toolkit/_atk/loop/supervisor_drain_test.py`で直接確かめる。
@@ -194,32 +170,8 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 ## 検査が働く証拠
 
-通常の範囲（変数なし）は全シナリオが`skip`のため、本書「実行」の`first`の起動で1シナリオだけを実行する。
-`follower-by-own-mark`だけは、ほかより長くかかる。
-
-次の一覧のうち、`reopened-stays-archived`までの7つは変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
-`last-mark-wins`・`kept-to-one-place`・`follower-by-own-mark`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
-
-- `rebase-prefers-local`: `git_sync.integrate_upstream`を、rebaseのコマンドへ`-Xtheirs`を加えるGitの実行関数を元の関数へ渡す版へ差し替える。
-  期待する失敗は、`conflict`の10通り目で本書「性質と害」の性質2（内容の衝突で止まる）が破れることである。
-- `unlocked-worker-tracking`: 裏の同期の受信時に排他の外で追跡refを読む。
-  `worker-external`で性質「共有cloneの操作はロックの内側」が破れる。
-- `merge-takes-local`: `entry_merge.merge`を、手元の内容をそのまま返す版へ差し替える。
-  `merge`で性質2（合成した時は両方の更新が残る）が破れる。
-- `shared-attachment-total`: 添付の保存のたびに、全WIで1つのファイルも書き換える。
-  `attach-separate-clones`で性質1（操作の終了時）が破れる。
-- `first-seq-always-one`: `filenames._first_seq`が常に1を返す、修正前の決め方にする。
-  期待する失敗は、`same-second-add`で同名の追加が競合し、性質「追加したWIは示した名前で残る」が破れることである。
-- `archive-conflict-stops`: `archive_merge.resolve`を、何も合成しない版へ差し替える。
-  期待する失敗は、`archive-reopen`で裏の同期がrebaseの途中で止まり、性質1（操作の終了時）が破れることである。
-- `reopened-stays-archived`: `archive_merge._merge_month`を、合成した後も上流の台帳をそのまま残す版へ差し替える。
-  期待する失敗は、`archive-reopen`で再開した項目がファイルと台帳の両方に残り、性質「再開した項目は元のパスだけにある」が破れることである。
-- `last-mark-wins`: `message_box.git_command`を、印の`git log`から`--reverse`を除く版へ差し替え、`message_box.read_marks`が印を逆の順に並べ、最後に現れた印を有効とするようにする。
-  期待する失敗は、`tell-two-supervisors`の9通りのうち2通りで、本書「tellの共有の受付」の性質「1回限りの伝言は1つのスーパーバイザーからだけ届く」が破れる（同じ伝言が2回届く）ことである。
-- `kept-to-one-place`: `message_box.View.broadcast`を常に偽にし、続けて守る指示も最初の印の1か所だけへ届ける。
-  期待する失敗は、`keep-two-supervisors`で片方の場所の契約に指示が残らないことである。
-- `follower-by-own-mark`: `message_box.View.settled`が、取り消しの対象を受け取った場所を見ずに、取り消し自身の最初の印で届ける場所を決める。
-  期待する失敗は、`release-two-supervisors`で、伝言を受け取った場所と取り消しの知らせが届く場所が食い違うことである。
+変異の名前・ねらい・破れる性質は、`uv run --frozen python scripts/run_interleaving_mutants.py --list`で出す。
+`--list`を名前に替えると、その変異を当てて検出を確かめる。
 
 ## 追従
 

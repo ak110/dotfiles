@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     caller_credentials,
     conversation_inputs,
     delivery_records,
+    launch_admission,
     launch_requests,
     managed_interrupt,
     manager_start_lifecycle,
@@ -33,13 +34,14 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import (
     agents_db,
+    agents_replacement,
     agents_replies,
     delegated_session,
     delivery_class,
     runtime_environment,
     startup_features,
 )
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import allocation_trigger, plugin_root
 lazy from agent_toolkit._atk import managed_temp
@@ -50,6 +52,7 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 
 REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_request_id", default=None)
+REPLY_AWAITED: contextvars.ContextVar[bool] = contextvars.ContextVar("runner_reply_awaited", default=True)
 ON_ACCEPTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar("runner_on_accepted", default=None)
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
@@ -90,6 +93,7 @@ class _Place(NamedTuple):
     launcher: str | None
     parent_id: str | None
     orchestrator: str | None = None
+    asker: admission.Asker = admission.Asker(None)
 
 
 def _place(conversation: CallerConversation, environment: Mapping[str, str]) -> _Place:
@@ -103,9 +107,10 @@ def _place(conversation: CallerConversation, environment: Mapping[str, str]) -> 
     if supervisor is None and orchestrator_identity.in_process_loop([launcher]):
         supervisor = orchestrator_identity.supervisor()
     if supervisor is None:
-        return _Place(conversation.root_session_id, conversation.file_name, launcher, agent_id)
+        asker = admission.Asker(agent_id or launcher, conversation.root_session_id, conversation.file_name)
+        return _Place(conversation.root_session_id, conversation.file_name, launcher, agent_id, asker=asker)
     caller = environment.get(delegated_session.RERUN_CALLER) or agent_id or (launcher if launcher != supervisor else None)
-    return _Place(supervisor, "root.json", supervisor, None, caller)
+    return _Place(supervisor, "root.json", supervisor, None, caller, admission.Asker(None if caller is None else supervisor))
 
 
 async def adopt(conversation: CallerConversation, session_id: str) -> str | None:
@@ -133,7 +138,9 @@ def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
     try:
         return _atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)[0][0]
     except ValueError as error:
-        raise ActionableError(Check.MISTAKE.explain(str(error)), next_action=launch_requests.MODEL_TYPE_NEXT_ACTION) from error
+        raise ActionableError(
+            Check.MISTAKE.explain(str(error)), next_action=for_error(error, known=launch_requests.MODEL_TYPE_NEXT_ACTION)
+        ) from error
 
 
 async def start(
@@ -161,6 +168,8 @@ async def start(
     if place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
     engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
+    override = manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.get()
+    new_work = await asyncio.to_thread(launch_admission.new_work, place.orchestrator, finishing=bool((override or "").strip()))
     launch = {
         "mode": mode,
         "prompt": prompt,
@@ -172,13 +181,15 @@ async def start(
         "startup_inputs": None if startup_inputs is None else dict(startup_inputs),
         "explicit_role_model": explicit_role_model,
         "excluded_candidates": [[*candidate, reason] for candidate, reason in (excluded_candidates or {}).items()],
-        "claude_quota_override": manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.get(),
+        "claude_quota_override": override,
+        "new_work": new_work,
         "payg_only_engines": sorted(manager_start_lifecycle.PAYG_ONLY_ENGINES.get()),
-        "reply_awaited": admission.REPLY_AWAITED.get(),
+        "reply_awaited": REPLY_AWAITED.get(),
     }
     moment = agents_db.now()
     submitted = REQUEST_ID.get()
-    agent_id = agents_db.new_agent_id() if submitted is None else submitted_agent_id(submitted)
+    replaces = runtime_environment.environment().get(agents_db.REPLACES_ENV)
+    agent_id = replaces or (agents_db.new_agent_id() if submitted is None else agents_db.submitted_agent_id(submitted))
     row = {
         "session_id": agent_id,
         "turn_seq": 1,
@@ -201,7 +212,7 @@ async def start(
     root = await asyncio.to_thread(_own_root)
     creation = asyncio.ensure_future(
         asyncio.to_thread(
-            _create,
+            functools.partial(_create, place.asker, new_work) if replaces is None else _create_conversation,
             withheld,
             agent_id=agent_id,
             owner_root=place.owner_root,
@@ -248,10 +259,6 @@ def _accepted() -> None:
         notify()
 
 
-def submitted_agent_id(request_id: str) -> str:
-    return f"{agents_db.ID_PREFIX}{request_id}"
-
-
 class Submitted(NamedTuple):
     result: dict[str, Any] | None = None
     error: dict[str, Any] | None = None
@@ -263,10 +270,7 @@ def submitted_outcome(request_id: str) -> Submitted | None:
     if not agents_db.exists():
         return None
     with agents_db.connect() as connection:
-        request = connection.execute(
-            "SELECT * FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
-        ).fetchone() or agents_db.sent(connection, agents_db.submission_key(request_id))
-        if request is None:
+        if (request := agents_db.submission(connection, request_id)) is None:
             return None
         if request["consumed_at"] is None:
             return Submitted()
@@ -280,7 +284,10 @@ def submitted_outcome(request_id: str) -> Submitted | None:
 
 async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
     # 書き込みのスレッドは取り消しで止まらないため、担当の行ができてから破棄を頼む。 pyfltr: allow-comment(外部制約)
-    await creation
+    try:
+        await creation
+    except admission.Full:
+        return
     await asyncio.to_thread(_post, agent_id, "close", {})
 
 
@@ -322,14 +329,14 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
             await asyncio.to_thread(_require_credentials_of, source, caller, withheld)
     if payload is not None and place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
-    options["reply_awaited"] = admission.REPLY_AWAITED.get()
+    options["reply_awaited"] = REPLY_AWAITED.get()
     submitted = REQUEST_ID.get()
 
     @session_errors.confirm_before_creation("replacement_request")
     def request() -> int:
         root = _own_root()
         with agents_db.connect() as connection:
-            message_id = agents_db.request_replacement(
+            message_id = agents_replacement.request_replacement(
                 connection,
                 agent_id,
                 options,
@@ -340,7 +347,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
                 caller=payload,
                 plugin_root=root,
                 steward_after=_steward_after(withheld, payload) or time.time() + DIRECT_SECONDS,
-                dedup_key=None if submitted is None else agents_db.submission_key(submitted),
+                request_id=submitted,
             )
             if message_id is None:
                 raise _not_replaceable(connection, agent_id)
@@ -348,8 +355,7 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
         return message_id
 
     message_id = await asyncio.to_thread(request)
-    # 空きを待つ間に受付のプロセスが終わっても新しい会話が始まるよう、常駐を先に始める。
-    # pyfltr: allow-comment(判断の理由)
+    # 答えた直後に受付のプロセスが終わっても新しい会話が始まるよう、常駐を先に始める。 pyfltr: allow-comment(判断の理由)
     await asyncio.to_thread(steward.ensure)
     _accepted()
     try:
@@ -393,10 +399,31 @@ def _taken(message_id: int) -> bool:
         return agents_db.message(connection, message_id)["taken_by"] is not None
 
 
-def _create(withheld: Mapping[str, str], **values: Any) -> int:
-    with agents_db.connect() as connection:
+def _create(asker: admission.Asker, new_work: bool, withheld: Mapping[str, str], **values: Any) -> int:
+    model_type = values["launch"]["model_type"]
+    with admission.seat(asker, model_type=model_type, new_work=new_work), agents_db.connect() as connection:
         message_id = agents_db.create(connection, **values, steward_after=_steward_after(withheld, values["caller"]))
     _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
+    return message_id
+
+
+def _create_conversation(withheld: Mapping[str, str], **values: Any) -> int:
+    agent_id, plugin_root = values["agent_id"], values["plugin_root"]
+    place = {name: values[name] for name in ("owner_root", "owner_writer", "launcher", "parent_id", "caller")}
+    with agents_db.connect() as connection:
+        message_id = agents_replacement.request_replacement(
+            connection,
+            agent_id,
+            values["launch"],
+            **place,
+            plugin_root=plugin_root,
+            steward_after=_steward_after(withheld, values["caller"]) or time.time() + DIRECT_SECONDS,
+            request_id=REQUEST_ID.get(),
+            fresh=True,
+        )
+        if message_id is None:
+            raise _not_replaceable(connection, agent_id)
+    _spawn_directly(agent_id, plugin_root, withheld)
     return message_id
 
 
@@ -764,6 +791,7 @@ _SHOW_FIELDS = (
     "result_held",
     "result_available",
     "error",
+    "quota_failure",
 )
 _VERBOSE_FIELDS = ("created_at", "started_at", "updated_at", "turn_seq", "launch_preference", "conversation_id")
 

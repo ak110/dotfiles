@@ -6,6 +6,7 @@ from typing import Any
 
 from agent_toolkit._atk import session_record_format as _session_record_format
 from agent_toolkit._common import message_format as _message_format
+from agent_toolkit._common import record_rows
 from agent_toolkit._common import runtime_inserted as _runtime_inserted
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text as _is_runtime_inserted_text
 
@@ -75,7 +76,7 @@ _FALLBACK_TEXT = (
 _METADATA_KEYS = frozenset(
     {
         "uuid",
-        "parentUuid",
+        record_rows.PARENT,
         "leafUuid",
         "sessionId",
         "session_id",
@@ -168,21 +169,22 @@ def _clip_assistant_text(text: str) -> str:
     boundary = len(clipped) - len(_OMISSION_MARK)
     prefix = normalized[:boundary]
     kept: list[str] = []
-    reported = set(_runtime_inserted.reported_improvement_lines(normalized))
+    improvements = {last: (first, line) for first, last, line in _runtime_inserted.improvement_entries(normalized)}
     leading = text[: len(text) - len(text.lstrip())]
     first_line = len((leading + "x").splitlines()) - 1
     reflections = {index - first_line: line for index, line in _runtime_inserted.reflection_candidate_lines(text)}
+    starts: list[int] = []
     start = 0
     for index, line in enumerate(normalized.splitlines(keepends=True)):
+        starts.append(start)
         end = start + len(line)
-        preserved = line.lstrip().startswith(_PRESERVED_MARKERS) or (
-            _runtime_inserted.improvement_line(line.rstrip("\r\n")) in reported
-        )
-        reflection = reflections.get(index)
-        if (preserved or reflection is not None) and end > boundary:
-            if start < boundary:
-                prefix = normalized[:start]
-            kept.append(reflection if reflection is not None else line.rstrip("\r\n"))
+        first, found = improvements.get(index, (index, reflections.get(index)))
+        if (found is None and line.lstrip().startswith(_PRESERVED_MARKERS)) or (found is not None and found in line):
+            found = line.rstrip("\r\n")
+        if found is not None and end > boundary:
+            if starts[first] < boundary:
+                prefix = prefix[: starts[first]]
+            kept.append(found)
         start = end
     if not kept:
         return clipped

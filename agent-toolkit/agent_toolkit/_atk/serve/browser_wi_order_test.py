@@ -12,6 +12,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import (
     _AGENT_AWI,
     _DETAIL_MUTATION_CASES,
@@ -118,6 +119,7 @@ async def _submit(page: playwright.async_api.Page, operation: str) -> str:
 _REPORT = _FREE_FORM_UWI.replace("question_type: free-form", "question_type: report")
 
 
+@routed_responses
 @pytest.mark.parametrize(
     ("operation", "response", "reason", "kept"),
     [
@@ -166,6 +168,7 @@ async def test_failure_after_closing_the_detail_is_reported(
         await _expect(page.locator(case.field[0])).to_have_value(typed)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failure_is_shown_in_the_next_detail_and_remains_after_closing_it(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -208,6 +211,7 @@ async def _answer_then_hold_next(
     return detail, first, second
 
 
+@routed_responses
 @pytest.mark.parametrize("second_fails", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failure_remains_until_closed_when_another_operation_ends_later(
@@ -236,6 +240,7 @@ async def test_failure_remains_until_closed_when_another_operation_ends_later(
     await _expect(notice).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failure_arriving_during_the_next_operation_in_the_same_detail_is_reported(
     browser_harness: _BrowserHarness,
@@ -268,6 +273,7 @@ async def test_failure_arriving_during_the_next_operation_in_the_same_detail_is_
     await _expect(notice).to_contain_text("target.mdへ回答できませんでした。 保存先の失敗。書きかけは残っています")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_failure_in_the_detail_survives_an_unrelated_update(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -292,6 +298,7 @@ async def test_failure_in_the_detail_survives_an_unrelated_update(browser_harnes
     await _expect(page.locator("#operation-notice")).to_have_text("target.mdを保留しました。")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_inputs_are_usable_after_overlapping_operations_on_two_entries(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -307,6 +314,7 @@ async def test_inputs_are_usable_after_overlapping_operations_on_two_entries(bro
     await _expect(detail.locator("#priority-select")).to_be_enabled()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_only_the_entry_being_sent_is_locked(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
@@ -325,6 +333,7 @@ async def test_only_the_entry_being_sent_is_locked(browser_harness: _BrowserHarn
     await _expect(detail.locator("#detail-filename")).to_have_text("awi.md")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_reopened_entry_waits_for_its_answer_and_shows_the_result(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -468,6 +477,7 @@ async def _start_input(page: playwright.async_api.Page, name: str) -> playwright
     return page.locator(field)
 
 
+@routed_responses
 @pytest.mark.parametrize(
     ("operation", "typed", "result"),
     [
@@ -508,6 +518,7 @@ async def test_input_started_after_a_lost_response_stays_open_when_the_save_is_f
     await _expect(field).to_be_focused()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_input_started_while_reading_a_refused_entry_stays_open(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -530,6 +541,7 @@ async def test_input_started_while_reading_a_refused_entry_stays_open(browser_ha
     assert wi_entries.entry_state_of(path) == "inbox"
 
 
+@routed_responses
 @pytest.mark.parametrize("notified", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_retrying_a_confirmation_that_was_saved_shows_that_it_is_done(
@@ -577,6 +589,7 @@ async def test_decision_on_an_entry_closed_elsewhere_shows_its_state(
     await _expect(page.locator(f"#{action}-button")).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_reload_after_a_change_does_not_reuse_an_earlier_read(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -596,6 +609,7 @@ async def test_list_reload_after_a_change_does_not_reuse_an_earlier_read(browser
     await _expect(page.locator('.entry-select[data-key="added.md"]')).to_have_count(1)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_notice_reload_after_a_change_does_not_reuse_an_earlier_read(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
@@ -615,6 +629,7 @@ async def test_notice_reload_after_a_change_does_not_reuse_an_earlier_read(brows
     await page.wait_for_function("window.__wiState.knownEntryFilenames.has('added.md')", timeout=5000)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_change_during_opening_is_shown_in_the_detail(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page

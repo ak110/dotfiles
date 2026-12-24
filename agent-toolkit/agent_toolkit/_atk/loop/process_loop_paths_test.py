@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
-import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
@@ -29,11 +29,12 @@ class _Agents:
         self.remains = [supervisor_records.Remains(0)]
         self.disabled = 0
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def start(self, key: str, arguments: Mapping[str, Any], replaces: str | None = None) -> supervisor_records.Launch:
         known = [k for k, _ in self.launches]
         if key not in known:
             self.launches.append((key, dict(arguments)))
-        return supervisor_records.Launch("started", f"orch-{[k for k, _ in self.launches].index(key) + 1}")
+        number = [k for k, _ in self.launches].index(key) + 1
+        return supervisor_records.Launch("started", replaces or f"orch-{number}", f"conversation-{number}")
 
     def stop(self, session_id: str) -> None:
         self.stopped.append(session_id)
@@ -48,14 +49,6 @@ class _Agents:
         if self.turns:
             self.turns.pop(0)(session_id)
         return supervisor_records.Delivery.ACCEPTED
-
-    def release_predecessor(self, session_id: str) -> bool:
-        self.stop(session_id)
-        return True
-
-    def take_over_children(self, predecessor: str) -> str | None:
-        del predecessor
-        return None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         supervisor = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
@@ -72,6 +65,9 @@ class _Agents:
 
     def claude_recovered(self, limit_type: str | None, since: float) -> bool:
         return False
+
+    def vacancy(self) -> contextlib.AbstractContextManager[bool]:
+        return contextlib.nullcontext(False)
 
     def publishing_place(self) -> bool:
         return True
@@ -234,37 +230,6 @@ def test_drain_stops_the_run_after_the_work_and_the_next_run_starts_normally(
     assert code == 0 and len(agents.launches) == 2 and "続ける" in agents.sent[-1][1]
 
 
-def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agents, capsys: pytest.CaptureFixture[str]) -> None:
-    state_dir = runner.root().parent.parent
-    loop = state_dir / "process-loop"
-    for name in ("judgments", "reports", "requests", "responses", "inbox", "supervisor/inbox/sent"):
-        (loop / name).mkdir(parents=True)
-        (loop / name / "old.json").write_text("{}", encoding="utf-8")
-    for name in ("events.jsonl", "cursor.json", "wait.log", "run.lock", "runner.json"):
-        (loop / name).write_text("", encoding="utf-8")
-    (loop / "state.json").write_text(json.dumps({"scheduler_id": "scheduler-1"}), encoding="utf-8")
-    (state_dir / "process-loop-ownership" / "rounds").mkdir(parents=True)
-    for name in ("process-loop.s7-trial1", "process-loop-predecessors"):
-        (state_dir / name).mkdir()
-    for name in ("alerts.log", "inspection.log", "review.log", "schedule-baseline.json", "schedule.json", "schedule.lock"):
-        (state_dir / f"process-loop-{name}").write_text("", encoding="utf-8")
-    current = [loop / "service.lock", loop / "lanes" / "lane-01" / "selection.yaml", loop / "publications" / "p" / "a.md"]
-    for path in current:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
-
-    agents.turns.append(lambda session_id: _atk(["wi", "process-loop", "stop"], capsys))
-    code, out = _atk(["wi", "process-loop", "run"], capsys)
-
-    assert code == 0 and "スーパーバイザーを止める" in out
-    assert sorted(path.name for path in loop.iterdir()) == ["lanes", "publications", "service.lock", "supervisor"]
-    assert not [path.name for path in state_dir.iterdir() if path.name.startswith("process-loop") and path != loop]
-    assert all(path.exists() for path in current)
-    assert not (runner.root() / "inbox").exists(), "tellの旧受付箱も消す"
-    state = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))
-    assert state["legacy_scheduler_id"] == "scheduler-1"
-
-
 def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     agents: _Agents, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -319,16 +284,13 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
         "エージェント種別の判定は呼出元のまま"
     )
     assert [key for key, _ in agents.launches] == ["orchestrator:0", "orchestrator:1"]
-    assert [session for session, _ in agents.sent] == ["orch-1", "orch-2"]
-    successor_text = agents.sent[1][1]
-    assert "交代: 前任 orch-1 から引き継いだ（理由: オーケストレーターの求め）" in successor_text
-    note_path = re.search(r"引き継ぎ（起動の依頼に載せた記録）: (\S+)", successor_text)
-    assert note_path is not None and pathlib.Path(note_path.group(1)).read_text(encoding="utf-8") == "lane-02はCI待ち"
-    assert "worker-2" in successor_text and intake_status.unsorted_count() == 1
+    assert [session for session, _ in agents.sent] == ["orch-1", "orch-1"], "交代の後も宛先は変わらない"
+    assert "worker-2" in agents.sent[1][1] and intake_status.unsorted_count() == 1
     successor_prompt = agents.launches[1][1]["prompt"]
+    assert "前任 orch-1 から交代した（理由: オーケストレーターの求め）" in successor_prompt
     assert "lane-02はCI待ち" in successor_prompt, "引き継ぎの全文を起動の依頼で渡す"
     assert "improvement-intake -- list" in successor_prompt and "処置済み" in successor_prompt
-    assert agents.stopped == ["orch-1"]
+    assert not agents.stopped, "会話を替えるだけで、担当は破棄しない"
 
 
 def test_a_new_distribution_restarts_the_supervisor_through_the_launcher(

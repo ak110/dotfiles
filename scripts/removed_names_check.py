@@ -7,12 +7,16 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import dataclasses
+import functools
+import gc
 import os
 import pathlib
 import re
 import subprocess
 import sys
+from collections.abc import Generator
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
@@ -23,6 +27,8 @@ _ATTRIBUTE_CALLS = frozenset({"setattr", "getattr", "hasattr", "delattr", "objec
 _FIXTURE_STRING_CALLS = frozenset({"getfixturevalue", "usefixtures"})
 _MAX_CANDIDATES_PER_NAME = 5
 _MAX_CANDIDATE_NAMES = 20
+_WORD = re.compile(rb"[A-Za-z0-9_]+")
+_BINARY_PROBE_BYTES = 8000
 _PLUGIN_OPTION = re.compile(r'"-p",\s*"([\w.]+)"')
 
 
@@ -188,6 +194,25 @@ def _fixture_still_provided(root: pathlib.Path, relative: str, after: ast.Module
     return False
 
 
+def _blobs(root: pathlib.Path, specs: list[str]) -> dict[str, bytes]:
+    output = git_command.run(
+        ["cat-file", "--batch", "-z"],
+        root,
+        capture_output=True,
+        check=True,
+        input=b"".join(os.fsencode(spec) + b"\0" for spec in specs),
+        timeout=_QUERY_TIMEOUT_SECONDS,
+    ).stdout
+    blobs: dict[str, bytes] = {}
+    position = 0
+    for spec in specs:
+        header_end = output.index(b"\n", position)
+        size = int(output[position:header_end].rsplit(b" ", 1)[1])
+        blobs[spec] = output[header_end + 1 : header_end + 1 + size]
+        position = header_end + size + 2
+    return blobs
+
+
 def removed_names(root: pathlib.Path, base: str, report: Report) -> list[Removed]:
     changes = _git(
         root, "diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", "--diff-filter=DMT", base, "HEAD", "--", "*.py"
@@ -196,14 +221,19 @@ def removed_names(root: pathlib.Path, base: str, report: Report) -> list[Removed
     modules: dict[str, str] = {}
     listing = _git(root, "ls-tree", "-r", "-z", "--name-only", base).stdout.split(b"\0")
     base_packages = frozenset(os.fsdecode(name) for name in listing if name.endswith(b"__init__.py"))
-    for status, name in zip(changes[::2], changes[1::2], strict=False):
-        relative = os.fsdecode(name)
-        before = _parse(_git(root, "show", f"{base}:{relative}").stdout, f"{base}:{relative}", report)
+    changed = [(status, os.fsdecode(name)) for status, name in zip(changes[::2], changes[1::2], strict=False)]
+    blobs = _blobs(
+        root,
+        [f"{base}:{relative}" for _, relative in changed]
+        + [f"HEAD:{relative}" for status, relative in changed if status != b"D"],
+    )
+    for status, relative in changed:
+        before = _parse(blobs[f"{base}:{relative}"], f"{base}:{relative}", report)
         if before is None:
             continue
         after: ast.Module | None = ast.Module(body=[], type_ignores=[])
         if status != b"D":
-            after = _parse(_git(root, "show", f"HEAD:{relative}").stdout, f"HEAD:{relative}", report)
+            after = _parse(blobs[f"HEAD:{relative}"], f"HEAD:{relative}", report)
         if after is None:
             continue
         old_names, old_attributes, _ = definitions(before)
@@ -244,6 +274,22 @@ class _Bindings:
     imported_names: set[str] = dataclasses.field(default_factory=set)
     other_names: set[str] = dataclasses.field(default_factory=set)
     matching: set[tuple[int, str]] = dataclasses.field(default_factory=set)
+
+
+@dataclasses.dataclass
+class _File:
+    tree: ast.Module
+    walks: dict[frozenset[tuple[int, str]], list[tuple[ast.AST, frozenset[str]]]] = dataclasses.field(default_factory=dict)
+
+    @functools.cached_property
+    def imports(self) -> list[ast.Import | ast.ImportFrom]:
+        return [node for node in ast.walk(self.tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
+
+    def walk(self, matching: set[tuple[int, str]]) -> list[tuple[ast.AST, frozenset[str]]]:
+        key = frozenset(matching)
+        if key not in self.walks:
+            self.walks[key] = _walk_with_shadows(self.tree, matching)
+        return self.walks[key]
 
 
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
@@ -318,16 +364,16 @@ def _walk_with_shadows(tree: ast.Module, matching: set[tuple[int, str]]) -> list
     return result
 
 
-def _bindings(tree: ast.Module, file_module: str, target: Removed) -> _Bindings:
+def _bindings(file: _File, file_module: str, target: Removed) -> _Bindings:
     bindings = _Bindings()
     parent, _, leaf = target.module.rpartition(".")
-    for node in ast.walk(tree):
+    for node in file.imports:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == target.module and alias.asname:
                     bindings.module_aliases.add(alias.asname)
                     bindings.matching.add((alias.lineno, alias.asname))
-        elif isinstance(node, ast.ImportFrom):
+        else:
             source = _resolve_from(file_module, node)
             for alias in node.names:
                 local = alias.asname or alias.name
@@ -357,15 +403,15 @@ def _call_name(node: ast.Call) -> str | None:
     return function.attr if isinstance(function, ast.Attribute) else function.id if isinstance(function, ast.Name) else None
 
 
-def _blocking_lines(tree: ast.Module, file_module: str, target: Removed, *, fixture_scope: bool) -> set[int]:
-    bindings = _bindings(tree, file_module, target)
+def _blocking_lines(file: _File, file_module: str, target: Removed, *, fixture_scope: bool) -> set[int]:
+    bindings = _bindings(file, file_module, target)
     holders = bindings.owner_aliases if target.owner else bindings.module_aliases
     usable = bindings.imported_names - bindings.other_names
     if target.kind == "型別名へ置換":
         lines: set[int] = set()
         if file_module == target.module and target.name not in bindings.other_names:
             usable = usable | {target.name}
-        for node, shadowed in _walk_with_shadows(tree, bindings.matching):
+        for node, shadowed in file.walk(bindings.matching):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
@@ -381,7 +427,9 @@ def _blocking_lines(tree: ast.Module, file_module: str, target: Removed, *, fixt
                 lines.add(func.end_lineno or func.lineno)
         return lines
     lines = set(bindings.imported_lines)
-    for node, shadowed in _walk_with_shadows(tree, bindings.matching):
+    if not (holders or usable or bindings.module_aliases or fixture_scope):
+        return lines
+    for node, shadowed in file.walk(bindings.matching):
         visible = holders - shadowed
         if isinstance(node, ast.Attribute) and node.attr == target.name:
             value = node.value
@@ -432,14 +480,25 @@ def _in_fixture_scope(root: pathlib.Path, target: Removed, relative: str, tree: 
     return True
 
 
-def _grep(root: pathlib.Path, name: str) -> dict[str, list[tuple[int, str]]]:
-    result = _git(root, "grep", "-n", "-w", "-F", "-I", "--full-name", "-z", "-e", name, "--", ".", check=False)
-    if result.returncode not in (0, 1):
-        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
-    hits: dict[str, list[tuple[int, str]]] = {}
-    for line in result.stdout.decode("utf-8", errors="replace").splitlines():
-        path, number, text = line.split("\0", 2)
-        hits.setdefault(path, []).append((int(number), text.strip()))
+def _occurrences(root: pathlib.Path, names: set[str]) -> dict[str, dict[str, list[tuple[int, str]]]]:
+    """改名の多い変更では名前が1000件を超え、1件ずつ検索すると約10分、まとめて検索しても1分を超える。
+    pyfltr: allow-comment(判断の理由)
+    """
+    hits: dict[str, dict[str, list[tuple[int, str]]]] = {name: {} for name in names}
+    if not names:
+        return hits
+    wanted = {name.encode(): name for name in names}
+    for raw in _git(root, "ls-files", "-z").stdout.split(b"\0"):
+        relative = os.fsdecode(raw)
+        path = root / relative
+        if not raw or path.is_symlink() or not path.is_file():
+            continue
+        content = path.read_bytes()
+        if b"\0" in content[:_BINARY_PROBE_BYTES] or wanted.keys().isdisjoint(_WORD.findall(content)):
+            continue
+        for number, line in enumerate(content.split(b"\n"), 1):
+            for word in wanted.keys() & set(_WORD.findall(line)):
+                hits[wanted[word]].setdefault(relative, []).append((number, line.decode("utf-8", errors="replace").strip()))
     return hits
 
 
@@ -458,22 +517,41 @@ def _may_bind(root: pathlib.Path, relative: str, target: Removed, sources: dict[
     return target.module.rpartition(".")[2] in sources[relative]
 
 
+@contextlib.contextmanager
+def _collector_paused() -> Generator[None]:
+    """大量の構文木を保持する間にGCが何度も走査し、所要が2倍近くになるため止める。
+    pyfltr: allow-comment(判断の理由)
+    """
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
+@_collector_paused()
 def check(root: pathlib.Path, base: str) -> Report:
     report = Report()
-    trees: dict[str, ast.Module | None] = {}
+    files: dict[str, _File | None] = {}
     sources: dict[str, str] = {}
-    for target in removed_names(root, base, report):
+    targets = removed_names(root, base, report)
+    found = _occurrences(root, {target.name for target in targets})
+    for target in targets:
         dotted = re.compile(rf"(?<![\w./]){re.escape(target.label)}(?!\w)")
         blocking: list[str] = []
         candidates: list[str] = []
-        for relative, hits in sorted(_grep(root, target.name).items()):
+        for relative, hits in sorted(found[target.name].items()):
             lines: set[int] = set()
             if relative.endswith(".py") and _may_bind(root, relative, target, sources):
-                tree = trees[relative] if relative in trees else trees.setdefault(relative, _parse_file(root / relative))
-                if tree is not None:
+                if relative not in files:
+                    tree = _parse_file(root / relative)
+                    files[relative] = _File(tree) if tree is not None else None
+                if (file := files[relative]) is not None:
                     file_module = module_name(root, relative)
-                    scope = target.kind == "fixture" and _in_fixture_scope(root, target, relative, tree)
-                    lines = _blocking_lines(tree, file_module, target, fixture_scope=scope)
+                    scope = target.kind == "fixture" and _in_fixture_scope(root, target, relative, file.tree)
+                    lines = _blocking_lines(file, file_module, target, fixture_scope=scope)
             if target.kind == "型別名へ置換":
                 hit_map = dict(hits)
                 if lines and relative not in sources:
@@ -487,11 +565,12 @@ def check(root: pathlib.Path, base: str) -> Report:
                         blocking.append(f"{relative}:{number}: {text}")
             else:
                 for number, text in hits:
-                    entry = f"{relative}:{number}: {text}"
-                    (blocking if number in lines or dotted.search(text) else candidates).append(entry)
+                    blocks = number in lines or dotted.search(text)
+                    if blocks or target.kind != "import":
+                        (blocking if blocks else candidates).append(f"{relative}:{number}: {text}")
         if blocking:
             report.blocking[target] = blocking
-        if candidates and target.kind not in {"import", "型別名へ置換"}:
+        if candidates:
             report.candidates[target] = candidates
     return report
 

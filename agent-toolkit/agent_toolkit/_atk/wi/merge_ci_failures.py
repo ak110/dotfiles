@@ -5,7 +5,7 @@ import subprocess
 import time
 from collections.abc import Callable, Sequence
 
-from agent_toolkit._atk import wait_ci_forge
+from agent_toolkit._atk import commit_ci, wait_ci_forge
 from agent_toolkit._atk.wait_ci_records import JobRecord, RunListError, RunRecord
 from agent_toolkit._common import network_retry, process_tree
 
@@ -13,7 +13,7 @@ _MAX_JOBS = 3
 _MAX_NAMES = 10
 _PYTEST_FAILED = re.compile(r"(?:^|\s)(?:FAILED|ERROR) (\S+::\S+)")
 _PYFLTR_FAILED = re.compile(r'"command":"([^"]+)"[^\n]*?"status":"failed"')
-_NOT_FAILED = frozenset({"success", "skipped", "neutral"})
+_FAILED = frozenset({commit_ci.State.FAILURE, commit_ci.State.HELD, commit_ci.State.CANCELLED})
 
 
 def failed_names(log: str) -> list[str]:
@@ -26,7 +26,7 @@ def failed_names(log: str) -> list[str]:
 
 
 def _github_log(location: str, job: JobRecord, timeout: float) -> str:
-    target = wait_ci_forge._parse_repository(location)
+    target = wait_ci_forge.parse_repository(location)
     repo = target.project_path if target.hostname in (None, "github.com") else f"{target.hostname}/{target.project_path}"
     result = network_retry.retry_result(
         lambda remaining: process_tree.run_with_timeout(
@@ -49,11 +49,11 @@ def describe(
 ) -> str:
     failed_jobs: list[JobRecord] = []
     for run in runs:
-        if run.get("status") != "completed" or run.get("conclusion") in _NOT_FAILED:
+        if commit_ci.run_state(run) not in _FAILED:
             continue
         try:
             failed_jobs.extend(
-                job for job in jobs_of(location, run, timeout) if job.get("conclusion") not in (*_NOT_FAILED, None)
+                job for job in jobs_of(location, run, timeout) if commit_ci.conclusion_state(job.get("conclusion")) in _FAILED
             )
         except RunListError, OSError, subprocess.SubprocessError:
             continue

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import dataclasses
 import datetime
 import re
@@ -24,6 +25,7 @@ class Session:
     status: str | None = "running"
     quota: quota_failure.Failure | None = None
     turn: int = 1
+    conversation: int = 1
     payg: bool = False
 
 
@@ -62,12 +64,15 @@ class World:
         self.sessions: dict[str, Session] = {}
         self.keys: dict[str, str] = {}
         self.hidden: set[str] = set()
+        self.replacing: dict[str, str | None] = {}
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
         self.rows: dict[str, Row] = {}
         self.wake_deliveries: dict[str, int] = {}
         self.overlapping_wake = False
         self.conflicting_launch = False
+        self.seen_running: set[str] = set()
+        self.replaced_resumed = False
         self.supervisor_id = ""
         self.choices: Choices | None = None
         self.excluded: list[str] = []
@@ -100,30 +105,57 @@ class World:
         return options[0] if self.choices is None else self.choices.pick(label, options)
 
     def _launch(self, key: str) -> str:
-        session = f"s{len(self.sessions)}"
-        self.sessions[session] = Session(key.partition(":")[0], payg=self.payg_requests.get(key, False))
+        role, payg = key.partition(":")[0], self.payg_requests.get(key, False)
+        session = self.replacing.get(key)
+        if session is None:
+            session = f"s{len(self.sessions)}"
+            self.conflicting_launch |= role == "orchestrator" and any(
+                other.role == role and other.status is not None for other in self.sessions.values()
+            )
+            self.sessions[session] = Session(role, payg=payg)
+        else:
+            self.sessions[session] = Session(role, payg=payg, conversation=self.sessions[session].conversation + 1)
         self.keys[key] = session
         return session
 
-    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+    def _fail(self, key: str) -> None:
+        self.keys[key] = "failed"
+        previous = self.sessions.get(self.replacing.get(key) or "")
+        if previous is not None and previous.status == "running":
+            previous.status, previous.quota = "interrupted", None
+
+    def _replaced(self, predecessor: str | None) -> str | None:
+        if predecessor is None or self.sessions[predecessor].status is None:
+            return None
+        result = self._pick("replace", "conversation", "agent", "unclosed")
+        if result == "conversation":
+            return predecessor
+        if result == "unclosed":
+            raise OSError("前任を破棄できたか確かめられない")
+        self.stop(predecessor)
+        return None
+
+    def start(self, key: str, arguments: Mapping[str, Any], replaces: str | None = None) -> supervisor_records.Launch:
         self.excluded = list(arguments.get("excluded_engines") or ())
         known = self.keys.get(key)
         self.new_work |= known is None and self.draining and key.startswith("audit:")
         if known is None and key.startswith("audit:"):
-            self._check_audit_payg(key, list(arguments.get("payg_only_engines") or ()))
+            self._check_audit_payg(list(arguments.get("payg_only_engines") or ()))
         if known is None:
-            if key.startswith("orchestrator:"):
-                self.conflicting_launch |= any(
-                    row.state == Delivery.WAITING and self.sessions[row.session].status is not None
-                    for row in self.rows.values()
-                )
+            pending = None if self.state is None else self.state.pending_handoff
+            self.replaced_resumed |= (
+                replaces in self.seen_running
+                and pending is not None
+                and pending.get("kind") == supervisor_records.HANDOFF_USAGE
+            )
+            self.replacing[key] = self._replaced(replaces)
             options = ("started", "pending", "pending-running", "failed", "quota", "refused", "lost-response")
             skipped = list(arguments.get("excluded_engines") or ())
             if key.startswith("orchestrator:") and skipped and not self.other_candidate:
                 options += ("caller-excluded",)
             result = self._pick(f"start {key}", *options)
             if result == "caller-excluded":
-                self.keys[key] = "failed"
+                self._fail(key)
                 reasons = [{"engine": engine, "reason": "呼出元が外した"} for engine in skipped]
                 return supervisor_records.Launch("failed", failure={"kind": "no_candidates", "excluded": reasons})
             if result == "refused":
@@ -133,7 +165,7 @@ class World:
                 self._launch(key)
                 raise ValueError("起動の記録を照会できない")
             if result in ("failed", "quota"):
-                self.keys[key] = "failed"
+                self._fail(key)
                 return supervisor_records.Launch("failed", failure=self._quota_failure() if result == "quota" else None)
             if result == "pending":
                 self.keys[key] = "pending"
@@ -152,7 +184,7 @@ class World:
             if result == "pending":
                 return supervisor_records.Launch("pending")
             if result == "failed":
-                self.keys[key] = "failed"
+                self._fail(key)
                 return supervisor_records.Launch("failed")
             return supervisor_records.Launch("started", self._launch(key))
         if key in self.hidden:
@@ -161,12 +193,11 @@ class World:
             self.hidden.discard(key)
         return supervisor_records.Launch("started", known)
 
-    def _check_audit_payg(self, key: str, payg: list[str]) -> None:
+    def _check_audit_payg(self, payg: list[str]) -> None:
         assert self.state is not None
-        abandoned = key in self.state.audit_abandoned
-        expected = [] if abandoned else supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
+        expected = supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
         self.wrong_audit_payg |= payg != expected
-        AUDIT_PAYG_SUBMISSIONS["見限り" if abandoned else ("従量課金あり" if payg else "従量課金なし")] += 1
+        AUDIT_PAYG_SUBMISSIONS["従量課金あり" if payg else "従量課金なし"] += 1
 
     def _quota_failure(self) -> dict[str, Any]:
         release = datetime.datetime.fromtimestamp(self.now + _GUARD_RELEASE, datetime.UTC).isoformat()
@@ -183,13 +214,16 @@ class World:
         self.sessions[session_id].status = None
 
     def info(self, session_id: str) -> sv.SessionInfo:
+        self.seen_running.discard(session_id)
         if self._pick("info", "ok", "unreachable") == "unreachable":
             return sv.SessionInfo(sv.UNREACHABLE)
         session = self.sessions[session_id]
+        if session.status == "running" and session.quota is None:
+            self.seen_running.add(session_id)
         return sv.SessionInfo(
             session.status,
             quota=session.quota,
-            started_at=str(session.turn),
+            started_at=f"{session.conversation}-{session.turn}",
             engine="claude",
             connection="payg" if session.payg else "subscription",
         )
@@ -244,16 +278,6 @@ class World:
         if result in ("accepted", "unconfirmed-received"):
             for ident in self._receive(row.session, row.text):
                 self.wake_deliveries[ident] = self.wake_deliveries.get(ident, 0) + 1
-
-    def release_predecessor(self, session_id: str) -> bool:
-        if self._pick("release", "released", "failed") == "failed":
-            return False
-        self.stop(session_id)
-        return True
-
-    def take_over_children(self, predecessor: str) -> str | None:
-        del predecessor
-        return "service_unreachable" if self._pick("take_over", "done", "failed") == "failed" else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
@@ -310,6 +334,9 @@ class World:
         elif self.claude_unchecked_since is None:
             self.claude_unchecked_since = self.now
 
+    def vacancy(self) -> contextlib.AbstractContextManager[bool]:
+        return contextlib.nullcontext(False)
+
     def publishing_place(self) -> bool:
         return True
 
@@ -337,6 +364,23 @@ class World:
 
     def launch_status(self, key: str) -> supervisor_records.Launch:
         return self.start(key, {}) if key in self.keys else supervisor_records.Launch("failed")
+
+    def withdraw(self, key: str, reason: str) -> bool:
+        del reason
+        if self.keys.get(key, "pending") != "pending":
+            return False
+        result = self._pick("withdraw", "withdrawn", *(("taken",) if key in self.keys else ()), "refused")
+        if result == "refused":
+            raise OSError("担当のDBへ書き込めない")
+        if result == "taken":
+            self._launch(key)
+            self.hidden.add(key)
+            return False
+        self.keys[key] = "failed"
+        return True
+
+    def retire(self, key: str) -> None:
+        raise AssertionError(key)
 
     def drain_remains(self) -> supervisor_records.Remains:
         if self._pick("remains", "ok", "unreachable") == "unreachable":
@@ -409,7 +453,16 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
     if not any(entry["row"]["session_id"] == "worker" for entry in world.entries):
         found["担当の失敗"] = worker("failed")
         found["担当の正常な終了"] = worker("completed")
+
+    def resume(session_id: str) -> Callable[[World], None]:
+        def act(target: World) -> None:
+            target.sessions[session_id].quota = None
+
+        return act
+
     for session_id, session in world.sessions.items():
+        if session.status == "running" and session.quota is not None:
+            found[f"{session_id}が解除で再開"] = resume(session_id)
         if session.status != "running" or session.quota is not None:
             continue
         found[f"{session_id}({session.role})のturnの完了"] = finish(session_id, "completed")

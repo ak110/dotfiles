@@ -27,7 +27,7 @@ _PLUGIN = _DRIVER.parents[2]
 
 @pytest.mark.asyncio
 async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
-    replace = atomic_file._replace
+    replace = atomic_file.replace_file
     observed = []
 
     def observe(source, destination):
@@ -37,7 +37,7 @@ async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
             (tmp_path / "serve.release").touch()
         replace(source, destination)
 
-    monkeypatch.setattr(atomic_file, "_replace", observe)
+    monkeypatch.setattr(atomic_file, "replace_file", observe)
     unrelated = watchdog.observers.Observer()
     unrelated.start()
     try:
@@ -78,7 +78,7 @@ def _wait(
     *,
     observed: _ObservedProcess | None = None,
 ) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 90
     while not path.exists():
         returncode = process.poll()
         if returncode is not None:
@@ -193,7 +193,7 @@ def test_observed_wait_reports_owned_process_and_streams(
             error = RuntimeError
         else:
             _wait(ready, probe.process, observed=probe)
-            clock = mock.Mock(monotonic=mock.Mock(side_effect=[0.0, 31.0]))
+            clock = mock.Mock(monotonic=mock.Mock(side_effect=[0.0, 91.0]))
             monkeypatch.setattr(sys.modules[__name__], "time", clock)
             error = TimeoutError
         with pytest.raises(error) as captured:

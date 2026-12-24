@@ -16,13 +16,9 @@ optional_inputs:
 - 統合先worktree
 - 統合先branch
 - 固有指示
-- 上流投入結果
 - 再開位置
 - レビュー指摘管理表
-- レビュー参考意見
 - CI記録
-- 環境構築
-- 先行調査記録
 - 対象WI
 - 実装範囲
 required_inputs_when:
@@ -42,8 +38,6 @@ continuations:
 - instruction: レビュー指摘の対応をせよ
   required:
   - レビュー指摘管理表
-  optional:
-  - レビュー参考意見
   path_lists:
   - レビュー指摘管理表
 startup_documents:

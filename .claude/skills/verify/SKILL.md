@@ -24,7 +24,7 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 ## 起動
 
 1. `<S>`と`<E>`を作る。
-   `<S>`はGitのリポジトリを含むため、run-commandsの一時領域の選択に従い、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
+   `<S>`は、セッションのmanaged-tempの中に`mktemp -d '<managed-temp>/verify-atk-XXXXXXXX'`で作る。
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
    `<S>`に、隔離したホーム（`<S>/home`）、private-notesとその送り先の裸のリポジトリ、git設定を作り、`<E>`とuv・miseの位置を`<S>/sandbox.json`へ記録する。

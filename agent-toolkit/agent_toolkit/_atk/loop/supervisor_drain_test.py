@@ -111,8 +111,6 @@ def test_unconfirmed_audit_is_settled_without_a_new_launch(tmp_path: pathlib.Pat
     supervisor, orchestrator = _draining(tmp_path, ops, _IDLE)
     supervisor.state.audit_launching = True
     supervisor.state.audit_started_at = NOW
-    supervisor.state.audit_abandoned = {"audit:9": NOW}
-    supervisor.state.abandoned = {"orchestrator:9": NOW}
     before = list(ops.launches)
     ops.status[orchestrator] = "completed"
     assert supervisor.step(NOW + 10, "gen-1") == "stop", "受付に記録のない起動は、待たずに失敗とする"
@@ -158,7 +156,7 @@ def test_restart_and_rotation_keep_the_drain(tmp_path: pathlib.Path, ops: FakeOp
     restarted = sv.Supervisor(supervisor.directory, ops)
     ops.status[orchestrator] = "failed"
     restarted.step(NOW + 20, "gen-1")
-    assert restarted.state.orchestrator != orchestrator
+    assert restarted.state.generation == 2
     assert "## 終了待ち" in ops.contracts[-1], "後任も終了待ちを引き継ぐ"
     assert restarted.state.drain is not None
 

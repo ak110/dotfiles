@@ -53,6 +53,11 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             f"{head} 前の伝言（{carried}）が{item.get('session')}へ渡ったか確かめられなかった。送り直していない。"
             f"処置した伝言IDと状態を確かめ、処置していない項目だけを処置する。本文 {item.get('body') or '（残っていない）'}"
         )
+    if "vacancy" in item:
+        return (
+            f"{head} 満員で断られていた担当を始められる空きができた。その時に始めたい順に、断られるまで続けて頼む。"
+            "断られたら、また空いた時に知らせる（断られるまで頼まずに残した仕事は、空いても知らされない）。"
+        )
     if "lost" in item:
         return (
             f"{head} 待機記録が古い行を畳んだため、"
@@ -195,10 +200,10 @@ def _summary(item: PendingItem, text: str) -> str:
         delta = "前回不明" if before is None else f"{value - before:+d}"
         return f"{key}{value}件（{delta}）"
 
-    summary = "、".join(change(key) for key in ("放置", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
+    summary = "、".join(change(key) for key in ("放置", "要対応", "未割当通常", "未割当マージ用"))
     attention = (
-        "放置・要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。"
-        if any((counts.get(key) or 0) > 0 for key in ("放置", "要対応", "観測期限"))
+        "放置・要対応は前回と同数でも全文から項目ごとに処置する。"
+        if any((counts.get(key) or 0) > 0 for key in ("放置", "要対応"))
         else ""
     )
     return f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n  全文を読む: {attention}対象ごとの根拠は要約に含まない。"

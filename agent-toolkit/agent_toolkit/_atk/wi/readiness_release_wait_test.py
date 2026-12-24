@@ -6,7 +6,7 @@ import time
 import pytest
 
 from agent_toolkit._atk.loop import selection, snapshot
-from agent_toolkit._atk.wi import deferred_merge, listing, readiness
+from agent_toolkit._atk.wi import listing, readiness, release_wait
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing import wi_entry_files
 
@@ -132,5 +132,35 @@ def test_repeated_listing_does_not_run_git(
     notes = _queue(tmp_path, [git.git_output(repo, "rev-parse", "HEAD")])
     monkeypatch.setattr(time, "monotonic", lambda: 0.0)
     before = readiness.calculate_readiness(notes, None)
-    monkeypatch.setattr(deferred_merge.git_command, "run", lambda *_args, **_kwargs: pytest.fail("gitを起動した"))
+    monkeypatch.setattr(release_wait.git_command, "run", lambda *_args, **_kwargs: pytest.fail("gitを起動した"))
     assert readiness.calculate_readiness(notes, None) == before
+
+
+def test_missing_commit_is_not_fetched_from_a_partial_clone(tmp_path: pathlib.Path, repo: pathlib.Path) -> None:
+    provider = git.init_repository(tmp_path / "provider", initial_branch="main", commit_message="リモートだけの実装")
+    git.run_git(provider, "config", "uploadpack.allowFilter", "true")
+    git.run_git(repo, "remote", "add", "cache", provider.as_uri())
+    git.run_git(repo, "config", "remote.cache.promisor", "true")
+    git.run_git(repo, "config", "remote.cache.partialclonefilter", "blob:none")
+    missing = git.git_output(provider, "rev-parse", "HEAD")
+    assert _reason(_queue(tmp_path, [missing])) == readiness.RELEASE_WAIT
+    assert git.run_git(repo, "--no-lazy-fetch", "cat-file", "-e", missing, check=False).returncode
+
+
+@pytest.mark.parametrize("view", ["replace", "grafts"])
+def test_publication_is_judged_by_the_committed_parentage(tmp_path: pathlib.Path, view: str) -> None:
+    repo = git.init_repository(tmp_path / "repo", initial_branch="main", commit_message="分岐点")
+    base = git.git_output(repo, "rev-parse", "HEAD")
+    git.run_git(repo, "switch", "-c", "side")
+    separate = git.commit_all(repo, "別系統")
+    git.run_git(repo, "switch", "main")
+    main = git.commit_all(repo, "統合先")
+    _publish(repo, "main", main)
+    if view == "replace":
+        git.run_git(repo, "replace", "--graft", main, base, separate)
+    else:
+        (repo / ".git" / "info" / "grafts").write_text(f"{main} {base} {separate}\n", encoding="ascii")
+        git.run_git(repo, "config", "advice.graftFileDeprecated", "false")
+    git.run_git(repo, "merge-base", "--is-ancestor", separate, main)
+    assert release_wait.awaits_release(repo, (separate,), base_branch="main")
+    assert not release_wait.awaits_release(repo, (base,), base_branch="main")

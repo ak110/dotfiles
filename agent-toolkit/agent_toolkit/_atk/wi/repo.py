@@ -8,7 +8,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.constants import WI_STATES, unrepairable_entry_next_action
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.next_action import for_error, recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
@@ -427,7 +427,7 @@ def append_entry(
                 dry_run=dry_run,
             )
         except ValueError as error:
-            raise WebInputError(str(error), next_action="添付と追記内容を確認し、原因を除いて再実行する") from error
+            raise WebInputError(str(error), next_action=for_error(error, hint="添付と追記内容も確かめる")) from error
 
     if dry_run:
         save(_entry_in_directory(private_notes, directory, filename))

@@ -1,7 +1,7 @@
 """process-loopのスーパーバイザー（`atk wi process-loop run`）の常駐プロセス。
 
 スーパーバイザーはオーケストレーターのセッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop.md`）。
-記録は状態領域の`process-loop/supervisor/`に置く。旧スケジューラーの記録（`process-loop/`直下）は、起動時に`scheduler_id`だけを移して消す（`retention.py`）。
+記録は状態領域の`process-loop/supervisor/`に置く。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
@@ -28,11 +28,19 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
+from agent_toolkit._atk import (
+    codex_connection,
+    lane_records,
+    launch_admission_port,
+    outcome,
+    publisher,
+    runner_records_port,
+)
 from agent_toolkit._atk.loop import (
     children,
     launches,
@@ -47,11 +55,11 @@ from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_st
 from agent_toolkit._atk.loop_state.state_file import read_heartbeat
 from agent_toolkit._common import (
     agents_db,
+    agents_replacement,
     display_time,
     plugin_environment,
     process_tree,
     session_registry,
-    state_paths,
 )
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.atomic_file import atomic_write
@@ -68,6 +76,7 @@ _RESTART_LOCK_SECONDS = 30.0
 _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
 _GENERATION_SECONDS = 120.0
+_TAKE_OVER_ATTEMPTS = 3
 
 
 def _claim_publishers() -> None:
@@ -150,9 +159,8 @@ def published_root(running: pathlib.Path) -> pathlib.Path | None:
 
 
 def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
-    if os.name == "nt":
-        return [plugin_root / "scripts" / "atk.cmd"]
-    return [plugin_root / "scripts" / "launch.py", plugin_root / "agent_toolkit" / "atk.py"]
+    names = ["scripts/launch.py", "agent_toolkit/atk.py", *(["scripts/atk.cmd"] if os.name == "nt" else [])]
+    return [plugin_root / name for name in names]
 
 
 def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
@@ -173,9 +181,11 @@ def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
     Windowsの`os.execv`は新しいプロセスを起こして今のプロセスを終えるため、親が残らず、通常のランチャーを使う。
     pyfltr: allow-comment(外部制約)
     """
-    if os.name == "nt":
-        return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
     script = plugin_root / "agent_toolkit" / "atk.py"
+    if os.name == "nt":
+        if plugin_environment.native_launcher() is None:
+            return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
+        return plugin_environment.launch_tool_command(plugin_root, "--prepare-if-missing", str(script), *arguments)
     launch = plugin_root / "scripts" / "launch.py"
     return [str(plugin_environment.base_python()), str(launch), "--prepare-if-missing", str(script), *arguments]
 
@@ -208,15 +218,52 @@ class AgentsOperations:
         self._reported_usage_wait: tuple[str, str, str] | None = None
         self._commands: dict[str, subprocess.Popen[bytes]] = {}
 
-    def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
-        launch = launches.ensure(self.supervisor_id, key, lambda: self._submission(arguments), self.directory / "launch")
-        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+    def start(
+        self, key: str, arguments: supervisor_records.LaunchArguments, replaces: str | None = None
+    ) -> supervisor_records.Launch:
+        launch = launches.ensure(
+            self.supervisor_id,
+            key,
+            lambda replaced: self._submission(arguments, None if replaced == replaces else replaces),
+            self.directory / "launch",
+            lambda: self._replaceable(replaces),
+        )
+        if replaces is not None and launch.state == "started" and launch.session_id != replaces:
+            # どこで落ちても次の点検がここを通るため、前任の破棄と担当の引き取りは採用の直前に行う。
+            # pyfltr: allow-comment(判断の理由)
+            self._discard(replaces)
+            if not agents_db.is_agent_id(replaces):
+                self._take_over_children(replaces)
+        return supervisor_records.Launch(**vars(launch))
+
+    def _discard(self, predecessor: str) -> None:
+        if self._inert(predecessor):
+            return
+        self.stop(predecessor)
+        if not self._inert(predecessor):
+            raise OSError(f"前任オーケストレーターを破棄できたか確かめられない: {predecessor}")
+
+    def _replaceable(self, predecessor: str | None) -> str | None:
+        if predecessor is None:
+            return None
+        if agents_db.is_agent_id(predecessor):
+            with launches.database() as connection:
+                if agents_replacement.replaceable(connection, predecessor):
+                    return predecessor
+        self._discard(predecessor)
+        return None
 
     def launch_status(self, key: str) -> supervisor_records.Launch:
-        launch = launches.status(self.supervisor_id, key)
-        if launch.state == "not_found":
-            return supervisor_records.Launch("failed", detail="起動を受け付けた記録がない")
-        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+        return supervisor_records.Launch(**vars(launches.settled(self.supervisor_id, key)))
+
+    def withdraw(self, key: str, reason: str) -> bool:
+        return launches.withdraw(self.supervisor_id, key, reason)
+
+    def retire(self, key: str) -> None:
+        if not self.withdraw(key, "要らなくなった起動") and not self._inert(
+            session := launches.session_id(self.supervisor_id, key)
+        ):
+            self.stop(session)
 
     def drain_remains(self) -> supervisor_records.Remains:
         from agent_toolkit._atk.loop import drain_remains  # noqa: PLC0415
@@ -235,7 +282,9 @@ class AgentsOperations:
             return " ".join(redact_secrets(str(error)).split())
         return None
 
-    def _submission(self, arguments: supervisor_records.LaunchArguments) -> supervisor_records.LaunchArguments:
+    def _submission(
+        self, arguments: supervisor_records.LaunchArguments, stopped: str | None = None
+    ) -> supervisor_records.LaunchArguments:
         submission = arguments.copy()
         if _is_orchestrator(submission):
             from agent_toolkit._atk.loop import boot_state  # noqa: PLC0415
@@ -246,6 +295,11 @@ class AgentsOperations:
             submission["prompt"] = f"{submission['prompt']}\n{state}"
             if policies := provisional.orchestrator_notice(notes, submission["cwd"]):
                 submission["prompt"] += f"\n\n## AWIの先行適用（全件）\n{policies}"
+            if stopped is not None and agents_db.exists():
+                with launches.database() as connection:
+                    submission["prompt"] += agents_replacement.carried_section(
+                        connection, agents_replacement.carried(connection, stopped)
+                    )
         return submission
 
     def stop(self, session_id: str) -> None:
@@ -264,26 +318,24 @@ class AgentsOperations:
             if not ok:
                 _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
-    def release_predecessor(self, session_id: str) -> bool:
-        # 記録ごと消えた担当は、残る伝言もないため動き出さない。 pyfltr: allow-comment(判断の理由)
-        inert = {session_registry.Phase.STOPPED, session_registry.Phase.MISSING}
-        if session_registry.resolve(session_id).phase in inert:
-            return True
-        self.stop(session_id)
-        return session_registry.resolve(session_id).phase in inert
+    @staticmethod
+    def _inert(session_id: str) -> bool:
+        return session_registry.resolve(session_id).phase in {session_registry.Phase.STOPPED, session_registry.Phase.MISSING}
 
-    def take_over_children(self, predecessor: str) -> str | None:
-        if agents_db.is_agent_id(predecessor):
-            return None
+    def _take_over_children(self, predecessor: str) -> None:
         arguments = json.dumps({"predecessor_session_id": predecessor})
-        try:
-            result = children.atk(
-                ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
-            )
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            return str(error)
-        ok, detail = children.outcome(result)
-        return None if ok else detail
+        detail = ""
+        for _ in range(_TAKE_OVER_ATTEMPTS):
+            try:
+                result = children.atk(
+                    ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
+                )
+                ok, detail = children.outcome(result)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                ok, detail = False, str(error)
+            if ok:
+                return
+        _report_failure(f"前任オーケストレーター{predecessor}の担当を引き取れない（担当のWIは所有の確認で戻る）: {detail}")
 
     def info(self, session_id: str) -> sv.SessionInfo:
         try:
@@ -425,6 +477,9 @@ class AgentsOperations:
             _report_failure(f"Claudeの利用枠の回復を確かめられない: {redact_secrets(str(error))}")
             return False
 
+    def vacancy(self) -> AbstractContextManager[bool]:
+        return runner_records_port.vacancy(self.supervisor_id)
+
     def publishing_place(self) -> bool:
         return publication_scope.publishing_place()
 
@@ -502,9 +557,7 @@ class _Loop:
         self.directory = directory
         self.launched_code = launched_code
         self.ops = AgentsOperations(directory)
-        self.supervisor = sv.Supervisor(
-            directory, self.ops, state_dir=state_paths.state_dir(), box=_private_notes.default_private_notes()
-        )
+        self.supervisor = sv.Supervisor(directory, self.ops, box=_private_notes.default_private_notes())
         self.ops.supervisor_id = self.supervisor.supervisor_id
         if scope := self.supervisor.state.service_scope:
             children.pin_service_scope(scope)

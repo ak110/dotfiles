@@ -211,7 +211,7 @@ def test_unknown_branch_is_refused_and_a_known_one_is_saved(
 ) -> None:
     repo = str(_read(_find(notes, "entry.md"))[0]["target_repo"])
     monkeypatch.setattr(release_check.config_settings, "repository_settings", lambda **_: {repo: {"path": str(tmp_path)}})
-    monkeypatch.setattr(release_check.deferred_merge, "base_known", lambda _tree, branch: branch == "master")
+    monkeypatch.setattr(release_check.release_wait, "base_known", lambda _tree, branch: branch == "master")
     draft = tmp_path / "check.md"
     draft.write_text(_PROCEDURE, encoding="utf-8")
     command = ("check-after-release", "entry.md", "--body-file", str(draft), "--at", _DUE, "--branch")

@@ -23,9 +23,9 @@ from agent_toolkit._common import (
     session_registry,
     task_documents,
 )
-from agent_toolkit._common.compaction_copies import RowHistory
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.message_format import delegation_delivery_body
+from agent_toolkit._common.record_rows import RowHistory, decode_row, is_codex_event, is_codex_item, is_sidechain, rows
 from agent_toolkit._common.runtime_identity import observed_model
 from agent_toolkit._common.session_family import _codex_text_blocks, _text_blocks
 from session_evidence_stats import _parse_cli_timestamp
@@ -200,15 +200,13 @@ def _codex_turns(path: pathlib.Path) -> list[Turn]:
         for raw in stream:
             if not any(key in raw for key in (b"task_started", b"turn_context", b"task_complete", b'"user"')):
                 continue
-            try:
-                entry = json.loads(raw)
-            except ValueError:
+            if (entry := decode_row(raw)) is None:
                 continue
-            payload = entry.get("payload") if isinstance(entry, dict) else None
+            payload = entry.get("payload")
             if not isinstance(payload, dict):
                 continue
             kind = payload.get("type")
-            if entry.get("type") == "event_msg" and kind == "task_started":
+            if is_codex_event(entry) and kind == "task_started":
                 if payload.get("root_turn_id", payload.get("turn_id")) == payload.get("turn_id"):
                     turns.append(Turn(None, None, None))
             elif not turns:
@@ -216,11 +214,11 @@ def _codex_turns(path: pathlib.Path) -> list[Turn]:
             elif entry.get("type") == "turn_context":
                 turns[-1].model = observed_model(entry, "codex")
                 turns[-1].effort = payload.get("effort") if isinstance(payload.get("effort"), str) else None
-            elif entry.get("type") == "response_item" and kind == "message" and payload.get("role") == "user":
+            elif is_codex_item(entry) and kind == "message" and payload.get("role") == "user":
                 body = delegation_delivery_body("\n".join(_codex_text_blocks(payload.get("content"))))
                 if body is not None and turns[-1].delivery is None:
                     turns[-1].delivery = body
-            elif entry.get("type") == "event_msg" and kind == "task_complete":
+            elif is_codex_event(entry) and kind == "task_complete":
                 message = payload.get("last_agent_message")
                 turns[-1].final = message if isinstance(message, str) else None
                 duration = payload.get("duration_ms")
@@ -234,15 +232,10 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
     pending_tools: set[str] = set()
     after_tool_result = False
     ended = False
-    history = RowHistory()
     with path.open("rb") as stream:
-        for raw in stream:
-            try:
-                entry = json.loads(raw)
-            except ValueError:
-                continue
-            message = entry.get("message") if isinstance(entry, dict) else None
-            if not isinstance(message, dict) or history.repeats(entry) or entry.get("isSidechain") is True:
+        for entry in (row.entry for row in rows(stream, history=RowHistory())):
+            message = entry.get("message")
+            if not isinstance(message, dict) or is_sidechain(entry):
                 continue
             content = message.get("content")
             blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []

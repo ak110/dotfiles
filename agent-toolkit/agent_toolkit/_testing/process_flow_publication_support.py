@@ -79,12 +79,3 @@ def _publication_lane(flow: _Flow, first: str, *other: str) -> dict[str, Any]:
             *[arg for wi in (first, *other) for arg in ("--wi", wi)],
         )
     )
-
-
-def _observation_resume(flow: _Flow, wi: str, commit: str, *, resume: str = "observe", earliest: str = "unknown") -> None:
-    draft = flow.tmp / "resume.md"
-    draft.write_text("反映の後に確かめる条件", encoding="utf-8")
-    times = ["--earliest", earliest, "--deadline", "2099-01-01T00:00:00+09:00"] if resume == "observe" else []
-    values = ["--resume", resume, "--commit", commit, "--remaining-file", str(draft), "--plan", "計画なし", *times]
-    flow.ok("wi", "record-observation", wi, *values, "--target-repo", str(flow.repo))
-    flow.ok("wi", "commit")

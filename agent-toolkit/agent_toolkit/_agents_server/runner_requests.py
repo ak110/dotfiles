@@ -12,11 +12,11 @@ from collections.abc import Generator, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
-    admission,
     caller_credentials,
     conversation_inputs,
     effort_control,
     manager_start,
+    opening_guard,
     peer_sessions,
     result_projection,
     runner_answers,
@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.session_state import SessionState
 from agent_toolkit._agents_server.state_resume import SessionResumeState, terminal_result_payload
 from agent_toolkit._common import (
     agents_db,
+    agents_replacement,
     delivery_class,
     runtime_environment,
     startup_features,
@@ -84,12 +85,14 @@ class RequestHandler:
         self.manager.absent = tuple(absent)
         self.opening: int | None = None
         self.conv_id: str | None = agent["conv_id"]
+        self.newest_message: int = dict(agent).get("newest_message") or 0
         self._saved_conversation = self.conv_id
         self.tasks: dict[int, asyncio.Task[None]] = {}
         self.switching: asyncio.Task[None] | None = None
-        self.gone = asyncio.Event()
+        self.stopped = asyncio.Event()
         self.reopening = False
         self.closing = False
+        self.engine_stopped = False
         self.yields = False
         self.unread: set[int] = set()
         self.reruns = False
@@ -209,53 +212,54 @@ class RequestHandler:
 
     @contextlib.contextmanager
     def _new_conversation(self, message_id: int | None) -> Generator[None]:
-        token = admission.CALLER_GONE.set(self.gone)
+        token = opening_guard.STOPPED.set(self.stopped)
         self.manager.request_id = message_id
         self.manager.opening = True
         try:
             yield
         finally:
-            admission.CALLER_GONE.reset(token)
+            opening_guard.STOPPED.reset(token)
             self.manager.request_id = None
             self.manager.opening = False
-            self.gone.clear()
+            self.stopped.clear()
 
     async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
         if (refused := self._missing_credentials()) is not None:
             self._close({message_id: {"error": self._refusal(refused)}})
             return
         agents_db.take(self.connection, message_id, self.run_id)
-        profile = launch.get("startup_profile")
-        document = launch.get("startup_document")
         self.opening = message_id
         try:
-            with (
-                self._new_conversation(message_id),
-                startup_features.selection(profile),
-                state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
-                manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
-                manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
-                admission.REPLY_AWAITED.set(launch.get("reply_awaited", True)),
-            ):
-                response = await self.manager.start(
-                    launch["model_type"],
-                    launch["prompt"],
-                    self.agent["cwd"],
-                    launch_kind=launch["mode"],
-                    label=launch.get("label"),
-                    excluded_candidates={
-                        (engine, model, effort): reason
-                        for engine, model, effort, reason in launch.get("excluded_candidates") or ()
-                    },
-                    startup_document=None if document is None else pathlib.Path(document),
-                    startup_inputs=launch.get("startup_inputs"),
-                    explicit_role_model=bool(launch.get("explicit_role_model")),
-                )
+            response = await self._launch(message_id, launch)
         except Exception as error:  # noqa: BLE001 -- 失敗は起動した側へ返す
             _LOG.warning("runner_start_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._close({message_id: {"error": runner_answers.error_payload(error)}})
             return
         self._opened(message_id, response, self.agent["cwd"])
+
+    async def _launch(self, message_id: int, launch: Mapping[str, Any]) -> Mapping[str, Any]:
+        profile = launch.get("startup_profile")
+        document = launch.get("startup_document")
+        with (
+            self._new_conversation(message_id),
+            startup_features.selection(profile),
+            state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
+            manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
+            manager_start.PAYG_ONLY_ENGINES.set(frozenset(launch.get("payg_only_engines") or ())),
+        ):
+            return await self.manager.start(
+                launch["model_type"],
+                launch["prompt"],
+                self.agent["cwd"],
+                launch_kind=launch["mode"],
+                label=launch.get("label"),
+                excluded_candidates={
+                    (engine, model, effort): reason for engine, model, effort, reason in launch.get("excluded_candidates") or ()
+                },
+                startup_document=None if document is None else pathlib.Path(document),
+                startup_inputs=launch.get("startup_inputs"),
+                explicit_role_model=bool(launch.get("explicit_role_model")),
+            )
 
     def _opened(self, message_id: int, response: Mapping[str, Any], cwd: str) -> None:
         self.conv_id = response["session_id"]
@@ -266,28 +270,55 @@ class RequestHandler:
             {**response, "session_id": self.agent_id, "root_session_id": self.agent["owner_root"], "cwd": cwd},
         )
 
-    async def _replace(self, message_id: int, body: Mapping[str, Any]) -> None:
+    async def _replace(self, message_id: int) -> None:
         self._restore()
         previous = self.conv_id
         assert previous is not None
+        if (body := agents_replacement.take_replacement(self.connection, message_id, self.run_id)) is None:
+            return
         if (refused := self._missing_credentials()) is not None:
             self._revert(message_id, body, self._refusal(refused))
             return
-        agents_db.take(self.connection, message_id, self.run_id)
         self.opening = message_id
+        options = dict(body["options"])
+        cwd = self.agent["cwd"]
         try:
-            options = dict(body["options"])
-            with (
-                self._new_conversation(message_id),
-                admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)),
-            ):
-                response = await self.manager.start_handoff(previous, **options)
+            if body.get("fresh"):
+                options["prompt"] += agents_replacement.carried_section(self.connection, body["carried"])
+                response = await self._launch(message_id, options)
+            else:
+                options.pop("reply_awaited", None)
+                with self._new_conversation(message_id):
+                    response = await self.manager.start_handoff(previous, **options)
+                cwd = response["cwd"]
         except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
             _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._revert(message_id, body, runner_answers.error_payload(error))
             return
         self.manager.expired_sessions.pop(previous, None)
-        self._opened(message_id, response, response["cwd"])
+        self._opened(message_id, response, cwd)
+
+    async def _give_way(self, message_id: int) -> None:
+        """次のrunnerは頼んだ側の版と環境で始まるため、新しい会話はここでは始めない。
+        pyfltr: allow-comment(判断の理由)
+        """
+        session = self.session
+        if session is not None:
+            session.unstarted_switch_attempted = True
+        if session is not None and not session.result_available:
+            if not agents_replacement.begin_stopping(self.connection, message_id):
+                return
+            try:
+                await self.manager.kill(session.session_id, state.DEFAULT_KILL_TIMEOUT)
+            except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
+                if session.result_available:
+                    self.yields = True
+                    return
+                previous = json.loads(agents_db.message(self.connection, message_id)["body"])["previous"]
+                answers = {message_id: {"error": runner_answers.error_payload(error)}}
+                agents_db.update(self.connection, self.agent_id, caller=previous["caller"], answers=answers)
+                return
+        self.yields = True
 
     def _revert(self, message_id: int, body: Mapping[str, Any], error: Mapping[str, Any]) -> None:
         self.opening, self.conv_id = None, body["previous"]["conv_id"]
@@ -309,15 +340,14 @@ class RequestHandler:
     async def _unread_prompts(self, session: SessionState) -> tuple[str, ...] | None:
         return await unread_sends.prompts(self.connection, session, self.unread)
 
-    async def _confirm_read(self, session: SessionState) -> None:
-        # 記録を書き終え、残った追送で勝手に次のturnを始めないよう、先にエンジンを止める。
-        # pyfltr: allow-comment(判断の理由)
-        await self.manager.close()
+    async def _confirm_read(self, session: SessionState, before: Mapping[int, unread_sends.Outcome] | None = None) -> None:
         continues = session.status == "completed" and not self.answers and not self.closing and not self.yields
         left = False
         for message_id, outcome in (await unread_sends.outcomes(session, self.unread)).items():
-            if outcome != "read" and continues:
+            if continues and (outcome if before is None else before[message_id]) != "read":
                 left = True
+            elif outcome == "missing" and self.yields:
+                agents_db.untake(self.connection, message_id)
             elif outcome == "missing":
                 reason = runner_answers.FAILED if session.status == "failed" else runner_answers.STOPPED
                 self.answers[message_id] = runner_answers.undelivered(self.agent_id, reason)
@@ -342,7 +372,7 @@ class RequestHandler:
         self.reopening = session is None or session.result_available
         if self.reopening:
             agents_db.update(self.connection, self.agent_id, state="active")
-        token = admission.CALLER_GONE.set(self.gone)
+        token = opening_guard.STOPPED.set(self.stopped)
         self.manager.request_id = message_id
         try:
             response = await self.manager.send_message(
@@ -350,7 +380,6 @@ class RequestHandler:
                 body["prompt"],
                 contract_changes=body.get("contract_changes"),
                 new_assignment=bool(body.get("new_assignment")),
-                excludes_admission_wait=True,
             )
         except TimeoutError:
             if self.session is None:
@@ -358,7 +387,7 @@ class RequestHandler:
             self.unread.add(message_id)
             return
         except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
-            stopped = isinstance(error.__cause__, admission.CallerGone)
+            stopped = isinstance(error.__cause__, opening_guard.OpeningStopped)
             refusal = {
                 message_id: runner_answers.undelivered(self.agent_id, runner_answers.STOPPED)
                 if stopped
@@ -370,9 +399,9 @@ class RequestHandler:
                 agents_db.answer(self.connection, message_id, refusal[message_id])
             return
         finally:
-            admission.CALLER_GONE.reset(token)
+            opening_guard.STOPPED.reset(token)
             self.manager.request_id = None
-            self.gone.clear()
+            self.stopped.clear()
         if response.get("delivery") == "reply_handoff_required":
             response["handoff_from"] = self.agent_id
         previous = response.pop("previous_result", None)
@@ -417,7 +446,8 @@ class RequestHandler:
         turn = session.turn_seq
         self.returned_turn = turn
         if self._busy("send"):
-            self.gone.set()
+            # 届ける途中の追送に、止めた会話を開き直させない。 pyfltr: allow-comment(判断の理由)
+            self.stopped.set()
         try:
             response = await self.manager.kill(
                 session.session_id, body.get("timeout", state.DEFAULT_KILL_TIMEOUT), force=bool(body.get("force"))

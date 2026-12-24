@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
     _wait_wi_initial_load,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_reload_deferred
 
 pytestmark = [pytest.mark.browser]
@@ -71,6 +72,7 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#confirm-report-button")).to_be_hidden()
     await expect(detail.locator("#waiting-next-button")).to_be_focused()
+    await expect(detail.locator("#waiting-progress")).to_have_text("判断待ち 2件")
     await detail.locator("#waiting-next-button").click()
     await expect(detail.locator("#detail-filename")).to_have_text(question.name)
     await expect(detail.locator("#answer-input")).to_be_visible()
@@ -89,6 +91,64 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await page.get_by_role("status").filter(has_text="確認済みにしました").wait_for(state="visible")
     assert wi_entries.entry_state_of(normal_report) == "adopted"
     await expect(page.locator(f'.entry-select[data-key="{normal_report.name}"]')).to_have_count(0)
+
+
+@routed_responses
+@pytest.mark.parametrize("outcome", ["after-move", "before-move", "refused-after-move", "refused-before-move"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_moving_does_not_wait_for_the_confirmation(browser_harness: _BrowserHarness, outcome: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
+    report = _report(harness.root, "20200101-000000-001.md")
+    following = _report(harness.root, "20200101-000000-002.md")
+    expect = playwright.async_api.expect
+    detail = page.locator("#detail-dialog")
+    adopting, adopt, moving, move = (asyncio.Event() for _ in range(4))
+
+    async def hold_adopt(route: playwright.async_api.Route) -> None:
+        adopting.set()
+        await adopt.wait()
+        if outcome.startswith("refused"):
+            await route.fulfill(status=409, json={"error": "ほかの処理が保存中です", "code": "lock_conflict"})
+        else:
+            await route.continue_()
+
+    async def hold_move(route: playwright.async_api.Route) -> None:
+        moving.set()
+        await move.wait()
+        await route.continue_()
+
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{report.name}"]').click()
+    await page.route("**/api/entries/adopt", hold_adopt)
+    await page.route(f"**/api/entries/{following.name}", hold_move)
+    await detail.locator("#confirm-report-button").click()
+    await adopting.wait()
+    await expect(detail.locator("#confirm-report-button")).to_have_attribute("aria-busy", "true")
+    await detail.locator("#waiting-next-button").click()
+    await moving.wait()
+    if outcome.endswith("before-move"):
+        async with page.expect_response("**/api/entries/adopt"):
+            adopt.set()
+        await expect(detail.locator("#confirm-report-button")).not_to_have_attribute("aria-busy", "true")
+        move.set()
+    else:
+        move.set()
+        await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+        await expect(detail.locator("#confirm-report-button")).to_be_enabled()
+        adopt.set()
+    await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+    if outcome.startswith("refused"):
+        await expect(detail.locator("#detail-alert")).to_contain_text(f"{report.name}を確認済みにできませんでした。")
+    else:
+        harness.current_state.publish()
+        await expect(detail.locator("#waiting-progress")).to_have_text("判断待ち 1 / 1件")
+        assert wi_entries.entry_state_of(report) == "adopted"
+    await expect(detail.locator("#detail-filename")).to_have_text(following.name)
+    await expect(detail.locator("#confirm-report-button")).to_be_enabled()
+    await expect(detail.locator("#confirm-report-button")).not_to_have_attribute("aria-busy", "true")
+    assert wi_entries.entry_state_of(following) == "inbox"
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -203,6 +263,7 @@ async def test_waiting_keyboard_save_and_move_across_page_boundary(browser_harne
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_edit_answered_question_saves_once_and_stays(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -244,6 +305,7 @@ async def test_waiting_edit_answered_question_saves_once_and_stays(browser_harne
     assert answered.read_text(encoding="utf-8").endswith("やはり、はい\n")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -279,6 +341,7 @@ async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harne
     assert harness.operations.answer_calls == 0
 
 
+@routed_responses
 @pytest.mark.parametrize("ending", ["failed", "closed"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _BrowserHarness, ending: str) -> None:
@@ -329,6 +392,7 @@ async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _
     await expect(warning).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_save_failure_and_external_change_keep_current_input(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -360,6 +424,7 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
     assert harness.operations.answer_calls == 0
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
     browser_harness: _BrowserHarness,
@@ -406,6 +471,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         answer_release.set()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -443,6 +509,7 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     assert attempts == 3
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("lookup_without_retry", [False, True], ids=["recent-retry", "old-reference"])
 async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
@@ -506,6 +573,7 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
     assert path.read_text(encoding="utf-8") == saved
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("watch_before_loss", [False, True], ids=["watch-after", "watch-during"])
 async def test_waiting_lost_response_preserves_external_conflict(
@@ -548,6 +616,7 @@ async def test_waiting_lost_response_preserves_external_conflict(
     assert path.read_text(encoding="utf-8").endswith("いいえ\n")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("observation", ["watch-after", "watch-during", "reference"])
 async def test_waiting_save_response_lost_then_watch_shows_saved(browser_harness: _BrowserHarness, observation: str) -> None:

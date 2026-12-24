@@ -8,7 +8,6 @@ import os
 import pathlib
 import secrets
 import selectors
-import signal
 import subprocess
 import sys
 import time
@@ -16,11 +15,10 @@ import typing
 from collections.abc import Sequence
 from importlib import resources
 
-import psutil
 from agent_toolkit._atk.outcome import force_utf8_stdio
+from agent_toolkit._common import process_tree
 
 from pytools._internal.cli import enable_completion
-from pytools._internal.common import process_scope
 
 _START_PREFIX = b"SSH_UNELEVATED_STARTED:"
 _RESULT_PREFIX = b"\nSSH_UNELEVATED_RESULT:"
@@ -47,31 +45,11 @@ def _communicate_posix(process: subprocess.Popen[bytes], payload: bytes, timeout
     remaining = memoryview(payload)
     stop_attempted = False
 
-    def group_has_live_member() -> bool:
-        for member in psutil.process_iter():
-            try:
-                if os.getpgid(member.pid) == process.pid and member.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
-                    return True
-            except ProcessLookupError, psutil.NoSuchProcess:
-                continue
-            except (OSError, psutil.Error) as error:
-                raise SshReclaimError("sshのプロセスグループの停止を確認できない") from error
-        return False
-
     def stop_group() -> None:
         nonlocal stop_attempted
         stop_attempted = True
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        except OSError as error:
-            raise SshReclaimError("sshのプロセスグループを停止できない") from error
-        stop_deadline = time.monotonic() + 1.0
-        while group_has_live_member():
-            if time.monotonic() >= stop_deadline:
-                raise SshReclaimError("sshのプロセスグループに停止できなかったプロセスが残った")
-            time.sleep(0.02)
+        if failure := process_tree.stop_process_group(process, context="ssh-unelevated", force=True):
+            raise SshReclaimError(f"sshのプロセスグループを停止できない: {failure}") from failure
 
     def exited() -> bool:
         try:
@@ -170,9 +148,10 @@ class Outcome:
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="sshの接続先のWindowsで、ログオン中のユーザーの非昇格の権限でPowerShellスクリプトを実行する。",
+        description="sshの接続先のWindowsで、ログオン中のユーザーの非昇格の権限でPowerShellのスクリプトか命令を実行する。",
         epilog=(
             "例: ssh-unelevated stheno check.ps1 / "
+            "ssh-unelevated ms@stheno 'update-dotfiles logs' / "
             "echo 'update-dotfiles' | ssh-unelevated --timeout 3600 stheno。"
             f"終了コードはスクリプトの終了コード（上限到達は{_EXIT_TIMEOUT}、接続先での失敗は{_EXIT_FAILURE}、"
             f"sshの接続失敗は{_EXIT_SSH_FAILURE}）。"
@@ -188,7 +167,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--emit-request", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--interpret-result", metavar="RUN_ID", help=argparse.SUPPRESS)
     parser.add_argument("host", help="sshの接続先")
-    parser.add_argument("script", nargs="?", default="-", help="PowerShellスクリプトのファイル（省略か-で標準入力）")
+    parser.add_argument(
+        "script",
+        nargs="?",
+        default="-",
+        help=(
+            "PowerShellスクリプトのファイル（省略か-で標準入力）。"
+            "その名前のファイルがなければ、文字列をPowerShellの命令として実行する（.ps1で終わる名前は断る）"
+        ),
+    )
     enable_completion(parser)
     args = parser.parse_args(argv)
     if args.control_path is not None and (os.name != "posix" or not args.control_path.is_absolute()):
@@ -197,10 +184,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.interpret_result is not None:
         _finish(*interpret_relayed(sys.stdin.buffer.read(), run_id=args.interpret_result, host=args.host, timeout=args.timeout))
     try:
-        data = sys.stdin.buffer.read() if args.script == "-" else pathlib.Path(args.script).read_bytes()
-        script = data.decode("utf-8-sig")
+        if args.script == "-":
+            script = sys.stdin.buffer.read().decode("utf-8-sig")
+        elif args.script.lower().endswith(".ps1") or pathlib.Path(args.script).exists():
+            script = pathlib.Path(args.script).read_bytes().decode("utf-8-sig")
+        else:
+            script = args.script
     except (OSError, UnicodeDecodeError) as e:
-        parser.error(f"スクリプトを読めない（UTF-8のファイルか標準入力を指定する）: {e}")
+        parser.error(f"スクリプトを読めない（UTF-8のファイル、標準入力、PowerShellの命令の文字列のどれかを指定する）: {e}")
 
     run_id = secrets.token_hex(8)
     limit = args.timeout + _SSH_MARGIN_SECONDS
@@ -219,12 +210,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         posix = os.name == "posix"
         if posix and not all(hasattr(os, name) for name in ("waitid", "WNOWAIT", "WEXITED", "WNOHANG", "P_PID")):
             raise SshReclaimError("この環境はsshの終了を回収前に確認できない")
-        with process_scope(
+        with process_tree.process_scope(
             build_ssh_command(args.host, control_path=args.control_path),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            **({"start_new_session": True} if posix else {}),
+            start_new_session=posix,
         ) as process:
             if posix:
                 stdout, stderr = _communicate_posix(process, payload, limit)

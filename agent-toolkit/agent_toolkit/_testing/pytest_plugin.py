@@ -442,7 +442,7 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     if short or short_pytest.exhaustive_requested(os.environ):
         config.option.numprocesses = 0
     if getattr(config.option, "maxprocesses", "absent") is None:
-        config.option.maxprocesses = worker_budget.host_worker_limit()
+        config.option.maxprocesses = worker_budget.host_worker_limit(browser=config.option.markexpr == "browser")
     nested = timeout_delivery.in_phase()
     code = yield
     if not nested:
@@ -459,16 +459,46 @@ def _fix_time_zone() -> None:
         time.tzset()
 
 
+_CI_BROWSER_TESTS = "agent-toolkit/agent_toolkit/_atk/serve"
+"""CIの`browser-e2e`が画面の試験を動かすディレクトリ。ほかの場所の画面の試験は手元でしか動かない。
+pyfltr: allow-comment(判断の理由)
+"""
+
+
+def _runs_whole_browser_files(config: pytest.Config) -> bool:
+    marks = config.option.markexpr
+    if "browser" not in marks or "not browser" in marks or config.option.collectonly:
+        return False
+    ci_tests = config.rootpath / _CI_BROWSER_TESTS
+    paths = [(config.invocation_params.dir / arg.partition("::")[0]).resolve() for arg in config.args]
+    if not any(path.is_relative_to(ci_tests) or ci_tests.is_relative_to(path) for path in paths):
+        return False
+    named = bool(config.option.keyword) or all("::" in arg for arg in config.args)
+    return not named or len(config.args) > short_pytest.MAX_TARGETS
+
+
 def _check_lane_targets(config: pytest.Config) -> None:
     if os.environ.get("CI") or not delegated_session.is_delegated(os.environ) or hasattr(config, "workerinput"):
         return
     root = config.rootpath
     if config.args_source is pytest.Config.ArgsSource.ARGS:
         broad = {root, root / "agent-toolkit", root / "pytools", root / "scripts"}
-        if not any((config.invocation_params.dir / arg.partition("::")[0]).resolve() in broad for arg in config.args):
+        whole_browser_files = _runs_whole_browser_files(config)
+        if not whole_browser_files and not any(
+            (config.invocation_params.dir / arg.partition("::")[0]).resolve() in broad for arg in config.args
+        ):
             return
+    else:
+        whole_browser_files = False
     branch = _git_command.optional_stdout(["branch", "--show-current"], root)
     if branch and branch.strip() not in {"develop", "master", "main"}:
+        if whole_browser_files:
+            raise pytest.UsageError(
+                "画面の試験は、並んだ担当がファイルごと動かすとホストのCPUを使い切るため、手元では直している試験だけを動かします。"
+                f"試験の名前（<ファイル>::<試験>）を{short_pytest.MAX_TARGETS}件まで指定するか、-kで絞ってください。"
+                "ファイル全体は、commitした後に次のコマンドでCIに動かして確かめます: "
+                "uv run --frozen python scripts/ci_candidate.py"
+            )
         raise pytest.UsageError(
             "レーンで広い範囲の試験を実行すると、ほかの検査が共有枠を待ち続けます。"
             "変更した試験ファイルを指定してください。"
@@ -626,6 +656,11 @@ def _clear_wait_schedule_environment(request: pytest.FixtureRequest, monkeypatch
 @pytest.fixture(autouse=True)
 def _single_execution_slot_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PYFLTR_EXECUTION_SLOTS", "1")
+
+
+@pytest.fixture(autouse=True)
+def _databases_without_disk_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    agents_server_fixtures.skip_database_sync(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

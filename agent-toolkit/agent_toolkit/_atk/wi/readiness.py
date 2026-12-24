@@ -3,13 +3,13 @@ import datetime
 import functools
 import pathlib
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import branches as _wi_branches
-from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import release_wait
 from agent_toolkit._atk.wi import sections as _wi_sections
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
@@ -153,11 +153,6 @@ def _queue_entry(
     schedule = data.get("queue_schedule")
     legacy_dependency = schedule.get("dependency") if isinstance(schedule, dict) else None
     cooldown = data.get("cooldown_until")
-    if entry_type == WI_TYPE_AWI and data.get("state") == WI_STATE_INBOX:
-        wait = _observation_until(data)
-        saved = applicable_cooldown_until(entry_type, cooldown)
-        if wait and ("cooldown_until" not in data or (saved and saved < wait)):
-            cooldown = wait.isoformat()
     return QueueEntry(
         filename=path.name,
         text=text,
@@ -165,22 +160,12 @@ def _queue_entry(
         target_repo=entry_repo,
         uwi_answered=_is_uwi_answered(text) if entry_type == WI_TYPE_UWI else None,
         frontmatter_broken=frontmatter_broken,
-        cooldown_present="cooldown_until" in data or cooldown is not None,
+        cooldown_present="cooldown_until" in data,
         cooldown_until=cooldown,
         legacy_dependency=legacy_dependency if isinstance(legacy_dependency, dict) else None,
         repair_target_filename=repair_target if isinstance(repair_target, str) else None,
         repair_kind=repair_kind,
     )
-
-
-def _observation_until(data: dict[str, object]) -> datetime.datetime | None:
-    value = observation_record.of(data)
-    if value is None or not value.observing:
-        return None
-    until = value.earliest
-    if until is None and value.reflection is None:
-        until = value.deadline
-    return applicable_cooldown_until(WI_TYPE_AWI, until)
 
 
 def _effective_dependencies(
@@ -424,7 +409,7 @@ def _dependency_targets(
     return same_repo or candidates
 
 
-class _PublishedPrecedents:
+class _ReleaseWaits:
     def __init__(self, branch_settings: _wi_branches.Registry | None, resolver_cache: dict[str, str | None]) -> None:
         self._given_branches = branch_settings
         self._resolver_cache = resolver_cache
@@ -440,19 +425,6 @@ class _PublishedPrecedents:
     @functools.cached_property
     def _branches(self) -> _wi_branches.Registry:
         return _wi_branches.registry() if self._given_branches is None else self._given_branches
-
-    def satisfied(self, entry: QueueEntry, target: QueueEntry) -> bool:
-        if target.kind != WI_TYPE_AWI or not deferred_merge.observation_only(target.text):
-            return False
-        if WI_COOLDOWN_RECHECK_KEY in (parse_frontmatter(entry.text) or ({}, ""))[0]:
-            return False
-        repo = _normalized_repo_or_none(entry.target_repo, self._resolver_cache)
-        if repo is None or repo != _normalized_repo_or_none(target.target_repo, self._resolver_cache):
-            return False
-        worktree = self._worktrees.get(repo)
-        return worktree is not None and deferred_merge.published(
-            worktree, target.text, base_branch=_wi_branches.effective(entry.text, repo, self._branches)
-        )
 
     def awaits_release(self, entry: QueueEntry, source: QueueEntry | None, now: datetime.datetime) -> bool:
         """手元で確かめられない時まで待たせると、確認が候補に出なくなる。 pyfltr: allow-comment(判断の理由)"""
@@ -472,7 +444,7 @@ class _PublishedPrecedents:
             return False
         branch = metadata.get(WI_OBSERVES_BRANCH_KEY)
         base = branch if isinstance(branch, str) else _wi_branches.effective(source.text, repo, self._branches)
-        return deferred_merge.awaits_release(worktree, commits, base_branch=base)
+        return release_wait.awaits_release(worktree, commits, base_branch=base)
 
 
 def _repository_comparison_names(
@@ -501,6 +473,7 @@ def calculate_readiness(
     branch_settings: _wi_branches.Registry | None = None,
     target_branch: str | None = None,
     resolver_cache: dict[str, str | None] | None = None,
+    landing_together: Mapping[str, Collection[str]] | None = None,
 ) -> ReadinessResult:
     if now is None:
         now = datetime.datetime.now(datetime.UTC)
@@ -668,7 +641,7 @@ def calculate_readiness(
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
     release_waits: set[str] = set()
-    published = _PublishedPrecedents(branch_settings, resolver_cache)
+    published = _ReleaseWaits(branch_settings, resolver_cache)
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     for entry in active:
@@ -682,7 +655,8 @@ def calculate_readiness(
             target
             for dependency in graph.get(entry.filename, ())
             for target in _dependency_targets(entry, dependency, entries_by_name)
-            if (target.filename, target.target_repo) in active_pairs and not published.satisfied(entry, target)
+            if (target.filename, target.target_repo) in active_pairs
+            and target.filename not in (landing_together or {}).get(entry.filename, ())
         )
         legacy_satisfied = _legacy_dependency_is_satisfied(
             entry,

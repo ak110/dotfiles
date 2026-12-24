@@ -21,10 +21,12 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._atk.wi import bundle_origins
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.next_action import for_error, report
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
 from wi_stage_costs_period import (
@@ -413,7 +415,6 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         warnings,
         "process-loopを動かしていない環境なら無視し、動かしていれば--state-dirか--supervisor-dirを確かめる",
     )
-    legacy_scheduler = supervisor.get("legacy_scheduler_id")
     scheduler_warnings: list[str] = []
     scheduler = _read_state(
         args.scheduler_state,
@@ -421,9 +422,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         scheduler_warnings,
         "常駐スケジューラーを使ったことがない環境なら無視する",
     )
-    if not scheduler and isinstance(legacy_scheduler, str) and legacy_scheduler:
-        scheduler = {"scheduler_id": legacy_scheduler}
-    elif not supervisor:
+    if not supervisor:
         warnings += scheduler_warnings
     pruned_until = supervisor.get("orchestrators_pruned_until")
     pruned = (
@@ -439,8 +438,8 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     cache: dict[str, _Usage] = {}
     orchestrator_rows = [
         (conversation, entry)
-        for entry in supervisor.get("orchestrators") or []
-        for conversation in _conversations(str(entry.get("session_id")), args.state_dir)
+        for entry, names in orchestrator_identity.generations(supervisor, args.state_dir)
+        for conversation in names
     ]
     if (args.table or args.summary) and not args.self_reviews and args.private_notes is None:
         homes.table_since = args.since
@@ -665,7 +664,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="PATH",
-        help="常駐スケジューラーの記録。既定は`<state_dir>/process-loop/state.json`。無ければスーパーバイザーが移した`legacy_scheduler_id`を使う。",
+        help="常駐スケジューラーの記録。既定は`<state_dir>/process-loop/state.json`。",
     )
     period.add_argument(
         "--private-notes",
@@ -798,11 +797,12 @@ def main(argv: list[str] | None = None) -> int:
             for warning in result["warnings"]:
                 print(f"警告: {warning}", file=sys.stderr)
     except (OSError, ValueError) as error:
-        print(f"工程別の消費を集計できない: {error}", file=sys.stderr)
-        print(
-            "次の操作: --state-dir・--supervisor-dir・--scheduler-state・--codex-home・--claude-homeの"
-            "読取と内容を確かめて再実行する",
-            file=sys.stderr,
+        report(
+            f"工程別の消費を集計できない: {error}",
+            next_action=for_error(
+                error,
+                hint="--state-dir・--supervisor-dir・--scheduler-state・--codex-home・--claude-homeの指定も確かめる",
+            ),
         )
         return 2
     if args.command == "period" and (args.summary or args.remote or args.exclude):

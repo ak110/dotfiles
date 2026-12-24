@@ -159,7 +159,8 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
         budget_usd=None if unlimited else float(limit),
         unlimited=unlimited,
         fetched_at=time.time(),
-        wallet_protocol=snapshot.get("payg_protocol") == 1,
+        reserved_usd=float(reserved.get(engine, 0.0)) if isinstance(reserved := snapshot.get("payg_reserved"), dict) else 0.0,
+        wallet_protocol=snapshot.get("payg_protocol") == payg_budget.WALLET_PROTOCOL,
     )
 
 

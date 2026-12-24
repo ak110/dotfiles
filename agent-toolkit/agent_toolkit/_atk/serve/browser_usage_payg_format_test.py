@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -51,6 +52,7 @@ async def _row_parts(row: playwright.async_api.Locator) -> dict:
     )
 
 
+@routed_responses
 @pytest.mark.parametrize("width", [1280, 360])
 @pytest.mark.cpu_limit(1.0, reason="サブスクリプションと従量課金の5行を実ブラウザーで描き、行ごとの部品を比べる")
 @pytest.mark.asyncio(loop_scope="session")
@@ -150,6 +152,7 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
         await page.locator("#usage-workspace").screenshot(path=Path(directory) / f"usage-payg-format-{width}.png")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_payg_rows_without_a_known_week_show_no_period(screen_harness: _ScreenHarness) -> None:
     local = {
@@ -174,6 +177,7 @@ async def test_payg_rows_without_a_known_week_show_no_period(screen_harness: _Sc
     await expect(codex.locator(".metric-warning")).to_have_count(0)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("reason", ["", "取得失敗"])
 async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reason: str) -> None:
@@ -202,6 +206,7 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
         await expect(section).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
     "case",
@@ -294,6 +299,7 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
             await expect(rows).not_to_contain_text("使用量か単価を読めない")
 
 
+@routed_responses
 @pytest.mark.parametrize(("width", "payg_engines"), [(1440, 1), (899, 1), (390, 1), (1440, 3)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_more(

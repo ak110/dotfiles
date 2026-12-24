@@ -13,14 +13,11 @@ from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import worktree_usage as _lane_activity
 from agent_toolkit._atk.loop_state import drain
-from agent_toolkit._atk.wi import deferred_merge, entries
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._common import private_notes, worktree_hooks
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
-from agent_toolkit._git import remote as git_remote
-from agent_toolkit._plan import locations
 
 
 def _initial_launch_time() -> str:
@@ -183,29 +180,6 @@ def _require_unshared_wis(common: str, base_branch: str, path: pathlib.Path, wis
         )
 
 
-def _require_current_merge_work(repo: pathlib.Path, base_branch: str, wis: set[str]) -> None:
-    if not wis:
-        return
-    notes = locations.private_notes_root()
-    if not notes.is_dir():
-        return
-    found, _ = entries.read_named_entries(notes, [(wi, wi) for wi in sorted(wis)], target_repo=None)
-    if not found:
-        return
-    target = git_remote.resolve_repo_identifier(str(repo))
-    obsolete = [
-        path.name
-        for path, repo_id, text, state, kind in found
-        if repo_id == target and deferred_merge.obsolete(repo, text, state, kind, base_branch=base_branch, local=True)
-    ]
-    if obsolete:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                f"統合済みで観測だけが残るWI（{', '.join(obsolete)}）。観測は元の担当で続け、そのWIを割り当てから外す"
-            )
-        )
-
-
 def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], limit: int) -> tuple[str, pathlib.Path]:
     registered = _lane_records.worktrees(repo)
     held = []
@@ -221,9 +195,7 @@ def _free_slot(repo: pathlib.Path, scope: str | None, occupied: dict[str, str], 
             f"上限{limit}の内側に空き番号が無い（{'; '.join(held)}）。上限外の番号では作らない。"
             "`atk lane delete --list --summary`で各割当の保持理由を確かめ、"
             "使い終えた割当を`atk lane delete --lane <割当識別子>`で回収してから再実行する。"
-            "取り込みを終えた割当は公開前でも回収できる。"
-            "延期adoptだけが残る取り込みを終えた割当は、先に延期のWIへ観測担当を記録する"
-            "（`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で記録と回収を1回で行う）"
+            "取り込みを終えた割当は公開前でも回収できる"
         )
     )
 
@@ -370,7 +342,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 reopened = _restarted(existing, callers)
                 _reopen(existing, reopened)
                 current = _lane_records.allocation(existing)
-                _require_current_merge_work(repo, args.base_branch, set(current["lane_wis"]) - set(previous_wis))
                 _require_unshared_wis(common, args.base_branch, path, current["lane_wis"])
                 saved = json.loads(path.read_text(encoding="utf-8"))
                 saved["wis"] = existing["wis"]
@@ -498,7 +469,6 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 "hook_name": _lane_records.resource_name(display, scope),
             }
             allocated = _lane_records.allocation(record)["lane_wis"]
-            _require_current_merge_work(repo, args.base_branch, set(allocated))
             _require_unshared_wis(common, args.base_branch, path, allocated)
             _lane_records.save(path, record)
         try:

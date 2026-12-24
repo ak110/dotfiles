@@ -14,7 +14,8 @@ windows_apps = ["stheno"]
 media_remote = ["stheno"]
 # 外部のAIクライアントからPCを操作するMCPサーバー（DesktopCommanderBridge・McpAuthProxy）を常駐させるWindowsホスト
 desktop_commander_mcp = ["stheno"]
-# 公開後のdotfilesの反映を認可する私用の2ホスト（`myprojects.md`の「dotfilesの公開後の利用環境への反映」）。
+# 公開後のdotfilesの反映を認可する規範を配る、接続元の2ホスト（`myprojects.md`の「dotfilesの公開後の利用環境への反映」）。
+# 反映先は、接続元のホスト自身と、その`atk`設定`remote_hosts`の全ホスト（circeを含む）である。
 # 接続の規範の配布先は下の`[ssh_rule]`が別に定める。
 ssh_peers = ["stheno", "euryale"]
 

@@ -31,6 +31,8 @@ description: >
 - 起動頻度の高いフックやstatusline相当のスクリプトは、Windowsでの`uv run`の起動の費用を考え、ネイティブバイナリ化を第一候補にする（先例は`rust/claude-statusline/`）。
 - `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:coding-standards/references/rust.md`に従う。
 
+公式の`claude`・`codex`は、同名の関数・alias・スクリプトやPATHの順序で置き換えず、独自の処理は`opus`などの補助コマンドに置く。
+
 ## Linux/Windowsのペアファイル
 
 片方のOSだけが古い挙動のまま残らないよう、ファイル名の対応するもう一方を特定してから着手し、両方を同じ変更で直す。
@@ -42,7 +44,7 @@ description: >
 - `.sh.tmpl`の`set`のオプションは`.chezmoi-source/run_after_post-apply.sh.tmpl`に合わせる。
 - 実行できる側は実際に動かし、直接実行できない側は構文を確かめ、両者の結果を分けて示す。
   両方のパスを`.claude/skills/develop-dotfiles/references/verification-execution.md`の短い検証に渡す。
-  Windowsの実OSの動作とCIだけのジョブは、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」で確かめる。
+  Windowsの実OSの動作は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「Windowsだけで動く変更」、CIだけのジョブは同書「CIで持つ検証」で確かめる。
 
 ## 実装規約
 
@@ -55,7 +57,9 @@ description: >
 - bash、PowerShell、JSON、chezmoiテンプレートの`~/dotfiles`の固定パスは`install.sh`のクローン先を前提にしている。
   該当は`.chezmoi-source/dot_bashrc`、`share/claude_settings_json_managed.win32.json`、`bin/lab-bg`などである。
   クローン先の前提を変えるときはこれらもそろえる。
+- ファイルの走査・複製・移動と、失敗した項目の数え方は`pytools/_internal/file_ops.py`を使い、コマンドごとに書かない。
 - Claude Codeに依存しない共通処理は`pytools/_internal/common.py`に置く（`find_dotfiles_root()`、`run_subprocess()`、`atomic_write_*()`、`format_cli_error()`など）。
+  ファイルの置き換えと子プロセスの停止は、直しが全部の所へ届くよう`agent_toolkit/_common`の`atomic_file.py`と`process_tree.py`を使い、`common.py`は案内とログだけを足す。
   Claude Code固有の定数と`run_claude()`は`pytools/_internal/claude_common.py`に置く。
   関数を新しく作る前に既存の公開APIを確かめる（努力目標）。
 
@@ -87,4 +91,4 @@ description: >
 ### Rustの検証
 
 - 通常の`make test`は`rust/`配下を検証しないため、変えたクレートで`cargo fmt --check`、`cargo clippy`、`cargo test`を実行する（CIでは`rust-lint`ジョブが検証する）。
-  クレートのバージョンの更新は`.claude/skills/release-dotfiles/SKILL.md`の手順1に従う。
+  クレートのバージョンの更新は`.claude/skills/release-dotfiles/SKILL.md`「前提: statuslineのバージョン」に従う。

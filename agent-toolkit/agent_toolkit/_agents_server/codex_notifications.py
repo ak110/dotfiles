@@ -28,7 +28,7 @@ from agent_toolkit._agents_server.codex_protocol import (
 )
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState, append_bounded
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_server_tool_result
-from agent_toolkit._common.shell_segments import extract_execution_segments
+from agent_toolkit._common.bash_invocations import bash_commands
 from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from agent_toolkit._common.status_reader import EndStatus
 
@@ -131,7 +131,7 @@ class CodexNotificationsMixin:
 
         Codex CLI 0.153.4では``contextCompaction``の``item/started``と
         ``item/completed``がそれぞれミリ秒単位の必須時刻を持つ。
-        監査記録は``docs/development/audit-records.md``の
+        監査記録は``docs/development/audit-records-agents-server.md``の
         「agent-toolkit/agent_toolkit/_agents_server/codex.py：コンパクション計測通知：2026年9月10日」に置く。
         pyfltr: allow-comment(判断の理由)
         """
@@ -331,7 +331,7 @@ class CodexNotificationsMixin:
                 session.codex_self_message_observed and not session.codex_self_message_repair_consumed
             ):
                 # 未観測の孫sessionが残るturnは、待機表明を完了報告として公開せずに結果を保留する。
-                # 監査記録は`docs/development/audit-records.md`の
+                # 監査記録は`docs/development/audit-records-agents-server.md`の
                 # 「agent-toolkit/agent_toolkit/_agents_server/codex.py：孫sessionの待機表明と自動再開：2026年10月1日」にある。
                 # 担当の周回（`_process_auto_resume`）が孫の終了を観測し、同じsessionを再開する。
                 # pyfltr: allow-comment(判断の理由)
@@ -668,10 +668,7 @@ class CodexNotificationsMixin:
                 item.get("exitCode") == 0
                 and isinstance(command, str)
                 and isinstance(output, str)
-                and any(
-                    segment.resolved and is_agents_wait_command(segment.tokens)
-                    for segment in extract_execution_segments(command)
-                )
+                and any(map(is_agents_wait_command, bash_commands(command)))
             ):
                 await wait_output_tracking.consume_agents_wait_output_async(session, output)
         elif item_type == "mcpToolCall" and item.get("server") == "agents_server":

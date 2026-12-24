@@ -31,19 +31,8 @@ lazy from agent_toolkit._hooks.transcript_scan import entry_in_scan_scope, extra
 
 
 def _read_child_transcript_entries(transcript_path: str) -> list[dict] | None:
-    lines = _transcript.read_transcript_lines(transcript_path)
-    if lines is None:
-        return None
-    entries: list[dict] = []
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError, ValueError:
-            return None
-        if not isinstance(entry, dict):
-            return None
-        entries.append(entry)
-    return entries
+    snapshot = _transcript.read_transcript_snapshot(transcript_path)
+    return None if snapshot is None or snapshot.broken else snapshot.entries
 
 
 def describe_pending_background_entries(

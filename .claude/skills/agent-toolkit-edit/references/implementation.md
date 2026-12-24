@@ -32,7 +32,7 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 - 層検査のすり抜けを防ぐため、`agent-toolkit/agent_toolkit/`直下には外部から絶対パスで解決する公開スクリプト（`hook.py`、`atk.py`、`agents_server_mcp.py`、`wait_ci.py`）だけを置き、先頭に`_`を付けず内部実装は責務別サブパッケージへ置く。
 - リモートで動く`atk_serve_plans_remote_helper.py`と`atk_serve_sessions_remote_helper.py`は、`agent-toolkit/scripts/`直下の公開スクリプトとして置く。
   両ヘルパーは同じチェックアウトの`agent_toolkit`を`sys.path`経由で読み、SSH接続先には標準ライブラリと`platformdirs`、`watchdog`だけがあるため、両ヘルパーが読むモジュールもこれらだけに依存させる。
-- 実装モジュールは`_common`、`_git`、`_plan`、`_atk`、`_agents_server`、`_hooks`のサブパッケージに置く。
+- 実装モジュールは`_common`、`_git`、`_plan`、`_review`、`_atk`、`_agents_server`、`_hooks`のサブパッケージに置く。
   循環依存を防ぐためこの順を依存階層とし、importは後の層から前の層または同一層内に限定する（逆方向が必要な共通部品は前の層へ切り出す）。
   新しいモジュールはそれを読む主体のサブパッケージに置き、hook以外からも使うモジュールは`_hooks`以外の層に置く。
   例外は、起動の判定と担当の記録を`_atk`が`_agents_server`から受け取る口（`_atk/launch_admission_port.py`・`_atk/runner_records_port.py`）だけで、使う時に`importlib`で読み込む。
@@ -57,7 +57,7 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 
 ## 設定キーとWIのfrontmatterを増やす判断
 
-計画の根拠と実行レビューの判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
+検証結果のファイル（`agent-toolkit:exec-review/SKILL.md`「検証結果の書き方」）と実行レビューの判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
 設定は`agent-basics:design-standards/references/data-contracts.md`「エンドユーザー接点と公開インターフェース」に従う。
 WIのfrontmatterは履歴保持・オフライン参照・外部契約など保存の必要性と保持期間・移行要否を確かめ、二重管理の不整合を防ぐため元の情報源から再計算できるだけの項目は設けない。
 既存の読取契約が同値の保存を求める場合は不整合防止のため元の情報源と異なる値を通さず照合する。

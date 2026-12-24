@@ -23,8 +23,9 @@ from agent_toolkit._common import (
     session_state,
 )
 from agent_toolkit._git import remote as git_remote
-from agent_toolkit._testing import git_repository, interleaving_mutants, wi_bodies
+from agent_toolkit._testing import git_repository, wi_bodies
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+from agent_toolkit._testing.interleaving_mutants import Mutant, Mutants, Swap
 
 _SESSION = "approval-interleavings"
 _ORIGIN = "https://github.com/example/repo.git"
@@ -37,7 +38,6 @@ _REVOKER = "C"
 
 
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS", "") == "all"
-_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT", ("approval-state-ignored",))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -284,24 +284,30 @@ def _violations(
     return found
 
 
-def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
-    if _MUTANT != "approval-state-ignored":
-        return
+def _approval_state_ignored(real: Callable[..., bool]) -> Callable[..., bool]:
+    def matches(metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any], **options: Any) -> bool:
+        approval = metadata.get("operation_approval")
+        if isinstance(approval, dict):
+            metadata = {**metadata, "operation_approval": {**approval, "state": "approved"}}
+        return real(metadata, question, answer, operation, **options)
 
-    def make(real: Callable[..., bool]) -> Callable[..., bool]:
-        def matches(metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any], **options: Any) -> bool:
-            approval = metadata.get("operation_approval")
-            if isinstance(approval, dict):
-                metadata = {**metadata, "operation_approval": {**approval, "state": "approved"}}
-            return real(metadata, question, answer, operation, **options)
+    return matches
 
-        return matches
 
-    interleaving_mutants.replace(monkeypatch, operation_approvals, "matches", _MUTANT, make)
+MUTANTS = Mutants(
+    "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT",
+    (
+        Mutant(
+            "approval-state-ignored",
+            "承認の状態を見ず、消費や取消の後も有効とみなして照合する。",
+            "性質1: 承認の回数を超えて許可した",
+            (Swap(operation_approvals, "matches", _approval_state_ignored),),
+        ),
+    ),
+)
 
 
 def _check_scenario(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario) -> dict[str, Any]:
-    _mutate(monkeypatch)
     fixture = _prepare(tmp_path, monkeypatch, scenario)
     current = {"run": _Run()}
     _instrument(monkeypatch, scenario, lambda: current["run"])
@@ -385,8 +391,9 @@ def _check_scenario(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sce
     ],
 )
 def test_every_interleaving_keeps_approval_contract(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
 ) -> None:
+    MUTANTS.apply(request)
     report = _check_scenario(tmp_path, monkeypatch, scenario)
     summary = (
         f"{scenario.key}: 順序{report['runs']}通り、{report['seconds']:.1f}秒、"

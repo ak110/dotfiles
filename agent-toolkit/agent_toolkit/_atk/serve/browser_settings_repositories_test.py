@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _open_filters,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -143,6 +144,7 @@ async def test_repository_short_name_save_refreshes_existing_work_list(screen_ha
         await expect(row).to_have_text(shown)
 
 
+@routed_responses
 @pytest.mark.parametrize("width", (1280, 320))
 @pytest.mark.asyncio(loop_scope="session")
 async def test_shared_short_name_ignores_reader_block_but_registration_does_not(

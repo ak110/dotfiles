@@ -28,8 +28,9 @@ export function syncDetailMutationAvailability() {
     const button = byId(id);
     const userCommentUnavailable = id === 'save-user-comment-button' && wiState.currentEntry?.user_comment_editable !== true;
     const confirmUnavailable = id === 'confirm-report-button' && reportAwaitingReply(wiState.currentEntry);
+    const unchanged = id === 'priority-button' && byId('priority-select').value === (wiState.currentEntry?.priority || 'normal');
     button.disabled = !button.hidden && (wiState.waitingMovePending || wiState.detailRefreshRequired || userCommentUnavailable ||
-      confirmUnavailable);
+      confirmUnavailable || unchanged);
   }
   byId('reload-edit-button').hidden = byId('edit-panel').hidden || !wiState.detailRefreshRequired;
   renderWaitingNavigation();

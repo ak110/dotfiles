@@ -31,6 +31,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     retry_pressed,
     watch_retry_presses,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -361,6 +362,7 @@ async def test_agent_activity_records_drive_root_states(
             await playwright.async_api.expect(grandchild.locator(".agent-http")).to_be_in_viewport()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -417,6 +419,7 @@ async def test_agent_screen_always_excludes_terminated_without_result(screen_har
     await expect(screen.get_by_role("heading", name="ホスト別の稼働状況")).to_have_count(0)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_progress_and_last_success_survive_a_read_failure(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -479,6 +482,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     await expect(failure).to_be_hidden()
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
@@ -519,6 +523,7 @@ async def _baseline_gap(first: playwright.async_api.Locator, second: playwright.
     return abs(await first.evaluate(script) - await second.evaluate(script))
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_row_values_match_shared_statusline_contract(screen_harness: _ScreenHarness) -> None:
     path = pathlib.Path(__file__).resolve().parents[4] / "rust/claude-statusline/testdata/agents_server_state.json"
@@ -564,6 +569,7 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
         assert scroll <= client
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_document_scroll_and_compact_values(screen_harness: _ScreenHarness) -> None:
     rows = [

@@ -73,7 +73,6 @@ PLAN_PROGRESS_TABLE_HEADER: tuple[str, ...] = ("日時", "完了した工程", "
 
 PLAN_QUEUE_ID_PATTERN = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9]{3,}\.md$")
 
-_PREVENTION_ADOPTED_WORDS = "・".join(f"`{kind}`" for kind in prevention_kinds.ADOPTED_KINDS)
 _PREVENTION_NOT_ADOPTED_WORDS = "・".join(f"`{kind}`" for kind in prevention_kinds.NOT_ADOPTED_KINDS)
 
 CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
@@ -83,7 +82,8 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     "対策": "なくす・単純にする・直す・足すのどれかとその結果。比較して採った理由。または行わない理由",
     "回帰防止": "用いた試験・検査と修正前後の結果。または行わない理由",
     "再発防止": (
-        f"採る策は{_PREVENTION_ADOPTED_WORDS}のどれかの語で始め、採用する策と変える成果物、同じ害への既存の対策を探した検索の結果。"
+        "`<今回と原因が違うのに、同じ害が起きる例1つ> → <それを止めるか気付かせる変更>`と、"
+        "変える成果物、同じ害への既存の対策を探した検索の結果。"
         f"採らない場合は{_PREVENTION_NOT_ADOPTED_WORDS}のどれかの区分名で始めて理由、"
         "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（書き方は`agent-basics:bugfix/references/prevention-and-ci.md`「再発防止の選び方」にある）"
     ),

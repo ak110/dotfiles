@@ -11,6 +11,7 @@ import tempfile
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import background_priority
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._git import command as git_command
 
 _HELP_DESCRIPTION = """履歴操作の検収と完全OID対応表の生成。検収しない対応は保存しない。
@@ -42,7 +43,7 @@ _ACTION = (
 )
 _AUTOSQUASH_ACTION = (
     "エラーが示した対象と端点を確認する。--resolved-conflictと--exclude-pathは--operation rebaseだけで受け付ける。"
-    "autosquashが競合した場合は、`agent-toolkit:commit-changes/SKILL.md`「失敗時の扱い」の手順4に従って競合を解消し、"
+    "autosquashが競合した場合は、`agent-toolkit:commit-changes/SKILL.md`「失敗時の扱い」に従って競合を解消し、"
     "rebase --continueで続けた後の新HEADで再実行する。"
     "fixupを宛先と別のcommitへ統合した履歴は検収できないため、それ以外の内容変化は履歴操作を中止して委譲元へ返す"
 )
@@ -543,7 +544,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeError, ValueError, subprocess.TimeoutExpired) as error:
         outcome.report_failure(
             str(error),
-            next_action={"amend": _AMEND_ACTION, "autosquash": _AUTOSQUASH_ACTION}.get(args.operation, _ACTION),
+            next_action=for_error(
+                error, hint={"amend": _AMEND_ACTION, "autosquash": _AUTOSQUASH_ACTION}.get(args.operation, _ACTION)
+            ),
         )
         return 1
     added = "".join(

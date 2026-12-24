@@ -18,9 +18,11 @@ from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
+    _fetch_json,
     _hold_route,
     _serve,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 
 pytestmark = [pytest.mark.browser]
 
@@ -138,9 +140,8 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         await expect(newest).to_be_in_viewport()
         assert await events.count() < len(texts)
         await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("process-loop")
-        response = await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")
-        assert response.ok
-        resources = await response.json()
+        status, resources = await _fetch_json(page, "/api/process-loop/status")
+        assert status == 200
         assert "load" not in resources and "pressure" not in resources
         assert list(resources["windows"][0]) == ["adopted_regular"]
 
@@ -175,6 +176,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         assert status["label"] == 1
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_new_utterances_appear_while_screen_is_open(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -319,6 +321,7 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         assert await preview.evaluate("node => node.scrollWidth <= node.clientWidth"), "320pxでも省略されない"
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_lost_connection_notice_is_readable_and_clears_without_new_utterances(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -339,6 +342,7 @@ async def test_lost_connection_notice_is_readable_and_clears_without_new_utteran
         await expect(notice).to_be_hidden(timeout=15_000)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
     ("content_type", "body"),
@@ -368,6 +372,7 @@ async def test_unreadable_answer_is_explained_in_japanese_until_it_is_readable(
         await expect(notice).to_be_hidden(timeout=15_000)
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("failure_host", [None, "fixture-remote"])
 async def test_continuing_failures_do_not_create_another_request(

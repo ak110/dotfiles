@@ -63,7 +63,7 @@ class _ShowOutput:
         start = self.line
         self.write(_display_body(text, kind, args))
         self._last_user_post(text, kind, args)
-        if self.user_fields is None:
+        if self.user_fields is None or getattr(args, "meta", False):
             return
         field = user_field_location(text, kind)
         if field is None:
@@ -73,7 +73,7 @@ class _ShowOutput:
         self.user_fields.append(f"記入欄: {name} {heading} あり 開始行: {start + field[1] - 1}")
 
     def _last_user_post(self, text: str, kind: str | None, args: argparse.Namespace) -> None:
-        if kind != WI_TYPE_UWI or getattr(args, "summary_only", False):
+        if kind != WI_TYPE_UWI or _omits_body(args):
             return
         if (post := _uwi_thread.last_user_post(text)) is not None:
             self.write(f"最後のユーザーの投稿のID: {post.id}（返事と閉じる操作に、読んだ印として渡す）")
@@ -85,7 +85,7 @@ class _ShowOutput:
             self.write(line)
         if skipped := attachments.skipped_names(private_notes, name):
             print(f"情報: {name}の添付のディレクトリにある、添付でないものは表示しない: {'、'.join(skipped)}", file=sys.stderr)
-        if getattr(args, "summary_only", False) or getattr(args, "section", None):
+        if _omits_body(args) or getattr(args, "section", None):
             return
         if not any(filename == attachments.HISTORY_NAME for filename, _ in entries):
             return
@@ -137,6 +137,10 @@ def report_saved_user_fields(path: pathlib.Path, remaining: int, fields: list[st
     print(guide, end="")
 
 
+def _omits_body(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "summary_only", False) or getattr(args, "meta", False))
+
+
 def _summary_line(text: str, kind: str | None) -> str:
     if kind == WI_TYPE_UWI:
         return uwi_body_summary(text, sys.maxsize)
@@ -147,6 +151,10 @@ def _summary_line(text: str, kind: str | None) -> str:
 def _display_body(text: str, kind: str | None, args: argparse.Namespace) -> str:
     if getattr(args, "summary_only", False):
         return _summary_line(text, kind)
+    if getattr(args, "meta", False):
+        normalized = _frontmatter.normalize_newlines(text)
+        parsed = _frontmatter.parse_frontmatter(normalized)
+        return "" if parsed is None else normalized.removesuffix(parsed[1]).strip("\n")
     sections_option = getattr(args, "section", None)
     if sections_option is None:
         return text
@@ -244,7 +252,7 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 if (
                     state in WI_ACTIVE_STATES
                     and answer == "unanswered"
-                    and not getattr(args, "summary_only", False)
+                    and not _omits_body(args)
                     and not _is_own_run_skill_report(text)
                 ):
                     _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
@@ -298,7 +306,8 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
 
 
 def _attachment_entries(private_notes: pathlib.Path, name: str) -> list[tuple[str, str]]:
-    return [(path.name, path.relative_to(private_notes).as_posix()) for path in attachments.paths(private_notes, name)]
+    """相対パスで示した時は、担当が添付の置き場所をディスク全体の検索で探していた。 pyfltr: allow-comment(判断の理由)"""
+    return [(path.name, path.absolute().as_posix()) for path in attachments.paths(private_notes, name)]
 
 
 def _branch_label(text: str, target_repo: str, branch_settings: _wi_branches.Registry) -> str:

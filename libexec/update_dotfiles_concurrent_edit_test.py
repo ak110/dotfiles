@@ -1,12 +1,11 @@
 import pathlib
 import re
 import shlex
-import signal
+import subprocess
 from collections.abc import Callable
+from typing import Any
 
 import pytest
-from agent_toolkit._atk import worktree_content, worktree_stash
-from agent_toolkit._git import environment as git_environment
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
@@ -69,366 +68,193 @@ def _saved(local: pathlib.Path) -> str:
     return "\n".join(_git(local, "stash", "show", "-p", "--include-untracked", ref) for ref in refs)
 
 
+def _left(local: pathlib.Path) -> str:
+    return _git(local, "for-each-ref", "refs/worktree", "refs/atk/worktree-stash", "refs/stash", "refs/heads/update-dotfiles-*")
+
+
 @pytest.mark.windows
 @pytest.mark.parametrize("path", ["other.txt", "memo.txt"], ids=["tracked", "untracked"])
-def test_edit_during_the_pull_stays_when_the_saved_changes_cannot_return(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], path: str
-) -> None:
-    local, _seed = _pair(tmp_path, monkeypatch)
-    _write(local / path, "更新前の変更\n")
-
-    def edit() -> None:
-        _write(local / path, "取得の間の編集\n")
-        _write(local / "tracked.txt", "無関係な編集\n")
-
-    _edit_after_pull(monkeypatch, edit)
-
-    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    assert (local / path).read_text(encoding="utf-8") == "取得の間の編集\n"
-    assert (local / "tracked.txt").read_text(encoding="utf-8") == "無関係な編集\n"
-    assert "+更新前の変更" in _saved(local)
-    reference = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
-    guidance = capsys.readouterr().err
-    assert "作業ツリーをそのまま残しました" in guidance
-    assert reference in guidance
-
-
-def test_unrelated_edit_during_the_pull_and_the_saved_changes_both_return(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    local, _seed = _pair(tmp_path, monkeypatch)
-    _write(local / "memo.txt", "更新前の変更\n")
-    _edit_after_pull(monkeypatch, lambda: _write(local / "other.txt", "取得の間の編集\n"))
-
-    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
-
-    assert (local / "memo.txt").read_text(encoding="utf-8") == "更新前の変更\n"
-    assert (local / "other.txt").read_text(encoding="utf-8") == "取得の間の編集\n"
-    assert not _git(local, "for-each-ref", "refs/worktree", "refs/atk/worktree-stash")
-
-
-@pytest.mark.parametrize("path", ["tracked.txt", "other.txt", "memo.txt"], ids=["conflicted", "tracked", "untracked"])
 @pytest.mark.parametrize("dirty", [False, True])
-def test_edit_during_a_conflicting_pull_is_saved_before_the_recovery(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], path: str, dirty: bool
+@pytest.mark.parametrize("local_commit", ["none", "clean", "conflicting"])
+def test_unrelated_edit_during_the_pull_stays_in_the_worktree(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, path: str, dirty: bool, local_commit: str
 ) -> None:
     local, seed = _pair(tmp_path, monkeypatch)
-    _write(local / "tracked.txt", "手元のcommit\n")
-    _git(local, "commit", "-am", "local")
+    if local_commit != "none":
+        _write(local / ("tracked.txt" if local_commit == "conflicting" else "committed.txt"), "手元のcommit\n")
+        _git(local, "add", ".")
+        _git(local, "commit", "-m", "local")
+    head = _git(local, "rev-parse", "HEAD")
+    _write(local / "staged.txt", "stage済み\n")
+    _git(local, "add", "staged.txt")
     if dirty:
-        _write(local / "memo.txt", "更新前の変更\n")
+        _write(local / path, "更新前の変更\n")
     _edit_after_pull(monkeypatch, lambda: _write(local / path, "取得の間の編集\n"))
 
     assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
 
-    assert _git(local, "status", "--porcelain") == ""
+    assert (local / path).read_text(encoding="utf-8") == "取得の間の編集\n"
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "upstream\n"
+    entries = ["M other.txt", "A  staged.txt"] if path == "other.txt" else ["A  staged.txt", "?? memo.txt"]
+    assert _git(local, "status", "--porcelain").splitlines() == entries
+    assert _git(local, "diff", "--cached", "--name-only") == "staged.txt"
     assert _git(local, "symbolic-ref", "--short", "HEAD") == "master"
-    assert _git(local, "rev-parse", "HEAD") == _git(seed, "rev-parse", "HEAD")
-    assert "+取得の間の編集" in _saved(local)
-    assert ("+更新前の変更" in _saved(local)) is dirty
-    edits = [ref for ref in _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree").splitlines() if "edits" in ref]
-    assert len(edits) == 1
-    assert edits[0] in capsys.readouterr().err
-    assert [failure.title for failure in update_dotfiles_runtime.continued_failures] == ["更新の間に加わった編集の復元"]
+    base = "HEAD^" if local_commit == "clean" else "HEAD"
+    assert _git(local, "rev-parse", base) == _git(seed, "rev-parse", "HEAD")
+    if local_commit == "conflicting":
+        assert _left(local).startswith(f"{head} commit\trefs/heads/update-dotfiles-recovery-")
+        assert "\n" not in _left(local)
+    else:
+        assert not _left(local)
 
 
 @pytest.mark.windows
-@pytest.mark.parametrize("path", ["other.txt", "ignored.txt"], ids=["tracked", "ignored"])
-def test_edit_after_the_last_save_stops_the_recovery(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], path: str
+@pytest.mark.parametrize("dirty", [False, True])
+def test_conflicting_edit_during_the_pull_is_kept_in_the_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], dirty: bool
 ) -> None:
     local, seed = _pair(tmp_path, monkeypatch)
-    _write(local / ".git" / "info" / "exclude", "ignored.txt\n")
-    _write(local / "tracked.txt", "手元のcommit\n")
-    _git(local, "commit", "-am", "local")
-    change = update_dotfiles_process.run_git_change
+    if dirty:
+        _write(local / "memo.txt", "更新前の変更\n")
+    _edit_after_pull(monkeypatch, lambda: _write(local / "tracked.txt", "取得の間の編集\n"))
 
-    def edit_before_checkout(*arguments: str) -> bool:
-        if arguments[0] == "checkout":
-            _write(seed / path, "後から進んだ上流\n")
-            _git(seed, "add", "--force", path)
-            _git(seed, "commit", "-m", "later")
-            _git(seed, "push")
-            _git(local, "fetch", "--quiet")
-            _write(local / path, "保存した後の編集\n")
-        return change(*arguments)
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
 
-    monkeypatch.setattr(update_dotfiles_process, "run_git_change", edit_before_checkout)
-
-    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    assert (local / path).read_text(encoding="utf-8") == "保存した後の編集\n"
-    guidance = capsys.readouterr().err
-    assert "競合からの回復を中止しました" in guidance
-    assert "git switch update-dotfiles-recovery-" in guidance
-
-
-def test_edit_during_an_interrupted_conflicting_pull_is_saved(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    local, _seed = _pair(tmp_path, monkeypatch)
-    _write(local / "tracked.txt", "手元のcommit\n")
-    _git(local, "commit", "-am", "local")
-    head = _git(local, "rev-parse", "HEAD")
-    _write(local / "memo.txt", "更新前の変更\n")
-
-    def edit() -> None:
-        _write(local / "other.txt", "取得の間の編集\n")
-        signal.raise_signal(signal.SIGINT)
-
-    _edit_after_pull(monkeypatch, edit)
-
-    with pytest.raises(KeyboardInterrupt):
-        _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
-
-    assert _git(local, "rev-parse", "HEAD") == head
-    assert _git(local, "symbolic-ref", "--short", "HEAD") == "master"
-    assert (local / "memo.txt").read_text(encoding="utf-8") == "更新前の変更\n"
-    assert "+取得の間の編集" in _saved(local)
-    assert _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree") in capsys.readouterr().err
-
-
-def _stop_save(monkeypatch: pytest.MonkeyPatch, label_suffix: str, stopped: str, *, put_back: bool = True) -> None:
-    run_stash = update_dotfiles_stashing._run_worktree_stash
-
-    def stop(*arguments: str) -> object:
-        if arguments[0] == "put-back" and not put_back:
-            return None
-        if arguments[0] != "save" or not arguments[1].endswith(label_suffix):
-            return run_stash(*arguments)
-        if stopped == "completed":
-            assert run_stash(*arguments) is not None
-            return None
-        with monkeypatch.context() as patcher:
-            patcher.setattr(worktree_stash, "_return_cleared", lambda *_arguments: False)
-            patcher.setattr(worktree_content, "_move", _raise_interrupt)
-            index = update_dotfiles_runtime.git_env().get("GIT_INDEX_FILE")
-            with git_environment.index_scope(index), pytest.raises(KeyboardInterrupt):
-                worktree_stash.save(arguments[1].partition("=")[2], cwd=update_dotfiles_runtime.DOTFILES_ROOT)
-        return None
-
-    monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", stop)
-
-
-def _raise_interrupt(*_arguments: object) -> None:
-    raise KeyboardInterrupt
-
-
-@pytest.mark.parametrize("stopped", ["partial", "completed"])
-def test_save_stopped_after_clearing_the_worktree_returns_the_changes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, stopped: str
-) -> None:
-    local, _seed = _pair(tmp_path, monkeypatch)
-    _write(local / "other.txt", "更新前の変更\n")
-    _git(local, "rm", "--quiet", "tracked.txt")
-    _write(local / "memo.txt", "未追跡\n")
-    before = _git(local, "status", "--porcelain")
-    _stop_save(monkeypatch, "", stopped)
-
-    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    assert _git(local, "status", "--porcelain") == before
-    assert (local / "other.txt").read_text(encoding="utf-8") == "更新前の変更\n"
-    assert (local / "memo.txt").read_text(encoding="utf-8") == "未追跡\n"
-    assert not _git(local, "for-each-ref", "refs/worktree", "refs/atk/worktree-stash", "refs/stash")
-
-
-def _run_shown(local: pathlib.Path, guidance: str) -> None:
-    commands = [shlex.split(command) for command in re.findall(r"`([^`]+)`", guidance)]
-    assert commands
-    for name, *arguments in commands:
-        if name == "atk":
-            assert update_dotfiles_stashing._run_worktree_stash(*arguments[1:]) is not None
-        else:
-            _git(local, *arguments)
-
-
-@pytest.mark.parametrize("stopped", ["partial", "completed"])
-def test_save_and_put_back_both_stopped_shows_where_the_changes_are(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
-) -> None:
-    local, _seed = _pair(tmp_path, monkeypatch)
-    _write(local / "other.txt", "更新前の変更\n")
-    _write(local / "memo.txt", "未追跡\n")
-    before = _git(local, "status", "--porcelain")
-    with monkeypatch.context() as patcher:
-        _stop_save(patcher, "", stopped, put_back=False)
-        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    ref = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
-    guidance = next(line for line in capsys.readouterr().err.splitlines() if "作業ツリーへ戻さず" in line)
-    assert ref in guidance
-    _run_shown(local, guidance)
-    assert _git(local, "status", "--porcelain") == before
-    assert (local / "other.txt").read_text(encoding="utf-8") == "更新前の変更\n"
-    assert (local / "memo.txt").read_text(encoding="utf-8") == "未追跡\n"
-
-
-def _conflicting_edit(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, *, interrupt: bool = False
-) -> tuple[pathlib.Path, pathlib.Path]:
-    local, seed = _pair(tmp_path, monkeypatch)
-    _write(local / "tracked.txt", "手元のcommit\n")
-    _git(local, "commit", "-am", "local")
-    _write(local / "memo.txt", "更新前の変更\n")
-
-    def edit() -> None:
-        _write(local / "other.txt", "取得の間の編集\n")
-        if interrupt:
-            signal.raise_signal(signal.SIGINT)
-
-    _edit_after_pull(monkeypatch, edit)
-    return local, seed
-
-
-@pytest.mark.parametrize("stopped", ["partial", "completed", "add-failed"])
-def test_stopped_save_during_the_recovery_keeps_the_edit_and_shows_working_commands(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
-) -> None:
-    local, seed = _conflicting_edit(monkeypatch, tmp_path)
-    head = _git(local, "rev-parse", "HEAD")
-    with monkeypatch.context() as patcher:
-        if stopped == "add-failed":
-            change = update_dotfiles_process.run_git_change
-            patcher.setattr(update_dotfiles_process, "run_git_change", lambda *words: words[0] != "add" and change(*words))
-        else:
-            _stop_save(patcher, "-edits", stopped)
-        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    assert (local / "other.txt").read_text(encoding="utf-8") == "取得の間の編集\n"
-    assert _git(local, "status", "--porcelain", "--untracked-files=no")
-    guidance = next(line for line in capsys.readouterr().err.splitlines() if "競合からの回復を中止しました" in line)
-    steps, _, back = guidance.partition("。更新前に戻す場合")
-    _run_shown(local, steps)
     assert _git(local, "status", "--porcelain") == ""
-    assert _git(local, "symbolic-ref", "--short", "HEAD") == "master"
     assert _git(local, "rev-parse", "HEAD") == _git(seed, "rev-parse", "HEAD")
     assert "+取得の間の編集" in _saved(local)
-
-    _run_shown(local, back)
-    assert _git(local, "rev-parse", "HEAD") == head
-    assert (local / "memo.txt").read_text(encoding="utf-8") == "更新前の変更\n"
-
-
-@pytest.mark.parametrize("stopped", ["partial", "completed"])
-def test_recovery_save_and_put_back_both_stopped_shows_where_the_edit_is(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
-) -> None:
-    local, _seed = _conflicting_edit(monkeypatch, tmp_path)
-    with monkeypatch.context() as patcher:
-        _stop_save(patcher, "-edits", stopped, put_back=False)
-        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    lines = capsys.readouterr().err.splitlines()
-    stopped_line = next(line for line in lines if "競合からの回復を中止しました" in line)
-    assert "変えずに残しています" not in stopped_line
-    guidance = next(line for line in lines if "作業ツリーへ戻さず" in line)
-    ref = next(
-        ref for ref in _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree").splitlines() if "-edits" in ref
-    )
-    assert ref in guidance and ref in stopped_line
-    _run_shown(local, guidance)
-    assert (local / "other.txt").read_text(encoding="utf-8") == "取得の間の編集\n"
+    assert ("+更新前の変更" in _saved(local)) is dirty
+    guidance = capsys.readouterr().err
+    copied = _git(local, "for-each-ref", "--format=%(refname)", "refs/worktree")
+    assert "全部を作業ツリーから外し" in guidance
+    onto_new, *back = re.findall(r"`(git [^`]+)`", guidance)
+    assert copied in onto_new
+    applied = subprocess.run(shlex.split(onto_new), cwd=local, check=False, capture_output=True)  # noqa: S603
+    assert applied.returncode == 1
+    assert "<<<<<<<" in (local / "tracked.txt").read_text(encoding="utf-8")
+    _git(local, "reset", "--quiet", "--hard")
+    _git(local, "clean", "--quiet", "-fd")
+    for command in back:
+        _git(local, *shlex.split(command)[1:])
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "取得の間の編集\n"
 
 
-def test_edit_during_the_recovery_save_can_be_moved_with_the_shown_commands(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("changed", ["combined", "conflicted"])
+@pytest.mark.parametrize("moment", ["after-copy", "before-write"])
+def test_edit_just_before_the_move_stays_in_the_worktree(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], changed: str, moment: str
 ) -> None:
     local, seed = _pair(tmp_path, monkeypatch)
+    if changed == "combined":
+        _write(seed / "tracked.txt", "1\n2\n3\n4\n5\n")
+        _git(seed, "commit", "-am", "lines")
+        _git(seed, "push")
+        _git(local, "pull", "--quiet")
+        _write(seed / "tracked.txt", "一\n2\n3\n4\n5\n")
+        _git(seed, "commit", "-am", "later")
+        _git(seed, "push")
+    head = _git(local, "rev-parse", "HEAD")
+    _write(local / "tracked.txt", "1\n2\n3\n4\n五\n")
+    copy, change = update_dotfiles_stashing.copy_worktree, update_dotfiles_process.run_git_change
+
+    def edited_copy(label: str) -> tuple[str, str] | None:
+        copied = copy(label)
+        if moment == "after-copy":
+            _write(local / "tracked.txt", "直前の編集\n")
+        return copied
+
+    def edited_change(*arguments: str, **options: Any) -> bool:
+        if moment == "before-write" and arguments[:3] == ("read-tree", "-m", "-u") and "--dry-run" not in arguments:
+            _write(local / "tracked.txt", "直前の編集\n")
+        return change(*arguments, **options)
+
+    monkeypatch.setattr(update_dotfiles_stashing, "copy_worktree", edited_copy)
+    monkeypatch.setattr(update_dotfiles_process, "run_git_change", edited_change)
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
+
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "直前の編集\n"
+    assert _git(local, "status", "--porcelain") == "M tracked.txt"
+    assert _git(local, "rev-parse", "HEAD") == head
+    guidance = capsys.readouterr().err
+    assert "update-dotfilesを再実行してください" in guidance
+    if moment == "after-copy":
+        assert not _left(local)
+    else:
+        assert "+五" in _saved(local)
+
+
+@pytest.mark.windows
+@pytest.mark.parametrize("dirty", [False, True])
+def test_ignored_file_is_not_overwritten_while_recovering_from_a_conflict(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], dirty: bool
+) -> None:
+    local, seed = _pair(tmp_path, monkeypatch)
+    _write(seed / "ignored.txt", "上流\n")
+    _git(seed, "add", "ignored.txt")
+    _git(seed, "commit", "-m", "ignored")
+    _git(seed, "push")
+    _write(local / ".git" / "info" / "exclude", "ignored.txt\n")
+    _write(local / "ignored.txt", "手元\n")
     _write(local / "tracked.txt", "手元のcommit\n")
     _git(local, "commit", "-am", "local")
-    change = update_dotfiles_process.run_git_change
-
-    def edit_before_checkout(*arguments: str) -> bool:
-        if arguments[0] == "checkout":
-            _write(seed / "other.txt", "後から進んだ上流\n")
-            _git(seed, "commit", "-am", "later")
-            _git(seed, "push")
-            _git(local, "fetch", "--quiet")
-            _write(local / "other.txt", "退避の後の編集\n")
-        return change(*arguments)
-
-    with monkeypatch.context() as patcher:
-        patcher.setattr(update_dotfiles_process, "run_git_change", edit_before_checkout)
-        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    guidance = next(line for line in capsys.readouterr().err.splitlines() if "競合からの回復を中止しました" in line)
-    assert "git rebase --quit" not in guidance
-    _run_shown(local, guidance)
-    assert "+退避の後の編集" in _saved(local)
-    assert (local / "tracked.txt").read_text(encoding="utf-8") == "手元のcommit\n"
-
-
-@pytest.mark.parametrize("stopped", ["partial", "completed"])
-def test_interrupted_pull_with_a_stopped_save_shows_working_commands(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
-) -> None:
-    local, _seed = _conflicting_edit(monkeypatch, tmp_path, interrupt=True)
     head = _git(local, "rev-parse", "HEAD")
-    with monkeypatch.context() as patcher:
-        _stop_save(patcher, "-edits", stopped)
-        with pytest.raises(KeyboardInterrupt):
-            _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
+    if dirty:
+        _write(local / "memo.txt", "更新前の変更\n")
 
-    assert (local / "other.txt").read_text(encoding="utf-8") == "取得の間の編集\n"
-    _run_shown(local, next(line for line in capsys.readouterr().err.splitlines() if "次を順に実行して" in line))
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
+
+    assert (local / "ignored.txt").read_text(encoding="utf-8") == "手元\n"
     assert _git(local, "rev-parse", "HEAD") == head
-    assert _git(local, "symbolic-ref", "--short", "HEAD") == "master"
-    assert (local / "memo.txt").read_text(encoding="utf-8") == "更新前の変更\n"
-    assert "+取得の間の編集" in _saved(local)
+    assert _git(local, "status", "--porcelain") == ("?? memo.txt" if dirty else "")
+    assert not _left(local)
+    assert "無視対象のファイル（ignored.txt）" in capsys.readouterr().err
 
 
-def test_unsaved_recovery_branch_shows_where_the_changes_are(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    local, _seed = _conflicting_edit(monkeypatch, tmp_path)
-    head = _git(local, "rev-parse", "HEAD")
-    change = update_dotfiles_process.run_git_change
-    with monkeypatch.context() as patcher:
-        patcher.setattr(update_dotfiles_process, "run_git_change", lambda *words: words[0] != "branch" and change(*words))
-        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
-
-    guidance = next(line for line in capsys.readouterr().err.splitlines() if "復旧用branchを保存できなかった" in line)
-    _run_shown(local, guidance)
-    assert _git(local, "rev-parse", "HEAD") == head
-    assert (local / "memo.txt").read_text(encoding="utf-8") == "更新前の変更\n"
-    assert "+取得の間の編集" in _saved(local)
-
-
-@pytest.mark.parametrize("target", ["first", "recovery"])
-def test_edits_while_the_changes_are_being_saved_are_kept(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, target: str
-) -> None:
-    if target == "recovery":
-        local, _seed = _conflicting_edit(monkeypatch, tmp_path)
+@pytest.mark.parametrize("failed", ["copy", "branch"])
+def test_failure_before_the_move_changes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failed: str) -> None:
+    local, _seed = _pair(tmp_path, monkeypatch)
+    _write(local / "tracked.txt", "更新前の変更\n")
+    _write(local / "memo.txt", "未追跡\n")
+    before = _git(local, "rev-parse", "HEAD"), _git(local, "status", "--porcelain")
+    if failed == "copy":
+        monkeypatch.setattr(update_dotfiles_stashing, "copy_worktree", lambda _label: None)
     else:
-        local, _seed = _pair(tmp_path, monkeypatch)
-        _write(local / "other.txt", "更新前の変更\n")
+        change = update_dotfiles_process.run_git_change
+        monkeypatch.setattr(
+            update_dotfiles_process,
+            "run_git_change",
+            lambda *words, **options: words[0] != "branch" and change(*words, **options),
+        )
+
+    assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 1
+
+    assert (_git(local, "rev-parse", "HEAD"), _git(local, "status", "--porcelain")) == before
+    assert (local / "tracked.txt").read_text(encoding="utf-8") == "更新前の変更\n"
+
+
+@pytest.mark.parametrize("path", ["tracked.txt", "other.txt"], ids=["conflicted", "unrelated"])
+def test_edits_on_every_index_write_are_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, path: str) -> None:
+    local, _seed = _pair(tmp_path, monkeypatch)
+    _write(local / "tracked.txt", "更新前の変更\n")
     log = tmp_path / "log"
     hook = local / ".git" / "hooks" / "post-index-change"
-    run_stash = update_dotfiles_stashing._run_worktree_stash
 
-    def edited_save(*arguments: str) -> object:
-        if arguments[0] != "save" or arguments[1].endswith("-edits") is (target == "first"):
-            return run_stash(*arguments)
+    def install() -> None:
         _write(
             hook,
             f'#!/bin/sh\necho x >> "{log.as_posix()}"\nn=$(wc -l < "{log.as_posix()}" | tr -d " ")\n'
-            f'echo "fresh-$n" > "{local.as_posix()}/fresh-$n.txt"\necho "edit-$n" >> "{local.as_posix()}/other.txt"\n',
+            f'echo "fresh-$n" > "{local.as_posix()}/fresh-$n.txt"\necho "edit-$n" >> "{local.as_posix()}/{path}"\n',
         )
         hook.chmod(0o755)
-        try:
-            return run_stash(*arguments)
-        finally:
-            hook.unlink()
 
-    monkeypatch.setattr(update_dotfiles_stashing, "_run_worktree_stash", edited_save)
+    _edit_after_pull(monkeypatch, install)
 
     _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30)
 
+    hook.unlink()
     count = len(log.read_text(encoding="utf-8").splitlines())
     assert count > 2
-    kept = "\n".join((_saved(local), *(path.read_text(encoding="utf-8") for path in local.glob("*.txt"))))
+    kept = "\n".join((_saved(local), *(file.read_text(encoding="utf-8") for file in local.glob("*.txt"))))
     lines = {line.removeprefix("+") for line in kept.splitlines()}
     assert {f"{kind}-{number}" for kind in ("fresh", "edit") for number in range(1, count + 1)} <= lines

@@ -239,18 +239,20 @@ def test_a_worker_starting_after_a_long_queue_can_still_publish_the_slot(tmp_pat
     assert row["session"] == "publication" and row["attempt"] == 0 and "failures" not in row
 
 
-def test_a_queued_launch_with_unknown_outcome_is_retried_after_the_limit(tmp_path: Path, repo: Path) -> None:
+def test_a_launch_refused_while_full_yields_to_a_publication_started_meanwhile(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     del repo
-    limit = supervisor_records.LAUNCH_TIMEOUT_SECONDS
-    ops = _Submitted(tmp_path, supervisor_records.Launch("pending"))
+    ops = _Submitted(tmp_path, supervisor_records.Launch("full"))
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
-    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + limit)
-    ops.launch = supervisor_records.Launch("unknown")
-    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + limit + 61)
-    assert _rows(tmp_path)[0]["attempt"] == 0
-    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 2 * limit)
+    monkeypatch.setattr(schedule, "_busy", lambda _supervisor, _repo: True)
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 61)
     (row,) = _rows(tmp_path)
-    assert row["attempt"] == 1 and row["failures"] == 1
+    assert len(ops.keys) == 1 and "終了待ち" in str(row["status"]) and row["attempt"] == 0
+    monkeypatch.setattr(schedule, "_busy", lambda _supervisor, _repo: False)
+    ops.launch = supervisor_records.Launch("started", "publication")
+    schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW + 122)
+    assert _rows(tmp_path)[0]["session"] == "publication" and len(set(ops.keys)) == 1
 
 
 def test_reason_keeps_the_end_of_a_long_response(tmp_path: Path, repo: Path) -> None:

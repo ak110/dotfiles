@@ -23,7 +23,6 @@ from agent_toolkit._agents_server.progress_findings import (
     clip_text,
     collect_progress_findings,
     format_elapsed,
-    observation_status,
     start_status,
     time_overruns,
 )
@@ -52,7 +51,6 @@ __all__ = [
     "ProgressCategory",
     "claim_notice",
     "collect_progress_findings",
-    "observation_status",
     "reset_notice",
     "start_status",
     "time_overruns",

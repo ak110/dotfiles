@@ -19,7 +19,7 @@ from agent_toolkit._atk import auth_store
 from agent_toolkit._atk.serve import assets, retained, versions
 from agent_toolkit._atk.serve.shell_routes import json_no_store, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, for_error
 
 logger = logging.getLogger(__name__)
 
@@ -439,7 +439,8 @@ def register(app: quart.Quart, gate: Gate) -> None:
         except (ValueError, KeyError, TypeError) as error:
             logger.warning("パスキーでのログインを断りました: %s", error)
             raise WebInputError(
-                "パスキーを確認できませんでした", next_action="このatk serveに登録したパスキーを選んでやり直す"
+                "パスキーを確認できませんでした",
+                next_action=for_error(error, known="このatk serveに登録したパスキーを選んでやり直す"),
             ) from error
         response = json_no_store({"signed_in": True})
         response.headers.add("Set-Cookie", _cookie(record, value, secure=quart.request.scheme == "https"))
@@ -492,7 +493,9 @@ def register(app: quart.Quart, gate: Gate) -> None:
             raise
         except (ValueError, KeyError, TypeError) as error:
             logger.warning("パスキーの登録を断りました: %s", error)
-            raise WebInputError("パスキーを登録できませんでした", next_action="もう一度やり直す") from error
+            raise WebInputError(
+                "パスキーを登録できませんでした", next_action=for_error(error, known="もう一度やり直す")
+            ) from error
         changed()
         return json_no_store({"registered": True})
 

@@ -100,7 +100,7 @@ class TestIsPendingAsyncWork:
 
     def test_transient_child_read_failure_is_not_cached(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _write_nested_subagent_fixture(tmp_path, _COMPLETED_CHILD_ENTRIES, _GRANDCHILD_ENTRIES)
-        real_read = background_tasks_entries._transcript.read_transcript_lines
+        real_read = background_tasks_entries._transcript.read_transcript_snapshot
         child_name = "agent-child-id.jsonl"
 
         def fail_child(path: str, *args: object, **kwargs: object):
@@ -111,7 +111,7 @@ class TestIsPendingAsyncWork:
             return is_pending_async_work(str(transcript), "", session_state=None)
 
         with monkeypatch.context() as patch:
-            patch.setattr(background_tasks_entries._transcript, "read_transcript_lines", fail_child)
+            patch.setattr(background_tasks_entries._transcript, "read_transcript_snapshot", fail_child)
             assert stop_hook() is False
         assert stop_hook() is True
 

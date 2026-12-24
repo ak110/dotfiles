@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common import next_action, persisted_output_reference
+from agent_toolkit._common.record_rows import is_codex_item
 from session_evidence_extract import (
     _BODY_KEYS,
     _CANDIDATE_VARIABLE,
@@ -119,7 +120,7 @@ def _hook_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _codex_hook_messages(entry: dict[str, Any]) -> list[dict[str, Any]]:
     payload = entry.get("payload")
-    if entry.get("type") != "response_item" or not isinstance(payload, dict):
+    if not is_codex_item(entry) or not isinstance(payload, dict):
         return []
     if payload.get("type") != "message" or payload.get("role") != "developer":
         return []

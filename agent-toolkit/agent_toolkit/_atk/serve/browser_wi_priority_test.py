@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _BrowserHarness,
     _open_filters,
 )
+from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
@@ -50,8 +51,12 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     choice = detail.locator("#priority-select")
     mark = detail.locator("#priority-button")
     await expect(choice).to_have_value("normal")
-    await expect(mark).to_be_hidden()
+    await expect(mark).to_be_disabled()
+    delete = detail.locator("#delete-button")
+    before = await delete.bounding_box()
     await choice.select_option("low")
+    await expect(mark).to_be_enabled()
+    assert await delete.bounding_box() == before, "priorityを選ぶと、隣の「削除」が動く"
     for width in (1280, 320):
         await page.set_viewport_size({"width": width, "height": 800})
         if await actions.get_attribute("open") is None:
@@ -92,6 +97,7 @@ async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHar
     assert "priority:" not in minor.read_text(encoding="utf-8")
 
 
+@routed_responses
 @pytest.mark.asyncio(loop_scope="session")
 async def test_browser_recovers_after_priority_conflict(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
@@ -162,6 +168,7 @@ async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness
     assert abs(lefts[0] - lefts[1]) < 0.5, lefts
 
 
+@routed_responses
 @pytest.mark.parametrize("chips", ["none", "many", "many-and-low"])
 @pytest.mark.parametrize(
     ("name", "one_line"),

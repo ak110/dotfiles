@@ -18,6 +18,7 @@
   border-radius: var(--event-radius);
   scroll-margin-block-start: var(--space-2);
 }
+.event-log.ui-panel > .empty-state { margin-inline: calc(-1 * var(--event-gutter)); line-height: var(--line-height-base); }
 .event.kind-user + .event.kind-user { margin-block-start: var(--space-2); }
 .event > summary {
   position: relative;

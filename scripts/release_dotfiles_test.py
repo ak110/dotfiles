@@ -709,8 +709,8 @@ def test_timeout_and_progress(tmp_path, monkeypatch):
     monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda session: Mock(resume_info=None))
     ops = Mock()
     ops.start.side_effect = [
-        supervisor_records.Launch("unknown"),
-        supervisor_records.Launch("unknown"),
+        supervisor_records.Launch("pending"),
+        supervisor_records.Launch("failed"),
         supervisor_records.Launch("started", "owner"),
         supervisor_records.Launch("started", "next"),
     ]
@@ -765,8 +765,8 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     ops = Mock()
     ops.start.side_effect = [
         supervisor_records.Launch("started", "first"),
-        supervisor_records.Launch("unknown"),
-        supervisor_records.Launch("unknown"),
+        supervisor_records.Launch("pending"),
+        supervisor_records.Launch("failed"),
         supervisor_records.Launch("started", "second"),
     ]
     ops.info.return_value = supervisor_records.SessionInfo("completed")
@@ -814,3 +814,21 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text
     supervisor_audit.Audits._audit_arguments(Mock(directory=tmp_path, state=supervisor_records.State("sup")))  # noqa: SLF001
     assert (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8") == text
+
+
+def test_successful_develop_runs_uses_only_concluded_runs_of_each_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [
+        ("a", "in_progress", None),
+        ("a", "completed", "success"),
+        ("b", "completed", "success"),
+        ("b", "completed", "failure"),
+        ("c", "completed", "cancelled"),
+    ]
+    runs = [
+        {"headSha": sha, "status": status, "conclusion": conclusion, "updatedAt": "", "url": f"{sha}-{conclusion}"}
+        for sha, status, conclusion in rows
+    ]
+    monkeypatch.setattr(
+        release_dotfiles.subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 0, json.dumps(runs), "")
+    )
+    assert [run["url"] for run in release_dotfiles.successful_develop_runs()] == ["a-success"]

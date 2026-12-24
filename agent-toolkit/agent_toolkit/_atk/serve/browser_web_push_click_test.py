@@ -2,6 +2,7 @@ import contextlib
 import pathlib
 import re
 from collections.abc import AsyncGenerator, Callable
+from urllib.parse import parse_qs, urlsplit
 
 import playwright.async_api
 import pytest
@@ -81,13 +82,14 @@ async def test_click_opens_target_in_existing_window_keeping_input(
         assert len(context.pages) == 1
         await expect(page.locator("#detail-dialog")).to_be_visible()
         await expect(page.locator("#detail-filename")).to_have_text("question.md")
-        assert page.url == base + "/?filename=question.md"
+        conditions = {"view": ["search"], "q": ["入力中の検索語"]}
+        assert parse_qs(urlsplit(page.url).query) == {**conditions, "filename": ["question.md"]}
         await expect(page.locator("#search-input")).to_have_value("入力中の検索語")
 
         result = await worker.evaluate(_CLICK, "./?filename=awi.md")
         assert (result["opened"], len(result["focused"])) == ([], 1)
         await expect(page.locator("#detail-filename")).to_have_text("awi.md")
-        assert page.url == base + "/?filename=awi.md"
+        assert parse_qs(urlsplit(page.url).query) == {**conditions, "filename": ["awi.md"]}
 
         result = await worker.evaluate(_CLICK, "./process-loop")
         assert (result["opened"], len(result["focused"])) == ([], 1)
@@ -187,6 +189,7 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
             remaining.remove(shown)
 
 
+@pytest.mark.plain_transport("起動後に、暗号化なしで使うWeb Pushのワーカーのファイルを差し替える")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、画面を開いたまま更新する。")
 async def test_updated_worker_replaces_old_one_while_page_stays_open(

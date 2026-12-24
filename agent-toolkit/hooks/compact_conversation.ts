@@ -3,14 +3,8 @@ import type { EngineInterface, On, SessionMessage } from "claude-code";
 import { compactionNotices, startNextTurn } from "./automated_message.ts";
 import { cancelCompletion, completionPath } from "./session_exit.ts";
 
-// 実ホストのバージョン・入力・結果と再検証はdocs/development/audit-records-compaction.mdの
-// 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月9日」に記録する。
-// 圧縮の要約を原本の所在へ置き換える方式の観測と再検証は同資料の
-// 「agent-toolkit/hooks/compact_conversation.ts：原本参照圧縮：2026年11月2日」にある。
-// 2.1.339で要約モデルを呼ばないことと子の要約の観測は同資料の
+// 2.1.339で要約モデルを呼ばないことと子の要約の観測はdocs/development/audit-records-compaction.mdの
 // 「agent-toolkit/hooks/compact_conversation.ts：要約モデルを呼ばない圧縮：2026年12月8日」にある。
-// 公開modの結合試験による予約・失敗の観測と再検証は同資料の
-// 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月23日」にある。
 // pyfltr: allow-comment(判断の理由)
 
 // 未応答の入力を残す方式の観測と再検証は同資料の

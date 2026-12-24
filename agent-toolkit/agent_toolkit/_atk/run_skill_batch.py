@@ -7,15 +7,12 @@ import pathlib
 import socket
 import sys
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator
 from typing import Any, NotRequired, TypedDict
 lazy import argparse
-lazy import collections
-lazy import datetime
-lazy import hashlib
 lazy import io
 lazy import json
-lazy import re
+lazy import sqlite3
 lazy import subprocess
 lazy import uuid
 lazy from collections.abc import Callable
@@ -23,196 +20,42 @@ lazy from collections.abc import Callable
 lazy import filelock
 lazy import psutil
 
-from agent_toolkit._common import plugin_manifest
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import (
     config,
-    config_settings,
     managed_temp,
     outcome,
-    research_sources,
     run_script,
     run_skill_batch_evidence,
+    run_skill_batch_failures,
     run_skill_batch_finalize,
     run_skill_batch_interruption,
+    run_skill_batch_lines,
     run_skill_batch_records,
+    run_skill_batch_targets,
     run_skill_state,
-    run_skill_weekly_result,
-    weekly_account,
+    run_skill_weekly,
     weekly_schedule,
 )
 lazy from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 lazy from agent_toolkit._atk.managed_temp.sweep_lock import sweep_access
-lazy from agent_toolkit._atk.wi import add, frontmatter, layout, repo, sync, uwi_scan, uwi_thread
-lazy from agent_toolkit._atk.wi.constants import (
-    WI_STATE_ADOPTED,
-    WI_STATE_HOLD,
-    WI_STATE_INBOX,
-    WI_STATE_PROCESSING,
-    WI_STATE_REJECTED,
-    WI_TYPE_AWI,
-    WI_TYPE_UWI,
-)
+lazy from agent_toolkit._atk.wi import add
 lazy from agent_toolkit._common import (
     automated_prompt,
     display_time,
-    markdown_headings,
     private_notes,
     session_activity,
     session_registry,
     session_review,
+    session_review_lines,
     session_review_preparation,
     session_review_storage,
     skill_modes,
-    weekly_work,
 )
-lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
-lazy from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
-lazy from agent_toolkit._common.wi_layout import DATED_NAME
-lazy from agent_toolkit._git import command as git_command
 
 _LOG = logging.getLogger(__name__)
-PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _PREPARE_TEMP_PREFIX = "review-batch"
-
-
-_FAILURE_SOURCE = "session-review"
-
-_ACTIVE_FAILURE_STATES = frozenset({WI_STATE_INBOX, WI_STATE_PROCESSING, WI_STATE_HOLD})
-
-
-def _failure_entry(failure_key: str, states: frozenset[str]) -> tuple[pathlib.Path, dict[str, Any]] | None:
-    root = private_notes.default_private_notes()
-    for path in layout.iter_entry_paths(root):
-        if path.is_file():
-            parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
-            if parsed is not None:
-                data, _body = parsed
-                if (
-                    data.get("type") == WI_TYPE_AWI
-                    and data.get("session_review_failure_key") == failure_key
-                    and data.get("state") in states
-                ):
-                    return path, data
-    return None
-
-
-def _blocked(target: session_review_storage.PendingTarget) -> bool:
-    key = target.get("failure_key")
-    if not isinstance(key, str) or not key:
-        return False
-    version = run_skill_batch_evidence.plugin_version(PLUGIN_ROOT)
-    failed_version = session_review.failure_version(target, version)
-    return _failure_blocks(key, same_version=failed_version == version)
-
-
-def _failure_blocks(key: str, *, same_version: bool) -> bool:
-    if _failure_entry(key, _ACTIVE_FAILURE_STATES) is not None:
-        return True
-    if _failure_entry(key, frozenset({WI_STATE_ADOPTED, WI_STATE_REJECTED})) is not None:
-        session_review.failure_reported(key, reported=False)
-        return False
-    return same_version
-
-
-def weekly_auto_start_due(work: str, *, now: float) -> bool:
-    if not weekly_schedule.enabled(work) or session_review.consultation_open():
-        return False
-    slot = weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC))
-    if slot is None:
-        return False
-    if completed := weekly_schedule.completed_slot(work, slot):
-        if work == "research":
-            research_sources.commit_positions(completed)
-        return False
-    record = weekly_schedule.read_record(work)
-    if weekly_work.DEFINITIONS[work].failure_policy == "count-failures":
-        return not weekly_schedule.retry_waiting(record, weekly_schedule.slot_id(work, slot), now=now)
-    key = record.get("failure_key")
-    if not isinstance(key, str) or record.get("report_synced") is False:
-        return True
-    version = run_skill_batch_evidence.plugin_version(PLUGIN_ROOT)
-    return not _failure_blocks(key, same_version=record.get("failure_version") == version)
-
-
-def _targets(*, manual: bool, attempted: set[str]) -> list[session_review_storage.PendingTarget]:
-    selected: list[session_review_storage.PendingTarget] = []
-    for target in session_review.pending():
-        if target["key"] in attempted:
-            continue
-        if session_activity.review_activity({target["session_id"]}).has_activity:
-            continue
-        if run_skill_batch_records.lacks_record(target):
-            if session_review.discard_pending(target):
-                print(f"記録ファイルの無い対象を振り返りの待ちから外した: {target['session_id']}", file=sys.stderr)
-            continue
-        blocked = _blocked(target)
-        if not manual and (blocked or target.get("failure_unreported")):
-            continue
-        if run_skill_batch_records.waiting_for_rollout(target):
-            continue
-        selected.append(target.copy())
-    return selected if any(not target.get("review_batch") for target in selected) else []
-
-
-class _ReportTarget(TypedDict):
-    target_repo: NotRequired[str | None]
-    cwd: NotRequired[str | None]
-
-
-def _report_target(targets: Sequence[_ReportTarget]) -> tuple[str, pathlib.Path]:
-    counts = collections.Counter(name for target in targets if (name := target.get("target_repo")))
-    chosen = min(counts, key=lambda item: (-counts[item], item)) if counts else _plugin_repository()
-    cwd = next(
-        (
-            pathlib.Path(directory)
-            for target in targets
-            if target.get("target_repo") == chosen and (directory := target.get("cwd")) and pathlib.Path(directory).is_dir()
-        ),
-        PLUGIN_ROOT,
-    )
-    return chosen, cwd
-
-
-def _batch_work_dir(preferred: pathlib.Path, notes: pathlib.Path) -> pathlib.Path:
-    for path in dict.fromkeys((preferred, PLUGIN_ROOT, notes)):
-        if path.is_dir() and git_command.optional_output(["rev-parse", "--is-inside-work-tree"], path, timeout=5) == "true":
-            return path.resolve()
-    raise ValueError("振り返りの実行cwdに使えるGit作業ツリーが無い。対象かprivate-notesの作業ツリーを確認する")
-
-
-def _meta_report_target(*, now: datetime.datetime) -> str:
-    first = (now - datetime.timedelta(days=7)).strftime("%Y%m%d-%H%M%S")
-    last = now.strftime("%Y%m%d-%H%M%S")
-    batch_scopes = skill_modes.accepted_scopes("review-session", "batch")
-    targets: list[_ReportTarget] = []
-    for path in layout.iter_entry_paths(private_notes.default_private_notes()):
-        if DATED_NAME.fullmatch(path.name) is None or not first <= path.name[:15] <= last:
-            continue
-        parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
-        if parsed is None:
-            continue
-        data, body = parsed
-        kind = data.get("type")
-        scope = data.get("scope")
-        if (
-            (
-                (kind == WI_TYPE_AWI and data.get("source") in (None, "add-awi-by-user", _FAILURE_SOURCE))
-                or (kind == WI_TYPE_UWI and (data.get("run_skill_report") != "true" or scope in batch_scopes))
-                or (kind == WI_TYPE_UWI and uwi_thread.is_thread(body) and uwi_scan.has_user_post(body))
-                or (
-                    not uwi_thread.is_thread(body)
-                    and any(
-                        name in {"ユーザーコメント", "回答", QUOTATION_HEADING} and nonempty
-                        for name, nonempty in markdown_headings.h2_sections(body)
-                    )
-                )
-            )
-            and isinstance(target := data.get("target_repo"), str)
-            and target
-        ):
-            targets.append({"target_repo": target})
-    return _report_target(targets)[0]
 
 
 class _Prepared(TypedDict):
@@ -243,7 +86,6 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
     except managed_temp.ManagedTempError as error:
         raise ValueError(str(error)) from error
     arguments.extend(["--work-dir", str(work_dir)])
-    arguments.append("--allow-partial-records")
     output = io.StringIO()
     diagnostics = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
@@ -273,301 +115,6 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
 
     prepared.update(host=target["host"], session_id=target["session_id"], generation=target["generation"])
     return prepared
-
-
-def _plugin_repository() -> str:
-    return plugin_manifest.required_text(PLUGIN_ROOT, "repository")
-
-
-class _FailureDiagnostics(TypedDict, total=False):
-    report_sync: dict[str, Any]
-    interruptions: list[run_skill_batch_evidence.Interruption]
-
-
-def _failure(
-    manifest: Mapping[str, Any],
-    path: pathlib.Path,
-    reason: str,
-    *,
-    exit_code: int | None = None,
-    diagnostics: _FailureDiagnostics | None = None,
-) -> None:
-    signature: list[Any] = [reason.split(":", 1)[0]]
-    if signature[0].startswith("run-skill-exit-"):
-        signature.append(sorted(item["key"] for item in manifest["targets"]))
-    else:
-        normalized = re.sub(r"[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "<run-id>", reason)
-        normalized = re.sub(r"\d{4}-\d\d-\d\dT[0-9:.+-]+Z?", "<timestamp>", normalized)
-        signature.append(normalized)
-    failure_key = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode()).hexdigest()
-    writer = session_review.BatchWriter(path)
-    version = run_skill_batch_evidence.plugin_version(PLUGIN_ROOT)
-    failed_batch = writer.fail(
-        failure_key,
-        reason,
-        version=version,
-        source=dict(run_skill_batch_evidence.plugin_source(PLUGIN_ROOT, version)),
-        exit_code=exit_code,
-        diagnostics=dict(diagnostics) if diagnostics is not None else None,
-    )
-    sync_diagnostic = (failed_batch.get("failure_diagnostics") or {}).get("report_sync", {})
-    defer_push = sync_diagnostic.get("reason") in {
-        "報告の回復を保留",
-        "報告の回復に失敗",
-        "報告用UWIのcommitがリモートへ未到達",
-    }
-    saved = _save_failure_report(
-        failure_key,
-        lambda: run_skill_batch_evidence.failure_message(failure_key, reason, dict(failed_batch), _plugin_repository()),
-        defer_push=defer_push,
-    )
-    writer.report_failure(synced=saved)
-
-
-def _save_failure_report(failure_key: str, message: Callable[[], str], *, defer_push: bool = False) -> bool:
-    existing = _failure_entry(failure_key, _ACTIVE_FAILURE_STATES)
-    saved = False
-    if existing is not None:
-        report_path, _data = existing
-        try:
-            notes = private_notes.default_private_notes()
-            with sync.repo_lock(notes, timeout=30):
-                relative = report_path.relative_to(notes).as_posix()
-                if defer_push:
-                    return git_command.optional_stdout(["show", f"@{{u}}:{relative}"], notes) is not None
-                sync.commit_and_push(notes, "chore: 振り返りの失敗報告を同期", [relative])
-            saved = True
-        except OSError, ValueError, RuntimeError, subprocess.SubprocessError:
-            _LOG.exception("既存の失敗報告を同期できない。Git同期の診断を直してから次回の起動で再同期する: %s", report_path)
-    elif session_review.failure_reported(failure_key):
-        saved = True
-    else:
-        try:
-            add.add_entries(
-                private_notes.default_private_notes(),
-                messages=[message()],
-                target_repo=_plugin_repository(),
-                source=_FAILURE_SOURCE,
-                now=datetime.datetime.now(datetime.UTC),
-                storage=sync.Storage(local_only=defer_push),
-            )
-            saved = not defer_push
-        except OSError, ValueError, subprocess.SubprocessError:
-            _LOG.exception("振り返りの失敗報告を保存できない。WI保存先を直してから次回の起動で再試行する: %s", failure_key)
-            saved = False
-    if saved:
-        session_review.failure_reported(failure_key, reported=True)
-    return saved
-
-
-class _WeeklyRun(TypedDict):
-    slot: str
-    started_at: str
-    completed_slot: NotRequired[str]
-    failures: NotRequired[int]
-    failure_reported: NotRequired[bool]
-    failed_at: NotRequired[str]
-    failure_stage: NotRequired[str]
-    failure_key: NotRequired[str]
-    failure_version: NotRequired[str]
-    failure_source: NotRequired[run_skill_batch_evidence.PluginSource]
-    failure_diagnostics: NotRequired[run_skill_batch_evidence.MetaDiagnostics]
-    exit_code: NotRequired[int]
-    report_synced: NotRequired[bool]
-
-
-def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse.Namespace], int], *, manual: bool) -> int:
-    if not manual:
-        confirmed = True
-        if (
-            not weekly_auto_start_due(work, now=time.time())
-            or not (confirmed := weekly_account.confirm_current_account())
-            or not weekly_auto_start_due(work, now=time.time())
-        ):
-            session_review.launch_result()
-            return int(not confirmed)
-    previous = weekly_schedule.read_record(work)
-    start = weekly_schedule.record_path(work)
-    definition = weekly_work.DEFINITIONS[work]
-    if definition.failure_policy == "sync-before-start" and previous.get("report_synced") is False:
-        session_review.launch_result()
-        if not _save_meta_failure(start, previous):
-            outcome.report_failure(
-                "前回のメタ分析の失敗報告を同期できないため、今回は起動していない",
-                next_action="起票元のWI保存先とGit同期の診断を直し、同じメタ分析を再実行する",
-            )
-            return 1
-        if not manual:
-            return 0
-    if getattr(args, "resume_record", None) is not None:
-        if definition.require_saved_result:
-            return run_skill_weekly_result.resume(definition, args, execute, _weekly_failed)
-        slot = getattr(args.resume_record, "weekly_slot", None) or previous.get("slot")
-        if isinstance(slot, str):
-            args.weekly_slot = slot
-        return execute(args)
-    work_dir = getattr(args, "work_dir", None)
-    if manual:
-        latest = weekly_schedule.manual_slot(datetime.datetime.fromtimestamp(time.time(), datetime.UTC))
-        if completed := weekly_schedule.completed_slot(work, latest):
-            if work == "research":
-                research_sources.commit_positions(completed)
-            session_review.launch_result()
-            outcome.report_success(
-                f"{definition.title}の最新の回（{completed}）は"
-                "結果のUWIが保存済みのため実行しなかった。次の回が始まってから実行してください"
-            )
-            return 0
-        work_dir = (
-            pathlib.Path(os.path.expanduser(work_dir))
-            if work_dir is not None
-            else repo.resolve_local_worktree(args.target_repo)
-        )
-        if not work_dir.is_absolute() or not work_dir.is_dir():
-            outcome.report_failure(
-                f"{definition.title}の実行cwdには実在する絶対ディレクトリが必要",
-                next_action="--work-dirに実在する絶対ディレクトリを指定するか、Git作業ツリー内から起動する",
-                check=Check.MISTAKE,
-            )
-            return 2
-    now = datetime.datetime.fromtimestamp(time.time(), datetime.UTC)
-    slot = weekly_schedule.manual_slot(now) if manual else weekly_schedule.latest_scheduled_slot(now)
-    if slot is None:
-        session_review.launch_result()
-        return 0
-    identifier = weekly_schedule.slot_id(work, slot)
-    record: _WeeklyRun = {"slot": identifier, "started_at": now.astimezone().isoformat()}
-    if definition.failure_policy == "count-failures" and previous.get("slot") == identifier:
-        if "failures" in previous:
-            record["failures"] = previous["failures"]
-        if "failure_reported" in previous:
-            record["failure_reported"] = previous["failure_reported"]
-        if "failed_at" in previous:
-            record["failed_at"] = previous["failed_at"]
-        if "failure_stage" in previous:
-            record["failure_stage"] = previous["failure_stage"]
-    if previous.get("completed_slot"):
-        record["completed_slot"] = previous["completed_slot"]
-    args.weekly_slot = identifier
-    weekly_schedule.write_record(work, dict(record))
-    session_review.launch_result()
-    stage = "worktree"
-    detail = None
-    report_target = None
-    try:
-        research_repo = None
-        if work == "research":
-            targets = research_sources.repositories()
-            for target, settings in targets.items():
-                if (path := settings.get("path")) and pathlib.Path(path).is_dir():
-                    research_repo = target
-                    if work_dir is None:
-                        work_dir = pathlib.Path(path)
-                    break
-            if research_repo is None:
-                if work_dir is None or not targets:
-                    raise ValueError(
-                        Check.MISTAKE.explain("外部情報の調査には `atk config repos` で登録したGit作業ツリーが必要")
-                    )
-                research_repo = next(iter(targets))
-        if work_dir is None:
-            source = repo.resolve_repo_id_or_raise(research_repo or _plugin_repository())
-            registered = config_settings.repository_settings(check_paths=False).get(source)
-            if registered is None or not (work_dir := pathlib.Path(registered["path"])).is_dir():
-                if definition.failure_policy == "sync-before-start":
-                    raise ValueError(
-                        Check.MISTAKE.explain(f"{definition.title}のGit作業ツリーを `atk config repos` で登録する: {source}")
-                    )
-                work_dir = PLUGIN_ROOT
-        stage = "queue"
-        args.target_repo = report_target = (
-            _meta_report_target(now=now) if research_repo is None else repo.resolve_repo_id_or_raise(research_repo)
-        )
-        args.work_dir = str(work_dir)
-        stage = "execution"
-        code = execute(args)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        _LOG.error("%sを完了できなかった: %s", definition.title, redact_secrets(str(error)))
-        detail = str(error)
-        code = 1
-    failure_stage, _, failure_detail = (getattr(args, "batch_failure", None) or "").partition(":")
-    stage = failure_stage or f"{stage}-{code}"
-    if not code and definition.require_saved_result and not run_skill_weekly_result.result_saved(definition, identifier, args):
-        stage, code = "result-uwi", 1
-    if not code:
-        if work == "research":
-            research_sources.commit_positions(identifier)
-        weekly_schedule.write_record(
-            work, {"slot": identifier, "started_at": record["started_at"], "completed_slot": identifier}
-        )
-        if definition.require_saved_result:
-            run_skill_weekly_result.finish(args, identifier)
-        return code
-    if definition.failure_policy == "count-failures":
-        _weekly_failed(definition, record, stage, code)
-        return code
-    failure_key = hashlib.sha256(f"meta:{stage}".encode()).hexdigest()
-    evidence = run_skill_batch_evidence.meta_failure_evidence(
-        PLUGIN_ROOT,
-        stage=stage,
-        detail=detail or failure_detail.strip(),
-        log_path=getattr(args, "log_path", None),
-        report_target=report_target,
-    )
-    record.update(
-        failure_version=evidence["failure_version"],
-        failure_source=evidence["failure_source"],
-        failure_diagnostics=evidence["failure_diagnostics"],
-        failure_key=failure_key,
-        failure_stage=stage,
-        exit_code=code,
-        report_synced=False,
-    )
-    weekly_schedule.write_record(work, dict(record))
-    _save_meta_failure(start, dict(record))
-    return code
-
-
-def _weekly_failed(definition: weekly_work.WeeklyWork, record: _WeeklyRun | dict[str, Any], stage: str, code: int) -> None:
-    failures = int(record.get("failures", 0)) + 1
-    record.update(
-        failures=failures,
-        failed_at=datetime.datetime.fromtimestamp(time.time()).astimezone().isoformat(),
-        failure_stage=stage,
-    )
-    if failures >= weekly_schedule.RESEARCH_FAILURE_REPORT_THRESHOLD and not record.get("failure_reported"):
-        try:
-            add.add_entries(
-                private_notes.default_private_notes(),
-                messages=[
-                    "---\nrun_skill_report: true\n---\n\n"
-                    f"# 報告: {definition.title}（{record['slot']}）が{failures}回続けて失敗した\n\n"
-                    f"{datetime.date.today().strftime('%Y-%m-%d')}の週次の予定で`atk run-skill`が起動した{definition.title}"
-                    f"（{_plugin_repository().rsplit('/', 1)[-1]}）が失敗し、この回は完了していません。"
-                    "以後は1日1回だけ同じ回を再実行します。手動での確認は任意です。"
-                    "この対応に問題があれば、「問題がある」を選んで是正内容を書いてください。\n\n"
-                    f"最後の失敗は段階 `{stage}`、終了コードは{code}です。同じ回の失敗は1回だけ報告します。"
-                    "起票元のagent-toolkitの状態ディレクトリにあるrun-skillのログで原因を確認できます。"
-                    f"手動での確認には `atk run-skill --args {definition.mode} review-session` を使えます。\n"
-                ],
-                target_repo=_plugin_repository(),
-                source="run-skill",
-                scope=definition.scope,
-                entry_type=WI_TYPE_UWI,
-                question_type="post-approval",
-                now=datetime.datetime.now(datetime.UTC),
-            )
-            record["failure_reported"] = True
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            _LOG.error("%sの失敗を報告できない。次の失敗で再試行する: %s", definition.title, redact_secrets(str(error)))
-    weekly_schedule.write_record(definition.mode, dict(record))
-
-
-def _save_meta_failure(start: pathlib.Path, record: dict[str, Any]) -> bool:
-    saved = _save_failure_report(record["failure_key"], lambda: run_skill_batch_evidence.meta_failure_message(record))
-    if saved:
-        session_review.write(start, {**record, "report_synced": True})
-    return saved
 
 
 def execution_live(manifest: dict[str, Any]) -> bool:
@@ -678,7 +225,7 @@ def dispatch(args: argparse.Namespace, execute: Callable[[argparse.Namespace], i
     try:
         with filelock.FileLock(str(root / "batch.lock"), timeout=0):
             if weekly is not None:
-                return _run_weekly(weekly, args, execute, manual=manual)
+                return run_skill_weekly.run(weekly, args, execute, manual=manual)
             session_review.sweep(now=time.time())
             if getattr(args, "resume_record", None) is not None:
                 return _resume_batch(args, execute)
@@ -693,7 +240,7 @@ def dispatch(args: argparse.Namespace, execute: Callable[[argparse.Namespace], i
 
 
 def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
-    diagnostics: _FailureDiagnostics | None = None
+    diagnostics: run_skill_batch_failures.FailureDiagnostics | None = None
     try:
         notes = session_review.resolve_report_notes(manifest.get("report_notes"))
         gap = add.check_run_report_sync(notes, run_id=manifest["run_id"], sync_report=True, local_only=True)
@@ -709,10 +256,13 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
         return run_skill_batch_finalize.finish_deferred(manifest, path, error)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         reason = f"finish: {error}"
-        _failure(manifest, path, reason, diagnostics=diagnostics)
+        run_skill_batch_failures.fail_batch(manifest, path, reason, diagnostics=diagnostics)
         outcome.report_failure(
             f"{reason}（実行記録: {path}）",
-            next_action=f"分析完了と報告用UWIの同期を確認し、必要なら atk run-skill --resume {manifest['run_id']} で再開する",
+            next_action=for_error(
+                error,
+                hint=f"分析完了と報告用UWIの同期を確認し、必要なら atk run-skill --resume {manifest['run_id']} で再開する",
+            ),
         )
         return 1
 
@@ -754,7 +304,7 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
         if code:
             if _pause_for_usage_limit(args, path, code):
                 return code
-            _failure(
+            run_skill_batch_failures.fail_batch(
                 manifest,
                 path,
                 getattr(args, "batch_failure", None) or f"run-skill-exit-{code}: 元のbatchの再開が完了しなかった",
@@ -763,7 +313,7 @@ def _resume_batch(args: argparse.Namespace, execute: Callable[[argparse.Namespac
             return code
         return _finish_batch(manifest, path)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        _failure(manifest, path, f"prepare-or-state: {error}")
+        run_skill_batch_failures.fail_batch(manifest, path, f"prepare-or-state: {error}")
         return 1
 
 
@@ -826,25 +376,37 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
         if interrupted and not earlier:
             session_review.BatchWriter(path).retry_interrupted(_INTERRUPTED_REASON)
             print(f"実行プロセスが終了した振り返りを再試行の対象へ戻した: {path}", file=sys.stderr)
-        elif old["status"] == "running" or any(
-            item.get("failure_unreported") and item.get("failure_key") == old.get("failure_key")
-            for item in session_review.pending()
+        elif (
+            old["status"] == "running"
+            or any(
+                item.get("failure_unreported") and item.get("failure_key") == old.get("failure_key")
+                for item in session_review.pending()
+            )
+            or old.get("failure_key") is not None
+            and old["failure_key"] == run_skill_batch_failures.unreported_lines_failure()
         ):
-            diagnostics: _FailureDiagnostics | None = (
+            diagnostics: run_skill_batch_failures.FailureDiagnostics | None = (
                 {"interruptions": [run_skill_batch_evidence.interruption(item) for item in [*earlier, old]]}
                 if interrupted
                 else None
             )
-            _failure(old, path, old.get("error", _INTERRUPTED_REASON), diagnostics=diagnostics)
+            run_skill_batch_failures.fail_batch(old, path, old.get("error", _INTERRUPTED_REASON), diagnostics=diagnostics)
             session_review.launch_result(manifest=path)
             return 1
     attempted: set[str] = set()
     prepare_failed = False
-    while targets := _targets(manual=manual, attempted=attempted):
+    backlog = lines_failed = False
+    if manual or session_review.auto_start_due(now=time.time()):
+        try:
+            backlog = _collect_lines(manual=manual)
+        except OSError, ValueError, KeyError, TypeError, sqlite3.Error:
+            _LOG.exception("process-loopの改善点の行を集められない。原因を直すまで、ほかの会話だけを振り返る")
+            lines_failed = True
+    while (targets := run_skill_batch_targets.eligible_targets(manual=manual, attempted=attempted)) or backlog:
         if not manual and not session_review.auto_start_due(now=time.time()):
             break
         attempted.update(target["key"] for target in targets)
-        target_repo, cwd = _report_target(targets)
+        target_repo, cwd = run_skill_batch_targets.report_target(targets)
         run_id = uuid.uuid4().hex
         path = runs / f"{run_id}.json"
         launcher = session_registry.ProcessIdentity.of(os.getpid())
@@ -881,24 +443,31 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 prepared["scope_path"] = str(scope_path)
                 prepared["prepared_at"] = session_review.timestamp()
                 manifest = writer.prepare(dict(prepared))
+            line_ids = run_skill_batch_lines.select(manifest.get("prepared", []), backlog=backlog, now=time.time())
+            backlog = False
+            if line_ids:
+                manifest = writer.add_lines(line_ids)
             if failed:
                 prepare_failed = True
-                _prepare_failure(runs, target_repo, failed)
+                run_skill_batch_failures.fail_preparation(runs, target_repo, failed)
             if failed or deferred:
                 omitted = deferred | {target["key"] for target, _ in failed}
                 manifest = writer.select([target for target in targets if target["key"] not in omitted], target_repo)
-                if not any(not target.get("review_batch") for target in manifest["targets"]):
+                if not line_ids and not any(not target.get("review_batch") for target in manifest["targets"]):
                     writer.resolve()
                     for _, prepared in prepared_items:
                         with contextlib.suppress(managed_temp.ManagedTempError, OSError):
                             managed_temp.cleanup_managed_temp(prepared["work_dir"])
                     continue
 
-                target_repo, cwd = _report_target(manifest["targets"])
+                target_repo, cwd = run_skill_batch_targets.report_target(manifest["targets"])
                 manifest = writer.select(manifest["targets"], target_repo)
+            if not manifest["targets"] and not line_ids:
+                writer.resolve()
+                continue
             run_args = argparse.Namespace(**vars(args))
             run_args.target_repo = target_repo
-            run_args.work_dir = str(_batch_work_dir(cwd, pathlib.Path(manifest["report_notes"])))
+            run_args.work_dir = str(run_skill_batch_targets.batch_work_dir(cwd, pathlib.Path(manifest["report_notes"])))
             run_args.batch_manifest, run_args.run_id = str(path), run_id
             code = execute(run_args)
             if getattr(run_args, "batch_launch_deferred", False):
@@ -907,7 +476,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             if code:
                 if _pause_for_usage_limit(run_args, path, code):
                     return code
-                _failure(
+                run_skill_batch_failures.fail_batch(
                     manifest,
                     path,
                     getattr(run_args, "batch_failure", None)
@@ -918,10 +487,19 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             if code := _finish_batch(manifest, path):
                 return code
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            _failure(manifest, path, f"prepare-or-state: {error}")
+            run_skill_batch_failures.fail_batch(manifest, path, f"prepare-or-state: {error}")
             return 1
+    if lines_failed and not attempted:
+        return 1
     session_review.launch_result()
-    return 1 if prepare_failed else 0
+    return 1 if prepare_failed or lines_failed else 0
+
+
+def _collect_lines(*, manual: bool) -> bool:
+    if not manual and run_skill_batch_failures.lines_blocked():
+        return False
+    run_skill_batch_lines.collect(now=time.time())
+    return bool(session_review_lines.undecided(session_review_lines.load()))
 
 
 def _prepare_targets(
@@ -941,22 +519,3 @@ def _prepare_targets(
             continue
         prepared_items.append((target["key"], prepared))
     return prepared_items, failed, deferred
-
-
-def _prepare_failure(
-    runs: pathlib.Path, target_repo: str, failed: list[tuple[session_review_storage.PendingTarget, str]]
-) -> None:
-    run_id = uuid.uuid4().hex
-    path = runs / f"{run_id}.json"
-    initial: session_review_storage.BatchInput = {
-        "run_id": run_id,
-        "manifest_path": str(path),
-        "status": "running",
-        "started_at": session_review.timestamp(),
-        "targets": [target for target, _ in failed],
-        "target_repo": target_repo,
-        "prepared": [],
-    }
-    manifest = dict(initial)
-    session_review.BatchWriter(path).create(initial)
-    _failure(manifest, path, "prepare-or-state: " + "; ".join(reason for _, reason in failed))

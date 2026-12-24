@@ -10,6 +10,7 @@ import datetime
 import json
 import pathlib
 import sqlite3
+import time
 import uuid
 from collections.abc import Generator, Iterable, Mapping
 from typing import Any
@@ -25,18 +26,22 @@ from agent_toolkit._common.agents_db_reads import (
     State,
     agent,
     agent_of_conversation,
-    awaited,
+    awaited_agents,
     children,
+    conversation_history,
     conversations,
     current_conversation,
     has_work,
     is_agent_id,
+    is_working,
+    launch_text,
     launched,
     launched_by,
     message,
     open_requests,
     opening_request,
     owned,
+    owners,
     pending_reports,
     phase,
     public_row,
@@ -51,6 +56,8 @@ from agent_toolkit._common.agents_db_reads import (
     seat,
     sent,
     stop_requested,
+    unread_kinds,
+    unsettled,
     with_conversations,
     working,
 )
@@ -75,11 +82,14 @@ from agent_toolkit._common.agents_db_storage import (
 __all__ = [
     "AGENT_ENV",
     "Answers",
+    "FRESH_RUN",
+    "GIVE_WAY_SECONDS",
     "ID_PREFIX",
     "Kind",
     "Launched",
     "OPENINGS",
     "OPEN_STATES",
+    "REPLACES_ENV",
     "REPORTS",
     "REQUESTS",
     "RETENTION",
@@ -93,12 +103,12 @@ __all__ = [
     "agent",
     "agent_of_conversation",
     "answer",
-    "awaited",
-    "receivable",
+    "awaited_agents",
     "begin_run",
     "children",
     "connect",
     "consume",
+    "conversation_history",
     "conversations",
     "create",
     "current_conversation",
@@ -112,8 +122,11 @@ __all__ = [
     "has_work",
     "held",
     "hold",
+    "insert_message",
     "is_agent_id",
+    "is_working",
     "launched",
+    "launch_text",
     "launched_by",
     "lock_name",
     "message",
@@ -122,6 +135,7 @@ __all__ = [
     "open_requests",
     "opening_request",
     "owned",
+    "owners",
     "pending_reports",
     "phase",
     "post",
@@ -129,8 +143,8 @@ __all__ = [
     "public_row",
     "public_status",
     "read",
+    "receivable",
     "records_conversations",
-    "request_replacement",
     "result_waiting",
     "rows",
     "runnable",
@@ -139,13 +153,19 @@ __all__ = [
     "sent",
     "set_setting",
     "setting",
+    "settle_unstarted",
     "snapshot",
     "stop_requested",
     "stopped_after",
+    "submission",
     "submission_key",
+    "submitted_agent_id",
     "take",
     "take_over",
     "transaction",
+    "unread_kinds",
+    "unsettled",
+    "untake",
     "update",
     "with_conversations",
     "withdraw",
@@ -154,9 +174,15 @@ __all__ = [
 
 AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
 RUN_ENV = "AGENT_TOOLKIT_RUNNER_RUN"
+REPLACES_ENV = "AGENT_TOOLKIT_RUNNER_REPLACES"
 WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
+
+GIVE_WAY_SECONDS = 30.0
+FRESH_RUN = "fresh-"
+
 REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close", "effort")
 REPORTS: tuple[Kind, ...] = ("result", "notice")
+REFUSAL_PREFIX = "refused:"
 
 
 def new_agent_id() -> str:
@@ -214,7 +240,7 @@ def create(
                 moment,
             ),
         )
-        return _insert(connection, agent_id, "start", launch)
+        return insert_message(connection, agent_id, "start", launch)
 
 
 def adopt(
@@ -249,7 +275,7 @@ def adopt(
         return agent_id
 
 
-def _insert(
+def insert_message(
     connection: sqlite3.Connection,
     agent_id: str,
     kind: Kind,
@@ -292,60 +318,52 @@ def post(
             connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
         if plugin_root is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET plugin_root=? WHERE id=?", (plugin_root, agent_id))
-        return _insert(connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key)
+        return insert_message(
+            connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key
+        )
 
 
 def submission_key(request_id: str) -> str:
     return f"submission:{request_id}"
 
 
-def request_replacement(
-    connection: sqlite3.Connection,
-    agent_id: str,
-    body: Mapping[str, Any],
-    *,
-    owner_root: str,
-    owner_writer: str,
-    launcher: str | None,
-    parent_id: str | None,
-    caller: Mapping[str, Any] | None,
-    plugin_root: str,
-    steward_after: float | None = None,
-    dedup_key: str | None = None,
-) -> int | None:
+def submitted_agent_id(request_id: str) -> str:
+    return f"{ID_PREFIX}{request_id}"
+
+
+def submission(connection: sqlite3.Connection, request_id: str) -> sqlite3.Row | None:
+    return connection.execute(
+        "SELECT * FROM messages WHERE agent_id=? AND kind='start'", (submitted_agent_id(request_id),)
+    ).fetchone() or sent(connection, submission_key(request_id))
+
+
+def settle_unstarted(connection: sqlite3.Connection, request_id: str, error: Mapping[str, Any]) -> bool:
+    """まだ保存されていない依頼も失敗として残す。残さないと、受付の途中のプロセスが後から同じ依頼を足す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    agent_id = submitted_agent_id(request_id)
     with transaction(connection):
-        selected = agent(connection, agent_id)
-        if selected is None or selected["state"] != "done" or open_requests(connection, agent_id):
-            return None
-        connection.execute(
-            "UPDATE agents SET owner_root=?, owner_writer=?, launcher=?, parent_id=?, caller=?, plugin_root=?, retry_at=?"
-            " WHERE id=?",
-            (
-                owner_root,
-                owner_writer,
-                launcher,
-                parent_id,
-                selected["caller"] if caller is None else json.dumps(caller, ensure_ascii=False),
-                plugin_root,
-                steward_after,
-                agent_id,
-            ),
-        )
-        row = json.loads(selected["row"])
-        previous = {
-            "conv_id": selected["conv_id"],
-            "resume": json.loads(selected["resume"]),
-            "row": row,
-            "caller": json.loads(selected["caller"]),
-        }
-        return _insert(
-            connection,
-            agent_id,
-            "replace",
-            {"options": body, "previous": previous},
-            turn_seq=row["turn_seq"],
-            dedup_key=dedup_key,
-        )
+        if (replacement := sent(connection, submission_key(request_id))) is not None:
+            body = json.loads(replacement["body"])
+            if replacement["taken_by"] is not None or replacement["consumed_at"] is not None or body.get("stopping"):
+                return False
+            previous = body["previous"]
+            connection.execute(
+                "UPDATE agents SET caller=? WHERE id=?",
+                (json.dumps(previous["caller"], ensure_ascii=False), replacement["agent_id"]),
+            )
+            _answer(connection, {replacement["id"]: {"error": error}})
+            return True
+        if agent(connection, agent_id) is None:
+            moment = now()
+            connection.execute(
+                "INSERT INTO agents(id, owner_root, owner_writer, cwd, caller, plugin_root, state, row, created_at, updated_at)"
+                " VALUES(?,'','','','{}','','closed','{}',?,?)",
+                (agent_id, moment, moment),
+            )
+            _answer(connection, {insert_message(connection, agent_id, "start", {"reply_awaited": True}): {"error": error}})
+            return True
+    return withdraw(connection, agent_id, error)
 
 
 def take_over(
@@ -379,10 +397,15 @@ def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None
     )
 
 
-def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str) -> sqlite3.Row | None:
+def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str, *, reruns: bool = False) -> sqlite3.Row | None:
     with transaction(connection):
-        selected = agent(connection, agent_id)
+        selected = connection.execute(
+            "SELECT agents.*, (SELECT MAX(id) FROM messages WHERE agent_id=agents.id) AS newest_message FROM agents WHERE id=?",
+            (agent_id,),
+        ).fetchone()
         if selected is None or selected["state"] == "closed" or not has_work(connection, selected):
+            return None
+        if reruns and any(request["kind"] == "replace" for request in open_requests(connection, agent_id)):
             return None
         connection.execute("UPDATE agents SET run_id=?, retry_at=NULL, updated_at=? WHERE id=?", (run_id, now(), agent_id))
         return selected
@@ -409,6 +432,11 @@ def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, 
 def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> None:
     with transaction(connection):
         connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
+
+
+def untake(connection: sqlite3.Connection, message_id: int) -> None:
+    with transaction(connection):
+        connection.execute("UPDATE messages SET taken_by=NULL WHERE id=?", (message_id,))
 
 
 type Answers = Mapping[int, Mapping[str, Any]]
@@ -440,7 +468,7 @@ def stopped_after(connection: sqlite3.Connection, request: sqlite3.Row) -> bool:
 
 
 def _notify(connection: sqlite3.Connection, agent_id: str, text: str, **marks: bool) -> None:
-    _insert(connection, agent_id, "notice", {"sent_at": now(), "body": text, **marks})
+    insert_message(connection, agent_id, "notice", {"sent_at": now(), "body": text, **marks})
 
 
 def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
@@ -537,10 +565,13 @@ def finish_turn(
     answers: Answers | None = None,
 ) -> None:
     with transaction(connection):
+        yields = any(
+            request["kind"] == "replace" and request["taken_by"] is None for request in open_requests(connection, agent_id)
+        )
         connection.execute(
-            "UPDATE agents SET state=?, row=?, engine_pid=NULL, engine_start=NULL, retry_at=NULL, fail_count=0,"
-            " updated_at=? WHERE id=?",
-            (state, json.dumps(row, ensure_ascii=False), now(), agent_id),
+            "UPDATE agents SET state=?, row=?, engine_pid=NULL, engine_start=NULL, fail_count=0,"
+            " retry_at=CASE WHEN ? AND retry_at IS NOT NULL THEN MAX(retry_at, ?) END, updated_at=? WHERE id=?",
+            (state, json.dumps(row, ensure_ascii=False), yields, time.time() + GIVE_WAY_SECONDS, now(), agent_id),
         )
         if result is not None:
             _add_result(connection, agent_id, turn_seq, result)
@@ -590,6 +621,9 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
         for table, column in (("messages", "agent_id"), ("conversations", "agent_id"), ("agents", "id")):
             connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
+        connection.execute(
+            "DELETE FROM settings WHERE key GLOB ? AND json_extract(value, '$.at')<?", (f"{REFUSAL_PREFIX}*", limit)
+        )
     for row in removed:
         files = [_lock_path(lock_name(row["id"]), state_root)]
         if row["conv_id"] is not None:

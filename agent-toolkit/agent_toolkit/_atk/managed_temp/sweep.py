@@ -44,6 +44,7 @@ from agent_toolkit._common import (
     session_activity,
     session_review_storage,
 )
+from agent_toolkit._common.next_action import for_error
 lazy from agent_toolkit._common import service_processes
 
 _RECORD_NAME = ".sweep/last-sweep"
@@ -302,7 +303,7 @@ def _stop_services(child: pathlib.Path, times: CleanupTimes) -> None:
         except (RuntimeError, psutil.Error) as error:
             raise ManagedTempError(
                 f"{child}を保存先にする管理サービスを止められないため回収しない: {error}",
-                next_action="示したプロセスを終了する。次の掃引でも再試行する",
+                next_action=for_error(error, known="示したプロセスを終了する。次の掃引でも再試行する"),
             ) from error
 
 

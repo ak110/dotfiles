@@ -29,7 +29,7 @@ _COLLECT_TIMEOUT_SECONDS = 600
 # pyfltr: allow-comment(外部制約)
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
 _MARKED_EXPRESSION = "browser or perf_controls"
-# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。ほかの場所の試験はどのjobも実行しない。
+# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。手元の検査は、どのjobも実行しないほかの場所の試験だけを動かす。
 # pyfltr: allow-comment(判断の理由)
 _CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 _WHOLE_TREE_LINTERS = ("arid", "ty")
@@ -287,11 +287,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         targets = changed_tests if narrowed is None else narrowed.targets
         if code := _run_tests(root, executable, others, targets, patterns, label=label):
             return code
-        marked_tests = [
-            *changed_tests,
-            *(path for path in selection.screen_browser_tests(root, paths) if path not in changed_tests),
-        ]
-        return _run_marked_tests(root, executable, others, marked_tests, label=label)
+        return _run_marked_tests(root, executable, others, changed_tests, label=label)
 
 
 def _integration_slot(label: str) -> contextlib.AbstractContextManager[object]:
@@ -303,8 +299,7 @@ def _integration_slot(label: str) -> contextlib.AbstractContextManager[object]:
 
 
 def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str], *, label: str) -> int:
-    outside = [path for path in paths if not pathlib.Path(path).relative_to(root).as_posix().startswith(_CI_MARKED_TESTS)]
-    if not (targets := _marked_tests(root, outside, label=label)):
+    if not (targets := _marked_tests(root, paths, label=label)):
         return 1 if targets is None else 0
     others = [name for name in load_config(config_dir=root).commands if name != "pytest"]
     with _integration_slot(label):
@@ -385,7 +380,8 @@ def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], 
 
 
 def _marked_tests(root: pathlib.Path, paths: list[str], *, label: str) -> list[str] | None:
-    tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
+    outside = [path for path in paths if not pathlib.Path(path).relative_to(root).as_posix().startswith(_CI_MARKED_TESTS)]
+    tests = [path for path in outside if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
     if not tests:
         return []
     collected = _collected_files(root, tests, [f"-m={_MARKED_EXPRESSION}"])

@@ -6,8 +6,9 @@ import threading
 from pathlib import Path
 
 import pytest
+from agent_toolkit._common import process_tree
 
-from pytools._internal import common, file_lock
+from pytools._internal import file_lock
 
 _CHILD_SCRIPT = """
 import pathlib
@@ -53,7 +54,7 @@ class TestExclusiveFileLock:
         with contextlib.ExitStack() as resources:
             with file_lock.exclusive_file_lock(lock_path):
                 proc = resources.enter_context(
-                    common.process_scope(
+                    process_tree.process_scope(
                         [sys.executable, "-c", _CHILD_SCRIPT, str(lock_path), str(marker)],
                         env=env,
                     )

@@ -15,7 +15,6 @@ from agent_toolkit._atk.loop import children, judgment
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi import lease
-from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
@@ -95,7 +94,7 @@ def test_judgment_lanes_reads_registrations_without_owner() -> None:
     assert judgment.lanes() == frozenset({f"{directory / 'lane-20261207-000000-001.json'}:t1"})
 
 
-def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Path) -> None:
+def test_history_uses_git_timestamps(tmp_path: pathlib.Path) -> None:
     def git(*args: str) -> str:
         return subprocess.run(
             ["git", "-C", str(tmp_path), *args],
@@ -114,24 +113,10 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     item.write_text("# WI\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-m", "chore: add wi item")
-    example = item.with_name("20261206-174600-003.md")
-    example.write_text("# 記述例\n\n```md\nobservation:\n  resume: observe\n```\n", encoding="utf-8")
-    git("add", ".")
-    git("commit", "-m", "chore: add wi item")
-    converted = item.with_name("20261206-174600-004.md")
-    converted.write_text("# 旧形式の再開記録から変換する項目\n", encoding="utf-8")
-    git("add", ".")
-    git("commit", "-m", "chore: add wi item")
-    converted.write_text(with_observation(converted.read_text(encoding="utf-8")), encoding="utf-8")
-    git("commit", "-am", "chore: store observation values (1)")
-    item.write_text(with_observation("# WI\n", recorded_at="2026-12-06T17:50:00+09:00"), encoding="utf-8")
-    git("commit", "-am", "chore: append wi item")
     item.write_text("---\ntype: awi\nstate: adopted\n---\n# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
-    added = {name: at, example.name: at, converted.name: at}
-    assert status._history(tmp_path, at) == status.History(added, {name: at}, kinds={name: None})  # noqa: SLF001
-    assert status._history(tmp_path, at, observations=True) == status.History({}, {name: at})  # noqa: SLF001
+    assert status._history(tmp_path, at) == status.History({name: at}, {name: at}, kinds={name: None})  # noqa: SLF001
 
 
 def test_collect_returns_only_the_items_the_remote_screen_reads(

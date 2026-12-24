@@ -32,6 +32,10 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "agent-toolkit/agent_toolkit/_agents_server/runner_requests.py",
         "_interrupt",
     ): "プロセスでなく担当のturnを中断するmanagerの操作で、CLIの停止はbackendが共通関数で行う",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/runner_requests.py",
+        "_give_way",
+    ): "プロセスでなく担当のturnを中断するmanagerの操作で、CLIの停止はbackendが共通関数で行う",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "reclaim_processes"): "子孫回収の共通実装",
     ("agent-toolkit/agent_toolkit/_common/process_tree.py", "_stop_owned_tree"): "生成を止めてから子孫を回収する共通実装",
     (
@@ -60,9 +64,6 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "scripts/check_update_dotfiles_upgrade.py",
         "stop_selected_services",
     ): "独立起動した検証用管理サービスを検証rootとプロセスの世代で特定してから有限時間で停止する",
-    ("pytools/_internal/common.py", "stop_owned_process"): "pytoolsの子孫回収の共通実装",
-    ("pytools/_internal/common.py", "_reclaim_targets"): "pytoolsの子孫回収の共通実装",
-    ("pytools/_internal/common.py", "_reap_owned_child"): "zombie表示の所有Popenも強制終了して回収するpytoolsの共通実装",
     (
         "agent-toolkit/agent_toolkit/_agents_server/mcp_session_tools.py",
         "kill",

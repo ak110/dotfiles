@@ -40,6 +40,6 @@ def _find(engine: str, conversation_id: str, message_id: int, *, answered: bool)
         paths = () if record is None else (record,)
     if not paths:
         return None
-    with paths[0].open(encoding="utf-8") as stream:
+    with paths[0].open(encoding="utf-8", errors="replace") as stream:
         found = any(needle in line and any(mark in line.replace(" ", "") for mark in _USER_LINES[engine]) for line in stream)
         return found and (not answered or any('"type":"assistant"' in line.replace(" ", "") for line in stream))

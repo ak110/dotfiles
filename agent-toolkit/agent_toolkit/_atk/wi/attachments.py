@@ -184,7 +184,15 @@ def previewable(private_notes: pathlib.Path, filename: str, name: str) -> bool:
 
 
 def _contains_secret(data: bytes) -> bool:
-    for encoding in ("latin-1", "utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+    # 秘匿値の名前はASCIIなので、NULのないデータはUTF-16・32の秘匿値を含まない。
+    # 大きな添付では検査の間に画面の応答も止まるため、結果の変わらない文字コードを省く。
+    # pyfltr: allow-comment(判断の理由)
+    encodings = ["latin-1"]
+    if not data.isascii():
+        encodings.append("utf-8")
+    if b"\0" in data:
+        encodings += ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"]
+    for encoding in encodings:
         try:
             text = data.decode(encoding)
         except UnicodeError:

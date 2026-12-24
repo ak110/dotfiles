@@ -14,6 +14,7 @@ from agent_toolkit._testing.sys_path import temporary_sys_path
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
     import update_dotfiles  # noqa: E402
     import update_dotfiles_runtime  # noqa: E402
+    from agent_toolkit._atk.loop import dotfiles_update as periodic_update  # noqa: E402
     from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
     from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402
     from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402
@@ -96,6 +97,52 @@ def test_logs_cli_shows_latest_update_only(logs_path: pathlib.Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == latest
     assert not result.stderr
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["own-log", "log-unavailable"])
+def test_periodic_update_reads_only_its_own_log_when_another_update_starts(
+    logs_path: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, recorded: bool
+) -> None:
+    monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
+    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", logs_path.with_suffix(".lock"))
+    other = "2099-10-01 12:00:00,000 run=9999999999999999999-2 INFO update-dotfiles開始: root=other\n"
+
+    def stages(*_args: Any, **_kwargs: Any) -> int:
+        assert "UPDATE_DOTFILES_REQUEST_ID" not in os.environ
+        update_dotfiles_runtime.logger.info("自分の工程")
+        with logs_path.open("a", encoding="utf-8") as log:
+            log.write(other)
+        return 0
+
+    monkeypatch.setattr(update_dotfiles.update_dotfiles_stages, "run_stages", stages)
+
+    def run(
+        argv: list[str], _cwd: pathlib.Path, _timeout: float, *, environment: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[:2] == ["fixture-update", "logs"]:
+            return _run_logs_cli(argv[1:])
+        for name, value in (environment or {}).items():
+            monkeypatch.setenv(name, value)
+        code = update_dotfiles.main(argv[1:])
+        if not recorded:
+            logs_path.write_text(other, encoding="utf-8")
+        return subprocess.CompletedProcess(argv, code, "", "")
+
+    selected = periodic_update.CandidateResult("update", "a" * 40, "develop")
+    monkeypatch.setattr(periodic_update, "select_candidate", lambda *_args, **_kwargs: selected)
+    result = periodic_update.apply_update(
+        tmp_path,
+        attempted=set(),
+        run=run,
+        command="fixture-update",
+        version_probe=lambda *_args: periodic_update._VersionResult("match", 0, "一致"),  # noqa: SLF001
+    )
+    assert result.exit_code == 0
+    log = periodic_update.saved_log(tmp_path, result.request, run=run, command="fixture-update")
+    assert "root=other" not in log
+    assert ("自分の工程" in log and "update-dotfiles終了: exit=0" in log) is recorded
+    assert ("特定できない" in log) is not recorded
+    assert _run_logs_cli().stdout == other
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Linuxの不正UTF-8を含むファイル名の診断")

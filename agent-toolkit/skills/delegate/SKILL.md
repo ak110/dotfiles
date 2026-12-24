@@ -33,11 +33,14 @@ description: >
 ### 実行手段
 
 標準では`agents_server`の`start`（役割ありは`task`、単発は`explore`・`shell`・`write`、自由本文は`delegate`）と終了待機の`atk agents wait`を使う。
-人数の上限やホストの負荷で始まらない時は、`start_submit`で頼んで順番を待つ。
+同時に動く人数が上限に達していれば（満員）、新しい起動は、仕事の種類によらず、担当を作らずにすぐ断られる。
+ホストの負荷が高い間は、process-loopのオーケストレーターが始める新しい作業だけが、上限に空きがあっても断られる（本書「利用枠の配分」）。
+`atk agents wait`で空きを待ち（ほかの担当の結果も同じコマンドで届く）、空いたら、断られた順でなく、その時に始めたい順に、断られるまで続けて頼む（途中でやめると、残した仕事の空きは知らされない）。
+動いた担当への追送と後任への交代は、満員でも始まる。
 ホスト組み込み（Claude Code `Agent`・Codex `spawn_agent`）で代えてよいのは、次の時だけである。
 
 - `agents_server`がないか、接続できない。
-- 利用枠を使い切って、全部のモデルの候補が起動できない（人数の上限と負荷での待ちは含まない）。
+- 利用枠を使い切って、全部のモデルの候補が起動できない（満員は含まない）。
 - 専用のagent定義を使うか、forkの条件（本書「会話を引き継ぐ委譲」）を満たす。
 - ユーザーが`Agent`を明示した。
 
@@ -92,8 +95,9 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 コメント・レビューへの返信・チャット・メール・ユーザーが提出する申請や申告、コミットメッセージ・会話での報告は対象外とし、今回の作業でユーザーが`write_models`のモデルの利用を指定したときだけ使う。
 
 候補や上書きの指定を付けない`start`（`role`は`write`）へ、読者と求める行動、要点と根拠、変えない原文、書かないこと、文章規範の絶対パス、出力ファイル1つ（`cwd`は作業ツリー外の一時ディレクトリ）を渡す。
-文章規範は`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`があればそれ、なければ`agent-basics:writing-standards/SKILL.md`とする。
-返った文は、依頼元が意図・根拠・原文と照合し、意味の違い、抜け、根拠のない追加を直してから、文章チェックとレビューを経て保存する。
+文章規範は`agent-basics:writing-standards/SKILL.md`とする。
+`~/.gemini/antigravity-cli/skills/japanese-tech-writing/SKILL.md`があれば推敲用に添え、食い違う所は前者に従うと書く。
+返った文は、依頼元が意図・根拠・原文と照合し、意味の違い、抜け、根拠のない追加を直してから、文章チェック（対象は`agent-basics:writing-standards/references/text-checks.md`の冒頭の節で決める）とレビューを経て保存する。
 執筆の候補がすべて使えないときや返却を直しきれないときは、別のモデルを起動せず依頼元が仕上げ、その理由を報告に残す。
 
 ### 終了と報告内容の確認
@@ -150,7 +154,9 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 締切や急ぐ仕事で配分を変えたい時は、`atk config allocation claim --save-claim --work-revision <仕事の版>`を実行すると、次の委譲の時に見直される。
 Claudeの従量課金の週予算がない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数で委譲する。
 
-着手済みの作業の仕上げは`claude_quota_override`（`atk agents start`では`--claude-quota-override`）に理由を渡して完遂させる。
+process-loopのオーケストレーターは、着手済みの作業の仕上げ（公開・統合・実行レビューなど）と`high`の仕事を始める時、利用枠に余裕があっても`claude_quota_override`（`atk agents start`では`--claude-quota-override`）に理由を書く。
+ペース保護とホストの負荷が新しい作業として断るのは、オーケストレーターが始める、この指定のない起動だけである。
+ほかの担当と対話の会話の起動は、この指定がなくても断られない（人数の上限は、指定があっても断る）。
 ペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除し、終了後に`clear`で戻す。
 
 #### ユーザー指定による上書き
@@ -164,7 +170,7 @@ WIでユーザーが実装モデルを指定した時は、`exec`の`対象WI`�
 #### 候補列と設定の確認・変更
 
 接続・課金の設定（予算・アカウント・`account_settings`・`claude_code_mode`）の変更は、ユーザーの明示指示か承認がある場合に限る。
-対話中のClaude Codeでは実行時に出る確認へのユーザーの回答で、確認を出せない実行（委譲先・Codex・Antigravity）では`atk config approval-request`で承認を得る。
+対話中のClaude Codeでは、キーと値を直接書いた`atk config`の実行時に出る確認へのユーザーの回答で、確認を出せない実行（委譲先・Codex・Antigravity）では`atk config approval-request`で承認を得る。
 工程別モデルの保存値は同じprivate-notesを使う全端末で共有し、一時指定は設定した端末にだけ適用する。
 `write_models`は、日本語のうまさは評判などを調べないと分からないため、基本はユーザーが選んだ値を使う。
 

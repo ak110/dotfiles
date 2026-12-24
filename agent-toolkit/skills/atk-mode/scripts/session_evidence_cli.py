@@ -101,7 +101,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "--since <時刻> --observation-boundary <時刻> --user-events\n"
         "  件数と時間の集計: atk run-script session-review-evidence -- --claude-session-id <ID> --stats --summary-only",
     )
-    parser.add_argument("--allow-partial-records", action="store_true", help="破損行を欠測として保持して正常行を読む。")
     parser.add_argument("--failure-fixed-string", help="失敗したツール結果の固定文字列。--tool-callsと併用する。")
     parser.add_argument(
         "--saved-plan", action="append", metavar="GLOB", help="--statsで集計する保存済みのレーン計画（複数指定可）。"

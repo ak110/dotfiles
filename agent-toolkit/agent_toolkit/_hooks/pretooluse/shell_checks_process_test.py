@@ -6,7 +6,11 @@ import subprocess
 import pytest
 
 from agent_toolkit._hooks.pretooluse import shell_checks
-from agent_toolkit._hooks.pretooluse.shell_checks_process import _check_bash_process_kill_by_pattern, _runs_arguments
+from agent_toolkit._hooks.pretooluse.shell_checks_process import (
+    _check_bash_process_kill_by_pattern,
+    _check_bash_self_matching_pgrep,
+    _runs_arguments,
+)
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
@@ -236,6 +240,20 @@ class TestBashProcessKillByPattern:
             "bash -c '\ncat > f.md <<\"EOF\"\npkill -f x を使わない\nEOF\n'",
             "bash -lc 'cd /a &&\ncat > f.md <<\"EOF\"\npkill -f x を使わない\nEOF\n'",
             "timeout 60 ssh h '\ncat > f.md <<\"EOF\"\npkill -f x\nEOF\n'",
+            "sed -i 's/^x=.*/x=[\"pkill x\"]/' a.py",
+            "python3 -c 'print(\"pkill x\")'",
+            "cat > a.py <<'E'\nX = 'pkill -f x'\nE\npython3 a.py",
+            "cat > a.md <<'E'\npkill -f x\nE\nbash build.sh",
+            "cat > a.sh <<E\nsleep 9 & P=\\$!\npkill -P \\$P\nE\nbash a.sh",
+            "ssh h 'grep pkill log'",
+            "rg pkill docs; $R cleanup",
+            "for f in a b; do grep -n 'pkill -f' $f; done",
+            "x=(pkill killall); git status",
+            "python3 x.py --name pkill",
+            "uv run pytest -k pkill",
+            "sed -n '/pkill/p' f",
+            "python3 -c \"import subprocess; subprocess.run(['rg', 'pkill', 'docs'])\"",
+            "python3 -c \"import os; os.system('grep -n pkill docs')\"",
         ],
     )
     def test_data_arguments_are_allowed(self, command: str) -> None:
@@ -307,6 +325,22 @@ class TestBashProcessKillByPattern:
             "bash -c 'cat <<\"E\" | sh\npkill -f x\nE'",
             'ssh h \'python3 - <<"E"\nimport os; os.system("pkill -f x")\nE\'',
             "bash -c 'cat > r.sh <<\"E\"\npkill -f x\nE\nbash r.sh'",
+            "cat > r.sh <<'E'\npkill -f x\nE\nbash r.sh",
+            "bash <<'E'\npkill -f x\nE",
+            "ssh h <<'E'\npkill -f x\nE",
+            "python3 - <<'E'\nimport os; os.system('pkill -f x')\nE",
+            "for i in 1 2; do pkill -f x; done",
+            "while true\ndo\npkill -f x\ndone",
+            "stop() { pkill -f x; }; stop",
+            "x=(a b); pkill -f x",
+            "x='pkill -f y'; eval \"$x\"",
+            "python3 -c \"import os; os.system('cd /x; pkill -f x')\"",
+            "python3 -c \"import os; os.system('sudo pkill -f x')\"",
+            "python3 -c \"import os; os.system('true && pkill -f x')\"",
+            "python3 -c \"import subprocess; subprocess.run(['sudo', 'pkill', 'x'])\"",
+            "python3 -c \"import subprocess; subprocess.run(args=['pkill', 'x'])\"",
+            "python3 -c \"import os; os.system('''pkill x''')\"",
+            "node -e \"require('child_process').execSync('sudo pkill x')\"",
         ],
     )
     def test_executable_positions_are_blocked(self, command: str) -> None:
@@ -316,6 +350,20 @@ class TestBashProcessKillByPattern:
 
 
 class TestBashSelfMatchingPgrep:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "timeout -k 5 600 bash -c 'while pgrep -f worker; do sleep 1; done'",
+            "timeout --foreground 600 bash -c 'while pgrep -f worker; do sleep 1; done'",
+            "timeout -s KILL 60 bash -c 'while pgrep -f worker; do sleep 1; done'",
+            "sudo -u a bash -c 'while pgrep -f worker; do sleep 1; done'",
+            "until ! timeout -k 1 5 pgrep -f worker; do sleep 1; done",
+            "until ! sudo -n pgrep -f worker; do sleep 1; done",
+        ],
+    )
+    def test_search_behind_a_prefix_with_options_is_warned(self, command: str) -> None:
+        assert _check_bash_self_matching_pgrep(command)
+
     @pytest.mark.parametrize(
         "command",
         [

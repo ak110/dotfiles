@@ -1,6 +1,6 @@
 import {SERVE_HOST, formatDisplayTime, identifierElement, recoverRead, setUpdateError, textWithIdentifiers} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {registerScreen} from "./shell.js";
+import {registerScreen, replaceUrl} from "./shell.js";
 import "./process_loop_drain.js";
 import {failDirectives, refreshDirectives, showDirectivesCount} from "./process_loop_directives.js";
 import {showGlatasks} from "./process_loop_glatasks.js";
@@ -73,11 +73,42 @@ function announcePlace(place) {
   document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: place}));
 }
 
+// 選んだ場所（`view.selected`）とURLは、ユーザーの選択と「戻る」「進む」だけで変える。
+// 未接続の場所も応答の候補に入らないため、応答で消すと、再び接続しても戻れない。 pyfltr: allow-comment(判断の理由)
+function writePlaceUrl() {
+  if (document.body.dataset.screen !== SCREEN) return;
+  const url = new URL(location.href);
+  if (view.selected === null) url.searchParams.delete("place");
+  else url.searchParams.set("place", view.selected);
+  if (url.href !== location.href) replaceUrl(url);
+}
+
+function restorePlaceFromUrl() {
+  if (document.body.dataset.screen !== SCREEN) return;
+  const requested = new URLSearchParams(location.search).get("place");
+  if (requested === view.selected) return;
+  if (view.wanted === null) {
+    view.selected = requested;
+    return;
+  }
+  // 場所の指定がないURLは、サーバーの既定（`process_loop_remote.py`の`select`）と同じ場所を指す。 pyfltr: allow-comment(連動先)
+  const places = lastStatus?.places ?? [];
+  const host = requested ?? (places.find(place => place.answered) ?? places[0])?.host;
+  if (view.names.has(host)) {
+    selectPlace(host);
+    return;
+  }
+  if (view.switching) restorePlace();
+  view.selected = requested;
+  void statusRead.open(requested);
+}
+
 function selectPlace(host) {
   setUpdateError(SCREEN, "place");
   if (!view.names.has(host)) return;
   view.switching ??= {selection: view.selected};
   view.selected = host;
+  writePlaceUrl();
   placeSelect.value = host;
   if (host === view.wanted) {
     restorePlace();
@@ -185,7 +216,7 @@ function chooseTab(name) {
   const url = new URL(location.href);
   if (name === "overview") url.searchParams.delete("tab");
   else url.searchParams.set("tab", name);
-  history.replaceState(history.state, "", url);
+  replaceUrl(url);
 }
 
 function restoreTabFromUrl() {
@@ -236,7 +267,6 @@ const statusRead = createCurrentRead({
     return response.json();
   },
   show: data => {
-    if (view.selected !== null && view.selected !== (data.host ?? "")) view.selected = null;
     const switched = view.switching !== null;
     if (switched) endSwitching();
     kept.set(`status ${data.host ?? ""}`, data);
@@ -246,6 +276,7 @@ const statusRead = createCurrentRead({
   refuse: error => {
     const requested = view.selected;
     view.selected = view.switching.selection;
+    writePlaceUrl();
     const name = view.names.get(requested);
     restorePlace();
     setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
@@ -273,6 +304,7 @@ function update() {
 
 document.addEventListener("atk-screen-change", event => {
   if (event.detail !== SCREEN) return;
+  if (view.wanted === null) restorePlaceFromUrl();
   keepTail();
   loadOlderNearTop();
   update();
@@ -304,7 +336,10 @@ document.addEventListener("atk-observation", ({detail}) => {
   if (kind === "repositories" && view.wanted !== null) refreshRepositories(view.wanted, true);
   if (kind === "status") refreshStatus();
 });
-window.addEventListener("popstate", restoreTabFromUrl);
+window.addEventListener("popstate", () => {
+  restoreTabFromUrl();
+  restorePlaceFromUrl();
+});
 registerScreen(SCREEN, {init: () => {
   restoreTabFromUrl();
   update();

@@ -33,16 +33,20 @@ _CROSS_FILE_TESTS = (
 )
 
 
-def _local_checks(base: str) -> list[list[str]]:
+def _local_checks(root: pathlib.Path, base: str) -> list[list[str]]:
+    """共有の実行枠は優先しても実行中の検証の終わりを待つため、短い検査はpyfltrとxdistを使わずに枠の外で動かす。
+    枠を待った検査で、列の全員が最長20分止まった（2026年12月25日）。 pyfltr: allow-comment(判断の理由)
+    """
     python = [sys.executable, "-E"]
+    manifests = git.output(["ls-files", "*.claude-plugin/plugin.json", "*.claude-plugin/marketplace.json"], root).splitlines()
     return [
         [*python, "scripts/check_file_lines.py", "--integration-base", base],
         [*python, "scripts/sync_generated_files.py"],
         ["git", "diff", "--exit-code", "--stat"],
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
-        [sys.executable, "-m", "pytest", "-q", "-rfE", "-n", "4", *_CROSS_FILE_TESTS],
-        ["pyfltr", "ci", "--commands=claude-plugin-validate"],
+        [sys.executable, "-m", "pytest", "-q", "-rfE", *_CROSS_FILE_TESTS],
+        ["bash", "scripts/validate-claude-plugins.sh", *manifests],
     ]
 
 
@@ -59,12 +63,13 @@ def _function_hooks_result(root: pathlib.Path, changed: list[str]) -> int:
         if not found:
             print(f"merge-queue: {check_function_hooks_types._missing_bundled_guidance(version)}", flush=True)
             return UNKNOWN
-    code = subprocess.run(["pyfltr", "ci", "--commands=function-hooks-types"], cwd=root, check=False).returncode
+    argv = [sys.executable, "-E", "scripts/check_function_hooks_types.py"]
+    code = subprocess.run(argv, cwd=root, check=False).returncode
     return FAILED if code else PASSED
 
 
 def _failed_local_check(root: pathlib.Path, base: str) -> bool:
-    for argv in _local_checks(base):
+    for argv in _local_checks(root, base):
         code = subprocess.run(argv, cwd=root, check=False).returncode
         if code:
             print(f"merge-queue: 手元の検査に落ちた（終了{code}）: {' '.join(argv)}", flush=True)
@@ -76,8 +81,8 @@ def _lacks_release(candidate: str) -> bool:
     if (released := ci_candidate._missing_released(candidate)) is None:
         return False
     print(
-        f"merge-queue: developがorigin/master（{released}）を含まないため、CIで確かめられない。"
-        "リリースの戻しのmergeがdevelopへ入るのを待つ。"
+        f"merge-queue: 候補{candidate}がorigin/master（{released}）を含まないため、CIで確かめられない。"
+        f"{ci_candidate.queue_release_action(released)}"
     )
     return True
 

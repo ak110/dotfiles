@@ -25,8 +25,9 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_status, service, state_file
 from agent_toolkit._atk.wi import assignments, formatters, listing_candidates, unattended_returns
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import display_time, private_notes, storage_locations
+from agent_toolkit._common import agents_db, display_time, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_usage_view
 lazy from agent_toolkit._atk.loop import lane_presence
@@ -101,7 +102,7 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
         except (OSError, ValueError) as error:
             outcome.report_warning(
                 f"remote_hostsの設定を読めず、別の場所の稼働を確かめていない（{error}）",
-                next_action="atk config get remote_hostsで値を確かめる",
+                next_action=for_error(error, hint="値は`atk config get remote_hosts`で確かめる"),
             )
         else:
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
@@ -246,7 +247,7 @@ def stop_request_line(directory: pathlib.Path) -> str | None:
 def handoff_request_line(directory: pathlib.Path, state: dict[str, Any], *, supervised: bool = True) -> str | None:
     try:
         request = json.loads((directory / "handoff.json").read_text(encoding="utf-8"))
-        if request["session_id"] != state.get("orchestrator"):
+        if not orchestrator_identity.requested_by_current(request, state, directory.parent.parent):
             return None
         at = display_time.format_display_time(request["at"])
     except OSError, ValueError, KeyError, TypeError:
@@ -345,12 +346,15 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         outcome.report_failure(f"引き継ぎを読めない: {error}", next_action="引き継ぎを書いたファイルの絶対パスを渡す")
         return USAGE_ERROR
     current = state["orchestrator"]
-    target = directory / "handoffs" / f"{current}.md"
+    conversation = (agents_db.read(current, directory.parent.parent) or {}).get("conversation_id")
+    target = directory / "handoffs" / f"{conversation or current}.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(target, note)
     atomic_write(
         directory / "handoff.json",
-        json.dumps({"session_id": current, "note": str(target), "at": time.time()}, ensure_ascii=False),
+        json.dumps(
+            {"session_id": current, "conversation_id": conversation, "note": str(target), "at": time.time()}, ensure_ascii=False
+        ),
     )
     outcome.report_success(
         "交代の求めを受け付けた。残るバックグラウンドの処理を止めてturnを終えると、スーパーバイザーが後任を起動する。"
@@ -469,6 +473,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             releases = snapshot.collect()["next_release"]
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
+        bare_wi_name = re.search(r"(?<![0-9])(?<!lane-)\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text)
         text = lane_presence.report(text, *lane_presence.collect())
         report_history.record(directory, session, int(checked.timestamp()), text, next_release=releases)
         outcome.report_success("process-loop画面の点検報告を記録した")
@@ -480,7 +485,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
                 next_action="次の点検では## に続けて" + "、".join(headings) + "の順に書く",
                 source="process-loop-report-format",
             )
-        if re.search(r"(?<![0-9])\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text):
+        if bare_wi_name:
             outcome.report_warning(
                 "点検報告に拡張子のないWI名がある",
                 next_action="次の点検ではWI名を.mdまで書き、表題を添える",

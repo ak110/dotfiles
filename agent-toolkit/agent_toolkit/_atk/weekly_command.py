@@ -9,11 +9,12 @@ import subprocess
 import sys
 import time
 
-from agent_toolkit._atk import outcome, weekly_account
+from agent_toolkit._atk import outcome, run_skill_weekly, weekly_account
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 from agent_toolkit._common import file_lock, session_review, storage_locations, usage_settings, weekly_work
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.next_action import for_error
 from agent_toolkit._common.process_tree import run_with_timeout
 from agent_toolkit._common.rejection import Check
 
@@ -74,7 +75,7 @@ def _refresh_reset(now: float) -> None:
 
 
 def run_due() -> int:
-    from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule  # noqa: PLC0415
+    from agent_toolkit._atk import run_skill, weekly_schedule  # noqa: PLC0415
 
     now = time.time()
     enabled = tuple(work for work in weekly_schedule.WORKS if weekly_schedule.enabled(work))
@@ -87,7 +88,7 @@ def run_due() -> int:
         if weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC)) is None:
             weekly_account.skip("Claudeの週間上限のリセット時刻を確認できない")
             return 1
-    due = [work for work in enabled if run_skill_batch.weekly_auto_start_due(work, now=now)]
+    due = [work for work in enabled if run_skill_weekly.weekly_auto_start_due(work, now=now)]
     if enabled and not due and not session_review.consultation_open():
         weekly_account.end_skips()
     if not due:
@@ -196,7 +197,7 @@ def install(explicit: str | None) -> int:
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         outcome.report_failure(
             f"週次の定時起動を登録できない: {error}",
-            next_action="`--atk-command`へ更新で消えない`atk`の絶対パスを指定するか、診断の原因を直して再実行する",
+            next_action=for_error(error, hint="`atk`の場所が理由なら、`--atk-command`へ更新で消えない絶対パスを指定する"),
         )
         return 1
     outcome.report_success(f"systemdのユーザータイマー{UNIT_NAME}.timerへ15分ごとの`{atk} weekly run`を登録した")
@@ -224,7 +225,7 @@ def uninstall() -> int:
                 (directory / name).unlink(missing_ok=True)
             _run(["systemctl", "--user", "daemon-reload"])
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        outcome.report_failure(f"週次の定時起動を解除できない: {error}", next_action="診断の原因を直して再実行する")
+        outcome.report_failure(f"週次の定時起動を解除できない: {error}", next_action=for_error(error))
         return 1
     outcome.report_success("週次の定時起動の登録を解除した")
     return 0

@@ -746,20 +746,22 @@ def test_timeout_report_names_what_async_test_awaits(tmp_path: pathlib.Path) -> 
 
 
 @pytest.mark.parametrize(
-    ("short", "maxprocesses", "expected_numprocesses", "expected_maxprocesses"),
-    [(False, None, 4, 3), (False, 2, 4, 2), (True, None, 0, 3)],
+    ("short", "markexpr", "maxprocesses", "expected_numprocesses", "expected_maxprocesses"),
+    [(False, "", None, 4, 3), (False, "browser", None, 4, 1), (False, "", 2, 4, 2), (True, "", None, 0, 3)],
 )
 def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     monkeypatch: pytest.MonkeyPatch,
     short: bool,
+    markexpr: str,
     maxprocesses: int | None,
     expected_numprocesses: int,
     expected_maxprocesses: int,
 ) -> None:
     monkeypatch.setattr(pytest_plugin, "_is_short_run", lambda config: short)
-    monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda: 3)
+    monkeypatch.setattr(pytest_plugin, "_isolate_browser_run", lambda config: None)
+    monkeypatch.setattr(pytest_plugin.worker_budget, "host_worker_limit", lambda *, browser: 1 if browser else 3)
     monkeypatch.delenv(pytest_plugin.short_pytest.LAUNCH_ENV, raising=False)
-    option = SimpleNamespace(numprocesses=4, maxprocesses=maxprocesses, collectonly=False, markexpr="")
+    option = SimpleNamespace(numprocesses=4, maxprocesses=maxprocesses, collectonly=False, markexpr=markexpr)
     config = SimpleNamespace(option=option, stash={})
     hook = pytest_plugin.pytest_cmdline_main(cast(Any, config))
     next(hook)
@@ -802,6 +804,7 @@ def test_lane_targets(
             invocation_params=SimpleNamespace(dir=tmp_path),
             args=targets or ["tests"],
             args_source=pytest.Config.ArgsSource.ARGS if targets else pytest.Config.ArgsSource.TESTPATHS,
+            option=SimpleNamespace(markexpr="not browser and not perf_controls", keyword="", collectonly=False),
         ),
     )
     with (
@@ -809,4 +812,53 @@ def test_lane_targets(
         if reject
         else contextlib.nullcontext()
     ):
+        pytest_plugin._check_lane_targets(config)
+
+
+_SCREEN = "agent-toolkit/agent_toolkit/_atk/serve/browser_x_test.py"
+
+
+@pytest.mark.parametrize(
+    ("targets", "marks", "changes", "reject"),
+    [
+        ([_SCREEN], "browser", {}, True),
+        ([_SCREEN], "browser or perf_controls", {}, True),
+        (["agent-toolkit/agent_toolkit/_atk"], "browser", {}, True),
+        ([f"{_SCREEN}::test_a", _SCREEN], "browser", {}, True),
+        ([f"{_SCREEN}::test_{index}" for index in range(6)], "browser", {}, True),
+        ([f"{_SCREEN}::test_a"], "browser", {}, False),
+        ([_SCREEN], "browser", {"keyword": "test_a"}, False),
+        ([_SCREEN], "browser", {"collectonly": True}, False),
+        ([_SCREEN], "not browser and not perf_controls", {}, False),
+        (["pytools/dirsize_browser_test.py"], "browser", {}, False),
+        ([_SCREEN], "browser", {"branch": "develop"}, False),
+        ([_SCREEN], "browser", {"delegated": False}, False),
+        ([_SCREEN], "browser", {"ci": True}, False),
+    ],
+)
+def test_lane_runs_only_named_browser_tests_that_ci_also_runs(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    targets: list[str],
+    marks: str,
+    changes: dict[str, Any],
+    reject: bool,
+) -> None:
+    monkeypatch.setenv("CI", "true" if changes.get("ci") else "")
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if changes.get("delegated", True) else "")
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.setattr(pytest_plugin._git_command, "optional_stdout", lambda args, cwd: changes.get("branch", "lane") + "\n")
+    option = SimpleNamespace(markexpr=marks, keyword=changes.get("keyword", ""), collectonly=changes.get("collectonly", False))
+    config = cast(
+        pytest.Config,
+        SimpleNamespace(
+            rootpath=tmp_path,
+            invocation_params=SimpleNamespace(dir=tmp_path),
+            args=targets,
+            args_source=pytest.Config.ArgsSource.ARGS,
+            option=option,
+        ),
+    )
+    expected = pytest.raises(pytest.UsageError, match="画面の試験.*scripts/ci_candidate.py")
+    with expected if reject else contextlib.nullcontext():
         pytest_plugin._check_lane_targets(config)

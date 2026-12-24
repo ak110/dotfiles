@@ -8,6 +8,7 @@ from typing import Any
 
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX
+from agent_toolkit._common.record_rows import CODEX_EVENT, CODEX_ITEM, is_codex_item
 from session_evidence_extract import (
     _BODY_KEYS,
     _LINE_NUMBER_PREFIX,
@@ -101,11 +102,7 @@ def _entry_detail_events(
     if not events:
         payload = entry.get("payload")
         outer_type = entry.get("type")
-        if (
-            codex
-            or isinstance(outer_type, str)
-            and outer_type in {"session_meta", "response_item", "event_msg", "turn_context"}
-        ):
+        if codex or isinstance(outer_type, str) and outer_type in {"session_meta", CODEX_ITEM, CODEX_EVENT, "turn_context"}:
             event_type = payload.get("type") if isinstance(payload, dict) else None
             if not isinstance(event_type, str):
                 event_type = outer_type if isinstance(outer_type, str) else "unknown"
@@ -137,7 +134,7 @@ def _codex_detail_events(line: int, entry: dict[str, Any], budget: _DetailBudget
     if not isinstance(kind, str):
         return []
     common = {"kind": "detail", "line": line, "timestamp": _entry_timestamp(entry)}
-    if entry.get("type") == "response_item":
+    if is_codex_item(entry):
         if kind == "message":
             if payload.get("role") == "developer":
                 return [
@@ -218,7 +215,7 @@ def _message_texts(entry: dict[str, Any]) -> list[tuple[str, str]]:
         return [(str(message["role"]), text) for text in texts if text.strip()]
     payload = entry.get("payload")
     if (
-        entry.get("type") == "response_item"
+        is_codex_item(entry)
         and isinstance(payload, dict)
         and payload.get("type") == "message"
         and payload.get("role") in {"user", "assistant"}

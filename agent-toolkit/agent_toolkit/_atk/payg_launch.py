@@ -4,7 +4,7 @@ from agent_toolkit._atk import claude_connection, codex_connection, config_resol
 
 
 def available(engine: str, model_type: str, *, include_reservations: bool = True) -> bool:
-    """未確定の仮計上の精算を呼ばないよう、Claudeでは接続の順（精算を伴う）を組まず、従量課金の接続の設定の有無
+    """記録の読み直しを呼ばないよう、Claudeでは接続の順（読み直しを伴う）を組まず、従量課金の接続の設定の有無
     で判定する。 pyfltr: allow-comment(判断の理由)
     """
     role = codex_connection.role_of(model_type)

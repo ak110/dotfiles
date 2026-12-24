@@ -6,6 +6,8 @@ import ci_candidate
 import merge_queue_verify as verify
 import pytest
 from agent_toolkit import wait_ci
+from agent_toolkit._common import short_pytest
+from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 
 
 @pytest.fixture(name="calls")
@@ -15,6 +17,7 @@ def _calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(verify.git, "output", lambda argv, _root: outputs[argv[0]])
     monkeypatch.setattr(verify.git, "run", lambda *_a, **_kw: None)
     monkeypatch.setattr(ci_candidate, "_missing_released", lambda _candidate: None)
+    monkeypatch.setattr(ci_candidate, "queue_release_action", lambda _released: "次の操作: 待つ")
     monkeypatch.setattr(ci_candidate, "required_reasons", lambda _paths: ["Python"])
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, base: bool(calls.append(f"local {base}")))
     monkeypatch.setattr(
@@ -52,10 +55,50 @@ def test_release_during_local_checks_is_unknown(calls: list[str], monkeypatch: p
     assert calls == ["local base"]
 
 
+@pytest.mark.parametrize("developed", [True, False], ids=["develop-has-release", "develop-lacks-release"])
+def test_both_checks_show_the_same_action_for_a_missing_release(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], developed: bool
+) -> None:
+    origin = tmp_path / "origin.git"
+    run_git(tmp_path, "init", "--bare", str(origin))
+    repository = init_repository(tmp_path / "repo", commit_message="統合先")
+    base = git_output(repository, "rev-parse", "HEAD")
+    run_git(repository, "remote", "add", "origin", str(origin))
+    (repository / "file").write_text("公開した修正\n", encoding="utf-8")
+    released = commit_all(repository, "公開した修正")
+    develop = released if developed else base
+    run_git(repository, "push", "origin", f"{released}:refs/heads/master", f"{develop}:refs/heads/develop")
+    run_git(repository, "checkout", "--quiet", base)
+    (repository / "other").write_text("候補\n", encoding="utf-8")
+    candidate = commit_all(repository, "候補")
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(ci_candidate, "_repository", lambda: "example/dotfiles")
+    monkeypatch.setattr(ci_candidate, "_succeeded", lambda *_args: None)
+
+    assert verify.main([candidate]) == verify.UNKNOWN
+    queue = capsys.readouterr().out
+    assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1.0, local_check=False) == wait_ci.EXIT_TIMEOUT
+    ci = capsys.readouterr().out
+    assert queue.partition("次の操作:")[2].strip() == ci.partition("次の操作:")[2].strip()
+    assert ("git merge origin/develop" in queue) is developed
+    assert ("入るのを待つ" in queue) is not developed
+    assert "origin/master`" not in ci and f"候補{candidate}がorigin/master" in queue
+
+
 def test_failed_local_check_does_not_use_ci(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(verify, "_failed_local_check", lambda _root, _base: True)
     assert verify.main(["head"]) == verify.FAILED
     assert calls == []
+
+
+def test_local_checks_do_not_wait_for_the_shared_slot() -> None:
+    root = pathlib.Path(verify.__file__).parents[1]
+    checks = verify._local_checks(root, "base")
+    assert not [argv for argv in checks if any(pathlib.PurePath(part).name.startswith("pyfltr") for part in argv)]
+    tests = [arguments for argv in checks if (arguments := short_pytest.pytest_arguments(argv)) is not None]
+    assert tests and all(short_pytest.arguments_are_short(arguments, root) for arguments in tests)
+    validated = next(argv for argv in checks if "scripts/validate-claude-plugins.sh" in argv)
+    assert "agent-toolkit/.claude-plugin/plugin.json" in validated and ".claude-plugin/marketplace.json" in validated
 
 
 @pytest.mark.parametrize("reason", ["other-head", "release", "error"])

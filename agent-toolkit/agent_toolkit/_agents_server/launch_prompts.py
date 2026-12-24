@@ -20,7 +20,7 @@ from agent_toolkit._common import (
     task_documents,
 )
 
-# ベース指示の公開入力契約と再検証はdocs/development/audit-records.mdの
+# ベース指示の公開入力契約と再検証はdocs/development/audit-records-agents-server.mdの
 # 「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日」にある。
 # pyfltr: allow-comment(判断の理由)
 

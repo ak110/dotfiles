@@ -22,6 +22,13 @@ from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import plugin_environment, runtime_environment, startup_features
 
 _ENV_EMIT_SESSION_STATE_EVENTS = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
+_ENV_THREAD_POOL_SIZE = "UV_THREADPOOL_SIZE"
+_THREAD_POOL_SIZE = "4"
+"""Claude Codeの実行環境（Bun）は、作業のたびにプールの全スレッドを起こし、既定の数は論理CPU数で決まる。
+2026年12月25日のeuryaleでは、担当17人のプールがCPUの順番待ちの約4割を占めた。
+値はlibuvの既定と同じにし、引き継いだ子のコマンドの動作を変えない。
+pyfltr: allow-comment(外部制約)
+"""
 
 
 _EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
@@ -101,13 +108,15 @@ def _build_options(
 
     profile = startup_features.effective(launch_kind, startup_profile)
     plugin_root = plugin_roots.SERVER_PLUGIN_ROOT
-    cli_env = plugin_environment.cli_environment(plugin_root, runtime_environment.environment())
+    inherited = runtime_environment.environment()
+    cli_env = plugin_environment.cli_environment(plugin_root, inherited)
     env = {
         _delegated_session.DELEGATED_SESSION_ENV: "1",
         _delegated_session.PLUGIN_ROOT_ENV: plugin_root.as_posix(),
         _delegated_session.LAUNCH_KIND_ENV: launch_kind,
         "PATH": cli_env["PATH"],
         plugin_environment.RUNTIME_DATA_ENV: cli_env[plugin_environment.RUNTIME_DATA_ENV],
+        _ENV_THREAD_POOL_SIZE: inherited.get(_ENV_THREAD_POOL_SIZE, _THREAD_POOL_SIZE),
     }
     env.update(_delegated_session.launch_environment(handoff_prompt))
     cli_instructions = cli_runtime_instructions(plugin_root)

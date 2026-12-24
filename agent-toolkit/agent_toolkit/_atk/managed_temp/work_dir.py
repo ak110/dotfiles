@@ -10,7 +10,7 @@ import psutil
 from agent_toolkit._atk.managed_temp import creation, paths, sweep
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import delegated_session, process_identity, session_activity
-from agent_toolkit._common.next_action import with_next_action
+from agent_toolkit._common.next_action import for_error, with_next_action
 from agent_toolkit._common.rejection import Check
 
 
@@ -79,7 +79,11 @@ def main(argv: list[str] | None = None) -> int:
         _mark(args.directory, args.owner_pid)
     except (ManagedTempError, OSError, psutil.Error, ValueError) as error:
         parser.exit(
-            2, with_next_action(f"作業用ディレクトリをマークできない: {error}", "パスと作業の所有プロセスを確認する") + "\n"
+            2,
+            with_next_action(
+                f"作業用ディレクトリをマークできない: {error}", for_error(error, hint="パスと作業の所有プロセスも確かめる")
+            )
+            + "\n",
         )
     return 0
 

@@ -6,24 +6,27 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import datetime
 import io
 import json
-import re
+import os
+import pathlib
 import secrets
 import shlex
 import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import git_sync_diagnostics as _git_sync_diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._common import env_values, operation_approvals
-from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN
+from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._common import config_confirmations, delegated_session, env_values, operation_approvals
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk import config_usage_view
@@ -54,7 +57,17 @@ NEXT_ACTION = (
     "ユーザーが「許可する」と回答した後に同じコマンドを実行してください。"
 )
 
-_EXCLUDED_FIELDS = frozenset({"json"})
+CHANGE_SUBCOMMANDS = frozenset({"set", "add", "remove", "temporary", "update"})
+_CHANGE_FIELDS = ("account", "clear", "config_subcommand", "key", "temporary_action", "until", "value", "wallet_rpc")
+
+
+@dataclasses.dataclass(frozen=True)
+class _Approval:
+    path: pathlib.Path
+    metadata: dict[str, Any]
+    body: str
+    request: operation_approvals.OperationRequest
+    parts: tuple[str, str, list[str] | None]
 
 
 def _config_set_key(arguments: Sequence[str]) -> str | None:
@@ -78,14 +91,11 @@ def _next_claude_reset() -> float | None:
     return float(reset) if isinstance(reset, int | float) and reset > time.time() else None
 
 
-def _is_pace_release(arguments: Sequence[str]) -> bool:
+def _is_pace_release(values: Mapping[str, Any]) -> bool:
     """保護を越えるかはユーザーがエージェントに任せた利用枠の配分なので、承認の対象から外す。
     pyfltr: allow-comment(判断の理由)
     """
-    if usage_settings.CLAUDE_RESERVE_KEY not in arguments:
-        return False
-    values = normalize(arguments)
-    if values is None or values.get("key") != usage_settings.CLAUDE_RESERVE_KEY:
+    if values.get("key") != usage_settings.CLAUDE_RESERVE_KEY:
         return False
     if values.get("temporary_action") == "clear":
         return True
@@ -100,8 +110,8 @@ def _is_pace_release(arguments: Sequence[str]) -> bool:
     return reset is not None and (limit <= reset or usage_forecast.same_window(limit, reset))
 
 
-def pace_release_guidance(writes: Sequence[Sequence[str]]) -> str:
-    if not any(usage_settings.CLAUDE_RESERVE_KEY in arguments for arguments in writes):
+def pace_release_guidance(changes: Sequence[Mapping[str, Any]]) -> str:
+    if not any(values.get("key") == usage_settings.CLAUDE_RESERVE_KEY for values in changes):
         return ""
     reset = _next_claude_reset()
     if reset is None:
@@ -116,54 +126,34 @@ def pace_release_guidance(writes: Sequence[Sequence[str]]) -> str:
     )
 
 
-def unread_key_guidance(writes: Sequence[Sequence[str]]) -> str:
-    keys = (_config_set_key(arguments[1:] if arguments[0] == "temporary" else arguments) for arguments in writes)
-    if not any(key is not None and STATIC_UNKNOWN in key for key in keys):
-        return ""
-    return (
-        "キーを変数などから読めないため、接続・課金の設定とみなしています。ほかの設定なら、キーを直接書いて実行してください。"
-    )
+def is_protected(values: Mapping[str, Any]) -> bool:
+    subcommand = values.get("config_subcommand")
+    if subcommand == "update":
+        return _protects_operation(values.get("operation"))
+    if subcommand == "temporary":
+        return (
+            values.get("temporary_action") in ("set", "clear")
+            and values.get("key") not in usage_settings.STAGE_MODEL_KEYS
+            and not _is_pace_release(values)
+        )
+    return subcommand in CHANGE_SUBCOMMANDS and values.get("key") in PROTECTED_POLICY_KEYS
 
 
-def protects_arguments(arguments: Sequence[str]) -> bool:
-    arguments = tuple(arguments)
-    if "--help" in arguments or "-h" in arguments:
-        return False
-    if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
-        return _config_set_key(arguments[1:]) not in usage_settings.STAGE_MODEL_KEYS and not _is_pace_release(arguments)
-    if arguments[:1] != ("set",) or (key := _config_set_key(arguments)) is None:
-        return False
-    # 変数などで読めないキーは、保護の対象を指しうるため承認を求める。 pyfltr: allow-comment(判断の理由)
-    return key in PROTECTED_POLICY_KEYS or STATIC_UNKNOWN in key
-
-
-def protects_update(operation: object) -> bool:
+def _protects_operation(operation: object) -> bool:
     if not isinstance(operation, dict):
         return True
-    action = operation.get("action")
+    action, key = operation.get("action"), operation.get("key")
     if action in ("repo", "array-add", "array-remove"):
         return False
-    key = operation.get("key")
-    if action in ("clear", "temporary", "temporary-value", "temporary-remove") and key in usage_settings.STAGE_MODEL_KEYS:
+    if action in ("temporary", "temporary-value", "temporary-remove") and key in usage_settings.STAGE_MODEL_KEYS:
         return False
-    return action != "set" or not isinstance(key, str) or key in PROTECTED_POLICY_KEYS
+    return action not in ("set", "clear") or not isinstance(key, str) or key in PROTECTED_POLICY_KEYS
 
 
-def update_operation(command: str) -> object | None:
-    from agent_toolkit._common.heredocs import heredoc_bodies
-
-    bodies = heredoc_bodies(command)
-    if len(bodies) != 1 or bodies[0].expands:
-        return None
-    body = bodies[0]
-    if not re.fullmatch(r"""\s*atk\s+config\s+update\s+<<\s*(['"])[A-Za-z0-9_]+\1\s*""", command[: body.start]):
-        return None
-    if body.end == len(command):
-        return None
-    try:
-        return json.loads(command[body.start : body.end])
-    except ValueError:
-        return None
+def _change_values(namespace: argparse.Namespace, operation: object = None) -> dict[str, Any]:
+    found = {name: getattr(namespace, name, None) for name in _CHANGE_FIELDS}
+    values = {name: value for name, value in found.items() if value is not None and value is not False}
+    return {**values, "operation": operation} if values.get("config_subcommand") == "update" else values
 
 
 def normalize(arguments: Sequence[str], operation: object = None) -> dict[str, Any] | None:
@@ -176,17 +166,9 @@ def normalize(arguments: Sequence[str], operation: object = None) -> dict[str, A
             namespace = parser.parse_args(list(arguments))
     except SystemExit, argparse.ArgumentError:
         return None
-    values: dict[str, Any] = {}
-    for name, value in sorted(vars(namespace).items()):
-        if name in _EXCLUDED_FIELDS or value is None or value is False:
-            continue
-        if not isinstance(value, str | bool | int | list):
-            return None
-        values[name] = value
-    if values.get("config_subcommand") == "update":
-        if operation is None:
-            return None
-        values["operation"] = operation
+    values = _change_values(namespace, operation)
+    if values.get("config_subcommand") == "update" and operation is None:
+        return None
     try:
         operation_approvals.fingerprint(values)
     except TypeError, ValueError:
@@ -363,13 +345,13 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     target = operation.get("key") if isinstance(operation, dict) else _config_set_key(arguments)
     if target in (*env_values.GEMINI_KEYS, "gemini_api_key"):
         raise ValueError(Check.SECRET.explain("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください"))
-    if not (protects_update(operation) if arguments == ["update"] else protects_arguments(arguments)):
-        raise ValueError(
-            Check.MISTAKE.explain(f"承認の要らない操作です: {command_text(arguments)}。承認のUWIを出さずに実行してください")
-        )
     tool_input = normalize(arguments, operation)
     if tool_input is None:
         raise ValueError(Check.MISTAKE.explain(f"`atk config`の引数として解析できません: {command_text(arguments)}"))
+    if not is_protected(tool_input):
+        raise ValueError(
+            Check.MISTAKE.explain(f"承認の要らない操作です: {command_text(arguments)}。承認のUWIを出さずに実行してください")
+        )
     _validate_change(tool_input)
     request = build_request(tool_input, scope=args.scope)
     command = command_text(arguments, operation)
@@ -408,74 +390,99 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     return 0
 
 
-def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) -> str | None:
+def _approvals(root: pathlib.Path, tool_input: dict[str, Any]) -> Iterator[_Approval]:
     from agent_toolkit._atk.wi import entries as _wi_entries
     from agent_toolkit._atk.wi import frontmatter as _frontmatter
-    from agent_toolkit._atk.wi import sync as _wi_sync
     from agent_toolkit._atk.wi import uwi_body as _uwi_body
-    from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
     from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES
 
-    root = _uwi_scan.private_notes_root()
-    if root is None:
-        return None
+    for path, _repo, text, _state, _kind in list(_wi_entries.iter_entries(root, WI_ACTIVE_STATES, None, "uwi")):
+        parsed = _frontmatter.parse_frontmatter(text)
+        parts = _uwi_body.approval_parts(parsed[1]) if parsed is not None else None
+        if parsed is None or parts is None:
+            continue
+        metadata, body = parsed
+        saved = operation_approvals.parse_request(metadata.get("permission_request"))
+        if saved is None or saved["tool_name"] != TOOL_NAME:
+            continue
+        request: operation_approvals.OperationRequest = {**saved, "tool_input": tool_input}
+        question, answer, choices = parts
+        if operation_approvals.fingerprint(request) == operation_approvals.fingerprint(saved) and operation_approvals.matches(
+            metadata, question, answer, request, choices=choices
+        ):
+            yield _Approval(path, metadata, body, request, parts)
+
+
+def approved_by(tool_input: dict[str, Any]) -> str | None:
+    from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
+
     try:
-        for path, _repo, text, _state, _kind in list(_wi_entries.iter_entries(root, WI_ACTIVE_STATES, None, "uwi")):
-            parsed = _frontmatter.parse_frontmatter(text)
-            parts = _uwi_body.approval_parts(parsed[1]) if parsed is not None else None
-            if parsed is None or parts is None:
-                continue
-            metadata, body = parsed
-            saved = operation_approvals.parse_request(metadata.get("permission_request"))
-            if saved is None or saved["tool_name"] != TOOL_NAME:
-                continue
-            request = {**saved, "tool_input": tool_input}
-            question, answer, choices = parts
-            if operation_approvals.fingerprint(request) != operation_approvals.fingerprint(
-                saved
-            ) or not operation_approvals.matches(metadata, question, answer, request, choices=choices):
-                continue
-            with _wi_sync.DEFAULT_STORAGE.mutation(root) as mutation:
-                latest = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
-                if (
-                    latest is None
-                    or latest[1] != body
-                    or latest[0].get("permission_request") != metadata.get("permission_request")
-                ):
-                    return None
-                metadata = latest[0]
-                if not operation_approvals.consume(metadata, question, answer, request, choices=choices):
-                    return None
-                metadata["operation_approval_last_use"] = {
-                    "at": datetime.datetime.now().astimezone().isoformat(),
-                    "session_id": session_id,
-                    "tool_use_id": tool_use_id,
-                }
-                _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
-                mutation.commit("chore: 設定の変更の承認を消費する", [str(path.relative_to(root))])
-            return path.name
+        root = _uwi_scan.private_notes_root()
+        found = next(_approvals(root, tool_input), None) if root is not None else None
     except OSError, ValueError, RuntimeError:
         return None
-    return None
+    return found.path.name if found is not None else None
 
 
-def consume_for_command(arguments: Sequence[str], command: str, *, session_id: str, tool_use_id: str) -> str | None:
-    from agent_toolkit._common.shell_segments import extract_execution_segments
+def consume(tool_input: dict[str, Any], *, session_id: str) -> str | None:
+    from agent_toolkit._atk.wi import frontmatter as _frontmatter
+    from agent_toolkit._atk.wi import sync as _wi_sync
+    from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 
-    if len(extract_execution_segments(command)) != 1:
-        return None
-    operation = None
-    if tuple(arguments[:1]) == ("update",):
-        operation = update_operation(command)
-        arguments = ("update",)
-    else:
-        try:
-            words = shlex.split(command)
-        except ValueError:
+    try:
+        root = _uwi_scan.private_notes_root()
+        found = next(_approvals(root, tool_input), None) if root is not None else None
+        if root is None or found is None:
             return None
-        if words[1:] != ["config", *arguments] or "$" in command or "`" in command:
-            return None
-    tool_input = normalize(arguments, operation)
-    if tool_input is None:
+        question, answer, choices = found.parts
+        with _wi_sync.DEFAULT_STORAGE.mutation(root) as mutation:
+            latest = _frontmatter.parse_frontmatter(found.path.read_text(encoding="utf-8"))
+            if (
+                latest is None
+                or latest[1] != found.body
+                or latest[0].get("permission_request") != found.metadata.get("permission_request")
+            ):
+                return None
+            metadata = latest[0]
+            if not operation_approvals.consume(metadata, question, answer, found.request, choices=choices):
+                return None
+            metadata["operation_approval_last_use"] = {
+                "at": datetime.datetime.now().astimezone().isoformat(),
+                "session_id": session_id,
+            }
+            _frontmatter.write_entry_text(found.path, _frontmatter.serialize_frontmatter(metadata, found.body))
+            mutation.commit("chore: 設定の変更の承認を消費する", [str(found.path.relative_to(root))])
+    except OSError, ValueError, RuntimeError:
         return None
-    return consume(tool_input, session_id=session_id, tool_use_id=tool_use_id)
+    return found.path.name
+
+
+def authorize(args: argparse.Namespace, operation: object = None) -> None:
+    """保存の直前で、解析済みの引数から判定する。hookは実行前の文字列しか読めず、書き方によって見逃す。
+    pyfltr: allow-comment(判断の理由)
+    """
+    session_id = delegated_session.current_conversation_session_id(os.environ) or ""
+    if not (is_agent_environment() or session_id or delegated_session.is_delegated(os.environ)):
+        return
+    tool_input = _change_values(args, operation)
+    if not is_protected(tool_input):
+        return
+    _validate_change(tool_input)
+    if session_id and config_confirmations.consume(session_id, operation_approvals.fingerprint(tool_input)):
+        return
+    if name := consume(tool_input, session_id=session_id):
+        print(f"UWI {name}でユーザーが承認した変更として実行する。", file=sys.stderr)
+        return
+    interactive = delegated_session.is_claude_shell(os.environ) and not delegated_session.is_delegated(os.environ)
+    raise ActionableError(
+        Check.AUTHORITY.explain(
+            "接続・課金の設定または一時指定の変更には、ユーザーの承認が要ります。何も保存していません。"
+            + pace_release_guidance([tool_input])
+        ),
+        next_action=(
+            "変数・関数・`xargs`などを使わず、キーと値を直接書いた`atk config`のコマンドで実行すると、ユーザーへ確認が出る。"
+            f"確認に答える人がいない実行では、{NEXT_ACTION}"
+            if interactive
+            else NEXT_ACTION
+        ),
+    )

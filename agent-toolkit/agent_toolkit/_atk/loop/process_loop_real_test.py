@@ -26,16 +26,14 @@ def test_worker_end_and_tell_reach_the_orchestrator_through_real_processes(tmp_p
         code, out = w.atk("agents", "start", "--arguments", json.dumps(launch, ensure_ascii=False), session=inside)
         assert code == 0, out
         worker = json.loads(out[out.index("{") :])["session_id"]
+        # 担当の正常な終了は次の契機まで待たせるため、伝言が先に渡ると、期限まで届かない。 pyfltr: allow-comment(判断の理由)
+        (state,) = w.storage.rglob("process-loop/supervisor/state.json")
+        until(lambda: worker in state.read_text(encoding="utf-8"), 60, "担当の終了の取り込み", AssertionError)
         code, out = w.atk("wi", "process-loop", "tell", "経路の伝言", session=str(uuid.uuid4()))
         assert code == 0, out
-        delivered = ""
-        # 担当の終了の記録が伝言より遅れると、次の起こしで届く。 pyfltr: allow-comment(判断の理由)
-        for woken in (1, 2):
-            w.finish(orchestrator)
-            until(lambda woken=woken: len(w.turns(orchestrator)) > woken, 60, "オーケストレーターが起きる", AssertionError)
-            delivered += w.turns(orchestrator)[woken]["text"]
-            if worker in delivered:
-                break
+        w.finish(orchestrator)
+        until(lambda: len(w.turns(orchestrator)) > 1, 60, "オーケストレーターが起きる", AssertionError)
+        delivered = w.turns(orchestrator)[1]["text"]
         assert worker in delivered
         assert "経路の伝言" in delivered
 

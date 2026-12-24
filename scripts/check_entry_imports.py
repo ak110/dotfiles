@@ -476,6 +476,7 @@ _DEFERRED_PROBES = {
     "hypercorn": "import hypercorn.asyncio, hypercorn.config\nhypercorn.config.Config()\nhypercorn.asyncio.serve",
     "markdown_it": "import markdown_it\nmarkdown_it.MarkdownIt('gfm-like').render('https://example.com/')",
     "mcp": "import mcp.server, mcp.types\nmcp.types.TextContent(type='text', text='x')\nmcp.server.Server('x')",
+    "mcp_types": "import mcp_types.version\nmcp_types.version.MODERN_PROTOCOL_VERSIONS[0]",
     "mdit_py_plugins": (
         "import markdown_it\nfrom mdit_py_plugins.front_matter import front_matter_plugin\n"
         "markdown_it.MarkdownIt().use(front_matter_plugin).render('---\\na: 1\\n---\\n')"

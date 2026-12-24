@@ -407,7 +407,7 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     labels = [
         await button.evaluate('e => e.id || e.getAttribute("aria-label")')
         for button in await buttons.all()
-        if await button.is_visible()
+        if await button.is_visible() and await button.is_enabled()
     ]
     required = set(labels)
     assert all(labels) and len(required) == len(labels)
