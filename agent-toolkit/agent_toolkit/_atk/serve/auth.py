@@ -49,7 +49,7 @@ _RECENT_SECONDS = 5 * 60
 
 _CROSS_SITE = {"error": "別のサイトからは操作できません。atk serveの画面を直接開いて操作してください。"}
 _NO_EMBEDDING = (b"content-security-policy", b"frame-ancestors 'none'")
-"""ほかのサイトがこの画面を枠に埋め込み、利用者に気付かれずに押させることを防ぐ。  pyfltr: allow-comment"""
+"""ほかのサイトがこの画面を枠に埋め込み、ユーザーに気付かれずに押させることを防ぐ。  pyfltr: allow-comment"""
 
 _OUTER_ORIGIN = "atk_serve.outer_origin"
 """最も外側の要求の`Origin`を、復号した後の判定へ渡すscopeのキー。  pyfltr: allow-comment"""
