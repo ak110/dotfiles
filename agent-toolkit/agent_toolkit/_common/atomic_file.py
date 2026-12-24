@@ -10,7 +10,7 @@ lazy import logging
 _REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 
 
-def _replace(source: str, destination: Path) -> None:
+def replace_file(source: str, destination: Path) -> None:
     for attempt in range(len(_REPLACE_RETRY_DELAYS) + 1):
         try:
             os.replace(source, destination)
@@ -38,7 +38,7 @@ def atomic_write(path: Path, content: str | bytes, *, fsync: bool = False) -> No
                 if fsync:
                     handle.flush()
                     os.fsync(handle.fileno())
-        _replace(tmp_name, path)
+        replace_file(tmp_name, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)

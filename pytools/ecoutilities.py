@@ -8,7 +8,6 @@ import ntpath
 import os
 import random
 import re
-import shutil
 import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -17,7 +16,7 @@ from pathlib import Path
 import pydantic
 lazy import httpx
 
-from pytools._internal import common, ecoutilities_args
+from pytools._internal import common, ecoutilities_args, file_ops
 
 _RANDOM_TAKE = 64
 _BLOCK_SIZE = 256
@@ -42,7 +41,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     elif args.mode == "FixGVBByFileName":
         failures = fix_gvb_by_file_name(args.gvb_dir, args.data_dir)
     elif args.mode == "DisposeTCBookmarks":
-        dispose_tc_bookmarks(args.path)
+        failures = dispose_tc_bookmarks(args.path)
     elif args.mode in ("RandomList", "RandomM3U8"):
         random_list(args.dir, args.list_path, args.encoding)
     elif args.mode == "DownloadCustom":
@@ -51,19 +50,21 @@ def main(args: argparse.Namespace | None = None) -> None:
 
 
 def year_month_folder_256(dirs: list[str]) -> int:
-    failures = 0
+    failures = file_ops.Failures()
     for dir_str in dirs:
         base = Path(dir_str)
-        files = sorted(
-            (p for p in base.rglob("*") if p.is_file()),
-            key=lambda p: p.stat().st_mtime,
-        )
+        times: dict[Path, float] = {}
+        for path in file_ops.scan(base, failures):
+            with failures.keep_going(path):
+                if file_ops.is_file(path):
+                    times[path] = path.stat().st_mtime
+        files = sorted(times, key=times.__getitem__)
         block_count = (len(files) + _BLOCK_SIZE - 1) // _BLOCK_SIZE
         last_year = 0
         last_month = 0
         same_date_count = 0
         for i in range(block_count):
-            first = _mtime(files[i * _BLOCK_SIZE])
+            first = datetime.datetime.fromtimestamp(times[files[i * _BLOCK_SIZE]])
             if last_year == first.year and last_month == first.month:
                 same_date_count += 1
             else:
@@ -75,18 +76,11 @@ def year_month_folder_256(dirs: list[str]) -> int:
             block = files[i * _BLOCK_SIZE : (i + 1) * _BLOCK_SIZE]
             for src in block:
                 dst = folder / src.name
-                if str(src).casefold() != str(dst).casefold():
-                    if dst.exists():
-                        failures += 1
-                        print(
-                            f"移動先に同名のファイルがあるためスキップ: {src} -> {dst}。両方を保持します。"
-                            "どちらかの名前を変えて再実行してください。",
-                            file=sys.stderr,
-                        )
-                        continue
-                    shutil.move(str(src), str(dst))
-                print(dst)
-    return failures
+                with failures.keep_going(src):
+                    if str(src).casefold() != str(dst).casefold():
+                        file_ops.move(src, dst)
+                    print(dst)
+    return failures.count
 
 
 def delete_empty_folders(dirs: list[str]) -> int:
@@ -143,12 +137,15 @@ def fix_gvb_by_file_name(gvb_dir: str, data_dir: str) -> int:
     return 0
 
 
-def dispose_tc_bookmarks(path_str: str) -> None:
+def dispose_tc_bookmarks(path_str: str) -> int:
     base = Path(path_str)
-    files = sorted(
-        base.rglob("*.gvb"),
-        key=lambda p: _prefix(p) + _mtime(p).strftime("%Y%m%d%H%M%S"),
-    )
+    failures = file_ops.Failures()
+    keys: dict[Path, str] = {}
+    for path in file_ops.scan(base, failures):
+        if path.match("*.gvb"):
+            with failures.keep_going(path):
+                keys[path] = _prefix(path) + _mtime(path).strftime("%Y%m%d%H%M%S")
+    files = sorted(keys, key=keys.__getitem__)
     count = 0
     for marker in files:
         if not marker.stem.casefold().endswith("-m"):
@@ -159,9 +156,11 @@ def dispose_tc_bookmarks(path_str: str) -> None:
         for file in files:
             if file.stem.casefold().startswith(prefix.casefold()):
                 dst = dest_dir / file.name
-                if file.exists() and not dst.exists():
-                    shutil.move(str(file), str(dst))
+                with failures.keep_going(file):
+                    if file != dst and not file_ops.is_missing(file):
+                        file_ops.move(file, dst)
         count += 1
+    return failures.count
 
 
 def random_list(dir_str: str, list_path: str, encoding: str) -> None:
@@ -283,7 +282,7 @@ def _download_data(
             print("データのダウンロード中: " + download_uri)
             response = client.get(download_uri)
             response.raise_for_status()
-            download_path.write_bytes(response.content)
+            file_ops.write_bytes(download_path, response.content)
     except Exception as e:  # noqa: BLE001  # クロール継続のため個別URLの失敗を捕捉する（C#のcatch相当）。
         print(
             "データのダウンロードに失敗: "
