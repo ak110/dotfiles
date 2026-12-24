@@ -51,6 +51,9 @@ _CROSS_SITE = {"error": "別のサイトからは操作できません。atk ser
 _NO_EMBEDDING = (b"content-security-policy", b"frame-ancestors 'none'")
 """ほかのサイトがこの画面を枠に埋め込み、利用者に気付かれずに押させることを防ぐ。  pyfltr: allow-comment"""
 
+_OUTER_ORIGIN = "atk_serve.outer_origin"
+"""最も外側の要求の`Origin`を、復号した後の判定へ渡すscopeのキー。  pyfltr: allow-comment"""
+
 _LOGIN_REQUIRED = {
     "error": "ログインが必要です。別のタブでこの画面を開いてログインすると、入力を残したまま続けられます。",
     "code": "login_required",
@@ -89,8 +92,9 @@ class SiteGuard:
     """別のサイトの画面からの更新と、別のサイトの枠への埋め込みを断る。  pyfltr: allow-comment
 
     CookieのSameSiteは同じサイトの別のホスト・ポートを区別しないため、ログインの有無によらず確かめる。
-    暗号化した通信では、ブラウザーが付ける`Sec-Fetch-Site`は外側の要求だけにあり、画面の応答ヘッダーは内側だけにある。
-    このため、最も外側と、復号した後の両方へ置く。
+    暗号化した通信では、別のサイトのフォーム送信もService Workerが同じサイトの要求として送り直し、ログインのCookieが付く。
+    送信元は復号した後の`Origin`に残るため、自分の画面の送信元を示す外側の`Origin`と比べる。
+    画面の応答ヘッダーも内側だけにある。このため、最も外側と、復号した後の両方へ置く。
     """
 
     def __init__(self, inner: typing.Any) -> None:
@@ -107,7 +111,13 @@ class SiteGuard:
                 message = {**message, "headers": [*headers, _NO_EMBEDDING]}
             await send(message)
 
-        if scope["method"] not in ("GET", "HEAD") and _headers(scope).get(b"sec-fetch-site") in (b"cross-site", b"same-site"):
+        headers = _headers(scope)
+        origin = headers.get(b"origin")
+        outer_origin = scope.setdefault(_OUTER_ORIGIN, origin)
+        other_site = headers.get(b"sec-fetch-site") in (b"cross-site", b"same-site") or (
+            origin is not None and origin != outer_origin
+        )
+        if other_site and scope["method"] not in ("GET", "HEAD"):
             body = json.dumps(_CROSS_SITE, ensure_ascii=False)
             await _respond(guarded_send, 403, b"application/json; charset=utf-8", body)
             return

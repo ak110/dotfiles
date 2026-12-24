@@ -76,6 +76,14 @@ async def _require_login(page: playwright.async_api.Page) -> None:
     config.save_mutable_settings({"serve_auth": "true"})
 
 
+async def _other_site(route: playwright.async_api.Route, *, port: int, policy: str) -> None:
+    form = f'<form method="post" action="http://localhost:{port}/api/auth/logout"></form>'
+    await route.fulfill(
+        body=f"{form}<script>document.forms[0].submit()</script>",
+        headers={"Content-Type": "text/html", "Referrer-Policy": policy},
+    )
+
+
 async def _sign_in(page: playwright.async_api.Page) -> None:
     await page.get_by_role("button", name="パスキーでログイン").click()
     await playwright.async_api.expect(page.locator("#entry-list")).to_contain_text("編集対象の本文")
@@ -190,6 +198,15 @@ async def test_login_works_over_encrypted_transport(browser: playwright.async_ap
         # 復号した後の画面の応答にも、埋め込みを断る指定が残る。 pyfltr: allow-comment
         policy = await page.evaluate("fetch('/').then(response => response.headers.get('content-security-policy'))")
         assert policy == "frame-ancestors 'none'"
+        # 別のサイトのフォーム送信は、Service Workerが送り直してログインのCookieが付いても断る。 pyfltr: allow-comment
+        for policy in ("strict-origin-when-cross-origin", "no-referrer"):
+            await page.route("http://other.test/", functools.partial(_other_site, port=port, policy=policy))
+            async with page.expect_response(f"http://localhost:{port}/api/auth/logout") as refused:
+                await page.goto("http://other.test/")
+            assert (await refused.value).status == 403
+            await page.unroute("http://other.test/")
+        await page.goto(f"http://localhost:{port}/")
+        await playwright.async_api.expect(page.locator("#entry-list")).to_contain_text("編集対象の本文")
 
 
 @pytest.mark.cpu_limit(2.0, reason="2つの幅で削除と登録の失敗を実サーバーとブラウザーで描く。")
