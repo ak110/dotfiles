@@ -510,7 +510,7 @@
     inline-size: 100%;
     max-inline-size: none;
     margin: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
     border: 0;
     border-radius: var(--radius-small);
     color: inherit;
@@ -640,7 +640,7 @@
   }
   /* pyfltr: allow-comment 題をリンクとして項目の外（直前）に置く一覧の行の題。項目（pane-item）と同じ字下げで始める。
      data-joinedの題は項目の上余白を引き継ぎ、続く項目を上余白なしで題に付ける。 */
-  .pane-item-head { padding: var(--space-2) var(--space-3) 0; }
+  .pane-item-head { padding: var(--space-2) var(--space-2) 0 var(--space-3); }
   .pane-item-head[data-joined] + .pane-item { padding-block-start: 0; }
 }
 
