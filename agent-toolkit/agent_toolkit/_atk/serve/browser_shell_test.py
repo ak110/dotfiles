@@ -423,3 +423,56 @@ async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _Scre
     await page.get_by_role("link", name="画面を読み直してください").click()
     await expect(page.locator("#load-error")).to_be_hidden()
     await expect(page.locator("[data-starting]")).to_have_count(0)
+
+
+_SET_VISIBILITY = """state => {
+  Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
+  Object.defineProperty(document, 'hidden', {configurable: true, get: () => state === 'hidden'});
+  document.dispatchEvent(new Event('visibilitychange'));
+}"""
+
+
+@pytest.mark.parametrize("path", ["/", "/plans", "/sessions"])
+@pytest.mark.parametrize("recovers", [True, False])
+@pytest.mark.cpu_limit(1.5, reason="通信できない間に隠して戻した画面を、実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reopened_screen_reports_only_lasting_disconnection(
+    screen_harness: _ScreenHarness, path: str, recovers: bool
+) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    offline = False
+
+    async def connect(route: playwright.async_api.Route) -> None:
+        if offline:
+            await route.abort("internetdisconnected")
+        else:
+            await route.fallback()
+
+    await page.clock.install()
+    await page.route("**/*", connect)
+    async with page.expect_response(lambda response: response.url.endswith("/events")):
+        await page.goto(screen_harness.base_url + path)
+    status = page.locator("#update-status")
+    await page.evaluate(_SET_VISIBILITY, "hidden")
+    offline = True
+    for _ in range(60):
+        await page.clock.run_for(5_000)
+        if "更新情報を取得できません。" in await status.inner_text():
+            break
+    await expect(status).to_contain_text("更新情報を取得できません。")
+
+    await page.evaluate(_SET_VISIBILITY, "visible")
+    await expect(status).to_be_hidden()
+    await page.clock.run_for(3_000)
+    await expect(status).to_be_hidden()
+    if not recovers:
+        await page.clock.run_for(15_000)
+        await expect(status).to_contain_text("更新情報を取得できません。")
+        return
+    offline = False
+    async with page.expect_response(lambda response: response.url.endswith("/events")):
+        await page.clock.run_for(10_000)
+    await expect(status).to_be_hidden()
+    await page.clock.run_for(20_000)
+    await expect(status).to_be_hidden()

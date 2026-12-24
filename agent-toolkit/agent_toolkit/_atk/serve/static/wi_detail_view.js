@@ -215,9 +215,6 @@ function renderAnswerChoices(entry) {
   const container = byId('answer-choices');
   const choices = !choicesInUse(entry) ? [] : entry.question_type === 'yes-no' ? ['はい', 'いいえ'] :
     ['choice', 'post-approval'].includes(entry.question_type) && Array.isArray(entry.choices) ? entry.choices : [];
-  const confirmButton = byId('confirm-report-button');
-  const confirmsThread = entry.thread === true && (entry.report === true || entry.unconfirmed_reply === true);
-  if (!confirmsThread) byId('answer-attachment-button').before(confirmButton);
   container.replaceChildren(...choices.map(value => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -229,7 +226,7 @@ function renderAnswerChoices(entry) {
       byId('answer-input').focus();
     });
     return button;
-  }), ...(confirmsThread ? [confirmButton] : []));
+  }));
 }
 
 export function answerWord(entry) {
