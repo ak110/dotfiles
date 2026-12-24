@@ -124,7 +124,7 @@ class _Model:
         elif args == ["merge-base", "--is-ancestor", "HEAD", "@{u}"]:
             if not self.tracking_has_head:
                 raise subprocess.CalledProcessError(1, ["git", *args])
-        elif args[-2:] == ["rebase", "@{u}"]:
+        elif args == [*git_sync.REBASE, "@{u}"]:
             self.base = self.tracking
             self.integrations += 1
         elif args[:2] == ["reset", "--keep"]:
