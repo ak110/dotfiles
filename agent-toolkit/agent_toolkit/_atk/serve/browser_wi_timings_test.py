@@ -1,4 +1,4 @@
-import json
+import asyncio
 
 import playwright.async_api
 import pytest
@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _wait_connected,
     _wait_screen_requests_consumed,
+    browser_timing_records,
 )
 from agent_toolkit._testing.serve_browser_transport import routed_responses
 from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path
@@ -27,17 +28,6 @@ pytestmark = [
 async def test_answer_save_records_whole_operation_linked_to_requests(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
-    await page.add_init_script("Object.defineProperty(navigator, 'sendBeacon', {value: undefined})")
-
-    sent: list[dict] = []
-    page.on(
-        "request",
-        lambda request: (
-            sent.extend(json.loads(request.post_data or "{}").get("records", []))
-            if request.url.endswith("/api/timings")
-            else None
-        ),
-    )
     path = _entry_path(harness.root, "target.md")
     path.write_text(_POST_APPROVAL_UWI, encoding="utf-8")
     await page.goto(f"{harness.base_url}/?filename=target.md")
@@ -47,12 +37,12 @@ async def test_answer_save_records_whole_operation_linked_to_requests(browser_ha
     await footer.locator("#answer-choices button").first.click()
     await footer.locator("#save-answer-button").click()
     await playwright.async_api.expect(detail.locator("#detail-announcement")).to_contain_text("採用済みへ移しました。")
-    async with page.expect_request(
-        lambda request: request.url.endswith("/api/timings") and '"mutation:answer"' in (request.post_data or ""),
-        timeout=30000,
-    ):
-        await page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
-    records = list(sent)
+    await page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+    records: list[dict] = []
+    async with asyncio.timeout(15):
+        while not any(record.get("operation") == "mutation:answer" for record in records):
+            await asyncio.sleep(0.05)
+            records = browser_timing_records(harness.root / "state" / "serve" / "timings.jsonl")
     operation = next(record for record in records if record.get("operation") == "mutation:answer")
     assert (operation["kind"], operation["outcome"], operation["trigger"]) == ("operation", "ok", "click")
     linked = [
