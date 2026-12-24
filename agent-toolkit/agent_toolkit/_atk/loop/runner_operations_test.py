@@ -180,8 +180,7 @@ def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.Orchestrat
         "whole_contract_path": str(root / "contract.md"),
         "label": "orchestrator",
         "claude_quota_override": "試験",
-        "mode": "delegate",
-        "model_type": "orchestrate",
+        "step": "orchestrate",
         "prompt": "動く",
     }
 

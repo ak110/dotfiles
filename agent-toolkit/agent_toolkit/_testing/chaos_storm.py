@@ -85,7 +85,7 @@ class Storm:
 
     def start(self, seconds: float) -> None:
         request = self._request(None)
-        arguments = {"cwd": str(self.world.work), "mode": "delegate", "model_type": "execute"}
+        arguments = {"cwd": str(self.world.work), "step": "execute"}
         code, out = self._call("start", {**arguments, "prompt": self._text(request.number, seconds)})
         request.accepted, request.answer = code == 0, out
         if code == 0:
@@ -317,7 +317,7 @@ def storm(world: World, seed: int) -> str:
 def _owner(world: World, repository: Any, item: str, orchestrator: str) -> str:
     """オーケストレーターの担当にWIを持たせ、そのIDを返す。  pyfltr: allow-comment"""
     plan = {"sleep": 20, "result": "続行できない区分: owner_input\n続行できない理由: 場面の仕事"}
-    arguments = {"cwd": str(repository), "mode": "delegate", "model_type": "execute"}
+    arguments = {"cwd": str(repository), "step": "execute"}
     arguments["prompt"] = f"CHAOS{json.dumps(plan, ensure_ascii=False)} WIの仕事"
     code, out = world.atk("agents", "start", "--arguments", json.dumps(arguments), session=world.inside(orchestrator))
     if code != 0:

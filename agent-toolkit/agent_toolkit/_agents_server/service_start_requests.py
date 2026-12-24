@@ -13,10 +13,9 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
-from agent_toolkit._agents_server import service_types
+from agent_toolkit._agents_server import service_types, start_inputs, tool_arguments
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
-from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_transport import process_alive, process_identity
 from agent_toolkit._agents_server.session_errors import (
@@ -51,14 +50,13 @@ def note_start_result(
 ) -> tuple[bytes | None, CallToolResult]:
     if not result.is_error or not result.content or not isinstance(detail := result.content[0], TextContent):
         return None, result
-    role = arguments.get("subagent_md_path")
-    mode = arguments.get("mode") or agents_server_tools.default_start_mode(
-        subagent_md_path=role, prompt=arguments.get("prompt"), whole_contract_path=arguments.get("whole_contract_path")
+    role = agents_server_tools.canonical_arguments(arguments).get("subagent_md_path")
+    group = (
+        "handoff" if arguments.get("handoff_from") is not None else agents_server_tools.start_mode("start", arguments) or role
     )
-    group = "handoff" if arguments.get("handoff_from") is not None else mode
     if group == "task":
         group = str(resolved_role) if resolved_role is not None else role
-    reason = detail.text.partition("\n次の操作:")[0].partition(REJECTED_START_VALUE)[0]
+    reason = detail.text.partition("\n次の操作:")[0]
     fingerprint = hashlib.sha256(json.dumps([group, reason], ensure_ascii=False).encode()).digest()
     if fingerprint == previous:
         hint = (
@@ -217,12 +215,14 @@ class StartRequests:
             raise ActionableError(
                 Check.MISTAKE.explain("start_submitにはrequest_idと新規startのargumentsが必要です"),
                 next_action=(
-                    "新規起動はstartのスキーマに従ってargumentsを指定する。"
+                    "新規起動は`start`と同じ引数をargumentsへ渡す。"
                     "引き継ぎはrequest_idを`handoff-<前任ID>`、argumentsを`handoff_from`と任意の`prompt`だけにする"
                 ),
             )
-        cwd = arguments.get("cwd")
-        validate_cwd(cwd if isinstance(cwd, str) else "")
+        cwd, lane = (value if isinstance(value := arguments.get(name), str) else None for name in ("cwd", "lane"))
+        place = await run_file_operation(start_inputs.working_directory, cwd, lane)
+        validate_cwd(place or "")
+        arguments = {**arguments, "cwd": place}
         receipt: asyncio.Future[service_types.StartRecord] = asyncio.get_running_loop().create_future()
         request = params.model_copy(update={"name": "start", "arguments": arguments})
         # MCP側だけの取消を受理と起動へ伝えない。pyfltr: allow-comment
@@ -450,17 +450,12 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
         structured_output=True,
     )
     async def start_submit(
-        request_id: Annotated[
-            str,
-            Field(
-                description="呼出元が起動前に生成・保持するUUID v4（標準形式）。`a2-`以外の前任の引き継ぎは`handoff-<前任ID>`"
-            ),
-        ],
+        request_id: Annotated[str, Field(description=tool_arguments.REQUEST_ID.description)],
         arguments: Annotated[
             dict[str, Any],
             Field(
                 description=(
-                    "startと同じ新規起動の引数（絶対cwdが必須）。引き継ぎは`handoff_from`だけを渡し、"
+                    "`start`と同じ新規起動の引数。引き継ぎは`handoff_from`だけを渡し、"
                     "request_idを`handoff-<前任ID>`にする（前任ごとの記録を予約した時点で応答する）。"
                     "前任が`a2-`で始まる時のrequest_idは新規起動と同じUUID v4とする"
                 )
@@ -482,6 +477,6 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
         structured_output=True,
     )
     async def start_status(
-        request_id: Annotated[str, Field(description="start_submitで保持したUUID v4か、前任のshowが返したhandoff_request_id")],
+        request_id: Annotated[str, Field(description=tool_arguments.START_STATUS[0].description)],
     ) -> dict[str, Any]:
         raise RuntimeError("非同期受付の照会は会話を見分ける入口が応える")

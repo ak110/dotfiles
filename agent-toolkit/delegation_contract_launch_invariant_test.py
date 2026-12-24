@@ -14,7 +14,7 @@ from scripts.sync_generated_files import RETURN_TARGETS
 
 
 def test_parent_launch_sections_name_subagent_role() -> None:
-    """配布する全ての`<役割名>.parent.md`が、起動を述べる節で`subagent_md_path`へ渡す役割名を書く。"""
+    """配布する全ての`<役割名>.parent.md`が、起動を述べる節で`role`へ渡す役割名を書く。  pyfltr: allow-comment"""
     errors = _launch_role_errors(pathlib.Path(__file__).resolve().parent)
 
     assert not errors, "\n".join(errors)
@@ -33,7 +33,7 @@ def test_parent_launch_section_without_role_is_reported(tmp_path: pathlib.Path) 
         "起動の形を共通節へ委ねている: task.parent.md",
     ]
 
-    _write_pair(tmp_path, parent_body=_parent_body(after_marker="\n| `subagent_md_path` | `task` |\n"))
+    _write_pair(tmp_path, parent_body=_parent_body(after_marker="\n| `role` | `task` |\n"))
     assert not _launch_role_errors(tmp_path)
 
 

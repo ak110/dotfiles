@@ -51,8 +51,8 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     auditor = supervisor.state.audit_session
     assert auditor is not None and auditor != orchestrator
     arguments = supervisor._audit_arguments()  # noqa: SLF001
-    assert arguments["mode"] == "task" and arguments["subagent_md_path"] == supervisor_records.AUDIT_ROLE
-    assert arguments["extra_params"]["前回の監査結果"] == "なし"
+    assert arguments["role"] == supervisor_records.AUDIT_ROLE
+    assert arguments["params"]["前回の監査結果"] == "なし"
 
     _audit_end(ops, auditor, "状態: completed\n" + supervisor_records.AUDIT_NOTHING + "\n")
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
@@ -72,7 +72,7 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 3, "gen-1")
     assert _audits(ops) == ["audit:0", "audit:1"], "起こした後は次の点検で起動する"
     arguments = supervisor._audit_arguments()  # noqa: SLF001
-    assert arguments["extra_params"]["前回の監査結果"].endswith("audit/last.md")
+    assert arguments["params"]["前回の監査結果"].endswith("audit/last.md")
 
 
 def test_audit_starts_while_wakes_keep_failing_to_reach_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -356,7 +356,7 @@ def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: Fa
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
     queries = [ops.arguments[i] for i, key in enumerate(ops.launches) if key == "audit:0"]
     assert len(queries) == 2 and "payg_only_engines" not in queries[1]
-    assert queries[0]["extra_params"]["点検する場所"] == queries[1]["extra_params"]["点検する場所"]
+    assert queries[0]["params"]["点検する場所"] == queries[1]["params"]["点検する場所"]
 
 
 def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -491,7 +491,7 @@ def test_remote_audit_defers_only_while_covering_this_place(tmp_path, ops, monke
         supervisor.step(now + 600, "gen-1")
         assert len(calls) == 2
     assert _audits(ops) == ["audit:0"]
-    targets = json.loads(ops.arguments[-1]["extra_params"]["点検する場所"])
+    targets = json.loads(ops.arguments[-1]["params"]["点検する場所"])
     assert targets[local] == ""
     assert ("aki@remote[Linux]" in targets) == (outcome not in ("unanswered", "stopped", "exception"))
     auditor = supervisor.state.audit_session

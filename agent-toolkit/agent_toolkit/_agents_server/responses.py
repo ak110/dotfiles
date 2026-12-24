@@ -117,6 +117,7 @@ class StartResponse(TypedDict):
     cwd: NotRequired[str]
     model_type: NotRequired[str | None]
     handoff_record_path: NotRequired[str]
+    defaults: NotRequired[dict[str, str]]
 
 
 class ResumeResponse(TypedDict):

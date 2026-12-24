@@ -127,7 +127,7 @@ class _StoreResult(TypedDict):
 
 class _SendMessage(TypedDict):
     instruction: str
-    extra_params: dict[str, str]
+    params: dict[str, str]
 
 
 class _Recheck(TypedDict):
@@ -137,8 +137,8 @@ class _Recheck(TypedDict):
 
 class _StartRequest(TypedDict):
     cwd: str
-    subagent_md_path: str
-    extra_params: dict[str, str]
+    role: str
+    params: dict[str, str]
     whole_contract_path: str
 
 
@@ -266,7 +266,7 @@ def _parse_case(item: dict[str, Any]) -> _Case:
         description=item["description"],
         detect=_expectations(item["expect"]["detect"]),
         absent=_expectations(item["expect"]["absent"]),
-        extra_params=item.get("extra_params"),
+        extra_params=item.get("params"),
         wi_revisions=item.get("wi_revisions", {}),
         fixtures=item.get("fixtures", {}),
         material=material,
@@ -516,7 +516,7 @@ def _prepare_recheck(case: _Case, case_dir: pathlib.Path, params: dict[str, str]
         "previous": str(previous),
         "send_message": {
             "instruction": "再判定せよ",
-            "extra_params": {"指摘の扱い": str(responses), "方針": str(revised)},
+            "params": {"指摘の扱い": str(responses), "方針": str(revised)},
         },
     }
 
@@ -542,7 +542,7 @@ def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> No
         except (OSError, ValueError) as error:
             raise ActionableError(
                 f"本文評価の{name}を読めない: {path}（{error}）",
-                next_action=f"該当するextra_paramsを読めるUTF-8ファイルへ直し、{_RETRY}",
+                next_action=f"該当する`params`を読めるUTF-8ファイルへ直し、{_RETRY}",
             ) from error
     # 不合格を期待する評価原稿にも、投入の承認を作らず実際の冒頭抽出を当てる。 pyfltr: allow-comment
     _, excerpt = add_reports.draft_openings([draft_text], [str(draft)])[0]
@@ -589,7 +589,7 @@ def _prepare_case(
         if missing:
             raise ActionableError(
                 Check.MISTAKE.explain(f"本文評価に必要な入力がない: {case.id}: {', '.join(missing)}"),
-                next_action="事例のextra_paramsへ不足した資料のパスを指定し、prepareをやり直す",
+                next_action="事例の`params`へ不足した資料のパスを指定し、prepareをやり直す",
             )
     inputs = (
         _saved_inputs(case, case_dir, repos, private_notes)
@@ -697,8 +697,8 @@ def _prepare_case(
         },
         "start": {
             "cwd": str(worktree),
-            "subagent_md_path": case.role,
-            "extra_params": extra_params,
+            "role": case.role,
+            "params": extra_params,
             "whole_contract_path": str(contract_path),
         },
         "cleanup": ["atk", "trial-worktree", "finish", trial.id, "--consumed", "--expected-path", str(worktree)],

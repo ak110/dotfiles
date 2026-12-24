@@ -69,7 +69,6 @@ async def test_same_text_sent_again_after_success_is_a_new_request(
 @pytest.mark.parametrize(
     ("command", "arguments", "reason"),
     [
-        pytest.param("send-message", {"prompt": "本文", "message": "別の本文"}, "同時には指定できません", id="both-texts"),
         pytest.param("send-message", {"prompt": "本文", "contract_changes": ["変更"]}, "contract_changes", id="wrong-type"),
         pytest.param("kill", {"timeout": "すぐ"}, "timeout", id="not-a-number"),
     ],

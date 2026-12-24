@@ -478,9 +478,9 @@ _RETIRED_LAUNCH_DELEGATION = "「`<役割名>.subagent.md`を指定する起動�
 
 
 def _launch_role_errors(plugin_root: pathlib.Path) -> list[str]:
-    """`<役割名>.parent.md`が起動対象ごとに`subagent_md_path`へ渡す役割名を本文に書いていない箇所を返す。
+    """`<役割名>.parent.md`が起動対象ごとに`role`へ渡す役割名を本文に書いていない箇所を返す。  pyfltr: allow-comment
 
-    役割名は起動対象のファイル名から`.subagent.md`を除いた名前とし、`subagent_md_path`と同じH2節に
+    役割名は起動対象のファイル名から`.subagent.md`を除いた名前とし、`role`と同じH2節に
     コードスパンで現れることを求める。共通節へ起動の形を委ねる旧来の記述も報告する。
     """
     errors: list[str] = []
@@ -490,7 +490,7 @@ def _launch_role_errors(plugin_root: pathlib.Path) -> list[str]:
         targets, _ = _marker_values(parent, _LAUNCH_TARGET_PREFIX, recipient=False)
         for target in targets:
             role = target.removesuffix(".subagent.md")
-            if not any("`subagent_md_path`" in section and f"`{role}`" in section for section in sections):
+            if not any("`role`" in section and f"`{role}`" in section for section in sections):
                 errors.append(f"起動を述べる節に役割名が無い: {parent.name} -> {role}")
         if _RETIRED_LAUNCH_DELEGATION in content:
             errors.append(f"起動の形を共通節へ委ねている: {parent.name}")

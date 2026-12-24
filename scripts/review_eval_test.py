@@ -160,12 +160,12 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
     assert _git(worktree, "rev-parse", "HEAD") == new
-    assert prepared["start"]["extra_params"]["開始時のHEAD"] == _git(repo, "rev-parse", f"{new}^")
-    assert prepared["start"]["extra_params"]["開始時のHEAD"] == old
-    assert pathlib.Path(prepared["start"]["extra_params"]["計画"]).read_text(encoding="utf-8").startswith("# 計画\n")
-    assert "review_contract" not in prepared["start"]["extra_params"]
+    assert prepared["start"]["params"]["開始時のHEAD"] == _git(repo, "rev-parse", f"{new}^")
+    assert prepared["start"]["params"]["開始時のHEAD"] == old
+    assert pathlib.Path(prepared["start"]["params"]["計画"]).read_text(encoding="utf-8").startswith("# 計画\n")
+    assert "review_contract" not in prepared["start"]["params"]
     assert prepared["table"].endswith("01-0000_case.exec-review.tsv")
-    assert prepared["start"]["subagent_md_path"] == "exec-review"
+    assert prepared["start"]["role"] == "exec-review"
     assert base != old
     assert "--force" not in prepared["cleanup"]
     (worktree / "unsaved.txt").write_text("未保存成果", encoding="utf-8")
@@ -254,9 +254,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: 評価用生成から公開startへの入力を検証する。\n", encoding="utf-8")
     params = {"レビュー基準": "計画", "計画": str(plan_dir / "01-0000_case.md"), "引き継ぎ記録先": "/x/handoff.md（新規）"}
-    without_contract = await mcp_tools.start(
-        str(tmp_path), subagent_md_path="exec-review", extra_params=params, whole_contract_path=str(whole)
-    )
+    without_contract = await mcp_tools.start(str(tmp_path), role="exec-review", params=params, whole_contract_path=str(whole))
     assert without_contract["session_id"] == "review"
     sender.assert_awaited_once()
     sender.reset_mock()
@@ -265,7 +263,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     _save_notes(notes, review_eval.CASES_PATH)
     assert review_eval.main(["prepare", "--out", str(out), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (prepared,) = _results(capsys)
-    extra_params = prepared["start"]["extra_params"]
+    extra_params = prepared["start"]["params"]
     contract = pathlib.Path(extra_params["review_contract"]).read_text(encoding="utf-8")
     assert f"| 20261001-000000-001.md | {first_number} | 補足条件 | {marker}条件A | 完成条件 {first_number} |" in contract
     assert (
@@ -305,13 +303,13 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     repeated = trial_paths.temp_root() / "repeated"
     assert review_eval.main(["prepare", "--out", str(repeated), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (again,) = _results(capsys)
-    assert pathlib.Path(again["start"]["extra_params"]["review_contract"]).read_text(encoding="utf-8") == contract
-    assert pathlib.Path(again["start"]["extra_params"]["計画"]).read_bytes() == pathlib.Path(extra_params["計画"]).read_bytes()
+    assert pathlib.Path(again["start"]["params"]["review_contract"]).read_text(encoding="utf-8") == contract
+    assert pathlib.Path(again["start"]["params"]["計画"]).read_bytes() == pathlib.Path(extra_params["計画"]).read_bytes()
     assert (
         pathlib.Path(again["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
         == pathlib.Path(prepared["start"]["cwd"]).parent.joinpath("wi-commits.jsonl").read_bytes()
     )
-    again_originals = json.loads(pathlib.Path(again["start"]["extra_params"]["評価用WI原本"]).read_text(encoding="utf-8"))
+    again_originals = json.loads(pathlib.Path(again["start"]["params"]["評価用WI原本"]).read_text(encoding="utf-8"))
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
     subprocess.run(_cleanup_argv(again), check=True)
     try:
@@ -331,7 +329,7 @@ def test_prepare_uses_case_extra_params_for_other_roles(tmp_path, monkeypatch, c
     cases = tmp_path / "cases.json"
     data = json.loads(_write_cases(cases).read_text(encoding="utf-8"))
     data["cases"][0]["role"] = "wi-draft-review"
-    data["cases"][0]["extra_params"] = {"確認段階": "方針", "計画": "{plan}", "起点": "{base}", "記録": "{case_dir}/handoff.md"}
+    data["cases"][0]["params"] = {"確認段階": "方針", "計画": "{plan}", "起点": "{base}", "記録": "{case_dir}/handoff.md"}
     cases.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(review_eval, "CASES_PATH", cases)
     repo, _base, old, new = _case_repository(tmp_path)
@@ -345,10 +343,10 @@ def test_prepare_uses_case_extra_params_for_other_roles(tmp_path, monkeypatch, c
     _save_notes(notes, cases)
     assert review_eval.main(["prepare", "--out", str(out), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (prepared,) = _results(capsys)
-    assert prepared["start"]["subagent_md_path"] == "wi-draft-review"
+    assert prepared["start"]["role"] == "wi-draft-review"
     case_dir = pathlib.Path(prepared["start"]["cwd"]).parent
     assert case_dir.parent == out
-    assert prepared["start"]["extra_params"] == {
+    assert prepared["start"]["params"] == {
         "確認段階": "方針",
         "計画": str(case_dir / "01-0000_case.md"),
         "起点": old,
@@ -451,7 +449,7 @@ def test_store_then_prepare_uses_saved_plan_and_contract(tmp_path, monkeypatch, 
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "generated"), *arguments]) == 0
     (generated,) = _results(capsys)
     assert generated["temporary_evidence"] == {"referenced": 1, "missing": [missing_evidence]}
-    generated_contract = pathlib.Path(generated["start"]["extra_params"]["review_contract"]).read_text(encoding="utf-8")
+    generated_contract = pathlib.Path(generated["start"]["params"]["review_contract"]).read_text(encoding="utf-8")
     assert "同じ読取の再実行は採らない" in generated_contract
 
     evaluation_plan = tmp_path / "evaluation-plan.md"
@@ -492,13 +490,13 @@ def test_store_then_prepare_uses_saved_plan_and_contract(tmp_path, monkeypatch, 
 
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "saved"), *arguments]) == 0
     (saved,) = _results(capsys)
-    plan_text = pathlib.Path(saved["start"]["extra_params"]["計画"]).read_text(encoding="utf-8")
+    plan_text = pathlib.Path(saved["start"]["params"]["計画"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{saved['start']['cwd']}`" in plan_text
     assert "実機証拠は欠測として扱う" in plan_text and "指摘1を採用した" not in plan_text
-    originals = json.loads(pathlib.Path(saved["start"]["extra_params"]["評価用WI原本"]).read_text(encoding="utf-8"))
-    assert pathlib.Path(saved["start"]["extra_params"]["review_contract"]).read_text(
+    originals = json.loads(pathlib.Path(saved["start"]["params"]["評価用WI原本"]).read_text(encoding="utf-8"))
+    assert pathlib.Path(saved["start"]["params"]["review_contract"]).read_text(encoding="utf-8") == checked_contract.read_text(
         encoding="utf-8"
-    ) == checked_contract.read_text(encoding="utf-8").replace(stale_original, originals["20261001-000000-001.md"])
+    ).replace(stale_original, originals["20261001-000000-001.md"])
     assert saved["temporary_evidence"] == {"referenced": 0, "missing": []}
     for prepared in (generated, saved):
         subprocess.run(_cleanup_argv(prepared), check=True)

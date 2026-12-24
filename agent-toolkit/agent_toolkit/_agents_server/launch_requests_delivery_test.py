@@ -199,10 +199,9 @@ async def test_start_validates_required_input_for_task_document_from_other_plugi
     with pytest.raises(ValueError) as exc_info:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
     message = _actionable_message(exc_info.value)
-    assert "`extra_params`" in message.split(NEXT_ACTION_PREFIX, 1)[1]
+    assert "`params`" in message.split(NEXT_ACTION_PREFIX, 1)[1]
     assert "必須入力が欠けています: 対象" in message
     assert str(task_document) in message
-    assert "必須入力の行は`<項目名>:`で始める" in message
 
 
 @pytest.mark.asyncio
@@ -255,7 +254,7 @@ async def test_start_rejects_task_document_that_cannot_be_read(
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
-    assert "task" in next_action and "再発行" in next_action
+    assert "`role`" in next_action and "再発行" in next_action
     assert "`delegate`" not in next_action
     manager.start.assert_not_awaited()
 
@@ -273,7 +272,7 @@ async def test_start_rejects_task_document_outside_toolkit_role_directory(
         task_document.write_text("## 入力\n", encoding="utf-8")
     manager = _start_manager(monkeypatch, task_document)
 
-    with pytest.raises(ValueError, match="is not an agent-toolkit task document"):
+    with pytest.raises(ValueError, match="agent-toolkitの役割文書ではありません"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
 
     manager.start.assert_not_awaited()

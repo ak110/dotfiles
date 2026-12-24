@@ -230,6 +230,7 @@ _OPERATION_TARGET_KEYS = (
     "cmd",
     "session_id",
     "to",
+    "role",
     "subagent_md_path",
     "skill",
     "pattern",

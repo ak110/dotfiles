@@ -271,8 +271,6 @@ async def test_minimal_followup_uses_restored_launch_history(monkeypatch: pytest
         await session.publish_registration_async()
         await manager.close()
         async with _resume_test_manager(monkeypatch, tmp_path) as (resumed, _):
-            with pytest.raises(ValueError, match="検証結果"):
-                await resumed.send_message(session.session_id, "再レビューせよ\nround: 2\n検証結果: 成功")
             response = await resumed.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "2"})
             assert response["delivery"] == "reply_started"
             current = resumed.sessions[session.session_id]

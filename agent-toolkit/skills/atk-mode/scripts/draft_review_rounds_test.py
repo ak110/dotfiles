@@ -751,7 +751,7 @@ def test_index_version_tracks_every_import_used_for_extraction():
         for name in imported
         if name.startswith("agent_toolkit.") or (draft_review_rounds._SCRIPT_ROOT / f"{name.split('.')[0]}.py").is_file()
     }
-    constants = {"agent_toolkit._agents_server.wait_summary", "agent_toolkit._common.agents_server_tools.MCP_NAMESPACES"}
+    constants = {"agent_toolkit._agents_server.wait_summary"}
     roots = draft_review_rounds._EXTRACTION_MODULES
     extraction = {name for name in local if any(name == root or name.startswith(root + ".") for root in roots)}
     assert local - extraction == constants

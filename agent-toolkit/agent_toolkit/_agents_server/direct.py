@@ -46,6 +46,7 @@ from agent_toolkit._agents_server.service_handoff import ServiceHandoff
 from agent_toolkit._agents_server.service_start_requests import StartRequests, note_start_result
 from agent_toolkit._common import (
     agents_db,
+    agents_server_tools,
     connection_limit,
     delivery_class,
     runtime_environment,
@@ -344,7 +345,8 @@ class Tools:
     @staticmethod
     def _note_start(conversation: Conversation, arguments: dict[str, Any], result: CallToolResult) -> CallToolResult:
         role = None
-        if isinstance(name := arguments.get("subagent_md_path"), str) and result.is_error:
+        name = agents_server_tools.canonical_arguments(arguments).get("subagent_md_path")
+        if isinstance(name, str) and result.is_error:
             try:
                 role = resolve_task_document_path(name).resolve()
             except OSError, ValueError, ActionableError:

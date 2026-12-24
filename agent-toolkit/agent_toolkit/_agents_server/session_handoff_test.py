@@ -729,7 +729,7 @@ async def test_handoff_guidance_after_direct_model_availability_failure(
         )
         assert action is not None
         assert json.dumps({"handoff_from": predecessor.session_id}, ensure_ascii=False) in action
-        assert all(key in action for key in ("工程名", "model_type", "model_override"))
+        assert all(key in action for key in ("工程名", "`step`", "model_override"))
         with pytest.raises(ActionableError, match="model_override"):
             await mcp_tools.start(handoff_from=predecessor.session_id)
         with pytest.raises(ActionableError, match="model_override"):

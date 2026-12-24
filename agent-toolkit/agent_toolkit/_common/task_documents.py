@@ -40,6 +40,8 @@ _TASK_PROMPT_HEADER_SUFFIX = "）。"
 INPUT_NAME_PATTERN = re.compile(r"^[^`\s:，、](?:[^`\s，、]*[^`\s:，、])?$")
 TASK_DOCUMENT_SUFFIX = ".subagent.md"
 TASK_PROMPT_REFERENCES = "\n## 手順・参照資料\n"
+REQUEST_INPUT = "依頼本文"
+"""役割の起動に添えた依頼本文を届ける入力の名前。役割は宣言しない。  pyfltr: allow-comment"""
 AUTO_PROVIDED_INPUT = "引き継ぎ記録先"
 """必須入力のうち、起動時に省くとサーバーが値を用意するもの。pyfltr: allow-comment"""
 SERVER_LAUNCHED_ROLES = frozenset({"allocation-review", "allocation-reset-check", "process-loop-audit"})
@@ -555,7 +557,8 @@ def declared_role_skills(launch_prompt: str, plugin_root: pathlib.Path) -> tuple
     return declaration.skills if isinstance(declaration, TaskDocumentDeclaration) else None
 
 
-def parse_named_inputs(lines: list[str]) -> dict[str, str]:
+def parse_named_inputs(lines: list[str], *, rest: list[str] | None = None) -> dict[str, str]:
+    """名前付きの入力の行を読む。`rest`を渡すと、入力として読めない行から後をそこへ入れて、断らない。  pyfltr: allow-comment"""
     params: dict[str, str] = {}
     current: str | None = None
     first_continuation = False
@@ -568,6 +571,9 @@ def parse_named_inputs(lines: list[str]) -> dict[str, str]:
             continue
         name, separator, value = line.partition(":")
         if not separator or (value and not value.startswith(" ")) or not INPUT_NAME_PATTERN.fullmatch(name) or name in params:
+            if rest is not None:
+                rest.extend(lines[number - 2 :])
+                return params
             raise ActionableError(
                 Check.MISTAKE.explain(f"入力本文の{number}行目を受理できません: {line}"),
                 next_action="指示と宣言済みの名前付き入力だけで再実行する。本文生成にはdelegation-promptを使う",

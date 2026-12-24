@@ -50,7 +50,7 @@ from agent_toolkit._agents_server.state import (
 )
 from agent_toolkit._agents_server.tool_descriptions import (
     HANDOFF_MODEL_INPUTS,
-    START_MODE_EXAMPLES,
+    START_EXAMPLE,
     START_MODE_INPUTS,
     WRITE_USE_POLICY,
 )
@@ -64,13 +64,11 @@ from agent_toolkit._common import (
     session_registry,
     task_documents,
 )
-from agent_toolkit._common.agents_server_tools import StartMode
-from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_headings, without_literal_blocks
+from agent_toolkit._common.agents_server_tools import LIGHT_ROLES, StartMode
+from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_headings
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._git import remote
 
 # MCP discoveryはツールを列挙するだけで配布物を保持しない。  # pyfltr: allow-comment
 lazy from agent_toolkit._agents_server import plugin_root
@@ -105,24 +103,21 @@ _LEGACY_PUBLICATION_DOCUMENT = f"{LEGACY_PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX
 _PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 
 
-_TASK_DOCUMENT_PATH_GUIDANCE = (
-    "`subagent_md_path`へ役割名（`<役割名>.subagent.md`の`<役割名>`。例: `add-wi`）か、"
-    "agent-toolkitの`<役割名>.subagent.md`の絶対パスを渡す。"
-)
 _TASK_DOCUMENT_PATH_NEXT_ACTION = (
-    _TASK_DOCUMENT_PATH_GUIDANCE + "役割文書の指定を直し、`mode`を省略したtaskで`start`を再発行する"
+    "`role`へ、受理する役割名（例: `add-wi`）か、役割文書のない`explore`・`write`・`shell`を渡す。"
+    "当てはまる役割がなければ、`role`を省いて`prompt`だけで`start`を再発行する"
 )
 _INPUTS_PATH_NEXT_ACTION = (
     "役割名か役割文書の絶対パスを指定し、`atk run-script delegation-prompt -- --kind inputs <役割名>`で再実行する"
 )
 
 _TASK_DOCUMENT_DEFECT_NEXT_ACTION = (
-    "役割文書の読取を妨げた原因を解消し、同じ`subagent_md_path`を指定したtaskで`start`を再発行する。"
+    "役割文書の読取を妨げた原因を解消し、同じ`role`で`start`を再発行する。"
     "自身で修復できなければ、文書の所在と診断を委譲元（委譲元が無ければユーザー）へ返す"
 )
 
 MODEL_TYPE_NEXT_ACTION = (
-    "`model_type`へ工程名（例: `chores`）か`<claude|codex|agy>:<model>[/<effort>]`、"
+    "`step`へ工程名（例: `chores`）か`<claude|codex|agy>:<model>[/<effort>]`、"
     "`opencode:<provider>/<model>[@<effort>]`の候補列を指定する。"
     "工程に対応する候補列は`atk config get <工程>_model`（例: `chores_model`）で確かめる"
 )
@@ -182,7 +177,7 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
             and task_documents.is_agent_toolkit_plugin_root(task_document.parent.parent)
         ):
             current = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, task_document.name)
-            reason = f"subagent_md_pathが古いバージョンのagent-toolkitのshare/を参照しています: {task_document}"
+            reason = f"指定した役割文書が古いバージョンのagent-toolkitのshare/を参照しています: {task_document}"
             if current is not None:
                 reason += f"。現在の役割文書: {current}"
             raise ActionableError(reason, next_action="プラグイン更新後は会話を再起動し、新しいスキル本文を読み直す")
@@ -203,8 +198,8 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
     reason = "役割名に区切り文字か`.subagent.md`を含む" if not is_role_name else "役割名に対応する文書が無い"
     raise ActionableError(
         Check.MISTAKE.explain(
-            f"subagent_md_path is neither an absolute path nor an accepted role name: {subagent_md_path}（{reason}）; "
-            f"受理する役割名: {', '.join(_accepted_role_names())}。委譲先は起動していない。"
+            f"役割を決められません: {subagent_md_path}（{reason}）。"
+            f"受理する役割名: {', '.join([*sorted(LIGHT_ROLES), *_accepted_role_names()])}。委譲先は起動していない。"
         ),
         next_action=_INPUTS_PATH_NEXT_ACTION if for_inputs else _TASK_DOCUMENT_PATH_NEXT_ACTION,
     )
@@ -213,20 +208,28 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
 def _require_task_document(task_document: pathlib.Path, *, next_action: str) -> None:
     if not task_document.is_file() or not task_document.name.endswith(_TASK_DOCUMENT_SUFFIX):
         raise ActionableError(
-            Check.MISTAKE.explain(f"subagent_md_path is not an existing .subagent.md file: {task_document}"),
+            Check.MISTAKE.explain(f"役割文書がありません: {task_document}"),
             next_action=next_action,
         )
     if not _is_agent_toolkit_task_document(task_document):
         raise ActionableError(
-            Check.MISTAKE.explain(f"subagent_md_path is not an agent-toolkit task document: {task_document}"),
+            Check.MISTAKE.explain(f"agent-toolkitの役割文書ではありません: {task_document}"),
             next_action=next_action,
         )
 
 
+def unknown_role(role: str) -> StartInputError:
+    names = ", ".join([*sorted(LIGHT_ROLES), *_accepted_role_names()])
+    return StartInputError(
+        Check.MISTAKE.explain(f"役割を決められません: {role}。委譲先は起動していない。受理する役割名: {names}"),
+        next_action=_TASK_DOCUMENT_PATH_NEXT_ACTION,
+    )
+
+
 def require_start_cwd() -> None:
     raise StartInputError(
-        Check.MISTAKE.explain("通常起動にはcwdが必要です。委譲先は起動していない。"),
-        next_action="`cwd`へ既存ディレクトリの絶対パスを渡す。引き継ぎには`handoff_from`を使う。" + HANDOFF_MODEL_INPUTS,
+        Check.MISTAKE.explain("呼出元の作業ディレクトリが分からないため、cwdが必要です。委譲先は起動していない。"),
+        next_action="`cwd`へ既存ディレクトリの絶対パスを渡す",
         kind="missing_required",
     )
 
@@ -240,7 +243,7 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
                 f"混在した入力: {', '.join(mixed) or 'なし'}。"
             ),
             next_action=(
-                "`start`の`handoff_from`へ前任session_idを渡し、modeなど通常起動の引数を省く。"
+                "`start`の`handoff_from`へ前任session_idを渡し、`role`など通常起動の引数を省く。"
                 "前任の終了後に分かった事実と依頼は`prompt`へ、作業ディレクトリを変える時だけ`cwd`を添える。"
                 + HANDOFF_MODEL_INPUTS
             ),
@@ -273,6 +276,9 @@ def supervisor_launch(mode: StartMode, model_type: Any, label: str | None) -> bo
     )
 
 
+_ROLE_NAMES = {"delegate": "役割のない委譲"}
+
+
 def validate_model_type_for_mode(mode: StartMode, model_type: Any, *, label: str | None = None) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
@@ -282,40 +288,32 @@ def validate_model_type_for_mode(mode: StartMode, model_type: Any, *, label: str
     if model_type.strip() not in reserved:
         return
     raise StartInputError(
-        Check.MISTAKE.explain(f"mode={mode}では`model_type={model_type.strip()}`を指定できない。委譲先は起動していない。"),
+        Check.MISTAKE.explain(
+            f"{_ROLE_NAMES.get(mode, f'`role={mode}`')}では`step={model_type.strip()}`を指定できない。委譲先は起動していない。"
+        ),
         next_action=(
-            "実装・修正は`mode=delegate, model_type=execute`か、所定の`exec`の役割で起動する。"
-            "その他の自律委譲は`review`・`review_fast`・`chores`・`chores_fast`から作業に合う工程を選ぶ。"
-            "定型作業は`mode`を省略し、`subagent_md_path`に所定の役割を指定する"
+            "実装・修正は、`role`を省いて`step=execute`で起動する。"
+            "ほかの作業は`review`・`review_fast`・`chores`・`chores_fast`から合う工程を選ぶ"
         ),
     )
 
 
 def validate_start_inputs(mode: StartMode, **inputs: Any) -> None:
-    if mode not in START_MODE_INPUTS:
-        raise StartInputError(
-            Check.MISTAKE.explain(f"未知のmodeです: {mode}; 受理する値: {', '.join(START_MODE_INPUTS)}。"),
-            next_action="`mode`を省略してtaskで起動するか、受理する値のいずれかを指定する",
-        )
     required, accepted = START_MODE_INPUTS[mode]
     given = {name for name, value in inputs.items() if value is not None and name not in {"model_type", "label"}}
-    missing = [name for name in required if inputs.get(name) is None]
+    missing = [name for name in required if not inputs.get(name)]
     unexpected = sorted(given - accepted)
     if not missing and not unexpected:
         validate_model_type_for_mode(mode, inputs.get("model_type"), label=inputs.get("label"))
         return
     details = []
     if missing:
-        details.append(f"mode={mode}に必要な入力が欠けています: {', '.join(missing)}")
+        details.append("依頼の本文（`prompt`）がありません")
     if unexpected:
-        details.append(f"mode={mode}が受理しない入力が指定されています: {', '.join(unexpected)}")
-    next_action = f"入力を直して`start`を再発行する。最小の呼び出し例: {START_MODE_EXAMPLES[mode]}"
-    if mode == "delegate" and "model_type" in missing:
-        phases = "・".join(f"`{phase}`" for phase in _atk_config.MODEL_TYPES)
-        next_action += f"工程名: {phases}。自由本文の実装・修正には`execute`を使う。"
+        details.append(f"`{'`・`'.join(unexpected)}`は`role=shell`でだけ使えます")
     raise StartInputError(
-        Check.MISTAKE.explain(f"{'; '.join(details)}; mode={mode}の必須入力: {', '.join(required)}。委譲先は起動していない。"),
-        next_action=next_action,
+        Check.MISTAKE.explain(f"{'。'.join(details)}。委譲先は起動していない。"),
+        next_action=f"入力を直して`start`を再発行する。呼び出しの例: {START_EXAMPLE}",
         kind="missing_required" if missing else "other",
     )
 
@@ -374,82 +372,6 @@ def shell_default_label(command: str) -> str:
     return label if _valid_label(label) else "shell"
 
 
-_ADD_WI_DESTINATION = re.compile(
-    r"^(?:[ \t]*[-*][ \t]+)?(?:共通:[ \t]*)?投入先(?:の対象リポジトリ)?(?:[：:]|[ \t])"
-    r"[ \t]*(?P<destination>[^\r\n]*)$",
-    re.MULTILINE,
-)
-_ADD_WI_COMMON_INPUT = re.compile(
-    r"^(?:[ \t]*[-*][ \t]+)?共通(?:の入力|入力)?[：:][ \t]*(?P<path>[^`\r\n]+|`[^`\r\n]+`)[ \t]*$",
-    re.MULTILINE,
-)
-_ADD_WI_REQUIREMENT = re.compile(r"^##[ \t]+要求(?:[ \t：:]|$)", re.MULTILINE)
-REJECTED_START_VALUE = "受け取った不正な値: "
-
-
-def _read_add_wi_input(path: pathlib.Path) -> str:
-    try:
-        if not path.is_absolute() or not path.is_file():
-            raise OSError("要求ファイルは通常のファイルの絶対パスでなければなりません")
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as error:
-        raise ActionableError(
-            "投入する要求か共通入力のファイルを読み取れません。委譲先は起動していない。",
-            next_action="UTF-8の要求ファイルと共通入力の絶対パスを確認して同じstartを再発行する",
-        ) from error
-
-
-def _add_wi_destination_fields(text: str) -> list[str]:
-    return [match["destination"] for match in _ADD_WI_DESTINATION.finditer(text)]
-
-
-def _check_add_wi_destinations(task_document: pathlib.Path, extra_params: Mapping[str, str]) -> None:
-    request = extra_params.get("投入する要求")
-    if task_document.name != "add-wi.subagent.md" or request is None:
-        return
-    text = request.strip()
-    if "\n" not in text and pathlib.Path(text).is_absolute():
-        text = _read_add_wi_input(pathlib.Path(text))
-    text = without_literal_blocks(text).strip()
-    preamble, *requirements = _ADD_WI_REQUIREMENT.split(text)
-    common = _add_wi_destination_fields(preamble)
-    for reference in _ADD_WI_COMMON_INPUT.finditer(preamble):
-        reference_path = pathlib.Path(reference["path"].strip().strip("`"))
-        if reference_path.is_absolute():
-            common.extend(_add_wi_destination_fields(without_literal_blocks(_read_add_wi_input(reference_path))))
-    if not common and not requirements:
-        parts = text.partition("\n")[0].split("=", maxsplit=3)
-        if len(parts) == 4 and parts[2].casefold() in {"awi", "uwi"}:
-            common = [parts[1]]
-    individual = [_add_wi_destination_fields(section) for section in requirements]
-    if (
-        all(_add_wi_destination_is_resolved(value) for value in common)
-        and (all(fields or common for fields in individual) if individual else bool(common))
-        and all(_add_wi_destination_is_resolved(value) for fields in individual for value in fields)
-    ):
-        return
-    invalid = [value for fields in [common, *individual] for value in fields if not _add_wi_destination_is_resolved(value)]
-    received = ", ".join(redact_secrets(repr(value)) for value in invalid) or "指定なし"
-    raise ActionableError(
-        Check.MISTAKE.explain(
-            f"add-wiの投入先に絶対パスか正規化したリモートURLが必要です。{REJECTED_START_VALUE}{received}。委譲先は起動していない。"
-        ),
-        next_action=(
-            "`atk config repos list`の登録キー（例: github.com/OWNER/REPO）か、登録の絶対パス"
-            "（例: /home/user/dotfiles）を指定し、要求ファイルか直接本文を直して同じstartを再発行する"
-        ),
-    )
-
-
-def _add_wi_destination_is_resolved(value: str) -> bool:
-    location = re.split(r"[（、]", value, maxsplit=1)[0].strip().strip("`")
-    with contextlib.suppress(ValueError):
-        return pathlib.Path(location).is_absolute() or (
-            not any(character.isspace() for character in location) and remote.normalize_remote_url(location) == location
-        )
-    return False
-
-
 def _validate_required_prompt_inputs(
     task_document: pathlib.Path,
     extra_params: Mapping[str, str],
@@ -457,7 +379,7 @@ def _validate_required_prompt_inputs(
 ) -> str | None:
     """`<役割名>.subagent.md`の宣言と名前付き入力が一致するか確かめ、宣言を読めない場合だけ警告文を返す。
 
-    必須入力の欠落と宣言外の入力名は委譲先を起動せず`ValueError`で拒否する。
+    必須入力の欠落は委譲先を起動せずに断る。  pyfltr: allow-comment
     """
     declaration = plugin_root.SERVER_RUNTIME_CODE.check_role(
         "役割宣言の検査", task_document, lambda: _task_document_declaration(task_document, document_text)
@@ -465,7 +387,6 @@ def _validate_required_prompt_inputs(
     if isinstance(declaration, str):
         return declaration
     check_declared_inputs(task_document, declaration, extra_params)
-    _check_add_wi_destinations(task_document, extra_params)
     return None
 
 
@@ -546,9 +467,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
             except (OSError, ValueError, RuntimeError) as error:
                 reason = f"現行の工程{current}と起動情報を比較できない: {error}"
     if reason is not None and session.status == "completed":
-        phase_input = (
-            f"`model_type`へ現行の工程名`{current}`を渡す" if current is not None else "役割の現行工程が確定したら引き継ぐ"
-        )
+        phase_input = f"`step`へ現行の工程名`{current}`を渡す" if current is not None else "役割の現行工程が確定したら引き継ぐ"
         error = ActionableError(
             Check.MISTAKE.explain(f"{reason}ため、追送は配送していない: {session.session_id}"),
             next_action=(
@@ -897,17 +816,8 @@ def task_document_request(
         on_resolved(task_document)
     if any(not isinstance(name, str) or not _REQUIRED_INPUT_NAME_PATTERN.fullmatch(name) for name in extra_params):
         raise ActionableError(
-            Check.MISTAKE.explain("extra_params contains an invalid input name"),
-            next_action=(
-                "呼び元の起動・受領契約から入力名を確定して`extra_params`のキーへ渡す。"
-                "キーには"
-                "空白・バッククォート・読点を含めず、"
-                "先頭と末尾をコロンにしない"
-            ),
-        )
-    if any(not isinstance(value, str) for value in extra_params.values()):
-        raise ActionableError(
-            Check.MISTAKE.explain("extra_params values must be strings"), next_action="`extra_params`の値を全て文字列で渡す"
+            Check.MISTAKE.explain("paramsの入力の名前を読めません"),
+            next_action="`params`のキーを直す。空白・バッククォート・読点を含めず、先頭と末尾をコロンにしない",
         )
     try:
         document_text = task_document.read_text(encoding="utf-8")
@@ -945,7 +855,6 @@ def task_document_request(
     if task_document.name == "reader-fit-review.subagent.md" and "成果物" in extra_params:
         extra_params = {**extra_params, "成果物": path_lines_to_json(extra_params["成果物"])}
     check_declared_inputs(task_document, declaration, extra_params)
-    _check_add_wi_destinations(task_document, extra_params)
 
     if launch_kind == "delegate" and _HANDOFF_INPUT_NAME not in extra_params:
         handoff_path = _default_handoff_path(launcher_session_id)
@@ -955,7 +864,9 @@ def task_document_request(
                 next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
             )
     inputs = dict(
-        prepare_reader_materials(extra_params) if task_document.name == "reader-fit-review.subagent.md" else extra_params
+        prepare_reader_materials(extra_params)
+        if task_document.name == "reader-fit-review.subagent.md" and "成果物" in extra_params
+        else extra_params
     )
     if handoff_path is not None and _HANDOFF_INPUT_NAME not in inputs:
         inputs[_HANDOFF_INPUT_NAME] = f"{handoff_path}（新規）"

@@ -114,7 +114,7 @@ def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> st
     if not listed:
         return ""
     return (
-        "設定済みの候補から選ぶ時は、次のいずれか1つの工程の候補列から求める候補を設定の順のまま`model_type`へ渡す: "
+        "設定済みの候補から選ぶ時は、次のいずれか1つの工程の候補列から求める候補を設定の順のまま`step`へ渡す: "
         + "; ".join(listed)
         + "。"
     )
@@ -362,7 +362,7 @@ class ManagerStartLifecycle(manager_resume.ManagerResume):
                 Check.MISTAKE.explain(
                     "コマンド実行の前任の引き継ぎには追加の指示を渡せません。後任の起動本文は前任のコマンドです。"
                 ),
-                next_action="`prompt`を省いて引き継ぐか、別のコマンドは`mode=shell`の新規起動で実行する",
+                next_action="`prompt`を省いて引き継ぐか、別のコマンドは`role=shell`の新規起動で実行する",
             )
         if cwd is None:
             require_working_directory(predecessor.cwd, session_id)

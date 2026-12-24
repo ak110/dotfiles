@@ -282,7 +282,12 @@ def _agents_server_recorded_cwd(session_id: str, payload: dict, structured: dict
             response_cwd = structured.get("cwd")
             return response_cwd if _is_nonempty_absolute_cwd(response_cwd) else None
         input_cwd = tool_input.get("cwd") if isinstance(tool_input, dict) else None
-        return input_cwd if _is_nonempty_absolute_cwd(input_cwd) else None
+        if _is_nonempty_absolute_cwd(input_cwd):
+            return input_cwd
+        # 省いた作業ディレクトリは、サーバーが決めた値を応答から読む。  # pyfltr: allow-comment
+        defaults = structured.get("defaults")
+        decided = defaults.get("cwd") if isinstance(defaults, dict) else None
+        return decided if _is_nonempty_absolute_cwd(decided) else None
     state = read_state(session_id)
     remote_session_id = _agents_server_remote_session_id(tool_input, structured, tool_name)
     cwd_map = state.get(_AGENTS_SERVER_SESSION_CWD_KEY)
@@ -290,6 +295,7 @@ def _agents_server_recorded_cwd(session_id: str, payload: dict, structured: dict
 
 
 def _agents_server_model_type(tool_input: dict, operation: str) -> str | None:
+    tool_input = _agents_server_tool_names.canonical_arguments(tool_input)
     model_type = tool_input.get("model_type")
     if isinstance(model_type, str):
         return model_type
@@ -305,9 +311,9 @@ def _agents_server_model_type(tool_input: dict, operation: str) -> str | None:
             path = task_documents.role_document_directory(launch_prompts.PLUGIN_ROOT) / name
         declaration = task_documents.read_declaration(path)
         return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
-    if mode is None:
-        return None
-    return _agents_server_tool_names.START_MODE_MODEL_TYPES.get(mode)
+    if mode == "delegate" and operation in _agents_server_tool_names.START_OPERATIONS:
+        return _agents_server_tool_names.DELEGATE_STEP
+    return None if mode is None else _agents_server_tool_names.START_MODE_MODEL_TYPES.get(mode)
 
 
 def _agents_server_missing_response_fields(session_id: str, payload: dict, structured: dict, tool_name: str) -> list[str]:

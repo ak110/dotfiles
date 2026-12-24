@@ -12,7 +12,6 @@ import draft_review_records
 import filelock
 from agent_toolkit._agents_server import wait_summary
 from agent_toolkit._common import derived_index, state_paths
-from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from draft_review_records import (
     _DRAFT_ROLE,
     _FIELD,
@@ -49,7 +48,11 @@ CLASSIFICATIONS = ("前回から残存", "修正に起因", "前回の見落と�
 _INDEX_MAX_BYTES = 64 * 1024 * 1024
 _CHECKPOINT_RECORDS = 256
 _SCRIPT_ROOT = Path(__file__).resolve().parent
-_EXTRACTION_MODULES = ("agent_toolkit._common.session_record_data", "session_evidence_calls")
+_EXTRACTION_MODULES = (
+    "agent_toolkit._common.agents_server_tools",
+    "agent_toolkit._common.session_record_data",
+    "session_evidence_calls",
+)
 
 
 def _index_version() -> str:
@@ -61,7 +64,6 @@ def _index_version() -> str:
         wait_summary.TERMINAL_LINE_PREFIX,
         wait_summary.WAIT_BODY_START_PREFIX,
         wait_summary.WAIT_BODY_END_PREFIX,
-        list(MCP_NAMESPACES),
     ]
 
     own = derived_index.executable_tree((_SCRIPT_ROOT / Path(draft_review_records.__file__).name).read_bytes())

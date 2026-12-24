@@ -176,12 +176,12 @@ def test_inputs_uses_the_requested_version_and_returns_conditions(
 @pytest.mark.parametrize(
     ("fields", "diagnostic"),
     [
-        ({}, "subagent_md_path"),
+        ({}, "role"),
         ({"subagent_md_path": "missing-role"}, "役割名に対応する文書が無い"),
         ({"subagent_md_path": "roles/exec-review.subagent.md"}, "役割名に区切り文字"),
         ({"subagent_md_path": "exec-review", "extra_params": {"レビュー基準": "非公開の入力値"}}, "だけを渡す"),
         ({"subagent_md_path": "exec-review", "prompt": None}, "だけを渡す"),
-        ({"subagent_md_path": "exec-review", "extra_params": "非公開の入力値"}, "extra_params"),
+        ({"subagent_md_path": "exec-review", "params": "非公開の入力値"}, "params"),
     ],
 )
 def test_inputs_rejects_invalid_requests_without_echoing_input_values(
@@ -197,7 +197,7 @@ def test_inputs_rejects_invalid_requests_without_echoing_input_values(
 def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run_script.dispatch(argparse.Namespace(script_name="delegation-prompt", script_args=["--help"])) == 0
     help_text = capsys.readouterr().out
-    assert all(field in help_text for field in ("inputs", "initial", "subagent_md_path", "extra_params", "--input"))
+    assert all(field in help_text for field in ("inputs", "initial", "role", "params", "--input"))
     (tmp_path / "lane-01.json").write_text('{"lane": "lane-01", "base_branch": "develop"}\n', encoding="utf-8")
     params = {
         "担当種別": "レーン担当",
@@ -221,19 +221,19 @@ def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, c
     whole.write_text("目的: 入力契約の共有を確かめる\n", encoding="utf-8")
     _, server_prompt, _, _ = launch_requests.task_document_request("exec", params, whole_contract_path=str(whole))
     assert task_documents.task_prompt_inputs(server_prompt) == params
-    for invalid in ({"引き継ぎ記録先": params["引き継ぎ記録先"]}, {**params, "余分な説明": "説明"}):
-        result, failure = _generate(tmp_path, capsys, {"kind": "initial", "subagent_md_path": "exec", "extra_params": invalid})
-        assert result == 1
-        assert failure["error"]
-        with pytest.raises(ValueError):
-            launch_requests.task_document_request("exec", invalid, whole_contract_path=str(whole))
+    invalid = {"引き継ぎ記録先": params["引き継ぎ記録先"]}
+    result, failure = _generate(tmp_path, capsys, {"kind": "initial", "role": "exec", "params": invalid})
+    assert result == 1
+    assert failure["error"]
+    with pytest.raises(ValueError):
+        launch_requests.task_document_request("exec", invalid, whole_contract_path=str(whole))
 
 
 def test_continuation_uses_existing_launch_record(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run_script.dispatch(argparse.Namespace(script_name="delegation-prompt", script_args=["--help"])) == 0
     # argparseは説明を空白なしの位置でも折り返すため、語の照合では改行と空白を除く。 pyfltr: allow-comment
     help_text = "".join(capsys.readouterr().out.split())
-    assert all(field in help_text for field in ("continuation", "history_file", "instruction", "extra_params", "prompt"))
+    assert all(field in help_text for field in ("continuation", "history_file", "instruction", "params", "prompt"))
     document = _ROLES_DIR / "exec-review.subagent.md"
     history_path = tmp_path / "既存記録.json"
     history_path.write_text(
@@ -247,22 +247,14 @@ def test_continuation_uses_existing_launch_record(tmp_path: pathlib.Path, capsys
             "kind": "continuation",
             "history_file": str(history_path),
             "instruction": "再レビューせよ",
-            "extra_params": {"round": "3"},
+            "params": {"round": 3},
         },
     )
     assert result == 0
     assert generated == {"kind": "continuation", "prompt": "再レビューせよ\nround: 3"}
-    result, failure = _generate(
-        tmp_path,
-        capsys,
-        {
-            "kind": "continuation",
-            "history_file": str(history_path),
-            "prompt": "再レビューせよ\nround: 4\n検証結果: 成功",
-        },
-    )
-    assert result == 1
-    assert "検証結果" in failure["error"]
+    body = "再レビューせよ\nround: 4\n検証結果: 成功"
+    result, generated = _generate(tmp_path, capsys, {"kind": "continuation", "history_file": str(history_path), "prompt": body})
+    assert (result, generated["prompt"]) == (0, body)
 
 
 @pytest.mark.parametrize(
@@ -316,7 +308,7 @@ def test_continuation_rejects_extra_text_on_launch_heading(tmp_path: pathlib.Pat
             "kind": "continuation",
             "history_file": str(history),
             "instruction": "再レビューせよ",
-            "extra_params": {"round": "3"},
+            "params": {"round": 3},
         },
     )
     assert result == 1
@@ -504,6 +496,3 @@ def test_continuation_accepts_all_plan_tables(
         assert result == 1
         assert rejected in failure["error"]
         assert "最小の再実行形" in failure["next_action"]
-    result, failure = _generate(tmp_path, capsys, {**request, "extra_params": {"レビュー指摘管理表": value, "round": "1"}})
-    assert result == 1
-    assert "round" in failure["error"]

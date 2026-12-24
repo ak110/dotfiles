@@ -167,7 +167,7 @@ def _is_execution_tool_name(name: str | None) -> bool:
 def _execution_kind_name(name: str, arguments: Any) -> str:
     """`agents_server`の`start`のうちshellのmodeを、コマンド実行のツール名`start_shell`へ揃えて返す。
 
-    統合前の記録はツール名`start_shell`でコマンド実行を表し、統合後は`start`の`mode`で表す。
+    統合前の記録はツール名`start_shell`でコマンド実行を表し、統合後は`start`の`role`か`mode`で表す。  pyfltr: allow-comment
     """
     leaf = name.rsplit("__", maxsplit=1)[-1]
     if leaf in _agents_server_tool_names.START_OPERATIONS and _agents_server_tool_names.start_mode(leaf, arguments) == "shell":

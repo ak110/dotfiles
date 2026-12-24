@@ -8,7 +8,7 @@ import typing
 from collections.abc import Callable
 from typing import Any, Literal
 
-from agent_toolkit._agents_server import state_resume, turn_state
+from agent_toolkit._agents_server import delivery_uncertainty, state_resume, turn_state
 from agent_toolkit._agents_server.result_projection import append_result_next_action
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -44,7 +44,7 @@ def __getattr__(name: str) -> Any:
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.state")
 
-DEFAULT_KILL_TIMEOUT = 270.0
+DEFAULT_KILL_TIMEOUT = delivery_uncertainty.DEFAULT_KILL_TIMEOUT
 RESULT_RETENTION_SECONDS = 1800.0
 # 委譲先の最終活動時刻からの経過が本値を超えた待機の応答へ、停滞の可能性を示す項目を加える。
 # 値はユーザーの提案に基づく300秒とする。長時間のコマンドの実行待ちでも超過し得るため、

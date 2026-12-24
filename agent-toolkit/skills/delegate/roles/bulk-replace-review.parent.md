@@ -19,11 +19,11 @@
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`bulk-replace-review`を指定して起動する。
+`agents_server`の`start`で`role`に`bulk-replace-review`を指定して起動する。
 
 ## 起動と受領
 
-`agents_server.start`（`subagent_md_path: "bulk-replace-review"`）へ`差分ファイル`を渡して起動し、返却の`読んだ変更箇所数`が差分の変更行数と一致することを確かめて問題箇所を修正する。
+`agents_server.start`（`role: "bulk-replace-review"`）へ`差分ファイル`を渡して起動し、返却の`読んだ変更箇所数`が差分の変更行数と一致することを確かめて問題箇所を修正する。
 
 <!-- return-contract:bulk-replace-review:start -->
 <!-- 生成元: skills/delegate/roles/bulk-replace-review.subagent.md「出力」。手動編集しない。 -->

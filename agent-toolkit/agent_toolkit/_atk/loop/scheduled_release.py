@@ -270,12 +270,11 @@ def _advance_one(
         key,
         {
             "cwd": str(repo),
-            "mode": "task",
-            "subagent_md_path": "publication",
+            "role": "publication",
             "whole_contract_path": str(directory / "contract.md"),
             "claude_quota_override": "統合済みの変更を定時便で公開する起動",
             "label": f"定時公開-{row['slot'][:10]}-{row['slot'][11:13]}",
-            "extra_params": {
+            "params": {
                 "bump種別": "工程1の候補から判定",
                 "引き継ぎ記録先": str(base / "handoff.md"),
                 "プロジェクト固有の公開後の操作": task,
