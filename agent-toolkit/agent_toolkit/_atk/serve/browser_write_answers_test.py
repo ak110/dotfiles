@@ -39,6 +39,7 @@ async def _press_through_failures(
         await _expect(result).to_contain_text(message)
         await _expect(result).to_contain_text("もう一度" if answer is lost else "ログインすると続けられます")
         await _expect(result).not_to_contain_text("fetch")
+        await _expect(result).to_be_in_viewport(ratio=1)
         await _expect(button).not_to_have_attribute("aria-busy", "true")
         await _expect(button).to_be_enabled()
 
@@ -54,7 +55,7 @@ async def test_process_loop_buttons_explain_a_refusal_and_a_lost_answer(
     monkeypatch.setattr(glatasks, "configured_settings", lambda: ("https://tasks.example.com", "AI依頼"))
 
     async def directives(route: playwright.async_api.Route) -> None:
-        kept = [{"id": "msg-9-x-1", "text": "残す指示", "at": 1}]
+        kept = [{"id": f"msg-9-x-{number}", "text": "残す指示", "at": 1} for number in range(1, 13)]
         await route.fulfill(json={"state": "ok", "kept": kept, "lane_reason_state": "none"})
 
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
@@ -91,9 +92,9 @@ async def test_process_loop_buttons_explain_a_refusal_and_a_lost_answer(
         await _press_through_failures(
             page,
             "**/api/process-loop/tell/*/release",
-            page.get_by_role("button", name="解除: msg-9-x-1"),
+            page.get_by_role("button", name="解除: msg-9-x-12"),
             page.locator("#process-loop-directives-result"),
-            "解除の伝言を送れ",
+            "指示 msg-9-x-12 の解除を送れ",
         )
 
 
@@ -112,6 +113,7 @@ async def test_settings_buttons_explain_a_refusal_and_a_lost_answer(screen_harne
     card = page.locator("#settings-glatasks-oauth")
     await _open_setting(card)
     message = card.locator("#settings-glatasks-message")
+    await page.set_viewport_size({"width": 320, "height": 640})
     for name, url, action in (
         ("連携を解除", "**/api/glatasks/oauth/disconnect", "連携を解除でき"),
         ("再連携する", "**/api/glatasks/oauth/start", "連携を始められ"),

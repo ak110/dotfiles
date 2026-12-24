@@ -90,6 +90,7 @@ export function createSettingsView({content, navigation, actions}) {
     else delete glatasksCard.message.dataset.tone;
     glatasksCard.message.setAttribute("role", kind === "error" ? "alert" : "status");
     glatasksCard.message.textContent = text;
+    if (text && document.activeElement?.matches("button")) glatasksCard.message.scrollIntoView({block: "nearest"});
   }
 
   function setGlatasksBusy(pressed) {

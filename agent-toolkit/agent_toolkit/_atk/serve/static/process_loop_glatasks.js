@@ -33,7 +33,7 @@ button.addEventListener("click", async () => {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: "{}",
-  }), {action: "取り込みを始められ", check: "しばらく待っても始まらなければ、もう一度押してください。"});
+  }), {action: "取り込みを始められ", check: "もう一度押すと、今の状態を確かめられます。渡し済みなら、重ねては始めません。"});
   if (state === "done") setResult(`${payload.message}。`, "success");
   else setResult(message, "error");
   sending = false;

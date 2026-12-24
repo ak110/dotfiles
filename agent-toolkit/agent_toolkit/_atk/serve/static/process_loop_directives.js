@@ -34,6 +34,7 @@ function setDirectivesResult(text, kind) {
   else delete directivesResult.dataset.tone;
   directivesResult.setAttribute("role", kind === "error" ? "alert" : "status");
   directivesResult.textContent = text;
+  if (text && directivesBody.contains(document.activeElement)) directivesResult.scrollIntoView({block: "nearest"});
 }
 
 async function releaseKeptDirective(id, button) {
@@ -45,12 +46,12 @@ async function releaseKeptDirective(id, button) {
       method: "POST",
       headers: {"Content-Type": "application/json"},
     }),
-    {action: "解除の伝言を送れ", check: "一覧を見て、指示が残り続けるならもう一度押してください。"},
+    {action: `指示 ${id} の解除を送れ`, check: "一覧を見て、指示が残り続けるならもう一度押してください。"},
   );
   setBusy(button, false);
   if (state !== "done") {
-    setDirectivesResult(message, "error");
     button.focus();
+    setDirectivesResult(message, "error");
     return;
   }
   setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${payload.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
