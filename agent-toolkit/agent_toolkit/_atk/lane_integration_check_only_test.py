@@ -65,12 +65,6 @@ def _skip_adoption(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         pytest.param(True, ("--return", f"{_WI}=20261023-000000-077.md"), "待つWIの原本が見つからない", id="unknown-upstream"),
         pytest.param(True, ("--reject", _WI), "不採用には理由が要る", id="reject-without-reason"),
         pytest.param(True, ("--leave", _WI), "扱わないWIのcommitが統合の範囲にある", id="leave-with-commit"),
-        pytest.param(
-            True,
-            ("--adopt", _WI, "--note", f"{_WI}={{{{integrated_head_short}}}}"),
-            "置き換わっていない参照",
-            id="unfilled-note",
-        ),
     ],
 )
 def test_check_only_rejects_like_integrate_without_changing_state(

@@ -39,7 +39,8 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
     assert "agents_server" in output.out
     assert "atk run-script cost-metrics -- --only mcp --since YYYY-MM-DD" in output.out
     # 更新の前の版が示した手順のためだけに残すツールは、使い方を案内しない。  # pyfltr: allow-comment
-    assert all(name in output.out for name in registered - {"collect_handoff"} | cli)
+    commands = {tool: command for command, tool in tool_commands.TOOLS.items()}
+    assert all(commands.get(name, name) in output.out for name in registered - {"collect_handoff"} | cli)
 
 
 def test_info_reports_current_environment_without_creating_config(
@@ -426,7 +427,6 @@ def test_agents_wait_help_lists_every_supported_exit_code(capsys: pytest.Capture
     ("command", "result"),
     [
         (["agents", "wait"], "終了コード3（待機上限）は失敗ではない"),
-        (["wi", "grep"], "終了コード1（該当0件）は失敗ではない"),
         (["wait-background"], "非0で終了する実行は標準エラーへ"),
     ],
 )
@@ -437,7 +437,7 @@ def test_read_only_help_distinguishes_non_failure_exit_codes(
         atk.main([*command, "--help"])
     help_text = capsys.readouterr().out
     assert result in " ".join(help_text.split())
-    if command[0] != "wait-background":
+    if command[0] == "agents":
         assert "非0で終了する実行は標準エラーへ" not in help_text
     if command[0] == "agents":
         assert re.search(r"^ +3 +.*同じコマンドを再発行する", help_text, re.MULTILINE)

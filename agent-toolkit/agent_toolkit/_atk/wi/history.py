@@ -4,10 +4,12 @@ import pathlib
 from agent_toolkit._atk.wi import attachments, frontmatter, observation_record, sync
 from agent_toolkit._atk.wi.constants import OBSERVATION_RESUME_HEADING
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
-from agent_toolkit._plan.review_contract import APPENDIX_SUBSECTIONS
+from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
 RELEASE_HEADING = "着手の解放"
 HISTORY_HEADING_PREFIX = "経緯:"
+_REQUIREMENT_PREFIXES = ("反映内容", "完成条件", QUOTATION_HEADING)
+"""要求を足す小見出しの始まり。これを含む節は、経緯の名前でも本文に残す。  pyfltr: allow-comment"""
 
 
 def is_history(heading: str) -> bool:
@@ -34,7 +36,7 @@ def split(text: str, *, reviewed: frozenset[int] | None = None, superseded: bool
         elif not is_history(section.heading) or (reviewed is not None and section.start not in reviewed):
             continue
         chunk = "".join(lines[section.start : stop])
-        if any(name.strip() in APPENDIX_SUBSECTIONS for _, name in top_level_atx_headings(chunk, 3)):
+        if any(name.strip().startswith(_REQUIREMENT_PREFIXES) for _, name in top_level_atx_headings(chunk, 3)):
             continue
         archived.append(chunk)
         del lines[section.start : stop]

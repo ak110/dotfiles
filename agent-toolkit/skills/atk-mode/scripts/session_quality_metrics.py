@@ -143,7 +143,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
             None,
         )
         for call in calls:
-            if any(marker in call.text for marker in ("extra_params", "review-table", "plan-progress")):
+            if any(marker in call.text for marker in ("params", "review-table", "plan-progress")):
                 active_tables = (
                     sorted({token for token in re.findall(r"[^\s/\\\"'`<>]+", call.text) if token.endswith(".exec-review.tsv")})
                     or active_tables

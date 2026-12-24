@@ -99,8 +99,8 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
 継続指示で「要約」と明示された本文は逐語引用として扱わない。
 判断は本文の条件に従い、解除は別記された条件の成立を確かめてから行う。
 
-- レーン担当や公開担当の起動・追送には`atk agents start --arguments-file <JSON>`や`atk agents send-message --arguments-file <JSON>`を使う。
-  JSONはクォート付きヒアドキュメントで作成し、レーン起動には`atk run-script lane-run -- --record <所有登録>`も使える。
+- レーン担当や公開担当の起動・追送には`atk agents start --role <役割名> --param <名前>=<値>`や`atk agents send-message <担当のID> '<本文>'`を使う。
+  長い本文はファイルに書いて`--prompt-file`で渡し、レーン起動には`atk run-script lane-run -- --record <所有登録>`も使える。
   レーン担当を自由本文で起動する時は、本文に`所有登録: <絶対パス>`の行を置く。
   動作中の担当がいるレーンへの起動は断られるので、案内された`session_id`の担当を待つか、その担当へ追送する。
 - オーケストレーター自身は長時間`atk agents wait`でブロックせず、必要な起動・指示・状態記録を済ませたら速やかにturnを終え、スーパーバイザーからの次イベント配送で再開する。

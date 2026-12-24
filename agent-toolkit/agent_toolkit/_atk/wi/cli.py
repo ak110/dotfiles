@@ -16,7 +16,6 @@ lazy from agent_toolkit._atk.loop import cli as _loop_cli
 lazy from agent_toolkit._atk.loop import glatasks_cli as _loop_glatasks_cli
 lazy from agent_toolkit._atk.loop import tell_cli as _tell_cli
 lazy from agent_toolkit._atk.wi import add_cli
-lazy from agent_toolkit._atk.wi import add_validation as _add_validation
 lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
@@ -315,15 +314,6 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _resolve_wi_target_repo(args, parser)
     _resolve_note_file(args, parser)
     _resolve_reply_file(args, parser)
-    _reject_note_placeholders(args, parser)
-
-
-def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    if args.command != "wi" or getattr(args, "wi_subcommand", None) not in {"adopt", "reject"}:
-        return
-    note = getattr(args, "note", None)
-    if isinstance(note, str) and (problem := _add_validation.note_placeholder_problem(note)):
-        parser.error(Check.MISTAKE.explain(problem))
 
 
 def _validate_uwi_add_args(args: argparse.Namespace) -> None:

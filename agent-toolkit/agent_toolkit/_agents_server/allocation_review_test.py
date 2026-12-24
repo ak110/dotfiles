@@ -292,7 +292,7 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
         assert caller is not None
         owner = caller.environment["CODEX_THREAD_ID"]
         if request.name == "start":
-            role = request.arguments["subagent_md_path"]
+            role = request.arguments["role"]
             owners[role] = owner
             error = {} if status == "completed" else {"error": "engine boom api_key=hidden-value"}
             return CallToolResult(content=[], structured_content={"status": status, "session_id": role, **error})

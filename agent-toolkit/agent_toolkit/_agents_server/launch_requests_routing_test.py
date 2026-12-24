@@ -206,7 +206,7 @@ def test_lane_owner_launch_with_wrong_value_is_rejected(
         launch_requests._validate_required_prompt_inputs(task_document, extra_params)
 
 
-def test_lane_launch_does_not_accept_or_deliver_a_start_timestamp(tmp_path: pathlib.Path) -> None:
+def test_lane_launch_does_not_deliver_a_start_timestamp(tmp_path: pathlib.Path) -> None:
     inputs = _observed_input_params("exec.subagent.md", tmp_path)
     path = pathlib.Path(inputs["所有登録"])
     original = "2026-10-08T00:38:16Z"
@@ -216,9 +216,6 @@ def test_lane_launch_does_not_accept_or_deliver_a_start_timestamp(tmp_path: path
     path.write_text(json.dumps(saved), encoding="utf-8")
     before = path.read_bytes()
     assert "レーン開始時刻:" not in launch_requests.builtin_task_prompt("exec", inputs)
-    explicit = {**inputs, "レーン開始時刻": original}
-    with pytest.raises(ActionableError, match="宣言していない入力です: レーン開始時刻"):
-        launch_requests.builtin_task_prompt("exec", explicit)
     assert path.read_bytes() == before
 
 
@@ -259,9 +256,6 @@ async def test_lane_start_checks_worktree_before_launch(
     with pytest.raises(ActionableError, match="起動先が所有登録のレーンworktreeと一致しない"):
         launch_requests.builtin_task_prompt("exec", params, cwd=str(first))
     assert record.read_bytes() == before
-    with pytest.raises(ActionableError, match="宣言していない入力です: レーン開始時刻"):
-        await mcp_tools.start(str(second), subagent_md_path="exec", extra_params={**params, "レーン開始時刻": original})
-    manager.start.assert_not_awaited()
     await mcp_tools.start(str(second), subagent_md_path="exec", extra_params=params)
     assert "レーン開始時刻:" not in manager.start.await_args.args[1]
     assert "レーン開始時刻" not in manager.start.await_args.kwargs["startup_inputs"]
@@ -337,9 +331,8 @@ async def test_reader_fit_public_start_accepts_declared_review_inputs(
     with pytest.raises(ActionableError, match="修正範囲"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params=missing_scope)
     manager.start.assert_not_awaited()
-    with pytest.raises(ActionableError, match="宣言"):
-        await mcp_tools.start(str(tmp_path), subagent_md_path=str(task), extra_params={**params, "追加説明": "全体を再走査"})
-    manager.start.assert_not_awaited()
+    await mcp_tools.start(str(tmp_path), role=str(task), params={**params, "追加説明": "全体を再走査"})
+    assert "追加説明: 全体を再走査" in manager.start.await_args.args[1]
 
 
 @pytest.mark.asyncio
@@ -488,7 +481,7 @@ async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path
         assert manager.start.await_args.args[0] == "review"
         assert f"対象HEAD: {inputs['対象HEAD']}" in manager.start.await_args.args[1].splitlines()
         return
-    with pytest.raises(ActionableError, match=f"accepted role name: {role}（役割名に対応する文書が無い）"):
+    with pytest.raises(ActionableError, match=f"役割を決められません: {role}（役割名に対応する文書が無い）"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     manager.start.assert_not_awaited()
 
@@ -517,7 +510,7 @@ async def test_publication_start_migrates_only_toolkit_roles(
     manager_conversation.use(monkeypatch, manager)
     inputs = _observed_input_params(publication.name, tmp_path)
     if reference == "外部文書":
-        with pytest.raises(ActionableError, match="is not an agent-toolkit task document"):
+        with pytest.raises(ActionableError, match="agent-toolkitの役割文書ではありません"):
             await mcp_tools.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
         manager.start.assert_not_awaited()
         return

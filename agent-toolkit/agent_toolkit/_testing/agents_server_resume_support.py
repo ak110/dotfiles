@@ -296,7 +296,7 @@ async def _complete_codex_turn_with_child(
                     "type": "mcpToolCall",
                     "server": "agents_server",
                     "tool": "start",
-                    "arguments": {"mode": "shell", "command": "sleep 5", "summary_policy": "終了状態"},
+                    "arguments": {"role": "shell", "prompt": "sleep 5"},
                     "status": "completed",
                     "result": {
                         "content": [],

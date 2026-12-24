@@ -12,6 +12,7 @@ import contextlib
 import datetime
 import json
 import re
+import sys
 import urllib.parse
 from collections.abc import Generator
 from pathlib import Path
@@ -26,6 +27,7 @@ from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.wi.repo import resolve_repo_id
 
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _IDENTIFIER_RE = re.compile(r"^(?:dependabot:)?[1-9][0-9]*$")
@@ -485,6 +487,15 @@ def _mark(repository: str, identifiers: list[str], revision: str | None = None) 
     return 0
 
 
+_REPO_HELP = "対象リポジトリ。<owner>/<repo>形式。省略するとカレントディレクトリの作業ツリーのoriginを使う。"
+
+
+def _repository_of_cwd() -> str:
+    repository = resolve_repo_id(None).partition("/")[2]
+    print(f"対象: {repository}（作業ツリーから決めた）", file=sys.stderr)
+    return repository
+
+
 def build_parser(parent: argparse._SubParsersAction) -> None:
     review_audit = _atk_help.add_command(parent, "review-audit", **_atk_help.HELP["atk review-audit"])
     subcommands = _atk_help.add_subcommands(
@@ -494,12 +505,12 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         show_help_when_missing=True,
     )
     list_parser = _atk_help.add_command(subcommands, "list", **_atk_help.HELP["atk review-audit list"])
-    list_parser.add_argument("--repo", required=True, help="対象リポジトリ。<owner>/<repo>形式で指定する。")
+    list_parser.add_argument("--repo", help=_REPO_HELP)
     list_parser.add_argument("--revision", help="このcommit SHAで有効なDependabot判定だけを列挙する。")
     pending_parser = _atk_help.add_command(subcommands, "pending", **_atk_help.HELP["atk review-audit pending"])
-    pending_parser.add_argument("--repo", required=True, help="対象リポジトリ。<owner>/<repo>形式で指定する。")
+    pending_parser.add_argument("--repo", help=_REPO_HELP)
     mark_parser = _atk_help.add_command(subcommands, "mark", **_atk_help.HELP["atk review-audit mark"])
-    mark_parser.add_argument("--repo", required=True, help="対象リポジトリ。<owner>/<repo>形式で指定する。")
+    mark_parser.add_argument("--repo", help=_REPO_HELP)
     mark_parser.add_argument("--revision", help="Dependabotの監査で確認したdefault_branchのcommit SHA。")
     mark_parser.add_argument(
         "identifiers",
@@ -509,6 +520,8 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    if args.repo is None:
+        args.repo = _repository_of_cwd()
     if args.review_audit_subcommand == "list":
         return _list(args.repo, args.revision)
     if args.review_audit_subcommand == "pending":

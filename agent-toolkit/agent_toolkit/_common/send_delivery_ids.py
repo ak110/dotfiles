@@ -11,7 +11,7 @@ import hashlib
 import json
 import secrets
 
-from agent_toolkit._common import session_layout
+from agent_toolkit._common import agents_server_tools, session_layout
 from agent_toolkit._common.session_state import update_state
 
 _PENDING_KEY = "agents_server_pending_send_deliveries"
@@ -28,6 +28,7 @@ _FINGERPRINT_KEYS = (
 
 
 def _fingerprint(actor: str, tool_input: dict) -> str | None:
+    tool_input = agents_server_tools.canonical_arguments(tool_input)
     target = tool_input.get("session_id")
     if not isinstance(target, str) or not target:
         return None

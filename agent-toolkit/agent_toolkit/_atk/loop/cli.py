@@ -34,7 +34,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.wi import formatters, listing_candidates, unattended_returns
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import display_time, prevention_kinds, private_notes, storage_locations
+from agent_toolkit._common import display_time, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_usage_view
@@ -449,33 +449,31 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
         help="その場所の段取り（lane-reason）、画面への点検報告（report）、割り当てなかったWIごとの判断（selection）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
-    value.add_argument("--text", help="lane-reasonの短い本文。記録を置き換える")
-    parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。省くと現在の時刻")
-    value.add_argument("--file", type=pathlib.Path, help="reportのMarkdown本文（UTF-8、8000文字以内）か、selectionのJSON")
+    value.add_argument("--text", help="本文。lane-reasonでは記録を置き換える")
+    parser.add_argument("--checked-at", help="reportの点検時刻（ISO 8601。時差を省くとこのホストの時刻）。省くと現在の時刻")
+    value.add_argument(
+        "--file", type=pathlib.Path, help="本文のファイル（UTF-8）。reportはMarkdown（8000文字以内）、selectionはJSON"
+    )
     value.add_argument("--clear", action="store_true", help="lane-reasonの記録を取り消す")
 
 
 def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
+    given = args.file.read_text(encoding="utf-8") if args.file else args.text or ""
+    text = "" if args.clear else given.strip()
+    if args.checked_at is not None and args.field != "report":
+        raise ValueError(Check.MISTAKE.explain("--checked-atはreportだけに使う"))
+    if args.clear and args.field != "lane-reason":
+        raise ValueError(Check.MISTAKE.explain("--clearはlane-reasonだけに使う"))
     if args.field == "report":
-        if not args.file:
-            raise ValueError(Check.MISTAKE.explain("reportは本文を--fileで指定する"))
         now = datetime.datetime.now(datetime.UTC)
         checked = datetime.datetime.fromisoformat(args.checked_at) if args.checked_at else now
-        if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
-            raise ValueError(Check.MISTAKE.explain("点検時刻は時差付きで現在までの時刻を指定する"))
-        text = args.file.read_text(encoding="utf-8").strip()
+        # 時差のない時刻はこのホストの時刻として読み、丸めて少し先になった時刻は今とする。  pyfltr: allow-comment
+        checked = min(checked.astimezone(datetime.UTC), now)
         directory, session = runner.root(), _own_session()
         try:
             releases = snapshot.collect()["next_release"]
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
-        for line, outside in formatters.markdown_body_lines(text):
-            if (
-                outside
-                and (match := re.match(r"^[ \t*_-]*再発防止[:：](.*)", line))
-                and prevention_kinds.temporary_only(match[1])
-            ):
-                raise ValueError(Check.MISTAKE.explain("一時指示は応急処置に分け、再発防止には別環境で働く成果物を書く"))
         text = lane_presence.report(text, *lane_presence.collect())
         report_history.record(directory, session, int(checked.timestamp()), text, next_release=releases)
         outcome.report_success("process-loop画面の点検報告を記録した")
@@ -495,15 +493,8 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             )
         return 0
     if args.field == "selection":
-        if not args.file or args.checked_at is not None:
-            outcome.report_failure(
-                "selectionは--fileだけを指定する",
-                next_action="--file <JSON>だけを渡して再実行する。記録を取り消すWIは、JSONの値を空にする",
-                check=Check.MISTAKE,
-            )
-            return USAGE_ERROR
         try:
-            values = selection.parse_input(args.file.read_text(encoding="utf-8"))
+            values = selection.parse_input(text)
             notes = None
             if any(value.startswith(selection.LOW) for value in values.values()) or selection.has_pending_mark(runner.root()):
                 judgment.require_current(runner.root(), _own_session())
@@ -516,9 +507,6 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         for name, reason in reasons.items():
             print(f"{name}: 判断を記録。{reason}。")
         return 0
-    if args.file is not None or args.checked_at is not None:
-        raise ValueError(Check.MISTAKE.explain("--fileはreportとselection、--checked-atはreportだけに使う"))
-    text = "" if args.clear else args.text.strip()
     if not text and not args.clear:
         raise ValueError(Check.MISTAKE.explain("判断の本文を指定するか、--clearで記録を取り消す"))
     judgment.update_lane_reason(runner.root(), _own_session(), text)

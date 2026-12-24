@@ -246,6 +246,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
             "検索パターンを反復指定し、いずれかに一致する行を1回だけ計上する。例: -e alpha -e beta。位置引数とは併用できない。"
         ),
     )
+    grep.add_argument("--all", action="store_true", dest="all_states", help="--state=allと同じ（--stateが優先）。")
     grep.add_argument("-i", "--ignore-case", action="store_true", help="大文字小文字を無視して検索する。")
     mode = grep.add_mutually_exclusive_group()
     mode.add_argument("-E", action="store_true", dest="regex", help="省略時と同じPythonの正規表現で検索する。")

@@ -2178,9 +2178,6 @@
     "UTF-8 JSON配列の指摘本文とレベルを、共通round・trackの行へ変換する。": 1,
     "セル本文を記載したファイルをUTF-8で読む。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/review_table_invariant_test.py": {
-    "CLIが検査する必須ラベルと、CLIの案内が名指しする定義文書のラベル一覧を一致させる。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/review_table_parser_test.py": {
     "review table parserの契約を検証する。": 1,
     "記録の手順書が書くオプション集合を、CLIの受理ケースの仕様集合へ固定する。": 1
@@ -5693,9 +5690,6 @@
     "`~/.claude/plans/`直下の`.md`は計画ファイル（メイン）として真になる。": 1,
     "サブディレクトリ配下の`.bugs.md`は対象外。": 1,
     "計画rootの配下にあるパスの種別判定（`_plan/path_kinds.py`）を検証する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_plan/review_contract.py": {
-    "生成側と受信側が共有する、実行レビュー条件表の構造契約。": 1
   },
   "agent-toolkit/agent_toolkit/_plan/selection.py": {
     "メインの選定結果（`pick-wi-check`が保存するYAML）の欄名を新旧の両形式で読む。 選定結果の欄名は日本語名へ改めたが、委譲先が読む`<役割名>.subagent.md`と、選定結果を読むスクリプトの配布バージョンは一致しない場合がある。 旧形式の英字の欄名で書かれた選定結果も同じ意味で読めるよう、読む側は本モジュールで新しい欄名へそろえてから扱う。": 1,

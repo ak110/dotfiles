@@ -15,12 +15,6 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._review import table_inputs
 
-_REQUIRED_INPUT_LINE_FORMAT = (
-    "受理する書式: 必須入力の行は`<項目名>:`で始める。"
-    "項目名へ別の語を連結した行はその項目として解決しないため、補足する語は別の行へ書く。"
-)
-
-
 # `<役割名>.subagent.md`の本文がプラグインルートを参照するときの変数名。
 _PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}"
 
@@ -59,28 +53,15 @@ def check_declared_inputs(
     extra_params: Mapping[str, str],
 ) -> None:
     missing = [name for name in declaration.required_for(extra_params) if name not in extra_params]
+    if missing and task_documents.REQUEST_INPUT in extra_params:
+        # 足りない入力は本文に書かれていることがあり、資料がそろう前提の検査は当てはまらない。  # pyfltr: allow-comment
+        return
     if missing:
         raise ActionableError(
-            Check.MISTAKE.explain(
-                f"必須入力が欠けています: {', '.join(missing)}; "
-                f"`subagent_md_path`: {task_document}; {_REQUIRED_INPUT_LINE_FORMAT}"
-            ),
-            next_action=(
-                _input_contract_guidance(task_document) + "欠けた入力名をキーとして`extra_params`へ加え、`start`を再発行する"
-            ),
-        )
-    undeclared = [name for name in extra_params if name not in declaration.accepted]
-    if undeclared:
-        raise ActionableError(
-            Check.MISTAKE.explain(
-                f"`<役割名>.subagent.md`が宣言していない入力です: {', '.join(undeclared)}; "
-                f"受理する入力名: {', '.join(sorted(declaration.accepted))}; `subagent_md_path`: {task_document}。"
-            ),
+            Check.MISTAKE.explain(f"必須入力が欠けています: {', '.join(missing)}; 役割: {task_document}"),
             next_action=(
                 _input_contract_guidance(task_document)
-                + "今回限りの補足を渡す欄は無いため、値を`<役割名>.subagent.md`が宣言した入力へ収めるか、"
-                "宣言外の値を渡さずに起動する"
-                "。入力を直して`start`を再発行する"
+                + "欠けた入力を`params`へ加えるか、依頼本文を`prompt`へ書いて、`start`を再発行する"
             ),
         )
     _check_explore_materials(task_document, extra_params)

@@ -232,6 +232,7 @@ def test_add_parser_requires_canonical_level(arguments: list[str]) -> None:
             "respond",
             ["review.tsv", "--file", "response.txt", "位置", "指摘"],
             (
+                "--decision",
                 "--decision-file",
                 "--issue-file",
                 "--location-file",

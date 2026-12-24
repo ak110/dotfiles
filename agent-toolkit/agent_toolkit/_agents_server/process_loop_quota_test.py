@@ -746,7 +746,7 @@ async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
 ) -> None:
     """2026-12-11、従量課金で動くオーケストレーターの監査役だけが、毎回Claudeの週次上限で失敗した。
 
-    監査の期日から、mode=taskの起動、従量課金の巡での起動、turnの終了、監査結果のオーケストレーターへの配送までを通す。
+    監査の期日から、監査役の役割での起動、従量課金の巡での起動、turnの終了、監査結果のオーケストレーターへの配送までを通す。
     pyfltr: allow-comment
     """
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
@@ -757,7 +757,7 @@ async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
 
         auditor = supervisor.state.audit_session
         arguments = ops.arguments[-1]
-        assert arguments["mode"] == "task" and arguments["payg_only_engines"] == ["claude"]
+        assert arguments["role"] == "process-loop-audit" and arguments["payg_only_engines"] == ["claude"]
         assert auditor is not None and server.manager.sessions[auditor].engine == "claude"
         assert claude.modes == ["only"], "拒否されたサブスクリプションを試し直さず、従量課金だけで起動する"
 
@@ -796,7 +796,7 @@ async def test_audit_does_not_use_payg_once_the_weekly_budget_is_spent(
         assert await _step(supervisor, NOW + 10 + supervisor_records.AUDIT_INTERVAL_SECONDS) == "continue"
 
         arguments = ops.arguments[-1]
-        assert arguments["mode"] == "task" and "payg_only_engines" not in arguments
+        assert arguments["role"] == "process-loop-audit" and "payg_only_engines" not in arguments
         assert "only" not in claude.modes, "予算の尽きた従量課金で監査役を起動しない"
         assert supervisor.state.audit_session is None
 

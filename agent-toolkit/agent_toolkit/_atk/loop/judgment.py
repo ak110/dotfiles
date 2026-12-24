@@ -11,8 +11,6 @@ from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
-TEXT_LIMIT = 300
-
 
 class LaneReason(TypedDict):
     """その場所だけの段取り。後任の作業契約と、process-loop画面の「指示」タブに出す。  pyfltr: allow-comment"""
@@ -100,11 +98,6 @@ def _current_record(directory: pathlib.Path, session_id: str | None) -> Judgment
     return record
 
 
-def _check_length(text: str) -> None:
-    if len(text) > TEXT_LIMIT:
-        raise ValueError(Check.MISTAKE.explain(f"判断の本文は{TEXT_LIMIT}文字以内で指定する"))
-
-
 def lane_reason(directory: pathlib.Path) -> LaneReason | None:
     """その場所の段取り。記録がなければNone、読み取りの失敗はOSError、内容が壊れていればValueError。  pyfltr: allow-comment"""
     record = _load(directory / "judgment.json")
@@ -117,7 +110,6 @@ def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: st
     record = _current_record(directory, session_id)
     path = directory / "judgment.json"
     if text:
-        _check_length(text)
         current_lanes = lanes()
         if current_lanes is None:
             raise ValueError("現在のレーン登録を確かめられない")

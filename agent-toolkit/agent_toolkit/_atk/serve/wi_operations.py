@@ -490,7 +490,6 @@ class Operations:
                 storage=self._storage,
                 expected_content=expected_content,
                 allow_terminal=True,
-                check_layout=False,
                 attachment_changes=attachment_changes,
             )
         except SystemExit as error:

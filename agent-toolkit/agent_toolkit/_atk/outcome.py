@@ -158,10 +158,6 @@ READ_ONLY_COMMANDS = frozenset(
 OUT_OF_SCOPE_COMMANDS = frozenset({"atk wi process-loop run", "atk serve", "atk run-script"})
 """結果行の規約の対象外。process-loop、サーバーおよび委譲先scriptが終了状態を表す。"""
 
-NO_MATCH_COMMANDS = frozenset({"atk wi grep"})
-"""該当0件で終了コード1を返し、該当0件の行を標準エラーへ書く読み取りのコマンド。"""
-
-
 _WARNING_LINES = f"標準エラーに`{WARNING_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _FAILURE_LINES = f"標準エラーに`{FAILURE_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
 _LANE_FAILURE = f"処理の失敗は終了2で、{_FAILURE_LINES}"

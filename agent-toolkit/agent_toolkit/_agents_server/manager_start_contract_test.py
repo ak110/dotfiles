@@ -24,7 +24,6 @@ from agent_toolkit._agents_server import (
     session_errors,
     state,
 )
-from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import (
@@ -35,6 +34,7 @@ from agent_toolkit._common import (
     stop_reasons,
     task_documents,
 )
+from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._testing import agents_server_support, legacy_registry, manager_conversation
 from agent_toolkit._testing.helpers import delivery_payload
 

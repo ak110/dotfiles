@@ -34,7 +34,6 @@ from agent_toolkit._atk.wi.uwi_body import (
     ANSWER_HEADING,
     ANSWER_MARKER,
     QUESTION_HEADING,
-    reject_reserved_uwi_markup,
     strip_unanswered_uwi_wrapper,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -49,7 +48,6 @@ __all__ = [
     "answer_uwi",
     "cmd_answer",
     "confirm_reply",
-    "reject_reserved_uwi_markup",
     "strip_unanswered_uwi_wrapper",
 ]
 

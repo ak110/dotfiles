@@ -257,29 +257,13 @@ def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> N
         )
 
 
-def _reject_misplaced_policy(previous: str, updated: str) -> None:
+def reject_incomplete_policy(previous: str, updated: str) -> None:
     if (parsed := _frontmatter.parse_frontmatter(updated)) is not None:
-        _add_validation.reject_misplaced_policy(
+        _add_validation.reject_incomplete_policy(
             *parsed,
             entry_type=_constants.normalized_wi_type(parsed[0].get("type")),
             previous=_frontmatter.parse_frontmatter(previous),
         )
-
-
-def _check_edited_awi(content: str, filename: str, *, previous: str, check_layout: bool = True) -> None:
-    if (parsed := _frontmatter.parse_frontmatter(content)) is None:
-        return
-    metadata, body = parsed
-    _add_validation.check_agent_awi_sections(
-        body,
-        metadata,
-        entry_type=_constants.normalized_wi_type(metadata.get("type")),
-        source=None,
-        intake_name=filename,
-        allow_legacy=True,
-        check_layout=check_layout,
-    )
-    _reject_misplaced_policy(previous, content)
 
 
 def edit_entry_content(
@@ -294,7 +278,6 @@ def edit_entry_content(
     finalized_content: dict[str, str] | None = None,
     allow_terminal: bool = False,
     check_request_body: bool = True,
-    check_layout: bool = True,
     content_transformer: Callable[[str, str], str] = invalidate_repo_bound_metadata,
     attachment_changes: _attachments.Changes | None = None,
 ) -> bool:
@@ -322,7 +305,7 @@ def edit_entry_content(
                 metadata, _constants.normalized_wi_type(metadata.get("type")), None if stored is None else stored[0]
             )
         if check_request_body and previous != updated:
-            _check_edited_awi(updated, filename, previous=previous, check_layout=check_layout)
+            reject_incomplete_policy(previous, updated)
 
     return _edit_entry(
         private_notes,
@@ -367,7 +350,7 @@ def append_entry_content(
         storage=storage,
         expected_content=expected_content,
         commit_message="chore: append wi item",
-        content_validator=_reject_misplaced_policy,
+        content_validator=reject_incomplete_policy,
         finalized_content=finalized_content,
         dry_run=dry_run,
         history=history,
@@ -439,14 +422,8 @@ def normalize_thread_edit(
             # 表題と同じだった問いは表題に合わせる。  pyfltr: allow-comment
             first = dataclasses.replace(first, question=title)
     else:
-        document = f"# {title}\n\n{first.body.strip()}\n"
-        question_type = stored_data.get("question_type")
-        if question_type == _constants.QUESTION_TYPE_REPORT:
-            _add_validation.validate_report_body(document, stored_data.get("choices"))
-        elif not _uwi_body.is_work_report(document, question_type=question_type, metadata=stored_data):
-            raise WebInputError(
-                Check.MISTAKE.explain("報告の表題は`# 報告: `で始める"), next_action="1行目を`# 報告: <要点>`にして保存し直す"
-            )
+        document = _uwi_body.with_report_title(f"# {title}\n", metadata=stored_data)
+        title = document.partition("\n")[0].removeprefix("# ")
     return dataclasses.replace(stored, title=title, posts=(first, *stored.posts[1:])).render()
 
 
@@ -654,7 +631,6 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 Check.MISTAKE.explain("報告と質問の回答形式は相互に変えられない"),
                 next_action="frontmatterのquestion_typeを保存済みの値に戻し、質問が必要なら別のUWIとして投入する",
             )
-        _add_validation.validate_report_body(normalized_message_body, updated_data.get("choices"))
         return _frontmatter.serialize_frontmatter(
             updated_data, "\n" + _strip_trailing_blank_lines(normalized_message_body) + "\n"
         )

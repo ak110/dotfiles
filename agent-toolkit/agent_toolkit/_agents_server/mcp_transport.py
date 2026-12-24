@@ -5,7 +5,7 @@ import functools
 import inspect
 import logging
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -41,12 +41,13 @@ from agent_toolkit._agents_server.session_errors import (
     start_failure,
     start_not_created_evidence,
 )
-from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
+from agent_toolkit._agents_server.tool_arguments import Argument
+from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
+from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
-_START_MODES = typing.get_args(StartMode)
 _WAITING_STATUS = {
     "collect_handoff": ("running",),
     "kill": ("starting", "running"),
@@ -337,12 +338,13 @@ class AgentsServerMCP(MCPServer[None]):
             structured_output,
         )
 
-    def require_when(self, tool: str, condition: dict[str, Any], required: dict[str, Any]) -> None:
-        # 検査は引数のモデルと各ツールが持ち、条件は呼び出し前に読まれる案内とする。 pyfltr: allow-comment
-        # Claude APIは最上位のallOf・anyOf・oneOfを拒否するため、最上位のif/then1組に限る。 pyfltr: allow-comment
+    def hide_arguments(self, tool: str, arguments: Sequence[Argument]) -> None:
+        """受け付けるが勧めない引数を、公開する定義から除く。受理は引数のモデルが続ける。  pyfltr: allow-comment"""
         registered = self._tool_manager.get_tool(tool)
         assert registered is not None, tool
-        registered.parameters = {**registered.parameters, "if": condition, "then": required}
+        hidden = {item.name for item in arguments if item.hidden}
+        properties = {name: value for name, value in registered.parameters["properties"].items() if name not in hidden}
+        registered.parameters = {**registered.parameters, "properties": properties}
 
     def confirm_start_argument_boundary(self) -> None:
         """SDKがstartの本体を呼ぶ前に行う引数検証だけを、担当未生成の境界とする。  pyfltr: allow-comment"""
@@ -374,18 +376,14 @@ class AgentsServerMCP(MCPServer[None]):
         instance = logging_config.current_server_instance()
         if instance is None:
             return None
-        schema = self._tool_input_schema(params.name)
-        tool = params.name if schema is not None else "未登録"
-        declared = (schema or {}).get("properties", {})
-        ignored = sum(1 for key in params.arguments or {} if key not in declared) if schema is not None else 0
+        registered = self._tool_manager.get_tool(params.name)
+        tool = params.name if registered is not None else "未登録"
+        accepted = registered.fn_metadata.arg_model.model_fields if registered is not None else {}
+        ignored = sum(1 for key in params.arguments or {} if key not in accepted) if registered is not None else 0
         mode = None
         if tool == "start":
             arguments = params.arguments or {}
-            if "mode" not in arguments:
-                mode = "省略"
-            else:
-                value = arguments["mode"]
-                mode = value if isinstance(value, str) and value in _START_MODES else "その他"
+            mode = "引き継ぎ" if arguments.get("handoff_from") else agents_server_tools.start_mode(tool, arguments) or "その他"
         return tool_call_metrics.Call.start(instance, tool, mode, ignored)
 
     async def _call_registered_tool(

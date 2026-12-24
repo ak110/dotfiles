@@ -237,8 +237,7 @@ class Handoffs(Wakes):
         contract = self._write_contract()
         arguments: supervisor_records.OrchestratorArguments = {
             "cwd": str(self.directory / WORK_DIRECTORY),
-            "mode": "delegate",
-            "model_type": "orchestrate",
+            "step": "orchestrate",
             "prompt": self._boot_prompt(),
             "whole_contract_path": str(contract),
             "label": LABEL,

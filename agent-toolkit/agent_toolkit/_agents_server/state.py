@@ -8,7 +8,7 @@ import typing
 from collections.abc import Callable
 from typing import Any, Literal
 
-from agent_toolkit._agents_server import state_resume, turn_state
+from agent_toolkit._agents_server import delivery_uncertainty, state_resume, turn_state
 from agent_toolkit._agents_server.result_projection import append_result_next_action
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -41,7 +41,7 @@ def __getattr__(name: str) -> Any:
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.state")
 
-DEFAULT_KILL_TIMEOUT = 270.0
+DEFAULT_KILL_TIMEOUT = delivery_uncertainty.DEFAULT_KILL_TIMEOUT
 RESULT_RETENTION_SECONDS = 1800.0
 # pyfltr: allow-comment -- CodexのAPI再試行が本値を超えて続くと、`atk agents wait`が委譲元へ1度返す。
 # pyfltr: allow-comment -- Codexの応答ストリームの無応答上限300秒の2回分を超えた再試行を、一時的な切断と区別する。

@@ -87,7 +87,7 @@ def open_question(
             uwi_thread.Choice("はい", "復旧後の担当が確認できるよう、秘密情報を含めずに状況を補足してください。"),
             uwi_thread.Choice("いいえ", "追加の対応は不要と伝えます。"),
         ),
-        reason="[出所: なし] このホストでご覧になった状況はログだけでは分かりません。",
+        reason="このホストでご覧になった状況はログだけでは分かりません。",
         verification=f"{host}で `atk wi process-loop logs` を実行すると直近の失敗を確認できます。",
         body=(
             f"{action}\n回答を待たずに自動で再試行し、復旧すると処理を再開します。\n"

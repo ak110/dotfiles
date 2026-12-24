@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, shared_roots, state, tool_names
+from agent_toolkit._agents_server import mcp_tools, shared_roots, state, tool_arguments
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
@@ -30,44 +30,16 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-def test_public_tools_expose_single_start_with_modes() -> None:
+def test_public_start_shows_only_current_arguments_and_accepts_former_ones() -> None:
     assert set(mcp_tools.mcp._tool_manager._tools) == EXPECTED_TOOL_NAMES
     start_tool = _start_tool()
     properties = start_tool.parameters["properties"]
-    assert properties.keys() == {
-        "cwd",
-        "mode",
-        "subagent_md_path",
-        "extra_params",
-        "prompt",
-        "command",
-        "summary_policy",
-        "label",
-        "model_type",
-        "model_override",
-        "model_override_evidence",
-        "handoff_from",
-        "handoff_record_only",
-        "handoff_retry_failed",
-        "whole_contract_path",
-        "start_observation",
-        "startup_profile",
-        "claude_quota_override",
-        "excluded_engines",
-        "payg_only_engines",
-    }
-    assert {"engine", "model", "effort"}.isdisjoint(properties)
-    assert tuple(properties["mode"]["anyOf"][0]["enum"]) == tool_names.START_MODES
-    assert properties["mode"]["default"] is None
-    assert "whole_contract_pathを渡すと`delegate`" in properties["mode"]["description"]
-    for name in ("excluded_engines", "payg_only_engines"):
-        description = properties[name]["description"]
-        assert "process-loopのスーパーバイザーが" in description, "設定する主体を示す"
-        assert "エージェントは指定しない" in description, "委譲するエージェント向けの引数でないと示す"
+    assert properties.keys() == {item.name for item in tool_arguments.START if not item.hidden}
+    assert {"mode", "subagent_md_path", "extra_params", "model_type", "engine", "model", "effort"}.isdisjoint(properties)
+    accepted = start_tool.fn_metadata.arg_model.model_fields
+    assert {item.name for item in tool_arguments.START} == accepted.keys(), "以前の名前も受け付け続ける"
     assert "required" not in start_tool.parameters
-    assert properties["handoff_record_only"]["default"] is False
-    for name in properties.keys() - {"cwd", "mode", "handoff_record_only"}:
-        assert properties[name]["default"] is None, name
+    assert all(item["default"] is None for item in properties.values())
     kill_tool = mcp_tools.mcp._tool_manager.get_tool("kill")
     assert kill_tool is not None
     assert kill_tool.parameters["properties"]["stop"]["default"] is False

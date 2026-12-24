@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import sync_generated_files as subject
+from agent_toolkit._agents_server import tool_arguments
 from agent_toolkit._agents_server.launch_requests import validate_start_inputs
 from agent_toolkit._common import agents_server_tools, context_policy, task_documents
 from agent_toolkit._testing.delegation_contract_support import _generated_input_errors
@@ -253,31 +254,19 @@ def test_documented_launch_arguments_match_start() -> None:
     document = (roles / f"{role}.parent.md").read_text(encoding="utf-8")
     section = document.split(f"<!-- input-contract:{role}:start -->", 1)[1].split(f"<!-- input-contract:{role}:end -->", 1)[0]
     procedure = (subject.REPO_ROOT / "agent-toolkit/skills/delegate/SKILL.md").read_text(encoding="utf-8")
-    preparation = "`agents_server.start`" + procedure.split("`agents_server.start`", 1)[1].split("\n\n", 1)[0]
+    preparation = procedure.split("は先に読まず", 1)[1].split("\n\n", 1)[0]
     role_inputs = {
         name: "値"
         for line in section.splitlines()
         if line.startswith("- 必須入力名: ")
         for name in re.findall(r"`([^`]+)`", line)
     }
-    keys = list(dict.fromkeys(re.findall(r"`([a-z_]+)`", preparation)))
-    assert keys == ["subagent_md_path", "extra_params", "mode", "whole_contract_path"]
-    assert "`mode`は省略" in preparation
-    explicit = re.search(r"`mode: (\w+)`", preparation)
-    assert explicit is not None
-    arguments = {
-        keys[0]: str(roles / f"{role}.subagent.md"),
-        keys[1]: role_inputs,
-        keys[3]: str(roles / "whole-contract.md"),
-    }
-    implicit = agents_server_tools.start_mode("start", arguments)
-    assert implicit is not None
-    validate_start_inputs(implicit, **arguments)
-    declared = agents_server_tools.start_mode("start", {"mode": explicit[1], **arguments})
-    assert declared == implicit
-    validate_start_inputs(declared, **arguments)
-    with pytest.raises(ValueError, match="受理しない.*extra_params.*subagent_md_path"):
-        validate_start_inputs("delegate", prompt="依頼", **arguments)
+    keys = [name for name in dict.fromkeys(re.findall(r"`([a-z_]+)`", preparation)) if name != "start"]
+    assert keys == ["role", "params", "prompt", "whole_contract_path"]
+    arguments = {"role": role, "params": role_inputs, "whole_contract_path": str(roles / "whole-contract.md")}
+    assert set(keys) <= {item.name for item in tool_arguments.START if not item.hidden}
+    assert agents_server_tools.start_mode("start", arguments) == "task"
+    validate_start_inputs("task", **agents_server_tools.canonical_arguments(arguments))
 
 
 def test_input_sync_checks_all_boundaries_before_writing(tmp_path: Path) -> None:

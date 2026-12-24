@@ -9,7 +9,7 @@ from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS, question_json
+from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_sync_stub import disable_git_sync
 from agent_toolkit._testing.wi_uwi_support import _body_file_args, _invoke_uwi_add, _make_uwi_add_fake
@@ -116,13 +116,13 @@ class TestUwiAdd:
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
-        question = f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+        question = "この方針を採用しますか？\n\n## 背景\n\n一覧が長い。"
 
         assert _invoke_uwi_add(tmp_path, str(myrepo), body=prefix + question + suffix).code == 0
         added = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md")
         post = _single_question(added.read_text(encoding="utf-8"))
         assert post.question == "この方針を採用しますか？"
-        assert post.body == f"## 判断材料\n\n{UWI_DECISION_FIELDS}".strip("\n")
+        assert post.body == "## 背景\n\n一覧が長い。".strip("\n")
         assert "警告" not in capsys.readouterr().err
 
         # スレッド形式は本文の編集で投稿を書き換えないため、編集の受理は旧形式の保存済みUWIで確かめる。  # pyfltr: allow-comment
@@ -145,49 +145,45 @@ class TestUwiAdd:
         )
 
     @pytest.mark.parametrize(
-        "body",
+        ("body", "accepted"),
         [
-            f"## 質問\n\n採用しますか？\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\nはい",
-            "採用しますか？\n\n## 回答\n\nはい",
-            "採用しますか？\n\n## 質問\n\n補足",
-            "採用しますか？\n\n## 回答\n\n補足\n\n## 判断材料\n\n事実",
-            f"採用しますか？\n\n{uwi_module.ANSWER_MARKER}",
-            f"採用しますか？\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\n{uwi_module.ANSWER_MARKER}",
-            f"採用しますか？\n\n## 回答{uwi_module.ANSWER_MARKER}",
-            "## 質問\n\n採用しますか？\n\n## 質問\n\n補足\n\n## 回答",
+            (f"## 質問\n\n採用しますか？\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\nはい", False),
+            (f"採用しますか？\n\n{uwi_module.ANSWER_MARKER}", False),
+            ("採用しますか？\n\n## 質問\n\n補足", True),
+            ("採用しますか？\n\n## 回答\n\n補足\n\n## 判断材料\n\n事実", True),
         ],
-        ids=[
-            "answered-marker",
-            "answered",
-            "inner-question",
-            "inner-answer",
-            "bare-marker",
-            "double-marker",
-            "inline-marker",
-            "nested-wrapper",
-        ],
+        ids=["answered-marker", "bare-marker", "inner-question", "inner-answer"],
     )
-    def test_reserved_markup_is_rejected_after_wrapper_removal(
+    def test_only_the_marker_line_is_reserved(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
         body: str,
+        accepted: bool,
     ) -> None:
         notes = _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
+        original = (
+            "---\ntarget_repo: github.com/example/myrepo\ntype: uwi\nstate: inbox\nquestion_type: yes-no\n---\n\n"
+            f"## 質問\n\n元の質問か？\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\n"
+        )
         path = _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="元の質問か？")
-        original = path.read_bytes()
-        assert _invoke_uwi_add(tmp_path, str(myrepo), body=body).code == 1
-        assert "UWI本文にツールが自動付与する要素" in capsys.readouterr().err
+        path.write_text(original, encoding="utf-8")
         with pytest.raises(SystemExit) as edited:
             atk.main(["wi", "edit", path.name, *_body_file_args(tmp_path, body)], home=tmp_path)
-        assert edited.value.code == 1
-        assert "UWI本文にツールが自動付与する要素" in capsys.readouterr().err
-        assert path.read_bytes() == original
-        assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")) == [path]
+        saved = path.read_text(encoding="utf-8")
+        if accepted:
+            assert edited.value.code == 0
+            assert body in saved
+            assert saved.split(uwi_module.ANSWER_MARKER)[1:] == original.split(uwi_module.ANSWER_MARKER)[1:]
+        else:
+            assert edited.value.code == 1
+            assert "標識" in capsys.readouterr().err
+            assert saved == original
+        assert _invoke_uwi_add(tmp_path, str(myrepo), body=body).code == (0 if accepted else 1)
 
     def test_single_message_generates_one_file(
         self,

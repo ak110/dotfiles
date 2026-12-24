@@ -355,23 +355,28 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     assert filters.answered_matches(WI_TYPE_UWI, text, ["no"]) != report
 
 
-def test_cmd_add_rejects_report_without_report_title(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("question_type", ["report", "post-approval"])
+def test_cmd_add_marks_report_title_when_missing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, question_type: str
+) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(
-        tmp_path, "作業結果について、この対応で問題ありませんか？", source="process-wi", entry_type=WI_TYPE_UWI
+        tmp_path, "## 作業結果\n\n保存した。\n\n## 選択肢と帰結\n\n- 説明", source="process-wi", entry_type=WI_TYPE_UWI
     )
-    args.question_type = "report"
-    with pytest.raises(SystemExit):
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    args.question_type = question_type
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    thread = uwi_thread.parse(uwi_thread.body_of(saved.read_text(encoding="utf-8")))
+    assert thread.title == "報告: 作業結果"
+    assert thread.posts[0].body.startswith("保存した。") and thread.posts[0].body.endswith("- 説明")
 
 
 @pytest.mark.parametrize(
     ("edited", "accepted"),
     [
         ("# 報告: WI投入受付の結果\n\n更新した。", True),
-        ("# どちらにしますか？\n\n## 選択肢と帰結\n\n- A\n- B", False),
+        ("# 結果\n\n更新した。\n\n## 選択肢と帰結\n\n- A\n- B", True),
         ("---\nchoices: A,B\n---\n\n# 報告: 結果\n\n本文", False),
     ],
 )

@@ -45,9 +45,6 @@ _RECOVERY_GUIDANCE = (
 )
 _FIX_FORMAT_NEXT_ACTION = f"表を次の形式へ直して再実行する。{_RECOVERY_GUIDANCE}"
 _FIX_ROW_NEXT_ACTION = "`atk review-table show <PATH>`で該当行を確認し、表を直して再実行する"
-ACCEPTANCE_RESULT_LABEL = "検収結果:"
-RESPONSE_LABELS = ("採用する修正範囲:", ACCEPTANCE_RESULT_LABEL)
-NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")
 _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 CLASSIFICATION_LABEL = "区分:"
@@ -165,10 +162,10 @@ def response_state(row: list[str]) -> str:
         return "adopted"
     if not row[6].strip():
         return "unanswered"
+    if (decision := parse_decision(decision_content(row))) is not None:
+        return "transferred" if decision == "移管" else "rejected"
     targets = _label_values(row[6], "移管先:")
-    if len(targets) == 1 and _TRANSFER_TARGET_RE.fullmatch(targets[0]):
-        return "transferred"
-    return "rejected"
+    return "transferred" if len(targets) == 1 and _TRANSFER_TARGET_RE.fullmatch(targets[0]) else "rejected"
 
 
 def rejection_reason_class(body: str) -> str:
@@ -301,24 +298,37 @@ DISPOSITION_LABEL = "採否:"
 DISPOSITION_VALUES = ("採用", "不採用", "移管")
 
 
-def _single_value(body: str, label: str) -> str | None:
-    matches = _label_values(body, label)
-    return matches[0] if len(matches) == 1 and matches[0] else None
+_DECISION_LINE = re.compile(
+    rf"[\s>*_`-]*(?:{DISPOSITION_LABEL[:-1]}[*_`]*\s*[:：][\s*_`]*({'|'.join(DISPOSITION_VALUES)})(?:する|とする|した)?"
+    rf"(?:$|[\s。、,.（(*_`])|({'|'.join(DISPOSITION_VALUES)})[\s。*_`]*$)"
+)
+
+
+def parse_decision(body: str) -> str | None:
+    """採否の本文から、`採否:`の行か値だけの行の値を読む。値が無いか2つ以上なら`None`を返す。  pyfltr: allow-comment"""
+    found = {match[1] or match[2] for line in body.splitlines() if (match := _DECISION_LINE.match(line))}
+    return found.pop() if len(found) == 1 else None
+
+
+def decision_body(disposition: str, reason: str) -> str:
+    """引数で受けた採否の値と、自由に書いた理由を1つの本文にする。  pyfltr: allow-comment"""
+    if parse_decision(reason) == disposition:
+        return reason
+    return f"{DISPOSITION_LABEL} {disposition}\n{reason}".strip()
 
 
 def require_decision(row_id: int, body: str) -> str:
-    disposition = _single_value(body, DISPOSITION_LABEL)
-    if disposition not in DISPOSITION_VALUES:
+    disposition = parse_decision(body)
+    if disposition is None:
         raise _ActionableError(
-            f"{_row_position(row_id)}の採否を一意に読み取れない",
-            next_action=f"採否: で始まる行を1つ置き、値は{'・'.join(DISPOSITION_VALUES)}から選ぶ。理由は別の行に書く",
+            f"{_row_position(row_id)}の採否を1つに決められない",
+            next_action=f"値を`--decision`で{'・'.join(DISPOSITION_VALUES)}から指定する。理由は--decision-fileへ自由に書ける",
         )
     return disposition
 
 
-def response_disposition(row: list[str]) -> str | None:
-    state = response_state(row)
-    return {"adopted": "採用", "transferred": "移管", "rejected": "不採用"}.get(state)
+def matches_response(disposition: str, *, adopted: bool) -> bool:
+    return (disposition == "採用") == adopted
 
 
 _RESPONSE_MARKER = re.compile(r"<!-- review-response-v2:([0-9a-f]{32}) -->")
@@ -334,9 +344,9 @@ def _response_version(lines: list[str]) -> tuple[int, str] | None:
 
 def response_content(body: str) -> str:
     lines = body.split("\n")
-    version = _response_version(lines)
-    marked = version[0] if version else None
-    return "\n".join(line for index, line in enumerate(lines) if index != marked and not line.strip().startswith(RECHECK_LABEL))
+    if version := _response_version(lines):
+        return "\n".join(lines[: version[0]])
+    return "\n".join(line for line in lines if not line.strip().startswith(RECHECK_LABEL))
 
 
 def response_with_history(body: str, *previous: str) -> str:
@@ -431,15 +441,7 @@ def withdrawn_reason(origin_row_id: int, round_value: int) -> str:
 
 
 def recheck_lines(body: str) -> list[str]:
-    return [line.strip() for line in body.splitlines() if line.strip().startswith(RECHECK_LABEL)]
-
-
-def reject_recheck_label(body: str, option: str) -> None:
-    if any(line.strip().startswith(RECHECK_LABEL) for line in body.splitlines()):
-        raise _ActionableError(
-            f"{option}の本文に{RECHECK_LABEL}で始まる行がある",
-            next_action=(
-                f"{RECHECK_LABEL}はレビュー担当が`atk review-table recheck`で記録する判定に使うため、"
-                "その行を除くか行頭の語を変えて同じコマンドを再実行する"
-            ),
-        )
+    lines = body.splitlines()
+    if version := _response_version(lines):
+        lines = lines[version[0] + 1 :]
+    return [line.strip() for line in lines if line.strip().startswith(RECHECK_LABEL)]

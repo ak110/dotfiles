@@ -175,30 +175,6 @@ class TestCooldownEdit:
         assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
         assert parsed[1].strip() == _EDITED_AWI_BODY
 
-    def test_edit_rejects_invalid_awi_body_with_cooldown(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        notes = _setup_notes(tmp_path)
-        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
-        before = path.read_bytes()
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as edited:
-            atk.main(
-                [
-                    *_edit_body_args(tmp_path, "entry.md", "# 編集後\n\n{{未記入}}\n"),
-                    "--cooldown-until",
-                    "2999-01-01T00:00:00+00:00",
-                    "--cooldown-reason",
-                    "上流の公開待ち",
-                ],
-                home=tmp_path,
-            )
-
-        assert edited.value.code == 1
-        assert "未置換のプレースホルダー" in capsys.readouterr().err
-        assert path.read_bytes() == before
-
     @pytest.mark.parametrize("state", ["inbox", "hold"])
     @pytest.mark.parametrize("value", ["2999-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"])
     @pytest.mark.parametrize("with_body", [False, True])

@@ -4,6 +4,7 @@ from markdown_it.token import Token
 
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import headings as _headings
+from agent_toolkit._common import markdown_headings as _markdown_headings
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
 _COMMENT_HEADING = "ユーザーコメント"
@@ -126,9 +127,11 @@ def same_user_comment(left: str, right: str) -> bool:
 
 def quotes_user_comment(text: str, comment: str) -> bool:
     _prefix, body = _body_parts(text)
-    section = _headings.last_h2_section_lines(body, QUOTATION_HEADING)
+    section = [
+        line for name, lines in _markdown_headings.h2_section_bodies(body) if name == QUOTATION_HEADING for line in lines
+    ]
     target = _comparable_lines(frontmatter.normalize_newlines(comment).split("\n"))
-    if section is None or not target:
+    if not target:
         return False
     quoted = [_QUOTE_MARKER.sub("", line, count=1) for line in section]
     width = len(target)

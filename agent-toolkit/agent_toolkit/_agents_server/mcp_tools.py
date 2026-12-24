@@ -21,9 +21,10 @@ from agent_toolkit._agents_server import (
     logging_config,
     manager_types,
     send_retry,
+    tool_arguments,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.mcp_session_tools import register_session_tools
+from agent_toolkit._agents_server.mcp_session_tools import register_session_tools, tool_argument_types
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_start_requests import register_start_request_tools
 from agent_toolkit._agents_server.tool_descriptions import (
@@ -163,9 +164,8 @@ _DELEGATED_INSTRUCTIONS = (
 _MAIN_INSTRUCTIONS = (
     "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
     "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
-    "新規起動は`start`の`mode`で`<役割名>.subagent.md`の定型作業（task）、自由本文の委譲（delegate）、"
-    "読み取り専用の調査（explore）、確定済みの書込（write）、コマンド実行（shell）を選ぶ。"
-    "入力とmodeごとの条件は`start`と各引数の説明が定める。"
+    "新規起動は`start`の`prompt`へ依頼を書く。定型作業は`role`に役割名を、"
+    "読み取りだけの調査・決まった内容の書き込み・コマンドの実行は`role`に`explore`・`write`・`shell`を渡す。"
     "Codexでは新規起動を`start_submit`で受け付け、同じ要求IDを`start_status`へ渡して起動結果を受け取る。\n"
     "終了と結果本文は引数なしの単独コマンド`atk agents wait`で受け取る。"
     "`wait`はsession_idの位置引数を取らず、登録済みsessionの終了を待ち、応答の時点で終了したsessionの結果を返す。"
@@ -218,14 +218,8 @@ register_start_request_tools(mcp)
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True),
     structured_output=True,
 )
-async def transfer_ownership(
-    predecessor_session_id: Annotated[
-        str | None, Field(description="前任の会話ID。省略してsession_idを渡すと孫を引き取る。")
-    ] = None,
-    session_id: Annotated[
-        str | None, Field(description="対象のsession_id。前任のみを指定した場合はその子をすべて引き取る。")
-    ] = None,
-) -> dict[str, Any]:
+@tool_argument_types(tool_arguments.TRANSFER)
+async def transfer_ownership(predecessor_session_id: str | None = None, session_id: str | None = None) -> dict[str, Any]:
     return await direct_context.current().transfer(predecessor_session_id, session_id)
 
 

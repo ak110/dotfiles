@@ -233,13 +233,23 @@ def test_full_table_of_a_hundred_judged_candidates_is_printed(tmp_path: pathlib.
     assert len(run("candidates", "--all").encode()) < output_file.AUTO_SAVE_THRESHOLD_BYTES
 
 
+def test_long_or_wrapped_judgment_is_kept_in_full_and_shortened_in_table(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run
+) -> None:
+    _write_awi_file(notes, _name(1))
+    run("candidates")
+    text = "理由\n" + "長" * selection.TEXT_LIMIT
+    _judge(run, tmp_path, {_name(1): text})
+    line = _line(run("candidates", "--all"), _name(1))
+    assert "理由 長" in line and line.endswith("…")
+    assert text.replace("\n", " ") in (runner.root() / "selection.json").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(
     ("bad", "reason"),
     [
         ({_name(9): "候補でないWI"}, "候補の表にない"),
         ({_name(3): "割り当て済みのWI"}, "候補の表にない"),
-        ({_name(1): "長" * (selection.TEXT_LIMIT + 1)}, "文字以内"),
-        ({_name(1): "1行目\n2行目"}, "改行"),
         ([], "JSONオブジェクト"),
     ],
 )

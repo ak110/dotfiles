@@ -41,10 +41,7 @@ async def test_rejections_carry_the_delivery_class(monkeypatch: pytest.MonkeyPat
         manager.sessions[session.session_id] = session
         cases = {
             "unknown session": ({"session_id": _UNKNOWN, "prompt": "続行"}, delivery_class.REJECTED),
-            "prompt and message": (
-                {"session_id": session.session_id, "prompt": "続行", "message": "続行"},
-                delivery_class.REJECTED,
-            ),
+            "no body": ({"session_id": session.session_id}, delivery_class.REJECTED),
         }
         for name, (arguments, expected) in cases.items():
             message = await _rejection(**arguments)

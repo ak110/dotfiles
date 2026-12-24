@@ -86,9 +86,7 @@ def test_append_merge_results(notes: pathlib.Path, tmp_path: pathlib.Path, secon
         ("---\nmerge_branch: fix/result\nstate: inbox\n---\n", "新しい結果", "state"),
         ("---\nowner: other\n---\n", "新しい結果", "owner"),
         ("---\nmerge_branch: null\n---\n", "新しい結果", "merge_branch"),
-        ("---\nmerge_branch: fix/result\n---\n", "反映内容と反映先", "既存の節"),
         ("---\nmerge_branch: [\n---\n", "反映内容と反映先", "frontmatter"),
-        ("", "反映内容と反映先", "既存の節"),
     ],
 )
 def test_reject_invalid_result_append(

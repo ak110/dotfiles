@@ -18,7 +18,8 @@ _POLICY = """### 先行適用
 """
 _VALID = f"# 要求\n\n## 反映内容と反映先\n\n変更する。\n\n{_POLICY}"
 _PLAIN = "# 要求\n\n## 反映内容と反映先\n\n変更する。\n"
-_MISPLACED = f"{_PLAIN}\n## 追記: 指示\n\n{_POLICY}"
+_APPENDED = f"{_PLAIN}\n## 追記: 指示\n\n{_POLICY}"
+_INCOMPLETE = _APPENDED.replace("- 解除: 3.0.0\n", "")
 
 
 @pytest.fixture(name="notes")
@@ -44,14 +45,16 @@ def _run(tmp_path: pathlib.Path, draft: str, *args: str) -> int:
     ("body", "code"),
     [
         (_VALID, 0),
-        (_MISPLACED, 1),
+        (_APPENDED, 0),
+        (f"{_VALID}\n続きの説明。\n", 0),
+        (_INCOMPLETE, 1),
         (_VALID.replace("- 根拠", "- 理由"), 1),
         (f"{_VALID}\n## 追記: 指示\n\n{_POLICY}", 1),
         (f"{_PLAIN}\n```markdown\n{_POLICY}```\n", 0),
         (_PLAIN + "\n" + "".join(f"> {line}\n" for line in _POLICY.splitlines()), 0),
         (f"{_PLAIN}\n## ユーザー発言の逐語引用\n\n{_POLICY}", 0),
     ],
-    ids=["valid", "appendix", "label", "second", "code", "quote", "quotation-section"],
+    ids=["valid", "appendix", "followed", "incomplete", "label", "second", "code", "quote", "quotation-section"],
 )
 @pytest.mark.usefixtures("notes")
 def test_add_rejects_undelivered_policy(
@@ -65,31 +68,57 @@ def test_add_rejects_undelivered_policy(
 def test_edit_and_append_reject_undelivered_policy(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
     path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_PLAIN, source="process-wi")
     before = path.read_bytes()
-    assert _run(tmp_path, f"## 追記: 指示\n\n{_POLICY}", "edit", "entry.md", "--append") == 1
-    assert _run(tmp_path, _MISPLACED, "edit", "entry.md") == 1
+    incomplete = _INCOMPLETE.removeprefix(_PLAIN)
+    assert _run(tmp_path, incomplete, "edit", "entry.md", "--append") == 1
+    assert _run(tmp_path, _INCOMPLETE, "edit", "entry.md") == 1
     assert path.read_bytes() == before
     assert _run(tmp_path, _VALID, "edit", "entry.md") == 0
-    assert _run(tmp_path, _VALID + "\n続きの説明。\n", "edit", "entry.md") == 1
+    assert _run(tmp_path, f"## 追記: 指示\n\n{_POLICY}", "edit", "entry.md", "--append") == 1
     assert _run(tmp_path, "## 処理結果\n\n確かめた。\n", "edit", "entry.md", "--append") == 0
 
 
-def test_saved_misplaced_policy_does_not_block_other_changes(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_MISPLACED, source="process-wi")
+def test_saved_incomplete_policy_does_not_block_other_changes(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_INCOMPLETE, source="process-wi")
     assert _run(tmp_path, "続きの記録。\n", "edit", "entry.md", "--append") == 0
     assert _run(tmp_path, "続きの記録。\n", "edit", "entry.md", "--append") == 0
     assert path.read_text(encoding="utf-8").count("続きの記録。") == 2
-    assert _run(tmp_path, _MISPLACED.replace("変更する", "直す"), "edit", "entry.md") == 0
-    assert _run(tmp_path, _MISPLACED.replace("集計日", "集計時刻"), "edit", "entry.md") == 1
+    assert _run(tmp_path, _INCOMPLETE.replace("変更する", "直す"), "edit", "entry.md") == 0
+    assert _run(tmp_path, _INCOMPLETE.replace("集計日", "集計時刻"), "edit", "entry.md") == 1
 
 
 def test_ineligible_entries_are_checked_once_they_become_eligible() -> None:
     human = {"source": "human"}
-    commented = f"{_MISPLACED}\n## ユーザーコメント\n\n直して。\n"
+    commented = f"{_INCOMPLETE}\n## ユーザーコメント\n\n直して。\n"
     agent = {"source": "process-wi"}
-    assert not provisional.misplaced(human, _MISPLACED)
-    assert not provisional.misplaced(agent, commented)
-    assert provisional.misplaced({**human, "detailed": True}, _MISPLACED, (human, _MISPLACED))
-    assert provisional.misplaced(agent, _MISPLACED, (agent, commented))
+    assert not provisional.undeliverable(human, _INCOMPLETE)
+    assert not provisional.undeliverable(agent, commented)
+    assert provisional.undeliverable({**human, "detailed": True}, _INCOMPLETE, (human, _INCOMPLETE))
+    assert provisional.undeliverable(agent, _INCOMPLETE, (agent, commented))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _VALID,
+        _APPENDED,
+        f"{_VALID}\n続きの説明。\n",
+        f"{_PLAIN}\n### 先行適用\n- 解除: 3.0.0\n* **指示**: 集計日を\n  書く\n根拠：誤報を防ぐ\n- 対象: `agent-toolkit`\n",
+    ],
+    ids=["last-in-first-section", "appendix", "followed", "free-order"],
+)
+def test_policy_is_delivered_wherever_it_is_written(tmp_path: pathlib.Path, body: str) -> None:
+    metadata = {"target_repo": _REPO, "type": "awi", "state": "processing", "source": "process-wi"}
+    notes = git_repository.init_repository(
+        tmp_path / "notes",
+        files={
+            "2026/12/20261223-000000-001.md": frontmatter.serialize_frontmatter(
+                metadata, "\n" + body.replace("対象: target_repo", "対象: agent-toolkit")
+            )
+        },
+        commit_message="投入",
+    )
+    (policy,) = provisional.current(notes, "").values()
+    assert (policy.basis, policy.rule, policy.release) == ("誤報を防ぐ", "集計日を書く", "3.0.0")
 
 
 @pytest.mark.parametrize(

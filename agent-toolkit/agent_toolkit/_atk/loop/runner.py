@@ -214,7 +214,7 @@ def release_inherited_locks(fd_directory: pathlib.Path = pathlib.Path("/proc/sel
 
 
 def _is_orchestrator(arguments: supervisor_records.LaunchArguments) -> TypeGuard[supervisor_records.OrchestratorArguments]:
-    return arguments.get("model_type") == "orchestrate"
+    return arguments.get("step") == "orchestrate"
 
 
 class AgentsOperations:

@@ -646,7 +646,7 @@ session解放要求にも同じ観点（配布ファイルの存在は受信側�
 ### プロンプトキャッシュの保持期間
 
 `share/claude_settings_json_managed.json`の`promptCacheTtl`・`subagentPromptCacheTtl`だけではSDKで開始するagents_serverのsessionに効かない。
-このため`claude_options.py`がenvとsettings.envへ`mode`ごとの値を渡し、user・project設定のenvが上書きするためCLIの最優先settings層にも置く。
+このため`claude_options.py`がenvとsettings.envへ起動の種類ごとの値を渡し、user・project設定のenvが上書きするためCLIの最優先settings層にも置く。
 軽量起動は要求の間隔の中央値が6.3秒で300秒を超える間隔が516件中1件だけのため、書き込み単価の低い5分にする。
 通常起動は配下のサブエージェントへ`subagentPromptCacheTtl`が届かず5分で書くため1時間を指定し、1時間は5分より相対費用が4.45パーセント低い。
 届かない原因は公開資料から特定できていない。

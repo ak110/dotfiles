@@ -67,7 +67,7 @@ pyfltr: allow-comment
 _KNOWN_ROLES = tuple(sorted({*_STAGES, _LANE_ROLE}, key=len, reverse=True))
 _LANE_PREFIX = re.compile(r"^(?:[a-z0-9]+-)*lane-[0-9a-z-]*?-(?=[a-z])")
 _INPUT_LINE = re.compile(r"^(?P<key>[^:\s][^:]{0,40}):[ \t]*(?P<value>.*)$")
-_PREMISE_KEYS = ("検証結果の返却原本", "review_contract", "受理済みの完成条件証拠", "CI記録", "rewrite_map", "計画", "WI記録")
+_PREMISE_KEYS = ("検証結果の返却原本", "受理済みの完成条件証拠", "CI記録", "rewrite_map", "計画", "WI記録")
 _INHERITED_KEYS = ("対象HEAD", "レビュー基準", "レビュー種別", *_PREMISE_KEYS)
 _REVIEW_INPUT_KEYS = frozenset({*_INHERITED_KEYS, "round", "レーン識別子", "対象HEAD引継ぎ"})
 _WI_NAME = re.compile(r"\b(\d{8}-\d{6}-\d{3}\.md)\b")

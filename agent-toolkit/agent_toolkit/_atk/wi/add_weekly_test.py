@@ -11,7 +11,7 @@ from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import mcp_environment, session_review
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS, question_message
+from agent_toolkit._testing.wi_bodies import question_message
 
 _REPO = "github.com/test/package"
 _STORAGE = sync.Storage(local_only=True)
@@ -58,7 +58,7 @@ def test_weekly_result_uwi_records_slot(notes, monkeypatch, question_type, repor
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, "research@2026-11-22")
     labels = ("推奨の提案を全て採用", "回答欄に書いた提案IDだけ採用", "全て見送る")
     message = (
-        f"---\nrun_skill_report: true\n---\n# 提案一覧\n\n提案\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+        "---\nrun_skill_report: true\n---\n# 提案一覧\n\n提案\n\n## 背景\n\n一覧が長い。"
         if report
         else question_message(
             "提案をどう扱いますか？",

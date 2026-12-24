@@ -302,7 +302,7 @@ _upstream = UpstreamSessions(UPSTREAM_HOST, UPSTREAM_PORT)
 
 
 def _read_secret(path):
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         return f.read().strip()
 
 
@@ -312,7 +312,7 @@ def _new_id(prefix, nbytes=24):
 
 def _load_store():
     try:
-        with open(STORE_FILE, "r", encoding="utf-8") as f:
+        with open(STORE_FILE, encoding="utf-8") as f:
             data = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         data = {}
@@ -776,7 +776,7 @@ class Handler(BaseHTTPRequestHandler):
 <input type="hidden" name="code_challenge_method" value="{esc(method)}">
 <input type="hidden" name="resource" value="{esc(resource)}">
 <p><button type="submit" style="padding:8px 24px">承認する</button></p>
-</form></body></html>""".encode("utf-8")
+</form></body></html>""".encode()
         # dotfilesでの変更: form-actionを外した。Chromiumは承認後の多段のOAuthリダイレクトにもform-actionを適用し、
         # Geminiの接続が承認から先へ進まなくなるため。
         self.send_response(200)

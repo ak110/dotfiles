@@ -38,6 +38,7 @@ _RESPOND_NAMESPACE_DEFAULTS = {
     "issue_file": None,
     "response_file": None,
     "no_response_reason_file": None,
+    "decision": None,
     "decision_file": None,
 }
 

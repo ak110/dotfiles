@@ -9,7 +9,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
@@ -95,19 +94,8 @@ def test_noninteractive_merge_awi_replacement(tmp_path, capsys, state, directive
 
 
 class TestEditBodyFile:
-    @pytest.mark.parametrize(
-        ("source", "answer", "material", "accepted"),
-        [
-            ("agent", "", "", False),
-            ("agent", "", "ユーザーにしか決められない点: 表示順\nエージェントが代われない理由: ", False),
-            ("agent", "", UWI_DECISION_FIELDS, True),
-            ("agent", "回答済み", "", True),
-            ("", "", "", True),
-        ],
-    )
-    def test_edit_decision_fields_require_only_unanswered_questions_with_source(
-        self, tmp_path, monkeypatch, capsys, source, answer, material, accepted
-    ):
+    @pytest.mark.parametrize(("source", "answer"), [("agent", ""), ("agent", "回答済み"), ("", "")])
+    def test_edit_replaces_legacy_question_and_keeps_answer(self, tmp_path, monkeypatch, source, answer):
         notes = _setup_notes(tmp_path)
         metadata = "target_repo: github.com/example/foo\ntype: uwi\nquestion_type: yes-no"
         if source:
@@ -115,19 +103,15 @@ class TestEditBodyFile:
         path = _write_uwi_entry(notes, "uwi-001.md", frontmatter=metadata, answer=answer)
         original = path.read_text(encoding="utf-8")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        body = f"表示順は日付順でよいか？\n\n## 判断材料\n\n{material}"
+        body = "表示順は日付順でよいか？\n\n## 背景\n\n一覧が長い。"
 
         with pytest.raises(SystemExit) as result:
             atk.main(_edit_body_args(tmp_path, path.name, body), home=tmp_path)
 
         saved = path.read_text(encoding="utf-8")
-        assert result.value.code == (0 if accepted else 1)
-        if accepted:
-            assert body.strip() in saved
-            assert saved.split(uwi.ANSWER_MARKER)[1] == original.split(uwi.ANSWER_MARKER)[1]
-        else:
-            assert "エージェントが代われない理由:" in capsys.readouterr().err
-            assert saved == original
+        assert result.value.code == 0
+        assert body in saved
+        assert saved.split(uwi.ANSWER_MARKER)[1] == original.split(uwi.ANSWER_MARKER)[1]
 
     @pytest.mark.parametrize("question_type", ["choice", "post-approval"])
     def test_uwi_question_and_scope_update_preserves_answer(
@@ -199,7 +183,6 @@ class TestEditBodyFile:
     @pytest.mark.parametrize(
         "message",
         [
-            f"変更後\n\n{uwi.ANSWER_HEADING}\n記入済みの回答\n",
             f"変更後\n\n{uwi.ANSWER_MARKER}\n",
             "---\nquestion_type: invalid\n---\n\n変更後",
             "---\nquestion_type: choice\nchoices:\n---\n\n変更後",

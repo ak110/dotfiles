@@ -262,7 +262,7 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         name="start",
         arguments={
             "cwd": str(caller.cwd),
-            "subagent_md_path": role,
+            "role": role,
         },
     )
     owner = dataclasses.replace(caller, environment=environment, connection_id=None, host_process=None)

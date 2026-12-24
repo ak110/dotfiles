@@ -43,7 +43,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
-from agent_toolkit._atk.wi.add_validation import check_agent_awi_sections
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
@@ -129,9 +128,6 @@ def _validate_entry(name: str, raw_text: str) -> BatchEntry:
         _wi_repo.resolve_repo_id_or_raise(target_repo, warn_non_origin=True)
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(Check.MISTAKE.explain(f"AWI本文が実質空です: {name}"), next_action="本文を記入して再投入する")
-    check_agent_awi_sections(
-        body, frontmatter, entry_type=str(entry_type), source=None, intake_name=name, allow_legacy=True, check_layout=False
-    )
     return BatchEntry(original_name=name, raw_text=raw_text, frontmatter=frontmatter, body=body)
 
 
@@ -716,9 +712,10 @@ def cmd_add_batch(
         if (
             entry.original_name in saved_names
             and entry.frontmatter["type"] == WI_TYPE_AWI
-            and _provisional.misplaced(entry.frontmatter, entry.body)
+            and _provisional.undeliverable(entry.frontmatter, entry.body)
         ):
             _outcome.report_warning(
-                f"{saved_names[entry.original_name]}の`### 先行適用`は、位置か書式が誤っているためどの担当にも配られない",
+                f"{saved_names[entry.original_name]}の`### 先行適用`は、"
+                "要る項目が欠けているか2つ以上あるため、どの担当にも配られない",
                 next_action=_provisional.FORMAT_GUIDANCE,
             )

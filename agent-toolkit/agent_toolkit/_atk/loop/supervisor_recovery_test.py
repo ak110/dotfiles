@@ -235,7 +235,7 @@ def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
 
     def served(key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         queries.append(key)
-        assert arguments["mode"] == "delegate" and arguments["model_type"] == "orchestrate"
+        assert arguments["step"] == "orchestrate" and "role" not in arguments
         session_id = created.setdefault(key, f"orch-{len(created) + 1}")
         return supervisor_records.Launch("started", session_id) if ready else supervisor_records.Launch("pending")
 

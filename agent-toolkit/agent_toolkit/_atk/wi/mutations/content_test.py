@@ -140,24 +140,6 @@ def test_record_preservation_assertion_detects_dependency_body_loss(
         test_public_append_survives_following_updates(tmp_path, monkeypatch, capsys, "dependencies")
 
 
-def test_edit_refuses_incomplete_body_without_style_warning(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "entry.md", body=AGENT_AWI_BODY, source="test")
-    before = path.read_bytes()
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-    with pytest.raises(SystemExit) as result:
-        atk.main(_edit_body_args(tmp_path, "entry.md", "本文\u2014{{未記入}}"), home=tmp_path)
-    assert result.value.code == 1
-    error = capsys.readouterr().err
-    assert "未置換のプレースホルダー" in error
-    assert "表記診断" not in error
-    assert path.read_bytes() == before
-
-
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_edit_accepts_colloquial_and_dash_without_warnings(
     tmp_path: pathlib.Path,
@@ -529,55 +511,19 @@ def test_agent_environment_rejects_malformed_user_comment_structure(
 
 
 @pytest.mark.parametrize("agent", [True, False])
-@pytest.mark.parametrize(
-    ("message", "accepted"),
-    [
-        ("## 完成条件\n\n1. 追記した条件", False),
-        ("## 追記: 完成条件の訂正\n\n1. 追記した条件", True),
-        ("## 処理結果\n\n記録", True),
-        ("本文だけの追記\n\n## 完成条件\n\n後ろの見出し", True),
-    ],
-)
-def test_append_rejects_leading_heading_of_existing_section(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    agent: bool,
-    message: str,
-    accepted: bool,
+@pytest.mark.parametrize("heading", ["完成条件", QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
+def test_append_accepts_heading_of_existing_section(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, agent: bool, heading: str
 ) -> None:
     notes = _setup_notes(tmp_path)
-    body = "# 題名\n\n## 完成条件\n\n1. 元の条件\n\n## 追記: 完成条件の訂正\n\n1. 前の追記"
-    path = _write_awi_file(notes, "fb.md", body=body)
-    original = path.read_bytes()
+    path = _write_awi_file(notes, "fb.md", body=f"# 題名\n\n## {QUOTATION_HEADING}\n\n> 元の発言\n\n## 完成条件\n\n1. 元の条件")
     if agent:
         monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(_edit_body_args(tmp_path, "fb.md", message, append=True), home=tmp_path)
+        atk.main(_edit_body_args(tmp_path, "fb.md", f"## {heading}\n\n追記した行", append=True), home=tmp_path)
 
-    assert (exc_info.value.code == 0) is accepted
-    if not accepted:
-        assert path.read_bytes() == original
-        err = capsys.readouterr().err
-        assert "「## 完成条件」は本文の既存の節と同じ" in err
-        assert "## 追記:" in err and "--body-file" in err
-
-
-@pytest.mark.parametrize("saved", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
-@pytest.mark.parametrize("appended", [QUOTATION_HEADING, FORMER_QUOTATION_HEADING])
-def test_append_treats_both_quotation_headings_as_the_same_section(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], saved: str, appended: str
-) -> None:
-    notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "fb.md", body=f"# 題名\n\n## {saved}\n\n> 元の発言")
-    original = path.read_bytes()
-    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(_edit_body_args(tmp_path, "fb.md", f"## {appended}\n\n> 追記した発言", append=True), home=tmp_path)
-
-    assert exc_info.value.code == 1
-    assert path.read_bytes() == original
-    assert "本文の既存の節と同じ" in capsys.readouterr().err
+    assert exc_info.value.code == 0
+    text = path.read_text(encoding="utf-8")
+    assert "1. 元の条件" in text and text.endswith(f"## {heading}\n\n追記した行")

@@ -16,7 +16,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import add_validation, constants, frontmatter, uwi_thread
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.mutations import entry_edit
-from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing.serve_app_support import _serve_app
 from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -211,9 +210,9 @@ def test_own_question_keeps_separately_written_question() -> None:
 
 
 @pytest.mark.parametrize("make", [_report, _post_approval])
-def test_report_title_must_keep_report_prefix(make: Callable[[int], tuple[str, uwi_thread.Thread]]) -> None:
+def test_report_title_regains_report_prefix(make: Callable[[int], tuple[str, uwi_thread.Thread]]) -> None:
     question_type, thread = make(1)
     stored = thread.render()
     data: dict[str, object] = {"type": "uwi", "question_type": question_type}
-    with pytest.raises(WebInputError, match="報告: "):
-        entry_edit.normalize_thread_edit(data, data, stored, stored.replace("# 報告: 通知\n", "# 通知\n", 1))
+    edited = stored.replace("# 報告: 通知\n", "# 直した通知\n", 1)
+    assert uwi_thread.parse(entry_edit.normalize_thread_edit(data, data, stored, edited)).title == "報告: 直した通知"

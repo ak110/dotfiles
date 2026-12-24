@@ -12,12 +12,11 @@ from typing import Any
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
 from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._common import private_notes, storage_locations, task_documents
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
-from agent_toolkit._plan import related_wis, review_contract
+from agent_toolkit._plan import related_wis, wi_originals
 lazy from agent_toolkit._atk import managed_temp
 
 
@@ -527,41 +526,17 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     return planned | recorded
 
 
-def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.Path, str]]:
-    names = exec_review_wi_names(params)
-    if original := params.get("評価用WI原本"):
-        try:
-            if not pathlib.Path(original).is_absolute() or "\n" in original:
-                raise ValueError(Check.MISTAKE.explain("一覧ファイル1件の絶対パスが必要"))
-            originals = material_paths("評価用WI原本", original)
-            return review_contract.read_wi_originals(originals[0], names)
-        except ValueError as error:
-            raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
-    else:
-        if not names:
-            return {}
-        selected, missing = wi_entries.read_named_entries(
-            private_notes.default_private_notes(storage_locations.home()),
-            [(name, name) for name in sorted(names)],
-            target_repo=None,
-        )
-        if missing:
-            raise _material_error("WI記録", f"AWI本文を取得できません: {', '.join(missing)}")
-        return {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
-
-
 def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     _check_review_bases(params)
-    if "評価用WI原本" in params:
-        exec_review_originals(params)
-    else:
-        exec_review_wi_names(params)
-    value = params.get("review_contract", "")
-    if value:
-        try:
-            review_contract.contract_text(value)
-        except (OSError, ValueError) as error:
-            raise _material_error("review_contract", str(error)) from error
+    names = exec_review_wi_names(params)
+    if not (original := params.get("評価用WI原本")):
+        return
+    try:
+        if not pathlib.Path(original).is_absolute() or "\n" in original:
+            raise ValueError(Check.MISTAKE.explain("一覧ファイル1件の絶対パスが必要"))
+        wi_originals.check_wi_originals(material_paths("評価用WI原本", original)[0], names)
+    except ValueError as error:
+        raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
 
 
 def reader_fit_targets(value: str) -> list[str]:

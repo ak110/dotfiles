@@ -58,8 +58,6 @@ YES_NO_CHOICES = ("はい", "いいえ")
 _USER_KINDS = ((AUTHOR_USER, KIND_ANSWER), (AUTHOR_USER, KIND_QUESTION))
 """ユーザーの投稿の種類。問いはユーザー自身が作った質問の1件目にだけ置ける。  pyfltr: allow-comment"""
 
-_SOURCE_MARK = re.compile(r"\[出所: (?:なし|ユーザー要件: [^\s\]][^\]]*)\]\s*\S.*", re.DOTALL)
-
 _RESERVED_LINE = re.compile(r"^\s*(?:<!--\s*atk-uwi-|<!-- ユーザーはこの行以降に回答を追記する -->)", re.MULTILINE)
 
 
@@ -415,6 +413,25 @@ def parse_choices(raw: object) -> tuple[Choice, ...]:
     return tuple(choices)
 
 
+def _one_line(text: str) -> str:
+    """表題と標識の行に収めるため、折り返した文を1行にする。  pyfltr: allow-comment"""
+    return " ".join(line.strip() for line in text.splitlines() if line.strip())
+
+
+_TITLE_LIMIT = 200
+
+
+def split_title(body: str) -> tuple[str, str]:
+    """本文から、表題（最初の見出しか最初の行）と残りの本文を分ける。  pyfltr: allow-comment"""
+    first, _separator, rest = body.strip().partition("\n")
+    title = re.sub(r"^#{1,6}\s+", "", first).strip()
+    rest = rest.strip("\n")
+    if len(title) <= _TITLE_LIMIT:
+        return title, rest
+    # 表題に収まらない1行目は、入力を失わないよう全文を本文の先頭に残す。  pyfltr: allow-comment
+    return title[: _TITLE_LIMIT - 1] + "…", (title + "\n\n" + rest).strip("\n")
+
+
 QUESTION_KEYS = frozenset(("question", "choices", "reason", "verification", "body", "title", "frontmatter", "question_type"))
 
 
@@ -435,7 +452,7 @@ def question_input_from_json(
 ) -> tuple[QuestionInput, dict[str, object], str | None]:
     """質問の入力（JSON）を読み、入力・frontmatterの追加の値・回答形式を返す。
 
-    検査のうち出所と確かめ方の要否は保存時（`validate_question`）が行う。
+    検査のうち尋ねる理由と確かめ方の要否は保存時（`validate_question`）が行う。
     pyfltr: allow-comment
     """
     try:
@@ -468,8 +485,8 @@ def question_input_from_json(
     if not isinstance(body, str):
         raise WebInputError(Check.MISTAKE.explain("bodyは文字列で指定してください"), next_action="bodyへ問いの背景を文章で書く")
     title = fields.get("title")
-    if title is not None and (not isinstance(title, str) or not title.strip() or "\n" in title.strip()):
-        raise WebInputError(Check.MISTAKE.explain("titleは1行の文字列で指定してください"), next_action="titleを1行にするか省く")
+    if title is not None and not isinstance(title, str):
+        raise WebInputError(Check.MISTAKE.explain("titleは文字列で指定してください"), next_action="titleを文字列にするか省く")
     reason = fields.get("reason")
     verification = fields.get("verification")
     for key, value in (("reason", reason), ("verification", verification)):
@@ -484,7 +501,7 @@ def question_input_from_json(
             reason=reason.strip() if isinstance(reason, str) else None,
             verification=verification.strip() if isinstance(verification, str) else None,
             body=body,
-            title=title.strip() if isinstance(title, str) else None,
+            title=_one_line(title) if isinstance(title, str) else None,
         ),
         dict(raw_frontmatter),
         question_type,
@@ -495,10 +512,7 @@ def validate_question(
     question: QuestionInput, *, require_grounds: bool, fixed_choices: Sequence[str] | None = None
 ) -> QuestionInput:
     """問いの投稿を検査する。固定の選択肢があれば置き換える。  pyfltr: allow-comment"""
-    if "\n" in question.question:
-        raise WebInputError(
-            Check.MISTAKE.explain("問いは1文（1行）で書いてください"), next_action="背景はbodyへ移し、questionを1文にする"
-        )
+    question = dataclasses.replace(question, question=_one_line(question.question))
     reject_reserved_markup(question.body, what="質問の本文")
     if fixed_choices is not None:
         labels = [choice.label for choice in question.choices]
@@ -517,39 +531,30 @@ def validate_question(
     return question
 
 
-SOURCE_MARK_NEXT_ACTION = (
-    "`agent-toolkit:confirm-with-user`の「確認要否の判定」で根拠を確かめる。確定した事実と採用済みWIを調べ、"
-    "既決なら適用し、技術案の了承や担当が補った完成条件は自分で見直す。"
-    "ユーザーの目的・外部仕様・選好・認可を変えるなら「[出所: ユーザー要件: 出典と変更点]」、"
-    "過去の判断によらない問いなら「[出所: なし]」を理由の先頭に付ける。書けなければUWIにせず判断と結果を報告する"
-)
-
-
-def verification_next_action(omitted: str) -> str:
-    """確かめ方の書き方の案内。省く時の書式だけが、JSONの項目と旧形式の行で違う。  pyfltr: allow-comment"""
-    return (
-        "確かめ方には、ユーザーが環境の状態を確かめて答える問いなら、環境ごとにそのまま貼り付けて実行できるコマンドと"
-        f"各選択肢に当たる出力を、状態を確かめずに答えられる問い（選好・判断・認可）なら`{omitted}`と書く"
-        "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
-    )
-
-
 def require_grounds_fields(reason: str | None, verification: str | None) -> None:
-    """尋ねる理由（出所の印付き）と確かめ方がある質問だけを保存させる。
+    """尋ねる理由と確かめ方がある質問だけを保存させる。書き方は問わない。
 
     起草者が規範を読まずに保存しても、状態を尋ねる問いに確認手順を書く要件がこの拒否で届く（2026-12-08、
     手順のないUWIにユーザーが「確認手順も書いて。ユーザーに無駄に考えさせないで。」と回答した）。
     pyfltr: allow-comment
     """
-    if not reason or _SOURCE_MARK.fullmatch(reason.strip()) is None:
+    if not reason or not reason.strip():
         raise WebInputError(
-            Check.MISTAKE.explain("尋ねる理由（reason）に出所の印と説明が必要です"),
-            next_action=SOURCE_MARK_NEXT_ACTION,
+            Check.MISTAKE.explain("尋ねる理由（reason）が必要です"),
+            next_action=(
+                "`agent-toolkit:confirm-with-user`の「確認要否の判定」で根拠を確かめる。既決なら適用し、"
+                "技術案の了承や担当が補った完成条件は自分で見直す。ユーザーだけが決める事項なら、その理由をreasonに書く。"
+                "書けなければUWIにせず判断と結果を報告する"
+            ),
         )
     if not verification or not verification.strip():
         raise WebInputError(
             Check.MISTAKE.explain("確かめ方（verification）が必要です"),
-            next_action=verification_next_action("不要（<理由>）"),
+            next_action=(
+                "ユーザーが環境の状態を確かめて答える問いなら、環境ごとにそのまま貼り付けて実行できるコマンドと"
+                "各選択肢に当たる出力を、状態を確かめずに答えられる問い（選好・判断・認可）なら、確かめる操作が要らない理由を書く"
+                "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
+            ),
         )
 
 
@@ -576,26 +581,19 @@ def new_question_thread(question: QuestionInput, *, now: datetime.datetime | Non
 
 
 def new_report_thread(body: str, *, now: datetime.datetime | None = None, question: QuestionInput | None = None) -> Thread:
-    """`# 報告:`などの表題で始まる報告の本文から、1件目の投稿を作る。
+    """報告の本文から、最初の見出しか行を表題とする1件目の投稿を作る。
 
     `question`を渡すと、報告の本文を背景に持つ問い（事後承認）にする。
     pyfltr: allow-comment
     """
-    lines = body.strip("\n").split("\n")
-    title_line = lines[0].strip() if lines and lines[0].startswith("# ") else None
-    if title_line is None:
-        raise WebInputError(
-            Check.MISTAKE.explain("報告の1行目は表題（# ）で始める"),
-            next_action="本文の1行目を`# 報告: <要点>`にして保存し直す",
-        )
-    rest = "\n".join(lines[1:]).strip("\n")
+    title, rest = split_title(body)
     reject_reserved_markup(rest, what="報告の本文")
     post = (
         dataclasses.replace(question_post(question, now=now), body=rest)
         if question is not None
         else Post(id=new_id(), author=AUTHOR_AGENT, kind=KIND_REPORT, at=now_iso(now), body=rest)
     )
-    return Thread(title=title_line.removeprefix("# ").strip(), posts=(post,))
+    return Thread(title=title, posts=(post,))
 
 
 def user_post(body: str, *, now: datetime.datetime | None = None) -> Post:

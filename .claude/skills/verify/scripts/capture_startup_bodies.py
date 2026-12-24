@@ -8,7 +8,7 @@ agent-toolkitのpytestのfixture（`agents_server_isolation`、`engine_env`な�
 
 - hook: SessionStart（Claude Codeの`startup`・`compact`、Codexの`startup`）とUserPromptSubmitの追加本文
 - `atk run-skill`: 偽の`claude`・`codex`が受け取る目的文と、その起動入力で開始したSessionStartの追加本文
-- agents_serverの公開`start`: 全役割のtask起動と、delegate・explore・writeをclaude・codexで起動した本文
+- agents_serverの公開`start`: 全役割の起動と、役割のない起動・explore・writeをclaude・codexで起動した本文
 
 採取した本文と検査の結果は環境変数`VERIFY_OUT`のディレクトリへ保存し、不成立の参照があれば一覧を添えて失敗する。
 試験の一時パスは試験の終了で消えるため、参照の検査は各試験の中で行う。
@@ -294,30 +294,20 @@ def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
             ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
         ).stdout.strip()
         wi = tmp_path / "20260101-000000-001.md"
-        condition = "実行レビューへの起動本文を採取できる。"
         wi.write_text(
             "---\ntype: awi\nsource: fix\nstate: processing\ntarget_repo: github.com/example/verify\n---\n\n"
             "# 起動本文の採取\n\n## 反映内容と反映先\n- 起動前の入力照合を通す。\n\n"
-            f"## 完成条件\n- {condition}\n",
+            "## 完成条件\n- 実行レビューへの起動本文を採取できる。\n",
             encoding="utf-8",
         )
         originals = tmp_path / "wi-originals.json"
         originals.write_text(json.dumps({wi.name: str(wi)}), encoding="utf-8")
-        contract = tmp_path / "review-contract.md"
-        contract.write_text(
-            "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
-            "| --- | --- | --- | --- | --- |\n"
-            f"| {wi.name} | 2 | 主要完成状態 | 起動前の入力照合を通す。 | 反映内容1 |\n"
-            f"| {wi.name} | 1 | 補足条件 | {condition} | 完成条件1 |\n",
-            encoding="utf-8",
-        )
         values.update(
             {
                 "レビュー基準": "WI",
                 "WI記録": f"対象WI: {wi.name}",
                 "開始時のHEAD": head,
                 "評価用WI原本": str(originals),
-                "review_contract": str(contract),
             }
         )
     if role == "reader-fit-review":
@@ -369,24 +359,24 @@ async def test_task_start_body(tmp_path, monkeypatch, record_body, engine, role)
         record_body,
         engine,
         f"start-task-{role}-{engine}",
-        subagent_md_path=str(ROLES_DIR / f"{role}{task_documents.TASK_DOCUMENT_SUFFIX}"),
-        extra_params=_task_inputs(role, tmp_path),
+        role=role,
+        params=_task_inputs(role, tmp_path),
     )
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.parametrize("engine", sorted(CANDIDATES))
-@pytest.mark.parametrize("mode", ["delegate", "explore", "write"])
+@pytest.mark.parametrize("role", [None, "explore", "write"])
 @pytest.mark.asyncio
-async def test_free_start_body(tmp_path, monkeypatch, record_body, engine, mode):
+async def test_free_start_body(tmp_path, monkeypatch, record_body, engine, role):
     await _start_and_record(
         tmp_path,
         monkeypatch,
         record_body,
         engine,
-        f"start-{mode}-{engine}",
-        mode=mode,
+        f"start-{role or 'delegate'}-{engine}",
+        role=role,
         prompt="検証用の依頼",
-        model_type="chores",
-        whole_contract=mode == "delegate",
+        step="chores",
+        whole_contract=role is None,
     )

@@ -134,7 +134,7 @@ def question_body(body: str, now: datetime.datetime) -> str:
             uwi_thread.Choice(ACCEPT_CHOICE, "AWIとして登録し、内容を確かめて実装と検証へ進めます。"),
             uwi_thread.Choice(DECLINE_CHOICE, "このUWIを却下し、取り込みません。"),
         ),
-        reason="[出所: なし] 信頼する作成者の一覧にない作成者の投稿を取り込むかは、リポジトリの所有者が決めます。",
+        reason="信頼する作成者の一覧にない作成者の投稿を取り込むかは、リポジトリの所有者が決めます。",
         verification="不要（出所のURLで投稿を読んで判断できる問いのため）",
         body=background,
         title=title,

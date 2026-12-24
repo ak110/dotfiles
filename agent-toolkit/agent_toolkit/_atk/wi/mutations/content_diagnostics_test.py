@@ -125,7 +125,7 @@ class TestEditBodyFile:
         assert add_exit.value.code == 1
         filename = f"{_FIXED_DT:%Y%m%d-%H%M%S}-001.md"
         assert not list(notes.rglob("*.md"))
-        assert "UWIの質問の冒頭が空です" in capsys.readouterr().err
+        assert "UWIの本文が空です" in capsys.readouterr().err
 
         path = _write_uwi_entry(notes, filename)
         original = path.read_bytes()
@@ -134,7 +134,7 @@ class TestEditBodyFile:
 
         assert edit_exit.value.code == 1
         captured = capsys.readouterr()
-        assert "UWIの質問の冒頭が空です" in captured.err
+        assert "UWIの本文が空です" in captured.err
         assert "Traceback" not in captured.err
         assert path.read_bytes() == original
 

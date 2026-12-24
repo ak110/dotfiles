@@ -32,7 +32,7 @@
 
 ## 起動
 
-`agents_server`の`start`で`subagent_md_path`に`ui-ux-review`を指定して起動する。
+`agents_server`の`start`で`role`に`ui-ux-review`を指定して起動する。
 
 ## 画面・通知の変更（画面差分）と既存判定の照合
 

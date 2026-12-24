@@ -10,31 +10,35 @@ from typing import Any, Literal
 
 import pydantic
 from agent_toolkit._agents_server import launch_requests
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import agents_server_tools, session_registry
 from agent_toolkit._common.next_action import ActionableError
 
 
 class PromptRequest(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     kind: Literal["inputs", "initial", "continuation"]
-    subagent_md_path: str | None = None
+    role: str | None = pydantic.Field(None, validation_alias=pydantic.AliasChoices("role", "subagent_md_path"))
     session_id: str | None = None
     history_file: str | None = None
     cwd: str | None = None
     instruction: str | None = None
-    extra_params: dict[str, str] | None = None
+    params: dict[str, Any] | None = pydantic.Field(None, validation_alias=pydantic.AliasChoices("params", "extra_params"))
     prompt: str | None = None
+
+
+def _named_inputs(request: PromptRequest) -> dict[str, str] | None:
+    return agents_server_tools.canonical_arguments({"params": request.params}).get("extra_params")
 
 
 def generate(request: PromptRequest) -> dict[str, Any]:
     if request.kind == "inputs":
-        if not request.subagent_md_path or request.model_fields_set - {"kind", "subagent_md_path"}:
-            raise ValueError("入力案内はkindにinputsを指定し、subagent_md_pathへ役割名か役割文書の絶対パスだけを渡す")
-        return {"kind": request.kind, **launch_requests.task_document_inputs(request.subagent_md_path)}
+        if not request.role or request.model_fields_set - {"kind", "role"}:
+            raise ValueError("入力案内はkindにinputsを指定し、roleへ役割名か役割文書の絶対パスだけを渡す")
+        return {"kind": request.kind, **launch_requests.task_document_inputs(request.role)}
     if request.kind == "initial":
-        if not request.subagent_md_path or any((request.session_id, request.history_file, request.instruction, request.prompt)):
-            raise ValueError("初回はsubagent_md_pathとextra_params、作業場所が確定していればcwdを指定する")
-        prompt = launch_requests.builtin_task_prompt(request.subagent_md_path, request.extra_params or {}, cwd=request.cwd)
+        if not request.role or any((request.session_id, request.history_file, request.instruction, request.prompt)):
+            raise ValueError("初回はroleとparams、作業場所が確定していればcwdを指定する")
+        prompt = launch_requests.builtin_task_prompt(request.role, _named_inputs(request) or {}, cwd=request.cwd)
     else:
         if request.cwd is not None:
             raise ValueError("cwdは初回の起動本文を作る時だけ指定する")
@@ -58,16 +62,16 @@ def generate(request: PromptRequest) -> dict[str, Any]:
                 raise ValueError("history_fileはpromptとfollowup_promptsを保持するJSONオブジェクトが必要")
             history = session_registry.LaunchInfo.from_record(payload)
             cwd = payload.get("cwd", "")
-        if request.subagent_md_path:
+        if request.role:
             if history.prompt:
-                raise ValueError("保持済みの役割とsubagent_md_pathは同時に指定しない")
-            document = launch_requests.resolve_task_document_path(request.subagent_md_path)
+                raise ValueError("保持済みの役割とroleは同時に指定しない")
+            document = launch_requests.resolve_task_document_path(request.role)
             history = session_registry.LaunchInfo(prompt=f"{document}の手順を実行せよ。")
         prompt = launch_requests.continuation_prompt(
             history.prompt,
             prompt=request.prompt,
             instruction=request.instruction,
-            extra_params=request.extra_params,
+            extra_params=_named_inputs(request),
             cwd=cwd,
         )
     return {"kind": request.kind, "prompt": prompt}
@@ -91,7 +95,7 @@ def _request(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Promp
         parser.error(guidance)
     if (named_role is None) == (args.positional_role is None):
         parser.error(f"役割は位置引数か --role の一方に指定する。{guidance}")
-    return PromptRequest(kind="inputs", subagent_md_path=named_role if named_role is not None else args.positional_role)
+    return PromptRequest(kind="inputs", role=named_role if named_role is not None else args.positional_role)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -100,10 +104,10 @@ def main(argv: list[str] | None = None) -> int:
         description=(
             (__doc__ or "") + " 入力名と説明の所在は --kind inputs <役割名> か --role <役割名> --kind inputs で確認する。"
             "役割名の代わりに役割文書の絶対パスも使える。要求JSONではkindをinputs、initial、continuationから選ぶ。"
-            "要求JSONのinputsはsubagent_md_pathに役割名か役割文書の絶対パスを指定する。"
-            "initialはsubagent_md_pathと任意のextra_paramsを指定する。"
-            "continuationはsession_idまたはhistory_fileの一方を指定し、instructionとextra_params、またはpromptを指定する。"
-            "session_idとhistory_fileは併用できず、保持済みの役割があるcontinuationへsubagent_md_pathは指定できない。"
+            "要求JSONのinputsはroleに役割名か役割文書の絶対パスを指定する。"
+            "initialはroleと任意のparamsを指定する。"
+            "continuationはsession_idまたはhistory_fileの一方を指定し、instructionとparams、またはpromptを指定する。"
+            "session_idとhistory_fileは併用できず、保持済みの役割があるcontinuationへroleは指定できない。"
             "CI表の検索ではhistory_fileに保存された絶対cwdを使う。cwdを持たないか空の記録は対象作業ツリーから呼び出す。"
             "このCLIは委譲先を起動しない。initialとcontinuationはstartまたは既存の委譲手段へ渡す本文を返す。"
         ),
