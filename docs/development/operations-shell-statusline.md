@@ -25,7 +25,7 @@ dotfilesのcheckoutで、`tag` に検証するReleaseのタグを指定して実
   for asset in claude-statusline-x86_64-unknown-linux-gnu claude-statusline-x86_64-pc-windows-msvc.exe; do
     gh attestation verify "$asset" --repo ak110/dotfiles \
       --signer-workflow ak110/dotfiles/.github/workflows/ci.yaml \
-      --source-digest "$source_sha"
+      --source-digest "$source_sha" --limit 1000
   done
 )
 ```
@@ -49,11 +49,12 @@ Releaseが指すコミットを`gh release view`の`targetCommitish`で得て、
   for asset in atk-launcher-x86_64-unknown-linux-musl atk-launcher-x86_64-pc-windows-msvc.exe; do
     gh attestation verify "$asset" --repo ak110/dotfiles \
       --signer-workflow ak110/dotfiles/.github/workflows/ci.yaml \
-      --source-digest "$source_sha"
+      --source-digest "$source_sha" --limit 1000
   done
 )
 ```
 
+同じバイナリは複数のコミットの来歴を持つため、`--limit`で全件を取得し、Releaseのコミットの来歴と照合する。
 両方の検証が成功したことを出力で確かめる。
 
 ## mypyのキャッシュの旧設定の解除
