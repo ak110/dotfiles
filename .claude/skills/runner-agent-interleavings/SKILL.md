@@ -71,7 +71,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
   実行中のturnへ足した追送だけは、受け取った後、記録へ書く前に止まる場合と、書いたが応答する前に止まる場合も表す。
-  この2場面は、追送が実行中のturnへ届くまでturnを続け、届いた回数が0に近ければ失敗する。
+  この3場面は、追送が実行中のturnへ届くまでturnを続け、届いた回数が0に近ければ失敗する。
   起動と交代の依頼が記録に入る前に止まる場合は表せない。
   この時、起動と交代は失敗を返し、交代は前の会話へ戻す（`runner_test.py`が確かめる）。
   会話の記録もClaudeの形だけである。
@@ -131,7 +131,7 @@ uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
   期待する失敗は性質2である。
 - `serve-late-replacement`: 後から届いた交代を、次のrunnerに任せずに始める。
   期待する失敗は性質8である。
-- `fail-on-close`: エンジンの停止が期限を過ぎたら、残りを止められるかを見ずに例外で終わる。
+- `fail-on-close`: エンジンの停止が失敗したら、残りを止められるかを見ずに例外で終わる。
   期待する失敗は性質5である。
 
 交代で終わるrunnerの後を、資格情報を渡されたrunnerが常駐より先に継ぐことは、プロセスをまたぐ待ちなので範囲の外である（`agents_db_test.py`と`runner_replacement_test.py`が確かめる）。
