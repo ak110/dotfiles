@@ -426,7 +426,7 @@ async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _Scre
     await expect(page.locator("[data-starting]")).to_have_count(0)
 
 
-_UPDATE_FAILED = re.compile("更新情報を取得できません。|一部の情報を更新できません。")
+_UPDATE_FAILED = re.compile("(取得|更新)できません。")
 _SET_VISIBILITY = """state => {
   Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
   Object.defineProperty(document, 'hidden', {configurable: true, get: () => state === 'hidden'});
