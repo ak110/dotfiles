@@ -71,7 +71,8 @@ auto modeの検証は、検査ごとに担当する契約だけを確かめる�
 ## ルールの配置と配送
 
 全エージェントへ常に読み込ませる規範ファイルは持たない。
-知識境界として、条文の本文は入口と手順書が持ち、hookは所在を示すだけ、`agents_server`は役割文書と`agent-toolkit/skills/delegate/references/subagent.md`から節を切り出して宣言された資料を入れるだけで、内容を判定しない。
+知識境界として、条文の本文は入口と手順書が持ち、hookは所在だけを示す。
+`agents_server`は、役割文書の本文、宣言された資料、`agent-toolkit/skills/delegate/references/subagent.md`から切り出した節を入れるだけで、内容を判定しない。
 
 委譲先の判定で`AGENT_TOOLKIT_DELEGATED_SESSION`に加えて`AGENT_TOOLKIT_OWNER_SESSION`も見るのは、Codex backendがstatuslineの判定のために子のApp Serverから前者を除くためである。
 子のApp Serverへ前者を渡す案は、Claudeの委譲先の中で起動したCodexの委譲先がstatuslineでClaudeの委譲先と誤判定されるため採らない。
@@ -228,7 +229,7 @@ Codex 0.163.0では、App Serverの`plugin/list` RPCもlocal marketplaceの新�
 この上流のcache寿命の不整合は[openai/codex#31383](https://github.com/openai/codex/issues/31383)で0.142.5から0.162.0までの複数のバージョンとOSから報告され、live hookの再読み込みも[openai/codex#36605](https://github.com/openai/codex/issues/36605)などで未解決である。
 そのためdotfiles向けの生成済みhook定義は、バージョン別のキャッシュの外へ先に置く`atk-hook`を使う。
 共有配布物のhook定義は、dotfilesとClaude Codeのcacheを前提にできないため`${PLUGIN_ROOT}`から起動する。
-cache versionの管理表、POSIXとWindowsで元のファイルへつなぐ処理、ファイル同期は設けない。
+cache versionの管理表、キャッシュを配布元のファイルへリンクでつなぐ処理（POSIXとWindowsの両方）、ファイル同期は設けない。
 
 ### 通常整理
 

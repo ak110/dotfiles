@@ -38,7 +38,7 @@
 
 成果物の品質基準は`agent-basics/skills/`へ置き、toolkitの側からは品質のスキルと自身の運用の契約を参照する。
 常駐のhook、MCP、ホームディレクトリ向けの運用の規範は、toolkitの側に置く。
-basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で、marketplaceに載せる内容は、toolkitと同じ`marketplace.json`のagent-basicsのエントリを編集する。
+basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で、marketplaceに載せる内容は、`.claude-plugin/marketplace.json`のagent-basicsのエントリを編集する。
 `version`と`description`の同期は`.claude/skills/agent-toolkit-edit/references/distribution.md`「生成物の同期」に従う。
 未対応フィールドによる導入失敗を防ぐため、toolkitのClaudeの依存配列は`.claude-plugin/plugin.json`だけに保ち、Agent Pluginsのルートマニフェストへは複製しない。
 

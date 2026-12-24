@@ -40,7 +40,7 @@ continuations:
   - 検証結果のファイル
   references:
   - review_contract
-  condition: 計画外の認可が更新された場合はreview_contract、前回レビュー後の履歴書換えではrewrite_map、実装か修正の担当の返却を検証結果として使う場合は今回の対象HEADと検証結果のファイルを渡す
+  condition: 計画外の認可が更新された場合はreview_contract、前回レビュー後の履歴書換えではrewrite_map、検証結果が更新された場合は今回の対象HEADと検証結果のファイルを渡す
 startup_documents:
 - agent-toolkit:exec-review/references/reviewer.md
 ---

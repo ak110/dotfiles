@@ -510,6 +510,9 @@ targets = [
     ".chezmoi-source/dot_claude/*/*.md",
     ".chezmoi-source/dot_claude/*/*/*.md",
     ".chezmoi-source/dot_claude/*/*/*/*.md",
+    ".chezmoi-source/dot_claude/*/*.md.tmpl",
+    ".chezmoi-source/dot_claude/*/*/*.md.tmpl",
+    ".chezmoi-source/dot_claude/*/*/*/*.md.tmpl",
     ".claude/skills/*/*.md",
     ".claude/skills/*/*/*.md",
     # `.agents/skills`は`.claude/skills`へのsymlinkであり、pyfltrは実体単位で重複排除して
