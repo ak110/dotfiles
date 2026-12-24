@@ -1,26 +1,12 @@
 import pathlib
 import shutil
-import sys
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._common import network_retry
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU
-
-# 取得する値を送った後、手元が追跡refを更新する前に、同じcloneの別の操作が同じrefを進めた状態を作る。  pyfltr: allow-comment
-_UPLOAD_PACK = """\
-import os, pathlib, subprocess, sys
-
-notes, commit, log = sys.argv[1:4]
-code = subprocess.run(["git", "upload-pack", *sys.argv[4:]]).returncode
-with pathlib.Path(log).open("a") as file:
-    file.write("fetch\\n")
-env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-subprocess.run(["git", "-C", notes, "update-ref", "refs/remotes/origin/main", commit], check=True, env=env)
-sys.exit(code)
-"""
+from agent_toolkit._testing.git_sync_support import REAL_GIT_CPU, interfere_with_fetch
 
 
 @pytest.fixture(name="notes")
@@ -53,10 +39,7 @@ def test_candidates_pull_survives_another_operation_advancing_the_tracking_ref(
     (peer / "peer.md").write_text("peer\n", encoding="utf-8")
     advanced = git_repository.commit_all(peer, "peer")
     git_repository.run_git(peer, "push", "--quiet", "origin", "main")
-    script, log = tmp_path / "upload_pack.py", tmp_path / "fetches.log"
-    script.write_text(_UPLOAD_PACK, encoding="utf-8")
-    words = [pathlib.Path(sys.executable).as_posix(), script.as_posix(), notes.as_posix(), advanced, log.as_posix()]
-    git_repository.run_git(notes, "config", "remote.origin.uploadpack", " ".join(f'"{word}"' for word in words))
+    log = interfere_with_fetch(notes, advanced, "advance")
 
     assert _candidates(tmp_path) == 0
 

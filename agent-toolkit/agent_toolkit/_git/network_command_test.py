@@ -1,13 +1,11 @@
 import itertools
-import pathlib
 import subprocess
-import sys
 
 import pytest
 
 from agent_toolkit._common import network_retry
 from agent_toolkit._git import command
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, git_sync_support
 
 
 @pytest.mark.parametrize(
@@ -128,24 +126,6 @@ def test_retry_preserves_whole_deadline_after_head_probe_or_lock_recovery(tmp_pa
     assert transfers == pytest.approx([8.0, 0.1] if inspection_seconds < 8 else [8.0])
 
 
-# 取得する値を送った後、手元がrefを更新する前に、別の操作を1回だけ割り込ませる。  pyfltr: allow-comment
-_UPLOAD_PACK = """\
-import os, pathlib, subprocess, sys
-
-repo, commit, interference, log = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
-code = subprocess.run(["git", "upload-pack", *sys.argv[5:]]).returncode
-first = not log.exists()
-with log.open("a") as file:
-    file.write("fetch\\n")
-if first and interference == "advance":
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", commit], check=True, env=env)
-elif first:
-    (repo / ".git/refs/remotes/origin/main.lock").touch()
-sys.exit(code)
-"""
-
-
 @pytest.mark.parametrize(
     ("interference", "options", "attempts"),
     [
@@ -164,17 +144,7 @@ def test_fetch_retries_after_losing_the_ref_race(tmp_path, monkeypatch, interfer
     git_repository.run_git(tmp_path, "clone", "--quiet", str(remote), str(repo))
     (remote / "seed").write_text("2", encoding="utf-8")
     advanced = git_repository.commit_all(remote, "2")
-    script, log = tmp_path / "upload_pack.py", tmp_path / "fetches.log"
-    script.write_text(_UPLOAD_PACK, encoding="utf-8")
-    words = [
-        pathlib.Path(sys.executable).as_posix(),
-        script.as_posix(),
-        repo.as_posix(),
-        advanced,
-        interference,
-        log.as_posix(),
-    ]
-    git_repository.run_git(repo, "config", "remote.origin.uploadpack", " ".join(f'"{word}"' for word in words))
+    log = git_sync_support.interfere_with_fetch(repo, advanced, interference)
     lock = repo / ".git/refs/remotes/origin/main.lock"
     recover = command.stale_lock.recover_after_failure
 

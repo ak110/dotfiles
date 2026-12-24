@@ -129,3 +129,38 @@ def reject_pushes(
     hook.chmod(0o755)
     git_repository.run_git(remote, "config", "receive.procReceiveRefs", "refs/heads/main")
     return log
+
+
+_INTERFERED_UPLOAD_PACK = """\
+import os, pathlib, subprocess, sys
+
+repo, commit, interference, log = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
+code = subprocess.run(["git", "upload-pack", *sys.argv[5:]]).returncode
+first = not log.exists()
+with log.open("a") as file:
+    file.write("fetch\\n")
+if first and interference == "advance":
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    git = ["git", "-C", str(repo)]
+    while subprocess.run([*git, "cat-file", "-e", commit], env=env, stderr=subprocess.DEVNULL).returncode:
+        pass
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", commit], check=True, env=env)
+elif first:
+    (repo / ".git/refs/remotes/origin/main.lock").touch()
+sys.exit(code)
+"""
+
+
+def interfere_with_fetch(repo: pathlib.Path, commit: str, interference: str) -> pathlib.Path:
+    """最初のfetchが値を受け取った後、refを更新する前に、別の操作が`origin/main`を変える順序に固定する。  pyfltr: allow-comment
+
+    fetchは、送り手のプロセスの終わりを待ってからrefを更新する。割り込みは、その送り手の終わりに行う。
+    `interference`が`advance`なら`commit`へ進め、それ以外ならrefのロックを置く。
+    返す記録ファイルには、fetchごとに1行を書く。
+    """
+    script, log = repo.with_name(f"{repo.name}-upload-pack.py"), repo.with_name(f"{repo.name}-fetches.log")
+    script.write_text(_INTERFERED_UPLOAD_PACK, encoding="utf-8")
+    python = pathlib.Path(sys.executable).as_posix()
+    words = [python, script.as_posix(), repo.as_posix(), commit, interference, log.as_posix()]
+    git_repository.run_git(repo, "config", "remote.origin.uploadpack", " ".join(f'"{word}"' for word in words))
+    return log
