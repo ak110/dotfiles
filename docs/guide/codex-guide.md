@@ -93,7 +93,7 @@ try {
 ```
 
 `$restartExit`が0でJSON応答の`status`が`restarted`なら成功である。
-失敗して停止したまま同じ保守条件が続く場合は、`codex app-server daemon start`（PowerShell 5.1では上の`restart`を`start`へ置換）で起動し、`status: started`と`codex app-server daemon version`の疎通を確認する。
+失敗して停止したままの場合は、`codex app-server daemon start`（PowerShell 5.1では上の`restart`を`start`へ置換）で起動し、`status: started`と`codex app-server daemon version`の疎通を確認する。
 
 ## フックの信頼確認
 

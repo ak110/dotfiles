@@ -37,6 +37,7 @@ _MUTANT = interleaving_mutants.selected(
         "drain-remains-ignored",
         "drain-never-stops",
         "drain-asks-refused-audit",
+        "drain-drops-accepted-audit",
     ),
 )
 _LIMIT_RELEASE = 86400.0
@@ -162,6 +163,17 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
             return audit
 
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_audit", _MUTANT, forgets_refusal)
+    elif _MUTANT == "drain-drops-accepted-audit":
+
+        def keeps_refusal(real: Any) -> Any:
+            def audit(supervisor: sv.Supervisor, now: float) -> None:
+                refused = supervisor.state.audit_refused_full and supervisor.state.drain is None
+                real(supervisor, now)
+                supervisor.state.audit_refused_full |= refused and supervisor.state.audit_launching
+
+            return audit
+
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_audit", _MUTANT, keeps_refusal)
     elif _MUTANT == "drain-remains-ignored":
 
         def forgetful(real: Any) -> Any:
@@ -282,6 +294,8 @@ def test_audit_after_a_full_refusal_is_settled_by_the_drain(tmp_path: pathlib.Pa
     monkeypatch.setattr(periodic, "JOBS", _JOBS)
     explorer = _DrainExplorer(tmp_path / "supervisor")
     _mock_stage_candidates(explorer, monkeypatch)
+    if _MUTANT == "drain-drops-accepted-audit":
+        _mutate(monkeypatch)
     node = Node(explorer.supervisor.state, World(), ())
     explorer.step(node)
     key = f"audit:{node.state.audit_attempt}"

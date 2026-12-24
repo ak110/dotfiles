@@ -211,6 +211,8 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
   `test_draining_place_stops_exactly_when_the_work_is_done`の`short`で、順に性質15・16・17が破れる。
 - `drain-asks-refused-audit`: 満員で断られたことを忘れる版へ差し替える。
   同じ試験の`short`で性質19が破れる。
+- `drain-drops-accepted-audit`: 次の起動が応答を失っても、満員の印を残す版へ差し替える。
+  `test_audit_after_a_full_refusal_is_settled_by_the_drain`で性質20が破れる。
 
 性質4・5・8だけが破れる変異は作っていない。
 `short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、従量課金の指定の欠落（性質11）は判定に入らない（`wide`で確かめる）。
