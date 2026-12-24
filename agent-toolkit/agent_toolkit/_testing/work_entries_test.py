@@ -6,7 +6,6 @@ from agent_toolkit._testing import work_entries, work_probe
 
 _SCRIPT = """
 import json, sys
-sys.path.insert(0, sys.argv[1])
 
 def listing(size):
     from {module} import {name}
@@ -15,6 +14,7 @@ def listing(size):
 SCENARIOS = {{"{scenario}": listing}}
 {numbers}
 if __name__ == "__main__":
+    sys.path.insert(0, sys.argv[1])
     counts = {{"list": SCENARIOS[sys.argv[2]](int(sys.argv[4]))}}
     print(json.dumps({{"counts": counts, "checks": {{}}}}))
 """
