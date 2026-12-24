@@ -37,6 +37,7 @@ description: >
 
 - 手元の試験は、変更が壊しうると分かっている試験だけを`--no-always-targets`を付けて実行する。
   広い範囲の試験（`make test`など）は手元で実行せず、候補のCIに任せる。
+  共通設定・`conftest.py`・依存を変えて全テストが対象になる時も、手元は代表の試験に絞る。
   並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになるためである。
 - 初回の実行レビューの前に、未commitの差分がない状態で`uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>`を実行し、成功記録をレビューへ渡す。
   この検査は、別の検査や別のHEADの成功では代えられず、依頼文が全体検証をCIに任せていても省けない。
@@ -102,7 +103,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 ## コミットメッセージ方針
 
 commitのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
-共通のメッセージ方針を変えるときはエージェントが読む`<plugin root>/skills/commit-changes/SKILL.md`と、Gitで入力する人が読む`.gitmessage`の両方へ反映する。
+共通のメッセージ方針を変えるときは、`<plugin root>/skills/commit-changes/SKILL.md`、`<plugin root>/skills/process-wi/references/lane.md`「実装」、`.gitmessage`（Gitで入力する人が読む）へ反映する。
 
 ## 文書の語調の診断
 
@@ -114,7 +115,8 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 ## 作業ツリーの準備
 
 dotfilesの`develop`向けの新しいレーンは、取得した`origin/develop`の先端から始める。
-`atk lane create`は手元の`develop`を使うので、一致しない時はそろえてから作る。
+`atk lane create`は手元の`develop`を使うので、遅れていれば`git merge --ff-only origin/develop`で進めてから作る。
+手元が先行している時は、未pushの統合を失わないよう戻さず、その先端から作る。
 CIの結果は待たず、失敗が分かっている時だけ、不具合を並行作業へ広げないよう通常の新規作業を保留する。
 既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
 壊れた変更の取り消しと復旧は、CIの失敗でも、反映したホストが止まった時でも、同じ節に従う（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。

@@ -40,7 +40,6 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 ## 外部MCP経由の作業
 
 Desktop Commanderなどの外部MCP経由で作業するときは、先に`docs/guide/desktop-commander-mcp.md`「AIエージェントからdotfilesを操作する」を読む。
-`atk`の呼び出しでは、環境変数`AI_AGENT=1`と、会話の間は同じ値の`CLAUDE_CODE_SESSION_ID`を設定する。
 
 ## 重要経路
 

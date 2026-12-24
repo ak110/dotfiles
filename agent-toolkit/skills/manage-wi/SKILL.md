@@ -16,6 +16,7 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`を参照する
 ## 主な手順
 
 - **押さえと解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で所有を押さえ、中断や待機設定後は`atk wi return-to-inbox`で戻す。
+  `hold`の項目は押さえられないので、そのまま`atk wi edit`で直し、保留を保つ。
   待ちを付けずに戻す時は、戻す理由と次にすることを`--next-step`で残す。
   レーンへの割り当てでは`atk lane create`が着手し、担当が`atk wi start-processing`で所有を引き継ぐ。
   操作した会話が所有するWIのうち、準備失敗では今回着手した分、`--wi`の縮小では除外分、`atk lane delete`の`--discard`か`--force`では未処置分を`inbox`へ戻す。
@@ -38,6 +39,7 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`を参照する
   - 調査・検討の依頼は、結論（「変更しない」「見送る」を含む）を出した時点で要求を満たしたものとして採用で閉じる。
     それ以外のユーザーの要求を含むWIは、全要求の不採用が承認済みで確定した場合だけ`atk wi reject`で閉じる。
     ユーザーの要求がないWI（選定で基準に当たらなかったツールのWIなど）は、承認を待たず、理由を書いて閉じる。
+    技術的な失敗、入力の不足、外部条件待ちは、不採用の理由にしない。
   別AWIへ統合した元項目は統合先を`depends_on`に置いて完了後に`rm`（未参照時）または`adopt`する。
 
 ## 注意点

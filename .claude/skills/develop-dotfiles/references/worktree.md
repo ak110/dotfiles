@@ -19,7 +19,7 @@
    この一連の操作はサブシェルに閉じ、子コマンドでも同期先を変えない（例は後掲）。
 4. 変更した`atk`を動かす担当とその委譲先・入れ子の操作へ、対象worktreeの`agent-toolkit/scripts/atk`の絶対パスを渡し、`info`のrootで照合する。
    `agents_server`を直接動かすときは親子とも通常の世代登録簿と分ける（下の設定表を参照）。
-5. プロセス終了後にrun-commandsの`finish`で回収し、変更・合成コミットを捨てるときだけ`--discard`を使う。
+5. プロセス終了後に`atk trial-worktree finish <ID> --expected-path <作成先>`で回収し、変更・合成コミットを捨てるときだけ`--discard`を使う。
 
 ## 設定と起動例
 

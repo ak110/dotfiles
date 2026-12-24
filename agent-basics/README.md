@@ -2,7 +2,7 @@
 
 コード・設計・テスト・レビュー・文章の品質基準を、作業に応じて読むスキルとして提供する。
 分野やプロジェクトの種類を問わず使える汎用の品質基準である。
-基本の起動スキルは`agent-basics:writing-standards`と`agent-basics:review-standards`である。
+最初に`agent-basics:quality-principles`を読み、文章を書く時は`agent-basics:writing-standards`、見直す時は`agent-basics:review-standards`を使う。
 事実の主張の調査と検証は`agent-basics:evidence-standards`が扱い、命名・文章チェック・出力メッセージやADRなどの成果物別基準は`agent-basics:writing-standards`の参照資料に統合されている。
 コードと依存パッケージ管理・バージョン番号は`agent-basics:coding-standards`、設計と判断根拠は`agent-basics:design-standards`、テスト設計は`agent-basics:testing-standards`が扱う。
 原因分析と再発防止は`agent-basics:bugfix`、検証の実行と合否判定は`agent-basics:check-execution`、外部資料の取得手順は`agent-basics:fetch-sources`が扱う。
