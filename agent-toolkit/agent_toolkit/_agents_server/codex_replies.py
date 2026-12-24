@@ -29,12 +29,10 @@ from agent_toolkit._agents_server.codex_protocol import (
     _response_turn_id,
 )
 from agent_toolkit._agents_server.delivery_records import before_send_error
-from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.session_errors import KILL_NOT_DELIVERED_NEXT_ACTION
 from agent_toolkit._agents_server.state import SessionState, begin_reply
-from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_usage_limit, delivery_class
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 
 if typing.TYPE_CHECKING:
@@ -58,9 +56,7 @@ def _pre_send_status(session: SessionState, error: BaseException) -> codex_types
 
 
 class CodexRepliesMixin:
-    async def send_message(
-        self: CodexManager, session: SessionState, prompt: str, *, provider_retry: bool = False
-    ) -> codex_types.SendResult:
+    async def send_message(self: CodexManager, session: SessionState, prompt: str) -> codex_types.SendResult:
         validate_prompt(prompt)
         async with self._input_turn_control(session):
             if session.turn_start_ambiguous and not session.turn_id:
@@ -68,17 +64,16 @@ class CodexRepliesMixin:
             if (
                 session.awaiting_auto_resume
                 and not resume_waits.is_observation_preserving_reply(session)
-                and not session.codex_provider_resume_pending
                 and session.pending_result is not None
             ):
                 resume_waits.finalize_pending_result(session, touch=False)
             if session.awaiting_auto_resume and session.pending_result is not None:
-                delivery, status, _ = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
+                delivery, status, _ = await self._start_reply_locked(session, prompt)
                 return {"delivery": delivery, "previous_result": {}, **status}
             if session.terminal:
                 previous_result = self._capture_result(session)
                 previous_turn = session.turn_seq
-                delivery, status, error = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
+                delivery, status, error = await self._start_reply_locked(session, prompt)
                 if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
                     raise error from None
                 result: codex_types.ReplyResult = {
@@ -111,7 +106,7 @@ class CodexRepliesMixin:
                 if outcome == "completed":
                     previous_result = self._capture_result(session)
                     previous_turn = session.turn_seq
-                    delivery, status, error = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
+                    delivery, status, error = await self._start_reply_locked(session, prompt)
                     if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
                         raise error from None
                     return {
@@ -204,8 +199,6 @@ class CodexRepliesMixin:
         self: CodexManager,
         session: SessionState,
         prompt: str,
-        *,
-        provider_retry: bool = False,
     ) -> codex_types.ReplyStart:
         from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
 
@@ -221,7 +214,7 @@ class CodexRepliesMixin:
         prior_turn = session.turn_seq
         session.retention_deadline = None
         try:
-            return await self._start_reply_accepted(session, prompt, provider_retry=provider_retry)
+            return await self._start_reply_accepted(session, prompt)
         finally:
             session.reply_start_pending = False
             if session.turn_seq == prior_turn and session.terminal:
@@ -232,55 +225,19 @@ class CodexRepliesMixin:
         self: CodexManager,
         session: SessionState,
         prompt: str,
-        *,
-        provider_retry: bool = False,
     ) -> codex_types.ReplyStart:
         held = resume_waits.HeldTurn.capture(session)
 
-        switch_needed = self._provider_failure(session) and session.usage_limit_wait_count == 0
-        previous_error = session.pending_result["error"] if session.pending_result is not None else session.error
-        if (
-            switch_needed
-            and isinstance(previous_error, dict)
-            and previous_error.get("codexErrorInfo") == "usageLimitExceeded"
-            and not isinstance(previous_error.get("usageLimit"), dict)
-        ):
-            limit = await run_file_operation(codex_usage_limit.from_thread, session.session_id)
-            switch_needed = not should_wait("codex", limit.limit_type if limit else None)
-        if session.codex_provider_resume_pending:
-            resume_waits.finalize_pending_result(session, touch=False)
-        previous_status = session.status
-        switched = False
         stage = "acquire_client"
         try:
-            if switch_needed:
-                session.status = "starting"
-                session.touch()
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
-            if switch_needed:
-                stage = "switch_provider"
-                reason = await self._switch_provider(session, client)
-                switched = reason is None
-                if not switched or session.interrupt_requested:
-                    if held is not None and not session.interrupt_requested:
-                        resume_waits.finalize_pending_result(session)
-                    elif not session.interrupt_requested:
-                        session.status = previous_status
-                    session.touch()
-                    failure = before_send_error(stage, reason or "切替中に中断を要求された")
-                    return "reply_failed", {**_reply_status(session), "error": failure}, None
-            writer_session_id = self._writer_session_ids.get(session.session_id)
-            if not switched:
-                stage = "thread/resume"
-                client, writer_session_id = await self._resume_thread_reconnecting(session, client)
+            stage = "thread/resume"
+            client, writer_session_id = await self._resume_thread_reconnecting(session, client)
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
         except asyncio.CancelledError:
             if held is not None:
                 held.restore(session)
-            elif switch_needed:
-                session.status = previous_status
-                session.touch()
             raise
         except codex_resume_state.IncompatibleResumeError as exc:
             if held is not None:
@@ -296,9 +253,6 @@ class CodexRepliesMixin:
         except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
             if held is not None:
                 held.restore(session)
-            elif session.status != previous_status:
-                session.status = previous_status
-                session.touch()
             await self._notify_waiters()
             return "reply_failed", {**_reply_status(session), "error": before_send_error(stage, exc)}, exc
         session.codex_start_requested = False
@@ -316,21 +270,11 @@ class CodexRepliesMixin:
                 await self._fail_stopped_start(session, client, (reply, lookup))
             elif held is not None:
                 held.restore(session)
-            elif switched:
-                session.status = previous_status
-                session.touch()
             raise
         except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
-            if provider_retry and isinstance(exc, JsonRpcResponseError) and exc.method == "turn/start":
-                begin_reply(session, preserve_waits=held is not None)
-                await self._mark_failed(session, exc, followup=True)
-                return "reply_failed", _reply_status(session), exc
             if not self._turn_start_response_is_ambiguous(session, exc):
                 if held is not None:
                     held.restore(session)
-                elif switched:
-                    session.status = previous_status
-                    session.touch()
                 await self._notify_waiters()
                 return "reply_failed", _pre_send_status(session, exc), exc
             begin_reply(session, preserve_waits=held is not None)

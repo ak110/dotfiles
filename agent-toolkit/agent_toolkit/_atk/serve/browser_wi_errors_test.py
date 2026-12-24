@@ -169,7 +169,7 @@ class _GitSyncOperations(_BrowserOperations):
         return wi_operations.Operations.background_sync(self, stop, archive=archive)
 
 
-@pytest.mark.usefixtures("sync_workers")
+@pytest.mark.usefixtures("own_process_tree", "sync_workers")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_git_sync_recovers_open_wi_without_manual_refresh(
     browser: playwright.async_api.Browser,
@@ -193,7 +193,8 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
     changed = git_repository.commit_all(peer, "回線復旧後に取得する差分")
     git_repository.run_git(peer, "push")
 
-    page_ready, link_restored = threading.Event(), threading.Event()
+    page_ready, link_restored, ending, stopped = (threading.Event() for _ in range(4))
+    syncing_at_the_end = git_area / "syncing-at-the-end"
     failures: list[int] = []
     git_run = background_sync.git.run
 
@@ -204,6 +205,12 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
                 failures.append(128)
                 raise subprocess.CalledProcessError(128, args, stderr="Connection reset by peer")
             assert link_restored.wait()
+        if args[0] == "ls-remote" and ending.is_set():
+            held = ["-c", f"alias.hold=!touch '{syncing_at_the_end}'; exec sleep 60", "hold"]
+            try:
+                return git_run(held, *positional, **kwargs)
+            finally:
+                stopped.set()
         return git_run(args, *positional, **kwargs)
 
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path))
@@ -226,9 +233,15 @@ async def test_git_sync_recovers_open_wi_without_manual_refresh(
                 await playwright.async_api.expect(page.locator("#detail-content")).to_contain_text("回線復旧後の本文")
                 await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{second}"]')).to_be_visible()
                 assert git_repository.git_output(tmp_path, "rev-parse", "HEAD") == changed
+                ending.set()
+                async with asyncio.timeout(30):
+                    while not syncing_at_the_end.exists():
+                        await asyncio.sleep(0.05)
             finally:
                 page_ready.set()
                 link_restored.set()
+    # サービスの終わりは同期のスレッドを待たない。残したスレッドは、次の試験の隔離で失敗する。 pyfltr: allow-comment(判断の理由)
+    assert await asyncio.to_thread(stopped.wait, 30)
 
 
 @pytest.mark.asyncio(loop_scope="session")

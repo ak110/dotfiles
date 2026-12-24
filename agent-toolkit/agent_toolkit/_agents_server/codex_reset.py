@@ -78,6 +78,18 @@ class CodexResetMixin:
             task.add_done_callback(self._background_tasks.discard)
         return True
 
+    async def ended_by_connection(self: CodexManager, session: SessionState) -> bool:
+        """続きを送ると、保留した途中の応答が消え、同じ失敗だけが残る。 pyfltr: allow-comment(判断の理由)"""
+        result = session.pending_result
+        if result is None or result["status"] != "failed":
+            return False
+        error = result["error"]
+        limit = await self._read_usage_limit_failure(session, error)
+        if limit is not None:
+            return not should_wait("codex", limit.limit_type) and not await self._auto_reset_configured(session)
+        subscription = session.codex_model_provider in {None, session.codex_subscription_provider}
+        return not subscription and codex_providers.connection_rejected(error)
+
     async def _auto_reset_configured(self: CodexManager, session: SessionState) -> bool:
         if session.codex_model_provider not in {None, session.codex_subscription_provider or "openai"}:
             return False

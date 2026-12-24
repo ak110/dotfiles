@@ -4,7 +4,9 @@ import json
 import logging
 import os
 import pathlib
+import sqlite3
 import threading
+from collections.abc import Generator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -23,7 +25,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import claude_connection, config, config_env
+from agent_toolkit._atk import claude_connection, config, config_env, config_settings
 from agent_toolkit._common import connection_limit, file_lock, payg_spending, runtime_environment, usage_observation
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing import manager_conversation
@@ -268,6 +270,100 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
         await holder
     await finished.wait()
     assert (usage_observation.read_credit_shortage("claude") is not None) is writable
+
+
+_CREDIT_SHORTAGE: dict[str, Any] = {
+    "status": "failed",
+    "error": {"message": "credit balance is too low"},
+    "agent_message": "",
+}
+
+
+def _credits_session(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Path, payg_budget: str) -> state.SessionState:
+    config.save_mutable_settings(
+        {"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n", "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n"}
+    )
+    monkeypatch.setenv(config_settings.config_env_name("claude_payg_weekly_budget_usd"), payg_budget)
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
+    session = state.SessionState("blocked", str(directory), engine="claude", claude_connection="credits", model_type="execute")
+    session.availability_checked = True
+    return session
+
+
+@pytest.fixture(name="_short_lock_wait")
+def _short_lock_wait_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usage_observation, "READ_LOCK_WAIT_SECONDS", 0.05)
+
+
+@contextlib.contextmanager
+def _observation_db(*, blocked: bool) -> Generator[None]:
+    usage_observation.record_credit_shortage("other", 1.0)
+    path = usage_observation.state_dir() / "usage-observations.sqlite3"
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as holder:
+        if blocked:
+            holder.execute("PRAGMA locking_mode=EXCLUSIVE")
+            holder.execute("BEGIN EXCLUSIVE")
+            holder.execute("CREATE TABLE blocking(value)")
+        yield
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend", "_short_lock_wait")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", ["100", "0"])
+@pytest.mark.parametrize("start", ["credit_shortage", "subscription_reset", "credits", "payg"])
+async def test_work_resumes_without_payg_while_observation_db_is_blocked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, budget: str, start: str
+) -> None:
+    session = _credits_session(monkeypatch, tmp_path, budget)
+    with _observation_db(blocked=True):
+        if start == "credit_shortage":
+            assert resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE))
+        elif start == "subscription_reset":
+            session.claude_connection = "subscription"
+            session.claude_subscription_retry_at = 1.0
+        elif start == "payg":
+            session.claude_connection = "payg"
+        async with claude.ClaudeServerManager() as backend:
+            started = AsyncMock(return_value=session)
+            monkeypatch.setattr(backend, "_start_owned_task", started)
+            with contextlib.closing(state.ResumePrompt("続行")) as prompt:
+                resuming = backend.resume(
+                    "blocked",
+                    prompt,
+                    str(tmp_path),
+                    model_type="execute",
+                    subscription_retry_at=session.claude_subscription_retry_at,
+                    existing_session=session,
+                )
+                if start == "payg":
+                    with pytest.raises(ValueError, match="database is locked"):
+                        await resuming
+                    started.assert_not_awaited()
+                    return
+                await resuming
+    assert started.await_args is not None
+    assert started.await_args.kwargs["connection_kind"] == ("credits" if start == "credits" else "subscription")
+
+
+@pytest.mark.usefixtures("agents_server_isolation", "_short_lock_wait")
+@pytest.mark.parametrize(("blocked", "expected"), [(False, ["subscription", "payg"]), (True, ["subscription"])])
+def test_credit_shortage_moves_on_while_observation_db_is_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    blocked: bool,
+    expected: list[str],
+) -> None:
+    session = _credits_session(monkeypatch, tmp_path, "100")
+    kinds = []
+    with _observation_db(blocked=blocked):
+        for _ in range(2):
+            if resume_waits.begin_usage_limit_wait(session, dict(_CREDIT_SHORTAGE)):
+                kinds.append(session.claude_connection)
+                session.claude_connection_failures["subscription"] = "上限"
+                session.claude_connection = "credits"
+    assert kinds == expected
+    assert ("従量課金を除いて" in caplog.text) is blocked
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

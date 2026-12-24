@@ -20,7 +20,7 @@ writes_worktree: true
 
 # UI/UXレビュータスク
 
-固定された`対象HEAD`（dirtyや別HEADなら`atk trial-worktree`を使用）を`127.0.0.1`限定で配信・実描画し、返却前に起動プロセスを必ず終了させる。
+固定された`対象HEAD`（dirtyや別HEADなら、`agent-toolkit:run-commands/references/managed-temp.md`「試行用worktree」に従って作る）を`127.0.0.1`限定で配信・実描画し、返却前に起動プロセスを必ず終了させる。
 `agent-basics:ui-ux-standards`と`agent-basics:review-standards`に基づき操作性・情報設計・アクセシビリティを独立判定してキャプチャーとともに返す。
 入力の`同種の既存画面`のほかにも、似た画面を自分で探して比べる。
 Webの画面では`modern-web-guidance`のガイドも取得して照らし、使えない時は代わりの一次資料で判定して、理由を`記録:`のファイルに残す。
