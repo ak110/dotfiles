@@ -6,7 +6,6 @@ from agent_toolkit._testing.normative_contract import read_trigger_rows
 
 _ROOT = pathlib.Path(__file__).resolve().parent
 _UNCONDITIONAL = re.compile(r"(?:起動時|着手時|起動直後|開始時|受領時)")
-"""起動するたびに必ず成立する、読込表の「時点または条件」の値と読む時機の箇条の条件。"""
 
 
 def test_role_documents_have_no_unconditional_read_rows() -> None:

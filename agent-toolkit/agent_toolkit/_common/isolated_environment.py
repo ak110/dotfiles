@@ -1,11 +1,3 @@
-"""試験の隔離と手動検証の隔離環境が共有する定義。  pyfltr: allow-comment
-
-使う側は`agent_toolkit._testing.isolation`と`scripts/atk_sandbox.py`である。
-
-2つの隔離が同じ変数の集合を同じ配置へ向けるよう、ホームと設定ディレクトリの変数、開発セッションから
-持ち込ませない変数の判定をここに置く。pytestに依存せず、標準ライブラリだけで読める。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -39,9 +31,8 @@ DEVELOPMENT_SESSION_ENVIRONMENT_PREFIXES = (
     "UPDATE_DOTFILES_",
     "DOTFILES_",
 )
-"""開発セッションから試験へ持ち込ませない変数の接頭辞。  pyfltr: allow-comment
-
-名前を列挙すると、新しい変数が出るたびに追記が漏れて試験の結果が実行環境で変わったため、接頭辞で除く。
+"""名前を列挙すると、新しい変数が出るたびに追記が漏れて試験の結果が実行環境で変わったため、接頭辞で除く。
+pyfltr: allow-comment(判断の理由)
 """
 
 DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = ("AI_AGENT", "CURSOR_AGENT")
@@ -50,22 +41,16 @@ INHERITED_ENVIRONMENT_NAMES = frozenset(
     {
         "AGENT_TOOLKIT_RUNTIME_DATA",
         "DOTFILES_IMPACT_LAUNCHES",
-        # CIが性能回帰の試験へ渡す比較の基点と、測った仕事量の記録先。  # pyfltr: allow-comment
         "AGENT_TOOLKIT_PERF_BASE",
         "AGENT_TOOLKIT_WORK_RECORD",
     }
 )
 
 _CREDENTIAL_NAME = re.compile(r"(?:TOKEN|API_?KEY|SECRET|PASSWORD|CREDENTIALS?)$")
-"""接頭辞に当たっても通す認証情報の名前。  pyfltr: allow-comment
-
-試験の結果を変える標識ではなく、実ホストを使う試験が引き継ぐ。
-"""
 
 _INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT)?")
-"""網羅検査を明示して起動する変数。  pyfltr: allow-comment
-
-各網羅検査は既定でskipし、スキルの手順がこの変数を付けて起動するため、除くと検査が実行されなくなる。
+"""各網羅検査は既定でskipし、スキルの手順がこの変数を付けて起動するため、除くと検査が実行されなくなる。
+pyfltr: allow-comment(判断の理由)
 """
 
 

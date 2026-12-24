@@ -11,15 +11,10 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._common.rejection import Check
 
 _DRAFTS: contextvars.ContextVar[dict[pathlib.Path, bytes]] = contextvars.ContextVar("wi-editor-drafts")
-"""エディターで開いた一時ファイルと、開く前の内容。  pyfltr: allow-comment"""
 
 
 @contextlib.contextmanager
 def editor_drafts() -> Generator[None]:
-    """`discard_draft`で消さずに終わった編集内容を残し、その場所を知らせる。
-
-    どの理由で保存できなくても、ユーザーが書いた文章を失わないようにする。  pyfltr: allow-comment
-    """
     drafts: dict[pathlib.Path, bytes] = {}
     token = _DRAFTS.set(drafts)
     try:
@@ -38,7 +33,6 @@ def editor_drafts() -> Generator[None]:
 
 
 def unsynced_next_action(private_notes: pathlib.Path) -> str:
-    """保存先に書いた後の同期の失敗で、同じ本文を重ねて登録させない案内を返す。  pyfltr: allow-comment"""
     return (
         f"`git -C {private_notes} status`と既存の項目を確認する。"
         "重複登録を防ぐため保存先に項目が残っていれば再投入せず`atk wi commit`等で同期する"
@@ -46,7 +40,6 @@ def unsynced_next_action(private_notes: pathlib.Path) -> str:
 
 
 def discard_draft(path: pathlib.Path | None = None) -> None:
-    """保存を終えた編集内容を消す。パスを省くと、開いた全部を消す。  pyfltr: allow-comment"""
     drafts = _DRAFTS.get({})
     for target in [path] if path is not None else list(drafts):
         drafts.pop(target, None)
@@ -61,11 +54,6 @@ def is_existing_dir(path: pathlib.Path) -> bool:
 
 
 def copy_to_tempfile(content: bytes) -> pathlib.Path:
-    """バイト列を`.md`拡張子の一時ファイルへ書き込み、そのパスを返す。
-
-    エディターをロック外で起動する処理（`cmd_edit`など）が、ロック保持下で取得した
-    対象ファイルのスナップショットを一時ファイルへ複製する用途に用いる。
-    """
     path: pathlib.Path | None = None
     try:
         with tempfile.NamedTemporaryFile(mode="wb", suffix=".md", delete=False) as f:
@@ -101,7 +89,6 @@ def collect_message_via_editor(*, strip: bool = True) -> str | None:
         )
         return None
     tmp_path = copy_to_tempfile(b"")
-    # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。
     result = subprocess.run([editor, str(tmp_path)], check=False)
     if result.returncode != 0:
         _outcome.report_failure(

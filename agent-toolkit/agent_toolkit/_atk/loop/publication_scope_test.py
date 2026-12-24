@@ -1,5 +1,3 @@
-"""公開担当の初回登録と、担当を移した後の巡回を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime

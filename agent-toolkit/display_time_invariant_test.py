@@ -1,10 +1,3 @@
-"""人やエージェントに見せる時刻は実行環境ごとの整形関数を通し、表示用の書式を各所で自作しない。
-
-整形関数は、Pythonが`agent_toolkit/_common/display_time.py`、hookが`hooks/display_time.ts`、
-atk serveの画面が`_atk/serve/static/common.js`の`formatDisplayTime`である。
-JSONには時差付きのローカル時刻を使う。外部仕様や照合でUTCを要する箇所だけ理由を記す。  pyfltr: allow-comment
-"""
-
 import pathlib
 import re
 
@@ -75,7 +68,6 @@ _ALLOWED = (
 )
 
 
-# `_PATTERNS`と`_STRFTIME`のいずれかに当たる行が必ず持つ語。全行へ全パターンを当てる時間を省く。  pyfltr: allow-comment
 _CANDIDATE = re.compile(r"strftime|isoformat|toISOString|Intl\.|\.toLocale|%[zZ]|resets_at_iso")
 
 
@@ -89,7 +81,6 @@ def _violations(relative: str, text: str) -> list[str]:
         if _CANDIDATE.search(line) is None:
             continue
         reasons = [label for label, pattern in _PATTERNS if pattern.search(line)]
-        # ファイル名に使えない`:`・`/`・空白を含む書式は表示用とみなす。 pyfltr: allow-comment
         reasons += ["区切り記号付きのstrftime" for match in _STRFTIME.finditer(line) if re.search(r"[:/ ]", match["format"])]
         if reasons and not any(path == relative and word in line for path, word, _reason in _ALLOWED):
             found.append(f"{relative}:{number}: {'、'.join(reasons)}: {line.strip()}")

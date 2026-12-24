@@ -1,8 +1,3 @@
-"""process-loopのサービス化の設定がsystemdとそろう振る舞い。  pyfltr: allow-comment
-
-systemctl・loginctl・スーパーバイザーは偽物で置き換える。
-"""
-
 from __future__ import annotations
 
 import os
@@ -26,8 +21,6 @@ SERVICE_PID = 4200
 
 
 class FakeHost:
-    """systemdのユーザーマネージャー・loginctl・ログインシェルと、スーパーバイザーの稼働の偽物。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
         self.enabled = False
@@ -82,7 +75,6 @@ class FakeHost:
                 self.active = "active"
                 self.service_supervisor = True
             else:
-                # スーパーバイザーがロックを取れずに終了コード0で終わった、または起動に失敗した。  # pyfltr: allow-comment
                 self.active = self.start_state
             return subprocess.CompletedProcess(arguments, 0, "", "")
         if command == "disable":
@@ -161,10 +153,6 @@ def test_saving_true_again_while_the_service_runs_changes_nothing(tmp_path: path
 def test_saving_true_again_restores_what_a_reboot_needs_without_restarting(
     tmp_path: pathlib.Path, host: FakeHost, linger: str, enabled: bool
 ) -> None:
-    """稼働中にlingerかunitの有効化だけが外れていたら、再保存で戻す。  pyfltr: allow-comment
-
-    稼働中のスーパーバイザーは止めない。
-    """
     del tmp_path
     service.enable()
     host.linger, host.enabled = linger, enabled
@@ -188,7 +176,6 @@ def test_an_unreachable_user_manager_is_rejected_before_any_change(
 
 
 def test_a_save_while_another_save_operates_the_service_is_rejected(tmp_path: pathlib.Path, host: FakeHost) -> None:
-    """画面・CLI・SSH先の保存が重なると後の保存は待たずに拒否され、先の保存の値とサービスがそろう。  pyfltr: allow-comment"""
     with service.saving("true"):
         with pytest.raises(ActionableError, match="別の保存"):
             config.save_mutable_settings({service.SETTING: "false"})
@@ -202,7 +189,6 @@ def test_a_save_while_another_save_operates_the_service_is_rejected(tmp_path: pa
 def test_a_slow_start_is_rolled_back_within_the_save_limit(
     tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """スーパーバイザーの待ちは復元の時間を残して打ち切り、保存全体が上限内で終わる。  pyfltr: allow-comment"""
     del tmp_path
     host.service_starts_supervisor = False
     host.start_state = "activating"
@@ -278,7 +264,6 @@ def test_a_rollback_that_fails_reports_both_failures_and_how_to_check(tmp_path: 
 def test_a_failed_save_keeps_an_enabled_but_stopped_service_stopped(
     tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`atk wi process-loop stop`で止めたまま有効なサービスは、保存の失敗で戻した後も止まったまま。  pyfltr: allow-comment"""
     del tmp_path
     service.enable()
     host.active, host.service_supervisor = "inactive", False
@@ -330,7 +315,6 @@ def test_disabling_stops_the_service_and_removes_the_unit(
 def test_disabling_the_autostart_keeps_the_running_service_and_can_be_enabled_again(
     tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """終了待ちで止まるスーパーバイザーが、自分のサービスの中から呼ぶ。  pyfltr: allow-comment"""
     monkeypatch.delenv(storage_locations.STORAGE_ROOT_ENV, raising=False)
     assert _main(tmp_path, "config", "set", service.SETTING, "true") == 0
     before = len(host.systemctl_commands())
@@ -379,7 +363,6 @@ def test_status_line_tells_whether_the_service_is_set_up(tmp_path: pathlib.Path,
 def test_an_unknown_service_state_is_rejected_before_any_change(
     tmp_path: pathlib.Path, host: FakeHost, active: bool, value: str
 ) -> None:
-    """状態の照会がタイムアウトや通信失敗で答えない時は、無効・停止と見なさず、何も変えずに拒否する。  pyfltr: allow-comment"""
     del tmp_path
     service.enable()
     if not active:
@@ -397,7 +380,6 @@ def test_an_unknown_service_state_is_rejected_before_any_change(
 def test_an_environment_override_does_not_change_the_saved_service_setting(
     tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """サービスと連動しない上書きを許さず、保存した値とサービスの状態をそろえる。  pyfltr: allow-comment"""
     del tmp_path
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PROCESS_LOOP_SERVICE", "false")
     config.save_mutable_settings({service.SETTING: "true"})
@@ -420,7 +402,6 @@ _OLD_UNITS = {
 
 @pytest.mark.parametrize("old", _OLD_UNITS.values(), ids=_OLD_UNITS)
 def test_old_unit_waits_for_every_generation(host: FakeHost, monkeypatch: pytest.MonkeyPatch, old: str) -> None:
-    """起動元の`uv run`と待機の子は残ってよく、旧世代が残る間だけ書き換えを待つ。  pyfltr: allow-comment"""
     del host
     service.enable()
     path = service.unit_path()

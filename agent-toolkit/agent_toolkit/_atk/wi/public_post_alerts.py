@@ -57,7 +57,6 @@ def _review_pages(repo: str) -> list[Any]:
 
 
 def _reviews(repo: str) -> list[tuple[str, Row]]:
-    """全PRのレビューを返す。PRごとに取得すると要求が数百回になり、GitHubの一時的な失敗に毎回当たる。  pyfltr: allow-comment"""
     found: list[tuple[str, Row]] = []
     with _fetching(f"graphql repository({repo}).pullRequests.reviews"):
         pulls = [pull for page in _review_pages(repo) for pull in page["data"]["repository"]["pullRequests"]["nodes"]]
@@ -100,7 +99,6 @@ def scan(
     authors: frozenset[str] = frozenset(),
     repair: Callable[[str, Row, dict[str, str]], Row] | None = None,
 ) -> dict[str, str]:
-    # レビューには更新時刻のない応答もある。全ページで世代を比べ、未処理の版だけを照合する。  pyfltr: allow-comment
     current: dict[str, str] = {}
     for key, row in _posts(repo):
         fields = _fields(row)
@@ -153,7 +151,6 @@ def _redact(text: str, terms: tuple[str, ...]) -> str:
 
 
 def _diagnosis(error: Exception, terms: tuple[str, ...]) -> str:
-    """応答の抜粋を含み得るため、型を問わず、伏せてから切り詰める。  pyfltr: allow-comment"""
     text = " ".join(f"{' '.join(getattr(error, '__notes__', ()))} {type(error).__name__}: {error}".split())
     safe = _redact(redact_secrets(text), terms)
     return safe if len(safe) <= _DIAGNOSTIC_CHARS else f"{safe[:_DIAGNOSTIC_CHARS]}…"
@@ -177,7 +174,6 @@ def check(private_notes: Path, now: datetime.datetime) -> bool:
     for name in _REPOS:
         repo = f"ak110/{name}"
 
-        # 状態保存前に止まっても、先に保存された報告を再登録しない。  pyfltr: allow-comment
         receipts: set[str] | None = None
 
         def notify(text: str, repo_id: str = f"github.com/{repo}") -> None:

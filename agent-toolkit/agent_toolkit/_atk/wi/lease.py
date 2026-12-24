@@ -1,27 +1,3 @@
-"""processingのWIの所有を、着手した所有者の記録として扱う。
-
-`atk wi start-processing`はfrontmatterの`owner`へ着手したホスト・所有者の種類・会話・会話のプロセスを書く。
-所有者が終わったと所有者の場所で確かめた項目は、`reconcile`が経緯を本文へ残してinboxへ戻す。
-プロセスを記録できない会話だけは、本文と添付が24時間更新されず、生死を判定できない時に戻す。
-その会話以外で長く処理中の項目と判定できない項目は、`atk status`の要対応でユーザーへ示す（`progress_status`）。
-
-所有者の種類と判定（判定は所有者の場所でだけ行い、別の場所の項目は`other_host`とする。場所は`_atk/place.py`が定める）:
-
-- `delegate`: agents_serverの委譲先（レーンを含む）。登録から消えたら戻す。ただし保持期限の失効で解放された
-  委譲先の起動元が交代で停止したオーケストレーターで、その起動元が稼働中のスーパーバイザーなら継続とする。
-- `process_loop`: スーパーバイザーの会話IDでの着手。スーパーバイザーの記録の会話IDが変われば戻し、
-  同じ会話IDで停止中なら再起動の間に戻さないよう判定できないとする。
-- `conversation`: 対話の会話。着手時に記録した会話のプロセスが終わったら戻す。照会した会話自身の所有は生きているとし、
-  プロセスが変わっていれば記録を更新する（会話の再開での移転）。
-- `user`: エージェント環境でない着手。判定できないとし、戻さない。
-
-旧版が書く`lease`（期限付き）を持つ項目は、旧版と同じ期限と委譲先の消失で戻し、照会した会話自身か
-スーパーバイザーが自分の会話IDのリースを見つけたら`owner`へ移す。旧版は`lease`のない処理中を自動で戻さないため、
-新版の所有を旧版が戻すことはない。`lease`と`owner`を両方持つ項目は、旧版が着手し直した印として`lease`を現在の所有とする。
-エージェントがprocessingの項目を変える操作は、着手した会話か委譲元が`remember`で控えた所有のidを持つ場合だけ`guard`が通す。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -87,8 +63,6 @@ type RegistryState = Literal["running", "terminal", "missing", "unreadable", "re
 
 @dataclasses.dataclass(frozen=True)
 class Observer:
-    """所有者の生死を判定する観測。`sessions`は照会した会話自身のid、`process`はその会話のプロセス。  pyfltr: allow-comment"""
-
     host: str
     sessions: frozenset[str]
     resolve: Callable[[str], RegistryState]
@@ -96,7 +70,6 @@ class Observer:
     alive: Callable[[ProcessIdentity], bool | None] = lambda identity: None
     process: ProcessIdentity | None = None
     delegator: Callable[[str], bool | None] = lambda session: None
-    """委譲先の会話を`send_message`で続けられる委譲元が、このホストで続いているか。不明ならNone。  pyfltr: allow-comment"""
     user: str | None = None
     system: str | None = None
 
@@ -106,12 +79,6 @@ class Observer:
 
 
 _STOPPED = "stopped"
-"""明示の停止で登録を解放した委譲先の状態。agents_serverも破棄済みとして扱う（`service_handoff`）。
-
-保持期限の失効による解放（`retention_expired`）は`send_message`で同じ会話を続けられるため、`released`のまま区別する。
-続けられる委譲元がこのホストで終わったと確かめた時だけ、終了とする（`_released_delegate`）。
-pyfltr: allow-comment
-"""
 
 _ENDED_DELEGATE = {
     "missing": "着手した委譲先の会話がagents_serverの登録から消えた",
@@ -135,14 +102,6 @@ def _delegator_continues(session_id: str) -> bool | None:
 
 
 def _successor(session_id: str) -> tuple[bool | None, str | None]:
-    """委譲先の起動元を登録の`launcher_session_id`でたどり、その会話を続けられる委譲元がこのホストで続いているかと、その会話を返す。
-
-    実行中の起動元は続いているとする。終了済みか保持期限で解放された起動元は、それを続けられる更に上の起動元で決める。
-    明示に停止された起動元は、その起動元が稼働中のスーパーバイザーへ届く場合だけ継続（停止中なら判定しない）とし、
-    届かなければ終わったとする。登録にない起動元は対話の会話として記録したプロセスの存否で決める。
-    スーパーバイザーの会話IDの起動元は、スーパーバイザーが稼働中なら続いているとし、止まっている間は判定しない（再起動の間に戻さない）。
-    pyfltr: allow-comment
-    """
     supervisor, running = _supervisor_state()
     seen = {session_id}
     current = session_id
@@ -175,11 +134,6 @@ def _successor(session_id: str) -> tuple[bool | None, str | None]:
 
 
 def inherited(holder: Holder, sessions: Collection[str]) -> bool:
-    """この場所の委譲先が終わったまま持つ所有を、`sessions`の会話が引き継ぐかを返す。
-
-    終わりは、登録の終端か保持期限の失効による解放とする。引き継ぐのは、起動元をたどって最初に続いている会話で、
-    途中に実行中の委譲先があればその委譲先が引き継ぐ。  pyfltr: allow-comment
-    """
     delegated = holder.kind is Kind.DELEGATE if isinstance(holder, Owner) else holder.delegated
     if not sessions or not delegated or holder.session is None or not holder.place.same(_place.current()):
         return False
@@ -190,7 +144,6 @@ def inherited(holder: Holder, sessions: Collection[str]) -> bool:
 
 
 def _released_delegate(session_id: str, observer: Observer) -> Verdict | None:
-    """保持期限で解放された委譲先のうち、続けられる委譲元が終わったものを終了とする。  pyfltr: allow-comment"""
     if observer.delegator(session_id) is False:
         return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATOR)
     return None
@@ -209,7 +162,6 @@ def _process_alive(identity: ProcessIdentity) -> bool | None:
 
 
 def observer(environ: Mapping[str, str] | None = None) -> Observer:
-    """照会した会話自身を、生きている会話とする。  pyfltr: allow-comment"""
     environment = os.environ if environ is None else environ
     own = delegated_session.current_conversation_session_id(environment)
     process = None
@@ -240,13 +192,8 @@ class Action(enum.Enum):
 class Verdict:
     action: Action
     status: Status
-    """一覧に出す判定。RELEASEは`ended`、UPDATEは照会した会話自身かスーパーバイザーの所有なので`alive`。
-
-    pyfltr: allow-comment
-    """
     reason: str = ""
     owner: Owner | None = None
-    """UPDATEで書き直す所有。  pyfltr: allow-comment"""
 
 
 def _owner_status(owner: Owner, observer: Observer) -> Verdict:
@@ -312,7 +259,6 @@ def processless_conversation(holder: Holder | None) -> bool:
 
 
 def judge(holder: Holder, *, now: datetime.datetime, observer: Observer, updated: datetime.datetime | None = None) -> Verdict:
-    """所有を持つ1件のprocessingの項目を保つか、書き直すか、戻すかと、一覧に出す判定を決める。  pyfltr: allow-comment"""
     if isinstance(holder, Lease):
         return _legacy_status(holder, now=now, observer=observer)
     if not holder.place.same(observer.place):
@@ -340,10 +286,9 @@ class Change:
 @dataclasses.dataclass(frozen=True)
 class Unleased:
     """所有の記録のないprocessingの項目（所有の導入前の着手）と、着手と最終更新のcommitの時刻。
-
     旧版の担当は着手の会話もホストも記録せず、private-notesのcommitも全ホストで同じ作者になる。
     旧版は所有を照合せずに確定できるため、まだ処理中なら戻して別の担当が着手し直すと二重に処理する。
-    稼働を判定できる記録がないため自動では戻さない。  pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
 
     name: str
@@ -367,7 +312,6 @@ def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dic
             text = normalize_newlines(path.read_bytes().decode("utf-8"))
         except OSError:
             continue
-        # 照会のたびに全項目を読むため、本文だけに語がある項目は解析しない。  # pyfltr: allow-comment
         if WI_STATE_PROCESSING not in text.partition("\n---\n")[0]:
             continue
         parsed = parse_frontmatter(text)
@@ -378,7 +322,6 @@ def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dic
 def _commit_times(
     private_notes: pathlib.Path, paths: list[pathlib.Path]
 ) -> dict[str, tuple[datetime.datetime | None, datetime.datetime]]:
-    """項目ごとに、最後の着手のcommitと最後のcommitの時刻を返す。  pyfltr: allow-comment"""
     relative = [path.relative_to(private_notes).as_posix() for path in paths]
     names = {path.name for path in paths}
     result = _git_command.run(
@@ -410,10 +353,8 @@ def _commit_times(
 
 
 def starts_since(private_notes: pathlib.Path, since: float) -> dict[str, float] | None:
-    """`since`（UNIX時刻）以降に着手のcommitがある項目と、その最後の時刻を返す。履歴を読めなければNone。
-
-    パスで絞ると、該当するcommitが少ない項目では全履歴の差分を調べて時間切れになるため、期間と件名だけで絞る。
-    pyfltr: allow-comment
+    """パスで絞ると、該当するcommitが少ない項目では全履歴の差分を調べて時間切れになるため、期間と件名だけで絞る。
+    pyfltr: allow-comment(判断の理由)
     """
     result = _git_command.run(
         ["log", f"--since=@{int(since)}", "--grep=^chore: start processing ", "--format=%x1e%ct", "--name-only", "-z", "HEAD"],
@@ -480,7 +421,6 @@ def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Obser
 
 
 def _plan(private_notes: pathlib.Path, entries: _Entries, *, now: datetime.datetime, observer: Observer) -> list[Change]:
-    """未commitの編集がある項目は書き換えず、次の照会へ回す。  pyfltr: allow-comment"""
     edited = _uncommitted(private_notes, [path for path, _ in entries])
     changes = []
     for path, data in entries:
@@ -500,7 +440,6 @@ def _plan(private_notes: pathlib.Path, entries: _Entries, *, now: datetime.datet
 
 
 def statuses(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer) -> dict[str, tuple[Holder, Status]]:
-    """processingの項目ごとに、所有と一覧に出す判定を返す（書き換えない）。  pyfltr: allow-comment"""
     found: dict[str, tuple[Holder, Status]] = {}
     for path, data in _processing(private_notes):
         holder = holder_of(data)
@@ -566,7 +505,6 @@ def _commit_message(changes: list[Change]) -> str:
 def _reconcile(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer, storage: _wi_sync.Storage) -> Result:
     entries = list(_processing(private_notes))
     if _plan(private_notes, entries, now=now, observer=observer):
-        # 書き換えは同期を伴い、項目の状態も変わりうるため読み直す。  # pyfltr: allow-comment
         result = _apply_changes(private_notes, now=now, observer=observer, storage=storage)
         entries = list(_processing(private_notes))
     else:
@@ -598,11 +536,6 @@ def reconcile(
     observer: Observer,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
 ) -> Result | None:
-    """所有者が終わった項目を戻し、照会者自身の所有の記録を更新する。所有の記録のない項目は戻さずに`unleased`で返す。
-
-    呼出元の読取を止めないよう、同期や競合の失敗は警告して`None`を返す。次の呼出が同じ判定をやり直す。
-    pyfltr: allow-comment
-    """
     try:
         result = _reconcile(private_notes, now=now, observer=observer, storage=storage)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
@@ -621,8 +554,6 @@ def reconcile(
 
 
 def unleased_guidance(items: Iterable[Unleased]) -> tuple[str, str] | None:
-    """所有の記録のない項目を示す文と、判断と戻し方を示す次の操作を返す。項目がなければ`None`。  pyfltr: allow-comment"""
-
     def stamp(value: datetime.datetime | None) -> str:
         return format_display_time(value) if value is not None else "不明"
 

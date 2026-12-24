@@ -1,5 +1,3 @@
-"""CI待機の主題別テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -24,7 +22,6 @@ from agent_toolkit._testing.wait_ci_support import (
 class TestSuccessAndFailurePaths:
     def test_all_success_returns_exit_success(self, capsys):
         assert _run_wait(lambda _s: [_run()]) == wait_ci.EXIT_SUCCESS
-        # CI成功の直後に、続くリリースの判定の条文の所在を示す。 pyfltr: allow-comment
         assert _next_action(capsys.readouterr().err) == (
             "公開を担当しているなら、続くリリースの判定と公開後の操作を"
             "`agent-toolkit:publish-changes/SKILL.md`「プロジェクト固有の公開後の操作とリリース」で決める"
@@ -33,7 +30,6 @@ class TestSuccessAndFailurePaths:
 
 @pytest.mark.parametrize("registration_grace", [0.0, 60.0])
 def test_invalid_failed_job_id_returns_monitoring_error(registration_grace, capsys):
-    """登録中と通常待機のどちらでも、不正な失敗IDを監視不能として返す。"""
     calls = 0
 
     def jobs(_run_record):
@@ -55,7 +51,6 @@ def test_invalid_failed_job_id_returns_monitoring_error(registration_grace, caps
     [("sha", "b" * 40), ("run_ids", [99]), ("reported_failures", ["invalid"]), ("reported_failures", True)],
 )
 def test_wait_sha_rejects_incompatible_failure_record(tmp_path, capsys, field, value):
-    """対象の異なる記録や不正な失敗集合から待機を再開しない。"""
     record = tmp_path / "failure.json"
     _write_test_baseline(record)
     payload = json.loads(record.read_text(encoding="utf-8"))
@@ -75,7 +70,6 @@ def test_wait_sha_rejects_incompatible_failure_record(tmp_path, capsys, field, v
 def test_main_resumes_after_reported_failure_and_returns_all_failures(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], forge: str, mode: str, follow: bool
 ) -> None:
-    """同じ引数で再開し、既報失敗の再通知を省き新規失敗と全体終了を順に受け取る。"""
     record = tmp_path / "wait.json"
     if mode == "baseline":
         _write_test_baseline(record)
@@ -277,7 +271,6 @@ class TestRegistrationGrace:
         assert _run_wait(run_list_fn, registration_grace=100.0) == wait_ci.EXIT_SUCCESS
 
     def test_no_runs_after_grace_returns_no_runs(self):
-        """登録猶予経過後もrun 0件なら EXIT_NO_RUNS。成功への誤変換を防ぐ。"""
         assert _run_wait(lambda _s: [], registration_grace=5.0, timeout=900.0) == wait_ci.EXIT_NO_RUNS
 
     def test_timeout_before_grace_elapses(self):
@@ -406,7 +399,6 @@ class TestPollingCompletion:
         assert calls["n"] >= 4
 
     def test_job_failure_from_run_registered_after_grace_is_detected(self):
-        """猶予後に登録されたrunも対象shaの実行であるため待機対象へ加え、その失敗を検出する。"""
         calls = {"n": 0}
         fetched_job_run_ids: list[int] = []
 
@@ -524,12 +516,6 @@ class TestGhErrorHandling:
 
 
 class TestSupersededCancelledRuns:
-    """同じworkflow名・同じcommitへ重複登録され、後続runへ置き換えられて打ち切られたrunの扱いを検証する。
-
-    保証する契約は、打ち切られた残骸runを成否判定の対象へ含めないことと、
-    そのrunを期待run集合へ残したまま欠落待機を継続しないこととする。
-    """
-
     def _superseded_pair_dispatch(self, final_conclusion: str):
         calls = {"n": 0}
 
@@ -545,12 +531,10 @@ class TestSupersededCancelledRuns:
         return _fn
 
     def test_superseded_cancelled_run_does_not_block_success(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """後続runが成功した入力を成功と判定し、期待run集合の欠落待機を発生させない。"""
         assert _run_wait(self._superseded_pair_dispatch("success"), registration_grace=1.0) == wait_ci.EXIT_SUCCESS
         assert "期待run集合の一部が取得結果から欠落" not in capsys.readouterr().err
 
     def test_superseded_cancelled_run_keeps_later_failure(self) -> None:
-        """後続runが失敗した入力は従来どおり失敗と判定する。"""
         assert _run_wait(self._superseded_pair_dispatch("failure"), registration_grace=1.0) == wait_ci.EXIT_CI_FAILED
 
     def test_single_cancelled_run_still_follows_later_commits(self) -> None:

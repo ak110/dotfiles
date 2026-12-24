@@ -17,7 +17,6 @@ def question_json(
     body: str = "",
     **extra: Any,
 ) -> str:
-    """`atk wi add --question-file`へ渡す質問の入力（JSON）を返す。  pyfltr: allow-comment"""
     import json
 
     data: dict[str, object] = {
@@ -34,7 +33,6 @@ def question_json(
 
 
 def question_message(question: str = "どの案を選びますか？", choices: tuple[str, ...] = ("A", "B"), **extra: Any) -> str:
-    """`add_entries`へ渡す質問のUWIの本文（スレッド形式）を返す。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import uwi_thread
 
     frontmatter = extra.pop("frontmatter", None)

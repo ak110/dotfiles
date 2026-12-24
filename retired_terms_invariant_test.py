@@ -1,16 +1,3 @@
-"""撤去した名称と是正した定義の無い呼称が、許容箇所の外のGit追跡ファイルへ現れないことを検査する。
-
-撤去を規範本文の置換だけで伝えると、過去のセッション記録、終了済みのWI、旧形式の計画およびコミットメッセージに残る
-旧名や定義の無い呼称を読んだ書き手が、同じ語を現行の文書へ書き戻す。書き戻しをこのテストの失敗として検出する。
-
-名称を撤去するときと、正式名を持つ対象を指していた定義の無い呼称を是正したときは、
-`_RETIRED_TERMS`へその語、正式名または置き換え先および許容箇所を1件加える。
-許容箇所は現行の読み取り互換を定める箇所（旧名の定数、その互換を説明する文、旧形式の基準文書、
-旧形式を読む互換テスト）と、外部の固定文言を原文で引用する箇所に限る。
-互換と固定文言の引用を定めない箇所を許容すると、その箇所への書き戻しを検出できない。
-走査対象は`git grep`が扱うGit追跡ファイルの作業ツリー上の内容とし、隠しディレクトリも含める。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -26,11 +13,8 @@ _ROOT = pathlib.Path(__file__).resolve().parent
 @dataclasses.dataclass(frozen=True)
 class _AllowedLocation:
     path_pattern: str
-    """リポジトリ相対パスへ`PurePosixPath.match`で一致を判定するパターン。"""
     line_substring: str | None = None
-    """指定した場合は、この文字列を含む行だけを許容する。"""
     line_exact: str | None = None
-    """指定した場合は、この行だけを許容する。"""
 
     def allows(self, path: str, line: str) -> bool:
         if not pathlib.PurePosixPath(path).match(self.path_pattern):
@@ -47,22 +31,18 @@ class _RetiredTerm:
     allowed: tuple[_AllowedLocation, ...]
 
 
-# 命名の是正で撤去した語のうち、旧形式を読む互換の実装や外部の固定文言として残す箇所。
 _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
     "証拠行": (_AllowedLocation("agent-toolkit/skills/delegate/roles/exec-review.subagent.md", "`証拠行`"),),
     "計画レビュー": (
-        # 旧形式の計画と付属の旧レビュー表を読む互換の実装とそのテスト
         _AllowedLocation("agent-toolkit/agent_toolkit/_atk/review_table_cli.py"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/bundle_kinds.py"),
         _AllowedLocation("*_test.py"),
     ),
     "基準コミット": (
-        # 旧形式の計画の別名を読む互換の実装とそのテスト
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/parsing.py"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py"),
     ),
     "起動種別": (
-        # `mode:`へ改める前の宣言行を読む互換の実装とそのテスト
         _AllowedLocation("agent-toolkit/agent_toolkit/_common/task_documents.py", "_LEGACY_LAUNCH_KIND_PREFIX"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_agents_server/launch_requests_routing_test.py", "起動種別:"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_agents_server/launch_requests_routing_test.py", "起動種別: explore"),
@@ -76,10 +56,7 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
         _AllowedLocation("*.md", "プロジェクト指示のCLAUDE.mdアダプター"),
     ),
     "鮮度情報": (_AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/cli_read_parsers.py"),),
-    "自律実行": (
-        # ユーザーの設定から取り除く以前の規範の文面と一致させる文字列
-        _AllowedLocation("pytools/_internal/update_claude_settings.py"),
-    ),
+    "自律実行": (_AllowedLocation("pytools/_internal/update_claude_settings.py"),),
     "振り返り担当": (_AllowedLocation("docs/development/design-session-review*.md", "振り返り担当"),),
     "選定メイン": (_AllowedLocation("docs/development/design-terminology.md"),),
 }
@@ -110,13 +87,11 @@ _RETIRED_TERMS = (
             term=term,
             replacement=replacement,
             allowed=(
-                # 評価用に固定した改名前の文書の写し（当時の版の本文を保つ）  # pyfltr: allow-comment
                 _AllowedLocation(
                     "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/"
                     "writing-standards/before/references/ui-ux-topics.md.txt"
                 ),
                 _AllowedLocation("agent_toolkit_reference_invariant_test.py", "usability-review.{kind}"),
-                # 改名前の役割名が未知の役割として拒否されることを確かめる試験の入力  # pyfltr: allow-comment
                 _AllowedLocation("launch_requests_routing_test.py", '["ui-ux-review", "usability-review"]'),
                 _AllowedLocation("retired_terms_invariant_test.py", "term="),
                 _AllowedLocation("retired_terms_invariant_test.py", '("'),
@@ -147,10 +122,7 @@ _RETIRED_TERMS = (
     _RetiredTerm(
         term="近接検証",
         replacement="変更範囲の検証",
-        allowed=(
-            # 旧形式の計画を読む互換のテスト
-            _AllowedLocation("*_test.py"),
-        ),
+        allowed=(_AllowedLocation("*_test.py"),),
     ),
     _RetiredTerm(
         term=_AMBIGUOUS_USER_TERM,
@@ -252,13 +224,10 @@ _RETIRED_TERMS = (
             ),
         ),
     ),
-    # 範囲のあいまいな人の呼称（2026年10月3日にユーザーがユーザーとエンドユーザーの包含関係を確定して是正）。
-    # 置き換え先は`agent-basics/skills/writing-standards/SKILL.md`「日本語の表記ルール」を正とする。
     _RetiredTerm(
         term="利用者",
         replacement="ユーザー、エンドユーザー、dotfilesユーザーなど対象を添えた呼称、消費主体、実行中のOSアカウントまたは呼び出し元",
         allowed=(
-            # 旧形式の計画を作成する試験入力と、その読み取り互換を確かめるテスト
             _AllowedLocation("agent-toolkit/agent_toolkit/_testing/plan_fixture.py", "利用者合意"),
             _AllowedLocation("*_test.py", "利用者合意"),
             _AllowedLocation("*_test.py", "利用者指示"),
@@ -274,7 +243,6 @@ _RETIRED_TERMS = (
                 line_exact="成果物を使う人自身が読むガイドの見出しや案内では「利用者向け」も使える。",
             ),
             _AllowedLocation("docs/development/concepts*.md", "新しい説明文に使わず"),
-            # ユーザーの要求の原文の引用（2026年12月9日）  # pyfltr: allow-comment
             _AllowedLocation("docs/development/concepts*.md", "「atk serve以外のGUIもちゃんと利用者を考慮して"),
             _AllowedLocation(
                 "docs/development/concepts*.md",
@@ -372,8 +340,6 @@ _RETIRED_TERMS = (
                 ),
             ),
             ("実行レビュー証拠", "実行レビューの入力`完成条件証拠`", ()),
-            # 定義元に無い局所名を、担当が定義元の検索語として使い調査を中断した（2026年10月6日に是正）。
-            # 定義元は`agent-toolkit/skills/draft-wi/SKILL.md`「通常AWIの本文」の説明とする。
             (
                 "要求対応表",
                 "引用した原文の要求単位ごとの反映先を、内容の説明か引用位置への参照で対応付けることを述べる説明",
@@ -382,9 +348,6 @@ _RETIRED_TERMS = (
             ("背景の分類", "要求を含まない文を背景として扱い、引用位置への参照で示すことを述べる説明", ()),
         )
     ),
-    # 規範を横断して使う定義の無い名前と別名（2026年10月2日にユーザーが命名の方針を確定して是正）。
-    # 置き換え先と定義は`agent-toolkit:atk-mode/SKILL.md`「用語」を正とする。
-    # 日付付きの経緯記録は当時の名前のまま残す。
     *(
         _RetiredTerm(
             term=term,
@@ -443,7 +406,6 @@ _RETIRED_TERMS = (
             ("調整担当", "`skills/exec-review/SKILL.md`の手順を行う主体"),
             ("調整主体", "`skills/exec-review/SKILL.md`の手順を行う主体"),
             ("固有の終端工程", "プロジェクト固有の公開後の操作"),
-            # 文書・規範・契約・条件の名前
             ("規範文書", "エージェント向け文書"),
             ("コーディングエージェント向け文書", "エージェント向け文書"),
             ("規定文書", "エージェント向け文書"),
@@ -598,13 +560,10 @@ _RETIRED_TERMS = (
             ("従来の取得と判定", "説明へ"),
         )
     ),
-    # 委譲先の返却形式の状態値（2026年10月6日に廃止）。続行不能は`続行できない理由:`の行だけで表す。
-    # 定義は`agent-toolkit/skills/delegate/references/subagent.md`「返却形式の受け渡し」を正とする。
     _RetiredTerm(
         term="needs_escalation",
         replacement="`続行できない理由:`の行（地の文では「続行できない理由を返す」）",
         allowed=(
-            # 過去のセッション記録に残る旧形式の返却を読む定数と、その読み取り互換を確かめるテスト
             _AllowedLocation(
                 "agent-toolkit/skills/atk-mode/scripts/session_evidence_candidates_returns.py",
                 line_exact='_ESCALATION_RETURN_STATUS = "needs_escalation"',
@@ -618,8 +577,6 @@ _RETIRED_TERMS = (
             _AllowedLocation("retired_terms_invariant_test.py"),
         ),
     ),
-    # 原因分析の区分（2026年11月にbugfixの作り替えで廃止）。対象と要否は書き出す場面と確認観点の条件が定める。
-    # 定義は`agent-basics/skills/bugfix/SKILL.md`を正とする。
     _RetiredTerm(
         term="拡張原因分析",
         replacement="`agent-basics:bugfix`の入口の「書き出す場面」と確認観点の条件",
@@ -629,15 +586,11 @@ _RETIRED_TERMS = (
             _AllowedLocation("retired_terms_invariant_test.py"),
         ),
     ),
-    # 報告の向きを示さない呼称。「ユーザー」と「報告」を直結した語はユーザーへ届ける報告と
-    # ユーザーから寄せられた報告のどちらにも読めるため使わない。
-    # 定義は`agent-toolkit/skills/report-to-user/SKILL.md`「ユーザー向け発話ルール」を正とする。
     _RetiredTerm(
         term=_REPORT_DIRECTION_TERM,
         replacement="ユーザーへの報告、またはユーザーからの報告",
         allowed=(_AllowedLocation("retired_terms_invariant_test.py"),),
     ),
-    # 引用の節には指摘以外の発言も入るため、見出しを改めた。保存済みのWIは旧名のまま読む。  # pyfltr: allow-comment
     _RetiredTerm(
         term="ユーザー指摘の逐語引用",
         replacement="ユーザー発言の逐語引用",
@@ -651,31 +604,22 @@ _RETIRED_TERMS = (
 )
 
 
-# process-loopとprocess-wiの役割名（2026年12月6日にユーザーが改称を指示した）。  # pyfltr: allow-comment
-# 「統括」はオーケストレーター、「監督」はスーパーバイザーへ改めた。  # pyfltr: allow-comment
-# 定義は`agent-toolkit:atk-mode/SKILL.md`「用語」を正とする。  # pyfltr: allow-comment
-# 同じ字の動詞（「統括する」など）は役割名ではないので検出しない。  # pyfltr: allow-comment
 _ROLE_NAME_PATTERN = re.compile(r"(?:統括|監督)(?!す[るれ]|し|さ[れせ])")
 _ROLE_NAME_ALLOWED = (
     _AllowedLocation("retired_terms_invariant_test.py"),
-    # 変更前の状態を保つ評価用の素材と、過去の監査記録  # pyfltr: allow-comment
     _AllowedLocation("scripts/review_eval_materials/*/*"),
     _AllowedLocation("scripts/review_eval_materials/*/*/*"),
     _AllowedLocation("docs/development/audit-*"),
-    # 機械が生成・検証する値（判断主体、WI投入の失敗の印）  # pyfltr: allow-comment
     _AllowedLocation("*", "判断主体"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_review/review_table_format.py", "DECISION_MAKER_VALUES"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_atk/review_table_decisions_test.py", '"レーン担当", "統括"'),
-    # 旧形式の記録を読む照合とその試験素材  # pyfltr: allow-comment
     _AllowedLocation("*", "統括会話 "),
     _AllowedLocation("agent-toolkit/agent_toolkit/_common/runtime_inserted.py", "[監督から "),
     _AllowedLocation("*_test.py", "統括の提案に「OK」"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/constants.py", "このセッションが統括として担当する"),
-    # 改称の経緯と、ユーザーの発話の逐語引用  # pyfltr: allow-comment
     _AllowedLocation("docs/development/design-process-loop.md", "と呼んでいた"),
     _AllowedLocation("docs/development/design-process-loop.md", "旧い語のまま残す"),
     _AllowedLocation("docs/development/concepts-process-loop.md", "仕組み化しちゃダメでしょ"),
-    # 用語の処置の一覧の旧い語と新しい語の対  # pyfltr: allow-comment
     _AllowedLocation("docs/development/design-terminology.md", " → "),
 )
 
@@ -877,7 +821,6 @@ def test_moved_role_in_operational_docstring_is_reported(tmp_path: pathlib.Path)
 
 
 def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -> None:
-    """読み取り互換を定める許容箇所だけに撤去語が残る場合は違反としない。"""
     _init_repo(
         tmp_path,
         {

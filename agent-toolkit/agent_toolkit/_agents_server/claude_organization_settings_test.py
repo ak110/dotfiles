@@ -1,5 +1,3 @@
-"""組織の設定を読み込めずにClaude Codeが起動できない時の再試行と、止まった時に示す原因。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -27,8 +25,6 @@ _SHORTAGE = "Credit balance is too low · Add funds: clau.de/add-funds"
 
 
 class _Blocked(FakeClaudeClient):
-    """組織の設定の読み込みを待ちきれずに終わるCLI。依頼を受け取る前か、受け取って読む前に失敗する。  pyfltr: allow-comment"""
-
     def __init__(self, stage: str = "connect") -> None:
         super().__init__([])
         self.stage = stage

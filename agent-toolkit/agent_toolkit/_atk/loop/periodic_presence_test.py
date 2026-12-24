@@ -1,5 +1,3 @@
-"""定期のキューの点検が、着手する担当のいない`high`のWIを渡すことの試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import types
@@ -77,7 +75,6 @@ def test_queue_reports_high_until_a_worker_runs(
     lane: bool | None,
     reported: bool,
 ) -> None:
-    """担当が動いていない間は再判定のたびに急ぎで知らせ、動いている項目と別の場所の項目は知らせない。  pyfltr: allow-comment"""
     from agent_toolkit._atk.loop import lane_presence
 
     rows = [] if lane is None else [{"lane": "lane-01", "worker_running": lane, "remaining_wis": ["high.md"]}]

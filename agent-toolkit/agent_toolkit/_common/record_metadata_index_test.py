@@ -61,7 +61,6 @@ def _count_scans(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def test_summaries_equal_the_record_scan(tmp_path: pathlib.Path) -> None:
-    """子の参照・読込失敗・列挙の後に消えた記録を含め、索引の保存前後とも記録を直接走査した値を返す。"""
     root = tmp_path / "records"
     paths = [_record(root, "parent", child=_CHILD), _record(root, "plain")]
     broken = root / "broken.jsonl"

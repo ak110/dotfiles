@@ -41,7 +41,6 @@ def _warn_skipped_processing(filenames: list[str]) -> None:
 
 
 def _cooldown(args: argparse.Namespace) -> Cooldown:
-    """空文字列の`--cooldown-until`は`atk wi edit`と同じく保存済みの待ちの解除を表す。  pyfltr: allow-comment"""
     raw = getattr(args, "cooldown_until", None)
     until = raw or None
     recheck = bool(getattr(args, "recheck", False))
@@ -296,11 +295,6 @@ def cmd_unhold(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
 
 
 def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    """return-to-inboxサブコマンド: processingからinbox/へ戻しcommit・push。  pyfltr: allow-comment
-
-    保留判定でprocessing化済みの対象を未処理状態へ戻す用途で使う
-    （`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」参照）。
-    """
     _transition(
         args,
         private_notes,

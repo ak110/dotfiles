@@ -1,5 +1,3 @@
-"""Codex接続の所有と回収。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,11 +29,6 @@ _ARCHIVE_SECONDS = 5.0
 
 
 class CodexClientsMixin:
-    """Codex接続の所有と回収。
-
-    AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
-    """
-
     _close_task: asyncio.Task[None] | None = None
 
     def _schedule(self: CodexManager, awaitable: Coroutine[Any, Any, None]) -> None:
@@ -46,14 +39,6 @@ class CodexClientsMixin:
     async def _ensure_client(
         self: CodexManager, launch_kind: LaunchKind | None = None, handoff_prompt: str = ""
     ) -> JsonRpcProcess:
-        """新しいApp Serverを起動して初期化した接続を返す。
-
-        `launch_kind`はturnを実行するsessionの起動区分で、App Serverの子環境を通じて委譲先のhookへ届く。
-
-        接続は生成直後からmanagerが保持し、呼び出し元の文脈でsessionへ移譲するか、
-        用途を終えた時点で`_discard_client`で終了させる。解放に失敗した接続はmanagerの停止で再試行する。
-        サーバーからのリクエストへの応答と接続障害の反映は、この接続が所有するsessionだけを対象にする。
-        """
         client: JsonRpcProcess | None = None
 
         async def on_notification(message: dict[str, Any]) -> None:
@@ -141,11 +126,9 @@ class CodexClientsMixin:
 
     async def _close(self: CodexManager) -> None:
         if self._archive_tasks:
-            # 担当はturnの直後に終わる。整理の要求を取り消すと、一覧に終わった会話が残る。  # pyfltr: allow-comment
             await asyncio.wait(tuple(self._archive_tasks.values()), timeout=_ARCHIVE_SECONDS)
         current_task = asyncio.current_task()
         tasks = tuple(task for task in self._background_tasks if task is not current_task)
-        # 監視taskや先行clientの待機に依存させず、所有する全接続の停止を開始する。
         releases = [
             asyncio.create_task(self._discard_client(client)) for client in tuple(self._unassigned_clients.values())
         ] + [asyncio.create_task(self._release_owned_client(session_id)) for session_id in tuple(self._clients)]

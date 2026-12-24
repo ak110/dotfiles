@@ -1,4 +1,3 @@
-// 判断待ちの一覧の並びで、開いている詳細から前後の項目へ移る。 pyfltr: allow-comment
 import {
   setBusy
 } from "./common.js";
@@ -28,9 +27,7 @@ export function renderWaitingNavigation() {
   byId('waiting-progress').textContent = index < 0
     ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
     : `判断待ち ${(wiState.currentPage - 1) * wiState.pagination.page_size + index + 1} / ${wiState.pagination.total_count}件`;
-  // 移動か送信を待つ間は止める。移動で押したボタンは受け付けだけを止め、フォーカスを残す。 pyfltr: allow-comment
   const waitingFor = button => pendingDetailButton() || wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
-  // 一覧はファイル名の昇順なので、一覧から外れた項目でも前後を名前の比較で決められる。 pyfltr: allow-comment
   const [previous, next] = [byId('waiting-previous-button'), byId('waiting-next-button')];
   previous.disabled = Boolean(waitingFor(previous)) ||
     !(wiState.currentPage > 1 || wiState.entries.some(item => item.filename < entry.filename));
@@ -38,7 +35,6 @@ export function renderWaitingNavigation() {
     !(wiState.currentPage < wiState.pagination.page_count || wiState.entries.some(item => item.filename > entry.filename));
 }
 
-// 指定した方向の項目を近い順に返す。`payload`は、その項目を含むページの一覧の応答。 pyfltr: allow-comment
 async function waitingNeighbors(filename, direction) {
   const found = [];
   let payload;
@@ -103,7 +99,6 @@ export async function moveWaiting(direction) {
     wiState.waitingMovePending = false;
     syncDetailMutationAvailability();
     endUserListOperation(listOperation);
-    // 移る間に届いた変更は、移った先の応答に入っていないことがある。 pyfltr: allow-comment
     if (detailRead.takePending()) void reloadOpenDetailFromExternalChange();
   }
   if (!stillCurrent()) return;

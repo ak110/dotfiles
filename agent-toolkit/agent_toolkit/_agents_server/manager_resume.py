@@ -75,19 +75,14 @@ def note_admission_wait(session: SessionState, ticket: admission.Admission) -> N
 
 
 class ResumeDeferred(ActionableError):
-    """別の操作との競合でbackendの再開には着手していない。"""
-
     delivery_class = delivery_class.RESENDABLE
 
 
 def _continuation(text: str, followups: tuple[str, ...]) -> str:
-    """止まった会話を続ける本文に、まだ読まれていない追送を添える。  pyfltr: allow-comment"""
     return wrap_delivery_body(unread_sends.attach(text, followups))
 
 
 class ManagerResume(responses.ManagerResponses):
-    """孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。"""
-
     async def _get_session(self, session_id: str) -> SessionState:
         if self._resolve_expired_session(session_id) is not None:
             raise delivery_class.mark(
@@ -104,7 +99,6 @@ class ManagerResume(responses.ManagerResponses):
         return session
 
     def _resolve_expired_session(self, session_id: str) -> SessionResumeState | None:
-        """保持期限を反映し、期限切れsessionの再開状態を返す。  pyfltr: allow-comment"""
         session = self.sessions.get(session_id)
         if (
             session is not None
@@ -115,18 +109,12 @@ class ManagerResume(responses.ManagerResponses):
         return self.expired_sessions.get(session_id)
 
     async def _unread_followups(self, session: SessionState) -> tuple[str, ...]:
-        """止まったturnへ届いていて、担当がまだ読んでいない追送を返す。  pyfltr: allow-comment"""
         return resume_waits.retry_followups(session)
 
     async def _effort_catalog(self, engine: str) -> list[dict[str, Any]]:
-        """所有backendが公開するモデル一覧で、Codexの実受理段を確認する。
-
-        呼び出し元セッション・直接の親の明示したeffort要求の監視が段の取得を使う。
-        """
         return await cast(backends.ModelCatalog, self._backend(engine)).list_models()
 
     async def _apply_effort(self, session: SessionState, value: str) -> None:
-        """Claudeの所有キューへ設定を渡し、他engineは次turn引数の更新だけを使う。"""
         if session.engine == "claude":
             await cast(Any, self._backend("claude")).set_effort(session, value)
 
@@ -164,7 +152,6 @@ class ManagerResume(responses.ManagerResponses):
             except asyncio.CancelledError as exc:
                 raise AdmissionWaitCancelled(*exc.args) from exc
         try:
-            # 同じ入力の順序の中で判定し、送信が例外なく終わってから記録する。  pyfltr: allow-comment
             prefix = await run_file_operation(
                 launch_prompts.resource_prefix,
                 session.context_deliveries,
@@ -189,7 +176,6 @@ class ManagerResume(responses.ManagerResponses):
         return result
 
     async def _advance_child_session_wait(self, session: SessionState) -> None:
-        """保留中の結果を、孫sessionの終了・過負荷と利用上限の待機の経過または保持期限に応じて進める。"""
         if not session.awaiting_auto_resume or session.pending_result is None:
             return
         if session.interrupt_requested:
@@ -277,7 +263,6 @@ class ManagerResume(responses.ManagerResponses):
                 if not owns_recovery():
                     return
                 session.clear_hold()
-                # 担当は返却を終えている。続きを頼めなかったことは注記にとどめ、結果を失敗にしない。  # pyfltr: allow-comment
                 session.status = pending["status"]
                 session.agent_message = pending["agent_message"]
                 recovery_error: dict[str, Any] = {
@@ -434,9 +419,9 @@ class ManagerResume(responses.ManagerResponses):
             session.codex_terminal_subagent_thread_ids.difference_update(identifiers)
             return
 
-        # 保留対象が背景taskの終了だけで消えた場合は確定しない。backendはその終了に続く再開turnの結果で
-        # 保留中の結果を差し替えるため、ここで確定すると再開turnの結果より先に待機表明の結果を公開してしまう。
-        # この場合の確定は再開turnの結果か保留期限の経過に委ねる。
+        # 保留対象が背景taskの終了だけで消えた場合は確定しない。
+        # backendはその終了に続く再開turnの結果で保留中の結果を差し替えるため、ここで確定すると再開turnの結果より先に待
+        # 機表明の結果を公開してしまう。 pyfltr: allow-comment(判断の理由)
         deadline = auto_resume_wait_deadline(session)
         if deadline is not None and asyncio.get_running_loop().time() >= deadline:
             self._publish_pending_result(session, unobserved_sessions=unobserved)
@@ -449,12 +434,6 @@ class ManagerResume(responses.ManagerResponses):
                 backend.schedule_archive(session)
 
     async def _leave_connection_while_waiting(self, session: SessionState) -> bool:
-        """`atk agents wait`だけを残して待つ会話を、枠の回復か残高不足の後に次の接続で再開し、真を返す。  pyfltr: allow-comment
-
-        従量課金の会話は、次のturnまで待つと、子が動く何時間もの間そのまま残る。
-        残高のない`credits`の会話は、待機のコマンドが終わるとCLIが次のturnを始めて失敗する。
-        止めるのは待機のコマンドだけで、子は別のプロセスで動き続ける。待機をやり直せば結果を受け取れる。
-        """
         retry_at = session.claude_subscription_retry_at
         now = asyncio.get_running_loop().time()
         if (
@@ -484,7 +463,6 @@ class ManagerResume(responses.ManagerResponses):
                 )
                 held.restore(session)
                 if session.claude_subscription_retry_at is not None:
-                    # 戻せない間は、次のturnごとに試し直さない。  # pyfltr: allow-comment
                     session.claude_subscription_retry_at = time.time() + resume_waits.PAYG_CHECK_SECONDS
             else:
                 return True
@@ -492,7 +470,6 @@ class ManagerResume(responses.ManagerResponses):
         return True
 
     async def _resume_claude_wait(self, session: SessionState, text: str) -> None:
-        """CLI内の再試行を所有単位ごと回収し、killと同じ境界で同じ会話を再開する。"""
         async with session.turn_control_lock:
             if session.interrupt_requested or not session.awaiting_auto_resume or session.pending_result is None:
                 return
@@ -500,7 +477,7 @@ class ManagerResume(responses.ManagerResponses):
             held = resume_waits.HeldTurn.of(session)
             prompt = None
             try:
-                # 止まったCLIが残りの追送を読み始めた後に照合しないよう、先に止める。  # pyfltr: allow-comment
+                # 止まったCLIが残りの追送を読み始めた後に照合しないよう、先に止める。 pyfltr: allow-comment(判断の理由)
                 await self._backend(session.engine).release_session(session)
                 prompt = ResumePrompt(_continuation(text, await self._unread_followups(session)))
                 prompt.deliveries = session.context_deliveries
@@ -526,7 +503,6 @@ class ManagerResume(responses.ManagerResponses):
                     await self._notify_waiters()
                     return
                 session.clear_hold()
-                # 前の接続の失敗の文は、担当の回答として残さず、経緯（`cause`）にだけ示す。  # pyfltr: allow-comment
                 session.status = "failed"
                 session.agent_message = ""
                 session.error = {
@@ -544,10 +520,9 @@ class ManagerResume(responses.ManagerResponses):
                     prompt.close()
 
     def _checking_recovery(self, session: SessionState) -> bool:
-        """解除を待つClaudeの会話で、枠の早い回復を間隔ごとに確かめ始め、確かめている間は真を返す。  pyfltr: allow-comment
-
-        観測の取り直しは秒単位でかかるため、中断と追送の受け付けを止めないよう、周回とは別に進める。
-        確かめ終わるまでは従量課金と別の候補へ移さない。枠が戻ったのに課金しないためである。
+        """観測の取り直しは秒単位でかかるため、中断と追送の受け付けを止めないよう、周回とは別に進める。
+        確かめ終わるまでは従量課金と別の候補へ移さない。
+        枠が戻ったのに課金しないためである。 pyfltr: allow-comment(判断の理由)
         """
         limit_type = resume_waits.waited_limit_type(session)
         hold = session.hold
@@ -564,7 +539,6 @@ class ManagerResume(responses.ManagerResponses):
         return True
 
     async def _release_on_recovery(self, session: SessionState, hold: turn_state.UsageLimitWait, limit_type: str) -> None:
-        """回復を観測したら待機を今へ繰り上げる。次の周回が、解除予定を迎えた時と同じ処理で続ける。  pyfltr: allow-comment"""
         try:
             recovered = await run_file_operation(
                 launch_admission_port.admissions().claude_usage_recovered,
@@ -583,10 +557,6 @@ class ManagerResume(responses.ManagerResponses):
         )
 
     async def _recheck_claude_wait(self, session: SessionState) -> None:
-        """利用上限の解除を待つClaudeの会話を、従量課金か別の候補で続けられれば解除予定の前に続ける。  pyfltr: allow-comment
-
-        次の予定を先に進め、確かめている間に待機が変わったら（解除・中断・追送）何もしない。
-        """
         resume_waits.schedule_payg_check(session)
         hold = session.hold
         try:
@@ -602,7 +572,6 @@ class ManagerResume(responses.ManagerResponses):
         after_credits = session.claude_connection == "credits"
         resume_waits.begin_payg_retry(session, selected)
         if after_credits:
-            # 作業の前なら始め直し、途中なら同じ会話を続ける、接続の失敗の処理に任せる。  # pyfltr: allow-comment
             return
         await self._resume_claude_wait(
             session,
@@ -611,9 +580,8 @@ class ManagerResume(responses.ManagerResponses):
         )
 
     async def _hand_off_claude_wait(self, session: SessionState, error: configured_model.ChangedModelError) -> None:
-        """解除待ちのCLIを止めてから、後任へ引き継ぐ失敗として公開する。  pyfltr: allow-comment
-
-        公開を先にすると、後任が始めた後に、解除を待つCLIが同じ作業を再開しうる。
+        """公開を先にすると、後任が始めた後に、解除を待つCLIが同じ作業を再開しうる。
+        pyfltr: allow-comment(判断の理由)
         """
         async with session.turn_control_lock:
             hold = session.hold
@@ -631,7 +599,6 @@ class ManagerResume(responses.ManagerResponses):
         await self._notify_waiters()
 
     async def _resume_after_overload(self, session: SessionState) -> None:
-        """過負荷の待機を終えたsessionへ、同じ作業を続ける指示を新しいturnとして送る。"""
         pending_result = session.pending_result
         assert pending_result is not None
         error = pending_result["error"]
@@ -656,9 +623,8 @@ class ManagerResume(responses.ManagerResponses):
         session.api_error = None
 
     async def _resume_after_usage_limit(self, session: SessionState) -> None:
-        """利用上限の解除予定時刻を迎えたsessionへ、同じ作業を続ける指示を新しいturnとして送る。
-
-        再び拒否された場合はbackendが同じ待機へ戻すため、回数と総時間では打ち切らない。
+        """再び拒否された場合はbackendが同じ待機へ戻すため、回数と総時間では打ち切らない。
+        pyfltr: allow-comment(判断の理由)
         """
         pending_result = session.pending_result
         assert pending_result is not None
@@ -690,12 +656,10 @@ class ManagerResume(responses.ManagerResponses):
         resume_state: SessionResumeState,
         prompt: ResumePrompt,
     ) -> SessionState:
-        """backendの再開を完了し、失敗時だけ再試行用状態を復元する。"""
         session_id = resume_state.session_id
         await run_file_operation(connection_limit.require_session_scope, session_id)
         try:
             backend = self._backend(resume_state.engine)
-            # 同じプロセスで止めた会話は送達記録を引き継ぎ、保存状態から復元した会話は最初の入力で送る。  pyfltr: allow-comment
             prompt.deliveries = ContextDeliveries(resume_state.context_deliveries)
             prompt.context = await run_file_operation(
                 launch_prompts.resource_prefix,
@@ -722,7 +686,6 @@ class ManagerResume(responses.ManagerResponses):
                 provider_args["state_provider"] = resume_state.codex_state_provider
             if resume_state.engine in {"claude", "codex"}:
                 provider_args["handoff_prompt"] = resume_state.prompt
-            # 止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。
             ticket = await admission.acquire(
                 await run_file_operation(self.launcher_session_id),
                 model_type=resume_state.model_type,
@@ -787,7 +750,6 @@ class ManagerResume(responses.ManagerResponses):
         prompt: str,
         previous_result: manager_types.StoppedResult | None,
     ) -> tuple[PendingResume, int]:
-        """期限切れ状態を一意な進行中再開操作へ原子的に移す。"""
         session_id = resume_state.session_id
         if session_id in self._force_stopping:
             raise ResumeDeferred("強制停止中のため再開は未配送です", next_action="強制停止の結果を確認してから追送する")
@@ -856,11 +818,6 @@ class ManagerResume(responses.ManagerResponses):
         prompt: str,
         previous_result: manager_types.StoppedResult | None = None,
     ) -> manager_types.Delivered:
-        """保存済みの最小状態から同じ会話を再開し、公開契約の応答を返す。
-
-        再開は結果保持期限の経過と所有主体の終了の双方を契機とする。
-        結果本文を保持したまま所有主体だけが終了した場合は、直前結果を応答へ含める。
-        """
         await self._wait_for_resource_release(resume_state.session_id)
         await launch_requests.reject_stale_role_reply(resume_state)
         pending, ticket = self._start_resume(

@@ -109,14 +109,6 @@ class ResumeResponse(TypedDict):
 
 
 def public_start_response(response: Mapping[str, Any]) -> StartResponse:
-    """起動の応答のうち委譲元へ公開する項目を返す。
-
-    候補を切り替えて成立した起動だけが、除外した候補と採用した候補を加える。
-    除外した候補のうち実際に作成したsessionは、その識別子も保持する。
-    切り替えが起きない起動は`session_id`、`status`および起動したsessionが保持する担当名の`label`を返す。
-    サーバーがroot sessionの識別子を保持する場合は`root_session_id`も加える。
-    起動直後に失敗で終了した応答は、委譲元が状態値だけで次の行動を決められるよう`next_action`を加える。
-    """
     public: StartResponse = {"session_id": response["session_id"], "status": response["status"], "label": response["label"]}
     if all(key in response for key in ("engine", "model", "effort")):
         public["launch_identity"] = {
@@ -133,7 +125,6 @@ def public_start_response(response: Mapping[str, Any]) -> StartResponse:
     if response.get("warnings"):
         public["warnings"] = response["warnings"]
     for key in ("admission_wait_seconds", "admission_limit"):
-        # マシン全体の同時稼働数の上限で待たせた起動だけが持つ。依頼側が待ちの発生と時間を知るために公開する。
         if key in response:
             public[key] = response[key]
     if response.get("excluded_candidates"):
@@ -210,7 +201,6 @@ def excluded_candidate_payload(
     session_ids: Mapping[ModelCandidate, str] | None = None,
     resets: Mapping[ModelCandidate, datetime.datetime] | None = None,
 ) -> list[result_types.Candidate]:
-    """除外した候補を応答の形にする。解除の時刻が分かる候補は`resets_at`（ISO 8601）を持つ。  pyfltr: allow-comment"""
     payload: list[result_types.Candidate] = []
     for (engine, model, effort), reason in sorted(excluded.items()):
         item: result_types.Candidate = {"engine": engine, "model": model, "effort": effort, "reason": reason}

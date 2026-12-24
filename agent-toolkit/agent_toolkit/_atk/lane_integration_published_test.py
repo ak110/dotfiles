@@ -1,5 +1,3 @@
-"""統合先と取り込み元の系統で公開済みのcommitを、統合前と公開前の照合から外すことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json

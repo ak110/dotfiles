@@ -16,7 +16,6 @@ from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_note
 
 
 def _question_args(tmp_path: pathlib.Path, *questions: str, source: str | None = None) -> list[str]:
-    """質問の入力（JSON）を書き、`atk wi add --question-file`の引数を返す。  pyfltr: allow-comment"""
     argv = ["wi", "add", "--target-repo", "github.com/example/repo", "--type", "uwi"]
     for index, question in enumerate(questions):
         path = tmp_path / f"question-{index}.json"
@@ -155,13 +154,6 @@ def test_cmd_add_records_submitter_session_only_for_uwi(
     message: str,
     expected: str | None,
 ) -> None:
-    """UWIだけへ投入元セッションを保存する。
-
-    回答済みUWIの通知は保存した値で宛先を決めるため、ownerを持たないCodex最上位の投入分はその会話の値、委譲先の投入分は委譲元の値、
-    会話へ対応しないプロセス専用の値と未解決の場合はキーを持たない状態にする。
-    本文のfrontmatterによる宛先指定の拒否は予約キーの入力テストで確かめる。
-    回答の検出は宛先の会話の記録にあるUWIだけを確かめるため、保存したファイル名を同じ会話のセッション状態へ記録する。
-    """
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
@@ -326,7 +318,6 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     capsys: pytest.CaptureFixture[str],
     question_type: str,
 ) -> None:
-    # 作業結果の報告は回答待ちにせず、ユーザーの判断が要る確認だけが未回答として残る。  # pyfltr: allow-comment
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "report-session")
@@ -347,7 +338,6 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     assert parsed[0]["state"] == "inbox"
     assert "choices" not in parsed[0]
     assert ("1件を報告として保存した" in capsys.readouterr().out) == report
-    # 報告への返信も通知するため報告も監視対象に入り、回答待ちになるのは問いだけである。  # pyfltr: allow-comment
     assert uwi_watch.awaiting(session_state.read_state("report-session")) == [saved[0].name]
     text = saved[0].read_text(encoding="utf-8")
     assert uwi_thread.parse(uwi_thread.body_of(text)).awaiting_answer() != report
@@ -418,7 +408,6 @@ def test_public_add_names_draft_for_source_warning_with_multiple_drafts(
     *,
     dry_run: bool,
 ) -> None:
-    """複数の原稿でsourceを補う警告は、原稿ごとにその原稿のパスを示す。 pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")

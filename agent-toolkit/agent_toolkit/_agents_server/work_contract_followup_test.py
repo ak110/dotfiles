@@ -1,9 +1,3 @@
-"""全体契約の参照を公開startで配送する。
-
-起動時に保持する会話識別子、Managerが解決する委譲元、session登録簿と保存領域を組み合わせ、
-明示入力、委譲元の受領済み参照、所有会話の記録の解決順と、解決できない起動の拒否を検証する。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -57,7 +51,6 @@ async def test_public_start_delivers_whole_contract_reference(
     mode: Literal["task", "delegate"],
     handoff_input: str | None,
 ) -> None:
-    """作業契約が未作成なら全体契約なしで起動でき、作成後は同じ全体記録を配送する。  pyfltr: allow-comment"""
     whole = tmp_path / "work-contract.md"
     own = tmp_path / "child-handoff.md"
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", ("whole-session",))
@@ -108,7 +101,6 @@ def test_codex_contract_reference_survives_environment_stripping(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Codexメインの識別子を起動時に保持し、会話context除去後も同じ全体記録へ届く。"""
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: A全体\n", encoding="utf-8")
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", None)
@@ -204,7 +196,6 @@ async def test_explicit_whole_contract_path_rejects_invalid_target(
     monkeypatch: pytest.MonkeyPatch,
     mode: Literal["task", "delegate"],
 ) -> None:
-    """明示した記録の不在・ディレクトリ・UTF-8で読めない内容・相対パスを起動前に拒否し、用意後の再発行で起動する。"""
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", ("mcp-generated",))
     allocate = Mock(return_value=tmp_path / "child-handoff.md")
     monkeypatch.setattr(launch_requests, "_default_handoff_path", allocate)

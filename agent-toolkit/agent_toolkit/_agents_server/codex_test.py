@@ -1,5 +1,3 @@
-"""Codexの開始と設定変更を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,8 +36,6 @@ from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _ProcessTierClient, _TierClient
 from agent_toolkit._testing.codex_plugin_support import _owned_async_child
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
-
-# backendの内部境界を直接検証する。
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
@@ -105,7 +101,6 @@ async def test_only_start_records_auto_decision(tmp_path, monkeypatch):
 async def test_owned_async_child_reclaims_process_on_failure(
     monkeypatch: pytest.MonkeyPatch, failure: str, tmp_path: pathlib.Path
 ) -> None:
-    """利用失敗と正常終了待ちの失敗で、所有済みasyncio子とpipeを残さない。"""
     error_type = RuntimeError if failure == "body" else TimeoutError
     script = "import sys; sys.stdin.read()" if failure == "body" else late_descendant.held_source(tmp_path / "async.release")
     acquired: list[asyncio.subprocess.Process] = []
@@ -142,7 +137,6 @@ async def test_owned_async_child_reclaims_process_on_failure(
 async def test_start_rejects_existing_thread_before_alias_and_client_registration(
     existing: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """重複threadは既存接続と状態を維持し、新規接続だけを回収して索引作成前に失敗する。"""
     async with subject.AppServerManager(root_session_id="tier-thread" if existing == "root" else "owner") as backend:
         old = state.SessionState("tier-thread", str(tmp_path), engine="codex")
         if existing == "completed":

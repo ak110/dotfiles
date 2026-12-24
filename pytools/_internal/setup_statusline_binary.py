@@ -1,10 +1,3 @@
-"""claude-statuslineバイナリ（Rust製）のダウンロード・配置。
-
-`chezmoi apply`後処理（`pytools.post_apply`）から呼ばれる。GitHub ReleaseのCI成果物を
-`~/.local/bin/`配下へ配置し、statusLineをPython(uv run)起動から
-Rustバイナリ直接起動へ置き換える。
-"""
-
 import contextlib
 import dataclasses
 import logging
@@ -23,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 _REPO = "ak110/dotfiles"
 # 配布物の名前は`.github/workflows/release-statusline.yaml`が公開する名前と一致させる。
-# 一致はリポジトリ直下の`claude_statusline_invariant_test.py`が確かめる。
+# 一致はリポジトリ直下の`claude_statusline_invariant_test.py`が確かめる。 pyfltr: allow-comment(連動先)
 ASSET_NAME_POSIX = "claude-statusline-x86_64-unknown-linux-gnu"
 ASSET_NAME_WINDOWS = "claude-statusline-x86_64-pc-windows-msvc.exe"
 _ASSET_NAME = ASSET_NAME_WINDOWS if sys.platform == "win32" else ASSET_NAME_POSIX
@@ -54,9 +47,10 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     差分があってmiseがない場合は、作業ツリーのバージョンが未公開のため`origin/master`のバージョンを取得する。
     Gitの状態だけで開発ツリーと判定すると、ビルド手段を持たない環境でstatuslineの導入そのものが止まるためである。
     上流が`origin/master`の作業ツリーで対応するリリースがない場合は、リリース手順がマージ前の公開を保証するため、手順の破綻として失敗にする。
-    上流がほかのbranchなら公開前のバージョンを指すことがあるため、通知だけにする。 pyfltr: allow-comment
+    上流がほかのbranchなら公開前のバージョンを指すことがあるため、通知だけにする。
     それ以外の判定・ビルド・取得・配置の失敗は警告を出力してスキップと数える。
     更新できなかった場合は、途中の警告に加えて終わりの案内にも出す（古いバイナリのまま終了0で終わるため）。
+    pyfltr: allow-comment(判断の理由)
     """
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
@@ -121,9 +115,6 @@ def _find_release(*, from_master: bool) -> _Release:
 
 
 def _find_development_tree() -> tuple[pathlib.Path, pathlib.Path | None] | None:
-    # `find_dotfiles_root()`を使わず`CHEZMOI_WORKING_TREE`を読む。
-    # 値が作業ツリーの位置に加えて「chezmoiから起動された」ことの判定を兼ね、
-    # `dotfiles-post-apply`の単独実行ではローカルビルドを判定せずGitHub Releaseから取得するためである。
     working_tree_value = os.environ.get("CHEZMOI_WORKING_TREE")
     if not working_tree_value:
         return None
@@ -208,17 +199,8 @@ def _install_development_binary(working_tree: pathlib.Path, mise_bin: pathlib.Pa
 
 
 def _download_release(release: _Release, client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """GitHub Releaseからclaude-statuslineバイナリを配置する。
-
-    直リンク（`releases/download/<タグ>/`）は`api.github.com`名前空間を経由しないため、
-    未認証のREST APIレート制限の対象外となる。名指しのタグの内容は変わらないため、
-    取得したタグと内容のハッシュを記録し、同じタグで内容が一致すれば取得しない。 pyfltr: allow-comment
-    書き込みは`common.atomic_write_bytes()`（同一ディレクトリの一時ファイル経由の原子的置換）を使い、
-    権限設定・書き込み途中で失敗しても既存の実行可能なバイナリを破損状態へ置換しない。
-
-    Args:
-        release: 取得するリリース。
-        client: テスト注入用。省略時は`_HTTP_TIMEOUT`をタイムアウトとする`httpx.Client`を生成する。
+    """直リンク（`releases/download/<タグ>/`）は`api.github.com`名前空間を経由しないため、未認証のREST APIレート制限の対
+    象外となる。 pyfltr: allow-comment(外部制約)
     """
     with contextlib.suppress(OSError, UnicodeError):
         if release_binary.is_installed(_MARKER_PATH.read_text(encoding="utf-8"), release.name, _INSTALL_PATH.read_bytes()):

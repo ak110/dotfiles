@@ -1,5 +1,3 @@
-"""名前付き入力の契約検査と配送本文の組み立て。"""
-
 from __future__ import annotations
 
 import json
@@ -15,15 +13,13 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._review import table_inputs
 
-# `<役割名>.subagent.md`の本文がプラグインルートを参照するときの変数名。
 _PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}"
 
 
 def wrap_delivery_body(body: str) -> str:
-    """委譲先へ配送する本文を、生成された配送境界で囲む。
-
-    配送境界は最初の開始タグと最後の同名終了タグで確定する。
+    """配送境界は最初の開始タグと最後の同名終了タグで確定する。
     委譲先の解釈は委譲先の入口（`agent-toolkit:delegate/references/subagent.md`）が定める。
+    pyfltr: allow-comment(連動先)
     """
     return auto_message(body, source="agents-server", kind="delivery")
 
@@ -54,7 +50,6 @@ def check_declared_inputs(
 ) -> None:
     missing = [name for name in declaration.required_for(extra_params) if name not in extra_params]
     if missing and task_documents.REQUEST_INPUT in extra_params:
-        # 足りない入力は本文に書かれていることがあり、資料がそろう前提の検査は当てはまらない。  # pyfltr: allow-comment
         return
     if missing:
         raise ActionableError(
@@ -79,10 +74,6 @@ def check_declared_inputs(
 
 
 def path_lines_to_json(value: str) -> str:
-    """改行で区切った実在するファイルの絶対パス2件以上を、後段が読み直せるJSON配列へ直す。
-
-    ほかの値はそのまま返す。  pyfltr: allow-comment
-    """
     lines = [stripped for line in value.splitlines() if (stripped := line.strip())]
     if len(lines) < 2 or not all(pathlib.Path(line).is_absolute() and pathlib.Path(line).is_file() for line in lines):
         return value
@@ -122,11 +113,6 @@ def _input_contract_guidance(task_document: pathlib.Path) -> str:
 
 
 def resolve_input_contracts(task_document: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
-    """役割文書と同じ配布物の入力説明を所有する契約と節を返す。 pyfltr: allow-comment
-
-    契約は役割文書と同じplugin rootで役割を`起動対象:`に挙げる文書とする。`<役割名>.parent.md`は入力の節、
-    手順書は`起動対象:`の直前の見出しの節を示す。
-    """
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
     try:
         root = task_documents.document_plugin_root(task_document)
@@ -153,11 +139,6 @@ _INPUT_SECTIONS = ("入力", "渡す入力")
 
 
 def _input_section(contract: pathlib.Path) -> str:
-    """`<役割名>.parent.md`から、入力を説明するH2節を1つ選ぶ。
-
-    親契約の入力節名は役割ごとに`入力`と`渡す入力`がある。固定名を補うと他方の役割で
-    見出し解決エラーになり、拒否の修正に必要な説明へ到達できない。
-    """
     found = [name for _token, name in parse_headings(contract.read_text(encoding="utf-8"), 2) if name in _INPUT_SECTIONS]
     if len(found) != 1:
         raise ValueError(f"{contract}: 入力を説明するH2節（{'・'.join(_INPUT_SECTIONS)}）が{len(found)}件ある")

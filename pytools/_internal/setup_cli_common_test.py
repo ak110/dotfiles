@@ -21,7 +21,6 @@ from pytools._internal._test_helpers import patch_windows_processes, windows_pro
 def test_official_installer_uses_platform_trust_and_explicit_ca(
     monkeypatch: pytest.MonkeyPatch, platform: str, explicit_ca: bool, uses_system_store: bool
 ) -> None:
-    """CAの指定がないWindowsで使うOSの信頼済みCAと、環境変数で指定したCAを分け、取得後の実行経路を維持する。"""
     monkeypatch.setattr(setup_cli_common, "sys", types.SimpleNamespace(platform=platform))
     if explicit_ca:
         monkeypatch.setenv("SSL_CERT_FILE", "/example/custom-ca.pem")
@@ -139,7 +138,6 @@ def test_find_powershell_uses_windows_powershell_when_pwsh_is_missing(monkeypatc
 def test_official_installer_decodes_windows_powershell_with_local_code_page(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PowerShell 5.1の日本語診断だけロケールのコードページで受け取る。"""
     monkeypatch.setattr(setup_cli_common.sys, "platform", "win32")
     monkeypatch.setattr(setup_cli_common, "find_powershell", lambda: "C:/Windows/powershell.exe")
     monkeypatch.setattr(setup_cli_common.locale, "getpreferredencoding", lambda _setlocale: "cp932")
@@ -261,7 +259,6 @@ _CODEX_FILES: dict[str, tuple[Path, ...]] = {"native": (Path(_STANDALONE),), "pa
 def test_windows_counts_processes_started_from_files_to_replace_or_remove(
     monkeypatch, process: types.SimpleNamespace, expected: bool
 ) -> None:
-    """導入が置き換えるか移行が削除する配置から起動したプロセスと、その可能性を否定できないプロセスだけを数える。"""
     patch_windows_processes(monkeypatch, [process])
 
     assert bool(setup_cli_common.find_windows_cli_processes("codex", **_CODEX_FILES)) is expected
@@ -284,14 +281,12 @@ def test_windows_node_is_not_counted_without_npm_or_mise_version_to_remove(monke
 @pytest.mark.parametrize(
     ("exe", "expected"),
     [
-        # 更新が同じパスで置き換える導入先。Windowsのパスは大文字小文字と区切りの表記が揺れる。
         (r"c:\users\me\.local\bin\CLAUDE.EXE", True),
         (r"C:\Program Files\WindowsApps\Claude_5.11492.5.0_x64__pzs8sxrjxfjjc\app\claude.exe", False),
         (r"C:\Users\Me\AppData\Roaming\Claude\claude-code\2.1.325\806e0a45e6f5\claude.exe", False),
     ],
 )
 def test_windows_claude_counts_only_replaced_launcher(monkeypatch, exe: str, expected: bool) -> None:
-    """Claude Codeは、更新が置き換える導入先から起動した場合だけ数え、デスクトップアプリと同梱版は数えない。"""
     patch_windows_processes(monkeypatch, [windows_process(exe)])
 
     native = (Path(r"C:\Users\Me\.local\bin\claude.exe"),)
@@ -299,7 +294,6 @@ def test_windows_claude_counts_only_replaced_launcher(monkeypatch, exe: str, exp
 
 
 def test_windows_check_is_skipped_on_other_platforms(monkeypatch) -> None:
-    """Windows以外では実行中のファイルを置き換えても衝突しないため、書き換える配置から起動したプロセスも数えない。"""
     patch_windows_processes(monkeypatch, [windows_process(rf"{_STANDALONE_RELEASE}\bin\codex.exe")])
     monkeypatch.setattr(setup_cli_common.sys, "platform", "linux")
 

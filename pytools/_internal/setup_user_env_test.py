@@ -31,7 +31,6 @@ def test_writes_only_changed_values(monkeypatch: pytest.MonkeyPatch, dotfiles_ro
 
 
 def test_invalid_file_is_reported_as_failure(monkeypatch: pytest.MonkeyPatch, dotfiles_root: Path) -> None:
-    """書式に反する行があれば何も書き込まず失敗と数える。"""
     (dotfiles_root / "share" / "user.env").write_text("OK=1\nexport BAD=1\n", encoding="utf-8")
     registry = FakeEnvironmentRegistry()
     registry.install(monkeypatch)
@@ -106,7 +105,6 @@ def test_removes_only_former_distributed_value(
 
 
 def test_failed_telemetry_removal_is_reported(monkeypatch: pytest.MonkeyPatch, dotfiles_root: Path) -> None:
-    """削除拒否は既存の失敗結果へ入り、他変数の反映は続ける。"""
     (dotfiles_root / "share/user.env").write_text("NEW=yes\n", encoding="utf-8")
     registry = FakeEnvironmentRegistry()
     registry.user["DISABLE_TELEMETRY"] = ("1", registry.REG_SZ)

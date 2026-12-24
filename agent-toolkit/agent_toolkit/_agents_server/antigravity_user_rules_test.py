@@ -1,5 +1,3 @@
-"""ユーザー規範の読取失敗が診断と復旧手順を持ち、turnの結果を保つことを確かめる。"""
-
 import asyncio
 import logging
 import pathlib

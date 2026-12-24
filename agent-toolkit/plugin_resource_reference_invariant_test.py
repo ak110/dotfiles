@@ -1,12 +1,3 @@
-"""plugin rootから参照する資源が実在することを確かめる。
-
-確認する対象はエージェントが実行時に読む資源とし、テストコード（`*_test.py`と`conftest.py`）を走査から除く。
-テスト入力は実行時に読まれず、架空の参照を書いても配布物は成立するためである。
-パスの不在は配布物を成立させないためerrorとして扱う。
-外側のuvが`--cache-dir`で起動時に作る専用キャッシュ（`.launch-uv-cache`）は配布物に含めないため、不在を許す。
-pyfltr: allow-comment
-"""
-
 import os
 import pathlib
 import re

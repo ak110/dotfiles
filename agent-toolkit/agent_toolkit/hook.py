@@ -1,26 +1,6 @@
-"""agent-toolkitのホスト共通フックエントリポイント。
-
-`hooks.json`に登録されたフックスクリプト（`pretooluse.py`等）は、いずれも末尾で
-同型の`try: sys.exit(main()) except Exception: traceback.print_exc(); sys.exit(0)`
-epilogueを個別に持っていた。本スクリプトへ集約し、各モジュールは`main()`関数の定義のみを
-担うライブラリへ縮小する。第1引数でサブコマンド（対象モジュール名）を指定する。
-
-標準入力は各フックに共通する処理で生バイト列として一度だけ読み、UTF-8で厳密にデコードして各モジュールへ渡す。
-標準出力と標準エラーもUTF-8へ統一する。`AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`が非空の場合は、
-環境によって異なる入力変換をバイト単位で調査できるよう、デコード前の入力を指定ディレクトリへ保存する。
-
-依存パッケージはplugin rootのuvプロジェクトへ集約する。全サブコマンドが同じvenvを共有し、
-サブコマンド切替時の再解決コストを生じさせない。
-
-読込・実行の障害は、通知欄を持つイベントで標識付き追加コンテキストへ集約する。
-イベントを確定できない入力と、モデルへの非遮断配送ができない終了イベントでは通知を出力しない。
-内部出力をホスト形式へ変換した後、実出力した通知だけを配送済みとして記録する。
-"""
-
 import sys
 
 if __name__ == "__main__":
-    # 1回のhookは読み込むモジュールの一部しか使わず、すぐ終わる。  pyfltr: allow-comment
     sys.set_lazy_imports("all")
 
 import contextlib
@@ -70,7 +50,6 @@ _SUBCOMMANDS: frozenset[str] = frozenset(
 
 
 def _configure_standard_output() -> None:
-    """標準出力と標準エラーをUTF-8へ統一する。"""
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if isinstance(sys.stderr, io.TextIOWrapper):
@@ -78,7 +57,6 @@ def _configure_standard_output() -> None:
 
 
 def _dump_payload(subcommand: str, payload_bytes: bytes) -> None:
-    """デバッグ指定時にデコード前のpayloadを保存し、失敗時は処理を継続する。"""
     dump_directory = os.environ.get("AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP", "")
     if not dump_directory:
         return
@@ -89,7 +67,6 @@ def _dump_payload(subcommand: str, payload_bytes: bytes) -> None:
 
 
 def _record_activity(payload: object, *, output: str = "", returncode: int = 0) -> None:
-    """既存hookの応答を変えずに、同じ呼び出しで活動を記録する。記録の失敗はhook本体の処理へ影響させない。"""
     if not isinstance(payload, dict) or not payload.get("hook_event_name") or not payload.get("session_id"):
         return
     with contextlib.suppress(Exception):
@@ -158,7 +135,6 @@ def main(argv: list[str]) -> int:
 
 
 _WARNING_EVENTS = {"pretooluse": "PreToolUse", "posttooluse": "PostToolUse", "user_prompt_submit": "UserPromptSubmit"}
-# `additionalContext`を受理するイベント。posttooluseは他にPermissionDeniedも担当するが、その出力契約は`retry`だけを許す。
 _CONTEXT_EVENTS = frozenset({"PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit"})
 
 
@@ -217,7 +193,6 @@ def _bound_pretooluse_context(
     subcommand: str,
     generated: Sequence[_common_message_format.GeneratedMessage],
 ) -> bool:
-    """handlerと障害通知を合流した後、Codexの通知と判定理由を配送枠へ収める。"""
     if subcommand != "pretooluse" or not isinstance(payload, dict) or not is_codex_payload(payload):
         return False
     specific = response.get("hookSpecificOutput")
@@ -256,11 +231,8 @@ _USER_COPY_SUBCOMMANDS: frozenset[str] = frozenset({"pretooluse", "posttooluse",
 def _add_user_copy(
     response: dict, payload: object, subcommand: str, generated: list[_common_message_format.GeneratedMessage]
 ) -> bool:
-    """Claude Codeの最上位メインの応答へ、エージェント宛ての通知のコピーを`systemMessage`として加える。  pyfltr: allow-comment
-
-    PreToolUseの警告とUserPromptSubmitの通知は画面に出ず、拒否の理由も先頭の1行しか出ないため、
-    ユーザーはエージェントが何を指摘されたかを読めない。エージェント宛ての欄の内容と配送は変えない。
-    サブエージェント内の呼び出しと`agents_server`の委譲先はユーザーの画面を持たず、他ホストは対象外とする。
+    """PreToolUseの警告とUserPromptSubmitの通知は画面に出ず、拒否の理由も先頭の1行しか出ないため、ユーザーはエージェント
+    が何を指摘されたかを読めない。 pyfltr: allow-comment(外部制約)
     """
     if subcommand not in _USER_COPY_SUBCOMMANDS or not isinstance(payload, dict):
         return False
@@ -330,7 +302,6 @@ def _invoke_module(
         raw = json.dumps(response, ensure_ascii=False)
     changed = False
     if response is not None:
-        # pyfltr: allow-comment コピーは画面向けの補助である。組み立ての失敗で、エージェント宛ての通知と拒否の配送を失わない。
         with contextlib.suppress(Exception):
             changed = _add_user_copy(response, payload, argv[0], generated)
         codex_bounded = _bound_pretooluse_context(response, payload, argv[0], generated)
@@ -342,14 +313,12 @@ def _invoke_module(
             sys.stdout.write(raw)
             sys.stdout.flush()
         except OSError as exc:
-            # 一部が出力済みか分からないため、同じ出力先へ診断用のJSONを追加しない。  pyfltr: allow-comment
             if response is not None:
                 _notice.release_delivery_reservations(response)
             logging.getLogger(__name__).error("フックの応答を標準出力へ書き出せません: %s", exc)
             return 1
         if response is not None:
             system_message = response.get("systemMessage")
-            # 配送後の状態記録失敗で、同じ応答へ別のJSONを追加しない。
             with contextlib.suppress(Exception):
                 _notice.record_delivery(_notice.output_text(response))
                 if isinstance(system_message, str):

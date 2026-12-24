@@ -1,5 +1,3 @@
-r"""PreToolUse統合フックのBashコマンドに対する実害保護と手順支援。"""
-
 from __future__ import annotations
 
 import os
@@ -66,9 +64,6 @@ __all__ = [
 _ATK_PROCESS_LOOP_CONTROL_SUBCOMMANDS = frozenset({"status", "tell", "handoff", "stop"})
 
 
-"""`atk wi process-loop`のうち常駐を起動せずに結果を返すサブコマンド。"""
-
-
 def _is_atk_resident_display(tokens: tuple[str, ...]) -> bool:
     arguments = tokens[1:]
     if arguments[:1] == ("serve",):
@@ -81,16 +76,6 @@ def _is_atk_resident_display(tokens: tuple[str, ...]) -> bool:
 
 
 def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
-    """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。 pyfltr: allow-comment
-
-    `atk`はエージェント環境で長い出力を保存し、保存先の行だけを出す。
-    Claude Codeではパイプとファイルへ`atk`が全文を流すため、結果の受領に使う`agents wait`だけを判定する。
-    ほかのホストでは送り先を区別できず、保存先の行だけが後段かファイルへ渡るため、全ての操作を判定する。
-    標準出力と標準エラーの最終的な接続先が、呼び出し元から引き継いだ1と2から変わったかだけで判定する。
-    常駐と追従の表示は保存の対象外のため、リダイレクトの判定から除く。
-    引数やheredoc本文のリテラル、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
-    保存結果や状態の再照会で受領を回復できる手順支援のため、警告とする。
-    """
     claude_bash = is_claude and delegated_session.is_claude_shell(os.environ)
     saw_atk = False
     for invocation in extract_bash_effects(command):
@@ -125,11 +110,9 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
 
 
 def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
-    """本文のバッククォート置換を遮断する。`$(…)`は展開を意図した使い方なので止めない。
-
-    Markdownのコード表記は本文の文字列のつもりで書くことが多く、警告では同じ呼び出しでの誤実行を防げないため遮断する。
-
-    pyfltr: allow-comment
+    """`$(…)`は展開を意図した使い方なので止めない。
+    Markdownのコード表記は本文の文字列のつもりで書くことが多く、警告では同じ呼び出しでの誤実行を防げないため
+    遮断する。 pyfltr: allow-comment(判断の理由)
     """
     found = heredoc_command_substitutions(command)
     if not any(text.startswith("`") for text in found):
@@ -181,21 +164,8 @@ def _drive_letter_path_elements(value: str, assigned: dict[str, str]) -> list[st
 
 
 def _warn_windows_drive_letter_path(command: str, *, is_codex: bool) -> str | None:
-    """WindowsのGit BashでPATHへドライブ文字形式の要素を加えるコマンドへ警告本文を返す。
-
-    Git Bash（MSYS2）のPATHはコロン区切りでドライブ文字形式を変換しないため、`C:/x`は`C`と`/x`の2要素に分かれ、
-    意図したディレクトリが検索されない。その結果を根拠に結論を下す前に気付けるよう、実行の直前に判定する。
-
-    判定の結論は警告とする。根拠は`agent-basics:agent-hook-design/SKILL.md`
-    「遮断と警告の選択」にある。誤ったPATHはコマンドを失敗させずに誤った結果を返し、
-    その結果が誤った結論の根拠になる。判定はコマンド文字列から機械的に確定でき、実行を止めないため誤検出の費用も小さい。
-    影響はそのコマンドのプロセス環境に閉じ、正しい形式で再実行すれば是正できるため遮断はしない。
-    反復しても母集団の欠落や工程の停止を招かないため、反復時の昇格もしない。
-
-    対象はWindows上のClaude CodeのBashツールに限る。CodexはPowerShell（PATHはセミコロン区切り）で
-    シェルを実行し、Windows以外ではドライブ文字形式のパスが通常の操作で現れない。
-    継承した環境変数の展開、コマンド置換および別のBash呼び出しで代入した変数は、値をhookの入力から
-    確定できないため判定しない。
+    """Git Bash（MSYS2）のPATHはコロン区切りでドライブ文字形式を変換しないため、`C:/x`は`C`と`/x`の2要素に分かれ、意図し
+    たディレクトリが検索されない。 pyfltr: allow-comment(外部制約)
     """
     if sys.platform != "win32" or is_codex:
         return None

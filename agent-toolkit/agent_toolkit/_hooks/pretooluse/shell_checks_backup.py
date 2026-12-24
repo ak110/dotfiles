@@ -1,7 +1,5 @@
-"""一時領域の外へ退避の複製を作るコマンドの検査。
-
-手元のコマンドに加え、`ssh … bash -s < <ファイル>`などで別ホストへ渡すスクリプトの中身も調べる。
-別ホストの一時rootは手元から解決できないため、パスの要素に`managed-temp`を含むかで一時領域を判定する。  pyfltr: allow-comment
+"""別ホストの一時rootは手元から解決できないため、パスの要素に`managed-temp`を含むかで一時領域を判定する。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -51,14 +49,12 @@ def _destination(tokens: tuple[str, ...]) -> str | None:
 
 def _is_backup_outside_temp(path: str, position: CwdResolution) -> bool:
     if is_unknown_word(path):
-        # 変数の値が一時領域を指すかを読めないため、案内どおりの操作まで警告しない。  # pyfltr: allow-comment
         return False
     name = path.rstrip("/").rsplit("/", 1)[-1]
     if not _BACKUP_NAME.search(name):
         return False
     if not path.startswith(("/", STATIC_UNKNOWN)):
         if position.unresolved_expression is not None:
-            # 移動先を読めない相対パスは、変数の書込先と同じく警告しない。  # pyfltr: allow-comment
             return False
         path = os.path.normpath(f"{position.path}/{path}") if position.resolved else path
     return "managed-temp" not in re.split(r"[/\\]", path)

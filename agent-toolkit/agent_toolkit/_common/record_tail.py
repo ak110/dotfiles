@@ -7,7 +7,6 @@ _BLOCK_BYTES = 256 * 1024
 
 
 def lines_from_end(path: pathlib.Path) -> Generator[bytes]:
-    """改行で終わった行を新しい順に返す。書き込み途中の最終行は返さない。  pyfltr: allow-comment"""
     with path.open("rb", buffering=0) as stream:
         position = stream.seek(0, 2)
         pending = b""

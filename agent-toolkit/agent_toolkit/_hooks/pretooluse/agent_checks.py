@@ -1,5 +1,3 @@
-r"""PreToolUse統合フックで、委譲先の起動・操作を判定する。 pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -22,7 +20,6 @@ lazy from agent_toolkit._hooks.host import is_antigravity_payload
 lazy from agent_toolkit._hooks.notice_text import GENERIC_AGENT_LAUNCH, SUBAGENT_KILL_MAIN_ONLY
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
-# Claude CodeとCodexが生成するagents_serverの完全修飾MCP tool名。
 _AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
 _AGENTS_SERVER_START_TOOLS = frozenset(
     f"{namespace}{tool}" for namespace in _AGENTS_SERVER_NAMESPACES for tool in _agents_server_tool_names.START_OPERATIONS
@@ -46,10 +43,6 @@ _AGENT_REASON = re.compile(r"^[ \t]*Agentを使う理由:[ \t]*\S", re.MULTILINE
 
 
 def _check_generic_agent_launch(payload: dict, tool_input: dict) -> str | None:
-    """人数の上限とホストの負荷での待ちを通らない、汎用の担当の起動を止める。  pyfltr: allow-comment
-
-    経緯と件数は`docs/development/design-hooks.md`「組み込みの汎用Agent定義の起動」にある。
-    """
     if is_antigravity_payload(payload) or delegated_session.is_lightweight_delegated(os.environ):
         return None
     if (tool_input.get("subagent_type") or "") not in _GENERIC_AGENT_TYPES:
@@ -60,11 +53,9 @@ def _check_generic_agent_launch(payload: dict, tool_input: dict) -> str | None:
 
 
 def _check_subagent_kill(payload: dict, command: str) -> str | None:
-    """対話の会話のサブエージェントが、介入の権限で担当やオーケストレーターを止めるのを防ぐ。  pyfltr: allow-comment
-
-    対話の会話の`atk agents kill`は、process-loopの配下の会話を中断できる（`_agents_server/managed_interrupt.py`）。
+    """対話の会話の`atk agents kill`は、process-loopの配下の会話を中断できる（`_agents_server/managed_interrupt.py`）。
     サブエージェントのシェルはメインと同じ環境変数を持ち、`atk`からは区別できない。
-    自分が起動した会話など、process-loopの配下でない会話への操作は止めない。
+    pyfltr: allow-comment(判断の理由)
     """
     if "kill" not in command or delegated_session.is_delegated(os.environ) or not _is_subagent(payload):
         return None
@@ -81,13 +72,12 @@ def _check_subagent_kill(payload: dict, command: str) -> str | None:
 
 def _is_subagent(payload: dict) -> bool:
     if is_antigravity_payload(payload):
-        # pyfltr: allow-comment Antigravityのhookの入力は、サブエージェントでも自身の会話IDだけを示す。
+        # Antigravityのhookの入力は、サブエージェントでも自身の会話IDだけを示す。 pyfltr: allow-comment(外部制約)
         return not managed_interrupt.interactive_antigravity(str(payload.get("session_id") or ""))
     return not _agent_id.is_main_agent_context(payload, {})
 
 
 def _kill_arguments(tokens: Sequence[str]) -> dict | None:
-    """`atk agents kill`へ渡る引数を返す。実行前に対象を確かめられなければ`None`を返す。  pyfltr: allow-comment"""
     parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
     tool_arguments.add_flags(parser, tool_arguments.KILL)
     parser.add_argument("--arguments")

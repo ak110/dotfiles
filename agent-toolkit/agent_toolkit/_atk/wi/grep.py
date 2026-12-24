@@ -24,8 +24,6 @@ class _MatchSummary(SummaryRecord):
 
 
 class _DefaultLines:
-    """状態を省略した検索では、既定の表示予算に収まる該当行だけを蓄える。 pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.remaining = output_file.AUTO_SAVE_THRESHOLD_BYTES
         self.lines: list[str] = []
@@ -53,24 +51,6 @@ class _DefaultLines:
 
 
 def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
-    """grepサブコマンド: 本文全体（frontmatterを含む）を検索し、該当行または一致した項目を列挙する。 pyfltr: allow-comment
-
-    出力形式を指定しない場合は該当行の`<ファイル名>:<行番号>:<該当行>`形式（git grep準拠の出力形式）で、
-    行番号はファイル先頭から1始まり。状態を省略し該当行が表示予算を超えた場合はWI数・一致行数と次の操作を返す。
-    `--count`は一致した項目ごとに`<ファイル名>:<一致行数>`、
-    `--files-with-matches`は一致した項目のファイル名、`--summary-only`は一致した項目ごとに
-    `atk wi list --summary-only`の項目に一致行数`match_count`と状態`state`を加え、
-    1件1行のJSON Linesを書く。
-    3つの形式は行の列挙と同じ走査で項目を選び、項目の選択と行単位の一致判定を形式ごとに分けない。
-    `--closed-since`・`--closed-until`は`list`と同じ判定で、状態の省略時は採用・不採用、同期の省略も同じにする。
-    `--type`・`--state`・`--answered`・`--source`・`--target-repo`は
-    `list`サブコマンドと同じ選択肢と、省略時に使う値を採用する。パターンはPythonの正規表現（`re`モジュール）
-    として解釈し、`--fixed-strings`指定時は全文字を文字そのものとして扱う。`--ignore-case`指定時は大文字小文字を無視する。
-    該当0件も正常な結果なので0を返し、標準エラーの`該当0件: `の行で伝える。
-    対象のリポジトリを作業ツリーから決めた時は、その対象を標準エラーへ示す。
-    パターンが不正な正規表現の場合は`args.subparser.error()`でexit 2とする（既存の`edit`・
-    `show`と同じ引数検証エラー時の扱いであり、こちらは意図的に共通後処理をスキップする）。
-    """
     closed_since, closed_until = getattr(args, "closed_since", None), getattr(args, "closed_until", None)
     ranged = closed_since is not None or closed_until is not None
     force_pull = getattr(args, "pull", False)
@@ -149,7 +129,6 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
 
 
 def report_saved_active(path: pathlib.Path, remaining: int) -> None:
-    """保存した検索結果の順に、表示できる未終了の項目と残りの件数を示す。  pyfltr: allow-comment"""
     rows: list[str] = []
     count = 0
     with path.open(encoding="utf-8") as stream:

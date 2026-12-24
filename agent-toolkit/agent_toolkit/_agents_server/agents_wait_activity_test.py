@@ -1,5 +1,3 @@
-"""待機CLIの活動時刻・通知・動的対象を検証する。"""
-
 import contextlib
 import datetime
 import json
@@ -34,7 +32,6 @@ def test_agents_wait_reports_seconds_since_output_on_timeout(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """待機上限の応答はsessionの活動時刻と最新テキスト出力時刻を別項目で返し、再待機の操作を示す。"""
     output_updated_at = "2026-09-09T00:00:00+00:00"
     updated_at = "2099-01-01T00:00:00+00:00"
     _write_own_status(
@@ -60,7 +57,6 @@ def test_agents_wait_reports_seconds_since_start_on_timeout(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """待機上限の応答は状態投影か登録簿の開始時刻から各対象の経過を示す。  pyfltr: allow-comment"""
     started_at = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=3600)).isoformat()
     _write_own_status(wait_environment, [{"session_id": "session-1", "started_at": started_at}])
     legacy_registry.publish(
@@ -118,7 +114,6 @@ def test_agents_wait_returns_stall_notice_after_threshold(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """長時間出力されないsessionは待機上限応答へ停滞候補を付ける。"""
     _write_own_status(
         wait_environment,
         [{"session_id": "session-1", "started_at": "2000-01-01T00:00:00+00:00", "output_updated_at": None}],
@@ -137,7 +132,6 @@ def test_agents_wait_keeps_waiting_after_stall_threshold(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """停滞候補の診断後も待機を続け、次の周回で終了時の結果を回収する。"""
     _write_own_status(wait_environment, [{"session_id": "session-1", "updated_at": "2000-01-01T00:00:00+00:00"}])
     last_value = 300 + 1.0
     monotonic_values = iter((0.0, 1.0, last_value))
@@ -235,7 +229,6 @@ def test_agents_wait_logs_targets_and_collection_without_result_body(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """待機対象の由来と回収主体を記録し、結果本文をログへ含めない。"""
     wait_environment.mkdir(parents=True)
     payload = {"status": "completed", "agent_message": "秘密の結果本文"}
     (wait_environment / "session-1.json").write_text(json.dumps(payload), encoding="utf-8")
@@ -255,7 +248,6 @@ def test_agents_wait_collects_dynamic_target_under_owner_lock(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """書込主体の単一ロックを保持したまま追加対象を待機集合へ加える。"""
     _write_own_status(wait_environment, [{"session_id": "session-1"}])
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 10.0)
     last_value = 1.0
@@ -333,7 +325,6 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """保留開始時に利用上限の種類・解除予定・次の操作を1回だけ返す。  pyfltr: allow-comment"""
     assert agents_wait._poll_seconds(float("inf")) <= 5.0, "再確認の周期は最大5秒"
     first_at = _seconds_ago(1)
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])

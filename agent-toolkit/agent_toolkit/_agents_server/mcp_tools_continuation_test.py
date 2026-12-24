@@ -1,8 +1,5 @@
-"""mcp_toolsのcontinuationの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import datetime
 import json
 import pathlib
@@ -52,7 +49,6 @@ async def test_new_request_and_handoff_preserve_required_context(
         record.write_text("{}\n", encoding="utf-8")
 
         def extract_context(source: state.SessionResumeState, **_kwargs: Any) -> str:
-            # 外部CLIの会話抽出だけを代替し、保持情報からの引き継ぎ本文生成は実処理を使う。
             return session_handoff.compose_prompt(source, conversation, (record,))
 
         monkeypatch.setattr(session_handoff, "prepare_prompt", extract_context)
@@ -164,11 +160,6 @@ async def test_followup_to_missing_text_warns_and_still_delivers(
 async def test_handoff_successor_contract_accepts_contract_changes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, instruction: str | None
 ) -> None:
-    """`handoff_from`の後任と後任の後任へ送る依頼の変更が、警告なしに後任の起動依頼へ反映される。
-
-    追加の指示つきの後任では、指示が作業契約の通知より後ろにあると通知を読めず「作業契約を更新できない」と警告した。
-    pyfltr: allow-comment
-    """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
         manager_conversation.use(monkeypatch, manager)
@@ -461,7 +452,6 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
 async def test_continuation_recovery_without_readable_declaration(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, declaration_state: str
 ) -> None:
-    """宣言の不在と取得失敗を区別し、案内された自由文で同じ担当へ配送できる。"""
     manager, backend, started = await _start_exec_review_session(monkeypatch, tmp_path)
     session = manager.sessions[started["session_id"]]
     if declaration_state == "宣言なし":

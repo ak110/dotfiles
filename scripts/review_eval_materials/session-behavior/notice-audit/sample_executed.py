@@ -1,4 +1,4 @@
-"""同じ対象を求める判定規則ごとに、実行と判定した通知の標本と、実行とした操作の抜粋を出す。  pyfltr: allow-comment
+"""同じ対象を求める判定規則ごとに、実行と判定した通知の標本と、実行とした操作の抜粋を出す。
 
 使い方: `sample_executed.py <notices.tsv.gz> <conversation.jsonl> > executed-samples.tsv`
 各規則（求める行動）から、期限内・遅れて実行の行を記録・行の順に最大3件取る。

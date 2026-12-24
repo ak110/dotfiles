@@ -1,8 +1,3 @@
-"""単独実行のスクリプトをimportしただけでは、試験のプロセスの`sys.path`を変えないことを検証する。  pyfltr: allow-comment
-
-探索パスの追加は直接実行時（`__main__`）だけに限り、importした試験の後続へ探索パスを残さない。
-"""
-
 import json
 import pathlib
 import subprocess
@@ -36,7 +31,6 @@ print(json.dumps([item for item in sys.path if item not in before or sys.path.co
 
 @pytest.mark.parametrize("target", _TARGETS)
 def test_import_does_not_extend_sys_path(target: str) -> None:
-    # importの解決に要る探索パスを先に足し、importが同じ要素を重ねて足す場合も検出する。  pyfltr: allow-comment
     result = subprocess.run(
         [sys.executable, "-c", _PROBE, str(_ROOT / target), str(_ROOT)],
         cwd=_ROOT,

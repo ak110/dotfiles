@@ -1,9 +1,3 @@
-"""MCPの接続時の応答（初期化とツールの一覧）を、ツールの実装を読み込まずに返すための保存。  pyfltr: allow-comment
-
-ホストは会話を開くたびに初期化と一覧を求めるので、応答を配布物の中身ごとに残し、中継が次から直接返す。
-応答は、コード、依存の固定内容、委譲先の会話か、要求の内容だけで決まる。どれかが違えば別の鍵になり、古い応答は返らない。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -29,7 +23,6 @@ class Answers:
         self._path = state_paths.state_dir() / _NAME if path is None else path
 
     def key(self, message: Mapping[str, Any]) -> str | None:
-        """保存の対象の要求なら、今の配布物での鍵を返す。配布物を読めない時はNoneを返す。  pyfltr: allow-comment"""
         if message.get("method") not in METHODS:
             return None
         try:
@@ -48,7 +41,6 @@ class Answers:
         saved = self._read()
         saved.pop(key, None)
         saved[key] = dict(result)
-        # 書けなければ、次の会話もツールの実装を読み込むだけである。  # pyfltr: allow-comment
         with contextlib.suppress(OSError):
             atomic_file.atomic_write(self._path, json.dumps(dict(list(saved.items())[-_ENTRIES:]), ensure_ascii=False))
 

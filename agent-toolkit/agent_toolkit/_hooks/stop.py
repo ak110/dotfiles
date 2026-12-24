@@ -1,9 +1,7 @@
-"""Stopの判定を実行して、通知と終了を止める判定を集約する。 pyfltr: allow-comment
-
-委譲先での実行可否: 各判定が適用可否を決めるため、エントリーポイントは除外しない。
-
+"""委譲先での実行可否: 各判定が適用可否を決めるため、エントリーポイントは除外しない。
 旧実装の実機観測は`docs/development/audit-records-hooks-lifecycle.md`の
 「agent-toolkit/agent_toolkit/_hooks/stop.py：未配送通知を次ターンへ返す：2026年10月10日」にある。
+pyfltr: allow-comment(実行時に参照)
 """
 
 import importlib
@@ -43,7 +41,6 @@ CODEX_CHECK_MODULE_NAMES = (
 
 
 def _sync_background_snapshot(session_id: str, payload: dict, stages: timing.Stages) -> None:
-    """同じ会話のmodへ、Stop入力が示す実行中のバックグラウンドタスクの一覧を渡す。サブエージェントとCodexは対象外。"""
     if not session_id or is_codex_payload(payload) or payload.get("agent_id"):
         return
     with stages.measure("background_snapshot"):

@@ -21,11 +21,6 @@ _PROGRESS_TABLE_FIX = (
 
 
 def progress_log_rows(content: str) -> list[tuple[str, str, str]]:
-    """`## 進捗ログ`の固定表の内容行を出現順に返す。
-
-    各行の3つの値は`PLAN_PROGRESS_TABLE_HEADER`の並びに対応する。
-    節がない場合、固定表がない場合および列数の異なる行がある場合は`ValueError`を送出する。
-    """
     body = list(iter_markdown_body_lines(content))
     headings = extract_headings(content)
     progress_index = find_heading_index(headings, 2, PLAN_H2_PROGRESS)

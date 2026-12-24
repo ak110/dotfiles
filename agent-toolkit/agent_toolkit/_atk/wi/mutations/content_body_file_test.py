@@ -43,7 +43,6 @@ class TestEditBodyFile:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """改行をLFへ正規化し、本文の記号と構造を保持する。"""
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "entry.md", body="編集前")
         body = '---\n# 見出し\n\n"引用" \\ path\n```sh\necho ok\n```\n'
@@ -197,7 +196,6 @@ class TestEditBodyFile:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """競合時は上書きせず、FILENAMEと未反映を案内する。"""
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "fb-001.md", body="編集前")
         original_edit = mutation_content.edit_entry_content

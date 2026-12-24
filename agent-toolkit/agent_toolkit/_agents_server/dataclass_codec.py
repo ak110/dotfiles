@@ -5,7 +5,6 @@ import inspect
 import math
 from typing import Any, cast
 
-# JSONの組み込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。  # pyfltr: allow-comment
 from agent_toolkit._agents_server import service_types
 
 
@@ -66,7 +65,6 @@ class DataclassCodec:
             fields = value["fields"]
             allowed = set(self._field_names(cls))
             declared = (field for field in dataclasses.fields(cast(Any, cls)) if field.name in allowed)
-            # SDKの更新で省略できる項目が増えても、更新前に保存したイベントを読めるようにする。  # pyfltr: allow-comment
             required = {
                 field.name
                 for field in declared

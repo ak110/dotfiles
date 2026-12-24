@@ -1,5 +1,3 @@
-"""process-loop画面の最新の機械集計。会話の起動・配送は行わない。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -13,7 +11,6 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple, NotRequired, TypedDict
 
-# SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
 
 from agent_toolkit._atk import config, launch_admission_port
@@ -59,9 +56,7 @@ class History(NamedTuple):
     added: dict[str, int]
     adopted: dict[str, int]
     uncounted: frozenset[str] = frozenset()
-    """採用したAWIのうち、`frontmatter.counted_adoptions`が1件と数えないもの。  pyfltr: allow-comment"""
     kinds: dict[str, str | None] = {}
-    """採用したAWIの`kind`。書かれていなければNone。  pyfltr: allow-comment"""
 
 
 def _history_blobs(notes: pathlib.Path, oids: set[bytes]) -> dict[bytes, str] | None:
@@ -112,17 +107,12 @@ def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dic
     values = {oid: value for oid, text in blobs.items() if (value := observation_record.read(text)) and value.observing}
     result: dict[str, int] = {}
     for name, stamp, before, after in events:
-        # 旧形式の本文から変換した値は記録の時刻を持たず、観測待ちへ移った出来事ではない。  pyfltr: allow-comment
         if after in values and before not in values and values[after].recorded_at is not None:
             result[name] = max(stamp, result.get(name, 0))
     return result
 
 
 def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observations: bool = False) -> History | None:
-    """直近3時間のWIの新規と採用の時刻を返す。`observations`は、採用の代わりに観測待ちへ移った時刻を返す。
-
-    pyfltr: allow-comment
-    """
     args = ["log", f"--since=@{int(now - WINDOW)}", "--max-count=257", "--no-renames", "--diff-filter=AM"]
     if observations:
         args += ["-G", f"^  resume: {observation_record.RESUME_OBSERVE}$", "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
@@ -184,13 +174,6 @@ def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observa
 
 
 def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bool | None:
-    """Claudeの週次枠の保護の状態。  pyfltr: allow-comment
-
-    process-loopの新しい作業を止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNoneを返す。
-
-    止めるかは起動の判定（`launch_admission.claude_new_work_block`）の結果をそのまま使う。
-    `explain_release`は、解除見込みの前提と、オーケストレーターが仕上げの起動を続ける方法を文へ加える。
-    """
     launch_admission = launch_admission_port.admissions()
 
     if not config.claude_weekly_guard_enabled():
@@ -220,11 +203,6 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
 
 
 def claude_quota_pressed(now: float) -> bool:
-    """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment
-
-    見込みは、保護の設定を外している間と、保護が働かない週の終わりにも見る。
-    観測が古い時と読めない時は偽とする。
-    """
     try:
         if isinstance(claude_guard_state(now), str):
             return True
@@ -262,9 +240,10 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
 class ThroughputWindow(TypedDict):
     adopted: int | None
     adopted_regular: int | None
-    """`adopted`のうち、1件の仕事と数える件数。項目名は、版の違うホストとも読み合うため変えない。  pyfltr: allow-comment"""
+    """`adopted`のうち、1件の仕事と数える件数。項目名は、版の違うホストとも読み合うため変えない。
+    pyfltr: allow-comment(判断の理由)
+    """
     kinds: dict[str, int] | None
-    """`adopted_regular`の、要望・不具合・種別なしごとの件数。  pyfltr: allow-comment"""
 
 
 class Throughput(TypedDict):
@@ -291,9 +270,7 @@ class Repository(TypedDict):
     branch: str | None
     short_name: str | None
     counts: dict[str, int]
-    """`atk serve`のWI一覧と同じ`wi_operations.state_counts`の件数。  pyfltr: allow-comment"""
     lanes: dict[str, Any] | None
-    """`lane_presence.Usage.as_json`。  pyfltr: allow-comment"""
 
 
 class Status(TypedDict):
@@ -302,9 +279,7 @@ class Status(TypedDict):
     orchestrator_status: str | None
     actions: _Actions
     drain: dict[str, Any] | None
-    """終了待ちの間だけ、残りの担当の数と待っている理由（`drain.view`）。  pyfltr: allow-comment"""
     publishes: list[str]
-    """この場所が公開を担当するリポジトリ。止める前に、成果が取り込まれなくなることを示す。  pyfltr: allow-comment"""
 
 
 class _HostStatus(Status):
@@ -316,11 +291,6 @@ class _Repositories(TypedDict):
 
 
 def repositories(operations: wi_operations.Operations, now: float) -> list[Repository] | None:
-    """対象ごとの区分・レーン数と、WI一覧と同じ件数。
-
-    区分とレーン数は、`atk status`・`atk wi process-loop status`・`snapshot`と同じ`snapshot.scan_queue`の結果を出す。
-    pyfltr: allow-comment
-    """
     from agent_toolkit._atk import config_settings  # noqa: PLC0415
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
     from agent_toolkit._atk.loop import snapshot as loop_snapshot  # noqa: PLC0415
@@ -351,13 +321,11 @@ def repositories(operations: wi_operations.Operations, now: float) -> list[Repos
             for row in queue["repositories"]
         ]
     except OSError, ValueError, KeyError, TypeError:
-        # 区分を求められない時も、ほかの値（稼働・採用件数）は出す。  pyfltr: allow-comment
         logger.warning("process_loop_repositories_unavailable", exc_info=True)
         return None
 
 
 def _state_counts(rows: list[wi_operations.ListEntry], repo: str, branch: str | None) -> dict[str, int]:
-    """対象（リポジトリと系統）の行だけを、WI一覧の件数と同じ`state_counts`で数える。  pyfltr: allow-comment"""
     matcher = wi_filters.TargetRepoMatcher(repo)
     return wi_operations.state_counts(
         [row for row in rows if matcher.matches(row["target_repo"]) and (branch is None or row.get(wi_branches.KEY) == branch)]
@@ -386,22 +354,10 @@ def kinds_text(kinds: Mapping[str, int] | None) -> str:
 
 
 def throughput(operations: wi_operations.Operations, now: float) -> Throughput:
-    """直近30分と3時間の採用件数（1件の仕事と数える値とその内訳、採用の全部）を数える。
-
-    WIの件数は区分（`RepositorySnapshot.divisions`）だけで数え、ここでは数えない。
-
-    process-loop画面と、オーケストレーター・監査役が読む`atk wi process-loop status`が同じ定義で数えるため1か所に置く。
-    件数は参考値で、進み具合の判定には使わない（`loop/neglect.py`が放置で判定する）。
-    読めない値は0件と区別してNoneにする。  pyfltr: allow-comment
-    """
     return _throughput(_history(operations.private_notes, now), now)
 
 
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> Status:
-    """別ホストのatk serve（`register`の`sample`）が読む項目だけを集計する。
-
-    `previous`は呼び出しの互換のために受け取り、使わない。  pyfltr: allow-comment
-    """
     del previous
     state = state_file.read(directory)
     counts = _throughput(_history(operations.private_notes, now), now)
@@ -431,7 +387,6 @@ class Samples:
                 previous = self._rows.get(bucket - 2, {}).get("boundary_ready") if at_boundary else None
                 row = self._sample(bucket * INTERVAL, previous)
                 cached: _CachedThroughput = {**row, "boundary_ready": row.get("ready") if at_boundary else None}
-                # 読めなかった値を次の区切りまで（最長30分）示し続けず、次の取得で読み直す。  pyfltr: allow-comment
                 if any(window["adopted_regular"] is None for window in row["windows"]):
                     return cached
                 self._rows[bucket] = cached
@@ -440,10 +395,6 @@ class Samples:
 
 
 def register(app: quart.Quart, operations: wi_operations.Operations, context: SessionsContext) -> None:
-    """スーパーバイザーが動く場所ごとに集計し、選ばれた場所の値と、動く場所の一覧を返す。
-
-    別のホストの値には、`host`にそのホストを添える。  pyfltr: allow-comment
-    """
     store = loop_observations.register(app, context, runner.root)
     local = Samples(lambda now, _previous: throughput(operations, now))
 
@@ -484,7 +435,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
                 if host
                 else await read_thread.run(repositories, operations, clock())
             )
-            # 件数を返さない版の場所と、接続できない場所を、0件と区別する。  pyfltr: allow-comment
             if rows is None or any("counts" not in row for row in rows):
                 raise ValueError("件数を読めない")
         except Exception:
@@ -494,7 +444,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         return {"repositories": rows}
 
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)
-    # 全部のWIとレーンの登録を読んで重いため、画面を開いている間だけ、ほかより長い間隔で集計する。  pyfltr: allow-comment
     store.register("loop-repositories", count, REPOSITORIES_INTERVAL, lambda: store.loop_hosts, watched_only=True)
 
     @app.get("/api/process-loop/repositories")

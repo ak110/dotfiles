@@ -1,8 +1,3 @@
-"""保存先の解決を`agent_toolkit._common.storage_locations`の外で行うコードを検出する。  pyfltr: allow-comment
-
-解決モジュールを通らない直接参照には、試験中と隔離の混在での拒否も、保存先のルートの付け替えも働かない。
-"""
-
 import ast
 import pathlib
 import re
@@ -49,9 +44,6 @@ _RESOLVER_MODULES = frozenset(
 
 
 def _evaluated_nodes(node: ast.AST) -> list[ast.AST]:
-    """`node`の評価で即時に実行される部分木を返す。  pyfltr: allow-comment
-    lambdaの本体は呼び出されるまで評価されないため除く。
-    """
     nodes: list[ast.AST] = []
     pending = [node]
     while pending:
@@ -135,7 +127,6 @@ def _import_time_values(tree: ast.Module) -> list[ast.AST]:
     return values
 
 
-# 違反は必ずこのいずれかの名前を本文に持つ。どれも無いファイルは構文解析を省く。  pyfltr: allow-comment
 _CANDIDATE = re.compile(
     "|".join(
         [

@@ -1,5 +1,3 @@
-"""コミットの書式と、公開前に検査するコミットの範囲を共有する。pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -38,7 +36,6 @@ _WI_LINE_PATTERN = re.compile(r"(?m)^WI: *(\S.*?)[ \t]*$")
 
 
 def _wi_lines_outside_trailers(message: str, cwd: pathlib.Path | None, env: dict[str, str] | None, *, strict: bool) -> bool:
-    """Gitの`interpret-trailers`が読まない`WI:`行があるかを返し、Gitを起動できない時は違反としない。  pyfltr: allow-comment"""
     lines = {match.group(1) for match in _WI_LINE_PATTERN.finditer(message)}
     if not lines:
         return False
@@ -108,7 +105,6 @@ def publication_violations(
 
 
 def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destination_branch: str) -> dict[str, str]:
-    """取得済みの公開基点と候補を、pre-pushと同じ書式で検査する。pyfltr: allow-comment"""
     env = git_command.repository_environment(GIT_NO_LAZY_FETCH="1")
 
     def git(*args: str) -> str:
@@ -138,10 +134,10 @@ def diagnostic_lines(found: Iterable[tuple[str, str, list[str]]]) -> list[str]:
     return [f"- {oid[:12]} {subject}: {' '.join(violations)}" for oid, subject, violations in found]
 
 
-# 未公開の判定は押し先の追跡参照からの到達で行うため、  # pyfltr: allow-comment
-# 他リポジトリの公開済み履歴を取り込んだリポジトリでは誤って対象に入る。  # pyfltr: allow-comment
-# 取り込み元はhookから判定できず、committerの日時で推定すると古い日時のcommitを漏らすため、  # pyfltr: allow-comment
-# 取り込み側がこの設定で検査を外す。  # pyfltr: allow-comment
+# 未公開の判定は押し先の追跡参照からの到達で行うため、
+# 他リポジトリの公開済み履歴を取り込んだリポジトリでは誤って対象に入る。
+# 取り込み元はhookから判定できず、committerの日時で推定すると古い日時のcommitを漏らすため、
+# 取り込み側がこの設定で検査を外す。 pyfltr: allow-comment(判断の理由)
 _PUSH_CHECK_KEY = "agent-toolkit.pushFormatCheck"
 
 

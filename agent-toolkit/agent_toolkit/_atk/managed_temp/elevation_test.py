@@ -1,5 +1,3 @@
-"""更新の期限掃引からだけ、権限不足を1回の昇格へ送る。"""
-
 from __future__ import annotations
 
 import base64
@@ -16,8 +14,6 @@ from agent_toolkit._atk.managed_temp import elevation as subject
 from agent_toolkit._atk.managed_temp.sweep import SweepResult
 
 pytestmark = pytest.mark.windows
-
-# OSごとの引数の境界を試験し、sudoとUACの実行は分ける。
 
 
 @pytest.mark.parametrize(

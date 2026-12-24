@@ -1,8 +1,3 @@
-"""chezmoiのherdr設定原本（Linux・macOS向けとWindows向け）の`modify_config.toml`の評価結果を検証する。
-
-原本を置く`.chezmoi-source/`はpytestの通常の収集から外れる隠しディレクトリのため、リポジトリ直下へ置く。
-"""
-
 import pathlib
 import tomllib
 

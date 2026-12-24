@@ -96,7 +96,6 @@ class Candidates(TypedDict):
 
 
 def _excerpt(text: str) -> str:
-    """完了の報告は末尾に残件を書くことが多いため、長い本文は中央を省く。  pyfltr: allow-comment"""
     if len(text) <= _TEXT_LIMIT:
         return text
     half = _TEXT_LIMIT // 2
@@ -104,7 +103,6 @@ def _excerpt(text: str) -> str:
 
 
 def _question_text(event: Mapping[str, Any]) -> str:
-    """問い合わせの呼び出しから質問の文を取り出し、形が合わなければ入力をそのまま返す。  pyfltr: allow-comment"""
     raw = str(event.get("text") or "")
     try:
         return "\n\n".join(question.get("question") or question["title"] for question in json.loads(raw)["questions"]) or raw
@@ -175,7 +173,6 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
             if not record:
                 continue
             location: _Locator = {"record": record, "line": event.get("line")}
-            # timelineの本文は先頭だけの抜粋のため、全文を持つ会話の側があればそちらを使う。  pyfltr: allow-comment
             body = utterances.get((record, location["line"])) or str(event.get("text") or "")
             item: _RecordCandidate = {
                 "id": _unclassified_id(["completion-review", record, location["line"]]),
@@ -258,7 +255,6 @@ def _changes(
     metadata, body = parsed or ({}, text)
     if metadata.get("type") != "awi" and (thread := _thread(text)) is not None:
         existing = {post.id for text_before in parents if (prior := _thread(text_before)) for post in prior.posts}
-        # 同じ期間に訂正した回答は、差し替え前の投稿を候補に残さない。  pyfltr: allow-comment
         for removed in existing.difference(post.id for post in thread.posts):
             answers.pop((wi, removed), None)
         for post in thread.posts:
@@ -302,7 +298,6 @@ def _changes(
 
 
 def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str, gaps: list[str]) -> Iterable[_WICandidate]:
-    # マージ前に別ブランチで追加・移動された記入欄も、当時のcommitの本文から取得する。  pyfltr: allow-comment
     limit = f"^{previous}" if previous else f"--since-as-filter={since}"
     revisions = git.output(["rev-list", "--parents", "--reverse", "--topo-order", limit, head], notes).splitlines()
     answers: dict[tuple[str, str], _WICandidate] = {}

@@ -1,9 +1,3 @@
-"""選定の候補の表と、割り当てなかったWIの判断の記録。  pyfltr: allow-comment
-
-オーケストレーターが交代しても仕分けをやり直さずに済むよう、判断と理由をWIごとに残し、候補の表に並べて出す。
-判断は後任の作業契約に載せず、表を出したときだけ読む。件数が増えても会話の費用を増やさないためである。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -32,18 +26,13 @@ PENDING_MARKS = "selection-low-*.pending.json"
 _PREREQUISITES = re.compile("（[^（）]*）")
 TEXT_LIMIT = 60
 OLDEST_LIMIT = 10
-"""判断が記録のとおりの行のうち、既定の表に表題付きで出す、古い方からの件数。  pyfltr: allow-comment
-
-表は会話に残り、後の応答のたびに読み直される。表題を省いた残りも、判断とファイル名は全件を出す。
-省いた件数だけを示すと、着手できるWIや条件が満たされたWIを見落とすためである。
+"""表題を省いた残りも、判断とファイル名は全件を出す。
+省いた件数だけを示すと、着手できるWIや条件が満たされたWIを見落とすためである。 pyfltr: allow-comment(判断の理由)
 """
 TOGETHER = listing_candidates.TOGETHER
-"""先行も未着手で、先行と1組で割り当てればすぐ始められるWIの区別。画面の一覧と同じ言葉にする。  pyfltr: allow-comment"""
 WAITING = listing_candidates.WAITING
 LOW = "low"
-"""判断をこの語で始めると、WIの優先度も`low`にする。  pyfltr: allow-comment"""
 ENTRUST = "別の場所に任せる"
-"""判断をこの語で始めると、次のキューの再判定まで割り当ての列から外す。1件につき1回だけ使える。  pyfltr: allow-comment"""
 LEGEND = (
     "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
     "〔済〕判断の後に本文も区別も変わっていない"
@@ -51,8 +40,6 @@ LEGEND = (
 
 
 class InvalidInput(ValueError):
-    """記録できない入力と、直し方。  pyfltr: allow-comment"""
-
     def __init__(self, message: str, *, next_action: str) -> None:
         super().__init__(message)
         self.next_action = next_action
@@ -64,32 +51,24 @@ class Judged:
     at: float
     digest: str
     labels: str | None = None
-    """判断した時の区別。区別を控える前の記録では`None`になる。  pyfltr: allow-comment"""
 
     @property
     def shown(self) -> str:
-        """表に出す長さへ縮めた判断。表は会話に残って読み直されるため、全文は記録にだけ残す。  pyfltr: allow-comment"""
         return self.text if len(self.text) <= TEXT_LIMIT else self.text[: TEXT_LIMIT - 1] + "…"
 
 
 @dataclasses.dataclass(frozen=True)
 class Record:
     session: str = ""
-    """最後に表を出したオーケストレーターの会話。  pyfltr: allow-comment"""
     seen: dict[str, str] = dataclasses.field(default_factory=dict)
-    """最後に出した表の時点の、候補の本文のダイジェスト。  pyfltr: allow-comment"""
     shown: dict[str, str] = dataclasses.field(default_factory=dict)
-    """最後に出した表の、未割当の候補の区別（一括着手可など）。  pyfltr: allow-comment"""
     judged: dict[str, Judged] = dataclasses.field(default_factory=dict)
     revisions: dict[str, str] = dataclasses.field(default_factory=dict)
     entrusted: dict[str, float] = dataclasses.field(default_factory=dict)
-    """別の場所に任せたWIと、任せた時刻。取りやめた分は0にして残し、2回目を断る。  pyfltr: allow-comment"""
     kept: dict[str, str] = dataclasses.field(default_factory=dict)
-    """別の場所に任せられない候補と、その理由。  pyfltr: allow-comment"""
 
 
 def read(directory: pathlib.Path) -> Record:
-    """読めない記録は無いものとして扱う（本文を読み直せば判断を作り直せる）。  pyfltr: allow-comment"""
     try:
         value = json.loads((directory / NAME).read_text(encoding="utf-8"))
         return Record(
@@ -179,7 +158,6 @@ def _settle_marks(directory: pathlib.Path, notes: pathlib.Path) -> frozenset[str
 
 
 def _digest(text: str) -> str:
-    """状態や依存だけの変更を本文の変更と数えないよう、frontmatterを除いて求める。  pyfltr: allow-comment"""
     parsed = parse_frontmatter(text)
     return hashlib.sha256((text if parsed is None else parsed[1]).encode()).hexdigest()
 
@@ -200,7 +178,6 @@ def parse_input(text: str) -> dict[str, str]:
 def judge(
     directory: pathlib.Path, session_id: str | None, values: Mapping[str, str], *, private_notes: pathlib.Path | None = None
 ) -> tuple[int, int, dict[str, str]]:
-    """判断をまとめて書き、記録した件数と消した件数を返す。1件でも不正なら何も書かない。  pyfltr: allow-comment"""
     judgment.require_current(directory, session_id)
     pending = _settle_marks(directory, private_notes) if private_notes is not None else frozenset()
     if pending.intersection(values):
@@ -322,12 +299,10 @@ def _unmarked(labels: str) -> str:
 
 
 def _same_distinction(judged: str | None, current: str) -> bool:
-    """先行の一部が終わった変化と優先度の変化は、判断を見直す理由にならないため除いて比べる。  pyfltr: allow-comment"""
     return judged is None or _PREREQUISITES.sub("", _unmarked(judged)) == _PREREQUISITES.sub("", _unmarked(current))
 
 
 def _full(rows: list[_Row]) -> list[str]:
-    """会話で最初の表。表題を省く行も、判断とファイル名は全件を出す。  pyfltr: allow-comment"""
     grouped: dict[str, list[str]] = {}
     for row in [row for row in rows if row.settled][OLDEST_LIMIT:]:
         reason = f"{row.labels} {row.judged.shown if row.judged else ''}".strip()
@@ -341,7 +316,6 @@ def _full(rows: list[_Row]) -> list[str]:
 
 
 def _changes(rows: list[_Row], record: Record) -> list[str]:
-    """同じ会話の2回目からの表。前の表は会話に残っているので、変わった行と古い行だけを出す。  pyfltr: allow-comment"""
     oldest = {row.name for row in [row for row in rows if row.settled][:OLDEST_LIMIT]}
     lines = [row.line for row in rows if row.mark != "済" or row.name in oldest or record.shown.get(row.name) != row.labels]
     if len(lines) < len(rows):
@@ -351,8 +325,6 @@ def _changes(rows: list[_Row], record: Record) -> list[str]:
 
 @dataclasses.dataclass(frozen=True)
 class Observer:
-    """この場所から見た区分の入力。レーンに割り当てたWIと、この場所のスーパーバイザーの会話。  pyfltr: allow-comment"""
-
     assigned: frozenset[str]
     supervisor_id: str | None
     lanes_readable: bool
@@ -362,7 +334,6 @@ class Observer:
 
 
 def observer(directory: pathlib.Path) -> Observer:
-    """レーンの登録を読めない時は、割り当て済みのWIも未割当などに数え、`lanes_readable`で示す。  pyfltr: allow-comment"""
     lanes = judgment.lane_wis()
     supervisor = (state_file.read(directory) or {}).get("supervisor_id")
     return Observer(
@@ -376,7 +347,6 @@ def target_name(snapshot: RepositorySnapshot) -> str:
 
 
 def repository_summary(divisions: listing_candidates.Divisions, lanes: str) -> str:
-    """対象ごとの区分とレーン数。件数とレーン数を出すコマンドは、この形で出す。  pyfltr: allow-comment"""
     return f"{divisions.text()}。レーン {lanes}"
 
 
@@ -386,11 +356,8 @@ def repository_line(snapshot: RepositorySnapshot, divisions: listing_candidates.
 
 @dataclasses.dataclass(frozen=True)
 class _Table:
-    """全部の対象の候補を、割り当ての列と、列に入れないものに分けた結果。  pyfltr: allow-comment"""
-
     queue: list[_Row]
     immediate: list[_Row]
-    """回答済みUWI、マージ用AWI、公開後の確認のAWI、担当がいない処理中のWI。列を待たずに処置する。  pyfltr: allow-comment"""
     entrusted: list[_Row]
     waiting: list[_Row]
     waiting_for: list[str]
@@ -421,7 +388,6 @@ def _arrange(
         if entry[4] == WI_TYPE_UWI or entry[3] == WI_STATE_PROCESSING or _is_merge(entry)
     }
     prerequisites = {name: names for item in snapshots for name, names in item.readiness.internal_prerequisites}
-    # 公開後の確認はレーンに割り当てない。元のAWIが終わるまでは、列にも入れずに待たせる。  # pyfltr: allow-comment
     checks = {entry[0].name for _snapshot, entry in entries if _is_check(entry)}
     immediate |= checks - prerequisites.keys()
     own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id) for item in snapshots}
@@ -509,12 +475,6 @@ def table(
     *,
     show_all: bool = False,
 ) -> str:
-    """次の割り当てと、すぐ処置するもの、割り当ての列を示し、今のオーケストレーターが出した時は控えを書き直す。
-
-    区分は`RepositorySnapshot.divisions`の結果をそのまま使い、表の側では数え直さない。
-    判断は控えた本文へ結び付ける。記録の時点の本文へ結び付けると、読んでから記録するまでの追記を見落とす。
-    pyfltr: allow-comment
-    """
     current = state_file.current(directory, session_id)
     notes = {item.private_notes for item in snapshots}
     pending = _settle_marks(directory, next(iter(notes))) if current is not None and len(notes) == 1 else frozenset()

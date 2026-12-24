@@ -1,8 +1,3 @@
-"""全照会が同じ親子関係と起動時の役割を返すことを公開CLIで検証する。
-
-CodexのMcpToolCallの形は2026年10月10日の記録のargumentsとstructuredContentを使う。
-"""
-
 from __future__ import annotations
 
 import json
@@ -76,7 +71,6 @@ _SUBAGENT = "claude:parent-session/agent-child"
 _TASK = f"codex:{support.TOOL_CALL_THREAD}"
 _SHELL = "codex:77777777-7777-4777-8777-777777777777"
 _LAUNCHER = {_SUBAGENT: _MAIN, _TASK: _MAIN, _SHELL: _TASK}
-"""`_family`が書く記録ごとの起動元。"""
 
 
 def _provenance(events: list[dict]) -> dict[str, dict]:
@@ -153,7 +147,6 @@ def test_public_query_modes_limit_record_provenance_to_referenced_records(
 @pytest.mark.parametrize(
     ("phrase", "matched", "expected"),
     [
-        # needleはメインのBashの入力とtaskの委譲先のコマンドにだけ現れる。
         ("needle", {_MAIN, _TASK}, {_MAIN, _TASK}),
         ("記録を読む", {_SHELL}, {_SHELL, _TASK, _MAIN}),
     ],

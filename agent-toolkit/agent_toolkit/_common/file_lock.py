@@ -1,10 +1,3 @@
-"""Claude Code agent-toolkit: ファイルロック・ログローテーションの共通ヘルパー。
-
-`_common/session_state.py`のセッション状態排他ロックと`_hooks/stop_session.py`の常時ログローテーションが
-同一実装を個別に持っていたため、本モジュールへ集約する。
-POSIX/NT両対応のロック取得・解放と、サイズ超過時の1世代ローテーションを提供する。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -15,40 +8,25 @@ from pathlib import Path
 from typing import IO
 
 PLAN_LOCK_IGNORE_PATTERN = "/plans/**/*.lock"
-"""計画保存先リポジトリでagent-toolkitの管理ロックを除外するパターン。
-
-`ensure_plan_lock_ignored`が受理するロックはリポジトリroot直下の`plans/`配下に限るため、
-除外範囲も同じ範囲へ合わせる。書き込み先はGit common directory配下の`info/exclude`であり、
-Gitの版管理の対象外にある。除外設定はユーザーのcloneごとに閉じ、他のcloneとは共有されない。
-"""
 
 _GITIGNORE_UPDATE_LOCK = "agent-toolkit-plan-lock-gitignore.lock"
 
 _WINDOWS_LOCK_TIMEOUT_SECONDS = 60.0
-"""Windows向けのブロッキングロック取得を打ち切る待機時間（秒）。
-
-待機ありの取得を使う消費側は、セッション状態の更新、ログの追記、計画ファイルの作成、
-レビュー指摘管理表の更新など、いずれも単一のファイル操作の区間だけロックを保持する。
+"""待機ありの取得を使う消費側は、セッション状態の更新、ログの追記、計画ファイルの作成、レビュー指摘管理表の更新など、い
+ずれも単一のファイル操作の区間だけロックを保持する。
 正常な競合で取得できる時間を上回る値を選び、保持側が終了しない状態だけを打ち切る。
+pyfltr: allow-comment(判断の理由)
 """
 
 _WINDOWS_LOCK_POLL_INTERVAL_SECONDS = 0.02
-"""Windows向けのブロッキングロック取得を試し直す間隔（秒）。  pyfltr: allow-comment
+"""Windows向けのブロッキングロック取得を試し直す間隔（秒）。
 
 待つ指定の`LK_LOCK`は1秒ごとにしか試し直さず、数ミリ秒で空くロックでも約1秒待つため、使わない。
-並列のhookは、共有の状態と記録のロックを毎回取る。
+並列のhookは、共有の状態と記録のロックを毎回取る。 pyfltr: allow-comment(外部制約)
 """
 
 
 def ensure_plan_lock_ignored(lock_path: Path) -> bool:
-    """`plans/`配下の管理ロックをリポジトリの`info/exclude`へ追加する。
-
-    Gitリポジトリ外または`plans/`外のロックは変更しない。
-    変更した場合だけ真を返す。
-    版管理の対象外である`info/exclude`へ書くため、除外の保証が
-    commitとpushを伴わない。既に`.gitignore`へ同じパターンを持つcloneでも、
-    その行は除去せずそのまま残す。
-    """
     resolved_lock = lock_path.expanduser().resolve(strict=False)
     repository = _repository_for_plan_lock(resolved_lock)
     if repository is None:
@@ -85,7 +63,6 @@ def _git_common_directory(git_directory: Path) -> Path:
 
 
 def _repository_for_plan_lock(lock_path: Path) -> tuple[Path, Path] | None:
-    """計画ロックを含むGitリポジトリrootと管理ディレクトリを返す。"""
     for candidate in lock_path.parents:
         git_directory = _resolve_git_directory(candidate)
         if git_directory is None:
@@ -117,28 +94,14 @@ def _resolve_git_directory(root: Path) -> Path | None:
 
 
 def acquire_lock(fh: IO, *, blocking: bool = True) -> None:
-    """ファイルハンドル`fh`へ排他ロックを取得する。
-
-    POSIXは`fcntl.flock`、Windowsは`msvcrt.locking`を使う。
-    `blocking`を省略するか`True`にすると、ロックを取得できるまで待機する。
-    Windowsでは待機に上限があり、上限を超えた場合はロック対象と経過時間を持つ`OSError`を送出する。
-    `blocking=False`時は即時取得できない場合に`OSError`を送出する。
-    いずれの`OSError`も送出時点でロックを取得していないため、呼び出し側は`release_lock`を呼ばない。
-    """
     _acquire_lock_impl(fh, blocking=blocking)
 
 
 def release_lock(fh: IO) -> None:
-    """`acquire_lock`で取得したロックを解放する。解放失敗はベストエフォートで無視する。"""
     _release_lock_impl(fh)
 
 
 def still_at(fh: IO, path: Path) -> bool:
-    """開いたロックファイルが、今も`path`にあるかを返す。  pyfltr: allow-comment
-
-    ディレクトリごと消された後に取ったロックは、同じパスを開く他のプロセスと排他にならない。
-    取得後に偽なら、ロックを解放して開き直す。
-    """
     try:
         return os.path.samestat(os.fstat(fh.fileno()), os.stat(path))
     except FileNotFoundError:
@@ -154,13 +117,6 @@ def acquire_with_deadline(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """`attempt`が成功するまで再試行し、`timeout`を超えた時点で`OSError`を送出する。
-
-    送出する`OSError`のメッセージへ`target`と経過秒数を加える。
-    待機している主体が、どの対象をどれだけ待って打ち切ったかを例外だけから観測できるようにする。
-    `attempt`は取得に成功した場合に戻り、取得できない場合に`OSError`を送出する呼び出しとする。
-    `monotonic`と`sleep`は、実時間の経過を待たずに上限の動作を検証するための差し替え点とする。
-    """
     started = monotonic()
     deadline = started + timeout
     while True:
@@ -175,10 +131,6 @@ def acquire_with_deadline(
 
 
 def acquire_until(fh: IO, deadline: float, *, target: str = "", poll_interval: float = 0.05) -> None:
-    """`fh`のロックの取得を`deadline`（`time.monotonic`の時刻）まで試み、取れなければ`OSError`を送出する。
-
-    競合がなければ時刻を読まずに取得する。  pyfltr: allow-comment
-    """
     try:
         acquire_lock(fh, blocking=False)
     except OSError:
@@ -191,7 +143,6 @@ def acquire_until(fh: IO, deadline: float, *, target: str = "", poll_interval: f
 
 
 def _timeout_error(error: OSError, *, target: str, elapsed: float) -> OSError:
-    """待機の上限を超えた取得の`OSError`へ、対象と経過時間を加えたものを返す。"""
     context = f"lock target={target or 'unknown'}, elapsed={elapsed:.1f}s"
     if error.errno is None:
         return OSError(f"{error}; {context}")
@@ -199,10 +150,6 @@ def _timeout_error(error: OSError, *, target: str, elapsed: float) -> OSError:
 
 
 def lock_target(fh: IO) -> str:
-    """ロック対象を識別できる表現を返す。
-
-    ファイル名を持たないハンドルでは、そのハンドルを識別できる代替の表現を返す。
-    """
     name = getattr(fh, "name", None)
     if isinstance(name, str) and name:
         return name
@@ -224,11 +171,7 @@ def rotate_if_needed(path: Path, max_bytes: int, generations: int = 1) -> None:
 
 
 def locked_rotate_and_append(path: Path, line: str, max_bytes: int) -> None:
-    """兄弟ロックファイルの排他下で1世代ローテーションと1行追記を行う。
-
-    ロックファイルはログ本体とinodeを分離するため削除しない。
-    ディレクトリ作成・ローテーション・追記の失敗は、ログ利用側の処理を妨げないよう無視する。
-    """
+    """ロックファイルはログ本体とinodeを分離するため削除しない。 pyfltr: allow-comment(判断の理由)"""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = path.with_name(path.name + ".lock")
@@ -248,12 +191,6 @@ if os.name == "nt":
     import msvcrt  # type: ignore[import-not-found]
 
     def _acquire_lock_impl(fh: IO, *, blocking: bool) -> None:
-        """Windows: バイト範囲ロックを取得する。  pyfltr: allow-comment
-
-        `blocking=True`時は`_WINDOWS_LOCK_TIMEOUT_SECONDS`まで試し直し、超えた場合は`OSError`を呼び出し側へ返す。
-        この`OSError`はロック対象と経過時間を持つ。
-        `blocking=False`時は1回だけ試し、取得不能なら`OSError`を送出する。
-        """
         fh.seek(0)
 
         def _lock_once() -> None:
@@ -270,7 +207,6 @@ if os.name == "nt":
         )
 
     def _release_lock_impl(fh: IO) -> None:
-        """Windows: バイト範囲ロックを解放する。"""
         fh.seek(0)
         with contextlib.suppress(OSError):
             msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
@@ -279,11 +215,9 @@ else:
     import fcntl
 
     def _acquire_lock_impl(fh: IO, *, blocking: bool) -> None:
-        """POSIX: ファイル全体への排他ロックを取得する。"""
         flags = fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB
         fcntl.flock(fh.fileno(), flags)
 
     def _release_lock_impl(fh: IO) -> None:
-        """POSIX: ファイル全体への排他ロックを解放する。"""
         with contextlib.suppress(OSError):
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)

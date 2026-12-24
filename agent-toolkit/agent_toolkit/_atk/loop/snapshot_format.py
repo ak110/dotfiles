@@ -1,5 +1,3 @@
-"""process-loopのsnapshotの本文の整形。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -131,7 +129,6 @@ def _capacity_lines(data: Snapshot) -> list[str]:
 
 
 def summary_lines(data: Snapshot) -> list[str]:
-    """処理量・キュー・資源の行。レーンの工程ごとの所要は含めない。  pyfltr: allow-comment"""
     waiting = data["supervisor"].get("drain")
     return [*([drain.line(waiting)] if waiting else []), *_throughput_lines(data), *_capacity_lines(data)]
 
@@ -182,7 +179,6 @@ def format_text(data: Snapshot) -> str:
     elif not lanes:
         lines.append("レーンごとの工程: このスーパーバイザーのレーンなし")
     else:
-        # レーン数は対象ごとの「レーン 使用中N/上限M」に出し、ここでは本数を数えない。  # pyfltr: allow-comment
         lines.append("レーンごとの工程:")
         for lane in lanes:
             wi_text = f"{lane['wi_count']}件" if lane["wi_count"] is not None else "?件"

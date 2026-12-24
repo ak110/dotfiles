@@ -1,7 +1,3 @@
-"""保留中の追送と待機対象の維持を検証する。"""
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import asyncio
 import pathlib
 from types import SimpleNamespace
@@ -65,7 +61,6 @@ def test_wait_resume_after_notice_output(
             agents_wait.wait_for_result(environment=environment, state_root=tmp_path)
     assert capsys.readouterr().out.count(body) == 1
 
-    # 出力の後・記録の前に止まった通知は失わず、次の待機がもう一度案内する（at-least-onceで許す重複）。  # pyfltr: allow-comment
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == (3 if recorded else 0)
     assert capsys.readouterr().out.count(body) == (0 if recorded else 1)
     assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 3
@@ -79,7 +74,6 @@ async def test_send_message_preserves_background_and_mixed_waits(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """保留中の追送で背景taskを維持し、古い待機表明を結果として渡さない。"""
     client = ControlledClaudeClient("claude-send")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -97,7 +91,6 @@ async def test_send_message_preserves_background_and_mixed_waits(
         assert session.status == "running"
         assert set(session.live_tasks) == {"task-1"}
         launched, continued = (delivery_payload(value) for value in client.queries)
-        # 自由本文の初回依頼だけが返却書式の案内を持ち、追送は元のまま届く。 pyfltr: allow-comment
         assert launched == "調査\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE
         assert continued == "続行"
 
@@ -122,7 +115,6 @@ async def test_send_message_wait_survives_failure_and_completion_order(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """失敗した追送を再試行しても子と背景wait出力を保持し、到着順によらず完了を一度だけ届ける。"""
     client = ControlledClaudeClient("claude-send-retry")
     async with _manager(client, monkeypatch) as (manager, _backend):
         child = "send-retry-child"

@@ -127,10 +127,6 @@ async def test_origin_controls_allocation_commit(scenario: str, monkeypatch: pyt
 
 
 async def test_granted_right_adds_stock_without_changing_the_windows() -> None:
-    """権利の付与だけを観測した時は在庫だけが増え、利用率と解除時刻は前の観測のまま。  pyfltr: allow-comment
-
-    在庫を応答に含まない観測は、在庫0ではなく未取得として残す。
-    """
     client = _Peer(_ignore, _ignore)
     now = time.time()
     auth = {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": {"chatgptAccountId": "known"}}

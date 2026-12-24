@@ -115,7 +115,6 @@ def test_cleanup_removes_retired_always_on_rules_but_keeps_personal_rules(
 
     assert not (claude_dir / "rules/agent-toolkit").exists()
     assert not (codex_dir / "agent-toolkit/rules").exists()
-    # Codexの親は他の配布物が無いため空なら削除し、ユーザーのファイルが残る場合は保持する。
     assert (codex_dir / "agent-toolkit").exists() is codex_user_file
     for path in kept:
         assert path.read_text(encoding="utf-8") == "x\n"
@@ -221,7 +220,6 @@ def test_cleanup_removes_unedited_ipython_kernel_config(
     tmp_path: Path,
     pytestconfig: pytest.Config,
 ) -> None:
-    """撤去前の配布物と同じ`ipython_kernel_config.py`は削除し、編集されたものは残す。"""
     distributed = (pytestconfig.rootpath / "testdata/post_apply/ipython_kernel_config.py.txt").read_bytes()
     home_dir = tmp_path / "home"
     ipython_dir = home_dir / ".ipython"

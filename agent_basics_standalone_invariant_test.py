@@ -1,10 +1,3 @@
-"""agent-basicsをagent-toolkitなしで導入したエージェントが、配布物の中だけで指示を理解・実行できることを検査する。
-
-機械的に判定できる依存（agent-toolkitの名前空間・ファイル・コマンド・MCP、参照先の不在、読込表の別ファイル化）だけを扱う。
-新しく持ち込まれた未定義の用語は検出できないため、`.claude/skills/agent-toolkit-edit/references/documents.md`「agent-basicsとの責務境界」の
-単体利用の確認で補う。  pyfltr: allow-comment
-"""
-
 import pathlib
 import re
 
@@ -16,7 +9,6 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parent
 _BASICS = _REPO_ROOT / "agent-basics"
 _SKILLS = _BASICS / "skills"
 
-# 人間向けの導入案内はagent-toolkitとの併用手順を説明するため対象外とする（README.md）。
 _DISTRIBUTED_DOCUMENTS = scan_files(__file__, "distributed")
 
 
@@ -57,7 +49,6 @@ def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str
                 continue
             if value in _PROJECT_FILES or value == "SKILL.md":
                 continue
-            # 公式ドキュメントのURL配下のページ名を列挙する行は、外部の資料を指す。
             if "/" not in value and "https://" in line:
                 continue
             if value.startswith("agent-basics:"):
@@ -66,7 +57,7 @@ def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str
             else:
                 candidates = [path.parent / value] if value.startswith("../") else []
             # Claude Code・Codexともプラグインのルート（skillsの親）全体を配布するため、
-            # ルート直下の第三者表示なども配布物に含める。
+            # ルート直下の第三者表示なども配布物に含める。 pyfltr: allow-comment(外部制約)
             targets = [candidate.resolve() for candidate in candidates]
             if any(target.is_relative_to(distribution) and target.is_file() for target in targets):
                 continue
@@ -148,7 +139,6 @@ def test_toolkit_dependency_is_detected(tmp_path: pathlib.Path, line: str, expec
 
 
 def test_reference_outside_distribution_is_detected(tmp_path: pathlib.Path) -> None:
-    """agent-basicsの中に無い役割文書と監査記録への参照を、参照先の不在として検出する。"""
     skills = tmp_path / "plugin/skills"
     outside = tmp_path / "docs/development/audit-records.md"
     outside.parent.mkdir(parents=True)

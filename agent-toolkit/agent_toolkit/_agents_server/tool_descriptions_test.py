@@ -1,8 +1,5 @@
-"""`_agents_server/tool_descriptions.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import json
 import pathlib
@@ -62,11 +59,6 @@ async def test_start_description_selects_mode_and_lists_minimal_calls(
 
 @pytest.mark.asyncio
 async def test_tool_descriptions_fit_claude_code_truncation_and_describe_every_argument() -> None:
-    """Claude Codeが初期送信で切り詰める4,096文字に説明を収め、全引数へ説明を付けて単体で呼び出せるようにする。
-
-    初期送信の上限内なら、ツール検索で後から読む説明の上限16,384文字も満たす。
-    出典はClaude Codeのv2.1.295（検索後16,384文字）とv2.1.296（初期送信とinstructions4,096文字）のリリースノート。
-    """
     assert len(mcp_tools.mcp.instructions or "") <= 4096
     for tool in await mcp_tools.mcp.list_tools():
         assert len(tool.description or "") <= 4096, tool.name
@@ -80,7 +72,6 @@ async def test_tools_show_choices_and_effects() -> None:
     targets = tools["apply_runtime_changes"].input_schema["properties"]["targets"]
     assert targets["items"]["enum"] == ["plugins", "agents_server"]
     assert tools["send_to_user"].input_schema["properties"]["kind"]["enum"] == ["completion", None]
-    # 注釈がない操作は、MCPの既定で破壊的な書き込みと読まれる。 pyfltr: allow-comment
     assert all(tool.annotations is not None for tool in tools.values())
     assert tools["collect_handoff"].annotations is not None and tools["collect_handoff"].annotations.read_only_hint
 
@@ -163,7 +154,6 @@ async def test_shared_mcp_does_not_designate_a_conversation_delivery_tool() -> N
 async def test_public_timeout_description_matches_effective_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, operation: str
 ) -> None:
-    """公開操作の省略時に実装が使う待機予算が、schemaと説明の秒数に一致する。"""
     tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
     tool = tools[operation]
     arguments = tool_arguments.SEND if operation == "send_message" else tool_arguments.KILL
@@ -181,7 +171,6 @@ async def test_public_timeout_description_matches_effective_wait(
         observed.append(timeout)
         return await real_wait_for(awaitable, timeout=0.001)
 
-    # 期限の減算だけを固定し、実際のロック待ちと取消・公開エラーへの変換は動かす。
     proxy = SimpleNamespace(
         **{
             **vars(asyncio),

@@ -81,7 +81,6 @@ def test_digest_omits_thousands_of_old_arrivals_in_linear_time() -> None:
 
 
 def test_digest_keeps_long_user_text_while_document_fits() -> None:
-    """文書全体が予算に収まる間は、長いユーザー発話も末尾の制約まで全文を示す。"""
     long_text = "前提の説明。" * 400 + "最後の制約: 本番へは反映しない。"
     assert len(long_text.encode("utf-8")) > 6000
 
@@ -111,7 +110,6 @@ def test_digest_elides_middle_of_longest_user_text_over_budget() -> None:
     assert meta["elided_count"] == 1 and meta["excerpt_count"] == 1
     with pytest.raises(ValueError, match="--conversation-max-bytes") as raised:
         session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=1200)
-    # 失敗が示す上限で再実行すると、同じ失敗を繰り返さずに要約を作れる。
     needed = re.search(r"--conversation-max-bytes (\d+)", str(raised.value))
     assert needed is not None and int(needed.group(1)) > 1200
     retried, _ = session_conversation.digest_document(

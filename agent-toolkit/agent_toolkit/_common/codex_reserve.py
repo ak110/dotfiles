@@ -1,16 +1,7 @@
-"""Codexの週次枠をユーザーのチャット用に残すため、委譲を止める使用率の閾値を契約プランから決める。
-
-ユーザーの分としてpromaxの週次枠の5%に相当する量を残し、閾値（%）を「100 − 5 ×（promaxの倍率 ÷ そのプランの倍率）」とする。
-式ではPlus以下が0%以下になり委譲を全く使えなくなるため、週次枠の半分を残す50%を下限とする。
-Plusを1とした倍率は2026-12-01に取得した。公式の料金ページ https://learn.chatgpt.com/docs/pricing は倍率を示さないため、
-二次資料 https://nerdschalk.com/chatgpt-pro-100-vs-200-vs-500-prices-usage-limits/ と
-https://vallettasoftware.com/blog/post/chatgpt-pro-max の値を使う。
-2026-10-29以降、Pro 100が10倍、Pro 200が20倍、Pro 500が50倍である。
-`planType`の値はCodex 0.172.0の`PlanType`（go・pro・prolite・promaxなど）で確かめた。
-観測は起動・継続の前に古ければ取り直す。turn中の通知で更新されるため、使用中は通常新しい。 pyfltr: allow-comment
-期間配分の上限の方針が週枠の取り置き（`reserve_percent`）を決めると、閾値を「100 − 取り置き」にする。
-空文字列はプランごとの値を使う。
-どちらの閾値も、週の経過に合わせて余裕幅を減らす（`effective_threshold`）。
+"""式ではPlus以下が0%以下になり委譲を全く使えなくなるため、週次枠の半分を残す50%を下限とする。
+公式の料金ページ https://learn.chatgpt.com/docs/pricing は倍率を示さないため、二次資料
+https://nerdschalk.com/chatgpt-pro-100-vs-200-vs-500-prices-usage-limits/ と
+https://vallettasoftware.com/blog/post/chatgpt-pro-max の値を使う。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -33,11 +24,9 @@ DECAY_END_FRACTION = 0.9
 
 
 def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, now: float | None = None) -> float:
-    """週の経過に合わせて余裕幅（100 − 閾値）を減らした閾値を返す。  pyfltr: allow-comment
-
-    週の始めは設定どおりの余裕を残し、経過割合が`DECAY_END_FRACTION`に達すると0にする直線とする。
+    """週の始めは設定どおりの余裕を残し、経過割合が`DECAY_END_FRACTION`に達すると0にする直線とする。
     リセットまでに枠を使い切りつつ、リセットまで遠いうちに速く使っても余裕を残すためである。
-    リセットの時刻を観測できなければ減らさない。
+    pyfltr: allow-comment(判断の理由)
     """
     if window is None:
         return threshold
@@ -50,7 +39,6 @@ def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, n
     current = time.time() if now is None else now
     elapsed = min(1.0, max(0.0, (current - (resets_at - duration)) / duration))
     scale = max(0.0, (DECAY_END_FRACTION - elapsed) / DECAY_END_FRACTION)
-    # 表示と判定がわずかな時刻の差で揺れないよう、0.1%単位に丸める。  # pyfltr: allow-comment
     return round(100.0 - (100.0 - threshold) * scale, 1)
 
 
@@ -59,9 +47,7 @@ _RESERVE_BASE_PLAN = "promax"
 _RESERVE_PERCENT_OF_BASE = 5.0
 FLOOR_THRESHOLD = 50.0
 STALE_SECONDS = usage_observation.FRESH_SECONDS
-# 取り置きで止めたときの除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
 REASON_PREFIX = "Codexの週の利用枠をユーザーのチャット用に残すため、Codexの委譲を止めている"
-# 観測で上限到達が分かっているときの除外理由の書き出し。取り置きの有効・無効によらない。 pyfltr: allow-comment
 LIMIT_REASON_PREFIX = "Codexの利用枠が上限に達しているため、Codexの委譲を起動していない"
 
 
@@ -135,7 +121,6 @@ def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve |
 
 
 def limit_reached_reset(*, now: float | None = None) -> float | None:
-    """週次枠の上限到達（取り置きの閾値ではない）を観測していれば次回のリセット時刻を返す。  pyfltr: allow-comment"""
     current = time.time() if now is None else now
     if (observation := _observation()) is None:
         return None
@@ -154,18 +139,11 @@ type LimitType = Literal["seven_day", "five_hour"]
 
 @dataclasses.dataclass(frozen=True)
 class Limit:
-    """観測で上限に達した窓。`observed_at`は該当する窓のうち最も古い観測の時刻。  pyfltr: allow-comment"""
-
     window_ids: tuple[str, ...]
     resets_at: float
     observed_at: float
     weekly_only: bool
-    """週次の窓だけが上限に達している（自動リセットのリセット権で回復しうる）。  pyfltr: allow-comment"""
     limit_type: LimitType | None = None
-    """期間配分の上限の方針（`wait`）の判定に使う上限の種類。  pyfltr: allow-comment
-
-    週次を含めば`seven_day`、5時間の窓だけなら`five_hour`、他は`None`。
-    """
 
     def describe(self) -> str:
         reset_text = display_time.format_display_time(self.resets_at, weekday=True)
@@ -173,9 +151,8 @@ class Limit:
 
 
 def limit_reached(*, now: float | None = None) -> Limit | None:
-    """今のアカウントのCodexの窓（週次に限らない）のうち、上限に達してリセットが未来のものを返す。  pyfltr: allow-comment
-
-    窓ごとに最新の観測で判定する。モデル別などの個別の枠（`scope`が`all`でないもの）は、Codex全体を止める根拠にしない。
+    """モデル別などの個別の枠（`scope`が`all`でないもの）は、Codex全体を止める根拠にしない。
+    pyfltr: allow-comment(判断の理由)
     """
     current = time.time() if now is None else now
     if (observation := _observation()) is None:
@@ -209,9 +186,8 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
 
 
 def recovered_since(recorded_at: float, *, now: float | None = None) -> bool:
-    """`recorded_at`より後の観測が、今のアカウントのどの窓も上限に達していないと示すかを返す。  pyfltr: allow-comment
-
-    上限に当たった窓を特定できないため、モデル別の枠も含めて1つでも上限か未確認の窓があれば、回復したとしない。
+    """上限に当たった窓を特定できないため、モデル別の枠も含めて1つでも上限か未確認の窓があれば、回復したとしない。
+    pyfltr: allow-comment(判断の理由)
     """
     current = time.time() if now is None else now
     if (observation := _observation()) is None:

@@ -1,8 +1,7 @@
-"""SQLiteのOpenCodeセッションを公開準備・照会から読み、証拠と4文書へ接続する。
-
-fixtureの列とJSON構造はOpenCode v1.19.3の
+"""fixtureの列とJSON構造はOpenCode v1.19.3の
 https://github.com/anomalyco/opencode/blob/v1.19.3/packages/core/src/session/sql.ts と
 packages/schema/src/v1/session.tsのUser/Assistant/ToolPart/TextPart/StepFinishPartから写す。
+pyfltr: allow-comment(外部制約)
 """
 
 import contextlib

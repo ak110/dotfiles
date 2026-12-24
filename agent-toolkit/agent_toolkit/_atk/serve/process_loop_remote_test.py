@@ -1,5 +1,3 @@
-"""process-loop画面が、serveと別のホストで動くスーパーバイザーの発話と集計を表示することを確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import io
 import json
@@ -27,7 +25,6 @@ _SESSION = "11111111-0000-4000-8000-000000000009"
 
 @pytest.fixture(name="no_repository_counts")
 def _no_repository_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """リポジトリの件数の観測が、導入済みのatkを起動して実際の記録を集計しないようにする。  pyfltr: allow-comment"""
     collect = process_loop_remote._collect
 
     def without_counts(at: float | None, previous: typing.Any) -> dict[str, typing.Any]:
@@ -99,10 +96,6 @@ async def _until(ready: typing.Callable[[], object]) -> None:
 async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resident: bool
 ) -> None:
-    """serveのホストで止まっていれば、接続済みのremote_hostsから動いているホストを選び、その発話と稼働を返す。
-
-    常駐接続で読めない時は、単発SSHの引数でヘルパーへ渡しても同じページを返す。  pyfltr: allow-comment
-    """
     local = _supervisor(tmp_path / "local", running=False, utterances=1)
     remote = _supervisor(tmp_path / "remote", running=True, utterances=3)
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "remote" / "claude")
@@ -145,7 +138,6 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
 async def test_unrelated_record_change_does_not_reread_the_transcript(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """別の会話の記録が変わるたびの読み直しで、ヘルパーが返すのは読み終えた最後の発話だけである。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=False)
     remote = _supervisor(tmp_path / "remote", running=True, utterances=40)
     record = tmp_path / "remote" / "claude" / "projects" / "-orch" / f"{_SESSION}.jsonl"
@@ -175,7 +167,6 @@ async def test_unrelated_record_change_does_not_reread_the_transcript(
         context.state.record_changed("busy")
         await _until(lambda: len((store.get("loop-log", "busy").value or {})["events"]) == 41)
         assert returned == [40, 1, 2]
-        # 別の内容に替わった記録は、範囲が重なっても続きとみなさない。  # pyfltr: allow-comment
         texts = [f"作り直した{i}" for i in range(200)]
         lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}} for text in texts]
         record.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
@@ -200,7 +191,6 @@ async def test_local_supervisor_is_shown_without_asking_remote_hosts(tmp_path: p
 
 @pytest.mark.asyncio
 async def test_hosts_that_cannot_answer_leave_the_local_supervisor_shown_as_stopped(tmp_path: pathlib.Path) -> None:
-    """更新前のヘルパー（操作を知らない）と、照会に失敗したホストは、動いているホストとして扱わない。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=False)
 
     async def unknown(_op: str, _args: object = None) -> dict[str, typing.Any]:
@@ -284,10 +274,6 @@ def test_remote_helper_answers_the_process_loop_operations(
 def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], previous: int | None, old: bool
 ) -> None:
-    """集計はヘルパーのホストのatkが、接続元の境界の時刻と1時間前の件数で行う。
-
-    接続先の先の`remote_hosts`は照会せず、`--local`の無い版のatkにも集計させる。  pyfltr: allow-comment
-    """
     collected: list[tuple[pathlib.Path, float, int | None]] = []
 
     def collect(_operations: object, directory: pathlib.Path, now: float, before: int | None) -> dict[str, typing.Any]:
@@ -317,7 +303,6 @@ def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
 
 @pytest.mark.asyncio
 async def test_older_page_of_a_host_no_longer_shown_is_not_read_from_the_new_host(tmp_path: pathlib.Path) -> None:
-    """古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら使わずに空で返す。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=True, utterances=3)
     context = _context(tmp_path / "local")
     client = _transcript_app(context, local)
@@ -331,10 +316,6 @@ async def test_older_page_of_a_host_no_longer_shown_is_not_read_from_the_new_hos
 
 
 def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pathlib.Path) -> None:
-    """CLIの照会は、各ホストのヘルパーの`RUNNING`の応答で判定し、応答しないホストを稼働していないと数えない。
-
-    pyfltr: allow-comment
-    """
     directories = {
         "busy": _supervisor(tmp_path / "busy", running=True),
         "idle": _supervisor(tmp_path / "idle", running=False),
@@ -446,7 +427,6 @@ async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: 
 
 @pytest.mark.asyncio
 async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: pathlib.Path) -> None:
-    """続けて守る指示と、その場所の段取りの1件を返す。旧版の`directives`は返さない。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=True)
     state_path = local / "state.json"
     state_data = json.loads(state_path.read_text(encoding="utf-8"))
@@ -485,7 +465,6 @@ async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: 
 async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """段取りを返さない旧版のホストでも続けて守る指示は示し、段取りは読めないと示す。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=False)
     remote = _supervisor(tmp_path / "remote", running=True)
     monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
@@ -512,7 +491,6 @@ async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
 
 @pytest.mark.asyncio
 async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """選んだ場所のリポジトリの件数を返し、件数を返さない版の場所は、0件と区別して取得できないと示す。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=False)
     monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
     row = {"name": "repo", "summary": "", "counts": {"unstarted": 1, "waiting": 2, "processing": 3}}
@@ -550,7 +528,6 @@ async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Pat
 
 
 def test_remote_repositories_are_the_current_ones(monkeypatch: pytest.MonkeyPatch) -> None:
-    """対象ごとの件数は`--at`を付けない時だけ出るため、ヘルパーのホストのatkを`--at`なしで呼ぶ。  pyfltr: allow-comment"""
     commands: list[list[str]] = []
 
     def run(command: list[str], **_kwargs: object) -> object:
@@ -570,10 +547,6 @@ def test_remote_repositories_are_the_current_ones(monkeypatch: pytest.MonkeyPatc
 async def test_every_running_place_is_listed_and_read_by_choice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """2か所で動いていれば両方を一覧に出し、選んだ場所の状況・報告・指示・発話を返す。
-
-    選ばなければserveの動く場所を、選んだ場所が止まれば残る場所を返す。  pyfltr: allow-comment
-    """
     local = _supervisor(tmp_path / "local", running=True, utterances=1)
     remote = _supervisor(tmp_path / "remote", running=True, utterances=2)
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "remote" / "claude")

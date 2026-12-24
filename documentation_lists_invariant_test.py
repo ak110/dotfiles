@@ -1,9 +1,3 @@
-"""利用ガイドに手書きした、実装が要素を決める一覧が、実装の定義と一致することを検査する。  pyfltr: allow-comment
-
-機能を足した変更が一覧を直し忘れると、使える機能や保存先を誤って伝える。
-閉じた一覧を利用ガイドへ足すときは、定義元と比べる試験をここへ足す。
-"""
-
 import json
 import pathlib
 import re
@@ -16,7 +10,6 @@ _GUIDE = _ROOT / "docs/guide"
 
 
 def _rows(name: str, first_cell: str) -> list[list[str]]:
-    """先頭の欄が正規表現`first_cell`に一致する表の行を、欄へ分けて返す。  pyfltr: allow-comment"""
     rows = []
     for line in (_GUIDE / name).read_text(encoding="utf-8").splitlines():
         cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]]

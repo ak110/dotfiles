@@ -23,7 +23,6 @@ def test_manual_atk_requires_cli_directory(tmp_path: Path) -> None:
 def test_another_checkout_is_not_served_as_the_worktree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """作業ツリーと別の版（導入済みの版など）を、作業ツリーの画面として配信しない。  pyfltr: allow-comment"""
     (tmp_path / "agent-toolkit" / "agent_toolkit").mkdir(parents=True)
     monkeypatch.chdir(tmp_path)
     (root := tmp_path / "empty").mkdir()

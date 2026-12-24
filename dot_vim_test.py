@@ -1,5 +1,3 @@
-"""配布するVimの設定が、編集した内容と文字コードを保つことを、実際のVimで検証する。  pyfltr: allow-comment"""
-
 import os
 import pathlib
 import shutil

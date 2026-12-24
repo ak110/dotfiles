@@ -1,5 +1,3 @@
-"""Codex CLIの公式パッケージを導入または更新する。"""
-
 import contextlib
 import json
 import logging
@@ -34,7 +32,6 @@ _ADMIN_SKILLS = Path("/etc/codex/skills")
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """未導入か実行できない時だけ、公式のCodexを導入する。導入済みの更新は`update`が行う。  pyfltr: allow-comment"""
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     if is_usable():
@@ -58,15 +55,9 @@ def update(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOu
 
 
 def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome:
-    """公式のCodexを導入または更新する。
-
-    動作確認後にnpmで導入したCLIを案内し、miseから移行する。
-    取得・導入・更新と動作確認の失敗は警告を出力してスキップと数える。
-    miseで導入したCodexの撤去、公式パッケージの整理、中継の再生成の失敗は失敗と数える。
-    """
     _report_missing_admin_skills()
-    # 公式インストーラーは、導入先の配置が不完全な場合に導入先のパッケージを削除して入れ直すため、
-    # 公式パッケージ全体を置き換える。移行元の削除先は移行の中で照会して判定する。
+    # 公式インストーラーは、導入先の配置が不完全な場合に導入先のパッケージを削除して入れ直すため、公式パッケージ全体を
+    # 置き換える。 pyfltr: allow-comment(外部制約)
     if running := setup_cli_common.find_windows_cli_processes("codex", native=(codex_runtime.standalone_root(),)):
         logger.warning(
             log_format.format_status(
@@ -150,11 +141,8 @@ def _install(client: httpx.Client | None) -> post_apply_outcome.PostApplyOutcome
 
 
 def _report_missing_admin_skills() -> None:
-    """Codexを多く動かすホストに、`/etc`全体の見張りを防ぐディレクトリが無ければ、作るコマンドを示す。
-
-    Codexは`/etc/codex/skills`が無いと`/etc`を見張り、ほかのプログラムが1つ起動するたびに全部のCodexが起きる。
-    root権限が要るため、ここでは作らない。
-    pyfltr: allow-comment
+    """Codexは`/etc/codex/skills`が無いと`/etc`を見張り、ほかのプログラムが1つ起動するたびに全部のCodexが起きる。
+    pyfltr: allow-comment(外部制約)
     """
     if sys.platform == "linux" and loop_service.unit_path().exists() and not _ADMIN_SKILLS.is_dir():
         logger.info(
@@ -168,11 +156,6 @@ def _report_missing_admin_skills() -> None:
 
 
 def _run_installer(client: httpx.Client | None) -> subprocess.CompletedProcess[str] | None:
-    """公式インストーラーを取得して非対話で実行する。
-
-    公式インストーラーは未導入なら新規導入、導入済みなら更新として同じ処理経路を使うため、
-    導入済み判定による分岐を設けない。
-    """
     windows = sys.platform == "win32"
     executable = setup_cli_common.find_powershell() if windows else "sh"
     suffix = ".ps1" if sys.platform == "win32" else ".sh"
@@ -200,7 +183,6 @@ def _run_installer(client: httpx.Client | None) -> subprocess.CompletedProcess[s
                 if sys.platform == "win32"
                 else [executable, str(temp_path)]
             )
-            # 公式マニュアルはスクリプト化した導入と更新に`CODEX_NON_INTERACTIVE=1`を使うと定める。
             env_overrides = {"CODEX_NON_INTERACTIVE": "1"}
             if sys.platform != "win32":
                 env_overrides["PATH"] = _installer_path()
@@ -225,10 +207,10 @@ def _run_installer(client: httpx.Client | None) -> subprocess.CompletedProcess[s
 
 
 def _installer_path() -> str:
-    """公式インストーラーへ渡すPATHを返す。"""
     visible_bin = str(codex_runtime.visible_bin_dir())
     inherited_entries = os.environ.get("PATH", "").split(os.pathsep)
     # 移行元を競合として検出すると、可視binがPATHにあってもシェル設定を追記するため除外する。
+    # pyfltr: allow-comment(外部制約)
     retained_entries = [
         entry for entry in inherited_entries if entry and entry != visible_bin and shutil.which("codex", path=entry) is None
     ]
@@ -236,9 +218,7 @@ def _installer_path() -> str:
 
 
 def restore_native_launcher(native: Path, *, windows: bool) -> None:
-    """POSIXの旧置換を、実体の確認が済んだ公式コマンドへ戻す。"""
     if windows:
-        # 公式インストーラー自身のjunctionは変更しない。旧cmdは配布元から撤去する。
         return
     visible = codex_runtime.visible_bin_dir()
     visible.mkdir(parents=True, exist_ok=True)
@@ -280,11 +260,6 @@ def _find_mise() -> Path | None:
 
 
 def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
-    """miseで既に導入しているCodexがある場合だけ全バージョンを除去し、失敗の説明と除去有無を返す。
-
-    一覧を取得できない場合と、Windowsで除去するmiseの導入先から起動したプロセスがある場合は、その回は除去しない。
-    `canonical`は除去を延期した場合に案内する更新済みの起動先である。
-    """
     mise = _find_mise()
     if mise is None:
         return [], False
@@ -324,7 +299,6 @@ def _remove_mise_versions(canonical: Path) -> tuple[list[str], bool]:
 
 
 def _find_orphaned_mise_shims() -> tuple[list[str], list[Path]]:
-    """miseがCodexを提供していない状態で実在するCodex中継を返す。"""
     mise = _find_mise()
     if mise is None:
         return [], []
@@ -345,7 +319,6 @@ def _find_orphaned_mise_shims() -> tuple[list[str], list[Path]]:
 
 
 def _reshim_mise() -> list[str]:
-    """mise管理のshimを再生成し、失敗の説明を返す。"""
     mise = _find_mise()
     if mise is None:
         return []

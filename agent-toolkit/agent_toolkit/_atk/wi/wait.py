@@ -17,7 +17,6 @@ from agent_toolkit._git import command, remote
 
 _POLL_SECONDS = 1.0
 _SYNC_SECONDS = 60.0
-# 取得は`_SYNC_SECONDS`ごとに頼む。3回分の間に1回も成功していなければ、最新の状態を見ていないとみなす。  # pyfltr: allow-comment
 _STALE_SECONDS = 3 * _SYNC_SECONDS
 _UNCONFIRMED = 5
 
@@ -28,7 +27,6 @@ def index_path(notes: Path) -> Path:
 
 
 def index_stamp(path: Path) -> str | None:
-    """目印を取得できない場合はNoneを返す。前回と同じ目印としては扱わない。  pyfltr: allow-comment"""
     try:
         stat = path.stat()
         with path.open("rb") as handle:
@@ -86,7 +84,6 @@ def _reports(notes: Path, names: set[str]) -> list[str]:
 
 
 def _unconfirmed_reason(notes: Path, waited: float) -> str | None:
-    """別の場所の変更が届いていたかを確かめられない理由。確かめられていればNone。  pyfltr: allow-comment"""
     if not sync.has_remote(notes):
         return None
     status = background_sync.read_status(notes)
@@ -94,7 +91,6 @@ def _unconfirmed_reason(notes: Path, waited: float) -> str | None:
     fetched = fetched if isinstance(fetched, (int, float)) else None
     if fetched is not None and time.time() - fetched < _STALE_SECONDS:
         return None
-    # 短い待機は、頼んだ取得が終わる前に時間切れになる。前の取得が失敗していなければ異常とみなさない。  # pyfltr: allow-comment
     failed = status.get("state") in {"failed", "recovery-required", "retry-pending"}
     if not failed and waited < _STALE_SECONDS:
         return None

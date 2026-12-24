@@ -1,5 +1,3 @@
-"""作業を始める前に接続が失敗したClaudeの担当を、次の接続の新しい会話で始め直す。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio

@@ -1,10 +1,3 @@
-"""taskの生成本文から、公開された証拠の抽出までの記録の受け渡しを検証する。
-
-明示出所の選択は試験入力として固定する。文書を読む担当の意味判断は自動化しない。
-fixtureの形式はsession_evidence_user_events_test.pyの実記録由来の形に従う。
-Claude Code 2.1.295のoriginと、2026年8月〜10月のCodex rolloutのmessageを使う。
-"""
-
 from __future__ import annotations
 
 import json
@@ -72,7 +65,6 @@ def _evidence(
     if "--user-events" in arguments:
         saved = pathlib.Path(captured.out.splitlines()[0].removeprefix("保存先: "))
     else:
-        # 保存済み位置の単発照会は直接出力する公開仕様なので、検証成果物へ保持する。
         saved = directory / "selected-event.jsonl"
         saved.write_text(captured.out, encoding="utf-8")
     assert saved.is_absolute() and saved.is_file()
@@ -163,11 +155,6 @@ async def test_task_record_reaches_public_evidence(
 
 
 def _write_observation_record(directory: pathlib.Path, engine: str) -> pathlib.Path:
-    """既存tool_call_sessionがコピーした実記録の形で、発話を持たない観測記録を作成する。  pyfltr: allow-comment
-
-    形式の出所は_testing/session_evidence_support.pyのclaude_call/claude_resultと、
-    tool_call_sessionの2026年10月4日Codex rollout由来のfunction_call/outputである。
-    """
     command = "rg --files /isolated/repo"
     result = "a.py\nb.py\n"
     if engine == "claude":
@@ -267,7 +254,6 @@ async def test_task_record_reaches_public_observation_evidence(
         if engine == "claude":
             assert details[0]["input"] == {"command": "rg --files /isolated/repo"}
             assert details[1]["tool"] == "observation-call"
-            # Claudeのtool_result本文は公開照会で外側の空白を除いた形になる。
             assert details[1]["text"] == "a.py\nb.py"
         else:
             assert details[0]["input"] == {"cmd": "rg --files /isolated/repo"}

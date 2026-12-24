@@ -1,5 +1,3 @@
-"""更新の前の版の管理サービスが残す記録を作る。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -32,7 +30,6 @@ class OldRegistry(GenerationRegistry):
 
 @contextlib.contextmanager
 def hold_alive(directory: pathlib.Path, identity: str) -> Generator[None]:
-    """古い版の管理サービスが寿命の間置く、生存の印（`service_alive`）を保持する。  pyfltr: allow-comment"""
     if os.name == "nt":
         yield
         return

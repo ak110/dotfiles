@@ -1,5 +1,3 @@
-"""レビュー表の読み取りと修正着手・再レビューの受理条件。 pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -48,12 +46,9 @@ def find_ci_review_table(series_head: str, *, home: Path) -> Path | None:
 
 
 def _read_table_text(path: Path) -> str:
-    """レビュー指摘管理表の本文をUTF-8で読む。
-
-    通常ファイル以外は読み込みを試みずに拒否する。標準入力とプロセス置換は`/dev/fd`配下の
-    パイプとして渡り、読み込むと書き込み側を待って停止するためである。
-    存在しない場合と通常ファイルでない場合を別の文面にするのは、パイプを`/dev/stdin`として
-    渡すと`_path`の解決が存在しないパスへ至り、同じ文面では原因を判別できないためである。
+    """通常ファイル以外は読み込みを試みずに拒否する。
+    標準入力とプロセス置換は`/dev/fd`配下のパイプとして渡り、読み込むと書き込み側を待って停止するためである。
+    pyfltr: allow-comment(外部制約)
     """
     if not path.exists():
         raise _ActionableError(f"レビュー指摘管理表を読み込めない: {path}: 存在しない", next_action=_INPUT_GUIDANCE)
@@ -74,7 +69,6 @@ def _is_repair_finding(row: list[str]) -> bool:
 
 
 def require_repair_decisions(path: str | Path) -> None:
-    """修正着手の前にレビュー指摘管理表の構造整合を検査する。  pyfltr: allow-comment"""
     target = _path(str(path))
     rows = _read(target)
     _validate_rows(rows)
@@ -115,7 +109,6 @@ def require_recheck_responses(path: Path, round_value: int | None) -> None:
     latest, row_ids = selection
     missing = [_row_position(row_id) for row_id in row_ids if _response_column(rows[row_id - 1]) is None]
     if missing:
-        # pyfltr: allow-comment 表へ応答を記録すれば同じ内容を送れるため、追送の拒否は送り直せる区分にする。
         if round_value is None:
             raise _delivery_class.mark(
                 _ActionableError(

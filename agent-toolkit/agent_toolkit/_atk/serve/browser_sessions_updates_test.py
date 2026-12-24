@@ -79,7 +79,6 @@ async def test_session_operations_record_open_and_notified_reload(screen_harness
     )
     await _observe_screen_requests(page)
     items = page.locator("#sessions .session-item")
-    # pyfltr: allow-comment 合図が遅れると取り直しが最初の表示を置き換えるため、最初の表示を終えるまで購読を保留する。
     async with _hold_event_subscription(page, "/api/sessions/events"):
         await page.goto(screen_harness.base_url + "/sessions")
         await playwright.async_api.expect(items).to_have_count(2)
@@ -115,11 +114,6 @@ async def test_session_operations_record_open_and_notified_reload(screen_harness
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_list_refreshes_are_not_issued_concurrently(screen_harness: _ScreenHarness, tmp_path: Path) -> None:
-    """一覧の取得中に`refresh`通知が続いても、一覧の要求を同時に2件以上発行せず、完了後に1回だけ取り直す。
-
-    通知ごとに要求を重ねると、サーバーで同じ走査が重なって他の画面の応答まで遅れる。
-    背景の再走査が完了後に送る通知も取得中に受信させ、走査の所要時間による追加取得を混ぜない。
-    """
     page = screen_harness.page
     await page.add_init_script("""
         window.testSessionRefreshCount = 0;
@@ -360,7 +354,6 @@ async def test_session_without_user_message_appears_after_first_message(
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("failure", ["list", "detail", "disappeared", "disappeared-narrow"])
 async def test_session_failures_preserve_host_engine_and_record(screen_harness: _ScreenHarness, failure: str) -> None:
-    """一覧の取得失敗と、選択した記録の取得失敗・消失を、実ブラウザーの画面操作で起こし、区別できる表示を確かめる。"""
     harness = screen_harness
     page = harness.page
     narrow = failure == "disappeared-narrow"
@@ -399,7 +392,6 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
     await playwright.async_api.expect(alert).to_contain_text(path)
     await playwright.async_api.expect(alert).to_contain_text("見つかりません" if failure == "disappeared" else "取得できません")
     if failure == "disappeared":
-        # 理由と次の操作を示し、選択を外して一覧へ戻す。  pyfltr: allow-comment
         await playwright.async_api.expect(alert).to_contain_text("削除されたか、移動先を特定できません。")
         await playwright.async_api.expect(alert).to_contain_text("一覧から記録を選び直してください。")
         status = page.locator("#sessions-selection-status")
@@ -441,7 +433,6 @@ async def _expect_selected_codex_path(page: playwright.async_api.Page, path: Pat
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_selected_codex_session_follows_archive_and_unarchive(screen_harness: _ScreenHarness, tmp_path: Path) -> None:
-    """Codexがthreadをアーカイブ・解除して記録を移しても、選択と表示を保ったまま移動先へ追従する。  pyfltr: allow-comment"""
     page = screen_harness.page
     active = await _open_codex_session(page, screen_harness.base_url)
     archived = tmp_path / "codex" / "archived_sessions" / _CODEX_NAME
@@ -463,11 +454,6 @@ async def test_selected_codex_session_follows_archive_and_unarchive(screen_harne
 async def test_selected_session_survives_a_list_without_it(
     screen_harness: _ScreenHarness, tmp_path: Path, archived: bool
 ) -> None:
-    """一覧の件数上限などで選択中の記録が一覧から外れても、記録が読める限り選択と表示を保つ。  pyfltr: allow-comment
-
-    一覧が移動先を載せる前にアーカイブされた場合も、詳細の読み直しで移動先へ追従する。
-    一覧の再取得1回につき、詳細の取得は1回にまとめる。変更通知による取り直しを混ぜないよう、通知の購読を止める。
-    """
     page = screen_harness.page
     await page.route("**/api/sessions/events*", lambda route: route.abort())
     active = await _open_codex_session(page, screen_harness.base_url)
@@ -588,7 +574,6 @@ async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHar
         item = page.locator("#sessions .session-item").first
         if warm:
             await item.click()
-        # 広い幅では先頭の記録を自動で開く。その取得を終えてから、失敗させる取得を数える。  pyfltr: allow-comment
         await page.locator("#detail .event").first.wait_for(state="visible")
         calls = 0
 
@@ -603,7 +588,6 @@ async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHar
         else:
             await item.click()
         if terminal == 404:
-            # 消失は詳細本文でなく、選択の状態表示で案内する。  pyfltr: allow-comment
             notice = page.get_by_role("status").filter(has_text="選択したセッション記録は見つかりません。")
             await playwright.async_api.expect(notice).to_be_visible(timeout=15000)
         else:

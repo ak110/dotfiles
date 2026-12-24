@@ -102,7 +102,6 @@ def test_conditional_required_inputs_are_checked_before_launch(tmp_path: Path, i
 
 
 def test_conditional_required_inputs_reach_generated_input_contract(tmp_path: Path) -> None:
-    """起動側の入力契約へ、条件と条件付きの必須入力名を生成する。"""
     path = _document(tmp_path, "conditional-check", _conditional_settings())
     body = task_documents.input_contract_body(path)
     assert "- 条件付きの必須入力名（`担当種別`が`統合あり`の時）: `記録`" in body.splitlines()

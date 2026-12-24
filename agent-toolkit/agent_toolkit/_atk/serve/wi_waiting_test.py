@@ -83,7 +83,6 @@ async def test_waiting_answer_api_keeps_dependent_awi_held(tmp_path: pathlib.Pat
 
 
 def test_waiting_controls_preserve_search_and_move_only_by_next() -> None:
-    """選択は未送信、失敗・二重クリックは同じ入力を保ち、保存しても移らず、「次へ」だけが隣へ移る。  pyfltr: allow-comment"""
     result = _run_node_ui("""
 bindEvents();
 elements['search-input'].value = '検索入力';
@@ -212,7 +211,6 @@ process.stdout.write(JSON.stringify({normal, waiting, posts, stayed, moved}));
 
 @pytest.mark.parametrize("code", ["edit_conflict", "sync_incomplete"])
 def test_waiting_failure_preserves_input_and_current_item(code: str) -> None:
-    """競合とローカル保存後のcommit失敗は入力を保ち、次の項目へ送らない。"""
     result = _run_node_ui(
         """
 setDisplayMode('waiting');
@@ -248,7 +246,6 @@ process.stdout.write(JSON.stringify({filename: currentEntry.filename, input: ele
         "filename": "a.md",
         "input": "入力中",
         "open": True,
-        # commitだけ失敗した回答は保存済みなので、続けて直せる。  pyfltr: allow-comment
         "disabled": code == "edit_conflict",
         "movable": True,
         "details": 1,
@@ -367,7 +364,6 @@ def _asked(root: pathlib.Path, name: str, thread: uwi_thread.Thread, question_ty
 async def test_unconfirmed_replies_stay_waiting_until_user_confirms(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """返事だけのUWI・閉じたUWI・報告への返事は、確認か返信まで判断待ちに残る。  pyfltr: allow-comment"""
     _disable_wi_git(monkeypatch)
     question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
     names = ["1-replied.md", "2-closed.md", "3-report.md", "4-answered-again.md", "5-user-closed.md"]

@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_agents_server/api_credits.py のテスト。"""
-
 import json
 import os
 import pathlib
@@ -36,7 +34,6 @@ def test_connections_keep_order_without_observation() -> None:
 
 @pytest.mark.parametrize(("elapsed", "reordered"), [(0.0, True), (_TTL - 1.0, True), (_TTL, False), (_TTL + 1.0, False)])
 def test_credits_move_behind_subscription_only_within_ttl(elapsed: float, reordered: bool) -> None:
-    """観測から一定時間内はcreditsを後ろへ回して残し、期限を過ぎたら通常の順序へ戻す。"""
     api_credits.record_shortage("claude", now=1000.0)
     ordered = api_credits.order((_CREDITS, _SUBSCRIPTION), _kind, engine="claude", now=1000.0 + elapsed)
     assert ordered == ((_SUBSCRIPTION, _CREDITS) if reordered else (_CREDITS, _SUBSCRIPTION))
@@ -58,7 +55,6 @@ def test_unidentified_claude_setting_is_shown_but_does_not_reorder_other_convers
 
 
 def test_shortage_seen_by_another_process_reorders_credits(tmp_path: pathlib.Path) -> None:
-    """担当は1件ずつ別のプロセスで動くので、終わった担当の観測を次の担当の接続順へ使う。  pyfltr: allow-comment"""
     reference = _credits_reference(tmp_path / "config.json", "ANTHROPIC_API_KEY=credits-a\n")
     code = (
         "import sys; from agent_toolkit._agents_server import api_credits; "
@@ -107,7 +103,6 @@ def _credits_reference(config: pathlib.Path, value: str) -> str:
 def test_claude_shortage_seen_in_another_conversation_reorders_same_credit_setting(
     tmp_path: pathlib.Path, elapsed: float, changed_value: bool, reordered: bool
 ) -> None:
-    """会話Aの残高不足は、同じクレジット設定の値で期限内なら会話Bの接続順でもcreditsを後ろへ回す。  pyfltr: allow-comment"""
     config = tmp_path / "config.json"
     reference = _credits_reference(config, "ANTHROPIC_API_KEY=credits-a\n")
     source = api_credits.credit_source(reference)
@@ -137,7 +132,6 @@ def test_credit_source_ignores_unrelated_settings(tmp_path: pathlib.Path) -> Non
 def test_codex_shortage_seen_in_another_conversation_reorders_within_ttl(
     tmp_path: pathlib.Path, elapsed: float, reordered: bool
 ) -> None:
-    """Codexの残高不足は、期限内なら別の会話の接続順でもcreditsを後ろへ回す。  pyfltr: allow-comment"""
     with runtime_environment.bind(_caller(tmp_path)):
         api_credits.record_shortage("codex", now=1000.0)
     entries = (("credits", "a"), ("subscription", "b"))

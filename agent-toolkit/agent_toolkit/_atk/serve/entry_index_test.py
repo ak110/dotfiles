@@ -369,7 +369,6 @@ def test_warnings_carry_path_and_permission_check_for_stat_failure(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ファイル情報を読めない項目の警告は、実際の保存先と、実在・読取権限を確認する操作を持つ。"""
     path = _write_entry(tmp_path, "inbox", "denied.md", "本文")
     original_lstat = os.lstat
 
@@ -398,10 +397,6 @@ def test_tracked_index_skips_walk_until_change_or_rescan_interval(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """変更追跡を有効にした索引は、変更通知が無い間は全件の列挙を省き、通知か一定時間の経過で列挙し直す。
-
-    一覧・検索のたびに全件のファイル情報を取り直すと、高負荷の環境で1要求が数秒かかるためである。
-    """
     _age(_write_entry(tmp_path, "inbox", "one.md", "本文1"))
     _age(_write_entry(tmp_path, "adopted", "done.md", "本文2"))
     index = entry_index.EntryIndex(tmp_path)

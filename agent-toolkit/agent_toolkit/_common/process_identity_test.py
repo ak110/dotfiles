@@ -139,7 +139,6 @@ def test_exists_distinguishes_missing_from_unreadable_linux_stat(monkeypatch, er
 
 
 def test_macos_capture_rejects_generation_lost_during_observation(monkeypatch):
-    """起動識別の取得中に世代を失ったmacOS観測を、再利用先の識別へ付け替えない。"""
     state = {"alive": True}
 
     def changed_generation(**_kwargs):
@@ -179,7 +178,6 @@ def test_terminated_queries_status_only_on_posix(monkeypatch: pytest.MonkeyPatch
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linuxの/procだけで探す経路を、psutilの結果と比べる")
 def test_nearest_linux_ancestor_matches_psutil() -> None:
-    """hookが毎回使う`/proc`だけの探索が、祖先ごとに`psutil`と同じ名前と識別を返す。  pyfltr: allow-comment"""
     ancestors = process_identity.parents(psutil.Process())
     assert ancestors
     seen: list[set[str]] = []

@@ -1,5 +1,3 @@
-"""CI待機の主題別テスト。"""
-
 from __future__ import annotations
 
 import json
@@ -20,8 +18,6 @@ from agent_toolkit._testing.wait_ci_support import (
 
 
 class TestGithubCiConfiguration:
-    """GitHub tree応答によるCI定義不在の即時判定と代替処理。"""
-
     @pytest.mark.parametrize(
         "payload",
         [
@@ -90,8 +86,6 @@ class TestGithubCiConfiguration:
         monkeypatch: pytest.MonkeyPatch,
         status: int,
     ) -> None:
-        """tree取得のCLI失敗時はrun登録猶予へ後退する。"""
-
         def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
             if any("/check-suites?" in arg for arg in command):
                 return subprocess.CompletedProcess(command, 0, b'[{"total_count":0,"check_suites":[]}]', b"")
@@ -106,7 +100,6 @@ class TestGithubCiConfiguration:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """GitLabの判定不能なLint応答ではtreeを照会せず既存の待機を使う。"""
         monkeypatch.setattr(
             wait_ci_polling,
             "_github_ci_configured",
@@ -132,7 +125,6 @@ class TestGithubCiConfiguration:
 class TestGitlabCiExclusion:
     @pytest.mark.parametrize("ref", ["refs/heads/release/v2", "refs/tags/v2"])
     def test_lint_exclusion_checks_absence_before_waiting(self, monkeypatch, capsys, ref):
-        """確定的なworkflow除外は登録待機せず、対象と理由を証拠として返す。"""
         error = "The pipeline did not run. Review the workflow:rules configuration for the pipeline."
         calls = []
 
@@ -149,7 +141,6 @@ class TestGitlabCiExclusion:
                 f"&dry_run=true&dry_run_ref={'release%2Fv2' if 'heads' in ref else 'v2'}&include_jobs=true"
             )
             assert command[command.index("-X") + 1] == "GET"
-            # スキーマ: https://docs.gitlab.com/api/lint/#validate-existing-cicd-configuration
             payload = {"valid": False, "jobs": [], "errors": [error]}
             return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
 
@@ -183,7 +174,6 @@ class TestGitlabCiExclusion:
         ],
     )
     def test_exclusion_project_omits_synthetic_userinfo(self, monkeypatch, capsys, repository, project):
-        """合成userinfoを含むURLでも、公開待機の証拠にはホストとprojectだけを表示する。"""
         error = "The pipeline did not run. Review the workflow:rules configuration for the pipeline."
         payload = {"valid": False, "jobs": [], "errors": [error]}
         monkeypatch.setattr(
@@ -235,7 +225,6 @@ class TestGitlabCiExclusion:
         ],
     )
     def test_uncertain_lint_uses_existing_registration_wait(self, monkeypatch, response):
-        """不正・失敗・非生成以外の応答を実行対象外と扱わない。"""
         listed = []
 
         def run(command, **_kwargs):

@@ -1,8 +1,5 @@
-"""持ち主を失った登録簿の記録の読み取りと閉鎖を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。  # pyfltr: allow-comment
 import contextlib
 import datetime
 import json

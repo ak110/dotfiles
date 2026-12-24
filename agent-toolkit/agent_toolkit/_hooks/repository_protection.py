@@ -1,5 +1,3 @@
-"""明示登録の編集可否による編集ツールとcommitの保護。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -55,7 +53,7 @@ def path_restriction(
 
 
 def _isolated_within(storage: config_repositories.GitStorage, root: pathlib.Path) -> bool:
-    """作業ツリーとGitの実体が`root`の中にあるか。commitは複製の中に留まるため`origin`は問わない。  pyfltr: allow-comment"""
+    """commitは複製の中に留まるため`origin`は問わない。 pyfltr: allow-comment(判断の理由)"""
     return storage.worktree.is_relative_to(root) and storage.common_dir.is_relative_to(root)
 
 
@@ -112,7 +110,6 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 continue
             if any(option in _READ_ONLY_COMMIT_OPTIONS for option, _ in git_invocation.git_commit_options(parsed[1])):
                 continue
-            # 行き先を読めないcommitは止めず、実際の作業ツリーが分かるcommitのhookで判定する。 pyfltr: allow-comment
             if any(value.partition("=")[0] in repository_variables for value in invocation.environment_assignments) or any(
                 invocation.cwd_scope[: len(scope)] == scope for scope in modified_scopes
             ):
@@ -149,7 +146,6 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
 
 
 def start_notice(cwd: str) -> str | None:
-    """メイン・委譲先共通の開始時に編集制約と検証OSを通知する。"""
     if not cwd:
         return None
     restriction = path_restriction(cwd)

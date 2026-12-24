@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import pathlib
 
 import pytest
@@ -15,7 +14,6 @@ def _write_review_plan(root: pathlib.Path) -> None:
 
 
 async def _start_exec_review_session(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
-    """実行レビュー担当の役割文書で偽のcodex sessionを公開`start`から起動し、継続入力の検証に使う。"""
     _write_review_plan(tmp_path)
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):

@@ -70,7 +70,6 @@ MESSAGE_HTML = """\
 </html>
 """
 
-# 単一HTML。トークンはCookieまたはクエリで認証され、ボタン押下はfetchで`/api/key/<name>`へPOSTする。
 INDEX_HTML = """\
 <!doctype html>
 <html lang="ja">

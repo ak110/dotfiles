@@ -1,5 +1,3 @@
-"""lane-runがマージ用AWIをモデルなしで取り込む流れを、偽の取得元とCIの判定で確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -61,7 +59,6 @@ class _Merge:
         return code, out
 
     def branch(self, wi: str, files: dict[str, str], start: str = "main") -> None:
-        """実装した側がpushした一時ブランチを作り、本文へ先端を書く。  pyfltr: allow-comment"""
         source, name = self.root / "source", f"feat/{self.flow.titles[wi]}"
         git_repository.run_git(source, "checkout", "--quiet", "-B", name, start)
         for path, text in files.items():
@@ -111,11 +108,9 @@ def _policy(flow: _Flow, root: pathlib.Path, *, required: bool) -> None:
 
 @pytest.fixture(name="merge")
 def _merge_fixture(flow: _Flow, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> _Merge:
-    """`first`・`second`・`third`の3件を1レーンへ割り当て、それぞれの一時ブランチを用意する。  pyfltr: allow-comment"""
     root = flow.tmp / "fake"
     root.mkdir()
     _policy(flow, root, required=getattr(request, "param", True))
-    # モデルを起動すれば失敗する`claude`を置く。  pyfltr: allow-comment
     called = root / "claude-called"
     fake = root / "bin" / "claude"
     fake.parent.mkdir()
@@ -149,7 +144,6 @@ def _merge_fixture(flow: _Flow, monkeypatch: pytest.MonkeyPatch, request: pytest
 
 
 def _finish_by_exec(merge: _Merge, *wis: str) -> None:
-    """担当が、止まった作業ツリーと同じ所有登録で残りを直して統合する。  pyfltr: allow-comment"""
     worktree = merge.worktree
     for wi in wis:
         git_repository.run_git(worktree, "fetch", "--quiet", str(merge.root / "source"), f"feat/{merge.flow.titles[wi]}")
@@ -256,7 +250,6 @@ def test_bug_with_its_records_is_taken_in(merge: _Merge) -> None:
 
 
 def test_item_containing_a_left_out_commit_is_left_out(merge: _Merge) -> None:
-    """外した項目のcommitは、それを含む別の項目からも入らない。逆に、外した項目に含まれる側は進む。  pyfltr: allow-comment"""
     first, second, third = merge.wis
     merge.branch(second, {"src/second.py": "2\n"}, start="feat/first")
     merge.branch(third, {"src/third.py": "3\n"}, start="feat/second")
@@ -331,7 +324,6 @@ class _Killed(BaseException):
 
 @pytest.mark.parametrize("point", ["select", "merge", "verify", "before", "after"])
 def test_killed_run_continues_without_repeating(merge: _Merge, monkeypatch: pytest.MonkeyPatch, point: str) -> None:
-    """一部を外したまま止まっても、終えた工程を繰り返さずに統合と採用を1回で終える。  pyfltr: allow-comment"""
     _commented(merge, merge.wis[1])
     _advance_target(merge.flow)
     merging, atk = lane_run._Run.merge, lane_run._Run.atk

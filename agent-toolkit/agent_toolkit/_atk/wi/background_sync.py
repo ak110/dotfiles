@@ -1,5 +1,3 @@
-"""ローカル保存を妨げずにprivate-notesの送受信を行う。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -36,8 +34,6 @@ DISABLE_BACKGROUND_SYNC_ENV = "AGENT_TOOLKIT_DISABLE_BACKGROUND_SYNC"
 
 
 class _PushRefused(Exception):
-    """remoteが参照の更新を拒否し、送ったcommitを受け取っていない。  pyfltr: allow-comment"""
-
     def __init__(self, error: subprocess.CalledProcessError, last_fetch: float | None) -> None:
         super().__init__(str(error))
         self.error = error
@@ -82,18 +78,15 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False, wait_for_lock: bo
 
 
 def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, retry_transient: bool) -> None:
-    """同期を終えるまで繰り返す。  pyfltr: allow-comment
-
-    pushをremoteが拒否したら、理由の文言によらず、上限まで間隔を空けて取り直しから送り直す。
+    """pushをremoteが拒否したら、理由の文言によらず、上限まで間隔を空けて取り直しから送り直す。
     同時のpushとの競合と恒久的な拒否は、Gitの版とホスティングで文言が違い区別できないので、上限で失敗として残す。
-    通信の一時失敗（remoteの中の通信の失敗を理由にした拒否を含む）は、`retry_transient`のときだけ回復するまで繰り返す。
+    pyfltr: allow-comment(判断の理由)
     """
     delay = _INITIAL_RETRY_SECONDS
     refusal_delays = iter(git_sync._REMOTE_PUSH_RETRY_DELAYS)
     recovering = False
     while True:
         refusal_delay = None
-        # workerの所有は保つが、復旧と送り直しを待つ間は明示同期を妨げない。  # pyfltr: allow-comment
         try:
             with filelock.FileLock(lock, timeout=delay if recovering else 0):
                 refused = _synchronize_until_settled(notes, path)
@@ -118,7 +111,6 @@ def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, 
 
 
 def _synchronize_until_settled(notes: pathlib.Path, path: pathlib.Path) -> _PushRefused | None:
-    """同期の間に進んだ更新を続けて取り込む。最後のpushをremoteが拒否したままなら、その拒否を返す。  pyfltr: allow-comment"""
     refused = None
     for _ in range(3):
         refused = None
@@ -127,7 +119,8 @@ def _synchronize_until_settled(notes: pathlib.Path, path: pathlib.Path) -> _Push
                 break
         except _PushRefused as error:
             refused = error
-            # `! [rejected]`は上流が進んだ印なので待たずに取り込み、他は相手の処理の終わりを待つ。  # pyfltr: allow-comment
+            # `! [rejected]`は上流が進んだ印なので待たずに取り込み、他は相手の処理の終わりを待つ。
+            # pyfltr: allow-comment(外部制約)
             if "[remote rejected]" in _error_text(error.error):
                 break
     return refused
@@ -199,7 +192,6 @@ def _ordinary_objects(notes: pathlib.Path) -> pathlib.Path | None:
 
 
 def _receive_environment(objects: pathlib.Path, quarantine: pathlib.Path) -> dict[str, str]:
-    # 元のGitディレクトリとHEADで条件付きincludeを解決し、受信物だけを分離する。  # pyfltr: allow-comment
     (quarantine / "info").mkdir()
     (quarantine / "info" / "alternates").write_bytes(os.fsencode(objects.as_posix()) + b"\n")
     return git.repository_environment(GIT_OBJECT_DIRECTORY=str(quarantine))
@@ -213,7 +205,6 @@ def _quote_alternate_directory(path: pathlib.Path) -> str:
 
 
 def _pack_environment(objects: pathlib.Path, quarantine: pathlib.Path) -> dict[str, str]:
-    """一時packを移し先のobjects配下で作らせ、別ファイルシステムの一時領域からの改名を防ぐ。  pyfltr: allow-comment"""
     return git.repository_environment(
         GIT_OBJECT_DIRECTORY=str(objects), GIT_ALTERNATE_OBJECT_DIRECTORIES=_quote_alternate_directory(quarantine)
     )
@@ -255,7 +246,6 @@ def _receive(notes: pathlib.Path, remote: str, ref: str, before: str, env: dict[
 
 @contextlib.contextmanager
 def _periodic_transfer(stop: threading.Event | None) -> Generator[None]:
-    # GitがSIGTERMでロックを解放できる環境だけで通信を取り消す。  # pyfltr: allow-comment
     if stop is None or os.name != "posix":
         yield
     else:
@@ -302,7 +292,6 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             else:
                 upstream, pack_env, objects = received
                 if upstream != before:
-                    # 受信中に先端が進み、再照会したcommitが手元になければ再取得する。  # pyfltr: allow-comment
                     if git.run(
                         ["cat-file", "-e", f"{upstream}^{{commit}}"], notes, env=pack_env, capture_output=True
                     ).returncode:
@@ -320,7 +309,6 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
                     )
             if stop is not None and stop.is_set():
                 raise process_tree.ProcessCancelled
-            # 単一refの更新だけに猶予後の合図を渡す。作業ツリーを変えるmergeやrebaseは途中で止めない。  # pyfltr: allow-comment
             with _periodic_transfer(REF_STOP.get()):
                 git.run(["update-ref", tracking, upstream, before], cwd=notes, check=True, capture_output=True)
             with _periodic_transfer(stop):
@@ -344,7 +332,6 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             last_fetch = time.time()
             head = git.output(["rev-parse", "HEAD"], notes)
         if head != upstream:
-            # 送信中にHEADが進んでも、排他区間で取得したcommitだけを送る。  # pyfltr: allow-comment
             try:
                 with _periodic_transfer(stop):
                     git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True, text=True)
@@ -437,12 +424,6 @@ _quiet_checks: dict[pathlib.Path, float] = {}
 
 
 def schedule_if_stale(notes: pathlib.Path) -> None:
-    """WIを操作しない入口（共有設定の読込など）から、最終取得が古ければ裏の取得を予約する。  pyfltr: allow-comment
-
-    警告を出さず読込も待たせないため、取得結果は次の読込から反映される。
-    hookと委譲先の起動のたびに通るので、同じプロセスでは間隔内の再判定を省き、
-    upstreamの判定（gitの起動）を重ねない。
-    """
     if os.environ.get(DISABLE_BACKGROUND_SYNC_ENV) == "1":
         return
     key = notes.resolve()
@@ -455,8 +436,6 @@ def schedule_if_stale(notes: pathlib.Path) -> None:
         if fetch_is_stale(notes) and sync.has_remote(notes):
             schedule(notes)
     except OSError:
-        # 予約の失敗で設定の読込を止めない。  # pyfltr: allow-comment
-        # 失敗が続く場合は、次の`atk wi`の操作と`atk config list`の最終取得の表示で気付ける。  # pyfltr: allow-comment
         return
 
 
@@ -470,11 +449,9 @@ def last_fetch_time(notes: pathlib.Path) -> float | None:
 
 @contextlib.contextmanager
 def exclusive(notes: pathlib.Path, *, timeout: float = 120.0) -> Generator[None]:
-    """workerの実行と排他する。  pyfltr: allow-comment
-
-    workerは作業ツリーのロックの外で送信するため、同期で送信する操作がworkerと重なると、
-    互いの送信が共有先の参照の更新で衝突して失敗する。ロックの順序はworkerと同じく、この排他を作業ツリーのロックより先に取る。
-    待機の上限を超えると`filelock.Timeout`を送出する。
+    """workerは作業ツリーのロックの外で送信するため、同期で送信する操作がworkerと重なると、互いの送信が共有先の参照の更
+    新で衝突して失敗する。
+    ロックの順序はworkerと同じく、この排他を作業ツリーのロックより先に取る。 pyfltr: allow-comment(判断の理由)
     """
     lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -543,17 +520,10 @@ def explicit_sync_finished(notes: pathlib.Path) -> None:
 
 
 def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
-    """裏の同期workerを起動する。
-
-    `wait_for_worker`では稼働中のworkerがあっても戻らず、その終了を待ってから今回の要求を同期するworkerの終了まで待つ。
-    稼働中のworkerだけに任せると、呼出元が同期の完了前に終わる。
-    pyfltr: allow-comment
-    """
     if os.environ.get(DISABLE_BACKGROUND_SYNC_ENV) == "1" or not sync.has_remote(notes):
         return
     lock, _ = _files(notes)
     lock.parent.mkdir(parents=True, exist_ok=True)
-    # 稼働中のworkerに追送を伝え、最後の送信と親の新しいcommitが交差しても次の取得を行う。  # pyfltr: allow-comment
     atomic_write(lock.with_suffix(".request"), uuid.uuid4().hex)
     if not wait_for_worker:
         try:

@@ -1,5 +1,3 @@
-"""Codexの保存済みロールアウトから、利用上限による停止と解除予定を読む。"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -22,8 +20,6 @@ type _Version = tuple[int, int, int, int, int]
 
 @dataclasses.dataclass(frozen=True)
 class UsageLimitState:
-    """新しいturnによって解除されていない上限失敗。"""
-
     resets_at: int | None
     limit_type: str | None = None
 
@@ -34,13 +30,11 @@ class UsageLimitState:
         return datetime.datetime.fromtimestamp(self.resets_at).astimezone().isoformat() if self.resets_at is not None else None
 
     def describe(self) -> str:
-        """待機する利用枠と解除予定を説明する。"""
         resets = display_time.format_display_time(self.resets_at, unknown="不明（一定間隔で確認する）")
         return f"Codexの利用上限（{self.limit_type or '不明'}）の解除待ち。解除予定: {resets}"
 
 
 def thread_id_from_stream_lines(lines: Iterable[str]) -> str | None:
-    """`codex exec --json`のthread.startedからthread IDを得る。"""
     for line in lines:
         try:
             event = json.loads(line)
@@ -60,7 +54,6 @@ def _records(path: pathlib.Path, *, events_only: bool = False) -> Iterator[dict[
 
 def _decode_records(lines: Iterable[str], *, events_only: bool) -> Iterator[dict[str, Any]]:
     for line in lines:
-        # 上限判定に限って不要な行を省き、Unicodeエスケープの可能性があればデコードする。  # pyfltr: allow-comment
         if events_only and "event_msg" not in line and "\\u" not in line:
             continue
         try:
@@ -97,7 +90,6 @@ def from_rate_limits(rate_limits: Any) -> UsageLimitState:
                 else None
             )
             windows.append((used, limit_type, reset))
-    # 同時に枯渇した窓は、すべてが解除される時刻まで待つ。
     if not windows:
         return UsageLimitState(None)
     kinds = {window[1] for window in windows}

@@ -88,7 +88,6 @@ __all__ = [
 def _clear_started_candidate(
     model_type: str, launch_kind: LaunchKind, candidate: ModelCandidate, connection: str | None
 ) -> None:
-    """起動できた候補の除外の記録を消す。特典で起動した時は、サブスクリプションの枯渇の記録を残す。  pyfltr: allow-comment"""
     now = datetime.datetime.now(datetime.UTC)
     if connection == "credits":
         recorded = stop_reasons.load(model_type, launch_kind, now=now).get(candidate)
@@ -98,11 +97,6 @@ def _clear_started_candidate(
 
 
 def quota_new_work(launcher: str | None) -> bool:
-    """この起動がprocess-loopの新しい作業か（`launch_admission.new_work`）。  pyfltr: allow-comment
-
-    仕上げの起動は、後任と`claude_quota_override`を渡した起動（`FINISHING_LAUNCH`・`CLAUDE_QUOTA_OVERRIDE`）である。
-    `CLAUDE_QUOTA_NEW_WORK`の指定があればそれを使う。
-    """
     specified = manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.get()
     if specified is not None:
         return specified
@@ -111,8 +105,6 @@ def quota_new_work(launcher: str | None) -> bool:
 
 
 class _CreationProgress:
-    """委譲先を作りうる段階へ進んだかを、候補の試行から起動の呼出元へ渡す。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.possible = False
 
@@ -168,7 +160,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 ticket = await admission.acquire(
                     await run_file_operation(self.launcher_session_id),
                     model_type=model_type,
-                    # 後任への交代と候補の切り替えは、動いている仕事を続ける。  # pyfltr: allow-comment
                     new=replaces is None,
                     wait_limit=admission.START_WAIT_SECONDS if admission.REPLY_AWAITED.get() else None,
                 )
@@ -195,7 +186,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         break
                     retry_after_override = False
             except Exception as error:
-                # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
                 if not creation.possible and start_not_created_evidence(error) is None:
                     mark_start_not_created(error, "candidate_preparation")
                 raise
@@ -212,12 +202,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         start: Callable[[], Awaitable[SessionState]],
         check_subscription: Callable[[], Awaitable[bool]],
     ) -> SessionState:
-        """特典の経路がモデル出力の前に残高不足（402）で失敗した候補を、サブスクリプションで起動し直す。  pyfltr: allow-comment
-
-        `_restart_with_gemini_credits`の逆向きで、次の候補へ進む前に同じ候補を起動し、候補順の位置を保つ。
-        402の観測で特典が外れた後の支払い区分がサブスクリプションでなければ、今どおり失敗として返す。
-        サブスクリプションの枯渇が観測で分かれば、起動せずに候補を外して次の候補へ進ませる。
-        """
         if session.gemini_connection != "credits":
             return session
         await self._await_start_outcome(session)
@@ -241,19 +225,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
     async def _restart_with_gemini_credits(
         self, session: SessionState, start: Callable[[], Awaitable[SessionState]]
     ) -> SessionState:
-        """起動時の上限の通知でサブスクリプションの枯渇が分かった候補を、特典の経路で起動し直す。  pyfltr: allow-comment
-
-        次の候補へ進む前に同じ候補を起動し、候補順の位置を保つ。
-
-        特典で起動できない候補と、モデルが出力した後の失敗は、今どおり上限の失敗として返す。
-        """
         if session.gemini_connection is not None or not await run_file_operation(
             _config_resolution.agy_credits_ready, session.model
         ):
             return session
         await self._await_start_outcome(session)
         reason = self._unavailable_reason(session)
-        # 上限の通知は本文に残るがモデル出力に数えない。モデルが動いた後の失敗は起動し直さない。  pyfltr: allow-comment
         if reason is None or session.current_turn_output_observed or not candidate_exclusions.quota_exclusion("agy", reason):
             return session
         _LOG.info("agy_subscription_exhausted session_id=%s retry=credits", session.session_id)
@@ -268,10 +245,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         engine: str,
         cwd: str,
     ) -> str:
-        """起動の本文へ入れる資料を、候補のhostとcwdで解決する。
-
-        役割の起動の失敗は、役割文書の配布元と対応付けて起動前に返す。役割文書のない起動は資料を入れない。
-        """
         if role_document is None:
             return ""
         return plugin_root.SERVER_RUNTIME_CODE.check_role(
@@ -302,18 +275,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         retry_after_override: bool,
         creation: _CreationProgress | None = None,
     ) -> manager_types.Started | None:
-        """モデル設定の候補を先頭から試し、起動できたturnを返す。
-
-        端末の設定候補が全滅し、同じ受付で配分を選び直す場合だけNoneを返す。  pyfltr: allow-comment
-
-        `model_type`は工程別設定または直接指定された候補列を表す。
-
-        起動直後にengineの可用性を理由として終了した候補とagyの失敗候補を
-        除外集合へ加えて次候補へ進む。Claudeの依存読込失敗も型付きの候補不成立として扱う。
-        engine共通能力の不成立は同じ要求内の同engine候補をすべて除外し、永続記録へ渡さない。
-        Claude/Codexで候補を変えても結果が変わらない失敗は、そのまま委譲元へ返す。
-        候補を除外して後続の候補で成立した場合は、除外した候補と除外の根拠を応答へ加える。
-        """
         validate_prompt(prompt)
         validate_cwd(cwd)
         startup_features.effective(launch_kind)
@@ -339,9 +300,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         display_label = label if label is not None else launch_kind
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
-        # 起動の時に決めて会話に残し、最初の応答より前の切り替えでも同じ判定を使う。  pyfltr: allow-comment
         new_work = await run_file_operation(lambda: quota_new_work(self.launcher_session_id()))
-        # 試す順は表示（`launch_admission.evaluate`）と同じ関数で決める。  pyfltr: allow-comment
         passes = await run_file_operation(
             launch_admission.trial_passes,
             model_type,
@@ -351,7 +310,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             explicit=explicit_model_spec,
             last_candidate=last_candidate,
         )
-        # 接続の拒否で同じ候補の別の支払いを除外しない。記録だけで外した候補は再試行の巡に残す。  pyfltr: allow-comment
         regular_excluded = set(excluded) - set(recorded)
         metered_excluded: set[ModelCandidate] = set()
         unavailable_candidate: ModelCandidate | None = None
@@ -465,7 +423,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = dict(exc.origin) if exc.origin is not None else None
                         if exc.scope == "launch_engine":
-                            # サブスク枠の不足は同じ製品でも別の候補のクレジットを妨げない。  pyfltr: allow-comment
                             quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
                             engine_items = {
                                 item: exc.reason

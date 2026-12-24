@@ -1,5 +1,3 @@
-# bootstrapの所有境界へ故障を注入し、解放状態も直接検証する。
-
 import contextlib
 import importlib.util
 import io
@@ -30,7 +28,6 @@ _LAUNCH_RUNTIME = _PROJECT_ROOT / "agent_toolkit/_agents_server/launch_runtime.p
 
 
 def _prepared(environment: dict[str, str]) -> None:
-    """実依存同期をせず、公開launcher用の隔離環境を準備済みにする。"""
     temporary = plugin_environment.project_environment(_PROJECT_ROOT, environment)
     executable = plugin_environment.python_path(temporary)
     executable.parent.mkdir(parents=True)
@@ -187,13 +184,6 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
 def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
     tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
 ) -> None:
-    """更新後の整理がuvの通常キャッシュを全消去して排他している間も、外側の起動は待たずに完走する。
-
-    整理の独立プロセスは全消去を最長600秒続け、通常キャッシュを使うuvの操作はその間ロックを待つ。
-    外側の起動はユーザー領域の専用キャッシュを使い、起動ごとに一時キャッシュを作らずに同じ内容を再利用する。
-    全消去と同じく通常キャッシュのロックを排他で保持し、待機の上限を2秒へ縮めた対照の起動がロック待ちで失敗することも確かめる。
-    pyfltr: allow-comment
-    """
     import fcntl  # noqa: PLC0415
 
     root = _plugin_root(tmp_path / "plugin")
@@ -253,7 +243,6 @@ def test_agents_server_launcher_reclaims_resources_on_failure(
     tmp_path: pathlib.Path,
     request: pytest.FixtureRequest,
 ) -> None:
-    """準備・待機・停止の失敗でも子、開始済みreader、stderr、一時記録とsignal設定を回収する。"""
     if stage == "signal" and os.name == "nt":
         pytest.skip("POSIXのsignal handler準備の故障を注入する")
     rescue = contextlib.ExitStack()
@@ -285,8 +274,6 @@ def test_agents_server_launcher_reclaims_resources_on_failure(
             return super().wait(timeout=timeout)
 
     def await_ready() -> None:
-        # Windowsのランチャーは子を停止状態で生成し、Job所属後に再開する。
-        # 生成直後に準備完了を待つと再開前で必ず時間切れになるため、故障を注入する直前に待つ。
         deadline = time.monotonic() + 30
         while not release.with_suffix(".ready").exists():
             assert processes[0].poll() is None and time.monotonic() < deadline
@@ -445,7 +432,6 @@ def test_launcher_keeps_exit_diagnostics_when_stopped_while_writing(tmp_path: pa
 def test_windows_launcher_observes_parent_handle(
     launcher: ModuleType, monkeypatch: pytest.MonkeyPatch, parent_alive: bool
 ) -> None:
-    """Windowsの固定PPIDへ依存せず、保持した親handleの終了状態と解放を判定する。"""
     closed: list[int] = []
 
     def open_process(_access: int, _inherit: bool, pid: int) -> int:
@@ -492,7 +478,6 @@ def test_launcher_restores_callers_project_environment_for_children(
     tmp_path: pathlib.Path,
     project_environment: str | None,
 ) -> None:
-    """実launcherから起動した子で、同期先の分離と子への値・未設定の配送を同時に確認する。"""
     env = dict(os.environ)
     env["AGENT_TOOLKIT_RUNTIME_DATA"] = str(tmp_path / "runtime")
     other = tmp_path / "別の仮想環境"
@@ -542,7 +527,6 @@ def test_prepare_failure_reports_recovery_once_without_publication(
     option: str,
     failure: str,
 ) -> None:
-    """公開prepareの通常失敗と例外は診断・終了値を保ち、復旧操作を1回だけ示す。"""
     root = _plugin_root(tmp_path / "plugin")
     target = root / "target.py"
     target.write_text("", encoding="utf-8")
@@ -581,7 +565,6 @@ def test_prepare_failure_reports_recovery_once_without_publication(
 def test_prepare_syncs_dependencies_only_and_publishes_after_success(
     launcher: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """prepareは配布rootの宣言の依存だけを共有環境へ同期し、成功後だけ通常起動へ公開する。"""
     root = _plugin_root(tmp_path / "plugin")
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path / "runtime")}
     observed: list[list[str]] = []
@@ -596,7 +579,6 @@ def test_prepare_syncs_dependencies_only_and_publishes_after_success(
         arguments: list[str], *, environment: dict[str, str], cwd: pathlib.Path, **_kwargs: Any
     ) -> Generator[PreparedProcess]:
         observed.append(arguments)
-        # uvは`--script`の設定ファイルを作業ディレクトリから探すため、呼出元のcwdでなく配布rootで同期する。
         assert cwd == root
         executable = plugin_environment.python_path(pathlib.Path(environment["VIRTUAL_ENV"]))
         executable.parent.mkdir(parents=True)
@@ -652,13 +634,12 @@ def test_prepare_timeout_reclaims_its_descendants(
             yield process
 
     monkeypatch.setattr(launcher, "_server_lifetime", lifetime)
-    # 子孫が起動する前の準備時間は、待機タイムアウトを試すための予算に含めない。  # pyfltr: allow-comment
     monkeypatch.setattr(launcher, "time", SimpleNamespace(monotonic=lambda: 0.0))
     monkeypatch.setattr(launcher, "_PREPARE_TIMEOUT", 0.01)
     assert launcher._prepare(root, "fake-uv", environment) == 1
     assert plugin_environment.prepared_python(root, environment) is None
     assert children
-    # SIGKILLの送信と子孫の終了状態への遷移は非同期なので、状態を有限時間待つ。
+    # SIGKILLの送信と子孫の終了状態への遷移は非同期なので、状態を有限時間待つ。 pyfltr: allow-comment(外部制約)
     for child in children:
         while True:
             try:
@@ -671,7 +652,6 @@ def test_prepare_timeout_reclaims_its_descendants(
 
 @pytest.mark.parametrize("failure", [None, "assign", "terminate"])
 def test_launcher_windows_job_ownership(launcher: ModuleType, monkeypatch: pytest.MonkeyPatch, failure: str | None) -> None:
-    """元handleで所属してから実行し、起点終了後もJob確認の失敗を伝播する。"""
     events = []
 
     class Job:

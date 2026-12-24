@@ -40,20 +40,6 @@ def _user_candidate_exclusion(
     initial_skill_body: tuple[str, int] | None = None,
     main_record_id: str = "main",
 ) -> str | None:
-    """構造と固定接頭辞だけでユーザー介入ではない入力を分類する。
-
-    接頭辞は、実行環境がユーザーのメッセージへ挿入する本文、process-loopの通知、および定時promptの
-    先頭に現れる固定文字列を実記録から採取したものとする。これらはユーザーの発話ではないため、
-    残すとユーザー介入の候補が実際の介入件数を超える。
-    接頭辞を持たない実行環境の生成は本文の形からは判別できないため、`_is_runtime_generated`が
-    付けた標識で分類する。
-    確認への回答は、生成側が付ける`user_response`の構造で判定し、表示用の本文の書式からは推定しない。
-    本文の書式で判定すると、書式の変更で選択肢どおりの回答が候補に残り、同じ書式の通常の発話が回答として除外される。
-    回答のうち`answer_intervention`を持つものは、
-    従来の判断を是正した介入であるため、除外せず候補として残す。
-    選択肢をそのまま選んだ回答へ返す`question-answer`はユーザー介入ではない区分であり、
-    呼び出し元はその回答を除外せず、確認の要否を振り返る`confirmation-request`の候補とする。
-    """
     if record != main_record_id:
         return "delegated-record"
     if event.get("runtime_generated") is True:
@@ -76,7 +62,6 @@ def _initial_skill_input_locators(
     *,
     main_record_id: str = "main",
 ) -> tuple[tuple[str, int] | None, tuple[str, int] | None]:
-    """Codexの先頭スキル要求と、直後に挿入された対応本文の位置を返す。"""
     main_users = [
         event
         for event in timeline

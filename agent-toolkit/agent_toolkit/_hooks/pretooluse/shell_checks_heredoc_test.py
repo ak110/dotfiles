@@ -1,5 +1,3 @@
-"""shell_checks_heredocの契約テスト。"""
-
 import json
 import pathlib
 

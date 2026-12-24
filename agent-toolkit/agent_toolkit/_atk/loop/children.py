@@ -1,12 +1,5 @@
-"""スーパーバイザーが起動する子プロセス（atkの操作と待機）の環境。  pyfltr: allow-comment
-
-atkを子で呼ぶ部品はここだけに置く。
-
-atkの操作はスーパーバイザーと同じ配布物のコードで動かす。スーパーバイザーは公開中の配布物（ローカル導入用marketplaceの`source`が指す
-`releases/<ID>/agent-toolkit`）へ移って動くので（`runner.py`）、`PLUGIN_ROOT`とagents_serverの導入元もその配布物になる。
-オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID
-（`supervisor_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
-前の版のスーパーバイザーが管理領域を記録していれば（`pin_service_scope`）、子へ渡し、その領域で動く古い管理サービスの担当を続けて扱う。
+"""オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID（`supervisor_id`）を呼出元の会話として
+渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -28,12 +21,12 @@ PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 STATUS_HOST_ENV = "AGENT_TOOLKIT_STATUS_HOST_SESSION"
 KILL_WAIT_SECONDS = 270
-"""`atk agents kill`でagents_serverに担当の終了を待たせる上限（`timeout`の引数で渡す）。  pyfltr: allow-comment"""
 KILL_SECONDS = KILL_WAIT_SECONDS + 30
-"""`atk agents kill`の子の上限。agents_serverが待つ上限より長くし、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
 _CRASH_HEADER = "Fatal Python error: "
 _CRASH_LIMIT = 2000
-"""落ちたPythonの関数と行はfaulthandlerの出力の先頭にあるため、先頭からこの長さを残す。  pyfltr: allow-comment"""
+"""落ちたPythonの関数と行はfaulthandlerの出力の先頭にあるため、先頭からこの長さを残す。
+pyfltr: allow-comment(判断の理由)
+"""
 _service_scope: str | None = None
 
 
@@ -43,8 +36,6 @@ def pin_service_scope(scope: str) -> None:
 
 
 def environment(session_id: str | None, *, status_host: str | None = None) -> dict[str, str]:
-    # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話はスーパーバイザーの会話IDにする。  # pyfltr: allow-comment
-    # `status_host`は、agents_serverの状態の書込主体を`<status_host>.json`にする（既定は`root.json`）。  # pyfltr: allow-comment
     env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id
@@ -56,7 +47,6 @@ def environment(session_id: str | None, *, status_host: str | None = None) -> di
 
 
 def argv(args: Sequence[str]) -> list[str]:
-    # 子がシグナルで落ちた時、落ちた位置を標準エラーへ残す。  pyfltr: allow-comment
     return [sys.executable, "-X", "faulthandler", "-m", "agent_toolkit.atk", *args]
 
 
@@ -67,7 +57,6 @@ def atk(
     timeout: float,
     cwd: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """atkを子で呼ぶ。上限（timeout）は必須にする。  pyfltr: allow-comment"""
     result = process_tree.run_with_timeout(
         argv(args),
         cwd=cwd,
@@ -85,10 +74,8 @@ def atk(
 
 
 def report_crash(args: Sequence[str], returncode: int, output: str) -> None:
-    """子がシグナルで落ちた時、終了コードと落ちた位置をjournald（標準出力）へ残す。  pyfltr: allow-comment"""
     _, header, frames = output.partition(_CRASH_HEADER)
     if returncode < 0 and header:
-        # 引数の本文には依頼文が入りうるため、操作の名前だけを出す。  pyfltr: allow-comment
         name = " ".join(args[:2])
         print(f"ERROR process-loop: 子のatk {name}が終了{returncode}で落ちた: {(header + frames)[:_CRASH_LIMIT]}", flush=True)
 
@@ -102,12 +89,10 @@ def json_output(result: subprocess.CompletedProcess[str]) -> Any:
 
 
 def tail(result: subprocess.CompletedProcess[str], limit: int = 600) -> str:
-    """終了コードと、秘匿値を伏せた出力の末尾。  pyfltr: allow-comment"""
     return f"終了{result.returncode}: " + diagnostic_excerpt(result.stderr.strip() or result.stdout.strip(), tail_chars=limit)
 
 
 def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple[bool, str]:
-    """終了コードと、atkが書く`成功:`・`失敗:`の行（なければ出力の末尾）を秘匿値を伏せて返す。  pyfltr: allow-comment"""
     lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.startswith(("成功:", "失敗:"))]
     detail = diagnostic_excerpt(" / ".join(lines), prefix_chars=limit) or diagnostic_excerpt(
         (result.stderr or result.stdout).strip(), tail_chars=limit
@@ -117,16 +102,9 @@ def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple
 
 @dataclasses.dataclass(frozen=True)
 class AgentsServer:
-    """agents_serverの層の部品。`_atk`からimportできないため、起動層（`atk.py`）が渡す。  pyfltr: allow-comment"""
-
     journal: Callable[[str], Iterable[Mapping[str, Any]]]
     deliver: Callable[[str, str, str, str | None], str]
-    """root・担当・配送ID・本文を受け、担当へ1回だけ渡す伝言の状態を返す（`runner_client.deliver`）。  pyfltr: allow-comment"""
     backlog: Callable[[str, str], tuple[str, ...]]
-    """rootと書込主体を受け、その書込主体の宛先に残る待機の材料の識別を返す（空なら待っても回収できない）。
-
-    pyfltr: allow-comment
-    """
 
 
 _server: AgentsServer | None = None

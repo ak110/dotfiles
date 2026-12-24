@@ -1,5 +1,3 @@
-"""起動の判定が古い利用枠の観測を取り直す処理。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -16,9 +14,8 @@ lazy from agent_toolkit._atk import usage_refresh
 
 _LOG = logging.getLogger("agent-toolkit.usage")
 
-# 起動の判定が古い観測を取り直す処理。Claude・Codex・agyが共有し、失敗の扱いを製品ごとに変えない。  pyfltr: allow-comment
-# 失敗の後は観測を新しいとみなす期間より短い間だけ取得を止める。  pyfltr: allow-comment
-# 回線の弱い環境で起動のたびに取得を待たないためである。  pyfltr: allow-comment
+# 失敗の後は観測を新しいとみなす期間より短い間だけ取得を止める。
+# 回線の弱い環境で起動のたびに取得を待たないためである。 pyfltr: allow-comment(判断の理由)
 LAUNCH_RETRY_SECONDS = 120.0
 LAUNCH_REFRESH_ERRORS = (OSError, RuntimeError, ValueError, StopIteration, subprocess.TimeoutExpired)
 _LAUNCH_PRODUCTS = {"claude": "Claude", "codex": "Codex", "agy": "agy"}
@@ -57,7 +54,6 @@ def _retrying(key: _LaunchKey) -> bool:
 
 
 def _skip_retry(product: str, key: _LaunchKey) -> bool:
-    """判定のたびに同じ行が並ばないよう、失敗1回につき最初の1回だけ記録する。  pyfltr: allow-comment"""
     with _LAUNCH_GUARD:
         logged = key in _LAUNCH_SKIP_LOGGED
         _LAUNCH_SKIP_LOGGED.add(key)
@@ -106,12 +102,6 @@ async def _fetch_for_launch_async(product: str, key: _LaunchKey | None, fetch: C
 
 
 def refresh_for_launch(product: str, fetch: Callable[[], object]) -> bool:
-    """起動の判定の前に古い観測を取り直し、取り直せたらTrueを返す（呼び出し側は観測を読み直す）。  pyfltr: allow-comment
-
-    取り直せないときは呼び出し側が直近の観測で判定する。
-    失敗から`LAUNCH_RETRY_SECONDS`の間は同じ製品の取得を試さず、同時の取り直しは1回の取得に合流する。
-    画面でユーザーが押した再取得（`refresh_for_display`）はこの間隔を使わない。
-    """
     if usage_refresh.refresh_disabled():
         return False
     key = _launch_key(product)
@@ -139,10 +129,6 @@ def refresh_for_launch(product: str, fetch: Callable[[], object]) -> bool:
 
 
 async def refresh_for_launch_async(product: str, fetch: Callable[[], Awaitable[object]]) -> bool:
-    """`refresh_for_launch`のイベントループ版。同じループの同時の取り直しを1つのtaskに合流させる。  pyfltr: allow-comment
-
-    待つ側は個別に中断でき、最後に待つ側が中断したときだけ取得を止める。
-    """
     if usage_refresh.refresh_disabled():
         return False
     key = _launch_key(product)

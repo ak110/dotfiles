@@ -1,8 +1,5 @@
-"""`_agents_server/manager_resume.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import pathlib
 from types import SimpleNamespace
@@ -110,7 +107,6 @@ async def test_kill_cancels_pending_resume_without_followup_message(
 
 @pytest.mark.asyncio
 async def test_concurrent_owner_gone_send_messages_resume_once(tmp_path: pathlib.Path) -> None:
-    """所有主体終了を同時検出した継続要求は再開を共有して両方を配送する。"""
     async with server_manager.AgentsServerManager() as manager:
         backend = ConcurrentOwnerGoneBackend(manager.sessions, "claude")
         install_backend(manager, "claude", backend)
@@ -133,7 +129,6 @@ async def test_concurrent_owner_gone_send_messages_resume_once(tmp_path: pathlib
 async def test_each_manager_delivers_its_root_to_claude_start_and_resume(
     root: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """`AGENT_TOOLKIT_OWNER_SESSION`が別のrootを指していても、SDKで新規に開始するsessionと再開するsessionへ各Managerのrootを渡す。"""
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "other-environment-root")
     writer = legacy_status_files.StatusFile({}, shared_roots.StatusFileIdentity(root, "root.json", None), state_root=tmp_path)
     async with legacy_status_files.serving(writer) as manager:
@@ -161,7 +156,6 @@ async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """query開始の前後で期限切れになっても旧promptを配送せず、再開を重複しない。"""
     client = BlockingResumeClaudeClient()
     async with _blocking_resume_claude_manager(monkeypatch, client) as (manager, _):
         session_id = "claude-pending"
@@ -240,7 +234,6 @@ async def test_claude_kill_cleans_owned_pending_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """保留resumeのkillは応答前にClaude所有taskとclientを回収する。"""
     client = BlockingResumeClaudeClient()
     async with _blocking_resume_claude_manager(monkeypatch, client) as (manager, backend):
         session_id = "claude-pending"
@@ -272,7 +265,6 @@ async def test_claude_pending_resume_retains_previous_result_after_retention_dea
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """再開待機中に保持期限を越えた直前結果を後続応答へ含める。"""
     client = BlockingResumeClaudeClient()
     async with _blocking_resume_claude_manager(monkeypatch, client) as (manager, _):
         session_id = "claude-pending"
@@ -315,7 +307,6 @@ async def test_claude_resume_owns_saved_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Claude backendがresume後の同じsession IDを新しい所有タスクへ登録する。"""
     client = FakeClaudeClient([[SystemMessage("claude-saved"), ResultMessage("状態: completed\n結果: 再開結果")]])
     captured: dict[str, str | None] = {}
 

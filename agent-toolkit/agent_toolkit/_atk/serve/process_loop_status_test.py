@@ -60,7 +60,6 @@ def test_unreadable_sample_is_read_again_within_the_bucket() -> None:
 def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original = '{"orchestrator": "current", "supervisor_id": "owner"}'
     (tmp_path / "state.json").write_text(original, encoding="utf-8")
-    # pyfltr: allow-comment 撤去前の打ち手（action）が残った記録も、次の書き込みで消える。
     (tmp_path / "judgment.json").write_text('{"action": {"text": "対応", "at": 1}}', encoding="utf-8")
     monkeypatch.setattr(judgment, "lanes", lambda: frozenset({"lane-1"}))
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
@@ -76,7 +75,6 @@ def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch:
 
 
 def test_judgment_cli_rejects_the_removed_fields() -> None:
-    """打ち手（action）と、場所ごとに残す判断（directive）の記録はCLIが受け付けない。  pyfltr: allow-comment"""
     parser = argparse.ArgumentParser(exit_on_error=False)
     loop_cli.build_judgment_parser(parser)
     with pytest.raises(argparse.ArgumentError, match="invalid choice: 'action'"):
@@ -88,7 +86,6 @@ def test_judgment_cli_rejects_the_removed_fields() -> None:
 
 
 def test_judgment_lanes_reads_registrations_without_owner() -> None:
-    """判断の記録が照合するレーンは、会話に依らない登録の置き場所から読む。  pyfltr: allow-comment"""
     directory = lane_records.lanes_root() / "repo-key"
     directory.mkdir(parents=True)
     ready = {"lane": "lane-20261207-000000-001", "ready": True, "created_at": "t1"}
@@ -140,7 +137,6 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
 def test_collect_returns_only_the_items_the_remote_screen_reads(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """別ホストの画面（`register`の`sample`）が読む項目だけを返し、集計は会話を操作しない。  pyfltr: allow-comment"""
     dated = tmp_path / "2026" / "12"
     dated.mkdir(parents=True)
     for index, state in enumerate(("inbox", "processing", "hold"), 1):
@@ -164,7 +160,6 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     assert judgment.read_judgment(path) == {}
     path.write_text("{}", encoding="utf-8")
     assert judgment.read_judgment(path) == {}
-    # pyfltr: allow-comment 撤去した打ち手（action）は形が崩れていても読まず、記録全体を読めない扱いにしない。
     path.write_text('{"action":{"text":"対応"}}', encoding="utf-8")
     assert judgment.read_judgment(path) == {}
     path.write_text('{"lane_reason":{"text":"対応"}}', encoding="utf-8")
@@ -177,8 +172,6 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
 def test_repositories_are_unknown_when_the_queue_cannot_be_read(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """WIを読めない時は、区分とレーン数を0件と区別して未取得にする。  pyfltr: allow-comment"""
-
     def unreadable(_self: object) -> None:
         raise OSError("読めない")
 
@@ -189,7 +182,6 @@ def test_repositories_are_unknown_when_the_queue_cannot_be_read(
 def test_repositories_are_unknown_when_a_repository_setting_cannot_be_read(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """対象の設定を読めない時も、区分を未取得にしてほかの値は出す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import config_settings  # noqa: PLC0415
 
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {"github.com/example/project": {}})
@@ -261,10 +253,6 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
 def test_quota_is_pressed_when_starts_stop_or_it_will_run_out(
     monkeypatch: pytest.MonkeyPatch, guard: str | bool | None, kind: str, stale: bool, pressed: bool
 ) -> None:
-    """保護が働いていなくても尽きる見込みなら真、観測が古い時は偽とする。
-
-    保護を外した間の使いすぎを24時間見逃すことと、古い観測で効率の点検を6時間ごとに繰り返すことを防ぐ。  pyfltr: allow-comment
-    """
     monkeypatch.setattr(status, "claude_guard_state", lambda _now: guard)
     monkeypatch.setattr(status.claude_quota_guard, "observed", lambda *, now: ({}, types.SimpleNamespace(kind=kind)))
     monkeypatch.setattr(status.claude_quota_guard, "stale", lambda _window, *, now: stale)
@@ -303,7 +291,6 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
     state = {"supervisor_id": "owner", "orchestrator": "current"}
     entry = {"status": turn, **({"api_error": api_error} if api_error is not None else {})}
     snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": entry})
-    # CLIと画面は同じ取得元（`orchestrator_status.session_state`）から会話の状態を読む。  pyfltr: allow-comment
     monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _: snapshot)
     cli_status, cli_entry = orchestrator_status.session_state(state)
     cli_wait = None if cli_entry is None else orchestrator_status.usage_wait(cli_entry)
@@ -343,10 +330,6 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
 def test_owner_tells_the_place_and_the_process_loop_separately(
     monkeypatch: pytest.MonkeyPatch, host: str, kind: str, elsewhere: bool, process_loop: bool
 ) -> None:
-    """別の場所が持つことと、process-loopが持つことを、別々に答える。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setattr(place, "current", lambda: place.Place("here"))
     owner = {lease.KEY: _owner(host, kind)}
     assert lease.held_elsewhere(owner) is elsewhere

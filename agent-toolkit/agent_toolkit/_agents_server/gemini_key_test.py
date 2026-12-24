@@ -74,7 +74,7 @@ async def test_key_changes_are_local_and_never_shown(tmp_path: Path, capsys, mon
         await app.shutdown()
 
 
-# agy 1.5.31のACPは、認証要求の無い接続のsession/newを拒否した（2026-12-16、euryale）。 pyfltr: allow-comment
+# agy 1.5.31のACPは、認証要求の無い接続のsession/newを拒否した（2026-12-16、euryale）。 pyfltr: allow-comment(外部制約)
 _FAKE_AGY = """#!{python}
 import json
 import os
@@ -189,7 +189,7 @@ def _usage(tmp_path: Path, name: str):
         json.dumps(
             {
                 "type": "PLANNER_RESPONSE",
-                # agyの記録は、候補のモデル名の末尾に推論強度を付ける。 pyfltr: allow-comment
+                # agyの記録は、候補のモデル名の末尾に推論強度を付ける。 pyfltr: allow-comment(外部制約)
                 "model": f"{_MODEL}-medium",
                 "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
                 "usage": {"input_tokens": 1000000, "output_tokens": 0},
@@ -246,10 +246,6 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rejection", ["notice", "jsonrpc"])
 async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch, rejection):
-    """402を残高不足として観測し、形式の回復で2ターン目を送らない。
-
-    実機の警告文とJSON-RPCのerrorの両方を受ける。  pyfltr: allow-comment
-    """
     ledger = _install(tmp_path, monkeypatch, "credits", balance=0, rejection=rejection)
     assert _main(tmp_path, "config", "set", _KEY, "dummy-credits") == 0
     now = time.time()
@@ -266,7 +262,6 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
         assert usage_control.review_due()
         assert "credits" not in _refs()
         if trial == 0:
-            # 見直しの時刻（1200秒後）を過ぎても外したままにし、6時間後に再び試す。  # pyfltr: allow-comment
             monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
             assert "credits" not in _refs()
             monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
@@ -341,7 +336,6 @@ async def test_parallel_agy(tmp_path: Path, monkeypatch, kind, count):
 
 @pytest.mark.asyncio
 async def test_error_402_in_model_output_is_not_a_rejection(tmp_path: Path, monkeypatch):
-    """モデルの通常の出力に`Error 402`が含まれても、残高不足と見なさない。  pyfltr: allow-comment"""
     _install(tmp_path, monkeypatch, "credits", mention=True)
     assert _main(tmp_path, "config", "set", _KEY, "dummy-credits") == 0
     _select(tmp_path, "credits")

@@ -20,8 +20,6 @@ from agent_toolkit._testing import git_repository, late_descendant
 @pytest.mark.windows
 @pytest.mark.timeout(60)
 def test_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
-    """公式仕様の入力どおりにcommand hookへ対象のcwd、名前、所有sessionを渡し、作成時の返却先を撤去の入力へ引き継ぐ。"""
-    # Claude Code hooks referenceのWorktreeCreate/Remove input/output（2026-10-13取得）。
     repo = git_repository.init_repository(tmp_path / "repo dir", initial_branch="main", commit_message="基準")
     destination = tmp_path / "hook-worktree"
     captured = tmp_path / "captured.json"
@@ -82,7 +80,6 @@ def test_command_hook_uses_the_shell_of_claude_code(
 
 
 def test_hook_failure_preserves_diagnostic_and_partial_resource(tmp_path: pathlib.Path) -> None:
-    """作成途中でhookが失敗してもGitによる作成へ切り替えず、作成済みの実体を残す。"""
     repo = tmp_path / "repo"
     settings = repo / ".claude/settings.local.json"
     settings.parent.mkdir(parents=True)
@@ -132,7 +129,7 @@ def test_hook_timeout_takes_precedence_over_caller_timeout(
             return super().communicate(input, timeout=timeout)
 
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
-    # Git Bashは、引数の中で続く2つの`\`を1つにして子へ渡す。  # pyfltr: allow-comment
+    # Git Bashは、引数の中で続く2つの`\`を1つにして子へ渡す。 pyfltr: allow-comment(外部制約)
     source = late_descendant.held_source(release).replace("\\\\", "/")
     argv = [
         sys.executable,
@@ -156,7 +153,6 @@ def test_hook_timeout_takes_precedence_over_caller_timeout(
 
 
 def test_http_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
-    """HTTPの公式返却を作成先へ解決し、同じ返却先を撤去へ渡す。"""
     repo, destination = tmp_path / "repo", tmp_path / "created"
     settings = repo / ".claude/settings.local.json"
     settings.parent.mkdir(parents=True)
@@ -254,7 +250,6 @@ def test_remove_nonzero_uses_resource_presence_and_preserves_diagnostic(
     ],
 )
 def test_invalid_http_response_preserves_error_and_partial_resource(tmp_path: pathlib.Path, response_body: object) -> None:
-    """HTTP応答の型不一致を形式失敗として保存し、作成済みの途中資源を保持する。"""
     repo, destination = tmp_path / "repo", tmp_path / "partial"
     settings = repo / ".claude/settings.local.json"
     settings.parent.mkdir(parents=True)

@@ -1,9 +1,3 @@
-"""表示の判定（`launch_admission.evaluate`）と実際の起動が、同じ入力で同じ候補を選ぶ。  pyfltr: allow-comment
-
-変更前は、表示が除外の記録を最終の除外とし、全滅時の記録の解除・利用枠の記録の再試行・支払いの順・接続限定を
-扱わなかったため、「どの候補も今は起動できない」と出た時に実際はClaudeが起動していた。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -61,13 +55,9 @@ def _displayed() -> tuple[str | None, list[str]]:
 @pytest.mark.parametrize(
     ("scenario", "expected_next", "expected_engine", "expected_modes"),
     [
-        # Codexが上限、Claudeに429:five_hourの記録。起動は記録した候補をサブスクリプションで試し直す。  pyfltr: allow-comment
         ("recorded-retry", "claude:opus[1m]/medium", "claude", ["exclude"]),
-        # Claudeの週の利用枠が上限で、従量課金の週予算が残る。起動はClaudeを従量課金の巡で起動する。  pyfltr: allow-comment
         ("payg-pass", "claude:opus[1m]/medium（従量課金）", "claude", ["only"]),
-        # 全候補に記録がある。起動は記録で外さずに先頭から試す（全滅時の解除）。  pyfltr: allow-comment
         ("all-recorded", "claude:opus[1m]/medium", "claude", ["exclude"]),
-        # 起点がClaudeのサブスクリプションに限られている。Codexの候補は試さない。  pyfltr: allow-comment
         ("connection-limit", "claude:opus[1m]/medium", "claude", ["all"]),
     ],
 )
@@ -107,19 +97,16 @@ async def test_display_names_the_candidate_the_start_uses(
     assert displayed == expected_next
     assert (started["engine"], started["status"]) == (expected_engine, "running")
     assert started["claude_modes"] == expected_modes
-    # 監査役も同じ結果を使い、起動できる候補があれば尽きたとしない。  pyfltr: allow-comment
     assert supervisor_audit._execution_exhausted(0.0) is False  # noqa: SLF001
 
 
 @pytest.mark.asyncio
 async def test_display_shows_no_candidate_when_the_start_fails(monkeypatch, tmp_path):
-    """記録した候補の再試行も外れる時は、表示も起動もどの候補も使わない。  pyfltr: allow-comment"""
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [_CLAUDE, _CODEX])
     _atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
     _exhaust_codex_weekly_reserve()
     _record(_CLAUDE, "429:five_hour")
     now = datetime.datetime.now(datetime.UTC).timestamp()
-    # Claudeの週の利用枠も上限に達している。  pyfltr: allow-comment
     from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
 
     _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=3600, now=int(now))
@@ -134,10 +121,6 @@ async def test_display_shows_no_candidate_when_the_start_fails(monkeypatch, tmp_
 
 
 def test_display_returns_the_known_review_time_without_saving(monkeypatch):
-    """表示の判定は、Claudeの解除見込みとCodexの上限のリセットを見直しの時刻として返し、保存しない。  pyfltr: allow-comment
-
-    変更前は、表示（record=False）では解除見込みを捨て、Codexの上限でも見直しの時刻が空だった。
-    """
     from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
 
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [_CLAUDE, _CODEX])
@@ -145,7 +128,6 @@ def test_display_returns_the_known_review_time_without_saving(monkeypatch):
     _exhaust_codex_weekly_reserve()
     week = 7 * 86400
     now = int(datetime.datetime.now(datetime.UTC).timestamp())
-    # 週の30%の経過で使用率60%（ペース超過）。解除見込みは週の60%の経過の時点。  pyfltr: allow-comment
     _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=int(week * 0.7), now=now)
     recorded: list[object] = []
     monkeypatch.setattr(claude_quota_guard, "record_quota_block", lambda *args: recorded.append(args))
@@ -156,7 +138,6 @@ def test_display_returns_the_known_review_time_without_saving(monkeypatch):
     assert claude.blocked is not None and codex.blocked is not None
     assert claude.retry_at is not None and abs(claude.retry_at.timestamp() - (now + week * 0.3)) <= 120
     assert codex.retry_at is not None and codex.retry_at.timestamp() > now
-    # 除外の期限は保存しない。  pyfltr: allow-comment
     assert claude.blocked.retain_until is None
     assert not recorded
     assert not stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
@@ -168,11 +149,6 @@ def test_display_returns_the_known_review_time_without_saving(monkeypatch):
 @pytest.mark.parametrize("scenario", ["claude-reached", "codex-limit"])
 @pytest.mark.asyncio
 async def test_process_loop_status_shows_the_same_stage_rows_as_config_usage(monkeypatch, tmp_path, capsys, scenario):
-    """`process-loop status`（`--json`も）は`config usage`と同じ工程別の行を出し、起動はその候補を使う。  pyfltr: allow-comment
-
-    変更前の`process-loop status`はClaudeの保護の1行だけで、工程別の次の候補と外れる候補を示さなかった。
-    """
-
     from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
     from agent_toolkit._atk.loop import cli, runner, service
     from agent_toolkit._atk.serve import process_loop_status
@@ -224,7 +200,6 @@ def _observe(engine: str, percent: float, at: float) -> None:
 @pytest.mark.parametrize("limited", [_CODEX, _AGY], ids=["codex", "agy"])
 @pytest.mark.asyncio
 async def test_a_recorded_limit_ends_when_a_later_observation_shows_recovery(monkeypatch, tmp_path, limited):
-    """リセットの予定より早く枠が戻ったら、起動・引き継ぎ・表示のどれも、その候補を元の順で使う。  pyfltr: allow-comment"""
     engine = limited[0]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [limited, _CLAUDE])
     monkeypatch.setattr(configured_model.shutil, "which", lambda name: name)

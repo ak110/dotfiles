@@ -1,5 +1,3 @@
-"""`start`の入力の検証、`<役割名>.subagent.md`の解決と委譲本文の組み立て、委譲先の起動前の事前確認。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -69,8 +67,6 @@ from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_hea
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
-
-# MCP discoveryはツールを列挙するだけで配布物を保持しない。  # pyfltr: allow-comment
 lazy from agent_toolkit._agents_server import plugin_root
 
 __all__ = [
@@ -93,10 +89,11 @@ _REQUIRED_INPUT_NAME_PATTERN = task_documents.INPUT_NAME_PATTERN
 
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
 LEGACY_PUBLICATION_ROLE = "session-termination"
-"""移行前の公開担当の役割名。  pyfltr: allow-comment
+"""移行前の公開担当の役割名。
 
 オーケストレーターや保存済みの依頼文が渡す名前とパスを`publication`へ解決する。
 解決を外すのは、全ホストが改名後の版へ更新され、改名前のオーケストレーターが稼働していないと確かめた後とする。
+pyfltr: allow-comment(判断の理由)
 """
 PUBLICATION_ROLE = "publication"
 _LEGACY_PUBLICATION_DOCUMENT = f"{LEGACY_PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
@@ -124,23 +121,16 @@ MODEL_TYPE_NEXT_ACTION = (
 
 
 def _is_agent_toolkit_task_document(path: pathlib.Path) -> bool:
-    """agent-toolkit pluginの役割文書の置き場所の直下にある`<役割名>.subagent.md`だけを受理する。"""
     return task_documents.is_agent_toolkit_task_document(path)
 
 
 def _accepted_role_names() -> list[str]:
-    """サーバー自身のplugin rootにある`<役割名>.subagent.md`の役割名を返す。"""
     return [
         path.name.removesuffix(_TASK_DOCUMENT_SUFFIX) for path in task_documents.role_documents(plugin_root.SERVER_PLUGIN_ROOT)
     ]
 
 
 def _publication_for_legacy_document(document: pathlib.Path) -> pathlib.Path | None:
-    """役割文書の置き場所にある旧名の公開担当を、サーバー自身が保持する配布物の`publication`へ解決する。  pyfltr: allow-comment
-
-    役割名の変更前の配布物に実在する旧文書と、役割名の変更後の配布物から消えたサーバー自身の旧パスだけを移行の対象にする。
-    外部の文書や任意の同名のパスは対象にしない。
-    """
     if document.name != _LEGACY_PUBLICATION_DOCUMENT:
         return None
     resolved = document.resolve()
@@ -158,17 +148,6 @@ def _publication_for_legacy_document(document: pathlib.Path) -> pathlib.Path | N
 
 
 def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = False) -> pathlib.Path:
-    """`subagent_md_path`の絶対パスか役割名を、起動に使う役割文書へ解決する。  pyfltr: allow-comment
-
-    絶対パスはそのまま、役割名はサーバー自身のplugin rootの役割文書へ解決する。
-    公開担当の旧役割名と旧パスは、移行期間として`publication`へ解決する。
-
-    置き場所は`task_documents.ROLE_DOCUMENT_DIRECTORY`が定める。
-    入力案内では起動時に使う配布物の保持・使用登録を行わない。 pyfltr: allow-comment
-
-    委譲元は自身のシェルでplugin rootを解決できないことがあり、サーバーは自身のplugin rootを一意に持つため、
-    役割名はサーバーの配布物にある文書へ解決する。区切り文字か接尾辞を含む相対パスは役割名には使えない。
-    """
     task_document = pathlib.Path(subagent_md_path)
     if task_document.is_absolute():
         if (
@@ -263,14 +242,12 @@ def append_handoff_instruction(prompt: str, instruction: str) -> str:
 
 
 SUPERVISOR_LABEL = "オーケストレーター"
-"""スーパーバイザーがオーケストレーターの起動に付ける担当名（`_atk/loop/supervisor.py`の`LABEL`）。pyfltr: allow-comment
-
-`orchestrate`の会話は同時稼働数の上限の数と待ちから外れるため、自由本文の委譲ではこの担当名の起動だけに許す。
+"""スーパーバイザーがオーケストレーターの起動に付ける担当名（`_atk/loop/supervisor.py`の`LABEL`）。
+pyfltr: allow-comment(連動先)
 """
 
 
 def supervisor_launch(mode: StartMode, model_type: Any, label: str | None) -> bool:
-    """スーパーバイザーによるオーケストレーターの起動要求か。`orchestrate`を受理する条件。  pyfltr: allow-comment"""
     return (
         mode == "delegate" and isinstance(model_type, str) and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL
     )
@@ -377,10 +354,6 @@ def _validate_required_prompt_inputs(
     extra_params: Mapping[str, str],
     document_text: str | None = None,
 ) -> str | None:
-    """`<役割名>.subagent.md`の宣言と名前付き入力が一致するか確かめ、宣言を読めない場合だけ警告文を返す。
-
-    必須入力の欠落は委譲先を起動せずに断る。  pyfltr: allow-comment
-    """
     declaration = plugin_root.SERVER_RUNTIME_CODE.check_role(
         "役割宣言の検査", task_document, lambda: _task_document_declaration(task_document, document_text)
     )
@@ -394,7 +367,6 @@ def _task_document_declaration(
     task_document: pathlib.Path,
     document_text: str | None,
 ) -> task_documents.TaskDocumentDeclaration | str:
-    """`<役割名>.subagent.md`の宣言を読む。共有規則の判定は`_is_agent_toolkit_task_document`を経由する。"""
     if not _is_agent_toolkit_task_document(task_document):
         return (
             f"必須入力を確認できません: `<役割名>.subagent.md`がagent-toolkitの役割文書の置き場所にありません: {task_document}"
@@ -510,7 +482,6 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
 
 
 def task_document_inputs(subagent_md_path: str) -> manager_types.TaskInputs:
-    """役割固有の入力名と説明の所在を、起動用の本文や記録を作らずに返す。 pyfltr: allow-comment"""
     document = resolve_task_document_path(subagent_md_path, for_inputs=True).resolve()
     _require_task_document(document, next_action=_INPUTS_PATH_NEXT_ACTION)
     declaration = task_documents.read_declaration_unchecked(document)
@@ -606,7 +577,6 @@ def delegate_request(
     whole_contract_path: str | None = None,
     launcher_session_id: str | None = None,
 ) -> tuple[str, pathlib.Path]:
-    """自由本文を保ち、通常委譲へ専用の現行記録先と全体作業契約の参照を配送する。"""
     whole_contract = whole_contract_reference(whole_contract_path=whole_contract_path, launcher_session_id=launcher_session_id)
     present, explicit = delegated_session.parse_prompt_handoff_path(prompt)
     if present and explicit is None:
@@ -628,11 +598,6 @@ _WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約�
 
 
 def _inherited_whole_contract(launcher_session_id: str | None) -> pathlib.Path | None:
-    """直接の委譲元sessionが起動時に受領した全体作業契約の参照を、session登録簿の起動本文から返す。
-
-    委譲先自身の保存領域は全体記録を所有しないため、孫へは委譲元が受領した同じ全体記録を渡す。
-    資源を解放した記録は`handoff_info`の起動本文を読む。
-    """
     if launcher_session_id is None:
         return None
     try:
@@ -646,7 +611,6 @@ def _inherited_whole_contract(launcher_session_id: str | None) -> pathlib.Path |
 
 
 def _explicit_whole_contract(value: str) -> pathlib.Path:
-    """明示された全体作業契約のパスを、起動前に読める通常ファイルであることを確かめて返す。"""
     path = pathlib.Path(value)
     reason: str | None = None
     if not path.is_absolute():
@@ -674,10 +638,6 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
 
 
 def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id: str | None) -> pathlib.Path | None:
-    """全体作業契約を、明示入力、委譲元の受領済み参照、所有会話の`work-contract.md`の順に解決する。
-
-    明示指定がない場合は任意メモとして扱い、未作成なら`None`を返して起動を止めない。  pyfltr: allow-comment
-    """
     if whole_contract_path is not None:
         return _explicit_whole_contract(whole_contract_path)
     expected = _inherited_whole_contract(launcher_session_id)
@@ -691,11 +651,12 @@ def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id
 
 
 _KEPT_HEADING = "有効なユーザーの指示"
-"""process-loopのスーパーバイザーが契約に書く節（`_atk/loop/supervisor_records.py`の`KEPT_HEADING`）。  pyfltr: allow-comment"""
+"""process-loopのスーパーバイザーが契約に書く節（`_atk/loop/supervisor_records.py`の`KEPT_HEADING`）。
+pyfltr: allow-comment(連動先)
+"""
 
 
 def _kept_instructions(contract: str) -> str | None:
-    """process-loopの契約なら、有効なユーザーの指示の本文を返す。ほかの契約では`None`とする。  pyfltr: allow-comment"""
     body = next((lines for heading, lines in h2_section_bodies(contract) if heading == _KEPT_HEADING), None)
     return "\n".join(body).strip() if body is not None else None
 
@@ -746,7 +707,6 @@ def _in_managed_temp(path: pathlib.Path) -> bool:
 
 
 def _rotating_launcher(launcher_session_id: str | None) -> bool:
-    """委譲元がsession登録簿にある担当（交代で会話が終わり得る）かを返す。  pyfltr: allow-comment"""
     if launcher_session_id is None:
         return False
     try:
@@ -761,12 +721,6 @@ def whole_contract_lifetime_warning(
     whole_contract_path: str | None = None,
     launcher_session_id: str | None = None,
 ) -> str | None:
-    """委譲元の交代後に委譲先が全体作業契約を読めなくなるおそれを、起動の応答で委譲元へ知らせる文を返す。
-
-    managed-tempの掃引は、終わった会話の領域を委譲先が待機中の間に回収する。
-    交代する委譲元が一時領域の契約を渡した場合と、受領した契約が既に回収で消えた場合に返す。
-    pyfltr: allow-comment
-    """
     inherited = _inherited_whole_contract(launcher_session_id) if whole_contract_path is None else None
     if inherited is not None and not inherited.is_file():
         return (
@@ -801,15 +755,6 @@ def task_document_request(
     whole_contract_path: str | None = None,
     launcher_session_id: str | None = None,
 ) -> tuple[str, str, LaunchKind, pathlib.Path | None]:
-    """役割と名前付き入力からmodel種別、プロンプト、mode、サーバーが用意した引き継ぎ記録先を返す。
-
-    `<役割名>.subagent.md`が`引き継ぎ記録先`を必須入力とし、`extra_params`がこれを持たない場合は、
-    `（新規）`の記録先を用意してプロンプトへ加え、絶対パスを4要素目で返す。
-    宣言しない通常起動にも共通入力として専用の記録先を加える。
-    委譲元が値を渡した場合と軽量起動の4要素目は`None`とする。
-    `whole_contract_path`と`launcher_session_id`は通常起動の全体作業契約の解決（`whole_contract_reference`）へ渡す。
-    起動の本文へ入れる資料（`startup_documents`）は、起動の候補ごとのhostとcwdで解決するため、`start`が加える。
-    """
     task_document = resolve_task_document_path(subagent_md_path).resolve()
     _require_task_document(task_document, next_action=_TASK_DOCUMENT_PATH_NEXT_ACTION)
     if on_resolved := ON_TASK_DOCUMENT_RESOLVED.get():
@@ -826,8 +771,6 @@ def task_document_request(
             f"`<役割名>.subagent.md`をUTF-8で読めません: {task_document}: {error}",
             next_action=_TASK_DOCUMENT_DEFECT_NEXT_ACTION,
         ) from error
-    # 委譲先は配送された本文だけを読むため、プラグインルートの変数を配送側で解決する。
-    # 未展開のまま渡すと、委譲先は変数の値を推測して参照先を探す。
     document_text = document_text.replace(_PLUGIN_ROOT_VARIABLE, str(task_documents.document_plugin_root(task_document)))
     declaration = plugin_root.SERVER_RUNTIME_CODE.check_role(
         "役割宣言の検査", task_document, lambda: _task_document_declaration(task_document, document_text)

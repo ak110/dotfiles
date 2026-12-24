@@ -5,7 +5,6 @@ import pathlib
 import playwright.async_api
 import pytest
 
-# pytestの引数で参照する共有fixtureを登録する。
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import frontmatter, uwi_thread
@@ -66,7 +65,6 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#answer-input")).to_be_hidden()
     await detail.get_by_role("button", name="確認した", exact=True).click()
-    # 閉じずに状態だけが変わり、一覧から外れた項目からも「次へ」で続きへ進む。  pyfltr: allow-comment
     await expect(detail.locator("#detail-state")).to_have_attribute("data-state", "adopted")
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#confirm-report-button")).to_be_hidden()
@@ -183,7 +181,6 @@ async def test_waiting_keyboard_save_and_move_across_page_boundary(browser_harne
     await page.keyboard.press("Enter")
     await expect(page.locator("#detail-filename")).to_have_text(names[1])
     await expect(answer).to_have_value("")
-    # 答えた項目も省かず、「前へ」で元の項目へ戻る。  pyfltr: allow-comment
     await previous.focus()
     await page.keyboard.press("Enter")
     await expect(page.locator("#detail-filename")).to_have_text(first_item.name)
@@ -298,7 +295,6 @@ async def test_list_failure_recovers_after_an_unfinished_move(browser_harness: _
     async def fail_list(route: playwright.async_api.Route) -> None:
         nonlocal list_reads
         list_reads += 1
-        # 移動は始めの一覧を読めて、次の項目の取得で終わり方が決まる。  pyfltr: allow-comment
         if moving.is_set():
             await route.continue_()
         else:
@@ -451,7 +447,6 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
     page = harness.page
     await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
-    # pyfltr: allow-comment 合図が遅れた時の取り直しは開いた詳細も読み直すため、初期読み込みを終えてから操作する。
     await _wait_wi_initial_load(page)
     if lookup_without_retry:
         await page.get_by_role("radio", name="条件検索", exact=True).check()

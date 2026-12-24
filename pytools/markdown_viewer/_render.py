@@ -18,11 +18,6 @@ def render_body(text: str, renderer: markdown_it.MarkdownIt | None = None) -> st
 
 
 def resolve_css_path() -> pathlib.Path | None:
-    """リポジトリ内の`share/vscode/markdown.css`のパスを返す。見つからなければNone。
-
-    `Path.home()`起点だとCI環境や`$HOME`と`~/dotfiles`が一致しない環境で破綻するため、
-    `find_dotfiles_root()`で作業ツリーから解決する。editable installを前提とする。
-    """
     dotfiles_root = common.find_dotfiles_root()
     if dotfiles_root is None:
         return None

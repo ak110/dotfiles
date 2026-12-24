@@ -90,9 +90,10 @@ def result_values(session: SessionState, payload: dict[str, Any]) -> engine_type
 
 
 async def _record_third_party_limit(session: SessionState) -> None:
-    """third-party上限の失敗を、同じ系統のagyのモデルをリセットまで外す利用枠の観測として残す。  pyfltr: allow-comment
+    """third-party上限の失敗を、同じ系統のagyのモデルをリセットまで外す利用枠の観測として残す。
 
     候補ごとの除外の記録は工程と候補で分かれるため、同じ上限を共有する他のモデルと工程の起動を止められない。
+    pyfltr: allow-comment(判断の理由)
     """
     error = engine_availability.failure_error(session)
     if error is None or not isinstance(window := error.get("usageLimit"), dict):
@@ -244,7 +245,6 @@ class AntigravityManager(CliTurnManager):
                     self._new_text.discard(session.session_id)
                     session.agent_message = ""
                 session.agent_message += text
-                # 上限の通知になりうる最終行はモデル出力に数えず、起動の判定を終了まで待たせる。 pyfltr: allow-comment
                 pending = antigravity_cli.quota_notice_pending(session.agent_message)
                 if not pending:
                     session.observe_model_output()
@@ -261,7 +261,6 @@ class AntigravityManager(CliTurnManager):
 
 
 def check_dependencies() -> None:
-    """コマンド列の構築を通し、モジュールの読み込みだけで失敗しないことを確かめる。"""
     AntigravityManager.build_command("", None, None, None)
 
 

@@ -116,7 +116,6 @@ _IDLE_SECONDS = 60
 
 
 def idle_status(session: Mapping[str, Any]) -> str | None:
-    """稼働中の無活動の長さを返す。終了や異常の判定ではない。  pyfltr: allow-comment"""
     seconds = session.get("seconds_since_activity")
     if session.get("status") == "running" and isinstance(seconds, int) and seconds >= _IDLE_SECONDS:
         return f"idle({seconds}s)"
@@ -143,7 +142,6 @@ def list_groups(
     include_terminated: bool,
     logical_owner: str | None = None,
 ) -> Groups:
-    """委譲先の一覧をrootごとに返す。  pyfltr: allow-comment"""
     living_roots = session_activity.living_root_session_ids() if human else frozenset()
     root_ids = (
         sorted(set(shared_layout.list_root_session_ids()) | living_roots)
@@ -163,11 +161,6 @@ def list_groups(
 
 
 _REGISTRY_SCAN_SECONDS = 24 * 60 * 60
-"""状態ファイルへ未反映の担当を探す登録簿の更新の範囲（秒）。
-
-反映の遅れは短く、古い登録簿まで読むと`list`が件数に比例して遅くなる。
-pyfltr: allow-comment
-"""
 
 
 def _with_running_registry_sessions(
@@ -177,7 +170,6 @@ def _with_running_registry_sessions(
     logical_owner: str | None,
     human: bool,
 ) -> Groups:
-    """statusファイルへ未反映でも登録簿で稼働中の担当を一覧へ補う。  pyfltr: allow-comment"""
     directory = session_registry.registry_directory()
     if not directory.is_dir():
         return groups
@@ -332,7 +324,6 @@ def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
             )
             root["elapsed"] = _elapsed(info.started_at, now)
         if root_id == supervisor:
-            # スーパーバイザーは会話ではないため、活動の記録を持たない。  pyfltr: allow-comment
             root["name"] = "process-loop"
             root["status"] = "稼働中" if state_file.is_running(orchestrator_identity.supervisor_directory()) else "終了"
         roots.append({"id": root_id, **root, "children": children, "root": True})
@@ -364,7 +355,6 @@ def session_name(session: Mapping[str, Any]) -> str:
     effort = session.get("effort") or ""
     speed = "@fast" if engine == "codex" and session.get("fast_mode") is True else ""
     connection = session.get("connection")
-    # 項目を持たない旧形式と未知の値は、サブスクリプションと見分けられるようにする。  pyfltr: allow-comment
     payment = "" if connection == "subscription" else f":{connection if connection in ('credits', 'payg') else 'unknown'}"
     if model:
         detail = f"{engine}:{model}" if engine else str(model)
@@ -389,7 +379,6 @@ class SessionStatus:
 
 
 def session_status(session: Mapping[str, Any], now: datetime.datetime) -> SessionStatus:
-    """利用上限の解除待ちまたはAPI再試行を通常の進捗より優先する。 pyfltr: allow-comment"""
     status = str(session.get("status") or "")
     raw_error = session.get("api_error") if status == "running" else None
     api_error = raw_error if isinstance(raw_error, dict) and raw_error.get("type") else None
@@ -523,7 +512,6 @@ RELEASED_NEXT_ACTION = "結果は保持していない。続けるならsend_mes
 
 
 RELEASED_LIMIT = 10
-"""一覧へ加える解放済みの委譲先の、rootごとの上限。解放が新しい順に残す。  pyfltr: allow-comment"""
 
 RELEASED_OMITTED_NEXT_ACTION = "省いた委譲先も、session_idが分かれば`atk agents show`で確かめ、send_messageで継続できる"
 
@@ -531,10 +519,6 @@ RELEASED_OMITTED_NEXT_ACTION = "省いた委譲先も、session_idが分かれ�
 def with_released(
     groups: Groups,
 ) -> tuple[Groups, int]:
-    """保持期限などで解放したが、送信で再開できる委譲先を、所有するrootの一覧へ加える。  pyfltr: allow-comment
-
-    登録簿を走査するので1回の照会だけで使う。rootごとに解放が新しい`RELEASED_LIMIT`件だけを加え、省いた件数も返す。
-    """
     listed = {row["session_id"] for _, sessions in groups for row in sessions}
     roots = {root_id for root_id, _ in groups}
     added: dict[str, list[RegistryRow]] = {}
@@ -579,10 +563,6 @@ def registry_session(session_id: str, root_session_id: str | None, *, physical_r
 def _registry_row(
     session_id: str, root_session_id: str | None, resolution: session_registry.SessionResolution
 ) -> RegistryRow | None:
-    """登録簿の記録から、照会に出す委譲先の行を作る。  pyfltr: allow-comment
-
-    解放済みは、送信で再開できるか中断したturnがあるときだけ出す。
-    """
     info = resolution.resume_info or resolution.handoff_info
     shown = session_registry.ACTIVE_PHASES | session_registry.END_PHASES
     released = resolution.phase in session_registry.RELEASED_PHASES

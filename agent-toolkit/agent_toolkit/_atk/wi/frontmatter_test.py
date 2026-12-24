@@ -21,13 +21,11 @@ def test_write_entry_text_normalizes_crlf(
 
 
 def test_decode_entry_text_normalizes_crlf_and_cr() -> None:
-    """UTF-8のCRLFと単独CRをLFへ正規化する。"""
     assert frontmatter.decode_entry_text(b"1\r\n2\r3\n") == "1\n2\n3\n"
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_bom_input_keeps_body_and_entry_operations(tmp_path: pathlib.Path, newline: str) -> None:
-    """先頭のBOMはfrontmatterの解析でだけ除き、本文中のBOM文字と、名前を指定した読取・保存で扱う原文は保持する。"""
     plain = "---\ntype: awi\ntarget_repo: github.com/example/repo\n---\n\ufeff本文\n途中\ufeffの文字\n"
     decoded = frontmatter.decode_entry_text(("\ufeff" + plain).replace("\n", newline).encode("utf-8"))
     assert frontmatter.parse_frontmatter(decoded) == frontmatter.parse_frontmatter(plain)
@@ -50,7 +48,6 @@ def test_bom_input_keeps_body_and_entry_operations(tmp_path: pathlib.Path, newli
 )
 @pytest.mark.parametrize("bom", ["", "\ufeff"])
 def test_public_wi_add_edit_show_accepts_bom(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], bom: str) -> None:
-    """公開CLIの投入・編集・表示が先頭BOMの有無で同じ管理情報と本文を扱う。"""
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main")
     git_repository.commit_all(notes, "初期状態")
@@ -80,8 +77,6 @@ def test_public_wi_add_edit_show_accepts_bom(tmp_path: pathlib.Path, capsys: pyt
 
 
 class TestParseFrontmatter:
-    """parse_frontmatterの契約テスト。"""
-
     @pytest.mark.parametrize(
         "text",
         [
@@ -185,7 +180,6 @@ metadata:
 
 
 def test_parse_frontmatter_keeps_bool_like_values_as_strings() -> None:
-    """bool様の値は文字列のまま保つ。 pyfltr: allow-comment"""
     assert frontmatter.parse_frontmatter("---\ntype: awi\nflag: true\n---\n\n本文\n") == (
         {"type": "awi", "flag": "true"},
         "\n本文\n",

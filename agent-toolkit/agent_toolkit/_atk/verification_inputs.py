@@ -15,12 +15,9 @@ VERSION = 4
 
 _SCAN_SECONDS = 10
 _SCAN_ENTRIES = 250_000
-# 検証の結果を変えず、検証自身が書き換えるツールのキャッシュ。  pyfltr: allow-comment
-# 入力に含めると実行の前後で同定値がずれ、成功を再利用できない。  pyfltr: allow-comment
 _CACHE_NAMES = frozenset(
     {"__pycache__", ".ruff_cache", ".hypothesis", ".pytest_cache", ".mypy_cache", ".textlintcache", ".launch-uv-cache"}
 )
-# POSIXとWindowsの仮想環境の配置。  pyfltr: allow-comment
 _RECORD_PATTERNS = ("lib/python*/site-packages/*.dist-info/RECORD", "Lib/site-packages/*.dist-info/RECORD")
 _LEGACY_CACHE_ROOTS = frozenset({".venv", "node_modules", "agent-toolkit-agy", "agent-toolkit-codex", "agent-basics-agy"})
 
@@ -73,10 +70,9 @@ def _file_attributes(
     return (_stable_attributes(entry, second), _stable_attributes(target, second))
 
 
-# 仮想環境は導入済みの配布物の一覧と各RECORDで同定する。  pyfltr: allow-comment
-# `uv run`は`pyproject.toml`の時刻が変わるとeditableの配布物を導入し直し、起動スクリプトを書き換える。  pyfltr: allow-comment
-# ファイルの属性で同定すると検証の途中の再導入で前後の同定値がずれ、成功を再利用できない。  pyfltr: allow-comment
-# RECORDは導入したファイルの内容のハッシュを持ち、`uv_cache.json`の行を除けば導入内容の変化だけを表す。  pyfltr: allow-comment
+# `uv run`は`pyproject.toml`の時刻が変わるとeditableの配布物を導入し直し、起動スクリプトを書き換える。
+# ファイルの属性で同定すると検証の途中の再導入で前後の同定値がずれ、成功を再利用できない。
+# pyfltr: allow-comment(判断の理由)
 def _virtual_environment(root: pathlib.Path, budget: _ScanBudget) -> str:
     fingerprint = hashlib.blake2b(digest_size=16)
     fingerprint.update((root / "pyvenv.cfg").read_bytes() + b"\0")

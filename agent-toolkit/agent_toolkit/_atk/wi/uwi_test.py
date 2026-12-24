@@ -18,7 +18,6 @@ from agent_toolkit.atk_test import _FIXED_DT, _FIXED_TIMESTAMP, _setup_notes, _w
 
 
 def _single_question(content: str) -> uwi_thread.Post:
-    """新規のUWIが、問いの投稿1件だけを持つスレッド形式で保存されたことを確かめ、その投稿を返す。  pyfltr: allow-comment"""
     parsed = frontmatter.parse_frontmatter(content)
     assert parsed is not None
     thread = uwi_thread.parse(parsed[1])
@@ -30,7 +29,6 @@ def _single_question(content: str) -> uwi_thread.Post:
 
 
 def _invoke_question_add(tmp_path: pathlib.Path, *args: str, question: str) -> SystemExit:
-    """質問の入力（JSON）を`--question-file`で渡して`atk wi add`を実行する。  pyfltr: allow-comment"""
     question_file = tmp_path / "question.json"
     question_file.write_text(question, encoding="utf-8")
     with pytest.raises(SystemExit) as exc_info:
@@ -125,7 +123,6 @@ class TestUwiAdd:
         assert post.body == "## 背景\n\n一覧が長い。".strip("\n")
         assert "警告" not in capsys.readouterr().err
 
-        # スレッド形式は本文の編集で投稿を書き換えないため、編集の受理は旧形式の保存済みUWIで確かめる。  # pyfltr: allow-comment
         expected_body = f"## 質問\n\n{question}\n\n## 回答\n\n{uwi_module.ANSWER_MARKER}\n"
         path = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-002.md")
         path.write_text(
@@ -270,10 +267,6 @@ class TestUwiAdd:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。
-
-        `draft-uwi/SKILL.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。
-        """
         _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
@@ -338,7 +331,6 @@ class TestUwiAdd:
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
 
         if choices:
-            # 選択肢のある問いは質問の入力（JSON）で渡し、本文の冒頭の段落を問いにする。  # pyfltr: allow-comment
             lead, _, rest = body.partition("\n\n")
             result = _invoke_question_add(tmp_path, str(myrepo), question=question_json(lead, choices=choices, body=rest))
         else:
@@ -350,20 +342,11 @@ class TestUwiAdd:
 
 
 class TestUwiAddEditorBeforePull:
-    """UWI投入: `collect_message_via_editor`を`pull`より前に呼ぶ順序保証。
-
-    エディター起動はロック外・ロック取得前に行う設計であり、`pull`失敗はエディターで
-    確定済みの本文取得後（`repo_lock`保持下）に発生する。
-    `question_type == "choice" and not args.choices`のバリデーションは
-    エディター起動より前に維持する。
-    """
-
     def test_local_save_succeeds_after_editor_invoked(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """messages省略時、エディターは起動され、通信せずローカル保存に成功する。  pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         monkeypatch.setenv("EDITOR", "fake-editor")
         myrepo = tmp_path / "myrepo"
@@ -408,7 +391,6 @@ class TestUwiAddEditorBeforePull:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """--question-type=choiceで選択肢が2つ未満の場合、pullを呼ばず選択肢の不足で失敗する。  pyfltr: allow-comment"""
         _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()

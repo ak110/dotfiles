@@ -316,7 +316,6 @@ def test_legacy_receipt_reconciliation_bounds(tmp_path: Path, day: int, phase: s
 
 
 def test_authority_saved_by_an_older_version_is_still_read(tmp_path: Path) -> None:
-    """以前の版が保存した、見直しの共有の欄を読み捨てる。  pyfltr: allow-comment"""
     demo = _TwoHosts(tmp_path)
     leader = _start(demo)
     with leader._write() as db:

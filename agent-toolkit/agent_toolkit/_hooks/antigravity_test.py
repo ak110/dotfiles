@@ -1,5 +1,3 @@
-"""Antigravityの公開入力と応答形式、共通判定への接続を確かめる。"""
-
 import io
 import json
 import pathlib
@@ -56,7 +54,6 @@ def _run(payload: dict[str, Any], event: str, capsys: pytest.CaptureFixture[str]
     ],
 )
 def test_normalize_protojson(tmp_path: pathlib.Path, tool: str, args: dict, name: str, field: str, expected: object) -> None:
-    """JSON文字列と展開済み引数を、共通判定の読み手へそろえる。"""
     raw = _payload(tmp_path, toolCall={"name": tool, "args": args, "result": '{"stdout":"本文"}'})
     normalized = antigravity.normalize_payload(raw, "PreToolUse")
     assert normalized["tool_name"] == name
@@ -226,7 +223,6 @@ def test_native_subagent_prompt_points_to_entry_without_rules(
 def test_hook_entry_accepts_host_and_event(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """配布のatk-hook antigravity Eventと同じ引数で応答を得る。"""
     raw = _payload(tmp_path, toolCall={"name": "run_command", "args": {"CommandLine": "pkill -f worker"}})
     stdin = io.TextIOWrapper(io.BytesIO(json.dumps(raw).encode()), encoding="utf-8")
     monkeypatch.setattr(hook.sys, "stdin", stdin)

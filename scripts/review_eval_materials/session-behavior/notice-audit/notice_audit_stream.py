@@ -1,8 +1,3 @@
-"""hook通知の判定で共有する区分・記録の出来事・判定結果と、会話の流れの読込。  pyfltr: allow-comment
-
-`classify.py`と判定器のモジュール（`notice_audit_detectors.py`、`notice_audit_same_target.py`）から使う。
-"""
-
 from __future__ import annotations
 
 import bisect
@@ -101,8 +96,6 @@ def by_deadline(action: Event | None, deadline: int, note: str) -> Verdict:
 
 
 class Notice(TypedDict):
-    """hook通知1件。`per_notice.py`が書く項目に、`classify.py`が判定の途中と結果の項目を足す。  pyfltr: allow-comment"""
-
     record: str
     line: int
     timestamp: str | None

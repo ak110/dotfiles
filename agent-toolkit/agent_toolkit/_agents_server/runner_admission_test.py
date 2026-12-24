@@ -1,5 +1,3 @@
-"""runnerで動く担当が、起動枠を待つ間と会話を開き直す間に、届くか止まることを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,7 +30,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 async def test_send_waits_for_a_seat_longer_than_its_timeout(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
 ) -> None:
-    """起動枠を待つ間は追送を打ち切らず、待つ間に止めた時だけ届けない。  pyfltr: allow-comment"""
     limit = 2.0
     send = runner_manager.RunnerManager.send_message
     monkeypatch.setattr(runner_manager.RunnerManager, "send_message", functools.partialmethod(send, timeout=limit))
@@ -61,7 +58,6 @@ async def test_send_waits_for_a_seat_longer_than_its_timeout(
 
 
 def _seats(monkeypatch: pytest.MonkeyPatch, count: int | None) -> None:
-    """稼働数は実際の状態から数え、上限だけを決める。  pyfltr: allow-comment"""
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(count, "試験"))
     monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
 
@@ -74,7 +70,6 @@ def _tickets() -> int:
 async def test_sends_waiting_for_a_seat_do_not_take_seats(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """枠を待つ追送は稼働数に入らず、動いていた担当が終われば全部届く。  pyfltr: allow-comment"""
     _seats(monkeypatch, None)
     place.release.set()
     async with conversation(tmp_path, monkeypatch) as asker:
@@ -146,7 +141,6 @@ async def test_crashed_agent_stopped_while_waiting_for_a_seat_is_not_resumed(
 async def test_kill_of_a_crashed_agent_cancels_the_sends_before_it(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, waiting: str, stop: bool
 ) -> None:
-    """落ちた担当を止めたら、先に頼んだ追送では動かさず、後に頼んだ追送だけを届ける。  pyfltr: allow-comment"""
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, message_id: message_id == 1)
     _seats(monkeypatch, None)
     sending: asyncio.Task[Any] | None = None
@@ -199,7 +193,6 @@ async def test_kill_of_a_crashed_agent_cancels_the_sends_before_it(
 async def test_kill_of_a_crashed_agent_reports_a_queued_send_and_keeps_a_later_one(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受け付けたと答えた追送の取りやめは通知で届き、中断より後の追送は動く。  pyfltr: allow-comment"""
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, message_id: message_id == 1)
     _seats(monkeypatch, None)
     place.release.set()
@@ -237,7 +230,6 @@ async def test_kill_of_a_crashed_agent_reports_a_queued_send_and_keeps_a_later_o
 async def test_kill_stops_a_send_that_is_reopening_the_conversation(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """枠を得た追送が会話を開き終える前に中断しても、始まったturnを止める。  pyfltr: allow-comment"""
     reopening, opened = asyncio.Event(), threading.Event()
     loop = asyncio.get_running_loop()
     resume = runner_support.Engine.resume
@@ -257,9 +249,7 @@ async def test_kill_stops_a_send_that_is_reopening_the_conversation(
         await reopening.wait()
         stopping = asyncio.create_task(mcp_tools.kill(agent_id))
         await until(lambda: _open_kinds(agent_id) == ["send", "interrupt"])
-        await asyncio.sleep(
-            runner.POLL_SECONDS * 3
-        )  # 会話が開く前に、担当のプロセスが中断の依頼を読む。  # pyfltr: allow-comment
+        await asyncio.sleep(runner.POLL_SECONDS * 3)
         opened.set()
         assert (await stopping)["status"] == "interrupted"
         await sending
@@ -324,7 +314,6 @@ async def test_kill_of_an_ended_agent_is_answered_before_the_next_turn_ends(
 async def test_send_after_a_kill_during_the_start_is_delivered(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """起動の途中の中断は、次の追送を取り消さない。  pyfltr: allow-comment"""
     starting, opened = threading.Event(), threading.Event()
     start = runner_support.Engine.start
 
@@ -342,9 +331,7 @@ async def test_send_after_a_kill_during_the_start_is_delivered(
         agent_id = row["session_id"]
         stopping = asyncio.create_task(mcp_tools.kill(agent_id))
         await until(lambda: "interrupt" in _open_kinds(agent_id))
-        await asyncio.sleep(
-            runner.POLL_SECONDS * 3
-        )  # 会話が開く前に、担当のプロセスが中断の依頼を読む。  # pyfltr: allow-comment
+        await asyncio.sleep(runner.POLL_SECONDS * 3)
         sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
         await until(lambda: "send" in _open_kinds(agent_id))
         opened.set()

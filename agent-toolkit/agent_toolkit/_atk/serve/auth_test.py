@@ -1,5 +1,3 @@
-"""ログインしていない要求を全ての経路で断ることと、設定の切り替えの条件を確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import json
 import pathlib
@@ -104,7 +102,6 @@ async def test_every_route_refuses_changes_and_embedding_from_other_sites(
         response = await client.open(path, method=method, headers=headers)
         assert response.status_code == 403, (path, method)
         assert "別のサイト" in (await response.get_json())["error"]
-    # 別のサイトのリンクから開く操作と、OAuthの戻りは通す。 pyfltr: allow-comment
     navigation = {"Accept": "text/html", "Host": "localhost", "Sec-Fetch-Mode": "navigate"}
     opened = await client.get("/", headers=navigation | headers)
     assert opened.status_code == 200
@@ -338,12 +335,10 @@ async def test_web_push_reaches_only_signed_in_browsers(tmp_path: pathlib.Path, 
     _enable()
     received.clear()
     assert push.notify("題", "./").subscribed == 0
-    # ログインした画面が購読を確かめると、そのブラウザーだけに再び届く。 pyfltr: allow-comment
     checked = await client.post("/api/web-push", headers={"Cookie": cookie}, json={"endpoint": own, "check": True})
     assert await checked.get_json() == {"subscribed": True}
     assert push.notify("題", "./").delivered == 1
     assert received == [own]
-    # 確認し直してCookieの値が替わっても、同じログインとして届く。 pyfltr: allow-comment
     with auth_store.editing() as record:
         token = auth_store.start_session(record, record["passkeys"][0]["id"], replaces=cookie.partition("=")[2])
     assert push.notify("題", "./").subscribed == 1

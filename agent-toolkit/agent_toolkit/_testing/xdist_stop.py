@@ -3,12 +3,12 @@
 上流PR https://github.com/pytest-dev/pytest-xdist/pull/1395 の局所適応。
 停止理由の修正を含むpytest-xdistの正式リリースへ更新したら早期停止の適応を撤去する。
 収集時のUsageErrorが元の文面と終了コードで中継されるpytest-xdistの正式リリースへ更新したら、対応する結合試験を通して診断の適応も撤去する。
+pyfltr: allow-comment(外部制約)
 """
 
 # MIT License
 #
 # Copyright (c) 2010 Holger Krekel and contributors.
-#
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
 # in the Software without restriction, including without limitation the rights
@@ -25,7 +25,7 @@
 # AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-# SOFTWARE.
+# SOFTWARE. pyfltr: allow-comment(外部制約)
 
 import contextlib
 import sys
@@ -96,7 +96,6 @@ def _patch_worker(worker: Any, patch: pytest.MonkeyPatch) -> None:
         assert isinstance(worker.nextitem_index, int)
         worker.item_index = worker.nextitem_index
         worker.nextitem_index = worker.torun.get()
-        # lookaheadの待機中に停止要求が届く場合も、選択済みだが未開始の試験を実行しない。
         if worker.session.shouldstop:
             return
         items = worker.session.items

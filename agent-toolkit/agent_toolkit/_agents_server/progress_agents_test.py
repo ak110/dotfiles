@@ -1,5 +1,3 @@
-"""担当のDBだけに状態がある担当で、`atk status`の判定が働くことを確かめる。  pyfltr: allow-comment"""
-
 import datetime
 import json
 import os
@@ -34,8 +32,6 @@ def _ago(minutes: float) -> str:
 
 
 class _Host:
-    """レーン1つを割り当てたリポジトリと、担当のDB。  pyfltr: allow-comment"""
-
     def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, observation: dict[str, Any] | None = None):
         self.home = tmp_path
         old = _ago(300)
@@ -142,7 +138,6 @@ class _Host:
         return self.add(prompt, "exec.subagent.md", **options)
 
     def review(self, lane: str, *, count: str, **options: Any) -> str:
-        """1回目の指摘を直した後の、再レビューの担当を足す。  pyfltr: allow-comment"""
         prompt = f"役割: 実行レビュータスク\n入力:\n対象HEAD: {self.head}\n\n## 手順・参照資料\n"
         return self.add(
             prompt,
@@ -169,7 +164,6 @@ class _Host:
 
 @pytest.fixture(params=["conversation", "another", "outside"])
 def host(request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Host:
-    """レーンを起動した会話、別の担当を起動した会話、会話の外（端末と定期の点検）からの照会。  pyfltr: allow-comment"""
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     host = _Host(tmp_path, monkeypatch)
     for status in ("running", "completed"):
@@ -284,7 +278,6 @@ def test_reflected_observation_needs_a_worker(
 
 
 def test_companions_started_with_the_cli_are_not_running_commands(monkeypatch: pytest.MonkeyPatch) -> None:
-    """CLIと同時に始まるMCPサーバーは除き、後から始めたコマンドは残す。  pyfltr: allow-comment"""
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
         created = psutil.Process(child.pid).create_time()

@@ -178,7 +178,6 @@ async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness
 async def test_repository_name_wraps_only_when_it_cannot_fit(
     browser_harness: _BrowserHarness, chips: str, name: str, one_line: bool
 ) -> None:
-    """チップの数によらず、1行に収まる名前は割れず、長い名前も行からはみ出さない。  pyfltr: allow-comment"""
     page = browser_harness.page
     _entry_path(browser_harness.root, "chips.md").write_text(
         "---\ntype: awi\nstate: processing\ntarget_repo: github.com/example/repo\n---\n\n# 複数のチップを持つ行\n",

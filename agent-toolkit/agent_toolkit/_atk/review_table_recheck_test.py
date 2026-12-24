@@ -1,5 +1,3 @@
-"""前回指摘の再確認、未再確認の件数、および自由形式の指摘・応答受理の契約を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json

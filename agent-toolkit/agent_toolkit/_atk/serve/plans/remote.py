@@ -1,8 +1,3 @@
-"""SSH先の計画ファイルの取得、全文検索、常駐接続による変更通知の受信。
-
-SSH先ではリモートヘルパー（`atk_serve_plans_remote_helper.py`）を起動し、その入出力のプロトコルで一覧・本文・検索を扱う。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +38,6 @@ RemoteHelperError = _atk_serve_remote.RemoteHelperError
 
 
 async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:
-    """SSH経由でこの画面のリモートヘルパーを単発実行し、stdoutをUTF-8文字列で返す。"""
     return await _atk_serve_remote.run_remote_read(REMOTE_BOOTSTRAP, host, op, args, timeout=SSH_TIMEOUT_SEC)
 
 
@@ -78,14 +72,12 @@ async def fetch_remote_file(
         try:
             response = await watcher.request("read", request_args)
         except Exception as error:  # noqa: BLE001  # RPC失敗は警告に残してfallbackへ進む
-            # RPC失敗（タイムアウト・接続切断・応答エラー等）は警告のうえfallbackする。
             logger.warning("リモートRPC失敗 host=%s path=%s: %s（fallbackへ）", host, rel, error)
         else:
             if response.get("ok"):
                 return _decode_read_payload(response)
             _check_read_error(response)
             error_msg = response.get("error", "(no error message)")
-            # `ok=False`は権限不足・パス不正など恒久的な失敗を含むため、fallbackで取得し直す。
             logger.warning("リモートRPCエラー host=%s path=%s: %s（fallbackへ）", host, rel, error_msg)
     args = [rel_b64]
     if source_id:
@@ -98,11 +90,7 @@ async def fetch_remote_file(
 
 
 class RemoteSearchSuperseded(Exception):
-    """後続の検索要求へ置き換えられ、実行されないまま打ち切られたことを示す。
-
-    置き換えられた要求へ別の検索語の結果や空集合を返すと、
-    呼び出し元は誤った一覧を検索結果として扱う。打ち切りを明示的な失敗として伝える。
-    """
+    pass
 
 
 type RemoteSearchResult = set[str] | set[tuple[str, str]]
@@ -111,24 +99,18 @@ type RemoteSearchRunner = typing.Callable[[], typing.Awaitable[RemoteSearchResul
 
 @dataclasses.dataclass
 class _PendingSearch:
-    """待機中の検索要求（実行本体と、結果を受け取るFuture）。"""
-
     run: RemoteSearchRunner
     future: asyncio.Future[RemoteSearchResult]
 
 
 class RemoteSearchCoordinator:
-    """SSHによる代替の検索をホスト単位で直列化し、全ホスト合計の同時実行数にも上限を設ける。
-
-    検索はエンドユーザーの入力ごとに発行されるため、素朴に実行するとSSHとリモートPythonの組が
-    入力継続中に積み上がる。ホストごとに実行中1件・待機中1件へ制限し、
-    3件目以降の到着時は待機中の要求を最新の1件へ置き換える。
-    置き換えられた要求へは`RemoteSearchSuperseded`を返し、別の検索語の結果を共有しない。
+    """検索はエンドユーザーの入力ごとに発行されるため、素朴に実行するとSSHとリモートPythonの組が入力継続中に積み上がる。
+    ホストごとに実行中1件・待機中1件へ制限し、3件目以降の到着時は待機中の要求を最新の1件へ置き換える。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self, limit: int = DEFAULT_REMOTE_SEARCH_LIMIT) -> None:
         self._semaphore = asyncio.Semaphore(limit)
-        # host -> 待機中の要求。実行中の要求はワーカーが保持するためここには現れない。
         self._pending: dict[str, _PendingSearch] = {}
 
         self._workers: dict[str, asyncio.Task[None]] = {}
@@ -142,14 +124,11 @@ class RemoteSearchCoordinator:
             if superseded is not None and not superseded.future.done():
                 superseded.future.set_exception(RemoteSearchSuperseded(f"リモート検索が後続要求へ置き換えられた: host={host}"))
         else:
-            # 最初の要求は待機列を経由せず実行枠へ渡す。待機列へ置くと、
-            # ワーカーの起動前に到着した後続要求が最初の要求を置き換える。
             self._workers[host] = asyncio.create_task(self._run_host(host, request))
 
         return await asyncio.shield(request.future)
 
     async def _run_host(self, host: str, request: _PendingSearch) -> None:
-        """1ホスト分の要求を順に実行する。待機列が尽きた時点でホスト状態を削除して終了する。"""
         while True:
             async with self._semaphore:
                 try:
@@ -393,7 +372,6 @@ class RemoteWatcher(resident_client.ResidentHelperClient):
 
 
 async def _iter_stream_lines(stream: asyncio.StreamReader) -> typing.AsyncIterator[str]:
-    """transportの上限によらず復元した各行をUTF-8でデコードする。"""
     async for chunk in stream_lines.iter_lines(stream):
         yield chunk.decode("utf-8", errors="replace")
 

@@ -1,5 +1,3 @@
-"""共有したCodexのprovider IDを、端末ごとの`config.toml`と照合する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import tomllib
@@ -8,15 +6,10 @@ from collections.abc import Mapping
 from agent_toolkit._common import host_homes
 
 BUILTIN_PROVIDERS = frozenset({"openai", "ollama", "lmstudio"})
-"""`config.toml`へ定義しなくても使えるCodex組み込みのprovider ID。  pyfltr: allow-comment"""
 
 
 def provider_warnings(providers: Mapping[str, str], env: Mapping[str, str]) -> list[dict[str, str]]:
-    """共有したprovider IDが、この端末の`config.toml`で使えない場合の警告を返す。  pyfltr: allow-comment
-
-    未設定と組み込みのIDは警告しない。`config.toml`を読めない場合は未定義と区別して「点検できない」を返す。
-    接続や認証の確認は行わない（課金を伴う接続を避けるため）。
-    """
+    """接続や認証の確認は行わない（課金を伴う接続を避けるため）。 pyfltr: allow-comment(判断の理由)"""
     path = host_homes.codex_home(env) / "config.toml"
     configured = {key: value for key, value in providers.items() if value}
     if not configured:

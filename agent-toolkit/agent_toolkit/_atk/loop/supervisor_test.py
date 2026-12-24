@@ -1,8 +1,3 @@
-"""スーパーバイザーがオーケストレーターを起こし、交代させ、止まる振る舞い。  pyfltr: allow-comment
-
-外部（agents_server）は偽物の操作で置き換える。
-"""
-
 from __future__ import annotations
 
 import json
@@ -21,47 +16,28 @@ from agent_toolkit._testing.message_box_support import boxed, put
 
 NOW = 1_800_000_000.0
 ROUTINE = "担当の報告"
-"""正常に終わった担当の返却の本文。単独では起こさず、期限まで他の契機を待つ。  pyfltr: allow-comment"""
 
 
 class Crash(BaseException):
-    """スーパーバイザーのプロセスがこの時点でkill -9された。  pyfltr: allow-comment"""
+    pass
 
 
 class FakeOps:
-    """agents_serverの偽物。  pyfltr: allow-comment"""
-
     def __init__(self, tmp_path: pathlib.Path) -> None:
         self.tmp_path = tmp_path
         self.status: dict[str, str | None] = {}
         self.tokens: dict[str, float] = {}
         self.quota: dict[str, quota_failure.Failure] = {}
         self.errors: dict[str, str] = {}
-        """照会で利用上限・残高不足の失敗と判定される会話と、その判定（`supervisor_records.quota`の値）。
-
-        pyfltr: allow-comment
-        """
         self.connections: dict[str, tuple[str, str]] = {}
-        """会話が使ったengineと接続の種別。  pyfltr: allow-comment"""
         self.unauthenticated: set[str] = set()
-        """認証の失敗で終わったと照会で分かる会話。  pyfltr: allow-comment"""
         self.arguments: list[dict[str, Any]] = []
-        """起動のたびに渡した引数。  pyfltr: allow-comment"""
         self.server_start: Callable[[str, supervisor_records.LaunchArguments], supervisor_records.Launch | None] | None = None
-        """起動の結果を返す偽物の外の処理（実際のagents_serverを通す試験が使う）。Noneを返すと従来の偽物で起動する。
-
-        pyfltr: allow-comment
-        """
         self.entries: list[dict[str, Any]] = []
         self.seq = 0
         self.sent: list[tuple[str, str]] = []
         self.replies: list[str] = []
-        """次から足す伝言の結果。`Delivery`の値か、足せない`refused`、渡ったのに応答を失う`lost`。省けばすぐに渡る。
-
-        pyfltr: allow-comment
-        """
         self.wakes: list[tuple[str, str, str]] = []
-        """足した伝言の宛先・配送ID・本文。  pyfltr: allow-comment"""
         self.rows: dict[str, supervisor_records.Delivery] = {}
         self.writers: set[str] = set()
         self.launches: list[str] = []
@@ -79,23 +55,16 @@ class FakeOps:
         self.recovery_checks: list[tuple[str | None, float]] = []
         self.publishing = True
         self.commands: list[tuple[str, float]] = []
-        """動かした定期の仕事のコマンドと、渡した前回の実施の時刻。  pyfltr: allow-comment"""
         self.stopped_commands: list[str] = []
         self.results: dict[str, supervisor_records.CommandResult | supervisor_records.CommandState] = {}
-        """仕事ごとのコマンドの結果。省いた仕事は、渡すものがなく終わる。  pyfltr: allow-comment"""
         self.unresumable: set[str] = set()
-        """照会では終了と示されたが、送信では再開できない会話。  pyfltr: allow-comment"""
         self.released: set[str] = set()
-        """照会では不明だが、管理サービスの手元の記録から送信で再開できる会話。  pyfltr: allow-comment"""
         self.contracts: list[str] = []
-        """起動のたびに、起動する会話へ渡した作業契約の本文。  pyfltr: allow-comment"""
         self.turn_started: dict[str, str] = {}
         self.remains = supervisor_records.Remains(0)
         self.disabled: list[list[str]] = []
-        """サービスを無効にした時点の、止めた会話。  pyfltr: allow-comment"""
         self.disable_failure: str | None = None
         self.held: set[str] = set()
-        """モデルのturnは終わり、バックグラウンドの処理を待って結果を保留している会話。  pyfltr: allow-comment"""
 
     def _crash(self, point: str) -> None:
         if self.crash_after == point:
@@ -158,7 +127,6 @@ class FakeOps:
         return self.rows[delivery_id]
 
     def settle(self, state: supervisor_records.Delivery) -> None:
-        """最後に足した伝言の結果を決める。渡ったら、会話は次のturnを始める。  pyfltr: allow-comment"""
         session_id, delivery_id, text = self.wakes[-1]
         self.rows[delivery_id] = state
         if state == supervisor_records.Delivery.ACCEPTED:
@@ -239,11 +207,6 @@ class FakeOps:
         next_action: str | None = None,
         text: str | None = None,
     ) -> None:
-        """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。
-
-        本文を省くと、届いたらすぐに起こす終了（続行できない区分の返却）にする。急がない終了は`ROUTINE`を本文に渡す。
-        pyfltr: allow-comment
-        """
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}-{self.seq}.md"
         body.parent.mkdir(exist_ok=True)
@@ -259,7 +222,6 @@ class FakeOps:
         )
 
     def notice(self, session: str, recipient: str | None = None, text: str | None = None) -> None:
-        """`session`の通知を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}.notices-{self.seq}.md"
         body.parent.mkdir(exist_ok=True)
@@ -274,7 +236,6 @@ class FakeOps:
         )
 
     def compact(self) -> None:
-        """待機記録が古い行を畳み、回収済みの本文も消えた。  pyfltr: allow-comment"""
         for entry in self.entries:
             if "agent_message_path" in entry["row"]:
                 pathlib.Path(entry["row"]["agent_message_path"]).unlink(missing_ok=True)
@@ -320,7 +281,6 @@ def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathl
 
 
 def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """euryaleの試走（2026-12-06）の待機記録と同じ構成の行を読ませる。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     own = {3, 5, 20}
     others = {11, 13, 15, 27, 28, 34, 47}
@@ -354,7 +314,6 @@ def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_pa
 
 
 def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """公開担当がturnの途中で送ったCI失敗の通知を、担当の終了を待たずに本文ごと届ける。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     text = "CIのjobが失敗した: run 123 job pytest (3.15, 2/3)、失敗した試験 pkg/x_test.py::test_a、ログ /tmp/job-9.log"
     ops.notice("publisher", text=text)
@@ -370,7 +329,6 @@ def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tm
 
 
 def test_a_lane_report_saved_mid_turn_wakes_the_orchestrator_once_with_its_path(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """turnの途中で保存した相の報告は、実行中のオーケストレーターへも配送の期限の内に1回だけ届く。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     report = lane_report.LaneReport.model_validate(
         {"lane_id": "lane-01", "phase": "plan_ready", "head": "0" * 40, "summary": "計画", "wis": ("w.md",)}
@@ -389,7 +347,6 @@ def test_a_lane_report_saved_mid_turn_wakes_the_orchestrator_once_with_its_path(
 
 
 def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """公開担当の終了と通知が同じ待機の行で回収されても、通知の本文を終了の項目で1回だけ届ける。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     notice = tmp_path / "publisher.notices.md"
     notice.write_text("後発のjob lint が失敗した", encoding="utf-8")
@@ -424,7 +381,6 @@ def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_pa
 
 
 def test_failed_end_with_an_empty_body_carries_only_its_own_delivery_diagnostic(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """本文が空の失敗でも、その担当の配送判断の診断だけを終了の項目で届け、他の会話の診断を混ぜない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     empty = tmp_path / "worker.md"
     empty.write_text("", encoding="utf-8")
@@ -460,7 +416,6 @@ def test_failed_end_with_an_empty_body_carries_only_its_own_delivery_diagnostic(
 
 
 def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """スーパーバイザー宛てでも、API再試行の通知など終了でない行では起こさない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     recipient = supervisor.supervisor_id
     ops.seq = 1
@@ -606,7 +561,6 @@ def test_codex_orchestrator_rotates_before_the_long_context_price(tmp_path: path
 
 
 def _boundary(supervisor: sv.Supervisor, ops: FakeOps, now: float, distribution: str) -> None:
-    """オーケストレーターのturnが終わった区切りで点検する。  pyfltr: allow-comment"""
     current = supervisor.state.orchestrator
     assert current is not None
     ops.status[current] = "completed"
@@ -731,7 +685,6 @@ def test_stop_request_keeps_the_distribution_record_across_restarts(tmp_path: pa
 
 
 def test_repeated_failures_pause_and_then_retry_without_a_restart(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """停止の上限に達しても終わらず、休止の後に後任を起動する（2026-12-07 19:40の停止）。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     outcomes = []
     for index in range(sv.FAILURE_LIMIT):
@@ -786,10 +739,6 @@ def test_stop_request_is_honored_during_the_failure_pause(tmp_path: pathlib.Path
 def test_an_orchestrator_lost_to_a_reboot_is_replaced_by_the_restarted_supervisor(
     tmp_path: pathlib.Path, ops: FakeOps, after_reboot: str | None
 ) -> None:
-    """再起動でオーケストレーターの会話が中断扱い（または不明）になっても後任を起動する。  pyfltr: allow-comment
-
-    起動し直したスーパーバイザーが後任を起動する。
-    """
     _, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = after_reboot
     restarted = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -823,7 +772,6 @@ def _periodic_keys(text: str) -> list[str]:
 
 
 def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """オーケストレーターの仕事は期日の後の伝言へ毎回含め、記録したら次の期日まで入れない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     directory = tmp_path / "supervisor"
 

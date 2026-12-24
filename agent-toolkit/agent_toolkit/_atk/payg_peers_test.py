@@ -61,7 +61,6 @@ def test_same_account_hosts_are_summed_into_the_budget_decision(monkeypatch: pyt
     _remote(
         monkeypatch,
         {
-            # 接続先が合算した値（used_usd）ではなく、接続先自身の使用額（own_used_usd）を使う。 pyfltr: allow-comment
             "peer": _budget("team", 9.0, own_used_usd=5.0),
             "other": _budget("solo", 100.0),
             "legacy": {"used_usd": 100.0, "week_start": payg_budget.week_start_jst().isoformat()},
@@ -81,7 +80,6 @@ def test_same_account_hosts_are_summed_into_the_budget_decision(monkeypatch: pyt
 
 @pytest.mark.parametrize("engine", payg_budget.ENGINES)
 def test_budget_mismatch_uses_the_smallest_limit_on_every_host(monkeypatch: pytest.MonkeyPatch, engine: str) -> None:
-    # pyfltr: allow-comment 各6 USDで、Aの上限10 USD・Bの上限20 USDの時、どちらの端末も上限10 USDで禁止と判定する。
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
     decisions = []
     for own, peer in (("10", 20.0), ("20", 10.0)):
@@ -106,8 +104,6 @@ def test_unlimited_peer_does_not_lift_the_limit(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_unreachable_host_keeps_the_last_fetched_usage(monkeypatch: pytest.MonkeyPatch) -> None:
-    # pyfltr: allow-comment 合計12 USD・上限10 USDで相手が到達不能でも、最後に取得した値で禁止を保ち、
-    # pyfltr: allow-comment 復旧後は合計で判定する。
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
     local = payg_budget.check_payg_budget("claude", "10", account="team")
     _remote(monkeypatch, {"peer": _budget("team", 6.0)})
@@ -207,7 +203,6 @@ def _peer(used: float, fetched_at: float) -> payg_budget.PeerUsage:
 
 
 def test_older_observation_saved_later_does_not_overwrite_the_newer_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    # pyfltr: allow-comment 取得の順（時刻1が古く時刻2が新しい）と保存の順が逆になる2つの照会を順序固定で再現する。
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
     week = payg_budget.week_start_jst().isoformat()
     payg_peers._save("claude", "team", week, [_peer(6.0, 2.0)], ())

@@ -50,15 +50,10 @@ def declared_result_heads(document: pathlib.Path | None) -> tuple[str, ...]:
 
 
 def has_completed_line(visible_lines: Iterable[str]) -> bool:
-    """完了を示す単独の行があるかを返す。前置きを書く担当がいるため、行の位置は問わない。  pyfltr: allow-comment"""
     return any(line.rstrip() == _STATE_HEAD for line in visible_lines)
 
 
 def wait_statement_target(message: object) -> str | None:
-    """待機表明が示す待機対象を返す。
-
-    結果の行と混ざっていても、待つかは対象が残っているかで呼び出し側が決める。  pyfltr: allow-comment
-    """
     if not isinstance(message, str) or "待機" not in message:
         return None
     targets = [match[1] for line in result_lines(message) if (match := re.match(r"待機中?[:：]\s*(.*[0-9A-Za-z].*)", line))]
@@ -66,7 +61,6 @@ def wait_statement_target(message: object) -> str | None:
 
 
 def is_wait_statement(message: object, result_heads: tuple[str, ...] = ()) -> bool:
-    """待機だけを示し、完了・判定・続行不能のどれも示さない返却かを返す。  pyfltr: allow-comment"""
     if not isinstance(message, str) or wait_statement_target(message) is None:
         return False
     rest = [line for line in result_lines(message) if not re.match(r"待機中?[:：]", line)]
@@ -100,7 +94,6 @@ _VALID_CLASSIFICATIONS = frozenset(
 
 
 def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str | None:
-    """担当に1回だけ続きを求める理由を返す。書き方の違いは理由にせず、終わっていない仕事だけを示す。  pyfltr: allow-comment"""
     document = task_documents.launched_task_document(session.prompt)
     freeform = session.launch_kind in FREEFORM_RESULT_CONTRACT_KINDS
     role = document is not None and task_documents.is_agent_toolkit_task_document(document)
@@ -116,7 +109,6 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
             "続けられる作業を続けるか、失敗した呼び出しの結果の文を24文字以上そのまま引用してください。"
             "予算・時間枠・ツール回数枠の自己推定は実行不能の証拠になりません"
         )
-    # process-loopのオーケストレーターは常駐で、turnの終わりは仕事の終わりを示さない。  # pyfltr: allow-comment
     if not role and (document is not None or session.model_type == "orchestrate"):
         return None
     if not _has_result(result_lines(message), declared_result_heads(document)):
@@ -138,7 +130,6 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
 
 
 def _missing_reader_check(message: str) -> str | None:
-    """実行レビューの返却か、それが指す原本に、読者別探索の結果がなければ示す。  pyfltr: allow-comment"""
     text = message
     for line in result_lines(message):
         if line.startswith("正式原本:"):
@@ -154,10 +145,6 @@ def _missing_reader_check(message: str) -> str | None:
 
 
 def _missing_reader_fit_targets(session: SessionState, document: pathlib.Path, message: str) -> str | None:
-    """依頼した成果物のうち、返却のどこにも名前がないものを示す。  pyfltr: allow-comment
-
-    担当は写しの場所や相対パスでも書くため、依頼した集合の中で区別できる末尾だけを照合する。
-    """
     try:
         targets = reader_fit_targets(_current_named_input(session, document, "成果物"))
     except ActionableError, KeyError, ValueError:
@@ -174,10 +161,6 @@ def _missing_reader_fit_targets(session: SessionState, document: pathlib.Path, m
 
 
 def _missing_renderings(session: SessionState, document: pathlib.Path, message: str) -> str | None:
-    """合格の返却に、保存したキャプチャーのない変更画面があれば示す。  pyfltr: allow-comment
-
-    番号の行がどこにもなければ、書き方の違いとみなして返却の全体から所在を探す。
-    """
     lines = message.replace("*", "").replace("`", "").splitlines()
     if not any(re.search(r"判定[:：]\s*合格", line) for line in lines):
         return None
@@ -222,9 +205,9 @@ def _head_matches(line: str, head: str) -> bool:
 
 
 def leading_head(line: str, heads: Iterable[str]) -> str | None:
-    """最終応答の1行目が示す見出しを返す。見出しの後にコロンと値を続けた行も見出しとして扱う。  pyfltr: allow-comment
-
+    """見出しの後にコロンと値を続けた行も見出しとして扱う。
     2026-12-15、agyの担当が`計画作成完了: <パス>`と書き、正常な相の報告が失敗と判定された。
+    pyfltr: allow-comment(判断の理由)
     """
     stripped = line.strip()
     return next((head for head in heads if _head_matches(stripped, head)), None)
@@ -248,10 +231,6 @@ def _current_named_input(session: SessionState, document: pathlib.Path, name: st
 
 
 def hold_invalid_result(session: SessionState, result: dict[str, Any], *, allow_hold: bool = True) -> bool:
-    """続きを求めるなら結果を保留して真を返す。
-
-    求めるのは1つの指示につき1回で、2回目からは注記を付けて渡す。  pyfltr: allow-comment
-    """
     reason = invalid_result_reason(session, result)
     if reason is None:
         if session.result_contract_recovery_consumed or not _needs_recheck(session, result):
@@ -280,6 +259,5 @@ def _needs_recheck(session: SessionState, result: dict[str, Any]) -> bool:
         (session.launch_kind == "explore" or role)
         and result.get("status") == "completed"
         and isinstance(message, str)
-        # 容量の区切りで交代する担当に、満杯に近い会話で作業を再開させない。  pyfltr: allow-comment
         and not reported_classifications(message) <= {CONTEXT_HANDOFF_CLASSIFICATION}
     )

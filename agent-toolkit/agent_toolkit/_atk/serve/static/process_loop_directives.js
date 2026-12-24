@@ -3,7 +3,6 @@ import {writeRequest} from "./write_request.js";
 import {createCurrentRead} from "./current_read.js";
 import {keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
 
-// pyfltr: allow-comment process-loop画面の「指示」。続けて守る指示と、レーンの段取りを見せる。
 const directivesButton = document.getElementById("process-loop-directives-button");
 const directivesState = document.getElementById("process-loop-directives-state");
 const directivesResult = document.getElementById("process-loop-directives-result");
@@ -54,7 +53,6 @@ async function releaseKeptDirective(id, button) {
       return;
     }
     setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${data.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
-    // pyfltr: allow-comment 届いて一覧から外れるまで行は残るため、二重に送らせない。
     setBusy(button, false);
     button.setAttribute("aria-disabled", "true");
     directivesResult.focus();

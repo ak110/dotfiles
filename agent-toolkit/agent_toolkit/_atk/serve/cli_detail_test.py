@@ -14,7 +14,6 @@ from agent_toolkit._testing.serve_support import _write_detail_entry, _write_rep
 
 
 def test_detail_preserves_frontmatter_as_strict_json_values(tmp_path: pathlib.Path) -> None:
-    """詳細APIはfrontmatterの入れ子値とYAML固有型を厳格JSON互換値へ変換する。"""
     _write_detail_entry(
         tmp_path,
         "---\n"

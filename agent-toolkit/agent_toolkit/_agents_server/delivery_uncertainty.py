@@ -2,7 +2,6 @@ from __future__ import annotations
 
 DEFAULT_KILL_TIMEOUT = 270.0
 DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
-"""`send_message`の`timeout`の既定値（秒）。依存の無い転送側も使うため本モジュールが持つ。  pyfltr: allow-comment"""
 
 
 def send_message_uncertain_action(delivery_id: str | None = None, session_id: str | None = None) -> str:

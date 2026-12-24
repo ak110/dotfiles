@@ -1,5 +1,3 @@
-"""`_agents_server/manager_resume.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +34,6 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.rejection import Check
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 from agent_toolkit._testing import agents_wait_support, legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -57,7 +53,6 @@ async def test_auto_resume_delivery_failure_terminates_as_failed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """自動再開の配送失敗を保留本文と復旧情報付きの失敗として返す。"""
     _publish_recovered_session(monkeypatch, tmp_path, "child-terminal", "completed")
     async with server_manager.AgentsServerManager() as manager:
         backend = FakeBackend(manager.sessions, "codex")
@@ -122,7 +117,6 @@ async def _delegate_with_child_writer(
 async def test_wait_delivers_final_body_without_consuming_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, child_finished: bool
 ) -> None:
-    """普通の最終本文を上流へ返しても、子の結果は元の所有者が回収できる。"""
     async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
         child = state.SessionState("grandchild", str(tmp_path), engine="claude", launch_kind="explore")
         child_writer.sessions[child.session_id] = child
@@ -171,7 +165,6 @@ async def test_wait_delivers_child_session_result_without_kill(
 
         pending = await manager_conversation.wait(manager, once=True)
 
-        # 子sessionの終了を観測した待機が、killを伴わずに継続指示を1回配送する。
         assert pending["status"] == "running"
         assert backend.send_calls == 1
 
@@ -192,7 +185,6 @@ async def test_child_collected_early_is_not_redelivered_and_remaining_child_resu
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """先に終了した子を同じturnの待機で回収した後、残る子の終了で1回だけ再開し、回収済みの子を再び示さない。"""
     async with _delegate_with_child_writer(monkeypatch, tmp_path) as (manager, backend, delegate, child_writer):
         children = {}
         for name in ("child-early", "child-late"):
@@ -705,7 +697,6 @@ async def test_send_message_resumes_stopped_session(
 
 @pytest.mark.asyncio
 async def test_resume_rejects_cwd_where_plugin_commands_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """終了済みsessionの再開でも、起動コマンドが失敗する作業ディレクトリでは委譲先を再開しない。"""
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("saved-session", str(tmp_path), engine="codex", turn_seq=1)
         _complete(session, message="前のturn")
@@ -756,7 +747,6 @@ async def test_child_collected_by_background_agents_wait_is_not_unobserved(
     status: str,
     expected_unobserved: list[str] | None,
 ) -> None:
-    """登録簿と終了時の結果ファイルが消えた後も、背景待機の出力ファイルに終了行がある孫sessionは未観測にしない。"""
     async with server_manager.AgentsServerManager() as manager:
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude")
         parent.live_child_session_ids.add("child-session")
@@ -783,11 +773,6 @@ async def test_child_collected_by_background_agents_wait_is_not_unobserved(
 async def test_child_set_updated_during_resolution_does_not_abort_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """孫sessionの照会中に追跡集合が更新されても、待機の前進が例外で止まらない。
-
-    照会の`await`の間に委譲先の出力の追跡が同じ集合へ孫sessionを加えると、集合を直接回す実装は
-    `RuntimeError: Set changed size during iteration`で終わり、待機中の全担当を巻き込む。
-    """
     async with server_manager.AgentsServerManager() as manager:
         parent = state.SessionState("parent-session", str(tmp_path), engine="claude")
         parent.live_child_session_ids.add("child-a")

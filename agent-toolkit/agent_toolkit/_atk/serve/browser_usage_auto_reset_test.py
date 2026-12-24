@@ -1,5 +1,3 @@
-"""設定画面で、リセット権の在庫によらず`codex_auto_reset`をONにできる。  pyfltr: allow-comment"""
-
 import copy
 import hashlib
 import json

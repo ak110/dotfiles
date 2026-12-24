@@ -1,9 +1,3 @@
-"""Windowsの回収失敗時の保持PIDを診断する。  pyfltr: allow-comment
-
-取得不能は状態とAPIのエラー番号で表し、保持PIDの空集合と区別する。
-汎用の削除処理や回収対象には介入しない。
-"""
-
 import ctypes
 import datetime
 import json
@@ -16,14 +10,13 @@ from agent_toolkit._common import process_scan
 
 
 class _IoStatusBlock(ctypes.Structure):
-    # StatusとPointerのunionはpointer幅。InformationはULONG_PTR。
     _fields_ = [("status", ctypes.c_void_p), ("information", ctypes.c_size_t)]
 
 
 class _ProcessIdsUsingFile(ctypes.Structure):
     # https://raw.githubusercontent.com/winsiderss/systeminformer/master/phnt/include/ntioapi.h
     # FILE_PROCESS_IDS_USING_FILE_INFORMATIONはULONGとHANDLE配列。
-    # HANDLE配列の先頭には64bit環境でalignment paddingがある。
+    # HANDLE配列の先頭には64bit環境でalignment paddingがある。 pyfltr: allow-comment(外部制約)
     _fields_ = [("count", ctypes.c_uint32), ("pids", ctypes.c_void_p * 1)]
 
 
@@ -52,15 +45,13 @@ def file_holders(path: pathlib.Path) -> dict[str, Any]:
         ctypes.c_int,
     ]
     native.NtQueryInformationFile.restype = ctypes.c_int32
-    # 属性照会のみを要求し、共有read/write/deleteを許可する。BACKUP_SEMANTICSでディレクトリも開く。
     handle = kernel.CreateFileW(str(path), 0x80, 0x7, None, 3, 0x02000000, None)
     if handle == ctypes.c_void_p(-1).value:
         return {"state": "unavailable", "api": "CreateFileW", "winerror": ctypes.get_last_error()}
     try:
         buffer = ctypes.create_string_buffer(1024 * 1024)
         status_block = _IoStatusBlock()
-        # FILE_INFORMATION_CLASSのFileProcessIdsUsingFileInformationは47。
-        # https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ne-wdm-_file_information_class
+        # FILE_INFORMATION_CLASSのFileProcessIdsUsingFileInformationは47。 pyfltr: allow-comment(外部制約)
         status = native.NtQueryInformationFile(handle, ctypes.byref(status_block), buffer, len(buffer), 47)
         if status < 0:
             return {"state": "unavailable", "api": "NtQueryInformationFile", "ntstatus": f"0x{status & 0xFFFFFFFF:08x}"}
@@ -90,7 +81,6 @@ def report_cleanup_failure(
     before: list[dict[str, int | float | str]],
     after: list[dict[str, int | float | str]],
 ) -> None:
-    """原因鎖の失敗パスだけを診断し、診断自身の例外で元の失敗を置き換えない。"""
     if sys.platform != "win32":
         return
     next_action = (

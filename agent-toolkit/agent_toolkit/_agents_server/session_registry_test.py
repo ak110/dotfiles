@@ -1,5 +1,3 @@
-# テストでは状態ディレクトリ解決の内部境界を差し替える。
-
 import datetime
 import json
 import pathlib
@@ -203,10 +201,6 @@ def test_running_record_with_live_process_or_without_identity_stays_running(reco
 def test_handoff_claim_allows_one_successor_and_survives_republish_and_release(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """前任ごとの後任の予約・確定を、公開と解放で登録を置き換えても保つ。  pyfltr: allow-comment
-
-    未起動の失敗は予約を外して次の起動を許す。
-    """
     assert subject.claim_handoff("unregistered", state_root=tmp_path) == ("unregistered", None)
     legacy_registry.publish(
         "predecessor", state=legacy_registry.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path
@@ -228,7 +222,6 @@ def test_handoff_claim_allows_one_successor_and_survives_republish_and_release(
     legacy_registry.release("predecessor", reason="stopped", state_root=tmp_path)
     assert subject.handoff_successor("predecessor", state_root=tmp_path) == "successor"
 
-    # pyfltr: allow-comment -- 予約したプロセスが消えた予約は、次の要求が取り直せる。
     legacy_registry.publish(
         "orphaned", state=legacy_registry.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path
     )

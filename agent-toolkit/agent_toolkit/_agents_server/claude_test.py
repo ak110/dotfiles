@@ -1,9 +1,5 @@
-"""claudeの基本動作の契約を検証する。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import pathlib
 import sys
@@ -46,7 +42,6 @@ async def _until(condition: Callable[[], bool]) -> None:
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_records_the_cli_process(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """担当の状態は、SDKの転送が起動したClaude CLIの識別を持つ。  pyfltr: allow-comment"""
     options = SimpleNamespace(system_prompt={"type": "preset", "preset": "claude_code"})
     with late_descendant.held_process(tmp_path) as process:
         child = session_registry.ProcessIdentity.of(process.pid)
@@ -63,7 +58,6 @@ async def test_claude_start_records_the_cli_process(monkeypatch: pytest.MonkeyPa
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_result_wait_and_reply(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """Claudeのinit、結果の受信、終了後のreplyを1つの長命タスクで処理する。"""
     client = FakeClaudeClient(
         [
             [SystemMessage("claude-session"), AssistantMessage("途中経過"), ResultMessage("状態: completed\n結果: Claude結果")],
@@ -126,7 +120,6 @@ async def test_claude_kill_uses_owner_task_interrupt_and_maps_terminal_reason(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Claudeのkillは所有タスクからinterruptを呼び、中断理由を状態へ写像する。"""
     client = InterruptAwareClaudeClient()
     async with (
         server_manager.AgentsServerManager() as manager,
@@ -154,7 +147,6 @@ async def test_claude_kill_uses_owner_task_interrupt_and_maps_terminal_reason(
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """旧poll期限を過ぎてもstreamを維持し、解放後の結果を返す。"""
     client = DelayedClaudeClient(
         [[SystemMessage("claude-delayed"), AssistantMessage("途中"), ResultMessage("状態: completed\n結果: 完了")]]
     )
@@ -185,7 +177,6 @@ async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.Mon
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_returns_on_message_start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """APIの応答開始を受信した時点で、完成したメッセージを待たずに`start`の可用性待機を終える。"""
     response, _elapsed, observed = await _start_claude_until_available(
         monkeypatch, tmp_path, [SystemMessage("claude-streaming"), StreamEvent("message_start")], 5.0
     )
@@ -197,7 +188,6 @@ async def test_claude_start_returns_on_message_start(monkeypatch: pytest.MonkeyP
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_ignores_non_start_stream_events(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """応答開始以外の部分出力とAPI失敗のメッセージでは、可用性待機を上限まで続ける。"""
     messages = [
         SystemMessage("claude-unstarted"),
         StreamEvent("content_block_delta"),
@@ -213,7 +203,6 @@ async def test_claude_start_ignores_non_start_stream_events(monkeypatch: pytest.
 @pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_concatenates_multiple_text_blocks(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """Claudeの複数TextBlockを改行区切りで連結して進捗へ保持する。"""
     assistant_message = AssistantMessage("一")
     assistant_message.content = MultipleBlockAssistantMessage("一", "二").content
     client = FakeClaudeClient(
@@ -244,7 +233,6 @@ async def test_claude_task_exception_disconnects_and_retains_failure(
         assert client.disconnected is True
         assert sessions[session.session_id] is session
         assert session.status == "failed"
-        # 初期化の完了後の失敗は、原因の特定に要する診断を終了時の結果へ添える。
         assert session.error["message"] == "stream failed"
         assert set(session.error) == {"message", "engine", "model", "stderr", "childPid", "debugFile"}
         assert session.error["engine"] == "claude"
@@ -283,7 +271,6 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """保持期限経過時にSDKを切断し、未回収結果を伴う再開状態を退避する。"""
     monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.01)
     client = FakeClaudeClient([[SystemMessage("claude-expired"), ResultMessage("状態: completed\n結果: 完了")]])
     sessions: dict[str, state.SessionState] = {}

@@ -66,7 +66,6 @@ def _add_cell_options(parser: argparse.ArgumentParser, option: str, description:
 
 
 def _read_cell_file(option: str, raw_path: str) -> str:
-    """セル本文を記載したファイルをUTF-8で読む。"""
     path = Path(raw_path).expanduser()
     try:
         return path.read_text(encoding="utf-8")
@@ -100,7 +99,6 @@ def _required_value(args: argparse.Namespace, option: str) -> str:
 
 
 def _read_add_items(raw_path: str, round_value: str, track: str) -> list[list[str]]:
-    """UTF-8 JSON配列の指摘本文とレベルを、共通round・trackの行へ変換する。"""
     guidance = "--items-fileへlocation・issueを必須とし、levelを省略できる非空JSON配列をUTF-8で保存して指定する"
     try:
         items = json.loads(_read_cell_file("--items-file", raw_path))

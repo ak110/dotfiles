@@ -66,7 +66,6 @@ class ManagerSend(manager_start.ManagerStart):
         new_assignment: bool = False,
         excludes_admission_wait: bool = False,
     ) -> dict[str, Any]:
-        """`excludes_admission_wait`は、起動枠を待つ時間を`timeout`に数えない。  pyfltr: allow-comment"""
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise delivery_class.mark(
                 ActionableError(
@@ -255,7 +254,6 @@ class ManagerSend(manager_start.ManagerStart):
             return False
         previous_head = (expected.get("engine"), expected.get("model"), expected.get("effort"))
         quota = current.preferred_codex_quota if reason == "usage_limit" and previous_head[0] == "codex" else None
-        # 起動側の先頭と現在の役割の先頭が違う場合も、応答の実観測を要する。 pyfltr: allow-comment
         codex_fallback = current.model_type == "orchestrate" and current.launch_kind == "delegate" and current.engine == "codex"
         match_previous_head = reason != "preferred"
         observations = (
@@ -313,7 +311,6 @@ class ManagerSend(manager_start.ManagerStart):
         *,
         resuming: SessionState | SessionResumeState | None = None,
     ) -> manager_types.Delivered:
-        """終えたレーン担当の再開は、同じレーンで別の担当が動いていない時だけ配送する。  pyfltr: allow-comment"""
         if resuming is None:
             return await self._deliver_reply(session_id, prompt)
         try:

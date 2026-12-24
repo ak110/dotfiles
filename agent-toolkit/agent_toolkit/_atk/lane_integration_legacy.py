@@ -1,9 +1,3 @@
-"""統合の入力をJSON（manifest）で受け取っていた版が途中まで進めた統合を、最後まで終えるための読み取り。
-
-2026-12-23より前の版が書いた記録だけに使う。その記録を持つレーンが残っていなければ、このモジュールごと消せる。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -33,7 +27,6 @@ def _treatment(row: dict[str, typing.Any], processed: typing.Container[str]) -> 
 
 
 def convert(state: typing.Mapping[str, typing.Any] | None) -> None:
-    """保存した入力のmanifestを、WIごとの扱いへ置き換える。argvは保存した通りに実行するために残す。  pyfltr: allow-comment"""
     saved = (state or {}).get("input")
     if not isinstance(saved, dict) or not isinstance(manifest := saved.get("manifest"), dict):
         return
@@ -51,7 +44,6 @@ def convert(state: typing.Mapping[str, typing.Any] | None) -> None:
 
 
 def commands(record: dict[str, typing.Any], state: dict[str, typing.Any], row: Row) -> list[list[str]]:
-    """保存したargvの参照を確定値へ置き換え、消えた版の起動部分を今の版へ置き換える。  pyfltr: allow-comment"""
     values = {
         "integrated_head_short": _lane_records.git(
             pathlib.Path(state["input"]["target"]), "rev-parse", "--short=7", state["integrated_head"]

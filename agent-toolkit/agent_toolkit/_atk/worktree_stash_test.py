@@ -1,5 +1,3 @@
-"""`atk worktree-stash`の共有stash排他と退避refの契約を検証する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -147,7 +145,6 @@ def test_existing_stash_is_preserved(tmp_path: pathlib.Path) -> None:
 
 
 def test_save_accepts_an_intent_to_add_file(tmp_path: pathlib.Path) -> None:
-    """`git add -N`のファイルがあっても、ほかの変更とともに退避して戻せる。  pyfltr: allow-comment"""
     repo = _make_repository(tmp_path)
     (repo / "state.txt").write_text("changed\n", encoding="utf-8")
     (repo / "日本語 [a].txt").write_text("intent\n", encoding="utf-8")
@@ -163,7 +160,6 @@ def test_save_accepts_an_intent_to_add_file(tmp_path: pathlib.Path) -> None:
 
 
 def test_failed_save_does_not_offer_an_unrelated_stash(tmp_path: pathlib.Path) -> None:
-    """競合が残っていて退避できない時、前からある別の退避を復元先として案内しない。  pyfltr: allow-comment"""
     repo = _make_repository(tmp_path)
     (repo / "state.txt").write_text("stashed\n", encoding="utf-8")
     git_repository.run_git(repo, "stash", "push")
@@ -288,7 +284,6 @@ def test_save_that_cannot_be_recorded_leaves_the_worktree(
 
 
 def test_fixed_lock_file_is_reused(tmp_path: pathlib.Path) -> None:
-    """固定ロックファイルを削除せず、次回の排他取得へ再利用する。"""
     _repo, first, _second = _make_worktrees(tmp_path)
     _make_changes(first, "first")
     common = pathlib.Path(git_repository.run_git(first, "rev-parse", "--git-common-dir").stdout.strip()).resolve()
@@ -302,7 +297,6 @@ def test_fixed_lock_file_is_reused(tmp_path: pathlib.Path) -> None:
 
 
 def test_drop_removes_only_the_selected_worktree_ref(tmp_path: pathlib.Path) -> None:
-    """dropは選択したrefの現行OIDだけを固定ロック下で削除する。"""
     _repo, first, second = _make_worktrees(tmp_path)
     _make_changes(first, "first")
     _make_changes(second, "second")
@@ -323,7 +317,6 @@ def test_drop_uses_the_oid_observed_under_the_lock(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ref削除はロック取得後に読んだOIDをupdate-refの旧値へ渡す。"""
     worktree = _make_repository(tmp_path)
     _make_changes(worktree, "saved")
     ref = "refs/worktree/drop-target"
@@ -343,7 +336,6 @@ def test_drop_uses_the_oid_observed_under_the_lock(
 
 
 def test_drop_removes_shared_stash_by_identifier(tmp_path: pathlib.Path) -> None:
-    """共有stashの回収にも同じ削除処理を使い、固定ロックの保持中に削除する。"""
     repo = _make_repository(tmp_path)
     (repo / "untracked.txt").write_text("temporary\n", encoding="utf-8")
     git_repository.run_git(repo, "stash", "push", "--include-untracked")
@@ -388,7 +380,6 @@ def test_drop_partial_failure_can_retry_without_losing_protection(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """共有保護の回収失敗後もGCから守り、同じ識別子で再試行できる。"""
     repo, first, second = _make_worktrees(tmp_path)
     (repo / "existing.txt").write_text("existing\n", encoding="utf-8")
     git_repository.run_git(repo, "stash", "push", "--include-untracked")

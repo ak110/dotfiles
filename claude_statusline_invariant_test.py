@@ -1,11 +1,3 @@
-"""statusline（`rust/claude-statusline/`）が他の領域と共有する契約の一致を検証する。
-
-- agent-toolkitが読む古い状態ファイルの版・期限・キー・状態ディレクトリの構成が、
-  Rust側のテストも読むfixture`rust/claude-statusline/testdata/agents_server_state.json`と一致する
-- `release-statusline.yaml`が公開する配布物の名前が、`pytools/_internal/setup_statusline_binary.py`の取得する名前と一致する
-pyfltr: allow-comment
-"""
-
 import json
 import pathlib
 import shlex
@@ -26,7 +18,6 @@ _RELEASE_WORKFLOW = _ROOT / ".github" / "workflows" / "release-statusline.yaml"
 
 @pytest.mark.asyncio
 async def test_status_file_matches_state_fixture(tmp_path: pathlib.Path) -> None:
-    """古い状態ファイルの版・期限・キーが、statuslineと共有するfixtureと一致する。  pyfltr: allow-comment"""
     contract = json.loads(_STATE_CONTRACT.read_text(encoding="utf-8"))
     example = contract["example"]["sessions"][0]
     session = state.SessionState(example["session_id"], str(tmp_path))
@@ -108,6 +99,5 @@ def test_statusline_release_consumes_attested_artifacts_from_triggering_ci() -> 
     assert download["pattern"] == "statusline-release-*"
     assert download["merge-multiple"] is True
     assert release["permissions"] == {"actions": "read", "contents": "write"}
-    # masterを追跡するホストは公開済みの配布物を名指しで取得するため、公開後に置き換えない。  pyfltr: allow-comment
     assert "--clobber" not in release["steps"][-1]["run"]
     assert workflow[True]["workflow_run"]["branches"] == ["release/**"]

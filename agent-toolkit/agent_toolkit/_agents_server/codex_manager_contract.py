@@ -1,5 +1,3 @@
-"""Codex managerの責務間で共有する静的な型契約。実行時の継承と状態はAppServerManagerが持つ。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,8 +24,6 @@ if typing.TYPE_CHECKING:
 
 
 class CodexManager(typing.Protocol):
-    """Codexの責務別mixinが参照する合成先の共有状態とメソッド。"""
-
     _clients: dict[str, JsonRpcProcess]
     _unassigned_clients: dict[int, JsonRpcProcess]
     _background_tasks: set[asyncio.Task[None]]

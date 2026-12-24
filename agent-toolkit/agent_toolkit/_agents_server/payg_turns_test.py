@@ -292,7 +292,6 @@ async def _running_session(
 async def test_failed_payg_turn_delivers_the_failure_reason(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """仮計上中に失敗した担当の理由を、ログと委譲元が受け取る結果の両方へ載せる。 pyfltr: allow-comment"""
     _budget(monkeypatch, 100.0)
     session = await _running_session("claude", True, tmp_path, monkeypatch)
     identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
@@ -311,7 +310,6 @@ async def test_failed_payg_turn_delivers_the_failure_reason(
 
 @pytest.fixture(name="charged")
 def _charged_fixture(monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending) -> payg_spending.Spending:
-    """終了を記録した仮計上だけが、精算で実績3ドルへ置き換わる財布。  pyfltr: allow-comment"""
     _budget(monkeypatch, 100.0)
     monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {datetime.date(2026, 12, 6): 3.0})
     monkeypatch.setattr(claude.claude_connection, "outside_order", lambda *_args: False)
@@ -345,7 +343,6 @@ async def _follow_up(
     session: state.SessionState,
     child_delivery: ChildCompletionDelivery | None = None,
 ) -> str:
-    """呼び出し元と所有タスクの処理を通して、終了した会話か待機中の会話へ1件追送する。  pyfltr: allow-comment"""
     channel = claude._CommandChannel()
     backend.sessions[session.session_id] = session
     backend._channels[session.session_id] = channel
@@ -404,9 +401,7 @@ async def test_claude_follow_up_returned_to_wait_stays_reserved_until_the_held_r
 async def test_claude_child_completion_delivery_closes_the_reservation(
     tmp_path, monkeypatch, charged, outcome, delivery, status, phase
 ) -> None:
-    """子の完了通知を送れなかった仮計上は取り消し、送達不明の仮計上は実績で精算する。  pyfltr: allow-comment"""
     session = _claude_session(tmp_path, held=True)
-    # 2回目の未送信として扱い、待機へ戻さずに会話を失敗で終える。  pyfltr: allow-comment
     session.claude_child_resume_retry_turn = session.turn_seq
     held = resume_waits.HeldTurn.capture(session)
     assert held is not None
@@ -434,7 +429,6 @@ async def test_claude_child_completion_delivery_closes_the_reservation(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sending", [False, True])
 async def test_claude_cancelled_wait_leaves_the_reservation_to_the_owner(tmp_path, monkeypatch, charged, sending) -> None:
-    """追送の待機だけを打ち切っても、所有タスクが送ったturnの仮計上は残り、送らなければ取り消される。  pyfltr: allow-comment"""
     session = _claude_session(tmp_path)
     reached, resume = asyncio.Event(), asyncio.Event()
 
@@ -552,7 +546,6 @@ async def test_codex_rejected_start_releases_the_reservation(tmp_path, monkeypat
 async def test_codex_follow_up_to_a_waiting_session_stays_reserved_until_its_turn_ends(
     tmp_path, monkeypatch, charged, finalized_first, lost, found, expected
 ) -> None:
-    """`turn/start`の応答を待つ間に監視が旧結果を確定しても、新しいturnの仮計上は閉じない。  pyfltr: allow-comment"""
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", -1)
     client = _TierClient()
     original = client.request
@@ -592,10 +585,6 @@ async def test_codex_follow_up_to_a_waiting_session_stays_reserved_until_its_tur
 def test_payg_turn_failure_before_output_is_judged_per_turn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, earlier_output: bool, output_in_turn: bool, expected: str
 ) -> None:
-    """20261216-013328-001の反映内容9: 従量課金のturnの中で出力の前に失敗したかで区分する。
-
-    前のturnに出力があっても、このturnの出力だけを見る。  pyfltr: allow-comment
-    """
     ended: list[str] = []
 
     class _Recorder:

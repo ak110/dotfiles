@@ -16,19 +16,16 @@ from pytools._internal import cleanup_paths, removal_registry, removal_registry_
     ],
 )
 def test_expiry_date_adds_calendar_months(registered: datetime.date, expected: datetime.date) -> None:
-    """期限は暦の月で数え、同じ日が無い月では月末とする。"""
     assert removal_registry.expiry_date(registered) == expected
 
 
 def test_entry_expires_only_after_expiry_date() -> None:
-    """期限日当日は期限内で、翌日から期限切れとなる。"""
     entry = removal_registry.Registered("x", datetime.date(2026, 4, 8))
     assert not removal_registry.is_expired(entry, datetime.date(2026, 10, 8))
     assert removal_registry.is_expired(entry, datetime.date(2026, 10, 9))
 
 
 def test_due_report_names_expired_and_near_entries_with_action() -> None:
-    """期限切れと期限まで14日以内の項目を、表名・登録日・表から外す対処とともに報告する。"""
     today = datetime.date(2026, 11, 7)
     current = removal_registry.Registered("current", datetime.date(2026, 5, 22))
     near = removal_registry.Registered("near", datetime.date(2026, 5, 21))
@@ -43,7 +40,6 @@ def test_due_report_names_expired_and_near_entries_with_action() -> None:
 
 
 def test_due_report_is_empty_when_all_entries_are_before_notice() -> None:
-    """期限の15日以上前の項目だけなら報告は空である。"""
     today = datetime.date(2026, 10, 7)
     entries = [removal_registry.Registered("a", datetime.date(2026, 4, 22)), removal_registry.Registered("b", today)]
     assert not removal_registry.due_report({"_TABLE": entries}, today)

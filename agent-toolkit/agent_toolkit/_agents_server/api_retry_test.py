@@ -1,6 +1,3 @@
-"""turn内の再試行通知を受け取り、MCPとCLIの公開応答に同じエラーが出ることを確かめる。"""
-
-# 状態ファイルと通知処理を同じ受信列から検証する。
 import argparse
 import asyncio
 import datetime
@@ -34,8 +31,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 class _RetryClient(FakeClaudeClient):
-    """通知を受信し終えた時点で同期し、streamの終了を検証側が所有する。"""
-
     def __init__(self, messages: list[Any]):
         super().__init__([messages])
         self.received = asyncio.Event()
@@ -169,7 +164,6 @@ async def test_claude_retry_receive_and_public_projection(tmp_path, monkeypatch,
 @pytest.mark.parametrize("info,status", [("serverOverloaded", None), ({"httpConnectionFailed": {"httpStatusCode": 503}}, 503)])
 @pytest.mark.asyncio
 async def test_codex_retry_turn_and_activity_projection(tmp_path, monkeypatch, capsys, info, status, activity):
-    """Codexの再試行を対応turnへ記録し、モデル活動とturn終了で解除する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session = state.SessionState("retry-session", str(tmp_path), engine="codex", turn_id="turn-1", status="running")
     async with manager.AgentsServerManager() as owner, codex.AppServerManager(owner.sessions, owner._condition) as backend:

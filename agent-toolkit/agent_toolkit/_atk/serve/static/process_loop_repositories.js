@@ -2,7 +2,8 @@ import {identifierElement, orderedRepositories, repositoryShortName, loadingStat
 import {createCurrentRead} from "./current_read.js";
 import {UNKNOWN, keptFor, readPlace, tabTops} from "./process_loop_places.js";
 
-// pyfltr: allow-comment ワークアイテム画面の一覧の上にある件数（wi_list.js）と同じ名前・順・数え方にする。並びはindex.htmlの表の列と合わせる。
+// ワークアイテム画面の一覧の上にある件数（`wi_list.js`）と同じ名前・順・数え方にする。
+// 並びは`index.html`の表の列と合わせる。 pyfltr: allow-comment(連動先)
 const REPOSITORY_COUNTS = ["unstarted", "waiting", "processing"];
 const LANE_STATE_LABELS = {"担当が動作中": "動作中"};
 const repositoriesState = document.getElementById("process-loop-repositories-state");
@@ -18,7 +19,6 @@ function tableCell(tag, role, ...children) {
   return cell;
 }
 
-// pyfltr: allow-comment 0件は空欄に見せ、件数のある所が目立つようにする。
 function countCell(count) {
   if (count !== 0) return tableCell("td", "cell", String(count));
   const zero = document.createElement("span");
@@ -53,7 +53,6 @@ function renderRepositories(rows) {
   repositoryRows.replaceChildren(...listed.map(row => {
     const line = document.createElement("tr");
     line.setAttribute("role", "row");
-    // pyfltr: allow-comment 短い名前が重なる別のリポジトリは、見分けられるよう識別子で示す。
     const shared = listed.some(other => other.repo !== row.repo && shortName(other) === shortName(row));
     const name = shared ? row.repo : shortName(row);
     const heading = tableCell("th", "rowheader", identifierElement(row.branch === null ? name : `${name}（${row.branch}）`));
@@ -75,7 +74,6 @@ export function repositoriesUnavailable(host) {
 }
 
 function applyRepositories(data) {
-  // pyfltr: allow-comment 取得に失敗した後は、同じ内容が返っても失敗の文を消す。
   repositoriesState.hidden = data.repositories.length > 0;
   repositoriesState.textContent = data.repositories.length ? "" : "process-loopの対象のリポジトリはありません。";
   const key = JSON.stringify(data.repositories);
@@ -85,7 +83,6 @@ function applyRepositories(data) {
 }
 
 const repositoriesRead = createCurrentRead({
-  // pyfltr: allow-comment 知らせがなければ読み直さないため、裏で先に読んでいる応答に相乗りせず、最新を読む。
   read: (host, {signal}) => readPlace("repositories", host, {signal, fresh: true}),
   show: data => {
     if (data.state === "reading") return;
@@ -95,7 +92,6 @@ const repositoriesRead = createCurrentRead({
   refuse: () => repositoriesUnavailable(repositoriesRead.target),
 });
 
-// pyfltr: allow-comment 件数はserveが集計し、変わった時に知らせる（changed）。知らせのない更新では、読めていない時だけ読む。
 export function refreshRepositories(host, changed = false) {
   if (repositoriesRead.target === host) {
     if (changed || !(repositoriesCurrent || repositoriesRead.reading)) void repositoriesRead.refresh();

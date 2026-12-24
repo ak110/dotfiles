@@ -60,10 +60,6 @@ class ReplyNotice(TypedDict):
 def continuation_notices(
     host_session_id: str | None, targets: set[str], state_root: pathlib.Path | None, runner_agents: Mapping[str, bool]
 ) -> list[ReplyNotice]:
-    """結果を受け取った後、返答を待っている担当を知らせる。  pyfltr: allow-comment
-
-    `runner_agents`は`agents_db.receivable`の答えで、runnerの担当の届け先と受け取りはこれだけで決める。
-    """
     if host_session_id is None:
         return []
     tracked = session_state.read_state(host_session_id).get("agents_server_sessions")

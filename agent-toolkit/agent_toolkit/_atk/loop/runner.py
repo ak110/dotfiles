@@ -1,4 +1,4 @@
-"""process-loopのスーパーバイザー（`atk wi process-loop run`）の常駐プロセス。  pyfltr: allow-comment
+"""process-loopのスーパーバイザー（`atk wi process-loop run`）の常駐プロセス。
 
 スーパーバイザーはオーケストレーターのセッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop.md`）。
 記録は状態領域の`process-loop/supervisor/`に置く。旧スケジューラーの記録（`process-loop/`直下）は、起動時に`scheduler_id`だけを移して消す（`retention.py`）。
@@ -12,6 +12,7 @@
 スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
 POSIXでは起動し直し先をuvを経由しない起動器（`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
 通常のランチャー（`scripts/atk`）は`uv run`を親として残すため、起動し直しのたびにuvが入れ子で増えるからである。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -69,12 +70,10 @@ _ROOT = children.PLUGIN_ROOT
 _RESTART_LOCK_SECONDS = 30.0
 _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
-"""契機が無い時にオーケストレーターの状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
 
 
 def _claim_publishers() -> None:
-    """起動時と巡回先の追加後に、未設定の公開担当だけを登録する。  pyfltr: allow-comment"""
     try:
         targets = publication_scope.repositories()
     except (OSError, ValueError, RuntimeError) as error:
@@ -97,12 +96,11 @@ def root() -> pathlib.Path:
 
 
 def generation(plugin_root: pathlib.Path) -> str:
-    """配布物の世代。実行時に読むファイルの内容と依存の固定内容（launch.py.lock）から決める。
-
-    hook・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのファイルを比べる。
-    版番号は含めない。公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。
-    公開中の配布物で動くときは、配布物のディレクトリが不変なので値も変わらない。
-    `step`へ渡し、後任が読み込む配布物の変化を表す。  pyfltr: allow-comment
+    """hook・MCPの設定・画面の資産・スキルの資料も後任へ届けるため、試験と試験補助（`_testing/`）を除く全てのフ
+    ァイルを比べる。
+    版番号は含めない。
+    公開のたびに版だけが変わり内容が同じ配布物でも交代させていたため、`plugin.json`は`version`を除いて比べる。
+    pyfltr: allow-comment(判断の理由)
     """
     files = sorted(
         path
@@ -137,11 +135,8 @@ def _without_version(path: pathlib.Path) -> bytes:
 
 
 def published_root(running: pathlib.Path) -> pathlib.Path | None:
-    """公開中の配布物のagent-toolkitのroot。求められなければNone。  pyfltr: allow-comment
-
-    作業ツリー（`<dotfiles>/agent-toolkit`）と配布物（`<dotfiles>/.local-plugin-marketplace/releases/<ID>/agent-toolkit`）の
-    どちらで動いていても、同じ`marketplace.json`の`source`から求める。
-    `pytools/_internal/local_plugin_release.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので小さく持つ。
+    """`pytools/_internal/local_plugin_release.py`の`marketplace_plugin_root`と同じ読み方で、別パッケージなので
+    小さく持つ。 pyfltr: allow-comment(連動先)
     """
     parents = running.parents
     if len(parents) > 2 and parents[1].name == _RELEASES and parents[2].name == LOCAL_MARKETPLACE:
@@ -164,11 +159,6 @@ def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
 
 
 def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
-    """起動し直し先のroot。起動し直さないならNone。  pyfltr: allow-comment
-
-    公開中の配布物が求まれば、実行中のrootと異なるときだけその配布物へ移る（作業ツリーの変化を見ない）。
-    求まらない時と`launched_code`のときは、実行中のrootの世代が`current`から変わったら同じrootで起動し直す。
-    """
     if not launched_code and (published := published_root(running)) is not None:
         if published == running:
             return None
@@ -182,10 +172,9 @@ def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) 
 
 
 def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
-    """起動し直しの引数。起動器が依存の固定内容から依存環境を選び、未準備なら準備してから起動する。  pyfltr: allow-comment
-
-    POSIXでは起動器をPython本体で直接起動する。起動器は依存環境のPythonへ`execve`するので、PIDも祖先も変わらない。
+    """起動器は依存環境のPythonへ`execve`するので、PIDも祖先も変わらない。
     Windowsの`os.execv`は新しいプロセスを起こして今のプロセスを終えるため、親が残らず、通常のランチャーを使う。
+    pyfltr: allow-comment(外部制約)
     """
     if os.name == "nt":
         return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(plugin_root / "scripts" / "atk.cmd"), *arguments]
@@ -195,10 +184,8 @@ def restart_argv(plugin_root: pathlib.Path, arguments: list[str]) -> list[str]:
 
 
 def release_inherited_locks(fd_directory: pathlib.Path = pathlib.Path("/proc/self/fd")) -> None:
-    """起動器が継承させた依存環境の使用ロックを、起動し直し先へ持ち越さない。  pyfltr: allow-comment
-
-    起動し直し先の起動器は新しい世代の環境のロックを取り直すので、古い環境のロックを持ち越すと、
-    起動し直しのたびに記述子が増え、古い環境を回収できなくなる。記述子の参照先を読めないOSでは何もしない。
+    """起動し直し先の起動器は新しい世代の環境のロックを取り直すので、古い環境のロックを持ち越すと、起動し直しのたびに記
+    述子が増え、古い環境を回収できなくなる。 pyfltr: allow-comment(判断の理由)
     """
     try:
         entries = list(fd_directory.iterdir())
@@ -218,11 +205,6 @@ def _is_orchestrator(arguments: supervisor_records.LaunchArguments) -> TypeGuard
 
 
 class AgentsOperations:
-    """スーパーバイザーの操作をatkの子で行う。  pyfltr: allow-comment
-
-    呼出元の会話はスーパーバイザーの会話ID（`supervisor_id`）にする。
-    """
-
     def __init__(self, directory: pathlib.Path) -> None:
         self.directory = directory
         self.supervisor_id = ""
@@ -257,13 +239,8 @@ class AgentsOperations:
         return None
 
     def _submission(self, arguments: supervisor_records.LaunchArguments) -> supervisor_records.LaunchArguments:
-        """受け付けさせる引数。オーケストレーターの依頼には、この時点の状態を足す。  pyfltr: allow-comment
-
-        照会のたびに集めないよう、受付に記録がない時だけ呼ばれる。
-        """
         submission = arguments.copy()
         if _is_orchestrator(submission):
-            # boot_stateはsnapshotを通じてrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
             from agent_toolkit._atk.loop import boot_state  # noqa: PLC0415
             from agent_toolkit._atk.wi import provisional  # noqa: PLC0415
 
@@ -275,7 +252,6 @@ class AgentsOperations:
         return submission
 
     def stop(self, session_id: str) -> None:
-        # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
         for command in ("kill", "stop"):
             request: dict[str, object] = {"session_id": session_id}
             if command == "kill":
@@ -292,7 +268,7 @@ class AgentsOperations:
                 _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
     def release_predecessor(self, session_id: str) -> bool:
-        # 記録ごと消えた担当は、残る伝言もないため動き出さない。  # pyfltr: allow-comment
+        # 記録ごと消えた担当は、残る伝言もないため動き出さない。 pyfltr: allow-comment(判断の理由)
         inert = {session_registry.Phase.STOPPED, session_registry.Phase.MISSING}
         if session_registry.resolve(session_id).phase in inert:
             return True
@@ -301,7 +277,6 @@ class AgentsOperations:
 
     def take_over_children(self, predecessor: str) -> str | None:
         if agents_db.is_agent_id(predecessor):
-            # runnerで動くオーケストレーターの担当は、始めからスーパーバイザーに属す。  # pyfltr: allow-comment
             return None
         arguments = json.dumps({"predecessor_session_id": predecessor})
         try:
@@ -392,8 +367,7 @@ class AgentsOperations:
         if listed["errors"]:
             _report_failure(f"レーンの登録を読めないため、process-loop/lanes/の片付けを見送る: {listed['errors'][0]}")
             return None
-        # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
-        # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
+        # 表示番号は他のレーンが使い回すため照合に使わない。 pyfltr: allow-comment(判断の理由)
         return {str(item["record"]["lane"]) for item in listed["records"] if item["record"].get("lane")}
 
     def _command_path(self, ident: str, suffix: str) -> pathlib.Path:
@@ -415,7 +389,6 @@ class AgentsOperations:
                 stderr=subprocess.STDOUT,
             )
         self._commands[ident] = process
-        # 起動し直した後のスーパーバイザーも、子が動いているかを確かめられるようにする。  # pyfltr: allow-comment
         if (identity := ProcessIdentity.of(process.pid)) is not None:
             atomic_write(self._command_path(ident, "process"), json.dumps(identity.payload()))
 
@@ -429,7 +402,6 @@ class AgentsOperations:
         return identity if identity.exists() else None
 
     def command_result(self, ident: str) -> supervisor_records.CommandResult | supervisor_records.CommandState:
-        # 子は結果を書いてから終わるので、動いているかを先に確かめる。  # pyfltr: allow-comment
         running = self._command_process(ident) is not None
         try:
             value = json.loads(self._command_path(ident, "json").read_text(encoding="utf-8"))
@@ -480,7 +452,6 @@ class AgentsOperations:
 
 
 def _connection(session_id: str) -> str | None:
-    """会話の登録に残る接続の種別。従量課金の接続が止まり続けるかの判定に使う。  pyfltr: allow-comment"""
     record = session_registry.resolve(session_id).resume_info
     if record is None:
         return None
@@ -495,7 +466,6 @@ def _number(value: object) -> float | None:
 
 def run(*, launched_code: bool = False) -> int:
     if not launched_code and (published := published_root(_ROOT)) is not None and published != _ROOT:
-        # 作業ツリーなど公開中の配布物の外から起動したら、ロックを取る前に公開中の配布物へ移る。  # pyfltr: allow-comment
         print(f"公開中の配布物{published}で起動し直す（起動したコードは{_ROOT}）", flush=True)
         _execv(restart_argv(published, sys.argv[1:]))
     directory = root()
@@ -503,7 +473,8 @@ def run(*, launched_code: bool = False) -> int:
     lock = FileLock(directory / "run.lock")
     restarted = os.environ.pop(RESTARTED_ENV, None) is not None
     try:
-        # 起動し直しでは、前のプロセスがロックを手放すまで待つ（Windowsのexecvは新旧が一瞬重なる）。  # pyfltr: allow-comment
+        # 起動し直しでは、前のプロセスがロックを手放すまで待つ（Windowsのexecvは新旧が一瞬重なる）。
+        # pyfltr: allow-comment(外部制約)
         lock.acquire(timeout=_RESTART_LOCK_SECONDS if restarted else 0)
     except Timeout:
         pid = (read_heartbeat(directory) or {}).get("pid", "不明")
@@ -511,8 +482,6 @@ def run(*, launched_code: bool = False) -> int:
         return 0
     try:
         if not restarted:
-            # 前の実行へ届いた停止の要求で、PCの再起動の後に止まらないようにする。  # pyfltr: allow-comment
-            # 配布物の更新による起動し直しは同じ実行の続きなので、要求を残す。  # pyfltr: allow-comment
             (directory / "stop.json").unlink(missing_ok=True)
         loop = _Loop(directory, launched_code=launched_code)
         if not restarted:
@@ -540,13 +509,12 @@ class _Loop:
             directory, self.ops, state_dir=state_paths.state_dir(), box=_private_notes.default_private_notes()
         )
         self.ops.supervisor_id = self.supervisor.supervisor_id
-        # 更新の前に隔離した領域で始めた担当と起動の受付の記録を、続けて見つける。  # pyfltr: allow-comment
         if scope := self.supervisor.state.service_scope:
             children.pin_service_scope(scope)
-        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動するが、  # pyfltr: allow-comment
-        # agents_serverがその会話の状態を書く書込主体は`root.json`とは限らず、  # pyfltr: allow-comment
-        # `<スーパーバイザーの会話ID>.json`にもなる。  # pyfltr: allow-comment
-        # 待機は自分の書込主体の宛先しか回収しないため、両方の書込主体で待つ。  # pyfltr: allow-comment
+        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動するが、
+        # agents_serverがその会話の状態を書く書込主体は`root.json`とは限らず、
+        # `<スーパーバイザーの会話ID>.json`にもなる。
+        # 待機は自分の書込主体の宛先しか回収しないため、両方の書込主体で待つ。 pyfltr: allow-comment(判断の理由)
         self.waiter = sessions.Waiter(directory / "wait.log")
         self.host_waiter = sessions.Waiter(
             directory / "wait-host.log", status_host=self.supervisor.supervisor_id, retry_absent=False
@@ -557,7 +525,6 @@ class _Loop:
         self.stop_signal: str | None = None
 
     def run(self) -> tuple[int, pathlib.Path | None]:
-        """終了コードと起動し直し先のroot（起動し直さないならNone）を返す。  pyfltr: allow-comment"""
         identity = ProcessIdentity.of(os.getpid())
         atomic_write(
             self.directory / "runner.json",
@@ -616,7 +583,6 @@ class _Loop:
                     try:
                         target = restart_target(_ROOT, current, launched_code=self.launched_code)
                     except (OSError, ValueError) as error:
-                        # 読む間に配布物のファイルが書き換わると失敗する。  # pyfltr: allow-comment
                         _report_failure(f"配布物の変化を確かめられないため、次の確認で読み直す: {error}")
                     else:
                         if target is not None:
@@ -629,11 +595,6 @@ class _Loop:
             self.host_waiter.close()
 
     def _continue_drain(self) -> None:
-        """終了待ちの途中で起動し直した時は続ける。
-
-        止まり始めた後に落ちた時は、サービスの起動し直しなら残る仕事を確かめ直し、
-        ユーザーの起動なら再開の操作として記録を消す。  pyfltr: allow-comment
-        """
         from agent_toolkit._atk.loop import service  # noqa: PLC0415
 
         record = drain.read(self.directory)
@@ -647,8 +608,6 @@ class _Loop:
         print(f"終了待ちを続ける（解除は{drain.RESUME_COMMAND}）", flush=True)
 
     def _reconcile_leases(self) -> None:
-        # 所有者が終わったWIを戻し、旧版のリースを移す。  # pyfltr: allow-comment
-        # 結果はスーパーバイザーの記録へ残す（失敗の警告はreconcileが出す）。  # pyfltr: allow-comment
         result = leases.reconcile(self.supervisor.supervisor_id, datetime.datetime.now(datetime.UTC))
         if result is not None and result.updated:
             print(f"WIの所有の記録を更新した: {', '.join(result.updated)}", flush=True)
@@ -675,12 +634,10 @@ class _Loop:
         return self._poll_host_waiter(supervisor_id) or woke
 
     def _poll_host_waiter(self, supervisor_id: str) -> bool:
-        """`<スーパーバイザーの会話ID>.json`の書込主体に回収できる材料がある間だけ、その書込主体で待つ。
-
-        材料が前回0件で終わった子の起動の時から変わらなければ起動しない（古い登録だけが残る時に、無益な起動と0件の行を繰り返さない）。
-        比べる基準は子を起動した時の材料とする。子の終了を拾った時の材料は、子が0件と判定した後に現れた結果を含みうる。
-        この待機は0件の終了に再起動の待ちを掛けず（`retry_absent=False`）、材料が変われば次の巡回で起動する。
-        pyfltr: allow-comment
+        """材料が前回0件で終わった子の起動の時から変わらなければ起動しない（古い登録だけが残る時に、無益な起動と0件の行
+        を繰り返さない）。
+        比べる基準は子を起動した時の材料とする。
+        子の終了を拾った時の材料は、子が0件と判定した後に現れた結果を含みうる。 pyfltr: allow-comment(判断の理由)
         """
         waiter = self.host_waiter
         if waiter.busy():

@@ -1,5 +1,3 @@
-"""atk serveの設定画面からGLATasksのOAuth 2.0連携を行うルート。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio

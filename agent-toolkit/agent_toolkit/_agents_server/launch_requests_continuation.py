@@ -51,11 +51,6 @@ def _continuation_recovery(declaration: task_documents.TaskDocumentDeclaration |
 
 
 def _rejected_unless_marked[**P, R](build: Callable[P, R]) -> Callable[P, R]:
-    """本文の構築で断った追送を、送り直せると示した拒否のほかは入力の不備（`rejected`）として返す。  pyfltr: allow-comment
-
-    未応答の指摘が残る表のように、宛先側の状態を整えれば同じ内容を送れる拒否は、拒否を作る箇所が`resendable`を付ける。
-    """
-
     @functools.wraps(build)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         try:
@@ -98,7 +93,6 @@ def continuation_prompt(
     lines = text.strip().splitlines()
     first = lines[0].strip().removesuffix("。") if lines else ""
     continuations = declaration.continuations if isinstance(declaration, task_documents.TaskDocumentDeclaration) else ()
-    # 引数名を付けて本文に書いた定型指示も同じ検査へ通し、返却検査が新しい入力を読めるようにする。  pyfltr: allow-comment
     declared = first.removeprefix(_INSTRUCTION_LABEL).strip() if prompt is not None else first
     contract = next((item for item in continuations if item.instruction == declared), None)
     if contract is None:
@@ -116,7 +110,6 @@ def continuation_prompt(
             _check_review_responses(launch_prompt, documents[0], None, cwd)
         return text
     if prompt is not None:
-        # 呼び出し側で組み立てた本文を、担当のプロセスがもう一度確かめる。補足は入力の行でない。  # pyfltr: allow-comment
         named, boundary, attached = text.partition(_SUPPLEMENT_BOUNDARY)
         if boundary:
             lines, supplement = named.strip().splitlines(), attached
@@ -141,7 +134,6 @@ def continuation_prompt(
     missing = [name for name in contract.required if not params.get(name)]
     minimal = {name: params.get(name, f"<{name}>") for name in contract.required}
     if missing and prompt is not None:
-        # 本文で頼んだ指示の入力は文章の中に書かれていることがあるため、自由文の追送として届ける。  # pyfltr: allow-comment
         if documents[0].name == "exec-review.subagent.md":
             _check_review_responses(launch_prompt, documents[0], None, cwd)
         return prompt
@@ -198,7 +190,6 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
     elif task_documents.launched_task_document(launch_prompt) is not None or _starts_with_task_heading(first_line, document):
         inputs = task_documents.task_prompt_inputs(launch_prompt)
     else:
-        # 自由本文の起動は補足や通知を含むため、名前付き入力の形の行だけを読む。  pyfltr: allow-comment
         inputs = _freeform_named_inputs(launch_prompt)
     if plan := inputs.get("計画"):
         try:

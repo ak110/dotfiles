@@ -108,7 +108,6 @@ async def test_local_watcher_broadcasts_on_local_change(
     ids=["message", "empty", "undecodable"],
 )
 async def test_remote_read_failure_reports_stderr(monkeypatch: pytest.MonkeyPatch, stderr: bytes, expected: str) -> None:
-    """リモート実行が非0で終了した場合、終了コードと失敗元の標準エラー出力を例外本文へ引き継ぐ。"""
     monkeypatch.setattr(_atk_serve_remote, "run_ssh", _failed_ssh(3, stderr))
 
     with pytest.raises(plans_remote.RemoteHelperError) as error:

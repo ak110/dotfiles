@@ -1,8 +1,6 @@
-"""後任のオーケストレーターの起動の依頼に載せる、起動時点の状態。  pyfltr: allow-comment
-
-後任は起動のたびに、担当・レーン・公開の記録を1つずつ開いていた。
-2026年12月16日10時からの24時間では、最初のturnが平均32.5応答・1.75ドルで、読み込んだ約8.5万トークンを以後の全応答が読み直していた。
-判断の材料は減らさず、同じ記録から要る値だけを抜き出し、開き直しと全文の読み込みをなくす。
+"""後任は起動のたびに、担当・レーン・公開の記録を1つずつ開いていた。
+2026年12月16日10時からの24時間では、最初のturnが平均32.5応答・1.75ドルで、読み込んだ約8.5万トークンを以後の全応答が読
+み直していた。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -20,15 +18,13 @@ HEADING = "## 起動時点の状態"
 PENDING_FULL_BYTES = 400
 _PENDING_TITLE_CHARS = 80
 _PENDING_TAIL_CHARS = 160
-"""公開の引き継ぎ記録の全文を載せる上限と、超えた記録から載せる件名と末尾の行の長さ。  pyfltr: allow-comment
-
-2026年12月21日のeuryaleでは、4,096バイトまで全文を載せた記録が41件・約5.4万字あり、起動の依頼の9割を占めて増え続けていた。
+"""2026年12月21日のeuryaleでは、4,096バイトまで全文を載せた記録が41件・約5.4万字あり、起動の依頼の9割を占めて増
+え続けていた。 pyfltr: allow-comment(判断の理由)
 """
 _LIST_SECONDS = 60
 
 
 def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: str, *, now: float) -> str:
-    """起動時点の状態の節。読めない部分は、読めなかったことと読み直すコマンドを示す。  pyfltr: allow-comment"""
     visible: set[str] = set()
     agents = _part("担当", "atk agents list", lambda: _agents(supervisor_id, visible))
     parts = [
@@ -119,13 +115,11 @@ def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
 
 
 def publication_records(loop: pathlib.Path) -> list[pathlib.Path]:
-    """完了していない公開の記録の、新しい順。  pyfltr: allow-comment"""
     paths = (loop / "publications").glob("*/pending.md")
     return sorted(paths, key=lambda path: (path.stat().st_mtime, path), reverse=True)
 
 
 def publications(records: Iterable[pathlib.Path]) -> Iterable[str]:
-    """公開の記録の本文。長い記録は件名と末尾の行だけにする。  pyfltr: allow-comment"""
     for path in records:
         body = path.read_text(encoding="utf-8", errors="replace").strip()
         lines = body.splitlines()

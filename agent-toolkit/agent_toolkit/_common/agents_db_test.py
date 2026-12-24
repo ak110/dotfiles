@@ -33,7 +33,6 @@ def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
 
 
 def test_replaced_conversation_still_belongs_to_the_same_agent(tmp_path: pathlib.Path) -> None:
-    """交代の前の会話が押さえたWIと起動した子を、後任が自分のものとして扱える。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         first = _create(connection)
         agents_db.update(connection, "a2-one", conv_id="before", opening=first)
@@ -61,7 +60,6 @@ def _take(connection: sqlite3.Connection, former: str, successor: str) -> list[s
 
 
 def test_an_agent_that_resumed_after_the_check_keeps_its_children(tmp_path: pathlib.Path) -> None:
-    """引き取る側が前任の終わりを確かめてから書くまでの間に、前任へ追送が届いた時の順序を固定する。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         _family(connection, {"a2-former": None, "a2-next": None, "a2-child": "a2-former"})
         assert session_registry.resolve("a2-former", state_root=tmp_path).phase is session_registry.Phase.ENDED
@@ -90,7 +88,6 @@ def test_result_is_created_once_per_turn(tmp_path: pathlib.Path) -> None:
 
 
 def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.Path) -> None:
-    """終わりの確定と追送がどちらの順でも、追送が残って次のrunnerの対象になる。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         for agent_id, send_first in (("a2-before", True), ("a2-after", False)):
             start = _create(connection, agent_id)
@@ -105,7 +102,6 @@ def test_send_posted_while_turn_finishes_keeps_agent_runnable(tmp_path: pathlib.
 
 
 def test_opening_refused_by_close_is_not_reported_as_a_failure(tmp_path: pathlib.Path) -> None:
-    """始まる前の担当を破棄した側へ、起動が失敗したと知らせない。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         start = _create(connection)
         close = agents_db.post(connection, "a2-one", "close", {})
@@ -174,7 +170,6 @@ def test_failed_transaction_leaves_no_change(tmp_path: pathlib.Path) -> None:
 
 
 def test_second_writer_is_refused_before_it_reads(tmp_path: pathlib.Path) -> None:
-    # 読んだ後に書く処理が2つ同時に進むと、後の方が古い値を元に書く。 pyfltr: allow-comment
     with (
         agents_db.connect(tmp_path) as first,
         agents_db.connect(tmp_path, wait=0) as second,
@@ -218,7 +213,6 @@ def test_first_database_is_created_by_many_starts_at_once(tmp_path: pathlib.Path
 
 
 def _unversioned(root: pathlib.Path) -> None:
-    """番号を持たない版が作り、会話の一覧もまだないDBを置く。  pyfltr: allow-comment"""
     path = agents_db.database_path(root)
     path.parent.mkdir(parents=True)
     with contextlib.closing(sqlite3.connect(path)) as connection:
@@ -243,7 +237,6 @@ def test_unversioned_database_is_upgraded_once_and_keeps_its_agents(tmp_path: pa
 
         with concurrent.futures.ThreadPoolExecutor(8) as executor:
             assert set(executor.map(open_together, range(8))) == {agents_db_storage.SCHEMA_VERSION}
-        # 更新の前から開いたままの古い版も、同じDBへ書き続けられる。  # pyfltr: allow-comment
         _create(old, "a2-old-later")
     assert len(agents_db.rows(state_root=tmp_path)) == 10
 
@@ -265,8 +258,6 @@ def test_newer_database_stays_usable_and_keeps_its_version(tmp_path: pathlib.Pat
 
 
 def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) -> None:
-    """登録簿の形、一覧、待機、hookの読み方のどれでも、稼働と受け取りの答えがそろう。  pyfltr: allow-comment"""
-
     def seen() -> tuple[session_registry.Phase, bool]:
         phase = session_registry.resolve("a2-one", state_root=tmp_path).phase
         (agent,) = agents_db.launched(tmp_path)
@@ -280,7 +271,6 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
     with agents_db.connect(tmp_path) as connection:
         _create(connection)
         assert seen() == (phases.RUNNING, True)
-        # ロックを持つrunnerがいない間も、次のrunnerが続けるので終わりとしない。  # pyfltr: allow-comment
         ended = {"turn_seq": 1, "status": "completed"}
         agents_db.update(connection, "a2-one", state="active", conv_id="first", resume={}, row=ended)
         assert not agents_db.held(agents_db.lock_name("a2-one"), tmp_path)
@@ -335,7 +325,6 @@ def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.
 
 
 def test_process_that_waited_behind_the_upgrade_writes_nothing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """番号0を読んでから順番を待つ間に、別のプロセスが移行を終える。  pyfltr: allow-comment"""
     _unversioned(tmp_path)
     transaction = agents_db_storage.transaction
     statements: list[str] = []
@@ -356,7 +345,6 @@ def test_process_that_waited_behind_the_upgrade_writes_nothing(tmp_path: pathlib
         assert agents_db_storage._schema_version(connection) == agents_db_storage.SCHEMA_VERSION
         statements.clear()
         connection.execute("BEGIN IMMEDIATE")
-        # 最新のDBは、ほかのプロセスが書き込みの順番を握っていても開ける。  # pyfltr: allow-comment
         with agents_db.connect(tmp_path, wait=0) as reader:
             assert agents_db.agent(reader, "a2-none") is None
         connection.execute("ROLLBACK")
@@ -366,7 +354,6 @@ def test_process_that_waited_behind_the_upgrade_writes_nothing(tmp_path: pathlib
 def test_delivery_between_two_reads_does_not_hide_a_running_agent(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reader: str
 ) -> None:
-    """担当の行を読んでから依頼を読むまでの間に、runnerが追送を渡し終える。  pyfltr: allow-comment"""
     with agents_db.connect(tmp_path) as connection:
         opening = _create(connection)
         agents_db.update(connection, "a2-one", state="done", resume={}, answers={opening: {}})

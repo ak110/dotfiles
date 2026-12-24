@@ -1,5 +1,3 @@
-"""公開先の履歴と、採用したAWIの処理結果を突き合わせる。  pyfltr: allow-comment"""
-
 import bisect
 import re
 import subprocess
@@ -26,7 +24,6 @@ def _pending_commits() -> dict[str, list[str]]:
         )
         if not {"refs/remotes/origin/develop", "refs/remotes/origin/master"}.issubset(refs.stdout.splitlines()):
             continue
-        # 別の場所で進んだ公開を見落とさず、並行する取得のFETCH_HEADを上書きしない。  # pyfltr: allow-comment
         command.run(
             [
                 "fetch",

@@ -12,7 +12,6 @@ from agent_toolkit._common.rejection import Check
 def update(root: Path) -> None:
     source = root / ".chezmoi-source/dot_config/mise"
     template = source / "config.toml.tmpl"
-    # 役割を持つホストだけが使うツールも、実行するホストによらずlockへ記録する。  pyfltr: allow-comment
     environment = {**os.environ, "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE": "full", "DOTFILES_MISE_ALL_HOST_ROLES": "1"}
     rendered = process_tree.run_with_timeout(
         ["chezmoi", "execute-template", "--file", str(template)],
@@ -29,7 +28,7 @@ def update(root: Path) -> None:
         configuration.write_text(rendered, encoding="utf-8")
         shutil.copy2(source / "mise.lock", temporary / "mise.lock")
         existing_locks = source / "dot_mise/locks"
-        # aubeの参照パスはlockfile相対の`.mise/locks`。chezmoiの属性を外して戻す。
+        # aubeの参照パスはlockfile相対の`.mise/locks`。 pyfltr: allow-comment(外部制約)
         if existing_locks.is_dir():
             for entry in existing_locks.iterdir():
                 if entry.is_dir():
@@ -54,7 +53,8 @@ def update(root: Path) -> None:
         if staged_locks.is_dir():
             if existing_locks.exists():
                 shutil.rmtree(existing_locks)
-            # chezmoiの`exact_`属性で、版の更新後に古いロックが配布先へ残らないようにする。  pyfltr: allow-comment
+            # chezmoiの`exact_`属性で、版の更新後に古いロックが配布先へ残らないようにする。
+            # pyfltr: allow-comment(判断の理由)
             for entry in staged_locks.iterdir():
                 if entry.is_dir():
                     shutil.copytree(entry, existing_locks / ("exact_" + entry.name))

@@ -1,9 +1,3 @@
-"""_fork_runner.run_script のテスト。
-
-subprocess.run同等の観測結果（終了コード・標準出力・標準エラー出力・環境変数伝播・作業ディレクトリ）に加え、
-常駐fork-server方式固有の境界条件（大容量入出力・空入力・シグナル死・timeout・並行呼び出し）を検証する。
-"""
-
 import concurrent.futures
 import contextlib
 import os
@@ -165,7 +159,6 @@ def test_timeout_raises_and_server_survives(tmp_path: pathlib.Path, monkeypatch:
 
 
 def test_concurrent_threads_return_correct_results(tmp_path: pathlib.Path) -> None:
-    # (e) 並行スレッド2本からの同時呼び出しが_LOCK直列化により正しい結果をそれぞれ返す。
     script_a = tmp_path / "a.py"
     script_a.write_text("import sys\nsys.stdout.write(sys.stdin.read())\n", encoding="utf-8")
     script_b = tmp_path / "b.py"
@@ -180,7 +173,6 @@ def test_concurrent_threads_return_correct_results(tmp_path: pathlib.Path) -> No
 
 
 def test_unspecified_env_reflects_current_environ(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # env未指定時は呼び出し時点のos.environが子へ渡る（サーバー起動時の環境を継承しない）。
     script = _write_script(tmp_path, "import os, sys\nsys.stdout.write(os.environ.get('FORK_RUNNER_TEST_VAR', ''))\n")
     _fork_runner.run_script(script)
     monkeypatch.setenv("FORK_RUNNER_TEST_VAR", "after-start")

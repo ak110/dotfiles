@@ -20,11 +20,6 @@ _REPOSITORIES = "repositories"
 
 
 def shared_write_path() -> pathlib.Path | None:
-    """共有設定の保存先を返す。  pyfltr: allow-comment
-
-    private-notesにremoteがないときも同じファイルへ書き、同期はremoteができてから行う。
-    private-notesがないかGitの作業ツリーでないときは`None`を返し、呼び出し元は端末側へ書く。
-    """
     return _settings.shared_storage_path()
 
 
@@ -40,7 +35,6 @@ def _sync(notes: pathlib.Path, path: pathlib.Path, *, allow_offline: bool = Fals
             wi_sync.run_git(["fetch"], notes)
         except subprocess.SubprocessError:
             return False
-    # 共有先へ届かない間に残したcommitがあれば、共有先の上へ載せ直して共有設定をキー単位で合成する。  pyfltr: allow-comment
     git_sync.pull(notes, run_git=wi_sync.run_git)
     return True
 

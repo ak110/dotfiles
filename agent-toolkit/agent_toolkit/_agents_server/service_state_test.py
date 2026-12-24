@@ -50,11 +50,6 @@ def _leaf_types(hint: object) -> set[type]:
 
 
 def test_every_saved_field_type_has_a_conversion() -> None:
-    """保存する欄の宣言型が、変換できない型を含まないことを確かめる。
-
-    2026-12-14、従量課金の仮計上の型を変換表へ足さずに保存し、値が入った時だけ保存が失敗した。
-    pyfltr: allow-comment
-    """
     codec = service_state._StateCodec()
     converted = {str, int, float, bool, list, tuple, dict, frozenset} | set(codec._names)
     pending = [(name, cls) for name, cls in codec._types.items()]
@@ -69,6 +64,5 @@ def test_every_saved_field_type_has_a_conversion() -> None:
                 continue
             assert cls in converted, f"{name}: {cls.__qualname__}の変換がservice_stateにない"
             if cls in codec._names:
-                # 型検査時だけimportする名前は、再公開しているstateの名前空間で解決する。 pyfltr: allow-comment
                 hints = typing.get_type_hints(cls, localns=vars(state))
                 pending.extend((f"{name}.{field}", hints[field]) for field in codec._field_names(cls))

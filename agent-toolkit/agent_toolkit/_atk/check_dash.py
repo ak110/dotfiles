@@ -1,13 +1,3 @@
-"""Markdownの地の文・見出しに禁止されたダッシュ文字があるか確かめる独立スクリプト。
-
-`agent-basics:writing-standards/SKILL.md`が定める、日本語の地の文や見出しで
-ダッシュ記号（emダッシュ・horizontal bar・2倍ダッシュ）を避ける規定を機械化する。
-検出対象はU+2014（EM DASH）・U+2015（HORIZONTAL BAR）・U+2500の2連続（2倍ダッシュ）。
-コードブロック内（フェンス形式・インデント形式）・インラインコード内・URL内は除外する。
-"""
-
-# 各スキルの単独実行性を保ち、同一のCommonMark解析を同期する。
-
 from __future__ import annotations
 
 import argparse
@@ -22,10 +12,8 @@ from agent_toolkit._common.rejection import Check
 
 _EXCERPT_LIMIT = 80
 
-# ディレクトリ展開時に走査する拡張子。`.md.tmpl`はchezmoi由来の二重拡張子。
 _DEFAULT_EXTENSIONS = frozenset({".md", ".md.tmpl"})
 
-# ディレクトリ展開時にスキップするディレクトリ名。VCS管理外・自動生成・依存物を除外する。
 _EXCLUDED_DIRS = frozenset(
     {
         ".git",
@@ -99,11 +87,6 @@ def main() -> int:
 
 
 def _expand_paths(paths: list[pathlib.Path]) -> list[pathlib.Path]:
-    """ファイルとディレクトリが混在する入力からダッシュ文字を判定するファイルの一覧を作成する。
-
-    ディレクトリは再帰的に対象拡張子のファイルを収集する。
-    `_EXCLUDED_DIRS`配下は除外する。順序の安定性のため、ディレクトリ展開分はpath順に並べる。
-    """
     expanded: list[pathlib.Path] = []
     seen: set[pathlib.Path] = set()
     for p in paths:
@@ -171,7 +154,6 @@ def _inline_block_ranges(text: str) -> list[tuple[int, int]]:
 
 
 def _inline_code_spans(text: str, block_ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """各インラインブロック内のコードスパンを半開区間の一覧で返す。"""
     spans: list[tuple[int, int]] = []
     for block_start, block_end in block_ranges:
         i = block_start
@@ -205,7 +187,6 @@ def _inline_code_spans(text: str, block_ranges: list[tuple[int, int]]) -> list[t
 
 
 def _mask_non_inline_blocks(text: str, block_ranges: list[tuple[int, int]]) -> str:
-    """非inlineブロックを改行以外の同長空白へ置換して返す。"""
     result = [char if char in "\r\n" else " " for char in text]
     for start, end in block_ranges:
         result[start:end] = text[start:end]
@@ -213,11 +194,6 @@ def _mask_non_inline_blocks(text: str, block_ranges: list[tuple[int, int]]) -> s
 
 
 def _strip_inline_code(text: str, spans: list[tuple[int, int]]) -> str:
-    """コードスパンを改行以外の同長空白へ置換する。
-
-    CommonMarkのブロック解析が確定した各inline token範囲内で、最大バッククォート列を
-    同じ長さの最大列と対応付ける。開き候補だけ外側のバックスラッシュエスケープを判定する。
-    """
     result = list(text)
     for start, end in spans:
         result[start:end] = (char if char in "\r\n" else " " for char in text[start:end])

@@ -1,12 +1,5 @@
-"""Claude Code・Codex・Antigravityの保存済みセッション記録（JSON Lines）の形式の解釈。  pyfltr: allow-comment
-
-記録の保存先の規約（接尾辞、Codexのロールアウトの接頭辞、ファイル名から取り出す識別子、サブエージェント記録の配置）と、
-記録の行の解析、表示用のイベント列への変換を1か所に持つ。セッション画面、`atk agents`のログ出力、
-振り返りの証拠抽出とSSH先のリモートヘルパーがこのモジュールを使う。
-記録パスの判定は`agent_toolkit._common.session_record_paths`を使う。
-保存先を指定しない場合に使う各ホストのホームは`agent_toolkit._common.host_homes`が解決する。
-リモートヘルパーはSSH先で標準ライブラリと`platformdirs`だけを与えて起動するため、本モジュールは
-それ以外のパッケージと`_atk`の他のモジュールに依存しない。
+"""リモートヘルパーはSSH先で標準ライブラリと`platformdirs`だけを与えて起動するため、本モジュールはそれ以外のパッケージと
+`_atk`の他のモジュールに依存しない。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -30,17 +23,11 @@ RECORD_SUFFIX = _record_paths.RECORD_SUFFIX
 CODEX_ROLLOUT_PREFIX = _record_paths.CODEX_ROLLOUT_PREFIX
 
 SUMMARY_TEXT_LIMIT = 2000
-"""会話の流れを要約する表示で1件の本文に残す文字数。
-
-振り返りの通常表示と、`--verbose`を付けない`atk agents logs`のtext表示が共有する。
-"""
 
 OMISSION_MARK = "…[省略]"
-"""要約表示で本文を切り詰めた位置に付ける標識。"""
 
 
 def is_question_tool(name: str) -> bool:
-    """MCPの接頭辞などの修飾を除いて、ユーザーへ質問するツールかを返す。  pyfltr: allow-comment"""
     return name.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1] in {
         "askuserquestion",
         "request_user_input",
@@ -49,11 +36,6 @@ def is_question_tool(name: str) -> bool:
 
 
 def claude_session_records(claude_home: pathlib.Path) -> Iterator[pathlib.Path]:
-    """Claude Codeのセッション本体の記録を返す。
-
-    記録階層は深さ2（`<claude_home>/projects/<project>/<session-uuid>.jsonl`）をセッション本体とする。
-    サブエージェント記録は深さ4に置かれ、本体とは別に`claude_subagents`で解決する。
-    """
     projects = claude_home / "projects"
     if not projects.is_dir():
         return
@@ -137,7 +119,6 @@ def as_text(value: typing.Any) -> str | None:
 
 
 def claude_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list[SessionEvent], dict[str, typing.Any]]:
-    """Claude Codeの記録を表示モデルのイベント列とトークン集計へ変換する。"""
     events: list[SessionEvent] = []
     startup = True
     totals: dict[str, typing.Any] = {"input_tokens": None, "output_tokens": None}
@@ -217,7 +198,6 @@ def _claude_block_event(
     runtime_generated: bool = False,
     message_id: str | None = None,
 ) -> SessionEvent:
-    """メッセージの1ブロックを表示モデルのイベントへ変換する。"""
     block_type = block.get("type")
     if block_type == "thinking":
         return SessionEvent(kind="thinking", timestamp=timestamp, text=as_text(block.get("thinking")), message_id=message_id)
@@ -297,7 +277,6 @@ def claude_subagent_records(record_path: pathlib.Path) -> list[tuple[str, pathli
 
 
 def codex_events(records: typing.Iterable[dict[str, typing.Any]]) -> tuple[list[SessionEvent], dict[str, typing.Any]]:
-    """Codexのロールアウトを表示モデルのイベント列とトークン集計へ変換する。"""
     events: list[SessionEvent] = []
     startup = True
     delegation_launched = False
@@ -380,10 +359,6 @@ def _record_initial_work(event: SessionEvent, startup: bool, *, from_user: bool)
 
 
 def _codex_apply_token_count(payload: dict[str, typing.Any], totals: dict[str, typing.Any]) -> None:
-    """`token_count`イベントの累計値をトークン集計へ反映する。
-
-    Codexは累計値を通知するため、加算せず最後に観測した値で置き換える。
-    """
     if payload.get("type") != "token_count":
         return
     info = payload.get("info")
@@ -448,11 +423,6 @@ def codex_metadata(records: typing.Iterable[dict[str, typing.Any]]) -> dict[str,
 
 
 def claude_session_name(records: typing.Iterable[dict[str, typing.Any]]) -> str | None:
-    """Claude Codeの記録からセッション名を返す。
-
-    `/rename`などで付けた名前（最後の`custom-title`の`customTitle`）を優先し、
-    なければClaude Codeが生成した題名（最後の`ai-title`の`aiTitle`）を使う。どちらもなければ`None`を返す。
-    """
     custom: str | None = None
     generated: str | None = None
     for record in records:
@@ -469,15 +439,10 @@ def claude_session_name(records: typing.Iterable[dict[str, typing.Any]]) -> str 
 
 
 CODEX_SESSION_INDEX = "session_index.jsonl"
-"""Codexがthread名を保存する`<CODEX_HOME>`直下のファイル名。ロールアウトの記録はthread名を持たない。"""
+"""ロールアウトの記録はthread名を持たない。 pyfltr: allow-comment(外部制約)"""
 
 
 def codex_thread_name(codex_home: pathlib.Path, thread_id: str) -> str | None:
-    """`<codex_home>/session_index.jsonl`から、thread IDが一致する最後の行の`thread_name`を返す。
-
-    ファイルがないか読めない場合と、一致する行がない場合は`None`を返す。
-    同じthreadの行は名前の変更ごとに追記されるため、最後の行を現在の名前とする。
-    """
     try:
         text = (codex_home / CODEX_SESSION_INDEX).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -497,7 +462,6 @@ def codex_session_id(path: pathlib.Path) -> str:
 def parse_records(
     text: str, *, include_positions: bool = False, history: RowHistory | None = None
 ) -> tuple[list[dict[str, typing.Any]], int]:
-    """記録の本文を行ごとに読む。分けて読む呼び出し側は、同じ`history`を渡し続ける。  pyfltr: allow-comment"""
     history = history or RowHistory()
     records: list[dict[str, typing.Any]] = []
     broken = 0

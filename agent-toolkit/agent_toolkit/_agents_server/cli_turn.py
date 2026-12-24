@@ -58,8 +58,8 @@ def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     inherited_venv.strip_inherited_venv(env)
     mcp_environment.strip_conversation_context(env)
     env.pop(_delegated_session.SLOT_PRIORITY_ENV, None)
-    # pyfltr: allow-comment 親の会話環境を除いた後に設定し、端末上でもエージェントの実行と分かるようにする。
-    # pyfltr: allow-comment 親のホスト名は継がない。
+    # 親の会話環境を除いた後に設定し、端末上でもエージェントの実行と分かるようにする。
+    # 親のホスト名は継がない。 pyfltr: allow-comment(判断の理由)
     env["AI_AGENT"] = "1"
     env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
     if _delegated_session.SLOT_PRIORITY_ENV in _delegated_session.launch_environment(prompt):
@@ -77,7 +77,6 @@ class CliTurnManager:
     RECORD_INPUT: typing.ClassVar[bool] = False
     INTERACTIVE_STDIO: typing.ClassVar[bool] = False
     PROMPT_STDIN: typing.ClassVar[bool] = False
-    """turnの本文の全体を標準入力へ書いて閉じる。起動後の対話に使う`INTERACTIVE_STDIO`とは別にする。  pyfltr: allow-comment"""
 
     @staticmethod
     def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
@@ -125,7 +124,6 @@ class CliTurnManager:
         return f"{self.system_prompt(launch_kind)}\n\n{prompt}"
 
     def finish_process(self, session: SessionState, returncode: int | None, stderr: str, finalized: bool) -> None:
-        """CLI終了時の公開契約を検収する。"""
         del session, returncode
         if not finalized:
             raise session_errors.DelegateBackendError(f"{self.NAME} ended before the result event: stderr={stderr}")
@@ -137,19 +135,11 @@ class CliTurnManager:
         await self.close()
 
     START_FAILURE_EXCLUDES_CANDIDATE: typing.ClassVar[bool] = True
-    """CLIの起動の例外をその候補の可用性の失敗として扱い、次の候補へ進む。"""
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = False
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = False
-    """中断の要求にturnの識別子を使わない。"""
-    """所有者のいない登録簿の記録を、委譲先CLIの記録から終了として引き継がない。"""
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
-        """起動直後の失敗で終了したsessionの除外理由として、CLIの標準エラー出力か失敗の本文を返す。
-
-        2turn目以降かモデルの出力を観測した後の失敗は、稼働中の単発の失敗として候補を除外しない。
-        pyfltr: allow-comment
-        """
         error = engine_availability.failure_error(session)
         if error is None or session.turn_seq > 1 or session.current_turn_output_observed:
             return None
@@ -220,10 +210,6 @@ class CliTurnManager:
         turn_seq: int = 0,
         fast_mode: bool | None = None,
     ) -> SessionState:
-        """保存済みの会話識別子へ新しいturnを開始する。
-
-        `fast_mode`はCodexの速度の指定であり、本backendは受け取って使わない。
-        """
         del fast_mode
         await self._stop_owned_task(session_id)
         resume_text = await _resume_text(prompt)
@@ -243,7 +229,6 @@ class CliTurnManager:
         )
 
     async def send_message(self, session: SessionState, prompt: str) -> engine_types.CliReply:
-        """保留した待機結果を引き継いで、同じ会話の次のturnとして配送する。  pyfltr: allow-comment"""
         held = resume_waits.HeldTurn.capture(session)
         if held is not None:
             resume_waits.finalize_pending_result(session, touch=False)
@@ -398,7 +383,6 @@ class CliTurnManager:
 
     @staticmethod
     def _not_created(message: str) -> session_errors.DelegateBackendError:
-        """会話を作る前に終わったと分かる失敗。同じ入力で起動し直せることを呼び出し側へ示す。  pyfltr: allow-comment"""
         error = session_errors.DelegateBackendError(message)
         session_errors.mark_start_not_created(error, "backend_initialization")
         return error
@@ -466,7 +450,6 @@ class CliTurnManager:
                         stderr=asyncio.subprocess.PIPE,
                     )
                 except OSError as exc:
-                    # CLIの未導入などの起動失敗を委譲先CLIの失敗として分類し、導入と認証の確認を次の操作として返す。
                     raise self._not_created(f"failed to start {self.NAME} ({command[0]}): {exc}") from exc
                 resources.push_async_callback(_terminate, process)
                 if self.PROMPT_STDIN:
@@ -546,14 +529,11 @@ class CliTurnManager:
             raise
         except BaseException as exc:  # noqa: BLE001  # turn境界。失敗を起動結果かsessionへ記録する
             if not initialized.done() and (session is None or session is continued):
-                # 新しい会話のinitより前と、既存sessionの次のturnを開始する前（CLIの起動失敗など）の失敗は、
-                # turnが始まっていないため開始の失敗として返す。既存sessionは前のturnの結果を保つ。
                 initialized.set_exception(exc)
             elif session is not None:
                 if not finalized:
                     _record_failure(session, exc, stderr_text)
                     await self._notify_waiters()
-                # 新しい会話のinitの後の記録処理で失敗した場合も、開始の待機者へ失敗を確定したsessionを渡す。
                 if not initialized.done():
                     initialized.set_result(session)
         finally:
@@ -635,11 +615,6 @@ class CliTurnManager:
 
 
 async def _resume_text(prompt: ResumePrompt | str) -> str:
-    """再開の入力を1つの本文へそろえる。
-
-    `ResumePrompt`は配送先のコルーチンへ1件だけ渡す形を取る。
-    委譲先CLIはプロセスの起動時に本文を確定するため、この配送で本文だけを受け取る。
-    """
     if isinstance(prompt, str):
         return prompt
     captured: list[str] = []
@@ -677,7 +652,6 @@ def finalize_turn(session: SessionState, result: engine_types.TurnResult) -> Non
 
 
 def hold_for_children(session: SessionState) -> None:
-    """起動した子が残るturnの返答を最終結果にせず、子の終わりまで保留する。  pyfltr: allow-comment"""
     if (
         session.status != "completed"
         or session.result_contract_recovery_pending
@@ -692,7 +666,6 @@ def hold_for_children(session: SessionState) -> None:
 
 
 def _record_failure(session: SessionState, error: BaseException, stderr_text: str) -> None:
-    """失敗を終了時の結果へ確定し、原因の特定に要する標準エラーを添える。"""
     failure: dict[str, Any] = {
         "message": str(error) or error.__class__.__name__,
         "engine": session.engine,
@@ -710,11 +683,9 @@ def _record_failure(session: SessionState, error: BaseException, stderr_text: st
 
 
 def _send_prompt(process: asyncio.subprocess.Process, prompt: str) -> None:
-    """本文を標準入力へ渡して閉じる。  pyfltr: allow-comment
-
-    transportは`close`の後も、残りの本文を書き終えてからパイプを閉じる。
-    書き込みの完了を待つと、CLIが本文を読む前に出力でパイプを埋めた時に互いに止まるため、待たずに標準出力の読み取りへ進む。
-    CLIが本文を読まずに終了した時の書き込みの失敗はtransportが閉じて終え、turnの失敗はCLIの終了の検収が確定する。
+    """transportは`close`の後も、残りの本文を書き終えてからパイプを閉じる。
+    書き込みの完了を待つと、CLIが本文を読む前に出力でパイプを埋めた時に互いに止まるため、待たずに標準出力の読
+    み取りへ進む。 pyfltr: allow-comment(外部制約)
     """
     assert process.stdin is not None
     process.stdin.write(prompt.encode("utf-8"))
@@ -722,10 +693,6 @@ def _send_prompt(process: asyncio.subprocess.Process, prompt: str) -> None:
 
 
 async def _read_stderr(process: asyncio.subprocess.Process) -> str:
-    """標準エラーの先頭を有界に読み、伏せてから従来の読取上限と同じ`_STDERR_LIMIT_CHARS`バイトに抜粋する。
-
-    伏せると短くなるため上限の倍まで読む。EOFに届かずに倍の上限に達したときだけ、途中までになった末尾の行を共通の抜粋が除く。
-    """
     if process.stderr is None:
         return ""
     with contextlib.suppress(Exception):
@@ -748,8 +715,6 @@ async def _terminate(process: asyncio.subprocess.Process) -> None:
 async def _terminate_process(process: asyncio.subprocess.Process) -> None:
     if process.returncode is not None:
         return
-    # 委譲先CLIと子孫の生成を止めてから終了させる。終了要求前の1回の列挙だけを回収すると、
-    # 列挙後や終了猶予中に起動した子孫が親を失い、回収から漏れる。
     result = await asyncio.to_thread(process_tree.stop_tree_by_pid, process.pid, timeout=_STOP_TIMEOUT)
     try:
         if process.returncode is None:

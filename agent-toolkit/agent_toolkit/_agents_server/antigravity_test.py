@@ -231,8 +231,6 @@ def test_each_turn_records_its_cli_process(tmp_path: pathlib.Path, monkeypatch: 
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     gates = tmp_path / "executor-gates"
     gates.mkdir()
-    # この試験は生存するCLIの識別を要求するため、workerでの照会と保存が終わるまで子を保持する。
-    # 他の_FAKE_AGY利用試験はイベント・本文・子環境が対象で、終了後のCLI識別を要求しない。
     marker = "for line in sys.stdin:"
     waiting = f"""
 import os
@@ -348,7 +346,6 @@ def test_event_log_write_failure_does_not_fail_session(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """イベントログの書込失敗を警告し、resultの終了処理を続ける。"""
     _install_fake_agy(tmp_path, monkeypatch)
     log_directory = tmp_path / "logs"
 
@@ -507,10 +504,6 @@ def test_agy_mcp_and_shell_are_one_conversation(tmp_path: pathlib.Path, monkeypa
 async def test_start_and_resume_deliver_public_wait_notice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch_kind: shared_state.LaunchKind
 ) -> None:
-    """起動と再開へ、ホスト規範の現行本文、公開待機の指示、保持CLIの位置を配送する。
-
-    Antigravityのイベント処理は子の起動結果を追跡集合へ登録しないため、自動再開の保証は配送しない。
-    """
     from agent_toolkit._common import host_homes  # noqa: PLC0415
 
     config = host_homes.claude_config_dir()
@@ -556,12 +549,6 @@ async def test_start_and_resume_deliver_public_wait_notice(
 async def test_pending_child_result_is_held_and_continues_same_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """孫待機の結果は公開を保留し、完了通知の継続を同じ会話へ配送できる。
-
-    子IDを追跡集合へ直接設定し、集合が既にある場合の保留分岐だけを確かめる。Antigravityのイベント処理は
-    子の起動結果を集合へ登録しないため、本試験は公開起動から自動再開へ到達する能力の根拠にならない。
-    結果の回収は、起動時に案内する`atk agents wait`が担う。
-    """
     _install_fake_agy(tmp_path, monkeypatch)
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("開始", str(tmp_path))

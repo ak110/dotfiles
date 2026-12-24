@@ -1,5 +1,3 @@
-"""atk agents notifyの公開CLI契約を検証する。"""
-
 import json
 import pathlib
 import re
@@ -88,7 +86,6 @@ def test_agents_notify_does_not_wait_for_managed_temp_sweep(
     ids=["crlf", "shell-metacharacters"],
 )
 def test_agents_notify_reads_body_file_verbatim(notify_environment: pathlib.Path, tmp_path: pathlib.Path, body: str) -> None:
-    """絶対パスのUTF-8ファイルから本文を原文保持で読み込む。"""
     body_path = tmp_path / "body.txt"
     body_path.write_bytes(body.encode())
 

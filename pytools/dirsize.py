@@ -73,7 +73,6 @@ def _dir_size(path: pathlib.Path, unreadable: list[OSError], *, depth: int, prog
     try:
         for entry in path.iterdir():
             try:
-                # リンク先を数えると、同じ容量を二重に足し、循環では終わらない。  pyfltr: allow-comment
                 if entry.is_symlink() or entry.is_junction():
                     continue
                 if entry.is_file():

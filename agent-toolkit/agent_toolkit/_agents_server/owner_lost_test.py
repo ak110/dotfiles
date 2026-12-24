@@ -1,13 +1,5 @@
-"""所有サーバーを失った実行中のsessionを、MCPツールの関数とCLIの公開コマンドから各処理へ通して検証する受入テスト。
-
-委譲元のagents_serverが別のルートの新しいプロセスへ替わった後も、旧サーバーの下で委譲先CLIが作業を続ける状況を再現する。
-記録プロセス（所有サーバーと委譲先CLI）は実プロセスで表し、旧サーバーの状態ファイルは生存の印が失効した形で残す。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
-# 受入テストはMCPツールの関数と共有状態のファイルを直接確かめる。
 import contextlib
 import datetime
 import json
@@ -212,7 +204,6 @@ async def test_owner_lost_session_stays_running_on_every_entry(
 async def test_atk_agents_wait_collects_result_left_in_old_root(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """待機対象の終了時の結果が旧ルートに残る場合も、新しいルートの`atk agents wait`が回収する（反映内容5）。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     legacy_registry.publish(
         _SESSION_ID, state=legacy_registry.PublicationState.RESULT_COMPLETED, engine="claude", cwd=str(tmp_path), turn_seq=1
@@ -242,7 +233,6 @@ async def test_atk_agents_wait_collects_result_left_in_old_root(
 def test_registry_sweep_keeps_unfinished_records_until_completion(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """未完了の記録はプロセスの有無によらず保持し、完了・回収後は通常の期限で掃引する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     with _live_process(tmp_path) as (_process, executor):
         live = "019a2c41-5b6e-7d10-8f21-000000000001"

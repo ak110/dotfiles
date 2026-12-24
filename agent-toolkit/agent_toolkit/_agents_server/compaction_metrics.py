@@ -1,12 +1,3 @@
-"""Codexコンパクションの所要時間を振り返り用JSONLへ記録する。
-
-記録先は``<state_dir>/agents-server/compaction/<thread_id>.jsonl``とし、
-同じ``item_id``はファイルロックの排他範囲で1回だけ追記する。1行は``version``・
-``thread_id``・``item_id``・``started_at_ms``・``completed_at_ms``・
-``duration_seconds``を持つJSONオブジェクトである。所要秒数はミリ秒差へ
-``round((completed_at_ms - started_at_ms) / 1000, 1)``を適用して算出する。
-"""
-
 from __future__ import annotations
 
 import json

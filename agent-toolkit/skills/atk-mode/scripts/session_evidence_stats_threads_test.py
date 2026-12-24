@@ -89,12 +89,6 @@ def test_stats_separates_turn_completion_from_trailing_records(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """委譲先のturn完了までの秒数を、完了後に続く記録の区間と区別して出力する。
-
-    記録の最初と最後の差だけを所要時間とすると、turn完了後に残るプロセスの記録が委譲先の所要時間へ入り、
-    律速区間の判断を誤る。Codexは`task_started`から最後の`task_complete`まで、Claude Codeのサブエージェントは
-    記録の最初から最後の`end_turn`までをturnの区間とし、完了を持たない記録には区間の項目を出力しない。
-    """
     thread_id = "ffffffff-ffff-4fff-8fff-ffffffffffff"
     codex_home = tmp_path / "codex"
     rollout_dir = codex_home / "sessions" / "2026" / "08" / "19"
@@ -168,7 +162,6 @@ def test_stats_outputs_every_subagent_without_limit(tmp_path: pathlib.Path, caps
 
 
 def test_stats_outputs_every_codex_thread_without_limit(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
-    """21件以上のCodexスレッドを件数制限なく`total_tokens`降順で出力する。"""
     codex_home = tmp_path / "codex"
     thread_ids = [f"{index:08d}-0000-4000-8000-000000000000" for index in range(21)]
     entries: list[dict] = [
@@ -286,7 +279,6 @@ def test_stats_thread_line_only_for_main_transcript_threads(tmp_path: pathlib.Pa
 
 
 def test_stats_total_sums_main_subagent_and_normalized_codex(tmp_path: pathlib.Path, monkeypatch, capsys) -> None:
-    """`stats-total`はCodex分をClaude形式の4成分へ変換してから3区分を合算する。"""
     thread_id = "77777777-7777-4777-8777-777777777777"
     codex_home = tmp_path / "codex"
     _write_rollout(
@@ -353,7 +345,6 @@ def test_stats_total_sums_main_subagent_and_normalized_codex(tmp_path: pathlib.P
 
 
 def test_stats_total_normalizes_codex_main_record(tmp_path: pathlib.Path, capsys) -> None:
-    """メイン記録がCodex形式でも`stats-total`はClaude形式の4成分だけを持つ。"""
     transcript = _write_transcript(
         tmp_path,
         [

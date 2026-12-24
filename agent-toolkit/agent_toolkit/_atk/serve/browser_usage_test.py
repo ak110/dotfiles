@@ -163,8 +163,6 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     )
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: refreshed)
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
-    # CLIはプロセスの、画面はブラウザーのローカル時刻で出す。  pyfltr: allow-comment
-    # 同じ端末で見る比較になるよう、ブラウザーに固定した時間帯へCLIもそろえる。  pyfltr: allow-comment
     with _process_timezone("Asia/Tokyo"):
         assert _main(tmp_path, "config", "usage") == 0
     report = capsys.readouterr().out
@@ -475,7 +473,6 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_failure_moves_the_focus_to_the_only_retry_and_back(screen_harness: _ScreenHarness) -> None:
-    """「再取得」が失敗したら、画面の再取得は帯の1つだけになり、操作位置がそこへ移って回復の後に戻る。  pyfltr: allow-comment"""
     page = screen_harness.page
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()

@@ -32,8 +32,6 @@ _BOOTSTRAP_MODULES = tuple(
 
 @pytest.fixture(name="published")
 def _published():
-    """公開元と同じ形（BOM付きのUTF-8のテキスト）でファイルを配るサーバーのURLを返す。  pyfltr: allow-comment"""
-
     class Handler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -62,14 +60,12 @@ def _documented_windows_command(url):
     [("bash", "full"), ("bash", "minimal"), ("pwsh", "full"), ("pwsh", "minimal"), pytest.param("pwsh", None, id="readme")],
 )
 def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, published):
-    """導入が完走し、選んだモードを保存して伝える。`mode`がNoneの行はREADMEの1行を実行する。  pyfltr: allow-comment"""
     executable = shutil.which(shell)
     if executable is None:
         pytest.skip(f"{shell}が未導入")
     home = tmp_path / "home"
     bin_directory = home / ".local/bin"
     bin_directory.mkdir(parents=True)
-    # 導入前の素のPythonで読む、dotfilesモード設定と保存先の解決のモジュールだけを置く。  # pyfltr: allow-comment
     for module in _BOOTSTRAP_MODULES:
         target = home / "dotfiles" / module
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +98,6 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path, publis
     result = subprocess.run(arguments, env=environment, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
     assert result.returncode == 0, (result.stdout, result.stderr)
     path = home / ".config/agent-toolkit/config.json"
-    # 既定値のfullは保存せず（既定値の変更に追随させる）、minimalだけを保存する。  pyfltr: allow-comment
     saved = json.loads(path.read_text()) if path.exists() else {}
     assert saved.get("dotfiles_mode") == (None if mode == "full" else mode)
     assert (home / "observed-mode").read_text().strip() == mode

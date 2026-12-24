@@ -1,9 +1,5 @@
-"""claudeのsettings_ownershipの契約を検証する。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import contextlib
 import json
 import os
@@ -90,7 +86,6 @@ def test_sdk_launch_uses_owned_settings_path(monkeypatch: pytest.MonkeyPatch, tm
 async def test_settings_file_lives_until_backend_disconnect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str | None
 ) -> None:
-    """CLIの設定読取と切断までファイルを保ち、正常終了と起動失敗で自身の分を回収する。"""
     parent = tmp_path / "parent.json"
     parent.write_text('{"env":{"OTHER":"parent"}}', encoding="utf-8")
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: str(parent))
@@ -142,7 +137,6 @@ def test_dependency_check_reclaims_its_settings_file(monkeypatch: pytest.MonkeyP
 async def test_explore_options_construction_owns_settings_until_handoff(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failed: bool
 ) -> None:
-    """探索のMCP定義読取後にoptions生成が失敗しても、生成したsettingsを回収する。"""
     parent = tmp_path / "parent.json"
     parent.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(claude_options, "_parent_settings", lambda: str(parent))

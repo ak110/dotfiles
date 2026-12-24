@@ -1,5 +1,3 @@
-"""非同期振り返りのhookからrun-skill・状態・報告へ渡る契約を隔離して検証する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -154,7 +152,6 @@ def _request_batch_start(tmp_path, monkeypatch, spawn) -> None:
 
 @pytest.mark.parametrize(("platform", "denied"), [("linux", False), ("win32", False), ("win32", True)])
 def test_hook_launches_existing_cli_as_an_independent_process(tmp_path, monkeypatch, platform, denied) -> None:
-    """Windowsでは、hookを所有するJobと一緒に回収されないよう、離脱できなければ失敗する。  pyfltr: allow-comment"""
     calls = []
     argvs = []
 
@@ -181,7 +178,6 @@ def test_hook_launches_existing_cli_as_an_independent_process(tmp_path, monkeypa
 @pytest.mark.parametrize("event", ["SessionStart", "SessionEnd"])
 @pytest.mark.parametrize("host", ["claude", "codex"])
 def test_hook_cli_resolves_package_without_editable_install(tmp_path, monkeypatch, event, host) -> None:
-    # -Sでeditableの.pthだけを読ませず、依存パッケージは同じ環境から利用する。
     monkeypatch.setenv("PYTHONPATH", sysconfig.get_path("purelib"))
     _target(tmp_path, "main")
     monkeypatch.setattr(run_skill_batch.repo, "resolve_repo_id_or_raise", lambda *args, **kwargs: "example.com/team/repo")
@@ -212,7 +208,6 @@ def test_hook_cli_resolves_package_without_editable_install(tmp_path, monkeypatc
 
 @pytest.mark.parametrize("condition", ["empty", "active", "locked", "running"])
 def test_hook_launch_normal_outcomes_do_not_report_failure(tmp_path, monkeypatch, condition):
-    """対象なし・活動中のみ・排他・実行中を受付前失敗から区別する。"""
     launch_id = "a" * 32
     path = session_review.directory() / "launches" / f"{launch_id}.json"
     session_review.write(
@@ -502,7 +497,6 @@ def test_active_target_is_not_prepared(tmp_path, monkeypatch) -> None:
 @pytest.mark.parametrize("other", [None, "ready", "broken"])
 @_REAL_REPORT_CPU
 def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, other) -> None:
-    """選定後の活動再開はpendingへ残し、真の準備失敗だけを抑止する。"""
     notes = _notes()
     _target(tmp_path, "resumed")
     if other is not None:
@@ -550,7 +544,6 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
     assert len(failures) == (1 if other == "broken" else 0)
     if failures:
         assert '"session_id": "broken"' in failures[0].read_text(encoding="utf-8")
-    # 元対象の準備は、活動が終わった後の次の公開batchから再試行できる。
     if other is None:
         monkeypatch.setattr(
             session_activity, "review_activity", lambda *args, **kwargs: session_activity.ActivitySnapshot(frozenset(), ())
@@ -560,7 +553,6 @@ def test_activity_resumed_after_selection_is_deferred(tmp_path, monkeypatch, oth
 
 
 def _failure_awis(notes: pathlib.Path) -> list[pathlib.Path]:
-    """失敗報告として保存されたAWIを返す。"""
     return [
         path
         for path in layout.iter_entry_paths(notes)
@@ -569,7 +561,6 @@ def _failure_awis(notes: pathlib.Path) -> list[pathlib.Path]:
 
 
 def _fail_prepare_for(monkeypatch, names: set[str]) -> list[str]:
-    """指定した対象の準備だけを、実記録で観測した未確認範囲の失敗と同じ形で失敗させる。"""
     original = run_skill_batch._prepare
     calls: list[str] = []
 

@@ -1,5 +1,3 @@
-"""公開startから候補切替、起動済みsessionの追送、taskの記録配送へつながる契約を検証する。"""
-
 import asyncio
 import datetime
 import json
@@ -175,7 +173,6 @@ async def test_launcher_model_reads_only_the_end_of_a_growing_record(tmp_path, m
 
 @pytest.mark.asyncio
 async def test_unreadable_launcher_record_warning_names_failed_path(tmp_path, monkeypatch, caplog):
-    """記録の探索が読取で失敗した場合、警告は例外が保持する探索対象のパスを次の確認先として示す。"""
     denied = tmp_path / "projects" / "denied"
 
     def find_record(*_args: Any, **_kwargs: Any) -> None:
@@ -192,8 +189,6 @@ async def test_unreadable_launcher_record_warning_names_failed_path(tmp_path, mo
 
 
 class _WindowsAccessDenied(PermissionError):
-    """Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。"""
-
     winerror = 5
 
 
@@ -283,7 +278,6 @@ async def test_public_start_keeps_connection_and_mcp_diagnostics(
 async def test_public_start_classifies_dependency_import_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, mismatched_runtime: bool
 ) -> None:
-    """Claude依存の読込失敗を次候補へ接続し、実行系の不一致を診断し、他engineの例外境界を保つ。"""
     async with manager.AgentsServerManager() as current:
 
         class MissingDependency(agents_server_support.FakeBackend):
@@ -395,7 +389,6 @@ async def _start_chores_task(cwd: pathlib.Path) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """全候補が型付きの事前判定で不成立のとき、候補ごとの理由と次の操作を公開startの失敗で返す。"""
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
@@ -420,8 +413,6 @@ async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatc
 
 
 class _UsageLimitedCodexClient(agents_server_support.FakeCodexClient):
-    """ChatGPT認証のサブスクリプションが週次の利用上限で通常利用できない状態を返す。"""
-
     async def request(self, method: str, params: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
         if method == "model/list":
             self.requests.append((method, params or {}))
@@ -443,7 +434,6 @@ class _UsageLimitedCodexClient(agents_server_support.FakeCodexClient):
 async def test_codex_usage_limit_without_connection_advances_to_next_engine(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Codexが利用上限で試す接続先を持たない起動は、次のengineの候補で起動し、除外の理由と解除予定を応答へ載せる。"""
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
@@ -452,7 +442,6 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
     async def no_reserve_check(_model_type: str | None, *, direct: bool = False) -> None:
         return None
 
-    # 利用上限の観測は常に記録されるため、週次の取り置きが先に止めず、利用上限の除外理由を確かめる。 pyfltr: allow-comment
     monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.check_start", no_reserve_check)
     clients: list[_UsageLimitedCodexClient] = []
     for _ in range(2):

@@ -25,11 +25,6 @@ def _make_stubbed_setup(
     os_release: tuple[str, str] | None = None,
     environment_overrides: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    """複製したMakefileを隔離PATHで起動し、危険な実コマンドへの到達を防ぐ。
-
-    スタブは呼び出し名と引数を記録し、`uv`だけは起動時に受け取った`UV_PYTHON`と
-    `UV_PROJECT_ENVIRONMENT`の値（未設定なら`<unset>`）も記録する。
-    """
     make_path = shutil.which("make")
     assert make_path is not None
     makefile = tmp_path / "Makefile"
@@ -96,14 +91,8 @@ def test_setup_pwsh_selects_distribution_repository(tmp_path: pathlib.Path, dist
     ("target", "pyfltr_arguments"), (("format", "run --frozen pyfltr fast"), ("test", "run --frozen pyfltr run --no-fix"))
 )
 def test_check_entry_does_not_pass_parent_uv_python(tmp_path: pathlib.Path, target: str, pyfltr_arguments: str) -> None:
-    """基準外の`UV_PYTHON`を継承しても、同期後のpyfltr起動へその指定を渡さない。
-
-    同期は`--python`で基準版を選ぶが、後続の`uv run`は継承した`UV_PYTHON`で仮想環境を再作成するため、
-    検査targetがこの変数を外さないと検査が基準外の版で動く。
-    """
     result, calls = _make_stubbed_setup(tmp_path, target, environment_overrides={"UV_PYTHON": "3.13"})
     assert result.returncode == 0, result.stderr
-    # 同期は親の指定を受け取ったまま`--python`で基準版を選ぶ
     assert (
         f"uv sync --all-groups --no-group pytest-impact --all-extras --python 3.15 UV_PYTHON=3.13 "
         f"UV_PROJECT_ENVIRONMENT={tmp_path / '.venv'}" in calls
@@ -202,7 +191,6 @@ def test_precommit_pyfltr_hook_follows_staged_files(tmp_path: pathlib.Path, stag
 
 
 def _external_venv_with_sentinel(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    """uvの同期による消失を検出できる、外部用途のvenvを用意する。"""
     venv.EnvBuilder(with_pip=False).create(path)
     python = _venv_executable(path, "python")
     site_packages_result = subprocess.run(
@@ -231,13 +219,11 @@ def _external_venv_with_sentinel(path: pathlib.Path) -> tuple[pathlib.Path, path
 def test_make_sync_preserves_external_project_environment(
     tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
 ) -> None:
-    """実Makefileのsyncは親指定の外部venvを同期先にせず、配布rootの`agent-toolkit/`に仮想環境を作らない。"""
     project = tmp_path / "project"
     project.mkdir()
     shutil.copy2(_REPOSITORY_ROOT / "Makefile", project / "Makefile")
     shutil.copy2(_REPOSITORY_ROOT / ".python-version", project / ".python-version")
     (project / "mise.toml").write_text("", encoding="utf-8")
-    # 同期先の保護は依存パッケージ集合によらない。実uvの同期・削除は無依存のprojectで通す。
     (project / "pyproject.toml").write_text(
         '[project]\nname = "sync-root"\nversion = "0.0.0"\nrequires-python = ">=3.15"\n'
         "[dependency-groups]\npytest-impact = []\n",

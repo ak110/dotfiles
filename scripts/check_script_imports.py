@@ -3,58 +3,9 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-r"""PEP 723スクリプトと`[project.scripts]`のimport解決可能性を検査する。
-
-スクリプトを実行しない静的解析（`ast.parse`）のみで判定し、副作用を起こさない。
-対象種別ごとに検査方式を分ける。
-
-- 対象種別1: `scripts/`・`libexec/`・`agent-toolkit/scripts/`
-  配下のPEP 723単独実行スクリプト（`*_test.py`を除く）。起点ごとのPEP 723依存と、
-  静的に評価できる`sys.path.insert`が示す探索パスを用い、到達する内部モジュールを
-  推移走査する。`ImportError`または`ModuleNotFoundError`で保護されたimportは除外する
-- 対象種別2: `pyproject.toml`の`[project.scripts]`が参照する`module:function`形式。
-  参照先のモジュールファイルが実在し、そのファイルに対象関数の定義（または再エクスポートによる
-  束縛）があるかを`ast.parse`で確認する。プロジェクト依存の解決は`--no-project`環境では
-  成立しないため対象外とする
-- 対象種別3: `agent-toolkit/agent_toolkit/`配下の責務別サブパッケージを再帰走査し、
-  層の順序に反する絶対importと、テスト側のモジュール（`*_test.py`・`conftest.py`・`_testing`配下）以外から
-  `_testing`へのimportを検出する
-- 対象種別4: `agent-toolkit/agent_toolkit/`と`agent-toolkit/skills/*/scripts/`を走査し、
-  uvプロジェクトへ集約したPythonからPEP 723宣言が除去されていることを検査する
-- 対象種別5: `agent-toolkit/agent_toolkit/`直下の`*.py`（`*_test.py`を除く）が、配布物の外部から
-  絶対パスで解決される公開スクリプトと`__init__.py`・`conftest.py`だけであることを検査する。
-  対象種別3は責務別サブパッケージだけを走査するため、層に収まらない実装モジュールを直下へ置くと
-  層の検査を経ずに配置の規定から外れる
-- 対象種別6: `agent-toolkit/agent_toolkit/`と`agent-toolkit/skills/*/scripts/`の非テストのPython
-  （`*_test.py`と`conftest.py`を除く）を1回ずつ構文解析し、モジュールの書き方の規則を検査する。
-  ファイル単位の`# ruff: noqa`による`F821`（未定義名）の抑止と、モジュールのトップレベルで
-  名前空間へ書き込む処理（`vars(...)`・`globals()`への代入・`setdefault`・`update`、
-  `sys.modules[...]`の`__class__`の置換）を失敗とする。どちらも使う名前を実行時に別の場所から
-  注入する構造を許し、静的解析が名前を解決できなくなるため。行単位の`# noqa: F821`は前方参照など
-  特定の1行だけを抑止し、注入を必要としないため対象から外す。
-  同じ走査で、層の外から起動されるスクリプト（`agent_toolkit/`直下の公開スクリプトと`skills/*/scripts/`配下）のimportも検査する。
-  起動スクリプトはすべての層をimportできるが、`_hooks`をimportできるのは`hook.py`だけとし、`_testing`はimportできない。
-  hook以外の起動スクリプトが`_hooks`へ依存すると、hookの実装の層にhook以外から使う部品が残るため
-  同じ走査で、`_git/`と`_testing/`の外から`subprocess`へ`["git", ...]`を渡して起動する箇所も失敗にする。
-  Gitの起動は`_git/command.py`の共通関数へ集め、時間上限・終了コードの扱い・文字コードの指定を1か所で保つため。
-  さらに同じ走査で、リポジトリ直下の`pyproject.toml`が宣言し、agent-toolkitの実行依存の固定内容
-  （`agent-toolkit/scripts/launch.py.lock`）にないパッケージのimportを失敗にする（`_testing`配下を除く）。
-  開発環境は直下の1つの仮想環境にpytoolsと開発用の依存も導入するためテストは成功するが、
-  配布先の環境にはなく、そのモジュールを読み込んだ時点で失敗するため。`_testing`配下は本番のコードから
-  importできないことを対象種別3が保証するため、テスト専用の依存を使ってよい
-
-スクリプトをimportまたは実行する方式は採らない。生成処理・ファイル書き込みなどの副作用を
-実行し得るうえ、`--help`への対応も保証されていないため。
-
-対象一覧は対象ディレクトリの走査と`pyproject.toml`から機械的に取得し、本スクリプト側に
-重複した一覧を持たない。
-
-注記: `agent-toolkit/hooks/hooks.json`の登録コマンドは`hook.py`単一エントリポイント
-経由のため、hookスクリプト個別名を登録定義から機械取得できない。「自動処理の登録定義から
-一覧を機械取得する」設計は現構造では成立しないため、対象ディレクトリの走査で代替する。
-
-error・warning区分: 本スクリプトが報告する全項目は`error`区分（exit code 1）とする。
-importが解決できない状態は起動時に確実に失敗する致命的な問題であり、警告に留める余地がないため。
+r"""スクリプトをimportまたは実行する方式は採らない。
+生成処理・ファイル書き込みなどの副作用を実行し得るうえ、`--help`への対応も保証されていないため。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -84,8 +35,8 @@ _DEPENDENCY_IMPORT_NAMES = {
     "pyyaml": "yaml",
 }
 _LAYER_ORDER = ("_common", "_git", "_plan", "_atk", "_agents_server", "_hooks")
-# 直下へ置ける名前。公開スクリプトの集合は
-# `.claude/skills/agent-toolkit-edit/references/implementation.md`「agent_toolkitパッケージの配置と層」が定める。
+# 公開スクリプトの集合は`.claude/skills/agent-toolkit-edit/references/implementation.md`
+# 「agent_toolkitパッケージの配置と層」が定める。 pyfltr: allow-comment(連動先)
 _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
     {"hook.py", "atk.py", "agents_server_mcp.py", "wait_ci.py", "__init__.py", "conftest.py"}
 )
@@ -96,7 +47,7 @@ class _ImportBoundary:
     """`importers`から`internals`への静的importを、`allowed_edges`の既存の辺を除いて失敗にする境界。
 
     境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存の検査と段階計画」が示す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
 
     name: str
@@ -120,7 +71,6 @@ _IMPORT_BOUNDARIES: tuple[_ImportBoundary, ...] = (
     ),
 )
 
-# PEP 723インラインメタデータブロックの抽出パターン（公式仕様のリファレンス実装に準拠）。
 _PEP723_BLOCK_RE = re.compile(r"(?m)^# /// (?P<type>[A-Za-z0-9-]+)$\s(?P<content>(?:^#(?:| .*)$\s)+)^# ///$")
 
 
@@ -187,13 +137,10 @@ def _statements(tree: ast.Module) -> Iterator[ast.AST]:
 
 @functools.cache
 def _parse(path: pathlib.Path, source: str) -> ast.Module:
-    """構文木を返す。複数の検査が同じファイルを読むため、1回の実行の中で使い回す。  pyfltr: allow-comment"""
     return ast.parse(source, filename=str(path))
 
 
 class _StatementVisitor(ast.NodeVisitor):
-    """文だけをたどる。importは文にだけ現れ、式の中までたどると全ファイルの検査で10秒を超える。  pyfltr: allow-comment"""
-
     def generic_visit(self, node: ast.AST) -> None:
         for field in _STATEMENT_FIELDS:
             for child in getattr(node, field, ()):
@@ -331,16 +278,11 @@ def _inserted_search_paths(tree: ast.Module, source_path: pathlib.Path) -> tuple
 
 @functools.cache
 def _script_imports(source_path: pathlib.Path, source: str) -> tuple[tuple[_ImportReference, ...], tuple[pathlib.Path, ...]]:
-    """ファイルのimportと`sys.path.insert`が示す探索パスを返す。複数の起点が同じファイルへ到達するため結果を使い回す。
-
-    pyfltr: allow-comment
-    """
     tree = _parse(source_path, source)
     return _extract_imports(tree), _inserted_search_paths(tree, source_path)
 
 
 def _resolve_internal_module(name: str, search_paths: list[pathlib.Path]) -> tuple[pathlib.Path, ...] | None:
-    """探索パス上のモジュールと実在する中間`__init__.py`を返す。"""
     parts = name.split(".")
     for search_path in search_paths:
         base = search_path.joinpath(*parts)
@@ -408,7 +350,6 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
         added_paths = [path for path in inserted_paths if path not in search_paths]
         search_paths.extend(added_paths)
 
-        # 探索パスが増えた時だけ、読み終えたファイルのimportも解決先が変わりうるため全件を解決し直す。  pyfltr: allow-comment
         for unresolved_references in imports.values() if added_paths else (references,):
             for reference in unresolved_references:
                 top_level = reference.name.partition(".")[0]
@@ -461,10 +402,8 @@ _RELATIVE_IMPORT_RE = re.compile(r"\bfrom[\s\\]*\.")
 
 
 def _may_break_layers(text: str, higher_layers: tuple[str, ...]) -> bool:
-    """試験の本文に、相対importか後ろの層の名前が現れるかを返す。
-
-    試験の構文解析は対象の行数の半分を超えるため、違反しえないファイルを本文の照合だけで除く。
-    importする層の名前は必ず本文に現れるので、見逃しは増えない。  pyfltr: allow-comment
+    """試験の構文解析は対象の行数の半分を超えるため、違反しえないファイルを本文の照合だけで除く。
+    importする層の名前は必ず本文に現れるので、見逃しは増えない。 pyfltr: allow-comment(判断の理由)
     """
     return _RELATIVE_IMPORT_RE.search(text) is not None or any(layer in text for layer in higher_layers)
 
@@ -508,7 +447,6 @@ def _check_agent_toolkit_layers() -> list[str]:
 
 
 def _is_test_support_module(source_path: pathlib.Path, scripts_root: pathlib.Path) -> bool:
-    """`_testing`をimportできるテスト側のモジュール（`*_test.py`・`conftest.py`・`_testing`配下）かを返す。"""
     if source_path.name.endswith("_test.py") or source_path.name == "conftest.py":
         return True
     return source_path.relative_to(scripts_root).parts[0] == "_testing"
@@ -526,7 +464,6 @@ class _AgentToolkitSource:
 
 
 def _agent_toolkit_sources() -> tuple[list[_AgentToolkitSource], list[str]]:
-    """`agent_toolkit/`と`skills/*/scripts/`の非テストのPythonを構文解析し、(対象, 解析の失敗)を返す。"""
     roots = (
         _REPO_ROOT / "agent-toolkit/agent_toolkit",
         *sorted((_REPO_ROOT / "agent-toolkit/skills").glob("*/scripts")),
@@ -636,7 +573,6 @@ def _is_entry_source(path: pathlib.Path) -> bool:
 
 
 def _entry_layer_problems(source: _AgentToolkitSource) -> list[str]:
-    """起動スクリプトのimportのうち、`hook.py`以外からの`_hooks`と、`_testing`を参照するものを返す。"""
     if not _is_entry_source(source.path):
         return []
     problems: list[str] = []
@@ -665,7 +601,6 @@ def _git_subprocess_problems(source: _AgentToolkitSource) -> list[str]:
     relative = source.path.relative_to(_REPO_ROOT / "agent-toolkit").parts
     if relative[:2] in {("agent_toolkit", "_git"), ("agent_toolkit", "_testing")}:
         return []
-    # 構文木の全節をたどる時間は対象の全ファイルで数秒になるため、該当しえないファイルを先に除く。  pyfltr: allow-comment
     if "subprocess" not in source.text or "git" not in source.text:
         return []
     problems: list[str] = []
@@ -691,7 +626,6 @@ def _git_subprocess_problems(source: _AgentToolkitSource) -> list[str]:
 
 
 def _agent_toolkit_unavailable_imports() -> frozenset[str]:
-    """直下の`pyproject.toml`が宣言し、agent-toolkitの実行依存の固定内容にないパッケージのimport名を返す。"""
     data = tomllib.loads(_PYPROJECT_PATH.read_text(encoding="utf-8"))
     declared = {
         _dependency_import_name(dep)
@@ -792,7 +726,6 @@ def _top_level_bound_names(tree: ast.Module) -> set[str]:
 
 
 def _check_project_scripts() -> list[str]:
-    """`pyproject.toml`の`[project.scripts]`が参照するモジュール・関数の実在を検査する。"""
     problems: list[str] = []
     if not _PYPROJECT_PATH.is_file():
         return problems
@@ -894,6 +827,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # 循環を作らない構文木を大量に保つ短命な処理のため、生きている木を何度もたどる自動の回収を止める。  pyfltr: allow-comment
     gc.disable()
     sys.exit(main())

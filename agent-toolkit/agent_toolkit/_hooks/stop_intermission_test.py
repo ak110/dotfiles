@@ -1,5 +1,3 @@
-"""Stopと送達前が同じ待機・送達の入力列を処理する契約。 pyfltr: allow-comment"""
-
 import json
 import pathlib
 import shutil
@@ -287,7 +285,6 @@ def test_only_successful_report_is_delivered(tmp_path: pathlib.Path, failed_rece
     entries = [_human("不具合を直して。"), _CAPABILITY]
     entries.extend(repl_send_to_user_entries("repl_report", {"message": _REPORT}, ok=not failed_receipt))
     assert bool(list(delivered_messages(entries))) is not failed_receipt
-    # 表示失敗時は未送達の本文を通常応答で伝え、成功時は再掲せずに終えられる。 pyfltr: allow-comment
     closing = _REPORT if failed_receipt else "…"
     result = stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=closing)))
     assert result.get("decision") != "block"

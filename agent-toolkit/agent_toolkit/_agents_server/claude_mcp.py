@@ -1,5 +1,3 @@
-"""Claudeの初期化で失敗したMCP接続を、所有するSDKクライアントで1回回復する。"""
-
 import asyncio
 import logging
 from collections.abc import Callable
@@ -11,7 +9,6 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 async def recover_connections(
     client: Any, initialization: dict[str, Any], session_id: str, *, report_pending: Callable[[tuple[str, ...]], None]
 ) -> tuple[str, ...]:
-    """起動プロセスごとに失敗接続を再試行し、未回復分だけを診断として返す。"""
     servers = {
         item["name"]: item
         for item in initialization.get("mcp_servers", [])

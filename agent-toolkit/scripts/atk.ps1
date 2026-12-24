@@ -12,7 +12,7 @@ if (-not $localCacheHome) {
 $cache = Join-Path $localCacheHome 'agent-toolkit/Cache/launch-uv-cache'
 $arguments = @($args)
 # PowerShell treats a native argument equal to --% as syntax, even when splatted.
-# Pass the argument file to the native binder.
+# Pass the argument file to the native binder. pyfltr: allow-comment(外部制約)
 $bootstrap = @'
 import json, runpy, sys
 from pathlib import Path
@@ -23,12 +23,14 @@ runpy.run_path(launch, run_name='__main__')
 '@
 $hasInput = $MyInvocation.ExpectingInput
 $argumentsFile = [IO.Path]::GetTempFileName()
-# Windows PowerShell 5.1 pipes text in the global encoding (ASCII), and 'Stop' ends at redirected stderr. pyfltr: allow-comment
+# Windows PowerShell 5.1 pipes text in the global encoding (ASCII), and 'Stop' ends at redirected stderr.
+# pyfltr: allow-comment(外部制約)
 $callerEncoding = $global:OutputEncoding
 $global:OutputEncoding = New-Object Text.UTF8Encoding $false
 $ErrorActionPreference = 'Continue'
 try {
-    # In a UTF-8 console, 5.1 puts a BOM before the piped text. Same code page, so it is not restored. pyfltr: allow-comment
+    # In a UTF-8 console, 5.1 puts a BOM before the piped text. Same code page, so it is not restored.
+    # pyfltr: allow-comment(外部制約)
     if ($hasInput -and [Console]::InputEncoding.GetPreamble().Length) {
         [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
     }

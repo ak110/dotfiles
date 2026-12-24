@@ -137,7 +137,6 @@ def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch,
         return status.value.code
 
     if case in {"missing-upstream", "other-repo", "other-branch", "other-line"}:
-        # 基点の食い違いだけならdry-runは警告にして原稿の検証を続け、保存は拒否する。  pyfltr: allow-comment
         assert add(["--dry-run"]) == (0 if case == "other-branch" else 1)
         assert add([]) != 0
         expected = {
@@ -351,7 +350,6 @@ class TestAddBodyFile:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """読み込みに失敗するパスを指定した場合は投入せず非ゼロ終了する。"""
         _setup_notes(tmp_path)
 
         with pytest.raises(SystemExit) as exc_info:
@@ -456,7 +454,6 @@ def test_process_wi_dry_run_reports_same_default_as_save(tmp_path: pathlib.Path,
 
 
 def test_legacy_submission_bindings_do_not_block_add(tmp_path, capsys):
-    """撤去した投入受付が書いた`wi_submit_bindings`を含む原稿も、process-wi由来の保存として扱う。  pyfltr: allow-comment"""
     notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
     target = "github.com/example/repo"
     body = tmp_path / "body.md"

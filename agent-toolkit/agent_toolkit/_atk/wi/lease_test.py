@@ -171,20 +171,17 @@ def test_judge(held: lease.Holder, observer: lease.Observer, action: lease.Actio
 def test_registry_state_separates_stopped_from_resumable_release(
     monkeypatch: pytest.MonkeyPatch, resolution: session_registry.SessionResolution, expected: str
 ) -> None:
-    """明示の停止による解放だけを終了の状態にし、保持期限の失効は再開できる解放として残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_registry, "resolve", lambda _session_id, **_options: resolution)
     assert lease._registry_state("session-a") == expected
 
 
 @pytest.mark.parametrize("held", [_owner(), _owner(kind=lease.Kind.DELEGATE, process=None)], ids=["conversation", "delegate"])
 def test_live_owner_is_kept_regardless_of_elapsed_time(held: lease.Owner) -> None:
-    """生きている担当の項目は時間がたっても戻らない。  pyfltr: allow-comment"""
     verdict = lease.judge(held, now=_LATER, observer=_observer(registry="running", alive=True))
     assert verdict.action is _KEEP and verdict.status is _ALIVE
 
 
 def test_resumed_conversation_updates_the_recorded_process() -> None:
-    """会話の再開でプロセスが変わったら、照会した会話自身が所有の記録を新しいプロセスへ移す。  pyfltr: allow-comment"""
     verdict = lease.judge(_owner(), now=_LATER, observer=_observer("session-a", process=_RESUMED))
     assert verdict.action is _UPDATE and verdict.owner == _owner(process=_RESUMED)
 
@@ -195,7 +192,6 @@ def test_legacy_lease_moves_to_an_owner_without_deadline() -> None:
 
 
 def test_legacy_lease_takes_precedence_when_both_are_recorded() -> None:
-    """旧版が着手し直すと`owner`を残したまま`lease`を書くため、`lease`を現在の所有とする。  pyfltr: allow-comment"""
     data = {lease.KEY: _owner(id="b" * 32).to_frontmatter(), lease.LEGACY_KEY: _legacy().to_frontmatter()}
     assert lease.holder_of(data) == _legacy()
 
@@ -275,7 +271,6 @@ def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.
 
 
 def test_release_trace_keeps_the_user_comment(tmp_path: pathlib.Path) -> None:
-    """ユーザーコメント節は末尾に置く契約のため、解放の経緯は添付へ移し、コメントは変わらない。  pyfltr: allow-comment"""
     original = "\n# 要求\n\n本文\n\n## ユーザーコメント\n\n仕事環境でも起きる。\n"
     remote, host_a, _ = _clones(tmp_path, _ended(), body=original)
     lease.reconcile(host_a, now=_NOW, observer=_local_observer())
@@ -301,7 +296,6 @@ def test_release_trace_keeps_the_user_comment(tmp_path: pathlib.Path) -> None:
 def test_retention_expired_delegate_returns_only_when_its_delegator_ended(
     held: lease.Holder, delegator: bool | None, action: lease.Action, status: lease.Status
 ) -> None:
-    """保持期限で解放された委譲先は、続けられる委譲元がこのホストで終わったと確かめた時だけ戻る。  pyfltr: allow-comment"""
     asked: list[str] = []
 
     def continues(session: str) -> bool | None:
@@ -316,7 +310,6 @@ def test_retention_expired_delegate_returns_only_when_its_delegator_ended(
 
 
 def test_retention_expired_delegate_is_released_with_trace(tmp_path: pathlib.Path) -> None:
-    """委譲元が終わった保持期限切れの委譲先のWIは照合でinboxへ戻り、着手の解放に理由が残る。  pyfltr: allow-comment"""
     remote, host_a, _ = _clones(tmp_path, _owner(host=lease.host_name(), kind=lease.Kind.DELEGATE, process=None))
     observer = dataclasses.replace(_local_observer(), resolve=lambda _session: "released", delegator=lambda _session: False)
     result = lease.reconcile(host_a, now=_NOW, observer=observer)
@@ -336,7 +329,6 @@ def _registry(
     supervisor: tuple[str | None, bool] = (None, False),
     roots: dict[str, bool] | None = None,
 ) -> None:
-    """委譲の連鎖（会話IDから起動元）と各会話の登録・記録したプロセスの存否を与える。  pyfltr: allow-comment"""
     monkeypatch.setattr(lease.session_launchers, "launcher_of", launchers.get)
     monkeypatch.setattr(
         session_registry,
@@ -396,13 +388,11 @@ def test_delegator_continues_follows_the_launcher_chain(  # noqa: PLR0913
     roots: dict[str, bool],
     expected: bool | None,
 ) -> None:
-    """委譲元が続いているかを起動元の連鎖で決め、確かめられない時はNoneにする。  pyfltr: allow-comment"""
     _registry(monkeypatch, launchers, states, supervisor=supervisor, roots=roots)
     assert lease._delegator_continues("child") is expected
 
 
 def test_other_host_item_is_neither_released_nor_rewritten(tmp_path: pathlib.Path) -> None:
-    """別のホストの所有は、そのホストの照会が判定する。こちらの照会は戻さず、書き換えもしない。  pyfltr: allow-comment"""
     remote, host_a, _ = _clones(tmp_path, _owner(host="elsewhere"))
     assert lease.reconcile(host_a, now=_LATER, observer=_local_observer()) == lease.Result()
     assert _remote_state(remote)[0]["state"] == "processing"
@@ -432,10 +422,6 @@ def test_release_loses_to_a_concurrent_reclaim(tmp_path: pathlib.Path, monkeypat
 def test_wi_list_keeps_legacy_processing_and_asks_for_a_decision(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """リース導入前の着手は、旧版の担当がまだ処理中かを判定できないため戻さない。
-
-    一覧の警告で判断を求める。  pyfltr: allow-comment
-    """
     notes = git_repository.init_repository(_setup_notes(tmp_path), initial_branch="main")
     path = _write_awi_file(notes, _NAME)
     path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
@@ -517,7 +503,6 @@ def _atk(notes: pathlib.Path, session: str, monkeypatch: pytest.MonkeyPatch, tmp
 
 
 def _assert_guidance_order(err: str) -> None:
-    """案内が照会、所有者の状態ごとの操作、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
     guidance = err.split("次の操作: ", 1)[1]
     steps = ["`atk wi list`", "UWIの内部連絡は追記でユーザーに返信せず", "ユーザーが自分で引き取ると決めた時"]
     if "別のホスト" in guidance:
@@ -540,10 +525,6 @@ def _assert_guidance_order(err: str) -> None:
 def test_released_holder_cannot_finish_an_item_another_agent_reclaimed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """着手した会話のプロセスは実行環境の親プロセスに依らないよう固定し、終了の判定は観測側の`alive=False`で与える。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setattr(session_activity, "host_process", lambda: session_activity.HostProcess("claude", _PROCESS))
     remote, host_a, host_b = _clones(tmp_path, None, state="inbox")
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
@@ -570,10 +551,6 @@ def test_released_holder_cannot_finish_an_item_another_agent_reclaimed(
 def test_successor_reclaims_processing_item_and_stranger_is_rejected(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """担当交代の後任（委譲元が着手のidを控える会話）は着手し直して所有を移し、所有を持たない会話は拒否される。
-
-    pyfltr: allow-comment
-    """
     remote, host_a, _ = _clones(tmp_path, None, state="inbox")
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "orchestrator")
     assert _atk(host_a, "predecessor", monkeypatch, tmp_path, "start-processing") == 0
@@ -593,10 +570,6 @@ def test_successor_reclaims_processing_item_and_stranger_is_rejected(
 def test_owner_removes_its_own_processing_item_and_stranger_is_rejected(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """中止や組み替えで自分が押さえたprocessingの項目は、所有を持つ会話が`--force`なしで削除でき、別の会話は削除できない。
-
-    pyfltr: allow-comment
-    """
     remote, host_a, _ = _clones(tmp_path, None, state="inbox")
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
     capsys.readouterr()
@@ -611,10 +584,6 @@ def test_owner_removes_its_own_processing_item_and_stranger_is_rejected(
 def test_agent_cannot_remove_processing_item_without_owner_record(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """所有の記録の無い処理中（旧版の着手）は、まだ処理中かを判定できないためエージェントは削除できない。
-
-    pyfltr: allow-comment
-    """
     remote, host_a, _ = _clones(tmp_path, None)
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "rm") != 0
     assert "所有を持たないprocessingの項目を削除できません" in capsys.readouterr().err
@@ -655,10 +624,6 @@ def test_holder_loses_when_the_item_is_reclaimed_between_check_and_push(
 def test_rejected_claim_leaves_no_lease_and_can_be_retried(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bulk: bool, staged: str
 ) -> None:
-    """着手のpushをremoteが拒否したら、着手のcommitも保持リースも残さず、indexと作業ツリーの未commitの編集を保ち、再実行で着手できる。
-
-    pyfltr: allow-comment
-    """
     remote, host_a, _ = _clones(tmp_path, None, state="inbox")
     other = host_a / "notes.txt"
     other.write_text("基点\n", encoding="utf-8")
@@ -711,11 +676,6 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
 
 
 def test_orchestrator_start_through_the_supervisor_id_is_kept_as_a_process_loop_owner(monkeypatch: pytest.MonkeyPatch) -> None:
-    """オーケストレーターの着手は委譲先の印を残してスーパーバイザーの会話IDで動くが、所有はprocess_loopで保つ。
-
-    委譲先として記録すると、スーパーバイザーの会話IDはagents_serverの登録に無いため、次の照合で
-    「登録から消えた」と戻され、引き継いだ直後の所有を失っていた（2026-12-10）。  pyfltr: allow-comment
-    """
     from agent_toolkit._atk.loop import orchestrator_identity
 
     for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_SESSION_ID"):
@@ -741,9 +701,6 @@ def test_delegate_that_is_not_the_supervisor_is_still_a_delegate_owner() -> None
 def test_delegator_continues_across_rotated_orchestrator_under_running_supervisor(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """完成条件2・3: 交代で停止したオーケストレーター起動のレーン担当はスーパーバイザー稼働中は継続し、
-    スーパーバイザー交代後とprocess-loop外は終了としてinboxへ戻る。  pyfltr: allow-comment
-    """
     reg_dir = tmp_path / "registry"
     reg_dir.mkdir()
     monkeypatch.setattr(lease.session_launchers, "registry_directory", lambda _root: reg_dir)
@@ -781,10 +738,6 @@ def test_delegator_continues_across_rotated_orchestrator_under_running_superviso
 def test_transfer_deferred_owners_protects_wi_after_lane_delegate_is_stopped(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """完成条件1: 延期adoptの所有移転はprocess-loop配下ではprocess_loopへ、外では統合を許可した会話へ移す。
-
-    pyfltr: allow-comment
-    """
     notes = tmp_path / "notes"
     entry = notes / "2026" / "12" / _NAME
     entry.parent.mkdir(parents=True)
@@ -845,11 +798,6 @@ def test_transfer_deferred_owners_protects_wi_after_lane_delegate_is_stopped(
 def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_stop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """完成条件1: lane_integrationの最終化経路で延期adoptの所有がprocess_loopへ移り、レーンstop後もprocessingを保つ。
-
-    pyfltr: allow-comment
-    """
-
     from agent_toolkit._testing import lane_support
     from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 
@@ -942,7 +890,6 @@ def test_processless_conversation_timeout(tmp_path, monkeypatch, capsys, attachm
 def test_the_same_host_name_with_another_user_or_system_is_another_place(
     kind: lease.Kind, owner_place: dict[str, str], released: bool
 ) -> None:
-    """登録簿を共有しない別のOSユーザー・OSの所有は、手元の登録に無くても戻さない。  pyfltr: allow-comment"""
     observer = dataclasses.replace(
         _observer(registry="missing", supervisor=("sup-2", True), alive=False), user="aki", system="Linux"
     )

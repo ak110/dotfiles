@@ -1,5 +1,3 @@
-"""管理サービスの側で終わった担当への追送と交代を、runnerの担当が前の会話の続きから受ける。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -99,14 +97,12 @@ async def test_conversation_kept_by_the_current_side_is_not_adopted(
         if reason == "handoff":
             assert session_registry.claim_handoff(previous) == ("claimed", None)
         assert not adoption.ready(previous)
-        # 判定の後に予約が入っても、登録のロックの中で確かめ直す。  # pyfltr: allow-comment
         monkeypatch.setattr(adoption, "ready", lambda *_arguments: reason == "handoff")
         assert await runner_client.adopt(asker, previous) is None
         assert agents_db.rows() == [] and place.prompts == []
         if reason == "handoff":
             session_registry.finish_handoff(previous, None)
             agent_id = await runner_client.adopt(asker, previous)
-            # 取り込みを知らない版は担当のDBを見ず、登録の後任だけを読んで追送と交代を断る。  # pyfltr: allow-comment
             assert session_registry.handoff_successor(previous) == agent_id is not None
             assert session_registry.claim_handoff(previous) == ("started", agent_id)
 
@@ -115,7 +111,6 @@ async def test_conversation_kept_by_the_current_side_is_not_adopted(
 async def test_agent_keeps_its_work_while_and_after_it_is_taken_over(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """着手したWIの所有と一時領域の回収は、どちらも会話の状態で決まる。  pyfltr: allow-comment"""
     observed: list[tuple[str, bool]] = []
     area = tmp_path / "area"
 
@@ -229,7 +224,6 @@ async def test_effort_changes_for_the_agent_and_its_launcher_only(
         running = await runner_client.change_effort(agent_id, "up", launcher)
         assert (running["previous_effort"], running["effort"], running["auto_resume"]) == ("low", "medium", False)
         assert applied == ["medium"]
-        # 自分で変えた担当は、次のturnで新しい段を使うため、turnの終わりに自動で続ける。  # pyfltr: allow-comment
         assert (await runner_client.change_effort(agent_id, "up", own))["auto_resume"] is True
         place.release.set()
         await ended(agent_id)

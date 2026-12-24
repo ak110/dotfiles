@@ -29,7 +29,6 @@ class _OwnedProcesses:
         return (process for process in isolation.unrestricted_process_iter(*args, **kwargs) if process.pid in owned)
 
 
-# 共用ホストの別作業に合否を左右されないよう、観測だけを試験が起動したプロセスに限る。  # pyfltr: allow-comment
 _OWNED_CLEANUP = f"""\
 import os
 import runpy

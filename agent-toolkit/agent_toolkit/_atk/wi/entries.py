@@ -61,7 +61,6 @@ def subdir(private_notes: pathlib.Path, name: str) -> pathlib.Path:
 
 
 def _split_thread_tail(body: str) -> tuple[str, str] | None:
-    """スレッド形式のUWIの本文を、終わりの標識までと、その後ろ（`## 処理結果`の置き場所）に分ける。  pyfltr: allow-comment"""
     marker = f"\n{_uwi_thread.THREAD_END_MARKER}\n"
     index = body.rfind(marker)
     if index < 0:
@@ -90,7 +89,6 @@ def append_result_lines(body: str, additions: list[str]) -> str:
 
 
 def without_last_result_section(body: str) -> str:
-    """最後の`## 処理結果`から採否の記録を除き、その前の担当の記録は残す。  pyfltr: allow-comment"""
     if (split := _split_thread_tail(body)) is not None:
         head, tail = split
         rest = without_last_result_section(tail.lstrip("\n")) if tail.strip() else ""
@@ -118,10 +116,6 @@ def stamp_result(
     note: str | None = None,
     answer_note: str | None = None,
 ) -> None:
-    """採否の記録を1つの一覧として足す。
-
-    メモの2行目以降は字下げして同じ項目に収め、メモの中の見出しで節が切れないようにする。  pyfltr: allow-comment
-    """
     body = path.read_text(encoding="utf-8")
     lines = [
         f"- 採否: {outcome}",
@@ -143,7 +137,6 @@ def stamp_result(
 
 
 def is_active(private_notes: pathlib.Path, name: str) -> bool:
-    """名前のWIが、終わっておらず、削除もされていないかを返す。  pyfltr: allow-comment"""
     return any(path.name == name and entry_state_of(path) in WI_ACTIVE_STATES for path in iter_entry_paths(private_notes))
 
 
@@ -159,10 +152,6 @@ def entry_type_of(path: pathlib.Path, text: str) -> str | None:
 
 
 def entry_type_from_metadata(path: pathlib.Path, metadata: Mapping[str, object]) -> str:
-    """解析済みfrontmatterの種別を検証して返す。
-
-    保存値は読み取り互換として正規化する。旧値を持つ項目は現行の種別として扱う。
-    """
     entry_type = normalized_wi_type(metadata.get("type"))
     if entry_type is None:
         _outcome.report_failure(
@@ -188,10 +177,6 @@ def iter_entries(
     since: datetime.datetime | None = None,
     until: datetime.datetime | None = None,
 ) -> Iterator[tuple[pathlib.Path, str, str, str, str | None]]:
-    """作業項目を状態・対象repo・種別で限定して返す。  pyfltr: allow-comment
-
-    `on_undecodable`を渡すと、UTF-8として読めない項目はその呼び出しへ渡して除外する。渡さなければ例外を送出する。
-    """
     matcher = _wi_filters.TargetRepoMatcher(filter_repo)
     entry_types = {entry_type} if isinstance(entry_type, str) else set(entry_type)
     texts = texts if texts is not None else EntryTexts()
@@ -271,7 +256,6 @@ def _undecodable_next_action(path: pathlib.Path) -> str:
 
 
 def warn_undecodable(paths: Iterable[pathlib.Path]) -> None:
-    """一覧から除外した読めない項目を、atk serveの一覧と同じ理由と次の操作で警告する。  pyfltr: allow-comment"""
     for path in paths:
         _outcome.report_warning(
             f"一覧から除外したファイル: UTF-8として読み取れません: {path}",
@@ -280,7 +264,6 @@ def warn_undecodable(paths: Iterable[pathlib.Path]) -> None:
 
 
 type EntryRecord = tuple[pathlib.Path, str, str, str, str | None]
-"""`iter_entries`が返す1件（パス、対象repo、本文、状態、種別）。"""
 
 
 def validate_named_filenames(private_notes: pathlib.Path, filenames: list[str]) -> list[tuple[str, str]]:
@@ -305,10 +288,6 @@ def read_named_entries(
     entry_type: Iterable[str] = ("all",),
     source: str | Iterable[str] | None = None,
 ) -> tuple[list[EntryRecord], list[str]]:
-    """検証済みの指定名を状態の優先順で読み、該当項目と見つからない要求名を返す。
-
-    明示名の照会では状態と回答有無を検索条件にしない。同期と表示は呼出側が担う。
-    """
     matcher = _wi_filters.TargetRepoMatcher(target_repo)
     kinds = set(entry_type)
     selected: list[EntryRecord] = []

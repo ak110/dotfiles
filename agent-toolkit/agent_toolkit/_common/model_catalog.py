@@ -25,7 +25,6 @@ def scope(engine: str, connection: str = "subscription", reference: str = "") ->
         profile = usage_settings.read_metadata(engine)
     except OSError, ValueError:
         profile = {}
-    # プロバイダー名やキーをファイル名・除外記録に残さない。 pyfltr: allow-comment
     identity = [
         socket.gethostname(),
         usage_settings.context_id(),

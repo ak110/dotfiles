@@ -1,8 +1,5 @@
-"""Claude SDKの長命受信タスクと終了処理。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import asyncio
 import contextlib
 import datetime
@@ -58,7 +55,6 @@ async def _raise_changed_model(session: SessionState, status: object) -> None:
 
 
 async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_at: str) -> None:
-    """SDK通知にない利用枠を同じ試行の記録から補い、再試行の状態を更新する。"""
     matched = "event"
     if session.usage_limit is None or not session.usage_limit.is_wait_target:
         limit = await run_file_operation(claude_retry_record.retry_usage_limit, session.session_id, data, started_at=started_at)
@@ -99,7 +95,6 @@ async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_
 
 
 async def _consume_rate_limit(message: Any, session: SessionState | None) -> claude_usage_limit.UsageLimitState | None:
-    """利用枠の更新と、既に429を受けた会話の再試行状態を反映する。"""
     limit = claude_usage_limit.from_event(message)
     from agent_toolkit._atk import usage_refresh
 
@@ -121,8 +116,6 @@ async def _consume_rate_limit(message: Any, session: SessionState | None) -> cla
 
 
 class ClaudeStream(ClaudeTurns):
-    """Claude SDKの受信タスクを所有する。"""
-
     async def _receive_failed(
         self,
         session: SessionState | None,
@@ -130,7 +123,6 @@ class ClaudeStream(ClaudeTurns):
         diagnostic: _InitializationDiagnostic,
         initialized: asyncio.Future[SessionState],
     ) -> None:
-        """初期化の待機と終了時の失敗結果を、同じ受信失敗から確定する。"""
         diagnostic.record_exception(error)
         if session is None:
             if not initialized.done():
@@ -204,9 +196,8 @@ class ClaudeStream(ClaudeTurns):
 
         early_usage_limit: claude_usage_limit.UsageLimitState | None = None
         early_api_retry: dict[str, Any] | None = None
-        # `SystemMessage(init)`より前に届いたturn状態の報告。CLIはコマンドループの先頭で最初のturnの`running`を
-        # 発行するため、initより先に届き得る。捨てると最初のturnの判定が追跡集合だけの方法へ戻るため、
-        # sessionの作成時に引き継ぐ。
+        # CLIはコマンドループの先頭で最初のturnの`running`を発行するため、initより先に届き得る。
+        # pyfltr: allow-comment(外部制約)
         early_cli_turn_state: str | None = None
         runtime_started_at = shared_state.local_now()
         deliveries = (
@@ -218,7 +209,6 @@ class ClaudeStream(ClaudeTurns):
         )
 
         async def initialize_session(session_id: str, data: dict[str, Any]) -> None:
-            """initから同じ所有タスクのsessionを登録し、途中失敗時もその状態を保持する。"""
             nonlocal session
             await session_identity.validate_identity(self._validate_session_id, session_id, expected_session_id)
             diagnostic.stage = "initialized"
@@ -246,7 +236,6 @@ class ClaudeStream(ClaudeTurns):
             session.confirmed_connection = confirmed_connection
             session.claude_api_env_file = api_env_file
             session.claude_credit_source = credit_source
-            # 新しい会話のsessionは最初の問い合わせの後のinitで作られ、結果はその後に届く。  pyfltr: allow-comment
             if payg is not None and payg.session is None:
                 payg.bind(session)
 
@@ -295,7 +284,8 @@ class ClaudeStream(ClaudeTurns):
             iterator = aiter(client.receive_messages())
             diagnostic.stage = "receiving_messages"
             while True:
-                # 制御応答は会話と同じ経路で届き、待つ間も読まないと受信の上限が埋まる。  # pyfltr: allow-comment
+                # 制御応答は会話と同じ経路で届き、待つ間も読まないと受信の上限が埋まる。
+                # pyfltr: allow-comment(外部制約)
                 if reload_task is None and reloader.wants_reload(session):
                     reload_task = asyncio.create_task(reloader.reload_if_idle(client, session))
                 loop = asyncio.get_running_loop()
@@ -410,9 +400,9 @@ class ClaudeStream(ClaudeTurns):
                             session.context_deliveries.forget()
                             usage_observer.request(session)
                         elif name == "SystemMessage" and getattr(message, "subtype", None) == "session_state_changed":
-                            # CLIのturn状態の報告。`idle`は次のturnが発生しないことを示すため、保留中の結果を
-                            # 確定してよい時点になる。ただしシェルのバックグラウンドタスクの稼働中も`idle`が届くため、
-                            # 追跡集合が残る間は確定せず、そのタスクの完了通知による再開turnの結果を待つ。
+                            # `idle`は次のturnが発生しないことを示すため、保留中の結果を確定してよい時点になる。
+                            # ただしシェルのバックグラウンドタスクの稼働中も`idle`が届くため、追跡集合が残る間は確定せ
+                            # ず、そのタスクの完了通知による再開turnの結果を待つ。 pyfltr: allow-comment(外部制約)
                             data = getattr(message, "data", {})
                             reported = data.get("state") if isinstance(data, dict) else None
                             if not isinstance(reported, str) or not reported:
@@ -424,8 +414,6 @@ class ClaudeStream(ClaudeTurns):
                                 session.cli_turn_state = reported
                                 if reported == "idle":
                                     session.cli_idle_followups = len(session.followup_prompts)
-                            # runningだけでは、モデルが応答するturnか通知だけのturnか分からない。
-                            # 古い期限は止めるが、実際のモデル出力か結果を受けるまでは待機表明を失わない。
                             if (
                                 session is not None
                                 and reported == "running"
@@ -484,7 +472,6 @@ class ClaudeStream(ClaudeTurns):
                         try:
                             close_iterator = getattr(iterator, "aclose", None)
                             if callable(close_iterator):
-                                # Pylintは動的取得したacloseのCallableへのcastを呼出不能と誤推論する。
                                 await cast(Callable[[], Awaitable[None]], close_iterator)()
                         finally:
                             if usage_observer is not None:
@@ -492,8 +479,6 @@ class ClaudeStream(ClaudeTurns):
                     finally:
                         if diagnostic.child_process is None:
                             diagnostic.capture_client(client)
-                        # CLIの正常終了を妨げず、切断中に観測した子孫のhandleを保持する。
-                        # POSIXで列挙間隔内に生成と親終了が完結した子孫は追跡できない。
                         descendants = [diagnostic.child_process] if diagnostic.child_process is not None else []
                         tracking_done = asyncio.Event()
 
@@ -524,7 +509,6 @@ class ClaudeStream(ClaudeTurns):
                                     )
                                     if descendants:
                                         self._residual_processes[runtime_key] = descendants
-                                    # 導入一覧の取得で回収できなかった子孫もCLIの子孫と同じ所有対象として保持する。
                                     self._adopt_unreclaimed(runtime_key, reloader)
                                     await self._reclaim_runtime(runtime_key, pins=pins)
                 elif reloader.unreclaimed:
@@ -563,7 +547,6 @@ class ClaudeStream(ClaudeTurns):
         from claude_agent_sdk import TERMINAL_TASK_STATUSES
 
         if name == "AssistantMessage":
-            # 保留後のモデル出力だけで次turnの開始が分かる場合も、古い待機期限を解除する。
             resume_waits.release_auto_resume_hold(session)
             consume_assistant_message(session, message)
             if getattr(message, "error", None) is None:

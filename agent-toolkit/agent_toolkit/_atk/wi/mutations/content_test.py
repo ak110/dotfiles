@@ -125,7 +125,6 @@ def test_record_preservation_assertion_detects_dependency_body_loss(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """差戻し以外の更新が記録を削除する対照で、結合試験の保持判定が失敗する。"""
     update = mutation_dependencies.set_entry_dependencies
 
     def lose_record(notes: pathlib.Path, **kwargs: Any) -> object:
@@ -315,8 +314,6 @@ class TestRejectDeletes:
 
 
 class TestRejectZeroArgs:
-    """rejectサブコマンド: ファイル名引数0件でexit 2となる（nargs="+"のargparse制約）。"""
-
     def test_no_args_exits(
         self,
         monkeypatch: pytest.MonkeyPatch,

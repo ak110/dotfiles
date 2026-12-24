@@ -21,7 +21,6 @@ def _save(tmp_path):
 
 
 def _save_again(tmp_path):
-    """確認担当と同じく`--reset-check`で材料を読み、判断を保存し直す。  pyfltr: allow-comment"""
     return submit(tmp_path, usage_control.claim(reset_check=True))
 
 
@@ -30,7 +29,6 @@ def _materials(at: float = 0.0, **facts: str) -> usage_allocation.Materials:
 
 
 def test_every_order_of_starts_ends_and_changes_keeps_one_review(tmp_path):
-    """担当の起動、見直しの失敗・保存・途中の停止、材料の変化のどの順でも、同じ材料では1回だけ見直す。  pyfltr: allow-comment"""
     events = ("起動", "失敗", "保存", "停止", "変化")
     for index, sequence in enumerate(itertools.product(events, repeat=4)):
         store = usage_allocation.Store(tmp_path, str(index), clock=lambda: 0.0)
@@ -90,7 +88,6 @@ async def test_rejected_start_keeps_the_rejection_reason(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_review_does_not_belong_to_the_agent_whose_start_triggered_it(tmp_path, monkeypatch, role):
-    """契機になった起動の親の担当、オーケストレーターの印、接続の認証を引き継がない。  pyfltr: allow-comment"""
     monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: True)
     inherited = {
         agents_db.AGENT_ENV: "a2-parent",
@@ -145,7 +142,6 @@ _W = 2_000_000_000.0
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_isolate_platformdirs")
 async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp_path, monkeypatch, checked, after, launched):
-    """週窓ごとの最初の判断と、温存の選択が変わった判断だけを別の会話で確かめる。  pyfltr: allow-comment"""
     allocation_review._record_checked(checked)  # noqa: SLF001
     roles = []
 
@@ -170,7 +166,6 @@ async def test_reset_check_runs_for_the_first_and_changed_choice_of_a_window(tmp
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_isolate_platformdirs")
 async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkeypatch, status):
-    """確認担当が完了しなければ確かめ終えたと記録せず、次の見直しで確かめ直す。  pyfltr: allow-comment"""
     roles = []
 
     async def run(_dispatch, role="allocation-review"):
@@ -199,10 +194,6 @@ async def test_failed_reset_check_is_retried_by_the_next_review(tmp_path, monkey
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_isolate_platformdirs")
 async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_window(tmp_path, monkeypatch, saves, window_after):
-    """確認担当が今の週窓の判断を保存し直した時だけ確かめ終えたと記録する。  pyfltr: allow-comment
-
-    それ以外は記録せず、次の見直しで起動し直す。
-    """
     roles = []
     choice = {"value": ("a", _W, False)}
 
@@ -234,7 +225,6 @@ async def test_reset_check_is_recorded_only_when_the_checker_confirmed_the_windo
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("_isolate_platformdirs")
 async def test_review_that_saved_nothing_keeps_its_failure_and_starts_no_check(tmp_path, monkeypatch, outcome):
-    """前の判断があっても、この見直しが保存しなければ確認担当を起動せず、見直しの失敗を数える。  pyfltr: allow-comment"""
     _save(tmp_path)
     roles = []
     store = usage_control.local_store()

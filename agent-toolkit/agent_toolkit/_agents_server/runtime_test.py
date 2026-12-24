@@ -1,5 +1,3 @@
-"""共有状態の非同期操作で、待機中のloop進行とworker回収を確かめる。"""
-
 import asyncio
 import threading
 from typing import Any
@@ -13,10 +11,8 @@ from agent_toolkit._atk import candidate_exclusions, config
 @pytest.mark.parametrize("wait_kind", ["lock", "event", "join", "io"])
 @pytest.mark.asyncio
 async def test_blocking_waits_do_not_stall_event_loop(monkeypatch: pytest.MonkeyPatch, wait_kind: str) -> None:
-    """解放前に独立taskが進み、同期待機とloop状態操作のthreadが分かれる。"""
     entered, progressed, release = threading.Event(), threading.Event(), threading.Event()
     lock = threading.Lock()
-    # 別threadが解放する試験用ロック。
     lock.acquire()
     worker = threading.Thread(target=release.wait)
     worker.start()

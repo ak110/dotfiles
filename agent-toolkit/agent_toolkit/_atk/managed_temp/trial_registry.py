@@ -1,5 +1,3 @@
-"""試行用worktreeの登録の形式と読み書き。掃引はこの登録だけを読み、Gitとレーンの判定は持たない。 pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -36,7 +34,6 @@ class Record:
     hold: bool
     phase: typing.Literal["creating", "ready", "removing"] = "creating"
     snapshot: tuple[str, str] | None = None
-    # 作成時に宣言した処分条件。finishを経ずに残った試行も、変更を捨てて回収してよいことを示す。  # pyfltr: allow-comment
     discard: bool = False
     inactive_since: int | None = None
 
@@ -61,7 +58,6 @@ def oid(value: str) -> str:
 
 
 def directory(state: pathlib.Path) -> pathlib.Path:
-    # Windowsでは一時rootと状態rootが同じになる。.sweepは既存のファイル掃引の対象外。  # pyfltr: allow-comment
     return state / ".sweep" / "trial-worktrees"
 
 
@@ -172,7 +168,6 @@ def protected_paths(state_root: pathlib.Path) -> set[pathlib.Path]:
 
 
 def save_sweep(state_root: pathlib.Path, retained: dict[str, str]) -> None:
-    """再試行した掃引の最新の結果だけを、保持がなくなった場合も置き換える。  pyfltr: allow-comment"""
     report = {"at": datetime.datetime.now().astimezone().isoformat(), "retained": retained}
     atomic_file.atomic_write(state_root / ".sweep" / "last-trial-sweep.json", json.dumps(report, ensure_ascii=False))
 
@@ -183,12 +178,6 @@ def sweep_trials(
     deleted: list[pathlib.Path],
     failed: list[tuple[pathlib.Path, str]],
 ) -> frozenset[pathlib.Path] | None:
-    """掃引で試行を再試行し、残った試行のパスを返す。 pyfltr: allow-comment
-
-    再試行はレーンの判定に依存するため、上位の起動元（atkの自動掃引）だけが渡す。渡さない起動元
-    （update-dotfilesなど）でも、残った試行を登録外のworktreeの回収から外す。登録を読めないときはNoneを返し、
-    掃引は登録外の回収も見送る。
-    """
     try:
         if retry is not None:
             deleted.extend(retry(state_root))

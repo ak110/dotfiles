@@ -1,5 +1,3 @@
-"""共有状態の掃引が、解放要求の一時記録と起動単位の終了診断を既存の保持期限と参照に従って回収することを確かめる。"""
-
 import json
 import os
 import pathlib
@@ -80,7 +78,6 @@ def test_instance_diagnostics_follow_references(monkeypatch: pytest.MonkeyPatch,
     assert by_registry.exists() and by_result.exists() and unreferenced_new.exists()
     assert not unreferenced_old.exists()
 
-    # 参照元の登録簿と結果が期限で回収された後は、参照を失った診断も回収する。
     _age(record, days=8, now=now)
     result.unlink()
     shared_sweep.sweep_stale_shared_state(keep_root_session_id="root-a", state_root=tmp_path, now=now)
@@ -110,7 +107,6 @@ def test_instance_diagnostics_capacity_keeps_referenced(monkeypatch: pytest.Monk
 
 
 def test_sweep_removes_a_stale_root_that_only_holds_old_format_wait_runs(tmp_path: pathlib.Path) -> None:
-    """旧版の待機runと移譲の受領記録だけが残る更新の止まったrootは、期限で丸ごと回収する。  pyfltr: allow-comment"""
     now = time.time()
     root = shared_layout.status_directory("old-root", tmp_path)
     directory = root / "wait-results" / "root.json"

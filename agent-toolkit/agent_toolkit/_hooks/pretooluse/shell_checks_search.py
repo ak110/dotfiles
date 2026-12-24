@@ -1,5 +1,3 @@
-"""検索パターンとオプション終端の解析。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -21,9 +19,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
 _GIT_GREP_VALUED_OPTIONS = frozenset(
     {"-A", "-B", "-C", "-m", "--after-context", "--before-context", "--context", "--max-count", "--max-depth", "--threads"}
 )
-
-
-"""`git grep -h`の必須値付きオプション（git 2.43.0の確認。パターン用は別集合）。"""
 
 
 _PROCESS_KILL_BY_PATTERN_RE = re.compile(r"(?<![\w-])(pkill|killall)(?![\w-])")
@@ -119,23 +114,10 @@ def _git_log_literal_search_indices(arguments: Sequence[str]) -> set[int]:
 _OPTION_TERMINATOR_PATTERN_COMMANDS = frozenset({"rg", "grep", "egrep", "fgrep"})
 
 
-"""`-e`・`-f`を`--`より前に置かない場合に、`--`の直後の1トークンを検索パターンとして受け取るコマンド。"""
-
-
 _OPTION_TERMINATOR_PATTERN_OPTIONS = frozenset({"-e", "--regexp", "-f", "--file"})
 
 
-"""`rg`・`grep`系で検索パターンを指定するオプション。`--`より前にあると`--`の後ろは全てパスとして読まれる。"""
-
-
 _OPTION_TERMINATOR_GIT_SUBCOMMANDS = frozenset({"log", "diff", "show", "grep"})
-
-
-"""`--`の後ろを全てパス指定として扱う`git`のサブコマンド。
-
-例外として`git grep`は、`--`より前に検索パターンが無い場合に最初の`--`の直後を検索パターンとし、
-続く`--`をrevision・パスの区切りとする（`_git_grep_argument_layout`）。
-"""
 
 
 def _options_after_terminator(arguments: Sequence[str], *, excluded: Iterable[int] = ()) -> list[str]:
@@ -172,16 +154,9 @@ def _pattern_command_slot(arguments: Sequence[str], *, command: str) -> set[int]
 
 
 def _check_bash_option_after_terminator(command: str, session_id: str, actor: str) -> str | None:
-    """読取コマンドのオプション終端の後ろにあるオプションへ警告する。
-
-    `--`の後ろはすべてデータとして扱われるため、後ろへ置いた`--glob`などは`rg`・`grep`系・`git grep`では
-    存在しないパスとして失敗し、`git log`・`git diff`・`git show`ではエラーを出力せずにパス指定として扱われ、誤った結果を返す。
-    条文で配置を定めた後も同じ誤りが反復したため、実行の直前に判定する。
-    読取入力を修正して再取得できるため警告し、通常の実行を続ける。
-    外側に所属する既知の引数だけを判定し、置換内の語と展開結果が未確定の引数はオプションとして扱わない。
-    `rg`・`grep`系と`git grep`では、`-e`・`-f`を`--`より前に置かない場合に`--`の直後を検索パターンとみなして除くため、
-    `-`で始まるパターンは遮断しない。`git grep`ではその後ろのrevision・パスの区切り`--`も除く。
-    下位コマンドへ`--`の後ろでオプションを渡すCLI（`uv run --`など）は対象コマンドに含めない。
+    """`--`の後ろはすべてデータとして扱われるため、後ろへ置いた`--glob`などは`rg`・`grep`系・`git grep`では存在しないパ
+    スとして失敗し、`git log`・`git diff`・`git show`ではエラーを出力せずにパス指定として扱われ、誤った結果を返す。
+    pyfltr: allow-comment(外部制約)
     """
     for invocation in extract_bash_invocations(command):
         segment = invocation.segment

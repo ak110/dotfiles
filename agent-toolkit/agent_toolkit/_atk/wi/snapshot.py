@@ -54,7 +54,6 @@ def _write_snapshot(path: pathlib.Path, encoded: bytes) -> None:
 
 
 def read(path: pathlib.Path, *, expected_digest: str | None = None) -> frozenset[Identifier]:
-    """保存した集合を検証して読み、不正・読取不能は基準を変更せず失敗させる。"""
     try:
         encoded = path.read_bytes()
         if expected_digest is not None and hashlib.sha256(encoded).hexdigest() != expected_digest:
@@ -148,9 +147,6 @@ def _save_start(
     ready_by_target: dict[str, list[str]] | None,
 ) -> None:
     digest = save(directory / "baseline.json", entries)
-    # スレッド形式は、開始時に未処理のユーザー投稿がある項目だけを処理待ちの基準に残し、  pyfltr: allow-comment
-    # その投稿を届け済みとして控える。  pyfltr: allow-comment
-    # 後の投稿（聞き直しへの回答、閉じた後の返信）は控えにない鍵として1回ずつ届く。  pyfltr: allow-comment
     pending_at_start = sorted(
         token
         for entry in entries
@@ -216,7 +212,6 @@ def record_list_start(
                 location = str(directory.resolve())
                 if not session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location}):
                     raise OSError("初回取得の保存先を記録できなかった")
-            # ディレクトリが残っていれば、保存したプロセスが終了しても現在の一覧で作り直さない。  # pyfltr: allow-comment
             if registered is None and _claim_or_record_failure(directory, session_id):
                 _save_start(directory, private_notes, entries, configured_start, ready_by_target)
     except (OSError, ActionableError) as error:

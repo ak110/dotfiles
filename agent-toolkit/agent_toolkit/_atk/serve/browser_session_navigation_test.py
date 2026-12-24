@@ -311,11 +311,6 @@ async def test_session_line_links_without_ordinal_mark_all_blocks(screen_harness
 
 
 async def _subscribe_session_events_at_once(page: playwright.async_api.Page) -> None:
-    """セッション画面の購読を実際には接続せず、購読の合図を即座に返す。  pyfltr: allow-comment
-
-    負荷で購読の登録が初期取得の待ちの上限より遅れると、購読の確立による取り直しが詳細をもう1回要求する。
-    詳細の要求を数える試験は、これで要求を試験が起こした分だけにそろえる。
-    """
     await page.add_init_script("""
         const NativeEventSource = window.EventSource;
         window.EventSource = class extends NativeEventSource {
@@ -370,8 +365,6 @@ async def test_session_detail_permission_error_is_not_retried(
 ) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
     page = screen_harness.page
-    # pyfltr: allow-comment 実時間の時計では、負荷で購読の登録が初期取得の待ちの上限より遅れると、
-    # pyfltr: allow-comment 購読の確立による取り直しが詳細を2回目に要求する。時計を止めて初期取得を購読の後にそろえる。
     await page.clock.install()
     await page.clock.pause_at(datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1))
     requests: list[str] = []
@@ -396,7 +389,6 @@ async def test_session_detail_permission_error_is_not_retried(
             re.compile(r"^アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。 .*browser-test")
         )
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
-        # 遅れた購読が届いてから数える。  # pyfltr: allow-comment
         await asyncio.sleep(subscription_delay + 0.5)
         await page.clock.run_for(3_000)
         assert len(requests) == 1
@@ -583,7 +575,6 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
         await page.mouse.move(0, 0)
         await page.screenshot(path=Path(directory) / "002-user-report.png")
     await expect(page.locator("#detail .kind-tool_call")).to_have_count(1)
-    # pyfltr: allow-comment チェックボックスのフォーカス枠（3px・離れ2px）が後ろのラベルの文字に重ならない。
     toggle = page.get_by_label("会話だけ")
     await toggle.focus()
     gap = await toggle.evaluate(
@@ -601,7 +592,6 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
     await page.get_by_label("会話だけ").check()
     await expect(report.locator("strong")).to_have_text("報告の本文")
     await expect(result).to_have_count(0)
-    # pyfltr: allow-comment 会話だけの表示はツール実行を出さず、ユーザーとアシスタントの発話と報告を残す。
     await expect(page.locator("#detail .kind-tool_call")).to_have_count(0)
     await expect(page.locator("#detail > .event")).to_have_count(3)
     await expect(page.locator("#detail .kind-user")).to_contain_text("依頼")
@@ -630,7 +620,6 @@ async def test_legacy_line_link_to_hidden_event_opens_all_events(screen_harness:
     expect = playwright.async_api.expect
     toggle = page.get_by_label("会話だけ")
     linked = page.locator("#detail .event-linked")
-    # pyfltr: allow-comment `view`の無い古いリンクが会話に出ない項目を指す時は全件表示で移動する。
     await page.goto(url + "&line=2&ordinal=0")
     await expect(linked).to_have_count(1)
     await expect(linked).to_contain_text("Bash")
@@ -650,7 +639,6 @@ async def test_legacy_line_link_to_hidden_event_opens_all_events(screen_harness:
         assert "view=" not in page.url
 
 
-# 読む操作の帯で表示中の操作を並び順に取り、同じ行で隣り合う操作の間隔を返す。 pyfltr: allow-comment
 _READING_GAPS_SCRIPT = """bar => {
   const items = [...bar.querySelectorAll('input[type="search"], output, button, label.display-option')]
     .filter(item => item.getClientRects().length && item.getBoundingClientRect().width > 1)
@@ -665,7 +653,6 @@ _READING_GAPS_SCRIPT = """bar => {
 async def test_reading_toolbar_separates_groups_with_wider_gaps(
     screen_harness: _ScreenHarness, width: int, height: int
 ) -> None:
-    """読む操作の帯は、群の中を8px、広い幅の群の間を24pxで並べる（一致の移動を出した状態を含む）。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": height})
     await page.goto(screen_harness.base_url + "/sessions")

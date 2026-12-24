@@ -1,9 +1,3 @@
-"""runnerで動く担当（IDが`a2-`で始まる）を、起動・追送・中断・照会する側の処理。  pyfltr: allow-comment
-
-どの操作もDBへ1行を足し、runnerの返答を待つだけで、担当の状態を変えない。
-MCPのツールと`atk agents`は同じ関数を使う。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -56,21 +50,14 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 
 REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_request_id", default=None)
-"""非同期の受付（`start_submit`）の要求ID。担当のIDを同じ値から決め、受付のプロセスが終わっても照会できるようにする。
-
-pyfltr: allow-comment
-"""
 ON_ACCEPTED: contextvars.ContextVar[Callable[[], None] | None] = contextvars.ContextVar("runner_on_accepted", default=None)
-"""起動か交代の依頼が、受付のプロセスが終わっても失われなくなった時に呼ぶ。  pyfltr: allow-comment"""
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
-"""runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げる。  pyfltr: allow-comment"""
 EFFORT_SECONDS = 30.0
 DIRECT_SECONDS = 10.0
-"""起動した側が始めたrunnerを、常駐が待つ時間。過ぎても引き受けられていなければ、常駐が始める。  pyfltr: allow-comment"""
 REQUIRED_DIRECT_SECONDS = 120.0
-"""Claudeの認証を直接渡す時に、常駐が待つ時間。常駐は値なしで始めるため、`TAKE_SECONDS`より長くする。  pyfltr: allow-comment"""
+"""常駐は値なしで始めるため、`TAKE_SECONDS`より長くする。 pyfltr: allow-comment(連動先)"""
 _CHILD_NEXT_ACTION = (
     "しばらく待って同じ依頼で1回だけ起動し直す。続けて失敗する時は、作業を自分で行うか、"
     "必要な担当と理由を結果に書いて起動した側へ返す"
@@ -92,30 +79,23 @@ def _retained_root() -> pathlib.Path:
 
 
 def _own_root() -> str:
-    """担当を動かす配布物の場所を返す。  pyfltr: allow-comment
-
-    ホストのプラグインの置き場所は更新で消えるため、保持する複製を使う。
-    """
+    """ホストのプラグインの置き場所は更新で消えるため、保持する複製を使う。 pyfltr: allow-comment(判断の理由)"""
     root = _retained_root()
     return str(root if root.is_dir() else _DISTRIBUTION)
 
 
 class _Place(NamedTuple):
-    """担当の結果の届け先と、起動した側。  pyfltr: allow-comment"""
-
     owner_root: str
     owner_writer: str
     launcher: str | None
     parent_id: str | None
     orchestrator: str | None = None
-    """process-loopの新しい作業を始めたオーケストレーター。Claudeの週の枠の保護が見分けに使う。  pyfltr: allow-comment"""
 
 
 def _place(conversation: CallerConversation, environment: Mapping[str, str]) -> _Place:
-    """起動か交代を頼んだ側から、担当の置き場所を決める。  pyfltr: allow-comment
-
-    オーケストレーターは親にせず、担当をスーパーバイザーへ預ける。交代で別の担当になるため、親にすると、
-    動いている子の親と結果の宛先を交代のたびに移すことになる。
+    """オーケストレーターは親にせず、担当をスーパーバイザーへ預ける。
+    交代で別の担当になるため、親にすると、動いている子の親と結果の宛先を交代のたびに移すことになる。
+    pyfltr: allow-comment(判断の理由)
     """
     launcher = conversation.launcher_session_id()
     agent_id = environment.get(agents_db.AGENT_ENV)
@@ -129,7 +109,6 @@ def _place(conversation: CallerConversation, environment: Mapping[str, str]) -> 
 
 
 async def adopt(conversation: CallerConversation, session_id: str) -> str | None:
-    """管理サービスで動いていた、終わった担当の会話を取り込む。取り込めない時はNoneを返す。  pyfltr: allow-comment"""
     caller = runtime_environment.current()
     if caller is None:
         return None
@@ -151,7 +130,6 @@ async def adopt(conversation: CallerConversation, session_id: str) -> str | None
 
 @session_errors.confirm_before_creation("candidate_resolution")
 def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
-    """始まるまでの一覧に出すengineとして、候補の先頭を返す。実際のengineはrunnerが決める。  pyfltr: allow-comment"""
     try:
         return _atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)[0][0]
     except ValueError as error:
@@ -171,10 +149,6 @@ async def start(
     explicit_role_model: bool = False,
     excluded_candidates: Mapping[state.ModelCandidate, str] | None = None,
 ) -> manager_types.Started:
-    """担当をrunnerで始める。  pyfltr: allow-comment
-
-    `mode`は起動の種別（`LaunchKind`）である。
-    """
     caller = runtime_environment.current()
     assert caller is not None
     place = await asyncio.to_thread(_place, conversation, runtime_environment.environment())
@@ -245,7 +219,6 @@ async def start(
         message_id = await asyncio.shield(creation)
         role = None if startup_document is None else startup_document.name
         await asyncio.to_thread(allocation_trigger.after_start, caller, role, pathlib.Path(root))
-        # 答えた直後に受付のプロセスが終わっても担当が始まるよう、常駐を先に始める。  # pyfltr: allow-comment
         await asyncio.to_thread(steward.ensure)
         _accepted()
         try:
@@ -257,13 +230,10 @@ async def start(
                 if await asyncio.to_thread(_stop_requested, agent_id):
                     raise _interrupted(agent_id) from None
                 raise refused from None
-            # runnerが引き受けた後は、同時に動く数の空きを待つ間も含めて返答を待つ。  # pyfltr: allow-comment
             response = await _response(message_id)
     except asyncio.CancelledError:
         if submitted is not None:
-            # 受付のプロセスが終わるだけで、結果は同じ要求IDの照会がDBから読む。  # pyfltr: allow-comment
             raise
-        # 応答を待たなくなった起動だけを取り消す。出し直した同じ依頼と2重に動かさない。  # pyfltr: allow-comment
         await asyncio.shield(_cancel_start(creation, agent_id))
         raise
     if (error := response.get("error")) is not None:
@@ -283,17 +253,13 @@ def submitted_agent_id(request_id: str) -> str:
 
 
 class Submitted(NamedTuple):
-    """非同期の受付で保存した起動か交代の、今の結果。返答がまだなら全てNoneとする。  pyfltr: allow-comment"""
-
     result: dict[str, Any] | None = None
     error: dict[str, Any] | None = None
-    """失敗した時の返答の`error`。  pyfltr: allow-comment"""
     reason: str = ""
     next_action: str = ""
 
 
 def submitted_outcome(request_id: str) -> Submitted | None:
-    """要求IDで受け付けた起動か交代の結果を返す。依頼が保存されていなければNoneを返す。  pyfltr: allow-comment"""
     if not agents_db.exists():
         return None
     with agents_db.connect() as connection:
@@ -313,7 +279,7 @@ def submitted_outcome(request_id: str) -> Submitted | None:
 
 
 async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
-    # 書き込みのスレッドは取り消しで止まらないため、担当の行ができてから破棄を頼む。  # pyfltr: allow-comment
+    # 書き込みのスレッドは取り消しで止まらないため、担当の行ができてから破棄を頼む。 pyfltr: allow-comment(外部制約)
     await creation
     await asyncio.to_thread(_post, agent_id, "close", {})
 
@@ -328,7 +294,6 @@ def refuse_start(parent: str | None) -> ActionableError:
 
 @session_errors.confirm_before_creation("credentials")
 def _require_credentials_of(source: str | None, caller: runtime_environment.CallerContext, withheld: Mapping[str, str]) -> None:
-    """前任か、頼んだ側の担当の課金先を決める値がない時に、新しい会話を別の課金先で始めない。  pyfltr: allow-comment"""
     if source is None or (agent_id := agents_db.seat(source)) is None:
         return
     with agents_db.connect() as connection:
@@ -348,7 +313,6 @@ def _require_credentials_of(source: str | None, caller: runtime_environment.Call
 
 
 async def hand_off(conversation: CallerConversation, agent_id: str, **options: Any) -> manager_types.HandoffStarted:
-    """終わった担当の会話を新しい会話へ替える。担当のIDは変わらず、結果は頼んだ側へ届く。  pyfltr: allow-comment"""
     place = await asyncio.to_thread(_place, conversation, runtime_environment.environment())
     assert place is not None
     caller = runtime_environment.current()
@@ -380,12 +344,12 @@ async def hand_off(conversation: CallerConversation, agent_id: str, **options: A
             )
             if message_id is None:
                 raise _not_replaceable(connection, agent_id)
-        # 更新の前から残る常駐は交代の依頼を知らず、見つけられない。  # pyfltr: allow-comment
         _spawn_directly(agent_id, root, withheld)
         return message_id
 
     message_id = await asyncio.to_thread(request)
-    # 空きを待つ間に受付のプロセスが終わっても新しい会話が始まるよう、常駐を先に始める。  # pyfltr: allow-comment
+    # 空きを待つ間に受付のプロセスが終わっても新しい会話が始まるよう、常駐を先に始める。
+    # pyfltr: allow-comment(判断の理由)
     await asyncio.to_thread(steward.ensure)
     _accepted()
     try:
@@ -411,7 +375,8 @@ def _not_replaceable(connection: sqlite3.Connection, agent_id: str) -> Actionabl
     opening = agents_db.opening_request(connection, agent_id) if selected["state"] == "active" else None
     replaced = opening is not None and agents_db.message(connection, opening)["kind"] == "replace"
     if replaced or any(request["kind"] == "replace" for request in agents_db.open_requests(connection, agent_id)):
-        # 前任が動いていると案内すると、応答を失って頼み直した側が、受け付けた交代を`kill`で取り消す。  # pyfltr: allow-comment
+        # 前任が動いていると案内すると、応答を失って頼み直した側が、受け付けた交代を`kill`で取り消す。
+        # pyfltr: allow-comment(判断の理由)
         progress = "が動いています" if selected["state"] == "active" else "が始まるのを待っています"
         return ActionableError(
             Check.OWNER.explain(f"交代は受け付け済みで、新しい会話{progress}: {agent_id}"),
@@ -443,13 +408,11 @@ def _steward_after(withheld: Mapping[str, str], caller: Mapping[str, Any] | None
 
 
 def _spawn_runner(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
-    """DBに残せない値があれば、runnerを直接始めて渡す。  pyfltr: allow-comment"""
     if withheld:
         _spawn_directly(agent_id, plugin_root, withheld)
 
 
 def _spawn_directly(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
-    """失敗しても、待った後に常駐が値なしで始める。  pyfltr: allow-comment"""
     try:
         steward.spawn("runner", agent_id, plugin_root=pathlib.Path(plugin_root), withheld=withheld)
     except Exception as error:  # noqa: BLE001 -- 依頼は保存済みで、失敗を返すと、受け取る相手のない担当が動く
@@ -469,7 +432,6 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
         saved = {} if agent is None else json.loads(agent["caller"])
         root = None
         if agent is not None and (body.get("contract_changes") or body.get("new_assignment")):
-            # 会話の一覧を書かない版のrunnerは、この2つを読まずに本文だけを渡す。  # pyfltr: allow-comment
             root = _own_root() if agent["state"] == "done" else None
             if agent["state"] == "active" and not agents_db.records_conversations(connection, agent):
                 raise delivery_class.mark(
@@ -497,7 +459,6 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
 
 
 def _lost(connection: sqlite3.Connection, agent: sqlite3.Row, dedup_key: str) -> bool:
-    """結果不明で終えた前の追送が、終わった担当の会話の記録にないか。  pyfltr: allow-comment"""
     previous = agents_db.sent(connection, dedup_key)
     if agent["state"] != "done" or previous is None or agents_replies.sent_mark(previous) != "unconfirmed":
         return False
@@ -506,7 +467,6 @@ def _lost(connection: sqlite3.Connection, agent: sqlite3.Row, dedup_key: str) ->
 
 
 def _resupplied(agent: sqlite3.Row, environment: Mapping[str, str]) -> dict[str, str]:
-    """終わった担当を続ける時に、起動の時に残さなかった資格情報を、頼む側の環境から渡し直す。  pyfltr: allow-comment"""
     if agent["state"] != "done":
         return {}
     return caller_credentials.resupplied(json.loads(agent["caller"]), environment, runtime_environment.current())
@@ -575,7 +535,6 @@ def _read_response(message_id: int) -> dict[str, Any] | None:
 
 
 async def _response(message_id: int, timeout: float | None = None) -> dict[str, Any]:
-    """runnerの返答を待つ。常駐が入れ違いで終わった時のため、待つ間も常駐を確かめる。  pyfltr: allow-comment"""
     started = checked = time.monotonic()
     await asyncio.to_thread(steward.ensure)
     while (response := await asyncio.to_thread(_read_response, message_id)) is None:
@@ -590,7 +549,6 @@ async def _response(message_id: int, timeout: float | None = None) -> dict[str, 
 
 
 def _compose(agent_id: str, arguments: Mapping[str, Any]) -> str:
-    """定型の指示と名前付きの入力を、今の側と同じ検査で本文にする。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server.input_validation import validate_prompt
 
     with agents_db.connect() as connection:
@@ -627,11 +585,9 @@ async def send(
             and caller_credentials.MISSING in (response.get("error") or {})
             and await asyncio.to_thread(_holds_credentials, agent_id)
         ):
-            # 担当の終わり際に届いた追送は、値を渡せないまま次のrunnerが受ける。終わった後なら渡せる。  # pyfltr: allow-comment
             message_id = await asyncio.to_thread(_post, agent_id, "send", body)
             response = await _response(message_id, timeout)
     except TimeoutError:
-        # 追送は残っているので失われない。後で配送できなければ、DBに残すこの答えを見て通知が作られる。  # pyfltr: allow-comment
         queued: dict[str, Any] = {
             "delivery": "reply_queued",
             "next_action": ("追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、結果は担当の終了の後に受け取る"),
@@ -641,16 +597,10 @@ async def send(
         response = await _response(message_id)
     if (error := response.get("error")) is not None and "message" in error:
         raise _raised(error)
-    # 取り込んだ会話へ前のIDで送った側に、今のIDを伝える。  # pyfltr: allow-comment
     return {**responses.public_send_message_response(response), "session_id": agent_id}
 
 
 def deliver(agent_id: str, delivery_id: str, prompt: str | None, caller: runtime_environment.CallerContext) -> str:
-    """伝言を1行だけ足し、担当へ渡ったかを返す。同じ配送IDの行があれば足さず、その状態だけを返す。  pyfltr: allow-comment
-
-    返すのは配送の状態（`agents_replies.DeliveryMark`）か、担当が続けられない時の`gone`である。
-    `prompt`がNoneの時は、行を確かめるだけで足さない。
-    """
     key = _delivery_key(agent_id, delivery_id)
     with agents_db.connect() as connection:
         request = agents_db.sent(connection, key)
@@ -666,7 +616,8 @@ def deliver(agent_id: str, delivery_id: str, prompt: str | None, caller: runtime
         with agents_db.connect() as connection:
             request = agents_db.message(connection, message_id)
     if json.loads(request["response"] or "{}").get("reported"):
-        # 届けた後に失われたことは待機の通知が運ぶ。未配送とも答えると、同じ項目が2回渡る。  # pyfltr: allow-comment
+        # 届けた後に失われたことは待機の通知が運ぶ。未配送とも答えると、同じ項目が2回渡る。
+        # pyfltr: allow-comment(判断の理由)
         return "accepted"
     mark = agents_replies.sent_mark(request)
     if mark == "reserved":
@@ -679,7 +630,6 @@ def _delivery_key(agent_id: str, delivery_id: str) -> str:
 
 
 def delivery(agent_id: str, delivery_id: str) -> dict[str, str]:
-    """`show`向けに、追送の配送の状態を、変えずに返す。  pyfltr: allow-comment"""
     with agents_db.connect() as connection:
         sent = agents_db.sent(connection, _delivery_key(agent_id, delivery_id))
     if sent is None:
@@ -695,13 +645,10 @@ def delivery(agent_id: str, delivery_id: str) -> dict[str, str]:
 
 
 def effort_target(target: str | None, environment: Mapping[str, str]) -> str | None:
-    """段を変えるrunnerの担当を返す。今の側の担当ならNoneを返す。  pyfltr: allow-comment"""
     return environment.get(agents_db.AGENT_ENV) if target is None else agents_db.seat(target)
 
 
 async def change_effort(agent_id: str, direction: str, environment: Mapping[str, str]) -> dict[str, Any]:
-    """自分か、直接起動した担当の段を変える。  pyfltr: allow-comment"""
-
     def request() -> int | None:
         with agents_db.connect() as connection:
             selected = agents_db.agent(connection, agent_id)
@@ -713,7 +660,6 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
                 raise ValueError(Check.OWNER.explain("effortを変更できるのは自身と直接の親だけ"))
             ended = selected["state"] == "done"
             root = _own_root() if ended else None
-            # 同じrunnerが続く追送も受けるため、段の変更でも渡し直す。  # pyfltr: allow-comment
             withheld = _resupplied(selected, environment)
             body = {"direction": direction, "actor": caller, "deadline": time.time() + EFFORT_SECONDS}
             message_id = agents_db.post(connection, agent_id, "effort", body, plugin_root=root)
@@ -742,7 +688,6 @@ def _answer(message_id: int, response: Mapping[str, Any]) -> None:
 async def kill(agent_id: str, *, timeout: float, stop: bool, force: bool = False) -> dict[str, Any]:
     message_id = await asyncio.to_thread(_post, agent_id, "interrupt", {"timeout": timeout, "stop": stop, "force": force})
     try:
-        # runnerの起動と、runnerの中での中断の期限を足した時間まで待つ。  # pyfltr: allow-comment
         response = await _response(message_id, timeout + SEND_TIMEOUT_SECONDS)
     except TimeoutError:
         raise ActionableError(
@@ -754,7 +699,6 @@ async def kill(agent_id: str, *, timeout: float, stop: bool, force: bool = False
     if result_projection.is_finalized_wait_statement(response) or (
         not stop and result_projection.has_unobserved_children(response)
     ):
-        # 中断した側が残った子の結果を受け取れるよう、`atk agents wait`の結果と同じ案内を付ける。  # pyfltr: allow-comment
         agent = await asyncio.to_thread(agents_db.read, agent_id) or {}
         return result_projection.with_result_next_action(response, agent.get("label"))
     return response

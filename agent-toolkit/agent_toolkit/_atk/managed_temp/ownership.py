@@ -1,5 +1,3 @@
-"""managed-tempの領域とその直下に置く所有の印（作成したプロセスの識別）の記録と判定。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import os
@@ -12,10 +10,8 @@ from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._common import process_identity
 
 OWNER_FILE = ".owner-process"
-"""作成プロセスの識別を記録するファイル名。
-
-長時間書き込まない実行中の領域を、最終更新の猶予だけでは使用中と区別できないため残す。
-pyfltr: allow-comment
+"""長時間書き込まない実行中の領域を、最終更新の猶予だけでは使用中と区別できないため残す。
+pyfltr: allow-comment(判断の理由)
 """
 WORK_OWNER_FILE = ".work-dir-owner"
 

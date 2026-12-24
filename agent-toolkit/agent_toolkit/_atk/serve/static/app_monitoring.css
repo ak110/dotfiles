@@ -1,8 +1,5 @@
-/* 利用枠の画面。区画・行・間隔は共有の部品（ui-panel・ui-stack・ui-split・ui-meta・ui-nested）が持ち、 pyfltr: allow-comment
-   ここには使用率の棒の形と、文字の大きさ・色だけを置く。 */
 @layer components {
 .metric-columns { --ui-grid-min: 27rem; }
-/* 従量課金の枠は、上の利用枠と従量課金の枠の多い方の数で列をそろえる。 pyfltr: allow-comment */
 .usage-workspace:has(#usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden])) { --usage-columns: 2; }
 .usage-workspace:has(#usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden])) {
   --usage-columns: 3;
@@ -25,8 +22,6 @@
   line-height: var(--line-height-compact);
 }
 .metric-value, .metric-details dd { font-variant-numeric: tabular-nums; }
-/* 使用率の棒。経過の文（metric-marker-scale）を棒の上の行に置き、棒（metric-bar）に目盛り・経過の位置を重ねる。 pyfltr: allow-comment
-   5時間の枠は週の枠と見分けられるよう、棒を細くする。 */
 .metric-bar {
   position: relative;
   block-size: 0.5rem;
@@ -50,7 +45,6 @@
 .metric-bar progress::-moz-progress-bar { background: var(--metric-fill); border-radius: var(--radius-small); }
 .metric-warning { color: var(--color-warning); }
 
-/* 失敗を知らせる帯が再取得の操作を持つ間は、見出しの再取得を隠し、位置だけを残す。 pyfltr: allow-comment */
 .usage-screen:has(> .update-status:not([hidden])) .usage-refresh { visibility: hidden; }
 
 .monitor-toolbar { flex-wrap: nowrap; }
@@ -68,7 +62,6 @@
 .metric-quota-group > h4,
 .metric-section h4.section-heading { font-size: var(--font-size-base); font-weight: var(--weight-label); }
 .usage-payg .payg-remote-status { overflow-wrap: anywhere; }
-/* 文の無い状態の行と、文を持たない状態の並びは、積み重ねの間隔を取らないよう表示しない。 pyfltr: allow-comment */
 .usage-payg :is(.payg-remote-status, .usage-payg-budget-status, .usage-payg-remote-host-status):empty,
 .usage-payg .payg-host-rows:empty,
 .usage-payg .payg-remote-statuses:not(:has(> :not(:empty))) { display: none; }
@@ -76,8 +69,6 @@
 
 .metric-row .metric-warning { font-weight: var(--weight-label); }
 
-/* 棒の目盛り・経過の位置・経過の文は、期間の中の割合で置くためSVGの座標（%）で描く。 pyfltr: allow-comment
-   経過の文は位置に応じて行頭・中央・行末のどれに揃えるかを描く側で選び、棒の幅からはみ出さない。 */
 :is(.metric-ticks, .metric-needle-scale, .metric-marker-scale) {
   display: block;
   inline-size: 100%;

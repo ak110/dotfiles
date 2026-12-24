@@ -1,7 +1,3 @@
-"""Claude backendのバックグラウンドタスクと保留結果を検証する。"""
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import argparse
 import asyncio
 import json
@@ -39,10 +35,6 @@ async def test_wait_returns_last_result_after_chained_auto_resumes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """再開turnが背景taskを残して終わる間は結果を返さず、最後の再開turnの結果だけを返す。
-
-    最後のtaskの終了から再開turnの結果までの間に待機の刻みが到来しても、保留中の結果を確定しない。
-    """
     client = ControlledClaudeClient("claude-chain")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -193,10 +185,6 @@ async def test_pending_result_waits_for_background_task_up_to_bash_limit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """保留の期限は背景実行のBashの上限より後に置き、その前に届いた完了通知の再開turnの結果を返す。
-
-    期限が上限より短いと、規範どおり上限内に収まるバックグラウンドタスクを待つ保留が打ち切られ、待機表明が返る。
-    """
     client = ControlledClaudeClient("claude-bash-limit")
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -221,7 +209,6 @@ async def test_pending_result_waits_for_background_task_up_to_bash_limit(
 async def test_background_agent_survives_bash_notification_deadline(
     task_type: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """Bashの期限を超えた背景エージェントも終了通知と再開turnの最終結果まで追跡する。"""
     client = ControlledClaudeClient("claude-unbounded-task", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
         session = await _start(manager, tmp_path, monkeypatch)
@@ -229,7 +216,6 @@ async def test_background_agent_survives_bash_notification_deadline(
         client.finish_turn(ResultMessage("待機中: agent"))
         await _await_state(lambda: session.awaiting_auto_resume and session.cli_turn_state == "idle")
         session.set_background_deadline(0.0)
-        # メッセージ受信を進め、backendとmanager双方の期限判定を通す。
         client.emit(TaskUpdatedMessage("agent", "running"))
         assert (await manager_conversation.wait(manager, once=True))["status"] == "running"
         assert session.awaiting_auto_resume
@@ -250,10 +236,6 @@ async def test_pending_result_is_finalized_without_auto_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """自動再開が届かない場合は期限またはストリーム終端で初回結果を確定し、残ったバックグラウンドタスクを`error`に示す。
-
-    確定した結果は待機表明であり、印が無いと委譲元は再開したturnの結果と取り違えて作業を進める。
-    """
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.03)
     monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.03)
     client = ControlledClaudeClient(f"claude-{completion}")
@@ -306,11 +288,6 @@ async def test_replaced_cli_process_forgets_background_tasks_of_stopped_process(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """CLIプロセスを起動し直した会話は、止めた旧プロセスのバックグラウンドタスクを理由に結果を保留しない。
-
-    旧プロセスはタスクを止めても受信列へ終了を通知せず、新しいプロセスは`stopped`の通知を
-    初期化メッセージより前に送る（Claude Code 2.1.327とClaude Agent SDK 0.2.182で観測）。
-    """
     stopped = ControlledClaudeClient("claude-replaced")
     replacement = ControlledClaudeClient("claude-replaced")
     replacement.messages = asyncio.Queue()
@@ -323,7 +300,6 @@ async def test_replaced_cli_process_forgets_background_tasks_of_stopped_process(
         stopped.emit(ResultMessage("待機中: task-1"))
         await _await_state(lambda: session.awaiting_auto_resume)
 
-        # 利用上限の解除後の継続と同じく、同じ会話の状態を保ったまま所有タスクとCLIプロセスを入れ替える。
         await backend._resume_next_turn(session, "続行")
         assert stopped.disconnected
         replacement.emit(ResultMessage("状態: completed\n結果: 最終結果"))
@@ -396,7 +372,6 @@ async def test_new_reply_can_auto_resume_after_prior_auto_resume(
 async def test_supervisor_sees_a_held_result_through_the_show_command(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """バックグラウンドの処理を待つ会話は、公開コマンドの出力から結果の保留と分かる。  pyfltr: allow-comment"""
     session = state.SessionState("orchestrator", str(tmp_path), engine="claude", announced=True)
     writer = legacy_status_files.StatusFile(
         {session.session_id: session},

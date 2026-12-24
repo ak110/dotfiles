@@ -32,7 +32,6 @@ process.stdout.write(JSON.stringify({reloadError, initializationError: elements[
 
 
 def test_assets_global_error_does_not_restore_refresh_after_later_error() -> None:
-    """同期中の消去後に後続エラーが再表示された場合は閉じる操作のフォーカスを維持する。"""
     result = _run_node_ui(
         """
 bindEvents();
@@ -66,7 +65,6 @@ process.stdout.write(JSON.stringify({
 
 
 def test_assets_prefill_answer_change_and_keep_question_visible() -> None:
-    """回答できるUWIは開いた時点で既存回答入りの回答欄と他の操作を同時に表示し、候補を入力補助にする。"""
     result = _run_node_ui(
         """
 const origin = new Element('origin', 'BUTTON');
@@ -225,10 +223,6 @@ process.stdout.write(JSON.stringify({putUrls, state: savedState, open: elements[
 
 
 def test_assets_clear_self_write_sse_alert_after_save_and_answer_success() -> None:
-    """送信中は警告せず、保存の後は閉じ、回答の後は開いたままにする。  pyfltr: allow-comment
-
-    送信中の更新通知は操作自身の書込みを含むため、外部更新として警告すると成功した操作を失敗と誤認させる。
-    """
     result = _run_node_ui(
         """
 async function runSave() {

@@ -35,7 +35,6 @@ _MARKER = "暗号化経路の目印"
 _TRANSPORT_WORKER = "/__transport/sw.js"
 _PUSH_WORKER = "/wi-push-worker.js"
 _ENDPOINT = "https://fcm.googleapis.com/fcm/send/fixture"
-# 自動試験のブラウザーは購読を作れないため、Pushサービスとの購読だけを代用する。 pyfltr: allow-comment
 _RECEIVER_PUBLIC = (
     ec.generate_private_key(ec.SECP256R1())
     .public_key()
@@ -59,7 +58,6 @@ _FAKE_PUSH = f"""(() => {{
 }})();"""
 
 
-# ロックを使えなくしてSharedWorkerの経路を選ばせ、workerが購読を確立した経路を記録する。 pyfltr: allow-comment
 _OBSERVE_SHARED_WORKER = """(() => {
   Object.defineProperty(Navigator.prototype, 'locks', {get: () => undefined});
   window.__workerSubscribed = {};
@@ -85,8 +83,6 @@ _OBSERVE_SHARED_WORKER = """(() => {
 })();"""
 
 
-# 残った暗号化のService Workerに制御された画面が、更新通知の購読を始めたかを、読み直しの後まで残す。 pyfltr: allow-comment
-# 読み直しが先に終わって購読が始まらない場合をなくすため、登録の解除を遅らせる。 pyfltr: allow-comment
 _RECORD_RELAYED_STREAMS = f"""(() => {{
   const NativeEventSource = window.EventSource;
   window.EventSource = class extends NativeEventSource {{
@@ -106,8 +102,6 @@ _RECORD_RELAYED_STREAMS = f"""(() => {{
 
 
 class _OuterRecorder:
-    """ミドルウェアの外側（ブラウザーとの間）の送受信を記録する。  pyfltr: allow-comment"""
-
     def __init__(self, inner: Any) -> None:
         self.inner = inner
         self.requests: list[tuple[str, str]] = []
@@ -158,7 +152,6 @@ async def _running(app: Any, held: socket.socket, port: int) -> AsyncGenerator[N
         await _wait_for_server(port)
         yield
     finally:
-        # 次の起動まで同じブラウザーの文脈を保つため、停止要求で残った接続を閉じる。 pyfltr: allow-comment
         app.config["SERVE_STATE"].request_shutdown()
         shutdown.set()
         with contextlib.suppress(asyncio.CancelledError):
@@ -220,7 +213,6 @@ async def test_encrypted_screens_and_updates_hide_contents(
                 await _wait_controlled_by(page, _TRANSPORT_WORKER)
                 await _wait_marker(page)
 
-                # 更新の操作: 保留して保存結果を確かめる。 pyfltr: allow-comment
                 await page.locator('.entry-select[data-key="marker.md"]').click()
                 async with page.expect_response("**/api/entries/hold") as held:
                     await page.locator("#detail-dialog #hold-button").click()
@@ -229,7 +221,6 @@ async def test_encrypted_screens_and_updates_hide_contents(
                 assert "state: hold" in entry.read_text(encoding="utf-8")
                 await page.keyboard.press("Escape")
 
-                # ページ側の経路（ロックで選ばれたタブのEventSource）: WIの更新通知で一覧へ項目が出る。 pyfltr: allow-comment
                 wi_entry_files.write_uwi(tmp_path, "20261211-000000-001.md", state="inbox")
                 app.config["SERVE_STATE"].publish()
                 await expect(page.locator('.entry-select[data-key="20261211-000000-001.md"]')).to_be_visible()
@@ -237,8 +228,6 @@ async def test_encrypted_screens_and_updates_hide_contents(
                     await page.goto(base + screen)
                     await _wait_screen_requests_consumed(page, (stream,))
 
-                # SharedWorkerの経路: ロックを使えない画面はSharedWorkerで受ける。 pyfltr: allow-comment
-                # 先の画面のSSEと合わせるとHTTP/1.1の同時接続の上限に届くため、先の画面を閉じる。 pyfltr: allow-comment
                 await page.close()
                 shared = await context.new_page()
                 await _observe_screen_requests(shared)
@@ -265,7 +254,6 @@ async def test_encrypted_screens_and_updates_hide_contents(
 async def _subscribe_and_receive(
     context: playwright.async_api.BrowserContext, page: playwright.async_api.Page, base: str, worker: str, title: str
 ) -> None:
-    """購読し直しが必要なら購読し、Service Workerが受け取ったpushから通知を出す。  pyfltr: allow-comment"""
     subscribe = page.get_by_role("button", name="閉じていても通知する")
     await playwright.async_api.expect(subscribe).to_be_visible()
     async with page.expect_response(
@@ -279,7 +267,6 @@ async def _subscribe_and_receive(
 
     def on_update(event: dict[str, Any]) -> None:
         for registration in event["registrations"]:
-            # 登録を入れ替えた直後は、解除済みの古い登録も同じ範囲で届く。 pyfltr: allow-comment
             if registration["scopeURL"] == base + "/" and not registration["isDeleted"] and not registered.done():
                 registered.set_result(registration["registrationId"])
 
@@ -343,8 +330,6 @@ async def test_switching_keeps_screen_and_web_push(
                     if encrypted:
                         await _wait_controlled_by(page, worker)
                     await _wait_marker(page)
-                    # 無効へ戻した端末では、WI画面が暗号化のService Workerの登録を解除して読み直す。 pyfltr: allow-comment
-                    # 読み直した画面がPush用のService Workerを登録し直す（読み直した画面は制御されない）。 pyfltr: allow-comment
                     await _wait_async_condition(
                         page,
                         """async ([script, controlled]) => {
@@ -356,14 +341,12 @@ async def test_switching_keeps_screen_and_web_push(
                         arg=[worker, encrypted],
                     )
                     if not encrypted:
-                        # 読み直す画面が購読を始めると、旧い接続が残って読み直した画面の取得を止める。 pyfltr: allow-comment
                         assert await page.evaluate("sessionStorage.getItem('relayedStream')") is None
                     await _subscribe_and_receive(context, page, base, worker, f"通知{step}")
                     await page.close()
                 if encrypted:
                     _assert_marker_hidden(recorder)
                 elif step:
-                    # 無効へ戻した直後は、残ったService Workerの暗号化した要求を同じ鍵で処理する。 pyfltr: allow-comment
                     assert ("POST", "/__transport?") in recorder.requests
         finally:
             await context.close()
@@ -411,8 +394,6 @@ async def test_shutdown_returns_an_encrypted_service_unavailable(
                 await context.close()
 
 
-# Chromiumは購読の更新を知らせないため、Service Workerへ同じ名前のイベントを渡す。旧い購読は渡さない。 pyfltr: allow-comment
-# 購読はPushサービスとの部分だけを代用し、公開鍵を渡されたかを記録する。 pyfltr: allow-comment
 _CHANGE_SUBSCRIPTION = f"""async () => {{
   const keys = [];
   PushManager.prototype.subscribe = async options => {{

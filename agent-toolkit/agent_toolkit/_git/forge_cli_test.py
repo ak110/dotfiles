@@ -1,5 +1,3 @@
-"""CI待機と通知が共有するforge起動・ログ取得の契約を検証する。"""
-
 import base64
 import os
 import pathlib
@@ -16,7 +14,6 @@ from agent_toolkit._git import forge_cli
 
 @pytest.mark.parametrize("forge,job", [("github", False), ("github", True), ("gitlab", False), ("gitlab", True)])
 def test_failure_commands_are_explicit_and_noninteractive(forge: str, job: bool) -> None:
-    """共通案内が対象と識別子を指定し、job未確定時は取得とtraceの順になる。"""
     repository = f"{forge}.example.com/group/repo"
     commands = forge_cli.failure_log_commands(forge, repository, "24", job=job)
     if forge == "github":

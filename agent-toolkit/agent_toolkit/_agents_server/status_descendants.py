@@ -1,5 +1,3 @@
-"""同じrootの状態ファイルを読み、書込主体の生存と、稼働中の子孫を持つsessionを求める。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -30,7 +28,6 @@ def live_writer_holds_session(
                 return True
         return False
 
-    # 登録時と別のrootが保持している場合や、先行照会の後に反映された場合も従来の走査で検出する。pyfltr: allow-comment
     if (
         recorded_root is not None
         and valid_session_id(recorded_root)

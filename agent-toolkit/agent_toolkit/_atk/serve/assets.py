@@ -18,7 +18,6 @@ FAVICON_SVG = """\
   </g>
 </svg>
 """
-# 既存URLを参照するインストール済みPWAとの互換性を保つ。
 ICON_192_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAABiUlEQVR42u3TQREAMAjAsDEVkzjPiAET/Egk9K7xftaBpa4EGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAbAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA8CkBnW8A9pdIYCkAAAAAElFTkSuQmCC"
 )
@@ -31,11 +30,9 @@ _STATIC_DIR = pathlib.Path(__file__).with_name("static")
 ASSET_VERSION = hashlib.sha256(
     b"".join(path.read_bytes() for path in sorted(_STATIC_DIR.iterdir()) if path.is_file())
 ).hexdigest()[:16]
-"""配信する画面資産の版。応答の`X-Atk-Assets`と画面の埋め込みで比べ、開いたままの古い画面を読み直させる。  pyfltr: allow-comment"""
 
 
 def _read_static_text(filename: str) -> str:
-    """pluginへ同梱したフロントエンド資産をUTF-8で読み込む。"""
     return (_STATIC_DIR / filename).read_text(encoding="utf-8")
 
 
@@ -123,4 +120,3 @@ SCRIPTS = {
         "settings_passkeys.js",
     )
 }
-"""`/static/<name>.js`で配信するESモジュール。ファイル名を指定して本文を取得する。"""

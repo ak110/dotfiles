@@ -1,4 +1,4 @@
-"""process-loopのスーパーバイザーをsystemdのユーザーサービスとして常駐させる。  pyfltr: allow-comment
+"""process-loopのスーパーバイザーをsystemdのユーザーサービスとして常駐させる。
 
 設定`process_loop_service`の保存で`config.save_mutable_settings`が`saving`を呼び、設定を書き込む前にサービスの状態を設定値へそろえる。
 `atk serve`と違い`update-dotfiles`ではなく設定の保存を契機にするのは、設定画面で有効にした時点で起動するためである。
@@ -11,6 +11,7 @@ unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログ�
 
 unitの`ExecStart`はログインシェルの`atk`を使う。配布物のパス（`releases/<ハッシュ>/`）は更新で退役するため書かない。
 サービスを止めても共有のagents_serverと担当のCLIが続くように、全世代が別のcgroupへ移ってから停止対象を広げる。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -40,11 +41,8 @@ in_service = loop_cgroup.in_service
 LOGS_COMMAND = "atk wi process-loop logs"
 _COMMAND_SECONDS = 30.0
 _START_SECONDS = 120.0
-"""有効にしてからスーパーバイザーがサービスの中で稼働するまでの待ち上限。初回の依存環境の準備を含む。  pyfltr: allow-comment"""
 _RESTORE_SECONDS = 4 * _COMMAND_SECONDS
-"""失敗後の復元に残す時間。復元は外部コマンドを最大4回呼ぶ。  pyfltr: allow-comment"""
 SAVE_SECONDS = 300.0
-"""1回の保存でサービスをそろえ、失敗時に戻し終えるまでの上限。SSH先の保存の待ち時間もこれで決める。  pyfltr: allow-comment"""
 _POLL_SECONDS = 1.0
 _LOGIN_SHELL = "/bin/bash"
 
@@ -68,7 +66,6 @@ WantedBy=default.target
 Restore = Callable[[], None]
 
 _deadline: float | None = None
-"""実行中の保存の期限（`time.monotonic`）。`apply`が設定し、外部コマンドと待機の上限に使う。  pyfltr: allow-comment"""
 
 
 def unit_path() -> pathlib.Path:
@@ -82,7 +79,6 @@ def _remaining(*, reserve: float = 0.0) -> float:
 
 
 def _run(argv: Sequence[str], *, restoring: bool = False) -> subprocess.CompletedProcess[str]:
-    # 操作は復元の時間を残して打ち切り、復元は保存の期限まで使う。  # pyfltr: allow-comment
     left = _remaining(reserve=0.0 if restoring else _RESTORE_SECONDS)
     if left <= 0:
         return subprocess.CompletedProcess(list(argv), 124, "", "保存の待ち上限を超えた")
@@ -124,8 +120,6 @@ def supported() -> bool:
 
 
 def _state_directory() -> pathlib.Path:
-    # スーパーバイザーの部品は設定のモジュールを読む。  # pyfltr: allow-comment
-    # 設定の保存から呼ばれるときの循環を避けて、使うときだけ読む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import runner  # noqa: PLC0415
 
     return runner.root()
@@ -143,12 +137,6 @@ def _supervisor_pid() -> int | None:
 
 @contextmanager
 def saving(value: str) -> Generator[Restore]:
-    """設定値`true`・`false`へサービスをそろえ、設定を書き込む間だけ他の保存を締め出す。
-
-    サービスの操作と設定の書き込みを同じ排他の中で行い、画面・CLI・SSH先の保存が重なっても、
-    最後に成功した保存の値とサービスの状態をそろえる。別の保存が進行中なら待たずに`ActionableError`を送出する。
-    返す操作は、設定の書き込みに失敗したときに呼出元がサービスを戻すために使う。  pyfltr: allow-comment
-    """
     global _deadline  # noqa: PLW0603
     lock_path = _state_directory().parent / "service.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -177,10 +165,9 @@ def _active_state() -> str:
 
 
 def _observed_state() -> tuple[bool, bool]:
-    """unitの有効状態と稼働状態を返す。照会が失敗して状態を確かめられなければ、操作の前に止める。  pyfltr: allow-comment
-
-    `is-enabled`・`is-active`は状態を標準出力に書く。タイムアウトや接続の失敗では何も書かないので、
-    それを無効・停止と取り違えると、失敗後の復元が稼働中のサービスを止めてしまう。  pyfltr: allow-comment
+    """`is-enabled`・`is-active`は状態を標準出力に書く。
+    タイムアウトや接続の失敗では何も書かないので、それを無効・停止と取り違えると、失敗後の復元が稼働中のサービスを止
+    めてしまう。 pyfltr: allow-comment(判断の理由)
     """
     enabled = _systemctl("is-enabled", UNIT)
     active = _systemctl("is-active", UNIT)
@@ -195,7 +182,6 @@ def _observed_state() -> tuple[bool, bool]:
 
 
 def status_line() -> str | None:
-    """`atk wi process-loop status`に出すサービスの状態。対応しない端末では`None`。  pyfltr: allow-comment"""
     if not supported():
         return None
     if not unit_path().exists():
@@ -243,16 +229,10 @@ def _safe_to_migrate(owned: set[int]) -> bool:
 
 
 def _with_launchers(pid: int) -> set[int]:
-    """`pid`と、同じサービスの中で起動元として残る親。`ExecStart`の`uv run`は子の終了まで残る。  pyfltr: allow-comment"""
     return {pid} | {parent.pid for parent in psutil.Process(pid).parents() if in_service(parent.pid)}
 
 
 def migrate(children: set[int]) -> bool:
-    """稼働中のスーパーバイザーが、サービスに自分・起動元・`children`だけが残る時に、unitを今の内容へ書き換える。
-
-    pyfltr: allow-comment
-    unitはこのモジュールだけが書くので、どの版が書いた内容からも移す。
-    """
     if os.environ.get(storage_locations.STORAGE_ROOT_ENV) or not in_service(os.getpid()):
         return True
     path = unit_path()
@@ -298,9 +278,7 @@ def enable() -> Restore:
     path = unit_path()
     current = path.read_text(encoding="utf-8") if path.exists() else None
     if pid is not None and current == UNIT_CONTENT and _enabled():
-        # 既にこのサービスで稼働し、再起動後の自動起動の前提もそろっている。  # pyfltr: allow-comment
         return lambda: None
-    # 稼働中の古いunitは、待機の子を知るスーパーバイザーが`migrate`で書き換える。  # pyfltr: allow-comment
     write = current is None or (pid is None and current != UNIT_CONTENT)
     if write and current is not None and not _safe_to_migrate(set()):
         raise ActionableError(
@@ -317,7 +295,6 @@ def enable() -> Restore:
             _check(_systemctl("enable", "--now", UNIT), "有効に")
             _wait_until_running()
         else:
-            # 稼働中のスーパーバイザーは止めず、PCの再起動後に起動する設定だけを戻す。  # pyfltr: allow-comment
             _check(_systemctl("enable", UNIT), "有効に")
     except BaseException as error:
         undo(restore, error)
@@ -326,10 +303,8 @@ def enable() -> Restore:
 
 
 def disable_autostart() -> None:
-    """PCの再起動後に起動しない状態にし、設定値も合わせる。動いているサービスは止めない。
-
-    終了待ちで止まるスーパーバイザーが自分のサービスの中から呼ぶため、`disable --now`もunitの削除も使わない。
-    隔離した状態ディレクトリで動く時は、実際のサービスに触れない。  pyfltr: allow-comment
+    """終了待ちで止まるスーパーバイザーが自分のサービスの中から呼ぶため、`disable --now`もunitの削除も使わない。
+    pyfltr: allow-comment(判断の理由)
     """
     if os.environ.get(storage_locations.STORAGE_ROOT_ENV) or not supported() or not unit_path().exists():
         return
@@ -367,7 +342,6 @@ def disable() -> Restore:
 
 
 def _snapshot() -> Restore:
-    """unitの有無と内容、有効状態、稼働状態を記録し、それぞれを操作前へ戻す操作を返す。  pyfltr: allow-comment"""
     path = unit_path()
     previous = path.read_text(encoding="utf-8") if path.exists() else None
     was_enabled, was_active = _observed_state() if previous is not None else (False, False)
@@ -401,7 +375,6 @@ def _failed(result: subprocess.CompletedProcess[str]) -> list[str]:
 
 
 def undo(restore: Restore, error: BaseException) -> None:
-    """失敗した操作の後にサービスを戻す。戻せなければ元の失敗と合わせて送出する。  pyfltr: allow-comment"""
     try:
         restore()
     except ActionableError as failure:
@@ -410,7 +383,6 @@ def undo(restore: Restore, error: BaseException) -> None:
 
 
 def _require_user_manager() -> None:
-    """unitやlingerを変える前に、ユーザーのsystemdへ接続できることを確かめる。  pyfltr: allow-comment"""
     result = _systemctl("show-environment")
     if result.returncode == 0:
         return
@@ -430,7 +402,6 @@ def _require_login_atk() -> None:
 
 
 def _require_linger() -> None:
-    """再起動後にログインなしで起動させるため、lingerを有効にする。sudoが要るときは案内して止める。  pyfltr: allow-comment"""
     user = getpass.getuser()
     state = _run(["loginctl", "show-user", user, "--property=Linger", "--value"])
     if state.returncode == 0 and state.stdout.strip() == "yes":

@@ -52,8 +52,6 @@ _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 def tool_argument_types[**P, R](
     arguments: tuple[tool_arguments.Argument, ...],
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """ツールの引数の型と説明を、CLIと同じ定義から付ける。  pyfltr: allow-comment"""
-
     def attach(function: Callable[P, R]) -> Callable[P, R]:
         function.__dict__["__signature__"] = tool_arguments.signature(arguments)
         return function
@@ -62,7 +60,6 @@ def tool_argument_types[**P, R](
 
 
 def nothing_to_collect() -> dict:
-    """引き継いだ子がない時の応答。引き継ぎの記録から漏れた子の受け取り方も示す。  pyfltr: allow-comment"""
     return {
         "status": "expired",
         "next_action": "引き継いだ未回収の子はない。前任が起動した子の結果がまだ要るなら、transfer_ownershipに"
@@ -71,10 +68,6 @@ def nothing_to_collect() -> dict:
 
 
 def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict[ModelCandidate, str] | None:
-    """`excluded_engines`のengineに当たる候補を、呼出元が外した理由で除外する。  pyfltr: allow-comment
-
-    候補の解決（`_resolve_start_candidates`）は除外した候補を候補列から除き、記録の巡回で戻して試さない。
-    """
     wanted = set(engines)
     if not wanted:
         return None
@@ -89,7 +82,6 @@ def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict
     try:
         candidates = _atk_config.parse_unresolved_model_candidates(model_type)
     except ValueError:
-        # 工程名の誤りは起動の候補解決が案内付きで返す。  # pyfltr: allow-comment
         return None
     return {candidate: CALLER_EXCLUDED_REASON for candidate in candidates if candidate[0] in wanted}
 
@@ -101,7 +93,7 @@ def register_session_tools(
     """sessionを操作するツールを登録する。
 
     応答の項目は起動の種類や状態で変わり、列挙すると保守の負担が大きいため、
-    `outputSchema`で項目を列挙しない。  pyfltr: allow-comment
+    `outputSchema`で項目を列挙しない。 pyfltr: allow-comment(判断の理由)
     """
 
     async def launch(  # noqa: PLR0913 -- 起動の入力を1つずつ受け取る
@@ -196,7 +188,6 @@ def register_session_tools(
                     conversation = direct_context.current()
                     adopted = await conversation.adopt(predecessor)
                     if adopted is None:
-                        # 取り込めない担当の交代は、担当を持つ古い管理サービスが行う。  # pyfltr: allow-comment
                         return functools.partial(
                             conversation.forward, "start", {"handoff_from": predecessor, "model_type": model_type, **override}
                         )
@@ -570,7 +561,6 @@ def register_session_tools(
             "終了済みで未回収の結果がないsessionは省く（全件は`include_terminated`）。\n"
             "起動条件は`show`、終了の観測と結果本文は`atk agents wait`で受け取る。"
         ),
-        # pyfltr: allow-comment -- 保持期限の失効を先に観測するだけなので、接続断後の再照会を許せる。
         annotations=ToolAnnotations(read_only_hint=True),
         structured_output=True,
     )

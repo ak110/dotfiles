@@ -1,5 +1,3 @@
-"""期間内のAWIだけを読む集計のために、代表へ束ねた元のAWIを探す。  pyfltr: allow-comment"""
-
 import pathlib
 import subprocess
 from collections.abc import Mapping
@@ -11,12 +9,6 @@ from agent_toolkit._git import command as git
 
 
 def read(notes: pathlib.Path, adopted: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """`adopted`にある代表を`depends_on`に持つ、採用済みのAWIの前付けを返す。
-
-    元のAWIは期間の前に採用されていることもあるため、時期を問わずに探す。
-    代表の候補がなければ何も読まない。ある時も全件は開かず、名前の検索に当たったAWIだけを読む。
-    pyfltr: allow-comment
-    """
     bundles = {name for name, metadata in adopted.items() if frontmatter.is_bundle(metadata)}
     if not bundles:
         return {}
@@ -29,7 +21,6 @@ def read(notes: pathlib.Path, adopted: Mapping[str, Mapping[str, Any]]) -> dict[
         env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     )
-    # 終了コード1は、当たる項目がないことを示す。  pyfltr: allow-comment
     if found.returncode not in (0, 1):
         raise subprocess.CalledProcessError(found.returncode, found.args, stderr=found.stderr)
     metadata = {name: record.metadata for name, record in wi_archive.records(notes).items()}

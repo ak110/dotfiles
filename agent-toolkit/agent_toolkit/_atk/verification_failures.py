@@ -1,8 +1,3 @@
-"""検証の出力から、失敗した試験と、止める直前に実行中だった試験を取り出す。  pyfltr: allow-comment
-
-出力の形式が合わなければ空を返す。検証の合否には使わない。
-"""
-
 from __future__ import annotations
 
 import json
@@ -35,8 +30,6 @@ class RunningProcess(TypedDict):
 
 
 class Running(TypedDict):
-    """止める直前の状態。`processes`は、実行中の試験が分からない時だけ入れる。  pyfltr: allow-comment"""
-
     tests: list[str]
     processes: list[RunningProcess]
 
@@ -63,7 +56,6 @@ def _pyfltr_failures(line: str) -> list[str]:
 
 
 def failed_tests(observed: Mapping[str, object]) -> list[str]:
-    """実行記録の両出力から、pytestとvitestの失敗した試験のIDを名前順に返す。  pyfltr: allow-comment"""
     found: set[str] = set()
     for name in ("stdout_path", "stderr_path"):
         for line in _lines(observed.get(name)):
@@ -87,10 +79,6 @@ def _running_tests(stdout: pathlib.Path, commands: Collection[str]) -> list[str]
 
 
 def save_running(pid: int, stdout: pathlib.Path) -> Running:
-    """子孫を止める前の状態を、出力と同じディレクトリへ保存して返す。
-
-    プロセスの引数は資格情報を含みうるため、名前だけを残す。  pyfltr: allow-comment
-    """
     processes: list[RunningProcess] = []
     commands: list[str] = []
     for process in process_tree.collect_descendants(pid, include_root=True):
@@ -127,11 +115,6 @@ def describe_running(running: object) -> str:
 
 
 def unstable_note(directory: pathlib.Path, observed: Mapping[str, object]) -> str:
-    """同じHEAD・同じargvの直前の回と失敗した試験が違えば、不安定な試験の疑いを示す文を返す。  pyfltr: allow-comment
-
-    `directory`は同じ段の実行記録を回ごとに置く場所とする。
-    合否が分からない回（失敗したのに試験IDを取り出せない回と、時間切れの回）とは比べない。
-    """
     current = observed.get("failed_tests", [])
     if not isinstance(current, list) or (not current and observed.get("child_exit_code") != 0):
         return ""

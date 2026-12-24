@@ -1,12 +1,8 @@
-"""`_agents_server/manager_resume.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
 import pathlib
 import time
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import types
 from typing import Any
 
@@ -122,11 +118,9 @@ async def test_single_api_connection_keeps_usage_limit_wait(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
-    """API認証だけを持つ会話は残高不足の解除を待ち、接続先を変えない。"""
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_CLAUDE_{kind.upper()}_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
-    # 起動時に保持したOAuthも除き、他の試験でprepareした接続値を持ち越さない。
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
@@ -187,7 +181,6 @@ async def test_api_credit_exhaustion_moves_to_subscription(
             assert (await _wait_until_terminal(manager))["status"] == "completed"
             assert not options_seen[-1].env.get("ANTHROPIC_API_KEY")
             assert options_seen[-1].resume == started["session_id"]
-            # 残高不足の観測から一定時間内に起動する新しい会話は、APIで失敗する往復を省いてサブスクリプションから始める。
             launches = len(options_seen)
             fresh = await manager.start("claude:sonnet/high", "新規", str(tmp_path))
             assert (await _wait_until_terminal(manager))["status"] == "completed"
@@ -210,7 +203,6 @@ async def test_expired_explore_session_resumes_with_original_route_conditions(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """結果保持期限後の再開でも探索フラグと除外集合を維持する。"""
     candidates = [("codex", "first", "high"), ("codex", "second", "high")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with _manager_with_fake("codex") as (manager, backend):

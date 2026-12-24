@@ -1,5 +1,3 @@
-"""失敗AWIの削除・版変更と、ホストを越えて利用する失敗証拠を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -352,7 +350,6 @@ def test_model_failure_keeps_diagnostics_beyond_log_tail(tmp_path):
 
 
 def test_failure_details_keep_previous_scope_and_redact_error(tmp_path):
-    """準備に渡す前回の処理範囲を本文へ固定し、失敗理由の秘匿値を伏せる。"""
     run_skill_batch_test._target(tmp_path, "one")
     target = session_review.pending()[0]
     scope = {"records": {"main": {"through_line": 12, "digest": "d" * 64}}}

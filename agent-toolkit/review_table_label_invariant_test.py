@@ -1,9 +1,3 @@
-"""レビュー指摘管理表の規範が定める書き出しを、振り返りの集計が受理することを確かめる。
-
-規範（`skills/exec-review/SKILL.md`）と集計（`skills/atk-mode/scripts/cost_metrics.py`）は別々に更新されるため、
-片方だけを変えた不一致をここで検出する。規範の現物を読むため、スクリプトの試験と分けてプラグイン直下へ置く。
-"""
-
 from __future__ import annotations
 
 import importlib

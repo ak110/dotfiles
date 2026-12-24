@@ -1,5 +1,3 @@
-"""次の割り当てが使う、この場所のレーンの空きと、`atk lane create`のコマンド。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -23,7 +21,6 @@ _COMMANDS_FILE = "scripts/lane-commands.json"
 class OwnLane:
     record: dict[str, Any] = dataclasses.field(repr=False)
     wis: tuple[str, ...] = ()
-    """割当の全件。追加のコマンドには、処置を終えた分も含めて渡す。  pyfltr: allow-comment"""
 
     @property
     def title(self) -> str:
@@ -31,8 +28,6 @@ class OwnLane:
 
 
 def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> dict[assignment.Lane, OwnLane]:
-    """追加を受けられるレーン。照合できない登録は、割り当ての失敗を避けるため受けられないとする。  pyfltr: allow-comment"""
-    # lane_createとlane_runはWIのCLIを通じてこのモジュールの呼び出し元へ戻るため、使う時に読み込む。  # pyfltr: allow-comment
     from agent_toolkit._atk import lane_create, lane_records, lane_run  # noqa: PLC0415
 
     found: dict[assignment.Lane, OwnLane] = {}
@@ -84,7 +79,6 @@ def _procedure(worktree: pathlib.Path, branch: str) -> list[str]:
 
 
 def command(repository: ConfiguredRepository, names: tuple[str, ...], lane: OwnLane | None) -> str:
-    """そのまま実行できる`atk lane create`のコマンド。  pyfltr: allow-comment"""
     if lane is not None:
         target = ["--repo", str(lane.record["repo"]), "--base-branch", str(lane.record["base_branch"])]
         names = (*lane.wis, *(name for name in names if name not in lane.wis))

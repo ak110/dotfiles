@@ -165,7 +165,6 @@ def _add_mq_read_parsers(sub: Any) -> None:
         help_extra="FILENAME指定時は明示的照会として扱い、省略時の限定を適用しない。",
     )
     show_output = show.add_mutually_exclusive_group()
-    # 撤去したWIの版の取得・照合の指定。旧い手順の呼び出しを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     for flag in ("--revision-only", "--with-revision"):
         show.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
     for flag in ("--expect-revision", "--expect-revisions"):

@@ -1,5 +1,3 @@
-"""利用上限の解除を待つClaudeの会話が、週予算の余地が戻った時に一度だけ従量課金で再開する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,8 +18,6 @@ _KINDS: tuple[claude_connection.ConnectionKind, ...] = ("subscription", "payg")
 
 
 class _Budget:
-    """週予算の代用。余地がない間は候補に従量課金を出さない。  pyfltr: allow-comment"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.room = False
         monkeypatch.setattr(claude_connection, "candidates", self._candidates)

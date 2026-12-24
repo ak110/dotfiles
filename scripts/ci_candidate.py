@@ -22,7 +22,6 @@ _WINDOWS_SUFFIXES = (".cmd", ".ps1", ".ps1.tmpl", ".win32.json")
 _COMMAND_TIMEOUT = 60
 _TURN_POLL_SECONDS = 15.0
 _KEEPS_TURN = frozenset({wait_ci.EXIT_SUCCESS, wait_ci.EXIT_TIMEOUT, wait_ci.EXIT_GH_ERROR, wait_ci.EXIT_NO_RUNS})
-"""統合まで順番を保つ結果。これ以外は候補の失敗で、直す間は順番を次のレーンへ返す。  pyfltr: allow-comment"""
 _DESCRIPTION = (
     "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
     "一時ブランチは作業ツリーごとに1つで、新しい候補は前の候補を置き換え、前の候補の実行中のCIは取り消される。"
@@ -50,11 +49,7 @@ def _repository() -> str:
 
 
 def _own_branch(prefix: str) -> str:
-    """この作業ツリーの一時ブランチ名を返す。  pyfltr: allow-comment
-
-    同じ名前を使い続けるので、新しい候補をpushすると、CIのconcurrencyが前の候補のrunを取り消す。
-    リポジトリは公開されているため、ホスト名とパスはハッシュにする。
-    """
+    """リポジトリは公開されているため、ホスト名とパスはハッシュにする。 pyfltr: allow-comment(判断の理由)"""
     identity = f"{socket.gethostname()}\0{_run('git', 'rev-parse', '--show-toplevel')}"
     return f"{prefix}{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:12]}"
 
@@ -90,7 +85,6 @@ def _succeeded(repository: str, prefix: str, sha: str) -> str | None:
 
 
 def required_reasons(paths: list[str]) -> list[str]:
-    """統合の前に候補のCI全体を待つ条件のうち、変更ファイルが当たったものを返す。空なら待たない。  pyfltr: allow-comment"""
     reasons = ci_only_reasons(paths)
     if len(paths) >= _REQUIRED_FILE_COUNT:
         reasons.append(f"変更ファイルが{len(paths)}件（{_REQUIRED_FILE_COUNT}件以上）")
@@ -100,7 +94,6 @@ def required_reasons(paths: list[str]) -> list[str]:
 
 
 def ci_only_reasons(paths: list[str]) -> list[str]:
-    """手元で確かめられず、実行レビューの前でもCI全体を待つ変更を返す。  pyfltr: allow-comment"""
     reasons = []
     rules = (
         (
@@ -143,10 +136,6 @@ def _remote_head(branch: str) -> str:
 
 
 def _missing_released(candidate: str) -> str | None:
-    """候補が含まない`master`の先頭を返す。含むか、originに`master`がなければNone。
-
-    `master`だけにある採番や修正を含まない候補は、更新の試験などが必ず落ちる。  pyfltr: allow-comment
-    """
     if not _remote_head(_RELEASED):
         return None
     _run("git", "fetch", "--quiet", "origin", f"+refs/heads/{_RELEASED}:refs/remotes/origin/{_RELEASED}")
@@ -194,7 +183,6 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
         print(f"ci-candidate: 候補のCI全体を待つ条件に当たる: {'、'.join(reasons)}", flush=True)
     own = _own_branch(prefix)
     heads = _remote_heads(f"{prefix}*")
-    # 同じcommitを別の作業ツリーが確かめている間は、そのrunを待つ。  pyfltr: allow-comment
     shared = heads if share else ()
     branch = next((name for name in (own, *shared) if heads.get(name) == candidate), own)
     repository = _repository()
@@ -241,7 +229,6 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
         )
         return wait_ci.EXIT_TIMEOUT
     if code == wait_ci.EXIT_GH_ERROR:
-        # 消すと再実行がpushし直しになり、実行中のrunを取り消す。  pyfltr: allow-comment
         print(
             f"ci-candidate: 候補 {candidate} のCIの結果を照会できなかった（終了{code}）。CIの失敗を示すものではない。"
             f"{branch} を残したので、照会できない原因を解消してから同じ引数で再実行すると、同じrunの待機を再開する。"
@@ -251,7 +238,6 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     if code == wait_ci.EXIT_NO_RUNS and branch != own:
         print(f"ci-candidate: 別の作業ツリーの {branch} ではCIが登録されなかった。{own} へpushして確かめる。", flush=True)
         return verify(base, prefix=prefix, timeout=timeout, share=False)
-    # 別の作業ツリーのブランチは、その作業ツリーの待機が消す。  pyfltr: allow-comment
     if branch == own:
         _delete(branch, candidate)
     if code == wait_ci.EXIT_SUCCESS:
@@ -279,7 +265,6 @@ def _wait_turn(lane: integration_turn.Lane, candidate: str, timeout: float) -> b
 
 
 def verify_in_turn(lane: integration_turn.Lane, *, prefix: str, timeout: float) -> int:
-    """統合へ進むレーンの候補を、順番が来てから、最新の統合先を取り込んだ形でCI全体に通す。  pyfltr: allow-comment"""
     changed = _run("git", "diff", "--name-only", "--no-renames", f"{lane.target}...HEAD").splitlines()
     if not (reasons := required_reasons(changed)):
         print(

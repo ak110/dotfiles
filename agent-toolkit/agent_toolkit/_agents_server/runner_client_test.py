@@ -1,9 +1,3 @@
-"""runnerで動く担当を、起動した側の操作だけで起動・追送・中断・破棄し、結果を受け取る。
-
-常駐とプロセスの分離は、同じプロセスのスレッドで動かすrunnerに、モデルのCLIは代役に置き換える。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -67,7 +61,6 @@ async def test_start_followup_wait_and_stop(
         assert request is not None and _REQUEST in request and "<!-- atk m" not in request, "起動の依頼として読めない"
         assert session_registry.resolve(agent_id).phase is session_registry.Phase.ENDED
 
-        # 終わった担当への追送は、別のrunnerが同じ会話を再開して答える。  pyfltr: allow-comment
         reply = await mcp_tools.send_message(agent_id, "追加: 書き込み順も調べる", delivery_id="d1")
         assert reply["delivery"] == "reply_started", reply
         assert "previous_result" not in reply
@@ -156,7 +149,6 @@ async def test_kill_without_waiting_leaves_the_result_to_the_wait(
 async def test_kill_result_survives_a_runner_that_stops_before_the_end(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: int
 ) -> None:
-    """落ちた後の担当の終わりは、応答を待つ中断へ返すか、待機で1回だけ届ける。  pyfltr: allow-comment"""
     monkeypatch.setattr(Engine, "interrupt", AsyncMock())
     async with conversation(tmp_path, monkeypatch):
         agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
@@ -219,7 +211,6 @@ async def test_start_nobody_takes_is_withdrawn_and_runs_on_the_current_side(
 async def test_process_loop_agents_belong_to_the_supervisor(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, starter: str
 ) -> None:
-    """オーケストレーターが始めた担当も、交代で宛先が変わらないようスーパーバイザーに属す。  pyfltr: allow-comment"""
     directory = orchestrator_identity.supervisor_directory()
     directory.mkdir(parents=True)
     (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "root-session"}), encoding="utf-8")
@@ -232,7 +223,6 @@ async def test_process_loop_agents_belong_to_the_supervisor(
         "orchestrator-command": {
             delegated_session.RERUN_CALLER: orchestrator["session_id"],
             "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
-            # 従量課金の接続で動くオーケストレーターの環境には、その接続の鍵がある。  # pyfltr: allow-comment
             "ANTHROPIC_API_KEY": "dummy-connection-key",
         },
     }[starter]
@@ -298,7 +288,6 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """子の起動をエンジンの出力から読めなくても、DBの親子の対応から子を待つ。  pyfltr: allow-comment"""
     place.waits_for_child = True
     async with conversation(tmp_path, monkeypatch) as asker:
         parent = (await start_explore(asker, caller, "opencode:test/model"))["session_id"]
@@ -382,7 +371,6 @@ async def test_handoff_replaces_the_conversation_and_keeps_the_agent(
             successor = await mcp_tools.start(handoff_from=agent_id, prompt="残りの工程")
             assert successor["session_id"] == agent_id and successor["cwd"] == str(caller)
             await ended(agent_id)
-            # 会話を再開した後も、起動の時に認めたモデルの指定で交代できる。  # pyfltr: allow-comment
             await mcp_tools.send_message(agent_id, "追加の指示")
             await ended(agent_id)
         assert agents_db.seat(before) == agent_id and len(agents_db.same_worker(before)) >= 2
@@ -408,7 +396,6 @@ async def test_agent_whose_process_stopped_can_be_handed_off(
     capsys: pytest.CaptureFixture[str],
     ending: str,
 ) -> None:
-    """続けて失敗したか、落ちている間に中断した担当も、終わった担当として交代と追送ができる。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
     async with conversation(tmp_path, monkeypatch):
@@ -465,7 +452,6 @@ async def test_result_after_a_failed_agent_is_continued_is_delivered(
 async def test_failed_handoff_returns_to_the_previous_conversation(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """会話を始めた候補が枠切れになり、次の候補も始められない交代は、失敗と返した後で動かない。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     unavailable: set[str] = {"claude-session-2"}
@@ -502,7 +488,6 @@ async def test_failed_handoff_returns_to_the_previous_conversation(
 async def test_handoff_starts_without_a_steward_that_knows_it(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """更新の前から残る常駐は、交代の依頼を持つ担当を始めない。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     place.release.set()
     async with conversation(tmp_path, monkeypatch):
@@ -585,7 +570,6 @@ async def test_contract_change_reaches_the_agent_and_its_record(
 async def test_first_save_of_a_conversation_waits_for_the_disk(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """会話ができてから起動の成立を記録するまでの間に、周回の保存が先に会話のIDを残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(runner_requests, "SAVE_SECONDS", 0.0)
     saved: list[bool] = []
     update = agents_db.update

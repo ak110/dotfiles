@@ -26,7 +26,6 @@ def main() -> None:
 
 
 def move_dir(src_dir: pathlib.Path, dest_dir: pathlib.Path) -> int:
-    """配下を移動先へ統合し、移動せずに残した項目の件数を返す。  pyfltr: allow-comment"""
     dest_dir.mkdir(parents=True, exist_ok=True)
     failures = 0
     for p in list(src_dir.iterdir()):

@@ -1,5 +1,3 @@
-"""スーパーバイザーが監査役の起動に渡す引数が、agents_serverの`start`の検査を通ること。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -38,7 +36,6 @@ def test_audit_arguments_pass_the_start_checks_of_the_audit_role(tmp_path: pathl
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_audit_task_start_accepts_engine_restrictions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """監査役（mode=task）の新規起動も、スーパーバイザーが外したengineを候補から除く。  pyfltr: allow-comment"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
     arguments = supervisor._audit_arguments()  # noqa: SLF001

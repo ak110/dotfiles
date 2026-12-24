@@ -1,4 +1,3 @@
-// 画面を開いたままの端末でも、更新した通知の処理をすぐに使う。  // pyfltr: allow-comment
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -18,14 +17,11 @@ self.addEventListener('push', event => {
   ));
 });
 
-// 購読の更新・失効を知らせるブラウザーでは、画面を開かなくても新しい宛先をatk serveへ登録する。  // pyfltr: allow-comment
-// 知らせないブラウザーと登録に失敗した時は、今までどおりWI画面で購読し直す。  // pyfltr: allow-comment
 self.addEventListener('pushsubscriptionchange', event => {
   event.waitUntil(registerChangedSubscription(event));
 });
 
 async function registerChangedSubscription(event) {
-  // 暗号化した通信では、Service Worker自身の要求も暗号化して送る（平文の要求はサーバーが拒否する）。  // pyfltr: allow-comment
   const send = self.pytilpackTransport ? self.pytilpackTransport.fetch.bind(self.pytilpackTransport) : fetch;
   const route = new URL('api/web-push', self.registration.scope);
   let subscription = event.newSubscription;
@@ -49,7 +45,6 @@ self.addEventListener('notificationclick', event => {
   const scope = new URL(self.registration.scope);
   let target = new URL(scope);
   try {
-    // 通知が指す画面（WIの詳細やprocess-loop画面）を、購読したatk serveの公開パスの中に限って開く。  // pyfltr: allow-comment
     const candidate = new URL(event.notification.data?.url, scope);
     if (candidate.origin === scope.origin && candidate.pathname.startsWith(scope.pathname)) target = candidate;
   } catch {
@@ -57,12 +52,10 @@ self.addEventListener('notificationclick', event => {
   event.waitUntil(openTarget(scope, target));
 });
 
-// 開いている画面の応答を待つ上限。応答の処理を持たない旧版の画面が開いていても、新しいウィンドウで開けるようにする。  // pyfltr: allow-comment
 const OPEN_REPLY_TIMEOUT_MS = 2000;
 
 async function openTarget(scope, target) {
   const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
-  // 前面のウィンドウ、表示中のウィンドウの順に、入力を失わずに対象を開けるウィンドウを探す。  // pyfltr: allow-comment
   const rank = client => client.focused ? 0 : client.visibilityState === 'visible' ? 1 : 2;
   const candidates = windows.filter(client => client.url.startsWith(scope.href)).sort((a, b) => rank(a) - rank(b));
   for (const client of candidates) {

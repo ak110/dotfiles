@@ -43,7 +43,6 @@ class ResumePrompt:
         self._delivered: str | None = None
 
     def again(self) -> ResumePrompt | None:
-        """エンジンが依頼を読む前に終わった時に、起動し直したエンジンへ渡す要求を返す。  pyfltr: allow-comment"""
         if self._delivered is None:
             return self
         if type(self) is not ResumePrompt:
@@ -54,7 +53,6 @@ class ResumePrompt:
 
     @property
     def delivery(self) -> ResumeDelivery:
-        """要求ごとに確定した配送結果を返す。未配送で終了した要求は開始失敗とする。"""
         return self._delivery or "reply_failed"
 
     def record_delivery(self, delivery: ResumeDelivery) -> None:
@@ -242,7 +240,6 @@ class SessionResumeState:
 
 
 def fast_mode_fields(engine: str | None, fast_mode: object) -> dict[str, bool]:
-    """Codexの既知の速度だけを公開し、旧形式と他engineの表示を保持する。"""
     return {"fast_mode": fast_mode} if engine == "codex" and isinstance(fast_mode, bool) else {}
 
 

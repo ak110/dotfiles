@@ -1,5 +1,3 @@
-"""commit前の静的検証の結果を、同じ対象の再実行で使い回すための入力の同定値を扱う。  pyfltr: allow-comment"""
-
 import hashlib
 import json
 import os

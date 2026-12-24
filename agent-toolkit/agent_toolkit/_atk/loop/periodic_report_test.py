@@ -1,5 +1,3 @@
-"""定期の報告と追従の点検が、変化のある時だけ出力を渡すことの試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -37,7 +35,6 @@ from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
 
 @pytest.fixture(name="reported")
 def _reported(context: periodic_commands.Context, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """`SINCE`に点検報告があり、その後に何も起きていない状態。  pyfltr: allow-comment"""
     rows = [{"session": "orch", "at": int(SINCE), "text": "報告", "next_release": None}]
     (context.directory / report_history.NAME).write_text(json.dumps(rows), encoding="utf-8")
     monkeypatch.setattr(snapshot, "history", lambda *_args: ({}, {"old.md": SINCE - 10}))
@@ -96,7 +93,6 @@ def test_report_is_handed_over_after_a_change(
 
 
 def _elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
-    """この場所が、公開担当の場所でも、リポジトリの公開担当でもない状態。  pyfltr: allow-comment"""
     monkeypatch.setattr(publication_scope, "publishing_place", lambda: False)
     monkeypatch.setattr(publication_scope, "responsible", lambda _repo: False)
 
@@ -105,7 +101,6 @@ def _elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_another_place_reports_only_its_own_starts_and_stops(
     context: periodic_commands.Context, reported: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str | None, handoff: bool
 ) -> None:
-    """採用と公開は公開担当の場所だけが数え、着手と停止はその場所の分だけを数える。  pyfltr: allow-comment"""
     _elsewhere(monkeypatch)
     _adopted(context, reported, monkeypatch)
     _pushed(context, reported, monkeypatch)
@@ -131,7 +126,6 @@ def test_report_is_handed_over_without_a_previous_one(context: periodic_commands
 def _ledger(
     tmp_path: pathlib.Path, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch, context: periodic_commands.Context
 ) -> pathlib.Path:
-    """項目が2つの追従一覧と、`app`を含まないプロジェクト一覧を持つホーム。  pyfltr: allow-comment"""
     del worktree
     monkeypatch.setenv("AI_AGENT", "1")
     _prepare_alert_submission(monkeypatch, context.notes)
@@ -205,7 +199,6 @@ def test_followup_reopens_a_held_item_when_its_condition_is_met(
 def test_followup_uses_the_records_shared_by_another_place(
     context: periodic_commands.Context, ledger: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """別の場所が確かめた項目は起票せず、手元の旧い記録は新しい確認だけを共有へ移して残す。  pyfltr: allow-comment"""
     shared = context.notes / periodic_commands.FOLLOWUP_RECORDS / "github.com_example_app.json"
     shared.parent.mkdir(parents=True)
     newer, older = {"result": "適用済み", "checked_on": "2026-12-02"}, {"result": "保留", "checked_on": "2026-12-01"}

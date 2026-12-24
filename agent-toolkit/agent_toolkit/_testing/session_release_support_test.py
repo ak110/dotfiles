@@ -1,5 +1,3 @@
-"""所有managerと実cwd保持子の、準備と後始末の失敗経路を検証する。"""
-
 import contextlib
 import os
 import pathlib

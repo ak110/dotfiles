@@ -33,11 +33,6 @@ def _frontmatter_after_prelude(text: str) -> bool:
 
 
 def _show_body(content: str, count: str | None, header: str) -> str:
-    """単件の`atk wi show`が本文の後に付けた空行と、見出しの件数が示す添付一覧を除いた保存本文を返す。
-
-    添付一覧は`atk wi add --batch`と同じ定義で除き、本文の末尾に著者が書いた同じ形の行は残す。
-    pyfltr: allow-comment
-    """
     lines = content.split("\n")
     while lines and not lines[-1]:
         lines.pop()
@@ -55,10 +50,8 @@ def _show_body(content: str, count: str | None, header: str) -> str:
 
 
 def _without_show_warnings(text: str) -> str:
-    """標準エラーをまとめて受け取った`atk wi show`の出力から、表示見出しの前の警告行と次の操作の行の組を除く。
-
-    組以外の行が見出しの前に残る場合は原本の取り違えを見逃さないよう、元の文字列を返して見出しの判定で失敗させる。
-    pyfltr: allow-comment
+    """組以外の行が見出しの前に残る場合は原本の取り違えを見逃さないよう、元の文字列を返して見出しの判定で失敗させる。
+    pyfltr: allow-comment(判断の理由)
     """
     lines = text.split("\n")
     index = 0

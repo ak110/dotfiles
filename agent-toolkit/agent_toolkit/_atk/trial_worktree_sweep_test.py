@@ -136,7 +136,6 @@ def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, mon
         patch.setattr(module, attribute, resolve_component)
         patch.setattr(lane_activity.psutil, "process_iter", processes)
         patch.setattr(lane_activity, "_external_process_paths", scan_processes)
-        # 模擬プロセス表には祖先がなく、別の実機表から自己参照を補わない。  # pyfltr: allow-comment
         patch.setattr(process_identity, "parents", lambda _process: [])
         outcome = trial_worktree.finish(trial.id)
         if observation != "inside":
@@ -214,7 +213,6 @@ def test_discard_declared_at_creation_lets_retry_remove_changes_after_owner_exit
 
 
 def test_held_group_trial_keeps_unintegrated_work_after_owner_exit_until_consumed(repo):
-    """レーン内の群は消費完了まで保持し、作成者の終了後も後任が統合してから退避なしで回収できる。  pyfltr: allow-comment"""
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
         identity = process_identity.ProcessIdentity.of(owner.pid)
         assert identity is not None
@@ -334,7 +332,6 @@ def test_cli_finish_ignores_its_own_launcher_arguments_and_unrelated_rebase_mark
     other_admin = pathlib.Path(git_repository.git_output(other, "rev-parse", "--absolute-git-dir"))
     (other_admin / "REBASE_HEAD").write_text(git_repository.git_output(repo, "rev-parse", "main") + "\n", encoding="ascii")
     trial = trial_worktree.create(repo, _target("launched"), branch=True)
-    # 子の走査は自身と起動元のshだけを見て、共用ホストの無関係なプロセスに合否を左右されない。  # pyfltr: allow-comment
     runner = (
         "import os, pathlib, sys\n"
         "import psutil\n"
@@ -539,7 +536,6 @@ def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, m
 
     monkeypatch.setattr(os, "walk", recording_walk)
 
-    # 無視対象ディレクトリ以外の空ディレクトリは引き続き検出して保留する。  # pyfltr: allow-comment
     empty_dir = trial.path / "empty-dir"
     empty_dir.mkdir()
     retained = trial_worktree.finish(trial.id)

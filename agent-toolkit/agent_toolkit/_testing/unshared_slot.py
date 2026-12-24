@@ -1,10 +1,5 @@
-"""共通pytestプラグインを読まない実行を、ホスト全体で1つずつ動かす。
-
-網羅検査は、共有実行枠を長く占有しないよう`-o addopts=''`で共通プラグインを外して起動する。
-枠がないと、並行するレーンの網羅検査が何本でも重なる（2026年12月23日、8コアのホストで1.6コア）。
-`conftest.py`から登録し、起動の指定によらず自動で並ばせる。
-
-pyfltr: allow-comment
+"""枠がないと、並行するレーンの網羅検査が何本でも重なる（2026年12月23日、8コアのホストで1.6コア）。
+pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -19,10 +14,6 @@ _HELD = pytest.StashKey[bool]()
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """2つの`conftest.py`から呼ばれても、枠は1回だけ取る。  pyfltr: allow-comment
-
-    共通プラグインがある実行は、そのプラグインが枠を選ぶ。枠を持つ検証の中の入れ子の実行は、その枠の中で動く。
-    """
     if (
         config.stash.get(_HELD, False)
         or hasattr(config, "workerinput")

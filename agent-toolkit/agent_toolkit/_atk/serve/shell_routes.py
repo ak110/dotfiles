@@ -27,18 +27,10 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.session_record_paths import codex_record_roots
 
-# base_pathが安全な形式に一致するかを確認するパターン。先頭スラッシュ必須、英数字と`._~/-`のみ許可し、
-# 連続スラッシュ（スキーム相対URLとして解釈され、外部オリジンへの誘導に使われ得る）は別途禁止する。
-# agent-toolkit配下は他ディレクトリの実装を参照しないという配布物の制約により、
-# 同種を検証する実装は本ファイル内で完結させる。
 _BASE_PATH_ALLOWED_RE = re.compile(r"^/[A-Za-z0-9._~-][A-Za-z0-9._~/-]*$")
 
 
 def safe_base_path(raw: str) -> str:
-    """外部から渡る`request.root_path`を検証し、URLの接頭辞として安全な形へ正規化する。
-
-    不正値・空値は空文字列として返す。呼び出し元は戻り値をそのままURLの接頭辞として使える。
-    """
     if not raw:
         return ""
     candidate = raw.rstrip("/")
@@ -117,8 +109,6 @@ def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:
-        # WI変更はローカル書き込みの後にgit add・commitする。読み取りや明示同期の失敗と区別し、
-        # 保存前の検証で起きたGitエラーを保存済みと誤表示しない。
         command = error.cmd
         mutation = quart.request.path.rsplit("/", 1)[-1]
         if (
@@ -152,8 +142,6 @@ def render_index(
         root_dirs: dict[str, typing.Any] = {plans_context.hostname: plans_context.state.host_info[plans_context.hostname]}
     else:
         root_dirs = {plans_context.hostname: local_root_info}
-    # 3画面が共通に使う値（`BASE_PATH`とSSEの無通信判定時間）は`serve-bootstrap`へ、計画ファイル画面だけが
-    # 使う値は`plans-bootstrap`へ置く。リクエストごとに変わる値だけを埋め込む。  pyfltr: allow-comment
     serve_bootstrap = {
         "base_path": base_path,
         "stall_ms": int(_runtime.SSE_STALL_SEC * 1000),
@@ -182,10 +170,6 @@ def render_index(
 
 
 def served_css() -> str:
-    """配信するCSS。コードの色付け（pygments）の規則は、外から取り込む見た目の層（vendor）へ入れる。  pyfltr: allow-comment
-
-    層の外に置くと全ての層に勝ち、`pre`の行の高さなどが画面の指定を上書きする。
-    """
     return f"{assets.CSS}\n@layer vendor {{\n{serve_plans.read_pygments_css()}\n}}"
 
 
@@ -211,8 +195,6 @@ def register_shell_routes(app: quart.Quart) -> None:
 
     @app.get("/static/<name>.js")
     async def javascript(name: str) -> quart.Response:
-        # 3画面のESモジュールはすべて同じ方式で配信する。モジュールは相対パスで互いを読み込み、
-        # リクエストごとに変わる値はHTMLのJSONブロックから読むため、本文をリクエストごとに書き換えない。  pyfltr: allow-comment
         body = assets.SCRIPTS.get(f"{name}.js")
         if body is None:
             raise FileNotFoundError(f"{name}.js")
@@ -270,12 +252,9 @@ def no_store(body: str | bytes, content_type: str, *, status: int = 200) -> quar
 
 
 def with_assistant_html(detail: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """セッションの詳細のうち、本文を持つアシスタントの発言へ整形したHTMLを`html`として加える。
-
-    整形はWI本文と同じ生HTML無効の設定で行い、記録の本文に含まれるタグとスクリプトを実行させない。
-    サーバー側で付与するため、リモートホストの記録も同じ整形になり、リモートのヘルパーを変えずに済む。
-    `sessions.py`の表示モデルは`agents_server`のログ出力も使うため、HTMLはこの応答にだけ加える。
+    """`sessions.py`の表示モデルは`agents_server`のログ出力も使うため、HTMLはこの応答にだけ加える。
     対象をアシスタントの発言に限るのは、他の種別がツールの入出力や挿入本文など記号をそのまま読む本文だからである。
+    pyfltr: allow-comment(判断の理由)
     """
     events = []
     for event in detail.get("events", []):
@@ -311,7 +290,6 @@ def read_error_response(error: Exception) -> quart.Response:
 
 
 def json_no_store(payload: typing.Any) -> quart.Response:
-    # 会話の記録には、UTF-8にできない絵文字の片割れが入ることがある。  pyfltr: allow-comment
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8", "replace")
     return no_store(body, "application/json; charset=utf-8")
 
@@ -433,7 +411,6 @@ def _subscription_stream(
 
 
 _STREAM_LIMIT = 128
-"""同時に開く更新通知の数。画面は1つのブラウザーで通知を共有するため、通常の利用では届かない。  pyfltr: allow-comment"""
 
 
 def event_stream(events: typing.AsyncGenerator[str]) -> quart.Response:
@@ -457,7 +434,7 @@ def event_stream(events: typing.AsyncGenerator[str]) -> quart.Response:
     response = quart.Response(
         counted(), content_type="text/event-stream", headers={"Cache-Control": "no-store", "Connection": "keep-alive"}
     )
-    # pyfltr: allow-comment Quartの既定（60秒）では送信だけが打ち切られ、接続は開いたまま更新が届かなくなる。
+    # Quartの既定（60秒）では送信だけが打ち切られ、接続は開いたまま更新が届かなくなる。 pyfltr: allow-comment(外部制約)
     response.timeout = None
     return response
 

@@ -150,7 +150,6 @@ def test_reviews_are_fetched_in_pages_not_per_pull(monkeypatch: pytest.MonkeyPat
     found = dict(posts._posts("org/repo"))
     assert len(queries) == 1
     assert {"owner=org", "name=repo"} <= set(queries[0])
-    # 1つのPRのレビューが100件を超える時だけ、そのPRを全ページ取得する。  pyfltr: allow-comment
     assert [e for e in endpoints if "/reviews?" in e] == ["repos/org/repo/pulls/101/reviews?per_page=100"]
     assert found["pulls/100/reviews/110"] == {"id": "110", "body": "本文", "user": {"login": "a"}}
     assert {"pulls/101/reviews/900", "pulls/101/reviews/901"} <= set(found)

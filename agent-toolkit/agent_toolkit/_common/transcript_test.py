@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_common/transcript.py のテスト。"""
-
 import json
 import pathlib
 
@@ -50,7 +48,6 @@ def test_read_transcript_lines_preserves_json_strings(tmp_path: pathlib.Path, se
 
 
 def test_read_transcript_lines_reads_record_joined_after_broken_utf8_fragment(tmp_path: pathlib.Path) -> None:
-    """UTF-8の途中で途切れた断片に連結された直前の応答を、同じ位置で読み、他の行も読む。"""
     fragment = json.dumps(_assistant_entry([_text_block("途切れた応答")]), ensure_ascii=False).encode("utf-8")
     fragment = fragment[: fragment.index("途切れ".encode()) + 4]
     latest = _assistant_entry([_text_block("直前の応答")], msg_id="msg_latest")

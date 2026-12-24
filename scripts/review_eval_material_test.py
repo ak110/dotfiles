@@ -139,7 +139,6 @@ def _unittest(worktree: pathlib.Path, *targets: str) -> int:
 
 @pytest.mark.parametrize("case_id", _SMALL_CASES)
 def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> None:
-    """合成素材から変更前後の2つのcommitと評価用の入力を作り、欠陥の事例だけが計画に無い試験で失敗する版を渡す。"""
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case_id]) == 0
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
@@ -222,8 +221,6 @@ def test_material_history_refuses_git_repository_overrides(tmp_path, monkeypatch
 
 
 def test_prepare_accepts_output_path_with_backslashes(tmp_path, capsys) -> None:
-    """Windows形式の出力先（`C:\\Users\\...`）でも、計画の対象リポジトリの行を作業ツリーのパスどおりに付け替える。"""
-    # POSIXではバックスラッシュを含む1つの名前、Windowsでは区切りになり、どちらも`\U`を含むパスになる。
     out = trial_paths.temp_root() / "eval\\Users\\aki"
     assert review_eval.main(["prepare", "--out", str(out), "--case", "small-known-consumer-tests"]) == 0
     (prepared,) = _results(capsys)

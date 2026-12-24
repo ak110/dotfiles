@@ -1,9 +1,3 @@
-"""終了待ちの場所に残る仕事を、担当の一覧・レーンの登録・WIの所有・Git・便の記録から集める。  pyfltr: allow-comment
-
-照会できない部分は、残る仕事がないとみなさずに理由として返す。
-人の会話と、`atk serve`から始めた介入の担当・レーン・WIは数えない。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -22,7 +16,6 @@ _INTEGRATING = frozenset({"prepared", "merging", "verified", "git-integrated"})
 
 
 def owned(holder: lease_owner.Holder | None, residents: frozenset[str]) -> bool:
-    """この場所のprocess-loopか、その担当の所有か。  pyfltr: allow-comment"""
     if holder is None or not holder.place.same(place.current()):
         return False
     sessions = [holder.session] if holder.session else []
@@ -34,7 +27,6 @@ def owned(holder: lease_owner.Holder | None, residents: frozenset[str]) -> bool:
 
 
 def processing(notes: pathlib.Path, residents: frozenset[str]) -> dict[str, lease_owner.Holder]:
-    """この場所のprocess-loopが所有する処理中のWI。読めなければ`ValueError`。  pyfltr: allow-comment"""
     entries = snapshot.scan_entries(notes)
     if entries is None:
         raise ValueError("WIのキューを読めない")
@@ -45,7 +37,6 @@ def processing(notes: pathlib.Path, residents: frozenset[str]) -> dict[str, leas
 
 
 def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[tuple[pathlib.Path, dict]]:
-    """この場所のprocess-loopのレーン。処理中のWIを人の会話だけが所有するレーンは除く。  pyfltr: allow-comment"""
     listed = lane_records.list_resources()
     if listed["errors"]:
         raise ValueError(listed["errors"][0]["reason"])
@@ -59,10 +50,6 @@ def _lanes(notes: pathlib.Path, residents: frozenset[str]) -> Iterable[tuple[pat
 
 
 def started_wis(notes: pathlib.Path, residents: frozenset[str]) -> set[str]:
-    """担当が着手済みのWI。割り当てただけのWI（所有がスーパーバイザーの会話）は、`lane-run`が動いている時だけ含める。
-
-    pyfltr: allow-comment
-    """
     held = processing(notes, residents)
     found = {
         name
@@ -118,7 +105,6 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
     def unpushed() -> None:
         ahead, unknown = periodic_commands.unpublished_refs()
         judgments.extend(f"未pushの変更: {name}" for name, _count in ahead)
-        # pushの宛先を持たない系統は、終わりを待つものがない。  # pyfltr: allow-comment
         working.extend(f"未pushの変更を照会できない: {name}" for name, configured in unknown.items() if configured)
 
     part("担当", agents)
@@ -130,5 +116,4 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
 
 
 def read_started(directory: pathlib.Path, notes: pathlib.Path) -> set[str]:
-    """終了待ちを指定する時点で着手済みのWI。  pyfltr: allow-comment"""
     return started_wis(notes, drain.resident_sessions(state_file.read(directory)))

@@ -50,10 +50,9 @@ _CLAUDE_KIND_SECONDS = {
 
 
 def known_window_duration_seconds(window_id: Any) -> int | None:
-    """既知の窓の種類だけから窓の期間（秒）を返す。知らない種類ならNoneを返す。  pyfltr: allow-comment
-
+    """知らない種類ならNoneを返す。
     表示は、知らない種類の窓を名前の部分一致で既知の期間と見なさず「期間不明」として出すため、これを使う。
-    Claudeの識別子は`REPORT_WINDOWS`で種類へ正規化してから引く（`seven_day`は週次、`five_hour`は`session`）。
+    pyfltr: allow-comment(判断の理由)
     """
     kind = str(window_id or "")
     kind = claude_usage_limit.REPORT_WINDOWS.get(kind, (kind,))[0]
@@ -61,11 +60,6 @@ def known_window_duration_seconds(window_id: Any) -> int | None:
 
 
 def window_duration_seconds(window_id: Any) -> int | None:
-    """窓の識別子から窓の期間（秒）を返す。分からなければNoneを返す。  pyfltr: allow-comment
-
-    観測の`duration_seconds`が欠けるか`null`のときに、選択・見込みが同じ期間を補うための対応である。
-    既知の種類になければ、識別子の`weekly`・`five_hour`の部分一致で補う。
-    """
     known = known_window_duration_seconds(window_id)
     if known is not None:
         return known
@@ -99,10 +93,6 @@ def _with_duration(window: MatchedWindow, seconds: int | None) -> MatchedWindow:
 
 
 def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastResult:
-    """窓の開始からの平均の速度で見込みを返す。画面の`usage_display.js`の`forecast`と同じ値から同じ結果を出す。
-
-    期間の分からない窓は、選ぶ側が`duration_seconds`を補う。  pyfltr: allow-comment
-    """
     current = time.time() if now is None else now
     reset = finite_number(window.get("resets_at"))
     percent = finite_number(window.get("used_percent"))
@@ -211,15 +201,15 @@ def claude_five_hour_window(
 
 
 def codex_windows(observed: Mapping[str, Any], profile: Mapping[str, Any]) -> list[MatchedWindow]:
-    """今のアカウントのCodexの窓を、観測の新しい順に返す。  pyfltr: allow-comment"""
     return _matching_windows(observed, profile, "codex")
 
 
 def same_window(first: float, second: float) -> bool:
-    """2つの解除予定（resetsAt）が同じ窓を指すかを返す。  pyfltr: allow-comment
+    """2つの解除予定（resetsAt）が同じ窓を指すかを返す。
 
     同じ窓でも観測ごとに解除予定が1秒ほど揺れる（Codexの窓で観測）。
     窓が切り替わると解除予定は前の窓が続いた時間だけずれ、10分以内に切り替わることは無いため、10分の差までを同じ窓とみなす。
+    pyfltr: allow-comment(外部制約)
     """
     return abs(first - second) <= SAME_WINDOW_SECONDS
 

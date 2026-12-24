@@ -10,7 +10,7 @@ daemonの診断ログ（`logs_2.sqlite`）には接続の初期化は出るが�
   daemonに接続しないと分かる起動形だけを除いた残りを接続とみなす。数えすぎは延期の側に倒れる。
 
 リモート操作が有効なdaemonへは遠隔のクライアントがdaemonの外向きの接続を経由して入り、手元から数えられない。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 import dataclasses
@@ -134,7 +134,6 @@ def _executor_in_daemon(daemon_pid: int) -> bool:
 
 
 def _mark_executor(clients: tuple[Client, ...]) -> tuple[Client, ...]:
-    """実行元の会話の接続を1件とみなして印を付ける。どの接続が実行元かはOSから区別できない。 pyfltr: allow-comment"""
     if not clients:
         return (Client(None, None, executor=True),)
     first, *rest = clients
@@ -171,7 +170,6 @@ def _socket_inodes(pid: int) -> set[str]:
 
 
 def _unix_peers() -> dict[str, int]:
-    """`ss -xpn`から、待ち受け側の接続のinodeを接続相手のPIDへ対応付ける。`ss`がなければ空を返す。 pyfltr: allow-comment"""
     ss = shutil.which("ss")
     result = common.run_subprocess([ss, "-xpn"], timeout=30, tag="ss") if ss is not None else None
     if result is None or result.returncode != 0:
@@ -192,8 +190,8 @@ def _unix_peers() -> dict[str, int]:
 def _process_clients() -> tuple[Client, ...]:
     clients = []
     for process in codex_processes.codex_processes():
-        # `codex-medium`などのラッパーは実体の`codex`を子として起動し、デスクトップアプリの  # pyfltr: allow-comment
-        # `codex-windows-sandbox-service`は接続しないため、実体の実行名だけを数える。  # pyfltr: allow-comment
+        # `codex-medium`などのラッパーは実体の`codex`を子として起動し、デスクトップアプリの
+        # `codex-windows-sandbox-service`は接続しないため、実体の実行名だけを数える。 pyfltr: allow-comment(外部制約)
         if process.role != "session" or process.label.split(" ", 1)[0] not in _CLIENT_EXECUTABLES:
             continue
         try:
@@ -209,15 +207,13 @@ def _process_clients() -> tuple[Client, ...]:
 
 
 def _may_connect(arguments: list[str]) -> bool:
-    """Codexの起動引数（実行体を含む）がdaemonに接続し得る起動形かを返し、不明な形は真とする。 pyfltr: allow-comment"""
     rest = arguments[1:]
-    # `node <package entry point>`の起動形ではentry pointの後ろからCodexの引数が始まる。  # pyfltr: allow-comment
     if rest and "@openai/codex" in rest[0].replace("\\", "/").lower():
         rest = rest[1:]
     if "--no-daemon" in rest:
         return False
-    # dotfilesの起動管理のTUIは中継（ws://127.0.0.1）へ接続し、中継が起動する`app-server proxy`が  # pyfltr: allow-comment
-    # daemonへ接続するため、unix以外への`--remote`を数えるとproxyと二重になる。  # pyfltr: allow-comment
+    # dotfilesの起動管理のTUIは中継（ws://127.0.0.1）へ接続し、中継が起動する`app-server proxy`が
+    # daemonへ接続するため、unix以外への`--remote`を数えるとproxyと二重になる。 pyfltr: allow-comment(判断の理由)
     for index, value in enumerate(rest):
         target = rest[index + 1] if value == "--remote" and index + 1 < len(rest) else value.removeprefix("--remote=")
         if (value == "--remote" or value.startswith("--remote=")) and not target.startswith("unix:"):

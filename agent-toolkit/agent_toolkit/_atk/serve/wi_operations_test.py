@@ -1,5 +1,3 @@
-"""`Operations`の確認状態の同期失敗で返す案内文のテスト。"""
-
 import datetime
 import json
 import pathlib
@@ -304,7 +302,6 @@ def test_storage_saves_locally_and_preserves_commit_failure(
     operation: str,
     commit_fails: bool,
 ) -> None:
-    """画面の各保存操作はremoteへ接続せず、commit失敗でも書込済み内容を保持する。"""
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
     filename = add.add_entries(
         notes,

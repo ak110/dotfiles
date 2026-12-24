@@ -1,5 +1,3 @@
-"""応答を待たずに受け付けた起動と交代の失敗が、頼んだ側の待機へ届くことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,7 +44,6 @@ async def test_failed_start_reaches_the_wait_of_the_caller_that_did_not_wait_for
     awaited: bool,
 ) -> None:
     if cause == "stopped":
-        # 起動を引き受けた後、会話が始まる前にプロセスが止まった担当。  # pyfltr: allow-comment
         place.takes = False
     elif cause == "refused":
         place.start_error = RuntimeError("起動を拒否した")
@@ -89,7 +86,6 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
     fails: bool,
     receiver_stops: bool,
 ) -> None:
-    """受付のプロセスが終わっても、照会と待機が同じ成否と次の操作を答え、同じ要求で2回交代しない。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     working = 0
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
@@ -115,7 +111,6 @@ async def test_submitted_replacement_is_accepted_before_a_slot_opens_and_settles
         accepted = asyncio.create_task(call("start_submit", **submission))
         try:
             await until(lambda: list(admission.admission_directory(None).glob("*.json")))
-            # 空きを待たずに返る。返らなければ、試験の打ち切りで止まる。  # pyfltr: allow-comment
             assert (await accepted)["request_status"] == "pending"
             if receiver_stops:
                 await requests.close()

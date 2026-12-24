@@ -171,7 +171,6 @@ def test_input_is_handled_before_generation(monkeypatch, capsys, arguments, code
     ],
 )
 def test_input_contract_tracks_declaration_changes(tmp_path: Path, embedded: bool, required: str, optional: str) -> None:
-    """新役割の全入力の追加・削除・改名を同期し、内部手順と入力説明を保つ。"""
     plugin = tmp_path / "agent-toolkit"
     source = task_documents.role_document_directory(plugin) / "new-role.subagent.md"
     source.parent.mkdir(parents=True)
@@ -248,7 +247,6 @@ def test_input_contract_detects_a_changed_continuation(tmp_path: Path) -> None:
 
 
 def test_documented_launch_arguments_match_start() -> None:
-    """共通の渡し方（`delegate/SKILL.md`の1か所）どおりに組んだ引数を`start`が受け付ける。  pyfltr: allow-comment"""
     roles = task_documents.role_document_directory(subject.REPO_ROOT / "agent-toolkit")
     role = "wi-draft-review"
     document = (roles / f"{role}.parent.md").read_text(encoding="utf-8")
@@ -270,7 +268,6 @@ def test_documented_launch_arguments_match_start() -> None:
 
 
 def test_input_sync_checks_all_boundaries_before_writing(tmp_path: Path) -> None:
-    """後続の生成境界が欠けても、先行契約を変更しない。"""
     plugin = tmp_path / "agent-toolkit"
     roles = task_documents.role_document_directory(plugin)
     roles.mkdir(parents=True)
@@ -327,8 +324,6 @@ def test_quality_source_updates_every_delivery_target(tmp_path: Path) -> None:
 
 
 def test_quality_sync_failure_stops_downstream_generation(monkeypatch, capsys) -> None:
-    """品質核を同期できないときは、旧本文の配布物を生成する前に原因を返す。"""
-
     def fail() -> None:
         raise ValueError("factsの生成境界が一意でない")
 
@@ -374,7 +369,6 @@ def test_return_targets_cover_all_roles_and_declared_callers() -> None:
     sources = {path.name.removesuffix(".subagent.md"): path for path in task_documents.role_documents(plugin)}
     targets = {role: relative for role, relative, _title, _level in subject.RETURN_TARGETS}
     assert len(targets) == len(subject.RETURN_TARGETS)
-    # 実行レビューと公開は、返却を本文で受け取れば形が分かるため写しを置かない。  pyfltr: allow-comment
     assert targets.keys() == sources.keys() - {"exec-review", "publication"} - task_documents.SERVER_LAUNCHED_ROLES
     declared: dict[str, list[str]] = {}
     for contract, role in task_documents.launch_contract_documents(plugin):
@@ -453,7 +447,6 @@ def _return_block(text: str, role: str) -> str:
 
 
 def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
-    """実在の全役割文書と呼出側から返却契約を生成し、再実行で変わらず、出力節だけを運ぶことを確かめる。"""
     skills = subject.REPO_ROOT / "agent-toolkit/skills"
     for path in skills.rglob("*.md"):
         target = tmp_path / path.relative_to(subject.REPO_ROOT)

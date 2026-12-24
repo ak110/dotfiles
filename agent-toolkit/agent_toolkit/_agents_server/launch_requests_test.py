@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import hashlib
 import pathlib
 import re
@@ -43,7 +40,6 @@ def test_task_document_label_uses_mode_when_default_is_too_long() -> None:
 async def test_public_start_distinguishes_loaded_code_from_updated_role(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, updated: bool, form: str
 ) -> None:
-    """起動時版を固定し、資源更新後の検査失敗と本来の入力不備を公開startから区別する。"""
     document = _write_declared_task_document(tmp_path, model_type="chores")
     root = task_documents.document_plugin_root(document)
     manifest = root / ".claude-plugin/plugin.json"
@@ -97,7 +93,6 @@ async def test_start_rejects_prompt_missing_required_input(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """startは`<役割名>.subagent.md`の必須入力が欠けた委譲プロンプトをbackendへ渡さない。"""
     task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     (tmp_path / ".claude-plugin").mkdir(parents=True)
     (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
@@ -143,7 +138,6 @@ async def test_start_accepts_exec_review_prompt_with_documented_input_names(
 
 @pytest.mark.asyncio
 async def test_start_delivers_undeclared_input_with_a_warning(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """役割が決めていない名前の入力もそのまま届け、役割の入力の名前を応答で知らせる。  pyfltr: allow-comment"""
     task_document = launch_requests.resolve_task_document_path("exec")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
     manager_conversation.use(monkeypatch, manager)
@@ -162,7 +156,6 @@ async def test_start_delivers_undeclared_input_with_a_warning(monkeypatch: pytes
 async def test_start_input_rejection_points_to_owning_contract(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, role: str, placement: str
 ) -> None:
-    """公開startの入力拒否から同じ版の説明節へ到達でき、解決失敗でも元の不備を保つ。"""
     source = launch_requests.plugin_root.SERVER_PLUGIN_ROOT
     root = source
     role_relative = task_documents.require_role_document(source, role).relative_to(source)
@@ -178,7 +171,6 @@ async def test_start_input_rejection_points_to_owning_contract(
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / contract_relative, target)
             if placement == "sectionless":
-                # 入力説明の節が実際に欠けた親契約。元の拒否と説明解決失敗を区別して返す。
                 text = (
                     target.read_text(encoding="utf-8")
                     .replace("\n## 渡す入力\n", "\n## 引数\n")
@@ -246,11 +238,6 @@ async def test_start_rejects_invalid_task_document_request_with_next_action(
 async def test_start_resolves_role_name_to_own_plugin_root(
     form: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """役割名はサーバー自身のplugin rootの役割文書の置き場所にある`<役割名>.subagent.md`へ解決し、絶対パスと同じ起動になる。
-
-    役割名を受理しないと、委譲元はplugin rootを探してから起動する必要がある。
-    委譲プロンプトの1行目の出所が別のrootを指すと、委譲元と委譲先が別の版の文書を使う。
-    """
     task_document = (launch_requests.resolve_task_document_path("add-wi")).resolve()
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
     manager_conversation.use(monkeypatch, manager)
@@ -507,14 +494,12 @@ def test_start_input_checks_carry_recorded_kind() -> None:
 
 
 def test_freeform_orchestrate_is_accepted_only_for_the_supervisor_launch(tmp_path: pathlib.Path) -> None:
-    """`orchestrate`は上限の数と待ちから外れるため、自由本文ではスーパーバイザーの起動だけに許す。pyfltr: allow-comment"""
     from agent_toolkit._atk.loop import supervisor
 
     arguments: dict[str, Any] = dict(supervisor.Supervisor(tmp_path / "supervisor", AsyncMock())._arguments())
     arguments = agents_server_tools.canonical_arguments(arguments)
     assert agents_server_tools.start_mode("start", arguments) == "delegate"
     arguments.pop("cwd")
-    # 週次枠の保護の理由は起動の種類によらず受け付ける。  pyfltr: allow-comment
     arguments.pop("claude_quota_override")
     launch_requests.validate_start_inputs("delegate", **arguments)
     for label in (None, "delegate", "audit"):

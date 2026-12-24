@@ -1,9 +1,5 @@
-"""claudeのcontinuationの契約を検証する。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import json
 import pathlib
@@ -212,7 +208,6 @@ async def test_claude_command_classification_uses_state_when_dequeued(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_claude_message_stream_failure_resolves_retrieved_command(tmp_path: pathlib.Path) -> None:
-    """message streamの例外と同じ待機バッチに入った継続要求を、所有タスクの終了として解決する。"""
     client = SynchronizedFailingClaudeClient()
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as manager:
         session = await manager.start("調査", str(tmp_path))
@@ -398,7 +393,6 @@ async def test_each_instruction_to_live_claude_session_gets_one_format_retry(
 async def test_send_message_reactivated_child_holds_claude_result_until_terminal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failed: bool
 ) -> None:
-    """Claudeの親も追送で再開した子の終了まで結果を保留し、自動再開の最終結果を公開する。"""
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "model", "high")]
     )
@@ -428,7 +422,6 @@ async def test_send_message_reactivated_child_holds_claude_result_until_terminal
                 )
             ]
             client.messages.put_nowait(tool_use)
-            # SDKのUserMessage/ToolResultBlockの実型を通して構造化応答のJSONを配送する。
             client.messages.put_nowait(
                 UserMessage(
                     content=[
@@ -481,8 +474,6 @@ async def test_claude_finished_task_send_message_keeps_previous_result_without_w
 
 
 class _WorkdirClaudeClient(QueueClaudeClient):
-    """SDKの`SubprocessCLITransport.connect`と同じく、作業ディレクトリが無ければCLIを起動せずに接続を失敗させる。"""
-
     def __init__(self, cwd: str, streams: list[list[Any]]) -> None:
         super().__init__(streams)
         self.cwd = cwd
@@ -499,12 +490,6 @@ class _WorkdirClaudeClient(QueueClaudeClient):
 async def test_claude_reply_without_working_directory_keeps_previous_turn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, received: bool
 ) -> None:
-    """次のturnを新しいCLIで始める追送は、作業ディレクトリ（回収済みのworktree）が無ければ会話を変えずに失敗を返す。
-
-    再送しても、前のturnの終了状態・turn番号・結果の受領状態は変わらず、未受領の結果は受け取れる。作業ディレクトリを戻せば同じ会話の次のturnを始められ、
-    受け取り済みの前の結果は追送の`previous_result`で再び返さない。
-    pyfltr: allow-comment
-    """
     workdir = tmp_path / "work"
     workdir.mkdir()
     streams = [
@@ -548,7 +533,6 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         shown = await manager_conversation.show(manager, session.session_id)
         assert (shown["status"], shown["result_available"], session.turn_seq) == ("completed", not received, 1)
 
-        # 旧CLIを止めた会話への再送は、所有タスクの無い会話の再開として同じく作業ディレクトリの不在を返す。
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない"):
             await manager.send_message(session.session_id, "次の指示")
         shown = await manager_conversation.show(manager, session.session_id)

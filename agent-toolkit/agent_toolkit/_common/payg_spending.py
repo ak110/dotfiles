@@ -1,11 +1,3 @@
-"""従量課金の新しいturnの見込み額を財布へ仮計上し、終了後に使用記録の実績で精算する。
-
-代表の確定と相互認証ができない共有財布では、新たに発行しない。
-仮計上したturnの期間内の明細は確定額から除き、実績と見込みの未計上差額で数える。
-終了を観測できなかったturnは時間で解放せず、見込み額のまま未確定として数え続ける。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -39,17 +31,12 @@ HISTORY_SAMPLES = 10
 MIN_HISTORY_SAMPLES = 3
 POLICY_SECONDS = 60.0
 LATE_RESPONSE_SECONDS = 1800.0
-"""終了の記録の後に同じ会話へ届く応答を、そのturnの実績として待つ時間。次のturnが始まればそこで区切る。 pyfltr: allow-comment
-
-起動直後に失敗と記録したturnへ、記録の後に応答が届いた事例（2026-12-16）による。
-"""
 ASSUMED_TURN_TOKENS = {
     "input_tokens": 50_000,
     "cache_creation_input_tokens": 200_000,
     "cache_read_input_tokens": 3_000_000,
     "output_tokens": 60_000,
 }
-"""履歴不足時の仮定。入力5万、20万の文脈を書き込み、15回再読し、各回4千を出力する作業。 pyfltr: allow-comment"""
 
 type Outcome = Literal["finished", "failed", "launch_failed"]
 
@@ -84,8 +71,6 @@ CREATE INDEX IF NOT EXISTS payg_turn_history ON payg_turn(engine, model, role, a
 
 
 class Refused(ValueError):
-    """従量課金の新しいturnを開始しない判定。本文を渡す前に確定するため、追送では未配送になる。 pyfltr: allow-comment"""
-
     delivery_class = delivery_classes.RESENDABLE
 
 
@@ -109,10 +94,6 @@ _FAMILIES = {"claude": "claude-", "codex": "gpt-"}
 
 
 def _assumed_price(engine: str, model: str | None) -> float | None:
-    """想定量の見込み額を返す。別名（sonnetなど）と既定のモデル（None）は、該当しうるモデルの最も高い単価で見積もる。
-
-    pyfltr: allow-comment
-    """
     exact = model_pricing.response_price(model, ASSUMED_TURN_TOKENS) if model else None
     if exact is not None:
         return exact
@@ -175,11 +156,6 @@ class Spending:
             db.execute("ALTER TABLE payg_turn ADD COLUMN settled_until REAL")
 
     def estimate_usd(self, engine: str, model: str | None, role: str) -> float | None:
-        """直近の同じ製品・モデル・工程の実績の最大値か、単価と想定量から見込み額を返す。
-
-        オーケストレーターの取り置き（モデル指定なし）は委譲先のモデルによらずオーケストレーターの履歴を使う。出せなければNoneを返す。
-        pyfltr: allow-comment
-        """
         all_models = model is None and role == "orchestrate" and engine == "claude"
         samples: list[int] = []
         with usage_observation.allocation_database(self._root, write=False) as db:
@@ -202,11 +178,6 @@ class Spending:
     def _tracked(
         self, wallet_topology: payg_wallet.Topology, week: datetime.datetime, reported: dict[str, float]
     ) -> dict[str, payg_budget.Tracked]:
-        """実績を財布へ計上したturnの期間と額を、sessionごとに返す。  pyfltr: allow-comment
-
-        計上していないturnは含めない。その使用額は確定額の側に残り、どこにも数えない時間が生じない。
-        `reported`は、実行中のturnの実績をこの判定で計上した時刻である。
-        """
         posted = self._ledger().posted(wallet_topology, week.date())
         windows: dict[str, list[payg_ledgers.Window]] = {}
         amounts: dict[str, int] = {}
@@ -238,11 +209,6 @@ class Spending:
     def _confirmed(
         self, wallet_topology: payg_wallet.Topology, week: datetime.datetime, provider: str, now: datetime.datetime
     ) -> tuple[int, int]:
-        """財布の実績と重ならない今週の使用額（確定額）と、その版を返す。  pyfltr: allow-comment
-
-        額はsessionごとに残し、下げるのは、残した額より後に測り始めた実測で、そのsessionの全ての記録を読めた時だけにする。
-        登録簿や記録を読めないsession、週の途中で別の接続へ移って対象から外れたsessionは、残した額を保つ。
-        """
         measured_at = time.time_ns()
         reported = self._refresh_charges(wallet_topology, now)
         spend = payg_budget.UntrackedSpend(self._tracked(wallet_topology, week, reported))
@@ -267,7 +233,6 @@ class Spending:
                     "SELECT session_id, amount, measured_at FROM payg_confirmed WHERE engine=? AND account=? AND week=?", key
                 )
             }
-            # 内訳を残す前の版の確定額は、全てを読めた実測で置き換えるまで、空の会話IDの行で下限にする。  pyfltr: allow-comment
             floor = kept.pop("", None)
             if floor is None:
                 old = previous.other_confirmed if previous is not None else None
@@ -288,7 +253,6 @@ class Spending:
                 [(*key, session_id, amount, measured) for session_id, (amount, measured) in rows.items()],
             )
             confirmed = sum(amount for name, (amount, _) in rows.items() if name) + sum(amount for amount, _ in kept.values())
-            # 版は書き込みの順に決め、先に求めた額が後から求めた額を上書きしないようにする。  pyfltr: allow-comment
             return max(confirmed, floor[0]), time.time_ns()
 
     def open(
@@ -303,11 +267,6 @@ class Spending:
         session_id: str | None = None,
         reserve_shared: Callable[[payg_budget.PaygBudgetStatus, payg_wallet.Request], payg_wallet.Receipt] | None = None,
     ) -> Turn:
-        """新しいturnの見込み額を仮計上する。同じ起動要求の未確定の仮計上があればそれを返す。
-
-        確定額（仮計上していない今週の使用額と他端末の使用額）、未確定の見込み、今回の見込みの合計が上限を超えるなら`Refused`を送出する。
-        pyfltr: allow-comment
-        """
         engine = status.engine
         self.settle()
         if status.requires_shared_authority and (not status.wallet_protocol or reserve_shared is None):
@@ -413,7 +372,6 @@ class Spending:
         estimate: float,
         reserve: float,
     ) -> str:
-        """週予算で拒否した理由を、判定に使った内訳とともに返す。 pyfltr: allow-comment"""
         ledger = self._ledger()
         posted, unposted = ledger.totals(wallet_topology, week.date())
         policy = ledger.current_policy(wallet_topology, week.date())
@@ -427,7 +385,6 @@ class Spending:
         )
 
     def fits(self, status: payg_budget.PaygBudgetStatus, model: str | None, role: str) -> bool:
-        """仮計上せずに、新しいturnの見込み額が今の週予算に収まるかを返す。確定の判定は`open`が行う。 pyfltr: allow-comment"""
         status = self.with_reservations(status)
         if not status.allowed:
             return False
@@ -440,16 +397,12 @@ class Spending:
         return needed + required <= _micro(status.budget_usd)
 
     def _required(self, engine: str, model: str | None, role: str) -> int | None:
-        """次のturnの見込みと、Claudeの委譲で残すオーケストレーターの取り置きの合計を返す。 pyfltr: allow-comment"""
         estimate = self.estimate_usd(engine, model, role)
         reserve = self.estimate_usd("claude", None, "orchestrate") if engine == "claude" and role == "delegate" else 0.0
         return None if estimate is None or reserve is None else _micro(estimate) + _micro(reserve)
 
     def exhausted(self, status: payg_budget.PaygBudgetStatus) -> bool:
-        """確定した使用額だけで、週予算に次のturnが収まらなくなったかを返す。 pyfltr: allow-comment
-
-        仮計上は起動と終了のたびに増減するため含めない。
-        """
+        """仮計上は起動と終了のたびに増減するため含めない。 pyfltr: allow-comment(判断の理由)"""
         if status.unlimited or status.budget_usd is None:
             return False
         spent = _micro(status.used_usd) + _micro(status.margin_usd)
@@ -457,14 +410,12 @@ class Spending:
         return spent >= budget or spent + (self._required(status.engine, None, "delegate") or 0) > budget
 
     def bind(self, turn: Turn, session_id: str) -> None:
-        """起動後に分かったsession IDを結び付け、そのturnの明細を確定額から外す。 pyfltr: allow-comment"""
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
             db.execute("UPDATE payg_turn SET session_id=? WHERE request=? AND session_id IS NULL", (session_id, turn.request))
 
     def end(self, turn: Turn, outcome: Outcome, *, session_id: str | None = None) -> None:
-        """再起動に備えて終了を永続化し、使用明細の読み取りは次の判定まで延ばす。 pyfltr: allow-comment"""
         with self._write() as db:
             assert db is not None
             db.execute(
@@ -474,7 +425,6 @@ class Spending:
             )
 
     def _refresh_charges(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> dict[str, float]:
-        """実行中のturnの実績を計上し、計上できたturnの、実績に含めた終わりの時刻を返す。  pyfltr: allow-comment"""
         reported: dict[str, float] = {}
         ledger = self._ledger()
         receipts = ledger.legacy_finished(wallet_topology, payg_budget.week_start_jst(now).date())
@@ -538,7 +488,6 @@ class Spending:
         return None
 
     def settle(self) -> None:
-        """終了を記録したturnを、実績が使用記録から分かるものから精算する。 pyfltr: allow-comment"""
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
                 return
@@ -552,7 +501,6 @@ class Spending:
         for request, engine, account, session_id, started_at, ended_at, outcome, turn in pending:
             recovered = ended_at is None
             if recovered:
-                # 同じ会話の次のturnが始まっていれば、終了を記録できなかったturnも終わっている。  pyfltr: allow-comment
                 ended_at = self._completion(session_id, engine, turn, started_at) or _following_start(
                     starts, session_id, started_at
                 )
@@ -577,14 +525,12 @@ class Spending:
             settled_until = ended_at
             charges = self._charges(engine, session_id, started, settled_until)
             if charges == {}:
-                # 期間内に応答が無いturnは、終了の記録の後に届く応答を待ってから、届いた分で精算する。  pyfltr: allow-comment
                 settled_until = _settlement_end(starts, session_id, started_at, ended_at)
                 if settled_until > now:
                     continue
                 charges = self._charges(engine, session_id, started, settled_until)
             if charges is None:
                 continue
-            # 記録を読めて課金される応答が無いturnは0ドルで精算する。金額の分からないものはNoneで残る。  pyfltr: allow-comment
             items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items()) or (
                 payg_wallet.Charge(week=payg_budget.week_start_jst(started).date(), amount=0),
             )
@@ -642,7 +588,6 @@ class Spending:
         return unposted / MICRO_USD
 
     def with_reservations(self, status: payg_budget.PaygBudgetStatus, *, refresh: bool = True) -> payg_budget.PaygBudgetStatus:
-        """未確定の仮計上を含めて、上限に達したかを判定し直す。 pyfltr: allow-comment"""
         if refresh:
             self.settle()
         if status.requires_shared_authority:
@@ -688,7 +633,6 @@ def _following_start(starts: dict[str, list[float]], session_id: str | None, sta
 
 
 def _settlement_end(starts: dict[str, list[float]], session_id: str | None, started_at: float, ended_at: float) -> float:
-    """turnの実績に数える応答の終わり。同じ会話の次のturnの開始か、終了の記録から待つ時間の後。 pyfltr: allow-comment"""
     following = _following_start(starts, session_id, started_at)
     if following is not None:
         return max(ended_at, following)

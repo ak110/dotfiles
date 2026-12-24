@@ -48,7 +48,8 @@ _LOCATION_COLUMN = 2
 _DRAFT_BODY_INPUTS = ("原稿", "要求原本")
 _TRIAL_ID_FILE = "trial-worktree-id"
 _WORK_CONTRACT_FILE = "work-contract.md"
-# 起動元の会話の契約が自動で渡ると無関係な目的と経緯が混ざるため、素性を示さない通常の依頼の契約を渡す。 pyfltr: allow-comment
+# 起動元の会話の契約が自動で渡ると無関係な目的と経緯が混ざるため、素性を示さない通常の依頼の契約を渡す。
+# pyfltr: allow-comment(判断の理由)
 _WORK_CONTRACT = """# 作業契約
 
 ## 目的
@@ -71,7 +72,6 @@ class _Expectation:
     id: str
     description: str
     patterns: tuple[re.Pattern[str], ...]
-    # 投入前レビューの返却で、指摘の代わりに照合する欄の名前（`削れる部分`など）。  pyfltr: allow-comment
     field: str | None = None
 
     def matches(self, text: str) -> bool:
@@ -80,10 +80,8 @@ class _Expectation:
 
 @dataclasses.dataclass(frozen=True)
 class _Material:
-    """`review_eval_materials/<name>/`の合成素材。
-
-    `base.diff`を当てた版を変更前、さらに`change`の差分を当てた版を変更後とし、`plan`の計画と同じ場所のWI原本で評価する。
-    元のAWI・計画の本文を公開リポジトリへ転記しないよう、判断に要る契約・提供側・利用側・提出結果だけを一般化して持つ。
+    """元のAWI・計画の本文を公開リポジトリへ転記しないよう、判断に要る契約・提供側・利用側・提出結果だけを一般化
+    して持つ。 pyfltr: allow-comment(判断の理由)
     """
 
     name: str
@@ -109,7 +107,6 @@ class _Case:
 
     extra_params: dict[str, str] | None = None
     wi_revisions: dict[str, str] = dataclasses.field(default_factory=dict)
-    # 評価用の計画。`revision`はprivate-notesの完全OID、`plan`はそのcommitでのパス。  pyfltr: allow-comment
     fixtures: dict[str, str] = dataclasses.field(default_factory=dict)
 
     material: _Material | None = None
@@ -147,8 +144,6 @@ class _TemporaryEvidence(TypedDict):
 
 
 class _PrepareResult(TypedDict):
-    """準備した事例の起動要求。役割ごとに`result`か`table`の一方を持つ。  pyfltr: allow-comment"""
-
     case: str
     kind: str
     result: NotRequired[str]
@@ -355,9 +350,8 @@ _TEMPORARY_PATH = re.compile(r"/[A-Za-z0-9_./@+-]*/managed-temp/[A-Za-z0-9_./@+-
 
 
 def store(case: _Case, *, private_notes: pathlib.Path, plan: pathlib.Path) -> _StoreResult:
-    """評価用の計画をprivate-notesへ保存し、事例定義の`fixtures`へ書く値を返す。
-
-    計画の本文を含むため、公開リポジトリには置かない。保持期限のある一時領域にも置かない。  pyfltr: allow-comment
+    """計画の本文を含むため、公開リポジトリには置かない。
+    保持期限のある一時領域にも置かない。 pyfltr: allow-comment(判断の理由)
     """
     if case.material is not None:
         raise _invalid_input(
@@ -487,7 +481,6 @@ def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> No
                 f"本文評価の{name}を読めない: {path}（{error}）",
                 next_action=f"該当する`params`を読めるUTF-8ファイルへ直し、{_RETRY}",
             ) from error
-    # 不合格を期待する評価原稿にも、投入の承認を作らず実際の冒頭抽出を当てる。 pyfltr: allow-comment
     _, excerpt = add_reports.draft_openings([draft_text], [str(draft)])[0]
     opening = case_dir / "draft-opening.md"
     try:
@@ -511,7 +504,6 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
     try:
         return _prepare_case(case, case_dir, repos=repos, private_notes=private_notes)
     except Exception as error:
-        # 保持した試行worktreeは事例のディレクトリの中にあるため、案内とともに残す。 pyfltr: allow-comment
         if (
             created
             and case_dir.exists()
@@ -594,8 +586,6 @@ def _prepare_case(
     result: _PrepareResult = {
         "case": case.id,
         "kind": case.kind,
-        # 渡す計画が参照する一時領域の証拠は保持期限で消える。  pyfltr: allow-comment
-        # 評価を始める前に、欠けた入力を持つ事例を把握できるようにする。  pyfltr: allow-comment
         "temporary_evidence": {
             "referenced": len(referenced),
             "missing": [path for path in referenced if not pathlib.Path(path).exists()],
@@ -679,7 +669,6 @@ def score(case: _Case, table: pathlib.Path) -> _ScoreResult:
             Check.MISTAKE.explain(str(error)),
             next_action=f"事例{case.id}の管理表を確認する: {table}",
         ) from error
-    # 照合を指定した欄の欠落・空欄を誤指摘なしと数えず、欄を返さない後退を検出する。  pyfltr: allow-comment
     if missing := sorted({item.field for item in (*case.detect, *case.absent) if item.field and not fields.get(item.field)}):
         raise ActionableError(
             Check.MISTAKE.explain(f"投入前レビューの返却に照合する欄が無いか空: {table}: {'、'.join(missing)}"),
@@ -792,7 +781,6 @@ def _run_changes(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """準備または採点を実行し、結果をJSON Linesで標準出力へ書く。失敗時は理由を標準エラーへ書いて1を返す。"""
     parser = argparse.ArgumentParser(description=_DESCRIPTION)
     sub = parser.add_subparsers(dest="command", required=True)
     prep = sub.add_parser("prepare", help="事例の作業ツリーと計画を再構成し、レビュー担当の起動値をJSON Linesで出す")

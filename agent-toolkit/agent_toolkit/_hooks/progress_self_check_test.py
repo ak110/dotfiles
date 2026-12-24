@@ -1,9 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/progress_self_check.py のテスト。
-
-通知の要否と状態の更新を判定関数で確かめ、PostToolUseとUserPromptSubmitの両フックが
-判定の結果を`additionalContext`へ載せることをhook.pyのサブコマンド経由で確かめる。
-"""
-
 import json
 import os
 import pathlib
@@ -171,7 +165,6 @@ def test_notice_waits_for_interval_and_fires_once() -> None:
     assert third_notice == next_notice
     notice_module.record_delivery(third_notice)
 
-    # 圧縮で前の全文を失うため、次の期日には手順の所在を含む全文を出し直す。  pyfltr: allow-comment
     progress_self_check.reset_notice(sid, "main")
     restored = progress_self_check.claim_notice(payload, now=1000.0 + 4 * _INTERVAL)
     assert restored is not None and "report-to-user/SKILL.md" in restored and "完成条件の根拠と残工程" in restored
@@ -230,7 +223,6 @@ def _due_notice(sid: str, *, agent: str | None = None) -> str:
 def test_progress_notice_asks_to_check_repeated_records_once() -> None:
     notice = _due_notice(_session_id())
     assert "繰り返し読む作業記録の重複" in notice
-    # 同じ資料と節を1つの通知で2回案内しない（ユーザー指摘「同じ文章の繰り返し」）。  pyfltr: allow-comment
     assert notice.count("report-to-user/SKILL.md`「進捗点検」") == 1
 
 

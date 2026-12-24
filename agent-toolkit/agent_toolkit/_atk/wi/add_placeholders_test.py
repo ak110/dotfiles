@@ -30,7 +30,6 @@ def _add_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Cal
     def add(message: str, *options: str) -> int:
         path = tmp_path / "draft.md"
         path.write_text(message, encoding="utf-8")
-        # 質問の入力（JSON）は--question-file、それ以外の原稿は--body-fileで渡す。  pyfltr: allow-comment
         file_option = "--question-file" if message.startswith("{") else "--body-file"
         argv = ["wi", "add", "--target-repo=github.com/example/repo", "--dry-run", *options, file_option, str(path)]
         with pytest.raises(SystemExit) as result:

@@ -1,8 +1,3 @@
-"""WIの本文の編集・追記と、エージェントによるユーザーコメント欄の変更の拒否を扱う。  pyfltr: allow-comment
-
-`content.py`の`atk wi edit`・`append`の入口から呼ばれる。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -102,11 +97,9 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "submitter_session": "frontmatterからsubmitter_sessionを除いて再実行する（submitter_sessionはatkが記録する）",
     "run_skill_run_id": "frontmatterからrun_skill_run_idを除いて再実行する（実行識別子はatkが記録する）",
 }
-"""`atk wi edit`が変更を受け付けない予約キーと、代わりに行う操作の対応。"""
 
 
 def result_heading_offset(content: str) -> int | None:
-    """最初の`## 処理結果`の位置をバイト数で返す。改行の形は保存済みのまま数える。  pyfltr: allow-comment"""
     line = next(
         (token.map[0] for token, title in top_level_atx_headings(content, 2) if title == "処理結果" and token.map), None
     )
@@ -368,13 +361,9 @@ def normalize_thread_edit(
     edited_body: str,
 ) -> str:
     """スレッド形式のUWIの本文の編集を検査し、保存する本文を返す。
-
-    画面の保存API、エディターでの`atk wi edit`、`atk wi edit --body-file`の全てがこの関数を通り、同じ規則で受理・
-    正規化・拒否する（入口ごとに検査を持つと食い違いが残ったため、2026-12-14の実行レビュー）。
-    投稿の並びは`atk wi reply`とユーザーの回答だけで積む。本文を書き換えられるのは、エージェントの投稿の前の
-    ユーザー自身の質問と、1件目の後に投稿のない報告・事後承認の、表題と1件目の本文だけである。
-    `edited_body`が空か保存済みと同じならfrontmatterだけの編集とし、保存済みの本文を返す。
-    pyfltr: allow-comment
+    画面の保存API、エディターでの`atk wi edit`、`atk wi edit --body-file`の全てがこの関数を通り、同じ規則で受理・正規
+    化・拒否する（入口ごとに検査を持つと食い違いが残ったため、2026-12-14の実行レビュー）。
+    pyfltr: allow-comment(判断の理由)
     """
     if updated_data.get("question_type") != stored_data.get("question_type"):
         raise WebInputError(
@@ -423,7 +412,6 @@ def normalize_thread_edit(
     _uwi_thread.reject_reserved_markup(first.body, what="1件目の本文")
     if own_question:
         if stored.posts[0].question == stored.title:
-            # 表題と同じだった問いは表題に合わせる。  pyfltr: allow-comment
             first = dataclasses.replace(first, question=title)
     else:
         document = _uwi_body.with_report_title(f"# {title}\n", metadata=stored_data)
@@ -432,7 +420,6 @@ def normalize_thread_edit(
 
 
 def _require_first_post_editable(stored: _uwi_thread.Thread, stored_data: Mapping[str, object]) -> bool:
-    """表題と1件目を書き換えられるやりとりかを確かめる。ユーザー自身の質問なら真、報告なら偽を返す。  pyfltr: allow-comment"""
     if stored.own_question_editable():
         return True
     question_type = stored_data.get("question_type")
@@ -453,11 +440,6 @@ def _require_first_post_editable(stored: _uwi_thread.Thread, stored_data: Mappin
 def _edited_first_post(
     stored: _uwi_thread.Thread, edited: _uwi_thread.Thread, *, own_question: bool
 ) -> tuple[str, _uwi_thread.Post]:
-    """投稿の区切りを保った編集から、新しい表題と1件目を取り出す。他の変更は拒否する。
-
-    ユーザー自身の質問だけは問いも直せる。idと時刻、他の投稿、終わりの標識の後ろは保存済みのまま保つ。
-    pyfltr: allow-comment
-    """
     first, new_first = stored.posts[0], edited.posts[0]
     editable = {"body": "", "question": None} if own_question else {"body": ""}
     if (
@@ -474,7 +456,6 @@ def _edited_first_post(
 
 
 def _normalize_thread_file_edit(previous: str, updated: str) -> str:
-    """ファイル全体の編集（画面の保存、エディター）を`normalize_thread_edit`へ通す。  pyfltr: allow-comment"""
     stored = _frontmatter.parse_frontmatter(previous)
     edited = _frontmatter.parse_frontmatter(updated)
     if stored is None or edited is None or not _uwi_thread.is_thread(stored[1]):
@@ -604,7 +585,6 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
         )
 
     question_type = updated_data.get("question_type")
-    # 保存済みのfree-formは読取互換として本文編集を受理し、他の形式からfree-formへ変える編集だけを拒否する。
     accepted_question_types = (
         _constants.STORED_QUESTION_TYPES
         if stored_data.get("question_type") == _constants.QUESTION_TYPE_FREE_FORM

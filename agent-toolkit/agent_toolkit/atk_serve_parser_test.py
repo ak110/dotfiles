@@ -1,5 +1,3 @@
-"""atk serve parserの契約を検証する。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -72,7 +70,6 @@ class TestServeParser:
         assert result.returncode == 0
 
     def test_wi_parser_loads_process_loop_and_glatasks_only_when_used(self) -> None:
-        """`atk wi show`などが起動のたびに、使わない集計・従量課金・HTTPのモジュールを読まない。  pyfltr: allow-comment"""
         script_dir = pathlib.Path(atk.__file__).resolve().parent
         code = (
             "import sys; "

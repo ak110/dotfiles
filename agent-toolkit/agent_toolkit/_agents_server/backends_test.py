@@ -1,5 +1,3 @@
-"""engine別のbackendの操作結果（`_agents_server/backends.py`）を検証する。"""
-
 import asyncio
 import pathlib
 from typing import Any
@@ -78,7 +76,6 @@ def test_unsupported_engine_has_no_backend() -> None:
 async def test_start_exception_only_advances_cli_candidates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
 ) -> None:
-    """実backendの開始境界が失敗した場合、CLI型だけが次候補へ進む。"""
     async with manager.AgentsServerManager() as owner:
         backend = owner._backend(engine)  # noqa: SLF001
 

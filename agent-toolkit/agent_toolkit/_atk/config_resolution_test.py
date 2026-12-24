@@ -1,5 +1,3 @@
-"""管理下の接続で同梱分から追加の支払いに移る場合を試す。  pyfltr: allow-comment"""
-
 import json
 import time
 from types import SimpleNamespace

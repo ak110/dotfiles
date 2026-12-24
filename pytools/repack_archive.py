@@ -140,7 +140,6 @@ class _CompiledRules:
                 )
             }
 
-        # ファイルを持つ枝の共通祖先は平坦化で消えるため、無条件の除外名でも内容を残す。  # pyfltr: allow-comment
         wrapper: pathlib.PurePath | None = None
         if self.ignore_dir_patterns:
             for directory in file_parents:
@@ -207,7 +206,6 @@ def main(args: argparse.Namespace | None = None) -> None:
             continue
         if not args.no_trash and not args.dry_run:
             backup_root = _backup_root(target, args.backup_dir)
-            # 別のバックアップ先でも、ごみ箱で同じ名前を割り当てると原本が上書きされる。  # pyfltr: allow-comment
             try:
                 _trash_backup(backup_root / target.name, entry_failures)
             except Exception as error:  # noqa: BLE001  # 対象ごとの失敗を記録し、失敗一覧へ数える
@@ -445,19 +443,6 @@ def _process_target(
     backup_dir_override: pathlib.Path | None,
     dry_run: bool,
 ) -> list[EntryFailure]:
-    """1 つの TARGET を処理する。失敗時は作業ディレクトリを削除し原本を戻す。
-
-    TARGET はアーカイブ・ディレクトリ・PDF のいずれか。PDF は各ページを画像へ
-    ラスタライズしてから後続の画像変換・平坦化・無圧縮 ZIP 化処理へ渡す。
-
-    冒頭で末尾 Central Directory を欠いた破損 ZIP を ``ValueError`` で拒否する。
-    バックアップ・展開・ZIP 生成といった副作用を起こす前段で判定するため、
-    途中で libarchive が展開不能となって作業ディレクトリだけが残る事態を避けられる。
-
-    アーカイブ内の個別エントリ警告・失敗は (エントリパス, severity, メッセージ)
-    のリストとして返す。空でない場合、欠落の可能性があるためバックアップを保持する
-    (``send2trash`` を呼ばない)。
-    """
     logger.info("== %s ==", target)
     _check_truncated_zip(target)
     parent = target.parent
@@ -478,8 +463,6 @@ def _process_target(
     source_for_extract = bk_entry
     entry_failures: list[EntryFailure] = []
     work_dir: pathlib.Path | None = None
-    # 原本を退避した直後から出力ZIPの確定までを1つの保護区間にする。
-    # 作業ディレクトリの作成など準備段の失敗でも、原本を元のパスへ戻す。
     try:
         if dry_run:
             work_dir = parent / f"{stem}.__dry_run__"
@@ -496,8 +479,6 @@ def _process_target(
             )
             entry_failures.extend(_convert_work_dir(work_dir, config, log_root=target.parent))
             if compiled.ignore_dir_patterns and not is_pdf and not any(p.is_file() for p in work_dir.rglob("*")):
-                # 保持側が展開・変換の失敗ですべて消えると、除外名の枝は単独ラッパーとして残る。  # pyfltr: allow-comment
-                # 名前だけの早期除外では判定できないため、このときだけ全体を展開してから除く。  # pyfltr: allow-comment
                 deferred = _CompiledRules(
                     compiled.ignore_file_patterns, [], compiled.conditional_ignore_dirs, compiled.rename_rules
                 )
@@ -512,7 +493,6 @@ def _process_target(
                         raise ValueError("対象ファイルが0件のためスキップします")
             _flatten_single_root(work_dir)
 
-        # 6. 無圧縮 ZIP 作成 (出力 stem は rename_rules 適用後)
         zip_path = parent / f"{stem}.zip"
         tmp_zip = parent / f"{stem}.zip.tmp"
         if dry_run:
@@ -522,7 +502,6 @@ def _process_target(
             os.replace(tmp_zip, zip_path)
             logger.info("created: %s", zip_path)
     except BaseException:
-        # Ctrl+Cでも、原本をバックアップ先に置いたまま終えない。  pyfltr: allow-comment
         if not dry_run:
             if work_dir is not None:
                 shutil.rmtree(work_dir, ignore_errors=True)
@@ -555,7 +534,6 @@ def _fill_work_dir(
 
 
 def _convert_work_dir(work_dir: pathlib.Path, config: RepackConfig, *, log_root: pathlib.Path) -> list[EntryFailure]:
-    # 4. 画像変換 (rename_rules はアーカイブ内エントリへ適用しない)
     result = imageconverter.convert_directory(
         work_dir,
         output_type=config.image.output_type,
@@ -593,18 +571,11 @@ def _trash_backup(backup: pathlib.Path, failures: list[EntryFailure]) -> None:
 
 
 def _check_truncated_zip(target: pathlib.Path) -> None:
-    r"""先頭が ``PK\\x03\\x04`` で末尾 EOCD を欠く ZIP を ``ValueError`` で拒否する。
-
-    ``zipfile.is_zipfile`` は末尾の End Of Central Directory record を必須とし、
-    EOCD を欠いた末尾切り詰め ZIP では ``False`` を返す。先頭 4 バイトが
-    ZIP ローカルファイルヘッダーのマジック ``PK\\x03\\x04`` と一致する場合は
-    本来 ZIP として生成されたファイルが途中で途絶した可能性が高く、後段の
-    libarchive へ渡しても展開途中で停止する。エンドユーザーに再取得を促すため、
-    バックアップ作成等の副作用を起こす前にここで明示的に拒否する。
-
-    判定はファイル拡張子を使わない。先頭 4 バイトが一致しないファイル
-    (自己解凍 EXE・破損 tar 等) は対象外で、従来通り libarchive へ渡す。
-    ディレクトリ入力や読み取り失敗時は何もしない。
+    r"""``zipfile.is_zipfile`` は末尾の End Of Central Directory record を必須とし、EOCD を欠いた末尾切り詰め ZIP では ``
+    False`` を返す。
+    先頭 4 バイトがZIP ローカルファイルヘッダーのマジック ``PK\\x03\\x04`` と一致する場合は本来 ZIP として生成された
+    ファイルが途中で途絶した可能性が高く、後段のlibarchive へ渡しても展開途中で停止する。
+    pyfltr: allow-comment(判断の理由)
     """
     if not target.is_file():
         return
@@ -644,21 +615,9 @@ def _render_pdf(pdf: pathlib.Path, dest: pathlib.Path, image_config: _ImageConfi
 
 @functools.cache
 def _load_libarchive() -> typing.Any:
-    """libarchive-cを遅延importする（WindowsでのDLL解決を含む）。
-
-    ``import libarchive`` 自体がグローバル副作用を伴い、WindowsではDLL解決の
-    過程で例外を送出する。そのため ``repack-archive --help`` や既存テストの
-    ``from pytools import repack_archive`` が失敗しないよう、実際にアーカイブ展開が
-    必要になる瞬間までロードを遅延させる。
-
-    WindowsではMSYS2由来の ``libarchive-13.dll`` が
-    ``~/.local/lib/libarchive/`` 配下に配置されている前提で、``LIBARCHIVE``
-    環境変数とDLL探索ディレクトリを補ってからimportする。
-    探索条件は導入側の導入済み判定と共有する（``pytools._internal.libarchive_resolver``）。
-
-    importが失敗した場合は復旧手順を含むRuntimeErrorを送出する。
-    libarchive-cの未ガードな ``LoadLibrary(None)`` が ``TypeError`` を送出するケースも
-    捕捉する必要があるため、ここでは ``Exception`` を広めに捕捉する。
+    """``import libarchive`` 自体がグローバル副作用を伴い、WindowsではDLL解決の過程で例外を送出する。
+    libarchive-cの未ガードな ``LoadLibrary(None)`` が ``TypeError`` を送出するケースも捕捉する必要があるため、ここで
+    は ``Exception`` を広めに捕捉する。 pyfltr: allow-comment(外部制約)
     """
     message = (
         "libarchive の DLL を読み込めませんでした。"
@@ -678,21 +637,9 @@ def _load_libarchive() -> typing.Any:
 
 
 def _extract_archive(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
-    r"""アーカイブ形式に応じて展開エンジンを切り替える。
-
-    ZIPはPython標準の ``zipfile`` を使い、エンコーディング判定とパス検証を本ツール側で掌握する。
-    Windows版libarchive-cは非UTF-8エントリ名（CP932など）をLatin-1相当でstr化するため、
-    SJISの2バイト目に含まれる ``0x5C`` がバックスラッシュとして混入し
-    Python側でディレクトリ区切りと誤認される事故が起きる。zipfileは
-    中央ディレクトリのバイト列とbit 11（Unicode flag）を直接扱えるため、
-    本ツール側でエンコーディング判定を掌握できる。
-    ZIP以外（RAR / 7z / tarなど）はlibarchive-cに委ねる。個別エントリの ``OSError`` は
-    捕捉してスキップし、（エントリパス, severity, エラー文字列）のリストとして戻り値で返す。
-    アーカイブ全体での致命的エラーは再送出する。
-
-    末尾 EOCD を欠いた破損 ZIP（先頭は ``PK\\x03\\x04`` だが ``is_zipfile`` が ``False``）
-    は ``_process_target`` 冒頭の ``_check_truncated_zip`` で事前に拒否されるため、
-    ここには到達しない。
+    r"""Windows版libarchive-cは非UTF-8エントリ名（CP932など）をLatin-1相当でstr化するため、SJISの2バイト目に含まれる ``
+    0x5C`` がバックスラッシュとして混入しPython側でディレクトリ区切りと誤認される事故が起きる。
+    pyfltr: allow-comment(外部制約)
     """
     if zipfile.is_zipfile(archive):
         return _extract_zip(archive, dest, compiled)
@@ -707,8 +654,6 @@ def _prepare_archive_entry(
     compiled: _CompiledRules,
     failures: list[EntryFailure],
 ) -> str | None:
-    """両展開器でパスの安全性と除外を判定し、展開する相対パスを返す。"""
-
     normalized = entry_path.rstrip("/") if is_dir else entry_path
     if not pytilpack.zipfile.is_safe_relative_path(normalized):
         failures.append(
@@ -749,7 +694,6 @@ def _excluded_entry(normalized: str, *, is_dir: bool, excluded: set[pathlib.Pure
 
 
 def _record_extraction_failure(archive: pathlib.Path, entry_path: str, error: OSError, failures: list[EntryFailure]) -> None:
-    """継続する展開失敗を集計し、バックアップを使う復旧操作を表示する。"""
     failures.append((entry_path, "error", str(error)))
     logger.warning(
         "%s: エントリ展開失敗: %s (%s)。後続エントリは続行します。"
@@ -770,17 +714,6 @@ def _create_extraction_path(dest: pathlib.Path, normalized: str, *, is_dir: bool
 
 
 def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
-    r"""``zipfile`` でストリーミング展開する。無視対象エントリはディスクに書かない。
-
-    エンコーディング判定はエントリ単位で ``pytilpack.zipfile.decode_zipinfo_filename`` に委ねる。
-    展開順は decode 後のエントリ名を natsort キーとした自然順 (デコード結果が空のエントリは
-    末尾扱い) に並べ替える。
-    Zip Slip 対策とエンコーディング崩れの保険として、``..``・先頭 ``/``・
-    バックスラッシュ・``:``・Windows 流のドライブ表記を含むパスは
-    ``pytilpack.zipfile.is_safe_relative_path`` で除外し、failures に追加する。
-    NUL 文字は ``decode_zipinfo_filename`` 側で切り詰められて吸収される。
-    ignoreフィルタ適用後の対象エントリが0件の場合は ``ValueError`` を送出する。
-    """
     dest.mkdir(parents=True, exist_ok=True)
     failures: list[EntryFailure] = []
     target_count = file_count = 0
@@ -815,17 +748,8 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
 
 
 def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
-    """libarchive-cでZIP以外のアーカイブをストリーミング展開する。
-
-    エントリ数を取るため一度全エントリを走査してから本展開を行う2パス構成。
-    libarchiveは逐次走査しかできないため、tqdmのtotalを埋めるには事前に
-    エントリ数を数える以外の手段がない。
-
-    展開順は元アーカイブ記録順のまま据え置く（逐次走査制約のため事前ソート不可）。
-    最終ZIPのnatsort順揃えは後段の ``_write_uncompressed_zip`` が担当する。
-    ZIP経路と同じ安全な相対パス検証を出力パス構築前に適用し、作業領域外への
-    書き込みにつながるエントリはfailuresへ記録してスキップする。
-    ignoreフィルタ適用後の対象エントリが0件の場合は ``ValueError`` を送出する。
+    """libarchiveは逐次走査しかできないため、tqdmのtotalを埋めるには事前にエントリ数を数える以外の手段がない。
+    pyfltr: allow-comment(外部制約)
     """
     libarchive = _load_libarchive()
     count = 0
@@ -875,12 +799,6 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
 
 
 def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRules) -> list[EntryFailure]:
-    """ディレクトリを再帰コピーしつつ、無視対象を省く。
-
-    走査順は POSIX 区切りの相対パスを natsort キーとする自然順に揃える。
-    個別ファイルの ``OSError`` は捕捉して (相対パス, severity, エラー文字列) のリストとして返す。
-    ignoreフィルタ適用後の対象ファイルが0件の場合は ``ValueError`` を送出する。
-    """
     dest.mkdir(parents=True, exist_ok=True)
     failures: list[EntryFailure] = []
     target_count = file_count = 0
@@ -960,10 +878,6 @@ def _reserve_flatten_staging(inner: pathlib.Path) -> pathlib.Path:
 
 
 def _write_uncompressed_zip(work_dir: pathlib.Path, zip_path: pathlib.Path) -> None:
-    """作業ディレクトリ配下を無圧縮ZIPとして出力する。
-
-    エントリ順はPOSIX区切りの相対パスをnatsortキーとする自然順に揃える。
-    """
     files = list(
         natsort.natsorted(
             (p for p in work_dir.rglob("*") if p.is_file()),

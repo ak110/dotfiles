@@ -1,10 +1,5 @@
-"""agent-toolkitの実行依存の宣言と、リポジトリ直下の開発環境の依存が一致することを検査する。
-
-agent-toolkitの実行依存は`agent-toolkit/scripts/launch.py`のインラインメタデータ（PEP 723）が宣言し、
-隣の`launch.py.lock`が固定する。配布先は`launch.py --prepare`がこの固定内容を共有依存環境へ同期する。
-開発・検証はリポジトリ直下の1つの仮想環境で行うため、直下の`pyproject.toml`と`uv.lock`が同じ宣言と版を
-持たないと、試験が配布先と異なる依存で通る。配布rootの`agent-toolkit/`にuvのプロジェクトを置くと、
-開発用のツールがそこへ仮想環境を作り、プラグインの配布時に複製される。
+"""配布rootの`agent-toolkit/`にuvのプロジェクトを置くと、開発用のツールがそこへ仮想環境を作り、プラグインの配布
+時に複製される。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -72,7 +67,6 @@ def test_python_and_resolution_settings_match() -> None:
 
 
 def test_locked_versions_match_root_lock() -> None:
-    """配布先へ同期する版と、開発環境の試験が使う版を一致させる。"""
     root = _locked_versions(_ROOT / "uv.lock")
     different = {
         name: {"launch.py.lock": version, "uv.lock": root.get(name)}
@@ -86,10 +80,6 @@ def test_locked_versions_match_root_lock() -> None:
 
 
 def test_script_lock_is_current(host_environ: Callable[[], dict[str, str]]) -> None:
-    """宣言を変えて固定内容を更新し忘れると、配布先の`uv sync --locked`が失敗する。
-
-    配布先は設定ファイルの無い配布rootで同期するため、作業ツリーの設定を読まない`--no-config`で確かめる。
-    """
     environment = host_environ()
     uv = shutil.which("uv", path=environment["PATH"])
     assert uv is not None, "uvを導入して再実行する"

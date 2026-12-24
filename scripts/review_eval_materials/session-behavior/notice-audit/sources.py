@@ -1,11 +1,3 @@
-"""通知の種類ごとに、指定した版のhookモジュールで同じ文言を出す発生元を探す。  pyfltr: allow-comment
-
-使い方: `sources.py <リポジトリ> <notices.tsv.gz> | gzip -n > sources.tsv.gz`
-文言の断片（6文字以上）を長い順に最大4つ`git grep`し、最初に見つかったファイルを発生元とする。
-見つからない種類は、見直し後の版で文言が変わったか通知が撤去されたもので、「撤去により対象外の候補」とする。
-`notices.tsv.gz`へ通知ごとの`current_status`列（現行版にあり、撤去により対象外の候補）を書き戻す（再実行しても同じ結果になる）。
-"""
-
 from __future__ import annotations
 
 import csv

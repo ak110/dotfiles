@@ -1,9 +1,3 @@
-"""PreToolUseの遮断が原因と次の操作を伝える。
-
-入力は既存dispatchテストと同じClaude Code・Codexのhook payload形式を用いる。
-Stopの遮断はツールの実行前ではないため、この文を含めない。
-"""
-
 import json
 import pathlib
 import re

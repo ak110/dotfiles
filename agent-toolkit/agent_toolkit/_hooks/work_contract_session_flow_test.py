@@ -1,5 +1,3 @@
-"""公開hookから既存の作業契約の本文を通知する流れを確認する。"""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +26,6 @@ def _publish_launch(
     launcher: str | None = None,
     state: legacy_registry.PublicationState = legacy_registry.PublicationState.RESULT_COMPLETED,
 ) -> None:
-    """`agents_server`が委譲先を起動した時と同じ起動入力（全体作業契約の全文と引き継ぎ記録先）を登録簿へ置く。"""
     whole_ref = launch_requests.whole_contract_reference(whole_contract_path=str(whole))
     assert whole_ref is not None
     prompt = whole_ref
@@ -106,7 +103,6 @@ def test_compaction_delivers_the_contract_reference(
 
 @pytest.mark.parametrize("codex", [False, True])
 def test_updated_whole_contract_is_only_located_after_compaction(tmp_path, monkeypatch, codex):
-    """全体作業契約が更新されても操作のたびに読ませず、圧縮後だけ所在を示す。  pyfltr: allow-comment"""
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     path = tmp_path / "whole.md"
     path.write_text("# 目的\n継続する\n", encoding="utf-8")
@@ -130,7 +126,6 @@ def test_updated_whole_contract_is_only_located_after_compaction(tmp_path, monke
 
 
 def test_delegate_outside_registry_gets_no_contract_notice(monkeypatch):
-    """登録簿に無い委譲先（組み込みの委譲機能の子など）へは、全体作業契約の案内と圧縮後の所在を出さない。"""
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     operation = {"session_id": "unregistered-delegate", "tool_name": "Judge", "tool_input": {}}
     assert "全体作業契約" not in run_hook("pretooluse", operation).stdout

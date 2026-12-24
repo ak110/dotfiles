@@ -22,20 +22,15 @@ _SAVED = re.compile(r"atk-output-|agents-wait-|/tool-results/|/tasks/[^\s'\"]*\.
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)*)?$")
 _PROCESSORS = frozenset({"jq", "awk", "gawk", "cut", "sed"})
 SUBSTITUTION_MARK = session_evidence_static.SUBSTITUTION_MARK
-"""置換（`$(…)`・バッククォート・`<(…)`・`>(…)`）を外側の区間で置き換える動的な語。"""
 _SYNTAX_WORDS = frozenset(
     {"{", "}", "(", ")", "!", "do", "then", "else", "elif", "if", "while", "until", "done", "fi", "esac", "time"}
 )
-"""単純コマンドの先頭で実行コマンドの位置を占めない構文語。"""
 
 
 class SimpleCommand(NamedTuple):
     words: tuple[str, ...]
-    """先頭の構文語を除いた語の列。`for`・`select`の見出しは先頭語を残して返す。"""
     source: str
-    """単純コマンドを含むシェル文字列。置換の内側では置換の本体を指す。"""
     parsed: bool
-    """区間の構文を解析できたか。偽の要素は語を持たない。"""
 
 
 _SHELL_PARSE_CACHE: contextvars.ContextVar[collections.OrderedDict[str, tuple[SimpleCommand, ...]] | None] = (
@@ -303,10 +298,6 @@ def _substitution_end(text: str, start: int, closing: str) -> int | None:
 
 
 def mask_substitutions(command: str) -> tuple[str, list[str]] | None:
-    """置換を`SUBSTITUTION_MARK`へ置き換えた文字列と、置換の本体の列を返す。閉じない引用・置換では`None`を返す。
-
-    単一引用の内側は置換として扱わず、二重引用の内側の`$(…)`とバッククォートは置換として扱う。
-    """
     masked: list[str] = []
     bodies: list[str] = []
     quote: str | None = None
@@ -381,19 +372,12 @@ def shell_simple_commands(command: str) -> list[SimpleCommand]:
 
 
 def _parse_shell_simple_commands(command: str) -> list[SimpleCommand]:
-    """シェル文字列を、置換の本体と複合コマンドの本体まで含めた単純コマンドへ分ける。
-
-    置換の本体は外側のコマンドより先に実行されるため先に並べる。外側では置換を`SUBSTITUTION_MARK`の語へ置き換え、
-    引用外の`&&`・`||`・`;`・`|`などの区切りで区間へ分け、先頭の構文語を除く。構文を解析できない区間は`parsed`が偽の要素で返す。
-    `shell_segments`の公開挙動は変えずに、その区間と生のトークンだけを使う。
-    """
     masked = mask_substitutions(heredocs.mask_heredoc_bodies(command))
     if masked is None:
         return [SimpleCommand((), command, False)]
     text, bodies = masked
     result = [simple for body in bodies for simple in shell_simple_commands(body)]
     for _, raw in shell_segments.split_bash_commands(text):
-        # `bash -c`の台本は、置換と代入の値を同じ台本の中でたどれるよう、同じ解析へ通す。  pyfltr: allow-comment
         if (script := _shell_script(raw)) is not None:
             result.extend(shell_simple_commands(script))
             continue

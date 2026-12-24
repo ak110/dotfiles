@@ -1,5 +1,3 @@
-"""共通ロックが作れない掃引と、権限を回復してから判定する領域の回帰試験。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -71,7 +69,6 @@ def test_full_disk_reclaims_only_caches_when_lock_cannot_be_created(
 
     def competing_sweep(path: pathlib.Path) -> None:
         original_remove(path)
-        # 回収で空きが戻り、別の起動が通常ロックを作れる時点でも並行掃引しない。
         attempt = subprocess.run(
             [
                 sys.executable,
@@ -125,7 +122,6 @@ def test_zero_free_space_reclaims_unused_caches(
         if not lock_full:
             expected.add(expired)
     _age(session, 3)
-    # 全件を合わせても下限に届かない。同じ容量・同じ時刻でロック作成の成否だけを変える。
     root = paths.temp_root()
     initial_size = sum(item.stat().st_size for item in root.rglob("*") if item.is_file())
     expected_free = sum(item.stat().st_size for area in expected for item in area.rglob("*") if item.is_file())
@@ -240,7 +236,6 @@ def test_cache_recovery_does_not_require_writable_state(monkeypatch: pytest.Monk
     monkeypatch.setattr(resources, "process_references", lambda: [])
     monkeypatch.setattr(pathlib.Path, "mkdir", full)
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=0))
-    # 物理mtimeと掃引の判定時刻を同じ時計にそろえる。
     now = datetime.datetime.now(datetime.UTC)
     last_use = now - datetime.timedelta(days=3)
     for child in [*area.rglob("*"), area]:

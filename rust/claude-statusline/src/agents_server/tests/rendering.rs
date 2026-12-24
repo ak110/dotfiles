@@ -18,7 +18,6 @@ fn idle_rendering_uses_activity_timestamp_not_launch_age() {
     }
 }
 
-/// 速度と接続の種別の表示を、Pythonの一覧と同じ見本で確かめる。  pyfltr: allow-comment
 #[test]
 fn session_names_follow_shared_examples() {
     let contract: Value = serde_json::from_str(STATE_CONTRACT).unwrap();
@@ -159,7 +158,6 @@ fn statusline_rendering_fits_available_columns() {
         .with_timezone(&Utc);
     for width in [1, 3, 4, 40, 80] {
         let lines = render_state_files(&files, statusline_columns(width), now);
-        // ホストは字下げ2セルと行末2セルを消費する。製品側の予約定数とは独立した描画契約。
         let host_cells = width.min(4);
         assert!(
             lines

@@ -83,7 +83,6 @@ class TestRun:
         assert float(match.group(1)) >= 0.2
 
     def test_independent_steps_overlap_and_predecessor_blocks_successor(self) -> None:
-        """先行工程を持たないステップは同時に実行し、後続ステップは先行工程の完了後に開始する。"""
         first_started = threading.Event()
         second_started = threading.Event()
         events: list[str] = []
@@ -96,7 +95,6 @@ class TestRun:
         def first() -> post_apply_outcome.PostApplyOutcome:
             record("first-start")
             first_started.set()
-            # 2番目のステップが同時に動いていなければ、待機が上限に達して失敗する。
             assert second_started.wait()
             record("first-end")
             return post_apply_outcome.PostApplyOutcome()
@@ -122,7 +120,6 @@ class TestRun:
         assert events.index("first-end") < events.index("successor-start")
 
     def test_failed_predecessor_does_not_stop_successor(self) -> None:
-        """先行工程が失敗しても後続ステップを実行し、失敗をそのステップの結果にとどめる。"""
         calls: list[str] = []
         results, _ = post_apply.run(
             [
@@ -138,7 +135,6 @@ class TestRun:
         ]
 
     def test_reclaim_failure_blocks_steps_not_yet_started(self) -> None:
-        """先行工程が子プロセスを回収できなければ、後続工程を開始せず失敗として数える。"""
         calls: list[str] = []
 
         def unreclaimed() -> post_apply_outcome.PostApplyOutcome:
@@ -232,7 +228,6 @@ class TestRun:
         ],
     )
     def test_invalid_predecessor_declaration_is_rejected(self, steps: list[post_apply._StepSpec], message: str) -> None:  # noqa: SLF001
-        """未知の先行工程と循環は実行前に拒否する。"""
         with pytest.raises(ValueError, match=message):
             post_apply.run(steps)
 
@@ -241,7 +236,6 @@ class TestRun:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """HTTP Request行、claude CLIの実行記録、対象外OSのステップ、開始行を画面から外し、永続ログへ残す。"""
         monkeypatch.setattr(common, "resolve_executable", lambda name, **_kwargs: Path(name))
         monkeypatch.setattr(
             common,
@@ -297,7 +291,6 @@ class TestRun:
         self,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """正常な状態表示はstdout、失敗一覧はstderrへ出力する。"""
         calls: list[str] = []
         steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
             ("ok", _make_step("ok", calls)),
@@ -344,7 +337,6 @@ class TestRun:
         assert captured.err.splitlines()[-1].endswith("Codex pluginを更新しました。")
 
     def test_main_keeps_notice_on_later_failure(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """案内の発生後に後続が失敗しても非0終了と案内を両立する。"""
         calls: list[str] = []
         notice = post_apply_outcome.PostApplyNotice("Codex pluginを更新しました。")
         steps: list[tuple[str, post_apply.Callable[[], post_apply_outcome.PostApplyOutcome]]] = [
@@ -361,7 +353,6 @@ class TestRun:
         assert captured.err.splitlines()[-1].endswith("Codex pluginを更新しました。")
 
     def test_main_keeps_notice_from_failed_codex_step(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """Codex plugin処理が案内後に失敗しても案内と後続実行を保持する。"""
         calls: list[str] = []
         notice = post_apply_outcome.PostApplyNotice(
             "外部pluginを更新しました。",

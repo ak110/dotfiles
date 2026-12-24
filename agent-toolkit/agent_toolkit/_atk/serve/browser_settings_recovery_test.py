@@ -85,7 +85,6 @@ async def test_remote_host_settings_are_limited_to_the_local_setting_list(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_settings.save_config({"remote_hosts": '["demo-host"]'})
-    # 旧版のatkは、このホストに無い設定とその保存値を返しうる。  # pyfltr: allow-comment
     snapshot = {"settings": {"retired_remote_setting": {"saved": '[{"id":"retired-saved-value"}]'}}, "paths": {}}
     monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (snapshot, None))
     page = screen_harness.page
@@ -138,7 +137,6 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
 async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, next_value: str
 ) -> None:
-    """拒否の後に同じ入力で保存し直すと上書きし、保存済みの値へ戻すと保存を押せず古い失敗を消す。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -158,7 +156,6 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
         await save.click()
         await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
     else:
-        # pyfltr: allow-comment 保存済みの値へ戻すと保存は押せなくなり、古い失敗の表示も消える。
         await expect(save).to_be_disabled()
         await expect(editor.get_by_role("alert")).to_have_count(0)
         await expect(editor.locator("[data-row-result]")).to_have_text("")
@@ -307,7 +304,6 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
 async def test_focus_moves_to_the_common_row_when_a_peer_row_is_merged(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path
 ) -> None:
-    """共有外の端末が共有へ変わり行がまとまっても、フォーカスは共通の入力欄へ移る。  pyfltr: allow-comment"""
     snapshot = config_screen.settings_snapshot(tmp_path)
     snapshot["settings"]["agents_concurrency"].update(shared=True, shared_sync=True, saved="2", effective="2", source="共有")
     snapshot["shared_identity"] = "same"
@@ -337,7 +333,6 @@ async def test_focus_moves_to_the_common_row_when_a_peer_row_is_merged(
 @pytest.mark.parametrize("width", [1280, 320])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_merged_host_caption_wraps_between_host_names(screen_harness: _ScreenHarness, width: int) -> None:
-    """複数の端末をまとめた見出しは端末名の間で折り返し、どの端末名も省略しない。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 800})
     await page.goto(screen_harness.base_url + "/settings")

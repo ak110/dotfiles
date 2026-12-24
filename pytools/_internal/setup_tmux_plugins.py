@@ -1,11 +1,3 @@
-"""`~/.tmux/plugins/`配下のtmuxプラグインを冪等に導入・更新する。
-
-対象プラグインの一覧と固定参照（ブランチ・タグ）は`_PLUGINS`で定義する。
-Linuxのみ対象とする（Windowsはtmux利用想定外のためスキップする）。
-既存ディレクトリは`.git`存在と`origin` URLの一致を確認してから更新コマンドを発行し、
-ユーザー管理ディレクトリの誤上書きを防ぐ。
-"""
-
 import logging
 import os
 from dataclasses import dataclass
@@ -31,12 +23,6 @@ class _Plugin:
 
 
 def _effective_origin(plugin: _Plugin) -> str:
-    """テスト時に`origin`をローカルミラーへ差し替えるためのフック。
-
-    環境変数`DOTFILES_TMUX_PLUGIN_ORIGIN_BASE`が設定されている場合、
-    GitHubのURLプレフィックスを環境変数の値に置き換えて返す。
-    未設定時は`plugin.origin`をそのまま返す（本番動作）。
-    """
     base_override = os.environ.get(_GIT_ORIGIN_BASE_ENV)
     if not base_override:
         return plugin.origin
@@ -67,7 +53,6 @@ _PLUGINS: tuple[_Plugin, ...] = (
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """tmuxプラグインを冪等に導入・更新する。取得の失敗は警告を出力してスキップと数える。"""
     changed = False
     for plugin in _PLUGINS:
         if _process_plugin(plugin):

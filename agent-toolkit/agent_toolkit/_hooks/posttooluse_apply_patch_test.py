@@ -1,7 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/posttooluse.pyがCodexの`apply_patch`を計画ファイルの編集として扱う挙動のテスト。"""
-
-# フックを起動する各テストで、状態ディレクトリを一時領域の環境変数で指定する方法をそろえる。
-
 import json
 import os
 import pathlib
@@ -30,7 +26,6 @@ def _run(payload: dict, *, state_dir: pathlib.Path) -> subprocess.CompletedProce
 
 
 def _patch(*sections: str) -> str:
-    """Codexの`apply_patch`入力本文を組み立てる。"""
     return "*** Begin Patch\n" + "".join(sections) + "*** End Patch\n"
 
 
@@ -46,8 +41,6 @@ def _codex_payload(patch_text: str, cwd: pathlib.Path, session_id: str) -> dict:
 
 
 class TestCodexApplyPatchPlanFile:
-    """成功したCodex `apply_patch`の計画ファイルを記録し、追加時だけ構造を確かめるコマンドの案内を返す。"""
-
     def test_added_plan_file_returns_check_guidance(
         self,
         tmp_path: pathlib.Path,

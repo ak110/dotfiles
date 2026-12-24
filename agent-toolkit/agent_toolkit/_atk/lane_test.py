@@ -1,5 +1,3 @@
-"""laneの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -130,7 +128,6 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
     code, reused, stderr = _invoke(capsys, *_create_args(repo, "lane-01", lane_wi(), _FOLLOWING_WI))
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == advanced
     if unmerged:
-        # 統合を待つcommitのあるレーンへは、branchを動かさずにWIだけを足す。  # pyfltr: allow-comment
         assert code == (0 if unmerged == "commit" else 2), stderr
         assert git_repository.git_output(worktree, "rev-parse", "HEAD") == local_head
         assert local_file.read_text(encoding="utf-8") == "レーンにのみある成果"
@@ -146,7 +143,6 @@ def test_reopen_after_no_merge_preserves_unmerged_work(
 def test_fixed_creation_reclaims_missing_previous_resource(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """作業ツリーが消えた割当は回収の後に、別の会話からも同じ固定作成先へ作り直せる。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     settle(record)
     shutil.rmtree(record["worktree"])
@@ -166,7 +162,6 @@ def test_fixed_creation_reclaims_missing_previous_resource(
 def test_missing_worktree_is_rebuilt_from_the_lane_commits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pruned: bool
 ) -> None:
-    """作業ツリーの実体だけが消えた割当は、回収を求めず、同じcreateでcommit済みの成果から再開する。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "result.txt").write_text("commit済みの成果\n", encoding="utf-8")
@@ -280,7 +275,6 @@ def test_new_lane_requires_explicit_commands_tracked_at_base(
 def test_failed_preparation_recovers_using_the_same_registered_resource(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
 ) -> None:
-    """作成前と環境準備の失敗を登録へ残し、入力を是正して同じ資源から再開する。"""
     monkeypatch.setenv(lane.SESSION_ENV, "preparation-session")
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
     commands = tmp_path / "commands.json"
@@ -347,7 +341,6 @@ def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
     for session_id, origin in (("session-a", repo), ("session-b", caller), ("session-c", repo)):
         code, created, stderr = _create_in(capsys, monkeypatch, session_id, origin)
         assert code == 0, stderr
-        # 同じ割当は作った会話に依らず同じ登録を引き継ぐ。  # pyfltr: allow-comment
         assert created["reused"] == (session_id == "session-c")
         observed.append(created["worktree"])
         if session_id == "session-a":
@@ -376,10 +369,6 @@ def test_fixed_placement_is_shared_across_sessions_callers_and_recreation(
 def test_fixed_placement_keeps_previous_unfinished_resource_and_returns_recovery(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """割当のWIを別の会話がリース中の作成を拒否し、解放後に再開できる。
-
-    その割当の資源を上書きせず、別パスへも回避せずに理由を返す。  pyfltr: allow-comment
-    """
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     create = ("create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _LEASED_WI)
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
@@ -454,7 +443,6 @@ def test_legacy_managed_temp_lane_is_resumed_and_cleaned_with_its_area(
     area = managed_temp.create_managed_temp("lane-01")
     code, legacy, stderr = _create_in(capsys, monkeypatch, "old-session", repo, "--worktree", str(area / "wt"))
     assert code == 0, stderr
-    # 移行前のcreateが保存した個別managed-tempの値を再現する。
     record_path = pathlib.Path(legacy["record_path"])
     stored = json.loads(record_path.read_text(encoding="utf-8"))
     record_path.write_text(json.dumps(dict(stored, managed_temp=str(area)), ensure_ascii=False) + "\n", encoding="utf-8")

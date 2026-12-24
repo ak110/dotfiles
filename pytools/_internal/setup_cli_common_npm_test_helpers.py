@@ -9,13 +9,6 @@ from pytools._internal._test_helpers import npm_windows_shims, patch_windows_pro
 
 
 class _GlobalNpm:
-    """npmのグローバル導入先と、そこへnpmが導入した`@openai/codex`。
-
-    `run`は`run_subprocess`の代わりにnpmの照会と`uninstall`へ答える。`uninstall`は実物のnpmと同じく、
-    パッケージと、binの名前の起動スクリプト（Windowsはprefix直下の`codex`・`codex.cmd`・`codex.ps1`、
-    POSIXは`bin/codex`）を、中身を確かめずに削除する。
-    """
-
     def __init__(
         self,
         prefix: Path,
@@ -71,10 +64,6 @@ def _install_global_npm(
     windows: bool,
     cmd_shim: tuple[str, str] = ("8.0.0", "node"),
 ) -> _GlobalNpm:
-    """npmでグローバルに導入した移行元のCodexを、PATHで見つかる状態にする。
-
-    Windowsの起動スクリプトは`cmd_shim`（cmd-shimのバージョンと、binの実体の先頭行の種類）が生成した形である。
-    """
     if windows:
         patch_windows_processes(monkeypatch, [])
     else:

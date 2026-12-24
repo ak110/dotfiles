@@ -1,5 +1,3 @@
-"""自律モードの聞き直しも、判定担当の記録がある時だけ保存する。  pyfltr: allow-comment"""
-
 import json
 import pathlib
 import uuid

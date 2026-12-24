@@ -1,5 +1,3 @@
-"""Antigravity向け配布物の生成・検査とローカルプラグイン登録を行う。"""
-
 import copy
 import json
 import os
@@ -16,15 +14,17 @@ from pytools._internal import common, post_apply_outcome
 PLUGIN_DIRECTORY = "agent-toolkit-agy"
 PLUGIN_NAMES = ("agent-toolkit", "agent-basics")
 
-# Antigravityはスキル本文を24,000バイトまでしか読み込まない。  pyfltr: allow-comment
-# 超えるSKILL.mdは本文を`references/`へ分ける。  pyfltr: allow-comment
-# バイト数はトークン数の目安であり、上限内の取得を保証しない。  pyfltr: allow-comment
+# Antigravityはスキル本文を24,000バイトまでしか読み込まない。
+# 超えるSKILL.mdは本文を`references/`へ分ける。
+# バイト数はトークン数の目安であり、上限内の取得を保証しない。 pyfltr: allow-comment(判断の理由)
 RULE_FILE_BYTES = 24_000
-# 更新時に必ず表示する案内。更新元コミットからの更新検証（scripts/check_update_dotfiles_upgrade.py）も同じ文言だけを許容する。
+# 更新元コミットからの更新検証（`scripts/check_update_dotfiles_upgrade.py`）も同じ文言だけを許容する。
+# pyfltr: allow-comment(連動先)
 UPDATED_NOTICE = "Antigravityのプラグインを更新しました。新しいagyセッションから反映されます。"
 EVENTS = ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop")
 _SOURCE_DIRECTORIES = ("skills", "agents", "agent_toolkit", "scripts")
-# 役割文書の置き場所。agent-toolkitの`task_documents.ROLE_DOCUMENT_DIRECTORY`と同じ値を保つ（試験が確かめる）。
+# agent-toolkitの`task_documents.ROLE_DOCUMENT_DIRECTORY`と同じ値を保つ（試験が確かめる）。
+# pyfltr: allow-comment(連動先)
 ROLE_DOCUMENT_DIRECTORY = "skills/delegate/roles"
 _EXCLUDED = frozenset({"__pycache__", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 
@@ -47,8 +47,8 @@ def _project_paths(value: object, target: Path) -> object:
     return value
 
 
-# pyfltr: allow-comment agyのサブエージェントはtoolsの指定がないとコマンド実行と書き込みができない（2026-12-15）。
-# pyfltr: allow-comment 道具名の誤りは担当を止めるため、agy 1.5.31で確かめた名前だけを並べる。
+# agyのサブエージェントはtoolsの指定がないとコマンド実行と書き込みができない（2026-12-15）。
+# 道具名の誤りは担当を止めるため、agy 1.5.31で確かめた名前だけを並べる。 pyfltr: allow-comment(外部制約)
 _AGENT_CAPABILITIES = (
     "tools:\n  - read_file\n  - write_file\n  - edit_file\n  - run_command\n  - send_message\ncommandExecutionPolicy: auto\n"
 )
@@ -77,8 +77,7 @@ def _reading_ranges(body: str) -> str:
 
 
 def _split_skills(result: dict[Path, tuple[bytes, int]], target: Path) -> None:
-    # SKILL.md本体にも同じ読込上限がある。frontmatterを維持した初期取得文書から本文全文を
-    # 明示的に読むことで、既存スキルの契約を途中で切り捨てずに届ける。
+    # SKILL.md本体にも同じ読込上限がある。 pyfltr: allow-comment(外部制約)
     for relative, (data, mode) in list(result.items()):
         if relative.name != "SKILL.md" or len(data) <= RULE_FILE_BYTES:
             continue
@@ -183,7 +182,6 @@ def check_diagnostics(root: Path, plugin_name: str = "agent-toolkit") -> tuple[s
 
 
 def sync(root: Path, plugin_name: str = "agent-toolkit") -> bool:
-    """生成済み配布rootを原本へ同期し、不要になったファイルを除く。"""
     expected = outputs(root, plugin_name)
     directory = plugin_directory(plugin_name)
     target = root / directory
@@ -200,7 +198,6 @@ def sync(root: Path, plugin_name: str = "agent-toolkit") -> bool:
             path.rmdir()
     for relative, (data, mode) in expected.items():
         path = target / relative
-        # atomic_write_bytesのmode適用はUnixのみ。Windowsでも同じ比較条件で再同期を判定する。
         if (
             path.is_file()
             and not path.is_symlink()

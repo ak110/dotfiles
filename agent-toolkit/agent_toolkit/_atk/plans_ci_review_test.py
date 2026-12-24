@@ -142,7 +142,6 @@ def test_commit_ci_review_rejects_noncanonical_working_name(tmp_path: pathlib.Pa
 def test_ci_review_name_errors_guide_series_head_format(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """書式に合わない名前の表を指定したときの失敗行と次の操作が、修正系列の開始時のHEAD由来の書式を示す。"""
     notes = tmp_path / "private-notes"
     _init_local_notes(notes)
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)

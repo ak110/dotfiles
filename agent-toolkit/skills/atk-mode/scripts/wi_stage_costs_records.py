@@ -1,7 +1,4 @@
-"""wi-stage-costsが使う、agents_serverの登録記録と各担当のセッション記録の読取。
-
-pyfltr: allow-comment
-"""
+"""wi-stage-costsが使う、agents_serverの登録記録と各担当のセッション記録の読取。 pyfltr: allow-comment(判断の理由)"""
 
 from __future__ import annotations
 
@@ -40,7 +37,7 @@ _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "
 _LANE_ROLE = "exec"
 _REVIEW_ROLES = ("exec-review", "ui-ux-review")
 _LANE_RUN_ROLE = "lane-run"
-"""`atk run-script lane-run`を動かす`shell`の担当。  pyfltr: allow-comment"""
+"""`atk run-script lane-run`を動かす`shell`の担当。 pyfltr: allow-comment(判断の理由)"""
 _STAGES = {
     "plan-review": "計画",
     "reader-fit-review": "セルフレビュー",
@@ -62,7 +59,7 @@ _STAGES = {
 そこから最後の`integration_ready`までを実行レビュー対応、その後を統合に分ける。
 報告を持たない旧方式のレーンは、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
 その後を統合と推定する。報告もレビューも無いレーンは`レーン担当（区切り不明）`とする。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 _KNOWN_ROLES = tuple(sorted({*_STAGES, _LANE_ROLE}, key=len, reverse=True))
 _LANE_PREFIX = re.compile(r"^(?:[a-z0-9]+-)*lane-[0-9a-z-]*?-(?=[a-z])")
@@ -97,7 +94,7 @@ def _record_tree(path: pathlib.Path, depth: int, entries: _Layout) -> None:
 
 
 class _RecordSources:
-    """同じ集計の中だけ記録の所在を共有する。  pyfltr: allow-comment"""
+    """同じ集計の中だけ記録の所在を共有する。 pyfltr: allow-comment(判断の理由)"""
 
     def __init__(self, codex: pathlib.Path, claude: pathlib.Path, state: pathlib.Path, *, indexed: bool) -> None:
         self.codex = codex
@@ -113,7 +110,7 @@ class _RecordSources:
         self._codex_ids: set[str] | None = None
 
     def record_layout(self) -> _Layout | None:
-        """記録の名前と実体を照合する。本文の追記は通常どおり各記録を開いて読む。  pyfltr: allow-comment"""
+        """記録の名前と実体を照合する。本文の追記は通常どおり各記録を開いて読む。 pyfltr: allow-comment(判断の理由)"""
         entries: _Layout = {}
         sessions, archive = session_record_paths.codex_record_roots(self.codex)
         for path, depth in ((self.claude / "projects", 1), (sessions, 3), (archive, 0)):
@@ -136,7 +133,7 @@ class _RecordSources:
         return entries
 
     def same_records(self, before: _Layout, after: _Layout) -> bool:
-        """集計中に別の会話が始まっても、照会した記録の候補が同じなら再集計しない。  pyfltr: allow-comment"""
+        """集計中に別の会話が始まっても、照会した記録の候補が同じなら再集計しない。 pyfltr: allow-comment(判断の理由)"""
         return all(
             path.stem not in self._requested and session_record_paths.codex_session_id(path) not in self._requested
             for path, _ in before.items() ^ after.items()
@@ -163,7 +160,6 @@ class _RecordSources:
                     return found
             except OSError:
                 self._index = None
-        # 曖昧な候補や移動した記録は、実行系と保存先の従来の優先順で確定する。  # pyfltr: allow-comment
         return session_record_paths.find_session_record(
             session_id, codex_home=self.codex, claude_home=self.claude, state_root=self._state
         )
@@ -200,12 +196,14 @@ class _Turn:
     last_at: datetime.datetime | None = None
     texts: list[str] = dataclasses.field(default_factory=list)
     wake: str | None = None
-    """turnを始めたスーパーバイザーの伝言の種類（`wake_kind`）。同じturnへの追送では変えない。  pyfltr: allow-comment"""
+    """turnを始めたスーパーバイザーの伝言の種類（`wake_kind`）。同じturnへの追送では変えない。
+    pyfltr: allow-comment(判断の理由)
+    """
 
 
 @dataclasses.dataclass
 class _Usage:
-    """1担当のセッション記録のうち集計に使う値。記録の本体は読んだ後に捨てる。  pyfltr: allow-comment"""
+    """1担当のセッション記録のうち集計に使う値。記録の本体は読んだ後に捨てる。 pyfltr: allow-comment(判断の理由)"""
 
     runtime: str | None
     turns: list[_Turn]
@@ -216,7 +214,7 @@ class _Usage:
     rereads: list[tuple[datetime.datetime | None, int]]
     tables: set[str] = dataclasses.field(default_factory=set)
     responses: list[tuple[session_cost.ResponsePrice, bool, dict[str, float]]] = dataclasses.field(default_factory=list)
-    """応答の費用、内部のサブエージェントの応答か、使い道別の額。  pyfltr: allow-comment"""
+    """応答の費用、内部のサブエージェントの応答か、使い道別の額。 pyfltr: allow-comment(判断の理由)"""
     compactions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
 
     def tokens(self, since: datetime.datetime | None = None, until: datetime.datetime | None = None) -> dict[str, int]:
@@ -281,7 +279,6 @@ def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
     for path in sorted((state_dir / "agents-server" / "sessions").glob("*.json")):
         with contextlib.suppress(OSError, ValueError):
             records.append(json.loads(path.read_text(encoding="utf-8")))
-    # 両方にある会話は、続きを動かしたrunnerの担当の記録を使う。  # pyfltr: allow-comment
     for raw in (*records, *peer_sessions.launch_records(state_dir).values()):
         if not isinstance(raw, dict) or not isinstance(raw.get("session_id"), str):
             continue
@@ -358,7 +355,7 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
 
     統合のコマンドは出力をファイルへ移すか背景で実行されることが多く、その後の`integrated`の報告の出力の方が会話に残る。
     WIは`atk lane integrate`の出力が会話に残ったときだけ、その統合が処置を終えたWIから得る。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     events: list[dict[str, Any]] = []
     markers: list[tuple[datetime.datetime, str]] = []
@@ -368,7 +365,6 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
         phase = value.get("phase")
         if phase == "finalized" and isinstance(value.get("record_path"), str):
             saved = value.get("input") or {}
-            # 過去の会話には、WIごとの扱いを記録する前の出力も残る。  # pyfltr: allow-comment
             processed = (saved.get("manifest") or {}).get("processed_wis") or [
                 row["name"] for row in saved.get("wis", []) if row.get("treatment") in FINALIZED_TREATMENTS
             ]
@@ -427,7 +423,7 @@ def _read_paths(read_input: str) -> set[str]:
     """読取の入力から、読んだ資料のパスを返す。
 
     Readの入力は`file_path`、コマンドは表示コマンドの引数のうちパスらしい語を使う。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     if read_input.startswith("{"):
         try:
@@ -451,7 +447,7 @@ def _read_calls(record: _Record, runtime: str) -> list[tuple[object, str]]:
     """資料を読むツール呼び出し（ファイルの読取と、cat・sed -nなどの表示コマンド）を、呼び出しIDと入力の組で返す。
 
     Codexは`exec_command`の関数呼び出しと、`exec`のセル（JavaScriptの中の`tools.exec_command({cmd: ...})`）の両方を読む。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     entry = record.entry
     calls: list[tuple[object, str]] = []
@@ -492,13 +488,17 @@ _WAKE_KINDS = (
     ("定期の仕事だけ", re.compile(r"^- (?:\[periodic-[^\]]+\] )?定期: ", re.MULTILINE)),
     ("引き継ぎの受領だけ", re.compile(r"^- 交代: ", re.MULTILINE)),
 )
-"""オーケストレーターを起こした伝言の種類。複数の契機を運ぶ伝言は、先に並ぶ種類で数える。  pyfltr: allow-comment"""
+"""オーケストレーターを起こした伝言の種類。複数の契機を運ぶ伝言は、先に並ぶ種類で数える。
+pyfltr: allow-comment(判断の理由)
+"""
 _REPEATED_END = re.compile(rf"^- \[end-\d+\] .*{re.escape(supervisor_lines.REPEAT_NOTE)}$", re.MULTILINE)
-"""報告済みの内容だけの終了。他の契機の伝言へ添えられるので、ほかの項目があれば契機に数えない。  pyfltr: allow-comment"""
+"""報告済みの内容だけの終了。他の契機の伝言へ添えられるので、ほかの項目があれば契機に数えない。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 def wake_kind(text: str) -> str | None:
-    """スーパーバイザーの伝言なら、その種類。ほかの発言ではNone。  pyfltr: allow-comment"""
+    """スーパーバイザーの伝言なら、その種類。ほかの発言ではNone。 pyfltr: allow-comment(判断の理由)"""
     _, header, body = text.partition(_WAKE_HEADER)
     if not header:
         return None
@@ -524,7 +524,7 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
     同じ担当が一度読んだ資料（パス）を範囲や書き方を変えて再び読んだ件数と結果のバイト数を、読み直しの指標として残す。
     担当をまたぐ読み直し（交代の後任、レビュー担当とその子）は含まないため、読み直しの下限である。
     会話に現れた実行レビューの管理表のファイル名（`*.exec-review.tsv`）も、表とレーンの結び付けに残す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     return _read_files(
         _record_files(session_id, homes), homes.table_since, session_id in homes.lanes, session_id in homes.orchestrators
@@ -532,7 +532,7 @@ def read_usage(session_id: str, homes: _RecordSources) -> _Usage:
 
 
 def load_table_records(homes: _RecordSources, cache: dict[str, _Usage], sessions: set[str]) -> None:
-    """索引と集計順は親で保ち、表のための大量の本文の読取だけを分ける。  pyfltr: allow-comment"""
+    """索引と集計順は親で保ち、表のための大量の本文の読取だけを分ける。 pyfltr: allow-comment(判断の理由)"""
     if homes.table_since is None:
         return
     ids = sorted(sessions - cache.keys())
@@ -578,7 +578,6 @@ def _read_files(
         return _load_records(str(path)) or []
 
     for path in paths:
-        # 子や別の記録の費用も、親のturnを始めた契機へ割り当てる。  pyfltr: allow-comment
         if orchestrator and (subagent_paths or len(paths) > 1):
             records = _load_records(str(path)) or []
         else:
@@ -672,7 +671,7 @@ def table_names(text: str) -> set[str]:
     """本文に現れる管理表のファイル名を、接尾辞の位置から区切りの文字まで戻って取り出す。
 
     空白のない長い本文（日本語の段落など）で正規表現が戻り読みを繰り返さないよう、接尾辞の出現ごとに1回だけ走査する。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     names: set[str] = set()
     end = text.find(_TABLE_SUFFIX)

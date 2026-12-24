@@ -1,10 +1,3 @@
-"""pytools._internal.cleanup_user_path のテスト。
-
-`run()` 経由でプレースホルダー化・システム側およびユーザー側の重複除外・存在チェック警告・値型昇格・
-レジストリ I/O・ブロードキャスト連動・非 Windows 早期 return を検証する。
-レジストリ I/O は monkeypatch で `winutils` 関数を差し替え、Linux 上でも実行可能にする。
-"""
-
 import itertools
 from pathlib import Path, PureWindowsPath
 
@@ -14,8 +7,6 @@ from pytools._internal import cleanup_user_path, install_libarchive, setup_bin_p
 
 from ._test_helpers import FakeEnvironmentRegistry
 
-# `winreg.REG_EXPAND_SZ` / `REG_SZ` の値。Linux 上では `winreg` をインポートできないため、
-# Windows 上の定数値を直接埋め込んでテストの再現性を確保する。
 _REG_SZ = 1
 _REG_EXPAND_SZ = 2
 
@@ -123,8 +114,6 @@ class TestFilterUserPath:
             user_reg_type=_REG_EXPAND_SZ,
             system_value=r"C:\Windows\System32",
         )
-        # C:\Windows\System32 はシステム側と重複して除外される。
-        # %USERPROFILE%\bar は展開されず元の表記のまま残る。
         assert cleanup_user_path.run().changed is True
         assert write_calls == [("Path", r"%USERPROFILE%\bar", _REG_EXPAND_SZ)]
 
@@ -192,10 +181,8 @@ class TestReplacePlaceholders:
             (r"C:\Users\test\AppData\Local\Programs", r"%LOCALAPPDATA%\Programs"),
             (r"C:\Users\test\AppData\Roaming\Code", r"%APPDATA%\Code"),
             (r"%USERPROFILE%\AppData\Local\foo", r"%LOCALAPPDATA%\foo"),
-            # (e) 末尾完全一致 (区切り無し終端) は環境変数単体に置換する。
             (r"C:\Users\test", r"%USERPROFILE%"),
             (r"c:\USERS\Test\Documents", r"%USERPROFILE%\Documents"),
-            # (h) 区切り方向差 (`/`) は PureWindowsPath が吸収する。
             (r"C:/Users/test/Documents", r"%USERPROFILE%\Documents"),
         ],
     )
@@ -279,8 +266,6 @@ class TestFindMissingPaths:
     def test_existing_entry_is_not_reported(self, monkeypatch: pytest.MonkeyPatch, tmp_path):
         existing = tmp_path / "bin"
         existing.mkdir()
-        # プレースホルダー化で変換されないよう Linux パス形式（tmp_path）をそのまま使う。
-        # ただし run() は win32 環境を想定するため、存在チェックは path.exists() で成功する。
         _stub_winutils(
             monkeypatch,
             user_value=str(existing),
@@ -306,7 +291,6 @@ class TestFindMissingPaths:
         assert any("ユーザー PATH に存在しないエントリーを検出" in record.getMessage() for record in caplog.records)
 
     def test_os_error_is_reported_and_remaining_entry_is_checked(self, monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-        """1件の検査失敗を分離し、後続の不在エントリーを検出する。"""
         failing = str(tmp_path / "failing")
         missing = str(tmp_path / "missing")
         real_exists = Path.exists
@@ -401,7 +385,6 @@ class TestRun:
         assert cleanup_user_path.run().changed is False
 
     def test_system_read_failure_is_reported_as_failure(self, monkeypatch: pytest.MonkeyPatch):
-        """システム側読み込み失敗時は書き戻しを行わず、失敗と数える。"""
         write_calls: list[tuple[str, str, int]] = []
 
         def _raise(name: str) -> tuple[str | None, int]:
@@ -426,7 +409,6 @@ class TestRun:
         assert not write_calls
 
     def test_placeholder_replacement_and_dedup_together(self, monkeypatch: pytest.MonkeyPatch):
-        """プレースホルダー化と重複除外が同時に発火するケース。"""
         write_calls, broadcast_calls = _stub_winutils(
             monkeypatch,
             user_value=rf"{_USERPROFILE}\foo;C:\Windows\System32",
@@ -451,7 +433,6 @@ class TestRun:
         assert broadcast_calls == [True]
 
     def test_reg_sz_is_promoted_when_value_contains_placeholder(self, monkeypatch: pytest.MonkeyPatch):
-        """書き戻し値が % を含み元が REG_SZ なら REG_EXPAND_SZ へ昇格する。"""
         write_calls, broadcast_calls = _stub_winutils(
             monkeypatch,
             user_value=rf"{_USERPROFILE}\foo",
@@ -476,7 +457,6 @@ class TestRun:
         assert broadcast_calls == [True]
 
     def test_value_type_promotion_only_triggers_write(self, monkeypatch: pytest.MonkeyPatch):
-        """既に最適なプレースホルダー表記で保存済みだが REG_SZ のままの値も REG_EXPAND_SZ へ昇格して書き戻す。"""
         write_calls, broadcast_calls = _stub_winutils(
             monkeypatch,
             user_value=r"%USERPROFILE%\bin",
@@ -496,7 +476,6 @@ class TestRun:
             user_reg_type=_REG_EXPAND_SZ,
             system_value=r"C:\Windows\System32",
         )
-        # 差し替えない Path.exists() は Linux 上で常に False を返すため、ここで明示的に False 固定する。
         monkeypatch.setattr(
             cleanup_user_path,
             "_find_missing_paths",

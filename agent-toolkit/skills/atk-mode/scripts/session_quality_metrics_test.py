@@ -1,5 +1,3 @@
-"""正式なrunとレビューの結果の収集と、初回失敗の保持を確認する。  pyfltr: allow-comment"""
-
 import datetime
 import json
 from pathlib import Path
@@ -55,7 +53,6 @@ def _metrics(outputs: list[tuple[str, str]]) -> list[dict[str, Any]]:
 
 
 def test_final_run_failure_is_not_replaced_by_later_success() -> None:
-    """正式show-runの失敗と次の成功を同じ作業の履歴として渡す。"""
     failed: dict[str, Any] = {
         "run_id": "first",
         "meta": {
@@ -135,7 +132,6 @@ def test_formal_original_and_quoted_status_are_not_confused(tmp_path: Path) -> N
 
 
 def test_codex_yielded_command_keeps_review_result_identity() -> None:
-    """Codexの開始/回収をまたぐ結果も、元の公開待機操作へ対応付ける。"""
     header = (
         "状態: completed\nレビューHEAD: "
         + "a" * 40
@@ -295,7 +291,6 @@ def test_unlinked_runs_do_not_guess_logical_work_from_parent_session() -> None:
 
 
 def test_added_requirement_is_a_new_verdict_without_erasing_initial_failure() -> None:
-    """同じHEADでも契約追加後の正式再判定を数え、初回不足と修正版数を区別する。"""
     first = (
         f"状態: completed\nレビューHEAD: {'a' * 40}\n未解決の指摘数: 0\n読者別探索: {{}}\n"
         f"レビュー開始時点: {'d' * 40}\n前回確認版の開始時点: なし\n前回確認版HEAD: なし\n"
@@ -320,7 +315,6 @@ def test_added_requirement_is_a_new_verdict_without_erasing_initial_failure() ->
 )
 @pytest.mark.parametrize("table_mapping", [False, True])
 def test_wait_keeps_each_original_or_missing_review(tmp_path: Path, forms: tuple[str, str], table_mapping: bool) -> None:
-    """同じ待機の正式原本・本文・取得不能を各作業へ保持し、成功だけの分母へ縮めない。"""
     bodies = []
     outputs = []
     for index, form in enumerate(forms):

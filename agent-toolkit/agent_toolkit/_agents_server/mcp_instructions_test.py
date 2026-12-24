@@ -36,7 +36,6 @@ async def test_delegated_conversation_is_not_offered_tools_it_cannot_call(marker
 def test_only_the_orchestrator_of_a_running_supervisor_is_not_told_to_wait(
     monkeypatch: pytest.MonkeyPatch, caller: str, running: bool, waits: bool
 ) -> None:
-    """担当の終了が伝言で届く時だけ、待ってから終えるよう求めない。  pyfltr: allow-comment"""
     directory: pathlib.Path = orchestrator_identity.supervisor_directory()
     directory.mkdir(parents=True)
     (directory / state_file.NAME).write_text(
@@ -51,7 +50,6 @@ def test_only_the_orchestrator_of_a_running_supervisor_is_not_told_to_wait(
 
 
 def test_tool_descriptions_leave_how_to_receive_results_to_the_instructions() -> None:
-    """道具の説明は呼出元によらず同じため、待機を求めるとオーケストレーターの説明と食い違う。  pyfltr: allow-comment"""
     for text in (tool_descriptions.START_DESCRIPTION, tool_descriptions.SEND_MESSAGE_DESCRIPTION):
         assert "atk agents wait" not in text and "このサーバーの説明に従う" in text
     assert "`atk agents wait`で受け取る" in mcp_tools.instructions_for({})

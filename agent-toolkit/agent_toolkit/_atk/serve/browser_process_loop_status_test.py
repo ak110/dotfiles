@@ -48,7 +48,6 @@ async def test_status_updates_at_boundary_without_new_utterances(
         orchestrator = _summary_value(status, "オーケストレーター")
         stamp = page.locator("#process-loop-status-at")
         await expect(orchestrator).to_have_text("動作中")
-        # pyfltr: allow-comment 操作が要らない間は見える所に出さず、読み上げには残す。
         hidden = page.locator("#process-loop-status-summary > .visually-hidden")
         await expect(hidden).to_have_text(["スーパーバイザー稼働中", "オーケストレーター動作中"])
         await expect(stamp).to_be_hidden()
@@ -231,7 +230,6 @@ async def test_publisher_guidance_is_left_to_the_cli(
     monkeypatch: pytest.MonkeyPatch,
     width: int,
 ) -> None:
-    """担当の場所が止まっていても、画面には出さず、CLIの案内だけが示す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
     from agent_toolkit._atk.loop import publisher_status, snapshot  # noqa: PLC0415
 
@@ -279,7 +277,6 @@ def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped:
 async def test_repositories_tab_shows_the_counts_of_each_repository(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """20リポジトリの件数とレーン数を、タブを開いた瞬間に示し、取得に失敗しても前の値を残す。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     rows: list[dict[str, object]] | None = [
         _repository("alpha", (3, 1, 47), used=3, stopped=1),
@@ -339,7 +336,6 @@ async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_b
     width: int,
     height: int,
 ) -> None:
-    """状況の帯は2つの稼働だけを示し、巡回の対象が多くても伸びず、低い画面でも本文と介入を読める。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     summary = "未割当2件、レーンに割り当て済み3件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
     rows = [{"name": f"github.com/example/project-{i}", "summary": summary} for i in range(8)]

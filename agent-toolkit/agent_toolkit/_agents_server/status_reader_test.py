@@ -1,5 +1,3 @@
-"""投影に残った稼働行を、登録簿の同じか後のturnの確定済み終端・解放と突き合わせる。 pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -27,7 +25,6 @@ from agent_toolkit._testing import legacy_registry, legacy_status_files
 from agent_toolkit._testing.agents_server_support import strip_released_resume_info
 
 _ROOT = "root-session"
-# 2026-11-29に解放済みのまま稼働中と表示された担当の識別子。同名の別担当とはsession IDで区別する。 pyfltr: allow-comment
 _RELEASED = "01a21f35-9c5b-7b43-87d2-feb5cb492ce2"
 _SAME_LABEL_LIVE = "01a22303-b096-7d73-9c8c-35d9bafbfc4b"
 
@@ -75,7 +72,6 @@ def _row(session_id: str, turn_seq: int | None, status: str = "running") -> dict
     [
         ("released", 1, "completed"),
         ("released", None, "completed"),
-        # 起動依頼も再開情報も持たない旧形式の解放記録は終了状態を残さないため、中断として扱う。 pyfltr: allow-comment
         ("released-bare", 1, "interrupted"),
         ("terminal", 1, "failed"),
         ("terminal", 0, "failed"),
@@ -106,7 +102,6 @@ def test_registry_end_status_prefers_same_or_later_terminal(
 
 
 def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root: pathlib.Path) -> None:
-    """現行heartbeatの投影に、解放済みの古い稼働行と正当な稼働行を混在させる。 pyfltr: allow-comment"""
     _publish(_RELEASED, legacy_registry.PublicationState.RESULT_COMPLETED, 3, state_root)
     legacy_registry.release(_RELEASED, reason="retention_expired", state_root=state_root)
     _publish(_SAME_LABEL_LIVE, legacy_registry.PublicationState.PENDING_RUNNING, 1, state_root)
@@ -138,7 +133,6 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
 
     listed = session_listing.list_groups(human=False, root_session_id=_ROOT, include_terminated=False)
     shown = {session["session_id"]: session for _root, rows in listed for session in rows}
-    # 解放済みの担当は一覧から消え、同名の稼働中の担当、新しいturn、未回収の終了時の結果は残る。 pyfltr: allow-comment
     assert set(shown) == {_SAME_LABEL_LIVE, "next-turn", "finished-unread"}
     assert shown["finished-unread"]["result_available"] is True
     assert shown["finished-unread"]["status"] == "completed"
@@ -150,7 +144,6 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
         "finished-unread": False,
     }
     assert "name" not in screen_root and screen_root["status"] == "不明"
-    # スーパーバイザーが起動した担当の根は、会話の記録がなくても何の根かを示す。 pyfltr: allow-comment
     directory = orchestrator_identity.supervisor_directory(state_root)
     directory.mkdir(parents=True)
     (directory / "state.json").write_text(json.dumps({"supervisor_id": _ROOT}), encoding="utf-8")
@@ -166,7 +159,6 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["send", "replace"])
 async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root: pathlib.Path, kind: str) -> None:
-    """終わった担当が、追送か交代を頼まれて同時稼働数の空きを待つ間も、どの画面でも動作中と示す。  pyfltr: allow-comment"""
     _write_projection(state_root, [])
     now = agents_db.now()
     row = {"turn_seq": 1, "status": "completed", "label": "作業", "engine": "claude", "started_at": now, "updated_at": now}
@@ -228,12 +220,6 @@ async def test_ended_agent_waiting_to_continue_is_running_everywhere(state_root:
 
 
 def test_registry_end_status_over_all_publication_orders(state_root: pathlib.Path) -> None:
-    """同じIDの次のturn、終端と解放の公開順を有界に列挙する。 pyfltr: allow-comment
-
-    後の正当な稼働は稼働中のまま残し、古い稼働だけを終端と判定することを確かめる。
-
-    古い版の管理サービスは、古いturnの公開と、解放済みの同じturnの公開を拒否したので、その順は書かない。
-    """
     events = (("terminal", 1), ("running", 2), ("terminal", 2), ("release", None))
     cases = 0
     for length in range(len(events) + 1):

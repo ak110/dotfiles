@@ -1,9 +1,9 @@
-"""`atk.cmd`を起動した時の引数を、cmd.exeが読み替える前の命令から取り出す。  pyfltr: allow-comment
+"""`atk.cmd`を起動した時の引数を、cmd.exeが読み替える前の命令から取り出す。
 
 PowerShellなどが`.cmd`を引数の配列で起動すると、Windowsは`cmd.exe /c "..."`の1つの命令にして渡す。
 cmd.exeは最初の改行で命令を打ち切り、`%名前%`を値に置き換えるため、`%*`には欠けた引数しか残らない。
 元の命令は`%CMDCMDLINE%`に残り、`atk.cmd`が環境変数で渡す。
-人かスクリプトがcmd.exeの文法で書いた命令は、cmd.exeの解釈に従う。
+人かスクリプトがcmd.exeの文法で書いた命令は、cmd.exeの解釈に従う。 pyfltr: allow-comment(外部制約)
 """
 
 import ntpath
@@ -11,31 +11,27 @@ import re
 
 from agent_toolkit._common import next_action, rejection
 
-# Windowsが`.cmd`の起動を置き換えた命令は、引用符のない絶対パスと`/c`だけを持つ（5.1と7.7で観測）。  pyfltr: allow-comment
+# Windowsが`.cmd`の起動を置き換えた命令は、引用符のない絶対パスと`/c`だけを持つ（5.1と7.7で観測）。
+# pyfltr: allow-comment(外部制約)
 _IMPLICIT = re.compile(r"[A-Za-z]:\\(?:[^\s\"\\]+\\)*cmd\.exe /c (?P<command>.*)", re.IGNORECASE | re.DOTALL)
-# `/r`は`/c`と同じ意味で、`/k`は命令の後も同じ窓で人の入力を受ける。  pyfltr: allow-comment
+# `/r`は`/c`と同じ意味で、`/k`は命令の後も同じ窓で人の入力を受ける。 pyfltr: allow-comment(外部制約)
 _TYPED = re.compile(r"\s*(?:\"[^\"]*\"|[^\s\"/]+)[^\"]*?/(?P<mode>[ckr])\s*(?P<command>.*)", re.IGNORECASE | re.DOTALL)
 _ENTRY = re.compile(r"\s*(?:\"(?P<quoted>[^\"]*)\"|(?P<bare>[^\s\"]+))")
 _NAMES = frozenset({"atk", "atk.cmd"})
 _OPERATORS = frozenset("&|<>")
-# 値の一部ではなく、cmd.exeの記号として書かれたと分かる形。  pyfltr: allow-comment
 _WRITTEN_OPERATOR = re.compile(
     r"(?P<separator>&&?|\|\|?)(?=\s|$)|(?:>>?|<)(?:&[0-9](?=\s|$)|\s+(?=\S)|nul(?=\s|$))", re.IGNORECASE
 )
 
 STOP_CMD = 22222
-"""`atk.cmd`が受け取ると、値の中の`&`の後ろを実行させずに、cmd.exeごと終了2で終える。  pyfltr: allow-comment"""
+"""`atk.cmd`が受け取ると、値の中の`&`の後ろを実行させずに、cmd.exeごと終了2で終える。 pyfltr: allow-comment(外部制約)"""
 
 
 class WrappedCommandError(next_action.ActionableError):
-    """Windowsが置き換えた命令で、値の区切りを決められない。値の後ろが命令として動きうる。  pyfltr: allow-comment"""
+    pass
 
 
 def recover(arguments: list[str], command_line: str) -> list[str]:
-    """起動した側が渡した引数を返す。cmd.exeの文法で書かれた命令では、`%*`から得た`arguments`を返す。  pyfltr: allow-comment
-
-    値が欠けたか、元の区切りを決められない時は、`ActionableError`で断る。
-    """
     if implicit := _IMPLICIT.fullmatch(command_line):
         command = implicit["command"]
         rest = _after_entry(_unwrap(command) if command.startswith('""') else command)
@@ -49,12 +45,10 @@ def recover(arguments: list[str], command_line: str) -> list[str]:
 
 
 def _unwrap(command: str) -> str:
-    """`/c`と同じく、命令の全体を囲む引用符を1組だけ外す。  pyfltr: allow-comment"""
     return command[1:].rstrip().removesuffix('"')
 
 
 def _after_entry(command: str) -> str | None:
-    """命令が`atk.cmd`を起動するなら、その後ろの引数の並びを返す。  pyfltr: allow-comment"""
     entry = _ENTRY.match(command)
     if entry is None:
         return None
@@ -63,10 +57,10 @@ def _after_entry(command: str) -> str | None:
 
 
 def _is_cut(command: str, arguments: list[str], *, stays_open: bool) -> bool:
-    """cmd.exeが改行で打ち切った命令から、この`atk`が起動されたかを返す。  pyfltr: allow-comment
+    """cmd.exeが改行で打ち切った命令から、この`atk`が起動されたかを返す。
 
     別のバッチファイルが起動した`atk`と、`/k`の窓で後から打った`atk`は欠けないので、受け取った引数が
-    打ち切られた行にあるかで見分ける。
+    打ち切られた行にあるかで見分ける。 pyfltr: allow-comment(判断の理由)
     """
     if command.startswith('"') and _after_entry(command) is None:
         command = _unwrap(command)
@@ -85,9 +79,8 @@ def _compact(text: str) -> str:
 
 
 def _split(text: str) -> list[str] | None:
-    """Windowsの引数の規則で分ける。cmd.exeの記号として書かれた命令なら`None`を返す。  pyfltr: allow-comment
-
-    cmd.exeは`\\"`も引用符として数えるため、引用の内外を両方の規則で調べ、どちらかで説明できない記号があれば断る。
+    r"""cmd.exeは`\"`も引用符として数えるため、引用の内外を両方の規則で調べ、どちらかで説明できない記号があれば断る。
+    pyfltr: allow-comment(外部制約)
     """
     words: list[str] = []
     word: list[str] | None = None

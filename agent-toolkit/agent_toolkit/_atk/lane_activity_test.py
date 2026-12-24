@@ -1,5 +1,3 @@
-"""lane activityの契約を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,7 +36,6 @@ _LEASED_WI = "20261023-000000-001.md"
 
 
 def _lease_lane_wi(monkeypatch: pytest.MonkeyPatch, holder: str) -> dict[str, str | None]:
-    """lane-01の割当のWIを`holder`の会話がリース中（processing）にする。  pyfltr: allow-comment"""
     return hold_leases(monkeypatch, {_LEASED_WI: holder})
 
 
@@ -234,12 +231,10 @@ def test_lane_preserves_session_when_running_or_owner_unresponsive(
 def test_lane_skips_owner_release_only_for_exited_and_collected_session(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], condition: str
 ) -> None:
-    """所有側が無応答でも、実行プロセスの終了と結果の回収を両方観測できる終了済みの担当だけは保持の理由にしない。"""
     _repo, record = _create(tmp_path, monkeypatch, capsys)
     worktree = pathlib.Path(record["worktree"]).resolve()
     owner = session_registry.owner_process()
     assert owner is not None
-    # 実行プロセスはworktreeの外で動かし、外部プロセスの使用判定と区別する。
     with subprocess.Popen(
         [sys.executable, "-c", "import sys;sys.stdin.read()"], cwd=tmp_path, stdin=subprocess.PIPE
     ) as executor:
@@ -284,10 +279,6 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """無応答の所有者を持つ複数登録を理由付きで保持し、解放待機を省いて終了要求と回収結果を返す。
-
-    別プロセスが登録簿を書き込み中でも、そのロックを待たずに10秒の上限内で終える。
-    """
     allow_lanes(monkeypatch, 2)
     repo, first = _create(tmp_path, monkeypatch, capsys)
     code, second, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-02")
@@ -339,7 +330,6 @@ def test_automatic_exit_keeps_unreleased_terminal_sessions_without_waiting(
 def test_exit_entrypoint_cleans_resources_even_when_interactive_host_is_unidentified(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """終了対象の識別と資源回収を分け、ホスト不明でも登録済みの安全な資源を回収する。"""
     _repo, record = _create(tmp_path, monkeypatch, capsys)
     settle(record)
 
@@ -519,10 +509,6 @@ def test_process_activity_resolves_registered_roots_once_per_scan(
 def test_release_deadline_keeps_delegated_cap(
     monkeypatch: pytest.MonkeyPatch, environment: dict[str, str], expected_timeout: float
 ) -> None:
-    """資源解放の待機は、CLIの結果待機と別の関数から委譲先の短縮を含む期限を得る。
-
-    CLIの結果待機の関数を使うと、CLIの上限の改訂で資源解放の期限が変わる。
-    """
     for name in ("CLAUDECODE", "AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "FORCE_PROMPT_CACHING_5M"):
         monkeypatch.delenv(name, raising=False)
     for name, value in environment.items():

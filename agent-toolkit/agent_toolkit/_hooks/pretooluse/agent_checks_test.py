@@ -1,8 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/pretooluse/agent_checks.py のテスト。
-
-対象外の資料配送を分離し、公開hookのexit code・stderr・stdoutを検証する。
-"""
-
 import json
 import pathlib
 import subprocess
@@ -22,7 +17,6 @@ from agent_toolkit._testing.pretooluse_support import (
 
 @pytest.fixture(autouse=True)
 def _existing_work_contract(tmp_path, monkeypatch):
-    """エージェント操作固有の通知を、作業契約を作成済みの状態で比較する。"""
     path = tmp_path / "work-contract.md"
     path.write_text("目的: エージェント操作の検証\n", encoding="utf-8")
     monkeypatch.setattr(work_contract, "record_path", lambda *_args, **_kwargs: path)
@@ -179,7 +173,6 @@ class TestPlanFileDoesNotRequireSelfPath:
         assert specific.get("permissionDecision") != "deny"
 
     def test_allows_when_section_body_absent(self, tmp_path: pathlib.Path):
-        """パス節が本文に存在しない場合はこの判定では通過する（他の条件でブロックされ得る）。"""
         home = tmp_path / "home"
         plan = self._make_plan(home)
         env = self._state_env(tmp_path, home)

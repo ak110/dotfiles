@@ -1,7 +1,5 @@
-"""fixture登録を収集順から切り離すため、conftestの配置と共通登録を検査する。
-
-pytestがディレクトリのcollectorを再生成すると下位conftestのfixtureが失われるため、
-明示要求型もagent_toolkit._testing.pytest_pluginへ置く。
+"""pytestがディレクトリのcollectorを再生成すると下位conftestのfixtureが失われるため、明示要求型も
+agent_toolkit._testing.pytest_pluginへ置く。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations

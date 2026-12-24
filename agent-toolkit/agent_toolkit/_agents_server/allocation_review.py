@@ -48,10 +48,6 @@ def _begin(process: str) -> bool:
 
 
 def _reset_choice() -> tuple[str, float, bool] | None:
-    """今のCodexアカウントの今の週窓と、リセット権を温存するか。  pyfltr: allow-comment
-
-    自動使用を許可していない、在庫が0、週窓を観測していない時は、確かめる判断が無いため`None`を返す。
-    """
     account = config_resolution.current_account("codex")
     if account is None or not config_resolution.codex_auto_reset_enabled():
         return None
@@ -76,18 +72,11 @@ def _same_choice(first: tuple[str, float, bool] | None, second: tuple[str, float
 
 
 def _revision() -> int:
-    """保存済みの判断の版。判断が無ければ0。  pyfltr: allow-comment"""
     saved = usage_control.local_store().snapshot().last_decision
     return saved.revision if saved is not None else 0
 
 
 def _confirmed(before: tuple[str, float, bool], reviewed: int) -> tuple[str, float, bool] | None:
-    """確認担当が確かめ終えた選択を返す。確かめた事実が無ければ`None`。  pyfltr: allow-comment
-
-    確認担当は判断を保つ時も直す時も保存し直すため、見直しが保存した版の後の保存を確かめた事実とする。
-    自動の見直しは同時に1つしか進まないため、確認中に保存しうるのは手動の保存だけで、その保存とは区別しない。
-    確認中に週窓かアカウントが変わった時は、確かめた判断の週窓と今の週窓が違うため記録しない。
-    """
     if _revision() <= reviewed:
         return None
     after = _reset_choice()
@@ -101,7 +90,6 @@ def _checked_path() -> Path:
 
 
 def _checked() -> tuple[str, float, bool] | None:
-    """確認担当が最後に確かめ終えた、アカウント・週窓・温存の選択。  pyfltr: allow-comment"""
     try:
         saved = json.loads(_checked_path().read_text(encoding="utf-8"))
         return str(saved["account"]), float(saved["window_end"]), bool(saved["held"])
@@ -130,11 +118,6 @@ def _finish(process: str, failure: str | None, session_id: str | None) -> None:
 
 
 async def _review(process: str, dispatch: Dispatch) -> None:
-    """期間配分を見直させ、保存された判断のリセット権の選択を必要なら確かめさせる。  pyfltr: allow-comment
-
-    確かめるのはこの見直しが保存した判断だけにする。
-    保存しなかった見直しの後に確認担当が保存し直すと、前の判断を新しい週窓の確認済みにするためである。
-    """
     try:
         if not await asyncio.to_thread(_begin, process):
             return
@@ -161,12 +144,8 @@ async def _review(process: str, dispatch: Dispatch) -> None:
 
 
 async def _check(dispatch: Dispatch, before: tuple[str, float, bool], reviewed: int) -> None:
-    """リセット権を使うか温存するかの判断を、別の会話で確かめさせる。  pyfltr: allow-comment
-
-    権利は上限に届くと見直しを待たずに使われて戻らず、誤って温存すればCodexが回復まで止まる。
-    そのため、週窓ごとの最初の判断と、温存の選択が変わった判断を確かめる。
-    確かめ終えた選択を記録し、確認担当の訂正で選択が変わっても重ねて起動しない。
-    確かめられなければ記録せず、元の判断のまま進めて次の見直しで確かめ直す。
+    """権利は上限に届くと見直しを待たずに使われて戻らず、誤って温存すればCodexが回復まで止まる。
+    pyfltr: allow-comment(判断の理由)
     """
     result = await _run(dispatch, _CHECK_ROLE)
     reason = result.reason
@@ -196,10 +175,6 @@ class _Result:
 
 
 async def _discard(dispatch: Dispatch, session_id: str) -> None:
-    """終わった担当を一覧と画面から消す。会話は`atk agents logs`で後から読める。  pyfltr: allow-comment
-
-    結果の宛先は作り物の会話で、受け取る人がいない。破棄しなければ、保持期間の終わりまで画面に残る。
-    """
     try:
         result = await dispatch(None, CallToolRequestParams(name="stop", arguments={"session_id": session_id}))
         if not isinstance(result, CallToolResult) or result.is_error:
@@ -243,7 +218,6 @@ def _completion_detail(owner_root_id: str, session_id: str | None, details: Mapp
 async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
     caller = runtime_environment.current()
     assert caller is not None
-    # pyfltr: allow-comment 元の会話の完了通知・自動再開・停止対象に見直しを混ぜない。
     environment = await asyncio.to_thread(caller_credentials.without_agent, caller.environment)
     for key in (
         "CLAUDE_CODE_SESSION_ID",
@@ -300,7 +274,6 @@ def main() -> int:
 
 
 def _rejection(result: Any) -> str:
-    """拒否の診断本文（除外した候補とその理由）を失敗の理由へ添える。  pyfltr: allow-comment"""
     if not isinstance(result, CallToolResult):
         return ""
     text = " ".join(" ".join(item.text.split()) for item in result.content if isinstance(item, TextContent)).strip()

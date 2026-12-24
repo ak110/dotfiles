@@ -1,5 +1,3 @@
-"""`start`・`send_message`の引数の定義と、省略した値の補完を確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -38,7 +36,6 @@ async def _start(**arguments: Any) -> dict[str, Any]:
 
 
 def _command_arguments(command: str, *argv: str) -> dict[str, Any]:
-    """`atk agents`の引数から、ツールへ渡す引数を作る。  pyfltr: allow-comment"""
     parser = argparse.ArgumentParser()
     tool_commands.build_parsers(parser.add_subparsers(dest="agents_subcommand"))
     return tool_commands._load_arguments(parser.parse_args([command, *argv]), tool_commands.TOOLS[command])
@@ -64,7 +61,6 @@ def _ui_review(tmp_path: pathlib.Path, screens: Any, number: Any) -> dict[str, A
 async def test_named_inputs_of_any_json_type_start_the_screen_review(
     launched: AsyncMock, tmp_path: pathlib.Path, names: tuple[str, str]
 ) -> None:
-    """2026-12-24、起動資料どおりの配列の`変更画面`と数値の`round`が、4時間で7回断られた。  pyfltr: allow-comment"""
     bodies = []
     for screens, number in ((["設定画面", "一覧"], 1), ('["設定画面", "一覧"]', "1")):
         await _start(cwd=str(tmp_path), **{names[0]: "ui-ux-review", names[1]: _ui_review(tmp_path, screens, number)})
@@ -135,7 +131,6 @@ def test_every_public_argument_is_available_in_both_entrances(command: str, caps
 async def test_former_arguments_start_the_same_agent(
     launched: AsyncMock, tmp_path: pathlib.Path, former: dict[str, Any], current: dict[str, Any]
 ) -> None:
-    """更新の前から動く担当は、以前の引数で起動を頼む。  pyfltr: allow-comment"""
     body = tmp_path / "body.md"
     body.write_text("文面", encoding="utf-8")
     calls = []
@@ -153,7 +148,6 @@ async def test_former_arguments_start_the_same_agent(
 @pytest.mark.parametrize("role", _ROLES)
 @pytest.mark.asyncio
 async def test_every_role_starts_from_the_request_alone(launched: AsyncMock, tmp_path: pathlib.Path, role: str) -> None:
-    """役割の入力の名前を知らない呼び出しも、本文だけで1回で始まる。  pyfltr: allow-comment"""
     response = await _start(cwd=str(tmp_path), role=role, prompt="この変更を確かめて、結果を1行で返す")
     assert response["session_id"] == "session"
     assert "この変更を確かめて、結果を1行で返す" in launched.await_args_list[-1].args[1]

@@ -26,7 +26,6 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 def test_run_distributes_managed_settings_and_preserves_user_values(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host_platform: str, existing: str | None
 ) -> None:
-    """通常runから設定を作成・上書きし、ユーザー値保持と再適用を確認する。"""
     home = tmp_path / host_platform
     settings = home / ".gemini/settings.json"
     if existing is not None:
@@ -69,7 +68,6 @@ def test_run_keeps_jsonc_comments_for_value_only_change(tmp_path: pathlib.Path) 
 
 
 def test_run_reports_write_failure_with_recovery_action(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """書込失敗は失敗として返し、既存設定を保持して再実行操作を案内する。"""
     settings = tmp_path / ".gemini/settings.json"
     settings.parent.mkdir()
     original = '{"general":{"topicUpdateNarration":true}}'
@@ -87,8 +85,6 @@ def test_run_reports_write_failure_with_recovery_action(tmp_path: pathlib.Path, 
 
 
 def test_run_reports_unresolved_root(monkeypatch: pytest.MonkeyPatch) -> None:
-    """原本を解決できない場合は復旧操作を持つ失敗を返す。"""
-
     def unresolved(**_kwargs: typing.Any) -> None:
         return None
 

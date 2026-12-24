@@ -1,8 +1,5 @@
-"""commandsの基本動作の契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 
@@ -88,7 +85,6 @@ def test_agents_show_selects_one_session(capsys: pytest.CaptureFixture[str]) -> 
 def test_agents_show_finds_uncollected_result_after_status_expires(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """期限後に状態一覧から消えたsessionも保存済みの起動情報と結果を返す。"""
     root = shared_layout.status_directory("root-session", tmp_path)
     (root / "root.json").write_text('{"version": 1, "sessions": []}', encoding="utf-8")
     results = shared_layout.results_directory("root-session", tmp_path)

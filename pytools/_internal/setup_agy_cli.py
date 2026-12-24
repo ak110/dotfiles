@@ -1,4 +1,4 @@
-"""Antigravity CLI（`agy`）を導入する。  pyfltr: allow-comment
+"""Antigravity CLI（`agy`）を導入する。
 
 未導入の場合は公式インストーラーを実行する。
 導入済みの場合、LinuxではAntigravity CLI自身が実行中に自動で更新するため何もしない。
@@ -7,6 +7,7 @@ Windowsではagent-toolkitが起動するagyの自動更新を止めている（
 導入の失敗は`post_apply_outcome.PostApplyOutcome`の分類に従い、警告1行を出力してスキップと数える。
 公式インストーラーは本体を`*.run.app`から取得するため、そのホストを遮断するネットワークでは導入できず、
 例外で終えると`update-dotfiles`が毎回終了コード1になって他のステップの失敗が埋もれるためである。
+pyfltr: allow-comment(判断の理由)
 """
 
 import logging
@@ -29,7 +30,7 @@ _WINDOWS_INSTALLER_URL = "https://antigravity.google/cli/install.ps1"
 
 
 def _launcher_path() -> Path:
-    """Antigravity CLIのランチャーの位置を返す。"""
+    """Antigravity CLIのランチャーの位置を返す。 pyfltr: allow-comment(判断の理由)"""
     if sys.platform == "win32":
         local_app_data = os.environ.get("LOCALAPPDATA")
         base = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
@@ -46,7 +47,7 @@ def is_usable() -> bool:
 
 
 def update() -> post_apply_outcome.PostApplyOutcome:
-    """導入済みの時だけ、`agy update`で更新する。  pyfltr: allow-comment"""
+    """導入済みの時だけ、`agy update`で更新する。 pyfltr: allow-comment(判断の理由)"""
     if not dotfiles_mode.is_minimal() and is_installed():
         _update(_launcher_path())
     return post_apply_outcome.PostApplyOutcome()
@@ -63,7 +64,6 @@ def _update(launcher: Path) -> None:
 
 
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """未導入の時だけ、公式インストーラーで導入する。  pyfltr: allow-comment"""
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     launcher = _launcher_path()

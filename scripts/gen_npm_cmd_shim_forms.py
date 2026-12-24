@@ -29,9 +29,7 @@ from agent_toolkit._common.rejection import Check
 _OUTPUT = Path(__file__).resolve().parent.parent / "pytools" / "_internal" / "npm_cmd_shim_forms.json"
 _FIRST_VERSION = (2, 0, 2)
 _PROGRAMS = {"node": ("#!/usr/bin/env node", "#!/usr/bin/env node\n"), "direct": ("shebangなし", "placeholder\n")}
-"""binの実体の先頭行の種類ごとの、説明と実体の本文。cmd-shimはshebangから起動プログラムを選び、無ければ実体を直接起動する。"""
 _TARGETS = ("node_modules/@cmd-shim-forms/package/bin/cli.js", "node_modules/other/lib/nested/entry.js")
-"""prefixから見たbinの実体の相対パス。先頭で分割し、2つ目で分割の正しさを確かめる。"""
 _SUFFIXES = ("", ".cmd", ".ps1")
 _RUNNER = """\
 const [moduleDir, from, to] = process.argv.slice(2)
@@ -40,7 +38,7 @@ const done = error => { if (error) { console.error(error); process.exit(1) } }
 if (cmdShim.length >= 3) cmdShim(from, to, done)
 else cmdShim(from, to).then(() => done(), done)
 """
-"""cmd-shimを1回呼ぶnodeのスクリプト。3.x以前はcallback、4.0.0以降はPromiseを返す。"""
+"""cmd-shimを1回呼ぶnodeのスクリプト。3.x以前はcallback、4.0.0以降はPromiseを返す。 pyfltr: allow-comment(外部制約)"""
 
 
 def _version_key(version: str) -> tuple[int, ...]:

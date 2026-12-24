@@ -81,11 +81,11 @@ FREEFORM_RESULT_CONTRACT_KINDS = START_MODE_INPUTS.keys() - START_RESULT_CONTRAC
 
 
 START_EXAMPLE = '`{"prompt": "<依頼本文>", "role": "explore"}`'
-"""入力の誤りを断る文に載せる、最も短い呼び出し。  pyfltr: allow-comment"""
 
 
 # Claude Codeは初期送信のツール説明とserver instructionsを、設定を変えない状態で各4,096文字に切り詰める
 # （ツール検索で後から読む説明は16,384文字）。初期送信の上限内に収め、観測と結果受領の手順を先頭に置く。
+# pyfltr: allow-comment(外部制約)
 START_DESCRIPTION = "\n".join(
     (
         '担当交代は`{"handoff_from": "<終了した前任session_id>"}`を渡す。'

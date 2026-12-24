@@ -1,5 +1,3 @@
-"""agents_serverのMCPツールの定義と、MCPサーバーのlifespanおよび依存の確認。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -72,8 +70,6 @@ def _caller() -> CallerConversation:
     return caller
 
 
-# 会話内modが応答しない場合（ホストUIのない実行、mod未導入、Codex）の、要求とホストごとの回復操作。
-# Codexには会話内modがなく、MCPサーバーとpluginは会話の起動時に読み込まれる。
 _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
     "apply_runtime_changes": {
         "claude": (
@@ -144,7 +140,7 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
 
 
 _TOOL_USE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agents_server_tool_use_id", default=None)
-"""Claude CodeがMCPリクエストの`_meta`へ渡す呼び出しのtool_use_id。送達表示を呼び出し単位で区別するために使う。"""
+"""Claude CodeがMCPリクエストの`_meta`へ渡す呼び出しのtool_use_id。 pyfltr: allow-comment(外部制約)"""
 
 
 @contextlib.asynccontextmanager
@@ -157,7 +153,6 @@ async def _request_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
         _TOOL_USE_ID.reset(token)
 
 
-# 委譲先の起動時の文脈を減らすため、担当には使う操作だけを示す。  pyfltr: allow-comment
 _DELEGATED_INSTRUCTIONS = (
     "委譲は`atk agents start`・`atk agents send-message`・`atk agents wait`で行う。"
     "起動した担当は、`wait`で終了を受け取るか`kill`で止めてからターンを終える。"
@@ -187,7 +182,6 @@ _MAIN_INSTRUCTIONS = (
 
 
 def instructions_for(environment: Mapping[str, str]) -> str:
-    """接続した会話に合う説明を返す。  pyfltr: allow-comment"""
     if not delegated_session.is_delegated(environment):
         text = _MAIN_INSTRUCTIONS
     elif orchestrator_identity.ends_are_delivered(
@@ -200,11 +194,9 @@ def instructions_for(environment: Mapping[str, str]) -> str:
 
 
 _MAIN_ONLY_TOOLS = frozenset({"send_to_user", "send_to_user_preflight", "compact_conversation", "apply_runtime_changes"})
-"""委譲先が呼ぶと必ず断る、メインの会話の画面を使う操作。  pyfltr: allow-comment"""
 
 
 async def list_tools_for(environment: Mapping[str, str]) -> ListToolsResult:
-    """接続した会話が使える操作だけの一覧を返す。  pyfltr: allow-comment"""
     listed = await mcp.list_tools()
     if delegated_session.is_delegated(environment):
         listed = [tool for tool in listed if tool.name not in _MAIN_ONLY_TOOLS]
@@ -219,7 +211,6 @@ mcp = AgentsServerMCP(
 
 
 start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session = register_session_tools(
-    # テストはリクエストを処理する前の例外を確かめるため、マネージャーの解決自体を差し替える。 pyfltr: allow-comment
     mcp,
     lambda: _caller(),
 )
@@ -354,8 +345,6 @@ async def send_to_user(
         and (session_id := _caller().launcher_session_id())
         and sent_warnings.stash(session_id, tool_use_id, warnings)
     ):
-        # pyfltr: allow-comment -- 警告は送信結果の本文（データとして読まれる）に入れない。
-        # pyfltr: allow-comment -- PostToolUseのhookが同じ呼び出しの添付として届ける。預けられなければ結果に残す。
         pass
     elif warnings:
         reason = result.get("reason")
@@ -464,11 +453,8 @@ async def apply_runtime_changes(
 
 
 def _prepare_child_environment() -> None:
-    """起動元の仮想環境と会話contextを、以降に起動する委譲先から取り除く。
-
-    Claude backendが渡す`ClaudeAgentOptions.env`は継承環境へ重なる仕様であり、
-    キーの削除を表現できない。Codex backendのApp Server子プロセスも本プロセスの環境を継承する。
-    このため両方の処理を起動する本プロセスの環境を、起動時に1回だけ整える。
+    """Claude backendが渡す`ClaudeAgentOptions.env`は継承環境へ重なる仕様であり、キーの削除を表現できない。
+    Codex backendのApp Server子プロセスも本プロセスの環境を継承する。 pyfltr: allow-comment(外部制約)
     """
     from agent_toolkit._agents_server import launch_requests
 
@@ -481,12 +467,10 @@ def _prepare_child_environment() -> None:
 
 
 def _configure_logging() -> pathlib.Path:
-    """標準エラーと永続ファイルへagents_serverの診断ログを出力する。"""
     return logging_config.configure_logging()
 
 
 def check_dependencies() -> int:
-    """委譲先の環境を整え、Claude Agent SDKの依存を読み込んでoptionsを構築できることを確かめる。"""
     from agent_toolkit._agents_server import claude as claude_backend
 
     _prepare_child_environment()

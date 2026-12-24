@@ -2,7 +2,6 @@ import {BASE_PATH, interruptedByShutdown, requireAnswer, setBusy, textWithIdenti
 import {writeRequest} from "./write_request.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
-// 「介入・停止」の欄の終了待ちの操作。表示中の場所だけを、新しい仕事を受け付けずに仕上げてから止まる状態にする。  // pyfltr: allow-comment
 const section = document.getElementById("process-loop-drain");
 const placeText = document.getElementById("process-loop-drain-place");
 const button = document.getElementById("process-loop-drain-button");
@@ -15,10 +14,8 @@ const alertText = document.getElementById("process-loop-drain-alert");
 const submit = document.getElementById("process-loop-drain-submit");
 const closeButtons = ["process-loop-drain-close", "process-loop-drain-cancel"].map(id => document.getElementById(id));
 
-// pyfltr: allow-comment 表示中の場所。場所の切り替えを待つ間と、動いている場所が無い時はnull。
 let place = null;
 let status = null;
-// pyfltr: allow-comment 確認を開いた時の場所。開いている間に表示する場所が替わっても、確認に示した場所へ送る。
 let confirmed = null;
 let sending = false;
 
@@ -36,7 +33,6 @@ function setResult(message, tone) {
   if (tone) result.dataset.tone = tone;
   result.setAttribute("role", tone === "error" ? "alert" : "status");
   result.replaceChildren(...textWithIdentifiers(message));
-  // pyfltr: allow-comment 低い画面でも読めるよう、ボタンの下に出す結果を見える所まで送る。
   if (message && document.activeElement === button) result.scrollIntoView({block: "nearest"});
 }
 

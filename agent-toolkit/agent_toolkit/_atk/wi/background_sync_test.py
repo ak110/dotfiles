@@ -40,7 +40,6 @@ def test_sync_started_by_a_hook_finishes_after_the_hook_job_ends(tmp_path, monke
         "background_sync.schedule(pathlib.Path(sys.argv[1]))\n"
     )
     with windows_job.WindowsJob() as job:
-        # 時間上限なし: 同期を始めるだけで終わる。  # pyfltr: allow-comment
         hook = windows_job.start_owned_process([sys.executable, "-c", source, str(notes)], job=job)
         assert hook.wait() == 0
         job.terminate()
@@ -171,7 +170,6 @@ def test_same_start_claim_returns_success_to_only_one_clone(tmp_path, monkeypatc
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(claim, (left, right)))
     assert sorted(results) == [False, True]
-    # 負けた側は着手のcommitを取り消し、勝った側の着手が上流に残る。  # pyfltr: allow-comment
     winner, loser = (left, right) if results[0] else (right, left)
     assert git_repository.git_output(loser, "rev-parse", "HEAD") == base
     assert git_repository.git_output(loser, "status", "--porcelain") == ""
@@ -317,7 +315,6 @@ def test_worker_reads_back_remote_after_push_result_is_lost(tmp_path, monkeypatc
 
 @pytest.mark.parametrize(("age", "scheduled"), [(sync.PULL_MIN_INTERVAL_SECONDS + 1, True), (1.0, False)])
 def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_path, monkeypatch, age, scheduled):
-    """`atk wi`を使わないホストでも、共有設定を読む入口から古い取得を予約する。  pyfltr: allow-comment"""
     notes = tmp_path / "notes"
     notes.mkdir()
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
@@ -330,14 +327,12 @@ def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_pa
     monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
     requests: list[pathlib.Path] = []
     monkeypatch.setattr(background_sync, "schedule", requests.append)
-    # 同期で送信する書込の入口はパスだけを求め、送信がworkerと衝突しないよう予約しない。  # pyfltr: allow-comment
     assert config_settings.shared_settings_path() == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
     assert not requests
     assert (
         config_settings.shared_settings_path(fetch_if_stale=True) == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
     )
     assert requests == ([notes] if scheduled else [])
-    # 同じプロセスの続く読込（hookや設定キーごとの解決）では、間隔内の再判定とgitの起動を重ねない。  # pyfltr: allow-comment
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: pytest.fail("間隔内に再判定した"))
     config_settings.shared_settings_path(fetch_if_stale=True)
     assert requests == ([notes] if scheduled else [])

@@ -230,10 +230,6 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
 
 
 def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys):
-    """CIの途中でまだ当てていない公開（`origin/develop`だけが先に進んだ状態）を不一致にしない。  pyfltr: allow-comment
-
-    変更前は手元の`origin/develop`の先端と比べ、自動更新が更新しない間も要対応に出していた。
-    """
     repo_id = "github.com/ak110/dotfiles"
     checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch="develop")
     _setup_notes(tmp_path)
@@ -368,7 +364,6 @@ def test_status_reconciles_processing_owners_only_after_pull(tmp_path):
 def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting_work(
     tmp_path, lane_sizes, merge_lanes, underfilled
 ):
-    """上限4で通常のレーンが少ない件数のまま埋まり、着手可能なWIが待つ時だけ指摘する。  pyfltr: allow-comment"""
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     waiting = [f"20261207-100000-{index:03}.md" for index in range(39)]
     merge = "merge_branch: feat/fixture\n" if merge_lanes else ""
@@ -423,10 +418,6 @@ def _owned(owner: lease.Owner) -> dict[str, object]:
 def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_to_decide(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """会話を除き、長い処理中・判定できない処理中・待ち直しの続く再確認を要対応へ出す。
-
-    別の場所が持つ処理中は、その場所の`atk status`が示すので出さない。  pyfltr: allow-comment
-    """
     now = datetime.datetime(2026, 12, 8, 12, tzinfo=datetime.UTC)
     hours = datetime.timedelta(hours=1)
 
@@ -492,7 +483,6 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
 
 @pytest.mark.parametrize("gated", [True, False])
 def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch, gated: bool) -> None:
-    """CPUの飽和の要対応は、見送る処置を本文に示す。  pyfltr: allow-comment"""
     monkeypatch.setattr(progress_status.status_resources, "load_pressure", lambda: (25.0, 6))
     monkeypatch.setattr(progress_status.status_resources, "queue_pressure", lambda _now: None)
     monkeypatch.setattr(progress_status.admission, "gates_load", lambda: gated)
@@ -615,7 +605,6 @@ def test_overrun_without_a_live_lane_shows_the_legacy_registration(
 
 
 def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib.Path) -> None:
-    """解放した登録に載ったCLIが生きていれば、要対応にpid・session・作業ディレクトリ・所有世代が出る。  pyfltr: allow-comment"""
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     try:
         cli = session_registry.ProcessIdentity.of(child.pid)
@@ -722,7 +711,6 @@ _STOPPED_LANE = {"lane": "lane-01", "worker_running": False}
 def test_only_wis_that_can_be_given_a_worker_make_a_repository_unassigned(
     tmp_path, monkeypatch, division, states, lane, unassigned
 ):
-    """委譲の記録に担当が残らないprocess-loopでも、担当を付ける作業がある対象だけを担当なしとする。  pyfltr: allow-comment"""
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     name = "20261207-100000-001.md"
     observing = division == "観測待ち"
@@ -797,11 +785,6 @@ def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, bra
 def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_attention(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """別の場所が処理中のWIが何件あっても、この場所のレーンの上限と要対応は変わらない。
-
-    その場所のレーンが扱う処理中を数えると、上限が膨らんで2か所の合計が倍になり、見込み超過や長い処理中が両方の場所に出る。
-    pyfltr: allow-comment
-    """
     now = datetime.datetime(2026, 12, 21, 12, tzinfo=datetime.UTC)
     repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
     monkeypatch.setattr(lease._place, "current", lambda: lease._place.Place("here"))

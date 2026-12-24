@@ -1,8 +1,5 @@
-"""Claudeの途中再試行を公開状態、同一会話の接続切替と停止まで通す。"""
-
 from __future__ import annotations
 
-# 模擬CLIと公開Managerへ同じ通知用Conditionを渡す。
 import asyncio
 import datetime
 import json
@@ -110,8 +107,6 @@ async def test_changed_model_rejection_before_init_resolves_start(kind, tmp_path
 
 
 class _RetryCLI:
-    """終了しない再試行と、停止後の遅延結果を所有する模擬CLI。"""
-
     def __init__(self, session_id: str, *, initial: list[Any] | None = None, fail_on_interrupt: bool = False) -> None:
         self.messages: asyncio.Queue[Any] = asyncio.Queue()
         self.queries: list[str] = []
@@ -147,7 +142,7 @@ class _RetryCLI:
 
 
 def _retry(status: int = 429) -> Any:
-    # Claude Code 2.1.309のsystem/api_error→api_retry変換が返す形を実SDK parserへ渡す。
+    # Claude Code 2.1.309のsystem/api_error→api_retry変換が返す形を実SDK parserへ渡す。 pyfltr: allow-comment(外部制約)
     return parse_message(
         {
             "type": "system",
@@ -358,7 +353,6 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
         def __init__(self, options: Any) -> None:
             super().__init__("retry-flow")
             self.api_connection = bool(options.env.get("ANTHROPIC_API_KEY"))
-            # SDKの履歴保持そのものを模す。別会話の起動やresume指定の欠落では過去の履歴が渡らない。
             self.history = histories.setdefault(options.resume, []) if options.resume else []
             if not options.resume:
                 histories["retry-flow"] = self.history
@@ -369,7 +363,6 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
             await super().query(prompt)
             self.history.append(prompt)
             if self.api_connection:
-                # 初回依頼の末尾の返却書式の案内は返却形式の行を含むため、模擬の返答へ写さない。 pyfltr: allow-comment
                 restored = (
                     entry.replace(result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE, "") for entry in self.restored_history
                 )
@@ -382,7 +375,6 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
             self.messages.put_nowait(AssistantMessage(completed_work))
 
     def factory(options: Any) -> HistoryCLI:
-        # _build_optionsも実装を通し、SDKへ渡すresume・接続環境の欠落を検出する。
         client = HistoryCLI(options)
         clients.append(client)
         return client
@@ -421,7 +413,6 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
 async def test_retry_kill_reclaims_owner_without_rescheduling(
     late_failure: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """再試行中のkillは、終了未送出と停止後の失敗通知の双方で所有CLIを回収して停止を返す。"""
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("retry-flow", fail_on_interrupt=late_failure)
@@ -449,7 +440,6 @@ async def test_retry_kill_reclaims_owner_without_rescheduling(
 async def test_unclassified_retry_is_published_and_cleared_on_response(
     status: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """利用枠の根拠が無い429と529は一般再試行として公開し、正常応答で理由を解除する。"""
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("retry-flow")
@@ -485,7 +475,6 @@ async def test_retry_kill_verifies_cli_process_exit(tmp_path: pathlib.Path, monk
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     with late_descendant.held_process(tmp_path) as process:
         cli = _RetryCLI("retry-flow")
-        # ClaudeSDKClientのtransportが所有する、起動済みのCLI processと同じ境界を渡す。
         cli._transport = SimpleNamespace(_process=process)
         async with (
             manager.AgentsServerManager() as owner,
@@ -505,7 +494,6 @@ async def test_retry_kill_verifies_cli_process_exit(tmp_path: pathlib.Path, monk
 async def test_api_switch_serializes_kill_and_reports_switch_failure(
     switch_fails: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """接続交換中の停止は同じ所有境界で受け付け、交換の失敗は元の拒否とともに公開する。"""
     configure_claude_payg(monkeypatch)
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())

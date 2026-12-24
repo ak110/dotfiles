@@ -1,5 +1,3 @@
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import asyncio
 import contextlib
 import json
@@ -23,8 +21,6 @@ _STREAM_END = object()
 
 
 class SystemMessage:
-    """Claude SDKのシステムメッセージ（初期化とturn状態の報告）を再現する。"""
-
     def __init__(self, session_id: str | None = None, *, subtype: str = "init", data: dict[str, Any] | None = None) -> None:
         self.subtype = subtype
         self.data = {"session_id": session_id} if data is None else data
@@ -52,8 +48,6 @@ class TaskNotificationMessage(TaskUpdatedMessage):
 
 
 class ResultMessage:
-    """Claude SDKのturn結果を再現する。"""
-
     is_error = False
     errors: list[str] = []
 
@@ -77,24 +71,20 @@ class ResultMessage:
 
 
 class AssistantMessage:
-    """Claude SDKのツール利用を含むassistantメッセージを再現する。"""
-
     def __init__(self, content: list[Any]) -> None:
         self.content = content
 
 
 class UserMessage(AssistantMessage):
-    """Claude SDKのツール結果を含むuserメッセージを再現する。"""
+    pass
 
 
 class ControlledClaudeClient:
     def __init__(self, session_id: str = "claude-auto", *, report_state: bool = False, state_before_init: bool = False) -> None:
         self.messages: asyncio.Queue[Any] = asyncio.Queue()
-        # 真の場合は実CLIと同じ順序でturn状態を報告する。turnの開始で`running`、
-        # 次のturnがキューにない`ResultMessage`の直後に`idle`を発行する（`finish_turn`）。
         self.report_state = report_state
-        # 真の場合は最初のturnの`running`を初期化メッセージより先に送る。CLIはコマンドループの先頭で
-        # `running`を発行するため、初期化メッセージとの前後は固定されない。
+        # CLIはコマンドループの先頭で`running`を発行するため、初期化メッセージとの前後は固定されない。
+        # pyfltr: allow-comment(外部制約)
         self._skip_next_running = state_before_init
         if state_before_init:
             self.messages.put_nowait(_session_state("running"))
@@ -116,10 +106,8 @@ class ControlledClaudeClient:
         self._skip_next_running = False
 
     async def interrupt(self) -> None:
-        """実行中のturnだけを中断する。
-
-        Claude Code CLIはturnを終えた後に受けた中断要求へ`ResultMessage`もtaskの終了通知も返さない
-        （claude_agent_sdk 0.2.161で背景Bashを残してturnを終えた後の`interrupt()`で68秒間観測した）。
+        """Claude Code CLIはturnを終えた後に受けた中断要求へ`ResultMessage`もtaskの終了通知も返さない（claude_agent_sdk
+        0.2.161で背景Bashを残してturnを終えた後の`interrupt()`で68秒間観測した）。 pyfltr: allow-comment(外部制約)
         """
         self.interrupts += 1
         if self.turn_active:
@@ -147,11 +135,10 @@ class ControlledClaudeClient:
         self.messages.put_nowait(_STREAM_END)
 
     def finish_turn(self, result: ResultMessage, *, next_turn_queued: bool = False) -> None:
-        """turnの結果を送り、実CLIと同じ順序でturn状態を報告する。
-
-        Claude Code 2.1.289とClaude Agent SDK 0.2.163の観測では、キューに完了通知が残らない場合は
-        `ResultMessage`の直後に`idle`が届く。turnの終了前に完了通知がキューへ入った場合は`idle`を間に送らず
-        次のturnを開始し、そのturnの`ResultMessage`の後に`idle`が届く。
+        """Claude Code 2.1.289とClaude Agent SDK 0.2.163の観測では、キューに完了通知が残らない場合は`ResultMessage`の直
+        後に`idle`が届く。
+        turnの終了前に完了通知がキューへ入った場合は`idle`を間に送らず次のturnを開始し、そのturnの`ResultMessage`の後
+        に`idle`が届く。 pyfltr: allow-comment(外部制約)
         """
         self.emit(result)
         if not self.report_state:
@@ -197,7 +184,6 @@ def _isolate_session_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
 
 
 def _emit_child_start(client: ControlledClaudeClient, session_id: str) -> None:
-    """agents_server.startの利用と結果をClaudeメッセージとして投入する。"""
     client.emit(
         AssistantMessage(
             [
@@ -271,7 +257,6 @@ async def _codex_parent_with_child(
 async def _complete_codex_turn_with_child(
     backend: codex_backend.AppServerManager, session: state.SessionState, child_session_id: str
 ) -> None:
-    """Codexの委譲先が孫sessionを起動し、回収せずに待機表明でturnを終える通知をbackendへ渡す。"""
     await backend._handle_notification(
         {
             "method": "item/completed",

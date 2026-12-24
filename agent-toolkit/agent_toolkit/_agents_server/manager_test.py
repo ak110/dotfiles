@@ -1,8 +1,5 @@
-"""`_agents_server/manager.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
 import logging
@@ -29,7 +26,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 async def test_context_releases_resources_on_every_exit(
     outcome: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """正常終了、本文の例外、起動失敗でbackendとlistenerを回収する。  pyfltr: allow-comment"""
     closed = AsyncMock()
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "model", "high")]
@@ -53,7 +49,6 @@ async def test_context_releases_resources_on_every_exit(
 
 @pytest.mark.asyncio
 async def test_concurrent_close_shares_failure_and_retries_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """同時停止は同じ失敗を受け取り、再試行成功後の停止は資源へ再送しない。"""
     entered, release = asyncio.Event(), asyncio.Event()
     calls = 0
     async with server_manager.AgentsServerManager() as manager:
@@ -108,7 +103,6 @@ def test_server_stop_joins_worker_threads(monkeypatch: pytest.MonkeyPatch, tmp_p
 async def test_retention_expiry_releases_backend_once_without_tool_call(
     engine: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """終了の保持期限到達は照会なしで解放を呼び、後から閉じても重ねて解放しない。  pyfltr: allow-comment"""
     async with _manager_with_fake(engine) as (manager, backend):
         released = asyncio.Event()
         original_release = backend.release_session
@@ -137,7 +131,6 @@ async def test_retention_expiry_releases_backend_once_without_tool_call(
 async def test_expiry_keeps_the_session_until_the_backend_is_closed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, closure_failed: bool
 ) -> None:
-    """保持期限の解放に失敗した担当は所有したまま残し、もう一度解放できる。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     async with _manager_with_fake("codex") as (manager, backend):
         entered = asyncio.Event()
@@ -163,7 +156,6 @@ async def test_expiry_keeps_the_session_until_the_backend_is_closed(
                 assert manager.sessions[session.session_id] is session
                 assert session.session_id not in manager.expired_sessions
                 assert session.retention_deadline is None
-                # 解放の失敗を観測した後、もう一度解放できる。  # pyfltr: allow-comment
                 monkeypatch.setattr(backend, "release_session", AsyncMock())
                 await manager_conversation.release(manager, session.session_id)
                 assert session.session_id in manager.expired_sessions
@@ -177,13 +169,11 @@ async def test_expiry_keeps_the_session_until_the_backend_is_closed(
 
 @pytest.mark.asyncio
 async def test_reply_cancels_old_retention_deadline(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """保持期限より前に再開したturnへ、旧turnの解放を遅れて適用しない。"""
     async with _manager_with_fake("codex") as (manager, backend):
         monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.01)
         session = await backend.start("調査", str(tmp_path), None, None)
         loop = asyncio.get_running_loop()
         completed_at = loop.time()
-        # 診断・保存の所要によらず、返信の受付を旧turnの保持期限より前へ固定する。
         with monkeypatch.context() as clock_patch:
             clock_patch.setattr(loop, "time", lambda: completed_at)
             _complete(session)
@@ -199,7 +189,6 @@ async def test_reply_cancels_old_retention_deadline(tmp_path: pathlib.Path, monk
 
 @pytest.mark.asyncio
 async def test_close_runs_required_cleanup_after_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    """1つのbackendの停止が失敗しても、他のbackendの停止とlistenerの解除へ進み、失敗を呼出元へ返す。  pyfltr: allow-comment"""
     async with server_manager.AgentsServerManager() as manager:
         backend = FakeBackend(manager.sessions, "codex")
         other_backend = FakeBackend(manager.sessions, "claude")
@@ -247,7 +236,6 @@ async def test_close_starts_all_backends_before_waiting(blocked: str, monkeypatc
 
 @pytest.mark.asyncio
 async def test_close_preserves_backend_failure_when_cleanup_also_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    """後始末の失敗は、最初の停止失敗へ注記する。  pyfltr: allow-comment"""
     async with server_manager.AgentsServerManager() as manager:
         backend = FakeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", backend)

@@ -38,7 +38,6 @@ def parse_state_filter(value: str) -> str:
 
 
 def _values(value: str | Iterable[str]) -> tuple[str, ...]:
-    """単一値の指定を複数値の指定へそろえる。"""
     return (value,) if isinstance(value, str) else tuple(value)
 
 
@@ -88,7 +87,6 @@ _DATED_FILENAME = re.compile(r"(\d{8})-\d{6}-\d{3}\.md")
 
 
 def submitted_matches(name: str, since: datetime.date | None) -> bool:
-    """ファイル名の投入日が指定日以後か返す。投入日を持たない旧名は、指定がある時は含めない。  pyfltr: allow-comment"""
     if since is None:
         return True
     match = _DATED_FILENAME.fullmatch(name)
@@ -153,11 +151,6 @@ SOURCE_ALL = "all"
 SOURCE_HUMAN = "human"
 SOURCE_AGENT = "agent"
 SOURCE_CATEGORIES = (SOURCE_ALL, SOURCE_HUMAN, SOURCE_AGENT)
-"""`--source`と画面のsourceの条件で、完全一致ではなく分類として解釈する予約語。  pyfltr: allow-comment
-
-humanは`source`が無いか空の項目（画面から作った項目など、人が書いた項目）、agentは`source`がある項目。
-allは限定しない。
-"""
 
 
 def source_matches(entry_source: str | None, filter_value: str) -> bool:
@@ -189,11 +182,6 @@ def merge_branch_of_text(kind: str | None, text: str) -> str | None:
 
 
 def is_integration_lane(names: Collection[str], merge_names: Collection[str]) -> bool:
-    """WIがマージ用AWIだけのレーン（統合レーン）か。
-
-    統合レーンは取り込み先ごとに全件を1レーンへまとめる別の規定で動くため、1レーンの件数の集計から除く。
-    pyfltr: allow-comment
-    """
     return bool(names) and set(names) <= set(merge_names)
 
 

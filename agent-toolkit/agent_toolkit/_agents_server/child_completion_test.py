@@ -1,12 +1,5 @@
-"""Claudeの結果生成から、子完了の継続と最終wait受領までの観測寿命を検証する。
-
-SDKの入出力だけをキューで代替する。2番目の子集合は、待機未起動から復元された
-所有状態の入力として与え、過去の継続を消費した後でも観測責任が残る条件を作る。
-"""
-
 from types import SimpleNamespace
 
-# SDK受信とManagerの公開観測の間を決定的に同期する。
 import pytest
 from claude_agent_sdk import SystemMessage as SdkSystemMessage
 

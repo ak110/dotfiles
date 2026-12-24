@@ -1,5 +1,3 @@
-"""shell_checks_mcpの契約テスト。"""
-
 import json
 import pathlib
 
@@ -77,8 +75,6 @@ class TestAgentsServerInputChecks:
 
 
 class TestCodexMcpExecution:
-    """codex MCP sandbox明示指定の強制・approval-policy自動修正（CLI統合テスト）。"""
-
     @pytest.fixture(name="state_dir")
     def _state_dir(self, tmp_path: pathlib.Path) -> dict[str, str]:
         return _plan_file_state_env(tmp_path)
@@ -200,8 +196,6 @@ class TestCheckCodexMcpCwd:
 
 
 class TestCodexMcpReply:
-    """Codex継続用MCP toolの強制承認。"""
-
     @pytest.fixture(name="state_dir")
     def _state_dir(self, tmp_path: pathlib.Path) -> dict[str, str]:
         return _plan_file_state_env(tmp_path)
@@ -215,7 +209,6 @@ class TestCodexMcpReply:
         ],
     )
     def test_continuation_auto_approved(self, state_dir: dict[str, str], tmp_path: pathlib.Path, tool_name: str, prompt: str):
-        """Codex継続用MCP toolが入力の妥当性を確かめた後に強制承認される。"""
         _write_session_state(
             tmp_path,
             "reply1",
@@ -255,7 +248,6 @@ class TestMcpLanguageBoundary:
 
     @pytest.mark.parametrize("codex", [False, True])
     def test_start_permission_follows_host_language_boundary(self, tmp_path: pathlib.Path, codex: bool):
-        """同じMCP開始でも言語判定は呼出元ホストの契約に従う。"""
         env = self._state_env(tmp_path)
         transcript = self._write_transcript(tmp_path, "A" * 100)
         result = _run_in_ready_context(

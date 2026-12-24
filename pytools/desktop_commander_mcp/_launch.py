@@ -1,9 +1,3 @@
-"""DesktopCommanderBridgeとMcpAuthProxyのプロセスを起動し、終了まで待つ。  pyfltr: allow-comment
-
-タスクは`pythonw.exe -m pytools.desktop_commander_mcp <bridge|proxy>`で起動する。
-pythonwは標準出力を持たないため、子プロセスの出力と起動の失敗は設定ディレクトリのログへ書く。
-"""
-
 import argparse
 import datetime
 import os
@@ -22,7 +16,6 @@ BRIDGE_PORT = 8010
 PROXY_PORT = 8020
 LOG_ROTATE_BYTES = 10 * 1024 * 1024
 
-# Windowsでコンソール窓を出さずに子プロセスを起動する。他のOSでは0（指定なし）になる。  pyfltr: allow-comment
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -67,7 +60,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_bridge(log: pathlib.Path, node: pathlib.Path, supergateway: pathlib.Path, desktop_commander: pathlib.Path) -> int:
-    # supergatewayは`--stdio`の文字列をシェル（Windowsではcmd.exe）で起動する。  pyfltr: allow-comment
     stdio = _shell_join([str(node), str(desktop_commander)])
     command = [
         str(node),
@@ -77,7 +69,6 @@ def _run_bridge(log: pathlib.Path, node: pathlib.Path, supergateway: pathlib.Pat
         "--outputTransport",
         "streamableHttp",
         "--stateful",
-        # 8010をこのPCの外へ出さず、OAuthのproxyを経ない接続を受けない。  pyfltr: allow-comment
         "--host",
         "127.0.0.1",
         "--port",
@@ -85,7 +76,7 @@ def _run_bridge(log: pathlib.Path, node: pathlib.Path, supergateway: pathlib.Pat
         "--streamableHttpPath",
         "/mcp",
     ]
-    # stdinを閉じるとsupergatewayが`stdin closed`で終了するため、PIPEで開いたまま待つ。  pyfltr: allow-comment
+    # stdinを閉じるとsupergatewayが`stdin closed`で終了するため、PIPEで開いたまま待つ。 pyfltr: allow-comment(外部制約)
     return _run_child(log, command, os.environ.copy(), stdin=subprocess.PIPE)
 
 

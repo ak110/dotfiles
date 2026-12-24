@@ -1,5 +1,3 @@
-"""permissionrequest.py の自動許可、接続・課金の設定の確認、記録のテスト。  pyfltr: allow-comment"""
-
 import json
 import pathlib
 

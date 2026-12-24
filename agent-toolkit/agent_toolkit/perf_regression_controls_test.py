@@ -1,12 +1,3 @@
-"""公開前の性能回帰検査（旧版5対照と基点との比較）。全履歴のcheckoutで、CIの`python-lint-other`が実行する。
-
-過去にユーザーの指摘で直した5件の性能の悪化を、旧版と修正版を同じ合成環境に置いて同じ判定へ通し、
-旧版が不合格・修正版が合格になることで判定が回帰を止められることを確かめる。
-あわせて、候補を基点（統合先との分岐点）と同じ件数で比べ、単価の悪化・子孫の生成の再導入・時間の悪化を止める。
-旧版の取り出しに失敗した場合（浅いcheckout）は、必須の測定の欠落として不合格にする。
-手で全段を実行する時は、このファイルを`uv run --frozen pytest -m perf_controls`へ渡す。
-"""
-
 import functools
 import os
 import pathlib
@@ -28,7 +19,6 @@ pytestmark = [
 _REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 _CANDIDATE = _REPOSITORY / "agent-toolkit"
 BASE_ENV = "AGENT_TOOLKIT_PERF_BASE"
-"""比べる基点の版。CIは`common-ci-owner`の比較元を渡す。未設定なら`origin/develop`との分岐点を使う。"""
 
 
 @pytest.fixture(scope="module")
@@ -58,7 +48,6 @@ def _checked(result: dict[str, object]) -> dict[str, float]:
 
 
 def _lifetime(tree: pathlib.Path, workdir: pathlib.Path) -> work_probe.Verdict:
-    """同じ監視時間で、親・EOF・期限の確認を保ったまま、ホスト全体の子孫列挙の頻度を予算と比べる。"""
     result = work_entries.scenario(tree, "lifetime", workdir / "lifetime", 0)
     counts = _checked(result)
     seconds = result["seconds"]
@@ -77,7 +66,6 @@ _CONTROLS = {
     "c089770dd": _launcher,
     "fbc3255e3": _series_verdict("managed_temp_startup", work_entries.STARTUP_JUDGE),
 }
-"""修正commit → 判定。旧版は修正commitの親で、撤去済みの入口（be220ecb1の寿命監視）も旧版のソースで再現する。"""
 
 
 @pytest.mark.parametrize("fix", _CONTROLS)
@@ -103,7 +91,6 @@ def _base_revision() -> str:
 
 
 def test_each_tree_runs_its_own_code(trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path) -> None:
-    """基点の測定が候補のコードを読むと、悪化があっても差が出ない。  pyfltr: allow-comment"""
     tree = trees(_base_revision())
     shown = subprocess.run(
         [sys.executable, "-c", "from agent_toolkit._atk import environment; print(environment.__file__)"],
@@ -120,7 +107,6 @@ def test_each_tree_runs_its_own_code(trees: Callable[[str], pathlib.Path], tmp_p
 def test_candidate_does_not_worsen_unit_cost_against_base(
     entry: work_entries.Entry, trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path
 ) -> None:
-    """同じ件数で、候補の仕事量が基点より意味のある幅で多くならず、子孫の生成も増えない。"""
     revision = _base_revision()
     try:
         base = work_entries.measure_series(entry, trees(revision), tmp_path)
@@ -134,10 +120,8 @@ def test_candidate_does_not_worsen_unit_cost_against_base(
 
 
 _TIME_SLACK = {"seconds": 0.05, "cpu_seconds": 0.001}
-"""1回が短い入口（約0.1〜0.2秒の起動、数ミリ秒のCPU）で、共有ランナーのスケジューリングの遅れを許す絶対の差。"""
 
 _TIMED = tuple(entry.name for entry in work_entries.ENTRIES if entry.name not in work_entries.IN_PROCESS)
-"""起動から終了までの時間を比べる入口（フックとCLIの全入口）。"""
 
 
 @pytest.mark.parametrize(
@@ -147,11 +131,6 @@ _TIMED = tuple(entry.name for entry in work_entries.ENTRIES if entry.name not in
 def test_candidate_time_against_base(
     name: str, metric: str, trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path
 ) -> None:
-    """基点と候補を中規模（100件）で交互に5回ずつ測り、基点の反復の揺れを見積もってから時間・CPUの中央値を比べる。
-
-    フックとCLIは起動から終了までの時間、同じプロセス内の操作（管理サービスの起動・周期・イベントなど）はCPU時間を比べ、
-    仕事量の回数が同じでもCPUの単価だけが悪化した場合を止める。
-    """
     entry = next(item for item in work_entries.ENTRIES if item.name == name)
     base_tree = trees(_base_revision())
     size = work_entries.SIZES[1]

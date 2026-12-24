@@ -1,10 +1,7 @@
-"""起動の候補を止めた理由と解除の期限を、利用枠のDBの表`stop_reasons`へ1件ずつ残す。  pyfltr: allow-comment
-
-表に残すのは、起動してみて初めて分かった停止（候補の拒否・モデルの拒否）と、Claudeの週次枠の保護で断った期間だけとする。
+"""表に残すのは、起動してみて初めて分かった停止（候補の拒否・モデルの拒否）と、Claudeの週次枠の保護で断った期間
+だけとする。
 上限への到達・週次枠の保護・Codexの取り置きは、同じDBの観測と今の設定から`launch_admission.judge`が毎回計算する。
-計算の結果も残すと、枠が戻った後も止まり続けるためである。
-起動して分かった上限到達の行も、後の観測が枠の回復を示せば止める理由にしない（`candidate_exclusions.current_stops`）。
-候補の記録は起動の種類（`launch_kind`）ごとに分け、種類をまたいで共有しない。
+計算の結果も残すと、枠が戻った後も止まり続けるためである。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -21,13 +18,8 @@ from agent_toolkit._common import model_catalog, usage_observation
 type Candidate = tuple[str, str | None, str | None]
 
 RETENTION_SECONDS = 1800.0
-"""解除の時刻が分からない停止を保つ秒数。
-
-上限の回復を検知する遅れと、枯渇した候補を先頭から試す待機の発生頻度との兼ね合いで選んだ値である。  pyfltr: allow-comment
-"""
 _REJECTION_SECONDS = 86400.0
 _BLOCK_KEPT_SECONDS = 7 * 86400.0
-"""週次枠の保護で断った期間を、効率の点検が読むために残す秒数。  pyfltr: allow-comment"""
 
 _CANDIDATE, _MODEL, _GUARD = "candidate", "model", "weekly_guard"
 _TABLE = """CREATE TABLE IF NOT EXISTS stop_reasons(
@@ -58,7 +50,6 @@ class Block(TypedDict):
 
 
 def _rows(query: str, values: tuple[object, ...], state_root: pathlib.Path | None = None) -> list[sqlite3.Row]:
-    """読めない時は停止の記録がないものとして扱い、起動を止めない。  pyfltr: allow-comment"""
     try:
         with usage_observation.allocation_database(state_root or usage_observation.state_dir(), write=False) as db:
             if db is None or db.execute("SELECT 1 FROM sqlite_schema WHERE name='stop_reasons'").fetchone() is None:
@@ -70,7 +61,6 @@ def _rows(query: str, values: tuple[object, ...], state_root: pathlib.Path | Non
 
 
 def _write(now: float, change: Callable[[sqlite3.Connection], None], state_root: pathlib.Path | None = None) -> None:
-    """書けない時は記録をあきらめ、起動とモデル一覧の取得を失敗させない。  pyfltr: allow-comment"""
     try:
         with usage_observation.allocation_database(state_root or usage_observation.state_dir(), write=True) as db:
             assert db is not None
@@ -92,7 +82,6 @@ def load(
     state_root: pathlib.Path | None = None,
     include_scoped: bool = True,
 ) -> dict[Candidate, str]:
-    """工程と起動の種類の候補のうち、今も止まっているものの理由を返す。  pyfltr: allow-comment"""
     stops = load_stops(model_type, launch_kind, now=now, state_root=state_root, include_scoped=include_scoped)
     return {candidate: stop.reason for candidate, stop in stops.items()}
 
@@ -105,7 +94,6 @@ def load_stops(
     state_root: pathlib.Path | None = None,
     include_scoped: bool = True,
 ) -> dict[Candidate, Stop]:
-    """`load`の理由に、解除の期限と記録した時刻を添える。  pyfltr: allow-comment"""
     rows = _rows(
         "SELECT * FROM stop_reasons WHERE kind IN (?, ?) AND model_type=? AND launch_kind=? AND until>? ORDER BY rowid",
         (_CANDIDATE, _MODEL, model_type, launch_kind, now.timestamp()),
@@ -133,7 +121,6 @@ def record(
     scope: str | None = None,
     state_root: pathlib.Path | None = None,
 ) -> None:
-    """候補の停止を残す。`scope`を渡すと、その接続でのモデルの拒否として残す。  pyfltr: allow-comment"""
     at = now.timestamp()
     until = at + (RETENTION_SECONDS if scope is None else _REJECTION_SECONDS)
     if scope is None and retain_until is not None and retain_until > now:
@@ -179,7 +166,6 @@ def rejected_models(scope: str) -> set[str]:
 
 
 def confirm_models(scope: str, models: model_catalog.Catalog, started: float) -> None:
-    """`started`以後に取った一覧にあるモデルの、それより前の拒否を消す。  pyfltr: allow-comment"""
     confirmed = rejected_models(scope).intersection(models)
     if not confirmed:
         return
@@ -194,7 +180,6 @@ def confirm_models(scope: str, models: model_catalog.Catalog, started: float) ->
 
 
 def record_guard_block(now: float, end: float, cause: str, *, state_root: pathlib.Path | None = None) -> None:
-    """週次枠の保護でClaudeの起動を断った期間を残す。続く拒否は、同じ期間を延ばす。  pyfltr: allow-comment"""
     current = _rows("SELECT 1 FROM stop_reasons WHERE kind=? AND recorded_at<=? AND until>=?", (_GUARD, now, end), state_root)
     if current:
         return
@@ -213,7 +198,6 @@ def record_guard_block(now: float, end: float, cause: str, *, state_root: pathli
 
 
 def guard_blocks(since: float, until: float, *, state_root: pathlib.Path | None = None) -> list[Block]:
-    """指定期間と重なる、週次枠の保護で起動を断った期間を返す。  pyfltr: allow-comment"""
     rows = _rows(
         "SELECT * FROM stop_reasons WHERE kind=? AND recorded_at<? AND until>? ORDER BY recorded_at",
         (_GUARD, until, since),

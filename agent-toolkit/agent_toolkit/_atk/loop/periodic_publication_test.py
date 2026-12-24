@@ -1,5 +1,3 @@
-"""定期の点検が、未公開の変更・終わっていない反映・残ったレーンを渡すことの試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -76,7 +74,6 @@ def test_the_publisher_is_told_by_its_role_and_repository(
     where: str,
     handoff: bool,
 ) -> None:
-    """役割で起動した担当は名前によらず見分け、別のリポジトリの公開とは分ける。  pyfltr: allow-comment"""
     git(worktree, "commit", "--allow-empty", "-m", "second")
     launch = types.SimpleNamespace(task_role=f"/plugin/skills/delegate/roles/{role}.subagent.md", prompt="")
     info = types.SimpleNamespace(launch_info=launch, cwd=str(worktree / where))
@@ -89,7 +86,6 @@ def test_the_publisher_is_told_by_its_role_and_repository(
 def test_the_agents_child_output_shows_the_running_publisher(
     context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """スーパーバイザーの子の環境で、実際の`atk agents list`の出力から担当を読む。  pyfltr: allow-comment"""
     session = {"session_id": "publisher-1", "status": "running", "label": "publication: dotfiles", "result_available": False}
     _write_root_sessions(state_paths.state_dir(), "sup", [session])
     git(worktree, "commit", "--allow-empty", "-m", "second")
@@ -126,7 +122,6 @@ def test_an_unfinished_reflection_waits_only_for_the_publisher_holding_its_recor
     monkeypatch: pytest.MonkeyPatch,
     held: bool,
 ) -> None:
-    """別の公開の担当が動いていても、担当のいない反映待ちは知らせる。  pyfltr: allow-comment"""
     pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
     pending.parent.mkdir(parents=True)
     pending.write_text("反映待ち", encoding="utf-8")
@@ -164,7 +159,6 @@ def test_publication_hands_over_lanes_that_are_left_or_unreadable(
 def test_the_subject_follows_what_is_left_and_not_the_judgment_written_in_the_record(
     context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
 ) -> None:
-    """記録へ判断を書き足しても対象は変わらず、残るものとレーンの理由が変われば変わる。  pyfltr: allow-comment"""
     pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
     pending.parent.mkdir(parents=True)
     lane = {"lane": "lane-1", "delete_action": "retained", "reason": "回答待ち", "worker_running": False, "idle_seconds": 1}

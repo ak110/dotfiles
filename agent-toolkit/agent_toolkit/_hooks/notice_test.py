@@ -1,5 +1,3 @@
-"""`_hook_notice`のblock通知整形契約を検証する。"""
-
 import pytest
 
 from agent_toolkit._common.rejection import Check
@@ -42,7 +40,6 @@ def test_block_formatter_rejects_empty_fix(fix: str) -> None:
 
 
 def test_block_formatter_adds_fix_tag_and_suffix() -> None:
-    """blockタグ、次の操作の行、共通サフィックスを同時に付与する。"""
     format_block = block_formatter("test/hook")
 
     message = format_block("blocked", fix="retry")
@@ -221,7 +218,6 @@ def test_discarded_candidate_can_be_delivered_on_next_invocation(capsys) -> None
 
 
 def test_counted_warning_shows_repeat_count_until_the_cause_is_resolved() -> None:
-    """同じ原因の警告は、配送した2回目以降に回数と未処置を示し、原因の解除で数え直す。  pyfltr: allow-comment"""
     session_id = "notice-repeat-count"
     format_warning = warning_formatter("test/repeat")
 
@@ -273,7 +269,6 @@ def test_undelivered_warning_is_not_counted_and_uncounted_sources_keep_the_text(
 
 
 def test_repeat_count_ignores_the_subject_fingerprint_of_the_cause() -> None:
-    """原因に付けた対象の指紋が違っても、同じ通知元・原因の反復として数える。  pyfltr: allow-comment"""
     format_notice = formatter("test/subject", count_repeats=True)
     with notice_cycle("notice-repeat-subject", "pretooluse", "main"):
 

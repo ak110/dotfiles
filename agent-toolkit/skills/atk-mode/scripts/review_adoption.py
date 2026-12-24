@@ -30,7 +30,6 @@ _ROLE_MARKER = re.compile(
     + re.escape(task_documents.ROLE_DOCUMENT_DIRECTORY)
     + r")/exec-review\.subagent\.md"
 )
-# Codexの記録で、モデルの出力として現れる`response_item`の種類。これより前の入力だけを依頼文の候補にする。
 _CODEX_OUTPUT_TYPES = frozenset({"reasoning", "function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
 _ROLE_DOCUMENT = re.compile(r"(?<![\w.-])roles/exec-review\.subagent\.md(?![\w.-])")
 _ASSIGNED = re.compile(r'<atk-auto source="agents-server" kind="delivery">\s*(.*?)</atk-auto>', re.DOTALL)
@@ -93,7 +92,6 @@ def _requested_tables(texts: list[str]) -> tuple[str, ...]:
 
 
 def _meta(payload: object) -> tuple[str | None, str | None]:
-    """Codex記録のスレッドIDと、組み込み委譲による親IDを得る。"""
     if not isinstance(payload, dict):
         return None, None
     thread = payload.get("id")

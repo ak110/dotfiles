@@ -1,5 +1,3 @@
-"""回収失敗診断のAPI境界と、自身が起動するWindows保持者の識別を検証する。"""
-
 import contextlib
 import ctypes
 import errno
@@ -24,9 +22,6 @@ from agent_toolkit._testing import pytest_plugin, resource_diagnostics
     "outcome", ["holder", "empty", "open-denied", "query-denied", "overflow", "incomplete", "raise", "close-failed"]
 )
 def test_file_holders_preserves_api_state_and_closes_handle(monkeypatch: pytest.MonkeyPatch, outcome: str) -> None:
-    """ULONG件数・HANDLE幅の応答を読み、失敗や空集合と自診断PIDを区別してhandleを閉じる。"""
-    # Microsoft Learn NtQueryInformationFile/FILE_INFORMATION_CLASSと
-    # System Informer phnt/ntioapi.hのFILE_PROCESS_IDS_USING_FILE_INFORMATION（2026-11-02）。
     kernel = types.SimpleNamespace(
         CreateFileW=mock.Mock(return_value=ctypes.c_void_p(-1).value if outcome == "open-denied" else 123),
         CloseHandle=mock.Mock(return_value=0 if outcome == "close-failed" else 1),
@@ -80,7 +75,6 @@ def test_file_holders_preserves_api_state_and_closes_handle(monkeypatch: pytest.
 
 
 def test_non_windows_does_not_query_native_api(monkeypatch: pytest.MonkeyPatch) -> None:
-    """非Windowsの取得不能を、成功した空集合に変換しない。"""
     monkeypatch.setattr(sys, "platform", "linux")
     assert resource_diagnostics.file_holders(pathlib.Path("failure")) == {"state": "unsupported", "platform": "linux"}
 
@@ -90,7 +84,6 @@ def test_diagnostic_api_failure_keeps_original_path(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """API呼出し自体の例外も採取不能として、元の失敗パスと分離して記録する。"""
     target = tmp_path / "locked"
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(resource_diagnostics, "file_holders", mock.Mock(side_effect=OSError("診断API失敗")))
@@ -126,10 +119,10 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
     )
     monkeypatch.setattr(sys, "platform", "win32")
     # 実際の`create_managed_temp`は作成済みのディレクトリを返すため、差し替えも作成して契約をそろえる。
+    # pyfltr: allow-comment(外部制約)
     owned = tmp_path / "owned"
     owned.mkdir()
     monkeypatch.setattr(pytest_plugin.managed_temp, "create_managed_temp", lambda *_args, **_kwargs: owned)
-    # 実機の`pytest-fixtures-*`を回収対象にしない。
     monkeypatch.setattr(pytest_plugin, "reclaim_stale_pytest_fixtures", list)
     monkeypatch.setattr(process_tree, "collect_descendants", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(
@@ -177,7 +170,6 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="Windowsのファイル共有違反とネイティブAPIを検証する")
 def test_windows_owned_holder_is_identified_and_released(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """所有子の実PIDと失敗パスを対応付け、子の終了後に削除と診断handleの解放を確認する。"""
     target = tmp_path / "locked.txt"
     target.write_text("保持試験", encoding="utf-8")
     ready = tmp_path / "ready"
@@ -202,6 +194,7 @@ def test_windows_owned_holder_is_identified_and_released(tmp_path: pathlib.Path,
             assert child.poll() is None, "保持用の子が準備前に終了した"
             assert time.monotonic() < deadline, "保持用の子が準備完了を通知しなかった"
             # Windowsでは置換直後のファイルを、走査などの他のhandleが一時的に開いていて読めないことがある。
+            # pyfltr: allow-comment(外部制約)
             with contextlib.suppress(FileNotFoundError, PermissionError):
                 holder_pid = int(ready.read_text(encoding="utf-8"))
             if holder_pid is None:

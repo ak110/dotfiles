@@ -1,9 +1,3 @@
-"""統合の順番の有界の網羅検査。
-
-列の読み書きはファイルロックの内側で1回ずつ終わるため、3レーンの操作を1手順とし、列をメモリーに置いて、届く状態を全て調べ、
-`.claude/skills/lane-allocation-interleavings/SKILL.md`の性質11から13を確かめる。 pyfltr: allow-comment
-"""
-
 import collections
 import contextlib
 import json
@@ -22,12 +16,9 @@ _Status = Literal["idle", "waiting", "holding", "integrated", "dead"]
 _NAMES = ("lane-01", "lane-02", "lane-03")
 _ACTIVE = ("idle", "waiting", "holding")
 _REQUIRED = ("enter", "integrate", "fail", "block", "fix", "die", "waiting", "holding", "保持と待ちの同時")
-"""性質を確かめるために必ず届くべき操作と状態。届かない検査は、実装が壊れても成功し続ける。  pyfltr: allow-comment"""
 
 
 class _World:
-    """1つの状態から1手順を進める。担当・統合先・報告の状態は、実装が読む判定の結果で表す。  pyfltr: allow-comment"""
-
     def __init__(self, root: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.statuses: dict[str, _Status] = {}
         self.retried: frozenset[str] = frozenset()
@@ -86,7 +77,6 @@ class _World:
         elif operation == "die":
             self.statuses[name] = "dead"
         else:
-            # 直した後に並び直すのは1回までとし、状態の数を有限にする。  pyfltr: allow-comment
             self.retried |= {name}
             self.statuses[name] = "idle"
             if operation == "fail":
@@ -100,7 +90,6 @@ class _World:
 
     def _enter(self, name: str) -> list[str]:
         ahead = integration_turn.enter(self.lanes[name], name)
-        # 並び直した後の順番待ちは、前の`blocked`の報告と直しより新しい。  pyfltr: allow-comment
         self.blocked -= {name}
         self.fixed -= {name}
         if name not in self.order:
@@ -116,7 +105,6 @@ class _World:
         return found
 
     def stuck(self) -> bool:
-        """順番を持つレーンがないのに、先頭の待ちが順番を得られないかを返す。  pyfltr: allow-comment"""
         waiting = [name for name in self.order if self.statuses[name] == "waiting"]
         if not waiting or "holding" in self.statuses.values():
             return False

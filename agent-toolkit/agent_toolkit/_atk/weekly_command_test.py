@@ -69,7 +69,6 @@ def test_generated_units_are_valid_for_systemd(tmp_path, atk_command):
 
 
 def test_both_schedulers_stop_a_run_after_the_same_limit(atk_command):
-    """systemdのoneshotは既定で時間切れが無いため、タスクスケジューラと同じ上限を明示する。  pyfltr: allow-comment"""
     service = weekly_command.systemd_units(atk_command, "/usr/bin:/bin")[f"{weekly_command.UNIT_NAME}.service"]
     assert f"TimeoutStartSec={weekly_command.RUN_LIMIT_HOURS}h\n" in service
     script = weekly_command.windows_register_script(atk_command)

@@ -1,7 +1,3 @@
-"""Claude CLIのturn状態と完了通知の順序を検証する。"""
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import asyncio
 import pathlib
 from types import SimpleNamespace
@@ -37,12 +33,6 @@ async def test_wait_returns_resumed_result_regardless_of_notification_order(
     tmp_path: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """完了通知が待機表明の結果より先に届いても、再開turnの結果を返し待機表明を返さない。
-
-    Stop hookの実行中にバックグラウンドタスクが終わると、完了通知が`ResultMessage`より先に届いて追跡集合が空になる。
-    追跡集合だけで判定すると待機表明を公開し、CLIが続けて開始する再開turnの結果を失う。
-    到着順だけを変えた対照として、完了通知が結果の後に届く順序も同じ結果になることを確かめる。
-    """
     client = ControlledClaudeClient(
         f"claude-order-{notification}-{task_type}-{state_before_init}", report_state=True, state_before_init=state_before_init
     )
@@ -138,11 +128,6 @@ async def test_resumed_turn_is_not_finalized_by_previous_held_deadline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """完了通知で再開したturnの実行中に前の保留期限が到来しても、古い待機表明を公開せず、再開したturnの結果を返す。
-
-    前のturnの保留を残すと、backendの待機ループとMCP層の常駐監視が期限の到来で待機表明を`completed`として公開し、
-    委譲元は再開したturnの作業が終わる前に結果を受け取る。
-    """
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.1)
     client = ControlledClaudeClient("claude-stale-deadline", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
@@ -182,11 +167,6 @@ async def test_previous_held_result_is_released_on_resumed_turn_start(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """完了通知が前の結果より先でも後でも、再開したturnの開始で前の保留を解除し、期限の到来で待機表明を公開しない。
-
-    Stopの処理中に完了通知が先に届くと、CLIは`idle`を報告せずに次のturnを始め、`running`は保留の前に報告済みとなる。
-    この順序では次のturnの開始をモデルの出力で観測するため、`running`だけを契機にすると保留が残る。
-    """
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.1)
     client = ControlledClaudeClient(f"claude-release-{notification}-{task_type}", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):
@@ -222,7 +202,6 @@ async def test_previous_held_result_is_released_on_resumed_turn_start(
 async def test_all_tasks_done_running_then_stream_end_is_distinguishable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """全タスクの完了通知の後、再開turnが出力する前にCLIが終わった場合に、待機表明を通常の完了と区別できるか。"""
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 60.0)
     client = ControlledClaudeClient("claude-all-done-end", report_state=True)
     async with _manager(client, monkeypatch) as (manager, _backend):

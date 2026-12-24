@@ -1,5 +1,3 @@
-"""codex_plugin_manifests試験の共通fixture・入力と補助関数。"""
-
 import contextlib
 import http.server
 import json
@@ -49,7 +47,6 @@ def _basics_plugin_data() -> dict[str, Any]:
 
 @pytest.fixture(name="manifest_root")
 def manifest_root_fixture(tmp_path: Path) -> Path:
-    """同期の入力となるplugin.json、marketplace.jsonなどの最小fixtureを作成する。"""
     plugin = _plugin_data()
     basics = _basics_plugin_data()
     marketplace = {
@@ -140,7 +137,6 @@ def manifest_root_fixture(tmp_path: Path) -> Path:
 
 
 def _install(root: Path) -> bool:
-    """作業ツリーの内容をcommitし、そのcommitから配布物を公開する。変わったかを返す。  pyfltr: allow-comment"""
     git = ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.com", "-c", "commit.gpgsign=false"]
     subprocess.run([*git, "add", "--all", "--", ".", f":!{subject.LOCAL_MARKETPLACE}"], cwd=root, check=True)  # noqa: S603
     subprocess.run(  # noqa: S603
@@ -162,7 +158,6 @@ async def _codex_hooks(codex_home: Path, root: Path, monkeypatch: pytest.MonkeyP
 
 @pytest.fixture(name="proxy_endpoint")
 def _proxy_endpoint() -> Iterator[tuple[str, list[str]]]:
-    """loopbackの専用proxyを試験全体で保持し、失敗時も回収する。"""
     requests: list[str] = []
 
     class ProxyHandler(http.server.BaseHTTPRequestHandler):

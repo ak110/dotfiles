@@ -1,10 +1,3 @@
-"""候補のCI全体から統合までを、統合先ごとに1レーンずつ通す順番を記録する。  pyfltr: allow-comment
-
-記録はGit共通ディレクトリに置き、同じ場所の全作業ツリーで共有する（統合する場所は1台だけである）。
-列の先頭のレーンが順番を持つ。統合先へ入ったこと、`blocked`の報告、候補の直し、担当の終了は、次のレーンが列を読む時に判定するため、
-順番を持つレーンが途中で終わるか、直しと再レビューへ戻っても、返す操作なしで次へ進む。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -39,7 +32,6 @@ class Lane:
 
 
 def current_lane(worktree: pathlib.Path) -> Lane | None:
-    """`worktree`がレーンの作業ツリーなら、その登録を返す。  pyfltr: allow-comment"""
     for entry in lane_records.list_resources()["records"]:
         record = entry["record"]
         if record.get("worktree") == str(worktree) and not lane_records.recovered(record):
@@ -50,7 +42,6 @@ def current_lane(worktree: pathlib.Path) -> Lane | None:
 
 
 def _blocked_after(record_path: pathlib.Path, joined_at: float) -> bool:
-    """列に並んだ後の最後の報告が`blocked`かを返す。  pyfltr: allow-comment"""
     names = map(lane_report.parse_report_name, lane_report.reports_directory(record_path).glob("*.json"))
     reports = [(name[1], name[2]) for name in names if name is not None and name[0] == record_path.stem]
     latest = max(reports, default=(0, ""))
@@ -58,17 +49,14 @@ def _blocked_after(record_path: pathlib.Path, joined_at: float) -> bool:
 
 
 def _fixed_after(worktree: pathlib.Path, head: str) -> bool:
-    """`head`の後に、実行レビューを受け直す直しがcommitされたかを返す。  pyfltr: allow-comment
-
-    手編集のない統合先の取り込みは、レビューを受け直さないため数えない。
-    `remerge`は、取り込みを自動マージの結果と比べる（Git 2.35以降。このスクリプトは統合する場所だけで動く）。
+    """`remerge`は、取り込みを自動マージの結果と比べる（Git 2.35以降。このスクリプトは統合する場所だけで動く）。
+    pyfltr: allow-comment(外部制約)
     """
     argv = ["log", "--first-parent", "--diff-merges=remerge", "--format=", "--name-only", f"{head}..HEAD"]
     return bool(git.output(argv, worktree).strip())
 
 
 def _ended(ticket: dict[str, Any], lane: Lane) -> str | None:
-    """この順番待ちが終わっていれば理由を返す。自分の順番待ちでは担当の稼働を問わない。  pyfltr: allow-comment"""
     path = pathlib.Path(ticket["record"])
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -115,7 +103,6 @@ def _close(state: dict[str, list[dict[str, Any]]], ticket: dict[str, Any], reaso
 
 
 def enter(lane: Lane, head: str) -> int:
-    """列に並び、前にいるレーンの数を返す。0なら順番を持つ。候補を直すまで位置を保つ。  pyfltr: allow-comment"""
     with _state(lane) as state:
         queue = state["queue"]
         for ticket in list(queue):
@@ -134,7 +121,6 @@ def enter(lane: Lane, head: str) -> int:
 
 
 def leave(lane: Lane, reason: str) -> None:
-    """順番を次のレーンへ返す。並んでいなければ何もしない。  pyfltr: allow-comment"""
     with _state(lane) as state:
         for ticket in [ticket for ticket in state["queue"] if ticket["record"] == str(lane.record_path)]:
             _close(state, ticket, reason)

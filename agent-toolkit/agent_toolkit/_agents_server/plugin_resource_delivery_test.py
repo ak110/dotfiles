@@ -32,7 +32,6 @@ from agent_toolkit._testing.agents_server_support import FakeBackend, install_ba
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 _ENGINES = ("claude", "codex", "agy", "opencode")
-# 試験用のagent-basicsの資料。実在のスキルとは無関係な架空の配置にし、実際のスキルの移動から切り離す。
 _MATERIAL_SKILL = "skills/sample-standards/SKILL.md"
 _REQUIRED_MATERIAL = "skills/sample-standards/references/required.md"
 _CANDIDATES = {

@@ -1,9 +1,3 @@
-"""live testの入力が要求するツールを、起動区分ごとのClaude起動設定と比べる課金不要の契約テスト。
-
-live testは通常のpytestから`live_agents`で除外されるため、入力と起動設定の不整合を実backendなしで検出する。
-許可ツールの一覧は`claude._build_options`が生成するSDKオプションから読み、テスト側へ複製しない。
-"""
-
 import os
 import pathlib
 import re
@@ -53,10 +47,6 @@ def test_live_inputs_require_only_tools_the_launch_exposes(live_input: live.Live
 
 @pytest.mark.parametrize("live_input", _LIVE_INPUTS)
 def test_live_input_texts_name_only_declared_tools(live_input: live.LiveInput) -> None:
-    """入力本文が名指しする組込ツールは、宣言した要求ツールに含まれる。
-
-    本文だけを変えて能力外の操作を要求した場合も、宣言との不一致として失敗させる。
-    """
     named = {name for text in live_input.texts for name in re.findall(r"([A-Z][A-Za-z]*)ツール", text)}
     assert named <= live_input.required_tools
 

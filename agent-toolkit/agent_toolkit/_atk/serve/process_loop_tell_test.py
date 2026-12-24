@@ -1,8 +1,3 @@
-"""process-loop画面の「伝言を送る」が、`tell`と同じ伝言を共有の受付へ保存し、配達の状態を示すことを確かめる。
-
-private-notesは、bareのremoteを共有する一時の複製で模す。  pyfltr: allow-comment
-"""
-
 import json
 import pathlib
 import time
@@ -37,10 +32,6 @@ def _saved(notes: pathlib.Path) -> list[dict[str, object]]:
 async def test_screen_message_has_the_shape_of_tell_and_is_pushed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, keep: bool
 ) -> None:
-    """依頼文をユーザーの指示の欄へそのまま入れ、送信の時刻を発話の時刻にし、選んだ時だけ解除まで守る指示にする。
-
-    委譲先の会話の環境変数を持つプロセスでも、画面からの送信はCLIの委譲先の拒否に当たらない。  pyfltr: allow-comment
-    """
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     notes = clone(tmp_path, "serve")
     before = time.time()
@@ -56,7 +47,6 @@ async def test_screen_message_has_the_shape_of_tell_and_is_pushed(
     assert isinstance(said_at, float) and before <= said_at <= time.time() + 1
     assert record.get("keep", False) is keep
     assert body["id"] == message_box.ident_of(next(iter(message_box.read_messages(notes))), record)
-    # pyfltr: allow-comment CLIと同じ受付へpush済みで、別のホストの複製からも同じ伝言を取得できる。
     seen = message_box.status(clone(tmp_path, "other"), body["id"])
     assert seen.record == record and not seen.marks
 
@@ -69,7 +59,6 @@ async def test_status_shows_undelivered_then_the_first_delivery_mark(tmp_path: p
     response = await client.get(f"/api/process-loop/tell/{sent['id']}")
     assert response.status_code == 200
     assert (await response.get_json())["state"] == "undelivered"
-    # pyfltr: allow-comment 別のホストのスーパーバイザーが配達の印をpushした後は、配達の印のホストと時刻を示す。
     assert message_box.claim(clone(tmp_path, "euryale"), "supervisor-1", now=NOW) is not None
     body = await (await client.get(f"/api/process-loop/tell/{sent['id']}")).get_json()
     assert body["state"] == "delivered", body
@@ -104,7 +93,6 @@ async def test_rejected_requests_save_nothing(tmp_path: pathlib.Path, kwargs: di
 
 @pytest.mark.asyncio
 async def test_status_shows_withdrawn_and_reports_an_unreachable_remote(tmp_path: pathlib.Path) -> None:
-    """配達の前に解除した伝言は取り下げと示し、private-notesを取得できない照会は失敗を返す。  pyfltr: allow-comment"""
     notes = clone(tmp_path, "serve")
     client = _client(notes)
     sent = await (await client.post("/api/process-loop/tell", json={"text": "指示A", "keep": True})).get_json()

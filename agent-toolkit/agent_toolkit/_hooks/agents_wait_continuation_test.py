@@ -1,5 +1,3 @@
-"""観測の試みの後に残る待機を、登録・公開Post・公開Stopへ接続する。"""
-
 import json
 
 import pytest
@@ -44,7 +42,6 @@ def test_wait_result_keeps_running_target_until_continuation_is_owned(monkeypatc
     assert isinstance(reason, str)
     assert remote in reason and "現在有効な待機" in reason and "atk agents wait" in reason
 
-    # CLIの待機所有権があれば、同じ登録・観測履歴でも警告しない。
     lock_path = shared_layout.status_directory(root) / "wait-locks" / "root.json.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("w+b") as stream:

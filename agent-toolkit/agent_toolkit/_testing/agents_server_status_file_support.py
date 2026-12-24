@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import datetime
 import json
@@ -19,18 +18,14 @@ from agent_toolkit._testing.agents_server_support import FakeBackend
 
 
 async def _wait_now(manager: server_manager.AgentsServerManager) -> dict[str, typing.Any]:
-    """待機せずに現在の終了状態を返すwaitを発行する。"""
     return await manager_conversation.wait(manager, once=True)
 
 
 class _WindowsAccessDenied(PermissionError):
-    """Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。"""
-
     winerror = 5
 
 
 def _completed_with_retention_deadline(session_id: str, tmp_path: pathlib.Path, *, turn_seq: int = 0) -> state.SessionState:
-    """完了した結果を持ち、0.03秒後に保持期限へ達するsessionを返す。"""
     session = state.SessionState(session_id, str(tmp_path), announced=True, turn_seq=turn_seq)
     session.status = "completed"
     session.agent_message = "完了"
@@ -194,8 +189,6 @@ class _DelayedUnavailableStatusBackend(_FakeStatusBackend):
 
 
 class _ReplaceRefusal:
-    """指定先への置換だけを、Windowsの継続するアクセス拒否として共通保存の置換段階で失敗させる。"""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch, destination: pathlib.Path) -> None:
         self.destination = destination
         self.active = True
@@ -216,7 +209,6 @@ async def _until(condition: typing.Callable[[], bool]) -> None:
 
 
 def _replace_failure_logged(log_text: str, destination: pathlib.Path) -> bool:
-    """置換元の一時ファイルと置換先を、同じ失敗の診断として読めるかを返す。"""
     source = f"'{destination.parent}/.{destination.name}."
     return f"{source}" in log_text and f".tmp' -> '{destination}'" in log_text
 

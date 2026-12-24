@@ -31,8 +31,6 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
 
 @pytest.fixture(name="run")
 def _run(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Run:
-    """今のオーケストレーターの会話から`atk wi process-loop`を実行する。  pyfltr: allow-comment"""
-
     def run(*argv: str, session: str = "first", code: int = 0) -> str:
         runner.root().mkdir(parents=True, exist_ok=True)
         (runner.root() / "state.json").write_text(json.dumps({"orchestrator": session, "supervisor_id": "sup"}))
@@ -72,11 +70,10 @@ def _change(notes: pathlib.Path, name: str, old: str, new: str) -> None:
 
 
 def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:
-    """後任の表に前任の判断が載り、読んだ後の本文の変更だけが「変」になる。  pyfltr: allow-comment"""
     same, metadata_only, before_record, after_record, fresh = map(_name, range(1, 6))
     for name in (same, metadata_only, before_record, after_record):
         _write_awi_file(notes, name, body=f"# 表題{name}\n\n本文")
-    assert run("candidates").count("〔新〕") == 1 + 1 + 4  # 凡例、件数、4行  # pyfltr: allow-comment
+    assert run("candidates").count("〔新〕") == 1 + 1 + 4
 
     _change(notes, before_record, "本文", "読んだ後の追記")
     _judge(run, tmp_path, dict.fromkeys((same, metadata_only, before_record, after_record), "lane-02の統合の後"))
@@ -128,7 +125,6 @@ def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: 
 def test_ended_delegates_under_the_supervisor_are_resumed(
     notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """この場所のスーパーバイザーが引き継ぐ、終わった担当のWIだけを再開に数える。  pyfltr: allow-comment"""
     resolution = session_registry.Resolution
     states = {
         "ended": session_registry.SessionResolution(resolution.TERMINAL),
@@ -163,7 +159,6 @@ def test_ended_delegates_under_the_supervisor_are_resumed(
 
 
 def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:
-    """表題を省いた候補も、判断とファイル名は既定の表に残る。  pyfltr: allow-comment"""
     names = [_name(number) for number in range(1, selection.OLDEST_LIMIT + 5)]
     for name in names:
         _write_awi_file(notes, name)
@@ -204,7 +199,6 @@ def test_later_tables_in_a_conversation_show_changes_and_the_oldest(
 def test_judgment_is_reviewed_when_the_prerequisite_starts_or_ends(
     tmp_path: pathlib.Path, notes: pathlib.Path, run: Run
 ) -> None:
-    """先行が処理中になるか終わると、本文が同じでも判断し直す対象として出す。  pyfltr: allow-comment"""
     first, second, waiting = map(_name, range(1, 4))
     for name in (first, second, waiting):
         _write_awi_file(notes, name)
@@ -224,7 +218,6 @@ def test_judgment_is_reviewed_when_the_prerequisite_starts_or_ends(
 
 
 def test_full_table_of_a_hundred_judged_candidates_is_printed(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:
-    """上限の長さの判断が付いた100件でも、保存先だけの出力に替わらない。  pyfltr: allow-comment"""
     names = [_name(number) for number in range(1, 101)]
     for name in names:
         _write_awi_file(notes, name, body="# " + "題" * 60 + "\n\n本文")
@@ -315,7 +308,6 @@ def test_marked_awi_is_listed_after_the_rest_and_counted_as_unassigned(
     table = run("candidates")
     assert _listed(table) == [normal, minor]
     assert "未割当2件\n" in table
-    # 印を付けただけでは、判断を見直す〔変〕にしない。  pyfltr: allow-comment
     assert " low 軽い不具合 〔済〕" in _line(table, minor)
     assert "low" not in _line(table, normal)
 
@@ -590,7 +582,6 @@ def test_selection_never_revives_a_deleted_ordinary_judgment_after_mixed_interru
 
 
 def _next(table: str) -> list[str]:
-    """`## 次の割り当て`のコマンドを、`atk`に渡す引数にして返す。  pyfltr: allow-comment"""
     return shlex.split(next(line for line in table.splitlines() if line.startswith("atk lane create ")))[1:]
 
 
@@ -601,7 +592,6 @@ def _wis(argv: list[str]) -> list[str]:
 def test_the_shown_command_assigns_the_oldest_repository_and_then_the_next(
     tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """候補が交互に登録されていても、示されたコマンドの実行で、最も古いWIの側から割り当たる。  pyfltr: allow-comment"""
     monkeypatch.setattr(judgment, "lane_wis", _REAL_LANE_WIS)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
@@ -663,7 +653,6 @@ def test_the_shown_command_succeeds_while_a_lane_is_integrating_or_being_edited(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """追加を断られるレーンを示し続けると、着手できるWIが残る。  pyfltr: allow-comment"""
     monkeypatch.setattr(judgment, "lane_wis", _REAL_LANE_WIS)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")

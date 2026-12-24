@@ -1,10 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""ランダムバイト列のファイルを生成する (C# randfile の Python 移植)。
-
-セキュリティ用途ではないが、`secrets.token_bytes` を使うことで低エントロピーな
-シードで固定されない非決定論的な結果を得る。サイズが大きい場合は 1 MiB ずつ
-ストリーミング書き込みする。
-"""
 
 import argparse
 import pathlib

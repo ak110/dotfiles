@@ -1,5 +1,3 @@
-"""統合でのWIの扱いを決める規則が、誤りやすい入力で推測の採用をしないことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse

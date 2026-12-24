@@ -1,5 +1,3 @@
-"""管理サービスを通さずに、MCPと`atk agents`のツールから担当を起動・操作する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,7 +44,6 @@ def _conversation_id(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) ->
 
 @contextlib.asynccontextmanager
 async def _tools(tmp_path: pathlib.Path, **environment: str) -> AsyncGenerator[direct.Tools]:
-    """1つのMCP接続か、1回の`atk agents`。  pyfltr: allow-comment"""
     kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID")}
     tools = direct.Tools(runtime_environment.CallerContext(kept | environment, tmp_path))
     try:
@@ -95,7 +92,6 @@ async def test_an_agent_outlives_the_connection_that_started_it(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("conversation_id")
 async def test_an_accepted_start_is_listed_before_anyone_runs_it(place: Place, tmp_path: pathlib.Path) -> None:
-    """応答を失った呼び出し元は、一覧を見て、同じ依頼を出し直すかを決める。  pyfltr: allow-comment"""
     place.takes = False
     async with _tools(tmp_path) as first, _tools(tmp_path) as second:
         start = asyncio.create_task(_call(first, "start", **_launch(tmp_path)))
@@ -112,7 +108,6 @@ async def test_an_accepted_start_is_listed_before_anyone_runs_it(place: Place, t
 async def test_a_submitted_start_is_answered_by_another_process(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """同時に始まる期間配分の見直しは別のプロセスで動き、起動の要求IDを使わない。  pyfltr: allow-comment"""
     spawned: list[tuple[str, ...]] = []
     monkeypatch.setattr(usage_control, "review_due", lambda: True)
     monkeypatch.setattr(steward, "spawn", lambda *arguments, **_options: spawned.append(arguments))
@@ -121,7 +116,6 @@ async def test_a_submitted_start_is_answered_by_another_process(
         submit = {"request_id": request_id, "arguments": _launch(tmp_path)}
         accepted = await first.call(None, CallToolRequestParams(name="start_submit", arguments=submit))
         assert isinstance(accepted, CallToolResult) and not accepted.is_error, accepted
-    # 受け付けたプロセスは、もう終わっている。  # pyfltr: allow-comment
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: False)
     async with _tools(tmp_path) as second:
         while True:
@@ -141,7 +135,6 @@ async def test_a_submitted_start_is_answered_by_another_process(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("conversation_id")
 async def test_a_submitted_start_takes_the_same_arguments_as_start(place: Place, tmp_path: pathlib.Path) -> None:
-    """配列と数値の入力も、省いた作業ディレクトリも、`start`と同じに扱う。  pyfltr: allow-comment"""
     arguments = {"role": "explore", "prompt": _REQUEST, "step": HAIKU, "params": {"対象": ["一", "二"], "回": 2, "無": None}}
     async with _tools(tmp_path) as tools:
         started = await _call(tools, "start", **arguments)
@@ -156,7 +149,6 @@ async def test_a_submitted_start_takes_the_same_arguments_as_start(place: Place,
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("conversation_id")
 async def test_a_start_nobody_takes_is_refused(place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """始められない時は、管理サービスへ回さずに理由を示して断る。  pyfltr: allow-comment"""
     place.takes = False
     monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.05)
     async with _tools(tmp_path) as tools:
@@ -172,7 +164,6 @@ async def test_a_start_nobody_takes_is_refused(place: Place, tmp_path: pathlib.P
 async def test_a_new_conversation_takes_over_the_agents_of_an_ended_one(
     conversation_id: str, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, finished: bool, named: bool
 ) -> None:
-    """引き取る前に終わった担当の結果も、引き取った後に終わる担当の結果も、引き取った側へ1回だけ届く。  pyfltr: allow-comment"""
     activity = {"status": "稼働中"}
     monkeypatch.setattr(session_activity, "root_activity", lambda _session_id, **_options: activity)
     successor = str(uuid.uuid4())
@@ -212,7 +203,6 @@ def _conversation_of(agent_id: str) -> str:
 
 
 def _agent_environment(agent_id: str) -> dict[str, str]:
-    """担当の会話の中で動くツールの環境。  pyfltr: allow-comment"""
     return {
         agents_db.AGENT_ENV: agent_id,
         "CLAUDE_CODE_SESSION_ID": _conversation_of(agent_id),
@@ -226,7 +216,6 @@ def _agent_environment(agent_id: str) -> dict[str, str]:
 async def test_another_agent_takes_over_the_children_of_an_ended_agent(
     place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, known: str
 ) -> None:
-    """2026-12-24、終わった担当を前任にした引き取りが、終わりを確認できないとして必ず断られた。  pyfltr: allow-comment"""
     async with _tools(tmp_path) as tools:
         former = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
         successor = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
@@ -262,7 +251,6 @@ async def test_another_agent_takes_over_the_children_of_an_ended_agent(
 async def test_one_connection_keeps_the_conversations_of_codex_apart(
     conversation_id: str, place: Place, tmp_path: pathlib.Path
 ) -> None:
-    """Codexは1つの接続で、会話ごとに違う`threadId`を付けて呼ぶ。  pyfltr: allow-comment"""
     del conversation_id, place
     async with _tools(tmp_path, CLAUDE_CODE_SESSION_ID="") as tools:
 

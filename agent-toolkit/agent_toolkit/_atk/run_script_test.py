@@ -83,7 +83,6 @@ def test_public_multi_turn_trials_prepares_and_grades_saved_artifacts(
 def test_public_multi_turn_trials_execution_failure_has_retry_action(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, termination: str, errors: list[str]
 ) -> None:
-    """単独試行の障害診断から同一条件の再試行まで、公開gradeと保存結果で確認する。"""
     trial = json.loads(
         (run_script.PLUGIN_ROOT / "skills/atk-mode/fixtures/multi-turn/verification_status/private/trial.json").read_text(
             encoding="utf-8"
@@ -342,8 +341,6 @@ def test_unregistered_script_lists_registered_names() -> None:
 def test_string_system_exit_is_reported_as_failure_with_next_action(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """scriptが文字列で終了した場合は失敗行と、再実行と受理形式の確認を示す次の操作の行で包む。"""
-
     def exit_with_message(_target: str, *, run_name: str) -> None:
         del run_name
         raise SystemExit("入力ファイルが無い")

@@ -1,5 +1,3 @@
-"""監査表のために、応答がすべて期間より前の記録から必要な行だけを読む。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -15,12 +13,6 @@ _ASSISTANT = re.compile(rb'"type"\s*:\s*"assistant"')
 
 
 def historical_records(path: pathlib.Path, runtime: str, since: datetime.datetime, *, lane: bool) -> list[_Record] | None:
-    """費用の候補行を調べ、期間内や時刻不明の応答があれば、按分と重複判定のため全履歴の読取に戻す。
-
-    作成時刻が分からない担当では応答がないと欠測になるため、期間外の応答も1件残す。
-    レーンの統合とWIへの言及は、費用の帰属を決めるのに使う。
-    pyfltr: allow-comment
-    """
     result = []
     sampled = False
     try:

@@ -1,5 +1,3 @@
-"""待機CLIの中断時診断を検証する。"""
-
 import json
 import pathlib
 
@@ -21,7 +19,6 @@ def test_wait_absent_reports_interrupted_diagnostics(
     wait_environment: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """所有者消失の中断で待機対象を解放した終了コード10の診断は、対象の中断turnと終了診断への参照を返す。"""
     state_root = wait_environment.parents[2]
     diagnostics_path = logging_config.instance_path(_STOPPED_SERVER, state_root)
     logging_config.append_instance_event(diagnostics_path, writer="launcher", event="process_exited", returncode=-15)
@@ -66,7 +63,6 @@ async def test_wait_returns_stopped_interruption_diagnostics(
         manager.sessions[session_id] = running
         running.touch()
 
-        # 更新の前の版の管理サービスが、止まる時に残した記録と同じ形にする。  # pyfltr: allow-comment
         running.status = "interrupted"
         running.error = result_projection.interruption_error(
             session_registry.OWNER_SERVER_STOPPED, server_instance=instance.instance_id, turn_seq=1

@@ -1,10 +1,7 @@
-r"""Windowsのtokenの昇格の判定と、同じユーザーの通常のプロセスが読めないACLから継承するACLへの復元。
-
-従来の状態ディレクトリ作成処理はWindowsでも`mkdir(mode=0o700)`と`tempfile.mkdtemp`で状態ディレクトリを作成し、
+r"""従来の状態ディレクトリ作成処理はWindowsでも`mkdir(mode=0o700)`と`tempfile.mkdtemp`で状態ディレクトリを作成し、
 `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)`の保護付きDACLを付けた（`private_directory`の説明を参照）。
-配下へ昇格したプロセスが書いたファイルは所有者が`BUILTIN\Administrators`になり、同じユーザーの非昇格のプロセスが読めない。
-手作業の復旧などで、SYSTEMとAdministratorsだけを許す保護付きのACLになった項目も同じく読めない。
-`restore_inheritance`は、それらの項目を親から継承するACLへ戻し、配下へ継承をやり直させる。
+配下へ昇格したプロセスが書いたファイルは所有者が`BUILTIN\Administrators`になり、同じユーザーの非昇格のプロセ
+スが読めない。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -23,7 +20,6 @@ from collections.abc import Callable, Generator
 from ctypes import wintypes
 from typing import Any, NamedTuple
 
-# Windows専用属性はLinuxの型情報にないため、OS境界内で動的に解決する。
 _windows: Any = ctypes
 
 _LEGACY_OWNER_RIGHTS_ACE = "(A;OICI;FA;;;OW)"
@@ -34,7 +30,7 @@ _LEGACY_OWNER_RIGHTS_ACE = "(A;OICI;FA;;;OW)"
 root内の継承は保護付きのディレクトリを戻すとOSが計算し直し、root外の親から継承したACEはroot内の操作では変わらず、
 毎回の走査で全配下を対象と誤認するためである。
 OSが記録したACLでは継承したACEにも`ID`が付かない場合があり（2026-11-19にsthenoで観測）、
-`ID`の有無では継承したACEと区別できない。
+`ID`の有無では継承したACEと区別できない。 pyfltr: allow-comment(判断の理由)
 """
 _PROTECTED_DACL = "D:P"
 _ADMINISTRATORS = "S-1-5-32-544"
@@ -43,7 +39,6 @@ _OWNER_SECURITY_INFORMATION = 0x1
 _GROUP_SECURITY_INFORMATION = 0x2
 _DACL_SECURITY_INFORMATION = 0x4
 _ACCESS_CHECK_INFORMATION = _OWNER_SECURITY_INFORMATION | _GROUP_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION
-"""`AccessCheck`は所有者とグループを含むセキュリティ記述子を要する。"""
 _UNPROTECTED_DACL_SECURITY_INFORMATION = 0x20000000
 _SDDL_REVISION_1 = 1
 _ACL_REVISION = 2
@@ -77,10 +72,8 @@ _FILE_STANDARD_INFO = 1
 _UAC_POLICY_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
 _BUILTIN_ADMINISTRATOR_RID = "-500"
 _SCAN_WORKERS = 8
-"""ACLを読むスレッドの数。
-
-sthenoの約12万項目の判定は、1スレッドの10.8秒が8スレッドで3.7秒になった（4スレッドで3.9秒、16スレッドで4.1秒）。
-残りは項目ごとのPythonの処理がGILを取り合う時間である。
+"""sthenoの約12万項目の判定は、1スレッドの10.8秒が8スレッドで3.7秒になった（4スレッドで3.9秒、16スレッドで4.1秒）。
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -136,9 +129,7 @@ _FILE_MAPPING = _GenericMapping(_FILE_GENERIC_READ, _FILE_GENERIC_WRITE, _FILE_G
 @dataclasses.dataclass(frozen=True)
 class InheritanceRepair:
     restored: tuple[pathlib.Path, ...] = ()
-    """継承するACLへ戻した項目。"""
     blocked: tuple[tuple[pathlib.Path, str], ...] = ()
-    """継承するACLへ戻せない項目、戻しても通常のプロセスが読めない項目、一覧を取れないディレクトリと、その理由。"""
 
 
 @functools.cache
@@ -237,7 +228,6 @@ def _error(code: int, path: pathlib.Path | str) -> OSError:
 
 
 def _native(path: pathlib.Path | str) -> str:
-    r"""MAX_PATHを超える深い配下も扱えるよう、ローカルの絶対パスへ`\\?\`を付ける。"""
     text = os.path.abspath(path)
     return text if text.startswith("\\\\") else "\\\\?\\" + text
 
@@ -255,7 +245,6 @@ def _process_token() -> Generator[Any]:
 
 
 def is_elevated() -> bool:
-    """Windowsで管理者として昇格したtokenで実行中かを返す。Windows以外では偽を返す。"""
     if os.name != "nt":
         return False
     advapi, _ = _api()
@@ -288,12 +277,10 @@ def user_sid() -> str:
 
 
 def is_elevated_above_user_processes() -> bool:
-    """同じユーザーの通常のプロセスが非昇格で動くWindowsで、昇格したtokenで実行中かを返す。Windows以外では偽を返す。
-
-    UACの管理者承認モードでは、同じユーザーの通常のプロセスは非昇格のtokenで動き、昇格したプロセスを開けない。
-    UACが無効な環境と、承認モードを適用しない組み込みAdministrator（GitHub ActionsのWindows runner）では、
-    通常のプロセスも昇格したtokenで動く。
+    """UACが無効な環境と、承認モードを適用しない組み込みAdministrator（GitHub ActionsのWindows runner）では、通常のプロ
+    セスも昇格したtokenで動く。
     SSHのログオンのtokenの種類から通常のプロセスの昇格を判別できるかは確かめていないため、UACのポリシーから判定する。
+    pyfltr: allow-comment(外部制約)
     """
     if sys.platform != "win32" or not is_elevated():
         return False
@@ -354,7 +341,6 @@ def _handle_descriptor(handle: Any, native: str) -> bytes:
 
 
 def create_user_only_file(path: pathlib.Path) -> int:
-    """書き込みより先に、同じハンドルで作成時のDACLを確かめる。pyfltr: allow-comment"""
     if sys.platform != "win32":
         raise NotImplementedError("Windowsのファイル作成時ACLが必要です")
     import msvcrt
@@ -390,10 +376,6 @@ def create_user_only_file(path: pathlib.Path) -> int:
 
 
 def dacl_sddl(path: pathlib.Path | str) -> str:
-    """対象のDACLをSDDLで返す。READ_CONTROLを持たないtokenでは`PermissionError`を送出する。
-
-    継承したACEには、OSの記録に無くても親と比べて`ID`を補う。
-    """
     advapi, kernel = _api()
     descriptor = ctypes.c_void_p()
     status = advapi.GetNamedSecurityInfoW(
@@ -409,12 +391,6 @@ def dacl_sddl(path: pathlib.Path | str) -> str:
 
 @contextlib.contextmanager
 def _user_token() -> Generator[Any]:
-    """同じユーザーの通常のプロセスとして`AccessCheck`へ渡すtokenを返す。
-
-    偽装中のスレッドでは偽装したtokenを基にする。
-    UACで通常のプロセスが非昇格で動く環境の昇格した実行では、Administratorsを拒否専用にして非昇格のtokenに近づける。
-    整合性レベルとAdministrators以外の管理者向けのグループは昇格したままだが、読取の判定に使うACLがそれらを名指しすることはない。
-    """
     advapi, kernel = _api()
     access = _TOKEN_QUERY | _TOKEN_DUPLICATE
     tokens: list[Any] = []
@@ -508,7 +484,6 @@ class _UserAccess:
 
 class _Entry(NamedTuple):
     native: str
-    """`_native`で作った走査用のパス。走査の大半を占める判定では`pathlib.Path`を作らない。"""
     is_directory: bool
     verdict: _Verdict
 
@@ -518,11 +493,10 @@ class _Entry(NamedTuple):
 
 
 def _open_for_acl(native: str) -> Any:
-    """項目自身をリンクとjunctionをたどらずに開き、READ_CONTROL・WRITE_DAC・FILE_READ_ATTRIBUTESだけを持つハンドルを返す。
-
-    `CreateFileW`は要求へSYNCHRONIZEを加えるため（`FILE_FLAG_OVERLAPPED`を付けても同じ）、
-    所有者の暗黙の権限（READ_CONTROLとWRITE_DAC）だけを持つ非昇格のプロセスは開けない。
-    FILE_READ_ATTRIBUTESは、項目のACLが許可しなくても親ディレクトリを列挙できる呼出元に許可された（WindowsのCIで観測）。
+    """`CreateFileW`は要求へSYNCHRONIZEを加えるため（`FILE_FLAG_OVERLAPPED`を付けても同じ）、所有者の暗黙の権限（
+    READ_CONTROLとWRITE_DAC）だけを持つ非昇格のプロセスは開けない。
+    FILE_READ_ATTRIBUTESは、項目のACLが許可しなくても親ディレクトリを列挙できる呼出元に許可された（Windowsの
+    CIで観測）。 pyfltr: allow-comment(外部制約)
     """
     path = "\\??\\" + (native[4:] if native.startswith("\\\\?\\") else "UNC" + native[1:])
     buffer = ctypes.create_unicode_buffer(path)
@@ -630,19 +604,6 @@ def _inspect_directory(native: str, access: _UserAccess) -> list[_Entry] | OSErr
 
 
 def restore_inheritance(root: pathlib.Path | str) -> InheritanceRepair:
-    """root配下（root自身を含む）の、同じユーザーの通常のプロセスが読めない項目を継承するACLへ戻す。
-
-    保護付きDACLへOWNER RIGHTSのACEを明示したディレクトリも、配下の読取を所有者に依存させるため戻す。
-    通常のプロセスは、非昇格の実行では実行中のtokenで、UACで通常のプロセスが非昇格で動く環境の昇格した実行では
-    Administratorsを拒否専用にしたtokenで表す。
-    所有者は暗黙にDACLを読み書きできるため、所有者がユーザーの項目は非昇格の実行でも戻せる。
-    実行中のtokenで戻せない項目（非昇格の実行での所有者がAdministratorsの項目など）は変更せず、
-    理由とともに`blocked`へ返して配下へは進まない。
-    戻しても通常のプロセスが読めない項目（親から継承するACEがユーザーに許可しない場合）は、戻したうえで`blocked`へ返す。
-    各階層のACLを並行して読み、変更は親から順に呼出元のスレッドで行う。
-    リンクとjunctionはたどらない。何度実行しても、戻せる範囲を戻した同じ状態に収束する。
-    Windows以外では何もしない。
-    """
     if os.name != "nt":
         return InheritanceRepair()
     restored: list[pathlib.Path] = []

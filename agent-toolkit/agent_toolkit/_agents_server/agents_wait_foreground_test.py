@@ -1,5 +1,3 @@
-"""背景無効のCLI待機の期限と次回の結果回収を確認する。"""
-
 import json
 import os
 

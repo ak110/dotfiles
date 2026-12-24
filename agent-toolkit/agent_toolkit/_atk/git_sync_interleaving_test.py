@@ -1,15 +1,3 @@
-"""private-notesのGit同期を、並行する実行主体の操作の順序を全て列挙して確かめる（有界の網羅検査）。
-
-実際の`wi.sync`・`git_sync`のコードと実Gitを使い、各実行主体を1つのスレッドで動かして、
-共有する資源（remoteのbareリポジトリ、複数の主体が使う作業コピー）へのGitの起動とロックの取得の直前で止める。
-止めた主体のうち1つずつを進め、選び方の全ての組み合わせを深さ優先で再実行して列挙する。
-1回のGitの起動を分割できない1手順とみなす。共有しない作業コピーへの操作は他の主体の操作と順序を入れ替えても
-結果が変わらないため、止めずに続けて実行する。順序を入れ替えても結果が同じ操作の組（別の資源への操作、
-remoteの読取同士）はsleep setで1通りだけ実行する。
-
-対応表、性質、探索の上限、前提、版の記録と実行コマンドは`.claude/skills/git-sync-interleavings/SKILL.md`にある。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -56,7 +44,6 @@ def _base_content(number: int) -> str:
 
 
 def _closed_content(number: int) -> str:
-    """閉じて30日を過ぎ、退避の対象になる項目。  pyfltr: allow-comment"""
     return (
         "---\ntype: awi\ntarget_repo: github.com/owner/repo\nadopted_at: '2026-11-01T00:00:00Z'\nstate: adopted\n---\n"
         f"# 項目{number}\n"
@@ -64,10 +51,6 @@ def _closed_content(number: int) -> str:
 
 
 def _merged_contents(updates: tuple[_Update, ...]) -> set[str]:
-    """片方の状態の変更と、もう片方の期限の設定と追記を合成した内容。どちらが先に届いたかでキーの順が変わる。
-
-    pyfltr: allow-comment
-    """
     return {
         f"---\nstate: processing\n{first}\n{second}\n---\n{_appended_body(update.entry, update.actor)}"
         for update in updates
@@ -92,13 +75,8 @@ class _Update:
     entry: int
     local_only: bool = False
     via_atk: bool = True
-    """偽なら`atk`を使わない別ホストのcommit（取得・commit・pushを1手順で行う）。"""
     kind: Literal["state", "append", "attach", "archive", "reopen"] = "state"
     first_seq: int | None = None
-    """指定すると、項目を書き換えず、同じ秒の新しいWIをこの連番から追加する。
-
-    pyfltr: allow-comment
-    """
 
     @property
     def path(self) -> str:
@@ -123,11 +101,9 @@ class _Scenario:
     name: str
     updates: tuple[_Update, ...]
     conflict: bool
-    """真なら2つの主体が同じ項目を別の内容へ更新する（性質2）。偽なら全て別の項目（性質1）。"""
     worker_clone: str | None = None
     periodic: bool = False
     archived: bool = False
-    """真なら、全ての項目が始めから台帳へ退避されている。  pyfltr: allow-comment"""
 
     @property
     def base_files(self) -> dict[str, str]:
@@ -307,8 +283,6 @@ def _worker_files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
 
 @pytest.fixture
 def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    """製品コードのGitの起動とロックの取得を、探索中の実行の手順として止められるようにする。"""
-
     def timed(command: list[str], kwargs: dict[str, Any]) -> subprocess.CompletedProcess[bytes]:
         started = time.monotonic()
         result = subprocess.run(command, **kwargs)  # noqa: PLW1510
@@ -406,7 +380,6 @@ def _remote_commit(repositories: _Repositories, run: _Run, update: _Update) -> s
 
 
 def _atk_update(repositories: _Repositories, run: _Run, update: _Update) -> str:
-    """WIの状態遷移（`transitions.py`）と同じ排他区間で、1つの項目を書き換えてcommitとpushを行う。"""
     clone = repositories.path(update.clone)
     if update.kind == "archive":
         return "archived" if archive_writer.run(clone, _ARCHIVED_AT) else "not-archived"
@@ -429,7 +402,6 @@ def _atk_update(repositories: _Repositories, run: _Run, update: _Update) -> str:
         else:
             (clone / path).write_text(update.content, encoding="utf-8")
         mutation.commit(f"chore: update by {update.actor}", paths)
-    # ローカル保存の成功を遠隔への到達と区別する。到達を条件にすると非同期化の契約に反する。  # pyfltr: allow-comment
     if update.local_only:
         return "local"
     return "deferred" if git_sync.push_was_deferred(clone) else "ok"
@@ -464,7 +436,6 @@ def _blob_id(content: str) -> str:
 
 
 def _kept(update: _Update, scenario: _Scenario, blobs: set[str]) -> bool:
-    """更新の内容が、そのままか合成した形で残っているか。  pyfltr: allow-comment"""
     merged = _merged_contents(tuple(other for other in scenario.updates if other.path == update.path))
     return any(_blob_id(content) in blobs for content in (update.content, *merged))
 
@@ -484,7 +455,6 @@ class _Verdict:
     outcomes: dict[str, str]
     end_state: str = ""
     content_conflict: bool = False
-    """2つ以上の主体が、同じ項目を他の主体の更新を見ずに変更前の本文から書き換えてcommitしたか。"""
     violations: dict[str, list[str]] = dataclasses.field(default_factory=dict)
 
     def violate(self, prop: str, message: str) -> None:
@@ -492,11 +462,6 @@ class _Verdict:
 
 
 def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verdict:
-    """全ての主体が終わった状態と、その後の同期の結果を性質と照らす。
-
-    受理した更新は、主体のcommitが成功した更新（`atk`を使わない別ホストは操作が終わった更新）とする。
-    受理する前に失敗を返した操作は、失敗が呼び出し元へ届くため、更新が残らないことだけを確かめる。
-    """
     verdict = _Verdict(list(run.trace), {name: _outcome_name(value) for name, value in run.outcomes.items()})
     writes = [update for update in scenario.updates if update.kind != "archive"]
     for step in run.unlocked:
@@ -537,7 +502,6 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         if not update.via_atk or isinstance(outcome_value, str):
             continue
         if isinstance(outcome_value, git_sync.RebaseInProgressError):
-            # 性質2の拒否。原因の競合はこの主体の操作より前に起きうるため、操作の間の競合を求めない。
             if update.clone not in rebasing:
                 verdict.violate("拒否はrebaseの途中に限る", f"{update.actor}は{update.clone}がrebaseの途中でない時に拒否された")
             continue
@@ -587,10 +551,6 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
 
 
 def _judge_archive(repositories: _Repositories, scenario: _Scenario, accepted: set[str], verdict: _Verdict) -> None:
-    """共有先の先端で、再開した項目は元のパスだけに、ほかの項目は元のパスか台帳の一方だけにあることを確かめる。
-
-    pyfltr: allow-comment
-    """
     remote = repositories.remote
     files = set(git_repository.git_output(remote, "ls-tree", "-r", "--name-only", "main", "--", _ENTRY_DIRECTORY).splitlines())
     ledger = git_repository.run_git(remote, "show", "main:wi-archive/202611.json", check=False).stdout
@@ -603,13 +563,6 @@ def _judge_archive(repositories: _Repositories, scenario: _Scenario, accepted: s
 
 
 def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, run: _Run, verdict: _Verdict) -> None:
-    """同じ項目を互いの更新を見ずに書き換えた2つの更新は、後続の同期の後に、片方のcloneが競合を保ったrebaseの途中で止まる。
-
-    受理した更新の到達だけを見ると、後から統合する側が競合を自動で解決して先の更新を上書きしても、
-    先の更新が履歴に残るため違反にならない。そのため、更新のcommitの親の本文から内容の衝突を判定し、停止そのものを確かめる。
-    内容の判断が要らない組（状態の変更と、期限の設定と追記）は止まらず、共有先の先端が両方の更新を持つことを確かめる。
-    pyfltr: allow-comment
-    """
     blind = [
         update
         for update in scenario.updates
@@ -648,10 +601,6 @@ def _tracked_bytes(clone: pathlib.Path) -> tuple[str, dict[str, bytes]]:
 
 
 def _follow_up(repositories: _Repositories, scenario: _Scenario, unsynced: set[str], verdict: _Verdict) -> None:
-    """次の`atk`操作に当たる同期を、他の主体が動かない状態で、未同期のcloneへ1回ずつ行う。
-
-    rebaseの途中のcloneと、同期で競合して止まったcloneでは、pullとpushが拒否してHEADと本文を変えないことを確かめる。
-    """
     for clone in sorted(unsynced):
         path = repositories.path(clone)
         if clone == scenario.worker_clone and not git_sync.is_rebase_in_progress(path):
@@ -833,7 +782,6 @@ _SCENARIOS = (
     dataclasses.replace(_WORKER_CONFLICT, key="periodic-conflict", periodic=True),
 )
 _KNOWN_FINDINGS: dict[str, set[str]] = {}
-"""現在のコードで反例が見つかっている性質。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「既知の反例」にある。"""
 
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
 _MUTANT = interleaving_mutants.selected(
@@ -848,14 +796,11 @@ _MUTANT = interleaving_mutants.selected(
         "reopened-stays-archived",
     ),
 )
-"""既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
-
-pyfltr: allow-comment
-"""
 _EXPLORATIONS: dict[str, _Exploration] = {}
 
 if _MODE not in ("all", "first"):
-    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。  pyfltr: allow-comment
+    # 試験ごとのskipにすると、変数を忘れてこのファイルだけを起動した時に、1件も確かめずに終了0になる。
+    # pyfltr: allow-comment(判断の理由)
     pytest.skip(
         "全ての順序を実Gitで実行する重い検査のため通常の試験から外す。実行方法は.claude/skills/git-sync-interleavings/SKILL.md",
         allow_module_level=True,
@@ -865,10 +810,6 @@ pytestmark = list(HEAVY_SCENARIO_MARKS)
 
 @pytest.fixture(name="mutant")
 def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既知の誤りをGit同期へ当てる。
-
-    pyfltr: allow-comment
-    """
     if _MUTANT == "unlocked-periodic-tracking":
 
         def unlocked(real: Callable[..., str]) -> Callable[..., str]:
@@ -950,7 +891,6 @@ def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:
 @pytest.mark.usefixtures("scheduled_git", "mutant")
 @pytest.mark.parametrize("scenario", _SCENARIOS, ids=lambda s: s.key)
 def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario: _Scenario) -> None:
-    """全ての順序で、受理した更新を失わず、内容が衝突すれば競合を保って止まり、rebaseの途中では拒否し、失敗は競合した場合だけに限る。"""
     exploration = _explored(tmp_path, scenario)
     unexpected = exploration.violated() - _KNOWN_FINDINGS.get(scenario.key, set())
     assert not unexpected, _summary(exploration)

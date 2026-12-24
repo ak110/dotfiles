@@ -1,8 +1,3 @@
-"""更新の間に止めた常駐を、更新本体とjobのworkerがどの終わり方でも再開に回すことを検証する。  pyfltr: allow-comment
-
-再開そのもの（`libexec/update_stopped.ps1`）とcmd.exeの経路はWindowsの試験が実行して確かめる。
-"""
-
 import json
 import pathlib
 import shutil
@@ -145,7 +140,6 @@ def _job(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Pat
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "error", "interrupted"])
 def test_job_worker_resumes_on_every_exit(monkeypatch: pytest.MonkeyPatch, job: pathlib.Path, outcome: str) -> None:
-    """jobの呼び出し元はworkerより先に終わりうるため、workerが止めた常駐を再開する。  pyfltr: allow-comment"""
     events: list[str] = []
 
     def run_command(command: list[str], *_args: Any) -> int:
@@ -169,7 +163,6 @@ def test_job_worker_resumes_on_every_exit(monkeypatch: pytest.MonkeyPatch, job: 
 
 
 def test_job_launch_failure_resumes(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """workerを起動できなかった回は、bootstrapが止めた常駐を呼び出し元が再開する。  pyfltr: allow-comment"""
     events: list[str] = []
     monkeypatch.setattr(update_dotfiles_job, "state_root", lambda: tmp_path / "jobs")
 
@@ -183,7 +176,6 @@ def test_job_launch_failure_resumes(monkeypatch: pytest.MonkeyPatch, tmp_path: p
 
 
 def test_marker_location_is_shared() -> None:
-    """止める側と再開する側が同じ目印の場所と名前を使う。  pyfltr: allow-comment"""
     shared = update_stopped_services.STOPPED_DIRECTORY.parts
     assert shared == ("dotfiles", "update-stopped")
     common = (_ROOT / "libexec" / "update_stopped.ps1").read_text(encoding="utf-8-sig")
@@ -202,7 +194,6 @@ def test_marker_location_is_shared() -> None:
 def test_resume_bounds_only_with_tree_reclaiming_runner(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """時間上限は子孫を回収できる実行関数を渡した時だけ付け、その失敗も終了を妨げない。  pyfltr: allow-comment"""
     received: list[dict[str, Any]] = []
 
     def runner(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:

@@ -1,5 +1,3 @@
-"""`_agents_server/wait_output_tracking.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,10 +30,6 @@ from agent_toolkit._testing import legacy_registry
 def test_child_session_is_tracked_for_every_host_tool_name_form(
     namespace: str, operation: str, arguments: dict[str, object]
 ) -> None:
-    """ホストが配送するいずれの修飾形式と`start`の各modeでも孫sessionを追跡対象へ登録する。
-
-    統合前の起動ツール名で記録された呼び出しも同じく追跡する。
-    """
     session = state.SessionState("parent-1", "/tmp")
 
     wait_output_tracking.consume_claude_agents_server_message(
@@ -165,7 +159,6 @@ def test_send_message_reactivates_terminal_child_until_observed(namespace: str, 
     ],
 )
 def test_stop_after_collection_and_resume_releases_only_on_success(content, is_error, released):
-    """空JSONの成功だけで再開した子の観測を終え、失敗では自動再開の対象を維持する。"""
     session = state.SessionState("parent", "/work")
     _start_child(session, "start", "child")
     wait_output_tracking.consume_agents_wait_output(session, '{"session_id":"child","status":"completed"}')
@@ -201,7 +194,6 @@ def test_stop_after_collection_and_resume_releases_only_on_success(content, is_e
 )
 @pytest.mark.asyncio
 async def test_child_session_collected_by_agents_wait_leaves_auto_resume_targets(tool_name: str, command: str) -> None:
-    """委譲先が`atk agents wait`で回収した孫sessionは、終了を理由とする自動再開の対象から外れる。"""
     session = state.SessionState("parent-1", "/tmp")
     _start_child(session, "toolu_1", "child-1")
     _start_child(session, "toolu_2", "child-2")
@@ -264,7 +256,6 @@ async def test_claude_wait_output_does_not_consume_child_restarted_during_read(
 
 
 def test_child_session_collected_by_agents_wait_output_file(tmp_path: pathlib.Path) -> None:
-    """生成側が自動保存した待機結果も回収の根拠として読む。"""
     session = state.SessionState("parent-1", "/tmp")
     _start_child(session, "toolu_1", "child-1")
     output = tmp_path / "wait.jsonl"
@@ -353,11 +344,6 @@ def test_background_wait_reads_same_size_rewrite_in_coarse_timestamp_window(
 
 
 def test_agents_wait_body_lines_are_not_collection_evidence(tmp_path: pathlib.Path) -> None:
-    """要約が表示する本文の範囲にある終了行と保存先の行は、その行のsessionを回収済みにしない。
-
-    委譲先の本文は自身の待機の出力を引用し得る。本文の行を根拠にすると、未回収の孫sessionを追跡から外し、
-    その終了を理由とする自動再開が起きなくなる。本文の範囲の外にある保存先は従来どおり読む。
-    """
     session = state.SessionState("parent-1", "/tmp")
     for index, child_id in enumerate(("child-1", "child-2", "child-3"), start=1):
         _start_child(session, f"toolu_{index}", child_id)
@@ -420,11 +406,6 @@ async def test_background_agents_wait_output_releases_collected_child_before_uno
     output_text: str | None,
     expected_unobserved: list[str] | None,
 ) -> None:
-    """背景実行の待機が出力ファイルへ書いた終了行の孫sessionは、未観測として記録しない。
-
-    背景起動のツール結果は起動の通知だけで、結果本文は出力ファイルへ後から書かれる。
-    出力ファイルに終了行が無い場合は、従来どおり未観測として記録する。
-    """
     from agent_toolkit._agents_server import claude  # noqa: PLC0415
 
     session = state.SessionState("parent-1", "/tmp")
@@ -451,7 +432,6 @@ async def test_background_agents_wait_output_releases_collected_child_before_uno
 
 @pytest.mark.parametrize("command", ["cat result.jsonl", "echo 'atk agents wait'", "printf '%s' 'atk agents wait'"])
 def test_unrelated_bash_output_does_not_release_child_session(command: str) -> None:
-    """`atk agents wait`以外のBash出力に同じJSON行が現れても、追跡対象を変えない。"""
     session = state.SessionState("parent-1", "/tmp")
     _start_child(session, "toolu_1", "child-1")
 

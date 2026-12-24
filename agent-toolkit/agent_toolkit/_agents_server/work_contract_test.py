@@ -152,7 +152,6 @@ async def test_lightweight_task_does_not_deliver_contract_materials(
     kind: str,
     explicit_contract: bool,
 ) -> None:
-    """軽量な役割指定taskは全体契約の確認と専用記録・資料の配送を経由しない。"""
     document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     document.parent.mkdir(parents=True)
     document.write_text(_role_document_text(("対象",), mode=kind), encoding="utf-8")
@@ -234,7 +233,6 @@ def test_process_loop_contract_delivers_only_the_kept_user_instructions(tmp_path
 def test_lane_reason_and_drain_are_in_what_the_successor_receives(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """有効な指示があっても、段取りと終了待ちは後任の受け取る本文にあり、担当への契約の案内にはない。  pyfltr: allow-comment"""
     monkeypatch.setattr(judgment, "lanes", lambda: frozenset())
     directory = tmp_path / "supervisor"
     ops = FakeOps(tmp_path)

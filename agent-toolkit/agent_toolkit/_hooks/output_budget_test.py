@@ -260,7 +260,6 @@ def test_normal_hook_invocations_stay_within_output_budget(
 
 @pytest.mark.parametrize("total_over", [False, True], ids=["notice-over", "total-over"])
 def test_oversized_notice_keeps_guidance_and_next_action_and_short_notice_stays(total_over: bool) -> None:
-    """長い一覧の通知が上限を超えても求める操作と次の操作は残り、同じ欄の短い通知は退避されない。  pyfltr: allow-comment"""
     guidance = "進捗点検で完成条件の根拠と残工程を照合してください。"
     listing = "\n".join(f"- /保持候補/{index:03d}（理由）" + "長" * 40 for index in range(80))
     with message_format.record_generated() as generated:
@@ -283,7 +282,6 @@ def test_oversized_notice_keeps_guidance_and_next_action_and_short_notice_stays(
 
 
 def test_guidance_after_a_long_value_on_the_first_line_is_kept() -> None:
-    """先頭の行の長い値の後に続く案内も、上限を超えた時に欄へ残る。  pyfltr: allow-comment"""
     identifiers = ", ".join(f"session-{index:04d}" for index in range(400))
     with message_format.record_generated() as generated:
         text = llm_notice(f"待機の再開が必要: {identifiers}。自セッションから `atk agents wait` で回収してください。", "hook")
@@ -299,7 +297,6 @@ def test_guidance_after_a_long_value_on_the_first_line_is_kept() -> None:
 def test_only_details_are_saved_and_every_notice_keeps_body_and_next_action(
     total_over: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """生成元が分けた詳細と、本文・次の操作の間の診断だけが退避され、同じ欄の短い通知は全文が残る。  pyfltr: allow-comment"""
     monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
     body = "要確認: 報告前に次を確かめる。" + "根" * 300
     action = "次の操作: 不足した証拠を追加する。" + "操" * 150
@@ -345,7 +342,6 @@ def test_split_notice_counts_as_delivered_when_the_details_are_saved(
 def test_codex_context_keeps_body_and_next_action_of_every_notice(
     recorded: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """CodexのPreToolUseでも、上限を超えた文脈から詳細だけを退避し、各通知の本文と次の操作を残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
     body = "要確認: 報告前に次を確かめる。"
     action = "次の操作: 不足した証拠を追加する。"
@@ -367,7 +363,6 @@ def test_codex_context_keeps_body_and_next_action_of_every_notice(
 def test_codex_context_keeps_bodies_when_details_cannot_be_saved(
     condition: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """退避できない時も本文・次の操作と短い通知を残し、詳細を退避した通知を配送済みにしない。  pyfltr: allow-comment"""
     directory = tmp_path / ("x" * 2200) if condition == "long-path" else tmp_path
     monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: directory)
     if condition == "disk-full":
@@ -401,7 +396,6 @@ def test_codex_context_keeps_bodies_when_details_cannot_be_saved(
 def test_explicit_fix_stays_when_notices_are_merged_over_the_total(
     codex: bool, length: int, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """明示のfixを持ち詳細の無い短い通知は、他の通知と合算して上限を超えても本文と次の操作が残る。  pyfltr: allow-comment"""
     monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
     body = "この是正の処置前の記録がありません。必要な応急処置は止めません。"
     fix = "原因と再発防止の方針を、既存の作業記録に残してください。処置後に確認する点は、予定を記入してください。"

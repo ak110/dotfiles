@@ -1,5 +1,3 @@
-"""`_agents_server/launch_requests_materials.py`の実行レビュー起動前検証を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -70,7 +68,6 @@ def test_exec_review_legacy_wi_names(tmp_path: pathlib.Path, separator: str, sav
 
 @pytest.mark.parametrize("separator", ["\n", "、", " "])
 def test_exec_review_accepts_absolute_wi_paths(tmp_path: pathlib.Path, separator: str) -> None:
-    """WIのファイル自体の絶対パスは、その中身を名前の一覧として読まず、名前として受け取る。  pyfltr: allow-comment"""
     paths = [tmp_path / name for name in (_WI_FIRST, _WI_SECOND)]
     for path in paths:
         path.write_text(f"---\ntype: awi\n---\n\n# 参考: {_WI_REFERENCE}\n", encoding="utf-8")
@@ -135,7 +132,6 @@ async def test_exec_review_without_any_target_is_rejected(tmp_path: pathlib.Path
 
 @pytest.mark.asyncio
 async def test_single_awi_exec_review_launches_without_plan(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """単独AWIの実行レビューが計画・指摘管理表なしで起動できることを検証する。  pyfltr: allow-comment"""
     params = {
         "レビュー基準": "WI",
         "WI記録": _WI_FIRST,

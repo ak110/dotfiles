@@ -1,5 +1,3 @@
-"""接続・課金の設定か一時指定を変えるコマンドの検出。確認を求めるhookと確認に答えるhookで使う。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -34,10 +32,9 @@ def protected_changes(command: str, *, powershell: bool = False) -> SettingChang
 
 
 def _bash_writes(command: str) -> Iterator[tuple[str, ...]]:
-    """制御構文・置換・呼び出した関数・`bash`へ渡す本文の中と、同じコマンドで代入した変数まで読む。  pyfltr: allow-comment"""
     invocations = extract_bash_effects(command, script_bodies=True)
     if not invocations:
-        # 解析できない構文では、区切りごとの判定へ戻し、読める範囲の変更を通さない。  # pyfltr: allow-comment
+        # 解析できない構文では、区切りごとの判定へ戻し、読める範囲の変更を通さない。 pyfltr: allow-comment(判断の理由)
         yield from _segment_writes(command)
         return
     for invocation in invocations:

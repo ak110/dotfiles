@@ -98,7 +98,6 @@ def test_listing_links_recorded_delegation_and_metadata_levels(tmp_path: pathlib
 
 @pytest.mark.parametrize("tool", ["start", "start_explore"])
 def test_listing_links_codex_start_result_to_claude_child(tmp_path: pathlib.Path, tool: str) -> None:
-    """Codex起動結果が指す実在するClaudeセッションだけを結ぶ。"""
     parent = _codex_record(tmp_path)
     records = [json.loads(line) for line in parent.read_text(encoding="utf-8").splitlines()]
     records.extend(
@@ -280,7 +279,6 @@ def test_list_local_sessions_stops_on_shutdown_request(tmp_path: pathlib.Path) -
 def test_default_record_homes_follow_claude_config_dir_and_codex_home(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """記録の保存先を指定しない場合、`CLAUDE_CONFIG_DIR`と`CODEX_HOME`が示すディレクトリを使う。"""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
 

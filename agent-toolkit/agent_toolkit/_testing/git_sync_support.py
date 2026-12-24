@@ -26,7 +26,6 @@ def _agent_output_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(name="remote_sync")
 def _remote_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gitを代替するテストでは、同期の前提となるupstreamの照会も同じ外部応答へ含める。"""
     original = git_sync._run_git_result
 
     def query(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -94,15 +93,6 @@ def reject_pushes(
     deliver: bool = False,
     only_if: tuple[str, str] = (".", ""),
 ) -> pathlib.Path:
-    """bareのremoteのmainへのpushを`times`回だけ拒否し、送信側のGitに`! [remote rejected] main -> main (<reason>)`を表示させる。
-
-    proc-receive hookが拒否の理由を返すため、送信側のGitの状態行（色の装飾を含む）は実物になる。
-    `advance_to`を渡すと、拒否するときにmainをそのcommitへ移し、他の主体のpushとの競合を模す。
-    `deliver`を真にすると、拒否するときにmainを送られたcommitへ移し、remoteが手元のHEADを既に持つ状態を模す。
-    `reason`の`{old}`と`{new}`は、送信側が期待した値と送ったcommitのOIDに置き換える。
-    `only_if`の(パス, 文字列)は、送られたcommitのそのパスに文字列を含むpushだけを拒否の対象にする。
-    返す記録ファイルには、受け取ったpushごとに`rejected`か`accepted`を1行ずつ書く。  pyfltr: allow-comment
-    """
     script = remote / "proc-receive.py"
     state = remote / "proc-receive.json"
     log = remote / "proc-receive.log"

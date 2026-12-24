@@ -1,5 +1,3 @@
-"""hook計測の入力非保存と有限保持を検証する。"""
-
 import importlib
 import json
 import time

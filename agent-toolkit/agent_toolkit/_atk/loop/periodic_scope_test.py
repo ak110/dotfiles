@@ -1,5 +1,3 @@
-"""process-loopが2か所以上で動く時に、1回でよい定期の仕事を公開担当の場所だけが行うことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -24,7 +22,6 @@ def _due(*, publishing: bool, pressed: bool = False, since: float = 0.0, now: fl
 
 
 def test_every_job_decides_where_it_runs() -> None:
-    """仕事を足す時に、場所の間で1回でよいかを決めさせる。  pyfltr: allow-comment"""
     assert {job.key: job.scope for job in periodic.JOBS} == {
         "dotfiles-update": periodic.Scope.PLACE,
         "alerts": periodic.Scope.REPOSITORY,

@@ -1,9 +1,3 @@
-"""利用枠の画面が、Claudeの全体週次枠でも窓の開始からの平均で見込みを出すことを検証する。
-
-旧版の端末が添える直近の速度の見込み（forecast）を使わず、  pyfltr: allow-comment
-保護の判定と`atk config usage`と同じ見込みを出すかを確かめる。  pyfltr: allow-comment
-"""
-
 import datetime
 
 import playwright.async_api
@@ -41,9 +35,7 @@ def _payload(used: float, forecast: dict[str, object] | None) -> dict[str, objec
 @pytest.mark.parametrize(
     ("used", "forecast", "warning"),
     [
-        # pyfltr: allow-comment 週の半分で80%は平均では上限に届く。旧版の端末が添えた直近の速度の見込みは使わない。
         (80, {"kind": "sufficient", "percent": 88}, "上限に達する見込み"),
-        # pyfltr: allow-comment 週の半分で10%は平均では届かない。
         (10, {"kind": "exhausted", "at": _NOW + 21 * 3600}, None),
         (80, None, "上限に達する見込み"),
     ],

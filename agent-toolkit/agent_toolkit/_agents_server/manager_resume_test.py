@@ -1,8 +1,5 @@
-"""`_agents_server/manager_resume.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import dataclasses
 import json
@@ -45,7 +42,6 @@ async def test_reply_delivery_is_independent_of_turn_terminal(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """会話が残っていない担当の再開は、配送結果と前後の結果を応答順序によらず分離する。  pyfltr: allow-comment"""
     async with _resume_test_manager(monkeypatch, tmp_path) as (manager, writer):
         identifier = "reply-order-session"
         previous = state.SessionState(identifier, str(tmp_path), engine="codex", turn_seq=1)
@@ -101,7 +97,6 @@ async def test_expired_multi_turn_session_resumes_and_agents_wait_observes_resul
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """両engineで、複数turn後に保持期限に達したsessionを再開し、その結果を`atk agents wait`の待機で観測する。"""
     writer = legacy_status_files.StatusFile(
         {},
         shared_roots.StatusFileIdentity("root-session", "root.json", None),

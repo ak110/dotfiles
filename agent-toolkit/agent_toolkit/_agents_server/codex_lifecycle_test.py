@@ -1,4 +1,3 @@
-# 通知入力と監視の境界を決定論的に駆動する。
 import pathlib
 from typing import cast
 from unittest.mock import AsyncMock
@@ -175,7 +174,6 @@ async def test_self_message_repairs_final_response_once(tmp_path: pathlib.Path, 
 
 @pytest.mark.asyncio
 async def test_deadline_and_lost_connection_report_unfinished_threads(tmp_path: pathlib.Path):
-    """保留の期限と接続喪失で、子が未観測のまま確定した診断を残す。"""
     session = state.SessionState("parent", str(tmp_path), engine="codex", turn_id="turn")
     async with codex.AppServerManager({session.session_id: session}) as backend:
         await _item(backend, session, _activity("child", "started", "start"))
@@ -218,7 +216,6 @@ async def test_self_message_and_child_share_resume_and_restore_rejected_delivery
         await owner._advance_child_session_wait(session)
         assert session.turn_seq == 2 and session.codex_self_message_repair_consumed
         assert len([r for r in client.requests if r[0] == "turn/start"]) == 2
-        # 修復文は委譲元が受け取る本文の範囲を重ねて述べず、FINAL_RESPONSE_NOTICEを1回だけ含める。
         repair = repr([r for r in client.requests if r[0] == "turn/start"][-1])
         assert "自分宛てに送った本文は委譲元へ届いていない" in repair
         assert repair.count(FINAL_RESPONSE_NOTICE) == 1

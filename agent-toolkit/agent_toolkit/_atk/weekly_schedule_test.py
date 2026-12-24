@@ -358,7 +358,6 @@ def test_research_is_disabled_by_default(tokyo, monkeypatch):
 
 
 def test_research_failure_is_reported_once_after_consecutive_failures(weekly, monkeypatch):
-    """続けて失敗した回は報告の後に1日1回だけ再実行し、連続失敗の報告は同じ回で1回だけ保存する。  pyfltr: allow-comment"""
     reports = []
 
     def save(*_args, **kwargs):
@@ -414,7 +413,6 @@ def test_research_failed_in_last_hours_is_retried_by_next_judgment(weekly, monke
 
 
 def _hook_launch(monkeypatch, tmp_path):
-    """セッション開始のhookが起動する子の`atk run-skill`を、hookが渡す環境で実行する。  pyfltr: allow-comment"""
     launched = []
 
     def spawn(argv, **kwargs):
@@ -445,7 +443,6 @@ def _hook_launch(monkeypatch, tmp_path):
     ],
 )
 def test_session_hook_uses_same_judgment_as_serve(weekly, monkeypatch, tmp_path, settings, expected_launch, expected_calls):
-    """セッション開始のhookも作業ごとの設定で判定し、run_dueと同じ作業を起動する。  pyfltr: allow-comment"""
     for key, value in settings.items():
         monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key}", value)
     now = _at(2026, 11, 22, 15)
@@ -611,7 +608,6 @@ def test_resumed_failure_does_not_overwrite_week_started_during_execution(weekly
 
 @pytest.mark.parametrize("failure", ["fetch", "reset", "account"])
 def test_continued_skips_are_reported_once_until_they_end(weekly, monkeypatch, failure):
-    """始まる前の見送りは、一時的なら知らせず、1日以上続いた時に1回だけUWIで知らせる。  pyfltr: allow-comment"""
     reports = []
     monkeypatch.setattr(weekly_account.add, "add_entries", lambda _notes, **kwargs: reports.append(kwargs))
     healthy = weekly_schedule._reset_times  # noqa: SLF001

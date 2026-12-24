@@ -31,7 +31,6 @@ from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 @pytest.mark.parametrize("agent", [False, True], ids=["human", "agent"])
 @pytest.mark.usefixtures("remote_sync")
 def test_sync_reports_progress_and_lock_wait(monkeypatch, tmp_path, capsys, agent):
-    """ロックとremote処理を解放する前に対象と状態が届く。"""
     monkeypatch.setattr(_atk_git_sync, "is_human_terminal", lambda: not agent)
     monkeypatch.setattr(git_sync_lock, "is_human_terminal", lambda: not agent)
     held = threading.Event()
@@ -85,7 +84,6 @@ def test_sync_reports_progress_and_lock_wait(monkeypatch, tmp_path, capsys, agen
 
 
 def test_uncontended_lock_does_not_report_waiting(monkeypatch, tmp_path, capsys):
-    """人の端末でも、他の主体が保持していないロックの取得では待機中と表示しない。"""
     monkeypatch.setattr(git_sync_lock, "is_human_terminal", lambda: True)
     with _atk_git_sync.repo_lock(tmp_path):
         pass
@@ -93,8 +91,6 @@ def test_uncontended_lock_does_not_report_waiting(monkeypatch, tmp_path, capsys)
 
 
 def test_lock_timeout_records_wait_to_observer(tmp_path: pathlib.Path) -> None:
-    """取得できずに時間切れとなった待ちも、観測先へロック待ちとして加算する。"""
-
     class Observer:
         def __init__(self) -> None:
             self.waits: list[float] = []
@@ -138,7 +134,6 @@ with git_sync.repo_lock(pathlib.Path(sys.argv[1])):
         time.sleep(0.05)
 """
 
-# Windowsの仮想環境の`python.exe`と同じく、起動したプロセスとロックを取得するプロセスを別のPIDにする中継役。
 _LOCK_HOLDER_LAUNCHER = (
     "import subprocess, sys; sys.exit(subprocess.run([sys.executable, *sys.argv[1:]], check=False).returncode)"
 )
@@ -148,12 +143,6 @@ _LOCK_HOLDER_LAUNCHER = (
 def test_wi_add_stops_at_lock_wait_limit_and_names_holder(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """別プロセスがロックを保持し続けると、`atk wi add`は待機上限で失敗し、保持者のPIDを示す。
-
-    待機上限の省略時の値が無期限の場合、保持者が終わる60秒後まで戻らず、失敗もしない。pyfltr: allow-comment
-    保持者は中継役を経由して起動する。起動したプロセスのPIDとロックを取得したプロセスのPIDが異なる構成でも、
-    失敗行が後者を示すことを確かめる。保持側は正常終了させ、中継役が子を回収してから後始末を終える。
-    """
     notes = tmp_path / "private-notes"
     git_repository.init_repository(notes, initial_branch="main", files={"README.md": "notes\n"}, commit_message="base")
     script = tmp_path / "hold_lock.py"
@@ -224,7 +213,6 @@ def test_lock_records_holder_while_held_and_bounds_git_operations(tmp_path: path
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(_git_command, "_launch", record)
-        # 再入は同じロックオブジェクトで行う。別のオブジェクトは同じプロセスでも互いに待つ。
         lock = _atk_git_sync.repo_lock(tmp_path)
         with lock:
             assert f'"pid": {os.getpid()}' in holder_file.read_text(encoding="utf-8")
@@ -241,7 +229,6 @@ def test_lock_records_holder_while_held_and_bounds_git_operations(tmp_path: path
 def test_pull_reports_git_timeout_as_single_sync_failure(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], remote_sync: None
 ) -> None:
-    """pullのgitが時間切れになると、打ち切ったコマンド・上限秒数・作業ディレクトリを持つ失敗行を1本だけ出す。"""
     del remote_sync
 
     def time_out(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
@@ -276,7 +263,6 @@ def _init_repo(root: pathlib.Path) -> None:
 
 @REAL_GIT_CPU
 def test_run_git_suppresses_success_output(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """同期基盤のGit実行は成功時に標準出力と標準エラーへ書かない。"""
     _atk_git_sync._run_git(["init", "--initial-branch=main"], tmp_path)
 
     captured = capsys.readouterr()
@@ -354,7 +340,6 @@ def test_sync_failure_reports_recovery_steps_and_preserves_exception(
     capsys: pytest.CaptureFixture[str],
     operation: str,
 ) -> None:
-    """pullとpushの失敗は対応手順を示して元の例外を送出する。"""
     repo = tmp_path / "repo"
     repo.mkdir()
     expected = subprocess.CalledProcessError(1, ["git", operation])
@@ -393,7 +378,6 @@ def test_sync_failure_classifies_git_output(
     expected_cause: str,
     expected_operation: str,
 ) -> None:
-    """同期失敗はgitの出力から原因を分類し、原因別の次の操作を示す。"""
     repo = tmp_path / "repo"
     repo.mkdir()
     expected = subprocess.CalledProcessError(1, ["git", "fetch"], output="", stderr=git_stderr)
@@ -416,7 +400,6 @@ def test_sync_failure_classifies_git_output(
 
 @REAL_GIT_CPU
 def test_rebase_in_progress_error_keeps_reason_and_next_action(tmp_path: pathlib.Path) -> None:
-    """rebase中の拒否は理由だけを`str()`で返し、競合解消の手順を次の操作として持つ。"""
     _init_repo(tmp_path / "repo")
     repo = tmp_path / "repo"
     rebase_dir = pathlib.Path(git_repository.run_git(repo, "rev-parse", "--git-path", "rebase-merge").stdout.strip())
@@ -442,7 +425,6 @@ def test_notes_cli_with_upstream_states(
     capsys: pytest.CaptureFixture[str],
     configuration: str,
 ) -> None:
-    """実Gitの3構成で、公開CLIの保存、同期結果、注記、remoteへの到達を確かめる。"""
     notes = tmp_path / "notes"
     _init_repo(notes)
     remote = tmp_path / "remote.git"

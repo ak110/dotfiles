@@ -672,10 +672,6 @@ _RELATED = [
 
 
 def test_index_follows_only_extraction_code_changes(tmp_path, capsys, copied_sources):
-    """抽出に使わないコードの変更は値を再利用し、使うコード（推移的importを含む）の変更は再解析する。
-
-    pyfltr: allow-comment
-    """
     log = _Log(tmp_path / "records" / "source.jsonl")
     log.path.parent.mkdir()
     log.start("reviewer", subagent_md_path=_ROLE)
@@ -734,11 +730,6 @@ def test_index_follows_only_extraction_code_changes(tmp_path, capsys, copied_sou
 
 
 def test_index_version_tracks_every_import_used_for_extraction():
-    """抽出モジュールのimportを加えたら、抽出に使うかを判定してこの一覧と`_index_version`を直す。
-
-    抽出に使うモジュールは`_EXTRACTION_MODULES`へ、値だけを使う定数は`_index_version`の定数へ加える。
-    pyfltr: allow-comment
-    """
     tree = ast.parse(Path(draft_review_records.__file__).read_text(encoding="utf-8"))
     imported = {
         f"{node.module}.{alias.name}" if isinstance(node, ast.ImportFrom) else alias.name

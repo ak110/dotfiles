@@ -13,7 +13,6 @@ _SUPERVISOR = "supervisor-session"
 
 
 def _notes(tmp_path: pathlib.Path) -> tuple[pathlib.Path, lease.Lease]:
-    """スーパーバイザーの会話IDで旧版が着手した、期限付きの処理中の項目を1件持つprivate-notes。  pyfltr: allow-comment"""
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
     held = lease.Lease("a" * 32, lease.host_name(), _SUPERVISOR, False, True, _NOW, _NOW + lease.LEGACY_TTL)
@@ -38,10 +37,6 @@ def _state(notes: pathlib.Path) -> tuple[str, lease.Holder | None]:
 
 
 def test_supervisor_check_moves_its_legacy_lease_to_an_owner_that_outlives_the_old_expiry(tmp_path: pathlib.Path) -> None:
-    """スーパーバイザーの照合は自分の会話IDの旧版の所有を期限の無い所有へ移し、旧版の期限を過ぎても処理中のまま残る。
-
-    pyfltr: allow-comment
-    """
     notes, held = _notes(tmp_path)
     result = leases.reconcile(_SUPERVISOR, _NOW + datetime.timedelta(minutes=15), notes)
     assert result is not None and result.updated == (_NAME,) and result.released == ()
@@ -59,10 +54,6 @@ def test_supervisor_check_moves_its_legacy_lease_to_an_owner_that_outlives_the_o
 
 
 def test_supervisor_check_moves_its_legacy_lease_to_a_process_loop_owner(tmp_path: pathlib.Path) -> None:
-    """スーパーバイザーの会話IDの旧版の所有は、スーパーバイザーの交代で戻せるようprocess_loopの所有になる。
-
-    pyfltr: allow-comment
-    """
     notes, _ = _notes(tmp_path)
     assert leases.reconcile(_SUPERVISOR, _NOW, notes) is not None
     current = _state(notes)[1]
@@ -70,10 +61,6 @@ def test_supervisor_check_moves_its_legacy_lease_to_a_process_loop_owner(tmp_pat
 
 
 def test_without_the_supervisor_the_legacy_lease_expires_and_returns_to_inbox(tmp_path: pathlib.Path) -> None:
-    """スーパーバイザーが止まって照合しない間は所有が移らず、旧版の期限の後の他の会話の照合でinboxへ戻る。
-
-    pyfltr: allow-comment
-    """
     notes, held = _notes(tmp_path)
     orchestrator = dataclasses.replace(lease.observer({}), sessions=frozenset({"orchestrator"}))
     assert lease.reconcile(notes, now=held.expires - datetime.timedelta(minutes=1), observer=orchestrator) == lease.Result()

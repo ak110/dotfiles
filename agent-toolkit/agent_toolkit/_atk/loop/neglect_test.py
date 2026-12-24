@@ -107,7 +107,6 @@ def test_each_place_reports_its_own_unattended_work_once(
     publisher: bool,
     expected: set[str],
 ) -> None:
-    """未着手は公開担当の場所が、処理中は持つ場所が数え、同じWIを両方から知らせない。  pyfltr: allow-comment"""
     now = 1_796_640_000.0
     monkeypatch.setattr(place, "current", lambda: place.Place(host))
     monkeypatch.setattr(publication_scope, "responsible", lambda _repo: publisher)

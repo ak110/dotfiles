@@ -27,7 +27,6 @@ def _show_warning(message: str) -> str:
 
 
 def test_wi_show_output_with_atk_warnings_before_the_heading_is_normalized() -> None:
-    """標準エラーをまとめて受け取った`atk wi show`の出力の、見出しの前の警告と次の操作の組だけを除く。  pyfltr: allow-comment"""
     saved = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 反映内容と反映先\n- 対象\n## 完成条件\n- 確認\n"
     display = f"## target_repo: github.com/example/repo\n### {_FIRST} [processing]\n{saved}"
     stale = _show_warning("ローカルのWIを表示するため、結果が古い可能性がある。裏の最終取得: 未取得")
@@ -50,7 +49,6 @@ def test_wi_show_output_with_atk_warnings_before_the_heading_is_normalized() -> 
     ],
 )
 def test_prelude_other_than_atk_warnings_still_fails(prelude: str) -> None:
-    """警告と次の操作の組以外の行が見出しの前にあれば、原本の取り違えとして今と同じく失敗する。  pyfltr: allow-comment"""
     saved = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 完成条件\n- 確認\n"
     display = f"## target_repo: github.com/example/repo\n### {_FIRST} [processing]\n{saved}"
     original = prelude.format(warning=_show_warning("古い可能性がある")) + display
@@ -61,7 +59,6 @@ def test_prelude_other_than_atk_warnings_still_fails(prelude: str) -> None:
 @pytest.mark.parametrize("pairs", [1, 2])
 @pytest.mark.parametrize("trailing_newline", [True, False])
 def test_atk_warnings_only_original_returns_unchanged(pairs: int, trailing_newline: bool) -> None:
-    """警告と次の操作の組だけで見出しの無い原本は、添字の範囲外で落ちずに元の文字列のまま扱う。  pyfltr: allow-comment"""
     original = _show_warning("古い可能性がある") * pairs
     if not trailing_newline:
         original = original.removesuffix("\n")
@@ -69,7 +66,6 @@ def test_atk_warnings_only_original_returns_unchanged(pairs: int, trailing_newli
 
 
 def test_atk_warnings_before_a_saved_body_still_fail() -> None:
-    """表示見出しの無い保存本文の前の警告は除かず、今と同じく失敗する。  pyfltr: allow-comment"""
     saved = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 完成条件\n- 確認\n"
     with pytest.raises(ValueError, match="frontmatterが本文の先頭に無い"):
         wi_originals.normalize_wi_original(_show_warning("古い可能性がある") + saved, _FIRST)

@@ -1,9 +1,3 @@
-"""MCPのツールと`atk agents`の操作を、呼び出されたプロセスの中で実行する。  pyfltr: allow-comment
-
-担当の状態は担当のDBにあり、このプロセスは呼出元の会話を見分けるだけで、担当も担当のCLIも持たない。
-更新の前から動いている管理サービスの担当は、終わっていれば取り込み、動いていればその管理サービスへ操作を渡す。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -74,10 +68,6 @@ async def _ask(tool: str, arguments: Mapping[str, Any], request: Callable[[], di
 
 
 async def _interrupt_managed(arguments: dict[str, Any], environment: Mapping[str, str]) -> CallToolResult | None:
-    """対話の会話からの、process-loopの古い側の担当の中断。当たらなければNoneを返す。  pyfltr: allow-comment
-
-    呼出元の会話を基準にすると断られ、Antigravityの会話は状態の置き場所も決まらないため、会話を作る前に行う。
-    """
     timeout = arguments.get("timeout", state.DEFAULT_KILL_TIMEOUT)
     if not isinstance(timeout, int | float) or isinstance(timeout, bool):
         return None
@@ -90,8 +80,6 @@ async def _interrupt_managed(arguments: dict[str, Any], environment: Mapping[str
 
 
 class Conversation:
-    """操作を頼んだ会話と、その会話が見てよい古い側の担当。  pyfltr: allow-comment"""
-
     def __init__(self, identifier: str, caller: CallerConversation, requests: StartRequests) -> None:
         self.identifier = identifier
         self.caller = caller
@@ -105,7 +93,6 @@ class Conversation:
         return any([await self.requests.same_owner(owner, caller) for caller in {self.identifier, launcher}])
 
     async def adopt(self, session_id: str) -> str | None:
-        """古い側で終わった担当を取り込み、担当のIDを返す。取り込めない時はNoneを返す。  pyfltr: allow-comment"""
         if (
             not session_launchers.valid_launcher(session_id)
             or not await run_file_operation(adoption.ready, session_id)
@@ -118,7 +105,6 @@ class Conversation:
         return await runner_client.start(self.caller, mode, prompt, cwd, **options)
 
     async def forward(self, tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
-        """動いている古い管理サービスへ操作を渡し、その応答を返す。  pyfltr: allow-comment"""
         caller = runtime_environment.current()
         assert caller is not None
         given = {key: value for key, value in arguments.items() if value is not None}
@@ -161,7 +147,6 @@ class Conversation:
         )
 
     async def release(self, session_id: str) -> dict[str, Any]:
-        """終わった古い側の担当を破棄する。担当を持つ管理サービスがいなければ、登録だけを閉じる。  pyfltr: allow-comment"""
         caller = runtime_environment.current()
         assert caller is not None
         if await asyncio.to_thread(legacy_service.targets, caller, session_id):
@@ -185,7 +170,6 @@ class Conversation:
                 raise runner_client.unknown(target)
         own = runtime_environment.environment().get(agents_db.AGENT_ENV)
         if own is not None and previous is not None and await run_file_operation(agents_db.seat, previous) == own:
-            # 同じ担当のまま会話が替わった後任で、子は既に自分に属す。  # pyfltr: allow-comment
             return {"sessions": [], "skipped": [{"session_id": target, "reason": "自分が起動した子"}]}
         response: dict[str, Any] = {"sessions": [], "skipped": []}
         if not agents_db.is_agent_id(target):
@@ -203,7 +187,6 @@ class Conversation:
     async def _take_over_agents(
         self, handoff: ServiceHandoff, previous: str, target: str | None, response: dict[str, Any], *, inspect: bool
     ) -> None:
-        """前任の会話が起動したrunnerの担当を引き取り、応答へ足す。  pyfltr: allow-comment"""
         place = await run_file_operation(runner_client._place, self.caller, runtime_environment.environment())
         assert place is not None
         owner = place.launcher or self.identifier
@@ -258,7 +241,6 @@ class Conversation:
         return details
 
     async def request(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
-        """起動の受付と照会を、受付の記録と担当のDBから答える。  pyfltr: allow-comment"""
         launch = arguments.get("arguments")
         predecessor = launch.get("handoff_from") if isinstance(launch, dict) else None
         if name == "start_submit" and isinstance(predecessor, str) and not agents_db.is_agent_id(predecessor):
@@ -266,7 +248,6 @@ class Conversation:
             by_predecessor = isinstance(request_id, str) and request_id.startswith("handoff-")
             adopted = None if by_predecessor else agents_db.seat(predecessor) or await self.adopt(predecessor)
             if adopted is None:
-                # 前任ごとの記録で成否を答える交代は、その記録を書く古い側だけが行える。  # pyfltr: allow-comment
                 value = await self.forward(name, arguments)
                 return CallToolResult(
                     content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))], structured_content=value
@@ -289,8 +270,6 @@ _START: contextvars.ContextVar[Any] = contextvars.ContextVar("agents_direct_star
 
 
 class Tools:
-    """1つのMCP接続か1回のCLIの間、ツールを実行する。Codexは1つの接続で複数の会話から呼ぶ。  pyfltr: allow-comment"""
-
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self._caller = caller
         self._conversations: dict[str, Conversation] = {}
@@ -299,7 +278,6 @@ class Tools:
 
     def _start_requests(self) -> StartRequests:
         if self._requests is None:
-            # 更新をまたぐ要求も同じ記録から答えるため、管理サービスと同じ場所に置く。  # pyfltr: allow-comment
             process = service_transport.process_identity(os.getpid())
             self._requests = StartRequests(legacy_service.directory(self._caller), process)
         return self._requests
@@ -341,7 +319,6 @@ class Tools:
                 mcp_tools.CALLER.set(conversation.caller),
             ):
                 if params.name in {"start_submit", "start_status"}:
-                    # 受付の応答は状態ごとに形が違うため、ツールの定義を通さずに返す。  # pyfltr: allow-comment
                     return await conversation.request(params.name, params.arguments or {})
                 result = await mcp_tools.mcp._call_registered_tool(None, params)
             if params.name == "start" and isinstance(result, CallToolResult):
@@ -378,17 +355,12 @@ def new_connection_id() -> str:
 
 
 def rejection(params: CallToolRequestParams, error: ActionableError) -> CallToolResult:
-    """配送前に断った`send_message`の拒否文へ、拒否を作った箇所が付けた配送区分の行を載せる。  pyfltr: allow-comment
-
-    区分の無い拒否は`undetermined`として載せる。ほかの操作の拒否には区分の行を付けない。
-    """
     if params.name == "send_message":
         delivery_class.annotate(error)
     return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
 
 
 def to_agent(params: CallToolRequestParams, state_root: pathlib.Path | None = None) -> CallToolRequestParams:
-    """runnerの担当に取り込んだ会話のIDへの操作を、担当のIDへ替える。  pyfltr: allow-comment"""
     changed = {
         name: seat
         for name in ("session_id", "handoff_from")

@@ -1,10 +1,3 @@
-"""委譲先の起動・追送・交代・待機を、委譲元が使う公開の操作だけでつないで通す。
-
-起動・追送・交代は委譲元が呼ぶMCPツール（`start`・`send_message`）、結果の受領は`atk agents wait`を使う。
-モデルのCLIは試験用の代役（`FakeBackend`）に置き換え、前の段の応答（session_id、`handoff_from`、待機の結果）を次の段へ渡す。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -47,10 +40,8 @@ async def test_start_followup_handoff_and_wait(
         assert code == 0 and agent_id in out and "依頼2件" in out, out
         predecessor = (await mcp_tools.show_session(agent_id, verbose=True))["conversation_id"]
 
-        # 終わった担当へ新しい仕事を送ると、交代の起動を求められる。応答が示す引数で後任を起動する。  pyfltr: allow-comment
         reply = await mcp_tools.send_message(agent_id, "次の仕事: 書き込み順も調べる", new_assignment=True)
         assert reply["delivery"] == "reply_handoff_required", reply
-        # 会話の抽出を要しない記録だけの交代を使う（代役のモデルは会話の原本を残さない）。  pyfltr: allow-comment
         successor = await mcp_tools.start(
             handoff_from=reply["handoff_from"],
             handoff_record_only=reply["handoff_record_only"],
@@ -61,7 +52,6 @@ async def test_start_followup_handoff_and_wait(
         assert successor["session_id"] == agent_id
         await ended(agent_id)
         received = place.prompts[-1]
-        # 記録だけの交代は、元の依頼と前任の会話の原本の所在を渡し、追送の内容は原本から復元させる。  pyfltr: allow-comment
         assert "設定の読み込みを調べる" in received and "次の仕事: 書き込み順も調べる" in received
         assert str(tmp_path / "conversation-records" / f"{predecessor}.jsonl") in received
         code, out = await asyncio.to_thread(_wait, capsys)
@@ -77,7 +67,6 @@ async def test_wait_reports_a_worker_left_by_a_crashed_service(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """管理サービスと担当のCLIが異常終了した後の待機は中断を返し、書き手が動く間は待つ。  pyfltr: allow-comment"""
     async with _service(tmp_path) as (manager, writer, _backend):
         manager_conversation.use(monkeypatch, manager)
         session_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore"))["session_id"]
@@ -116,7 +105,6 @@ async def test_wait_reports_a_worker_left_by_a_crashed_service(
 async def test_notice_sent_with_a_provisional_id_reaches_the_caller(
     caller: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """会話IDを起動の前に知らされない担当（OpenCode）の通知が、委譲元の待機に出る。  pyfltr: allow-comment"""
     provisional = "0" * 32
     async with _service(tmp_path) as (manager, writer, _backend):
         manager_conversation.use(monkeypatch, manager)

@@ -1,5 +1,3 @@
-"""必須checkの成功・失敗・意図した省略をCLIの終了コードで検証する。"""
-
 import json
 import os
 import re
@@ -73,7 +71,6 @@ def _workflow_job_names() -> set[str]:
 
 
 def _result_job_names() -> dict[str, str]:
-    """結果をまとめるjobの、動いた時の表示名と、飛ばされた時にGitHubが返す評価前の表示名の対応。  pyfltr: allow-comment"""
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     names = [job["name"] for job_id, job in workflow["jobs"].items() if job_id.endswith("-result")]
@@ -406,7 +403,6 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     reused = candidate in {"success", "different-base"}
     assert values["owns"] == str(not reused).lower()
-    # 候補の後のpushで比較元が変わった時は、比較元に依存する検査だけをやり直す。  pyfltr: allow-comment
     assert values["lint"] == str(candidate != "success").lower()
     assert values["lint_base"] == (base if candidate == "different-base" else "")
     if reused:
@@ -429,7 +425,6 @@ def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytes
 
 
 def test_develop_reuses_the_second_lane_after_a_late_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """先の統合が、後の候補のCIの開始より遅れてpushされる順序を、実際のGitの履歴で確かめる。  pyfltr: allow-comment"""
     repository = init_repository(tmp_path / "repository")
     oids = []
     for name in ("base", "first lane", "second lane"):

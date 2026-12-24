@@ -1,10 +1,3 @@
-"""engine別のbackendが満たす操作の型（`Backend`）と、engine名からbackendを生成する関数。
-
-engineごとの性質（起動の例外の扱い、可用性の失敗の判定、中断に要する識別子、所有者のいない記録の引き継ぎ）は
-各backendのクラスが属性と静的メソッドで持つ。`manager`系のモジュールはengine名を比べずにbackendへ問い合わせ、
-engine名とbackendのクラスの対応と、engineごとに異なる生成時の引数は本モジュールだけが持つ。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,7 +21,6 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 CODEX_ENGINE = "codex"
-"""Codexのengine名。モデルの一覧と`thread/read`はCodexのbackendだけが持つ。"""
 
 
 StartCandidateUnavailable = codex_backend.StartCandidateUnavailable
@@ -36,16 +28,11 @@ StartCandidateUnavailable = codex_backend.StartCandidateUnavailable
 
 class Backend(typing.Protocol):
     START_FAILURE_EXCLUDES_CANDIDATE: typing.ClassVar[bool]
-    """起動の例外をその候補の可用性の失敗として扱い、次の候補へ進むか。"""
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool]
-    """中断の要求にturnの識別子を要するか。"""
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool]
-    """実行中のturnへ追送を足せるか。足せなければ、runnerはturnの終わりまで追送をDBに残す。  pyfltr: allow-comment"""
 
     @staticmethod
-    def unavailable_reason(session: SessionState) -> str | None:
-        """終了したsessionがengineの可用性を理由に失敗した場合、その除外理由を返す。"""
-        ...
+    def unavailable_reason(session: SessionState) -> str | None: ...
 
     async def start(
         self,
@@ -59,13 +46,7 @@ class Backend(typing.Protocol):
         excluded_candidates: frozenset[ModelCandidate] = frozenset(),
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
-    ) -> SessionState:
-        """新しいsessionの最初のturnを開始する。
-
-        request_promptは資源案内で装飾する前の起動本文。最初の結果が応答より早く到着しても、
-        元の役割契約を検査できるよう、状態の生成時に設定する。
-        """
-        ...
+    ) -> SessionState: ...
 
     async def resume(
         self,
@@ -88,21 +69,12 @@ class Backend(typing.Protocol):
 
     async def interrupt(self, session: SessionState) -> None: ...
 
-    async def release_session(self, session: SessionState) -> None:
-        """保持期限到達時とstopでmanagerが呼び、終了後に残るsession単位の全資源を解放する。
-
-        プロセス、接続、ロード済みthreadとその子孫を含む。共有一覧から除去した後も解放できるよう、
-        解放対象のメモリ状態を渡す。保存済み会話の再開性と他sessionの資源は保つ。
-        解放を完了できない場合は例外を送出し、managerは解放済みと記録せずに同じsessionへの再試行を受け付ける。
-        """
-        ...
+    async def release_session(self, session: SessionState) -> None: ...
 
     async def close(self) -> None: ...
 
 
 class ModelCatalog(typing.Protocol):
-    """接続先が受け付けるモデルの一覧を返せるbackend。Codexのbackendが満たす。"""
-
     async def list_models(self) -> list[dict[str, Any]]: ...
 
 
@@ -114,7 +86,6 @@ _BACKEND_CLASSES: dict[str, type[Backend]] = {
 }
 
 SUPPORTED_ENGINES = frozenset(_BACKEND_CLASSES)
-"""backendを持つengine名の集合。"""
 
 
 def backend_class(engine: str) -> type[Backend] | None:
@@ -131,11 +102,6 @@ def create_backend(
     log_directory: pathlib.Path | None,
     validate_session_id: IdentityValidator | None = None,
 ) -> Backend:
-    """engine名に対応するbackendを生成する。
-
-    `expire_session`はClaudeのbackendだけが使う。  pyfltr: allow-comment
-    `log_directory`はAntigravityとOpenCodeのbackendだけが使う。  pyfltr: allow-comment
-    """
     if engine == CODEX_ENGINE:
         return codex_backend.AppServerManager(
             sessions,
@@ -171,7 +137,6 @@ def create_backend(
 
 
 def start_dependency_failure(engine: str, error: ImportError) -> str | None:
-    """Claudeの起動時の依存読込失敗を、実行環境の診断付きの候補不成立へ分類する。"""
     if engine != "claude":
         return None
     running = f"{sys.version_info.major}.{sys.version_info.minor}"
@@ -201,5 +166,4 @@ def interrupt_requires_turn_id(engine: str) -> bool:
 
 
 def model_catalog(backend: Backend) -> ModelCatalog:
-    """Codexのbackendを、モデルの一覧を返せるbackendとして返す。"""
     return typing.cast(ModelCatalog, backend)

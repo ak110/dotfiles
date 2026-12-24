@@ -1,9 +1,3 @@
-"""同じレーンで作業するレーン担当を1人に限る予約と照合。  pyfltr: allow-comment
-
-登録簿とrunnerのDBは始まった担当だけを載せるため、確認から登録までの間は、レーンごとのロックの下で書く予約が後発を止める。
-予約したプロセスが消えた予約と、終了した担当は、後発を止めない。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -37,7 +31,7 @@ _WRITE_DOCUMENT = f"exec{task_documents.TASK_DOCUMENT_SUFFIX}"
 
 
 class LaneWorkerConflict(ActionableError):
-    """同じレーンで別のレーン担当が動いているため、作業を始めずに断る。  pyfltr: allow-comment"""
+    pass
 
 
 @dataclasses.dataclass(frozen=True)
@@ -71,16 +65,10 @@ def _inside(cwd: str, worktree: str) -> bool:
 
 
 def _orchestrators() -> frozenset[str]:
-    """レーン担当を起動しうる会話。CLIからの起動は、スーパーバイザーの会話IDで登録される。  pyfltr: allow-comment"""
     return orchestrator_identity.known_sessions(state_file.read(orchestrator_identity.supervisor_directory()))
 
 
 def lane_of(launch: Launch, lanes: list[Lane] | None = None) -> Lane | None:
-    """レーン担当の起動なら、そのレーンを返す。  pyfltr: allow-comment
-
-    役割文書の起動は`担当種別`がレーン担当の`exec`だけ、自由本文の委譲はオーケストレーターが起動したものだけを数える。
-    レーン担当が自分の配下に起動する実装・レビュー・調査の担当は数えない。
-    """
     if launch.launch_kind != "delegate":
         return None
     document = task_documents.launched_task_document(launch.prompt)
@@ -136,7 +124,6 @@ def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
 
 
 def is_working(lane: Lane) -> bool:
-    """このレーンの担当が、起動中か動作中か、`lane-run`で動作中かを返す。  pyfltr: allow-comment"""
     return (
         any(process.exists() for process in recorded_processes(_read(_reservation(lane))))
         or _running_worker(lane, ()) is not None
@@ -156,10 +143,6 @@ def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:
 
 @contextlib.contextmanager
 def reserve(lane: Lane, *, excluded: Collection[str] = (), lane_run_owner: bool = False) -> Generator[None]:
-    """登録簿へ載るまでの起動・再開を予約する。抜けた時に自分の予約だけを消す。  pyfltr: allow-comment
-
-    `excluded`は、終了を確かめた交代元の担当か、起動・再開する担当自身とする。
-    """
     path = _reservation(lane)
     token = uuid.uuid4().hex
     with _locked(path):

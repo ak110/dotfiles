@@ -1,5 +1,3 @@
-"""裏の同期のpushをremoteが拒否した後の送り直しを、実Gitの隔離したremoteで確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -20,7 +18,6 @@ pytestmark = REAL_GIT_CPU
 
 @pytest.fixture(name="clones")
 def _clones(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    """remoteと、未送信のcommitを1件持つ複製を返す。  pyfltr: allow-comment"""
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(
         tmp_path / "notes", initial_branch="main", origin=str(remote), files={"wi.md": "base\n"}, commit_message="base"
@@ -33,7 +30,6 @@ def _clones(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
 
 @pytest.fixture(name="waits")
 def _waits(clones: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """待ちの秒数を記録し、待つ間は再送待ちの状態で、他の同期を妨げないことを確かめる。  pyfltr: allow-comment"""
     _remote, notes = clones
     waited: list[float] = []
 
@@ -48,7 +44,6 @@ def _waits(clones: tuple[pathlib.Path, pathlib.Path], monkeypatch: pytest.Monkey
 
 
 def _before_each_push(monkeypatch: pytest.MonkeyPatch, action: Callable[[int], None]) -> list[int]:
-    """裏の同期のpushの直前に、0から数えた番号を渡して`action`を呼ぶ。返すリストにはpushの番号を足す。  pyfltr: allow-comment"""
     pushes: list[int] = []
     original = background_sync.git.run
 
@@ -63,7 +58,6 @@ def _before_each_push(monkeypatch: pytest.MonkeyPatch, action: Callable[[int], N
 
 
 def _advance(remote: pathlib.Path, work: pathlib.Path, name: str) -> None:
-    """別の複製から`name`を足すcommitを1件pushする。  pyfltr: allow-comment"""
     git_repository.run_git(work.parent, "clone", "--quiet", str(remote), str(work))
     (work / name).write_text("peer\n", encoding="utf-8")
     git_repository.commit_all(work, name)
@@ -74,7 +68,6 @@ def _advance(remote: pathlib.Path, work: pathlib.Path, name: str) -> None:
 def test_push_is_resent_after_another_push_releases_the_ref_lock(
     clones: tuple[pathlib.Path, pathlib.Path], waits: list[float], monkeypatch: pytest.MonkeyPatch, retry_transient: bool
 ) -> None:
-    """別のpushが参照をロック中の拒否は、文言が違うどのGitの版でも、待って送り直す。  pyfltr: allow-comment"""
     remote, notes = clones
     lock = remote / "refs" / "heads" / "main.lock"
     lock.touch()
@@ -124,7 +117,6 @@ def test_refused_push_that_the_remote_already_holds_is_not_resent(
 def test_upstream_advancing_before_every_push_keeps_every_update(
     clones: tuple[pathlib.Path, pathlib.Path], waits: list[float], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """続けて3回先を越されても、取り込んで送り直し、全ての更新を残す。  pyfltr: allow-comment"""
     remote, notes = clones
 
     def advance(number: int) -> None:
@@ -148,7 +140,6 @@ def test_permanent_refusal_ends_as_failure_after_all_resends(
     capsys: pytest.CaptureFixture[str],
     retry_transient: bool,
 ) -> None:
-    """保護ブランチなどの恒久的な拒否は、上限まで送り直した後に失敗として残し、次の操作で知らせる。  pyfltr: allow-comment"""
     remote, notes = clones
     log = reject_pushes(remote, "protected branch hook declined", times=99)
 
@@ -167,7 +158,6 @@ def test_permanent_refusal_ends_as_failure_after_all_resends(
 def test_refusal_caused_by_a_temporary_outage_is_resent_until_it_recovers(
     clones: tuple[pathlib.Path, pathlib.Path], waits: list[float], monkeypatch: pytest.MonkeyPatch, reason: str
 ) -> None:
-    """remoteの中の通信の失敗による拒否は、間隔を空けた送り直しを使い切った後も、回復まで続ける。  pyfltr: allow-comment"""
     remote, notes = clones
     reject_pushes(remote, reason, times=99)
     observe = background_sync.time.sleep
@@ -178,7 +168,6 @@ def test_refusal_caused_by_a_temporary_outage_is_resent_until_it_recovers(
             reject_pushes(remote, reason, times=0)
 
     monkeypatch.setattr(background_sync.time, "sleep", recover_at_fifth_wait)
-    # Gitの起動の側にある通信の再試行は、間隔だけを縮める。  pyfltr: allow-comment
     retry = network_retry.retry_call
     monkeypatch.setattr(network_retry, "retry_call", lambda op, **kwargs: retry(op, initial_delay=0.001, **kwargs))
 
@@ -191,7 +180,6 @@ def test_refusal_caused_by_a_temporary_outage_is_resent_until_it_recovers(
 def test_stop_request_ends_the_wait_before_resending(
     clones: tuple[pathlib.Path, pathlib.Path], waits: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """定期の同期は、送り直しを待つ間の停止要求で、追加のpushをせずに終える。  pyfltr: allow-comment"""
     remote, notes = clones
     stop = threading.Event()
     (remote / "refs" / "heads" / "main.lock").touch()

@@ -1,18 +1,4 @@
-"""委譲先の起動本文とhookの案内を偽のCLIで採取し、本文中の参照の実在を検証対象のworktreeで確かめる。  pyfltr: allow-comment
-
-`.claude/skills/verify/SKILL.md`「委譲先の起動本文とhookの案内の参照の確認」の手順からだけ、pytestへ本ファイルを明示して起動する。
-名前を`*_test.py`にしないことで、通常のpytestの収集とCIから外す。
-agent-toolkitのpytestのfixture（`agents_server_isolation`、`engine_env`など）と隔離を使うため、pytestで動かす。
-
-採取の対象は次のとおりで、本文の組み立ては実装のまま通し、子のCLIの起動だけを偽物に置き換える。
-
-- hook: SessionStart（Claude Codeの`startup`・`compact`、Codexの`startup`）とUserPromptSubmitの追加本文
-- `atk run-skill`: 偽の`claude`・`codex`が受け取る目的文と、その起動入力で開始したSessionStartの追加本文
-- agents_serverの公開`start`: 全役割の起動と、役割のない起動・explore・writeをclaude・codexで起動した本文
-
-採取した本文と検査の結果は環境変数`VERIFY_OUT`のディレクトリへ保存し、不成立の参照があれば一覧を添えて失敗する。
-試験の一時パスは試験の終了で消えるため、参照の検査は各試験の中で行う。
-"""
+"""名前を`*_test.py`にしないことで、通常のpytestの収集とCIから外す。 pyfltr: allow-comment(判断の理由)"""
 
 from __future__ import annotations
 
@@ -41,7 +27,6 @@ ROLES_DIR = PLUGIN_ROOTS["agent-toolkit"] / "skills/delegate/roles"
 ROLES = sorted(path.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) for path in ROLES_DIR.glob("*.subagent.md"))
 CANDIDATES = {"claude": "claude:test/medium", "codex": "codex:gpt-6-sol/medium"}
 REAL_HOME = pathlib.Path.home()
-"""収集時点の実ホーム。試験中はホームが隔離されるため、本文に残る実環境のパスの判定に使う。  pyfltr: allow-comment"""
 
 _PLUGIN_REFERENCE = re.compile(
     r"(?P<plugin>agent-toolkit|agent-basics):(?P<path>[A-Za-z0-9_.\-/]+)`?(?:「(?P<section>[^」]+)」(?:の「(?P<item>[^」]+)」)?)?"
@@ -106,14 +91,6 @@ def _plugin_reference_status(match: re.Match[str]) -> str:
 
 
 def check_references(text: str, path_roots: list[pathlib.Path]) -> _Report:
-    """本文中のスキル名付きの参照と、検査対象の領域の絶対パスの実在を確かめる。  pyfltr: allow-comment
-
-    スキル名付きの参照（`agent-toolkit:<スキル>[/<パス>]`に続く「節」と「節」の「項目」）は検証対象のworktreeの原本で、
-    節は見出しで、項目はその節の見出しか箇条の項目名で判定する。
-    Codexの起動本文に埋め込まれる`~/.claude/rules`の本文は、実行ホストの配布状態に依存し検証対象の原本ではないため、
-    検査から外して`EXCLUDED`で示す。run-skillの起動入力の行も、旧い作業名を含む受理の一覧で参照でないため同様に外す。
-    絶対パスは`path_roots`の配下だけを調べ、`（新規）`を伴う未作成の引き継ぎ記録先は`EXCLUDED`で示す。
-    """
     report = _Report()
     for rules in _USER_RULES.finditer(text):
         report.add("EXCLUDED", f"配布済みの規範（検証対象の原本でない）: {rules[1]}")
@@ -237,10 +214,6 @@ _RUN_SKILLS = {
 @pytest.mark.parametrize("engine", sorted(CANDIDATES))
 @pytest.mark.parametrize("label", sorted(_RUN_SKILLS))
 def test_run_skill_goal(engine_env: _Env, monkeypatch, capsys, record_body, engine, label):
-    """偽の`claude`・`codex`が受けた目的文と、その起動入力で始めたSessionStartの本文を検査する。  pyfltr: allow-comment
-
-    偽のCLIは報告用UWIを保存しないため、`atk run-skill`の終了コードは判定しない。
-    """
     set_orchestrate_environment(monkeypatch, CANDIDATES[engine])
     skill, arguments = _RUN_SKILLS[label]
     _run(["--target-repo", str(engine_env.repo), *(["--args", arguments] if arguments else []), skill], capsys)
@@ -283,7 +256,6 @@ class _CaptureBackend(FakeBackend):
 
 
 def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
-    """役割文書の必須入力を、起動前の検査を通る最小の値で埋める。引き継ぎ記録先はサーバーが補う。  pyfltr: allow-comment"""
     declaration = task_documents.read_declaration(ROLES_DIR / f"{role}{task_documents.TASK_DOCUMENT_SUFFIX}")
     assert not isinstance(declaration, str), declaration
     dummy = tmp_path / "input.md"

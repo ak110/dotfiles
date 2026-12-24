@@ -1,9 +1,3 @@
-"""保存済みWIの本文からH1タイトルとH2の節を取り出す。
-
-振り返りの候補抽出（WIの記入欄の是正、過去の同種記録）が、private-notesの全WIを短時間で読むために使う。
-見出しはフェンス付きコードブロックの外にある行だけとし、逐語引用のフェンス内の`#`行で節を分けない。
-"""
-
 import collections.abc
 import sys
 from typing import NotRequired, TypedDict

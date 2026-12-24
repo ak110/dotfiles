@@ -1,5 +1,3 @@
-"""Bashのコマンドを、展開の有無と中のコマンド置換を保った語と演算子へ分ける。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -92,7 +90,6 @@ def bash_tokens(command: str) -> list[BashToken]:
 
 
 def _bash_conditional(command: str, start: int, tokens: list[BashToken]) -> int:
-    """`[[`から`]]`までの語を加える。中の括弧と記号は条件式の演算子であり、コマンドの区切りにしない。  pyfltr: allow-comment"""
     index = start
     while index < len(command):
         if command[index].isspace() or command[index] in ";&|()<>" and command[index : index + 2] not in {"<(", ">("}:
@@ -107,7 +104,6 @@ def _bash_conditional(command: str, start: int, tokens: list[BashToken]) -> int:
 
 
 def _is_brace_group_boundary(command: str, index: int, tokens: Sequence[BashToken]) -> bool:
-    """波括弧がグループの境界かを返す。`{}`や`{a,b}`のような引数の語では偽を返す。  pyfltr: allow-comment"""
     following = command[index + 1 : index + 2]
     if command[index] == "{":
         return not following or following.isspace()

@@ -1,5 +1,3 @@
-"""PreToolUseの警告一覧を一つのadditionalContextへ整形する。"""
-
 from __future__ import annotations
 
 import re
@@ -16,7 +14,7 @@ lazy from agent_toolkit._hooks.message_format import llm_notice
 _COUNT_HEADER_RE = re.compile(r"\A警告: \d+件\n\n")
 _NOTICE_PREFIX_RE = re.compile(rf'(?m)^<(?:{_message_format.AUTO_ELEMENT_NAME_PATTERN})\b[^>]*\bkind="warn"[^>]*>')
 # Codexのデフォルト約2,500トークンに対し、byte単位まで分割される入力と標識の余裕を見込む。
-# 通知全体のUTF-8バイト数で保守的に抑え、モデルごとのtokenizerへ依存しない。
+# 通知全体のUTF-8バイト数で保守的に抑え、モデルごとのtokenizerへ依存しない。 pyfltr: allow-comment(判断の理由)
 CODEX_CONTEXT_BYTES = 2000
 _CODEX_SPILL_RESERVE_BYTES = 600
 CODEX_BLOCK_BYTES = CODEX_CONTEXT_BYTES - _CODEX_SPILL_RESERVE_BYTES
@@ -42,7 +40,6 @@ def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキ
     operation_denied: bool = False,
     generated: Sequence[_message_format.GeneratedMessage] = (),
 ) -> str:
-    """上限を超えた文脈から通知の詳細だけを退避し、各通知の本文と次の操作を欄に残す。  pyfltr: allow-comment"""
     encoded = context.encode("utf-8")
     limit = CODEX_CONTEXT_BYTES - reserved_bytes
     if len(encoded) <= limit:
@@ -55,7 +52,6 @@ def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキ
             return len(llm_notice(f"{item.body}\n{item.fix}", "pretooluse", tag="warn").encode("utf-8"))
 
         def unavailable(problem: Literal["session", "path", "storage"], error_type: str = "") -> str:
-            # 退避できないときも残り枠で本文と次の操作を残し、詳細を退避した通知は配送済みにしない。  pyfltr: allow-comment
             item = notice_render.codex_notice_unavailable(
                 problem=problem, operation_denied=operation_denied, error_type=error_type
             )

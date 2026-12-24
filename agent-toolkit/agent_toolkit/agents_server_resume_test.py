@@ -1,7 +1,3 @@
-"""Claude backendの子session追跡と自動再開を検証する。"""
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import asyncio
 import pathlib
 
@@ -195,7 +191,6 @@ async def test_live_claude_child_survives_notification_deadline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """従来の通知期限を過ぎても生存中の子を待ち、子の終了後の最終結果を返す。"""
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.03)
     client = ControlledClaudeClient("claude-child-deadline")
     async with _manager(client, monkeypatch) as (manager, _backend):
@@ -218,7 +213,6 @@ async def test_unobserved_child_sessions_merge_into_existing_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """未観測の子を待機中に明示終了すると、既存の失敗内容へ未観測sessionを併合する。"""
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 0.03)
     client = ControlledClaudeClient("claude-child-error")
     async with _manager(client, monkeypatch) as (manager, _backend):

@@ -1,5 +1,3 @@
-"""統合へ進んだレーンが、1本ずつ、最新の統合先でCI全体を通すことを、実Gitの作業ツリーで確かめる。  pyfltr: allow-comment"""
-
 import dataclasses
 import json
 import pathlib
@@ -89,7 +87,6 @@ def test_second_lane_starts_ci_after_the_first_is_integrated(place: _Place, caps
     place.take_in(second)
     assert place.verify(second) == 0
     place.integrate(second)
-    # どちらも1回のCIで統合先へ入る。  pyfltr: allow-comment
     assert place.runs == ["lane-01", "lane-02"]
 
 

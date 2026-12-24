@@ -1,8 +1,5 @@
-"""`_agents_server/responses.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 
@@ -43,6 +40,7 @@ def test_observed_session_identity_uses_last_identity_from_unique_physical_recor
 ) -> None:
     record = tmp_path / "session.jsonl"
     # Codex 0.160.1の記録の`turn_context`行の形（最上位の`type`、`payload`の`model`と`effort`）を写した。
+    # pyfltr: allow-comment(外部制約)
     entries = [
         {"type": "turn_context", "payload": {"cwd": "/work", "model": "gpt-6-sol", "effort": "high"}},
         {"type": "event_msg", "payload": {"type": "token_count"}},
@@ -66,7 +64,6 @@ def test_observed_session_identity_uses_last_identity_from_unique_physical_recor
 @pytest.mark.parametrize("delivery", ["reply_failed", "reply_ambiguous", "reply_started"])
 @pytest.mark.parametrize("error_info", [None, "threadStateIncompatible", "threadWriterConflict"])
 def test_reply_guidance_distinguishes_writer_conflict(delivery: str, error_info: str | None) -> None:
-    """公開射影は失敗した再開のwriter競合だけに専用の再送条件を付ける。"""
     response = responses.public_send_message_response(
         {"delivery": delivery, "label": "担当", "error": {"codexErrorInfo": error_info}}
     )

@@ -1,9 +1,3 @@
-"""統合先と異なる送信先refへ渡す公開前照合の公開CLIの通し試験。
-
-実リポジトリの照会（`git ls-remote`）は、照会結果の表で置き換える。照会そのものは`remote_ref_head`の試験が確かめる。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -70,25 +64,21 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
 
     integration = git_repository.git_output(flow.repo, "rev-parse", "refs/heads/main")
 
-    # pyfltr: allow-comment 新規の送信先: 照会で不存在を確かめ、統合先の基点から照合する。
     code, out, error = check(base, "--destination", "feature", "--destination-absent")
     assert code == 0, error
     assert out["ref"] == _FEATURE and out["integration_ref"] == _MAIN and out["destination_observed"] is None
     assert out["candidate"] == head and out["base"] == base and out["wis"] == [{"name": first, "settlement": "adopted"}]
     assert queried.count(_FEATURE) == 2
 
-    # pyfltr: allow-comment 既存の送信先: 照会した先端を基点にする。
     refs[_FEATURE] = base
     code, out, error = check(base, "--destination", "feature", "--destination-head", base)
     assert code == 0, error
     assert out["ref"] == _FEATURE and out["destination_observed"] == base
 
-    # pyfltr: allow-comment 送信先の先端が古ければ、その先の範囲のWIも照合する。
     refs[_FEATURE] = published
     code, _, error = check(published, "--destination", "feature", "--destination-head", published)
     assert code == 1 and f"- {pending}（状態 processing）: {base}" in error
 
-    # pyfltr: allow-comment 観測と照会の不一致（作成・移動・消失）と、照会の失敗。
     for state, args in (
         (base, ("--destination-absent",)),
         (None, ("--destination-head", base)),
@@ -100,7 +90,6 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
         assert code == 1, (state, args)
         assert ("照会結果が指定した観測と一致しない" in error) or ("照会できない" in error)
 
-    # pyfltr: allow-comment 取得済みの追跡refが無いだけでは不存在としない（照会で実在が分かる）。
     refs[_FEATURE] = base
     assert git_repository.run_git(
         flow.repo, "show-ref", "--verify", "--quiet", "refs/remotes/origin/feature", check=False
@@ -108,19 +97,16 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     code, _, error = check(base, "--destination", "feature", "--destination-absent")
     assert code == 1 and "照会結果が指定した観測と一致しない" in error
 
-    # pyfltr: allow-comment 新規の送信先の基点が、実リポジトリの統合先に含まれない。
     refs[_FEATURE] = None
     refs[_MAIN] = published
     code, _, error = check(base, "--destination", "feature", "--destination-absent")
     assert code == 1 and "実リポジトリのrefs/heads/mainに含まれる" in error
     refs[_MAIN] = base
 
-    # pyfltr: allow-comment 統合先と同じbranchの指定。
     for name in ("main", _MAIN):
         code, _, error = check(base, "--destination", name, "--destination-absent")
         assert code == 1 and "統合先と異なるbranch" in error
 
-    # pyfltr: allow-comment 照合中に送信先が作られる。
     answers = iter([None, base])
     monkeypatch.setattr(
         git_remote, "remote_ref_head", lambda _w, _r, ref, *, timeout: next(answers) if ref == _FEATURE else base
@@ -128,7 +114,6 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     code, _, error = check(base, "--destination", "feature", "--destination-absent")
     assert code == 1 and "照合中に" in error
 
-    # pyfltr: allow-comment 同じrefへ送る既存の経路は変わらない。
     code, out, error = check(base)
     assert code == 0 and out["ref"] == _MAIN and "integration_ref" not in out, error
     assert git_repository.git_output(flow.repo, "rev-parse", "refs/heads/main") == integration
@@ -145,7 +130,6 @@ def test_destination_options_require_observed_state(flow: _Flow) -> None:
 def test_same_branch_guidance_in_rejection_and_help(
     main: typing.Callable[[list[str]], int], own: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """同じbranchへ送る時に--destination系を渡さないことが、拒否とヘルプから分かる。  pyfltr: allow-comment"""
     oid = "0" * 40
     required = ["--work-dir", ".", "--repository", "github.com/test/repo", "--branch", "main", "--base", oid]
     required += ["--candidate", oid, *own]

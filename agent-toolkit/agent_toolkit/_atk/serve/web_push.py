@@ -32,7 +32,7 @@ _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:notify\.win
 _KEY = re.compile(r"[A-Za-z0-9_-]+")
 _SEND_TIMEOUT = 5.0
 _SCAN_INTERVAL_SECONDS = 5.0
-# 406は、WNSが送信の頻度の超過を知らせる番号。 pyfltr: allow-comment
+# 406は、WNSが送信の頻度の超過を知らせる番号。 pyfltr: allow-comment(外部制約)
 _RETRY_STATUSES = frozenset({*network_failures.TRANSIENT_HTTP_STATUS_CODES, 406})
 WORKER_SCRIPT = Path(__file__).with_name("static") / "wi_push_worker.js"
 
@@ -116,14 +116,14 @@ def _remaining_scopes(previous: set[str], current: set[str]) -> set[str]:
 
 
 def _targets(entry: Mapping[str, Any]) -> list[str]:
-    """現在配信できる問いの鍵を返す。旧形式はファイル名を使う。  pyfltr: allow-comment"""
     if entry.get("kind") != "uwi" or entry.get("state") not in ("inbox", "processing") or entry.get("answered") is not False:
         return []
     return _post_keys(entry, "notify_posts") if isinstance(entry.get("notify_posts"), list) else [entry["filename"]]
 
 
 def _payload(entry: Mapping[str, Any], key: str | None = None) -> str:
-    # 通知はブラウザーの配信サービスを通りロック画面にも出るため、WIのタイトルと対象リポジトリを載せない。 pyfltr: allow-comment
+    # 通知はブラウザーの配信サービスを通りロック画面にも出るため、WIのタイトルと対象リポジトリを載せない。
+    # pyfltr: allow-comment(判断の理由)
     first = key is None or "#" not in key or key.partition("#")[2] == entry.get("first_post")
     return json.dumps(
         {
@@ -144,7 +144,6 @@ def _send_with_retry(subscription: dict, payload: str, key_path: Path) -> int:
         try:
             status = _send(subscription, payload, key_path, remaining)
         except requests.exceptions.ConnectionError, requests.exceptions.Timeout:
-            # 宛先の認証付きURLと応答本文を再試行のログに渡さない。 pyfltr: allow-comment
             raise _DeliveryPending("Web Pushの接続が切断されたか時間切れになった") from None
         if status in _RETRY_STATUSES:
             raise _DeliveryPending(f"Web Pushの一時失敗（HTTP {status}）")
@@ -167,7 +166,6 @@ class WebPush:
         self.lock = threading.Lock()
         self.scan_lock = threading.Lock()
         self.stopping = threading.Event()
-        """走査は次の宛先へ送る前に見て、残りを未送信のまま保存して終える。  pyfltr: allow-comment"""
 
     def public_key(self) -> str:
         with self.lock:
@@ -192,12 +190,10 @@ class WebPush:
             return {}
 
     def outcomes(self) -> dict[str, object]:
-        """購読ごとの、最後の送信の結果を返す。断られていなければ番号の代わりに`"ok"`にする。  pyfltr: allow-comment"""
         with self.lock:
             return {endpoint: item.get("refused", "ok") for endpoint, item in self._subscriptions().items()}
 
     def _recipients(self) -> dict:
-        """送ってよい購読を返す。`serve_auth`が有効な間は、続いているログインの購読だけにする。  pyfltr: allow-comment"""
         subscriptions = self._subscriptions()
         logins = auth_store.active_logins()
         if logins is None:
@@ -207,13 +203,11 @@ class WebPush:
     def update_subscription(
         self, endpoint: str, subscription: dict | None = None, *, remove: bool = False, login: str | None = None
     ) -> dict | None:
-        """保存した購読を返す。購読が無ければ`None`を返す。  pyfltr: allow-comment"""
         with self.lock:
             subscriptions = self._subscriptions()
             if remove:
                 subscriptions.pop(endpoint, None)
             else:
-                # 購読したブラウザーがログインし直したら、画面の確認の時に今のログインへ結び付け直す。 pyfltr: allow-comment
                 stored = subscriptions.get(endpoint)
                 updated = subscription if subscription is not None else stored
                 if updated is None:
@@ -227,10 +221,6 @@ class WebPush:
             return subscriptions.get(endpoint)
 
     def _deliver(self, endpoint: str, payload: str) -> bool | None:
-        """1つの宛先へ送り、届いたかを返す。宛先がもう無ければ`None`を返す。  pyfltr: allow-comment
-
-        届かなかった理由は購読に`refused`として残し、その端末の画面が次の操作を示す。次に届いた時に消す。  pyfltr: allow-comment
-        """
         with self.lock:
             subscription = self._recipients().get(endpoint)
         if subscription is None:
@@ -240,7 +230,6 @@ class WebPush:
         except _DeliveryPending:
             raise
         except Exception:  # noqa: BLE001  # 1宛先の失敗で他の送信を止めない。詳細は秘匿のため記録しない
-            # ライブラリの例外文字列には宛先や応答本文が含まれ得る。 pyfltr: allow-comment
             _LOGGER.warning("Web Pushの送信に失敗しました")
             status = None
         delivered = status is not None and 200 <= status < 300
@@ -264,7 +253,6 @@ class WebPush:
         return delivered
 
     def notify(self, title: str, url: str) -> Delivery:
-        # 題名はロック画面にも出るため、呼び出し元は報告の中身を入れない。 pyfltr: allow-comment
         payload = json.dumps({"title": title, "body": "", "url": url}, ensure_ascii=False)
         with self.lock:
             subscriptions = self._recipients()
@@ -280,7 +268,6 @@ class WebPush:
         return Delivery(subscribed, delivered)
 
     def scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]] | None = None) -> bool:
-        """新しいUWIを送り、届いたか断られたかが決まった宛先があったかを返す。  pyfltr: allow-comment"""
         with self.scan_lock:
             return self._scan(entries, warnings or [])
 
@@ -290,7 +277,6 @@ class WebPush:
                 stored = json.loads(self.known_path.read_text(encoding="utf-8"))
             except FileNotFoundError:
                 stored = None
-            # 一覧の読取警告やスレッドの解析失敗では、配信済みの宛先を保って次の走査を待つ。 pyfltr: allow-comment
             directories = {w["unreadable_directory"] for w in warnings if "unreadable_directory" in w}
             unknown = {w["filename"] for w in warnings if "unreadable_directory" not in w}
             unknown.update(entry["filename"] for entry in entries if entry.get("notice_unreadable"))
@@ -360,7 +346,8 @@ class WebPush:
                     remaining = True
                     break
                 try:
-                    # 断られた宛先には送り直さない。購読し直す画面の一覧に、未回答のUWIが出ている。 pyfltr: allow-comment
+                    # 断られた宛先には送り直さない。購読し直す画面の一覧に、未回答のUWIが出ている。
+                    # pyfltr: allow-comment(判断の理由)
                     if self._deliver(endpoint, payload) is not None:
                         sent.add(recipient)
                         decided = True
@@ -392,7 +379,6 @@ def default_directory() -> Path:
 
 
 def screen_url(path: str) -> str:
-    """`/process-loop`のような画面のパスを、購読の範囲（atk serveの公開パス）からの相対URLにする。  pyfltr: allow-comment"""
     if not path.startswith("/") or path.startswith("//") or "\\" in path or "#" in path:
         raise ValueError(f"画面のパスは/で始めてください: {path}")
     return "." + path
@@ -401,17 +387,14 @@ def screen_url(path: str) -> str:
 @dataclasses.dataclass(frozen=True)
 class Delivery:
     subscribed: int
-    """送信を試みた購読の数。0なら購読した端末が無い。  pyfltr: allow-comment"""
     delivered: int
 
     @property
     def failed(self) -> bool:
-        """購読した端末があり、どれにも届かなかった。  pyfltr: allow-comment"""
         return self.subscribed > 0 and self.delivered == 0
 
 
 def send(title: str, path: str) -> Delivery:
-    """購読済みの全端末へ題名と画面のパスを送り、購読の数と届いた端末の数を返す。  pyfltr: allow-comment"""
     return WebPush(default_directory()).notify(title, screen_url(path))
 
 
@@ -456,8 +439,8 @@ def register(
 
     @app.get("/wi-push-worker.js")
     async def push_worker():
-        # Quartのファイル応答は別スレッドで開くため、開く途中で取り消されるとファイルが残る。  pyfltr: allow-comment
-        # 読み込みをスレッドの中で閉じ終えてから応答する。  pyfltr: allow-comment
+        # Quartのファイル応答は別スレッドで開くため、開く途中で取り消されるとファイルが残る。
+        # pyfltr: allow-comment(外部制約)
         script = await read_thread.run(WORKER_SCRIPT.read_bytes)
         return await quart.send_file(
             io.BytesIO(script),
@@ -472,7 +455,6 @@ def register(
         outcomes: dict[str, object] = {}
 
         def scan() -> bool:
-            """開いている画面が、届くかを調べ直す時かを返す。  pyfltr: allow-comment"""
             nonlocal outcomes
             decided = False
             try:
@@ -480,7 +462,6 @@ def register(
             except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
                 _LOGGER.warning("Web Pushの通知対象を取得できませんでした")
             try:
-                # process-loopなど別のプロセスの送信の結果も、購読の記録から分かる。 pyfltr: allow-comment
                 latest = push.outcomes()
             except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
                 _LOGGER.warning("Web Pushの購読情報を読めませんでした")

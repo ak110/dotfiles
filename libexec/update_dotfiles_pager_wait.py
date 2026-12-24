@@ -1,19 +1,6 @@
-"""表示の終了待ちだけが残った`git branch`を、Git更新の待機対象から外す判別。  pyfltr: allow-comment
-
-端末で`git branch`か別名（`git b`など）を実行してpagerを開いたままにすると、gitは一覧の出力を終えた後も
-pagerの終了を待って残る。このgitはリポジトリを変更しないが、走査は実行中のgitと数えるため、Git更新は待機の上限で見送られる。
-確実に判別できる形だけを外し、それ以外は従来どおり待機・見送りの対象に残す。
-
-- Linuxの`/proc`を読める場合に限る。読めない・他のOSでは何も外さない。
-- 引数がちょうど`git branch`のgitが、標準出力と標準エラーを閉じ、子の終了待ち（`do_wait`）で止まり、
-  唯一の子がgit以外で標準入力がpipeのプロセス（pager）である。
-  gitはpagerの終了を待つ直前に標準出力と標準エラーを閉じるため、一覧の出力を終えたことを示す。
-- その親は、引数がちょうど`git <名前>`で、唯一の子が上記のgitで、子の終了待ちで止まり、
-  自分のgitと同じ実体であり、名前が組込コマンドでも`git-<名前>`の外部コマンドでもなく、別名の値がちょうど`branch`の場合だけ外す。
-  組込コマンドと外部コマンドは別名より優先されるため、設定の一致だけでは別名として実行された根拠にならない。
-  親が`GIT_EXEC_PATH`を持つ、PATHに相対の要素がある、照会に失敗するなど判断できない場合は外さない。
-
-標準ロックの回収判定には使わない。回収は従来どおり全ての関連gitを数える。
+"""gitはpagerの終了を待つ直前に標準出力と標準エラーを閉じるため、一覧の出力を終えたことを示す。
+組込コマンドと外部コマンドは別名より優先されるため、設定の一致だけでは別名として実行された根拠にならない。
+pyfltr: allow-comment(外部制約)
 """
 
 import os
@@ -70,7 +57,6 @@ def _absolute(path: str) -> bool:
 
 
 def _external_command_exists(name: str, directories: Iterable[str]) -> bool:
-    """不在を確かめられない（権限などで調べられない）場合は例外を送出する。  pyfltr: allow-comment"""
     for directory in directories:
         try:
             os.lstat(os.path.join(directory, f"git-{name}"))
@@ -86,7 +72,6 @@ def _git_output(arguments: list[str], cwd: str, env: dict[str, str]) -> str | No
 
 
 def _resolves_to_branch(process: psutil.Process, name: str, base_env: Callable[[], dict[str, str]]) -> bool:
-    # 照会は親と同じ実体の自分のgitだけで行い、親の環境からは設定の所在だけを受け取る。  pyfltr: allow-comment
     own_env = {key: value for key, value in base_env().items() if not key.startswith("GIT_")}
     parent_env = process.environ()
     search = parent_env.get("PATH", "").split(os.pathsep)

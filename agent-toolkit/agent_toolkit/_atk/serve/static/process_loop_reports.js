@@ -3,7 +3,6 @@ import {createCurrentRead} from "./current_read.js";
 import {keptFor, readPlace} from "./process_loop_places.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 
-// pyfltr: allow-comment process-loop画面の「概要」に出す、1時間ごとの報告。
 const previousReport = document.getElementById("report-previous");
 const nextReport = document.getElementById("report-next");
 const latestReport = document.getElementById("report-latest");
@@ -46,7 +45,6 @@ function renderReport(index) {
   document.getElementById("report-time").textContent = row ? formatDisplayTime(row.at * 1000) : "";
   previousReport.disabled = index >= reports.length - 1;
   nextReport.disabled = latestReport.disabled = index === 0;
-  // pyfltr: allow-comment serveが生HTMLを無効にして整形した本文だけを使う。
   reportBody.innerHTML = row?.html ?? "";
   if (row && Object.hasOwn(row, "next_release")) renderReleases(row.next_release);
   decorateWiReferences(reportBody);

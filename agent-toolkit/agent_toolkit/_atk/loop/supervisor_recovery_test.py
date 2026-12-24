@@ -1,8 +1,3 @@
-"""外部の操作が失敗する間もスーパーバイザーが終わらず、停止要求に従い、起動直後の終了を取りこぼさない振る舞い。
-
-組み合わせの網羅は`supervisor_interleaving_test`が確かめる。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -26,7 +21,6 @@ class _Ops(FakeOps):
         super().__init__(tmp_path)
         self.refused = False
         self.early_end = False
-        """監査役の起動に`pending`と答え、次の照会までに監査役が失敗で終わる。  pyfltr: allow-comment"""
 
     def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
         if self.refused:
@@ -46,7 +40,6 @@ def _ops(tmp_path: pathlib.Path) -> _Ops:
 
 
 def test_refused_launch_query_keeps_the_attempt_and_notifies_once(tmp_path: pathlib.Path, ops: _Ops) -> None:
-    """2026-12-10、起動の照会の接続拒否でプロセスごと終わり、休止や待ちのたびに繰り返した。  pyfltr: allow-comment"""
     ops.refused = True
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     end = NOW + 2 * supervisor_records.FAILURE_NOTICE_SECONDS
@@ -121,7 +114,6 @@ def test_stop_request_is_honored_whenever_no_model_turn_is_running(
 def test_audit_that_ends_before_its_launch_is_confirmed_is_received_as_a_failure(
     tmp_path: pathlib.Path, ops: _Ops, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """2026-12-09、枠切れで数秒で失敗した監査役3件を、1時間後に時間切れと記録した。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.early_end = True
     start = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
@@ -136,10 +128,6 @@ def test_audit_that_ends_before_its_launch_is_confirmed_is_received_as_a_failure
 
 
 def test_guarded_claude_is_retried_at_its_release(tmp_path: pathlib.Path, ops: _Ops) -> None:
-    """2026-12-10、週次枠の保護が約20分後に解ける見込みでも30分外し、その間オーケストレーターが不在だった。
-
-    pyfltr: allow-comment
-    """
     release = NOW + 1140
 
     def served(_key: str, _arguments: Mapping[str, Any]) -> supervisor_records.Launch | None:
@@ -192,7 +180,6 @@ def test_guard_release_is_the_first_moment_the_guard_lets_go() -> None:
     week = claude_quota_guard.WEEK_SECONDS
     window = {"used_percent": 70, "resets_at": NOW + week * 0.39, "duration_seconds": week, "observed_at": NOW}
     released = claude_quota_guard.released_at(window, now=NOW)
-    # 経過の割合（61%）が使用率（70%）に並ぶ時刻に解ける。  pyfltr: allow-comment
     assert released == pytest.approx(NOW + week * 0.09, abs=1)
     reached = claude_quota_guard.released_at({**window, "used_percent": 100}, now=NOW)
     assert reached == pytest.approx(window["resets_at"], abs=1)
@@ -203,7 +190,6 @@ def test_guard_release_is_the_first_moment_the_guard_lets_go() -> None:
 def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
     tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ペース保護対象外のオーケストレーター起動で、起動要求を再照会しても会話は1つ。  pyfltr: allow-comment"""
     import time
 
     from agent_toolkit._atk import usage_refresh
@@ -228,7 +214,6 @@ def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
     decision = claude_quota_guard.evaluate(prediction, window=window)
     assert claude_quota_guard.blocks_new_work(decision, payg_available=False)
 
-    # ペース保護を外した起動がpendingのまま再照会されても、同じ要求の1会話だけを完了させる。  pyfltr: allow-comment
     created: dict[str, str] = {}
     queries: list[str] = []
     ready = False

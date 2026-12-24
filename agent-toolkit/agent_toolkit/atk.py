@@ -19,8 +19,6 @@ from typing import Any
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.rejection import Check
-
-# 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
@@ -69,11 +67,6 @@ lazy from agent_toolkit._git import command as _git_command
 
 
 def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
-    """`wi add`のサブコマンド名直後のトークンが実在ディレクトリの場合、argparseへ渡す前に取り除く。
-
-    REPO_PATH位置引数廃止後の後方互換のため、argparse解析前の生argvへ適用する。
-    サブコマンド名直後という先頭位置に限定して抽出し、後続のオプションは通常解析に委ねる。
-    """
     if len(argv) < 2 or (argv[0], argv[1]) != ("wi", "add"):
         return argv, None
     candidate_index = 2
@@ -101,6 +94,7 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
     if candidate.startswith("-") or not candidate:
         # 空文字列は`Path("").expanduser()`がカレントディレクトリ（常に実在）へ解決され、
         # 本文としての空メッセージ（UWIの空質問等）を誤ってREPO_PATHと誤認するため除外する。
+        # pyfltr: allow-comment(外部制約)
         return argv, None
     candidate_path = pathlib.Path(candidate).expanduser()
     if not _wi_cli_input.is_existing_dir(candidate_path):
@@ -116,7 +110,6 @@ def _ops_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("action", choices=["check"], help="登録先と自ホストの増分ログを点検")
 
 
-# 関数の参照もlazy importを解決するため、属性へは呼び出し時に触れる。
 _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None]], ...] = (
     ("ops", _ops_parser),
     ("info", lambda parser: _info.build_parser(parser)),
@@ -136,7 +129,6 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("worktree-stash", lambda parser: _worktree_stash.build_parser(parser, command_dest="worktree_stash_subcommand")),
     ("trial-worktree", lambda parser: _trial_worktree.build_parser(parser)),
 )
-"""トップレベルのサブコマンドと引数を登録する関数の対応。`review-table`・`review-audit`は自身でサブコマンドを登録する。"""
 
 
 def _build_parser(command: str | None = None, subcommand: str | None = None) -> argparse.ArgumentParser:
@@ -177,12 +169,6 @@ def _is_wi_draft_preview(args: argparse.Namespace) -> bool:
 
 
 def _auto_saves_output(args: argparse.Namespace) -> bool:
-    """エージェント環境で、長い標準出力を自動退避するサブコマンドかを返す。
-
-    ユーザーが直接呼んだ場合は出力をそのまま表示する。標準出力を逐次書き続ける常駐と追従の起動は、
-    終了まで出力を受け取ると経過を表示できなくなるため対象から外す。
-    原稿のdry-runは冒頭全文を直接読む契約のため対象から外す。
-    """
     if not is_agent_environment() or _is_wi_draft_preview(args):
         return False
     if args.command == "serve":
@@ -197,7 +183,6 @@ def _auto_saves_output(args: argparse.Namespace) -> bool:
 
 
 def _writes_stdout_directly(args: argparse.Namespace) -> bool:
-    """出力が呼び出し元へ届いた後に状態を確定する待機か。標準出力を受け取らずに直接書く。  pyfltr: allow-comment"""
     return args.command == "agents" and args.agents_subcommand == "wait"
 
 
@@ -211,7 +196,6 @@ class _OutputAsFile:
 _OUTPUT_AS_FILE_CALLS = (
     _OutputAsFile(
         applies=lambda args: args.command == "review-audit" and args.review_audit_subcommand == "pending",
-        # pendingの保存を使うときに監査moduleを読み込む。
         after_save=lambda path, _remaining: _review_audit.summarize_saved_pending(path),
         reason="監査担当へ生成元のJSONファイルを渡す。保存後は起動判断に必要な件数と取得状態だけを表示する",
     ),
@@ -235,7 +219,6 @@ _OUTPUT_AS_FILE_CALLS = (
         reason="逐語引用の出所ファイルとしてWI投入担当へ渡す。保存後は上限内で発話の記録位置と本文の冒頭を表示する",
     ),
 )
-"""結果をファイルとして消費する呼び出しの一覧。単発の`wi show`と他の証拠照会はその場で読むため、通常の量の判定に従う。"""
 
 
 def _output_as_file_call(args: argparse.Namespace) -> _OutputAsFile | None:
@@ -251,13 +234,11 @@ class _Invocation:
     now: datetime.datetime
 
 
-# parserと同じく、登録時の属性参照による一括読込を避ける。
 _EARLY_COMMANDS: dict[str, Callable[[argparse.Namespace], int | None]] = {
     "ops": lambda args: _operations.dispatch(),
     "info": lambda args: _info.dispatch(args),
     "setup-project": lambda args: _setup_project.dispatch(args),
 }
-"""managed-tempの掃引と`atk wi`の引数の確定より前に実行するサブコマンド。Noneを返すと終了コードを指定せず戻る。"""
 
 
 def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
@@ -265,7 +246,6 @@ def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
 
 
 def _notify_owner(body: str) -> bool:
-    """turnを続ける担当のレーンの報告も届くよう、即時通知と同じ保存先へ置く。委譲先の外では置かない。  pyfltr: allow-comment"""
     identity = _shared_roots.resolve_status_file_identity(os.environ)
     if identity is None or identity.host_session_id is None:
         return False
@@ -276,7 +256,6 @@ def _notify_owner(body: str) -> bool:
 def _dispatch_wi(invocation: _Invocation) -> int:
     args = invocation.args
     if args.wi_subcommand == "process-loop" and args.process_loop_subcommand == "run":
-        # スーパーバイザーが使うagents_serverの待機と配送の記録は、両方の層をimportできる起動層で渡す。  # pyfltr: allow-comment
         server = _loop_children.AgentsServer(
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
             deliver=lambda root, session, ident, text: _runner_client.deliver(
@@ -323,10 +302,8 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
     "review-audit": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _review_audit.dispatch),
     "wi": _dispatch_wi,
 }
-"""共通の前処理の後に実行するサブコマンドと実行関数の対応。"""
 
 
-# 設定を読む入口。端末側に残る共通の値を、実行の前に共有設定へ移す。  pyfltr: allow-comment
 _SETTINGS_READERS = frozenset({"config", "wi", "serve"})
 
 
@@ -355,6 +332,7 @@ def _main(
 ) -> None:
     _inherited_venv.strip_inherited_venv(os.environ)
     # Windowsのcp932環境で日本語出力が文字化けする事象を根本回避するためUTF-8を強制する。
+    # pyfltr: allow-comment(外部制約)
     _outcome.force_utf8_stdio()
     raw_argv = _argv_aliases.resolve(list(argv if argv is not None else sys.argv[1:]))
     if not _output_capture_active and "_ARGCOMPLETE" not in os.environ:
@@ -397,6 +375,7 @@ def _main(
     args._saved_show_fields = _saved_show_fields
     if _is_wi_draft_preview(args):
         # 原文のCRLFがWindowsのstdoutでCRCRLFへ変わるため、原稿表示では改行変換を止める。
+        # pyfltr: allow-comment(外部制約)
         reconfigure = getattr(sys.stdout, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(newline="")
@@ -422,7 +401,6 @@ def _main(
             lambda: _managed_temp.create_output_temp("atk-output"),
             after_save=after_save,
             force_stdout=output_as_file is not None,
-            # 待機は届いた後に案内を記録するため標準出力を直接書き、超過分は標準エラーだけ保存する。  # pyfltr: allow-comment
             direct_stdout=_writes_stdout_directly(args),
             discard_directory=_managed_temp.cleanup_managed_temp,
         ):
@@ -465,7 +443,6 @@ def _main(
     except subprocess.TimeoutExpired as error:
         if _git_command.timeout_cwd(error) is None:
             raise
-        # gitの時間切れをトレースバックで終わらせず、打ち切った対象と次の操作を示す。同期層が出力済みなら重ねない。
         if not _git_sync.is_reported(error):
             _outcome.report_failure(_git_sync.git_timeout_reason(error), next_action=_git_sync.GIT_TIMEOUT_NEXT_ACTION)
         exit_code = 1
@@ -491,7 +468,6 @@ def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
         case "agents":
             return args.agents_subcommand in {"list", "show", "logs", "notify"}
         case "trial-worktree":
-            # 自身が掃引のロックを取るため、同じ起動で始めた掃引と競合して失敗しないよう起動しない。  # pyfltr: allow-comment
             return True
         case _:
             return False
@@ -517,7 +493,6 @@ def _run_cli() -> None:
             exit_code = 0
         sys.stdout.flush()
     except BrokenPipeError:
-        # Python公式の推奨どおり、終了時flushで同じ例外を再送出しないようstdoutを破棄する。
         with open(os.devnull, "w", encoding="utf-8") as devnull:
             os.dup2(devnull.fileno(), sys.stdout.fileno())
         exit_code = 1

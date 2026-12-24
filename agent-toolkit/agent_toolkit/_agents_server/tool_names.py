@@ -1,5 +1,3 @@
-"""共通のMCPツール名・modeの契約を、従来のimport先で再公開する。"""
-
 from agent_toolkit._common.agents_server_tools import (
     DELEGATE_STEP,
     LEGACY_START_MODES,

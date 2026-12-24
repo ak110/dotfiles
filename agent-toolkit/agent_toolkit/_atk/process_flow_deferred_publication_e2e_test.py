@@ -1,9 +1,3 @@
-"""延期adoptの統合前のtrailer照合、統合報告の受理、公開前の照合を確かめる公開CLIの通し試験。
-
-補助は`agent_toolkit/_testing/process_flow_publication_support.py`を共有する。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,14 +26,10 @@ from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
 from agent_toolkit._testing.process_flow_support import _state as _state
 
-# 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
 pytestmark = pytest.mark.timeout(120)
 
 
 def _deferred_lane(flow: _Flow) -> tuple[str, dict[str, Any], tuple[str, str], str]:
-    """延期するAWIと未処置のAWIを割り当て、延期するAWIのtrailerを欠いた実装を1件作る。
-
-    付け忘れの疑いを除くため、未処置のAWIを扱わない指定も返す。  pyfltr: allow-comment"""
     repo = str(flow.repo)
     deferred, idle = (_add_awi(flow, title) for title in ("延期", "未処置"))
     lane = _publication_lane(flow, deferred, idle)
@@ -186,7 +176,6 @@ def test_inbox_wi_whose_resume_commit_is_in_target_is_not_a_deferred_candidate(f
     code, result, err = _integrate(flow, lane, fixed, *leave, "--adopt", deferred)
     assert code == 0 and result["phase"] == "finalized", err
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", result["integrated_head"])
-    # pyfltr: allow-comment 冷却待ちでinboxへ戻した実装済みのWIと同じ形にする（観測の再開記録の実装commitは公開済み）。
     flow.ok("wi", "return-to-inbox", "--state", "adopted", deferred, "--target-repo", str(flow.repo))
     flow.ok("wi", "commit")
     worktree = pathlib.Path(lane["worktree"])
@@ -253,7 +242,6 @@ def test_integration_rejects_commit_of_left_wi(flow: _Flow) -> None:
         code, _, err = _integrate(flow, lane, reviewed, "--leave", continuing, *extra)
         assert code == 2 and f"- {continuing}: 扱わないWIのcommitが統合の範囲にある" in err and f"- {regular}" not in err, err
     assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
-    # pyfltr: allow-comment 処理を続けるWIのcommitを統合範囲から外せば、処置済みWIだけで統合できる。
     git_repository.run_git(worktree, "reset", "--hard", "--quiet", start)
     reviewed = _implement(flow, lane, regular)
     code, integrated, err = _integrate(flow, lane, reviewed, "--leave", continuing)

@@ -1,5 +1,3 @@
-"""上り通知が、誤登録された祖先の待機に消費されないことを確かめる。"""
-
 import json
 import pathlib
 

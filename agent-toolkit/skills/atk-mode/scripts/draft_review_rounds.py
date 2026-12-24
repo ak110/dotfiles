@@ -56,10 +56,6 @@ _EXTRACTION_MODULES = (
 
 
 def _index_version() -> str:
-    """派生索引の指紋を、記録ごとの抽出の結果を左右するソースと定数だけから求める。
-
-    抽出で値だけを使う外部定数は、その定義元の推移依存をたどらず値を含める。  pyfltr: allow-comment
-    """
     constants = [
         wait_summary.TERMINAL_LINE_PREFIX,
         wait_summary.WAIT_BODY_START_PREFIX,
@@ -206,7 +202,6 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
         judged = 0
         for fields in receipt.judgments:
             verdict = fields.get("判定")
-            # 原稿の版の往復を数える集計のため、原稿のない方針段階と投入不要段階の判定は対象外とする。pyfltr: allow-comment
             if fields.get("確認段階") != "本文" or verdict not in {"合格", "修正要"}:
                 continue
             judged += 1

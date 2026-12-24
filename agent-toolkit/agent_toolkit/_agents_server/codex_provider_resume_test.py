@@ -1,5 +1,3 @@
-"""Codex接続先のresumeを検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -22,8 +20,6 @@ from agent_toolkit._testing.codex_provider_support import (
     set_connections,
     write_resume_rollout,
 )
-
-# 公開結果とRPCの内部状態を比較する。
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 

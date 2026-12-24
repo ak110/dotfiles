@@ -46,7 +46,6 @@ async function synchronizeAndLoad() {
   const payload = {};
   cancelSearchTimer();
   const operation = beginUserListOperation();
-  // 所要は「今すぐ同期」の押下から、同期後の一覧の再描画までを1件の操作として残す。
   const measured = beginOperation('wi', 'sync', {trigger: 'click'});
   const timing = measured.timing;
   let syncFailed = false;
@@ -103,7 +102,7 @@ let externalReloadQueued = null;
 
 // 変更通知・再接続・表示復帰による再読込を1件ずつ実行し、実行中に届いた要求は1回にまとめて後で実行する。
 // 通知が続く間に同じ再取得を重ねて参照の実行枠を占め、ユーザーの操作を待たせないためである。
-// 所要は契機の受信から再読込の表示完了までを1件の操作として残し、まとめた要求は最初の受信時刻から測る。
+// pyfltr: allow-comment(判断の理由)
 export function reloadFromExternalChange(trigger = 'resync', event = null) {
   const request = {trigger, notify_delay_ms: event ? notifyDelayMs(event) : undefined, receivedAt: performance.now()};
   if (externalReloadRunning) {
@@ -137,7 +136,6 @@ export function reloadFromExternalChange(trigger = 'resync', event = null) {
 }
 
 async function reloadFromExternalChangeOnce(timing = {}) {
-  // 通知用の既知集合の更新は表示に関わらないため待たず、取得の記録だけを同じ操作へ対応付ける。
   void refreshKnownEntries({notify: true, timing}).catch(() => {});
   if (wiState.userListOperation) {
     wiState.externalListReloadPending = true;
@@ -217,7 +215,6 @@ function bindEvents() {
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);
   byId('empty-clear-button').addEventListener('click', () => clearFilters({mode: 'search'}));
-  // pyfltr: allow-comment 通常表示と判断待ちは検索語を使わないため、切り替えで検索欄を空にする。他の条件は条件検索へ戻った時のために保つ。
   byId('wi-mode-normal').addEventListener('change', () => {
     byId('search-input').value = '';
     void handleFilterChange({mode: 'normal'});
@@ -225,7 +222,6 @@ function bindEvents() {
   byId('wi-mode-search').addEventListener('change', () => {
     void handleFilterChange();
   });
-  // pyfltr: allow-comment 入力で条件検索へ移った後に条件検索を選び直したら、条件の欄を開く。
   byId('wi-mode-search').addEventListener('click', () => {
     if (wiState.displayMode === 'search' && byId('wi-filter-options').hidden) setDisplayMode('search');
   });
@@ -273,7 +269,6 @@ function bindEvents() {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.repeat) return;
     event.preventDefault();
     const button = byId('save-answer-button');
-    // 保存中は回答欄を無効にするため、フォーカスが外れないようボタンへ移す。 pyfltr: allow-comment
     button.focus();
     button.click();
   });
@@ -303,15 +298,11 @@ function bindEvents() {
 }
 
 let initialization = Promise.resolve();
-// 初期取得はサーバーが購読を登録した合図（`subscribed`）の後に始める。登録後の変更は通知で届くため、
-// 最初の接続では全件を読み直さない。初期取得を始めた後に登録された接続と再接続では、その間の変更を
-// 取りこぼさないよう読み直す。
 const INITIAL_SUBSCRIBE_WAIT_MS = 300;
 let initialLoadStarted = false;
 let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
 
-// 無通信の検知、再接続とbfcacheの前後の接続の開閉は共通モジュールが担う。
 let syncFailures = 0;
 function subscribeEvents() {
   return connectEvents('/api/events', {
@@ -352,7 +343,6 @@ function initializeApp() {
   subscribeEvents();
   syncNotificationButton();
   initializePush();
-  // 購読を確立できない場合も初期表示を遅らせすぎないよう、待つのは短い上限までとする。
   const subscribed = Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialization = subscribed
     .then(() => {
@@ -361,7 +351,6 @@ function initializeApp() {
     })
     .then(() => refreshKnownEntries({notify: false}))
     .catch((error) => {
-      // 一時的な取得の失敗は、画面の上の帯が知らせて自動でやり直す。 pyfltr: allow-comment
       if (error.wiReason === undefined || readFailure(error.status) !== 'temporary') setGlobalError(error.message);
     });
 }
@@ -388,7 +377,6 @@ async function init() {
   document.addEventListener('focusin', handleFocusIn);
   initializeApp();
   await initialization;
-  // 初期取得中のユーザー操作で変わったURLを復元すると、回答保存中の詳細を再選択してしまう。
   if (!detailRead.used) await restoreEntryFromUrl();
 }
 

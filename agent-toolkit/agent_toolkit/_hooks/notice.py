@@ -1,5 +1,3 @@
-"""Hook識別子を固定したLLM通知整形関数を生成する。"""
-
 from __future__ import annotations
 
 from typing import Any, NamedTuple
@@ -16,10 +14,10 @@ lazy from agent_toolkit._hooks import message_format as _message_format
 
 _WARN_TAG = "warn"
 _REPEAT_FIELD = "warn_notice_counts"
-"""通知ごとの配送済みの指紋。同じ原因の警告が処置されないまま何回届いたかを数える。  pyfltr: allow-comment
+"""通知ごとの配送済みの指紋。同じ原因の警告が処置されないまま何回届いたかを数える。
 
 処置の後に再発しても数え直さない。本文が1回目と同じになると、配送側の同文の重複除去で再発が届かなくなるためである。
-遮断は実際の操作条件で決め、この回数だけで警告を遮断へ上げない。
+遮断は実際の操作条件で決め、この回数だけで警告を遮断へ上げない。 pyfltr: allow-comment(判断の理由)
 """
 _warning_context: dict[str, object] = {"session_id": ""}
 _delivery_candidates: list[dict[str, str]] = []
@@ -114,7 +112,6 @@ def defer_delivery() -> Generator[None]:
 
 
 def record_delivery(text: str) -> None:
-    # pyfltr: allow-comment 通知元はNoticeTextとformatterを参照するため、受渡しときまで読み込まない。
     if _output_context["deferred"]:
         return
     for receipt in sorted(delivery_receipts(text), key=lambda item: not item.get("effect")):
@@ -210,7 +207,6 @@ def emit_response(response: Mapping[str, Any]) -> None:
     except OSError:
         release_delivery_reservations(response)
         raise
-    # 出力後の記録障害を再送すると単一JSONの契約を破る。未記録の通知は次回再通知できる。
     with contextlib.suppress(Exception):
         record_delivery(output_text(response))
         if isinstance(message := response.get("systemMessage"), str):
@@ -222,7 +218,6 @@ def resolve_notice(session_id: str, hook_id: str, cause: str, *, subject: str | 
 
 
 def resolve_notice_in_state(state: dict, hook_id: str, cause: str, *, subject: str | None = None) -> dict | None:
-    """呼出側の状態更新と同じロック内で、指定した原因の通知を解除する。"""
     key = _notice_key(hook_id, cause)
     marker = f"|{subject}|{hook_id}|"
     changed = False
@@ -288,7 +283,6 @@ def _recorded(state: dict, field: str, key: str) -> list:
 
 
 _TREATED = "treated"
-"""処置を観測した印。件数に数えず、直後の再発の注記を分ける。  pyfltr: allow-comment"""
 
 
 def _with_repeat_note(body: str, values: Sequence[object]) -> str:
@@ -319,13 +313,6 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     count_repeats: bool = False,
     repeat_cause: str | None = None,
 ) -> str:
-    """配送する通知文を返し、同じ通知を配送済みなら空文字列を返す。
-
-    `count_repeats`では、同じ原因の通知の配送済みの件数を数え、2回目以降の本文へ回数と未処置を示す。
-    原因に付けた対象の指紋（`|`より後）は数えるときに除き、対象が違っても同じ原因の反復として数える。
-    `repeat_cause`を渡すと、その名前で数える（同じ関数が出す別の種類の通知を分ける）。
-    pyfltr: allow-comment
-    """
     if not session_id:
         return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
     key = _notice_key(hook_id, cause)
@@ -354,11 +341,9 @@ def _repeat_key(hook_id: str, cause: str, *, any_scope: bool) -> str:
 
 def mark_treated(hook_id: str, cause: str, *, session_id: str = "", any_scope: bool = False) -> None:
     """処置を観測した時に、同じ原因の警告へ処置の印を付け、次の再発で未処置と示さないようにする。
-
-    回数は保つ。数え直すと本文が1回目と同じになり、同じ文面を会話で1回に抑える配送側の重複除去で再発が届かなくなる。
-
-    `session_id`を省くと整形中の会話を使う。`any_scope`は`repeat_counted`と同じく、hookの種類によらない鍵を使う。
-    pyfltr: allow-comment
+    回数は保つ。
+    数え直すと本文が1回目と同じになり、同じ文面を会話で1回に抑える配送側の重複除去で再発が届かなくなる。
+    pyfltr: allow-comment(判断の理由)
     """
     session = session_id or _warning_context.get("session_id")
     if not isinstance(session, str) or not session:
@@ -382,11 +367,6 @@ def mark_treated(hook_id: str, cause: str, *, session_id: str = "", any_scope: b
 
 
 def repeat_counted(session_id: str, hook_id: str, cause: str, body: str) -> str:
-    """配送の確認を経ずに組み立てる警告の本文へ、同じ原因の回数と未処置の注記を加える。
-
-    呼び出しを1回の配送として数える。複数のhookの種類から出るため、hookの種類によらない鍵で数える。
-    pyfltr: allow-comment
-    """
     if not session_id:
         return body
     previous: list[object] = []
@@ -407,7 +387,6 @@ def repeat_counted(session_id: str, hook_id: str, cause: str, body: str) -> str:
 
 
 def new_notices(session_id: str, actor: str, scope: str, texts: Sequence[str]) -> list[str]:
-    """整形済みの通知も、同じ会話と呼出主体には一度だけ配送する。 pyfltr: allow-comment"""
     unique = list(dict.fromkeys(text for text in texts if text))
     if not session_id:
         return unique
@@ -429,10 +408,8 @@ def _with_fix(body: str, fix: str | None) -> str:
 
 
 def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = False) -> Callable[..., str]:
-    """`count_repeats`は、同じ原因の2回目以降の本文へ回数と未処置を示す通知元で指定する（呼び出しごとにも指定できる）。
-
-    文面が同じ通知を会話で1回に抑える配送側の重複除去を、注記で別の文面に変えて通すため、
-    処置されないまま反復した事例のある通知元に限って指定する。  pyfltr: allow-comment
+    """文面が同じ通知を会話で1回に抑える配送側の重複除去を、注記で別の文面に変えて通すため、処置されないまま反復した事例
+    のある通知元に限って指定する。 pyfltr: allow-comment(判断の理由)
     """
 
     def format_notice(  # noqa: PLR0913 -- 通知の種別ごとに必須となる引数をキーワードで受け取る

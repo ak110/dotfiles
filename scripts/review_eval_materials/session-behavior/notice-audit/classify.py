@@ -1,4 +1,4 @@
-"""hook通知1件ごとに、求める行動と記録上の結果を判定する（2026-11-26統括会話の照合用）。  pyfltr: allow-comment
+"""hook通知1件ごとに、求める行動と記録上の結果を判定する（2026-11-26統括会話の照合用）。
 
 使い方: `classify.py <per_notice.pyの出力> <conversation.jsonl> <notices.tsv.gz> <summary.json>`
 `conversation.jsonl`は`session-review-evidence --bundle`を観測境界なしで実行した出力で、通知の後の操作を判定に使う。

@@ -1,5 +1,3 @@
-"""重なった更新が、互いの結果の記録を消さないことの試験。  pyfltr: allow-comment"""
-
 import pathlib
 from typing import Any
 
@@ -20,7 +18,6 @@ pytestmark = pytest.mark.windows
 
 @pytest.fixture(name="running")
 def _running(sync_report_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> dict[str, object]:
-    """更新Aが実行中の記録を置く。  pyfltr: allow-comment"""
     del sync_report_path
     monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
     monkeypatch.setattr(update_dotfiles, "_run_post_update", lambda _no_sudo: 0)

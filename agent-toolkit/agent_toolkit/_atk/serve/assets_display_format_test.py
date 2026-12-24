@@ -1,9 +1,3 @@
-"""画面の日時・費用・リポジトリの表示が、common.jsの共通関数を通ることを静的に確かめる。  pyfltr: allow-comment
-
-画面ごとに書式を組むと、同じ種類の値が画面ごとに別の形で出る（年の有無、`$`と`USD`、URLと略称）。
-共通関数（`formatDisplayTime`・`formatUsd`・`repositoryShortName`）の外で書式を組む書き方を見つけたら失敗する。
-"""
-
 import pathlib
 import re
 
@@ -12,7 +6,6 @@ import pytest
 _STATIC = pathlib.Path(__file__).with_name("static")
 _COMMON = "common.js"
 
-# pyfltr: allow-comment (規則の名前, 共通関数の外で禁じる書き方, 代わりに使う関数)
 _RULES = (
     (
         "日時",
@@ -64,7 +57,6 @@ def test_display_values_go_through_common_formatters(name: str, pattern: re.Patt
     ],
 )
 def test_rules_detect_known_bypasses(name: str, line: str) -> None:
-    """過去に画面ごとに組んでいた書き方を、各規則が検出できることを確かめる。  pyfltr: allow-comment"""
     pattern = next(rule[1] for rule in _RULES if rule[0] == name)
     assert pattern.search(line)
 

@@ -26,8 +26,6 @@ def test_progress_is_not_erased(monkeypatch, capsys, human):
 
 
 def test_exception_prints_one_line_and_keeps_traceback_in_log(tmp_path, capsys):
-    """例外で失敗した工程は画面に1行だけ出力し、Tracebackは永続ログだけへ残す。"""
-
     def boom() -> post_apply_outcome.PostApplyOutcome:
         raise RuntimeError("受入の例外")
 
@@ -47,10 +45,6 @@ def test_exception_prints_one_line_and_keeps_traceback_in_log(tmp_path, capsys):
 
 @pytest.mark.parametrize("fail_second", [False, True])
 def test_parallel_warmup_keeps_root_order_and_worker_log_capture(monkeypatch, tmp_path, capsys, fail_second):
-    """非同期のroot別診断を親workerで捕捉し、工程とrootの列挙順に1回だけ表示する。
-
-    並列に進む依存確認を列挙順と逆に完了させ、表示と永続ログが列挙順を保つことを確かめる。
-    """
     monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "update")
     warmup = post_apply.warmup_agents_server
     monkeypatch.setattr(warmup.common, "find_dotfiles_root", lambda: tmp_path)
@@ -200,7 +194,6 @@ def test_run_records_unfinished_steps_periodically(monkeypatch, tmp_path, capsys
 
     def wait_until_noticed(*args, **kwargs):
         waits.append(kwargs.get("timeout"))
-        # 未完了の工程の記録を観測した後（観測できない場合も待機の4回目以降）に、停止中の工程の処理を再開する。
         displayed.append(capsys.readouterr().out)
         if "未完了の工程: 止まる工程" in displayed[-1] or len(waits) > 3:
             release.set()

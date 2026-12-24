@@ -1,5 +1,3 @@
-"""`_agents_server/manager.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,8 +15,6 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import mcp_environment, state_paths
 from agent_toolkit._common.next_action import ActionableError
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 from agent_toolkit._testing import legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -107,7 +103,6 @@ async def test_parallel_claude_delegates_get_distinct_session_ids(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_start_rejects_duplicate_session_id(existing: str, tmp_path: pathlib.Path) -> None:
-    """重複したbackendの初期化は失敗し、既存の担当と古い登録を変えない。  pyfltr: allow-comment"""
     root = str(uuid.uuid4())
     async with server_manager.AgentsServerManager(root_session_id=root) as manager:
         identifier = root if existing == "root" else str(uuid.uuid4())

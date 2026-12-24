@@ -10,8 +10,6 @@ import {failReports, refreshReports} from "./process_loop_reports.js";
 import {refreshRepositories, repositoriesUnavailable} from "./process_loop_repositories.js";
 import {followHost, keepTail, loadIfEmpty, loadOlderNearTop, refresh} from "./process_loop_transcript.js";
 
-// process-loop画面の状況欄、場所の選択、タブと、各タブの更新の契機。  // pyfltr: allow-comment
-// オーケストレーターは画面の外で発話を足すため、最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
 const REFRESH_MS = 10_000;
 const scroller = document.getElementById("process-loop-app");
 const transcript = document.getElementById("process-loop-transcript");
@@ -35,7 +33,6 @@ let sampleTime = null;
 let sampleUnavailable = false;
 let lastStatus = null;
 
-// pyfltr: allow-comment ordinary: 通常の状態。操作が要らないため目に見える所へは出さず、読み上げでだけ確かめられるようにする。
 function statusPairs(rows) {
   return rows.map(([label, value, ordinary = false]) => {
     const pair = document.createElement("div");
@@ -53,10 +50,7 @@ function placeName(place) {
   return place.host || place.place || SERVE_HOST;
 }
 
-// pyfltr: allow-comment 動いている場所が2つ以上の時だけ選択を出し、選んだ場所の内容へ切り替える。
-// pyfltr: allow-comment 「介入」の欄は、表示中の場所を起動先と1回限りの伝言の宛先に使う。
 function showPlaces(places, host, switched) {
-  // pyfltr: allow-comment 開いている選択肢を閉じないよう、選択肢は中身が変わった時だけ作り直す。
   const listKey = JSON.stringify(places);
   if (listKey !== placesKey) {
     placesKey = listKey;
@@ -79,7 +73,6 @@ function announcePlace(place) {
   document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: place}));
 }
 
-// pyfltr: allow-comment 選択の表示は選んだ瞬間に替わるため、応答を受けるまで前の場所の内容と介入の宛先を隠す。
 function selectPlace(host) {
   setUpdateError(SCREEN, "place");
   if (!view.names.has(host)) return;
@@ -115,7 +108,6 @@ function endSwitching() {
   showDirectivesCount();
 }
 
-// pyfltr: allow-comment 切り替えをやめ、隠していた内容を選択の表示とともに元の場所のものへ戻す。
 function restorePlace() {
   endSwitching();
   placeSelect.value = view.wanted;
@@ -138,7 +130,6 @@ function displayStatus(data) {
   }
   lastOrchestrator = data.orchestrator_status ?? lastOrchestrator;
   const stopped = data.actions[SUPERVISOR_STOPPED];
-  // pyfltr: allow-comment スーパーバイザーが止まっていればオーケストレーターも止まるため、見えるのは原因の側だけにする。
   const ordinary = ["動作中", "待機中", ...(stopped ? ["停止"] : [])];
   statusSummary.replaceChildren(...statusPairs([
     ["スーパーバイザー", state(stopped), stopped === false],
@@ -188,7 +179,6 @@ function showTab(name) {
     loadOlderNearTop();
   }
 }
-// pyfltr: allow-comment 選んだタブをURLに残し、再読込と別の画面からの復帰で同じタブを開く。
 function chooseTab(name) {
   showTab(name);
   const url = new URL(location.href);
@@ -239,7 +229,6 @@ function applyStatus(data, switched) {
 
 const statusRead = createCurrentRead({
   screen: SCREEN, key: "status", message: error => error.message, target: null,
-  // pyfltr: allow-comment 選んだ場所が止まると、開いた時の場所でなくサーバーが選ぶ場所へ戻る。
   read: async (_target, {signal, opening}) => {
     const response = await recoverRead(SCREEN, placeUrl("status", view.selected), {signal, fresh: !opening});
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
@@ -262,7 +251,6 @@ const statusRead = createCurrentRead({
   },
   beforeNotice: () => {
     showSampleTime(true);
-    // pyfltr: allow-comment 場所の一覧が残る間は、選択表示と違う場所の発話を採らない。
     if (!view.names.size) view.wanted = null;
     failReports();
     failDirectives();
@@ -282,7 +270,6 @@ function update() {
   void refresh();
 }
 
-// 開いた時は準備済みの内容をそのまま見せ、新しい発話だけを読み足す。  // pyfltr: allow-comment
 document.addEventListener("atk-screen-change", event => {
   if (event.detail !== SCREEN) return;
   keepTail();
@@ -298,7 +285,6 @@ const OBSERVED = {"loop-status": "status", "loop-reports": "reports", "loop-dire
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind === "resync") {
     if (view.wanted === null) return;
-    // pyfltr: allow-comment 購読が切れていた間の変更は知らせが届いていないため、手元の内容を取り直す。
     refreshRepositories(view.wanted, true);
     for (const host of view.names.keys()) {
       if (host !== view.wanted) for (const kind of KEPT_KINDS) void prepare(kind, host, {fresh: true});
@@ -307,7 +293,6 @@ document.addEventListener("atk-observation", ({detail}) => {
   }
   const kind = OBSERVED[detail.kind];
   if (kind && detail.host !== undefined && detail.host !== view.wanted && view.names.has(detail.host)) {
-    // pyfltr: allow-comment 切り替えの応答を待っている場所の変更は、その応答の後に読み直す。
     if (kind === "status" && view.switching && detail.host === view.selected) refreshStatus();
     void prepare(kind, detail.host, {fresh: true});
     return;

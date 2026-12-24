@@ -1,9 +1,3 @@
-"""優先度が、着手の可否を変えないことを確かめる。
-
-2026-12-21から22日に、lowでない着手可能なWIが1件でも残る間はlowのWIを始められず、レーンが空いていても止まり続けた。
-pyfltr: allow-comment
-"""
-
 import datetime
 import pathlib
 

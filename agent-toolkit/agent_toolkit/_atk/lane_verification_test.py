@@ -1,5 +1,3 @@
-"""lane verificationの契約を検証する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -32,7 +30,6 @@ from agent_toolkit._testing.lane_support import _create, _invoke
 def test_integrate_timeout_reclaims_verification_descendants(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """上限を持たない検証へ内部の有限上限を渡し、子孫回収後の失敗を所有記録へ保存する。"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
     marker = tmp_path / "verification-child.pid"
@@ -96,7 +93,6 @@ def test_integrate_timeout_reclaims_verification_descendants(
 def test_integrate_restart_review_after_failed_rebased_verification(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """検証失敗後、argvだけの是正をrebase前のレビューHEADで再開し検収を経る。"""
     repo, record, original = _merged_integration(tmp_path, monkeypatch, capsys, failed=True)
     args = _integration_args(record, repo, original["new_head"])
     code, final, stderr = _invoke(capsys, *args, "--restart-review")

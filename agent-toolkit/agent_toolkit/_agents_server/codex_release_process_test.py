@@ -1,5 +1,3 @@
-"""Codexのrelease_processを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,8 +16,6 @@ from agent_toolkit._agents_server import codex_rpc
 from agent_toolkit._common import process_identity, process_scan, process_tree, session_registry
 from agent_toolkit._testing import codex_app_server_support, late_descendant, legacy_registry, manager_conversation
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
-
-# backendの内部境界を直接検証する。
 
 pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.usefixtures("own_process_tree")]
 
@@ -119,19 +115,18 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
             root_index = next(index for index, process in enumerate(ancestors) if process.pid == client_process.pid)
             pins = subject.process_tree.ProcessIdentityPins()
             request.addfinalizer(pins.close)
-            # venvの中継親で先に保持失敗しないよう、制御対象以外の既存世代だけを固定する。
             for process in ancestors[:root_index]:
                 assert pins.retain(process)
             (work / "retain-spawner").touch()
             if snapshot_has_child:
                 await asyncio.to_thread(late_descendant.trigger, work)
-            # pyfltr: allow-comment 個別のppid照会はWindowsで全PIDのスナップショットを繰り返す。
+            # 個別のppid照会はWindowsで全PIDのスナップショットを繰り返す。 pyfltr: allow-comment(外部制約)
             snapshot = process_scan._parent_pids({spawner.pid})
             assert spawner.pid in snapshot
             parent_created = spawner.create_time()
             parent_order = process_identity.start_order(spawner)
 
-            # Windowsは親の終了後もPPIDを書き換えない。親より前に起動し、再利用前の同じPIDを親に持つプロセスは子に数えない。
+            # Windowsは親の終了後もPPIDを書き換えない。 pyfltr: allow-comment(外部制約)
             def started_child(pid: int) -> bool:
                 try:
                     return process_identity.start_order(psutil.Process(pid)) >= parent_order
@@ -139,6 +134,7 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
                     return False
 
             # Windowsのvenvランチャーがholderの中間に入る場合も、snapshot上の直接の子を確認する。
+            # pyfltr: allow-comment(外部制約)
             snapshot_children = [pid for pid, ppid in snapshot.items() if ppid == spawner.pid and started_child(pid)]
             assert bool(snapshot_children) is snapshot_has_child
             if not snapshot_has_child:
@@ -157,7 +153,6 @@ async def test_stop_reclaims_late_descendant_with_short_lived_parent(
         try:
             await manager_conversation.release(manager, session_id)
         finally:
-            # 対照版が失敗した場合も、試験自身のholderを確認後に回収する。
             await asyncio.to_thread(late_descendant.assert_released, work)
 
 

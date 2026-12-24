@@ -1,5 +1,3 @@
-"""登録集合の取得と候補数の契約を検証する。"""
-
 import argparse
 import json
 import pathlib

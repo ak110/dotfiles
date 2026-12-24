@@ -85,7 +85,6 @@ def test_observer_constructor_exhaustion_uses_existing_polling_fallback(
 async def test_serve_state_context_cleans_acquisition_and_body_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fail_start: bool
 ) -> None:
-    """開始前の失敗と開始後の例外で、未開始のthreadをjoinせず終了する。"""
     observer = _Observer(fail_start=fail_start)
     monkeypatch.setattr(state.watchdog.observers, "Observer", lambda: observer)
     with pytest.raises((OSError, ValueError)):
@@ -115,7 +114,6 @@ async def test_direct_start_failure_releases_partial_watch(
 
 
 def test_record_watch_releases_observer_after_tracker_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    """複数の停止失敗を保持し、後段のjoinまで実行する。"""
     observer = _Observer()
     monkeypatch.setattr(state.watchdog.observers, "Observer", lambda: observer)
     tracker = session_watch.RecordChangeTracker([], lambda _refresh, _records: None)
@@ -138,15 +136,12 @@ def test_record_watch_releases_observer_after_tracker_failure(monkeypatch: pytes
 
 
 class _Exhausted(_Observer):
-    """inotifyの上限到達と同じ`OSError(EMFILE)`で開始に失敗する、watchdogが標準で選ぶObserverの代役。"""
-
     def start(self) -> None:
         raise OSError(errno.EMFILE, "inotify instance limit reached")
 
 
 @pytest.fixture(name="exhausted")
 def _exhausted(monkeypatch: pytest.MonkeyPatch) -> list[_Exhausted]:
-    """watchdogが標準で選ぶObserverの開始をinotifyの上限到達で失敗させ、切替後のポーリング間隔を短くする。"""
     created: list[_Exhausted] = []
 
     def factory() -> _Exhausted:

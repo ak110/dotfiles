@@ -21,7 +21,6 @@ from agent_toolkit._plan import structure as _plan_structure
 
 
 def _target_repo_error(value: object, error: WebInputError) -> WebInputError:
-    """target_repoの解決失敗を、投入を拒否する1件の`WebInputError`へ変換する。"""
     return WebInputError(f"target_repoを解決できません: {value}（{error.reason}）", next_action=error.next_action)
 
 
@@ -45,12 +44,6 @@ _EMPTY_AWI_NEXT_ACTION = "本文を記入して再投入する"
 
 
 def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = True) -> tuple[dict[str, object], str]:
-    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。
-
-    `check_thread`が偽なら、スレッド形式の本文は検査せずに返す（`atk wi edit`は保存済みの形式に合わせて検査し、
-    `atk wi add`向けの案内を出さないため）。
-    pyfltr: allow-comment
-    """
     frontmatter, body = _parse_leading_frontmatter(_frontmatter.normalize_newlines(message))
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(_EMPTY_AWI_ERROR, next_action=_EMPTY_AWI_NEXT_ACTION)
@@ -108,7 +101,6 @@ def _applies_agent_awi_checks(frontmatter: Mapping[str, object], *, entry_type: 
 
 
 def warn_unfilled_placeholders(body: str, frontmatter: Mapping[str, object], *, entry_type: str | None, target: str) -> None:
-    """書き足し忘れの疑いを知らせる。書き方だけでは誤りと決まらないため、保存は止めない。  pyfltr: allow-comment"""
     if not _applies_agent_awi_checks(frontmatter, entry_type=entry_type, source=None):
         return
     if found := unfilled_placeholders(body):
@@ -120,7 +112,6 @@ def warn_unfilled_placeholders(body: str, frontmatter: Mapping[str, object], *, 
 
 
 def reject_appended_observation(message: str, filename: str) -> None:
-    """値にならない再開記録を本文だけに残さないよう、書き込みの操作へ案内する。  pyfltr: allow-comment"""
     heading = _constants.OBSERVATION_RESUME_HEADING
     if heading in message and any(section.heading.startswith(heading) for section in _observation_record.sections(message)):
         raise WebInputError(
@@ -144,10 +135,6 @@ def reject_incomplete_policy(
     entry_type: str | None,
     previous: tuple[Mapping[str, object], str] | None = None,
 ) -> None:
-    """要る項目が欠けて配れない先行適用を足す保存を拒否する。
-
-    `previous`は保存済みのfrontmatterと本文。  pyfltr: allow-comment
-    """
     if entry_type == WI_TYPE_AWI and _provisional.undeliverable(metadata, body, previous):
         raise WebInputError(
             Check.MISTAKE.explain("`### 先行適用`に要る項目が欠けているか、節が2つ以上あるため、どの担当にも配れない"),
@@ -221,8 +208,6 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "repair_kind": "通常新規投入では除き、修復UWIの生成処理に任せる",
 }
 
-"""通常新規投入が採用しない管理キーと、指定方法の対応。保存前に存在自体を拒否する。"""
-
 _RETIRED_ADD_KEYS = frozenset(
     {
         "scope_alignment",
@@ -241,7 +226,6 @@ _RETIRED_ADD_KEYS = frozenset(
 
 
 def normalize_choices(value: object) -> tuple[str, ...] | None:
-    """文字列はカンマ区切りの列として読み、配列は各要素をカンマも含めて1つの選択肢とする。  pyfltr: allow-comment"""
     if isinstance(value, str):
         parts: Sequence[str] = value.split(",")
     elif isinstance(value, list) and all(isinstance(part, str) for part in value):
@@ -283,8 +267,6 @@ def _remove_matching_fields(
 
 _RESERVED_FRONTMATTER_KEYS = ("target_repo", "target_branch", "source", *_RESERVED_ADD_KEY_NEXT_ACTIONS)
 
-"""生成側が所有するキー。target_repo・target_branch・sourceだけは入力値を優先して採用する。"""
-
 
 def normalize_cooldown_until(value: str) -> str:
     next_action = "--cooldown-untilへ空でないタイムゾーン付きISO 8601日時を指定する"
@@ -302,7 +284,6 @@ def normalize_cooldown_until(value: str) -> str:
 
 
 def validate_priority(data: dict[str, object], entry_type: str | None, previous: Mapping[str, object] | None = None) -> None:
-    """優先度の指定を確かめる。保存済みと同じ値は、廃止前の値でも受理する。  pyfltr: allow-comment"""
     key = _constants.WI_PRIORITY_KEY
     if key not in data or (previous is not None and data[key] == previous.get(key)):
         return
@@ -442,13 +423,6 @@ def thread_body(
     source: str | None,
     now: datetime.datetime | None = None,
 ) -> str:
-    """UWIの本文をスレッド形式の本文にし、1件目の投稿を検査する。
-
-    質問の入力（`--question-file`）から作った本文はそのまま検査する。
-    報告と事後承認の報告は本文から、`source`のないユーザー自身の質問は本文と選択肢から1件目の投稿を作る。
-    `source`のある質問は、尋ねる理由と確かめ方を入力の欄で受けるため、質問の入力でだけ受け付ける。
-    pyfltr: allow-comment
-    """
     metadata = dict(frontmatter)
     agent = bool(item_source(dict(frontmatter), source))
     reports = (_constants.QUESTION_TYPE_POST_APPROVAL, _constants.QUESTION_TYPE_REPORT)

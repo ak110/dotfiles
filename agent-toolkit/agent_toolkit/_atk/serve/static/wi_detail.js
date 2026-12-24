@@ -1,4 +1,3 @@
-// WI詳細の表示・選択と外部更新時の入力保護。
 import {BASE_PATH} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {reloadFromExternalChange} from "./wi.js";
@@ -23,7 +22,6 @@ configureWiReferences(renderDetailView, entry => {
   if (!byId("detail-dialog").open) void selectEntry(entry);
 }, filename => api(`/api/entries/${encodeURIComponent(filename)}`));
 
-// 末尾からこの距離までは、末尾を見ているとみなして届いた投稿まで進む。 pyfltr: allow-comment
 const FOLLOW_END_PX = 48;
 
 function updateCurrentRowSelection() {
@@ -59,8 +57,6 @@ function detailReturnTarget() {
   return emptyAction || byId('search-input');
 }
 
-// 2件以上のやりとりは、開いた直後に最新のエージェントの投稿へフォーカスを置いて表示する。 pyfltr: allow-comment
-// 最新のエージェントの投稿が1件目なら、表題（問い）を表示域に収める位置から表示する。 pyfltr: allow-comment
 export function focusLatestPost() {
   const post = byId('uwi-latest-post');
   const body = byId('detail-dialog-body');
@@ -73,12 +69,10 @@ export function focusLatestPost() {
   return true;
 }
 
-// 画面で見えている変化を、支援技術にだけ伝える。 pyfltr: allow-comment
 export function announceDetail(message) {
   byId('detail-announcement').textContent = message;
 }
 
-// やりとりの末尾を見せる。画像は読み込みの後に高さが決まるため、その時にもう一度合わせる。 pyfltr: allow-comment
 function showThreadEnd() {
   const body = byId('detail-dialog-body');
   const toEnd = () => { body.scrollTop = body.scrollHeight; };
@@ -88,7 +82,6 @@ function showThreadEnd() {
   }
 }
 
-// 送った投稿か、書き換えた結果を、開いたままのやりとりに表示する。 pyfltr: allow-comment
 export function displaySentAnswer(entry, message) {
   wiState.editingPostId = '';
   resetAnswerInput();
@@ -99,7 +92,6 @@ export function displaySentAnswer(entry, message) {
   byId('answer-input').focus();
 }
 
-// 最新のエージェントの投稿を、上端に重なる通知を避けて見せる。 pyfltr: allow-comment
 function revealLatestPost() {
   const post = byId('uwi-latest-post');
   if (!post) return;
@@ -109,7 +101,6 @@ function revealLatestPost() {
   byId('detail-dialog-body').scrollTop -= Math.max(0, covered - post.getBoundingClientRect().top);
 }
 
-// 外部の更新を、書きかけを残して表示する。`unsent`は、送る直前の更新で送信を止めた時の失敗の扱い。 pyfltr: allow-comment
 export function displayArrivedEntry(entry, {unsent = null} = {}) {
   const body = byId('detail-dialog-body');
   const known = new Set((wiState.currentEntry.posts ?? []).map(post => post.id));
@@ -132,19 +123,16 @@ export function displayArrivedEntry(entry, {unsent = null} = {}) {
 }
 
 export function displayEntry(entry) {
-  // 同じ項目の再表示（外部変更の反映など）では、入力途中の回答を保持する。
   const sameEntry = entryKey(wiState.currentEntry) === entryKey(entry);
   const changed = sameEntry && answerInputChanged();
   const saved = changed && answerSavedIn(entry);
   const keepTypedAnswer = changed && !saved;
   if (saved) answerDraft.forget();
-  // 書き換え中の投稿が最後でなくなれば、残した入力は新しい投稿になる。 pyfltr: allow-comment
   if (!sameEntry || saved || entry.answer_editable !== true || entry.posts?.at(-1)?.id !== wiState.editingPostId) {
     wiState.editingPostId = '';
   }
   wiState.currentEntry = entry;
   if (!sameEntry) {
-    // 前の項目の知らせを、移った先の項目のものと誤認させない。 pyfltr: allow-comment
     announceDetail('');
     setTextMessage('detail-status', '');
   }
@@ -161,7 +149,6 @@ export function displayEntry(entry) {
   if (keepTypedAnswer) renderDialogMessages('detail-alert');
   else setTextMessage('detail-alert', '');
   renderDetailView(entry, byId);
-  // 取得済みの項目へ移った時も、表示した項目をその後の読み直しの対象にする。 pyfltr: allow-comment
   if (detailRead.target?.filename !== entry.filename) detailRead.adopt({filename: entry.filename});
   detailRead.displayed(entry);
   refreshCooldownDisplays();
@@ -171,23 +158,18 @@ export function displayEntry(entry) {
   if (entrySelectionFromUrl()) history.replaceState({atkEntry: true}, '', entryPageUrl(entry));
 }
 
-// 項目への操作の失敗を見分ける名前。 pyfltr: allow-comment
 export const failureKey = (filename, operation) => `${operation}:${filename}`;
 
-// 一覧の行と開いている詳細の対象は、外部操作で移動・削除され得る。移動はサーバーが全状態から最新の状態を
-// 探して返すため、詳細APIの404は削除済みを意味する。エンドユーザーへ再操作を求めず、削除済みの通知と一覧の更新を行う。
 function reportDeletedEntry(filename, {reloadList = true} = {}) {
   deliverOperationMessage(`${filename}は削除されたため表示できません。`);
   if (reloadList) void reloadFromExternalChange();
 }
 
-// 操作の応答と詳細の取得は、同じ項目でもキーの並びが違う。 pyfltr: allow-comment
 function sortKeys(_key, value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
   return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
 }
 
-// 詳細を1件読んで表示する。開く時も、変更の通知で読み直す時も、ここを通す。 pyfltr: allow-comment
 export const detailRead = createCurrentRead({
   screen: 'wi', key: 'detail', message: 'WIの詳細を取得できません。',
   read: async ({filename, pendingKey}, {signal, options, opening}) => {
@@ -199,7 +181,6 @@ export const detailRead = createCurrentRead({
       if (marksRow) markDetailPending(pendingKey, -1);
     }
   },
-  // キーと値の欄だけに出し、本文が同じでも進む値は除く。その欄は、本文を描き直さずに替える。 pyfltr: allow-comment
   identity: entry => JSON.stringify({...entry, owner: null, updated_at: null}, sortKeys),
   show: (entry, {opening}) => opening ? showOpenedEntry(entry) : showReloadedEntry(entry),
   unchanged: entry => showReloadedEntry(entry, {unchanged: true}),
@@ -213,9 +194,9 @@ export const detailRead = createCurrentRead({
     invalidateDeleteForUpdate();
     if (takeDeleteInvalidation() && byId('detail-alert').hidden) setTextMessage('detail-alert', DELETE_RECONFIRM_MESSAGE);
   },
-  // 詳細から変更操作を送信している間は、開いている詳細の再読込を保留し、保留したことだけを記録する。 pyfltr: allow-comment
-  // その間に届く更新通知には操作自身の書込みが含まれ、外部更新として比べると成功した操作に警告を表示する。 pyfltr: allow-comment
-  // 操作によっては項目の状態も変わり、詳細の表示が書き換わる。保留した再読込は失敗時にだけ実行する。 pyfltr: allow-comment
+  // 詳細から変更操作を送信している間は、開いている詳細の再読込を保留し、保留したことだけを記録する。
+  // その間に届く更新通知には操作自身の書込みが含まれ、外部更新として比べると成功した操作に警告を表示する。
+  // pyfltr: allow-comment(判断の理由)
   paused: () => Boolean(pendingDetailButton() || wiState.waitingMovePending),
   onBusy: ({opening}) => {
     wiState.detailRequestPending = opening;
@@ -244,7 +225,6 @@ function showOpenedEntry(entry) {
 
 function refuseOpening(error, failure) {
   const {filename, ignoreNotFound} = detailRead.target;
-  // 前の項目の詳細が開いたままなら、その項目へ戻す。 pyfltr: allow-comment
   if (wiState.currentEntry) {
     detailRead.adopt({filename: wiState.currentEntry.filename});
     detailRead.displayed(wiState.currentEntry);
@@ -265,7 +245,6 @@ export function invalidateDeleteConfirmation() {
   return true;
 }
 
-// 外部の更新で削除の確認を閉じたことを、次の表示で1回だけ知らせる。 pyfltr: allow-comment
 let deleteInvalidated = false;
 
 function invalidateDeleteForUpdate() {
@@ -290,7 +269,6 @@ export const EDIT_CONFLICT_RECOVERY =
 export const DELETE_CONFLICT_MESSAGE =
   '外部更新により削除確認を閉じました。詳細を閉じて開き直してから削除してください。';
 
-// 読み直しの失敗の文。読み直せたら消す。 pyfltr: allow-comment
 let reloadFailureMessage = null;
 
 function reportExternalDetailFailure(error) {
@@ -305,14 +283,12 @@ function clearReloadFailure() {
   reloadFailureMessage = null;
 }
 
-// 通知の対象を開く前に、入力も送信中の操作も無い閲覧だけの詳細を閉じる。閉じない詳細は残り、画面は新しいウィンドウでの表示へ回す。 pyfltr: allow-comment
 export function closeIdleDetailForNotification() {
   if (!byId('detail-dialog').open || document.querySelectorAll('dialog[open]').length !== 1) return;
   if (pendingDetailButton() || wiState.waitingMovePending || detailInputChanged()) return;
   closeDetailDialog({updateUrl: false});
 }
 
-// read: ユーザーが詳細を閉じた時。画面が結果を受けて閉じた時は、中の失敗を操作通知へ移す。 pyfltr: allow-comment
 export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   const detailDialog = byId('detail-dialog');
   const deleteDialog = byId('delete-dialog');
@@ -385,7 +361,6 @@ function showMissingEntry() {
   reportDeletedEntry(filename, {reloadList: false});
 }
 
-// 読み直した項目を表示する。内容を表示へ出さなかった時は`false`を返す。 pyfltr: allow-comment
 function showReloadedEntry(resolvedEntry, {unchanged = false} = {}) {
   const {filename} = resolvedEntry;
   const detailChanged = resolvedEntry.state !== wiState.currentEntry.state ||
@@ -419,9 +394,6 @@ function renderUnchangedEntry(entry) {
   renderMetadata(entry, byId('detail-metadata'));
 }
 
-// 読み直した内容を、書いている途中の入力を保って表示する。保てない欄では表示を変えず、保存を止めて知らせる。 pyfltr: allow-comment
-// cause: 変わった理由。通知が重なって読めなくならないよう、次にすることと1つの文にする。 pyfltr: allow-comment
-// unchanged: 表示中の内容と同じか。同じなら描き直さず、選んだ文字と読む位置を保つ。内容を表示へ出さなかった時は`false`を返す。 pyfltr: allow-comment
 function showExternalChange(
   resolvedEntry, deleteConfirmationInvalidated, {cause = '外部で項目が更新されました。', unchanged = false} = {}
 ) {
@@ -436,9 +408,6 @@ function showExternalChange(
     updateCurrentRowSelection();
     return true;
   }
-  // 編集・採否のモードと、閲覧中に入力途中の回答がある場合は、入力を保持して保存を止める。
-  // 入力が最新内容の回答と同じなら保存済みである（commitだけ失敗した保存の再表示など）ため、保護せずに表示を更新する。
-  // 会話の回答欄では、書きかけを残したまま最新のやりとりを表示し、続けて送れるようにする。 pyfltr: allow-comment
   if (mode === 'view' && resolvedEntry.thread === true && answerableEntry(resolvedEntry)) {
     wiState.detailOriginKey = entryKey(resolvedEntry);
     if (!unchanged || wiState.detailRefreshRequired) displayArrivedEntry(resolvedEntry);
@@ -451,7 +420,6 @@ function showExternalChange(
     wiState.currentEntry = {...wiState.currentEntry, state: resolvedEntry.state};
     wiState.detailOriginKey = entryKey(wiState.currentEntry);
     if (detailChanged) {
-      // 回復操作を求めた後の通知は、保存失敗などの具体的な理由を一般警告で上書きしない。
       if (!wiState.detailRefreshRequired) {
         setTextMessage(
           'detail-alert',

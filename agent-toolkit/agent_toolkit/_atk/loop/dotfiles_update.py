@@ -1,5 +1,3 @@
-"""自ホストのdotfilesの公開候補を選定し、検収済みの版へ更新する共通実装。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -24,7 +22,6 @@ _COMMAND_TIMEOUT = 120
 _UPDATE_TIMEOUT = 600
 _VERSION_ATTEMPTS = 3
 _VERSION_RETRY_SECONDS = 10
-"""サービスの入れ替えの途中は稼働中の版を返せないため、間を空けて取り直す。  pyfltr: allow-comment"""
 _EXCERPT_LINES = 30
 _EXCERPT_CHARS = 2000
 
@@ -49,13 +46,9 @@ class UpdateResult:
     exit_code: int | None = None
     versions_exit_code: int | None = None
     selection: CandidateStatus | None = None
-    """候補の照会の結果。照会の失敗と候補がない時を区別する。  pyfltr: allow-comment"""
     versions: Literal["match", "mismatch", "error"] | None = None
-    """更新した後の稼働版の照合。更新していなければNone。  pyfltr: allow-comment"""
     seconds: float | None = None
-    """`update-dotfiles`の所要時間。実行していなければNone。  pyfltr: allow-comment"""
     output: str = ""
-    """`update-dotfiles`の画面の出力の全文。秘匿値は伏せてある。  pyfltr: allow-comment"""
 
 
 CommandRunner = Callable[[list[str], pathlib.Path, float], subprocess.CompletedProcess[str]]
@@ -73,8 +66,6 @@ VersionProbe = Callable[[pathlib.Path, str, str], _VersionResult]
 
 def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
     if argv[1:2] == ["--published-head"] and loop_cgroup.in_service(os.getpid()):
-        # Gitの退避と復元の間に止めると、次回の更新だけでは元に戻らない。  # pyfltr: allow-comment
-        # 親が終了しても出力先が閉じないよう、パイプの代わりに一時ファイルを渡す。  # pyfltr: allow-comment
         with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
             result = process_tree.run_with_timeout(
                 [*loop_cgroup.SCOPE, *argv],
@@ -104,7 +95,6 @@ def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subproce
 
 
 def _failure_output(completed: subprocess.CompletedProcess[str], fallback: str, *, last_line: bool = False) -> str:
-    """失敗した子の標準エラー（なければ標準出力）を、秘匿値を伏せて理由に使う形にする。  pyfltr: allow-comment"""
     detail = diagnostic_excerpt((completed.stderr or completed.stdout).strip(), tail_lines=1 if last_line else None)
     return detail or fallback
 
@@ -267,7 +257,8 @@ def _check_selected_candidate(
         is_ancestor = _candidate_is_ancestor(repo, candidate, head, run)
         if is_ancestor is None:
             return CandidateResult("error", candidate, branch, "公開候補と作業ツリーのHEADの祖先関係を確認できない")
-        # 配布物は候補から作るため、手元のHEADが先に進んでいても、どちらかに一致すれば更新済みである。  # pyfltr: allow-comment
+        # 配布物は候補から作るため、手元のHEADが先に進んでいても、どちらかに一致すれば更新済みである。
+        # pyfltr: allow-comment(判断の理由)
         verification = version_probe(repo, head if is_ancestor else candidate, branch)
         if is_ancestor and candidate != head and verification.status == "mismatch":
             verification = version_probe(repo, candidate, branch)
@@ -279,8 +270,6 @@ def _check_selected_candidate(
         return CandidateResult(
             "up_to_date", candidate, branch, "現行の配布物は公開候補か、それを含む作業ツリーのHEADに一致している"
         )
-    # 稼働中の版を確かめられない間も公開済みの更新を止めない。  # pyfltr: allow-comment
-    # 反映済みの候補と、更新しても一致しなかった候補は、`apply_update`が更新を繰り返さない。  # pyfltr: allow-comment
     return CandidateResult("update", candidate, branch, verification.reason if verification.status == "error" else "")
 
 
@@ -290,7 +279,6 @@ def select_candidate(
     run: CommandRunner = _default_run,
     version_probe: VersionProbe = _versions_up_to_date,
 ) -> CandidateResult:
-    """追跡系統の検収済み公開候補の完全OIDを選び、現行配布物より新しいかを返す。  pyfltr: allow-comment"""
     up = run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], repo, _COMMAND_TIMEOUT)
     if up.returncode != 0:
         return CandidateResult("error", reason=f"追跡refを確認できない: {_failure_output(up, 'upstream未設定')}")
@@ -324,7 +312,6 @@ def update_command() -> str | None:
 
 
 def _output_excerpt(completed: subprocess.CompletedProcess[str]) -> str:
-    """失敗した更新の両方の出力の末尾。最後の行は次の操作の案内でありうるため、1行に絞らない。  pyfltr: allow-comment"""
     sections = []
     for label, output in (("標準エラー", completed.stderr), ("標準出力", completed.stdout)):
         excerpt = diagnostic_excerpt(output or "", tail_lines=_EXCERPT_LINES, tail_chars=_EXCERPT_CHARS, omission="…")
@@ -343,7 +330,6 @@ def _full_output(completed: subprocess.CompletedProcess[str]) -> str:
 
 
 def saved_log(repo: pathlib.Path, *, run: CommandRunner = _default_run, command: str | None = None) -> str:
-    """直近の更新の保存ログ。工程ごとの所要時間は、画面の出力になく、ここにだけある。  pyfltr: allow-comment"""
     executable = command or update_command()
     if not executable:
         return "読めない: update-dotfilesコマンドが見つからない"
@@ -365,10 +351,6 @@ def apply_update(
     command: str | None = None,
     version_probe: VersionProbe = _versions_up_to_date,
 ) -> UpdateResult:
-    """検収済みの新しい公開候補があれば`update-dotfiles --published-head <候補>`を1回実行する。  pyfltr: allow-comment
-
-    `applied`は、前に版の一致を確かめた候補とする。今の版を照合できないだけなら、その候補の更新は繰り返さない。
-    """
     selected = select_candidate(repo, run=run, version_probe=version_probe)
     if selected.status == "up_to_date":
         return UpdateResult("up_to_date", candidate=selected.candidate, branch=selected.branch, reason=selected.reason)

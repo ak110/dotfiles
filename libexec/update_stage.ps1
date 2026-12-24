@@ -8,7 +8,6 @@ function Invoke-UpdateStage {
     param([string]$Name, [string]$Classification, [int]$Seconds, [string]$Program, [string[]]$Arguments, [switch]$Probe,
         [scriptblock]$Start = { param($p,$a,$probe,$record) Start-OwnedUpdateStageProcess $p $a $probe $record },
         [scriptblock]$Wait = { param($p,$ms)
-            # 長いWin32待機中にもPowerShellがCtrl+Cを処理できるようにする。
             $watch = [Diagnostics.Stopwatch]::StartNew()
             do {
                 $slice = if ($ms -lt 0) { 100 } else { [Math]::Min(100, [Math]::Max(0, $ms - $watch.ElapsedMilliseconds)) }
@@ -42,7 +41,6 @@ function Invoke-UpdateStage {
             if ($null -ne $process) {
                 $cleanupFailure = $null
                 try {
-                    # 先にJobを回収し、パイプに残っている最後の診断もreaderが記録してから閉じる。
                     try { & $Stop $process } catch { throw [System.TimeoutException]::new("${Name}のJobを回収できません: $_") }
                     try {
                         $detail = [string](& $Output $process)
@@ -67,7 +65,7 @@ function Invoke-UpdateStage {
     $code = 130
     try {
         $code = & $Run $attempt $Program $Arguments $record
-        if ($code -eq -1073741510) { $code = 130 } # STATUS_CONTROL_C_EXIT
+        if ($code -eq -1073741510) { $code = 130 } # STATUS_CONTROL_C_EXIT pyfltr: allow-comment(外部制約)
     } catch [System.Management.Automation.PipelineStoppedException] { throw }
     catch { $code = 1; throw }
     finally {
@@ -89,7 +87,6 @@ function Invoke-UpdateInstallStage {
         [string]$Name, [int]$TimeoutSec, [string]$Program, [string[]]$Arguments,
         [scriptblock]$RunStage = { param($n, $t, $p, $a) Invoke-UpdateStage $n abort $t $p $a }
     )
-    # 所有Jobや出力の回収を確かめられない失敗では、次の導入を起動しない。
     try { return (& $RunStage $Name $TimeoutSec $Program $Arguments) }
     catch [System.TimeoutException] { throw }
     catch { return (& $RunStage $Name $TimeoutSec $Program $Arguments) }

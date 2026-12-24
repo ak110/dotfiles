@@ -14,7 +14,6 @@ let hostListFailed = false;
 let rate;
 let rateExpiry;
 const budgets = {};
-// pyfltr: allow-comment 自端末の使用額を観測した時刻（秒）。見込みの算出に使う。
 const budgetObservedAt = {};
 let budgetFailures = new Set();
 let budgetLoading = true;
@@ -46,9 +45,6 @@ function unknownSpend(budget) {
   return budget.usage_state === "unknown" || (budget.used_usd === 0 && !["zero", "positive"].includes(budget.usage_state));
 }
 
-// pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ形式（使用率、週の目盛りと経過、次回リセット、見込み）で示す。
-// pyfltr: allow-comment 判断に使う使用額と上限との比を先に置き、円の目安は金額のツールチップに示す。残額は2つの値から読めるため示さない。
-// pyfltr: allow-comment timing.endは週の終わり、timing.observedは使用額を観測した時刻（どちらも秒）。分からなければ期間と見込みを示さない。
 function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const row = meterRow("payg-host-row");
   row.dataset.paygHost = hosts.join(" ");
@@ -81,7 +77,6 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const prediction = limited ?
     forecast({used_percent: 100 * ratio, resets_at: timing.end, duration_seconds: 7 * DAY, observed_at: timing.observed}, now) :
     {kind: "missing"};
-  // pyfltr: allow-comment 週の目盛りは期間が分かる行にだけ描く（週の長さを渡さなければ目盛りを描かない）。
   const duration = Number.isFinite(end) ? 7 * DAY : undefined;
   windowTrack(row, `${heading.textContent}の週予算`, limited ? Math.min(100, 100 * ratio) : null, duration, end, now, warned(prediction));
   if (Number.isFinite(end)) values(row, [["次回リセット", resetTime(end, now)]]);
@@ -99,7 +94,6 @@ function limitOf(budget) {
   return budget.unlimited === true || !Number.isFinite(budget.budget_usd) ? Infinity : budget.budget_usd;
 }
 
-// pyfltr: allow-comment 予算判定と同じく、使用額は全端末の合計、上限は全端末の設定値の最小値で示す。
 function sharedBudget(members) {
   const used = members.reduce((total, member) => total + (member.budget.own_used_usd ?? member.budget.used_usd), 0);
   const limit = Math.min(...members.map(member => limitOf(member.budget)));
@@ -108,7 +102,6 @@ function sharedBudget(members) {
   return {used_usd: used, budget_usd: limit, unlimited: !Number.isFinite(limit), usage_state: !known ? "unknown" : positive ? "positive" : "zero"};
 }
 
-// pyfltr: allow-comment 同じアカウントの端末は同じ週を数えるため、週の終わりは分かる端末の値を使い、観測時刻は最も新しい端末の時刻とする。
 function sharedTiming(members) {
   const end = members.map(member => member.end).find(Number.isFinite);
   const observed = Math.max(...members.map(member => member.observed).filter(Number.isFinite));
@@ -129,15 +122,10 @@ function note(text) {
   return paragraph;
 }
 
-// pyfltr: allow-comment 同じアカウント名の端末は予算判定で使用額を合算するため、1行にまとめて合計を示す。
-// pyfltr: allow-comment 今週の値が無い端末は判定と同じく最後に取得した値で合算し、注記は値の有無でなく遠隔取得の状態から決める。
-// pyfltr: allow-comment 取得中なら取得中と、取得に失敗したなら確認不能と最終取得時刻を添える。合算できる値も無い失敗は合計から除いて失敗と示す。
 function accountRows(engine, members) {
   const accountOf = member => member.budget?.account || remoteAccount(member.host, engine);
   const localAccount = budgets[engine]?.account;
   const byHost = new Map(members.map(member => [member.host, member]));
-  // pyfltr: allow-comment 端末ごとに今回の応答の値か保存済みの値かを先に1つ選び、選んだ値のアカウントで組に分ける。
-  // pyfltr: allow-comment 保存済みの値は、応答の値が無いか、失敗して保存済みより古い値しか無い端末にだけ使う。
   if (localAccount && members.some(member => accountOf(member) === localAccount)) {
     for (const peer of budgets[engine].peers ?? []) {
       const member = byHost.get(peer.host);
@@ -201,7 +189,6 @@ function accountRows(engine, members) {
   return shown;
 }
 
-// pyfltr: allow-comment 端末一覧が届く前と、取得を始める前・取得の最中は取得中とする。一覧の取得失敗だけでは端末の失敗としない。
 function remoteState(host, engine) {
   if (!host) return "ready";
   const entry = remoteEntries.get(host);
@@ -216,7 +203,6 @@ function remoteAccount(host, engine) {
   return remoteEntries.get(host)?.accounts?.[engine] || "";
 }
 
-// pyfltr: allow-comment 端末の状態文は、その端末の値が並ぶ製品の枠の中に出す。端末全体の状態は両方の製品の枠に、取得できない製品が分かる文はその製品の枠にだけ出す。
 function makeRemoteEntry(host) {
   const statuses = {};
   for (const engine of Object.keys(engines)) {
@@ -238,7 +224,6 @@ function renderRemoteStatus(entry, now = Date.now()) {
   for (const [engine, status] of Object.entries(entry.statuses)) {
     let text = "";
     if (entry.pending) {
-      // pyfltr: allow-comment 値の無い端末は製品の区画に「取得中」の行を出す。古い週の値だけの端末は行を出さないため、状態の文で示す。
       text = !current && Object.keys(entry.values).length ? `${entry.host}の従量課金を取得中` : "";
     } else if (entry.failed.has(engine)) {
       text = `${entry.host}の従量課金の額を取得できません。${reason}${action}`;
@@ -325,7 +310,6 @@ export function renderPayg() {
     for (const entry of remoteEntries.values()) {
       const value = entry.values[engine];
       const current = value && value.end > now;
-      // pyfltr: allow-comment 値の無い端末は空の行を出さず、失敗は状態の文だけで示す。
       if (current) {
         members.push({
           host: entry.host, budget: value.budget, stale: entry.failed.has(engine), at: value.at, end: value.end / 1000, observed: value.at / 1000,

@@ -93,7 +93,7 @@ def test_session_path_validation(session_id, monkeypatch):
 
 @pytest.fixture(name="denied")
 def _denied(monkeypatch: pytest.MonkeyPatch) -> set[pathlib.Path]:
-    # Windowsでは、別のプロセスが開いているファイルの削除が`PermissionError`になる。 pyfltr: allow-comment
+    # Windowsでは、別のプロセスが開いているファイルの削除が`PermissionError`になる。 pyfltr: allow-comment(外部制約)
     denied: set[pathlib.Path] = set()
     unlink = pathlib.Path.unlink
 
@@ -128,7 +128,8 @@ def test_cleanup_skips_file_held_by_another_hook_and_collects_it_later(
     assert all(path.exists() for path in denied)
     assert not any(path.exists() for path in pairs[1])
     denied.clear()
-    # 要求だけが消えた応答は、本体が読み終えていない応答と区別できないため、期限の後に消える。 pyfltr: allow-comment
+    # 要求だけが消えた応答は、本体が読み終えていない応答と区別できないため、期限の後に消える。
+    # pyfltr: allow-comment(判断の理由)
     now = time.time() if held == "ui-request" else expires + 1
     monkeypatch.setattr(requests.time, "time", lambda: now)
     assert requests.main() == 0

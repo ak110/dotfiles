@@ -54,7 +54,7 @@ def assert_removed(repo: pathlib.Path, trial: trial_registry.Trial) -> None:
 
 
 def wait_gone(owner: process_identity.ProcessIdentity) -> None:
-    # Windowsでは待機の完了後も、終了処理中のプロセスを短時間生存と判定することがある。  # pyfltr: allow-comment
+    # Windowsでは待機の完了後も、終了処理中のプロセスを短時間生存と判定することがある。 pyfltr: allow-comment(外部制約)
     deadline = time.monotonic() + 30
     while owner.exists():
         assert time.monotonic() < deadline, f"所有プロセスが終了しない: {owner}"
@@ -62,10 +62,8 @@ def wait_gone(owner: process_identity.ProcessIdentity) -> None:
 
 
 OVERLONG_WORD = "x" * 4097
-"""シェル本文の判定不能の経路を試す語。本文全体のパスの解決を、基点の長さによらずENAMETOOLONGにする。  pyfltr: allow-comment
-
-Linuxのパスの解決は、存在しない要素で先にENOENTを返して続けるため、長い要素だけではENAMETOOLONGにならない。
-本文全体がPATH_MAX（4096バイト）を超えた時だけその経路に入るため、この語だけで上限を超える長さにする。
+"""Linuxのパスの解決は、存在しない要素で先にENOENTを返して続けるため、長い要素だけではENAMETOOLONGにならない。
+pyfltr: allow-comment(外部制約)
 """
 
 
@@ -74,7 +72,6 @@ def assert_overlong_shell_body(body: str) -> None:
     assert len(os.fsencode(candidate)) > 4096, "本文が判定不能の経路に入る長さに届かない"
 
 
-# Claude Code 2.1.337のBashツールの本文の前置き（2026-12-07、euryale）。パスは試験用。  # pyfltr: allow-comment
 CLAUDE_BASH_HEAD = """source {snapshot} 2>/dev/null || true && export PATH={scripts}:"$PATH"
 export AGENT_TOOLKIT_RUNTIME_DATA={data}
 export AGENT_TOOLKIT_COMMIT_HOOKS={hooks}

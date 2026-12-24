@@ -74,7 +74,6 @@ def test_codex_failed_commands_group_by_executable_exit_and_diagnostic(
     diagnostics: list[str],
     expected_candidates: int,
 ) -> None:
-    """正常な偽判定は除外し、診断を伴う失敗を既存軸で集約する。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -151,7 +150,6 @@ def test_codex_failed_commands_without_diagnostic_or_command_use_record_position
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """診断とcommandを欠く失敗は異なる記録位置を同一候補へ集約しない。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -184,7 +182,6 @@ def test_codex_failed_commands_without_diagnostic_or_command_use_record_position
 def test_agy_delegate_failures_become_candidates_and_stats(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """agyの委譲先の失敗したツール、エラー報告および失敗終了が候補へ現れ、件数とトークン数が集計へ現れる。"""
     session_id = "a9244465-1577-44a9-a7b0-500b1f976b0e"
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))

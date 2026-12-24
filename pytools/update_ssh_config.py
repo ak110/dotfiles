@@ -24,7 +24,6 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """~/.ssh/config と authorized_keys を生成/更新する。書き込みの失敗は例外として送出する。"""
     ssh_dir = Path.home() / ".ssh"
     if not (ssh_dir / "conf.d").exists():
         logger.info(
@@ -61,7 +60,7 @@ def _generate_ssh_config(ssh_dir: Path) -> bool:
 
 
 def _read_sources(paths: Sequence[Path]) -> list[str]:
-    # 連結した途中に残るBOMは、sshが次の語の一部として読むため外す。  pyfltr: allow-comment
+    # 連結した途中に残るBOMは、sshが次の語の一部として読むため外す。 pyfltr: allow-comment(外部制約)
     texts = (common.read_settings_text(path) for path in paths)
     return [text.removeprefix("\ufeff") for text in texts if text is not None]
 

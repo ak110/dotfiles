@@ -88,8 +88,6 @@ _SINGLE_SHOW_TEXT = (
 
 
 def _patch_single_add_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-    """単件登録と一括取り込みのどちらの処理でもロック・remote同期・commitを無効化する。"""
-
     @contextlib.contextmanager
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         yield

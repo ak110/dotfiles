@@ -14,8 +14,6 @@ import pytest
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import shared_roots, state
 from agent_toolkit._common import session_registry, session_registry_state, state_paths
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 from agent_toolkit._testing import legacy_registry, legacy_status_files, manager_conversation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, install_backend
 
@@ -38,7 +36,6 @@ async def _resume_test_manager(
 
 
 def _expire_launched_session(manager: server_manager.AgentsServerManager, session: state.SessionState) -> None:
-    """保持期限を過ぎた終了sessionとして、同じmanagerの`send_message`で再開させる。"""
     session.retention_deadline = asyncio.get_running_loop().time() - 1
     manager.sessions[session.session_id] = session
 

@@ -35,7 +35,6 @@ def test_crash_of_called_atk_leaves_its_location_and_no_value_in_the_journal(
     assert ", line 4 in crash_site" in journal
     assert "value-not-to-be-logged" not in journal + result.stderr
     assert "引数の本文" not in journal
-    # 標準出力の捕捉はほかの試験のスレッドの出力も拾うため、長さはこの部品が書いた分だけで測る。  pyfltr: allow-comment
     printed: list[str] = []
     monkeypatch.setattr(children, "print", lambda text, **_kwargs: printed.append(text), raising=False)
     children.report_crash(["agents", "kill"], result.returncode, result.stderr)

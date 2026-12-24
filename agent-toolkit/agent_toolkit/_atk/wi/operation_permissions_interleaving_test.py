@@ -38,10 +38,6 @@ _REVOKER = "C"
 
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS", "") == "all"
 _MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT", ("approval-state-ignored",))
-"""既知の誤りの版。内容は`.claude/skills/operation-approval-interleavings/SKILL.md`「検査が働く証拠」にある。
-
-pyfltr: allow-comment
-"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -289,10 +285,6 @@ def _violations(
 
 
 def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既知の誤り（`operation_approvals.matches`が承認の状態を照合しない版）を当てる。
-
-    pyfltr: allow-comment
-    """
     if _MUTANT != "approval-state-ignored":
         return
 

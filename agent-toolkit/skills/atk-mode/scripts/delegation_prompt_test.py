@@ -216,7 +216,6 @@ def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, c
     assert generated["prompt"].splitlines()[0] == f"{document}の手順を実行せよ。"
     assert task_documents.parse_named_inputs(generated["prompt"].splitlines()[1:]) == params
     assert "固有指示:\n  最初の要求\n  \n  追加の条件" in generated["prompt"]
-    # サーバー側の生成は全体作業契約の解決を前提とするため、実行環境の会話を探索せずに解決できるよう明示する。
     whole = tmp_path / "work-contract.md"
     whole.write_text("目的: 入力契約の共有を確かめる\n", encoding="utf-8")
     _, server_prompt, _, _ = launch_requests.task_document_request("exec", params, whole_contract_path=str(whole))
@@ -231,7 +230,6 @@ def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, c
 
 def test_continuation_uses_existing_launch_record(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run_script.dispatch(argparse.Namespace(script_name="delegation-prompt", script_args=["--help"])) == 0
-    # argparseは説明を空白なしの位置でも折り返すため、語の照合では改行と空白を除く。 pyfltr: allow-comment
     help_text = "".join(capsys.readouterr().out.split())
     assert all(field in help_text for field in ("continuation", "history_file", "instruction", "params", "prompt"))
     document = _ROLES_DIR / "exec-review.subagent.md"

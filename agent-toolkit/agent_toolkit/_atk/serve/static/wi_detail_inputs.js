@@ -1,4 +1,3 @@
-// WI詳細の入力欄（本文の編集、回答、ユーザーコメント、採否）と、その書きかけ。 pyfltr: allow-comment
 import {markUnedited} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
 import {REFERENCE, createAttachmentInput} from "./wi_attachments.js";
@@ -48,7 +47,6 @@ export const answerDraft = bindFieldDraft({
   resume: () => restoreAnswerDraft()
 });
 
-// 書き換え中の投稿だけが参照する添付の名前を返す。エージェントやほかの投稿の添付は含めない。 pyfltr: allow-comment
 function editingPostAttachments(entry) {
   if (!wiState.editingPostId) return new Set();
   const names = posts => posts.flatMap(post =>
@@ -72,15 +70,12 @@ export function currentDetailMode() {
   return 'view';
 }
 
-// 開いている入力欄を見分ける値。閲覧中は空。回答欄は`displayEntry`が入力を保つため含めない。 pyfltr: allow-comment
-// 採否は保存した結果から送った入力を見分けられないため、メモの内容も含める。 pyfltr: allow-comment
 export function openInput() {
   const mode = currentDetailMode();
   if (mode === 'view') return '';
   return mode.startsWith('decide-') ? `${mode}:${byId('decision-note').value}` : mode;
 }
 
-// 操作を送った時に開いていた入力欄（`sent`）とは別の入力を始めていれば、その欄を閉じる表示をしない。 pyfltr: allow-comment
 export function inputStartedSince(sent) {
   return openInput() !== '' && openInput() !== sent;
 }
@@ -99,7 +94,6 @@ function resetEditInput() {
   editDraft.hide();
 }
 
-// 書いた後に項目が変わっていたら、書き始めた内容を元に編集していることにし、最新の内容を読み込むまで保存を止める。 pyfltr: allow-comment
 function restoreEditDraft() {
   const entry = wiState.currentEntry;
   const draft = editDraft.read();
@@ -116,7 +110,6 @@ function restoreEditDraft() {
   setTextMessage('detail-alert', '外部で項目が更新されました。' + EDIT_CONFLICT_RECOVERY);
 }
 
-// 添付だけが外部で変わって保存を拒否された編集へ、最新の添付を取り込む。 pyfltr: allow-comment
 export function refreshEditAttachments(entry) {
   if (!editAttachments.refresh(entry)) return false;
   wiState.currentEntry = {...wiState.currentEntry, attachments: entry.attachments};
@@ -128,7 +121,6 @@ function editInputChanged() {
   return byId('edit-content').value !== wiState.currentEntry?.content || editAttachments.changed();
 }
 
-// 外部の更新で保存を止めた編集を、添付の変更を持ったまま最新の内容から続ける。 pyfltr: allow-comment
 export async function reloadEditFromLatest({discard = false} = {}) {
   const entry = wiState.currentEntry;
   if (!entry || byId('edit-panel').hidden) return;
@@ -165,13 +157,11 @@ export async function reloadEditFromLatest({discard = false} = {}) {
   byId('edit-content').focus();
 }
 
-// 編集・コメント・採否のモードでは回答欄を隠すが、入力途中の回答は保持しているため、表示状態ではなく回答できる項目かで判定する。 pyfltr: allow-comment
 export function answerInputChanged() {
   const answerable = answerableEntry(wiState.currentEntry);
   return answerable && (byId('answer-input').value !== openingAnswer(wiState.currentEntry) || answerAttachments.changed());
 }
 
-// 会話形式の回答欄は新しい投稿のために空で開き、書き換え中だけ直す投稿の文を入れる。 pyfltr: allow-comment
 export function openingAnswer(entry) {
   return entry.thread === true && !wiState.editingPostId ? '' : entry.answer || '';
 }
@@ -184,7 +174,6 @@ export function resetAnswerInput() {
   answerDraft.hide();
 }
 
-// 回答欄を開いた時と、書き換えの前後で、その欄の書きかけを戻す。 pyfltr: allow-comment
 export function restoreAnswerDraft() {
   const entry = wiState.currentEntry;
   const draft = answerDraft.read();
@@ -192,15 +181,14 @@ export function restoreAnswerDraft() {
   const {post} = answerDraftTarget(entry);
   if (answerDraftSaved(entry, draft, post)) {
     answerDraft.forget();
-    // 消せなかった時に同じ書きかけを読み続けないよう、次の書きかけがある時だけ続ける。 pyfltr: allow-comment
     if (answerDraftTarget(entry).post !== post) restoreAnswerDraft();
     return;
   }
   answerDraft.restore(draft, entry, answerDraftDetail(entry, draft, post));
 }
 
-// 入力が`entry`に保存済みかを返す。会話形式では、`base`になかった同じ文の自分の投稿があれば保存済みとみなす。 pyfltr: allow-comment
-// 応答を失った保存の後に入力を残すと、同じ文を2回投稿させるため。 pyfltr: allow-comment
+// 会話形式では、`base`になかった同じ文の自分の投稿があれば保存済みとみなす。
+// 応答を失った保存の後に入力を残すと、同じ文を2回投稿させるため。 pyfltr: allow-comment(判断の理由)
 export function answerSavedIn(entry, base = wiState.currentEntry) {
   const answer = byId('answer-input').value.trim();
   if (entry.thread !== true) return (entry.answer || '') === answer;
@@ -249,7 +237,6 @@ export function enterDecision(action) {
   byId('decision-note').focus();
 }
 
-// 編集や採否をやめて閲覧へ戻る。書きかけは残るため、その間に届いた更新をここで表示する。 pyfltr: allow-comment
 function returnToView() {
   setDetailMode('view');
   if (!wiState.detailRefreshRequired) return;

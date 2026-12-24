@@ -60,7 +60,6 @@ async def test_session_cost_api_rejects_invalid_requests(tmp_path: pathlib.Path)
 
 @pytest.mark.asyncio
 async def test_cancelled_request_keeps_worker_slot_until_completion() -> None:
-    """要求キャンセル後も同期処理が終わるまでSemaphore枠を解放しない。"""
     workers = serve_runtime.BoundedWorkers(1)
     first_started = threading.Event()
     first_release = threading.Event()
@@ -127,7 +126,6 @@ async def test_api_rejects_invalid_inputs(
     path: str,
     payload: dict[str, object] | None,
 ) -> None:
-    """Web入力境界が列挙・型・空文字・basename違反・競合パラメーターを400で拒否する。"""
     app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766),
@@ -175,7 +173,6 @@ def test_run_initializes_logging_and_logs_startup(
     error_logger = logging.getLogger("hypercorn.error")
     with io.StringIO() as previous_output, monkeypatch.context() as patch:
         previous_handler = logging.StreamHandler(previous_output)
-        # force付きの実初期化がpytest自身のハンドラーを閉じないよう、試験用の初期状態へ隔離する。
         patch.setattr(root, "handlers", [previous_handler])
         patch.setattr(root, "level", logging.WARNING)
         for logger in (serve.logger, error_logger):

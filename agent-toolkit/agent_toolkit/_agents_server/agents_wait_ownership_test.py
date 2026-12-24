@@ -1,5 +1,3 @@
-"""待機CLIの所有主体とルート解決を検証する。"""
-
 import json
 import pathlib
 
@@ -53,7 +51,6 @@ def test_root_wait_does_not_consume_delegate_writer_result(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """ルート待機は所有者を持つ委譲先の結果を旧形式として回収しない。"""
     root = shared_layout.status_directory("root-session", tmp_path)
     root.mkdir(parents=True)
     (root / "root.json").write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
@@ -85,7 +82,6 @@ def test_delegate_wait_consumes_own_writer_result(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """委譲先待機は結果ファイルの所有者が自身と一致する結果を回収する。"""
     root = shared_layout.status_directory("root-session", tmp_path)
     root.mkdir(parents=True)
     (root / "delegate-session.json").write_text(
@@ -132,7 +128,6 @@ def test_codex_delegate_wait_resolves_writer_alias_and_releases_target(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codex threadと異なる書込主体の稼働状態と終了時の結果を同じ所有単位で回収する。"""
     root = shared_layout.status_directory("root-session", tmp_path)
     root.mkdir(parents=True)
     (root / "writer-session.json").write_text(
@@ -188,7 +183,6 @@ def test_codex_delegate_wait_reports_ambiguous_writer_aliases(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """複数の書込主体へ対応するCodex threadは診断を返して待機しない。"""
     shared_roots.write_host_alias("root-session", "writer-a", "codex-thread", tmp_path)
     shared_roots.write_host_alias("root-session", "writer-b", "codex-thread", tmp_path)
 
@@ -207,7 +201,6 @@ def test_codex_delegate_wait_reports_ambiguous_writer_aliases(
 
 
 def test_agents_wait_rejects_disjoint_sets_for_same_owner(tmp_path: pathlib.Path) -> None:
-    """対象集合が別でも同じ書込主体の重複待機を許可しない。"""
     assert _wait_while_owner_is_locked(tmp_path, "session-2") == 8
 
 
@@ -237,10 +230,6 @@ def test_codex_top_level_lists_and_waits_through_hook_alias(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """PostToolUseと同じ索引の書込を経て、引数なしの`list`と`wait`がCodex最上位の会話のsessionだけを扱う。
-
-    hookが索引を書く処理は`_hooks/agents_server_observations_test.py`がCodexの会話識別子で確かめる。
-    """
     results = _codex_top_level_state(monkeypatch, tmp_path)
     shared_roots.write_root_alias("codex-thread", _CODEX_ROOT, tmp_path)
 
@@ -251,7 +240,6 @@ def test_codex_top_level_lists_and_waits_through_hook_alias(
 
     payload = {"session_id": "codex-child", "status": "completed"}
     (results / "codex-child.json").write_text(json.dumps(payload), encoding="utf-8")
-    # エージェント環境の待機は本文を保存先へ書くため、結果のJSONを標準出力で比べる人間の実行形にする。
     monkeypatch.delenv("AI_AGENT")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
@@ -263,7 +251,6 @@ def test_codex_top_level_without_alias_guides_root_session_id(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """索引が無いCodex最上位の会話では、MCPの`list`応答の`root_session_id`を明示する回復操作を案内する。"""
     _codex_top_level_state(monkeypatch, tmp_path)
 
     with pytest.raises(SystemExit, match="4"):

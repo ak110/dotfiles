@@ -1,8 +1,3 @@
-"""Claude Codeクラウド向けセットアップスクリプトの公開契約を検証する。
-
-取得元はローカルのbareリポジトリ、`uv`は呼び出しを記録するstubに置き換え、隔離した取得先と依存領域で実行する。
-"""
-
 import os
 import pathlib
 import stat
@@ -28,7 +23,6 @@ def _origin(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
 
 
 def _uv_stub(tmp_path: pathlib.Path, *, exit_code: int = 0) -> pathlib.Path:
-    """引数と`AGENT_TOOLKIT_RUNTIME_DATA`を記録して指定の終了コードで終わる`uv`を置いたディレクトリを返す。"""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     stub = bin_dir / "uv"
@@ -91,7 +85,6 @@ def test_rerun_updates_existing_checkout(tmp_path: pathlib.Path) -> None:
 
 
 def test_failures_report_stage(tmp_path: pathlib.Path) -> None:
-    """gitの不在、取得の失敗、依存準備の失敗は、失敗した段と確認事項を標準エラーへ出力して非0で終わる。"""
     bare, _work = _origin(tmp_path)
     bin_dir = _uv_stub(tmp_path)
 
@@ -137,7 +130,6 @@ def test_guide_pipe_form_passes_custom_locations_to_script(tmp_path: pathlib.Pat
 
 
 def _old_git_stubs(tmp_path: pathlib.Path) -> pathlib.Path:
-    """版だけ2.43.0と答えるgitと、必ず失敗するcurlを置く。  pyfltr: allow-comment"""
     bin_dir = _uv_stub(tmp_path)
     for name, body in {
         "git": 'if [ "$1" = version ]; then echo "git version 2.43.0"; else exec /usr/bin/git "$@"; fi',
@@ -171,7 +163,6 @@ def test_new_git_is_not_updated(tmp_path: pathlib.Path) -> None:
 
 
 def test_setup_starts_dependency_sync_in_a_fresh_environment(tmp_path: pathlib.Path) -> None:
-    """依存がない環境で、実物の`launch.py`が依存の同期を始めるところまで通す。  pyfltr: allow-comment"""
     bare, _work = _origin(tmp_path)
     bin_dir = _uv_stub(tmp_path)
     launcher = _SCRIPT.parent / "agent-toolkit" / "scripts" / "launch.py"

@@ -1,4 +1,4 @@
-"""レーンの候補が統合の前に要る検証を続けて実行する。  pyfltr: allow-comment
+"""レーンの候補が統合の前に要る検証を続けて実行する。
 
 `atk run-script lane-run`が、レビューの前と、統合先を取り込んだ後に呼ぶ（`pyproject.toml`の`[tool.agent-toolkit.lane-run]`）。
 レビューの前は手元の検査までとし、手元で確かめられない変更だけを候補のCIに通す。
@@ -17,7 +17,9 @@ from agent_toolkit._git.commit_format import verify_publication_candidate
 
 _RETRY_CI = 75
 _INTEGRATION_TIMEOUT = 3 * 60 * 60
-"""lane-runは判定待ちで止まるため、前のレーンのCIと統合が続く間も1回の起動で待てる秒数にする。  pyfltr: allow-comment"""
+"""lane-runは判定待ちで止まるため、前のレーンのCIと統合が続く間も1回の起動で待てる秒数にする。
+pyfltr: allow-comment(判断の理由)
+"""
 
 
 def _candidate_ci(argv: list[str]) -> int:

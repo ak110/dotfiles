@@ -208,7 +208,6 @@ class TestUwiAnswerNonInteractive:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """対象が存在しない場合はTracebackを露出せずexit 1で案内する。"""
         _setup_notes(tmp_path)
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 

@@ -1,8 +1,5 @@
-"""失敗・保留・過負荷を再現する共有backend。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 from typing import Any
 
@@ -114,8 +111,6 @@ class BlockingResumeBackend(FakeBackend):
 
 
 class FailedResumeBackend(FakeBackend):
-    """再開turnを結果本文付きの失敗として確定する偽バックエンド。"""
-
     async def resume(
         self,
         session_id: str,
@@ -171,12 +166,6 @@ async def _wait_until_terminal(manager: server_manager.AgentsServerManager) -> d
 
 
 class OverloadingBackend(FakeBackend):
-    """起動応答の後のturnをCodexの過負荷で終了させる偽バックエンド。
-
-    Codex backendの`turn/completed`の処理（可用性確認後の過負荷の保留）を、共有状態の同じ関数で再現する。
-    `overloads`回まで過負荷で終え、その後の継続turnは`final_message`で正常に終える。
-    """
-
     def __init__(
         self,
         sessions: dict[str, state.SessionState],

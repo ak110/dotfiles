@@ -6,16 +6,13 @@ import {renderSessionEvent} from "./session_event.js";
 export const MISSING_REASON = "削除されたか、移動先を特定できません。一覧から記録を選び直してください。";
 
 export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime, getSessions, onSelect, onMove, onMissing}) {
-  // サブエージェントの記録は左ペインの一覧に現れないため、委譲元の記録を古い順に保持して戻れるようにする。  // pyfltr: allow-comment
   let parentTrail = [];
   let renderLimit = 0;
   const DETAIL_PAGE_SIZE = 100;
   let currentDetail = null;
-  // 記録の本文の応答は費用を含まず、別に取得する費用があることだけを示すか。  // pyfltr: allow-comment
   let costDeferred = false;
   let waitingForList = true;
   const FOLLOW_TAIL_PX = 48;
-  // 描画済みの末尾からこの距離以内まで読み進めたら、続きのイベントを描画する。左ペインの番兵の`rootMargin`と同じ値とする。  // pyfltr: allow-comment
   const RENDER_AHEAD_PX = 400;
 
   let selected = null;
@@ -85,7 +82,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       item.className = "subagent-item ui-bar ui-row ui-indent";
       item.dataset.inset = "";
       if (subagent.path) item.dataset.focusKey = subagent.path;
-      // 起動の深さを字下げで表す。`parent_agent_id`は深さ2以上の記録にしか現れないため使わない。  // pyfltr: allow-comment
+      // `parent_agent_id`は深さ2以上の記録にしか現れないため使わない。 pyfltr: allow-comment(外部制約)
       const depth = Number.isInteger(subagent.spawn_depth) ? subagent.spawn_depth : 0;
       item.dataset.depth = String(Math.max(0, depth - 1));
       const type = document.createElement("span");
@@ -125,7 +122,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     return button;
   }
 
-  // イベントは記録の先頭からの順で並び、追記で既存の位置は変わらないため、位置を識別に使う。  // pyfltr: allow-comment
   function captureDetailState() {
     const openStates = new Map();
     for (const block of detailEl.querySelectorAll("details[data-event-index]")) {
@@ -162,7 +158,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     focusMatches(scope, target)[target.ordinal]?.focus({preventScroll: true});
   }
 
-  // ローカルの記録は本文の後に費用を別に取得するため、取得中は前回の値か「算出中」を表示する。  // pyfltr: allow-comment
   function renderCost(detail) {
     const cost = waitingForList ? null : detailCost(detail);
     const text = costText(cost, Boolean(detail.cost_pending || (waitingForList && detail.cost)));
@@ -170,8 +165,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailUsageEl.title = cost ? "API料金で換算した推定費用" : "";
   }
 
-  // 推定費用は子孫の全記録を読むため、本文の表示を待たせないよう別のリクエストで取得する。  // pyfltr: allow-comment
-  // 子孫の多い記録では算出に十数秒かかるため、算出中に記録が追記されても結果を捨てず、表示中の同じ記録へ反映する。  // pyfltr: allow-comment
+  // 推定費用は子孫の全記録を読むため、本文の表示を待たせないよう別のリクエストで取得する。  //
+  // 子孫の多い記録では算出に十数秒かかるため、算出中に記録が追記されても結果を捨てず、表示中の同じ記録へ反映する。  //
+  // pyfltr: allow-comment(判断の理由)
   const costRead = createCurrentRead({
     screen: "sessions", key: "cost", message: "費用を取得できません。",
     read: async ({host, engine, path}, {signal}) => {
@@ -223,7 +219,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     return target && event.line === target.line && (target.ordinal === null || event.ordinal === target.ordinal);
   }
   function detailEvents(detail) {
-    // pyfltr: allow-comment 会話だけの表示は発話・依頼・報告を出し、ツール実行のまとめ（rank 3）は出さない。
     if (conversationOnly) return (detail.conversation ?? []).flatMap(row => {
       const source = detail.events[row.index];
       if (!source || row.rank === 3) return [];
@@ -247,11 +242,11 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       if (nested) nested.open = preserved?.openStates.get(nested.dataset.eventIndex) ?? nested.open;
       detailEl.append(block);
     }
-    // 描画を要求した範囲を保ち、次の追記もこの範囲内ならスクロールせず表示する。  // pyfltr: allow-comment
     renderLimit = Math.max(renderLimit, end);
     updateScrollEdges();
   }
-  // pyfltr: allow-comment 読んでいる発話の判定は、scrollToEventの着地位置（帯の下端から発話のscroll-marginだけ離した位置）を基準にする。
+  // 読んでいる発話の判定は、scrollToEventの着地位置（帯の下端から発話のscroll-marginだけ離した位置）を基準にする。
+  // pyfltr: allow-comment(判断の理由)
   function currentPosition() {
     const blocks = [...detailEl.querySelectorAll(":scope > [data-event-index]")];
     if (!blocks.length) return 0;
@@ -260,7 +255,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const toolbarBottom = document.getElementById("session-reading").getBoundingClientRect().bottom;
     const landingMargin = Number.parseFloat(getComputedStyle(blocks[0]).scrollMarginBlockStart);
     const top = Math.ceil(Math.max(toolbarBottom, scrollerTop) + landingMargin);
-    // pyfltr: allow-comment 発話は間隔を空けずに並ぶため、移動先の直前の発話の下端は着地位置と小数点以下でずれうる。1px以内のずれは着地位置より上として扱う。
+    // 発話は間隔を空けずに並ぶため、移動先の直前の発話の下端は着地位置と小数点以下でずれうる。
+    // pyfltr: allow-comment(外部制約)
     return blocks.find(block => block.getBoundingClientRect().bottom > top + 1)?.dataset.eventIndex ?? 0;
   }
   function moveToEvent(index) {
@@ -280,7 +276,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const linkTarget = linkTargetFromUrl();
     if (!linkTarget) return false;
     const matches = currentDetail.events.flatMap((event, index) => matchesLinkTarget(event, linkTarget) ? [index] : []);
-    // pyfltr: allow-comment `view`の無い古いリンクは全件表示で作られたため、指す項目が会話だけの表示に無ければ全件表示で開く。
     const url = new URL(location.href);
     if (conversationOnly && !url.searchParams.has("view") && matches.length &&
         !visibleEvents.some(({index}) => matches.includes(index))) {
@@ -354,13 +349,11 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (anchor) moveToEvent(anchor.index);
   }
 
-  // pyfltr: allow-comment 一覧と並べて表示する幅では一覧の行と重なるため、CSSで詳細だけを表示する狭い幅に限って示す。
   function setOrigin(host, startedAt) {
     document.getElementById("session-origin").textContent =
       [host, startedAt ? `開始 ${formatTime(startedAt)}` : ""].filter(Boolean).join(" · ");
   }
 
-  // 一覧が遅くても本文は先に表示し、親子関係が分かってから費用の範囲と見出しを更新する。  // pyfltr: allow-comment
   function initialListReady() {
     waitingForList = false;
     if (currentDetail) renderHeading(currentDetail);
@@ -393,7 +386,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (Array.isArray(detail.subagents) && detail.subagents.length > 0) {
       detailEl.append(renderSubagents(detail, preserved?.subagentsOpen));
     } else if (detail.subagents_unavailable) {
-      // サブエージェントが無い場合は何も表示しないため、有無を判定できなかったことは明示して区別する。  // pyfltr: allow-comment
       const note = document.createElement("div");
       note.className = "secondary-text";
       appendUnavailable(note, sessionDiagnostic(detail, "サブエージェントの一覧を取得できません（リモートホストのdotfilesを更新すると表示されます）"));
@@ -430,8 +422,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     renderEventsNearEnd();
   }
 
-  // 短い記録でスクロールが生じない場合も、末尾が近い限り続けて記録の最後まで描画する。  // pyfltr: allow-comment
-  // 追加の描画ではスクロール位置を動かさず、エンドユーザーが読んでいる位置を保つ。  // pyfltr: allow-comment
   function renderEventsNearEnd() {
     if (!currentDetail) return;
     const scroller = detailScroller();
@@ -445,7 +435,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function detailScroller() {
     return detailEl.parentElement;
   }
-  // pyfltr: allow-comment 読む操作の帯は本文の上端に留まるため、発話の先頭を帯の下（発話のscroll-marginの分だけ離した位置）へ送る。
   function scrollToEvent(target) {
     const scroller = detailScroller();
     const toolbar = document.getElementById("session-reading");
@@ -461,7 +450,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   function refuseDetail(error, {first, failure}) {
-    // 開いた後に見つからなくなった場合は、失敗の表示を`onMissing`へ任せる。  // pyfltr: allow-comment
     if (failure === "missing" && !first) {
       onMissing(selected);
       return;
@@ -480,7 +468,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailEl.append(alert);
   }
 
-  // Codexはthreadのアーカイブと解除で記録を別の保存先へ移す。選択中の記録が移ったら、選択とURLを移動先へ合わせる。  // pyfltr: allow-comment
+  // Codexはthreadのアーカイブと解除で記録を別の保存先へ移す。 pyfltr: allow-comment(外部制約)
   function followPath(path) {
     if (!selected || selected.path === path) return;
     selected = {...selected, path};
@@ -494,7 +482,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
 
   const detailRead = createCurrentRead({
     screen: "sessions", key: "detail", message: "セッションの詳細を取得できません。",
-    // 記録の移動に追従するため、開いた時の場所でなく選択中の場所を読む。  // pyfltr: allow-comment
     read: async (_target, {signal, options}) => {
       const response = await timedFetch(
         "sessions", `${BASE_PATH}/api/sessions/detail?${new URLSearchParams(selected).toString()}`, {fresh: true, signal}, options.timing
@@ -504,7 +491,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     },
     identity: text => text,
     show: showDetail,
-    // 一覧から決まる見出しと、子孫の記録で変わる費用は、記録の本文が同じでも変わる。  // pyfltr: allow-comment
     unchanged: () => {
       renderHeading(currentDetail);
       loadDeferredCost();
@@ -514,8 +500,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     scroller: () => detailScroller(),
   });
 
-  // 末尾を読んでいた場合は追記の末尾へ追従し、それ以外は位置を保つ。末尾より上を読んでいる間に届いた追記は、  // pyfltr: allow-comment
-  // エンドユーザーが末尾まで読み進めた時点で`renderEventsNearEnd`が描画する。  // pyfltr: allow-comment
   function showDetail(text, context) {
     const detail = JSON.parse(text);
     followPath(detail.path);
@@ -528,7 +512,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
     const added = detail.events.length > currentDetail.events.length;
     const readingTail = isReadingTail();
-    // 追記のたびに見出しが「算出中」へ戻らないよう、新しい費用が届くまで前回の値を表示する。  // pyfltr: allow-comment
     if (detail.cost_pending && currentDetail.cost && currentDetail.path === detail.path && currentDetail.host === detail.host) {
       detail.cost = currentDetail.cost;
     }
@@ -541,10 +524,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     }
   }
 
-  // `trail`は開こうとする記録の委譲元を古い順に並べる。左ペインから選んだ記録には委譲元が無いため、省略した場合は空とする。  // pyfltr: allow-comment
   async function openSession(host, engine, path, trail = [], updateUrl = true, focusDetail = true) {
-    // ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、うち3本はSSEが使う）、  // pyfltr: allow-comment
-    // 別の記録の算出の長いリクエストを残すと、次の詳細の取得が接続の空きを待つ。  // pyfltr: allow-comment
+    // ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、うち3本はSSEが使う）、  //
+    // 別の記録の算出の長いリクエストを残すと、次の詳細の取得が接続の空きを待つ。  // pyfltr: allow-comment(外部制約)
     if (!isSelected(costRead.target, {host, engine, path})) costRead.leave();
     selected = { host, engine, path };
     if (updateUrl && location.pathname.endsWith("/sessions")) {
@@ -575,7 +557,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const operation = beginOperation("sessions", "open-session", {trigger: "click"});
     operation.end((await detailRead.open({host, engine, path}, {timing: operation.timing})).outcome);
   }
-  // pyfltr: allow-comment 読み込み中は記録の情報と読む操作の行の場所を残し、読み込みの前後で本文の始まりを動かさない。
   function setReadingControlsVisible(visible, {reserve = false} = {}) {
     const toolbar = document.getElementById("session-reading");
     toolbar.hidden = !visible && !reserve;
@@ -620,7 +601,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
   return {init, clear, initialListReady, openSession, isChild: () => parentTrail.length > 0,
     refreshSelectedDetail: timing => detailRead.refresh({timing}),
-    // 一覧が示した移動先へ合わせる。移動する前の場所を読んでいる応答は使わない。  // pyfltr: allow-comment
     followPath: path => {
       if (selected && selected.path !== path) detailRead.outdate();
       followPath(path);

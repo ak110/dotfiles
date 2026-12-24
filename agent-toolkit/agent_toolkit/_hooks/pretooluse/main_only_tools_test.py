@@ -1,5 +1,3 @@
-"""Code Modeでも設定PreToolUseがメイン専用ツールの利用主体を制限する。"""
-
 import json
 import pathlib
 
@@ -37,7 +35,6 @@ _CONVERSATION = "8a2f6c1e-9d5b-4b2e-8f5e-1f0c7a9b3d10"
 
 @pytest.fixture(name="kill_env")
 def _kill_env(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """スーパーバイザーの配下の会話`worker`と、サブエージェントが起動した会話`own-child`がある状態。  pyfltr: allow-comment"""
     env = _plan_file_state_env(tmp_path, tmp_path / "home")
     env |= {name: str(tmp_path / "home" / "state") for name in ("XDG_STATE_HOME", "LOCALAPPDATA")}
     env |= {"AGENT_TOOLKIT_DELEGATED_SESSION": "", "AGENT_TOOLKIT_OWNER_SESSION": ""}
@@ -97,7 +94,6 @@ def _denied(tmp_path: pathlib.Path, env: dict[str, str], command: str, **payload
 def test_subagent_cannot_interrupt_the_process_loop(
     tmp_path: pathlib.Path, kill_env: dict[str, str], command: str, blocked: bool
 ) -> None:
-    """サブエージェントへは、対話の会話の中断の権限だけを渡さず、配下でない会話の操作は止めない。  pyfltr: allow-comment"""
     command = command.replace("{root}", tmp_path.as_posix()).replace("{{", "{").replace("}}", "}")
     assert _denied(tmp_path, kill_env, command, agent_id="nested-agent") is blocked
 

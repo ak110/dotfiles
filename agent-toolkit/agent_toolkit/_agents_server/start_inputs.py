@@ -1,5 +1,3 @@
-"""`start`と`send_message`の、省略された値の補完と依頼本文の置き場所の決定。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -17,24 +15,20 @@ from agent_toolkit._git import remote
 
 REQUEST_INPUT = task_documents.REQUEST_INPUT
 _REQUEST_IS = {"add-wi": "投入する要求", "defect-investigation": "対象の不良"}
-"""本文がそのまま必須の入力になる役割。  pyfltr: allow-comment"""
 
 DEFAULT_SUMMARY_POLICY = "終了コードと、失敗した時は原因が分かる出力の行を報告する。"
 
 
 def working_directory(cwd: str | None, lane: str | None) -> str | None:
-    """省略された作業ディレクトリを、レーンか呼出元から決める。決められなければ`None`を返す。  pyfltr: allow-comment"""
     caller = runtime_environment.current()
     if cwd is None and lane is not None:
         return _lane_worktree(lane, None if caller is None else caller.cwd)
     if caller is None:
         return cwd
-    # 呼出元の場所は、ホームの相対表記にも使う。  # pyfltr: allow-comment
     return str(caller.cwd if cwd is None else (caller.cwd / pathlib.Path(cwd).expanduser()))
 
 
 def _lane_worktree(lane: str, near: pathlib.Path | None) -> str:
-    """レーンの作業ツリーを返す。別のリポジトリに同じ番号があれば、呼出元のリポジトリのものを選ぶ。  pyfltr: allow-comment"""
     records = [
         record
         for entry in lane_records.list_resources()["records"]
@@ -59,14 +53,12 @@ def _lane_worktree(lane: str, near: pathlib.Path | None) -> str:
 
 
 def freeform_body(prompt: str, params: Mapping[str, str] | None) -> str:
-    """役割文書のない起動と追送では、名前付きの入力を本文の後に並べる。  pyfltr: allow-comment"""
     return "\n".join([prompt, "", *launch_requests.named_input_lines(params)]) if params else prompt
 
 
 def shell_inputs(
     prompt: str | None, command: str | None, policy: str | None, params: Mapping[str, str] | None
 ) -> tuple[str | None, str]:
-    """実行するコマンドと要約方針を返す。本文は、コマンドが別にあれば要約方針に加える。  pyfltr: allow-comment"""
     named = dict(params or {})
     command = command or named.pop("command", None)
     policies = [policy or named.pop("summary_policy", None), prompt if command is not None else None]
@@ -75,7 +67,6 @@ def shell_inputs(
 
 
 def role_inputs(role: str, params: Mapping[str, str], prompt: str | None, cwd: str) -> tuple[dict[str, str], list[str]]:
-    """依頼本文を役割の入力に加え、起動の応答で知らせる文と一緒に返す。  pyfltr: allow-comment"""
     document = launch_requests.resolve_task_document_path(role)
     declaration = task_documents.read_declaration(document)
     placed, notes = dict(params), []
@@ -114,7 +105,6 @@ _REQUIREMENT = re.compile(r"^##[ \t]+要求(?:[ \t：:]|$)", re.MULTILINE)
 
 
 def _add_destination(params: dict[str, str], cwd: str) -> list[str]:
-    """投入先の書かれていない要求へ、作業ディレクトリのリポジトリを添える。  pyfltr: allow-comment"""
     text = params.get("投入する要求", "").strip()
     if not text or "投入先" in params:
         return []
@@ -159,7 +149,6 @@ def _read_requirement(path: pathlib.Path) -> str:
 
 
 def send_arguments(given: Mapping[str, Any]) -> dict[str, Any]:
-    """本文と定型の指示のどちらを渡しても届く組にする。定型の指示がなければ、入力も本文に入れる。  pyfltr: allow-comment"""
     arguments = dict(given)
     body = "\n\n".join(
         text for name in ("prompt", "message", "supplement") if isinstance(text := arguments.pop(name, None), str) and text

@@ -49,7 +49,6 @@ def test_native_claude_uses_its_launch_name_in_nested_host(monkeypatch) -> None:
 
 
 def _transcript(tmp_path: pathlib.Path, engine: str, session_id: str) -> pathlib.Path:
-    """2.1.291と0.147.0の記録形は_testing/delegated_threads.pyの採取済み入力にそろえる。"""
     path = tmp_path / f"{session_id}.jsonl"
     records: list[dict[str, Any]] = (
         [{"type": "assistant", "message": {"role": "assistant", "stop_reason": "end_turn", "content": []}}]
@@ -249,7 +248,6 @@ def test_parallel_child_hooks_keep_each_actor(tmp_path: pathlib.Path) -> None:
 def test_other_session_records_while_host_probe_blocks(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, event: str
 ) -> None:
-    """会話Aのホスト祖先探索が止まっている間も、同じ状態領域の会話Bの記録は共有ロックを待たずに完了する。"""
     probing = threading.Event()
     release = threading.Event()
     host = _host("claude")
@@ -409,7 +407,6 @@ def _daemons(tmp_path: pathlib.Path) -> Iterator[list[session_activity.HostProce
 def test_daemons_reclaims_every_acquired_process_on_failure(
     monkeypatch: pytest.MonkeyPatch, stage: str, tmp_path: pathlib.Path
 ) -> None:
-    """2件目の獲得・利用・前段の解放で失敗しても、獲得済み全件の終了を確認する。"""
     acquired: list[subprocess.Popen[Any]] = []
     real_scope = process_tree.process_scope
     real_stop = process_tree.stop_owned_process
@@ -490,7 +487,6 @@ def test_host_processes_reads_current_generation_despite_cached_previous_generat
 
 
 def _chain(*items: str) -> list[session_activity.Ancestor]:
-    """`名前:PID`の並びを自プロセスから祖先の順に組む。名前の`*`はCodexの共有の`app-server`を表す。  pyfltr: allow-comment"""
     chain = []
     for item in items:
         name, pid = item.rsplit(":", 1)
@@ -532,12 +528,6 @@ def test_launched_by_agent_tool(chain: list[str], launcher: str | None, expected
 @pytest.mark.skipif(not os.path.exists("/proc/self/stat"), reason="実プロセスの名前をシンボリックリンクで与えるのはLinuxだけ")
 @pytest.mark.parametrize(("outer", "expected"), [("claude", True), ("bash", False)])
 def test_ancestors_detect_real_parent_engine(outer: str, expected: bool, tmp_path: pathlib.Path) -> None:
-    """実プロセスの祖先で判定する。  pyfltr: allow-comment
-
-    外側の名前だけを変え、内側の`codex`より上に別のエンジンがいる場合だけ外す。
-
-    試験の自プロセスは隔離で起動元の印を持つため、外側が`bash`の時は試験の起動元に左右されない。
-    """
     interpreter = pathlib.Path(sys.executable).resolve()
     for name in ("claude", "codex"):
         (tmp_path / name).symlink_to(interpreter)

@@ -1,5 +1,3 @@
-"""dispatch_languageの契約テスト。"""
-
 import json
 import sys
 
@@ -50,10 +48,6 @@ def test_bash_drive_letter_path_warning_reaches_additional_context(
     extra_payload: dict[str, str],
     expected_warned: bool,
 ) -> None:
-    """Windows上のClaude CodeのBashでは、PATHのドライブ文字形式の警告が`additionalContext`へ届く。
-
-    Codexのpayload（`turn_id`を持つ）はPowerShellでシェルを実行するため警告しない。
-    """
     monkeypatch.setattr(sys, "platform", "win32")
     payload = {
         "tool_name": "Bash",

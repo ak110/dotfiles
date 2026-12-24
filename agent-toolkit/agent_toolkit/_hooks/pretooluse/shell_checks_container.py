@@ -1,6 +1,7 @@
-"""コンテナーの書込可能なroot bind mountの検査。  pyfltr: allow-comment
+"""コンテナーの書込可能なroot bind mountの検査。
 
 ホストへroot所有の生成物を残した事例による。正当なroot実行も続けられるよう警告にとどめ、イメージの既定USERは照会しない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations

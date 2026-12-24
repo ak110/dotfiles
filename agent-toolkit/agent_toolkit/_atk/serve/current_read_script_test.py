@@ -1,5 +1,3 @@
-"""画面の読み取りの共通部品（current_read.js）の決まりを、応答を止めて出来事を差し込み確かめる。  pyfltr: allow-comment"""
-
 import json
 import subprocess
 import typing
@@ -10,7 +8,6 @@ from agent_toolkit._atk.serve import assets
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.serve_support import _module_body
 
-# 表示の失敗と再試行だけを記録する、common.jsの代わり。  pyfltr: allow-comment
 _HARNESS = """
 const errors = new Map();
 const retries = new Map();

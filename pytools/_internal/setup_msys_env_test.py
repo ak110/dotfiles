@@ -54,7 +54,6 @@ class TestRun:
         assert captured["broadcasts"] == 1
 
     def test_write_failure_is_reported_as_failure(self, monkeypatch: pytest.MonkeyPatch):
-        """環境変数の書き込みに失敗した場合は失敗と数える。"""
         self._patch_common(monkeypatch, existing_value=None)
 
         def failing_write(name: str, value: str, reg_type: int) -> None:

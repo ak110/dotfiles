@@ -1,5 +1,3 @@
-"""既定値と同じ値を保存せず、保存値を消して既定値へ戻す判定と削除を持つ。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from agent_toolkit._atk import config_settings, config_shared_migration
@@ -8,19 +6,10 @@ lazy from agent_toolkit._atk import config as _config
 
 
 class SettingOverriddenError(_next_action.ActionableError):
-    """保存は済んだが、一時指定・環境変数などが優先して実効値が指定値にならない。
-
-    CLIの`set`はこの例外で終了2を返す。設定画面は保存の結果と実効値の差を分け、保存を成功として扱い、優先元を行の注記に任せる。
-    pyfltr: allow-comment
-    """
+    pass
 
 
 def follows_default(key: str) -> bool:
-    """既定値と同じ値を保存せず、`--clear`で既定値へ戻せるキーかを返す。
-
-    アカウントごとの設定は端末の値を持たない。表を持つ設定は既定値が空の表であり、戻すとすべての行を消すため除く。
-    pyfltr: allow-comment
-    """
     return (
         key in config_settings.MUTABLE_KEY_DEFAULTS
         and key not in config_settings.ACCOUNT_SETTING_ENGINE
@@ -32,20 +21,16 @@ _TABLE_SETTING_KEYS = config_settings.SPLIT_SETTING_KEYS | {"account_settings"}
 
 
 def partition_default_values(updates: dict[str, str]) -> tuple[dict[str, str], frozenset[str]]:
-    """正規化済みの更新を、書き込む値と既定値と同じ値のキーへ分ける。
-
-    既定値と同じ値を書くと既定値を固定し、後で既定値を変えてもそのホストだけ古い値で動くため、キーを消して既定値に従わせる。
-    pyfltr: allow-comment
+    """既定値と同じ値を書くと既定値を固定し、後で既定値を変えてもそのホストだけ古い値で動くため、キーを消して既
+    定値に従わせる。 pyfltr: allow-comment(判断の理由)
     """
     defaults = frozenset(key for key, value in updates.items() if is_default_value(key, value))
     return {key: value for key, value in updates.items() if key not in defaults}, defaults
 
 
 def remove_saved_keys(keys: frozenset[str]) -> bool:
-    """端末の設定ファイルと共有設定からキーを消し、保存内容が変わったかを返す。  pyfltr: allow-comment"""
     if not keys:
         return False
-    # 端末の設定が壊れていれば、共有設定を変える前に失敗させ、他の端末へ変更を及ぼさない。  pyfltr: allow-comment
     config_settings.load_config_strict()
     changed = False
     shared_keys = keys & config_settings.SHARED_SETTING_KEYS
@@ -67,7 +52,6 @@ def default_value(key: str) -> str:
 
 
 def is_default_value(key: str, value: str) -> bool:
-    """検証済みの値が既定値と同じ意味かを、表記の違い（1.50xと1.5xなど）を除いて返す。  pyfltr: allow-comment"""
     return follows_default(key) and _meaning(key, value) == _meaning(key, default_value(key))
 
 

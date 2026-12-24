@@ -1,5 +1,3 @@
-"""推測で書いた名前の読み替えを検証する。  pyfltr: allow-comment"""
-
 import argparse
 import pathlib
 

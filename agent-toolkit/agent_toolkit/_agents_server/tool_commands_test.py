@@ -1,5 +1,3 @@
-"""`atk agents`が、更新の前から動く管理サービスへ操作を渡す時の動きを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -34,7 +32,6 @@ def _caller(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> str:
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, respond: Any) -> list[tuple[str, dict[str, Any], float]]:
-    """古い管理サービスが受付先として1つ動いている状態を作る。  pyfltr: allow-comment"""
     sent: list[tuple[str, dict[str, Any], float]] = []
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [_TARGET])
 
@@ -232,7 +229,6 @@ def test_a_closed_owner_falls_back_to_the_accepting_service(
 def test_a_service_that_cannot_be_reached_is_reported_as_not_sent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """接続できなければ要求は届いていないため、成否が不明とは案内しない。  pyfltr: allow-comment"""
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [{**_TARGET, "endpoint": "missing"}])
     assert _run("send-message", {"session_id": _SESSION, "prompt": "m"}) == 1
     output = capsys.readouterr().out

@@ -37,7 +37,6 @@ def _body(path: pathlib.Path) -> str:
 
 
 def test_body_replacement_after_agent_append_keeps_empty_result_heading(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    """エージェント環境の追記が作る空の`## 処理結果`を残したまま、本文を置き換えられる。  pyfltr: allow-comment"""
     path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_BODY, source="process-wi")
     draft = tmp_path / "append.md"
     draft.write_text("## 観測結果\n\n追記の本文。\n", encoding="utf-8")

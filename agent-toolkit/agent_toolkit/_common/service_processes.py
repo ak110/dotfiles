@@ -1,8 +1,3 @@
-"""保存先（状態の領域）を指定して、その保存先の管理サービスと転送側だけを見つけて止める。  pyfltr: allow-comment
-
-試験の後始末と、managed-tempの掃引が同じ判定を使う。
-"""
-
 from __future__ import annotations
 
 import itertools
@@ -17,10 +12,6 @@ from agent_toolkit._common import process_identity, process_tree, storage_locati
 
 
 def _serves(arguments: list[str], services: Path) -> bool:
-    """スクリプトかサービスのモジュールが、直後の引数に`services`直下の名前空間を受け取ったか。  pyfltr: allow-comment
-
-    旧世代を動かす試験用スクリプトも対象にし、名前空間を別の位置に持つ試験の起動元は対象にしない。
-    """
     return any(
         (program.endswith(".py") or program == "agent_toolkit._agents_server.service")
         and Path(namespace).parent == services
@@ -60,14 +51,9 @@ def targets(state_base: Path) -> list[tuple[int, psutil.Process, process_identit
 
 
 def stop(state_base: Path) -> None:
-    """`state_base`を状態の保存先にする管理サービスと転送側を、子孫ごと止める。  pyfltr: allow-comment
-
-    止めたことを確かめられなければ`RuntimeError`を送出する。
-    """
     initial = targets(state_base)
     if not initial:
         return
-    # pyfltr: allow-comment 転送側とランチャーを先に止め、後続の走査で直前に起動されたサービス本体も検出する。
     for priority in range(3):
         with process_tree.ProcessIdentityPins() as pins:
             owned = []

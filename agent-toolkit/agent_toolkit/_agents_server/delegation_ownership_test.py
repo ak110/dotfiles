@@ -277,7 +277,6 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
 
 @pytest.mark.parametrize("caller", ["supervisor", "third"])
 def test_orchestrator_rotation_takes_every_retired_generation_children_once(tmp_path, capsys, monkeypatch, caller):
-    """2026-12-22、2世代前が起動した担当の終了が、直前の世代だけの引き取りから漏れた。  pyfltr: allow-comment"""
     directory = tmp_path / "process-loop" / "supervisor"
     directory.mkdir(parents=True)
     generations = [{"session_id": name} for name in ("first", "second", "third")]
@@ -372,7 +371,6 @@ def test_transfer_serializes_with_an_inflight_child_operation(tmp_path):
 
 
 async def _call(caller, name, tmp_path, **arguments):
-    """1つのMCP接続から、ツールを1回呼ぶ。  pyfltr: allow-comment"""
     tools = direct.Tools(runtime_environment.CallerContext({"CLAUDE_CODE_SESSION_ID": caller, "HOME": str(tmp_path)}, tmp_path))
     try:
         return await tools.call(None, CallToolRequestParams(name=name, arguments=arguments))
@@ -382,7 +380,6 @@ async def _call(caller, name, tmp_path, **arguments):
 
 @pytest.fixture(name="old_agents")
 def _old_agents(monkeypatch, tmp_path):
-    """更新の前に始めた担当だけがあり、それを持つ管理サービスは動いていない。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [])
     monkeypatch.setattr(legacy_service, "directory", lambda _caller: tmp_path / "services" / "agents-server")
@@ -509,7 +506,6 @@ def test_public_transfer_delivers_only_unannounced_wait_output(
 
 
 def test_second_transfer_of_a_collected_middle_keeps_the_first_wait_route(tmp_path, monkeypatch):
-    """回収済みの中間の会話から二度目の移譲をしても、待ち行列の経路は最初の移譲のまま変わらない。  pyfltr: allow-comment"""
     assert ownership.move("child", previous="former", successor="middle", source=("former", "root.json"), root=tmp_path)
     monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "終了"})
     controller = _handoff(tmp_path)

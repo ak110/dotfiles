@@ -1,5 +1,3 @@
-"""証拠抽出の`--grep`・`--detail`照会（`session_evidence_detail.py`）を、`session_review_evidence.py`の起動で検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -115,7 +113,6 @@ def test_query_modes_ignore_structural_values_of_codex_envelopes(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Codex形式の入れ子構造が持つ区分値・識別子は一致とせず、実行結果の本文は検索する。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -258,11 +255,6 @@ def test_detail_mode_shares_one_clip_budget_across_entry_blocks(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """複数ブロックを持つエントリでも、詳細本文の合計を1エントリ分の上限内へ収める。
-
-    省略標識は予算の上限へ達した本文だけへ付き、以降の本文は空文字列となる。
-    省略が生じた事実はエントリの全イベントへ付く`omitted`が示す。
-    """
     transcript = _write_transcript(
         tmp_path,
         [

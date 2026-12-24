@@ -1,5 +1,3 @@
-"""対象プロジェクトのWorktreeCreate/Removeを同じ入力契約で実行する。"""
-
 from __future__ import annotations
 
 import http.client
@@ -48,15 +46,14 @@ def _hooks(repo: pathlib.Path, event: str) -> list[dict[str, typing.Any]]:
 
 
 def configured(repo: pathlib.Path, event: str = "WorktreeCreate") -> bool:
-    """対象の設定に同期作成・撤去hookがあるか返す。不正設定は拒否する。"""
     return bool(_hooks(repo, event))
 
 
 def _command_line(hook: dict[str, typing.Any], *, windows: bool) -> list[str]:
-    """command hookを、Claude Codeと同じシェルで動かす命令を返す。  pyfltr: allow-comment
+    """command hookを、Claude Codeと同じシェルで動かす命令を返す。
 
     同じ設定をClaude Codeも実行する。Windowsの既定はGit Bashで、見つからなければPowerShellになる
-    （https://code.claude.com/docs/en/hooks 、2026-12-24に確認）。
+    （https://code.claude.com/docs/en/hooks 、2026-12-24に確認）。 pyfltr: allow-comment(外部制約)
     """
     command = hook["command"]
     powershell = hook.get("shell") == "powershell"
@@ -157,7 +154,6 @@ def create(
     *,
     diagnostics_directory: pathlib.Path,
 ) -> pathlib.Path:
-    """WorktreeCreate hookが返した作成先を解決する。hookが失敗してもGitによる作成へ切り替えない。"""
     values = _execute(repo, "WorktreeCreate", session_id, timeout, diagnostics_directory, name=name)
     if not values or not values[-1]:
         raise ValueError("WorktreeCreate hookが作成先を返さなかった")

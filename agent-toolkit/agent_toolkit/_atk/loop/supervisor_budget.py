@@ -1,5 +1,3 @@
-"""Claudeでオーケストレーターを再開できる週予算を求め、停止ごとに一度だけ変更の承認を求める。  pyfltr: allow-comment"""
-
 import datetime
 import math
 import sqlite3
@@ -14,7 +12,6 @@ NOTICE = "オーケストレーターはClaudeの週予算で停止中、設定�
 
 
 def proposal() -> tuple[int, str] | None:
-    """従量課金でオーケストレーターのどのClaude候補も予算に収まらないときだけ、今週限りの上限を返す。  pyfltr: allow-comment"""
     if not claude_connection.payg_configured():
         return None
     if "payg" not in config_resolution.allocation_kinds("claude"):
@@ -47,7 +44,6 @@ def proposal() -> tuple[int, str] | None:
 
 
 def reconcile(state: State, ops: Operations, save: Callable[[], None], now: float, *, waiting: bool, interval: int) -> None:
-    """週予算の待ちと承認依頼を照合する。保存の応答が失われても同じ提案IDで照会し直す。  pyfltr: allow-comment"""
     wait = state.budget_wait
     if waiting:
         if now < state.budget_check_at:

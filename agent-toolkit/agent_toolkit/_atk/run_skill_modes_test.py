@@ -1,5 +1,3 @@
-"""run skill modesの契約を検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -44,8 +42,6 @@ __all__ = ["_engine_env"]
 def test_batch_uses_existing_runner_and_report_receipt(
     engine_env, tmp_path, monkeypatch, capsys, engine, arguments, skill
 ) -> None:
-    """2会話の実prepareから偽ホスト・同期済み報告・範囲確定まで公開CLIで検証する。"""
-
     monkeypatch.setattr(session_activity, "host_processes", lambda: ())
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/low")
     for name in ("one", "two"):
@@ -311,11 +307,6 @@ def test_resume_rejects_entry_form_for_other_work(engine_env, monkeypatch, capsy
     [(None, "unqualified"), (None, "qualified"), (None, "entry"), (None, "omitted"), ("batch", "omitted")],
 )
 def test_resume_completes_run_saved_with_unqualified_work_name(engine_env, monkeypatch, capsys, mode, resume_form):
-    """作業名を修飾名へそろえる前のCLIで中断した実行は、各指定の再開で完了し、保存記録と報告のscopeは保存時の値を保つ。
-
-    そろえる前の`atk run-skill review-session`は、起動入力の作業名と取込対象scopeを無修飾で保存した。
-    再開したホストはその起動入力どおり無修飾の`scope`で報告を保存する。
-    """
     set_orchestrate_environment(monkeypatch, "claude:test-model/low")
     monkeypatch.setenv("FAKE_SESSION_EXIT", "1")
     monkeypatch.setenv("FAKE_REPORT_MODE", "missing")

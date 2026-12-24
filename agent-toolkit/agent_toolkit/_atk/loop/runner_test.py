@@ -1,9 +1,3 @@
-"""スーパーバイザーの起動し直しの振る舞い。  pyfltr: allow-comment
-
-起動し直しはスーパーバイザーの上に残るプロセスの段数を増やさず、公開中の配布物が変わった時だけ起こる。
-`os.execv`は偽物で置き換え、渡す引数を確かめる。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -25,15 +19,13 @@ from agent_toolkit._common import (
 
 
 class _Restarted(Exception):
-    """偽の`os.execv`が呼ばれたことを示す。  pyfltr: allow-comment"""
+    pass
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXの起動し直しの経路")
 def test_restart_argv_bypasses_uv(tmp_path: pathlib.Path) -> None:
     argv = runner.restart_argv(tmp_path, ["wi", "process-loop", "run"])
 
-    # uvを経由すると、置き換わったスーパーバイザーのPIDがuvになる。  # pyfltr: allow-comment
-    # 新しいスーパーバイザーはその子になる。  # pyfltr: allow-comment
     assert argv[0] == str(plugin_environment.base_python())
     assert not any(pathlib.Path(part).name in ("uv", "atk", "atk-launcher") for part in argv)
     assert argv[1:] == [
@@ -75,7 +67,6 @@ def test_run_restarts_in_place(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
 
     expected = runner.restart_argv(runner._ROOT, ["wi", "process-loop", "run"])
     assert calls == [(expected[0], expected)]
-    # 起動し直したスーパーバイザーは、前のプロセスがロックを手放すのを待ってから取る。  # pyfltr: allow-comment
     assert os.environ.pop(runner.RESTARTED_ENV) == "1"
 
 
@@ -92,7 +83,6 @@ def test_release_inherited_locks(tmp_path: pathlib.Path) -> None:
 
 
 def test_generation_ignores_tests_and_test_support_but_not_runtime_code(tmp_path: pathlib.Path) -> None:
-    """試験補助だけの変更では世代を変えず、実行時に読むコードと手順の変更では変える。  pyfltr: allow-comment"""
     package = tmp_path / "agent_toolkit"
     (package / "_testing").mkdir(parents=True)
     (tmp_path / "skills" / "s").mkdir(parents=True)
@@ -131,7 +121,6 @@ def test_generation_ignores_tests_and_test_support_but_not_runtime_code(tmp_path
     ],
 )
 def test_generation_ignores_version_only_but_changes_with_any_runtime_content(tmp_path: pathlib.Path, changed: str) -> None:
-    """版だけが違う配布物では交代させず、後任へ届けるべき実行時の内容が変われば必ず交代させる。  pyfltr: allow-comment"""
     manifest = tmp_path / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     for relative in (
@@ -163,7 +152,6 @@ def test_generation_ignores_version_only_but_changes_with_any_runtime_content(tm
 
 
 def test_generation_ignores_tests_and_test_helpers(tmp_path: pathlib.Path) -> None:
-    """試験・試験補助・キャッシュだけの変更では交代させない。  pyfltr: allow-comment"""
     (tmp_path / "agent_toolkit" / "_testing").mkdir(parents=True)
     (tmp_path / "agent_toolkit" / "atk.py").write_text("A = 1\n", encoding="utf-8")
     before = runner.generation(tmp_path)
@@ -187,7 +175,6 @@ def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Lo
 
 
 def _distribution(directory: pathlib.Path, version: str) -> pathlib.Path:
-    """起動し直しに使うファイルを持つagent-toolkitの配布物を作る。  pyfltr: allow-comment"""
     (directory / ".claude-plugin").mkdir(parents=True)
     (directory / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
     for name in ("scripts/launch.py", "scripts/atk.cmd", "agent_toolkit/atk.py", "agent_toolkit/module.py"):
@@ -197,7 +184,6 @@ def _distribution(directory: pathlib.Path, version: str) -> pathlib.Path:
 
 
 def _publish(dotfiles: pathlib.Path, release: str) -> None:
-    """update-dotfilesと同じ形で、ローカル導入用marketplaceのsourceを配布物へ向ける。  pyfltr: allow-comment"""
     catalog = dotfiles / runner.LOCAL_MARKETPLACE / ".claude-plugin" / "marketplace.json"
     catalog.parent.mkdir(parents=True, exist_ok=True)
     plugins = [
@@ -209,7 +195,6 @@ def _publish(dotfiles: pathlib.Path, release: str) -> None:
 
 @pytest.fixture(name="dotfiles")
 def _dotfiles(tmp_path: pathlib.Path) -> pathlib.Path:
-    """作業ツリーと、そこから公開した配布物2つ（aとb）を持つdotfiles。公開中はa。  pyfltr: allow-comment"""
     dotfiles = tmp_path / "dotfiles"
     _distribution(dotfiles / "agent-toolkit", "1.0.0")
     for release in ("a", "b"):
@@ -223,7 +208,6 @@ def _release(dotfiles: pathlib.Path, release: str) -> pathlib.Path:
 
 
 def test_published_root_is_read_from_the_same_marketplace(dotfiles: pathlib.Path) -> None:
-    """作業ツリーと配布物のどちらで動いていても、同じmarketplace.jsonのsourceを返す。  pyfltr: allow-comment"""
     assert runner.published_root((dotfiles / "agent-toolkit").resolve()) == _release(dotfiles, "a")
     assert runner.published_root(_release(dotfiles, "a")) == _release(dotfiles, "a")
     assert runner.published_root(_release(dotfiles, "b")) == _release(dotfiles, "a")
@@ -250,8 +234,6 @@ def test_published_root_is_none_when_it_cannot_be_resolved(dotfiles: pathlib.Pat
 
 
 class _FakeSupervisor:
-    """`step`へ渡された配布物の値を記録し、点検の回数に応じて手元のファイルを変える。  pyfltr: allow-comment"""
-
     def __init__(self, actions: list[Any]) -> None:
         self.supervisor_id = "supervisor-1"
         self.state = type(
@@ -281,7 +263,6 @@ class _FakeSupervisor:
 def _run_loop(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, running: pathlib.Path, actions: list[Any], *, launched_code: bool
 ) -> tuple[pathlib.Path | None, list[str]]:
-    """実行中のrootをrunningにして`_Loop.run`を回し、起動し直し先と`step`へ渡した値を返す。  pyfltr: allow-comment"""
     supervisor = _FakeSupervisor(actions)
 
     class Waiter:
@@ -313,10 +294,6 @@ def _run_loop(
 def test_worktree_changes_neither_restart_nor_change_the_distribution(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """公開中の配布物で動くと、作業ツリーへの統合では起動し直さず、`step`へ渡す値も変えない。  pyfltr: allow-comment
-
-    sourceが別の配布物へ変わった時に、その配布物で起動し直す。
-    """
     worktree_module = dotfiles / "agent-toolkit" / "agent_toolkit" / "module.py"
     actions = [
         lambda: worktree_module.write_text("# 統合1\n", encoding="utf-8"),
@@ -326,7 +303,6 @@ def test_worktree_changes_neither_restart_nor_change_the_distribution(
 
     target, distributions = _run_loop(monkeypatch, tmp_path, _release(dotfiles, "a"), actions, launched_code=False)
 
-    # 起動時の行に実行中のコードの所在を出し、どの配布物で動いているかを確かめられるようにする。  # pyfltr: allow-comment
     assert f"コード {_release(dotfiles, 'a')}、" in capsys.readouterr().out
     assert target == _release(dotfiles, "b")
     assert distributions == [runner.generation(_release(dotfiles, "a"))] * 3
@@ -365,7 +341,6 @@ def test_a_new_published_distribution_restarts_through_its_cmd_launcher(dotfiles
 def test_launched_code_restarts_only_when_its_own_generation_changes(
     dotfiles: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`--launched-code`では公開中の配布物へ移らず、起動したコードの世代の変化で同じrootへ起動し直す。  pyfltr: allow-comment"""
     worktree = (dotfiles / "agent-toolkit").resolve()
     actions = [
         lambda: _publish(dotfiles, "b"),
@@ -379,7 +354,6 @@ def test_launched_code_restarts_only_when_its_own_generation_changes(
 
 
 def _start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, running: pathlib.Path, *, launched_code: bool) -> list[str]:
-    """`run`を起動し、起動直後のexecvの引数（移らなければ空）を返す。ループには入らない。  pyfltr: allow-comment"""
     calls: list[str] = []
 
     class FakeLoop:
@@ -441,7 +415,6 @@ def test_starting_with_launched_code_stays_on_the_worktree(
 def test_a_new_start_retries_the_launch_at_once_and_an_update_keeps_the_pause(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, restarted: bool
 ) -> None:
-    """失敗による休止は起動し直せば終わり、配布物の更新では理由とともに残る。  pyfltr: allow-comment"""
     until = time.time() + 1800
     state = {"supervisor_id": "supervisor-1", "failure_pause_until": until, "failure_pause_cause": "枠切れ"}
     (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")

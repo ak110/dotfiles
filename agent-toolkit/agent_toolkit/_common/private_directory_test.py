@@ -1,5 +1,3 @@
-"""所有者だけが使うディレクトリの作成が、POSIXでは0700を保ち、一時ディレクトリを一意に作成・削除することを検証する。"""
-
 from __future__ import annotations
 
 import os
@@ -25,7 +23,6 @@ def test_make_temporary_creates_distinct_owner_directories(tmp_path: pathlib.Pat
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXのmodeを確かめる")
 def test_mode_keeps_posix_directories_owner_only(tmp_path: pathlib.Path) -> None:
-    """POSIXでは`MODE`で作成したディレクトリを所有者だけが使える。"""
     path = tmp_path / "state"
     path.mkdir(mode=private_directory.MODE)
     assert stat.S_IMODE(path.stat().st_mode) == 0o700

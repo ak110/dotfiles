@@ -38,7 +38,6 @@ from agent_toolkit._testing.agents_server_support import (
 
 @pytest.fixture(autouse=True)
 def _subscription_credentials(monkeypatch: pytest.MonkeyPatch, subscription_only_backend: None) -> None:
-    """SDKダブルが持つサブスクリプション認証を起動環境にも明示する。"""
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
 
 
@@ -47,7 +46,6 @@ async def test_subscription_launch_drops_parent_api_auth(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """親の環境変数と親settingsにあるAPI認証を遮断し、OAuth接続を保持する。"""
     configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=configured-key\n")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-key")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "parent-token")
@@ -168,7 +166,6 @@ async def test_explicit_subscription_orchestrator_reselects_same_conversation(
 async def test_unconfigured_start_and_cold_resume_preserve_parent_auth(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """公開startと保存済み会話の再開で、APIキー・Bedrock・親settingsの認証を引き継ぐ。"""
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-key")
     monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
@@ -220,7 +217,6 @@ async def test_usage_limit_api_migration_and_cold_resume(
 ) -> None:
     configure_claude_payg(monkeypatch, "# 接続\nexport ANTHROPIC_AUTH_TOKEN='dummy-secret'\nCUSTOM_API_NAME=\"one=two\"\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
-    # 利用上限の通知は常に観測へ記録され、週次枠の保護が新規起動を止める。移行の確認には使わない。 pyfltr: allow-comment
     monkeypatch.setattr(config, "claude_weekly_guard_enabled", lambda: False)
     options_seen: list[Any] = []
     settings_seen: list[str] = []
@@ -346,7 +342,6 @@ async def test_usage_limit_api_migration_and_cold_resume(
 
 @pytest.mark.asyncio
 async def test_api_settings_cleanup_on_connect_failure(tmp_path: pathlib.Path) -> None:
-    """API接続開始に失敗しても所有する合成ファイルを回収する。"""
     env_file = tmp_path / "api.env"
     env_file.write_text("TOKEN=dummy-secret\n", encoding="utf-8")
     settings: list[pathlib.Path] = []
@@ -371,10 +366,6 @@ async def test_api_migration_holds_result_until_old_connection_closes(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """常駐監視が旧接続の切断を待つ間も、再開に何秒かかっても、公開waitへ途中の状態と中断前の失敗を渡さない。
-
-    pyfltr: allow-comment
-    """
     configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=dummy\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     disconnecting = asyncio.Event()
@@ -388,7 +379,6 @@ async def test_api_migration_holds_result_until_old_connection_closes(
 
     class SlowClient(FakeClaudeClient):
         async def connect(self) -> None:
-            # 混んだ計算機で再開に時間がかかった順序を、時計を進めて必ず作る。  # pyfltr: allow-comment
             monotonic = time.monotonic
             monkeypatch.setattr(time, "monotonic", lambda: monotonic() + 2)
             await asyncio.sleep(0.05)
@@ -428,7 +418,6 @@ async def test_api_migration_holds_result_until_old_connection_closes(
 
 
 def _pay_as_you_go_with_clock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
-    """`pay-as-you-go`の両認証環境と、解除予定時刻の判定が読む差し替え可能な時刻を用意する。"""
     configure_claude_payg(monkeypatch, "ANTHROPIC_AUTH_TOKEN=dummy-secret\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     clock = {"now": 1_000_000.0}
@@ -530,7 +519,6 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
         async with claude.ClaudeServerManager(manager.sessions, condition, client_factory=factory) as backend:
             install_backend(manager, "claude", backend)
             legacy_registry.publish("child", state=legacy_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
-            # 公開待機が呼ばれるかによらず、上限からのAPI移行と孫sessionの終了による自動再開を常駐監視で進める。
             manager_conversation.activate(manager)
             try:
                 await manager.start("claude:sonnet/high", "作業する", str(tmp_path))

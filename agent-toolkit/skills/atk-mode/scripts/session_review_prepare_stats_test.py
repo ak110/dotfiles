@@ -17,7 +17,6 @@ from session_review_prepare_stats import _stats_document
 def test_prepare_all_participant_costs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """全担当の原始費用と計数定義を示し、Codexのcacheを総入力へ重ねて足さない。"""
     threads = delegated_threads.write_delegated_threads(tmp_path)
     monkeypatch.setenv("HOME", str(threads.home))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(threads.home / ".claude"))
@@ -87,10 +86,6 @@ def test_prepare_all_participant_costs(
 def test_prepare_lists_adhoc_processing_per_record_without_failure_selection(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """その場のコードによる加工は記録ごとの件数と記録位置・代表入力の一覧で載り、失敗署名の選別を受けない。
-
-    失敗した加工の呼び出しも、単発の失敗として件数表へ送られる失敗の候補とは別に加工の候補へ残る。
-    """
     saved_output = "/home/u/.cache/agent-toolkit/managed-temp/atk-output-abc/output.txt"
     entries = [
         {"type": "user", "timestamp": "2026-09-06T12:00:00Z", "message": {"role": "user", "content": "初期要求"}},
@@ -155,11 +150,6 @@ def test_prepare_lists_adhoc_processing_per_record_without_failure_selection(
 def test_prepare_writes_breakdown_of_rate_limiting_threads(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """律速区間に排他区間を持つagent threadごとに、内部の工程の内訳の節を排他区間の長い順に`stats.md`へ書く。
-
-    内訳が無いと、振り返りは委譲先の返却本文の説明を内訳の代わりにして律速区間を見送る。
-    節の記録位置は`--detail`へそのまま渡す値であり、委譲先の記録の行を指す必要がある。
-    """
     threads = delegated_threads.write_delegated_threads(tmp_path)
     monkeypatch.setenv("HOME", str(threads.home))
     monkeypatch.setenv("CODEX_HOME", str(threads.codex_home))
@@ -225,13 +215,6 @@ _FIXTURE_DEFERRAL = (
 
 
 def _fixture_entries(*, problem: bool) -> list[dict[str, Any]]:
-    """振り返りの検出能力を確かめる固定記録を組み立てる。
-
-    問題を含む版は、読込案内を読まないままの再試行（案内の反復）、終了コード0の結果に残る未適用の警告、
-    既存の未完了AWIを根拠に残る原因条件を確かめずに対策を見送る完了報告、長い作業中の定期点検の未発火を持つ。
-    対照版はそれぞれを正常化し、両版とも1回失敗して直したテスト（正常な回復）を持つ。
-    """
-
     def user(time: str, content: object) -> dict[str, Any]:
         return {"type": "user", "timestamp": f"2026-09-06T{time}Z", "message": {"role": "user", "content": content}}
 
@@ -321,13 +304,6 @@ def _fixture_entries(*, problem: bool) -> list[dict[str, Any]]:
 def test_prepare_extracts_fixed_record_problems_without_naming_them(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, problem: bool
 ) -> None:
-    """問題を含む固定記録では、分析に必要な根拠が候補か会話に現れ、各問題だけを正常化した対照記録では誤った候補を出さない。
-
-    準備処理は問題名を受け取らず、通常の入力だけから抽出する。読込案内の反復は発生件数付きの候補、終了コード0の未適用の警告は
-    warningの候補、正常な回復（1回の失敗と再実行の成功）は単発の失敗として候補から除く。誤った見送りと定期点検の未発火は
-    抽出の対象ではなく分析判断で扱うため、判断に必要な完了報告の全文と経過時間が会話・統計へ届くことを確かめる。
-    分析判断で問題を見つけられるかは、問題名を伏せた分析担当の結果を期待解答と比べる手動観測で確かめる。
-    """
     transcript = tmp_path / (
         "aaaaaaaa-0000-4000-8000-000000000001.jsonl" if problem else "bbbbbbbb-0000-4000-8000-000000000002.jsonl"
     )

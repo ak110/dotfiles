@@ -1,10 +1,3 @@
-"""`atk wi process-loop tell`の伝言がオーケストレーターと契約へ届く振る舞い。  pyfltr: allow-comment
-
-対象は注記・時刻・続けて守る指示・取り消し・置き換えである。
-
-伝言は公開の`tell`でprivate-notesの共有の受付へ書き、スーパーバイザーの点検で届ける。交代は合成した状態で起こす。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -83,7 +76,6 @@ def _deliver(supervisor: sv.Supervisor, ops: FakeOps, at: float) -> str:
 def _rotate_three_times(
     supervisor: sv.Supervisor, ops: FakeOps, directory: pathlib.Path, first: str, base: float
 ) -> tuple[str, str, str]:
-    """配布物の更新、オーケストレーターの停止、オーケストレーターの求めで3回交代する。  pyfltr: allow-comment"""
     ops.status[first] = "completed"
     supervisor.step(base + 20, "gen-2")
     ops.status[first] = "completed"
@@ -104,7 +96,6 @@ def _rotate_three_times(
 
 
 def test_kept_instruction_reaches_every_successor_until_released(tmp_path: pathlib.Path, ops: FakeOps, tell, started) -> None:
-    """続けて守る指示は、理由の違う交代を続けても後任の契約に残り、取り消しで消える。  pyfltr: allow-comment"""
     supervisor, first = started()
     code, out = tell("当面はdotfilesのWIだけを選ぶ", "--keep", "--said-at", "2026-12-07T11:19+09:00")
     assert code == 0
@@ -153,11 +144,6 @@ def test_note_is_a_separate_heading_and_is_not_kept(tmp_path: pathlib.Path, ops:
 def test_a_note_only_message_arrives_under_the_note_heading_alone(
     tmp_path: pathlib.Path, ops: FakeOps, tell, started, note: str, marker: str
 ) -> None:
-    """注記だけの伝言は、事実でも送り手の依頼でも、ユーザーの指示の見出しなしで1回だけ届き、契約に残らない。
-
-    2026-12-08に、/interveneの会話が自分で足した訂正の所在や自分の依頼を送るため、ユーザーへ尋ねた事例の再現。
-    pyfltr: allow-comment
-    """
     supervisor, _ = started()
     code, out = tell("--note", note)
     assert code == 0
@@ -308,7 +294,6 @@ def test_delegated_conversations_cannot_tell_release_or_replace(
 def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
     tmp_path: pathlib.Path, ops: FakeOps, tell, depth: int, started
 ) -> None:
-    """未配達の置き換え（1段と2段）を取り消すと、置き換えられていた配達済みの指示も取り消す。  pyfltr: allow-comment"""
     supervisor, _ = started()
     _, out = tell("指示A", "--keep")
     original = _id(out)
@@ -328,7 +313,6 @@ def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
 def test_lane_reason_reaches_every_successor_until_cleared(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
 ) -> None:
-    """段取りは理由の違う交代を続けても後任の契約に1件だけ残り、書き直すと置き換わり、消すと消える。  pyfltr: allow-comment"""
     directory = tmp_path / "supervisor"
     monkeypatch.setattr(runner, "root", lambda: directory)
     monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset({"lane-01"}))
@@ -373,7 +357,6 @@ def test_lane_reason_reaches_every_successor_until_cleared(
 def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
-    """旧版が残した`directives`は後任の契約に載せず、次に段取りを書いた時に記録から消える。  pyfltr: allow-comment"""
     supervisor, first = started()
     directory = tmp_path / "supervisor"
     path = directory / "judgment.json"
@@ -397,10 +380,6 @@ def _intake() -> list[dict[str, object]]:
 def test_worker_improvements_are_saved_unsorted_and_wait_for_the_next_reassessment(
     tmp_path: pathlib.Path, ops: FakeOps, started
 ) -> None:
-    """担当の返却と通知の改善点は所在と原文のまま受付へ入り、件数はキューの再判定を渡す時に添える。  pyfltr: allow-comment
-
-    コードブロックの中の標識は保存せず、同じ担当が通知と返却に残した同じ行は1件にする。
-    """
     supervisor, orchestrator = started()
     ops.notice("worker-a", text="気付いた改善点: Aが遅い")
     ops.end(
@@ -474,7 +453,6 @@ def test_only_improvements_that_could_not_be_saved_are_handed_over(tmp_path: pat
 def test_lane_reason_recovers_after_read_error(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
-    """読めない間は段取りを書き換えず、後任の契約に読めなかったと示し、次に読めれば元の段取りを渡す。  pyfltr: allow-comment"""
     supervisor, first = started()
     directory = tmp_path / "supervisor"
     monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
@@ -511,7 +489,6 @@ def test_lane_reason_recovers_after_read_error(
 def test_broken_lane_reason_record_is_kept_and_the_contract_asks_to_move_it_aside(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
-    """壊れた記録は書き換えでも拒否されるため、後任へ退避を先に案内し、記録を変えない。  pyfltr: allow-comment"""
     supervisor, first = started()
     directory = tmp_path / "supervisor"
     monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
@@ -536,12 +513,6 @@ def test_broken_lane_reason_record_is_kept_and_the_contract_asks_to_move_it_asid
 def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_paths(
     tmp_path: pathlib.Path, ops: FakeOps, tell, started, path: str
 ) -> None:
-    """ユーザーの指示と注記だけの伝言には受領時の操作の行が付き、担当のturn終了には付かない。
-
-    通常の配送（turnの区切り）と実行中の追送（期限を超えた割り込み）の両方で同じ文面が届く。
-    2026-12-14に、是正の伝言を判断の置き換えだけで処理済みにし、交代で是正が消えた事例による。
-    pyfltr: allow-comment
-    """
     supervisor, orchestrator = started()
     tell("なんでこのタイミングでMR作ってるの？")
     tell("--note", "時機外のMR。保留してbugfixで原因と再発防止まで進めて")
@@ -565,7 +536,6 @@ def test_user_and_note_only_messages_carry_the_receipt_step_on_both_delivery_pat
 def test_a_change_to_a_waiting_instruction_is_delivered(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    """渡るのを待つ間の取り消しと置き換えは、届いた指示の後に届ける。  pyfltr: allow-comment"""
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ident = f"msg-{message_box.post(notes, {'at': NOW, 'text': '本番のデータを整理する', 'keep': True}).stem}"
     ops.status[orchestrator] = "completed"
@@ -592,10 +562,6 @@ def test_a_change_to_a_waiting_instruction_is_delivered(
 def test_a_changed_instruction_never_returns_however_the_waiting_message_ends(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, change: str, original: str, via: str
 ) -> None:
-    """変えた後の古い指示は、待っていた伝言がどう終わっても、一覧へ戻らず、送り直されない。  pyfltr: allow-comment
-
-    `unsent`は、まだ送っていない置き換えを挟んで変える。`unseen`は、その置き換えと変更を1回の点検で受け取る。
-    """
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     oldest = f"msg-{message_box.post(notes, {'at': NOW, 'text': '最初の指示', 'keep': True}).stem}"
     ops.status[orchestrator] = "completed"
@@ -635,7 +601,6 @@ def test_a_changed_instruction_never_returns_however_the_waiting_message_ends(
 def test_the_release_condition_survives_replacing_an_instruction_known_only_from_the_contract(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受付に記録の無い指示の外す条件は、続けて置き換えても残る。  pyfltr: allow-comment"""
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     target = "msg-1-legacy-1"
     supervisor.state.kept = [{"id": target, "text": "古い指示", "at": NOW, "until": "条件X"}]
@@ -650,7 +615,6 @@ def test_the_release_condition_survives_replacing_an_instruction_known_only_from
 def test_a_replacement_saved_by_an_older_version_keeps_the_release_condition(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """旧版が保存した未配達の置き換えは、置き換える指示の外す条件を引き継ぐ。  pyfltr: allow-comment"""
     supervisor, orchestrator, _ = boxed(tmp_path, ops, monkeypatch)
     supervisor.state.kept = [{"id": "msg-a", "text": "古い指示", "at": NOW, "until": "条件X"}]
     supervisor.state.pending.append({"id": "msg-b", "text": "新しい指示", "replaces": "msg-a", "keep": True})

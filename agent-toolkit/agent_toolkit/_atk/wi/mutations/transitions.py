@@ -42,11 +42,6 @@ from agent_toolkit._common.rejection import Check
 
 @dataclasses.dataclass(frozen=True)
 class Cooldown:
-    """return-to-inboxで変える冷却期限。`until`は既知の時刻（正規化済み）、`recheck`は再確認、`clear`は解除。
-
-    どれも指定しなければ保存済みの待ちを変えない。  pyfltr: allow-comment
-    """
-
     until: str | None = None
     reason: str | None = None
     recheck: bool = False
@@ -65,11 +60,9 @@ def _update_transition_metadata(
     cooldown: Cooldown,
     actor_is_agent: bool,
 ) -> None:
-    """待ちは明示したときだけ変え、着手と差し戻しでは保つ。終了（採否）では役目を終えた待ちを外す。
-
+    """終了（採否）では役目を終えた待ちを外す。
     着手で待ちを外すと、本文だけ直して戻した項目が期限より前に選定へ戻り、再確認の回数も失うためである。
-    着手した項目を既知の時刻の期限付きで戻す見送りを数え、採否とユーザーの差し戻し・保留解除で数え直す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     if action not in {"return-to-inbox", "adopt", "reject", "unhold"}:
         return
@@ -98,7 +91,6 @@ def _update_transition_metadata(
 
 
 def _unchecked(private_notes: pathlib.Path, path: pathlib.Path) -> str | None:
-    """元のAWIだけを読んだ人にも、確かめ終えていないと分かる文を返す。  pyfltr: allow-comment"""
     parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
     observing = parsed[0].get(WI_OBSERVED_BY_KEY) if parsed is not None else None
     if not isinstance(observing, str):
@@ -176,7 +168,6 @@ def _apply_transition(
         if action in {"adopt", "reject"} and not actor_is_agent:
             data.pop("unconfirmed_reply", None)
         elif action in {"adopt", "reject"} and _uwi_thread.leaves_user_post_unanswered(body):
-            # 返事を書かずに閉じた時も、処理結果をユーザーが確かめるまで判断待ちに残す。  # pyfltr: allow-comment
             data["unconfirmed_reply"] = True
         if action == "adopt" and data.get("type") == "awi":
             data["adopted_at"] = now.astimezone().isoformat(timespec="seconds")
@@ -213,18 +204,12 @@ def _transition_commit_message(action: str, count: int, note: str | None) -> str
 
 
 def _returned_from_processing(action: str, states: dict[pathlib.Path, str]) -> list[str]:
-    """レーンからの返却に当たる差し戻し（processingからinbox）の項目名。再オープンは数えない。  pyfltr: allow-comment"""
     if action != "return-to-inbox":
         return []
     return [path.name for path, state in states.items() if state == WI_STATE_PROCESSING]
 
 
 def _record_lane_returns(names: list[str]) -> None:
-    """processingから差し戻したWIを、そのWIを割り当てたレーンの登録へ返却として残す。
-
-    最終化したレーンを`atk lane delete`が強制なしで回収できるよう、返却をレーンの処置に数える根拠にする。
-    CLI・Web・一括のどの差し戻しもここを通る。残せなくても差し戻しは成立しているため、警告だけを出す。 pyfltr: allow-comment
-    """
     if not names:
         return
     from agent_toolkit._atk import lane_records  # noqa: PLC0415
@@ -244,11 +229,6 @@ def _record_lane_returns(names: list[str]) -> None:
 
 
 def _reject_report_with_pending_reply(paths: typing.Iterable[pathlib.Path]) -> None:
-    """ユーザーの確認で、エージェントが未処理の返信を持つスレッド形式の報告を閉じさせない。
-
-    閉じると返信がエージェントの処理候補から外れるため。エージェントが閉じる経路（`--reply`）は対象外。
-    pyfltr: allow-comment
-    """
     for path in paths:
         text = path.read_text(encoding="utf-8")
         body = _uwi_thread.body_of(text)
@@ -292,13 +272,6 @@ def transition_entries(
     validate_start: collections.abc.Callable[[], bool] | None = None,
     next_step: str | None = None,
 ) -> list[str]:
-    """項目の状態を移す。
-
-    `closing_reply`は、閉じるスレッド形式のUWIへ残すユーザーへの最後の一言とする（adopt・rejectだけ）。
-    `unassigned`は、担当が引き継ぐ前に割り当てをやめた差し戻しを表す。
-    試して戻した項目として次の一手を求められないよう未記録の印を付けず、レーンの登録にも返却を残さない。
-    pyfltr: allow-comment
-    """
     cooldown = cooldown or Cooldown()
     if closing_reply is not None and (action not in {"adopt", "reject"} or not closing_reply.strip()):
         raise WebInputError(
@@ -319,7 +292,6 @@ def transition_entries(
     )
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
-    # ローカル保存は上流の着手し直しを確かめずに保存するため、所有のある項目は同期して変える。  # pyfltr: allow-comment
     synchronous = actor_is_agent and not skip_push and _lease.leased(private_notes, filenames)
     with (
         _wi_sync.local_save(False) if synchronous else contextlib.nullcontext(),
@@ -328,7 +300,6 @@ def transition_entries(
             private_notes, filenames if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED} or action == "remove" else ()
         ) as restoration,
     ):
-        # 同期で所有や依存が変わった時は、待ちを無視して着手せず割り当てからやり直す。  # pyfltr: allow-comment
         if validate_start is not None and not validate_start():
             raise ValueError("割り当ての条件が変わったため、着手するWIを選び直す")
         missing_is_conflict = expected_content is not None
@@ -347,8 +318,6 @@ def transition_entries(
             target_repo=target_repo,
             expected_content=expected_content,
             cooldown=cooldown,
-            # エージェントが削除できるprocessingは所有を持つ項目だけで、  # pyfltr: allow-comment
-            # 解決の時点で確かめているため`--force`を求めない。  # pyfltr: allow-comment
             force=force or (actor_is_agent and action == "remove"),
         )
         if actor_is_agent and normalized_force_lease is not None:

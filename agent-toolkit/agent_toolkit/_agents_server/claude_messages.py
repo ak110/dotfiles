@@ -1,8 +1,5 @@
-"""Claudeの出力とAPI再試行を共有状態へ反映する。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import datetime
 import re
 import time
@@ -19,7 +16,6 @@ def _assistant_text(message: Any) -> str:
 
 
 def consume_api_retry(session: SessionState, data: dict[str, Any]) -> None:
-    """CLIのturn内再試行を、活動時刻を保ったまま共通の失敗状態に変換する。  pyfltr: allow-comment"""
     delay = data.get("retry_delay_ms")
     retry_at = None
     if isinstance(delay, (int, float)) and not isinstance(delay, bool):
@@ -68,23 +64,14 @@ def recover_api_retry(session: SessionState, data: dict[str, Any], *, record_not
     }
     held = resume_waits.begin_usage_limit_wait(session, failure)
     if not held and configured_model.is_handoff_error(failure["error"]):
-        # 後任と同じ作業を二重に進めないよう、再試行を続けるCLIを止めて失敗で確定する。  # pyfltr: allow-comment
         raise configured_model.ConfiguredModelChanged(failure["error"])
 
 
 def consume_assistant_message(session: SessionState, message: Any) -> None:
-    """assistantメッセージをsessionの共有状態へ反映する。
-
-    正常なメッセージではテキストの有無によらず活動時刻を進める。進めないと、ツール呼び出しだけを長時間続ける
-    sessionへ停滞の印が付き、委譲元が不要な催促と巻き取りへ進む。
-    ツール呼び出しの記録はテキストの反映後に行う。同じメッセージがテキストと
-    ツール呼び出しの両方を持つ場合、後に発行したツール呼び出しを最後の行動とするためである。
-
-    API失敗（429など）は`error`付きの合成メッセージとして`ResultMessage`より前に届くため、
-    モデル出力と活動時刻の更新から除く。数えると、可用性失敗を確定する前に`start`の終了待ちを打ち切り、
-    再試行が続く間も停滞を検出できなくなる。
-    正常な起動では、完成したassistantメッセージより先に届くAPIの応答開始（`message_start`）で
-    観測済みになる。完成したメッセージは思考と最初の内容ブロックの生成が終わるまで届かない。
+    """正常なメッセージではテキストの有無によらず活動時刻を進める。
+    進めないと、ツール呼び出しだけを長時間続けるsessionへ停滞の印が付き、委譲元が不要な催促と巻き取りへ進む。
+    API失敗（429など）は`error`付きの合成メッセージとして`ResultMessage`より前に届くため、モデル出力と活動時
+    刻の更新から除く。 pyfltr: allow-comment(判断の理由)
     """
     error = getattr(message, "error", None)
     if error is not None:
@@ -102,7 +89,6 @@ def consume_assistant_message(session: SessionState, message: Any) -> None:
     if session.usage_limit_resume_at is not None:
         resume_waits.clear_usage_limit_wait(session)
     session.observe_model_output()
-    # 正常なモデル出力は利用上限で拒否されていない証拠であり、以前の拒否の報告を待機の根拠から外す。
     if session.usage_limit is not None and session.usage_limit.is_wait_target:
         session.usage_limit = None
     text = _assistant_text(message)
@@ -132,7 +118,6 @@ def _returns_to_subscription(session: SessionState) -> bool:
 
 
 def subscription_connection(current: str | None, retry_at: float | None, role: str) -> claude_connection.Connection | None:
-    """利用上限でAPIへ移した会話が、解除予定時刻を過ぎて戻れるサブスクリプションの接続を返す。  pyfltr: allow-comment"""
     if retry_at is None or time.time() < retry_at or current not in claude_connection.API_KINDS:
         return None
     connections = claude_connection.candidates(role, env=child_environment.inherited()).connections

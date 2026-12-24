@@ -1,8 +1,5 @@
-"""`_agents_server/manager.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import datetime
 import json
@@ -235,7 +232,6 @@ async def test_start_advances_candidate_when_codex_rejects_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """接続先がモデルIDを拒否して起動時の待機内に終了したCodex候補を除外し、次候補で起動する。"""
     candidates = [("codex", "gpt-6.1-sol", "medium"), ("claude", "opus[1m]", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with _manager_with_fake("claude") as (manager, claude):
@@ -263,7 +259,6 @@ async def test_late_codex_model_rejection_is_carried_over_to_next_start(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """起動時の待機の後にモデルIDの拒否で終了した候補を除外記録へ残し、呼び直した`start`で次候補へ進む。"""
     candidates = [("codex", "gpt-6.1-sol", "medium"), ("codex", "gpt-6-sol", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
@@ -306,7 +301,6 @@ async def test_codex_failure_other_than_model_rejection_keeps_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """`error.param`が`model`以外の失敗と、`message`がJSONの`error`オブジェクトを持たない失敗では候補を進めない。"""
     candidates = [("codex", "first", "high"), ("codex", "second", "high")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with server_manager.AgentsServerManager() as manager:
@@ -327,7 +321,6 @@ async def test_start_advances_candidate_when_claude_reports_unavailable_status(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Claudeが可用性由来のHTTPステータスで終了した候補を除外し、次候補で起動する。"""
     candidates = [("claude", "first", "high"), ("codex", "second", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with _manager_with_fake("codex") as (manager, codex):
@@ -355,7 +348,6 @@ async def test_start_keeps_claude_failure_that_does_not_depend_on_the_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Claudeが可用性由来でないHTTPステータスで終了した場合と、状態を持たない場合は次候補へ進まない。"""
     candidates = [("claude", "first", "high"), ("claude", "second", "high")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with server_manager.AgentsServerManager() as manager:
@@ -682,7 +674,6 @@ async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
         delayed = DelayedUnavailableBackend(manager.sessions, "codex", manager._condition, error=error, failure_release=release)
         _install_backend(manager, "codex", delayed)
         await manager.start("plan", "調査", str(tmp_path))
-        # 上限到達の観測は起動の後の失敗と共に届く。起動前に観測があればCodexは起動しない。  # pyfltr: allow-comment
         if used_percent is not None:
             usage_refresh.record_codex(
                 {

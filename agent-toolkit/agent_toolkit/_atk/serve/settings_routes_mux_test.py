@@ -1,8 +1,3 @@
-"""設定画面のSSH先の操作が、集約した接続（`ssh_mux`）の接続口を受けた時に同じ契約で動くことを確かめる。  pyfltr: allow-comment
-
-非昇格の操作は、ssh-unelevatedの要求の組み立てと結果の解釈を実物のCLIで行い、接続先での実行だけを差し替える。
-"""
-
 import base64
 import json
 import re

@@ -1,5 +1,3 @@
-"""Codexのwriter_conflictを検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -17,8 +15,6 @@ from agent_toolkit._testing import legacy_registry, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, _complete
 from agent_toolkit._testing.codex_backend_support import _assert_writer_conflict_action, _ResumeRejectionClient
 
-# backendの内部境界を直接検証する。
-
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
 
@@ -34,7 +30,6 @@ def _disable_same_price_period(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_send_message_reports_thread_writer_conflict(
     path: str, provider: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """公開追送はwriter競合を未配送として返し、turn開始・retry・provider切替を行わない。"""
     async with server_manager.AgentsServerManager() as manager:
         backend = manager._backend("codex")
         client = _ResumeRejectionClient()
@@ -94,7 +89,6 @@ async def test_send_message_reports_thread_writer_conflict(
 async def test_auto_resume_publishes_thread_writer_conflict(
     provider: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """子の終了後の自動再開の競合は保留を解き、専用案内を持つ終了結果へ進める。"""
     async with server_manager.AgentsServerManager() as manager:
         backend = manager._backend("codex")
         client = _ResumeRejectionClient()
@@ -131,7 +125,6 @@ async def test_auto_resume_publishes_thread_writer_conflict(
 async def test_resume_keeps_unrecognized_writer_errors(
     method: str, message: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """method・対象thread・既知断片がそろわない失敗は元の診断を保つ。"""
     async with subject.AppServerManager() as backend:
         client = _ResumeRejectionClient(method, message)
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
@@ -149,7 +142,6 @@ async def test_resume_keeps_unrecognized_writer_errors(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_provider_switch_stops_at_thread_writer_conflict(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """利用枠の失敗から移行する途中のwriter競合も、次providerを試さず公開する。"""
     async with subject.AppServerManager() as backend:
         client = _ResumeRejectionClient()
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
@@ -178,7 +170,6 @@ async def test_provider_switch_stops_at_thread_writer_conflict(tmp_path: pathlib
 async def test_send_message_preserves_incompatible_resume_guidance(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """生成先の異なる不透明状態の拒否は、writer競合と区別して既存の案内を保つ。"""
     async with server_manager.AgentsServerManager() as manager:
         backend = manager._backend("codex")
         client = FakeCodexClient()

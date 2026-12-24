@@ -45,7 +45,6 @@ logger = logging.getLogger("agent_toolkit._atk.serve.sessions")
 def _local_entry(
     index: session_watch.RecordSummaryIndex, path: pathlib.Path, engine: str, session_id: str, host: str
 ) -> tuple[SessionSummary, bool | None, str | None]:
-    """ローカルの記録1件を一覧の項目へ変換し、ユーザー発話の有無とCodexの親threadの識別子とともに返す。"""
     (cwd, started_at, has_user, parent_thread_id), st = index.summary(path, engine)
     if isinstance(st, OSError):
         summary = SessionSummary(
@@ -76,16 +75,9 @@ def _local_entry(
 
 
 def list_local_sessions(context: SessionsContext) -> list[SessionSummary]:
-    """ローカルの保存済みセッションを開始日時の新しい順に返す。  pyfltr: allow-comment
-
-    Claude Codeはセッション本体と、metadataで親子を確定できるサブエージェントを含める。
-    Codexは`<CODEX_HOME>/sessions/<年>/<月>/<日>/rollout-*<thread-id>.jsonl`と`<CODEX_HOME>/archived_sessions/rollout-*<thread-id>.jsonl`を対象とする。
-    ユーザー発話の記録行を持たない記録は、件数上限による切り詰めより前に除外する。
-    変更監視が動いている場合は、判定した発話の有無を監視側の判定へ引き継ぐ。
-    サーバーの停止要求を受けた場合は記録1件ごとの確認で`ServeStopping`を送出して打ち切る。
-
-    変更監視が動いている間は、一覧の集合か親子関係を変え得る変更がなければ前回の結果を再利用し、
-    追記された記録の更新日時と大きさだけを取り直す。全件の走査は記録数千件で1秒前後かかるためである。
+    """変更監視が動いている間は、一覧の集合か親子関係を変え得る変更がなければ前回の結果を再利用し、追記された記録の更新
+    日時と大きさだけを取り直す。
+    全件の走査は記録数千件で1秒前後かかるためである。 pyfltr: allow-comment(判断の理由)
     """
     tracker = context.state.record_watch.tracker if context.state.record_watch is not None else None
     if tracker is not None:
@@ -136,7 +128,6 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
         launcher_of=session_launchers.launcher_reader(context.state_dir),
     )
     entries = []
-    # runnerで動く担当は、起動の応答のIDと会話のIDが違う。  # pyfltr: allow-comment
     runner_labels = {
         conversation: agent.label for agent in agents_db.launched(context.state_dir) for conversation in agent.conversations
     }
@@ -176,7 +167,6 @@ def _load_local_list(path: pathlib.Path | None) -> list[SessionSummary] | None:
 
 
 def _save_local_list(path: pathlib.Path | None, entries: list[SessionSummary]) -> None:
-    """走査したローカル一覧を保存する。失敗は一覧の取得を失敗させない（次の起動が要求の中で走査するだけである）。"""
     if path is None:
         return
     try:
@@ -239,7 +229,6 @@ def _start_background_rescan(context: SessionsContext, tracker: session_watch.Re
         except _atk_serve_remote.ServeStopping:
             pass
         except Exception:
-            # 背景の走査の失敗では前回の一覧を使い続け、次の変更か上限時間を過ぎた要求で再び走査する。
             logger.warning(
                 "セッション一覧の背景の再走査に失敗しました。前回の一覧を表示し続け、"
                 "次に記録が変わった時か、%.0f秒を過ぎた後の一覧の取得で再走査します。",
@@ -295,7 +284,7 @@ def _parsed_local_detail(context: SessionsContext, engine: str, raw_path: str) -
     except FileNotFoundError as error:
         raise SessionNotFoundError(raw_path) from error
 
-    # 同じサイズ・更新時刻の上書きも区別する。Windowsのctimeは変更時刻ではなく作成時刻を示しうる。  pyfltr: allow-comment
+    # Windowsのctimeは変更時刻ではなく作成時刻を示しうる。 pyfltr: allow-comment(外部制約)
     key = (engine, path)
     version = (omitted, hashlib.sha256(data).digest())
     cache = context.state.detail_cache
@@ -381,7 +370,6 @@ def estimate_local_family(
     state_dir: pathlib.Path | None,
     slim: session_cost_slim.SlimRecordStore,
 ) -> session_cost_records.DetailCost:
-    """画面に示す推定費用を返す。表にないモデルは、保存済みの公開の単価で補う。  pyfltr: allow-comment"""
     prices = public_model_prices.load(None if state_dir is None else state_dir / "serve" / public_model_prices.FILENAME)
     with model_pricing.supplemented(prices.models):
         estimated = _estimate_family(

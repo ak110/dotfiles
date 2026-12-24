@@ -27,7 +27,6 @@ def _bundled_types() -> tuple[list[pathlib.Path], str]:
     if version is None:
         return [], "取得不能（PATH上のclaude --versionを確認）"
     temporary = pathlib.Path(tempfile.gettempdir())
-    # UnixではClaude専用のユーザー別ディレクトリを一時領域の下に置く。
     bases = [temporary, *sorted(temporary.glob("claude-*"))]
     for base in bases:
         bundled = base / "bundled-skills" / version
@@ -115,10 +114,6 @@ def _types_version(path: pathlib.Path) -> str | None:
 
 
 def _report_types(label: str, paths: list[pathlib.Path], remedy: str, current: str | None = None) -> None:
-    """使用した型のすべてのバージョンを示し、すべてがPATH上のclaudeと同じときだけ一致を出力する。  pyfltr: allow-comment
-
-    1つでも異なるか分からない型があれば、結果を暫定と警告する（tscの終了値は変えない）。
-    """
     versions = [_types_version(path) for path in paths]
     current = current or _claude_version()
     if len(paths) == 1:
@@ -145,10 +140,11 @@ def worktree_definitions(root: pathlib.Path) -> list[pathlib.Path]:
 
 
 def _npx_environment() -> dict[str, str]:
-    """npxへ渡す環境として、pnpmの公開待機のキーを表記によらず除いた現在の環境を返す。  pyfltr: allow-comment
+    """npxへ渡す環境として、pnpmの公開待機のキーを表記によらず除いた現在の環境を返す。
 
     pyfltrは検査の環境へこのキーを渡すが、npmはこのキーを知らず警告する。
     npmの公開待機は~/.npmrcのmin-release-ageが担い、依存のない固定版の取得はこのキーの有無で変わらない。
+    pyfltr: allow-comment(外部制約)
     """
     return {key: value for key, value in os.environ.items() if key.upper() != "NPM_CONFIG_MINIMUM_RELEASE_AGE"}
 

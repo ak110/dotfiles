@@ -1,5 +1,3 @@
-"""公開run-script操作から通読・配送依頼・Codex詳細・改善点の保持を確認する。"""
-
 from __future__ import annotations
 
 import argparse
@@ -150,7 +148,6 @@ def test_prepare_shows_initial_delegate_request_and_user_query_keeps_human_origi
 def test_codex_detail_exposes_inputs_outputs_and_execution_status(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """既存Codex記録形式の入力・出力・CommandExecutionをJSON再解析なしで取得する。"""
     transcript = tmp_path / "codex.jsonl"
 
     payloads: list[dict[str, object]] = [
@@ -225,7 +222,6 @@ def test_codex_detail_exposes_inputs_outputs_and_execution_status(
 def test_codex_failed_execution_details_reach_bundle_evidence(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """失敗候補の個別証拠も、detailと同じコマンドと終了状態を保持する。"""
     transcript = tmp_path / "failed.jsonl"
     support.write_jsonl(
         transcript,

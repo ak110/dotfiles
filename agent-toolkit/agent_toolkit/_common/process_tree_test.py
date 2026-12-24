@@ -1,9 +1,3 @@
-"""子孫の世代・所有・失敗時の判定は、OS境界の状態を制御して検証する。
-
-実プロセスはkernel handle、psutilの世代キャッシュ、遅れて生成された子孫と
-実際の終了通知・資源解放を確認する代表例に限定する。
-"""
-
 import contextlib
 import ctypes
 import ctypes.wintypes
@@ -55,11 +49,6 @@ def test_unreaped_direct_child_and_retry_do_not_report_argv(monkeypatch) -> None
 )
 @pytest.mark.parametrize("listed_after_exit", [False, True], ids=["observed-exit", "listed-after-exit"])
 def test_retained_root_cohort_can_finish_normally(monkeypatch, listed_after_exit):
-    """既知cohortの全終了を検収し、不要な全OS再走査によるtimeoutを防ぐ。
-
-    Windowsのpsutilは、終了直後のプロセスを一覧から消えるまで実行中と報告することがある（CIで観測）。
-    起点の終了はこの報告によらず、wait済みのPopenから確定する。
-    """
     with (
         subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.readline()"], stdin=subprocess.PIPE) as parent,
         process_tree.ProcessIdentityPins() as pins,
@@ -275,7 +264,6 @@ def test_windows_parent_handle_is_checked_and_closed(monkeypatch, caplog, same_g
 
 
 def test_windows_retention_diagnostic_keeps_snapshot_children(monkeypatch, caplog):
-    """保持失敗の対象とその子だけを、同じ列挙時点の識別情報で診断する。"""
     parent = mock.Mock(pid=900001)
     parent.create_time.return_value = 1.0
     parent.is_running.return_value = False
@@ -323,7 +311,6 @@ def _mock_process_snapshot(monkeypatch, entries):
     monkeypatch.setattr(psutil, "pids", pids)
     monkeypatch.setattr(psutil, "_ppid_map", ppid_map)
     monkeypatch.setattr(psutil, "Process", process)
-    # Linuxの子孫走査が読む/procの子一覧と親PIDも、同じ模擬一覧から返す。
     monkeypatch.setattr(process_scan, "_proc_children", lambda pid: [pid_ for pid_, ppid in ppid_map().items() if ppid == pid])
     monkeypatch.setattr(process_scan, "_proc_ppid", ppid_map().get)
 
@@ -357,7 +344,7 @@ def test_stop_tree_reclaims_children_of_exited_parent_with_retained_handle(tmp_p
                 parent.kill()
                 parent.wait()
                 # 負荷の高いWindows CIでは、強制終了した子の消滅までに1秒を超えることがある（約2.2秒を観測）。
-                # 実プロセスの解放は製品と同じ上限まで待つ。
+                # pyfltr: allow-comment(外部制約)
                 result = process_tree.stop_tree(parent, timeout=process_tree.RECLAIM_TIMEOUT_SECONDS)
                 assert not result.residual and not result.unresolved
                 assert not _still_holding_resources(descendants)
@@ -390,7 +377,7 @@ def test_stop_tree_reclaims_child_despite_cached_pid_generation(tmp_path, monkey
     with _reporting_root(tmp_path) as root:
         descendants = root.children(recursive=True)
         # psutil 7.2のprocess_iterはPIDごとにProcessを再利用し、Windowsではppidもキャッシュする。
-        # PIDの自然な再利用を待たず、旧世代のキャッシュだけを持ち込む。
+        # pyfltr: allow-comment(外部制約)
         for child in descendants:
             stale = psutil.Process(child.pid)
             monkeypatch.setattr(stale, "_create_time", 0.0)
@@ -417,7 +404,6 @@ def test_stop_tree_reclaims_child_despite_cached_pid_generation(tmp_path, monkey
 @pytest.mark.parametrize("parent_exits", [False, True])
 @pytest.mark.parametrize("residual", [False, True])
 def test_process_scope_exception_reclaims_known_cohort(tmp_path, monkeypatch, parent_exits, residual):
-    """本体例外時は起点の終了後も既知子孫を回収し、残存は再試行可能にする。"""
     release = tmp_path / "child.release"
     known: list[psutil.Process] = []
     stop = process_tree.stop_owned_process
@@ -436,7 +422,6 @@ def test_process_scope_exception_reclaims_known_cohort(tmp_path, monkeypatch, pa
             ) as parent,
         ):
             _wait_for_ready_marker(release.with_suffix(".ready"))
-            # 起点終了と模擬残存の再試行まで、生成側が観測したWindowsの親世代を保持する。
             known.extend(process_tree.collect_descendants(parent.pid, pins=pins, include_root=True))
             assert any(target.pid != parent.pid for target in known)
             if parent_exits:
@@ -515,11 +500,6 @@ def test_stop_process_tree_reaps_owned_child_whose_leader_is_zombie(tmp_path: pa
 
 
 def _stubborn_child_source(ready_marker: pathlib.Path) -> str:
-    """SIGTERMの無視を設定してから準備完了の印を書き、待機する子プロセスのソースを返す。
-
-    印は設定の完了を示す同期点であり、テストは印を確かめてから終了を要求する。
-    設定より先に終了要求が届くと子は終了要求で終わり、強制終了の分岐を実行せずに合格するためである。
-    """
     return (
         "import pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
         f"pathlib.Path({str(ready_marker)!r}).touch(); " + late_descendant.held_source(ready_marker.with_suffix(".release"))
@@ -527,7 +507,6 @@ def _stubborn_child_source(ready_marker: pathlib.Path) -> str:
 
 
 def _parent_source(child_source: str, release: pathlib.Path) -> str:
-    """子プロセスを1つ起動してから待機するプロセスのソースを返す。"""
     return f"import subprocess,sys; subprocess.Popen([sys.executable,'-c',{child_source!r}]); " + late_descendant.held_source(
         release
     )
@@ -615,7 +594,6 @@ def test_descendants_ignoring_termination_are_force_stopped(spawn_parent, tmp_pa
     ids=["suspend-denied-and-survives", "suspend-denied-then-stopped", "vanished"],
 )
 def test_stop_tree_distinguishes_suspend_failure_from_vanished_target(monkeypatch, failure, survives, expected):
-    """OSの一時停止失敗と回収結果を制御し、終了済みと未確定の判定を分ける。"""
     root, child = _fake_process(900001, 0), _fake_process(900002, 900001)
     _mock_process_snapshot(monkeypatch, [child])
     root.suspend.side_effect = failure
@@ -631,7 +609,6 @@ def test_stop_tree_distinguishes_suspend_failure_from_vanished_target(monkeypatc
 
 
 def test_stop_tree_keeps_suspended_targets_when_listing_fails(monkeypatch):
-    """2回目の列挙失敗でも、既に所有した対象を終了させて未確定を保持する。"""
     root, child = _fake_process(900001, 0), _fake_process(900002, 900001)
     _mock_process_snapshot(monkeypatch, [child])
     original = process_scan.scan_descendants
@@ -672,10 +649,8 @@ def test_stop_tree_does_not_leave_suspended_targets_on_exception(monkeypatch):
 
 @contextlib.contextmanager
 def _reporting_root(tmp_path: pathlib.Path) -> Generator[psutil.Process]:
-    """子を1つ起動したPython本体を、本体自身が申告したPIDで返す。
-
-    Windowsの仮想環境の`python.exe`は本体を子として起動する中継役であり、`Popen.pid`は本体の親になる。
-    中継役は本体の終了に合わせて終了するため、起点そのものの扱いを確かめる試験は本体を起点にする。
+    """Windowsの仮想環境の`python.exe`は本体を子として起動する中継役であり、`Popen.pid`は本体の親になる。
+    pyfltr: allow-comment(外部制約)
     """
     marker = tmp_path / "root.pid"
     source = (
@@ -755,7 +730,6 @@ while not (directory / "parent.release").exists():
     ),
 )
 def test_stop_tree_keeps_posix_graceful_exit_and_reclaims_children_started_in_grace(tmp_path: pathlib.Path, spawn_in_grace):
-    """POSIXではSIGTERMのハンドラーを実行させ、その終了猶予中に起動した子孫も回収する。"""
     script = late_descendant.prepare(tmp_path)
     source = tmp_path / "graceful.py"
     source.write_text(_GRACEFUL_SOURCE, encoding="utf-8")
@@ -776,7 +750,6 @@ def test_stop_tree_keeps_posix_graceful_exit_and_reclaims_children_started_in_gr
 
 
 def _wait_for_ready_marker(ready_marker: pathlib.Path) -> None:
-    """子孫が準備完了の印を書くまで待つ。上限までに現れない場合は失敗させる。"""
     deadline = time.monotonic() + 30.0
     while not ready_marker.exists():
         if time.monotonic() >= deadline:
@@ -785,10 +758,6 @@ def _wait_for_ready_marker(ready_marker: pathlib.Path) -> None:
 
 
 def _still_holding_resources(descendants: list[psutil.Process]) -> list[int]:
-    """資源を保持したままの対象のPIDを返す。回収済みの判定に用いる。
-
-    親による回収を待つだけの状態（zombie）はポートもロックも保持しないため除く。
-    """
     holding: list[int] = []
     for process in descendants:
         try:
@@ -832,7 +801,6 @@ def test_run_with_timeout_stops_descendants(monkeypatch, tmp_path):
 
 
 def test_run_with_timeout_raises_reclaim_error_and_retry_reclaims_same_target(monkeypatch):
-    """時間上限と回収不能を区別し、保持した同じ所有対象を再試行へ渡す。"""
     process = mock.Mock(pid=900001, args=["owned"], stdin=None, stdout=None, stderr=None)
     process.poll.return_value = None
     process.communicate.side_effect = subprocess.TimeoutExpired(["owned"], 0.05)
@@ -871,7 +839,6 @@ def test_run_with_timeout_raises_reclaim_error_and_retry_reclaims_same_target(mo
     ids=["wait-timeout", "wait-oserror", "kill-oserror"],
 )
 def test_unconfirmed_final_wait_keeps_reclaim_error(monkeypatch, failing_call, final_wait_error):
-    """停止しない直接の子の最終待機・終了要求の失敗が、回収不能を通常の時間上限やOSErrorへ置き換えない。"""
     process = mock.Mock(pid=1234, args=["child"], stdin=None, stdout=None, stderr=None)
     process.poll.return_value = None
     process.communicate.side_effect = subprocess.TimeoutExpired("child", 1)
@@ -885,7 +852,6 @@ def test_unconfirmed_final_wait_keeps_reclaim_error(monkeypatch, failing_call, f
     monkeypatch.setattr(process_tree, "stop_owned_process", leave_child)
     with pytest.raises(process_tree.ReclaimError) as raised:
         process_tree.run_with_timeout(["child"], timeout=1)
-    # 時間上限の境界と終了処理の両方の停止結果を同じ例外へ合流させ、再試行に使う所有対象を保持する。
     assert raised.value.processes == [owned]
     assert raised.value.residual == ["1234: child"]
 
@@ -904,16 +870,11 @@ def test_retry_keeps_unconfirmed_generation_stop(monkeypatch):
     monkeypatch.setattr(process_tree, "stop_tree", stop_tree)
     assert error.retry() == ["生成の停止を確認できない: 一時停止できない"]
     assert error.retry() == ["生成の停止を確認できない: 一時停止できない"]
-    # 未確認の間は残存一覧に無い子孫も辿れるよう、所有対象全体を次の再試行へ渡す。
     assert calls == [[target], [target]]
 
 
 def test_retry_keeps_unreaped_direct_child(monkeypatch):
-    """zombie表示で生存判定から外れた直接の子は、回収を待てるまで再試行の残存に残る。"""
-
     class StuckChild:
-        """回収の待機が時間切れになり続ける直接の子。``reaped``を立てると回収できる。"""
-
         pid = 4321
         args = ["fixture-child"]
 

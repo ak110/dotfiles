@@ -40,7 +40,6 @@ async def test_concurrent_sync_requests_share_one_pull(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """同時同期要求は未送信commitの反映とpullを1回だけ実行する。"""
     synchronize = _BlockingSync()
     monkeypatch.setattr(_wi_sync, "synchronize", synchronize)
     app = _sync_app(tmp_path, wi_operations.Operations(tmp_path))
@@ -55,10 +54,6 @@ async def test_concurrent_sync_requests_share_one_pull(
 
 @pytest.mark.asyncio
 async def test_sync_api_git_failure_returns_check_and_retry_action(tmp_path: pathlib.Path) -> None:
-    """原因を判別できないGitコマンドの失敗は、理由を保ち、保存先の確認と再試行の操作を別項目で返す。
-
-    保存先は空白を含むパスとし、案内するコマンドが保存先を引数1個として渡せる引用を持つことも確かめる。
-    """
     root = tmp_path / "notes with space"
     root.mkdir()
 

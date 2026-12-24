@@ -25,7 +25,6 @@ from agent_toolkit._testing.session_evidence_support import (
 @pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
 @pytest.mark.parametrize("damage", [None, b"not-json", b"\xff", "partial-json", "partial-utf8"])
 def test_metadata_matches_checked_jsonl_boundary(tmp_path: Path, ending: bytes, damage: bytes | str | None) -> None:
-    """空行・非object・U+2028・部分書込みと後半破損で物理行と読込成否をそろえる。"""
     path = tmp_path / "rollout-test.jsonl"
     raw = json.dumps(
         {
@@ -153,7 +152,6 @@ def test_zero_filled_fragments_are_excluded_between_consecutive_ordinals(tmp_pat
     ],
 )
 def test_zero_filled_fragments_fail_when_gap_cannot_be_ruled_out(tmp_path: Path, lines: list[bytes], failure_line: int) -> None:
-    """記録の欠落を否定できない配置では、NUL断片の行を読込失敗として報告する。"""
     path = tmp_path / "rollout-zero.jsonl"
     path.write_bytes(b"\n".join(lines) + b"\n")
     loaded = _load_records_checked(str(path))
@@ -180,7 +178,6 @@ def test_metadata_discards_ids_before_late_failure(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("mode", ["subagent", "session"])
 def test_family_preserves_failure_line_separately_from_reference(tmp_path: Path, mode: str) -> None:
-    """家族の読込失敗は参照元位置と失敗した記録の物理行を分けて保持する。"""
     parent = tmp_path / "parent.jsonl"
     timestamp = "2026-10-01T00:00:00Z"
     entries = [codex_tool_use_entry(timestamp, "start", "child"), codex_tool_result_entry(timestamp, "start", "child")]

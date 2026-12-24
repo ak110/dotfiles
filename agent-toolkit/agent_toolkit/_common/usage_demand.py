@@ -26,7 +26,6 @@ def _key() -> str | None:
 
 
 def record_manual() -> None:
-    """同じ30分内の手動入力を1回の活動として扱い、発話や会話IDを保存しない。 pyfltr: allow-comment"""
     key = _key()
     if key is None:
         return
@@ -68,22 +67,21 @@ class _WindowUsage:
 
 
 def _increases(history: Sequence[Mapping[str, Any]], contract: str | None) -> Iterator[tuple[float, float, float]]:
-    """直前の観測時刻、観測時刻、その間に増えた使用率を、古い順に返す。 pyfltr: allow-comment
-
-    同じ枠の使用率は、値がずれた2つの系列で届く。それまでの最大値を超えた分だけを数え、同じ消費を2回足さない。
+    """同じ枠の使用率は、値がずれた2つの系列で届く。
+    それまでの最大値を超えた分だけを数え、同じ消費を2回足さない。
     期間の途中の回復では`resets_at`が変わらず使用率だけが下がるため、最大値は回復ごとに取り直す。
-    回復の後に古い値のまま届く系列は、その系列の値も下がるまで使わない。
+    回復の後に古い値のまま届く系列は、その系列の値も下がるまで使わない。 pyfltr: allow-comment(外部制約)
     """
     usages: dict[float, _WindowUsage] = {}
     for row in reversed(history):
         used, reset, stamp = row.get("used_percent"), row.get("resets_at"), row["observed_at"]
-        # 使用率のない通知は消費を示さない。使用率のある観測どうしの間隔で、途切れを判定する。  pyfltr: allow-comment
         if used is None or not reset or row.get("contract") != contract:
             continue
         usage = usages.setdefault(reset, _WindowUsage(stamp))
         name = row.get("window_id")
         recoveries, last = usage.series.get(name, (usage.recoveries, used))
-        # 系列の最初の値と回復の直後の値は、ほかの系列とのずれを含むため、増加に数えない。  pyfltr: allow-comment
+        # 系列の最初の値と回復の直後の値は、ほかの系列とのずれを含むため、増加に数えない。
+        # pyfltr: allow-comment(判断の理由)
         baseline = name not in usage.series or used < last
         recoveries += used < last
         usage.series[name] = (recoveries, used)
@@ -100,7 +98,6 @@ def _increases(history: Sequence[Mapping[str, Any]], contract: str | None) -> It
 
 
 def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float) -> Demand:
-    """4週分の同じ時間帯を比べる。手動と自動が混ざる区間の消費は手動需要の上側に使う。 pyfltr: allow-comment"""
     latest = history[0] if history else {}
     reset = latest.get("resets_at")
     current = int(now) // _SLOT

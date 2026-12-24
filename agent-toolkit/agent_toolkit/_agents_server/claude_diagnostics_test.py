@@ -1,9 +1,5 @@
-"""claudeのdiagnosticsの契約を検証する。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import os
 import pathlib
@@ -217,7 +213,6 @@ async def test_start_aborts_when_init_message_never_arrives(
 
 @pytest.mark.asyncio
 async def test_auto_resume_deadline_is_independent_from_result_retention(monkeypatch: pytest.MonkeyPatch) -> None:
-    """自動再開の待機上限を終了時の結果の保持期限から独立して算出する。"""
     monkeypatch.setattr(resume_waits, "AUTO_RESUME_DEADLINE_SECONDS", 5.0)
     monkeypatch.setattr(state, "RESULT_RETENTION_SECONDS", 0.0)
     session = state.SessionState("claude-session", "/tmp", engine="claude")

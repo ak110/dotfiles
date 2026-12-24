@@ -1,10 +1,3 @@
-"""`send_message`の配送IDを、呼出元の会話の状態へ未確定の間だけ覚える。
-
-PreToolUse hookと`atk agents send-message`が使い、同じ呼出主体が同じ宛先・本文を出し直すと同じ配送IDを付ける。
-成功した応答を受けたら解除し、次の同文の送信は新しい配送として扱う。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import hashlib

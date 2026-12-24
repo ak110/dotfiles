@@ -51,7 +51,6 @@ def test_idle_accepting_service_is_ended(tmp_path: pathlib.Path) -> None:
 def test_accepting_service_with_a_running_agent_is_asked_to_end_and_kept(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """担当を持つ受付先には終了を求めるだけにし、SIGKILLを送らない。  pyfltr: allow-comment"""
     directory = _area(tmp_path)
     asked = tmp_path / "asked"
     process = _spawn(
@@ -127,8 +126,6 @@ def test_forget_exited_removes_only_discovery_files_of_exited_processes(tmp_path
 
 
 def test_old_version_without_retire_request_reports_reason_without_signal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """終了要求の内部操作を持たない旧版には、要求の段ではシグナルを送らず、外からの判定へ理由を渡す。  pyfltr: allow-comment"""
-
     def unsupported(*_args: Any, **_kwargs: Any) -> None:
         raise RuntimeError("未対応の操作: request_retire")
 
@@ -159,13 +156,11 @@ def _spawn(code: str) -> subprocess.Popen[str]:
     process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)  # noqa: S603
     assert process.stdout is not None and process.stdout.readline() == "ready\n"
     process.stdout.close()
-    # pyfltr: allow-comment 試験の子は、終了を直ちに回収しないとゾンビが生存と判定される（実際の世代は子ではない）。
     threading.Thread(target=process.wait, daemon=True).start()
     return process
 
 
 def _old_generation(directory: pathlib.Path, process: subprocess.Popen[str]) -> tuple[str, str]:
-    """応答しない（旧版や接続できない）受付先でない旧世代と、生きている現行の受付を世代索引へ置く。  pyfltr: allow-comment"""
     identity = service_transport.process_identity(process.pid)
     instance = _instance(process.pid)
     registry = OldRegistry(directory)
@@ -179,7 +174,6 @@ def _old_generation(directory: pathlib.Path, process: subprocess.Popen[str]) -> 
 def _record(
     state_root: pathlib.Path, monkeypatch: pytest.MonkeyPatch, instance: str, state: legacy_registry.PublicationState
 ) -> str:
-    """その世代を所有者とする登録簿の記録を、管理サービスと同じ`legacy_registry.publish`で書く。  pyfltr: allow-comment"""
     session_id = "prune-test-session"
     with monkeypatch.context() as patch:
         own_as(patch, instance)
@@ -198,10 +192,6 @@ def _area(tmp_path: pathlib.Path) -> pathlib.Path:
     os.name == "nt", reason="実プロセスへのシグナルと接続の観測をLinuxで確かめる。Windowsの停止はCIで別に確かめる"
 )
 def test_unused_old_generation_that_ignores_termination_is_stopped(tmp_path: pathlib.Path) -> None:
-    """終了要求に応じず、SIGTERMも受け付けない未使用の旧世代を、SIGKILLで止めて件数を返す。  pyfltr: allow-comment
-
-    2026-12-21のcirceで、12-06〜12-15に起動した旧版11個（約5.6GiB）が更新後も残り、手でSIGKILLするまで終わらなかった。
-    """
     directory = _area(tmp_path)
     process = _spawn(_IGNORE_TERM)
     try:
@@ -228,7 +218,6 @@ def test_unused_old_generation_that_ignores_termination_is_stopped(tmp_path: pat
         pytest.param(
             _IGNORE_TERM, legacy_registry.PublicationState.PENDING_RUNNING, "実行中か自動再開を待つ担当", id="running"
         ),
-        # pyfltr: allow-comment 自動再開の待ちは、結果を出さないまま終わったturn（completedで`terminal`が偽）として公開される。
         pytest.param(
             _IGNORE_TERM, legacy_registry.PublicationState.PENDING_COMPLETED, "実行中か自動再開を待つ担当", id="auto-resume"
         ),
@@ -245,7 +234,6 @@ def test_old_generation_in_use_is_kept(
     state: legacy_registry.PublicationState | None,
     reason: str,
 ) -> None:
-    """実行中・自動再開の待ちの担当、ファイルにない結果、子プロセスを持つ旧世代は止めない。  pyfltr: allow-comment"""
     directory = _area(tmp_path)
     process = _spawn(code)
     try:
@@ -272,10 +260,6 @@ def test_old_generation_in_use_is_kept(
 def test_old_generation_with_only_released_records_is_stopped(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: session_registry_records.ReleaseReason
 ) -> None:
-    """管理サービスと同じ`legacy_registry.release`が書いた解放済みの記録だけを持つ旧世代を止める。  pyfltr: allow-comment
-
-    2026-12-22のcirceで、解放済みの記録を実行中の担当と読み、未使用の旧世代3つを更新9回の全てで残した。
-    """
     directory = _area(tmp_path)
     process = _spawn(_IGNORE_TERM)
     try:
@@ -295,7 +279,6 @@ def test_old_generation_with_only_released_records_is_stopped(
 
 
 def _change_result(result: pathlib.Path, change: str) -> None:
-    """`publish_result`で公開した結果（turn 1）の原本を、印を残したまま変える。  pyfltr: allow-comment"""
     (marker,) = session_layout.published_markers_directory(result.parent, result.stem).glob("1-*")
     dedicated = result.with_suffix(f".{marker.name}.json")
     contents = {
@@ -320,10 +303,6 @@ def _change_result(result: pathlib.Path, change: str) -> None:
 def test_published_result_stays_readable_after_stop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    """ファイルへ公開した結果だけを持つ旧世代は止め、未取り出しの結果は停止後もファイルから読める。  pyfltr: allow-comment
-
-    公開の印があり原本を回収済みの結果と、通常名の原本が終了識別の揃った別のturnの結果も、残す理由にしない。
-    """
     directory = _area(tmp_path)
     process = _spawn(_IGNORE_TERM)
     try:
@@ -369,10 +348,6 @@ def _quiet(directory: pathlib.Path) -> None:
 
 
 def test_used_up_isolated_area_is_removed(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """生存するサービス本体がなく、起動の途中でもない隔離領域は、片付けでディレクトリごと消える。  pyfltr: allow-comment
-
-    2026-12-21の作業ホストで隔離領域が468件残り、世代の記録にある配布元の多くは既に存在しなかった。
-    """
     monkeypatch.setattr(service_prune, "_service_processes", list)
     base, directory = _isolated(tmp_path)
     leftover = base.with_name(f".{directory.name}.removing-0000")
@@ -388,7 +363,6 @@ def test_used_up_isolated_area_is_removed(tmp_path: pathlib.Path, monkeypatch: p
 
 @pytest.mark.skipif(os.name == "nt", reason="生存の印はLinuxだけが置く")
 def test_isolated_area_with_live_service_or_recent_start_is_kept(tmp_path: pathlib.Path) -> None:
-    """生存の印・稼働中の記録・直近の予約・起動ロックの保持がある隔離領域は消さない。  pyfltr: allow-comment"""
     base, directory = _isolated(tmp_path)
     with hold_alive(directory, "4242:1"):
         assert service_prune.remove_unused(directory, []) == "生存の印を持つ管理サービスがある"
@@ -416,14 +390,12 @@ def test_isolated_area_with_live_service_or_recent_start_is_kept(tmp_path: pathl
 def test_index_lock_taken_across_area_removal_is_retaken_in_recreated_area(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """削除と重なってロックを待っていた側は、作り直した領域でロックを取り直し、索引を書く。  pyfltr: allow-comment"""
     _base, directory = _isolated(tmp_path)
     original = file_lock.acquire_lock
     removed = []
 
     def acquire(handle: Any, **kwargs: Any) -> None:
         if not removed:
-            # pyfltr: allow-comment ロックを開いた後、取る前に領域が削除された順序を作る。
             removed.append("removing")
             removed[0] = service_prune.remove_unused(directory, [])
         original(handle, **kwargs)
@@ -450,12 +422,6 @@ def _registry_file(state_root: pathlib.Path, name: str) -> pathlib.Path:
 def test_unverifiable_registry_or_result_keeps_old_generation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
-    """登録簿の記録が壊れているか読めない時と、公開後に結果の原本だけが壊れた時は、旧世代を止めない。  pyfltr: allow-comment
-
-    どちらも未使用を確かめられない。
-    原本の破損には、通常名と終了別の原本の終了識別の欠落と、終了別の原本の識別が印と違う場合を含む。
-    登録簿の索引は読めない記録を所有の起動単位なしとし、どの世代の担当か分からないため、残す理由にする。
-    """
     if damage == "denied" and os.geteuid() == 0:
         pytest.skip("rootはアクセス権に関係なく読める")
     directory = _area(tmp_path)
@@ -493,7 +459,6 @@ def test_unverifiable_registry_or_result_keeps_old_generation(
 
 
 def _in_use_target(name: str) -> str:
-    """SIGTERMを無視し、抽象名前空間のunixソケットで接続を受け付け、SIGUSR1で子プロセスを作る旧世代。  pyfltr: allow-comment"""
     return (
         "import signal, socket, subprocess, sys, threading, time\n"
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
@@ -525,10 +490,6 @@ def _spawn_with(code: str, *args: str) -> subprocess.Popen[str]:
 def test_use_appearing_after_previous_check_stops_the_next_signal(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, use: str
 ) -> None:
-    """初回の判定の後かSIGTERMの後に、実行中の記録・接続・子プロセスが現れたら、次のシグナルを送らない。  pyfltr: allow-comment
-
-    使用の判定は初回・SIGTERMの直前・SIGKILLの直前に行う。現れる時点を、送る直前の判定の直前に置く。
-    """
     directory = _area(tmp_path)
     name = f"agent-toolkit-prune-test-{os.getpid()}-{stage}-{use}"
     process = _spawn_with(_in_use_target(name), name)
@@ -589,12 +550,6 @@ _RECORD_TERM = (
 @pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルをLinuxで確かめる")
 @pytest.mark.parametrize("reused", ["before-check", "after-check"])
 def test_reused_pid_receives_no_signal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reused: str) -> None:
-    """照合の前後でPIDが別のプロセスに再利用されたら、シグナルを送らず、受付も変えない。  pyfltr: allow-comment
-
-    - before-check: 初回の判定の後、シグナルの前の照合で、PIDの起動時刻が別のプロセスを示す。
-    - after-check: 照合の後、送る直前にPIDが別のプロセスへ移る。psutilが送る直前に対象の起動時刻を照らす。
-    PIDの再利用は起こせないため、前者は起動時刻の読み取り、後者はpsutilの対象が記録した起動時刻を変えて模擬する。
-    """
     directory = _area(tmp_path)
     marker = tmp_path / "terminated"
     process = _spawn_with(_RECORD_TERM, str(marker))

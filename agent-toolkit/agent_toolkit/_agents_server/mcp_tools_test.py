@@ -1,8 +1,5 @@
-"""mcp_toolsの基本動作の契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 from types import SimpleNamespace
@@ -53,11 +50,6 @@ async def test_public_start_returns_label_of_started_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """全modeの公開`start`の応答が、起動したsessionの保持する担当名を`label`で返す。  pyfltr: allow-comment
-
-    応答に担当名が無いか別のsessionの値を返すと、複数の委譲先を起動した委譲元が`session_id`と担当を対応付けられず、
-    追送を別の担当へ送る。明示・省略の指定、taskの引き継ぎ記録付き応答、候補の切替と起動直後の失敗を含める。
-    """
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "model", "high")]
     )
@@ -131,11 +123,6 @@ async def test_send_message_returns_label_of_delivered_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """公開`send_message`の応答が、配送した宛先sessionの担当名を`label`で返す。
-
-    実行中turnへのsteer、終了後のreply、保持期限の経過後と破棄後の再開の各配送で、
-    宛先以外のsessionや追送本文から担当名を返すと、委譲元は誤送を応答から検出できない。
-    """
     monkeypatch.setattr(
         _atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: [("codex", "model", "high")]
     )
@@ -372,7 +359,6 @@ async def test_completion_display_only_normalizes_the_end(monkeypatch, tmp_path,
     message = body + tail
     result = await mcp_tools.send_to_user(message=message, kind=kind)
     assert result["ok"] is True
-    # 圧縮で条文が落ちても、送達の直後の結果が再掲の禁止と条文の所在を示す。 pyfltr: allow-comment
     assert result["next_action"] == (
         "表示済み。後の送達と最後の回答では、この本文を繰り返さず言い換えもしない。"
         "この後に決まった結果、変わった点、ユーザーにしてもらう操作を書き、この本文の結論が要る時は「先に送ったとおり」と指す"

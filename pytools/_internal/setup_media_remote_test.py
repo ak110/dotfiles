@@ -111,7 +111,6 @@ def test_creates_shortcut_and_vbs_when_missing(
     assert vbs_path.is_file()
     assert vbs_path.read_text(encoding="utf-8") == _expected_vbs(exe_path)
 
-    # `.lnk`生成PowerShellスクリプト内にwscript.exeターゲットとVBSパスが渡されている。
     cmd_strings = [" ".join(c) for c in calls]
     save_scripts = [s for s in cmd_strings if "Save()" in s]
     assert save_scripts
@@ -126,7 +125,6 @@ def test_create_shortcut_failure_returns_false(
     vbs_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """VBS配置済みの状態で`.lnk`生成PowerShellが失敗したとき`run()`は`False`を返す。"""
     vbs_path.parent.mkdir(parents=True, exist_ok=True)
     vbs_path.write_text(_expected_vbs(exe_path), encoding="utf-8")
     calls: list[list[str]] = []
@@ -172,7 +170,6 @@ def test_existing_pythonw_lnk_is_overwritten(
     vbs_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """TargetPathが`pythonw.exe`の`.lnk`を新しいショートカット設定で上書きする。"""
     del exe_path
     lnk = startup_dir / setup_media_remote.LNK_NAME
     lnk.touch()
@@ -300,7 +297,6 @@ def test_restart_after_reinstall_and_symptomatic_restart(
     outcome = setup_media_remote.run()
 
     assert outcome.failure is None
-    # 更新の間に止めたものはpost-applyでは起動せず、目印を残して共通の再開に任せる。  pyfltr: allow-comment
     assert setup_media_remote.stopped_marker().exists() == bool(stopped)
     assert killed == ([1, 2] if expected_kill else [])
     scripts = [base64.b64decode(command[-1]).decode("utf-16le") for command in launched]
@@ -463,10 +459,6 @@ def test_restart_does_nothing_on_other_hosts(monkeypatch: pytest.MonkeyPatch) ->
 @pytest.mark.parametrize("unavailable", [True, False])
 @pytest.mark.usefixtures("startup_dir")
 def test_interactive_restart_failure_is_not_reported_as_restored(monkeypatch: pytest.MonkeyPatch, unavailable: bool) -> None:
-    """対話セッション不在や一時タスクの失敗を復帰済みとして扱わず、診断と、共通の再開に渡す目印を保持する。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
     monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, "")
     monkeypatch.setattr(setup_media_remote.psutil, "process_iter", lambda *_args, **_kwargs: [])
@@ -550,7 +542,6 @@ def test_symptomatic_restart_selects_and_stops_current_generation(
 
 @pytest.mark.usefixtures("startup_dir")
 def test_resume_without_executable_fails_and_keeps_marker(exe_path: pathlib.Path) -> None:
-    """更新が止めたのに実行ファイルがなく起動できない回は、失敗として目印を残す。  pyfltr: allow-comment"""
     exe_path.unlink()
     marker = _mark_stopped()
 

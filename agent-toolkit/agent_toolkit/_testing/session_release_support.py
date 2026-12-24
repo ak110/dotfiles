@@ -29,7 +29,6 @@ class RetainedExecutor:
     _manager: server_manager.AgentsServerManager = dataclasses.field(repr=False)
 
     def wait_result(self) -> int:
-        """元の所有rootから公開待機操作で未回収結果を受領する。"""
         return agents_wait.wait_for_result(
             environment={"CLAUDE_CODE_SESSION_ID": "release-root"},
             state_root=self.state_root,
@@ -89,10 +88,6 @@ async def retained_executor(
 
 @contextlib.contextmanager
 def held_registry_lock(session_id: str, *, state_root: pathlib.Path | None = None) -> Generator[None]:
-    """別プロセスが登録簿を書いている間のように、ブロックの間だけsessionの登録簿ロックを別threadで保持する。
-
-    ロックを待つ処理が試験を止めたままにしないよう、自動終了の10秒の上限を越える15秒で手放し、その場合は不合格にする。
-    """
     acquired = threading.Event()
     finished = threading.Event()
     expired = threading.Event()

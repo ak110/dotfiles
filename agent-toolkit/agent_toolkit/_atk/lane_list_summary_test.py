@@ -1,5 +1,3 @@
-"""atk lane list --summaryとatk lane delete --list --summaryの要約出力を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -226,7 +224,6 @@ def test_lane_create_guidance_points_to_summary(
 def test_publication_hands_over_a_processing_lane_only_while_no_worker_runs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], worker: str
 ) -> None:
-    """WIが処理中のまま保持するレーンを、担当の稼働中は渡さず、終わった後は実際の一覧の出力から渡す。  pyfltr: allow-comment"""
     repo, _other = _setup(tmp_path, monkeypatch)
     code, out, err = _run_lane(
         capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI_1
@@ -285,7 +282,6 @@ def test_registration_of_a_vanished_repository_is_collected_only_without_open_wi
     denied: bool,
     collected: bool,
 ) -> None:
-    """リポジトリごと消えた登録は外し、未処置のWIか不在を確かめられない場所があれば保持する。  pyfltr: allow-comment"""
     repo, _other = _setup(tmp_path, monkeypatch)
     monkeypatch.chdir(repo)
     gone = tmp_path / "gone"

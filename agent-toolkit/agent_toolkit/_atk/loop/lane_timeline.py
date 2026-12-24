@@ -45,8 +45,6 @@ def _reported_blocker_kind(path: pathlib.Path, record_path: pathlib.Path, lane: 
 
 
 class VerificationRun(TypedDict):
-    """統合時検証の1回の実行。`at`は終了時刻とし、記録に無い値はNoneとする。  pyfltr: allow-comment"""
-
     step: str
     argv_digest: str | None
     started_at: float | None
@@ -85,8 +83,6 @@ def _measured(payload: dict[str, Any]) -> tuple[float | None, float | None]:
 
 
 def _verification_runs(record: dict[str, Any]) -> list[VerificationRun] | None:
-    # 終了時刻は計測した開始時刻と所要時間から求める。  # pyfltr: allow-comment
-    # 計測のない旧い記録と、前の成功を使い回した記録は`record.json`の更新時刻とする。  # pyfltr: allow-comment
     try:
         directory = lane_records.integration_directory(record)
     except KeyError, TypeError:
@@ -173,7 +169,6 @@ def completed_projection(timeline: Timeline) -> Timeline:
 
 
 def integration_times(record: dict[str, Any], entries: list[tuple[float, str, pathlib.Path]], now: float) -> list[float]:
-    """時刻順の統合報告に、最新の組の確定が報告より新しければその時刻を加える。 pyfltr: allow-comment"""
     reported = [stamp for stamp, phase, _path in entries if phase == "integrated" and stamp <= now]
     integration = record.get("integration")
     if not isinstance(integration, dict) or integration.get("phase") != "finalized":
@@ -193,7 +188,6 @@ def collect(
     *,
     review_sessions: list[tuple[str, dict[str, Any]]] | None = None,
 ) -> Timeline:
-    """`entries`を渡すと報告のファイルの代わりに使う（回収で報告が消えたレーン）。  pyfltr: allow-comment"""
     lane = str(record.get("lane") or "")
     entries = report_entries(record_path, lane) if entries is None else entries
     stages: list[Stage] = [{"phase": "started", "at": stamp_of(record.get("lane_started_at"))}]

@@ -1,4 +1,4 @@
-"""`codex_auto_reset`がONのアカウントで、Codexの週次の利用上限に届いたときにリセット権を1回使う。  pyfltr: allow-comment
+"""`codex_auto_reset`がONのアカウントで、Codexの週次の利用上限に届いたときにリセット権を1回使う。
 
 消費の直前に利用枠を取り直し、週次枠がまだ上限にあるときだけ消費を送る。
 同じアカウントを複数の端末が使うときの二重消費は、Codexのbackendの応答で防ぐ。
@@ -7,6 +7,7 @@ idempotencyKeyをアカウントと上限に届いた週次枠の解除時刻か
 先に別の端末がリセットした後の取り直しでは上限に当たらないため消費を送らず、取り直しと消費の間に先を越されたときは
 `nothingToReset`が返る。
 応答の意味はCodex 0.174.0の`ConsumeAccountRateLimitResetCreditResponse`のスキーマで確かめた。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -35,7 +36,9 @@ _KEY_NAMESPACE = uuid.UUID("6f7c1d0e-7a51-4d0b-9a49-2f3c4b8e5a10")
 
 @dataclasses.dataclass(frozen=True)
 class Result:
-    """`recovered`は、取り直した週次枠が上限未満で通常の利用を拒まれていないことを示す。  pyfltr: allow-comment"""
+    """`recovered`は、取り直した週次枠が上限未満で通常の利用を拒まれていないことを示す。
+    pyfltr: allow-comment(判断の理由)
+    """
 
     recovered: bool
     outcome: Outcome | None = None
@@ -51,12 +54,12 @@ def enabled_for(identity: str) -> bool:
 
 
 def idempotency_key(account: str, resets_at: int) -> str:
-    """同じ枯渇に対する消費を1回にする冪等キー。  pyfltr: allow-comment
+    """同じ枯渇に対する消費を1回にする冪等キー。
 
     同じ窓でも観測ごとにresetsAtが1秒ほど揺れるため、時間単位に丸めて端末や再試行の間で同じキーにする。
     別の窓が同じ時間に収まるのは窓が1時間以内に切り替わる時だけで、週の枠では起きない。
     丸めの境界（毎時30分）をまたぐ揺れだけは別のキーになるが、境界に当たる窓は約1800分の1で、
-    複数の端末が同じ枯渇へ同時に消費を送る時に限るため受け入れる。
+    複数の端末が同じ枯渇へ同時に消費を送る時に限るため受け入れる。 pyfltr: allow-comment(判断の理由)
     """
     return str(uuid.uuid5(_KEY_NAMESPACE, f"{account}:{round(resets_at / 3600)}"))
 
@@ -67,7 +70,9 @@ def _weekly_reached(raw: dict[str, Any]) -> tuple[bool, codex_weekly.Weekly]:
 
 
 def _usable(raw: dict[str, Any], selected: codex_weekly.Weekly) -> bool:
-    """週次枠と、同じ利用枠の他の窓（5時間枠）がどれも上限未満で、通常の利用を拒まれていない。  pyfltr: allow-comment"""
+    """週次枠と、同じ利用枠の他の窓（5時間枠）がどれも上限未満で、通常の利用を拒まれていない。
+    pyfltr: allow-comment(判断の理由)
+    """
     by_id = raw.get("rateLimitsByLimitId")
     bucket = by_id.get("codex") if isinstance(by_id, dict) else raw.get("rateLimits")
     others = (bucket.get(name) for name in ("primary", "secondary")) if isinstance(bucket, dict) else ()
@@ -126,9 +131,10 @@ async def _record(auth: dict[str, Any], raw: dict[str, Any]) -> None:
 
 
 async def reset_if_exhausted(request: Request, *, verify_permission: bool = False, guarded: bool = False) -> Result:
-    """週次枠が上限にあればリセット権を1回使い、取り直した利用枠で回復を確かめる。  pyfltr: allow-comment
+    """週次枠が上限にあればリセット権を1回使い、取り直した利用枠で回復を確かめる。
 
     通信の失敗と不正な応答は回復を確かめられない結果として返し、呼出元は今の停止へ進む。
+    pyfltr: allow-comment(判断の理由)
     """
     try:
         auth = await _rpc(request, "account/read", {"refreshToken": False})
@@ -191,7 +197,9 @@ async def reset_if_exhausted(request: Request, *, verify_permission: bool = Fals
 
 
 async def reset_with_client(client: Any) -> Result:
-    """App Serverの接続で消費まで行う。照会の後にアカウントが替わったら消費を送らない。  pyfltr: allow-comment"""
+    """App Serverの接続で消費まで行う。照会の後にアカウントが替わったら消費を送らない。
+    pyfltr: allow-comment(判断の理由)
+    """
     generation = getattr(client, "quota_generation", None)
     request_reset = getattr(client, "request_reset", None)
 

@@ -10,27 +10,15 @@ from agent_toolkit._common import markdown_headings as _markdown_headings
 from agent_toolkit._common.rejection import Check
 
 ANSWER_MARKER = "<!-- ユーザーはこの行以降に回答を追記する -->"
-"""UWIエントリの回答欄開始位置を示すHTMLコメント。  pyfltr: allow-comment
-
-`add.add_entries`が投入時に付与し、`answer_uwi`・`cmd_answer`が回答本文の切り出しに使う。
-本文字列を直接記述せず、常に本定数を参照する。
-"""
 
 
 class ApprovalParts(typing.NamedTuple):
     question: str
     answer: str
     choices: list[str] | None
-    """問いの選択肢。旧形式は`None`で、frontmatterの`choices`を使う。  pyfltr: allow-comment"""
 
 
 def approval_parts(body: str) -> ApprovalParts | None:
-    """承認の照合に使う問いと回答を返す。読めない本文は`None`を返す。
-
-    旧形式は回答欄の標識の前後、スレッド形式は直近のエージェントの問いと、その後の最新のユーザー投稿とする。
-    エージェントの投稿と、聞き直しより前のユーザーの投稿は承認に使わない。
-    pyfltr: allow-comment
-    """
     if _uwi_thread.is_thread(body):
         thread = _uwi_thread.parse_or_none(body)
         approval = thread.approval() if thread is not None else None
@@ -53,7 +41,6 @@ PROGRESS_HEADING = "## 経過"
 
 
 def append_progress(previous: str, message: str) -> tuple[str, str]:
-    """UWIへエージェントの経過を足す。スレッド形式では返事の投稿として足す。  pyfltr: allow-comment"""
     if _uwi_thread.is_thread(_uwi_thread.body_of(previous)):
         return _uwi_thread.add_agent_post(previous, _uwi_thread.agent_post(message, kind=_uwi_thread.KIND_REPLY))
 
@@ -111,14 +98,8 @@ _TRAILING_QUESTION = re.compile(r"か[。．]?(?:[（(][^（）()]*[）)])?[」�
 
 
 def _looks_like_question(message: str) -> bool:
-    """UWIの質問本文の冒頭に問い（疑問文）があるかを簡易判定する。  pyfltr: allow-comment
-
-    判定条件の定義元は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」であり、同節は問い（`question`）を疑問文にすると定める。
-    スレッド形式では呼び出し側が問いだけを渡す。旧形式（末尾に`## 判断材料`を置いた本文）を渡した時に背景を問いと
-    取り違えないよう、最初の行頭`## `より前（見出しがなければ全体）だけを判定範囲とし、範囲内に`？`・`?`を含む文、
-    または「か」で終わる文（後ろに句点、閉じ括弧、括弧書きの補足が続く場合を含む）が1つ以上あれば問いとみなす。
-    規定の位置や対象の種類を変える改訂では、本関数と`warn_question_quality`も同じ変更単位で直す。
-    高度な自然言語処理は導入せず、誤検知は許容してユーザーが目視で気づける警告にとどめる。
+    """規定の位置や対象の種類を変える改訂では、本関数と`warn_question_quality`も同じ変更単位で直す。
+    pyfltr: allow-comment(連動先)
     """
     lead = re.split(r"^## ", message, maxsplit=1, flags=re.MULTILINE)[0]
     for sentence in _SENTENCE_BOUNDARY.split(lead):
@@ -177,10 +158,6 @@ _WORK_REPORT_TITLE = re.compile(r"報告[:：]")
 
 
 def is_work_report(body: str, *, question_type: object, metadata: Mapping[str, object]) -> bool:
-    """作業完了の報告（事後承認型で、表題が`# 報告:`か、生成コードが`run_skill_report: true`を明示したもの）かを返す。
-
-    報告は回答の形式と分けて保存前に判定し、質問の根拠・保存先・振り返りの引き継ぎの検査に使う。  pyfltr: allow-comment
-    """
     if question_type != "post-approval":
         return False
     if metadata.get("run_skill_report") == "true":
@@ -190,7 +167,6 @@ def is_work_report(body: str, *, question_type: object, metadata: Mapping[str, o
 
 
 def with_report_title(body: str, *, metadata: Mapping[str, object]) -> str:
-    """報告の表題を、一覧と検査が報告と見分けられる`# 報告: `の形にそろえる。  pyfltr: allow-comment"""
     if is_work_report(body, question_type="post-approval", metadata=metadata):
         return body
     title, rest = _uwi_thread.split_title(body)
@@ -198,7 +174,6 @@ def with_report_title(body: str, *, metadata: Mapping[str, object]) -> str:
 
 
 def is_report_entry(body: str, *, question_type: object, metadata: Mapping[str, object]) -> bool:
-    """回答なしの報告（`report`）か作業完了の報告かを返す。  pyfltr: allow-comment"""
     return question_type == "report" or is_work_report(body, question_type=question_type, metadata=metadata)
 
 

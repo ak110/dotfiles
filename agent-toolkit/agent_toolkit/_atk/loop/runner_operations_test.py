@@ -1,5 +1,3 @@
-"""スーパーバイザーが`atk`を通して行う、起動・送信・照会・解放・定期の仕事の操作の振る舞い。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -77,7 +75,6 @@ def _orchestrator_arguments(root: pathlib.Path) -> supervisor_records.Orchestrat
 
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_supervisor_reads_the_ended_orchestrator_then_wakes_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """終わったオーケストレーターの状態を実際の`atk agents show`で読み、同じ点検で起こす。  pyfltr: allow-comment"""
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
     fake = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, fake)
@@ -110,7 +107,6 @@ def test_supervisor_reads_the_ended_orchestrator_then_wakes_it(tmp_path: pathlib
 
 
 def test_a_closed_orchestrator_is_replaced_by_a_successor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """破棄された会話への伝言は、担当のDBから渡せないと分かり、後任を起動する。  pyfltr: allow-comment"""
     monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
     fake = FakeOps(tmp_path)
     supervisor, first = _started(tmp_path, fake)
@@ -155,7 +151,6 @@ def test_a_closed_orchestrator_is_replaced_by_a_successor(tmp_path: pathlib.Path
 
 
 def test_stop_waits_for_the_kill_longer_than_the_service_does(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """killの子の上限は、`atk agents kill`に待たせる時間より長く、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
     calls: list[tuple[list[str], float]] = []
 
     def atk(args: list[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:
@@ -239,8 +234,6 @@ def test_info_reads_the_connection_of_an_ended_conversation(
 def test_a_failed_orchestrator_hands_over_the_redacted_error(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status_code: int | None
 ) -> None:
-    """照会のエラー本文が、後任の起動の依頼と停止の上限の記録へ伏せて届く。  pyfltr: allow-comment"""
-    # 切り詰めの境目に値が掛かっても、伏せる前の断片を残さない。  # pyfltr: allow-comment
     error: dict[str, Any] = {"message": "合成した失敗\npassword=fake-first " + "x" * 540 + " token=" + "fake-second" * 20}
     if status_code is not None:
         error["apiErrorStatus"] = status_code
@@ -266,7 +259,6 @@ def test_a_failed_orchestrator_hands_over_the_redacted_error(
 
 
 def test_periodic_command_result_reaches_a_restarted_supervisor(tmp_path: pathlib.Path) -> None:
-    """実際の子プロセスが残した結果を、起動したスーパーバイザーからも、起動し直した後からも受け取る。  pyfltr: allow-comment"""
     assert not (storage_locations.home() / "dotfiles").exists(), "更新の対象がなく、すぐに終わる仕事を使う"
     operations = runner.AgentsOperations(tmp_path)
     operations.supervisor_id = "sup"
@@ -294,7 +286,6 @@ def test_periodic_command_left_by_the_previous_supervisor_is_watched_and_stopped
 @pytest.mark.cpu_limit(12.0, reason="定時のキュー点検を、CLIを呼ぶ孫まで実プロセスで通す。")
 @pytest.mark.timeout(90)
 def test_the_queue_check_completes_in_its_own_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`atk.py`を通らずに始まる定時の点検が、起動の判定まで読んで最後まで動く。  pyfltr: allow-comment"""
     now = int(time.time())
     (repo,) = process_loop_snapshot_support.configure_repository(tmp_path, monkeypatch)
     notes = tmp_path / "private-notes"

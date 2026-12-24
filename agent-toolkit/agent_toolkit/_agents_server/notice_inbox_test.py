@@ -1,5 +1,3 @@
-"""`_agents_server/notice_inbox.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import json

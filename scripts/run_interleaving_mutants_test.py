@@ -1,5 +1,3 @@
-"""`run_interleaving_mutants`の判定と変異の一覧の試験。  pyfltr: allow-comment"""
-
 import contextlib
 import pathlib
 import subprocess
@@ -46,7 +44,6 @@ def test_every_exhaustive_check_has_a_mutant() -> None:
 
 
 def test_mutant_variables_reach_the_isolated_tests() -> None:
-    """試験の隔離が変異と拡張の範囲の変数を除かず、各検査がその変数と変異の名前を定義している。  pyfltr: allow-comment"""
     for mutant in runner.MUTANTS:
         names = [mutant.variable, *dict(mutant.extended)]
         assert not any(is_development_session_name(name) for name in names), names
@@ -130,6 +127,5 @@ def test_cli_separates_timeout_and_launch_failure_from_undetected_mutant(
 
 
 def test_checks_are_not_cut_by_the_usual_test_timeout() -> None:
-    """変異で探索が長くなった試験が、通常の1件ごとの上限で落ちて判定不能にならない。  pyfltr: allow-comment"""
     argv = _MUTANT.argv()
     assert f"--timeout={runner.TIMEOUT_SECONDS}" in argv and "-x" in argv

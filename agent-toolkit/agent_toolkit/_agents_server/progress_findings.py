@@ -1,5 +1,3 @@
-"""進捗点検の要対応項目の集計と分類を共有する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -125,7 +123,6 @@ def time_overruns(
     durations: list[float] = []
     for path, _, body, state, kind in scope.entries:
         if state == constants.WI_STATE_ADOPTED and kind == constants.WI_TYPE_AWI and path.name in processing:
-            # 終了済みWIの本文は省かれることがあるため、frontmatterの採用日時を先に使う。  # pyfltr: allow-comment
             adopted_at = (parse_frontmatter(body) or ({}, ""))[0].get("adopted_at")
             if adopted_at is None:
                 adopted_at = evidence_field(headings.last_h2_section_lines(body, "処理結果") or (), "処理日時")
@@ -155,23 +152,14 @@ def time_overruns(
 
 
 type Overrun = tuple[str, float, float, int]
-"""WI、着手からの経過、採用までの中央値、その件数。  pyfltr: allow-comment"""
 
 
 NEW_LANE_MIN_WIS = 8
-"""稼働中のレーンがある時に、新しいレーンを起こす未割当WIの最少件数。
-
-これ未満なら新しいレーンを作らず、稼働中のレーンへ加える（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
-pyfltr: allow-comment
-"""
 
 
 def new_lane_wis(unassigned: tuple[str, ...], *, running: bool) -> tuple[str, ...]:
-    """新しいレーンを起こして割り当てられる未割当WIを返す。
-
-    稼働中のレーンが無ければ件数によらず全件を、あれば最少件数に届いた時だけ全件を返し、届かなければ空を返す。
-    稼働中のレーンとの書き込みの重なりは、割り当てを待つ理由にならないため見ない。
-    pyfltr: allow-comment
+    """稼働中のレーンとの書き込みの重なりは、割り当てを待つ理由にならないため見ない。
+    pyfltr: allow-comment(判断の理由)
     """
     if not running or len(unassigned) >= NEW_LANE_MIN_WIS:
         return unassigned
@@ -196,7 +184,6 @@ class ScopeEvidence:
 
 
 def elsewhere(scope: RepositorySnapshot) -> frozenset[str]:
-    """別の場所が持つ処理中のWI。その場所の照会が扱うため、この場所の上限と要対応から除く。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import constants, frontmatter, lease
 
     here = None
@@ -237,10 +224,8 @@ def observation_deadlines(
 
 
 def _unattended(names: set[str], divisions: Divisions, usage: Usage, lane_rows: list[dict[str, Any]]) -> tuple[str, ...]:
-    """動いている担当がいない対象で、この場所が担当を付けられる`names`のWI。
-
-    会話の委譲の記録には、担当ごとのプロセスで動くprocess-loopの担当が残らないため、レーンの登録と担当の生死で決める。
-    pyfltr: allow-comment
+    """会話の委譲の記録には、担当ごとのプロセスで動くprocess-loopの担当が残らないため、レーンの登録と担当の生死
+    で決める。 pyfltr: allow-comment(判断の理由)
     """
     from agent_toolkit._atk.loop import lane_presence
     from agent_toolkit._atk.wi import listing_candidates
@@ -265,7 +250,6 @@ def inspect_scope(
     processing_times: Callable[[pathlib.Path, float, str], dict[str, float] | None],
     lane_rows: list[dict[str, Any]] | None = None,
 ) -> ScopeEvidence:
-    """`lane_rows`は`lane_presence.resources`の結果で、対象をまたいで使い回す。省略時はその場で読む。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import progress_evidence_lifecycle
     from agent_toolkit._atk import lane_create, lane_records
     from agent_toolkit._atk.loop import lane_presence, runner, selection
@@ -283,7 +267,6 @@ def inspect_scope(
     )
     here = selection.observer(runner.root())
     divisions = here.divisions(scope)
-    # 公開後の確認はレーンに割り当てないため、配分を促す件数と対象に入れない。  # pyfltr: allow-comment
     checks = {
         path.name
         for path, _, text, _, _ in scope.entries
@@ -293,7 +276,6 @@ def inspect_scope(
     rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
     usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-    # レーンの登録を読めない時は、割り当て済みのWIも未割当と区別できないため判定しない。  # pyfltr: allow-comment
     unattended = (
         _unattended(ready - observations, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     )

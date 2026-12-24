@@ -1,5 +1,3 @@
-"""`atk wi process-loop tell`の操作。伝言の送信と、配達の印の照会を扱う。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -107,7 +105,6 @@ def tell_record(
     replace: str | None = None,
     to: str | None = None,
 ) -> message_box.Message | str:
-    """`tell`の伝言の記録。指定の誤りは理由の文字列を返す。CLIとatk serveの画面が同じ形で作る。  pyfltr: allow-comment"""
     record: message_box.Message = {"at": time.time()}
     if to is not None:
         record["to"] = to
@@ -153,14 +150,7 @@ _STATUS_HINT = "atk wi process-loop tell --status {ident}で配達の印を確�
 
 
 def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
-    """伝言をprivate-notesの共有の受付へ書いてpushし、伝言のIDと配達の確かめ方を示す。  pyfltr: allow-comment
-
-    どの場所のスーパーバイザーも受付を取得し、続けて守る指示は全部が、1回限りの伝言は配達の印を最初にpushした1つだけが、
-    オーケストレーターのturnの区切りで届ける。
-    取り消しと置き換えも受付を通し、未配達の対象は取り下げの印で配達させず、配達済みなら定型の知らせを送る。
-    """
     inventory = args.release is not None and state_file.current(runner.root(), orchestrator_identity.own_session()) is not None
-    # 配達の照会は何も届けないため、監査役などの委譲先にも許す。  # pyfltr: allow-comment
     if delegated_session.is_delegated(os.environ) and args.status is None and not inventory:
         outcome.report_failure(
             "オーケストレーターへ伝えられるのはユーザーが起動したセッションだけ",
@@ -235,7 +225,6 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     accepted = f"伝言{target}の取り消し{ident}を受け付けた" if args.release else f"伝言{ident}を受け付けた"
     elsewhere = args.to is not None and not place.addressed(args.to, place.current())
     running = "が稼働中" if state_file.is_running(directory) else "は止まっている"
-    # 別の場所が宛先の時にこのホストの稼働を示すと、宛先の稼働と読み違える。  # pyfltr: allow-comment
     local = "" if elsewhere else f"（このホストのスーパーバイザー{running}）"
     hint = _STATUS_HINT.format(ident=ident)
     if posted.outcome is message_box.Outcome.SETTLED:
@@ -261,7 +250,6 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
 
 
 def _report_destination(target: str, ident: str) -> None:
-    """保存した伝言の宛先の稼働を示す。当たる場所を確かめられなければ警告する。  pyfltr: allow-comment"""
     destination = place_status.find_destination(target)
     if destination.found:
         print(f"宛先: {'、'.join(map(str, destination.found))}")
@@ -280,7 +268,6 @@ def _report_destination(target: str, ident: str) -> None:
 
 
 def _receivers(record: message_box.Message) -> str:
-    """伝言を届けるスーパーバイザーの説明。  pyfltr: allow-comment"""
     if message_box.target_of(record) is not None:
         undelivered = "対象を届けない" if "release" in record else "対象の代わりに届ける"
         return f"対象を受け取ったスーパーバイザーが届ける（まだ受け取っていない場所では、{undelivered}）"
@@ -333,7 +320,6 @@ _CROSSED = "入れ違いに受け取った場所があれば、そこへは{acti
 
 
 def _settled_text(seen: message_box.Observation) -> tuple[str, str] | None:
-    """印を待たずに決まった結果の、状態の文と次の操作。待つ余地がある伝言はNone。  pyfltr: allow-comment"""
     if seen.outcome is message_box.Outcome.SETTLED:
         return _RELEASED_BEFORE_DELIVERY, "確かめ直しは要らない"
     if seen.outcome is not message_box.Outcome.REVOKED:
@@ -365,9 +351,7 @@ _WAIT_RESULTS = {
     message_box.Outcome.REVOKED: ("取り下げ", WAIT_WITHDRAWN),
     message_box.Outcome.SETTLED: ("取り消し済み", WAIT_DELIVERED),
 }
-"""待つのを終える結果の、1行目の語と終了コード。  pyfltr: allow-comment"""
 _WAIT_INTERVAL_SECONDS = 10.0
-"""`--wait`の照会の間隔。照会の間は受付の排他を持たず、スーパーバイザーが印を書くのを妨げない。  pyfltr: allow-comment"""
 
 
 def _report_unconfirmed(ident: str, reason: str, recovery: str) -> int:
@@ -377,7 +361,6 @@ def _report_unconfirmed(ident: str, reason: str, recovery: str) -> int:
 
 
 def _missing_storage(root: pathlib.Path) -> tuple[str, str]:
-    """保存先を読めず共有側を照会できない時の理由と次の操作。保存先は作らない。  pyfltr: allow-comment"""
     if notes_location.private_notes_override() is not None:
         return (
             f"環境変数AGENT_TOOLKIT_PRIVATE_NOTESが指すprivate-notesを読めない: {root}",
@@ -392,14 +375,6 @@ def _missing_storage(root: pathlib.Path) -> tuple[str, str]:
 
 
 def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
-    """配達の印か取り下げが付くまで、取得だけの照会を間隔を置いて繰り返す。  pyfltr: allow-comment
-
-    照会は印の確認に要らない書き込み（未送信のcommitのpush、旧形式の移行）をしない。
-    照会の間は前回の照会の所要を残して眠り、上限までに残りがあれば次の照会を試す。
-    上限を過ぎてから終えた照会は数えない。
-    上限に達した時は最後に終えた照会の結果で、確かめたうえで印が無い（未配達）か、確かめられなかった（確認不能）かを分ける。
-    照会を1回も終えられなければ確認不能とする。
-    """
     no_query = ("上限までに照会を終えられなかった", "上限を延ばして同じ--status --waitを再実行する。未配達とは報告しない")
     unconfirmed: tuple[str, str] | None = no_query
     last: message_box.Observation | None = None

@@ -120,7 +120,6 @@ class _Entry(_Record):
 
 
 class _Authority(_Record):
-    # 以前の版が保存した、撤去した欄は読み捨てる。  pyfltr: allow-comment
     model_config = pydantic.ConfigDict(extra="ignore")
 
     topology: Topology
@@ -216,7 +215,6 @@ def _totals(db: sqlite3.Connection, key: str, week: datetime.date, *, standalone
     posted = unposted = 0
     for _, posted_part, legacy, unposted_part in _entry_amounts(db, key, week, standalone=standalone):
         unposted += unposted_part + (legacy if standalone else 0)
-        # pyfltr: allow-comment 明細不足の旧週は全額見込むが、共有先の確定額の下限には残さない。
         posted += posted_part + (0 if standalone else legacy)
     return posted, unposted
 
@@ -224,7 +222,6 @@ def _totals(db: sqlite3.Connection, key: str, week: datetime.date, *, standalone
 def _entry_amounts(
     db: sqlite3.Connection, key: str, week: datetime.date, *, standalone: bool = False
 ) -> Generator[tuple[str, int, int, int]]:
-    """要求ごとの、今週の実績・週を分けられない旧週の実績・未計上の見込みを返す。  pyfltr: allow-comment"""
     earlier, later = _overlapping_mondays(week)
     for row in db.execute(
         """SELECT state FROM wallet_entry WHERE wallet=? AND active=1
@@ -292,10 +289,6 @@ class Ledger:
             return True
 
     def record_policy(self, topology: Topology, policy: Policy, *, measured: bool = False) -> bool:
-        """供給側から、予約が追跡する費用を除いた確定額と上限を受け取る。pyfltr: allow-comment
-
-        確定額は週内で下げない。`measured`は、供給側が欠けのない実測で置き換えてよいと確かめた時だけ指定する。
-        """
         policy = Policy.model_validate(policy)
         if policy.week.weekday() != 6:
             return False
@@ -348,7 +341,6 @@ class Ledger:
             return _totals(db, _key(topology.wallet), week, standalone=standalone)
 
     def posted(self, topology: Topology, week: datetime.date) -> dict[str, int]:
-        """`totals`が実績に数える額を、要求ごとに返す。  pyfltr: allow-comment"""
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():
                 return {}
@@ -443,7 +435,6 @@ class Ledger:
             return receipt
 
     def mirror(self, local: Topology, receipt: Receipt) -> Receipt | None:
-        """代表の発行済み要求を端末の明細照合用に写す。pyfltr: allow-comment"""
         if (
             local.members != (self._host,)
             or receipt.request.host != self._host.casefold()
@@ -480,7 +471,9 @@ class Ledger:
         *,
         also: Callable[[sqlite3.Connection], None] | None = None,
     ) -> bool:
-        """`also`は実績と同じトランザクションで保存し、途中で終わっても片方だけを残さない。  pyfltr: allow-comment"""
+        """`also`は実績と同じトランザクションで保存し、途中で終わっても片方だけを残さない。
+        pyfltr: allow-comment(判断の理由)
+        """
         report = Report.model_validate(report)
         if report.phase == "finished" and not report.charges:
             return False
@@ -500,7 +493,6 @@ class Ledger:
             amounts = {item.week: item.amount for item in report.charges}
             old_report = bool(report.charges and report.charges[0].week.weekday() == 0)
             if old_report:
-                # pyfltr: allow-comment 代表が未受領の旧実績は明細が戻るまで旧週のまま数える。
                 if receipt.week.weekday() != 0 or (prior.charges and not legacy):
                     return False
                 if any(not receipt.week <= week <= self._clock().astimezone(payg_budget.JST).date() for week in amounts):
@@ -562,7 +554,6 @@ class Ledger:
             )
 
     def accept_transfer(self, transfer: Transfer, *, expected: Topology | None, from_host: str, approved: bool | None) -> bool:
-        """認可済みの供給側で確認した引き渡しを受け取る。pyfltr: allow-comment"""
         source, target = transfer.source, transfer.target
         if (
             approved is not True

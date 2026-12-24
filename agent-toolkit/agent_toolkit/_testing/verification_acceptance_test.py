@@ -1,5 +1,3 @@
-"""公開検証コマンドの競合と、実serve・Observerの終了後の引継ぎを観測する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -116,7 +114,6 @@ def _process(
     stdout: int | TextIO = subprocess.PIPE,
     stderr: int | TextIO = subprocess.PIPE,
 ) -> Generator[subprocess.Popen[str]]:
-    # 停止確認が失敗した場合も、Popen.__exit__の無期限waitで診断を妨げない。
     with process_tree.process_scope(
         argv,
         cwd=cwd,
@@ -214,7 +211,6 @@ def test_observed_wait_reports_owned_process_and_streams(
 def test_process_closes_both_streams_after_close_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failing_stream: str, stop_failure: bool
 ) -> None:
-    """停止と片方のcloseが失敗しても、両ストリームのcloseを実行する。"""
     process = mock.Mock()
     process.poll.return_value = None
     getattr(process, failing_stream).close.side_effect = OSError("ストリーム回収失敗")
@@ -239,12 +235,10 @@ _FEW_TESTS_PYPROJECT = (
     "[tool.pytest.ini_options]\n"
     "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents', '-n', '2']\n"
 )
-# 長い検証の側はworkerを使わない。枠の待ちだけを確かめ、CIの負荷の下ではworkerの起動が時間切れを招く。  pyfltr: allow-comment
 _LONG_PYPROJECT = (
     "[tool.pytest.ini_options]\n"
     "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n"
 )
-# xdistのworkerで動くと`PYTEST_XDIST_WORKER`が付くため、worker 0で動いたことを試験の成否で確かめる。  pyfltr: allow-comment
 _FEW_TESTS_SOURCE = """\
 import os, pathlib, time
 
@@ -293,9 +287,7 @@ def _holder(
 
 @pytest.mark.timeout(240)
 def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_path: pathlib.Path) -> None:
-    """少数の試験だけを指定した実行は、共有実行枠2つを長い検証が持つ間も、専用の枠で待たずに終わる。  pyfltr: allow-comment"""
     environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "SHORT_RELEASE": str(tmp_path / "short.release")}
-    # 外側のpytestがxdistのworkerで動く時の識別を、子のpytestへ引き継がない。  pyfltr: allow-comment
     for name in [name for name in environment if name == "PYTEST_ADDOPTS" or name.startswith("PYTEST_XDIST_")]:
         del environment[name]
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -311,7 +303,6 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
             holder = stack.enter_context(_holder(tmp_path, label, environment, project))
             holders.append(holder)
             _wait(tmp_path / f"{label}.ready", holder)
-        # 長い検証（ディレクトリの指定、引数なし、ブラウザーの選択）は従来どおり共有実行枠を待つ。  pyfltr: allow-comment
         long_runs = {
             label: stack.enter_context(
                 _process(_driver("entry", tmp_path, label, *pytest_command, *arguments), environment, long_project)
@@ -324,8 +315,6 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
         }
         for label, process in long_runs.items():
             _wait(tmp_path / f"{label}.waiting", process)
-        # node ID 1件と試験ファイル2つの指定は、保持者の解放の前に試験の結果どおりの終了状態で終わる。  pyfltr: allow-comment
-        # `atk run-command`経由でも子のpytestはworkerを使わない（`test_sample`が確かめる）。  pyfltr: allow-comment
         run_command = ["-m", "agent_toolkit._atk.run_command", "--", sys.executable, "-m", "pytest", "-q"]
         for label, argv, code, summary in (
             ("node", [*pytest_command, "sample_test.py::test_sample"], 0, "1 passed"),
@@ -338,7 +327,6 @@ def test_few_selected_tests_run_while_long_verifications_hold_both_slots(tmp_pat
             stdout, stderr = few.communicate(timeout=40)
             assert few.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             assert (summary is None or summary in stdout) and not (tmp_path / f"{label}.waiting").exists()
-        # 上限（1）を超えた少数の試験の実行は、先の少数の試験の実行の終わりだけを待つ。  pyfltr: allow-comment
         blocking = stack.enter_context(
             _process(
                 _driver("entry", tmp_path, "blocking", *pytest_command, "sample_test.py::test_blocking"), environment, project
@@ -397,7 +385,6 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
         second = stack.enter_context(_holder(tmp_path, "second", environment, project))
         _wait(tmp_path / "second.ready", second)
         third = stack.enter_context(_holder(tmp_path, "third", environment, project))
-        # 3件目は2つの枠が埋まっている間は取得できない。待機列への登録を待ってから、未取得を確かめる。
         deadline = time.monotonic() + 30
         while not any((tmp_path / "pyfltr-cache" / "locks").glob("execution.wait-*")):
             assert third.poll() is None and time.monotonic() < deadline
@@ -431,7 +418,6 @@ def _short_static_environment(
         f"ruff-format=true\nruff-format-subproject-aware=false\nruff-format-path={json.dumps(str(ruff))}\n"
         "[tool.pyfltr.custom-commands.full-probe]\ntype='linter'\n"
         f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\npass-filenames=false\n"
-        # `claude-plugin-validate`と同じく、対象のファイルを受け取る独自コマンド。  pyfltr: allow-comment
         "[tool.pyfltr.custom-commands.file-probe]\ntype='linter'\n"
         f"path={json.dumps(sys.executable)}\nargs=['-c','pass']\ntargets=['*.py']\n",
         encoding="utf-8",
@@ -442,7 +428,6 @@ def _short_static_environment(
     short = [*check, "--commands=ruff-check", "--short-static=ruff-check"]
     verify = [str(_PLUGIN / "agent_toolkit" / "atk.py"), "run-script", "verify-command", "--", "--", executable, *short]
     verification = [*verify[:2], "verification", "--", *short]
-    # 対象は隔離したprojectのまま、uv run --frozenには試験を起動したworktreeの環境を使わせる。  pyfltr: allow-comment
     verification_env = {**environment, "UV_PROJECT": str(_PLUGIN.parent), "UV_NO_SYNC": "true"}
     run_command = ["-m", "agent_toolkit._atk.run_command", "--", executable]
     holders: list[subprocess.Popen[str]] = []
@@ -464,7 +449,6 @@ def _short_static_environment(
 
 @pytest.mark.timeout(150)
 def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pathlib.Path) -> None:
-    """ディレクトリ指定と枠外実行不可の検査は、共有枠2つが埋まる間は待ち解放後に終わる。  pyfltr: allow-comment"""
     with (
         _short_static_environment(tmp_path) as (
             environment,
@@ -508,7 +492,6 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pat
         for label, probe in waiting.items():
             returncode = probe.process.wait(timeout=60)
             stdout, stderr = probe.output()
-            # ディレクトリには指摘のあるファイルが含まれる。  pyfltr: allow-comment
             expected = 0 if label == "full-probe" else 1
             assert returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             if label == "run-command-directory":
@@ -519,7 +502,6 @@ def test_short_static_waiting_checks_wait_until_both_slots_release(tmp_path: pat
 
 @pytest.mark.timeout(150)
 def test_short_static_direct_pyfltr_checks_run_while_slots_are_held(tmp_path: pathlib.Path) -> None:
-    """pyfltr直接起動の`--short-static`検査4種は、共有枠2つが埋まる間も待たずに終わる。  pyfltr: allow-comment"""
     with (
         _short_static_environment(tmp_path) as (
             environment,
@@ -548,7 +530,6 @@ def test_short_static_direct_pyfltr_checks_run_while_slots_are_held(tmp_path: pa
 
 @pytest.mark.timeout(150)
 def test_short_static_atk_checks_run_while_slots_are_held(tmp_path: pathlib.Path) -> None:
-    """atk経由の`--short-static`検査3種は、枠が埋まる間も待たずに終わり直接実行と同診断を返す。  pyfltr: allow-comment"""
     with (
         _short_static_environment(tmp_path) as (
             environment,
@@ -586,7 +567,6 @@ def test_short_static_atk_checks_run_while_slots_are_held(tmp_path: pathlib.Path
 
 @pytest.mark.timeout(150)
 def test_short_static_verify_command_runs_and_reuses_while_slots_are_held(tmp_path: pathlib.Path) -> None:
-    """`verify-command`経由の検査は、枠が埋まる間も作成・再利用・変更後再実行が待たずに終わる。  pyfltr: allow-comment"""
     with (
         _short_static_environment(tmp_path) as (
             environment,
@@ -629,7 +609,6 @@ def _driver(mode: str, root: pathlib.Path, label: str, *argv: str) -> list[str]:
 
 @pytest.mark.parametrize("failure", ["exit-before-ready", "body"])
 def test_process_reclaims_real_child_and_pipes_on_failure(tmp_path: pathlib.Path, failure: str) -> None:
-    """ready待機中の終了とwith本体の例外でも、元の診断と実子・両パイプの回収を保持する。"""
     script = tmp_path / "child.py"
     script.write_text(
         "import pathlib, sys, time\n"
@@ -689,7 +668,6 @@ def test_public_verification_entries_share_one_execution_interval(
     )
     commands = {
         "lane": lane[1:],
-        # 試験ファイルの指定は専用の枠へ移るため、共有実行枠を使うディレクトリの指定で観測する。  pyfltr: allow-comment
         "pytest": ["-m", "pytest", "-p", "no:cacheprovider", "-q", str(project)],
         "pyfltr": ["-m", "pyfltr", "run", "--commands=probe", "--no-cache", "--no-fix", "--no-clear", str(project / "work.py")],
     }
@@ -710,6 +688,7 @@ def test_public_verification_entries_share_one_execution_interval(
         for label, process in running.items():
             stdout, stderr = process.communicate(timeout=40)
             # タプルのreprでは子pytestのtraceback中央が省略されるため、診断は文字列で渡す。
+            # pyfltr: allow-comment(外部制約)
             assert process.returncode == 0, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             observed[label] = {"stdout": stdout, "stderr": stderr}
     intervals = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines()]
@@ -731,7 +710,6 @@ def test_public_verification_entries_share_one_execution_interval(
 def test_real_serve_releases_observer_before_next_verification(
     tmp_path: pathlib.Path, failure: bool, record_property: Callable[[str, object], None]
 ) -> None:
-    """実HTTP配信の観測・失敗後にObserverを終了し、次の独立検証が進む。"""
     environment = _environment(tmp_path)
     probe = tmp_path / "probe.py"
     probe.write_text(_PROBE, encoding="utf-8")

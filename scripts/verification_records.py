@@ -1,5 +1,3 @@
-"""候補のCIと実行レビュー前静的検査の成功記録を、同じリポジトリの全作業ツリーで共有して読み書きする。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -34,7 +32,6 @@ def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str
 
 
 def records_dir(repo_root: pathlib.Path) -> pathlib.Path | None:
-    """同じリポジトリの全作業ツリーから読める記録ディレクトリを返す。Gitリポジトリ外ならNone。  pyfltr: allow-comment"""
     completed = _git(repo_root, "rev-parse", "--git-common-dir")
     if completed.returncode != 0:
         return None
@@ -48,7 +45,8 @@ def records_dir(repo_root: pathlib.Path) -> pathlib.Path | None:
 
 
 def _read_records(path: pathlib.Path) -> list[dict[str, Any]]:
-    # json_fileは使わない。素のpython3で動くcheck_plugin_version.pyが、探索先を足す前に読むため。  # pyfltr: allow-comment
+    # json_fileは使わない。素のpython3で動くcheck_plugin_version.pyが、探索先を足す前に読むため。
+    # pyfltr: allow-comment(判断の理由)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
@@ -64,8 +62,8 @@ def _write_records(path: pathlib.Path, records: list[dict[str, Any]], *, now: fl
     kept = kept[-_MAX_RECORDS:]
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps({"records": kept}, ensure_ascii=False, indent=2) + "\n"
-    # atomic_writeは使わない。CIが素のpython3で起動する  pyfltr: allow-comment
-    # check_plugin_version.pyも本モジュールをimportするため。  pyfltr: allow-comment
+    # atomic_writeは使わない。CIが素のpython3で起動する
+    # check_plugin_version.pyも本モジュールをimportするため。 pyfltr: allow-comment(判断の理由)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -78,7 +76,6 @@ def _write_records(path: pathlib.Path, records: list[dict[str, Any]], *, now: fl
 
 
 def record_impact_success(repo_root: pathlib.Path, head: str, *, now: float | None = None) -> pathlib.Path | None:
-    """候補HEADのCI全体の成功を記録する。  pyfltr: allow-comment"""
     directory = records_dir(repo_root)
     if directory is None:
         return None
@@ -91,7 +88,6 @@ def record_impact_success(repo_root: pathlib.Path, head: str, *, now: float | No
 
 
 def has_impact_success(repo_root: pathlib.Path, head: str) -> bool:
-    """候補HEADのCI全体の成功記録があるか返す。  pyfltr: allow-comment"""
     directory = records_dir(repo_root)
     if directory is None:
         return False
@@ -101,7 +97,6 @@ def has_impact_success(repo_root: pathlib.Path, head: str) -> bool:
 def record_review_static_success(
     repo_root: pathlib.Path, head: str, base: str, *, now: float | None = None
 ) -> pathlib.Path | None:
-    """対象HEADと基点OIDの組に対する--review-staticの成功を記録する。  pyfltr: allow-comment"""
     directory = records_dir(repo_root)
     if directory is None:
         return None
@@ -114,7 +109,6 @@ def record_review_static_success(
 
 
 def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str]:
-    """対象HEADに一致する--review-static成功記録の基点OID一覧を返す。  pyfltr: allow-comment"""
     directory = records_dir(repo_root)
     if directory is None:
         return []
@@ -126,7 +120,6 @@ def matching_review_static_bases(repo_root: pathlib.Path, head: str) -> list[str
 
 
 def requires_impact_record(relative_paths: list[str]) -> bool:
-    """Pythonファイルまたは役割文書の変更を含むか返す。  pyfltr: allow-comment"""
     return any(
         path.endswith(".py") or (path.startswith("agent-toolkit/skills/delegate/roles/") and path.endswith(".subagent.md"))
         for path in relative_paths
@@ -134,7 +127,6 @@ def requires_impact_record(relative_paths: list[str]) -> bool:
 
 
 def _changed_files(repo_root: pathlib.Path, left: str, right: str) -> set[str] | None:
-    """2つのcommit間で変更されたファイル集合を返す。取得失敗時はNone。  pyfltr: allow-comment"""
     proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", left, right, "--")
     if proc.returncode != 0:
         return None
@@ -144,7 +136,6 @@ def _changed_files(repo_root: pathlib.Path, left: str, right: str) -> set[str] |
 def _clean_non_overlapping_merge_parent(
     repo_root: pathlib.Path, commit: str, expected_second_parent: str | None, base_oid: str
 ) -> str | None:
-    """非重複・手編集なしの2親取り込みマージなら第一親の完全OIDを返し、それ以外はNoneを返す。  pyfltr: allow-comment"""
     parents_proc = _git(repo_root, "rev-list", "--parents", "-n", "1", commit)
     if parents_proc.returncode != 0:
         return None
@@ -174,7 +165,6 @@ def _clean_non_overlapping_merge_parent(
 
 
 def _has_inherited_impact_success(repo_root: pathlib.Path, head: str, base_commit: str) -> bool:
-    """非重複・手編集なしの統合先取り込みマージに限り第一親側の成功記録を引き継ぐ。  pyfltr: allow-comment"""
     base_proc = _git(repo_root, "rev-parse", "--verify", f"{base_commit}^{{commit}}")
     if base_proc.returncode != 0:
         return False
@@ -197,17 +187,14 @@ def _has_inherited_impact_success(repo_root: pathlib.Path, head: str, base_commi
 
 
 def ci_passed(repo_root: pathlib.Path, base_commit: str) -> bool:
-    """HEADか、引き継げる取り込み前のHEADに、CI全体の成功記録があるか返す。  pyfltr: allow-comment"""
     head = _git(repo_root, "rev-parse", "--verify", "HEAD").stdout.strip()
     return bool(head) and (has_impact_success(repo_root, head) or _has_inherited_impact_success(repo_root, head, base_commit))
 
 
 def exact_ci_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
-    """CIが確かめた形のまま統合できるHEADなら、CI全体の成功記録のファイルとHEADを1行で返す。それ以外はNoneを返す。
-
-    HEADそのものの成功記録があり、統合先を含み、未commitの変更（未追跡を含む）が無い時に限る。
+    """HEADそのものの成功記録があり、統合先を含み、未commitの変更（未追跡を含む）が無い時に限る。
     取り込み前の成功を引き継いだHEADは、統合先と合わせた形をCIが確かめていないため当てはまらない。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     head = _git(repo_root, "rev-parse", "--verify", "HEAD").stdout.strip()
     directory = records_dir(repo_root)
@@ -220,7 +207,6 @@ def exact_ci_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
 
 
 def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
-    """候補のCIが要る変更なのに成功記録の無い候補HEADを返す。記録が要らないか、あればNone。  pyfltr: allow-comment"""
     diff_proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_commit, "HEAD", "--")
     if diff_proc.returncode != 0:
         return None
@@ -233,7 +219,6 @@ def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str
 
 
 def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -> int:
-    """統合時検証でPythonファイル・役割文書変更に対する候補のCIの成功記録を照合する。  pyfltr: allow-comment"""
     if (head := head_without_impact_record(repo_root, base_commit)) is None:
         return 0
     print(
@@ -249,7 +234,6 @@ def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -
 
 
 def record_review_static_for_head(repo_root: pathlib.Path, base_commit: str) -> None:
-    """現在のHEADと基点OIDの組で--review-staticの成功記録を保存する。  pyfltr: allow-comment"""
     head_proc = _git(repo_root, "rev-parse", "--verify", "HEAD")
     if head_proc.returncode == 0 and (head := head_proc.stdout.strip()):
         record_review_static_success(repo_root, head, base_commit)

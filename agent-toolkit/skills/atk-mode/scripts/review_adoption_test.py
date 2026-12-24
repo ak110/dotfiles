@@ -270,8 +270,6 @@ def test_review_adoption_counts_periods_levels_reasons_and_models(dataset, capsy
 
 
 def _codex_review(path: Path, table: str, *, preamble_bytes: int) -> None:
-    """実記録と同じ並び（ツールの定義、developerの本文、標識の無い規範の配送、環境の状態、依頼文）のCodexの記録を書く。
-    pyfltr: allow-comment"""
     filler = "規" * (preamble_bytes // 3)
     time = "2026-11-03T00:00:00Z"
     write_jsonl(
@@ -310,7 +308,6 @@ def _codex_review(path: Path, table: str, *, preamble_bytes: int) -> None:
 
 
 def test_review_adoption_finds_request_after_large_preamble_and_ignores_quotes(dataset, capsys) -> None:
-    """依頼文より前の内容が256KiBを超えるCodexの記録へ帰属させ、標識を引用しただけの記録へは帰属させない。"""
     _notes, claude, codex = dataset
     _codex_review(codex / "2026/11/03/rollout-review.jsonl", "03-0001_unknown.exec-review.tsv", preamble_bytes=300 * 1024)
 
@@ -588,7 +585,6 @@ def test_registration_ignores_the_tail_but_preserves_escaped_receipts(escaped_ki
     add = f"atk review-table add {table} --round 1 --track exec-review --issue-file {path}"
     receipt_line = json.dumps(_shell_event(add, receipt), ensure_ascii=True)
     if escaped_kind:
-        # 既存の事前選別は FileChange の文字列があれば、エスケープされた種別も読む。  # pyfltr: allow-comment
         receipt_line = receipt_line.replace('"CommandExecution"', r'"\u0043ommandExecution", "other": "FileChange"')
     tail = json.dumps(_shell_event(f"rm {path}", ""), ensure_ascii=True)
     lines = "\n".join((json.dumps(_written_file(path, "今回の指摘")), receipt_line, tail))
@@ -773,11 +769,6 @@ def test_draft_receipt_requires_a_successful_exec_review_add(tmp_path: Path) -> 
 def test_receipt_digest_attributes_expanded_bodies_registered_to_a_draft_and_copied(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], with_digest: bool, draft_name: str
 ) -> None:
-    """本文を変数展開・f-string・sed -iで作って一時表へ登録し、計画の表へ複製しても、受領行の照合値で帰属する。
-
-    照合値の無い旧形式の受領行（修正前のCLIの記録）では、同じ記録でもモデル不明のまま残る。
-    pyfltr: allow-comment
-    """
     notes, claude, codex = dataset
     work = notes.parent / "scratch"
     work.mkdir()

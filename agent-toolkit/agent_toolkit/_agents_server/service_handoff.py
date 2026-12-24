@@ -43,14 +43,11 @@ class _HandoffResponse(TypedDict):
 
 
 class ServiceHandoff:
-    """引き取りの記録だけを書く。所有はファイルに残るため、担当を持つプロセスを要しない。  pyfltr: allow-comment"""
-
     def __init__(self, directory: pathlib.Path, requests: StartRequests) -> None:
         self.directory = directory
         self.start_requests = requests
 
     def _activity(self, previous: str) -> Literal["不明", "稼働中", "終了"]:
-        """前任が動いているかを返す。活動記録では分からないrunnerの担当は、担当のDBで決める。  pyfltr: allow-comment"""
         root = self.directory.parent.parent
         if agents_db.seat(previous, root) is None:
             return session_activity.root_activity(previous, state_root=root)["status"]
@@ -109,23 +106,16 @@ class ServiceHandoff:
             )
 
     async def _predecessors(self, successor: str, predecessor: str) -> frozenset[str]:
-        """引き取り元の会話。process-loopの交代では、途中の世代が引き取らなかった分も含めて退いた全世代を返す。
-
-        pyfltr: allow-comment
-        """
         root = self.directory.parent.parent
         retired = await run_file_operation(orchestrator_identity.retired_orchestrators, successor, root)
         if predecessor not in retired:
             await self._require_predecessor(predecessor)
             return await run_file_operation(agents_db.same_worker, predecessor, root)
-        # 退いた世代の活動記録は保持期限で消える。退いたことはスーパーバイザーの記録で分かるため、  # pyfltr: allow-comment
-        # 稼働中の会話だけを除く。  # pyfltr: allow-comment
         if await run_file_operation(self._activity, predecessor) == "稼働中":
             raise self.running(predecessor)
         return retired
 
     def _outstanding(self, identifier: str) -> bool:
-        """稼働中か、受け取られていない結果か通知が残る担当か。処置済みの担当を引き取り直さない。  pyfltr: allow-comment"""
         root = self.directory.parent.parent
         record = session_registry.resolve(identifier, state_root=root)
         if record.phase in session_registry.ACTIVE_PHASES:
@@ -206,7 +196,6 @@ class ServiceHandoff:
                         if existing is None
                         else (existing.source_root, existing.source_writer)
                     )
-                    # 未案内の終了と通知は移譲前の経路に残り、後任の待機がそこから取り出す。  # pyfltr: allow-comment
                     refresh_statusline = True
                     result = await run_file_operation(
                         ownership.move, target, previous=previous, successor=successor, source=source, root=root

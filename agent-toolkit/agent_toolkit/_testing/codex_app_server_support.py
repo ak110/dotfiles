@@ -1,10 +1,3 @@
-"""Codex backendの資源解放の試験で、模擬App Serverを実プロセスとして起動・観測する。
-
-模擬App Serverの本体は`fake_codex_app_server.py`にある。試験はbackendの起動コマンドを模擬App Serverへ差し替え、
-backendが起動したApp Serverとthread用のMCPサーバー役の子プロセスを、模擬App Serverが残すイベント記録から特定する。
-試験の後始末は、記録したPIDと起動時刻の組から特定した自身の起動したプロセスだけを終了させる。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,7 +17,6 @@ from agent_toolkit._common import process_identity
 FAKE_APP_SERVER = pathlib.Path(__file__).with_name("fake_codex_app_server.py")
 
 REAL_CREATE_SUBPROCESS_EXEC = asyncio.create_subprocess_exec
-"""試験の隔離が子プロセスの起動を拒否する前の`asyncio.create_subprocess_exec`。"""
 
 
 @dataclasses.dataclass
@@ -84,7 +76,6 @@ class FakeAppServer:
 
 
 def install(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> FakeAppServer:
-    """Codex backendが起動するApp Serverを模擬App Serverへ差し替える。"""
     log_path = tmp_path / "fake-app-server.jsonl"
     monkeypatch.setattr(asyncio, "create_subprocess_exec", REAL_CREATE_SUBPROCESS_EXEC)
     monkeypatch.setattr(codex_rpc, "APP_SERVER_COMMAND", (sys.executable, str(FAKE_APP_SERVER), str(log_path)))

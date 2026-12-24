@@ -1,8 +1,3 @@
-"""スーパーバイザーの点検の網羅検査が使う、結果を選べる外部の操作と、点検の間に起こる出来事。  pyfltr: allow-comment
-
-探索は`supervisor_explorer_support.py`、範囲と判定は`_atk/loop/supervisor_interleaving_test.py`にある。
-"""
-
 from __future__ import annotations
 
 import collections
@@ -20,7 +15,6 @@ from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failu
 NOW = 1_800_000_000.0
 _GUARD_RELEASE = 600.0
 AUDIT_PAYG_SUBMISSIONS: collections.Counter[str] = collections.Counter()
-"""監査役の起動の送信を、従量課金の指定の有無と見限った鍵の照会で数える。全枝を数える。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -30,26 +24,20 @@ class Session:
     quota: quota_failure.Failure | None = None
     turn: int = 1
     payg: bool = False
-    """従量課金だけで試す指定で起動したか。  pyfltr: allow-comment"""
 
 
 _ROW_ENDS = ("accepted", "not_delivered", "unconfirmed-received", "unconfirmed-lost")
-"""伝言の行の終わり方。確かめられない時は、会話が受け取っていたかどうかで分ける。  pyfltr: allow-comment"""
 _CARRIED = re.compile(r"前の伝言（([^）]*)）")
 
 
 @dataclasses.dataclass
 class Row:
-    """担当のDBに足した伝言。  pyfltr: allow-comment"""
-
     session: str
     text: str
     state: Delivery = Delivery.WAITING
 
 
 class Choices:
-    """点検の中で選んだ結果の列。列の先は最初の選択肢を選び、残りの選択肢を後で列挙する。  pyfltr: allow-comment"""
-
     def __init__(self, prefix: tuple[int, ...]) -> None:
         self.prefix = prefix
         self.taken: list[tuple[str, int, int]] = []
@@ -68,52 +56,37 @@ class Choices:
 
 
 class World:
-    """結果を選べるagents_server。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.now = NOW
         self.sessions: dict[str, Session] = {}
         self.keys: dict[str, str] = {}
-        """起動の鍵から、起動した会話ID・`pending`・`failed`。  pyfltr: allow-comment"""
         self.hidden: set[str] = set()
-        """会話は動いているが、照会にはまだ`pending`と答える起動の鍵。  pyfltr: allow-comment"""
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
         self.rows: dict[str, Row] = {}
-        """配送IDごとの、担当のDBの伝言の行。  pyfltr: allow-comment"""
         self.wake_deliveries: dict[str, int] = {}
-        """項目ごとの、会話が受け取った回数。  pyfltr: allow-comment"""
         self.overlapping_wake = False
         self.conflicting_launch = False
         self.supervisor_id = ""
         self.choices: Choices | None = None
         self.excluded: list[str] = []
         self.payg_requests: dict[str, bool] = {}
-        """起動の鍵ごとに、受け付けた最初の要求がClaudeを従量課金だけで試すよう求めたか。  pyfltr: allow-comment"""
         self.state: supervisor_records.State | None = None
-        """点検中のスーパーバイザーの状態。起動を受け付けた時点の従量課金の判定と照らす。  pyfltr: allow-comment"""
         self.wrong_audit_payg = False
         self.other_candidate = False
         self.claude_back = False
-        """Claudeの枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
         self.claude_unchecked_since: float | None = None
-        """Claudeを待ち始めたか、回復を最後に確かめた時刻。待っていなければNone。  pyfltr: allow-comment"""
         self.kept_recovered_wait = False
-        """枠の回復を確かめた点検の後に、同じ期限の待ちが残ったか。  pyfltr: allow-comment"""
         self.periodic_done: dict[str, float] = {}
         self.commands: dict[str, str] = {}
-        """起動を求められたコマンドの実行と、その結末。  pyfltr: allow-comment"""
         self.received_items: set[str] = set()
         self.overlapping_command = False
         self.draining = False
-        """今の点検の始めに、終了待ちの記録があったか。  pyfltr: allow-comment"""
         self.lane_running = False
-        """終了待ちの間も続くレーンの担当。  pyfltr: allow-comment"""
         self.new_work = False
         self.disabled = False
 
     def owed_items(self) -> set[str]:
-        """オーケストレーターへ渡すと決まったコマンドの結果の項目。  pyfltr: allow-comment"""
         return {
             f"periodic-{run}" for run, end in self.commands.items() if end in ("handoff", "refused", "stopped", "lost-twice")
         }
@@ -188,10 +161,6 @@ class World:
         return supervisor_records.Launch("started", known)
 
     def _check_audit_payg(self, key: str, payg: list[str]) -> None:
-        """受付に記録の無い監査役の起動が、その時点で従量課金を使えるengineだけに従量課金を指定するか。
-
-        見限った鍵の照会から現れた監査役は破棄するため、従量課金を指定しない。  pyfltr: allow-comment
-        """
         assert self.state is not None
         abandoned = key in self.state.audit_abandoned
         expected = [] if abandoned else supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
@@ -225,7 +194,6 @@ class World:
         )
 
     def told(self, text: str) -> set[str]:
-        """渡ったか確かめられない伝言の知らせが挙げる項目。知らせの中の知らせもたどる。  pyfltr: allow-comment"""
         found: set[str] = set()
         for listed in _CARRIED.findall(text):
             for ident in listed.split("、"):
@@ -246,7 +214,6 @@ class World:
         return ids
 
     def deliver(self, session_id: str, delivery_id: str, text: str | None) -> Delivery:
-        """担当のDBの1行。足した後の応答の消失と、後で渡るか渡らないかを選べる。  pyfltr: allow-comment"""
         row = self.rows.get(delivery_id)
         if row is None:
             if text is None:
@@ -327,13 +294,11 @@ class World:
         return self.claude_back
 
     def claude_waits(self) -> dict[str, float]:
-        """スーパーバイザーの確認の記録によらず、期限だけから読んだClaudeの待ち。  pyfltr: allow-comment"""
         assert self.state is not None
         until = {"除外": self.state.rejected_engines.get("claude"), "解除待ち": self.state.usage_limit_until}
         return {name: value for name, value in until.items() if value is not None and value > self.now}
 
     def note_claude_wait(self, before: Mapping[str, float]) -> None:
-        """点検の前の待ち（`before`）と比べ、確かめる期日と、回復の後に残った待ちを記録する。  pyfltr: allow-comment"""
         waits = self.claude_waits()
         if not before:
             self.claude_unchecked_since = None
@@ -390,15 +355,12 @@ class World:
 
 
 class Supervisor(sv.Supervisor):
-    """保存と片付けを省いた点検。保存の途中で落ちた時の復帰は`supervisor_delivery_test`が確かめる。  pyfltr: allow-comment"""
-
     def _save(self) -> None:
         pass
 
     def _housekeep(self, now: float) -> None:
         del now
 
-    # 実施の記録は状態の外のファイルにあり、枝の間で混ざるため、世界に持たせる。  # pyfltr: allow-comment
     def _periodic_done(self) -> dict[str, float]:
         assert isinstance(self.ops, World)
         return self.ops.periodic_done
@@ -417,8 +379,6 @@ def failure(kind: str, now: float) -> quota_failure.Failure:
 
 
 def events(world: World) -> dict[str, Callable[[World], None]]:
-    """次の点検までに起こりうる出来事。1回に1つだけ起こす。  pyfltr: allow-comment"""
-
     def finish(session_id: str, status: str, quota: str | None = None) -> Callable[[World], None]:
         def act(target: World) -> None:
             session = target.sessions[session_id]
@@ -446,7 +406,6 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
     if world.state is not None and world.state.launch_wait_candidates is not None and not world.other_candidate:
         found["他エンジンの候補が復帰"] = restore_candidate
     if not any(entry["row"]["session_id"] == "worker" for entry in world.entries):
-        # 失敗はすぐに起こし、正常な終了は期限まで他の契機を待つ。  # pyfltr: allow-comment
         found["担当の失敗"] = worker("failed")
         found["担当の正常な終了"] = worker("completed")
     for session_id, session in world.sessions.items():

@@ -1,5 +1,3 @@
-"""atk wi parserの契約を検証する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -71,7 +69,6 @@ class TestMutationTargetRepoParserOption:
         ],
     )
     def test_accepts_target_repo(self, top_command: str, subcommand: str, argv_tail: list[str]) -> None:
-        """6種のmutation系サブコマンドすべてが`--target-repo`を受理する。"""
         parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args([top_command, subcommand, "--target-repo", "github.com/foo/bar", *argv_tail])
         expected = "github.com/foo/bar" if subcommand == "edit" else ["github.com/foo/bar"]
@@ -159,7 +156,6 @@ def test_repeatable_wi_filters_preserve_all_values() -> None:
 
 @pytest.mark.parametrize("subcommand", ("adopt", "reject", "rm"))
 def test_note_and_note_file_are_mutually_exclusive(subcommand: str) -> None:
-    """3つの状態変更コマンドは文字列メモとファイルメモの併用を構文解析時に拒否する。"""
     parser = atk._build_parser()  # noqa: SLF001
 
     with pytest.raises(SystemExit) as exc_info:
@@ -180,7 +176,6 @@ def test_note_file_preserves_utf8_text(tmp_path: pathlib.Path, monkeypatch: pyte
         atk.main(["wi", "adopt", "entry.md", "--note-file", str(note_file)], home=tmp_path)
 
     assert exc_info.value.code == 0
-    # 2行目以降は同じ項目に収まるよう字下げする。  # pyfltr: allow-comment
     assert '- メモ: 1行目\n  "引用"と`backtick`と$記号\n' in entry.read_text(encoding="utf-8")
     assert _wi_entries.entry_state_of(entry) == "adopted"
 
@@ -191,7 +186,6 @@ def test_note_file_read_error_precedes_environment_changes(
     invalid_bytes: bytes | None,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """存在しないまたはUTF-8でないメモはprivate-notesの準備前に拒否する。"""
     note_file = tmp_path / "note.txt"
     if invalid_bytes is not None:
         note_file.write_bytes(invalid_bytes)
@@ -214,7 +208,6 @@ def test_note_file_rejects_relative_path_before_environment_changes(
     tmp_path: pathlib.Path,
     subcommand: str,
 ) -> None:
-    """相対メモパスはprivate-notesの準備前に3コマンドで拒否する。"""
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", subcommand, "entry.md", "--note-file=note.txt"], home=tmp_path)
 

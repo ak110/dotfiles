@@ -1,5 +1,3 @@
-"""監視の開始・再接続と画面からの読み取りを分けて確かめる。  pyfltr: allow-comment"""
-
 import asyncio
 import json
 import pathlib
@@ -229,7 +227,6 @@ async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeyp
     await store.start()
     try:
         await store.get("watched").ready.wait()
-        # 同じ間隔の観測が4回進む間に、見る人のいない観測は進まない。  pyfltr: allow-comment
         while calls["always"] < 4:
             await asyncio.sleep(0.01)
         assert calls["watched"] == 1
@@ -237,7 +234,6 @@ async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeyp
         while calls["watched"] < 3:
             await asyncio.sleep(0.01)
         subscribers.clear()
-        # 始まっていた観測が終わるまで待ってから数える。  pyfltr: allow-comment
         settled = calls["always"] + 2
         while calls["always"] < settled:
             await asyncio.sleep(0.01)

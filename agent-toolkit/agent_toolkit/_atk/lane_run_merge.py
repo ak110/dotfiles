@@ -1,6 +1,7 @@
-"""`lane-run`がそのまま取り込めるマージ用AWIを選び、採用メモを組む。  pyfltr: allow-comment
+"""`lane-run`がそのまま取り込めるマージ用AWIを選び、採用メモを組む。
 
 外す条件の根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ _EVIDENCE_HEADING = re.compile(r"^## +(.*(?:検証|レビュー|原因分析).*?
 
 
 class _Excluded(ValueError):
-    """取り込まずに担当へ渡す理由。  pyfltr: allow-comment"""
+    pass
 
 
 class Candidate(typing.TypedDict):
@@ -91,10 +92,6 @@ def select(
     base_branch: str,
     verify_merge: Callable[[str, str], object],
 ) -> Selection:
-    """項目ごとに取り込めるかを確かめ、取り込むcommitと、外した理由に分ける。
-
-    `verify_merge`は`atk wi verify-merge`を実行し、成功しなければ`ValueError`を送出する。  pyfltr: allow-comment
-    """
     included: list[Candidate] = []
     excluded: list[Exclusion] = []
     missing = lane_merge_groups.missing(private_notes.default_private_notes(), texts)
@@ -116,7 +113,6 @@ def select(
     traced = {
         item["wi"]: lane_deferred.wi_commits(worktree, f"refs/heads/{base_branch}", item["head"]).keys() for item in included
     }
-    # 外した項目を含む項目を外すと、それを含む別の項目も外れうるため、増えなくなるまで繰り返す。  pyfltr: allow-comment
     while mixed := {
         item["wi"]: carried for item in included if (carried := traced[item["wi"]] & {left["wi"] for left in excluded})
     }:
@@ -128,7 +124,6 @@ def select(
 
 
 def excluded_text(selection: Selection) -> str:
-    """外した項目と理由を、報告の要約へ足す1文で返す。なければ空。  pyfltr: allow-comment"""
     if not (excluded := selection["excluded"]):
         return ""
     return f"外した{len(excluded)}件: " + "、".join(f"{item['wi']}（{item['reason']}）" for item in excluded)

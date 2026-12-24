@@ -162,7 +162,6 @@ def test_partial_batch_finishes_with_gaps_and_reclaims_relocated_bundle(tmp_path
     sweep_time = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=8)
 
     def execute(args):
-        # モデルだけを代用し、準備・報告保存・finish・同期検収・範囲確定は実装を通す。
         manifest = session_review.read(pathlib.Path(args.batch_manifest))
         manifests.append(manifest)
         assert len(manifest["prepared"]) == 2

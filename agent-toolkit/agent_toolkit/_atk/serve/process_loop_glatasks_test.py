@@ -1,8 +1,3 @@
-"""「GLATasks連携」が、表示中の場所に依らず公開担当の場所のCLIだけを動かすこと。  pyfltr: allow-comment
-
-実際の`atk`は起動しない。
-"""
-
 from __future__ import annotations
 
 import pathlib
@@ -90,7 +85,6 @@ async def test_the_publishing_place_here_runs_its_own_cli(
 async def test_another_publishing_place_is_operated_by_its_helper(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cli: _Cli
 ) -> None:
-    """同じ名前を名乗る別のOSの場所と、公開担当でない場所は動かさない。  pyfltr: allow-comment"""
     monkeypatch.setattr(publisher, "registered", lambda: [_FAR])
     context = _context(tmp_path, remote_hosts=["other", "windows", "wsl"])
     skipped = [_peer(context, "other", "ms@other", "Linux"), _peer(context, "windows", "aki@far", "Windows")]

@@ -1,9 +1,3 @@
-"""担当の今のturnの区分（`Phase`）を、それぞれの呼び出し元がどう扱うかを1つの表で確かめる。  pyfltr: allow-comment
-
-「終わったか」は用途ごとに受け入れる区分が違う。
-どれかの呼び出し元で区分を1つでも変えると、その行が失敗する。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -251,7 +245,6 @@ def _commit_guard(scene: _Scene) -> object:
 
 
 _ORDER = tuple(_CASES)
-# 列は RUNNING・RESUMING・ENDED・INFERRED_END・EXPIRED・STOPPED・MISSING・UNREADABLE の順。  pyfltr: allow-comment
 _TABLE: dict[str, tuple[_Observe, tuple[object, ...]]] = {
     "待機: 返却済みの待機表明を続ける": (_continuation, (False, False, True, True, False, False, False, False)),
     "待機: 登録だけの対象を外す": (_wait_target, (False, False, True, True, True, True, True, False)),

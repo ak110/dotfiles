@@ -1,5 +1,3 @@
-"""候補のCI全体を統合の時だけ動かし、手元の検査の失敗では動かさないことを確かめる。  pyfltr: allow-comment"""
-
 import pathlib
 
 import ci_candidate

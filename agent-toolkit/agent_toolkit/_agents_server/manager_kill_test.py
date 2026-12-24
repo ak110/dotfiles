@@ -1,8 +1,5 @@
-"""`_agents_server/manager.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import pathlib
 from types import SimpleNamespace
@@ -97,7 +94,6 @@ async def test_concurrent_kill_requests_share_one_backend_request(tmp_path: path
 
 @pytest.mark.asyncio
 async def test_kill_lock_wait_respects_positive_timeout(tmp_path: pathlib.Path) -> None:
-    """正のtimeoutはturn制御ロックの取得待ちにも適用する。"""
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
         manager.sessions[session.session_id] = session
@@ -128,7 +124,6 @@ async def test_send_message_rejects_non_positive_timeout(timeout: float, tmp_pat
 
 @pytest.mark.asyncio
 async def test_kill_rejects_negative_timeout_with_default_hint(tmp_path: pathlib.Path) -> None:
-    """killの負のtimeoutは、引数を省略すれば待機上限を270秒とすることを次の操作で示す。"""
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
         manager.sessions[session.session_id] = session
@@ -145,7 +140,6 @@ async def test_kill_timeout_zero_bounds_turn_control_lock_wait(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """killのtimeout=0でも中断要求配送前のロック待ちを有限時間で打ち切る。"""
     monkeypatch.setattr(server_manager, "DEFAULT_SEND_MESSAGE_TIMEOUT", 0.01, raising=False)
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
@@ -197,7 +191,6 @@ async def test_kill_timeout_zero_bounds_interrupt_delivery(
 
 @pytest.mark.asyncio
 async def test_send_message_timeout_covers_turn_control_lock(tmp_path: pathlib.Path) -> None:
-    """継続要求のtimeoutはturn制御ロックの取得を含む操作全体へ適用する。"""
     async with (
         server_manager.AgentsServerManager() as manager,
         claude_backend.ClaudeServerManager(manager.sessions, manager._condition) as backend,
@@ -237,7 +230,6 @@ async def test_kill_restores_state_when_delivery_budget_expires_before_backend(
     kill_deadline_clock: SimpleNamespace,
     timeout: float,
 ) -> None:
-    """配送前の処理で待機時間の上限に達した入力は、backendへ到達せず、状態が元へ戻ることを検証する。"""
     monkeypatch.setattr(server_manager, "DEFAULT_SEND_MESSAGE_TIMEOUT", 0.01)
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
@@ -261,7 +253,6 @@ async def test_kill_restores_state_when_delivery_budget_expires_before_backend(
 
 @pytest.mark.asyncio
 async def test_kill_timeout_before_codex_turn_id_reports_not_delivered(tmp_path: pathlib.Path) -> None:
-    """Codexのturn_idの待機が上限を超えた場合は、中断要求を未配送として報告する。"""
     async with _manager_with_fake("codex") as (manager, backend):
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         manager.sessions[session.session_id] = session
@@ -279,7 +270,6 @@ async def test_expired_session_kill_returns_success_response(
     model_type: str | None,
     tmp_path: pathlib.Path,
 ) -> None:
-    """保持期限切れsessionへのkillは中断対象が無い成功応答を返す。"""
     async with _manager_with_fake(engine) as (manager, backend):
         session = state.SessionState("expired", str(tmp_path), engine=engine, model_type=model_type)
         _complete(session)
@@ -297,10 +287,6 @@ async def test_expired_session_kill_returns_success_response(
 
 @pytest.mark.asyncio
 async def test_kill_terminates_running_claude_session_without_owner_task(tmp_path: pathlib.Path) -> None:
-    """所有タスクも残留CLIもない実行中Claude担当をkillでinterrupted終端し、list/show終了済みとstop受理を確認する。
-
-    pyfltr: allow-comment
-    """
     async with (
         server_manager.AgentsServerManager() as manager,
         claude_backend.ClaudeServerManager(manager.sessions, manager._condition) as backend,
@@ -308,7 +294,6 @@ async def test_kill_terminates_running_claude_session_without_owner_task(tmp_pat
         install_backend(manager, "claude", backend)
         session = state.SessionState("claude-ownerless", str(tmp_path), engine="claude")
         manager.sessions[session.session_id] = session
-        # _channels にも _residual_processes にも無い状態を再現する。  # pyfltr: allow-comment
         assert session.session_id not in backend._channels
         assert session.session_id not in backend._residual_processes
 

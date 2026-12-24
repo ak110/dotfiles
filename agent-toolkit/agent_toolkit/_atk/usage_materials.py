@@ -1,5 +1,3 @@
-"""利用枠の配分を判断する材料（設定・残量・上限・需要・モデル一覧）を集める。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -38,11 +36,7 @@ CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
 PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
 
 _DEPLETED_CREDITS_SECONDS = 6 * 3600
-"""残高不足（402）を観測した特典を外す時間。
-
-残高不足は入金まで直らないため、期間配分の見直しの時刻とは切り離して長く外す。
-入金してから使えるようになるまでの遅れの上限でもある。  pyfltr: allow-comment
-"""
+"""残高不足は入金まで直らないため、期間配分の見直しの時刻とは切り離して長く外す。 pyfltr: allow-comment(判断の理由)"""
 
 
 def setting_sources() -> dict[str, str]:
@@ -240,10 +234,6 @@ def review_materials(
     snapshot: allocation.Snapshot,
     inputs: tuple[dict[str, model_catalog.Catalog | None], list[allocation.ModelObservation]] | None = None,
 ) -> allocation.Materials:
-    """見直しの契機になる値を集める。  pyfltr: allow-comment
-
-    手動の利用の履歴、全体のモデル一覧、5時間枠の切り替わりは、通常の利用で動き続けるため含めない。
-    """
     now = time.time()
     facts: dict[str, str | None] = {
         "permissions": _fact([_steady_permission(row) for row in snapshot.permissions]),
@@ -272,7 +262,6 @@ def review_materials(
 
 
 def _steady_permission(row: allocation.Permission) -> dict[str, object]:
-    """仮計上で変わるGeminiの従量課金の接続を除いて、許可を表す。  pyfltr: allow-comment"""
     fields = row.model_dump(mode="json")
     if row.account.account.product == "agy":
         fields["connection_refs"] = [kind for kind in row.connection_refs if kind != "payg"]
@@ -280,11 +269,9 @@ def _steady_permission(row: allocation.Permission) -> dict[str, object]:
 
 
 def _gemini_payg_left() -> bool:
-    """起動と終了のたびに増減する仮計上を除いて、Geminiの従量課金を使えるかを返す。  pyfltr: allow-comment"""
     if not config_resolution.resolve_mutable_setting("gemini_payg_api_key"):
         return False
     status = config_resolution.payg_budget_status("gemini")
-    # 仮計上は、それを除けば許可される時だけ状態に入る。  # pyfltr: allow-comment
     return (status.allowed or status.reserved_usd > 0) and not payg_spending.default().exhausted(status)
 
 
@@ -293,7 +280,6 @@ def _fact(value: object) -> str:
 
 
 def _usable_models(row: allocation.ModelObservation, catalog: model_catalog.Catalog | None) -> str | None:
-    """工程の既定の系列のうち、この接続で使えるモデルを返す。一覧を取得できていなければ`None`。  pyfltr: allow-comment"""
     defaults = {
         (engine, model)
         for value in config_settings.MODEL_DEFAULTS.values()
@@ -324,7 +310,6 @@ def _window_materials(now: float) -> dict[str, allocation.WindowMaterial]:
 
 
 def _wallet_materials(snapshot: allocation.Snapshot, now: float) -> dict[str, allocation.WindowMaterial]:
-    """上限のある従量課金の週予算を、週の枠と同じ形にする。  pyfltr: allow-comment"""
     found = {}
     for engine, status in wallet_rows(snapshot).items():
         if status.unlimited or not status.budget_usd:
@@ -481,10 +466,6 @@ def active_wi_rows() -> list[dict[str, str | None]] | None:
 
 
 def codex_weekly_end(account: str, now: float | None = None) -> float | None:
-    """今のCodexアカウントで観測した週の窓の解除予定を返す。  pyfltr: allow-comment
-
-    別のアカウントか未観測、解除予定が過去なら`None`。
-    """
     current = time.time() if now is None else now
     if config_resolution.current_account("codex") != f"codex:{account}":
         return None

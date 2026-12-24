@@ -1,8 +1,5 @@
-"""Claudeの初期化診断とCLIプロセスの観測。"""
-
 from __future__ import annotations
 
-# Codexだけを使う場合はClaude Agent SDKを読み込まない。
 import asyncio
 import datetime
 import logging
@@ -26,7 +23,6 @@ _INITIALIZATION_MESSAGE_LIMIT = 20
 _INITIALIZATION_MESSAGE_SUMMARY_LIMIT_CHARS = 200
 
 
-# 委譲先CLIの診断ログを置く場所と、自動削除の対象を決める保持世代数。
 _DEBUG_LOG_DIR_NAME = "delegate-debug"
 
 
@@ -51,10 +47,11 @@ class _PublicDiagnostic(TypedDict):
 
 
 class _InitializationDiagnostic:
-    """Claude SDK初期化の到達段階と、件数と長さに上限を設けた観測値を保持する。  pyfltr: allow-comment
+    """Claude SDK初期化の到達段階と、件数と長さに上限を設けた観測値を保持する。
 
     初期化の上限に達した時の診断へ、受信したメッセージを識別できる要約と委譲先が起動した子プロセスの一覧を含める。
     型別の件数だけではどのメッセージで止まったかを区別できず、入れ子起動したサーバープロセスの残留も観測できないためである。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self) -> None:
@@ -125,11 +122,6 @@ def _message_summary(message: Any) -> str:
 
 
 def _describe_child_processes(pid: int | None) -> list[str]:
-    """委譲先プロセスが起動した子プロセスをPIDと実行ファイル名で列挙する。
-
-    `/proc`を持たない実行環境や、列挙の途中で終了したプロセスでは、その分を空として扱う。
-    診断の付随情報であり、取得できないことを初期化の失敗として扱わない。pyfltr: allow-comment
-    """
     if pid is None:
         return []
     children: list[str] = []
@@ -204,11 +196,6 @@ def _prepare_debug_file(launch_kind: LaunchKind) -> pathlib.Path | None:
 
 
 def rename_debug_file_for_session(debug_file: pathlib.Path, session_id: str, launch_kind: LaunchKind) -> pathlib.Path:
-    """診断ログの名前がsession識別子を持つ形へ改名し、確定後の絶対パスを返す。
-
-    委譲先CLIが対象ファイルを開いたまま改名する。改名できない実行環境では元の名前を保ち、
-    session識別子との対応は終了時の結果の`debugFile`から解決する。
-    """
     stamp = debug_file.name.split("-", 1)[0]
     renamed = debug_file.with_name(f"{stamp}-{session_id}-{launch_kind}.log")
     try:

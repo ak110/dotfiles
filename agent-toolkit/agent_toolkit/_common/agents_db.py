@@ -1,20 +1,6 @@
-"""1担当1プロセス（runner）で動く担当の状態を持つ、ホストに1つのDB。  pyfltr: allow-comment
-
-担当の状態・依頼・結果の置き場所はこのDBだけで、登録簿や状態ファイルへは写さない。
-担当のプロセスが生きているかは、runnerが保持するOSのロックで判定する。プロセスが終わればOSが必ず放すため、
-PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
-
-`agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
-例外は、引き受けのない起動の取り下げ（`withdraw`）と、終わった担当への追送（`post`）・交代（`request_replacement`）で、
-次のrunnerの始め方（`retry_at`と版。交代では呼出元と結果の届け先も）を決める列である。
-終わった会話の担当の引き取り（`take_over`）は、runnerが書かない所有者・起動元・親の列だけを替える。
-ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
-トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
-
-担当が動いているかは`phase`、受け取りを待つものが残るかは`awaited`だけが答える。
-レーン、hook、画面、WIの着手は、登録簿の形で受け取る`session_registry`か、一覧の`launched`を通して同じ答えを使う。
-
-読み取りと判定は`agents_db_reads`、接続と表の形は`agents_db_storage`に置く。使う側は、どれもこのモジュールの名前で呼ぶ。
+"""担当のプロセスが生きているかは、runnerが保持するOSのロックで判定する。
+プロセスが終わればOSが必ず放すため、PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -167,11 +153,8 @@ __all__ = [
 ]
 
 AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
-"""runnerが担当のCLIへ、担当自身のIDを渡す環境変数。子の起動と通知の宛先に使う。  pyfltr: allow-comment"""
 RUN_ENV = "AGENT_TOOLKIT_RUNNER_RUN"
-"""runnerの1回の実行の識別子。落ちたrunnerが残したプロセスを見分ける印に使う。  pyfltr: allow-comment"""
 WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
-"""DBに残さない資格情報を、起動した側がrunnerへ直接渡す環境変数。JSONの名前と値。  pyfltr: allow-comment"""
 REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close", "effort")
 REPORTS: tuple[Kind, ...] = ("result", "notice")
 
@@ -182,10 +165,10 @@ def new_agent_id() -> str:
 
 @contextlib.contextmanager
 def _unsynced(connection: sqlite3.Connection) -> Generator[None]:
-    """ディスクへの同期を待たない`transaction`。  pyfltr: allow-comment
+    """ディスクへの同期を待たない`transaction`。
 
     同期は書き込みの順番を握ったまま待つ。動作中の担当が数秒ごとに書く分まで同期すると、ディスクの混んだホストで順番が
-    回らなくなり、ほかのプロセスが待ち切れずに`database is locked`で失敗する。
+    回らなくなり、ほかのプロセスが待ち切れずに`database is locked`で失敗する。 pyfltr: allow-comment(判断の理由)
     """
     previous = connection.execute("PRAGMA synchronous").fetchone()[0]
     connection.execute("PRAGMA synchronous=NORMAL")
@@ -211,7 +194,6 @@ def create(
     row: Mapping[str, Any],
     steward_after: float | None = None,
 ) -> int:
-    """担当と最初の依頼を足す。`steward_after`は、起動した側がrunnerを始める時に、常駐が待つ時刻。  pyfltr: allow-comment"""
     with transaction(connection):
         moment = now()
         connection.execute(
@@ -244,7 +226,6 @@ def adopt(
     row: Mapping[str, Any],
     **columns: str | None,
 ) -> str:
-    """別の仕組みで終わった会話を、終わった担当として足す。先に足してあれば、その担当のIDを返す。  pyfltr: allow-comment"""
     with transaction(connection):
         if (existing := agent_of_conversation(connection, conversation)) is not None:
             return existing["id"]
@@ -296,12 +277,6 @@ def post(
     plugin_root: str | None = None,
     resend: bool = False,
 ) -> int | None:
-    """依頼を1行足す。同じ`dedup_key`の、未配送と確定していない依頼があれば足さず、その番号を返す。  pyfltr: allow-comment
-
-    `resend`は、結果不明の依頼が会話の記録にないと確かめた時に、未配送と同じに扱う。
-    破棄した担当か、ない担当なら、足さずにNoneを返す。
-    `plugin_root`は、終わった担当を起動した時の版が扱えない依頼を足す時に、代わりに動かす版とする。
-    """
     with transaction(connection):
         selected = agent(connection, agent_id)
         if selected is None or selected["state"] == "closed":
@@ -312,7 +287,6 @@ def post(
                 undelivered = {"not_delivered", *(["unconfirmed"] if resend else [])}
                 if agents_replies.sent_mark(previous) not in undelivered:
                     return previous["id"]
-                # 渡らなかった追送だけは、同じ配送IDで送り直せるようにする。  # pyfltr: allow-comment
                 connection.execute("UPDATE messages SET dedup_key=NULL WHERE id=?", (previous["id"],))
         if steward_after is not None and selected["state"] == "done":
             connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
@@ -322,7 +296,6 @@ def post(
 
 
 def submission_key(request_id: str) -> str:
-    """受け付けた交代を、要求IDから引く鍵を作る。起動は、要求IDから決まる担当のIDで引く。  pyfltr: allow-comment"""
     return f"submission:{request_id}"
 
 
@@ -340,11 +313,6 @@ def request_replacement(
     steward_after: float | None = None,
     dedup_key: str | None = None,
 ) -> int | None:
-    """終わった担当へ、会話を新しいものへ替える依頼を足す。動作中か、残りの依頼がある担当ならNoneを返す。  pyfltr: allow-comment
-
-    新しい会話は頼んだ側の版と環境で始め、結果も頼んだ側へ届ける。`caller`がNoneなら、起動した時の環境を使う。
-    依頼には、交代が失敗した時に戻す前の会話の状態も残す。
-    """
     with transaction(connection):
         selected = agent(connection, agent_id)
         if selected is None or selected["state"] != "done" or open_requests(connection, agent_id):
@@ -390,11 +358,6 @@ def take_over(
     launcher: str | None,
     parent_id: str | None,
 ) -> list[str] | None:
-    """終わった会話が起動した担当の、所有と結果の届け先を替える。担当の実行は止めない。  pyfltr: allow-comment
-
-    runnerはこの4列を書かず、結果は届け先を持たないので、受け取っていない結果も新しい届け先へ届く。
-    呼び出し側が終わりを確かめた後に前任が追送で動き出していれば、替えずにNoneを返す。
-    """
     with transaction(connection):
         taken = launched_by(connection, launchers, agent_id, successor=parent_id)
         parents = [agent(connection, parent) for parent in {row["parent_id"] for row in taken} - {None}]
@@ -408,10 +371,6 @@ def take_over(
 
 
 def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None:
-    """破棄と同じトランザクションで残りの依頼に返答し、受け取る相手のない依頼を残さない。  pyfltr: allow-comment
-
-    中断と破棄は、担当が止まって目的を果たしたので、成功として返す。
-    """
     refusal = {"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}
     stopped = {"status": "interrupted", "kill_requested": True}
     _answer(
@@ -421,7 +380,6 @@ def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None
 
 
 def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str) -> sqlite3.Row | None:
-    """ロックを持つrunnerが、する仕事の残る担当だけを引き受ける。仕事がなければNoneを返す。  pyfltr: allow-comment"""
     with transaction(connection):
         selected = agent(connection, agent_id)
         if selected is None or selected["state"] == "closed" or not has_work(connection, selected):
@@ -431,13 +389,11 @@ def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str) -> sql
 
 
 def end_run(connection: sqlite3.Connection, agent_id: str) -> None:
-    """最後まで進んだ実行の印を消し、次のrunnerに残りのプロセスを止めさせない。  pyfltr: allow-comment"""
     with transaction(connection):
         connection.execute("UPDATE agents SET run_id=NULL WHERE id=?", (agent_id,))
 
 
 def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, Any]) -> bool:
-    """引き受けたrunnerのない起動を、`error`を理由に取り下げる。引き受けた後なら何もせず偽を返す。  pyfltr: allow-comment"""
     with transaction(connection):
         withdrawn = connection.execute(
             "UPDATE agents SET state='closed', updated_at=? WHERE id=? AND run_id IS NULL AND state='starting'",
@@ -451,13 +407,11 @@ def withdraw(connection: sqlite3.Connection, agent_id: str, error: Mapping[str, 
 
 
 def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> None:
-    """エンジンへ送る前に記録し、送った後に落ちた依頼を次のrunnerが見分けられるようにする。  pyfltr: allow-comment"""
     with transaction(connection):
         connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
 
 
 type Answers = Mapping[int, Mapping[str, Any]]
-"""依頼の番号ごとの返答。  pyfltr: allow-comment"""
 
 
 def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
@@ -466,7 +420,6 @@ def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[st
 
 
 def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
-    """未処理の依頼に、受け付けた旨だけを返す。既に返答があれば、書かずに偽を返す。  pyfltr: allow-comment"""
     with transaction(connection):
         return bool(
             connection.execute(
@@ -477,7 +430,6 @@ def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mappi
 
 
 def stopped_after(connection: sqlite3.Connection, request: sqlite3.Row) -> bool:
-    """依頼の後、返答までの間に中断か破棄を頼まれたかを返す。  pyfltr: allow-comment"""
     return (
         connection.execute(
             "SELECT 1 FROM messages WHERE agent_id=? AND id>? AND created_at<=? AND kind IN ('interrupt','close') LIMIT 1",
@@ -492,10 +444,10 @@ def _notify(connection: sqlite3.Connection, agent_id: str, text: str, **marks: b
 
 
 def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
-    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment
+    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。
 
     送った側が行を読んで結果を確かめる追送（`watched`）は、動作中の担当へ届けたと答えた後に失った時だけ知らせる。
-    送った側は、届いたと読んだ行を確かめ直さない。
+    送った側は、届いたと読んだ行を確かめ直さない。 pyfltr: allow-comment(判断の理由)
     """
     request = message(connection, message_id)
     if request["kind"] != "send" or request["response"] is None:
@@ -509,9 +461,10 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
 
 
 def _report_failed_opening(connection: sqlite3.Connection, request: sqlite3.Row, error: Mapping[str, Any] | None) -> None:
-    """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。  pyfltr: allow-comment
+    """応答を待たずに受け付けた起動と交代の失敗を、頼んだ側の待機で届く通知にする。
 
     止める依頼が残る時と、破棄に伴って断った時は、止めた側へ終わりを返すので知らせない。
+    pyfltr: allow-comment(判断の理由)
     """
     if request["kind"] not in OPENINGS or error is None or error.get("type") == "Closed":
         return
@@ -544,13 +497,6 @@ def update(
     synced: bool = True,
     **columns: Any,
 ) -> None:
-    """状態と、その状態を前提にする返答を1回で確定する。  pyfltr: allow-comment
-
-    別々に書くと、間で止まった時に返答と違う状態が残る。
-    `opening`は、`conv_id`の会話を始めた依頼の番号である。
-    `synced`を偽にすると、ディスクへの同期を待たない。ほかのプロセスからはすぐ見え、このプロセスが落ちても残るが、
-    電源断では失われうるため、次の保存で置き換わる進み具合だけに使う。
-    """
     allowed = {"state", "conv_id", "resume", "row", "engine_pid", "engine_start", "retry_at", "fail_count", "caller"}
     if unknown := columns.keys() - allowed:
         raise ValueError(f"agentsにない列: {sorted(unknown)}")
@@ -572,7 +518,6 @@ def update(
 
 
 def _remember_conversation(connection: sqlite3.Connection, agent_id: str, conversation: str, opening: int | None) -> None:
-    """会話のIDから担当を引けるよう、替わった前の会話も残す。  pyfltr: allow-comment"""
     previous = agent(connection, agent_id)
     assert previous is not None
     connection.executemany(
@@ -591,10 +536,6 @@ def finish_turn(
     state: State = "done",
     answers: Answers | None = None,
 ) -> None:
-    """turnの終わりと結果と返答を1回で確定する。同じturnの結果は1行しか作らない。  pyfltr: allow-comment
-
-    `result`がNoneの時は、中断した側へ既に返した結果として、起動した側へ改めて届けない。
-    """
     with transaction(connection):
         connection.execute(
             "UPDATE agents SET state=?, row=?, engine_pid=NULL, engine_start=NULL, retry_at=NULL, fail_count=0,"
@@ -609,14 +550,12 @@ def finish_turn(
 
 
 def add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
-    """次のturnが始まった後に分かった、前のturnの結果を足す。  pyfltr: allow-comment"""
     with transaction(connection):
         _add_result(connection, agent_id, turn_seq, result)
 
 
 def _add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
     key = f"result:{agent_id}:{turn_seq}"
-    # turnの番号は会話ごとに1から始まるため、替えた後の会話では会話のIDを足して区別する。  # pyfltr: allow-comment
     current = connection.execute(
         "SELECT conv_id FROM agents WHERE id=? AND EXISTS("
         "SELECT 1 FROM conversations WHERE agent_id=agents.id AND conv_id<>agents.conv_id)",
@@ -639,7 +578,6 @@ def consume(connection: sqlite3.Connection, message_ids: Iterable[int]) -> None:
 
 
 def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None) -> None:
-    """終わってから保持期間を過ぎた担当を、依頼と結果ごと消す。  pyfltr: allow-comment"""
     limit = (datetime.datetime.now().astimezone() - RETENTION).isoformat()
     with transaction(connection):
         removed = [
@@ -653,7 +591,6 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
             connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
     for row in removed:
-        # IDは使い回さないため、行を消した後のロックファイルを使うプロセスはいない。  # pyfltr: allow-comment
         files = [_lock_path(lock_name(row["id"]), state_root)]
         if row["conv_id"] is not None:
             files += [event_log_path(row["conv_id"], engine, state_root) for engine in ("agy", "opencode")]

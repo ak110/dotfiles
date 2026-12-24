@@ -65,7 +65,6 @@ done
         if stage == "push":
             script = script.with_name("pre-push")
         else:
-            # git 2.56は、更新するrefがないfetchでもこのhookを空の入力で呼ぶ。  pyfltr: allow-comment
             wait = 'test "$1" = prepared && test -n "$(cat)" || exit 0\n' + wait
         script.parent.mkdir(exist_ok=True)
         script.write_text("#!/bin/sh\n" + wait, encoding="utf-8", newline="\n")
@@ -94,7 +93,6 @@ done
 def test_stop_and_restart_periodic_sync(
     tmp_path: pathlib.Path, stage: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """別セッションで起動したGitとその子孫を停止し、同じcloneで送受信をやり直す。  pyfltr: allow-comment"""
     if os.name != "posix" and stage in {"prepared", "push", "shallow", "partial"}:
         pytest.skip("GitのSIGTERMによる中断はPOSIXだけが対象")
     notes, remote = _repositories(tmp_path, fast_forward=stage == "write-ff")

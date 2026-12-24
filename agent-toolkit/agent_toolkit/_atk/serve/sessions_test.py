@@ -216,7 +216,6 @@ async def test_remote_failure_logs_stderr_without_exposing_reason(
 async def test_long_stderr_keeps_the_tail_in_the_log(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """標準エラー出力が上限を超える場合、失敗の直接原因が現れる末尾側を残して切り詰める。"""
     head = "先頭の行" * sessions.STDERR_EXCERPT_MAX_CHARS
     stderr = f"{head}\n末尾の理由\n".encode()
     monkeypatch.setattr(_atk_serve_remote, "run_ssh", _failed_ssh(2, stderr))
@@ -243,14 +242,12 @@ async def test_host_status_reports_connection_state(tmp_path: pathlib.Path) -> N
 
 @pytest.mark.asyncio
 async def test_remote_call_falls_back_to_single_ssh(tmp_path: pathlib.Path) -> None:
-    """常駐RPCが未接続・失敗・エラー応答の場合は単発SSHへ切り替える。"""
     runner, calls = _runner_returning({"ok": True, "entries": []})
     context = _context(tmp_path, remote_hosts=["remote-host"], ssh_runner=runner)
 
     disconnected = _FakeRpcClient(connected=False, response={"ok": True, "entries": []})
     context.state.clients["remote-host"] = typing.cast(typing.Any, disconnected)
     assert await sessions._remote_call(context, "remote-host", "list", {}) == {"ok": True, "entries": []}
-    # RPCが例外で失敗。
     context.state.clients["remote-host"] = typing.cast(
         typing.Any, _FakeRpcClient(connected=True, response=RuntimeError("切断"))
     )
@@ -418,7 +415,6 @@ async def test_remote_change_notifications_are_relayed_to_subscribers(tmp_path: 
 
     await client._read_events(stream)
 
-    # 接続し直すまでの変更は届いていないため、記録の更新より先に一覧を取り直させる。  pyfltr: allow-comment
     assert json.loads(queue.get_nowait()) == {"type": "refresh"}
     assert json.loads(queue.get_nowait()) == {
         "type": "record",
@@ -438,11 +434,6 @@ async def test_remote_change_notifications_are_relayed_to_subscribers(tmp_path: 
 async def test_run_does_not_reconnect_when_cancelled_during_cleanup(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """常駐SSHが停止処理と同時に終了しても、停止処理のキャンセルで再接続せずに終わる。
-
-    プロセスグループ全体へSIGTERMが届くと、子のSSHが先に終了して後始末へ入ったタスクへ停止処理のキャンセルが届く。
-    後始末の待機がキャンセルを吸収したまま再接続すると、新しいSSHの出力を待ち続けてatk serveの停止が完了しない。
-    """
     started: list[tuple[typing.Any, ...]] = []
     fake_exec = serve_remote_support.disconnecting_resident_ssh(tmp_path / "cleanup.release", started)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)

@@ -271,7 +271,6 @@ def test_uv_no_candidate_reasons(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
 def test_uv_root_scripts_and_safe_embedding(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, location: str) -> None:
     target = tmp_path / "target"
     target.mkdir()
-    # POSIXだけが受理するファイル名はOS境界を分け、Windowsでも引用符を検証する。
     name = "uv ' $ cache" if os.name == "nt" else "uv ' $ `;\ncache"
     root = target / name
     root.mkdir()

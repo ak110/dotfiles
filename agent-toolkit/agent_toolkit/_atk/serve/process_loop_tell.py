@@ -1,10 +1,8 @@
-"""process-loop画面から、依頼文を`atk wi process-loop tell`と同じ伝言としてオーケストレーターへ送る。
-
-伝言はprivate-notesの共有の受付へ書いてpushし、どのホストのスーパーバイザーも取得して届けるため、
-スーパーバイザーの動くホストへ中継せず、serveのホストのprivate-notesへ直接書く。
+"""伝言はprivate-notesの共有の受付へ書いてpushし、どのホストのスーパーバイザーも取得して届けるため、スーパーバイザーの動
+くホストへ中継せず、serveのホストのprivate-notesへ直接書く。
 `tell`のCLIを起動せず、CLIと同じ`tell_record`と`message_box`の部品で記録を作って保存する。
-CLIが委譲先の会話からの実行を拒否する判定は、エージェントがユーザーの指示を装うのを防ぐもので、
-画面の依頼文はユーザー自身の入力のため、この経路には当てない。  pyfltr: allow-comment
+CLIが委譲先の会話からの実行を拒否する判定は、エージェントがユーザーの指示を装うのを防ぐもので、画面の依頼文はユーザー
+自身の入力のため、この経路には当てない。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -25,7 +23,7 @@ _IDENT_PREFIX = "msg-"
 
 
 class TellError(Exception):
-    """伝言を受け付けなかった理由。画面へそのまま示す。  pyfltr: allow-comment"""
+    pass
 
 
 def _require_notes(private_notes: pathlib.Path) -> None:
@@ -46,7 +44,6 @@ def _post(private_notes: pathlib.Path, record: message_box.Message | str) -> dic
 
 
 def tell(private_notes: pathlib.Path, text: str, *, keep: bool, to: str | None = None) -> dict[str, typing.Any]:
-    """依頼文をユーザーの指示の欄に入れ、送信の時刻を発話の時刻とした伝言を保存してpushする。  pyfltr: allow-comment"""
     if not text.strip():
         raise TellError("依頼文が空です")
     if len(text) > process_loop_intervene.MAX_TEXT_CHARS:
@@ -57,7 +54,6 @@ def tell(private_notes: pathlib.Path, text: str, *, keep: bool, to: str | None =
 
 
 def release(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any]:
-    """解除まで続けて守る指示を解除する伝言を保存してpushする。  pyfltr: allow-comment"""
     if not ident.startswith(_IDENT_PREFIX):
         raise TellError("伝言のIDではありません")
     _require_notes(private_notes)
@@ -65,7 +61,6 @@ def release(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any]:
 
 
 def status(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any] | None:
-    """`tell --status`と同じく取得し直した受付で、伝言の配達の状態を返す。受付になければNone。  pyfltr: allow-comment"""
     seen = message_box.status(private_notes, ident)
     if seen.record is None:
         return None

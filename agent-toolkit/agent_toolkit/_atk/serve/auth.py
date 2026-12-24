@@ -1,9 +1,3 @@
-"""`atk serve`のパスキーによるログイン（`atk config`の`serve_auth`）。  pyfltr: allow-comment
-
-ログインの確認は、暗号化した通信を復号した後のASGIの1か所で全ての要求へ掛ける。
-後から足した経路も書き足さずに対象になり、開いたままの更新通知も、有効にした時やログアウトした時に止まる。
-"""
-
 import asyncio
 import collections.abc
 import html
@@ -35,7 +29,6 @@ _PUBLIC_PATHS = frozenset(
         versions.IDENTITY_PATH,
         LOGIN_OPTIONS_PATH,
         LOGIN_PATH,
-        # ログイン画面が読み込む資産。ユーザーのデータを含まない。  pyfltr: allow-comment
         "/static/login.js",
         "/static/passkey.js",
         "/static/app.css",
@@ -45,14 +38,11 @@ _PUBLIC_PATHS = frozenset(
 _ATTEMPT_SECONDS = 5 * 60
 _ATTEMPT_LIMIT = 256
 _RECENT_SECONDS = 5 * 60
-"""パスキーの登録と削除に、直前の確認を求める時間。置き忘れたブラウザーから鍵を足されるのを防ぐ。  pyfltr: allow-comment"""
 
 _CROSS_SITE = {"error": "別のサイトからは操作できません。atk serveの画面を直接開いて操作してください。"}
 _NO_EMBEDDING = (b"content-security-policy", b"frame-ancestors 'none'")
-"""ほかのサイトがこの画面を枠に埋め込み、ユーザーに気付かれずに押させることを防ぐ。  pyfltr: allow-comment"""
 
 _OUTER_ORIGIN = "atk_serve.outer_origin"
-"""最も外側の要求の`Origin`を、復号した後の判定へ渡すscopeのキー。  pyfltr: allow-comment"""
 
 _LOGIN_REQUIRED = {
     "error": "ログインが必要です。別のタブでこの画面を開いてログインすると、入力を残したまま続けられます。",
@@ -89,12 +79,12 @@ def _cookie(record: auth_store.Record, token: str, *, secure: bool) -> str:
 
 
 class SiteGuard:
-    """別のサイトの画面からの更新と、別のサイトの枠への埋め込みを断る。  pyfltr: allow-comment
-
-    CookieのSameSiteは同じサイトの別のホスト・ポートを区別しないため、ログインの有無によらず確かめる。
-    暗号化した通信では、別のサイトのフォーム送信もService Workerが同じサイトの要求として送り直し、ログインのCookieが付く。
+    """CookieのSameSiteは同じサイトの別のホスト・ポートを区別しないため、ログインの有無によらず確かめる。
+    暗号化した通信では、別のサイトのフォーム送信もService Workerが同じサイトの要求として送り直し、ログインの
+    Cookieが付く。
     送信元は復号した後の`Origin`に残るため、自分の画面の送信元を示す外側の`Origin`と比べる。
-    画面の応答ヘッダーも内側だけにある。このため、最も外側と、復号した後の両方へ置く。
+    画面の応答ヘッダーも内側だけにある。
+    このため、最も外側と、復号した後の両方へ置く。 pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(self, inner: typing.Any) -> None:
@@ -125,15 +115,12 @@ class SiteGuard:
 
 
 class Gate:
-    """`serve_auth`が有効な間、ログインしていない要求をアプリへ渡さない。  pyfltr: allow-comment"""
-
     def __init__(self, inner: typing.Any, hostname: str) -> None:
         self._inner = inner
         self.hostname = hostname
         self._enabled = auth_store.enabled()
 
     def enabled(self) -> bool:
-        """設定を要求ごとに読み、再起動なしで切り替える。設定ファイルを読めない間は直前の値を保つ。  pyfltr: allow-comment"""
         try:
             self._enabled = auth_store.enabled()
         except (OSError, ValueError) as error:
@@ -185,7 +172,6 @@ class Gate:
                 message = {**message, "headers": headers}
             elif streaming and not self._allowed(scope):
                 await send({"type": "http.response.body", "body": b"", "more_body": False})
-                # 購読の処理を、ブラウザーが切断した時と同じ経路で片付けさせる。  pyfltr: allow-comment
                 raise asyncio.CancelledError
             await send(message)
 
@@ -289,8 +275,6 @@ class _Attempt(typing.NamedTuple):
 
 
 class _Attempts:
-    """発行したchallengeを目的・ホスト名と組にして持ち、期限内に1回だけ使わせる。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self._items: dict[str, _Attempt] = {}
 
@@ -351,7 +335,7 @@ def _finish_login(attempt: _Attempt, credential: dict[str, typing.Any], replaces
 
 
 class _ConfirmationRequired(Exception):
-    """パスキーを足すか消す前に、直前の確認が要る。  pyfltr: allow-comment"""
+    pass
 
 
 def _finish_registration(
@@ -392,10 +376,8 @@ def register(app: quart.Quart, gate: Gate) -> None:
         return _session_token(typing.cast(dict[str, typing.Any], quart.request.scope), record) if record else None
 
     def confirm(record: auth_store.Record) -> None:
-        """ログインが有効なら、要求した人が直前に確認を済ませたことを確かめる。  pyfltr: allow-comment
-
-        有効にする操作は保存のロックの中で行うため、保存の前に同じロックの中で呼ぶ。
-        要求の最初に確かめるだけでは、本文を待つ間に有効になった後も保存してしまう。
+        """要求の最初に確かめるだけでは、本文を待つ間に有効になった後も保存してしまう。
+        pyfltr: allow-comment(判断の理由)
         """
         session = current_session()
         if not gate.enabled():
@@ -439,7 +421,6 @@ def register(app: quart.Quart, gate: Gate) -> None:
             raise WebInputError(
                 f"このURLのホスト名（{name}）に登録したパスキーはありません", next_action="登録した時のホスト名のURLで開く"
             )
-        # 同じlocalhostで開く別のホストのパスキーを候補に並べないよう、このホストの登録だけを渡す。  pyfltr: allow-comment
         options, state = server.authenticate_begin(
             _descriptors(passkeys), user_verification=fido2.webauthn.UserVerificationRequirement.REQUIRED
         )

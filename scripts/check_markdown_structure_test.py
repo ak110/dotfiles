@@ -1,5 +1,3 @@
-"""Markdown構造検査の公開CLI契約を確認する。"""
-
 import pathlib
 import subprocess
 import sys

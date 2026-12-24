@@ -1,5 +1,3 @@
-"""失敗結果の固定文字列による、親子集約を行わない記録照会。"""
-
 from __future__ import annotations
 
 import argparse
@@ -91,7 +89,6 @@ def failure_calls(collected: list[_CollectedRecord], events: list[dict[str, Any]
 
 
 def scan_failures(args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
-    """候補ファイルだけを解析し、指定窓内の失敗呼び出しを記録別に返す。"""
     root = Path(args.scan_claude_projects or args.scan_codex_history)
     if not root.is_absolute() or not root.is_dir():
         raise ValueError("走査対象は実在する絶対ディレクトリで指定する")

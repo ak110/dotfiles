@@ -1,4 +1,4 @@
-"""スーパーバイザーが期日に動かす定期の仕事のコマンド。  pyfltr: allow-comment
+"""スーパーバイザーが期日に動かす定期の仕事のコマンド。
 
 スーパーバイザーが仕事ごとに子プロセスで起動し（`runner.AgentsOperations.start_command`）、結果を1つのJSONファイルへ書く。
 見るのは既存のコマンドの終了コードと、処置の対象の件数が0かどうかだけで、何を選びどう直すかはオーケストレーターが決める。
@@ -51,27 +51,21 @@ lazy from agent_toolkit._atk.loop import lane_presence
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
-"""`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
 _LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "integration_phase")
-"""レーンの一覧のうち、片付けの判断を変えうる項目。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
 _UPDATE_OUTPUTS = 10
-"""所要時間と警告を前の回と比べるために残す、`update-dotfiles`の出力の数。  pyfltr: allow-comment"""
 _WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
 _PROJECT_ROW = re.compile(r"^\| `(~/[^`]+)` \|", re.MULTILINE)
 _PROJECT_LIST = re.compile(r"^#+ プロジェクト一覧|^- `(?:[A-Za-z]:\\|~/|/)", re.MULTILINE)
-"""姉妹プロジェクトの記述がある印（表の見出しか、パスの箇条書き）。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class Context:
     directory: pathlib.Path
-    """スーパーバイザーの記録のディレクトリ（`process-loop/supervisor`）。  pyfltr: allow-comment"""
     supervisor_id: str
     since: float
-    """前回の実施の時刻。  pyfltr: allow-comment"""
     now: float
     notes: pathlib.Path
 
@@ -82,8 +76,6 @@ class Context:
 
 @dataclasses.dataclass
 class _Report:
-    """照会の出力と、オーケストレーターへ渡す理由。理由がなければ渡さない。  pyfltr: allow-comment"""
-
     reasons: list[str] = dataclasses.field(default_factory=list)
     outputs: list[str] = dataclasses.field(default_factory=list)
 
@@ -105,7 +97,6 @@ def _failure(args: list[str], result: subprocess.CompletedProcess[str]) -> str:
 
 
 def _save_update_output(context: Context, result: dotfiles_update.UpdateResult, log: str) -> str:
-    """実行した更新の出力を保存し、今回と前の回の所要時間とファイルを、読む担当へ渡す形で返す。  pyfltr: allow-comment"""
     directory = context.directory / "commands"
     directory.mkdir(parents=True, exist_ok=True)
     previous = sorted(directory.glob("dotfiles-output-*.txt"), reverse=True)
@@ -130,7 +121,6 @@ def _dotfiles_update(context: Context) -> CommandResult:
     if not (repo / ".git").exists():
         return CommandResult(False)
     mismatch = context.directory / "commands" / "dotfiles-mismatch"
-    # 更新が成功しても稼働版が一致しない候補は、更新とサービスの再起動を繰り返さない。  # pyfltr: allow-comment
     attempted = set(mismatch.read_text(encoding="utf-8").split()) if mismatch.exists() else set()
     matched = context.directory / "commands" / "dotfiles-matched"
     applied = matched.read_text(encoding="utf-8").strip() if matched.exists() else None
@@ -172,10 +162,6 @@ def _git_text(worktree: pathlib.Path, *args: str) -> str | None:
 
 
 def _published_refs() -> dict[str, tuple[pathlib.Path, str]]:
-    """この場所が公開を担当するリポジトリの、`<リポジトリ>:<系統>`ごとの作業ツリーと系統のブランチ。  pyfltr: allow-comment
-
-    公開担当が別の場所のリポジトリは、その場所が未公開の変更と公開を確かめる。
-    """
     refs = {}
     for repo, item in publication_scope.repositories().items():
         if not publication_scope.responsible(repo):
@@ -188,10 +174,6 @@ def _published_refs() -> dict[str, tuple[pathlib.Path, str]]:
 
 
 def unpublished_refs() -> tuple[list[tuple[str, str]], dict[str, bool]]:
-    """この場所が公開を担当する系統の、未pushのcommitがある系統と件数、および照会できない系統とupstreamの設定の有無。
-
-    pyfltr: allow-comment
-    """
     ahead_refs: list[tuple[str, str]] = []
     unknown: dict[str, bool] = {}
     for name, (worktree, branch) in _published_refs().items():
@@ -236,11 +218,11 @@ def _publication(context: Context) -> CommandResult:
     result = report.result()
     if failed or not result.handoff:
         return result
-    # 公開の記録の本文は、オーケストレーターが判断を書き足すたびに変わるため、比べる対象に入れない。  # pyfltr: allow-comment
+    # 公開の記録の本文は、オーケストレーターが判断を書き足すたびに変わるため、比べる対象に入れない。
+    # pyfltr: allow-comment(判断の理由)
     subject = {
         "publishers": sorted(str(publisher.cwd) for publisher in publishers),
         "unpublished": sorted(unpublished),
-        # 点検の間に公開が済んで同じ件数の別の変更が入っても、変化と分かるようにする。  # pyfltr: allow-comment
         "heads": {name: _git_text(worktree, "rev-parse", f"refs/heads/{branch}") for name, (worktree, branch) in refs.items()},
         "unfinished": sorted(map(str, unfinished)),
         "lanes": sorted([str(row.get(name)) for name in _LANE_SUBJECT] for row in left),
@@ -249,7 +231,6 @@ def _publication(context: Context) -> CommandResult:
 
 
 def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tuple[list[str], list[str]]:
-    """前回の実施の後に期限を迎えた項目と、根拠も再確認の回数もない冷却期限の項目。  pyfltr: allow-comment"""
     expired, unfounded = [], []
     for row in entries:
         if row.state != wi_constants.WI_STATE_INBOX or not (value := row.metadata.get("cooldown_until")):
@@ -305,7 +286,6 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
 
 
 def _count_adoptions(context: Context, counts: dict[str, int | None], *, revision: str = "HEAD") -> int | None:
-    """直近3時間の採用件数と内訳を、参考値として伝言へ渡す。  pyfltr: allow-comment"""
     window = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
     counts["処理量"] = None if window is None else window["adopted_regular"]
     if window is not None:
@@ -348,7 +328,6 @@ def _queue(context: Context) -> CommandResult:
         attention = [row for row in observed["attention"] if row["kind"] not in _PUBLICATION_ISSUES]
         counts["要対応"] = len(attention)
         counts["観測期限"] = sum(row["kind"] == "observation_deadline" for row in attention)
-        # 委譲の記録の不足はオーケストレーターの操作で解けず、担当の有無はレーンの登録で判定済み。  # pyfltr: allow-comment
         unconfirmed = [row for row in observed["unconfirmed"] if row.get("source") != "sessions"]
         for label, rows in (("要対応", attention), ("未確認", unconfirmed)):
             if rows:
@@ -387,7 +366,6 @@ def _queue(context: Context) -> CommandResult:
     startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
     if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)
-    # 別ホストの所有の照合に失敗しても、`atk status --pull`が同期したキューの観測は正しい。  # pyfltr: allow-comment
     confirmed = not status.returncode
     observed = queue.get("merge_wait_entries") if confirmed else None
     state = state_file.read(context.directory)
@@ -408,10 +386,6 @@ def _queue(context: Context) -> CommandResult:
 
 
 def _happened(context: Context, since: float) -> str | None:
-    """`since`の後に、採用・公開・着手・停止のどれかがあればその種類。確かめられなければその旨。
-
-    採用と公開は全部の場所の分を公開担当の場所だけが数え、着手と停止はこの場所の分だけを数える。  pyfltr: allow-comment
-    """
     if publication_scope.publishing_place():
         history = snapshot.history(context.notes, context.now)
         if history is None:
@@ -474,10 +448,6 @@ def _glatasks(context: Context) -> CommandResult:
 
 
 def _siblings(home: pathlib.Path) -> set[pathlib.Path]:
-    """追従AWIが別に届く姉妹プロジェクトの作業ツリー。  pyfltr: allow-comment
-
-    姉妹プロジェクトの記述がないホストでは空とし、記述があるのに作業ツリーを読めなければ例外にする。
-    """
     text = (home / ".claude/rules/myprojects.md").read_text(encoding="utf-8")
     rows = _PROJECT_ROW.findall(text)
     if not rows and _PROJECT_LIST.search(text):
@@ -486,7 +456,6 @@ def _siblings(home: pathlib.Path) -> set[pathlib.Path]:
 
 
 def _unchecked(ids: list[str], record: Mapping[str, Any], today: str, answered: Callable[[str], bool]) -> list[str]:
-    """未記録の項目と、保留の再確認日を過ぎたか質問のUWIに回答があった項目。  pyfltr: allow-comment"""
     found = []
     for ident in ids:
         item = record.get(ident)
@@ -520,10 +489,6 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
 
 
 def _share_followup_records(notes: pathlib.Path, legacy: pathlib.Path, report: _Report) -> set[str]:
-    """共有の受付と同じprivate-notesを取得し、手元の旧い確認記録にだけある項目と確認日が新しい項目を共有の記録へ移す。
-
-    手元の旧い記録は変えない。読めない記録は共有の記録へ混ぜず、理由を示してファイル名を返す。  pyfltr: allow-comment
-    """
     shared = notes / FOLLOWUP_RECORDS
     unreadable: set[str] = set()
     with wi_sync.DEFAULT_STORAGE.mutation(notes) as mutation:
@@ -619,7 +584,6 @@ COMMANDS: dict[str, Callable[[Context], CommandResult]] = {
 
 
 def execute(key: str, context: Context) -> CommandResult:
-    """仕事を終わりまで進める。想定外の失敗も、オーケストレーターへ渡す結果にする。  pyfltr: allow-comment"""
     try:
         return COMMANDS[key](context)
     except Exception as error:  # noqa: BLE001  # 失敗を結果として届けるため
@@ -634,9 +598,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--since", type=float, required=True)
     parser.add_argument("--result", type=pathlib.Path, required=True)
     args = parser.parse_args(argv)
-    # 起動のために足した配布rootの`PYTHONPATH`を戻し、更新などの子に今の版を読ませない。  # pyfltr: allow-comment
     inherited_venv.strip_inherited_venv(os.environ)
-    # 結果と標準エラーは`commands/`のファイルへそのまま残るため、外部の出力が含む秘匿値をここで伏せる。  # pyfltr: allow-comment
     try:
         if scope := os.environ.get(service_distribution.SCOPE_ENV):
             children.pin_service_scope(scope)

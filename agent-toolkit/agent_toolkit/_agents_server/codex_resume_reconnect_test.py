@@ -1,5 +1,3 @@
-"""終了済みCodex担当の保持接続が失効していた時の再開を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,8 +21,6 @@ _SESSION = "thread-saved"
 
 
 class _StaleClient(FakeCodexClient):
-    """閉じたことを示さないまま、書き込む前の検査で失敗する保持接続。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         super().__init__()
         self.attempted: list[str] = []
@@ -42,8 +38,6 @@ class _StaleClient(FakeCodexClient):
 
 
 class _LostAfterSendClient(FakeCodexClient):
-    """`turn/start`を送出した後に応答を失う接続。  pyfltr: allow-comment"""
-
     async def request(
         self,
         method: str,
@@ -126,7 +120,6 @@ async def test_retained_session_reports_an_unsent_turn_start(monkeypatch: pytest
 async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retained: bool
 ) -> None:
-    """保持接続が送出前に失敗した時は、新しい接続で同じ会話を再開し、指示を1回だけ届ける。  pyfltr: allow-comment"""
     held, fresh = _StaleClient(), FakeCodexClient()
     manager, response = await _resume(monkeypatch, tmp_path, held, [fresh], retained=retained)
     try:
@@ -141,7 +134,6 @@ async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_onc
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_reconnect_failure_before_send_allows_a_resend(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """やり直した接続も送出前に失敗した時は1回だけで止め、未配送として再送を受け付ける。  pyfltr: allow-comment"""
     held, retry, recovered = _StaleClient(), _StaleClient(), FakeCodexClient()
     manager, response = await _resume(monkeypatch, tmp_path, held, [retry, recovered])
     try:
@@ -164,7 +156,6 @@ async def test_reconnect_failure_before_send_allows_a_resend(monkeypatch: pytest
 async def test_response_lost_after_send_is_not_retried_or_resent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """送出後に応答を失った時は接続を作り直さず、結果不明として再送を止める。  pyfltr: allow-comment"""
     held = _LostAfterSendClient()
     manager, response = await _resume(monkeypatch, tmp_path, held, [])
     try:

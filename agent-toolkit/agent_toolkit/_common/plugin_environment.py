@@ -1,9 +1,4 @@
-"""配布物へ書き込まず、CLI・hook・MCPが同じ配布バージョンの依存環境を使う起動条件を解決する。
-
-依存導入前にscripts/launch.pyが使うため、標準ライブラリだけに依存する。
-環境の指定はuv子プロセスに限り、Bashや対象リポジトリのuvへ永続化しない。
-実行依存は`DEPENDENCY_SCRIPT`のインラインメタデータ（PEP 723）が宣言し、隣の`.lock`が固定する。
-"""
+"""依存導入前にscripts/launch.pyが使うため、標準ライブラリだけに依存する。 pyfltr: allow-comment(判断の理由)"""
 
 import errno
 import hashlib
@@ -32,7 +27,6 @@ lazy from agent_toolkit._common import plugin_manifest, shell_tokens, windows_po
 
 RUNTIME_DATA_ENV = "AGENT_TOOLKIT_RUNTIME_DATA"
 RUNTIME_ENVIRONMENT_ENV = inherited_venv.PLUGIN_RUNTIME_ENVIRONMENT_KEY
-# 実行依存を宣言するスクリプトの配布root相対パス。uvの`--script`で同期し、固定内容は同名に`.lock`を付けたファイルに置く。
 DEPENDENCY_SCRIPT = Path("scripts/launch.py")
 _READY_FILE = ".agent-toolkit-dependencies-ready"
 _PREPARE_LOCK_TIMEOUT = 300.0
@@ -43,10 +37,8 @@ _WINDOWS_MACHINES = {"win-amd64": "AMD64", "win-arm64": "ARM64", "win32": "x86"}
 
 
 def runtime_data(environment: Mapping[str, str]) -> Path:
-    """明示指定を優先し、次にOSのユーザーデータ領域、書き込めない場合はホストのplugin dataを使う。
-
-    端末・Claude Code・Codexと導入後のウォームアップが同じ配布バージョンの環境を共用できるよう、
-    ホストごとに異なるplugin dataはユーザーデータ領域へ書き込めない場合だけ使う。
+    """端末・Claude Code・Codexと導入後のウォームアップが同じ配布バージョンの環境を共用できるよう、ホストごとに異なる
+    plugin dataはユーザーデータ領域へ書き込めない場合だけ使う。 pyfltr: allow-comment(判断の理由)
     """
     if value := environment.get(RUNTIME_DATA_ENV):
         return Path(value).expanduser().resolve()
@@ -75,11 +67,8 @@ def _writable_directory(path: Path) -> bool:
 
 
 def base_python(python_executable: Path | None = None) -> Path:
-    """仮想環境の実行ファイルを、環境を作ったPython本体へ正規化する。
-
-    シンボリックリンクで作られた仮想環境は、リンクの解決だけで本体へ届く。
-    解決後も仮想環境の中に残る実行ファイル（複製で作られた環境）だけ、`pyvenv.cfg`から本体を探す。
-    `home`には別のPythonバージョンを指す`python`が置かれることがあるため、バージョン番号を含む名前を同名より先に探す。
+    """`home`には別のPythonバージョンを指す`python`が置かれることがあるため、バージョン番号を含む名前を同名より
+    先に探す。 pyfltr: allow-comment(外部制約)
     """
     executable = python_executable or Path(sys.executable)
     seen: set[Path] = set()
@@ -95,7 +84,7 @@ def base_python(python_executable: Path | None = None) -> Path:
             if separator:
                 settings.setdefault(key.strip(), value.strip())
         # 標準の`venv`は`executable`と`version`、uvは`version_info`を書く。
-        # Windowsでvenvから作ると`executable`もvenvを指すため、本体まで解決を続ける。
+        # Windowsでvenvから作ると`executable`もvenvを指すため、本体まで解決を続ける。 pyfltr: allow-comment(外部制約)
         candidates = [Path(settings["executable"])] if settings.get("executable") else []
         if home := settings.get("home"):
             version = (settings.get("version_info") or settings.get("version") or "").split(".")
@@ -114,10 +103,8 @@ def dependency_lock(root: Path) -> Path:
 
 
 def project_environment(root: Path, environment: Mapping[str, str], *, python_executable: Path | None = None) -> Path:
-    """依存解決とPython実行条件が一致する実行だけが共有する環境を返す。
-
-    lockfileは依存宣言（manifest）と解決オプションも記録し、同期は宣言との一致を`--locked`で確かめるため、
-    lockfileの内容だけで依存構成を識別する。
+    """lockfileは依存宣言（manifest）と解決オプションも記録し、同期は宣言との一致を`--locked`で確かめるため、lockfileの
+    内容だけで依存構成を識別する。 pyfltr: allow-comment(判断の理由)
     """
     return _current_environment(dependency_digest(root.resolve()), environment, python_executable)
 
@@ -126,7 +113,7 @@ def _current_environment(digest: str, environment: Mapping[str, str], python_exe
     payload = {
         "lock": digest,
         # 作業ディレクトリの仮想環境と共有環境自身は、同じPython本体の別パスとして現れる。
-        # 呼び出し元の文脈によらず同じ共有環境を得るため、Python本体だけで識別する。
+        # 呼び出し元の文脈によらず同じ共有環境を得るため、Python本体だけで識別する。 pyfltr: allow-comment(判断の理由)
         "python": str(base_python(python_executable)),
         "platform": {"os": sys.platform, "machine": _machine()},
     }
@@ -134,11 +121,9 @@ def _current_environment(digest: str, environment: Mapping[str, str], python_exe
 
 
 def _machine() -> str:
-    """共有環境を識別するアーキテクチャを、環境変数とOSへの照会に依らずに返す。  pyfltr: allow-comment
-
-    Windowsの`platform.machine()`はWMIへ照会し、失敗すると`PROCESSOR_ARCHITECTURE`の値を使う。
-    照会の成否と、起動経路ごとに渡る環境変数の違いで値が変わるため、Windowsでは実行中のPythonのビルド対象を使い、
-    従来の`platform.machine()`と同じ表記へ対応付けて既存の共有環境の識別を保つ。
+    """Windowsの`platform.machine()`はWMIへ照会し、失敗すると`PROCESSOR_ARCHITECTURE`の値を使う。
+    照会の成否と、起動経路ごとに渡る環境変数の違いで値が変わるため、Windowsでは実行中のPythonのビルド対象を使い、従来
+    の`platform.machine()`と同じ表記へ対応付けて既存の共有環境の識別を保つ。 pyfltr: allow-comment(外部制約)
     """
     if sys.platform == "win32":
         name = sysconfig.get_platform()
@@ -156,7 +141,7 @@ def legacy_project_environment(root: Path, environment: Mapping[str, str], *, py
     """依存の固定内容が`uv.lock`だった旧形式の版が使う共有環境を返す。
 
     現行のキーでは旧形式の版の環境を特定できないため、Claude CodeかCodexの登録が旧形式の版を指す間は、
-    回収の側がこのキーで照合して環境を残す。  pyfltr: allow-comment
+    回収の側がこのキーで照合して環境を残す。 pyfltr: allow-comment(判断の理由)
     """
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     project = data.get("project", {})
@@ -204,7 +189,6 @@ def registered_roots(target: Path) -> dict[Path, str]:
 
 
 def register_source(root: Path, target: Path, environment: Mapping[str, str], *, python_executable: Path) -> None:
-    """準備ロックの内側でのみ、更新器が確認した配布元を永続化する。"""
     roots = registered_roots(target)
     root = root.resolve(strict=True)
     digest = dependency_digest(root)
@@ -260,7 +244,6 @@ def direct_environment(root: Path, environment: Mapping[str, str], *, selected: 
 
 @contextmanager
 def prepare_lock(environment: Path) -> Generator[None]:
-    """OSファイルロックで同一共有環境のprepareを直列化する。"""
     lock = environment.with_name(environment.name + ".prepare-lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a+b") as stream:
@@ -272,7 +255,6 @@ def prepare_lock(environment: Path) -> Generator[None]:
 
 
 def _lock_file(stream: BinaryIO, lock: Path) -> None:
-    """既知の競合だけを有限時間待機して排他ロックを取得する。"""
     deadline = time.monotonic() + _PREPARE_LOCK_TIMEOUT
     stream.seek(0)
     if os.name == "nt":
@@ -297,7 +279,6 @@ def _lock_file(stream: BinaryIO, lock: Path) -> None:
 
 
 def _wait_for_prepare_lock(lock: Path, deadline: float, error: OSError) -> None:
-    """ロック待機の上限を一箇所で判定し、競合以外を隠さない。"""
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError(
@@ -319,7 +300,6 @@ def _unlock_file(stream: BinaryIO) -> None:
 
 
 def publish_prepared_environment(root: Path, environment: Mapping[str, str], *, selected: Path | None = None) -> Path:
-    """最終パスの同期完了をready markerの原子的配置で公開する。"""
     target = project_environment(root, environment) if selected is None else selected
     atomic_write(target / _READY_FILE, "ready\n")
     record_source(root, target)
@@ -327,7 +307,6 @@ def publish_prepared_environment(root: Path, environment: Mapping[str, str], *, 
 
 
 def record_source(root: Path, target: Path) -> None:
-    """prepareの排他下で、同じ実体を共有する配布rootとバージョンの対応を残す。"""
     try:
         _record_source(root, target)
     except (OSError, ValueError, TypeError) as error:
@@ -365,7 +344,6 @@ def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str
 
 
 def claude_exports(scripts: str, data: str) -> str:
-    """Bashツールの前置きの`export`行。引数はシェルの語の表記で、試行の回収もこの形で照合する。  pyfltr: allow-comment"""
     return f'\nexport PATH={scripts}:"$PATH"\nexport {RUNTIME_DATA_ENV}={data}\n'
 
 
@@ -375,7 +353,7 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
     root = root.resolve()
     scripts = shlex.quote(str(root / "scripts"))
     if os.name == "nt":
-        # BashのPATHではドライブのコロンも区切りになるため、Git Bashの表記へ変換する。
+        # BashのPATHではドライブのコロンも区切りになるため、Git Bashの表記へ変換する。 pyfltr: allow-comment(外部制約)
         scripts = f'"$(cygpath -u {scripts})"'
     exports = claude_exports(scripts, shlex.quote(str(runtime_data(environment))))
     if (root / "agent_toolkit/_hooks/git_commit_msg.py").is_file():
@@ -395,7 +373,7 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
         output.write(exports)
     if not _SESSION_START_ENV_FILE.fullmatch(path.name):
         return
-    # Claudeは同じ会話の断片を名前順に読むため、後ろの断片にも新しい値を残す。  # pyfltr: allow-comment
+    # Claudeは同じ会話の断片を名前順に読むため、後ろの断片にも新しい値を残す。 pyfltr: allow-comment(外部制約)
     for sibling in path.parent.iterdir():
         if (
             sibling.name > path.name
@@ -408,7 +386,6 @@ def persist_claude_environment(root: Path, environment: Mapping[str, str]) -> No
 
 
 def launcher_command(root: Path, *, windows: bool | None = None) -> tuple[str, str]:
-    """配布物の`atk`の起動部分と、そのシェルでの引数の注意を返す。pyfltr: allow-comment"""
     is_windows = os.name == "nt" if windows is None else windows
     scripts = root / "scripts"
     argument_note = ""
@@ -434,7 +411,6 @@ def cli_instructions(root: Path, *, windows: bool | None = None) -> str:
     command, argument_note = launcher_command(root, windows=is_windows)
     version_note = "CLIはこの配布物と、そのバージョンの依存環境を使う。"
     if not is_windows and shutil.which(shell_tokens.ATK_POSIX):
-        # 会話のPATHの先頭にこの配布物がある。版ごとのパスを示すと、接続先でも同じ形を探させる。  pyfltr: allow-comment
         command = shell_tokens.ATK_POSIX
         version_note = "SSHの接続先でも`atk`で呼び、`releases/`の下の版は選ばない。"
     shell = "Windows PowerShell 5.1で" if is_windows else ""

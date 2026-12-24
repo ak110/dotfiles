@@ -1,5 +1,3 @@
-"""証拠抽出の`--hook-notices`照会（`session_evidence_hook_notices.py`）を、`session_review_evidence.py`の起動で検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -202,7 +200,6 @@ def test_query_event_is_a_stable_problem_locator(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """既存照会結果の同じ位置から統計、警告、hook通知および詳細を再取得する。"""
     transcript = _write_transcript(
         tmp_path,
         [
@@ -801,7 +798,6 @@ def test_result_only_block_notice(tmp_path: pathlib.Path, capsys: pytest.Capture
 
 
 def test_parallel_rejected_notices_keep_occurrences(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """同じ呼出の独立した並列遮断はそれぞれ数え、fulfilled本文は数えない。"""
     body = '<agent-toolkit-auto-inserted source="response-language" kind="block">英語主体と判定</agent-toolkit-auto-inserted>'
     results = [{"result": {"status": "rejected", "reason": f"Command blocked by PreToolUse hook: {body}"}} for _ in range(2)]
     results.append({"result": {"status": "fulfilled", "reason": f"Command blocked by PreToolUse hook: {body}"}})

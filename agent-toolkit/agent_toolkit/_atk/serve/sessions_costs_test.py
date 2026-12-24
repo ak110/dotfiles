@@ -20,7 +20,6 @@ from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex
 
 
 def test_cost_warmer_preserves_unreclaimed_owner_before_restarting(tmp_path, monkeypatch):
-    """回収未確認は所有対象を保持して再試行し、解消するまで新workerを開始しない。"""
     subject = sessions._session_costs
     owned = typing.cast(typing.Any, object())
     failure = subject._process_tree.ReclaimError(["fixture-owned"], [owned], context="fixture")
@@ -78,7 +77,6 @@ def test_cost_warmer_warns_only_when_worker_was_not_asked_to_stop(tmp_path, monk
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.asyncio
 async def test_local_watch_stop_retains_unreclaimed_cost_worker(tmp_path, monkeypatch, asynchronous):
-    """同期・非同期の停止は回収未確認の所有を残し、同じ対象の再試行が成功してから解放する。"""
     subject = sessions._session_costs
     failure = subject._process_tree.ReclaimError(["fixture-owned"], [], context="fixture", unresolved=["not confirmed"])
     context = _context(tmp_path)
@@ -292,10 +290,6 @@ def test_cost_warmer_stops_after_worker_exit_and_restarts_on_next_request(
 def test_cost_warmer_survives_worker_start_failure_and_restarts_on_next_request(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """別プロセスを起動できなければ警告して背景の算出を止め、次の走査で起動し直して算出する。
-
-    起動の失敗（プロセス数やファイル記述子の上限）で背景のスレッドが終わると、次の`request`でも再開しないためである。
-    """
     record = _claude_record(tmp_path)
     old_ns = time.time_ns() - 10_000_000_000
     os.utime(record, ns=(old_ns, old_ns))

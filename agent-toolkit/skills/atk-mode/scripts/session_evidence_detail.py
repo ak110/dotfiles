@@ -51,16 +51,13 @@ def _entry_detail_events(
     full_message_text: bool = False,
     codex: bool = False,
 ) -> list[dict[str, Any]]:
-    """1エントリの詳細を、tool_use・tool_resultのブロック単位で整形する。
-
-    クリップの上限はエントリ全体で共有し、ブロックの出現順に予算を配分する。
+    """クリップの上限はエントリ全体で共有し、ブロックの出現順に予算を配分する。
     予算超過で省略が生じたエントリは、そのエントリの全イベントへ`omitted`を付ける。
-    予算が尽きた後の本文は空文字列となるため、この標識がなければ
-    空の出力が元から空だったのか省略の結果なのかを判別できない。
-    各イベントは元エントリの`timestamp`を持ち、区間境界の時刻を元記録を読み直さずに確定できるようにする。
-
+    予算が尽きた後の本文は空文字列となるため、この標識がなければ空の出力が元から空だったのか省略の結果なのか
+    を判別できない。
     `full_message_text`では、ユーザーとアシスタントの発話本文（送信本文を含む）を予算の外で切り詰めずに先頭へ返す。
     会話の流れは長い発話の先頭と末尾だけを載せて記録位置を添えるため、その位置の照会で全文へ到達できる必要がある。
+    pyfltr: allow-comment(判断の理由)
     """
     budget = _DetailBudget(limit)
     timestamp = _entry_timestamp(entry)
@@ -133,7 +130,6 @@ def _entry_detail_events(
 
 
 def _codex_detail_events(line: int, entry: dict[str, Any], budget: _DetailBudget) -> list[dict[str, Any]]:
-    """既知のCodex入力・結果・実行項目を、detailの役割別フィールドへ変換する。"""
     payload = entry.get("payload")
     if not isinstance(payload, dict):
         return []
@@ -250,11 +246,8 @@ def _persisted_result(result: Any) -> Any:
 
 
 def _tool_result_body(block: dict[str, Any], entry: dict[str, Any]) -> str:
-    """tool_resultブロックの実体本文を取得する。
-
-    大きなツール出力は退避先ファイルへ移され、message側のcontentには退避通知だけが残る。
-    この形態ではmessage側から実際の出力を取得できないため、
-    同エントリのツール実行結果が持つ標準出力・標準エラー（保存先が実在すればその内容）を本文とする。
+    """大きなツール出力は退避先ファイルへ移され、message側のcontentには退避通知だけが残る。
+    pyfltr: allow-comment(外部制約)
     """
     body = "\n".join(_text_blocks(block.get("content")))
     if body.strip() and not body.lstrip().startswith(PERSISTED_OUTPUT_PREFIX):
@@ -290,20 +283,11 @@ def _clip_event_body(event: dict[str, Any], budget: _DetailBudget) -> dict[str, 
 
 
 def _entry_texts(entry: dict[str, Any]) -> list[str]:
-    """runtimeを問わず、1エントリの検索対象テキストを出現順に取得する。
-
-    エントリの構造を再帰的にたどり、文字列値をすべて集める。
-    メッセージ本文・tool_use入力・tool_result本文・ツール実行結果の生出力に加え、
-    hook通知が入る`attachment`配下のような未知のフィールドも対象となる。
-    既知フィールドを列挙する方式は、通知の格納先が増えるたびに新しい格納先が検索対象にならないため採らない。
-    `_METADATA_KEYS`の値は本文を持たない管理用の値（識別子・時刻・形式名・実行環境）であり、
-    走査しても一致を増やすだけとなるため除外する。
-    除外の可否は、値を保持するフィールドの構造上の役割で判定する。
-    エントリ・`message`・`payload`・`item`・各ブロックのようなプロトコル構造は、
-    深さを問わず区分値と識別子を保持するため除外の対象とする。
-    `input`・`output`・`arguments`・`prompt`のような自由形式の本文フィールドでは、
-    `mode`・`status`のような汎用語のキーがユーザーの入力そのものを保持するため、
-    その内部のキーを除外しない。
+    """既知フィールドを列挙する方式は、通知の格納先が増えるたびに新しい格納先が検索対象にならないため採らない。
+    エントリ・`message`・`payload`・`item`・各ブロックのようなプロトコル構造は、深さを問わず区分値と識別子を保持する
+    ため除外の対象とする。
+    `input`・`output`・`arguments`・`prompt`のような自由形式の本文フィールドでは、`mode`・`status`のような汎用語のキ
+    ーがユーザーの入力そのものを保持するため、その内部のキーを除外しない。 pyfltr: allow-comment(判断の理由)
     """
     texts: list[str] = []
     _collect_texts(entry, texts)
@@ -316,10 +300,6 @@ def _entry_texts(entry: dict[str, Any]) -> list[str]:
 
 
 def _collect_texts(value: Any, texts: list[str], *, in_body: bool = False) -> None:
-    """構造をたどり、プロトコル構造が持つ管理用フィールドを除く文字列値を`texts`へ追加する。
-
-    `in_body`は、自由形式の本文を保持するフィールドの内部を走査中であることを表す。
-    """
     if isinstance(value, str):
         if value.strip():
             texts.append(value)
@@ -462,7 +442,6 @@ def _detail_collection_events(collected: list[_CollectedRecord], locators: list[
         if error_events is not None:
             return error_events, 2
         assert selected is not None and line is not None
-        # 原文の再解析は指定行だけに限る。行番号が重なる場合は従来の索引と同じく後の記録を優先する。  pyfltr: allow-comment
         record = next(
             item for group in (selected.fork_context, selected.records) for item in reversed(group) if item.line == line
         )

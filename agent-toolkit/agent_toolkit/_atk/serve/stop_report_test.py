@@ -12,7 +12,6 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 @pytest.mark.windows
 def test_a_long_stop_names_what_it_waits_for(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    """2026-12-24の停止の時間切れでは、待っていた処理がどこにも残らなかった。  pyfltr: allow-comment"""
     monkeypatch.setattr(stop_report, "REPORT_SECONDS", 0.1)
     reported = threading.Event()
     write = stop_report._report

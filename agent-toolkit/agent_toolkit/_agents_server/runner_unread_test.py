@@ -1,5 +1,3 @@
-"""届けた追送を担当が読む前にturnが止まるか終わっても、1回だけ渡すか、未配送を返すことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +28,6 @@ def _line(kind: str, text: str) -> str:
 
 @pytest.fixture(name="record")
 def _record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """起動の依頼だけが入った、Claudeの会話の記録。  pyfltr: allow-comment"""
     path = tmp_path / "record.jsonl"
     path.write_text(_line("user", message_format.request_marker(1)) + _line("assistant", "着手"), encoding="utf-8")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id, **_options: (path,))
@@ -102,7 +99,6 @@ async def test_unread_send_to_a_stopped_agent_is_reported(
 async def test_crashed_agent_continues_with_the_unread_send(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """落ちた後の続きの指示に、読まれていない追送を1回だけ添える。  pyfltr: allow-comment"""
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
         assert (await mcp_tools.send_message(agent_id, "追加の指示"))["delivery"] == "steered"
@@ -130,7 +126,6 @@ async def _crash(place: Place, agent_id: str) -> None:
 async def test_send_held_for_the_next_turn_runs_after_a_kill_unless_discarded(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, crashed: bool, stop: bool
 ) -> None:
-    """担当のプロセスが動いていても落ちていても、預かった追送の扱いは同じになる。  pyfltr: allow-comment"""
     monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
     async with conversation(tmp_path, monkeypatch) as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
@@ -153,7 +148,6 @@ async def test_send_held_for_the_next_turn_runs_after_a_kill_unless_discarded(
 async def test_send_timed_out_while_reopening_is_sent_again(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """会話を開き直す途中の時間切れで、届いたか不明のまま終えない。  pyfltr: allow-comment"""
     resume = Engine.resume
     failures = [True]
 
@@ -177,7 +171,6 @@ async def test_send_timed_out_while_reopening_is_sent_again(
 async def test_unread_send_survives_the_switch_of_the_connection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record: pathlib.Path
 ) -> None:
-    """残高不足で接続を替える時、読まれていない追送を続きの指示に添え、会話の記録で済みにする。  pyfltr: allow-comment"""
     observe_stopping_subscriptions()
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])

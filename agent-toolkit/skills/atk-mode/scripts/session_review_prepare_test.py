@@ -38,7 +38,6 @@ def test_agents_session_id_resolves_conversation(tmp_path, monkeypatch, capsys, 
         path = home / "projects/project" / f"{session_id}.jsonl"
         entries = [support.timestamped_entry("2026-09-06T12:00:00Z", text)]
     elif engine == "agy":
-        # Antigravityの記録はホームディレクトリ配下の会話IDごとのtranscriptから解決される。
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
         monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
@@ -217,11 +216,6 @@ def _hook_attachment(line_time: str, tool_use_id: str, notice: str) -> dict[str,
 def test_response_language_notices_are_excluded_from_candidates(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """応答言語hookの警告を候補から除いて件数だけを数え、同じ発生源・区分の他の警告と別の発生源の同じ本文は候補に残す。
-
-    応答言語hookは遮断後に対処する型で、振り返りのたびに同じ見送り判定になる。
-    除外しないと`candidates.md`へ毎回載り、発生源や区分を見ずに除くと是正を要する他の警告まで候補から消える。
-    """
     opening = '<atk-auto source="pretooluse" kind="warn">'
     first_warning = f"{opening}{response_language_check.WARNING_BODY}判定対象の冒頭: 「I will run」</atk-auto>"
     repeated_strong_warning = (

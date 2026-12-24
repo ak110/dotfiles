@@ -1,5 +1,3 @@
-"""Codex接続先のusageを検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -15,8 +13,6 @@ from agent_toolkit._testing.codex_provider_support import (
     set_connections,
     write_resume_rollout,
 )
-
-# 公開結果とRPCの内部状態を比較する。
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -106,7 +102,6 @@ async def test_codex_usage_wait_policy_selects_same_session_or_api(
 async def test_known_subscription_exhaustion_obeys_wait_policy_before_start(
     monkeypatch, tmp_path, provider_environment, policy, minutes, expected
 ):
-    """起動前の枯渇報告も、通知後の待機と同じ利用枠の種類で接続候補を選ぶ。"""
     del provider_environment
     limit_policies.use(monkeypatch, "codex", wait=policy)
     client = ProviderClient()
@@ -119,7 +114,6 @@ async def test_known_subscription_exhaustion_obeys_wait_policy_before_start(
 
 @pytest.mark.asyncio
 async def test_orchestrator_role_uses_its_order_and_does_not_switch_on_failure(monkeypatch, tmp_path, provider_environment):
-    """オーケストレーターはオーケストレーターの使用順で起動し、利用上限などの失敗では会話の中で次の候補へ切り替えない。"""
     del provider_environment
     set_connections(monkeypatch, "subscription")
     limit_policies.use(monkeypatch, "codex", wait="never")
@@ -134,8 +128,6 @@ async def test_orchestrator_role_uses_its_order_and_does_not_switch_on_failure(m
 
 @pytest.mark.asyncio
 async def test_provider_recovery_delivery_failure_publishes_original_result(monkeypatch, tmp_path):
-    """接続切替前の配送失敗は、理由を保留し続けず元の失敗結果を回収可能にする。"""
-
     async def unavailable(_session, _prompt, **_kwargs):
         raise OSError("資源案内を読み取れない")
 

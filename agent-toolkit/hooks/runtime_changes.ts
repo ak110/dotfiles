@@ -50,7 +50,6 @@ async function retainReceipt($: EngineInterface, session: string, id: string, ap
       const held = (await $.state.get(key)).value;
       if (held?.phase !== "pending" || held.id !== id || held.ackFile === undefined) return;
       if (await collected($, held)) {
-        // 回収済みの応答ファイルが消えても、同じターンの終了まで予約を保つ。 pyfltr: allow-comment
         await $.state.set(key, { ...held, ackFile: undefined });
         return;
       }
@@ -134,7 +133,6 @@ async function apply(
     await $.state.set(key, change);
   } finally { updating.delete(session); }
   $.clock.after(0, async () => {
-    // 再読込はこのモジュールも置き換えるため、MCP再接続の応答を先に保存する。 pyfltr: allow-comment
     const targets = ["agents_server", "plugins"].filter((target) => change.targets.includes(target));
     for (const target of targets) {
       if (Date.now() >= change.applyBy) break;
@@ -156,7 +154,6 @@ async function apply(
 export async function restoreRuntimeChange($: EngineInterface): Promise<void> {
   const held = (await $.state.get(key)).value;
   if (held?.phase === "running") {
-    // 以前のモジュールが着手した操作の成否は、未応答なら判定しない。 pyfltr: allow-comment
     const complete: RuntimeChange = { ...held, phase: "done", notification: "ready" };
     await $.state.set(key, complete);
     $.clock.after(0, () => notify($, complete));
@@ -190,8 +187,8 @@ export function register(on: On): void {
   on("turn.step", { turnId: /.+/ }, async function* ($, e, next) {
     if (e.agentId === undefined && e.index > 0 && abortingTurn !== e.turnId) {
       const held = (await $.state.get(key)).value;
-      // ターンを終えない会話（巡回のオーケストレーターなど）では turn.complete が来ないため、次のモデル呼出しの境界で区切って反映する。 pyfltr: allow-comment
-      // 受付期限を過ぎても同じターンの予約は残るため、期限で区切りを止めない。 pyfltr: allow-comment
+      // ターンを終えない会話（巡回のオーケストレーターなど）では turn.complete が来ないため、次のモデル呼出しの境界で区切って反映する。
+      // 受付期限を過ぎても同じターンの予約は残るため、期限で区切りを止めない。 pyfltr: allow-comment(判断の理由)
       if (held?.phase === "pending" && held.turnId === e.turnId && await collected($, held)) {
         abortingTurn = e.turnId;
         try { await $.turn.abort({ turnId: e.turnId }); }

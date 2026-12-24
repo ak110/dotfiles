@@ -1,5 +1,3 @@
-"""Codex試験の会話・接続スタブを共有する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,8 +20,6 @@ from agent_toolkit._atk import lane
 from agent_toolkit._testing import codex_app_server_support, git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 from agent_toolkit._testing.lane_support import _create_args, settle
-
-# 試験が観測する内部境界を準備する。
 
 
 class _ThreadStartClient:
@@ -83,14 +79,12 @@ class _ResumeRejectionClient(FakeCodexClient):
         if method == "thread/resume":
             assert params is not None
             self.requests.append((method, params))
-            # CLI 0.166.0で確認済みの断片を使う分類試験。全文の実機観測を主張するfixtureではない。
             message = self.error_message or f"thread {params['threadId']} already has an active writer"
             raise subject.JsonRpcResponseError(self.error_method, -32600, message, {"codexErrorInfo": "unauthorized"})
         return await super().request(method, params, **kwargs)
 
 
 def _assert_writer_conflict_action(action: str) -> None:
-    """受入仕様の未配送・原因の可能性・解放後の再送条件が案内にある。"""
     for detail in (
         "未配送",
         "別のCodex実行プロセス",
@@ -119,8 +113,6 @@ class _SilentClient:
 
 
 class _HangingStream:
-    """行を返さないまま待機し続けるストリームのスタブ。"""
-
     async def read(self, limit: int) -> bytes:
         assert limit > 0
         await asyncio.Event().wait()
@@ -266,7 +258,6 @@ async def _fake_app_server_manager(
 ) -> AsyncGenerator[
     tuple[server_manager.AgentsServerManager, subject.AppServerManager, codex_app_server_support.FakeAppServer]
 ]:
-    """模擬App Serverを実プロセスで起動する実Codex backendと、担当の管理を用意する。  pyfltr: allow-comment"""
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.05)
     fake = codex_app_server_support.install(monkeypatch, tmp_path)
     monkeypatch.setattr(

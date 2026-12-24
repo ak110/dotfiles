@@ -1,10 +1,5 @@
-"""process-loop画面が、スーパーバイザーの動くホストの集計と発話を読む。  pyfltr: allow-comment
-
-スーパーバイザーは起動したホストの状態ディレクトリへ記録を書く。serveが別のホストで動くときにserveのホストの記録を読むと、
-動いているスーパーバイザーを「止まっています」と表示する。そこで、remote_hostsの常駐接続でスーパーバイザーが動く場所を
-すべて探し、選ばれた場所が別のホストなら、そのホストのセッション画面のヘルパーで集計と発話を読む。
-ヘルパー側（`payload`）は接続元が用意する依存だけで動く。集計はpyfltrなどを読むため、ヘルパーのホストのatk
-（`atk wi process-loop status --json`）に任せる。
+"""serveが別のホストで動くときにserveのホストの記録を読むと、動いているスーパーバイザーを「止まっています」と表示する。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -39,31 +34,21 @@ _NONE = "-"
 _USAGE_ERROR = 2
 logger = logging.getLogger(__name__)
 STATUS_SECONDS = 50.0
-"""ヘルパーのホストのatkが集計を返すまでの上限。接続元の操作の上限（60秒）より短くする。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
 class RunningPlace:
-    """スーパーバイザーが動く場所。  pyfltr: allow-comment"""
-
     host: str
-    """接続に使う`remote_hosts`の値。serveの動く場所は空文字列。  pyfltr: allow-comment"""
     place: str | None
-    """伝言の宛先に使う`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
     answered: bool = True
-    """偽なら、前回は動いていて、今回の照会に応答しない。  pyfltr: allow-comment"""
     system: str | None = None
-    """OSの種類。同じPCのWindowsとWSLは同じ名前を名乗る。古い版は返さない。  pyfltr: allow-comment"""
 
 
 async def running_places(
     context: SessionsContext, local_running: bool, previous: Sequence[RunningPlace] = ()
 ) -> tuple[RunningPlace, ...]:
-    """スーパーバイザーが動く場所を、serveの動く場所、`remote_hosts`の順に返す。
-
-    探すのは接続済みの常駐接続だけとし、接続できないホストの単発SSHで画面の更新を待たせない。
-    前回は動いていて今回応答しない場所は、止まったと確かめるまで残す（一時的な切断で画面の内容を失わないため）。
-    pyfltr: allow-comment
+    """前回は動いていて今回応答しない場所は、止まったと確かめるまで残す（一時的な切断で画面の内容を失わないため）。
+    pyfltr: allow-comment(判断の理由)
     """
     known = {item.host: item for item in previous}
 
@@ -90,10 +75,6 @@ async def running_places(
 
 
 def select(places: Sequence[RunningPlace], requested: str | None) -> str | None:
-    """表示する場所を返す。serveの動く場所か、どこでも動いていなければNone。  pyfltr: allow-comment
-
-    選ばれた場所がもう動いていなければ、応答した先頭の場所を選ぶ。
-    """
     hosts = [item.host for item in places]
     if requested is not None and requested in hosts:
         return requested or None
@@ -101,24 +82,15 @@ def select(places: Sequence[RunningPlace], requested: str | None) -> str | None:
 
 
 class Answer(typing.NamedTuple):
-    """CLIからの単発照会の応答。応答しない・読めないホストはすべてNone（確かめていない）。  pyfltr: allow-comment"""
-
     running: bool | None = None
     name: str | None = None
-    """相手が名乗った`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
     system: str | None = None
-    """相手のOSの種類。同じPCのWindowsとWSLは同じ名前を名乗るため、場所の照合に使う。  pyfltr: allow-comment"""
     audit: dict[str, typing.Any] | None = None
 
 
 def query_running(
     hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
 ) -> dict[str, Answer]:
-    """`hosts`の各ホストでスーパーバイザーが動くかと、相手が名乗った場所を、serveの常駐接続を持たないCLIから単発SSHで照会する。
-
-    判定は`running_places`と同じヘルパーの`RUNNING`の応答に任せ、上限は画面の照会と同じ数秒とする。
-    応答しない・読めないホストは確かめていないとし、稼働していないことと区別する。  pyfltr: allow-comment
-    """
     call = sessions_remote.default_ssh_runner if runner is None else runner
 
     async def one(host: str) -> Answer:
@@ -146,7 +118,6 @@ async def read(context: SessionsContext, host: str, op: str, args: Mapping[str, 
 
 
 def cli_argv(op: str, args: Mapping[str, typing.Any]) -> list[str]:
-    """常駐接続が使えないときの単発SSHへ渡す引数。SSH先のシェルが解釈する文字を含まない値だけを渡す。  pyfltr: allow-comment"""
     if op == STATUS:
         previous = args.get("previous")
         return [str(int(args["at"])), _NONE if previous is None else str(int(previous))]
@@ -166,7 +137,6 @@ def cli_args(op: str, argv: Sequence[str]) -> dict[str, typing.Any]:
 
 
 def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | None = None) -> dict[str, typing.Any]:
-    """ヘルパーのホストのスーパーバイザーについて、`op`の応答を返す。  pyfltr: allow-comment"""
     root = orchestrator_identity.supervisor_directory() if directory is None else directory
     if op == REPORTS:
         result = {"reports": report_history.read(root)}
@@ -191,7 +161,6 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
         }
         state = state_file.read(root) or {}
         if isinstance(started := state.get("audit_started_at"), (float, int)):
-            # 別の場所の時計とは比べず、この場所で測った経過を返す。  pyfltr: allow-comment
             status = "failed"
             if (state.get("audit_succeeded_at") or 0) >= started:
                 status = "success"
@@ -204,7 +173,6 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
     if op == STATUS:
         return {"status": _collect(float(args["at"]), args.get("previous"))}
     if op == REPOSITORIES:
-        # 対象ごとの件数は、`--at`を付けない今の値の取得だけに付く。  pyfltr: allow-comment
         return {"repositories": _collect(None, None)["repositories"]}
     if op == TRANSCRIPT:
         before = args.get("before")
@@ -228,7 +196,6 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
 
 
 def _position(value: object) -> tuple[int, int, int] | None:
-    """接続元が読み終えた最後の発話の位置。送らない版の接続元と、形の違う値では全体を読む。  pyfltr: allow-comment"""
     match value:
         case [int(generation), int(offset), int(ordinal)]:
             return generation, offset, ordinal
@@ -250,7 +217,6 @@ def _collect(at: float | None, previous: object) -> dict[str, typing.Any]:
 
     result = run("--local")
     if result.returncode == _USAGE_ERROR:
-        # ホストごとに更新の時期が違い、`--local`の無い版のatkが残る。その版は手元だけを集計する。  # pyfltr: allow-comment
         result = run()
     if result.returncode != 0:
         raise OSError(f"atk wi process-loop status --jsonが終了コード{result.returncode}で失敗: {result.stderr.strip()[-500:]}")

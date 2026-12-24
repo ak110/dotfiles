@@ -1,8 +1,3 @@
-"""画面の部品（`static/app_ui.css`）が間隔・整列・状態の表示を保つことを実ブラウザーで確かめる。  pyfltr: allow-comment
-
-画面に依らず部品の約束だけを見るため、配信するCSSをそのまま読み込んだ小さな頁で測る。
-"""
-
 import playwright.async_api
 import pytest
 
@@ -109,8 +104,6 @@ async def test_dialog_is_centered_and_notice_wraps_without_scroll(
     )
     assert abs(metrics["left"] - metrics["right"]) <= 1 and abs(metrics["top"] - metrics["bottom"]) <= 1, metrics
     assert not metrics["noticeScrolls"] and not metrics["bodyScrolls"], metrics
-    # 閉じる操作は右上へ回り込み、その横の行だけがボタンの幅だけ短くなる。  pyfltr: allow-comment
-    # ボタンより下で末尾でない行は本文の幅いっぱいまで使う。横並びに戻ると全行が狭くなり失敗する。  pyfltr: allow-comment
     assert metrics["widest"] <= metrics["content"] + 1, metrics
     if width == 320:
         assert metrics["widestBelow"] > 0, metrics

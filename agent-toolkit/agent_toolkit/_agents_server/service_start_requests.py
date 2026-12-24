@@ -75,10 +75,6 @@ def note_start_result(
 
 
 def settle_failure(record: service_types.StartRecord, outcome: object) -> service_types.StartRecord | None:
-    """起動の誤り応答か例外を、担当を作っていない失敗（`failed`）と成否不明（`unknown`）に分ける。  pyfltr: allow-comment
-
-    誤りでなければNoneを返す。新規の起動と引き継ぎの両方が、この1つの判定で記録する。
-    """
     if isinstance(outcome, BaseException):
         diagnostic = redact_secrets(f"{type(outcome).__name__}: {outcome}")
         if (evidence := start_not_created_evidence(outcome)) is None:
@@ -89,7 +85,6 @@ def settle_failure(record: service_types.StartRecord, outcome: object) -> servic
     detail = outcome.structured_content or {}
     diagnostics = [redact_secrets(item.text) for item in outcome.content if isinstance(item, TextContent)]
     if not (isinstance((stage := detail.get(START_NOT_CREATED_KEY)), str) and stage):
-        # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
         return service_types.unknown(record, diagnostics)
     if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
         diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
@@ -100,9 +95,9 @@ def settle_failure(record: service_types.StartRecord, outcome: object) -> servic
 
 
 def _refused(record: service_types.StartRecord, diagnostics: list[str], next_action: object) -> service_types.Failed:
-    """断った側が決めた次の操作を残す。  pyfltr: allow-comment
+    """断った側が決めた次の操作を残す。
 
-    固定の文だけを示すと、頼み直してはいけない交代まで頼み直させる。
+    固定の文だけを示すと、頼み直してはいけない交代まで頼み直させる。 pyfltr: allow-comment(判断の理由)
     """
     failure = service_types.failed(record, diagnostics)
     if isinstance(next_action, str) and next_action:
@@ -136,13 +131,6 @@ class StartRequests:
         return recorded == caller or recorded in orchestrator_identity.owner_conversations(caller, self._state_root)
 
     def _settle_abandoned(self, path: pathlib.Path) -> service_types.StartRecord | None:
-        """打ち切られた引き継ぎを、後任の候補の状態で成功か失敗に確定して保存する。  pyfltr: allow-comment
-
-        世代交代などで起動の処理が外から止められると、記録は`pending`のまま残る。
-        候補がなければ後任は作られておらず、候補が失敗で終わっていれば後任は動いていないため、失敗として同じ前任からの
-        `handoff_retry_failed`を許す。候補が実行中か終了済み（失敗以外）なら成功とし、二重に起動しない。
-        候補の状態を読めなければ`unknown`のまま残す。
-        """
         with (self.directory / "reserve.lock").open("a+", encoding="utf-8") as lock:
             file_lock.acquire_lock(lock)
             try:
@@ -240,7 +228,6 @@ class StartRequests:
         arguments = {**arguments, "cwd": place}
         receipt: asyncio.Future[service_types.StartRecord] = asyncio.get_running_loop().create_future()
         request = params.model_copy(update={"name": "start", "arguments": arguments})
-        # MCP側だけの取消を受理と起動へ伝えない。pyfltr: allow-comment
         task = asyncio.create_task(self._submit(owner, path, request, start, receipt, admit=admit))
         self.tasks.add(task)
         task.add_done_callback(self._finished)
@@ -279,7 +266,6 @@ class StartRequests:
         if not created:
             accept()
             return
-        # 担当の行ができる前に答えると、答えた直後に受付のプロセスが終わった時に依頼が消える。  # pyfltr: allow-comment
         with runner_client.ON_ACCEPTED.set(accept):
             settled = await self._run(path, record, params, start)
         accept(settled)
@@ -362,9 +348,8 @@ class StartRequests:
 
 
 def _settle_from_runner(path: pathlib.Path, record: service_types.StartRecord) -> service_types.StartRecord:
-    """受付の記録で成否が決まっていない要求を、runnerの担当の返答から確定する。  pyfltr: allow-comment
-
-    受付のプロセスが動いていれば記録はそのプロセスが書くため、答えるだけで書かない。
+    """受付のプロセスが動いていれば記録はそのプロセスが書くため、答えるだけで書かない。
+    pyfltr: allow-comment(判断の理由)
     """
     if record["state"] not in {"pending", "unknown"}:
         return record
@@ -376,13 +361,11 @@ def _settle_from_runner(path: pathlib.Path, record: service_types.StartRecord) -
 
 
 def _from_runner(request_id: str, record: service_types.StartRecord) -> service_types.StartRecord:
-    """担当のDBに保存した起動か交代があれば、その今の結果で受付の記録を作り直す。  pyfltr: allow-comment"""
     if (outcome := runner_client.submitted_outcome(request_id)) is None:
         return record
     if outcome.result is not None:
         return service_types.started(record, cast("service_types.StartResult", outcome.result))
     if outcome.error is None:
-        # 担当は受付のプロセスと別に進むため、返答が書かれるまで起動中と答える。  # pyfltr: allow-comment
         return cast("service_types.Pending", {**record, "state": "pending", "process": process_identity(os.getpid())})
     failed = service_types.failed(record, [redact_secrets(outcome.reason)])
     failed["next_action"] = redact_secrets(outcome.next_action)
@@ -416,7 +399,6 @@ def _handoff_status_id(value: object) -> tuple[str, int] | None:
 
 
 def _abandoned(record: service_types.StartRecord) -> bool:
-    # 処理が自ら書いた`unknown`は応答を失った成否不明で、後任の有無を候補から判定できないため確定しない。  pyfltr: allow-comment
     return record.get("digest") == "handoff" and record["state"] == "pending" and not process_alive(record["process"])
 
 
@@ -444,7 +426,6 @@ def _response(request_id: str, record: service_types.StartRecord | _PastFailure 
         value.update(request_status=state, cwd=record["cwd"])
         value.update(record.get("result", {}))
         if record["state"] == "started":
-            # 保存した`status`は起動した時の値で、照会した時の状態ではない。  pyfltr: allow-comment
             value.pop("status", None)
             saved = value.get("next_action")
             value["next_action"] = f"{_SHOW_STARTED}。{saved}" if saved else _SHOW_STARTED

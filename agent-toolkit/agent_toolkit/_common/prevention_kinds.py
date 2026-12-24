@@ -1,7 +1,5 @@
-"""`再発防止:`の行の先頭に置く対策の種類の語。  pyfltr: allow-comment
-
-語の定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」である。
-使い手は、原因分析の書き方の説明（`_plan/structure/constants.py`）である。
+"""語の定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」である。
+pyfltr: allow-comment(連動先)
 """
 
 ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出")

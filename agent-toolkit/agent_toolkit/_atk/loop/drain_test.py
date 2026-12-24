@@ -1,5 +1,3 @@
-"""終了待ちの指定・解除のCLIと、新しい仕事の拒否、残る仕事の照会。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -40,7 +38,6 @@ _FIRST, _SECOND = claims._FIRST, claims._SECOND  # noqa: SLF001
 
 @pytest.fixture(name="directory")
 def _directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """`parent`をスーパーバイザーの会話とし、動いている場所。  pyfltr: allow-comment"""
     directory = tmp_path / "supervisor"
     directory.mkdir()
     state = {"supervisor_id": "parent", "orchestrator": "orc", "orchestrators": [{"session_id": "orc"}]}
@@ -116,7 +113,6 @@ def test_draining_place_refuses_new_lanes_and_unstarted_wis(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """着手済みのWIの仕上げと縮小は通し、未着手のWIと新しいレーンだけを拒む。  pyfltr: allow-comment"""
     third, fourth = claims._THIRD, "20261207-100000-004.md"  # noqa: SLF001
     for name in (_FIRST, _SECOND, third, fourth):
         write_awi(notes, name)

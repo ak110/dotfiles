@@ -107,16 +107,11 @@ _ACCOUNT_REPAIR = "対象のキーとアカウントの指定を直して再実�
 
 
 def save_mutable_settings(updates: dict[str, str]) -> bool:
-    """変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。
-
-    他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。
-    統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。
-    """
     key = _config_settings.PROCESS_LOOP_SERVICE_SETTING
     if key in updates:
-        # サービスを先にそろえ、失敗したら設定を保存しない。保存に失敗したらサービスを戻す。  # pyfltr: allow-comment
-        # loop.serviceはスーパーバイザーの部品を読み、その部品はこのモジュールを読む。  # pyfltr: allow-comment
-        # 循環を避けるため、使うときだけ読み込む。  # pyfltr: allow-comment
+        # サービスを先にそろえ、失敗したら設定を保存しない。保存に失敗したらサービスを戻す。
+        # loop.serviceはスーパーバイザーの部品を読み、その部品はこのモジュールを読む。
+        # 循環を避けるため、使うときだけ読み込む。 pyfltr: allow-comment(判断の理由)
         from agent_toolkit._atk.loop import service as _loop_service  # noqa: PLC0415
 
         _config_settings.validate_mutable_setting(key, updates[key])
@@ -137,7 +132,6 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
 
 
 def save_service_setting(value: str) -> None:
-    """サービスの状態を先にそろえた`loop.service`が、`process_loop_service`の保存値だけを合わせる。  pyfltr: allow-comment"""
     _save_mutable_settings({_config_settings.PROCESS_LOOP_SERVICE_SETTING: value})
 
 
@@ -150,7 +144,6 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
                 Check.MISTAKE.explain(f"{key}はアカウントごとの設定であり、端末の値としては保存できない"),
                 next_action=account_setting_guidance(key),
             )
-        # CLIの入力は呼び出し元が厳格に検査済みで、ここでは保存済みの表の書き戻しも受ける。  # pyfltr: allow-comment
         _config_settings.validate_mutable_setting(key, value, stored=True)
         config_stage_models.check_new_candidates(key, value)
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
@@ -196,14 +189,11 @@ def check_clearable(key: str) -> None:
 
 
 def clear_mutable_setting(key: str) -> bool:
-    """端末の保存値（共有設定を含む）からキーを消して既定値へ戻し、保存内容が変わったかを返す。  pyfltr: allow-comment"""
     check_clearable(key)
-    # 既定値の保存はキーの削除になり、サービスの切替などの保存時の処理も同じ経路で通る。  pyfltr: allow-comment
     return save_mutable_settings({key: _config_settings.mutable_setting_default(key)})
 
 
 def account_setting_guidance(key: str) -> str:
-    """アカウントごとの設定を変える入口を案内する文を返す。  pyfltr: allow-comment"""
     return f"atk serveの設定画面の「利用枠」か、`atk config set {key} <VALUE> --account current`で変更する"
 
 
@@ -338,9 +328,7 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
             check=Check.MISTAKE,
         )
         sys.exit(2)
-    # 指定のないキーの不正な値で、指定したキーの取得を止めない。  pyfltr: allow-comment
     settings.update({key: _public_setting(key) for key in requested_keys if key in _config_settings.MUTABLE_KEY_DEFAULTS})
-    # 工程別モデルのキーは設定ではなく、その工程の現在の候補列を返す。  pyfltr: allow-comment
     settings.update(
         {
             key: config_resolution.stage_model_candidates(key.removesuffix("_model"))[0]
@@ -365,7 +353,6 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
 
 
 def validate_set(key: str, value: str | None, *, account: str | None = None, clear: bool = False) -> None:
-    """`atk config set`の引数を、保存の前に検査する。承認の依頼も同じ検査を使う。  pyfltr: allow-comment"""
     if key in _config_settings.RETIRED_PERMISSIONS:
         raise ValueError(Check.MISTAKE.explain(_config_settings.PERMISSION_GUIDANCE))
     if key == "gemini_api_key":
@@ -445,7 +432,6 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
 
 
 def _show_passkeys() -> None:
-    """有効にした時に登録済みのパスキーを示し、覚えのない登録に気付けるようにする。  pyfltr: allow-comment"""
     print("ログインできるパスキー（覚えのないものがあれば、atk serveの設定画面で削除する）:")
     for item in auth_store.passkey_list()["items"]:
         created = display_time.format_display_time(item["created_at"])
@@ -482,7 +468,6 @@ def parse_unresolved_model_candidates(model_type: str, *, launch_kind: str | Non
 def resolve_catalog(
     candidates: list[tuple[str, str, str]], *, catalog: list[dict[str, Any]] | None = None
 ) -> list[tuple[str, str, str]]:
-    """候補中のCodex系列名を実行時の完全IDへ解決する。"""
     if codex_models.needs_catalog(candidates):
         active_catalog = catalog if catalog is not None else codex_models.list_models()
         return codex_models.resolve_candidates(candidates, active_catalog)
@@ -492,7 +477,6 @@ def resolve_catalog(
 def resolve_available_catalog(
     candidates: list[tuple[str, str, str]],
 ) -> tuple[list[tuple[str, str, str]], dict[tuple[str, str, str], str]]:
-    """候補中のCodex系列名を解決し、解決できない候補だけを外して残りと外した理由を返す。  pyfltr: allow-comment"""
     if not codex_models.needs_catalog(candidates):
         return candidates, {}
     catalog: list[dict[str, Any]] = []

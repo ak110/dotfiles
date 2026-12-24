@@ -18,19 +18,12 @@ _PENDING_INTERRUPTIONS = frozenset({session_registry.OWNER_PROCESSES_EXITED, ses
 @dataclasses.dataclass(frozen=True)
 class Entry:
     launcher: str | None
-    """sessionを作成した時点の委譲元session。"""
     cwd: str | None
-    """`resolve`の`resume_info.cwd`。再開情報を持たない場合は`None`。"""
     server_instances: tuple[str, ...]
-    """記録が参照する所有サーバーの起動単位（中断turnの履歴を含む）。"""
     readable: bool
-    """`resolve`が`UNREADABLE`と解決しない。"""
     pending: bool
-    """プロセスの生存によらず保留（実行中、または所有側の喪失による中断）と解決する。"""
     claimed: bool
-    """再開予約を持ち、予約したプロセスの生存によって実行中と解決し得る。"""
     released: bool
-    """所有側が解放したレコード（`resolve`は再開予約が生存しない限り`RELEASED`と解決する）。"""
 
 
 def entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
@@ -52,7 +45,7 @@ def _runner_entry(agent: agents_db.Launched) -> Entry:
         cwd=agent.cwd,
         server_instances=(),
         readable=True,
-        # 許可を待つ起動はまだ作業を始めていないため、保留に数えない。  # pyfltr: allow-comment
+        # 許可を待つ起動はまだ作業を始めていないため、保留に数えない。 pyfltr: allow-comment(判断の理由)
         pending=agent.working and agent.state != "starting",
         claimed=False,
         released=agent.state == "closed",
@@ -60,26 +53,19 @@ def _runner_entry(agent: agents_db.Launched) -> Entry:
 
 
 def all_entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
-    """登録簿の担当に、runnerの担当を担当のIDで加える。  pyfltr: allow-comment
-
-    登録簿を直す処理（復旧、掃引、世代の移譲）は`entries`を使い、runnerの担当を対象にしない。
-    """
     return {**entries(state_root), **{agent.agent_id: _runner_entry(agent) for agent in agents_db.launched(state_root)}}
 
 
 def runner_conversations(state_root: pathlib.Path | None = None) -> dict[str, agents_db.Launched]:
-    """runnerの担当の今と前の会話のIDから、担当を引く。  pyfltr: allow-comment"""
     return {conversation: agent for agent in agents_db.launched(state_root) for conversation in agent.conversations}
 
 
 def conversation_entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
-    """登録簿の担当に、runnerの担当を会話のIDで加える。会話のIDで分かれる領域の掃引に使う。  pyfltr: allow-comment"""
     runner = {conversation: _runner_entry(agent) for conversation, agent in runner_conversations(state_root).items()}
     return {**entries(state_root), **runner}
 
 
 def pending_conversations(state_root: pathlib.Path | None = None) -> set[str]:
-    """`pending_session_ids`に、未終了か結果が未回収のrunnerの担当の会話と、その親を加える。  pyfltr: allow-comment"""
     pending = pending_session_ids(state_root)
     known = conversation_entries(state_root)
     waiting = [name for name, agent in runner_conversations(state_root).items() if agent.awaited]
@@ -102,10 +88,10 @@ def delegation_children(*, state_root: pathlib.Path | None = None) -> dict[str, 
 
 
 def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
-    """期限の掃引から守る会話（未完了・所有元の停止による中断・再開予約・未回収の結果）。  pyfltr: allow-comment
+    """期限の掃引から守る会話（未完了・所有元の停止による中断・再開予約・未回収の結果）。
 
     掃引はこれらの会話と親の登録簿・会話別のmanaged-tempを残し、依頼と復旧記録を期限だけで失わせない。
-    終了・回収の後は通常の掃引へ戻す。
+    終了・回収の後は通常の掃引へ戻す。 pyfltr: allow-comment(判断の理由)
     """
     state_root = _state_paths.state_dir() if state_root is None else state_root
     records = {sid: entry for sid, entry in entries(state_root).items() if session_layout.valid_session_id(sid)}
@@ -133,11 +119,6 @@ def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
 
 
 def result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path | None = None) -> bool:
-    """turn番号`turn_seq`の結果を公開した後に回収し、保留の対象にも残らないと観測できるときだけ真を返す。
-
-    公開の印を持たない結果（所有側の記憶にだけある結果、所有側が直接受け渡した結果）は回収を確かめられないため偽とする。
-    状態ディレクトリを走査できない場合は`OSError`を送出する。
-    """
     state_root = _state_paths.state_dir() if state_root is None else state_root
     return session_id not in pending_session_ids(state_root) and _result_consumed(session_id, turn_seq, state_root)
 

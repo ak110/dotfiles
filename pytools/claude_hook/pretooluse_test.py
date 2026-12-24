@@ -1,11 +1,3 @@
-"""pytools/claude_hook/pretooluse.py のテスト。
-
-dotfiles 個人環境専用の PreToolUse フックのテスト。
-mojibake / PS1 EOL は plugin 側 (agent-toolkit) が担う。
-独立スクリプトなのでfork-server経由（フォールバック時はsubprocess）で起動し
-exit code / stderr / stdout (JSON) を検証する。
-"""
-
 import json
 import pathlib
 import subprocess
@@ -37,11 +29,6 @@ def _get_additional_context(result: subprocess.CompletedProcess[str]) -> str:
 
 
 class TestPs1DirectivesBlock:
-    """PowerShell スクリプトの必須ディレクティブ欠落警告。
-
-    書き込んだファイルは再編集で復元できるため遮断せず、検出条件は格下げ前と同じとする。
-    """
-
     _OK_HEADER = "Set-StrictMode -Version Latest\r\n$ErrorActionPreference = 'Stop'\r\n"
 
     # test-copy-contract: 両ディレクティブを欠くWrite入力に対し、非遮断の終了0と両欠落名を含む警告JSONを観測する。
@@ -74,14 +61,12 @@ class TestPs1DirectivesBlock:
         assert result.returncode == 0
 
     def test_both_present_after_comment_block_allowed(self):
-        """先頭コメントブロックの後に書かれていても 50 行以内なら許可。"""
         comments = "\r\n".join(f"# comment {i}" for i in range(20)) + "\r\n"
         content = comments + self._OK_HEADER + "Write-Host 'x'\r\n"
         result = _run({"tool_name": "Write", "tool_input": {"file_path": "a.ps1", "content": content}})
         assert result.returncode == 0
 
     def test_bom_prefixed_template_allowed(self):
-        """chezmoi テンプレートで使われる先頭 BOM は除去してから判定する。"""
         content = "\ufeff" + self._OK_HEADER + "{{ .chezmoi.homeDir }}\r\n"
         result = _run({"tool_name": "Edit", "tool_input": {"file_path": "a.ps1.tmpl", "old_string": "x", "new_string": "y"}})
 
@@ -133,10 +118,6 @@ class TestPs1DirectivesBlock:
 
     # test-copy-contract: インデントされた入力を与え、全体へ有効な行頭設定と誤認しない警告を観測する。
     def test_indented_directive_warns(self):
-        """行頭にインデントされたディレクティブは検出されること (I-2)。
-
-        関数/条件ブロック内に書かれている可能性があり、スクリプト全体には適用されないため。
-        """
         content = "    " + self._OK_HEADER + "Write-Host 'x'\r\n"
         result = _run({"tool_name": "Write", "tool_input": {"file_path": "a.ps1", "content": content}})
         assert result.returncode == 0
@@ -153,8 +134,8 @@ class TestAgentToolkitDotfilesNamesCheck:
     @pytest.mark.parametrize(
         "name",
         [
-            "operate-ak110-projects",  # 個人スキル名 (.chezmoi-source/dot_claude/skills/)
-            "pytools-edit",  # dotfiles スキル名 (.claude/skills/)
+            "operate-ak110-projects",
+            "pytools-edit",
             "psgrep",
             "agent_toolkit_bump",
             "update_dotfiles",
@@ -277,7 +258,6 @@ class TestAgentToolkitDotfilesNamesCheck:
         assert result.stdout == ""
 
     def test_word_boundary_avoids_substring_match(self):
-        """単語境界マッチで部分一致は検出しない (短い名前 `gv` / `lc` の誤検出回避)。"""
         target = str(_AT_DIR / "skills" / "example" / "SKILL.md")
         result = _run(
             {
@@ -335,7 +315,6 @@ class TestGeneralBehavior:
         assert result.returncode == 0
 
     def test_invalid_json(self):
-        """不正 JSON はフックを無効化 (安全側)。"""
         result = _run("this is not json")
         assert result.returncode == 0
 

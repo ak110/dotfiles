@@ -108,7 +108,6 @@ async def test_failed_application_does_not_change_effort():
 
 
 def test_persistent_read_denial_is_reported_with_path_and_error(monkeypatch):
-    """応答の読取拒否が期限まで続けば、期限切れに応答のパスと最後のOSエラーを加え、現在値の確認と再送しない案内を残す。"""
     _session()
     original_read = pathlib.Path.read_text
     denied: list[pathlib.Path] = []
@@ -197,7 +196,6 @@ async def test_effort_resume_releases_result_after_interrupt_or_send_failure(int
     assert sent == ([] if interrupted else ["child"])
     assert session.effort_resume_turn is None and not session.effort_resuming
     assert session.result_available
-    # 予約の取消で結果が公開できる状態になったturnは、公開に使う終了時刻を持つ。  pyfltr: allow-comment
     assert session.finalized_at is not None
     if not interrupted:
         assert session.error["message"] == "再開の送信に失敗"

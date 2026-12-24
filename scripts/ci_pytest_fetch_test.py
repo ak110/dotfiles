@@ -1,5 +1,3 @@
-"""scripts/ci_pytest_fetch.pyと全分割マージ後の選定の回帰試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import io
@@ -47,7 +45,6 @@ def _shard_payload(tests: dict[str, list[int]], deps: list[str], boundary_nodes:
 
 
 def test_shards_follow_the_ci_workflow() -> None:
-    """分割の定義は、CIが記録を作る`pytest-root`・`pytest-toolkit`の行列と一致する。  pyfltr: allow-comment"""
     jobs = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
     shards = {(job, value) for job in ("pytest-root", "pytest-toolkit") for value in jobs[job]["strategy"]["matrix"]["shard"]}
     assert shards == {(shard.job, shard.spec) for shard in testscope_merge.SHARDS}
@@ -121,7 +118,6 @@ def test_main_falls_back_cleanly_on_missing_or_error(tmp_path: pathlib.Path, mon
 
 
 def test_merged_shards_retain_all_recorded_nodes_across_shards(tmp_path: pathlib.Path) -> None:
-    """全分割を統合した記録は他分割の試験も保持し、分割移動だけでは未記録にならない。  pyfltr: allow-comment"""
     s1 = tmp_path / "s1"
     s2 = tmp_path / "s2"
     s1.mkdir()
@@ -135,14 +131,12 @@ def test_merged_shards_retain_all_recorded_nodes_across_shards(tmp_path: pathlib
     merged = json.loads((merged_dir / "map.json").read_text(encoding="utf-8"))
     boundary = json.loads((merged_dir / "boundary.json").read_text(encoding="utf-8"))
     assert boundary["nodes"] == ["a_test.py::test_a", "b_test.py::test_b"]
-    # 分割1/2へb_test.py::test_bが移りnew_test.pyが追加されても、未記録はnew_test.pyだけ。  pyfltr: allow-comment
     collected = ["b_test.py::test_b", "new_test.py::test_new"]
     unrecorded = {node.split("::", 1)[0] for node in collected if node not in merged["tests"]}
     assert unrecorded == {"new_test.py"}
 
 
 def test_merged_record_keeps_each_tests_dependencies(tmp_path: pathlib.Path) -> None:
-    """分割の記録をまとめても、各試験の依存は同じ依存の文字列を指す。  pyfltr: allow-comment"""
     payloads = [
         _shard_payload({"t_test.py::one": [1]}, ["f:a.py::f", "f:b.py::g"], ["t_test.py::one"]),
         _shard_payload({"u_test.py::two": [0, 1]}, ["f:b.py::g", "f:c.py::h"], []),
@@ -153,7 +147,6 @@ def test_merged_record_keeps_each_tests_dependencies(tmp_path: pathlib.Path) -> 
 
 
 def test_records_of_different_commits_are_not_merged(tmp_path: pathlib.Path) -> None:
-    """別のcommitの記録は1つにまとめない。  pyfltr: allow-comment"""
     first, second = _shard_payload({}, [], []), _shard_payload({}, [], [])
     second["map.json"] = json.dumps({**json.loads(second["map.json"]), "commit": "other"})
     with pytest.raises(ValueError, match="一致しない"):

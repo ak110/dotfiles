@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界、配布物cacheも直接検証する。
 import json
 import pathlib
 import time
@@ -56,7 +55,6 @@ def session_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path)
 
 @pytest.fixture(name="diagnostic_log")
 def _diagnostic_log(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """診断ログ設定を隔離した状態ディレクトリへ向ける。handlerの回収は`pytest_plugin`の自動fixtureが行う。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     return logging_config.configure_logging()
 
@@ -71,9 +69,9 @@ def _isolate_stable_plugin_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: path
 
 @pytest.fixture(name="provider_environment")
 def _configure_provider_environment(monkeypatch):
-    # 本モジュールはpytestプラグインの読込時にimportされる。codex_provider_supportは
-    # mcp_toolsを経てMCPライブラリの`logging.basicConfig`を呼ぶため、pytestのログ機能が
-    # ルートロガーを準備する前に読むと、全試験の出力へDEBUGログが混ざる。使う時点で読む。
+    # codex_provider_supportはmcp_toolsを経てMCPライブラリの`logging.basicConfig`を呼ぶため、pytestのログ機能がルートロ
+    # ガーを準備する前に読むと、全試験の出力へDEBUGログが混ざる。
+    # 使う時点で読む。 pyfltr: allow-comment(外部制約)
     from agent_toolkit._testing.codex_provider_support import set_connections
 
     set_connections(monkeypatch, "subscription,payg")
@@ -86,13 +84,6 @@ _wait_environment = agents_wait_support._wait_environment
 
 @pytest.fixture
 def _restore_session_listeners() -> Generator[None]:
-    """テストが登録した共有リスナーを、テスト終了時に元の集合へ戻す。
-
-    `SessionState.touch`のリスナー集合はプロセス全体で共有される。
-    登録したままのリスナーが残ると、後続の別モジュールのテストが`touch`を呼んだ時点で
-    実行中のイベントループを要求して失敗するため、テストごとに登録を元へ戻す。
-    pyfltr: allow-comment
-    """
     touch_listeners = set(state._TOUCH_LISTENERS)
     touch_owners = dict(state._TOUCH_OWNERS)
     terminal_listeners = set(state._TERMINAL_LISTENERS)
@@ -133,7 +124,6 @@ def supply_backend_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
 def recovered_previous_generations(
     tmp_path: pathlib.Path, agents_server_isolation: None, _owner_session_environment: None
 ) -> Generator[None]:
-    """旧世代の管理サービスを子プロセスで動かす試験を隔離し、失敗や中断でも別プロセスが子を回収する。  pyfltr: allow-comment"""
     del agents_server_isolation, _owner_session_environment
     with service_lifetime.guard(tmp_path / "state"):
         yield

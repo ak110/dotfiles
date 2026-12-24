@@ -48,7 +48,8 @@ export async function restoreRuntimeRestart($: EngineInterface, path: string): P
     const reservation = uncertaintyNotices.reserve(path, attempt);
     await reservation?.deliver(() => $.ui.log(runtimeNotices.restartUncertain(path)));
   };
-  // 送信中のまま残った予約はホストが受理したか分からないため、自動の続行を再送せず記録の所在だけを示す。 pyfltr: allow-comment
+  // 送信中のまま残った予約はホストが受理したか分からないため、自動の続行を再送せず記録の所在だけを示す。
+  // pyfltr: allow-comment(判断の理由)
   if (record.phase === "submitting") {
     await showUncertain(contents);
     return;
@@ -69,7 +70,6 @@ export async function restoreRuntimeRestart($: EngineInterface, path: string): P
 
 export function register(on: On, session: { delegated: boolean }): void {
   on("command.run", { command: /^(restart|update)$/ }, async ($, e, next) => {
-    // ホストの自動実行制限を保ち、ユーザーの再起動だけを補助する。
     if (e.origin.kind !== "composer" || session.delegated) return next(e);
     const waits = (await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {};
     const stopped: { id: string; command: string }[] = [];
@@ -84,7 +84,6 @@ export function register(on: On, session: { delegated: boolean }): void {
         ]), { timeoutMs: 30_000 });
         if (checked.exitCode !== 0 || checked.isStdoutTruncated || checked.isStderrTruncated) return { text: "背景待機の所有を確認できないため再起動していない。/tasksで背景待機を確認し、待機の終了後に同じ再起動コマンドを実行せよ。" };
         const context: unknown = JSON.parse(checked.stdout);
-        // 一般背景Bashもeligibleになり得る。所有子を持つ単独atk agents waitだけがsessionsを返す。
         if (!context || typeof context !== "object" || !("eligible" in context) || context.eligible !== true ||
             !("sessions" in context) || !Array.isArray(context.sessions) || !context.sessions.length) continue;
         const input = { task_id: wait.id };

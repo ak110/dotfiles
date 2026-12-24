@@ -74,7 +74,6 @@ def _print_error(text: str, *, next_action: str) -> int:
 
 
 def _codex_transcript(thread_id: str, codex_home: str | None) -> Path:
-    """Codex thread IDから親transcriptのロールアウトを1件解決する。一致が0件または複数件の場合は例外を送出する。"""
     root = Path(codex_home) if codex_home else _host_homes.codex_home()
     candidates = _record_paths.find_codex_records(thread_id, codex_home=root)
     if not candidates:

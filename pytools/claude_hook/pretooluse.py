@@ -1,28 +1,3 @@
-"""Claude Code PreToolUseフック: dotfiles個人環境専用チェック集。
-
-汎用的なチェック（mojibake検出・PowerShell LF-only検出など）は`agent-toolkit`
-プラグインが担当する。本スクリプトはdotfiles個人環境を前提とする汎用性の
-低いチェックをまとめる。
-
-統合しているチェック:
-
-1. PowerShellスクリプトの必須ディレクティブ欠落警告（warn、Writeのみ）
-2. agent-toolkit配布物へのdotfiles固有名混入検出（warn）
-
-本フックが扱う検査は、いずれも書き込んだファイルの再編集で結果を復元できるため遮断を用いない。
-判定基準は`agent-basics:agent-hook-design/SKILL.md`「遮断と警告の選択」が定める。
-各チェックの詳細仕様は対応する実装関数のdocstringを参照する。
-検査対象は「新規に書き込まれる側」（`content`/`new_string`）のみとする。
-本フックはPreToolUse登録matcherが`Write|Edit|MultiEdit`のみのため、`Bash`ツール呼び出し時は起動しない。
-予期せぬ例外の処理は共通エントリポイント（`pytools/claude_hook/__init__.py`）が担う。
-エージェント宛てのメッセージは日本語の事実と命令形の次の操作で記述する。
-
-LLM宛て出力は`agent_toolkit._hooks.notice`の整形関数経由で整形する。
-プレフィックス／サフィックス規約と出力先フィールド（`reason`・`additionalContext`）の詳細は
-`_message_format`モジュールのdocstringを参照する。
-agent-toolkitはpytoolsの依存パッケージとして通常のimportで解決する。
-"""
-
 import json
 import pathlib
 import re
@@ -45,7 +20,6 @@ def main(payload_text: str) -> int:
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
-        # 想定外入力ではフックを無効化する（実処理の破損を避ける安全側の判定）。
         return 0
 
     tool_name = payload.get("tool_name", "")
@@ -60,8 +34,6 @@ def main(payload_text: str) -> int:
     file_path_raw = tool_input.get("file_path")
     file_path = file_path_raw if isinstance(file_path_raw, str) else ""
 
-    # --- warn 系 check ---
-    # 本文と解消手段（warn通知の`fix`）の組を集める。
     warnings: list[tuple[str, str]] = []
     ps1_directives_warning = _check_ps1_directives(tool_name, fields, file_path)
     if ps1_directives_warning is not None:
@@ -72,9 +44,8 @@ def main(payload_text: str) -> int:
     if dotfiles_warn is not None:
         warnings.append((dotfiles_warn, _POSSIBLY_DOTFILES_NAMES_FIX))
     if warnings:
-        # 組み込みの ask ルール（`.claude/` 配下の確認ダイアログ等）は本フックの allow では
-        # 上書きできない。確認ダイアログの抑制が必要な経路は PermissionRequest フック
-        # （`agent-toolkit/agent_toolkit/_hooks/permissionrequest.py`）で別途処理する。
+        # 組み込みの ask ルール（`.claude/` 配下の確認ダイアログ等）は本フックの allow では上書きできない。
+        # pyfltr: allow-comment(外部制約)
         print(
             json.dumps(
                 {
@@ -95,11 +66,6 @@ def main(payload_text: str) -> int:
     return 0
 
 
-# --- PowerShell 必須ディレクティブ check (warn) ---
-
-# 冒頭付近に必須のディレクティブ。両方が揃わなければ警告する。
-# 行頭厳格マッチ（インデント不可）にすることで「コメント内に文字列が含まれるだけ」や
-# 「関数/条件ブロック内に書かれている（＝スクリプト全体には適用されない）」ケースを検出する。
 _PS1_REQUIRED_DIRECTIVES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(r"^Set-StrictMode\s+-Version\s+Latest\b", re.MULTILINE),
@@ -111,7 +77,6 @@ _PS1_REQUIRED_DIRECTIVES: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
 )
 
-# 検査する先頭行数（コメントブロックを許容するため広めに取る）。
 _PS1_DIRECTIVES_HEAD_LINES = 50
 
 _PS1_DIRECTIVES_FIX = (
@@ -126,15 +91,9 @@ def _is_ps1(file_path: str) -> bool:
 
 
 def _check_ps1_directives(tool_name: str, fields: list[tuple[str, str]], file_path: str) -> str | None:
-    """PowerShell スクリプトの冒頭ディレクティブ欠落を検出したら警告本文を返す。
-
-    Edit / MultiEdit の `new_string` はファイル先頭を含まないことが多いため Write のみを対象とする。
-    LF/CRLF 改行のチェックは `agent-toolkit` プラグイン側で実施しているため重複させない。
-    """
     if tool_name != "Write" or not _is_ps1(file_path):
         return None
     for field, value in fields:
-        # BOM（U+FEFF）は chezmoi テンプレートで使われることがあるため除去してから判定する。
         normalized = value.lstrip("﻿")
         head = "\n".join(normalized.splitlines()[:_PS1_DIRECTIVES_HEAD_LINES])
         missing = [label for pattern, label in _PS1_REQUIRED_DIRECTIVES if pattern.search(head) is None]
@@ -145,11 +104,6 @@ def _check_ps1_directives(tool_name: str, fields: list[tuple[str, str]], file_pa
 
 _PERSONAL_PROJECTS_PRIVATE: frozenset[str] = frozenset({"glatasks", "gv", "lc", "smpr"})
 _PERSONAL_PROJECTS_OSS: frozenset[str] = frozenset({"pyfltr", "pytilpack"})
-# 配布物文面で参照する外部 CLI 名の許容リスト。
-# 配布物側が `command -v` 等で存在検査を行い、CLI 不在時に安全にフォールバックする
-# 分岐構造を取る場合に限り登録する。固有名と OSS 名のいずれからも除外され、
-# 配布物文面 (`agent-toolkit/` 配下) への記述が許可される。
-# 追加時は本ファイルのテスト群 (`_PERSONAL_PROJECTS_PRIVATE` との非衝突など) を確認する。
 _EXTERNAL_CLI_ALLOWED: frozenset[str] = frozenset({"atk"})
 
 _DOTFILES_SPECIFIC_NAMES_FIX = "検出した固有名を一般化した表現へ置き換え、同じ編集ツールで配布物を再編集してください。"
@@ -216,7 +170,6 @@ def _build_dotfiles_specific_names(dotfiles_root: pathlib.Path) -> tuple[frozens
     specific |= _PERSONAL_PROJECTS_PRIVATE
 
     specific -= _PERSONAL_PROJECTS_OSS
-    # 存在検査付きで参照することを許容する外部 CLI 名は固有名・OSS 名のいずれからも除外する。
     specific -= _EXTERNAL_CLI_ALLOWED
     return frozenset(specific), _PERSONAL_PROJECTS_OSS - _EXTERNAL_CLI_ALLOWED
 
@@ -228,7 +181,6 @@ def _list_subdirs(path: pathlib.Path) -> set[str]:
 
 
 def _list_pyproject_scripts(path: pathlib.Path) -> set[str]:
-    """`pyproject.toml` の `[project.scripts]` キー名を返す。読み込み失敗時は空集合。"""
     if not path.is_file():
         return set()
     try:
@@ -245,7 +197,6 @@ def _list_pyproject_scripts(path: pathlib.Path) -> set[str]:
 
 
 def _list_pytools_modules(path: pathlib.Path) -> set[str]:
-    """`pytools/` 直下のモジュール名（拡張子除去）を返す。`__init__.py` と `_internal/` は除外。"""
     if not path.is_dir():
         return set()
     return {child.stem for child in path.glob("*.py") if child.name != "__init__.py"}
@@ -264,10 +215,6 @@ def _list_internal_modules(path: pathlib.Path, agent_toolkit_package: pathlib.Pa
 
 
 def _list_script_names(*directories: pathlib.Path) -> set[str]:
-    """開発用の`scripts/`とエンドユーザー環境で起動する`libexec/`の直下のスクリプト名（拡張子除去）を返す。
-
-    `*_test.py`は除外し、存在しないディレクトリは空集合として扱う。
-    """
     names: set[str] = set()
     for path in directories:
         if not path.is_dir():

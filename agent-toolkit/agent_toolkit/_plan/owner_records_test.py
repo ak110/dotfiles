@@ -1,5 +1,3 @@
-"""計画バンドルの所有記録（`_plan/owner_records.py`）を検証する。"""
-
 import pathlib
 
 import pytest
@@ -108,10 +106,6 @@ def test_record_plan_owner_excludes_process_root(
 def test_plan_owner_records_codex_top_level_conversation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, environment: dict[str, str], expected: str | None
 ) -> None:
-    """ownerを持たないCodex最上位の会話は`CODEX_THREAD_ID`を所有会話として記録し、他の3条件の既存契約を保つ。
-
-    記録が無いと、Codex最上位で作った計画が同じ会話の保存案内から漏れ、UWIの投入元も未設定になる。
-    """
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     main = tmp_path / "30-Codex所有-a1b2.md"

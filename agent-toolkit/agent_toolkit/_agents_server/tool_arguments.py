@@ -1,7 +1,6 @@
-"""委譲の操作の引数の定義。MCPツールと`atk agents`は、どちらもここから引数を作る。  pyfltr: allow-comment
-
-`atk`の起動を遅くしないため、pydanticとMCPのSDKを読み込まない。
+"""`atk`の起動を遅くしないため、pydanticとMCPのSDKを読み込まない。
 `hidden`の引数は、以前の版の担当と内部の呼び出しのために受け付けるが、スキーマと一覧には出さない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -302,7 +301,6 @@ START_STATUS = (
 
 
 def signature(arguments: Sequence[Argument], returns: Any = dict[str, Any]) -> inspect.Signature:
-    """MCPのツールの引数を、この定義から作る。  pyfltr: allow-comment"""
     from pydantic import BeforeValidator, Field
 
     parameters = []
@@ -315,11 +313,9 @@ def signature(arguments: Sequence[Argument], returns: Any = dict[str, Any]) -> i
 
 
 _DESTINATION = "tool_"
-"""`atk`の解析結果の、ほかの名前（最上位の`command`など）と重ならないようにする。  pyfltr: allow-comment"""
 
 
 def add_flags(parser: argparse.ArgumentParser, arguments: Sequence[Argument]) -> None:
-    """`atk agents`の引数を、この定義から作る。オプションのない引数は位置引数にする。  pyfltr: allow-comment"""
     for item in arguments:
         options: dict[str, Any] = {"help": argparse.SUPPRESS if item.hidden else item.text.replace("%", "%%")}
         if not item.flags:
@@ -342,7 +338,6 @@ def add_flags(parser: argparse.ArgumentParser, arguments: Sequence[Argument]) ->
 
 
 def given(args: argparse.Namespace, arguments: Sequence[Argument]) -> dict[str, Any]:
-    """指定された引数だけを、ツールへ渡す形で返す。同じ名前の入力を繰り返すと配列になる。  pyfltr: allow-comment"""
     values = {item.name: value for item in arguments if (value := getattr(args, _DESTINATION + item.name, None)) is not None}
     if named := values.get("params"):
         values["params"] = {

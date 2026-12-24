@@ -90,7 +90,6 @@ export function register(on: On): void {
           try {
             placed = await $.ui.place({ id: request.id });
           } catch {
-            // 配置された可能性があるため、表示に使う本文は保持する。 pyfltr: allow-comment
           }
           if (placed?.isPlaced === false) {
             notDelivered = true;
@@ -197,7 +196,6 @@ export function register(on: On): void {
     const stored = (await $.state.get({ plugin: "agent-toolkit", key: "uiMessages" })).value?.[e.props.id];
     if (stored === undefined) return next(e);
     const { Markdown, Box } = $.ui.resolve(e);
-    // 前後の会話行と区別しやすいよう、本文の上下に1行の余白を置く。
     return (
       <Box flexDirection="column" marginTop={1} marginBottom={1}>
         <Markdown text={placedMessage(stored)} />
@@ -232,7 +230,6 @@ export function register(on: On): void {
   });
 }
 
-// agents_server MCPのsend_to_userだけを対象にし、他のツールの行は描き替えない。
 function isSendToUser(tool: string): boolean {
   return /agents_server__send_to_user$/.test(tool);
 }

@@ -1,5 +1,3 @@
-"""終了済みの担当が残したCLIを、レーンの回収が止めてから作業ツリーを除くことを確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import os
@@ -40,7 +38,6 @@ def worktree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: py
 
 @pytest.fixture
 def service_child(tmp_path: pathlib.Path, worktree: pathlib.Path) -> Iterator[int]:
-    """管理サービスの子として作業ツリーに残ったCLIのpidを返す。  pyfltr: allow-comment"""
     script = tmp_path / "service-root" / "agent_toolkit" / "_agents_server" / "service.py"
     script.parent.mkdir(parents=True)
     script.write_text(_FAKE_SERVICE, encoding="utf-8")
@@ -62,7 +59,6 @@ def service_child(tmp_path: pathlib.Path, worktree: pathlib.Path) -> Iterator[in
 
 @pytest.fixture
 def executor(worktree: pathlib.Path) -> Iterator[subprocess.Popen[bytes]]:
-    """作業ツリーで動く、管理サービスの子でないCLI。  pyfltr: allow-comment"""
     with subprocess.Popen([sys.executable, "-c", _WAIT], cwd=worktree, stdin=subprocess.PIPE) as process:
         try:
             yield process
@@ -89,7 +85,6 @@ def _publish(name: str, state: legacy_registry.PublicationState, cwd: pathlib.Pa
 def test_delete_stops_cli_left_by_ended_delegate_without_force(
     worktree: pathlib.Path, service_child: int, capsys: pytest.CaptureFixture[str], ended: str
 ) -> None:
-    """所有の移った担当はstopで止まらず、回収のたびに`--force`が要った（2026-12-19）。  pyfltr: allow-comment"""
     state = legacy_registry.PublicationState
     _publish("ended-session", state.RESULT_FAILED if ended == "failed" else state.RESULT_COMPLETED, worktree, _exited())
     if ended == "released":

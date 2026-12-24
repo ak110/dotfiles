@@ -1,9 +1,5 @@
-"""`atk`のコマンド木へサブコマンドの登録をこのモジュールだけで行う。
-
-親の一覧へ表示する要約と、そのコマンド自身の`--help`へ表示する説明の双方を必須入力とする。
-argparseは追加設定がなければ前者だけを設定でき、各コマンドの`--help`が自分の目的、対象、前提、後始末を
-示さない状態を許すため、登録する際に双方を要求する。
-定型の見出しと組み込みヘルプの説明も日本語へそろえ、折り返しでは識別子を分割しない。
+"""argparseは追加設定がなければ前者だけを設定でき、各コマンドの`--help`が自分の目的、対象、前提、後始末を示さない状態を
+許すため、登録する際に双方を要求する。 pyfltr: allow-comment(判断の理由)
 """
 
 # ruff: noqa: E501
@@ -64,15 +60,13 @@ ROOT_EPILOG += """
 """
 
 CONNECTION_GUIDE_URL = "https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-connections.md#接続の使い分け"
-"""Claude・Codexの接続の使い分けの説明と条件ごとの設定例を載せたガイドの節。
-
-ガイドはプラグインの配布物に含まれないため、リポジトリの`master`ブランチの公開URLを案内する。
+"""ガイドはプラグインの配布物に含まれないため、リポジトリの`master`ブランチの公開URLを案内する。
+pyfltr: allow-comment(判断の理由)
 """
 
 CONNECTION_GUIDE_NOTICE = (
     f"接続（サブスクリプション・APIクレジット・従量課金API）の使い分けの説明と設定例: {CONNECTION_GUIDE_URL}"
 )
-"""`atk config`と`atk config set`のヘルプへ載せる案内行。"""
 
 HELP: dict[str, dict[str, str]] = {
     **WORKFLOW_HELP,
@@ -660,7 +654,6 @@ MAIN_OPTIONS: dict[str, tuple[str, ...]] = {
     "atk wi reject": ("--note", "--note-file"),
     "atk wi return-to-inbox": ("--cooldown-until", "--cooldown-reason", "--recheck"),
 }
-"""一覧に先に出す任意の引数。ない操作は、定義した順に出す。  pyfltr: allow-comment"""
 _FORM_WIDTH = 150
 
 
@@ -675,7 +668,6 @@ def _argument_text(action: argparse.Action) -> str:
 
 
 def argument_form(parser: argparse.ArgumentParser) -> str:
-    """一覧に出す1行の引数の形を、引数の定義から作る。入りきらない任意の引数は`…`で略す。  pyfltr: allow-comment"""
     shown = [
         action
         for action in parser._actions
@@ -741,10 +733,11 @@ _MCP_ONLY_AGENTS_OPERATIONS = (
 
 
 class GuidedSubcommandParser(argparse.ArgumentParser):
-    """受理しない引数を拒否する時に、そのサブコマンドが受理する形式を示す。  pyfltr: allow-comment
+    """受理しない引数を拒否する時に、そのサブコマンドが受理する形式を示す。
 
     argparseの標準ではサブパーサーが解釈できない引数をトップレベルの`parse_args`が報告し、
     トップレベルのusageだけが出て、拒否したサブコマンドが受理するオプションが出力に入らない。
+    pyfltr: allow-comment(判断の理由)
     """
 
     @typing.override
@@ -887,7 +880,6 @@ def add_command(
         **kwargs,
     )
     parser = _configure_parser(parser)
-    # 引数はこの後に登録されるため、一覧を表示する時に読む。  # pyfltr: allow-comment
     subparsers._choices_actions[-1].__dict__["listed_parser"] = parser
     parser.set_defaults(_help_parser=None)
     return parser

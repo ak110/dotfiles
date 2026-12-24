@@ -41,7 +41,6 @@ def test_weekly_pace(capacity, possible, unused):
 
 @pytest.mark.parametrize("jitter", [1, -1])
 def test_weekly_pace_treats_jittered_resets_as_the_same_window(jitter):
-    """解除予定が観測ごとに1秒揺れても、同じ週窓と同じ短い枠として速度を推定する。  pyfltr: allow-comment"""
     now = time.time()
     window = usage_observation.QuotaWindow
     reset = now + 180000
@@ -81,10 +80,6 @@ def test_last_five_distinct_full_windows_per_account():
 
 @pytest.mark.parametrize("jitter", [0, 1, -1], ids=["揺れなし", "最新の解除予定が1秒後", "最新の解除予定が1秒前"])
 def test_weekly_exhaustion_time_is_the_first_full_reading_of_the_current_window(jitter):
-    """リセット権の温存の判断に使う、今の週窓で初めて上限に届いた観測の時刻。  pyfltr: allow-comment
-
-    前の週窓と後の観測は使わず、同じ週窓の解除予定の揺れは同じ窓として扱う。
-    """
     now = time.time()
     window = usage_observation.QuotaWindow
     previous, current = now - 3600, now + 86400

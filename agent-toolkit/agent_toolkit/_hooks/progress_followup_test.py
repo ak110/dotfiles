@@ -124,7 +124,6 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
 
 @pytest.mark.parametrize("supplement", [(), ("補足: 先ほどの結論を再掲",)])
 def test_review_result_is_read_from_the_last_requested_round(tmp_path, supplement):
-    """レビューを頼まない追送の応答は、最後に頼んだレビューの結果を変えない。  pyfltr: allow-comment"""
     first_head, final_head = "a" * 40, "b" * 40
     info = ResumeInfo(
         "codex",
@@ -239,7 +238,6 @@ def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, ca
     new_wis = (
         NewWorkItem("20261201-050000-001.md", "implement", True, "inbox"),
         NewWorkItem("20261201-050000-002.md", "implement", True, "inbox"),
-        # implementが既存AWIから作ったマージ用AWIは、sourceによらずmerge_branchで取り込み待ちに数える。 pyfltr: allow-comment
         NewWorkItem("20261201-050000-003.md", "process-wi", True),
         *(NewWorkItem(f"20261201-060000-{index:03}.md", "process-loop", False) for index in range(1, 16)),
         *(NewWorkItem(name, "process-loop", False, answered_inbox=True) for name in uwi_names),

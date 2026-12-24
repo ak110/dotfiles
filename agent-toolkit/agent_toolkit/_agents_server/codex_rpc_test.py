@@ -1,5 +1,3 @@
-"""Codexのrpcを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,8 +19,6 @@ from agent_toolkit._common import plugin_environment
 from agent_toolkit._testing import codex_app_server_support, codex_protocol_contract
 from agent_toolkit._testing.codex_backend_support import _ChunkProcess, _DisconnectedStdin, _ignore_message, _SilentProcess
 from agent_toolkit._testing.isolation import restore_host_environment
-
-# backendの内部境界を直接検証する。
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
@@ -78,7 +74,6 @@ async def test_stdout_reader_frames_response_larger_than_stream_limit_and_follow
 
 @pytest.mark.asyncio
 async def test_close_racing_reader_failure_returns_promptly() -> None:
-    """別の呼出元のcloseと読取の失敗が重なっても、closeは停止の待ち時間上限まで止まらず、失敗は1回報告される。"""
     process = _ChunkProcess(b"{not json\n")
     reported: list[BaseException] = []
 
@@ -104,7 +99,6 @@ async def test_close_racing_reader_failure_returns_promptly() -> None:
 async def test_read_failure_with_unconfirmed_shutdown_releases_requests(
     monkeypatch: pytest.MonkeyPatch, shutdown_error: bool
 ) -> None:
-    """停止を確認できない場合も、要求の待機を解き、失敗通知と同じ理由を返す。"""
     on_failure = AsyncMock()
     client = subject.JsonRpcProcess(_ignore_message, _ignore_message, on_failure)
     pending: asyncio.Future[dict] = asyncio.get_running_loop().create_future()
@@ -331,9 +325,7 @@ async def test_initialize_request_matches_installed_codex_cli_schema(
 async def test_close_releases_pipes_of_an_exited_child_held_by_its_descendant(
     monkeypatch: pytest.MonkeyPatch, owner: str
 ) -> None:
-    """子の終了後も孫が書き込み側を持ち、終端が届かない通信路を残さない。  pyfltr: allow-comment"""
     monkeypatch.setattr(asyncio, "create_subprocess_exec", codex_app_server_support.REAL_CREATE_SUBPROCESS_EXEC)
-    # 孫は標準入力の終端で終わる。  pyfltr: allow-comment
     script = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'])"
     pipe = asyncio.subprocess.PIPE
     process = await asyncio.create_subprocess_exec(sys.executable, "-c", script, stdin=pipe, stdout=pipe, stderr=pipe)

@@ -1,5 +1,3 @@
-"""空きを待つ交代の、呼出元からの見え方。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +24,6 @@ async def test_replacement_waiting_for_a_slot_is_shown_as_unfinished_and_not_req
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """応答を失った側が状態を見るか頼み直しても、受け付けた交代を取り消さずに待てる。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     working = 0
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))

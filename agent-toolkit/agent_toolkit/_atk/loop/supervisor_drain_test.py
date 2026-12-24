@@ -1,5 +1,3 @@
-"""終了待ちのスーパーバイザーが、新しい仕事を始めず、残る仕事が終わった時だけ止まること。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib
@@ -221,7 +219,6 @@ def test_open_messages_stay_for_other_places(tmp_path: pathlib.Path, ops: FakeOp
 def test_a_stopping_place_leaves_open_messages_for_other_places(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """止まる場所が受け取ると、ほかの場所が動いていても、次の起動まで誰にも届かない。  pyfltr: allow-comment"""
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ops.status[orchestrator] = "running"
     (supervisor.directory / "stop.json").write_text("{}", encoding="utf-8")

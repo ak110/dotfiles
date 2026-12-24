@@ -1,11 +1,3 @@
-"""性能回帰検査の同一プロセスのシナリオ。旧版と現行版のどちらのソースでも動くよう、単独のスクリプトとして起動する。
-
-使い方: `python work_scenarios.py <agent-toolkitのディレクトリ> <シナリオ> <作業ディレクトリ> <件数>`
-指定したソースの`agent_toolkit`を読み込み、準備は数えずに行い、測る操作の仕事量だけを監査フックで数える。
-結果は1行のJSON（`counts`と、必要な処理を保ったことの確認`checks`）で標準出力へ書く。
-旧版にない入口は終了コード3（起動不能）で返し、検出の失敗と区別する。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,18 +14,12 @@ from collections.abc import Callable
 UNAVAILABLE = 3
 
 COUNT_KEYS = ("open", "open_import", "open_proc", "list", "list_import", "list_proc", "list_entries", "spawn")
-"""監査フックで数える、時間とホストの負荷に左右されない仕事量の項目。"""
 
 _counts: list[dict[str, float]] = []
 _inside = threading.local()
 
 
 def _proc_kind(value: object) -> str | None:
-    """`/proc`の読み取りを、自プロセスの情報（`self`）とホスト全体の走査（`host`）に分ける。
-
-    自プロセスの`/proc/self/task`の読み取りはスレッドプールのスレッド数で揺れるため記録だけにし、
-    `/proc`直下や他のプロセスを見る走査は判定に残す。
-    """
     try:
         text = os.fsdecode(value) if isinstance(value, (str, bytes, os.PathLike)) else ""
     except TypeError, ValueError:
@@ -47,7 +33,6 @@ def _proc_kind(value: object) -> str | None:
 
 
 def _entries(value: object) -> int:
-    """列挙されたディレクトリの項目数。全件の走査を、列挙の回数ではなく見た件数で数える。"""
     if getattr(_inside, "active", False) or not isinstance(value, (str, bytes, os.PathLike)):
         return 0
     _inside.active = True
@@ -60,7 +45,6 @@ def _entries(value: object) -> int:
 
 
 def _from_import() -> bool:
-    """監査フックを呼んだ処理がimport機構か。呼出元のframeがない時（起動直後）は偽。  pyfltr: allow-comment"""
     try:
         name = sys._getframe(2).f_code.co_filename.replace("\\", "/")
         return name.startswith("<frozen importlib") or "/importlib/metadata/" in name
@@ -95,7 +79,6 @@ def _hook(event: str, args: tuple[object, ...]) -> None:
 
 
 def _io() -> dict[str, float]:
-    """プロセスのCPU時間とファイルI/O（回数・バイト）。時間に左右されるCPUは参考値として返す。"""
     values: dict[str, float] = {"cpu_seconds": time.process_time()}
     try:
         import psutil  # noqa: PLC0415
@@ -115,9 +98,7 @@ def _io() -> dict[str, float]:
 @contextlib.contextmanager
 def _counting():
     counts: dict[str, float] = dict.fromkeys((*COUNT_KEYS, "open_proc_self", "list_proc_self"), 0)
-    # 準備で溜まった世代別GCの回収が、割り当て量のわずかな差で区間へ入ると、入口のCPU時間に数えてしまう。  pyfltr: allow-comment
     gc.collect()
-    # I/Oの読取自体を数えないよう、監査フックの集計の外で前後を読む。
     before = _io()
     _counts.append(counts)
     try:
@@ -136,7 +117,6 @@ def _write(path: pathlib.Path, text: str = "{}\n", *, mtime: float | None = None
 
 
 def _shared_state(state: pathlib.Path, size: int) -> None:
-    """無関係な会話のroot、登録簿、hook状態を`size`件ずつ置く（期限前なので回収されない）。"""
     for index in range(size):
         _write(state / "agents-server" / f"00000000-0000-4000-9000-{index:012d}" / "root.json")
         _write(state / "agents-server" / "sessions" / f"00000000-0000-4000-9000-{index:012d}.json")
@@ -144,13 +124,11 @@ def _shared_state(state: pathlib.Path, size: int) -> None:
 
 
 def session_end(workdir: pathlib.Path, size: int) -> dict[str, object]:
-    """SessionEndのhook本体。間隔内の2回目が全件を見ないことと、clearで自会話の状態を消すこと。"""
     from agent_toolkit._common import session_state  # noqa: PLC0415
     from agent_toolkit._hooks import session_end_cleanup  # noqa: PLC0415
 
     own = "00000000-0000-4000-8000-ffffffffffff"
     own_path = session_state.state_path(own)
-    # 版ごとの状態rootの決め方に従い、その版が掃引する場所へ置く。
     _shared_state(own_path.parent.parent, size)
     session_state.update_state(own, lambda current: {**current, "probe": 1})
 
@@ -169,7 +147,6 @@ def session_end(workdir: pathlib.Path, size: int) -> dict[str, object]:
 
 
 def lifetime(workdir: pathlib.Path, size: int) -> dict[str, object]:
-    """stdio起動単位の寿命監視（撤去済みの旧入口）。同じ監視時間での子孫の列挙の回数を数える。"""
     del workdir, size
     try:
         from agent_toolkit._agents_server import lifetime as module  # noqa: PLC0415
@@ -205,13 +182,11 @@ def lifetime(workdir: pathlib.Path, size: int) -> dict[str, object]:
 
 
 def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
-    """atkの共通起動。期限前の管理対象を、2回目以降の起動で検証し直さないこと。"""
     import datetime  # noqa: PLC0415
 
     from agent_toolkit import atk  # noqa: PLC0415
     from agent_toolkit._atk import managed_temp  # noqa: PLC0415
 
-    # 試験の隔離が止めた自動掃引を、この入口の対象として有効に戻す。
     os.environ.pop("AGENT_TOOLKIT_DISABLE_AUTOMATIC_SWEEP", None)
 
     now = datetime.datetime.now(datetime.UTC)
@@ -221,7 +196,7 @@ def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
     expired = pathlib.Path(managed_temp.create_managed_temp("probe-expired"))
     for target, stamp in [*((target, pending_ns) for target in targets), (expired, expired_ns)]:
         for path in (target, *target.rglob("*")):
-            # Windowsはリンク自身の時刻を変えられないため、リンクは据え置く。  pyfltr: allow-comment
+            # Windowsはリンク自身の時刻を変えられないため、リンクは据え置く。 pyfltr: allow-comment(外部制約)
             if os.utime in os.supports_follow_symlinks:
                 os.utime(path, ns=(stamp, stamp), follow_symlinks=False)
             elif not path.is_symlink():
@@ -236,7 +211,6 @@ def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
     invoke()
     with _counting() as counts:
         invoke()
-    # 現行版は期限の到来した掃引を切り離した子で行うため、回収の完了を待つ。
     deadline = time.monotonic() + 30
     while expired.exists() and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -250,11 +224,6 @@ def managed_temp_startup(workdir: pathlib.Path, size: int) -> dict[str, object]:
 
 
 def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path, set[str]]:
-    """`atk serve`が見るWI・計画・登録簿・各実行系の会話の記録を`size`件ずつ置く。  pyfltr: allow-comment
-
-    WIのrepositoryと、置いたファイルを返す。
-    再開記録は、値で読む版と本文を読む版のどちらでも同じ待ちになるよう、両方の形を固定の文字列で置く。
-    """
     from agent_toolkit._common import session_registry  # noqa: PLC0415
 
     home, notes = workdir / "home", workdir / "notes"
@@ -290,13 +259,6 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
 
 
 def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
-    """常駐する`atk serve`。何も変わらない間は、画面を開いたままでも、保存済みの内容を読み直さないこと。
-
-    実際に起動したアプリの定期処理（Git同期・索引の走査・Web Pushの走査）と、開いた画面が繰り返す取得を動かし、
-    置いたファイルを開いた回数を数える。どの処理が読み直しても数えるため、入口ごとの試験を足さずに済む。
-    ファイルを開かない計算と走査は、通知の走査が着手できるかを計算した回数、WIの本文の解析、計画の走査を別に数える。
-    周期の数は時間で揺れるので、それに左右される項目（列挙や子の生成の総数）は数えない。  pyfltr: allow-comment
-    """
     import logging  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
 
@@ -347,7 +309,6 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
         setattr(owner, name, counting)
 
     count(readiness, "calculate_readiness", "readiness")
-    # 存在しない保存先は監視できず毎回見る（見るだけで終わる）ため、置いた計画の保存先だけを数える。  pyfltr: allow-comment
     count(views, "scan_files", "plan_scan", lambda root, *_args, **_kwargs: root.is_dir())
     count(vars(observation_record)["_MARKDOWN"], "parse", "markdown")
 
@@ -378,7 +339,6 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
             try:
                 client = app.test_client()
                 statuses = {path: (await client.get(path)).status_code for path in screens}
-                # 初回の集計中だけ返す503を待ち、測定中の応答は再試行せずに判定する。  pyfltr: allow-comment
                 loop_status = "/api/process-loop/status"
                 async with asyncio.timeout(30):
                     while statuses[loop_status] == 503:
@@ -420,11 +380,6 @@ SCENARIOS = {
 
 
 def prepare_fake_environment(runtime: pathlib.Path, python: pathlib.Path) -> None:
-    """ランチャーが探す準備済みの共有依存環境を、試験を動かしている仮想環境へのリンクで作る。  pyfltr: allow-comment
-
-    依存の同期（ネットワークと時間を要する）を省き、旧版と現行版のランチャーを同じPythonで比べるための準備である。
-    指定したソースの`plugin_environment`が選ぶ場所に、`pyvenv.cfg`のコピーと実行ファイル・site-packagesへのリンクを置く。
-    """
     from agent_toolkit._common import plugin_environment  # noqa: PLC0415
 
     root = pathlib.Path(sys.path[0]).resolve()

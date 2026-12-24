@@ -1,5 +1,3 @@
-"""場所と呼び出し元による統合先の保護。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import pathlib

@@ -94,7 +94,6 @@ def test_invalid_percent(tmp_path, monkeypatch):
 
 
 def test_observations_are_exchanged_with_versions_that_measured_rates(tmp_path, monkeypatch):
-    """旧版の常駐プロセスは更新の後も同じDBを使うため、旧版の行を読め、旧版が必須とする欄を残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 300.0)
     window = subject.QuotaWindow("codex", "a", "w", 20, 1000, 200)
@@ -138,10 +137,6 @@ def test_thirty_day_boundary_and_independent_host_roots(tmp_path, monkeypatch):
 
 
 def test_reads_during_first_creation_see_no_database(tmp_path, monkeypatch):
-    """作成の途中のDBを読み取っても`no such table`にならず、観測なしを返す。  pyfltr: allow-comment
-
-    2026-12-17の範囲試験で、作成中のDBを読み取り側が開き「no such table: latest」で担当がfailedになった。
-    """
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     building = tmp_path / "usage-observations.sqlite3.creating"
     building.write_text("前の作成が途中で止まった残り", encoding="utf-8")
@@ -165,7 +160,6 @@ def test_reads_during_first_creation_see_no_database(tmp_path, monkeypatch):
 
 
 def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypatch):
-    """履歴一覧を要求しない`snapshot()`は全履歴を走査せず、最新の窓を保つ。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     now = 50_000.0
     monkeypatch.setattr(subject.time, "time", lambda: now)
@@ -187,7 +181,6 @@ def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypa
 
 @contextmanager
 def _open_reader(path, seconds):
-    """別接続の読み取りを`seconds`秒だけ開いたままにする。  pyfltr: allow-comment"""
     connection = sqlite3.connect(path, check_same_thread=False)
     connection.execute("BEGIN")
     connection.execute("SELECT count(*) FROM values_store").fetchone()
@@ -201,10 +194,6 @@ def _open_reader(path, seconds):
 
 
 def test_writes_finish_after_a_long_reader(tmp_path, monkeypatch):
-    """読み取りが長く続いても、書き込みは終わりを待って保存する。  pyfltr: allow-comment
-
-    2026-12-22、起動の前の保存がcommitの0.5秒の待ちで「database is locked」になり、担当の同時起動が失敗した。
-    """
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.record_credit_shortage("claude", 100.0)
     with _open_reader(tmp_path / "usage-observations.sqlite3", 1.0), subject.allocation_database(tmp_path, write=True) as db:
@@ -217,7 +206,6 @@ def test_writes_finish_after_a_long_reader(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("explicit_commit", [False, True])
 def test_best_effort_write_is_dropped_while_a_reader_is_open(tmp_path, monkeypatch, explicit_commit):
-    """できれば保存する記録は、読み取り中でcommitできなくても呼出元を失敗させず、書き残しも作らない。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     subject.record_credit_shortage("claude", 100.0)
     path = tmp_path / "usage-observations.sqlite3"
@@ -232,7 +220,6 @@ def test_best_effort_write_is_dropped_while_a_reader_is_open(tmp_path, monkeypat
 
 
 def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_path, monkeypatch):
-    """別接続の排他ロック中は解除を待って読み取り、ロック以外のDB異常は待機せず即座に伝える。  pyfltr: allow-comment"""
     import time
     from contextlib import closing
 
@@ -271,7 +258,6 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     finally:
         worker.join()
 
-    # 競合以外のエラー（表欠落など）は再試行で待たずにそのまま伝える。  pyfltr: allow-comment
     conn = sqlite3.connect(db_path)
     conn.execute("DROP TABLE latest")
     conn.commit()

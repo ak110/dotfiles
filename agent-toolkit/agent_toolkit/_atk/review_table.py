@@ -1,14 +1,3 @@
-"""レビュー指摘管理表の7列TSVを排他更新する。 pyfltr: allow-comment
-
-列とラベルの書式は`review_table_format`、`atk review-table`の引数の解析は`review_table_cli`が扱う。
-
-排他ロックはロックファイルのディレクトリ（`agent_toolkit._common.state_paths.lock_dir`）へ置く。
-表と同じディレクトリにロックファイルを生成すると、処理対象WI一覧と付属記録の回収後も
-ロックだけが作業先に残り、一覧と親ディレクトリの回収を妨げる。
-表の本体ファイル自身へのロックには移行できない。更新は一時ファイルの原子的置換で行い、
-置換のたびにinodeが変わるため、本体を開いて取得したロックは後続の更新と同じ実体を指さない。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -144,13 +133,6 @@ def _write_atomic(path: Path, rows: list[list[str]]) -> None:
 
 
 def lock_path(path: str | Path) -> Path:
-    """レビュー指摘管理表の排他に使うロックファイルのパスを返す。
-
-    格納先を表と同じディレクトリから分離し、対象の絶対パスのダイジェストで名前を一意にする。
-    分離の理由と本体ファイル自身をロックできない理由はモジュールのdocstringが述べる。
-    ロックファイルは解放後も削除しない。削除してから再取得するまでの間に別の主体が同名のファイルを
-    生成した場合、別々の実体へロックを取得した2主体が同時に表を更新する。
-    """
     target = Path(path).expanduser().resolve(strict=False)
     digest = hashlib.sha256(target.as_posix().encode("utf-8")).hexdigest()[:32]
     return _state_paths.lock_dir() / "review-table" / f"{digest}.lock"
@@ -158,7 +140,6 @@ def lock_path(path: str | Path) -> Path:
 
 @contextlib.contextmanager
 def _table_lock(path: Path) -> Generator[None]:
-    """レビュー指摘管理表の排他ロックを取得し、離脱時に解放する。"""
     target_lock = lock_path(path)
     target_lock.parent.mkdir(parents=True, exist_ok=True)
     with target_lock.open("a+", encoding="utf-8") as lock_file:
@@ -175,7 +156,6 @@ def _locked_update(
     *,
     verify: Callable[[list[list[str]], list[list[str]]], None] | None = None,
 ) -> list[list[str]]:
-    """ロック内で再読込・検証・更新・原子的置換を実行する。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _table_lock(path):
         rows = _read(path) if path.exists() else []
@@ -222,7 +202,6 @@ def _require_current_round(rows: list[list[str]], track: str, round_number: int)
 
 
 def _add_rows(target: Path, additions: list[list[str]]) -> int:
-    """全入力を検証して1回追記し、ロック内で保存した全行を読み戻す。"""
     _validate_rows(additions)
 
     def updater(rows: list[list[str]]) -> list[list[str]]:
@@ -366,8 +345,7 @@ def respond(
         decision = decision_content(row)
         column = 5 if replacement else 6
         if _valid_verdicts(rows, position):
-            # レビュー担当が判定した応答は変えない。変えると、古い判定のまま完了として数えられるため。
-            # 同じ本文の再記録は、結果の分からない実行の再試行として表を変えずに受け付ける。
+            # 変えると、古い判定のまま完了として数えられるため。 pyfltr: allow-comment(判断の理由)
             if response_content(row[column]).strip() != (replacement or reason) or (
                 corrected_decision is not None and corrected_decision.strip() != decision
             ):
@@ -448,13 +426,6 @@ def respond(
 
 
 def record_decision(path: str | Path, row_id: int, body: str) -> int:
-    """実行レビューの指摘へ採否を記録し、続く応答に要る項目を成功の出力へ添える。  pyfltr: allow-comment
-
-    採否が空の行には、roundと応答の有無によらず初めての採否を記録できる。
-    別の行の再確認で現在のroundが進んでも、採否のない指摘を残さないため。
-    応答がある行は、応答に合う採否だけを受け付ける。記録済みの採否の書き換えは、
-    応答のない現在のroundの行に限る。前のroundの記録と、応答と組になった採否を変えさせないため。
-    """
     target = _path(str(path))
     recorded: list[tuple[list[str], str]] = []
 

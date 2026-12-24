@@ -1,5 +1,3 @@
-"""`_agents_server/retained_results.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import json
@@ -98,7 +96,6 @@ def test_take_result_checks_owner_and_consumes_once(tmp_path: pathlib.Path) -> N
 
 
 def test_result_collected_requires_published_end_to_be_taken(tmp_path: pathlib.Path) -> None:
-    """レーン回収が使う回収済みの判定は、公開した終了turnの原本を回収した後だけ成立する。"""
     path = shared_layout.results_directory("root", tmp_path) / "child.json"
     path.parent.mkdir(parents=True)
     body = {"status": "completed", "agent_message": "完了", "turn_seq": 3, "finalized_at": "2026-11-24T00:00:00Z"}

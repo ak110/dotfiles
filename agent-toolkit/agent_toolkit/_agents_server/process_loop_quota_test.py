@@ -1,10 +1,3 @@
-"""オーケストレーターが利用上限・残高不足で失敗した時の、スーパーバイザーの判定・交代・待機。  pyfltr: allow-comment
-
-照会（`atk agents show`）と起動（`start-submit`・`start-status`）は、同じプロセスで動かす実際のagents_server
-（偽のbackend）へ`runner.AgentsOperations`から届け、状態ファイル・保持した結果・起動の記録の実際の形を通す。
-失敗の`error`はagents_serverの生成コード（`quota_failure_samples`）で作る。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -54,24 +47,18 @@ _BOTH = "claude:test/medium,codex:gpt-6-sol/medium"
 
 
 class _QuotaBackend(StartedBackend):
-    """起動の前に利用上限で外れる候補。  pyfltr: allow-comment"""
-
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         del args, kwargs
         raise backends.StartCandidateUnavailable("usageLimitExceeded")
 
 
 class _BrokenBackend(StartedBackend):
-    """利用枠と無関係な理由で起動できない候補。  pyfltr: allow-comment"""
-
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         del args, kwargs
         raise backends.StartCandidateUnavailable("exploreSandboxNamespaceDenied")
 
 
 class _LimitedOnStartBackend(StartedBackend):
-    """起動はするが、最初のturnが利用上限で失敗する候補（会話ID付きの利用不能の応答になる）。  pyfltr: allow-comment"""
-
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         session = await super().start(*args, **kwargs)
         session.status = "failed"
@@ -82,8 +69,6 @@ class _LimitedOnStartBackend(StartedBackend):
 
 
 class _Server:
-    """実際のagents_serverへ、スーパーバイザーの点検のスレッドから`atk`の子の代わりに届ける。  pyfltr: allow-comment"""
-
     def __init__(
         self,
         manager: server_manager.AgentsServerManager,
@@ -97,9 +82,7 @@ class _Server:
         self.state_root = tmp_path / "state"
         self.requests = service_start_requests.StartRequests(tmp_path / "service", "process")
         self.on_show: list[str] = []
-        """照会の直前（回収が照会より前の順序）に回収する会話。  pyfltr: allow-comment"""
         self.after_show: list[str] = []
-        """照会の直後（回収が照会より後の順序）に回収する会話。  pyfltr: allow-comment"""
 
     def run(self, coroutine: Coroutine[Any, Any, _T]) -> _T:
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout=30)
@@ -124,7 +107,6 @@ class _Server:
         return shared_layout.results_directory(self.root, self.state_root) / f"{session_id}.json"
 
     def collect(self, session_id: str) -> None:
-        """rootの待機（`atk agents wait`）が結果を回収する。待機記録へ行を追記してから結果を消す。  pyfltr: allow-comment"""
         assert self._result_path(session_id).exists(), "回収する結果がある"
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
@@ -182,8 +164,6 @@ class _Server:
 
 
 class _ServedOps(FakeOps):
-    """起動と照会だけを`runner.AgentsOperations`から実際のagents_serverへ通す偽物。  pyfltr: allow-comment"""
-
     def __init__(self, tmp_path: pathlib.Path, server: _Server, monkeypatch: pytest.MonkeyPatch) -> None:
         super().__init__(tmp_path)
         self.server = server
@@ -191,7 +171,6 @@ class _ServedOps(FakeOps):
         monkeypatch.setattr(children, "atk", server.atk)
         self.server_start = self._serve
         self.served: dict[str, str] = {}
-        """起動の鍵から、実際のagents_serverが起動した会話ID。  pyfltr: allow-comment"""
 
     def _serve(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch | None:
         self.real.supervisor_id = self._supervisor_id()
@@ -241,7 +220,6 @@ async def _step(supervisor: sv.Supervisor, now: float) -> sv.Outcome:
 async def _orchestrator_failed(
     server: _Server, ops: _ServedOps, tmp_path: pathlib.Path, error: dict[str, Any]
 ) -> tuple[sv.Supervisor, str]:
-    """実際のagents_serverで起動したオーケストレーター（Claude）を失敗させる。  pyfltr: allow-comment"""
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
     await _step(supervisor, NOW)
     orchestrator = supervisor.state.orchestrator
@@ -255,11 +233,6 @@ async def _orchestrator_failed(
 async def test_quota_failure_is_not_counted_whatever_the_collection_order(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str, subscription_first: bool
 ) -> None:
-    """rootの待機が結果を回収した時点によらず、利用上限・残高不足の失敗を数えず、拒否されたClaudeを外して後任を起動する。
-
-    修正前は照会の`error`が回収の後に消え、`before-ingest`と`between-ingest-and-info`で失敗に数えていた。
-    pyfltr: allow-comment
-    """
     error = samples.compound_error(monkeypatch, tmp_path, subscription_first=subscription_first)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         _install_started(server)
@@ -310,10 +283,6 @@ async def test_unrelated_400_and_429_are_counted_as_failures(
 async def test_failed_connection_account_setting_decides_even_if_the_host_account_differs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """失敗した接続のアカウントが`five-hour`なら、ホストで直近に観測したアカウントが`always`でも次の候補で起動する。
-
-    pyfltr: allow-comment
-    """
     error = samples.compound_error(monkeypatch, tmp_path)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         _install_started(server)
@@ -333,10 +302,6 @@ async def test_failed_connection_account_setting_decides_even_if_the_host_accoun
 async def test_waiting_limit_with_credit_shortage_waits_without_changing_candidates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """失敗した接続のアカウントが`always`なら、同じ複合失敗でも候補を変えずに解除を待つ。
-
-    pyfltr: allow-comment
-    """
     resets = int(NOW + 3 * 3600)
     error = samples.waiting_error(monkeypatch, tmp_path, resets_at=resets)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
@@ -354,10 +319,6 @@ async def test_waiting_limit_with_credit_shortage_waits_without_changing_candida
 async def test_always_policy_makes_the_server_wait_on_the_same_connection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """失敗した接続のアカウントが`always`なら、生成側はturnを失敗させず同じ接続で解除を待ち、スーパーバイザーは交代しない。
-
-    pyfltr: allow-comment
-    """
     limit_policies.use(monkeypatch, "claude", wait="always")
     session = state.SessionState("orchestrator", str(tmp_path), engine="claude", claude_connection="subscription")
     session.availability_checked = True
@@ -373,10 +334,6 @@ async def test_always_policy_makes_the_server_wait_on_the_same_connection(
 async def test_no_candidate_left_after_excluding_waits_and_resumes_the_handoff(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """(a) 拒否された候補を外すと候補が残らない時は、起動を試し直さず、失敗に数えず、1800秒待ってから交代を再開する。
-
-    pyfltr: allow-comment
-    """
     error = samples.compound_error(monkeypatch, tmp_path)
     async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
         claude = StartedBackend(server.manager.sessions, "claude")
@@ -404,10 +361,6 @@ async def test_no_candidate_left_after_excluding_waits_and_resumes_the_handoff(
 async def test_remaining_candidate_also_quota_limited_waits_without_retrying_the_rejected(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """(b) 残ったCodexも利用上限で起動できない時は、Claudeを戻して試さず、失敗に数えず、1800秒待つ。
-
-    pyfltr: allow-comment
-    """
     error = samples.compound_error(monkeypatch, tmp_path)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         claude = StartedBackend(server.manager.sessions, "claude")
@@ -430,10 +383,6 @@ async def test_remaining_candidate_also_quota_limited_waits_without_retrying_the
 async def test_started_but_limited_conversation_is_treated_as_a_quota_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """(c) 会話ID付きで起動直後に利用上限で失敗した時は、失敗に数えず、そのengineを試さずに1800秒待つ。
-
-    pyfltr: allow-comment
-    """
     async with _served(tmp_path, monkeypatch, "codex:gpt-6-sol/medium") as (server, ops):
         codex = _LimitedOnStartBackend(server.manager.sessions, "codex")
         install_backend(server.manager, "codex", codex)
@@ -474,10 +423,6 @@ def _record_codex_weekly(percent: float) -> None:
 async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """(e) 観測でCodexの上限到達が分かっていれば、取り置きが無効でもCodexを起動せず、利用枠の不成立として待つ。
-
-    待機のjournalは外したengineの組が変わった時だけ書き、観測が回復したら起動する。  pyfltr: allow-comment
-    """
     limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, "codex:gpt-6-sol/medium") as (server, ops):
         codex = StartedBackend(server.manager.sessions, "codex")
@@ -506,7 +451,6 @@ async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
 
 
 def _subscription_weekly_error(resets_at: int) -> dict[str, Any]:
-    """2026-12-10の失敗の形。サブスクリプションだけが拒否され、接続ごとの内訳を持たない。  pyfltr: allow-comment"""
     stamp = datetime.datetime.fromtimestamp(resets_at, datetime.UTC).isoformat()
     return {
         "message": "Claudeのサブスクリプションが利用上限に達した。",
@@ -528,8 +472,6 @@ def _allow_payg(monkeypatch: pytest.MonkeyPatch, budget: str) -> None:
 
 
 class _ModeBackend(StartedBackend):
-    """起動ごとに、従量課金の巡かを記録する。  pyfltr: allow-comment"""
-
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
         self.modes: list[str] = []
@@ -543,7 +485,6 @@ class _ModeBackend(StartedBackend):
 async def test_weekly_limit_with_codex_limited_restarts_on_payg(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """2026-12-10、従量課金の予算が残るのに、Claudeを丸ごと外して週次の解除まで止まり続けた。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         claude = _ModeBackend(server.manager.sessions, "claude")
@@ -586,10 +527,6 @@ async def test_payg_is_used_only_after_other_subscription_candidates(
 async def test_waiting_supervisor_resumes_when_payg_becomes_usable(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """予算が0の間は待ち、予算を設定したら週次の解除を待たずに起動する。修正前の版が残した除外の記録からも復帰する。
-
-    pyfltr: allow-comment
-    """
     limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         claude = _ModeBackend(server.manager.sessions, "claude")
@@ -613,7 +550,6 @@ async def test_waiting_supervisor_resumes_when_payg_becomes_usable(
 async def test_rejected_payg_is_not_retried_until_the_wait_ends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """従量課金も残高不足で拒否されたら、予算が残っていても続けて起動し直さない。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         claude = _ModeBackend(server.manager.sessions, "claude")
@@ -638,8 +574,6 @@ async def test_rejected_payg_is_not_retried_until_the_wait_ends(
 
 
 class _PaygOnlyBackend(_ModeBackend):
-    """サブスクリプションの接続は週次上限で外れ、従量課金の巡だけで起動できる候補。  pyfltr: allow-comment"""
-
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
         if config_resolution.PAYG_MODE.get() != "only":
             self.modes.append(config_resolution.PAYG_MODE.get())
@@ -650,7 +584,6 @@ class _PaygOnlyBackend(_ModeBackend):
 async def _payg_orchestrator(
     server: _Server, ops: _ServedOps, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[sv.Supervisor, _PaygOnlyBackend]:
-    """Claudeの週次上限とCodexの上限が重なり、後任のオーケストレーターが従量課金で動く状態。  pyfltr: allow-comment"""
     limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", _BOTH)
     claude = _PaygOnlyBackend(server.manager.sessions, "claude")
@@ -669,8 +602,6 @@ async def _payg_orchestrator(
 
 
 class _ConnectedBackend(StartedBackend):
-    """agents_serverが選んだ接続を会話に残す候補。  pyfltr: allow-comment"""
-
     connection = "payg"
 
     async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
@@ -709,10 +640,6 @@ async def test_orchestrator_that_keeps_stopping_during_the_limit_is_not_notified
     error: dict[str, Any],
     notices: int,
 ) -> None:
-    """2026-12-14、週次上限の間に従量課金の会話が止まり続け、ユーザーの操作が要らないUWIが届いた。
-
-    失敗はrootの待機が回収し、認証の失敗の判定は待機記録の行から届く。  pyfltr: allow-comment
-    """
     async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
         backend = _ConnectedBackend(server.manager.sessions, "claude")
         backend.connection = connection
@@ -744,11 +671,6 @@ async def test_orchestrator_that_keeps_stopping_during_the_limit_is_not_notified
 async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """2026-12-11、従量課金で動くオーケストレーターの監査役だけが、毎回Claudeの週次上限で失敗した。
-
-    監査の期日から、監査役の役割での起動、従量課金の巡での起動、turnの終了、監査結果のオーケストレーターへの配送までを通す。
-    pyfltr: allow-comment
-    """
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         supervisor, claude = await _payg_orchestrator(server, ops, tmp_path, monkeypatch)
         orchestrator = supervisor.state.orchestrator
@@ -778,7 +700,6 @@ async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
         assert supervisor.state.audit_session is None and auditor in ops.stopped, "turnを終えた監査役は破棄する"
         assert any("監査の指摘" in item.get("audit", "") for item in supervisor.state.pending), "turn中は配送を待つ"
 
-        # オーケストレーターのturnが終われば、監査結果を起こしの伝言で渡す。  # pyfltr: allow-comment
         await finish(orchestrator, "報告")
         await asyncio.to_thread(server.collect, orchestrator)
         assert await _step(supervisor, due + 60) == "continue"
@@ -802,7 +723,6 @@ async def test_audit_does_not_use_payg_once_the_weekly_budget_is_spent(
 
 
 async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """(d) 利用枠と無関係な起動の不成立は従来どおり失敗に数える。  pyfltr: allow-comment"""
     async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
         install_backend(server.manager, "claude", _BrokenBackend(server.manager.sessions, "claude"))
         supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -854,7 +774,6 @@ async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, mon
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
         monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6-astra": ["high"]} if engine == "codex" else None)
-        # この環境ではCodexだけが使えるため、判断に載らない既定の系列は補われない。  pyfltr: allow-comment
         monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
         codex = StartedBackend(server.manager.sessions, "codex")
         install_backend(server.manager, "codex", codex)

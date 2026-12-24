@@ -1,7 +1,3 @@
-"""Codex backendの子session追跡と再開結果の公開を検証する。"""
-
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
-
 import asyncio
 import json
 import os
@@ -92,10 +88,6 @@ async def test_codex_child_session_holds_result_until_single_auto_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Codexは孫sessionが残るturnの待機表明を公開せず保留し、孫の終了後に同じsessionを一度だけ再開する。
-
-    委譲元は手動の再開指示なしに、再開したturnの完了報告を受け取る。
-    """
     async with _codex_parent_with_child(tmp_path) as (manager, backend, session, _writer):
         child_session_id = "codex-child"
         legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
@@ -144,7 +136,6 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
         process: asyncio.subprocess.Process | None = None
 
         async def resume(target: state.SessionState, _prompt: str) -> dict[str, Any]:
-            # モデルの応答だけを代替し、常駐監視・登録・結果保存・CLI回収は実装を通す。
             state.begin_reply(target)
             resumed.append((target.session_id, target.turn_seq))
             target.status = "completed"
@@ -223,7 +214,6 @@ async def test_agents_wait_cli_keeps_target_until_child_termination_and_same_ses
 
 @pytest.mark.asyncio
 async def test_codex_kill_during_hold_returns_pending_result_with_unobserved_child(tmp_path: pathlib.Path) -> None:
-    """保留中のCodex sessionへの中断は要求を送らず、保留した結果を未観測の孫の識別子とともに確定する。"""
     async with _codex_parent_with_child(tmp_path) as (_manager, backend, session, _writer):
         child_session_id = "codex-child"
         legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
@@ -239,7 +229,6 @@ async def test_codex_kill_during_hold_returns_pending_result_with_unobserved_chi
 async def test_codex_auto_resume_failure_reports_unobserved_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """再開の配送に失敗した場合は、待機表明を成功として扱わず、失敗と孫の識別子を返す。"""
     async with _codex_parent_with_child(tmp_path) as (manager, backend, session, _writer):
         child_session_id = "codex-child"
         legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
@@ -254,7 +243,6 @@ async def test_codex_auto_resume_failure_reports_unobserved_child(
 
 @pytest.mark.asyncio
 async def test_codex_live_child_survives_notification_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """子の生存中は期限を過ぎても保留し、終了後に同じ親を再開して最終結果を返す。"""
     async with _codex_parent_with_child(tmp_path) as (manager, backend, session, _writer):
         child_session_id = "codex-child"
         legacy_registry.publish(child_session_id, state=legacy_registry.PublicationState.PENDING_RUNNING)
@@ -288,13 +276,10 @@ async def test_send_message_preserves_child_wait_until_completion(
     completion_order: str,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Codexへの`send_message`による追送が失敗しても反復しても子sessionの追跡を保ち、保留結果の公開と同じ完了を二重に配送しない。"""
     async with _codex_parent_with_child(tmp_path) as (manager, backend, session, _writer):
         child = "codex-send-child"
 
         class Client:
-            """既存のCodex JSON-RPC契約でthread再開とturn開始の受理を制御する。"""
-
             closed = False
             reader_failure = None
             fail = True

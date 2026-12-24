@@ -1,8 +1,7 @@
-"""担当のDB（`agents_db`）の置き場所・接続・表の形と、担当のOSロック。  pyfltr: allow-comment
-
-表の形の番号は`PRAGMA user_version`に置く。更新の後もしばらくは古い版のプロセスが同じDBを読み書きするため、
-変更は、既定値かNULLを許す列・表・索引の追加に限る。使わなくなった列も、`RETENTION`を過ぎるまでは消さず、意味も変えない。
-番号が自分の版より新しいDBも、この決まりがあるため、そのまま使う。
+"""表の形の番号は`PRAGMA user_version`に置く。
+更新の後もしばらくは古い版のプロセスが同じDBを読み書きするため、変更は、既定値かNULLを許す列・表・索引の追加に限る。
+使わなくなった列も、`RETENTION`を過ぎるまでは消さず、意味も変えない。
+番号が自分の版より新しいDBも、この決まりがあるため、そのまま使う。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -64,7 +63,6 @@ CREATE INDEX IF NOT EXISTS conversations_agent ON conversations(agent_id);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 _MIGRATIONS = (_SCHEMA,)
-"""番号を1つ進めるSQL。番号のない時期のDBにも当てるため、先頭は何度流しても同じ結果になる形にする。  pyfltr: allow-comment"""
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 
@@ -85,7 +83,6 @@ def event_log_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
 
 
 def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
-    """自分で記録を残さないCLIの、イベントの記録の場所を返す。  pyfltr: allow-comment"""
     parent = event_log_directory(state_root)
     return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
 
@@ -94,10 +91,6 @@ WRITE_WAIT_SECONDS = 20.0
 
 
 def _create_database(path: pathlib.Path) -> None:
-    """最初のDBを、1つのプロセスが作り終えてから置く。  pyfltr: allow-comment
-
-    WALへの切り替えは、ほかの接続があると待たずに失敗する。
-    """
     with path.with_suffix(".lock").open("a+b") as handle:
         file_lock.acquire_lock(handle)
         try:
@@ -115,9 +108,8 @@ def _create_database(path: pathlib.Path) -> None:
 
 
 def _migrate(connection: sqlite3.Connection) -> None:
-    """表を今の形へ進める。同時に開いたプロセスのうち、先に書いた1つだけが進める。  pyfltr: allow-comment
-
-    順番を待つ間に進んでいれば何も書かない。同じ番号でも書くと、待つプロセスの数だけディスクへの同期が並ぶ。
+    """順番を待つ間に進んでいれば何も書かない。
+    同じ番号でも書くと、待つプロセスの数だけディスクへの同期が並ぶ。 pyfltr: allow-comment(判断の理由)
     """
     if _schema_version(connection) >= SCHEMA_VERSION:
         return
@@ -136,7 +128,6 @@ def _schema_version(connection: sqlite3.Connection) -> int:
 
 @contextlib.contextmanager
 def connect(state_root: pathlib.Path | None = None, *, wait: float | None = None) -> Generator[sqlite3.Connection]:
-    """`wait`は、ほかのプロセスの書き込みが終わるのを待つ秒数。  pyfltr: allow-comment"""
     path = database_path(state_root)
     path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
     if not path.exists():
@@ -152,7 +143,6 @@ def connect(state_root: pathlib.Path | None = None, *, wait: float | None = None
 
 
 def exists(state_root: pathlib.Path | None = None) -> bool:
-    """担当が一度も作られていないホストで、読み取りだけの処理がDBを作らないようにする。  pyfltr: allow-comment"""
     return database_path(state_root).exists()
 
 
@@ -169,9 +159,10 @@ def transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Connection]
 
 @contextlib.contextmanager
 def snapshot(connection: sqlite3.Connection) -> Generator[None]:
-    """この中の読み取りを全て同じ時点のDBに対して行う。書き込みは待たせず、この中では書かない。  pyfltr: allow-comment
+    """この中の読み取りを全て同じ時点のDBに対して行う。書き込みは待たせず、この中では書かない。
 
     担当の行と依頼を別々に読むと、間に追送が渡った担当を、古い行と渡った後の依頼から「終わって何も残らない」と答える。
+    pyfltr: allow-comment(判断の理由)
     """
     connection.execute("BEGIN")
     try:
@@ -190,7 +181,6 @@ def _lock_path(name: str, state_root: pathlib.Path | None) -> pathlib.Path:
 
 @contextlib.contextmanager
 def hold(name: str, state_root: pathlib.Path | None = None) -> Generator[BinaryIO | None]:
-    """ロックを取れれば保持し、ほかのプロセスが保持中ならNoneを渡す。ロックファイルは消さない。  pyfltr: allow-comment"""
     path = _lock_path(name, state_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:

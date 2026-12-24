@@ -1,5 +1,3 @@
-"""遮断するhookの一覧を固定し、遮断の追加をレビューで確認できる変更にする。  pyfltr: allow-comment"""
-
 import ast
 import re
 

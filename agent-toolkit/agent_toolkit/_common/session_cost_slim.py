@@ -1,21 +1,5 @@
-"""推定費用の算出に使う行だけを記録ごとに保持し、追記された分だけを解析し直す。
-
-子孫の多い記録の推定費用は、家族の全記録（数百MB）の全行を解析して求めるため、記録が1行増えるたびに
-数秒から十数秒かかる。家族の収集（`session_family._collect_records`）と費用の集計（`session_cost`）が
-読む項目だけを残した縮約記録を記録ごとに保存し、記録へ追記された部分だけを解析して縮約記録へ加える。
-
-縮約は、家族と費用の算出結果を変えない範囲に限る。縮約記録には次の読取側が使う行と項目だけを残し、それ以外を除く。
-
-- 費用: `cost-state`、`assistant`の`message`の`id`・`model`・`usage`と`copyOf`、Codexの`turn_context`の`model`と
-  `token_count`の`info`の使用量（`session_cost`）
-- 家族: agents_serverの起動ツールの呼び出しと結果、Codexの起動項目、`SubAgentActivity`、タスク完了通知、
-  Codexの`session_meta`の`id`（`session_family`）
-- 実行系の判定: 記録の最初の行と、`_detect_runtime`が見る種類の最初の行（`type`などの要素だけ）
-
-記録はホストが追記だけで書くJSON Linesとして扱う。保存時の末尾の内容が変わった記録と縮んだ記録は最初から作り直す。
-解析できない行や書き込み途中の末尾を含む記録は縮約せず、呼出側が従来どおり全行を読む。
-
-pyfltr: allow-comment
+"""子孫の多い記録の推定費用は、家族の全記録（数百MB）の全行を解析して求めるため、記録が1行増えるたびに数秒から十
+数秒かかる。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -38,20 +22,20 @@ from agent_toolkit._common.atomic_file import atomic_write
 logger = logging.getLogger(__name__)
 
 _VERSION = 2
-"""残す項目を変えたら上げ、前の版の縮約記録を作り直す。  pyfltr: allow-comment"""
+"""残す項目を変えたら上げ、前の版の縮約記録を作り直す。 pyfltr: allow-comment(判断の理由)"""
 
 _HEAD_BYTES = 4096
 _TAIL_BYTES = 64
-"""追記だけで書かれたことを確かめるために保存する、解析済み部分の先頭と末尾の長さ。
-
-全体を比べると家族の全記録を読み直すことになるため、先頭（記録の開始行）と解析済み部分の末尾だけを保存時と比べる。
+"""全体を比べると家族の全記録を読み直すことになるため、先頭（記録の開始行）と解析済み部分の末尾だけを保存時と比べる。
+pyfltr: allow-comment(判断の理由)
 """
 
 _MAX_FILES = 20_000
-"""保存先に残す縮約記録の件数の上限。serveの背景の算出は一覧の2000件の家族を対象にするため、その記録数を十分に収める。"""
+"""保存先に残す縮約記録の件数の上限。serveの背景の算出は一覧の2000件の家族を対象にするため、その記録数を十分に収める。
+pyfltr: allow-comment(判断の理由)
+"""
 
 _MAX_MEMORY_ENTRIES = 400_000
-"""プロセス内に保持する縮約記録の行数の上限。家族76件の縮約記録は約1万行であり、数十家族を保持できる。"""
 
 _LAUNCH_TOOL_NAMES = _family._AGENTS_SERVER_TOOL_NAMES | {"invoke_subagent"}
 _KEPT_TYPES = frozenset({"cost-state", "queue-operation"})
@@ -207,11 +191,6 @@ class _Slim:
 
 
 class SlimRecordStore:
-    """記録ごとの縮約記録を、プロセス内と保存先（`directory`）に保持する。複数スレッドから使えるようロックで保護する。
-
-    serveと背景の算出の別プロセスが同じ保存先を使う。同じ記録を両方が更新しても、内容は同じ記録から作るため一致する。
-    """
-
     def __init__(self, directory: pathlib.Path | None) -> None:
         self._directory = directory
         self._lock = threading.Lock()

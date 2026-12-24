@@ -22,11 +22,9 @@ from agent_toolkit._git import remote as git_remote
 
 _SHA = re.compile(r"[a-f0-9]{40}")
 _TIMEOUT = 15.0
-# 条件付きのジョブのskipは許し、試験のジョブのskipは検証の欠落として拒否する。  pyfltr: allow-comment
 _TEST_JOB = re.compile(r"test", re.IGNORECASE)
-# dotfilesのCIは、結果をまとめるだけの次のjobをmasterへのリリース以外で飛ばし、名前は式のまま返る。  pyfltr: allow-comment
-# `test-linux`は1つのjobへまとめて飛ばさなくなったが、まとめる前のrunを読むために残す。  pyfltr: allow-comment
-# まとめる元のjobは同じ一覧に別にあるため、検証の欠落にも非所有のrunにも数えない。  pyfltr: allow-comment
+# dotfilesのCIは、結果をまとめるだけの次のjobをmasterへのリリース以外で飛ばし、名前は式のまま返る。
+# pyfltr: allow-comment(外部制約)
 _SKIPPED_RESULT_JOB = re.compile(
     r"needs\.[\w-]+\.outputs\.\w+ == 'false' && '(?P<name>"
     r"test-linux|test-windows|browser-e2e|(?:python-lint|pytest|pytest-toolkit) \(\d+\.\d+\)"
@@ -43,15 +41,13 @@ _PUBLISH_CI = "取り込み先ブランチへのpush後、公開工程のCI成�
 
 
 class PendingCiError(ActionableError):
-    """CIの結果がまだ出ていない。後で同じ照合をすれば決まる。  pyfltr: allow-comment"""
-
     def __init__(self, reason: str, *, registered: bool) -> None:
         super().__init__(reason, next_action=_RETRY)
         self.registered = registered
 
 
 class FailedCiError(ActionableError):
-    """対象OIDのCIが終わり、失敗した実行がある。  pyfltr: allow-comment"""
+    pass
 
 
 class Verification(NamedTuple):
@@ -285,7 +281,6 @@ def _no_run_verification(
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
-    # dry runのlocal includeは取り込み先の内容を読み得る。候補OIDの静的展開と照合する。 pyfltr: allow-comment
     lint = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT)
     if not (
         lint

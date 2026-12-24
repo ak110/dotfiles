@@ -49,10 +49,6 @@ def _process_listing(live: Path, scenario: str) -> list[types.SimpleNamespace]:
 def test_cleanup_reads_process_references_despite_unreadable_fields(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
-    """起動引数で使用中を判定でき、他人のプロセスは読めなくても無視する。
-
-    同じアカウントのプロセスの参照が読めない場合は使用中かを判定できないため、全環境を残す。  pyfltr: allow-comment
-    """
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
     required, live, unused = [tmp_path / "environments" / name for name in ("required", "live", "unused")]
     for path in (required, live, unused):
@@ -101,7 +97,6 @@ def test_cleanup_preserves_preparation_and_legacy_process_references(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """使用ロックを実装していない配布物が使う環境と、準備途中の環境も保持する。"""
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
     preparing, legacy = [tmp_path / "environments" / name for name in ("preparing", "legacy")]
     for path in (preparing, legacy):
@@ -121,7 +116,6 @@ def test_cleanup_retains_unknown_usage_and_continues_after_delete_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """使用状態の不明は保護し、個別の削除失敗が解消したら次回に回収する。"""
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
     blocked, removable = [tmp_path / "environments" / name for name in ("blocked", "removable")]
     for path in (blocked, removable):
@@ -159,7 +153,6 @@ def test_cleanup_retains_unknown_usage_and_continues_after_delete_failure(
 
 
 def test_cleanup_checks_registration_and_usage_at_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """未知の環境と利用ロックを保ち、配布元と利用を失った登録済み環境だけを回収する。"""
     environment = {plugin_environment.RUNTIME_DATA_ENV: str(tmp_path)}
     root = tmp_path / "installed"
     lockfile = plugin_environment.dependency_lock(root)

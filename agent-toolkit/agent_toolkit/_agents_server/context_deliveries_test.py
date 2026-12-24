@@ -1,11 +1,5 @@
-"""委譲先の会話へ配布物の案内を前置するのは、最初の入力・内容の変化・圧縮の後に限ることを検証する。
-
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
-# 前置の判定はmanagerとbackendの内部境界で行うため、内部の経路を直接呼ぶ。  pyfltr: allow-comment
 import asyncio
 import dataclasses
 import pathlib

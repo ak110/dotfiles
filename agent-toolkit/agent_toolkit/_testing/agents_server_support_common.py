@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import asyncio
 import contextlib
 import json
@@ -67,18 +66,14 @@ def _default_identity_fields(engine: str = "codex") -> dict[str, object]:
 
 
 def _write_notice(directory: pathlib.Path, session_id: str, sequence: int, sent_at: str, body: str) -> None:
-    """待機テスト用の未回収通知を保存する。"""
     directory.mkdir(parents=True, exist_ok=True)
     payload = {"version": 1, "session_id": session_id, "sent_at": sent_at, "body": body}
     (directory / f"{session_id}.{sequence}.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
 class ManualObserver:
-    """変更を試験から`mark_changed`で通知するための、OSの監視資源を使わないObserverの代用。
-
-    実Observerはホストのinotifyインスタンスを消費し、上限に達した環境では監視が無効になる。
-    無効になると`mark_changed`が変更を記録しないため、OSの通知を確かめない試験の合否がホストの資源量で変わる。
-    OSの通知そのものや監視threadの終了を確かめる試験は、実Observerを使う。
+    """実Observerはホストのinotifyインスタンスを消費し、上限に達した環境では監視が無効になる。
+    pyfltr: allow-comment(外部制約)
     """
 
     ident = None
@@ -104,8 +99,6 @@ class ManualObserver:
 
 
 class FakeBackend:
-    """共有MCP層の契約だけを検証するバックエンド。"""
-
     def __init__(self, sessions: dict[str, state.SessionState], engine: str, delivery: str = "reply_started") -> None:
         self.sessions = sessions
         self.engine = engine

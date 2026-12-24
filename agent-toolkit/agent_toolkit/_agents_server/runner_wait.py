@@ -1,8 +1,3 @@
-"""`atk agents wait`が、runnerで動く担当の結果と通知をDBから受け取る処理。  pyfltr: allow-comment
-
-受け取りの印は出力の後に付ける。出力の後・印の前に止まった時だけ、次の待機が同じ行を再び案内する。
-"""
-
 from __future__ import annotations
 
 import json
@@ -15,7 +10,6 @@ from agent_toolkit._common import agents_db
 
 type ResultRow = Callable[[str, dict[str, Any], list[dict[str, str]]], dict[str, Any] | int]
 type Record = Callable[[list[tuple[list[str], dict[str, Any]]]], None]
-"""出力した行を、鍵と共に待機記録へ残す。process-loopのスーパーバイザーが担当の終わりをここから読む。  pyfltr: allow-comment"""
 
 
 class _Announced:

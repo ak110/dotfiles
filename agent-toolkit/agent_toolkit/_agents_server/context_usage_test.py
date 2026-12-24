@@ -1,5 +1,3 @@
-"""コンテキスト使用量をbackendが観測してから共有状態と公開CLIへ届くまでの契約を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -163,7 +161,6 @@ async def test_antigravity_uses_latest_acp_update_and_retains_terminal_usage(
 
         state_publication.add_terminal_listener(on_terminal)
         try:
-            # 使用量の試験へ初期化速度の上限を重ねず、ハングは共通のpytest timeoutで検出する。
             session = await backend.start("調査", str(tmp_path))
             await terminal.wait()
             assert session.context_tokens == 3500
@@ -226,11 +223,6 @@ _UNCLASSIFIED_STATE_VALUES = {"cost_usd": 1.25, "cache_read_tokens": 900, "rate_
 async def test_agent_list_and_show_omit_context_usage(
     human: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`list`・`show`は受信主体ごとに分類した項目だけを返す。
-
-    エージェント環境ではコンテキスト量も、状態ファイルへ加わった未分類の値（費用、キャッシュ量、利用枠の使用率）も返さず、
-    状態・ラベル・経過など判断に使う項目を返す。人の端末では分類済みのコンテキスト量だけを加える。
-    """
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
@@ -298,7 +290,6 @@ async def test_agent_wait_result_and_retained_show_omit_context_usage(
     assert json.loads(shown)["status"] == "completed"
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
-    # エージェント環境の`wait`は終了行と本文ファイルの位置を行形式で返す。
     output = capsys.readouterr().out
     assert "status=completed" in output and "label=worker" in output
     body_path = re.search(r"agent_message_path=(\S+)", output)

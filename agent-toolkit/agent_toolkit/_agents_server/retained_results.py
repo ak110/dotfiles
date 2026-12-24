@@ -1,5 +1,3 @@
-"""turn番号と終了時刻で区別した未回収結果の公開・読取・排他回収。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -56,12 +54,11 @@ def _published(path: pathlib.Path, end: ResultEnd) -> pathlib.Path:
 
 
 class Busy(OSError):
-    """待機の期限までに結果のロックを取れなかった。原本は待ち行列に残る。  pyfltr: allow-comment"""
+    pass
 
 
 @contextlib.contextmanager
 def _locked(path: pathlib.Path, *, blocking: bool = True, deadline: float | None = None) -> Generator[None]:
-    """`deadline`（`time.monotonic`の時刻）を渡すと、その時刻までに取れなければ`Busy`を送出する。  pyfltr: allow-comment"""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as stream:
         try:
@@ -70,12 +67,11 @@ def _locked(path: pathlib.Path, *, blocking: bool = True, deadline: float | None
             else:
                 acquire_until(stream, deadline, target=str(path))
         except OSError as error:
-            # 期限付きの打ち切りはOSのエラー番号（WindowsのEACCES）によらず`Busy`にする。  # pyfltr: allow-comment
             if deadline is not None:
                 raise Busy(str(error)) from error
             if blocking or not isinstance(error, PermissionError):
                 raise
-            # Windowsの非ブロック取得は他の所有者がいる場合にEACCESを返す。
+            # Windowsの非ブロック取得は他の所有者がいる場合にEACCESを返す。 pyfltr: allow-comment(外部制約)
             raise BlockingIOError(str(error)) from error
         try:
             yield
@@ -139,12 +135,6 @@ def mark_published(path: pathlib.Path, end: ResultEnd) -> None:
 
 
 def turn_result_state(path: pathlib.Path, turn_seq: int) -> result_types.ResultState:
-    """終了時刻を知らない側が、そのturnの結果を公開したか・回収済みか・読めるかを返す。  pyfltr: allow-comment
-
-    公開の印ごとに、終了別の原本（`<session>.<印>.json`）と通常名の原本を、印も原本も変えずに調べる。
-    原本が無いか、通常名の原本が終了識別の揃った別の終了なら回収済みとし、
-    原本が読めないか、通常名の原本の終了識別が欠けるか、終了別の原本の識別が印と違えば`unreadable`を返す。
-    """
     states: list[result_types.ResultState] = []
     markers = published_markers_directory(path.parent, path.stem)
     for marker in markers.glob(f"{turn_seq}-*"):
@@ -209,8 +199,6 @@ def read_retained_result(
 
 @dataclasses.dataclass(frozen=True)
 class Queued:
-    """待ち行列に置いたままの終了時の結果。案内を記録してから`retire_result`で消す。  pyfltr: allow-comment"""
-
     root_session_id: str
     session_id: str
     owner: str
@@ -230,20 +218,12 @@ def peek_result(
     state_root: pathlib.Path | None = None,
     deadline: float | None = None,
 ) -> tuple[Queued | None, str | None]:
-    """所有する最古の結果を待ち行列から消さずに返す。読めない原本は理由を返す。  pyfltr: allow-comment
-
-    `deadline`までにロックを取れなければ`Busy`を送出する。
-    """
     path = _queue_path(root_session_id, session_id, state_root)
     with _locked(path.parent / f".{session_id}.claim.lock", deadline=deadline):
         return _peek(path, root_session_id, owner_status_file, state_root)
 
 
 def retire_result(queued: Queued, *, collector: str, deadline: float | None = None) -> str | None:
-    """案内を記録した結果に回収済みの印を付け、原本が変わっていなければ消す。  pyfltr: allow-comment
-
-    `deadline`までにロックを取れなければ`Busy`を送出する。残った原本は次の待機が記録の鍵を見て消す。
-    """
     with _locked(queued.source.parent / f".{queued.session_id}.claim.lock", deadline=deadline):
         return _retire(queued, collector, deadline=deadline)
 

@@ -1,9 +1,3 @@
-"""agents_serverの実backendによる自動再開とCodex接続先の切替を検証する。
-
-各ケースの入力と、その入力の実行に要るツールは`LiveInput`で起動区分ごとに宣言する。
-宣言と起動設定の整合は課金不要の`agents_server_live_contract_test.py`が判定する。
-"""
-
 import asyncio
 import collections.abc
 import dataclasses
@@ -33,11 +27,6 @@ pytestmark = [pytest.mark.live_agents, pytest.mark.usefixtures("live_agents_envi
 
 @pytest.fixture
 def live_agents_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> collections.abc.Iterator[None]:
-    """エージェントの会話から実行しても、その会話の全体作業契約や記録先へ起動結果を結び付けない。
-
-    通常委譲の起動は所有会話のmanaged-tempに全体作業契約が無いと拒否するため、呼出元の会話を継承すると
-    試験の成否が呼出元の状態で変わる。端末から実行した場合と同じく所有会話を持たない状態にそろえる。
-    """
     state_base = tmp_path / "agents-state"
     isolation.restore_live_agents_environment(monkeypatch, state_base)
     for name in ("AGENT_TOOLKIT_OWNER_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
@@ -48,12 +37,6 @@ def live_agents_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.P
 
 @dataclasses.dataclass(frozen=True)
 class LiveInput:
-    """live testが1つの起動区分へ渡す入力と、委譲先がその入力を実行するのに要るClaude Codeの組込ツール。
-
-    `texts`は委譲先へ届く本文（起動時と継続時の依頼、シェル実行の要約方針）を並べる。
-    `required_tools`は入力が要求する操作から決まり、起動区分の能力から逆算しない。
-    """
-
     launch_kind: LaunchKind
     texts: tuple[str, ...]
     required_tools: frozenset[str]
@@ -66,7 +49,6 @@ def _has_completed_resume(mode: str, status: str, message: str) -> bool:
     return message.strip().splitlines() == expected.splitlines()
 
 
-# Bash背景実行の完了通知による自動再開を確かめる入力。Bashを公開する起動区分だけへ渡す。
 BACKGROUND_RESUME_INPUTS: dict[str, LiveInput] = {
     "delegate": LiveInput(
         "delegate",
@@ -255,7 +237,6 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
 
 
 async def _wait_terminal(manager: server_manager.AgentsServerManager) -> dict[str, Any]:
-    """待機上限へ達した応答は`running`を返すため、終了まで同じ待機を繰り返す。"""
     result = await manager_conversation.wait(manager)
     for _ in range(10):
         if result["status"] != "running":
@@ -311,6 +292,7 @@ async def test_live_explore_reads_file_and_continues_same_session(
     async with server_manager.AgentsServerManager() as manager:
         manager_conversation.use(monkeypatch, manager)
         # 作業ディレクトリの外の読取は権限確認を要するため、読ませるファイルを置く一時ディレクトリをcwdにする。
+        # pyfltr: allow-comment(外部制約)
         first = tmp_path / "first.txt"
         first.write_text("EXPLORE_FIRST_CONTENT\n", encoding="utf-8")
         second = tmp_path / "second.txt"
@@ -360,10 +342,6 @@ async def test_live_grandchild_wait_resumes_same_session(
     candidate: tuple[str, str, str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """委譲先が孫sessionを起動して待機を表明すると、孫の終了後に同じsessionが手動の指示なしに再開し完了報告を返す。
-
-    待機表明の行を完了報告として配送せず、再開したturnの結果だけを委譲元へ返すことを確かめる。
-    """
     async with server_manager.AgentsServerManager() as manager:
         manager_conversation.use(monkeypatch, manager)
         cwd = str(pathlib.Path(__file__).parents[2])
@@ -389,9 +367,6 @@ async def test_live_grandchild_wait_resumes_same_session(
         assert "unobservedSessions" not in (result.get("error") or {}), result
         assert session.turn_seq == 2
 
-    # 擬似APIの接続先名とテスト用のAPIキーの環境変数。後続候補の判定（`codex_providers.independent_api_auth`）は
-    # `env_key`の環境変数が設定済みであることを独立したAPI認証として扱う。
-
 
 _PRIMARY_PROVIDER = "pseudo_primary"
 _FALLBACK_PROVIDER = "pseudo_fallback"
@@ -407,13 +382,9 @@ _SWITCH_COMPLETED = "PROVIDER_SWITCH_COMPLETED"
 
 
 class _PseudoResponsesApi:
-    """loopbackだけで待ち受け、受けた`/responses`要求の本文を接続先ごとに記録するResponses API互換の擬似API。
-
-    主接続先はツール呼び出しを返し、その実行結果を含む要求へ利用上限のHTTP 429を返す。
-    後続接続先は最終応答を返してturnを完了させる。
-    応答の形はCodex CLI 0.162.1が解釈するResponses APIのSSEイベント
-    （`response.created`・`response.output_item.done`・`response.completed`）と、
-    同版が`usageLimitExceeded`へ分類する429本文（`error.type`が`usage_limit_reached`）に合わせる。
+    """応答の形はCodex CLI 0.162.1が解釈するResponses APIのSSEイベント（`response.created`・
+    `response.output_item.done`・`response.completed`）と、同版が`usageLimitExceeded`へ分類する429本文（
+    `error.type`が`usage_limit_reached`）に合わせる。 pyfltr: allow-comment(外部制約)
     """
 
     def __init__(self) -> None:
@@ -517,7 +488,6 @@ def _assistant_message(text: str) -> dict[str, Any]:
 
 
 def _tool_call(body: dict[str, Any]) -> dict[str, Any]:
-    """要求が公開したシェル系ツールの引数形式で、`_TOOL_COMMAND`を実行させる呼び出しを返す。"""
     names = {tool.get("name") for tool in body.get("tools", [])}
     if "exec_command" in names:
         name, arguments = "exec_command", {"cmd": _TOOL_COMMAND}
@@ -542,12 +512,6 @@ async def test_live_codex_provider_switch_resends_history(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """利用上限で失敗したCodex会話が同じthreadのまま後続接続先へ切り替わり、切替前の履歴を再送して完了する。
-
-    隔離した`CODEX_HOME`へ擬似APIを指す2つの接続先を置き、実際の`codex app-server`を`start`から起動する。
-    切替後の接続先が受けた最初の要求に、切替前の入力・応答・推論項目・ツール呼び出しと実行結果および続行指示が
-    含まれなければ、後続接続先は履歴を失った会話を続けることになる。
-    """
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     work = tmp_path / "work"
@@ -585,7 +549,6 @@ stream_max_retries = 0
                 model_type="chores_fast",
             )
             result = await manager_conversation.wait(manager)
-            # 待機上限へ達した応答は`running`を返すため、終了まで同じ待機を繰り返す。
             for _ in range(10):
                 if result["status"] != "running":
                     break

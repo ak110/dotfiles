@@ -101,12 +101,9 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text(session_id)
         recovered.set()
-        # pyfltr: allow-comment 回復は、サーバーの遠隔の読み直し（1・2・4・8秒…）と画面の自動の再取得（1.5・3・6秒…）を待つ。
-        # pyfltr: allow-comment 前の確認が負荷で遅れると両方の間隔が延びるため、2つの間隔の和を待てる長さにする。
         await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible(timeout=45_000)
         await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
         record = panel.get_by_role("link", name="claude", exact=True)
-        # pyfltr: allow-comment 根の行は委譲先のラベルを持たないため、会話の最初の発話でどの会話かを示す。
         await playwright.async_api.expect(panel.locator(".agent-title", has_text="Claudeの発話")).to_be_visible()
         await record.focus()
         exited.set()
@@ -193,7 +190,6 @@ async def test_agent_launch_reason_is_not_listed(
             row = panel.locator(f'[data-agent-id="child-{reason}"]')
             await row.evaluate("element => element.scrollIntoView({block: 'center'})")
             if reason != "usage_limit":
-                # pyfltr: allow-comment 稼働中は全行が同じ値になるため、runningのバッジは出さない。
                 await expect(row.locator(".agent-status")).to_have_count(0)
             for text in ("優先候補", "利用枠で代替", "利用不可で代替", "起動理由不明", f"[{reason}]"):
                 await expect(row.get_by_text(text, exact=False)).to_have_count(0)
@@ -237,7 +233,6 @@ async def test_agent_remote_record_lookup_failure_preserves_agent_rows(
         await page.goto(f"http://127.0.0.1:{port}/agents")
         row = page.locator('[data-agent-id="remote-agent"]')
         await playwright.async_api.expect(row).to_be_visible()
-        # pyfltr: allow-comment 記録の探索の失敗は次の取得で自動で回復し、使う人が打てる手がないため、文も注意の塗りも出さない。
         await playwright.async_api.expect(row).not_to_contain_text("記録")
         await playwright.async_api.expect(row.locator(".agent-row[data-attention]")).to_have_count(0)
         await playwright.async_api.expect(row.get_by_role("link")).to_have_count(0)
@@ -308,7 +303,6 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text("経過時間は不明")
         await playwright.async_api.expect(panel).not_to_contain_text("行動・コンテキスト使用量は不明")
-        # pyfltr: allow-comment runningのバッジは出さず、他の状態だけをバッジで示す。
         for identifier, expected in (
             ("live", None),
             ("alone", None),
@@ -320,11 +314,9 @@ async def test_agent_activity_records_drive_root_states(
                 await playwright.async_api.expect(status).to_have_count(0)
             else:
                 await playwright.async_api.expect(status).to_have_text(expected)
-        # pyfltr: allow-comment 名前も活動の記録も無い起動元は見出しを出さず、担当だけを並べる。
         for identifier in ("missing", "broken"):
             await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}"]')).to_have_count(0)
             await playwright.async_api.expect(page.locator(f'li[data-agent-id="{identifier}-child"]')).to_be_visible()
-        # pyfltr: allow-comment 根の行も、いつからの会話かを経過時間で示す。
         await playwright.async_api.expect(
             page.locator('li[data-agent-id="live"] > .agent-row .agent-elapsed .agent-value')
         ).to_have_text(re.compile(r"^\d+[smhd]"))
@@ -452,7 +444,6 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     finally:
         release.set()
     await expect(progress).to_have_count(0)
-    # 開いているサーバー自身の失敗は、ほかの画面と同じ帯だけで知らせる。  pyfltr: allow-comment
     await expect(failure.get_by_role("status")).to_have_text("エージェント一覧を取得できません。")
     await expect(page.get_by_role("button", name="再取得")).to_have_count(1)
 
@@ -516,7 +507,6 @@ async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarne
 
 
 async def _baseline_gap(first: playwright.async_api.Locator, second: playwright.async_api.Locator) -> float:
-    """2つの要素の1行目の基線の縦の差を返す。先頭へ置いた高さ0の印の下端を基線とする。  pyfltr: allow-comment"""
     script = """node => {
       const probe = document.createElement("span");
       probe.style.cssText = "display:inline-block;inline-size:0;block-size:0;vertical-align:baseline";
@@ -552,8 +542,6 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
         for case in cases:
             row = panel.locator(f'[data-agent-id="{case["id"]}"] > .agent-row')
             values = row.locator(".agent-value")
-            # pyfltr: allow-comment 値が不明な時の共有契約の印は、画面では出さない。
-            # pyfltr: allow-comment runningは全行が同じ値になるためバッジにしない。
             shown = [value for value in case["values"] if value not in {"?", "HTTP ?", "解除時刻確認中", "running"}]
             await playwright.async_api.expect(values).to_have_text(shown)
             assert await values.evaluate_all("""nodes => {

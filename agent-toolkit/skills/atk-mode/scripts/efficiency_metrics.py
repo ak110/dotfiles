@@ -1,5 +1,3 @@
-"""会話を開かずに、起動待ちとAWIの構成・見送りを集計する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import collections
@@ -94,7 +92,6 @@ def metrics(
         try:
             at = datetime.datetime.fromisoformat(str(data["adopted_at"]))
         except KeyError, ValueError:
-            # 導入前のWIは原調査と同じ起票日時で区切る。  pyfltr: allow-comment
             if not wi_layout.DATED_NAME.fullmatch(name):
                 undated.append(name)
                 continue

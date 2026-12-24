@@ -70,8 +70,6 @@ async def _resynchronize_visible(page: playwright.async_api.Page, screen: str, *
 
 
 class _DelayedResponse:
-    """要求を受けた後、解放されるまで応答を保留するrouteの処理。失敗を模す場合は解析できないJSONを返す。"""
-
     def __init__(self, succeeds: bool) -> None:
         self.succeeds = succeeds
         self.requested = asyncio.Event()

@@ -1,13 +1,7 @@
-"""agent-toolkitの役割文書（`<役割名>.subagent.md`）の所在を解決し、宣言された起動設定を読む。
-
-役割文書の置き場所は`ROLE_DOCUMENT_DIRECTORY`だけが定める。
-
-現行形式は先頭のYAML frontmatterで、mode・モデル段位・用途・入力・継続・書込を宣言する。
-従来の役割文書の`## 入力`直後の`text`コードブロックにある宣言行は、保持された役割文書とsessionの読取互換として扱う。
-`agents_server`の`start`、`Agent`ツール・自由本文の起動を確認するPreToolUseフック、`atk lane integrate`の稼働判定が
-同じ宣言を読むため、解析を本モジュールへ集約する。解析が複数箇所へ分かれると、一方だけが新しい行を受理し、
-同じ委譲プロンプトがサーバーでは拒否されフックでは受理される（またはその逆の）不一致が生じる。
-`atk lane integrate`（`_atk`）からも読むため、共通層へ置く。
+"""`agents_server`の`start`、`Agent`ツール・自由本文の起動を確認するPreToolUseフック、`atk lane integrate`の稼働判定が同
+じ宣言を読むため、解析を本モジュールへ集約する。
+解析が複数箇所へ分かれると、一方だけが新しい行を受理し、同じ委譲プロンプトがサーバーでは拒否されフックでは受理される
+（またはその逆の）不一致が生じる。 pyfltr: allow-comment(判断の理由)
 """
 
 import dataclasses
@@ -29,7 +23,6 @@ from agent_toolkit._common.rejection import Check
 REQUIRED_INPUT_PREFIX = "必須入力名: "
 OPTIONAL_INPUT_PREFIX = "任意入力名: "
 LAUNCH_KIND_PREFIX = "mode: "
-# `mode:`へ改める前の宣言行。旧形式の`<役割名>.subagent.md`を同じ意味で読む読み取り互換に限って使う。
 _LEGACY_LAUNCH_KIND_PREFIX = "起動種別: "
 CONTINUATION_PREFIX = "継続入力: "
 WORKTREE_WRITE_PREFIX = "作業ツリーへの書込: "
@@ -41,15 +34,11 @@ INPUT_NAME_PATTERN = re.compile(r"^[^`\s:，、](?:[^`\s，、]*[^`\s:，、])?$
 TASK_DOCUMENT_SUFFIX = ".subagent.md"
 TASK_PROMPT_REFERENCES = "\n## 手順・参照資料\n"
 REQUEST_INPUT = "依頼本文"
-"""役割の起動に添えた依頼本文を届ける入力の名前。役割は宣言しない。  pyfltr: allow-comment"""
 AUTO_PROVIDED_INPUT = "引き継ぎ記録先"
-"""必須入力のうち、起動時に省くとサーバーが値を用意するもの。pyfltr: allow-comment"""
 SERVER_LAUNCHED_ROLES = frozenset({"allocation-review", "allocation-reset-check", "process-loop-audit"})
-"""常駐サービスのコードだけが起動して結果を受け取る役割。委譲元が読む起動契約を持たない。  pyfltr: allow-comment"""
 WORKER_PROCEDURE_PATTERN = re.compile(r"(?:返却|返す|返し)(?:の)?前に|てから返|自分(?:で|でも)|自ら")
-"""委譲元へコピーする範囲（`## 出力`と`caller-input`）に入った担当の作業手順の手掛かり。pyfltr: allow-comment
-
-担当が返却までに行う作業がコピーする範囲に入ると、生成した起動契約を通じて委譲元のコンテキストを担当の手順で埋めるため、生成の時点で拒否する。
+"""担当が返却までに行う作業がコピーする範囲に入ると、生成した起動契約を通じて委譲元のコンテキストを担当の手順で埋めるた
+め、生成の時点で拒否する。 pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -77,9 +66,8 @@ def require_caller_facing(text: str, source: pathlib.Path, region: str) -> None:
 
 
 ROLE_DOCUMENT_DIRECTORY = "skills/delegate/roles"
-"""役割文書と起動・受領契約（`<役割名>.parent.md`）を置く、plugin rootからの相対ディレクトリ。
-
-スキルの配下だけを配置するホストへも役割文書を届けるため、委譲を扱うスキル`delegate`の配下に置く。
+"""スキルの配下だけを配置するホストへも役割文書を届けるため、委譲を扱うスキル`delegate`の配下に置く。
+pyfltr: allow-comment(判断の理由)
 """
 _ROLE_DOCUMENT_PARTS = tuple(ROLE_DOCUMENT_DIRECTORY.split("/"))
 
@@ -102,13 +90,11 @@ def document_plugin_root(path: pathlib.Path) -> pathlib.Path:
 
 
 def find_role_document(plugin_root: pathlib.Path, name: str) -> pathlib.Path | None:
-    """ファイル名（`<役割名>.subagent.md`・`<役割名>.parent.md`）に対応する実在の文書を返す。"""
     candidate = role_document_directory(plugin_root) / name
     return candidate if candidate.is_file() else None
 
 
 def require_role_document(plugin_root: pathlib.Path, role: str) -> pathlib.Path:
-    """役割名に対応する`<役割名>.subagent.md`を返す。なければ探した置き場所を示して失敗する。"""
     document = find_role_document(plugin_root, role + TASK_DOCUMENT_SUFFIX)
     if document is None:
         raise ValueError(f"役割文書が存在しない: {role_document_directory(plugin_root)}に{role}.subagent.mdが無い")
@@ -120,7 +106,6 @@ def role_documents(plugin_root: pathlib.Path, suffix: str = TASK_DOCUMENT_SUFFIX
 
 
 def launch_contract_documents(plugin_root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
-    """起動対象を宣言した全契約と役割名を返す。返却生成の対象表には依存しない。"""
     contracts: list[tuple[pathlib.Path, str]] = []
     markdown = markdown_it.MarkdownIt()
     for path in sorted((plugin_root / "skills").rglob("*.md")):
@@ -144,10 +129,6 @@ def launch_contract_documents(plugin_root: pathlib.Path) -> list[tuple[pathlib.P
 
 
 def input_contract_body(task_document: pathlib.Path) -> str:
-    """宣言と入力節から、呼出側へ配置する入力の一覧を生成する。
-
-    全役割に共通する渡し方は`delegate/SKILL.md`の1か所が持つ。  pyfltr: allow-comment
-    """
     text = task_document.read_text(encoding="utf-8")
     declaration = read_declaration_unchecked(task_document, text)
     if isinstance(declaration, str):
@@ -198,15 +179,11 @@ def input_contract_body(task_document: pathlib.Path) -> str:
 LaunchKind = typing.Literal["delegate", "explore", "shell", "write"]
 LAUNCH_KINDS: tuple[LaunchKind, ...] = typing.get_args(LaunchKind)
 
-# 委譲プロンプトの中から`<役割名>.subagent.md`の絶対パスを抽出する。空白、バッククォートおよび引用符を区切りとし、
-# Windowsの区切り文字を含むパスも抽出する。実在とagent-toolkitの役割文書の置き場所にあることは抽出した後に確かめる。
 _TASK_DOCUMENT_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:)?[/\\][^\s`'\"<>|（）「」]*?\.subagent\.md")
 
 
 @dataclasses.dataclass(frozen=True)
 class ContinuationDeclaration:
-    """役割文書が所有する定型継続の入力契約。"""
-
     instruction: str
     required: tuple[str, ...] = ()
     optional: tuple[str, ...] = ()
@@ -221,7 +198,6 @@ class ContinuationDeclaration:
 
 
 type InputCondition = tuple[tuple[str, str], ...]
-"""入力名と値の組。全ての入力の値が完全に一致した時に成立する（frontmatterの`when`）。"""
 
 
 def parse_when(raw: object, declared: Collection[str]) -> InputCondition:
@@ -265,7 +241,6 @@ def parse_required_inputs_when(raw: object, declared: Collection[str]) -> tuple[
 
 
 STARTUP_DOCUMENT_REFERENCE = re.compile(r"(?:agent-toolkit|agent-basics):[a-z0-9-]+/(?:[a-z0-9-]+/)*(?:SKILL|[a-z0-9.-]+)\.md")
-"""`startup_documents`が受理する資料の参照。`<plugin名>:<スキル名>/<スキルのディレクトリからの相対パス>`の形とする。"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -318,17 +293,9 @@ class TaskDocumentDeclaration:
     required_when: tuple[ConditionalInputs, ...] = ()
     startup_documents: tuple[StartupDocument, ...] = ()
     skills: tuple[str, ...] | None = None
-    """起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキル。宣言がなければ`None`とし、一覧を絞らない。
-
-    pyfltr: allow-comment
-    """
 
     @property
     def accepted(self) -> frozenset[str]:
-        """委譲プロンプトで受理する全入力名（必須・任意入力名）。
-
-        待機と再開の方針は採用したbackendの能力に従ってサーバーが起動の本文（`launch_prompts.py`）で伝えるため、委譲元が渡す共通入力は持たない。
-        """
         return frozenset(self.required) | frozenset(self.optional)
 
     def required_for(self, params: Mapping[str, str]) -> tuple[str, ...]:
@@ -344,18 +311,11 @@ def is_agent_toolkit_plugin_root(root: pathlib.Path) -> bool:
 
 
 def is_agent_toolkit_task_document(path: pathlib.Path) -> bool:
-    """agent-toolkit pluginの役割文書の置き場所の直下にある`<役割名>.subagent.md`だけを受理する。"""
     root = role_document_plugin_root(path)
     return root is not None and is_agent_toolkit_plugin_root(root)
 
 
 def read_declaration(task_document: pathlib.Path, document_text: str | None = None) -> TaskDocumentDeclaration | str:
-    """`<役割名>.subagent.md`の宣言を返す。宣言を読めない場合は理由を示す警告文を返す。  pyfltr: allow-comment
-
-    警告文を受けた時の扱いは呼び出し元が決める。
-    `agents_server`の起動は、frontmatterを持つ役割文書なら拒否し、持たない旧書式なら入力を確認できないと示して続ける。
-    宣言行の書式違反（`mode:`の未知の値を含む）も警告文として返す。
-    """
     if not is_agent_toolkit_task_document(task_document):
         return (
             f"必須入力を確認できません: `<役割名>.subagent.md`がagent-toolkitの役割文書の置き場所にありません: {task_document}"
@@ -367,7 +327,6 @@ def read_declaration_unchecked(
     task_document: pathlib.Path,
     document_text: str | None = None,
 ) -> TaskDocumentDeclaration | str:
-    """所在の確認を済ませた`<役割名>.subagent.md`の宣言を返す。戻り値の意味は`read_declaration`と同じ。"""
     if document_text is None:
         try:
             document_text = task_document.read_text(encoding="utf-8")
@@ -471,10 +430,6 @@ def read_declaration_unchecked(
 
 @functools.lru_cache(maxsize=64)
 def _frontmatter_declaration(task_document: pathlib.Path, document_text: str) -> TaskDocumentDeclaration | str:
-    """同じ本文の解析は1回だけ行う。
-
-    常駐の管理サービスは、担当の待ちを確かめるたびに同じ役割の宣言を読む。  pyfltr: allow-comment
-    """
     try:
         lines = document_text.splitlines()
         end = lines.index("---", 1)
@@ -534,9 +489,8 @@ def is_builtin_task_prompt_header(line: str, task_document: pathlib.Path) -> boo
 
 
 def launched_task_document(launch_prompt: str) -> pathlib.Path | None:
-    """起動本文の1行目が`task`の見出しなら、その`<役割名>.subagent.md`の絶対パスを返す。
-
-    文書を参照するだけの自由本文を役割の起動と取り違えないよう、見出しの完全一致に限る。
+    """文書を参照するだけの自由本文を役割の起動と取り違えないよう、見出しの完全一致に限る。
+    pyfltr: allow-comment(判断の理由)
     """
     first = launch_prompt.split("\n", 1)[0]
     if not first.startswith(_TASK_PROMPT_HEADER_PREFIX) or not first.endswith(_TASK_PROMPT_HEADER_SUFFIX):
@@ -546,9 +500,8 @@ def launched_task_document(launch_prompt: str) -> pathlib.Path | None:
 
 
 def declared_role_skills(launch_prompt: str, plugin_root: pathlib.Path) -> tuple[str, ...] | None:
-    """起動本文の役割が宣言したスキルを返す。役割の起動でない時と、宣言を読めない時は`None`とする。  pyfltr: allow-comment
-
-    起動時の配布物は回収されることがあるので、`plugin_root`にある同名の役割文書を先に読む。
+    """起動時の配布物は回収されることがあるので、`plugin_root`にある同名の役割文書を先に読む。
+    pyfltr: allow-comment(判断の理由)
     """
     original = launched_task_document(launch_prompt)
     if original is None:
@@ -558,7 +511,6 @@ def declared_role_skills(launch_prompt: str, plugin_root: pathlib.Path) -> tuple
 
 
 def parse_named_inputs(lines: list[str], *, rest: list[str] | None = None) -> dict[str, str]:
-    """名前付きの入力の行を読む。`rest`を渡すと、入力として読めない行から後をそこへ入れて、断らない。  pyfltr: allow-comment"""
     params: dict[str, str] = {}
     current: str | None = None
     first_continuation = False
@@ -592,7 +544,6 @@ def task_prompt_inputs(launch_prompt: str) -> dict[str, str]:
 
 
 def find_task_documents(text: str) -> list[pathlib.Path]:
-    """本文が絶対パスで指すagent-toolkitの`<役割名>.subagent.md`を出現順に重複なく返す。"""
     found: list[pathlib.Path] = []
     candidates = [match.group(0) for match in _TASK_DOCUMENT_PATH_PATTERN.finditer(text)]
     candidates.extend(re.findall(r"出所: (.+?\.subagent\.md)", text))
@@ -606,7 +557,6 @@ def find_task_documents(text: str) -> list[pathlib.Path]:
 
 
 def _input_code_block(document_text: str) -> list[str] | str:
-    """`## 入力`直後の`text`コードブロックの行を返す。見つからない場合は理由を返す。"""
     document_lines = document_text.splitlines()
     headings = top_level_atx_headings("\n".join(document_lines), 2)
     positions = [index for index, (_, title) in enumerate(headings) if title == "入力"]

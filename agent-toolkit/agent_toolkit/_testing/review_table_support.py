@@ -121,10 +121,8 @@ _CLI_ACCEPTED_CASES = (
 
 @pytest.fixture(name="isolated_home", autouse=True)
 def _isolated_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """ロック格納先の解決に使うホームをテスト専用ディレクトリへ向ける。
-
-    `pathlib.Path.home`はPOSIXで`HOME`、Windowsで`USERPROFILE`と`HOMEDRIVE`・`HOMEPATH`を
-    参照するため、実行OSにかかわらずすべてを差し替える。
+    """`pathlib.Path.home`はPOSIXで`HOME`、Windowsで`USERPROFILE`と`HOMEDRIVE`・`HOMEPATH`を参照するため、実行OSにかかわ
+    らずすべてを差し替える。 pyfltr: allow-comment(外部制約)
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -167,11 +165,6 @@ def _invoke_table_operation(operation: str, path: pathlib.Path) -> int:
 
 
 _SERIES_HEAD = "修正系列の開始時のHEAD"
-
-"""表の名前の識別子の呼称。
-
-`retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。  pyfltr: allow-comment
-"""
 
 
 def _assert_guides_series_head_name(text: str) -> None:

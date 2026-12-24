@@ -23,9 +23,6 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import AssistantMessage, ManualObserver, QueueClaudeClient, ResultMessage
 
-# 所有loopと実helperの接続、およびSDK制御リクエストの故障境界を直接検証する。
-
-
 pytestmark = pytest.mark.usefixtures("subscription_only_backend")
 
 
@@ -249,7 +246,6 @@ async def test_plugin_reload_waits_for_idle_and_precedes_reply(
             order.append("query")
             await super().query(prompt)
 
-    # session_state_changedはCLIが報告する同じSystemMessage形式で渡す。
     client = Client(
         [
             [
@@ -286,7 +282,6 @@ async def test_plugin_reload_waits_for_idle_and_precedes_reply(
 async def test_reload_failure_keeps_connection_and_completes_followup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str
 ) -> None:
-    """実helperの更新失敗を所有loopへ渡し、同じ接続の後続queryと旧入力を保持する。"""
     changed = asyncio.Event()
     attempted = asyncio.Event()
     reloaders: list[claude_plugins.ClaudePluginReloader] = []
@@ -385,7 +380,6 @@ async def test_real_prepare_inventory_and_optional_monitor_preserve_backend_work
 
     def inventory(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         inventory_calls.append(command)
-        # 2.1.319で観測した同期2項目の形と、別の対象外形態を混在させる。
         entries = [
             {"id": "agent-toolkit@mine", "scope": "user", "enabled": True, "installPath": str(source)},
             {"id": "agent-toolkit@synced", "scope": "synced", "enabled": True, "installPath": ""},
@@ -524,8 +518,6 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
         monkeypatch.setattr(claude_plugins.process_tree, "stop_tree", empty_tree)
 
     class HeldChild:
-        """待機が時間切れのまま回収できない一覧取得の直接の子。zombie表示でpsutilの残存判定から外れる状態を表す。"""
-
         pid = -1
         args = ["claude", "plugin", "list", "--json"]
         released = False
@@ -568,7 +560,6 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
                         ["生成の停止を確認できない: scan failure"], [], context="run_with_timeout", unresolved=["scan failure"]
                     )
                 if failure == "inventory-unreaped-child" and reloaders:
-                    # 子孫が無く生成停止も確認済みでも、直接の子の回収待ちは所有タスクの再試行まで届く。
                     raise claude_plugins.process_tree.ReclaimError(
                         [f"{held_child.pid}: claude"], [], context="run_with_timeout", child=cast(Any, held_child)
                     )
@@ -620,7 +611,6 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
         reloaders[0].request_reload()
         with pytest.raises(claude.SessionOwnerGoneError):
             await backend.send_message(session, "後続")
-        # queryの拒否は所有タスクの回収より先に返る。SDKの実際の5秒期限と子孫回収を待って検証する。
         await asyncio.wait_for(asyncio.gather(owner, return_exceptions=True), timeout=15)
         assert closed.is_set()
         assert disconnect_cancelled.is_set() == disconnect_timeout
@@ -631,14 +621,12 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
             assert survivor.wait() is not None
             assert session.session_id not in backend._residual_processes
         if failure == "inventory-unresolved":
-            # 未確認の理由は既知対象の回収では解消せず、同じ会話の再開前の停止で失敗し続ける。
             assert backend._reclaim_failures[session.session_id][0].unresolved == ["scan failure"]
             with pytest.raises(claude.session_errors.DelegateBackendError, match="scan failure"):
                 await backend._stop_owned_task(session.session_id)
             backend._reclaim_failures.clear()
             backend._residual_processes.clear()
         if failure == "inventory-unreaped-child":
-            # 直接の子の回収を確認できるまで再開前の停止は失敗し、回収できた後に所有状態を解く。
             with pytest.raises(claude.session_errors.DelegateBackendError, match="終了できなかった"):
                 await backend._stop_owned_task(session.session_id)
             assert session.session_id in backend._residual_processes

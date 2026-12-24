@@ -63,7 +63,6 @@ def command_input_observations(tool: str, text: str) -> list[dict[str, str | Non
                 depth -= 1
             if depth == 1 and tokens[cursor : cursor + 3] == [".", ".", "."]:
                 ambiguous = True
-            # 計算キー・短縮記法・アクセサーはcmdを上書きし得るため、式を評価せず操作を未確定とする。  # pyfltr: allow-comment
             if depth == 1 and token == "[":
                 ambiguous = True
             if (

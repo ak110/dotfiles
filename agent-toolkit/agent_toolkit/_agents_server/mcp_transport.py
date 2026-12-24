@@ -59,7 +59,6 @@ _WAITING_STATUS = {
 
 
 def _start_input_error(error: ActionableError) -> bool:
-    # 同じActionableErrorでも起動の失敗はあるため、入力の検査が送出する型に限る。 pyfltr: allow-comment
     return isinstance(error, (LaunchInputError, StartInputError))
 
 
@@ -86,7 +85,6 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
 
 
 def _unexpected_error_type(error: BaseException) -> str:
-    """SDKが包んだ`ToolError`をたどり、予期しない失敗の元の例外の型名を返す。  pyfltr: allow-comment"""
     while isinstance(error, ToolError) and error.__cause__ is not None:
         error = error.__cause__
     return type(error).__name__
@@ -239,15 +237,14 @@ class _InitializationLoggingSendStream(ObjectSendStream[SessionMessage]):
 
 
 def _unexpected_error_next_action(error: Exception) -> str:
-    """共通の例外型でない例外へ、失敗の種類に応じた次の操作を返す。"""
     if isinstance(error, SessionInitializationTimeoutError):
         return (
             "ホストのCLI（`claude`・`codex`・`agy`・`opencode`）の認証を確かめ、原因を解消して同じ工程で起動し直す。"
             "原因はエラー本文のdiagnosticと、session_idが分かる場合は`atk agents logs <session_id>`で調べる"
         )
     # Claude Agent SDKの例外（CLIの未導入、接続失敗、プロセス異常）はbackendが包まずに届くため、型の所属で同じ分類にする。
+    # pyfltr: allow-comment(外部制約)
     if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
-        # 利用上限などCLIの導入と認証では解消しない原因は、backendが原因に応じた次の操作を例外へ持たせる。
         specific = getattr(error, "next_action", None)
         if isinstance(specific, str) and specific:
             return specific
@@ -268,7 +265,6 @@ def _unexpected_error_next_action(error: Exception) -> str:
 
 
 def _error_result(text: str, error: BaseException) -> CallToolResult:
-    """誤り応答。起動の不成立の構造があれば、本文を読まずに区別できるよう構造化欄に載せる。  pyfltr: allow-comment"""
     detail: dict[str, Any] = {}
     if (failure := start_failure(error)) is not None:
         detail[START_FAILURE_KEY] = failure
@@ -343,7 +339,6 @@ class AgentsServerMCP(MCPServer[None]):
         )
 
     def hide_arguments(self, tool: str, arguments: Sequence[Argument]) -> None:
-        """受け付けるが勧めない引数を、公開する定義から除く。受理は引数のモデルが続ける。  pyfltr: allow-comment"""
         registered = self._tool_manager.get_tool(tool)
         assert registered is not None, tool
         hidden = {item.name for item in arguments if item.hidden}
@@ -351,7 +346,6 @@ class AgentsServerMCP(MCPServer[None]):
         registered.parameters = {**registered.parameters, "properties": properties}
 
     def confirm_start_argument_boundary(self) -> None:
-        """SDKがstartの本体を呼ぶ前に行う引数検証だけを、担当未生成の境界とする。  pyfltr: allow-comment"""
         registered = self._tool_manager.get_tool("start")
         assert registered is not None
         metadata = registered.fn_metadata
@@ -365,7 +359,6 @@ class AgentsServerMCP(MCPServer[None]):
         metadata.arg_model = type(argument_model.__name__, (argument_model,), {"model_validate": validate_arguments})
 
     async def call_local_tool(self, name: str, arguments: Mapping[str, Any]) -> CallToolResult:
-        """接続と会話のmanagerを使わないツールを、接続を経る呼び出しと同じ検査と誤りの形で呼ぶ。  pyfltr: allow-comment"""
         try:
             return typing.cast(CallToolResult, await self.call_tool(name, dict(arguments)))
         except ToolError as error:

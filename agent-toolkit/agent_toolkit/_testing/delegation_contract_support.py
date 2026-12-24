@@ -1,5 +1,3 @@
-"""委譲契約検査の共通解析と試験入力。"""
-
 import collections
 import dataclasses
 import pathlib
@@ -31,15 +29,11 @@ _LABEL_DELIMITER_PATTERN = re.compile("[:\uff1a\u3002\uff08\uff09\u3001,\\s]")
 _INPUT_BULLET_PATTERN = re.compile(r"^- `(?P<name>[^`]+)`: ", flags=re.MULTILINE)
 
 
-# 固定の返却形式を持つ`<役割名>.subagent.md`が、返却をその形式の行に限ることを示す語。
-# 「形式だけを返す」「形式のみを返却する」などの言い換えを受け付ける。
 _FIXED_REPLY_LIMIT = re.compile("(?:形式|規定行)(?:だけ|のみ)(?:を返|で結果を返|とする)")
 
 
 @dataclasses.dataclass(frozen=True)
 class _EmbeddedContract:
-    """呼び元の節を、共有parentと同じ契約検査へ渡す。"""
-
     source: pathlib.Path
     section: str
     body: str
@@ -57,7 +51,6 @@ type _Contract = pathlib.Path | _EmbeddedContract
 
 
 def _text_blocks(lines: list[str]) -> list[tuple[int, list[str]]]:
-    """`text`コードブロックの開始行と本文を返す。"""
     blocks: list[tuple[int, list[str]]] = []
     index = 0
     while index < len(lines):
@@ -125,14 +118,6 @@ def _bullet_label(line: str) -> str | None:
 
 
 def _extended_bullet_label_errors(parent: _Contract, required_names: set[str], accepted_names: set[str]) -> list[str]:
-    """必須入力名へ語を足した表記で始まる箇条書きを別名として報告する。
-
-    ラベルを本文の先頭から最初の区切り文字までとする。区切り文字集合から全角丸括弧の開きを外すと、
-    `統合区分`のラベルの直後へ全角丸括弧で候補値を添えた箇条書きについて、ラベルが項目名より長くなり違反として報告される。
-    宣言済みの入力名と完全一致するラベルは違反としない。この扱いをやめると、入力宣言が`対象`と`対象リポジトリ`の双方を持つ
-    `<役割名>.subagent.md`について、`対象リポジトリ`の箇条書きが`対象`の別名として報告される。
-    `` - `<項目名>`: ``の形を機械的に強制しない。強制すると、項目を定義しない条件記述の箇条書きが違反となる。
-    """
     errors: list[str] = []
     seen: set[tuple[str, str]] = set()
     for line in parent.read_text(encoding="utf-8").splitlines():
@@ -147,7 +132,6 @@ def _extended_bullet_label_errors(parent: _Contract, required_names: set[str], a
 
 
 def _pair_errors(parent: _Contract, recipient: pathlib.Path) -> list[str]:
-    """指定した`<役割名>.parent.md`と`<役割名>.subagent.md`の組が同じ起動契約を持つか確かめる。"""
     errors: list[str] = []
     targets, valid_structure = _marker_values(parent, _LAUNCH_TARGET_PREFIX, recipient=False)
     if not valid_structure or recipient.name not in targets:
@@ -247,11 +231,6 @@ _READ_TABLE_SUBAGENT_PATTERN = re.compile(_ROLE_DIRECTORY_PATTERN + r"/([A-Za-z0
 
 
 def _read_table_subagents(recipient: pathlib.Path, launched: set[str] | None = None) -> list[str]:
-    """`<役割名>.subagent.md`の読込表と読む時機の箇条が読ませる他の`<役割名>.subagent.md`のファイル名を返す。
-
-    起動された委譲先が工程の途中で読む文書は、
-    `start`で起動されないため起動対象に挙げない。その指示を送る委譲元は、起動した委譲先の委譲元である。
-    """
     content = recipient.read_text(encoding="utf-8")
     plugin_root = task_documents.document_plugin_root(recipient)
     declared = [
@@ -287,7 +266,6 @@ def _instructed_errors(parent: _Contract, recipient: pathlib.Path) -> list[str]:
 
 
 def _embedded_contracts(plugin_root: pathlib.Path) -> list[_EmbeddedContract]:
-    """呼び元の見出し直後に宣言した起動契約を、節の境界を保って取得する。"""
     contracts: list[_EmbeddedContract] = []
     for path in sorted((plugin_root / "skills").rglob("*.md")):
         text = path.read_text(encoding="utf-8")
@@ -316,7 +294,6 @@ def _embedded_contracts(plugin_root: pathlib.Path) -> list[_EmbeddedContract]:
 
 
 def _contract_errors(plugin_root: pathlib.Path) -> list[str]:
-    """`plugin_root`の委譲起動契約に反する箇所を返す。"""
     parents: list[_Contract] = [
         *task_documents.role_documents(plugin_root, ".parent.md"),
         *_embedded_contracts(plugin_root),
@@ -411,7 +388,6 @@ def _write_pair(plugin_root: pathlib.Path, *, parent_body: str, required_name: s
 
 
 def _parent_body(*, marker: str = "起動対象: task.subagent.md", after_marker: str = "") -> str:
-    """正規の起動対象ブロックを持つ`<役割名>.parent.md`のテスト入力を返す。"""
     return (
         f"# 委譲元\n\n```text\n{marker}\n```\n{after_marker}\n## 入力\n\n"
         "- 必須入力名: `対象リポジトリ`\n\n対象リポジトリ: 値\n\n## 起動\n"
@@ -449,14 +425,12 @@ def _assert_role_models_registered(plugin_root: pathlib.Path) -> None:
 
 
 def _declaration(task_document: pathlib.Path) -> task_documents.TaskDocumentDeclaration:
-    """配布物の`<役割名>.subagent.md`の宣言を読み、読めない場合はテストを失敗させる。"""
     declaration = task_documents.read_declaration(task_document)
     assert not isinstance(declaration, str), declaration
     return declaration
 
 
 def _fixed_reply_errors(plugin_root: pathlib.Path) -> list[str]:
-    """`## 出力`節に`text`ブロックで固定の返却形式を示しながら、返却をその形式に限る語を持たない文書を返す。"""
     errors: list[str] = []
     for path in task_documents.role_documents(plugin_root):
         content = path.read_text(encoding="utf-8")
@@ -472,17 +446,10 @@ def _h2_section(content: str, heading: str) -> str:
     return content.split(f"\n## {heading}\n", maxsplit=1)[1].split("\n## ", maxsplit=1)[0]
 
 
-# `<役割名>.parent.md`が起動の形を委ねていた旧来の共通節。役割名を本文へ書かず、委譲元に共通節を読ませて
-# plugin rootから絶対パスを組み立てさせる形であり、現行の`<役割名>.parent.md`には現れない。
 _RETIRED_LAUNCH_DELEGATION = "「`<役割名>.subagent.md`を指定する起動」"
 
 
 def _launch_role_errors(plugin_root: pathlib.Path) -> list[str]:
-    """`<役割名>.parent.md`が起動対象ごとに`role`へ渡す役割名を本文に書いていない箇所を返す。  pyfltr: allow-comment
-
-    役割名は起動対象のファイル名から`.subagent.md`を除いた名前とし、`role`と同じH2節に
-    コードスパンで現れることを求める。共通節へ起動の形を委ねる旧来の記述も報告する。
-    """
     errors: list[str] = []
     for parent in task_documents.role_documents(plugin_root, ".parent.md"):
         content = parent.read_text(encoding="utf-8")

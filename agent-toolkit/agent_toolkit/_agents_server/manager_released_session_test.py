@@ -1,8 +1,5 @@
-"""資源を放した担当と、知らない識別子の扱いを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。  # pyfltr: allow-comment
 import asyncio
 import dataclasses
 import pathlib
@@ -25,7 +22,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 async def test_stopped_result_remains_available_after_retention_deadline(
     tmp_path: pathlib.Path,
 ) -> None:
-    """資源を放した後も保持した結果は期限到来後も最初の観測へ本文を返す。  pyfltr: allow-comment"""
     async with _manager_with_fake("codex") as (manager, _):
         session = state.SessionState("stopped", str(tmp_path), engine="codex")
         _complete(session, message="保持結果")
@@ -51,7 +47,6 @@ async def test_unknown_session_is_distinct_from_expired_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """知らない識別子を期限切れと区別し、復旧手順を返す。  pyfltr: allow-comment"""
     async with _manager_with_fake("codex") as (manager, _):
         session_id = "3468feae-b2bf-4d67-ac55-3c40207e8b5b"
         with pytest.raises(ValueError) as exc_info:

@@ -325,7 +325,6 @@ async def test_disconnected_started_reply_separates_setup_read_and_cleanup_timeo
                 active_limits.pop()
 
         async def connect():
-            # 接続準備が5秒超・初期化上限未満である状況を実時間待ちなしで再現する。  pyfltr: allow-comment
             if case == "slow_setup" and min(active_limits, default=0) <= codex_replies.REPLY_EVIDENCE_TIMEOUT:
                 raise TimeoutError
             return await ensure()

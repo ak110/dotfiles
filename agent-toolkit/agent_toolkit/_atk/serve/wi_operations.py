@@ -1,5 +1,3 @@
-"""WI画面の一覧・詳細・変更をprivate-notesの同期ファイル操作として提供する`Operations`と、その表示用の整形。"""
-
 import collections.abc
 import datetime
 import os
@@ -63,15 +61,13 @@ lazy from agent_toolkit._atk.wi import listing as wi_listing
 lazy from agent_toolkit._atk.wi import listing_candidates
 
 _WEB_LOCK_TIMEOUT = 30.0
-"""画面の操作（変更・明示的な同期）がprivate-notesのロックを待つ上限秒数。
-
-定期同期のfetch・pushや他の`atk`プロセスが保持する区間は、低速な環境では数秒から十数秒に及ぶ。
+"""定期同期のfetch・pushや他の`atk`プロセスが保持する区間は、低速な環境では数秒から十数秒に及ぶ。
 待機を短くすると、競合しただけの保存が「別の操作が進行中です」で失敗するため長めに取る。
+pyfltr: allow-comment(判断の理由)
 """
 
 
 _RECENT_REPO_RETENTION = datetime.timedelta(days=7)
-"""状態を省略した対象リポジトリの候補へ、処理済みの終了エントリを含める期間。"""
 
 
 _PROCESSED_TIME_CLOCK_MARGIN = datetime.timedelta(days=1)
@@ -86,11 +82,9 @@ _LIST_ENTRY_KEY = "list_entry"
 EDIT_CONFLICT_MESSAGE = "編集中に他プロセスが対象を変更しました"
 
 _WINDOWS = os.name == "nt"
-"""案内するコマンドをWindowsのコマンドライン規則で引用するか。"""
 
 
 def _display_order(item: _Entry) -> tuple[int, str]:
-    """新しい順の一覧で、終わっていないhighを先頭、lowを末尾に置く。  pyfltr: allow-comment"""
     priority = item.get("priority")
     if priority == "high" and item["state"] in wi_constants.WI_ACTIVE_STATES:
         return 2, str(item["filename"])
@@ -107,7 +101,6 @@ class SyncIncompleteError(Exception):
 
 
 def saved_commit_failure_message(root: pathlib.Path, operation: str) -> str:
-    """書き込み後のcommit失敗に対して、操作別の保存状態と復旧手順を返す。"""
     if operation == "remove":
         saved = "このホストでは削除済み"
     elif operation in {"entries", "batch"}:
@@ -122,10 +115,8 @@ def saved_commit_failure_message(root: pathlib.Path, operation: str) -> str:
 
 
 def git_failure_next_action(root: pathlib.Path) -> str:
-    """原因を一意に判別できないGitコマンドの失敗に対して、画面のユーザーが行う確認と再試行の操作を返す。
-
-    CLI向けの原因分類（`git_sync`）は受信側をエージェントとする案内のため転用せず、
-    保存先で実行できる確認と、画面から行える再試行を示す。
+    """CLI向けの原因分類（`git_sync`）は受信側をエージェントとする案内のため転用せず、保存先で実行できる確認と、画面から
+    行える再試行を示す。 pyfltr: allow-comment(判断の理由)
     """
     return (
         f"WIを保存しているホストで`{_git_status_command(root.resolve())}`を実行して保存リポジトリの状態を確認し、"
@@ -159,13 +150,6 @@ def _cached_entry(indexed: entry_index.IndexedEntry) -> _Entry:
 
 
 def state_counts(rows: list[ListEntry]) -> dict[str, int]:
-    """終わっていないWIを、処理中・未着手（今すぐ始められる）・待ちのどれか1つにだけ数える。
-
-    ユーザーの対応を待つ未回答のUWIと、ユーザーが止めた保留は数えない。
-    待ちの判定は行の`blocked`と、先行と一緒に始められる`startable_together`、公開担当だけが扱える区分に合わせる。
-
-    pyfltr: allow-comment
-    """
     counts = {"unstarted": 0, "waiting": 0, "processing": 0}
     for row in rows:
         if row["kind"] == "uwi" and row.get("answered") is not True:
@@ -179,8 +163,6 @@ def state_counts(rows: list[ListEntry]) -> dict[str, int]:
 
 
 class Operations:
-    """同期ファイル操作をWeb API向けに提供する。"""
-
     def __init__(self, private_notes: pathlib.Path, *, index_cache_path: pathlib.Path | None = None) -> None:
         self.private_notes = private_notes
         self._storage = wi_sync.Storage(local_only=True, lock_timeout=_WEB_LOCK_TIMEOUT)
@@ -191,7 +173,6 @@ class Operations:
 
     def _entries(self, filters: dict[str, str]) -> tuple[list[ListEntry], list[dict[str, str]]]:
         result: list[ListEntry] = []
-        # 所有者の判定はプロセスと登録簿の観測で変わるため、項目のキャッシュに含めず照会ごとに出す。  # pyfltr: allow-comment
         owners = wi_listing.OwnerView()
         waiting = filters.get("view") == "waiting"
         if waiting:
@@ -234,7 +215,6 @@ class Operations:
         def matches(name: str, state: str, kind: str | None, metadata: JsonObject) -> bool:
             if state not in selected_states:
                 return False
-            # 閉じたUWIは、ユーザーが未確認の返事を持つものだけを判断待ちに出す。  pyfltr: allow-comment
             if waiting and state not in wi_constants.WI_ACTIVE_STATES and not wi_uwi_thread.has_unconfirmed_reply(metadata):
                 return False
             if kind_filter not in ("all", kind):
@@ -274,7 +254,6 @@ class Operations:
             )
 
         selected = [row for row in scanned if matches(row.path.name, row.state, row.kind, row.metadata)]
-        # 未確認の返事を持つUWIは退避しないため、判断待ちでは台帳を読まない。  pyfltr: allow-comment
         records = {} if waiting else self._entry_index.archived_records(selected_states, scanned)
         selected.extend(
             self._entry_index.archived_entries(
@@ -305,7 +284,6 @@ class Operations:
             entry = _cached_entry(indexed)
             if filters.get("view") == "normal" and entry["awaiting_observation"] is True:
                 continue
-            # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告・返事を出す。  pyfltr: allow-comment
             if waiting and entry["answered"] is None and not entry["report"]:
                 continue
 
@@ -343,7 +321,6 @@ class Operations:
         return {"notice_path": indexed.path.relative_to(self.private_notes).as_posix()}
 
     def _divisions(self, snapshot: tuple[wi_entries.EntryRecord, ...], branch_registry: wi_branches.Registry) -> dict[str, str]:
-        """登録した対象ごとの区分。一覧の件数は区分を数えるだけにし、同じ条件をここで組み立てない。  pyfltr: allow-comment"""
         from agent_toolkit._atk.loop import runner, selection  # noqa: PLC0415
 
         here = selection.observer(runner.root())
@@ -364,7 +341,6 @@ class Operations:
         return self._entries(filters)
 
     def notification_entries(self) -> tuple[list[NotificationEntry], list[dict[str, str]]]:
-        """数秒ごとに呼ばれるため、一覧と違い、着手できるかを計算しない。  pyfltr: allow-comment"""
         scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES)
         entries: list[NotificationEntry] = sorted(
             ({**_cached_entry(row), **self._notice_path(row)} for row in scanned if row.state in wi_constants.WI_ACTIVE_STATES),
@@ -407,14 +383,9 @@ class Operations:
             _ = entry.text_folded
 
     def sync(self) -> bool:
-        """未送信commitをpushし、リポジトリを明示的に同期する。
-
-        ユーザーの操作によって呼ばれるため、直近のpullからの経過時間によらず毎回実行する。
-        """
         return wi_sync.synchronize(self.private_notes, lock_timeout=_WEB_LOCK_TIMEOUT)
 
     def background_sync(self, begin: collections.abc.Callable[[], bool]) -> bool | None:
-        """CLIと同じ裏の同期を実行し、既に稼働中の場合はその周期を見送る。  pyfltr: allow-comment"""
         if not begin():
             return None
         result = wi_background_sync.run(self.private_notes)
@@ -582,10 +553,6 @@ class Operations:
         )
 
     def add_batch(self, text: str) -> BatchResult:
-        """`atk wi show --all`の出力形式のテキストからエントリを一括で取り込む。
-
-        原文保持の契約はCLIと共通の`batch.add_batch_entries`が担う。
-        """
         mapping, skipped, warnings = awi_batch.add_batch_entries(
             self.private_notes,
             texts=[text],

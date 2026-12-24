@@ -1,7 +1,5 @@
-r"""Windowsの試験で、同じユーザーの非昇格のプロセスから見たアクセスを再現する。
-
-昇格したtokenから`BUILTIN\Administrators`を拒否専用にしたtokenを作り、試験のスレッドだけで偽装する。
-UACの非昇格のtokenと同じく、Administrators宛てのACEとOWNER RIGHTS（所有者がAdministratorsの場合）がアクセスを許可しない。
+r"""UACの非昇格のtokenと同じく、Administrators宛てのACEとOWNER RIGHTS（所有者がAdministratorsの場合）がアクセスを
+許可しない。 pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations

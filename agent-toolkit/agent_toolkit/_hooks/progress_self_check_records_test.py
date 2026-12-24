@@ -1,5 +1,3 @@
-"""progress_self_check.py の通常記録・観測・受領照合のテスト。  pyfltr: allow-comment"""
-
 import json
 import uuid
 from types import SimpleNamespace

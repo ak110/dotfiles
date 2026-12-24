@@ -1,16 +1,6 @@
-"""共有状態のルートsessionと書込主体の識別、および現行のsession識別子とホストsessionからルートへの索引（alias）。
-
-Claude backendの委譲先は所有sessionと自身のClaude Code sessionを持つ。
-この対応はClaude Code 2.1.261およびclaude-agent-sdk 0.2系で確認した。
-Codex backendの委譲先自身のシェルは、所有sessionと自身のCodex threadを持つ。
-2026年9月7日にCodex CLI 0.153.4の`start_shell`で起動したシェルに
-`CODEX_THREAD_ID`が存在することを確認した。
-
-Codex CLIが直接起動するMCPサーバープロセスへは、Codex App Server自身の環境が
-継承されない。Codex CLI 0.153.4で2026年9月9日に確認した。`thread/start`の
-`config.mcp_servers.agents_server`へ完全な定義を渡す場合だけ、`env`の識別子が
-そのプロセスへ届く。ホスト、CLIまたはSDKを更新した時点では、同じ起動形で
-MCPサーバーの環境変数と起動通知を確認する。
+"""Codex CLIが直接起動するMCPサーバープロセスへは、Codex App Server自身の環境が継承されない。
+`thread/start`の`config.mcp_servers.agents_server`へ完全な定義を渡す場合だけ、`env`の識別子がそのプロセスへ届く。
+pyfltr: allow-comment(外部制約)
 """
 
 from __future__ import annotations
@@ -81,7 +71,6 @@ def resolve_status_file_identity(environment: Mapping[str, str]) -> StatusFileId
 
 
 PROCESS_ROOT_PREFIX = "mcp-"
-"""環境から所有会話を解決できないMCPプロセス専用のルート識別子の接頭辞。"""
 
 
 def create_process_root_identity() -> StatusFileIdentity:
@@ -111,12 +100,6 @@ def resolve_conversation_root(
     environment: Mapping[str, str],
     state_root: pathlib.Path | None = None,
 ) -> ConversationRootResolution | None:
-    """現行会話のルートsession識別子と対応の確認状態を返す。
-
-    索引のキーは、委譲先なら所有session、最上位なら実行中の会話の識別子とする。
-    ownerを持たないCodex最上位の会話では`CODEX_THREAD_ID`をキーにし、PostToolUseが保存した索引から
-    MCPのプロセス専用ルートへ到達する。
-    """
     current_session_id = _delegated_session.owner_session_id(environment) or _delegated_session.current_conversation_session_id(
         environment
     )
@@ -191,7 +174,6 @@ def write_root_alias(
     root_session_id: str,
     state_root: pathlib.Path | None = None,
 ) -> None:
-    """現行session識別子のルート索引を書く。参照先を失った索引は期限の掃引（`shared_sweep`）が回収する。"""
     if not valid_session_id(current_session_id) or not valid_session_id(root_session_id):
         raise ValueError(Check.MISTAKE.explain("invalid session_id"))
     payload = {"version": 1, "root_session_id": root_session_id}
@@ -202,16 +184,11 @@ def resolve_status_owner_identity(
     environment: Mapping[str, str],
     state_root: pathlib.Path | None = None,
 ) -> StatusFileIdentity | None:
-    """呼出主体を共有状態の書込主体へ解決し、対応が曖昧な場合は失敗する。"""
     identity = resolve_status_file_identity(environment)
     return None if identity is None else resolve_host_writer(identity, state_root)
 
 
 def with_conversation_id(identity: StatusFileIdentity, state_root: pathlib.Path | None = None) -> StatusFileIdentity:
-    """起動時の仮の書込主体のIDを、対応の記録がある時だけ会話IDへ読み替える。  pyfltr: allow-comment
-
-    会話IDを起動の前に決められないCLI（OpenCode）の担当は、環境変数で仮のIDしか受け取れない。
-    """
     writer = identity.host_session_id
     if writer is None:
         return identity
@@ -311,7 +288,6 @@ _EXPLICIT_ROOT_NEXT_ACTION = (
 
 
 def wait_recipient(environment: Mapping[str, str], root_session_id: str) -> str | None:
-    """待機で結果を受け取る会話のIDを返す。  pyfltr: allow-comment"""
     return (
         _delegated_session.current_conversation_session_id(environment)
         or environment.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
@@ -324,10 +300,9 @@ def resolve_wait_identity(
     explicit_root_session_id: str | None,
     state_root: pathlib.Path | None = None,
 ) -> StatusFileIdentity | None:
-    """待機に使うルートと書込主体を、明示入力を含む単一の契約で解決する。
-
-    ownerを持たないCodex最上位の会話は書込主体を環境から解決できない。この会話のMCPはプロセス専用ルートの
-    `root.json`へ書くため、索引が確認済みのルートを指す場合だけ、そのルートの`root.json`を読む。
+    """ownerを持たないCodex最上位の会話は書込主体を環境から解決できない。
+    この会話のMCPはプロセス専用ルートの`root.json`へ書くため、索引が確認済みのルートを指す場合だけ、そのルートの
+    `root.json`を読む。 pyfltr: allow-comment(判断の理由)
     """
     direct = _codex_wait_identity(environment, state_root)
     inferred = None if direct is not None else resolve_conversation_root(environment, state_root)

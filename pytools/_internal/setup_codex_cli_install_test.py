@@ -1,5 +1,3 @@
-"""Codex公式インストーラーの入力・導入配置・設定差を検証する。"""
-
 import contextlib
 import errno
 import os
@@ -24,7 +22,6 @@ pytestmark = pytest.mark.usefixtures("own_process_tree")
     "kind", ["current", "release", "outside", "outside-current", "cycle", "missing", "npm", "io", "permission"]
 )
 def test_windows_visible_native_survives_separate_config_home(monkeypatch, tmp_path: Path, kind: str) -> None:
-    """別設定ホームでも公式可視binの所有実体だけを選び、未知の参照とI/O失敗を隠さない。"""
     _isolate(monkeypatch, tmp_path, "win32")
     root = tmp_path / "install-home/packages/standalone"
     selected = root / "releases/version"
@@ -98,7 +95,7 @@ def test_windows_visible_native_survives_separate_config_home(monkeypatch, tmp_p
 )
 def test_windows_owned_path_namespace_comparison(monkeypatch, module, selected: str, root: str, owned: bool) -> None:
     # Python3.15.2/Windowsのreadlinkが拡張パス、releases.resolveが通常パスを返した観測を再現する。
-    # OSの字句・属性APIだけを代用し、製品の選択・境界比較とHerdrの版確認経路を通す。
+    # pyfltr: allow-comment(外部制約)
     home = PureWindowsPath(root).parent
     package = home / "packages/standalone"
     current = package / "current"
@@ -510,7 +507,6 @@ def test_run_uses_explicit_codex_home_and_install_dir(monkeypatch, tmp_path: Pat
 
 @pytest.mark.parametrize("configured_home", [False, True])
 def test_install_success_prunes_completed_old_packages(monkeypatch, tmp_path: Path, configured_home: bool) -> None:
-    """導入・起動確認後に同じCODEX_HOMEのdaemonと更新前の公式パッケージを回収する。"""
     _isolate(monkeypatch, tmp_path, "linux")
     home = tmp_path / "custom" if configured_home else tmp_path / ".codex"
     if configured_home:
@@ -538,7 +534,6 @@ def test_install_success_prunes_completed_old_packages(monkeypatch, tmp_path: Pa
 def test_public_install_keeps_native_package_and_official_launcher(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, windows: bool, custom_install: bool
 ) -> None:
-    """公式の可視リンクを生成し、native実体を保ったまま通常呼出を起動管理へ接続する。"""
     _isolate(monkeypatch, tmp_path, "win32" if windows else "linux")
     root = tmp_path / "dotfiles"
     home = tmp_path / ("custom-home" if custom_install else ".codex")
@@ -598,7 +593,6 @@ def test_public_install_keeps_native_package_and_official_launcher(
 
 @pytest.mark.parametrize("name", ["codex", ".dotfiles-codex-native"])
 def test_public_install_preserves_unmanaged_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str) -> None:
-    """管理外の通常ファイルを保持し、導入の失敗を呼出側へ返す。"""
     _isolate(monkeypatch, tmp_path, "linux")
     protected = tmp_path / ".local/bin" / name
     protected.parent.mkdir(parents=True)

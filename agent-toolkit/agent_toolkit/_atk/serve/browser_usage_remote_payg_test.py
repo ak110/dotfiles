@@ -29,7 +29,6 @@ def _rows(page: playwright.async_api.Page, host: str) -> playwright.async_api.Lo
 
 
 def _status(page: playwright.async_api.Page, host: str, engine: str = "claude") -> playwright.async_api.Locator:
-    """製品の従量課金の枠の中にある、その端末の状態文。  pyfltr: allow-comment"""
     return page.locator(f'[data-payg-engine="{engine}"] .payg-remote-status[data-payg-host="{host}"]')
 
 
@@ -84,7 +83,6 @@ async def test_weekly_payg_remote_observation_states(
     await page.set_viewport_size({"width": width, "height": 900})
     try:
         await page.goto(root + "/")
-        # 利用枠を開く前から、登録済みの端末の値を裏で取得する。  # pyfltr: allow-comment
         await expect(_rows(page, ready_host)).to_have_count(2)
         await expect(_row(page, "gemini", ready_host)).to_have_count(0)
         assert set(contacted) == {ready_host, delayed_host}
@@ -94,7 +92,6 @@ async def test_weekly_payg_remote_observation_states(
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
         refresh = page.locator("#usage-refresh")
         claude = page.locator('[data-payg-engine="claude"]')
-        # pyfltr: allow-comment 端末ごとの区画を作らず、製品の区画に端末の行を並べる。
         await expect(claude.locator(".payg-host-row h6")).to_have_text(["browser-test", ready_host, delayed_host])
         await expect(_row(page, "claude", "")).to_contain_text("USD 1 / 12")
         await expect(_row(page, "claude", ready_host)).to_contain_text(re.compile(r"USD\s+0\s*/\s*40"))
@@ -324,16 +321,13 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
         return {"settings": {}, "payg_budget": {"claude": budget}}, None
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
-    # pyfltr: allow-comment 予算判定が相手の値を取得して保存した後に、相手が到達不能になる順序を再現する。
     assert not config.payg_budget_status("claude").allowed
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     claude = page.locator('[data-payg-engine="claude"]')
     team = claude.locator('.payg-host-row[data-payg-account="team"]')
     await expect(team.locator("h6")).to_have_text("team（browser-test・peer-a）")
-    # pyfltr: allow-comment 上限は判定と同じく全端末の最小値（10 USD）で示し、端末ごとの値の違いは文で知らせない。
     await expect(team).to_contain_text(re.compile(r"120%\s*USD\s+12\s*/\s*10"))
-    # pyfltr: allow-comment peer-aの取得が終わる前は、保存済みの値に取得中の注記が付く。
     await expect(team.locator(".payg-share-note")).to_have_count(0)
     await expect(_row(page, "claude", "peer-b").locator("h6")).to_have_text("peer-b")
     await expect(claude.locator(".payg-host-row")).to_have_count(2)
@@ -375,7 +369,6 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
 async def test_refresh_pressed_during_an_automatic_read_is_not_lost(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CIの失敗（run 51311214384）で、自動の読み直しと重なった「再取得」が捨てられていた。  pyfltr: allow-comment"""
     page = screen_harness.page
     expect = playwright.async_api.expect
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
@@ -410,7 +403,6 @@ _LOADING_NOTE = "peer-aは取得中です。保存済みの使用額で合算し
 
 
 def _same_account_peer(monkeypatch: pytest.MonkeyPatch, *, store: bool) -> None:
-    """自端末とpeer-aを同じアカウントteamにし、storeなら予算判定にpeer-aの値（6 USD）を保存させる。  pyfltr: allow-comment"""
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": json.dumps(["peer-a"])})
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "10"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
@@ -456,7 +448,6 @@ async def test_weekly_payg_same_account_marks_peer_as_loading_until_fetched(
         await expect(team.locator(".payg-share-note")).to_have_text([_LOADING_NOTE])
         await expect(team).to_contain_text(re.compile(r"120%\s*USD\s+12\s*/\s*10"))
         await expect(team).not_to_contain_text("確認不能")
-        # pyfltr: allow-comment 取得中のpeer-aを、合算の行とは別の単独の行に重ねて出さない。
         await expect(page.locator('[data-payg-engine="claude"] .payg-host-row')).to_have_count(1)
         release.set()
         await expect(team.locator(".payg-share-note")).to_have_count(0)
@@ -506,7 +497,6 @@ async def test_weekly_payg_same_account_failure_without_value_is_not_loading(
     period = payg_budget.week_start_jst().isoformat()
     fetched_at = datetime.datetime.now(datetime.UTC).isoformat()
 
-    # pyfltr: allow-comment アカウントだけを返し使用額を欠く応答で、同じアカウントと判別した後の失敗にする。
     async def without_spend(_host: str):
         budget = {"week_start": period, "budget_usd": 20, "account": "team"}
         return {"fetched_at": fetched_at, "payg_budget": {"claude": budget}}
@@ -530,7 +520,6 @@ async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_store
     expect = playwright.async_api.expect
     period = payg_budget.week_start_jst().isoformat()
 
-    # pyfltr: allow-comment teamとして値を保存した後に、peer-aがアカウント名を空にして正常に応答する。
     def unassigned(host: str, **_options: bool):
         assert host == "peer-a"
         budget = {"week_start": period, "used_usd": 8, "own_used_usd": 8, "budget_usd": 20, "account": ""}
@@ -544,7 +533,6 @@ async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_store
     await expect(peer.locator("h6")).to_have_text("peer-a")
     await expect(peer).to_contain_text(re.compile(r"USD\s+8\s*/\s*20"))
     await expect(claude.locator(".payg-host-row")).to_have_count(2)
-    # pyfltr: allow-comment 応答で外れたpeer-aの保存済みの値は、teamの合計にも残さない（自端末の6 USDだけ）。
     local = _row(page, "claude", "")
     await expect(local).to_contain_text(re.compile(r"60%\s*USD\s+6\s*/\s*10"))
     await expect(claude).not_to_contain_text(re.compile(r"USD\s+1[24]\s*/"))

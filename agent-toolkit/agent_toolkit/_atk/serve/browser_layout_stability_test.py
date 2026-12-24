@@ -1,10 +1,3 @@
-"""操作の前後で、操作していない要素が動かないことを実ブラウザーで確かめる。  pyfltr: allow-comment
-
-入力・読み込み・更新を画面ごとに行う。
-
-設定画面の入力と保存はbrowser_settings_layout_test.pyが確かめる。
-"""
-
 import asyncio
 import contextlib
 import datetime
@@ -41,14 +34,12 @@ pytestmark = [pytest.mark.browser]
 _WIDTHS = (1280, 390)
 
 
-# pyfltr: allow-comment 検索の遅延（250ms）と一覧の読み直しを待つ時間。
 _SETTLE_MS = 800
 
 
 async def _assert_typing_keeps_in_place(
     search: playwright.async_api.Locator, fixed: playwright.async_api.Locator, text: str, context: str
 ) -> None:
-    """入力した直後と入力を消した後の両方で、操作していない要素が動かないことを確かめる。  pyfltr: allow-comment"""
     before = await element_boxes(fixed)
     await search.press_sequentially(text, delay=30)
     await search.page.wait_for_timeout(_SETTLE_MS)
@@ -61,7 +52,6 @@ async def _assert_typing_keeps_in_place(
 async def _assert_wi_search_loading_keeps_in_place(
     search: playwright.async_api.Locator, fixed: playwright.async_api.Locator, text: str, context: str
 ) -> None:
-    """WI一覧の取得を止めた読み込み中と完了後に、操作していない要素が動かないことを確かめる。  pyfltr: allow-comment"""
     page = search.page
     indicator = page.locator("#loading-indicator")
     before = await element_boxes(fixed)
@@ -71,7 +61,6 @@ async def _assert_wi_search_loading_keeps_in_place(
     async def hold_entries(route: playwright.async_api.Route) -> None:
         held.set()
         await release.wait()
-        # pyfltr: allow-comment 入力の続きで取り消された要求は、止めを解いた時点で既に処理済みになっている。
         with contextlib.suppress(playwright.async_api.Error):
             await route.continue_()
 
@@ -101,7 +90,6 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
     await page.goto(screen_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
     controls = page.locator("#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, .wi-entry-head)")
-    # pyfltr: allow-comment 通常表示での入力（条件検索へ移っても条件の欄は開かない）と、条件検索での入力の両方で確かめる。
     for mode in ("通常表示", "条件検索"):
         await page.get_by_role("radio", name=mode, exact=True).click()
         await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
@@ -113,7 +101,6 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
         await _assert_typing_keeps_in_place(page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）")
     before = await element_boxes(controls)
     refresh = page.locator("#refresh-button")
-    # pyfltr: allow-comment 同期の応答を止めて同期中の表示を測り、止めを解いて一覧の読み直しまで終えた後にも測る。
     release = asyncio.Event()
 
     async def hold_sync(route: playwright.async_api.Route) -> None:
@@ -168,10 +155,6 @@ async def test_process_loop_tabs_do_not_push_the_status(screen_harness: _ScreenH
 async def _held(
     page: playwright.async_api.Page, pattern: str, *, method: str = "GET", fail: bool = False
 ) -> typing.AsyncGenerator[asyncio.Event]:
-    """一致する要求の応答を止め、抜ける時に止めを解く。`fail`なら止めを解いた要求を失敗の応答で返す。  pyfltr: allow-comment
-
-    返す`Event`は、止めた要求が届いた時点で設定済みになる。
-    """
     held = asyncio.Event()
     release = asyncio.Event()
     answered = asyncio.Event()
@@ -182,10 +165,8 @@ async def _held(
             return
         held.set()
         await release.wait()
-        # pyfltr: allow-comment 画面の切り替えで取り消された要求は、止めを解いた時点で既に処理済みになっている。
         with contextlib.suppress(playwright.async_api.Error):
             if fail:
-                # pyfltr: allow-comment 5xxは画面が送り直すため、送り直さない失敗の応答で返す。
                 await route.fulfill(status=400, json={"error": "試験で返した失敗"})
             else:
                 await route.continue_()
@@ -196,7 +177,6 @@ async def _held(
         yield held
     finally:
         release.set()
-    # pyfltr: allow-comment 止めた要求へ応答する前に外すと、要求が止めずにサーバーへ届くため、応答を待ってから外す。
     if held.is_set():
         await answered.wait()
     await page.unroute(pattern, hold)
@@ -205,7 +185,6 @@ async def _held(
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarness, width: int) -> None:
-    """再取得の処理中と完了後に、ボタンの寸法と隣の要素の位置が変わらず、操作位置がボタンに残る。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/usage")
@@ -225,7 +204,6 @@ async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarne
     assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得の完了後（幅{width}）")
 
 
-# pyfltr: allow-comment 表示中のボタンの矩形を、ボタンの並ぶダイアログの下端の行の左上からの位置で返す。
 _ROW_BOXES_SCRIPT = """buttons => buttons.filter(button => button.getClientRects().length).map(button => {
   const row = button.closest("footer").getBoundingClientRect();
   const rect = button.getBoundingClientRect();
@@ -241,11 +219,6 @@ async def _boxes_in_row(buttons: playwright.async_api.Locator) -> dict[str, dict
 @pytest.mark.cpu_limit(1.5, reason="WIの追加と詳細の操作を処理中で止め、処理中と完了後のボタンの寸法を実ブラウザーで比べる")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness, width: int) -> None:
-    """文字だけのボタンも、処理中と完了後に寸法を変えず、隣のボタンを動かさない。  pyfltr: allow-comment
-
-    完了後も同じダイアログで測るため、止めを解いた要求は失敗で返す。
-    失敗の表示でダイアログの高さが変わるため、ボタンはボタンの並ぶ行の左上からの位置で比べる。
-    """
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/")
@@ -271,7 +244,6 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
     buttons = detail.locator(".detail-footer button")
     before = await _boxes_in_row(buttons)
     async with _held(page, "**/api/entries/hold", method="POST", fail=True) as held:
-        # pyfltr: allow-comment 保留は狭い幅では折り畳んだ操作の中にあるため、表示の有無によらず押す。
         await detail.locator("#hold-button").evaluate("button => button.click()")
         await held.wait()
         await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
@@ -284,7 +256,6 @@ async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _ScreenHarness, width: int) -> None:
-    """記録の読み込み中と読み込み後で、題名・記録の情報・読む操作の行・本文の始まりが動かない。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/sessions")
@@ -317,7 +288,6 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
     await playwright.async_api.expect(page.locator("#detail .inline-loading")).to_have_count(0)
     await playwright.async_api.expect(page.locator("#session-reading")).to_be_visible()
     loaded = await element_boxes(fixed, key_attribute="id")
-    # pyfltr: allow-comment 本文は届いた記録の分だけ下へ伸びるため、本文の枠は位置だけを比べる。
     body = {"detail": loading.pop("detail")}
     assert_unmoved(body, {"detail": loaded.pop("detail")}, context=f"記録の本文の始まり（幅{width}）", check_size=False)
     assert_unmoved(loading, loaded, context=f"記録の読み込みの前後（幅{width}）")
@@ -326,7 +296,6 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarness, width: int) -> None:
-    """参照のWIの読み込み中と読み込み後で、枠・見出し・閉じる・下端の操作の位置と大きさが変わらない。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     filename = "question.md"
@@ -356,7 +325,6 @@ async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarne
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness, width: int) -> None:
-    """同じ画面の本文（状況欄の先頭と介入のタブ）の左端が1つにそろうことを確かめる。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/process-loop")
@@ -365,7 +333,6 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
     await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
     texts = await element_boxes(page.locator(".process-loop-status-tools > :not([hidden])").first)
     await page.locator("#process-loop-intervene-button").click()
-    # pyfltr: allow-comment 介入のタブの最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
     first = page.locator("#process-loop-intervene-form > :not([hidden])").first
     framed = await first.evaluate("element => element.classList.contains('ui-notice')")
     box = next(iter((await element_boxes(first)).values()))
@@ -388,10 +355,6 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _ScreenHarness, width: int) -> None:
-    """処理対象WI一覧とセッションの一覧で、2段目の日時をホスト名の直後の同じ間隔に置く。  pyfltr: allow-comment
-
-    片方だけ右寄せにすると、右端の展開ボタンの列の有無で日時の位置が画面ごとに変わる。
-    """
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     placements = {}
@@ -414,7 +377,6 @@ async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _
     }, (width, placements)
 
 
-# pyfltr: allow-comment 画面ごとの読み込みの完了の目印と、識別子が必ず出る画面の最低件数。
 _IDENTIFIER_SCREENS = (
     ("/wi-processing-lists", "#screen-plans .file", 2),
     ("/sessions", "#screen-sessions .session-item", 2),
@@ -430,11 +392,9 @@ _IDENTIFIER_SCREENS = (
 @pytest.mark.cpu_limit(2.0, reason="7画面を順に読み込み、識別子の行数を実ブラウザーで測る")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenHarness, width: int) -> None:
-    """全画面で、識別子（ホスト名・日時・コマンドなど）が行に収まる長さなら途中で折れない。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
 
-    # pyfltr: allow-comment 稼働状況には古い集計の時だけ日時の識別子が出る。
     async def stale_status(route: playwright.async_api.Route) -> None:
         response = await route.fetch()
         await route.fulfill(response=response, json={**await response.json(), "stale": True})
@@ -448,7 +408,6 @@ async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenH
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_symbol_only_runs_are_not_identifiers(screen_harness: _ScreenHarness) -> None:
-    """英数字を含まない記号だけの連なりは識別子にせず、記号だけが行頭へ送られないようにする。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/process-loop")
     parts = await page.evaluate(
@@ -467,7 +426,6 @@ async def test_symbol_only_runs_are_not_identifiers(screen_harness: _ScreenHarne
     ], parts
 
 
-# pyfltr: allow-comment 各発話を開閉し、開閉した発話とそれより上の発話の見出しの矩形と枠の上端・左右を、開閉の前後で返す。
 _TOGGLE_SCRIPT = """events => events.map((event, index) => {
   const boxes = () => events.slice(0, index + 1).map(item => {
     const summary = item.querySelector(':scope > summary').getBoundingClientRect();
@@ -485,10 +443,6 @@ _TOGGLE_SCRIPT = """events => events.map((event, index) => {
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_event_toggle_keeps_headings_in_place(screen_harness: _ScreenHarness, width: int) -> None:
-    """発話の開閉の前後で、その見出しと枠の上端・左右、上の発話が動かない。  pyfltr: allow-comment
-
-    開いた中身の表示と、その高さの分だけ下の発話が動くことは開閉に必要な変化として比べない。
-    """
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/sessions")
@@ -512,7 +466,6 @@ async def test_session_event_toggle_keeps_headings_in_place(screen_harness: _Scr
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_narrow_session_events_show_dates_when_opened(screen_harness: _ScreenHarness) -> None:
-    """狭い幅でも、別の日の同じ時刻の発話を、開いた発話の日付で区別できる。  pyfltr: allow-comment"""
     page = screen_harness.page
 
     async def detail(route: playwright.async_api.Route) -> None:
@@ -587,8 +540,6 @@ async def test_vertical_scroll_does_not_move_controls(
     assert_unmoved(before, await element_boxes(targets), context=f"{path}を再読み込み")
     scroll = page.locator(pane).first
     if path == "/agents":
-        # pyfltr: allow-comment エージェントの画面は文書全体がスクロールし、文書が常にスクロールバーを出す。
-        # pyfltr: allow-comment 内容の量で操作は動かず、伸びてスクロールしない本文の領域は幅を二重に取らない。
         root = await page.evaluate(
             "() => { const css = getComputedStyle(document.documentElement); return [css.overflowY, css.scrollbarGutter]; }"
         )
@@ -596,7 +547,6 @@ async def test_vertical_scroll_does_not_move_controls(
         assert await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter") == "auto"
         return
     assert "stable" in (await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter")).split()
-    # pyfltr: allow-comment 画面のデータ量に依存せず、同じペインの内容が収まる場合とあふれる場合を作る。
     await scroll.evaluate("""el => {
       const height = el.scrollHeight + 50 + 'px';
       el.style.flex = 'none';
@@ -639,14 +589,13 @@ async def test_session_edges_do_not_move(screen_harness: _ScreenHarness) -> None
 @pytest.mark.parametrize("width", [1280, 320])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_search_does_not_move_the_other_controls(screen_harness: _ScreenHarness, width: int) -> None:
-    """記録内検索に入力して一致の件数が出ても、検索欄と移動・表示の切り替えの操作が動かない。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 800})
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await page.locator("#detail .event").first.wait_for(state="visible")
     controls = page.locator("#session-search, .reading-navigation button, .reading-options button, .reading-options label")
-    # 帯は画面の上端に留まるため、帯の左上からの位置で比べる。  pyfltr: allow-comment
+    # 帯は画面の上端に留まるため、帯の左上からの位置で比べる。 pyfltr: allow-comment(判断の理由)
     places = """nodes => {
       const bar = document.querySelector("#session-reading").getBoundingClientRect();
       return nodes.map(node => {
@@ -665,7 +614,6 @@ async def test_session_search_does_not_move_the_other_controls(screen_harness: _
 async def test_retained_host_order_and_late_update(
     screen_harness: _ScreenHarness, width: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """末尾のホストが先に応答しても、一覧の順と表示済みの行の位置を保つ。  pyfltr: allow-comment"""
     hosts = ("zeta", "alpha")
     config_screen.update_settings({"action": "set", "key": "serve_host", "value": "local-host"})
     config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "100"})
@@ -675,9 +623,6 @@ async def test_retained_host_order_and_late_update(
     calls = []
     release = asyncio.Event()
     amount = 10
-    # pyfltr: allow-comment 基準時刻は今週の始まりから40時間（経過率約23.8%）とし、
-    # pyfltr: allow-comment 使用率10%と20%のどちらでも「上限に達する見込み」の行を出さない。
-    # pyfltr: allow-comment 週の開始・取得時刻・ブラウザーの時計をこの時刻からそろえ、見込みの行の有無を実行の時刻から切り離す。
     week_start = payg_budget.week_start_jst()
     now = week_start + datetime.timedelta(hours=40)
     week = week_start.isoformat()

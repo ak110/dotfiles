@@ -22,9 +22,6 @@ pytestmark = [pytest.mark.browser]
 
 expect = playwright.async_api.expect
 
-# 通知のクリックはCDPでも起こせないため、実際の通知を持つクリックのイベントを登録済みの処理へ渡す。 pyfltr: allow-comment
-# ユーザー操作を要する`focus`と`openWindow`だけを記録に差し替える。 pyfltr: allow-comment
-# URLを渡すとその通知を出してから押し、渡さなければ既に出ている通知を押す。 pyfltr: allow-comment
 _CLICK = """async url => {
   const opened = [];
   const focused = [];
@@ -78,7 +75,7 @@ async def test_click_opens_target_in_existing_window_keeping_input(
 
         result = await worker.evaluate(_CLICK, "./?filename=question.md")
 
-        # Client.urlは履歴APIでの変更を反映しないため、前面に出した数で確かめる。 pyfltr: allow-comment
+        # Client.urlは履歴APIでの変更を反映しないため、前面に出した数で確かめる。 pyfltr: allow-comment(外部制約)
         assert result["opened"] == []
         assert len(result["focused"]) == 1
         assert len(context.pages) == 1
@@ -87,7 +84,6 @@ async def test_click_opens_target_in_existing_window_keeping_input(
         assert page.url == base + "/?filename=question.md"
         await expect(page.locator("#search-input")).to_have_value("入力中の検索語")
 
-        # 閲覧だけの詳細を開いていても、同じウィンドウで別のWIとprocess-loop画面へ切り替える。 pyfltr: allow-comment
         result = await worker.evaluate(_CLICK, "./?filename=awi.md")
         assert (result["opened"], len(result["focused"])) == ([], 1)
         await expect(page.locator("#detail-filename")).to_have_text("awi.md")
@@ -147,7 +143,6 @@ async def test_click_without_window_opens_new_window_within_scope(
         assert result == {"opened": [base + "/"], "focused": []}
         assert context.pages == []
 
-        # 新しいウィンドウは他のウィンドウが無い状態で開くため、同じ状態で記録したURLを開く。 pyfltr: allow-comment
         opened = await context.new_page()
         await opened.goto(base + "/?filename=question.md")
         await expect(opened.locator("#detail-dialog")).to_be_visible()
@@ -184,7 +179,8 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
         while remaining:
             result = await worker.evaluate(_CLICK, None)
             assert (result["opened"], len(result["focused"])) == ([], 1)
-            # `page.url`は履歴APIの変更に遅れて追いつくため、詳細の切り替わりを先に待つ。 pyfltr: allow-comment
+            # `page.url`は履歴APIの変更に遅れて追いつくため、詳細の切り替わりを先に待つ。
+            # pyfltr: allow-comment(外部制約)
             await expect(detail).to_have_text(re.compile("|".join(map(re.escape, remaining))))
             shown = await detail.inner_text()
             await expect(page).to_have_url(f"{base}/?filename={shown}")

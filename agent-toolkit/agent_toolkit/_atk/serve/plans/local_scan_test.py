@@ -89,7 +89,6 @@ def test_review_table_match_is_connected_to_the_main_plan() -> None:
 
 @pytest.mark.parametrize("name", ("p.detail.md", "p.plan-review.tsv"))
 def test_working_root_excludes_removed_attachments(tmp_path: pathlib.Path, name: str) -> None:
-    """`~/.claude/plans`では廃止した詳細計画と旧レビュー表を表示対象にしない。"""
     root = tmp_path / "plans"
     root.mkdir()
     path = _plan(root, name)
@@ -163,12 +162,10 @@ async def test_unchanged_plans_are_scanned_once_and_changes_are_listed(
         (watched / "02-1200_追加.md").unlink()
         await until(first)
 
-        # 監視を始めた時になかった保存先は、できた後も毎回見る。  pyfltr: allow-comment
         late.mkdir()
         (late / "03-1200_後から.md").write_text("# 後から\n", encoding="utf-8")
         assert await listed() == first | {"03-1200_後から.md"}
 
-        # 作り直した保存先は監視の対象から外れるため、使い回さない。  pyfltr: allow-comment
         watched.rename(tmp_path / "moved")
         watched.mkdir()
         assert await listed() == {"03-1200_後から.md"}
@@ -182,7 +179,6 @@ async def test_unchanged_plans_are_scanned_once_and_changes_are_listed(
 async def test_directory_that_failed_to_open_once_is_listed_next_time(
     tmp_path: pathlib.Path, index_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """一時的に開けなかった月の計画が、次の変更まで一覧から消えたままにならない。  pyfltr: allow-comment"""
     del index_path
     month = tmp_path / "plans" / "2026" / "12"
     month.mkdir(parents=True)
@@ -214,7 +210,6 @@ async def test_directory_that_failed_to_open_once_is_listed_next_time(
 async def test_plan_found_missing_leaves_the_list_before_the_change_is_notified(
     tmp_path: pathlib.Path, index_path: pathlib.Path
 ) -> None:
-    """本文を開いて削除済みと分かった計画が、監視の通知が届く前の一覧の取り直しで残らない。  pyfltr: allow-comment"""
     del index_path
     root = tmp_path / "plans"
     root.mkdir()
@@ -222,7 +217,6 @@ async def test_plan_found_missing_leaves_the_list_before_the_change_is_notified(
     context = plans.create_context(
         roots=[plans.RootSpec(source_id="plans", path=root, portable_path=str(root))], hostname="local-host"
     )
-    # 監視のスレッドを動かさず、通知がまだ届いていない状態に固定する。  pyfltr: allow-comment
     context.local_scans.watch([context.roots[0].path])
     assert [entry.path for entry in await plans_views.all_entries(context)] == ["plan.md"]
 
@@ -249,7 +243,6 @@ def test_lost_events_discard_the_kept_scan(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.asyncio
 async def test_long_stderr_keeps_the_tail_in_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """標準エラー出力が上限を超える場合、失敗の直接原因が現れる末尾側を残して切り詰める。"""
     head = "先頭の行" * plans_roots.STDERR_EXCERPT_MAX_CHARS
     monkeypatch.setattr(_atk_serve_remote, "run_ssh", _failed_ssh(3, f"{head}\n末尾の理由\n".encode()))
 

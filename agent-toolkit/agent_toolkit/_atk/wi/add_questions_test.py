@@ -33,7 +33,6 @@ from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 )
 @pytest.mark.parametrize("outcome", ["adopted", "rejected"])
 def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, outcome: str) -> None:
-    """報告のpush後に回答・採否を未pushで追加しても、報告本体の未同期だけを検出する。"""
     notes = git_repository.init_repository(tmp_path / "notes", files={"README": "base\n"}, commit_message="base")
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     git_repository.run_git(notes, "remote", "add", "origin", str(origin))
@@ -92,7 +91,6 @@ def test_report_sync_distinguishes_remote_failure_from_missing_report(tmp_path, 
 
 
 def _gap_reason(notes: pathlib.Path) -> str | None:
-    """同期を確認できなかった段階の区分を返す。真偽値の判定と同じ結果になることも確かめる。  pyfltr: allow-comment"""
     gap = add_module.check_run_report_sync(notes, run_id="run-1")
     assert add_module.has_synced_run_report(notes, run_id="run-1") is (gap is None)
     if gap is not None:
@@ -206,7 +204,6 @@ def test_public_add_choice_requires_two_options(
 def _run_question_add(
     tmp_path: pathlib.Path, *, dry_run: bool = False, question: str = "どの案を選びますか？", **fields: Any
 ) -> None:
-    """sourceのある質問を`--question-file`で公開CLIから投入する。  pyfltr: allow-comment"""
     path = tmp_path / "question.json"
     path.write_text(question_json(question, **fields), encoding="utf-8")
     argv = [
@@ -257,7 +254,6 @@ _STATE_QUESTION_REASON = "仕事の環境のdotfilesの版は、仕事の環境�
 
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_public_question_without_how_to_check_is_rejected_with_both_cases(tmp_path, monkeypatch, capsys, dry_run):
-    """2026-12-08、状態を尋ねるUWIが確かめ方を書かずに保存され、ユーザーが確認手順を求めた。  pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
 

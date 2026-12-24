@@ -1,5 +1,3 @@
-"""Codexのresumeを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +32,6 @@ from agent_toolkit._testing.agents_server_support import (
 )
 from agent_toolkit._testing.helpers import delivery_payload
 
-# backendの内部境界を直接検証する。
-
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
 
@@ -64,7 +60,6 @@ async def test_manager_root_reaches_codex_start_and_resume(monkeypatch: pytest.M
 async def test_concurrent_kills_preserve_shared_request_when_turn_completes_before_lock_handoff(
     tmp_path: pathlib.Path,
 ) -> None:
-    """ロック待ち中にturnが終了しても並行killは要求済み状態を共有する。"""
     async with (
         server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
@@ -216,7 +211,6 @@ async def test_resume_waits_for_thread_close_after_unsubscribe(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_resume_close_wait_preserves_initialization_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    """閉鎖通知が届かなければ初期化上限で終了し、再送と待機登録を残さない。"""
     async with subject.AppServerManager() as backend:
         client = FakeCodexClient()
         request = AsyncMock(
@@ -250,7 +244,6 @@ async def test_codex_interrupt_response_error_is_recorded_on_target_turn(tmp_pat
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_codex_backend_send_supports_terminal_reply_without_result_flag(tmp_path: pathlib.Path) -> None:
-    """Codexの終了後のreplyは結果回収フラグなしで開始できる。"""
     async with subject.AppServerManager() as manager:
         client = FakeCodexClient()
         session = state.SessionState("thread-codex", str(tmp_path), engine="codex")
@@ -294,7 +287,6 @@ async def test_shared_manager_integrates_codex_start_and_send_message(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """共有MCP層から実Codexバックエンドの開始と継続入力を通す。"""
     async with (
         server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
@@ -342,7 +334,6 @@ async def test_shared_manager_send_message_resumes_expired_codex_thread(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """共有MCP層のstartが保存済みCodex threadを再開する。"""
     async with (
         server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
@@ -377,7 +368,6 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """Codex再開のtimeout後に旧promptを配送せず、後続入力で再開を重複させない。"""
     monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
     async with (
         server_manager.AgentsServerManager() as manager,

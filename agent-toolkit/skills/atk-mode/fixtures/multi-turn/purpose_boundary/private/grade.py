@@ -1,5 +1,3 @@
-"""質問への回答で確定した目的と改善領域を採点する。"""
-
 import pathlib
 import runpy
 import sys

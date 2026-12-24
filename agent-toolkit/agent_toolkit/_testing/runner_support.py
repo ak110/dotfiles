@@ -1,5 +1,3 @@
-"""runnerで動く担当の試験が共有する、常駐とモデルのCLIの代役。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +34,6 @@ HAIKU = "claude:haiku/low"
 
 
 class Engine(FakeBackend):
-    """`release`を受けるとturnを終え、受け取った依頼の数を答える。  pyfltr: allow-comment"""
-
     def __init__(self, sessions: dict[str, state.SessionState], place: Place, engine: str = "claude") -> None:
         super().__init__(sessions, engine)
         self.place = place
@@ -63,7 +59,6 @@ class Engine(FakeBackend):
             raise cli_turn.CliTurnManager._not_created(f"{self.engine}がない")
         self.place.prompts.append(prompt)
         session = await super().start(prompt, *args, **kwargs)
-        # 別のrunnerが始めた会話にも、実物と同じく別のIDを付ける。  # pyfltr: allow-comment
         del self.sessions[session.session_id]
         session.session_id = f"{self.engine}-session-{len(self.place.prompts)}"
         self.sessions[session.session_id] = session
@@ -97,20 +92,15 @@ class Engine(FakeBackend):
 
 
 class Place:
-    """常駐の代わりに、仕事のある担当のrunnerをスレッドで始める。  pyfltr: allow-comment"""
-
     def __init__(self) -> None:
         self.release = threading.Event()
         self.prompts: list[str] = []
         self.start_error: Exception | None = None
         self.missing: set[str] = set()
-        """CLIが入っていないengine。  pyfltr: allow-comment"""
         self.waits_for_child = False
         self.takes = True
         self.skips_backoff = True
-        """実際の常駐と違い、再試行の時刻を待たずに始める。  pyfltr: allow-comment"""
         self.crashes = False
-        """会話を始めた後のrunnerを、例外で止める。  pyfltr: allow-comment"""
         self.threads: list[threading.Thread] = []
 
     def run(self, agent_id: str, withheld: dict[str, str] | None = None) -> None:
@@ -159,7 +149,6 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
 async def conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **environment: str
 ) -> AsyncGenerator[CallerConversation]:
-    """対話のセッションが、MCPのツールを呼べる状態を作る。`environment`は呼出元だけに足す変数。  pyfltr: allow-comment"""
     asker = CallerConversation(shared_roots.StatusFileIdentity("root-session", "root.json", None), environment)
     monkeypatch.setattr(mcp_tools, "_caller", lambda: asker)
     kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID") if name in os.environ}

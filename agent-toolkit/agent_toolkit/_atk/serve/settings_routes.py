@@ -45,7 +45,6 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
             and key in config_settings.SHARED_SETTING_KEYS
         )
         if action in ("set", "clear") and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
-            # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
             return int(loop_service.SAVE_SECONDS) + 60
         if action in ("set", "temporary", "temporary-value") and key in usage_settings.STAGE_MODEL_KEYS:
             return (int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) if writes_shared else 0) + 100
@@ -68,7 +67,6 @@ def _settings_control_path(host: str, timeout: float) -> str | None:
 def _ssh(
     host: str, operation: str, payload: dict[str, typing.Any] | None = None, *, timeout: int | None = None
 ) -> subprocess.CompletedProcess[bytes]:
-    # pyfltr: allow-comment Windowsのcmd.exeとPOSIXシェルで同じコマンドを使えるように、自由入力は標準入力で渡す。
     timeout = _setting_timeout(operation, payload) if timeout is None else timeout
     packet = json.dumps(payload).encode("ascii") if payload is not None else b""
 
@@ -132,7 +130,6 @@ def _run_setting_attempts(
             isinstance(error, subprocess.CalledProcessError)
             and network_failures.is_transient_process_failure(error.returncode, error.stderr, ssh=True)
         ),
-        # 再試行の後も失敗した時は、定期の取得が連続した回数に応じて記録する。 pyfltr: allow-comment
         loglevel=logging.INFO,
     )
 
@@ -140,7 +137,6 @@ def _run_setting_attempts(
 def _ssh_unelevated(
     host: str, operation: str, payload: dict[str, typing.Any] | None = None, *, timeout: int | None = None
 ) -> subprocess.CompletedProcess[bytes]:
-    # pyfltr: allow-comment 配列の引数とbase64の本文は、PowerShellのコードとして展開しない。
     arguments = ", ".join("'" + arg.replace("'", "''") + "'" for arg in operation.removeprefix("atk ").split())
     script = "$env:PYTHONIOENCODING = 'utf-8'\n$global:LASTEXITCODE = 1\n"
     script += f"$atkArgs = @({arguments})\n"
@@ -183,13 +179,6 @@ _UNELEVATED_LOCAL_TIMEOUT = 30
 def _ssh_unelevated_multiplexed(
     host: str, socket: str, script: str, remaining: float, *, retry: bool
 ) -> subprocess.CompletedProcess[bytes] | None:
-    """ssh-unelevatedの接続先での実行だけを集約した接続のチャネルで行い、同じ終了コード・出力・診断を返す。
-
-    pyfltr: allow-comment
-
-    ssh-unelevatedに要求の組み立て（`--emit-request`）と結果の解釈（`--interpret-result`）を任せ、その間のsshだけを置き換える。
-    ssh-unelevatedがこの2つに対応しなければ`None`を返し、呼び出し側は直接のsshで実行する。
-    """
     timeout = str(math.ceil(remaining))
     prepared = run_with_timeout(
         ["ssh-unelevated", "--emit-request", "--timeout", timeout, "--", host, "-"],
@@ -248,7 +237,6 @@ class _SettingConflict(Exception):
 
 
 def _check_expected(payload: dict[str, typing.Any], expected: typing.Any, saved: typing.Callable[[str], typing.Any]) -> None:
-    """画面が表示した保存値と現在の保存値が異なれば、別の主体の変更を上書きせず保存を拒む。  pyfltr: allow-comment"""
     key = payload.get("key")
     if payload.get("action") not in ("set", "clear") or not isinstance(expected, str) or not isinstance(key, str):
         return
@@ -268,7 +256,6 @@ def _read_failure_reason(error: Exception) -> str:
 
 
 def _posix_runner(host: str) -> bool:
-    """SSH先がPOSIXシェルのホストか。Windowsなど判別できないホストは非昇格で操作する。  pyfltr: allow-comment"""
     platform = _ssh(host, "uname -s")
     if platform.returncode == 255:
         raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
@@ -276,7 +263,6 @@ def _posix_runner(host: str) -> bool:
 
 
 def run_remote_atk(host: str, operation: str, *, timeout: int) -> subprocess.CompletedProcess[bytes]:
-    """SSH先でatkの操作を実行する。Windowsでは昇格したSSHのセッションで書かず、非昇格で実行する。  pyfltr: allow-comment"""
     runner = _ssh if _posix_runner(host) else _ssh_unelevated
     return runner(host, operation, None, timeout=timeout)
 
@@ -294,7 +280,6 @@ def wallet_rpc(host: str, payload: dict[str, typing.Any]) -> dict[str, typing.An
 def _remote_snapshot(
     host: str, *, read_only: bool = False, observe_usage: bool = False
 ) -> tuple[dict[str, typing.Any], _ConfigRunner]:
-    # pyfltr: allow-comment 接続先のsnapshot・showが旧設定を移行して書き込む実装の場合があるため、OSを判別してから実行する。
     runner: _ConfigRunner = _ssh if _posix_runner(host) else _ssh_unelevated
     operation = "atk config snapshot --read-only" if read_only else "atk config snapshot"
     if observe_usage and read_only:
@@ -373,7 +358,6 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         if action != "set" or payload.get("key") in env_values.GEMINI_KEYS:
             raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
         key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
-        # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
         if action != "set" or key is None or value is None or not _LEGACY_TOKEN.fullmatch(value):
             raise ValueError("この値を設定画面から保存するにはSSH先のatkを更新してください")
         config_settings.validate_mutable_setting(key, value)
@@ -385,7 +369,6 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unsent_remote_save() from error
     except subprocess.TimeoutExpired as error:
         raise _unconfirmed_remote_save() from error
-    # pyfltr: allow-comment SSHの255は相手の開始通知を失った切断でも返る。起動後は未送信と断定しない。
     if result.returncode == 255 or (runner is _ssh_unelevated and result.returncode in {124, 125}):
         raise _unconfirmed_remote_save()
     if result.returncode != 0:
@@ -397,7 +380,6 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
 
 
 def _remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
-    """SSH先のatkが標準エラーへ書いた`失敗:`と`次の操作:`の行を、画面へ出す理由と次の操作として返す。  pyfltr: allow-comment"""
     lines = iter((stderr or b"").decode("utf-8", errors="replace").splitlines())
     reason = next((line.removeprefix("失敗: ") for line in lines if line.startswith("失敗: ")), None)
     action = next((line.removeprefix("次の操作: ") for line in lines if line.startswith("次の操作: ")), None)
@@ -437,7 +419,8 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     async def read_local(host: str) -> LocalSettings:
         async with locks.setdefault(host, asyncio.Lock()):
-            # 利用枠の確認でclaudeやcodexを起動することがあり、終わりを待つと停止の上限を超える。  # pyfltr: allow-comment
+            # 利用枠の確認でclaudeやcodexを起動することがあり、終わりを待つと停止の上限を超える。
+            # pyfltr: allow-comment(判断の理由)
             snapshot = await remote_reads.run(app, config_screen.settings_snapshot, storage_locations.process_home())
             listen: dict[str, list[str | int]] = {
                 "serve_host": [serve.host, serve.host_source],
@@ -450,7 +433,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     async def read_remote(host: str) -> dict[str, typing.Any]:
         sample = observations.get("settings", host)
-        # 前回の値がなければ、1回目の失敗から画面に示す。  # pyfltr: allow-comment
         level = logging.WARNING if sample.value is None else sessions_models.failure_level(sample.failures + 1)
         async with locks.setdefault(host, asyncio.Lock()):
             try:
@@ -565,7 +547,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             host = await read_thread.run(_request_host)
             async with locks.setdefault(host, asyncio.Lock()):
                 if host:
-                    # 失敗時も遠隔で変更が行われたか分からないため、保存前の値を再利用しない。 pyfltr: allow-comment
                     try:
                         warnings.append(await asyncio.to_thread(_remote_update, host, payload, expected) or "")
                     finally:
@@ -573,7 +554,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                         observations.request("usage", host, invalidate=True)
                 else:
                     await read_thread.run(_check_expected, payload, expected, _local_saved_value)
-                    # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
                     with (
                         outcome.recording_stderr_warnings(warnings.append),
                         contextlib.suppress(config_defaults.SettingOverriddenError),
@@ -592,7 +572,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             observations.request("budget")
             observations.request("local-usage", invalidate=True)
         if payload.get("key") in config_settings.PAYG_BUDGET_KEYS:
-            # 同じアカウント名の端末は1つの値を共有するため、保存した端末以外の値も読み直す。 pyfltr: allow-comment
             for name in await read_thread.run(_remote_hosts):
                 observations.request("settings", name, invalidate=True)
                 observations.request("usage", name, invalidate=True)
@@ -605,7 +584,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             and isinstance(value, str)
             and (public := env_values.public(key, value)) != value
         ):
-            # 画面が読み直す前に示す値にも、秘匿値を残さない。 pyfltr: allow-comment
             return json_no_store({"saved": True, "public_value": public})
         if key in usage_settings.STAGE_MODEL_KEYS:
             prefix = f"{outcome.WARNING_PREFIX}{key} の "

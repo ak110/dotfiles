@@ -1,9 +1,3 @@
-"""伏せた秘匿値の印をファイルへ書き戻す操作の遮断。  pyfltr: allow-comment
-
-ツール結果の印を元の値と取り違えて書くと、ファイルにある本物の値が印で上書きされて失われる。
-通常の呼び出しで一覧の部品を読み込まないよう、`pretooluse/dispatch.py`は入力に印の先頭がある時だけ呼ぶ。
-"""
-
 from __future__ import annotations
 
 import re
@@ -34,10 +28,6 @@ def _written_texts(tool_name: str, value: dict, cwd: str) -> list[str]:
 
 
 def check(tool_name: str, value: dict, cwd: str) -> str | None:
-    """今の一覧から作られる印を書き込む時だけ遮断の本文を返す。  pyfltr: allow-comment
-
-    説明用の表記と、印を探すだけの書き込まないコマンドは通す。
-    """
     texts = _written_texts(tool_name, value, cwd)
     if not texts:
         return None

@@ -1,8 +1,3 @@
-"""`atk agents wait`とMCPの`agents_server`の`wait`ツールの呼び出しを記録から特定し、結果の本文を取り出す。
-
-改善点の候補の抽出と、会話圧縮後の要約が載せる委譲先の結果の到着が、同じ判定を使う。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -54,10 +49,10 @@ def wait_result_events(records: list[_Record]) -> list[tuple[dict[str, Any], lis
 
 
 def _may_contain_agents_wait(command: str) -> bool:
-    """シェル解析の前に、`agents`と`wait`の語を含みえない命令を除く。  pyfltr: allow-comment
+    """シェル解析の前に、`agents`と`wait`の語を含みえない命令を除く。
 
     引用符・バックスラッシュ・行継続で語が分割されていても残すよう、それらを除いた文字列で判定する。
-    長い記録では全ての命令の解析が待ちの大半を占めるため、解析の対象を絞る。
+    長い記録では全ての命令の解析が待ちの大半を占めるため、解析の対象を絞る。 pyfltr: allow-comment(判断の理由)
     """
     folded = command.replace("\\\n", "").replace("\\", "").replace("'", "").replace('"', "")
     return "agents" in folded and "wait" in folded
@@ -179,7 +174,6 @@ def _summary_arrivals(text: str) -> list[dict[str, str]]:
             arrivals.append(arrival)
         elif line.startswith(_NOTICE_COUNT_PREFIX):
             notice_sessions.update(re.findall(r"[0-9a-f][0-9a-f-]{7,}", line))
-    # 本文を通知本文ファイルへ逃がして標準出力に区切り行がない通知も、到着したことは示す。  pyfltr: allow-comment
     shown = {arrival["who"] for arrival in arrivals if arrival["status"] == "即時通知"}
     arrivals[:0] = [
         {"who": session, "status": "即時通知", "text": ""} for session in sorted(notice_sessions) if session not in shown

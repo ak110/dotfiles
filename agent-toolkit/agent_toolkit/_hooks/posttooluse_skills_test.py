@@ -1,5 +1,3 @@
-"""posttooluse_skillsの契約テスト。"""
-
 import json
 import time
 
@@ -87,7 +85,6 @@ class TestUwiCompletionNotice:
 
     @pytest.mark.cpu_limit(2.5, reason="同じUWIへの回答4件を、実際の保存形式とhookの本体で順に届ける。")
     def test_every_answer_to_the_same_uwi_is_delivered_once(self, tmp_path, monkeypatch, capsys):
-        """聞き直しの後の回答と、続けて投稿した回答も、文が前回と同じでも1回ずつ届く。  pyfltr: allow-comment"""
         root = tmp_path / "private-notes"
         monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(root))
         name = "20261224-000000-001.md"
@@ -120,7 +117,6 @@ class TestUwiCompletionNotice:
         post(uwi_thread.user_post("やはりA"))
         assert [notified(), notified()] == [True, False]
 
-        # 通知を出力する前にhookが止まった回答は、次に知らせ直す。  pyfltr: allow-comment
         post(uwi_thread.user_post("Bに戻す"))
         with monkeypatch.context() as killed:
             killed.setattr(posttooluse, "emit_response", lambda _response: None)

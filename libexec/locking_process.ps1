@@ -1,5 +1,4 @@
-﻿# 更新対象の使用中検出をpost-applyとブートストラップで共用する。
-if (-not (Test-Path Variable:mediaRemoteBin)) {
+﻿if (-not (Test-Path Variable:mediaRemoteBin)) {
     $mediaRemoteBin = Join-Path $env:USERPROFILE '.local\bin\dotfiles-media-remote.exe'
 }
 $escapedMediaRemoteBin = [System.Management.Automation.WildcardPattern]::Escape($mediaRemoteBin)
@@ -68,10 +67,8 @@ function Invoke-PytoolsMediaRemoteStop {
         $current = Get-Process -Id $listed.ProcessId -ErrorAction SilentlyContinue
         if (-not $current) { continue }
         try {
-            # ハンドルを保持してから世代を比べ、PID再利用で別のプロセスを停止しない。
             [void]$current.Handle
             if ($current.HasExited) { continue }
-            # CIMの生成日時はマイクロ秒精度なので、100nsの末尾桁をそろえる。
             $started = $current.StartTime.ToUniversalTime()
             $started = $started.AddTicks(-($started.Ticks % 10))
             if ($started -ne $listed.CreationDate.ToUniversalTime()) {
@@ -80,7 +77,6 @@ function Invoke-PytoolsMediaRemoteStop {
             $current.Kill()
             if (-not $current.WaitForExit(5000)) { throw "PID=$($listed.ProcessId)が停止しません。" }
         } catch {
-            # 親の停止で列挙済みの子も先に消える。消滅は停止の成功である。
             if (-not $current.HasExited) { throw }
         } finally { $current.Dispose() }
     }

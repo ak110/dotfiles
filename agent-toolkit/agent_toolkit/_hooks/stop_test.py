@@ -1,5 +1,3 @@
-"""Stopイベントの共通のエントリーポイントの判定順、例外隔離および応答集約を検証する。"""
-
 import importlib
 import json
 import pathlib

@@ -3,7 +3,7 @@
 Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロセスの環境変数より優先する（2026年12月1日、2.1.333で観測）。
 このため起動ごとの切り替えは、ユーザー設定より優先される`--settings`の`env`で渡す（`settings_env`）。
 起動ごとの層を持たない素の`claude`のために、設定の変更時と起動時のhookでユーザー設定の同じ1キーを書き換える
-（`sync_user_settings`）。pyfltr: allow-comment
+（`sync_user_settings`）。 pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -37,12 +37,6 @@ def settings_env(*, connection_kind: ConnectionKind | None = None) -> dict[str, 
 
 
 def sync_user_settings(environ: Mapping[str, str] | None = None) -> tuple[pathlib.Path, str] | None:
-    """ユーザー設定の`env`に同じキーがあり、値が設定と一致しないときだけ、その1キーを書き換える。
-
-    キーがない設定には足さない（`update-dotfiles`が配る設定と同じ規則で、配っていない環境の設定を変えない）。
-    他の内容と書式を保つため、該当する値の文字列だけを置き換える。
-    書き換えた場合はファイルと新しい値を返し、変更がない場合と読めない場合は`None`を返す。pyfltr: allow-comment
-    """
     path = host_homes.claude_config_dir(environ) / "settings.json"
     try:
         text = path.read_text(encoding="utf-8")
@@ -59,7 +53,6 @@ def sync_user_settings(environ: Mapping[str, str] | None = None) -> tuple[pathli
     updated, count = _VALUE_PATTERN.subn(lambda match: f'{match.group(1)}"{value}"', text)
     try:
         if count != 1 or json.loads(updated) != expected:
-            # pyfltr: allow-comment -- 同じキー名が別の場所にもあり、文字列の置換で1キーだけを変えられないときは全体を書き直す。
             updated = json.dumps(expected, ensure_ascii=False, indent=2) + "\n"
         atomic_file.atomic_write(path, updated)
     except OSError:

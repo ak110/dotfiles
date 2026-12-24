@@ -1,15 +1,7 @@
-"""APIクレジットの残高不足の観測を、一定時間だけエンジン別に共有する。  pyfltr: allow-comment
-
-委譲先の使用順が`credits`を先頭に置く設定では、残高不足の間に起動する新しい委譲先が毎回クレジットで失敗し、
-次の接続への切替と再開の往復を繰り返す。残高不足を観測した時刻を利用枠の観測DBへ保存し、
-`CREDIT_SHORTAGE_TTL_SECONDS`以内に起動する委譲先では、どの会話の観測でも`credits`の候補を後ろへ回す（候補からは外さない）。
+"""委譲先の使用順が`credits`を先頭に置く設定では、残高不足の間に起動する新しい委譲先が毎回クレジットで失敗し、次の接続へ
+の切替と再開の往復を繰り返す。
 担当は1件ずつ別のプロセスで動くため、プロセス内の保持だけでは次の担当へ伝わらない。
-Claudeは、クレジット設定（`api_env_file`の参照を解決した値の要約）が一致する観測だけを使う。
-設定を特定できない観測は、観測した会話の中でだけ使う。
-Codexはクレジット設定の同一性を持たないため、エンジン単位に使う。
-
-APIクレジットは外部から回復するため、期限を過ぎれば通常の使用順で`credits`を再び試す。
-利用上限など残高不足以外の理由の失敗は対象にしない。
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -27,7 +19,6 @@ from agent_toolkit._common import env_values, quota_failure, runtime_environment
 from agent_toolkit._common.usage_observation import CREDIT_SHORTAGE_TTL_SECONDS as CREDIT_SHORTAGE_TTL_SECONDS
 
 _CREDIT_SHORTAGE_MARKERS = quota_failure.CREDIT_SHORTAGE_MARKERS
-"""Claude APIの残高不足を示すエラーの文言（小文字）。利用上限の文言は含めない。"""
 
 _CLAUDE_UNSCOPED = "claude:unscoped"
 
@@ -47,7 +38,6 @@ def credit_source(api_env_file: str) -> CreditSource | None:
 
 
 def is_credit_shortage(text: str) -> bool:
-    """Claude APIのエラーの本文が残高不足を示すかを返す。"""
     folded = text.casefold()
     return any(marker in folded for marker in _CREDIT_SHORTAGE_MARKERS)
 

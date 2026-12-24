@@ -15,7 +15,6 @@ def _hex_to_rgb(color: str) -> tuple[int, int, int]:
 
 
 def _make_settings_dir(tmp_path: Path, *, is_windows: bool) -> Path:
-    """OS 別の VSCode settings.json パスを tmp_path 配下に作成して返す。"""
     if is_windows:
         code_dir = tmp_path / "Code"
         code_dir.mkdir(exist_ok=True)
@@ -51,32 +50,25 @@ class TestHostnameColor:
 
 
 class TestSettingsPath:
-    """`run()` 経由で settings.json パス解決の動作を検証する。"""
-
     def test_linux_returns_path_when_vscode_server_exists(self, tmp_path: Path) -> None:
-        """Linux: .vscode-server が存在すればファイルが作成される。"""
         (tmp_path / ".vscode-server").mkdir()
         assert mod.run(is_windows=False, home=tmp_path).changed is True
         assert (tmp_path / ".vscode-server" / "data" / "Machine" / "settings.json").exists()
 
     def test_linux_returns_none_when_vscode_server_missing(self, tmp_path: Path) -> None:
-        """Linux: .vscode-server が存在しなければ False を返す（ファイル未作成）。"""
         assert mod.run(is_windows=False, home=tmp_path).changed is False
 
     def test_windows_returns_path_when_code_dir_exists(self, tmp_path: Path) -> None:
-        """Windows: %APPDATA%/Code が存在すればファイルが作成される。"""
         (tmp_path / "Code").mkdir()
         assert mod.run(is_windows=True, environ={"APPDATA": str(tmp_path)}).changed is True
         assert (tmp_path / "Code" / "User" / "settings.json").exists()
 
     def test_windows_returns_none_when_appdata_missing(self) -> None:
-        """Windows: APPDATA 未設定なら False を返す。"""
         assert mod.run(is_windows=True, environ={}).changed is False
 
 
 class TestApply:
     def test_creates_new_file(self, tmp_path: Path) -> None:
-        """settings.json が存在しない場合、managed がそのまま出力される。"""
         target = _make_settings_dir(tmp_path, is_windows=False)
         assert mod.run(hostname="test", is_windows=False, home=tmp_path).changed is True
         result = json.loads(target.read_text(encoding="utf-8"))
@@ -165,7 +157,6 @@ class TestApply:
         assert result["key"] == "value"
 
     def test_reads_jsonc_with_block_comment_only(self, tmp_path: Path) -> None:
-        """ブロックコメント (/* */) のみを含む JSONC ファイルをパースできる。"""
         target = _make_settings_dir(tmp_path, is_windows=False)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text('{\n  /* ブロック\n     コメント */\n  "key": "value"\n}', encoding="utf-8")
@@ -272,7 +263,6 @@ class TestBuildManagedSettings:
         assert "markdown-pdf.styles" in result
 
     def test_markdown_pdf_styles_points_to_share_vscode(self, tmp_path: Path) -> None:
-        # User scope (Windows)
         target = _make_settings_dir(tmp_path, is_windows=True)
         if target.exists():
             target.unlink()
@@ -280,7 +270,6 @@ class TestBuildManagedSettings:
         result = json.loads(target.read_text(encoding="utf-8"))
         assert any("share/vscode/markdown-pdf.css" in p for p in result["markdown-pdf.styles"])
 
-        # Machine scope (Linux)
         target = _make_settings_dir(tmp_path, is_windows=False)
         if target.exists():
             target.unlink()
@@ -289,8 +278,6 @@ class TestBuildManagedSettings:
         assert any("share/vscode/markdown-pdf.css" in p for p in result["markdown-pdf.styles"])
 
     def test_css_paths_use_posix_separators(self, tmp_path: Path) -> None:
-        """CSS パス/URL がスラッシュ区切りである (Windows でも JSON 互換)。"""
-        # User scope (Windows)
         target = _make_settings_dir(tmp_path, is_windows=True)
         if target.exists():
             target.unlink()
@@ -299,7 +286,6 @@ class TestBuildManagedSettings:
         for path in result.get("markdown.styles", []) + result["markdown-pdf.styles"]:
             assert "\\" not in path
 
-        # Machine scope (Linux)
         target = _make_settings_dir(tmp_path, is_windows=False)
         if target.exists():
             target.unlink()
@@ -315,7 +301,6 @@ class TestRun:
         assert mod.run().changed is False
 
     def test_user_scope_writes_markdown_styles(self, tmp_path: Path) -> None:
-        """Windows (User scope) では markdown.styles が書き込まれる。"""
         target = _make_settings_dir(tmp_path, is_windows=True)
         (tmp_path / "Code").mkdir(exist_ok=True)
         assert mod.run(hostname="test", is_windows=True, environ={"APPDATA": str(tmp_path)}).changed is True
@@ -325,7 +310,6 @@ class TestRun:
         assert "markdown-pdf.styles" in result
 
     def test_machine_scope_skips_markdown_styles(self, tmp_path: Path) -> None:
-        """Linux (Machine scope) では markdown.styles を書き込まない。"""
         target = _make_settings_dir(tmp_path, is_windows=False)
         assert mod.run(hostname="test", is_windows=False, home=tmp_path).changed is True
         result = json.loads(target.read_text(encoding="utf-8"))
@@ -334,10 +318,6 @@ class TestRun:
         assert "markdown-pdf.styles" in result
 
     def test_machine_scope_removes_legacy_markdown_styles(self, tmp_path: Path) -> None:
-        """Linux (Machine scope) では既存の markdown.styles を削除する。
-
-        過去バージョンが絶対パスを書き込んでいたケースの移行パスを保証する。
-        """
         target = _make_settings_dir(tmp_path, is_windows=False)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(

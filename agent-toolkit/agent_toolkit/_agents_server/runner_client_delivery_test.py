@@ -1,5 +1,3 @@
-"""起動の取り消し、許可の待ち、資格情報、追送の受け渡しを、runnerで動く担当で確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -127,7 +125,6 @@ async def test_only_a_launch_whose_reply_is_awaited_gives_up_waiting_for_a_slot(
     handoff: bool,
     awaited: bool,
 ) -> None:
-    """待つ上限の有無と、交代は負荷で待たないことが、別のプロセスで動くrunnerまで届く。  pyfltr: allow-comment"""
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
     working = 0
     monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
@@ -202,10 +199,8 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
         seen.append(self.caller.environment.get("ANTHROPIC_API_KEY"))
 
     monkeypatch.setattr(runner.Runner, "__init__", record)
-    # 実際の常駐と同じく再試行の時刻を待ち、値を渡す側のrunnerより先に始めない。  # pyfltr: allow-comment
     place.skips_backoff = False
     place.crashes = True
-    # 値を渡したrunnerがロックを取る前に、代役の常駐が値なしで始めないようにする。  pyfltr: allow-comment
     place.skips_backoff = False
     async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as asker:
         agent_id = (await start_explore(asker, caller))["session_id"]
@@ -231,7 +226,6 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
         assert delivery_class.classify(refused.value) == delivery_class.REJECTED
         with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
             await _start_child(asker, caller, agent_id)
-        # 中断と破棄は会話を動かさないため、値がなくても受け付ける。  # pyfltr: allow-comment
         await runner_client.stop(agent_id)
     assert len(place.prompts) == 2
     with agents_db.connect() as connection:
@@ -250,7 +244,6 @@ async def _start_child(asker: Any, cwd: pathlib.Path, parent: str) -> None:
 async def test_credentials_reach_the_runner_without_being_stored(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """常駐が先に値なしで始めず、起動と、終わった担当の段の変更と追送のどれでも、頼んだ側の値が届く。  pyfltr: allow-comment"""
     seen: list[str | None] = []
     direct: list[threading.Thread] = []
 
@@ -258,7 +251,6 @@ async def test_credentials_reach_the_runner_without_being_stored(
         assert module == "runner" and (plugin_root / "agent_toolkit").is_dir()
         with agents_db.connect() as connection:
             assert agents_db.runnable(connection, time.time()) == [], "常駐も同じ担当を始める"
-            # 段の変更は、頼んだ側だけが始める。  # pyfltr: allow-comment
             waiting = [row for row in agents_db.open_requests(connection, agent_id) if row["kind"] != "effort"]
             assert len(agents_db.runnable(connection, time.time() + runner_client.DIRECT_SECONDS)) == len(waiting)
         direct.append(threading.Thread(target=runner.run, args=(agent_id, withheld)))
@@ -487,7 +479,6 @@ async def test_send_that_meets_the_end_of_the_agent_keeps_who_pays(
 async def test_send_during_a_failed_handoff_continues_with_the_previous_credentials(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """交代を頼んだ側の値を、戻した前の会話の続きに使わない。  pyfltr: allow-comment"""
     monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: False)
     place.skips_backoff = False
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
@@ -523,7 +514,6 @@ async def test_send_during_a_failed_handoff_continues_with_the_previous_credenti
 async def test_named_instruction_with_a_supplement_reaches_the_agent_once(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """定型指示と補足は担当のプロセスの検査も通って各1回届き、必須の入力が足りなければ届ける前に断る。  pyfltr: allow-comment"""
     place.release.set()
     named = {"instruction": "保存開始", "params": {"要求識別子": "request-1"}}
     extra = "既存項目: 読み物であり入力ではない"

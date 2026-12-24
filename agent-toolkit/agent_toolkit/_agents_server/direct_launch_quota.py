@@ -1,9 +1,3 @@
-"""`claude -p`・`codex exec`を直接起動する入口が、サブスクリプションの利用枠の保護判定を通す。  pyfltr: allow-comment
-
-直接起動は委譲用の接続順を使わないため、サブスクリプション以外を使うと確かめられる場合を除き、
-委譲用の接続順・接続限定によるスキップを通さずに、`start`と同じ判定（`launch_admission`）を呼ぶ。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -19,10 +13,6 @@ _CLAUDE_NEXT_ACTION = "枠のリセット後に同じ入口で起動し直す。
 def blocked_reason(
     engine: str, model_type: str = "delegate", *, env: Mapping[str, str] | None = None, finishing: bool = False
 ) -> str | None:
-    """起動を止める理由。`finishing`は着手済みの作業を仕上げる起動か。  pyfltr: allow-comment
-
-    起動元の会話（環境変数）がprocess-loopのオーケストレーターで、仕上げでない起動を新しい作業とする（`launch_admission.new_work`）。
-    """
     if engine not in {"claude", "codex"}:
         raise ValueError(f"未対応のengine: {engine}")
     environment = os.environ if env is None else env

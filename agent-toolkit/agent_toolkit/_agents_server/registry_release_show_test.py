@@ -1,8 +1,3 @@
-"""保持期限で解放した委譲先を、照会が隠さず、送信で継続できると示す契約。  pyfltr: allow-comment
-
-照会は`atk agents show`と`list --include-terminated`である。
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,8 +23,6 @@ RELEASED = "0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d0e01"
 
 
 class _ConnectionBackend(FakeBackend):
-    """登録簿の接続の種類で再開するClaudeのbackendの偽物。  pyfltr: allow-comment"""
-
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.connections: list[str | None] = []
@@ -77,7 +70,6 @@ def test_show_and_list_report_a_released_session_that_can_continue(capsys: pytes
 @pytest.mark.parametrize("released", [False, True], ids=["collected", "released"])
 @pytest.mark.usefixtures("session_environment")
 def test_show_keeps_the_redacted_error_of_a_failed_session(capsys: pytest.CaptureFixture[str], released: bool) -> None:
-    """結果の回収の後（登録簿だけが残る）と解放の後も、失敗の理由を照会できる。  pyfltr: allow-comment"""
     recorded = json.dumps({"message": "Not logged in password=fake-recorded", "apiErrorStatus": 401})
     legacy_registry.publish(
         RELEASED,
@@ -134,7 +126,6 @@ def test_a_released_session_without_resume_information_stays_unknown(capsys: pyt
 def test_list_keeps_only_the_recently_released_sessions(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """解放済みが多いrootでも、一覧は解放が新しいものを上限まで出し、残りは件数と案内にする。  pyfltr: allow-comment"""
     sessions = [f"0f3c3a52-7d4b-4a37-9f7e-6a3c2b1d{index:04x}" for index in range(session_listing.RELEASED_LIMIT + 5)]
     for session_id in sessions:
         _publish_released(session_id=session_id)
@@ -159,10 +150,6 @@ def test_list_keeps_only_the_recently_released_sessions(
 async def test_a_released_claude_session_continues_by_send_message(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """保持期限で解放したClaudeの委譲先へ継続を送ると、同じ会話が再開する。  pyfltr: allow-comment
-
-    Codexは`codex_provider_resume_test.py`が確かめる。
-    """
     async with _resume_test_manager(monkeypatch, tmp_path) as (manager, _):
         backend = _ConnectionBackend(manager.sessions, "claude")
         install_backend(manager, "claude", backend)

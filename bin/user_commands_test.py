@@ -1,5 +1,3 @@
-"""`bin/`の短いユーザー向けコマンドを、実際のファイルとリポジトリで検証する。  pyfltr: allow-comment"""
-
 import os
 import pathlib
 import shutil
@@ -103,6 +101,5 @@ def test_open_repo_recognizes_host(tmp_path: pathlib.Path, url: str) -> None:
 def test_open_repo_returns_exit_code_on_windows(tmp_path: pathlib.Path) -> None:
     git_repository.init_repository(tmp_path, origin="https://github.com/o/r.git")
     (tmp_path / "stubs").mkdir()
-    # 見つからない名前を受け取ると1で終わる標準のwhere.exeを、失敗するghの代わりに使う。  pyfltr: allow-comment
     shutil.copy2(pathlib.Path(os.environ["SYSTEMROOT"]) / "System32/where.exe", tmp_path / "stubs/gh.exe")
     assert _run("open-repo.cmd", cwd=tmp_path).returncode == 1

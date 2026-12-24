@@ -1,5 +1,3 @@
-"""更新の前から動く管理サービスへ頼む、担当の解放の要求。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json

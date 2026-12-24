@@ -33,7 +33,6 @@ def _write(*lines: str, suffix: str = "") -> None:
 def test_logs_of_a_stopped_server_are_readable(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """起動時の行、標準エラーへ直接書いた失敗、異常終了の理由を、終了した後に読める。  pyfltr: allow-comment"""
     monkeypatch.setattr(logging.getLogger(), "handlers", [])
     monkeypatch.setattr(sync, "ensure_environment", lambda _home: tmp_path)
 
@@ -134,7 +133,6 @@ def test_priority_accepts_journalctl_forms(value: str, expected: tuple[int, int]
 
 
 def test_failure_to_write_the_log_is_reported_without_repeating(tmp_path: pathlib.Path) -> None:
-    """保存先へ書けない時の報告を、同じログへ書き直して繰り返さない。  pyfltr: allow-comment"""
     console = io.StringIO()
     handler = log_files.LogFileHandler(tmp_path / "missing" / "serve.log")
     try:

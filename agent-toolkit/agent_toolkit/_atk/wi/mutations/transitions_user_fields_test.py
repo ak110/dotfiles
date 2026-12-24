@@ -314,7 +314,6 @@ class TestAppendEdit:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """LF本文の元bytesを変更せず、区切りとUTF-8本文を末尾へ追加する。"""
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "fb-001.md", body="本文")
         original = path.read_bytes()
@@ -332,7 +331,6 @@ class TestAppendEdit:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """CRLF本文の改行を変換せず、元bytesへ追記する。"""
         notes = _setup_notes(tmp_path)
         path = _test_entry_path(notes, "fb-001.md")
         path.write_bytes(
@@ -423,7 +421,6 @@ class TestAppendEdit:
         capsys: pytest.CaptureFixture[str],
         is_uwi: bool,
     ) -> None:
-        """snapshot後の競合時は追記本文を反映しない。"""
         notes = _setup_notes(tmp_path)
         path = _write_uwi_entry(notes, "uwi-001.md", answer="") if is_uwi else _write_awi_file(notes, "fb-001.md", body="本文")
         competing_content = path.read_bytes() + "競合側の変更".encode()

@@ -1,5 +1,3 @@
-//! runnerで動く担当を、状態のDBから読む。状態ファイルへは写されないが、行の形は同じである。  pyfltr: allow-comment
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
@@ -10,7 +8,7 @@ use serde_json::Value;
 use super::state::{parse_session, retain_displayed_sessions};
 use super::StateFile;
 
-/// 稼働の条件は、Python側の`agents_db.phase`と同じにする。  pyfltr: allow-comment
+/// 稼働の条件は、Python側の`agents_db.phase`と同じにする。 pyfltr: allow-comment(連動先)
 const QUERY: &str = "
 SELECT id, parent_id, owner_writer, row,
   state IN ('starting', 'active') OR EXISTS(SELECT 1 FROM messages
@@ -18,7 +16,6 @@ SELECT id, parent_id, owner_writer, row,
   EXISTS(SELECT 1 FROM messages WHERE agent_id = agents.id AND kind = 'result' AND consumed_at IS NULL)
 FROM agents WHERE owner_root = ?1 AND state <> 'closed'";
 
-/// DBを開けない時（未作成、更新の途中）は何も足さず、状態ファイルの行だけを出す。  pyfltr: allow-comment
 pub(super) fn append(base: &Path, root_session_id: &str, files: &mut Vec<StateFile>) {
     for file in read(
         &base.join("agents-runner").join("state.db"),

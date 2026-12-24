@@ -1,11 +1,3 @@
-"""atk (agent-toolkit `atk wi`) のgrepサブコマンドのテスト。
-
-本文全体（frontmatter含む）の正規表現検索・大文字小文字無視・各種フィルター
-（target-repo・type・status・answered・source）・該当0件時のexit 0・不正な正規表現時のexit 2の
-単体テストに加え、件数・ファイル名・要約の出力形式と固定文字列の検索が行の列挙と同じ項目選択へ
-作用することを確かめるテストを集約する。共通ヘルパーは`atk_test.py`から再利用する。  pyfltr: allow-comment
-"""
-
 import collections
 import json
 import pathlib
@@ -55,7 +47,6 @@ class TestGrepBasic:
         assert "legacy.md" not in text
 
     def test_since_rejects_invalid_date(self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-        """不正な日付は検索と同期の前に引数エラーで返す。"""
         code, _, err = _run_wi(["grep", "needle", "--since", "2026-02-30"], tmp_path, capsys)
         assert code == 2
         assert "--since" in err
@@ -63,7 +54,6 @@ class TestGrepBasic:
     def test_explicit_regex_matches_default_and_excludes_fixed_search(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """-Eは省略時と同じPython正規表現を使い、固定文字列との同時指定は拒否する。"""
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "regex.md", body="alpha")
         _write_awi_file(notes, "literal.md", body="alpha|beta")
@@ -253,12 +243,6 @@ def _write_output_form_queue(tmp_path: pathlib.Path) -> None:
 
 
 class TestGrepOutputForms:
-    """grepサブコマンド: 件数・ファイル名・要約の出力形式が行の列挙と同じ項目と一致行を扱う。
-
-    保証する契約は、各形式が行の列挙と同じ選択条件と行単位の一致判定で項目を選ぶことである。
-    形式ごとの処理が選択条件か一致判定を別に実装すると、行の列挙から数えた値と一致しなくなる。
-    """
-
     @pytest.mark.parametrize(
         "condition",
         [
@@ -334,7 +318,6 @@ class TestGrepOutputForms:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """`--state`の反復は`list`と同じく全ての状態を合わせ、カンマ区切りと同じ範囲を検索する。  pyfltr: allow-comment"""
         _write_output_form_queue(tmp_path)
 
         results = []
@@ -389,11 +372,6 @@ class TestGrepOutputForms:
 
 
 class TestGrepFixedStrings:
-    """grepサブコマンド: `-F`・`--fixed-strings`でPATTERNを文字そのものとして扱う。
-
-    保証する契約は、固定文字列の指定がパターンの解釈だけを変え、選択条件と出力は`-F`を指定しない場合と同じ処理を使うことである。
-    """
-
     @staticmethod
     def _write_queue(tmp_path: pathlib.Path) -> None:
         notes = _setup_notes(tmp_path)

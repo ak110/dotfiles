@@ -147,11 +147,6 @@ _PREDECESSOR, _CANDIDATE = "01a253c4-0f6e-7c1a-9d2b-3e4f5a6b7c8d", "01a253f8-464
     [(None, "failed"), ("failed", "failed"), ("running", "started"), ("completed", "started"), ("unregistered", "unknown")],
 )
 async def test_abandoned_handoff_settles_from_the_candidate_state(tmp_path, monkeypatch, candidate_status, expected):
-    """古い版の管理サービスが途中で残した引き継ぎを、照会の時に後任の候補の状態で確定する。  pyfltr: allow-comment
-
-    2026-12-08、起動の処理の世代が交代で終わり、`start_status`が`unknown`のまま同じ前任から起動し直せなかった。
-    候補の状態を読めない時だけ`unknown`を残す。
-    """
     monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "new")
     directory = tmp_path / "services" / "agents-server"
     new = service_start_requests.StartRequests(directory, "new")
@@ -214,7 +209,6 @@ def _marked_before_creation() -> Exception:
 async def test_start_failure_keeps_the_reason_and_fails_only_before_creation(
     tmp_path, monkeypatch, outcome, expected_state, expected_diagnostic
 ):
-    """作成前の印がある例外だけを`failed`にし、どの失敗も理由を`diagnostics`に残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "process")
     requests = service_start_requests.StartRequests(tmp_path, "process")
 

@@ -452,7 +452,6 @@ def test_settings_ssh_passes_creationflags(monkeypatch):
 
 @pytest.mark.parametrize(("uname", "expected"), [(b"Linux\n", "ssh"), (b"", "unelevated")], ids=["posix", "windows"])
 def test_run_remote_atk_writes_unelevated_on_windows(monkeypatch: pytest.MonkeyPatch, uname: bytes, expected: str) -> None:
-    """他のホストのatkを操作する時は、POSIXでは通常のSSH、Windowsでは非昇格で実行する。  pyfltr: allow-comment"""
     calls: list[tuple[str, str, str, int | None]] = []
 
     def ssh(host: str, operation: str, _payload: object = None, *, timeout: int | None = None):
@@ -617,7 +616,6 @@ async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, 
 
 @pytest.mark.asyncio
 async def test_single_periodic_failure_keeps_the_previous_settings(monkeypatch, caplog):
-    """前回の値があれば1回だけの失敗を示さず、2回続いた時に示し、回復したら新しい値にする。  pyfltr: allow-comment"""
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
     app = quart.Quart(__name__)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))

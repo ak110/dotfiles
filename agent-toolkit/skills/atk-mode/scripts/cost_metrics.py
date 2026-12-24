@@ -57,9 +57,6 @@ from session_quality_metrics import collect_quality_events, first_pass_metrics
 
 _TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 _JUDGMENT_LABEL = re.compile(r"(?:実装時|実装中)の(?:技術)?(?:判断|解釈)\s*[:：]")
-# 担当が自分で足す行の指摘箇所の書き出し。
-# 定義は`skills/exec-review/SKILL.md`「指摘管理表」にある。
-# 通常の指摘の本文がこの語を引用しても外さないよう、指摘箇所の列だけで判定する。
 _SELF_RECORD_LABEL = re.compile(r"担当の記録\s*[:：]")
 _JUDGMENT_RECORD = re.compile(r"(?:実装時|実装中)の(?:技術)?(?:判断|解釈)の(?:記録|引き継ぎ)")
 
@@ -111,7 +108,6 @@ def _new_week(day: str) -> dict[str, Any]:
 
 
 def _git(repo: Path, *args: str) -> str:
-    # 全履歴の照会は約10秒かかり、混んだホストでは照会の既定の上限（30秒）を超える。  pyfltr: allow-comment
     result = git_command.run(args, cwd=repo, capture_output=True, text=True, check=True, timeout=300)
     return result.stdout
 
@@ -153,13 +149,7 @@ def _history(repo: Path) -> list[tuple[str, str, datetime.datetime]]:
 def _wi_texts(
     repo: Path, history: list[tuple[str, str, datetime.datetime]], since: datetime.datetime
 ) -> Iterator[tuple[str, str, datetime.datetime, str]]:
-    """期間の開始後に変更があったWIの版を、期間前の版も含めて履歴の順に返す。
-
-    期間の開始後に変更がないWIは採用数に影響しない。
-    終了後の変更は、束ねた代表を数えない判定に使う。
-    WIの版は増え続けるため、版ごとにgitを起動せずまとめて読む。  pyfltr: allow-comment
-    """
-    # WI共通の列挙契約と同じ年月配置・旧状態配置だけを解析する。
+    """WIの版は増え続けるため、版ごとにgitを起動せずまとめて読む。 pyfltr: allow-comment(判断の理由)"""
     entries = [
         (path, commit, timestamp)
         for path, commit, timestamp in history
@@ -253,11 +243,6 @@ def saved_review_tables(
 def _queue_metrics(
     repo: Path, weeks: dict[str, dict[str, Any]], since: datetime.datetime, until: datetime.datetime
 ) -> dict[str, Any]:
-    """採用AWI数とレビュー表の集計を週へ入れる。
-
-    `adopted_awi_count`は、private-notesのGit履歴で期間内に採用状態へ変わったAWIを、同名ファイルを週内で1件として数える。
-    初出から採用済みのAWIも数え、配置移行・本文編集と、複数のAWIを束ねた代表と、公開後の確認は数えない。  pyfltr: allow-comment
-    """
     history = _history(repo)
     adopted: dict[str, dict[str, dict[str, Any]]] = collections.defaultdict(dict)
     states: dict[str, str] = {}
@@ -631,7 +616,6 @@ def _print_ci_summary(period: _CiPeriod, issues: list[dict[str, str]], period_na
 
 
 def _print_ci(current: _CiPeriod, previous: _CiPeriod | None) -> None:
-    """公開CIだけを集計して出力する。会話の記録は開かない。  pyfltr: allow-comment"""
     periods = [("current", current)] if previous is None else [("previous", previous), ("current", current)]
     ci_runs = _add_ci_first_runs([period for _, period in periods], progress=True)
     issues = ci_runs["issues"]

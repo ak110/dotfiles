@@ -1,8 +1,3 @@
-"""更新の前の版の管理サービスが書いた登録簿の記録を作る。  pyfltr: allow-comment
-
-製品は登録簿へ担当の状態を書かない。読む側と取り込みの試験だけが、古い版と同じ形の記録を使う。
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -171,7 +166,6 @@ def publish(
 
 
 def release(session_id: str, *, reason: ReleaseReason, state_root: pathlib.Path | None = None) -> None:
-    """保持期限の到来か明示の停止で、管理サービスが担当を手放した記録にする。  pyfltr: allow-comment"""
     with registry_lock(session_id, state_root=state_root):
         path = session_registry.registry_directory(state_root) / f"{session_id}.json"
         prior = _read_payload(path)
@@ -202,7 +196,6 @@ def release(session_id: str, *, reason: ReleaseReason, state_root: pathlib.Path 
 
 
 def reserve_resume(session_id: str, turn_seq: int, *, state_root: pathlib.Path | None = None) -> None:
-    """管理サービスが、終わったturnの再開を予約した記録にする。予約の主はこのプロセスとする。  pyfltr: allow-comment"""
     process = session_registry.owner_process()
     assert process is not None
     path = session_registry.registry_directory(state_root) / f"{session_id}.json"
@@ -215,12 +208,10 @@ _SERVER_INSTANCE: str | None = None
 
 
 def own_as(monkeypatch: pytest.MonkeyPatch, instance: str | None) -> None:
-    """この後の登録の書き手を、管理サービス`instance`にする。  pyfltr: allow-comment"""
     monkeypatch.setitem(globals(), "_SERVER_INSTANCE", instance)
 
 
 def publish_session(session: SessionState, *, launcher: str | None = None, state_root: pathlib.Path | None = None) -> None:
-    """担当の今の状態を登録する。  pyfltr: allow-comment"""
     owner = session_registry.owner_process()
     publish(
         session.session_id,

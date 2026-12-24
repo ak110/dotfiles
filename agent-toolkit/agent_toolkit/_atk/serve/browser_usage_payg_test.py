@@ -48,7 +48,6 @@ async def test_weekly_payg_budget_display_and_local_save(
     section = page.get_by_role("region", name="従量課金", exact=True)
     claude_card = section.get_by_role("region", name="Claude", exact=True)
     codex_card = section.get_by_role("region", name="Codex", exact=True)
-    # pyfltr: allow-comment 使用額と予算の2つの値と使用率で示し、残額は示さない。
     await expect(claude_card).to_contain_text(re.compile(r"38%\s*USD\s+8\s*/\s*20"))
     await expect(claude_card.get_by_role("progressbar", name="browser-testの週予算の使用率")).to_have_attribute("value", "37.5")
     await expect(claude_card).not_to_contain_text(re.compile(r"USD\s+12\.50"))
@@ -158,7 +157,6 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(remote).to_contain_text(re.compile(r"/\s*60"))
     codex_remote = page.locator(f'[data-payg-engine="codex"] .payg-host-row[data-payg-host="{host}"]')
     await expect(codex_remote).to_contain_text("無制限")
-    # pyfltr: allow-comment 保存後にホスト全体を再取得するので、同じ取得で更新された別製品の使用額も反映する。
     await expect(codex_remote).to_contain_text(re.compile(r"USD\s+9"))
     assert remote_value == "60"
     assert config_screen.saved_setting_value(key) == "0"
@@ -177,7 +175,6 @@ async def _until(condition: Callable[[], bool]) -> None:
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_transient_usage_failures_stay_quiet_while_values_are_recent(screen_harness: _ScreenHarness) -> None:
-    """2026-12-10、回線の弱い環境で、一時的な取得の失敗のたびに「利用枠を取得できません。」を出した。  pyfltr: allow-comment"""
     page = screen_harness.page
     expect = playwright.async_api.expect
     start = datetime.datetime(2026, 12, 10, tzinfo=datetime.UTC)
@@ -383,13 +380,11 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     try:
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
         before = exchange_requests
-        # 画面の時計だけを進めると取得し直しで期限が延びるため、サーバーの期限も過ぎたことにする。  pyfltr: allow-comment
         issued[-1]["expires"] = time.monotonic()
         await page.clock.fast_forward(8_001)
         assert exchange_requests == before
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await page.go_back()
-        # 観測の通知が期限の後に届いて画面が取得し直しても、期限の切れた換算を戻さない。  pyfltr: allow-comment
         async with page.expect_response(re.compile("/api/usage$")):
             await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
         await expect(section.locator(".metric-reading[data-tooltip]")).to_have_count(0)

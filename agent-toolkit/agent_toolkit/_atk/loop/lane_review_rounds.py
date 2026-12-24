@@ -35,8 +35,6 @@ class LaneSessions(NamedTuple):
 
 
 def _launch_records(state_root: pathlib.Path) -> Iterator[tuple[str, Any]]:
-    """どちらの側で動いた担当も、会話のIDと起動の記録で返す。  pyfltr: allow-comment"""
-    # 新しい側へ取り込んだ会話は登録簿にも残るため、新しい側の記録だけを使う。  # pyfltr: allow-comment
     runner = runner_records_port.launch_records(state_root)
     yield from runner.items()
     for path in session_launchers.registry_directory(state_root).glob("*.json"):

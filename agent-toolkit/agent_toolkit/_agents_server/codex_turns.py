@@ -1,5 +1,3 @@
-"""Codexターンの開始。"""
-
 from __future__ import annotations
 
 import datetime
@@ -37,11 +35,6 @@ CONNECTION_REJECTED_MESSAGE = "Codex connection rejected the request"
 
 
 class CodexTurnsMixin:
-    """Codexターンの開始。
-
-    AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
-    """
-
     async def _mark_failed(
         self: CodexManager,
         session: SessionState,
@@ -49,7 +42,6 @@ class CodexTurnsMixin:
         *,
         followup: bool = False,
     ) -> None:
-        """ターン開始の失敗を終了状態へ反映し、待機者を起こす。"""
         public_error: dict[str, Any] = {"message": str(error) or error.__class__.__name__}
         if followup:
             public_error["exceptionType"] = type(error).__name__
@@ -144,9 +136,8 @@ class CodexTurnsMixin:
             await self._fail_stopped_start(session, client)
 
     async def _fail_stopped_start(self: CodexManager, session: SessionState, client: Any) -> None:
-        """応答を失ったturnを、動かしていたApp Serverが終わっていれば失敗で終える。  pyfltr: allow-comment
-
-        終わったApp Serverからは終了の通知が届かないため、実行中のまま残すと担当も待つ側も止まり続ける。
+        """終わったApp Serverからは終了の通知が届かないため、実行中のまま残すと担当も待つ側も止まり続ける。
+        pyfltr: allow-comment(判断の理由)
         """
         session.codex_reply_start = None
         failure = getattr(client, "reader_failure", None)
@@ -167,7 +158,6 @@ class CodexTurnsMixin:
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
         await session.attach_executor_async(_client_pid(client))
         provider = session.codex_model_provider or session.codex_state_provider
-        # 課金先の観測の取り直しはCLIを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
         allocation = await run_file_operation(config_resolution.allocation_kinds, "codex")
         limit = connection_limit.current()
         if limit is not None:
@@ -241,7 +231,8 @@ class CodexTurnsMixin:
         def sent() -> None:
             nonlocal delivered
             delivered = True
-            # `turn/completed`は`turn/start`の応答より先に処理されうるため、応答を待たない。  pyfltr: allow-comment
+            # `turn/completed`は`turn/start`の応答より先に処理されうるため、応答を待たない。
+            # pyfltr: allow-comment(外部制約)
             if payg is not None and reply is None:
                 payg.bind(session)
             fast_mode = params.get("serviceTier") == "priority"
@@ -269,7 +260,6 @@ class CodexTurnsMixin:
                 elif reply is not None:
                     payg.bind(session)
             raise
-        # 応答待ちの間に監視が旧結果を確定しうる追送では、`begin_reply`の直前のここで結び付ける。  pyfltr: allow-comment
         if payg is not None and reply is not None:
             payg.bind(session)
         turn = response.get("turn")

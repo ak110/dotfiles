@@ -41,7 +41,6 @@ def _tracked_markdown_paths(root: pathlib.Path) -> list[pathlib.Path]:
 
 
 def _lines_outside_fences(content: str) -> list[tuple[int, str]]:
-    """フェンス付きコードブロックの外側の行を、1始まりの行番号と対で返す。"""
     lines: list[tuple[int, str]] = []
     open_fence: str | None = None
     for number, line in enumerate(content.splitlines(), start=1):
@@ -73,7 +72,6 @@ def _rendered_heading_text(text: str) -> str:
 
 
 def _heading_slug(text: str) -> str:
-    """見出しの文字列からGitHubと同じ規則でIDの基になる文字列を生成する。"""
     text = _rendered_heading_text(text)
     kept = (
         character
@@ -86,10 +84,6 @@ def _heading_slug(text: str) -> str:
 
 
 def _heading_ids(content: str) -> set[str]:
-    """Markdownの見出しから生成される全てのIDを返す。
-
-    生成済みのIDと同じになる見出しには、生成済みのIDと衝突しない最小の`-1`、`-2`などを付ける（github-sluggerと同じ規則）。
-    """
     ids: set[str] = set()
     counts: dict[str, int] = {}
     for _, line in _lines_outside_fences(content):
@@ -221,7 +215,6 @@ _TARGET_DOCUMENT = """# 索引の対象
     [
         ("[a](target.md#データ破壊喪失)", True),
         ("[a](target.md#データ破壊・喪失)", False),
-        # 英字は小文字へそろえたIDへ解決し、英大文字のままでは解決しない
         ("[a](target.md#wiキューの運用)", True),
         ("[a](target.md#WIキューの運用)", False),
         ("[a](target.md#claude-codeとcodexの規範配置)", True),
@@ -238,13 +231,11 @@ _TARGET_DOCUMENT = """# 索引の対象
         ("[a](target.md#衝突-1)", True),
         ("[a](target.md#衝突-2)", True),
         ("[a](target.md#衝突-3)", False),
-        # コードブロック内の見出しはIDを生成しない
         ("[a](target.md#コードブロック内の節)", False),
         ("[a](target.md#%E9%87%8D%E8%A4%87%E3%81%99%E3%82%8B%E7%AF%80)", True),
         ("[a](#ソースの節)", True),
         ("[a](#存在しない節)", False),
         ("[a](missing.md#データ破壊喪失)", False),
-        # 外部へのリンク、Markdown以外へのリンク、コードブロックとインラインコードの内側の記法は検査しない
         ("[a](https://example.com/target.md#存在しない節)", True),
         ("[a](script.py#存在しない節)", True),
         ("```text\n[a](target.md#存在しない節)\n```", True),
@@ -252,7 +243,6 @@ _TARGET_DOCUMENT = """# 索引の対象
     ],
 )
 def test_unresolved_anchor_detection(tmp_path: pathlib.Path, link: str, resolves: bool) -> None:
-    """リンクのフラグメントを、リンク先の見出しからGitHubの規則で生成したIDと比べて合否を決める。"""
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "target.md").write_text(_TARGET_DOCUMENT, encoding="utf-8")
     source = pathlib.Path("docs/source.md")
@@ -267,7 +257,6 @@ def test_unresolved_anchor_detection(tmp_path: pathlib.Path, link: str, resolves
 
 
 def test_unresolved_anchor_report_lists_every_link(tmp_path: pathlib.Path) -> None:
-    """失敗時の報告は、解決しない全てのリンクをファイル・行・フラグメント・リンク先で示す。"""
     (tmp_path / "target.md").write_text("# 対象\n\n## 確認・合意の運用\n", encoding="utf-8")
     source = pathlib.Path("index.md")
     (tmp_path / source).write_text(

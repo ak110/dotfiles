@@ -1,5 +1,3 @@
-"""process-loopが、runnerの担当の起動・起こし・終わりをDBと待機の記録から確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -93,7 +91,6 @@ def test_a_message_is_saved_once_and_its_state_is_read(response: dict[str, Any] 
 
 @pytest.mark.parametrize("checked", [True, False])
 def test_a_message_lost_after_it_was_steered_is_carried_only_by_the_notice(checked: bool) -> None:
-    """結果を確かめる前に失われても、未配送と通知の両方で同じ項目を渡さない。  pyfltr: allow-comment"""
     _ended_agent()
     _deliver("起こし")
     with agents_db.connect() as connection:
@@ -115,7 +112,6 @@ def test_a_message_lost_after_it_was_steered_is_carried_only_by_the_notice(check
 def test_a_message_lost_unread_reaches_the_successor_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], checked: bool, failed: bool
 ) -> None:
-    """失敗の結果と同じ行に載る知らせも、オーケストレーターの終わりと一緒に捨てない。  pyfltr: allow-comment"""
     monkeypatch.setattr(runner_client, "_spawn_runner", lambda *_args: None)
     monkeypatch.setattr(steward, "ensure", lambda: None)
     monkeypatch.setattr(steward, "ensure_for_open_agents", lambda: None)
@@ -240,7 +236,6 @@ def test_start_still_running_after_its_receiver_stopped_stays_pending(tmp_path: 
 async def test_submission_is_answered_after_the_agent_is_saved(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """受付済みと答えた直後に受付のプロセスが終わっても、担当が1つだけ、待つ上限なしで動く。  pyfltr: allow-comment"""
     acquire = AsyncMock(wraps=admission.acquire)
     monkeypatch.setattr(admission, "acquire", acquire)
     request_id = str(uuid.uuid4())

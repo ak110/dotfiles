@@ -1,5 +1,3 @@
-"""sessionの状態を、状態ファイルと終了結果へ書く行へ変換する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from agent_toolkit._agents_server import (
@@ -32,13 +30,11 @@ def _serialize_session(session: SessionState | SessionResumeState) -> result_typ
         if session.engine == "claude" and session.usage_limit_resume_at is not None:
             serialized["claude_usage_limit_waiting"] = True
     if session.status == "running" and isinstance(session.hold, turn_state.BackgroundWait):
-        # 利用上限と過負荷の保留は、追送すると解除待ちを打ち切るため示さない。  # pyfltr: allow-comment
         serialized["result_held"] = True
     return serialized
 
 
 def _serialize_retained_session(session: SessionState | SessionResumeState) -> result_types.RetainedSession:
-    """表示期限後もCLIの詳細表示へ必要な起動情報を結果と共に残す。  pyfltr: allow-comment"""
     return {
         "session_id": session.session_id,
         "turn_seq": session.turn_seq,

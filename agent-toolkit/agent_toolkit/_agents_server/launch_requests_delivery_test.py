@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import pathlib
 import re
 from typing import Any
@@ -139,7 +136,6 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
 
         payloads = [delivery_payload(value) for value in backend.prompts]
 
-        # 自由本文の初回依頼だけが返却書式の案内を持ち、shellと継続は元のまま届く。 pyfltr: allow-comment
         guidance = "\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE
         assert payloads[0] == "起動本文" + guidance
         assert payloads[1:4] == [
@@ -209,7 +205,6 @@ async def test_start_expands_plugin_root_variable_in_task_document(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """startは`<役割名>.subagent.md`の本文のプラグインルート変数を、そのファイルが属するプラグインルートへ展開して配送する。"""
     plugin_root = tmp_path / "plugin root"
     task_document = _plugin_task_document(
         plugin_root,

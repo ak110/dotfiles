@@ -1,5 +1,3 @@
-"""統合先を変えず、検証済みの成果を1本の枝で公開担当に渡す。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -31,10 +29,6 @@ def _remote_head(tree: pathlib.Path, ref: str) -> str:
 
 
 def _published_base(tree: pathlib.Path, base: str) -> str:
-    """取得し直した`origin`の統合先の先端を返す。  pyfltr: allow-comment
-
-    公開を担当しない場所では手元の統合先がホストの更新まで進まず、レーンが合流した公開済みの範囲を成果に数えてしまう。
-    """
     lane_records.git(tree, "fetch", "--no-tags", "origin", f"refs/heads/{base}")
     return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
 
@@ -64,7 +58,6 @@ def _unconfirmed_ci_action(ref: str) -> str:
 
 
 def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
-    """pushしたCIが終わるまで待つ。途中で止められても、同じ引数の再実行が続きを待つ。  pyfltr: allow-comment"""
     started = time.monotonic()
     fetch_failures = 0
     announced = False
@@ -108,11 +101,6 @@ def _wait_ci(text: str, ref: str, head: str) -> merge_verification.Verification:
 
 
 def _completed(record: dict[str, typing.Any], notes: pathlib.Path) -> bool:
-    """記録の保存の前に止まった引き渡しが、WIの返却まで終えていたかを返す。
-
-    返却は全件を1つのcommitで行い、公開担当は後で`state`と`merge_branch`を変えるため、本文に残る先端だけで判定する。
-    pyfltr: allow-comment
-    """
     pending = record["handoff_pending"]
     paths = [entries.entry_path(notes, wi) for wi in pending["finished"]]
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
@@ -150,7 +138,6 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         if previous := record.get("handoff"):
             if previous == result:
                 return result
-            # 区切って渡すレーンは、割当を替えて同じ枝の続きを渡す。  # pyfltr: allow-comment
             if not lane_records.is_ancestor(tree, previous["head"], published):
                 raise ValueError(f"前の引き渡し（{previous['merge_branch']}）が未公開。公開された後に、同じ引数で再実行する")
         notes = locations.private_notes_root()

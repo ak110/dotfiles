@@ -1,5 +1,3 @@
-"""CI workflowの主題別契約を検証する。"""
-
 import os
 import re
 import subprocess
@@ -136,7 +134,6 @@ def test_every_job_fails_on_unintended_slowdown(name: str) -> None:
 
 @pytest.mark.parametrize("path", sorted((REPO_ROOT / ".github" / "workflows").glob("*.yaml")), ids=lambda path: path.name)
 def test_every_job_limits_token_permissions(path: Path) -> None:
-    """リポジトリの既定（書き込み）の`GITHUB_TOKEN`をjobへ渡さない。  pyfltr: allow-comment"""
     workflow = workflow_mapping(yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader))
     if "permissions" in workflow:
         return
@@ -158,11 +155,6 @@ def test_diagnostic_logs_are_saved_when_job_times_out() -> None:
 
 
 def test_diagnostic_log_uploads_stay_on_one_drive() -> None:
-    """診断ログの各保存stepは1つの保存元だけを対象にし、更新検証homeはrunner.temp配下を探す。
-
-    upload-artifactは1回の保存でWindowsのhome（C:）とrunner.temp（D:）をまたぐと共通の親を求められず失敗し、
-    失敗したjobのログを1件も残さない。更新検証は検証rootをrunner.tempへ置くため、保存先もそこへそろえる。
-    """
     action = REPO_ROOT / ".github" / "actions" / "upload-diagnostic-logs" / "action.yml"
     runs = workflow_mapping(workflow_mapping(yaml.load(action.read_text(encoding="utf-8"), Loader=yaml.BaseLoader))["runs"])
     staging_condition = "always()"
@@ -258,13 +250,11 @@ def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], sc
     pytest_step = steps[pytest_index]
     assert str(pytest_step["if"]).startswith(_OWNS)
 
-    # 全ケースの合否と個別所要を、pytestの成否によらず各jobの同じ結果としてartifactへ保存する。
     command = str(pytest_step["run"])
     assert command.startswith("set -euo pipefail\n")
     assert 'echo "junit=$junit"' in command and '>> "$GITHUB_OUTPUT"' in command
     assert command.index('echo "junit=$junit"') < command.index("--junitxml=")
     assert '--junitxml="$junit"' in command
-    # 作業ブランチへのpushだけが影響選択（scripts/ci_pytest_impact.sh）で実行する。  pyfltr: allow-comment
     assert '--test-shard="$TEST_SHARD"' in command
     assert 'exec bash scripts/ci_pytest_impact.sh "$junit" "$TEST_SHARD"' in command
     assert pytest_step["id"] == "pytest"
@@ -326,7 +316,6 @@ def test_pytest_impact_fetches_merged_artifacts_without_actions_cache(workflow_d
 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
-    # 49054378480の準備・依存導入・72%時点からの推計に、成果物の保存と終了処理を加える。 pyfltr: allow-comment
     run = next(step for step in workflow_steps(job) if step.get("uses") == "./.github/actions/ci-browser-e2e")
     run_seconds = int(str(run["timeout-minutes"])) * 60
     assert 120 + 475 / 0.72 + 7 <= run_seconds <= 16 * 60
@@ -387,7 +376,6 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
 
 
 def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, object]) -> None:
-    """1つのjobで順に実行しても、更新の失敗や時間切れで新規導入の結果を失わない。  pyfltr: allow-comment"""
     job = workflow_mapping(workflow_jobs(workflow_data)["test-linux"])
     assert job["needs"] == "common-ci-owner"
     _, checkout, action = workflow_steps(job)
@@ -437,7 +425,6 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
 def test_launcher_checks_run_after_a_failure_without_publishing_rights(
     workflow_data: dict[str, object], job_name: str, previous: str, condition: str, settings: dict[str, str]
 ) -> None:
-    """まとめたjobでも、先の検査の失敗と区別して結果を出し、来歴を発行する権限を持たない。  pyfltr: allow-comment"""
     job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
     before, launcher = [step for step in workflow_steps(job) if str(step.get("uses", "")).startswith("./")][-2:]
     assert before["uses"] == previous
@@ -452,12 +439,9 @@ def test_launcher_checks_run_after_a_failure_without_publishing_rights(
 
 
 def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, object]) -> None:
-    """候補とdevelopのrunのjobが、同時に動く20ジョブの枠に1つのrunで収まる。  pyfltr: allow-comment"""
     count = 0
     for name, value in workflow_jobs(workflow_data).items():
         job = workflow_mapping(value)
-        # 版・集約のjobは候補とdevelopでは動かず、配布物のjobは同じソースのReleaseが無い時だけ動く。  pyfltr: allow-comment
-        # interleavingは、common-ci-ownerの終了後に入れ替わりで動く。  pyfltr: allow-comment
         if name == "interleaving" or name.endswith(("-result", "-build", "-version")):
             continue
         matrix = workflow_mapping(workflow_mapping(job.get("strategy", {})).get("matrix", {}))
@@ -468,10 +452,6 @@ def test_common_jobs_fit_in_the_parallel_job_limit(workflow_data: dict[str, obje
 
 
 def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:
-    """撤去表の期限は定期実行のAuditだけで判定し、push・PR毎のCIでは判定しない。
-
-    期限の判定は実行日で結果が変わるため、無関係な変更のCIとcommit hookを日付で止めないようにする。
-    """
     audit = yaml.safe_load((REPO_ROOT / ".github/workflows/audit.yaml").read_text(encoding="utf-8"))
     command = "uv run --frozen python -m pytools._internal.removal_registry_report"
     steps = audit["jobs"]["removal-registry"]["steps"]
@@ -482,7 +462,6 @@ def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:
 
 
 def test_interleaving_mutants_run_only_in_scheduled_audit() -> None:
-    """網羅検査へ変異を当てる確認は定期実行のAuditだけで行い、通常のCIの結果を変えない。  pyfltr: allow-comment"""
     audit = yaml.safe_load((REPO_ROOT / ".github/workflows/audit.yaml").read_text(encoding="utf-8"))
     steps = audit["jobs"]["interleaving-mutants"]["steps"]
     assert any(step.get("run") == "uv run --frozen python scripts/run_interleaving_mutants.py" for step in steps)

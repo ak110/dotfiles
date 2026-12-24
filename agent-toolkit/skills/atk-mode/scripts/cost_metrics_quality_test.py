@@ -166,11 +166,6 @@ def test_review_metrics_exclude_judgments_from_both_public_metrics(dataset, caps
 
 
 def test_review_metrics_exclude_rows_written_with_the_documented_self_record_label(dataset, capsys) -> None:
-    """規範が定める書き出しで担当が足した3種類の行を、両CLIが指摘の件数から外す。
-
-    書き出しと規範の現物の一致は`agent-toolkit/review_table_label_invariant_test.py`が確かめる。
-    pyfltr: allow-comment
-    """
     label = "担当の記録:"
     _claude, _codex, repo = dataset
     table = repo / "plans/ci/check.exec-review.tsv"
@@ -476,7 +471,6 @@ def test_only_mode_rejects_conflicting_switch(other: str, capsys: pytest.Capture
 def test_ci_comparison_prints_each_period_as_a_single_period_run(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """2期をまとめた集計は、1期ずつの集計と同じ初回の成否と範囲を示す。  pyfltr: allow-comment"""
     later = "2026-10-12T00:00:00+09:00"
     base = "https://github.com/example/project/actions/runs/"
     _github_runs(

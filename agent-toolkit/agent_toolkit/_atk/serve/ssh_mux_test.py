@@ -18,10 +18,6 @@ _PYTHON = f'"{sys.executable}" -I -c'
 
 
 def _python(code: str) -> str:
-    """接続先の既定シェル（POSIXのsh、Windowsのcmd.exe）のどちらでも同じに解釈されるコマンド文字列を返す。
-
-    pyfltr: allow-comment
-    """
     return f'{_PYTHON} "{code}"'
 
 
@@ -304,7 +300,6 @@ async def test_closed_transport_rejects_new_connections_and_ends_running_channel
 
 @pytest.mark.asyncio
 async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    # pyfltr: allow-comment 接続先が応答しない間に呼び出し側の期限で打ち切った準備も、閉じる前に子とパイプを片付ける。
     processes: list[asyncio.subprocess.Process] = []
     original = asyncio.create_subprocess_exec
 

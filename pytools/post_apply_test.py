@@ -48,8 +48,6 @@ def test_main_rejects_nondefault_arguments_before_side_effects(
 def test_main_help_without_runner_skips_default_steps(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], sync_report_path: Path
 ) -> None:
-    """公開CLIと同じ引数形で、工程を指定しない場合の`DEFAULT_STEPS`を起動しない。"""
-
     def unexpected_run() -> tuple[list[post_apply._StepResult], list[str]]:  # noqa: SLF001
         pytest.fail("--helpで_DEFAULT_STEPSの実行へ到達した")
 
@@ -145,10 +143,8 @@ def test_canonical_root_or_explicit_override_runs_steps(
 
 
 class TestSubstitutedHome:
-    """HOMEを差し替えた実行で、HOMEの外にある実機の共有資源を操作するステップを実行しない契約。
-
-    `systemctl --user`や`/dev/shm`はHOMEで解決されないため、手動観測やテストでHOMEだけを差し替えても
-    実機の`atk-serve.service`の再起動や共有メモリー上のファイルの削除が起こる。
+    """`systemctl --user`や`/dev/shm`はHOMEで解決されないため、手動観測やテストでHOMEだけを差し替えても実機の
+    `atk-serve.service`の再起動や共有メモリー上のファイルの削除が起こる。 pyfltr: allow-comment(外部制約)
     """
 
     _HOST_RESOURCE_STEPS = (
@@ -158,7 +154,6 @@ class TestSubstitutedHome:
     )
 
     def _default_steps_with_recorders(self, calls: list[str]) -> list[post_apply._StepSpec]:  # noqa: SLF001
-        """`DEFAULT_STEPS`にある3ステップの宣言を保ったまま、`run`だけを呼び出しの記録へ差し替える。"""
         steps = [step for step in post_apply.DEFAULT_STEPS if step.name in self._HOST_RESOURCE_STEPS]  # noqa: SLF001
         assert [step.name for step in steps] == list(self._HOST_RESOURCE_STEPS)
         return [dataclasses.replace(step, after=(), run=_make_step(step.name, calls)) for step in steps]
@@ -240,7 +235,6 @@ class TestPytoolsInstallNotices:
         state: str,
         expected: str,
     ) -> None:
-        """延期と失敗を最終案内へ表示する。"""
         monkeypatch.setenv("DOTFILES_PYTOOLS_INSTALL_STATE", state)
         monkeypatch.delenv("DOTFILES_PYTOOLS_INSTALL_DETAIL", raising=False)
 
@@ -268,7 +262,6 @@ class TestPytoolsInstallNotices:
         assert "詳細: uv tool install error" in capsys.readouterr().err
 
     def test_unknown_state_raises_value_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """送信契約にない状態を黙って無視しない。"""
         monkeypatch.setenv("DOTFILES_PYTOOLS_INSTALL_STATE", "unknown")
 
         with pytest.raises(ValueError, match="未知のpytools再導入状態"):
@@ -276,12 +269,9 @@ class TestPytoolsInstallNotices:
 
 
 def test_step_returning_non_outcome_is_counted_as_failure() -> None:
-    """契約に反する戻り値の工程は失敗と数え、後続の工程と集計を止めない。"""
-
     def legacy_step() -> bool:
         return False
 
-    # 型注釈を持たない呼び出し元を模すため、型検査上は契約どおりの工程として渡す。
     legacy = typing.cast("typing.Callable[[], post_apply_outcome.PostApplyOutcome]", legacy_step)
     results, _ = post_apply.run([("legacy", legacy), ("next", post_apply_outcome.PostApplyOutcome)])
 

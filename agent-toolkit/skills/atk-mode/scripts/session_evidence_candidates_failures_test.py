@@ -82,7 +82,6 @@ def test_unresolved_env_failures_preserve_original_input(prefix: str) -> None:
 
 @pytest.mark.parametrize("failure_kind", ["command-failure", "tool-failure"])
 def test_failure_reasons_are_distinct(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], failure_kind: str) -> None:
-    """同じコマンド・終了コードでも理由は区別し、対象値だけの差を共通署名へまとめる。"""
     diagnostics = [
         '{"error":"併用拒否"}',
         '{"error":"記録不明","record":"claude:first"}',
@@ -110,7 +109,6 @@ def test_failure_reasons_are_distinct(tmp_path: pathlib.Path, capsys: pytest.Cap
 
 
 def test_candidate_events_separates_failures_with_different_exit_codes_and_diagnostics() -> None:
-    """失敗署名を構成する終了コードと診断が異なる失敗は別候補にする。"""
     timeline = [
         failed_tool_event(2, "Exit code 1\n詳細1", tool="toolu_01"),
         failed_tool_event(5, "Exit code 2\n詳細2", tool="toolu_02"),
@@ -130,7 +128,6 @@ def test_candidate_events_separates_failures_with_different_exit_codes_and_diagn
 
 
 def test_candidate_events_classifies_auto_mode_denial_as_permission_denial() -> None:
-    """auto mode classifierの拒否は、他の失敗と分かれた候補種別として抽出する。"""
     timeline = [
         failed_tool_event(
             2,
@@ -165,7 +162,6 @@ def _bash_failure(line: int, command: str, text: str = "Exit code 1") -> dict[st
     ],
 )
 def test_quoted_runtime_diagnostics_keep_original_failure(tool: str, diagnostic: str) -> None:
-    """実行済みの出力にある拒否・障害・hookの引用は、元の失敗と位置を保つ。"""
     event = _bash_failure(7, "cat history.json; false", f"Exit code 1\n{diagnostic}")
     kind = "tool-failure"
     if tool == "CommandExecution":
@@ -177,10 +173,6 @@ def test_quoted_runtime_diagnostics_keep_original_failure(tool: str, diagnostic:
 
 
 def test_candidate_events_excludes_empty_negative_search_results_of_claude_bash() -> None:
-    """検索が出力なしで一致0件を返した結果を除き、パイプ以外の連結・出力を伴う失敗と別の終了コードは残す。
-
-    パイプラインは最終段が検索で終了コード1、または検索を起動する`xargs`で終了コード123の場合を一致0件とする。
-    """
     timeline = [
         _bash_failure(1, "rg -n -F 'a|b' agent-toolkit"),
         _bash_failure(2, "git grep -n -F needle -- docs"),
@@ -206,7 +198,6 @@ def test_candidate_events_excludes_empty_negative_search_results_of_claude_bash(
 
 
 def test_candidate_events_treats_quoted_operator_shaped_search_terms_as_data() -> None:
-    """引用・エスケープで渡した演算子形の検索語はデータとして扱い、実際の演算子を伴う失敗は残す。"""
     timeline = [
         _bash_failure(1, "rg -n -F '<<<<<<<' docs"),
         _bash_failure(2, "rg -n -F ';' docs"),
@@ -239,7 +230,6 @@ def test_candidate_events_treats_quoted_operator_shaped_search_terms_as_data() -
     ],
 )
 def test_read_predicate_no_match_is_not_failure(kind, command, code, excluded):
-    """両ホストの空診断の否定結果を除き、異常と帰属不能な終了を保持する。"""
     event = _bash_failure(1, command, f"Exit code {code}")
     if kind == "command-failure":
         event = {
@@ -253,7 +243,6 @@ def test_read_predicate_no_match_is_not_failure(kind, command, code, excluded):
 
 
 def test_public_bundle_excludes_claude_wait_continuations(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Bashの記録を公開bundleで処理し、包装の有無と出力形式が異なる待機継続を同じ区分へ集計する。"""
     entries = []
     cases = [
         ("atk agents wait", 3),
@@ -317,6 +306,5 @@ def test_public_bundle_excludes_claude_wait_continuations(tmp_path: pathlib.Path
     ],
 )
 def test_powershell_arguments_keep_their_quote_and_path_contract(command: str, expected: list[str] | None) -> None:
-    """分類の公開結果だけでは分からない検索語とWindowsパスのデータ同一性を確かめる。"""
     actual = evidence_candidates._powershell_inner_args(["pwsh", "-Command", command])
     assert actual == expected

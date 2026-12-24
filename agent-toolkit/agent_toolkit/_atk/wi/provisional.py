@@ -43,7 +43,6 @@ def _policy(text: str) -> Policy | None:
     if not parsed:
         return None
     meta, body = parsed
-    # 採用か反映を確かめた方針は正式版が後を継ぐため、全会話が読む一覧に残さない。 pyfltr: allow-comment
     if meta.get("type") != "awi" or meta.get("state") not in ("inbox", "processing"):
         return None
     observation = observation_record.of(meta)
@@ -62,7 +61,6 @@ def _awaits_detail(meta: Mapping[str, object]) -> bool:
 
 
 def _sections(body: str) -> list[tuple[str, list[str]]]:
-    """引用とコードブロックの外にある先行適用の節を、属するH2の名前とともに返す。  pyfltr: allow-comment"""
     text = markdown_headings.normalize_newlines(body)
     lines = text.split("\n")
     starts = [
@@ -93,10 +91,6 @@ def _exempt(meta: Mapping[str, object], body: str) -> bool:
 
 
 def undeliverable(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str, object], str] | None = None) -> bool:
-    """項目の欠けか節の重なりで配れない先行適用の節を、今回の保存が足すか壊すかを返す。
-
-    保存済みの誤った節は、続きに文が足されただけなら今回の誤りに数えない。  pyfltr: allow-comment
-    """
     if _exempt(meta, body):
         return False
     sections = _undelivered(body)
@@ -121,7 +115,6 @@ def _selected(body: str, repo: str) -> Policy | None:
             if label:
                 fields[label] = match[2].strip()
         elif label and line.startswith((" ", "\t")) and line.strip():
-            # 折り返した項目の続き。  pyfltr: allow-comment
             fields[label] += line.strip()
         else:
             label = None
@@ -140,10 +133,8 @@ def _git(root: pathlib.Path, *args: str) -> str:
 
 
 def _head(root: pathlib.Path) -> str:
-    """HEADのcommitを返す。  pyfltr: allow-comment
-
-    ツール呼び出しのたびに照合するため、ブランチの参照がファイルにある通常の形ではGitを起動せずに読む。
-    まとめられた参照（packed-refs）や別の保存形式ではGitへ任せる。
+    """ツール呼び出しのたびに照合するため、ブランチの参照がファイルにある通常の形ではGitを起動せずに読む。
+    pyfltr: allow-comment(判断の理由)
     """
     git_directory = root / ".git"
     with contextlib.suppress(OSError, ValueError):
@@ -161,7 +152,6 @@ def _candidates(root: pathlib.Path, head: str) -> set[str]:
 
 
 def _index(root: pathlib.Path) -> dict[str, Policy]:
-    # 作業中や保存失敗の本文を読まない。保存とpullのどちらも同じcommitを版に使う。 pyfltr: allow-comment
     head = _head(root)
     key = hashlib.sha256(str(root).encode()).hexdigest()
     cache = state_paths.state_dir() / "wi-policies-v5" / f"{key}.json"

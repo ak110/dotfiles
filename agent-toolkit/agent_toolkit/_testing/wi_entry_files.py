@@ -29,7 +29,6 @@ def entry_path(
 
 
 def with_observation(text: str, resume: str = observation_record.RESUME_OBSERVE, **fields: Any) -> str:
-    """再開記録の値と、値から作った表示を足した内容を返す。  pyfltr: allow-comment"""
     data, body = frontmatter.parse_frontmatter(text) or ({}, text)
     value = observation_record.Observation(resume, partials=partial_record.count(text), **fields)
     stored = {**data, OBSERVATION_KEY: observation_record.to_metadata(value)}
@@ -37,7 +36,6 @@ def with_observation(text: str, resume: str = observation_record.RESUME_OBSERVE,
 
 
 def append_observation_resume(private_notes: pathlib.Path, filename: str, commit: str, **fields: Any) -> None:
-    """延期として統合する`processing`のWIへ、実装commitを指す反映後の観測だけの再開記録を追記する。  pyfltr: allow-comment"""
     path = entry_path(private_notes, filename, state="processing")
     path.write_text(with_observation(path.read_text(encoding="utf-8"), commit=commit, **fields), encoding="utf-8")
 

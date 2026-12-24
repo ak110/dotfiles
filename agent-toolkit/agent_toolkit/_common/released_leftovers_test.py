@@ -71,7 +71,6 @@ def test_live_cli_of_explicitly_stopped_registry_is_not_reported(tmp_path, monke
 
 @pytest.mark.parametrize("resume_info", [True, False])
 def test_live_cli_of_released_registry_is_reported_with_its_location(tmp_path, monkeypatch, spawn, resume_info) -> None:
-    """解放した登録の生きたCLIのpid・session・cwd・所有世代が出る。再開・引継ぎ情報が無くても同じ。  pyfltr: allow-comment"""
     own_as(monkeypatch, _INSTANCE)
     if not resume_info:
         original = session_registry.resolve
@@ -104,7 +103,6 @@ def test_live_cli_of_released_registry_is_reported_with_its_location(tmp_path, m
 
 
 def test_old_release_keeps_identity_only_in_resume_info(tmp_path, spawn) -> None:
-    """識別情報の欄を持たない古い解放の登録も、再開情報に残る元の登録から照合する。  pyfltr: allow-comment"""
     child, cli = spawn()
     original = {
         "version": 2,
@@ -138,17 +136,14 @@ def test_old_release_keeps_identity_only_in_resume_info(tmp_path, spawn) -> None
 
 
 def test_unreleased_reused_and_in_use_processes_are_not_reported(tmp_path, spawn) -> None:
-    """完了だけの会話、pidが再利用された別プロセス、解放していない登録が使うプロセスは残りとしない。  pyfltr: allow-comment"""
     _completed_child, completed_cli = spawn()
     _publish("completed", tmp_path, completed_cli, tmp_path)
 
     _other_child, other = spawn()
-    # 同じ親（このプロセス）が起動した別の子へpidが再利用された状態を、起動時刻と起動識別の違いで作る。  # pyfltr: allow-comment
     reused = ProcessIdentity(other.pid, other.create_time - 100.0, None if other.start_id is None else other.start_id + "0")
     _publish("reused", tmp_path, reused, tmp_path)
     legacy_registry.release("reused", reason="retention_expired", state_root=tmp_path)
 
-    # 所有が別の世代へ移った実行中の委譲先が、同じCLIを解放していない登録で使い続ける。  # pyfltr: allow-comment
     _moved_child, moved_cli = spawn()
     _publish("released-before-move", tmp_path, moved_cli, tmp_path)
     legacy_registry.release("released-before-move", reason="retention_expired", state_root=tmp_path)

@@ -1,5 +1,3 @@
-"""codex_plugin_manifestsのvalidationの試験。"""
-
 import json
 from pathlib import Path
 from typing import Any
@@ -154,7 +152,6 @@ def test_check_reports_normal_output_difference_without_repairing(manifest_root:
 
 @pytest.mark.parametrize("kind", ["欠落", "余剰", "内容差", "mode差"])
 def test_check_reports_codex_root_difference_without_repairing(manifest_root: Path, kind: str) -> None:
-    """`agent-toolkit-codex/`の差を相対パスと種類で返し、検査で修復しない。"""
     subject.sync(manifest_root)
     target = manifest_root / subject.CODEX_PLUGIN_ROOT_TARGET / ("extra.md" if kind == "余剰" else "GENERATED.md")
     if kind == "欠落":
@@ -212,7 +209,6 @@ def test_rejects_mismatched_sources(manifest_root: Path) -> None:
 
 
 def test_atomic_write_failure_is_reported(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """共通atomic writeが失敗した場合は同期成功として扱わない。"""
     monkeypatch.setattr(common, "atomic_write_text", lambda *args, **kwargs: False)
     with pytest.raises(OSError, match="書き込みに失敗"):
         subject.sync(manifest_root)

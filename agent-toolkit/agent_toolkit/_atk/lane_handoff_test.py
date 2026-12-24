@@ -42,7 +42,6 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
         return git(repo, *(str(bare) if value == "origin" else value for value in argv))
 
     monkeypatch.setattr(lane_records, "git", local)
-    # 手元の統合先は古いまま、公開済みの他のWIの成果をレーンへ合流する。  pyfltr: allow-comment
     git(tree, "checkout", "--quiet", "--detach")
     (tree / "published").write_text("published", encoding="utf-8")
     published = git_repository.commit_all(tree, "feat: published\n\nWI: 20261221-000000-999.md")
@@ -135,7 +134,6 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
 
 
 def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
-    """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
     wi = _add_awi(flow, "first")
     record = _create_lane(flow, "lane-01", wi)
     bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
@@ -153,7 +151,6 @@ def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, d
 
 
 def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
-    """区切って渡すレーンが、割当を替えて同じ枝の続きを渡せる。  pyfltr: allow-comment"""
     _, record, bare, head, args = _ready_handoff(flow, monkeypatch)
     flow.ok(*args)
     following = _add_awi(flow, "second")

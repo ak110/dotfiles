@@ -1,5 +1,3 @@
-"""`send_message`の拒否文が、送り直してよいかを示す配送区分の行を持つことを経路ごとに検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio

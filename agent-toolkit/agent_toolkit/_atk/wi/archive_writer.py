@@ -66,7 +66,6 @@ def _candidate(notes: Path, path: str, head: str, blob: str, history: _History) 
     state = metadata.get("state")
     if not kind or state not in (WI_STATE_ADOPTED, WI_STATE_REJECTED) or not metadata.get("target_repo"):
         return None
-    # 未確認の返事は判断待ちに出し続けるため、確認まで現物を残す。  pyfltr: allow-comment
     if uwi_thread.has_unconfirmed_reply(metadata):
         return None
     closed = filters.closed_timestamp(text, state, kind)
@@ -92,7 +91,6 @@ def _candidate(notes: Path, path: str, head: str, blob: str, history: _History) 
 
 
 def _commit(notes: Path, head: str, ledger: str, content: bytes, additions: dict[str, Record]) -> str:
-    # 作業中のindexもHEADも動かさず、送信できた分だけ通常の裏同期で取り込む。  # pyfltr: allow-comment
     with tempfile.TemporaryDirectory() as directory:
         env = git.repository_environment(GIT_INDEX_FILE=str(Path(directory) / "index"))
 
@@ -125,7 +123,6 @@ def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -
         affected = {item.path for item in additions.values()} | {ledger}
         if _stopped() or _shared(notes) != head or affected & _dirty(notes):
             return None
-        # 同じcloneで確認と送信の間に再開が確定するのを防ぐ。別cloneの先着時は送り直さない。  # pyfltr: allow-comment
         with background_sync._periodic_transfer(background_sync.PERIODIC_STOP.get()):
             pushed = git.run(["push", "--", remote, f"{commit}:{ref}"], notes, capture_output=True)
     if _stopped() or not background_sync.run(notes):

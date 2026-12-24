@@ -103,8 +103,6 @@ def _state_readiness(state: str, filename: str, readiness: ReadinessResult) -> L
 
 
 class OwnerView:
-    """一覧に出すprocessingの項目の所有者。観測（psutil・登録簿）は最初の該当項目で一度だけ作る。  pyfltr: allow-comment"""
-
     def __init__(self, now: datetime.datetime | None = None) -> None:
         self.now = now or datetime.datetime.now(datetime.UTC)
         self._observer: _lease.Observer | None = None
@@ -127,8 +125,6 @@ class OwnerView:
         observer = self.observer()
         status = _lease.judge(holder, now=self.now, observer=observer).status
         kind = holder.kind.value if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
-        # レーンの所有登録はホストごとにあり、手元の登録で見分けられるのは手元の委譲先だけである。  # pyfltr: allow-comment
-        # 別のホストの所有者は記録された種類をそのまま出す。  # pyfltr: allow-comment
         if kind == "delegate" and holder.place.same(observer.place) and name in self.lane_wis():
             kind = "lane"
         return {
@@ -143,7 +139,6 @@ class OwnerView:
 
 
 def _lane_wis() -> frozenset[str]:
-    """このホストのレーンの所有登録が割り当てたWI。  pyfltr: allow-comment"""
     found: set[str] = set()
     with contextlib.suppress(OSError):
         for path in lane_records.lanes_root().glob("*/*.json"):
@@ -186,7 +181,6 @@ def print_entries(
         print(f"# {header_type or 'unknown'}")
         for path, target_repo, text, state, entry_type in sorted(group, key=lambda entry: entry[0].name):
             parsed = parse_frontmatter(text)
-            # `plan`区分は、廃止した計画ファイル付きの型で保存された終了済み項目を表示で見分けるための読取互換である。
             plan_file = parsed[0].get("plan_file") if parsed is not None else None
             item_kind = "frontmatter-broken" if parsed is None else "plan" if isinstance(plan_file, str) else "normal"
             state_readiness = _state_readiness(state, path.name, readiness)
@@ -238,7 +232,6 @@ def print_entries(
 
 
 def _json_text(value: object) -> str | None:
-    """保存値を文字列のまま返す。YAMLが日時へ解釈した値はISO 8601へ戻す。  pyfltr: allow-comment"""
     if value is None:
         return None
     return value.isoformat() if isinstance(value, datetime.datetime) else str(value)
@@ -335,7 +328,6 @@ def _staleness_paths(private_notes: pathlib.Path, filenames: list[str]) -> dict[
 
 
 def _validate_named_staleness_options(args: argparse.Namespace) -> None:
-    """指定名照会で使わない一覧条件を同期前に拒む。"""
     if (
         any(
             getattr(args, option, None)
@@ -416,7 +408,6 @@ def _filter_dates(
 
 
 def refresh(private_notes: pathlib.Path, *, skip_pull: bool, force_pull: bool) -> None:
-    """一覧を読む前に、private-notesの取得と着手の所有の照合をする。  pyfltr: allow-comment"""
     background_sync.prepare_read(private_notes, skip=skip_pull, force=force_pull)
     if not skip_pull and (
         (reconciled := _lease.reconcile(private_notes, now=datetime.datetime.now(datetime.UTC), observer=_lease.observer()))
@@ -656,7 +647,6 @@ class ProgressWiSnapshot:
 
 def _sync_progress_notes(private_notes: pathlib.Path) -> None:
     _wi_sync.ensure_mutation_allowed(private_notes)
-    # 点検は操作を止めないよう待機を制限し、分岐時のrebaseと旧形式移行は通常の一覧へ任せる。  # pyfltr: allow-comment
     with _git_command.timeout_scope(8.0):
         if has_remote(private_notes):
             _wi_sync.run_git(["fetch"], private_notes, forward_error_output=False)
@@ -674,7 +664,6 @@ def _current_progress(
 ) -> ProgressWiSnapshot:
     if not private_notes.is_dir():
         raise ValueError("private-notesを読めない")
-    # 開始時集合が欠けても、現在の候補で作り直さない。  # pyfltr: allow-comment
     with contextlib.ExitStack() as stack:
         if sync:
             try:

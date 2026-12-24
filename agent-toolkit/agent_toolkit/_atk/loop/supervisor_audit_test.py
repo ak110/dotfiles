@@ -1,8 +1,3 @@
-"""スーパーバイザーが1時間ごとに監査役を独立した会話で起動し、返却を受けて破棄する振る舞い。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -59,7 +54,6 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     assert auditor in ops.stopped, "turnが終わった監査役の会話は破棄する"
     assert supervisor.state.audit_session is None
 
-    # 定期の仕事が単独で起こす期限を過ぎていると監査するため、実施を記録して期限前にする。  # pyfltr: allow-comment
     periodic.record(
         tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS
     )
@@ -128,7 +122,6 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     supervisor.step(received + supervisor_records.DELIVERY_DEADLINE_SECONDS - 1, "gen-1")
     assert not any("監査役" in text for _, text in ops.sent), "重要の印がない伝言は期限まで単独で起こさない"
     supervisor.step(received + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
-    # 監査の間隔では定期の仕事も期限を過ぎているため、実行中の会話へ先に定期の伝言が届く。  # pyfltr: allow-comment
     audited = [text for _, text in ops.sent if "監査役" in text]
     assert len(audited) == 1
     assert auditor not in audited[0], "監査役のturn終了を担当の終了として送らない"
@@ -242,7 +235,6 @@ def test_only_the_nothing_line_itself_makes_an_audit_quiet(tmp_path: pathlib.Pat
 
 
 def test_audit_waits_while_the_orchestrator_waits_for_the_usage_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """2026-12-10、5時間枠の解除待ちの間に監査役を4回起動し、全て同じ上限で失敗した。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     interval = supervisor_records.AUDIT_INTERVAL_SECONDS
     resets = NOW + interval + 600
@@ -265,10 +257,6 @@ def test_audit_waits_while_the_orchestrator_waits_for_the_usage_limit(tmp_path: 
 
 
 def test_audit_starts_while_only_due_periodic_jobs_keep_failing_to_arrive(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """伝言の積残が0件でも、定期の仕事が単独で起こす期限を過ぎたまま届かなければ、次の監査の間隔で起動する。
-
-    定期の仕事を記録済みで期限前なら、従来どおり起こしていない間は監査を省く。  pyfltr: allow-comment
-    """
     supervisor, orchestrator = _started(tmp_path, ops)
     supervisor.state.periodic_origin = NOW - 24 * 3600
     ops.replies = ["refused"] * 1000
@@ -301,7 +289,6 @@ def test_audit_is_skipped_when_periodic_jobs_are_recorded_and_nothing_was_woken(
 
 
 def _claude_rejected(supervisor: sv.Supervisor, payg: bool, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Claudeをサブスクリプションの週次上限で外した状態にし、従量課金の可否の照会を記録する。  pyfltr: allow-comment"""
     supervisor.state.rejected_engines["claude"] = NOW + 4 * 86400
     calls: list[tuple[str, str]] = []
 
@@ -326,10 +313,6 @@ def test_audit_tries_payg_only_where_the_orchestrator_would(
     rejected_payg: bool,
     expected: list[str] | None,
 ) -> None:
-    """2026-12-11、Claudeの週次枠が尽きた間、従量課金で動くオーケストレーターの監査役だけが毎回上限で失敗した。
-
-    pyfltr: allow-comment
-    """
     supervisor, _orchestrator = _started(tmp_path, ops)
     calls = _claude_rejected(supervisor, payg, monkeypatch)
     if rejected_payg:
@@ -344,7 +327,6 @@ def test_audit_tries_payg_only_where_the_orchestrator_would(
 
 
 def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> None:
-    """見限った鍵の照会は、受付に記録が無ければ新しい起動になり破棄されるため、従量課金を使わせない。  pyfltr: allow-comment"""
     supervisor, _orchestrator = _started(tmp_path, ops)
     _claude_rejected(supervisor, True, monkeypatch)
     ops.launch_results["audit:0"] = "unknown"
@@ -438,8 +420,6 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
 
 @pytest.mark.parametrize("claude_blocked,payg,expected", [(False, False, False), (True, False, True), (True, True, False)])
 def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_blocked, payg, expected):
-    """起動の順と可否は`launch_admission.evaluate`をそのまま使う。従量課金の巡もその結果に含む。  pyfltr: allow-comment"""
-    # 判定の層（`_agents_server`）は前の層の試験からimportできないため、口が読み込む判定から型を取る。  pyfltr: allow-comment
     launch_admission: typing.Any = launch_admission_port.admissions()
     backends = launch_admission.backends
 

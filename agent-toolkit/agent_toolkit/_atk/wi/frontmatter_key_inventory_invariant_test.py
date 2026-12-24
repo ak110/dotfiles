@@ -125,7 +125,7 @@ def _literal_metadata_keys(path: pathlib.Path) -> set[str]:
     return keys
 
 
-# test-copy-contract: 実装から抽出したWIキーに消費箇所と変更理由を求める。  # pyfltr: allow-comment
+# test-copy-contract: 実装から抽出したWIキーに消費箇所と変更理由を求める。
 @pytest.mark.cpu_limit(
     0.6,
     reason="全WI実装のASTを調べる。判定CPU秒はWI編集の保護を戻した後のCIで0.76〜0.78。係数1.4適用後の上限0.84秒を保つ",

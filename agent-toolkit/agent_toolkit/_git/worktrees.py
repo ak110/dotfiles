@@ -84,10 +84,9 @@ def _strip_git_suffix(value: str) -> str:
 
 
 def main_worktree_path(common_dir: str) -> pathlib.Path:
-    r"""`git rev-parse --git-common-dir`が返すGit形式の文字列から、主作業ツリーのパスを返す。
-
-    接尾辞の`/.git`はGit形式（区切り文字`/`）の文字列から除く。WindowsでPathへ変換してから文字列へ戻すと区切り文字が`\`になり、
-    `/.git`と一致しなくなって`.git`が残るためである。
+    r"""接尾辞の`/.git`はGit形式（区切り文字`/`）の文字列から除く。
+    WindowsでPathへ変換してから文字列へ戻すと区切り文字が`\`になり、`/.git`と一致しなくなって`.git`が残るためである。
+    pyfltr: allow-comment(外部制約)
     """
     return pathlib.Path(_strip_git_suffix(common_dir))
 

@@ -86,8 +86,6 @@ def _rows(directory: Path) -> list[dict[str, object]]:
 
 
 class _Submitted:
-    """起動の依頼を、実物と同じ場所へ書いてから指定の結果を返す。  pyfltr: allow-comment"""
-
     def __init__(self, directory: Path, launch: supervisor_records.Launch) -> None:
         self.directory = directory
         self.launch = launch
@@ -204,7 +202,6 @@ def test_sweep_removes_expired_attempts_but_keeps_the_open_slot(tmp_path: Path) 
 
 @pytest.mark.parametrize("state", ["interrupted", "pending"])
 def test_older_slot_with_a_worker_or_an_undecided_launch_is_continued(tmp_path: Path, repo: Path, state: str) -> None:
-    """途中で止まった担当の検収と、後から始まりうる担当を、次の便の締切で捨てない。  pyfltr: allow-comment"""
     del repo
     cutoff = _NOW - 60 + 5 * 3600
     status = {"first": "failed"}
@@ -226,7 +223,6 @@ def test_older_slot_with_a_worker_or_an_undecided_launch_is_continued(tmp_path: 
 
 
 def test_a_worker_starting_after_a_long_queue_can_still_publish_the_slot(tmp_path: Path, repo: Path) -> None:
-    """起動が空きを待って期限より遅れても、始まった担当の試行番号と記録先が有効なままである。  pyfltr: allow-comment"""
     del repo
     ops = _Submitted(tmp_path, supervisor_records.Launch("pending"))
     waited = 3 * supervisor_records.LAUNCH_TIMEOUT_SECONDS
@@ -267,8 +263,6 @@ def test_reason_keeps_the_end_of_a_long_response(tmp_path: Path, repo: Path) -> 
 
 
 def _ending_publisher(directory: Path, progress: dict[str, str]) -> Mock:
-    """起動のたびに、中断の理由を書いて結果なしで終わる公開担当。  pyfltr: allow-comment"""
-
     def start(key: str, arguments: dict[str, dict[str, str]]) -> supervisor_records.Launch:
         base = Path(arguments["params"]["引き継ぎ記録先"]).parent
         assert base == directory / key

@@ -19,11 +19,6 @@ from agent_toolkit.atk_test import (
 
 
 class TestUwiMutationTargetRepoVerification:
-    """UWIのedit・adopt・rm: `--target-repo`指定時のfrontmatter一致検証を検証する。
-
-    テストの準備で書くfrontmatterの`target_repo`は`github.com/example/foo`（`_write_uwi_file`で指定を省いた場合の値）。
-    """
-
     def test_uwi_edit_mismatch_exits_2(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -112,7 +107,6 @@ def test_uwi_list_filters_answers_and_honors_sync_option(
     capsys: pytest.CaptureFixture[str],
     skip_pull: bool,
 ) -> None:
-    """回答済みUWIとAWIを除外し、同期省略時も同じ未回答本文を表示する。"""
     notes = _setup_notes(tmp_path)
     _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="q1", answer="")
     _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-002.md", question="q2", answer="回答あり\n")
@@ -157,7 +151,6 @@ class TestUwiEdit:
             return subprocess.CompletedProcess(cmd, 0)
 
         monkeypatch.setattr(subprocess, "run", run)
-        # 本文の編集で問いを変えられるのは旧形式のUWIだけのため、旧形式の未回答の質問で確かめる。  # pyfltr: allow-comment
         path = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md")
         path.write_text(
             "---\ntarget_repo: github.com/example/myrepo\ntype: uwi\nstate: inbox\nsource: agent\n"
@@ -191,7 +184,6 @@ class TestUwiEdit:
             atk.main(["wi", "show", filename, "--skip-pull"], home=tmp_path)
         assert shown.value.code == 0
         shown_text = capsys.readouterr().out
-        # スレッド形式の本文は表題から始まる。表示した本文をそのまま渡しても投稿は書き換わらない。  # pyfltr: allow-comment
         question_body = shown_text[shown_text.index("\n# ") + 1 :]
         with pytest.raises(SystemExit) as edited:
             atk.main(["wi", "edit", filename, *_body_file_args(tmp_path, question_body)], home=tmp_path)

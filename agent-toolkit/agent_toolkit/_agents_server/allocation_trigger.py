@@ -1,5 +1,3 @@
-"""担当の起動を契機に、利用枠の期間配分の見直しを別のプロセスで始める。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import logging
@@ -15,11 +13,8 @@ _LOG = logging.getLogger(__name__)
 
 
 def enabled() -> bool:
-    """要求の呼出元に、期間配分の自動見直しを起動してよいかを返す。  pyfltr: allow-comment
-
-    保存先を隔離した呼出元（`AGENT_TOOLKIT_STORAGE_ROOT`）では、検証の要求にない自動の担当で
-    実ユーザーの利用枠を使わないよう既定で無効とし、明示指定がある時だけ有効にする。
-    管理サービス自身の環境は、起動時に`AGENT_TOOLKIT_`で始まる名前が除かれるため判定に使わない。
+    """管理サービス自身の環境は、起動時に`AGENT_TOOLKIT_`で始まる名前が除かれるため判定に使わない。
+    pyfltr: allow-comment(判断の理由)
     """
     environment = runtime_environment.environment()
     if environment.get(storage_locations.STORAGE_ROOT_ENV):
@@ -28,16 +23,11 @@ def enabled() -> bool:
 
 
 def after_start(caller: runtime_environment.CallerContext, role: str | None, root: pathlib.Path) -> None:
-    """担当の起動を受け付けた後、配分の材料が変わっていれば、別のプロセスで見直す。  pyfltr: allow-comment
-
-    見直しの成否は、起動した担当へ影響させない。
-    """
     if role in {f"{name}.subagent.md" for name in ROLES} or not enabled():
         return
     try:
         if not usage_control.review_due():
             return
-        # 見直しは、契機になった担当やオーケストレーターの仕事ではない。  # pyfltr: allow-comment
         environment = caller_credentials.without_agent(caller.environment)
         environment.pop(delegated_session.RERUN_CALLER, None)
         if caller.parent_settings is not None:

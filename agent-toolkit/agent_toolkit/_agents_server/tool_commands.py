@@ -46,7 +46,6 @@ def build_parsers(sub: argparse._SubParsersAction) -> None:
         tool_arguments.add_flags(parser, _ARGUMENTS[tool])
         if tool in _BODY_TOOLS:
             parser.add_argument("--prompt-file", metavar="PATH", help="本文を保持するUTF-8のファイル。`-`は標準入力から読む。")
-        # process-loopと以前の版の手順は、引数をJSONで渡す。  # pyfltr: allow-comment
         parser.add_argument("--arguments", help=argparse.SUPPRESS)
         parser.add_argument("--arguments-file", type=pathlib.Path, help=argparse.SUPPRESS)
         parser.add_argument("--schema", action="store_true", help=argparse.SUPPRESS)
@@ -65,7 +64,6 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         arguments = {**arguments, "session_id": agents_db.seat(target) or target}
     conversation = delegated_session.current_conversation_session_id(environment)
     if tool == "send_message" and not arguments.get("delivery_id"):
-        # 呼出元の会話が分かれば、未確定の後の同じ宛先・本文の出し直しへ同じ配送IDを付ける。  # pyfltr: allow-comment
         reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
         arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
     if agents_db.is_agent_id(arguments.get("session_id")) and tool in {"send_message", "kill", "stop"}:
@@ -92,7 +90,6 @@ async def _run_tool(tool: str, arguments: Mapping[str, Any], environment: Mappin
 
 
 def _runner_call(tool: str, arguments: Mapping[str, Any]) -> int:
-    """呼出元の会話を求めずに操作する。引数の検査と誤りの本文は、MCPからの呼び出しと同じにする。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server.mcp_tools import mcp
 
     result = asyncio.run(mcp.call_local_tool(tool, arguments))
@@ -104,7 +101,6 @@ def _runner_call(tool: str, arguments: Mapping[str, Any]) -> int:
 
 
 def _load_arguments(args: argparse.Namespace, tool: str) -> dict[str, Any]:
-    """引数で渡された値と、JSONで渡された値を合わせる。両方にある値は引数を使う。  pyfltr: allow-comment"""
     given = tool_arguments.given(args, _ARGUMENTS[tool])
     if tool in _BODY_TOOLS and (source := args.prompt_file or ("-" if given.get("prompt") == "-" else None)) is not None:
         try:

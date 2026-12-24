@@ -1,8 +1,3 @@
-"""`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
-
-`run`・`status`・`snapshot`・`candidates`・`handoff`・`judgment`・`periodic-done`・`stop`を扱う。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -60,10 +55,6 @@ def _count_text(value: int | None) -> str:
 
 
 def print_throughput(private_notes: pathlib.Path, now: float) -> None:
-    """process-loop画面と同じ定義の採用件数を書く。
-
-    オーケストレーターと監査役が読む。  pyfltr: allow-comment
-    """
     from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
     counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
@@ -119,11 +110,8 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
     result: dict[str, Any] = {**data, "places": places}
     if args.at is None:
-        # 閉じたものを含む全WIを調べるため、保存済みの解析結果を使う。  pyfltr: allow-comment
         operations = wi_operations.Operations(private_notes, index_cache_path=entry_index.default_cache_path())
         result["repositories"] = process_loop_status.repositories(operations, now)
-        # 工程ごとの「新しい作業の起動」と「外れる候補」は、`atk config usage`と同じ結果を使う。  pyfltr: allow-comment
-        # 今の判定なので、集計時刻を指定した取得（`atk serve`の別の場所の画面）には付けない。  pyfltr: allow-comment
         result["stages"] = config_usage_view.stage_models_view()
     if not args.local:
         from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
@@ -177,7 +165,6 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
 
 
 def drain_line(directory: pathlib.Path, state: dict[str, Any]) -> str | None:
-    """終了待ちの間だけ、残りの担当の数と待っている理由を示す。  pyfltr: allow-comment"""
     view = drain.view(directory, state)
     return None if view is None else drain.line(view)
 
@@ -250,7 +237,6 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
 
 
 def stop_request_line(directory: pathlib.Path) -> str | None:
-    """`stop`を受け付けたまま、まだ止まっていないことを示す。  pyfltr: allow-comment"""
     try:
         at = display_time.format_display_time(json.loads((directory / "stop.json").read_text(encoding="utf-8"))["at"])
     except OSError, ValueError, KeyError, TypeError:
@@ -262,7 +248,6 @@ def stop_request_line(directory: pathlib.Path) -> str | None:
 
 
 def handoff_request_line(directory: pathlib.Path, state: dict[str, Any], *, supervised: bool = True) -> str | None:
-    """今のオーケストレーターが求めて、まだ成立していない交代を示す。  pyfltr: allow-comment"""
     try:
         request = json.loads((directory / "handoff.json").read_text(encoding="utf-8"))
         if request["session_id"] != state.get("orchestrator"):
@@ -311,10 +296,6 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path, *, supervi
 def orchestrator_line(
     state: dict[str, Any], status: str | None, usage_wait: str | None = None, *, supervised: bool = True
 ) -> str:
-    """オーケストレーターが動いているか、動いていなければ待っている理由と次に起動を試す時刻を1行で示す。  pyfltr: allow-comment
-
-    交代の途中や起動の待ちでは、記録上のオーケストレーターの会話が終わっていても後任はまだいない。
-    """
     orchestrator = state.get("orchestrator")
     name = f"{orchestrator}（第{state.get('generation', '?')}世代）" if orchestrator else "なし"
     waits = orchestrator_status.launch_waits(state)
@@ -351,10 +332,6 @@ def _own_session() -> str | None:
 
 
 def cmd_handoff(args: argparse.Namespace) -> int:
-    """オーケストレーターが自分の交代を求める。  pyfltr: allow-comment
-
-    引き継ぎをスーパーバイザーの記録へコピーし、オーケストレーターのturnの終了でスーパーバイザーが後任を起動する。
-    """
     directory = runner.root()
     state = state_file.current(directory, _own_session())
     if state is None:
@@ -490,7 +467,6 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
     if args.field == "report":
         now = datetime.datetime.now(datetime.UTC)
         checked = datetime.datetime.fromisoformat(args.checked_at) if args.checked_at else now
-        # 時差のない時刻はこのホストの時刻として読み、丸めて少し先になった時刻は今とする。  pyfltr: allow-comment
         checked = min(checked.astimezone(datetime.UTC), now)
         directory, session = runner.root(), _own_session()
         try:
@@ -548,10 +524,6 @@ def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_periodic_done(args: argparse.Namespace) -> int:
-    """オーケストレーターが済ませた定期の仕事を記録する。  pyfltr: allow-comment
-
-    コマンドで進める仕事はスーパーバイザーが記録するので受け付けない。スーパーバイザーはこの時刻から次の期日を数える。
-    """
     periodic.record(runner.root(), _own_session(), list(args.jobs), wi=args.wi)
     linked = f"、つないだWI: {args.wi}" if args.wi else ""
     outcome.report_success(
@@ -565,7 +537,6 @@ def build_snapshot_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_snapshot(args: argparse.Namespace) -> int:
-    """process-loopの処理量・滞留・レーン・負荷のスナップショットを出力する。  pyfltr: allow-comment"""
     data = snapshot.collect()
     print(snapshot.dumps_json(data) if args.json else snapshot.format_text(data))
     return 0
@@ -582,7 +553,6 @@ def build_candidates_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
-    """未割当の選定候補を、前回の判断とともに1件1行で出力する。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import listing  # noqa: PLC0415
 
     notes = wi_sync.ensure_environment(home)
@@ -622,7 +592,6 @@ def build_dotfiles_candidate_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_dotfiles_candidate(args: argparse.Namespace) -> int:
-    """自ホストのdotfilesの検収済み公開候補を選定して出力する。  pyfltr: allow-comment"""
     from agent_toolkit._atk.loop import dotfiles_update  # noqa: PLC0415
     from agent_toolkit._common import storage_locations  # noqa: PLC0415
 

@@ -170,7 +170,6 @@ def test_unknown_role_lists_only_roles_in_role_directory(plugin: pathlib.Path) -
 
 
 def test_parent_contract_resolves_in_role_directory(plugin: pathlib.Path) -> None:
-    """入力の拒否が案内する起動・受領契約は、役割文書と同じ置き場所から解決する。"""
     document = _place(plugin)
     contract = _place(
         plugin,

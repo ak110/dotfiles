@@ -20,16 +20,9 @@ MANDATORY_KINDS = frozenset(
         "escalation",
     }
 )
-"""評価を必須とする候補種別。
-
-`escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。
+"""`escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。
 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追跡できなかった。
-
-ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、
-前例の有無によらず評価を要し、除く条件は`agent-toolkit:review-session/SKILL.md`「一次選別」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention-and-ci.md`「害と費用の比べ方」に従う。
-参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、
-振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:review-session/SKILL.md`「報告の形」）。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -38,11 +31,9 @@ def is_mandatory(candidate: dict[str, Any]) -> bool:
 
 
 _SIMILAR_RECORD_KINDS = frozenset({"user-intervention", "wi-user-response"})
-"""過去の同種記録を添える候補種別。ユーザーの発話を本文に持つ種別に限る。"""
 
 
 _SIMILAR_SECTIONS = (QUOTATION_HEADING, "回答", "ユーザーコメント")
-"""過去の同種記録を探すWIの節。ユーザーの発話を逐語で保持する節に限り、エージェントが書いた本文との一致を除く。"""
 
 
 _SIMILAR_MIN_SENTENCE = 20
@@ -52,11 +43,10 @@ _SIMILAR_NGRAM = 5
 
 
 _SIMILAR_RATIO = 0.8
-"""過去の同種記録の一致条件。空白を除きNFKC正規化した20字以上の文の文字5-gramのうち8割以上を節の本文が含む場合に一致とする。
-
-過去の振り返りの`user-intervention`候補207件とprivate-notesの全WIで比べ、12字以上・6割以上の条件では
-スキル展開の定型文などの短い文が多数のWIへ一致した。20字以上・8割以上では、包含率9割5分未満の一致が
-同じ是正の言い換えと同じ環境のログに限られ、無関係な一致は観測されなかった。
+"""過去の振り返りの`user-intervention`候補207件とprivate-notesの全WIで比べ、12字以上・6割以上の条件ではスキル展開の定型
+文などの短い文が多数のWIへ一致した。
+20字以上・8割以上では、包含率9割5分未満の一致が同じ是正の言い換えと同じ環境のログに限られ、無関係な一致は観測
+されなかった。 pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -160,11 +150,6 @@ def _sentences(text: str) -> list[set[str]]:
 
 
 class _PastIndex:
-    """過去WIの節のn-gramの転置索引。候補ごとの照合は文のn-gramの出現先だけを数え、全節との総当たりをしない。
-
-    pyfltr: allow-comment
-    """
-
     def __init__(self, records: list[tuple[str, str, str, list[set[str]]]]) -> None:
         self.records = records
         self.postings: dict[str, list[tuple[int, int]]] = collections.defaultdict(list)

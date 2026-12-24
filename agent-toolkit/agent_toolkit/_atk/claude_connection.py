@@ -1,12 +1,3 @@
-"""Claude会話の役割と利用可能な認証から、接続候補と隔離した環境を決める。  pyfltr: allow-comment
-
-接続はサブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別で、
-認証をホストの設定の種別別env項目、従量課金の許可と週次上限を`claude_payg_weekly_budget_usd`が持つ。
-使用順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、オーケストレーターは`subscription[,payg]`。
-週次枠が90%以上にひっ迫時はオーケストレーターで`payg`を先頭にする）。
-認証を設定していない環境は、親環境と通常の認証解決を引き継ぐ`inherit`接続だけを使う。
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -43,13 +34,11 @@ _API_AUTH_KEYS = (
     "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
     *settings.PROVIDER_ENV,
 )
-"""API接続のenvファイルが値を持つ必要がある、認証または接続方式の変数。"""
 
 CLI_CREDITS_EXCLUDED = (
     "APIクレジットはClaude CLIで起動する会話に使えないため、credits候補から除いた"
     "（APIクレジットの対象はClaude APIとClaude Agent SDK）"
 )
-"""`claude` CLIで起動する会話から`credits`を除いたことを示す診断。"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -92,7 +81,7 @@ def _api_env_file(kind: str) -> tuple[str | None, str | None]:
         values = {}
         reason = "アクセスできない、またはKEY=VALUE形式が不正"
     # 認証も接続方式も持たないファイル（空、コメントだけ、キーが空の値）では、API接続がサブスクリプションの認証を
-    # 隔離した上で認証に失敗するため、読めない場合と同じく候補から除く。
+    # 隔離した上で認証に失敗するため、読めない場合と同じく候補から除く。 pyfltr: allow-comment(判断の理由)
     if any(values.get(name) for name in _API_AUTH_KEYS):
         return path, None
     return None, next_action.with_next_action(
@@ -102,7 +91,6 @@ def _api_env_file(kind: str) -> tuple[str | None, str | None]:
 
 
 def payg_configured() -> bool:
-    """週予算とは別に、従量課金の接続が設定済みかを返す。  pyfltr: allow-comment"""
     return managed() and _api_env_file("payg")[0] is not None
 
 
@@ -115,7 +103,6 @@ def isolation_env_files() -> tuple[str, ...]:
 
 
 def observation_connection() -> Connection:
-    """起動の許可にかかわらず、追加課金の設定を読み取る認証環境だけを返す。  pyfltr: allow-comment"""
     if not config_resolution.connections_configured("claude"):
         return Connection("inherit")
     return Connection("subscription", isolation_env_files=isolation_env_files())
@@ -178,7 +165,6 @@ def candidates(
             diagnostics.append(
                 f"payg: 今週の推定使用額(${budget.used_usd:.2f})が上限(${budget.budget_usd:.2f})に達しているため除外"
             )
-    # サブスクリプションの起動環境からは、設定したAPI環境ファイルが与える変数も除く。
     isolation = isolation_env_files()
     connections: list[Connection] = []
     for kind in order:

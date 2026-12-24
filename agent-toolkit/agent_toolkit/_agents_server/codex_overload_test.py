@@ -1,5 +1,3 @@
-"""Codexのoverloadを検証する。"""
-
 from __future__ import annotations
 
 import pathlib
@@ -11,8 +9,6 @@ from agent_toolkit._agents_server import resume_waits, state
 from agent_toolkit._testing.agents_server_support import FakeCodexClient
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _overloaded_turn
 
-# backendの内部境界を直接検証する。
-
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
 
@@ -20,7 +16,6 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 async def test_overloaded_turn_after_availability_check_holds_result_and_reports_wait(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """可用性確認を過ぎた後の過負荷は失敗を公開せず保留し、待機中の状態を`api_error`で示す。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1", turn_seq=1)
     session.availability_checked = True
     client = FakeCodexClient()
@@ -66,7 +61,6 @@ async def test_overloaded_reply_turn_is_held_even_before_flag(tmp_path: pathlib.
 async def test_turn_outside_overload_resume_is_published_as_failed(
     tmp_path: pathlib.Path, availability_checked: bool, error_info: str, resume_count: int
 ) -> None:
-    """起動確認前の過負荷、他の可用性失敗、上限到達後の過負荷は現行どおり失敗として公開する。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1", turn_seq=1)
     session.availability_checked = availability_checked
     for _ in range(resume_count):
@@ -99,7 +93,6 @@ async def test_non_overload_completion_ends_overload_chain(tmp_path: pathlib.Pat
 
 @pytest.mark.asyncio
 async def test_kill_during_overload_wait_publishes_last_failure_without_new_turn(tmp_path: pathlib.Path) -> None:
-    """待機中の`kill`は新しいturnを始めず、保留した最後の失敗でsessionを終了する。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1", turn_seq=1)
     session.availability_checked = True
     async with _InspectableAppServerManager({session.session_id: session}) as manager:
@@ -120,7 +113,6 @@ async def test_kill_during_overload_wait_publishes_last_failure_without_new_turn
 async def test_send_message_during_overload_wait_delivers_instruction_as_reply(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """待機中の委譲元の`send_message`は保留を確定し、その指示を同じsessionのreplyとして配送する。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1", turn_seq=1)
     session.availability_checked = True
     async with _InspectableAppServerManager({session.session_id: session}) as manager:

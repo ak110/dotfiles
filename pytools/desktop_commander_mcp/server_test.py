@@ -23,7 +23,6 @@ _TOKEN = "test-bearer"
 
 
 class _Gateway(http.server.ThreadingHTTPServer):
-    # supergatewayのセッションの扱い（初期化でIDを発行し、知らないIDへ404を返す）だけを再現する。  pyfltr: allow-comment
     daemon_threads = True
 
     def __init__(self) -> None:
@@ -107,7 +106,6 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
                 self._reply(202, None, session)
 
     def _reply_after_other_request(self, message: dict[str, object]) -> None:
-        # 上流のSDKは応答先を`id`だけで引き、後から来た同じ`id`の要求で上書きする。  pyfltr: allow-comment
         stream: queue.SimpleQueue[list[dict[str, object]]] = queue.SimpleQueue()
         self.gateway.streams[message["id"]] = stream
         self.gateway.both_waiting.wait()
@@ -302,7 +300,6 @@ def test_restarted_proxy_keeps_the_upstream_session(
     assert client.send("POST", session, call)[0] == 200
     restart_proxy()
     assert client.send("POST", session, call)[0] == 200
-    # 上流では再起動前の要求が実行中の場合があり、同じ値だと古い結果が新しい要求へ届く。  # pyfltr: allow-comment
     before, after = gateway.requests
     assert before["id"] != after["id"] and before["params"] != after["params"]
     status, other, body = client.send("POST", None, {"id": 2, "method": "initialize", "params": {}})
@@ -396,7 +393,6 @@ def test_failed_approval_keeps_the_form_and_tells_what_to_do(
     assert "wrong" not in page
     for name, value in fields.items():
         assert f'name="{name}" value="{value}"' in page
-    # 登録のない接続先は画面に出さない。  pyfltr: allow-comment
     assert approve("wrong", redirect_uri="https://evil.example/") == (403, '{"error": "access_denied"}')
     for _ in range(server.AUTH_FAIL_MAX):
         approve("wrong")

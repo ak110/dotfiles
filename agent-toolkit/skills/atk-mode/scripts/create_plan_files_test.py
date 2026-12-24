@@ -54,7 +54,6 @@ def test_created_date_survives_edit_save_checkout_and_resave(
     saved_month: str,
     recorded_date: str,
 ) -> None:
-    """命名と同時に確定した日付を、月年跨ぎの編集と取得後にも保持する。"""
     _fix_creation_clock(monkeypatch, clock)
     source = _source(repo, tmp_path)
     home = tmp_path / "home"
@@ -183,7 +182,6 @@ def test_cli_accepts_bom_source_and_preserves_bytes(
     capsys: pytest.CaptureFixture[str],
     bom: bool,
 ) -> None:
-    """BOMの有無によらず計画を作成・構造チェックでき、原稿と本文中の文字を保持する。"""
     source = _source(repo, tmp_path)
     content = source.read_text(encoding="utf-8").replace("対象の公開契約を更新する。", "対象の公開\ufeff契約を更新する。", 1)
     original = (("\ufeff" if bom else "") + content).encode("utf-8")

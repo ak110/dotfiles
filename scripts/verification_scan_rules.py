@@ -37,7 +37,6 @@ class Scan:
         if self.excluded_directories and any(part in self.excluded_directories for part in parent.split("/")):
             return False
         if self.module_entries:
-            # 任意の子ファイルの追加・削除で名前空間パッケージ用のディレクトリも増減しうる。 pyfltr: allow-comment
             return (name.endswith(".py") and name[:-3].isidentifier()) or any(part.isidentifier() for part in parent.split("/"))
         return (
             (not self.name_regex or re.fullmatch(self.name_regex, name) is not None)

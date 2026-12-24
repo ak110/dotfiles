@@ -42,7 +42,6 @@ def test_main_observes_early_pipe_read_without_changing_exit(
     script: str,
     candidate: str | None,
 ) -> None:
-    """候補を実行の失敗とみなさず、pyfltrの終了値をそのまま返す。"""
     monkeypatch.chdir(tmp_path)
     pathlib.Path("script.sh").write_text(script, encoding="utf-8")
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: f"/bin/{name}")
@@ -244,10 +243,8 @@ def test_integration_lints_importing_tests_but_runs_only_changed_tests(
     def targets(argv: list[str]) -> set[str]:
         return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
-    # lintはimportで選んだ試験まで広げ、pytestは変わった試験だけを実行する。  pyfltr: allow-comment
     lint = launched[0]
     assert {"ruff-format", "pytest", "arid", "ty"} <= set(lint[3].split(","))
-    # aridとtyは変更していないファイルとの関係を見るため、対象を渡さずに作業ツリー全体へかける。  pyfltr: allow-comment
     [whole_lint] = whole
     assert not targets(whole_lint)
     assert targets(lint) == {
@@ -269,11 +266,6 @@ def test_integration_lints_importing_tests_but_runs_only_changed_tests(
 def test_duplicate_with_unchanged_file_fails_static_checks(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
-    """変更したファイルと変更していないファイルの間の重複を、実際のaridで見つけて失敗にする。
-
-    09c5cdff5では、足した試験の11行が変更していない共通の補助と重複し、変更ファイルだけにかけたaridを通った。
-    pyfltr: allow-comment
-    """
     repo = _repository(tmp_path)
     body = "".join(f"    total = total * {index} + values[{index}]\n" for index in range(12))
     function = "def {}(values):\n    total = 0\n" + body + "    return total\n"
@@ -294,7 +286,6 @@ def test_duplicate_with_unchanged_file_fails_static_checks(
             return actual_run(args, check=kwargs.pop("check", False), **kwargs)
         if "arid" in args[3].split(","):
             return subprocess.CompletedProcess(args, 0)
-        # pyfltrは対象が無ければ作業ツリー全体を渡す。aridだけを実物で実行する。  pyfltr: allow-comment
         targets = [path for path in args if path.startswith(str(repo))] or ["."]
         result = actual_run([str(arid), *targets], cwd=repo, capture_output=True, text=True, check=False)
         outputs.append(result.stdout)
@@ -341,11 +332,9 @@ def test_integration_runs_marker_deselected_tests_separately(
         return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
     if collection == "error":
-        # 収集できない時は判定をpyfltrのpytestへ任せ、lintの後のpytestへ全ファイルを渡す。  pyfltr: allow-comment
         lint, tests, marked = launched
         assert "pytest" in lint[3].split(",") and "pytest" not in tests[3].split(",")
         assert targets(lint) == targets(tests) == set(files)
-        # 印を持ちうるファイルだけを収集するため、壊れた試験は印の試験の選定を妨げない。  pyfltr: allow-comment
         assert targets(marked) == {"browser_only_test.py", "mixed_test.py"}
         return
     lint, tests, marked = launched
@@ -353,7 +342,6 @@ def test_integration_runs_marker_deselected_tests_separately(
     assert targets(lint) == set(files)
     assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
     assert targets(tests) == {"mixed_test.py", "empty_test.py"}
-    # 変わった画面試験は、既定の-mで外れる分を印を含めた3回目のpytestで実行する。  pyfltr: allow-comment
     assert targets(marked) == {"browser_only_test.py", "mixed_test.py"}
 
 
@@ -400,7 +388,6 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
     (repo / "core.py").write_text("x = 2\n", encoding="utf-8")
     (repo / "pkg" / "core.py").write_text("y = 2\n", encoding="utf-8")
-    # 変わった試験は、補助を経て選ばれる試験でも印付きの試験を含めて実行する。  pyfltr: allow-comment
     for name in ("via_support_test.py", "browser_direct_test.py", "browser_support_test.py"):
         (repo / name).write_text(files[name] + "\n# 変更\n", encoding="utf-8")
     commit_all(repo, "change")
@@ -425,7 +412,6 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         "live_test.py",
     }
     assert targets(lint) == {"core.py", "pkg/core.py", *selected}
-    # importで選んだが変わっていない試験は、pytestにも印付きの試験にも渡さない（push後のCIが実行する）。  pyfltr: allow-comment
     assert targets(tests) == {"via_support_test.py"}
     assert targets(marked) == {"browser_direct_test.py", "browser_support_test.py"}
     assert marked_env is not None and '"-m=(browser or perf_controls) and not live_agents"' in marked_env["PYTEST_ADDOPTS"]
@@ -456,7 +442,6 @@ def test_integration_runs_always_target_tests_even_when_unchanged(
 
     changed = [str(repo / "src" / "a.py"), str(repo / "src" / "a_test.py")]
     if invariant == "selected":
-        # 常時対象の試験が選ばれれば、lintの後のpytestで常時対象の追加をpyfltrに任せる。  pyfltr: allow-comment
         lint, tests = launched
         assert "pytest" in lint[3].split(",") and "--no-always-targets" in lint
         assert "pytest" not in tests[3].split(",") and "--no-always-targets" not in tests
@@ -533,7 +518,6 @@ def test_integration_gives_pytest_the_integration_timeout_unless_configured(
 
 
 def test_claude_plugin_validate_targets_include_hooks_dts_and_script_resolves_manifest(tmp_path: pathlib.Path) -> None:
-    """hooks/*.d.tsがclaude-plugin-validateの対象に含まれ、validateスクリプトがplugin.jsonへ解決する。  pyfltr: allow-comment"""
     repo_root = pathlib.Path(__file__).resolve().parent.parent
     config = pyfltr_precommit.load_config(config_dir=repo_root)
     plugin_validate = config.commands["claude-plugin-validate"]
@@ -570,7 +554,6 @@ def test_claude_plugin_validate_targets_include_hooks_dts_and_script_resolves_ma
 def test_child_environments_drop_a_distribution_pythonpath(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, build: Callable[[], dict[str, str]]
 ) -> None:
-    """会話のシェルに残った配布物の`PYTHONPATH`で、検査とpytestが配布物の`agent_toolkit`を読まない。  pyfltr: allow-comment"""
     distribution = tmp_path / "plugin-input" / "agent-toolkit"
     (distribution / "agent_toolkit").mkdir(parents=True)
     (distribution / "agent_toolkit/__init__.py").write_text("", encoding="utf-8")
@@ -585,7 +568,6 @@ def test_child_environments_drop_a_distribution_pythonpath(
 
 
 def test_repository_always_targets_include_invariants_result_kinds_and_hook_budgets() -> None:
-    """入口やhookの実装だけが変わっても、結果区分と読込・出力の上限を統合前に検査する。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).resolve().parent.parent
     patterns = load_config(config_dir=root).values["pytest-always-targets"]
     toolkit = root / "agent-toolkit" / "agent_toolkit"

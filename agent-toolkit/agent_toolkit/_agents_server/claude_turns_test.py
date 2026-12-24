@@ -88,7 +88,6 @@ def _unchecked_message(body: str | None, **changes: object) -> ResultMessage:
 
 
 def test_unchecked_actions_do_not_fail_a_delivered_result(tmp_path: pathlib.Path) -> None:
-    """返却を出し終えた担当の結果を届け、実行されなかった呼び出しがあることも読める。  pyfltr: allow-comment"""
     body = "状態: completed\n結果: 完了した"
     values = ClaudeTurns._result_values(_session(), _unchecked_message(body))  # noqa: SLF001
     assert (values["status"], values["agent_message"]) == ("completed", body)
@@ -115,7 +114,6 @@ def test_unchecked_actions_do_not_fail_a_delivered_result(tmp_path: pathlib.Path
 )
 def test_other_failures_with_unchecked_actions_stay_failed(message: ResultMessage) -> None:
     session = _session()
-    # 途中の発話が残っていても、返却を出したとは扱わない。  # pyfltr: allow-comment
     session.agent_message = "途中の発話"
     assert ClaudeTurns._result_values(session, message)["status"] == "failed"  # noqa: SLF001
 

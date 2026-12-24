@@ -1,5 +1,3 @@
-"""委譲先へ渡す起動の本文を`skills/delegate/references/subagent.md`から切り出し、起動条件ごとに組み立てる。"""
-
 from __future__ import annotations
 
 import functools
@@ -24,13 +22,13 @@ from agent_toolkit._common import (
 
 # ベース指示の公開入力契約と再検証はdocs/development/audit-records.mdの
 # 「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日」にある。
+# pyfltr: allow-comment(判断の理由)
 
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
-"""全modeと全backendの起動の本文の原本。見出しと標識で節を切り出す。"""
 
 
 NOTICE_HEADING = message_format.DELEGATE_NOTICE_HEADING
@@ -67,7 +65,6 @@ EXPLORE_CAPABILITIES = (
     "起動の通知が示す自分の起動依頼と作業契約、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない。"
     "実行環境が管理するキャッシュ・状態・保存出力はこの変更禁止対象と区別する。"
 )
-"""探索の起動の本文へ「探索」の節に続けて加える、読取の手段と完遂の条件。"""
 
 
 NORMATIVE_SOURCE = "agent-toolkit"
@@ -78,7 +75,6 @@ def _normative(body: str, *, kind: str) -> str:
 
 
 def _missing(what: str) -> session_errors.ActionableRuntimeError:
-    """原本の欠落を、空の本文で起動する代わりに起動の失敗として返す。"""
     return session_errors.ActionableRuntimeError(
         f"起動の本文の原本`{SUBAGENT_PLAYBOOK}`に{what}",
         next_action="原本の見出しと標識を直すか、agent-toolkitの配布物を更新してから起動し直す",
@@ -151,12 +147,10 @@ def base_instructions() -> str:
 
 
 def _hard_constraints() -> str:
-    """役割によらず全modeへ渡す硬い制約の節を、見出しごと返す。"""
     return f"## {CONSTRAINTS_HEADING}\n\n{_body(2, CONSTRAINTS_HEADING)}"
 
 
 def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
-    """軽量起動では「委譲時の厳守事項」から「作業対象と認可」だけを渡す。  pyfltr: allow-comment"""
     if kind == "delegate":
         notice = _section(2, IMMEDIATE_NOTICE_HEADING)
         claude_agent = _section(3, CLAUDE_AGENT_NOTICE_HEADING, within=notice)
@@ -183,10 +177,6 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
 
 
 def auto_resume_notice() -> str:
-    """同じsessionの自動再開を実際に行うbackend（ClaudeとCodex）だけが起動時の指示へ加える本文。
-
-    自動再開は、backendが子の起動結果を追跡集合へ接続していることで成立する。
-    """
     return _normative(_role_body(AUTO_RESUME_HEADING), kind="auto-resume")
 
 
@@ -198,8 +188,6 @@ ADVICE_REQUEST_NOTICE = _normative(
 )
 
 
-# Antigravity backendはイベントから子の起動結果を追跡集合へ登録しないため、子の終了による自動再開を保証できない。
-# 自動再開の能力を伝える代わりに、backendを問わず成立する公開待機で同じ実行中に結果を回収させる。
 PUBLIC_WAIT_NOTICE = _normative(
     "この実行環境では、委譲先の終了後に同じセッションが自動再開される保証は無い。\n"
     "`agents_server`で起動した委譲先の結果は、ターンを終える前に`atk agents wait`で回収する。"
@@ -216,10 +204,6 @@ PUBLIC_WAIT_NOTICE = _normative(
 FOCUSED_READING_ROLES = frozenset(
     {"add-wi", "process-loop-audit", "reader-fit-review", "uwi-question-review", "wi-draft-review"}
 )
-"""記録と文書を読むだけの役割。  pyfltr: allow-comment
-
-コードを書く・確かめる`exec`と`exec-review`は、文の出所の案内が勧めていないので含めない。
-"""
 
 
 FOCUSED_READING_NOTICE = (
@@ -227,10 +211,11 @@ FOCUSED_READING_NOTICE = (
     "Widen only if the first look misses. The reader sees only your final answer, not your research, "
     "so anything you found and left out is lost to them."
 )
-"""効果を比べた文面そのものを使うため、原文の英語のまま渡す。  pyfltr: allow-comment
+"""効果を比べた文面そのものを使うため、原文の英語のまま渡す。
 
 観測と再検証はdocs/development/audit-records-agents-server.mdの
 「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日」にある。
+pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -244,9 +229,10 @@ LIGHTWEIGHT_LAUNCH_KINDS = frozenset({"explore", "shell", "write"})
 
 
 def python_runtime_instructions() -> str:
-    """プロジェクト文書を省くCodex・Claudeの軽量起動へ、実在するPythonの起動部分を渡す。  pyfltr: allow-comment
+    """プロジェクト文書を省くCodex・Claudeの軽量起動へ、実在するPythonの起動部分を渡す。
 
     固定の`python`やLinuxの名前を使える前提を置かない。alias・パッケージ・wrapperの新設は、ホストの永続状態と管理対象を増やすため採らない。
+    pyfltr: allow-comment(判断の理由)
     """
     executable = str(pathlib.Path(sys.executable).absolute())
     if not pathlib.Path(executable).is_file():
@@ -270,10 +256,10 @@ def cli_runtime_instructions(plugin_root: pathlib.Path) -> str:
 
 
 _READING_BYTES = 24_000
-"""Codexの1回の取得で全文が届く区間の目安（改行込み）。既定の出力上限に余裕を持たせた値。  pyfltr: allow-comment
+"""Codexの1回の取得で全文が届く区間の目安（改行込み）。既定の出力上限に余裕を持たせた値。
 
 1行でこれを超える資料と、版を確かめられない配布物には区間を示さず、通常の取得手順に任せる。
-全文の一律配送や役割ごとの固定行番号は、不要な読込と版のずれを生むため採らない。
+全文の一律配送や役割ごとの固定行番号は、不要な読込と版のずれを生むため採らない。 pyfltr: allow-comment(判断の理由)
 """
 
 
@@ -296,7 +282,9 @@ def _reading_ends(path: pathlib.Path) -> list[int]:
 
 @functools.lru_cache(maxsize=8)
 def _reading_ranges(root: pathlib.Path, _version: str) -> str:
-    """実体のパスと版の組で直近8件だけを覚え、起動ごとの本文走査と世代交代による記憶の増加を避ける。  pyfltr: allow-comment"""
+    """実体のパスと版の組で直近8件だけを覚え、起動ごとの本文走査と世代交代による記憶の増加を避ける。
+    pyfltr: allow-comment(判断の理由)
+    """
     entries = []
     for path in sorted((root / "skills").glob("*/SKILL.md")):
         ends = _reading_ends(path)
@@ -358,15 +346,16 @@ def plugin_resource_instructions(
     if not toolkit_root.is_dir() or not (toolkit_root / "skills").is_dir():
         raise plugin_roots.PluginRootError(f"agent-toolkitの実在するskillsを確認できません: {toolkit_root}")
     basics_root = plugin_roots.resolve_plugin_root("agent-basics", toolkit_root, host, project)
-    # Claude以外はbackendが保持済みtoolkit rootを既に案内する。
     toolkit_notice = f"agent-toolkit plugin root: {toolkit_root}\n" if host == "claude" else ""
     completion = "\n\n" + CODEX_COMPLETION_GUIDANCE if starting and host == "codex" else ""
     if starting and host == "codex" and launch_kind == "delegate":
         completion += "\n\n" + _reading_notice(toolkit_root, basics_root)
-    # CodexとAntigravityは`.claude/skills/`を自動で読まない。ClaudeとOpenCodeは自分で見つける。  pyfltr: allow-comment
+    # CodexとAntigravityは`.claude/skills/`を自動で読まない。ClaudeとOpenCodeは自分で見つける。
+    # pyfltr: allow-comment(外部制約)
     if starting and host in {"codex", "agy"} and launch_kind == "delegate" and (skills := _project_skills_notice(project)):
         completion += "\n\n" + skills
-    # 送った依頼を読む処理は先頭がこの案内であることを前提にするため、別の要素にせず案内の先頭へ置く。  pyfltr: allow-comment
+    # 送った依頼を読む処理は先頭がこの案内であることを前提にするため、別の要素にせず案内の先頭へ置く。
+    # pyfltr: allow-comment(判断の理由)
     focused = f"{FOCUSED_READING_NOTICE}\n\n" if starting and _reads_focused(host, role_document) else ""
     resources = _normative(
         focused + toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root) + "\n"
@@ -391,7 +380,6 @@ def resource_prefix(
     launch_kind: LaunchKind = "delegate",
     role_document: pathlib.Path | None = None,
 ) -> ContextPrefix:
-    """委譲先の入力へ前置する案内は、送達の判定を経るようにこの関数からだけ組み立てる。  pyfltr: allow-comment"""
     text = plugin_resource_instructions(
         toolkit_root, host, project, starting=starting, launch_kind=launch_kind, role_document=role_document
     )
@@ -400,15 +388,6 @@ def resource_prefix(
 
 
 def caller_runtime_instructions(toolkit_root: pathlib.Path) -> str | None:
-    """委譲元の`atk`が委譲先のCLIと異なるバージョンのとき、委譲元の起動部分を伝える本文を返す。
-
-    受付中の管理サービスの世代は委譲元のCLIとバージョンが異なる場合がある。委譲元が自分のCLIでやり直す検査を
-    委譲先が別のバージョンのCLIで行うと結果が一致しないため、その検査に使う起動部分を伝える。
-    接続元CLIのバージョンを確認できないときも、委譲先のCLIの結果だけでは委譲元の合否を決めさせない。
-    委譲先から起動された接続は管理サービスと同じ配布物を案内されるため対象外とし、転送を介さない直接起動は
-    接続元と同じ配布物で動くため対象外とする。
-    pyfltr: allow-comment
-    """
     caller = runtime_environment.current()
     if caller is None or delegated_session.is_delegated(caller.environment):
         return None

@@ -133,7 +133,6 @@ function renderRows() {
   byId("page").textContent = (page + 1) + " / " + (maxPage + 1);
   byId("prev").disabled = page === 0; byId("next").disabled = page === maxPage;
 }
-// ソートは表示用だけに適用し、集計済みのルートと親子関係を変えない。
 report.nodes = [report.nodes[0], ...report.nodes.slice(1).sort((a,b) => (b.size || 0) - (a.size || 0))];
 byId("search").addEventListener("input", () => { page = 0; renderRows(); });
 byId("scope").addEventListener("change", () => { page = 0; renderRows(); });
@@ -152,7 +151,6 @@ function drawMap() {
   const map = byId("treemap"); map.replaceChildren();
   const files = report.nodes.filter(n => n.kind === "file" && n.size > 0);
   byId("map-empty").textContent = files.length ? "" : "容量を表示できる通常ファイルがない。空ディレクトリ・未取得パスは一覧を確認する。";
-  // slice-and-diceの二分割で、全ファイルへ重複のない面積を割り当てる。
   const stack = [{items: files, x: 0, y: 0, w: 100, h: 100}];
   while (stack.length) {
     const r = stack.pop(); if (!r.items.length) continue;

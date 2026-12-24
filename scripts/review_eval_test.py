@@ -102,7 +102,6 @@ def test_score_reports_missed_when_patterns_match_different_rows(tmp_path, monke
 
 
 def test_score_rejects_unknown_case(tmp_path, monkeypatch, capsys) -> None:
-    """評価セットに無い事例IDは失敗として終了し、理由を標準エラーへ出す。"""
     monkeypatch.setattr(review_eval, "CASES_PATH", _write_cases(tmp_path / "cases.json"))
     table = _prepared_table(tmp_path / "case.exec-review.tsv", [], capsys)
 

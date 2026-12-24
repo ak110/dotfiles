@@ -1,9 +1,3 @@
-"""`atk lane report`の報告のうち、所有登録とGitから決まる欄を補う。  pyfltr: allow-comment
-
-担当が書いた欄は変えない。
-レビュー済みHEAD・検証・要約は、未レビューの変更や未実施の検証を見つける照合に使うため補わない。
-"""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +11,7 @@ from agent_toolkit._plan.structure import is_agent_doc_target_file
 
 
 def filled(record: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
-    # 割当の照会は登録の写しを書き換えるため、照合に使う登録と分ける。  pyfltr: allow-comment
+    # 割当の照会は登録の写しを書き換えるため、照合に使う登録と分ける。 pyfltr: allow-comment(判断の理由)
     record = json.loads(json.dumps(record))
     result: dict[str, Any] = {"lane_id": record["lane"], **raw}
     if "head" not in result and (head := _lane_head(record)) is not None:
@@ -37,8 +31,7 @@ def filled(record: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
 
 def _lane_head(record: dict[str, Any]) -> str | None:
     """branchの先端で補うと、branchを外れた作業ツリーを見つける照合が効かないため、作業ツリーのHEADを使う。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     worktree = record.get("worktree")
     in_tree = isinstance(worktree, str) and pathlib.Path(worktree).is_dir()

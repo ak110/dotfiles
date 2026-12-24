@@ -59,8 +59,6 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
 class ManagerBase:
-    """担当の会話を動かす処理の土台。状態はメモリーにだけ持ち、保存は`runner`が担う。  pyfltr: allow-comment"""
-
     def __init__(
         self, *, launcher: str | None = None, root_session_id: str | None = None, log_directory: pathlib.Path | None = None
     ) -> None:
@@ -75,7 +73,6 @@ class ManagerBase:
         self._backends: dict[str, backends.Backend] = {}
         self._auto_resume_in_flight: set[str] = set()
         self._recovery_checks: dict[str, tuple[float, asyncio.Task[None]]] = {}
-        """解除待ちの会話ごとの、枠の回復を最後に確かめ始めた時刻と、その処理。  pyfltr: allow-comment"""
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
         self._active_sends: dict[str, set[asyncio.Task[Any]]] = {}
@@ -87,18 +84,15 @@ class ManagerBase:
         add_lifecycle_listener(self._cancel_expiry_on_start)
 
     def _cancel_retention_timer(self, session_id: str) -> None:
-        """再開・明示解放により不要になった期限通知を取り消す。"""
         timer = self._retention_timers.pop(session_id, None)
         if timer is not None:
             timer.cancel()
 
     def _cancel_expiry_on_start(self, session: SessionState, event: LifecycleEvent) -> None:
-        """同じsessionで次のturnを始めたら、旧turnの保持期限を取り消す。"""
         if event == "start" and self.sessions.get(session.session_id) is session:
             self._cancel_retention_timer(session.session_id)
 
     def _schedule_session_expiry(self, session: SessionState) -> None:
-        """終了の確定時に期限通知を登録し、ツール照会のないsessionも解放する。"""
         if self.sessions.get(session.session_id) is not session or session.retention_deadline is None:
             return
         self._cancel_retention_timer(session.session_id)
@@ -107,7 +101,6 @@ class ManagerBase:
         )
 
     def _expire_retained_session(self, session: SessionState) -> None:
-        """期限通知が指す同じ終了状態だけを解放し、再開後のturnを解放しない。"""
         if self.sessions.get(session.session_id) is not session:
             return
         if session.reply_start_pending:
@@ -123,14 +116,12 @@ class ManagerBase:
         self._expire_session(session.session_id)
 
     def _finish_resource_release(self, session_id: str, task: asyncio.Task[None]) -> None:
-        """解放taskの失敗を記録し、成功済みのtaskを保持しない。"""
         if not task.cancelled() and (error := task.exception()) is not None:
             _LOG.error("保持期限に到達したsessionの資源解放に失敗しました: %s", error, exc_info=error)
         elif self._resource_release_tasks.get(session_id) is task:
             del self._resource_release_tasks[session_id]
 
     async def _wait_for_resource_release(self, session_id: str) -> None:
-        """期限解放が進行中なら完了を待ち、再開したthreadを遅れて解放する競合を防ぐ。"""
         task = self._resource_release_tasks.get(session_id)
         if task is not None:
             try:
@@ -156,12 +147,10 @@ class ManagerBase:
 
     @staticmethod
     def _unavailable_reason(session: SessionState) -> str | None:
-        """終了したsessionがengineの可用性を理由に失敗した場合、その除外理由をengineのbackendから得る。"""
         backend_type = backends.backend_class(session.engine)
         return None if backend_type is None else backend_type.unavailable_reason(session)
 
     def _expire_session(self, session_id: str) -> None:
-        """期限に到達したsession本体を解放し、再開状態を保持する。  pyfltr: allow-comment"""
         self._cancel_retention_timer(session_id)
         session = self.sessions.pop(session_id, None)
         if session is not None:
@@ -181,7 +170,6 @@ class ManagerBase:
             if self.expired_sessions.get(session.session_id) is resume_state:
                 self.expired_sessions[session.session_id] = SessionResumeState.from_session(session)
         except BaseException:
-            # 解放に失敗したbackendを、閉じる時に再試行できる所有状態へ戻し、期限の自動再発火は抑える。  pyfltr: allow-comment
             if self.expired_sessions.get(session.session_id) is resume_state:
                 self.expired_sessions.pop(session.session_id)
                 session.retention_deadline = None
@@ -189,7 +177,6 @@ class ManagerBase:
             raise
 
     def launcher_session_id(self) -> str | None:
-        """起動する担当の委譲元の会話を返す。  pyfltr: allow-comment"""
         return self._launcher
 
     def launcher_model(self) -> tuple[str, str] | None:
@@ -207,7 +194,6 @@ class ManagerBase:
             return None
         engine = context["record_engine"]
         try:
-            # 数百MBになる記録を、起動のたびに全て読まない。最新のモデルは末尾の近くにある。  pyfltr: allow-comment
             for line in record_tail.lines_from_end(pathlib.Path(context["record_path"])):
                 entry = json.loads(line)
                 if isinstance(entry, dict) and (model := runtime_identity.observed_model(entry, engine)):
@@ -223,12 +209,9 @@ class ManagerBase:
         return None
 
     def _carry_over_unavailable_candidate(self, session: SessionState) -> None:
-        """可用性を理由に終了した候補を、同じ起動条件の次回へ引き継ぐ。
-
-        終了時の結果が確定した時点の通知として`SessionState.touch`から呼ぶ。
-        結果本文の受領、`stop`による破棄、保持期限切れのいずれの場合も記録を保存できるよう、
-        記録の契機を終了の確定点だけに置く。共有の通知先は全managerへ届くため、
-        自身が保持するsessionだけを記録の対象とする。
+        """終了時の結果が確定した時点の通知として`SessionState.touch`から呼ぶ。
+        結果本文の受領、`stop`による破棄、保持期限切れのいずれの場合も記録を保存できるよう、記録の契機を終了の確定点
+        だけに置く。 pyfltr: allow-comment(判断の理由)
         """
         if self.sessions.get(session.session_id) is not session:
             return
@@ -247,7 +230,6 @@ class ManagerBase:
             self._candidate_tasks.discard(task)
 
     async def _drain_candidate_records(self) -> None:
-        """保存失敗も呼出元へ渡し、観測済みのtaskを保持し続けない。"""
         tasks = tuple(self._candidate_tasks)
         try:
             if tasks:

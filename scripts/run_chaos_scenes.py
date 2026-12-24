@@ -1,4 +1,4 @@
-"""モデルを呼ばない担当でprocess-loop全体を動かし、障害と同時実行を重ねて守る条件を確かめる。  pyfltr: allow-comment
+"""モデルを呼ばない担当でprocess-loop全体を動かし、障害と同時実行を重ねて守る条件を確かめる。
 
 場面は`agent_toolkit/_testing/chaos_scenes.py`にある。1つずつ、普段の環境から切り離した保存先で実プロセスとして動かす。
 `--plugin`に別の版の`agent-toolkit`を渡すと、同じ場面をその版で動かす（担当ごとのプロセスで動く版に限る）。Linuxだけで動く。
@@ -39,7 +39,6 @@ def _run(name: str, scene: Callable[[chaos_world.World], str], plugin: pathlib.P
 
 
 def _stop(number: int, _frame: object) -> None:
-    """時間切れや停止で終わる時も、場面の後始末を通す。後始末の間は、次の停止を受け付けない。  pyfltr: allow-comment"""
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     sys.exit(128 + number)
 

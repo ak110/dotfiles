@@ -18,10 +18,6 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 def test_cli_show_with_delivery_id_returns_delivery_receipt(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`atk agents show <session_id> --delivery-id <id>`で配送結果を照会できる。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-show-cli")
     legacy_registry.publish(
@@ -42,10 +38,6 @@ def test_cli_show_with_delivery_id_returns_delivery_receipt(
 
 
 def test_hook_send_message_delivery_id_reuses_until_success(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """PreToolUse hookは未確定のsend_messageと同じ宛先・本文の再送へ同じdelivery_idを付け、成功後に解除する。
-
-    pyfltr: allow-comment
-    """
     monkeypatch.setenv("AGENT_TOOLKIT_STATE_DIR", str(tmp_path))
     session_id = "hook-parent-session"
     base_input = {"session_id": "child-1", "prompt": "テスト指示"}
@@ -69,10 +61,6 @@ def test_hook_send_message_delivery_id_reuses_until_success(tmp_path: pathlib.Pa
 def test_uncertain_start_created_session_appears_in_caller_agents_list(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """未確定で返ったstartが後で作った担当が、status未反映・alias未設定でも呼出元の`atk agents list`に出る。
-
-    pyfltr: allow-comment
-    """
     caller_session = "caller-uncertain-start"
     created_session = "d2239013-0000-4000-8000-000000000001"
     monkeypatch.setenv("AI_AGENT", "1")

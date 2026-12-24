@@ -75,7 +75,6 @@ async def test_isolated_client_rates_follow_known_series(monkeypatch: pytest.Mon
 
 
 def start_series(cwd: pathlib.Path, contract: pathlib.Path) -> list[tuple[str | None, dict[str, object]]]:
-    # 実記録の入力不正の上位（本文の欠落、labelの形式）と型の誤り・宣言外の引数を代表させる。 pyfltr: allow-comment
     explore = {"cwd": str(cwd), "role": "explore", "prompt": "調べる"}
     delegate = {"cwd": str(cwd), "whole_contract_path": str(contract)}
     return [
@@ -106,7 +105,6 @@ async def test_start_series_through_registered_entrance(monkeypatch: pytest.Monk
         for series, arguments in start_series(tmp_path, contract):
             await client.call(series, "start", arguments)
 
-    # 改善前（labelの正規化と種類分けの前）は初回成功率0.4・回復率2/3。 pyfltr: allow-comment
     assert [(attempt.result, attempt.input_error) for attempt in client.attempts] == [
         ("success", None),
         ("invalid_input", "missing_required"),

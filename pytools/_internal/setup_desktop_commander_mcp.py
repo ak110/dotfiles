@@ -1,10 +1,3 @@
-r"""DesktopCommanderBridgeとMcpAuthProxyの導入（Windows / 役割desktop_commander_mcpのホストのみ）。  pyfltr: allow-comment
-
-稼働中のプロセスはそのまま、次の起動先だけを準備した版へ更新する。
-新規登録したタスクは共通の再開へ渡す。無効設定と以前の停止の目印を保つ。
-役割を外したときだけ管理対象を停止し登録を消す。
-"""
-
 import base64
 import json
 import logging
@@ -33,7 +26,6 @@ BRIDGE_TASK = "DesktopCommanderBridge"
 PROXY_TASK = "McpAuthProxy"
 TASK_NAMES = (BRIDGE_TASK, PROXY_TASK)
 MODULE = "pytools.desktop_commander_mcp"
-# ユーザーだけが用意できる設定。トークン類（master_bearer・cookie_secret）はproxyが初回に生成する。  pyfltr: allow-comment
 REQUIRED_SETTINGS = ("public_host", "owner_code")
 _MIGRATION_SECRETS = ("master_bearer", "cookie_secret")
 _NEXT_ACTION = "問題を解消した後に`update-dotfiles`を再実行する。"
@@ -106,7 +98,6 @@ def _migration_notice(current: dict[str, dict[str, object]]) -> str | None:
     legacy = (pathlib.Path.home() / "services" / "mcp-auth-proxy").exists() or any(
         _legacy(name, task) for name, task in current.items()
     )
-    # 管理済みのホストでは、明示的に失効させたトークンの再生成を妨げない。  pyfltr: allow-comment
     imported = PROXY_TASK not in current and any((directory / name).exists() for name in (*_MIGRATION_SECRETS, "store.json"))
     if not legacy and not imported:
         return None
@@ -164,7 +155,6 @@ def _desired_tasks(
 
 
 def _definition(pythonw: pathlib.Path, arguments: list[str]) -> dict[str, object]:
-    """タスクの定義のうち、本工程が決めて比べる値。`_read_tasks`が同じ形で読む。  pyfltr: allow-comment"""
     return {
         "Owned": True,
         "Enabled": True,

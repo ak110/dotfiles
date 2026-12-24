@@ -22,7 +22,6 @@ def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, dict[s
 
 
 def lane_wi(lane_id: str = "lane-01") -> str:
-    """試験のレーンへ割り当てるWI。レーンごとに別のWIを使い、二重の割当として断られないようにする。  pyfltr: allow-comment"""
     _prefix, _separator, name = lane_id.partition("-")
     return f"{name}.md" if "-" in name else f"20261023-000000-{int(name):03}.md"
 
@@ -33,7 +32,6 @@ def _create_args(repo: pathlib.Path, lane_id: str = "lane-01", *wis: str) -> tup
 
 
 def assign_wis(record: dict[str, Any], *wis: str) -> None:
-    """登録の割当のWIを書き換え、統合の前に割当が変わった状態を作る。  pyfltr: allow-comment"""
     path = pathlib.Path(record["record_path"])
     stored = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps(dict(stored, wis=list(wis)), ensure_ascii=False), encoding="utf-8")
@@ -75,10 +73,6 @@ def _create(
 
 
 def hold_leases(monkeypatch: pytest.MonkeyPatch, held: dict[str, str | None]) -> dict[str, str | None]:
-    """割当のWIのprocessingの所有を差し替える。
-
-    `held`はWI名から所有を持つ会話IDへの対応で、返した辞書を書き換えると取得・解放を表せる。  pyfltr: allow-comment
-    """
     now = datetime.datetime.now(datetime.UTC)
 
     def current_leases(_private_notes: pathlib.Path, names: Any) -> dict[str, lease.Holder]:
@@ -93,7 +87,6 @@ def hold_leases(monkeypatch: pytest.MonkeyPatch, held: dict[str, str | None]) ->
 
 
 def allow_lanes(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
-    """レーン数の上限を与える。試験環境のprivate-notesは空で、算出値は1になる。  pyfltr: allow-comment"""
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_args, **_kwargs: limit)
 
 
@@ -102,7 +95,6 @@ def partially_integrated(
     wis: tuple[str, str] = ("20260101-000000-001.md", "20260101-000000-002.md"),
     **integration: str,
 ) -> pathlib.Path:
-    """登録を、先頭のWIだけ統合して最終化した割当（中断できる状態）にする。  pyfltr: allow-comment"""
     path = pathlib.Path(record["record_path"])
     stored = json.loads(path.read_text(encoding="utf-8"))
     stored.update(
@@ -115,7 +107,6 @@ def partially_integrated(
 
 
 def settle(record: dict[str, Any]) -> None:
-    """登録を、割当のWIを全て処置して最終化した状態にする。成果が統合先へ届いたかは記録しない。  pyfltr: allow-comment"""
     path = pathlib.Path(record["record_path"])
     stored = json.loads(path.read_text(encoding="utf-8"))
     stored.update(processed_wis=stored["wis"], integration={"phase": "finalized"})

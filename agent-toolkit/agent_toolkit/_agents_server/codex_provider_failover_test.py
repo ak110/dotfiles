@@ -1,5 +1,3 @@
-"""Codex接続先のfailoverを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,8 +20,6 @@ from agent_toolkit._testing.codex_provider_support import (
     fail_subscription,
     set_connections,
 )
-
-# 公開結果とRPCの内部状態を比較する。
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -80,7 +76,6 @@ async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monke
 async def test_manager_turn_start_failure_finishes_without_provider_details(
     monkeypatch, tmp_path, provider_environment, subscription
 ):
-    """RPC拒否を実監視から継続し、各API候補を一度だけ試して安全な終了を回収する。"""
     del provider_environment
     set_connections(monkeypatch, "subscription,payg")
     async with manager.AgentsServerManager() as root:
@@ -239,7 +234,6 @@ async def test_interrupt_during_provider_resume_prevents_turn(monkeypatch, tmp_p
 @pytest.mark.parametrize("failure_source", ["notification", "request"])
 @pytest.mark.asyncio
 async def test_provider_failover_result_collection(monkeypatch, tmp_path, provider_environment, caplog, failure_source):
-    """公開startとwaitが内部失敗を返さず、監視後の最終結果だけを回収する。"""
     del provider_environment
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
@@ -326,7 +320,6 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
 
 @pytest.mark.asyncio
 async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_path, provider_environment):
-    """上限失敗が孫の保留を解除せず、移行後の次turnも追跡を維持する。"""
     del provider_environment
     async with backend_with_client(monkeypatch, ProviderClient()) as backend:
         session = await backend.start("孫の結果を待つ作業", str(tmp_path))

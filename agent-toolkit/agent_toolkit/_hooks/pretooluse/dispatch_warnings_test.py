@@ -1,5 +1,3 @@
-"""dispatch_warningsの契約テスト。"""
-
 import pathlib
 import textwrap
 

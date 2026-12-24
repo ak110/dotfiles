@@ -68,7 +68,6 @@ def test_new_candidate_replaces_the_previous_one_of_the_same_worktree(
 
     monkeypatch.setattr(ci_candidate.wait_ci, "main", wait)
     assert ci_candidate.main([first]) == ci_candidate.wait_ci.EXIT_TIMEOUT
-    # 修正で履歴を書き換えた候補も、前の候補の子孫でなくても置き換える。  pyfltr: allow-comment
     (repository / "file").write_text("修正\n", encoding="utf-8")
     run_git(repository, "commit", "--all", "--amend", "--message", "修正した候補")
     second = run_git(repository, "rev-parse", "HEAD").stdout.strip()

@@ -1,8 +1,5 @@
-// 全画面は同じ文書に常駐し、各画面が登録する処理は初期化処理`init`だけとする。
 const screens = new Map();
 
-// 画面の初期化処理を登録する。画面のモジュールは文書の解析後、`DOMContentLoaded`より前に評価されるため、
-// 登録した全画面の`init`を`DOMContentLoaded`で実行する。
 export function registerScreen(name, screen) {
   screens.set(name, screen);
 }
@@ -19,7 +16,6 @@ function screenNameFromUrl(url) {
 }
 
 const lastScreenUrls = new Map();
-// 戻る・進むを断る時に戻す、表示中のURL。各画面が選択をURLへ残す時も、`history`を通じて追う。 pyfltr: allow-comment
 let currentUrl = location.href;
 for (const method of ["pushState", "replaceState"]) {
   const native = history[method].bind(history);
@@ -29,7 +25,7 @@ for (const method of ["pushState", "replaceState"]) {
   };
 }
 
-// 画面の本文へ操作位置を移す。読んでいた位置を保つため、スクロールはしない。 pyfltr: allow-comment
+// 読んでいた位置を保つため、スクロールはしない。 pyfltr: allow-comment(判断の理由)
 export function focusScreenContent(name) {
   const skip = document.getElementById(`screen-${name}`)?.querySelector("a.skip-content");
   if (skip) document.getElementById(skip.hash.slice(1))?.focus({preventScroll: true});
@@ -85,7 +81,6 @@ document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
   const tooltip = document.querySelector("[data-tooltip]:focus-visible, [data-tooltip]:hover");
   if (!tooltip || tooltip.hasAttribute("data-tooltip-dismissed")) return;
-  // ダイアログを閉じる・検索を消す動きも同じ1回で行わせるため、既定の動作は止めない。 pyfltr: allow-comment
   tooltip.setAttribute("data-tooltip-dismissed", "");
 });
 
@@ -98,7 +93,6 @@ function navigateTo(href) {
   showScreen(name, true);
 }
 
-// 各画面は閲覧だけのダイアログを閉じる。入力や操作の途中のダイアログが残れば通知の対象を開かずに断り、サービスワーカーが新しいウィンドウで開く。 pyfltr: allow-comment
 navigator.serviceWorker?.addEventListener("message", event => {
   if (event.data?.type !== "atk-open-notification-target") return;
   event.ports[0]?.postMessage({opened: openNotificationTarget(event.data.url)});
@@ -119,7 +113,6 @@ function openNotificationTarget(href) {
   return true;
 }
 
-// 開いているダイアログを上から順に、Escapeと同じ処理で閉じる。送信中などで閉じなければfalseを返す。 pyfltr: allow-comment
 function closeOpenDialogs() {
   for (const dialog of [...document.querySelectorAll("dialog[open]")].reverse()) {
     if (!dialog.open) continue;
@@ -129,7 +122,6 @@ function closeOpenDialogs() {
   return true;
 }
 
-// 特定の対象（会話・WIなど）を指すURLを、文書を読み直さずに開く。 pyfltr: allow-comment
 export function openScreenTarget(href) {
   const url = new URL(href, location.href);
   const name = screenNameFromUrl(url);
@@ -140,11 +132,9 @@ function showScreenTarget(url, name) {
   if (name !== document.body.dataset.screen) lastScreenUrls.set(document.body.dataset.screen, location.href);
   history.pushState({atkShell: true}, "", url.href);
   showScreen(name, true);
-  // 各画面はURLから表示対象を復元する処理を戻る・進むの操作に登録しているため、同じ処理で対象を開く。 pyfltr: allow-comment
   window.dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
 }
 
-// 各画面の処理より先に登録し、断った時は移動先の対象を開かせない。 pyfltr: allow-comment
 window.addEventListener("popstate", event => {
   const {href} = location;
   const {state} = history;
@@ -152,14 +142,12 @@ window.addEventListener("popstate", event => {
   const name = screenNameFromUrl(href);
   const hadDialog = document.querySelector("dialog[open]") !== null;
   const closed = closeOpenDialogs();
-  // 閉じる処理は今のURLから対象を外すことがあるため、移動先のURLへ戻す。 pyfltr: allow-comment
   if (location.href !== href) history.replaceState(state, "", href);
   if (!closed) {
     history.pushState({atkShell: true}, "", previousUrl);
     event.stopImmediatePropagation();
     return;
   }
-  // 同じ画面でダイアログを閉じた時は、閉じる処理が戻したフォーカスを保つ。 pyfltr: allow-comment
   showScreen(name, !hadDialog || name !== document.body.dataset.screen);
 });
 
@@ -183,7 +171,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     nav.append(picker);
   }
-  // 読み込めなかった画面は、押しても動かない操作を押せる見た目にしない。 pyfltr: allow-comment
   for (const name of screens.keys()) {
     for (const area of document.querySelectorAll(`#screen-${name} [data-starting]`)) {
       area.inert = false;

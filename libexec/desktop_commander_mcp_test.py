@@ -10,8 +10,6 @@ import pytest
 _POWERSHELL = shutil.which("powershell.exe") or shutil.which("pwsh")
 _HELPER = pathlib.Path(__file__).with_name("desktop_commander_mcp.ps1")
 
-# タスク2つのうちBridgeだけが動いており、その子孫（101→102→103）と無関係のプロセス（201）、  pyfltr: allow-comment
-# 親のPIDを再利用した後に生まれたのではない古いプロセス（104）、PIDを再利用された子孫（105）を並べる。  pyfltr: allow-comment
 _FIXTURE = r"""
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -144,7 +142,6 @@ def test_stop_kills_only_the_running_task_tree_and_leaves_marker(tmp_path: pathl
     stopped, log = _run(tmp_path, "Invoke-DesktopCommanderMcpStop")
     assert stopped == ["DesktopCommanderBridge"]
     assert log[0] == "stop-task DesktopCommanderBridge marker=True"
-    # 104は親より先に生まれた別のプロセス、105はPIDを再利用されたプロセス、201は無関係なため止めない。  pyfltr: allow-comment
     assert sorted(log[1:]) == ["kill 101", "kill 102", "kill 103"]
     assert _marker(tmp_path).is_file()
 

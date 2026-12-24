@@ -1,5 +1,3 @@
-"""待機CLIの共有期限と保持期間による上限を検証する。"""
-
 import contextlib
 import json
 import pathlib
@@ -39,7 +37,6 @@ def test_agents_wait_contention_uses_derived_deadline_and_preserves_results(
     wait_environment.mkdir(parents=True, exist_ok=True)
     result = wait_environment / "session-1.json"
     result.write_text(json.dumps({"status": "completed", "agent_message": "本文"}), encoding="utf-8")
-    # 委譲先の印（`AGENT_TOOLKIT_OWNER_SESSION`）があってもCLIの待機上限は縮めない。
     expected_limit = 270.0
     clock = [0.0]
     sleeps: list[float] = []
@@ -87,10 +84,6 @@ def test_agents_wait_shares_deadline_with_result_wait_and_added_target(
     capsys: pytest.CaptureFixture[str],
     contended: bool,
 ) -> None:
-    """取得途中の解放と動的対象追加があっても、結果待ちまで一回の期限で終了する。
-
-    開始から120秒を過ぎた結果待ちは、確認の周期を延ばす（`_poll_seconds`）。 pyfltr: allow-comment
-    """
     _set_ttl_environment(monkeypatch, {})
     monkeypatch.setattr(agents_wait.agents_wait_changes, "observe", lambda *_args, **_kwargs: contextlib.nullcontext())
     _write_own_status(wait_environment, [{"session_id": "session-1"}])
@@ -157,11 +150,6 @@ def test_wait_limit_follows_prompt_cache_ttl(
     expected_limit: float,
     _mcp_limit: float,
 ) -> None:
-    """CLIの待機上限は保持期間とホストの条件から導出され、到達時に終了コード3で戻る。
-
-    上限の定数を置き換えず、環境条件だけを切り替える。固定値へ戻ると、条件ごとの秒数で上限へ到達しない。
-    委譲先の印で240秒へ縮めると、長時間の背景待機が約4分ごとの終了と再発行を反復する。
-    """
     _set_ttl_environment(monkeypatch, environment)
 
     assert _observe_cli_wait_limit(monkeypatch, wait_environment, capsys, expected_limit) == expected_limit
@@ -172,5 +160,4 @@ def test_wait_limit_follows_prompt_cache_ttl(
     [(0.0, 1.0), (29.9, 1.0), (30.0, 2.0), (119.9, 2.0), (120.0, 5.0), (3000.0, 5.0)],
 )
 def test_poll_interval_grows_with_wait_duration(elapsed: float, expected: float) -> None:
-    """待機が長引くほど確認の周期を延ばし、最長でも5秒にとどめる。 pyfltr: allow-comment"""
     assert agents_wait._poll_seconds(elapsed) == expected

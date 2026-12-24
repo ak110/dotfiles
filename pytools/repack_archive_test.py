@@ -120,11 +120,6 @@ class TestPreflight:
         b = tmp_path / "foo.cbz"
         _make_zip(a, {"a.txt": b"a"})
         _make_zip(b, {"b.txt": b"b"})
-        # _preflight_check は副作用ゼロの事前検証フェーズとして設計されており、
-        # ValueError を伝播させて即座に中断する（_process_target が try/except で各件を
-        # キャッチして継続するのとは対照的な設計）。SystemExit(1) に統一しない理由は、
-        # preflight 失敗は「処理開始前の中断」であり CLI を使うエンドユーザーには未捕捉例外として
-        # スタックトレースを見せることが意図されているため。
         monkeypatch.setattr(sys, "argv", ["repack-archive", "--no-trash", str(a), str(b)])
         with pytest.raises(ValueError, match="出力 ZIP が衝突"):
             repack_archive.main()
@@ -356,7 +351,6 @@ class TestProcessArchive:
             ["--no-trash", "--config", str(config_yaml), str(archive)],
         )
         assert exit_code == 0
-        # 出力 ZIP は rename 適用後の stem
         assert (tmp_path / "bar.zip").exists()
         assert not (tmp_path / "foo.zip").exists()
 
@@ -500,7 +494,6 @@ class TestProcessDirectory:
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """フォルダ入力でも警告・失敗が無ければバックアップが send2trash に渡る。"""
         trashed: list[str] = []
         monkeypatch.setattr(
             "pytools.repack_archive.send2trash.send2trash",
@@ -519,7 +512,6 @@ class TestProcessDirectory:
 class TestIgnoredWrapperFallback:
     @staticmethod
     def _unconvertible_png() -> bytes:
-        # 巨大な寸法に対して画素データを欠くため、画像として認識されたうえで変換に失敗する。  # pyfltr: allow-comment
         def chunk(kind: bytes, payload: bytes) -> bytes:
             return struct.pack("!I", len(payload)) + kind + payload + struct.pack("!I", zlib.crc32(kind + payload))
 
@@ -604,7 +596,6 @@ class TestParallelTargets:
                 results: dict[int, object] = {}
                 for index, item in enumerate(items):
                     if not self.slots.acquire(blocking=False):
-                        # 空きが無い時点を試験へ知らせてから、先行の処理の終了を待つ。  # pyfltr: allow-comment
                         saturated.set()
                         assert self.slots.acquire(timeout=timeout)
 
@@ -617,7 +608,6 @@ class TestParallelTargets:
                     thread = threading.Thread(target=run)
                     self.threads.append(thread)
                     thread.start()
-                    # 処理の開始を確かめてから次の入力へ進み、観測を決定的にする。  # pyfltr: allow-comment
                     assert started[item.name].wait(timeout)
                 saturated.set()
                 for thread in self.threads:

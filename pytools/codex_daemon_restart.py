@@ -1,5 +1,3 @@
-"""Codexの管理daemonへの接続を判定し、接続がないときだけ再起動するCLI。 pyfltr: allow-comment"""
-
 import argparse
 import json
 import shutil
@@ -11,16 +9,11 @@ from agent_toolkit._common import json_lines
 
 from pytools._internal import codex_daemon_clients, codex_runtime, common
 
-# nativeのoperation lock最大375秒と停止猶予最大300秒に余裕を足す。  # pyfltr: allow-comment
 _RESTART_TIMEOUT = 720.0
 _POSTPONED = 2
 
 
 def main(argv: list[str] | None = None) -> int:
-    """判定結果を表示し、接続がなければ再起動する。 pyfltr: allow-comment
-
-    終了コードは、再起動した・不要・`--check`で接続なしが0、延期（接続あり・判定不能）が2、再起動の失敗が1。
-    """
     outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(

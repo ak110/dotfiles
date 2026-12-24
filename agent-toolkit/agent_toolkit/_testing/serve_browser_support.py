@@ -30,10 +30,6 @@ from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import browser_evidence
 
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
-# pyfltr: allow-comment 画面試験で今週の始まりから経過した時間。
-# pyfltr: allow-comment 使用率と週の経過率の比較（見込み・帯）が実行の曜日で変わらないよう固定する。
-# pyfltr: allow-comment 30時間（経過率約17.9%）は使用率10%と20%の間で見込みの有無が分かれる位置で、
-# pyfltr: allow-comment 実時計に頼った判定を毎回失敗させて気付かせる。
 SCREEN_WEEK_ELAPSED = datetime.timedelta(hours=30)
 
 
@@ -45,11 +41,6 @@ exit 255
 
 
 def guard_ssh(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """PATHの`ssh`を、引数を記録して失敗するだけの代わりへ置き換え、記録のパスを返す。  pyfltr: allow-comment
-
-    serveは常駐接続・集約の親接続・設定の取得など複数の経路で`ssh`を起動するため、
-    経路ごとの差し替えでは新しい経路が実ホストへ接続しうる。起動の層で一括して止める。
-    """
     if os.name != "posix":
         raise RuntimeError("ブラウザー検証のSSHの遮断はPOSIXだけで用意する")
     directory.mkdir(parents=True, exist_ok=True)
@@ -75,11 +66,6 @@ async def _hold_route(
 
 @contextlib.asynccontextmanager
 async def _hold_event_subscription(page: playwright.async_api.Page, path: str) -> AsyncGenerator[None]:
-    """画面を開く前から変更通知の購読を保留し、購読の確立による取り直しを要求の数え上げに混ぜない。  pyfltr: allow-comment
-
-    購読の合図が初期取得の待ちの上限より遅れると、画面は取りこぼしを防ぐため本文や詳細をもう一度取得する。
-    合図が間に合うかは負荷で変わるため、要求の回数を確かめる試験は数え終えるまで保留する。
-    """
     started, release = asyncio.Event(), asyncio.Event()
     await page.route(f"**{path}*", functools.partial(_hold_route, started=started, release=release))
     try:
@@ -89,8 +75,6 @@ async def _hold_event_subscription(page: playwright.async_api.Page, path: str) -
 
 
 class _CountedRoute:
-    """経路の差し替えの応答を委ね、受けた要求の数を数える。  pyfltr: allow-comment"""
-
     def __init__(self, respond: Callable[[playwright.async_api.Route], Awaitable[None]]) -> None:
         self.count = 0
         self._respond = respond
@@ -101,12 +85,6 @@ class _CountedRoute:
 
 
 async def _wait_read_retry(*attempts: Callable[[], int], count: int = 2) -> None:
-    """一時失敗した読み取りの読み直しが、差し替えの経路に届くまで待つ。  pyfltr: allow-comment
-
-    画面は一時失敗の後に1.5秒の間隔を空けて1回だけ読み直し、その失敗の後に表示を変える。
-    この間隔と2回の応答を`expect`の既定5秒に含めると、負荷で読み直しの送出が遅れた時に表示の前に打ち切られる。
-    読み直しの到達を条件に待ち、表示の確認には到達の後の描画だけを残す。
-    """
     while any(attempt() < count for attempt in attempts):
         await asyncio.sleep(0.02)
 
@@ -160,9 +138,8 @@ async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
 
 
 async def _wait_async_condition(page: playwright.async_api.Page, predicate: str, arg: Any = None) -> None:
-    """Promiseを返す判定関数が真になるまで待つ。画面の読み直しをまたいで待てる。  pyfltr: allow-comment
-
-    `wait_for_function`は返されたPromiseそのものを真とみなし、中の結果を確かめずに直ちに成功する。
+    """`wait_for_function`は返されたPromiseそのものを真とみなし、中の結果を確かめずに直ちに成功する。
+    pyfltr: allow-comment(外部制約)
     """
     async with asyncio.timeout(_ASYNC_CONDITION_TIMEOUT_SEC):
         while True:
@@ -179,10 +156,8 @@ async def _wait_async_condition(page: playwright.async_api.Page, predicate: str,
 async def _shown_notifications(
     source: playwright.async_api.Page | playwright.async_api.Worker, count: int = 1
 ) -> AsyncGenerator[None]:
-    """区間の終わりに、`source`（画面かService Worker）が通知を`count`件出し終えるまで待つ。  pyfltr: allow-comment
-
-    表示の途中に`getNotifications()`を繰り返し呼ぶと、Chromiumがその通知を失うことがある（2026-12-21に40件中25件）。
-    そのため通知の一覧では待たず、`showNotification`の完了を待つ。
+    """表示の途中に`getNotifications()`を繰り返し呼ぶと、Chromiumがその通知を失うことがある（2026-12-21に40件中25件）。
+    そのため通知の一覧では待たず、`showNotification`の完了を待つ。 pyfltr: allow-comment(外部制約)
     """
     await source.evaluate(
         """count => {
@@ -211,11 +186,6 @@ async def _shown_notifications(
 
 
 async def _wait_connected(page: playwright.async_api.Page) -> None:
-    """WIの画面が変更通知を受け取れる状態（`data-connected`）になるまで待つ。  pyfltr: allow-comment
-
-    購読の合図が遅れると、画面は一覧などを取り直した後に状態を変え、その時間は負荷で延びる。
-    上限は`wait_for_function`の既定（30秒）に任せ、止まった時は購読と要求の状態を示して原因を分けられるようにする。
-    """
     try:
         await page.wait_for_function("() => document.querySelector('#connection-status')?.dataset.connected === 'true'")
     except playwright.async_api.TimeoutError:
@@ -227,12 +197,6 @@ async def _wait_connected(page: playwright.async_api.Page) -> None:
 
 
 async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
-    """WIの画面の初期読み込みを、購読の合図が遅れたときの取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
-
-    画面は一覧を表示した後もこれらの取得を続け、一覧を描き直す。
-    接続の表示（`data-connected`）は取り直しの後に真になるが、取り直しが始める基準の取得は待たないため、
-    画面を開く前に`_observe_screen_requests`で要求を観測し、処理中の取得がなくなるまで待つ。
-    """
     await _wait_connected(page)
     await page.wait_for_function("() => window.__screenRequests.pending === 0")
 
@@ -256,8 +220,6 @@ class _BrowserMutation(wi_sync.Mutation):
 
 @dataclasses.dataclass(frozen=True)
 class _BrowserStorage(wi_sync.Storage):
-    """外部Gitとプロセス間ロックを使わず、試験内の更新を直列化する。"""
-
     lock: Any = dataclasses.field(default_factory=threading.RLock)
 
     @contextlib.contextmanager
@@ -270,8 +232,6 @@ class _BrowserStorage(wi_sync.Storage):
 
 
 class _BrowserOperations(wi_operations.Operations):
-    """製品の更新処理を通し、画面の待機制御と呼び出し記録を付加する。"""
-
     def __init__(self, private_notes: Path) -> None:
         super().__init__(private_notes, index_cache_path=None)
         self._storage = _BrowserStorage(local_only=True)
@@ -413,12 +373,8 @@ class _BrowserHarness:
 @contextlib.contextmanager
 def _held_port() -> Generator[tuple[socket.socket, int]]:
     """ポート0でbindしたソケットを試験の間保持し、ソケットと割り当てられたポートを返す。
-
     空きポートを調べて手放してからbindすると、その間に並列の他の試験が同じポートを取り、bindが失敗する。
-    サーバーへは`_bind_target`で複製を渡し、保持している間は他に同じポートを取らせない。
-    待ち受けはサーバーが始めるため、`_wait_for_server`の接続はサーバーの起動を示す。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
         held.bind(("127.0.0.1", 0))
@@ -426,7 +382,7 @@ def _held_port() -> Generator[tuple[socket.socket, int]]:
 
 
 def _bind_target(held: socket.socket) -> str:
-    """`app.run_task`へ渡すbindを返す。hypercornは渡した記述子を閉じるため、起動ごとに複製を渡す。  pyfltr: allow-comment"""
+    """hypercornは渡した記述子を閉じるため、起動ごとに複製を渡す。 pyfltr: allow-comment(外部制約)"""
     return f"fd://{held.dup().detach()}"
 
 
@@ -465,13 +421,6 @@ async def _browser_fixture(
 
 
 async def press_usage_refresh(page: playwright.async_api.Page) -> None:
-    """利用枠の「再取得」を、受け付けられる時に1回だけ押す。
-
-    画面は、最初の読み込みと、前の「再取得」が終わるまでの押下を受け付けない。
-    `click()`は、押せるかの確認と押下の間にその状態へ変わると、押下が失われたまま成功する。
-
-    pyfltr: allow-comment
-    """
     button = page.locator("#usage-refresh")
     while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
         await asyncio.sleep(0.02)
@@ -510,11 +459,6 @@ async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> 
 
 
 def _fix_payg_week(monkeypatch: pytest.MonkeyPatch) -> None:
-    """従量課金の週の境界を、現在時刻が週の始まりから`SCREEN_WEEK_ELAPSED`の位置になるようずらす。  pyfltr: allow-comment
-
-    週の長さは変えず境界だけを動かすため、引数の時刻から週を求める呼び出しも同じ境界を使う。
-    実際の日曜0時（日本時間）の境界が要る試験は`real_payg_week`のmarkerで選ぶ。
-    """
     real = payg_budget.week_start_jst
     now = datetime.datetime.now(tz=payg_budget.JST)
     shift = now - real(now) - SCREEN_WEEK_ELAPSED
@@ -534,7 +478,6 @@ def _isolate_process_loop_pressure(patch: pytest.MonkeyPatch) -> None:
 def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
     _isolate_process_loop_pressure(monkeypatch)
-    # どの画面を開いても従量課金を裏で取得するため、換算レートの外部照会をすべての画面試験で止める。  # pyfltr: allow-comment
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
 
@@ -553,7 +496,6 @@ async def _serve(
         context = None
         try:
             await _wait_for_server(port)
-            # 画面の時刻はブラウザーのローカル時刻で出すため、期待値が定まるよう固定する。 pyfltr: allow-comment
             context = await browser.new_context(timezone_id="Asia/Tokyo")
             await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
             page = await context.new_page()
@@ -635,11 +577,6 @@ def _browser_app(
 
 
 async def watch_retry_presses(page: playwright.async_api.Page) -> None:
-    """`再取得`のボタンを押した記録を空にし、以後の押下を記録する。
-
-    画面は失敗を自動でも読み直す。押す前に応答を回復させると、ボタンが先に消えて試験が落ちる。
-    応答は`retry_pressed`が真になってから回復させる。  pyfltr: allow-comment
-    """
     await page.evaluate(
         """() => {
           if (!window.pressedRetries) {
@@ -655,5 +592,4 @@ async def watch_retry_presses(page: playwright.async_api.Page) -> None:
 
 
 async def retry_pressed(page: playwright.async_api.Page, host: str = "") -> bool:
-    """`watch_retry_presses`の後に、hostの`再取得`が押されたかを返す。空文字列はホスト別でないボタン。  pyfltr: allow-comment"""
     return host in await page.evaluate("() => window.pressedRetries ?? []")

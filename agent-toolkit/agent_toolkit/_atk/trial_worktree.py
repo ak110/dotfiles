@@ -1,5 +1,3 @@
-"""managed-temp内の試行用worktreeを所有者と処分条件の登録付きで作成・回収する。 pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -55,11 +53,10 @@ class Result:
 
 
 class _Retained(ValueError):
-    """掃引の診断に残せる、引数やパスを含まない保持理由。  pyfltr: allow-comment"""
+    pass
 
 
 def _only_hooks_path(parameters: str | None) -> bool:
-    """会話が`commit_hook_environment.config_parameter`で足すhookの所在は、リポジトリ選択を変えない。  pyfltr: allow-comment"""
     if parameters is None:
         return True
     try:
@@ -122,7 +119,6 @@ def _admin(record: registry.Record) -> pathlib.Path:
     if len(locations) == 2:
         admin, common = (pathlib.Path(location).resolve(strict=True) for location in locations)
     else:
-        # Gitはパスに含まれる改行もそのまま出力する。  # pyfltr: allow-comment
         admin = pathlib.Path(_line(path, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
         common = _common(path)
     if common != record.common or admin.parent != record.common / "worktrees":
@@ -166,7 +162,6 @@ def _verify_entry(record: registry.Record, repo: pathlib.Path) -> worktrees.Work
 
 
 def _repo(record: registry.Record) -> pathlib.Path:
-    # 元のcheckoutが先に回収されても、共通ディレクトリを起点にGit操作を続ける。  # pyfltr: allow-comment
     if _common(record.common) != record.common:
         raise ValueError(Check.DATA.explain("保存したGit共通ディレクトリが別のリポジトリを指す"))
     return record.common
@@ -248,7 +243,6 @@ def _ensure_unused(record: registry.Record) -> None:
     if resources["errors"]:
         raise ValueError(Check.DATA.explain("レーンの所有登録を確認できない"))
     listed = worktrees.list_worktrees(path)
-    # 統合先は各リポジトリのメインworktreeであり、レーンの登録と合わせて回収しない。  # pyfltr: allow-comment
     protected = {str(listed[0].path)} if listed and not listed[0].bare else set()
     protected.update(item["record"]["worktree"] for item in resources["records"])
     if any(pathlib.Path(other).resolve().is_relative_to(path.resolve()) for other in protected):
@@ -274,7 +268,6 @@ def _complete_creation(file: pathlib.Path, record: registry.Record, repo: pathli
     if record.trial.ref is not None and _ref_oid(repo, record.trial.ref) != record.initial:
         raise ValueError(Check.DATA.explain("作成中の専用refが初期OIDと異なる"))
     atomic_file.atomic_write(admin / _PROOF, record.trial.id, fsync=True)
-    # unlock前に証拠を残し、直後の中断でも取り違えない。  # pyfltr: allow-comment
     _git(repo, "worktree", "unlock", "--", str(record.trial.path))
     record = dataclasses.replace(record, phase="ready")
     registry.save(file, record)
@@ -331,7 +324,6 @@ def create(
 
 
 def _prepare(repo: pathlib.Path, trial: registry.Trial, argv: list[str]) -> dict[str, typing.Any]:
-    """レーンと同じ`prepare`手順を試行worktreeに実行する。失敗しても試行は残す。  pyfltr: allow-comment"""
     fields = {
         "repo": str(repo),
         "worktree": str(trial.path),
@@ -348,7 +340,6 @@ def _prepare(repo: pathlib.Path, trial: registry.Trial, argv: list[str]) -> dict
 
 
 def _unprepared(repo: pathlib.Path, trial: registry.Trial) -> str | None:
-    """プロジェクトが作成後の準備を持つのに実行していない時、その根拠を返す。  pyfltr: allow-comment"""
     reasons = []
     try:
         if worktree_hooks.configured(repo):
@@ -448,12 +439,6 @@ def _snapshot(
     allow_dirty: bool,
     allow_integrated_head: bool = False,
 ) -> _Snapshot:
-    """処分の判定に使う状態を返す。 pyfltr: allow-comment
-
-    無視対象は試行の中で生じた生成物として名前だけを照合し、処分の明示なしでも捨ててよい。
-    追跡ファイルの変更、未追跡ファイル、Gitが示さない内容（空のディレクトリなど）、HEADの移動は、
-    処分の明示（allow_dirty）があるときだけ許し、内容を照合して後発の変更を区別する。
-    """
     path = record.trial.path
     if any(registry.exists(admin / item) for item in _GIT_OPERATIONS):
         raise _Retained(Check.DATA.explain("試行でGit操作が進行中"))
@@ -547,7 +532,6 @@ def _snapshot(
         digest.update(name + b"\0")
     for sub_digest in sorted(submodule_digests):
         digest.update(sub_digest + b"\0")
-    # Gitのフィルタが同一視する後発の変更も保護する。  # pyfltr: allow-comment
     for item in (*tracked, *untracked):
         try:
             metadata = item.lstat()
@@ -565,7 +549,6 @@ def _proof_matches(admin: pathlib.Path, trial: registry.Trial) -> bool:
 
 
 def _operates_on(admin: pathlib.Path, ref: str) -> bool:
-    # 無関係なworktreeの操作や残った目印（REBASE_HEADなど）では止めず、専用refを指す操作だけを見る。  # pyfltr: allow-comment
     for name in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"):
         entry = admin / name
         if not registry.exists(entry):
@@ -580,7 +563,6 @@ def _operates_on(admin: pathlib.Path, ref: str) -> bool:
 def _require_private_ref(
     repo: pathlib.Path, ref: str, *, own_admin: pathlib.Path | None = None, expected_oid: str | None = None
 ) -> None:
-    # worktreepathはrebase等で一時的にdetachedになったブランチを示さない。  # pyfltr: allow-comment
     administration = repo / "worktrees"
     admins = [repo, *administration.iterdir()] if registry.exists(administration) else [repo]
     for admin in admins[1:]:
@@ -649,7 +631,6 @@ def _archive(file: pathlib.Path, record: registry.Record, head: str) -> None:
         return
     parents = ["-p", head]
     if staged not in (tree, _line(path, "rev-parse", head + "^{tree}")):
-        # 作業中の内容と異なるステージ済みの変更も第2親から復元できるようにする。  # pyfltr: allow-comment
         parents.extend(["-p", registry.oid(_line(path, "commit-tree", staged, "-p", head, "-m", "Trial index"))])
     oid = registry.oid(_line(path, "commit-tree", tree, *parents, "-m", "Trial " + trial.id))
     data = {"common": str(record.common), "oid": oid, "staged": staged, "expires": int(time.time()) + 30 * 86400}
@@ -693,7 +674,6 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         _ensure_unused(record)
         admin = _admin(record)
         if record.phase == "creating":
-            # createはready保存前には試行を返さないため、未配送の保留は外せる。  # pyfltr: allow-comment
             record = dataclasses.replace(record, hold=False)
             if entry.locked:
                 _snapshot(record, admin, allow_dirty=False)
@@ -751,7 +731,6 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
         force = ("--force", "--force") if snap.has_submodules else (("--force",) if dirty else ())
         _git(repo, "worktree", "remove", *force, "--", str(trial.path))
     elif reason := _external_references(trial.path):
-        # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment
         raise ValueError(Check.DATA.explain(reason))
     if registry.exists(trial.path) or _verify_entry(record, repo) is not None:
         raise _Retained(Check.DATA.explain("試行のパスまたはGit登録が残っている"))
@@ -765,7 +744,6 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
 
 
 def retry_locked(state_root: pathlib.Path, *, retained: dict[str, str] | None = None) -> list[Result]:
-    """呼出元がsweep_accessのロックを保持する。 pyfltr: allow-comment"""
     results = []
     _expire_archives(state_root)
     for file in registry.files(state_root):
@@ -782,7 +760,6 @@ def retry_locked(state_root: pathlib.Path, *, retained: dict[str, str] | None = 
 
 
 def retry() -> list[dict[str, str | bool]]:
-    """掃引のロックを取り、登録した試行を再試行する。掃引中は次の掃引に任せる。 pyfltr: allow-comment"""
     root, state = paths.temp_root(), paths.state_root()
     with sweep_lock.sweep_access(root, state) as locked:
         if not locked:
@@ -792,7 +769,6 @@ def retry() -> list[dict[str, str | bool]]:
 
 
 def retry_for_sweep(state_root: pathlib.Path) -> list[pathlib.Path]:
-    """掃引のロック下で試行を再試行し、回収したパスを返す。掃引はatkの起動時にこれを渡す。 pyfltr: allow-comment"""
     retained: dict[str, str] = {}
     results = retry_locked(state_root, retained=retained)
     registry.save_sweep(state_root, retained)
@@ -881,7 +857,6 @@ def _default_owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
     if owner_pid is not None:
         owner = process_identity.ProcessIdentity.of(owner_pid)
     else:
-        # atk自身と起動用のシェルは直後に終わるため、試行を使い続ける対話CLI本体を所有者にする。  # pyfltr: allow-comment
         host = session_activity.host_process()
         owner = host.identity if host is not None else None
     if owner is None:

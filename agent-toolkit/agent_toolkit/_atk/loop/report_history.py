@@ -1,5 +1,3 @@
-"""オーケストレーターが点検後に書く画面用の報告。遠隔ヘルパーも履歴を読む。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -52,7 +50,6 @@ def read(directory: pathlib.Path) -> list[Report]:
 
 
 def touch(directory: pathlib.Path, at: int) -> None:
-    """変化のなかった点検の時刻を、前回の報告へ記録する。  pyfltr: allow-comment"""
     with (directory / "report-history.lock").open("a+", encoding="utf-8") as lock:
         file_lock.acquire_until(lock, time.monotonic() + 5)
         try:
@@ -73,7 +70,6 @@ def record(
 ) -> None:
     if not 0 < len(text) <= TEXT_LIMIT:
         raise ValueError(Check.MISTAKE.explain(f"点検報告は1～{TEXT_LIMIT}文字で指定する"))
-    # pyfltr: allow-comment 所有を確かめる前に報告同士を直列化し、旧会話が後任の報告を読み書きの間に失わせない。
     with (directory / "report-history.lock").open("a+", encoding="utf-8") as lock:
         file_lock.acquire_until(lock, time.monotonic() + 5)
         try:
@@ -82,7 +78,6 @@ def record(
             try:
                 previous = read(directory)
             except ValueError:
-                # pyfltr: allow-comment 読めない履歴の原本を保存し、次の点検を待たずに今回の報告から再開する。
                 (directory / NAME).rename(directory / f"report-history-{uuid.uuid4().hex}.invalid")
                 previous = []
             rows = [row for row in previous if (row["session"], row["at"]) != (session, at)]

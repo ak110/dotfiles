@@ -1,6 +1,5 @@
-"""SubagentStop hook: 委譲元への空の完了報告を警告する。  pyfltr: allow-comment
-
-委譲先での実行可否: 委譲先の空の返却を警告する。終了は止めない。
+"""委譲先での実行可否: 委譲先の空の返却を警告する。
+終了は止めない。 pyfltr: allow-comment(実行時に参照)
 """
 
 from __future__ import annotations

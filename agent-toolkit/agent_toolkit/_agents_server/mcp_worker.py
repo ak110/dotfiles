@@ -1,5 +1,3 @@
-"""MCPのツールを、1つの接続のために標準入出力で提供するプロセス。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import logging

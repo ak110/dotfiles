@@ -1,5 +1,3 @@
-"""所有移管と入れ子待機が同じ登録簿の世代を観測することを検証する。"""
-
 import json
 import multiprocessing
 import os
@@ -10,7 +8,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-# テストでは共通監視と所有移管の内部境界を直接検証する。
 from agent_toolkit import atk
 from agent_toolkit._agents_server import (
     agents_wait,
@@ -188,7 +185,6 @@ def test_registry_updates_hold_process_shared_lock(
 def test_registry_sweep_failure_preserves_record_and_guides_operator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """登録簿の排他取得に失敗しても原本を保持し、確認操作と報告先を通知する。"""
     legacy_registry.publish("child", state=legacy_registry.PublicationState.RESULT_INTERRUPTED, turn_seq=1, state_root=tmp_path)
     path = session_registry.registry_directory(tmp_path) / "child.json"
 
@@ -247,7 +243,6 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
 
         await complete("待機中: child")
         await manager._advance_child_session_wait(parent)
-        # CLIへ現在の状態を渡すため、予約済みの保存と同じ排他で投影を書き込む。  pyfltr: allow-comment
         writer.flush()
         with pytest.raises(SystemExit) as waiting:
             atk.main(["agents", "wait", "--root-session-id", "root-session"])
@@ -277,7 +272,6 @@ async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once
 def test_shared_sweep_failure_preserves_original_and_guides_operator(
     kind: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """同じ掃引の各回収失敗で対象、例外、次操作、報告先と原本保持を確認する。"""
     (tmp_path / "agents-server").mkdir()
     if kind == "root状態":
         path = tmp_path / "agents-server" / "old-root" / "original"

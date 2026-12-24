@@ -1,10 +1,3 @@
-"""管理サービスが残した、`send_message`の配送IDの記録を読む。担当のDBの配送と同じ形と案内で返す。  pyfltr: allow-comment
-
-記録は委譲のルートの状態ディレクトリに会話ごとに置かれ、`reserved`（予約のまま）・`accepted`・`unconfirmed`・`not_delivered`を持つ。
-確定した段階と根拠があれば`{"mark", "stage", "reason"}`の形になる。
-起こしの記録は、予約時の試行識別子が一致する時だけ、更新できなかった確証のファイルで補う。
-"""
-
 from __future__ import annotations
 
 import json
@@ -65,7 +58,6 @@ def _read(path: pathlib.Path) -> dict[str, Any]:
 def receipt(
     root_session_id: str | None, session_id: str, delivery_id: str, state_root: pathlib.Path | None = None
 ) -> dict[str, str] | None:
-    """確定区分・根拠・次の操作を返す。記録がなければNoneを返す。  pyfltr: allow-comment"""
     if root_session_id is None:
         return None
     directory = shared_layout.status_directory(root_session_id, state_root) / "deliveries"
@@ -89,6 +81,5 @@ def receipt(
 def lookup(
     root_session_id: str | None, session_id: str, delivery_id: str, state_root: pathlib.Path | None = None
 ) -> dict[str, str]:
-    """`show`向けに配送IDの照会結果を返す。未記録は未到達（`not_delivered`）として返す。  pyfltr: allow-comment"""
     found = receipt(root_session_id, session_id, delivery_id, state_root)
     return absent(delivery_id) if found is None else {"delivery_id": delivery_id, **found}

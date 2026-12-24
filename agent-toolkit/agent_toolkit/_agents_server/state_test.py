@@ -1,5 +1,3 @@
-"""agents_server共有プロンプトと状態遷移の契約を検証する。"""
-
 import logging
 
 import pytest
@@ -23,7 +21,6 @@ def test_turn_start_observation_survives_late_send_and_response_loss() -> None:
 
 
 def test_turn_end_transitions_keep_start_observation_and_exclusive_projections() -> None:
-    """失敗後の終了待ち・完了・実行中を排他的に表し、開始の識別子を保持する。"""
     session = state.SessionState("thread-1", "/work")
     session.record_turn_started("turn-1")
 
@@ -75,7 +72,6 @@ def test_pending_tool_uses_track_tools_outside_agents_server() -> None:
 
 
 def test_current_item_is_kept_until_it_ends() -> None:
-    """Codexの進行中itemを持ち、入力の要約を最後の操作に残す。  pyfltr: allow-comment"""
     session = state.SessionState("thread-1", "/tmp", engine="codex")
 
     session.record_current_item_start({"type": "commandExecution", "id": "item-1", "command": "rg -n foo"})
@@ -250,7 +246,6 @@ def test_generated_turn_operations_preserve_state_edges(operations: list[str]) -
         elif operation in {"send", "lost"} and before["start"] == "STARTED":
             assert after["start"] == "STARTED"
         elif operation == "resume" and after["effort"] == "running":
-            # 再開中は再開のturnを送るため、次turnの後もrunningが続き、resumeは何もしない。  pyfltr: allow-comment
             assert before["effort"] in {"pending", "running"}
             assert before["effort"] == "running" or session.turn_completed
         elif operation == "finish-resume" and before["effort"] == "running":

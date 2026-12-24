@@ -1,5 +1,3 @@
-"""終了を確かめた会話の領域を、日次の掃引が最終更新から1日で回収する判定の試験。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -134,7 +132,6 @@ def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monke
         monkeypatch.setattr(registry_index, "pending_session_ids", lambda *_: {"kept"})
     elif case == "live-ancestor":
         _register("kept", state="terminal", launcher="parent")
-        # 委譲元の登録簿は解放済みでも、領域の`.owner-process`で生存を確かめられる。  # pyfltr: allow-comment
         _register("parent", state="released")
         _session("parent", owner=sweep.owner_token())
     elif case in {"leased", "legacy-leased"}:
@@ -265,14 +262,12 @@ def test_automated_sessions_and_auxiliary_areas_reclaim_after_one_hour(
 
 
 def _refer(source: str, target: pathlib.Path) -> None:
-    """前任の領域にある記録を、後任が読む入力から参照する。  pyfltr: allow-comment"""
     text = f"引き継ぎ記録: {target}\n続きはこの記録から始める"
     if source == "lane-report":
         path = state_paths.state_dir() / "lanes" / "repo" / "reports" / "lane-1-blocked.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"blocker": {"detail": text}}, ensure_ascii=False), encoding="utf-8")
     elif source == "released-followup":
-        # 解放の書き手を通し、依頼と追送の本文が入れ子の欄へ移った記録にする。  # pyfltr: allow-comment
         _session("living-parent", owner=sweep.owner_token())
         _register("successor", state="terminal", launcher="living-parent")
         path = session_registry.registry_directory() / "successor.json"

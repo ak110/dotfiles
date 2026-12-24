@@ -1,9 +1,6 @@
-"""要求と切り離して始める子プロセスの読み取り（SSH先の読み取り、手元の設定・利用枠・モデル一覧の照会）を持ち、
-サーバーの停止時に子プロセスを打ち切って終わりを待つ。
-
-読み取りは別スレッドで子プロセスを起動し、タスクを取り消してもスレッドは止まらない。
-停止処理が打ち切らずに終わりを待たないと、停止の後も子プロセスが続き、`asyncio.run`の終了が
-既定のexecutorのスレッドを待ってsystemdの停止の上限（`TimeoutStopSec`）を超える（2026-12-15のSIGKILL）。  pyfltr: allow-comment
+"""読み取りは別スレッドで子プロセスを起動し、タスクを取り消してもスレッドは止まらない。
+停止処理が打ち切らずに終わりを待たないと、停止の後も子プロセスが続き、`asyncio.run`の終了が既定のexecutorのスレッドを
+待ってsystemdの停止の上限（`TimeoutStopSec`）を超える（2026-12-15のSIGKILL）。 pyfltr: allow-comment(判断の理由)
 """
 
 import asyncio
@@ -16,7 +13,6 @@ from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._common import process_tree
 
 STOP_SECONDS = 3.0
-"""打ち切った子プロセスの回収を待つ上限。サービスの停止の上限（TimeoutStopSec）より十分短くする。  pyfltr: allow-comment"""
 
 _APP_KEY = "atk_remote_reads"
 
@@ -42,7 +38,6 @@ def _reads(app: quart.Quart) -> _Reads:
 
 
 async def run[T](app: quart.Quart, func: typing.Callable[..., T], /, *args: typing.Any, **kwargs: typing.Any) -> T:
-    """呼び出し側が取り消されても読み取りは続き、停止処理が終わりを待つ。  pyfltr: allow-comment"""
     reads = _reads(app)
     if reads.stopping:
         raise Stopped("atk serveの停止中のため、子プロセスの読み取りを始めません")

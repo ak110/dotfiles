@@ -1,5 +1,3 @@
-"""pstack-claudeの導入が無効状態で行われ、導入済みの設定を保つことを検証する。"""
-
 import json
 import subprocess
 from pathlib import Path
@@ -91,7 +89,6 @@ def test_minimal_skips(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_failed_disable_is_retried_from_installation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """無効にできなければ導入を取り消し、全てのセッションで有効なまま残さない。  pyfltr: allow-comment"""
     calls = _fake_claude(monkeypatch)
     succeed = external_pstack.claude_common.run_claude
 

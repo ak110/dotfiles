@@ -1,5 +1,3 @@
-"""保存した会話イベントの選択と、文書全体のUTF-8予算を持つ表示。"""
-
 from __future__ import annotations
 
 import argparse
@@ -70,11 +68,6 @@ def window_document(
     continue_command: str,
     max_bytes: int,
 ) -> tuple[str, dict[str, Any]]:
-    """保存bundleから時系列順を定め、固定部も含めた有限表示と選択メタ情報を返す。
-
-    位置は既知時刻の昇順と、その後の未知時刻区分を連結した1始まりの番号であり、結果も含む。
-    同時刻と未知時刻区分内は元の抽出順を保つ。recentは期間・記録・afterを適用した後の既知時刻だけへ適用する。
-    """
     after = args.conversation_after or 0
     if after > len(events):
         raise ValueError("--conversation-afterがbundleの範囲外。次の操作: 同じwork-dirの前回位置を指定する")
@@ -197,7 +190,6 @@ def window_document(
 
 
 _DIGEST_RECENT_ASSISTANT = 8
-"""長く示す直近のエージェント発話の件数。圧縮直前の報告と判断を読み取れる量にする。"""
 
 
 _DIGEST_RECENT_BYTES = 1800
@@ -207,7 +199,6 @@ _DIGEST_OLDER_BYTES = 300
 
 
 _DIGEST_ELIDED_MIN_BYTES = 600
-"""中ほどを省くユーザー発話と委譲元の依頼に残す、下限のUTF-8バイト数。"""
 
 
 _DIGEST_ARRIVAL_BYTES = 240
@@ -275,10 +266,6 @@ def _trailing_operations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _elide_middle(text: str, limit: int) -> str:
-    """先頭と末尾を残して中ほどを省き、省いた字数と原文の照会先を本文の中に示す。
-
-    依頼の制約は末尾に置かれやすいため、末尾を省く`_clip`を使わない。
-    """
     encoded = text.encode("utf-8")
     if len(encoded) <= limit:
         return text
@@ -400,16 +387,6 @@ def digest_document(
     max_bytes: int,
     partial: bool = False,
 ) -> tuple[str, dict[str, Any]]:
-    """1つの会話の発話と委譲元の依頼を、話者と本文の並びで文書全体のUTF-8予算内に示す。
-
-    会話圧縮後に、依頼・回答・進捗の流れを1回の読取で取り戻すために使う。
-    委譲先の結果と他のセッションからの連絡は、届いた位置に担当・状態・記録位置と本文の冒頭を1行で示し、
-    最後のエージェント発話より後のツール呼び出しを末尾に直近から一定数並べる。
-    ユーザー発話と委譲元の依頼は全文を保ち、エージェント発話は直近を長く、古いものを短く示す。
-    予算を超える分は古いエージェント発話と到着の行から古い順に省き、なお超える場合は直近のエージェント発話を短くする。
-    それでも超える場合だけ、ユーザー発話と委譲元の依頼を長いものから順に、中ほどを省いて字数を行内へ示す。
-    記録位置と時刻は行へ付けない。必要になったときに冒頭の照会コマンドで本文から調べる。  pyfltr: allow-comment
-    """
     if main_record is None:
         main_record = next((str(event["record"]) for event in events if event.get("record")), None)
     same_record = [event for event in events if str(event.get("record")) == main_record]
@@ -528,7 +505,6 @@ def digest_document(
         lines[index] = shorter
         elided += 1
     if total > budget:
-        # 省略を尽くした後の文書量を示し、同じ失敗を繰り返さない上限で再実行できるようにする。
         needed = total + len(note.encode("utf-8"))
         raise ValueError(
             f"会話の要約が上限{max_bytes}バイトを超えた（省略を尽くしても{needed}バイト）。"

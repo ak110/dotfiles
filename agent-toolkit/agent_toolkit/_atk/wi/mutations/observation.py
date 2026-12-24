@@ -1,5 +1,3 @@
-"""再開記録の値を引数で受けて保存する`atk wi record-observation`。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import argparse
@@ -46,11 +44,6 @@ def _reflection(args: argparse.Namespace, now: datetime.datetime) -> _record.Ref
 def updated(
     previous: _record.Observation | None, args: argparse.Namespace, *, partials: int, now: datetime.datetime
 ) -> _record.Observation:
-    """保存済みの値へ指定された項目だけを重ねる。  pyfltr: allow-comment
-
-    区分かcommitが変われば、前の区分かcommitに属する値は引き継がない。
-    観測の値だけを渡されたら、再実装を終えて観測へ戻す記録とする。
-    """
     schedule = args.earliest or args.deadline or args.no_wait or args.reflected_head
     resume = args.resume or (previous.resume if previous is not None and not schedule else _record.RESUME_OBSERVE)
     observing = resume == _record.RESUME_OBSERVE

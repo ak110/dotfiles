@@ -1,8 +1,5 @@
-"""commandsのlistの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import argparse
 import datetime
 import json
@@ -43,7 +40,6 @@ def test_agents_list_returns_diagnostic_fields_without_prompt(
         "started_at": "2026-09-13T00:00:00+00:00",
         "result_available": False,
         "seconds_since_activity": session["seconds_since_activity"],
-        # 固定データは60秒以上前に更新されたため、表示用の無活動を伴う。  # pyfltr: allow-comment
         "display_status": f"idle({session['seconds_since_activity']}s)",
     }
 

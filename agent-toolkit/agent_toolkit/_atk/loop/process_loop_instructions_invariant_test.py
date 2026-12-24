@@ -1,8 +1,3 @@
-"""オーケストレーターへの委譲プロンプトとprocess-loop系のスキルが指示する`atk`の操作の実在。  pyfltr: allow-comment
-
-重要経路の試験である。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -22,7 +17,6 @@ _SKILLS = [*sorted((_ROOT / "process-loop").rglob("*.md")), _AUDIT]
 
 
 def _commands(text: str) -> list[list[str]]:
-    """本文の`atk ...`を引数の列にする（`--`の後は渡し先の引数なので除く）。  pyfltr: allow-comment"""
     commands = []
     for match in re.findall(r"`(atk [^`]+)`", text):
         words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", match.strip()))[1:]
@@ -48,7 +42,6 @@ def _rejection(words: list[str]) -> str | None:
 
 
 def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
-    """委譲プロンプトとprocess-loopのスキルが指示する`atk`のサブコマンドとオプションがCLIに実在する。  pyfltr: allow-comment"""
     commands = _commands(sv.BOOT_PROMPT) + [
         words for skill in _SKILLS for words in _commands(skill.read_text(encoding="utf-8"))
     ]
@@ -66,7 +59,6 @@ def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> 
 
 
 def test_phase_headings_match_the_lane_role() -> None:
-    """レーン担当が相の報告の後に返す見出しと、報告済みの終了の判定が使う見出しが一致する。  pyfltr: allow-comment"""
     procedure = pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-wi" / "references" / "lane.md"
     line = next(line for line in procedure.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
     assert set(re.findall(r"`([^`]+完了)`", line)) == supervisor_inbox.PHASE_HEADINGS

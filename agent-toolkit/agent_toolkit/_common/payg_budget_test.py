@@ -385,7 +385,6 @@ def test_claude_weekly_snapshot_and_legacy_estimate_count_an_overlap_once(
 
 
 def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """変わらない記録は週次の明細を再利用して読み直さず、追記した記録だけを読み直す。  pyfltr: allow-comment"""
     state = tmp_path / "state"
     home = tmp_path / "claude"
     now = datetime.datetime(2026, 11, 29, 0, 0, 1, tzinfo=payg_budget.JST)
@@ -441,7 +440,6 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
 
 
 def test_two_code_versions_do_not_discard_each_others_index(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """更新をまたいで2つの版が交互に集計しても、版ごとの初回の後は変わらない記録を読まない。  pyfltr: allow-comment"""
     start = datetime.datetime(2026, 11, 29, tzinfo=payg_budget.JST)
     record = tmp_path / "record.jsonl"
     moment = start.timestamp() + 1
@@ -576,7 +574,6 @@ def test_gemini_models_rereads_only_changed_files(
 def test_a_file_that_failed_to_open_once_is_read_again(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, agents_server_isolation: object, kind: str
 ) -> None:
-    """一時的な失敗が残ると、変わらないファイルの使用額が少なく出続ける。  pyfltr: allow-comment"""
     del agents_server_isolation
     path = tmp_path / "ended.json"
     released = {
@@ -638,7 +635,6 @@ def test_a_payg_session_that_ended_without_usage_is_noticed(
     )
     assert payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
 
-    # 終了の推定はプロセスの生死だけで変わり、登録簿のファイルは変わらない。  pyfltr: allow-comment
     phase = session_registry.Phase.INFERRED_END
     assert payg_budget.gemini_models() == (frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。")
 

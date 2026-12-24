@@ -17,7 +17,6 @@ from agent_toolkit._common import (
 @pytest.mark.parametrize("observation", ["running", "zombie", "dead", "pid-reused", "access-denied"])
 @pytest.mark.parametrize("consumer", ["lease-use", "lease-sweep", "identity", "activity", "reclaim"])
 def test_process_state_consumers_preserve_identity_and_end_states(tmp_path, monkeypatch, observation, consumer):
-    """同じOS状態でも、終了・同一性・取得不能の各契約を区別する。"""
     monkeypatch.setattr(process_identity, "start_id", lambda process, **kwargs: f"test:{process.create_time()}")
     original = psutil.Process
     username = original().username()

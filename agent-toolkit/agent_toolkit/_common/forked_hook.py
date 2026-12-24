@@ -1,4 +1,4 @@
-"""hookの本体を、起動部分の処理系から`exec`せずに分岐した子で実行する。  pyfltr: allow-comment
+"""hookの本体を、起動部分の処理系から`exec`せずに分岐した子で実行する。
 
 hookはツール呼び出しのたびに起動部分（`scripts/launch.py`）と本体（`hook.py`）の2つのPythonを起動していた。
 共有依存環境のPythonは起動部分と同じ処理系の実体を指すため、起動部分が`fork`した子で依存環境へ切り替えて本体を実行すれば、
@@ -6,7 +6,7 @@ hookはツール呼び出しのたびに起動部分（`scripts/launch.py`）と
 プロセス群の回収・標準エラーの中継を`exec`する場合と同じ形で受ける。
 起動部分は標準ライブラリだけで動くため、本モジュールも標準ライブラリだけを使う。
 2026-12-08のeuryaleでの交互の計測（各11〜15回の中央値）で、1回のCPU秒は何もしない呼び出しで0.207から0.172へ、
-pretooluseで0.263から0.207へ、posttooluseで0.355から0.268へ下がった。
+pretooluseで0.263から0.207へ、posttooluseで0.355から0.268へ下がった。 pyfltr: allow-comment(判断の理由)
 """
 
 import contextlib
@@ -21,11 +21,6 @@ from typing import Any, BinaryIO, NoReturn, cast
 
 
 def environment_site_packages(python: Path, environment: Path) -> Path | None:
-    """`python`が起動中の処理系と同じ実体なら、共有依存環境`environment`のsite-packagesを返す。  pyfltr: allow-comment
-
-    POSIXで`fork`・`pidfd_open`を使えないとき、処理系の実体か版が違うとき、他のスレッドが動いているときは`None`を返し、
-    呼び出し元は従来どおり子のPythonを起動する。
-    """
     if os.name == "nt" or not hasattr(os, "fork") or not hasattr(os, "pidfd_open") or threading.active_count() != 1:
         return None
     try:
@@ -83,11 +78,8 @@ def start(
     cwd: Path,
     pass_fds: tuple[int, ...],
 ) -> ForkedProcess:
-    """`arguments`（`[python, スクリプト, 引数...]`）を、依存環境へ切り替えた子で実行する。  pyfltr: allow-comment
-
-    子は`subprocess.Popen(..., start_new_session=True, stderr=PIPE)`で起動した場合と同じく、新しいセッションに置き、
-    標準入力を`stdin`、作業ディレクトリを`cwd`、標準エラーを返り値の`stderr`へつなぐ。
-    `pass_fds`（使用ロック）は分岐で子も持つため、親が強制終了されても子が使う間は依存環境の回収を防ぐ。
+    """`pass_fds`（使用ロック）は分岐で子も持つため、親が強制終了されても子が使う間は依存環境の回収を防ぐ。
+    pyfltr: allow-comment(判断の理由)
     """
     del pass_fds
     read_end, write_end = os.pipe()
@@ -109,7 +101,6 @@ def _run_child(
     cwd: Path,
     stderr: int,
 ) -> NoReturn:
-    # 子は親のスタックを巻き戻さず（使用ロックの解放は親だけが行う）、必ずos._exitで終える。  pyfltr: allow-comment
     code = 1
     try:
         os.setsid()
@@ -133,7 +124,6 @@ def _run_child(
 
 
 def _enter_environment(python: Path, script: Path, environment: dict[str, str], site_packages: Path) -> None:
-    """依存環境のPythonで`script`を起動した時と同じ`sys.path`・接頭辞・実行ファイルへ切り替える。  pyfltr: allow-comment"""
     import site
 
     base = Path(sys.base_prefix)
@@ -146,7 +136,8 @@ def _enter_environment(python: Path, script: Path, environment: dict[str, str], 
     site.PREFIXES[:] = [venv]
     site.ENABLE_USER_SITE = False
     site.addsitedir(str(site_packages))
-    # 起動部分が読んだ配布物のモジュールは起動部分の環境で状態を持ちうるため、本体に読み直させる。  pyfltr: allow-comment
+    # 起動部分が読んだ配布物のモジュールは起動部分の環境で状態を持ちうるため、本体に読み直させる。
+    # pyfltr: allow-comment(判断の理由)
     for name in [name for name in sys.modules if name == "agent_toolkit" or name.startswith("agent_toolkit.")]:
         del sys.modules[name]
     stdin = sys.stdin
@@ -175,7 +166,8 @@ def _run_script(script: Path, arguments: list[str]) -> int:
     sys.argv[:] = [str(script), *arguments]
     code = 0
     try:
-        # `runpy.run_path`は毎回コンパイルするため、importと同じ形でコンパイル結果を再利用する。  pyfltr: allow-comment
+        # `runpy.run_path`は毎回コンパイルするため、importと同じ形でコンパイル結果を再利用する。
+        # pyfltr: allow-comment(外部制約)
         compiled = SourceFileLoader("__main__", str(script)).get_code("__main__")
         assert compiled is not None
         module = ModuleType("__main__")
@@ -200,7 +192,6 @@ def _run_script(script: Path, arguments: list[str]) -> int:
 
 
 def _finish() -> None:
-    """処理系の終了と同じく、非daemonのスレッドを待ってからatexitの処理を実行する。  pyfltr: allow-comment"""
     import atexit
 
     cast(Any, threading)._shutdown()

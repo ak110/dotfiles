@@ -1,5 +1,3 @@
-"""MCPの中継が、ツールのプロセスの休止・終了・起動の失敗をホストへ正しく伝えることを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -49,8 +47,6 @@ _WORKER = textwrap.dedent(
 
 
 class _Host:
-    """中継を実プロセスで動かすMCPホスト。  pyfltr: allow-comment"""
-
     def __init__(self, directory: pathlib.Path, *, idle: float = 300.0, environment: dict[str, str] | None = None) -> None:
         self.record = directory / "worker.jsonl"
         self.directory = directory
@@ -137,8 +133,6 @@ def test_a_worker_is_started_only_by_the_first_message(tmp_path: pathlib.Path) -
 
 
 def test_a_later_conversation_opens_without_the_tool_implementation(tmp_path: pathlib.Path) -> None:
-    """開いただけの会話は、ツールの実装を読み込むプロセスを始めない。  pyfltr: allow-comment"""
-
     def opened(host: _Host) -> list[Any]:
         initialized = host.initialize()
         host.send("tools/list", 2)
@@ -161,7 +155,6 @@ def test_a_later_conversation_opens_without_the_tool_implementation(tmp_path: pa
         assert answer["initialized"] and workers(host) == 2
         sent = [row["message"]["method"] for row in host.records() if row.get("pid") == answer["pid"]]
         assert sent == ["initialize", "notifications/initialized", "tools/call"]
-        # 配布物の中身が替わった後と、委譲先の会話では、別の応答になりうる。  # pyfltr: allow-comment
         host.code.write_text("changed = True", encoding="utf-8")
     with _Host(tmp_path) as host:
         assert opened(host) != first
@@ -200,7 +193,6 @@ def test_a_worker_that_ends_during_a_request_leaves_the_outcome_unknown(tmp_path
 
 
 def test_a_worker_that_cannot_start_has_executed_nothing(tmp_path: pathlib.Path) -> None:
-    """更新で配布物が消えた時も、成否が不明とは言わず、別の手段を示す。  pyfltr: allow-comment"""
     with _Host(tmp_path, idle=0.2) as host:
         _wait_ended(host.initialize())
         (tmp_path / "broken").touch()
@@ -230,10 +222,6 @@ def test_closed_input_delivers_the_last_answer_before_the_exit(tmp_path: pathlib
 
 
 def test_the_door_starts_without_the_prepared_environment(tmp_path: pathlib.Path) -> None:
-    """launch.pyのPythonは依存環境を持たず、保存先を指す環境変数がないホストもある。  pyfltr: allow-comment
-
-    2026-12-23、保存先の解決が`platformdirs`を読み込み、導入と更新のCIで初期化の前に終了した。
-    """
     code = (
         "import pathlib, sys; from agent_toolkit._agents_server import mcp_door; sys.exit(mcp_door.run([], pathlib.Path('.')))"
     )

@@ -75,9 +75,7 @@ class WaitingTicket(TypedDict):
     agent_id: str | None
     requested_at: float
     new: bool
-    """担当を増やす起動。追送・再開・交代では偽。  pyfltr: allow-comment"""
     load_wait: NotRequired[bool]
-    """直前の判定で、人数の上限でなくホストの負荷だけを理由に待った。  pyfltr: allow-comment"""
 
 
 class AdmittedTicket(TypedDict):

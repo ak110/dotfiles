@@ -1,5 +1,4 @@
-﻿# update-dotfilesが更新の間に止めた常駐を再開する入口。cmd・更新本体・jobのworkerが終了時に起動する。  pyfltr: allow-comment
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'update_stopped.ps1')

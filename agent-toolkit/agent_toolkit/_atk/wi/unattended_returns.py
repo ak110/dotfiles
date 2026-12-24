@@ -1,5 +1,3 @@
-"""処理中から戻った後に、次の一手も待ちも記録されていない未割当のAWIを知らせる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
@@ -16,7 +14,6 @@ RECORD_NEXT_STEP = (
 
 
 def warn(snapshots: Iterable[listing_candidates.RepositorySnapshot], assigned: Collection[str]) -> None:
-    """今着手できて、どのレーンにも割り当てていないAWIについて警告する。  pyfltr: allow-comment"""
     unattended = set()
     for snapshot in snapshots:
         for path, _repo, text, state, _kind in snapshot.candidates:

@@ -1,11 +1,3 @@
-"""エージェント環境の`atk agents wait`が標準出力へ直接書く、通知・終了の内訳と本文の要約。
-
-終了行ごとに、本文を運ぶ`agent_message`と件数を別の行で示す`notices`を除く全項目を1行ずつ示す。
-先頭は`session_id`、`label`、`status`、`agent_message_path`の順とし、`error`と`next_action`を含む残りの項目を続ける。
-呼び出し元は保存物を開かずに、どの依頼が終了したか、結果本文のファイルの所在、失敗の原因と次の操作を得られる。
-終了行へ項目が加わった場合も、本モジュールを変えずに要約へ現れる。
-"""
-
 from __future__ import annotations
 
 import json
@@ -20,9 +12,7 @@ lazy from agent_toolkit._agents_server import result_projection, resume_waits, s
 
 TERMINAL_LINE_PREFIX = "終了行: "
 WAIT_BODY_START_PREFIX = "本文開始: session_id="
-"""要約が委譲先の本文の前に置く行の先頭。この行から同じsession識別子の終了の行までは委譲先の本文である。"""
 WAIT_BODY_END_PREFIX = "本文終了: session_id="
-"""要約が委譲先の本文の後に置く行の先頭。"""
 NOTICE_FILE_PREFIX = "通知本文ファイル: "
 BODY_BUDGET_BYTES = output_file.AUTO_SAVE_THRESHOLD_BYTES
 
@@ -65,7 +55,6 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
     notice_line = f"通知: {notice_count}件（session_id: {', '.join(sorted(notice_session_ids))}）\n" if notice_count else ""
     terminal_header = f"終了: {len(terminal_lines)}件\n" if terminal_lines else ""
     notice_file_line = f"{notices_reference}\n" if notice_bodies and notices_reference is not None else ""
-    # 全文のファイルがない通知の本文は、他に読む手段がないため必須として扱う。  # pyfltr: allow-comment
     required_notices = "" if notice_file_line else "".join(body_block(*entry) for entry in notice_bodies)
     actions = "".join(next_actions) + overview
     remaining = (
@@ -89,10 +78,6 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
 
 
 def _terminal_overview(rows: list[Mapping[str, Any]]) -> str:
-    """複数の終了を、本文や長い属性より先に、担当ごとの終了状態と後任の要否で短く示す。  pyfltr: allow-comment
-
-    後任の起動操作そのものは「次の操作:」行が示すため、ここでは対象の識別だけを示し、同じ操作を重ねて出さない。
-    """
     if len(rows) < 2:
         return ""
     entries: list[str] = []
@@ -129,10 +114,6 @@ def _overview_name(row: Mapping[str, Any]) -> str:
 def prepare_notices_reference(
     rows: Iterable[Mapping[str, Any]], write_file: Callable[[str], pathlib.Path]
 ) -> tuple[str | None, str | None]:
-    """通知の全文をファイルへ書き、その所在の行を返す。
-
-    書けなければ所在を返さず、要約が全文を表示する。  pyfltr: allow-comment
-    """
     text = notice_text(rows)
     if not text:
         return None, None

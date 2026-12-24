@@ -1,9 +1,3 @@
-"""実行レビュー担当の記録から、その担当が`atk review-table`で登録した指摘本文と照合値を求める。
-
-採否集計（`review_adoption`）が、表の行を登録した担当へ帰属するために使う。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import ast
@@ -29,7 +23,6 @@ from agent_toolkit._common.shell_tokens import is_atk_command
 from agent_toolkit._review import review_table_format
 
 CODEX_TOOL_TYPES = frozenset({"function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
-# 照合値の欄は、照合値を出す前のCLIが残した記録も読めるよう省略を許す。  # pyfltr: allow-comment
 _DIGEST = rf"[0-9a-f]{{{review_table_format.ISSUE_DIGEST_LENGTH}}}"
 _ADD_RECEIPT_PREFIX = "成功: 指摘行を"
 _RECHECK_RECEIPT_PREFIX = "成功: 再確認を記録した:"
@@ -83,7 +76,6 @@ def _invalidate_file_write(files: dict[str, str], path: str | None, *, posix: bo
         normalized = posixpath.normpath(value)
         return "/" + normalized.lstrip("/") if posix and normalized.startswith("/") else normalized
 
-    # 見かけ上同じ場所は書込証拠の失効だけに使い、本文を取得する鍵には使わない。  # pyfltr: allow-comment
     key = alias(path)
     for previous in tuple(files):
         if alias(previous) == key:
@@ -140,7 +132,7 @@ def _python_value(node: ast.AST, names: dict[str, Any], argv: list[str]) -> Any:
 
 
 def _python_items_file(source: str, argv: list[str]) -> tuple[str, str] | None:
-    # 記録されたPythonを実行せず、引数とリテラルで構成したJSONの書込だけを確定する。  # pyfltr: allow-comment
+    # 記録されたPythonを実行せず、引数とリテラルで構成したJSONの書込だけを確定する。 pyfltr: allow-comment(判断の理由)
     try:
         module = ast.parse(source)
         names: dict[str, Any] = {}
@@ -340,7 +332,6 @@ def _proven_prefix(effects: list[BashInvocation], writes: dict[int, tuple[str, s
         if action in {"add", "recheck"}:
             receipts[index] = line
         if action == "show":
-            # ここから後の出力は書込の成功も登録の受領も保証しない。  # pyfltr: allow-comment
             return _ProvenPrefix(index + 1, receipts)
     return _ProvenPrefix(len(effects), receipts) if next(lines, None) is None else None
 
@@ -356,7 +347,6 @@ def _registered_command_issues(command: str, cwd: str, output: str, files: dict[
         unc_cwd = bool(uri.netloc)
         cwd = unquote(uri.path) if not (uri.netloc or uri.query or uri.fragment) else ""
     if cwd.startswith("/"):
-        # CommandExecutionのcwdを使い、記録中のパスを現環境で解決しない。  # pyfltr: allow-comment
         head, separator, tail = command.partition("\n")
         head = re.sub(
             r'(^|;\s*)([A-Za-z_][A-Za-z_0-9]*=)\$\((?:realpath \.\.|dirname "\$PWD")\)(?=[; \t]|$)',
@@ -452,7 +442,6 @@ def registered_issues(text: str) -> set[str]:
     if "review-table" not in text:
         return set()
     lines = split_lines(text)
-    # 最後の登録候補より後の操作は、収集済みの本文を変えず、次の登録にも使われない。  # pyfltr: allow-comment
     last = _last_possible_issue_receipt(lines)
     if last < 0:
         return set()
@@ -530,10 +519,8 @@ def _claude_tool_output(block: dict[str, Any]) -> str:
 
 
 def receipt_digests(text: str) -> set[str]:
-    """成功したCLIの受領行から、登録した指摘本文の照合値を集める。
-
-    受領行はCLI自身の出力なので、本文を変数展開・任意のスクリプト・登録前の書き換えで作った記録でも登録の事実と本文を結び付けられる。
-    pyfltr: allow-comment
+    """受領行はCLI自身の出力なので、本文を変数展開・任意のスクリプト・登録前の書き換えで作った記録でも登録の事実と本文を
+    結び付けられる。 pyfltr: allow-comment(判断の理由)
     """
     if "review-table" not in text:
         return set()

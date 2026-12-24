@@ -1,5 +1,3 @@
-"""shell_checks_processの契約テスト。"""
-
 import json
 import os
 import re
@@ -42,7 +40,6 @@ class TestBashProcessKillByPattern:
         ],
     )
     def test_normal_path_arguments_are_not_process_termination(self, tmp_path, command, codex):
-        """通常読取・表示・検索のパスを、一括終了の実行と区別する。"""
         payload = {"tool_name": "Bash", "tool_input": {"command": command}, **({"turn_id": "t"} if codex else {})}
         result = _run(payload)
         (tmp_path / "normal-path-public-output.json").write_text(
@@ -76,7 +73,6 @@ class TestBashProcessKillByPattern:
         ],
     )
     def test_path_data_does_not_exempt_executable_termination(self, tmp_path, command, codex):
-        """同じパス文字列と実行位置の終了操作が混在しても、両ホストへ拒否理由を届ける。"""
         payload = {"tool_name": "Bash", "tool_input": {"command": command}, **({"turn_id": "t"} if codex else {})}
         result = _run(payload)
         (tmp_path / "process-kill-public-output.json").write_text(
@@ -153,7 +149,6 @@ class TestBashProcessKillByPattern:
             env={**os.environ, "LC_ALL": "C"},
             check=False,
         )
-        # pyfltr: allow-comment -- `-h`の終了コードは、git 2.56から129ではなく0になった。
         assert result.returncode in {0, 129}
         required: set[str] = set()
         for line in (result.stdout + result.stderr).splitlines():
@@ -161,7 +156,6 @@ class TestBashProcessKillByPattern:
             if declaration is not None:
                 required.update(re.findall(r"--?[\w-]+", declaration.group(1).replace("[no-]", "")))
         assert required
-        # 公開Git仕様に対する判定集合の欠落を検出するため、定義を直接比較する。
         supported = (
             shell_checks._GIT_GREP_VALUED_OPTIONS
             | shell_checks._GIT_GREP_PATTERN_OPTIONS
@@ -245,7 +239,6 @@ class TestBashProcessKillByPattern:
         ],
     )
     def test_data_arguments_are_allowed(self, command: str) -> None:
-        """語を検索・表示のデータとして渡す一般の形は、コマンドの種類を問わず許可する。"""
         assert _check_bash_process_kill_by_pattern(command) is None
 
     @pytest.mark.parametrize(
@@ -317,7 +310,6 @@ class TestBashProcessKillByPattern:
         ],
     )
     def test_executable_positions_are_blocked(self, command: str) -> None:
-        """終了コマンドが実行され得る位置にある形は遮断する。"""
         reason = _check_bash_process_kill_by_pattern(command)
         assert reason is not None
         assert "パターン一致によるプロセス終了" in reason
@@ -367,7 +359,6 @@ class TestBashSelfMatchingPgrep:
             "pgrep -fx 'sleep 100'",
             "pgrep -x -f 'sleep 100'",
             "pgrep -fv worker",
-            # pgrepと解釈の異なるPOSIXの文字クラスと、ラッパーの引用で置き換わる単一引用符は判定しない。
             "pgrep -f '[[:alpha:]]x'",
             'pgrep -f "it\'s"',
         ],

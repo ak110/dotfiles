@@ -9,7 +9,6 @@ from pytools._internal import antigravity_plugin, common
 
 
 def main(argv: list[str] | None = None) -> int:
-    """通常同期または非変更検査を実行する。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="生成物の差分だけを検査する")
     parser.add_argument(

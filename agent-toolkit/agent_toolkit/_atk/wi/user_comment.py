@@ -21,7 +21,7 @@ AGENT_USER_COMMENT_EDIT_ERROR = (
 
 
 class UserCommentError(ValueError):
-    """ユーザーコメント節の構造または入力が契約に適合しない。"""
+    pass
 
 
 def _body_parts(text: str) -> tuple[str, str]:
@@ -36,10 +36,8 @@ def _body_parts(text: str) -> tuple[str, str]:
 
 
 def _line_segments(text: str) -> list[str]:
-    r"""行終端を含む行の並びを返す。連結すると入力へ復元できる。
-
-    行終端は`\r\n`・`\r`・`\n`とし、markdown-itが行番号を数える単位とそろえる。
-    `str.splitlines`はこれら以外の文字も行終端として扱い、行番号がずれるため用いない。
+    r"""`str.splitlines`はこれら以外の文字も行終端として扱い、行番号がずれるため用いない。
+    pyfltr: allow-comment(外部制約)
     """
     segments: list[str] = []
     start = 0
@@ -139,12 +137,8 @@ def quotes_user_comment(text: str, comment: str) -> bool:
 
 
 def split_before_user_comment(text: str) -> tuple[str, str]:
-    """本文を予約見出しの直前までと予約見出し以降へ分けて返す。  pyfltr: allow-comment
-
-    戻り値はいずれも入力の部分文字列であり、連結すると入力へ復元できる。追記する際はこの戻り値を
-    符号化して保存bytesを組み立てるため、改行表現を変えると保存済みの内容が書き換わる。
-    予約見出しの位置は改行をLFへ正規化したコピーに対して求め、得た行番号を入力の行へコピーして切り出す。
-    呼び出し側は正規化していない原文を渡す。
+    """追記する際はこの戻り値を符号化して保存bytesを組み立てるため、改行表現を変えると保存済みの内容が書き換わる。
+    pyfltr: allow-comment(判断の理由)
     """
     prefix, body = _body_parts(text)
     heading = _find_reserved_heading(body)
@@ -168,12 +162,6 @@ def _validate_comment(text: str) -> str:
 
 
 def update_user_comment(text: str, comment: str) -> str:
-    """予約節を追記または置換し、更新後の全文を返す。空白だけのコメントでは予約節を削除する。  pyfltr: allow-comment
-
-    入力から保持する部分は部分文字列のまま用い、新たに書くコメント節だけをLFで組み立てる。
-    予約見出しの位置は改行をLFへ正規化したコピーに対して求める。
-    予約節がない本文へ空のコメントを渡した場合は、本文を変えずに返す。
-    """
     normalized = _validate_comment(comment)
     prefix, body = _body_parts(text)
     heading = _find_reserved_heading(body)

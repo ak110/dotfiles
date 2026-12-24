@@ -1,5 +1,3 @@
-# backendが結果を確定する処理を直接検証し、外部CLIの起動を避ける。
-
 from __future__ import annotations
 
 import asyncio
@@ -94,7 +92,6 @@ def _reader_fit_reason(session: state.SessionState, message: str) -> str | None:
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_explore_common_result_contract_is_published_without_recovery(tmp_path: pathlib.Path) -> None:
-    """共通契約の先頭状態行を持つ返却を、本文と終了状態を保って公開する。"""
     session = state.SessionState("explore", str(tmp_path), launch_kind="explore")
     message = "状態: completed\n結果: 割当範囲の調査を完了\n根拠: 確認した本文と観測結果"
 
@@ -130,7 +127,6 @@ async def test_explore_common_result_contract_is_published_without_recovery(tmp_
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_freeform_explore_publishes_common_contract(tmp_path: pathlib.Path, message: str, valid: bool) -> None:
-    """自由本文の調査結果を公開する境界で、全理由と追加報告を含む共通契約を検査する。"""
     session = state.SessionState("explore", str(tmp_path), launch_kind="explore")
 
     if valid and "続行できない理由:" in message:
@@ -166,7 +162,6 @@ async def test_freeform_explore_publishes_common_contract(tmp_path: pathlib.Path
     ],
 )
 def test_valid_result_is_not_held(tmp_path: pathlib.Path, message: str, rechecked: bool) -> None:
-    """正常結果・待機・容量の区切りの交代はそのまま、ほかの不足申告は一度再確認して公開する。  pyfltr: allow-comment"""
     session = _task_session(tmp_path)
     result = {"status": "completed", "agent_message": message, "error": None}
 
@@ -224,7 +219,6 @@ def test_freeform_result_contract(tmp_path: pathlib.Path, launch_kind: state.Lau
 
 @pytest.mark.parametrize("message", [None, "", "次に試験を実行します。"])
 def test_task_result_without_any_result_line_is_asked_to_continue_once(tmp_path: pathlib.Path, message: str | None) -> None:
-    """途中の報告には1回だけ続きを求め、2回目は注記を付けて完了のまま渡す。  pyfltr: allow-comment"""
     session = _task_session(tmp_path)
     result: dict[str, Any] = {"status": "completed", "agent_message": message, "error": None}
     assert result_contract.hold_invalid_result(session, result)
@@ -324,7 +318,6 @@ async def test_manager_recovers_once_and_preserves_delivery_failure(
     explore: bool,
     role: bool,
 ) -> None:
-    """同じsessionへ1回だけ継続し、成功後の最終結果と配送失敗時の本文を保持する。"""
     session = _task_session(tmp_path)
     children = {
         "live_child_session_ids": {"child-running"},
@@ -494,7 +487,6 @@ async def test_cli_result_recovery_is_reserved_before_waiting_for_delivery(
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_antigravity_contract_hold_keeps_result_with_pending_child(tmp_path: pathlib.Path) -> None:
-    """孫session待機が併存しても、形式回復へ渡す結果を旧本文で上書きしない。"""
     session = _task_session(tmp_path)
     session.agent_message = "続行できない理由: 入力が必要"
     session.live_child_session_ids.add("child")
@@ -545,7 +537,6 @@ async def test_task_rechecks_block_once_and_accepts_second_result(
 
 @pytest.mark.parametrize("kind", ["delegate", "write"])
 def test_unmarked_freeform_is_delivered_with_a_note_after_one_recovery(kind: state.LaunchKind, tmp_path: pathlib.Path) -> None:
-    """2回目も行がない自由本文は、元の本文を保ち、失敗にせず注記を付けて渡す。  pyfltr: allow-comment"""
     session = state.SessionState("free", str(tmp_path), prompt="自由本文", launch_kind=kind)
     message = "まだ実施していない"
     result: dict[str, Any] = {"status": "completed", "agent_message": message}

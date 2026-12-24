@@ -165,10 +165,6 @@ async def test_delete_and_sse_completion_orders_close_owned_dialogs_once(
 async def test_external_update_recovery_survives_save_and_answer_failures(
     browser_harness: _BrowserHarness,
 ) -> None:
-    """送信中に外部更新の通知が届いて更新APIが失敗した場合は、保留した再読込を実行し、入力と復旧手順を維持する。
-
-    送信中は詳細の再読込を保留するため、警告は失敗の応答の後に、失敗の文と復旧手順として表示する。
-    """
     harness = browser_harness
     page = harness.page
     await page.goto(harness.base_url + "/")
@@ -244,7 +240,6 @@ async def test_external_update_recovery_survives_save_and_answer_failures(
 async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict(
     browser_harness: _BrowserHarness,
 ) -> None:
-    """一覧の更新後に詳細の再取得が失敗した場合と、削除確認の後に内容が競合した場合は、古い削除確認を閉じる。"""
     harness = browser_harness
     page = harness.page
     failure_path = _entry_path(harness.root, "dialog-failure.md")

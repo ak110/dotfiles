@@ -1,5 +1,3 @@
-"""WIの変更と同期結果をSSE購読者へ中継する。"""
-
 import asyncio
 import collections.abc
 import logging
@@ -22,9 +20,6 @@ _TimerFactory = collections.abc.Callable[[float, collections.abc.Callable[..., N
 
 
 class ServeState(watchdog.events.FileSystemEventHandler):
-    # 変更が続く間に保留通知の発行を際限なく先送りしないよう、最大待機時間を決める倍率。
-    # 閾値未満の間隔で変更が到着し続ける場合でも、最初の保留から
-    # `debounce_seconds * _MAX_DEBOUNCE_FACTOR`が経過した時点で1回発行する。
     _MAX_DEBOUNCE_FACTOR = 5
 
     def __init__(
@@ -60,7 +55,6 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         self.change_listener: collections.abc.Callable[[], None] | None = None
 
     async def __aenter__(self) -> ServeState:
-        """監視を開始し、開始途中の失敗でも資源を回収する。"""
         await self.start_async(asyncio.get_running_loop())
         return self
 
@@ -68,11 +62,8 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         await self.stop_async()
 
     def request_shutdown(self) -> None:
-        """停止要求を設定する。
-
-        hypercornは停止時に全接続の切断を待ってから`graceful_timeout`を適用し、`asyncio.run`の終了処理は
-        イベントループが作成したexecutorのスレッドの終了を待つ。停止要求で処理中の要求、購読中のSSE応答、スレッドの走査および
-        リモート接続を終えないと、停止がそれらの完了まで待つ。
+        """hypercornは停止時に全接続の切断を待ってから`graceful_timeout`を適用し、`asyncio.run`の終了処理はイベントルー
+        プが作成したexecutorのスレッドの終了を待つ。 pyfltr: allow-comment(外部制約)
         """
         self.shutdown_requested.set()
         self.stop_requested.set()
@@ -132,7 +123,6 @@ class ServeState(watchdog.events.FileSystemEventHandler):
                     self.observer.join()
 
     def _publish_pending(self, generation: int) -> None:
-        """静穏期間の経過後または最大待機時間の到達後に保留通知を1回だけ発行する。"""
         with self._lock:
             if generation != self._pending_generation:
                 return
@@ -183,12 +173,10 @@ class ServeState(watchdog.events.FileSystemEventHandler):
                 self._pending_notification.cancel()
             self._pending_generation += 1
             if now >= deadline:
-                # 期限に到達したため新しいタイマーを設定せず、ロック外で直ちに発行する。
                 self._pending_notification = None
                 self._pending_started_at = None
                 publish_at_deadline = True
             else:
-                # 発行が期限より遅れないよう、静穏期間と期限までの残り時間の短い方を待つ。
                 interval = min(self.debounce_seconds, deadline - now)
                 self._pending_notification = self._timer_factory(
                     interval,
@@ -213,11 +201,9 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         self._publish_markdown_change(event)
 
     def publish(self, event: str = "changed") -> None:
-        """WIの変更または同期結果を全購読者へ配信する。"""
         if self.publish_listener is not None:
             self.publish_listener(event)
         for queue in tuple(self._queues):
-            # 同期の成否は最後の結果だけに意味があるため、1つの通知として扱う。  pyfltr: allow-comment
             queue.notify("sync" if event.startswith("sync-") else event, event)
 
     async def events(self, *, heartbeat: float = 15.0):

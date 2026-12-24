@@ -1,5 +1,3 @@
-"""同じ同期先を持つprivate-notesの2 cloneと別々の設定ディレクトリで、共有と端末固有の境界を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -47,7 +45,6 @@ class _Hosts:
             self.notes[name] = clone
 
     def use(self, name: str, *, pull: bool = True, compatible_acceptor: bool = True) -> pathlib.Path:
-        """以降の操作を端末nameの設定ディレクトリとprivate-notesで行う。  pyfltr: allow-comment"""
         root = self.tmp_path / f"host-{name}"
         replace_user_directories(self.monkeypatch, config=root / "config", state=root / "state")
         self.monkeypatch.setattr(state_paths, "state_dir", lambda **_kwargs: root / "state")
@@ -88,10 +85,6 @@ def _clone(tmp_path: pathlib.Path, name: str, origin: str) -> pathlib.Path:
 
 
 def test_every_mutable_key_has_one_storage() -> None:
-    """全キーを共有・端末固有（理由つき）・分割保存のいずれか1つへ対応付ける。  pyfltr: allow-comment
-
-    工程別モデルは編集項目ではないが、移行の参考値として共有設定から読むため共有に含める。
-    """
     keys = set(config_settings.MUTABLE_KEY_DEFAULTS) | set(config_settings.MODEL_DEFAULTS)
     groups = [
         config_settings.SHARED_SETTING_KEYS,
@@ -102,7 +95,6 @@ def test_every_mutable_key_has_one_storage() -> None:
     assert sum(len(group) for group in groups) == len(keys)
     assert all(config_settings.HOST_SETTING_REASONS.values())
     assert {"claude_code_mode"} <= config_settings.SHARED_SETTING_KEYS
-    # 接続先・資格情報・アカウント名の無い端末の予算は、ホストごとに契約が異なるためホストの設定に置く。 pyfltr: allow-comment
     assert {
         "claude_credits_env",
         "claude_payg_env",
@@ -202,7 +194,6 @@ def test_repository_is_linked_with_one_command(hosts):
     assert json.loads(hosts.local("a")["repositories"]) == {repo: {"path": str(clone_a.resolve()), "process_loop": True}}
 
     hosts.use("b")
-    # pathの無い登録は一覧に残るが、この端末では巡回しない。  # pyfltr: allow-comment
     assert config_settings.repository_settings()[repo]["edit"] == "allow"
     assert not config_settings.resolve_configured_repositories()
     assert _main(hosts.tmp_path, "config", "repos", "set", repo, "--path", str(other_b)) == 2
@@ -244,7 +235,6 @@ def test_remote_repository_short_name_has_its_own_shared_storage(hosts) -> None:
     ],
 )
 def test_repository_path_recovers_while_a_legacy_reader_is_in_use(hosts, monkeypatch, values):
-    """旧版の読み手が使用中の間も、旧形式の端末登録のパスだけは直せ、共有と登録の形式は変えない。  pyfltr: allow-comment"""
     repo = "example.test/team/proj"
     clone = _clone(hosts.tmp_path, "correct-checkout", "https://example.test/team/proj.git")
     wrong = _clone(hosts.tmp_path, "wrong-checkout", "https://example.test/team/other.git")
@@ -312,7 +302,6 @@ def test_shared_repository_file_rejects_paths(tmp_path):
 
 @pytest.mark.parametrize("state", ["synced", "failed"])
 def test_shared_values_show_last_fetch_and_sync_failure(hosts, capsys, state):
-    """古い共有設定に気付けるよう、共有設定の値を表示する時だけ最終取得と同期の失敗を示す。  pyfltr: allow-comment"""
     hosts.use("a")
     _, status = background_sync._files(hosts.notes["a"])
     status.parent.mkdir(parents=True, exist_ok=True)
@@ -343,7 +332,6 @@ def _common(repositories: dict) -> dict:
 
 
 def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
-    """端末側だけの共通値は次の実行で共有へ移り、2端末の一覧の共通の値が一致する。  pyfltr: allow-comment"""
     hosts.use("a")
     assert _main(hosts.tmp_path, "config", "repos", "add", "example.test/team/kept", "--edit", "allow") == 0
     hosts.use("b")
@@ -387,7 +375,6 @@ def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
     config_repositories_cli._print_repositories(shown_b, {}, config_local_migration.notices())
     printed = capsys.readouterr().out
     assert "\n  共有設定への移行: " in printed and "共有の値" in printed
-    # 移した結果は1回だけ示し、次の実行では繰り返さない。  # pyfltr: allow-comment
     assert _repos(hosts, capsys)[1] == ""
 
     hosts.use("a")
@@ -396,7 +383,6 @@ def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
     assert set(shown_a) == {"example.test/team/kept", "example.test/team/added"}
     assert shown_a["example.test/team/kept"]["edit"] == "allow"
     assert shown_a["example.test/team/added"]["edit"] == "awi"
-    # 編集項目から外した工程別モデルの保存値も共有設定へ移し、初回候補の参考値として読める。  pyfltr: allow-comment
     assert config_resolution.stage_model_candidates("review") == (
         "claude:sonnet/medium,agy:gemini-helium/medium,agy:claude-sonnet-5-5/medium",
         "initial",
@@ -425,13 +411,11 @@ def test_failed_migration_keeps_local_values_and_runs_with_shared_values(hosts, 
     shown, err = _repos(hosts, capsys)
     assert "共有設定へ移せなかった: 同期先へ届かない" in err and "10分後以降のatkの実行で再び移す" in err
     assert hosts.local("b") == stored
-    # 持ち越しの間も、共有に登録がある対象は共有の値で動き、共有に無い対象だけ端末の値で動く。  # pyfltr: allow-comment
     assert shown["example.test/team/kept"]["edit"] == "allow"
     assert shown["example.test/team/pending"]["edit"] == "awi"
     assert config_settings.repository_settings(check_paths=False)["example.test/team/kept"]["edit"] == "allow"
     assert config_settings.repository_scopes()["example.test/team/pending"] == "pending"
 
-    # 案内のとおり、間隔の内は再び試さず、間隔を過ぎた実行で移す。  # pyfltr: allow-comment
     monkeypatch.setattr(config_shared_migration, "update_shared_settings", update_shared_settings)
     _repos(hosts, capsys)
     assert hosts.local("b") == stored
@@ -445,7 +429,6 @@ def test_failed_migration_keeps_local_values_and_runs_with_shared_values(hosts, 
 
 
 def test_hosts_migrating_the_same_repository_keep_one_value(hosts, capsys):
-    """同期前の2端末が同じ登録を移しても、先に共有へ届いた値に決まる。  pyfltr: allow-comment"""
     repo = "example.test/team/both"
     for name, edit in (("a", "allow"), ("b", "deny")):
         hosts.write_local(name, {"repositories": json.dumps({repo: {"edit": edit, "process_loop": False}})})

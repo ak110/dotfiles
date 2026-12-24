@@ -1,5 +1,3 @@
-"""SDKが省く利用枠情報を、同じ会話・同じ再試行のCLI記録から解決する。"""
-
 from __future__ import annotations
 
 import datetime
@@ -30,11 +28,8 @@ def _recorded_limit(event: dict[str, Any], *, lower_bound: datetime.datetime) ->
 
 
 def retry_usage_limit(session_id: str, retry: dict[str, Any], *, started_at: str) -> claude_usage_limit.UsageLimitState | None:
-    """CLIの現在の再試行と対応した429の利用枠だけを返す。対応不能なら推定しない。
-
-    Claude Code 2.1.309の`u2`は`system/api_error`へ`error.rateLimits`を記録し、SDK向けの
-    `api_retry`への変換で利用枠情報を除く。attempt・上限回数・待機時間・HTTP状態を同じ変換で対応付ける。
-    再起動前の拒否と、正常応答より前に記録された古い拒否は回復の根拠へ使わない。
+    """Claude Code 2.1.309の`u2`は`system/api_error`へ`error.rateLimits`を記録し、SDK向けの`api_retry`への変換で
+    利用枠情報を除く。 pyfltr: allow-comment(外部制約)
     """
     if retry.get("error_status") != 429:
         return None

@@ -1,5 +1,3 @@
-"""更新の途中でほかの人やエージェントが加えた編集を、保存せずに消さないことの試験。  pyfltr: allow-comment"""
-
 import pathlib
 import re
 import shlex
@@ -27,7 +25,7 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
 
 pytestmark = [
     pytest.mark.usefixtures("own_process_tree", "real_stash_runtime"),
-    # Windowsの実機では、gitの起動が重く1件に4〜9秒かかる。  pyfltr: allow-comment
+    # Windowsの実機では、gitの起動が重く1件に4〜9秒かかる。 pyfltr: allow-comment(外部制約)
     pytest.mark.timeout(60),
 ]
 
@@ -37,7 +35,6 @@ def _write(path: pathlib.Path, content: str) -> None:
 
 
 def _pair(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path]:
-    """`other.txt`も追跡し、上流が`tracked.txt`を1件先へ進めた組を作る。  pyfltr: allow-comment"""
     local, seed, _remote = _create_git_pair(tmp_path)
     _write(seed / "other.txt", "other\n")
     _git(seed, "add", "other.txt")
@@ -141,7 +138,6 @@ def test_edit_during_a_conflicting_pull_is_saved_before_the_recovery(
 def test_edit_after_the_last_save_stops_the_recovery(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], path: str
 ) -> None:
-    """保存した直後の編集は、Gitが上書きを拒み、作業ツリーに残る。  pyfltr: allow-comment"""
     local, seed = _pair(tmp_path, monkeypatch)
     _write(local / ".git" / "info" / "exclude", "ignored.txt\n")
     _write(local / "tracked.txt", "手元のcommit\n")
@@ -194,10 +190,6 @@ def test_edit_during_an_interrupted_conflicting_pull_is_saved(
 
 
 def _stop_save(monkeypatch: pytest.MonkeyPatch, label_suffix: str, stopped: str, *, put_back: bool = True) -> None:
-    """`label_suffix`で終わる退避を、片付けの途中か完了の直後に時間切れで止める。`put_back`が偽なら、戻す処理も止める。
-
-    pyfltr: allow-comment
-    """
     run_stash = update_dotfiles_stashing._run_worktree_stash
 
     def stop(*arguments: str) -> object:
@@ -227,7 +219,6 @@ def _raise_interrupt(*_arguments: object) -> None:
 def test_save_stopped_after_clearing_the_worktree_returns_the_changes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, stopped: str
 ) -> None:
-    """退避が作業ツリーを空にする途中や直後に時間切れで止まっても、変更を戻す。  pyfltr: allow-comment"""
     local, _seed = _pair(tmp_path, monkeypatch)
     _write(local / "other.txt", "更新前の変更\n")
     _git(local, "rm", "--quiet", "tracked.txt")
@@ -244,7 +235,6 @@ def test_save_stopped_after_clearing_the_worktree_returns_the_changes(
 
 
 def _run_shown(local: pathlib.Path, guidance: str) -> None:
-    """案内のうち、バッククォートで囲んだコマンドを、書いてある順にそのまま実行する。  pyfltr: allow-comment"""
     commands = [shlex.split(command) for command in re.findall(r"`([^`]+)`", guidance)]
     assert commands
     for name, *arguments in commands:
@@ -258,7 +248,6 @@ def _run_shown(local: pathlib.Path, guidance: str) -> None:
 def test_save_and_put_back_both_stopped_shows_where_the_changes_are(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
 ) -> None:
-    """退避も、外れた変更を戻す処理も時間切れで止まった時は、退避の所在と、そのまま動く戻し方を示す。  pyfltr: allow-comment"""
     local, _seed = _pair(tmp_path, monkeypatch)
     _write(local / "other.txt", "更新前の変更\n")
     _write(local / "memo.txt", "未追跡\n")
@@ -297,10 +286,6 @@ def _conflicting_edit(
 def test_stopped_save_during_the_recovery_keeps_the_edit_and_shows_working_commands(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
 ) -> None:
-    """競合の片付けの退避が止まっても編集が残り、rebaseの途中のまま、示したコマンドがそのまま成功する。
-
-    pyfltr: allow-comment
-    """
     local, seed = _conflicting_edit(monkeypatch, tmp_path)
     head = _git(local, "rev-parse", "HEAD")
     with monkeypatch.context() as patcher:
@@ -330,7 +315,6 @@ def test_stopped_save_during_the_recovery_keeps_the_edit_and_shows_working_comma
 def test_recovery_save_and_put_back_both_stopped_shows_where_the_edit_is(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stopped: str
 ) -> None:
-    """競合の片付けで両方が止まった時も、編集が退避にあることと、そのまま動く戻し方を示す。  pyfltr: allow-comment"""
     local, _seed = _conflicting_edit(monkeypatch, tmp_path)
     with monkeypatch.context() as patcher:
         _stop_save(patcher, "-edits", stopped, put_back=False)
@@ -351,7 +335,6 @@ def test_recovery_save_and_put_back_both_stopped_shows_where_the_edit_is(
 def test_edit_during_the_recovery_save_can_be_moved_with_the_shown_commands(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """退避の後の編集が移動を止めた時（rebaseは終了済み）も、示したコマンドがそのまま成功する。  pyfltr: allow-comment"""
     local, seed = _pair(tmp_path, monkeypatch)
     _write(local / "tracked.txt", "手元のcommit\n")
     _git(local, "commit", "-am", "local")

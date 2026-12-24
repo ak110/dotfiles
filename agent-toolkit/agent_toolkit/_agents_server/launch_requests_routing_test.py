@@ -1,8 +1,5 @@
-"""`_agents_server/launch_requests.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import json
 import pathlib
 import re
@@ -66,10 +63,6 @@ async def test_start_explore_result_matches_delivered_role(
 
 @pytest.mark.asyncio
 async def test_start_uses_declared_launch_kind(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """`mode: explore`を宣言した`<役割名>.subagent.md`は`start_explore`と同じ軽量な起動条件で起動する。
-
-    起動条件はsession記録の`launch_kind`と、backendへ渡すシステム指示・許可ツールを決める種別で確かめる。
-    """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
@@ -103,10 +96,6 @@ async def test_standard_review_task_documents_launch_with_declared_kinds(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """定型の委譲を移した`<役割名>.subagent.md`は、`<役割名>.parent.md`が定める入力だけで`start`から起動し、宣言した起動条件と段位で動く。
-
-    起動条件が通常委譲へ戻ると読み取り専用の探索が規範とプロジェクト規範を読み込み、段位を誤ると監査を下位モデルで行う。
-    """
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)
@@ -460,7 +449,6 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
 @pytest.mark.parametrize("role", ["ui-ux-review", "usability-review"])
 @pytest.mark.asyncio
 async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path, monkeypatch, role):
-    """改名前の画面レビューの役割名は、同じ入力でも互換の解決をせず未知の役割として起動しない。  pyfltr: allow-comment"""
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
     manager_conversation.use(monkeypatch, manager)
     policy = tmp_path / "screen-policy.md"
@@ -491,7 +479,6 @@ async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path
 async def test_publication_start_migrates_only_toolkit_roles(
     reference: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """公開担当の旧役割名と改名前の配布パスだけを現行の役割へ解決する。外部の同名文書は拒否する。  pyfltr: allow-comment"""
     publication = launch_requests.resolve_task_document_path("publication")
     legacy = "session-termination"
     if reference == "更新済みのパス":
@@ -555,7 +542,6 @@ def test_wi_draft_review_document_lists_declared_stages() -> None:
 async def test_ci_fix_start_marks_lane_and_delivers_slot_priority(
     kind: str, marked: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CI修正担当の起動だけが、起動本文から優先の印を導き、作業場のレーンへ統合時検証の印を置く。  pyfltr: allow-comment"""
     worktree = tmp_path / "lane"
     worktree.mkdir()
     record = lane_records.record_directory("/repo/.git", "develop") / "lane-20261208-000000-001.json"

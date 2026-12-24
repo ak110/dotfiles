@@ -1,5 +1,3 @@
-"""仮の予約を持つオーケストレーターの起動と、起動記録を使う後任の状態共有。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -44,11 +42,6 @@ async def _start(**arguments: Any) -> str:
 async def test_payg_orchestrator_start_shares_running_turn(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, handoff: bool
 ) -> None:
-    """初回はスーパーバイザーの起動引数、交代は明示的な引き継ぎを受けるstartを使う。  pyfltr: allow-comment
-
-    スーパーバイザー自身の交代は新規起動であり、handoff_fromとpayg_only_enginesは同時には渡せない。
-    どちらも起動が返った時点で、仮計上を別の会話状態として復元できなければならない。
-    """
     _budget(monkeypatch, 10.0)
     monkeypatch.setattr(record_paths, "find_session_record", lambda _id: record_paths.SessionRecord("claude", ()))
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "claude:test/medium")
@@ -76,7 +69,6 @@ async def test_payg_orchestrator_start_shares_running_turn(
 
     monkeypatch.setattr(claude_connection, "candidates", connections)
     identity = shared_roots.StatusFileIdentity("parent", "root.json", None)
-    # 集約タイマーでの保存を遅らせ、開始処理で共有し忘れた場合を検出する。  pyfltr: allow-comment
     writer = legacy_status_files.StatusFile({}, identity, state_root=tmp_path / "state")
     async with legacy_status_files.serving(writer) as server:
         manager_conversation.use(monkeypatch, server)

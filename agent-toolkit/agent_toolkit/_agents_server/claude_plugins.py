@@ -1,5 +1,3 @@
-"""子Claudeのプラグイン入力を監視し、所有タスクからのreloadに反映する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -78,20 +76,17 @@ def _bind_hook_generation(generation: Path) -> None:
 
 
 _LOADABLE_SCOPES = frozenset({"user", "project", "local"})
-"""子Claudeが導入先から読み込むscope。これ以外の項目は導入先を持たない場合がある。"""
 
 
 _IN_USE_DIRECTORY = ".in_use"
-"""Claude Code CLIが導入先へ利用中の印として書く一時ファイルの置き場所。
-
-`claude plugin list --json`は実行のたびに各導入先のこの配下へ一時ファイルを作成・改名・削除する（CLI 2.1.319で観測）。
-入力の内容ではないため変更通知から外す。外さないと、再読み込みの一覧取得そのものが次の再読み込みを起こし、
-一覧取得の所要の周期で再読み込みを繰り返す。
+"""`claude plugin list --json`は実行のたびに各導入先のこの配下へ一時ファイルを作成・改名・削除する（CLI 2.1.319
+で観測）。
+外さないと、再読み込みの一覧取得そのものが次の再読み込みを起こし、一覧取得の所要の周期で再読み込みを繰り返す。
+pyfltr: allow-comment(外部制約)
 """
 
 
 def _link_or_copy(source: str, destination: str) -> None:
-    # 世代と切替先は書き換えずに丸ごと差し替えるため、内容を複製せずに実体を共有する。  pyfltr: allow-comment
     try:
         os.link(source, destination)
     except OSError:
@@ -99,11 +94,9 @@ def _link_or_copy(source: str, destination: str) -> None:
 
 
 def _tree_fingerprint(source: Path) -> str:
-    """複製の対象になる木の構成と各項目の大きさ・更新時刻から、内容の変化を判定する指紋を作る。  pyfltr: allow-comment
-
-    監視は導入先の木と設定の親ディレクトリを広く見るため、内容の変わらないイベントでも再読み込みを要求する。
-    1回の全量複製はCPUを約0.85秒使い、全sessionが同じイベントで別々に複製するため、
-    複製の前に指紋を比べ、変化がなければ複製を省く。
+    """監視は導入先の木と設定の親ディレクトリを広く見るため、内容の変わらないイベントでも再読み込みを要求する。
+    1回の全量複製はCPUを約0.85秒使い、全sessionが同じイベントで別々に複製するため、複製の前に指紋を比べ、変化がなけれ
+    ば複製を省く。 pyfltr: allow-comment(判断の理由)
     """
     digest = hashlib.blake2b(digest_size=16)
     for directory, subdirectories, files in os.walk(source):
@@ -130,12 +123,9 @@ _MARKETPLACES_FILE = "known_marketplaces.json"
 
 
 class _MarketplaceDigests:
-    """`known_marketplaces.json`の、再読み込みに関わる部分の指紋をパスごとに覚える。  pyfltr: allow-comment
-
-    Claude CLIはマーケットプレイスの自動更新で各項目の`lastUpdated`だけを書き換える。
-    プラグイン入力の意味は変わらないのに、すべての委譲先が一覧取得・指紋・`reload_plugins`を別々に行い、
-    稼働中のagents_serverのCPUを使っていた（2026-12-09、24分で156件）。
-    `lastUpdated`を除いた内容が前回と同じ変更は、再読み込みの契機にしない。
+    """Claude CLIはマーケットプレイスの自動更新で各項目の`lastUpdated`だけを書き換える。
+    プラグイン入力の意味は変わらないのに、すべての委譲先が一覧取得・指紋・`reload_plugins`を別々に行い、稼働中の
+    agents_serverのCPUを使っていた（2026-12-09、24分で156件）。 pyfltr: allow-comment(外部制約)
     """
 
     def __init__(self) -> None:
@@ -149,7 +139,6 @@ class _MarketplaceDigests:
         except FileNotFoundError:
             return None
         except OSError, ValueError:
-            # 読めない内容は毎回変化として扱い、従来どおり再読み込みに任せる。  # pyfltr: allow-comment
             return f"unreadable:{os.urandom(8).hex()}"
         if isinstance(data, dict):
             data = {
@@ -163,7 +152,6 @@ class _MarketplaceDigests:
             self._digests.setdefault(path, self._digest(path))
 
     def changed(self, path: Path) -> bool:
-        """再読み込みに関わる部分が前回から変わったかを返し、指紋を覚える。未知のパスは変化とする。  pyfltr: allow-comment"""
         current = self._digest(path)
         with self._lock:
             known = path in self._digests
@@ -176,23 +164,16 @@ _marketplace_digests = _MarketplaceDigests()
 
 
 _WatchKey = tuple[Path, bool]
-"""監視先のパスと再帰指定の組。"""
 
 
 PLUGIN_PREPARATION_TIMEOUT = 120.0
-"""Claude CLI起動前のプラグイン準備（一覧取得・指紋・複製）に許容する上限秒数。  pyfltr: allow-comment"""
 
 
 class PluginReloadError(RuntimeError):
-    """プラグインの解決、入力更新、またはCLIへの反映に失敗した。"""
+    pass
 
 
 class PluginPreparationError(PluginReloadError):
-    """Claude CLI起動前のプラグイン準備に失敗した。接続の可用性とは無関係なため接続失敗として記録しない。
-
-    pyfltr: allow-comment
-    """
-
     def __init__(self, message: str, *, stage: str) -> None:
         super().__init__(message)
         self.stage = stage
@@ -210,13 +191,11 @@ def allow_plugin_reload(session: SessionState) -> bool:
     return session.cli_turn_state == "idle" or session.cli_turn_state is None and session.terminal
 
 
-# 時間切れは次の機会には通りうるが、待ち（SDKの既定60秒）を重ねないよう間隔と回数を限る。  # pyfltr: allow-comment
 RELOAD_TIMEOUT_RETRY_LIMIT = 3
 RELOAD_TIMEOUT_RETRY_INTERVAL = 30.0
 
 
 def _control_timeout(error: BaseException) -> bool:
-    """SDKは時間切れを`TimeoutError`から`Exception("Control request timeout: ...")`として送出する。  pyfltr: allow-comment"""
     return isinstance(error, TimeoutError) or isinstance(error.__cause__, TimeoutError)
 
 
@@ -291,11 +270,10 @@ class _Changes(FileSystemEventHandler):
 
 class _SharedWatch:
     """agents_serverのプロセス内の接続が共有する、プラグイン入力の変更監視。
-
-    watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、
-    その上限はOSアカウント全体で共有される。接続ごとにObserverを持つと、同じ監視先も接続の数だけ確保し、
-    数件の並行委譲で上限に届く。同じ監視先（パスと再帰指定の組）は参照数付きで1件だけ登録し、
-    最後の参照の解除で登録を外す。全参照がなくなったら監視threadを停止・joinし、資源を残さない。
+    watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、その上限は
+    OSアカウント全体で共有される。
+    接続ごとにObserverを持つと、同じ監視先も接続の数だけ確保し、数件の並行委譲で上限に届く。
+    pyfltr: allow-comment(外部制約)
     """
 
     def __init__(self) -> None:
@@ -308,7 +286,6 @@ class _SharedWatch:
         return self._observer
 
     def acquire(self, owner: ClaudePluginReloader, keys: set[_WatchKey]) -> None:
-        """`keys`を`owner`の参照として加え、途中で登録に失敗したらこの呼び出しで加えた参照を戻して送出する。"""
         added: list[_WatchKey] = []
         try:
             with self._lock:
@@ -320,10 +297,6 @@ class _SharedWatch:
             raise
 
     def release(self, owner: ClaudePluginReloader, keys: set[_WatchKey]) -> None:
-        """`keys`から`owner`の参照を外し、参照のなくなった監視先とObserverを停止する。
-
-        停止の失敗は監視の縮退と区別し、所有タスクの回収へ渡す`_PluginCleanupError`として送出する。
-        """
         try:
             with self._lock:
                 for key in keys:
@@ -336,7 +309,6 @@ class _SharedWatch:
                         del self._watches[key]
                         self._observer.unschedule(watch)
                 if not self._watches and self._observer is not None:
-                    # 停止を確認できるまで保持し、後続の解除（空集合の解除を含む）で停止を再試行する。
                     self._observer.stop()
                     if self._observer.ident is not None:
                         self._observer.join()
@@ -348,7 +320,6 @@ class _SharedWatch:
 
     def _add(self, owner: ClaudePluginReloader, key: _WatchKey) -> None:
         if self._observer is None:
-            # 監視先を持たない状態で開始し、監視先ごとの資源確保の失敗をその登録の失敗として受ける。
             observer = watch_observer.new_observer()
             observer.start()
             self._observer = observer
@@ -359,7 +330,6 @@ class _SharedWatch:
             try:
                 watch = self._observer.schedule(handler, str(path), recursive=recursive)
             except BaseException:
-                # 開始済みObserverへの登録は、emitterの開始に失敗してもhandlerの対応だけを残す。
                 with contextlib.suppress(KeyError):
                     self._observer.remove_handler_for_watch(
                         handler, ObservedWatch(str(path), recursive=recursive, event_filter=watch_observer.CHANGE_EVENTS)
@@ -395,7 +365,6 @@ def _describe_expected(expected: dict[Path, tuple[str, str | None]]) -> str:
 
 
 def _describe_loaded(plugins: list[Any]) -> str:
-    """応答の全項目を、原因の判定に要るキーだけで示す（別名・名前欠落の項目も空の応答と区別する）。  pyfltr: allow-comment"""
     entries = [
         {key: entry.get(key) for key in ("name", "version", "path", "source")}
         if isinstance(entry, dict)
@@ -431,8 +400,6 @@ class ClaudePluginReloader:
         self.updated = False
         self.prepare_stage: str = "init"
         self._prepared = False
-        # 導入一覧の取得で回収を確認できなかった停止結果。接続の所有タスクが後始末で引き取り、`retry`で再試行する。
-        # 子孫・生成停止の未確認理由・直接の子の回収待ちを個別に写さず、停止結果ごと渡して所有状態の欠落を防ぐ。
         self.unreclaimed: list[process_tree.ReclaimError] = []
 
     @property
@@ -449,7 +416,6 @@ class ClaudePluginReloader:
         return self._reload_pending
 
     async def __aenter__(self) -> ClaudePluginReloader:
-        """入力と監視を準備し、失敗時も所有資源を回収する。"""
         try:
             await self.prepare()
         except BaseException:
@@ -488,8 +454,8 @@ class ClaudePluginReloader:
         try:
             installed = self._inventory()
         except _InventoryUnavailable as error:
-            # 一覧がないと導入先のバージョンを選べない。明示入力を確定済みの入力としてそのまま使い、監視だけを無効にする。
             # 保持複製の導入元（`self._source`）は既に消えている場合があり、複製元にできない。
+            # pyfltr: allow-comment(判断の理由)
             self._follow_installation = False
             self._disable_watch(error)
             return
@@ -573,10 +539,7 @@ class ClaudePluginReloader:
         try:
             await self.reload(client)
         except _PluginCleanupError:
-            # 所有資源の停止未確認は任意更新の失敗と分け、次queryを止める。
             raise
-        # 更新元・ファイル操作・SDKの失敗は、この任意の更新境界で会話の失敗と分離する。
-        # CancelledErrorは所有タスクの終了要求なので伝播させる。
         except Exception as error:  # noqa: BLE001  # 任意更新の境界。会話の失敗と分け、例外ログに残す
             if isinstance(error, _InventoryUnavailable) and cwd and not await run_file_operation(Path(cwd).is_dir):
                 self.request_reload()
@@ -584,7 +547,6 @@ class ClaudePluginReloader:
             if _control_timeout(error):
                 self._timeout_failures += 1
                 if self._timeout_failures < RELOAD_TIMEOUT_RETRY_LIMIT:
-                    # 保留を戻し、追加の変更がなくても次の機会に同じ版を読み込ませる。  # pyfltr: allow-comment
                     self._reload_pending = True
                     self._trigger = trigger
                     self._retry_not_before = self.loop.time() + RELOAD_TIMEOUT_RETRY_INTERVAL
@@ -628,14 +590,12 @@ class ClaudePluginReloader:
                 timeout=30,
             )
         except process_tree.ReclaimError as error:
-            # 所有資源の停止未確認は任意更新の失敗と分け、所有タスクの回収へ渡す。
             self.unreclaimed.append(error)
             raise _PluginCleanupError(
                 "Claudeの導入一覧の子プロセスの停止を確認できない。"
                 f"{error}。残存プロセスを終了してから同じcwd・設定のclaude plugin list --jsonを確認する"
             ) from error
         except subprocess.TimeoutExpired as error:
-            # 子孫を回収済みの時間上限は、補助監視の任意更新の失敗として縮退する。
             raise _InventoryUnavailable(
                 "Claudeの導入一覧が時間上限に達した（子プロセスは回収済み）。同じcwdと設定でclaude plugin list --jsonを確認する"
             ) from error
@@ -734,7 +694,6 @@ class ClaudePluginReloader:
                 configuration = _expand_generation_root(json.loads(mcp_path.read_text(encoding="utf-8")), generation)
                 runtime = plugin_root.SERVER_PLUGIN_ROOT
                 server = json.loads((runtime / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
-                # CLIのskill/modsだけを更新し、接続中のMCPが使う実行基盤はMCP起動時の配布物に固定する。
                 configuration["mcpServers"]["agents_server"] = _expand_generation_root(server, runtime)
                 mcp_path.write_text(json.dumps(configuration, ensure_ascii=False), encoding="utf-8")
             _bind_hook_generation(generation)
@@ -817,13 +776,11 @@ class ClaudePluginReloader:
         try:
             if self._mirror is not None:
                 assert source is not None
-                # 複製の前に取り、複製中の変更は次の比較で検出させる。  # pyfltr: allow-comment
                 fingerprint = await run_file_operation(_tree_fingerprint, source)
             if fingerprint is not None and fingerprint != self._staged_fingerprint:
                 staged = await run_file_operation(self._stage, source)
                 await run_file_operation(self._switch, staged)
             expected = await run_file_operation(self._expected_plugins)
-            # SDK 0.2.177は専用public methodを持たない。private APIへの依存をここへ限定する。
             response = await client._query._send_control_request({"subtype": "reload_plugins"})
             self._validate_response(response, expected)
         except BaseException:
@@ -836,12 +793,10 @@ class ClaudePluginReloader:
             assert self._area is not None
             await run_file_operation(shutil.rmtree, self._area / "previous")
         self._set_watch_paths(installed, source)
-        # 監視を無効にした接続では再登録しない。開始時の縮退と同じく、確定済み入力で委譲を続ける契約である。
         if self._watch_keys is not None:
             try:
                 await run_file_operation(self._reschedule)
             except OSError as error:
-                # SDKへの反映は確定済みなので、監視の再開失敗だけを分離する。
                 await run_file_operation(self._disable_watch, error)
         self._applied_generation = generation
         self.updated = True
@@ -868,7 +823,6 @@ class ClaudePluginReloader:
         return expected
 
     def _validate_response(self, response: Any, expected: dict[Path, tuple[str, str | None]]) -> None:
-        # CLI 2.1.318 / SDK 0.2.177の実応答ではerrors配列の代わりにerror_countを返す。
         try:
             result = _ReloadResponse.model_validate(response)
         except ValidationError as error:
@@ -925,7 +879,6 @@ class ClaudePluginReloader:
     async def close(self, *, retain_input: bool = False) -> None:
         self._closed = True
         try:
-            # 縮退時の停止失敗で残ったObserverも、ほかの参照がなければここで停止を再試行する。
             keys, self._watch_keys = self._watch_keys or set(), None
             await run_file_operation(_shared_watch.release, self, keys)
         finally:

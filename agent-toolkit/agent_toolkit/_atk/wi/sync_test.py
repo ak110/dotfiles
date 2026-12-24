@@ -19,18 +19,11 @@ def test_run_git_suppresses_success_output(tmp_path: pathlib.Path, capsys: pytes
 
 
 class TestRepoLock:
-    """`repo_lock`のプロセス間排他動作を検証する。"""
-
     @pytest.fixture(autouse=True)
     def _isolate_lock_dir(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """ロックファイル配置先を実環境の`user_state_dir`から隔離する。"""
         replace_user_directories(monkeypatch, state=tmp_path / "state")
 
     def test_lock_excludes_second_holder_until_released(self, tmp_path: pathlib.Path) -> None:
-        """保持中は別インスタンスの取得が失敗し、解放後は成功する。
-
-        明示のtimeoutとコンストラクタのtimeoutの両方で確かめる。  pyfltr: allow-comment
-        """
         target = tmp_path / "private-notes"
         target.mkdir()
         with _wi_sync.repo_lock(target):
@@ -42,7 +35,6 @@ class TestRepoLock:
             assert lock.is_locked
 
     def test_concurrent_transactions_are_serialized(self, tmp_path: pathlib.Path) -> None:
-        """2スレッドが同時に`repo_lock`を取得しても、臨界区間が直列化されること。"""
         target = tmp_path / "private-notes"
         target.mkdir()
         contended = threading.Event()

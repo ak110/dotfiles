@@ -1,9 +1,3 @@
-"""コマンドライン引数の解析、sshの実行、接続先が返した結果の解釈。
-
-接続先では`remote.ps1`がsshのセッションのまま予定タスクを登録し、タスクの中で`runner.ps1`がスクリプトを実行する。
-`remote.ps1`は標準出力へスクリプトの出力を書いた後、`SSH_UNELEVATED_RESULT:<実行ID>`で始まる行へ結果のJSONを書く。
-"""
-
 import argparse
 import base64
 import codecs
@@ -160,8 +154,6 @@ _FAILURES: dict[str, tuple[int, str]] = {
 
 @dataclasses.dataclass(frozen=True)
 class RemoteResult:
-    """`remote.ps1`が結果の行へ書くJSON。"""
-
     status: str
     exit_code: int | None = None
     task_result: int | None = None
@@ -177,7 +169,6 @@ class Outcome:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """引数のPowerShellスクリプトを接続先で非昇格で実行し、出力と終了コードを返すエントリポイント。"""
     parser = argparse.ArgumentParser(
         description="sshの接続先のWindowsで、ログオン中のユーザーの非昇格の権限でPowerShellスクリプトを実行する。",
         epilog=(
@@ -194,8 +185,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         help=f"スクリプトの実行の上限秒（既定{_DEFAULT_TIMEOUT_SECONDS}）",
     )
     parser.add_argument("--control-path", type=pathlib.Path, help="既存のPOSIX OpenSSH管理接続の絶対パス")
-    # pyfltr: allow-comment 接続を別の主体（atk serveの集約したSSH接続）が持つときの分割実行。
-    # pyfltr: allow-comment 前半で要求を出力し、後半で結果を解釈する。
     parser.add_argument("--emit-request", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--interpret-result", metavar="RUN_ID", help=argparse.SUPPRESS)
     parser.add_argument("host", help="sshの接続先")
@@ -278,10 +267,6 @@ def _timeout_outcome(stdout: bytes, *, run_id: str, host: str, limit: int) -> Ou
 
 
 def interpret_relayed(data: bytes, *, run_id: str, host: str, timeout: int) -> tuple[Outcome, bytes]:
-    """`--emit-request`の要求を別の主体が実行した結果（JSON）を、直接のsshで実行した時と同じ結果へ戻す。  pyfltr: allow-comment
-
-    JSONは`returncode`、base64の`stdout`・`stderr`、上限に達して打ち切ったかを表す`timed_out`を持つ。
-    """
     relayed = json.loads(data)
     stdout = base64.b64decode(relayed.get("stdout") or "")
     stderr = base64.b64decode(relayed.get("stderr") or "")
@@ -291,13 +276,10 @@ def interpret_relayed(data: bytes, *, run_id: str, host: str, timeout: int) -> t
 
 
 def build_ssh_command(host: str, *, control_path: pathlib.Path | None = None) -> list[str]:
-    """接続先で起動部を実行するsshのコマンド行を返す。
-
-    起動部は、標準入力のbase64をUTF-8の本文へ戻して実行する。
-    sshの既定シェルがcmd.exeの場合の1行の上限（8191文字）に掛からないよう、本文は標準入力で渡す。
+    """sshの既定シェルがcmd.exeの場合の1行の上限（8191文字）に掛からないよう、本文は標準入力で渡す。
     標準入力は`[Console]::In`で読まず、そのハンドルを直接読むFileStreamで読む。
-    Windows PowerShell 5.1（.NET Framework）のコンソールのstreamは、空のまま開いているパイプを読むとパイプのハンドルを待ち、
-    後から本文やEOFが届いても戻らない。sshdが本文かEOFを書き込む前に読み始めた実行が止まっていた（2026年11月19日、sthenoで観測）。
+    Windows PowerShell 5.1（.NET Framework）のコンソールのstreamは、空のまま開いているパイプを読むとパイプのハンドル
+    を待ち、後から本文やEOFが届いても戻らない。 pyfltr: allow-comment(外部制約)
     """
     bootstrap = (
         "$ProgressPreference='SilentlyContinue';"
@@ -330,11 +312,7 @@ def build_ssh_command(host: str, *, control_path: pathlib.Path | None = None) ->
 
 
 def build_payload(script: str, run_id: str, timeout: int) -> bytes:
-    """sshの標準入力へ渡す、`remote.ps1`の呼び出しのbase64を返す。
-
-    引数の値は16進数、整数、base64だけにして、PowerShellの引用符の扱いに依存しない。
-    スクリプトにはBOMを付け、Windows PowerShell 5.1がUTF-8として読むようにする。
-    """
+    """スクリプトにはBOMを付け、Windows PowerShell 5.1がUTF-8として読むようにする。 pyfltr: allow-comment(外部制約)"""
     package = resources.files("pytools.ssh_unelevated")
     remote = package.joinpath("remote.ps1").read_text(encoding="utf-8-sig")
     runner = package.joinpath("runner.ps1").read_bytes()

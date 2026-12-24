@@ -1,5 +1,3 @@
-"""runnerで動く担当を、担当のDBから進捗の判定の入力として読む。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import contextlib
@@ -16,7 +14,6 @@ from agent_toolkit._common import agents_db, process_scan, task_documents
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 
 _HISTORY_ROLES = frozenset({"exec", "exec-review", "publication"})
-"""終わった後の結果も判定に使う役割。  pyfltr: allow-comment"""
 _RESUME_FIELDS = ("engine", "model", "effort", "model_type", "launch_kind", "turn_seq", "started_at")
 
 
@@ -27,10 +24,8 @@ class RunnerAgent:
     engine: tuple[int, float] | None
     activity: str
     row: dict[str, Any]
-    """公開用の項目に、起動した担当のIDを`parent_session_id`で加えたもの。  pyfltr: allow-comment"""
     conversation: str | None = None
     info: ResumeInfo | None = None
-    """動作中の担当と、作業ディレクトリごとに最後の`_HISTORY_ROLES`の担当だけが持つ。  pyfltr: allow-comment"""
 
     @property
     def result_waiting(self) -> bool:
@@ -38,7 +33,6 @@ class RunnerAgent:
 
 
 def read() -> list[RunnerAgent]:
-    """どの会話が起動したかによらず、全ての担当を起動した順に返す。  pyfltr: allow-comment"""
     if not agents_db.exists():
         return []
     with agents_db.connect() as connection, agents_db.snapshot(connection):
@@ -55,10 +49,6 @@ _COMPANION_SECONDS = 60.0
 
 
 def engine_processes(engine: tuple[int, float] | None) -> set[int]:
-    """担当のCLIと、CLIが起動と同時に始めて終わるまで残すMCPサーバーなどのPIDを返す。  pyfltr: allow-comment
-
-    作業ディレクトリに残るプロセスから、担当が今動かしているコマンドだけを見分けるために除く。
-    """
     if engine is None:
         return set()
     pid, started = engine

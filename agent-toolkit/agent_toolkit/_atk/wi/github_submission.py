@@ -83,7 +83,6 @@ def _quote(value: object, limit: int, source: str) -> str:
     if not isinstance(value, str):
         value = ""
     truncated = len(value) > limit
-    # 見出し・回答欄・HTMLをWIの構造として解釈させない。  # pyfltr: allow-comment
     quoted = "\n".join(
         ">     " + json.dumps(line, ensure_ascii=False) for line in redact_secrets(value[:limit]).splitlines() or [""]
     )
@@ -124,7 +123,6 @@ def _submission_body(source: str, kind: _SubmissionKind, row: dict[str, Any], au
 
 
 def question_body(body: str, now: datetime.datetime) -> str:
-    """取り込むかを尋ねるUWIのスレッド形式の本文を、投稿の本文（表題と問いの文を除いたもの）から作る。  pyfltr: allow-comment"""
     lines = body.split("\n")
     title = lines[0].removeprefix("# ").strip()
     background = "\n".join(lines[1:]).replace(f"\n\n{_QUESTION}\n\n", "\n\n", 1).strip("\n")

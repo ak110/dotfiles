@@ -1,13 +1,8 @@
-"""Claude Codeの登録済み導入先以外から、参照が終わったキャッシュを削除する。 pyfltr: allow-comment
-
-Claude Codeは`plugin install`と`plugin update`で`<cache>/<marketplace>/<name>/<version>/`を新設するだけで、
-更新前のキャッシュを削除しない。一方、起動中のClaude Codeセッションは、起動時に解決したキャッシュを
-`hooks.json`と`.mcp.json`の`${CLAUDE_PLUGIN_ROOT}`から参照し続ける。その実体をすぐ削除すると
-そのセッションのhookとMCPが失敗する。`claude_plugin_references`が参照の終了を判定できたキャッシュだけを削除する。
-
-導入時刻には各キャッシュの`.claude-plugin/plugin.json`のmtimeを用いる。ディレクトリ自体のmtimeは
-`uv run`が`.venv`などを作成するたびに更新され、導入時刻を表さないためである。
-`plugin.json`を欠くキャッシュだけはディレクトリのmtimeで代替する。
+"""Claude Codeは`plugin install`と`plugin update`で`<cache>/<marketplace>/<name>/<version>/`を新設するだけで、更新前のキ
+ャッシュを削除しない。
+導入時刻には各キャッシュの`.claude-plugin/plugin.json`のmtimeを用いる。
+ディレクトリ自体のmtimeは`uv run`が`.venv`などを作成するたびに更新され、導入時刻を表さないためである。
+pyfltr: allow-comment(外部制約)
 """
 
 import json
@@ -113,7 +108,6 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
-    """`installed_plugins.json`から`(marketplace, name)`ごとの現行`installPath`の集合を返す。"""
     try:
         data = json.loads(_INSTALLED_PLUGINS_PATH.read_text(encoding="utf-8"))
     except FileNotFoundError:

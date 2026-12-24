@@ -1,5 +1,3 @@
-"""CI workflowの主題別契約を検証する。"""
-
 import os
 import shutil
 import subprocess
@@ -40,11 +38,6 @@ def test_windows_mozilla_tasks_are_stopped_before_upgrade_check(workflow_data: d
 
 
 def test_windows_upgrade_check_places_verification_root_on_runner_disk(workflow_data: dict[str, object]) -> None:
-    """Windowsの更新検証は、検証rootを作る前に一時領域をrunnerの作業ディスク（runner.temp）へ向ける。
-
-    OSディスクでは小さなファイルの書込みが数倍遅く、uvのキャッシュと別ドライブになってhardlinkできない。
-    診断ログの保存はrunner.temp配下の検証homeを探すため、置き場所がずれると失敗時のログも失われる。
-    """
     steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["update-dotfiles-upgrade-windows"]))
     _, check_step = _windows_step(steps, "直前の公開コミットからの update-dotfiles 更新検証")
     lines = [line.strip() for line in str(check_step["run"]).splitlines()]
@@ -55,14 +48,8 @@ def test_windows_upgrade_check_places_verification_root_on_runner_disk(workflow_
 
 
 def test_windows_tests_place_basetemp_on_runner_disk(workflow_data: dict[str, object]) -> None:
-    """Windows境界テストは、試験の一時領域をuvのキャッシュと同じrunnerの作業ディスク（runner.temp）へ置く。
-
-    既定の一時領域はOSディスクにあり、実の依存環境を新規に作る試験がuvのキャッシュからhardlinkできずに全量を複製する。
-    その書込みが同時に動く他の試験のプロセス起動まで遅らせ、上限切れを起こす。
-    """
     steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
     _, step = _windows_step(steps, "Windows境界テスト")
-    # PowerShellは二重引用の中だけ変数を展開する。`shlex.split`は引用の種類を区別しないため、原文で確かめる。
     assert '--basetemp="$env:RUNNER_TEMP/pytest-windows"' in str(step["run"])
 
 
@@ -78,7 +65,6 @@ def test_windows_tests_place_basetemp_on_runner_disk(workflow_data: dict[str, ob
 def test_windows_shard_that_measures_performance_requires_its_record(
     workflow_data: dict[str, object], tmp_path: Path, junit: str | None, *, measured: bool
 ) -> None:
-    """性能回帰を測定した分割は記録が無ければ失敗し、測定する試験は必ずWindowsの対象に入る。  pyfltr: allow-comment"""
     steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-tests"]))
     _, probe = _windows_step(steps, "性能回帰を測定した分割かを確認")
     _, upload = _windows_step(steps, "性能回帰の測定記録を保存")
@@ -117,7 +103,6 @@ def test_windows_codex_integration_preserves_final_code(
     tmp_path: Path,
     pytest_exit_code: int,
 ) -> None:
-    """実PowerShellがpytest相当の成否を最終ログとstep終了コードの両方へ保持する。"""
     steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-codex"]))
     script = workflow_step_source(_windows_step(steps, "Windows Codex command integration")[1])
     probe = tmp_path / "integration.ps1"
@@ -145,7 +130,6 @@ def test_windows_codex_integration_preserves_final_code(
 def test_windows_codex_installer_requires_pinned_executable(
     workflow_data: dict[str, object], tmp_path: Path, failure: str
 ) -> None:
-    """導入stepの実PowerShellがnpm失敗・CLI不在・版不一致を非0にし、成功時だけPATHを配送する。"""
     steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-windows-codex"]))
     script = workflow_step_source(_windows_step(steps, "Codex CLI 0.163.0の導入")[1])
     executable = tmp_path / "codex.ps1"
@@ -221,7 +205,6 @@ def test_windows_mozilla_step_disables_only_mozilla_tasks(
     steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["update-dotfiles-upgrade-windows"]))
     script = workflow_step_source(_windows_step(steps, _MOZILLA_STEP)[1])
     assert isinstance(script, str)
-    # Windowsの予約タスクcmdletは他のOSに無いため、同名の関数で置き換えて分岐と出力を確かめる。
     entries = ",".join(
         f"[pscustomobject]@{{TaskPath='{path}';TaskName='{name}';State='{state}'}}" for path, name, state in tasks
     )

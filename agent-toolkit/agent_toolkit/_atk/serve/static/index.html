@@ -151,7 +151,8 @@
         </div>
       </div>
     </aside>
-    <!-- 外枠は改行を保持する表示（pre-wrap）のため、タグの間へ空白を入れると余分な行になる。 -->
+    <!-- 外枠は改行を保持する表示（pre-wrap）のため、タグの間へ空白を入れると余分な行になる。
+         pyfltr: allow-comment(判断の理由) -->
     <div id="list-warning-box" class="list-warning ui-notice" data-tone="warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
     <section class="entry-pane ui-panel ui-table" data-flush data-stack-narrow>
       <div id="result-status" class="visually-hidden" role="status"></div>
@@ -189,7 +190,6 @@
 
   </main>
 
-  <!-- ダイアログ内は確定操作と［×］だけを置く。変更した一時入力は閉じる前に破棄を確認する。 -->
   <dialog id="detail-dialog" class="ui-dialog detail-dialog" data-size="reading" aria-labelledby="detail-heading">
     <article id="detail-shell" class="dialog-frame wi-dialog-frame">
       <header class="dialog-header ui-dialog-header" data-stack-narrow>

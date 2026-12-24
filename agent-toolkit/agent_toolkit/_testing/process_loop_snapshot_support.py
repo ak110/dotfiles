@@ -1,5 +1,3 @@
-"""process-loopのsnapshotと処理量の試験が共有する、private-notesの履歴とレーン登録の準備。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import datetime
@@ -28,10 +26,6 @@ def git(repo: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> No
 
 
 def configure_repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *repo_ids: str) -> list[pathlib.Path]:
-    """巡回の対象としてリポジトリを登録する（省略時はdotfiles）。区分とレーン数は登録した対象ごとに数える。
-
-    pyfltr: allow-comment
-    """
     from agent_toolkit._testing import git_repository  # noqa: PLC0415
 
     repos = [
@@ -201,7 +195,6 @@ def setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: py
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     lanes_dir.mkdir(parents=True)
 
-    # 持ち主は割当のWIのリースで決まる。lane-04だけ別の会話がリースを持つ。  # pyfltr: allow-comment
     def current_leases(_notes: pathlib.Path, names: list[str]) -> dict[str, lease.Holder]:
         return {
             name: lease.Owner(

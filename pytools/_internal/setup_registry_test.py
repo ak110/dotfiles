@@ -6,7 +6,6 @@ from pytools._internal import setup_registry as _setup_registry
 class TestApplyAll:
     @pytest.mark.parametrize("write_fails", [False, True])
     def test_saves_only_requested_hkcu_values(self, monkeypatch: pytest.MonkeyPatch, write_fails: bool):
-        """指定キー・型・値を保存し、無関係な値の保持と書込失敗の伝播を検査する。"""
         original: dict[tuple[str, str, str], tuple[int, object]] = {
             ("HKLM", "unrelated", "value"): (1, "keep"),
             ("HKCU", "unrelated", "value"): (1, "keep"),

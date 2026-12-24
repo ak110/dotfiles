@@ -1,5 +1,3 @@
-"""Codexのnotificationsを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,8 +44,6 @@ if TYPE_CHECKING:
     steered: SendResult = {"delivery": "steered", "status": "running"}
     incomplete: SendResult = {"delivery": "reply_ambiguous", "status": "running"}  # ty: ignore[invalid-assignment]
 
-
-# backendの内部境界を直接検証する。
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
@@ -130,7 +126,6 @@ async def test_model_output_is_observed_only_after_non_input_item(tmp_path: path
 
 @pytest.mark.asyncio
 async def test_completed_turn_with_live_child_holds_result_for_auto_resume(tmp_path: pathlib.Path) -> None:
-    """未観測の子sessionが残るturnは、待機表明を完了報告として公開せず、自動再開まで結果を保留する。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
     session.live_child_session_ids.add("child-1")
     session.agent_message = "待機中: child-1"
@@ -155,7 +150,6 @@ async def test_completed_turn_with_live_child_holds_result_for_auto_resume(tmp_p
 async def test_send_message_child_reactivation_holds_parent_until_child_terminates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, turn_status: str, release: bool
 ) -> None:
-    """再開した子が残る親の完了・失敗・中断をshowで保留し、子の終了後の再開結果をwaitへ公開する。"""
     async with (
         server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
@@ -191,7 +185,6 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
                     "arguments": {"session_id": "child"},
                     "result": stop_result,
                 }
-                # stopの失敗は空の構造化結果が付いていても解放の観測に使わない。
                 stop_result["isError"] = True
                 await backend._handle_notification(
                     {"method": "item/completed", "params": {"threadId": session.session_id, "item": stopped}}
@@ -340,7 +333,6 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
     ),
 )
 async def test_cli_wait_updates_observed_child_sessions(tmp_path: pathlib.Path, delivery: str) -> None:
-    """CLI待機が回収した子だけを観測済みにし、失敗時は未観測として残す。"""
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
     session.live_child_session_ids.add("child-1")
     async with _InspectableAppServerManager({session.session_id: session}) as manager:
@@ -362,7 +354,6 @@ async def test_cli_wait_updates_observed_child_sessions(tmp_path: pathlib.Path, 
             command = '/bin/sh -c "timeout 300 atk agents wait"'
         if delivery == "shell-unrelated":
             command = '/bin/bash -lc "printf unrelated"'
-        # 引用した待機コマンドは出力するデータであり、実際の連結の後ろにある待機だけを回収する。
         if delivery == "quoted-data":
             command = "printf '%s' 'atk agents wait'"
         if delivery == "chained":
@@ -415,7 +406,6 @@ async def test_codex_server_request_marks_target_failed_and_replies(tmp_path: pa
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["reader", "unknown-request"])
 async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathlib.Path, failure: str) -> None:
-    """共有一覧に他engineと保留中Claudeがあっても、Codex接続の失敗はCodexだけを変更する。"""
     async with subject.AppServerManager() as manager:
         active = state.SessionState("codex-active", str(tmp_path), engine="codex")
         completed = state.SessionState(
@@ -465,7 +455,6 @@ async def test_codex_connection_failure_preserves_other_engines(tmp_path: pathli
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_codex_progress_notification_is_shared(tmp_path: pathlib.Path) -> None:
-    """Codexのdelta通知を共有SessionStateのprogressへ反映する。"""
     async with subject.AppServerManager() as manager:
         session = state.SessionState("thread-codex", str(tmp_path), engine="codex")
         session.turn_id = "turn-1"
@@ -509,7 +498,6 @@ async def test_codex_progress_notification_is_shared(tmp_path: pathlib.Path) -> 
 
 @pytest.mark.asyncio
 async def test_context_usage_notification_is_session_scoped(tmp_path: pathlib.Path) -> None:
-    # codex-cli 0.162.1 generate-json-schemaのThreadTokenUsageUpdatedNotification。
     session = state.SessionState("usage-thread", str(tmp_path), engine="codex", turn_id="usage-turn")
     other = state.SessionState("other-thread", str(tmp_path), engine="codex", turn_id="other-turn")
     async with _InspectableAppServerManager({session.session_id: session, other.session_id: other}) as manager:
@@ -704,7 +692,6 @@ async def test_simultaneous_mcp_failures_recheck_after_the_first_global_reload(
 
 
 _STOP_CASES = {
-    # 事象: (追送後の通知, turnの状態とerror, 中断要求, 期待する状態・stopReason)  pyfltr: allow-comment
     "steered-then-completed": ([], "completed", None, False, "completed", None),
     "precompact-hook": (["hook-stop"], "interrupted", None, False, "failed", "precompactHook"),
     "during-compaction": (["compaction-started"], "failed", None, False, "failed", "compaction"),
@@ -729,11 +716,6 @@ _STOP_CASES = {
 async def test_turn_end_after_steer_records_stop_reason_matching_evidence(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """追送の後の同じturnの終了通知を照合し、観測した事実に見合う停止理由だけを`error`へ残す。  pyfltr: allow-comment
-
-    2026-11-29のレーンの失敗は、追送の直後でも圧縮前フックによる交代（撤去済み）が原因だった。
-    時間の前後しか分からない終了は理由を不明とし、根拠を残す。
-    """
     events, turn_status, turn_error, requested, expected_status, expected_reason = _STOP_CASES[case]
     async with (
         server_manager.AgentsServerManager() as manager,

@@ -32,7 +32,6 @@ class CleanupTimes:
         self._state_root = state_root
         self._records: dict[int, dict[str, dict[str, int]]] = {}
         self.services: set[pathlib.Path] = set()
-        """走査で見つけた、管理サービスの領域（`agent-toolkit/services`）。  pyfltr: allow-comment"""
 
         with contextlib.suppress(OSError):
             for record in (state_root / ".sweep/cache-parents").iterdir():
@@ -61,7 +60,7 @@ class CleanupTimes:
     ) -> int:
         generation = self._records.get(metadata.st_mtime_ns)
         if generation and os.name == "nt" and not metadata.st_ino:
-            # WindowsのDirEntry.statはデバイス・inodeを返さない。
+            # WindowsのDirEntry.statはデバイス・inodeを返さない。 pyfltr: allow-comment(外部制約)
             metadata = path.lstat()
             generation = self._records.get(metadata.st_mtime_ns)
         fallback = update_time(metadata, now_ns)
@@ -100,7 +99,6 @@ class CleanupTimes:
         return finish
 
     def observe_services(self, path: pathlib.Path) -> bool:
-        """管理サービスの領域（`agent-toolkit/services`）なら控えて真を返す。  pyfltr: allow-comment"""
         if path.name != "services" or path.parent.name != "agent-toolkit":
             return False
         self.services.add(path)

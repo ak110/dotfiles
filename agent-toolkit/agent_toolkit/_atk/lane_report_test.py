@@ -1,5 +1,3 @@
-"""`atk lane report`が形とGitの事実を確かめてから保存し、誤りでは保存しないことを実際のGitで確かめる。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -26,7 +24,6 @@ _OUTCOME = {"plans": [], "adopted": [], "rejected": [], "deferred": [], "agent_d
 
 @pytest.fixture(autouse=True)
 def _outside_delegation(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """試験を実行する会話が委譲先でも、報告の通知を実際の委譲元へ保存しない。  pyfltr: allow-comment"""
     for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
@@ -126,10 +123,6 @@ def test_blocked_cli_help_says_when_to_report_each_explicit_wait(capsys: pytest.
 def test_a_report_saved_inside_a_delegation_notifies_the_owner_once(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """続行できない報告は、担当がturnを続けても委譲元へ届くよう、保存1回につき通知を1件作る。
-
-    計画（`plan_ready`）は保存だけにし、担当は返事を待たずに進むので通知しない。  pyfltr: allow-comment
-    """
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
     monkeypatch.setenv("CODEX_THREAD_ID", "lane-worker")
     code, _, saved = _report(lane, capsys)
@@ -353,13 +346,6 @@ def test_published_schema_lists_external_wait_as_a_distinct_blocker(
 def test_schema_and_save_agree_on_review_by_merge(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str], merge: bool, review: Any, accepted: bool
 ) -> None:
-    """同じ統合準備の報告を公開スキーマと保存に渡し、reviewの要否がmergeで同じく決まる。  pyfltr: allow-comment
-
-    マージなしで実行レビューが無いレーンは`review: null`で報告し、自己照合を`review.verdict: pass`で代用しない
-    （2026-12-11、スキーマは通るのに保存が拒み、自己照合をpassとして入れ直した報告）。マージありは従来どおり拒む。
-    キーの省略は書き漏らしと区別できないため、mergeによらず拒む。
-    pyfltr: allow-comment
-    """
     schema = _published_schema(lane, capsys)
     fields: dict[str, Any] = {"phase": "integration_ready", "merge": merge, "verification": _VERIFICATION}
     if review is not _ABSENT:
@@ -374,7 +360,6 @@ def test_schema_and_save_agree_on_review_by_merge(
     if not accepted:
         assert code == 1 and saved == []
         assert ("reviewが無い" if review is _ABSENT else "reviewがnull（phaseがintegration_readyでmergeがtrue") in output
-        # マージありは実行レビューへ戻る根拠と次の操作を示し、マージなしの書き漏らしには示さない。  pyfltr: allow-comment
         guided = "「実行レビュー」" in output and "実行レビューを起動" in output
         assert guided is merge
         return
@@ -392,12 +377,6 @@ def test_schema_and_save_agree_on_review_by_merge(
 def test_merge_free_reports_count_independent_reviews_only_from_records(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str], review: dict[str, Any] | None, expected: int | None
 ) -> None:
-    """マージなしで自己照合だけのレーンはレビュー0回、裏付けの無いレビュー参照は未判定と集計する。  pyfltr: allow-comment
-
-    自己照合の根拠は`verification`だけに置く。レビューを指す報告をマージなしを理由に0回にせず、
-    原本や会話の記録で確かめられない参照は確認できた0回と区別する（集計の方式は`lane_review_rounds`）。
-    pyfltr: allow-comment
-    """
     assert _report(lane, capsys, merge=False)[0] == 0
     code, output, _ = _report(
         lane, capsys, phase="integration_ready", merge=False, review=review, verification=_VERIFICATION, wis=[]
@@ -410,7 +389,6 @@ def test_merge_free_reports_count_independent_reviews_only_from_records(
 def test_an_unreadable_report_leaves_the_review_count_undetermined(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """読めない報告がある時は、確認できた0回と区別してレビュー回数を判定しない（None）。  pyfltr: allow-comment"""
     assert _report(lane, capsys, merge=False)[0] == 0
     code, output, saved = _report(
         lane, capsys, phase="integration_ready", merge=False, review=None, verification=_VERIFICATION, wis=[]
@@ -457,7 +435,6 @@ def test_integrated_omitted_agent_docs_total_is_filled_from_previous_reports(
     assert second.outcome is not None
     assert second.outcome.agent_docs_total == ("a.md", "b.md", "c.md")
 
-    # 明示してagent_docsの要素が欠ける場合は現行どおり拒否する。  pyfltr: allow-comment
     code, output, _ = _report(
         lane,
         capsys,

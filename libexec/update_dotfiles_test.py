@@ -99,7 +99,6 @@ def test_plugin_pull_failure_continues_update(
     sync_report_path: pathlib.Path,
     timeout: bool,
 ) -> None:
-    """失敗とtimeoutを対象名・Git出力付きで記録し、次のpullと以降の段を続けて終了コード1で終える。"""
     for name in ("10-fail", "20-next"):
         (tmp_path / "plugins" / name / ".git").mkdir(parents=True)
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
@@ -152,7 +151,6 @@ def test_public_mode_argument_persists_and_reaches_every_update_stage(
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls, environments=environments))
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, environments=environments))
     assert update_dotfiles.main(["--mode", mode]) == 0
-    # 既定値のfullは保存せず（既定値の変更に追随させる）、minimalだけを保存する。  pyfltr: allow-comment
     expected = {"other": 42} if mode == update_dotfiles.dotfiles_mode.DEFAULT_MODE else {"dotfiles_mode": mode, "other": 42}
     assert json.loads(configuration.read_text(encoding="utf-8")) == expected
     assert environments
@@ -170,12 +168,6 @@ def test_public_mode_argument_persists_and_reaches_every_update_stage(
 def test_agent_toolkit_environment_is_prepared_right_after_git_update(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], prepare_code: int
 ) -> None:
-    """主checkoutのGit更新の直後、plugin更新と`chezmoi init`より前に共有依存環境を準備し、失敗しても後続の段を続ける。
-
-    準備には主checkoutのlaunch.pyを使う。
-
-    依存の固定内容が変わる更新で、準備までの間に起動した主checkoutの`atk`が未準備で終了する区間を縮めるためである。
-    """
     monkeypatch.setattr(update_dotfiles, "_prepare_agent_toolkit_environment", _REAL_PREPARE_AGENT_TOOLKIT_ENVIRONMENT)
     monkeypatch.setenv(update_dotfiles.dotfiles_mode.MODE_ENV, "full")
     monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
@@ -299,7 +291,6 @@ def test_child_python_output_uses_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_missing_persistent_log_continues_updates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, sync_report_path: pathlib.Path, unknown_error: bool
 ) -> None:
-    """永続ログを開始できなくても更新を続け、終了コード1と失敗した段を残す。"""
     calls: list[list[str]] = []
 
     def configure(_run_id: str) -> contextlib.AbstractContextManager[None]:
@@ -375,7 +366,6 @@ def test_deferred_python_does_not_mask_update_result(
 def test_bootstrap_failure_is_reported_after_successful_apply(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, sync_report_path: pathlib.Path
 ) -> None:
-    """bootstrapの失敗があってもapplyまで実行し、その後に失敗を集約する。"""
     calls: list[list[str]] = []
     monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
@@ -411,8 +401,6 @@ def test_job_argument_never_starts_an_update(monkeypatch: pytest.MonkeyPatch, ca
 
 
 class TestFilterApplyPending:
-    """`chezmoi status`出力の2列目フィルタを公開インターフェース経由で検証する。"""
-
     def test_second_column_non_space_lines_are_kept(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -455,11 +443,6 @@ class TestFilterApplyPending:
 
 
 def test_stage_heading_precedes_child_output_when_stdout_is_not_a_terminal() -> None:
-    """標準出力がパイプの場合も、段見出しがその段の子プロセスの出力より前に並ぶ。
-
-    自動更新サービスのjournalや保存した出力では標準出力がブロックバッファになり、
-    子プロセスが同じ出力先へ直接書くと、見出しが後段の出力の後にまとまって現れる。
-    """
     libexec_dir = pathlib.Path(__file__).resolve().parent
     code = (
         "import sys\n"
@@ -553,7 +536,6 @@ def test_main_injected_production_boundary(
 
 # test-copy-contract: 本体の宣言段追加時に本番境界注入の被覆漏れを検出する。
 def test_production_injection_covers_non_bootstrap_declarations() -> None:
-    """新しい本体段も、本番境界の注入が無ければ検証を失敗させる。"""
     declared = {stage.name for stage in update_dotfiles.update_dotfiles_stages.STAGES if stage.where != "bootstrap"}
     assert declared == set(_STAGE_FAULT_OPERATIONS)
 

@@ -47,7 +47,6 @@ def test_add_dry_run_validates_without_side_effects(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`--dry-run`は入力を検証し、保存・同期・commitを行わない。"""
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main")
     before_head = git_repository.commit_all(notes, "base")

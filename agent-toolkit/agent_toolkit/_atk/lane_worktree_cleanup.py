@@ -109,7 +109,6 @@ _IMPACT_RECORD_NAMES = re.compile(
     r"map\.json|lastfailed\.json|last-selection\.json|ai-cache\.json|shard-[A-Za-z0-9_]+\.json"
     r"|tmp/[A-Za-z0-9_]+/\d+/\d+-\d+\.json|pyfltr\.json|pyfltr\.lock|boundary(?:-[A-Za-z0-9_]+)?\.json|modes\.json"
 )
-"""`.testscope/`へtestscope・pyfltr・試験補助（_testing/impact_boundary.py）が書く名前。  pyfltr: allow-comment"""
 
 
 def _raise(error: OSError) -> typing.Never:
@@ -117,10 +116,6 @@ def _raise(error: OSError) -> typing.Never:
 
 
 def _test_impact_records(path: pathlib.Path) -> bool:
-    """試験の影響範囲の記録か。ツールが書く名前の通常ファイルだけから成るときに限る。  pyfltr: allow-comment
-
-    testscopeは保存先をCACHEDIR.TAGで印さないため、書くファイルの名前で同定する。他の名前が1つでもあれば保持する。
-    """
     for directory, folders, files in path.walk(on_error=_raise):
         if any((directory / name).is_junction() for name in folders):
             return False
@@ -273,8 +268,6 @@ CHECKED_OUT_REASON = "レーンのbranchが登録外のworktreeでcheckoutされ
 
 @dataclasses.dataclass
 class WorktreeData:
-    """回収の可否。reasonsは資源の構造や利用による保持、contentsは作業ツリーの中身による保持を持つ。  pyfltr: allow-comment"""
-
     reasons: list[str] = dataclasses.field(default_factory=list)
     contents: list[str] = dataclasses.field(default_factory=list)
     force: bool = False
@@ -288,7 +281,6 @@ class WorktreeData:
         return "; ".join((*self.reasons, *self.contents)) or None
 
     def discard_contents(self) -> None:
-        """成果の取込みか不要の明示が確定した資源の中身を、保持の理由から外して強制除去にする。  pyfltr: allow-comment"""
         self.contents.clear()
         self.force = True
 
@@ -402,7 +394,6 @@ def inspect_registered_worktree(
 def remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data: WorktreeData) -> None:
     temp_permissions.prepare_tree(worktree)
     if data.force:
-        # 中身を捨てると確定した作業ツリーは、退避を作らずにGitの強制除去で片付ける。  # pyfltr: allow-comment
         _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
         return
     _lane_records.git(repo, "worktree", "remove", str(worktree))
@@ -416,7 +407,6 @@ def protected_worktree(repo: pathlib.Path, worktree: pathlib.Path) -> bool:
 
 
 def _structure_reasons(worktree: pathlib.Path, trees: dict[str, str], listed: dict[str, typing.Any]) -> list[str]:
-    """作業ツリーの中身を見ずに、別のworktreeの内包とGitのロックだけを確かめる。  pyfltr: allow-comment"""
     path = worktree.resolve()
     protected = {pathlib.Path(item["record"]["worktree"]).resolve() for item in listed["records"]} | {
         pathlib.Path(raw) for raw in trees
@@ -438,10 +428,6 @@ def sharing_records(
     *,
     ignore_errors: bool = False,
 ) -> list[str]:
-    """同じworktreeかbranchを指す他の登録のパスを返す。
-
-    中断した登録はworktreeを持たないため、branchだけを比べる。 pyfltr: allow-comment
-    """
     if listed is None:
         listed = _lane_records.list_resources()
     if listed["errors"] and not ignore_errors:
@@ -476,7 +462,7 @@ def eligibility(
     force: bool = False,
     read_only: bool = False,
 ) -> WorktreeData:
-    """登録済みレーンの回収の可否を返す。  pyfltr: allow-comment
+    """登録済みレーンの回収の可否を返す。
 
     割当のWIが処理中（リースを持つprocessing）の間は保持し、不要の明示（discard）はリースを持つ会話だけが行える。
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
@@ -492,6 +478,7 @@ def eligibility(
     準備未完了の割当は、未commit・未追跡の変更がないときだけ回収し、除去は強制せずGitの検査に任せる。
     force=Trueのときは、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）などの
     硬い制約を維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーbranch不一致）を警告にして通過させる。
+    pyfltr: allow-comment(判断の理由)
     """
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
@@ -625,10 +612,12 @@ def eligibility(
             data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
         return data
     if not current["integrated"] and (record.get("integration") or {}).get("phase") == "finalized" and remaining:
-        # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みに数える。  # pyfltr: allow-comment
+        # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みに数える。
+        # pyfltr: allow-comment(判断の理由)
         remaining -= _lane_records.settled_wis(record, remaining)
         if not remaining and not early:
-            # 統合で取り込まない中身は返却や採否で不要と決まらないため、強制除去にしない。  # pyfltr: allow-comment
+            # 統合で取り込まない中身は返却や採否で不要と決まらないため、強制除去にしない。
+            # pyfltr: allow-comment(判断の理由)
             if state.worktree_path:
                 data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
             return data

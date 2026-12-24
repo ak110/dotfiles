@@ -100,7 +100,6 @@ def test_stopped_agents_server_is_not_a_version_failure(publication, monkeypatch
 
 @pytest.mark.parametrize("applied", (True, False))
 def test_comparison_without_a_resident_service_uses_the_checkout(publication, monkeypatch, capsys, applied):
-    """`atk serve`を動かさないホストでも、自動更新が更新の要否を判定できる。  pyfltr: allow-comment"""
     origin, checkout, published = publication
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", "false")
     monkeypatch.setattr(versions, "comparison_checkout", lambda _cwd: checkout)
@@ -636,7 +635,6 @@ def test_versions_skips_generation_registry_when_not_for_people(publication, mon
 def test_a_host_without_services_is_checked_by_its_checkout(
     publication, capsys: pytest.CaptureFixture[str], contained: bool
 ) -> None:
-    """比べるサービスがないホストでも、公開commitを反映していなければ一致と答えない。  pyfltr: allow-comment"""
     _origin, checkout, published = publication
     if not contained:
         git(checkout, "checkout", "--orphan", "older")

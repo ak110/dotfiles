@@ -1,5 +1,3 @@
-"""期限掃引の回収と保護、旧状態の個別回収、内部回収の包含判定を検証する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -32,7 +30,6 @@ pytestmark = pytest.mark.windows
 
 
 def test_sweep_removes_expired_files_and_directories_and_keeps_protected(tmp_path: pathlib.Path) -> None:
-    """期限切れの通常ファイルとディレクトリは消え、期限内・リンク・リンク先は残る。"""
     expired = _area("expired-abc", days=8)
     fresh = _area("fresh-abc", days=1)
     nested_fresh = _area("nested-abc", days=8)
@@ -61,7 +58,6 @@ def test_sweep_removes_expired_files_and_directories_and_keeps_protected(tmp_pat
 
 
 def test_sweep_keeps_plugin_root_in_use(monkeypatch: pytest.MonkeyPatch) -> None:
-    """使用中の保持配布物は期限切れでも残し、使用が終われば次の掃引で回収する。"""
     area = _area("agents-server-plugin-root-shared-abc", days=8)
     with plugin_root_leases.plugin_root_lock(area):
         plugin_root_leases.register_plugin_root_use(area)
@@ -107,7 +103,6 @@ def test_expired_area_reclaims_cache_even_if_whole_removal_fails(
 )
 @pytest.mark.parametrize("has_git", [False, True])
 def test_sweep_handles_tree_longer_than_path_max(has_git: bool) -> None:
-    """連結長がPATH_MAXを超える木も調べ、期限切れなら回収し、深い位置に無効な`.git`があっても回収する。"""
     area = _area("deep-abc", days=8)
     stamp = int((_NOW - datetime.timedelta(days=8)).timestamp() * 1_000_000_000)
     with contextlib.ExitStack() as stack:
@@ -151,7 +146,6 @@ def test_too_deep_tree_does_not_stop_other_reclamation() -> None:
 
 
 def test_sweep_keeps_legacy_area_while_old_cleanup_lock_is_held() -> None:
-    """旧marker付きの領域は、旧形式のcleanupロックを取れない間は残し、取れれば旧登録とロックも回収する。"""
     area = _area("legacy-abc", days=8, files={paths.LEGACY_MARKER_NAME: json.dumps({"path": "unused"}), "data": "x"})
     (area / paths.LEGACY_MARKER_NAME).write_text(json.dumps({"path": str(area)}), encoding="utf-8")
     _age(area, 8)
@@ -171,7 +165,6 @@ def test_sweep_keeps_legacy_area_while_old_cleanup_lock_is_held() -> None:
 
 
 def test_legacy_state_is_collected_individually() -> None:
-    """対象が無くロックを取れた旧登録・参照・ロックだけを回収し、実在する対象の旧状態と消費途中状態は残す。"""
     state = paths.state_root()
     live = _area("live-abc", days=1)
 
@@ -294,7 +287,6 @@ def test_sweep_record_write_failure_does_not_stop_atk(monkeypatch: pytest.Monkey
 
 
 def test_sweep_reports_removal_failure_and_retries_on_next_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    """削除できなかった対象は理由とともに返し、次の掃引（1日後）で再試行する。"""
     area = _area("stuck-abc", days=8)
 
     def fail(_path: pathlib.Path) -> None:
@@ -312,7 +304,6 @@ def test_sweep_reports_removal_failure_and_retries_on_next_sweep(monkeypatch: py
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの所有UIDを検証する")
 @pytest.mark.parametrize("owner", [0, 999])
 def test_sweep_preserves_foreign_owned_tree_and_reports_limited_failure(monkeypatch: pytest.MonkeyPatch, owner: int) -> None:
-    """異なるUIDの対象は残し、現在アカウントの権限補完失敗として報告する。"""
     if owner == os.geteuid():
         pytest.skip("現在のOSアカウントと異なるUIDの事例を検証する")
     area = _area("foreign-owner", days=8)
@@ -333,7 +324,6 @@ def test_sweep_preserves_foreign_owned_tree_and_reports_limited_failure(monkeypa
     original_rmtree = shutil.rmtree
 
     def refuse_foreign_removal(path: pathlib.Path | str, *, onexc: typing.Any = None, **_kwargs: typing.Any) -> None:
-        # CIのrootはmode=0でも削除できるため、権限回復が必要な境界を実行アカウントによらず与える。
         if pathlib.Path(path) == area:
             raise PermissionError("foreign owner")
         original_rmtree(path, onexc=onexc)
@@ -384,13 +374,11 @@ def test_cleanup_rejects_root_outside_and_links(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.parametrize("descriptor_walk", [False, True])
 def test_sweep_removes_expired_area_with_future_file(monkeypatch: pytest.MonkeyPatch, descriptor_walk: bool) -> None:
-    """未来のmtimeを持つファイルも、古いctimeなら期限切れとして回収する。"""
     monkeypatch.setattr(
         sweep, "_DESCRIPTOR_WALK", descriptor_walk and os.scandir in os.supports_fd and os.open in os.supports_dir_fd
     )
     area = _area("future-abc", days=8)
     _set_times(area / "payload.txt", 2_000_000_000)
-    # ctimeはutimeで設定できないため、作成から8日後の判定で期限切れを再現する。
     now = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=8)
     result = managed_temp.sweep_managed_temp(now=now)
     assert area in result.deleted
@@ -418,7 +406,6 @@ def test_sweep_keeps_entries_changed_after_sweep_time(
 
 
 def test_sweep_removes_expired_git_directory() -> None:
-    """独立リポジトリを含む期限切れの領域を回収する。"""
     area = _area("git-directory-abc", days=8, files={"repo/.git/HEAD": "ref: refs/heads/main\n"})
     assert area in managed_temp.sweep_managed_temp(now=_NOW).deleted
     assert not area.exists()
@@ -495,7 +482,6 @@ def test_sweep_recovers_unreadable_owned_tree_and_restores_retained_modes(
     locked.chmod(0)
     try:
         result = managed_temp.sweep_managed_temp(now=_NOW)
-        # 使用中なら探索せず、親ごと回収できた場合も、対処が必要な失敗は残らない。
         if protection in {"fresh", "worktree"} and not os.access(locked, os.R_OK):
             assert [target for target, _reason in result.failed] == [locked]
         else:

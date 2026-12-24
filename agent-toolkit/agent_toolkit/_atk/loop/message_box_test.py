@@ -1,8 +1,3 @@
-"""private-notesの共有の受付で、別々の場所の`tell`とスーパーバイザーが伝言を届ける振る舞い。  pyfltr: allow-comment
-
-ホストは、同じbareのremoteを共有するprivate-notesの複製と、別々の状態ディレクトリで模す。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -29,8 +24,6 @@ pytestmark = [
 
 
 class Host:
-    """1つのホスト。状態ディレクトリ（スーパーバイザーの記録）とprivate-notesの複製を持つ。  pyfltr: allow-comment"""
-
     def __init__(self, tmp_path: pathlib.Path, name: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
         self.name = name
         user, _, host = name.rpartition("@")
@@ -62,7 +55,6 @@ class Host:
         return self.supervisor
 
     def deliver(self, at: float) -> str | None:
-        """オーケストレーターのturnの区切りで点検し、送った伝言を返す（送らなければNone）。  pyfltr: allow-comment"""
         assert self.supervisor is not None
         orchestrator = self.supervisor.state.orchestrator
         assert orchestrator is not None
@@ -104,10 +96,6 @@ def _deliveries(hosts: list[Host], text: str) -> int:
 
 
 def test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors(hosts) -> None:
-    """別のホストの`tell`が、2つのスーパーバイザーのどちらか1つだけから届き、送り手の側で配達の印を確かめられる。
-
-    2026-12-08にcirceで送った伝言がeuryaleのprocess-loopへ届かなかった事例の再現。  pyfltr: allow-comment
-    """
     sender, first, second = hosts("circe", "euryale", "stheno")
     first.start()
     second.start()
@@ -127,7 +115,6 @@ def test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors(host
 
 
 def test_a_kept_instruction_and_its_followers_reach_every_place_once(hosts) -> None:
-    """続けて守る指示・置き換え・取り消しは、同じホスト名の別のOSユーザーにも1回ずつ届く。  pyfltr: allow-comment"""
     sender, first, second = hosts("circe", "aki@euryale", "eco@euryale")
     places = [first, second]
     for host in places:
@@ -161,10 +148,6 @@ def test_a_kept_instruction_and_its_followers_reach_every_place_once(hosts) -> N
 
 
 def test_a_place_started_later_receives_only_instructions_still_in_force(hosts) -> None:
-    """後から動かした場所は、別の場所が受け取った有効な指示だけを受け取り、取り消し済みと1回限りは受け取らない。
-
-    pyfltr: allow-comment
-    """
     sender, first, late = hosts("circe", "euryale", "stheno")
     first.start()
     released = message_id(sender.tell("取り消す指示", "--keep")[1])
@@ -185,7 +168,6 @@ def test_a_place_started_later_receives_only_instructions_still_in_force(hosts) 
 
 @pytest.mark.parametrize("keep", [False, True])
 def test_an_addressed_message_reaches_only_the_named_place(hosts, keep: bool) -> None:
-    """`--to`の伝言と、その取り消しは、同じホスト名の別のOSユーザーへも届かない。  pyfltr: allow-comment"""
     sender, other, named = hosts("circe", "aki@euryale", "eco@euryale")
     other.start()
     named.start()
@@ -209,7 +191,6 @@ def test_a_follower_takes_the_place_of_its_target_and_rejects_an_address(hosts, 
 
 
 def test_releasing_a_delivered_one_shot_message_reaches_its_receiver(hosts) -> None:
-    """1回限りの伝言の取り消しは、先に受付を取得した別の場所でなく、伝言を受け取った場所へ届く。  pyfltr: allow-comment"""
     sender, first, receiver = hosts("circe", "euryale", "stheno")
     first.start()
     receiver.start()
@@ -225,7 +206,6 @@ def test_releasing_a_delivered_one_shot_message_reaches_its_receiver(hosts) -> N
 
 
 def test_marks_and_records_from_the_previous_version_are_not_delivered_again(hosts) -> None:
-    """旧版が受け取った指示は更新後に届き直さず、旧版が別の場所の分として飛ばした指示は届く。  pyfltr: allow-comment"""
     sender, receiver, skipped = hosts("circe", "euryale", "stheno")
     receiver.start()
     skipped.start()
@@ -233,7 +213,6 @@ def test_marks_and_records_from_the_previous_version_are_not_delivered_again(hos
     git_repository.run_git(receiver.notes, "pull", "--quiet", "--rebase")
     mark = receiver.notes / message_box.MARKS / stem / f"delivered-{receiver.supervisor.supervisor_id}.json"
     mark.parent.mkdir(parents=True)
-    # 旧版の印はOSユーザーを持たない。  # pyfltr: allow-comment
     mark.write_text(json.dumps({"kind": "delivered", "host": "euryale", "at": NOW}), encoding="utf-8")
     git_repository.commit_all(receiver.notes, "mark")
     git_repository.run_git(receiver.notes, "push", "--quiet")
@@ -269,7 +248,6 @@ def test_a_message_waits_while_no_supervisor_runs_and_reaches_the_next_one(hosts
 
 
 def test_a_mark_that_cannot_be_pushed_is_not_delivered_until_confirmed(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
-    """配達の印をpushできない間は届けず、pushの後の履歴で最初の印と確かめてから届ける。  pyfltr: allow-comment"""
     sender, receiver = hosts("circe", "euryale")
     receiver.start()
     sender.tell("lane-03を見直す")
@@ -282,10 +260,6 @@ def test_a_mark_that_cannot_be_pushed_is_not_delivered_until_confirmed(hosts, mo
 
 
 def test_only_the_first_mark_in_the_pushed_history_delivers(hosts) -> None:
-    """同じ伝言に2つの配達の印がpushされても、履歴で先の印のスーパーバイザーだけが届ける。
-
-    互いの印を見ずに両方がpushした順序を、secondの印、firstの印の順のpushで作る。  pyfltr: allow-comment
-    """
     sender, first, second = hosts("circe", "euryale", "stheno")
     first.start()
     second.start()
@@ -314,7 +288,6 @@ _LATER = "上に無い場所には後から届く"
 def test_a_mark_of_one_place_does_not_look_like_delivery_to_every_place(
     hosts, arguments: tuple[str, ...], everywhere: bool
 ) -> None:
-    """全部の場所へ届く伝言は、1か所の印だけで届き終えたと読めないよう、残る場所の確かめ方を示す。  pyfltr: allow-comment"""
     sender, first, second = hosts("circe", "euryale", "stheno")
     first.start()
     second.start()
@@ -355,7 +328,6 @@ _PLACES: dict[str, tuple[bool | None, str | None]] = {
 def test_an_address_is_checked_against_the_names_places_give(
     hosts, monkeypatch: pytest.MonkeyPatch, target: str, asked: tuple[str, ...] | None, shown: str | None
 ) -> None:
-    """保存の後に相手が名乗った名前と照合し、この場所が宛先なら接続しない。  pyfltr: allow-comment"""
     sender = hosts("aki@circe")[0]
     queried: list[tuple[str, ...]] = []
 
@@ -391,14 +363,12 @@ def test_an_unchecked_address_does_not_stop_the_message(
 
 @pytest.mark.parametrize(("keep", "reached"), [(False, False), (True, True)])
 def test_a_delivery_mark_behind_a_withdrawal_counts_only_for_kept_instructions(keep: bool, reached: bool) -> None:
-    """1回限りの伝言は最初の印で決まるため、取り下げの後に付いた配達の印では届いたとみなさない。  pyfltr: allow-comment"""
     marks = [message_box.Mark(message_box.WITHDRAWN, "s1"), message_box.Mark(message_box.DELIVERED, "s2")]
     messages = {"1-a-1": {"text": "x", "keep": keep}, "2-a-1": {"release": "msg-1-a-1"}}
     assert message_box.View(messages, {"1-a-1": marks}).reached_before("2-a-1") is reached
 
 
 def _audit(host: Host, body: str, at: float) -> str:
-    """監査役の返却を受け取り、次の監査役へ残した記録を返す。  pyfltr: allow-comment"""
     assert host.supervisor is not None
     host.ops.end("worker")
     host.deliver(at - 1)

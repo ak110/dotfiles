@@ -1,9 +1,3 @@
-r"""Claude Code plugin agent-toolkit: PreToolUse統合フック。  pyfltr: allow-comment
-
-任意ツールの実行前に実害保護（無差別プロセス終了、未引用heredocのバッククォート実行、編集不可リポジトリ保護、
-伏せた秘匿値の印の書き戻し、文字化けと改行破損、他者所有タスク停止遮断）と最小限の状態通知を直列実行する。
-"""
-
 from __future__ import annotations
 
 import json
@@ -284,7 +278,8 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
             shell, allow=True, context=f"UWI {approved}でユーザーが承認した接続・課金の設定の変更と一致したため通す。"
         )
     guidance = config_approvals.pace_release_guidance(writes) + config_approvals.unread_key_guidance(writes)
-    # Antigravityのhookは確認を出す応答を持たないため、確認に答える人がいない実行と同じく止める。  # pyfltr: allow-comment
+    # Antigravityのhookは確認を出す応答を持たないため、確認に答える人がいない実行と同じく止める。
+    # pyfltr: allow-comment(外部制約)
     if is_codex or is_antigravity_payload(payload) or delegated_session.is_delegated(os.environ):
         return Decision(
             block=Check.AUTHORITY.explain(

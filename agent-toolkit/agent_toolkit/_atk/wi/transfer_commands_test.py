@@ -1,10 +1,3 @@
-"""別環境へWIを移すbatのコマンドの組を、そのままの形でCLIの入口から確かめる。
-
-batの組（2026-12-07のユーザーの要望）は`atk wi list --pull`、`show --all --skip-pull`、`rm --all --skip-pull`に、
-等号付きの`--target-repo`を3つ付けて実行する。
-pyfltr: allow-comment
-"""
-
 import io
 import pathlib
 import subprocess

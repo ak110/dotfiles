@@ -34,13 +34,11 @@ ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 LANE = selection.LANE_ID
 
-# 固定作成先と担当名に使う表示番号。割当の識別子とは寿命が異なり、回収後に別の割当へ回る。  # pyfltr: allow-comment
 LANE_SLOT = re.compile(r"lane-[0-9]{2}\Z")
 
 TIMEOUT = 120
 
 GIT_OPERATIONS = ("rebase-apply", "rebase-merge", "BISECT_START", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
-"""作業ツリーのgitdirにあればGit操作の中断を表す目印。回収・統合・孤立資源の判定が同じ一覧を使う。  pyfltr: allow-comment"""
 
 
 def record_errors() -> tuple[type[BaseException], ...]:
@@ -64,12 +62,10 @@ def current_session_id() -> str | None:
 
 
 def hook_session() -> str:
-    """WorktreeCreate・WorktreeRemove hookへ渡す会話ID。会話の外から呼ばれたときは固定の名前を渡す。  pyfltr: allow-comment"""
     return current_session_id() or "atk-lane"
 
 
 def caller_sessions(explicit: str | None = None) -> frozenset[str]:
-    """操作する会話として、割当のWIのリースと照合する会話IDの集合を返す。  pyfltr: allow-comment"""
     found = {*_lease.holder_sessions(os.environ), *(value for value in (explicit, current_session_id()) if value)}
     return frozenset(found)
 
@@ -79,12 +75,10 @@ def lanes_root(state_root: pathlib.Path | None = None) -> pathlib.Path:
 
 
 def record_directory(common_dir: str, base_branch: str) -> pathlib.Path:
-    """リポジトリ・統合先ごとの登録の置き場所。持ち主の会話に依らず、同じ割当は同じパスになる。  pyfltr: allow-comment"""
     return lanes_root() / hashlib.sha256(f"{common_dir}\0{base_branch}".encode()).hexdigest()[:16]
 
 
 def find_records(lane: str, common_dir: str | None = None, base_branch: str | None = None) -> list[pathlib.Path]:
-    """割当識別子の登録をすべての置き場所から探す。会話IDの置き場所に残る以前の登録も同じに扱う。  pyfltr: allow-comment"""
     root = lanes_root()
     found = []
     for directory in sorted(root.iterdir()) if root.is_dir() else []:
@@ -105,10 +99,6 @@ def find_records(lane: str, common_dir: str | None = None, base_branch: str | No
 
 
 def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
-    """呼び出し元が指した1つの割当の登録を返す。一意に決まらなければ何も選ばずに候補を示す。
-
-    repoは統合先worktreeで、そのGit共通ディレクトリとcheckout中のbranchで限定する。 pyfltr: allow-comment
-    """
     if not LANE.fullmatch(lane):
         raise ValueError(Check.MISTAKE.explain("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する"))
     if repo is None:
@@ -138,7 +128,6 @@ def find_lane(lane: str, repo: pathlib.Path | None) -> pathlib.Path:
 
 
 def registered_path(path: pathlib.Path) -> pathlib.Path:
-    """呼び出し元が絶対パスで指した登録を、登録の置き場所にある割当の登録に限って返す。  pyfltr: allow-comment"""
     resolved = path.resolve()
     if not (resolved.parent.parent == lanes_root().resolve() and LANE.fullmatch(resolved.stem) and resolved.suffix == ".json"):
         raise ValueError(Check.MISTAKE.explain(f"--recordには`atk lane delete --list`のrecord_pathを指定する: {path}"))
@@ -164,7 +153,6 @@ class LaneLock:
         self.retired = False
 
     def retire(self) -> None:
-        """回収した登録のロックを、解放のときに消す。待つ側は取得後に同じ実体かを確かめて取り直す。  pyfltr: allow-comment"""
         self.retired = True
 
 
@@ -177,10 +165,8 @@ def _same_file(stream: typing.IO[str], path: pathlib.Path) -> bool:
 
 @contextlib.contextmanager
 def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generator[LaneLock]:
-    """同じ割当の登録を変える操作（統合・作成・回収）を互いに排他する。
-
-    統合はrebase・検証・最終化の間この排他を保持する。取得順はレーン単位、統合先単位、作成先の番号の順に固定する。
-    回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。 pyfltr: allow-comment
+    """回収した登録のロックは消すため、取得後にパスと開いたファイルが同じ実体かを確かめ、違えば取り直す。
+    pyfltr: allow-comment(判断の理由)
     """
     lock_path = record_path.with_suffix(".lock")
     while True:
@@ -209,7 +195,6 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
                 file_lock.release_lock(stream)
         if handle.retired:
             if os.name == "nt":
-                # Windowsは保持中に消せない。解放後に他が開いていれば消せずに残り、sweepが片付ける。  pyfltr: allow-comment
                 with contextlib.suppress(OSError):
                     lock_path.unlink(missing_ok=True)
             with contextlib.suppress(OSError):
@@ -218,7 +203,6 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
 
 
 def retire_record(path: pathlib.Path, lock: LaneLock, *, receipt: pathlib.Path | None = None) -> None:
-    """登録を外し、ロックと空になった置き場所も解放時に消す。  pyfltr: allow-comment"""
     if receipt is None:
         path.unlink(missing_ok=True)
     else:
@@ -228,9 +212,8 @@ def retire_record(path: pathlib.Path, lock: LaneLock, *, receipt: pathlib.Path |
 
 
 def ci_fix_marker(record_path: pathlib.Path) -> pathlib.Path:
-    """CI修正担当を起動したレーンの印。統合時検証が共有の実行枠を優先で取る。
-
-    統合は登録を読み込んだまま保存し直すため、登録の外のファイルに置いて統合中の起動でも失わない。  pyfltr: allow-comment
+    """統合は登録を読み込んだまま保存し直すため、登録の外のファイルに置いて統合中の起動でも失わない。
+    pyfltr: allow-comment(判断の理由)
     """
     return record_path.with_suffix(".ci-fix")
 
@@ -252,11 +235,6 @@ def mark_ci_fix(worktree: pathlib.Path) -> pathlib.Path | None:
 
 
 def sweep(state_root: pathlib.Path | None = None) -> None:
-    """登録のないロック・CI修正の印・旧形式の回収結果の索引・空の置き場所を消す。使用中のロックは残す。
-
-    回収の後とagents_serverの定期の片付けが呼ぶ。期限を待たないのは、
-    登録のないロックと索引が判定に使われないためである。 pyfltr: allow-comment
-    """
     root = lanes_root(state_root)
     for directory in sorted(root.iterdir()) if root.is_dir() else []:
         if not directory.is_dir() or directory.is_symlink():
@@ -321,7 +299,7 @@ def git(repo: pathlib.Path, *argv: str) -> str:
     result = git_command.run(list(argv), repo, capture_output=True, text=True, check=False, timeout=TIMEOUT)
     if result.returncode:
         name = argv[2] if argv[0] == "-c" else argv[0]
-        # `git merge`などは、失敗の理由を標準出力だけに書くことがある。  # pyfltr: allow-comment
+        # `git merge`などは、失敗の理由を標準出力だけに書くことがある。 pyfltr: allow-comment(外部制約)
         raise ValueError(f"git {name}が終了{result.returncode}: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout.strip()
 
@@ -365,7 +343,6 @@ def path_absent(path: pathlib.Path) -> bool:
 
 
 def require_worktree(record: dict[str, typing.Any]) -> pathlib.Path:
-    """レーンの作業ツリーのパスを返し、実体が無ければ作り直す操作を示して止める。  pyfltr: allow-comment"""
     worktree = pathlib.Path(record["worktree"])
     if path_absent(worktree):
         raise ActionableError(
@@ -377,10 +354,6 @@ def require_worktree(record: dict[str, typing.Any]) -> pathlib.Path:
 
 
 def repository_gone(record: dict[str, typing.Any]) -> bool:
-    """リポジトリごと消え、未処置のWIも無い登録か。真なら、失う成果が無いため登録だけを外せる。  pyfltr: allow-comment
-
-    権限やI/Oのエラーで不在を確かめられない時は、`path_absent`の例外をそのまま送出する。
-    """
     if not all(path_absent(pathlib.Path(record[key])) for key in ("repo", "common_dir", "worktree")):
         return False
     current = allocation(dict(record))
@@ -416,7 +389,6 @@ def resource_state(record: dict[str, typing.Any], *, lookup: pathlib.Path | None
     repo = origin if lookup is None else lookup
     validate_repository(record, repo)
     if recovered(record):
-        # 中断済みの登録は作業ツリーを持たず、固定パスが再利用されても自分の作業ツリーとして扱わない。  # pyfltr: allow-comment
         return ResourceState(False, False, record["branch"] in branches(repo))
     worktree = pathlib.Path(record["worktree"])
     if repo == origin:
@@ -430,10 +402,6 @@ def resource_state(record: dict[str, typing.Any], *, lookup: pathlib.Path | None
 
 
 def is_ancestor(tree: pathlib.Path, ancestor: str, descendant: str) -> bool:
-    """`git merge-base --is-ancestor`の終了0を真、
-
-    1を偽とし、それ以外の終了は祖先でないと扱わずに止める。  pyfltr: allow-comment
-    """
     result = git_command.run(
         ["merge-base", "--is-ancestor", ancestor, descendant],
         tree,
@@ -469,7 +437,6 @@ def resource_name(lane: str, scope: str | None = None) -> str:
 
 
 def display_lane(record: dict[str, typing.Any]) -> str:
-    # 番号を記録しない以前の登録は、割当の識別子が番号を兼ねる。  # pyfltr: allow-comment
     return record.get("display_lane") or record["lane"]
 
 
@@ -479,7 +446,6 @@ def fixed_worktree(repo: pathlib.Path, lane: str, scope: str | None = None) -> p
 
 
 def branch_scope(repo: pathlib.Path, base_branch: str) -> str | None:
-    """系統を登録したリポジトリでは統合先ブランチを作成先の名前に含める。  pyfltr: allow-comment"""
     try:
         settings = config_settings.repository_branch_settings()
         location = config_repositories.locate(repo) if settings else None
@@ -490,11 +456,6 @@ def branch_scope(repo: pathlib.Path, base_branch: str) -> str | None:
 
 
 def registered_branch(repo: pathlib.Path, branch: str) -> str:
-    """作業branchのupstreamがoriginの登録した系統なら、その系統を返す。
-
-    `--integration-worktree`の作業branch（`worktree-process-loop`など）は登録の系統に無く、
-    そのまま上限の算出に使うと候補が0件になる。upstreamがないか登録になければ`branch`を返す。  pyfltr: allow-comment
-    """
     try:
         settings = config_settings.repository_branch_settings()
         location = config_repositories.locate(repo) if settings else None
@@ -510,10 +471,8 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
 
 
 def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
-    """レーン数の上限を、対象リポジトリ・系統の`RepositorySnapshot.lane_limit`から求める。
-
-    上限は全レーンで共有する枠なので、今回の割当ではなく対象の候補の総数から決める。
-    originからリポジトリを特定できないときは、そこを対象とするWIがないため候補0件と同じ1とする。 pyfltr: allow-comment
+    """上限は全レーンで共有する枠なので、今回の割当ではなく対象の候補の総数から決める。
+    pyfltr: allow-comment(判断の理由)
     """
     from agent_toolkit._atk.wi import listing  # noqa: PLC0415
 
@@ -533,19 +492,14 @@ def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
 
 
 SETTLED_TREATMENTS = frozenset({"adopt", "reject", "return", "done"})
-"""割当のWIの処置を終えたとみなす扱い（`lane_treatments.Treatment`）。  pyfltr: allow-comment"""
 
 FINALIZED_TREATMENTS = SETTLED_TREATMENTS - {"done"}
-"""その統合が自分でWIの処置を終えた扱い。前の統合や別の操作で終えた`done`を含めない。  pyfltr: allow-comment"""
 
 
 def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """割当のWI（`lane_wis`）・処置を終えていないWI（`remaining_wis`）・すべて処置済みか（`integrated`）を返す。
-
-    登録の`wis`と、統合が最終化で記録した扱い`treatments`から導く。
-    処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
+    """処置を終えたWIは、着手し直した後に`atk lane create`で割り当て直すと扱いを外す（`lane_create._reopen`）。
     WIの状態だけでは、このレーンが着手し直したのか、別のレーンが引き取ったのかを区別できないためである。
-    旧い版が書いた処置済みWIの一覧は、終了済みの扱いへ移す。 pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     legacy = record.pop("selection", None)
     processed = record.pop("processed_wis", [])
@@ -562,32 +516,21 @@ def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
 
 
 def drop_selection_file(record: dict[str, typing.Any]) -> None:
-    """選定原本で始めたレーンを、登録の割当のWIで続ける。登録を保存すれば、次の操作からは知らせない。  pyfltr: allow-comment"""
     if record.pop("selection_file", None) is not None:
-        # 標準出力はレーンの操作の結果のJSONに使う。  # pyfltr: allow-comment
         print(f"{outcome.INFO_PREFIX}{record['lane']}は選定原本で始めたレーンのため、登録の割当のWIで続ける", file=sys.stderr)
 
 
 def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, local_only: bool = True) -> list[str]:
-    """割当のWIのうち、操作する会話が持たないリースのprocessingの項目を説明つきで返す。
-
-    `local_only=True`はローカルレーン資源の書込保護・所有判定用で、同一ホストの他会話リースだけを返す。
-    `local_only=False`は統合対象検査・縮小後の残余検査用で、別ホストを含む他会話リースを返す。
-    持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。
-    終わった委譲先の所有を操作する会話が引き継ぐ時（`lease.inherited`）も、持つ側に数える。 pyfltr: allow-comment
-    """
     return foreign_leases_for_wis(allocation(record)["lane_wis"], callers, local_only=local_only)
 
 
 def foreign_leases_for_wis(wis: typing.Iterable[str], callers: frozenset[str], *, local_only: bool = True) -> list[str]:
-    """指定WI集合のうち、操作する会話が持たないリースのprocessingの項目を説明つきで返す。  pyfltr: allow-comment"""
     notes = private_notes.default_private_notes()
     leases = _lease.current_leases(notes, list(wis))
     return list(_foreign_leases(notes, leases, callers, local_only=local_only).values())
 
 
 def foreign_holders(wis: typing.Iterable[str], callers: frozenset[str]) -> dict[str, str]:
-    """指定WI集合のうち、別の会話か別の場所が所有するprocessingの項目の名前から説明を引く辞書を返す。  pyfltr: allow-comment"""
     notes = private_notes.default_private_notes()
     return _foreign_leases(notes, _lease.current_leases(notes, list(wis)), callers, local_only=False)
 
@@ -611,7 +554,6 @@ def _foreign_leases(
 
 
 def delegate_sessions(wis: typing.Iterable[str]) -> list[str]:
-    """担当一覧から消えた委譲先も、処理中のWIの所有からたどる。  pyfltr: allow-comment"""
     leases = _lease.current_leases(private_notes.default_private_notes(), list(wis))
     return sorted(
         {
@@ -629,7 +571,6 @@ def processing_wis(record: dict[str, typing.Any]) -> list[str]:
 def lane_wi_ownership(
     record: dict[str, typing.Any], callers: frozenset[str]
 ) -> tuple[typing.Literal["owned", "unleased", "foreign"], list[str]]:
-    """1回のリース照会で、所有・リースなし・外部所有と割当を返す。pyfltr: allow-comment"""
     notes = private_notes.default_private_notes()
     wis = list(allocation(record)["lane_wis"])
     leases = _lease.current_leases(notes, wis)
@@ -642,11 +583,6 @@ OBSERVATION_HANDOFF_KEY = "observation_handoff"
 
 
 def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str]:
-    """最終化済みの割当から、公開後の観測を待つWIを外し、外したWIを登録へ残す。
-
-    外したWIは割当のWI（`allocation`の`lane_wis`）に入らないため、`atk lane delete`の保持の理由から外れる。
-    WIの状態・リース・観測の記録はprivate-notesにあり、この操作と回収で変わらない。 pyfltr: allow-comment
-    """
     with lane_locked(record_path, blocking=False):
         record = json.loads(record_path.read_text(encoding="utf-8"))
         lane = record.get("lane")
@@ -666,11 +602,6 @@ _SETTLED_STATES = frozenset({"adopted", "rejected"})
 
 
 def record_returns(names: set[str], at: float) -> list[str]:
-    """明示的にinboxへ戻したWIを、そのWIを割り当てた登録へ返却として残し、残した割当識別子を返す。
-
-    回収の判定（`settled_wis`）が、成果を残さずに返したWIを割当の処置済みと見分けるための記録である。
-    統合中で登録を書けない割当では例外になり、記録の無い割当は回収が従来どおり保持する。 pyfltr: allow-comment
-    """
     recorded: list[str] = []
     for row in list_resources()["records"]:
         if not names & set(allocation(dict(row["record"]))["lane_wis"]):
@@ -697,7 +628,6 @@ def _returned_at(record: dict[str, typing.Any]) -> dict[str, float]:
 
 
 def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
-    """このレーンが返却し、別の場所が着手したWIを返す。  pyfltr: allow-comment"""
     returned = _returned_at(record)
     if not returned:
         return set()
@@ -707,13 +637,6 @@ def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
 
 
 def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
-    """統合の記録の外で処置を終えた割当のWIを返す。
-
-    今の採否が確定したWI、返却の後に着手し直していないinboxのWI、返却の後に別の場所が着手したWIを数える。
-
-    統合入力で採否を省いたWIを後から採否したり、成果を残さずに返したりしたレーンを、強制なしで回収できるようにする。
-    状態か着手の履歴を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
-    """
     notes = private_notes.default_private_notes()
     returned = _returned_at(record)
     settled = taken_elsewhere(record) & names
@@ -736,7 +659,6 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
 
 
 def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
-    """ローカルレーン資源の書込保護。同一ホストの他会話リースがあれば拒否する。  pyfltr: allow-comment"""
     if foreign := foreign_leases(record, callers, local_only=True):
         raise ValueError(
             Check.OWNER.explain(
@@ -748,10 +670,6 @@ def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> 
 
 
 def require_integrable_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
-    """統合対象の他会話リース検査。
-
-    別ホストを含む他会話リースがあれば拒否し、割当から外す手順を案内する。  pyfltr: allow-comment
-    """
     if foreign := foreign_leases(record, callers, local_only=False):
         raise ValueError(
             Check.OWNER.explain(
@@ -799,7 +717,6 @@ def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
     }
 
 
-# 受領記録へ後から足した欄。旧版が保存した受領記録には無い。  pyfltr: allow-comment
 RECEIPT_MEASUREMENTS = ("timing", "argv_digest", "failed_tests", "running")
 
 
@@ -847,7 +764,6 @@ def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
 
 
 def run_procedure(argv: list[str], fields: Mapping[str, str], timeout: float) -> tuple[dict[str, typing.Any], int, str | None]:
-    """手順のargvの差込欄を埋め、元の作業ツリーで実行する。  pyfltr: allow-comment"""
     expanded = []
     for argument in argv:
         for name, value in fields.items():
@@ -870,7 +786,6 @@ def procedure(record: dict[str, typing.Any], phase: str) -> None:
 
 
 def hook_diagnostics(record: dict[str, typing.Any], event: str) -> pathlib.Path:
-    """操作ごとの診断を期限付き領域へ置き、既存所有記録へ最新の所在を残す。"""
     directory = managed_temp.create_managed_temp("worktree-hook")
     record.setdefault("hook_diagnostics", {})[event] = str(directory)
     save(pathlib.Path(record["record_path"]), record)
@@ -878,7 +793,6 @@ def hook_diagnostics(record: dict[str, typing.Any], event: str) -> pathlib.Path:
 
 
 DEFAULT_TIMEOUT = 600
-"""固有手順・timeoutのないhook・統合の最終化操作の上限秒数の既定値。  pyfltr: allow-comment"""
 
 
 def positive_timeout(value: str) -> float:

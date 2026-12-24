@@ -1,8 +1,3 @@
-"""更新の前の版の管理サービスが書いた、状態ファイルと終了時の結果を作る。  pyfltr: allow-comment
-
-製品はこれらのファイルを書かない。読む側と取り込みの試験だけが、古い版と同じ形の記録を使う。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -24,7 +19,6 @@ from agent_toolkit._testing import legacy_registry
 
 
 def publish_result(path: pathlib.Path, payload: Mapping[str, object]) -> None:
-    """未回収の結果を置く。先の結果が残っていれば、終了の種別を付けた別の名前で置く。  pyfltr: allow-comment"""
     end = retained_results.result_end(payload)
     assert end is not None
     if not any(retained_results.result_end(existing) == end for _, existing in retained_results._entries(path)):
@@ -35,8 +29,6 @@ def publish_result(path: pathlib.Path, payload: Mapping[str, object]) -> None:
 
 
 class StatusFile:
-    """1つの起動元に対する状態ファイル。`flush`で、担当の行・終了時の結果・登録を今の状態にそろえる。  pyfltr: allow-comment"""
-
     def __init__(
         self, sessions: dict[str, SessionState], identity: StatusFileIdentity, *, state_root: pathlib.Path | None = None
     ) -> None:
@@ -70,7 +62,6 @@ class StatusFile:
         atomic_write(self.path, json.dumps(payload, ensure_ascii=False) + "\n")
 
     async def release(self, session_id: str, *, reason: ReleaseReason = "stopped") -> None:
-        """終わった担当の資源を放し、未回収の結果を残して、登録を手放した形にする。  pyfltr: allow-comment"""
         assert self.manager is not None
         self.flush()
         if (session := self.manager.sessions.get(session_id)) is None:
@@ -96,7 +87,6 @@ class StatusFile:
 
 @contextlib.asynccontextmanager
 async def serving(file: StatusFile) -> AsyncGenerator[AgentsServerManager]:
-    """担当の状態が変わるたびに`file`へ書く管理サービスを動かす。  pyfltr: allow-comment"""
     root = file.identity.root_session_id
     async with AgentsServerManager(launcher=file.identity.host_session_id or root, root_session_id=root) as manager:
         manager.sessions.update(file.sessions)

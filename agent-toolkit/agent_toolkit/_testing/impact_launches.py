@@ -1,11 +1,3 @@
-"""記録の実行で、各プロセスが起動した子を記録の届き方で分け、試験ごとの起動記録へ書く。  pyfltr: allow-comment
-
-試験を実行するpytestと、`impact_boot/sitecustomize.py`で本モジュールを読んだ子孫の各Pythonは、
-起動のたびに`<起動記録>/<自分のPID>`へ1行を追記する。子孫は読み込んだ時点で`tracked`を書く。
-`python <PID>`はtestscopeの記録と起動記録で確かめる子、`untraced`は記録の届かない起動である。
-試験の終わりに`impact_boundary`がpytestから子孫をたどって照合する。
-"""
-
 import collections.abc
 import importlib.util
 import multiprocessing.process
@@ -22,17 +14,13 @@ UNTRACED = "untraced"
 PYTHON = "python"
 _SPAWN_EVENTS = frozenset({"os.system", "os.posix_spawn", "os.spawn", "os.exec", "os.fork", "os.forkpty"})
 _UNTRACED_PROGRAMS = frozenset({"git", "git.exe"})
-# 子のsitecustomize（記録器）を読ませない、またはPYTHONPATHを無視させるオプション。  pyfltr: allow-comment
 _ISOLATING_FLAGS = frozenset("ISE")
 _FLAGS_WITH_VALUE = frozenset("WX")
-# subprocess.Popenが内部で呼ぶos.posix_spawnは、Popenの監査で判定済みの子である。  pyfltr: allow-comment
 _EXECUTE_CHILD = subprocess.Popen.__dict__["_execute_child"].__code__
-# 試験がshutil.whichを差し替えても、子の判定は本物で行う。  pyfltr: allow-comment
 _which = shutil.which
 
 
 def testscope_boot() -> str | None:
-    """testscopeが子に読ませる`sitecustomize`のディレクトリ。testscopeがなければNone。  pyfltr: allow-comment"""
     spec = importlib.util.find_spec("testscope")
     if spec is None or not spec.submodule_search_locations:
         return None
@@ -48,7 +36,6 @@ def _program(executable: object, args: object) -> str | None:
 
 
 def _isolated(args: object) -> bool:
-    """Pythonのオプションに記録器を読ませないものがあるか。引数を解釈できなければTrue。  pyfltr: allow-comment"""
     if not isinstance(args, (list, tuple)):
         return True
     options = iter(os.fsdecode(arg) if isinstance(arg, (str, bytes, os.PathLike)) else "" for arg in args[1:])
@@ -71,7 +58,6 @@ def _isolated(args: object) -> bool:
 
 
 def child_kind(executable: object, args: object, env: object) -> str:
-    """子を`git`（数えない）、`python`（記録で確かめる）、`untraced`（境界）に分ける。  pyfltr: allow-comment"""
     environ = os.environ if env is None else env
     program = _program(executable, args)
     if program is None or not isinstance(environ, collections.abc.Mapping):
@@ -98,13 +84,9 @@ def _inside_popen() -> bool:
 
 
 class Tracker:
-    """起動を監査で分け、`directory()`が返す起動記録へ書く。Noneを返す間は書かない。  pyfltr: allow-comment"""
-
     def __init__(self, directory: collections.abc.Callable[[], str | None]) -> None:
         self.directory = directory
-        # 起動記録へ書けなかった起動がある。pytestは試験ごとに戻し、真なら試験を境界に入れる。  pyfltr: allow-comment
         self.failed = False
-        # 監査で`python`と判定した子のPIDを、同じthreadの_execute_childが返した後に得る。  pyfltr: allow-comment
         self.launch = threading.local()
         sys.addaudithook(self._audit)
         start = multiprocessing.process.BaseProcess.start
@@ -137,7 +119,7 @@ class Tracker:
         if event == "subprocess.Popen":
             try:
                 kind = child_kind(args[0], args[1], args[3])
-            except Exception:  # noqa: BLE001  # pyfltr: allow-comment 試験が差し替えた関数で判定できない子は、記録が届かない側に数える
+            except Exception:  # noqa: BLE001 試験が差し替えた関数で判定できない子は、記録が届かない側に数える
                 kind = UNTRACED
             if kind == PYTHON:
                 self.launch.python = True
@@ -148,6 +130,5 @@ class Tracker:
 
 
 def start_descendant(directory: str) -> None:
-    """子孫のPythonが起動時に呼ぶ。`tracked`を書き、以後の起動を同じ起動記録へ書く。  pyfltr: allow-comment"""
     tracker = Tracker(lambda: directory)
     tracker.write(TRACKED)

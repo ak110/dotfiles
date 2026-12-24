@@ -1,5 +1,3 @@
-"""process-loop画面の終了待ちの操作が、押した時の場所のCLIだけを動かすこと。実際の`atk`は起動しない。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json

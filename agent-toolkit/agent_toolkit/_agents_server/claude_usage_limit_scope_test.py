@@ -72,17 +72,11 @@ async def test_retry_same_claude_before_wait(monkeypatch, tmp_path, kind):
 @pytest.mark.parametrize(
     ("process_loop", "reserve", "percent", "override", "other", "budget", "expected"),
     [
-        # 対話からの作業と、着手済みの作業を仕上げる起動は、  pyfltr: allow-comment
-        # 使用率が経過の割合を超えてもサブスクリプションへ移る。  pyfltr: allow-comment
         (False, 10, 55.6, None, False, "0", "subscription"),
         (True, 10, 55.6, "着手済みのレビュー", False, "0", "subscription"),
-        # process-loopの新しい作業は、最初の応答より前のクレジットの失敗の後も  pyfltr: allow-comment
-        # サブスクリプションへ移らない。  pyfltr: allow-comment
-        # 工程にほかのエンジンがあることも、期間配分の`reserve_percent`がnullであることも、例外にしない。  pyfltr: allow-comment
         (True, 10, 55.6, None, False, "0", None),
         (True, 10, 55.6, None, True, "0", None),
         (True, None, 55.6, None, False, "0", None),
-        # 従量課金の週予算が残る間と、使用率が経過の割合（50%）以下の間は止めない。  pyfltr: allow-comment
         (True, 10, 55.6, None, False, "50", "subscription"),
         (True, 10, 49.9, None, False, "0", "subscription"),
     ],
@@ -106,7 +100,6 @@ def test_credit_shortage_respects_subscription_guard(
     monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda _caller, **_kwargs: process_loop)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high" + (",codex:gpt-6-sol/high" if other else ""))
-    # 週の半分の経過では、使用率が50%を超えると次回リセットより前に尽きる見込みになる。  # pyfltr: allow-comment
     now = 2_000_000_000
     monkeypatch.setattr(time, "time", lambda: now)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})
@@ -116,7 +109,6 @@ def test_credit_shortage_respects_subscription_guard(
     result = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE, "apiErrorStatus": 400}}
     with manager_start.CLAUDE_QUOTA_OVERRIDE.set(override):
         session.claude_quota_new_work = manager_start.quota_new_work("caller-session")
-        # 残高のあるクレジットが先頭なら、起動は止めない。  pyfltr: allow-comment
         launch_admission.check_claude_quota("execute", new_work=session.claude_quota_new_work)
     assert resume_waits.begin_usage_limit_wait(session, result) is (expected is not None)
     assert session.claude_connection == (expected or "credits")

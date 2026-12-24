@@ -1,9 +1,3 @@
-"""公開後にしか確かめられない完成条件を、期日付きの別のAWIへ分ける`atk wi check-after-release`。
-
-採用より前に分け、元のAWIに分けた先を残す。採用がどの経路（統合、マージ用の自動の取り込み、直接の操作）で行われても、
-処理結果に未確認の条件が残ると書けるようにするためである。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -83,7 +77,6 @@ def _body(name: str, original: str, procedure: str) -> str:
 
 
 def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, now: datetime.datetime) -> str:
-    """元のAWIと確認のAWIを1つのcommitで保存し、確認のAWIの名前を返す。  pyfltr: allow-comment"""
     inbox = private_notes / WI_STATE_INBOX
     filenames.validate_filenames_only([name], inbox)
     with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(private_notes, push_pending=True) as mutation:
@@ -99,9 +92,7 @@ def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, n
                 "--cooldown-reason <理由>`で期日を延ばす",
             )
         existing = data.get(WI_OBSERVED_BY_KEY)
-        # 確認が終わった後に元のAWIへ戻った時は、新しい実装の確認を分け直せるようにする。  pyfltr: allow-comment
         if isinstance(existing, str) and entries.is_active(private_notes, existing):
-            # 前回のcommitが失敗していると、確認のAWIがほかの場所へ届かないまま元のAWIだけが採用される。  pyfltr: allow-comment
             save = (
                 "未commitの変更があるので、先に`atk wi commit`で保存する。" if git_sync.is_worktree_dirty(private_notes) else ""
             )
@@ -113,7 +104,6 @@ def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, n
         timestamp = now.strftime("%Y%m%d-%H%M%S")
         created_name = f"{timestamp}-{filenames.next_seq(private_notes, timestamp):03d}.md"
         changed = _repoint(private_notes, path.name, created_name)
-        # 採用の前に確かめ始めないよう、元のAWIに依存させる。  pyfltr: allow-comment
         created: dict[str, object] = {
             "target_repo": data.get("target_repo"),
             **{key: data[key] for key in _INHERITED_KEYS if key in data},
@@ -139,10 +129,11 @@ def split(private_notes: pathlib.Path, name: str, *, procedure: str, due: str, n
 
 
 def _repoint(private_notes: pathlib.Path, original: str, observing: str) -> list[pathlib.Path]:
-    """`--recheck`で元のAWIの観測の結果を待つ後続を、確認のAWIにも依存させる。  pyfltr: allow-comment
+    """`--recheck`で元のAWIの観測の結果を待つ後続を、確認のAWIにも依存させる。
 
     依存の判定（`readiness`）は`observed_by`をたどるため、書かなくても待つ。
     書くのは、`observed_by`を読まない旧い版のホストでも、元のAWIの採用だけで動き出さないようにするためである。
+    pyfltr: allow-comment(判断の理由)
     """
     changed = []
     for path, _, text, _, _ in entries.iter_entries(private_notes, WI_ACTIVE_STATES, None, WI_TYPE_AWI):

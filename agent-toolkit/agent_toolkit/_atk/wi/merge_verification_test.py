@@ -176,7 +176,6 @@ def test_skips_are_allowed_only_for_non_test_jobs():
     ],
 )
 def test_only_skipped_summary_jobs_are_ignored(name: str, *, ignored: bool):
-    # job-levelの条件で飛ばされたjobは、名前が式のまま返る。  pyfltr: allow-comment
     expression = f"needs.common-ci-owner.outputs.owns == 'false' && '{name} (non-owner)' || '{name}'"
     skipped = _job(expression, "skipped")
     executed = _job("pytest (3.15, 2/2)", "success")

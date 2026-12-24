@@ -88,18 +88,11 @@ def _resolve_edit_message(args: argparse.Namespace) -> str | None:
 
 
 _RECHECK = "\0recheck"
-"""`atk wi edit --recheck`を期限の編集として同じ経路へ通す内部の値。  pyfltr: allow-comment"""
 
 
 def _apply_cooldown_edit(
     content: str, value: str, filename: str, reason: str | None = None, *, processing: bool = False
 ) -> str:
-    """冷却期限をAWIのfrontmatterへ設定し、空文字列では種別によらず期限・根拠・再確認の回数を削除する。  pyfltr: allow-comment
-
-    期限を適用するのはAWIだけであり、他の種別へ保存すると着手可否判定が不正期限として扱う。
-    空文字列による削除は、保存済みの不正期限を修復できるよう種別と保存値の妥当性を問わず受理する。
-    既知の時刻は根拠を必須とし、再確認（`_RECHECK`）はツールが期限と回数を書く。
-    """
     parsed = _frontmatter.parse_frontmatter(content)
     if parsed is None:
         raise WebInputError(
@@ -148,7 +141,6 @@ def _mark_detailed(content: str, filename: str) -> str:
 
 
 def _print_cooldown_result(content: str) -> None:
-    """確定本文に保存した期限だけを表示する。"""
     parsed = _frontmatter.parse_frontmatter(content)
     assert parsed is not None
     until = parsed[0].get("cooldown_until")
@@ -288,7 +280,6 @@ def _cmd_edit(
     if message is None and deadline is None:
         assert editor is not None
         tmp_path = _wi_cli_input.copy_to_tempfile(snapshot)
-        # 時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。
         editor_result = subprocess.run([editor, str(tmp_path)], check=False)
         if editor_result.returncode != 0:
             _outcome.report_failure(
@@ -461,10 +452,6 @@ def _cmd_edit(
 
 
 def _replaces_requirements(args: argparse.Namespace, edited: str, *, is_uwi: bool, message: str | None) -> bool:
-    """エージェントによるAWIの本文の置換のうち、要件を変えうるものかを返す。
-
-    マージ用への更新と詳細化は後続の実行レビューが本文と照合するため除く。  pyfltr: allow-comment
-    """
     if is_uwi or message is None or getattr(args, "detail", False) or not is_agent_environment():
         return False
     parsed = _frontmatter.parse_frontmatter(edited)
@@ -521,7 +508,6 @@ def cmd_append(
     dry_run: bool = False,
     prepare: Callable[[str], tuple[str, str]] | None = None,
 ) -> None:
-    """`prepare`は保存済みの内容から、frontmatterを更新した内容と追記する再開記録の表示を作る。  pyfltr: allow-comment"""
     assert args.filename is not None
     if _reject_agent_user_comment_message(message):
         sys.exit(1)

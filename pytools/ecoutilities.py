@@ -34,7 +34,6 @@ def main(args: argparse.Namespace | None = None) -> None:
         print("Usage: EcoUtilities mode ...。EcoUtilities --helpで有効なmodeと引数を確認してください。")
         sys.exit(1)
 
-    # 処理対象ごとの失敗を捕捉して続行するモードは失敗件数を返し、1件以上なら終了コード1で終える。
     failures = 0
     if args.mode == "YearMonthFolder256":
         failures = year_month_folder_256(args.dirs)
@@ -181,10 +180,6 @@ class Site(pydantic.BaseModel):
 
 
 def run_download_custom(sites_file: str) -> int:
-    """設定ファイルを読み込み、存在しなければサンプルを出力し、存在すれば全サイトをクロールする。
-
-    取得・保存に失敗したURLの件数を返す。
-    """
     path = Path(sites_file)
     if not path.exists():
         _write_sample_sites(path)
@@ -200,7 +195,6 @@ def run_download_custom(sites_file: str) -> int:
 
 
 def download_custom_sites(sites: list[Site], client: httpx.Client) -> int:
-    """与えられたサイト群を順にクロールし、取得・保存に失敗したURLの件数を返す。HTTPクライアントは呼び出し側が注入する。"""
     visited: set[str] = set()
     failures = 0
     for site in sites:
@@ -219,7 +213,6 @@ def _download_by_pattern(
     exclude_patterns: list[re.Pattern[str]],
     visited: set[str],
 ) -> int:
-    """リンクパターンを段階適用し、BaseURL配下のリンクを辿ってダウンロードし、失敗したURLの件数を返す。"""
     if url in visited:
         return 0
     failures = 0
@@ -270,7 +263,6 @@ def _download_data(
     exclude_patterns: list[re.Pattern[str]],
     visited: set[str],
 ) -> int:
-    """単一URLのデータを保存先パスへダウンロードし、失敗した場合は1、それ以外は0を返す。"""
     try:
         if download_uri in visited:
             return 0
@@ -309,7 +301,6 @@ def _download_data(
 
 
 def load_sites(path: Path) -> list[Site]:
-    """C#のXmlSerializer互換XMLからサイト設定を読み込む。"""
     root = ET.parse(path).getroot()
     sites: list[Site] = []
     for el in root.findall("Site"):
@@ -327,7 +318,6 @@ def load_sites(path: Path) -> list[Site]:
 
 
 def _write_sample_sites(path: Path) -> None:
-    """C#のサンプルと同じダミー設定をXmlSerializer互換XMLで出力する。"""
     root = ET.Element("ArrayOfSite")
     site = ET.SubElement(root, "Site")
     ET.SubElement(site, "DownloadFolderPath").text = r"C:\example\dummy"

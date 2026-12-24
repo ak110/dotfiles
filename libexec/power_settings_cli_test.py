@@ -12,7 +12,6 @@ pytestmark = pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実機を
 @pytest.mark.parametrize("name", ["keep-awake.ps1", "optimize-power-settings.ps1"])
 @pytest.mark.parametrize("args,code", [(["--help"], 0), (["--check"], 2), (["--unknown"], 2), (["extra"], 2)])
 def test_public_power_input(name: str, args: list[str], code: int) -> None:
-    """原本の起動でヘルプと拒否が完了し、Windows専用の副作用へ進まない。"""
     assert _POWERSHELL is not None
     result = subprocess.run(
         [_POWERSHELL, "-NoProfile", "-File", str(Path(__file__).with_name(name)), *args],
@@ -59,7 +58,6 @@ def test_valid_power_input_reaches_body(tmp_path: Path, name: str, args: list[st
 
 @pytest.mark.parametrize("fails", [False, True])
 def test_power_settings_finish_for_devices_without_the_value(tmp_path: Path, fails: bool) -> None:
-    """値のない機器や書き込めない機器があっても、残りの機器と結果の表示まで進む。  pyfltr: allow-comment"""
     assert _POWERSHELL is not None
     source = Path(__file__).with_name("optimize-power-settings.ps1").read_text(encoding="utf-8-sig")
     stubs = """

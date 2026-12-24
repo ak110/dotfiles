@@ -45,7 +45,8 @@ function attentionReasons(agent, state, kind = displayKind(agent, state)) {
   ];
 }
 
-// pyfltr: allow-comment 解除時刻が不明な時にサーバーが返す文言で、statuslineとの共有契約のため値そのものは変えない。
+// 解除時刻が不明な時にサーバーが返す文言で、statuslineとの共有契約のため値そのものは変えない。
+// pyfltr: allow-comment(判断の理由)
 const UNKNOWN_RESET = "解除時刻確認中";
 
 function elapsedLabel(kind) {
@@ -105,7 +106,6 @@ function agentRow(agent, depth) {
   }
   target.className = "agent-name";
   const name = agent.name || agent.engine || "エージェント";
-  // pyfltr: allow-comment 「label (engine:model/effort)」の括弧の中は識別子なので、ハイフンなどの途中で折らない。
   const [, label, engine] = name.match(/^(.*\S) (\([^()]+\))$/) ?? [];
   if (engine) target.append(`${label} `, agentText("agent-engine identifier", engine));
   else target.textContent = name;
@@ -142,9 +142,7 @@ function agentRow(agent, depth) {
   const kind = displayKind(agent, state);
   if (attentionReasons(agent, state, kind).length) row.dataset.attention = "";
   row.append(identity, agentMetrics(agent, state, kind));
-  // pyfltr: allow-comment 一覧は稼働中の行が主で、runningのバッジは全行で同じ値になるため出さない。結果の保持など他の状態だけをバッジで示す。
   if (kind === "normal" && state && state !== "running") {
-    // pyfltr: allow-comment 状態は狭い幅でも名前と同じ1行目に置くため、経過時間などの列とは別の格子の項目にする。
     const status = document.createElement("span");
     status.className = "agent-status";
     fillMetric(status, "status", "状態", state, state);
@@ -161,7 +159,6 @@ function agentList() {
   return list;
 }
 
-// pyfltr: allow-comment 名前も活動の記録も無い起動元は、見出しにしても読み取れることが無いため、担当だけを並べる。
 function anonymous(root) {
   return !root.name && !root.engine && !root.title && statusOf(root) === "unknown";
 }
@@ -293,7 +290,6 @@ function watchHost(content, host, heading, signal) {
     } catch (error) {
       failed = true;
       if (lastSuccess === undefined) content.replaceChildren();
-      // 開いているサーバー自身の失敗は、ほかの画面と同じ帯で知らせる。ホストの枠の中では、SSH先ごとの失敗だけを示す。 pyfltr: allow-comment
       if (host === null) {
         setDisplayedReadError("agents", key, LIST_FAILURE, refresh);
         return;
@@ -323,7 +319,6 @@ function watchHost(content, host, heading, signal) {
       if (detail.kind === "resync" || (detail.kind === "agents-list" && detail.host === host)) void refresh();
     }, {signal});
   }
-  // pyfltr: allow-comment 裏の更新は間隔が長いため、画面を開いた時にも取り直す。
   document.addEventListener("atk-screen-change", ({detail}) => {
     if (detail === "agents") void refresh();
   }, {signal});

@@ -1,5 +1,3 @@
-"""`atk wi check-alerts`によるCI失敗とアラートの確認と、GitHubのIssue・PRの取り込み。  pyfltr: allow-comment"""
-
 import argparse
 import datetime
 import pathlib
@@ -20,7 +18,6 @@ _CI_SUBMITTED = re.compile(r"CI失敗監視: .* AWI投入=(\d+)件")
 
 
 def submitted_ci_failures(output: str) -> int:
-    """`atk wi check-alerts`の出力から、登録したCI失敗の件数を返す。  pyfltr: allow-comment"""
     return sum(int(count) for count in _CI_SUBMITTED.findall(output))
 
 
@@ -98,8 +95,6 @@ def _check_repository(
     )
 
     if not publication_scope.responsible(repo_id):
-        # CI失敗の起票とIssue・PRの取り込みは、  # pyfltr: allow-comment
-        # 場所の間で1回でよいので、そのリポジトリの公開担当だけが行う。  # pyfltr: allow-comment
         _outcome.report_success(
             f"CI失敗監視とIssue・PRの取込: 対象={repo_id} 対象外（公開担当は{publisher.get_publisher(repo_id)}）"
         )

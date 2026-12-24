@@ -1,5 +1,3 @@
-"""`atk serve`の実行時の処理（同期処理の並列数の制限、停止要求中の応答、定期同期、起動と停止の手続き）。"""
-
 import asyncio
 import contextlib
 import datetime
@@ -24,25 +22,14 @@ from agent_toolkit._common.async_operations import finish_task
 logger = logging.getLogger(__name__)
 
 _BACKGROUND_SYNC_INTERVAL_SECONDS = 60.0
-"""定期バックグラウンド更新の間隔。
-
-`atk wi process-loop`が10分間隔で更新する先例に対し、
-Web UIはエンドユーザーが画面を閲覧する前提のため短く取る。
-"""
 
 _SYNC_RETRY_INTERVAL_SECONDS = 5.0
 
 
 SSE_HEARTBEAT_SEC = 15.0
-"""3画面のSSEがheartbeatを送る間隔。
-
-中継するリバースプロキシの無通信タイムアウト（Apacheは指定が無ければ300秒）より十分短く保つ。
-heartbeatはスクリプトから観測できる名前付きイベントで送り、ブラウザーが無通信を判定する根拠とする。
-"""
 
 
 SSE_STALL_SEC = SSE_HEARTBEAT_SEC * 3
-"""ブラウザーがSSEを再接続するまでの無通信時間。heartbeat 3回分の欠落を接続の停止とみなす。"""
 
 
 def _log_worker_failure(operation: str, error: BaseException) -> None:
@@ -63,8 +50,6 @@ def _invoke_worker[R](function: typing.Callable[[], R]) -> R:
 
 
 class BoundedWorkers:
-    """要求がキャンセルされた後も、同期処理が完了するまで同時実行枠を保持する。"""
-
     def __init__(self, limit: int, *, read_only: bool = False) -> None:
         self._read_only = read_only
         self._semaphore = asyncio.Semaphore(limit)
@@ -76,8 +61,6 @@ class BoundedWorkers:
             _log_worker_failure(task.get_name(), error)
 
     async def run[**P, R](self, function: typing.Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
-        """同期関数を、同時実行数を制限したスレッドで実行する。"""
-
         def invoke() -> R:
             return _invoke_worker(lambda: function(*args, **kwargs))
 
@@ -99,8 +82,6 @@ class BoundedWorkers:
     async def run_periodic(
         self, function: typing.Callable[[typing.Callable[[], bool]], bool | None], stop: threading.Event
     ) -> bool | None:
-        """未着手なら取り消し、開始済みなら同期関数の完了まで待つ。  pyfltr: allow-comment"""
-
         async def run_worker() -> bool | None:
             lock = threading.Lock()
             started = abandoned = False
@@ -123,7 +104,6 @@ class BoundedWorkers:
                     abandoned = True
                     if not started:
                         task.cancel()
-                # 短いref更新は完了を待ち、フックが戻らなければGit自身にロックを解放させる。  # pyfltr: allow-comment
                 timer = asyncio.get_running_loop().call_later(1.0, ref_stop.set)
                 try:
                     await finish_task(task)
@@ -188,8 +168,6 @@ async def _send_shutdown(send: typing.Any) -> None:
 
 
 def respond_before_encryption(inner: typing.Any, shutdown: asyncio.Event) -> typing.Any:
-    """停止時のキャンセルを、復号した要求の応答として返す。受信途中の停止は外側で扱う。  pyfltr: allow-comment"""
-
     async def respond(scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
         if scope.get("type") != "http":
             await inner(scope, receive, send)
@@ -213,13 +191,9 @@ def respond_before_encryption(inner: typing.Any, shutdown: asyncio.Event) -> typ
 
 
 class ShutdownAwareAsgi:
-    """停止要求が先なら処理中のHTTPリクエストを打ち切り、応答を完了する。  pyfltr: allow-comment
-
-    hypercornは停止時に`server.wait_closed()`で全接続の終了を待ってから`graceful_timeout`を適用するため、
-    処理に時間のかかるリクエスト（一覧・検索の走査やリモート取得）が接続を保持すると停止がその完了まで待つ。
-    アプリのASGI呼び出しの1箇所で打ち切り、今後加えるハンドラーも書き足さずに対象とする。
-    応答を開始していないリクエストには503を返す。`BoundedWorkers.run`は`asyncio.shield`で同期処理の完了を保つため、
-    WIの変更処理はリクエストを打ち切っても途中で止まらない。
+    """hypercornは停止時に`server.wait_closed()`で全接続の終了を待ってから`graceful_timeout`を適用するため、処理に時間の
+    かかるリクエスト（一覧・検索の走査やリモート取得）が接続を保持すると停止がその完了まで待つ。
+    pyfltr: allow-comment(外部制約)
     """
 
     def __init__(self, inner: typing.Any, shutdown: asyncio.Event) -> None:
@@ -239,7 +213,6 @@ class ShutdownAwareAsgi:
             message_type = message.get("type")
             if message_type == "http.response.start":
                 remaining = _fixed_http1_body_length(scope, message)
-                # 途中で打ち切ると、Hypercornは応答の開始前の状態に残り、本文の終端を例外にする。  # pyfltr: allow-comment
                 starting = asyncio.ensure_future(send(message))
                 await asyncio.shield(starting)
                 return
@@ -271,17 +244,15 @@ class ShutdownAwareAsgi:
             return
         await starting
         if remaining is not None and remaining > 0:
-            # pyfltr: allow-comment 正常終端を送るとh11が本文長不足を検出する。Hypercornに接続を閉じさせる。
             return
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
 class ServeRuntime:
-    """Webハンドラ間で共有する操作・ワーカー・同期タスクを保持する。
-
-    `workers`はWIの変更とGit同期、`read_workers`は一覧・詳細・候補の参照に使う。
+    """`workers`はWIの変更とGit同期、`read_workers`は一覧・詳細・候補の参照に使う。
     変更と同期は`repo_lock`を最大30秒待つため、同じ枠を共有すると参照が更新の完了を待つ。
     参照はローカルの保存済み内容だけを読み、古い表示を許容する要件のため枠を分ける。
+    pyfltr: allow-comment(判断の理由)
     """
 
     def __init__(
@@ -317,7 +288,6 @@ class ServeRuntime:
         return result
 
     async def warm_index(self) -> None:
-        """一覧の索引を先に読み込む。失敗しても最初の一覧要求が同じ走査をやり直すため、警告だけを残す。"""
         started = time.perf_counter()
         try:
             await self.read_workers.run(self.operations.warm_index, self.state.stop_requested)
@@ -343,14 +313,12 @@ class ServeRuntime:
         _timings.record_event(self.timing_log, "index-text-preload", total_ms=round((time.perf_counter() - started) * 1000, 1))
 
     async def synchronize(self) -> bool:
-        """同時に届いた同期要求へ同じ実行結果を返す。"""
         if self.sync_task is None or self.sync_task.done():
             self.sync_task = asyncio.create_task(self.workers.run(self.operations.sync))
             self.sync_task.add_done_callback(self._sync_finished)
         return await asyncio.shield(self.sync_task)
 
     def _sync_finished(self, task: asyncio.Task[bool]) -> None:
-        """全要求が切断しても、共有した同期の結果を1回だけ通知する。"""
         if self.sync_task is task:
             self.sync_task = None
         if task.cancelled():
@@ -363,7 +331,6 @@ class ServeRuntime:
             self.state.publish("sync-ok")
 
     async def background_sync_loop(self) -> None:
-        """一定間隔でリポジトリを更新し、失敗時は次周期で再試行する。"""
         interval = _BACKGROUND_SYNC_INTERVAL_SECONDS
         retry_interval = _SYNC_RETRY_INTERVAL_SECONDS
         failures = 0
@@ -406,7 +373,6 @@ class ServeRuntime:
                 logger.log(sessions_models.failure_level(failures), "WIの定期Git同期に失敗しました: %s", error)
                 if not stop.is_set():
                     self.state.publish("sync-error")
-                # 一時的な通信失敗から早く復旧し、継続する障害では通常周期まで間隔を戻す。
                 interval = retry_interval
                 retry_interval = min(retry_interval * 2, _BACKGROUND_SYNC_INTERVAL_SECONDS)
             finally:
@@ -420,8 +386,6 @@ def register_lifecycle(
     plans: serve_plans.PlansContext,
     sessions: serve_sessions.SessionsContext,
 ) -> None:
-    """バックグラウンド同期とリモート接続の開始・終了処理を登録する。"""
-
     @app.before_serving
     async def start_background_tasks() -> None:
         try:
@@ -441,6 +405,7 @@ def register_lifecycle(
     async def stop_remote_connections_on_shutdown() -> None:
         # 停止要求から`after_serving`までの間に常駐SSHが終わると、常駐接続はバックオフの後に再接続する。
         # systemdがcgroup全体へSIGTERMを送る停止では常駐SSHが同時に終わるため、停止要求の時点で停止を始める。
+        # pyfltr: allow-comment(判断の理由)
         await runtime.state.shutdown_requested.wait()
         await serve_sessions.stop_remote_clients(sessions)
         await serve_plans.stop_remote_watchers(plans)

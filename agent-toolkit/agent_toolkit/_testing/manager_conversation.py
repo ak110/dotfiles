@@ -1,8 +1,3 @@
-"""ツールの関数を、runnerを通さずに試験のプロセスの担当の管理へつなぐ。  pyfltr: allow-comment
-
-製品では担当ごとのプロセスが担当の管理を持つため、模擬エンジンの担当をツールから操作する試験だけが使う。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,11 +27,8 @@ from agent_toolkit._common import session_registry
 
 
 async def wait(manager: Any, *, once: bool = False) -> dict[str, Any]:
-    """runnerの周回と同じ処理を進め、最初に終わった担当の結果を1回だけ返す。  pyfltr: allow-comment
-
-    `once`は処理を1周だけ進め、終わった担当がなければ`running`を返す。途中の状態を確かめる試験だけが使う。
-    ほかは終わるまで待つ。実時間で打ち切ると、混んだ計算機で終わりより先に`running`を返し、結果を確かめる試験が失敗する。
-    止まった試験は、pytestの制限時間が止める。
+    """実時間で打ち切ると、混んだ計算機で終わりより先に`running`を返し、結果を確かめる試験が失敗する。
+    pyfltr: allow-comment(判断の理由)
     """
     while True:
         await manager._process_auto_resume()
@@ -59,13 +51,11 @@ async def wait(manager: Any, *, once: bool = False) -> dict[str, Any]:
 
 
 async def release(manager: Any, session_id: str) -> None:
-    """終わった担当の資源を放し、続けるための状態だけを残す。  pyfltr: allow-comment"""
     manager._expire_session(session_id)
     await manager._wait_for_resource_release(session_id)
 
 
 def adopt(manager: Any, session_id: str) -> SessionResumeState:
-    """古い登録簿の記録を、担当の取り込みと同じ変換で、続けられる状態にする。  pyfltr: allow-comment"""
     resolution = session_registry.resolve(session_id)
     info = resolution.resume_info or resolution.handoff_info
     assert info is not None
@@ -74,8 +64,6 @@ def adopt(manager: Any, session_id: str) -> SessionResumeState:
 
 
 def activate(manager: Any) -> None:
-    """runnerの周回と同じ処理を、管理を閉じるまで裏で進める。  pyfltr: allow-comment"""
-
     async def monitor() -> None:
         while manager._close_task is None:
             await manager._process_auto_resume()
@@ -88,7 +76,6 @@ _MONITORS: weakref.WeakKeyDictionary[Any, asyncio.Task[None]] = weakref.WeakKeyD
 
 
 async def show(manager: Any, session_id: str, *, verbose: bool = False) -> dict[str, Any]:
-    """担当の行を、runnerがDBへ書く形から公開する項目だけにして返す。  pyfltr: allow-comment"""
     pending = manager._pending_resumes.get(session_id)
     session = (
         manager.sessions.get(session_id)
@@ -164,7 +151,6 @@ class ManagerConversation:
         response = await self.manager.send_message(session_id, prompt, timeout, **given)
         public = responses.public_send_message_response(response)
         if previous := response.get("previous_result"):
-            # 製品のrunnerは、前のturnの結果を応答に載せず、結果として残す。  # pyfltr: allow-comment
             public["previous_result"] = result_projection.public_result(previous)
         return self._with_root(public)
 
@@ -185,19 +171,16 @@ class ManagerConversation:
 
 
 def caller_of(manager: Any) -> Any:
-    """担当の管理の起動元に当たる会話を返す。会話の代役を渡した時は、それを返す。  pyfltr: allow-comment"""
     if not isinstance(manager, AgentsServerManager):
         return manager
     launcher = manager.launcher_session_id()
     root = manager._root_session_id or f"{shared_roots.PROCESS_ROOT_PREFIX}test"
     caller = CallerConversation(shared_roots.StatusFileIdentity(root, "root.json", launcher), {})
-    # 製品は同じ会話が起動した担当の記録をDBから読む。ここでは試験のプロセスの担当を読む。  # pyfltr: allow-comment
     caller.has_weekly_limit_for_all = manager.has_weekly_limit_for_all
     return caller
 
 
 def use(monkeypatch: pytest.MonkeyPatch, manager: Any) -> None:
-    """この後のツールの呼び出しを、渡した担当の管理へつなぐ。  pyfltr: allow-comment"""
     caller = caller_of(manager)
     monkeypatch.setattr(mcp_tools, "_caller", lambda: mcp_tools.CALLER.get() or caller)
     monkeypatch.setattr(direct_context, "current", lambda: direct_context.CURRENT.get(None) or ManagerConversation(manager))

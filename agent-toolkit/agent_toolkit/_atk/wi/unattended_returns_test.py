@@ -1,5 +1,3 @@
-"""処理中から戻ったまま次の一手がないAWIの警告が、2つの選定のコマンドで出ることを確かめる。  pyfltr: allow-comment"""
-
 import datetime
 import json
 import pathlib
@@ -55,7 +53,6 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
 
 @pytest.fixture(name="flagged")
 def _flagged(notes: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> Flagged:
-    """単回の選定の候補を出し、警告に挙がったWIを返す。  pyfltr: allow-comment"""
     assert notes.is_dir()
     argv = ["wi", "list", "--state=processable", "--selection-candidates", "--jsonl", "--skip-pull"]
 
@@ -202,7 +199,6 @@ def test_unassigned_wi_is_flagged_only_after_its_delegate_took_over(
     flagged: Flagged,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """担当が引き継ぐ前に割り当てをやめたWIは、試して戻したものに数えない。  pyfltr: allow-comment"""
     monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args, **_kwargs: notes)
     for name in (*delegated_session.CURRENT_CONVERSATION_ENVS, delegated_session.OWNER_SESSION_ENV):
         monkeypatch.delenv(name, raising=False)

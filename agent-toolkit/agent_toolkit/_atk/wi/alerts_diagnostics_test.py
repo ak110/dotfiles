@@ -1,5 +1,3 @@
-"""CI失敗の通知が、検知時に取得した失敗の診断と起動契機を本文へ保持することを検証する。"""
-
 import json
 import pathlib
 import subprocess
@@ -22,7 +20,6 @@ _FAILED_JOB_LOG = (
 
 @pytest.mark.parametrize("forge", ["github", "gitlab"])
 def test_alert_body_keeps_failure_diagnostics_and_trigger(monkeypatch: pytest.MonkeyPatch, forge: str) -> None:
-    """検知時に取得した失敗job・step・ログの診断と起動契機を本文へ保持し、秘匿値と大量の通常出力は転載しない。"""
     calls: list[list[str]] = []
 
     def run(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[bytes]:
@@ -109,7 +106,6 @@ _FAILED_RUN = {"databaseId": 21, "workflowName": "CI", "status": "completed", "c
 
 
 def test_known_failure_skips_diagnostic_fetch(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """通知済みの失敗は重複除外で除き、`gh run view`とjobログを取得しない。"""
     calls = _record_commands(monkeypatch, _FAILED_JOB_LOG)
     adopted = tmp_path / "adopted"
     adopted.mkdir()
@@ -126,7 +122,6 @@ def test_known_failure_skips_diagnostic_fetch(monkeypatch: pytest.MonkeyPatch, t
 def test_log_excerpt_redacts_before_truncating_lines() -> None:
     token = "ghp_" + "A" * 40
     prefix = "x" * 280 + " https://"
-    # 過去版にも同じ入力を渡すため、通知の取得方式に依存しない抜粋関数を検査する。
     result = alerts._log_excerpt(f"{prefix}{token}@github.com/owner/repo\n正常な行\n")
     assert result == f"        {prefix}[REDACTED]@\n        正常な行"
 

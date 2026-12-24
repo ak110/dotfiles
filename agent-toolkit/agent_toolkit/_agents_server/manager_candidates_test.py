@@ -1,8 +1,5 @@
-"""`_agents_server/manager.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import logging
 import pathlib
 from typing import Any
@@ -101,7 +98,6 @@ async def test_agy_failed_turn_advances_config_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """agyのresult失敗とstderr付き失敗を、設定候補でも除外する。"""
     monkeypatch.setattr(
         _atk_config,
         "parse_unresolved_model_candidates",
@@ -125,7 +121,6 @@ async def test_agy_failed_turn_advances_config_candidate(
 async def test_agy_init_failure_reports_reason_when_candidates_exhausted(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """最後のagy候補がinit前に失敗した場合も、根拠を委譲元へ返す。"""
     async with server_manager.AgentsServerManager() as manager:
         agy = FakeBackend(manager.sessions, "agy")
         monkeypatch.setattr(agy, "start", AsyncMock(side_effect=RuntimeError("stderr=model unavailable")))
@@ -139,7 +134,6 @@ async def test_agy_init_failure_reports_reason_when_candidates_exhausted(
 async def test_agy_exhaustion_does_not_return_abandoned_session(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """失敗による終了の後にinit前の例外が続いた場合は、放棄済みのsessionを返さない。"""
     async with server_manager.AgentsServerManager() as manager:
         agy = UnavailableStartBackend(manager.sessions, "agy", {"message": "first failed"})
         original_start = agy.start
@@ -193,7 +187,6 @@ async def test_start_returns_failed_session_when_every_candidate_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """全候補が利用上限で終了した場合だけ、最後の候補の失敗を返す。"""
     candidates = [("codex", "first", "high"), ("codex", "second", "high")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with server_manager.AgentsServerManager() as manager:
@@ -215,7 +208,6 @@ async def test_authentication_failure_switches_to_next_candidate(
     tmp_path: pathlib.Path,
     api_error_status: int,
 ) -> None:
-    """認証と認可の失敗は別候補で起動し、切替の内容を応答へ返す。"""
     candidates = [("claude", "first", "high"), ("codex", "second", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with server_manager.AgentsServerManager() as manager:
@@ -309,7 +301,6 @@ async def test_internal_server_error_keeps_the_first_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """サービス内部の失敗では候補を進めず、切替の項目も返さない。"""
     candidates = [("claude", "first", "high"), ("codex", "second", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
     async with server_manager.AgentsServerManager() as manager:

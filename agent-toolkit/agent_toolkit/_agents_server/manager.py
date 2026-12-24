@@ -57,7 +57,6 @@ class AgentsServerManager(manager_send.ManagerSend):
             await self._advance_child_session_wait(session)
 
     async def _await_start_outcome(self, session: SessionState, timeout: float | None = None) -> None:
-        """元のモジュールで外部から差し替えられる待機上限を、起動処理へ渡す。"""
         await super()._await_start_outcome(session, START_AVAILABILITY_TIMEOUT if timeout is None else timeout)
 
     async def _kill_result_response_async(self, session: SessionState, *, kill_requested: bool) -> manager_types.Kill:
@@ -285,7 +284,6 @@ class AgentsServerManager(manager_send.ManagerSend):
         self._retention_timers.clear()
         for _, check in self._recovery_checks.values():
             check.cancel()
-        # 監視・記録taskや他backendの待機が停止要求の配送を妨げないよう、先に全backendを開始する。
         backend_tasks = [asyncio.create_task(backend.close()) for backend in tuple(self._backends.values())]
         errors: list[Exception] = []
         if self._resource_release_tasks:
@@ -302,7 +300,6 @@ class AgentsServerManager(manager_send.ManagerSend):
         if resume_tasks:
             await lifetime.wait_for_shutdown(resume_tasks)
         try:
-            # 1つのbackendの停止失敗で、他のbackendの停止と後段のlistener解除を止めない。  pyfltr: allow-comment
             if backend_tasks:
                 outcomes = await lifetime.wait_for_shutdown(backend_tasks)
                 errors.extend(outcome for outcome in outcomes if isinstance(outcome, Exception))

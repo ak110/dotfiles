@@ -1,5 +1,3 @@
-"""shell_checks_commitの契約テスト。"""
-
 import json
 import pathlib
 import re
@@ -74,7 +72,6 @@ def test_reserved_prefix_reaches_bash_hook_checks(
     expected: str,
     extra_payload: dict[str, str],
 ) -> None:
-    """共通解析の前置分岐が、公開hookの出力接続・Git・オプションの判定まで到達する。"""
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}, **extra_payload})
     assert result.returncode == 0
     assert not result.stderr
@@ -145,7 +142,6 @@ def test_git_commit_without_work_item_filename_passes_public_hook(
 
 
 def test_commit_wrapper_message_file_is_relative_to_the_commit_target(tmp_path: pathlib.Path) -> None:
-    """専用起動のメッセージファイルの相対パスは、`git -C`と同じく指定したcommit先から解決する。  pyfltr: allow-comment"""
     target = tmp_path / "target"
     target.mkdir()
     (target / "-C").write_text("本文\n\n対応: 20261020-151224-001.md\n", encoding="utf-8")
@@ -176,7 +172,6 @@ _WI_PARAGRAPH_CASES = [
 
 @pytest.mark.parametrize(("message", "warned"), _WI_PARAGRAPH_CASES)
 def test_wi_line_outside_git_trailers_warns_before_commit(tmp_path: pathlib.Path, message: str, warned: bool) -> None:
-    """`WI:`行がtrailerとして読まれない形だけを警告し、期待値はGit自身の解釈と一致する。  pyfltr: allow-comment"""
     parsed = subprocess.run(
         ["git", "interpret-trailers", "--parse"], input=message, capture_output=True, text=True, check=True
     ).stdout

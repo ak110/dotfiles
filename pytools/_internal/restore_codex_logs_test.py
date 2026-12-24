@@ -1,5 +1,3 @@
-"""Codex診断ログDBを通常ストレージへ復元する処理のテスト。"""
-
 import os
 import pathlib
 import stat
@@ -10,8 +8,6 @@ import pytest
 
 from pytools._internal import codex_processes, restore_codex_logs
 
-# 復元処理の安全境界を構成する内部関数と定数を直接検証する。
-
 
 def _prepare(
     monkeypatch: pytest.MonkeyPatch,
@@ -19,10 +15,6 @@ def _prepare(
     *,
     stop_codex: bool = True,
 ) -> tuple[pathlib.Path, pathlib.Path, tuple[tuple[pathlib.Path, pathlib.Path], ...]]:
-    """Linuxのホームディレクトリ、共有メモリー相当のパス、3組のパスを返す。
-
-    `stop_codex`が真なら稼働判定をCodex停止中へ固定し、偽なら判定処理をそのまま実行させる。
-    """
     if stop_codex:
         monkeypatch.setattr(codex_processes, "running_codex_processes", lambda: ())
     home = tmp_path / "home"
@@ -54,10 +46,6 @@ def test_running_at_start_defers_without_changes(
     caplog: pytest.LogCaptureFixture,
     operation: str,
 ) -> None:
-    """処置対象があれば稼働中は配置を保持して延期を返し、停止後に処置を進める。
-
-    稼働中のCodexを終了してから手動で再実行するよう案内する。
-    """
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path)
     contents = _write_targets(pairs) if operation != "dangling-link" else {}
     if operation == "cleanup":
@@ -188,7 +176,6 @@ def test_unrelated_symlink_warning_includes_link_destinations(
     tmp_path: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """管理対象外symlinkによる延期の警告は、実際の参照先と管理対象のパスを示す。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path)
     _write_targets(pairs)
     _link_all(pairs)
@@ -264,7 +251,6 @@ def test_dangling_managed_links_are_removed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """targetを失った旧管理linkを除き、Codexが通常ファイルを生成できる状態にする。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path)
     _link_all(pairs)
 
@@ -293,7 +279,6 @@ def test_copy_failure_removes_temporary_files_only(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """コピー失敗時はホームディレクトリの管理対象symlinkと`target`を保持し、一時ファイルを除く。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path)
     _write_targets(pairs)
     _link_all(pairs)
@@ -314,7 +299,6 @@ def test_replace_failure_preserves_unplaced_links_and_all_targets(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """置換途中の失敗でも未配置linkと全targetを保持し、一時ファイルを除く。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path)
     _write_targets(pairs)
     _link_all(pairs)
@@ -378,7 +362,6 @@ def test_same_conflict_digest_reuses_existing_identical_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """同じ競合集合の再試行では既存snapshotを検証して再利用する。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path)
     _write_targets(pairs)
     for home_path, _ in pairs:
@@ -396,7 +379,6 @@ def test_different_conflict_contents_create_distinct_visible_snapshots(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """異なる競合集合は内容別の可視snapshotへ保存し、同一内容だけを再利用する。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path)
     _write_targets(pairs)
     for home_path, _ in pairs:
@@ -585,7 +567,6 @@ def test_restore_proceeds_unless_own_codex_process_exists(
     processes: list[_FakeProcess],
     restored: bool,
 ) -> None:
-    """自ユーザー所有のCodexと判定材料を欠くプロセスだけが復元を延期させる。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path, stop_codex=False)
     contents = _write_targets(pairs)
     _link_all(pairs)
@@ -674,7 +655,6 @@ def test_label_uses_executable_name_when_process_name_is_unavailable(
     info: dict[str, object],
     label: str,
 ) -> None:
-    """実行名を取得できなくても、Codexを識別できた実行ファイル名を警告のラベルへ用いる。"""
     home, shm_root, pairs = _prepare(monkeypatch, tmp_path, stop_codex=False)
     _write_targets(pairs)
     _link_all(pairs)

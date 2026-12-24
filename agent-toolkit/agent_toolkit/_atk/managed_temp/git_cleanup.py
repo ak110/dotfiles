@@ -23,8 +23,6 @@ def registered_gitdir(git_file: pathlib.Path, area: pathlib.Path) -> pathlib.Pat
 
 
 def remove(worktree: pathlib.Path, gitdir: pathlib.Path, still_unused: Callable[[], bool]) -> bool:
-    """作業ツリーだけを外す。専用branchである証拠がないためrefは変更しない。 pyfltr: allow-comment"""
-
     try:
         common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve(strict=True)
     except FileNotFoundError, UnicodeError, ValueError:

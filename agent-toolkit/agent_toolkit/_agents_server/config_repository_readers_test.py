@@ -13,7 +13,6 @@ from agent_toolkit._testing.service_index_support import OldRegistry
 
 @pytest.mark.parametrize("recorded", ["none", "legacy-exited", "compatible-stopped"])
 def test_repository_format_does_not_wait_for_a_running_acceptor(tmp_path, monkeypatch, recorded):
-    """管理サービスが稼働していなくても、旧版が使用中でなければ境界を書いて登録の変更を通す。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(agents_generation_index, "generation_process_liveness", lambda _process: False)
     directory = tmp_path / "services" / "agents-server"
@@ -102,7 +101,6 @@ def test_repository_changes_do_not_infer_a_running_legacy_reader_from_bad_state(
 
 
 def test_repository_change_cannot_claim_reader_liveness_after_access_denied(tmp_path, monkeypatch):
-    """旧版の世代の生存を確かめられない時は保留する。互換の世代の生存は境界の判定に使わない。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     directory = tmp_path / "services" / "agents-server"
     registry = OldRegistry(directory)

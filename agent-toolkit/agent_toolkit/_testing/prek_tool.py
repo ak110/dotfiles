@@ -10,7 +10,6 @@ import pytest
 
 
 def require_project_prek() -> pathlib.Path:
-    """PATHを変えず、試験と同じuv環境に導入されたprekだけを使う。  pyfltr: allow-comment"""
     script = "prek.exe" if os.name == "nt" else "prek"
     prefix = pathlib.Path(sys.prefix).resolve()
     scripts = pathlib.Path(sysconfig.get_path("scripts")).resolve()

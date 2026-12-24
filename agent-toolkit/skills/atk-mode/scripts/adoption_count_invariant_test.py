@@ -26,7 +26,6 @@ _FOLLOWER = "20261215-000000-007.md"
 
 @pytest.mark.usefixtures("leaf_git_commands")
 def test_every_report_counts_the_same_adoptions(tmp_path: pathlib.Path) -> None:
-    """通常・引き渡し・単発の実装を数え、期間の前に採用した元を持つ代表と、公開後の確認を数えない。  pyfltr: allow-comment"""
     until = datetime.datetime(2026, 12, 16, tzinfo=datetime.UTC)
     since = until - datetime.timedelta(hours=3)
     notes = git.init_repository(tmp_path / "notes")

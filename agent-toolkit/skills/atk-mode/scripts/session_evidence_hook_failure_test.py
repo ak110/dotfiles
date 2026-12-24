@@ -1,8 +1,3 @@
-"""Claude Codeの現行・旧診断形式を公開の証拠照会から検証する。
-
-入力の前置きは2026年11月1日のClaude Codeのtool_result観測と、既存の角括弧付き記録に基づく。
-"""
-
 import argparse
 import json
 import pathlib

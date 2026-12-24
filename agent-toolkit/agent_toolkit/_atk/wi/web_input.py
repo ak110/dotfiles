@@ -16,8 +16,6 @@ class MissingTargetRepoError(WebInputError):
 def web_input_error_from(error: Exception, *, next_action: str) -> WebInputError:
     if isinstance(error, _next_action.ActionableError):
         return WebInputError(error.reason, next_action=error.next_action)
-    # `ActionableError`の派生でない下位層の例外（Git同期の`GitSyncError`・`RebaseInProgressError`など）も、
-    # `next_action`属性を持つ場合は発生源の案内を引き継ぐ。
     own_next_action = getattr(error, "next_action", None)
     if isinstance(own_next_action, str) and own_next_action.strip():
         return WebInputError(str(error), next_action=own_next_action)

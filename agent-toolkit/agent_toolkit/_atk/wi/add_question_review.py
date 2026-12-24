@@ -19,7 +19,6 @@ _AUTONOMOUS_SCOPES = ("agent-toolkit:process-loop", "agent-toolkit:process-wi")
 REVIEW_KEY = "question_review"
 _REVIEW_ROLE = "uwi-question-review"
 _POLICY_CONFIRMATION_SOURCE = "glatasks"
-"""方針の確認をユーザーが指定しているため、判定担当を起動しない質問の投入元。  pyfltr: allow-comment"""
 _REVIEW_NEXT_ACTION = (
     f"agents_serverの`start`で`{_REVIEW_ROLE}.subagent.md`を起動し、返った`session_id`を"
     'この質問のfrontmatterへ`question_review: {"session": "<session_id>"}`と書く。'
@@ -59,7 +58,6 @@ def _is_review_launch(text: str) -> bool:
 
 
 def _conversations(session_id: str) -> tuple[str, frozenset[str]]:
-    """会話のIDか担当のIDから、今の会話と、担当が交代する前の会話のIDを返す。  pyfltr: allow-comment"""
     if not agents_db.is_agent_id(session_id):
         return session_id, frozenset()
     current = (agents_db.read(session_id) or {}).get("conversation_id") or session_id
@@ -77,9 +75,8 @@ def _recorded_events(conversation_id: str) -> list[session_record_format.Session
 
 
 def _recorded_verdict(session_id: str) -> tuple[str, str]:
-    """判定担当のセッションの記録から、最後の判定と理由を読む。  pyfltr: allow-comment
-
-    判定は`atk agents wait`で受け取ると結果ファイルから消えるため、残るセッションの記録を使う。
+    """判定は`atk agents wait`で受け取ると結果ファイルから消えるため、残るセッションの記録を使う。
+    pyfltr: allow-comment(判断の理由)
     """
     current, previous = _conversations(session_id)
     events = _recorded_events(current)
@@ -102,7 +99,6 @@ def _recorded_verdict(session_id: str) -> tuple[str, str]:
 
 
 def _reviewed(record: object, *, policy_confirmation: bool) -> dict[str, str]:
-    """保存する判定を返す。質問を起草した担当が自分で書いた`ask_user`は受け付けない。  pyfltr: allow-comment"""
     if isinstance(record, dict) and set(record) == {"status", "reason"}:
         status, reason = record["status"], record["reason"]
         accepted = ("ask_user", "unavailable") if policy_confirmation else ("unavailable",)
@@ -141,11 +137,6 @@ def review_question(
     scope: str | None,
     asking_again: bool = False,
 ) -> dict[str, str] | None:
-    """自律モードの質問に事前判定があることを確かめ、保存する記録を返す。対象外なら`None`を返す。
-
-    `asking_again`は聞き直し。UWIの投入元は聞き直す会話の種類を表さないため、会話だけで自律モードを決める。
-    pyfltr: allow-comment
-    """
     if (
         entry_type != WI_TYPE_UWI
         or not is_agent_environment()

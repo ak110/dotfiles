@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-# 終わった会話を後で続けるための状態を、担当のDBに保存する形と相互に変換する。  # pyfltr: allow-comment
 from agent_toolkit._agents_server import service_types, state
 from agent_toolkit._agents_server.dataclass_codec import DataclassCodec
 

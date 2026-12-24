@@ -37,8 +37,6 @@ export function renderListLoading(view = captureListLoadingView()) {
 }
 
 export function beginUserListOperation() {
-  // 一覧条件を変える操作が始まった時点で、それより前に始めた一覧取得の応答を無効にする。
-  // 検索欄のデバウンス中も旧取得の一覧反映を防ぐため。
   wiState.userListOperation = {};
   listRead.leave();
   return wiState.userListOperation;
@@ -52,12 +50,10 @@ export function endUserListOperation(operation) {
     wiState.externalListReloadPending = false;
     void reloadFromExternalChange();
   } else if (listRead.target === undefined) {
-    // 操作の始めに中断した取得と再試行を、操作が一覧を読まずに終わった時（移動の失敗など）に引き継ぐ。 pyfltr: allow-comment
     void loadEntries({showLoading: false});
   }
 }
 
-// 操作が自分で読んだ一覧を表示した時に、その後の読み直しの対象にする。 pyfltr: allow-comment
 export function adoptDisplayedList() {
   listRead.adopt(buildQuery(wiState.currentPage).toString());
 }
@@ -140,7 +136,6 @@ const listRead = createCurrentRead({
     setGlobalError(error.message, 'list');
   },
   beforeNotice: (_error, {options}) => {
-    // 失敗の後に表示できた一覧は、件数を伝える。 pyfltr: allow-comment
     wiState.pendingListAnnouncement = true;
     return keepClearButtonVisible(options.visibleClearOrigin);
   },
@@ -158,7 +153,6 @@ function listViewportShift(control, scrollArea, margin = 0) {
   return top < 0 ? Math.floor(top) : Math.max(0, Math.ceil(bounds.bottom + margin - viewport.bottom));
 }
 
-// 失敗の表示で下がった「条件を消す」を、表示の後に見える位置へ戻す処理を返す。 pyfltr: allow-comment
 function keepClearButtonVisible(visibleClearOrigin) {
   const origin = document.activeElement;
   const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
@@ -185,7 +179,6 @@ function showList(payload) {
   const stats = payload.state_counts;
   counts.hidden = !['unstarted', 'waiting', 'processing'].every(key => Number.isInteger(stats?.[key]));
   if (!counts.hidden) {
-    // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
     counts.replaceChildren(...[
       ['未着手', stats.unstarted], ['待ち', stats.waiting], ['処理中', stats.processing]
     ].map(([name, value]) => {
@@ -198,7 +191,6 @@ function showList(payload) {
   }
   const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
   if (selected) {
-    // 保存時の照合に使う本文と優先度を、同じ詳細取得の結果にそろえる。 pyfltr: allow-comment
     wiState.currentEntry = {...wiState.currentEntry, ...selected, priority: wiState.currentEntry.priority};
   }
   const shouldAnnounce = wiState.pendingListAnnouncement;
@@ -212,14 +204,12 @@ function showList(payload) {
 
 const keptQueries = () => ['normal', 'waiting'].map(mode => buildQuery(1, mode).toString());
 
-// lists: 取得を始めた時の`wiState.keptLists`。 pyfltr: allow-comment
 function keepList(lists, query, payload) {
   const kept = keptQueries();
   if (kept.includes(query)) lists.set(query, payload);
   if (kept.some(other => other !== query && !wiState.keptLists.has(other))) void prepareOtherLists();
 }
 
-// 手元にある一覧を、応答を待たずに表示する。無ければ偽を返す。 pyfltr: allow-comment
 export function showKeptList() {
   const query = buildQuery(wiState.currentPage);
   const payload = wiState.keptLists.get(query.toString());
@@ -230,7 +220,6 @@ export function showKeptList() {
   return true;
 }
 
-// 表示していない側の一覧を取り直す。失敗しても、切り替えた時の取得が知らせる。 pyfltr: allow-comment
 export async function prepareOtherLists() {
   const lists = wiState.keptLists;
   const shown = buildQuery(wiState.currentPage).toString();
@@ -252,7 +241,6 @@ export async function loadEntries({announce = false, showLoading = true, timing,
   return wiState.entries;
 }
 
-// 操作の結果を一覧に出す。操作の前に始めた取得の応答は使わない。 pyfltr: allow-comment
 export function loadEntriesAfterChange(options) {
   listRead.outdate();
   return loadEntries(options);
@@ -265,8 +253,8 @@ export function syncNotificationButton() {
 
 const noticesRead = createCurrentRead({
   target: 'notices',
-  // 通知の対象は新規の処理待ち項目だけのため、未終了の項目に限って取得する。全状態の一覧は数MBに及び、
-  // 変更通知のたびに取得すると参照の実行枠を占めて画面の操作を待たせる。
+  // 全状態の一覧は数MBに及び、変更通知のたびに取得すると参照の実行枠を占めて画面の操作を待たせる。
+  // pyfltr: allow-comment(判断の理由)
   read: (_target, {signal, options}) => api('/api/uwi-notices', {signal, timing: options.timing}),
   show: (payload, {options}) => updateKnownEntries(payload, Boolean(options.notify))
 });
@@ -276,7 +264,6 @@ export async function refreshKnownEntries({notify = false, timing} = {}) {
   if (error) throw error;
 }
 
-// 既知集合はファイル名（スレッド形式のUWIは投稿の鍵も）で持ち、削除後の同名の再登録を通知しない。 pyfltr: allow-comment
 async function updateKnownEntries(payload, notify) {
   const rows = Array.isArray(payload.entries) ? payload.entries : [];
   const warnings = payload.warnings ?? [];
@@ -307,7 +294,6 @@ async function updateKnownEntries(payload, notify) {
     ? allEntries.filter(entry => !firstReading(entry) && entry.kind === 'uwi' && PROCESSABLE_STATES.has(entry.state) &&
         notifyKeys(entry).some(key => !wiState.knownEntryFilenames.has(key)))
     : [];
-  // Web Pushと同じく1件ずつ通知し、1件目の問いだけを「新規未回答UWI」、それ以外の投稿を「UWIに新しい投稿」とする。 pyfltr: allow-comment
   const notices = added.map(entry => ({
     filename: entry.filename,
     title: Array.isArray(entry.notify_posts) && notifyKeys(entry)
@@ -361,7 +347,6 @@ function replaceOptions(select, values, firstLabel, getNames = entries => entrie
   select.value = values.includes(selected) ? selected : '';
 }
 
-// 系統を登録したrepositoryがある場合だけ、系統で限定する欄を出す。選択肢は登録した系統の和集合とする。
 function renderBranchFilter() {
   const select = byId('target-branch-filter');
   const branches = [...new Set(Object.values(wiState.branchRegistry).flatMap(item => item.branches))];

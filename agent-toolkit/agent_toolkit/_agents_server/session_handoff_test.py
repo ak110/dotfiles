@@ -1,5 +1,3 @@
-"""引き継ぎ起動が使う記録と、終了時の結果の候補除外・案内の契約を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -247,7 +245,6 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
     launch_kind: state.LaunchKind,
     quota: bool,
 ) -> None:
-    """公開start1回から、期限切れの除外記録を参照せず後続候補へ条件と全文を渡す。"""
     del record_extractor
     requested: list[str] = []
     stage = "execute" if launch_kind == "delegate" else "chores_fast"
@@ -273,11 +270,9 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
         await manager.send_message(predecessor.session_id, "追送全文")
         error = {"codexErrorInfo": "usageLimitExceeded"} if quota else _codex_model_rejected_error()
         _complete(predecessor, message="中断までの進捗", error=error)
-        # 候補除外記録のない状態と、結果回収後を同時に用意する。
         predecessor.result_delivered = True
         await asyncio.gather(*manager._candidate_tasks)
         if quota:
-            # 利用上限の記録は解除まで次の起動の1回目から外すため、期限切れを消して再現する。  pyfltr: allow-comment
             now = datetime.datetime.now(datetime.UTC)
             codex = ("codex", "first", "medium")
             assert codex in stop_reasons.load(stage, launch_kind, now=now)
@@ -428,7 +423,6 @@ async def test_start_handoff_rejects_running_predecessor_before_extracting_recor
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """実行中の前任へは終了待機・killを案内し、後任を生成しない。"""
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "first", "medium")])
     async with _manager_with_fake("codex") as (manager, backend):
         started = await manager.start("execute", "作業", str(tmp_path))
@@ -545,7 +539,6 @@ def test_prompt_instruction_follows_observed_handoff_record(
     elif observed == "directory":
         handoff.mkdir()
     if observed == "unreadable":
-        # 通常ファイルと確かめられても本文を開けない場合（読取権限が無い場合など）を、OSとroot実行に依らず再現する。
         original_open = pathlib.Path.open
 
         def deny(self: pathlib.Path, *args: Any, **kwargs: Any) -> Any:
@@ -566,7 +559,6 @@ def test_prompt_instruction_follows_observed_handoff_record(
     assert f"引き継ぎ記録先: {handoff}（継続）" in prompt
     assert expected in prompt
     assert ("この引き継ぎ記録を最初に読み" in prompt) is (observed == "file")
-    # 記録を読めない場合の指示と、記録の記述との比較の指示が同時に配送されないよう、比較は読めた場合に限る。
     assert "引き継ぎ記録を読めた場合はその記述とも比べ" in prompt
     assert "引き継ぎ記録がある場合" not in prompt
 
@@ -649,7 +641,6 @@ def test_handoff_prepares_conversation_through_registered_script(
     engine: str,
 ) -> None:
     identifier = "019900aa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
-    # session_review_prepare_test.pyの既存Claude transcriptとCodex rolloutの記録形を使う。
     if engine == "claude":
         root = tmp_path / "claude"
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
@@ -692,7 +683,6 @@ def test_handoff_prepares_conversation_through_registered_script(
 def test_handoff_failure_redacts_saved_diagnostics(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path, failure: str
 ) -> None:
-    """抽出失敗だけを診断として秘匿し、抽出の成否判定を保つ。"""
     del record_extractor
     directory = tmp_path / "diagnostics"
     directory.mkdir()
@@ -880,13 +870,11 @@ async def test_start_handoff_recovers_agy_after_quota_reset_and_still_excludes_n
         if case.startswith("quota_"):
             assert agy in stop_reasons.load("execute", "delegate", now=now)
         if case == "quota_expired":
-            # リセット時刻の経過は、記録の時刻を21分戻して表す。前任の失敗理由はそのまま残す。  # pyfltr: allow-comment
             with usage_observation.allocation_database(usage_observation.state_dir(), write=True) as db:
                 assert db is not None
                 db.execute("UPDATE stop_reasons SET recorded_at=recorded_at-1260, until=until-1260")
             assert agy not in stop_reasons.load("execute", "delegate", now=now)
         elif case == "non_quota":
-            # 上限以外の失敗は、除外記録がなくても前任の失敗理由で除外されることを確かめる。  # pyfltr: allow-comment
             stop_reasons.clear("execute", "delegate", agy, now=now)
         response = await mcp_tools.start(handoff_from=predecessor.session_id)
         successor = manager.sessions[response["session_id"]]
@@ -899,7 +887,6 @@ async def test_start_handoff_recovers_agy_after_quota_reset_and_still_excludes_n
 def test_prepare_and_compose_prompt_include_collected_wait_results(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
 ) -> None:
-    """前任がagents-waitで回収済みの子の結果の所在を、record_onlyと通常handoffの両本文へ載せる。  pyfltr: allow-comment"""
     del record_extractor
     monkeypatch.setenv("AGENT_TOOLKIT_STORAGE_ROOT", str(tmp_path / "storage"))
     handoff = tmp_path / "handoff.md"

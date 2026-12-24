@@ -21,7 +21,6 @@ _CODEX_HOOK_TRUST_NOTICE = (
     "セッションの開始時（SessionStart）に、入口のスキル`agent-toolkit:atk-mode`を起動する案内が届きます。"
     "新しいセッションでエージェントに「起動時にatk-modeを起動する案内を受け取ったか確認して」と尋ねてください。"
 )
-"""`install_codex_plugins.py`の同名案内の本文。上記と同じ制約により一致を試験する。"""
 
 _INHERITED_JOB_WARNING = (
     "起動元のWindows Jobは離脱を許可していません。起動元のJobの制限を継承して管理サービスを起動しました。"
@@ -82,7 +81,6 @@ def _installed_mcp_job_warning(
 
 
 _UV_HARDLINK_FALLBACK = "warning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance."
-"""uvがhardlinkできず複製へ切り替えたときの診断。導入は完了しており、更新の失敗ではない。"""
 
 _SHADOWING_INSTALL = re.compile(r"重複ツールの削除: (?P<found>.+?)がmise管理の\S+より先にPATHへあるため、")
 
@@ -146,21 +144,16 @@ def _windows_path_summary_indexes(lines: list[str], home: pathlib.Path) -> set[i
 def _is_expected_log_warning(
     message: str, home: pathlib.Path, platform_name: str, unpublished_release_tags: frozenset[str] = frozenset()
 ) -> bool:
-    """正常な更新でも出る警告と、検証の隔離環境が作り出す警告だけを個別に許容する。
-
-    許容しない警告はすべて検証失敗とし、警告一般の検出は保つ。
-    """
-    # 比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。
     if message == _LEGACY_ANTIGRAVITY_UPDATE_WARNING:
         return True
     if message == _CODEX_HOOK_TRUST_NOTICE:
         return platform_name != "linux"
     if (match := _MISSING_RELEASE.fullmatch(message)) is not None:
         return set(match["tags"].split(", ")) <= unpublished_release_tags
-    # 隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が
-    # 隔離home配下へ展開され、実在しない項目として報告される。展開先が隔離home配下の項目だけを許容する。
-    # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に見つかる。
-    # 隔離home外の導入物への削除案内だけを許容し、隔離home内の導入物（dotfilesが作ったもの）の警告は失敗とする。
+    # 隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が隔離home配下へ
+    # 展開され、実在しない項目として報告される。
+    # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に
+    # 見つかる。 pyfltr: allow-comment(外部制約)
     if (match := _SHADOWING_INSTALL.match(message)) is not None:
         found = os.path.normcase(os.path.normpath(match["found"]))
         root = os.path.normcase(os.path.normpath(home))
@@ -188,7 +181,6 @@ def verify_update_logs(
     platform_name: str = "",
     unpublished_release_tags: frozenset[str] = frozenset(),
 ) -> None:
-    """隔離homeの永続ログから、更新が警告として継続した失敗も検出する。"""
     diagnostics: list[str] = []
     logs = {path: path.read_text(encoding="utf-8").splitlines() for path in update_log_files(home)}
     if not logs:
@@ -211,7 +203,6 @@ def verify_update_logs(
                 match["message"].strip(), home, platform_name, unpublished_release_tags
             ):
                 continue
-            # 失敗したコマンドの出力は次のログ行の前まで続く行へ記録されるため、原因の特定に要る本文として添える。
             continuation: list[str] = []
             for following in lines[index + 1 :]:
                 if re.search(r" run=\S+ [A-Z]+ ", following):
@@ -227,7 +218,6 @@ def verify_update_logs(
                 )
                 continue
             diagnostics.append(diagnostic)
-    # severityを明示するCLIの診断だけを拾い、進捗や説明中の単語を誤検出しない。
     for stream, output in (("stdout", stdout), ("stderr", stderr)):
         for line in output.splitlines():
             if line.strip() == _UV_HARDLINK_FALLBACK:

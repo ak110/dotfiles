@@ -1,5 +1,3 @@
-"""agent-toolkit/agent_toolkit/_hooks/agents_server_observations.py のテスト。"""
-
 import contextlib
 import copy
 import io
@@ -43,7 +41,6 @@ def _session_cwd(saved: dict[str, Any], child: str) -> str | None:
     ],
 )
 def test_new_work_resolves_notice_in_same_state_update(monkeypatch, operation, pending, previous_owner, delivery, resolved):
-    """同主体の観測済み記録から新作業を保存する更新だけが、同じロック内で通知を解除する。"""
     key = "stop|main|agents_server_session_advisor|evaluate"
     other = "stop|other|agents_server_session_advisor|evaluate"
     state: dict[str, Any] = {
@@ -70,8 +67,6 @@ def test_new_work_resolves_notice_in_same_state_update(monkeypatch, operation, p
 
 
 class _WindowsAccessDenied(PermissionError):
-    """Windowsの`os.replace`が返すWinError 5と同じ識別値を持つ置換拒否。"""
-
     winerror = 5
 
 
@@ -83,7 +78,6 @@ class _RegisteredBackend(agents_server_support.FakeBackend):
 
 
 def _refuse_replace_into(monkeypatch: pytest.MonkeyPatch, destination: pathlib.Path) -> Callable[..., None]:
-    """`atomic_file`が指定先へ置換するときだけ、Windowsで続くアクセス拒否と同じ例外で失敗させ、差し替え前の`os.replace`を返す。"""
     original = os.replace
 
     def replace(source: Any, target: Any) -> None:
@@ -106,7 +100,6 @@ def _hook(hook: Callable[[str], int], payload: dict[str, Any]) -> int:
 async def test_public_start_reaches_hook_records_and_send_message(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """公開startの応答から、PostToolUseが所有・cwd・待機登録を記録し、追送が受理される。  pyfltr: allow-comment"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
     for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(key, raising=False)
@@ -167,7 +160,6 @@ _CONVERSATION_ENVS = (
     "CODEX_THREAD_ID",
 )
 _CODEX_PROCESS_ROOT = "mcp-0123456789abcdef0123456789abcdef"
-# 会話ごとの環境変数と、その会話のMCPが書く状態ファイルに残る委譲先のsession。
 _CONVERSATIONS = {
     "codex-top-level": ({"CODEX_THREAD_ID": "codex-thread"}, "codex-child"),
     "claude-top-level": ({"CLAUDE_CODE_SESSION_ID": "claude-session"}, "claude-child"),
@@ -188,11 +180,6 @@ def _use_conversation(monkeypatch: pytest.MonkeyPatch, environment: dict[str, st
 async def _observe_public_list_response(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, name: str
 ) -> shared_roots.StatusFileIdentity:
-    """会話のMCPが返す公開`list`応答を、その会話のPostToolUseフックへ渡し、MCPが書く状態ファイルの主体を返す。
-
-    MCPの状態ファイルの主体は、会話の環境から解決できればその主体とし、
-    解決できないownerなしのCodex最上位ではプロセス専用ルートの`root.json`とする。
-    """
     environment, _child = _CONVERSATIONS[name]
     _use_conversation(monkeypatch, environment)
     identity = shared_roots.resolve_status_owner_identity(os.environ, tmp_path) or shared_roots.StatusFileIdentity(
@@ -224,12 +211,6 @@ async def _observe_public_list_response(
 async def test_public_list_response_through_hook_reaches_cli_list_and_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
-    """3種の会話が同じ状態ディレクトリを共有する条件で、公開MCPの`list`応答をフックへ渡した生成物から、
-    引数なしの`atk agents list`と`wait`が自分の会話の状態ファイルのsessionだけを扱う。
-
-    ownerを持たないCodex最上位の会話はフックが別名索引を書いてプロセス専用ルートへ到達する。
-    ownerを持つ委譲先はフックが索引を書かず、ownerのルートにある自身の状態ファイルを使う。
-    """
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     identities = {each: await _observe_public_list_response(monkeypatch, tmp_path, each) for each in _CONVERSATIONS}
     aliases = {path.stem for path in (tmp_path / "agents-server" / "aliases").iterdir()}
@@ -242,7 +223,6 @@ async def test_public_list_response_through_hook_reaches_cli_list_and_wait(
         shared_layout.results_directory(identity.root_session_id, tmp_path).mkdir(parents=True, exist_ok=True)
     environment, child = _CONVERSATIONS[name]
     _use_conversation(monkeypatch, environment)
-    # エージェント環境の一覧はJSONを返すため、`AI_AGENT`を立てて構造化した一覧で比べる。
     monkeypatch.setenv("AI_AGENT", "1")
     capsys.readouterr()
 
@@ -252,10 +232,8 @@ async def test_public_list_response_through_hook_reaches_cli_list_and_wait(
 
     result = {"session_id": child, "status": "completed"}
     results = shared_layout.results_directory(identities[name].root_session_id, tmp_path)
-    # MCPは終了時の結果へ書込主体の状態ファイル名を残し、待機は自分の状態ファイルの結果だけを回収する。
     recorded = {**result, "owner_status_file": identities[name].file_name}
     (results / f"{child}.json").write_text(json.dumps(recorded), encoding="utf-8")
-    # エージェント環境の待機は本文を保存先へ書くため、結果のJSONを標準出力で比べる人間の実行形にする。
     monkeypatch.delenv("AI_AGENT")
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
@@ -316,10 +294,6 @@ def test_predecessor_list_records_root_alias_or_warns(
     ),
 )
 def test_agents_server_model_type_matches_server_defaults(operation: str, tool_input: dict, expected: str | None) -> None:
-    """記録する工程種別は、サーバーが各modeの省略時に使う種別と一致する。
-
-    writeで種別を省略すると`write`を使うため、shellと同じ`chores_fast`を記録すると工程を別の種別に加算してしまう。
-    """
     model_type = agents_server_observations._agents_server_model_type(tool_input, operation)
     assert model_type == expected
 
@@ -348,7 +322,6 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """前任IDだけの公開start応答から後任のcwdと待機対象を登録し、後任への追送を通す。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:test/medium")
     for key in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID"):
         monkeypatch.delenv(key, raising=False)
@@ -574,7 +547,6 @@ def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
 )
 @pytest.mark.parametrize("shape", ["isError", "json", "ToolError", "content"])
 def test_error_response_preserves_observation_state(tmp_path, monkeypatch, tool_name, shape):
-    """全観測操作の失敗は状態、別名、待機登録とStopの未観測警告を保持する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     shared_layout.status_directory("wrong-root", tmp_path).mkdir(parents=True)
     initial = {

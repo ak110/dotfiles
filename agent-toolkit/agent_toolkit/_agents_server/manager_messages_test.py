@@ -1,5 +1,3 @@
-"""`_agents_server/manager.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -9,7 +7,6 @@ import pathlib
 
 import pytest
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 from agent_toolkit._agents_server import launch_requests, plugin_root, result_projection, result_types, state, subagent_contract
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
@@ -388,7 +385,6 @@ async def test_send_message_keeps_previous_result_after_wait_without_result(tmp_
 
 @pytest.mark.asyncio
 async def test_send_message_keeps_previous_result_after_started_turn_fails(tmp_path: pathlib.Path) -> None:
-    """配送後に実行失敗したturnの結果を、次の追送のprevious_resultから回収できる。"""
     async with server_manager.AgentsServerManager() as manager:
         backend = FailedResumeBackend(manager.sessions, "codex")
         install_backend(manager, "codex", backend)
@@ -420,7 +416,6 @@ async def test_reply_resets_progress_only_after_delivery_is_accepted(
     expected_progress: str,
     tmp_path: pathlib.Path,
 ) -> None:
-    """reply失敗時は直前の進捗を保持し、replyが開始済みか開始の成否が曖昧な場合だけ破棄する。"""
     async with _manager_with_fake(engine, delivery) as (manager, _):
         session = state.SessionState("thread-1", str(tmp_path), engine=engine)
         session.set_progress("直前の進捗")
@@ -474,7 +469,6 @@ _SEND_HANG_GUARD = 30.0
 
 
 def _expire_send_timeout_when(delayed: pytest.MonkeyPatch, started: asyncio.Event) -> asyncio.Task[None]:
-    """送信の開始を観測した時点で期限を今へ縮め、送信前の枠の待ちに依らず送信中の時間切れを起こす。  pyfltr: allow-comment"""
     scopes: list[asyncio.Timeout] = []
     original_timeout = asyncio.timeout
 
@@ -493,7 +487,6 @@ def _expire_send_timeout_when(delayed: pytest.MonkeyPatch, started: asyncio.Even
 
 
 def _expire_send_timeout_after_delivery(delayed: pytest.MonkeyPatch, backend: FakeBackend) -> None:
-    """送信の後で`send_message`の期限を今へ縮め、実時間に頼らず送信後の時間切れを起こす。  pyfltr: allow-comment"""
     scopes: list[asyncio.Timeout] = []
     original_timeout = asyncio.timeout
 
@@ -557,7 +550,6 @@ async def test_send_message_includes_stopped_previous_result_regardless_of_deadl
     expired: bool,
     tmp_path: pathlib.Path,
 ) -> None:
-    """資源を放した後の再開は未回収であれば期限後も直前結果を返す。  pyfltr: allow-comment"""
     async with _manager_with_fake("codex") as (manager, _):
         session = state.SessionState(f"stopped-send-{expired}", str(tmp_path), engine="codex")
         _complete(session, message="直前結果")
@@ -673,7 +665,6 @@ async def test_rereview_delivery_waits_for_previous_findings(
             with pytest.raises(ActionableError, match=expected) as error:
                 await manager.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "3"})
             if expected != "同名の作業中のCI対応レビュー指摘管理表":
-                # pyfltr: allow-comment 未応答の指摘は表を整えれば同じ内容を送れる。解決できない対象HEADは入力の不備。
                 resendable = expected == "未応答"
                 assert delivery_class.classify(error.value) == (
                     delivery_class.RESENDABLE if resendable else delivery_class.REJECTED

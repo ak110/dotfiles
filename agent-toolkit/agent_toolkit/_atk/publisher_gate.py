@@ -1,5 +1,3 @@
-"""統合・リリース開始時に、呼び出し元と公開担当の稼働を照合する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import os
@@ -34,7 +32,6 @@ def publisher_state(owner: publisher.Publisher) -> State:
 
 
 def _caller() -> Caller:
-    """委譲先でも起動元と同じ区分を使う。  pyfltr: allow-comment"""
     state = state_file.read(runner.root()) or {}
     sessions = set(lease_owner.holder_sessions(os.environ))
     pending = list(sessions)
@@ -62,12 +59,10 @@ def _allowed(owner: publisher.Publisher | None, caller: Caller) -> bool:
 
 
 def can_publish(repo: str) -> bool:
-    """選定時の照会では担当を登録しない。  pyfltr: allow-comment"""
     return _allowed(publisher.get_publisher(repo), _caller())
 
 
 def require_publisher(repo: str) -> None:
-    """統合の直前に共有先の変更を読み直す。常駐だけが初回登録する。  pyfltr: allow-comment"""
     if not config_repositories.is_shared_id(repo):
         return
     caller = _caller()

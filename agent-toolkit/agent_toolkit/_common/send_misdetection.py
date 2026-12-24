@@ -1,5 +1,3 @@
-"""送達本文の判定と誤検出申告の名前を共有する。 pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import hashlib
@@ -101,7 +99,7 @@ def rejection_sources(session_id: str, checks: set[str], message: object) -> dic
 
 
 class RejectionStateError(RuntimeError):
-    """確認済みの未送達記録を更新できなかった。 pyfltr: allow-comment"""
+    pass
 
 
 def take_rejections(session_id: str, checks: set[str], message: str) -> dict[str, str] | None:

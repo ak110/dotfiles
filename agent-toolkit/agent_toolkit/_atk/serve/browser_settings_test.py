@@ -316,7 +316,6 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
 @pytest.mark.cpu_limit(1.0, reason="実サーバーで既定値と異なる値と既定値の保存を往復させる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_saving_the_default_value_removes_the_saved_value(screen_harness: _ScreenHarness, mobile: bool) -> None:
-    # pyfltr: allow-comment 既定値を入力して保存すると、実効値の由来が端末の設定から既定値へ変わる。
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     default = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
     expect = playwright.async_api.expect
@@ -672,7 +671,6 @@ async def test_closed_items_show_values_and_hide_descriptions(
             await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
         await _screenshot(page, f"settings-closed-{width}-{index}")
         summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
-        # 狭い幅では値を2行目へ回し、名前と値を省略せずに読めることを確かめる。  pyfltr: allow-comment
         clipped = await summaries.evaluate_all(
             """items => items.flatMap(item => [...item.querySelectorAll(".settings-row-label, .settings-current-values")]
                 .filter(part => part.scrollWidth > part.clientWidth + 1 || !part.checkVisibility() ||

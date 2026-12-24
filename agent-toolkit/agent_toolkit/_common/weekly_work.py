@@ -1,5 +1,3 @@
-"""週次の作業の定義と、各作業に共通の識別子。  pyfltr: allow-comment"""
-
 import re
 from dataclasses import dataclass
 from types import MappingProxyType

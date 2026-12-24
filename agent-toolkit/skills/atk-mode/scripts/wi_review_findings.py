@@ -2,7 +2,7 @@
 
 実行レビューは、private-notesに保存した管理表（`*.exec-review.tsv`）の指摘の区分を、レーンのroundの消費へ結ぶ。
 セルフレビューは、担当の返却の`未解決の指摘数`を、その担当の消費と入力トークンへ並べる。
-pyfltr: allow-comment
+pyfltr: allow-comment(判断の理由)
 """
 
 from __future__ import annotations
@@ -38,11 +38,10 @@ SELF_REVIEW_ROLES = tuple(role for role, stage in _STAGES.items() if stage == "�
 TABLE_MARGIN = datetime.timedelta(days=2)
 """期間の開始より前に保存した表も、期間内に統合したレーンへ結ぶため読む幅。
 
-結べなかった表は期間内の表だけを数える。
-pyfltr: allow-comment
+結べなかった表は期間内の表だけを数える。 pyfltr: allow-comment(判断の理由)
 """
 INTEGRATION_SLACK = datetime.timedelta(hours=1)
-"""統合の後に管理表を保存するレーンも結ぶため、稼働期間の終わりを延ばす幅。  pyfltr: allow-comment"""
+"""統合の後に管理表を保存するレーンも結ぶため、稼働期間の終わりを延ばす幅。 pyfltr: allow-comment(判断の理由)"""
 _DIRECT_TABLE = re.compile(r"^wi-[0-9a-f]+-(\d{8}-\d{6}-\d{3})" + re.escape(_TABLE_SUFFIX) + "$")
 _ISSUE_COUNT = re.compile(r"^(?:- )?未解決の指摘数:[ \t]*(\S[^\n]*)$", re.MULTILINE)
 _EXEC_ROUNDS = "実行レビュー"
@@ -53,7 +52,7 @@ def table_wis(path: pathlib.Path) -> tuple[str, list[str]]:
 
     直接実装の表（`wi-<短縮OID>-<先頭WIのstem>.exec-review.tsv`）は名前の先頭WI、
     処理対象WI一覧と同名の表は同名の一覧（`<stem>.md`）のfrontmatterの`related_wis`から得る。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     direct = _DIRECT_TABLE.match(path.name)
     if direct:
@@ -82,7 +81,7 @@ def table_findings(table: SavedReviewTable) -> dict[int, collections.Counter[str
 
     担当の記録と実装時の判断の行（`cost_metrics.saved_review_tables`が指摘から外す行）と、取り下げた行は数えない。
     round 1の指摘は`初回の指摘`、round 2以降で区分を読めない指摘は`区分なし`とする。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     found: dict[int, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for _, row in table.rows:
@@ -99,7 +98,9 @@ def _matches(mentions: set[str], name: str) -> bool:
 
 
 def _active(lane: dict[str, Any], at: datetime.datetime) -> bool:
-    """表を保存した時刻が、レーンの起動から最後の統合の後`INTEGRATION_SLACK`までに入るか。  pyfltr: allow-comment"""
+    """表を保存した時刻が、レーンの起動から最後の統合の後`INTEGRATION_SLACK`までに入るか。
+    pyfltr: allow-comment(判断の理由)
+    """
     launched = display_time.parse_or_utc(lane.get("launched_at"))
     ends = [
         stamp for event in lane.get("integrations", []) if (stamp := display_time.parse_or_utc(event.get("at"))) is not None
@@ -122,8 +123,7 @@ def link_tables(
     1つのときに結ぶ（`mention`）。
     稼働期間はレーンの起動から最後の統合の後`INTEGRATION_SLACK`までで、他のレーンの表を参照しただけの会話を除くために使う。
     同名の表が複数ある名前は会話から区別できないため、会話では結ばない。
-    1つのレーンが複数の表を持つときは、同じround番号の指摘を合算する。
-    pyfltr: allow-comment
+    1つのレーンが複数の表を持つときは、同じround番号の指摘を合算する。 pyfltr: allow-comment(判断の理由)
     """
     links: dict[int, list[SavedReviewTable]] = collections.defaultdict(list)
     linked: collections.Counter[str] = collections.Counter()
@@ -181,8 +181,7 @@ def lane_findings(lane: dict[str, Any], tables: list[SavedReviewTable]) -> dict[
     """レーンの実行レビューのround k（2以上）の消費を、round k-1の指摘の区分へ件数の比で配る。
 
     round kは、round k-1の指摘を直した後の再レビューとして生じたものとみなす。
-    round k-1の指摘が表になければ`前roundの指摘なし`へ入れる。
-    pyfltr: allow-comment
+    round k-1の指摘が表になければ`前roundの指摘なし`へ入れる。 pyfltr: allow-comment(判断の理由)
     """
     found: dict[int, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for table in tables:
@@ -234,7 +233,7 @@ def summarize_findings(lanes: list[dict[str, Any]]) -> dict[str, Any]:
     """方式ごとに、区分別の指摘数・生んだround数・round 2以降の消費とその割合を合算する。
 
     割合の分母は、表を結べたレーンのround 2以降の消費である。表を結べなかったレーンのround 2以降は別に示す。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     categories: dict[str, dict[str, Any]] = {name: _category_bucket() for name in CATEGORIES}
     linked_tokens = dict.fromkeys(_TOKEN_KEYS, 0)
@@ -289,8 +288,7 @@ def exec_review_findings(
     period: tuple[datetime.datetime, datetime.datetime],
 ) -> dict[str, Any]:
     """期間（と前の`TABLE_MARGIN`）に保存した表をレーンへ結び、各レーンに`exec_review_findings`を付ける。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     saved = saved_review_tables(notes, _history(notes), period[0] - TABLE_MARGIN, period[1])
     links, stats = link_tables(saved.tables, lanes, mentions, saved.unique_names(), period)
@@ -307,7 +305,7 @@ def _issue_count(body: str) -> int | None:
 def self_review_sessions(
     sessions: dict[str, _Session], children: dict[str, list[_Session]], lane_sessions: list[str]
 ) -> list[_Session]:
-    """レーン担当の配下（孫以下を含む）のセルフレビューの担当を返す。  pyfltr: allow-comment"""
+    """レーン担当の配下（孫以下を含む）のセルフレビューの担当を返す。 pyfltr: allow-comment(判断の理由)"""
     found: list[_Session] = []
     pending = [child for session_id in lane_sessions for child in children.get(session_id, [])]
     seen: set[str] = set()
@@ -348,7 +346,7 @@ def self_review_costs(
     返却に`未解決の指摘数`がない担当（`similar-review`など）は`returns_without_count`に数え、指摘数を0と区別する。
     入力トークンは、新規入力・キャッシュ作成・キャッシュ読取の合計（読み込みの量）である。
     返却を記録から読めない担当もあるため、指摘1件あたりの消費は指摘数を読めた担当（`sessions_with_count`）の消費で割る。
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     roles: dict[str, dict[str, Any]] = collections.defaultdict(_role_bucket)
     for item in items:
@@ -386,8 +384,7 @@ def self_review_costs(
 
 def collect_receipts(roots: list[pathlib.Path], index: pathlib.Path | None) -> dict[str, list[draft_review_rounds._Receipt]]:
     """セッション記録の`wait`の受領から、担当ごとの返却を時刻順に返す（`draft_review_rounds.collect`を再利用する）。
-
-    pyfltr: allow-comment
+    pyfltr: allow-comment(判断の理由)
     """
     collected = draft_review_rounds.collect(roots, index=index)
     found: dict[str, list[draft_review_rounds._Receipt]] = collections.defaultdict(list)

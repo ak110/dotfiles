@@ -1,8 +1,5 @@
-"""`_agents_server/result_projection.py`の振る舞いを検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import pytest
 
 from agent_toolkit._agents_server import (
@@ -23,7 +20,6 @@ def test_repeated_result_keeps_improvement_original_but_not_full_instructions() 
 
 
 def test_review_wait_statement_does_not_request_review_receipt() -> None:
-    """レビュー担当の待機表明を、指摘を受領した完了結果として案内しない。"""
     held = {
         "status": "completed",
         "agent_message": "待機中: child",
@@ -41,7 +37,6 @@ def test_review_wait_statement_does_not_request_review_receipt() -> None:
 
 
 def test_unobserved_child_guidance_preserves_final_review() -> None:
-    """未回収の子がいても最終本文を待機表明と取り違えず、元の所有者へ回収を案内する。"""
     result = result_projection.with_result_next_action(
         {"status": "completed", "agent_message": "適合", "error": {"unobservedSessions": ["child-1"]}},
         "scope-review",
@@ -55,7 +50,6 @@ def test_unobserved_child_guidance_preserves_final_review() -> None:
 
 @pytest.mark.parametrize("label", ["lane-01-exec", "lane-123-exec", "exec", "lane-01-exec-review"])
 def test_lane_completion_guidance_is_specific_to_lane_executors(label: str) -> None:
-    """未達の返却にも検収を案内し、他の役割と待機表明には同じ案内を出さない。"""
     result = result_projection.with_result_next_action(
         {"status": "completed", "agent_message": "続行できない区分: owner_input"}, label
     )

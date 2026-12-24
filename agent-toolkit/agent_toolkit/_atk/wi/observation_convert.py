@@ -1,9 +1,3 @@
-"""本文にだけある旧形式の再開記録を、frontmatterの値へ変換する。
-
-private-notesのクローンごとに1回だけ動く。更新前の版のホストが書いた記録は、そのホストが更新した後の1回で値になる。
-全てのホストで動いた後は、このモジュールと呼び出しを撤去する。  pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -48,7 +42,6 @@ def _latest_lines(text: str) -> list[str]:
 
 
 def parse(text: str, now: float) -> observation_record.Observation | None:
-    """本文の最後の再開記録から値を作る。値にできない行と値に付いた補足は、残る条件の文に残す。  pyfltr: allow-comment"""
     lines = _latest_lines(text)
     if not lines:
         return None
@@ -109,7 +102,6 @@ def parse(text: str, now: float) -> observation_record.Observation | None:
 
 
 def _converted(text: str, now: float) -> str | None:
-    """変換した内容を返す。値があり、本文がその表示のままなら`None`を返す。  pyfltr: allow-comment"""
     parsed = frontmatter.parse_frontmatter(text)
     written = parse(text, now)
     if parsed is None or written is None:
@@ -117,7 +109,6 @@ def _converted(text: str, now: float) -> str | None:
     data, body = parsed
     saved = observation_record.of(data)
     if saved is not None:
-        # 更新前の版のホストが、値の後に本文だけを書き換えた時は、本文が新しい。  pyfltr: allow-comment
         written = _with_missing_rows(written, saved, _latest_lines(text))
         if _values(saved) == _values(written):
             return None
@@ -137,10 +128,6 @@ _ROWS = {
 def _with_missing_rows(
     written: observation_record.Observation, saved: observation_record.Observation, lines: list[str]
 ) -> observation_record.Observation:
-    """項目名を直した行は値として読めないので、本文に行がない項目は保存済みの値を使う。  pyfltr: allow-comment
-
-    区分かcommitが変わった記録は別の観測なので、前の値で補わない。
-    """
     missing = [name for name, label in _ROWS.items() if not any(line.startswith(f"- {label}: ") for line in lines)]
     if written.resume != saved.resume or ("commit" not in missing and written.commit != saved.commit):
         return written
@@ -152,7 +139,6 @@ def _values(value: observation_record.Observation) -> tuple[object, ...]:
 
 
 def run_once(private_notes: pathlib.Path) -> int:
-    """未変換のクローンなら、終了していないAWIを1回のcommitで変換し、件数を返す。  pyfltr: allow-comment"""
     git = private_notes / ".git"
     marker = git / _MARKER
     if marker.exists() or not git.is_dir():

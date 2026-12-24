@@ -1,5 +1,3 @@
-"""CI workflowの主題別契約を検証する。"""
-
 import io
 import json
 import os
@@ -76,7 +74,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
     comparison_evidence_steps = 0
     for job_name in common_jobs:
         job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
-        # 比較元に依存する検査だけは、候補の結果を再利用する時も動かすことがある。  pyfltr: allow-comment
         owns = _OWNS.replace("outputs.owns", "outputs.lint") if job_name == "python-lint" else _OWNS
         assert owns.replace("'true'", "'false'") in str(job["name"])
         steps = workflow_steps(job)
@@ -98,7 +95,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                 expected = _JUNIT_UPLOAD if "upload-artifact@" in action else owns
                 command = str(step.get("run", ""))
                 if "scripts/ci_annotations.py" in command:
-                    # 失敗の注釈は、所有条件で実行した直前の検査が失敗した時だけ出す。  pyfltr: allow-comment
                     checked = real[index - 1]
                     assert checked.get("if") == owns, checked
                     junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
@@ -106,10 +102,8 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                 elif step.get("name") == "atk-launcherの検証":
                     expected = "${{ !cancelled() && needs.common-ci-owner.outputs.rust == 'true' }}"
                 elif step.get("id") == "perf":
-                    # 性能回帰の対照は、先行するlintの失敗後も実行して結果を残す。  pyfltr: allow-comment
                     expected = "${{ !cancelled() && " + owns + " }}"
                 elif "steps.perf.outputs.record" in str(workflow_mapping(step.get("with", {})).get("path", "")):
-                    # 測定記録の保存は、所有条件で実行した対照が記録先を出した時だけ行う。  pyfltr: allow-comment
                     expected = "${{ !cancelled() && steps.perf.outputs.record != '' }}"
                 elif str(step.get("name", "")).startswith("共通CI比較元: "):
                     assert job_name == "python-lint"
@@ -123,7 +117,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                     if step.get("id") == "impact-history":
                         expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
                     elif step.get("name") == "pytestの依存の記録を成果物に保存":
-                        # developのpushで全件を記録したときだけ、レーンの選定へ記録を渡す。  pyfltr: allow-comment
                         expected = _OWNS + " && steps.pytest.outputs.impact_record == 'true'"
                 assert step.get("if") == expected, step
 
@@ -134,7 +127,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         "always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || "
         "(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')))"
     )
-    # developのpushでは、jobを増やさずrust-lintが所有の有無によらず版を確かめる。  pyfltr: allow-comment
     prepared, checked = workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["rust-lint"]))[-2:]
     assert str(prepared["uses"]).startswith("jdx/mise-action@")
     assert prepared["if"] == "${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}"
@@ -155,7 +147,6 @@ class _WorkflowRunsResponse(io.BytesIO):
 
 def test_container_jobs_start_containers_only_when_owning(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
-    # 変更に当たる時だけ動くjobは、所有しないrunでは起動自体を省く。  pyfltr: allow-comment
     container_jobs = [name for name, job in jobs.items() if "container" in workflow_mapping(job) and name != "interleaving"]
     assert container_jobs
     assert set(container_jobs) <= set(_common_job_names(workflow_data))
@@ -259,7 +250,6 @@ def test_common_ci_release_boundary(
             Loader=yaml.BaseLoader,
         )
     )
-    # statusLineはマージ前にrelease branchで公開し、マージ後のmasterのCIでは公開し直さない。  pyfltr: allow-comment
     trigger = workflow_mapping(workflow_mapping(release["on"])["workflow_run"])
     assert trigger == {"workflows": ["CI"], "branches": ["release/**"], "types": ["completed"]}
     jobs = workflow_jobs(release)
@@ -348,7 +338,6 @@ def test_ci_scope_runs_real_workflow_selection(
         _run_git(repository, "switch", "-c", branch)
     before = base
     if mode == "diverged":
-        # 強制push前の旧tipが取得でき、新HEADの祖先ではない。  pyfltr: allow-comment
         _run_git(repository, "switch", "-c", "old-tip")
         (repository / "old.txt").write_text("old\n", encoding="utf-8")
         _run_git(repository, "add", ".")
@@ -409,17 +398,13 @@ def test_ci_scope_runs_real_workflow_selection(
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     assert set(values) == {"rust", "browser", "pytest_impact", "pytest_record", "scope_reason", "compare_base"}
-    # 強制pushで直前のOIDが無くても、比較元はorigin/developとのmerge-baseへ戻る。  pyfltr: allow-comment
-    # 統合候補は、使い回す一時ブランチの前の候補でなく、developのpushと同じ分岐点で比べる。  pyfltr: allow-comment
     uses_before = mode in {"branch-history", "diverged"} and not branch.startswith("ci-candidate/")
     expected_base = environment["PR_BASE_SHA"] if event == "pull_request" else before if uses_before else base
     assert values["compare_base"] == expected_base
     assert values["rust"] in {"true", "false"} and values["browser"] in {"true", "false"}
     assert (values["rust"] == "true", values["browser"] == "true") == expected
-    # 影響選択を使うのは、統合先・公開・統合候補以外の作業ブランチへのpushだけ。  pyfltr: allow-comment
     integration = branch in {"develop", "master"} or branch.startswith(("release/", "ci-candidate/"))
     assert values["pytest_impact"] == str(event == "push" and not integration).lower()
-    # 依存の記録を残すのは、developへのpushの全件だけ。  pyfltr: allow-comment
     assert values["pytest_record"] == str(event == "push" and branch == "develop").lower()
     assert values["scope_reason"] and values["scope_reason"] in result.stdout
     print(
@@ -450,7 +435,6 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
     selected: str,
     expected_exit: int,
 ) -> None:
-    """選択しない成功と、判定失敗・出力欠落による必須checkの失敗を区別する。"""
     job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
     assert job["if"] == "${{ !cancelled() }}"
     step = next(step for step in expanded_workflow_steps(job) if step.get("name") == "検査領域の判定を確認")
@@ -487,7 +471,6 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
 
 
 def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dict[str, object]) -> None:
-    """配布物は、同じソースのReleaseが無い時だけ作り、マージ後のmasterでは作り直さない。  pyfltr: allow-comment"""
     launcher = workflow_mapping(workflow_jobs(workflow_data)["atk-launcher-build"])
     assert launcher["if"] == "needs.common-ci-owner.outputs.launcher_release == 'true'"
     matrix = workflow_mapping(workflow_mapping(launcher["strategy"])["matrix"])
@@ -619,10 +602,6 @@ gh() {
 def test_launcher_release_is_published_on_release_branch_and_only_checked_on_master(
     tmp_path: Path, branch: str, existing: str, expected_exit: int, *, publish: bool
 ) -> None:
-    """release branchが公開したタグをマージ後のmasterは確かめるだけで、未公開なら作り直さずに失敗する。
-
-    pyfltr: allow-comment
-    """
     workflow = workflow_mapping(
         yaml.load(
             (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader

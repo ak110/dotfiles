@@ -1,8 +1,5 @@
-"""mcp_toolsのlaunchの契約を検証する。"""
-
 from __future__ import annotations
 
-# テストでは共有状態とバックエンドの内部境界も直接検証する。
 import pathlib
 from types import SimpleNamespace
 from typing import Any, Literal, TypedDict
@@ -37,7 +34,6 @@ _OVERRIDE: _OverrideInputs = {"model_override": "user_instruction"}
 
 @pytest.mark.asyncio
 async def test_start_accepts_arguments_added_by_an_older_hook(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """更新の途中では、前の版のhookが、今の版にない起動識別子を入力へ足す。  pyfltr: allow-comment"""
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         manager_conversation.use(monkeypatch, manager)

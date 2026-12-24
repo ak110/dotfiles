@@ -48,7 +48,6 @@ _KEYWORDS = {
     "unset",
     "var",
 }
-# 役割の文字の大きさは、持ち主のファイルの持ち主の選択子だけが使う。 pyfltr: allow-comment
 _ROLE_SIZE_OWNERS = {
     "var(--font-size-page)": ("app.css", {".page-heading"}),
     "var(--font-size-value)": ("app_monitoring.css", {".metric-value"}),

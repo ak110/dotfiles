@@ -1,9 +1,3 @@
-"""`atk serve`自身のログファイルの書き込みと、`atk serve logs`での読み取り。
-
-systemdのjournalがない環境（Windowsなど）でも、画面を閉じた後にエラーの時刻と内容を読み返せるようにする。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -20,14 +14,7 @@ from agent_toolkit._common.file_lock import acquire_lock, release_lock
 FORMAT = "%(asctime)s %(name)s %(levelname)s %(message)s"
 MAX_BYTES = 2 * 1024 * 1024
 BACKUP_COUNT = 3
-"""1世代の上限と、現行ファイルのほかに残す世代数。
-
-2026-12-23のeuryaleの24時間分は約80KB（journalの本文）だった。
-エラーが続いて20倍に増えても、残した3世代だけで約4日分を読み返せる。
-pyfltr: allow-comment
-"""
 TAIL_LINES = 100
-"""開始日時を指定しない表示の行数。journalで表示する時（`-n 100`）と同じにする。  pyfltr: allow-comment"""
 _FOLLOW_SECONDS = 0.5
 
 _HEADER = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}),([0-9]{3}) \S+ ([A-Z]+) ")
@@ -63,8 +50,6 @@ def open_handler() -> log_files.LogFileHandler:
 
 
 def parse_priority(value: str) -> tuple[int, int]:
-    """journalctlの`--priority`と同じく、1つなら指定より重い範囲、`a..b`ならその範囲を返す。  pyfltr: allow-comment"""
-
     def number(name: str) -> int:
         if name in _PRIORITIES:
             return _PRIORITIES.index(name)
@@ -80,7 +65,6 @@ def parse_priority(value: str) -> tuple[int, int]:
 
 
 def parse_since(value: str, now: datetime.datetime) -> datetime.datetime:
-    """journalctlの`--since`の書式を、ログの時刻と同じ現地時刻で返す。  pyfltr: allow-comment"""
     text = value.strip()
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     named = {
@@ -129,7 +113,6 @@ class _Cursor(NamedTuple):
 
 
 def _read_new(target: pathlib.Path, cursor: _Cursor | None) -> tuple[str, _Cursor | None]:
-    """`cursor`の続きを古い世代から順に読む。読む間だけ開き、Windowsでも世代の切り替えを妨げない。  pyfltr: allow-comment"""
     if not target.exists():
         return "", cursor
     with log_files.lock_path(target).open("a+", encoding="utf-8") as lock:
@@ -152,7 +135,6 @@ def _read_new(target: pathlib.Path, cursor: _Cursor | None) -> tuple[str, _Curso
 
 
 def _select(text: str, since: datetime.datetime | None, priority: tuple[int, int]) -> Iterator[str]:
-    """条件に合う行を返す。見出しのない行（例外の詳細など）は、直前の記録の続きとして扱う。  pyfltr: allow-comment"""
     selected = since is None and priority[0] <= _SEVERITIES["INFO"] <= priority[1]
     for line in text.replace("\r\n", "\n").removesuffix("\n").split("\n") if text else ():
         if (match := _HEADER.match(line)) is not None:
@@ -164,7 +146,6 @@ def _select(text: str, since: datetime.datetime | None, priority: tuple[int, int
 
 
 def show(*, follow: bool = False, since: str | None = None, priority: str | None = None) -> None:
-    """引数を解釈できなければ`ValueError`、ファイルを読めなければ`OSError`を送出する。  pyfltr: allow-comment"""
     start = parse_since(since, datetime.datetime.now()) if since else None
     severities = parse_priority(priority) if priority else (0, 7)
     target = path()

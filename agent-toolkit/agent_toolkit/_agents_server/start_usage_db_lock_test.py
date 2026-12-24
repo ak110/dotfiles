@@ -1,5 +1,3 @@
-"""利用枠の観測DBが別接続でロックされている間の並行`start`と、非競合エラーの伝達を検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -68,7 +66,6 @@ async def test_parallel_starts_wait_for_locked_usage_db_and_enforce_quota_judgme
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """別接続で観測DBを排他ロック中に並行起動しても、解除後に利用枠判定を実行して全件起動できる。  pyfltr: allow-comment"""
     state_root = usage_observation.state_dir()
     now = datetime.datetime.now(datetime.UTC).timestamp()
     db_path = _seed_claude_observation(state_root, used_percent=20.0, now=now)
@@ -85,7 +82,6 @@ async def test_parallel_starts_wait_for_locked_usage_db_and_enforce_quota_judgme
                 assert [item["status"] for item in results] == ["running"] * 8
                 assert len(backend.start_calls) == 8
 
-    # 判定を省略せず、ロック解除後に上限超過（95%・残4日）を読めば起動を拒否する。  pyfltr: allow-comment
     time.sleep(0.01)
     _seed_claude_observation(state_root, used_percent=95.0, now=datetime.datetime.now(datetime.UTC).timestamp())
     async with _temporary_exclusive_lock(db_path, 0.2):
@@ -101,7 +97,6 @@ async def test_start_propagates_non_lock_usage_db_error_without_waiting(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """ロック競合以外のDB破損・スキーマ異常は待機せずエラーとして伝達する。  pyfltr: allow-comment"""
     state_root = usage_observation.state_dir()
     now = datetime.datetime.now(datetime.UTC).timestamp()
     db_path = _seed_claude_observation(state_root, used_percent=20.0, now=now)

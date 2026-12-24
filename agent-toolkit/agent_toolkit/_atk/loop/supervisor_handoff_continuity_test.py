@@ -1,8 +1,3 @@
-"""交代の途中も伝言を処置する主体を絶やさず、前任が処置しなかった伝言を後任が特定できる振る舞い。  pyfltr: allow-comment
-
-外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,7 +27,6 @@ def _request_handoff(tmp_path: pathlib.Path, orchestrator: str, at: float = NOW)
 
 @pytest.mark.parametrize("held", [True, False])
 def test_a_handoff_blocked_by_background_work_resumes_wakes(tmp_path: pathlib.Path, ops: FakeOps, held: bool) -> None:
-    """求めた会話にバックグラウンドの処理が残ると区切りが来ず、交代も起こしも止まり続ける。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = "running"
     if held:
@@ -211,7 +205,6 @@ def test_children_of_retired_orchestrators_are_taken_over_until_it_succeeds(tmp_
 def test_a_written_handoff_reaches_the_successor_of_a_failed_predecessor(
     tmp_path: pathlib.Path, ops: FakeOps, failed_launch: bool
 ) -> None:
-    """後任の起動が1回失敗して前任へ戻った後に、前任が失敗で終わる場合を含む。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     note = tmp_path / "note.md"
     note.write_text("lane-02の判断は保留", encoding="utf-8")

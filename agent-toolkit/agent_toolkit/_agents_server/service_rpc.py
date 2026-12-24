@@ -1,5 +1,3 @@
-"""認証済みの世代間接続で、1回の内部操作とその確定結果を交換する。"""
-
 from __future__ import annotations
 
 import contextlib
@@ -31,7 +29,6 @@ def unsent_call(tool: str, error: RequestNotSentError) -> ActionableError:
     unsent = ActionableError(
         reason, next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ操作を実行する"
     )
-    # pyfltr: allow-comment CLIはこの拒否文をそのまま出すため、区分の行もここで載せる。
     return delivery_class.annotate(delivery_class.mark(unsent, delivery_class.RESENDABLE)) if tool == "send_message" else unsent
 
 
@@ -45,10 +42,6 @@ def _result(response: RpcReply) -> Any:
 
 
 def request_sync(target: Mapping[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270) -> Any:
-    """同期の登録処理を現行writerへ渡し、応答喪失後の変更を再送しない。
-
-    接続できず要求を送っていない時は、`RequestNotSentError`で示す。  pyfltr: allow-comment
-    """
     with contextlib.ExitStack() as stack:
         try:
             peer = stack.enter_context(service_transport.connect(target["endpoint"], target["process"]))

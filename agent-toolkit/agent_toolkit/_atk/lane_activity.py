@@ -34,7 +34,6 @@ lazy from agent_toolkit._common import (
     task_documents,
 )
 
-# 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
 _RELEASE_WAIT_SECONDS = 30.0
 
 
@@ -64,12 +63,6 @@ class RunningSession:
 
 
 def unreadable_registration_message(path: pathlib.Path) -> str:
-    """読めない担当登録のため作業を失いうる操作を止める理由と、回復手段を返す。
-
-    登録の所属worktreeは`resume_info`の`cwd`にしか無く、読めない登録からは判定できない。
-    稼働中の担当が対象worktreeにいた場合に未commitの作業を失わないよう、削除・統合・再利用・回収は止める。
-    `lane`の失敗出力は例外の`str()`だけを理由として使うため、回復手段も本文へ含める。
-    """
     return (
         f"担当登録を読めないため、作業を失いうる操作を止めた: {path.resolve()}。"
         f"`atk agents show {path.stem}`で担当が終了済みかを確かめ、終了済みと確かめた後に"
@@ -181,11 +174,8 @@ def session_activity(worktree: pathlib.Path) -> str | None:
 
 
 def caller_chain() -> frozenset[str]:
-    """統合を呼び出した担当と、その委譲元の連鎖を登録簿と同じ識別子で返す。
-
-    起点は呼出元のホストsessionとし、レーンを操作する会話（`SESSION_ENV`）は別の寿命を持つ識別子のため使わない。
-    Codexの委譲先は起動元のClaude Codeの`CLAUDE_CODE_SESSION_ID`を継承し得るため、値を持つ両方の変数を起点にする。
-    委譲元は統合中に作業ツリー全体へ作用する操作をしない契約のため、書込主体から外す。  pyfltr: allow-comment
+    """Codexの委譲先は起動元のClaude Codeの`CLAUDE_CODE_SESSION_ID`を継承し得るため、値を持つ両方の変数を起点にする。
+    pyfltr: allow-comment(外部制約)
     """
     chain: set[str] = set()
     for name in delegated_session.CURRENT_CONVERSATION_ENVS:
@@ -250,14 +240,6 @@ def _is_service(process: psutil.Process) -> bool:
 
 
 def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate]:
-    """終了済みの委譲先だけが使った作業ツリーで、管理サービスの子として残るCLIを返す。  pyfltr: allow-comment
-
-    作業ツリーを指す登録が、解放済み（`released_reason`あり）か完了・失敗（`status`が`completed`か`failed`）だけのときに限る。
-    実行中・保留・再開予約の登録や、自動で再開しうる中断の登録があれば何も返さず、実行中のturnを持つ委譲先を止めない。
-    別の場所を登録した担当でも、終了を確かめられない担当の実行プロセスを含むCLIは返さない。
-    解放済みの登録は索引に作業ツリーを持たず、残るCLIも登録の`processes`に載らない場合がある
-    （取り込みに失敗した旧CLIを新しいCLIが置き換えた場合）ため、プロセスの親と作業ディレクトリで照合する。
-    """
     state_root = state_paths.state_dir()
     resolved = git_worktrees.resolve_worktrees(git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT))
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
@@ -302,7 +284,6 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
 
 
 def _active_executor_pids(state_root: pathlib.Path) -> set[int]:
-    """完了・失敗と確かめられない、解放していない担当の実行プロセスを返す。  pyfltr: allow-comment"""
     pids: set[int] = set()
     for name, entry in registry_index.all_entries(state_root).items():
         if entry.released:
@@ -323,10 +304,6 @@ def _holder_pid(reason: str) -> int | None:
 def _orphaned_executors(
     session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path
 ) -> list[psutil.Process]:
-    """所有する管理サービスが消えた、完了・失敗の担当に残るCLIを、登録の同一性で照合して返す。  pyfltr: allow-comment
-
-    所有者がいないため、解放を要求しても応答が来ない。未回収の結果か再開の予定が残る担当は返さない。
-    """
     info, owner = resolution.resume_info, resolution.owner_process
     if (
         info is None
@@ -349,7 +326,6 @@ def _orphaned_executors(
 
 
 def _holder_session(pid: int, state_root: pathlib.Path) -> str | None:
-    """資源を使うプロセスか、その祖先を実行プロセスに持つ、解放していない担当を返す。  pyfltr: allow-comment"""
     try:
         process = psutil.Process(pid)
         family = {pid, *(parent.pid for parent in process.parents())}
@@ -396,7 +372,6 @@ def _resolve_process_path(candidate: pathlib.Path, *, strict: bool, shell_body: 
         failed = pathlib.Path(error.filename)
         if not failed.is_absolute() or not candidate.is_relative_to(failed):
             raise
-        # 通れないパス要素より先は参照できない。親が試行内にあればその参照は保つ。  # pyfltr: allow-comment
         return pathlib.Path(os.path.realpath(failed.parent, strict=os.path.ALLOW_MISSING))
 
 
@@ -420,7 +395,6 @@ def _overlong_argument_paths(argument: str, *, strict: bool) -> Iterator[pathlib
 
 def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) -> Iterator[pathlib.Path]:
     candidate = pathlib.Path(argument.split("=", 1)[-1])
-    # Windowsではパスの解決がパイプを開くため、予約されたUNCの共有名を対象にしない。  # pyfltr: allow-comment
     drive = candidate.drive.casefold()
     if not candidate.is_absolute() or (drive.startswith("\\\\") and drive.endswith("\\pipe")):
         return
@@ -436,8 +410,8 @@ def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) ->
 
 
 def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
-    # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。  # pyfltr: allow-comment
-    # Bashツールの前置きは展開を含むため、作る側と同じ形のときだけ外して静的な値と残りを走査する。  # pyfltr: allow-comment
+    # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。
+    # pyfltr: allow-comment(判断の理由)
     parts = claude_bash_wrapper.split(body)
     bodies, prefix_words = (body,), ()
     if parts is not None:
@@ -469,7 +443,6 @@ def _external_process_paths(*, trial: bool = False) -> Iterator[tuple[pathlib.Pa
             cwd = None
         if cwd is not None:
             yield cwd, f"外部プロセスが使用中: pid={process.pid}"
-        # 所属の分からない別プロセスの取得失敗を、そのレーンの保持条件へ広げない。
         try:
             argv = process.cmdline()
         except psutil.NoSuchProcess, psutil.AccessDenied:
@@ -491,14 +464,6 @@ def worktree_activity(
     inspection: ReadOnlyActivityInspection | None = None,
     stop_released_delegates: bool = False,
 ) -> str | None:
-    """作業ツリーを使う担当とプロセスから、回収を止める理由を返す。  pyfltr: allow-comment
-
-    `stop_released_delegates`（`lane delete`）では、終了済みの委譲先だけが使った作業ツリーに残るCLIを止めてから判定し直す。
-    対象は、管理サービスの子として残るもの（`released_delegate_leftovers`）と、
-    管理サービスが消えて親を失ったもの（`_orphaned_executors`）とする。
-    指定がなければ、そのCLIが保持の理由のときに、止める操作を理由へ添える。
-    他のプロセスが理由のときは、そのプロセスを持つ担当が分かれば識別子を添える。
-    """
     state_root = state_paths.state_dir()
     directory = session_launchers.registry_directory(state_root)
     deadline: float | None = None
@@ -533,7 +498,6 @@ def worktree_activity(
                 f"{instruction}"
             )
         if agents_db.is_agent_id(path.stem):
-            # runnerの担当は、終わる前にCLIを止め、結果をDBに持つため、作業ツリーを使わない。  # pyfltr: allow-comment
             continue
         if resolution.phase in session_registry.END_PHASES:
             if _exited_and_collected(path.stem, state_root):
@@ -584,11 +548,8 @@ def worktree_activity(
 
 
 def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
-    """終了済みの担当のうち、実行プロセスの終了と結果の回収を両方観測できるものを、解放要求なしで保持の理由から外す。
-
-    所有側は担当を記憶から外した後（委譲元の会話を閉じた後など）、生存したまま解放要求へ応答しない場合がある。
-    この場合に残る資源は登録簿の記録だけであり、回収側は記録を書き換えない。
-    実行プロセスの生存、再開予約、未回収の結果・待機対象、回収を確かめられない結果のいずれかがあれば、所有側の解放を待つ。
+    """所有側は担当を記憶から外した後（委譲元の会話を閉じた後など）、生存したまま解放要求へ応答しない場合がある。
+    この場合に残る資源は登録簿の記録だけであり、回収側は記録を書き換えない。 pyfltr: allow-comment(判断の理由)
     """
     resolution = session_registry.resolve(session_id, state_root=state_root)
     info = resolution.resume_info

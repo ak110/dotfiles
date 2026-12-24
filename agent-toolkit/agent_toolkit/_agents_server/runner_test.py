@@ -1,5 +1,3 @@
-"""runnerの1回の実行の、前の残りの扱いと、接続の切り替え。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import asyncio
@@ -98,7 +96,6 @@ def test_finished_run_leaves_detached_processes(tmp_path: pathlib.Path, monkeypa
 def test_start_lost_before_its_input_was_recorded_is_reported(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answered: bool, record: str
 ) -> None:
-    """依頼が会話に入ったと確かめられない起動を、続きの指示だけで進めない。  pyfltr: allow-comment"""
     path = tmp_path / "record.jsonl"
     path.write_text('{"type": "system"}\n', encoding="utf-8")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,) if record == "empty" else ())
@@ -326,7 +323,6 @@ class _CompletingBackend(FakeBackend):
 
 
 def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """最初の候補は始まる前に利用上限で断り、次の候補は1回で終える。  pyfltr: allow-comment"""
     limited = {"message": "上限", "codexErrorInfo": "usageLimitExceeded", "configuredModelChanged": True}
     candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
@@ -351,7 +347,6 @@ def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_first_turn_refused_before_any_work_moves_to_the_next_candidate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """起動した側は、始まらずに断られた担当の失敗を受け取らず、次の候補の結果だけを受け取る。  pyfltr: allow-comment"""
     _refuse_the_first_candidate(monkeypatch)
     message_id = _create(tmp_path, model_type="plan")
     assert runner.run(_AGENT) == 0
@@ -396,7 +391,6 @@ def test_agent_stopped_just_before_the_switch_does_not_start_the_next_candidate(
 def test_agent_stopped_without_waiting_does_not_start_the_next_candidate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: float
 ) -> None:
-    """終わりを待たないか、待つ時間を過ぎた中断の後に断られても、始め直さず、終わりを待機で1回届ける。  pyfltr: allow-comment"""
     _refuse_the_first_candidate(monkeypatch)
     monkeypatch.setattr(_LateRefusal, "interrupt", AsyncMock())
     interrupted = asyncio.Event()

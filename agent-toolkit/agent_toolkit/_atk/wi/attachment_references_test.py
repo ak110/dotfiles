@@ -1,5 +1,3 @@
-"""本文が参照する添付を、`atk wi add`と`atk wi reply`が本文と一緒に保存する。  pyfltr: allow-comment"""
-
 import json
 import pathlib
 import re
@@ -73,7 +71,6 @@ def test_add_saves_the_referenced_file_next_to_the_draft(notes: pathlib.Path, dr
     else:
         draft = drafts / "question.json"
         fields = json.loads(question_json("この形でよいですか？", ("よい", "直す")))
-        # pyfltr: allow-comment 問いと理由は標識のJSONに入る。改行の直後の参照も、エスケープの文字に隠れない。
         fields["reason"] = "[出所: なし] 形を決める。\nattachment:screen.png"
         draft.write_text(json.dumps(fields, ensure_ascii=False), encoding="utf-8")
         arguments = ["--type=uwi", f"--question-file={draft}"]
@@ -120,12 +117,10 @@ def test_reply_saves_the_referenced_file_and_accepts_a_saved_one(notes: pathlib.
     assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
     assert attachments.read_attachment(notes, _UWI, "fixed.png")[0] == b"first"
 
-    # pyfltr: allow-comment 保存済みの添付は、手元にファイルがなくても、同じ内容があっても参照できる。
     assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
     image.unlink()
     assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
 
-    # pyfltr: allow-comment 同じ名前で中身が違えば、古い画像を黙って見せない。
     image.write_bytes(b"second")
     before = path.read_bytes()
     assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 1

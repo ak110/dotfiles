@@ -1,8 +1,3 @@
-"""process-loopが保存・表示する失敗の理由に、外部の出力が含む秘匿値が残らないこと。  pyfltr: allow-comment
-
-秘匿値は架空の値で、形だけを本物に合わせる（GitHubのトークンと、名前付きの値）。
-"""
-
 from __future__ import annotations
 
 import json

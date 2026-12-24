@@ -26,8 +26,6 @@ def _awi_in_state(state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
 
 
 class TestCooldownEdit:
-    """再処理抑制期限の設定と解除を状態別に検証する。"""
-
     @pytest.mark.parametrize("state", ["inbox", "processing", "hold"])
     def test_set_and_clear(
         self, state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -93,7 +91,6 @@ class TestCooldownEdit:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """解除の契機が無いか1行でない期限は保存せず、作業で解ける条件の代わりの操作を示す。  pyfltr: allow-comment"""
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "entry.md", body="本文", source="test")
         original = path.read_text(encoding="utf-8")
@@ -140,7 +137,6 @@ class TestCooldownEdit:
     def test_awi_accepts_past_datetime_and_update_with_body_file(
         self, state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        """AWIへは経過済みの日時も設定でき、本文ファイルとの併用で期限と本文を同時に更新できる。"""
         path = _awi_in_state(state, monkeypatch, tmp_path)
 
         with pytest.raises(SystemExit) as set_exit:
@@ -187,10 +183,6 @@ class TestCooldownEdit:
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """UWIへの日時の指定は未来・経過済みを問わず拒否し、併用した本文も保存しない。
-
-        UWIへ期限を保存すると、着手可否判定はその期限を不正期限として扱い、ユーザーの判断待ちを修復対象へ変える。
-        """
         notes = _setup_notes(tmp_path)
         path = _write_uwi_entry(notes, "question.md")
         if state == "hold":
@@ -207,7 +199,6 @@ class TestCooldownEdit:
         lines = capsys.readouterr().err.splitlines()
         failure_index = next(index for index, line in enumerate(lines) if line.startswith("失敗: "))
         assert "AWI" in lines[failure_index]
-        # 受信側が次に選べる操作（AWIでの設定と、保存済み期限の空文字列による解除）を受け取れること。
         assert lines[failure_index + 1] == Check.MISTAKE
         assert lines[failure_index + 2].startswith("次の操作: ")
         assert "atk wi edit question.md --cooldown-until ''" in lines[failure_index + 2]
@@ -217,7 +208,6 @@ class TestCooldownEdit:
     def test_clears_uwi_cooldown_and_keeps_question_and_answer(
         self, state: str, stored: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
     ) -> None:
-        """UWIに保存済みの期限は空文字列で解除でき、質問・回答と他のメタデータを保つ。"""
         notes = _setup_notes(tmp_path)
         frontmatter = "target_repo: github.com/example/foo\ntype: uwi\nquestion_type: free-form\nsource: test"
         path = _write_uwi_entry(notes, "question.md", frontmatter=f"{frontmatter}\ncooldown_until: '{stored}'")
@@ -306,16 +296,9 @@ class TestEditBodyFile:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """processingから保留した項目も、inboxと同じくエージェント環境から本文を置換できる。
-
-        holdの項目の編集はinboxと同じ条件で許すため、保留前の状態で置換を拒否すると
-        処理中だった項目だけを更新できなくなる。保留はユーザーの指示を受けた形で行う。
-        pyfltr: allow-comment
-        """
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="編集前", source="test")
         monkeypatch.setenv("AI_AGENT", "1")
-        # 処理中の項目を保留できるのは、所有を持つ会話に限る。  # pyfltr: allow-comment
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-holder")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 

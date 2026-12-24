@@ -11,7 +11,7 @@ export function createPlanPreview({
   let mermaidLoadPromise = null;
   const MERMAID_CDN_URL = "https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.min.js";
   const MERMAID_CDN_INTEGRITY = "sha384-xzghz1GQ5u9HCpVskeDPqMsdogD1yvuMQbEK53+wi+G70+6J1AG0L2cfi9PHjDWI";
-  // CDNが応答を返さないと読込は完了も失敗もせず、プレビューが描画中のまま戻らない。上限を過ぎたら図の位置へエラーを表示する。 pyfltr: allow-comment
+  // CDNが応答を返さないと読込は完了も失敗もせず、プレビューが描画中のまま戻らない。 pyfltr: allow-comment(外部制約)
   const MERMAID_LOAD_TIMEOUT_MS = 30000;
   const PREVIEW_LOADING_DELAY_MS = 500;
   const MISSING_SELECTION_MESSAGE = "選択した処理対象WI一覧は見つかりません。";
@@ -52,7 +52,6 @@ export function createPlanPreview({
   function updateCopyPathButton(host, source) {
     updatePlanIdentity();
     if (!source) {
-      // 旧単一root形式との互換。source IDが無い要求では従来のホスト判定を使う。 pyfltr: allow-comment
       document.getElementById("copy-path-btn").disabled = !(host in getRootDirs());
       return;
     }
@@ -101,7 +100,6 @@ export function createPlanPreview({
     const loading = new Promise((resolve, reject) => {
       const script = document.createElement("script");
       const timer = setTimeout(() => {
-        // 上限を過ぎた要素の遅れた完了は、次の読込と重ねて初期化しないよう無視する。 pyfltr: allow-comment
         script.onload = null;
         script.onerror = null;
         script.remove();
@@ -124,7 +122,6 @@ export function createPlanPreview({
       };
       document.head.appendChild(script);
     });
-    // 失敗した読込は保持せず、次の描画で読み込み直す。一時的な失敗の後も、再表示で図を描画できる。 pyfltr: allow-comment
     mermaidLoadPromise = loading.catch((error) => {
       mermaidLoadPromise = null;
       throw error;
@@ -157,7 +154,8 @@ export function createPlanPreview({
     }
   }
 
-  // Mermaidが図に埋め込むstyle要素は層の外にあると全ての層に勝つため、外から取り込む見た目の層（vendor）へ入れる。 pyfltr: allow-comment
+  // Mermaidが図に埋め込むstyle要素は層の外にあると全ての層に勝つため、外から取り込む見た目の層（vendor）へ入れる。
+  // pyfltr: allow-comment(外部制約)
   function placeDiagramStylesInLayer(node) {
     for (const style of node.querySelectorAll("style")) style.textContent = `@layer vendor {\n${style.textContent}\n}`;
   }
@@ -178,7 +176,6 @@ export function createPlanPreview({
       const url = URL.createObjectURL(new Blob([source], {type: "image/svg+xml"}));
       previewObjectUrls.add(url);
       image.onerror = () => {
-        // 同じ内容の読み直しでは画像DOMとURLを再利用するため、表示中の対象かだけを確かめる。 pyfltr: allow-comment
         if (figure.isConnected && target === fileQuery(selection.host, selection.path, selection.source)) {
           showDiagramError(figure, "SVG図を描画できませんでした。「ソース」で元の記述を読めます。");
         }
@@ -203,7 +200,6 @@ export function createPlanPreview({
     error.hidden = false;
   }
 
-  // 本文の上に行を足すと読む位置がずれるため、読み込み表示は高さの変わらない操作の行の中に出す。 pyfltr: allow-comment
   function setPreviewLoading(loading) {
     if (loading === previewLoading) return;
     previewLoading = loading;
@@ -230,7 +226,6 @@ export function createPlanPreview({
     if (opening) previewRead.moveTo(0);
   }
 
-  // 本文を読み進めていても見えるよう、上端に留まる操作の行の中に出す。 pyfltr: allow-comment
   function showCopyError(message) {
     const alert = document.getElementById("plan-copy-alert");
     alert.textContent = message;
@@ -243,7 +238,6 @@ export function createPlanPreview({
     for (const id of ["copy-btn", "copy-path-btn"]) resetCopyButton(document.getElementById(id));
   }
 
-  // 一覧の項目は外部操作（計画の保存による別rootへの移動や削除）で消え得る。同じ対象へは再試行しない。 pyfltr: allow-comment
   function showMissingSelection(message = planDiagnostic(MISSING_SELECTION_MESSAGE), clearUrl = true) {
     previewRead.leave();
     selection.host = null;
@@ -267,7 +261,6 @@ export function createPlanPreview({
   }
 
   async function openFile(host, path, source, focusDetail = true) {
-    // 一覧はSSEで同期する。選択のたびに取り直さず、プレビューまでの往復を減らす。 pyfltr: allow-comment
     if (host !== selection.host || path !== selection.path || (source || "") !== selection.source) {
       clearCopyResult();
       document.getElementById("preview").replaceChildren();
@@ -289,11 +282,9 @@ export function createPlanPreview({
       history.replaceState({atkPlan: true}, "", filePageUrl(host, path, selection.source));
     }
     document.getElementById("copy-btn").disabled = false;
-    // 選択したrootの情報が未取得の間（リモート接続の確立前）はdisabledのまま保つ。 pyfltr: allow-comment
     updateCopyPathButton(host, selection.source);
     renderFiles();
     if (focusDetail) document.getElementById("plans-app").dataset.view = "detail";
-    // 所要は選択からプレビューの表示（Mermaidなどの非同期の図の描画を含む）までを1件の操作として残す。 pyfltr: allow-comment
     const operation = beginOperation("plans", "open-file", {trigger: "click"});
     const reading = previewRead.open({...selection}, {timing: operation.timing});
     previewRead.moveTo(0);
@@ -311,7 +302,6 @@ export function createPlanPreview({
   function selectedAbsolutePath() {
     const info = rootInfo(selection.host, selection.source);
     if (!info) throw new Error("保存元の情報がありません");
-    // 計画ディレクトリはホームと一致しないため、~ と%USERPROFILE%の置換基準はホームにする。 pyfltr: allow-comment
     if (info.portable_root) return info.portable_root + "/" + selection.path;
     if (info.os_type === "nt") {
       const winRoot = info.root.split("/").join("\\\\");
@@ -331,7 +321,6 @@ export function createPlanPreview({
 
   return {
     selection,
-    // 本文を開いたか、選択を外したことがあるか。 pyfltr: allow-comment
     get used() { return previewRead.used; },
     showLoading: () => setPreviewLoading(true),
     updatePreview: timing => previewRead.refresh({timing}),

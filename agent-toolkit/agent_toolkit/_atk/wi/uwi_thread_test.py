@@ -1,5 +1,3 @@
-"""スレッド形式のUWIの判定、回答、返事・聞き直し、承認、閉じる一言、再開の試験。  pyfltr: allow-comment"""
-
 import datetime
 import json
 import pathlib
@@ -499,7 +497,6 @@ def test_user_cannot_confirm_report_with_pending_reply(notes: pathlib.Path, monk
     assert "エージェントの返事を待って" in str(error.value.next_action)
     assert entries.entry_state_of(path) == "inbox"
 
-    # エージェントが閉じる経路（--replyと--answer-dispositions）は今どおり閉じられる。  pyfltr: allow-comment
     _close(
         notes,
         path.name,
@@ -509,7 +506,6 @@ def test_user_cannot_confirm_report_with_pending_reply(notes: pathlib.Path, monk
     )
     assert entries.entry_state_of(path) == "adopted"
 
-    # エージェントの返事の後は、ユーザーが確認できる。  pyfltr: allow-comment
     other = _write_thread(
         notes, "20261214-000000-031.md", uwi_thread.new_report_thread("# 報告: 通知\n\n本文"), question_type="report"
     )

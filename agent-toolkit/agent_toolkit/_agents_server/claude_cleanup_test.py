@@ -1,5 +1,3 @@
-"""SDK切断中の動的な実子孫と、正常終了・残存再試行の所有契約を検証する。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -74,7 +72,6 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
         nonlocal collection_delayed
         if delay_collection and first_snapshot.is_set() and not collection_delayed:
             collection_delayed = True
-            # 短い切断期限を超える列挙遅延をworker側で作り、準備と切断待ちの境界を検証する。
             time.sleep(1)
         targets = collect(root, known, **_kwargs)
         loop.call_soon_threadsafe(first_snapshot.set)
@@ -102,7 +99,6 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
         ) as process,
         late_descendant.held_process(tmp_path) as foreign,
     ):
-        # Pythonの起動準備をSDK切断の猶予に含めず、負荷による準備の遅れと切断timeoutを分ける。
         while not runtime_ready.exists():
             assert process.poll() is None, "runtimeが子生成の準備前に終了した"
             await asyncio.sleep(0.005)
@@ -129,7 +125,6 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                 while (published := helpers.read_published(child_pid)) is None:
                     await asyncio.sleep(0.005)
                 targets.append(psutil.Process(int(published)))
-                # POSIXでは観測前に親が終了した子を辿れないため、観測済みという試験の前提を確定する。
                 await asyncio.wait_for(child_observed.wait(), 15)
                 process.stdin.write(b"exit\n")
                 process.stdin.flush()
@@ -178,7 +173,6 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                         assert targets[0].is_running()
                         fail_reclaim = False
                         if outcome == "unresolved":
-                            # 生成停止の未確認は再試行で解消しない。既知の子は回収しても、再開の停止を伝え続ける。
                             with pytest.raises(RuntimeError, match="生成の停止を確認できない"):
                                 await backend.release_session(session)
                         else:

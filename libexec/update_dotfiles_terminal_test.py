@@ -32,12 +32,6 @@ def test_git_pull_preserves_terminal_interaction(
     tmp_path: pathlib.Path,
     timeout: int | None,
 ) -> None:
-    """上限の有無にかかわらず、子が制御端末から入力を受け取る。
-
-    上限ありのテストは端末入力の受け渡しを検査するため、
-    並行実行の負荷でも到達しない秒数を渡す。上限の到達側は
-    `test_git_pull_timeout_terminates_stream_holding_descendant`が検査する。
-    """
     returncode, output, _pid_path, _elapsed = _run_git_pull_in_pty(
         tmp_path,
         monkeypatch,
@@ -74,13 +68,6 @@ def test_git_pull_timeout_terminates_stream_holding_descendant(
 
 
 class TestLockExclusion:
-    """排他ロックが機能すること（別プロセス保持中はタイムアウトしてexit code 1）を検証する。
-
-    同一プロセス内で2個の`FileLock`オブジェクトを取得するだけでは、プロセス間排他という
-    中核要件（複数の`atk wi process-loop`常駐・手動実行の同時実行対策）を検証できないため、
-    `subprocess.Popen`で別プロセスにロックを保持させる。
-    """
-
     def test_lock_timeout_returns_1_without_running_chezmoi(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

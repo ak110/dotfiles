@@ -23,13 +23,11 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 @pytest.mark.asyncio
 async def test_ui_authorization_uses_bound_caller(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """前置拒否と共通UI境界の両方で、逆のglobal値による権限漏れを防ぐ。"""
     request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed"})
     monkeypatch.setattr(function_hook_requests, "request", request)
     manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
 
     for delegated in (True, False):
-        # global判定への退行は、拒否側でも許可側でも失敗として観測する。
         monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", not delegated)
         environment = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
         if delegated:
@@ -297,7 +295,6 @@ async def test_send_rejection_preserves_body_only_when_resend_can_recover(
 async def test_send_to_user_keeps_warnings_in_result_when_stash_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, *, stashed: bool
 ) -> None:
-    """預けられた警告は結果から除き、預けられなかった警告は結果に残す（警告を消さない）。 pyfltr: allow-comment"""
     arguments = {"message": "確認が完了した。", "misdetection": [{"check": "unknown", "reason": "引用"}]}
     request = AsyncMock(return_value={"ok": True, "id": "a" * 32})
     monkeypatch.setattr(function_hook_requests, "request", request)

@@ -16,7 +16,6 @@ pytestmark = pytest.mark.browser
 def _browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[playwright.sync_api.Browser]:
-    # ブラウザーの探索はdriver起動時に行われるため、その区間だけホスト環境へ戻す。
     with monkeypatch.context() as driver_environment:
         restore_host_environment(driver_environment)
         engine = playwright.sync_api.sync_playwright().start()
@@ -212,7 +211,6 @@ def test_cli_html_at_narrow_width_with_large_default_text(
         assert time.evaluate(
             "(el) => el.scrollWidth <= el.clientWidth && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)"
         )
-        # 狭い画面でも、パスとサイズを横に送らずに読める。 pyfltr: allow-comment
         assert page.locator(".table-wrap").evaluate("(el) => el.scrollWidth <= el.clientWidth")
         for _ in range(3):
             page.keyboard.press("Tab")
@@ -224,7 +222,6 @@ def test_cli_html_at_narrow_width_with_large_default_text(
         expect(page.locator("#count")).to_have_text("一致するパスなし。検索条件・表示範囲を変更する。")
         page.keyboard.press("Tab")
         expect(page.get_by_label("表示範囲")).to_be_focused()
-        # 長い値で表が横にあふれた時に、キーボードだけでも送れる。 pyfltr: allow-comment
         page.keyboard.press("Tab")
         expect(page.get_by_role("region", name="パス別の容量の表")).to_be_focused()
         expect(page.locator(".tile")).to_have_text("sample.txt 17 B")

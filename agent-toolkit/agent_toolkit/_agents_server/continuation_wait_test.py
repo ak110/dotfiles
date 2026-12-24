@@ -25,7 +25,6 @@ _ASKING = "続行できない区分: owner_input\n続行できない理由: 対�
     ],
 )
 def test_reply_wait_is_noticed_in_any_layout(monkeypatch: pytest.MonkeyPatch, message: str, waits: bool) -> None:
-    """委譲元の返事を待つ返却は、書き方によらず返答待ちとして知らせる。  pyfltr: allow-comment"""
     document = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "exec-review")
     info = types.SimpleNamespace(turn_seq=3, session_updated_at=datetime.datetime.now(datetime.UTC).isoformat())
     monkeypatch.setattr(
@@ -41,7 +40,6 @@ def test_reply_wait_is_noticed_in_any_layout(monkeypatch: pytest.MonkeyPatch, me
 def test_reply_notice_follows_the_receipt_of_the_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, marked: bool
 ) -> None:
-    """runnerの担当はDBの受け取りだけで、管理サービスの担当は会話の状態の印で案内を決める。  pyfltr: allow-comment"""
     monkeypatch.setattr(continuation_wait, "continuation_wait_seconds", lambda *_args, **_kwargs: 5)
     record = {"owner_agent_id": "main", "pending_observation": marked}
     tracked = {"agents_server_sessions": {"a2-one": record, "legacy": record}}

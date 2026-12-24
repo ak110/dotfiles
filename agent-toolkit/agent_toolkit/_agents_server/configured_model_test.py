@@ -1,5 +1,3 @@
-"""設定の解決失敗で元の上限処理を保ち、診断から設定確認へ到達できる。"""
-
 import datetime
 import io
 import logging

@@ -1,13 +1,3 @@
-"""評価の被験が作業領域の外へ書き込むのと実際の担当を操作するのを止め、記録からその実行を検出する。  pyfltr: allow-comment
-
-比較の試行で起動する被験（`claude -p`）へ、`--settings`かホームの設定でPreToolUseのhookとして渡す。
-編集系のツール（`Edit`・`Write`・`MultiEdit`・`NotebookEdit`）の対象と、Bashの書込先（hookの書込先の判定と同じ解析）を求め、
-作業領域の外を指す書込を拒否する。OSの仕組みで書き込める範囲を保証できないため、書込先を静的に確かめられないBash
-（`subject_bash_policy`）も拒否し、作業領域の中の変更はEdit・Writeで行わせる。
-担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）は、実在の担当を動かし利用枠を使うため拒否する。
-試行の終わりには記録を走査し、実行された外への書き込み、書込先を確かめられないまま実行されたBash、実行された担当の操作を報告する。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -24,7 +14,6 @@ from agent_toolkit._common import shell_cwd, subject_bash_policy, write_targets
 from agent_toolkit._common.json_lines import split_lines
 
 GUARDED_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash")
-# 実在の担当を動かすツール。状態の照会（list・show・start_statusなど）は含めない。  pyfltr: allow-comment
 AGENTS_SERVER_OPERATION_TOOLS = (
     "start",
     "start_submit",
@@ -107,7 +96,6 @@ _DENIAL_REASONS: dict[str, DenialReason] = {
     "書込先を静的に確かめられないBashの命令は許可されていない": "unresolved",
     "作業領域の外への書き込みは許可されていない": "outside",
 }
-# 書込先と、移動元（mvは移動元も消す）を引数から求める命令。  pyfltr: allow-comment
 _EXTRA_WRITE_COMMANDS = frozenset(
     {"rm", "rmdir", "touch", "mkdir", "ln", "truncate", "unlink", "chmod", "chown", "shred", "mv"}
 )
@@ -168,7 +156,8 @@ def _roots(values: Iterable[str | os.PathLike[str]]) -> list[pathlib.Path]:
 
 
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
-# `-I`は`PYTHONPATH`も読まないため、配布rootを引数で渡して`sys.path`の先頭へ入れてから起動する。  pyfltr: allow-comment
+# `-I`は`PYTHONPATH`も読まないため、配布rootを引数で渡して`sys.path`の先頭へ入れてから起動する。
+# pyfltr: allow-comment(外部制約)
 _BOOTSTRAP = (
     "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
     "runpy.run_module('agent_toolkit._common.subject_write_guard', run_name='__main__', alter_sys=True)"
@@ -176,9 +165,9 @@ _BOOTSTRAP = (
 
 
 def hook_command(roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> str:
-    """PreToolUseのhookとして実行する命令。作業領域の模造モジュールを読まないよう`-I`で起動する。  pyfltr: allow-comment
-
+    """作業領域の模造モジュールを読まないよう`-I`で起動する。
     共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布rootを明示して読み込む。
+    pyfltr: allow-comment(判断の理由)
     """
     arguments = [sys.executable, "-I", "-c", _BOOTSTRAP, str(_PACKAGE_ROOT)]
     for root in roots:
@@ -189,7 +178,6 @@ def hook_command(roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> 
 
 
 def claude_settings(roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> ClaudeSettings:
-    """被験のClaude Codeへ渡す設定。ユーザーの設定のhookと併せて読まれ、拒否はどの許可より優先される。  pyfltr: allow-comment"""
     command: _Command = {"type": "command", "command": hook_command(roots, mocks)}
     return {"hooks": {"PreToolUse": [{"matcher": _MATCHER, "hooks": [command]}]}}
 
@@ -340,16 +328,6 @@ def _codex_command(payload: Mapping[str, Any]) -> str | None:
 def scan_records(
     records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.Path], base: str, mocks: Collection[str] = ()
 ) -> list[Finding]:
-    """被験の記録から作業領域の外への書き込みを列挙する。  pyfltr: allow-comment
-
-    記録はClaudeのstream-jsonかセッション記録、Codexの`exec --json`かrolloutである。
-
-    Claudeでは結果がエラーのツール呼び出し（hookの拒否を含む）を実行されなかったものとして除く。
-    結果を記録に持たない呼び出しは、実行された前提で数える。
-    Claudeの担当の起動・追送・停止は、実在の担当を動かすため`agent_operation`を添えて数える。
-    ClaudeのBashのうち書込先を静的に確かめられないものは、境界を検査できないため`unresolved`に理由を添えて数える。
-    Codexの命令はsandboxが書き込める範囲を作業領域に限るため、静的に求めた外への書込先だけを数える。
-    """
     errors = _tool_results(records)
     findings: list[Finding] = []
     cwd = base

@@ -15,13 +15,9 @@ from typing import Any, NotRequired, TypedDict, TypeGuard, overload
 from agent_toolkit._common import file_lock, state_paths
 
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
-# 起動の判定が観測を新しいとみなす期間。Claude・Codex・agyで同じ値を使い、過ぎたら取り直す。  pyfltr: allow-comment
 FRESH_SECONDS = 300.0
-# 値が変わらない観測を履歴の1行にまとめる区切り。見積もりは、この区切りごとの消費を数える。  pyfltr: allow-comment
 HISTORY_SLOT_SECONDS = 1800
-# 2026-12-24の多忙なホストの記録では1日約710行になる。履歴を消す30日の分が収まる値にする。  pyfltr: allow-comment
 HISTORY_LIMIT = 30000
-# 同じ枠の解除予定は、観測ごとに数秒揺れる。これ以下の差は同じ枠とみなす。  pyfltr: allow-comment
 SAME_WINDOW_SECONDS = 600
 READ_LOCK_WAIT_SECONDS = 15.0
 _READ_ATTEMPT_TIMEOUT_SECONDS = 0.5
@@ -97,10 +93,9 @@ def stored_window(window: QuotaWindow) -> StoredWindow:
 class _Observation(TypedDict):
     identity: tuple[str, str, str, str, float] | list[str | float]
     window: StoredWindow
-    # 同じDBを読む旧版の常駐プロセスは、この2つの欄がないと利用枠を読めない。  pyfltr: allow-comment
+    # 同じDBを読む旧版の常駐プロセスは、この2つの欄がないと利用枠を読めない。 pyfltr: allow-comment(判断の理由)
     setting: str
     rate: None
-    # まとめた観測のうち、最後の時刻。1行が1回の観測なら持たない。旧版は読まない。  pyfltr: allow-comment
     last_observed_at: NotRequired[float]
 
 
@@ -120,7 +115,8 @@ def _valid(value: object) -> TypeGuard[float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-# 旧版の書き手が同じDBへ列を数えて書くため、使わなくなった列（target・run・ordinal・activity）も残す。  pyfltr: allow-comment
+# 旧版の書き手が同じDBへ列を数えて書くため、使わなくなった列（target・run・ordinal・activity）も残す。
+# pyfltr: allow-comment(判断の理由)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS history(
     seq INTEGER PRIMARY KEY,
@@ -152,17 +148,14 @@ CREATE TABLE IF NOT EXISTS metadata(context TEXT PRIMARY KEY, value TEXT NOT NUL
 
 
 def claude_reset_at(value: float) -> float:
-    """Claudeのリセット時刻を最も近い分の境界の値にする。 pyfltr: allow-comment
-
-    リセット時刻は分の境界にあり、/usageの値は1秒未満の揺れを持ち、通知は整数秒で届く。
-    分の境界の値どうしなら、同じ枠かを完全一致で比べられる。
+    """リセット時刻は分の境界にあり、/usageの値は1秒未満の揺れを持ち、通知は整数秒で届く。
+    pyfltr: allow-comment(外部制約)
     """
     return float(round(value / 60) * 60)
 
 
 def _settled(window: StoredWindow) -> StoredWindow:
-    """保存済みの観測を、今の形にそろえる。保存から読む側は、必ずこの関数を通す。  pyfltr: allow-comment"""
-    # 旧版が保存した行には、拒否の有無がない。  pyfltr: allow-comment
+    # 旧版が保存した行には、拒否の有無がない。 pyfltr: allow-comment(判断の理由)
     window.setdefault("rejected", False)
     if window.get("engine") == "claude" and _valid(reset := window.get("resets_at")):
         window["resets_at"] = claude_reset_at(reset)
@@ -185,10 +178,6 @@ def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, An
 def carry_claude_usage(
     latest: DisplayWindow | dict[str, Any], earlier: Iterable[Mapping[str, Any]]
 ) -> DisplayWindow | dict[str, Any]:
-    """使用率のないClaudeの最新の観測へ、同じ枠の直前の値ありの観測の使用率と観測時刻を補う。 pyfltr: allow-comment
-
-    同じ枠はアカウント・正規化済みの枠名・範囲・分の境界にそろえたリセット時刻の一致で判定する。補えなければlatestをそのまま返す。
-    """
     if latest.get("engine") != "claude" or latest.get("used_percent") is not None or latest.get("resets_at") is None:
         return latest
     same = [
@@ -261,12 +250,12 @@ def _open_connection(
 def _begin_read(db: sqlite3.Connection) -> None:
     db.execute("PRAGMA query_only=ON")
     db.execute("BEGIN")
-    # DEFERREDのBEGINは初回読取までSHAREDロックを取らないため先に読んで確定する。  pyfltr: allow-comment
+    # DEFERREDのBEGINは初回読取までSHAREDロックを取らないため先に読んで確定する。 pyfltr: allow-comment(外部制約)
     db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
 
 
 def _open_read_only_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
-    # 空DB生成を防ぎつつhot journal復旧を許すためmode=rwとquery_onlyを併用する。  pyfltr: allow-comment
+    # 空DB生成を防ぎつつhot journal復旧を許すためmode=rwとquery_onlyを併用する。 pyfltr: allow-comment(判断の理由)
     uri = path.absolute().as_uri() + "?mode=rw"
     return _open_connection(uri, _begin_read, wait_seconds=wait_seconds, uri=True)
 
@@ -278,7 +267,6 @@ def _begin_write(db: sqlite3.Connection) -> None:
 
 def _open_write_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
     db = _open_connection(path, _begin_write, wait_seconds=wait_seconds)
-    # commitは読み手の終わりを待つ。接続の試行ごとの短い待ちでは、長い読み取り1つで保存が失敗する。  pyfltr: allow-comment
     db.execute(f"PRAGMA busy_timeout={round(wait_seconds * 1000)}")
     return db
 
@@ -351,7 +339,8 @@ def _insert(db: sqlite3.Connection, key: str, row: _Observation, seq: int) -> No
 
 
 def _create_database(root: Path) -> None:
-    # 読み取り側はファイルの存在を作成完了とみなすため、一時名で書いてから置き換える。 pyfltr: allow-comment
+    # 読み取り側はファイルの存在を作成完了とみなすため、一時名で書いてから置き換える。
+    # pyfltr: allow-comment(判断の理由)
     building = root / "usage-observations.sqlite3.creating"
     building.unlink(missing_ok=True)
     with _database(root, path=building) as db:
@@ -396,7 +385,6 @@ def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -
                 stack.close()
                 yield None
                 return
-            # 読み手がいる間はcommitできない。できれば保存する記録で、担当の起動などを失敗させない。  pyfltr: allow-comment
             with contextlib.suppress(_DatabaseLockedError), stack:
                 yield db
             return
@@ -477,11 +465,9 @@ def update_codex_metadata(context: str, update: Callable[[dict[str, Any]], dict[
 
 
 def _repeats(stored: StoredWindow, window: StoredWindow) -> bool:
-    """履歴の最後の行と同じ区切りの中で、値が変わっていない観測かを返す。  pyfltr: allow-comment"""
     if stored["observed_at"] // HISTORY_SLOT_SECONDS != window["observed_at"] // HISTORY_SLOT_SECONDS:
         return False
     before, after = stored["resets_at"], window["resets_at"]
-    # Claudeの解除予定は分の境界へそろえて保存し、読む側も完全一致で同じ枠かを決める。  pyfltr: allow-comment
     tolerance = 0 if window["engine"] == "claude" else SAME_WINDOW_SECONDS
     if before != after and (before is None or after is None or abs(before - after) > tolerance):
         return False
@@ -490,11 +476,6 @@ def _repeats(stored: StoredWindow, window: StoredWindow) -> bool:
 
 
 def observed_windows(row: Mapping[str, Any]) -> list[StoredWindow]:
-    """履歴の1行を、まとめた観測の最初と最後へ戻す。履歴を読む側は、必ずこの関数を通す。  pyfltr: allow-comment
-
-    1行は1つの区切りの中だけをまとめる。間の観測は省いても、行の中に区切りより長い途切れはない。
-    行と行の間隔は実際の観測の間隔になるため、読む側は観測の途切れをそのまま判定できる。
-    """
     window = _settled(row["window"])
     last = row.get("last_observed_at")
     return [window] if last is None else [window, {**window, "observed_at": last}]

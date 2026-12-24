@@ -16,7 +16,6 @@ from agent_toolkit._testing.lane_integration_support import (
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 _VERIFICATION = ["checker", "--verification-manages-slot"]
-# 差分にPythonファイルがある時だけ3つの検査を選び、渡された基点も返す。  pyfltr: allow-comment
 _LISTER = (
     "import json, subprocess, sys; "
     "names = subprocess.check_output(['git', 'diff', '--name-only', sys.argv[1], 'HEAD'], text=True).split(); "

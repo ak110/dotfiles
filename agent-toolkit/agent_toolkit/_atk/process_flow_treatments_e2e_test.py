@@ -1,9 +1,3 @@
-"""WIごとの扱いが混ざったレーンを、作成から公開前の照合まで公開CLIで通す。
-
-扱いを決める条件の全ての組は`lane_treatments_test.py`が持ち、ここでは実GitとWIの保存先で混ざり方と再開を確かめる。
-pyfltr: allow-comment
-"""
-
 from __future__ import annotations
 
 import json
@@ -47,7 +41,6 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
         _implement(flow, lane, wi)
     head = _implement(flow, lane, observed)
     _observation_resume(flow, observed, head)
-    # 公開を急ぐ担当が、統合の前に採用を済ませた。  pyfltr: allow-comment
     flow.ok("wi", "adopt", done, "--target-repo", str(flow.repo), "--note=先に採用した")
     flow.ok("wi", "commit")
     chosen = ("--continue", continued, "--reject", f"{rejected}=効果がない", "--return", f"{returned}={upstream}")
@@ -78,11 +71,9 @@ def test_mixed_treatments_are_integrated_twice_and_published(flow: _Flow) -> Non
     }
     settled = {adopted: "adopted", observed: "observation", continued: "partial", returned: "partial", done: "adopted"}
     assert _published(flow, base, head) == settled
-    # 上流を待って戻したWIは、上流が終わるまで選ばれない。  pyfltr: allow-comment
     ready = _ready(flow)
     assert upstream in ready and returned not in ready
 
-    # 2回目の統合。処置を終えたWIと観測待ちのWIは、未公開のcommitが統合先に残っていても指定を要しない。  pyfltr: allow-comment
     second = _implement(flow, lane, untouched)
     _finalize(flow, lane, second)
     assert _state(flow, untouched) == "adopted" and _state(flow, observed) == _state(flow, continued) == "processing"
@@ -131,7 +122,6 @@ def test_stopped_finalization_finishes_after_head_or_target_changed(
 
     if change == "reviewed-head":
         latest = _fix(lane, second)
-        # 新しいHEADを前の統合の結果として扱うと、その成果が統合先に入らないまま採用になる。  pyfltr: allow-comment
         for extra in ((), ("--force", "--reason", "対照")):
             code, _, err = _integrate(flow, lane, latest, *extra)
             assert code == 2 and f"--reviewed-head {head}" in err and "新しいHEADは、その後に" in err, err
@@ -216,13 +206,11 @@ def test_returned_wi_counts_only_in_the_lane_that_restarted_it(
     if taker == "other-lane":
         _create_lane(flow, "lane-02", returned)
         assert _state(flow, returned) == "processing" and allocation()["integrated"]
-        # 別のレーンが処理中の間の保留と、処置を終えた後の回収は、着手し直しの記録で変わらない。  pyfltr: allow-comment
         assert flow.atk("lane", "delete", "--lane", "lane-01")[0] == 1
         flow.ok("wi", "adopt", returned, "--target-repo", str(flow.repo), "--note=別のレーンで終えた")
         assert json.loads(flow.ok("lane", "delete", "--lane", "lane-01"))["removed"] == ["lane-01"]
         return
     if taker in {"listed", "waiting"}:
-        # 別のWIを足すために割当の全件を並べただけでは、差し戻したWIに着手しない。  pyfltr: allow-comment
         assert _create_lane(flow, "lane-01", returned, adopted, added)["started_wis"] == [added]
         assert _state(flow, returned) == "inbox" and allocation()["remaining_wis"] == [added]
         return
