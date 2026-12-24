@@ -577,3 +577,39 @@ async def test_large_attachment_is_added_on_a_slow_line_and_gives_up_on_a_stalle
         assert waited <= 150
     await _expect(alert).to_contain_text("項目を追加できたか確かめられません。")
     await _expect(_rows(dialog)).to_have_count(1)
+
+
+@pytest.mark.cpu_limit(2.0, reason="暗号化の有無ごとに実サーバーを起動し、保存されたファイルを調べる。")
+@pytest.mark.parametrize("encrypted", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_download_saves_the_attachment_and_keeps_the_detail(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, encrypted: bool
+) -> None:
+    _write_target(tmp_path)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    async with _serve(_browser_app(tmp_path, plans, encrypted_transport=encrypted), browser) as (context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/?filename={_NAME}")
+        link = page.locator("#detail-content").get_by_role("link", name="old.txt をダウンロード")
+        await _expect(link).to_be_visible()
+        assert await page.evaluate("navigator.serviceWorker.controller !== null") is encrypted
+        loop = asyncio.get_running_loop()
+        saved: asyncio.Future[playwright.async_api.Download] = loop.create_future()
+
+        def record(download: playwright.async_api.Download) -> None:
+            saved.set_result(download)
+
+        context.on("page", lambda opened: opened.on("download", record))
+        page.on("download", record)
+        await link.click()
+        download = await saved
+        assert download.suggested_filename == "old.txt"
+        assert pathlib.Path(await download.path()).read_bytes() == b"old"
+        await _expect(page.locator("#detail-filename")).to_have_text(_NAME)
+
+        (tmp_path / "attachments" / _NAME.removesuffix(".md") / "old.txt").unlink()
+        async with context.expect_page() as opened:
+            await link.click()
+        await (await opened.value).wait_for_load_state()
+        await _expect(page.locator("#detail-dialog")).to_be_visible()
+        await _expect(page.locator("#detail-filename")).to_have_text(_NAME)

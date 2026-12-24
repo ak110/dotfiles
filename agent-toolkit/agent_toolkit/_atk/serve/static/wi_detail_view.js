@@ -35,7 +35,7 @@ function renderAttachmentReferences(content, entry) {
       } else {
         const link = document.createElement('a');
         link.href = href;
-        link.download = item.name;
+        link.target = '_blank';
         link.textContent = `${item.name} をダウンロード`;
         fragment.append(link);
       }

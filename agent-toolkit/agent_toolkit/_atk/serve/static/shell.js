@@ -54,7 +54,6 @@ function isSameOriginNavigation(link, event) {
   if (event.defaultPrevented) return false;
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   if (link.target && link.target !== "_self") return false;
-  if (link.hasAttribute("download")) return false;
   return new URL(link.href, location.href).origin === location.origin;
 }
 
