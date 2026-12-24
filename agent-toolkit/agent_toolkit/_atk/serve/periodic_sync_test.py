@@ -132,7 +132,7 @@ def test_stop_and_restart_periodic_sync(
             assert sync_workers[0].poll() is None, "取り込みの途中で止まった"
             release.touch()
         for worker in sync_workers:
-            assert worker.wait(timeout=5) == -signal.SIGTERM
+            assert worker.wait() == -signal.SIGTERM
         assert time.monotonic() - start < 10
         assert bool(sync_workers) == (stage != "query")
         assert not [

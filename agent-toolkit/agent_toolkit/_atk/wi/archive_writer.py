@@ -186,7 +186,8 @@ def due(notes: Path) -> bool:
 
 def failure_today(notes: Path) -> str | None:
     attempt = _last_attempt(notes)
-    return attempt.get("reason") if attempt.get("day") == datetime.datetime.now(datetime.UTC).date().isoformat() else None
+    today = datetime.datetime.now(datetime.UTC).date()
+    return attempt.get("reason") if attempt.get("day") == today.isoformat() else None
 
 
 def run_recorded(notes: Path) -> None:

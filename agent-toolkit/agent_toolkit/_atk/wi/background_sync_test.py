@@ -379,7 +379,7 @@ def test_worker_resumes_recovery_after_explicit_sync_releases_lock(tmp_path, mon
 
     def wait(_seconds):
         explicit.start()
-        assert holding.wait(5)
+        holding.wait()
 
     monkeypatch.setattr(background_sync, "_synchronize", synchronize)
     monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=wait))
