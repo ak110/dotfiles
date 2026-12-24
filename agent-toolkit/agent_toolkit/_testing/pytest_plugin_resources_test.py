@@ -329,7 +329,7 @@ def test_parallel_collection_preserves_usage_error(tmp_path: pathlib.Path, targe
         ("windows", "posix_only_test.py", "import os\n_UID = os.getuid()\n", True),
         ("windows", "boundary_test.py", "import pytest\n\npytestmark = pytest.mark.windows\n", False),
         ("windows", "helper.py", "import os\n", None),
-        ("not browser and not live_agents", "posix_only_test.py", "import os\n_UID = os.getuid()\n", None),
+        ("not browser and not perf_controls", "posix_only_test.py", "import os\n_UID = os.getuid()\n", None),
     ],
     ids=["unmarked", "marked", "not-test-module", "other-expression"],
 )

@@ -47,3 +47,9 @@ dotfilesの重要な利用経路を一覧（`scripts/golden_paths.json`）にま
 - update-dotfilesのランチャーからchezmoi・post-applyまでを1本で通す確認は、pytestではなくCIのstep（`scripts/check_update_dotfiles_upgrade.py`）が持つため、経路の試験は公開入口ごとの試験にした。
 - process-loop画面の実描画の試験（`browser`の印）は通常のpytestで動かないため、経路の試験はAPIの試験にした。
 - オーケストレーターの判断は上記の理由で載せない。
+- 本物のClaude・Codex・agyで委譲を動かす試験（`make test-agents-live`）は2026年12月24日に撤去した。
+  確かめていた流れ（背景実行の完了後の再開、`explore`の読取とコマンド実行、同じsessionの継続、孫を待つ再開）は日々の委譲が同じ部品で通り、動かなくなれば利用中に分かる。
+  手で動かすだけの試験は動かされず、2026年11月30日から失敗したまま気付かれなかった。
+  状態の保存先を隔離すると残高不足と利用枠の観測が見えず、Claudeの接続がAPIクレジットになる問題もあった。
+  Codexの利用上限後の終わり方だけは、偽のCodexでは本物との食い違いを見つけられないため、擬似APIを使う`codex_usage_limit_integration_test.py`として残した。
+  CIのCodexは拒否を観測した版より古く、Windowsにしかないため、接続と利用上限の処理を変えた担当が手元で動かす（`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」）。

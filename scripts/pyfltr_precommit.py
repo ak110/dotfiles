@@ -29,7 +29,9 @@ _COLLECT_TIMEOUT_SECONDS = 600
 # pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。
 # pyfltr: allow-comment(外部制約)
 FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
-_MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
+_MARKED_EXPRESSION = "browser or perf_controls"
+# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。ほかの場所の試験はどのjobも実行しない。
+# pyfltr: allow-comment(判断の理由)
 _CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 _WHOLE_TREE_LINTERS = ("arid", "ty")
 WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"

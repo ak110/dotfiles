@@ -233,11 +233,11 @@ def _environment(root: pathlib.Path) -> dict[str, str]:
 
 _FEW_TESTS_PYPROJECT = (
     "[tool.pytest.ini_options]\n"
-    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents', '-n', '2']\n"
+    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not perf_controls', '-n', '2']\n"
 )
 _LONG_PYPROJECT = (
     "[tool.pytest.ini_options]\n"
-    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n"
+    "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not perf_controls']\n"
 )
 _FEW_TESTS_SOURCE = """\
 import os, pathlib, time

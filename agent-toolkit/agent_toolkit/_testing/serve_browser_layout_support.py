@@ -10,7 +10,7 @@ _BOXES_SCRIPT = """(elements, keyAttribute) => elements.map((element, index) => 
   return {
     contentLeft: rect.left + scrollX + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth),
     key: (keyAttribute && element.getAttribute(keyAttribute)) || `${element.tagName}#${element.id || index}`,
-    visible: rect.width > 0 && rect.height > 0,
+    connected: element.isConnected, visible: rect.width > 0 && rect.height > 0,
     left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height,
   };
 })"""
@@ -19,7 +19,13 @@ _BOXES_SCRIPT = """(elements, keyAttribute) => elements.map((element, index) => 
 async def element_boxes(
     locator: playwright.async_api.Locator, *, key_attribute: str | None = None
 ) -> dict[str, dict[str, typing.Any]]:
+    """要素の検索と測定は別の呼び出しになる。
+    その間に画面が要素を作り直すと、外れた要素の大きさは0になるため、検索からやり直す。
+    pyfltr: allow-comment(判断の理由)
+    """
     boxes = await locator.evaluate_all(_BOXES_SCRIPT, key_attribute)
+    while not all(box["connected"] for box in boxes):
+        boxes = await locator.evaluate_all(_BOXES_SCRIPT, key_attribute)
     return {box["key"]: box for box in boxes if box["visible"]}
 
 

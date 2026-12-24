@@ -639,7 +639,7 @@ tmp_path_retention_policy = "failed"
 addopts = [
     "-p", "no:cacheprovider",
     "-p", "agent_toolkit._testing.pytest_plugin",
-    "-m", "not browser and not live_agents and not perf_controls",
+    "-m", "not browser and not perf_controls",
     "--maxfail=5",
     "--durations=30",
     "--durations-min=0.5",
@@ -656,7 +656,6 @@ addopts = [
 markers = [
     "heavy_scenario: 網羅検査の重いシナリオ（agent_toolkit._testing.exhaustive_marksが付ける）。scripts/interleaving_checks.pyが長い検査を区切って動かす時の単位",
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
-    "live_agents: 通常のpytest実行から除外する実backend統合テスト（make test-agents-liveで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧版対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
     "windows: Windows CIの「Windows境界テスト」が選択して実行する、Windows実機で確かめる境界の試験",
     "linux_vm: CIのコンテナーに無い道具（pwsh・make・vim・tmuxなど）か一般ユーザーの権限が要り、CIのtest-linuxが選択して実行する試験",

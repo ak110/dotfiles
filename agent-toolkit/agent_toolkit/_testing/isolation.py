@@ -551,12 +551,6 @@ def restore_host_environment(monkeypatch: pytest.MonkeyPatch) -> None:
             monkeypatch.delenv(name, raising=False)
 
 
-def restore_live_agents_environment(monkeypatch: pytest.MonkeyPatch, state_base: pathlib.Path) -> None:
-    restore_host_environment(monkeypatch)
-    monkeypatch.setenv("XDG_STATE_HOME", str(state_base))
-    monkeypatch.setenv("LOCALAPPDATA", str(state_base))
-
-
 def assert_development_state_isolated(tmp_path: pathlib.Path) -> None:
     home = tmp_path / "home"
     for name in HOME_ENVIRONMENT_NAMES:
