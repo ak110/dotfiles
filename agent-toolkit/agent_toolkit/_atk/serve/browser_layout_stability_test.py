@@ -636,6 +636,30 @@ async def test_session_edges_do_not_move(screen_harness: _ScreenHarness) -> None
     assert_unmoved(short, await element_boxes(buttons), context="短い記録に長い発話が加わったとき")
 
 
+@pytest.mark.parametrize("width", [1280, 320])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_search_does_not_move_the_other_controls(screen_harness: _ScreenHarness, width: int) -> None:
+    """記録内検索に入力して一致の件数が出ても、検索欄と移動・表示の切り替えの操作が動かない。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 800})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await page.locator("#detail .event").first.wait_for(state="visible")
+    controls = page.locator("#session-search, .reading-navigation button, .reading-options button, .reading-options label")
+    # 帯は画面の上端に留まるため、帯の左上からの位置で比べる。  pyfltr: allow-comment
+    places = """nodes => {
+      const bar = document.querySelector("#session-reading").getBoundingClientRect();
+      return nodes.map(node => {
+        const box = node.getBoundingClientRect();
+        return [box.x - bar.x, box.y - bar.y, box.width, box.height].map(Math.round);
+      });
+    }"""
+    before = await controls.evaluate_all(places)
+    await page.locator("#session-search").fill("発話")
+    await playwright.async_api.expect(page.locator("#session-search-count")).to_have_text(re.compile("件"))
+    assert await controls.evaluate_all(places) == before
+
+
 @pytest.mark.parametrize("width", [1280, 360])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_retained_host_order_and_late_update(

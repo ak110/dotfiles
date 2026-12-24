@@ -219,7 +219,7 @@
   .ui-panel[data-size="page"] { padding: var(--page-gutter); }
   /* 行の一覧の上に右上の操作（ui-corner）を置く区画。左右はほかの表の区画と同じ余白にし、アイコンの右端を行の右端とそろえる。 pyfltr: allow-comment */
   .ui-panel[data-size="rows"] { padding-block: var(--page-gutter); }
-  .ui-panel[data-size="rows"] .ui-corner { inset-inline-end: calc(var(--space-3) - (var(--control-height) - 1.125rem) / 2); }
+  .ui-panel[data-size="rows"] .ui-corner { inset-inline-end: calc(var(--space-3) - (var(--control-height) - var(--icon-size)) / 2); }
   @media (width <= 48rem) {
     .ui-panel:is([data-size="page"], [data-size="rows"]) { padding: var(--space-3); }
   }
@@ -290,7 +290,7 @@
   .ui-search { position: relative; display: block; min-inline-size: 0; }
   .ui-search > .app-icon {
     position: absolute;
-    inset-block-start: calc((var(--field-height) - 1.125rem) / 2);
+    inset-block-start: calc((var(--field-height) - var(--icon-size)) / 2);
     inset-inline-start: var(--space-row);
     color: var(--color-secondary-text);
     pointer-events: none;
@@ -368,8 +368,9 @@
     grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--space-1) var(--space-3);
     margin: 0;
+    font-size: var(--font-size-secondary);
   }
-  .ui-meta dt { font-weight: var(--weight-strong); }
+  .ui-meta dt { color: var(--color-hint-text); font-weight: normal; }
   .ui-meta dd { margin: 0; overflow-wrap: anywhere; }
   .ui-meta[data-layout="items"] { grid-template-columns: fit-content(40%) minmax(0, 1fr); column-gap: var(--space-4); }
   .ui-meta[data-layout="items"] > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
@@ -553,7 +554,6 @@
     min-block-size: var(--field-height);
     padding: 0;
   }
-  .browse-icon-action .app-icon { inline-size: 1.125rem; block-size: 1.125rem; }
   /* コピーのボタン（copy_button.js）。コピーした直後だけ、同じ位置のアイコンをチェックに変える。 pyfltr: allow-comment */
   [data-copy-key]:not([data-copied="true"]) [data-copy-done],
   [data-copy-key][data-copied="true"] [data-copy-ready] { display: none; }
@@ -603,12 +603,12 @@
     }
     .browse-icon-action[data-tooltip]::after { content: attr(data-tooltip); }
     /* 一覧の行と読む操作の帯・先頭へ末尾へは並ぶ数が多いため、名前を並べずアイコンのまま置く。 pyfltr: allow-comment */
-    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .ui-actions > .ui-actions > button) {
+    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .reading-matches button, .ui-actions > .ui-actions > button) {
       display: inline-grid;
       inline-size: var(--control-height);
       padding: 0;
     }
-    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .ui-actions > .ui-actions > button)::after {
+    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .reading-matches button, .ui-actions > .ui-actions > button)::after {
       content: none;
     }
   }

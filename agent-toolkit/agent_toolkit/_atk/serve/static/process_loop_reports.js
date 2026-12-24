@@ -1,6 +1,6 @@
-import {formatDisplayTime} from "./common.js";
+import {formatDisplayTime, loadingState} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
-import {READING, keptFor, readPlace} from "./process_loop_places.js";
+import {keptFor, readPlace} from "./process_loop_places.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 
 // pyfltr: allow-comment process-loop画面の「概要」に出す、1時間ごとの報告。
@@ -114,7 +114,7 @@ export function refreshReports(host) {
   if (data) applyReports(data);
   else {
     reportState.hidden = false;
-    reportState.textContent = READING;
+    reportState.replaceChildren(loadingState("点検報告を取得中"));
   }
   void reportRead.open(host);
 }

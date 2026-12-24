@@ -662,8 +662,10 @@ _READING_GAPS_SCRIPT = """bar => {
 
 @pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_reading_toolbar_controls_are_evenly_spaced(screen_harness: _ScreenHarness, width: int, height: int) -> None:
-    """読む操作の帯は、群の中も群の間も同じ間隔で並ぶ（一致の移動を出した状態を含む）。  pyfltr: allow-comment"""
+async def test_reading_toolbar_separates_groups_with_wider_gaps(
+    screen_harness: _ScreenHarness, width: int, height: int
+) -> None:
+    """読む操作の帯は、群の中を8px、広い幅の群の間を24pxで並べる（一致の移動を出した状態を含む）。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": height})
     await page.goto(screen_harness.base_url + "/sessions")
@@ -674,4 +676,4 @@ async def test_reading_toolbar_controls_are_evenly_spaced(screen_harness: _Scree
         await toolbar.get_by_label("記録内検索").fill(query)
         gaps = await toolbar.evaluate(_READING_GAPS_SCRIPT)
         assert gaps, query
-        assert set(gaps) == {8}, (query, gaps)
+        assert set(gaps) == ({8, 24} if width == 1280 else {8}), (query, gaps)

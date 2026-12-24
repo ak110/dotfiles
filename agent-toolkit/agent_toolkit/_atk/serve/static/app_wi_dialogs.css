@@ -50,8 +50,7 @@ dialog.wi-reference-dialog[data-depth] {
   field-sizing: content;
   resize: vertical;
 }
-.detail-metadata { font-size: var(--font-size-secondary); }
-.detail-metadata dt { color: var(--color-hint-text); font-weight: normal; overflow-wrap: anywhere; }
+.detail-metadata dt { overflow-wrap: anywhere; }
 .detail-metadata dd { white-space: pre-wrap; }
 .entry-content { max-inline-size: var(--reading-width); overflow-wrap: anywhere; }
 .edit-content { min-block-size: clamp(14rem, 38svh, 30rem); }

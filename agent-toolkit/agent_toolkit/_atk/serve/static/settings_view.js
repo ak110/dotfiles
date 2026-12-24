@@ -862,6 +862,7 @@ export function createSettingsView({content, navigation, actions}) {
     state = next;
     ensureSections();
     const local = data("");
+    document.getElementById("settings-loading").hidden = Boolean(local?.settings) || state.entries.get("").state !== "loading";
     if (!local?.settings) {
       showGroup();
       return;

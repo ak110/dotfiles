@@ -1,4 +1,4 @@
-import {orderedHosts, textWithIdentifiers, recentlyObserved, runUpdateRetry, setBusy, BASE_PATH, SERVE_HOST} from "./common.js";
+import {orderedHosts, textWithIdentifiers, recentlyObserved, loadingState, runUpdateRetry, setBusy, BASE_PATH, SERVE_HOST} from "./common.js";
 import {createCurrentRead} from "./current_read.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -187,7 +187,7 @@ function render(payload, reportFailure = lastReportFailure) {
       section.append(provider);
       if (members[0].pending) {
         section.setAttribute("aria-busy", "true");
-        section.append(element("p", "取得中…", "secondary-text"));
+        section.append(loadingState(`${name}の利用枠を取得中`));
         headings.set(heading, hosts);
         body.append(section);
         continue;
@@ -316,11 +316,14 @@ const usageRead = createCurrentRead({
       renderAntigravity(next.antigravity);
     }
     data = next;
-    const failed = reportsFailure(data);
-    render(data, failed);
-    refreshButton.toggleAttribute("data-concealed", failed && !data.refreshing);
+    render(data, reportsFailure(data));
   },
   problem: ({next}) => reportsFailure(next) ? new Error("利用枠を取得できません。") : null,
+  // 失敗の帯が出ると見出しの再取得は隠れるため、そこにあった操作位置を帯の再取得へ移す。 pyfltr: allow-comment
+  beforeNotice: () => {
+    const pressed = document.activeElement === refreshButton;
+    return () => { if (pressed) document.querySelector("#update-status button").focus({preventScroll: true}); };
+  },
   retryManually: retryFromNotice,
   onBusy: state => {
     usageBusy = state;

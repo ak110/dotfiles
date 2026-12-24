@@ -1,7 +1,7 @@
-import {BASE_PATH, formatDisplayTime, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {BASE_PATH, formatDisplayTime, requireAnswer, setBusy, textWithIdentifiers, unansweredText, loadingState} from "./common.js";
 import {writeRequest} from "./write_request.js";
 import {createCurrentRead} from "./current_read.js";
-import {READING, keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
+import {keptFor, readPlace, tabTops, view} from "./process_loop_places.js";
 
 // pyfltr: allow-comment process-loop画面の「指示」。続けて守る指示と、レーンの段取りを見せる。
 const directivesButton = document.getElementById("process-loop-directives-button");
@@ -138,7 +138,7 @@ export function refreshDirectives(host) {
   else {
     directivesBody.hidden = true;
     directivesState.hidden = false;
-    directivesState.textContent = READING;
+    directivesState.replaceChildren(loadingState("指示を取得中"));
     directivesCount = 0;
     showDirectivesCount();
   }

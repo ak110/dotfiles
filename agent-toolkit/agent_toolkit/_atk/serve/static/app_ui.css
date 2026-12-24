@@ -60,8 +60,8 @@
     box-sizing: border-box;
     display: inline-grid;
     place-content: center;
-    inline-size: 1rem;
-    block-size: 1rem;
+    inline-size: var(--choice-size);
+    block-size: var(--choice-size);
     margin: 0;
     border: 1px solid var(--color-control-border);
     border-radius: var(--radius-tight);
@@ -217,6 +217,8 @@
   }
   /* 本文の上の操作の帯。 pyfltr: allow-comment */
   .ui-toolbar { padding-block: var(--space-2); }
+  /* 帯のすぐ下に続ける行。 pyfltr: allow-comment */
+  .ui-toolbar[data-continued] { padding-block-start: 0; }
   /* 操作の帯に複数の群（検索・移動・表示の切り替え）を並べる時は、群の間を群の中より広く空ける。 pyfltr: allow-comment */
   @media (width > 48rem) {
     .ui-toolbar.ui-split { column-gap: var(--space-4); }
@@ -229,7 +231,7 @@
      中身は見出しの開閉の印の後ろから字下げする。狭い幅で見出しの2行目に回る値（ui-disclosure-row-line）も同じだけ字下げする。 */
   .ui-disclosure-row > summary { gap: var(--space-3); padding: var(--space-row) var(--space-2); }
   .ui-disclosure-row > summary::before { margin-inline: 0; }
-  .ui-disclosure-row-body { gap: var(--space-row); padding: var(--space-row) var(--space-2) var(--space-4) var(--space-5); }
+  .ui-disclosure-row-body { gap: var(--space-row); padding: var(--space-row) var(--space-2) var(--space-4) calc(var(--space-2) + var(--disclosure-mark-size) + var(--space-3)); }
   .ui-disclosure-row-body :is(p, ul) { margin: 0; }
   @media (width <= 48rem) {
     .ui-disclosure-row > summary { row-gap: var(--space-1); }
@@ -254,6 +256,7 @@
   /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment */
   .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
   /* 開閉の印。全画面で、ほかのアイコンと同じ線の山形にし、閉じた時は右、開いた時は下を指す。 pyfltr: allow-comment
+     山形は升目の中央に描き（--disclosure-mark）、向きを変えても文字との間と縦の中心がずれないようにする。
      文の左端を前の行とそろえる時は、data-marker="end"で文の後ろに置く。 */
   summary { list-style: none; cursor: pointer; }
   summary::-webkit-details-marker { display: none; }
@@ -264,16 +267,18 @@
     flex: none;
     inline-size: var(--disclosure-mark-size);
     block-size: var(--disclosure-mark-size);
-    margin-inline: var(--space-chip) var(--space-2);
-    border-block-end: 2px solid var(--color-secondary-text);
-    border-inline-end: 2px solid var(--color-secondary-text);
-    transform: rotate(-45deg);
-    vertical-align: baseline;
+    margin-inline-end: var(--space-2);
+    background: var(--color-secondary-text);
+    mask: var(--disclosure-mark) center / contain no-repeat;
+    vertical-align: calc(0.38em - var(--disclosure-mark-size) / 2);
     content: "";
   }
-  summary[data-marker="end"]::after { margin-inline: var(--space-1) var(--space-chip); }
+  @media (forced-colors: active) {
+    :where(summary)::before, :where(summary)::after { forced-color-adjust: none; background: CanvasText; }
+  }
+  summary[data-marker="end"]::after { margin-inline: var(--space-1) 0; }
   [open] > summary:not([data-marker="end"])::before,
-  [open] > summary[data-marker="end"]::after { transform: rotate(45deg); }
+  [open] > summary[data-marker="end"]::after { transform: rotate(90deg); }
   /* 見出しの下の項目の字下げ。 pyfltr: allow-comment */
   .ui-nested { padding-inline-start: var(--space-3); }
 }

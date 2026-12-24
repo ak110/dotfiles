@@ -30,6 +30,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _observe_screen_requests,
     _serve,
     _shift_click_default_prevented,
+    retry_pressed,
+    watch_retry_presses,
 )
 
 pytestmark = [
@@ -525,6 +527,39 @@ async def test_notice_during_the_first_read_keeps_the_displayed_plan(screen_harn
 
 _READING_POSITION = "document.querySelector('#screen-plans main').scrollTop"
 _NEXT_FRAME = "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_retry_after_a_failure_keeps_the_reading_position(screen_harness: _ScreenHarness, width: int) -> None:
+    """失敗の帯の「再取得」で回復した時に、読んでいた位置を先頭へ戻さない。  pyfltr: allow-comment
+
+    狭い幅では、一覧から開いた時の操作位置が題にあり、回復の後にそこへ戻すとスクロールしていた。
+    """
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 長い本文\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.set_viewport_size({"width": width, "height": 800})
+    await page.goto(screen_harness.base_url + "/plans")
+    await page.locator("#files .file").filter(has_text="plan.md").first.click()
+    expect = playwright.async_api.expect
+    await expect(page.locator("#preview h1")).to_have_text("長い本文")
+    await page.evaluate(f"() => {{ {_READING_POSITION} = 1500; }}")
+
+    async def fail(route: playwright.async_api.Route) -> None:
+        if await retry_pressed(page):
+            await route.continue_()
+        else:
+            await route.fulfill(status=503, body="一時失敗")
+
+    await page.route("**/api/plans/file?*", fail)
+    await watch_retry_presses(page)
+    await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    notice = page.locator("#update-status")
+    await expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
+    await notice.get_by_role("button", name="再取得").click()
+    await expect(notice).to_be_hidden()
+    await page.evaluate(_NEXT_FRAME)
+    assert await page.evaluate(_READING_POSITION) == 1500
 
 
 async def _hold(route: playwright.async_api.Route, started: asyncio.Event, release: asyncio.Event) -> None:

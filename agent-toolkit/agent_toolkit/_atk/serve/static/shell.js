@@ -29,9 +29,10 @@ for (const method of ["pushState", "replaceState"]) {
   };
 }
 
+// 画面の本文へ操作位置を移す。読んでいた位置を保つため、スクロールはしない。 pyfltr: allow-comment
 export function focusScreenContent(name) {
   const skip = document.getElementById(`screen-${name}`)?.querySelector("a.skip-content");
-  if (skip) document.getElementById(skip.hash.slice(1))?.focus();
+  if (skip) document.getElementById(skip.hash.slice(1))?.focus({preventScroll: true});
 }
 
 function showScreen(name, focusContent = false) {

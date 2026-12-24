@@ -17,7 +17,7 @@
     }, true);
   </script>
   <div id="update-status" class="update-status ui-notice" data-tone="warning" hidden>
-    <div class="ui-split"><div><span role="status"></span> <span data-update-advice aria-live="polite"></span></div><button type="button">再取得</button></div>
+    <div class="ui-split"><div><span role="status"><span data-update-message></span><span class="visually-hidden" data-update-retrying></span></span> <span data-update-advice aria-live="polite"></span></div><button type="button">再取得</button></div>
   </div>
   <section id="screen-wi" class="screen wi-screen" __WI_HIDDEN__>
   <header class="app-header">
@@ -294,7 +294,7 @@
           <button id="save-entry-button" class="button-primary" type="button" hidden>保存</button>
           <button id="cancel-decision-button" class="button-secondary" type="button" hidden>キャンセル</button>
           <button id="confirm-adopt-button" class="button-primary" type="button" hidden>採用を確定</button>
-          <button id="confirm-reject-button" class="button-danger" type="button" hidden>却下を確定</button>
+          <button id="confirm-reject-button" class="button-danger-confirm" type="button" hidden>却下を確定</button>
         </div>
         <div class="detail-footer-left ui-actions">
           <button id="adopt-button" class="button-secondary" type="button" hidden>採用</button>
@@ -426,7 +426,7 @@
             <input id="plans-filter" type="search" name="plan-search" placeholder="検索" aria-describedby="plans-filter-scope">
             <span id="plans-filter-scope" role="tooltip">ファイル名・ホスト・本文</span>
           </div>
-          <progress id="plans-search-loading" class="monitor-progress plans-search-loading" aria-label="処理対象WI一覧の本文を検索中" hidden></progress>
+          <span id="plans-search-loading" class="inline-loading" role="progressbar" aria-label="処理対象WI一覧の本文を検索中" hidden></span>
           <span id="search-status" class="secondary-text" role="status"></span>
         </div>
         <div id="plans-selection-status" class="plans-selection-status ui-bar" role="status" hidden></div>
@@ -504,7 +504,7 @@
         <button id="process-loop-intervene-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-intervene" tabindex="-1">介入・停止</button>
       </div>
       <dl id="process-loop-status-summary" class="process-loop-summary ui-meta" data-layout="row"></dl>
-      <span id="process-loop-status-at" hidden class="process-loop-status-at secondary-text"></span>
+      <span id="process-loop-status-at" data-end hidden class="process-loop-status-at secondary-text"></span>
       </div>
     </section>
     <main id="process-loop-app" class="process-loop-body ui-column" data-scroll tabindex="-1" aria-labelledby="process-loop-heading" inert data-starting>
@@ -520,11 +520,11 @@
             <button type="button" id="report-latest" class="button-secondary">最新</button>
           </div>
         </div>
-        <p id="process-loop-report-state" role="status">取得中…</p>
+        <p id="process-loop-report-state" role="status"><span class="loading-state" role="progressbar" aria-label="点検報告を取得中"></span></p>
         <article id="process-loop-report" class="markdown-body" data-density="document"></article>
       </section>
       <section hidden id="process-loop-repositories-panel" role="tabpanel" aria-labelledby="process-loop-repositories-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
-        <p id="process-loop-repositories-state" role="status">取得中…</p>
+        <p id="process-loop-repositories-state" role="status"><span class="loading-state" role="progressbar" aria-label="リポジトリごとの件数を取得中"></span></p>
         <table id="process-loop-repositories" class="process-loop-repositories ui-grid-table" role="table" hidden>
           <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
           <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
@@ -532,7 +532,7 @@
         </table>
       </section>
       <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="process-loop-panel ui-stack">
-        <p id="process-loop-directives-state" role="status">取得中…</p>
+        <p id="process-loop-directives-state" role="status"><span class="loading-state" role="progressbar" aria-label="指示を取得中"></span></p>
         <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
         <div id="process-loop-directives-body" class="ui-stack" hidden>
           <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-kept-heading">
@@ -639,14 +639,9 @@
         </div>
         <div id="session-reading" class="reading-toolbar ui-pane-column" hidden>
           <div class="reading-tools ui-toolbar ui-split" data-narrow-start>
-            <div class="reading-search ui-actions" role="group" aria-label="検索と一致箇所">
+            <div class="reading-search ui-actions" role="group" aria-label="検索">
               <label for="session-search" class="visually-hidden">記録内検索</label>
               <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
-              <span class="reading-matches ui-cluster">
-                <output id="session-search-count" class="session-search-count" aria-live="polite"></output>
-                <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-              </span>
             </div>
             <div class="reading-navigation ui-actions" role="group" aria-labelledby="session-user-navigation-label">
               <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
@@ -656,6 +651,11 @@
             <div class="reading-options ui-actions">
               <label class="reading-filter display-option"><input id="session-conversation" type="checkbox" data-view-only>会話だけ表示</label>
             </div>
+          </div>
+          <div class="reading-matches ui-toolbar ui-cluster" data-continued role="group" aria-label="一致箇所">
+            <output id="session-search-count" class="session-search-count" aria-live="polite"></output>
+            <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+            <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
           </div>
         </div>
         <div class="ui-pane-column"><p id="session-detail-selection-status" class="ui-notice" data-tone="warning" role="status" tabindex="-1"></p></div>
@@ -700,6 +700,7 @@
           <section class="settings-work" aria-labelledby="settings-items-heading">
             <h3 id="settings-items-heading" class="visually-hidden">設定項目</h3>
             <div id="settings-no-matches" class="empty-state" hidden><p>一致する設定はありません。</p><button id="settings-search-clear" class="button-secondary" type="button">検索をクリア</button></div>
+            <div id="settings-loading" class="loading-state" role="progressbar" aria-label="設定を取得中"></div>
             <div id="settings-content" class="settings-content ui-stack ui-bleed-end ui-bleed-narrow"></div>
           </section>
         </div>
@@ -725,18 +726,18 @@
       <div class="ui-page ui-stack">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
         <section class="monitor-overview ui-stack" data-density="tight" aria-label="利用枠の操作">
-          <div class="monitor-toolbar ui-split" data-update-status-anchor>
+          <div class="monitor-toolbar ui-split">
             <nav id="usage-official-links" class="usage-official-links ui-cluster" data-density="loose" aria-label="公式の利用状況" hidden></nav>
             <button id="usage-refresh" class="usage-refresh button-secondary" type="button">再取得</button>
           </div>
-          <progress id="usage-loading" class="usage-loading monitor-progress" aria-label="利用枠を取得中" hidden></progress>
+          <div id="usage-loading" class="loading-state" role="progressbar" aria-label="利用枠を取得中" hidden></div>
         </section>
         <div class="ui-stack ui-bleed" data-density="loose">
           <div id="usage-content" class="metric-columns ui-grid" data-density="loose">
             <section id="usage-antigravity" class="metric-section ui-panel ui-stack" data-plain aria-labelledby="usage-antigravity-heading" hidden>
               <header class="metric-provider ui-split">
                 <h3 id="usage-antigravity-heading" class="section-heading">Antigravity</h3>
-                <progress id="usage-antigravity-loading" class="monitor-progress" aria-label="Antigravityを再取得中" hidden></progress>
+                <span id="usage-antigravity-loading" class="inline-loading" role="progressbar" aria-label="Antigravityを再取得中" hidden></span>
               </header>
               <div id="usage-antigravity-windows" class="ui-stack"></div>
             </section>

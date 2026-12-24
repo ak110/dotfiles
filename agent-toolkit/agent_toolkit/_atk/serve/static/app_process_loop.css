@@ -39,11 +39,10 @@
 .process-loop-status { flex-shrink: 0; }
 /* pyfltr: allow-comment 場所の切り替えを待つ間は、前の場所の内容を隠して読む位置を保つ。書きかけの依頼文は、場所によらないため隠さない。 */
 .process-loop-body[aria-busy="true"] > [role="tabpanel"]:not(.process-loop-intervene) { visibility: hidden; }
-.process-loop-summary dt { color: var(--color-secondary-text); font-size: var(--font-size-secondary); font-weight: normal; }
-.process-loop-summary dd { font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
+.process-loop-summary dd { font-size: var(--font-size-base); font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
 /* pyfltr: allow-comment 稼働状況は、並んだ部品の残りの幅で折り返して全文を見せる。見せるものがない間は場所を取らず、前後の間隔も作らない。 */
 .process-loop-status-tools { align-items: flex-start; }
-/* pyfltr: allow-comment タブの続きに見えないよう、行末へ寄せてタブと縦の中央をそろえる。 */
+/* pyfltr: allow-comment タブの続きに見えないよう、稼働状況と集計できない時の文を行末へ寄せ、タブと縦の中央をそろえる。 */
 .process-loop-status-tools > .process-loop-summary { flex: 1 1 8rem; justify-content: flex-end; min-inline-size: 0; }
 @media (width > 48rem) {
   .process-loop-status-tools > :is(.process-loop-summary, .process-loop-status-at) { box-sizing: border-box; align-content: center; min-block-size: var(--field-height); }
@@ -53,8 +52,10 @@
 @media (width <= 48rem) {
   .process-loop-status-tools:has(> select:not([hidden])) { display: grid; grid-template-columns: fit-content(55%) minmax(0, 1fr); }
   .process-loop-status-tools > select { min-inline-size: 0; }
+  .process-loop-status-tools > .process-loop-status-at { flex-basis: 100%; }
   .process-loop-status-tools:has(> select:not([hidden])) > :is(.ui-tabs, .process-loop-status-at) { grid-column: 1 / -1; order: 1; }
-  .process-loop-status-tools > .process-loop-summary { align-self: center; font-size: var(--font-size-secondary); }
+  .process-loop-status-tools > .process-loop-summary { align-self: center; }
+  .process-loop-summary dd { font-size: inherit; }
 }
 .process-loop-panel { overflow-wrap: anywhere; }
 .process-loop-panel { min-block-size: 0; }
