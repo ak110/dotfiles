@@ -40,7 +40,7 @@ def _show_body(content: str, count: str | None, header: str) -> str:
         remaining = wi_show_attachments.without_list(lines, int(count))
         if remaining is None:
             raise ValueError(
-                f"WI原本の表示見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {header}。"
+                f"WIの本文の表示見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {header}。"
                 f"{_ORIGINAL_GUIDANCE}"
             )
         lines = remaining
@@ -50,7 +50,7 @@ def _show_body(content: str, count: str | None, header: str) -> str:
 
 
 def _without_show_warnings(text: str) -> str:
-    """組以外の行が見出しの前に残る場合は原本の取り違えを見逃さないよう、元の文字列を返して見出しの判定で失敗させる。
+    """組以外の行が見出しの前に残る場合はWIの取り違えを見逃さないよう、元の文字列を返して見出しの判定で失敗させる。
     pyfltr: allow-comment(判断の理由)
     """
     lines = text.split("\n")
@@ -76,13 +76,13 @@ def normalize_wi_original(original: str, name: str | None = None) -> str:
             or (name is not None and match[1] != name)
             or any(heading.startswith("target_repo: ") for heading, _ in h2_sections(content))
         ):
-            raise ValueError(f"WI原本の表示見出しが不正か対象WI名と一致しない: {header}。{_ORIGINAL_GUIDANCE}")
+            raise ValueError(f"WIの本文の表示見出しが不正か対象WI名と一致しない: {header}。{_ORIGINAL_GUIDANCE}")
         text = _show_body(content, match["attachments"], header)
     if text.startswith("---\n"):
         if parse_frontmatter(text) is None:
-            raise ValueError(f"WI原本の先頭のfrontmatterを読めない。{_ORIGINAL_GUIDANCE}")
+            raise ValueError(f"WIの本文の先頭のfrontmatterを読めない。{_ORIGINAL_GUIDANCE}")
     elif _frontmatter_after_prelude(text) or _SHOW_WI.fullmatch(text.partition("\n")[0]):
-        raise ValueError(f"WI原本のfrontmatterが本文の先頭に無い。{_ORIGINAL_GUIDANCE}")
+        raise ValueError(f"WIのfrontmatterが本文の先頭に無い。{_ORIGINAL_GUIDANCE}")
     return text
 
 
@@ -104,4 +104,4 @@ def check_wi_originals(path: pathlib.Path, names: Set[str]) -> None:
         for name in sorted(names):
             normalize_wi_original(pathlib.Path(data[name]).read_text(encoding="utf-8"), name)
     except (OSError, ValueError) as error:
-        raise ValueError(f"評価用WI原本を読み込めない: {path}: {error}。一覧と保存本文を直して再準備する") from error
+        raise ValueError(f"評価用WIの一覧を読み込めない: {path}: {error}。一覧と保存本文を直して再準備する") from error

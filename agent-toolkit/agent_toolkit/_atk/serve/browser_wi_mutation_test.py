@@ -326,6 +326,9 @@ async def test_edit_conflict_cancel_shows_the_latest_content_and_keeps_the_draft
     await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
     await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text("他プロセスが変えた質問")
     await playwright.async_api.expect(detail.locator("#detail-alert")).to_be_hidden()
+    await playwright.async_api.expect(detail.locator("#detail-status")).to_have_text(
+        "編集中に外部で更新されたため、最新の内容を表示しました。"
+    )
     await detail.locator("#edit-button").dispatch_event("click")
     await playwright.async_api.expect(detail.locator("#edit-content")).to_have_value(re.compile("入力の追記"))
     await playwright.async_api.expect(detail.locator("#save-entry-button")).to_be_disabled()

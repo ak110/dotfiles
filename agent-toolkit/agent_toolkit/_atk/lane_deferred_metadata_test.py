@@ -279,7 +279,7 @@ def test_concurrent_notes_update_invalidates_old_observation(
     else:
         with monkeypatch.context() as during:
             during.setattr(sync.Mutation, "commit_guarded", competing_save)
-            with pytest.raises(ValueError, match="の原本が変わった"):
+            with pytest.raises(ValueError, match="の本文が変わった"):
                 lane_deferred.finalize_observation_metadata(notes, repo, metadata, now=now, record_receipts=receipts.update)
         assert path.read_bytes() == original
     assert git_repository.git_output(other, "ls-remote", "origin", "main").split()[0] == new_head

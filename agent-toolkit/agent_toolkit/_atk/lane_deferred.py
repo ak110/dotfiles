@@ -279,7 +279,7 @@ def _receipt_branches(
             stored = git_command.run(["show", f"{ref}:{relative}"], notes, capture_output=True, check=False)
             if stored.returncode != 0 or _note_hash(stored.stdout) != expected:
                 raise ValueError(
-                    Check.MISTAKE.explain(f"反映後の観測だけが残るWI（延期adopt）の保存済み原本を確かめられない: {relative}")
+                    Check.MISTAKE.explain(f"反映後の観測だけが残るWI（延期adopt）の保存済みの本文を確かめられない: {relative}")
                 )
         result[name] = intent.branch
     return result
@@ -330,7 +330,7 @@ def finalize_observation_metadata(
                 if before.returncode != 0 or _note_hash(before.stdout) != _note_hash(update.original):
                     raise ValueError(
                         Check.DATA.explain(
-                            f"反映後の観測だけが残るWI（延期adopt）の原本が変わった: {relative}。同じ入力で取り込みをやり直す"
+                            f"反映後の観測だけが残るWI（延期adopt）の本文が変わった: {relative}。同じ入力で取り込みをやり直す"
                         )
                     )
 

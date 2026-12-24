@@ -61,7 +61,7 @@ def require_caller_facing(text: str, source: pathlib.Path, region: str) -> None:
         raise ValueError(
             f"{source}: {region}に担当の作業手順がある: {found[0]}。"
             "次の操作: 担当が返却までに行う作業は`<役割名>.subagent.md`の手順の節へ移し、"
-            f"{region}には返却の形式か委譲元が決める入力だけを残してください。"
+            f"{region}には委譲元が決める入力だけを残してください。"
         )
 
 

@@ -18,7 +18,7 @@ from agent_toolkit._agents_server.launch_requests_materials import (
     material_paths,
     prepare_reader_materials,
 )
-from agent_toolkit._common import delivery_class, storage_locations, task_documents
+from agent_toolkit._common import delivery_class, renamed_fields, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._git import command as git_command
@@ -131,6 +131,7 @@ def continuation_prompt(
             supplement = "\n".join([*explanation, *([supplement] if supplement else [])])
     else:
         params = dict(extra_params or {})
+    params = renamed_fields.with_accepted_names(params, contract.accepted)
     missing = [name for name in contract.required if not params.get(name)]
     minimal = {name: params.get(name, f"<{name}>") for name in contract.required}
     if missing and prompt is not None:

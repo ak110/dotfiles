@@ -5,9 +5,12 @@ import re
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common import renamed_fields
 from agent_toolkit._common.json_lines import split_lines
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
+
+_RESULT_FILE = re.compile(rf"(?m)^({'|'.join(renamed_fields.REVIEW_RESULT_FILE_LABELS)}): (.+)$")
 
 
 def _result_text(value: Any, depth: int = 0) -> str:
@@ -69,9 +72,13 @@ def _review_bodies(body: str) -> list[tuple[str | None, str]]:
 
 def _review_result(body: str) -> tuple[str, list[str]]:
     missing: list[str] = []
+    seen_label: dict[str, str] = {}
 
-    def read_original(match: re.Match[str]) -> str:
-        value = match[1].strip()
+    def read_result_file(match: re.Match[str]) -> str:
+        value = match[2].strip()
+        # 改名の前後の両方の見出しで同じファイルを示す返却があり、2回数えてしまう。 pyfltr: allow-comment(判断の理由)
+        if match[1] != seen_label.setdefault(value, match[1]):
+            return ""
         path = Path(value)
         if path.is_absolute() and path.suffix == ".md":
             try:
@@ -81,7 +88,7 @@ def _review_result(body: str) -> tuple[str, list[str]]:
         missing.append(value)
         return ""
 
-    return re.sub(r"(?m)^正式原本: (.+)$", read_original, body), missing
+    return _RESULT_FILE.sub(read_result_file, body), missing
 
 
 def _condition_outcome(tail: str, findings: int) -> str:

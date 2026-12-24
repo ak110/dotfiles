@@ -382,7 +382,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 
 ### 規範配送
 
-- 起動の本文の切り出し: 委譲先の起動の本文は`agent-toolkit/skills/delegate/references/subagent.md`を共通原本とする。
+- 起動の本文の切り出し: 委譲先の起動の本文はどの起動も`agent-toolkit/skills/delegate/references/subagent.md`から切り出す。
   軽量起動（explore・shell・write）には通知・硬い制約・役割の節・返却の決まりと「委譲時の厳守事項」の「作業対象と認可」だけを渡す。
   全文を軽量起動へ戻す案は無関係な工程とスキル参照を増やし、短い節を別の文書へコピーする案は同じ契約の保守箇所を増やすため採らない。
   Antigravity ACPは`session/new`で渡した指示を`session/load`の後も使うため、継続時に再送しない。
@@ -394,7 +394,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
   委譲先セッションの環境変数の印を実行主体へ読ませる案は、環境変数を観測する工程が新たに要り、指示本文で同じ結果を得られるため採らない。
 - Codexの初読区間: Codexの通常の委譲では、最初の配布元案内に限り、`agent-toolkit`と`agent-basics`の長い`skills/*/SKILL.md`の名前と区間の末尾行を添える。
   効果不足だった`f0152da296`の省略後の回復手順だけでは、複数資料の合算による取り直しが残ったためである。
-  役割が要る資料と節を決め、サーバーは取得前に見積もりにくい区切りだけを原本から求める（値と記憶の理由は`launch_prompts.py`の`_READING_BYTES`と`_reading_ranges`）。
+  役割が要る資料と節を決め、サーバーは取得前に見積もりにくい区切りだけを`SKILL.md`から求める（値と記憶の理由は`launch_prompts.py`の`_READING_BYTES`と`_reading_ranges`）。
 - 読む範囲を限定する文: 記録と文書を読む5つの役割（`launch_prompts.py`の`FOCUSED_READING_ROLES`）をClaudeで起動する時だけ、依頼の先頭の配布元の案内に、出力を小さくし要る所だけを読むよう求める文を置く。
   `reader-fit-review`と`wi-draft-review`は、過去のレビューのやり直しで、採用された指摘の見落としを増やさずにコストが下がったためである（観測は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：読む範囲を限定する文：2026年12月22日」）。
   `process-loop-audit`・`add-wi`・`uwi-question-review`は比べていないが、同じく記録と文書を読んで短い結論を返す仕事なので含め、`process-loop-audit`は反映の前後のコストと指摘の件数で確かめる。

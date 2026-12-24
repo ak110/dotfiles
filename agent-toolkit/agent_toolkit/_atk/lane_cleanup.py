@@ -667,7 +667,7 @@ def summarize_resources(
                 "recovered": False,
                 "delete_action": "indeterminate",
                 "reason": str(error_item["reason"]),
-                "next_action": "所有登録の原本と読取権限を確認する",
+                "next_action": "所有登録のファイルの内容と読取権限を確認する",
                 "record_path": str(error_item["record_path"]),
             }
         )

@@ -593,6 +593,27 @@ async def test_processing_state_remains_readable_with_long_repository_on_narrow_
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_detail_header_icons_show_no_labels_on_a_phone_as_the_user_asked(
+    browser_harness: _BrowserHarness, browser: playwright.async_api.Browser
+) -> None:
+    # ユーザーの指定（20261224-204314-269.md）。 pyfltr: allow-comment(判断の理由)
+    context = await browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    try:
+        page = await context.new_page()
+        await page.goto(browser_harness.base_url + "/")
+        await page.locator('.entry-select[data-key="awi.md"]').tap()
+        assert await page.evaluate("matchMedia('(hover: none)').matches")
+        actions = page.locator("#detail-scroll-actions")
+        for name in ("ファイル名をコピー", "先頭へ", "末尾へ"):
+            button = actions.get_by_role("button", name=name, exact=True)
+            await playwright.async_api.expect(button).to_be_visible()
+            assert await button.evaluate("node => getComputedStyle(node, '::after').content") == "none"
+            assert await button.evaluate("node => node.getBoundingClientRect().width") <= 48
+    finally:
+        await context.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_active_awi_detail_highlights_edit_without_highlighting_adoption(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")

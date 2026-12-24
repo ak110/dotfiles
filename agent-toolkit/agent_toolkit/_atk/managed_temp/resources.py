@@ -44,7 +44,7 @@ def log_retained(retained: list[Retained]) -> None:
         logger.info("再生成物%d件の回収を保留した。次回の掃引で再試行する", len(retryable))
         logger.info("再生成物の保留理由: %s", retryable, extra={"post_apply_log_only": True})
     if excluded:
-        logger.info("リンク・原本などの保護対象を回収から除外: %s件", len(excluded))
+        logger.info("リンクやGit管理下のファイルなどの保護対象を回収から除外: %s件", len(excluded))
         logger.debug("再生成物の保護対象: %s", excluded)
 
 
@@ -307,7 +307,7 @@ def cleanup_regenerable(
                 if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
                     reason = "異なる所有者の再生成物"
                 elif protected:
-                    reason = "Git原本または生成物としての無視指定がない"
+                    reason = "Git管理下のファイルか、生成物としての無視指定がない"
                 else:
                     retryable = True
 
