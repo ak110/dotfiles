@@ -236,6 +236,15 @@ class TestBashProcessKillByPattern:
             "bash -c '\ncat > f.md <<\"EOF\"\npkill -f x を使わない\nEOF\n'",
             "bash -lc 'cd /a &&\ncat > f.md <<\"EOF\"\npkill -f x を使わない\nEOF\n'",
             "timeout 60 ssh h '\ncat > f.md <<\"EOF\"\npkill -f x\nEOF\n'",
+            "sed -i 's/^x=.*/x=[\"pkill x\"]/' a.py",
+            "python3 -c 'print(\"pkill x\")'",
+            "cat > a.py <<'E'\nX = 'pkill -f x'\nE\npython3 a.py",
+            "cat > a.md <<'E'\npkill -f x\nE\nbash build.sh",
+            "cat > a.sh <<E\nsleep 9 & P=\\$!\npkill -P \\$P\nE\nbash a.sh",
+            "ssh h 'grep pkill log'",
+            "rg pkill docs; $R cleanup",
+            "for f in a b; do grep -n 'pkill -f' $f; done",
+            "x=(pkill killall); git status",
         ],
     )
     def test_data_arguments_are_allowed(self, command: str) -> None:
@@ -307,6 +316,15 @@ class TestBashProcessKillByPattern:
             "bash -c 'cat <<\"E\" | sh\npkill -f x\nE'",
             'ssh h \'python3 - <<"E"\nimport os; os.system("pkill -f x")\nE\'',
             "bash -c 'cat > r.sh <<\"E\"\npkill -f x\nE\nbash r.sh'",
+            "cat > r.sh <<'E'\npkill -f x\nE\nbash r.sh",
+            "bash <<'E'\npkill -f x\nE",
+            "ssh h <<'E'\npkill -f x\nE",
+            "python3 - <<'E'\nimport os; os.system('pkill -f x')\nE",
+            "for i in 1 2; do pkill -f x; done",
+            "while true\ndo\npkill -f x\ndone",
+            "stop() { pkill -f x; }; stop",
+            "x=(a b); pkill -f x",
+            "x='pkill -f y'; eval \"$x\"",
         ],
     )
     def test_executable_positions_are_blocked(self, command: str) -> None:

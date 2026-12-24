@@ -15,11 +15,14 @@ import json
 import re
 import shlex
 from collections.abc import Iterator
+from pathlib import PurePosixPath
 from typing import Any
 
 from agent_toolkit._common import model_pricing, session_cost
 from agent_toolkit._common.agy_records import normalize_tool_call
+from agent_toolkit._common.bash_invocations import BashInvocation, extract_bash_effects
 from agent_toolkit._common.session_record_data import _Record
+from session_evidence_execution import read_operands
 from session_evidence_stats import _compaction_event
 
 DOCUMENT = "手順書の読み取り"
@@ -31,10 +34,6 @@ BASE = "起動時の土台"
 UNSPLIT = "分けられなかった分"
 USES = (DOCUMENT, HELP, WAIT, TOOL, OUTPUT, BASE, UNSPLIT)
 
-_READ_COMMAND = re.compile(r"^\s*(?:cat|sed\s+-n|nl|head|tail)\s")
-_PATH_WORD = re.compile(r"/|\.[A-Za-z0-9]{1,6}$")
-_COMMAND_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\||\n)\s*")
-_STATEMENT_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\n)\s*")
 _JS_STRING = r"(`(?:[^`\\]|\\.)*`|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')"
 _EXEC_CELL_COMMAND = re.compile(rf"\bcmd\s*:\s*{_JS_STRING}", re.DOTALL)
 _CELL_STRING = re.compile(_JS_STRING, re.DOTALL)
@@ -49,12 +48,8 @@ _DOCUMENT_SEPARATOR = "\0"
 MANY_DOCUMENTS = "分けられない複数の手順書"
 _FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])")
 _HELP_OPTION = re.compile(r"(?:^|\s)--help(?=\s|$)")
-_PREFIX = re.compile(r"^(?:(?:timeout\s+\S+|bash\s+-l?c|do|then|else|!|[A-Za-z_]\w*=\S*)\s+[\"']?(?=\S))+")
-_SILENT = re.compile(
-    r"^(?:#|\[|(?:cd|export|set|echo|printf|true|test|mkdir|for|while|until|if|fi|done|esac)\b|[A-Za-z_]\w*=\S*$|[\"'})]*$)"
-)
+_SILENT = frozenset({"[", "[[", "cd", "echo", "export", "mkdir", "printf", "set", "test", "true"})
 """結果の本文をほとんど増やさない文。区分の判定に使わない。 pyfltr: allow-comment(判断の理由)"""
-_TO_FILE = re.compile(r"(?<![\d&>])>>?\s*(?!/dev/|&)\S")
 _WAIT_COMMAND = re.compile(
     r"^(?:(?:sleep|wait|ps|pgrep|jobs)\b|kill\s+-0\b|gh\s+(?:run\s+(?:watch|view|list)|pr\s+checks)\b"
     r"|[\"']?(?:\S*/|\$\{?)?atk[}\"']*\s+(?:agents\s+(?:wait|list|show)|(?:\S+\s+)*status)\b)"
@@ -96,25 +91,28 @@ def _text_of(content: object) -> str:
     return ""
 
 
-def _statements(command: str) -> Iterator[str]:
-    """結果の本文を増やす文だけを、前置き（環境変数・`timeout`など）を除いて返す。 pyfltr: allow-comment(判断の理由)"""
-    for part in _STATEMENT_SPLIT.split(command.replace("\\\n", " ")):
-        statement = _PREFIX.sub("", part.strip())
-        if not _SILENT.match(statement) and not _TO_FILE.search(statement):
-            yield statement
+def _statements(command: str) -> Iterator[tuple[str, BashInvocation]]:
+    """結果の本文を増やす文だけを返す。パイプは先頭のコマンドで代表する。 pyfltr: allow-comment(判断の理由)"""
+    groups: list[list[BashInvocation]] = []
+    for item in extract_bash_effects(command):
+        if item.captured or item.loop_condition or not item.variable_tokens:
+            continue
+        if item.pipelines and item.pipelines[-1][1] and groups:
+            groups[-1].append(item)
+        else:
+            groups.append([item])
+    for group in groups:
+        silent = len(group) == 1 and PurePosixPath(group[0].variable_tokens[0]).name in _SILENT
+        if silent or any(
+            isinstance(item.variable_outputs[0], str) and not item.variable_outputs[0].startswith("/dev/") for item in group
+        ):
+            continue
+        yield " ".join(source for item in group for source in item.sources), group[0]
 
 
-def _read_use(statement: str, source: str) -> str:
+def _read_use(operands: list[str], source: str) -> str:
     """表示コマンドが読む資料の区分。 pyfltr: allow-comment(判断の理由)"""
-    command = statement.split("|", 1)[0]
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    names = [word for word in words[1:] if not word.startswith("-") and ">" not in word]
-    if words[0] == "sed":
-        names = names[1:]
-    return _one_use(_path_uses([name for name in names if _PATH_WORD.search(name) or "$" in name], source))
+    return _one_use(_path_uses(operands, source))
 
 
 def _path_uses(paths: list[str], source: str) -> set[str]:
@@ -144,17 +142,18 @@ def _one_use(uses: set[str]) -> str:
 def _command_uses(commands: list[str], source: str) -> set[str]:
     uses = set()
     for command in commands:
-        for statement in _statements(command):
+        for statement, item in _statements(command):
             if _HELP_OPTION.search(statement):
                 uses.add(HELP)
             else:
-                uses.add(_read_use(statement, source) if _READ_COMMAND.match(statement) else TOOL)
+                operands = read_operands(item)
+                uses.add(TOOL if operands is None else _read_use(operands, source))
     return uses
 
 
 def _commands_wait(commands: list[str]) -> bool:
     """全ての文が待ちか状態の照会か。待った後に背景の処理の出力を見る文も含める。 pyfltr: allow-comment(判断の理由)"""
-    statements = [statement for command in commands for statement in _statements(command)]
+    statements = [statement for command in commands for statement, _ in _statements(command)]
     waits = [bool(_WAIT_COMMAND.match(statement)) for statement in statements]
     return any(waits) and all(wait or _TASK_OUTPUT.match(statement) for wait, statement in zip(waits, statements, strict=True))
 

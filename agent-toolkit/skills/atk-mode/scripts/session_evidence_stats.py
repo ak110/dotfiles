@@ -8,8 +8,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+import session_evidence_execution
 import session_evidence_unit_costs
 from agent_toolkit._common.agy_records import normalize_entries, usage_tokens
+from agent_toolkit._common.bash_invocations import extract_bash_effects
 from agent_toolkit._common.compaction_copies import original_id
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.runtime_identity import distinct_identities as _distinct_identities
@@ -406,9 +408,6 @@ _NORM_DOC_PATTERN = re.compile(
     r"(?:(?P<plugin>agent-basics|agent-toolkit)(?:/[^/\s'\"`|;&()<>]+)*?/(?P<kind>skills|share|rules)"
     r"|(?P<project>\.claude/skills))/(?P<rest>[^\s'\"`|;&()<>]+?\.md)\b"
 )
-# Codexの`exec`はコマンドをJavaScriptの文字列（`tools.exec_command({cmd:"cat ..."})`）へ埋め込むため、直前が引用符の場
-# 合もコマンドの先頭として扱う。 pyfltr: allow-comment(外部制約)
-_DISPLAY_COMMAND_PATTERN = re.compile(r"(?:^|[\s;&|(\"'`])(?:cat|sed|head|tail|nl)\s")
 _DISPLAY_TOOLS = frozenset({"Read", "View", "read_file"})
 _COMPACTION_TOP_DOCUMENTS = 5
 
@@ -433,9 +432,13 @@ def _displayed_norm_documents(tool: str, block_input: Any, hint: str | None) -> 
             if isinstance(value, str):
                 return _norm_documents(value)
         return []
-    if hint and _DISPLAY_COMMAND_PATTERN.search(hint):
-        return _norm_documents(hint)
-    return []
+    operands = [
+        operand
+        for command in session_evidence_execution.command_inputs(tool, hint or "")
+        for item in extract_bash_effects(command)
+        for operand in session_evidence_execution.read_operands(item) or ()
+    ]
+    return _norm_documents("\n".join(operands))
 
 
 def _output_bytes(value: Any) -> int | None:

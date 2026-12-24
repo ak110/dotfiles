@@ -7,10 +7,8 @@ from __future__ import annotations
 import os
 import pathlib
 import re
-import shlex
 
-lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_bash_invocations, is_unknown_word
-lazy from agent_toolkit._common.heredocs import heredoc_bodies, mask_heredoc_bodies
+lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_bash_effects
 lazy from agent_toolkit._common.shell_cwd import CwdResolution, bash_invocation_cwds
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice_text import BACKUP_COPY_OUTSIDE_TEMP
@@ -21,7 +19,6 @@ _VALUED_OPTIONS = frozenset({"-S", "--suffix", "-m", "--mode", "-o", "--owner", 
 _BACKUP_NAME = re.compile(r"\.bak|\.orig|backup", re.IGNORECASE)
 _STDIN_SHELLS = frozenset({"bash", "sh", "dash", "zsh", "ksh"})
 _STDIN_POWERSHELLS = frozenset({"pwsh", "powershell", "pwsh.exe", "powershell.exe"})
-_COMMAND_SEPARATORS = frozenset({"|", "||", "&&", ";", "&", "\n"})
 _SCRIPT_SIZE_LIMIT = 1 << 20
 
 
@@ -48,8 +45,6 @@ def _destination(tokens: tuple[str, ...]) -> str | None:
 
 
 def _is_backup_outside_temp(path: str, position: CwdResolution) -> bool:
-    if is_unknown_word(path):
-        return False
     name = path.rstrip("/").rsplit("/", 1)[-1]
     if not _BACKUP_NAME.search(name):
         return False
@@ -65,7 +60,11 @@ def _local_backup_copy(command: str, cwd: str = "") -> bool:
         tokens = invocation.variable_tokens
         if not tokens or pathlib.PurePosixPath(tokens[0]).name not in _COPY_COMMANDS:
             continue
-        if (destination := _destination(tokens)) is not None and _is_backup_outside_temp(destination, position):
+        home = any(getattr(word, "unquoted", "").startswith("~") for word in invocation.segment.tokens)
+        destination = _destination(tokens)
+        if destination is None or STATIC_UNKNOWN in destination[int(home) :]:
+            continue
+        if _is_backup_outside_temp(destination, position):
             return True
     return False
 
@@ -82,42 +81,9 @@ def _reads_script_from_stdin(tokens: tuple[str, ...]) -> bool:
     return False
 
 
-def _runs_ssh_stdin_shell(simple_command: str) -> bool:
-    invocations = extract_bash_invocations(simple_command)
-    tokens = invocations[-1].static_tokens if invocations else ()
-    return bool(tokens) and pathlib.PurePosixPath(tokens[0]).name == "ssh" and _reads_script_from_stdin(tokens)
-
-
-def _stdin_script_paths(command: str) -> list[str]:
-    lexer = shlex.shlex(mask_heredoc_bodies(command).replace("\\\n", " "), posix=True, punctuation_chars=";&|<>")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = False
-    try:
-        tokens = list(lexer)
-    except ValueError:
-        return []
-    groups: list[list[str]] = [[]]
-    separators: list[str] = []
-    for token in tokens:
-        if token in _COMMAND_SEPARATORS:
-            separators.append(token)
-            groups.append([])
-        else:
-            groups[-1].append(token)
-    paths: list[str] = []
-    for position, group in enumerate(groups):
-        arguments = [token for index, token in enumerate(group) if token != "<" and (index == 0 or group[index - 1] != "<")]
-        if not arguments or not _runs_ssh_stdin_shell(shlex.join(arguments)):
-            continue
-        paths.extend(group[index + 1] for index, token in enumerate(group[:-1]) if token == "<")
-        previous = groups[position - 1] if position else []
-        if position and separators[position - 1] == "|" and previous[:1] == ["cat"] and len(previous) == 2:
-            paths.append(previous[1])
-    return paths
-
-
 def _read_script(path: str, cwd: str) -> str | None:
-    target = pathlib.Path(path).expanduser()
+    # `~`は構文の解析では展開しない不明な語になる。 pyfltr: allow-comment(判断の理由)
+    target = pathlib.Path(re.sub(rf"^{STATIC_UNKNOWN}(?=/)", "~", path)).expanduser()
     if not target.is_absolute() and cwd:
         target = pathlib.Path(cwd) / target
     try:
@@ -128,20 +94,16 @@ def _read_script(path: str, cwd: str) -> str | None:
         return None
 
 
-def _heredoc_feeds_ssh_shell(command: str, operator_start: int) -> bool:
-    line_start = command.rfind("\n", 0, operator_start)
-    while line_start > 0 and command[line_start - 1] == "\\":
-        line_start = command.rfind("\n", 0, line_start - 1)
-    return _runs_ssh_stdin_shell(command[line_start + 1 : operator_start])
-
-
 def _remote_scripts(command: str, cwd: str) -> list[str]:
-    scripts = [script for path in _stdin_script_paths(command) if (script := _read_script(path, cwd)) is not None]
-    scripts.extend(
-        command[body.start : body.end]
-        for body in heredoc_bodies(command)
-        if _heredoc_feeds_ssh_shell(command, body.operator_start)
-    )
+    scripts: list[str] = []
+    for invocation in extract_bash_effects(command):
+        tokens = invocation.variable_tokens
+        if not tokens or pathlib.PurePosixPath(tokens[0]).name != "ssh" or not _reads_script_from_stdin(tokens):
+            continue
+        if invocation.stdin_text is not None:
+            scripts.append(invocation.stdin_text)
+        elif invocation.stdin_path is not None and (script := _read_script(invocation.stdin_path, cwd)) is not None:
+            scripts.append(script)
     return scripts
 
 

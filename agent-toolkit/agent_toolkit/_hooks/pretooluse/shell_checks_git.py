@@ -8,7 +8,6 @@ lazy from collections.abc import Iterable, Sequence
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import git_invocation, shell_cwd
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
-lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._git import command as git_command
@@ -233,7 +232,7 @@ def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:
             continue
         for message_file in message_files:
             if message_file == "-":
-                body = _commit_heredoc_body(command)
+                body = invocation.stdin_text.removesuffix("\n") if invocation.stdin_text is not None else None
             else:
                 body = _read_commit_message_file(
                     message_file,
@@ -331,26 +330,6 @@ def _git_commit_warning(messages: Iterable[str]) -> str | None:
         git_commit_guidance(violations=violations),
         tag="warn",
     )
-
-
-def _commit_heredoc_body(command: str) -> str | None:
-    original_lines = command.split("\n")
-    masked_lines = mask_heredoc_bodies(command).split("\n")
-    bodies: list[str] = []
-    for terminator, (original, masked) in enumerate(zip(original_lines, masked_lines, strict=True)):
-        if original == masked or not masked.startswith(";") or masked[1:].strip():
-            continue
-
-        start = terminator
-        while start > 0 and not masked_lines[start - 1].strip():
-            start -= 1
-        declaration = masked_lines[start - 1] if start > 0 else ""
-        if any(
-            (parsed := git_subcommand_tokens(item.segment)) is not None and parsed[0] == "commit"
-            for item in extract_bash_invocations(declaration)
-        ):
-            bodies.append("\n".join(original_lines[start:terminator]))
-    return bodies[0] if len(bodies) == 1 else None
 
 
 def _read_commit_message_file(

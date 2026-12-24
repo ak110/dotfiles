@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import session_evidence_execution
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._common import session_review, session_review_storage
 from agent_toolkit._common.next_action import for_error
@@ -71,7 +70,6 @@ _BUNDLE_WARNING_GROUP_LENGTH = 120
 _BUNDLE_WARNING_SAMPLE_COUNT = 3
 
 
-@session_evidence_execution.shell_parse_scope()
 def _bundle_events(
     collected: list[_CollectedRecord],
     unresolved: list[_UnresolvedRecord],
