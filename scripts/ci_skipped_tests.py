@@ -1,0 +1,96 @@
+"""1つのrunの全てのJUnit XMLを突き合わせ、どのjobでも動かなかった試験を失敗にする。  pyfltr: allow-comment
+
+`skip`は成功に数えられるため、必要な道具や権限がCIのどこにも無い試験は、壊れても公開の前に分からない。
+コンテナーで動かせない試験は`linux_vm`の印で`test-linux`が、`windows`の印で`test-windows`が動かす。
+どちらでも動かせない試験だけを、理由を付けて`_EXCLUDED`へ書く。
+"""
+
+import argparse
+import pathlib
+import xml.etree.ElementTree as ET
+
+from check_rejection import Check
+
+# JUnit XMLのファイル名の先頭。1つでも欠けたら、照合の対象が足りない。  pyfltr: allow-comment
+_SOURCES = ("pytest-root-junit-", "pytest-toolkit-junit-", "pytest-windows-junit-", "linux-vm-junit")
+_CODEX = "Codex CLIが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
+_LOCAL_CLI = "手元に導入したCLIとの照合で、CIには導入しない"
+_CMD = "cmd.exeかWindows PowerShellが要る。JUnit XMLを出さないtest-windows (codex, atk-launcher)で動かす"
+_TOOLKIT = "agent-toolkit.agent_toolkit."
+_EXCLUDED = {
+    f"{_TOOLKIT}_agents_server.codex_rpc_test::test_initialize_request_matches_installed_codex_cli_schema": _LOCAL_CLI,
+    f"{_TOOLKIT}_agents_server.codex_sandbox_integration_test::test_explore_start_reaches_normal_commands": _CODEX,
+    f"{_TOOLKIT}_atk.serve.remote_ssh_quoting_test::test_windows_ssh_preserves_space_free_greater_than_when_host_reachable": (
+        "SSHで届くホストを設定した実機のWindowsだけで確かめる"
+    ),
+    f"{_TOOLKIT}_hooks.stop_intermission_test::test_runtime_stop_then_function_hook": _LOCAL_CLI,
+    "bin.update_dotfiles_launcher_test::test_launcher_replacement_preserves_update_exit": _CMD,
+    "bin.update_dotfiles_launcher_test::test_windows_warning_redirects_as_utf8_without_bom": _CMD,
+    "pytools._internal.codex_plugin_manifests_projection_test::"
+    "test_codex_plugin_validator_reports_only_known_schema_deviations": _LOCAL_CLI,
+    "pytools._internal.codex_plugin_manifests_proxy_test::"
+    "test_codex_registers_all_agent_toolkit_hooks_independent_of_project_trust": _CODEX,
+    "pytools._internal.codex_plugin_manifests_proxy_test::test_codex_stdio_inherits_proxy_variables": _CODEX,
+    "scripts.pyfltr_precommit_rerun_test::test_network_isolation_prefix_hides_host_interfaces": (
+        "一般ユーザーのネットワーク名前空間が要るが、CIのコンテナーとUbuntuのrunnerは既定で作成を拒む。手元のLinuxで確かめる"
+    ),
+}
+# 重いシナリオは、対象を変えた候補のCIのinterleavingと、毎日のAuditが環境変数を付けて動かす。  pyfltr: allow-comment
+_EXHAUSTIVE_SUFFIX = "_interleaving_test"
+
+
+def _excluded(module: str, name: str) -> bool:
+    return module.endswith(_EXHAUSTIVE_SUFFIX) or f"{module}::{name.split('[', 1)[0]}" in _EXCLUDED
+
+
+def never_run(paths: list[pathlib.Path]) -> dict[str, str]:
+    """どのJUnit XMLでもskipだった試験の名前と、最初に見つけたskipの理由を返す。  pyfltr: allow-comment"""
+    ran: set[tuple[str, str]] = set()
+    skipped: dict[tuple[str, str], str] = {}
+    for path in paths:
+        for case in ET.parse(path).getroot().iter("testcase"):
+            key = (case.get("classname", ""), case.get("name", ""))
+            skip = case.find("skipped")
+            # 予期した失敗（xfail）もskippedの要素になるが、試験の本体は動いている。  pyfltr: allow-comment
+            if skip is None or skip.get("type") == "pytest.xfail":
+                ran.add(key)
+            else:
+                # 収集時のskipの要素は、本文が`(ファイル, 行, 理由)`になる。  pyfltr: allow-comment
+                skipped.setdefault(key, (skip.get("message") if key[0] else skip.text) or "")
+    modules = {module for module, _ in ran}
+    found = {}
+    for (module, name), reason in sorted(skipped.items()):
+        # ファイルごと収集で飛ばした時は、classnameが空で、nameがモジュール名になる。  pyfltr: allow-comment
+        if (module, name) in ran or (not module and name in modules) or _excluded(module, name):
+            continue
+        found[f"{module}::{name}" if module else name] = " ".join(reason.split())
+    return found
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=pathlib.Path, help="JUnit XMLを置いたディレクトリ（下の階層も読む）")
+    paths = sorted(parser.parse_args(argv).directory.rglob("*.xml"))
+    missing = [source for source in _SOURCES if not any(path.name.startswith(source) for path in paths)]
+    if missing:
+        print(f"::error::照合するJUnit XMLが無い: {', '.join(missing)}。各jobの保存の手順とこのjobの取得の手順を確認する。")
+        print(Check.MISTAKE)
+        return 1
+    found = never_run(paths)
+    if not found:
+        print(f"{len(paths)}件のJUnit XMLを照合し、除外を除く全ての試験がどれかのjobで動いた。")
+        return 0
+    lines = [f"{name}: {reason}" for name, reason in found.items()]
+    guide = (
+        "道具か一般ユーザーの権限が要る試験には`@pytest.mark.linux_vm`、Windowsが要る試験には`@pytest.mark.windows`を付ける。"
+        "CIで動かせない試験だけ、scripts/ci_skipped_tests.pyの`_EXCLUDED`へ理由を付けて加える。"
+    )
+    text = "\n".join([f"どのjobでも動かなかった試験が{len(lines)}件ある。{guide}", *lines])
+    print("::error title=どのjobでも動かない試験::" + text.replace("%", "%25").replace("\n", "%0A"))
+    print("\n".join(lines))
+    print(Check.MISTAKE)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -24,6 +24,8 @@
   ホストの状態自体を検証するテストだけが`host_environ()`で`env`を作り、渡せない形態では`restore_host_environment(monkeypatch)`で対象の設定と状態を別の一時ディレクトリへ退避し、`ci.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <runtime名> -- <pytest引数>`で確かめる。
 - パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
+- コンテナーのCIに無い道具（`pwsh`・`make`・`vim`・`tmux`など）か一般ユーザーの権限が要り、`skip`になりうる試験には、`pytest.mark.linux_vm`を付ける。
+  付けた試験は`test-linux`が動かし、どのjobでも動かない試験は`skipped-tests`が失敗にする。
 - `scripts/`配下はテストから直接importできる。
   import対象はアンダースコア区切りで名付け、shebangを持つものには実行権限を付ける。
 

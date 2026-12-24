@@ -309,6 +309,7 @@ def test_sweep_reports_removal_failure_and_retries_on_next_sweep(monkeypatch: py
     )
 
 
+@pytest.mark.linux_vm
 @pytest.mark.skipif(os.name != "posix", reason="POSIXの所有UIDを検証する")
 @pytest.mark.parametrize("owner", [0, 999])
 def test_sweep_preserves_foreign_owned_tree_and_reports_limited_failure(monkeypatch: pytest.MonkeyPatch, owner: int) -> None:

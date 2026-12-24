@@ -1,0 +1,88 @@
+import pathlib
+
+import ci_skipped_tests
+import pytest
+
+_SKIP = '<skipped type="pytest.skip" message="{}"/>'
+
+
+def _case(module: str, name: str, child: str = "") -> str:
+    return f'<testcase classname="{module}" name="{name}">{child}</testcase>'
+
+
+def _write(directory: pathlib.Path, **cases: list[str]) -> None:
+    names = {
+        "root": "pytest-root-junit-1-of-2",
+        "toolkit": "pytest-toolkit-junit-1-of-5",
+        "windows": "pytest-windows-junit-1-of-2",
+        "vm": "linux-vm-junit",
+    }
+    for key, name in names.items():
+        (directory / name).mkdir()
+        body = "".join(cases.get(key, []))
+        (directory / name / f"{name}.xml").write_text(
+            f"<testsuites><testsuite>{body}</testsuite></testsuites>", encoding="utf-8"
+        )
+
+
+def test_test_skipped_in_every_job_fails_with_its_name(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write(
+        tmp_path,
+        root=[_case("a_test", "test_new[x]", _SKIP.format("toolが無い")), _case("a_test", "test_vm", _SKIP.format("pwsh"))],
+        windows=[_case("a_test", "test_new[x]", _SKIP.format("Linux専用"))],
+        vm=[_case("a_test", "test_vm")],
+    )
+
+    assert ci_skipped_tests.main([str(tmp_path)]) == 1
+
+    output = capsys.readouterr().out
+    assert "a_test::test_new[x]: toolが無い" in output
+    assert "linux_vm" in output
+    assert "test_vm" not in output
+
+
+@pytest.mark.parametrize(
+    "child", ["", "<failure message='x'/>", '<skipped type="pytest.xfail" message="known"/>'], ids=["passed", "failed", "xfail"]
+)
+def test_test_that_ran_somewhere_is_accepted(tmp_path: pathlib.Path, child: str) -> None:
+    _write(tmp_path, toolkit=[_case("a_test", "test_it", _SKIP.format("r"))], windows=[_case("a_test", "test_it", child)])
+
+    assert ci_skipped_tests.main([str(tmp_path)]) == 0
+
+
+@pytest.mark.parametrize("collected", [True, False])
+def test_module_skipped_at_collection_needs_a_job_that_collects_it(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], collected: bool
+) -> None:
+    skip = '<skipped type="pytest.skip" message="collection skipped">("a", 1, "Skipped: 依存が無い")</skipped>'
+    _write(tmp_path, root=[_case("", "scripts.a_test", skip)], vm=[_case("scripts.a_test", "test_it")] if collected else [])
+
+    assert ci_skipped_tests.main([str(tmp_path)]) == (0 if collected else 1)
+    assert ("scripts.a_test: " in capsys.readouterr().out) is not collected
+
+
+def test_exclusion_covers_only_the_named_function(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    module = "pytools._internal.codex_plugin_manifests_proxy_test"
+    _write(
+        tmp_path,
+        root=[
+            _case(module, "test_codex_stdio_inherits_proxy_variables[a]", _SKIP.format("codex")),
+            _case(module, "test_added", _SKIP.format("codex")),
+            _case("x.b_interleaving_test", "test_heavy", _SKIP.format("重い検査")),
+        ],
+    )
+
+    assert ci_skipped_tests.main([str(tmp_path)]) == 1
+
+    output = capsys.readouterr().out
+    assert f"{module}::test_added" in output
+    assert "test_codex_stdio" not in output
+    assert "test_heavy" not in output
+
+
+def test_missing_job_result_fails(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write(tmp_path)
+    (tmp_path / "linux-vm-junit" / "linux-vm-junit.xml").unlink()
+
+    assert ci_skipped_tests.main([str(tmp_path)]) == 1
+    assert "linux-vm-junit" in capsys.readouterr().out
