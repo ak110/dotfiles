@@ -90,6 +90,14 @@ def test_candidate_with_a_local_success_record_is_pushed_without_checking_again(
     assert checks == [] and [call[0] for call in calls] == ["--write-baseline", "--baseline"]
 
 
+def test_queue_candidate_is_pushed_without_the_local_check(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, origin, _ = _candidate(tmp_path, monkeypatch)
+    checks = _fake_local_check(monkeypatch, code=1)
+    calls = _fake_ci(monkeypatch, origin, [0])
+    assert ci_candidate.verify(None, prefix="ci-candidate/", timeout=1.0, local_check=False) == 0
+    assert checks == [] and [call[0] for call in calls] == ["--write-baseline", "--baseline"]
+
+
 def test_new_candidate_replaces_the_previous_one_of_the_same_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -109,6 +109,10 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
   AWIは起票しない。
   Code Scanning由来のアラートはこの処理の対象に含めない
 
+鍵やトークンの混入は、commit時に`gitleaks`がステージした差分から探して止める。
+試験用の値などの誤検出は、その行へ`gitleaks:allow`のコメントを付けて通す。
+採否の根拠は[秘匿値の検出を足した理由](audit-records-agent-readiness.md#秘匿値の検出を足した理由)にある。
+
 設定値の詳細は`Makefile`・`.github/workflows/*.yaml`・`.pre-commit-config.yaml`（prekが読む
 設定ファイルで、ファイル名自体は変更しない）を参照する。
 エンドユーザー向けのグローバル設定一覧は[docs/guide/security.md](../guide/security.md)を参照する。

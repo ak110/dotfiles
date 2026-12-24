@@ -10,8 +10,9 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.serve import entry_index, wi_operations
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import entries as wi_entries
+from agent_toolkit._atk.wi import entry_index
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._testing import git_repository

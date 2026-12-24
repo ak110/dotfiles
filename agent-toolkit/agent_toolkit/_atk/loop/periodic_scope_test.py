@@ -7,8 +7,9 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import config_settings, publisher
-from agent_toolkit._atk.loop import periodic, publication_scope
+from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop.supervisor_records import DELIVERY_DEADLINE_SECONDS
+from agent_toolkit._atk.loop_state import publication_scope
 
 HERE = publisher.Publisher("euryale", "aki", "Linux")
 OTHER = publisher.Publisher("circe", "eco", "Linux")

@@ -16,7 +16,8 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.loop import drain, runner
+from agent_toolkit._atk.loop import runner
+from agent_toolkit._atk.loop_state import drain
 from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote, runtime
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators

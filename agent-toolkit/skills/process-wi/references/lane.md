@@ -140,7 +140,10 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 保存した後に計画か表を変える時は、`atk wi-processing-lists checkout <private-notesに保存された計画の絶対パス>`で取り直して直し、もう一度`commit`する。
 計画を作ったディレクトリ（`~/.claude/plans`など）に変更済みの計画か表が残っていれば、取り直す前にそのディレクトリの外へ移し、要る差分だけを写す。
 
-固有指示に従い、指示がなければ`atk config repos list`で公開担当を、`atk wi process-loop status`で稼働を確かめる。
+対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.merge-queue]`があれば、場所や公開担当によらず「公開担当へ渡す」へ進む。
+渡した変更は列（マージキュー）の担当が統合先へ入れるので、レーンは順番も取り込みも待たない。
+
+ほかのリポジトリでは固有指示に従い、指示がなければ`atk config repos list`で公開担当を、`atk wi process-loop status`で稼働を確かめる。
 次のどちらかなら「公開担当へ渡す」へ進み、ほかは統合する。
 
 - 常駐（process-loop）が起動したレーンで、公開担当が別の場所に設定されている。
@@ -178,8 +181,10 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 ### 公開担当へ渡す
 
 完了したWIが1件もなければ引き渡さず、未完の理由に応じて続行不能を報告するか、WIを差し戻す。
+渡すcommitが1つもなければ引き渡さず、本書「統合」の番号付きの手順でWIを終える。
 
 1. 公開後にしか確かめられない完成条件が残るWIは、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
+   調査だけのWIは`atk wi adopt <WI> --note=<採用の根拠>`、行わないWIは`atk wi reject <WI> --note=<理由>`で先に終える（引き渡しは、終えたWIを除いて進む）。
    未完のWIの変更を外し、残りの全件をまとめて検証し、実行レビューを収束させる。
 2. `integration_ready`を`"merge":true`、`"wis":[<完了分>]`で報告する。
    `summary`は「公開担当へ引き渡し。未完: <WI名かなし>」で始める。
@@ -190,7 +195,7 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
    atk lane handoff --record <所有登録> --reviewed-head <レビュー済みHEAD> --result <結果のファイル> --unfinished <未完のWI>
    ```
 
-   一時ブランチのpushとCIの完了待ち（最長30分）はこのコマンドが行うので、バックグラウンドで実行する。
+   一時ブランチのpushと検証の完了待ち（CIなら最長30分、列を使うリポジトリでは設定の検証コマンド）はこのコマンドが行うので、バックグラウンドで実行する。
    pushの拒否とCIの失敗は自分で直し、変えた分の実行レビューを受けてやり直す（中断したら同じ入力で再開する）。
 
 ## レーンの相の報告

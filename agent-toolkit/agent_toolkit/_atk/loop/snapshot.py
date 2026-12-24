@@ -9,18 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
 from agent_toolkit._atk import config_usage_view, status_resources
-from agent_toolkit._atk.loop import (
-    drain,
-    merge_wait,
-    neglect,
-    periodic,
-    publication_scope,
-    release_items,
-    runner,
-    selection,
-    state_file,
-    supervisor_records,
-)
+from agent_toolkit._atk.loop import neglect, periodic, release_items, runner, selection, supervisor_records
 from agent_toolkit._atk.loop.snapshot_format import _timeline_lines as _timeline_lines
 from agent_toolkit._atk.loop.snapshot_format import format_text as format_text
 from agent_toolkit._atk.loop.snapshot_format import summary_lines as summary_lines
@@ -29,10 +18,11 @@ from agent_toolkit._atk.loop.snapshot_lanes import _active_wis as _active_wis
 from agent_toolkit._atk.loop.snapshot_lanes import _age_seconds as _age_seconds
 from agent_toolkit._atk.loop.snapshot_lanes import _collect_lanes as _collect_lanes
 from agent_toolkit._atk.loop.snapshot_lanes import _lane_row as _lane_row
-from agent_toolkit._atk.serve import entry_index, process_loop_status
+from agent_toolkit._atk.loop_state import drain, publication_scope, state_file
+from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import deferred_merge, lease, lease_owner, listing_candidates
+from agent_toolkit._atk.wi import deferred_merge, entry_index, lease, lease_owner, listing_candidates
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import readiness as wi_readiness
@@ -98,9 +88,8 @@ class RepositoryRow(TypedDict):
 class QueueSummary(TypedDict):
     repositories: list[RepositoryRow] | None
     unassigned: dict[str, Unassigned] | None
-    merge_wait_entries: dict[str, str] | None
     merge_elsewhere: Unassigned
-    """公開担当の取り込み待ちの区分のマージ用AWI。公開担当の場所が取り込むため、未割当と滞留に数えない。
+    """公開担当の取り込み待ちの区分のマージ用AWI。公開担当の場所か列の担当が取り込むため、未割当と滞留に数えない。
 
     pyfltr: allow-comment
     """
@@ -274,7 +263,7 @@ def scan_queue(
             continue
         divisions = here.divisions(scope)
         division_of.update(divisions.of)
-        if listing_candidates.publishable_here(scope.repository.repo_id):
+        if listing_candidates.responsible_here(scope.repository.repo_id):
             published_here.update(divisions.of)
         usage = None if lane_rows is None else lane_presence.usage(scope, lane_rows)
         summary = selection.repository_summary(divisions, "未取得" if usage is None else usage.text())
@@ -289,7 +278,6 @@ def scan_queue(
             }
         )
     candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "公開後の確認": [], "回答済みUWI": []}
-    merge_wait_entries: dict[str, str] = {}
     elsewhere: list[str] = []
     hold_count = 0
     unanswered_uwi = 0
@@ -326,7 +314,6 @@ def scan_queue(
                     candidates["通常"].append(row.path.name)
                 else:
                     candidates["マージ用"].append(row.path.name)
-                    merge_wait_entries[row.path.name] = branch
             if row.metadata.get("merge_branch"):
                 if row.state == "inbox" and is_ready:
                     merge_counts["ready"] += 1
@@ -345,7 +332,6 @@ def scan_queue(
         "unassigned": None
         if not here.lanes_readable
         else {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
-        "merge_wait_entries": None if not here.lanes_readable else merge_wait_entries,
         "merge_elsewhere": {"count": len(elsewhere), "oldest": min(elsewhere, default=None)},
         "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
         "hold": hold_count,
@@ -555,36 +541,19 @@ def queue_lines(
     directory: pathlib.Path,
     queue: Mapping[str, Any],
     entries: list[entry_index.IndexedEntry],
-    merge_line: str | None = None,
 ) -> list[str]:
     """再配分を判断する時に使う、未割当の件数と効率の点検でつないだWIの行。  pyfltr: allow-comment"""
-    pending = [
-        f"{kind}{row['count']}件（最古{row['oldest']}）"
-        for kind, row in queue["unassigned"].items()
-        if row["count"] and (merge_line is None or kind != "マージ用")
-    ]
+    pending = [f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]]
     lines = (
         [f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。"] if pending else []
     )
     if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
-        lines.append(f"  - 公開担当の取り込み待ち: マージ用{elsewhere}件。公開担当の場所が取り込むため、ここでは割り当てない。")
-    if merge_line is not None:
-        action = (
-            "。全候補の配分と前回から残った理由を確かめる。"
-            if not pending and queue["unassigned"].get("マージ用", {}).get("count")
-            else ""
+        lines.append(
+            f"  - 公開担当の取り込み待ち: マージ用{elsewhere}件。"
+            "公開担当の場所か列（マージキュー）の担当が取り込むため、ここでは割り当てない。"
         )
-        lines.append(f"  - {merge_line}{action}")
     efficiency = _efficiency_wi_line(directory, entries)
     return lines if efficiency is None else [*lines, efficiency]
-
-
-def merge_wait_line(queue: QueueSummary | None, state: Mapping[str, Any] | None, now: float, *, observed: bool = False) -> str:
-    entries = None if queue is None else queue.get("merge_wait_entries")
-    previous = None if state is None else state.get("merge_wait")
-    if observed and entries is not None:
-        previous = merge_wait.advance(previous, {"at": now, "entries": entries})
-    return merge_wait.line(merge_wait.summarize(entries, previous, now))
 
 
 def regular_adoptions(

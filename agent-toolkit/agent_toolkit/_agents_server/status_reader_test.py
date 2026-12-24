@@ -16,7 +16,7 @@ from agent_toolkit._agents_server import (
     session_listing,
     shared_layout,
 )
-from agent_toolkit._atk.loop import orchestrator_identity
+from agent_toolkit._atk.loop_state import orchestrator_identity
 from agent_toolkit._common import process_identity, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._testing.agents_server_support import strip_released_resume_info

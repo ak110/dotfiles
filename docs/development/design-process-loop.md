@@ -42,7 +42,7 @@ process-loop（`atk wi process-loop run`）でWIが登録から振り返りま�
 | 5 レーンの作成と着手 | オーケストレーター | レーンの上限、WIの待ち | レーンの割り当て、WIの`processing` | `atk status` | `agent-toolkit:process-wi` |
 | 6 担当の起動 | agents_server | 工程別モデルの候補、利用枠 | セッションの登録 | `atk agents list` | `agent-toolkit:delegate` |
 | 7 実装とレビュー | レーン担当 | WIの本文、実行レビューの指摘 | commit、レーンの報告 | `atk wi process-loop snapshot` | `agent-toolkit:process-wi/references/lane.md`、`agent-toolkit:exec-review` |
-| 8 統合か引き渡し | レーン担当、オーケストレーター | この場所が公開担当か | 統合用の作業ツリー、またはマージ用AWI | `atk wi process-loop snapshot`、`atk wi list` | `agent-toolkit:process-wi` |
+| 8 統合か引き渡し | レーン担当、オーケストレーター、マージキューの担当 | マージキューを使うリポジトリか、この場所が公開担当か | 統合用の作業ツリー、またはマージ用AWI | `atk wi process-loop snapshot`、`atk wi list` | `agent-toolkit:process-wi` |
 | 9 採用 | 統合するレーン担当 | 完成条件 | WIの`adopted`（公開後の確認が残るWIは、期日付きの確認のAWIを分けてから） | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:manage-wi` |
 | 10 公開 | 公開担当のオーケストレーター | 統合の結果、未処置のWIと未統合の差分がないこと | リモートの対象ブランチ | 公開担当が記録した送信OIDを`git ls-remote <公開先> refs/heads/<対象ブランチ>`の結果と照合し、その送信OIDのCIを確認する（GitHubなら`gh run list --commit <送信OID>`） | `agent-toolkit:publish-changes` |
 | 11 公開後の確認 | 期日の来た確認のAWIを受け取った担当 | 公開した配布物での完成条件 | 確認のAWIの採否 | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:report-to-user` |
@@ -333,8 +333,6 @@ CIに成功した候補がないかCIの結果を読めない時と、更新の�
   コマンド自体は`shell`の担当として動かし、リースの照合、引き継ぎ、終了の知らせに既存の経路を使う。
 - 検証を担当に実行させないのは、dotfilesの候補のCIが10分を超えることがあり、1回の呼び出しの上限に収まらないためである。
   `[tool.agent-toolkit.lane-run]`の`verification`を`lane-integration`の検証に含めないのは、レビューの後に失敗を直すとレビューをやり直すためである。
-  例外はdotfilesの候補のCI全体で、統合の順番が来た後に、同じ表の`integration-verification`で実行する。
-  レビューの前に出すと、先の統合のたびに出し直しになり、失敗を直した後の再レビューより費用がかかるためである（[design-release.md](design-release.md)「公開前の検証」）。
 - 統合先を取り込んだ後の検証の失敗は、直すと未レビューの変更になるため直さずに止まる。
 - 時間の上限は置かない（試しで長かったのは試験の順番待ちで、止めると払った費用が無駄になる）。
 - 所有登録と同じ場所の記録はレーンの回収で消えるため、`lane-runs/`に残す。
@@ -361,20 +359,9 @@ Haikuの実装は5件で40〜82点と安定しないため、下調べだけに�
 
 ### マージ用AWIの取り込み
 
-実装とレビューが済んだ項目の取り込みにも、1件約1.5ドル（2026年12月14日から4日間の採用115件、週に約310ドル）を使っていたため、判断の要らない項目だけをモデルなしで進める。
-レビューは受け直さず、AWIに記録された実行レビューの合格を使う。
-
-| 外す条件 | 理由 |
-| --- | --- |
-| `merge_branch`が共有ブランチか、取得できない | 取り込む側では直せない |
-| `atk wi verify-merge`が成功しない | 原因が変更の外にあるかの判断が要る |
-| 取得した先端の完全OIDが本文にない | 実装した側がその先端で検証とレビューを終えた記録がない |
-| 空でない`## ユーザーコメント`がある | 検収の後の指摘かを読んで判断する必要がある |
-| `kind: bug`で`再発防止:`の行がない | 再発防止を決めた記録がなく、採用のメモに残せない |
-| 取り込む範囲に、外した項目の`WI:` trailerを持つcommitがある | 外した変更が一緒に入る |
-
-競合と失敗をコマンドの中でモデルに直させないのは、直し・確認・判定の経路が増えるのに、競合は約6%で減る額が小さいためである。
-画面の変更や採用の延期など、コマンドが読み取れない条件は、起動の前にオーケストレーターが分ける。
+実装とレビューが済んだ項目の取り込みを、`lane-run`でモデルなしに1件ずつ進める経路は、2026年12月24日に撤去した。
+順番とCIを項目ごとに待つため、マージキュー（[design-release.md](design-release.md)「マージキュー」）が置き換えた。
+マージキューを使わないリポジトリでは、`agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」で担当が取り込む。
 同じ`merge_branch`の未終了WIは割り当てと取り込みの両方で照合し、一部だけが採用されるのを防ぐ。
 
 ## process-loop画面

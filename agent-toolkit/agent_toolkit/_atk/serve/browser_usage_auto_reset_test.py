@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit._atk import antigravity_usage, config, config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
@@ -176,7 +177,7 @@ async def test_settings_target_only_the_selected_account(
     account = "codex:peer"
     account_key = hashlib.sha256(account.encode()).hexdigest()
     saved: str | None = None
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+    monkeypatch.setattr(config_access, "remote_hosts", lambda: (host,))
 
     def snapshot(target: str, **_options: bool) -> tuple[dict, None]:
         assert target == host
@@ -208,7 +209,7 @@ async def test_settings_target_only_the_selected_account(
         }
         saved = payload["value"]
 
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(config_access, "remote_snapshot", snapshot)
     monkeypatch.setattr(settings_routes, "_remote_update", update)
     await screen_harness.prepare_values()
     page = screen_harness.page

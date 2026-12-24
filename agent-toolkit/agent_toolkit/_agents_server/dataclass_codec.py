@@ -66,13 +66,13 @@ class DataclassCodec:
             fields = value["fields"]
             allowed = set(self._field_names(cls))
             declared = (field for field in dataclasses.fields(cast(Any, cls)) if field.name in allowed)
-            # SDKの更新で省略できる項目が増えても、更新前に保存したイベントを読めるようにする。  # pyfltr: allow-comment
             required = {
                 field.name
                 for field in declared
                 if field.default is dataclasses.MISSING and field.default_factory is dataclasses.MISSING
             }
-            if not required <= set(fields) <= allowed:
-                raise ValueError("SDKイベントのフィールドが一致しません")
-            return cls(**{key: self.decode(item) for key, item in fields.items()})
+            if missing := sorted(required - set(fields)):
+                raise ValueError(f"保存した{value['type']}に必要な項目がない: {', '.join(missing)}")
+            # 更新の前後の版が同じDBを読むため、知らない項目は使わず、ない項目は既定の値にする。  # pyfltr: allow-comment
+            return cls(**{key: self.decode(item) for key, item in fields.items() if key in allowed})
         raise ValueError("未対応のcodec種別です")

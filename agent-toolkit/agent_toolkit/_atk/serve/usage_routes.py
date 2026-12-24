@@ -10,6 +10,7 @@ import quart
 from agent_toolkit._atk import antigravity_usage, config, config_usage, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import read_thread, remote_reads, retained, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
+from agent_toolkit._atk.ssh import config_access
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import payg_budget, process_tree, usage_observation, usage_settings
 
@@ -175,8 +176,8 @@ def _legacy_usage(snapshot: dict[str, Any]) -> _LegacyUsage | None:
 
 def _remote_usage(host: str) -> _UsageSample | _UsageFailure:
     try:
-        snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True, observe_usage=True)
-    except settings_routes._ReadOnlyUnsupported:
+        snapshot, _runner = config_access.remote_snapshot(host, read_only=True, observe_usage=True)
+    except config_access.ReadOnlyUnsupported:
         return {"error": "SSH先のatkを更新してください"}
     except (ValueError, TypeError, OSError, subprocess.TimeoutExpired, WebInputError) as error:
         return {"error": settings_routes._read_failure_reason(error)}
@@ -320,8 +321,8 @@ def register_usage_routes(app: quart.Quart) -> None:
                 "fetched_at": settings.get("fetched_at"),
                 "pending": entry.value is None
                 and entry.failures < 3
-                and not isinstance(entry.error, settings_routes._ReadOnlyUnsupported),
-                "legacy": isinstance(entry.shown_error, settings_routes._ReadOnlyUnsupported),
+                and not isinstance(entry.error, config_access.ReadOnlyUnsupported),
+                "legacy": isinstance(entry.shown_error, config_access.ReadOnlyUnsupported),
                 "error": settings_routes._read_failure_reason(entry.shown_error) if entry.shown_error else None,
             }
         display["remote_budgets"] = remote_budgets

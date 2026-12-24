@@ -29,9 +29,8 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import codex_provider_check, config_accounts, config_local_migration, publisher
+lazy from agent_toolkit._atk import auth_store, codex_provider_check, config_accounts, config_local_migration, publisher
 lazy from agent_toolkit._atk import config as _config
-lazy from agent_toolkit._atk.serve import auth_store
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import remote as git_remote
 

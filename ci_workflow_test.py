@@ -395,29 +395,30 @@ def test_linux_runs_install_even_when_upgrade_fails(workflow_data: dict[str, obj
     assert "ref" not in workflow_mapping(checkout["with"])
     steps = expanded_workflow_steps(job)
     names = [str(step.get("name", "")) for step in steps]
-    placement, prepared, upgrade, install, verify, vm_tests = (
+    placement, upgrade, install, verify, lint, vm_tests = (
         names.index(name)
         for name in (
             "検証の準備",
-            "PowerShell + PSScriptAnalyzer の確認",
             "旧版からの更新と結果確認",
             "install.sh 実行",
             "主要ファイルの存在確認",
+            "PowerShellスクリプトの静的検査",
             "コンテナーで動かせない試験",
         )
     )
-    assert placement < prepared < upgrade < install < verify < vm_tests
+    assert placement < upgrade < install < verify < lint < vm_tests
     assert 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in str(steps[placement]["run"])
     assert "continue-on-error" not in steps[upgrade]
-    assert steps[prepared]["id"] == "prepared" and steps[install]["id"] == "install"
-    assert steps[install]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
+    assert steps[install]["id"] == "install"
+    assert steps[install]["if"] == steps[lint]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
     assert steps[verify]["if"] == "${{ !cancelled() && steps.install.outcome == 'success' }}"
     limits = [str(steps[index]["run"]) for index in (upgrade, install, verify)]
     assert ["ci_linux_phase.sh upgrade 6m" in limits[0], "ci_linux_phase.sh install 2m" in limits[1]] == [True, True]
     assert "ci_linux_phase.sh verify-install 45s" in limits[2]
+    assert "ci_linux_phase.sh powershell-lint 2m bash scripts/ci_powershell_lint.sh" in str(steps[lint]["run"])
     assert steps[vm_tests]["if"] == "${{ !cancelled() && steps.prepared.outcome == 'success' }}"
     assert "ci_linux_phase.sh vm-tests 5m" in str(steps[vm_tests]["run"])
-    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 2 * 60 + 45 + 5 * 60 + 120
+    assert int(str(job["timeout-minutes"])) * 60 >= 6 * 60 + 2 * 60 + 45 + 2 * 60 + 5 * 60 + 120
 
 
 def test_skipped_tests_compares_every_job_that_runs_all_tests(workflow_data: dict[str, object]) -> None:

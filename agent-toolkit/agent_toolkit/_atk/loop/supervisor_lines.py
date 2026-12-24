@@ -84,10 +84,6 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
             f"スーパーバイザーは出力の取得だけを済ませた。判断と処置はこのturnで行う。コマンドの出力 {item.get('body')}"
             + _inlined(item.get("body"), shown, "出力の全文", item)
         )
-    if item.get("merge_wait"):
-        return f"{head} 取り込み待ちの判断: 未割当のマージ用AWIが30分を超えた。本文 {item.get('body')}" + _inlined(
-            item.get("body"), shown, "キュー再確認の結果", item
-        )
     if "uwi_answered" in item:
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
@@ -206,7 +202,7 @@ def _capacity(item: PendingItem) -> str:
 
 
 def _summary(item: PendingItem, text: str) -> str:
-    if item.get("periodic") != "queue" and not item.get("merge_wait"):
+    if item.get("periodic") != "queue":
         first = text.splitlines()[0]
         excerpt = first[:100] + ("…" if len(first) > 100 else "")
         return f"\n  要約（冒頭）: {excerpt}\n  全文を読む: 対象と処置の詳細が省かれている。"

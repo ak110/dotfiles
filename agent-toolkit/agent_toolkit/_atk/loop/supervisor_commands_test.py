@@ -6,15 +6,14 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import drain, glatasks_request, periodic, supervisor_commands
+from agent_toolkit._atk.loop import glatasks_request, periodic, supervisor_commands
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import (
     CommandResult,
     CommandState,
-    Delivery,
-    PendingItem,
 )
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ops, _started  # noqa: F401
+from agent_toolkit._atk.loop_state import drain
 
 _COMMANDS = [job for job in periodic.JOBS if job.command]
 _DUE = NOW + periodic.INTERVAL_SECONDS
@@ -190,191 +189,6 @@ def test_a_command_waits_until_its_previous_result_is_delivered(tmp_path: pathli
     supervisor.step(_DUE + periodic.INTERVAL_SECONDS + 60, "gen-1")
     supervisor.step(_DUE + periodic.INTERVAL_SECONDS + 90, "gen-1")
     assert len(_started_keys(ops, "queue")) == 2
-
-
-@pytest.mark.parametrize("still_unassigned", [True, False])
-def test_threshold_triggers_one_fresh_recheck_even_with_routine_queue_waiting(
-    tmp_path: pathlib.Path, ops: FakeOps, still_unassigned: bool
-) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    ready = {"20261217-090000-001.md": "merge/a"}
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
-    supervisor.step(_DUE, "gen-1")
-    supervisor.step(_DUE + 1, "gen-1")
-    assert not supervisor.state.pending
-    assert supervisor.state.merge_wait is not None
-    boundary = _DUE + periodic.INTERVAL_SECONDS
-    ops.results["queue"] = CommandResult(True, "通常のキュー再判定", merge_wait={"at": boundary, "entries": ready})
-    supervisor.step(boundary, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 2
-    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
-    assert restarted.state.merge_wait == supervisor.state.merge_wait, "再起動しても観測の起点が残る"
-
-    after = boundary + 1
-    restarted.step(after, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 3
-    assert not [item for item in restarted.state.pending if item.get("merge_wait")]
-    assert _done(tmp_path)["queue"] == boundary
-    ops.results["queue"] = CommandResult(
-        True, "再確認の通常出力", merge_wait={"at": after, "entries": ready if still_unassigned else {}}
-    )
-    reconnected = sv.Supervisor(tmp_path / "supervisor", ops)
-    ops.status[orchestrator] = "running"
-    reconnected.step(after + 1, "gen-1")
-    assert len(ops.wakes) == int(still_unassigned) and not ops.stopped and ops.status[orchestrator] == "running"
-    waiting = [item for item in reconnected.state.pending if item.get("periodic") == "queue"]
-    if still_unassigned:
-        # 溜まっていた急がない知らせも、同じ伝言に添える。  # pyfltr: allow-comment
-        ((_, text),) = ops.sent
-        assert not reconnected.state.pending and "通常のキュー再判定" in text
-        assert "取り込み待ちの判断:" in text and "キュー再確認の結果" in text and "30分1秒" in text and "担当 None" not in text
-    else:
-        (routine,) = waiting
-        assert not routine.get("urgent") and not ops.sent
-    ops.status[orchestrator] = "completed"
-    reconnected.step(after + 2, "gen-1")
-    reconnected.step(after + 3, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 3 and len(ops.sent) == int(still_unassigned)
-    assert _done(tmp_path)["queue"] == boundary
-
-
-def test_a_gap_keeps_the_wait_and_confirms_it_before_the_notice(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    ready = {"20261217-090000-001.md": "merge/a"}
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
-    supervisor.step(_DUE, "gen-1")
-    supervisor.step(_DUE + 1, "gen-1")
-    after = _DUE + 2 * periodic.INTERVAL_SECONDS + 5
-    periodic.record_command(tmp_path / "supervisor", "queue", after - 1)
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": after, "entries": ready})
-    supervisor.step(after, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 2
-    assert not any(item.get("merge_wait") for item in supervisor.state.pending), "今のキューを確かめる前には知らせない"
-    supervisor.step(after + 1, "gen-1")
-    assert supervisor.state.merge_wait is not None
-    (row,) = supervisor.state.merge_wait["entries"].values()
-    assert row["since"] == _DUE and row["notified"]
-    assert ops.status[orchestrator] == "running"
-
-
-def test_failed_queries_keep_the_wait_without_repeating_the_recheck(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, _orchestrator = _started(tmp_path, ops)
-    ready = {"20261217-090000-001.md": "merge/a"}
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
-    supervisor.step(_DUE, "gen-1")
-    supervisor.step(_DUE + 1, "gen-1")
-    ops.results["queue"] = CommandResult(False, "WIキューのロックで照会を見送った")
-    boundary = _DUE + periodic.INTERVAL_SECONDS
-    for second in range(0, 600, 30):
-        supervisor.step(boundary + second, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 2, "失敗が続く間に照会を繰り返さない"
-    recovered = boundary + periodic.INTERVAL_SECONDS
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": recovered, "entries": ready})
-    supervisor.step(recovered, "gen-1")
-    supervisor.step(recovered + 1, "gen-1")
-    assert supervisor.state.merge_wait is not None
-    (row,) = supervisor.state.merge_wait["entries"].values()
-    assert row["since"] == _DUE and row["notified"]
-
-
-def test_a_lost_merge_recheck_uses_the_normal_bounded_retry(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, _orchestrator = _started(tmp_path, ops)
-    ready = {"20261217-090000-001.md": "merge/a"}
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
-    supervisor.step(_DUE, "gen-1")
-    supervisor.step(_DUE + 1, "gen-1")
-    boundary = _DUE + periodic.INTERVAL_SECONDS
-    ops.results["queue"] = CommandResult(True, "未配送の定期", merge_wait={"at": boundary, "entries": ready})
-    supervisor.step(boundary, "gen-1")
-    supervisor.step(boundary + 1, "gen-1")
-    ops.results["queue"] = CommandState.LOST
-    supervisor.step(boundary + 2, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 4
-    supervisor.step(boundary + 3, "gen-1")
-    supervisor.step(boundary + 4, "gen-1")
-    assert len(_started_keys(ops, "queue")) == 4
-    assert supervisor.state.merge_wait is not None and supervisor.state.merge_wait.get("stale")
-    assert _done(tmp_path)["queue"] == boundary
-    (item,) = [item for item in supervisor.state.pending if item.get("periodic") == "queue"]
-    assert item["body"] is not None
-    assert "未配送の定期" in pathlib.Path(item["body"]).read_text(encoding="utf-8")
-    assert not any(item.get("merge_wait") for item in supervisor.state.pending)
-
-
-def test_a_stop_request_takes_precedence_over_expedited_merge_recheck(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    ready = {"20261217-090000-001.md": "merge/a"}
-    ops.results["queue"] = CommandResult(False, merge_wait={"at": _DUE, "entries": ready})
-    supervisor.step(_DUE, "gen-1")
-    supervisor.step(_DUE + 1, "gen-1")
-    boundary = _DUE + periodic.INTERVAL_SECONDS
-    periodic.record_command(tmp_path / "supervisor", "queue", boundary)
-    ops.status[orchestrator] = "completed"
-    (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
-    assert supervisor.step(boundary + 1, "gen-1") == "stop"
-    assert len(_started_keys(ops, "queue")) == 1
-    assert not any(item.get("merge_wait") for item in supervisor.state.pending)
-
-
-@pytest.mark.parametrize("blocker", ["stop", "handoff"])
-def test_in_turn_merge_notice_respects_the_existing_delivery_boundary(
-    tmp_path: pathlib.Path, ops: FakeOps, blocker: str
-) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
-    directory = tmp_path / "supervisor"
-    body = directory / "merge-notice.md"
-    body.write_text("30分を超えた取り込み待ち", encoding="utf-8")
-    supervisor.state.pending.append({"id": "merge-wait-test", "merge_wait": True, "body": str(body)})
-    ops.status[orchestrator] = "running"
-    if blocker == "stop":
-        (directory / "stop.json").write_text("{}", encoding="utf-8")
-    else:
-        (directory / "handoff.json").write_text(f'{{"session_id": "{orchestrator}"}}', encoding="utf-8")
-
-    supervisor.step(NOW + 1, "gen-1")
-    assert not ops.wakes and not ops.stopped
-    assert any(item.get("merge_wait") for item in supervisor.state.pending)
-
-
-@pytest.mark.parametrize("running", [True, False])
-@pytest.mark.parametrize("crashed_before_saving", [True, False])
-def test_merge_notice_survives_a_crash_around_the_delivery(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, running: bool, crashed_before_saving: bool
-) -> None:
-    """伝言を担当のDBへ足す前と後のどちらで落ちても、溜まった知らせと一緒に1回だけ届く。  pyfltr: allow-comment"""
-    supervisor, orchestrator = _started(tmp_path, ops)
-    directory = tmp_path / "supervisor"
-    merge_body, ordinary_body = directory / "merge-notice.md", directory / "regular-notice.md"
-    merge_body.write_text("最新の未割当マージ対象", encoding="utf-8")
-    ordinary_body.write_text("従来の定期通知", encoding="utf-8")
-    notices: list[PendingItem] = [
-        {"id": "merge-wait-mixed", "merge_wait": True, "body": str(merge_body)},
-        {"id": "periodic-old", "periodic": "queue", "body": str(ordinary_body), "queued_at": NOW},
-    ]
-    supervisor.state.pending.extend(notices)
-    ops.status[orchestrator] = "running" if running else "completed"
-    if crashed_before_saving:
-
-        def crash(*_args: object) -> Delivery:
-            raise Crash
-
-        with monkeypatch.context() as patch, pytest.raises(Crash):
-            patch.setattr(ops, "deliver", crash)
-            supervisor.step(NOW + 1, "gen-1")
-    else:
-        ops.crash_after = "deliver"
-        with pytest.raises(Crash):
-            supervisor.step(NOW + 1, "gen-1")
-
-    restarted = sv.Supervisor(directory, ops)
-    ((ident, attempt),) = restarted.state.wake_attempts.items()
-    assert attempt["items"] == ["merge-wait-mixed", "periodic-old"]
-    restarted.step(NOW + 2, "gen-1")
-    restarted.step(NOW + 3, "gen-1")
-    ((session, sent_ident, text),) = ops.wakes
-    assert (session, sent_ident, text) == (orchestrator, ident, attempt["text"])
-    assert "取り込み待ちの判断:" in text and "従来の定期通知" in text
-    assert not restarted.state.wake_attempts and not restarted.state.pending and not ops.stopped
 
 
 def test_one_lost_command_recovers_after_restart(tmp_path: pathlib.Path, ops: FakeOps) -> None:

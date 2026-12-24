@@ -34,19 +34,16 @@ from filelock import FileLock, Timeout
 from agent_toolkit._atk import codex_connection, lane_records, launch_admission_port, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
-    drain,
     launches,
     leases,
-    orchestrator_identity,
-    place_status,
-    publication_scope,
+    merge_queue_worker,
     scheduled_release,
     sessions,
-    state_file,
     supervisor_records,
 )
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop.state_file import read_heartbeat
+from agent_toolkit._atk.loop_state import drain, orchestrator_identity, place_status, publication_scope, state_file
+from agent_toolkit._atk.loop_state.state_file import read_heartbeat
 from agent_toolkit._common import (
     agents_db,
     display_time,
@@ -248,7 +245,7 @@ class AgentsOperations:
         )
 
     def disable_service(self) -> str | None:
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         try:
             service.disable_autostart()
@@ -569,7 +566,7 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         migrated = False
         last_release = -60.0
@@ -611,6 +608,16 @@ class _Loop:
                         )
                     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                         _report_failure(f"定時便の確認を再試行する: {error}")
+                    try:
+                        merge_queue_worker.advance(
+                            self.directory,
+                            self.ops,
+                            time.time(),
+                            self.supervisor.add_note,
+                            draining=drain.read(self.directory) is not None,
+                        )
+                    except (OSError, ValueError) as error:
+                        _report_failure(f"マージキューの確認を再試行する: {error}")
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
                     try:
@@ -634,7 +641,7 @@ class _Loop:
         止まり始めた後に落ちた時は、サービスの起動し直しなら残る仕事を確かめ直し、
         ユーザーの起動なら再開の操作として記録を消す。  pyfltr: allow-comment
         """
-        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+        from agent_toolkit._atk.loop_state import service  # noqa: PLC0415
 
         record = drain.read(self.directory)
         if record is None:
