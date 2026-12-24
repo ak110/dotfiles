@@ -705,13 +705,13 @@ def _concurrent_claims(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
                 shutil.rmtree(path)
             git_repository.run_git(tmp_path, "clone", str(origin), str(path))
 
-    candidate = publisher._candidate
+    real_send = publisher._send
 
-    def prepare(*args: Any) -> str:
+    def send(*args: Any) -> None:
         modelcheck.step(("origin",), write=True, label="push")
-        return candidate(*args)
+        real_send(*args)
 
-    monkeypatch.setattr(publisher, "_candidate", prepare)
+    monkeypatch.setattr(publisher, "_send", send)
     if _MUTANT == "claim-local":
         interleaving_mutants.replace(
             monkeypatch,

@@ -413,16 +413,8 @@ class Operations:
         """
         return wi_sync.synchronize(self.private_notes, lock_timeout=_WEB_LOCK_TIMEOUT)
 
-    def background_sync(self, begin: collections.abc.Callable[[], bool]) -> bool | None:
-        """CLIと同じ裏の同期を実行し、既に稼働中の場合はその周期を見送る。  pyfltr: allow-comment"""
-        if not begin():
-            return None
-        result = wi_background_sync.run(self.private_notes)
-        if result is False:
-            status = wi_background_sync.read_status(self.private_notes)
-            if status.get("state") in {"failed", "recovery-required", "retry-pending"}:
-                raise ValueError(status.get("reason") or "private-notesの同期を完了できない")
-        return result
+    def background_sync(self, stop: threading.Event, *, archive: bool = False) -> bool | None:
+        return wi_background_sync.follow_upstream(self.private_notes, stop, archive=archive)
 
     def branch_registry(self) -> dict[str, JsonObject]:
         return {

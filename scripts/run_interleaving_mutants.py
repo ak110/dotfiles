@@ -137,9 +137,9 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
-        "unlocked-periodic-tracking",
+        "unlocked-worker-tracking",
         "共有cloneの操作はロックの内側",
-        ("test_every_interleaving_keeps_sync_contract[periodic-external]",),
+        ("test_every_interleaving_keeps_sync_contract[worker-external]",),
         (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
     ),
     Mutant(

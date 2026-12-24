@@ -232,6 +232,9 @@ colloquial-check-exclude = [
 textlint-args = []
 # 変更ファイルだけなら数秒で終わり、CIでの失敗が多いためcommit時にも実行する（pyfltrの既定はfalse）。
 textlint-fast = true
+# textlint・markdownlint・oxlintは、package.jsonとpnpm-lock.yamlで固定した版を使う（導入はpnpm-workspace.yamlの設定で自動で行う）。
+# 既定のpnpxは起動のたびに新しい版を取得し、文書を変えていないcommitのCIの結果を変える。
+js-runner = "pnpm"
 cargo-fmt-fast = false
 cargo-clippy-fast = false
 lychee-exclude = [
@@ -263,14 +266,6 @@ shfmt-exclude = ["bin/*.cmd", "bin/*.py"]
 # 上記shfmt対象と同じファイル群をshellcheckでも検査する
 shellcheck-extend-targets = ["dot_bashrc", "dot_bash_profile", "executable_*", "atk", "bin/*"]
 shellcheck-exclude = ["bin/*.cmd", "bin/*.py"]
-textlint-packages = [
-    "textlint-rule-preset-ja-technical-writing",
-    "textlint-rule-preset-jtf-style",
-    "textlint-rule-ja-no-abusage",
-    # コーディングエージェントのコンテキスト汚染対策として独自強化する辞書を追加する
-    "textlint-rule-prh",
-    "textlint-rule-preset-ai-words-ja",
-]
 pytest-fast-targets = ["*_invariant_test.py"]
 # atk_help_test.pyはatkの全リーフと結果区分の照合で、入口の追加では変更されないため常時対象にする。
 pytest-always-targets = [
@@ -574,7 +569,7 @@ select = ["E", "F", "UP", "B", "SIM", "ICN", "I", "S102", "S110", "S112", "S301"
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # 読み取りの通知を除かない監視は、ファイルを読む処理がそのプロセスを起こし続け、CPUを使い続ける。
-"watchdog.observers.Observer".msg = "ファイルの監視は`agent_toolkit._common.watch_observer`の`start_observer`か`new_observer`で作る（読み取りの通知を受けず、ホストの負荷を上げない）"
+"watchdog.observers.Observer".msg = "ファイルの監視は`agent_toolkit._common.watch_observer`の`start_observer`か`new_observer`で作る（読み取りの通知を受け取らず、ホストの負荷を上げない）"
 "watchdog.observers.inotify".msg = "読み取りの通知も受け取る監視のため、`agent_toolkit._common.watch_observer`の`start_observer`か`new_observer`で作る"
 
 [tool.ruff.lint.flake8-import-conventions]
