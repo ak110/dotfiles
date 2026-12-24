@@ -69,29 +69,8 @@ class Resolved(TypedDict):
 type LauncherRecord = Unresolved | Missing | Unreadable | Ambiguous | Resolved
 
 
-class WaitingTicket(TypedDict):
-    pid: int
-    host_session_id: str | None
-    agent_id: str | None
-    requested_at: float
-    new: bool
-    load_wait: NotRequired[bool]
-
-
-class AdmittedTicket(TypedDict):
-    pid: int
-    host_session_id: str | None
-    agent_id: str | None
-    admitted_at: float
-
-
 class Empty(TypedDict, closed=True):
     pass
-
-
-class AdmissionWait(TypedDict):
-    admission_wait_seconds: float
-    admission_limit: str
 
 
 class NewLaunch(TypedDict):
@@ -143,8 +122,6 @@ class StartFields(TypedDict):
     excluded_candidates: NotRequired[list[ExcludedCandidate]]
     root_session_id: NotRequired[str]
     persistence_warnings: NotRequired[list[dict[str, str]]]
-    admission_wait_seconds: NotRequired[float]
-    admission_limit: NotRequired[str]
 
 
 class Started(StartFields):

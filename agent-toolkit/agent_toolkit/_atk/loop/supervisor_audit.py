@@ -205,7 +205,8 @@ class Audits(FailureStreaks):
             st.audit_started_at = now
             if (early := self._claim_early_end(launch.session_id)) is not None:
                 self._receive_audit(*early, now)
-        elif launch.state == "pending":
+        elif launch.state in {"pending", "full"}:
+            # 満員で断られた起動は次の点検で頼み直すので、待った時間では見限らない。 pyfltr: allow-comment(判断の理由)
             return
         else:
             if launch.state != "failed":
@@ -257,7 +258,7 @@ class Audits(FailureStreaks):
             if launch.state == "started" and launch.session_id:
                 print(f"見限った起動（{key}）の監査役{launch.session_id}が現れたため破棄する", flush=True)
                 self._discard(launch.session_id)
-            elif launch.state != "failed" and now - since < AUDIT_TIMEOUT_SECONDS:
+            elif launch.state not in {"failed", "full"} and now - since < AUDIT_TIMEOUT_SECONDS:
                 kept[key] = since
         st.audit_abandoned = kept
         st.audit_abandoned_places = {key: v for key, v in st.audit_abandoned_places.items() if key in kept}

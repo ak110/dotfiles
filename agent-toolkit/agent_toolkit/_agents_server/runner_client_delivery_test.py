@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import (
-    admission,
     caller_credentials,
     mcp_tools,
     runner,
@@ -94,80 +93,6 @@ async def test_unanswered_send_is_kept_once(tmp_path: pathlib.Path, monkeypatch:
         assert [row["kind"] for row in agents_db.open_requests(connection, "a2-busy")] == ["start", "send"]
     with pytest.raises(ActionableError, match="unknown session"):
         await runner_client.send("a2-none", {"prompt": "続けて"}, timeout=0)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stop", [False, True])
-async def test_start_stopped_while_waiting_for_admission_is_not_restarted(
-    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
-) -> None:
-    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
-    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(1, 0, 0))
-    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
-    async with conversation(tmp_path, monkeypatch) as asker:
-        task = asyncio.create_task(start_explore(asker, caller))
-        await until(lambda: list(admission.admission_directory(None).glob("*.json")))
-        (row,) = agents_db.rows()
-        assert (await mcp_tools.kill(row["session_id"], stop=stop))["status"] == "interrupted"
-        with pytest.raises(ActionableError, match="中断された"):
-            await task
-    assert place.prompts == [] and agents_db.rows() == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("handoff", [False, True])
-@pytest.mark.parametrize("awaited", [True, False])
-async def test_only_a_launch_whose_reply_is_awaited_gives_up_waiting_for_a_slot(
-    caller: pathlib.Path,
-    place: Place,
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    handoff: bool,
-    awaited: bool,
-) -> None:
-    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
-    working = 0
-    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
-    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(working, 0, 0))
-    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
-    monkeypatch.setattr(admission, "START_WAIT_SECONDS", 0.1)
-    requests: list[tuple[bool, float | None]] = []
-    acquire = admission.acquire
-
-    async def observed(*args: Any, new: bool = False, wait_limit: float | None = None, **kwargs: Any) -> admission.Admission:
-        requests.append((new, wait_limit))
-        return await acquire(*args, new=new, wait_limit=wait_limit, **kwargs)
-
-    monkeypatch.setattr(admission, "acquire", observed)
-    place.release.set()
-    async with conversation(tmp_path, monkeypatch) as asker:
-        started = await mcp_tools.start(
-            str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
-        )
-        predecessor = started["session_id"]
-        await ended(predecessor)
-        working = 1
-
-        async def launch() -> Any:
-            with admission.REPLY_AWAITED.set(awaited):
-                if handoff:
-                    return await mcp_tools.start(handoff_from=predecessor)
-                return await start_explore(asker, caller)
-
-        task = asyncio.create_task(launch())
-        if awaited:
-            await asyncio.wait({task}, timeout=20)
-        async with asyncio.timeout(20):
-            while len(requests) < 2:
-                await asyncio.sleep(0.01)
-        assert requests == [(True, 0.1), (not handoff, 0.1 if awaited else None)]
-        if awaited:
-            with pytest.raises(ActionableError, match="担当を起動していない: 試験"):
-                await task
-            return
-        assert not task.done(), "受け付けた起動を、順番が来る前に失敗にした"
-        working = 0
-        await ended((await task)["session_id"])
 
 
 @pytest.mark.asyncio

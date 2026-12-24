@@ -527,7 +527,7 @@ def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch
     progress_status._resources(report, 0.0)
     [issue] = [item for item in report.attention if item["kind"] == "cpu_saturated"]
     assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
-    assert ("新しい担当の起動は、負荷が論理CPU数の1.5倍を下回るまで自動で待つ" in issue["description"]) == gated
+    assert ("process-loopの新しい作業の起動は、負荷が論理CPU数の1.5倍以上の間は断られる" in issue["description"]) == gated
     report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
     assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)
 
