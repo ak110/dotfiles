@@ -13,7 +13,8 @@ from collections.abc import Iterable, Iterator
 
 from agent_toolkit._common import state_paths
 
-VALID_SECONDS = 3600
+# 確認を出した時刻から数えるため、離席したユーザーが戻って答えるまでの時間を含める。 pyfltr: allow-comment(判断の理由)
+VALID_SECONDS = 24 * 3600
 
 
 def _directory() -> pathlib.Path:
