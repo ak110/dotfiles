@@ -126,8 +126,8 @@ jobs:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
     runs-on: ubuntu-latest
-    # 旧版の更新（上限6分）と新規導入・確認（上限2分45秒）を順に実行する。
-    timeout-minutes: 12
+    # 旧版の更新（上限6分）、新規導入・確認（上限2分45秒）、コンテナーで動かせない試験（上限5分）を順に実行する。
+    timeout-minutes: 17
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
@@ -846,6 +846,29 @@ jobs:
           set -euo pipefail
           read -r -a names <<< "$NAMES"
           uv run --frozen python scripts/interleaving_checks.py run "${names[@]}"
+  skipped-tests:
+    # 全件を実行するrunで、どのjobでもskipだった試験を失敗にする。影響する試験だけを選ぶrunでは、skipの相手のjobがそろわないため動かさない。
+    # 待つ相手のjobはブラウザーE2Eより先に終わる。実行枠の順番待ちが長い時だけ、このjobがrunの最後になる。
+    needs:
+      - common-ci-owner
+      - test-linux
+      - test-windows-tests
+      - pytest-root
+      - pytest-toolkit
+    if: needs.common-ci-owner.outputs.owns == 'true' && needs.common-ci-owner.outputs.pytest_impact == 'false'
+    name: skipped-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: どのjobでも動かなかった試験の検出
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --pattern 'pytest-*-junit-*' --pattern linux-vm-junit --dir "$RUNNER_TEMP/junit"
+          python3 scripts/ci_skipped_tests.py "$RUNNER_TEMP/junit"
   test-windows-result:
     needs:
       - common-ci-owner

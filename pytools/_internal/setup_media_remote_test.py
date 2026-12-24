@@ -585,6 +585,7 @@ function Start-Sleep { if (++$script:ticks -gt 4) { throw 'no matching process' 
 """
 
 
+@pytest.mark.linux_vm
 @pytest.mark.parametrize("mode", ["existing", "delayed", "early_exit"])
 @pytest.mark.usefixtures("startup_dir")
 def test_resume_checks_interactive_process_not_temporary_task(

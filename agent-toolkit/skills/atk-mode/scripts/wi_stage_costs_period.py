@@ -10,7 +10,7 @@ import pathlib
 import sqlite3
 from typing import Any
 
-from agent_toolkit._common import display_time, model_pricing, usage_observation
+from agent_toolkit._common import display_time, model_pricing, usage_consumption, usage_observation
 from wi_stage_costs_lane_run import LaneRun, RunCosts, integrated_wis, method_costs, method_shares, method_table
 from wi_stage_costs_records import (
     _LANE_ROLE,
@@ -552,7 +552,7 @@ def weekly_quota_percent_by_account(
     """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット・アカウント別に集計する。
 
     同じアカウントの同じ枠を別の識別子で読んだ値は、重ねて数えないよう大きい方を使う。
-    リセット時刻が変わらない間の値の低下は読み取りの揺れとして扱い、消費に数えない。
+    期間の途中で枠が回復した時は、回復の前と後に使った分を足す。
     pyfltr: allow-comment
     """
     if state_dir is None:
@@ -560,7 +560,7 @@ def weekly_quota_percent_by_account(
     db_path = state_dir / "usage-observations.sqlite3"
     if not db_path.exists():
         return {}
-    series: dict[tuple[str, str, str], list[tuple[float | None, float]]] = collections.defaultdict(list)
+    series: dict[tuple[str, str, str], list[usage_consumption.Observation]] = collections.defaultdict(list)
     try:
         with contextlib.closing(sqlite3.connect(db_path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
@@ -593,7 +593,7 @@ def weekly_quota_percent_by_account(
         resets_at = window.get("resets_at")
         reset_val = float(resets_at) if isinstance(resets_at, int | float) and not isinstance(resets_at, bool) else None
         series[(bucket, str(window.get("account")), str(identity))] += [
-            (reset_val, float(used))
+            usage_consumption.Observation(seen["observed_at"], None, reset_val, float(used))
             for seen in usage_observation.observed_windows(payload)
             if since.timestamp() <= seen["observed_at"] <= until.timestamp()
         ]
@@ -601,18 +601,7 @@ def weekly_quota_percent_by_account(
     for (bucket, account, _identity), points in series.items():
         if len(points) < 2:
             continue
-        consumed = 0.0
-        prev_reset, peak = points[0]
-        for reset_val, used in points[1:]:
-            renewed = reset_val - prev_reset > 3600.0 if reset_val is not None and prev_reset is not None else used < peak
-            if renewed:
-                # 週枠がリセットされた後は新しい枠の0%からの消費として加算する。  pyfltr: allow-comment
-                consumed += max(0.0, used)
-                peak = used
-            else:
-                consumed += max(0.0, used - peak)
-                peak = max(peak, used)
-            prev_reset = reset_val
+        consumed = sum(row.percent for row in usage_consumption.increases(points))
         by_account[(bucket, account)] = max(by_account.get((bucket, account), 0.0), consumed)
     totals: dict[str, dict[str, float]] = collections.defaultdict(dict)
     for (bucket, account), consumed in by_account.items():
