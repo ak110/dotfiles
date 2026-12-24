@@ -80,7 +80,7 @@ class _World:
         ]
         return {"base": base, "entries": rows, "unfit": [], "waiting": []}
 
-    def verify(self, tree: pathlib.Path, _argv: list[str], candidate: str) -> None:
+    def verify(self, tree: pathlib.Path, _argv: list[str], candidate: str, **_options: Any) -> None:
         if tree.name == "bad":
             raise ValueError("不合格")
         modelcheck.step("wis", write=False, label="verify:end")
