@@ -418,6 +418,18 @@ def test_choices_a_branch_cannot_carry_change_nothing(
     assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
 
 
+@pytest.mark.parametrize("command", [(), ("true",)])
+def test_a_verification_the_branch_route_never_runs_is_refused(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+) -> None:
+    """枝で渡す時に、実行しない検証の指定を黙って受けない。  pyfltr: allow-comment"""
+    wi, _, bare, _, args = _ready_handoff(flow, monkeypatch)
+    code, _, err = flow.atk(*args, "--run-verification", *command)
+    assert code == 2 and "`--run-verification`を外して" in err, err
+    assert _states(flow, [wi]) == ["processing"]
+    assert not git_repository.git_output(bare, "for-each-ref", "refs/heads/handoff")
+
+
 def test_a_lane_without_changes_does_not_push(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     wi = _add_awi(flow, "survey")
     record = _create_lane(flow, "lane-01", wi)

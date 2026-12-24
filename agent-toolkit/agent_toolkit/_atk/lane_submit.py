@@ -93,7 +93,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         metavar="COMMAND",
         help=(
             "取り込みの検証（[tool.agent-toolkit.lane-integration]の設定）をこのコマンドの中で実行する。"
-            "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。"
+            "設定のないプロジェクトでは、実行するコマンドを1つの引数で渡す。枝で渡す時は使えない。"
         ),
     )
     parser.add_argument(
@@ -271,6 +271,11 @@ def _submit(args: argparse.Namespace, callers: frozenset[str], path: pathlib.Pat
             return _integrated(path, record, result)
         record = json.loads(path.read_text(encoding="utf-8"))
     pushes = _pushes(args, record, tree)
+    if pushes and args.run_verification is not None:
+        raise ActionableError(
+            Check.MISTAKE.explain("枝で渡すリポジトリでは、--run-verificationの検証は実行されない"),
+            next_action="要る検証をレーンの作業ツリーで先に実行し、`--run-verification`を外して再実行する",
+        )
     base = lane_push.published_base(tree, record["base_branch"]) if pushes else target
     warnings: list[str] = []
     review = None if lane_records.is_ancestor(tree, head, base) else _check_review(record, tree, head, base, args.reviewed_head)
