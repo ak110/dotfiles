@@ -8,7 +8,14 @@ import time
 from typing import Any
 lazy import uuid
 
-lazy from agent_toolkit._atk import config, orchestrator, run_skill_batch, run_skill_batch_records, weekly_schedule
+lazy from agent_toolkit._atk import (
+    config,
+    orchestrator,
+    run_skill_batch_failures,
+    run_skill_batch_records,
+    run_skill_weekly,
+    weekly_schedule,
+)
 lazy from agent_toolkit._atk.wi import repo
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import (
@@ -47,7 +54,7 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
     hosted = session_activity.host_process() is not None
     now = time.time()
     weekly = (
-        next((work for work in weekly_schedule.WORKS if run_skill_batch.weekly_auto_start_due(work, now=now)), None)
+        next((work for work in weekly_schedule.WORKS if run_skill_weekly.weekly_auto_start_due(work, now=now)), None)
         if hosted
         else None
     )
@@ -65,17 +72,14 @@ def hook_request(payload: dict[str, Any], *, host: str) -> str | None:
         return notice
     if weekly is not None:
         mode = weekly
-    elif (
-        count
-        and session_review.auto_start_due(now=now)
-        and any(
-            not target.get("review_batch") and not run_skill_batch_records.waiting_for_rollout(target) for target in pending
-        )
+    elif session_review.auto_start_due(now=now) and (
+        any(not target.get("review_batch") and not run_skill_batch_records.waiting_for_rollout(target) for target in pending)
+        or run_skill_batch_failures.lines_due(now=now)
     ):
         mode = "batch"
     else:
         return notice
-    root = run_skill_batch.PLUGIN_ROOT
+    root = run_skill_batch_failures.PLUGIN_ROOT
     env = plugin_environment.direct_environment(root, orchestrator.child_env(drop=(session_review.BATCH_ENV,)))
 
     launch_id = uuid.uuid4().hex

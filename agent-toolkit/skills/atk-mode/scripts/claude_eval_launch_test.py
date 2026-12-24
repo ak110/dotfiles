@@ -10,7 +10,7 @@ import uuid
 import claude_eval_launch
 import pytest
 from agent_toolkit._agents_server import direct_launch_quota
-from agent_toolkit._atk import run_skill_batch
+from agent_toolkit._atk import run_skill_batch_targets
 from agent_toolkit._common import session_review
 
 pytestmark = [
@@ -158,11 +158,13 @@ def test_evaluation_is_kept_out_of_normal_queue(normal: pathlib.Path, area: path
         host="claude",
     )
     assert _pending_ids(monkeypatch, normal) == {control_id}
-    candidates = {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}
+    candidates = {target["session_id"] for target in run_skill_batch_targets.eligible_targets(manual=True, attempted=set())}
     assert control_id in candidates and session_id not in candidates
 
     assert _pending_ids(monkeypatch, home, home / ".local" / "state") == {session_id}
-    assert session_id in {target["session_id"] for target in run_skill_batch._targets(manual=True, attempted=set())}
+    assert session_id in {
+        target["session_id"] for target in run_skill_batch_targets.eligible_targets(manual=True, attempted=set())
+    }
 
 
 def _control_transcript(home: pathlib.Path, session_id: str) -> pathlib.Path:

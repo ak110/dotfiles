@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from agent_toolkit._atk import outcome, weekly_account
+from agent_toolkit._atk import outcome, run_skill_weekly, weekly_account
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 from agent_toolkit._common import file_lock, session_review, storage_locations, usage_settings, weekly_work
 from agent_toolkit._common.atomic_file import atomic_write
@@ -74,7 +74,7 @@ def _refresh_reset(now: float) -> None:
 
 
 def run_due() -> int:
-    from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule  # noqa: PLC0415
+    from agent_toolkit._atk import run_skill, weekly_schedule  # noqa: PLC0415
 
     now = time.time()
     enabled = tuple(work for work in weekly_schedule.WORKS if weekly_schedule.enabled(work))
@@ -87,7 +87,7 @@ def run_due() -> int:
         if weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC)) is None:
             weekly_account.skip("Claudeの週間上限のリセット時刻を確認できない")
             return 1
-    due = [work for work in enabled if run_skill_batch.weekly_auto_start_due(work, now=now)]
+    due = [work for work in enabled if run_skill_weekly.weekly_auto_start_due(work, now=now)]
     if enabled and not due and not session_review.consultation_open():
         weekly_account.end_skips()
     if not due:
