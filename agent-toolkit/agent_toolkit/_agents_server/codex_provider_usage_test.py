@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 
 import pytest
 
-from agent_toolkit._agents_server import manager, state, turn_state
-from agent_toolkit._testing import limit_policies, manager_conversation
+from agent_toolkit._agents_server import api_credits, codex, handoff_next_action, manager, resume_waits, state
+from agent_toolkit._common import codex_usage_limit
+from agent_toolkit._testing import legacy_registry, limit_policies, manager_conversation
+from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
@@ -15,6 +19,12 @@ from agent_toolkit._testing.codex_provider_support import (
 )
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
+
+
+def _next_action(session: state.SessionState) -> str | None:
+    return handoff_next_action.result_next_action(
+        {"engine": session.engine, "session_id": session.session_id, **session.previous_result()}
+    )
 
 
 @pytest.mark.parametrize("route", ["changed", "same", "direct"])
@@ -40,7 +50,6 @@ async def test_stage_model_change_precedes_codex_usage_wait_and_provider_migrati
             assert session.result_available
             assert session.error["configuredModelChanged"] is True
             assert session.usage_limit_resume_at is None
-            assert not session.codex_provider_resume_pending
         else:
             assert session.usage_limit_resume_at is not None
             assert not session.result_available
@@ -58,7 +67,7 @@ async def test_stage_model_change_precedes_codex_usage_wait_and_provider_migrati
     ],
 )
 @pytest.mark.asyncio
-async def test_codex_usage_wait_policy_selects_same_session_or_api(
+async def test_codex_usage_wait_policy_waits_or_fails_with_handoff(
     monkeypatch, tmp_path, provider_environment, policy, minutes, waits
 ):
     del provider_environment
@@ -83,10 +92,10 @@ async def test_codex_usage_wait_policy_selects_same_session_or_api(
                 stream.write(json.dumps({"type": "event_msg", "payload": payload}) + "\n")
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
         assert (session.usage_limit_resume_at is not None) is waits
-        assert session.codex_provider_resume_pending is not waits
-        assert not backend._archive_tasks
+        assert session.result_available is not waits
+        assert waits or "handoff_from" in (_next_action(session) or "")
         assert (await backend.send_message(session, "残る工程を続ける"))["delivery"] == "reply_started"
-        assert client.connection == ("openai" if waits else "paid-b")
+        assert client.connection == "openai"
 
 
 @pytest.mark.parametrize(
@@ -122,22 +131,229 @@ async def test_orchestrator_role_uses_its_order_and_does_not_switch_on_failure(m
         session = await backend.start("オーケストレーターの作業", str(tmp_path), model_type="cli")
         assert session.codex_model_provider == "openai"
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
-        assert not session.codex_provider_resume_pending
         assert session.status == "failed"
 
 
 @pytest.mark.asyncio
-async def test_provider_recovery_delivery_failure_publishes_original_result(monkeypatch, tmp_path):
-    async def unavailable(_session, _prompt, **_kwargs):
-        raise OSError("資源案内を読み取れない")
+async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monkeypatch, tmp_path, provider_environment, caplog):
+    del provider_environment
+    set_connections(monkeypatch, "subscription,payg")
+    caplog.set_level(logging.INFO, logger="agent-toolkit.agents-server.codex")
+    async with manager.AgentsServerManager() as root:
+        client = ProviderClient()
+        client.allowed = False
+        async with backend_with_client(monkeypatch, client, root) as backend:
+            install_backend(root, "codex", backend)
+            original_request = client.request
 
-    async with manager.AgentsServerManager() as owner:
-        session = state.SessionState("provider-delivery", str(tmp_path), engine="codex", announced=True)
-        original = {"status": "failed", "agent_message": "元の失敗", "error": {"message": "connection rejected"}}
-        session.hold_result(turn_state.CodexProviderWait(original))
-        owner.sessions[session.session_id] = session
-        monkeypatch.setattr(owner, "_send_with_resources", unavailable)
-        await owner._advance_child_session_wait(session)
-        assert session.result_available and not session.codex_provider_resume_pending
-        result = await manager_conversation.wait(owner)
-        assert result["status"] == "failed" and result["agent_message"] == original["agent_message"]
+            async def request(method, params=None, **kwargs):
+                if method == "turn/start":
+                    info = (
+                        "usageLimitExceeded"
+                        if client.connection == "openai"
+                        else {"httpConnectionFailed": {"httpStatusCode": 401}}
+                    )
+                    raise codex.JsonRpcResponseError(method, -32600, "payg provider refused the turn", {"codexErrorInfo": info})
+                return await original_request(method, params, **kwargs)
+
+            monkeypatch.setattr(client, "request", request)
+            monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
+            manager_conversation.activate(root)
+            try:
+                started = await root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path))
+                result = await manager_conversation.wait(root)
+                session = root.sessions["thread-codex"]
+                message = result["error"]["message"]
+                assert message.startswith("Codex connection rejected the request")
+                assert f"session_id={session.session_id}" in message
+                assert "paid-b" not in message and "payg provider refused" not in message
+                assert "paid-b" not in json.dumps(started)
+                logged = [
+                    r.getMessage()
+                    for r in caplog.records
+                    if session.session_id in r.getMessage() and "汎用文言" in r.getMessage()
+                ]
+
+                assert len(logged) == 1
+                assert "provider=paid-b" in logged[0]
+                assert all("payg provider refused the turn" in line and "code=-32600" in line for line in logged)
+            finally:
+                await root.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("subscription", [True, False])
+async def test_manager_turn_start_failure_finishes_without_provider_details(
+    monkeypatch, tmp_path, provider_environment, subscription
+):
+    del provider_environment
+    set_connections(monkeypatch, "subscription,payg")
+    async with manager.AgentsServerManager() as root:
+        client = ProviderClient()
+        client.allowed = subscription
+        async with backend_with_client(monkeypatch, client, root) as backend:
+            install_backend(root, "codex", backend)
+            original_request = client.request
+            attempted_turns = []
+            threads: list[str] = []
+
+            async def request(method, params=None, **kwargs):
+                if method == "thread/start":
+                    response = await original_request(method, params, **kwargs)
+                    threads.append(f"thread-{len(threads)}")
+                    response["thread"]["id"] = threads[-1]
+                    return response
+                if method == "turn/start":
+                    attempted_turns.append(client.connection)
+                    info = (
+                        "usageLimitExceeded"
+                        if client.connection == "openai"
+                        else {"httpConnectionFailed": {"httpStatusCode": 401}}
+                    )
+                    raise codex.JsonRpcResponseError(
+                        method,
+                        -32600,
+                        f"provider {client.connection} rejected the request",
+                        {
+                            "codexErrorInfo": info,
+                            "modelProvider": client.connection,
+                            "providerDetails": {"token": "private-value"},
+                        },
+                    )
+                return await original_request(method, params, **kwargs)
+
+            monkeypatch.setattr(client, "request", request)
+            monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.01)
+            manager_conversation.activate(root)
+            try:
+                started = await root.start("codex:gpt-6-sol/high", "元の作業", str(tmp_path))
+                result = await manager_conversation.wait(root)
+                assert result["status"] == "failed"
+                assert attempted_turns == (["openai", "paid-b"] if subscription else ["paid-b"])
+                assert len(threads) == len(attempted_turns), "接続先を替えた会話を続けた"
+                session = root.sessions[threads[-1]]
+                assert not session.awaiting_auto_resume and session.pending_result is None
+                public = json.dumps(
+                    [
+                        started,
+                        result,
+                        (await manager_conversation.listed(root)),
+                        (await manager_conversation.show(root, session.session_id)),
+                    ]
+                )
+                assert "modelProvider" not in public and "providerDetails" not in public
+                assert "private-value" not in public and "paid-b" not in public
+                assert all(
+                    params["threadId"] == session.session_id for method, params in client.requests if method == "thread/resume"
+                )
+            finally:
+                await root.close()
+
+
+@pytest.mark.parametrize("connections", ["subscription", "subscription,payg"])
+@pytest.mark.asyncio
+async def test_usage_limit_keeps_partial_response_and_hands_off(monkeypatch, tmp_path, provider_environment, connections):
+    del provider_environment
+    set_connections(monkeypatch, connections)
+    client = ProviderClient()
+    async with manager.AgentsServerManager() as root, backend_with_client(monkeypatch, client, root) as backend:
+        install_backend(root, "codex", backend)
+        manager_conversation.activate(root)
+        started = await root.start("codex:gpt-6-sol/high", "編集してから検証する", str(tmp_path))
+        session = root.sessions[started["session_id"]]
+        session.agent_message = "編集を完了し、検証が残っている"
+        await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
+        result = await manager_conversation.wait(root)
+        assert result["status"] == "failed" and result["error"]["codexErrorInfo"] == "usageLimitExceeded"
+        assert result["agent_message"] == "編集を完了し、検証が残っている"
+        assert "handoff_from" in result["next_action"]
+        assert [method for method, _ in client.requests].count("turn/start") == 1
+        assert not any(method == "thread/resume" for method, _ in client.requests)
+
+
+@pytest.mark.parametrize("connections", ["subscription", "subscription,payg"])
+@pytest.mark.parametrize("limit_type", [None, "seven_day", "five_hour"])
+@pytest.mark.asyncio
+async def test_usage_limit_with_ended_children_keeps_partial_response(
+    monkeypatch, tmp_path, provider_environment, connections, limit_type
+):
+    del provider_environment
+    set_connections(monkeypatch, connections)
+    monkeypatch.setattr(
+        codex_usage_limit,
+        "from_thread",
+        lambda *_a, **_k: codex_usage_limit.UsageLimitState(int(time.time()) + 3600, limit_type),
+    )
+    client = ProviderClient()
+    async with manager.AgentsServerManager() as root, backend_with_client(monkeypatch, client, root) as backend:
+        install_backend(root, "codex", backend)
+        manager_conversation.activate(root)
+        started = await root.start("codex:gpt-6-sol/high", "編集してから検証する", str(tmp_path))
+        session = root.sessions[started["session_id"]]
+        session.agent_message = "編集を完了し、検証が残っている"
+        session.live_child_session_ids.add("child-thread")
+        await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
+        assert resume_waits.is_background_completion_wait(session)
+        legacy_registry.publish(
+            "child-thread", state=legacy_registry.PublicationState.RESULT_COMPLETED, engine="codex", cwd=str(tmp_path)
+        )
+        await root._process_auto_resume()
+        turns = [method for method, _ in client.requests].count("turn/start")
+        if limit_type == "five_hour":
+            assert turns == 2
+            await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
+            assert session.usage_limit_resume_at is not None
+            return
+        result = await manager_conversation.wait(root)
+        assert result["status"] == "failed" and result["error"]["codexErrorInfo"] == "usageLimitExceeded"
+        assert result["error"][resume_waits.UNOBSERVED_SESSIONS_KEY] == ["child-thread"]
+        assert result["agent_message"] == "編集を完了し、検証が残っている"
+        assert "handoff_from" in result["next_action"]
+        assert turns == 1
+
+
+@pytest.mark.asyncio
+async def test_usage_limit_with_running_children_keeps_waiting_for_them(monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    client = ProviderClient()
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.start("孫の結果を待つ作業", str(tmp_path))
+        session.live_child_session_ids.add("child-thread")
+        await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
+        assert resume_waits.is_background_completion_wait(session)
+        response = await backend.send_message(session, "続き")
+        assert response["delivery"] == "reply_started"
+        assert session.live_child_session_ids == {"child-thread"}
+        assert client.connection == "openai"
+
+
+@pytest.mark.asyncio
+async def test_resume_on_unconfirmed_connection_prevents_turn(monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    client = ProviderClient()
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.start("元の作業", str(tmp_path))
+        await complete(backend, session)
+        client.connection, client.mismatch = "paid-b", True
+        response = await backend.send_message(session, "続き")
+        assert response["delivery"] == "reply_failed"
+        assert [method for method, _ in client.requests].count("turn/start") == 1
+
+
+@pytest.mark.parametrize("failure", ["通知", "要求の拒否"])
+@pytest.mark.asyncio
+async def test_rejected_credits_are_recorded_for_new_conversations(monkeypatch, tmp_path, provider_environment, failure):
+    del provider_environment
+    recorded: list[str] = []
+    monkeypatch.setattr(api_credits, "record_shortage", recorded.append)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "paid-a")
+    client = ProviderClient()
+    error = {"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}}
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.start("クレジットの作業", str(tmp_path))
+        assert session.codex_model_provider == "paid-a"
+        if failure == "通知":
+            await complete(backend, session, error)
+        else:
+            await backend._mark_failed(session, codex.JsonRpcResponseError("turn/start", -32600, "残高なし", error))
+        assert session.status == "failed" and recorded == ["codex"]

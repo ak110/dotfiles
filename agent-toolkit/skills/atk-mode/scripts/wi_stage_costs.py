@@ -441,8 +441,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     orchestrator_rows = [
         (conversation, entry)
         for entry in supervisor.get("orchestrators") or []
-        for conversation in sorted(agents_db.with_conversations([str(entry.get("session_id"))], args.state_dir))
-        if not agents_db.is_agent_id(conversation)
+        for conversation in _conversations(str(entry.get("session_id")), args.state_dir)
     ]
     if (args.table or args.summary) and not args.self_reviews and args.private_notes is None:
         homes.table_since = args.since
@@ -745,6 +744,43 @@ def _places(
     return places, excluded
 
 
+def _conversations(session_id: str, state_dir: pathlib.Path) -> list[str]:
+    return [
+        value for value in sorted(agents_db.with_conversations([session_id], state_dir)) if not agents_db.is_agent_id(value)
+    ]
+
+
+def _requested_lanes(args: argparse.Namespace) -> list[dict[str, Any]]:
+    sessions = load_registry(args.state_dir)
+    homes = _homes(args)
+    cache: dict[str, _Usage] = {}
+    lanes = []
+    done: set[str] = set()
+    missing = []
+    for requested in args.agents_session_id:
+        conversations = _conversations(requested, args.state_dir)
+        measured = bool(done.intersection(conversations))
+        for session_id in conversations:
+            if session_id in done:
+                continue
+            instances = lane_instances(sessions, homes, cache, only=session_id) if session_id in sessions else []
+            chain = next(
+                (item["sessions"] for item in instances if session_id in item["sessions"]), lane_chain(sessions, session_id)
+            )
+            if not any(_cached(cache, member, homes).turns for member in chain):
+                continue
+            measured = True
+            done.update(chain)
+            lane = lane_costs(sessions, chain, homes, cache)
+            lane["review_reruns"] = review_reruns([dict(review, lane=chain[0]) for review in lane["reviews"]])
+            lanes.append(lane)
+        if not measured:
+            missing.append(requested)
+    if missing:
+        raise ValueError(f"担当の会話の記録が見つからない: {', '.join(missing)}")
+    return lanes
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "period" and (args.remote or args.exclude) and not args.table:
@@ -755,21 +791,7 @@ def main(argv: list[str] | None = None) -> int:
     args.state_dir = args.state_dir or _state_paths.state_dir()
     try:
         if args.command == "lane":
-            sessions = load_registry(args.state_dir)
-            homes = _homes(args)
-            cache: dict[str, _Usage] = {}
-            lanes = []
-            done: set[str] = set()
-            for session_id in args.agents_session_id:
-                if session_id in done:
-                    continue
-                instances = lane_instances(sessions, homes, cache, only=session_id) if session_id in sessions else []
-                chain = next((item["sessions"] for item in instances if session_id in item["sessions"]), [session_id])
-                done.update(chain)
-                lane = lane_costs(sessions, chain, homes, cache)
-                lane["review_reruns"] = review_reruns([dict(review, lane=chain[0]) for review in lane["reviews"]])
-                lanes.append(lane)
-            result: dict[str, Any] = {"kind": "wi-stage-costs-lane", "lanes": lanes}
+            result: dict[str, Any] = {"kind": "wi-stage-costs-lane", "lanes": _requested_lanes(args)}
         else:
             args.supervisor_dir = args.supervisor_dir or args.state_dir / "process-loop" / "supervisor"
             args.scheduler_state = args.scheduler_state or args.state_dir / "process-loop" / "state.json"
