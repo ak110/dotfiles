@@ -288,18 +288,6 @@ def _counted_transaction(connection: sqlite3.Connection) -> Generator[sqlite3.Co
         world.cross()
 
 
-_connect = agents_db.connect
-
-
-@contextlib.contextmanager
-def _connect_without_fsync(
-    state_root: pathlib.Path | None = None, *, wait: float | None = None
-) -> Generator[sqlite3.Connection]:
-    with _connect(state_root, wait=wait) as connection:
-        connection.execute("PRAGMA synchronous=OFF")
-        yield connection
-
-
 class _Engine(FakeBackend):
     def __init__(self, sessions: dict[str, state.SessionState], condition: asyncio.Condition, world: _World) -> None:
         super().__init__(sessions, "claude")
@@ -536,7 +524,6 @@ def _simulated(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(steward, "spawn", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(agents_db, "transaction", _counted_transaction)
-    monkeypatch.setattr(agents_db, "connect", _connect_without_fsync)
 
     def backend(self: runner_manager.RunnerManager, engine: str) -> Any:
         assert _world is not None

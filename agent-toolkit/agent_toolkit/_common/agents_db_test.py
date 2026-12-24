@@ -22,6 +22,7 @@ from agent_toolkit._common import (
     session_launchers,
     session_registry,
 )
+from agent_toolkit._testing.agents_server_fixtures import synced_connect
 
 
 def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
@@ -340,7 +341,8 @@ def test_every_reader_gets_the_same_phase_and_receipt(tmp_path: pathlib.Path) ->
         assert seen() == (phases.STOPPED, False)
 
 
-def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.Path) -> None:
+def test_only_unsynced_updates_skip_the_disk_and_stay_visible(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sqlite3, "connect", synced_connect)
     with agents_db.connect(tmp_path) as connection, agents_db.connect(tmp_path) as other:
         _create(connection)
         modes: list[str] = []
