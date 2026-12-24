@@ -71,6 +71,8 @@ def test_expired_backups_are_deleted_and_recent_ones_are_announced(
     assert "更新前の内容を3件残している（写しは最初の通知 2026-12-05から7日で自動削除）" in lines[1]
     for text in (
         f"git stash apply {recent}",
+        f'git show "{recent}:<ファイル名>"',
+        f'git show "{recent}^3:<ファイル名>"',
         f"atk worktree-stash drop {recent}",
         f"git log {old_branch}",
         f"git branch -D {old_branch}",
